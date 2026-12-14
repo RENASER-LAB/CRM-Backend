@@ -30,7 +30,8 @@ Corto a propósito: lo viejo se borra (queda en git).
   `arnes/revisar-con-modelos` del núcleo. Las reglas de reparto y el tope de 3 son propuesta del agente, por confirmar.
 
 ## Siguiente paso
-- El plan en un artifact (tablas, rutas de la API y orden de trabajo), sin código hasta que lo apruebe.
+- **El plan lo entrega el dueño** (2026-12-14), junto con el repo de GitHub. Esperarlo; no redactar uno propio.
+- Con su plan, revisar lo que haga falta (tablas, rutas de la API y orden de trabajo), sin código hasta que lo apruebe.
   Punto de partida: `../crm-prototipo/docs/diseno-bd-tablas.json` (propuesta de noviembre), comparado con lo que el
   frontend sumó después: responsable de cada número de WhatsApp, aprobaciones de Coordinación, landing y flujo del
   bot, y check-in con QR.

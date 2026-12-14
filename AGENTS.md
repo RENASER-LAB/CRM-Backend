@@ -21,7 +21,7 @@ Rust estable 1.100 instalado con `rustup` (`cargo`, `rustfmt` y `clippy`). Sigue
 módulos reales, los crates de apoyo, el proveedor de OIDC y los modelos de IA. No los elijas por tu cuenta.
 
 ## Al empezar
-0. Lee completas las reglas de `.claude/rules/`: `arquitectura.md`, `stack-tecnologico.md` y `no-inventar.md`. Claude
+0. Lee completas las reglas de `.claude/rules/`: `arquitectura.md`, `stack-tecnologico.md`, `no-inventar.md` y `comentarios.md`. Claude
    Code las carga solo; otros agentes tienen que abrirlas.
 1. `git status --short` y `git log --oneline -5`: dónde estás y si hay cambios ajenos.
 2. Lee `PROGRESO.md` (estado verificado y siguiente paso) y `funcionalidades.json` (qué pasa y qué no).
@@ -67,6 +67,7 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
 - **El stack es cerrado.** No se cambia ni se le suma nada sin aprobación del dueño → `.claude/rules/stack-tecnologico.md`
 - **La arquitectura la escribe el dueño** (v0.1, en revisión): no la edites ni la completes sin que él lo pida. Si
   choca con otra regla, pregúntale → `.claude/rules/arquitectura.md`
+- **Comentarios breves y directos** en cada función: cómo funciona y con cuáles se relaciona → `.claude/rules/comentarios.md`
 - **Primero el plan, después el código.** Nada de código del backend hasta que el dueño apruebe el plan en un artifact.
 - **Nunca probar en producción.** Toda prueba corre en local, con base de prueba y cuentas de prueba. Si algo solo se
   puede probar con un servicio real (Meta, WhatsApp, pagos), se arma en local y se le pregunta al dueño antes.
@@ -83,7 +84,7 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
 |---|---|
 | Frontend (pantallas, roles y reglas de estado ya probadas) | `../crm-prototipo` |
 | Diseño de base de datos previo (propuesta de noviembre, por aprobar) | `../crm-prototipo/docs/diseno-bd-tablas.json` |
-| Reglas detalladas (no inventar, stack y arquitectura) | `.claude/rules/` |
+| Reglas detalladas (no inventar, stack, arquitectura y comentarios) | `.claude/rules/` |
 | Specs | `specs/` (se crea con la primera) |
 | Script de verificación | `scripts/verificar.sh` |
 | Hooks de Claude Code (inicio, grafo primero, tras git y parada) | `.claude/settings.json` → `scripts/ganchos.mjs` |
