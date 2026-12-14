@@ -1,0 +1,11 @@
+# Estado de la tarea del arnés: es de cada carpeta de trabajo, no se versiona
+.arnes/
+
+# Lo que compila cargo
+/target/
+
+# Secretos y configuración local
+.env*
+
+# Grafo de graphify: se reconstruye en cada carpeta de trabajo
+graphify-out/

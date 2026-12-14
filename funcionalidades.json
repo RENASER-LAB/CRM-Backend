@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "nota": "Cada funcionalidad nace en «pendiente». Solo pasa a «pasa» con el comando verificar en 0 y su E2E en verde. El agente cambia el estado, nunca borra ni reescribe la descripción ni la prueba.",
+  "funcionalidades": []
+}

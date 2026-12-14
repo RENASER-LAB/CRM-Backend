@@ -1,0 +1,32 @@
+# Perfil del arnés para el backend del CRM (Rust). El núcleo (~/Documentos/arnes) no trae un perfil base de Rust,
+# así que el stack es `otro` y los comandos se escribieron a mano siguiendo el perfil del frontend (../crm-prototipo).
+version: 1
+nombre: "crm-backend"
+stack: otro
+rutas:
+  instrucciones: AGENTS.md
+  progreso: PROGRESO.md
+  funcionalidades: funcionalidades.json
+  specs: specs/
+comandos:
+  especificar: "skill: escribe la spec en specs/NNN-<tema>/spec.md"
+  aclarar: "skill: pregunta lo ambiguo a quien decide, en el diálogo de la consola y con la opción recomendada primero"
+  planear: "skill: plan técnico (tablas, migraciones de SQLx y contrato de la API), con el enlace oficial de cada pieza que use"
+  dividir: "skill: tareas ordenadas"
+  reproducir: "agente: issue + prueba que falla por la causa"
+  implementar: "agente: el cambio y sus pruebas, nada fuera del alcance"
+  # Compilar Rust es un trabajo pesado: pasa por pesado.sh (uno a la vez en la máquina y con tope de memoria).
+  verificar: "~/.config/renaser-e2e/herramientas/pesado.sh scripts/verificar.sh"
+  verificar_rapido: "~/.config/renaser-e2e/herramientas/pesado.sh scripts/verificar.sh --rapido"
+  e2e: "manual: pedidos reales a la API del servidor local con una base de prueba (nunca producción); pasa a ser un script cuando exista el primer endpoint"
+  logs: "manual: leer el registro del servidor local durante el E2E buscando ERROR, panics y trazas nuevas"
+  mejorar: "agente: arnes incidente «qué pasó» --causa <causa>, agregar la mejora (regla, chequeo, prueba, hook o tope) y arnes incidente cerrar <id> --mejora <archivo> --tipo <tipo>"
+  pr: "manual: sin remoto; el pedido de cambios es la rama de la tarea más specs/NNN-<tema>/pedido-de-cambios.md (con remoto: gh pr create --fill)"
+  cerrar: "manual: git worktree remove <carpeta> && git branch -d <rama>"
+reglas:
+  - "Una tarea por rama y por carpeta de trabajo (WIP=1)."
+  - "Primero el plan aprobado por el dueño (tablas, API y orden de trabajo); después el código."
+  - "Nunca contra producción ni con sus secretos."
+  - "Solo el dueño aprueba y fusiona."
+  - "Reglas de código en .claude/rules/ (no inventar, stack tecnológico y arquitectura, que la escribe el dueño)."
+  - "Sin crates nuevos ni librerías propias sin aprobación del dueño; siempre con la documentación oficial."

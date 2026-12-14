@@ -1,0 +1,94 @@
+# crm-backend
+
+<!-- Mapa corto para cualquier agente (≤ 100 líneas). CLAUDE.md lo importa y suma solo lo propio de Claude Code.
+     Lo detallado vive en .claude/rules/; aquí no se repite. -->
+
+## Qué es
+Backend en **Rust** del CRM de Renaser. Reemplaza los datos de prueba del frontend (`../crm-prototipo`, Next.js) por
+datos reales servidos por una API. El frontend ya tiene 5 roles en `main`: Gerencia, Marketing, Coordinación de
+marketing, Atención al cliente y Administrador.
+
+Todavía **no tiene código**. Primero va el plan (tablas, rutas de la API y orden de trabajo), que el dueño aprueba.
+
+## Stack
+Decidido por el dueño. Los crates y sus enlaces oficiales están en `.claude/rules/stack-tecnologico.md`.
+- **Backend:** Rust + Axum + Tokio + Tower
+- **Inteligencia artificial:** Rig + RAG + RMCP
+- **Persistencia:** PostgreSQL + SQLx + pgvector
+- **Seguridad:** OIDC + RBAC + ABAC
+
+Rust estable 1.100 instalado con `rustup` (`cargo`, `rustfmt` y `clippy`). Sigue **por decidir con el dueño**: los
+módulos reales, los crates de apoyo, el proveedor de OIDC y los modelos de IA. No los elijas por tu cuenta.
+
+## Al empezar
+0. Lee completas las reglas de `.claude/rules/`: `arquitectura.md`, `stack-tecnologico.md` y `no-inventar.md`. Claude
+   Code las carga solo; otros agentes tienen que abrirlas.
+1. `git status --short` y `git log --oneline -5`: dónde estás y si hay cambios ajenos.
+2. Lee `PROGRESO.md` (estado verificado y siguiente paso) y `funcionalidades.json` (qué pasa y qué no).
+3. `arnes estado`: si hay una tarea en curso en esta carpeta, sigue desde su nodo; si no, `arnes iniciar <tarea>`.
+
+## Cómo se verifica
+| Comando | Qué hace | Cuándo |
+|---|---|---|
+| `scripts/verificar.sh --rapido` | arnés válido + formato (`cargo fmt`) + `clippy` sin avisos | en cada cambio |
+| `scripts/verificar.sh` | lo anterior + todas las pruebas (`cargo test`) | **antes de decir «terminado»**; debe salir en 0 |
+| `arnes correr` | corre el comando del nodo actual y avanza según su código de salida | en el nodo «verificar» del arnés |
+
+- Compilar es pesado: el perfil lo pasa por `~/.config/renaser-e2e/herramientas/pesado.sh` (un trabajo pesado a la vez
+  en la máquina y con tope de memoria). A mano, úsalo igual: `pesado.sh scripts/verificar.sh`.
+- Mientras no exista `Cargo.toml`, `scripts/verificar.sh` sale en 1 a propósito: sin código no hay nada que dar por bueno.
+- El resultado es el código de salida. No lo juzgues filtrando la salida con `grep` o `head`.
+- E2E: pedidos reales a la API del servidor local con una base de prueba. Hoy es manual; pasa a ser un script con el
+  primer endpoint.
+
+## Roles
+| Rol | Qué hace | Qué no hace |
+|---|---|---|
+| **Dueño** (Ricardo) | decide, escribe la arquitectura, aprueba y fusiona | — |
+| **Agente principal** | lleva la tarea por el arnés, reparte, integra e implementa lo pequeño | no se aprueba solo ni fusiona |
+| **Explorador** | busca en código y documentación, y devuelve un resumen con rutas | no edita |
+| **Implementador** | hace una pieza completa, con sus pruebas | no sale de su pieza ni se califica |
+| **Revisor** | audita el diff contra la spec y las reglas, con otro modelo que el implementador | no edita |
+| **Verificador** | corre `scripts/verificar.sh` completo y comprueba la evidencia | no arregla lo que juzga |
+
+Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementar con los hallazgos.
+- **Un solo agente por defecto.** Se reparte solo si hay piezas independientes o una lectura que llenaría el contexto. Se
+  divide por pieza completa (código y pruebas juntos), no por tipo de trabajo.
+- **«Terminado» se acuerda antes de escribir código**, en la spec: qué se comprueba y con qué comando.
+- **Cada pieza tiene un solo responsable**, anotado en las tareas de la spec. Si se detiene sin entregar, el agente
+  principal la reasigna.
+- **Lo compartido tiene turno:** hasta 3 implementadores a la vez, cada uno en su carpeta de trabajo y con su base de
+  prueba; lo pesado, uno a la vez con `pesado.sh`. Las migraciones de un módulo las escribe un solo agente.
+- Al pasar trabajo, entrega la evidencia exacta (comando, salida, `archivo:línea`), no solo una conclusión.
+
+## Reglas que no se negocian
+- **No inventes.** Primero se busca en la documentación oficial del stack; sin crates nuevos ni librerías propias, y
+  nunca una API de memoria → `.claude/rules/no-inventar.md`
+- **El stack es cerrado.** No se cambia ni se le suma nada sin aprobación del dueño → `.claude/rules/stack-tecnologico.md`
+- **La arquitectura la escribe el dueño** (v0.1, en revisión): no la edites ni la completes sin que él lo pida. Si
+  choca con otra regla, pregúntale → `.claude/rules/arquitectura.md`
+- **Primero el plan, después el código.** Nada de código del backend hasta que el dueño apruebe el plan en un artifact.
+- **Nunca probar en producción.** Toda prueba corre en local, con base de prueba y cuentas de prueba. Si algo solo se
+  puede probar con un servicio real (Meta, WhatsApp, pagos), se arma en local y se le pregunta al dueño antes.
+- **No declares victoria.** «Terminado» es `scripts/verificar.sh` en 0 y el E2E pasado, no «compila».
+- Una tarea por rama y por carpeta de trabajo. No toques lo que no te pidieron: un segundo problema se anota aparte.
+- Solo el dueño aprueba y fusiona. Tú dejas el cambio listo con la evidencia.
+- Si te falta una regla de negocio o una decisión técnica, pregúntala al dueño, con la opción recomendada
+  primero. No la inventes.
+- Si algo salió mal, mejora el arnés, no solo el código: `arnes incidente "<qué pasó>"` y ciérralo con una mejora concreta.
+- Todo lo del backend vive dentro de esta carpeta; nada suelto en `~/Documentos`.
+
+## Dónde está cada cosa
+| Qué | Dónde |
+|---|---|
+| Frontend (pantallas, roles y reglas de estado ya probadas) | `../crm-prototipo` |
+| Diseño de base de datos previo (propuesta de noviembre, por aprobar) | `../crm-prototipo/docs/diseno-bd-tablas.json` |
+| Reglas detalladas (no inventar, stack y arquitectura) | `.claude/rules/` |
+| Specs | `specs/` (se crea con la primera) |
+| Script de verificación | `scripts/verificar.sh` |
+| Hooks de Claude Code (inicio, grafo primero, tras git y parada) | `.claude/settings.json` → `scripts/ganchos.mjs` |
+| Poner al día el grafo de graphify (cuando haya código) | `scripts/grafo-al-dia.sh` |
+| Progreso entre sesiones | `PROGRESO.md` |
+| Funcionalidades y su estado | `funcionalidades.json` |
+| Perfil del arnés (comandos, reglas y presupuestos) | `arnes.perfil.yaml` |
+| Núcleo del arnés (grafo, validador y plantillas) | `~/Documentos/arnes` |
