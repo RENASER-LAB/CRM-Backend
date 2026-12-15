@@ -95,4 +95,7 @@ Decisión presentada en el artifact «Agente de publicaciones» (https://claude.
 20. **Aviso a Coordinación** por cupo agotado o sesión vencida: lo suma la sesión «crm backend» a notificaciones; mientras,
     queda en trazas y en el estado del trabajo.
 21. **`rig-agent` se quita:** el arnés vive en application y el texto sale con `rig-core`.
-22. Crates aprobados para el plan: `rig-agent` y `rig-reqwest` 0.47.2 (reqwest 0.13 junto a la 0.12.28). Ver `plan.md`.
+22. **Biblioteca, como n8n:** la búsqueda usa cualquiera de las palabras (OR) ordenada por relevancia; una fuente usada
+    deja de servir solo para esa marca; como máximo 2 fragmentos por fuente en cada búsqueda.
+23. **Licencia CDLA-Permissive-2.0** aprobada solo para `webpki-root-certs` (llega por Rig), como excepción en `deny.toml`.
+24. Crates aprobados para el plan: `rig-agent` y `rig-reqwest` 0.47.2 (reqwest 0.13 junto a la 0.12.28). Ver `plan.md`.
