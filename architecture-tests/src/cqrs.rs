@@ -33,6 +33,13 @@ pub const MODULOS_CQRS: [ReglasModulo; 2] = [
             "EditarEmpresa",
             "CargarEmpresa",
             "ErrorGuardar",
+            "Marca",
+            "NuevaMarca",
+            "CambiosMarca",
+            "CrearMarca",
+            "EditarMarca",
+            "CargarMarca",
+            "ErrorGuardarMarca",
         ],
     },
     ReglasModulo {

@@ -49,6 +49,24 @@ fn una_consulta_que_usa_la_entidad_o_un_dato_de_alta_se_detecta() {
 }
 
 #[test]
+fn una_consulta_de_marcas_que_usa_la_entidad_o_los_tipos_de_escritura_de_marcas_se_detecta() {
+    let e = violaciones(
+        "use x::{CargarMarca, ErrorGuardarMarca, LeerMarcas};\nfn ver() {\n    let m: Marca = todo();\n    let n = NuevaMarca::validar();\n}",
+    );
+    assert_eq!(
+        e,
+        vec![
+            "consultas.rs:1: CargarMarca (entidad o tipo de escritura del módulo)",
+            "consultas.rs:1: ErrorGuardarMarca (entidad o tipo de escritura del módulo)",
+            "consultas.rs:3: Marca (entidad o tipo de escritura del módulo)",
+            "consultas.rs:4: NuevaMarca (entidad o tipo de escritura del módulo)",
+        ]
+    );
+    // Lo de lectura de marcas no se marca.
+    assert!(violaciones("use x::{LeerMarcas, MarcaVista, ConsultasMarcas, EstadoMarca};").is_empty());
+}
+
+#[test]
 fn una_consulta_con_sql_que_escribe_se_detecta_en_mayusculas_o_minusculas() {
     let sql = [
         "INSERT INTO x",
