@@ -43,6 +43,8 @@ pub const MODULOS_CQRS: [ReglasModulo; 2] = [
             "Rol",
             "AgregarPersona",
             "CambiarRol",
+            "CambiarPermisos",
+            "RolConPermisos",
             "ErrorGuardar",
         ],
     },
