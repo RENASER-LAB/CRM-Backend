@@ -1,9 +1,14 @@
-//! Adaptadores de salida de notificaciones: la cola en PostgreSQL con seguridad por fila (esquema `notificaciones`).
+//! Adaptadores de salida de notificaciones: la cola en PostgreSQL con seguridad por fila (esquema `notificaciones`) y el
+//! envío por SMTP con `lettre`, el único lugar que lo conoce.
 
+mod config_smtp;
 mod envios;
 mod filas;
+mod smtp;
 
+pub use config_smtp::{ConfigSmtp, DatosSmtp, ErrorConfigSmtp, ModoSmtp};
 pub use envios::EnviosPg;
+pub use smtp::CorreoSmtp;
 
 use sqlx::migrate::Migrator;
 
