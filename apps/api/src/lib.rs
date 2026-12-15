@@ -14,7 +14,7 @@ use identidad_inbound::exigir_sesion;
 use identidad_outbound::{
     ConfigKeycloak, ErrorConfig, IntrospeccionKeycloak, PersonasPorApi, RepoIdentidadesPg,
 };
-use notificaciones_application::{ConfigCola, ServicioCola, ServicioComandosNotificaciones};
+use notificaciones_application::{ConfigCola, ErrorConfigCola, ServicioCola, ServicioComandosNotificaciones};
 use notificaciones_domain::PoliticaReintentos;
 use notificaciones_inbound::ConfigTrabajador;
 use notificaciones_outbound::{ConfigSmtp, CorreoSmtp, DatosSmtp, EnviosPg, ErrorConfigSmtp};
@@ -55,10 +55,12 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     .await
 }
 
-/// Cuántos correos toma el trabajador por vuelta.
-const LOTE_DE_CORREOS: u16 = 10;
-/// Cuánto se reserva un correo tomado. Tiene que ser mayor que el tiempo máximo de un envío (30 s en `ConfigSmtp`).
-const ARRIENDO_DE_CORREOS: Duration = Duration::from_secs(120);
+/// Cuántos correos toma el trabajador por vuelta. Se mandan uno tras otro, así que el lote entero tiene que caber en el
+/// arriendo: [`ConfigCola::nueva`] lo exige y `config_correo` falla (y el servicio no arranca) si no cabe.
+const LOTE_DE_CORREOS: u16 = 5;
+/// Cuánto se reserva un lote tomado: 5 envíos de hasta 30 s (el tiempo máximo de `ConfigSmtp`) son 150 s, más 30 s de
+/// margen, y sobra para que un trabajador lento no pierda sus envíos antes de tiempo.
+const ARRIENDO_DE_CORREOS: Duration = Duration::from_secs(300);
 /// Intentos por correo y espera entre ellos: 30 s, 1 min, 2 min… hasta 1 h; al octavo intento pasa a `fallido`.
 const INTENTOS_DE_CORREO: u32 = 8;
 const ESPERA_BASE_DE_CORREO: Duration = Duration::from_secs(30);
@@ -117,17 +119,47 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
     Ok(http::con_capas(rutas, tiempo_pedido))
 }
 
-/// Valida la configuración del correo con las reglas de [`ConfigSmtp::validar`] (modo, host de loopback en el modo local,
-/// credenciales). `main` la llama antes de migrar: si no sirve, el servicio no arranca y no se manda nada.
-pub fn config_smtp(smtp: &Smtp) -> Result<ConfigSmtp, ErrorConfigSmtp> {
-    ConfigSmtp::validar(DatosSmtp {
+/// Por qué la configuración del correo no sirve.
+#[derive(Debug, thiserror::Error)]
+pub enum ErrorCorreo {
+    #[error(transparent)]
+    Smtp(#[from] ErrorConfigSmtp),
+    #[error(transparent)]
+    Cola(#[from] ErrorConfigCola),
+}
+
+/// La configuración del correo ya validada: el servidor SMTP y la cola que lo alimenta.
+pub struct ConfigCorreo {
+    smtp: ConfigSmtp,
+    cola: ConfigCola,
+}
+
+impl ConfigCorreo {
+    /// El modo de conexión, para las trazas de arranque.
+    pub fn modo(&self) -> notificaciones_outbound::ModoSmtp {
+        self.smtp.modo()
+    }
+}
+
+/// Valida la configuración del correo: las reglas de [`ConfigSmtp::validar`] (modo, host de loopback en el modo local,
+/// credenciales) y que el arriendo de la cola cubra un lote entero de envíos de hasta [`ConfigSmtp::tiempo_por_envio`]
+/// ([`ConfigCola::nueva`]). `main` la llama antes de migrar: si no sirve, el servicio no arranca y no se manda nada.
+pub fn config_correo(smtp: &Smtp) -> Result<ConfigCorreo, ErrorCorreo> {
+    let smtp = ConfigSmtp::validar(DatosSmtp {
         modo: &smtp.modo,
         host: &smtp.host,
         puerto: smtp.puerto,
         usuario: smtp.usuario.as_deref(),
         clave: smtp.clave.as_deref(),
         remitente: &smtp.remitente,
-    })
+    })?;
+    let cola = ConfigCola::nueva(
+        LOTE_DE_CORREOS,
+        ARRIENDO_DE_CORREOS,
+        smtp.tiempo_por_envio(),
+        PoliticaReintentos::nueva(INTENTOS_DE_CORREO, ESPERA_BASE_DE_CORREO, ESPERA_MAXIMA_DE_CORREO),
+    )?;
+    Ok(ConfigCorreo { smtp, cola })
 }
 
 /// Lanza el trabajador que manda los correos de la cola: [`ServicioCola`] sobre [`EnviosPg`] (la cola en PostgreSQL) y
@@ -136,25 +168,67 @@ pub fn config_smtp(smtp: &Smtp) -> Result<ConfigSmtp, ErrorConfigSmtp> {
 /// conexión TLS.
 pub fn trabajador_de_correo(
     pool: PgPool,
-    smtp: &ConfigSmtp,
+    config: &ConfigCorreo,
     apagado: watch::Receiver<bool>,
 ) -> Result<JoinHandle<()>, ErrorConfigSmtp> {
     let servicio = ServicioCola::nuevo(
         EnviosPg::nuevo(pool),
-        CorreoSmtp::nuevo(smtp)?,
-        ConfigCola {
-            lote: LOTE_DE_CORREOS,
-            arriendo: ARRIENDO_DE_CORREOS,
-            politica: PoliticaReintentos::nueva(
-                INTENTOS_DE_CORREO,
-                ESPERA_BASE_DE_CORREO,
-                ESPERA_MAXIMA_DE_CORREO,
-            ),
-        },
+        CorreoSmtp::nuevo(&config.smtp)?,
+        config.cola,
     );
     Ok(notificaciones_inbound::lanzar(
         Arc::new(servicio),
         ConfigTrabajador::default(),
         apagado,
     ))
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn smtp_local() -> Smtp {
+        Smtp {
+            modo: "local".into(),
+            host: "127.0.0.1".into(),
+            puerto: None,
+            usuario: None,
+            clave: None,
+            remitente: "CRM Renaser <crm@renaser.pe>".into(),
+        }
+    }
+
+    #[test]
+    fn el_lote_de_produccion_cabe_en_su_arriendo_en_cada_modo() {
+        let tls = Smtp {
+            modo: "starttls".into(),
+            host: "smtp.renaser.pe".into(),
+            usuario: Some("crm".into()),
+            clave: Some("clave".into()),
+            ..smtp_local()
+        };
+        assert!(config_correo(&smtp_local()).is_ok());
+        assert!(config_correo(&tls).is_ok());
+    }
+
+    #[test]
+    fn las_constantes_de_produccion_respetan_la_relacion_lote_por_tiempo_mas_margen() {
+        // Si alguien sube el lote o baja el arriendo sin pensar, esta prueba (y el arranque) fallan: otro trabajador podría
+        // retomar un envío vencido y el correo saldría dos veces.
+        let tiempo = config_correo(&smtp_local()).unwrap().smtp.tiempo_por_envio();
+        let necesario = tiempo * u32::from(LOTE_DE_CORREOS) + notificaciones_application::MARGEN_DEL_ARRIENDO;
+        assert!(
+            ARRIENDO_DE_CORREOS >= necesario,
+            "arriendo {ARRIENDO_DE_CORREOS:?} < {necesario:?}"
+        );
+        assert!(matches!(
+            ConfigCola::nueva(
+                LOTE_DE_CORREOS * 2,
+                necesario,
+                tiempo,
+                PoliticaReintentos::nueva(1, Duration::ZERO, Duration::ZERO)
+            ),
+            Err(ErrorConfigCola::ArriendoCorto { .. })
+        ));
+    }
 }

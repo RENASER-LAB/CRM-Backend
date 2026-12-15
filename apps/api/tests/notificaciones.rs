@@ -238,11 +238,7 @@ async fn un_fallo_pasajero_reintenta_hasta_el_tope_y_despues_queda_fallido_sin_m
     let (cola, e, k) = (EnviosPg::nuevo(pool.clone()), empresa(&pool).await, clave("tope"));
     cola.encolar(e, &nuevo(&k)).await.unwrap();
     let correo = Anotador::que_responde(|| Err(FalloEnvio::Transitorio(Motivo::nuevo("smtp 451"))));
-    let config = ConfigCola {
-        lote: 10,
-        arriendo: Duration::from_secs(60),
-        politica: politica(3),
-    };
+    let config = ConfigCola::nueva(10, Duration::from_secs(60), Duration::from_secs(1), politica(3)).unwrap();
     let servicio = ServicioCola::nuevo(cola.clone(), correo.clone(), config);
     let siempre = || true;
     let r1 = servicio.procesar_lote(&siempre).await.unwrap();
@@ -277,11 +273,7 @@ async fn un_fallo_permanente_queda_fallido_de_una_vez() {
     );
     cola.encolar(e, &nuevo(&k)).await.unwrap();
     let correo = Anotador::que_responde(|| Err(FalloEnvio::Permanente(Motivo::nuevo("smtp 550"))));
-    let config = ConfigCola {
-        lote: 10,
-        arriendo: Duration::from_secs(60),
-        politica: politica(5),
-    };
+    let config = ConfigCola::nueva(10, Duration::from_secs(60), Duration::from_secs(1), politica(5)).unwrap();
     ServicioCola::nuevo(cola, correo, config)
         .procesar_lote(&|| true)
         .await
@@ -393,11 +385,7 @@ async fn dos_trabajadores_a_la_vez_mandan_cada_envio_una_sola_vez() {
         cola.encolar(e, &nuevo(k)).await.unwrap();
     }
     let correo = Anotador::que_acepta();
-    let config = ConfigCola {
-        lote: 5,
-        arriendo: Duration::from_secs(60),
-        politica: politica(3),
-    };
+    let config = ConfigCola::nueva(5, Duration::from_secs(60), Duration::from_secs(1), politica(3)).unwrap();
     let trabajador = |correo: Anotador| {
         let servicio = ServicioCola::nuevo(EnviosPg::nuevo(pool.clone()), correo, config);
         async move { while servicio.procesar_lote(&|| true).await.unwrap().tomados > 0 {} }

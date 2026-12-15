@@ -6,4 +6,6 @@ pub mod ports;
 pub mod use_cases;
 
 pub use ports::inbound::{ProcesarCola, ResumenLote};
-pub use use_cases::{ConfigCola, ServicioCola, ServicioComandosNotificaciones};
+pub use use_cases::{
+    ConfigCola, ErrorConfigCola, MARGEN_DEL_ARRIENDO, ServicioCola, ServicioComandosNotificaciones,
+};

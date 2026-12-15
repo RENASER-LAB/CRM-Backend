@@ -7,7 +7,10 @@ mod comun;
 use comun::{ColaEnMemoria, CorreoDeMentira};
 use kernel::{EmpresaId, ErrorAlmacen, UsuarioId};
 use notificaciones_api::{Aviso, Encolado, EncolarAviso, ErrorEncolar};
-use notificaciones_application::{ConfigCola, ProcesarCola, ServicioCola, ServicioComandosNotificaciones};
+use notificaciones_application::{
+    ConfigCola, ErrorConfigCola, MARGEN_DEL_ARRIENDO, ProcesarCola, ServicioCola,
+    ServicioComandosNotificaciones,
+};
 use notificaciones_domain::{EstadoEnvio, FalloEnvio, MOTIVO_SIN_INTENTOS, Motivo, PoliticaReintentos};
 use std::time::Duration;
 use uuid::Uuid;
@@ -26,11 +29,13 @@ fn aviso(usuario: u128) -> Aviso {
 }
 
 fn config(lote: u16) -> ConfigCola {
-    ConfigCola {
+    ConfigCola::nueva(
         lote,
-        arriendo: Duration::from_secs(120),
-        politica: PoliticaReintentos::nueva(3, Duration::from_secs(10), Duration::from_secs(60)),
-    }
+        Duration::from_secs(120),
+        Duration::from_secs(1),
+        PoliticaReintentos::nueva(3, Duration::from_secs(10), Duration::from_secs(60)),
+    )
+    .unwrap()
 }
 
 fn siempre() -> impl Fn() -> bool + Sync {
@@ -235,7 +240,7 @@ async fn un_envio_que_agoto_sus_intentos_por_caidas_no_se_manda_y_pasa_a_fallido
             &cola,
             1,
             Duration::from_secs(120),
-            &config(1).politica,
+            config(1).politica(),
         )
         .await
         .unwrap();
@@ -272,7 +277,7 @@ async fn el_lote_respeta_su_tamano_y_avisa_si_hay_mas() {
 async fn un_resultado_tardio_no_pisa_a_quien_retomo_el_envio() {
     let cola = ColaEnMemoria::default();
     encolar_n(&cola, 1).await;
-    let politica = config(1).politica;
+    let politica = *config(1).politica();
     let arriendo = Duration::from_secs(120);
     use notificaciones_application::ports::outbound::ColaDeEnvios;
     let primero = cola.tomar_lote(1, arriendo, &politica).await.unwrap().remove(0);
@@ -324,4 +329,52 @@ async fn si_la_cola_no_responde_al_procesar_no_se_manda_nada() {
     let s = ServicioCola::nuevo(ColaEnMemoria::caida(), correo.clone(), config(10));
     assert_eq!(s.procesar_lote(&siempre()).await, Err(ErrorAlmacen::NoDisponible));
     assert!(correo.pedidos().is_empty());
+}
+
+fn politica() -> PoliticaReintentos {
+    PoliticaReintentos::nueva(3, Duration::from_secs(10), Duration::from_secs(60))
+}
+
+#[test]
+fn el_arriendo_tiene_que_cubrir_el_lote_entero_mas_el_margen() {
+    let por_envio = Duration::from_secs(30);
+    // 5 envíos × 30 s + margen: justo alcanza; un segundo menos, no.
+    let justo = por_envio * 5 + MARGEN_DEL_ARRIENDO;
+    assert!(ConfigCola::nueva(5, justo, por_envio, politica()).is_ok());
+    let corto = justo - Duration::from_secs(1);
+    assert_eq!(
+        ConfigCola::nueva(5, corto, por_envio, politica()).unwrap_err(),
+        ErrorConfigCola::ArriendoCorto {
+            arriendo_s: corto.as_secs(),
+            necesario_s: justo.as_secs()
+        }
+    );
+}
+
+#[test]
+fn un_lote_mas_grande_o_un_envio_mas_lento_piden_mas_arriendo() {
+    let arriendo = Duration::from_secs(120);
+    // El arriendo de 120 s sirve para 3 envíos de 30 s (3 × 30 + 30), pero no para 10 (el caso que dio doble envío).
+    assert!(ConfigCola::nueva(3, arriendo, Duration::from_secs(30), politica()).is_ok());
+    assert!(matches!(
+        ConfigCola::nueva(10, arriendo, Duration::from_secs(30), politica()),
+        Err(ErrorConfigCola::ArriendoCorto { .. })
+    ));
+    assert!(matches!(
+        ConfigCola::nueva(3, arriendo, Duration::from_secs(60), politica()),
+        Err(ErrorConfigCola::ArriendoCorto { .. })
+    ));
+}
+
+#[test]
+fn un_lote_vacio_o_un_tiempo_desmedido_no_pasan() {
+    assert_eq!(
+        ConfigCola::nueva(0, Duration::from_secs(600), Duration::from_secs(1), politica()).unwrap_err(),
+        ErrorConfigCola::LoteVacio
+    );
+    // Sin desbordar: un tiempo enorme da «arriendo corto», no un pánico.
+    assert!(matches!(
+        ConfigCola::nueva(u16::MAX, Duration::from_secs(600), Duration::MAX, politica()),
+        Err(ErrorConfigCola::ArriendoCorto { .. })
+    ));
 }

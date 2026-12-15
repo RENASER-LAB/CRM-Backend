@@ -7,14 +7,74 @@ use kernel::ErrorAlmacen;
 use notificaciones_domain::{Decision, PoliticaReintentos};
 use std::time::Duration;
 
-/// Cuánto tomar, cuánto arrendar y cómo reintentar.
+/// Colchón del arriendo: cubre lo que tardan, por cada envío, tomarlo y registrar su resultado en la base, y la diferencia
+/// entre relojes. Se suma al tiempo máximo del lote al validar [`ConfigCola`].
+pub const MARGEN_DEL_ARRIENDO: Duration = Duration::from_secs(30);
+
+/// Por qué una [`ConfigCola`] no sirve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ErrorConfigCola {
+    #[error("el lote tiene que ser de al menos 1 envío")]
+    LoteVacio,
+    #[error(
+        "el arriendo ({arriendo_s} s) no cubre el lote: hacen falta al menos {necesario_s} s (lote × tiempo máximo por envío \
+         + margen); si no, otro trabajador podría retomar un envío que este aún no manda y saldría dos veces"
+    )]
+    ArriendoCorto { arriendo_s: u64, necesario_s: u64 },
+}
+
+/// Cuánto tomar, cuánto arrendar y cómo reintentar. Solo existe si el arriendo cubre el lote entero.
 #[derive(Debug, Clone, Copy)]
 pub struct ConfigCola {
+    lote: u16,
+    arriendo: Duration,
+    politica: PoliticaReintentos,
+}
+
+impl ConfigCola {
+    /// Valida que el lote entero quepa en el arriendo: los envíos de un lote se mandan uno tras otro y todos quedan
+    /// arrendados desde que se toman, así que el último termina, en el peor caso, `lote × tiempo_por_envio` después.
+    /// Exige `arriendo ≥ lote × tiempo_por_envio + `[`MARGEN_DEL_ARRIENDO`]. `tiempo_por_envio` es el tiempo máximo de un
+    /// envío completo que garantiza el adaptador de correo (30 s en `ConfigSmtp`).
+    pub fn nueva(
+        lote: u16,
+        arriendo: Duration,
+        tiempo_por_envio: Duration,
+        politica: PoliticaReintentos,
+    ) -> Result<Self, ErrorConfigCola> {
+        if lote == 0 {
+            return Err(ErrorConfigCola::LoteVacio);
+        }
+        let necesario = tiempo_por_envio
+            .saturating_mul(u32::from(lote))
+            .saturating_add(MARGEN_DEL_ARRIENDO);
+        if arriendo < necesario {
+            return Err(ErrorConfigCola::ArriendoCorto {
+                arriendo_s: arriendo.as_secs(),
+                necesario_s: necesario.as_secs(),
+            });
+        }
+        Ok(Self {
+            lote,
+            arriendo,
+            politica,
+        })
+    }
+
     /// Envíos por vuelta.
-    pub lote: u16,
-    /// Cuánto se reserva un envío tomado; tiene que ser mayor que el tiempo máximo de un envío.
-    pub arriendo: Duration,
-    pub politica: PoliticaReintentos,
+    pub const fn lote(&self) -> u16 {
+        self.lote
+    }
+
+    /// Cuánto se reserva un lote tomado.
+    pub const fn arriendo(&self) -> Duration {
+        self.arriendo
+    }
+
+    /// Cuántas veces se intenta y cuánto se espera entre intentos.
+    pub const fn politica(&self) -> &PoliticaReintentos {
+        &self.politica
+    }
 }
 
 /// Procesa la cola con una cola de envíos y un servidor de correo, ambos genéricos (DIP).

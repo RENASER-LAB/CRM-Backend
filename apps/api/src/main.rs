@@ -32,7 +32,7 @@ const TOPE_TAREAS: Duration = Duration::from_secs(5);
 /// trabajador de correo y [`crm_api::completar_roles_cada`], que se apagan con el mismo aviso.
 async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::desde_entorno()?;
-    let smtp = crm_api::config_smtp(&config.smtp)?;
+    let correo = crm_api::config_correo(&config.smtp)?;
     match &config.url_migraciones {
         Some(url) => {
             let dueno = bd::conectar(url, 2).await?;
@@ -44,10 +44,10 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let pool = bd::conectar(&config.url_bd, config.max_conexiones).await?;
     let app = crm_api::aplicacion(pool.clone(), config.tiempo_pedido, config.keycloak.clone())?;
     let escucha = tokio::net::TcpListener::bind(config.direccion).await?;
-    tracing::info!(direccion = %config.direccion, modo_correo = ?smtp.modo(), "crm-backend escuchando");
+    tracing::info!(direccion = %config.direccion, modo_correo = ?correo.modo(), "crm-backend escuchando");
 
     let (avisar, aviso) = watch::channel(false);
-    let trabajador = crm_api::trabajador_de_correo(pool.clone(), &smtp, aviso.clone())?;
+    let trabajador = crm_api::trabajador_de_correo(pool.clone(), &correo, aviso.clone())?;
     let avisar = Arc::new(avisar);
     let desde_la_senal = Arc::clone(&avisar);
     tokio::spawn(async move {

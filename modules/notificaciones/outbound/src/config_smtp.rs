@@ -149,6 +149,11 @@ impl ConfigSmtp {
         self
     }
 
+    /// El tiempo máximo de un envío completo. La cola lo usa para comprobar que su arriendo cubre un lote entero.
+    pub fn tiempo_por_envio(&self) -> Duration {
+        self.tiempo
+    }
+
     /// El modo de conexión.
     pub fn modo(&self) -> ModoSmtp {
         self.modo

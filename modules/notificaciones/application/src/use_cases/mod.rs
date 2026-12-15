@@ -4,5 +4,5 @@ mod cola;
 mod comandos;
 mod plantillas;
 
-pub use cola::{ConfigCola, ServicioCola};
+pub use cola::{ConfigCola, ErrorConfigCola, MARGEN_DEL_ARRIENDO, ServicioCola};
 pub use comandos::ServicioComandosNotificaciones;
