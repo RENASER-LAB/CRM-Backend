@@ -57,14 +57,16 @@ impl<A: GuardarEmpresa + BuscarEmpresas> ServicioEmpresas<A> {
     /// permiso»; a quien no la ve, «no existe». Devuelve la empresa para no leerla dos veces.
     async fn para_administrar(&self, actor: &Actor, id: EmpresaId) -> Result<Empresa, ErrorEmpresas> {
         let e = self.almacen.por_id(id).await?.ok_or(ErrorEmpresas::NoExiste)?;
-        match (
+        let acceso = match (
             actor.administrar_plataforma(),
             actor.ver_empresa(id, e.estado() == EstadoEmpresa::Activa),
         ) {
-            (Acceso::Permitido, _) => Ok(e),
-            (_, Acceso::Permitido) => Err(ErrorEmpresas::SinPermiso),
-            _ => Err(ErrorEmpresas::NoExiste),
-        }
+            (Acceso::Permitido, _) => Acceso::Permitido,
+            (_, Acceso::Permitido) => Acceso::SinPermiso,
+            _ => Acceso::Oculto,
+        };
+        exigir(acceso, actor, Some(id))?;
+        Ok(e)
     }
 
     /// Lleva la empresa al estado pedido. Si ya está ahí, la devuelve sin tocarla: repetirlo es seguro.
@@ -84,9 +86,9 @@ impl<A: GuardarEmpresa + BuscarEmpresas> ServicioEmpresas<A> {
     }
 }
 
-/// «Sin permiso» si la regla no lo permite.
-fn exigir(acceso: Acceso) -> Result<(), ErrorEmpresas> {
-    match acceso {
+/// «Sin permiso» u «oculta» (404) si la regla no lo permite; la negación queda en las trazas con [`Acceso::registrar`].
+fn exigir(acceso: Acceso, actor: &Actor, empresa: Option<EmpresaId>) -> Result<(), ErrorEmpresas> {
+    match acceso.registrar(actor, empresa) {
         Acceso::Permitido => Ok(()),
         Acceso::SinPermiso => Err(ErrorEmpresas::SinPermiso),
         Acceso::Oculto => Err(ErrorEmpresas::NoExiste),
@@ -97,7 +99,7 @@ impl<A: GuardarEmpresa + BuscarEmpresas> CasosEmpresas for ServicioEmpresas<A> {
     /// Solo admin-plataforma ([`Actor::administrar_plataforma`]). Valida con [`NuevaEmpresa::validar`] y guarda con
     /// [`GuardarEmpresa::crear`].
     async fn crear(&self, actor: &Actor, d: CrearEmpresa) -> Result<EmpresaVista, ErrorEmpresas> {
-        exigir(actor.administrar_plataforma())?;
+        exigir(actor.administrar_plataforma(), actor, None)?;
         let nueva = NuevaEmpresa::validar(&d.nombre, &d.slug, d.ruc.as_deref(), d.zona_horaria.as_deref())?;
         Ok(EmpresaVista::from(&self.almacen.crear(&nueva).await?))
     }
@@ -108,7 +110,7 @@ impl<A: GuardarEmpresa + BuscarEmpresas> CasosEmpresas for ServicioEmpresas<A> {
         actor: &Actor,
         f: FiltroEmpresas,
     ) -> Result<Pagina<EmpresaVista, EmpresaId>, ErrorEmpresas> {
-        exigir(actor.administrar_plataforma())?;
+        exigir(actor.administrar_plataforma(), actor, None)?;
         let estado = f.estado.as_deref().map(EstadoEmpresa::desde_texto).transpose()?;
         let filas = self.almacen.listar(estado, f.despues, f.limite).await?;
         let vistas = filas.iter().map(EmpresaVista::from).collect();
@@ -118,7 +120,11 @@ impl<A: GuardarEmpresa + BuscarEmpresas> CasosEmpresas for ServicioEmpresas<A> {
     /// La empresa, si el actor puede verla ([`Actor::ver_empresa`]); si no, como si no existiera.
     async fn ver(&self, actor: &Actor, id: EmpresaId) -> Result<EmpresaVista, ErrorEmpresas> {
         let e = self.almacen.por_id(id).await?.ok_or(ErrorEmpresas::NoExiste)?;
-        exigir(actor.ver_empresa(id, e.estado() == EstadoEmpresa::Activa))?;
+        exigir(
+            actor.ver_empresa(id, e.estado() == EstadoEmpresa::Activa),
+            actor,
+            Some(id),
+        )?;
         Ok(EmpresaVista::from(&e))
     }
 

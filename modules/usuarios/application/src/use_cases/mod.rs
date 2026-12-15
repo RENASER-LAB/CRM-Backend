@@ -60,12 +60,12 @@ where
         Self { almacen, empresas }
     }
 
-    /// Para leer: la empresa existe (sus roles base quedan creados) y el actor la puede ver ([`Actor::ver_empresa`]).
-    /// A quien no la ve, como si no existiera.
+    /// Para leer: la empresa existe y el actor la puede ver ([`Actor::ver_empresa`]); a quien no la ve, como si no
+    /// existiera. Solo con permiso se crean sus roles base: quien no es de la empresa no provoca escrituras.
     async fn para_leer(&self, actor: &Actor, empresa: EmpresaId) -> Result<(), ErrorUsuarios> {
-        let activa = self.empresa_existente(empresa).await? == EstadoEmpresa::Activa;
-        match actor.ver_empresa(empresa, activa) {
-            Acceso::Permitido => Ok(()),
+        let activa = self.estado_empresa(empresa).await? == EstadoEmpresa::Activa;
+        match actor.ver_empresa(empresa, activa).registrar(actor, Some(empresa)) {
+            Acceso::Permitido => Ok(self.almacen.asegurar_base(empresa).await?),
             _ => Err(ErrorUsuarios::EmpresaNoExiste),
         }
     }
@@ -73,24 +73,24 @@ where
     /// Para cambiar personas: el actor las maneja ([`Actor::manejar_personas`]) y la empresa está activa. Otro miembro
     /// recibe «sin permiso»; quien no la ve, «no existe».
     async fn para_manejar(&self, actor: &Actor, empresa: EmpresaId) -> Result<(), ErrorUsuarios> {
-        let estado = self.empresa_existente(empresa).await?;
-        match actor.manejar_personas(empresa, estado == EstadoEmpresa::Activa) {
+        let estado = self.estado_empresa(empresa).await?;
+        match actor
+            .manejar_personas(empresa, estado == EstadoEmpresa::Activa)
+            .registrar(actor, Some(empresa))
+        {
             Acceso::Oculto => Err(ErrorUsuarios::EmpresaNoExiste),
             Acceso::SinPermiso => Err(ErrorUsuarios::SinPermiso),
             Acceso::Permitido if estado == EstadoEmpresa::Suspendida => Err(ErrorUsuarios::EmpresaSuspendida),
-            Acceso::Permitido => Ok(()),
+            Acceso::Permitido => Ok(self.almacen.asegurar_base(empresa).await?),
         }
     }
 
-    /// La empresa tiene que existir (si no, 404) y sus roles base quedan creados.
-    async fn empresa_existente(&self, empresa: EmpresaId) -> Result<EstadoEmpresa, ErrorUsuarios> {
-        let estado = self
-            .empresas
+    /// El estado de la empresa, que tiene que existir (si no, 404). Solo lee.
+    async fn estado_empresa(&self, empresa: EmpresaId) -> Result<EstadoEmpresa, ErrorUsuarios> {
+        self.empresas
             .estado(empresa)
             .await?
-            .ok_or(ErrorUsuarios::EmpresaNoExiste)?;
-        self.almacen.asegurar_base(empresa).await?;
-        Ok(estado)
+            .ok_or(ErrorUsuarios::EmpresaNoExiste)
     }
 
     /// Lleva la membresía al estado pedido. Si ya está ahí, la devuelve sin tocarla.

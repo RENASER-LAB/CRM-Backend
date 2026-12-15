@@ -32,6 +32,26 @@ pub enum Acceso {
     Oculto,
 }
 
+impl Acceso {
+    /// Deja en las trazas cada negación, con quién y sobre qué empresa, nunca el token (FR-009); el id del pedido lo
+    /// pone el span de plataforma. Devuelve el mismo acceso, para encadenarlo en los casos de uso.
+    pub fn registrar(self, actor: &Actor, empresa: Option<EmpresaId>) -> Self {
+        let motivo = match self {
+            Self::Permitido => return self,
+            Self::SinPermiso => "sin_permiso",
+            Self::Oculto => "oculta",
+        };
+        tracing::info!(
+            motivo,
+            usuario = ?actor.usuario.map(UsuarioId::valor),
+            admin_plataforma = actor.admin_plataforma,
+            empresa = ?empresa.map(EmpresaId::valor),
+            "acceso negado"
+        );
+        self
+    }
+}
+
 impl Actor {
     /// Su membresía activa en la empresa, si la tiene.
     fn membresia_activa(&self, empresa: EmpresaId) -> Option<&Membresia> {
