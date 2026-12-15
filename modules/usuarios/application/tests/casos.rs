@@ -6,6 +6,7 @@ mod comun;
 
 use comun::{Almacen, Empresas};
 use kernel::{Actor, EmpresaId, Limite, Membresia, ROL_ADMINISTRADOR, RolId, UsuarioId, Version};
+use usuarios_api::ConsultaPersonas;
 use usuarios_application::ports::outbound::EstadoEmpresa;
 use usuarios_application::{
     AgregarPersona, CambiarRol, CasosUsuarios, ErrorUsuarios, FiltroMiembros, ServicioUsuarios,
@@ -366,4 +367,46 @@ async fn sin_permiso_no_se_revisan_los_datos() {
         )
         .await;
     assert_eq!(r, Err(ErrorUsuarios::SinPermiso));
+}
+
+#[tokio::test]
+async fn consulta_personas_da_la_persona_del_correo_y_todas_sus_membresias() {
+    let s = servicio();
+    let m = s
+        .agregar(
+            &admin(),
+            A,
+            persona("rosa@renaser.pe", rol(&s, A, "Gerencia").await),
+        )
+        .await
+        .unwrap();
+    s.agregar(
+        &admin(),
+        B,
+        persona("rosa@renaser.pe", rol(&s, B, ROL_ADMINISTRADOR).await),
+    )
+    .await
+    .unwrap();
+    s.suspender(&admin(), B, m.usuario_id).await.unwrap();
+
+    assert_eq!(s.por_correo("rosa@renaser.pe").await.unwrap(), Some(m.usuario_id));
+    assert_eq!(s.por_correo("nadie@renaser.pe").await.unwrap(), None);
+
+    let mut todas = s.membresias(m.usuario_id).await.unwrap();
+    todas.sort_by_key(|x| x.empresa);
+    assert_eq!(
+        todas,
+        vec![
+            Membresia {
+                empresa: A,
+                rol: "Gerencia".into(),
+                activa: true
+            },
+            Membresia {
+                empresa: B,
+                rol: ROL_ADMINISTRADOR.into(),
+                activa: false
+            },
+        ]
+    );
 }

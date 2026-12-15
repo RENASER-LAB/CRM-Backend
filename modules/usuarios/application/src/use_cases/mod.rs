@@ -2,10 +2,12 @@
 
 use crate::ports::inbound::{AgregarPersona, CambiarRol, CasosUsuarios, FiltroMiembros};
 use crate::ports::outbound::{
-    BuscarMiembros, ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, RolesEmpresa,
+    BuscarMiembros, ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, PersonasGlobales,
+    RolesEmpresa,
 };
 use crate::vista::{MiembroVista, RolVista};
-use kernel::{Acceso, Actor, EmpresaId, ErrorAlmacen, Pagina, UsuarioId};
+use kernel::{Acceso, Actor, EmpresaId, ErrorAlmacen, Membresia, Pagina, UsuarioId};
+use usuarios_api::ConsultaPersonas;
 use usuarios_domain::{ErrorDato, EstadoMembresia, NuevoMiembro};
 
 /// Por qué falló un caso de uso de usuarios.
@@ -221,5 +223,21 @@ where
     ) -> Result<MiembroVista, ErrorUsuarios> {
         self.llevar_a(actor, empresa, usuario, EstadoMembresia::Activa)
             .await
+    }
+}
+
+impl<A, E> ConsultaPersonas for ServicioUsuarios<A, E>
+where
+    A: RolesEmpresa + GuardarMiembro + BuscarMiembros + PersonasGlobales,
+    E: ConsultaEmpresa,
+{
+    /// La persona de ese correo, con [`PersonasGlobales::persona_por_correo`].
+    async fn por_correo(&self, correo: &str) -> Result<Option<UsuarioId>, ErrorAlmacen> {
+        self.almacen.persona_por_correo(correo).await
+    }
+
+    /// Sus membresías en todas sus empresas, con [`PersonasGlobales::membresias_de`].
+    async fn membresias(&self, usuario: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
+        self.almacen.membresias_de(usuario).await
     }
 }

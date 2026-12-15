@@ -1753,6 +1753,9 @@ dependencies = [
 [[package]]
 name = "usuarios-api"
 version = "0.1.0"
+dependencies = [
+ "kernel",
+]
 
 [[package]]
 name = "usuarios-application"
@@ -1762,6 +1765,7 @@ dependencies = [
  "thiserror",
  "time",
  "tokio",
+ "usuarios-api",
  "usuarios-domain",
  "uuid",
 ]

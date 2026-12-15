@@ -1,11 +1,13 @@
 //! Repositorio de usuarios en PostgreSQL. Toda operación corre en una transacción fijada a su empresa
 //! ([`transaccion_de`]): las políticas de seguridad por fila solo dejan ver y escribir esa empresa.
 
-use kernel::{EmpresaId, ErrorAlmacen, Limite, RolId, UsuarioId, Version};
-use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId, Version};
+use plataforma::bd::{error_almacen, transaccion_de, transaccion_de_persona, viola_foranea, viola_unica};
 use sqlx::{FromRow, PgConnection, PgPool};
 use time::OffsetDateTime;
-use usuarios_application::ports::outbound::{BuscarMiembros, ErrorGuardar, GuardarMiembro, RolesEmpresa};
+use usuarios_application::ports::outbound::{
+    BuscarMiembros, ErrorGuardar, GuardarMiembro, PersonasGlobales, RolesEmpresa,
+};
 use usuarios_domain::{Correo, EstadoMembresia, Miembro, NombrePersona, NuevoMiembro, ROLES_BASE, Rol};
 use uuid::Uuid;
 
@@ -285,5 +287,48 @@ impl BuscarMiembros for RepoUsuariosPg {
         .map_err(error_almacen)?;
         tx.commit().await.map_err(error_almacen)?;
         filas.into_iter().map(FilaMiembro::a_miembro).collect()
+    }
+}
+
+#[derive(FromRow)]
+struct FilaMembresia {
+    empresa_id: Uuid,
+    rol: String,
+    activa: bool,
+}
+
+impl PersonasGlobales for RepoUsuariosPg {
+    /// `usuarios.usuarios` es global (sin seguridad por fila): se busca por su correo único.
+    async fn persona_por_correo(&self, correo: &str) -> Result<Option<UsuarioId>, ErrorAlmacen> {
+        let id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM usuarios.usuarios WHERE email = $1")
+            .bind(correo)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(error_almacen)?;
+        Ok(id.map(UsuarioId::desde))
+    }
+
+    /// Con [`transaccion_de_persona`], la política `propias` deja ver solo las membresías de esa persona.
+    async fn membresias_de(&self, usuario: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
+        let mut tx = transaccion_de_persona(&self.pool, usuario).await?;
+        let filas: Vec<FilaMembresia> = sqlx::query_as(
+            "SELECT m.empresa_id, r.nombre AS rol, m.estado = 'activa' AS activa
+             FROM usuarios.membresias m
+             JOIN usuarios.roles r ON r.empresa_id = m.empresa_id AND r.id = m.rol_id
+             WHERE m.usuario_id = $1",
+        )
+        .bind(usuario.valor())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(filas
+            .into_iter()
+            .map(|f| Membresia {
+                empresa: EmpresaId::desde(f.empresa_id),
+                rol: f.rol,
+                activa: f.activa,
+            })
+            .collect())
     }
 }

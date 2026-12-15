@@ -1,7 +1,7 @@
 //! Puertos de salida, partidos por intención (ISP). Los implementa `usuarios-outbound`; en las pruebas, un doble en
 //! memoria con el mismo contrato (LSP).
 
-use kernel::{EmpresaId, ErrorAlmacen, Limite, RolId, UsuarioId, Version};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId, Version};
 use std::future::Future;
 use usuarios_domain::{EstadoMembresia, Miembro, NuevoMiembro, Rol};
 
@@ -33,6 +33,18 @@ pub enum ErrorGuardar {
     ConflictoVersion,
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
+}
+
+/// Personas en todas sus empresas, para reconocer a quien inicia sesión.
+pub trait PersonasGlobales: Send + Sync {
+    fn persona_por_correo(
+        &self,
+        correo: &str,
+    ) -> impl Future<Output = Result<Option<UsuarioId>, ErrorAlmacen>> + Send;
+    fn membresias_de(
+        &self,
+        usuario: UsuarioId,
+    ) -> impl Future<Output = Result<Vec<Membresia>, ErrorAlmacen>> + Send;
 }
 
 /// Los roles de una empresa.

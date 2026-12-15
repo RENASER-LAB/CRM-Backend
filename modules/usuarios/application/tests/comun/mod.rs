@@ -3,12 +3,13 @@
 //! envenena, la prueba debe caerse.
 #![allow(clippy::unwrap_used)]
 
-use kernel::{EmpresaId, ErrorAlmacen, Limite, RolId, UsuarioId, Version};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId, Version};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use time::OffsetDateTime;
 use usuarios_application::ports::outbound::{
-    BuscarMiembros, ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, RolesEmpresa,
+    BuscarMiembros, ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, PersonasGlobales,
+    RolesEmpresa,
 };
 use usuarios_domain::{Correo, EstadoMembresia, Miembro, NombrePersona, NuevoMiembro, ROLES_BASE, Rol};
 use uuid::Uuid;
@@ -182,6 +183,24 @@ impl BuscarMiembros for Almacen {
         v.sort_by_key(|m| m.usuario_id);
         v.truncate(usize::from(limite.valor()) + 1);
         Ok(v)
+    }
+}
+
+impl PersonasGlobales for Almacen {
+    async fn persona_por_correo(&self, correo: &str) -> Result<Option<UsuarioId>, ErrorAlmacen> {
+        Ok(self.personas.lock().unwrap().get(correo).map(|(id, _)| *id))
+    }
+
+    async fn membresias_de(&self, usuario: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
+        let v = self.miembros.lock().unwrap();
+        Ok(v.iter()
+            .filter(|(_, m)| m.usuario_id == usuario)
+            .map(|(e, m)| Membresia {
+                empresa: *e,
+                rol: m.rol.nombre.clone(),
+                activa: m.estado == EstadoMembresia::Activa,
+            })
+            .collect())
     }
 }
 
