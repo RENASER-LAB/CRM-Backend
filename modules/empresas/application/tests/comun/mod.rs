@@ -2,15 +2,18 @@
 //! conflicto si la versión no coincide. Solo para pruebas: si el candado se envenena, la prueba debe caerse.
 #![allow(clippy::unwrap_used)]
 
-use empresas_application::ports::outbound::{BuscarEmpresas, ErrorGuardar, GuardarEmpresa};
+use empresas_application::EmpresaVista;
+use empresas_application::ports::outbound::{CargarEmpresa, ErrorGuardar, GuardarEmpresa, LeerEmpresas};
 use empresas_domain::{CambiosEmpresa, Empresa, EstadoEmpresa, NuevaEmpresa};
 use kernel::{EmpresaId, ErrorAlmacen, Limite, Version};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
 
-#[derive(Default)]
+/// Un solo almacén que cumple los puertos de los dos lados. Se clona para dar el mismo estado a los comandos y a las
+/// consultas, como lo hace la misma base en producción.
+#[derive(Default, Clone)]
 pub struct EnMemoria {
-    filas: Mutex<Vec<Empresa>>,
+    filas: Arc<Mutex<Vec<Empresa>>>,
     pub caido: bool,
 }
 
@@ -109,9 +112,21 @@ impl GuardarEmpresa for EnMemoria {
     }
 }
 
-impl BuscarEmpresas for EnMemoria {
+impl CargarEmpresa for EnMemoria {
     async fn por_id(&self, id: EmpresaId) -> Result<Option<Empresa>, ErrorAlmacen> {
         Ok(self.filas.lock().unwrap().iter().find(|f| f.id() == id).cloned())
+    }
+}
+
+impl LeerEmpresas for EnMemoria {
+    async fn ver(&self, id: EmpresaId) -> Result<Option<EmpresaVista>, ErrorAlmacen> {
+        Ok(self
+            .filas
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|f| f.id() == id)
+            .map(EmpresaVista::from))
     }
 
     async fn listar(
@@ -119,18 +134,17 @@ impl BuscarEmpresas for EnMemoria {
         estado: Option<EstadoEmpresa>,
         despues: Option<EmpresaId>,
         limite: Limite,
-    ) -> Result<Vec<Empresa>, ErrorAlmacen> {
-        let mut v: Vec<Empresa> = self
-            .filas
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|f| estado.is_none_or(|e| f.estado() == e))
-            .filter(|f| despues.is_none_or(|d| f.id() > d))
-            .cloned()
-            .collect();
-        v.sort_by_key(Empresa::id);
+    ) -> Result<Vec<EmpresaVista>, ErrorAlmacen> {
+        let mut v: Vec<&Empresa> = Vec::new();
+        let filas = self.filas.lock().unwrap();
+        v.extend(
+            filas
+                .iter()
+                .filter(|f| estado.is_none_or(|e| f.estado() == e))
+                .filter(|f| despues.is_none_or(|d| f.id() > d)),
+        );
+        v.sort_by_key(|e| e.id());
         v.truncate(usize::from(limite.valor()) + 1);
-        Ok(v)
+        Ok(v.into_iter().map(EmpresaVista::from).collect())
     }
 }

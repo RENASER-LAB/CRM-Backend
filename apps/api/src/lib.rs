@@ -3,8 +3,8 @@
 
 use axum::Router;
 use axum::middleware::from_fn_with_state;
-use empresas_application::ServicioEmpresas;
-use empresas_outbound::RepoEmpresasPg;
+use empresas_application::{ServicioComandosEmpresas, ServicioConsultasEmpresas};
+use empresas_outbound::{EscrituraEmpresasPg, LecturaEmpresasPg};
 use identidad_application::ServicioIdentidad;
 use identidad_inbound::exigir_sesion;
 use identidad_outbound::{
@@ -18,8 +18,8 @@ use std::time::Duration;
 use usuarios_application::ServicioUsuarios;
 use usuarios_outbound::{EmpresasPorApi, RepoUsuariosPg};
 
-type Empresas = ServicioEmpresas<RepoEmpresasPg>;
-type Usuarios = ServicioUsuarios<RepoUsuariosPg, EmpresasPorApi<Empresas>>;
+type ConsultasEmpresas = ServicioConsultasEmpresas<LecturaEmpresasPg>;
+type Usuarios = ServicioUsuarios<RepoUsuariosPg, EmpresasPorApi<ConsultasEmpresas>>;
 type Identidad = ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<Usuarios>>;
 
 /// Corre las migraciones de cada módulo en orden de dependencia: usuarios apunta a `empresas.empresas` e identidad a
@@ -35,14 +35,20 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     .await
 }
 
-/// Arma la aplicación: servicios con sus repositorios; usuarios consulta empresas por su API e identidad consulta
+/// Arma la aplicación: servicios con sus repositorios (en cada módulo, uno de comandos y otro de consultas sobre la
+/// misma base); usuarios consulta empresas por su API e identidad consulta
 /// usuarios por la suya. Las rutas de empresas y usuarios exigen sesión con [`exigir_sesion`]; `salud` y `listo`, no.
 /// Todo va envuelto en las capas de resiliencia de [`http::con_capas`]. Falla si la configuración de Keycloak no sirve.
 pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> Result<Router, ErrorConfig> {
-    let empresas = Arc::new(ServicioEmpresas::nuevo(RepoEmpresasPg::nuevo(pool.clone())));
+    let comandos_empresas = Arc::new(ServicioComandosEmpresas::nuevo(EscrituraEmpresasPg::nuevo(
+        pool.clone(),
+    )));
+    let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
+        pool.clone(),
+    )));
     let usuarios = Arc::new(ServicioUsuarios::nuevo(
         RepoUsuariosPg::nuevo(pool.clone()),
-        EmpresasPorApi(Arc::clone(&empresas)),
+        EmpresasPorApi(Arc::clone(&consultas_empresas)),
     ));
     let identidad: Arc<Identidad> = Arc::new(ServicioIdentidad::nuevo(
         IntrospeccionKeycloak::nuevo(ConfigKeycloak {
@@ -55,7 +61,7 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         PersonasPorApi(Arc::clone(&usuarios)),
     ));
     let protegidas = Router::new()
-        .merge(empresas_inbound::rutas(empresas))
+        .merge(empresas_inbound::rutas(comandos_empresas, consultas_empresas))
         .merge(usuarios_inbound::rutas(usuarios))
         .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
     let rutas = protegidas.merge(http::rutas_salud(pool));

@@ -1,8 +1,7 @@
-//! Puertos de salida: lo que el caso de uso necesita del almacén, partido por intención (ISP). Los implementa
-//! `empresas-outbound` con PostgreSQL y, en las pruebas, un doble en memoria con el mismo contrato (LSP).
+//! Puertos de salida de los comandos: escribir empresas y cargar la entidad para decidir sobre ella.
 
 use empresas_domain::{CambiosEmpresa, Empresa, EstadoEmpresa, NuevaEmpresa};
-use kernel::{EmpresaId, ErrorAlmacen, Limite, Version};
+use kernel::{EmpresaId, ErrorAlmacen, Version};
 use std::future::Future;
 
 /// Por qué no se pudo guardar.
@@ -42,14 +41,8 @@ pub trait GuardarEmpresa: Send + Sync {
     ) -> impl Future<Output = Result<Empresa, ErrorGuardar>> + Send;
 }
 
-/// Leer empresas.
-pub trait BuscarEmpresas: Send + Sync {
+/// Cargar la entidad de una empresa. Es del lado de los comandos: la usan para decidir el permiso de quien no es
+/// admin-plataforma y el motivo de un rechazo; quien solo quiere mostrarla usa [`crate::ports::outbound::LeerEmpresas`].
+pub trait CargarEmpresa: Send + Sync {
     fn por_id(&self, id: EmpresaId) -> impl Future<Output = Result<Option<Empresa>, ErrorAlmacen>> + Send;
-    /// Hasta `limite + 1` empresas ordenadas por id, después de `despues`: la de más indica que hay otra página.
-    fn listar(
-        &self,
-        estado: Option<EstadoEmpresa>,
-        despues: Option<EmpresaId>,
-        limite: Limite,
-    ) -> impl Future<Output = Result<Vec<Empresa>, ErrorAlmacen>> + Send;
 }
