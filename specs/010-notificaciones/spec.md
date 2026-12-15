@@ -44,6 +44,12 @@ POST …/usuarios ──► usuarios (agrega) ──► decorador de apps/api �
 - **Tomar** es un solo `UPDATE … RETURNING` sobre las filas que da `SELECT … FOR UPDATE SKIP LOCKED`: sube `intentos` y
   corre `proximo_intento` hacia adelante (el *arriendo*). Mientras el arriendo no venza, ningún otro trabajador toca la
   fila; si el servicio se cae a mitad de un envío, la fila vuelve a estar disponible al vencer el arriendo.
+- **El arriendo cubre el lote entero.** Los envíos de un lote se mandan uno tras otro, pero todos quedan arrendados desde
+  que se toman; el último puede salir, en el peor caso, `lote × tiempo máximo por envío` después. Por eso el arriendo tiene
+  que ser mayor o igual que `lote × tiempo máximo por envío + 30 s de margen`. `ConfigCola::nueva` lo exige (la
+  configuración no existe si no se cumple) y `apps/api` lo valida al arrancar con el tiempo real del adaptador de correo.
+  Alternativas que descarté por más complejas: arrendar fila por fila (un viaje más a la base por envío) o renovar el
+  arriendo mientras se manda (otra escritura y otra condición de carrera).
 - **Registrar** exige `estado = 'pendiente'` y el mismo número de `intentos` con que se tomó: un resultado tardío de un
   trabajador cuyo arriendo venció no pisa al que tomó la fila después.
 - La garantía honesta es de **«al menos una vez»**: SMTP no tiene confirmación transaccional. Si el servicio se cae entre
@@ -68,7 +74,8 @@ POST …/usuarios ──► usuarios (agrega) ──► decorador de apps/api �
 6. **[010-R6]** Dos trabajadores a la vez nunca toman el mismo envío (`SKIP LOCKED`), y un resultado tardío no pisa a
    otro (el número de intento es el candado). El correo lleva un `Message-ID` fijo por envío.
 7. **[010-R7]** Al recibir la señal de apagado, el trabajador termina el envío en curso, no toma más y `apps/api` espera
-   su fin con el mismo tope que a los pedidos en curso.
+   su fin, a la vez que a los pedidos en curso, con un solo tope de 45 s contado desde la señal (un envío tarda hasta 30 s).
+   El aviso de apagado llega a las tareas siempre, también si el servidor termina por un error.
 8. **[010-R8]** `lettre` solo lo usa `notificaciones-outbound`. El dominio y la aplicación no lo conocen: la aplicación
    pide `EnviarCorreo` (puerto de salida). Una prueba de arquitectura lo hace cumplir y tiene su caso negativo.
 9. **[010-R9]** La configuración de correo sale de variables de entorno: `CRM_SMTP_MODO` (`local`, `tls-implicito` o
@@ -93,6 +100,11 @@ POST …/usuarios ──► usuarios (agrega) ──► decorador de apps/api �
     destinatario, la clave ni el texto del servidor SMTP: solo un motivo corto y el código numérico.
 15. **[010-R15]** Para desarrollar en local, `deploy/local/compose.yaml` levanta Mailpit solo en `127.0.0.1`. El E2E
     levanta un Mailpit desechable y comprueba por su API HTTP que llegó el correo del caso real.
+
+16. **[010-R16]** El arriendo cubre el lote entero: `arriendo ≥ lote × tiempo máximo por envío + margen` (30 s). Se valida al
+    configurar la cola; con una relación rota el servicio no arranca. Una prueba falla si alguien sube el lote o baja el
+    arriendo sin cumplirla. El apagado espera, con un solo tope contado desde la señal, a los pedidos en curso y al envío
+    en curso a la vez.
 
 ## Terminado
 
@@ -126,8 +138,9 @@ POST …/usuarios ──► usuarios (agrega) ──► decorador de apps/api �
 
 | Qué | Valor | Dónde |
 |---|---|---|
-| Envíos por vuelta | 10 | `apps/api/src/lib.rs` |
-| Arriendo de un envío tomado | 120 s (mayor que el tiempo máximo de un envío) | `apps/api/src/lib.rs` |
+| Envíos por vuelta | 5 | `apps/api/src/lib.rs` |
+| Arriendo de un lote tomado | 300 s (5 × 30 s + 30 s de margen = 180 s como mínimo) | `apps/api/src/lib.rs` |
+| Tope de apagado, contado desde la señal, para pedidos y envío en curso a la vez | 45 s (un envío tarda hasta 30 s) | `apps/api/src/lib.rs` |
 | Intentos por envío y espera entre ellos | 8; 30 s, 1 min, 2 min… hasta 1 h | `apps/api/src/lib.rs` |
 | Descanso del trabajador sin trabajo | 3 s; con errores de la cola 5 s, 10 s… hasta 60 s | `notificaciones-inbound` |
 | Tiempo máximo de un envío completo por SMTP | 30 s | `ConfigSmtp` |
@@ -167,9 +180,10 @@ El agente las tomó para poder avanzar; el dueño las confirma o las cambia.
    necesita el paquete `ca-certificates`) en vez de `rustls-platform-verifier`: así no entra `webpki-root-certs` (licencia
    `CDLA-Permissive-2.0`) ni los crates de Android. Como motor criptográfico, `aws-lc-rs` (lo recomienda `lettre`; `ring`
    está en desuso). Compila sin `cmake`.
-9. **Licencias que `cargo deny` no permite hoy** (el `deny.toml` de la rama `feature/ci-y-calidad` no incluye `ISC` ni `0BSD`).
-   No amplié la lista: `ISC` en `aws-lc-rs`, `aws-lc-sys`, `rustls-webpki` y `untrusted`, y `0BSD` en `quoted_printable`.
-   Lo demás que traen (`MIT`, `Apache-2.0`, `BSD-3-Clause`) ya está permitido.
+9. **(Resuelta por el dueño el 2026-12-15.)** **Se agregan `ISC` y `0BSD` a las licencias permitidas** de `cargo deny`: las dos
+   son permisivas y aprobadas por la OSI, e `ISC` es la licencia de `rustls-webpki` y de `aws-lc`. Las traen `aws-lc-rs`,
+   `aws-lc-sys`, `rustls-webpki` y `untrusted` (`ISC`) y `quoted_printable` (`0BSD`). Esta rama no tiene `deny.toml` (llega
+   con el PR #2): al rebasar sobre `main` se agregan a su lista con este comentario; aquí no se crea el archivo.
 10. **`CRM_SMTP_MODO`, `CRM_SMTP_HOST` y `CRM_SMTP_REMITENTE` son obligatorias, también en desarrollo.** Sin ellas el servicio no
     arranca. Así no se puede mandar correo por olvidar configurarlo; el costo es que quien arranca a mano tiene que
     ponerlas (los valores para Mailpit están en `deploy/local/compose.yaml`).
@@ -185,3 +199,18 @@ El agente las tomó para poder avanzar; el dueño las confirma o las cambia.
 14. **`Correo` está duplicado** en `usuarios-domain` y `notificaciones-domain` (misma regla): el dominio de un módulo no
     depende del de otro. Si se quiere una sola, iría en `kernel`.
 15. **`tokio` con `io-util` solo en las pruebas** de `notificaciones-outbound` (para el servidor SMTP de mentira).
+
+## Pendientes del dueño
+
+Lo que el revisor señaló y no se implementó aquí. Decide el dueño.
+
+1. **Tope de correos por empresa y por hora.** Un Administrador puede hacer que el CRM mande un correo a cualquier dirección
+   que agregue como persona. Hace falta un límite (y quizás una verificación de la dirección) antes de abrir el CRM a clientes.
+2. **Retención.** Las filas `enviado` y `fallido` guardan el correo del destinatario y el texto para siempre. Propuesta: una
+   purga periódica (por ejemplo, borrar el texto y el correo a los 30 días de `enviado` y a los 90 de `fallido`, y las filas a
+   los 180), con su propia migración y un permiso de borrado solo para esa tarea.
+3. **Dónde vive la regla «`lettre` solo en `notificaciones-outbound`».** Hoy está en `architecture-tests` y en
+   `.claude/rules/stack-tecnologico.md`, no en `arquitectura.md`, que escribe el dueño. Si la quiere como regla de
+   arquitectura, que la escriba él.
+4. **El camino feliz con TLS real** (certificado válido, `tls-implicito` y `starttls`) se prueba una vez contra un servidor
+   de correo real de pruebas antes de producción (ver la decisión 11).

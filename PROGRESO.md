@@ -68,8 +68,9 @@ Corto a propósito: lo viejo se borra (queda en git).
   retroceso. Primer caso real: al agregar a una persona a una empresa se le avisa por correo, una sola vez.
 - Variables nuevas, obligatorias: `CRM_SMTP_MODO`, `CRM_SMTP_HOST` y `CRM_SMTP_REMITENTE` (y `CRM_SMTP_PUERTO`,
   `CRM_SMTP_USUARIO` y `CRM_SMTP_CLAVE` según el modo). Mailpit en `deploy/local/compose.yaml`.
-- `scripts/verificar.sh` en 0 (225 pruebas, más las 5 repeticiones de las de concurrencia) y `scripts/e2e.sh` en 0 (43
-  comprobaciones, entre ellas el correo recibido en Mailpit). Sin revisor ni verificador independientes todavía.
+- `scripts/verificar.sh` en 0 (233 pruebas, más las 5 repeticiones de las de concurrencia) y `scripts/e2e.sh` en 0 (43
+  comprobaciones, entre ellas el correo recibido en Mailpit). El revisor dio «falla» en la 1.ª ronda (el arriendo no cubría
+  el lote, más seis menores); la ronda de arreglos está hecha y falta la 2.ª ronda del revisor y el verificador.
 - Decisiones por confirmar con el dueño al final de la spec (la más importante: el aviso se encola en su propia transacción).
 
 ## Siguiente paso
