@@ -2,7 +2,10 @@
 # Verificación del backend: es la parada medible del bucle «verificar» del arnés. Sale con 0 solo si TODO pasa.
 #
 #   scripts/verificar.sh            arnés + formato + check + clippy + todas las pruebas (con PostgreSQL 18 de prueba)
-#   scripts/verificar.sh --rapido   arnés + formato + check + clippy (sin pruebas ni base)
+#   scripts/verificar.sh --rapido   arnés + formato + check + clippy + audit + deny (sin pruebas ni base)
+#
+# Necesita red para audit y deny. En el CI el núcleo del arnés no existe: el flujo pone ARNES_OMITIR=1 y entonces solo
+# se comprueba que el perfil y los scripts que nombra existan. Nunca depende de la variable CI.
 #
 # El resultado es el código de salida. No se juzga filtrando la salida con grep o head: así se escondió un error
 # de compilación en el frontend (incidente I-008 de crm-prototipo).
@@ -22,15 +25,19 @@ paso() {
 }
 
 # 1. El arnés: el grafo y el perfil siguen siendo válidos, y la lista de funcionalidades se puede leer.
-#    El núcleo del arnés vive solo en la máquina del dueño: en el CI (CI=true) no está y se dice, no se finge.
-if command -v arnes >/dev/null 2>&1; then
+#    El núcleo del arnés vive solo en la máquina del dueño. Sin él, solo se omite si se pide con ARNES_OMITIR=1, y aun así
+#    se comprueba que el perfil exista y que los comandos verificar y e2e que nombra existan y se puedan ejecutar.
+if [[ ${ARNES_OMITIR:-} == 1 ]]; then
+  printf '\n▶ arnés omitido (ARNES_OMITIR=1): se revisa el perfil sin el núcleo\n'
+  for script in $(grep -E '^  (verificar|e2e): ' arnes.perfil.yaml | grep -oE 'scripts/[a-z0-9_-]+\.sh' | sort -u); do
+    [[ -x $script ]] || { printf '✘ el perfil nombra %s, que no existe o no se puede ejecutar\n' "$script" >&2; exit 1; }
+  done
+elif command -v arnes >/dev/null 2>&1; then
   paso arnes validar
 elif [[ -f $HOME/Documentos/arnes/bin/arnes.mjs ]]; then
   paso node "$HOME/Documentos/arnes/bin/arnes.mjs" validar
-elif [[ ${CI:-} == true ]]; then
-  printf '\n⚠ arnes validar: el núcleo del arnés no está en el CI; se valida en la máquina del dueño.\n'
 else
-  printf '\n✘ No encuentro el arnés (~/Documentos/arnes).\n' >&2
+  printf '\n✘ No encuentro el arnés (~/Documentos/arnes). Si de verdad no está, corre con ARNES_OMITIR=1.\n' >&2
   exit 1
 fi
 paso node -e 'JSON.parse(require("node:fs").readFileSync("funcionalidades.json", "utf8"))'
