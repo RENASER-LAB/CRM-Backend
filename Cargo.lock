@@ -323,6 +323,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "conversaciones-application"
+version = "0.1.0"
+dependencies = [
+ "conversaciones-api",
+ "conversaciones-domain",
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "conversaciones-domain"
 version = "0.1.0"
 dependencies = [

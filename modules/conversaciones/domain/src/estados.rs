@@ -170,12 +170,12 @@ impl EstadoEntrega {
     /// `entregado` → `leido`; `fallido` solo antes de entregarse. Una confirmación atrasada o repetida no pasa y no es un
     /// error: quien confirma recibe el estado en que quedó.
     pub const fn puede_venir_de(self, actual: Option<Self>) -> bool {
-        match (actual, self) {
-            (None, _) => true,
-            (Some(Self::Enviado), Self::Entregado | Self::Leido | Self::Fallido) => true,
-            (Some(Self::Entregado), Self::Leido) => true,
-            _ => false,
-        }
+        matches!(
+            (actual, self),
+            (None, _)
+                | (Some(Self::Enviado), Self::Entregado | Self::Leido | Self::Fallido)
+                | (Some(Self::Entregado), Self::Leido)
+        )
     }
 }
 

@@ -61,6 +61,9 @@ pub enum ErrorSalida {
     /// El `id_externo` ya es de otro mensaje de la empresa.
     #[error("el id externo ya es de otro mensaje")]
     IdExternoRepetido,
+    /// Un dato no cumple su regla (el estado de la entrega o el id externo): qué campo y por qué.
+    #[error("{campo}: {motivo}")]
+    DatoInvalido { campo: &'static str, motivo: String },
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }

@@ -1,0 +1,16 @@
+//! Casos de uso de chats (bandeja, respuestas, pases y el bot externo), partidos en comandos (cambian datos, pasan por el
+//! dominio) y consultas (solo leen y devuelven vistas). No conoce HTTP ni la base (ARCH-01).
+
+pub mod ports;
+pub mod use_cases;
+pub mod vista;
+
+pub use ports::inbound::{
+    Anotar, ComandosBot, ComandosChats, ConsultasChats, EntranteDelBot, FiltroBandeja, MensajeDelBot,
+    PasarChat, PedirPaseDelBot, ResolverChat, ResponderChat, VerChat,
+};
+pub use use_cases::{ErrorChats, ServicioComandosBot, ServicioComandosChats, ServicioConsultasChats};
+pub use vista::{
+    CalificacionVista, ChatDetalleVista, ChatEstadoVista, ChatResumenVista, EntranteRegistrado, LineaVista,
+    MensajeVista, NotaVista, PaseVista, PlantillaVista, RespuestaRapidaVista,
+};

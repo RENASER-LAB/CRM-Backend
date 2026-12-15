@@ -1,0 +1,13 @@
+//! Los casos de uso de chats, partidos por lado: `comandos` y `bot` validan con el dominio y guardan; `consultas` lee vistas.
+//! Comparten el error y la pregunta por el estado de la empresa.
+
+mod acceso;
+mod bot;
+mod comandos;
+mod consultas;
+mod error;
+
+pub use bot::ServicioComandosBot;
+pub use comandos::ServicioComandosChats;
+pub use consultas::ServicioConsultasChats;
+pub use error::ErrorChats;

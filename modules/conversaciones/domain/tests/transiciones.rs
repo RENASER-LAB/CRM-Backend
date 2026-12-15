@@ -1,6 +1,8 @@
 //! Las reglas del ciclo de un chat (spec 017): quién puede tomar, responder, pasar, devolver y resolver, y la ventana de
 //! 24 h. Cada regla tiene también su camino que falla.
 
+#![allow(clippy::unwrap_used)]
+
 use conversaciones_domain::{
     Accion, Conversacion, DatosConversacion, DestinoPase, ErrorChat, EstadoConversacion, MotivoCierre,
     MotivoDePase, NotaDePase, Plantilla, ResumenDePase, Saliente, Tema, TextoMensaje, VENTANA,

@@ -1,0 +1,14 @@
+//! Lo que comparten los lados para decidir el acceso: el estado de la empresa, que viene de la API del módulo de empresas.
+
+use super::error::ErrorChats;
+use crate::ports::outbound::{ConsultaEmpresa, EstadoEmpresa};
+use kernel::EmpresaId;
+
+/// El estado de la empresa, que tiene que existir (si no, 404). Solo lee, con [`ConsultaEmpresa::estado`]. La usan
+/// `para_leer` (consultas), `exigir` (comandos del equipo) y `empresa_activa` (el bot).
+pub(super) async fn estado_empresa(
+    empresas: &impl ConsultaEmpresa,
+    empresa: EmpresaId,
+) -> Result<EstadoEmpresa, ErrorChats> {
+    empresas.estado(empresa).await?.ok_or(ErrorChats::EmpresaNoExiste)
+}
