@@ -6,5 +6,7 @@ mod marca;
 mod valores;
 
 pub use empresa::{CambiosEmpresa, Empresa, EstadoEmpresa, NuevaEmpresa};
-pub use marca::{CambiosMarca, ColorMarca, EstadoMarca, HashtagMarca, Marca, NombreCorto, NuevaMarca};
+pub use marca::{
+    CambiosMarca, ColorMarca, EstadoMarca, HashtagMarca, Marca, NombreCorto, NuevaMarca, PlantillaRender,
+};
 pub use valores::{ErrorDato, Nombre, Ruc, Slug, ZonaHoraria};

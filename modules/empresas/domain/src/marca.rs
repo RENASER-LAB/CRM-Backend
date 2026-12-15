@@ -93,6 +93,38 @@ impl HashtagMarca {
     }
 }
 
+/// Clave de plantilla con la que el servicio `render` identifica la marca (`escuela_renaser`, `kellin_merma`). Decisión
+/// del dueño, 2026-12-15, spec 012: sin ella la marca no usa plantillas y va solo con imagen de IA. De 2 a 40 caracteres:
+/// minúsculas ASCII, números o `_`, sin espacios; la base repite la misma forma en `marcas_plantilla_render_forma`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlantillaRender(String);
+
+impl PlantillaRender {
+    pub const MIN: usize = 2;
+    pub const MAX: usize = 40;
+
+    /// Valida la forma tal cual llega (sin limpiar ni cambiar mayúsculas: es una clave, no un texto para personas).
+    pub fn nuevo(texto: &str) -> Result<Self, ErrorDato> {
+        if !(Self::MIN..=Self::MAX).contains(&texto.chars().count()) {
+            return Err(error("plantilla_render", "debe tener entre 2 y 40 caracteres"));
+        }
+        let valido = texto
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        if !valido {
+            return Err(error(
+                "plantilla_render",
+                "usa solo minúsculas, números o _, sin espacios",
+            ));
+        }
+        Ok(Self(texto.to_owned()))
+    }
+
+    pub fn como_texto(&self) -> &str {
+        &self.0
+    }
+}
+
 /// Estado de una marca. Archivar no borra nada: los datos quedan y se puede activar de nuevo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EstadoMarca {
@@ -126,59 +158,66 @@ pub struct NuevaMarca {
     pub nombre_corto: NombreCorto,
     pub color: ColorMarca,
     pub hashtag: Option<HashtagMarca>,
+    pub plantilla_render: Option<PlantillaRender>,
 }
 
 impl NuevaMarca {
-    /// Valida los datos con sus tipos y devuelve el primer error. El hashtag es opcional.
+    /// Valida los datos con sus tipos y devuelve el primer error. El hashtag y la plantilla de `render` son opcionales.
     pub fn validar(
         nombre: &str,
         nombre_corto: &str,
         color: &str,
         hashtag: Option<&str>,
+        plantilla_render: Option<&str>,
     ) -> Result<Self, ErrorDato> {
         Ok(Self {
             nombre: Nombre::nuevo(nombre)?,
             nombre_corto: NombreCorto::nuevo(nombre_corto)?,
             color: ColorMarca::nuevo(color)?,
             hashtag: hashtag.map(HashtagMarca::nuevo).transpose()?,
+            plantilla_render: plantilla_render.map(PlantillaRender::nuevo).transpose()?,
         })
     }
 }
 
-/// Lo que se puede editar de una marca; lo que no llega se deja como está. En `hashtag`, `Some(None)` lo quita (es el
-/// `null` de la API, como el RUC de la empresa).
+/// Lo que se puede editar de una marca; lo que no llega se deja como está. En `hashtag` y `plantilla_render`, `Some(None)`
+/// lo quita (es el `null` de la API, como el RUC de la empresa).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CambiosMarca {
     pub nombre: Option<Nombre>,
     pub nombre_corto: Option<NombreCorto>,
     pub color: Option<ColorMarca>,
     pub hashtag: Option<Option<HashtagMarca>>,
+    pub plantilla_render: Option<Option<PlantillaRender>>,
 }
 
 impl CambiosMarca {
-    /// Valida solo lo que llega. `hashtag: Some(None)` lo quita; un texto vacío es inválido. Si no llega nada, es un
-    /// error: un cambio vacío no tiene sentido.
+    /// Valida solo lo que llega. `hashtag` y `plantilla_render` con `Some(None)` se quitan; un texto vacío es inválido.
+    /// Si no llega nada, es un error: un cambio vacío no tiene sentido.
     pub fn validar(
         nombre: Option<&str>,
         nombre_corto: Option<&str>,
         color: Option<&str>,
         hashtag: Option<Option<&str>>,
+        plantilla_render: Option<Option<&str>>,
     ) -> Result<Self, ErrorDato> {
-        let hashtag = match hashtag {
-            None => None,
-            Some(None) => Some(None),
-            Some(Some(texto)) => Some(Some(HashtagMarca::nuevo(texto)?)),
-        };
+        let hashtag = hashtag
+            .map(|h| h.map(HashtagMarca::nuevo).transpose())
+            .transpose()?;
+        let plantilla_render = plantilla_render
+            .map(|p| p.map(PlantillaRender::nuevo).transpose())
+            .transpose()?;
         let cambios = Self {
             nombre: nombre.map(Nombre::nuevo).transpose()?,
             nombre_corto: nombre_corto.map(NombreCorto::nuevo).transpose()?,
             color: color.map(ColorMarca::nuevo).transpose()?,
             hashtag,
+            plantilla_render,
         };
         if cambios == Self::default() {
             return Err(error(
                 "cambios",
-                "envía al menos nombre, nombre_corto, color o hashtag",
+                "envía al menos nombre, nombre_corto, color, hashtag o plantilla_render",
             ));
         }
         Ok(cambios)
@@ -195,6 +234,7 @@ pub struct Marca {
     nombre_corto: NombreCorto,
     color: ColorMarca,
     hashtag: Option<HashtagMarca>,
+    plantilla_render: Option<PlantillaRender>,
     estado: EstadoMarca,
     version: Version,
     creado_en: OffsetDateTime,
@@ -210,6 +250,7 @@ impl Marca {
         nombre_corto: NombreCorto,
         color: ColorMarca,
         hashtag: Option<HashtagMarca>,
+        plantilla_render: Option<PlantillaRender>,
         estado: EstadoMarca,
         version: Version,
         creado_en: OffsetDateTime,
@@ -221,6 +262,7 @@ impl Marca {
             nombre_corto,
             color,
             hashtag,
+            plantilla_render,
             estado,
             version,
             creado_en,
@@ -264,6 +306,9 @@ impl Marca {
     pub fn hashtag(&self) -> Option<&HashtagMarca> {
         self.hashtag.as_ref()
     }
+    pub fn plantilla_render(&self) -> Option<&PlantillaRender> {
+        self.plantilla_render.as_ref()
+    }
     pub fn estado(&self) -> EstadoMarca {
         self.estado
     }
@@ -288,6 +333,7 @@ mod pruebas {
             NombreCorto::nuevo("Escuela").unwrap(),
             ColorMarca::nuevo("#c8102e").unwrap(),
             HashtagMarca::nuevo("#EscuelaRenaser").ok(),
+            PlantillaRender::nuevo("escuela_renaser").ok(),
             estado,
             Version(3),
             OffsetDateTime::UNIX_EPOCH,
@@ -320,24 +366,38 @@ mod pruebas {
 
     #[test]
     fn nueva_marca_devuelve_el_campo_que_falla() {
-        assert!(NuevaMarca::validar("Kelin", "Kelin", "#112233", None).is_ok());
-        let campo = |n, c, col, h| NuevaMarca::validar(n, c, col, h).unwrap_err().campo;
-        assert_eq!(campo("K", "Kelin", "#112233", None), "nombre");
-        assert_eq!(campo("Kelin", "", "#112233", None), "nombre_corto");
-        assert_eq!(campo("Kelin", "Kelin", "azul", None), "color");
-        assert_eq!(campo("Kelin", "Kelin", "#112233", Some("Kelin Merma")), "hashtag");
+        assert!(NuevaMarca::validar("Kelin", "Kelin", "#112233", None, None).is_ok());
+        let campo = |n, c, col, h, p| NuevaMarca::validar(n, c, col, h, p).unwrap_err().campo;
+        assert_eq!(campo("K", "Kelin", "#112233", None, None), "nombre");
+        assert_eq!(campo("Kelin", "", "#112233", None, None), "nombre_corto");
+        assert_eq!(campo("Kelin", "Kelin", "azul", None, None), "color");
+        assert_eq!(
+            campo("Kelin", "Kelin", "#112233", Some("Kelin Merma"), None),
+            "hashtag"
+        );
+        assert_eq!(
+            campo("Kelin", "Kelin", "#112233", None, Some("Kelin Merma")),
+            "plantilla_render"
+        );
+        let con = NuevaMarca::validar("Kelin", "Kelin", "#112233", None, Some("kellin_merma")).unwrap();
+        assert_eq!(
+            con.plantilla_render.as_ref().map(PlantillaRender::como_texto),
+            Some("kellin_merma")
+        );
     }
 
     #[test]
     fn cambios_vacios_se_rechazan_y_solo_se_validan_los_que_llegan() {
         assert_eq!(
-            CambiosMarca::validar(None, None, None, None).unwrap_err().campo,
+            CambiosMarca::validar(None, None, None, None, None)
+                .unwrap_err()
+                .campo,
             "cambios"
         );
-        let c = CambiosMarca::validar(None, None, Some("#000000"), None).unwrap();
+        let c = CambiosMarca::validar(None, None, Some("#000000"), None, None).unwrap();
         assert!(c.nombre.is_none() && c.nombre_corto.is_none() && c.color.is_some());
         assert_eq!(
-            CambiosMarca::validar(Some("Kelin"), None, Some("malo"), None)
+            CambiosMarca::validar(Some("Kelin"), None, Some("malo"), None, None)
                 .unwrap_err()
                 .campo,
             "color"
@@ -374,15 +434,58 @@ mod pruebas {
 
     #[test]
     fn cambiar_hashtag_con_null_lo_quita_y_vacio_o_malo_falla() {
-        let quitar = CambiosMarca::validar(None, None, None, Some(None)).unwrap();
+        let quitar = CambiosMarca::validar(None, None, None, Some(None), None).unwrap();
         assert_eq!(quitar.hashtag, Some(None));
-        let poner = CambiosMarca::validar(None, None, None, Some(Some("KelinMerma"))).unwrap();
+        let poner = CambiosMarca::validar(None, None, None, Some(Some("KelinMerma")), None).unwrap();
         assert_eq!(poner.hashtag, Some(HashtagMarca::nuevo("#KelinMerma").ok()));
         for malo in ["", "con espacio"] {
-            let campo = CambiosMarca::validar(None, None, None, Some(Some(malo)))
+            let campo = CambiosMarca::validar(None, None, None, Some(Some(malo)), None)
                 .unwrap_err()
                 .campo;
             assert_eq!(campo, "hashtag", "{malo:?}");
+        }
+    }
+
+    #[test]
+    fn plantilla_render_acepta_minusculas_numeros_y_guion_bajo() {
+        for bueno in ["escuela_renaser", "kellin_merma", "ab", "a1_b2", &"a".repeat(40)] {
+            assert_eq!(PlantillaRender::nuevo(bueno).unwrap().como_texto(), bueno);
+        }
+        for malo in [
+            "",
+            "a",
+            &"a".repeat(41),
+            "Escuela",
+            "escuela renaser",
+            "escuela-renaser",
+            "escuela\n",
+            " escuela",
+            "#escuela",
+            "escuéla",
+        ] {
+            assert_eq!(
+                PlantillaRender::nuevo(malo).unwrap_err().campo,
+                "plantilla_render",
+                "{malo:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn cambiar_plantilla_con_null_la_quita_y_vacio_o_mala_falla() {
+        let quitar = CambiosMarca::validar(None, None, None, None, Some(None)).unwrap();
+        assert_eq!(quitar.plantilla_render, Some(None));
+        assert_eq!(quitar.hashtag, None);
+        let poner = CambiosMarca::validar(None, None, None, None, Some(Some("renaser_consulting"))).unwrap();
+        assert_eq!(
+            poner.plantilla_render,
+            PlantillaRender::nuevo("renaser_consulting").map(Some).ok()
+        );
+        for malo in ["", "Con Espacio"] {
+            let campo = CambiosMarca::validar(None, None, None, None, Some(Some(malo)))
+                .unwrap_err()
+                .campo;
+            assert_eq!(campo, "plantilla_render", "{malo:?}");
         }
     }
 

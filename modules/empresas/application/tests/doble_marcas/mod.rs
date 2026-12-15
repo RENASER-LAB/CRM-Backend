@@ -75,6 +75,7 @@ impl GuardarMarca for MarcasEnMemoria {
             n.nombre_corto.clone(),
             n.color.clone(),
             n.hashtag.clone(),
+            n.plantilla_render.clone(),
             EstadoMarca::Activa,
             Version(1),
             OffsetDateTime::UNIX_EPOCH,
@@ -110,6 +111,9 @@ impl GuardarMarca for MarcasEnMemoria {
             c.nombre_corto.clone().unwrap_or_else(|| a.nombre_corto().clone()),
             c.color.clone().unwrap_or_else(|| a.color().clone()),
             c.hashtag.clone().unwrap_or_else(|| a.hashtag().cloned()),
+            c.plantilla_render
+                .clone()
+                .unwrap_or_else(|| a.plantilla_render().cloned()),
             a.estado(),
             Version(version.0 + 1),
             a.creado_en(),
@@ -136,6 +140,7 @@ impl GuardarMarca for MarcasEnMemoria {
             a.nombre_corto().clone(),
             a.color().clone(),
             a.hashtag().cloned(),
+            a.plantilla_render().cloned(),
             estado,
             Version(a.version().0 + 1),
             a.creado_en(),

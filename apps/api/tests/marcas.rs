@@ -341,6 +341,16 @@ async fn consulta_publica_de_marcas_contra_la_base() {
         None,
     )
     .await;
+    // La plantilla de render de la activa llega por la consulta pública; la de la archivada, sin ella, va en None.
+    let (s, _, _) = pedir_como(
+        &app,
+        Some(&admin_a),
+        Method::PATCH,
+        &format!("/v1/empresas/{a}/marcas/{}", activa["id"].as_str().unwrap()),
+        Some(json!({"version": 1, "plantilla_render": "escuela_renaser"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
     let consulta = ServicioConsultasMarcas::nuevo(
         LecturaMarcasPg::nuevo(pool.clone()),
         LecturaEmpresasPg::nuevo(pool),
@@ -352,12 +362,14 @@ async fn consulta_publica_de_marcas_contra_la_base() {
         (publica.nombre.as_str(), publica.estado),
         ("Activa", EstadoMarcaPublico::Activa)
     );
+    assert_eq!(publica.plantilla_render.as_deref(), Some("escuela_renaser"));
     let vieja = consulta
         .marca(empresa(&a), id(&archivada))
         .await
         .unwrap()
         .unwrap();
     assert_eq!(vieja.estado, EstadoMarcaPublico::Archivada);
+    assert_eq!(vieja.plantilla_render, None);
     // La marca de B, pedida con la empresa A, no existe; y las activas de A son solo la suya.
     assert_eq!(consulta.marca(empresa(&a), id(&de_b)).await.unwrap(), None);
     let activas = consulta.marcas_activas(empresa(&a)).await.unwrap();
@@ -422,4 +434,67 @@ async fn hashtag_de_la_marca_null_lo_quita_y_vacio_es_dato_invalido() {
     )
     .await;
     assert_eq!((s, ed["hashtag"].clone()), (StatusCode::OK, Value::Null), "{ed}");
+}
+
+#[tokio::test]
+async fn plantilla_render_de_la_marca_null_la_quita_y_vacia_es_dato_invalido() {
+    let Some((app, _)) = app().await else { return };
+    let (empresa, admin, _) = empresa_con_gente(&app).await;
+    let (s, m, _) = pedir_como(
+        &app,
+        Some(&admin),
+        Method::POST,
+        &format!("/v1/empresas/{empresa}/marcas"),
+        Some(json!({"nombre": "Escuela", "nombre_corto": "Escuela", "color": "#C8102E", "plantilla_render": "escuela_renaser"})),
+    )
+    .await;
+    assert_eq!(
+        (s, m["plantilla_render"].as_str()),
+        (StatusCode::CREATED, Some("escuela_renaser")),
+        "{m}"
+    );
+    let una = format!("/v1/empresas/{empresa}/marcas/{}", m["id"].as_str().unwrap());
+    // Sin el campo, no cambia.
+    let (s, ed, _) = pedir_como(
+        &app,
+        Some(&admin),
+        Method::PATCH,
+        &una,
+        Some(json!({"version": 1, "color": "#00FF00"})),
+    )
+    .await;
+    assert_eq!(
+        (s, ed["plantilla_render"].as_str()),
+        (StatusCode::OK, Some("escuela_renaser"))
+    );
+    // Vacía o con una forma mala es un dato inválido, con su campo.
+    for mala in ["", "Con Espacio"] {
+        let (s, err, _) = pedir_como(
+            &app,
+            Some(&admin),
+            Method::PATCH,
+            &una,
+            Some(json!({"version": 2, "plantilla_render": mala})),
+        )
+        .await;
+        assert_eq!(
+            (s, err["error"]["campo"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("plantilla_render")),
+            "{mala:?}: {err}"
+        );
+    }
+    // null la quita: la marca deja de usar plantillas.
+    let (s, ed, _) = pedir_como(
+        &app,
+        Some(&admin),
+        Method::PATCH,
+        &una,
+        Some(json!({"version": 2, "plantilla_render": null})),
+    )
+    .await;
+    assert_eq!(
+        (s, ed["plantilla_render"].clone()),
+        (StatusCode::OK, Value::Null),
+        "{ed}"
+    );
 }

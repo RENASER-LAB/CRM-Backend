@@ -2,7 +2,9 @@
 //! Una sola estructura y una sola forma de leerla ([`leer_en`] y [`leer_marca`]).
 
 use empresas_application::MarcaVista;
-use empresas_domain::{ColorMarca, ErrorDato, EstadoMarca, HashtagMarca, Marca, Nombre, NombreCorto};
+use empresas_domain::{
+    ColorMarca, ErrorDato, EstadoMarca, HashtagMarca, Marca, Nombre, NombreCorto, PlantillaRender,
+};
 use kernel::{EmpresaId, ErrorAlmacen, MarcaId, Version};
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgConnection, PgPool};
@@ -12,7 +14,7 @@ use uuid::Uuid;
 /// Columnas que se leen siempre de una marca. Macro para armar el SQL con `concat!` y que quede fijo al compilar.
 macro_rules! columnas_marca {
     () => {
-        "id, empresa_id, nombre, nombre_corto, color, hashtag, estado, version, creado_en"
+        "id, empresa_id, nombre, nombre_corto, color, hashtag, plantilla_render, estado, version, creado_en"
     };
 }
 pub(crate) use columnas_marca;
@@ -26,6 +28,7 @@ pub(crate) struct FilaMarca {
     nombre_corto: String,
     color: String,
     hashtag: Option<String>,
+    plantilla_render: Option<String>,
     estado: String,
     version: i32,
     creado_en: OffsetDateTime,
@@ -56,6 +59,11 @@ impl FilaMarca {
                 .map(HashtagMarca::nuevo)
                 .transpose()
                 .map_err(corrupto)?,
+            self.plantilla_render
+                .as_deref()
+                .map(PlantillaRender::nuevo)
+                .transpose()
+                .map_err(corrupto)?,
             estado,
             Version(self.version),
             self.creado_en,
@@ -72,6 +80,7 @@ impl FilaMarca {
             nombre_corto: self.nombre_corto,
             color: self.color,
             hashtag: self.hashtag,
+            plantilla_render: self.plantilla_render,
             estado,
             version: Version(self.version),
             creado_en: self.creado_en,

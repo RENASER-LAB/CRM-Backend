@@ -75,6 +75,7 @@ fn publica(v: MarcaVista) -> MarcaPublica {
         nombre_corto: v.nombre_corto,
         color: v.color,
         hashtag: v.hashtag,
+        plantilla_render: v.plantilla_render,
         estado,
     }
 }

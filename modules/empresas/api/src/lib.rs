@@ -46,6 +46,9 @@ pub struct MarcaPublica {
     pub color: String,
     /// El hashtag propio de la marca con su `#` (`#EscuelaRenaser`), si tiene: va primero en sus publicaciones.
     pub hashtag: Option<String>,
+    /// La clave con la que el servicio `render` identifica la marca (`escuela_renaser`); sin ella, la marca no usa
+    /// plantillas y va solo con imagen de IA.
+    pub plantilla_render: Option<String>,
     pub estado: EstadoMarcaPublico,
 }
 

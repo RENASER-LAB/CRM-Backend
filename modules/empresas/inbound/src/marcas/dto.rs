@@ -15,6 +15,7 @@ pub struct CrearMarcaDto {
     nombre_corto: String,
     color: String,
     hashtag: Option<String>,
+    plantilla_render: Option<String>,
 }
 
 impl From<CrearMarcaDto> for CrearMarca {
@@ -24,6 +25,7 @@ impl From<CrearMarcaDto> for CrearMarca {
             nombre_corto: d.nombre_corto,
             color: d.color,
             hashtag: d.hashtag,
+            plantilla_render: d.plantilla_render,
         }
     }
 }
@@ -39,6 +41,9 @@ pub struct EditarMarcaDto {
     /// `"hashtag": null` lo quita; no mandarlo lo deja igual (como el RUC de la empresa).
     #[serde(default, deserialize_with = "crate::dto::presente")]
     hashtag: Option<Option<String>>,
+    /// `"plantilla_render": null` la quita; no mandarla la deja igual. `""` es dato inválido (422).
+    #[serde(default, deserialize_with = "crate::dto::presente")]
+    plantilla_render: Option<Option<String>>,
 }
 
 impl From<EditarMarcaDto> for EditarMarca {
@@ -49,6 +54,7 @@ impl From<EditarMarcaDto> for EditarMarca {
             nombre_corto: d.nombre_corto,
             color: d.color,
             hashtag: d.hashtag,
+            plantilla_render: d.plantilla_render,
         }
     }
 }
@@ -80,6 +86,7 @@ pub struct MarcaDto {
     nombre_corto: String,
     color: String,
     hashtag: Option<String>,
+    plantilla_render: Option<String>,
     estado: &'static str,
     version: i32,
     #[serde(with = "time::serde::rfc3339")]
@@ -94,6 +101,7 @@ impl From<MarcaVista> for MarcaDto {
             nombre_corto: v.nombre_corto,
             color: v.color,
             hashtag: v.hashtag,
+            plantilla_render: v.plantilla_render,
             estado: v.estado,
             version: v.version.0,
             creado_en: v.creado_en,

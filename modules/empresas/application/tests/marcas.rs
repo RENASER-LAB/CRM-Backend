@@ -39,6 +39,7 @@ fn nueva(nombre: &str) -> CrearMarca {
         nombre_corto: "Corto".into(),
         color: "#C8102E".into(),
         hashtag: Some("EscuelaRenaser".into()),
+        plantilla_render: Some("escuela_renaser".into()),
     }
 }
 
@@ -49,6 +50,7 @@ fn cambio(version: i32) -> EditarMarca {
         nombre_corto: None,
         color: None,
         hashtag: None,
+        plantilla_render: None,
     }
 }
 
@@ -220,6 +222,13 @@ async fn los_datos_invalidos_dicen_el_campo_y_no_guardan() {
                 ..nueva("Kelin")
             },
             "color",
+        ),
+        (
+            CrearMarca {
+                plantilla_render: Some("Con Espacio".into()),
+                ..nueva("Kelin")
+            },
+            "plantilla_render",
         ),
     ];
     for (datos, campo) in casos {
@@ -498,4 +507,44 @@ async fn si_el_almacen_cae_el_error_es_no_disponible() {
         s.q.marcas_activas(s.a).await.unwrap_err(),
         ErrorAlmacen::NoDisponible
     );
+}
+
+#[tokio::test]
+async fn la_plantilla_de_render_se_guarda_se_cambia_se_quita_y_vacia_es_dato_invalido() {
+    let s = Sistema::por_defecto().await;
+    let administrador = miembro_de(s.a, ROL_ADMINISTRADOR);
+    let m = s.marca(s.a, "Escuela").await;
+    assert_eq!(m.plantilla_render.as_deref(), Some("escuela_renaser"));
+    // Editar otro campo no la toca.
+    let color = EditarMarca {
+        color: Some("#00FF00".into()),
+        ..cambio(1)
+    };
+    let m = s.c.editar(&administrador, s.a, m.id, color).await.unwrap();
+    assert_eq!(m.plantilla_render.as_deref(), Some("escuela_renaser"));
+    // Cambiarla.
+    let otra = EditarMarca {
+        plantilla_render: Some(Some("renaser_consulting".into())),
+        ..cambio(2)
+    };
+    let m = s.c.editar(&administrador, s.a, m.id, otra).await.unwrap();
+    assert_eq!(m.plantilla_render.as_deref(), Some("renaser_consulting"));
+    // Vacía o mala es dato inválido y no cambia nada.
+    for mala in ["", "Con Espacio"] {
+        let cambio_malo = EditarMarca {
+            plantilla_render: Some(Some(mala.into())),
+            ..cambio(3)
+        };
+        assert!(matches!(
+            s.c.editar(&administrador, s.a, m.id, cambio_malo).await.unwrap_err(),
+            ErrorEmpresas::DatoInvalido(d) if d.campo == "plantilla_render"
+        ));
+    }
+    // Some(None) la quita: la marca deja de usar plantillas.
+    let quitar = EditarMarca {
+        plantilla_render: Some(None),
+        ..cambio(3)
+    };
+    let m = s.c.editar(&administrador, s.a, m.id, quitar).await.unwrap();
+    assert_eq!(m.plantilla_render, None);
 }

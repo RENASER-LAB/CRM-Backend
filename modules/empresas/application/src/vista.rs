@@ -36,6 +36,8 @@ pub struct MarcaVista {
     pub color: String,
     /// El hashtag propio de la marca con su `#`, si tiene.
     pub hashtag: Option<String>,
+    /// La clave con la que `render` identifica la marca, si usa plantillas.
+    pub plantilla_render: Option<String>,
     pub estado: &'static str,
     pub version: Version,
     pub creado_en: OffsetDateTime,

@@ -6,6 +6,7 @@ use super::filas::{FilaMarca, columnas_marca, leer_en, leer_marca};
 use empresas_application::ports::outbound::{CargarMarca, ErrorGuardarMarca, GuardarMarca};
 use empresas_domain::{
     CambiosMarca, ColorMarca, EstadoMarca, HashtagMarca, Marca, Nombre, NombreCorto, NuevaMarca,
+    PlantillaRender,
 };
 use kernel::{EmpresaId, ErrorAlmacen, MarcaId, Version};
 use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
@@ -41,7 +42,8 @@ impl GuardarMarca for EscrituraMarcasPg {
     async fn crear(&self, empresa: EmpresaId, n: &NuevaMarca) -> Result<Marca, ErrorGuardarMarca> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let fila: FilaMarca = sqlx::query_as(concat!(
-            "INSERT INTO empresas.marcas (empresa_id, nombre, nombre_corto, color, hashtag) VALUES ($1, $2, $3, $4, $5)
+            "INSERT INTO empresas.marcas (empresa_id, nombre, nombre_corto, color, hashtag, plantilla_render)
+             VALUES ($1, $2, $3, $4, $5, $6)
              RETURNING ",
             columnas_marca!()
         ))
@@ -50,6 +52,7 @@ impl GuardarMarca for EscrituraMarcasPg {
         .bind(n.nombre_corto.como_texto())
         .bind(n.color.como_texto())
         .bind(n.hashtag.as_ref().map(HashtagMarca::como_texto))
+        .bind(n.plantilla_render.as_ref().map(PlantillaRender::como_texto))
         .fetch_one(&mut *tx)
         .await
         .map_err(error_al_guardar)?;
@@ -73,6 +76,7 @@ impl GuardarMarca for EscrituraMarcasPg {
                 nombre_corto = COALESCE($4, nombre_corto),
                 color = COALESCE($5, color),
                 hashtag = CASE WHEN $7 THEN $8 ELSE hashtag END,
+                plantilla_render = CASE WHEN $9 THEN $10 ELSE plantilla_render END,
                 version = version + 1,
                 actualizado_en = now()
              WHERE empresa_id = $1 AND id = $2 AND version = $6
@@ -91,6 +95,13 @@ impl GuardarMarca for EscrituraMarcasPg {
             c.hashtag
                 .as_ref()
                 .and_then(|h| h.as_ref().map(HashtagMarca::como_texto)),
+        )
+        // $9 dice si la plantilla de render cambia (también para quitarla) y $10 es la nueva, o NULL.
+        .bind(c.plantilla_render.is_some())
+        .bind(
+            c.plantilla_render
+                .as_ref()
+                .and_then(|p| p.as_ref().map(PlantillaRender::como_texto)),
         )
         .fetch_optional(&mut *tx)
         .await

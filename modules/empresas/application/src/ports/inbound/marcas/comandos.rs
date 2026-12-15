@@ -13,6 +13,7 @@ pub struct CrearMarca {
     pub nombre_corto: String,
     pub color: String,
     pub hashtag: Option<String>,
+    pub plantilla_render: Option<String>,
 }
 
 /// Datos para editar una marca; lo que no llega se deja igual.
@@ -24,6 +25,8 @@ pub struct EditarMarca {
     pub color: Option<String>,
     /// `Some(None)` quita el hashtag (el `null` de la API).
     pub hashtag: Option<Option<String>>,
+    /// `Some(None)` quita la plantilla de `render` (el `null` de la API).
+    pub plantilla_render: Option<Option<String>>,
 }
 
 /// Todo lo que cambia marcas, siempre en nombre de un [`Actor`] cuyo permiso decide el caso de uso (ARCH-02). Lo
