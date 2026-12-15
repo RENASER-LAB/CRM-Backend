@@ -12,3 +12,6 @@ graphify-out/
 
 # Configuración local de Claude Code (reglas, agentes, hooks): no se sube
 .claude/
+
+# Caché de Python (docs/bd/generar.py)
+__pycache__/
