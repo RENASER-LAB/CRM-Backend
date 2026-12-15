@@ -19,6 +19,12 @@
       "descripcion": "Login con Keycloak: cada ruta /v1 exige sesión validada por introspección; la cuenta se enlaza a la persona por correo verificado (una persona, una cuenta); permisos por rol: admin-plataforma maneja todo, el Administrador de una empresa maneja a sus personas, los demás solo ven; empresa ajena 404; Keycloak caído 503; cada negación queda en las trazas sin el token",
       "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso, integración HTTP con Keycloak de mentira y PostgreSQL 18) y scripts/e2e.sh en 0 con Keycloak 26.8.2 real",
       "estado": "pasa"
+    },
+    {
+      "id": "F04",
+      "descripcion": "Cinco tipos de prueba exigidos: unitarias, integración, aceptación (cada escenario de las specs con id y una prueba que lo nombra), E2E y seguridad (pruebas marcadas y contadas, más cargo audit y cargo deny)",
+      "prueba": "scripts/verificar.sh en 0 (incluye scripts/aceptacion.sh y su modo --seguridad) y scripts/e2e.sh en 0",
+      "estado": "pendiente"
     }
   ]
 }
