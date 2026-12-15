@@ -102,6 +102,7 @@ Antes de crear una función, un tipo, un trabajo en segundo plano o un script, b
 | Datos de una empresa o sus ids (por su API, nunca su tabla) | `empresas_api::ConsultaEmpresas` | `modules/empresas/api` |
 | Personas y sus membresías; roles base | `usuarios_api::ConsultaPersonas`, `AsegurarRolesBase` | `modules/usuarios/api` |
 | Avisar por correo (cola persistente, reintentos, sin duplicar) | `notificaciones_api::EncolarAviso` | `modules/notificaciones` |
+| Llamar por HTTP a un servicio propio (puente chatgpt, `render`) con tiempo máximo, tope a la vez y de bytes | `cliente_http::ClienteHttp::post_json` | `platform/src/cliente_http.rs` |
 | Trabajo en segundo plano supervisado, acotado y con apagado | el trabajador de `notificaciones-inbound` y `roles_base.rs` | `modules/notificaciones/inbound`, `apps/api/src` |
 | Comandos y consultas separados (CQRS ligero) | el patrón de empresas y usuarios | `arquitectura.md` §8 |
 | Base, Keycloak y Mailpit desechables para pruebas | `bd-prueba.sh`, `keycloak-prueba.sh`, `mailpit-prueba.sh` | `scripts/` |
