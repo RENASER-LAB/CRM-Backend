@@ -3,7 +3,7 @@
 # commit lleva solo las rutas que se nombran, nunca lo que otro agente dejó preparado en el índice común. Antes revisa
 # que no haya archivos compartidos (compartido.sh), salvo que el aviso ya se hizo y se pasa --avisado.
 #
-#   specs/012-agente-publicaciones/commit.sh [--avisado] -m "<mensaje>" -- <ruta> [<ruta>…]
+#   specs/012-agente-publicaciones/commit.sh [--avisado] -m "<mensaje>" -- <archivo> [<archivo>…]   (nunca carpetas)
 #
 # Las URL de las bases de prueba van en variables de entorno de cada agente, nunca en archivos compartidos del
 # scratchpad (la otra mitad del incidente: dos agentes leyeron el mismo archivo y uno probó contra la base del otro).
@@ -19,6 +19,14 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 [[ -n $mensaje && $# -gt 0 ]] || { echo "uso: commit.sh [--avisado] -m <mensaje> -- <rutas…>" >&2; exit 2; }
+
+# Solo archivos, nunca carpetas (incidente I-003): una carpeta se lleva lo que otro agente tiene a medias dentro.
+for ruta in "$@"; do
+  if [[ -d $ruta ]]; then
+    echo "«$ruta» es una carpeta: nombra cada archivo (incidente I-003)." >&2
+    exit 2
+  fi
+done
 
 dir=$(dirname "$0")
 indice=$(mktemp "${TMPDIR:-/tmp}/indice-012.XXXXXX")
