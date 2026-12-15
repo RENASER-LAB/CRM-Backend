@@ -1,5 +1,5 @@
-# Entorno local: PostgreSQL 18 y Keycloak (proveedor de login OIDC). Solo escucha en esta máquina y en puertos propios
-# para no chocar con los otros proyectos (5433, 5434, 8080 y 4200 ya están ocupados).
+# Entorno local: PostgreSQL 18, Keycloak (proveedor de login OIDC) y Swagger UI (documentación de la API). Solo escucha en
+# esta máquina y en puertos propios para no chocar con los otros proyectos (5433, 5434, 8080 y 4200 ya están ocupados).
 #
 #   docker compose -f deploy/local/compose.yaml up -d
 #
@@ -34,6 +34,19 @@ services:
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
     mem_limit: 1g
+
+  swagger-ui:
+    # Documentación de la API en http://127.0.0.1:18460 (solo para leerla: sin CORS en el servicio, «Try it out» no
+    # llega a él). Imagen oficial en versión fija; SWAGGER_JSON apunta al contrato montado de solo lectura. Docs:
+    # https://github.com/swagger-api/swagger-ui/blob/master/docs/usage/installation.md
+    image: swaggerapi/swagger-ui:v5.36.0
+    environment:
+      SWAGGER_JSON: /contrato/openapi.json
+    ports:
+      - "127.0.0.1:18460:8080"
+    volumes:
+      - ../../docs/api:/contrato:ro
+    mem_limit: 128m
 
 volumes:
   bd:
