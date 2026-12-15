@@ -1,0 +1,601 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "API del CRM de Renaser",
+    "version": "1.0.0",
+    "description": "Contrato escrito a mano de las rutas de empresas y usuarios (fase 1) y de las de servicio. Todas las rutas de `/v1` piden `Authorization: Bearer <token>` con un token de acceso de Keycloak (realm `crm`); `/salud`, `/listo` y `/openapi.json` no. Todo error responde `{\"error\": {\"codigo\", \"mensaje\", \"campo\"}}`; `campo` solo viene en los datos inválidos. Una empresa ajena responde 404, igual que una que no existe. Este archivo es la fuente: la prueba `apps/api/tests/contrato.rs` falla si el código y el contrato se separan."
+  },
+  "servers": [
+    { "url": "http://127.0.0.1:3700", "description": "Servicio local, en su puerto por defecto (CRM_DIRECCION lo cambia)" }
+  ],
+  "tags": [
+    { "name": "Empresas", "description": "Clientes del CRM. Crear y ver todas es solo de admin-plataforma; cada empresa ve la suya." },
+    { "name": "Usuarios", "description": "Personas de una empresa y sus roles. Solo el Administrador de la empresa (o admin-plataforma) las maneja; los demás roles las ven." },
+    { "name": "Servicio", "description": "Salud del servicio y este contrato; sin token." }
+  ],
+  "security": [ { "bearer": [] } ],
+  "paths": {
+    "/v1/empresas": {
+      "post": {
+        "tags": ["Empresas"],
+        "operationId": "crearEmpresa",
+        "summary": "Crea una empresa",
+        "description": "Solo admin-plataforma. Nace activa, con sus 5 roles base y versión 1. La zona horaria por defecto es America/Lima.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CrearEmpresa" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Empresa creada.",
+            "headers": { "Location": { "$ref": "#/components/headers/Location" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Empresa" } } }
+          },
+          "400": { "$ref": "#/components/responses/PedidoMalFormado" },
+          "401": { "$ref": "#/components/responses/NoAutenticado" },
+          "403": { "$ref": "#/components/responses/SinPermiso" },
+          "409": { "$ref": "#/components/responses/Conflicto" },
+          "413": { "$ref": "#/components/responses/DemasiadoGrande" },
+          "415": { "$ref": "#/components/responses/SinJson" },
+          "422": { "$ref": "#/components/responses/DatoInvalido" },
+          "500": { "$ref": "#/components/responses/Interno" },
+          "503": { "$ref": "#/components/responses/NoDisponible" }
+        }
+      },
+      "get": {
+        "tags": ["Empresas"],
+        "operationId": "listarEmpresas",
+        "summary": "Lista las empresas por páginas",
+        "description": "Solo admin-plataforma. Paginación por cursor: pide la siguiente página con `despues` igual al `siguiente` de la anterior.",
+        "parameters": [
+          { "$ref": "#/components/parameters/EstadoFiltro" },
+          { "$ref": "#/components/parameters/Despues" },
+          { "$ref": "#/components/parameters/Limite" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Una página de empresas.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PaginaEmpresas" } } }
+          },
+          "400": { "$ref": "#/components/responses/PedidoMalFormado" },
+          "401": { "$ref": "#/components/responses/NoAutenticado" },
+          "403": { "$ref": "#/components/responses/SinPermiso" },
+          "422": { "$ref": "#/components/responses/DatoInvalido" },
+          "500": { "$ref": "#/components/responses/Interno" },
+          "503": { "$ref": "#/components/responses/NoDisponible" }
+        }
+      }
+    },
+    "/v1/empresas/{id}": {
+      "get": {
+        "tags": ["Empresas"],
+        "operationId": "verEmpresa",
+        "summary": "Ve una empresa",
+        "description": "admin-plataforma ve cualquiera; una persona, solo la suya y mientras esté activa.",
+        "parameters": [ { "$ref": "#/components/parameters/Id" } ],
+        "responses": {
+          "200": {
+            "description": "La empresa.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Empresa" } } }
+          },
+          "400": { "$ref": "#/components/responses/PedidoMalFormado" },
+          "401": { "$ref": "#/components/responses/NoAutenticado" },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "500": { "$ref": "#/components/responses/Interno" },
+          "503": { "$ref": "#/components/responses/NoDisponible" }
+        }
+      },
+      "patch": {
+        "tags": ["Empresas"],
+        "operationId": "editarEmpresa",
+        "summary": "Edita nombre, RUC o zona horaria",
+        "description": "Solo admin-plataforma. Exige la `version` leída: si otra edición se adelantó responde 409 `conflicto_version`. Hay que mandar al menos un cambio. `\"ruc\": null` quita el RUC; no mandarlo lo deja igual. El slug no cambia.",
+        "parameters": [ { "$ref": "#/components/parameters/Id" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EditarEmpresa" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "La empresa editada, con su versión nueva.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Empresa" } } }
+          },
+          "400": { "$ref": "#/components/responses/PedidoMalFormado" },
+          "401": { "$ref": "#/components/responses/NoAutenticado" },
+          "403": { "$ref": "#/components/responses/SinPermiso" },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "409": { "$ref": "#/components/responses/Conflicto" },
+          "413": { "$ref": "#/components/responses/DemasiadoGrande" },
+          "415": { "$ref": "#/components/responses/SinJson" },
+          "422": { "$ref": "#/components/responses/DatoInvalido" },
+          "500": { "$ref": "#/components/responses/Interno" },
+          "503": { "$ref": "#/components/responses/NoDisponible" }
+        }
+      }
+    },
+    "/v1/empresas/{id}/suspender": {
+      "post": {
+        "tags": ["Empresas"],
+        "operationId": "suspenderEmpresa",
+        "summary": "Suspende una empresa",
+        "description": "Solo admin-plataforma. No se borra: conserva sus datos y sus personas dejan de ver. Repetirlo no cambia nada.",
+        "parameters": [ { "$ref": "#/components/parameters/Id" } ],
+        "responses": {
+          "200": {
+            "description": "La empresa, suspendida.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Empresa" } } }
+          },
+          "400": { "$ref": "#/components/responses/PedidoMalFormado" },
+          "401": { "$ref": "#/components/responses/NoAutenticado" },
+          "403": { "$ref": "#/components/responses/SinPermiso" },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "500": { "$ref": "#/components/responses/Interno" },
+          "503": { "$ref": "#/components/responses/NoDisponible" }
+        }
+      }
+    },
+    "/v1/empresas/{id}/activar": {
+      "post": {
+        "tags": ["Empresas"],
+        "operationId": "activarEmpresa",
+        "summary": "Reactiva una empresa suspendida",
+        "description": "Solo admin-plataforma. Repetirlo no cambia nada.",
+        "parameters": [ { "$ref": "#/components/parameters/Id" } ],
+        "responses": {
+          "200": {
+            "description": "La empresa, activa.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Empresa" } } }
+          },
+          "400": { "$ref": "#/components/responses/PedidoMalFormado" },
+          "401": { "$ref": "#/components/responses/NoAutenticado" },
+          "403": { "$ref": "#/components/responses/SinPermiso" },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "500": { "$ref": "#/components/responses/Interno" },
+          "503": { "$ref": "#/components/responses/NoDisponible" }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/roles": {
+      "get": {
+        "tags": ["Usuarios"],
+        "operationId": "listarRoles",
+        "summary": "Lista los roles de la empresa",
+        "description": "Los 5 roles base (Gerencia, Marketing, Coordinación de marketing, Atención al cliente y Administrador). Se puede leer aunque la empresa esté suspendida si quien pregunta puede verla.",
+        "parameters": [ { "$ref": "#/components/parameters/EmpresaId" } ],
+        "responses": {
+          "200": {
+            "description": "Los roles.",
+            "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Rol" } } } }
+          },
+          "400": { "$ref": "#/components/responses/PedidoMalFormado" },
+          "401": { "$ref": "#/components/responses/NoAutenticado" },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "500": { "$ref": "#/components/responses/Interno" },
+          "503": { "$ref": "#/components/responses/NoDisponible" }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/usuarios": {
+      "post": {
+        "tags": ["Usuarios"],
+        "operationId": "agregarUsuario",
+        "summary": "Agrega una persona a la empresa",
+        "description": "Solo el Administrador de la empresa o admin-plataforma, y con la empresa activa. Si el correo ya existe en otra empresa se reutiliza la persona (una sola por correo); dos veces en la misma empresa es 409 `ya_existe`. Un `rol_id` que no es de la empresa es 422 con `campo` = `rol_id`.",
+        "parameters": [ { "$ref": "#/components/parameters/EmpresaId" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AgregarUsuario" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Persona agregada.",
+            "headers": { "Location": { "$ref": "#/components/headers/Location" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Miembro" } } }
+          },
+          "400": { "$ref": "#/components/responses/PedidoMalFormado" },
+          "401": { "$ref": "#/components/responses/NoAutenticado" },
+          "403": { "$ref": "#/components/responses/SinPermiso" },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "409": { "$ref": "#/components/responses/Conflicto" },
+          "413": { "$ref": "#/components/responses/DemasiadoGrande" },
+          "415": { "$ref": "#/components/responses/SinJson" },
+          "422": { "$ref": "#/components/responses/DatoInvalido" },
+          "500": { "$ref": "#/components/responses/Interno" },
+          "503": { "$ref": "#/components/responses/NoDisponible" }
+        }
+      },
+      "get": {
+        "tags": ["Usuarios"],
+        "operationId": "listarUsuarios",
+        "summary": "Lista las personas de la empresa por páginas",
+        "description": "Filtra por estado y por rol. Paginación por cursor: pide la siguiente página con `despues` igual al `siguiente` de la anterior.",
+        "parameters": [
+          { "$ref": "#/components/parameters/EmpresaId" },
+          { "$ref": "#/components/parameters/EstadoFiltro" },
+          { "$ref": "#/components/parameters/RolFiltro" },
+          { "$ref": "#/components/parameters/Despues" },
+          { "$ref": "#/components/parameters/Limite" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Una página de personas.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PaginaMiembros" } } }
+          },
+          "400": { "$ref": "#/components/responses/PedidoMalFormado" },
+          "401": { "$ref": "#/components/responses/NoAutenticado" },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "422": { "$ref": "#/components/responses/DatoInvalido" },
+          "500": { "$ref": "#/components/responses/Interno" },
+          "503": { "$ref": "#/components/responses/NoDisponible" }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/usuarios/{usuario_id}": {
+      "get": {
+        "tags": ["Usuarios"],
+        "operationId": "verUsuario",
+        "summary": "Ve una persona de la empresa",
+        "parameters": [
+          { "$ref": "#/components/parameters/EmpresaId" },
+          { "$ref": "#/components/parameters/UsuarioId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "La persona, con su rol en esta empresa.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Miembro" } } }
+          },
+          "400": { "$ref": "#/components/responses/PedidoMalFormado" },
+          "401": { "$ref": "#/components/responses/NoAutenticado" },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "500": { "$ref": "#/components/responses/Interno" },
+          "503": { "$ref": "#/components/responses/NoDisponible" }
+        }
+      },
+      "patch": {
+        "tags": ["Usuarios"],
+        "operationId": "cambiarRolUsuario",
+        "summary": "Cambia el rol de una persona",
+        "description": "Solo el Administrador de la empresa o admin-plataforma, y con la empresa activa. Exige la `version` leída: si otra edición se adelantó responde 409 `conflicto_version`.",
+        "parameters": [
+          { "$ref": "#/components/parameters/EmpresaId" },
+          { "$ref": "#/components/parameters/UsuarioId" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CambiarRol" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "La persona, con su rol y versión nuevos.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Miembro" } } }
+          },
+          "400": { "$ref": "#/components/responses/PedidoMalFormado" },
+          "401": { "$ref": "#/components/responses/NoAutenticado" },
+          "403": { "$ref": "#/components/responses/SinPermiso" },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "409": { "$ref": "#/components/responses/Conflicto" },
+          "413": { "$ref": "#/components/responses/DemasiadoGrande" },
+          "415": { "$ref": "#/components/responses/SinJson" },
+          "422": { "$ref": "#/components/responses/DatoInvalido" },
+          "500": { "$ref": "#/components/responses/Interno" },
+          "503": { "$ref": "#/components/responses/NoDisponible" }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/usuarios/{usuario_id}/suspender": {
+      "post": {
+        "tags": ["Usuarios"],
+        "operationId": "suspenderUsuario",
+        "summary": "Suspende la membresía de una persona",
+        "description": "Solo el Administrador de la empresa o admin-plataforma, y con la empresa activa. No se borra. Repetirlo no cambia nada.",
+        "parameters": [
+          { "$ref": "#/components/parameters/EmpresaId" },
+          { "$ref": "#/components/parameters/UsuarioId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "La persona, suspendida.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Miembro" } } }
+          },
+          "400": { "$ref": "#/components/responses/PedidoMalFormado" },
+          "401": { "$ref": "#/components/responses/NoAutenticado" },
+          "403": { "$ref": "#/components/responses/SinPermiso" },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "409": { "$ref": "#/components/responses/Conflicto" },
+          "500": { "$ref": "#/components/responses/Interno" },
+          "503": { "$ref": "#/components/responses/NoDisponible" }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/usuarios/{usuario_id}/activar": {
+      "post": {
+        "tags": ["Usuarios"],
+        "operationId": "activarUsuario",
+        "summary": "Reactiva la membresía de una persona",
+        "description": "Solo el Administrador de la empresa o admin-plataforma, y con la empresa activa. Repetirlo no cambia nada.",
+        "parameters": [
+          { "$ref": "#/components/parameters/EmpresaId" },
+          { "$ref": "#/components/parameters/UsuarioId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "La persona, activa.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Miembro" } } }
+          },
+          "400": { "$ref": "#/components/responses/PedidoMalFormado" },
+          "401": { "$ref": "#/components/responses/NoAutenticado" },
+          "403": { "$ref": "#/components/responses/SinPermiso" },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "409": { "$ref": "#/components/responses/Conflicto" },
+          "500": { "$ref": "#/components/responses/Interno" },
+          "503": { "$ref": "#/components/responses/NoDisponible" }
+        }
+      }
+    },
+    "/salud": {
+      "get": {
+        "tags": ["Servicio"],
+        "operationId": "salud",
+        "summary": "El proceso está vivo",
+        "security": [],
+        "responses": {
+          "204": { "description": "Vivo. Sin cuerpo." }
+        }
+      }
+    },
+    "/listo": {
+      "get": {
+        "tags": ["Servicio"],
+        "operationId": "listo",
+        "summary": "El servicio puede atender (la base contesta)",
+        "security": [],
+        "responses": {
+          "204": { "description": "Listo. Sin cuerpo." },
+          "500": { "$ref": "#/components/responses/Interno" },
+          "503": { "$ref": "#/components/responses/NoDisponible" }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "tags": ["Servicio"],
+        "operationId": "contratoOpenApi",
+        "summary": "Este contrato",
+        "description": "El mismo archivo `docs/api/openapi.json`, embebido en el servicio. No es secreto.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "El contrato OpenAPI 3.1.",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Token de acceso de Keycloak (realm `crm`). El servicio lo valida preguntándole a Keycloak; sin token, o con uno vencido o cerrado, responde 401."
+      }
+    },
+    "headers": {
+      "Location": {
+        "description": "Ruta del recurso creado.",
+        "schema": { "type": "string" }
+      }
+    },
+    "parameters": {
+      "Id": {
+        "name": "id", "in": "path", "required": true,
+        "description": "Id de la empresa.",
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "EmpresaId": {
+        "name": "empresa_id", "in": "path", "required": true,
+        "description": "Id de la empresa.",
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "UsuarioId": {
+        "name": "usuario_id", "in": "path", "required": true,
+        "description": "Id de la persona.",
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "EstadoFiltro": {
+        "name": "estado", "in": "query", "required": false,
+        "description": "Solo las que están en este estado.",
+        "schema": { "$ref": "#/components/schemas/Estado" }
+      },
+      "RolFiltro": {
+        "name": "rol_id", "in": "query", "required": false,
+        "description": "Solo las personas con este rol.",
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "Despues": {
+        "name": "despues", "in": "query", "required": false,
+        "description": "Cursor: el `siguiente` de la página anterior.",
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "Limite": {
+        "name": "limite", "in": "query", "required": false,
+        "description": "Cuántos elementos trae la página. Si no lo mandas son 50; un valor fuera de 1 a 100 se lleva al borde más cercano.",
+        "schema": { "type": "integer", "minimum": 0, "maximum": 65535, "default": 50 }
+      }
+    },
+    "responses": {
+      "PedidoMalFormado": {
+        "description": "400 `pedido_mal_formado`: el JSON no se puede leer, le falta un campo obligatorio o trae uno desconocido, o un id o parámetro tiene mal formato.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "NoAutenticado": {
+        "description": "401 `no_autenticado`: falta el token o es inválido, vencido o de una sesión cerrada.",
+        "headers": {
+          "WWW-Authenticate": { "description": "Siempre `Bearer`.", "schema": { "type": "string", "enum": ["Bearer"] } }
+        },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "SinPermiso": {
+        "description": "403 `sin_permiso`: tienes sesión, pero tu rol no te permite hacer esto.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "NoExiste": {
+        "description": "404 `no_existe`: no existe, o es de otra empresa (para quien pregunta es lo mismo).",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "Conflicto": {
+        "description": "409: choca con lo que ya hay. `codigo` dice cuál: `ya_existe` (slug, RUC o persona repetidos), `conflicto_version` (otra edición se adelantó: vuelve a leer y repite) o `empresa_suspendida` (reactívala para hacer cambios).",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "DemasiadoGrande": {
+        "description": "413 `demasiado_grande`: el cuerpo pasa los 64 KiB.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "SinJson": {
+        "description": "415 `sin_json`: falta la cabecera `content-type: application/json`.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "DatoInvalido": {
+        "description": "422 `dato_invalido`: un dato no cumple su regla; `campo` dice cuál.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "Interno": {
+        "description": "500 `interno`: algo falló adentro. El detalle queda en las trazas del servicio, nunca en la respuesta.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "NoDisponible": {
+        "description": "503: `no_disponible` (la base o Keycloak no responden) o `tiempo_agotado` (el pedido pasó el tiempo máximo y se cortó). Se puede reintentar.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["codigo", "mensaje"],
+            "properties": {
+              "codigo": {
+                "type": "string",
+                "description": "Código estable para programar contra él.",
+                "enum": [
+                  "pedido_mal_formado", "no_autenticado", "sin_permiso", "no_existe", "ya_existe",
+                  "conflicto_version", "empresa_suspendida", "demasiado_grande", "sin_json", "dato_invalido",
+                  "interno", "no_disponible", "tiempo_agotado"
+                ],
+                "example": "dato_invalido"
+              },
+              "mensaje": { "type": "string", "description": "Texto en español para mostrar.", "example": "debe tener entre 2 y 120 caracteres" },
+              "campo": { "type": "string", "description": "Solo en `dato_invalido`: el campo que falló.", "example": "nombre" }
+            }
+          }
+        }
+      },
+      "Estado": {
+        "type": "string",
+        "enum": ["activa", "suspendida"],
+        "description": "Estado de una empresa o de la membresía de una persona."
+      },
+      "Rol": {
+        "type": "object",
+        "required": ["id", "nombre", "es_sistema"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "nombre": { "type": "string", "example": "Marketing" },
+          "es_sistema": { "type": "boolean", "description": "Los 5 roles base nacen con la empresa." }
+        }
+      },
+      "Empresa": {
+        "type": "object",
+        "required": ["id", "nombre", "slug", "ruc", "zona_horaria", "estado", "version", "creado_en"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "nombre": { "type": "string", "example": "Escuela Renaser" },
+          "slug": { "type": "string", "example": "escuela-renaser" },
+          "ruc": { "type": ["string", "null"], "example": "20123456789" },
+          "zona_horaria": { "type": "string", "example": "America/Lima" },
+          "estado": { "$ref": "#/components/schemas/Estado" },
+          "version": { "type": "integer", "format": "int32", "description": "Sube con cada cambio; se manda de vuelta al editar.", "example": 1 },
+          "creado_en": { "type": "string", "format": "date-time" }
+        }
+      },
+      "CrearEmpresa": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["nombre", "slug"],
+        "properties": {
+          "nombre": { "type": "string", "minLength": 2, "maxLength": 120, "example": "Escuela Renaser" },
+          "slug": {
+            "type": "string", "minLength": 3, "maxLength": 40,
+            "description": "Letras minúsculas, números y guiones sueltos, sin guion al inicio ni al final. No se repite entre empresas ni cambia después.",
+            "example": "escuela-renaser"
+          },
+          "ruc": { "type": "string", "pattern": "^[0-9]{11}$", "description": "11 dígitos. No se repite entre empresas.", "example": "20123456789" },
+          "zona_horaria": { "type": "string", "maxLength": 64, "description": "Nombre IANA, como America/Lima (el valor por defecto) o UTC.", "example": "America/Lima" }
+        }
+      },
+      "EditarEmpresa": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["version"],
+        "properties": {
+          "version": { "type": "integer", "format": "int32", "description": "La versión que leíste.", "example": 1 },
+          "nombre": { "type": "string", "minLength": 2, "maxLength": 120, "example": "Escuela Renaser SAC" },
+          "ruc": { "type": ["string", "null"], "pattern": "^[0-9]{11}$", "description": "11 dígitos; `null` quita el RUC.", "example": "20123456789" },
+          "zona_horaria": { "type": "string", "maxLength": 64, "example": "America/Lima" }
+        }
+      },
+      "PaginaEmpresas": {
+        "type": "object",
+        "required": ["datos", "siguiente"],
+        "properties": {
+          "datos": { "type": "array", "items": { "$ref": "#/components/schemas/Empresa" } },
+          "siguiente": { "type": ["string", "null"], "format": "uuid", "description": "Cursor de la página que sigue (`despues`); `null` si no hay más." }
+        }
+      },
+      "Miembro": {
+        "type": "object",
+        "required": ["usuario_id", "correo", "nombre", "rol", "estado", "version", "creado_en"],
+        "properties": {
+          "usuario_id": { "type": "string", "format": "uuid" },
+          "correo": { "type": "string", "description": "En minúsculas.", "example": "ana.torres@renaser.pe" },
+          "nombre": { "type": "string", "example": "Ana Torres" },
+          "rol": { "$ref": "#/components/schemas/Rol" },
+          "estado": { "$ref": "#/components/schemas/Estado" },
+          "version": { "type": "integer", "format": "int32", "description": "Sube con cada cambio; se manda de vuelta al cambiar el rol.", "example": 1 },
+          "creado_en": { "type": "string", "format": "date-time" }
+        }
+      },
+      "AgregarUsuario": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["correo", "nombre", "rol_id"],
+        "properties": {
+          "correo": { "type": "string", "maxLength": 254, "example": "ana.torres@renaser.pe" },
+          "nombre": { "type": "string", "minLength": 2, "maxLength": 120, "example": "Ana Torres" },
+          "rol_id": { "type": "string", "format": "uuid", "description": "Un rol de esta empresa (de `GET …/roles`)." }
+        }
+      },
+      "CambiarRol": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["version", "rol_id"],
+        "properties": {
+          "version": { "type": "integer", "format": "int32", "description": "La versión que leíste.", "example": 1 },
+          "rol_id": { "type": "string", "format": "uuid", "description": "Un rol de esta empresa (de `GET …/roles`)." }
+        }
+      },
+      "PaginaMiembros": {
+        "type": "object",
+        "required": ["datos", "siguiente"],
+        "properties": {
+          "datos": { "type": "array", "items": { "$ref": "#/components/schemas/Miembro" } },
+          "siguiente": { "type": ["string", "null"], "format": "uuid", "description": "Cursor de la página que sigue (`despues`); `null` si no hay más." }
+        }
+      }
+    }
+  }
+}
