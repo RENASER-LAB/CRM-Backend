@@ -7,8 +7,10 @@ Se construye pieza por pieza, cada una en su rama y su PR, sobre `main` con CQRS
 
 **Catálogo (013-R1).** Una sola fuente: el enum `kernel::Permiso` con su código de texto (`personas:ver`,
 `personas:manejar`, `roles:ver`, `roles:manejar`, `marcas:ver`, `marcas:manejar`, `auditoria:ver`,
-`invitaciones:manejar`). Solo los códigos que usa el código de hoy y de esta fase; cada fase siguiente suma los suyos
-(chats, pagos, ia…). La tabla `usuarios.permisos` (global, sin seguridad por fila, solo `SELECT` para `crm_app`) se
+`invitaciones:manejar`, `publicaciones:pedir`, `publicaciones:ver`: diez en total; los dos últimos los pidió el dueño el
+2026-12-15 para el agente de publicaciones, que los usará). Solo los códigos que usa el código de hoy y de esta fase;
+cada fase siguiente suma los suyos (chats, pagos, ia…), con su migración, que también se los da al rol Administrador de
+las empresas que ya existen. La tabla `usuarios.permisos` (global, sin seguridad por fila, solo `SELECT` para `crm_app`) se
 llena en la migración, y una prueba compara la tabla con el enum para que nunca se separen.
 
 **Permisos por rol (013-R2, R3).** Tabla `usuarios.rol_permisos (empresa_id, rol_id, permiso_codigo)`, clave primaria
@@ -20,8 +22,9 @@ iniciales, que reproducen las reglas de hoy:
 
 | Rol | Permisos |
 |---|---|
-| Administrador | todos (no se pueden cambiar) |
-| Gerencia, Marketing, Coordinación de marketing, Atención al cliente | `personas:ver`, `roles:ver`, `marcas:ver` |
+| Administrador | todos (no se pueden cambiar); si un binario anterior lo dejó sin permisos, `AsegurarRolesBase` se los da |
+| Gerencia, Marketing, Coordinación de marketing | `personas:ver`, `roles:ver`, `marcas:ver`, `publicaciones:pedir`, `publicaciones:ver` |
+| Atención al cliente | `personas:ver`, `roles:ver`, `marcas:ver` |
 
 **Actor (013-R4).** `kernel::Membresia` suma `permisos: Vec<Permiso>`; `usuarios.membresias_de` (función de la 0004) se
 reemplaza en una migración nueva para devolverlos en el mismo viaje (los topes de `sentencias.rs` no suben). Las reglas
