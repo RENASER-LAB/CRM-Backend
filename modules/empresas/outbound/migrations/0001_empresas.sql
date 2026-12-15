@@ -16,3 +16,8 @@ CREATE TABLE empresas.empresas (
 );
 
 CREATE INDEX empresas_por_estado ON empresas.empresas (estado, id);
+
+-- Mínimo privilegio: las migraciones las corre el dueño de las tablas (crm_migraciones); la app usa crm_app, que solo
+-- lee, crea y actualiza. No puede borrar (borrar es desactivar) ni cambiar la estructura.
+GRANT USAGE ON SCHEMA empresas TO crm_app;
+GRANT SELECT, INSERT, UPDATE ON empresas.empresas TO crm_app;

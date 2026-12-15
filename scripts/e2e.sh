@@ -16,10 +16,10 @@ limpiar() {
 }
 trap limpiar EXIT
 
-URL_BD=$(scripts/bd-prueba.sh levantar "$BD")
+{ read -r URL_BD; read -r URL_MIGRACIONES; } < <(scripts/bd-prueba.sh levantar "$BD")
 PUERTO=$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 cargo build -q --locked -p crm-api
-DATABASE_URL=$URL_BD CRM_DIRECCION=127.0.0.1:$PUERTO RUST_LOG=info ./target/debug/crm-api >"$REGISTRO" 2>&1 &
+DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES CRM_DIRECCION=127.0.0.1:$PUERTO RUST_LOG=info ./target/debug/crm-api >"$REGISTRO" 2>&1 &
 PID=$!
 API=http://127.0.0.1:$PUERTO
 for _ in $(seq 1 60); do curl -sf "$API/listo" -o /dev/null && break; sleep 0.5; done

@@ -1,7 +1,7 @@
 //! Pruebas de integración: pedidos HTTP reales a la aplicación completa contra PostgreSQL 18 de prueba
 //! (`scripts/bd-prueba.sh`). Recorren los requisitos de specs/001-empresas-usuarios.
 //!
-//! Necesitan `TEST_DATABASE_URL`. Sin ella se saltan, salvo con `EXIGIR_BD=1` (lo pone `scripts/verificar.sh`), que
+//! Necesitan `TEST_DATABASE_URL` (crm_app) y `TEST_DATABASE_URL_MIGRACIONES` (dueño de las tablas). Sin ella se saltan, salvo con `EXIGIR_BD=1` (lo pone `scripts/verificar.sh`), que
 //! las hace fallar: así no pasan en silencio sin haber corrido.
 #![allow(clippy::unwrap_used)]
 
@@ -23,8 +23,12 @@ async fn app() -> Option<(Router, sqlx::PgPool)> {
         eprintln!("sin TEST_DATABASE_URL: se salta la prueba de integración");
         return None;
     };
+    // Migra el dueño de las tablas; la app y las pruebas usan crm_app, que no lo es.
+    let url_dueno = std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap();
+    let dueno = plataforma::bd::conectar(&url_dueno, 2).await.unwrap();
+    crm_api::migrar(&dueno).await.unwrap();
+    dueno.close().await;
     let pool = plataforma::bd::conectar(&url, 5).await.unwrap();
-    crm_api::migrar(&pool).await.unwrap();
     Some((crm_api::aplicacion(pool.clone(), Duration::from_secs(10)), pool))
 }
 
@@ -494,4 +498,24 @@ async fn salud_y_listo() {
         pedir(&app, Method::GET, "/salud", None).await.0,
         StatusCode::NO_CONTENT
     );
+}
+
+#[tokio::test]
+async fn la_app_no_puede_apagar_la_seguridad_por_fila_ni_borrar() {
+    let Some((app, pool)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    // crm_app no es dueño de las tablas: no puede quitar el candado ni cambiar la estructura.
+    let quitar = sqlx::query("ALTER TABLE usuarios.membresias DISABLE ROW LEVEL SECURITY")
+        .execute(&pool)
+        .await;
+    assert!(
+        quitar.is_err(),
+        "crm_app no debería poder apagar la seguridad por fila"
+    );
+    // Borrar es desactivar: la app no tiene permiso de DELETE.
+    let borrar = sqlx::query("DELETE FROM empresas.empresas WHERE id = $1")
+        .bind(Uuid::parse_str(&a).unwrap())
+        .execute(&pool)
+        .await;
+    assert!(borrar.is_err(), "crm_app no debería poder borrar empresas");
 }

@@ -53,3 +53,8 @@ ALTER TABLE usuarios.membresias FORCE ROW LEVEL SECURITY;
 CREATE POLICY por_empresa ON usuarios.membresias
     USING (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid)
     WITH CHECK (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid);
+
+-- Mínimo privilegio: crm_app no es dueño de las tablas, así que no puede apagar la seguridad por fila, ni borrar, ni
+-- cambiar la estructura. Las migraciones las corre crm_migraciones.
+GRANT USAGE ON SCHEMA usuarios TO crm_app;
+GRANT SELECT, INSERT, UPDATE ON usuarios.usuarios, usuarios.roles, usuarios.membresias TO crm_app;

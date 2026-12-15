@@ -16,18 +16,24 @@ async fn main() -> ExitCode {
     }
 }
 
-/// Lee la configuración, conecta con [`bd::conectar`], migra con [`crm_api::migrar`] y sirve
-/// [`crm_api::aplicacion`] hasta recibir [`http::senal_de_apagado`].
+/// Lee la configuración, migra con el usuario dueño si hay `DATABASE_URL_MIGRACIONES`, conecta la app con
+/// [`bd::conectar`] y sirve [`crm_api::aplicacion`] hasta [`http::senal_de_apagado`].
 async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::desde_entorno()?;
+    match &config.url_migraciones {
+        Some(url) => {
+            let dueno = bd::conectar(url, 2).await?;
+            crm_api::migrar(&dueno).await?;
+            dueno.close().await;
+        }
+        None => tracing::warn!("sin DATABASE_URL_MIGRACIONES: no se corren las migraciones"),
+    }
     let pool = bd::conectar(&config.url_bd, config.max_conexiones).await?;
-    crm_api::migrar(&pool).await?;
     let app = crm_api::aplicacion(pool.clone(), config.tiempo_pedido);
     let escucha = tokio::net::TcpListener::bind(config.direccion).await?;
     tracing::info!(direccion = %config.direccion, "crm-backend escuchando");
-    axum::serve(escucha, app)
-        .with_graceful_shutdown(http::senal_de_apagado())
-        .await?;
+
+    axum::serve(escucha, app).with_graceful_shutdown(http::senal_de_apagado()).await?;
     pool.close().await;
     tracing::info!("crm-backend apagado");
     Ok(())

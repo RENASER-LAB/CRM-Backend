@@ -8,6 +8,8 @@ use std::time::Duration;
 pub struct Config {
     pub direccion: SocketAddr,
     pub url_bd: String,
+    /// URL del dueño de las tablas, para correr las migraciones al arrancar. Sin ella no se migra.
+    pub url_migraciones: Option<String>,
     pub max_conexiones: u32,
     pub tiempo_pedido: Duration,
 }
@@ -25,8 +27,8 @@ pub enum ErrorConfig {
 const DIRECCION_POR_DEFECTO: &str = "127.0.0.1:3700";
 
 impl Config {
-    /// Lee la configuración con [`leer`]: `DATABASE_URL` es obligatoria; `CRM_DIRECCION`, `CRM_MAX_CONEXIONES` y
-    /// `CRM_TIEMPO_PEDIDO_MS` tienen valor por defecto.
+    /// Lee la configuración con [`Self::leer`]: `DATABASE_URL` es obligatoria; `DATABASE_URL_MIGRACIONES` es opcional;
+    /// `CRM_DIRECCION`, `CRM_MAX_CONEXIONES` y `CRM_TIEMPO_PEDIDO_MS` tienen valor por defecto.
     pub fn desde_entorno() -> Result<Self, ErrorConfig> {
         Self::leer(|clave| std::env::var(clave).ok())
     }
@@ -43,6 +45,7 @@ impl Config {
         Ok(Self {
             direccion,
             url_bd,
+            url_migraciones: var("DATABASE_URL_MIGRACIONES"),
             max_conexiones,
             tiempo_pedido: Duration::from_millis(ms),
         })

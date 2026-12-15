@@ -45,8 +45,8 @@ if [[ $RAPIDO -eq 0 ]]; then
   BD="crm-bd-verificar-$$"
   trap 'scripts/bd-prueba.sh borrar "$BD"' EXIT
   printf '\n▶ base de prueba (PostgreSQL 18 en Docker)\n'
-  TEST_DATABASE_URL=$(scripts/bd-prueba.sh levantar "$BD")
-  export TEST_DATABASE_URL EXIGIR_BD=1
+  { read -r TEST_DATABASE_URL; read -r TEST_DATABASE_URL_MIGRACIONES; } < <(scripts/bd-prueba.sh levantar "$BD")
+  export TEST_DATABASE_URL TEST_DATABASE_URL_MIGRACIONES EXIGIR_BD=1
   paso cargo test --workspace --locked
 fi
 
