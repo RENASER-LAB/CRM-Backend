@@ -4,7 +4,7 @@
 
 **Creada**: 2026-12-15
 
-**Estado**: En implementación; decisiones por confirmar al final
+**Estado**: Implementada; decisiones por confirmar al final
 
 **Qué es**: el CRM manda correos por una cola guardada en PostgreSQL y un trabajador asíncrono, sin que ningún pedido
 HTTP espere al servidor de correo. El primer caso real es el aviso a una persona cuando un Administrador la agrega a una
@@ -122,6 +122,66 @@ POST …/usuarios ──► usuarios (agrega) ──► decorador de apps/api �
 - SMTP: RFC 5321 (<https://www.rfc-editor.org/rfc/rfc5321>), STARTTLS en RFC 3207 y TLS implícito en RFC 8314.
 - Mailpit v1.35.1: <https://mailpit.axllent.org/docs/> (SMTP en 1025 y API HTTP en `/api/v1/messages`).
 
+## Valores que fijé
+
+| Qué | Valor | Dónde |
+|---|---|---|
+| Envíos por vuelta | 10 | `apps/api/src/lib.rs` |
+| Arriendo de un envío tomado | 120 s (mayor que el tiempo máximo de un envío) | `apps/api/src/lib.rs` |
+| Intentos por envío y espera entre ellos | 8; 30 s, 1 min, 2 min… hasta 1 h | `apps/api/src/lib.rs` |
+| Descanso del trabajador sin trabajo | 3 s; con errores de la cola 5 s, 10 s… hasta 60 s | `notificaciones-inbound` |
+| Tiempo máximo de un envío completo por SMTP | 30 s | `ConfigSmtp` |
+| Puerto por defecto | `local` 1025, `tls-implicito` 465, `starttls` 587 | `ConfigSmtp` |
+
+## Viajes a la base
+
+Solo cambia una ruta de la prueba `apps/api/tests/sentencias.rs`: `POST /v1/empresas/{id}/usuarios` pasa de 8 a 13
+(1 para leer el nombre de la empresa y 4 para encolar: `BEGIN`, `set_config`, `INSERT` y `COMMIT`). El trabajador manda
+el correo después y no cuenta en ninguna ruta.
+
 ## Decisiones por confirmar
 
-El agente las tomó para poder avanzar; el dueño las confirma o las cambia. (Se completan al terminar.)
+El agente las tomó para poder avanzar; el dueño las confirma o las cambia.
+
+1. **El aviso se encola en su propia transacción, no en la de agregar a la persona.** El dueño pidió encolar «en la misma
+   transacción que el hecho cuando aplique»; aquí no aplica sin romper ARCH-04 (cada módulo tiene su esquema y su
+   transacción, y usuarios no puede escribir en las tablas de notificaciones). Consecuencia: si la base se cae justo entre
+   las dos, la persona queda agregada y sin aviso; se deja una traza `ERROR` con los ids y no se reintenta. Alternativas:
+   (a) una función SQL pública de notificaciones que usuarios llame dentro de su transacción (rompe el aislamiento entre
+   módulos); (b) una tabla de eventos de usuarios leída por notificaciones (el dueño descartó los eventos por ahora);
+   (c) un trabajo que reconcilie membresías sin aviso.
+2. **`POST …/usuarios` sube de 8 a 13 viajes a la base** (ver arriba). Se podría bajar a 9 con un `INSERT` de una sola
+   sentencia sin transacción explícita, pero se aparta del patrón de `transaccion_de`.
+3. **Un solo rol de base (`crm_app`) para los pedidos y para el trabajador.** La política `app.trabajador` evita que un
+   pedido de una empresa lea la cola de otra por descuido, pero no frena a código malicioso que se ponga ese ajuste. Si se
+   quiere frenarlo, hace falta un rol `crm_notificador` con su propia URL (y su propio pool).
+4. **Garantía «al menos una vez».** Ver «Cómo funciona». Un envío no se manda dos veces salvo que el servicio se caiga
+   entre que el servidor aceptó el correo y que se registró.
+5. **Un fallo de autenticación del servicio ante el servidor de correo (530, 534, 535 y 538) se trata como pasajero**, no
+   como rechazo del correo: es un problema de configuración y los correos no deben darse por perdidos por eso. Aun así,
+   al octavo intento (unas 2 horas) pasan a `fallido`.
+6. **Los `fallido` se quedan en la tabla sin reenvío manual** (fuera de alcance). Sirven de registro.
+7. **El texto del correo lo redacté yo** (`plantillas.rs`): asunto «Te agregaron a {empresa} en el CRM de Renaser» y un
+   cuerpo corto que dice la empresa y el rol. No dice cómo entrar al CRM porque no hay una dirección decidida.
+8. **`rustls-native-certs` y `aws-lc-rs`.** Para validar certificados usé las CA del sistema (el servidor de producción
+   necesita el paquete `ca-certificates`) en vez de `rustls-platform-verifier`: así no entra `webpki-root-certs` (licencia
+   `CDLA-Permissive-2.0`) ni los crates de Android. Como motor criptográfico, `aws-lc-rs` (lo recomienda `lettre`; `ring`
+   está en desuso). Compila sin `cmake`.
+9. **Licencias que `cargo deny` no permite hoy** (el `deny.toml` de la rama `feature/ci-y-calidad` no incluye `ISC` ni `0BSD`).
+   No amplié la lista: `ISC` en `aws-lc-rs`, `aws-lc-sys`, `rustls-webpki` y `untrusted`, y `0BSD` en `quoted_printable`.
+   Lo demás que traen (`MIT`, `Apache-2.0`, `BSD-3-Clause`) ya está permitido.
+10. **`CRM_SMTP_MODO`, `CRM_SMTP_HOST` y `CRM_SMTP_REMITENTE` son obligatorias, también en desarrollo.** Sin ellas el servicio no
+    arranca. Así no se puede mandar correo por olvidar configurarlo; el costo es que quien arranca a mano tiene que
+    ponerlas (los valores para Mailpit están en `deploy/local/compose.yaml`).
+11. **El camino feliz con TLS no está probado de punta a punta.** Sin un servidor TLS de prueba (haría falta un crate para
+    generar certificados), las pruebas demuestran que los dos modos TLS empiezan el saludo de TLS, que no mandan la clave ni el
+    correo a un servidor de texto plano y que el modo `starttls` falla si el servidor no ofrece STARTTLS. Lo que no se prueba
+    es un envío exitoso por TLS con certificado válido: conviene hacerlo una vez contra el servidor de correo real de
+    pruebas antes de producción.
+12. **`lettre` 0.11.26 no pone tiempo máximo a lo que responde el servidor** (solo a la conexión TCP): lo puse yo con
+    `tokio::time::timeout` alrededor de todo el envío.
+13. **`ConsultaEmpresas` (API de empresas) gana el método `nombre`**, para nombrar la empresa en el aviso. Es un cambio
+    aditivo en otro módulo.
+14. **`Correo` está duplicado** en `usuarios-domain` y `notificaciones-domain` (misma regla): el dominio de un módulo no
+    depende del de otro. Si se quiere una sola, iría en `kernel`.
+15. **`tokio` con `io-util` solo en las pruebas** de `notificaciones-outbound` (para el servidor SMTP de mentira).
