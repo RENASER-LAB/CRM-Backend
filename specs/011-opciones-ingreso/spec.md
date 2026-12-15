@@ -31,8 +31,8 @@ no es el de una persona del CRM.
 2. **[011-R1b]** Primer ingreso por un proveedor externo con el correo de una cuenta local que ya existe: no se enlaza solo.
    El proveedor usa el flujo `first broker login crm` (copia de `first broker login` con «Verify existing account by Email»
    desactivado y códigos de respaldo como alternativa en su 2FA): Keycloak pide confirmar y re-autenticarse con la
-   contraseña de la cuenta (y su segundo factor). Con un correo sin cuenta local, entra directo y no se le pide el OTP de
-   Keycloak. Si el proveedor manda `email_verified`, Keycloak respeta su valor (con «Trust email» activo), y el backend solo enlaza por correo verificado.
+   contraseña de la cuenta (y su segundo factor). Si esa cuenta no tiene OTP, la re-autenticación también obliga a configurarlo (subflujo «first broker login crm Exigir OTP si no tiene»)
+   antes de entregar el código. Con un correo sin cuenta local, entra directo y no se le pide el OTP de Keycloak. Si el proveedor manda `email_verified`, Keycloak respeta su valor (con «Trust email» activo), y el backend solo enlaza por correo verificado.
 3. **[011-R2]** Toda cuenta con contraseña debe tener segundo factor para entrar: el realm usa el flujo `browser crm` (el
    ejemplo «2FA conditional workflow with OTP default» de la documentación): si la cuenta no tiene ningún segundo factor, el
    ingreso exige configurar el OTP y luego guardar 12 códigos de respaldo; si lo tiene, pide el código de la app y ofrece
@@ -131,6 +131,15 @@ no es el de una persona del CRM.
 - `ResetOTP` (26.8.2, `services/.../authenticators/resetcred/ResetOTP.java`): `authenticate` siempre agrega `CONFIGURE_TOTP`; con
   «Remove all» borra los OTP guardados. `ValidateOTP` del direct grant (`.../directgrant/ValidateOTP.java`): usa siempre la
   credencial OTP por defecto y, con el paso obligatorio y sin OTP, lanza `AuthenticationFlowException` (500).
+
+## Nota de la 3.ª ronda: otros caminos con contraseña
+Se revisaron todos los autenticadores del realm que aceptan una contraseña: `auth-username-password-form` (flujo `browser crm`, con
+su OTP obligatorio), `idp-username-password-form` (re-autenticación del primer ingreso externo: tenía el hueco, ya cerrado),
+`reset-password` (flujo de recuperar: cerrado en la 2.ª ronda), `direct-grant-validate-*` (`direct grant crm`, siempre con OTP),
+y `registration-password-action` (registro desactivado). Quedan `http-basic-authenticator` (flujo `saml ecp`) y
+`docker-http-basic-authenticator` (flujo `docker auth`): solo los usan clientes SAML ECP o Docker, y el realm no tiene ninguno.
+Las pruebas de seguridad de esta ronda se demostraron fallando: sin el subflujo, la cuenta sin OTP recibe el código de
+autorización tras enlazar; con `bruteForceProtected: false`, una cuenta con contraseña y OTP buenos entra tras 6 intentos malos.
 
 ## Observaciones (no cambian lo anterior)
 - Las cuentas que entran por Google quedan como usuarios de Keycloak aunque no sean personas del CRM; el backend no les da
