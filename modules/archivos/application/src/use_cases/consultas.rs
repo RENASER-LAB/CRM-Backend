@@ -1,5 +1,5 @@
 //! La consulta de archivos: leer. Busca el registro con el puerto de lectura y trae los bytes del almacén. No usa puertos
-//! ni tipos de escritura (lo vigila `architecture-tests` si el módulo se suma a su lista de CQRS).
+//! ni tipos del lado de guardar (lo vigila `architecture-tests` si el módulo se suma a su lista de CQRS).
 
 use crate::ports::outbound::{LeerBytes, LeerRegistro};
 use archivos_api::{ArchivoId, ContenidoArchivo, LeerArchivo};
