@@ -2163,6 +2163,7 @@ dependencies = [
  "plataforma",
  "sqlx",
  "time",
+ "tracing",
  "usuarios-application",
  "usuarios-domain",
  "uuid",

@@ -4,8 +4,8 @@ Responsable: agente principal; cada pieza la implementa un implementador en su w
 modelo) y el verificador independiente.
 
 ## Pieza A · Permisos (rama `feature/fase-2-permisos`, desde `main` con el #13)
-- [ ] A1 `kernel::Permiso` (enum y códigos) y `Actor::puede`, con sus pruebas (aviso previo: kernel es compartido).
-- [ ] A2 Migración de `usuarios`: `permisos` (catálogo), `rol_permisos`, `roles.version`, permisos iniciales de las
+- [x] A1 `kernel::Permiso` (enum y códigos) y `Actor::puede`, con sus pruebas (aviso previo: kernel es compartido).
+- [x] A2 Migración de `usuarios`: `permisos` (catálogo), `rol_permisos`, `roles.version`, permisos iniciales de las
       empresas existentes y `membresias_de` que devuelve los permisos en un viaje.
 - [ ] A3 `AsegurarRolesBase` crea también los permisos iniciales.
 - [ ] A4 Casos de uso de empresas y usuarios con `Actor::puede`; `ROL_ADMINISTRADOR` solo protege su rol.

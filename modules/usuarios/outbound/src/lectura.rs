@@ -4,7 +4,7 @@
 //! `architecture-tests`); lo que cambia datos está en `escritura.rs`.
 
 use crate::filas::{FilaMiembro, leer_fila};
-use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, Permiso, RolId, UsuarioId};
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgConnection, PgPool};
 use usuarios_application::ports::outbound::{LeerMiembros, LeerRoles, PersonasGlobales};
@@ -110,15 +110,28 @@ struct FilaMembresia {
     empresa_id: Uuid,
     rol: String,
     activa: bool,
+    permisos: Vec<String>,
 }
 
 impl From<FilaMembresia> for Membresia {
+    /// Arma la membresía con los permisos de su rol. Un código que este binario no conoce (la base ya tiene el permiso de
+    /// una fase más nueva) se deja fuera y se anota: negar lo desconocido es lo seguro, y no tumba el inicio de sesión.
     fn from(f: FilaMembresia) -> Self {
+        let permisos = f
+            .permisos
+            .iter()
+            .filter_map(|c| {
+                let p = Permiso::desde_codigo(c);
+                if p.is_none() {
+                    tracing::warn!(codigo = %c, "permiso desconocido en la base; se ignora");
+                }
+                p
+            })
+            .collect();
         Self {
             empresa: EmpresaId::desde(f.empresa_id),
             rol: f.rol,
-            // Provisional (A1): la migración que los devuelve en el mismo viaje llega en A2.
-            permisos: Vec::new(),
+            permisos,
             activa: f.activa,
         }
     }
@@ -137,11 +150,12 @@ impl PersonasGlobales for LecturaUsuariosPg {
         Ok(id.map(UsuarioId::desde))
     }
 
-    /// Una sola sentencia: la función `usuarios.membresias_de` (migración 0004) fija `app.usuario_id` y lee. La política
-    /// `propias` deja ver solo las membresías de esa persona; si está bloqueada, ninguna.
+    /// Una sola sentencia: la función `usuarios.membresias_de` (migración 0005) fija `app.usuario_id` y lee las membresías
+    /// con los permisos de su rol. Las políticas `propias` y `de_mis_roles` dejan ver solo lo de esa persona; si está
+    /// bloqueada, ninguna.
     async fn membresias_de(&self, usuario: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
         let filas: Vec<FilaMembresia> =
-            sqlx::query_as("SELECT empresa_id, rol, activa FROM usuarios.membresias_de($1)")
+            sqlx::query_as("SELECT empresa_id, rol, activa, permisos FROM usuarios.membresias_de($1)")
                 .bind(usuario.valor())
                 .fetch_all(&self.pool)
                 .await
