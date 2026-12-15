@@ -1,8 +1,9 @@
 //! El carrusel con plantillas de `render` (WF-06T de n8n): el modelo escribe láminas de plantilla (`carousel_template`), el
-//! servicio las dibuja con el texto exacto y lo que no sale bien (texto que desborda, tipografía que no cargó) no se
-//! entrega. No hay juez de imagen. Usa lo mismo que `carrusel` (investigación, caption y hashtags) y el puerto `Render`;
+//! servicio las dibuja con el texto exacto y lo que no sale bien (texto que desborda, tipografía que no cargó) se entrega
+//! con aviso para quien aprueba. No hay juez de imagen. Usa lo mismo que `carrusel` (investigación, caption y hashtags) y el puerto `Render`;
 //! lo llama `carrusel::producir` cuando la marca tiene clave de plantilla.
 
+use super::avisos::{de_render, juntar};
 use super::borrador::{Borrador, LaminaLista, TextoDelModelo, armar_texto};
 use super::carrusel::{Pedido, avisos_de_la_cita, encargo, modo_de};
 use super::error::ErrorProducir;
@@ -87,7 +88,7 @@ fn titulo_de_lamina(v: &Value) -> Option<String> {
 }
 
 /// El carrusel con plantillas de `render`: el modelo escribe láminas de plantilla, el servicio las dibuja y lo que no sale
-/// bien (texto que desborda, tipografía que no cargó) no se entrega. No hay juez de imagen: el texto sale exacto.
+/// bien (texto que desborda, tipografía que no cargó) se entrega por aprobar con aviso. No hay juez de imagen: el texto sale exacto.
 pub(super) async fn con_plantillas<M, P, R, Rn>(
     s: &mut Sesion<'_, M, P, R>,
     p: &Pedido<'_>,
@@ -139,15 +140,10 @@ where
             paleta: None,
         })
         .await?;
-    if !resultado.correcto || resultado.laminas.len() != laminas_json.len() {
-        return Err(match resultado.problemas.first() {
-            Some(pr) if !resultado.correcto => ErrorProducir::ControlDeCalidad {
-                lamina: u16::try_from(pr.numero).unwrap_or(0),
-                motivo: pr.motivos.join("; "),
-            },
-            _ => ErrorProducir::Render(ErrorRender::RespuestaInvalida),
-        });
+    if resultado.laminas.len() != laminas_json.len() {
+        return Err(ErrorProducir::Render(ErrorRender::RespuestaInvalida));
     }
+    let avisos_de_calidad = de_render(&resultado);
     let mut imagenes = resultado.laminas;
     imagenes.sort_by_key(|i| i.numero);
     let laminas: Vec<LaminaLista> = imagenes
@@ -184,6 +180,7 @@ where
         hashtags,
         laminas,
         regla_laminas: regla,
-        avisos,
+        avisos: juntar(&avisos, avisos_de_calidad),
+        fuente_usada: inv.usada.clone(),
     })
 }

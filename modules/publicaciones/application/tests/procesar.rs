@@ -12,7 +12,7 @@ use publicaciones_application::use_cases::{
     EntradaTrabajo, ErrorProducir, PedidoPublicacion, PedirPublicacion, Procesador, Producida,
     ProducirPublicacion, ResultadoProcesar, Tope,
 };
-use publicaciones_domain::{Estado, Formato, Plataforma};
+use publicaciones_domain::{Estado, Formato};
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -297,7 +297,7 @@ async fn de_punta_a_punta_pedir_y_procesar_deja_la_publicacion_por_aprobar_nunca
             PedidoPublicacion {
                 marca: MARCA,
                 formato: Formato::Carrusel,
-                plataforma: Plataforma::Instagram,
+                plataforma: None,
                 tema: "Cómo fijar tu precio".into(),
                 brief: None,
                 laminas: None,

@@ -4,6 +4,7 @@
 //! modelo propone texto; el código verifica la cita, normaliza hashtags con la regla de la red, arma el caption y decide si
 //! la lámina pasa. Usa `investigacion`, `control` y `borrador`; lo llama `productor`.
 
+use super::avisos::juntar;
 use super::borrador::{Borrador, LaminaLista, TextoDelModelo, armar_texto};
 use super::carrusel_plantillas::con_plantillas;
 use super::control::{PedidoLamina, lamina_con_control};
@@ -13,7 +14,9 @@ use super::investigacion::{Investigacion, investigar};
 use super::plantilla::rellenar;
 use super::salidas::{PublicacionCarrusel, SalidaCarrusel};
 use super::sesion::{ALTO_FEED, ANCHO, Sesion};
-use crate::ports::outbound::{BuscarFuentes, ClavePrompt, Modelos, Prompts, Reloj, Render};
+use crate::ports::outbound::{
+    AvisoDePublicacion, BuscarFuentes, ClavePrompt, Modelos, Prompts, Reloj, Render,
+};
 use publicaciones_domain::{
     Aviso, Formato, ModoCantidad, Proporcion, ReglaLaminas, ReglaRed, avisos_de_cita, limpiar_texto_publico,
     normalizar_hashtags,
@@ -109,7 +112,7 @@ async fn laminas_con_ia<M: Modelos, P: Prompts, R: Reloj>(
     s: &mut Sesion<'_, M, P, R>,
     pb: &PublicacionCarrusel,
     objetivo: usize,
-) -> Result<Vec<LaminaLista>, ErrorProducir> {
+) -> Result<(Vec<LaminaLista>, Vec<AvisoDePublicacion>), ErrorProducir> {
     let total = u16::try_from(objetivo).unwrap_or(u16::MAX);
     let plantilla = s.texto_de(ClavePrompt::LaminaVisual);
     let nombre = s.marca.nombre.clone();
@@ -118,6 +121,7 @@ async fn laminas_con_ia<M: Modelos, P: Prompts, R: Reloj>(
         s.marca.color
     );
     let mut listas: Vec<LaminaLista> = Vec::with_capacity(objetivo);
+    let mut avisos: Vec<AvisoDePublicacion> = Vec::new();
     for (i, lam) in pb.slides.iter().take(objetivo).enumerate() {
         let numero = u16::try_from(i + 1).unwrap_or(u16::MAX);
         let titular = limpiar_texto_publico(&lam.headline);
@@ -153,13 +157,14 @@ async fn laminas_con_ia<M: Modelos, P: Prompts, R: Reloj>(
             alto: ALTO_FEED,
             sin_texto: false,
         };
-        let png = lamina_con_control(s, &pedido, &paleta, &referencias, prompt_de).await?;
+        let hecha = lamina_con_control(s, &pedido, &paleta, &referencias, prompt_de).await?;
+        avisos.extend(hecha.aviso);
         listas.push(LaminaLista {
             titulo: Some(titular).filter(|t| !t.is_empty()),
-            png,
+            png: hecha.png,
         });
     }
-    Ok(listas)
+    Ok((listas, avisos))
 }
 
 /// Comprueba lo que el dominio exige de lo que escribió el modelo: una publicación con caption y láminas con titular, y al
@@ -228,7 +233,7 @@ async fn con_ia<M: Modelos, P: Prompts, R: Reloj>(
         p.regla_red,
         &mut avisos,
     );
-    let laminas = laminas_con_ia(s, &pb, objetivo).await?;
+    let (laminas, avisos_de_calidad) = laminas_con_ia(s, &pb, objetivo).await?;
     let titulo = laminas
         .first()
         .and_then(|l| l.titulo.clone())
@@ -241,6 +246,7 @@ async fn con_ia<M: Modelos, P: Prompts, R: Reloj>(
         hashtags,
         laminas,
         regla_laminas: regla,
-        avisos,
+        avisos: juntar(&avisos, avisos_de_calidad),
+        fuente_usada: inv.usada.clone(),
     })
 }

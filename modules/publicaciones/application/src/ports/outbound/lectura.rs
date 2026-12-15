@@ -2,6 +2,7 @@
 //! vistas armadas por SQL directo, sin pasar por el dominio. Lo implementa `publicaciones-outbound`; lo usan las consultas
 //! de `GET /v1/publicaciones`. Nunca nombra puertos ni tipos de escritura.
 
+use super::avisos::AvisoDePublicacion;
 use super::identidad::PublicacionId;
 use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId};
 use publicaciones_domain::{Estado, Proporcion};
@@ -35,6 +36,8 @@ pub struct PublicacionVista {
     pub laminas: Vec<LaminaVista>,
     /// En su orden, cada uno con su `#`.
     pub hashtags: Vec<String>,
+    /// Lo que el agente dejó dicho para quien aprueba, en el orden en que lo dijo.
+    pub avisos: Vec<AvisoDePublicacion>,
 }
 
 /// Una fila de la lista: lo justo para elegir cuál abrir.

@@ -3,6 +3,7 @@
 //! frena el trabajo (como en n8n): queda como aviso para quien aprueba. Usa el puerto `BuscarFuentes` (la biblioteca, T7),
 //! la sesión de modelos y `verificar_fragmento` del dominio; lo llama `carrusel`.
 
+use super::borrador::FuenteUsada;
 use super::entrada::EntradaTrabajo;
 use super::error::ErrorProducir;
 use super::salidas::SalidaFuente;
@@ -19,6 +20,8 @@ pub(super) struct Investigacion {
     pub fuente_id: String,
     pub titulo_fuente: String,
     pub verificada: bool,
+    /// El pasaje de la biblioteca que contiene la cita verificada (para marcarlo como usado al entregar).
+    pub usada: Option<FuenteUsada>,
     /// Los pasajes de la misma fuente que la búsqueda devolvió, literales; contra ellos se compara la cita del redactor.
     pub literales: Vec<String>,
     pub angulos: Vec<String>,
@@ -84,6 +87,27 @@ pub(super) async fn investigar<M: Modelos, P: Prompts, R: Reloj, B: BuscarFuente
         })
         .collect();
     let cita = verificar_fragmento(&elegida.source_id, &elegida.fragment, &candidatas);
+    let usada = cita
+        .verificada
+        .then(|| {
+            encontradas.iter().find(|f| {
+                f.fuente_id == cita.fuente_id
+                    && verificar_fragmento(
+                        &f.fuente_id,
+                        &elegida.fragment,
+                        &[Candidata {
+                            fuente_id: f.fuente_id.clone(),
+                            contenido: f.contenido.clone(),
+                        }],
+                    )
+                    .verificada
+            })
+        })
+        .flatten()
+        .map(|f| FuenteUsada {
+            fuente_id: f.fuente_id.clone(),
+            fragmento: f.fragmento,
+        });
     let mismos = encontradas.iter().filter(|f| f.fuente_id == cita.fuente_id);
     let mut literales: Vec<String> = Vec::new();
     if cita.verificada {
@@ -97,6 +121,7 @@ pub(super) async fn investigar<M: Modelos, P: Prompts, R: Reloj, B: BuscarFuente
         titulo_fuente: mismos.map(|f| f.titulo.clone()).next().unwrap_or_default(),
         fuente_id: cita.fuente_id,
         verificada: cita.verificada,
+        usada,
         literales,
         angulos: elegida.angles,
         cobertura: elegida.coverage,

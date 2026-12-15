@@ -3,6 +3,7 @@
 //! publicación a medias. También arma el texto final con las reglas del dominio. Lo producen `carrusel`, `post` y `flyer`;
 //! lo consume `entrega`.
 
+use crate::ports::outbound::AvisoDePublicacion;
 use publicaciones_domain::{
     Aviso, Caption, EntradaCaption, Formato, Hashtags, Proporcion, ReglaLaminas, ReglaRed,
     avisar_datos_por_completar, avisar_largo, avisar_promesa_prohibida, limpiar_texto_publico,
@@ -15,6 +16,13 @@ pub(super) struct LaminaLista {
     pub png: Vec<u8>,
 }
 
+/// El pasaje de la biblioteca que sustenta la publicación: al entregarla se marca como usado para no repetirlo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct FuenteUsada {
+    pub fuente_id: String,
+    pub fragmento: i32,
+}
+
 /// Lo que un formato produce.
 #[derive(Debug)]
 pub(super) struct Borrador {
@@ -25,7 +33,9 @@ pub(super) struct Borrador {
     pub hashtags: Hashtags,
     pub laminas: Vec<LaminaLista>,
     pub regla_laminas: ReglaLaminas,
-    pub avisos: Vec<Aviso>,
+    /// Los avisos para quien aprueba: los del dominio y los de calidad (una lámina que no pasó tras el reintento).
+    pub avisos: Vec<AvisoDePublicacion>,
+    pub fuente_usada: Option<FuenteUsada>,
 }
 
 /// Lo que el modelo escribió para el texto de publicación.

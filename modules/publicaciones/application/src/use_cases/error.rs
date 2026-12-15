@@ -50,9 +50,6 @@ pub enum ErrorProducir {
     /// El modelo no dio una respuesta válida ni en el reintento.
     #[error("el modelo no dio una respuesta válida en «{paso}»: {motivo}")]
     SalidaInvalida { paso: &'static str, motivo: String },
-    /// Una lámina no pasó el control de calidad ni con el reintento: no se entrega.
-    #[error("la lámina {lamina} no pasó el control de calidad: {motivo}")]
-    ControlDeCalidad { lamina: u16, motivo: String },
     /// El pedido no tiene los datos que ese formato exige (por ejemplo, un flyer sin evento).
     #[error("el pedido no sirve para ese formato: {0}")]
     PedidoIncompleto(String),

@@ -453,7 +453,19 @@ impl Render for RenderDoble {
 
 /// La biblioteca falsa.
 #[derive(Clone, Default)]
-pub struct FuentesDoble(pub Vec<FuenteCandidata>);
+pub struct FuentesDoble {
+    pub candidatas: Vec<FuenteCandidata>,
+    pub usadas: Arc<Mutex<Vec<(String, i32)>>>,
+}
+
+impl FuentesDoble {
+    pub fn con(candidatas: Vec<FuenteCandidata>) -> Self {
+        Self {
+            candidatas,
+            usadas: Arc::default(),
+        }
+    }
+}
 
 impl BuscarFuentes for FuentesDoble {
     async fn buscar(
@@ -463,7 +475,14 @@ impl BuscarFuentes for FuentesDoble {
         _: &str,
         _: Option<&str>,
     ) -> Result<Vec<FuenteCandidata>, ErrorAlmacen> {
-        Ok(self.0.clone())
+        Ok(self.candidatas.clone())
+    }
+    async fn marcar_usada(&self, _: EmpresaId, fuente_id: &str, fragmento: i32) -> Result<(), ErrorAlmacen> {
+        self.usadas
+            .lock()
+            .unwrap()
+            .push((fuente_id.to_owned(), fragmento));
+        Ok(())
     }
 }
 
@@ -471,6 +490,7 @@ impl BuscarFuentes for FuentesDoble {
 pub fn fuente() -> FuenteCandidata {
     FuenteCandidata {
         fuente_id: "s1".into(),
+        fragmento: 4,
         titulo: "Clase de precios".into(),
         tematica: Some("precios".into()),
         enlace: None,
@@ -717,7 +737,7 @@ impl Banco {
             modelo: ModeloGuionado::default(),
             archivos: ArchivosMem::default(),
             render: RenderDoble::default(),
-            fuentes: FuentesDoble(vec![fuente()]),
+            fuentes: FuentesDoble::con(vec![fuente()]),
             marcas: MarcasDoble::default(),
             entorno: EntornoDoble::nuevo(1),
             topes: Topes {

@@ -110,7 +110,7 @@ async fn la_cita_que_no_esta_en_la_fuente_no_frena_pero_deja_aviso() {
 #[tokio::test]
 async fn sin_fragmentos_en_la_biblioteca_falla_sin_gastar_el_modelo() {
     let mut b = Banco::nuevo();
-    b.fuentes.0.clear();
+    b.fuentes.candidatas.clear();
     assert_eq!(
         producir(&b, "carrusel").await.unwrap_err(),
         ErrorProducir::SinFuentes
@@ -227,8 +227,22 @@ async fn el_juez_reprueba_y_se_reintenta_una_sola_vez_con_sus_correcciones() {
     );
 }
 
+/// Los avisos guardados con la primera (y única) publicación.
+fn avisos_guardados(b: &Banco) -> Vec<publicaciones_application::ports::outbound::AvisoDePublicacion> {
+    b.escritura.publicaciones()[0].nueva.avisos.clone()
+}
+
+/// Carga las láminas `n` que pasan el juez (pintar y juez en orden).
+fn laminas_que_pasan(b: &Banco, n: usize) {
+    for _ in 0..n {
+        b.modelo
+            .pintar(Ok(vec![3]))
+            .juzgar(ClavePrompt::LaminaQa, Ok(juez_pasa()));
+    }
+}
+
 #[tokio::test]
-async fn si_tampoco_pasa_en_el_reintento_falla_y_no_se_entrega_nada() {
+async fn si_la_lamina_no_pasa_ni_en_el_reintento_se_entrega_por_aprobar_con_aviso() {
     let b = Banco::nuevo();
     b.modelo
         .redactar(ClavePrompt::FuenteDeInvestigacion, Ok(&json_fuente(FRAGMENTO)))
@@ -236,20 +250,33 @@ async fn si_tampoco_pasa_en_el_reintento_falla_y_no_se_entrega_nada() {
     for _ in 0..2 {
         b.modelo
             .pintar(Ok(vec![1]))
-            .juzgar(ClavePrompt::LaminaQa, Ok(&juez_falla("Arregla")));
+            .juzgar(ClavePrompt::LaminaQa, Ok(&juez_falla("Arregla la tilde")));
     }
-    let e = producir(&b, "carrusel").await.unwrap_err();
+    laminas_que_pasan(&b, 2);
+    let hecho = producir(&b, "carrusel").await.unwrap();
+    // Solo hubo un reintento de la lámina 1: cuatro imágenes en total, no cinco.
+    assert_eq!(b.modelo.prompts_de_imagen().len(), 4);
+    let p = &b.escritura.publicaciones()[0];
+    assert_eq!((p.estado, p.archivos.len()), (Estado::PorAprobar, 3));
+    let calidad: Vec<_> = avisos_guardados(&b)
+        .into_iter()
+        .filter(|a| a.codigo == "control_de_calidad")
+        .collect();
+    assert_eq!(calidad.len(), 1);
+    assert_eq!(calidad[0].lamina, Some(1));
     assert!(
-        matches!(e, ErrorProducir::ControlDeCalidad { lamina: 1, .. }),
-        "{e:?}"
+        calidad[0].mensaje.contains("lámina 1") && calidad[0].mensaje.contains("Arregla la tilde"),
+        "{calidad:?}"
     );
-    // Solo hubo un reintento: dos imágenes, no tres.
-    assert_eq!(b.modelo.prompts_de_imagen().len(), 2);
-    assert!(b.escritura.publicaciones().is_empty());
+    assert!(
+        hecho.avisos.iter().any(|a| a.contains("control de calidad")),
+        "{:?}",
+        hecho.avisos
+    );
 }
 
 #[tokio::test]
-async fn un_personaje_con_derechos_no_pasa_aunque_el_juez_diga_pass() {
+async fn un_personaje_con_derechos_no_pasa_aunque_el_juez_diga_pass_y_queda_avisado() {
     let b = Banco::nuevo();
     b.modelo
         .redactar(ClavePrompt::FuenteDeInvestigacion, Ok(&json_fuente(FRAGMENTO)))
@@ -260,15 +287,20 @@ async fn un_personaje_con_derechos_no_pasa_aunque_el_juez_diga_pass() {
             .pintar(Ok(vec![1]))
             .juzgar(ClavePrompt::LaminaQa, Ok(con_personaje));
     }
-    let e = producir(&b, "carrusel").await.unwrap_err();
+    laminas_que_pasan(&b, 2);
+    producir(&b, "carrusel").await.unwrap();
+    let avisos = avisos_guardados(&b);
     assert!(
-        matches!(e, ErrorProducir::ControlDeCalidad { lamina: 1, .. }),
-        "{e:?}"
+        avisos.iter().any(|a| a.codigo == "control_de_calidad"
+            && a.lamina == Some(1)
+            && a.mensaje.contains("personaje de diseño propio")
+            || a.mensaje.contains("personaje por uno")),
+        "{avisos:?}"
     );
 }
 
 #[tokio::test]
-async fn un_juez_caido_cuenta_como_no_pasa_y_gasta_el_reintento() {
+async fn un_juez_caido_cuenta_como_no_pasa_gasta_el_reintento_y_queda_avisado() {
     let b = Banco::nuevo();
     b.modelo
         .redactar(ClavePrompt::FuenteDeInvestigacion, Ok(&json_fuente(FRAGMENTO)))
@@ -279,11 +311,13 @@ async fn un_juez_caido_cuenta_como_no_pasa_y_gasta_el_reintento() {
     b.modelo
         .pintar(Ok(vec![1]))
         .juzgar(ClavePrompt::LaminaQa, Ok("no es json"));
-    let e = producir(&b, "carrusel").await.unwrap_err();
-    assert!(
-        matches!(e, ErrorProducir::ControlDeCalidad { lamina: 1, .. }),
-        "{e:?}"
-    );
+    laminas_que_pasan(&b, 2);
+    producir(&b, "carrusel").await.unwrap();
+    let calidad = avisos_guardados(&b)
+        .into_iter()
+        .filter(|a| a.codigo == "control_de_calidad")
+        .count();
+    assert_eq!(calidad, 1);
 }
 
 #[tokio::test]
@@ -389,7 +423,7 @@ async fn el_carrusel_con_plantilla_usa_render_sin_pintar_ni_juzgar() {
 }
 
 #[tokio::test]
-async fn una_lamina_de_plantilla_incorrecta_no_se_entrega() {
+async fn una_lamina_de_plantilla_incorrecta_se_entrega_con_aviso() {
     let mut b = Banco::nuevo();
     b.marcas.marca.as_mut().unwrap().plantilla_render = Some("escuela_renaser".into());
     let mut malo = render_ok(3);
@@ -402,12 +436,16 @@ async fn una_lamina_de_plantilla_incorrecta_no_se_entrega() {
     b.modelo
         .redactar(ClavePrompt::FuenteDeInvestigacion, Ok(&json_fuente(FRAGMENTO)))
         .redactar(ClavePrompt::CarruselPlantillas, Ok(&json_plantillas(3)));
-    let e = producir(&b, "carrusel").await.unwrap_err();
+    producir(&b, "carrusel").await.unwrap();
+    let p = &b.escritura.publicaciones()[0];
+    assert_eq!((p.estado, p.archivos.len()), (Estado::PorAprobar, 3));
+    let avisos = avisos_guardados(&b);
     assert!(
-        matches!(e, ErrorProducir::ControlDeCalidad { lamina: 2, .. }),
-        "{e:?}"
+        avisos.iter().any(|a| a.codigo == "control_de_calidad"
+            && a.lamina == Some(2)
+            && a.mensaje.contains("no cabe")),
+        "{avisos:?}"
     );
-    assert!(b.escritura.publicaciones().is_empty());
 }
 
 #[tokio::test]
@@ -526,7 +564,7 @@ async fn el_codigo_manda_sobre_el_juez_un_dato_mal_leido_reprueba_aunque_diga_pa
 }
 
 #[tokio::test]
-async fn el_flyer_que_no_pasa_ni_en_el_reintento_falla() {
+async fn el_flyer_con_un_dato_critico_que_no_coincide_se_entrega_con_aviso_de_la_lamina() {
     let b = Banco::nuevo();
     b.modelo.redactar(ClavePrompt::FlyerEditorial, Ok(&json_flyer()));
     for _ in 0..2 {
@@ -534,12 +572,24 @@ async fn el_flyer_que_no_pasa_ni_en_el_reintento_falla() {
             .pintar(Ok(PNG_A.to_vec()))
             .juzgar(ClavePrompt::FlyerQa, Ok(&juez_flyer("pass", "Otro día", "")));
     }
-    let e = producir(&b, "flyer").await.unwrap_err();
-    assert!(
-        matches!(e, ErrorProducir::ControlDeCalidad { lamina: 1, .. }),
-        "{e:?}"
+    // La lámina 2 sí pasa.
+    b.modelo.pintar(Ok(PNG_A.to_vec())).juzgar(
+        ClavePrompt::FlyerQa,
+        Ok(&juez_flyer("pass", "Sábado 20 de enero", "")),
     );
-    assert!(b.escritura.publicaciones().is_empty());
+    producir(&b, "flyer").await.unwrap();
+    let p = &b.escritura.publicaciones()[0];
+    assert_eq!((p.estado, p.archivos.len()), (Estado::PorAprobar, 2));
+    let calidad: Vec<_> = avisos_guardados(&b)
+        .into_iter()
+        .filter(|a| a.codigo == "control_de_calidad")
+        .collect();
+    assert_eq!(calidad.len(), 1);
+    assert_eq!(calidad[0].lamina, Some(1));
+    assert!(
+        calidad[0].mensaje.contains("Fecha debe decir exactamente"),
+        "{calidad:?}"
+    );
 }
 
 #[tokio::test]
@@ -645,4 +695,74 @@ async fn un_borrador_viejo_con_otro_texto_no_se_mezcla_con_imagenes_nuevas() {
     guion_carrusel(&b2, 3);
     let e = producir(&b2, "carrusel").await.unwrap_err();
     assert!(matches!(e, ErrorProducir::Guardado(_)), "{e:?}");
+}
+
+#[tokio::test]
+async fn los_avisos_blandos_se_guardan_con_la_publicacion_con_su_codigo() {
+    let mut b = Banco::nuevo();
+    b.reglas = ReglasMem::instagram(10, 30);
+    b.modelo
+        .redactar(ClavePrompt::PostCreativo, Ok(&json_post("instagram")))
+        .pintar(Ok(PNG_A.to_vec()))
+        .juzgar(ClavePrompt::LaminaQa, Ok(juez_pasa()));
+    producir(&b, "imagen").await.unwrap();
+    let codigos: Vec<_> = avisos_guardados(&b).into_iter().map(|a| a.codigo).collect();
+    assert!(
+        codigos.contains(&"caption_supera_limite".to_owned()),
+        "{codigos:?}"
+    );
+    assert!(avisos_guardados(&b).iter().all(|a| a.lamina.is_none()));
+}
+
+#[tokio::test]
+async fn la_cita_sin_verificar_queda_guardada_como_aviso() {
+    let b = Banco::nuevo();
+    b.modelo
+        .redactar(
+            ClavePrompt::FuenteDeInvestigacion,
+            Ok(&json_fuente(
+                "Una frase inventada que no está en ninguna transcripción",
+            )),
+        )
+        .redactar(ClavePrompt::CarruselEditorial, Ok(&json_carrusel(3)));
+    laminas_que_pasan(&b, 3);
+    producir(&b, "carrusel").await.unwrap();
+    let codigos: Vec<_> = avisos_guardados(&b).into_iter().map(|a| a.codigo).collect();
+    assert!(
+        codigos.contains(&"fragmento_sin_verificar".to_owned()),
+        "{codigos:?}"
+    );
+    // Sin cita verificada no hay pasaje que marcar como usado.
+    assert!(b.fuentes.usadas.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn una_publicacion_sin_avisos_se_guarda_sin_avisos_y_marca_la_fuente_como_usada() {
+    let b = Banco::nuevo();
+    b.modelo
+        .redactar(ClavePrompt::FuenteDeInvestigacion, Ok(&json_fuente(FRAGMENTO)))
+        .redactar(ClavePrompt::CarruselEditorial, Ok(&json_carrusel(3)));
+    laminas_que_pasan(&b, 3);
+    producir(&b, "carrusel").await.unwrap();
+    assert!(
+        avisos_guardados(&b)
+            .iter()
+            .all(|a| a.codigo != "control_de_calidad")
+    );
+    // El pasaje que contiene la cita (fragmento 4 de la fuente s1) queda marcado: no se repetirá.
+    assert_eq!(
+        b.fuentes.usadas.lock().unwrap().as_slice(),
+        [("s1".to_owned(), 4)]
+    );
+}
+
+#[tokio::test]
+async fn si_el_trabajo_falla_la_fuente_no_se_marca_como_usada() {
+    let b = Banco::nuevo();
+    b.modelo
+        .redactar(ClavePrompt::FuenteDeInvestigacion, Ok(&json_fuente(FRAGMENTO)))
+        .redactar(ClavePrompt::CarruselEditorial, Ok(&json_carrusel(3)))
+        .pintar(Err(ErrorModelo::SinCupo { vuelve_en: None }));
+    assert!(producir(&b, "carrusel").await.is_err());
+    assert!(b.fuentes.usadas.lock().unwrap().is_empty());
 }

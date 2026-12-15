@@ -3,6 +3,7 @@
 //! dobles con el mismo contrato (LSP). Cada puerto hace una sola cosa (ISP). Los usa el caso de uso `producir`.
 
 use super::auditoria::DatosAuditoria;
+use super::avisos::AvisoDePublicacion;
 use super::identidad::PublicacionId;
 use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
 use publicaciones_domain::{ErrorPublicacion, Publicacion};
@@ -30,6 +31,8 @@ pub struct PublicacionNueva {
     pub publicacion: Publicacion,
     /// Si viene, la fila de auditoría se guarda en la misma transacción que la publicación.
     pub auditoria: Option<DatosAuditoria>,
+    /// Lo que el agente dejó dicho para quien aprueba; se guarda en la misma transacción que la publicación.
+    pub avisos: Vec<AvisoDePublicacion>,
 }
 
 /// Qué impidió guardar la publicación nueva.

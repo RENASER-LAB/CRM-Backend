@@ -5,7 +5,8 @@
 use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId};
 use plataforma::bd::{error_almacen, transaccion_de};
 use publicaciones_application::ports::outbound::{
-    CursorPublicaciones, LaminaVista, LeerPublicaciones, PublicacionId, PublicacionVista, ResumenPublicacion,
+    AvisoDePublicacion, CursorPublicaciones, LaminaVista, LeerPublicaciones, PublicacionId, PublicacionVista,
+    ResumenPublicacion,
 };
 use publicaciones_domain::{Estado, Proporcion};
 use sqlx::{FromRow, PgPool};
@@ -21,6 +22,10 @@ const SQL_VER: &str =
 const SQL_LAMINAS: &str = "SELECT orden, titulo, archivo_id FROM publicaciones.publicacion_laminas
     WHERE empresa_id = $1 AND publicacion_id = $2 ORDER BY orden";
 const SQL_HASHTAGS: &str = "SELECT hashtag FROM publicaciones.publicacion_hashtags
+    WHERE empresa_id = $1 AND publicacion_id = $2 ORDER BY orden";
+
+/// Sus avisos, en el orden en que el agente los dejó.
+const SQL_AVISOS: &str = "SELECT lamina_orden, codigo, mensaje FROM publicaciones.publicacion_avisos
     WHERE empresa_id = $1 AND publicacion_id = $2 ORDER BY orden";
 
 /// Una página de la lista, de la más nueva a la más vieja. El cursor compara el par (creado_en, id), así no se desordena si
@@ -72,6 +77,14 @@ struct FilaLaminaVista {
     archivo_id: Option<Uuid>,
 }
 
+/// Un aviso de la vista.
+#[derive(FromRow)]
+struct FilaAviso {
+    lamina_orden: Option<i16>,
+    codigo: String,
+    mensaje: String,
+}
+
 /// Una fila de la lista.
 #[derive(FromRow)]
 struct FilaResumen {
@@ -96,8 +109,22 @@ impl FilaVista {
         self,
         laminas: Vec<FilaLaminaVista>,
         hashtags: Vec<String>,
+        avisos: Vec<FilaAviso>,
     ) -> Result<PublicacionVista, ErrorAlmacen> {
         let id = self.id;
+        let avisos = avisos
+            .into_iter()
+            .map(|a| {
+                Ok(AvisoDePublicacion {
+                    codigo: a.codigo,
+                    mensaje: a.mensaje,
+                    lamina: a
+                        .lamina_orden
+                        .map(|o| u16::try_from(o).map_err(|_| roto(id, "lamina_orden")))
+                        .transpose()?,
+                })
+            })
+            .collect::<Result<Vec<_>, ErrorAlmacen>>()?;
         let laminas = laminas
             .into_iter()
             .map(|l| {
@@ -122,6 +149,7 @@ impl FilaVista {
             creado_en: self.creado_en,
             laminas,
             hashtags,
+            avisos,
         })
     }
 }
@@ -144,7 +172,7 @@ impl FilaResumen {
 }
 
 impl LeerPublicaciones for LecturaPublicacionesPg {
-    /// Cuatro lecturas en la transacción de la empresa (la publicación, sus láminas y sus hashtags). Con la política
+    /// Cuatro lecturas en la transacción de la empresa (la publicación, sus láminas, sus hashtags y sus avisos). Con la política
     /// `por_empresa`, la publicación de otra empresa no aparece aunque se conozca su id.
     async fn ver(
         &self,
@@ -174,8 +202,14 @@ impl LeerPublicaciones for LecturaPublicacionesPg {
             .fetch_all(&mut *tx)
             .await
             .map_err(error_almacen)?;
+        let avisos: Vec<FilaAviso> = sqlx::query_as(SQL_AVISOS)
+            .bind(empresa.valor())
+            .bind(id.valor())
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
         tx.commit().await.map_err(error_almacen)?;
-        fila.a_vista(laminas, hashtags).map(Some)
+        fila.a_vista(laminas, hashtags, avisos).map(Some)
     }
 
     /// Una página con [`SQL_LISTAR`]: pide una fila de más para que el caso de uso sepa si hay otra página.

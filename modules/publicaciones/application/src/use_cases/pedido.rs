@@ -18,6 +18,8 @@ const MAX_TEMA: usize = 500;
 const MAX_BRIEF: usize = 4000;
 /// Largo máximo del id de pedido (la auditoría lo guarda hasta en 100 caracteres).
 const MAX_ID_PEDIDO: usize = 100;
+/// La red cuando quien pide no la indica (decisión del dueño, spec 012 «Aclarado» 19).
+pub const PLATAFORMA_POR_DEFECTO: Plataforma = Plataforma::Instagram;
 /// Prefijo de la clave idempotente de la cola, para no chocar con las claves de otros trabajos de IA.
 const PREFIJO_CLAVE: &str = "publicacion:";
 /// Lo que pide la persona.
@@ -25,8 +27,8 @@ const PREFIJO_CLAVE: &str = "publicacion:";
 pub struct PedidoPublicacion {
     pub marca: MarcaId,
     pub formato: Formato,
-    /// La red para la que se escribe el texto: de ella salen los topes de hashtags y de caracteres.
-    pub plataforma: Plataforma,
+    /// La red para la que se escribe el texto: de ella salen los topes de hashtags y de caracteres. Sin ella, Instagram.
+    pub plataforma: Option<Plataforma>,
     /// De qué trata. En el flyer puede ir vacío: se usa el título del evento.
     pub tema: String,
     pub brief: Option<String>,
@@ -105,7 +107,11 @@ where
             solicitado_por: usuario,
             marca: pedido.marca.valor(),
             formato: pedido.formato.como_texto().to_owned(),
-            plataforma: pedido.plataforma.como_texto().to_owned(),
+            plataforma: pedido
+                .plataforma
+                .unwrap_or(PLATAFORMA_POR_DEFECTO)
+                .como_texto()
+                .to_owned(),
             tema: pedido.tema.trim().to_owned(),
             brief: pedido
                 .brief

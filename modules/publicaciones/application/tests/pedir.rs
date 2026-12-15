@@ -8,7 +8,7 @@ use doble::*;
 use kernel::Actor;
 use publicaciones_application::ports::outbound::ActorAuditoria;
 use publicaciones_application::use_cases::{
-    DatosEvento, EntradaTrabajo, ErrorPedido, PedidoPublicacion, PedirPublicacion,
+    DatosEvento, EntradaTrabajo, ErrorPedido, PLATAFORMA_POR_DEFECTO, PedidoPublicacion, PedirPublicacion,
 };
 use publicaciones_domain::{Formato, Plataforma};
 
@@ -28,7 +28,7 @@ fn pedido(formato: Formato) -> PedidoPublicacion {
     PedidoPublicacion {
         marca: MARCA,
         formato,
-        plataforma: Plataforma::Instagram,
+        plataforma: Some(Plataforma::Instagram),
         tema: "Cómo fijar tu precio".into(),
         brief: Some("  para emprendedores ".into()),
         laminas: None,
@@ -279,4 +279,33 @@ async fn un_flyer_con_evento_y_sin_tema_se_acepta() {
         .await
         .unwrap();
     assert_eq!(cola.encolados().len(), 1);
+}
+
+#[tokio::test]
+async fn sin_red_se_usa_instagram_y_con_red_se_respeta() {
+    let (cola, aud) = (ColaMem::default(), AuditoriaDoble::default());
+    let c = caso(&cola, &aud, MarcasDoble::default());
+    let a = actor("Marketing", EMPRESA);
+    let sin_red = PedidoPublicacion {
+        plataforma: None,
+        ..pedido(Formato::Imagen)
+    };
+    c.pedir(&a, EMPRESA, sin_red).await.unwrap();
+    let con_red = PedidoPublicacion {
+        plataforma: Some(Plataforma::Tiktok),
+        id_pedido: "pedido-2".into(),
+        ..pedido(Formato::Imagen)
+    };
+    c.pedir(&a, EMPRESA, con_red).await.unwrap();
+    let redes: Vec<String> = cola
+        .encolados()
+        .iter()
+        .map(|e| {
+            serde_json::from_str::<EntradaTrabajo>(&e.entrada)
+                .unwrap()
+                .plataforma
+        })
+        .collect();
+    assert_eq!(redes, ["instagram", "tiktok"]);
+    assert_eq!(PLATAFORMA_POR_DEFECTO, Plataforma::Instagram);
 }

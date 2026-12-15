@@ -42,6 +42,13 @@ const SQL_HASHTAGS: &str =
     "INSERT INTO publicaciones.publicacion_hashtags (empresa_id, publicacion_id, hashtag, orden)
     SELECT $1, $2, hashtag, orden FROM UNNEST($3::text[], $4::smallint[]) AS h (hashtag, orden)";
 
+/// Los avisos nuevos, todos juntos y con su posición; repetir la entrega no los duplica.
+const SQL_AVISOS: &str = "INSERT INTO publicaciones.publicacion_avisos
+    (empresa_id, publicacion_id, orden, lamina_orden, codigo, mensaje)
+    SELECT $1, $2, orden, lamina, codigo, mensaje
+    FROM UNNEST($3::smallint[], $4::smallint[], $5::text[], $6::text[]) AS a (orden, lamina, codigo, mensaje)
+    ON CONFLICT ON CONSTRAINT publicacion_avisos_pk DO NOTHING";
+
 /// El estado de la publicación, con la fila bloqueada hasta el final de la transacción.
 const SQL_ESTADO: &str = "SELECT estado FROM publicaciones.publicaciones
     WHERE empresa_id = $1 AND id = $2 FOR UPDATE";
@@ -148,12 +155,36 @@ impl GuardarPublicacion for EscrituraPublicacionesPg {
                 .await
                 .map_err(error_almacen)?;
         }
+        if !nueva.avisos.is_empty() {
+            let posiciones = (1..=nueva.avisos.len())
+                .map(a_smallint)
+                .collect::<Result<Vec<_>, _>>()?;
+            let laminas = nueva
+                .avisos
+                .iter()
+                .map(|a| a.lamina.map(i16::try_from).transpose())
+                .collect::<Result<Vec<Option<i16>>, _>>()
+                .map_err(|_| ErrorAlmacen::Interno("orden de lámina fuera de rango".into()))?;
+            let codigos: Vec<&str> = nueva.avisos.iter().map(|a| a.codigo.as_str()).collect();
+            let mensajes: Vec<&str> = nueva.avisos.iter().map(|a| a.mensaje.as_str()).collect();
+            sqlx::query(SQL_AVISOS)
+                .bind(nueva.empresa.valor())
+                .bind(nueva.id.valor())
+                .bind(&posiciones)
+                .bind(&laminas)
+                .bind(&codigos)
+                .bind(&mensajes)
+                .execute(&mut *tx)
+                .await
+                .map_err(error_almacen)?;
+        }
         if let Some(datos) = &nueva.auditoria {
             let despues = json!({
                 "formato": p.formato().como_texto(),
                 "estado": p.estado().como_texto(),
                 "laminas": ordenes.len(),
                 "hashtags": tags.len(),
+                "avisos": nueva.avisos.len(),
             });
             let cambios = json!({ "antes": null, "despues": despues });
             anotar(&mut tx, nueva.empresa, datos, nueva.id.valor(), cambios).await?;

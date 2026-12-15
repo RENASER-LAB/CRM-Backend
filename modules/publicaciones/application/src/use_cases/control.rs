@@ -2,15 +2,22 @@
 //! con un solo reintento con las correcciones del juez. Es lo que comparten las láminas del carrusel y el post; el flyer
 //! tiene su variante en `flyer`. Usa [`Sesion`] y las reglas `juzgar_lamina` y `debe_reintentar` del dominio.
 
+use super::avisos::de_calidad;
 use super::error::ErrorProducir;
 use super::salidas::SalidaQaLamina;
 use super::sesion::Sesion;
-use crate::ports::outbound::{ClavePrompt, Modelos, Prompts, Reloj};
+use crate::ports::outbound::{AvisoDePublicacion, ClavePrompt, Modelos, Prompts, Reloj};
 use publicaciones_domain::{InformeQa, debe_reintentar, instruccion_de_reintento, juzgar_lamina};
 use serde_json::{Value, json};
 
 /// Cuántos caracteres de las correcciones del juez pasan al motivo del fallo.
 const MAX_MOTIVO: usize = 200;
+
+/// Una lámina lista: su PNG y, si el juez la rechazó también en el reintento, el aviso para quien aprueba.
+pub(super) struct LaminaJuzgada {
+    pub png: Vec<u8>,
+    pub aviso: Option<AvisoDePublicacion>,
+}
 
 /// Lo que se pide de una lámina: su numeración, su texto esperado y su medida.
 pub(super) struct PedidoLamina<'a> {
@@ -68,16 +75,16 @@ fn acotar(texto: &str) -> String {
 }
 
 /// Pinta la lámina, la juzga y decide con el código: pasa, o se rehace una vez con las correcciones del juez; si tampoco
-/// pasa, falla con [`ErrorProducir::ControlDeCalidad`] (lo que no pasa el control no se entrega). `prompt_de` arma el
-/// prompt, con las correcciones si es el reintento; `referencias` van con cada pedido de imagen (la primera lámina del
-/// carrusel, para mantener personajes y escenario). Devuelve el PNG que pasó.
+/// pasa, se queda con la última imagen y deja un aviso de calidad (se entrega por aprobar CON AVISO, no se descarta).
+/// `prompt_de` arma el prompt, con las correcciones si es el reintento; `referencias` van con cada pedido de imagen (la
+/// primera lámina del carrusel, para mantener personajes y escenario).
 pub(super) async fn lamina_con_control<M: Modelos, P: Prompts, R: Reloj>(
     s: &mut Sesion<'_, M, P, R>,
     pedido: &PedidoLamina<'_>,
     paleta: &str,
     referencias: &[Vec<u8>],
     prompt_de: impl Fn(Option<&str>) -> String,
-) -> Result<Vec<u8>, ErrorProducir> {
+) -> Result<LaminaJuzgada, ErrorProducir> {
     let mut correccion: Option<String> = None;
     let mut intento: u8 = 1;
     loop {
@@ -100,7 +107,7 @@ pub(super) async fn lamina_con_control<M: Modelos, P: Prompts, R: Reloj>(
             .map_or_else(InformeQa::fallo_del_juez, informe_del_dominio);
         let resultado = juzgar_lamina(&informe, &[]);
         if resultado.pasa {
-            return Ok(png);
+            return Ok(LaminaJuzgada { png, aviso: None });
         }
         if !debe_reintentar(false, intento, &[]) {
             let motivo = if resultado.instrucciones_de_correccion.is_empty() {
@@ -108,9 +115,9 @@ pub(super) async fn lamina_con_control<M: Modelos, P: Prompts, R: Reloj>(
             } else {
                 acotar(&resultado.instrucciones_de_correccion)
             };
-            return Err(ErrorProducir::ControlDeCalidad {
-                lamina: pedido.numero,
-                motivo,
+            return Ok(LaminaJuzgada {
+                png,
+                aviso: Some(de_calidad(pedido.numero, &motivo)),
             });
         }
         correccion = instruccion_de_reintento(&resultado.instrucciones_de_correccion);

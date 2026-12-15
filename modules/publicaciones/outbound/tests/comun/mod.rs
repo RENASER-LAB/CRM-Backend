@@ -121,5 +121,6 @@ pub fn carrusel(empresa: EmpresaId, marca: MarcaId, n: u16) -> PublicacionNueva 
         campana: None,
         publicacion,
         auditoria: None,
+        avisos: vec![],
     }
 }

@@ -100,6 +100,7 @@ where
             campana: None,
             publicacion,
             auditoria: Some(auditoria(entrada, "crear_borrador", HERRAMIENTA_REDACTAR)),
+            avisos: borrador.avisos.clone(),
         })
         .await
         .map_err(|e| match e {

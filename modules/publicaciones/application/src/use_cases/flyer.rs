@@ -4,6 +4,7 @@
 //! de `render` las dibuja el servicio; si no, la IA, con un reintento que edita la imagen anterior. Usa `borrador`,
 //! `sesion` y las reglas `juzgar_flyer` y `estrategia_de_reintento` del dominio; lo llama `productor`.
 
+use super::avisos::{de_calidad, de_render, juntar};
 use super::borrador::{Borrador, LaminaLista, TextoDelModelo, armar_texto};
 use super::entrada::{DatosEvento, EntradaTrabajo};
 use super::error::ErrorProducir;
@@ -11,8 +12,8 @@ use super::plantilla::rellenar;
 use super::salidas::{PublicacionFlyer, SalidaFlyer, SalidaQaFlyer};
 use super::sesion::{ALTO_FEED, ALTO_HISTORIA, ANCHO, Sesion};
 use crate::ports::outbound::{
-    AspectoFlyer, ClavePrompt, DatoFlyer, ErrorRender, LaminaFlyer, Modelos, PedidoFlyer, Prompts, Reloj,
-    Render,
+    AspectoFlyer, AvisoDePublicacion, ClavePrompt, DatoFlyer, ErrorRender, LaminaFlyer, Modelos, PedidoFlyer,
+    Prompts, Reloj, Render,
 };
 use publicaciones_domain::{
     Aviso, CampoCritico, DatosCriticos, EstrategiaDeReintento, EventoFlyer, Formato, InformeQaFlyer, Lectura,
@@ -151,7 +152,7 @@ async fn lamina_con_ia<M: Modelos, P: Prompts, R: Reloj>(
     s: &mut Sesion<'_, M, P, R>,
     p: &PedidoDeLamina<'_>,
     paleta: &str,
-) -> Result<Vec<u8>, ErrorProducir> {
+) -> Result<(Vec<u8>, Option<AvisoDePublicacion>), ErrorProducir> {
     let plantilla = s.texto_de(ClavePrompt::FlyerVisual);
     let nombre = s.marca.nombre.clone();
     let (alto, aviso_zona) = match p.aspecto {
@@ -186,7 +187,7 @@ async fn lamina_con_ia<M: Modelos, P: Prompts, R: Reloj>(
         );
         let resultado = juzgar_flyer(&informe, p.datos, &[]);
         if resultado.pasa {
-            return Ok(png);
+            return Ok((png, None));
         }
         if !debe_reintentar(false, intento, &[]) {
             let motivo = if resultado.instrucciones_de_correccion.is_empty() {
@@ -194,10 +195,7 @@ async fn lamina_con_ia<M: Modelos, P: Prompts, R: Reloj>(
             } else {
                 resultado.instrucciones_de_correccion.chars().take(200).collect()
             };
-            return Err(ErrorProducir::ControlDeCalidad {
-                lamina: p.numero,
-                motivo,
-            });
+            return Ok((png, Some(de_calidad(p.numero, &motivo))));
         }
         let instruccion =
             instruccion_de_reintento(&resultado.instrucciones_de_correccion).unwrap_or_default();
@@ -215,7 +213,7 @@ async fn lamina_con_ia<M: Modelos, P: Prompts, R: Reloj>(
     }
 }
 
-/// Dibuja las dos láminas con las plantillas de `render`. Lo que el servicio marca como incorrecto no se entrega.
+/// Dibuja las dos láminas con las plantillas de `render`. Lo que el servicio marca como incorrecto se entrega con aviso.
 async fn laminas_con_plantilla<Rn: Render>(
     render: &Rn,
     clave: &str,
@@ -223,7 +221,7 @@ async fn laminas_con_plantilla<Rn: Render>(
     vinetas: &[String],
     datos: &DatosCriticos,
     titulo: &str,
-) -> Result<Vec<Vec<u8>>, ErrorProducir> {
+) -> Result<(Vec<Vec<u8>>, Vec<AvisoDePublicacion>), ErrorProducir> {
     let vacio_a_none = |t: &str| Some(t.trim().to_owned()).filter(|t| !t.is_empty());
     let laminas = ASPECTOS
         .iter()
@@ -257,21 +255,13 @@ async fn laminas_con_plantilla<Rn: Render>(
             paleta: None,
         })
         .await?;
-    if !resultado.correcto {
-        let (lamina, motivo) = resultado
-            .problemas
-            .first()
-            .map_or((0, "el servicio la marcó incorrecta".to_owned()), |p| {
-                (u16::try_from(p.numero).unwrap_or(0), p.motivos.join("; "))
-            });
-        return Err(ErrorProducir::ControlDeCalidad { lamina, motivo });
-    }
+    let avisos = de_render(&resultado);
     let mut imagenes = resultado.laminas;
     imagenes.sort_by_key(|i| i.numero);
     if imagenes.len() != ASPECTOS.len() {
         return Err(ErrorProducir::Render(ErrorRender::RespuestaInvalida));
     }
-    Ok(imagenes.into_iter().map(|i| i.png).collect())
+    Ok((imagenes.into_iter().map(|i| i.png).collect(), avisos))
 }
 
 /// Produce el flyer como borrador: datos críticos del sistema → redactar → hashtags y caption → dos láminas (plantilla o IA
@@ -334,13 +324,14 @@ where
         &mut avisos,
     );
     avisos.extend(datos.aviso_de_caption(texto.como_texto()));
-    let pngs = match s.marca.plantilla_render.clone() {
+    let (pngs, avisos_de_calidad) = match s.marca.plantilla_render.clone() {
         Some(clave) => laminas_con_plantilla(render, &clave, &pb, &vinetas, &datos, &evento.titulo).await?,
         None => {
             let paleta = format!("color principal de la marca {}", s.marca.color);
             let texto_de_lamina = bloque_de_texto(&pb, &vinetas, &datos);
             let tipo = evento.tipo.as_deref().unwrap_or(TIPO_POR_DEFECTO);
             let mut pngs = Vec::with_capacity(ASPECTOS.len());
+            let mut calidad = Vec::new();
             for (aspecto, numero) in ASPECTOS.iter().zip(1u16..) {
                 let esperado = esperado(&pb, &vinetas, &datos, *aspecto, &paleta);
                 let pedido = PedidoDeLamina {
@@ -352,9 +343,11 @@ where
                     esperado: &esperado,
                     datos: &datos,
                 };
-                pngs.push(lamina_con_ia(s, &pedido, &paleta).await?);
+                let (png, aviso) = lamina_con_ia(s, &pedido, &paleta).await?;
+                pngs.push(png);
+                calidad.extend(aviso);
             }
-            pngs
+            (pngs, calidad)
         }
     };
     Ok(Borrador {
@@ -372,6 +365,7 @@ where
             })
             .collect(),
         regla_laminas: ReglaLaminas::nueva(ASPECTOS.len(), ASPECTOS.len())?,
-        avisos,
+        avisos: juntar(&avisos, avisos_de_calidad),
+        fuente_usada: None,
     })
 }

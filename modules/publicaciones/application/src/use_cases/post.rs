@@ -2,6 +2,7 @@
 //! modelo escribe el texto y la escena; el código normaliza hashtags con la regla de la red, arma el caption y decide si la
 //! imagen pasa, con un reintento. La imagen no lleva texto. Usa `control` y `borrador`; lo llama `productor`.
 
+use super::avisos::juntar;
 use super::borrador::{Borrador, LaminaLista, TextoDelModelo, armar_texto};
 use super::control::{PedidoLamina, lamina_con_control};
 use super::entrada::EntradaTrabajo;
@@ -100,7 +101,7 @@ pub(super) async fn producir<M: Modelos, P: Prompts, R: Reloj>(
         sin_texto: true,
     };
     let paleta = format!("color principal de la marca {}", s.marca.color);
-    let png = lamina_con_control(s, &pedido, &paleta, &[], prompt_de).await?;
+    let hecha = lamina_con_control(s, &pedido, &paleta, &[], prompt_de).await?;
     let titulo = [opcion.concept.trim(), entrada.tema.as_str()]
         .into_iter()
         .find(|t| !t.is_empty())
@@ -112,8 +113,12 @@ pub(super) async fn producir<M: Modelos, P: Prompts, R: Reloj>(
         titulo,
         texto: texto.como_texto().to_owned(),
         hashtags,
-        laminas: vec![LaminaLista { titulo: None, png }],
+        laminas: vec![LaminaLista {
+            titulo: None,
+            png: hecha.png,
+        }],
         regla_laminas: ReglaLaminas::nueva(1, 1)?,
-        avisos,
+        avisos: juntar(&avisos, hecha.aviso.into_iter().collect()),
+        fuente_usada: None,
     })
 }

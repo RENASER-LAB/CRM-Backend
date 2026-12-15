@@ -101,6 +101,20 @@ where
     Mr: LeerMarca,
     T: Entorno,
 {
+    /// Marca como usado el pasaje de la biblioteca que sustenta la publicación, para que no se repita. Si falla no cambia el
+    /// resultado (la publicación ya quedó por aprobar): solo lo deja en las trazas.
+    async fn marcar_fuente_usada(&self, empresa: EmpresaId, borrador: &Borrador) {
+        let Some(f) = &borrador.fuente_usada else { return };
+        if let Err(e) = self
+            .puertos
+            .fuentes
+            .marcar_usada(empresa, &f.fuente_id, f.fragmento)
+            .await
+        {
+            tracing::warn!(error = %e, "no se pudo marcar la fuente como usada");
+        }
+    }
+
     /// El rango de láminas del pedido: el cliente fija el del carrusel; si la persona pidió una cantidad, tiene que caber.
     fn regla_de_laminas(&self, entrada: &EntradaTrabajo) -> Result<ReglaLaminas, ErrorProducir> {
         match entrada.laminas {
@@ -194,15 +208,12 @@ where
             &borrador,
         )
         .await?;
+        self.marcar_fuente_usada(empresa, &borrador).await;
         Ok(Producida {
             publicacion: entrada.publicacion,
             formato,
             laminas: borrador.laminas.len(),
-            avisos: borrador
-                .avisos
-                .iter()
-                .map(publicaciones_domain::Aviso::mensaje)
-                .collect(),
+            avisos: borrador.avisos.iter().map(|a| a.mensaje.clone()).collect(),
             pasos: sesion.presupuesto.pasos(),
             imagenes: sesion.presupuesto.imagenes(),
         })

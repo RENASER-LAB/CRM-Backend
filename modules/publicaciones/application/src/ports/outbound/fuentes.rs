@@ -9,8 +9,10 @@ use std::future::Future;
 /// Un pasaje de la biblioteca que la búsqueda devolvió, con la fuente de la que sale.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FuenteCandidata {
-    /// Id de la fuente (la transcripción), como texto.
+    /// Id de la fuente (la transcripción), como texto: varios pasajes pueden ser de la misma.
     pub fuente_id: String,
+    /// La posición del pasaje dentro de su fuente; con `fuente_id` lo identifica.
+    pub fragmento: i32,
     pub titulo: String,
     pub tematica: Option<String>,
     /// Enlace al video o audio de origen, si lo hay.
@@ -30,4 +32,13 @@ pub trait BuscarFuentes: Send + Sync {
         tema: &str,
         brief: Option<&str>,
     ) -> impl Future<Output = Result<Vec<FuenteCandidata>, ErrorAlmacen>> + Send;
+
+    /// Marca el pasaje como ya usado: la búsqueda deja de devolverlo (una fuente ya publicada no se repite). Repetirlo no
+    /// cambia nada. Lo llama el arnés después de dejar la publicación por aprobar.
+    fn marcar_usada(
+        &self,
+        empresa: EmpresaId,
+        fuente_id: &str,
+        fragmento: i32,
+    ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
 }

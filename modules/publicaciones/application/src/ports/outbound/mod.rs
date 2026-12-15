@@ -5,6 +5,7 @@
 mod actores;
 mod archivos;
 mod auditoria;
+mod avisos;
 mod cola;
 mod entorno;
 mod escritura;
@@ -20,6 +21,7 @@ mod render;
 pub use actores::{AuditarPedido, AvisarCoordinacion, MotivoAviso, ResolverActor};
 pub use archivos::{ErrorGuardarImagen, GuardarImagen};
 pub use auditoria::{ActorAuditoria, DatosAuditoria};
+pub use avisos::AvisoDePublicacion;
 pub use cola::{ColaPedidos, MotivoFallo, NuevoPedido, TrabajoPedido};
 pub use entorno::{Entorno, NuevoId, Reloj};
 pub use escritura::{
