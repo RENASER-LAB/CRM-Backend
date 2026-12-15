@@ -129,7 +129,7 @@ where
             d.nombre.as_deref(),
             d.nombre_corto.as_deref(),
             d.color.as_deref(),
-            d.hashtag.as_deref(),
+            d.hashtag.as_ref().map(Option::as_deref),
         )?;
         Ok(MarcaVista::from(
             &self.almacen.editar(empresa, id, &cambios, d.version).await?,

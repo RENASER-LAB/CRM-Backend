@@ -366,3 +366,60 @@ async fn consulta_publica_de_marcas_contra_la_base() {
         vec![id(&activa)]
     );
 }
+
+#[tokio::test]
+async fn hashtag_de_la_marca_null_lo_quita_y_vacio_es_dato_invalido() {
+    let Some((app, _)) = app().await else { return };
+    let (empresa, admin, _) = empresa_con_gente(&app).await;
+    let (s, m, _) = pedir_como(
+        &app,
+        Some(&admin),
+        Method::POST,
+        &format!("/v1/empresas/{empresa}/marcas"),
+        Some(json!({"nombre": "Escuela", "nombre_corto": "Escuela", "color": "#C8102E", "hashtag": "EscuelaRenaser"})),
+    )
+    .await;
+    assert_eq!(
+        (s, m["hashtag"].as_str()),
+        (StatusCode::CREATED, Some("#EscuelaRenaser")),
+        "{m}"
+    );
+    let una = format!("/v1/empresas/{empresa}/marcas/{}", m["id"].as_str().unwrap());
+    // Sin el campo, no cambia.
+    let (s, ed, _) = pedir_como(
+        &app,
+        Some(&admin),
+        Method::PATCH,
+        &una,
+        Some(json!({"version": 1, "color": "#00FF00"})),
+    )
+    .await;
+    assert_eq!(
+        (s, ed["hashtag"].as_str()),
+        (StatusCode::OK, Some("#EscuelaRenaser"))
+    );
+    // Vacío es un dato inválido, con su campo.
+    let (s, err, _) = pedir_como(
+        &app,
+        Some(&admin),
+        Method::PATCH,
+        &una,
+        Some(json!({"version": 2, "hashtag": ""})),
+    )
+    .await;
+    assert_eq!(
+        (s, err["error"]["campo"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("hashtag")),
+        "{err}"
+    );
+    // null lo quita.
+    let (s, ed, _) = pedir_como(
+        &app,
+        Some(&admin),
+        Method::PATCH,
+        &una,
+        Some(json!({"version": 2, "hashtag": null})),
+    )
+    .await;
+    assert_eq!((s, ed["hashtag"].clone()), (StatusCode::OK, Value::Null), "{ed}");
+}

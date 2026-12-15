@@ -143,7 +143,8 @@ impl NuevaMarca {
     }
 }
 
-/// Lo que se puede editar de una marca; lo que no llega se deja como está. En `hashtag`, `Some(None)` lo quita.
+/// Lo que se puede editar de una marca; lo que no llega se deja como está. En `hashtag`, `Some(None)` lo quita (es el
+/// `null` de la API, como el RUC de la empresa).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CambiosMarca {
     pub nombre: Option<Nombre>,
@@ -153,18 +154,18 @@ pub struct CambiosMarca {
 }
 
 impl CambiosMarca {
-    /// Valida solo lo que llega. Un hashtag vacío (`""`) lo quita. Si no llega nada, es un error: un cambio vacío no
-    /// tiene sentido.
+    /// Valida solo lo que llega. `hashtag: Some(None)` lo quita; un texto vacío es inválido. Si no llega nada, es un
+    /// error: un cambio vacío no tiene sentido.
     pub fn validar(
         nombre: Option<&str>,
         nombre_corto: Option<&str>,
         color: Option<&str>,
-        hashtag: Option<&str>,
+        hashtag: Option<Option<&str>>,
     ) -> Result<Self, ErrorDato> {
-        let hashtag = match hashtag.map(str::trim) {
+        let hashtag = match hashtag {
             None => None,
-            Some("") => Some(None),
-            Some(texto) => Some(Some(HashtagMarca::nuevo(texto)?)),
+            Some(None) => Some(None),
+            Some(Some(texto)) => Some(Some(HashtagMarca::nuevo(texto)?)),
         };
         let cambios = Self {
             nombre: nombre.map(Nombre::nuevo).transpose()?,
@@ -362,17 +363,17 @@ mod pruebas {
     }
 
     #[test]
-    fn cambiar_hashtag_vacio_lo_quita_y_uno_malo_falla() {
-        let quitar = CambiosMarca::validar(None, None, None, Some("")).unwrap();
+    fn cambiar_hashtag_con_null_lo_quita_y_vacio_o_malo_falla() {
+        let quitar = CambiosMarca::validar(None, None, None, Some(None)).unwrap();
         assert_eq!(quitar.hashtag, Some(None));
-        let poner = CambiosMarca::validar(None, None, None, Some("KelinMerma")).unwrap();
+        let poner = CambiosMarca::validar(None, None, None, Some(Some("KelinMerma"))).unwrap();
         assert_eq!(poner.hashtag, Some(HashtagMarca::nuevo("#KelinMerma").ok()));
-        assert_eq!(
-            CambiosMarca::validar(None, None, None, Some("con espacio"))
+        for malo in ["", "con espacio"] {
+            let campo = CambiosMarca::validar(None, None, None, Some(Some(malo)))
                 .unwrap_err()
-                .campo,
-            "hashtag"
-        );
+                .campo;
+            assert_eq!(campo, "hashtag", "{malo:?}");
+        }
     }
 
     #[test]

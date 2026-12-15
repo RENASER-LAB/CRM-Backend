@@ -36,8 +36,9 @@ pub struct EditarMarcaDto {
     nombre: Option<String>,
     nombre_corto: Option<String>,
     color: Option<String>,
-    /// `""` quita el hashtag.
-    hashtag: Option<String>,
+    /// `"hashtag": null` lo quita; no mandarlo lo deja igual (como el RUC de la empresa).
+    #[serde(default, deserialize_with = "crate::dto::presente")]
+    hashtag: Option<Option<String>>,
 }
 
 impl From<EditarMarcaDto> for EditarMarca {

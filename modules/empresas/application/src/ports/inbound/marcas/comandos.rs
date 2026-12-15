@@ -22,8 +22,8 @@ pub struct EditarMarca {
     pub nombre: Option<String>,
     pub nombre_corto: Option<String>,
     pub color: Option<String>,
-    /// `Some("")` quita el hashtag.
-    pub hashtag: Option<String>,
+    /// `Some(None)` quita el hashtag (el `null` de la API).
+    pub hashtag: Option<Option<String>>,
 }
 
 /// Todo lo que cambia marcas, siempre en nombre de un [`Actor`] cuyo permiso decide el caso de uso (ARCH-02). Lo

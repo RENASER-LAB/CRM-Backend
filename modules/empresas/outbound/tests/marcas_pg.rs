@@ -322,10 +322,10 @@ async fn el_hashtag_se_guarda_se_cambia_se_quita_y_la_base_rechaza_uno_malo() {
     let color = CambiosMarca::validar(None, None, Some("#00FF00"), None).unwrap();
     let m = e.editar(a, m.id(), &color, Version(1)).await.unwrap();
     assert_eq!(m.hashtag().map(|h| h.como_texto()), Some("#EscuelaRenaser"));
-    let cambiar = CambiosMarca::validar(None, None, None, Some("#Renaser")).unwrap();
+    let cambiar = CambiosMarca::validar(None, None, None, Some(Some("#Renaser"))).unwrap();
     let m = e.editar(a, m.id(), &cambiar, Version(2)).await.unwrap();
     assert_eq!(m.hashtag().map(|h| h.como_texto()), Some("#Renaser"));
-    let quitar = CambiosMarca::validar(None, None, None, Some("")).unwrap();
+    let quitar = CambiosMarca::validar(None, None, None, Some(None)).unwrap();
     let m = e.editar(a, m.id(), &quitar, Version(3)).await.unwrap();
     assert!(m.hashtag().is_none());
     // La restricción de la base frena una forma inválida aunque el dominio no pase (defensa en profundidad).
