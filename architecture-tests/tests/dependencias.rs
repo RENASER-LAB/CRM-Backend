@@ -136,6 +136,52 @@ fn lettre_solo_lo_usa_el_adaptador_de_correo() {
 }
 
 #[test]
+fn rig_core_solo_lo_usa_el_adaptador_de_ia() {
+    let bien = revisar(&[c("ia-outbound", &["rig-core"])]);
+    assert!(bien.is_empty(), "{bien:?}");
+    // El núcleo ya lo rechaza por ARCH-01; los adaptadores, la app y `plataforma` por ser reservado.
+    for crate_ajeno in [
+        "publicaciones-outbound",
+        "ia-inbound",
+        "notificaciones-outbound",
+        "crm-api",
+        "plataforma",
+    ] {
+        let e = revisar(&[c(crate_ajeno, &["rig-core"])]);
+        assert_eq!(
+            e,
+            vec![format!("{crate_ajeno} no puede usar rig-core: solo ia-outbound")],
+            "{crate_ajeno}"
+        );
+    }
+}
+
+#[test]
+fn base64_solo_lo_usan_los_adaptadores_de_ia_y_de_render() {
+    for permitido in ["ia-outbound", "publicaciones-outbound"] {
+        let bien = revisar(&[c(permitido, &["base64"])]);
+        assert!(bien.is_empty(), "{permitido}: {bien:?}");
+    }
+    for crate_ajeno in [
+        "ia-inbound",
+        "publicaciones-inbound",
+        "archivos-outbound",
+        "notificaciones-outbound",
+        "crm-api",
+        "plataforma",
+    ] {
+        let e = revisar(&[c(crate_ajeno, &["base64"])]);
+        assert_eq!(
+            e,
+            vec![format!(
+                "{crate_ajeno} no puede usar base64: solo ia-outbound y publicaciones-outbound"
+            )],
+            "{crate_ajeno}"
+        );
+    }
+}
+
+#[test]
 fn plataforma_no_puede_depender_de_un_modulo() {
     let e = revisar(&[c("ventas-api", &[]), c("plataforma", &["ventas-api"])]);
     assert_eq!(e, vec!["plataforma no puede depender de ventas-api"]);

@@ -44,9 +44,15 @@ const INFRAESTRUCTURA: [&str; 10] = [
 const PROHIBIDO_EN_INBOUND: [&str; 1] = ["sqlx"];
 const PROHIBIDO_EN_OUTBOUND: [&str; 2] = ["axum", "tower-http"];
 
-/// Crates externos que solo puede usar un crate (el adaptador que los envuelve): `lettre` es del adaptador de correo, así el
-/// dominio, la aplicación y los demás módulos no conocen al cliente SMTP (spec 010, 010-R8).
-const RESERVADOS: [(&str, &str); 1] = [("lettre", "notificaciones-outbound")];
+/// Crates externos que solo pueden usar los crates nombrados (los adaptadores que los envuelven): `lettre` es del adaptador de
+/// correo, así el dominio, la aplicación y los demás módulos no conocen al cliente SMTP (spec 010, 010-R8); `rig-core` es del
+/// adaptador de IA, y `base64` (aprobado el 2026-12-15, spec 012) de los dos adaptadores que codifican imágenes: el puente
+/// de ChatGPT (`ia-outbound`) y `render` (`publicaciones-outbound`).
+const RESERVADOS: [(&str, &[&str]); 3] = [
+    ("lettre", &["notificaciones-outbound"]),
+    ("rig-core", &["ia-outbound"]),
+    ("base64", &["ia-outbound", "publicaciones-outbound"]),
+];
 
 /// ¿La capa puede usar el crate externo `dep`?
 fn externo_permitido(capa: Capa, dep: &str) -> bool {
@@ -127,10 +133,14 @@ pub fn revisar(crates: &[Crate]) -> Vec<String> {
                 }
             } else if !externo_permitido(origen.1, d) {
                 errores.push(format!("{} no puede usar {d} (ARCH-01 y ARCH-02)", c.nombre));
-            } else if let Some((_, dueno)) = RESERVADOS.iter().find(|(r, _)| r == d)
-                && c.nombre != *dueno
+            } else if let Some((_, duenos)) = RESERVADOS.iter().find(|(r, _)| r == d)
+                && !duenos.contains(&c.nombre.as_str())
             {
-                errores.push(format!("{} no puede usar {d}: solo {dueno}", c.nombre));
+                errores.push(format!(
+                    "{} no puede usar {d}: solo {}",
+                    c.nombre,
+                    duenos.join(" y ")
+                ));
             }
         }
     }
