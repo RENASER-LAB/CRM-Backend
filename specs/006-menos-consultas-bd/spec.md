@@ -72,7 +72,7 @@ Mismo recorrido y misma prueba (`apps/api/tests/sentencias.rs`); cada tope de la
 
 | Ruta | Antes | Después | Ahorro |
 |---|---|---|---|
-| POST /v1/empresas | 4 | 3 | 1 |
+| POST /v1/empresas | 4 | 3 (7 desde la spec 007) | 1 |
 | GET /v1/empresas | 3 | 3 | 0 |
 | GET /v1/empresas/{id} (primer pedido: enlaza la cuenta) | 9 | 6 | 3 |
 | GET /v1/empresas/{id} | 6 | 3 | 3 |
@@ -80,7 +80,7 @@ Mismo recorrido y misma prueba (`apps/api/tests/sentencias.rs`); cada tope de la
 | POST /v1/empresas/{id}/suspender | 4 | 3 | 1 |
 | POST /v1/empresas/{id}/suspender (ya suspendida) | 3 | 3 | 0 |
 | POST /v1/empresas/{id}/activar | 4 | 3 | 1 |
-| GET /v1/empresas/{id}/roles (primera vez: crea los base) | 12 | 9 | 3 |
+| GET /v1/empresas/{id}/roles (primera vez: crea los base) | 12 | 9 (desaparece en la spec 007) | 3 |
 | GET /v1/empresas/{id}/roles | 14 | 7 | 7 |
 | POST /v1/empresas/{id}/usuarios | 16 | 8 | 8 |
 | GET /v1/empresas/{id}/usuarios | 14 | 7 | 7 |
@@ -145,7 +145,7 @@ puesto) y una de los motivos por los que una edición no se hace (404, 422 y 409
 
 El agente las tomó para poder avanzar; el dueño las confirma o las cambia.
 
-1. **Los roles base se crean al primer `GET …/roles`, no en cada pedido de usuarios.** Antes, cualquier ruta de usuarios
+1. **(Cambiada por el dueño el 2026-12-15, spec 007: ahora se crean al crear la empresa.)** **Los roles base se crean al primer `GET …/roles`, no en cada pedido de usuarios.** Antes, cualquier ruta de usuarios
    los creaba si faltaban. Ninguna respuesta cambia, pero una empresa nueva no tiene filas en `usuarios.roles` hasta
    que alguien lista sus roles. Si se quiere que existan desde que se crea la empresa, hace falta que `usuarios` se
    entere (un evento o una llamada de `apps/api`): es una decisión de diseño entre módulos.

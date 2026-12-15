@@ -1,6 +1,9 @@
 //! Reglas de dependencias de `arquitectura.md` (sección 3 y ARCH-01) como funciones puras. Las pruebas de este crate
 //! las aplican al grafo real del workspace (`cargo metadata`) y a grafos de mentira que deben fallar.
 
+pub mod cqrs;
+pub mod lexico;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Un crate del workspace y sus dependencias normales (no las de prueba).

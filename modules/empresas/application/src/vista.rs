@@ -1,6 +1,7 @@
-//! Lo que el módulo devuelve hacia afuera: datos simples, independientes del dominio (ARCH-03).
+//! Lo que el módulo devuelve hacia afuera: datos simples, independientes del dominio (ARCH-03). Las consultas la arman
+//! directo desde la base; los comandos, desde la entidad (`From<&Empresa>` vive en `use_cases/comandos.rs`).
 
-use empresas_domain::Empresa;
+use empresas_domain::EstadoEmpresa;
 use kernel::{EmpresaId, Version};
 use time::OffsetDateTime;
 
@@ -17,18 +18,10 @@ pub struct EmpresaVista {
     pub creado_en: OffsetDateTime,
 }
 
-impl From<&Empresa> for EmpresaVista {
-    /// Copia los datos de la empresa a texto plano.
-    fn from(e: &Empresa) -> Self {
-        Self {
-            id: e.id(),
-            nombre: e.nombre().como_texto().to_owned(),
-            slug: e.slug().como_texto().to_owned(),
-            ruc: e.ruc().map(|r| r.como_texto().to_owned()),
-            zona_horaria: e.zona_horaria().como_texto().to_owned(),
-            estado: e.estado().como_texto(),
-            version: e.version(),
-            creado_en: e.creado_en(),
-        }
+impl EmpresaVista {
+    /// ¿Está activa? Compara su estado con el texto de [`EstadoEmpresa::Activa`]; la usan `ver` y `estado` para decidir
+    /// el permiso sin volver a armar la entidad.
+    pub fn activa(&self) -> bool {
+        self.estado == EstadoEmpresa::Activa.como_texto()
     }
 }

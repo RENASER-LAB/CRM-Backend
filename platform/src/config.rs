@@ -12,6 +12,8 @@ pub struct Config {
     pub url_migraciones: Option<String>,
     pub max_conexiones: u32,
     pub tiempo_pedido: Duration,
+    /// Cada cuánto el trabajo en segundo plano completa los roles base de las empresas que no los tengan.
+    pub intervalo_roles_base: Duration,
     pub keycloak: Keycloak,
 }
 
@@ -42,8 +44,8 @@ const DIRECCION_POR_DEFECTO: &str = "127.0.0.1:3700";
 
 impl Config {
     /// Lee la configuración con [`Self::leer`]: `DATABASE_URL` y las cuatro `KEYCLOAK_*` son obligatorias;
-    /// `DATABASE_URL_MIGRACIONES` es opcional; `CRM_DIRECCION`, `CRM_MAX_CONEXIONES` y `CRM_TIEMPO_PEDIDO_MS` tienen
-    /// valor por defecto.
+    /// `DATABASE_URL_MIGRACIONES` es opcional; `CRM_DIRECCION`, `CRM_MAX_CONEXIONES`, `CRM_TIEMPO_PEDIDO_MS` y
+    /// `CRM_ROLES_BASE_INTERVALO_MS` (60 000 por defecto, al menos 1) tienen valor por defecto.
     pub fn desde_entorno() -> Result<Self, ErrorConfig> {
         Self::leer(|clave| std::env::var(clave).ok())
     }
@@ -61,6 +63,10 @@ impl Config {
         let direccion = numero_o(&var, "CRM_DIRECCION", DIRECCION_POR_DEFECTO.to_owned())?;
         let max_conexiones = numero_o(&var, "CRM_MAX_CONEXIONES", 10)?;
         let ms: u64 = numero_o(&var, "CRM_TIEMPO_PEDIDO_MS", 10_000)?;
+        let intervalo_ms: u64 = numero_o(&var, "CRM_ROLES_BASE_INTERVALO_MS", 60_000)?;
+        if intervalo_ms == 0 {
+            return Err(ErrorConfig::Invalida("CRM_ROLES_BASE_INTERVALO_MS", "0".into()));
+        }
         let direccion = direccion
             .parse()
             .map_err(|_| ErrorConfig::Invalida("CRM_DIRECCION", direccion))?;
@@ -70,6 +76,7 @@ impl Config {
             url_migraciones: var("DATABASE_URL_MIGRACIONES"),
             max_conexiones,
             tiempo_pedido: Duration::from_millis(ms),
+            intervalo_roles_base: Duration::from_millis(intervalo_ms),
             keycloak,
         })
     }
@@ -137,6 +144,21 @@ mod pruebas {
         let c = Config::leer(con(&[])).unwrap();
         assert!(c.direccion.ip().is_loopback());
         assert_eq!(c.max_conexiones, 10);
+    }
+
+    #[test]
+    fn el_intervalo_de_los_roles_base_es_de_60_s_y_se_puede_cambiar_pero_no_a_cero() {
+        assert_eq!(
+            Config::leer(con(&[])).unwrap().intervalo_roles_base,
+            Duration::from_secs(60)
+        );
+        let c = Config::leer(con(&[("CRM_ROLES_BASE_INTERVALO_MS", "250")])).unwrap();
+        assert_eq!(c.intervalo_roles_base, Duration::from_millis(250));
+        let cero = Config::leer(con(&[("CRM_ROLES_BASE_INTERVALO_MS", "0")]));
+        assert!(matches!(
+            cero,
+            Err(ErrorConfig::Invalida("CRM_ROLES_BASE_INTERVALO_MS", _))
+        ));
     }
 
     #[test]

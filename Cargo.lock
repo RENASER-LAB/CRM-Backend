@@ -254,6 +254,7 @@ name = "crm-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "empresas-api",
  "empresas-application",
  "empresas-inbound",
  "empresas-outbound",
@@ -264,10 +265,12 @@ dependencies = [
  "plataforma",
  "serde_json",
  "sqlx",
+ "time",
  "tokio",
  "tower",
  "tracing",
  "tracing-subscriber",
+ "usuarios-api",
  "usuarios-application",
  "usuarios-inbound",
  "usuarios-outbound",

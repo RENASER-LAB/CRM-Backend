@@ -205,6 +205,93 @@ async fn empresas_lista_por_paginas_sin_repetir() {
     );
 }
 
+/// Los nombres de los roles de la empresa, los que devuelve `GET …/roles`, ordenados.
+async fn nombres_de_roles(app: &Router, empresa: &str) -> Vec<String> {
+    let (_, roles, _) = pedir(app, Method::GET, &format!("/v1/empresas/{empresa}/roles"), None).await;
+    roles
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["nombre"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn crear_una_empresa_deja_sus_5_roles_base_y_se_puede_agregar_sin_listarlos_antes() {
+    let Some((app, pool)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    // Sin pedir `GET …/roles`: el id del rol se lee de la base, con la seguridad por fila fijada a la empresa.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.empresa_id', $1, true)")
+        .bind(&a)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let marketing: Uuid = sqlx::query_scalar("SELECT id FROM usuarios.roles WHERE nombre = 'Marketing'")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (estado, m, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{a}/usuarios"),
+        Some(json!({"correo": correo("ana"), "nombre": "Ana", "rol_id": marketing})),
+    )
+    .await;
+    assert_eq!(
+        (estado, m["rol"]["nombre"].as_str()),
+        (StatusCode::CREATED, Some("Marketing"))
+    );
+    assert_eq!(nombres_de_roles(&app, &a).await.len(), 5);
+}
+
+#[tokio::test]
+async fn completar_los_roles_base_de_una_empresa_vieja_la_deja_con_los_5_sin_duplicados() {
+    let Some((app, pool)) = app().await else { return };
+    let url_dueno = std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap();
+    let dueno = plataforma::bd::conectar(&url_dueno, 2).await.unwrap();
+    // Una empresa de antes de la spec 007: creada directo en la base, sin roles, y con uno solo de ellos a medias.
+    let vieja: Uuid = sqlx::query_scalar(
+        "INSERT INTO empresas.empresas (nombre, slug, zona_horaria) VALUES ('Vieja', $1, 'America/Lima') RETURNING id",
+    )
+    .bind(slug())
+    .fetch_one(&dueno)
+    .await
+    .unwrap();
+    let mut tx = dueno.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.empresa_id', $1, true)")
+        .bind(vieja.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO usuarios.roles (empresa_id, nombre, es_sistema) VALUES ($1, 'Gerencia', true)
+         ON CONFLICT ON CONSTRAINT roles_nombre_unico DO NOTHING",
+    )
+    .bind(vieja)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    dueno.close().await;
+    // Se completa por las API (con el pool de la app) dos veces. No se afirma cuántos roles crea cada vuelta: otras pruebas
+    // de este mismo archivo crean empresas y completan roles a la vez. Solo importa cómo queda la empresa vieja.
+    crm_api::completar_roles_ahora(&pool).await.unwrap();
+    crm_api::completar_roles_ahora(&pool).await.unwrap();
+    // Queda con exactamente los 5 roles base, sin duplicados: los mismos que una empresa recién creada.
+    let vieja = vieja.to_string();
+    let nueva = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let mut de_la_vieja = nombres_de_roles(&app, &vieja).await;
+    let mut de_la_nueva = nombres_de_roles(&app, &nueva).await;
+    de_la_vieja.sort();
+    de_la_nueva.sort();
+    assert_eq!(de_la_nueva.len(), 5);
+    assert_eq!(de_la_vieja, de_la_nueva);
+    let sin_repetir: std::collections::HashSet<_> = de_la_vieja.iter().collect();
+    assert_eq!(sin_repetir.len(), 5);
+}
+
 #[tokio::test]
 async fn usuarios_roles_base_agregar_y_persona_unica() {
     let Some((app, _)) = app().await else { return };

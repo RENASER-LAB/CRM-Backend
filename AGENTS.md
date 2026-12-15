@@ -69,6 +69,7 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
 - **El stack es cerrado.** No se cambia ni se le suma nada sin aprobación del dueño → `.claude/rules/stack-tecnologico.md`
 - **La arquitectura la escribe el dueño** (v0.1, en revisión): no la edites ni la completes sin que él lo pida. Si
   choca con otra regla, pregúntale → `.claude/rules/arquitectura.md`
+- **CQRS ligero:** los comandos van por el dominio y puertos de escritura; las consultas, por puertos de lectura que devuelven vistas → sección 8 de `.claude/rules/arquitectura.md`
 - **Comentarios breves y directos** en cada función: cómo funciona y con cuáles se relaciona → `.claude/rules/comentarios.md`
 - **Primero el plan, después el código.** Nada de código del backend hasta que el dueño apruebe el plan en un artifact.
 - **Nunca probar en producción.** Toda prueba corre en local, con base de prueba y cuentas de prueba. Si algo solo se

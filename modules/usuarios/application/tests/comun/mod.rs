@@ -5,23 +5,26 @@
 
 use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId, Version};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
 use usuarios_application::ports::outbound::{
-    BuscarMiembros, ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, PersonasGlobales,
-    RolesEmpresa,
+    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, GuardarRolesBase, LeerMiembros, LeerRoles,
+    PersonasGlobales,
 };
+use usuarios_application::{MiembroVista, RolVista};
 use usuarios_domain::{
     Correo, EstadoMembresia, Miembro, NombrePersona, NuevoMiembro, Rol, roles_base_que_faltan,
 };
 use uuid::Uuid;
 
-#[derive(Default)]
+/// Un solo almacén que cumple los puertos de los dos lados. Se clona para dar el mismo estado a los comandos y a las
+/// consultas, como lo hace la misma base en producción.
+#[derive(Default, Clone)]
 pub struct Almacen {
-    roles: Mutex<Vec<(EmpresaId, Rol)>>,
-    personas: Mutex<HashMap<String, (UsuarioId, NombrePersona)>>,
-    miembros: Mutex<Vec<(EmpresaId, Miembro)>>,
-    contador: Mutex<u128>,
+    roles: Arc<Mutex<Vec<(EmpresaId, Rol)>>>,
+    personas: Arc<Mutex<HashMap<String, (UsuarioId, NombrePersona)>>>,
+    miembros: Arc<Mutex<Vec<(EmpresaId, Miembro)>>>,
+    contador: Arc<Mutex<u128>>,
 }
 
 impl Almacen {
@@ -29,6 +32,14 @@ impl Almacen {
         let mut c = self.contador.lock().unwrap();
         *c += 1;
         Uuid::from_u128(*c)
+    }
+
+    /// La entidad de la membresía, para los comandos que cambian algo sobre ella.
+    fn buscar(&self, empresa: EmpresaId, usuario: UsuarioId) -> Option<Miembro> {
+        let v = self.miembros.lock().unwrap();
+        v.iter()
+            .find(|(e, m)| *e == empresa && m.usuario_id == usuario)
+            .map(|(_, m)| m.clone())
     }
 
     fn reemplazar(&self, empresa: EmpresaId, m: Miembro) -> Miembro {
@@ -43,8 +54,29 @@ impl Almacen {
     }
 }
 
-impl RolesEmpresa for Almacen {
-    async fn roles_de(&self, empresa: EmpresaId) -> Result<Vec<Rol>, ErrorAlmacen> {
+impl LeerRoles for Almacen {
+    /// Solo lee, como PostgreSQL: los roles que la empresa tenga, por nombre; sin crear ninguno.
+    async fn roles_de(&self, empresa: EmpresaId) -> Result<Vec<RolVista>, ErrorAlmacen> {
+        let mut de_la_empresa: Vec<RolVista> = self
+            .roles
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(e, _)| *e == empresa)
+            .map(|(_, r)| RolVista {
+                id: r.id,
+                nombre: r.nombre.clone(),
+                es_sistema: r.es_sistema,
+            })
+            .collect();
+        de_la_empresa.sort_by(|a, b| a.nombre.cmp(&b.nombre));
+        Ok(de_la_empresa)
+    }
+}
+
+impl GuardarRolesBase for Almacen {
+    /// Crea solo los roles base que faltan, como `ON CONFLICT DO NOTHING`: repetirlo no duplica ni cambia los ids.
+    async fn asegurar_roles_base(&self, empresa: EmpresaId) -> Result<(), ErrorAlmacen> {
         let mut roles = self.roles.lock().unwrap();
         let faltan = roles_base_que_faltan(
             roles
@@ -60,13 +92,7 @@ impl RolesEmpresa for Almacen {
             };
             roles.push((empresa, rol));
         }
-        let mut de_la_empresa: Vec<Rol> = roles
-            .iter()
-            .filter(|(e, _)| *e == empresa)
-            .map(|(_, r)| r.clone())
-            .collect();
-        de_la_empresa.sort_by(|a, b| a.nombre.cmp(&b.nombre));
-        Ok(de_la_empresa)
+        Ok(())
     }
 }
 
@@ -117,10 +143,7 @@ impl GuardarMiembro for Almacen {
         rol: RolId,
         version: Version,
     ) -> Result<Miembro, ErrorGuardar> {
-        let mut m = self
-            .miembro(empresa, usuario)
-            .await?
-            .ok_or(ErrorGuardar::NoExiste)?;
+        let mut m = self.buscar(empresa, usuario).ok_or(ErrorGuardar::NoExiste)?;
         if m.version != version {
             return Err(ErrorGuardar::ConflictoVersion);
         }
@@ -142,10 +165,7 @@ impl GuardarMiembro for Almacen {
         usuario: UsuarioId,
         estado: EstadoMembresia,
     ) -> Result<Miembro, ErrorGuardar> {
-        let mut m = self
-            .miembro(empresa, usuario)
-            .await?
-            .ok_or(ErrorGuardar::NoExiste)?;
+        let mut m = self.buscar(empresa, usuario).ok_or(ErrorGuardar::NoExiste)?;
         if m.estado == estado {
             return Ok(m);
         }
@@ -155,12 +175,13 @@ impl GuardarMiembro for Almacen {
     }
 }
 
-impl BuscarMiembros for Almacen {
-    async fn miembro(&self, empresa: EmpresaId, usuario: UsuarioId) -> Result<Option<Miembro>, ErrorAlmacen> {
-        let v = self.miembros.lock().unwrap();
-        Ok(v.iter()
-            .find(|(e, m)| *e == empresa && m.usuario_id == usuario)
-            .map(|(_, m)| m.clone()))
+impl LeerMiembros for Almacen {
+    async fn miembro(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> Result<Option<MiembroVista>, ErrorAlmacen> {
+        Ok(self.buscar(empresa, usuario).as_ref().map(MiembroVista::from))
     }
 
     async fn listar_miembros(
@@ -170,7 +191,7 @@ impl BuscarMiembros for Almacen {
         rol: Option<RolId>,
         despues: Option<UsuarioId>,
         limite: Limite,
-    ) -> Result<Vec<Miembro>, ErrorAlmacen> {
+    ) -> Result<Vec<MiembroVista>, ErrorAlmacen> {
         let mut v: Vec<Miembro> = self
             .miembros
             .lock()
@@ -186,7 +207,7 @@ impl BuscarMiembros for Almacen {
             .collect();
         v.sort_by_key(|m| m.usuario_id);
         v.truncate(usize::from(limite.valor()) + 1);
-        Ok(v)
+        Ok(v.iter().map(MiembroVista::from).collect())
     }
 }
 
@@ -209,12 +230,12 @@ impl PersonasGlobales for Almacen {
 }
 
 /// Empresas que existen, con su estado.
-#[derive(Default)]
-pub struct Empresas(pub Mutex<HashMap<EmpresaId, EstadoEmpresa>>);
+#[derive(Default, Clone)]
+pub struct Empresas(pub Arc<Mutex<HashMap<EmpresaId, EstadoEmpresa>>>);
 
 impl Empresas {
     pub fn con(pares: &[(EmpresaId, EstadoEmpresa)]) -> Self {
-        Self(Mutex::new(pares.iter().copied().collect()))
+        Self(Arc::new(Mutex::new(pares.iter().copied().collect())))
     }
 }
 
