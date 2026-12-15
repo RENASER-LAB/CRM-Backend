@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Keycloak de prueba desechable: la imagen oficial 26.8.2 en modo desarrollo, solo en 127.0.0.1 y en un puerto al azar,
-# con el realm «crm» de deploy/local/keycloak (cuentas y secretos solo de prueba).
+# con el realm «crm» y el tema de login «crm» de deploy/local/keycloak (cuentas y secretos solo de prueba).
 #
 #   scripts/keycloak-prueba.sh levantar <nombre>   crea el contenedor, espera al realm e imprime la URL del realm (el emisor)
 #   scripts/keycloak-prueba.sh borrar <nombre>     lo borra
@@ -14,6 +14,7 @@ case $ACCION in
   levantar)
     docker run -d --rm --name "$NOMBRE" --memory 1g -p 127.0.0.1::8080 \
       -v "$PWD/deploy/local/keycloak:/opt/keycloak/data/import:ro" \
+      -v "$PWD/deploy/local/keycloak/themes/crm:/opt/keycloak/themes/crm:ro" \
       quay.io/keycloak/keycloak:26.8.2 start-dev --import-realm >/dev/null
     PUERTO=$(docker port "$NOMBRE" 8080/tcp | head -1 | awk -F: '{print $NF}')
     REALM="http://127.0.0.1:$PUERTO/realms/crm"
