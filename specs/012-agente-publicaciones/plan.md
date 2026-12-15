@@ -149,3 +149,10 @@ carrusel con una cuenta de prueba.
 - `publicaciones-application` define sus propios puertos (`Redactor`, `Pintor`, `Juez`, `Cola`, `Biblioteca`,
   `Render`, `Archivos`) y `publicaciones-outbound` los implementa llamando a `ia-api`, `archivos-api`, `empresas-api` y
   a `render`. El trabajador vive en `publicaciones-inbound` y llama al caso `procesar_siguiente`.
+
+## 7. Principio de la IA (dueño, 2026-12-15, vía la sesión «crm backend»)
+«La IA no hace, el sistema ejecuta»: el modelo solo devuelve texto o JSON. Nunca escribe en la base ni llama a un
+repositorio. El arnés guarda por los casos de uso de publicaciones, en nombre de quien hizo el pedido: el pedido guarda
+`solicitado_por`, y el trabajador vuelve a comprobar con `Actor` y `Acceso::registrar` que esa persona todavía puede
+antes de escribir (si no, el trabajo falla con la negación registrada). El resultado queda `por_aprobar`. La auditoría
+(un registro por módulo con `actor_tipo = ia`) usa la forma común que define la sesión «crm backend»: no se crea otra.
