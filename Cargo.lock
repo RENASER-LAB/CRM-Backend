@@ -319,6 +319,7 @@ dependencies = [
  "notificaciones-api",
  "notificaciones-application",
  "notificaciones-domain",
+ "notificaciones-inbound",
  "notificaciones-outbound",
  "plataforma",
  "serde_json",

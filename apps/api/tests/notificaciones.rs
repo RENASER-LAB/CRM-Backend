@@ -8,6 +8,7 @@
 
 mod comun;
 
+use axum::http::{Method, StatusCode};
 use kernel::EmpresaId;
 use notificaciones_api::Encolado;
 use notificaciones_application::ports::outbound::{ColaDeEnvios, EnviarCorreo, GuardarEnvio};
@@ -17,6 +18,7 @@ use notificaciones_domain::{
 };
 use notificaciones_outbound::EnviosPg;
 use plataforma::bd::transaccion_de;
+use serde_json::json;
 use sqlx::{PgPool, Row};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -527,4 +529,100 @@ fn codigo(r: Result<sqlx::postgres::PgQueryResult, sqlx::Error>) -> Option<Strin
         Err(sqlx::Error::Database(d)) => d.code().map(|c| c.into_owned()),
         _ => None,
     }
+}
+
+/// Los envíos de una empresa como filas (clave, correo, nombre, asunto, cuerpo), vistos como trabajador.
+async fn envios_de(pool: &PgPool, empresa: &str) -> Vec<(String, String, String, String, String)> {
+    let mut tx = como_trabajador(pool).await;
+    sqlx::query(
+        "SELECT clave, destinatario_correo, destinatario_nombre, asunto, cuerpo FROM notificaciones.envios
+         WHERE empresa_id = $1 ORDER BY creado_en, id",
+    )
+    .bind(Uuid::parse_str(empresa).unwrap())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap()
+    .iter()
+    .map(|f| (f.get(0), f.get(1), f.get(2), f.get(3), f.get(4)))
+    .collect()
+}
+
+#[tokio::test]
+async fn agregar_a_una_persona_encola_su_aviso_una_sola_vez_por_empresa() {
+    let Some((pool, _c)) = aislar().await else { return };
+    let app = crm_api::aplicacion(pool.clone(), Duration::from_secs(10), comun::keycloak().await).unwrap();
+    let (e1, e2) = (comun::crear_empresa(&app).await, comun::crear_empresa(&app).await);
+    let (id1, id2) = (e1["id"].as_str().unwrap(), e2["id"].as_str().unwrap());
+    let correo = comun::correo("rosa");
+
+    let usuario = comun::agregar(&app, id1, &correo, "Marketing").await;
+    let filas = envios_de(&pool, id1).await;
+    assert_eq!(filas.len(), 1);
+    let (clave, para, nombre, asunto, cuerpo) = &filas[0];
+    assert_eq!(clave, &format!("persona-agregada:{id1}:{usuario}"));
+    assert_eq!((para, nombre.as_str()), (&correo, "Persona"));
+    assert!(asunto.contains("Renaser"), "{asunto}");
+    assert!(
+        cuerpo.contains("Marketing") && cuerpo.contains("Hola Persona"),
+        "{cuerpo}"
+    );
+
+    // Agregarla otra vez es 409 y no deja un segundo aviso.
+    let cuerpo_post =
+        json!({"correo": correo, "nombre": "Persona", "rol_id": comun::rol(&app, id1, "Marketing").await});
+    let (s, _, _) = comun::pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{id1}/usuarios"),
+        Some(cuerpo_post),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(envios_de(&pool, id1).await.len(), 1);
+
+    // Una agregada con un rol que no existe falla y tampoco avisa.
+    let sin_rol = json!({"correo": comun::correo("luis"), "nombre": "Luis", "rol_id": Uuid::new_v4()});
+    let (s, _, _) = comun::pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{id1}/usuarios"),
+        Some(sin_rol),
+    )
+    .await;
+    assert_ne!(s, StatusCode::CREATED);
+    assert_eq!(envios_de(&pool, id1).await.len(), 1);
+
+    // La misma persona en otra empresa es otro hecho: otro aviso, con su propia clave, en su propia empresa.
+    comun::agregar(&app, id2, &correo, "Gerencia").await;
+    assert_eq!(envios_de(&pool, id2).await.len(), 1);
+    assert_eq!(
+        envios_de(&pool, id1).await.len(),
+        1,
+        "cada empresa ve solo lo suyo"
+    );
+}
+
+#[tokio::test]
+async fn quien_no_puede_agregar_personas_no_dispara_ningun_aviso() {
+    let Some((pool, _c)) = aislar().await else { return };
+    let app = crm_api::aplicacion(pool.clone(), Duration::from_secs(10), comun::keycloak().await).unwrap();
+    let e = comun::crear_empresa(&app).await;
+    let id = e["id"].as_str().unwrap();
+    let rol = comun::rol(&app, id, "Gerencia").await;
+    let juan = comun::correo("juan");
+    comun::agregar(&app, id, &juan, "Gerencia").await;
+    let antes = envios_de(&pool, id).await.len();
+    // Juan (Gerencia) solo ve: agregar a alguien es 403 y no encola nada.
+    let cuerpo = json!({"correo": comun::correo("eva"), "nombre": "Eva Ríos", "rol_id": rol});
+    let token = format!("persona:{juan}");
+    let (s, _, _) = comun::pedir_como(
+        &app,
+        Some(&token),
+        Method::POST,
+        &format!("/v1/empresas/{id}/usuarios"),
+        Some(cuerpo),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    assert_eq!(envios_de(&pool, id).await.len(), antes);
 }

@@ -398,6 +398,9 @@ mod pruebas {
                 .copied()
                 .collect())
         }
+        async fn nombre(&self, _: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
+            Ok(None)
+        }
     }
 
     fn empresas(n: u128) -> EmpresasFalsas {

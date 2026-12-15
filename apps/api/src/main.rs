@@ -4,6 +4,7 @@ use plataforma::config::Config;
 use plataforma::{bd, http, telemetria};
 use std::future::IntoFuture;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -25,11 +26,13 @@ const TOPE_APAGADO: Duration = Duration::from_secs(20);
 /// Cuánto se espera a que termine la tarea en segundo plano una vez dado el aviso de apagado.
 const TOPE_TAREAS: Duration = Duration::from_secs(5);
 
-/// Lee la configuración, migra con el usuario dueño si hay `DATABASE_URL_MIGRACIONES`, conecta la app con
-/// [`bd::conectar`] y sirve [`crm_api::aplicacion`] hasta [`http::senal_de_apagado`], con tope [`TOPE_APAGADO`]. Junto al
-/// servidor corre [`crm_api::completar_roles_cada`], que se apaga con el mismo aviso.
+/// Lee la configuración (y valida la del correo antes de tocar la base), migra con el usuario dueño si hay
+/// `DATABASE_URL_MIGRACIONES`, conecta la app con [`bd::conectar`], lanza el trabajador de correo y sirve
+/// [`crm_api::aplicacion`] hasta [`http::senal_de_apagado`], con tope [`TOPE_APAGADO`]. Junto al servidor corren el
+/// trabajador de correo y [`crm_api::completar_roles_cada`], que se apagan con el mismo aviso.
 async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::desde_entorno()?;
+    let smtp = crm_api::config_smtp(&config.smtp)?;
     match &config.url_migraciones {
         Some(url) => {
             let dueno = bd::conectar(url, 2).await?;
@@ -41,11 +44,12 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let pool = bd::conectar(&config.url_bd, config.max_conexiones).await?;
     let app = crm_api::aplicacion(pool.clone(), config.tiempo_pedido, config.keycloak.clone())?;
     let escucha = tokio::net::TcpListener::bind(config.direccion).await?;
-    tracing::info!(direccion = %config.direccion, "crm-backend escuchando");
+    tracing::info!(direccion = %config.direccion, modo_correo = ?smtp.modo(), "crm-backend escuchando");
 
     let (avisar, aviso) = watch::channel(false);
-    let avisar = std::sync::Arc::new(avisar);
-    let desde_la_senal = std::sync::Arc::clone(&avisar);
+    let trabajador = crm_api::trabajador_de_correo(pool.clone(), &smtp, aviso.clone())?;
+    let avisar = Arc::new(avisar);
+    let desde_la_senal = Arc::clone(&avisar);
     tokio::spawn(async move {
         http::senal_de_apagado().await;
         let _ = desde_la_senal.send(true);
@@ -78,6 +82,11 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
         // La tarea terminó con un pánico (o la cancelaron): se deja constancia, no se ignora (ARCH-07).
         Ok(Err(e)) => tracing::error!(error = %e, "la tarea de roles base terminó con error o pánico"),
         Err(_) => tracing::warn!("la tarea de roles base no terminó a tiempo"),
+    }
+    if tokio::time::timeout(TOPE_APAGADO, trabajador).await.is_err() {
+        tracing::warn!(
+            "el trabajador de correo no terminó a tiempo: lo que quedó a medias vence su arriendo y se reintenta"
+        );
     }
     fin?;
     pool.close().await;

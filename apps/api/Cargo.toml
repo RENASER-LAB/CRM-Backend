@@ -19,6 +19,10 @@ usuarios-outbound.workspace = true
 identidad-application.workspace = true
 identidad-inbound.workspace = true
 identidad-outbound.workspace = true
+notificaciones-api.workspace = true
+notificaciones-domain.workspace = true
+notificaciones-application.workspace = true
+notificaciones-inbound.workspace = true
 notificaciones-outbound.workspace = true
 axum.workspace = true
 tokio.workspace = true
@@ -26,9 +30,6 @@ sqlx.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-notificaciones-api.workspace = true
-notificaciones-application.workspace = true
-notificaciones-domain.workspace = true
 time.workspace = true
 tower.workspace = true
 serde_json.workspace = true
