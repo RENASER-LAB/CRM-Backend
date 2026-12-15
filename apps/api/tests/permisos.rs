@@ -87,7 +87,7 @@ async fn la_app_solo_lee_el_catalogo_y_no_actualiza_rol_permisos() {
     dar(&pool, &a, &gerencia, "personas:manejar").await;
     // El catálogo es fijo: crm_app no puede agregar, cambiar ni borrar permisos.
     for sentencia in [
-        "INSERT INTO usuarios.permisos (codigo, descripcion) VALUES ('chats:ver', 'Ver chats')",
+        "INSERT INTO usuarios.permisos (codigo, descripcion) VALUES ('reportes:exportar', 'Exportar reportes')",
         "UPDATE usuarios.permisos SET descripcion = 'otra'",
         "DELETE FROM usuarios.permisos",
     ] {
@@ -171,7 +171,7 @@ async fn un_permiso_que_no_esta_en_el_catalogo_no_se_puede_dar() {
         .await
         .unwrap();
     let r = sqlx::query(
-        "INSERT INTO usuarios.rol_permisos (empresa_id, rol_id, permiso_codigo) VALUES ($1, $2, 'chats:ver')",
+        "INSERT INTO usuarios.rol_permisos (empresa_id, rol_id, permiso_codigo) VALUES ($1, $2, 'reportes:exportar')",
     )
     .bind(uuid(&a))
     .bind(uuid(&gerencia))

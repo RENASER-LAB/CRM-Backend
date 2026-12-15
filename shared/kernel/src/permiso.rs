@@ -50,6 +50,8 @@ catalogo! {
     InvitacionesManejar => ("invitaciones:manejar", "Invitar personas por correo, reenviar y anular invitaciones"),
     PublicacionesPedir => ("publicaciones:pedir", "Pedir publicaciones al agente, por persona o por IA"),
     PublicacionesVer => ("publicaciones:ver", "Ver las publicaciones y su estado"),
+    ChatsVer => ("chats:ver", "Ver los números y los chats de la empresa"),
+    ChatsAtender => ("chats:atender", "Tomar chats, responder, pasarlos, devolverlos al bot y resolverlos"),
 }
 
 impl Permiso {
@@ -88,7 +90,7 @@ mod pruebas {
     use std::collections::HashSet;
 
     #[test]
-    fn el_catalogo_trae_los_diez_permisos_de_la_fase() {
+    fn el_catalogo_trae_los_permisos_de_la_fase() {
         let codigos: Vec<&str> = Permiso::TODOS.iter().map(|p| p.codigo()).collect();
         assert_eq!(
             codigos,
@@ -103,6 +105,8 @@ mod pruebas {
                 "invitaciones:manejar",
                 "publicaciones:pedir",
                 "publicaciones:ver",
+                "chats:ver",
+                "chats:atender",
             ]
         );
     }
@@ -126,7 +130,7 @@ mod pruebas {
             "personas",
             "PERSONAS:VER",
             " personas:ver",
-            "chats:ver",
+            "chats:ver ",
             "personas:ver\n",
         ] {
             assert_eq!(Permiso::desde_codigo(malo), None, "{malo:?}");
@@ -142,7 +146,7 @@ mod pruebas {
             Permiso::PersonasManejar
         );
         assert!(serde_json::from_str::<Permiso>("\"PersonasManejar\"").is_err());
-        assert!(serde_json::from_str::<Permiso>("\"chats:ver\"").is_err());
+        assert!(serde_json::from_str::<Permiso>("\"chats:desconocido\"").is_err());
         assert!(serde_json::from_str::<Permiso>("7").is_err());
     }
 }
