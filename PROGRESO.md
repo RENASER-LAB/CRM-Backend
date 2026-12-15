@@ -81,6 +81,16 @@ Corto a propósito: lo viejo se borra (queda en git).
 - Las pruebas de seguridad se demostraron fallando (13 roturas, evidencia en el commit «las pruebas de seguridad se demostraron
   fallando»). Decisiones del agente por confirmar con el dueño: al final de la spec.
 
+## Estado verificado — 2026-12-15 (seguimiento, rama `feature/fase-4-seguimiento`, sobre `feature/fase-3-contactos`)
+- Spec 018 (`specs/018-seguimiento/`): módulo `seguimiento` de cinco crates, esquema propio con su registro de migraciones y
+  seguridad por fila con `FORCE`; 11 rutas bajo `/v1/empresas/{e}/seguimiento` (bandeja con estado calculado y alerta a los 15 min,
+  kanban, ficha, crear, mover de etapa con versión, asesor, tarea hecha, interacción, tareas de hoy, resumen y rendimiento).
+  Cada persona ve lo suyo; con `seguimiento:ver_todo`, toda la empresa. Permisos nuevos en la migración 0009 de usuarios. Crea el
+  contacto por `contactos-api`. La primera interacción humana marca `atendido_en`; la del bot (`seguimiento-api`) no.
+- Pruebas: 22 de casos de uso, 25 de integración y 11 topes de viajes nuevos; las de seguridad se demostraron rompiendo a propósito
+  (RLS apagada, `DELETE` y `UPDATE` dados a `crm_app`, alcance siempre «todo», permiso sin comprobar, versión sin exigir, auditoría
+  sin escribir): cada una hizo fallar su prueba y se restauró. 12 preguntas para el dueño al final de la spec.
+
 ## Siguiente paso
 - Login: 2.ª ronda del revisor, verificador, PR (base `fix/3-nombre-por-empresa`) y aprobación del dueño.
 - En paralelo, tres features desde el login, cada una en su worktree: los cinco tipos de prueba (004), OpenAPI con
