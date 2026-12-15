@@ -45,12 +45,16 @@ ESTADO=$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $TOKEN
 
 # -t contrato (relativo a /zap/wrk) · -f openapi · -O reemplaza el servidor del contrato por el de prueba · -I no falla
 # por avisos (el criterio de medio o alto lo aplica este script con el JSON) · -J y -r reportes.
-# -z: «-silent» no deja que ZAP busque ni instale complementos al arrancar (versión fija, sin red) y las claves
+# -z: «-silent» («Ensures ZAP does not make any unsolicited requests, including check for updates», según
+# `zap.sh -cmd -help` de la imagen 2.17.1) y las claves
 # replacer.full_list(0).* definen una regla del complemento Replacer: la cabecera Authorization de todos los pedidos
 # (matchtype REQ_HEADER; regex=false porque Match String es el nombre de la cabecera).
 # --network host: ZAP ve 127.0.0.1 de esta máquina, donde escucha el servicio.
 CODIGO=0
-docker run --rm --network host -v "$PWD/$SALIDA:/zap/wrk:rw" "$ZAP_IMAGEN" \
+# Con nombre propio y tope de memoria: si este script se corta, la limpieza lo borra y no queda un ZAP huérfano.
+ZAP_NOMBRE="crm-zap-$$"
+trap 'docker rm -f "$ZAP_NOMBRE" >/dev/null 2>&1 || true' EXIT
+docker run --rm --name "$ZAP_NOMBRE" --memory 2g --network host -v "$PWD/$SALIDA:/zap/wrk:rw" "$ZAP_IMAGEN" \
   zap-api-scan.py -t openapi.json -f openapi -O "$BASE" -I -r informe.html -J informe.json \
   -z "-silent -config replacer.full_list(0).description=autorizacion -config replacer.full_list(0).enabled=true -config replacer.full_list(0).matchtype=REQ_HEADER -config replacer.full_list(0).matchstr=Authorization -config replacer.full_list(0).regex=false -config 'replacer.full_list(0).replacement=Bearer $TOKEN'" \
   >"$SALIDA/zap.log" 2>&1 || CODIGO=$?
