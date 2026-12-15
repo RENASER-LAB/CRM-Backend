@@ -16,6 +16,8 @@ CALLBACK = "http://localhost:3000/auth/callback"
 CLAVE = "solo-pruebas"
 OTP_PRUEBA = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"  # el segundo factor de las cuentas de prueba del realm (RFC 4226, apéndice D)
 fallas = 0
+PAGINAS = []  # el HTML de cada página que recorre el script (para revisar el tuteo al final)
+CORREOS = []  # y el asunto y el texto de cada correo que lee en Mailpit
 
 
 def comprobar(descripcion, condicion, detalle=""):
@@ -79,6 +81,7 @@ class Navegador:
             try:
                 r = self.opener.open(urllib.request.Request(url, data=cuerpo), timeout=30)
                 self.codigo, self.pagina, self.url = r.status, r.read().decode("utf-8", "replace"), url
+                PAGINAS.append(self.pagina)
                 return self.pagina
             except urllib.error.HTTPError as e:
                 destino = e.headers.get("Location")
@@ -89,6 +92,7 @@ class Navegador:
                         return ""
                     continue
                 self.codigo, self.pagina, self.url = e.code, e.read().decode("utf-8", "replace"), url
+                PAGINAS.append(self.pagina)
                 return self.pagina
         raise RuntimeError("demasiadas redirecciones")
 
@@ -137,7 +141,9 @@ def correo_para(destino, desde=0):
     for _ in range(40):
         lista = json.load(urllib.request.urlopen(f"{BUZON}/api/v1/search?query=" + urllib.parse.quote(f"to:{destino}")))
         if lista["messages_count"] > desde:
-            return json.load(urllib.request.urlopen(f"{BUZON}/api/v1/message/{lista['messages'][0]['ID']}"))
+            mensaje = json.load(urllib.request.urlopen(f"{BUZON}/api/v1/message/{lista['messages'][0]['ID']}"))
+            CORREOS.append(mensaje["Subject"] + "\n" + mensaje["Text"] + "\n" + mensaje["HTML"])
+            return mensaje
         time.sleep(0.5)
     return None
 
@@ -162,7 +168,7 @@ def pedir_otp(n):
     """Deja el navegador en el formulario del código de la app: tras recuperar la contraseña, Keycloak ofrece primero
     los códigos de respaldo (su credencial es más vieja) y hay que cambiar de método."""
     if n.formulario("kc-otp-login-form") is None:
-        elegir_metodo(n, "Aplicación de autenticador")
+        elegir_metodo(n, "App autenticadora")
 
 
 def abrir_recuperacion(destino):
@@ -213,7 +219,7 @@ comprobar("el botón lleva a Google con el id de cliente de las variables (sin i
           destino.startswith("https://accounts.google.com/") and "client_id=id-de-mentira.apps.googleusercontent.com" in destino, destino[:120])
 
 print("Tema: placeholder, subtítulo y errores anunciados (spec 011-R6)")
-comprobar("el campo del correo trae su placeholder", 'placeholder="tu.nombre@renaser.pe"' in sin)
+comprobar("el campo del correo trae su placeholder", 'placeholder="Tu correo"' in sin)
 comprobar("el subtítulo sin Google dice «Entra con tu correo de la empresa»", "Entra con tu correo de la empresa" in sin and "Entra con Google" not in sin)
 comprobar("el subtítulo con Google dice «Entra con Google o con tu correo de la empresa»", "Entra con Google o con tu correo de la empresa" in login_google)
 mala = ingresar_con_clave("nadie@renaser.pe", "mala")
@@ -241,7 +247,7 @@ n.enviar("kc-otp-login-form", otp=totp(secreto, +1))  # la ventana siguiente: la
 comprobar("con el código de la app entra", n.entregó_código(), n.url[:100])
 
 n = ingresar_con_clave(correo)
-elegir_metodo(n, "Código de autenticación de recuperación")
+elegir_metodo(n, "Código de respaldo")
 comprobar("pide un código de respaldo", n.formulario("kc-recovery-code-login-form") is not None, n.pagina[:200])
 n.enviar("kc-recovery-code-login-form", recoveryCodeInput=codigos[0])
 comprobar("con el código de respaldo #1 entra", n.entregó_código(), n.url[:100])
@@ -302,6 +308,7 @@ def pedir_token(cliente, usuario, clave, otp=None, realm=REALM):
         return json.load(urllib.request.urlopen(urllib.request.Request(realm + "/protocol/openid-connect/token", urllib.parse.urlencode(datos).encode())))
     except urllib.error.HTTPError as e:
         cuerpo = e.read()
+        PAGINAS.append(cuerpo.decode("utf-8", "replace"))  # la página «Acceso denegado» también se revisa en el tuteo
         try:
             return json.loads(cuerpo)
         except ValueError:
@@ -335,6 +342,7 @@ comprobar("control: una cuenta con contraseña y OTP buenos, sin malos intentos,
 fuerza = [pedir_token("crm-pruebas", atacada, CLAVE, "000000").get("error") for _ in range(6)]
 comprobar("la fuerza bruta bloquea la cuenta tras varios intentos malos: ni la contraseña y el OTP buenos entran", all(fuerza) and "access_token" not in pedir_token("crm-pruebas", atacada, CLAVE, totp(secreto_bruta, 0)))
 _, bloqueo = admin("GET", "/attack-detection/brute-force/users/" + admin("GET", "/users?exact=true&username=" + urllib.parse.quote(atacada))[1][0]["id"])
+ingresar_con_clave(atacada)  # la pantalla de una cuenta bloqueada también se revisa en el tuteo
 comprobar("y la API de administración la ve bloqueada", bloqueo is not None and bloqueo.get("disabled") is True, str(bloqueo))
 
 print("Primer ingreso con un proveedor externo, sin enlazar solo (spec 011-R1)")
@@ -392,5 +400,16 @@ while n.formulario("kc-recovery-codes-settings-form") is not None:
 comprobar("y solo entonces entra, y la cuenta queda con su OTP", n.entregó_código() and tokens_otp(sin_otp4) == ["E2E enlace"], n.url[:100])
 n = por_proveedor("nuevo")
 comprobar("una cuenta externa sin cuenta local también entra sin OTP de Keycloak (no recibe datos: el backend no la enlaza a ninguna persona)", n.entregó_código(), n.url[:100])
+
+print("Tuteo en español de Perú (spec 011-R6)")
+todo = "\n".join(PAGINAS)
+for texto in ("Configura tu app autenticadora", "Debes configurar tu app autenticadora para activar tu cuenta.", "código QR", "Escribe el código de un solo uso que te muestra la app",
+              "Tus códigos de respaldo", "Prueba de otra manera", "Elige cómo ingresar", "¿Olvidaste tu contraseña?", "Ya existe una cuenta con", "Ingresa para vincular tu cuenta con"):
+    comprobar(f"las pantallas dicen «{texto}»", texto in todo)
+comprobar("ninguna pantalla dice «código de barras» ni «aplicación de identificación móvil»", "código de barras" not in todo and "identificación móvil" not in todo)
+comprobar("el correo de recuperar contraseña está en tuteo («Restablece tu contraseña», «Si fuiste tú»)", any("Restablece tu contraseña" in c and "Si fuiste tú" in c for c in CORREOS))
+PROHIBIDO = re.compile(r"\busted\b|\bsu (cuenta|contraseña|correo)\b|\bintroduzca\b|\bhaga (clic|click)\b|\bpruebe\b|\bingrese\b|\btiene que\b", re.I)
+mal = sorted({m.group(0).lower() for texto in PAGINAS + CORREOS for m in PROHIBIDO.finditer(texto)})
+comprobar(f"ninguna de las {len(PAGINAS)} páginas ni de los {len(CORREOS)} correos recorridos usa «usted» («su cuenta», «Introduzca», «haga clic», «Pruebe»...)", not mal, str(mal))
 
 sys.exit(fallas)
