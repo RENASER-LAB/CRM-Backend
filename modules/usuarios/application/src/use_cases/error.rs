@@ -1,0 +1,27 @@
+//! El error que comparten los dos lados.
+
+use kernel::ErrorAlmacen;
+use usuarios_domain::ErrorDato;
+
+/// Por qué falló un caso de uso de usuarios.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ErrorUsuarios {
+    #[error(transparent)]
+    DatoInvalido(#[from] ErrorDato),
+    #[error("la empresa no existe")]
+    EmpresaNoExiste,
+    #[error("la empresa está suspendida")]
+    EmpresaSuspendida,
+    #[error("la persona no está en la empresa")]
+    NoExiste,
+    #[error("la persona ya está en la empresa")]
+    YaEsMiembro,
+    #[error("el rol no existe en la empresa")]
+    RolNoExiste,
+    #[error("la membresía cambió desde que se leyó")]
+    ConflictoVersion,
+    #[error("el actor no tiene permiso")]
+    SinPermiso,
+    #[error(transparent)]
+    Almacen(#[from] ErrorAlmacen),
+}

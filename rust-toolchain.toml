@@ -1,0 +1,5 @@
+# Versión de Rust del proyecto: la misma en la máquina del dueño y en el CI.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

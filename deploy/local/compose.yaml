@@ -1,6 +1,6 @@
-# Entorno local: PostgreSQL 18, Keycloak (proveedor de login OIDC) y Mailpit (atrapa los correos de Keycloak). Solo
-# escucha en esta máquina y en puertos propios para no chocar con los otros proyectos (5433, 5434, 8080 y 4200 ya
-# están ocupados). Mailpit: buzón y API en http://127.0.0.1:18470.
+# Entorno local: PostgreSQL 18, Keycloak (proveedor de login OIDC) y Mailpit (servidor de correo de mentira: atrapa
+# los correos de Keycloak y los del CRM). Solo escucha en esta máquina y en puertos propios para no chocar con los otros
+# proyectos (5433, 5434, 8080 y 4200 ya están ocupados). Mailpit: buzón y API en http://127.0.0.1:18470.
 #
 #   docker compose -f deploy/local/compose.yaml up -d
 #
@@ -53,10 +53,14 @@ services:
       - ./keycloak/themes/crm:/opt/keycloak/themes/crm:ro
     mem_limit: 1g
 
+  # Mailpit recibe el correo de desarrollo (el de Keycloak y el del CRM) y lo muestra en su página y su API; no manda nada
+  # afuera. SMTP sin TLS, solo en esta máquina: es el modo «local» del CRM (CRM_SMTP_MODO=local, host 127.0.0.1, puerto
+  # 11025); Keycloak lo alcanza dentro de la red de compose en mailpit:1025. La página y la API: http://127.0.0.1:18470
+  # (por ejemplo, /api/v1/messages).
   mailpit:
     image: axllent/mailpit:v1.35.1
-    # SMTP en 1025 solo dentro de la red de compose; el buzón y su API, en 127.0.0.1:18470.
     ports:
+      - "127.0.0.1:11025:1025"
       - "127.0.0.1:18470:8025"
     mem_limit: 128m
 

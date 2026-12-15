@@ -60,6 +60,19 @@ Corto a propósito: lo viejo se borra (queda en git).
   arreglados en 4 commits).
 - Pendiente antes de desplegar: TLS hacia Keycloak (hoy http en local; no hay crate de TLS aprobado).
 
+## Estado verificado — 2026-12-15 (notificaciones, rama `feature/notificaciones`, sobre `feature/cqrs-ligero`)
+- Spec 010 (`specs/010-notificaciones/`): módulo `notificaciones` de cinco crates. Cola persistente en
+  `notificaciones.envios` (idempotente por clave, seguridad por fila, `crm_app` sin `DELETE`), trabajador de Tokio
+  supervisado (`SKIP LOCKED`, arriendo, reintentos con espera creciente y tope) y envío por SMTP con `lettre` 0.11.26 y
+  rustls. Modo `local` (Mailpit, sin TLS) solo con loopback; `tls-implicito` y `starttls` con TLS obligatorio y sin
+  retroceso. Primer caso real: al agregar a una persona a una empresa se le avisa por correo, una sola vez.
+- Variables nuevas, obligatorias: `CRM_SMTP_MODO`, `CRM_SMTP_HOST` y `CRM_SMTP_REMITENTE` (y `CRM_SMTP_PUERTO`,
+  `CRM_SMTP_USUARIO` y `CRM_SMTP_CLAVE` según el modo). Mailpit en `deploy/local/compose.yaml`.
+- `scripts/verificar.sh` en 0 (243 pruebas, rama rebasada sobre `feature/cqrs-ligero` en `e1d8c65`, más las 5 repeticiones de las de concurrencia) y `scripts/e2e.sh` en 0 (43
+  comprobaciones, entre ellas el correo recibido en Mailpit). El revisor dio «falla» en la 1.ª ronda (el arriendo no cubría
+  el lote, más seis menores); la ronda de arreglos está hecha y falta la 2.ª ronda del revisor y el verificador.
+- Decisiones por confirmar con el dueño al final de la spec (la más importante: el aviso se encola en su propia transacción).
+
 ## Siguiente paso
 - Login: 2.ª ronda del revisor, verificador, PR (base `fix/3-nombre-por-empresa`) y aprobación del dueño.
 - En paralelo, tres features desde el login, cada una en su worktree: los cinco tipos de prueba (004), OpenAPI con
