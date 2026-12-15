@@ -1,0 +1,29 @@
+# Spec 008 · Conexión del frontend (CORS y cliente de Keycloak)
+
+**Estado:** implementada · **Fecha:** 2026-12-15 · **Rama:** `feature/conexion-frontend`
+
+## Qué y por qué
+El frontend (`../crm-prototipo`, Next.js) deja sus datos de prueba y llama a esta API desde el navegador. Decidido por
+el dueño (en la sesión del frontend): `oidc-client-ts`, cliente público con Authorization Code + PKCE, origen
+`http://localhost:3000`, y login en la página de Keycloak con el diseño del CRM (tema del realm: pendiente, aparte).
+Elegido aquí: CORS en el backend (no proxy de Next), porque con `oidc-client-ts` el token vive en el navegador y este
+llama directo a la API.
+
+## Requisitos
+1. **[008-R1]** El preflight `OPTIONS` desde un origen de `CRM_ORIGENES_CORS` se responde con permiso, antes de exigir
+   sesión; los métodos son GET, POST y PATCH y las cabeceras `authorization` y `content-type`.
+2. **[008-R2]** Un origen que no está en la lista no recibe permiso; sin la variable, ninguno (se niega por defecto).
+3. **[008-R3]** El navegador puede leer `Location` y `x-request-id`.
+4. **[008-R4]** `CRM_ORIGENES_CORS` rechaza `*`, comodines, barras finales y lo que no sea `http(s)://` al arrancar.
+5. **[008-R5]** El realm tiene el cliente público `crm-frontend`: solo flujo de código con PKCE S256 obligatorio,
+   redirect `http://localhost:3000/auth/callback`, sin password grant y con el mapper de audiencia a `crm-backend`.
+
+## Terminado
+`scripts/verificar.sh` en 0 (`platform/tests/cors.rs` y la configuración) y `scripts/e2e.sh` en 0 (preflight real del
+frontend y de un origen ajeno). 008-R5 probado contra Keycloak 26.8.2 real: con PKCE responde 200, sin PKCE lo
+rechaza, un redirect ajeno da 400 y el password grant da `unauthorized_client`.
+
+## Referencias
+- tower-http 0.7.1, `cors` (feature sin dependencias: `cors = []`): `~/.cargo/registry/src/.../tower-http-0.7.1/src/cors/`.
+- Atributos del cliente (`pkce.code.challenge.method`, `post.logout.redirect.uris`) leídos del cliente
+  `security-admin-console` de Keycloak 26.8.2 por su API de administración.
