@@ -1055,7 +1055,7 @@
     },
     {
       "alias": "first broker login crm Verify Existing Account by Re-authentication",
-      "description": "Reauthentication of existing account",
+      "description": "Reauthentication of existing account (crm: sin OTP, tambien se exige configurarlo; spec 011)",
       "providerId": "basic-flow",
       "topLevel": false,
       "builtIn": false,
@@ -1074,6 +1074,14 @@
           "priority": 20,
           "autheticatorFlow": true,
           "flowAlias": "first broker login crm First broker login - Conditional 2FA",
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 30,
+          "autheticatorFlow": true,
+          "flowAlias": "first broker login crm Exigir OTP si no tiene",
           "userSetupAllowed": false
         }
       ]
@@ -1345,6 +1353,32 @@
           "requirement": "REQUIRED"
         }
       ]
+    },
+    {
+      "alias": "first broker login crm Exigir OTP si no tiene",
+      "description": "crm: si el 2FA de la re-autenticacion no se ejecuto (la cuenta no tiene OTP), el OTP Form obligatorio agrega «Configure OTP»: enlazar un proveedor externo no da entrada sin segundo factor. Spec 011.",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticatorFlow": false,
+          "priority": 10,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false,
+          "authenticator": "conditional-sub-flow-executed",
+          "requirement": "REQUIRED",
+          "authenticatorConfig": "first broker login crm 2FA no ejecutado"
+        },
+        {
+          "authenticatorFlow": false,
+          "priority": 20,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false,
+          "authenticator": "auth-otp-form",
+          "requirement": "REQUIRED"
+        }
+      ]
     }
   ],
   "authenticatorConfig": [
@@ -1420,6 +1454,13 @@
       "alias": "direct grant crm 2FA no ejecutado",
       "config": {
         "flow_to_check": "direct grant crm OTP",
+        "check_result": "not-executed"
+      }
+    },
+    {
+      "alias": "first broker login crm 2FA no ejecutado",
+      "config": {
+        "flow_to_check": "first broker login crm First broker login - Conditional 2FA",
         "check_result": "not-executed"
       }
     }

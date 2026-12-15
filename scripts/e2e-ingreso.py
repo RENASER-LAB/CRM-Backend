@@ -315,20 +315,42 @@ comprobar("el password grant NO da token a una cuenta sin OTP aunque la contrase
 comprobar("ni con un código OTP inventado", "access_token" not in pedir_token("crm-pruebas", sin_otp2, CLAVE, "123456"))
 comprobar("el password grant con cuenta de prueba, contraseña y OTP sí da token", "access_token" in pedir_token("crm-pruebas", "plataforma", CLAVE, totp(OTP_PRUEBA, +1)))
 comprobar("admin-cli no tiene password grant en el realm «crm»", pedir_token("admin-cli", "plataforma", CLAVE, totp(OTP_PRUEBA, -1)).get("error") == "unauthorized_client")
-fuerza = [pedir_token("crm-pruebas", sin_otp2, "mala-" + str(i)).get("error") for i in range(6)]
-comprobar("la fuerza bruta bloquea la cuenta tras varios intentos malos: ni la contraseña buena entra", "access_token" not in pedir_token("crm-pruebas", sin_otp2, CLAVE, "123456") and all(fuerza))
-_, bloqueo = admin("GET", "/attack-detection/brute-force/users/" + admin("GET", "/users?exact=true&username=" + urllib.parse.quote(sin_otp2))[1][0]["id"])
-comprobar("y la API de administración lo ve bloqueado", bloqueo is not None and bloqueo.get("disabled") is True, str(bloqueo))
+
+
+def cuenta_con_otp(secreto_b32):
+    """Crea por la API de administración una cuenta con contraseña y un OTP de secreto conocido (mismo formato que el import del realm)."""
+    c = f"bruta-{secrets.token_hex(3)}@renaser.pe"
+    estado, _ = admin("POST", "/users", {"username": c, "email": c, "emailVerified": True, "enabled": True, "firstName": "Bruta", "lastName": "Fuerza",
+        "credentials": [{"type": "password", "value": CLAVE, "temporary": False},
+                        {"type": "otp", "userLabel": "E2E", "secretData": json.dumps({"value": secreto_b32}),
+                         "credentialData": json.dumps({"subType": "totp", "digits": 6, "counter": 0, "period": 30, "algorithm": "HmacSHA1", "secretEncoding": "BASE32"})}]})
+    assert estado == 201, estado
+    return c
+
+
+# La cuenta tiene contraseña buena Y OTP bueno: lo único que puede frenarla es la fuerza bruta (control: otra igual, sin malos intentos, entra).
+secreto_bruta = base64.b32encode(secrets.token_bytes(20)).decode()
+control, atacada = cuenta_con_otp(secreto_bruta), cuenta_con_otp(secreto_bruta)
+comprobar("control: una cuenta con contraseña y OTP buenos, sin malos intentos, obtiene token", "access_token" in pedir_token("crm-pruebas", control, CLAVE, totp(secreto_bruta, 0)))
+fuerza = [pedir_token("crm-pruebas", atacada, CLAVE, "000000").get("error") for _ in range(6)]
+comprobar("la fuerza bruta bloquea la cuenta tras varios intentos malos: ni la contraseña y el OTP buenos entran", all(fuerza) and "access_token" not in pedir_token("crm-pruebas", atacada, CLAVE, totp(secreto_bruta, 0)))
+_, bloqueo = admin("GET", "/attack-detection/brute-force/users/" + admin("GET", "/users?exact=true&username=" + urllib.parse.quote(atacada))[1][0]["id"])
+comprobar("y la API de administración la ve bloqueada", bloqueo is not None and bloqueo.get("disabled") is True, str(bloqueo))
 
 print("Primer ingreso con un proveedor externo, sin enlazar solo (spec 011-R1)")
 # La cuenta externa tiene el correo de «juan» (cuenta de prueba que ya existe, con OTP). Google real no se puede usar en pruebas:
 # se arma un proveedor OIDC falso (otro realm del mismo Keycloak) y se lo cuelga
 # del flujo de primer ingreso del realm «crm», el mismo que usa Google. El container habla con Keycloak por localhost:8080.
+sin_otp4 = f"sinotp4-{secrets.token_hex(3)}@renaser.pe"  # cuenta con contraseña y SIN OTP, con el correo de una cuenta externa
+admin("POST", "/users", {"username": sin_otp4, "email": sin_otp4, "emailVerified": True, "enabled": True, "firstName": "Sin", "lastName": "Otp",
+                         "credentials": [{"type": "password", "value": CLAVE, "temporary": False}]})
 ext = "http://localhost:8080/realms/idpfalso/protocol/openid-connect"
 admin("POST", "", {"realm": "idpfalso", "enabled": True,
       "clients": [{"clientId": "crm-kc", "enabled": True, "publicClient": False, "secret": "secreto-falso", "standardFlowEnabled": True,
                    "redirectUris": [f"{REALM}/broker/falso/endpoint"]}],
       "users": [{"username": "externa", "email": "juan@renaser.pe", "emailVerified": True, "enabled": True, "firstName": "Ana", "lastName": "Externa",
+                 "credentials": [{"type": "password", "value": "x", "temporary": False}]},
+                {"username": "externasin", "email": sin_otp4, "emailVerified": True, "enabled": True, "firstName": "Ana", "lastName": "Sin",
                  "credentials": [{"type": "password", "value": "x", "temporary": False}]},
                 {"username": "nuevo", "email": f"nuevo-{secrets.token_hex(3)}@externo.pe", "emailVerified": True, "enabled": True, "firstName": "Nuevo", "lastName": "Externo",
                  "credentials": [{"type": "password", "value": "x", "temporary": False}]}]}, realm="")
@@ -358,6 +380,16 @@ n.enviar("kc-otp-login-form", otp=totp(OTP_PRUEBA, +1))  # +1: el +0 lo usa el E
 comprobar("con todo eso queda vinculada y entra", n.entregó_código(), n.url[:100])
 n = por_proveedor("externa")
 comprobar("la vez siguiente entra directo con el proveedor, sin pedir el OTP de Keycloak (basta el segundo factor del proveedor)", n.entregó_código(), n.url[:100])
+n = por_proveedor("externasin")
+n.enviar("kc-register-form", submitAction="linkAccount")
+n.enviar("kc-form-login", username=sin_otp4, password=CLAVE)
+comprobar("enlazar un proveedor a una cuenta con contraseña y SIN OTP obliga a configurar el OTP antes de entregar el código",
+          n.formulario("kc-totp-settings-form") is not None and not n.entregó_código(), n.url[:100])
+secreto4 = secreto_de(n)
+n.enviar("kc-totp-settings-form", totp=totp(secreto4), userLabel="E2E enlace")
+while n.formulario("kc-recovery-codes-settings-form") is not None:
+    n.enviar("kc-recovery-codes-settings-form")
+comprobar("y solo entonces entra, y la cuenta queda con su OTP", n.entregó_código() and tokens_otp(sin_otp4) == ["E2E enlace"], n.url[:100])
 n = por_proveedor("nuevo")
 comprobar("una cuenta externa sin cuenta local también entra sin OTP de Keycloak (no recibe datos: el backend no la enlaza a ninguna persona)", n.entregó_código(), n.url[:100])
 
