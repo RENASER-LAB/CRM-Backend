@@ -1344,6 +1344,129 @@ async fn la_base_tambien_exige_telefono_e164_correo_en_minusculas_y_un_principal
     }
 }
 
+#[tokio::test]
+async fn las_cuatro_tablas_tienen_la_seguridad_por_fila_activa_forzada_y_con_su_politica() {
+    // Aceptación: 015-A12
+    let Some((_, pool)) = app().await else { return };
+    for tabla in TABLAS {
+        let (activa, forzada): (bool, bool) = sqlx::query_as(
+            "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = $1::regclass",
+        )
+        .bind(tabla)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((activa, forzada), (true, true), "{tabla}");
+        let nombre = tabla.trim_start_matches("contactos.");
+        let politicas: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_policies WHERE schemaname = 'contactos' AND tablename = $1
+               AND policyname = 'por_empresa' AND qual LIKE '%app.empresa_id%' AND with_check LIKE '%app.empresa_id%'",
+        )
+        .bind(nombre)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(politicas, 1, "{tabla} necesita su política por_empresa");
+    }
+    // La app no es superusuario ni se salta la seguridad por fila: si lo fuera, nada de lo anterior la protegería.
+    let (super_, salta): (bool, bool) =
+        sqlx::query_as("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!((super_, salta), (false, false));
+}
+
+#[tokio::test]
+async fn si_la_fila_de_auditoria_falla_el_cambio_no_se_guarda() {
+    // Aceptación: 015-A20 y 015-R12
+    use contactos_application::{ComandosContactos, CrearContacto, EditarContacto, RegistrarConsentimiento};
+    use kernel::{Actor, Version};
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let (comandos, _) = servicios(&pool);
+    let empresa = EmpresaId::desde(uuid(&e.empresa));
+    let admin = Actor {
+        usuario: None,
+        admin_plataforma: true,
+        membresias: vec![],
+    };
+    let existente = crear(&app, &e.admin, &e.empresa, json!({"telefono": telefono(1)})).await;
+    let existente = ContactoId::desde(uuid(existente["id"].as_str().unwrap()));
+    // La fila de auditoría no admite un id de pedido de más de 100 caracteres (la tabla lo exige): con uno así, la fila
+    // falla en cada cambio y, como va en la misma transacción, el cambio también.
+    let largo = "x".repeat(101);
+    let falla = plataforma::auditoria::con_id_de_pedido(largo, async {
+        let crear = comandos
+            .crear(
+                &admin,
+                empresa,
+                CrearContacto {
+                    telefono: Some("+51911111111".into()),
+                    ..CrearContacto::default()
+                },
+            )
+            .await;
+        let editar = comandos
+            .editar(
+                &admin,
+                empresa,
+                existente,
+                EditarContacto {
+                    version: Version(1),
+                    nombre: Some(Some("Nombre Nuevo".into())),
+                    tipo_documento: None,
+                    numero_documento: None,
+                },
+            )
+            .await;
+        let consentir = comandos
+            .registrar_consentimiento(
+                &admin,
+                empresa,
+                existente,
+                RegistrarConsentimiento {
+                    finalidad: "promociones".into(),
+                    canal: "email".into(),
+                    otorgado: true,
+                    fuente: "x".into(),
+                },
+            )
+            .await;
+        let publica = comandos
+            .buscar_o_crear_por_telefono(empresa, "+51922222222")
+            .await;
+        (
+            crear.is_err(),
+            editar.is_err(),
+            consentir.is_err(),
+            publica.is_err(),
+        )
+    })
+    .await;
+    assert_eq!(
+        falla,
+        (true, true, true, true),
+        "si la fila falla, el cambio falla"
+    );
+    // Nada se guardó: un solo contacto, sin nombre, en la versión 1, sin consentimientos ni filas de auditoría de más.
+    assert_eq!(contar(&pool, &e.empresa, "contactos.contactos").await, 1);
+    assert_eq!(contar(&pool, &e.empresa, "contactos.consentimientos").await, 0);
+    assert_eq!(auditoria(&pool, &e.empresa).await.len(), 1);
+    let (_, v, _) = pedir_como(
+        &app,
+        Some(&e.admin),
+        Method::GET,
+        &ruta_de(&e.empresa, &existente.to_string()),
+        None,
+    )
+    .await;
+    assert_eq!(
+        (v["version"].clone(), v["nombre"].clone()),
+        (json!(1), Value::Null)
+    );
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // La API pública.
 
