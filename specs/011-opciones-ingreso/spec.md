@@ -39,16 +39,24 @@ no es el de una persona del CRM.
    «Pruebe de otra manera» con los códigos de respaldo. Una cuenta nueva con solo la contraseña no recibe el código de
    autorización. La acción «Configure OTP» tiene «agregar códigos de respaldo» activo.
 4. **[011-R3]** `registrationAllowed: false`: la página de login no ofrece registrarse y la página de registro no se muestra.
-5. **[011-R4]** `resetPasswordAllowed: true` con SMTP leído de `${CRM_SMTP_HOST}`, `${CRM_SMTP_PUERTO}`, `${CRM_SMTP_DE}`,
-   `${CRM_SMTP_SSL:true}`, `${CRM_SMTP_STARTTLS}`, `${CRM_SMTP_AUTH:true}`, `${CRM_SMTP_USUARIO}` y `${CRM_SMTP_CLAVE}`
+5. **[011-R4]** `resetPasswordAllowed: true` con SMTP leído de `${CRM_SMTP_HOST}`, `${CRM_SMTP_PUERTO:587}`, `${CRM_SMTP_DE}`,
+   `${CRM_SMTP_SSL:false}`, `${CRM_SMTP_STARTTLS:true}`, `${CRM_SMTP_AUTH:true}`, `${CRM_SMTP_USUARIO}` y `${CRM_SMTP_CLAVE}`
    (siempre con valor por defecto: una variable sin definir y sin valor por defecto queda escrita como `${...}`). Por defecto
-   exige TLS (`ssl=true`); solo el compose y `keycloak-prueba.sh` lo apagan, hacia Mailpit. «¿Olvidaste tu contraseña?» es
-   visible, el correo llega a Mailpit y se lee por su API, el enlace pide un OTP nuevo y la contraseña nueva, y desde ese
-   momento valen la contraseña y el OTP nuevos (el paso «Reset OTP» quita todos los OTP anteriores).
+   exige TLS: STARTTLS en el 587, y Keycloak 26.8.2 pone `mail.smtp.starttls.required` (no baja a texto plano). Para SMTPS en
+   el 465 se define `CRM_SMTP_SSL=true`, `CRM_SMTP_STARTTLS=false` y el puerto. Solo el compose y `keycloak-prueba.sh` lo
+   apagan, hacia Mailpit. «¿Olvidaste tu contraseña?» es visible, el correo llega a Mailpit y se lee por su API y el enlace
+   pide un OTP nuevo y la contraseña nueva. Esto vale también para una cuenta que no tiene OTP: el flujo
+   `reset credentials` suma «Reset - Exigir OTP si no tiene» (OTP Form obligatorio si «Reset - Conditional OTP» no se ejecutó),
+   así el correo no da entrada sin segundo factor. «Reset OTP» usa «Remove all»: tras recuperar queda UN solo OTP, el
+   nuevo (se comprueba por la API de administración). Los códigos de respaldo viejos no se quitan.
 6. **[011-R5]** Las cuentas `plataforma`, `rosa`, `juan` y `sinverificar` llevan una credencial OTP de prueba
-   (`GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ`, el secreto de la prueba del RFC 4226, apéndice D). El password grant del cliente
-   `crm-pruebas` pide ese código en el parámetro `totp`; `scripts/e2e.sh` lo calcula con `python3 -I` y la biblioteca estándar.
-   `sinverificar` sigue con el correo sin verificar.
+   (`GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ`, el secreto de la prueba del RFC 4226, apéndice D). El realm usa el flujo `direct grant crm`:
+   el password grant del cliente `crm-pruebas` pide ese código en el parámetro `totp` y a una cuenta SIN OTP le niega el
+   acceso (401, sin token; con «OTP Form» REQUIRED Keycloak 26.8.2 daba un 500). `admin-cli` no tiene password grant en el
+   realm «crm» (la administración va por el realm master). `crm-pruebas` y las cuentas de prueba son solo para local y el E2E.
+   `scripts/e2e.sh` calcula el código con `python3 -I` y la biblioteca estándar. `sinverificar` sigue con el correo sin verificar.
+   El realm activa la protección contra fuerza bruta (bloqueo temporal tras 5 fallos, espera de 1 min que crece hasta 15 min):
+   el E2E comprueba que una cuenta con malos intentos queda bloqueada aunque después use la contraseña buena.
 7. **[011-R6]** Tema `crm`: (a) en celular el formulario queda arriba, justo bajo el encabezado, y se centra desde 992 px;
    (b) el campo del correo trae `placeholder="tu.nombre@renaser.pe"`; (c) el error de un campo va en `role="alert"`;
    (d) subtítulo bajo el título («Entra con tu correo de la empresa», o «Entra con Google o con tu correo de la empresa»
@@ -69,7 +77,9 @@ no es el de una persona del CRM.
   OTP obligatorio y 12 códigos de respaldo; ingreso con el código de la app, un código malo y un código de respaldo;
   recuperar contraseña con el correo leído de la API de Mailpit; el primer ingreso por un proveedor externo falso (otro
   realm del mismo Keycloak, colgado del flujo `first broker login crm`) pide confirmar y re-autenticarse (contraseña y OTP)
-  antes de enlazar, y una cuenta externa nueva entra sin OTP de Keycloak.
+  antes de enlazar, y una cuenta externa nueva entra sin OTP de Keycloak; una cuenta SIN OTP que recupera su contraseña por
+  correo debe configurar el OTP antes de recibir el código de autorización; tras recuperar queda un solo OTP; el password
+  grant niega a una cuenta sin OTP; `admin-cli` no tiene password grant; la fuerza bruta bloquea una cuenta con malos intentos.
 - Capturas del login y de las pantallas de OTP, claro y oscuro, escritorio y celular, en `target/opciones-ingreso/`
   (Chromium sin cabeza de Playwright).
 
@@ -82,34 +92,55 @@ no es el de una persona del CRM.
 - **Sin verificación por correo para enlazar** (solo re-autenticación): lo pidió el dueño («confirmar y re-autenticarse»).
   El flujo por defecto ofrece el correo como alternativa cuando hay SMTP; aquí se desactivó para que siempre sea la contraseña.
 - **«Reset OTP» = quitar todos** (`action_on_otp_reset_flag: Remove all`). Por defecto es «Remove none» (el OTP viejo seguía
-  valiendo junto al nuevo).
+  valiendo junto al nuevo): la prueba falla con ese valor (se probó).
+- **Fuerza bruta activa** con bloqueo temporal (no permanente): un atacante no puede dejar fuera para siempre a una persona.
+  Valores: 5 fallos, +1 min por vez, máximo 15 min, reinicio a las 12 h.
 - **Placeholder** `tu.nombre@renaser.pe` (el frontend usa `renaser.test`, dominio de su prototipo; el de las cuentas de prueba
   de aquí es `renaser.pe`).
-- **SMTP por defecto con TLS** y credenciales vacías: en producción hay que definir `CRM_SMTP_HOST`, `CRM_SMTP_PUERTO`,
+- **SMTP por defecto con STARTTLS obligatorio** (puerto 587) y credenciales vacías: en producción hay que definir `CRM_SMTP_HOST`,
   `CRM_SMTP_DE`, `CRM_SMTP_USUARIO` y `CRM_SMTP_CLAVE`; sin ellas el envío falla (el host por defecto es `smtp.invalid`).
+  **Ojo:** el realm no puede impedir que alguien ponga `CRM_SMTP_SSL=false` y `CRM_SMTP_STARTTLS=false` a la vez (por ejemplo en el
+  587 sin TLS): las credenciales irían en claro. Solo el compose y `keycloak-prueba.sh` lo hacen, hacia Mailpit.
 - **Plantillas FreeMarker copiadas** en el tema: solo `field.ftl` (placeholder y `role="alert"`) y `login.ftl` (subtítulo), con
   el cambio anotado en su cabecera. La spec 009 decidió no copiar ninguna; estos dos cambios no se pueden hacer con CSS.
-  Al subir de versión de Keycloak hay que recopiarlas.
+  Al subir de versión de Keycloak hay que recopiarlas (ver «Pendientes»).
 
 ## Pendientes del dueño
 - **Subtítulo de la pantalla de ingreso:** texto neutro puesto por el agente («Entra con Google o con tu correo de la
   empresa»); el exacto lo decide el dueño (`loginSubtitle` y `loginSubtitleSocial` en `messages_es.properties`).
 - **Crear el cliente OAuth en Google Cloud** y ponerlo en las variables (`guia-google.md`). Para producción, URL de retorno
   de su dominio con HTTPS.
+- **Quien controla el correo controla la cuenta.** Recuperar la contraseña por correo reemplaza también el OTP (decisión: el
+  correo es el último recurso, como en el flujo estándar de Keycloak). El reinicio **no quita los códigos de respaldo viejos**: si
+  alguien los tenía anotados, siguen valiendo. Alternativas: exigir siempre el segundo factor (quitar «Reset - Conditional OTP»;
+  entonces quien pierde el teléfono solo se recupera con los códigos) o que el administrador reinicie los códigos.
+- **Sesiones abiertas antes de activar el 2FA:** una sesión SSO que ya existía entra sin OTP hasta que caduca (la cookie de
+  sesión se acepta antes del flujo de contraseña). Al activar el 2FA en un realm con uso, cerrar las sesiones desde la
+  consola de Keycloak.
+- **Al subir de versión de Keycloak:** regenerar los flujos copiados del realm (`browser crm`, `first broker login crm`,
+  `direct grant crm`, y los cambios en `reset credentials`: se copiaron de los flujos de 26.8.2) y recopiar las
+  plantillas `field.ftl` y `login.ftl` del tema; la prueba E2E avisa si algo se rompe.
 - **Keycloak en producción:** el realm importado trae `crm-pruebas` (password grant) y las cuentas de prueba: es solo para
-  local. Además, ese cliente entrega token con solo contraseña a una cuenta que aún no tiene OTP (el flujo de password grant
-  no lo exige); no hay que desplegarlo.
+  local, y no hay que desplegarlo con ellos.
+
+## Nota de la ronda de arreglos
+- Dejar «Reset OTP» como REQUIRED sin la condición (arreglo propuesto por el revisor) **no sirve**: para una cuenta sin OTP Keycloak
+  responde «se requiere configuración de credencial» y la persona no puede ni recuperar la contraseña. Lo que funciona es el
+  patrón de la documentación (ejemplo 3 de `conditions.adoc`): un subflujo condicional «sub-flow executed / not-executed» con
+  el «OTP Form» obligatorio, que sí agrega «Configure OTP».
+- `ResetOTP` (26.8.2, `services/.../authenticators/resetcred/ResetOTP.java`): `authenticate` siempre agrega `CONFIGURE_TOTP`; con
+  «Remove all» borra los OTP guardados. `ValidateOTP` del direct grant (`.../directgrant/ValidateOTP.java`): usa siempre la
+  credencial OTP por defecto y, con el paso obligatorio y sin OTP, lanza `AuthenticationFlowException` (500).
 
 ## Observaciones (no cambian lo anterior)
 - Las cuentas que entran por Google quedan como usuarios de Keycloak aunque no sean personas del CRM; el backend no les da
   acceso, pero se acumulan. Limpiarlas o limitar el dominio es decisión del dueño.
-- Quien recupera su contraseña por correo reemplaza también su OTP (quien controla el correo controla la cuenta). Es el
-  comportamiento estándar de Keycloak con «Remove all»; alternativa: quitar el paso «Reset - Conditional OTP» y exigir
-  siempre el segundo factor, pero entonces quien pierde el teléfono solo se recupera con los códigos de respaldo.
 - Tras recuperar la contraseña, Keycloak ofrece primero los códigos de respaldo (su credencial es más vieja que el OTP nuevo)
   y hay que usar «Pruebe de otra manera».
 - La página del OTP (`login-config-totp.ftl`) tiene sus propios errores con `aria-live="polite"` y los avisos de página
   (`template.ftl`) no llevan `role`: no se copiaron más plantillas.
+- El password grant de una cuenta sin OTP responde 401 con una página HTML («Acceso denegado»), no un JSON de OAuth: es el
+  comportamiento de «Deny Access» en 26.8.2 y solo afecta al cliente de pruebas.
 - No probado: Google real (sin cuenta de Google Cloud, no se puede), TLS real contra un SMTP real, y escanear el QR con una
   app autenticadora real (la prueba calcula el código del secreto que muestra la misma página).
 

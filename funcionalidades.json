@@ -19,6 +19,12 @@
       "descripcion": "Login con Keycloak: cada ruta /v1 exige sesión validada por introspección; la cuenta se enlaza a la persona por correo verificado (una persona, una cuenta); permisos por rol: admin-plataforma maneja todo, el Administrador de una empresa maneja a sus personas, los demás solo ven; empresa ajena 404; Keycloak caído 503; cada negación queda en las trazas sin el token",
       "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso, integración HTTP con Keycloak de mentira y PostgreSQL 18) y scripts/e2e.sh en 0 con Keycloak 26.8.2 real",
       "estado": "pasa"
+    },
+    {
+      "id": "F11",
+      "descripcion": "Opciones de ingreso del realm «crm» de Keycloak: Continuar con Google (cualquier cuenta, por variables de entorno, sin enlazar solo a una cuenta existente), segundo factor obligatorio con OTP y códigos de respaldo a toda cuenta con contraseña (también al recuperarla por correo), sin registro abierto, recuperar contraseña por SMTP con TLS (Mailpit en local), fuerza bruta activa y tema con el diseño del CRM",
+      "prueba": "scripts/verificar.sh en 0 y scripts/e2e.sh en 0 (sección «Opciones de ingreso», scripts/e2e-ingreso.py, contra Keycloak 26.8.2 y Mailpit reales)",
+      "estado": "pendiente"
     }
   ]
 }
