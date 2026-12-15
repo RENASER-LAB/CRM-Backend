@@ -4,7 +4,7 @@
 
 **Creada**: 2026-12-15
 
-**Estado**: En implementación
+**Estado**: Implementada; decisiones por confirmar al final
 
 **Decisión del dueño (2026-12-15)**: CQRS **ligero**. La misma base PostgreSQL y la misma seguridad por fila; cada módulo
 separa lo que **cambia** datos de lo que solo los **lee**. Sin modelos de lectura aparte: no hay proyecciones ni eventos

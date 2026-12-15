@@ -25,6 +25,12 @@
       "descripcion": "Menos viajes a PostgreSQL por pedido: cada ruta de /v1 hace entre 3 y 9 (antes entre 3 y 19), con un tope por ruta que falla si alguien agrega una consulta",
       "prueba": "scripts/verificar.sh en 0 (apps/api/tests/sentencias.rs) y scripts/e2e.sh en 0",
       "estado": "pendiente"
+    },
+    {
+      "id": "F07",
+      "descripcion": "CQRS ligero en empresas y usuarios: comandos por el dominio y puertos de escritura; consultas por puertos de lectura que devuelven vistas; mismas rutas y respuestas, mismos topes de viajes, y una prueba de arquitectura que falla si una consulta escribe",
+      "prueba": "scripts/verificar.sh en 0 (incluye architecture-tests/tests/consultas.rs y apps/api/tests/sentencias.rs sin subir topes) y scripts/e2e.sh en 0",
+      "estado": "pendiente"
     }
   ]
 }
