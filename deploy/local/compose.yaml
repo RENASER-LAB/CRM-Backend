@@ -1,5 +1,6 @@
-# Entorno local: PostgreSQL 18 y Keycloak (proveedor de login OIDC). Solo escucha en esta máquina y en puertos propios
-# para no chocar con los otros proyectos (5433, 5434, 8080 y 4200 ya están ocupados).
+# Entorno local: PostgreSQL 18, Keycloak (proveedor de login OIDC) y Mailpit (atrapa los correos de Keycloak). Solo
+# escucha en esta máquina y en puertos propios para no chocar con los otros proyectos (5433, 5434, 8080 y 4200 ya
+# están ocupados). Mailpit: buzón y API en http://127.0.0.1:18470.
 #
 #   docker compose -f deploy/local/compose.yaml up -d
 #
@@ -24,11 +25,24 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
     # Importa el realm «crm» de ./keycloak al arrancar (si ya existe, lo deja como está). Cuentas de prueba:
-    # plataforma, rosa, juan y sinverificar, todas con la clave «solo-pruebas».
+    # plataforma, rosa, juan y sinverificar, todas con la clave «solo-pruebas» y el segundo factor de prueba
+    # GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ (se carga en una app autenticadora; ver specs/011-opciones-ingreso/).
     command: start-dev --import-realm
     environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: solo-desarrollo
+      - KC_BOOTSTRAP_ADMIN_USERNAME=admin
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=solo-desarrollo
+      # Correo de «¿Olvidaste tu contraseña?»: en local, a Mailpit y sin TLS. Sin estas cuatro líneas el realm exige TLS.
+      - CRM_SMTP_HOST=mailpit
+      - CRM_SMTP_PUERTO=1025
+      - CRM_SMTP_SSL=false
+      - CRM_SMTP_AUTH=false
+      # «Continuar con Google»: solo aparece si CRM_GOOGLE_ACTIVADO=true. Se leen del entorno de quien corre compose
+      # o de deploy/local/.env (no se versiona). Sin definirlas no pasan al contenedor. Ver guia-google.md.
+      - CRM_GOOGLE_ACTIVADO
+      - CRM_GOOGLE_CLIENT_ID
+      - CRM_GOOGLE_CLIENT_SECRET
+    depends_on:
+      - mailpit
     ports:
       - "127.0.0.1:18450:8080"
     volumes:
@@ -36,6 +50,13 @@ services:
       # Tema de login «crm» (diseño de /ingresar del CRM). En start-dev no se cachea: se edita y se recarga la página.
       - ./keycloak/themes/crm:/opt/keycloak/themes/crm:ro
     mem_limit: 1g
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    # SMTP en 1025 solo dentro de la red de compose; el buzón y su API, en 127.0.0.1:18470.
+    ports:
+      - "127.0.0.1:18470:8025"
+    mem_limit: 128m
 
 volumes:
   bd:

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# E2E: levanta PostgreSQL 18 y Keycloak de prueba, arranca el servicio de verdad y le hace pedidos HTTP reales con
+# E2E: levanta PostgreSQL 18, dos Keycloak de prueba (uno sin variables de Google y otro con variables de mentira) con
+# su Mailpit, arranca el servicio de verdad y le hace pedidos HTTP reales con
 # curl y tokens reales de Keycloak, como lo haría el frontend. Al final revisa el registro del servicio: un ERROR o un pánico hace fallar.
 # Nunca apunta a producción. Sale con 0 solo si todo pasa. Deja el registro en target/e2e/servicio.log.
 set -euo pipefail
@@ -8,6 +9,7 @@ command -v jq >/dev/null || { echo "falta jq" >&2; exit 1; }
 
 BD="crm-bd-e2e-$$"
 KC="crm-kc-e2e-$$"
+KCG="crm-kcg-e2e-$$"   # el mismo realm, con «Continuar con Google» activo (variables de mentira)
 REGISTRO=target/e2e/servicio.log
 mkdir -p target/e2e
 PID=""
@@ -15,11 +17,15 @@ limpiar() {
   [[ -n $PID ]] && kill "$PID" 2>/dev/null && wait "$PID" 2>/dev/null
   scripts/bd-prueba.sh borrar "$BD"
   scripts/keycloak-prueba.sh borrar "$KC"
+  scripts/keycloak-prueba.sh borrar "$KCG"
 }
 trap limpiar EXIT
 
 { read -r URL_BD; read -r URL_MIGRACIONES; } < <(scripts/bd-prueba.sh levantar "$BD")
-REALM=$(scripts/keycloak-prueba.sh levantar "$KC")
+SALIDA_KC=$(scripts/keycloak-prueba.sh levantar "$KC")
+REALM=${SALIDA_KC%%$'\n'*}; BUZON=${SALIDA_KC##*$'\n'}
+SALIDA_KCG=$(scripts/keycloak-prueba.sh levantar "$KCG" CRM_GOOGLE_ACTIVADO=true CRM_GOOGLE_CLIENT_ID=id-de-mentira.apps.googleusercontent.com CRM_GOOGLE_CLIENT_SECRET=secreto-de-mentira)
+REALM_GOOGLE=${SALIDA_KCG%%$'\n'*}
 OIDC=$REALM/protocol/openid-connect
 PUERTO=$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 cargo build -q --locked -p crm-api
@@ -32,10 +38,21 @@ API=http://127.0.0.1:$PUERTO
 for _ in $(seq 1 60); do curl -sf "$API/listo" -o /dev/null && break; sleep 0.5; done
 
 FALLAS=0
-# sesion USUARIO VARIABLE → pide un token real a Keycloak (cliente de pruebas «crm-pruebas») y lo deja en VARIABLE;
-# el refresh queda en VARIABLE_REFRESCO, para cerrar la sesión.
+# Segundo factor de las cuentas de prueba del realm (RFC 4226, apéndice D). Keycloak no deja usar dos veces el mismo código
+# de la ventana de 30 s: scripts/e2e-ingreso.py usa la ventana siguiente (+1) con la cuenta «juan».
+OTP_PRUEBA=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ
+# codigo_otp [DESFASE] → código TOTP (RFC 6238, SHA-1, 6 dígitos, 30 s) de OTP_PRUEBA, solo con la biblioteca estándar
+codigo_otp() {
+  python3 -I -c '
+import base64, hmac, hashlib, struct, sys, time
+h = hmac.new(base64.b32decode(sys.argv[1]), struct.pack(">Q", int(time.time() // 30) + int(sys.argv[2])), hashlib.sha1).digest()
+o = h[19] & 15
+print("%06d" % ((struct.unpack(">I", h[o:o + 4])[0] & 0x7FFFFFFF) % 1000000))' "$OTP_PRUEBA" "${1:-0}"
+}
+# sesion USUARIO VARIABLE → pide un token real a Keycloak (cliente de pruebas «crm-pruebas», con la clave y el código
+# OTP de la cuenta, que es obligatorio) y lo deja en VARIABLE; el refresh queda en VARIABLE_REFRESCO, para cerrar la sesión.
 sesion() {
-  local r; r=$(curl -s -d grant_type=password -d client_id=crm-pruebas -d "username=$1" -d password=solo-pruebas "$OIDC/token")
+  local r; r=$(curl -s -d grant_type=password -d client_id=crm-pruebas -d "username=$1" -d password=solo-pruebas -d "totp=$(codigo_otp)" "$OIDC/token")
   printf -v "$2" '%s' "$(jq -r .access_token <<<"$r")"
   printf -v "${2}_REFRESCO" '%s' "$(jq -r .refresh_token <<<"$r")"
 }
@@ -137,6 +154,18 @@ LOGO=${CSS%css/crm.css}img/logo-renaser.png
 # Seguridad: el tema no carga nada de fuera (privacidad y funcionar sin internet).
 ! grep -rqE 'https?://|@import|<script' deploy/local/keycloak/themes/crm \
   && echo "  ✔ el tema no pide recursos externos" || { echo "  ✘ el tema pide recursos externos"; FALLAS=$((FALLAS+1)); }
+
+echo "Opciones de ingreso (spec 011)"
+# Estáticas: nada secreto en el JSON del realm y los valores por defecto son los seguros.
+REALM_JSON=deploy/local/keycloak/crm-realm.json
+[[ $(jq -r '.registrationAllowed' $REALM_JSON) == false ]] && echo "  ✔ el realm no permite registrarse" || { echo "  ✘ el realm permite registrarse"; FALLAS=$((FALLAS+1)); }
+[[ $(jq -r '.smtpServer.ssl' $REALM_JSON) == '${CRM_SMTP_SSL:true}' && $(jq -r '.smtpServer.password' $REALM_JSON) == '${CRM_SMTP_CLAVE:}' ]] \
+  && echo "  ✔ el SMTP del realm exige TLS por defecto y su clave sale del entorno" || { echo "  ✘ el SMTP del realm no exige TLS por defecto o trae su clave escrita"; FALLAS=$((FALLAS+1)); }
+[[ $(jq -r '.identityProviders[0].enabled' $REALM_JSON) == '${CRM_GOOGLE_ACTIVADO:false}' && $(jq -r '.identityProviders[0].config.clientSecret' $REALM_JSON) == '${CRM_GOOGLE_CLIENT_SECRET:'* ]] \
+  && echo "  ✔ Google viene apagado y su secreto sale del entorno" || { echo "  ✘ Google no viene apagado o trae su secreto escrito"; FALLAS=$((FALLAS+1)); }
+# Reales: contra Keycloak 26.8.2 y Mailpit, recorriendo las páginas como un navegador.
+RESULTADO=0; python3 -I scripts/e2e-ingreso.py "$REALM" "$BUZON" "$REALM_GOOGLE" || RESULTADO=$?
+FALLAS=$((FALLAS+RESULTADO))
 
 echo "Apagado ordenado y registro"
 kill -TERM "$PID"; wait "$PID" 2>/dev/null || true; PID=""
