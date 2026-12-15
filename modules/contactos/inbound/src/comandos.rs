@@ -26,7 +26,11 @@ pub(crate) async fn crear<C: ComandosContactos>(
         .await
         .map_err(a_http)?;
     let ubicacion = format!("/v1/empresas/{empresa}/contactos/{}", c.id);
-    Ok((StatusCode::CREATED, [(header::LOCATION, ubicacion)], Json(ContactoDto::from(c))))
+    Ok((
+        StatusCode::CREATED,
+        [(header::LOCATION, ubicacion)],
+        Json(ContactoDto::from(c)),
+    ))
 }
 
 /// `PATCH …/contactos/{contacto_id}`: cambia el nombre o el documento con [`ComandosContactos::editar`]; exige `version`.

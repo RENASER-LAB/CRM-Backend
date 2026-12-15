@@ -11,8 +11,8 @@ use crate::ports::outbound::{
 use crate::vista::{ConsentimientoVista, ContactoVista, IdentidadVista, resumen_de};
 use contactos_api::{BuscarOCrearContacto, ContactoBuscado, ErrorBuscarOCrear};
 use contactos_domain::{
-    CambiosContacto, Consentimiento, Contacto, DatosCambio, DatosContacto, NuevoConsentimiento, NuevoContacto,
-    Telefono,
+    CambiosContacto, Consentimiento, Contacto, DatosCambio, DatosContacto, NuevoConsentimiento,
+    NuevoContacto, Telefono,
 };
 use kernel::{Acceso, Actor, Autor, ContactoId, EmpresaId, ErrorAlmacen, Permiso};
 
@@ -86,12 +86,18 @@ where
     async fn exigir(&self, actor: &Actor, empresa: EmpresaId) -> Result<(), ErrorContactos> {
         let estado = estado_empresa(&self.empresas, empresa).await?;
         match actor
-            .puede(empresa, Permiso::ContactosManejar, estado == EstadoEmpresa::Activa)
+            .puede(
+                empresa,
+                Permiso::ContactosManejar,
+                estado == EstadoEmpresa::Activa,
+            )
             .registrar(actor, Some(empresa))
         {
             Acceso::Oculto => Err(ErrorContactos::EmpresaNoExiste),
             Acceso::SinPermiso => Err(ErrorContactos::SinPermiso),
-            Acceso::Permitido if estado == EstadoEmpresa::Suspendida => Err(ErrorContactos::EmpresaSuspendida),
+            Acceso::Permitido if estado == EstadoEmpresa::Suspendida => {
+                Err(ErrorContactos::EmpresaSuspendida)
+            }
             Acceso::Permitido => Ok(()),
         }
     }
@@ -119,10 +125,7 @@ where
             correo: d.correo.as_deref(),
             whatsapp_id: d.whatsapp_id.as_deref(),
         })?;
-        let c = self
-            .almacen
-            .crear(&Autor::equipo(actor), empresa, &nuevo)
-            .await?;
+        let c = self.almacen.crear(&Autor::equipo(actor), empresa, &nuevo).await?;
         Ok(ContactoVista::from(&c))
     }
 

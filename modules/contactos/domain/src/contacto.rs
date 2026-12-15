@@ -193,7 +193,10 @@ mod pruebas {
             nombre: Some("Rosa Quispe"),
             ..DatosContacto::default()
         };
-        assert_eq!(NuevoContacto::validar(solo_nombre).unwrap_err().campo, "identidades");
+        assert_eq!(
+            NuevoContacto::validar(solo_nombre).unwrap_err().campo,
+            "identidades"
+        );
         for d in [
             con_telefono(),
             DatosContacto {
@@ -277,7 +280,11 @@ mod pruebas {
 
     #[test]
     fn el_tipo_de_identidad_vuelve_a_su_texto_y_uno_desconocido_no() {
-        for t in [TipoIdentidad::Telefono, TipoIdentidad::WhatsappId, TipoIdentidad::Email] {
+        for t in [
+            TipoIdentidad::Telefono,
+            TipoIdentidad::WhatsappId,
+            TipoIdentidad::Email,
+        ] {
             assert_eq!(TipoIdentidad::desde_texto(t.como_texto()).unwrap(), t);
         }
         assert!(TipoIdentidad::desde_texto("correo").is_err());
@@ -334,7 +341,9 @@ mod pruebas {
             assert_eq!(CambiosContacto::validar(d).unwrap_err().campo, "documento");
         }
         assert_eq!(
-            CambiosContacto::validar(DatosCambio::default()).unwrap_err().campo,
+            CambiosContacto::validar(DatosCambio::default())
+                .unwrap_err()
+                .campo,
             "cambios"
         );
         assert_eq!(

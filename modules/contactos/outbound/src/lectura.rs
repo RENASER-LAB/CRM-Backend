@@ -28,7 +28,11 @@ impl LecturaContactosPg {
     }
 
     /// El contacto con `leer_fila`, en una transacción fijada a su empresa, ya como fila. Lo comparten `contacto` y `resumen`.
-    async fn fila(&self, empresa: EmpresaId, contacto: ContactoId) -> Result<Option<FilaContacto>, ErrorAlmacen> {
+    async fn fila(
+        &self,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+    ) -> Result<Option<FilaContacto>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let fila = leer_fila(&mut tx, empresa, contacto).await?;
         tx.commit().await.map_err(error_almacen)?;

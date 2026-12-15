@@ -12,9 +12,7 @@ use contactos_application::{
     ComandosContactos, ConsultasContactos, CrearContacto, EditarContacto, ErrorContactos, FiltroContactos,
     RegistrarConsentimiento, ServicioComandosContactos, ServicioConsultasContactos,
 };
-use kernel::{
-    ActorTipo, Actor, ContactoId, EmpresaId, Limite, Membresia, Permiso, UsuarioId, Version,
-};
+use kernel::{Actor, ActorTipo, ContactoId, EmpresaId, Limite, Membresia, Permiso, UsuarioId, Version};
 use uuid::Uuid;
 
 const A: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xa));
@@ -107,9 +105,8 @@ fn consentimiento(finalidad: &str, canal: &str, otorgado: bool) -> RegistrarCons
 async fn crear_deja_sus_identidades_principales_en_la_version_1() {
     // Aceptación: 015-A1
     let s = servicio();
-    let v = s
-        .c
-        .crear(
+    let v =
+        s.c.crear(
             &maneja(A),
             A,
             CrearContacto {
@@ -123,10 +120,17 @@ async fn crear_deja_sus_identidades_principales_en_la_version_1() {
         .unwrap();
     assert_eq!(v.version, Version(1));
     assert_eq!(v.nombre.as_deref(), Some("Rosa Quispe"));
-    let identidades: Vec<_> = v.identidades.iter().map(|i| (i.tipo, i.valor.as_str(), i.es_principal)).collect();
+    let identidades: Vec<_> = v
+        .identidades
+        .iter()
+        .map(|i| (i.tipo, i.valor.as_str(), i.es_principal))
+        .collect();
     assert_eq!(
         identidades,
-        vec![("telefono", "+51987654321", true), ("email", "rosa@renaser.pe", true)]
+        vec![
+            ("email", "rosa@renaser.pe", true),
+            ("telefono", "+51987654321", true)
+        ]
     );
     assert!(v.consentimientos.is_empty());
 }
@@ -175,7 +179,10 @@ async fn el_documento_repetido_en_la_empresa_es_un_error() {
         ..con_telefono(tel)
     };
     crear(&s, A, con_documento("+51987654321")).await;
-    let e = s.c.crear(&maneja(A), A, con_documento("+51911111111")).await.unwrap_err();
+    let e =
+        s.c.crear(&maneja(A), A, con_documento("+51911111111"))
+            .await
+            .unwrap_err();
     assert_eq!(e, ErrorContactos::DocumentoRepetido);
     crear(&s, B, con_documento("+51911111111")).await;
 }
@@ -226,7 +233,10 @@ async fn la_lista_pagina_por_cursor_sin_repetir_ni_saltar() {
     let mut despues = None;
     let mut tamanos = Vec::new();
     loop {
-        let p = s.q.listar(&solo_ve(A), A, filtro(None, despues, 2)).await.unwrap();
+        let p =
+            s.q.listar(&solo_ve(A), A, filtro(None, despues, 2))
+                .await
+                .unwrap();
         tamanos.push(p.datos.len());
         vistos.extend(p.datos.iter().map(|c| c.id));
         match p.siguiente {
@@ -271,7 +281,10 @@ async fn la_busqueda_encuentra_por_nombre_o_por_digitos_y_el_resto_es_texto() {
     for hostil in ["%", "_", "'; DROP TABLE contactos.contactos; --", "\\"] {
         assert_eq!(buscar(hostil).await, Vec::<ContactoId>::new(), "{hostil}");
     }
-    let e = s.q.listar(&solo_ve(A), A, filtro(Some(&"a".repeat(101)), None, 10)).await.unwrap_err();
+    let e =
+        s.q.listar(&solo_ve(A), A, filtro(Some(&"a".repeat(101)), None, 10))
+            .await
+            .unwrap_err();
     assert!(matches!(e, ErrorContactos::DatoInvalido(d) if d.campo == "q"));
 }
 
@@ -293,10 +306,17 @@ async fn ver_trae_las_identidades_y_solo_el_consentimiento_vigente_de_cada_par()
     registrar("recordatorios", "email", true).await;
     let v = s.q.ver(&solo_ve(A), A, id).await.unwrap();
     assert_eq!(v.identidades.len(), 1);
-    let vigentes: Vec<_> = v.consentimientos.iter().map(|k| (k.finalidad, k.canal, k.otorgado)).collect();
+    let vigentes: Vec<_> = v
+        .consentimientos
+        .iter()
+        .map(|k| (k.finalidad, k.canal, k.otorgado))
+        .collect();
     assert_eq!(
         vigentes,
-        vec![("promociones", "whatsapp", false), ("recordatorios", "email", true)]
+        vec![
+            ("promociones", "whatsapp", false),
+            ("recordatorios", "email", true)
+        ]
     );
 }
 
@@ -304,9 +324,8 @@ async fn ver_trae_las_identidades_y_solo_el_consentimiento_vigente_de_cada_par()
 async fn editar_exige_la_version_y_distingue_quitar_de_no_mandar() {
     // Aceptación: 015-A7
     let s = servicio();
-    let id = s
-        .c
-        .crear(
+    let id =
+        s.c.crear(
             &maneja(A),
             A,
             CrearContacto {
@@ -323,9 +342,8 @@ async fn editar_exige_la_version_y_distingue_quitar_de_no_mandar() {
         tipo_documento: None,
         numero_documento: None,
     };
-    let v = s
-        .c
-        .editar(
+    let v =
+        s.c.editar(
             &maneja(A),
             A,
             id,
@@ -337,29 +355,64 @@ async fn editar_exige_la_version_y_distingue_quitar_de_no_mandar() {
         )
         .await
         .unwrap();
-    assert_eq!((v.version, v.nombre.as_deref(), v.numero_documento.as_deref()), (Version(2), Some("Rosa Quispe"), Some("A1234567")));
+    assert_eq!(
+        (v.version, v.nombre.as_deref(), v.numero_documento.as_deref()),
+        (Version(2), Some("Rosa Quispe"), Some("A1234567"))
+    );
     // La misma versión otra vez: conflicto.
-    let e = s
-        .c
-        .editar(&maneja(A), A, id, EditarContacto { nombre: Some(Some("Ana".into())), ..cambio(1) })
+    let e =
+        s.c.editar(
+            &maneja(A),
+            A,
+            id,
+            EditarContacto {
+                nombre: Some(Some("Ana".into())),
+                ..cambio(1)
+            },
+        )
         .await
         .unwrap_err();
     assert_eq!(e, ErrorContactos::ConflictoVersion);
     // `nombre: null` lo quita.
-    let v = s
-        .c
-        .editar(&maneja(A), A, id, EditarContacto { nombre: Some(None), ..cambio(2) })
+    let v =
+        s.c.editar(
+            &maneja(A),
+            A,
+            id,
+            EditarContacto {
+                nombre: Some(None),
+                ..cambio(2)
+            },
+        )
         .await
         .unwrap();
     assert_eq!((v.version, v.nombre), (Version(3), None));
     // Un documento sin número es un dato inválido y un contacto ajeno, inexistente.
-    let e = s
-        .c
-        .editar(&maneja(A), A, id, EditarContacto { tipo_documento: Some(Some("dni".into())), ..cambio(3) })
+    let e =
+        s.c.editar(
+            &maneja(A),
+            A,
+            id,
+            EditarContacto {
+                tipo_documento: Some(Some("dni".into())),
+                ..cambio(3)
+            },
+        )
         .await
         .unwrap_err();
     assert!(matches!(e, ErrorContactos::DatoInvalido(d) if d.campo == "documento"));
-    let e = s.c.editar(&maneja(B), B, id, EditarContacto { nombre: Some(None), ..cambio(1) }).await.unwrap_err();
+    let e =
+        s.c.editar(
+            &maneja(B),
+            B,
+            id,
+            EditarContacto {
+                nombre: Some(None),
+                ..cambio(1)
+            },
+        )
+        .await
+        .unwrap_err();
     assert_eq!(e, ErrorContactos::NoExiste);
 }
 
@@ -368,15 +421,18 @@ async fn el_consentimiento_es_un_historial_y_el_vigente_es_el_ultimo() {
     // Aceptación: 015-A8
     let s = servicio();
     let id = crear(&s, A, con_telefono("+51987654321")).await;
-    let acepta = s
-        .c
-        .registrar_consentimiento(&maneja(A), A, id, consentimiento("promociones", "whatsapp", true))
-        .await
-        .unwrap();
+    let acepta =
+        s.c.registrar_consentimiento(&maneja(A), A, id, consentimiento("promociones", "whatsapp", true))
+            .await
+            .unwrap();
     assert!(acepta.otorgado);
-    let retira = s
-        .c
-        .registrar_consentimiento(&maneja(A), A, id, consentimiento("promociones", "whatsapp", false))
+    let retira =
+        s.c.registrar_consentimiento(
+            &maneja(A),
+            A,
+            id,
+            consentimiento("promociones", "whatsapp", false),
+        )
         .await
         .unwrap();
     assert!(!retira.otorgado);
@@ -386,15 +442,20 @@ async fn el_consentimiento_es_un_historial_y_el_vigente_es_el_ultimo() {
     assert_eq!(v.consentimientos.len(), 1);
     assert!(!v.consentimientos[0].otorgado);
     // Valores fuera de las listas y contactos ajenos.
-    for (f, c, campo) in [("ofertas", "whatsapp", "finalidad"), ("promociones", "sms", "canal")] {
-        let e = s.c.registrar_consentimiento(&maneja(A), A, id, consentimiento(f, c, true)).await.unwrap_err();
+    for (f, c, campo) in [
+        ("ofertas", "whatsapp", "finalidad"),
+        ("promociones", "sms", "canal"),
+    ] {
+        let e =
+            s.c.registrar_consentimiento(&maneja(A), A, id, consentimiento(f, c, true))
+                .await
+                .unwrap_err();
         assert!(matches!(e, ErrorContactos::DatoInvalido(d) if d.campo == campo));
     }
-    let e = s
-        .c
-        .registrar_consentimiento(&maneja(B), B, id, consentimiento("promociones", "whatsapp", true))
-        .await
-        .unwrap_err();
+    let e =
+        s.c.registrar_consentimiento(&maneja(B), B, id, consentimiento("promociones", "whatsapp", true))
+            .await
+            .unwrap_err();
     assert_eq!(e, ErrorContactos::NoExiste);
     assert_eq!(s.almacen.filas_de_historial(A), 2);
 }
@@ -409,14 +470,22 @@ async fn quien_solo_ve_lee_y_no_escribe_y_a_quien_no_tiene_ni_ver_se_le_niega_to
     assert!(s.q.ver(&ve, A, id).await.is_ok());
     let sin_nada = de(A, &[Permiso::PersonasVer]);
     for actor in [&ve, &sin_nada] {
-        assert_eq!(s.c.crear(actor, A, con_telefono("+51911111111")).await.unwrap_err(), ErrorContactos::SinPermiso);
+        assert_eq!(
+            s.c.crear(actor, A, con_telefono("+51911111111"))
+                .await
+                .unwrap_err(),
+            ErrorContactos::SinPermiso
+        );
         let edicion = EditarContacto {
             version: Version(1),
             nombre: Some(None),
             tipo_documento: None,
             numero_documento: None,
         };
-        assert_eq!(s.c.editar(actor, A, id, edicion).await.unwrap_err(), ErrorContactos::SinPermiso);
+        assert_eq!(
+            s.c.editar(actor, A, id, edicion).await.unwrap_err(),
+            ErrorContactos::SinPermiso
+        );
         assert_eq!(
             s.c.registrar_consentimiento(actor, A, id, consentimiento("promociones", "email", true))
                 .await
@@ -424,11 +493,22 @@ async fn quien_solo_ve_lee_y_no_escribe_y_a_quien_no_tiene_ni_ver_se_le_niega_to
             ErrorContactos::SinPermiso
         );
     }
-    assert_eq!(s.q.listar(&sin_nada, A, filtro(None, None, 10)).await.unwrap_err(), ErrorContactos::SinPermiso);
-    assert_eq!(s.q.ver(&sin_nada, A, id).await.unwrap_err(), ErrorContactos::SinPermiso);
+    assert_eq!(
+        s.q.listar(&sin_nada, A, filtro(None, None, 10))
+            .await
+            .unwrap_err(),
+        ErrorContactos::SinPermiso
+    );
+    assert_eq!(
+        s.q.ver(&sin_nada, A, id).await.unwrap_err(),
+        ErrorContactos::SinPermiso
+    );
     // Solo `contactos:manejar`, sin `ver`, no lee.
     let solo_manejar = de(A, &[Permiso::ContactosManejar]);
-    assert_eq!(s.q.ver(&solo_manejar, A, id).await.unwrap_err(), ErrorContactos::SinPermiso);
+    assert_eq!(
+        s.q.ver(&solo_manejar, A, id).await.unwrap_err(),
+        ErrorContactos::SinPermiso
+    );
     // Nada se escribió ni se anotó por los intentos negados.
     assert_eq!(s.almacen.contactos_de(A), 1);
     assert_eq!(s.almacen.filas_de_historial(A), 0);
@@ -440,7 +520,10 @@ async fn el_permiso_se_decide_antes_de_mirar_los_datos() {
     // Aceptación: 015-A9
     let s = servicio();
     // Un cuerpo inválido de alguien sin permiso es 403, no 422: no se le dice nada de los datos.
-    let e = s.c.crear(&solo_ve(A), A, CrearContacto::default()).await.unwrap_err();
+    let e =
+        s.c.crear(&solo_ve(A), A, CrearContacto::default())
+            .await
+            .unwrap_err();
     assert_eq!(e, ErrorContactos::SinPermiso);
 }
 
@@ -450,24 +533,35 @@ async fn lo_ajeno_no_existe_y_admin_plataforma_puede_en_cualquier_empresa() {
     let s = servicio();
     let id = crear(&s, A, con_telefono("+51987654321")).await;
     let de_b = maneja(B);
-    assert_eq!(s.q.ver(&de_b, A, id).await.unwrap_err(), ErrorContactos::EmpresaNoExiste);
+    assert_eq!(
+        s.q.ver(&de_b, A, id).await.unwrap_err(),
+        ErrorContactos::EmpresaNoExiste
+    );
     assert_eq!(
         s.q.listar(&de_b, A, filtro(None, None, 10)).await.unwrap_err(),
         ErrorContactos::EmpresaNoExiste
     );
     assert_eq!(
-        s.c.crear(&de_b, A, con_telefono("+51911111111")).await.unwrap_err(),
+        s.c.crear(&de_b, A, con_telefono("+51911111111"))
+            .await
+            .unwrap_err(),
         ErrorContactos::EmpresaNoExiste
     );
     // Un contacto de A pedido con la ruta de B es 404 aunque el actor sea de B.
     assert_eq!(s.q.ver(&de_b, B, id).await.unwrap_err(), ErrorContactos::NoExiste);
     // Una empresa que no existe, también.
     assert_eq!(
-        s.q.listar(&admin_plataforma(), NO_EXISTE, filtro(None, None, 10)).await.unwrap_err(),
+        s.q.listar(&admin_plataforma(), NO_EXISTE, filtro(None, None, 10))
+            .await
+            .unwrap_err(),
         ErrorContactos::EmpresaNoExiste
     );
     // Admin-plataforma puede en cualquier empresa.
-    assert!(s.c.crear(&admin_plataforma(), B, con_telefono("+51922222222")).await.is_ok());
+    assert!(
+        s.c.crear(&admin_plataforma(), B, con_telefono("+51922222222"))
+            .await
+            .is_ok()
+    );
 }
 
 #[tokio::test]
@@ -487,18 +581,29 @@ async fn una_empresa_suspendida_solo_la_lee_admin_plataforma_y_nadie_la_cambia()
     // Aceptación: 015-A11
     let s = servicio();
     let admin = admin_plataforma();
-    assert!(s.q.listar(&admin, SUSPENDIDA, filtro(None, None, 10)).await.is_ok());
+    assert!(
+        s.q.listar(&admin, SUSPENDIDA, filtro(None, None, 10))
+            .await
+            .is_ok()
+    );
     // Un miembro ya no ve una empresa suspendida (como en usuarios): 404, también al leer.
     assert_eq!(
-        s.q.listar(&solo_ve(SUSPENDIDA), SUSPENDIDA, filtro(None, None, 10)).await.unwrap_err(),
+        s.q.listar(&solo_ve(SUSPENDIDA), SUSPENDIDA, filtro(None, None, 10))
+            .await
+            .unwrap_err(),
         ErrorContactos::EmpresaNoExiste
     );
     assert_eq!(
-        s.c.crear(&maneja(SUSPENDIDA), SUSPENDIDA, con_telefono("+51987654321")).await.unwrap_err(),
+        s.c.crear(&maneja(SUSPENDIDA), SUSPENDIDA, con_telefono("+51987654321"))
+            .await
+            .unwrap_err(),
         ErrorContactos::EmpresaNoExiste
     );
     // Admin-plataforma sí la ve, pero tampoco puede cambiar nada en ella.
-    let e = s.c.crear(&admin, SUSPENDIDA, con_telefono("+51987654321")).await.unwrap_err();
+    let e =
+        s.c.crear(&admin, SUSPENDIDA, con_telefono("+51987654321"))
+            .await
+            .unwrap_err();
     assert_eq!(e, ErrorContactos::EmpresaSuspendida);
     assert_eq!(s.almacen.contactos_de(SUSPENDIDA), 0);
 }
@@ -540,7 +645,10 @@ async fn cada_cambio_anota_quien_lo_hizo() {
 async fn buscar_o_crear_por_telefono_es_idempotente_y_normaliza() {
     // Aceptación: 015-A16
     let s = servicio();
-    let primero = s.c.buscar_o_crear_por_telefono(A, "+51 987 654 321").await.unwrap();
+    let primero =
+        s.c.buscar_o_crear_por_telefono(A, "+51 987 654 321")
+            .await
+            .unwrap();
     assert!(primero.creado);
     assert_eq!(primero.contacto.telefono.as_deref(), Some("+51987654321"));
     assert_eq!(primero.contacto.nombre, None);
@@ -550,7 +658,14 @@ async fn buscar_o_crear_por_telefono_es_idempotente_y_normaliza() {
     assert_eq!(s.almacen.contactos_de(A), 1);
     // También encuentra uno creado por la API HTTP.
     let id = crear(&s, A, con_telefono("+51955555555")).await;
-    assert_eq!(s.c.buscar_o_crear_por_telefono(A, "+51955555555").await.unwrap().contacto.id, id);
+    assert_eq!(
+        s.c.buscar_o_crear_por_telefono(A, "+51955555555")
+            .await
+            .unwrap()
+            .contacto
+            .id,
+        id
+    );
     // En otra empresa es otro contacto.
     let en_b = s.c.buscar_o_crear_por_telefono(B, "+51987654321").await.unwrap();
     assert!(en_b.creado);
@@ -566,11 +681,15 @@ async fn buscar_o_crear_rechaza_un_telefono_malo_y_una_empresa_que_no_sirve() {
         ErrorBuscarOCrear::TelefonoInvalido
     );
     assert_eq!(
-        s.c.buscar_o_crear_por_telefono(SUSPENDIDA, "+51987654321").await.unwrap_err(),
+        s.c.buscar_o_crear_por_telefono(SUSPENDIDA, "+51987654321")
+            .await
+            .unwrap_err(),
         ErrorBuscarOCrear::EmpresaSuspendida
     );
     assert_eq!(
-        s.c.buscar_o_crear_por_telefono(NO_EXISTE, "+51987654321").await.unwrap_err(),
+        s.c.buscar_o_crear_por_telefono(NO_EXISTE, "+51987654321")
+            .await
+            .unwrap_err(),
         ErrorBuscarOCrear::EmpresaNoExiste
     );
     assert_eq!(s.almacen.contactos_de(A) + s.almacen.contactos_de(SUSPENDIDA), 0);
@@ -580,9 +699,8 @@ async fn buscar_o_crear_rechaza_un_telefono_malo_y_una_empresa_que_no_sirve() {
 async fn el_resumen_de_un_contacto_de_otra_empresa_no_existe() {
     // Aceptación: 015-A17
     let s = servicio();
-    let id = s
-        .c
-        .crear(
+    let id =
+        s.c.crear(
             &maneja(A),
             A,
             CrearContacto {
@@ -602,5 +720,10 @@ async fn el_resumen_de_un_contacto_de_otra_empresa_no_existe() {
     assert_eq!(r.correo.as_deref(), Some("rosa@renaser.pe"));
     assert_eq!(r.whatsapp_id.as_deref(), Some("51987654321"));
     assert_eq!(s.q.resumen(B, id).await.unwrap(), None);
-    assert_eq!(s.q.resumen(A, ContactoId::desde(Uuid::from_u128(999))).await.unwrap(), None);
+    assert_eq!(
+        s.q.resumen(A, ContactoId::desde(Uuid::from_u128(999)))
+            .await
+            .unwrap(),
+        None
+    );
 }

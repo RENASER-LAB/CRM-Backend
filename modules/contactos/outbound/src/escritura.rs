@@ -9,9 +9,7 @@ use contactos_application::ports::outbound::{ErrorGuardar, GuardarConsentimiento
 use contactos_domain::{
     CambiosContacto, Consentimiento, Contacto, NuevoConsentimiento, NuevoContacto, Telefono,
 };
-use kernel::{
-    Autor, ContactoId, EmpresaId, ErrorAlmacen, EventoAuditoria, RegistrarAuditoria, Version,
-};
+use kernel::{Autor, ContactoId, EmpresaId, ErrorAlmacen, EventoAuditoria, RegistrarAuditoria, Version};
 use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -126,7 +124,10 @@ impl GuardarContacto for EscrituraContactosPg {
         cambios: &CambiosContacto,
         version: Version,
     ) -> Result<Contacto, ErrorGuardar> {
-        let nombre = cambios.nombre.as_ref().and_then(|n| n.as_ref().map(|n| n.como_texto()));
+        let nombre = cambios
+            .nombre
+            .as_ref()
+            .and_then(|n| n.as_ref().map(|n| n.como_texto()));
         let tipo = cambios
             .documento
             .as_ref()
@@ -172,9 +173,13 @@ impl GuardarContacto for EscrituraContactosPg {
             .as_deref()
             .zip(cambio.numero_documento_antes.as_deref());
         let nuevo = cambio.fila.a_contacto()?;
-        if let Some(evento) =
-            auditoria::al_editar(autor, empresa, &nuevo, cambio.nombre_antes.as_deref(), documento_antes)?
-        {
+        if let Some(evento) = auditoria::al_editar(
+            autor,
+            empresa,
+            &nuevo,
+            cambio.nombre_antes.as_deref(),
+            documento_antes,
+        )? {
             auditoria::anotar(&mut tx, &evento).await?;
         }
         tx.commit().await.map_err(error_almacen)?;

@@ -114,7 +114,9 @@ mod pruebas {
 
     #[test]
     fn un_consentimiento_valido_se_arma_y_limpia_la_fuente() {
-        let c = NuevoConsentimiento::validar("promociones", "whatsapp", true, "  formulario   de la landing ").unwrap();
+        let c =
+            NuevoConsentimiento::validar("promociones", "whatsapp", true, "  formulario   de la landing ")
+                .unwrap();
         assert_eq!(c.finalidad, Finalidad::Promociones);
         assert_eq!(c.canal, Canal::Whatsapp);
         assert!(c.otorgado);
@@ -151,7 +153,11 @@ mod pruebas {
 
     #[test]
     fn las_listas_vuelven_a_su_texto() {
-        for f in [Finalidad::Promociones, Finalidad::Recordatorios, Finalidad::Reclutamiento] {
+        for f in [
+            Finalidad::Promociones,
+            Finalidad::Recordatorios,
+            Finalidad::Reclutamiento,
+        ] {
             assert_eq!(Finalidad::desde_texto(f.como_texto()).unwrap(), f);
         }
         for c in [Canal::Whatsapp, Canal::Email, Canal::Llamada] {

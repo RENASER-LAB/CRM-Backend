@@ -1193,7 +1193,13 @@ async fn el_administrador_real_ve_la_auditoria_y_cada_cambio_de_permisos_de_un_r
     assert_eq!(s, StatusCode::FORBIDDEN, "Gerencia no tiene auditoria:ver");
 
     // Un cambio real de permisos: Gerencia pierde las publicaciones y gana personas:manejar.
-    let nuevos = ["personas:ver", "personas:manejar", "roles:ver", "marcas:ver"];
+    let nuevos = [
+        "personas:ver",
+        "personas:manejar",
+        "roles:ver",
+        "marcas:ver",
+        "contactos:ver",
+    ];
     assert_eq!(
         poner_permisos(&app, &como_rosa, &empresa, &gerencia, 1, &nuevos).await,
         StatusCode::OK
@@ -1204,7 +1210,7 @@ async fn el_administrador_real_ve_la_auditoria_y_cada_cambio_de_permisos_de_un_r
         StatusCode::OK
     );
     // Quitarle personas:manejar: solo se quita, no se agrega nada.
-    let sin_manejar = ["personas:ver", "roles:ver", "marcas:ver"];
+    let sin_manejar = ["personas:ver", "roles:ver", "marcas:ver", "contactos:ver"];
     assert_eq!(
         poner_permisos(&app, &como_rosa, &empresa, &gerencia, 3, &sin_manejar).await,
         StatusCode::OK
@@ -1289,7 +1295,7 @@ async fn si_la_fila_de_auditoria_falla_el_cambio_de_permisos_de_un_rol_no_se_gua
     )
     .await;
     assert!(r.is_err(), "si la fila falla, el cambio falla");
-    // Nada se guardó: el rol sigue en la versión 1 y con sus 5 permisos iniciales.
+    // Nada se guardó: el rol sigue en la versión 1 y con sus 6 permisos iniciales.
     let (s, leido, _) = pedir_como(
         &app,
         Some(&format!("persona:{rosa}")),
@@ -1304,7 +1310,7 @@ async fn si_la_fila_de_auditoria_falla_el_cambio_de_permisos_de_un_rol_no_se_gua
             leido["version"].as_i64(),
             leido["permisos"].as_array().unwrap().len()
         ),
-        (Some(1), 5),
+        (Some(1), 6),
         "no se guardó"
     );
     assert!(

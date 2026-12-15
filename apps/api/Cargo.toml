@@ -8,6 +8,10 @@ publish.workspace = true
 [dependencies]
 kernel.workspace = true
 plataforma.workspace = true
+contactos-api.workspace = true
+contactos-application.workspace = true
+contactos-inbound.workspace = true
+contactos-outbound.workspace = true
 empresas-api.workspace = true
 empresas-application.workspace = true
 empresas-inbound.workspace = true

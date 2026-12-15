@@ -3,8 +3,8 @@
 
 use contactos_application::{ConsentimientoVista, ContactoVista, IdentidadVista};
 use contactos_domain::{
-    Canal, Consentimiento, Contacto, Documento, ErrorDato, Finalidad, Identidad, NombreContacto, TipoDocumento,
-    TipoIdentidad,
+    Canal, Consentimiento, Contacto, Documento, ErrorDato, Finalidad, Identidad, NombreContacto,
+    TipoDocumento, TipoIdentidad,
 };
 use kernel::{ContactoId, EmpresaId, ErrorAlmacen, Version};
 use plataforma::bd::error_almacen;

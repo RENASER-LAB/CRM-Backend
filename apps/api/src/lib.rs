@@ -9,6 +9,8 @@ use auditoria::{ServicioAuditoria, Unidas};
 use avisos::ComandosUsuariosConAviso;
 use axum::Router;
 use axum::middleware::from_fn_with_state;
+use contactos_application::{ServicioComandosContactos, ServicioConsultasContactos};
+use contactos_outbound::{EmpresasPorApi as EmpresasParaContactos, EscrituraContactosPg, LecturaContactosPg};
 use empresas_application::{ServicioComandosEmpresas, ServicioConsultasEmpresas};
 use empresas_outbound::{EscrituraEmpresasPg, LecturaEmpresasPg};
 use identidad_application::ServicioIdentidad;
@@ -32,7 +34,14 @@ use tokio::task::JoinHandle;
 use usuarios_application::{ServicioComandosUsuarios, ServicioConsultasUsuarios};
 use usuarios_outbound::{EmpresasPorApi, EscrituraUsuariosPg, LecturaUsuariosPg};
 
-type ConsultasDeEmpresas = ServicioConsultasEmpresas<LecturaEmpresasPg>;
+pub type ConsultasDeEmpresas = ServicioConsultasEmpresas<LecturaEmpresasPg>;
+/// Los comandos de contactos con su adaptador de PostgreSQL y la consulta a empresas por su API. Implementan también
+/// `contactos_api::BuscarOCrearContacto`, que usan chats y seguimiento.
+pub type ComandosDeContactos =
+    ServicioComandosContactos<EscrituraContactosPg, EmpresasParaContactos<ConsultasDeEmpresas>>;
+/// Las consultas de contactos. Implementan también `contactos_api::ConsultaContactos`.
+pub type ConsultasDeContactos =
+    ServicioConsultasContactos<LecturaContactosPg, EmpresasParaContactos<ConsultasDeEmpresas>>;
 type ConsultasDeUsuarios = ServicioConsultasUsuarios<LecturaUsuariosPg, EmpresasPorApi<ConsultasDeEmpresas>>;
 type Identidad =
     ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<ConsultasDeUsuarios>>;
@@ -54,7 +63,31 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         notificaciones_outbound::migraciones(),
         notificaciones_outbound::ESQUEMA,
     )
+    .await?;
+    bd::migrar(
+        pool,
+        contactos_outbound::migraciones(),
+        contactos_outbound::ESQUEMA,
+    )
     .await
+}
+
+/// Arma los dos lados de contactos sobre el pool y la API de empresas: lo que [`aplicacion`] monta en sus rutas y lo que
+/// otros módulos (chats, seguimiento) reciben por `contactos_api` (`BuscarOCrearContacto` y `ConsultaContactos`).
+pub fn servicios_de_contactos(
+    pool: &PgPool,
+    empresas: &Arc<ConsultasDeEmpresas>,
+) -> (Arc<ComandosDeContactos>, Arc<ConsultasDeContactos>) {
+    (
+        Arc::new(ServicioComandosContactos::nuevo(
+            EscrituraContactosPg::nuevo(pool.clone()),
+            EmpresasParaContactos(Arc::clone(empresas)),
+        )),
+        Arc::new(ServicioConsultasContactos::nuevo(
+            LecturaContactosPg::nuevo(pool.clone()),
+            EmpresasParaContactos(Arc::clone(empresas)),
+        )),
+    )
 }
 
 /// Cuánto se espera, desde que llega la señal de apagado, a que terminen los pedidos en curso y el envío de correo en curso,
@@ -80,7 +113,7 @@ const ESPERA_MAXIMA_DE_CORREO: Duration = Duration::from_secs(3600);
 /// usuarios por la suya (`ConsultaPersonas`). Crear una empresa pide además sus roles base a usuarios por
 /// `AsegurarRolesBase` ([`ComandosEmpresasConRolesBase`]) y agregar a una persona encola su aviso por correo con
 /// `EncolarAviso` ([`ComandosUsuariosConAviso`]); el trabajador que manda esos correos es [`trabajador_de_correo`].
-/// La auditoría de una empresa junta la de los dos módulos por su API ([`auditoria::Unidas`]). Las rutas de empresas y
+/// La auditoría de una empresa junta la de los tres módulos (empresas, usuarios y contactos) por su API ([`auditoria::Unidas`]). Las rutas de empresas y
 /// usuarios exigen sesión con [`exigir_sesion`]; `salud` y `listo`, no. Todo va envuelto en las capas de resiliencia de
 /// [`http::con_capas`]. Falla
 /// si la configuración de Keycloak no sirve.
@@ -112,10 +145,14 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
     let consultas_auditoria = Arc::new(ServicioAuditoria::nuevo(
         Arc::clone(&consultas_empresas),
         Unidas(
-            LecturaEmpresasPg::nuevo(pool.clone()),
-            LecturaUsuariosPg::nuevo(pool.clone()),
+            Unidas(
+                LecturaEmpresasPg::nuevo(pool.clone()),
+                LecturaUsuariosPg::nuevo(pool.clone()),
+            ),
+            LecturaContactosPg::nuevo(pool.clone()),
         ),
     ));
+    let (comandos_contactos, consultas_contactos) = servicios_de_contactos(&pool, &consultas_empresas);
     let identidad: Arc<Identidad> = Arc::new(ServicioIdentidad::nuevo(
         IntrospeccionKeycloak::nuevo(ConfigKeycloak {
             emisor: keycloak.emisor,
@@ -132,6 +169,7 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
             comandos_usuarios_con_aviso,
             consultas_usuarios,
         ))
+        .merge(contactos_inbound::rutas(comandos_contactos, consultas_contactos))
         .merge(auditoria::rutas(consultas_auditoria))
         .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
     let rutas = protegidas.merge(http::rutas_salud(pool));
