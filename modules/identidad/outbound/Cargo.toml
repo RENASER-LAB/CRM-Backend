@@ -16,12 +16,12 @@ reqwest.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 sqlx.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
-tokio.workspace = true
 serde_json.workspace = true
 
 [lints]

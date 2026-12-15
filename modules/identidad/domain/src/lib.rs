@@ -4,6 +4,18 @@
 /// Rol de realm de Keycloak que administra la plataforma completa (FR-004 y FR-011).
 pub const ROL_ADMIN_PLATAFORMA: &str = "admin-plataforma";
 
+/// Tamaño máximo de un token, en bytes. Los de Keycloak miden 1 a 2 KB; uno más grande se rechaza sin preguntar a
+/// Keycloak, así nadie infla la memoria ni las llamadas con tokens enormes.
+pub const TOPE_TOKEN: usize = 4096;
+
+/// Revisa el token tal como llegó, antes de la introspección: no vacío y dentro de [`TOPE_TOKEN`].
+pub fn revisar_token(token: &str) -> Result<(), ErrorSesion> {
+    if token.is_empty() || token.len() > TOPE_TOKEN {
+        return Err(ErrorSesion::TokenFueraDeTamano);
+    }
+    Ok(())
+}
+
 /// Lo que devuelve la introspección de Keycloak (RFC 7662) para un token, tal cual.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DatosToken {
@@ -22,6 +34,10 @@ pub enum ErrorSesion {
     Inactivo,
     #[error("el token no dice quién es su emisor o su sujeto")]
     SinCuenta,
+    #[error("el token está vacío o es demasiado grande")]
+    TokenFueraDeTamano,
+    #[error("la persona de ese correo ya está enlazada a otra cuenta de Keycloak")]
+    PersonaDeOtraCuenta,
 }
 
 /// Una sesión válida: la cuenta de Keycloak (emisor y sujeto) y lo que se sabe de ella. Solo existe si el token está
@@ -59,10 +75,12 @@ impl Sesion {
         })
     }
 
+    /// Quién emitió el token (el realm de Keycloak); con el sujeto, identifica la cuenta.
     pub fn emisor(&self) -> &str {
         &self.emisor
     }
 
+    /// La cuenta dentro del realm (`sub`). No cambia aunque la persona cambie de correo.
     pub fn sujeto(&self) -> &str {
         &self.sujeto
     }
@@ -72,6 +90,7 @@ impl Sesion {
         self.correo_verificado.as_deref()
     }
 
+    /// ¿Tiene el rol de realm [`ROL_ADMIN_PLATAFORMA`]?
     pub fn admin_plataforma(&self) -> bool {
         self.admin_plataforma
     }
@@ -130,6 +149,16 @@ mod pruebas {
             ..activo()
         };
         assert_eq!(Sesion::desde(d).unwrap().correo_para_enlazar(), None);
+    }
+
+    #[test]
+    fn un_token_vacio_o_mas_grande_que_el_tope_se_rechaza() {
+        assert_eq!(revisar_token(""), Err(ErrorSesion::TokenFueraDeTamano));
+        assert_eq!(
+            revisar_token(&"a".repeat(TOPE_TOKEN + 1)),
+            Err(ErrorSesion::TokenFueraDeTamano)
+        );
+        assert_eq!(revisar_token(&"a".repeat(TOPE_TOKEN)), Ok(()));
     }
 
     #[test]

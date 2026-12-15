@@ -31,7 +31,7 @@ async fn introspeccion(
     }
     let activo = |emisor: &str| {
         json!({
-            "active": true, "iss": emisor, "sub": "kc-rosa", "token_type": "Bearer",
+            "active": true, "iss": emisor, "sub": "kc-rosa", "token_type": "Bearer", "aud": "crm-backend",
             "email": "Rosa@Renaser.pe", "email_verified": true,
             "realm_access": {"roles": ["admin-plataforma", "offline_access"]}
         })
@@ -39,6 +39,23 @@ async fn introspeccion(
     match form.get("token").map(String::as_str) {
         Some("bueno") => (StatusCode::OK, Json(activo(EMISOR))),
         Some("ajeno") => (StatusCode::OK, Json(activo("http://otro/realms/x"))),
+        Some("otra-audiencia") => {
+            let mut v = activo(EMISOR);
+            v["aud"] = json!(["otro-cliente"]);
+            (StatusCode::OK, Json(v))
+        }
+        Some("vence-ya") => {
+            let mut v = activo(EMISOR);
+            v["exp"] = json!(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_secs()
+                    + 1
+            );
+            (StatusCode::OK, Json(v))
+        }
+        Some("redirige") => (StatusCode::FOUND, Json(json!({}))),
         Some("roto") => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({}))),
         _ => (StatusCode::OK, Json(json!({"active": false}))),
     }
@@ -86,11 +103,38 @@ async fn lee_el_token_activo_con_correo_verificado_y_roles_y_lo_guarda_en_cache(
 }
 
 #[tokio::test]
-async fn un_token_revocado_vuelve_inactivo_y_uno_de_otro_emisor_tambien() {
-    let (url, _) = keycloak_falso().await;
+async fn revocado_otro_emisor_u_otra_audiencia_es_inactivo_y_no_se_guarda() {
+    let (url, llamadas) = keycloak_falso().await;
     let k = adaptador(url, "secreto");
-    assert!(!k.introspectar("revocado").await.unwrap().activo);
-    assert!(!k.introspectar("ajeno").await.unwrap().activo);
+    for token in ["revocado", "ajeno", "otra-audiencia"] {
+        assert!(!k.introspectar(token).await.unwrap().activo, "{token}");
+    }
+    k.introspectar("revocado").await.unwrap();
+    assert_eq!(
+        llamadas.load(Ordering::SeqCst),
+        4,
+        "lo inactivo no queda en la caché"
+    );
+}
+
+#[tokio::test]
+async fn la_cache_vence_cuando_vence_el_token_aunque_no_hayan_pasado_15_s() {
+    let (url, llamadas) = keycloak_falso().await;
+    let k = adaptador(url, "secreto");
+    k.introspectar("vence-ya").await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
+    k.introspectar("vence-ya").await.unwrap();
+    assert_eq!(
+        llamadas.load(Ordering::SeqCst),
+        2,
+        "vencido el token, se vuelve a preguntar"
+    );
+}
+
+#[tokio::test]
+async fn una_redireccion_de_keycloak_no_se_sigue_y_es_error() {
+    let (url, _) = keycloak_falso().await;
+    assert!(adaptador(url, "secreto").introspectar("redirige").await.is_err());
 }
 
 #[tokio::test]

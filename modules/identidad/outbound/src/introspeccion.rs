@@ -12,12 +12,16 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::Semaphore;
 
 /// Cuánto se guarda una respuesta: una sesión cerrada en Keycloak deja de servir en este tiempo como máximo (SC-002
 /// pide menos de 30 s).
 const VIGENCIA_CACHE: Duration = Duration::from_secs(15);
-/// Tope de respuestas guardadas: la memoria no crece sin límite aunque lleguen muchos tokens distintos.
+/// Tope de sesiones guardadas. Solo se guardan sesiones activas y cada token mide como mucho 4 KB
+/// (`identidad_domain::TOPE_TOKEN`): la memoria queda acotada aunque lleguen muchos tokens distintos.
 const TOPE_CACHE: usize = 10_000;
+/// Llamadas a Keycloak a la vez, como máximo. Las demás esperan su turno: Keycloak no se satura con tokens falsos.
+const LLAMADAS_A_LA_VEZ: usize = 32;
 /// Tiempo máximo de cada llamada a Keycloak: si no responde, el pedido sale como «no disponible» (FR-008).
 const TIEMPO_MAXIMO: Duration = Duration::from_secs(3);
 
@@ -78,7 +82,9 @@ pub struct IntrospeccionKeycloak {
     cliente: ClienteKeycloak,
     http: reqwest::Client,
     emisor: String,
+    cliente_id: String,
     cache: Mutex<HashMap<String, (DatosToken, Instant)>>,
+    turnos: Semaphore,
 }
 
 impl IntrospeccionKeycloak {
@@ -88,6 +94,7 @@ impl IntrospeccionKeycloak {
         let url = |campo, v: String| ErrorConfig::Url { campo, detalle: v };
         let introspeccion = IntrospectionUrl::new(c.url_introspeccion)
             .map_err(|e| url("url_introspeccion", e.to_string()))?;
+        let cliente_id = c.cliente.clone();
         let cliente: ClienteKeycloak = Client::new(ClientId::new(c.cliente))
             .set_client_secret(ClientSecret::new(c.secreto))
             .set_introspection_url(introspeccion);
@@ -100,7 +107,9 @@ impl IntrospeccionKeycloak {
             cliente,
             http,
             emisor: c.emisor,
+            cliente_id,
             cache: Mutex::new(HashMap::new()),
+            turnos: Semaphore::new(LLAMADAS_A_LA_VEZ),
         })
     }
 
@@ -113,27 +122,35 @@ impl IntrospeccionKeycloak {
             .map(|(d, _)| d.clone())
     }
 
-    /// Guarda la respuesta hasta [`VIGENCIA_CACHE`] o hasta que vence el token, lo que pase antes. Si llega al tope,
-    /// borra lo vencido y, si aún no hay sitio, todo.
+    /// Guarda una sesión activa hasta [`VIGENCIA_CACHE`] o hasta que vence el token, lo que pase antes. Lo inactivo no
+    /// se guarda. Si llega al tope, borra lo vencido; si aún no hay sitio, no guarda (las sesiones ya guardadas siguen).
     fn guardar(&self, token: &str, datos: &DatosToken, vence_en: Option<Duration>) {
+        if !datos.activo {
+            return;
+        }
         let Ok(mut cache) = self.cache.lock() else { return };
         let ahora = Instant::now();
         if cache.len() >= TOPE_CACHE {
             cache.retain(|_, (_, hasta)| *hasta > ahora);
             if cache.len() >= TOPE_CACHE {
-                cache.clear();
+                return;
             }
         }
         let vigencia = vence_en.map_or(VIGENCIA_CACHE, |v| v.min(VIGENCIA_CACHE));
         cache.insert(token.to_owned(), (datos.clone(), ahora + vigencia));
     }
 
-    /// Traduce la respuesta de Keycloak a [`DatosToken`]. Un token de otro emisor se trata como inactivo.
+    /// Traduce la respuesta de Keycloak a [`DatosToken`]. Un token de otro emisor, o que no es para este backend
+    /// (`aud` sin su cliente), se trata como inactivo.
     fn traducir(&self, r: &RespuestaKeycloak) -> DatosToken {
         let extra = r.extra_fields();
         let iss = r.iss().map(str::to_owned);
         if r.active() && iss.as_deref() != Some(self.emisor.as_str()) {
             tracing::warn!(emisor = ?iss, "token activo de otro emisor: se rechaza");
+            return DatosToken::default();
+        }
+        if r.active() && !r.aud().is_some_and(|a| a.contains(&self.cliente_id)) {
+            tracing::warn!("token activo que no es para este backend (aud): se rechaza");
             return DatosToken::default();
         }
         DatosToken {
@@ -155,12 +172,17 @@ fn vence_en(r: &RespuestaKeycloak) -> Option<Duration> {
 }
 
 impl IntrospeccionTokens for IntrospeccionKeycloak {
-    /// Primero la caché; si no está, pregunta a Keycloak con `introspect(...).request_async(...)` de
-    /// `oauth2`. Cualquier falla de red o respuesta rara es [`ErrorIntrospeccion`]: el pedido no pasa.
+    /// Primero la caché; si no está, espera turno ([`LLAMADAS_A_LA_VEZ`]) y pregunta a Keycloak con
+    /// `introspect(...).request_async(...)` de `oauth2`. Cualquier falla de red o respuesta rara es [`ErrorIntrospeccion`]: el pedido no pasa.
     async fn introspectar(&self, token: &str) -> Result<DatosToken, ErrorIntrospeccion> {
         if let Some(d) = self.guardado(token) {
             return Ok(d);
         }
+        let _turno = self
+            .turnos
+            .acquire()
+            .await
+            .map_err(|e| ErrorIntrospeccion(e.to_string()))?;
         let acceso = AccessToken::new(token.to_owned());
         let r = self
             .cliente
