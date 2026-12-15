@@ -4,5 +4,5 @@
 mod miembro;
 mod valores;
 
-pub use miembro::{EstadoMembresia, Miembro, NuevoMiembro, ROLES_BASE, Rol};
+pub use miembro::{EstadoMembresia, Miembro, NuevoMiembro, ROLES_BASE, Rol, roles_base_que_faltan};
 pub use valores::{Correo, ErrorDato, NombrePersona};
