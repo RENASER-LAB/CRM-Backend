@@ -391,17 +391,20 @@
       "Id": {
         "name": "id", "in": "path", "required": true,
         "description": "Id de la empresa.",
-        "schema": { "type": "string", "format": "uuid" }
+        "schema": { "type": "string", "format": "uuid" },
+        "example": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
       },
       "EmpresaId": {
         "name": "empresa_id", "in": "path", "required": true,
         "description": "Id de la empresa.",
-        "schema": { "type": "string", "format": "uuid" }
+        "schema": { "type": "string", "format": "uuid" },
+        "example": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
       },
       "UsuarioId": {
         "name": "usuario_id", "in": "path", "required": true,
         "description": "Id de la persona.",
-        "schema": { "type": "string", "format": "uuid" }
+        "schema": { "type": "string", "format": "uuid" },
+        "example": "9b2f1c04-3a6d-4e8e-8f5b-1d2c3b4a5e6f"
       },
       "EstadoFiltro": {
         "name": "estado", "in": "query", "required": false,
@@ -411,12 +414,14 @@
       "RolFiltro": {
         "name": "rol_id", "in": "query", "required": false,
         "description": "Solo las personas con este rol.",
-        "schema": { "type": "string", "format": "uuid" }
+        "schema": { "type": "string", "format": "uuid" },
+        "example": "0b8c7a52-6f1d-4c9e-a3b4-5d6e7f809a1b"
       },
       "Despues": {
         "name": "despues", "in": "query", "required": false,
         "description": "Cursor: el `siguiente` de la página anterior.",
-        "schema": { "type": "string", "format": "uuid" }
+        "schema": { "type": "string", "format": "uuid" },
+        "example": "9b2f1c04-3a6d-4e8e-8f5b-1d2c3b4a5e6f"
       },
       "Limite": {
         "name": "limite", "in": "query", "required": false,
@@ -576,7 +581,7 @@
         "properties": {
           "correo": { "type": "string", "maxLength": 254, "example": "ana.torres@renaser.pe" },
           "nombre": { "type": "string", "minLength": 2, "maxLength": 120, "example": "Ana Torres" },
-          "rol_id": { "type": "string", "format": "uuid", "description": "Un rol de esta empresa (de `GET …/roles`)." }
+          "rol_id": { "type": "string", "format": "uuid", "description": "Un rol de esta empresa (de `GET …/roles`).", "example": "0b8c7a52-6f1d-4c9e-a3b4-5d6e7f809a1b" }
         }
       },
       "CambiarRol": {
@@ -585,7 +590,7 @@
         "required": ["version", "rol_id"],
         "properties": {
           "version": { "type": "integer", "format": "int32", "description": "La versión que leíste.", "example": 1 },
-          "rol_id": { "type": "string", "format": "uuid", "description": "Un rol de esta empresa (de `GET …/roles`)." }
+          "rol_id": { "type": "string", "format": "uuid", "description": "Un rol de esta empresa (de `GET …/roles`).", "example": "0b8c7a52-6f1d-4c9e-a3b4-5d6e7f809a1b" }
         }
       },
       "PaginaMiembros": {
