@@ -1,5 +1,6 @@
 //! Configuración del servicio, leída una sola vez de las variables de entorno al arrancar.
 
+use axum::http::HeaderValue;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -13,6 +14,9 @@ pub struct Config {
     pub max_conexiones: u32,
     pub tiempo_pedido: Duration,
     pub keycloak: Keycloak,
+    /// Orígenes del navegador que pueden llamar a la API (CORS), por ejemplo el frontend en `http://localhost:3000`.
+    /// Vacío: ningún navegador de otro origen puede (se niega por defecto).
+    pub origenes_cors: Vec<HeaderValue>,
 }
 
 /// Cómo hablar con Keycloak para validar tokens. Las cuatro variables son obligatorias: sin login no se arranca.
@@ -71,8 +75,30 @@ impl Config {
             max_conexiones,
             tiempo_pedido: Duration::from_millis(ms),
             keycloak,
+            origenes_cors: origenes_cors(var("CRM_ORIGENES_CORS"))?,
         })
     }
+}
+
+/// Lee `CRM_ORIGENES_CORS`, separados por comas. Cada uno tiene que ser `http://` o `https://` y nunca `*`: con login,
+/// abrir la API a cualquier origen no es aceptable. Sin la variable, la lista queda vacía.
+fn origenes_cors(valor: Option<String>) -> Result<Vec<HeaderValue>, ErrorConfig> {
+    let invalido = |o: &str| ErrorConfig::Invalida("CRM_ORIGENES_CORS", o.to_owned());
+    valor
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|o| !o.is_empty())
+        .map(|o| {
+            let valido = (o.starts_with("http://") || o.starts_with("https://"))
+                && !o.contains('*')
+                && !o.ends_with('/');
+            if !valido {
+                return Err(invalido(o));
+            }
+            HeaderValue::from_str(o).map_err(|_| invalido(o))
+        })
+        .collect()
 }
 
 /// Lee `clave` y la convierte con `FromStr`; si no está, devuelve `por_defecto`.
@@ -137,6 +163,34 @@ mod pruebas {
         let c = Config::leer(con(&[])).unwrap();
         assert!(c.direccion.ip().is_loopback());
         assert_eq!(c.max_conexiones, 10);
+    }
+
+    #[test]
+    fn los_origenes_cors_se_leen_y_un_comodin_o_algo_raro_se_rechaza() {
+        let c = Config::leer(con(&[(
+            "CRM_ORIGENES_CORS",
+            "http://localhost:3000, http://localhost:3100",
+        )]))
+        .unwrap();
+        assert_eq!(
+            c.origenes_cors,
+            ["http://localhost:3000", "http://localhost:3100"]
+        );
+        assert!(Config::leer(con(&[])).unwrap().origenes_cors.is_empty());
+        for malo in [
+            "*",
+            "localhost:3000",
+            "http://localhost:3000/",
+            "https://*.renaser.pe",
+        ] {
+            assert!(
+                matches!(
+                    Config::leer(con(&[("CRM_ORIGENES_CORS", malo)])),
+                    Err(ErrorConfig::Invalida("CRM_ORIGENES_CORS", _))
+                ),
+                "{malo}"
+            );
+        }
     }
 
     #[test]
