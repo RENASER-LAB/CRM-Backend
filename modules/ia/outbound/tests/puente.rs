@@ -331,7 +331,14 @@ fn el_constructor_rechaza_token_vacio_y_direccion_mala() -> Resultado {
         PuenteImagen::nuevo(c.clone(), "http://127.0.0.1:8791", "  ").err(),
         Some(ErrorArmado::TokenVacio)
     );
-    for mala in ["", "127.0.0.1:8791", "ftp://x", "http://a b"] {
+    for mala in [
+        "",
+        "127.0.0.1:8791",
+        "ftp://x",
+        "http://a b",
+        "https://127.0.0.1:8791",
+        "HTTPS://puente.example.com",
+    ] {
         assert_eq!(
             PuenteImagen::nuevo(c.clone(), mala, "t").err(),
             Some(ErrorArmado::DireccionInvalida),
@@ -373,5 +380,17 @@ async fn el_token_no_aparece_en_ningun_error_ni_en_el_debug() -> Resultado {
     }
     let e = ErrorArmado::DireccionInvalida;
     assert!(!format!("{e:?} {e}").contains(TOKEN));
+    Ok(())
+}
+
+#[test]
+fn la_red_interna_de_docker_si_se_acepta_pero_https_no() -> Resultado {
+    let c = cliente(Duration::from_secs(1), 1024)?;
+    assert!(PuenteImagen::nuevo(c.clone(), "http://chatgpt:8791", "t").is_ok());
+    assert!(PuenteImagen::nuevo(c.clone(), "http://127.0.0.1:8791/", "t").is_ok());
+    assert_eq!(
+        PuenteImagen::nuevo(c, "https://chatgpt:8791", "t").err(),
+        Some(ErrorArmado::DireccionInvalida)
+    );
     Ok(())
 }

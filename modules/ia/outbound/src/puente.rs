@@ -55,16 +55,17 @@ impl std::fmt::Debug for PuenteImagen {
 }
 
 impl PuenteImagen {
-    /// Un puente en `base` (por ejemplo `http://127.0.0.1:8791`) con el `token` del servicio. Falla si el token está vacío
-    /// o la base no es una URL http o https. El token solo se guarda aquí y solo viaja en la cabecera del pedido.
+    /// Un puente en `base` (por ejemplo `http://127.0.0.1:8791` o, en Docker, `http://chatgpt:8791`) con el `token` del
+    /// servicio. Falla si el token está vacío o la base no es una URL `http://`. Solo `http`: el puente vive en la red
+    /// interna (loopback o red de Docker), y `reqwest` 0.12.28 está sin TLS (`Cargo.toml` raíz); la TLS se decide antes de
+    /// desplegar, como la de Keycloak. Un `https://` fallaría en ejecución y un host público llevaría el token en claro,
+    /// así que se rechaza al armar. El token solo se guarda aquí y solo viaja en la cabecera del pedido.
     pub fn nuevo(cliente: ClienteHttp, base: &str, token: &str) -> Result<Self, ErrorArmado> {
         if token.trim().is_empty() {
             return Err(ErrorArmado::TokenVacio);
         }
         let base = base.trim().trim_end_matches('/');
-        if !(base.starts_with("http://") || base.starts_with("https://"))
-            || base.contains(char::is_whitespace)
-        {
+        if !base.starts_with("http://") || base.contains(char::is_whitespace) {
             return Err(ErrorArmado::DireccionInvalida);
         }
         Ok(Self {
