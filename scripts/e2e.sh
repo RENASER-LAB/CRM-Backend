@@ -115,6 +115,12 @@ pedir_como "$ROSA" GET "/v1/empresas/$LOG"; esperar "sesión cerrada en Keycloak
 echo "Apagado ordenado y registro"
 kill -TERM "$PID"; wait "$PID" 2>/dev/null || true; PID=""
 grep -q "crm-backend apagado" "$REGISTRO" && echo "  ✔ se apagó ordenadamente" || { echo "  ✘ no registró el apagado"; FALLAS=$((FALLAS+1)); }
+NEGADOS=$(grep -c "acceso negado" "$REGISTRO" || true)
+if [[ $NEGADOS -ge 4 ]] && ! grep -E "eyJ|solo-desarrollo" "$REGISTRO" >/dev/null; then
+  echo "  ✔ cada negación quedó en el registro ($NEGADOS) sin tokens ni secretos"
+else
+  echo "  ✘ faltan negaciones en el registro ($NEGADOS) o hay un token o secreto"; FALLAS=$((FALLAS+1))
+fi
 if grep -E "ERROR|panicked" "$REGISTRO" >/dev/null; then
   echo "  ✘ el registro tiene errores:"; grep -E "ERROR|panicked" "$REGISTRO" | head -5; FALLAS=$((FALLAS+1))
 else

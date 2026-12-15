@@ -3,6 +3,7 @@
 //! - `admin`: admin-plataforma.
 //! - `persona:<correo>`: esa persona, con el correo verificado.
 //! - `sinverificar:<correo>`: esa persona, con el correo sin verificar.
+//! - `otracuenta:<correo>`: otra cuenta de Keycloak con el mismo correo (verificado).
 //! - `roto`: Keycloak responde 500.
 //! - cualquier otro: token vencido o revocado.
 #![allow(dead_code)]
@@ -21,7 +22,7 @@ async fn introspeccion(Form(form): Form<HashMap<String, String>>) -> (StatusCode
     let token = form.get("token").cloned().unwrap_or_default();
     let persona = |correo: &str, verificado: bool, roles: &[&str]| {
         json!({
-            "active": true, "iss": EMISOR, "sub": format!("kc-{correo}"), "token_type": "Bearer",
+            "active": true, "iss": EMISOR, "sub": format!("kc-{correo}"), "token_type": "Bearer", "aud": "crm-backend",
             "email": correo, "email_verified": verificado, "realm_access": {"roles": roles}
         })
     };
@@ -36,6 +37,11 @@ async fn introspeccion(Form(form): Form<HashMap<String, String>>) -> (StatusCode
     }
     if let Some(correo) = token.strip_prefix("persona:") {
         return (StatusCode::OK, Json(persona(correo, true, &[])));
+    }
+    if let Some(correo) = token.strip_prefix("otracuenta:") {
+        let mut v = persona(correo, true, &[]);
+        v["sub"] = json!(format!("kc-otra-{correo}"));
+        return (StatusCode::OK, Json(v));
     }
     if let Some(correo) = token.strip_prefix("sinverificar:") {
         return (StatusCode::OK, Json(persona(correo, false, &[])));

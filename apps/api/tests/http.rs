@@ -859,3 +859,133 @@ async fn login_empresa_o_membresia_suspendida_no_ve_nada_pero_admin_plataforma_s
         StatusCode::OK
     );
 }
+
+/// Todas las rutas protegidas, con un cuerpo válido donde hace falta, sobre la empresa `e` y la persona `u`.
+fn todas_las_rutas(e: &str, u: &str, rol: &str) -> Vec<(Method, String, Option<Value>)> {
+    let alta = json!({"correo": correo("x"), "nombre": "X", "rol_id": rol});
+    vec![
+        (Method::GET, "/v1/empresas".into(), None),
+        (
+            Method::POST,
+            "/v1/empresas".into(),
+            Some(json!({"nombre": "X", "slug": slug()})),
+        ),
+        (Method::GET, format!("/v1/empresas/{e}"), None),
+        (
+            Method::PATCH,
+            format!("/v1/empresas/{e}"),
+            Some(json!({"version": 1, "nombre": "Y"})),
+        ),
+        (Method::POST, format!("/v1/empresas/{e}/suspender"), None),
+        (Method::POST, format!("/v1/empresas/{e}/activar"), None),
+        (Method::GET, format!("/v1/empresas/{e}/roles"), None),
+        (Method::GET, format!("/v1/empresas/{e}/usuarios"), None),
+        (Method::POST, format!("/v1/empresas/{e}/usuarios"), Some(alta)),
+        (Method::GET, format!("/v1/empresas/{e}/usuarios/{u}"), None),
+        (
+            Method::PATCH,
+            format!("/v1/empresas/{e}/usuarios/{u}"),
+            Some(json!({"version": 1, "rol_id": rol})),
+        ),
+        (
+            Method::POST,
+            format!("/v1/empresas/{e}/usuarios/{u}/suspender"),
+            None,
+        ),
+        (
+            Method::POST,
+            format!("/v1/empresas/{e}/usuarios/{u}/activar"),
+            None,
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn login_cada_ruta_sin_sesion_es_401_y_cada_ruta_de_empresa_ajena_es_403_o_404() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let b = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let rosa = correo("rosa");
+    agregar(&app, &a, &rosa, "Administrador").await;
+    let gente_b = agregar(&app, &b, &correo("juan"), "Gerencia").await;
+    let rol_b = rol(&app, &b, "Marketing").await;
+    // SC-001: sin sesión, todas 401.
+    for (m, r, c) in todas_las_rutas(&b, &gente_b, &rol_b) {
+        let (s, _, _) = pedir_como(&app, None, m.clone(), &r, c).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED, "{m} {r}");
+    }
+    // SC-003: el Administrador de A no ve ni cambia nada de B. Las rutas de toda la plataforma dan 403; las de B, 404.
+    let t = format!("persona:{rosa}");
+    for (m, r, c) in todas_las_rutas(&b, &gente_b, &rol_b) {
+        let (s, _, _) = pedir_como(&app, Some(&t), m.clone(), &r, c).await;
+        let esperado = if r == "/v1/empresas" {
+            StatusCode::FORBIDDEN
+        } else {
+            StatusCode::NOT_FOUND
+        };
+        assert_eq!(s, esperado, "{m} {r}");
+    }
+    // Y B quedó igual: su persona sigue activa con su rol.
+    let (_, juan, _) = pedir(
+        &app,
+        Method::GET,
+        &format!("/v1/empresas/{b}/usuarios/{gente_b}"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        (juan["estado"].as_str(), juan["rol"]["nombre"].as_str()),
+        (Some("activa"), Some("Gerencia"))
+    );
+}
+
+#[tokio::test]
+async fn login_una_persona_tiene_una_sola_cuenta_de_keycloak() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let rosa = correo("rosa");
+    agregar(&app, &a, &rosa, "Administrador").await;
+    let ver = format!("/v1/empresas/{a}");
+    // Dos primeros pedidos a la vez con la misma cuenta: los dos entran y queda un solo enlace.
+    let t = format!("persona:{rosa}");
+    let (uno, dos) = tokio::join!(
+        pedir_como(&app, Some(&t), Method::GET, &ver, None),
+        pedir_como(&app, Some(&t), Method::GET, &ver, None)
+    );
+    assert_eq!((uno.0, dos.0), (StatusCode::OK, StatusCode::OK));
+    // Otra cuenta de Keycloak con el mismo correo no hereda a la persona.
+    let otra = format!("otracuenta:{rosa}");
+    let (s, e, _) = pedir_como(&app, Some(&otra), Method::GET, &ver, None).await;
+    assert_eq!(
+        (s, e["error"]["codigo"].as_str()),
+        (StatusCode::UNAUTHORIZED, Some("no_autenticado"))
+    );
+}
+
+#[tokio::test]
+async fn la_politica_propias_solo_deja_leer_las_membresias_de_la_persona() {
+    let Some((app, pool)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let rosa = agregar(&app, &a, &correo("rosa"), "Administrador").await;
+    agregar(&app, &a, &correo("juan"), "Gerencia").await;
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.usuario_id', $1, true)")
+        .bind(&rosa)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    // Con app.usuario_id de Rosa: solo su membresía, aunque la empresa tenga dos.
+    let vistas: Vec<Uuid> = sqlx::query_scalar("SELECT usuario_id FROM usuarios.membresias")
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(vistas, vec![Uuid::parse_str(&rosa).unwrap()]);
+    // Es solo de lectura: no puede cambiar ni su propia membresía.
+    let cambiadas = sqlx::query("UPDATE usuarios.membresias SET nombre = 'X'")
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .rows_affected();
+    assert_eq!(cambiadas, 0);
+    tx.rollback().await.unwrap();
+}
