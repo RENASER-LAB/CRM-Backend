@@ -274,10 +274,11 @@ fn rechazo_ruta(e: PathRejection) -> ErrorHttp {
 }
 
 /// Envuelve el router con las capas de resiliencia, de afuera hacia adentro: id de pedido, trazas con ese id, pánicos
-/// convertidos en 500 sin detalles, tiempo máximo (503 en JSON) y tope de cuerpo (413 en JSON). [`Router::layer`]
-/// aplica la última por fuera.
+/// convertidos en 500 sin detalles, tiempo máximo (503 en JSON), tope de cuerpo (413 en JSON) y, por dentro, el id del
+/// pedido para la auditoría. [`Router::layer`] aplica la última por fuera.
 pub fn con_capas(router: Router, tiempo_pedido: Duration) -> Router {
     router
+        .layer(from_fn(con_id_para_auditar))
         .layer(DefaultBodyLimit::max(TOPE_CUERPO))
         .layer(from_fn(move |req: Request, next: Next| {
             cortar_si_tarda(req, next, tiempo_pedido)
@@ -294,6 +295,22 @@ pub fn con_capas(router: Router, tiempo_pedido: Duration) -> Router {
                 ),
         )
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
+}
+
+/// Deja el `x-request-id` del pedido a mano de la auditoría ([`crate::auditoria::id_de_pedido`]) mientras el pedido corre.
+/// Si el id no sirve ([`crate::auditoria::id_aceptable`]), el pedido sigue sin él. Es la capa más interna: ya pasó por
+/// [`SetRequestIdLayer`], así que siempre hay un id.
+async fn con_id_para_auditar(req: Request, next: Next) -> Response {
+    let id = req
+        .headers()
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(crate::auditoria::id_aceptable)
+        .map(str::to_owned);
+    match id {
+        Some(id) => crate::auditoria::con_id_de_pedido(id, next.run(req)).await,
+        None => next.run(req).await,
+    }
 }
 
 /// Corta el pedido si pasa `tope` y responde [`ErrorHttp::tiempo_agotado`]. Al cortarlo se suelta su transacción, que

@@ -1,9 +1,11 @@
 //! Raíz de composición (`apps/api`): crea los adaptadores, los inyecta en los casos de uso y monta las rutas. Es el
 //! único lugar que conoce a todos los módulos (sección 3 de `arquitectura.md`).
 
+pub mod auditoria;
 mod avisos;
 mod roles_base;
 
+use auditoria::{ServicioAuditoria, Unidas};
 use avisos::ComandosUsuariosConAviso;
 use axum::Router;
 use axum::middleware::from_fn_with_state;
@@ -78,7 +80,9 @@ const ESPERA_MAXIMA_DE_CORREO: Duration = Duration::from_secs(3600);
 /// usuarios por la suya (`ConsultaPersonas`). Crear una empresa pide además sus roles base a usuarios por
 /// `AsegurarRolesBase` ([`ComandosEmpresasConRolesBase`]) y agregar a una persona encola su aviso por correo con
 /// `EncolarAviso` ([`ComandosUsuariosConAviso`]); el trabajador que manda esos correos es [`trabajador_de_correo`].
-/// Las rutas de empresas y usuarios exigen sesión con [`exigir_sesion`]; `salud` y `listo`, no. Todo va envuelto en las capas de resiliencia de [`http::con_capas`]. Falla
+/// La auditoría de una empresa junta la de los dos módulos por su API ([`auditoria::Unidas`]). Las rutas de empresas y
+/// usuarios exigen sesión con [`exigir_sesion`]; `salud` y `listo`, no. Todo va envuelto en las capas de resiliencia de
+/// [`http::con_capas`]. Falla
 /// si la configuración de Keycloak no sirve.
 pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> Result<Router, ErrorConfig> {
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
@@ -105,6 +109,13 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         ))),
         Arc::clone(&comandos_usuarios),
     ));
+    let consultas_auditoria = Arc::new(ServicioAuditoria::nuevo(
+        Arc::clone(&consultas_empresas),
+        Unidas(
+            LecturaEmpresasPg::nuevo(pool.clone()),
+            LecturaUsuariosPg::nuevo(pool.clone()),
+        ),
+    ));
     let identidad: Arc<Identidad> = Arc::new(ServicioIdentidad::nuevo(
         IntrospeccionKeycloak::nuevo(ConfigKeycloak {
             emisor: keycloak.emisor,
@@ -121,6 +132,7 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
             comandos_usuarios_con_aviso,
             consultas_usuarios,
         ))
+        .merge(auditoria::rutas(consultas_auditoria))
         .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
     let rutas = protegidas.merge(http::rutas_salud(pool));
     Ok(http::con_capas(rutas, tiempo_pedido))

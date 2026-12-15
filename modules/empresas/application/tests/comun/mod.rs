@@ -5,7 +5,7 @@
 use empresas_application::EmpresaVista;
 use empresas_application::ports::outbound::{CargarEmpresa, ErrorGuardar, GuardarEmpresa, LeerEmpresas};
 use empresas_domain::{CambiosEmpresa, Empresa, EstadoEmpresa, NuevaEmpresa};
-use kernel::{EmpresaId, ErrorAlmacen, Limite, Version};
+use kernel::{Autor, EmpresaId, ErrorAlmacen, Limite, Version};
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
 
@@ -14,6 +14,9 @@ use time::OffsetDateTime;
 #[derive(Default, Clone)]
 pub struct EnMemoria {
     filas: Arc<Mutex<Vec<Empresa>>>,
+    /// Lo que se anotaría en la auditoría: la acción y el autor, solo de los cambios que de verdad se guardan, como hace
+    /// el adaptador de PostgreSQL (un conflicto o un cambio que no cambia nada no anotan).
+    anotadas: Arc<Mutex<Vec<(&'static str, Autor)>>>,
     pub caido: bool,
 }
 
@@ -25,6 +28,15 @@ impl EnMemoria {
         }
     }
 
+    /// Lo anotado hasta ahora, en orden.
+    pub fn anotadas(&self) -> Vec<(&'static str, Autor)> {
+        self.anotadas.lock().unwrap().clone()
+    }
+
+    fn anotar(&self, accion: &'static str, autor: &Autor) {
+        self.anotadas.lock().unwrap().push((accion, autor.clone()));
+    }
+
     fn reemplazar(filas: &mut [Empresa], nueva: Empresa) -> Empresa {
         if let Some(f) = filas.iter_mut().find(|f| f.id() == nueva.id()) {
             *f = nueva.clone();
@@ -34,7 +46,7 @@ impl EnMemoria {
 }
 
 impl GuardarEmpresa for EnMemoria {
-    async fn crear(&self, n: &NuevaEmpresa) -> Result<Empresa, ErrorGuardar> {
+    async fn crear(&self, autor: &Autor, n: &NuevaEmpresa) -> Result<Empresa, ErrorGuardar> {
         if self.caido {
             return Err(ErrorAlmacen::NoDisponible.into());
         }
@@ -57,11 +69,13 @@ impl GuardarEmpresa for EnMemoria {
             OffsetDateTime::UNIX_EPOCH,
         );
         filas.push(e.clone());
+        self.anotar("crear", autor);
         Ok(e)
     }
 
     async fn editar(
         &self,
+        autor: &Autor,
         id: EmpresaId,
         c: &CambiosEmpresa,
         version: Version,
@@ -85,10 +99,19 @@ impl GuardarEmpresa for EnMemoria {
             Version(version.0 + 1),
             a.creado_en(),
         );
+        // Pedir lo mismo que ya había sube la versión pero no cambia ningún campo: no se anota, como en PostgreSQL.
+        if (nueva.nombre(), nueva.ruc(), nueva.zona_horaria()) != (a.nombre(), a.ruc(), a.zona_horaria()) {
+            self.anotar("editar", autor);
+        }
         Ok(Self::reemplazar(&mut filas, nueva))
     }
 
-    async fn cambiar_estado(&self, id: EmpresaId, estado: EstadoEmpresa) -> Result<Empresa, ErrorGuardar> {
+    async fn cambiar_estado(
+        &self,
+        autor: &Autor,
+        id: EmpresaId,
+        estado: EstadoEmpresa,
+    ) -> Result<Empresa, ErrorGuardar> {
         let mut filas = self.filas.lock().unwrap();
         let a = filas
             .iter()
@@ -107,6 +130,14 @@ impl GuardarEmpresa for EnMemoria {
             estado,
             Version(a.version().0 + 1),
             a.creado_en(),
+        );
+        self.anotar(
+            if estado == EstadoEmpresa::Suspendida {
+                "suspender"
+            } else {
+                "activar"
+            },
+            autor,
         );
         Ok(Self::reemplazar(&mut filas, nueva))
     }

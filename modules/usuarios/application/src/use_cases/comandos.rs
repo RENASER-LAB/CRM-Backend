@@ -8,7 +8,7 @@ use crate::ports::outbound::{
     ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, GuardarPermisosRol, GuardarRolesBase,
 };
 use crate::vista::{MiembroVista, PermisosRolVista, RolVista};
-use kernel::{Acceso, Actor, EmpresaId, ErrorAlmacen, Permiso, RolId, UsuarioId};
+use kernel::{Acceso, Actor, Autor, EmpresaId, ErrorAlmacen, Permiso, RolId, UsuarioId};
 use std::collections::BTreeSet;
 use usuarios_api::AsegurarRolesBase;
 use usuarios_domain::{ErrorDato, EstadoMembresia, Miembro, NuevoMiembro, RolConPermisos};
@@ -115,7 +115,10 @@ where
         objetivo: EstadoMembresia,
     ) -> Result<MiembroVista, ErrorUsuarios> {
         self.exigir(actor, empresa, Permiso::PersonasManejar).await?;
-        let m = self.almacen.cambiar_estado(empresa, usuario, objetivo).await?;
+        let m = self
+            .almacen
+            .cambiar_estado(&Autor::equipo(actor), empresa, usuario, objetivo)
+            .await?;
         Ok(MiembroVista::from(&m))
     }
 }
@@ -136,7 +139,10 @@ where
         self.exigir(actor, empresa, Permiso::PersonasManejar).await?;
         let nuevo = NuevoMiembro::validar(&d.correo, &d.nombre)?;
         Ok(MiembroVista::from(
-            &self.almacen.agregar(empresa, &nuevo, d.rol_id).await?,
+            &self
+                .almacen
+                .agregar(&Autor::equipo(actor), empresa, &nuevo, d.rol_id)
+                .await?,
         ))
     }
 
@@ -151,7 +157,7 @@ where
         self.exigir(actor, empresa, Permiso::PersonasManejar).await?;
         let m = self
             .almacen
-            .cambiar_rol(empresa, usuario, d.rol_id, d.version)
+            .cambiar_rol(&Autor::equipo(actor), empresa, usuario, d.rol_id, d.version)
             .await?;
         Ok(MiembroVista::from(&m))
     }
@@ -192,7 +198,7 @@ where
         let permisos = permisos_pedidos(&d.permisos)?;
         let r = self
             .almacen
-            .reemplazar_permisos(empresa, rol, &permisos, d.version)
+            .reemplazar_permisos(&Autor::equipo(actor), empresa, rol, &permisos, d.version)
             .await?;
         Ok(PermisosRolVista::from(&r))
     }

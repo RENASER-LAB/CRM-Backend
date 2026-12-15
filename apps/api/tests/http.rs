@@ -847,6 +847,7 @@ fn todas_las_rutas(e: &str, u: &str, rol: &str) -> Vec<(Method, String, Option<V
         ),
         (Method::POST, format!("/v1/empresas/{e}/suspender"), None),
         (Method::POST, format!("/v1/empresas/{e}/activar"), None),
+        (Method::GET, format!("/v1/empresas/{e}/auditoria"), None),
         (Method::GET, "/v1/permisos".into(), None),
         (Method::GET, format!("/v1/empresas/{e}/roles"), None),
         (

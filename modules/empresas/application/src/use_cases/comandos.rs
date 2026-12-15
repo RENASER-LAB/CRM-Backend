@@ -5,7 +5,7 @@ use crate::ports::inbound::{ComandosEmpresas, CrearEmpresa, EditarEmpresa};
 use crate::ports::outbound::{CargarEmpresa, ErrorGuardar, GuardarEmpresa};
 use crate::vista::EmpresaVista;
 use empresas_domain::{CambiosEmpresa, Empresa, ErrorDato, EstadoEmpresa, NuevaEmpresa};
-use kernel::{Acceso, Actor, EmpresaId};
+use kernel::{Acceso, Actor, Autor, EmpresaId};
 
 impl From<ErrorGuardar> for ErrorEmpresas {
     /// Pasa el error del almacén a uno del caso de uso; la zona desconocida es un dato inválido.
@@ -76,18 +76,23 @@ impl<A: GuardarEmpresa + CargarEmpresa> ServicioComandosEmpresas<A> {
     ) -> Result<EmpresaVista, ErrorEmpresas> {
         self.para_administrar(actor, id).await?;
         Ok(EmpresaVista::from(
-            &self.almacen.cambiar_estado(id, objetivo).await?,
+            &self
+                .almacen
+                .cambiar_estado(&Autor::equipo(actor), id, objetivo)
+                .await?,
         ))
     }
 }
 
 impl<A: GuardarEmpresa + CargarEmpresa> ComandosEmpresas for ServicioComandosEmpresas<A> {
     /// Solo admin-plataforma ([`Actor::administrar_plataforma`]). Valida con [`NuevaEmpresa::validar`] y guarda con
-    /// [`GuardarEmpresa::crear`].
+    /// [`GuardarEmpresa::crear`], que también anota la auditoría a nombre de [`Autor::equipo`].
     async fn crear(&self, actor: &Actor, d: CrearEmpresa) -> Result<EmpresaVista, ErrorEmpresas> {
         exigir(actor.administrar_plataforma(), actor, None)?;
         let nueva = NuevaEmpresa::validar(&d.nombre, &d.slug, d.ruc.as_deref(), d.zona_horaria.as_deref())?;
-        Ok(EmpresaVista::from(&self.almacen.crear(&nueva).await?))
+        Ok(EmpresaVista::from(
+            &self.almacen.crear(&Autor::equipo(actor), &nueva).await?,
+        ))
     }
 
     /// Solo admin-plataforma ([`Self::para_administrar`]). Valida con [`CambiosEmpresa::validar`] y edita con
@@ -112,7 +117,10 @@ impl<A: GuardarEmpresa + CargarEmpresa> ComandosEmpresas for ServicioComandosEmp
             }
         };
         Ok(EmpresaVista::from(
-            &self.almacen.editar(id, &cambios, d.version).await?,
+            &self
+                .almacen
+                .editar(&Autor::equipo(actor), id, &cambios, d.version)
+                .await?,
         ))
     }
 

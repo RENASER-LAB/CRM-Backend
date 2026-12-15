@@ -27,31 +27,45 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 
 /// El tope de viajes de cada ruta, medido con una persona ya enlazada (salvo donde el nombre diga otra cosa). Bajarlo
 /// es bienvenido; subirlo exige explicar en el commit qué consulta nueva hace falta.
-const TOPES: [(&str, usize); 19] = [
-    ("POST /v1/empresas", 7),
+///
+/// Pieza C (auditoría, 013-R9): cada comando que cambia algo suma el `INSERT` de su fila de auditoría, en la MISMA
+/// transacción. Antes → ahora: usuarios, +1 (ya tenían transacción): agregar 8 → 9, cambiar rol 7 → 8, suspender 7 → 8 y
+/// activar 7 → 8; suspender lo ya suspendido sigue en 7 porque no cambia nada y no anota nada. Empresas escribía sin
+/// transacción y la tabla de auditoría tiene seguridad por fila, así que además del `INSERT` suma `BEGIN`, `set_config` y
+/// `COMMIT` (3 más): crear 7 → 11, editar 3 → 7, suspender 3 → 7, activar 3 → 7 y suspender lo ya suspendido 3 → 6 (sin
+/// `INSERT`). La ruta nueva de leer la auditoría (`GET …/auditoria`) mide 11: dos de identidad, una para el estado de la
+/// empresa y, por cada uno de los dos módulos, `BEGIN`, `set_config`, `SELECT` y `COMMIT` (la tabla tiene seguridad por
+/// fila). Al juntar con la pieza A (permisos): cambiar los permisos de un rol (`PUT …/roles/{rol}/permisos`) también se
+/// anota (D3), así que suma el `INSERT` de su fila: 7 → 8, sin `BEGIN` ni `COMMIT` de más porque ya corría en una
+/// transacción. La fila sale de lo que el mismo `WITH` borró e insertó (`RETURNING`), sin lecturas nuevas. El resto de las
+/// rutas de A (el catálogo y la lectura de los permisos de un rol) conserva su tope.
+const TOPES: [(&str, usize); 20] = [
+    ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
     ("GET /v1/empresas/{id}", 3),
-    ("PATCH /v1/empresas/{id}", 3),
-    ("POST /v1/empresas/{id}/suspender", 3),
-    ("POST /v1/empresas/{id}/suspender (ya suspendida)", 3),
-    ("POST /v1/empresas/{id}/activar", 3),
+    ("GET /v1/empresas/{id}/auditoria", 11),
+    ("PATCH /v1/empresas/{id}", 7),
+    ("POST /v1/empresas/{id}/suspender", 7),
+    ("POST /v1/empresas/{id}/suspender (ya suspendida)", 6),
+    ("POST /v1/empresas/{id}/activar", 7),
     ("GET /v1/empresas/{id}/roles", 7),
-    // 8 de agregar + 5 del aviso por correo (spec 010): leer el nombre de la empresa (1) y encolar en la transacción de su
-    // empresa (BEGIN, set_config, INSERT y COMMIT). El trabajador manda el correo después y no cuenta aquí.
-    ("POST /v1/empresas/{id}/usuarios", 13),
+    // 9 de agregar (8 y el `INSERT` de su fila de auditoría) + 5 del aviso por correo (spec 010): leer el nombre de la
+    // empresa (1) y encolar en la transacción de su empresa (BEGIN, set_config, INSERT y COMMIT). El trabajador manda el
+    // correo después y no cuenta aquí.
+    ("POST /v1/empresas/{id}/usuarios", 14),
     ("GET /v1/empresas/{id}/usuarios", 7),
     ("GET /v1/empresas/{id}/usuarios/{usuario}", 7),
-    ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 7),
-    ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 7),
+    ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 8),
+    ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 8),
     (
         "POST /v1/empresas/{id}/usuarios/{usuario}/suspender (ya suspendida)",
         7,
     ),
-    ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 7),
+    ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 8),
     ("GET /v1/permisos", 2),
     ("GET /v1/empresas/{id}/roles/{rol}/permisos", 7),
-    ("PUT /v1/empresas/{id}/roles/{rol}/permisos", 7),
+    ("PUT /v1/empresas/{id}/roles/{rol}/permisos", 8),
 ];
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
@@ -321,8 +335,17 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     )
     .await;
 
-    // Admin-plataforma: la lista, la edición y los estados de la empresa.
+    // Admin-plataforma: la lista, la auditoría, la edición y los estados de la empresa.
     let admin = comun::ADMIN;
+    m.medir(
+        "GET /v1/empresas/{id}/auditoria",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{empresa}/auditoria?limite=5"),
+        None,
+    )
+    .await;
     m.medir(
         "GET /v1/empresas",
         ok,
