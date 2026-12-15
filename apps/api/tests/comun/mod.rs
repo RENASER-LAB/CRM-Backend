@@ -13,6 +13,7 @@ use axum::routing::post;
 use axum::{Form, Json, Router};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::time::Duration;
 
 pub const EMISOR: &str = "http://keycloak.prueba/realms/crm";
 pub const ADMIN: &str = "admin";
@@ -61,6 +62,34 @@ pub async fn keycloak() -> plataforma::config::Keycloak {
         cliente: "crm-backend".into(),
         secreto: "secreto".into(),
     }
+}
+
+/// La aplicación conectada a la base de prueba, ya migrada, con un Keycloak de mentira que responde.
+pub async fn app() -> Option<(Router, sqlx::PgPool)> {
+    let keycloak = keycloak().await;
+    app_con(keycloak).await
+}
+
+/// La aplicación con la configuración de Keycloak dada; `None` si no hay base y no se exige.
+pub async fn app_con(keycloak: plataforma::config::Keycloak) -> Option<(Router, sqlx::PgPool)> {
+    let (Ok(url), Ok(url_dueno)) = (
+        std::env::var("TEST_DATABASE_URL"),
+        std::env::var("TEST_DATABASE_URL_MIGRACIONES"),
+    ) else {
+        assert!(
+            std::env::var("EXIGIR_BD").is_err(),
+            "faltan las URL de la base de prueba y EXIGIR_BD=1 las exige"
+        );
+        eprintln!("sin TEST_DATABASE_URL y TEST_DATABASE_URL_MIGRACIONES: se salta la prueba de integración");
+        return None;
+    };
+    // Migra el dueño de las tablas; la app y las pruebas usan crm_app, que no lo es.
+    let dueno = plataforma::bd::conectar(&url_dueno, 2).await.unwrap();
+    crm_api::migrar(&dueno).await.unwrap();
+    dueno.close().await;
+    let pool = plataforma::bd::conectar(&url, 5).await.unwrap();
+    let app = crm_api::aplicacion(pool.clone(), Duration::from_secs(10), keycloak).unwrap();
+    Some((app, pool))
 }
 
 /// Configuración que apunta a un puerto donde no hay nadie: Keycloak caído.

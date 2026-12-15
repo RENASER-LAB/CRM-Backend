@@ -8,41 +8,14 @@
 
 mod comun;
 
+use comun::{app, app_con};
+
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use serde_json::{Value, json};
-use std::time::Duration;
 use tower::ServiceExt;
 use uuid::Uuid;
-
-/// La aplicación conectada a la base de prueba, ya migrada, con un Keycloak de mentira que responde.
-async fn app() -> Option<(Router, sqlx::PgPool)> {
-    let keycloak = comun::keycloak().await;
-    app_con(keycloak).await
-}
-
-/// La aplicación con la configuración de Keycloak dada; `None` si no hay base y no se exige.
-async fn app_con(keycloak: plataforma::config::Keycloak) -> Option<(Router, sqlx::PgPool)> {
-    let (Ok(url), Ok(url_dueno)) = (
-        std::env::var("TEST_DATABASE_URL"),
-        std::env::var("TEST_DATABASE_URL_MIGRACIONES"),
-    ) else {
-        assert!(
-            std::env::var("EXIGIR_BD").is_err(),
-            "faltan las URL de la base de prueba y EXIGIR_BD=1 las exige"
-        );
-        eprintln!("sin TEST_DATABASE_URL y TEST_DATABASE_URL_MIGRACIONES: se salta la prueba de integración");
-        return None;
-    };
-    // Migra el dueño de las tablas; la app y las pruebas usan crm_app, que no lo es.
-    let dueno = plataforma::bd::conectar(&url_dueno, 2).await.unwrap();
-    crm_api::migrar(&dueno).await.unwrap();
-    dueno.close().await;
-    let pool = plataforma::bd::conectar(&url, 5).await.unwrap();
-    let app = crm_api::aplicacion(pool.clone(), Duration::from_secs(10), keycloak).unwrap();
-    Some((app, pool))
-}
 
 /// Un pedido como admin-plataforma (que puede todo, FR-011) y su respuesta: estado, cuerpo JSON (o `null`) y el
 /// `x-request-id`. Para pedir como otra persona, [`pedir_como`].

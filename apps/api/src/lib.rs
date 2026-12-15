@@ -2,7 +2,9 @@
 //! único lugar que conoce a todos los módulos (sección 3 de `arquitectura.md`).
 
 use axum::Router;
+use axum::http::header;
 use axum::middleware::from_fn_with_state;
+use axum::routing::get;
 use empresas_application::ServicioEmpresas;
 use empresas_outbound::RepoEmpresasPg;
 use identidad_application::ServicioIdentidad;
@@ -22,6 +24,19 @@ type Empresas = ServicioEmpresas<RepoEmpresasPg>;
 type Usuarios = ServicioUsuarios<RepoUsuariosPg, EmpresasPorApi<Empresas>>;
 type Identidad = ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<Usuarios>>;
 
+/// El contrato OpenAPI de la API, escrito a mano en `docs/api/openapi.json` y embebido al compilar: lo que sirve
+/// `GET /openapi.json` es siempre el archivo del repositorio.
+const CONTRATO: &str = include_str!("../../../docs/api/openapi.json");
+
+/// `GET /openapi.json`: responde [`CONTRATO`] como JSON, sin token (no es secreto). Lo monta [`aplicacion`] fuera de
+/// `/v1` y de la sesión; Swagger UI y ZAP lo leen de aquí o del archivo.
+fn rutas_contrato() -> Router {
+    Router::new().route(
+        "/openapi.json",
+        get(|| async { ([(header::CONTENT_TYPE, "application/json")], CONTRATO) }),
+    )
+}
+
 /// Corre las migraciones de cada módulo en orden de dependencia: usuarios apunta a `empresas.empresas` e identidad a
 /// `usuarios.usuarios`.
 pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
@@ -36,7 +51,8 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
 }
 
 /// Arma la aplicación: servicios con sus repositorios; usuarios consulta empresas por su API e identidad consulta
-/// usuarios por la suya. Las rutas de empresas y usuarios exigen sesión con [`exigir_sesion`]; `salud` y `listo`, no.
+/// usuarios por la suya. Las rutas de empresas y usuarios exigen sesión con [`exigir_sesion`]; `salud`, `listo` y
+/// `openapi.json` ([`rutas_contrato`]), no.
 /// Todo va envuelto en las capas de resiliencia de [`http::con_capas`]. Falla si la configuración de Keycloak no sirve.
 pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> Result<Router, ErrorConfig> {
     let empresas = Arc::new(ServicioEmpresas::nuevo(RepoEmpresasPg::nuevo(pool.clone())));
@@ -58,6 +74,6 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         .merge(empresas_inbound::rutas(empresas))
         .merge(usuarios_inbound::rutas(usuarios))
         .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
-    let rutas = protegidas.merge(http::rutas_salud(pool));
+    let rutas = protegidas.merge(http::rutas_salud(pool)).merge(rutas_contrato());
     Ok(http::con_capas(rutas, tiempo_pedido))
 }
