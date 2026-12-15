@@ -2,6 +2,8 @@
 
 mod comandos;
 mod consultas;
+mod marcas;
 
 pub use comandos::{ComandosEmpresas, CrearEmpresa, EditarEmpresa};
 pub use consultas::{ConsultasEmpresas, FiltroEmpresas};
+pub use marcas::{ComandosMarcas, ConsultasMarcas, CrearMarca, EditarMarca, FiltroMarcas};

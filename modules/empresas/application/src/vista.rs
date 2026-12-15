@@ -2,7 +2,7 @@
 //! directo desde la base; los comandos, desde la entidad (`From<&Empresa>` vive en `use_cases/comandos.rs`).
 
 use empresas_domain::EstadoEmpresa;
-use kernel::{EmpresaId, Version};
+use kernel::{EmpresaId, MarcaId, Version};
 use time::OffsetDateTime;
 
 /// Una empresa lista para mostrar.
@@ -24,4 +24,17 @@ impl EmpresaVista {
     pub fn activa(&self) -> bool {
         self.estado == EstadoEmpresa::Activa.como_texto()
     }
+}
+
+/// Una marca lista para mostrar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarcaVista {
+    pub id: MarcaId,
+    pub empresa: EmpresaId,
+    pub nombre: String,
+    pub nombre_corto: String,
+    pub color: String,
+    pub estado: &'static str,
+    pub version: Version,
+    pub creado_en: OffsetDateTime,
 }
