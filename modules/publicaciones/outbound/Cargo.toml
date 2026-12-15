@@ -24,6 +24,7 @@ base64.workspace = true
 ia-api.workspace = true
 archivos-api.workspace = true
 empresas-api.workspace = true
+usuarios-api.workspace = true
 
 [dev-dependencies]
 # Las pruebas de integración migran antes empresas (marcas) y archivos, a los que apuntan las tablas de publicaciones.

@@ -3,16 +3,26 @@
 //! conecta (ARCH-01).
 
 mod auditoria;
+mod auditoria_pedido;
 mod carga;
+mod cola;
 mod escritura;
 mod filas;
+mod ia;
 mod lectura;
+mod otros_modulos;
 mod prompts;
 mod reglas_red;
 mod render;
 
+pub use auditoria_pedido::AuditoriaPedidoPg;
+pub use cola::ColaPedidosIa;
 pub use escritura::EscrituraPublicacionesPg;
+pub use ia::IaAdaptador;
 pub use lectura::LecturaPublicacionesPg;
+pub use otros_modulos::{
+    ActoresDeUsuarios, AvisoPorTraza, EmpresasActivas, ImagenesEnArchivos, MarcasDeEmpresas,
+};
 pub use prompts::PromptsEmbebidos;
 pub use reglas_red::ReglasRedPg;
 pub use render::{ReintentoRender, RenderHttp};
