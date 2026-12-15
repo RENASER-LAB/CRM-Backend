@@ -1,0 +1,65 @@
+# Corre la verificación completa del backend en cada PR y en cada push a main (sección 6 de arquitectura.md).
+# Para que un PR no se pueda fusionar con esto en rojo, el dueño activa la protección de la rama main en GitHub.
+name: verificar
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Mínimo privilegio: el flujo solo lee el repositorio.
+permissions:
+  contents: read
+
+# Un push nuevo a un PR cancela la corrida vieja; en main nunca se cancela.
+concurrency:
+  group: verificar-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verificar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      AUDIT_VERSION: 0.23.0
+      DENY_VERSION: 0.22.3
+      # El núcleo del arnés no está en el CI: verificar.sh solo revisa el perfil (ver su encabezado).
+      ARNES_OMITIR: "1"
+    steps:
+      - name: Traer el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust de rust-toolchain.toml
+        run: rustup toolchain install && rustup show active-toolchain
+
+      - name: Caché de Cargo y de cargo-audit y cargo-deny
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-audit
+            ~/.cargo/bin/cargo-deny
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-audit${{ env.AUDIT_VERSION }}-deny${{ env.DENY_VERSION }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-audit${{ env.AUDIT_VERSION }}-deny${{ env.DENY_VERSION }}-
+
+      - name: Instalar cargo-audit y cargo-deny (versiones fijas, comprobadas)
+        run: |
+          cargo audit --version 2>/dev/null | grep -qx "cargo-audit-audit $AUDIT_VERSION" || cargo install --locked --force "cargo-audit@$AUDIT_VERSION"
+          cargo deny --version 2>/dev/null | grep -qx "cargo-deny $DENY_VERSION" || cargo install --locked --force "cargo-deny@$DENY_VERSION"
+          cargo audit --version | grep -qx "cargo-audit-audit $AUDIT_VERSION"
+          cargo deny --version | grep -qx "cargo-deny $DENY_VERSION"
+
+      - name: Verificación completa (con PostgreSQL 18 en Docker)
+        run: scripts/verificar.sh
+
+      - name: E2E con el servicio real
+        run: scripts/e2e.sh
+
+      - name: Registro del servicio en el E2E
+        if: always()
+        run: cat target/e2e/servicio.log || true

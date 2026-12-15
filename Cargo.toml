@@ -17,6 +17,11 @@ members = [
     "modules/identidad/application",
     "modules/identidad/inbound",
     "modules/identidad/outbound",
+    "modules/notificaciones/api",
+    "modules/notificaciones/domain",
+    "modules/notificaciones/application",
+    "modules/notificaciones/inbound",
+    "modules/notificaciones/outbound",
     "apps/api",
     "architecture-tests",
 ]
@@ -54,6 +59,10 @@ tracing-subscriber = { version = "=0.3.24", features = ["env-filter", "json"] }
 # desplegar.
 oauth2 = { version = "=5.0.0", default-features = false, features = ["reqwest"] }
 reqwest = { version = "=0.12.28", default-features = false }
+# Correo (2026-12-15): lettre con Tokio y TLS por rustls desde el inicio. Solo lo necesario: sin native-tls, sin pool
+# (cada envío abre su conexión) y sin hostname. aws-lc-rs es el motor criptográfico de rustls (el otro, ring, está en
+# desuso) y rustls-native-certs lee las CA del sistema para validar los certificados.
+lettre = { version = "=0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "aws-lc-rs", "rustls-native-certs"] }
 
 kernel = { path = "shared/kernel" }
 plataforma = { path = "platform" }
@@ -71,3 +80,8 @@ identidad-domain = { path = "modules/identidad/domain" }
 identidad-application = { path = "modules/identidad/application" }
 identidad-inbound = { path = "modules/identidad/inbound" }
 identidad-outbound = { path = "modules/identidad/outbound" }
+notificaciones-api = { path = "modules/notificaciones/api" }
+notificaciones-domain = { path = "modules/notificaciones/domain" }
+notificaciones-application = { path = "modules/notificaciones/application" }
+notificaciones-inbound = { path = "modules/notificaciones/inbound" }
+notificaciones-outbound = { path = "modules/notificaciones/outbound" }

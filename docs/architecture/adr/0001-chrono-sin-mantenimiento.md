@@ -12,8 +12,7 @@ cambiarlo por `oauth2` 5.0, del mismo autor, que es lo que hace la introspecció
 dos.
 
 ## Decisión
-Ignorar solo RUSTSEC-2026-0543 en `.cargo/audit.toml` y, cuando la rama tenga el `deny.toml` del PR #2, también ahí,
-con este ADR como motivo. Ninguna otra
+Ignorar solo RUSTSEC-2026-0543 en `.cargo/audit.toml` y en `deny.toml`, con este ADR como motivo. Ninguna otra
 advertencia de `chrono` se ignora: si sale una vulnerabilidad real, `cargo audit` y `cargo deny` vuelven a frenar.
 
 ## Consecuencias

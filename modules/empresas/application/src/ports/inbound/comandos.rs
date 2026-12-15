@@ -1,9 +1,9 @@
-//! Puerto de entrada: lo que el adaptador HTTP puede pedirle al módulo. Usa datos simples, no tipos del dominio
-//! (ARCH-03): el caso de uso los valida.
+//! Puerto de entrada de los comandos: lo que cambia empresas. Usa datos simples, no tipos del dominio (ARCH-03): el caso
+//! de uso los valida.
 
 use crate::use_cases::ErrorEmpresas;
 use crate::vista::EmpresaVista;
-use kernel::{Actor, EmpresaId, Limite, Pagina, Version};
+use kernel::{Actor, EmpresaId, Version};
 use std::future::Future;
 
 /// Datos para crear una empresa, tal como llegan.
@@ -24,31 +24,13 @@ pub struct EditarEmpresa {
     pub zona_horaria: Option<String>,
 }
 
-/// Cómo filtrar y paginar la lista de empresas.
-#[derive(Debug, Clone)]
-pub struct FiltroEmpresas {
-    pub estado: Option<String>,
-    pub despues: Option<EmpresaId>,
-    pub limite: Limite,
-}
-
-/// Todo lo que se puede hacer con empresas, siempre en nombre de un [`Actor`] cuyo permiso decide el caso de uso
-/// (ARCH-02). Lo implementa [`crate::ServicioEmpresas`].
-pub trait CasosEmpresas: Send + Sync {
+/// Todo lo que cambia empresas, siempre en nombre de un [`Actor`] cuyo permiso decide el caso de uso (ARCH-02). Lo
+/// implementa [`crate::ServicioComandosEmpresas`] y lo llaman los `POST` y `PATCH` del adaptador HTTP.
+pub trait ComandosEmpresas: Send + Sync {
     fn crear(
         &self,
         actor: &Actor,
         datos: CrearEmpresa,
-    ) -> impl Future<Output = Result<EmpresaVista, ErrorEmpresas>> + Send;
-    fn listar(
-        &self,
-        actor: &Actor,
-        filtro: FiltroEmpresas,
-    ) -> impl Future<Output = Result<Pagina<EmpresaVista, EmpresaId>, ErrorEmpresas>> + Send;
-    fn ver(
-        &self,
-        actor: &Actor,
-        id: EmpresaId,
     ) -> impl Future<Output = Result<EmpresaVista, ErrorEmpresas>> + Send;
     fn editar(
         &self,
