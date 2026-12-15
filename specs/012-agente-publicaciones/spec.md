@@ -78,4 +78,8 @@ Decisión presentada en el artifact «Agente de publicaciones» (https://claude.
 7. **Hashtags:** los decide cada cliente; el tope por marca y red es configurable, no fijo en el código.
 8. **Base:** la rama sale de `feature/notificaciones` para reutilizar login, CQRS, `Actor` y notificaciones.
 9. **Marcas:** solo el Administrador las crea, edita, archiva y activa; verlas, todo miembro activo de la empresa.
-10. Crates aprobados para el plan: `rig-agent` y `rig-reqwest` 0.47.2 (reqwest 0.13 junto a la 0.12.28). Ver `plan.md`.
+10. **Topes por cliente:** `reglas_red` va por marca, red **y formato** (como hoy en n8n, donde el flyer usa otros topes).
+11. **Flyer:** una publicación con dos láminas: la 1 en 4:5 (feed) y la 2 en 9:16 (historia); la publicación es retrato.
+12. **Hashtag de la marca:** columna opcional `hashtag` en `marcas`, que edita el Administrador; va primero.
+13. **base64 0.23.1** aprobado como dependencia directa, solo en `ia-outbound`.
+14. Crates aprobados para el plan: `rig-agent` y `rig-reqwest` 0.47.2 (reqwest 0.13 junto a la 0.12.28). Ver `plan.md`.
