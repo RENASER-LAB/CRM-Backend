@@ -802,3 +802,21 @@ async fn la_migracion_0005_da_sus_permisos_iniciales_a_las_empresas_que_ya_exist
         "la 0005 dejó sin FORCE la seguridad por fila de alguna tabla"
     );
 }
+
+#[tokio::test]
+async fn un_administrador_sin_permisos_recibe_todos_pero_a_ningun_otro_rol_vacio_se_le_devuelve_nada() {
+    // Aceptación: 013-R2
+    let Some((app, pool)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    // Gerencia quedó vacía porque el Administrador así lo quiso; el Administrador quedó vacío como lo dejaría un binario
+    // anterior a la 0005 que creó el rol y no los permisos.
+    quitar_todos(&pool, &a, &rol(&app, &a, "Gerencia").await).await;
+    quitar_todos(&pool, &a, &rol(&app, &a, "Administrador").await).await;
+    let mut esperado = iniciales();
+    esperado.insert("Gerencia".to_owned(), vec![]);
+    // La vuelta de segundo plano repara al Administrador, y repetirla no cambia nada más.
+    for _ in 0..2 {
+        crm_api::completar_roles_ahora(&pool).await.unwrap();
+        assert_eq!(permisos_por_rol(&pool, &a).await, esperado);
+    }
+}

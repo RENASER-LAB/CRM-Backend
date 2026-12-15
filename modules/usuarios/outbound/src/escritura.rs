@@ -228,11 +228,16 @@ impl GuardarPermisosRol for EscrituraUsuariosPg {
 }
 
 impl GuardarRolesBase for EscrituraUsuariosPg {
-    /// Un solo `INSERT` en una transacción fijada a la empresa: crea los [`ROLES_BASE`] que falten y, solo a los que
+    /// Una sola sentencia en una transacción fijada a la empresa. Crea los [`ROLES_BASE`] que falten y, solo a los que
     /// acaba de crear, les da sus [`permisos_iniciales`] (un `WITH` lee lo que insertó con `RETURNING`). `ON CONFLICT DO
     /// NOTHING` deja los roles que ya existen sin tocar y no los devuelve, así que repetirlo no duplica nada ni
     /// devuelve un permiso que el Administrador ya le quitó a un rol. Dos pedidos a la vez: el que pierde la carrera no
     /// recibe filas del rol y no agrega permisos.
+    ///
+    /// Además repara una sola cosa: si el rol protegido ([`ROL_PROTEGIDO`], el Administrador) existe con cero permisos
+    /// (lo creó un binario anterior a la 0005), se le dan todos los del catálogo. Es seguro porque nadie puede cambiar sus
+    /// permisos, así que cero solo puede ser un rol a medio crear; a ningún otro rol se le devuelve nada, porque un rol
+    /// vacío puede ser lo que el Administrador quiso.
     async fn asegurar_roles_base(&self, empresa: EmpresaId) -> Result<(), ErrorAlmacen> {
         let (roles, permisos): (Vec<&str>, Vec<&str>) = ROLES_BASE
             .into_iter()
@@ -248,16 +253,25 @@ impl GuardarRolesBase for EscrituraUsuariosPg {
                  INSERT INTO usuarios.roles (empresa_id, nombre, es_sistema)
                  SELECT $1, nombre, true FROM unnest($2::text[]) AS nombre
                  ON CONFLICT ON CONSTRAINT roles_nombre_unico DO NOTHING
-                 RETURNING id, nombre)
+                 RETURNING id, nombre),
+             iniciales AS (
+                 INSERT INTO usuarios.rol_permisos (empresa_id, rol_id, permiso_codigo)
+                 SELECT $1, n.id, p.permiso
+                 FROM nuevos n
+                 JOIN unnest($3::text[], $4::text[]) AS p(rol, permiso) ON p.rol = n.nombre)
              INSERT INTO usuarios.rol_permisos (empresa_id, rol_id, permiso_codigo)
-             SELECT $1, n.id, p.permiso
-             FROM nuevos n
-             JOIN unnest($3::text[], $4::text[]) AS p(rol, permiso) ON p.rol = n.nombre",
+             SELECT $1, r.id, p.codigo
+             FROM usuarios.roles r CROSS JOIN usuarios.permisos p
+             WHERE r.empresa_id = $1 AND r.nombre = $5
+               AND NOT EXISTS (SELECT 1 FROM usuarios.rol_permisos rp
+                               WHERE rp.empresa_id = r.empresa_id AND rp.rol_id = r.id)
+             ON CONFLICT DO NOTHING",
         )
         .bind(empresa.valor())
         .bind(ROLES_BASE.as_slice())
         .bind(roles)
         .bind(permisos)
+        .bind(ROL_PROTEGIDO)
         .execute(&mut *tx)
         .await
         .map_err(error_almacen)?;
