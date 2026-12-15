@@ -7,7 +7,7 @@ pub use introspeccion::{ConfigKeycloak, ErrorConfig, IntrospeccionKeycloak};
 
 use identidad_application::ports::{Identidades, PersonasDelCrm};
 use kernel::{ErrorAlmacen, Membresia, UsuarioId};
-use plataforma::bd::error_almacen;
+use plataforma::bd::{error_almacen, viola_unica};
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
 use std::sync::Arc;
@@ -29,6 +29,7 @@ pub struct RepoIdentidadesPg {
 }
 
 impl RepoIdentidadesPg {
+    /// Usa el pool de la app (`crm_app`), que solo puede leer y crear enlaces.
     pub fn nuevo(pool: PgPool) -> Self {
         Self { pool }
     }
@@ -48,14 +49,15 @@ impl Identidades for RepoIdentidadesPg {
         Ok(id.map(UsuarioId::desde))
     }
 
-    /// `ON CONFLICT DO NOTHING` y vuelve a leer: si dos pedidos enlazan a la vez, ambos ven el mismo enlace.
+    /// `ON CONFLICT DO NOTHING` y vuelve a leer: si dos pedidos enlazan a la vez, ambos ven el mismo enlace. Si la
+    /// persona ya es de otra cuenta, la restricción `identidades_usuario_unico` lo frena y devuelve `None`.
     async fn enlazar(
         &self,
         emisor: &str,
         sujeto: &str,
         persona: UsuarioId,
-    ) -> Result<UsuarioId, ErrorAlmacen> {
-        sqlx::query(
+    ) -> Result<Option<UsuarioId>, ErrorAlmacen> {
+        let guardado = sqlx::query(
             "INSERT INTO identidad.identidades (emisor, sujeto, usuario_id) VALUES ($1, $2, $3)
              ON CONFLICT (emisor, sujeto) DO NOTHING",
         )
@@ -63,11 +65,16 @@ impl Identidades for RepoIdentidadesPg {
         .bind(sujeto)
         .bind(persona.valor())
         .execute(&self.pool)
-        .await
-        .map_err(error_almacen)?;
+        .await;
+        match guardado {
+            Err(e) if viola_unica(&e, "identidades_usuario_unico") => return Ok(None),
+            Err(e) => return Err(error_almacen(e)),
+            Ok(_) => {}
+        }
         self.persona_de(emisor, sujeto)
             .await?
             .ok_or_else(|| ErrorAlmacen::Interno("el enlace recién guardado no aparece".into()))
+            .map(Some)
     }
 }
 

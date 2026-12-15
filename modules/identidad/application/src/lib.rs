@@ -3,7 +3,7 @@
 
 pub mod ports;
 
-use identidad_domain::{ErrorSesion, Sesion};
+use identidad_domain::{ErrorSesion, Sesion, revisar_token};
 use kernel::{Actor, ErrorAlmacen, UsuarioId};
 use ports::{ErrorIntrospeccion, Identidades, IntrospeccionTokens, PersonasDelCrm};
 
@@ -45,7 +45,8 @@ impl<T, I, P> ServicioIdentidad<T, I, P> {
 
 impl<T: IntrospeccionTokens, I: Identidades, P: PersonasDelCrm> ServicioIdentidad<T, I, P> {
     /// La persona de la sesión: la ya enlazada o, la primera vez, la del correo verificado, que se enlaza con
-    /// [`Identidades::enlazar`] (FR-007 y FR-010). `None` si no hay persona: el actor no tendrá membresías.
+    /// [`Identidades::enlazar`] (FR-007 y FR-010). `None` si no hay persona: el actor no tendrá membresías. Si la persona
+    /// ya es de otra cuenta, la sesión no sirve (401).
     async fn persona(&self, s: &Sesion) -> Result<Option<UsuarioId>, ErrorAcceso> {
         if let Some(p) = self.identidades.persona_de(s.emisor(), s.sujeto()).await? {
             return Ok(Some(p));
@@ -56,14 +57,18 @@ impl<T: IntrospeccionTokens, I: Identidades, P: PersonasDelCrm> ServicioIdentida
         let Some(p) = self.personas.por_correo(correo).await? else {
             return Ok(None);
         };
-        Ok(Some(self.identidades.enlazar(s.emisor(), s.sujeto(), p).await?))
+        match self.identidades.enlazar(s.emisor(), s.sujeto(), p).await? {
+            Some(enlazada) => Ok(Some(enlazada)),
+            None => Err(ErrorSesion::PersonaDeOtraCuenta.into()),
+        }
     }
 }
 
 impl<T: IntrospeccionTokens, I: Identidades, P: PersonasDelCrm> ResolverActor for ServicioIdentidad<T, I, P> {
-    /// Introspección con [`IntrospeccionTokens`], sesión con [`Sesion::desde`], persona con `persona` y membresías
+    /// Tamaño con [`revisar_token`], introspección con [`IntrospeccionTokens`], sesión con [`Sesion::desde`], persona con `persona` y membresías
     /// con [`PersonasDelCrm::membresias`]. Los permisos los decide después cada caso de uso con el actor.
     async fn resolver(&self, token: &str) -> Result<Actor, ErrorAcceso> {
+        revisar_token(token)?;
         let sesion = Sesion::desde(self.tokens.introspectar(token).await?)?;
         let usuario = self.persona(&sesion).await?;
         let membresias = match usuario {

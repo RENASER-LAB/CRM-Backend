@@ -8,10 +8,10 @@ CREATE TABLE identidad.identidades (
     sujeto     text        NOT NULL CHECK (length(sujeto) BETWEEN 1 AND 255),
     usuario_id uuid        NOT NULL REFERENCES usuarios.usuarios (id),
     creado_en  timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (emisor, sujeto)
+    PRIMARY KEY (emisor, sujeto),
+    -- Una persona, una sola cuenta: si el correo pasa a otra cuenta (por ejemplo, se reasigna), no hereda a la persona.
+    CONSTRAINT identidades_usuario_unico UNIQUE (usuario_id)
 );
-
-CREATE INDEX identidades_usuario ON identidad.identidades (usuario_id);
 
 -- Mínimo privilegio: la app lee y crea enlaces; no los cambia ni los borra.
 GRANT USAGE ON SCHEMA identidad TO crm_app;

@@ -33,6 +33,7 @@ impl IntrospeccionTokens for Tokens {
 #[derive(Default)]
 struct Enlaces(Mutex<HashMap<(String, String), UsuarioId>>);
 
+/// Mismo contrato que PostgreSQL: la cuenta enlazada se respeta y una persona tiene una sola cuenta.
 impl Identidades for Enlaces {
     async fn persona_de(&self, emisor: &str, sujeto: &str) -> Result<Option<UsuarioId>, ErrorAlmacen> {
         Ok(self
@@ -48,13 +49,17 @@ impl Identidades for Enlaces {
         emisor: &str,
         sujeto: &str,
         persona: UsuarioId,
-    ) -> Result<UsuarioId, ErrorAlmacen> {
-        Ok(*self
-            .0
-            .lock()
-            .unwrap()
-            .entry((emisor.into(), sujeto.into()))
-            .or_insert(persona))
+    ) -> Result<Option<UsuarioId>, ErrorAlmacen> {
+        let mut m = self.0.lock().unwrap();
+        let clave = (emisor.to_string(), sujeto.to_string());
+        if let Some(p) = m.get(&clave) {
+            return Ok(Some(*p));
+        }
+        if m.values().any(|p| *p == persona) {
+            return Ok(None);
+        }
+        m.insert(clave, persona);
+        Ok(Some(persona))
     }
 }
 
@@ -162,4 +167,31 @@ async fn si_keycloak_no_responde_no_se_deja_pasar() {
         s.resolver("t1").await,
         Err(ErrorAcceso::ProveedorNoDisponible(_))
     ));
+}
+
+#[tokio::test]
+async fn una_persona_tiene_una_sola_cuenta_y_otra_cuenta_con_su_correo_no_entra() {
+    let s = servicio(&[
+        ("t1", datos("kc-rosa", "rosa@renaser.pe", true, &[])),
+        ("t2", datos("kc-otra-cuenta", "rosa@renaser.pe", true, &[])),
+    ]);
+    assert_eq!(s.resolver("t1").await.unwrap().usuario, Some(ROSA));
+    assert_eq!(
+        s.resolver("t2").await,
+        Err(ErrorAcceso::NoAutenticado(ErrorSesion::PersonaDeOtraCuenta))
+    );
+}
+
+#[tokio::test]
+async fn un_token_enorme_se_rechaza_sin_preguntar_a_keycloak() {
+    let t = Tokens {
+        datos: HashMap::new(),
+        caido: true,
+    };
+    let s = ServicioIdentidad::nuevo(t, Enlaces::default(), Personas);
+    let enorme = "a".repeat(identidad_domain::TOPE_TOKEN + 1);
+    assert_eq!(
+        s.resolver(&enorme).await,
+        Err(ErrorAcceso::NoAutenticado(ErrorSesion::TokenFueraDeTamano))
+    );
 }

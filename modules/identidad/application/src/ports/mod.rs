@@ -27,24 +27,24 @@ pub trait Identidades: Send + Sync {
         emisor: &str,
         sujeto: &str,
     ) -> impl Future<Output = Result<Option<UsuarioId>, ErrorAlmacen>> + Send;
-    /// Enlaza la cuenta a la persona. Si dos pedidos lo hacen a la vez, gana el primero y devuelve la persona que
-    /// quedó enlazada (idempotente).
+    /// Enlaza la cuenta a la persona y devuelve la persona enlazada. Si dos pedidos lo hacen a la vez, ambos ven el
+    /// mismo enlace (idempotente). `None` si la persona ya está enlazada a otra cuenta: una persona, una cuenta.
     fn enlazar(
         &self,
         emisor: &str,
         sujeto: &str,
         persona: UsuarioId,
-    ) -> impl Future<Output = Result<UsuarioId, ErrorAlmacen>> + Send;
+    ) -> impl Future<Output = Result<Option<UsuarioId>, ErrorAlmacen>> + Send;
 }
 
 /// Lo que identidad necesita saber de las personas del CRM. Lo implementa un adaptador sobre la API de usuarios.
 pub trait PersonasDelCrm: Send + Sync {
-    /// La persona con ese correo (en minúsculas), si existe.
+    /// La persona activa con ese correo (en minúsculas), si existe.
     fn por_correo(
         &self,
         correo: &str,
     ) -> impl Future<Output = Result<Option<UsuarioId>, ErrorAlmacen>> + Send;
-    /// Sus membresías en todas sus empresas.
+    /// Sus membresías en todas sus empresas; ninguna si la persona está bloqueada.
     fn membresias(
         &self,
         persona: UsuarioId,

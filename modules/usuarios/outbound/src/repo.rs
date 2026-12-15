@@ -298,23 +298,27 @@ struct FilaMembresia {
 }
 
 impl PersonasGlobales for RepoUsuariosPg {
-    /// `usuarios.usuarios` es global (sin seguridad por fila): se busca por su correo único.
+    /// `usuarios.usuarios` es global (sin seguridad por fila): se busca por su correo único. Una persona bloqueada no
+    /// cuenta.
     async fn persona_por_correo(&self, correo: &str) -> Result<Option<UsuarioId>, ErrorAlmacen> {
-        let id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM usuarios.usuarios WHERE email = $1")
-            .bind(correo)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(error_almacen)?;
+        let id: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM usuarios.usuarios WHERE email = $1 AND estado = 'activo'")
+                .bind(correo)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(error_almacen)?;
         Ok(id.map(UsuarioId::desde))
     }
 
-    /// Con [`transaccion_de_persona`], la política `propias` deja ver solo las membresías de esa persona.
+    /// Con [`transaccion_de_persona`], la política `propias` deja ver solo las membresías de esa persona. Si está
+    /// bloqueada, ninguna.
     async fn membresias_de(&self, usuario: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
         let mut tx = transaccion_de_persona(&self.pool, usuario).await?;
         let filas: Vec<FilaMembresia> = sqlx::query_as(
             "SELECT m.empresa_id, r.nombre AS rol, m.estado = 'activa' AS activa
              FROM usuarios.membresias m
              JOIN usuarios.roles r ON r.empresa_id = m.empresa_id AND r.id = m.rol_id
+             JOIN usuarios.usuarios u ON u.id = m.usuario_id AND u.estado = 'activo'
              WHERE m.usuario_id = $1",
         )
         .bind(usuario.valor())
