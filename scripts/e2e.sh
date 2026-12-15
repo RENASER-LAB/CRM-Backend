@@ -172,8 +172,10 @@ pedir_como "$ROSA" GET "/v1/empresas/$LOG"; esperar "sesión cerrada en Keycloak
 
 echo "Correo: sin duplicados"
 sleep 7  # dos vueltas del trabajador: si hubiera un envío de más, ya habría llegado
+# Un correo por cada persona agregada con 201 en todo el E2E; el sexto es el de Eva, que agrega Juan con personas:manejar.
+CORREOS_ESPERADOS=6
 TOTAL=$(curl -s "$MAILPIT/api/v1/messages" | jq -r .messages_count)
-[[ $TOTAL -eq 5 ]] && echo "  ✔ cinco personas agregadas, cinco correos (los 409 y los 403 no mandaron nada)" || { echo "  ✘ se esperaban 5 correos y hay $TOTAL"; FALLAS=$((FALLAS+1)); }
+[[ $TOTAL -eq $CORREOS_ESPERADOS ]] && echo "  ✔ $CORREOS_ESPERADOS personas agregadas, $CORREOS_ESPERADOS correos (los 409 y los 403 no mandaron nada)" || { echo "  ✘ se esperaban $CORREOS_ESPERADOS correos y hay $TOTAL"; FALLAS=$((FALLAS+1)); }
 REPETIDOS=$(curl -s "$MAILPIT/api/v1/messages" | jq -r '[.messages[].To[0].Address] | group_by(.) | map(select(length > 1)) | length')
 [[ $REPETIDOS -eq 0 ]] && echo "  ✔ ninguna persona recibió el aviso dos veces" || { echo "  ✘ hay personas con el aviso repetido"; FALLAS=$((FALLAS+1)); }
 
@@ -187,10 +189,10 @@ else
   echo "  ✘ faltan negaciones en el registro ($NEGADOS) o hay un token o secreto"; FALLAS=$((FALLAS+1))
 fi
 ENVIADOS=$(grep -c "correo enviado" "$REGISTRO" || true)
-if [[ $ENVIADOS -eq 5 ]] && ! grep -E "@renaser\.pe" "$REGISTRO" >/dev/null; then
+if [[ $ENVIADOS -eq $CORREOS_ESPERADOS ]] && ! grep -E "@renaser\.pe" "$REGISTRO" >/dev/null; then
   echo "  ✔ el registro dice que se enviaron los $ENVIADOS correos y no lleva ninguna dirección"
 else
-  echo "  ✘ el registro debía decir 5 correos enviados sin direcciones (dice $ENVIADOS)"; FALLAS=$((FALLAS+1))
+  echo "  ✘ el registro debía decir $CORREOS_ESPERADOS correos enviados sin direcciones (dice $ENVIADOS)"; FALLAS=$((FALLAS+1))
 fi
 if grep -E "ERROR|panicked" "$REGISTRO" >/dev/null; then
   echo "  ✘ el registro tiene errores:"; grep -E "ERROR|panicked" "$REGISTRO" | head -5; FALLAS=$((FALLAS+1))
