@@ -83,7 +83,7 @@ pub struct PedidoFlyer {
 }
 
 /// Una lámina dibujada: el PNG y si pasó las comprobaciones del servicio (texto que cabe, tipografía y foto cargadas).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ImagenRenderizada {
     /// Posición en el pedido, desde 1.
     pub numero: u32,
@@ -91,6 +91,19 @@ pub struct ImagenRenderizada {
     pub alto: u32,
     pub png: Vec<u8>,
     pub correcta: bool,
+}
+
+impl std::fmt::Debug for ImagenRenderizada {
+    /// Muestra el tamaño del PNG, nunca los bytes: la lámina puede llevar una foto de una persona.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImagenRenderizada")
+            .field("numero", &self.numero)
+            .field("ancho", &self.ancho)
+            .field("alto", &self.alto)
+            .field("png", &self.png.len())
+            .field("correcta", &self.correcta)
+            .finish()
+    }
 }
 
 /// Lo que el servicio vio mal en una lámina: texto que desborda, tipografía que no cargó, foto que no cargó…
@@ -142,4 +155,30 @@ pub trait Render: Send + Sync {
         &self,
         pedido: &PedidoFlyer,
     ) -> impl Future<Output = Result<ResultadoRender, ErrorRender>> + Send;
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn el_debug_de_una_lamina_dibujada_no_vuelca_el_png() {
+        let imagen = ImagenRenderizada {
+            numero: 1,
+            ancho: 1080,
+            alto: 1350,
+            png: vec![177; 64],
+            correcta: true,
+        };
+        let volcado = format!(
+            "{imagen:?} {:?}",
+            ResultadoRender {
+                correcto: true,
+                laminas: vec![imagen.clone()],
+                problemas: Vec::new(),
+            }
+        );
+        assert!(!volcado.contains("177"), "{volcado}");
+        assert!(volcado.contains("png: 64"), "{volcado}");
+    }
 }

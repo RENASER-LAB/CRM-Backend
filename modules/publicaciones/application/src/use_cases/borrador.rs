@@ -10,10 +10,20 @@ use publicaciones_domain::{
 };
 
 /// Una lámina lista: su título (si tiene) y su imagen PNG.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct LaminaLista {
     pub titulo: Option<String>,
     pub png: Vec<u8>,
+}
+
+impl std::fmt::Debug for LaminaLista {
+    /// Muestra el título y el tamaño del PNG, nunca los bytes (así tampoco los muestra el `Debug` de [`Borrador`]).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LaminaLista")
+            .field("titulo", &self.titulo)
+            .field("png", &self.png.len())
+            .finish()
+    }
 }
 
 /// El pasaje de la biblioteca que sustenta la publicación: al entregarla se marca como usado para no repetirlo.
@@ -80,4 +90,31 @@ pub(super) fn armar_texto(
         });
     }
     texto
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn el_debug_del_borrador_no_vuelca_los_bytes_de_las_imagenes() {
+        let borrador = Borrador {
+            formato: Formato::Imagen,
+            proporcion: Proporcion::Retrato,
+            titulo: "t".into(),
+            texto: "x".into(),
+            hashtags: Hashtags::default(),
+            laminas: vec![LaminaLista {
+                titulo: None,
+                png: vec![213; 64],
+            }],
+            regla_laminas: ReglaLaminas::nueva(1, 1).unwrap(),
+            avisos: Vec::new(),
+            fuente_usada: None,
+        };
+        let volcado = format!("{borrador:?}");
+        assert!(!volcado.contains("213"), "{volcado}");
+        assert!(volcado.contains("png: 64"), "{volcado}");
+    }
 }

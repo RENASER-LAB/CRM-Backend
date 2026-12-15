@@ -96,10 +96,20 @@ pub struct RespuestaTexto {
 }
 
 /// Imagen generada (PNG) con su consumo.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct ImagenGenerada {
     pub png: Vec<u8>,
     pub consumo: Consumo,
+}
+
+impl std::fmt::Debug for ImagenGenerada {
+    /// Muestra el tamaño y el consumo, nunca los bytes: la imagen puede traer el rostro de una persona.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImagenGenerada")
+            .field("png", &self.png.len())
+            .field("consumo", &self.consumo)
+            .finish()
+    }
 }
 
 /// Por qué falló un pedido a la IA. Ninguna variante lleva secretos ni el texto crudo del proveedor.
@@ -300,8 +310,12 @@ mod pruebas {
             ancho: 1080,
             alto: 1350,
         };
-        let volcado = format!("{texto:?} {imagen_pedida:?}");
-        for privado in ["secreto", "Juana", "12345678", "[7, 7"] {
+        let generada = ImagenGenerada {
+            png: vec![9; 40],
+            consumo: Consumo::default(),
+        };
+        let volcado = format!("{texto:?} {imagen_pedida:?} {generada:?}");
+        for privado in ["secreto", "Juana", "12345678", "[7, 7", "[9, 9"] {
             assert!(!volcado.contains(privado), "{privado} salió en {volcado}");
         }
     }
