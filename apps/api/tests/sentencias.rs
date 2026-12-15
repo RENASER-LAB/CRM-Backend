@@ -28,16 +28,20 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// El tope de viajes de cada ruta, medido con una persona ya enlazada (salvo donde el nombre diga otra cosa). Bajarlo
 /// es bienvenido; subirlo exige explicar en el commit qué consulta nueva hace falta.
 ///
-/// Pieza C (auditoría, 013-R9): empresas escribía sin transacción y ahora cada cambio anota su fila de auditoría en la
-/// MISMA transacción; como la tabla tiene seguridad por fila, además del `INSERT` suma `BEGIN`, `set_config` y `COMMIT`
-/// (3 más). Antes → ahora: crear 7 → 11, editar 3 → 7, suspender 3 → 7, activar 3 → 7 y suspender lo ya suspendido 3 → 6
-/// (no cambia nada, así que no hay `INSERT`). Usuarios ya tenía transacción: solo suma el `INSERT` (+1): agregar 8 → 9,
-/// cambiar rol 7 → 8, suspender 7 → 8 y activar 7 → 8; suspender lo ya suspendido sigue en 7 (no anota nada).
-const TOPES: [(&str, usize); 16] = [
+/// Pieza C (auditoría, 013-R9): cada comando que cambia algo suma el `INSERT` de su fila de auditoría, en la MISMA
+/// transacción. Antes → ahora: usuarios, +1 (ya tenían transacción): agregar 8 → 9, cambiar rol 7 → 8, suspender 7 → 8 y
+/// activar 7 → 8; suspender lo ya suspendido sigue en 7 porque no cambia nada y no anota nada. Empresas escribía sin
+/// transacción y la tabla de auditoría tiene seguridad por fila, así que además del `INSERT` suma `BEGIN`, `set_config` y
+/// `COMMIT` (3 más): crear 7 → 11, editar 3 → 7, suspender 3 → 7, activar 3 → 7 y suspender lo ya suspendido 3 → 6 (sin
+/// `INSERT`). La ruta nueva de leer la auditoría (`GET …/auditoria`) mide 11: dos de identidad, una para el estado de la
+/// empresa y, por cada uno de los dos módulos, `BEGIN`, `set_config`, `SELECT` y `COMMIT` (la tabla tiene seguridad por
+/// fila).
+const TOPES: [(&str, usize); 17] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
     ("GET /v1/empresas/{id}", 3),
+    ("GET /v1/empresas/{id}/auditoria", 11),
     ("PATCH /v1/empresas/{id}", 7),
     ("POST /v1/empresas/{id}/suspender", 7),
     ("POST /v1/empresas/{id}/suspender (ya suspendida)", 6),
@@ -295,8 +299,17 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     )
     .await;
 
-    // Admin-plataforma: la lista, la edición y los estados de la empresa.
+    // Admin-plataforma: la lista, la auditoría, la edición y los estados de la empresa.
     let admin = comun::ADMIN;
+    m.medir(
+        "GET /v1/empresas/{id}/auditoria",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{empresa}/auditoria?limite=5"),
+        None,
+    )
+    .await;
     m.medir(
         "GET /v1/empresas",
         ok,
