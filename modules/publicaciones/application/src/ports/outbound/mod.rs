@@ -2,6 +2,7 @@
 //! vistas (lectura), las reglas por red, las plantillas de `render` y los prompts. Los implementa `publicaciones-outbound`;
 //! en las pruebas del caso de uso, dobles con el mismo contrato (LSP).
 
+mod auditoria;
 mod escritura;
 mod identidad;
 mod lectura;
@@ -9,6 +10,7 @@ mod prompts;
 mod regla_red;
 mod render;
 
+pub use auditoria::{ActorAuditoria, DatosAuditoria};
 pub use escritura::{
     ArchivoDeLamina, CargarPublicacion, DejarPorAprobar, ErrorEnviarAprobacion, ErrorGuardarLamina,
     ErrorGuardarPublicacion, GuardarArchivoDeLamina, GuardarPublicacion, PublicacionCargada,

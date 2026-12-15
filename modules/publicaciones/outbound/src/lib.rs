@@ -1,2 +1,22 @@
-//! Publicaciones que produce el agente (carrusel, post, flyer) hasta dejarlas por aprobar.
-//! Adaptadores de salida: SQLx, migraciones y clientes externos.
+//! Adaptadores de salida de publicaciones: el registro en PostgreSQL con seguridad por fila (esquema `publicaciones`), con su
+//! auditoría en la misma transacción. Cada adaptador implementa un puerto de `publicaciones-application`; `apps/api` los
+//! conecta (ARCH-01).
+
+mod auditoria;
+mod carga;
+mod escritura;
+mod filas;
+mod lectura;
+
+pub use escritura::EscrituraPublicacionesPg;
+pub use lectura::LecturaPublicacionesPg;
+
+use sqlx::migrate::Migrator;
+
+/// Las migraciones del módulo. Corren después de las de empresas (marcas) y de archivos, a las que apuntan sus tablas.
+pub fn migraciones() -> Migrator {
+    sqlx::migrate!("./migrations")
+}
+
+/// Esquema propio del módulo (ARCH-04).
+pub const ESQUEMA: &str = "publicaciones";

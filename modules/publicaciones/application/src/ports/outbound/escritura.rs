@@ -2,6 +2,7 @@
 //! dominio y dejarla por aprobar. Los implementa `publicaciones-outbound` (PostgreSQL); en las pruebas del caso de uso,
 //! dobles con el mismo contrato (LSP). Cada puerto hace una sola cosa (ISP). Los usa el caso de uso `producir`.
 
+use super::auditoria::DatosAuditoria;
 use super::identidad::PublicacionId;
 use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
 use publicaciones_domain::{ErrorPublicacion, Publicacion};
@@ -27,6 +28,8 @@ pub struct PublicacionNueva {
     /// Campaña a la que pertenece, si la hay (las campañas todavía no existen como tabla).
     pub campana: Option<Uuid>,
     pub publicacion: Publicacion,
+    /// Si viene, la fila de auditoría se guarda en la misma transacción que la publicación.
+    pub auditoria: Option<DatosAuditoria>,
 }
 
 /// Qué impidió guardar la publicación nueva.
@@ -75,13 +78,14 @@ pub enum ErrorGuardarLamina {
 /// Asignar la imagen (el archivo guardado) a una lámina de una publicación en borrador.
 pub trait GuardarArchivoDeLamina: Send + Sync {
     /// Deja `archivo` en la lámina `orden`. Repetir con otro archivo lo reemplaza (el reintento de QA genera otra
-    /// imagen); repetir con el mismo no cambia nada.
+    /// imagen); repetir con el mismo no cambia nada. Con `auditoria`, deja su fila en la misma transacción.
     fn asignar(
         &self,
         empresa: EmpresaId,
         publicacion: PublicacionId,
         orden: u16,
         archivo: Uuid,
+        auditoria: Option<&DatosAuditoria>,
     ) -> impl Future<Output = Result<(), ErrorGuardarLamina>> + Send;
 }
 
@@ -127,10 +131,12 @@ pub enum ErrorEnviarAprobacion {
 /// Pasar una publicación de borrador a «por aprobar». Es lo único que el agente hace con el estado.
 pub trait DejarPorAprobar: Send + Sync {
     /// Carga la publicación, llama a [`Publicacion::enviar_a_aprobacion`] y guarda el estado solo si en la base seguía en
-    /// borrador. No existe un puerto equivalente hacia «aprobada» ni «descartada» (requisito 8 de la spec 012).
+    /// borrador, y con `auditoria` deja su fila en la misma transacción. No existe un puerto equivalente hacia «aprobada»
+    /// ni «descartada» (requisito 8 de la spec 012).
     fn dejar_por_aprobar(
         &self,
         empresa: EmpresaId,
         id: PublicacionId,
+        auditoria: Option<&DatosAuditoria>,
     ) -> impl Future<Output = Result<(), ErrorEnviarAprobacion>> + Send;
 }

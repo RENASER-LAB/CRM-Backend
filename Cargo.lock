@@ -1934,7 +1934,9 @@ name = "publicaciones-outbound"
 version = "0.1.0"
 dependencies = [
  "archivos-api",
+ "archivos-outbound",
  "empresas-api",
+ "empresas-outbound",
  "ia-api",
  "kernel",
  "plataforma",
