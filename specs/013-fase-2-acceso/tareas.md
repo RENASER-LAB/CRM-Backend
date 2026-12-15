@@ -13,18 +13,18 @@ modelo) y el verificador independiente.
 - [ ] A6 Pruebas de integración y E2E; escenarios 013-R1 a R4 nombrados.
 
 ## Pieza C · Auditoría (rama `feature/fase-2-auditoria`, desde A1; implementador de la pieza C)
-- [ ] C1 `kernel::EventoAuditoria` y compañía (`shared/kernel/src/auditoria.rs`), con sus pruebas; firma entregada al agente
+- [x] C1 `kernel::EventoAuditoria` y compañía (`shared/kernel/src/auditoria.rs`), con sus pruebas; firma entregada al agente
       de publicaciones antes del commit.
-- [ ] C2 `plataforma`: id del pedido (variable de tarea y middleware), `bd::fijar_empresa` y las sentencias comunes de
+- [x] C2 `plataforma`: id del pedido (variable de tarea y middleware), `bd::fijar_empresa` y las sentencias comunes de
       auditoría (insertar y leer), con sus pruebas.
-- [ ] C3 Migraciones reservadas: empresas 0004 y usuarios 0006 (`<esquema>.auditoria`, seguridad por fila, `INSERT` y
+- [x] C3 Migraciones reservadas: empresas 0004 y usuarios 0006 (`<esquema>.auditoria`, seguridad por fila, `INSERT` y
       `SELECT`).
-- [ ] C4 Empresas: puertos de escritura con `Autor`, cambio y fila en la misma transacción, `RegistrarAuditoria` y
+- [x] C4 Empresas: puertos de escritura con `Autor`, cambio y fila en la misma transacción, `RegistrarAuditoria` y
       `ConsultaAuditoria`, con pruebas (doble en memoria y diferencias).
-- [ ] C5 Usuarios: lo mismo para agregar, cambiar rol, suspender y activar.
-- [ ] C6 `apps/api`: `Unidas`, `ServicioAuditoria` y `GET /v1/empresas/{e}/auditoria` (CQRS), con pruebas.
-- [ ] C7 Integración, seguridad demostrada fallando (013-R9 a R11) y topes de `sentencias.rs` con el número exacto.
-- [ ] C8 E2E y cierre (`verificar.sh` y `e2e.sh` en 0).
+- [x] C5 Usuarios: lo mismo para agregar, cambiar rol, suspender y activar.
+- [x] C6 `apps/api`: `Unidas`, `ServicioAuditoria` y `GET /v1/empresas/{e}/auditoria` (CQRS), con pruebas.
+- [x] C7 Integración, seguridad demostrada fallando (013-R9 a R11) y topes de `sentencias.rs` con el número exacto.
+- [x] C8 E2E y cierre (`verificar.sh` y `e2e.sh` en 0).
 
 ## Pieza B · Invitaciones · Pieza D · Marcas por persona
 Se detallan al empezar cada una.
