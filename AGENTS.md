@@ -30,7 +30,7 @@ módulos reales, los crates de apoyo, el proveedor de OIDC y los modelos de IA. 
 ## Cómo se verifica
 | Comando | Qué hace | Cuándo |
 |---|---|---|
-| `scripts/verificar.sh --rapido` | arnés válido + formato (`cargo fmt`) + `clippy` sin avisos | en cada cambio |
+| `scripts/verificar.sh --rapido` | arnés válido + formato + `cargo check --locked` + clippy sin avisos + `cargo audit` y `cargo deny` (necesitan red) | en cada cambio |
 | `scripts/verificar.sh` | lo anterior + `cargo check --locked` + todas las pruebas, con PostgreSQL 18 de prueba en Docker | **antes de decir «terminado»**; debe salir en 0 |
 | `scripts/e2e.sh` | levanta base y servicio, le hace pedidos reales con `curl` y revisa su registro | después de verificar |
 | `docker compose -f deploy/local/compose.yaml up -d` | PostgreSQL 18 (`127.0.0.1:15450`), Keycloak (`127.0.0.1:18450`) y Mailpit (SMTP `127.0.0.1:11025`, página y API `127.0.0.1:18470`) para desarrollar | al trabajar en local |
@@ -39,6 +39,8 @@ módulos reales, los crates de apoyo, el proveedor de OIDC y los modelos de IA. 
 - Compilar es pesado: el perfil lo pasa por `~/.config/renaser-e2e/herramientas/pesado.sh` (un trabajo pesado a la vez
   en la máquina y con tope de memoria). A mano, úsalo igual: `pesado.sh scripts/verificar.sh`.
 - El resultado es el código de salida. No lo juzgues filtrando la salida con `grep` o `head`.
+- El CI (`.github/workflows/verificar.yml`) corre lo mismo en cada PR, pero **sin el núcleo del arnés**
+  (`ARNES_OMITIR=1`): ahí solo se revisa que el perfil y sus scripts existan. `arnes validar` se corre en local.
 - La app se conecta con `crm_app`, que **no es superusuario**: un superusuario se salta la seguridad por fila.
 
 ## Roles
@@ -94,6 +96,8 @@ Cada sesión trabaja en su worktree. Para no pisarse ni duplicar:
 3. Cada módulo es de una sola sesión; los demás lo usan solo por su API pública.
 4. Si dos necesitan el mismo archivo compartido, lo cambia uno y el otro rebasa.
 5. Al abrir un PR se avisa: número, rama base y archivos compartidos que toca.
+6. Antes de que el dueño fusione un PR y borre su rama, se corre `scripts/antes-de-fusionar.sh <PR>`: pasa a `main`
+   los PR que usan esa rama de base. Si no, GitHub los cierra al borrarla (incidente I-002, PR #14).
 
 ## Piezas que ya existen (úsalas antes de escribir algo nuevo)
 Antes de crear una función, un tipo, un trabajo en segundo plano o un script, búscalo aquí y en el grafo

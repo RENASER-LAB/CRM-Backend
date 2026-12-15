@@ -1,0 +1,63 @@
+# Política de suministro para cargo deny (sección 6 de arquitectura.md). Documentación oficial:
+# https://embarkstudios.github.io/cargo-deny/checks/cfg.html — Se corre con scripts/verificar.sh y en el CI.
+
+[advisories]
+# Vulnerabilidades y crates sin mantenimiento de RustSec. Ignorar una exige un ADR con su motivo.
+ignore = [
+    # chrono sin mantenimiento (informativo, no vulnerabilidad): lo trae oauth2 5.0 para las fechas de la
+    # introspección; el CRM usa time. Aprobado por el dueño: docs/architecture/adr/0001-chrono-sin-mantenimiento.md.
+    { id = "RUSTSEC-2026-0543", reason = "chrono solo entra por oauth2; ver ADR 0001" },
+]
+
+[licenses]
+# Solo licencias permisivas, que dejan usar el código en un producto cerrado. Una licencia nueva se aprueba antes.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "Unicode-3.0",
+    "Zlib",
+    # Aprobadas por el dueño el 2026-12-15 (spec 010, decisión 9): permisivas y aprobadas por OSI. ISC es la de
+    # rustls-webpki, untrusted y aws-lc (el TLS de lettre para SMTP); 0BSD, la de quoted_printable (armado de correos).
+    "ISC",
+    "0BSD",
+]
+confidence-threshold = 0.8
+
+[licenses.private]
+# Los crates propios no se publican (publish = false): no llevan licencia.
+ignore = true
+
+[bans]
+# Dos versiones del mismo crate solo avisan: hoy vienen de dependencias aprobadas (hashbrown, syn) y no se pueden
+# unificar desde aquí. Que fallen lo decide el dueño.
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+# «Lo que no entra» de .claude/rules/stack-tecnologico.md: otro framework web o runtime, un ORM, otra base de datos u
+# otra base vectorial.
+deny = [
+    { name = "actix-web", reason = "el framework web del stack es Axum" },
+    { name = "rocket", reason = "el framework web del stack es Axum" },
+    { name = "warp", reason = "el framework web del stack es Axum" },
+    { name = "async-std", reason = "el runtime del stack es Tokio" },
+    { name = "smol", reason = "el runtime del stack es Tokio" },
+    { name = "diesel", reason = "el acceso a datos del stack es SQLx" },
+    { name = "sea-orm", reason = "el acceso a datos del stack es SQLx" },
+    { name = "sqlx-mysql", reason = "la única base es PostgreSQL" },
+    { name = "sqlx-sqlite", reason = "la única base es PostgreSQL" },
+    { name = "rusqlite", reason = "la única base es PostgreSQL" },
+    { name = "mysql", reason = "la única base es PostgreSQL" },
+    { name = "mongodb", reason = "la única base es PostgreSQL" },
+    { name = "qdrant-client", reason = "los vectores viven en PostgreSQL con pgvector" },
+    { name = "pinecone-sdk", reason = "los vectores viven en PostgreSQL con pgvector" },
+]
+
+[sources]
+# Solo crates.io: nada de registros ni repositorios git desconocidos.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
