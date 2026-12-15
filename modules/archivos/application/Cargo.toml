@@ -9,12 +9,11 @@ publish.workspace = true
 kernel.workspace = true
 archivos-api.workspace = true
 archivos-domain.workspace = true
-time.workspace = true
+uuid.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
-uuid.workspace = true
 
 [lints]
 workspace = true

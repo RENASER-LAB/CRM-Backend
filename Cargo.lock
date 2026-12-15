@@ -50,7 +50,6 @@ dependencies = [
  "archivos-domain",
  "kernel",
  "thiserror 2.0.21",
- "time",
  "tokio",
  "uuid",
 ]
