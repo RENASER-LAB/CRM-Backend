@@ -1,6 +1,6 @@
 # 012 · Agente de publicaciones (lo que hoy hace n8n, en Rust)
 
-**Pedido por:** el dueño · **Fecha:** 2026-12-15 · **Estado:** especificada (falta aclarar)
+**Pedido por:** el dueño · **Fecha:** 2026-12-15 · **Estado:** aclarada
 
 ## Qué y por qué
 Hoy las publicaciones de Escuela Renaser, Renaser Consulting y Kellin Merma las genera y publica un sistema en n8n
@@ -49,8 +49,8 @@ Queda fuera de esta spec: publicar en Meta y TikTok, métricas, atribución y te
 5. La imagen se pide a través de un puerto `GenerarImagen`. Su adaptador usa la conexión de `conexiones_ia` de la
    empresa: la cuenta de ChatGPT (puente) o la clave de API, según decida el dueño.
 6. Cada trabajo tiene un tope de pasos, de tiempo y de imágenes; al pasarlo se detiene y queda en error con su motivo.
-7. Si se acaba el cupo de la cuenta, el trabajo espera o cambia de conexión según decida el dueño; nunca reintenta sin
-   límite.
+7. Si se acaba el cupo de la cuenta, el trabajo queda en espera hasta que se renueve, sin gastar, y avisa a
+   Coordinación; nunca reintenta sin límite ni pasa solo a la clave de pago.
 8. El resultado queda en `publicaciones` con estado `por_aprobar` y sus láminas en orden. El agente no aprueba ni publica.
 9. Una empresa no ve ni usa los trabajos, conexiones ni publicaciones de otra.
 10. Ningún secreto (token de la cuenta, claves) se guarda en la base ni sale en trazas.
@@ -62,11 +62,16 @@ Queda fuera de esta spec: publicar en Meta y TikTok, métricas, atribución y te
    dueño autorice antes (regla: nada solo-real sin preguntar).
 4. `revisor` y `verificador` en «ok».
 
-## Por aclarar con el dueño
-1. ¿Se aprueba crear el agente en Rust con Rig, como módulo `publicaciones` del monolito? (ver el artifact)
-2. Imágenes con la suscripción: ¿se mantiene el puente `chatgpt/` (Node) como servicio aparte, o se usa la clave de API
-   con Rig y se elimina el puente?
-3. Al acabarse el cupo: ¿esperar o pasar a la clave de pago?
-4. ¿`render` (Chromium y ffmpeg) sigue como servicio aparte que el agente llama por HTTP?
-5. ¿Se adopta `rig-core` 0.47.2 (estable) como versión del stack?
-6. Primer formato a migrar: carrusel, post o flyer.
+## Aclarado (respuestas del dueño, 2026-12-15)
+Decisión presentada en el artifact «Agente de publicaciones» (https://claude.ai/artifact/QHuRssqfHGVdvvH2cdxWTe).
+1. **Se crea el agente** en Rust con Rig, como módulo `publicaciones` del monolito. Sus crates se muestran en el plan
+   antes de crearlos.
+2. **Imágenes:** con la suscripción de ChatGPT de la empresa a través del puente `chatgpt/` (servicio aparte); la clave
+   de API queda guardada en `conexiones_ia` y **apagada** como respaldo. El texto va con la suscripción por
+   `rig_core::providers::chatgpt`.
+3. **Cupo agotado:** el trabajo espera a que se renueve, sin gastar, y avisa a Coordinación (ajusta el requisito 7).
+4. **`render` sigue como servicio aparte y mejorado:** el agente lo llama por HTTP con `reqwest` (ya aprobado), con
+   tiempo máximo y un semáforo de pedidos a la vez (ARCH-07); imágenes y videos van por URL de almacenamiento, no en
+   base64; `render` expone salud y listo; n8n deja de llamarlo cuando el agente lo reemplace.
+5. **`rig-core` 0.47.2** estable entra al stack, con sus `features` por defecto.
+6. **Formatos:** los tres (carrusel, post y flyer) entran en esta spec. El orden de trabajo lo propone el plan.
