@@ -48,6 +48,8 @@ catalogo! {
     MarcasManejar => ("marcas:manejar", "Crear y cambiar las marcas, y asignarlas a las personas"),
     AuditoriaVer => ("auditoria:ver", "Ver la auditoría de la empresa"),
     InvitacionesManejar => ("invitaciones:manejar", "Invitar personas por correo, reenviar y anular invitaciones"),
+    PublicacionesPedir => ("publicaciones:pedir", "Pedir publicaciones al agente, por persona o por IA"),
+    PublicacionesVer => ("publicaciones:ver", "Ver las publicaciones y su estado"),
 }
 
 impl Permiso {
@@ -86,7 +88,7 @@ mod pruebas {
     use std::collections::HashSet;
 
     #[test]
-    fn el_catalogo_trae_los_ocho_permisos_de_la_fase() {
+    fn el_catalogo_trae_los_diez_permisos_de_la_fase() {
         let codigos: Vec<&str> = Permiso::TODOS.iter().map(|p| p.codigo()).collect();
         assert_eq!(
             codigos,
@@ -99,6 +101,8 @@ mod pruebas {
                 "marcas:manejar",
                 "auditoria:ver",
                 "invitaciones:manejar",
+                "publicaciones:pedir",
+                "publicaciones:ver",
             ]
         );
     }
