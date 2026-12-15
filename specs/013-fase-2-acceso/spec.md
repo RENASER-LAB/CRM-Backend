@@ -1,0 +1,80 @@
+# Spec 013 · Fase 2: acceso completo
+
+**Estado:** aprobada por el dueño el 2026-12-15 (artifact «Plan fase 2: acceso completo»,
+https://claude.ai/artifact/Q4npbJgqngsvaw9eJWhcii). **Rama:** `feature/fase-2-acceso`, una por pieza.
+
+## Qué y por qué
+El acceso queda completo: permisos por rol que el Administrador ajusta, invitaciones por correo, auditoría de quién hizo
+qué (también lo que pide la IA) y marcas por persona. Con esto la pantalla Administrador → Usuarios del frontend deja
+los datos de prueba (`../crm-prototipo/src/modulos/administracion/equipo.ts`: invitar, estados, reenviar).
+
+## Decisiones del dueño (2026-12-15)
+- **D1:** solo los 5 roles base; el Administrador ajusta sus permisos, salvo los del rol Administrador (la empresa nunca
+  queda sin quien la maneje). No hay roles propios.
+- **D2:** para una cuenta con contraseña, el backend la crea en Keycloak con una cuenta de servicio de permiso mínimo
+  (solo manejar usuarios del realm «crm») y Keycloak le manda el correo para poner su contraseña y su segundo factor.
+  Quien entra con Google solo acepta la invitación.
+- **D3:** cada módulo tiene su propia tabla de auditoría en su esquema y la escribe en la MISMA transacción que el cambio
+  (ARCH-04); la expone por su API y `apps/api` las junta por fecha.
+- **D4:** ven la auditoría el Administrador de su empresa y admin-plataforma.
+- **La IA no ejecuta:** pide con tool calling; el sistema ejecuta por el mismo caso de uso que una persona, con los
+  permisos de quien la activó, y deja la huella en la auditoría con la IA como quien lo pidió (arquitectura §5).
+- Sale del diseño la tabla `sesiones`: las sesiones son de Keycloak.
+
+## Forma común de la auditoría (la usan todos los módulos, también `ia` y `publicaciones`)
+Tabla `<esquema>.auditoria` en cada módulo, con esta forma exacta:
+
+| Columna | Tipo | Qué es |
+|---|---|---|
+| `id` | `uuid` (uuidv7) | |
+| `empresa_id` | `uuid` | Seguridad por fila `por_empresa`, como el resto |
+| `actor_tipo` | `text` ∈ `equipo`, `ia`, `sistema` | Quién originó el cambio |
+| `usuario_id` | `uuid` nulo | La persona: la que actuó, o en nombre de quien pidió la IA |
+| `accion` | `text` | Verbo del caso de uso: `crear`, `editar`, `suspender`, `cambiar_rol`, `invitar`… |
+| `entidad` | `text` | `empresa`, `membresia`, `rol`, `invitacion`, `marca`, `publicacion`… |
+| `entidad_id` | `uuid` nulo | |
+| `cambios` | `jsonb` nulo | `{"antes": …, "despues": …}` solo con los campos que cambiaron; nunca secretos ni tokens |
+| `herramienta` | `text` nulo | Solo si `actor_tipo = ia`: la herramienta que pidió |
+| `resultado` | `text` ∈ `hecho`, `negado` | Las negaciones de lo que pide la IA también quedan |
+| `id_pedido` | `text` nulo | El `x-request-id`, para cruzar con las trazas |
+| `creado_en` | `timestamptz` | |
+
+- La app solo hace `INSERT` y `SELECT` (sin `UPDATE` ni `DELETE`): la auditoría nunca se corrige.
+- El tipo Rust común (`kernel::EventoAuditoria`) y el puerto de cada módulo se definen en la pieza C; cada módulo
+  implementa su `INSERT` en su adaptador de salida, dentro de la transacción del caso de uso.
+
+## Piezas (una rama y un PR cada una)
+| Pieza | Qué | Depende de |
+|---|---|---|
+| **A · Permisos** | `permisos` (catálogo global fijo) y `rol_permisos` por empresa; los 5 roles base nacen con sus permisos; `kernel::Actor` lleva los permisos de cada membresía y las reglas preguntan por permiso | `main` |
+| **B · Invitaciones** | `invitaciones` (token como hash, vence, estados), correo por `EncolarAviso`, alta en Keycloak por su API de administración (D2), aceptar | A, notificaciones (#14), opciones de ingreso (#15) |
+| **C · Auditoría** | forma común, tabla en `empresas` y `usuarios`, consulta unida en `apps/api` | A |
+| **D · Marcas por persona** | `membresia_marcas` (ABAC) en `usuarios` | marcas del agente de publicaciones, fusionadas |
+
+## Requisitos y escenarios de aceptación
+1. **[013-R1]** El catálogo de permisos es global y fijo; `GET /v1/permisos` lo lista a cualquier persona con sesión.
+2. **[013-R2]** Cada empresa nace con sus 5 roles base y sus permisos iniciales, que reproducen las reglas de hoy (solo el
+   Administrador maneja personas y marcas; todo miembro activo ve).
+3. **[013-R3]** El Administrador cambia los permisos de Gerencia, Marketing, Coordinación de marketing y Atención al
+   cliente con `PUT …/roles/{r}/permisos` y control de versión; nunca los del rol Administrador (403 o 422).
+4. **[013-R4]** Toda regla de acceso pregunta por un permiso, no por el nombre del rol, y deja la negación en las trazas
+   con `Acceso::registrar`; lo ajeno sigue siendo 404.
+5. **[013-R5]** El Administrador invita por correo con un rol; la persona recibe el correo (Mailpit en local) con un enlace
+   de un solo uso que vence; el token se guarda como hash.
+6. **[013-R6]** Reenviar crea un token nuevo y anula el anterior; anular deja la invitación anulada sin borrarla.
+7. **[013-R7]** Aceptar con el token, ya con sesión de Keycloak y el MISMO correo verificado, crea la membresía activa con
+   el rol de la invitación; un token vencido, anulado, usado o de otro correo da error sin revelar por qué.
+8. **[013-R8]** Una cuenta con contraseña invitada se crea en Keycloak con una cuenta de servicio de permiso mínimo y queda
+   obligada a poner contraseña y segundo factor; la cuenta de servicio no puede nada más que manejar usuarios del realm.
+9. **[013-R9]** Cada cambio de empresas y usuarios deja su fila de auditoría en la misma transacción; si el cambio falla,
+   no queda fila, y si la fila falla, el cambio no se guarda.
+10. **[013-R10]** `GET /v1/empresas/{e}/auditoria` lista por páginas lo de esa empresa para el Administrador y
+    admin-plataforma; para los demás, 403 (o 404 si es ajena).
+11. **[013-R11]** Lo que pide la IA queda con `actor_tipo = ia`, la herramienta, la persona en cuyo nombre se pidió y si se
+    hizo o se negó.
+12. **[013-R12]** El Administrador asigna marcas a una persona; quien tiene marcas asignadas solo ve lo de esas marcas.
+
+## Terminado
+Por pieza: `scripts/verificar.sh` en 0 (aceptación con estos ids, pruebas de seguridad demostradas fallando, `cargo audit`
+y `cargo deny`) y `scripts/e2e.sh` en 0, con revisor de otro modelo y verificador independiente. Las rutas nuevas entran
+al contrato OpenAPI y al escaneo de ZAP cuando el #9 esté en `main`.
