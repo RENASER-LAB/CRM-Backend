@@ -5,7 +5,7 @@
 mod doble;
 
 use doble::*;
-use kernel::Actor;
+use kernel::{Actor, UsuarioId};
 use publicaciones_application::ports::outbound::ActorAuditoria;
 use publicaciones_application::use_cases::{
     DatosEvento, EntradaTrabajo, ErrorPedido, PLATAFORMA_POR_DEFECTO, PedidoPublicacion, PedirPublicacion,
@@ -135,6 +135,46 @@ async fn sin_persona_enlazada_no_hay_a_nombre_de_quien_producir() {
         .await
         .unwrap_err();
     assert_eq!(e, ErrorPedido::SinPermiso);
+}
+
+#[tokio::test]
+async fn un_admin_de_plataforma_sin_membresia_permitida_se_rechaza_porque_el_trabajador_no_podria_producir() {
+    // Antes recibía 202 y el trabajador, que lo reconstruye sin ser admin, cerraba el trabajo como negado sin avisarle.
+    let (cola, aud) = (ColaMem::default(), AuditoriaDoble::default());
+    let sin_membresia = Actor {
+        usuario: Some(UsuarioId::desde(PERSONA)),
+        admin_plataforma: true,
+        membresias: vec![],
+    };
+    let con_rol_sin_permiso = Actor {
+        membresias: actor("Atención al cliente", EMPRESA).membresias,
+        ..sin_membresia.clone()
+    };
+    let de_otra_empresa = Actor {
+        membresias: actor("Marketing", OTRA_EMPRESA).membresias,
+        ..sin_membresia.clone()
+    };
+    for (nombre, quien) in [
+        ("sin membresías", &sin_membresia),
+        ("rol sin permiso", &con_rol_sin_permiso),
+        ("miembro solo de otra empresa", &de_otra_empresa),
+    ] {
+        let e = caso(&cola, &aud, MarcasDoble::default())
+            .pedir(quien, EMPRESA, pedido(Formato::Imagen))
+            .await
+            .unwrap_err();
+        assert_eq!(e, ErrorPedido::SinPermiso, "{nombre}");
+    }
+    assert!(cola.encolados().is_empty());
+    // Con una membresía activa y un rol permitido sí puede, sea o no admin de plataforma.
+    let con_membresia = Actor {
+        admin_plataforma: true,
+        ..actor("Marketing", EMPRESA)
+    };
+    caso(&cola, &aud, MarcasDoble::default())
+        .pedir(&con_membresia, EMPRESA, pedido(Formato::Imagen))
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

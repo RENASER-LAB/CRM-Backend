@@ -68,7 +68,8 @@ where
         }
     }
 
-    /// Comprueba el permiso (lo ajeno se oculta), valida el pedido, comprueba la marca, encola con clave idempotente y deja
+    /// Comprueba el permiso (lo ajeno se oculta; quien solo puede como admin de plataforma, sin membresía permitida en la
+    /// empresa, recibe «sin permiso»: el trabajador no podría producir a su nombre), valida el pedido, comprueba la marca, encola con clave idempotente y deja
     /// la auditoría con actor «equipo». Devuelve el id del trabajo: el mismo si el pedido se repite con el mismo `id_pedido`.
     /// El trabajador lo toma con [`super::Procesador::procesar_siguiente`].
     pub async fn pedir(
@@ -92,6 +93,21 @@ where
         }
         // Sin persona enlazada no hay a nombre de quién producir ni autor que guardar.
         let usuario = actor.usuario.ok_or(ErrorPedido::SinPermiso)?.valor();
+        // El trabajo corre en nombre de una persona de la empresa: el trabajador reconstruye a quien pidió con sus
+        // membresías (sin ser admin de plataforma, que `usuarios` no expone). Quien solo puede por ser admin de plataforma,
+        // sin una membresía activa con un rol permitido en esta empresa, recibiría un 202 y su pedido fallaría en
+        // silencio: se rechaza ahora, con la misma regla que aplicará el trabajador.
+        let como_el_trabajador = Actor {
+            admin_plataforma: false,
+            ..actor.clone()
+        };
+        if como_el_trabajador
+            .pedir_publicaciones(empresa, activa)
+            .registrar(actor, Some(empresa))
+            != Acceso::Permitido
+        {
+            return Err(ErrorPedido::SinPermiso);
+        }
         validar(&pedido)?;
         let marca = self
             .marcas
