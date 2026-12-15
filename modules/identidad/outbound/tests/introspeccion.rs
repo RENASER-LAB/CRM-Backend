@@ -172,3 +172,40 @@ fn una_url_invalida_se_rechaza_al_configurar() {
     });
     assert!(r.is_err());
 }
+
+/// Cuenta cuántas introspecciones atiende a la vez un Keycloak lento y guarda el máximo.
+#[derive(Default)]
+struct Concurrencia {
+    en_curso: AtomicUsize,
+    maximo: AtomicUsize,
+}
+
+async fn introspeccion_lenta(State(c): State<Arc<Concurrencia>>) -> Json<Value> {
+    let ahora = c.en_curso.fetch_add(1, Ordering::SeqCst) + 1;
+    c.maximo.fetch_max(ahora, Ordering::SeqCst);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    c.en_curso.fetch_sub(1, Ordering::SeqCst);
+    Json(json!({"active": false}))
+}
+
+#[tokio::test]
+async fn a_keycloak_van_como_mucho_32_llamadas_a_la_vez() {
+    let c = Arc::new(Concurrencia::default());
+    let app = Router::new()
+        .route("/introspect", post(introspeccion_lenta))
+        .with_state(c.clone());
+    let escucha = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/introspect", escucha.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(escucha, app).await.unwrap() });
+    let k = Arc::new(adaptador(url, "secreto"));
+    let mut tareas = tokio::task::JoinSet::new();
+    for i in 0..40 {
+        let k = k.clone();
+        tareas.spawn(async move { k.introspectar(&format!("token-{i}")).await.unwrap() });
+    }
+    while let Some(r) = tareas.join_next().await {
+        r.unwrap();
+    }
+    // 40 tokens distintos a la vez (ninguno en caché): el semáforo deja pasar exactamente 32.
+    assert_eq!(c.maximo.load(Ordering::SeqCst), 32);
+}

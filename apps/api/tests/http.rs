@@ -989,3 +989,31 @@ async fn la_politica_propias_solo_deja_leer_las_membresias_de_la_persona() {
     assert_eq!(cambiadas, 0);
     tx.rollback().await.unwrap();
 }
+
+#[tokio::test]
+async fn login_una_persona_bloqueada_deja_de_ver_su_empresa_en_el_siguiente_pedido() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let rosa = correo("rosa");
+    agregar(&app, &a, &rosa, "Administrador").await;
+    let (t, ver) = (format!("persona:{rosa}"), format!("/v1/empresas/{a}"));
+    assert_eq!(
+        pedir_como(&app, Some(&t), Method::GET, &ver, None).await.0,
+        StatusCode::OK
+    );
+    // Seguridad: crm_app no puede bloquear personas; lo hace el dueño de las tablas.
+    let dueno = plataforma::bd::conectar(&std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap(), 1)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE usuarios.usuarios SET estado = 'bloqueado' WHERE email = $1")
+        .bind(&rosa)
+        .execute(&dueno)
+        .await
+        .unwrap();
+    dueno.close().await;
+    // Ya enlazada y con la sesión en caché, igual pierde sus membresías al instante.
+    assert_eq!(
+        pedir_como(&app, Some(&t), Method::GET, &ver, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
