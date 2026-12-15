@@ -1,5 +1,5 @@
 //! Las restricciones de la migración de IA, la máquina de estados del trabajo, los privilegios mínimos de `crm_app` y la
-//! seguridad por fila activa y forzada en las seis tablas, contra PostgreSQL 18 de prueba (spec 012, T4).
+//! seguridad por fila activa y forzada en todas las tablas, contra PostgreSQL 18 de prueba (spec 012, T4).
 //!
 //! Necesita `TEST_DATABASE_URL` y `TEST_DATABASE_URL_MIGRACIONES`; sin ellas se salta, salvo con `EXIGIR_BD=1`.
 #![allow(clippy::unwrap_used)]
@@ -356,7 +356,7 @@ async fn la_auditoria_cumple_la_forma_comun_a_todos_los_modulos() {
 }
 
 #[tokio::test]
-async fn las_seis_tablas_tienen_la_seguridad_por_fila_activa_y_forzada() {
+async fn todas_las_tablas_tienen_la_seguridad_por_fila_activa_y_forzada() {
     let Some(pool) = pool_migrado().await else { return };
     let filas: Vec<(String, bool, bool)> = sqlx::query_as(
         "SELECT c.relname::text, c.relrowsecurity, c.relforcerowsecurity
@@ -372,6 +372,8 @@ async fn las_seis_tablas_tienen_la_seguridad_por_fila_activa_y_forzada() {
         [
             "auditoria",
             "conexiones_ia",
+            "documento_fragmentos",
+            "documentos",
             "ia_ejecuciones",
             "ia_llamadas",
             "ia_rutas",

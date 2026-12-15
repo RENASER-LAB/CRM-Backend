@@ -225,6 +225,41 @@ pub trait ColaIa: Send + Sync {
     ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
 }
 
+/// Un fragmento de la biblioteca que responde a una búsqueda: el documento y la posición que lo identifican, el título de
+/// la fuente y el texto literal (la cita se comprueba contra este texto).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FragmentoEncontrado {
+    pub documento: Uuid,
+    pub orden: i32,
+    pub titulo: String,
+    pub texto: String,
+}
+
+/// La biblioteca de fuentes donde investiga el agente. La implementa el caso de uso de la biblioteca de IA (busca con el
+/// texto completo de PostgreSQL y recuerda qué fragmentos ya se usaron); la conecta `apps/api`.
+pub trait BibliotecaIa: Send + Sync {
+    /// Los fragmentos de la empresa que responden a `consulta`, del más al menos relevante y sin los ya usados, hasta
+    /// `limite` (el servicio lo acota). Con `marca` salen primero los documentos de esa marca y luego los comunes (sin
+    /// marca); los de otras marcas no. Sin `marca`, todos los de la empresa. Una consulta vacía o demasiado corta no
+    /// devuelve nada.
+    fn buscar(
+        &self,
+        empresa: EmpresaId,
+        marca: Option<MarcaId>,
+        consulta: &str,
+        limite: u16,
+    ) -> impl Future<Output = Result<Vec<FragmentoEncontrado>, ErrorAlmacen>> + Send;
+
+    /// Marca el fragmento como ya usado: la búsqueda deja de devolverlo. Repetirlo no cambia nada, y un fragmento que no
+    /// existe (o es de otra empresa) tampoco da error.
+    fn marcar_usado(
+        &self,
+        empresa: EmpresaId,
+        documento: Uuid,
+        orden: i32,
+    ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;

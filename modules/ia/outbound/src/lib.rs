@@ -2,6 +2,7 @@
 //! Adaptadores de salida: SQLx, migraciones y clientes externos.
 
 mod auditoria;
+mod biblioteca;
 mod conexiones;
 mod ejecuciones;
 pub mod errores;
@@ -12,6 +13,7 @@ pub mod rig_texto;
 mod trabajos;
 mod turnos;
 
+pub use biblioteca::{EscrituraBibliotecaPg, LecturaBibliotecaPg};
 pub use conexiones::EscrituraConexionesPg;
 pub use ejecuciones::EscrituraEjecucionesPg;
 pub use errores::ErrorArmado;

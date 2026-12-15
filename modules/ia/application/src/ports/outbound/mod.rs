@@ -1,12 +1,14 @@
 //! Puertos de salida de IA, partidos por intención (ISP): leer rutas (consulta), guardar conexiones, ejecuciones y
-//! trabajos (comandos), llevar la cola, tomar el turno de una conexión y leer la hora. Los implementa `ia-outbound`; en las
+//! trabajos (comandos), buscar y marcar usos en la biblioteca, llevar la cola, tomar el turno de una conexión y leer la hora. Los implementa `ia-outbound`; en las
 //! pruebas, dobles con el mismo contrato (LSP).
 
+mod biblioteca;
 mod escritura;
 mod lectura;
 mod reloj;
 mod turnos;
 
+pub use biblioteca::{GuardarUsoFragmento, LeerBiblioteca};
 pub use escritura::{
     CambioConexion, CierreEjecucion, ColaDeTrabajos, EjecucionId, GuardarConexion, GuardarEjecucion,
     GuardarTrabajo, NuevaEjecucion, ResultadoCola, ResultadoEjecucion,

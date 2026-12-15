@@ -9,7 +9,9 @@ pub mod use_cases;
 
 pub use ports::outbound::{
     CambioConexion, CierreEjecucion, ColaDeTrabajos, ConexionVista, EjecucionId, GuardarConexion,
-    GuardarEjecucion, GuardarTrabajo, LeerRutas, NuevaEjecucion, Reloj, ResultadoCola, ResultadoEjecucion,
-    RutaVista, TurnosDeConexion,
+    GuardarEjecucion, GuardarTrabajo, GuardarUsoFragmento, LeerBiblioteca, LeerRutas, NuevaEjecucion, Reloj,
+    ResultadoCola, ResultadoEjecucion, RutaVista, TurnosDeConexion,
 };
-pub use use_cases::{ConfigCola, EjecutorIa, ErrorConfigCola, MARGEN_DEL_ARRIENDO, ServicioColaIa};
+pub use use_cases::{
+    ConfigCola, EjecutorIa, ErrorConfigCola, MARGEN_DEL_ARRIENDO, ServicioBiblioteca, ServicioColaIa,
+};
