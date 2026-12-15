@@ -1,0 +1,135 @@
+# Spec 015 · Fase 3, pieza 1: contactos
+
+**Estado:** decidida por el dueño el 2026-12-15 (plan «Fase 3» aprobado en un artifact,
+https://claude.ai/artifact/PyGdBHwyLzHZYD51z5ttKj). **Rama:** `feature/fase-3-contactos`, sobre
+`feature/fase-2-permisos`.
+
+## Qué y por qué
+Los chats, el seguimiento y los eventos de las fases siguientes necesitan una sola ficha por persona interesada. Este
+módulo es esa ficha: **una persona por empresa**, con sus teléfonos, correos e id de WhatsApp, y si aceptó o dejó de
+aceptar que le escriban. Reemplaza los contactos de prueba del frontend (`../crm-prototipo`) y es la base de `chats` y
+`seguimiento`, que llegan después y lo usan por su API pública.
+
+## Decisiones del dueño (2026-12-15)
+- **D1:** módulo `contactos` de cinco crates (`api`, `domain`, `application`, `inbound`, `outbound`), esquema propio
+  `contactos` con su registro de migraciones de SQLx (ARCH-04), seguridad por fila con `FORCE` por `empresa_id`, `crm_app`
+  con mínimo privilegio y CQRS ligero (arquitectura §8).
+- **D2:** tres tablas, con la forma de `docs/bd/modelo.txt`: `contactos` (una persona por empresa), `contacto_identidades`
+  (teléfono E.164 único por empresa, correo e id de WhatsApp) y `consentimientos` (acepta o retira, con historial).
+- **D3:** permisos nuevos en `kernel::Permiso`: `contactos:ver` y `contactos:manejar`.
+  Administrador: los dos. Gerencia, Marketing, Coordinación de marketing y Atención al cliente: ver. Atención al cliente y
+  Coordinación de marketing: también manejar. La migración de `usuarios` se los da al Administrador de las empresas que ya
+  existen (hallazgo del revisor de la pieza A).
+- **D4:** rutas `/v1/empresas/{e}/contactos`: lista paginada por cursor con búsqueda, ver uno con sus identidades y su
+  consentimiento vigente, crear (si el teléfono ya existe: 409 y no se duplica), editar con versión y registrar
+  consentimiento.
+- **D5:** API pública `contactos-api` para `chats` y `seguimiento`: buscar o crear un contacto por teléfono (idempotente) y
+  leer su resumen. Sin actor: quien llama ya decidió el permiso.
+- **D6:** cada cambio deja su fila en `contactos.auditoria`, en la MISMA transacción, con `kernel::EventoAuditoria` y
+  `plataforma::auditoria` de la pieza C de la fase 2 (spec 013, D3).
+
+## Forma de los datos
+- **Contacto:** `nombre` (opcional, 2 a 120 caracteres), documento opcional (`tipo_documento` ∈ `dni`, `ce`, `pasaporte`
+  y `numero_documento`, los dos o ninguno, único por empresa), `version` y fechas.
+- **Identidad:** `tipo` ∈ `telefono`, `whatsapp_id`, `correo`; `valor`; `es_principal`. El valor es único por empresa y tipo.
+  El teléfono va en E.164 (`+51987654321`); el correo, en minúsculas.
+- **Consentimiento:** `finalidad` ∈ `promociones`, `recordatorios`, `reclutamiento`; `canal` ∈ `whatsapp`, `email`,
+  `llamada`; `otorgado` (falso es una baja); `fuente` (de dónde salió, texto corto) y `registrado_en` (lo pone el
+  servidor). Es un historial: solo se agregan filas. El **vigente** de cada par (finalidad, canal) es el último.
+
+## Requisitos
+- **[015-R1]** El módulo `contactos` tiene sus cinco crates, su esquema, su migración y su registro propio
+  (`contactos._sqlx_migrations`). Las tres tablas llevan seguridad por fila con `FORCE` por `empresa_id`; `crm_app` no es
+  dueño y solo tiene `SELECT`, `INSERT` y `UPDATE` sobre `contactos`, y `SELECT` e `INSERT` sobre las identidades, los
+  consentimientos y la auditoría: nada se borra ni se corrige a escondidas.
+- **[015-R2]** `contactos:ver` y `contactos:manejar` entran al catálogo (`kernel::Permiso` y `usuarios.permisos`, que una
+  prueba compara) y los roles base nacen con los permisos de D3. La migración 0007 de `usuarios` los da a los roles de las
+  empresas que ya existen, el Administrador incluido.
+- **[015-R3]** Crear un contacto exige al menos una identidad; el teléfono se valida como E.164. Un teléfono, correo o id de
+  WhatsApp que ya existe en la empresa da 409 `ya_existe` y no deja ninguna fila nueva, ni siquiera de contacto.
+- **[015-R4]** Listar es por cursor (`despues`, `limite`) y busca por nombre (`q`, sin distinguir mayúsculas) o por los
+  dígitos del teléfono. Los caracteres especiales de `q` valen como texto, nunca como SQL ni como comodines.
+- **[015-R5]** Ver un contacto trae sus identidades y el consentimiento vigente de cada (finalidad, canal).
+- **[015-R6]** Editar (`PATCH`) exige `version`; una versión vieja es 409 `conflicto_version` y dos ediciones a la vez con la
+  misma versión dejan una ganadora. `nombre: null` lo quita; no mandarlo lo deja igual.
+- **[015-R7]** Registrar un consentimiento agrega una fila con la hora del servidor; nunca cambia ni borra las anteriores y el
+  vigente pasa a ser el último. Un valor fuera de las listas es 422.
+- **[015-R8]** Sin token, 401. Con token pero sin el permiso, 403. Una empresa o un contacto que no son de quien pregunta,
+  404. Una empresa suspendida se puede leer pero no admite cambios (409 `empresa_suspendida`). Cada negación queda en las
+  trazas.
+- **[015-R9]** Una empresa no ve ni escribe contactos de otra, tampoco directo en la base: la seguridad por fila lo impide y
+  una clave foránea rechaza un contacto de otra empresa en una identidad o un consentimiento.
+- **[015-R10]** `contactos-api` ofrece buscar o crear por teléfono (idempotente, también con dos pedidos a la vez) y leer el
+  resumen de un contacto. No recibe un actor y no consulta las tablas de otros módulos (ARCH-04).
+- **[015-R11]** CQRS ligero: las consultas usan puertos de lectura y SQL directo, y la prueba de arquitectura vigila los
+  archivos de consultas de `contactos` como los de empresas y usuarios.
+- **[015-R12]** Cada cambio (crear, editar, registrar consentimiento y buscar o crear por la API) deja su fila de auditoría
+  en la misma transacción; si el cambio falla no queda fila y si la fila falla no se guarda el cambio.
+- **[015-R13]** Cada ruta nueva tiene su tope de viajes a PostgreSQL en `apps/api/tests/sentencias.rs`.
+- **[015-R14]** Las entradas hostiles (texto con comillas, `%`, `_`, caracteres de control, ceros a la izquierda, unicode, valores
+  larguísimos) se rechazan o se tratan como texto; nunca llegan al SQL sin parametrizar.
+
+## Escenarios de aceptación
+1. **[015-A1]** Dado un Administrador, cuando crea un contacto con teléfono `+51987654321`, nombre y correo, entonces
+   responde 201 con `Location`, versión 1 y sus dos identidades, las dos principales.
+2. **[015-A2]** Dado un contacto con ese teléfono en la empresa, cuando se vuelve a crear con el mismo teléfono, entonces 409
+   `ya_existe` y el número de contactos de la empresa no cambia. Lo mismo con un correo repetido.
+3. **[015-A3]** Dado un teléfono sin `+`, con letras o de más de 15 dígitos, cuando se crea, entonces 422 con `campo`
+   `telefono`; sin ninguna identidad, 422 con `campo` `identidades`.
+4. **[015-A4]** Dada una empresa con 5 contactos, cuando se listan de a 2 con `despues`, entonces salen 2, 2 y 1, sin repetir
+   ni saltar, y la última página no trae `siguiente`.
+5. **[015-A5]** Dada la búsqueda `q=rosa` y luego `q=98765`, entonces salen el contacto de nombre Rosa y el del teléfono que
+   contiene esos dígitos, y `q=%` o `q=_` o `q='; DROP TABLE contactos.contactos; --` no devuelven todo ni rompen nada.
+6. **[015-A6]** Dado un contacto con consentimientos, cuando se pide, entonces trae sus identidades y, por cada (finalidad,
+   canal), solo el último consentimiento.
+7. **[015-A7]** Dado un contacto en versión 1, cuando se edita con `version: 1` entonces queda en la 2; con `version: 1` otra
+   vez, 409 `conflicto_version`; con `nombre: null` se quita el nombre; con un documento sin número, 422.
+8. **[015-A8]** Dado un contacto, cuando se registra que acepta y después que retira el mismo (finalidad, canal), entonces
+   hay dos filas en la base, el vigente es la baja y la fila de aceptación sigue intacta.
+9. **[015-A9]** Dado un Gerencia, cuando lista o ve contactos, entonces 200; cuando crea, edita o registra un consentimiento,
+   403. Dado Atención al cliente o Coordinación de marketing, las tres escrituras funcionan; Marketing solo lee.
+10. **[015-A10]** Dado un token ausente o inválido, entonces 401 en las cinco rutas; dado un contacto de la empresa B pedido
+    con la ruta de la empresa A, 404; dada la empresa B sin ser su miembro, 404.
+11. **[015-A11]** Dada una empresa suspendida, cuando se lista, 200; cuando se crea, 409 `empresa_suspendida`.
+12. **[015-A12]** Dado un cliente directo de la base como `crm_app`, cuando lee `contactos` sin fijar empresa ve cero filas y con
+    la empresa A no ve las de B; cuando intenta escribir una fila de B con la empresa A fijada, PostgreSQL la rechaza.
+13. **[015-A13]** Dado `crm_app`, cuando intenta `DELETE` en las cuatro tablas o `UPDATE` en identidades, consentimientos y
+    auditoría, entonces PostgreSQL responde «permiso denegado» (42501).
+14. **[015-A14]** Dado el catálogo de la base y el enum `kernel::Permiso`, entonces son iguales (doce permisos) y cada rol base
+    nace con los permisos de D3.
+15. **[015-A15]** Dada una empresa creada antes de esta migración, cuando se aplica la 0007, entonces su Administrador tiene
+    `contactos:ver` y `contactos:manejar` y los otros roles base los de D3.
+16. **[015-A16]** Dada la API pública, cuando se pide buscar o crear el mismo teléfono dos veces, entonces devuelve el mismo
+    contacto y hay una sola fila; con 8 pedidos a la vez, también una sola; con una empresa suspendida, error.
+17. **[015-A17]** Dada la API pública, cuando se pide el resumen de un contacto de otra empresa, entonces `None`.
+18. **[015-A18]** Dado el código de consultas de `contactos`, cuando nombra una entidad, un puerto de escritura o SQL que escribe,
+    la prueba de arquitectura falla.
+19. **[015-A19]** Dada cada ruta nueva, entonces su número de viajes a PostgreSQL no pasa su tope.
+20. **[015-A20]** Dado un cambio, entonces deja su fila en `contactos.auditoria` con quién, qué cambió y el `x-request-id`, y un
+    cambio que falla no deja fila. *(Entra al integrar la pieza C.)*
+
+## Terminado
+`scripts/verificar.sh` en 0 (aceptación con estos ids, pruebas de seguridad demostradas fallando, `cargo audit` y `cargo
+deny`) y `scripts/e2e.sh` en 0 con la sección «Contactos», con revisor de otro modelo y verificador independiente.
+
+## Preguntas y decisiones del agente por confirmar con el dueño
+1. **`propietario_id`** (quién atiende al contacto, en `modelo.txt`) **no está** en esta pieza: apunta a `membresias`, que
+   hoy no tiene la clave `(empresa_id, id)` que hace falta, y reasignar es del seguimiento. Se agrega después con su
+   migración. ¿Lo quieres ya?
+2. **Documento:** `numero_documento` va de 4 a 20 letras y dígitos, en mayúsculas. No hay reglas por tipo (por ejemplo, 8
+   dígitos para el DNI) porque no me las dijeron.
+3. **Crear exige al menos una identidad** (teléfono, correo o id de WhatsApp). Sin ninguna, el contacto no se podría
+   encontrar ni escribir.
+4. **Teléfono solo en E.164 con `+`**; se aceptan espacios, guiones, puntos y paréntesis y se quitan. No se asume ningún país.
+5. **Editar solo cambia nombre y documento.** Sumar o quitar teléfonos y correos de un contacto que ya existe no está en el
+   plan; las identidades hoy solo se crean con el contacto (o por la API pública).
+6. **`POST …/consentimiento` responde el consentimiento registrado** (201). El historial completo no tiene ruta todavía.
+7. **La lista va por `id` ascendente** (los más antiguos primero, `uuidv7`), igual que las personas de una empresa.
+8. **`fuente`** del consentimiento es texto libre de 1 a 60 caracteres (`manual`, `whatsapp`, `formulario`…).
+9. **La búsqueda no usa índice** (`strpos` sobre la empresa): el índice de trigramas necesita la extensión `pg_trgm`, que no
+   está aprobada. Alcanza para miles de contactos por empresa; con más habría que pedirla.
+10. **Buscar o crear por la API pública** exige que la empresa exista y esté activa (como cualquier cambio) y devuelve el
+    contacto aunque ya existiera. Un contacto creado así no tiene nombre.
+11. **Migración 0007 de `usuarios`:** el 0006 está reservado a la auditoría de la pieza C.
+12. **`version` y `actualizado_en`** se suman a `contactos` (no están en `modelo.txt`) para editar sin pisar a otro
+    (arquitectura §7).
