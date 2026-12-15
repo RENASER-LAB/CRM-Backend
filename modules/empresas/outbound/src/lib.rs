@@ -11,6 +11,7 @@ macro_rules! columnas {
 }
 
 mod escritura;
+mod filas;
 mod lectura;
 
 pub use escritura::EscrituraEmpresasPg;

@@ -2,13 +2,12 @@
 //! entidad para decidir sobre ella. Implementa [`GuardarEmpresa`] y [`CargarEmpresa`] y traduce los errores de la base a
 //! los del puerto. Lo que solo lee está en `lectura.rs`.
 
+use crate::filas::{Fila, leer_fila};
 use empresas_application::ports::outbound::{CargarEmpresa, ErrorGuardar, GuardarEmpresa};
-use empresas_domain::{CambiosEmpresa, Empresa, EstadoEmpresa, Nombre, NuevaEmpresa, Ruc, Slug, ZonaHoraria};
+use empresas_domain::{CambiosEmpresa, Empresa, EstadoEmpresa, Nombre, NuevaEmpresa, Ruc, ZonaHoraria};
 use kernel::{EmpresaId, ErrorAlmacen, Version};
 use plataforma::bd::{error_almacen, viola_unica};
-use sqlx::{FromRow, PgPool};
-use time::OffsetDateTime;
-use uuid::Uuid;
+use sqlx::PgPool;
 
 /// Escritura de empresas en PostgreSQL.
 #[derive(Clone)]
@@ -44,41 +43,6 @@ impl EscrituraEmpresasPg {
             Some(z) if !self.zona_existe(z).await? => Ok(ErrorGuardar::ZonaHorariaDesconocida),
             _ => Ok(ErrorGuardar::ConflictoVersion),
         }
-    }
-}
-
-/// Una fila de `empresas.empresas`, tal como la devuelve la base.
-#[derive(FromRow)]
-struct Fila {
-    id: Uuid,
-    nombre: String,
-    slug: String,
-    ruc: Option<String>,
-    zona_horaria: String,
-    estado: String,
-    version: i32,
-    creado_en: OffsetDateTime,
-}
-
-impl Fila {
-    /// Vuelve a validar lo que viene de la base: si algo no cumple las reglas, es un error interno, no un dato válido.
-    fn a_empresa(self) -> Result<Empresa, ErrorAlmacen> {
-        let corrupto =
-            |e: empresas_domain::ErrorDato| ErrorAlmacen::Interno(format!("fila de empresa inválida: {e}"));
-        Ok(Empresa::reconstruir(
-            EmpresaId::desde(self.id),
-            Nombre::nuevo(&self.nombre).map_err(corrupto)?,
-            Slug::nuevo(&self.slug).map_err(corrupto)?,
-            self.ruc
-                .as_deref()
-                .map(Ruc::nuevo)
-                .transpose()
-                .map_err(corrupto)?,
-            ZonaHoraria::nueva(&self.zona_horaria).map_err(corrupto)?,
-            EstadoEmpresa::desde_texto(&self.estado).map_err(corrupto)?,
-            Version(self.version),
-            self.creado_en,
-        ))
     }
 }
 
@@ -179,14 +143,8 @@ impl GuardarEmpresa for EscrituraEmpresasPg {
 }
 
 impl CargarEmpresa for EscrituraEmpresasPg {
-    /// Una sola lectura de la fila, vuelta a validar como entidad con [`Fila::a_empresa`].
+    /// Lee la fila con [`leer_fila`] y la vuelve a validar como entidad con [`Fila::a_empresa`].
     async fn por_id(&self, id: EmpresaId) -> Result<Option<Empresa>, ErrorAlmacen> {
-        let sql = concat!("SELECT ", columnas!(), " FROM empresas.empresas WHERE id = $1");
-        let fila: Option<Fila> = sqlx::query_as(sql)
-            .bind(id.valor())
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(error_almacen)?;
-        fila.map(Fila::a_empresa).transpose()
+        leer_fila(&self.pool, id).await?.map(Fila::a_empresa).transpose()
     }
 }
