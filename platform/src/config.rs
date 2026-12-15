@@ -156,7 +156,8 @@ const TRABAJOS_POR_VUELTA_POR_DEFECTO: u16 = 3;
 const ESPERA_SIN_CUPO_S_POR_DEFECTO: u64 = 3600;
 /// Los únicos comienzos que acepta `CRM_TEXTO_CHATGPT_URL`: texto sin TLS, solo hacia esta máquina. Así la variable no
 /// puede mandar el token de la sesión de ChatGPT a un servidor ajeno.
-const TEXTO_URL_SOLO_ESTA_MAQUINA: [&str; 3] = ["http://127.0.0.1", "http://localhost", "http://[::1]"];
+/// Hosts de esta máquina que acepta `CRM_TEXTO_CHATGPT_URL`, tal como los deja el parser de URL (el IPv6 entre corchetes).
+const TEXTO_URL_SOLO_ESTA_MAQUINA: [&str; 3] = ["127.0.0.1", "localhost", "[::1]"];
 
 impl Config {
     /// Lee la configuración con [`Self::leer`]: `DATABASE_URL`, las cuatro `KEYCLOAK_*` y `CRM_SMTP_MODO`, `CRM_SMTP_HOST`
@@ -299,10 +300,7 @@ impl Config {
         }
         let texto_url = var("CRM_TEXTO_CHATGPT_URL").filter(|u| !u.trim().is_empty());
         if let Some(url) = &texto_url
-            && !TEXTO_URL_SOLO_ESTA_MAQUINA.iter().any(|ok| {
-                url.strip_prefix(ok)
-                    .is_some_and(|resto| resto.is_empty() || resto.starts_with([':', '/']))
-            })
+            && !es_de_esta_maquina(url)
         {
             return Err(ErrorConfig::Invalida(
                 "CRM_TEXTO_CHATGPT_URL",
@@ -347,6 +345,19 @@ fn numero_o<T: std::str::FromStr>(
         None => Ok(por_defecto),
         Some(v) => v.parse().map_err(|_| ErrorConfig::Invalida(clave, v)),
     }
+}
+
+/// Si `url` es http hacia esta máquina: la analiza con el parser de URL (no por prefijo) y exige esquema http, host de
+/// [`TEXTO_URL_SOLO_ESTA_MAQUINA`] y nada de usuario ni clave. Así el token de la sesión de ChatGPT no sale a otro
+/// servidor. La usa la lectura de `CRM_TEXTO_CHATGPT_URL`.
+fn es_de_esta_maquina(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|u| {
+        u.scheme() == "http"
+            && u.username().is_empty()
+            && u.password().is_none()
+            && u.host_str()
+                .is_some_and(|h| TEXTO_URL_SOLO_ESTA_MAQUINA.contains(&h))
+    })
 }
 
 #[cfg(test)]
@@ -504,6 +515,24 @@ mod pruebas {
             ("CRM_PUENTE_CHATGPT_TIEMPO_S", "300"),
         ]));
         assert!(ok.is_ok(), "un paso igual al trabajo cabe");
+    }
+
+    #[test]
+    fn la_direccion_del_texto_no_se_engana_con_usuario_ni_barras() {
+        // Hallazgo de la revisión: con prefijos, `http://127.0.0.1:80@evil.com/` pasaba y su host real es evil.com.
+        for mala in [
+            "http://127.0.0.1:80@evil.com/",
+            "http://127.0.0.1@evil.com",
+            "http://usuario:clave@127.0.0.1:4000",
+            "http://evil.com\\@127.0.0.1",
+            "http://127.0.0.1.evil.com",
+        ] {
+            let r = Config::leer(con(&[("CRM_TEXTO_CHATGPT_URL", mala)]));
+            assert!(
+                matches!(r, Err(ErrorConfig::Invalida("CRM_TEXTO_CHATGPT_URL", _))),
+                "{mala}"
+            );
+        }
     }
 
     #[test]
