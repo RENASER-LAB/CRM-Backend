@@ -128,6 +128,17 @@ impl ErrorHttp {
         }
     }
 
+    /// 403 con un código propio: tiene sesión y permiso en general, pero esto en particular no es suyo (`no_es_suyo`,
+    /// `no_es_el_responsable`…). Para el 403 sin más, [`ErrorHttp::sin_permiso`].
+    pub fn prohibido(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self {
+            estado: StatusCode::FORBIDDEN,
+            codigo,
+            mensaje: mensaje.into(),
+            campo: None,
+        }
+    }
+
     /// 404: lo pedido no existe (o es de otra empresa, que para quien pregunta es lo mismo).
     pub fn no_existe(mensaje: impl Into<String>) -> Self {
         Self {

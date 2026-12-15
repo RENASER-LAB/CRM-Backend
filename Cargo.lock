@@ -346,6 +346,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "conversaciones-outbound"
+version = "0.1.0"
+dependencies = [
+ "contactos-api",
+ "conversaciones-api",
+ "conversaciones-application",
+ "conversaciones-domain",
+ "empresas-api",
+ "kernel",
+ "plataforma",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tracing",
+ "usuarios-api",
+ "uuid",
+]
+
+[[package]]
 name = "core-foundation"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

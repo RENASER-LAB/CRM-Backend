@@ -5,6 +5,7 @@ pub mod ports;
 pub mod use_cases;
 pub mod vista;
 
+pub use conversaciones_domain::ErrorChat;
 pub use ports::inbound::{
     Anotar, ComandosBot, ComandosChats, ConsultasChats, EntranteDelBot, FiltroBandeja, MensajeDelBot,
     PasarChat, PedirPaseDelBot, ResolverChat, ResponderChat, VerChat,

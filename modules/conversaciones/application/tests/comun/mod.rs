@@ -206,7 +206,7 @@ pub fn solo_ve(persona: UsuarioId) -> Actor {
     actor(persona, &[Permiso::ChatsVer])
 }
 
-fn fila<'a>(d: &'a mut Datos, empresa: EmpresaId, id: ConversacionId) -> Option<&'a mut FilaChat> {
+fn fila(d: &mut Datos, empresa: EmpresaId, id: ConversacionId) -> Option<&mut FilaChat> {
     d.chats
         .iter_mut()
         .find(|f| f.empresa == empresa && f.chat.id() == id)

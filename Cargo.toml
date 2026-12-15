@@ -30,6 +30,7 @@ members = [
     "modules/conversaciones/api",
     "modules/conversaciones/domain",
     "modules/conversaciones/application",
+    "modules/conversaciones/outbound",
     "apps/api",
     "architecture-tests",
 ]
@@ -101,3 +102,4 @@ notificaciones-outbound = { path = "modules/notificaciones/outbound" }
 conversaciones-api = { path = "modules/conversaciones/api" }
 conversaciones-domain = { path = "modules/conversaciones/domain" }
 conversaciones-application = { path = "modules/conversaciones/application" }
+conversaciones-outbound = { path = "modules/conversaciones/outbound" }
