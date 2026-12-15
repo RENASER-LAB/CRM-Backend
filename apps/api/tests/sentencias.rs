@@ -14,10 +14,16 @@
 #![allow(clippy::unwrap_used)]
 
 mod comun;
+mod comun_pub;
 
 use axum::Router;
 use axum::http::{Method, StatusCode};
 use comun::{agregar, app_con, correo, pedir_como, slug};
+use kernel::{EmpresaId, MarcaId};
+use publicaciones_application::ports::outbound::{
+    DejarPorAprobar, GuardarArchivoDeLamina, GuardarPublicacion,
+};
+use publicaciones_outbound::EscrituraPublicacionesPg;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use tracing::field::{Field, Visit};
@@ -27,7 +33,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 
 /// El tope de viajes de cada ruta, medido con una persona ya enlazada (salvo donde el nombre diga otra cosa). Bajarlo
 /// es bienvenido; subirlo exige explicar en el commit qué consulta nueva hace falta.
-const TOPES: [(&str, usize); 23] = [
+const TOPES: [(&str, usize); 26] = [
     ("POST /v1/empresas", 7),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -62,6 +68,12 @@ const TOPES: [(&str, usize); 23] = [
         11,
     ),
     ("POST /v1/empresas/{id}/marcas/{marca}/activar", 11),
+    // Publicaciones (spec 012, T9), medido con una persona ya enlazada: 15 al pedir (empresa, marca, encolar y auditoría, cada
+    // uno en su transacción de empresa), 7 al listar (empresa y página) y 10 al ver (empresa y la publicación con sus láminas,
+    // hashtags y avisos en una sola transacción).
+    ("POST /v1/empresas/{id}/publicaciones/pedidos", 15),
+    ("GET /v1/empresas/{id}/publicaciones", 7),
+    ("GET /v1/empresas/{id}/publicaciones/{publicacion}", 10),
 ];
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
@@ -183,6 +195,54 @@ fn tabla(mediciones: &[Medicion]) -> String {
             )
         },
     )
+}
+
+/// Las tres rutas de publicaciones (spec 012, T9), con Rosa (Administradora): pedir una, y ver y listar una que ya está por
+/// aprobar (se guarda por el puerto de escritura, fuera de lo medido). `marca` es la ruta de la marca de la empresa.
+async fn publicaciones(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &str) {
+    let pool = comun::pool_migrado().await.unwrap();
+    let empresa_id = EmpresaId::desde(empresa.rsplit('/').next().unwrap().parse().unwrap());
+    let marca_id = MarcaId::desde(marca.rsplit('/').next().unwrap().parse().unwrap());
+    let base = format!("{empresa}/publicaciones");
+    m.medir(
+        "POST /v1/empresas/{id}/publicaciones/pedidos",
+        StatusCode::ACCEPTED,
+        token,
+        Method::POST,
+        &format!("{base}/pedidos"),
+        Some(json!({"marca": marca_id.valor(), "formato": "imagen", "tema": "Cómo fijar tu precio"})),
+    )
+    .await;
+    let nueva = comun_pub::publicacion(empresa_id, marca_id, 1, vec![]);
+    let escritura = EscrituraPublicacionesPg::nuevo(pool.clone());
+    assert!(escritura.guardar(&nueva).await.unwrap());
+    let archivo = comun_pub::archivo(&pool, empresa_id).await;
+    escritura
+        .asignar(empresa_id, nueva.id, 1, archivo, None)
+        .await
+        .unwrap();
+    escritura
+        .dejar_por_aprobar(empresa_id, nueva.id, None)
+        .await
+        .unwrap();
+    m.medir(
+        "GET /v1/empresas/{id}/publicaciones",
+        StatusCode::OK,
+        token,
+        Method::GET,
+        &format!("{base}?estado=por_aprobar&limite=5"),
+        None,
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/publicaciones/{publicacion}",
+        StatusCode::OK,
+        token,
+        Method::GET,
+        &format!("{base}/{}", nueva.id),
+        None,
+    )
+    .await;
 }
 
 /// Un pedido por ruta, en el orden que cada una necesita: primero las de usuarios, que una empresa suspendida corta, y
@@ -348,6 +408,8 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         m.medir(nombre, ok, &t, Method::POST, &format!("{marca}/{accion}"), None)
             .await;
     }
+
+    publicaciones(&mut m, &t, &empresa, &marca).await;
 
     // Admin-plataforma: la lista, la edición y los estados de la empresa.
     let admin = comun::ADMIN;
