@@ -46,7 +46,7 @@ MARCAS_POR_CUENTA="kellin_merma=<uuid marca>,escuela_renaser=<uuid marca>" \
 | `URL_CRM_APP` | El CRM con el usuario **`crm_app`**, no superusuario: el script fija `app.empresa_id` y rige la seguridad por fila. Antes deben estar migrados `empresas` e `ia` (0002). |
 | `MARCAS_POR_CUENTA` | Opcional. A qué marca va cada `account_hint` de n8n. Sin mapa (o con una cuenta sin marca), el documento queda **común** a toda la empresa. Una marca de otra empresa hace fallar todo. |
 | `--simular` | Hace todo y deshace al final. Muestra cuántos documentos y fragmentos entrarían. |
-| `--publicadas` | Marca como usados los fragmentos de las fuentes que n8n ya publicó (`known_published_source`, migración 033), para que no se vuelvan a citar. |
+| `--publicadas` | Anota qué fuentes ya usó cada marca según `known_published_source` de n8n (migración 033: marca y fuente). La cuenta de n8n pasa a marca con `MARCAS_POR_CUENTA`; una cuenta sin marca no se puede anotar y se cuenta como omitida. Esa fuente deja de servirle **solo a esa marca**. |
 | `PSQL` | El cliente. Por defecto `psql`; sin él instalado: `PSQL="docker run --rm -i --network host postgres:18 psql"`. |
 
 - Qué entra: cada `source_item` **con fragmentos**. `origen` = `n8n:<id>`, `titulo` = `title`, `tema` = `theme`, `enlace` =
@@ -55,6 +55,6 @@ MARCAS_POR_CUENTA="kellin_merma=<uuid marca>,escuela_renaser=<uuid marca>" \
 - **Se puede repetir.** Lo ya importado no se duplica ni se pisa (clave única `empresa + origen` y `documento + orden`);
   un fragmento nuevo en n8n entra solo. Lo hace en una sola transacción: si algo falla, no queda nada a medias.
 - Se omiten (y se cuentan) los fragmentos vacíos o de más de 20000 caracteres, que la tabla no admite.
-- Al terminar imprime: documentos nuevos, fragmentos nuevos, omitidos y marcados como usados.
+- Al terminar imprime: documentos nuevos, fragmentos nuevos, omitidos, fuentes marcadas como usadas y usos omitidos.
 - Los archivos intermedios van a una carpeta temporal privada que se borra sola; las URL nunca se imprimen (aun así, en
   la máquina de otra persona las URL con clave se ven en la lista de procesos mientras corre).

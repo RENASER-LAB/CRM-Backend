@@ -164,8 +164,8 @@ async fn el_script_importa_sin_duplicar_y_respeta_lo_que_trae_n8n() {
     let dueno = bd::conectar(&url_dueno, 2).await.unwrap();
     let (esquema, url_n8n) = n8n_falso(&dueno, &url_dueno).await;
     let (e, otra) = (empresa(&pool).await, empresa(&pool).await);
-    let marca_a = marca(&pool, e).await;
-    let mapa = format!("cuenta_a={}", marca_a.valor());
+    let (marca_a, marca_b) = (marca(&pool, e).await, marca(&pool, e).await);
+    let mapa = format!("cuenta_a={},cuenta_b={}", marca_a.valor(), marca_b.valor());
 
     // Tres fuentes con fragmentos y una sin ellos. Los textos traen comas, comillas, saltos de línea, acentos y una línea
     // que es justo el marcador de fin de datos de COPY.
@@ -200,7 +200,7 @@ async fn el_script_importa_sin_duplicar_y_respeta_lo_que_trae_n8n() {
     .await;
     item(&dueno, &esquema, "Sin transcripción", "NO_TRANSCRIPT", None, &[]).await;
     sqlx::query(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO {esquema}.known_published_source VALUES ('cuenta_a', '{a}')"
+        "INSERT INTO {esquema}.known_published_source VALUES ('cuenta_a', '{a}'), ('cuenta_a', '{b}'), ('cuenta_sin_marca', '{c}')"
     )))
     .execute(&dueno)
     .await
@@ -219,7 +219,7 @@ async fn el_script_importa_sin_duplicar_y_respeta_lo_que_trae_n8n() {
     assert_eq!(r.numero("Fragmentos nuevos:"), 4);
     assert_eq!(r.numero("Fragmentos omitidos"), 2);
     assert_eq!(
-        r.numero("Fragmentos marcados como usados:"),
+        r.numero("Fuentes marcadas como usadas por su marca:"),
         0,
         "sin --publicadas no se marca nada"
     );
@@ -266,7 +266,6 @@ async fn el_script_importa_sin_duplicar_y_respeta_lo_que_trae_n8n() {
     );
     assert_eq!(docs[2].5, format!("n8n:{c}"));
     assert_eq!(texto, literal, "el texto debe llegar idéntico");
-    let _ = b;
 
     // La biblioteca importada se busca: el documento «listo» sí; el «procesando» no.
     let s = ServicioBiblioteca::nuevo(
@@ -304,8 +303,10 @@ async fn el_script_importa_sin_duplicar_y_respeta_lo_que_trae_n8n() {
     );
     assert_eq!(conteo(&pool, e).await, (3, 5));
 
-    // Con --publicadas, los fragmentos de la fuente ya publicada dejan de salir en la búsqueda; repetirlo no marca de nuevo.
+    // Con --publicadas, cada fuente ya publicada deja de servir SOLO a la marca que la usó (cuenta_a → marca_a).
     assert_eq!(s.buscar(e, Some(marca_a), "equipos", 5).await.unwrap().len(), 1);
+    assert_eq!(s.buscar(e, Some(marca_a), "ventas", 5).await.unwrap().len(), 1);
+    assert_eq!(s.buscar(e, Some(marca_b), "ventas", 5).await.unwrap().len(), 1);
     let pub1 = correr(
         &url_n8n,
         &url_app,
@@ -313,18 +314,27 @@ async fn el_script_importa_sin_duplicar_y_respeta_lo_que_trae_n8n() {
         &mapa,
         &["--publicadas"],
     );
+    assert_eq!(pub1.codigo, Some(0), "{}\n{}", pub1.salida, pub1.error);
     assert_eq!(
-        pub1.numero("Fragmentos marcados como usados:"),
-        3,
+        pub1.numero("Fuentes marcadas como usadas por su marca:"),
+        2,
         "{}",
         pub1.salida
     );
-    assert!(s.buscar(e, Some(marca_a), "equipos", 5).await.unwrap().is_empty());
     assert_eq!(
-        s.buscar(e, None, "ventas", 5).await.unwrap().len(),
+        pub1.numero("Usos omitidos"),
         1,
-        "las demás fuentes siguen"
+        "la cuenta sin marca no se puede anotar"
     );
+    assert!(s.buscar(e, Some(marca_a), "equipos", 5).await.unwrap().is_empty());
+    assert!(s.buscar(e, Some(marca_a), "ventas", 5).await.unwrap().is_empty());
+    assert_eq!(
+        s.buscar(e, Some(marca_b), "ventas", 5).await.unwrap().len(),
+        1,
+        "la otra marca sigue viendo la fuente común"
+    );
+    assert_eq!(filas_vistas_por(&pool, e, "documento_usos").await, 2);
+    // Repetirlo no anota de nuevo.
     let pub2 = correr(
         &url_n8n,
         &url_app,
@@ -332,7 +342,8 @@ async fn el_script_importa_sin_duplicar_y_respeta_lo_que_trae_n8n() {
         &mapa,
         &["--publicadas"],
     );
-    assert_eq!(pub2.numero("Fragmentos marcados como usados:"), 0);
+    assert_eq!(pub2.numero("Fuentes marcadas como usadas por su marca:"), 0);
+    assert_eq!(filas_vistas_por(&pool, e, "documento_usos").await, 2);
 
     // Otra empresa no ve nada de lo importado (seguridad por fila).
     assert_eq!(conteo(&pool, otra).await, (0, 0));

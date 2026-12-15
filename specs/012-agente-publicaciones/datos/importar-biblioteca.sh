@@ -11,7 +11,8 @@
 #   PSQL               opcional, el comando del cliente (por defecto `psql`); sin psql instalado:
 #                      PSQL="docker run --rm -i --network host postgres:18 psql"
 #   --simular          hace todo y deshace al final: solo muestra cuántos entrarían
-#   --publicadas       además marca como usados los fragmentos de las fuentes que n8n ya publicó (known_published_source)
+#   --publicadas       además anota qué fuentes ya usó cada marca, según known_published_source de n8n (cuenta + fuente);
+#                      la cuenta se pasa a marca con MARCAS_POR_CUENTA, y una cuenta sin marca se cuenta como omitida
 #
 # Se puede repetir: lo que ya está (por empresa + origen `n8n:<id>`, y por documento + orden) no se duplica ni se pisa.
 # Los archivos intermedios (formato de texto de COPY, que escapa saltos de línea y barras: un texto con una línea «\.» no
@@ -55,7 +56,7 @@ exportar documentos.tsv "SELECT s.id::text, s.title, s.theme, coalesce(nullif(s.
 exportar fragmentos.tsv "SELECT source_id::text, idx, content FROM source_chunk ORDER BY source_id, idx"
 : >"$carpeta/publicadas.tsv"
 if [[ $publicadas -eq 1 ]]; then
-  exportar publicadas.tsv "SELECT DISTINCT source_id::text FROM known_published_source"
+  exportar publicadas.tsv "SELECT DISTINCT brand, source_id::text FROM known_published_source"
 fi
 
 # 2. Cargar en el CRM como crm_app, en UNA transacción con la empresa fijada. Los datos viajan por la entrada estándar
@@ -72,7 +73,7 @@ SQL
   printf '%s\n' '\.' 'CREATE TEMP TABLE n8n_fragmentos (documento text, orden integer, texto text) ON COMMIT DROP;' \
     'COPY n8n_fragmentos FROM STDIN;'
   cat "$carpeta/fragmentos.tsv"
-  printf '%s\n' '\.' 'CREATE TEMP TABLE n8n_publicadas (documento text) ON COMMIT DROP;' \
+  printf '%s\n' '\.' 'CREATE TEMP TABLE n8n_publicadas (cuenta text, documento text) ON COMMIT DROP;' \
     'COPY n8n_publicadas FROM STDIN;'
   cat "$carpeta/publicadas.tsv"
   printf '%s\n' '\.'
@@ -106,13 +107,21 @@ SELECT count(*) FROM nuevos;
 \echo Fragmentos omitidos por vacíos o de más de 20000 caracteres:
 SELECT count(*) FROM n8n_fragmentos WHERE orden < 0 OR char_length(btrim(texto)) NOT BETWEEN 1 AND 20000;
 
-\echo Fragmentos marcados como usados:
-WITH marcados AS (
-  UPDATE ia.documento_fragmentos f SET usado_en = now()
-  FROM ia.documentos d JOIN n8n_publicadas p ON d.origen = 'n8n:' || p.documento
-  WHERE f.empresa_id = d.empresa_id AND f.documento_id = d.id AND f.usado_en IS NULL
+\echo Fuentes marcadas como usadas por su marca:
+WITH marcadas AS (
+  INSERT INTO ia.documento_usos (empresa_id, marca_id, documento_id)
+  SELECT :'empresa_id'::uuid, m.marca_id, d.id
+  FROM n8n_publicadas p
+  JOIN n8n_marcas m ON m.cuenta = p.cuenta
+  JOIN ia.documentos d ON d.empresa_id = :'empresa_id'::uuid AND d.origen = 'n8n:' || p.documento
+  ON CONFLICT (empresa_id, marca_id, documento_id) DO NOTHING
   RETURNING 1)
-SELECT count(*) FROM marcados;
+SELECT count(*) FROM marcadas;
+
+\echo Usos omitidos por una cuenta sin marca o una fuente que no se importó:
+SELECT count(*) FROM n8n_publicadas p
+WHERE NOT EXISTS (SELECT 1 FROM n8n_marcas m WHERE m.cuenta = p.cuenta)
+   OR NOT EXISTS (SELECT 1 FROM ia.documentos d WHERE d.empresa_id = :'empresa_id'::uuid AND d.origen = 'n8n:' || p.documento);
 SQL
   printf '%s\n' "$final"
 } | "${psql[@]}" "$URL_CRM_APP" -X -q -v ON_ERROR_STOP=1 -v "empresa_id=$empresa" -v "marcas=$marcas" -t -A
