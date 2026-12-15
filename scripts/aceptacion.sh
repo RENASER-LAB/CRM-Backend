@@ -8,14 +8,42 @@
 #
 #   scripts/aceptacion.sh --seguridad  cuenta las pruebas marcadas «// Seguridad: …» (o «# Seguridad: …») y falla si son 0.
 #
-# Las pruebas son los .rs de apps/, modules/, platform/, shared/ y architecture-tests/, más scripts/e2e.sh.
+# Las pruebas son las funciones #[test] y #[tokio::test] de los .rs de apps/, modules/, platform/, shared/ y
+# architecture-tests/ (una marca fuera de una prueba no cuenta), más scripts/e2e.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Marcas «PALABRA:» que están DENTRO de una prueba de Rust (o en los comentarios justo encima de su #[test] o
+# #[tokio::test]): un comentario suelto fuera de una prueba no cuenta. Cuenta llaves desde el `fn` de la prueba.
+marcas_rust() { # marcas_rust PALABRA
+  find apps modules platform shared architecture-tests -name '*.rs' -not -path '*/target/*' -print0 |
+    xargs -0 awk -v palabra="$1" '
+      FNR == 1 { pendiente = ""; atributo = 0; dentro = 0; nivel = 0 }
+      {
+        linea = $0
+        es_marca = (linea ~ ("(//|#) " palabra ":"))
+        if (dentro) {
+          if (es_marca) print linea
+          n = gsub(/\{/, "{", linea); c = gsub(/\}/, "}", linea); nivel += n - c
+          if (nivel <= 0) { dentro = 0; nivel = 0 }
+          next
+        }
+        if (es_marca) { pendiente = pendiente linea "\n"; next }
+        if (linea ~ /^[[:space:]]*#\[(tokio::)?test/) { atributo = 1; next }
+        if (atributo && linea ~ /^[[:space:]]*(async[[:space:]]+)?fn[[:space:]]/) {
+          printf "%s", pendiente; pendiente = ""; atributo = 0
+          n = gsub(/\{/, "{", linea); c = gsub(/\}/, "}", linea); nivel = n - c
+          dentro = (nivel > 0)
+          next
+        }
+        if (linea !~ /^[[:space:]]*(\/\/|#\[)/ && linea !~ /^[[:space:]]*$/) { pendiente = ""; atributo = 0 }
+      }'
+}
+
 # Marcas «Aceptación:» y «Seguridad:» de todas las pruebas: una línea de salida por marca, con el texto que sigue.
+# En Rust, solo las de dentro de una prueba (marcas_rust); scripts/e2e.sh es todo prueba.
 marcas() { # marcas PALABRA
-  { grep -rhE --include='*.rs' --exclude-dir=target "(//|#) $1:" apps modules platform shared architecture-tests || true
-    grep -hE "(//|#) $1:" scripts/e2e.sh || true; } | sed -E "s/.*(\/\/|#) $1:[[:space:]]*//"
+  { marcas_rust "$1"; grep -hE "(//|#) $1:" scripts/e2e.sh || true; } | sed -E "s/.*(\/\/|#) $1:[[:space:]]*//"
 }
 
 # Un id es la spec, la historia y el escenario («003-H1-E2») o la spec y el requisito («001-R7»).
@@ -30,6 +58,13 @@ fi
 [[ $# -eq 0 ]] || { echo "uso: scripts/aceptacion.sh [--seguridad]" >&2; exit 1; }
 
 DEFINIDOS=$(grep -hoE "^[[:space:]]*[0-9]+\. \*\*\[$ID\]\*\*" specs/*/spec.md | grep -oE "$ID" | sort -u || true)
+# Un «**[NNN-…]**» escrito de otra forma (viñeta, «1)», a mitad de línea) no se reconoce: mejor fallar que ignorarlo.
+MAL_ESCRITOS=$(grep -nE "\*\*\[$ID\]\*\*" specs/*/spec.md | grep -vE ":[0-9]+:[[:space:]]*[0-9]+\. \*\*\[$ID\]\*\*" || true)
+if [[ -n $MAL_ESCRITOS ]]; then
+  echo "✘ ids de escenario con otro formato (debe ser «1. **[NNN-…]**» al inicio de la línea):" >&2
+  echo "$MAL_ESCRITOS" | sed 's/^/    /' >&2
+  exit 1
+fi
 CITADOS=$(marcas Aceptación | grep -oE "$ID" | sort -u || true)
 [[ -n $DEFINIDOS ]] || { echo "✘ ninguna spec define escenarios con id" >&2; exit 1; }
 
