@@ -1,0 +1,264 @@
+//! Repositorio de usuarios en PostgreSQL. Toda operación corre en una transacción fijada a su empresa
+//! ([`transaccion_de`]): las políticas de seguridad por fila solo dejan ver y escribir esa empresa.
+
+use kernel::{EmpresaId, ErrorAlmacen, Limite, RolId, UsuarioId, Version};
+use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
+use sqlx::{FromRow, PgConnection, PgPool};
+use time::OffsetDateTime;
+use usuarios_application::ports::outbound::{BuscarMiembros, ErrorGuardar, GuardarMiembro, RolesEmpresa};
+use usuarios_domain::{Correo, EstadoMembresia, Miembro, NombrePersona, NuevoMiembro, ROLES_BASE, Rol};
+use uuid::Uuid;
+
+/// Lo que se lee de una membresía: la persona, su rol y su estado. Es un macro para armar el SQL con `concat!` y que
+/// quede fijo al compilar (sqlx 0.9 solo acepta `&'static str`).
+macro_rules! miembro_sql {
+    () => {
+        "SELECT u.id AS usuario_id, u.email, u.nombre, r.id AS rol_id, r.nombre AS rol_nombre, r.es_sistema,
+                m.estado, m.version, m.creado_en
+         FROM usuarios.membresias m
+         JOIN usuarios.usuarios u ON u.id = m.usuario_id
+         JOIN usuarios.roles r ON r.empresa_id = m.empresa_id AND r.id = m.rol_id
+         WHERE m.empresa_id = $1 "
+    };
+}
+
+/// Repositorio de personas, roles y membresías.
+#[derive(Clone)]
+pub struct RepoUsuariosPg {
+    pool: PgPool,
+}
+
+impl RepoUsuariosPg {
+    pub fn nuevo(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[derive(FromRow)]
+struct FilaMiembro {
+    usuario_id: Uuid,
+    email: String,
+    nombre: String,
+    rol_id: Uuid,
+    rol_nombre: String,
+    es_sistema: bool,
+    estado: String,
+    version: i32,
+    creado_en: OffsetDateTime,
+}
+
+impl FilaMiembro {
+    /// Vuelve a validar lo que viene de la base: si no cumple las reglas, es un error interno.
+    fn a_miembro(self) -> Result<Miembro, ErrorAlmacen> {
+        let corrupto =
+            |e: usuarios_domain::ErrorDato| ErrorAlmacen::Interno(format!("fila de miembro inválida: {e}"));
+        Ok(Miembro {
+            usuario_id: UsuarioId::desde(self.usuario_id),
+            correo: Correo::nuevo(&self.email).map_err(corrupto)?,
+            nombre: NombrePersona::nuevo(&self.nombre).map_err(corrupto)?,
+            rol: Rol {
+                id: RolId::desde(self.rol_id),
+                nombre: self.rol_nombre,
+                es_sistema: self.es_sistema,
+            },
+            estado: EstadoMembresia::desde_texto(&self.estado).map_err(corrupto)?,
+            version: Version(self.version),
+            creado_en: self.creado_en,
+        })
+    }
+}
+
+#[derive(FromRow)]
+struct FilaRol {
+    id: Uuid,
+    nombre: String,
+    es_sistema: bool,
+}
+
+/// Lee una membresía dentro de la transacción ya abierta.
+async fn leer_miembro(
+    con: &mut PgConnection,
+    empresa: EmpresaId,
+    usuario: UsuarioId,
+) -> Result<Option<Miembro>, ErrorAlmacen> {
+    let fila: Option<FilaMiembro> = sqlx::query_as(concat!(miembro_sql!(), "AND m.usuario_id = $2"))
+        .bind(empresa.valor())
+        .bind(usuario.valor())
+        .fetch_optional(con)
+        .await
+        .map_err(error_almacen)?;
+    fila.map(FilaMiembro::a_miembro).transpose()
+}
+
+/// Traduce el error de escribir una membresía por el nombre de su restricción.
+fn error_al_guardar(e: sqlx::Error) -> ErrorGuardar {
+    if viola_unica(&e, "membresias_unica") {
+        ErrorGuardar::YaEsMiembro
+    } else if viola_foranea(&e, "membresias_rol") {
+        ErrorGuardar::RolNoExiste
+    } else {
+        ErrorGuardar::Almacen(error_almacen(e))
+    }
+}
+
+impl RolesEmpresa for RepoUsuariosPg {
+    /// Inserta los [`ROLES_BASE`] que falten; `ON CONFLICT DO NOTHING` hace que repetirlo no duplique nada.
+    async fn asegurar_base(&self, empresa: EmpresaId) -> Result<(), ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        sqlx::query(
+            "INSERT INTO usuarios.roles (empresa_id, nombre, es_sistema)
+             SELECT $1, nombre, true FROM unnest($2::text[]) AS nombre
+             ON CONFLICT ON CONSTRAINT roles_nombre_unico DO NOTHING",
+        )
+        .bind(empresa.valor())
+        .bind(&ROLES_BASE[..])
+        .execute(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)
+    }
+
+    async fn listar_roles(&self, empresa: EmpresaId) -> Result<Vec<Rol>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas: Vec<FilaRol> = sqlx::query_as(
+            "SELECT id, nombre, es_sistema FROM usuarios.roles WHERE empresa_id = $1 ORDER BY nombre",
+        )
+        .bind(empresa.valor())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(filas
+            .into_iter()
+            .map(|f| Rol {
+                id: RolId::desde(f.id),
+                nombre: f.nombre,
+                es_sistema: f.es_sistema,
+            })
+            .collect())
+    }
+}
+
+impl GuardarMiembro for RepoUsuariosPg {
+    /// En una transacción: crea la persona si su correo es nuevo (si existe, la reutiliza sin cambiarle el nombre) y
+    /// la suma a la empresa. La base rechaza una segunda membresía y un rol de otra empresa.
+    async fn agregar(
+        &self,
+        empresa: EmpresaId,
+        n: &NuevoMiembro,
+        rol: RolId,
+    ) -> Result<Miembro, ErrorGuardar> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let usuario: Uuid = sqlx::query_scalar(
+            "INSERT INTO usuarios.usuarios (email, nombre) VALUES ($1, $2)
+             ON CONFLICT ON CONSTRAINT usuarios_email_unico DO UPDATE SET email = EXCLUDED.email
+             RETURNING id",
+        )
+        .bind(n.correo.como_texto())
+        .bind(n.nombre.como_texto())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        sqlx::query("INSERT INTO usuarios.membresias (empresa_id, usuario_id, rol_id) VALUES ($1, $2, $3)")
+            .bind(empresa.valor())
+            .bind(usuario)
+            .bind(rol.valor())
+            .execute(&mut *tx)
+            .await
+            .map_err(error_al_guardar)?;
+        let m = leer_miembro(&mut tx, empresa, UsuarioId::desde(usuario)).await?;
+        tx.commit().await.map_err(error_almacen)?;
+        m.ok_or_else(|| {
+            ErrorGuardar::Almacen(ErrorAlmacen::Interno("membresía recién creada no aparece".into()))
+        })
+    }
+
+    /// Cambia el rol solo si la versión coincide; si no toca filas, dice si no existe o si cambió.
+    async fn cambiar_rol(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+        rol: RolId,
+        version: Version,
+    ) -> Result<Miembro, ErrorGuardar> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let tocadas = sqlx::query(
+            "UPDATE usuarios.membresias SET rol_id = $3, version = version + 1, actualizado_en = now()
+             WHERE empresa_id = $1 AND usuario_id = $2 AND version = $4",
+        )
+        .bind(empresa.valor())
+        .bind(usuario.valor())
+        .bind(rol.valor())
+        .bind(version.0)
+        .execute(&mut *tx)
+        .await
+        .map_err(error_al_guardar)?
+        .rows_affected();
+        let m = leer_miembro(&mut tx, empresa, usuario).await?;
+        tx.commit().await.map_err(error_almacen)?;
+        match (tocadas, m) {
+            (1, Some(m)) => Ok(m),
+            (_, Some(_)) => Err(ErrorGuardar::ConflictoVersion),
+            (_, None) => Err(ErrorGuardar::NoExiste),
+        }
+    }
+
+    /// Cambia el estado de la membresía y sube su versión.
+    async fn cambiar_estado(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+        estado: EstadoMembresia,
+    ) -> Result<Miembro, ErrorGuardar> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        sqlx::query(
+            "UPDATE usuarios.membresias SET estado = $3, version = version + 1, actualizado_en = now()
+             WHERE empresa_id = $1 AND usuario_id = $2",
+        )
+        .bind(empresa.valor())
+        .bind(usuario.valor())
+        .bind(estado.como_texto())
+        .execute(&mut *tx)
+        .await
+        .map_err(error_al_guardar)?;
+        let m = leer_miembro(&mut tx, empresa, usuario).await?;
+        tx.commit().await.map_err(error_almacen)?;
+        m.ok_or(ErrorGuardar::NoExiste)
+    }
+}
+
+impl BuscarMiembros for RepoUsuariosPg {
+    async fn miembro(&self, empresa: EmpresaId, usuario: UsuarioId) -> Result<Option<Miembro>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let m = leer_miembro(&mut tx, empresa, usuario).await?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(m)
+    }
+
+    /// Página por cursor (id de la persona mayor que `despues`), con filtros opcionales de estado y rol.
+    async fn listar_miembros(
+        &self,
+        empresa: EmpresaId,
+        estado: Option<EstadoMembresia>,
+        rol: Option<RolId>,
+        despues: Option<UsuarioId>,
+        limite: Limite,
+    ) -> Result<Vec<Miembro>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas: Vec<FilaMiembro> = sqlx::query_as(concat!(
+            miembro_sql!(),
+            "AND ($2::text IS NULL OR m.estado = $2) AND ($3::uuid IS NULL OR m.rol_id = $3)
+             AND ($4::uuid IS NULL OR u.id > $4) ORDER BY u.id LIMIT $5"
+        ))
+        .bind(empresa.valor())
+        .bind(estado.map(EstadoMembresia::como_texto))
+        .bind(rol.map(RolId::valor))
+        .bind(despues.map(UsuarioId::valor))
+        .bind(i64::from(limite.valor()) + 1)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        filas.into_iter().map(FilaMiembro::a_miembro).collect()
+    }
+}

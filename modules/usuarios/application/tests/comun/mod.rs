@@ -1,0 +1,202 @@
+//! Dobles en memoria con el mismo contrato que PostgreSQL (LSP): roles base sin repetir, correo único por persona,
+//! una membresía por empresa, versión que sube y cada empresa ve solo lo suyo. Solo para pruebas: si el candado se
+//! envenena, la prueba debe caerse.
+#![allow(clippy::unwrap_used)]
+
+use kernel::{EmpresaId, ErrorAlmacen, Limite, RolId, UsuarioId, Version};
+use std::collections::HashMap;
+use std::sync::Mutex;
+use time::OffsetDateTime;
+use usuarios_application::ports::outbound::{
+    BuscarMiembros, ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, RolesEmpresa,
+};
+use usuarios_domain::{Correo, EstadoMembresia, Miembro, NombrePersona, NuevoMiembro, ROLES_BASE, Rol};
+use uuid::Uuid;
+
+#[derive(Default)]
+pub struct Almacen {
+    roles: Mutex<Vec<(EmpresaId, Rol)>>,
+    personas: Mutex<HashMap<String, (UsuarioId, NombrePersona)>>,
+    miembros: Mutex<Vec<(EmpresaId, Miembro)>>,
+    contador: Mutex<u128>,
+}
+
+impl Almacen {
+    fn nuevo_id(&self) -> Uuid {
+        let mut c = self.contador.lock().unwrap();
+        *c += 1;
+        Uuid::from_u128(*c)
+    }
+
+    fn reemplazar(&self, empresa: EmpresaId, m: Miembro) -> Miembro {
+        let mut v = self.miembros.lock().unwrap();
+        if let Some(x) = v
+            .iter_mut()
+            .find(|(e, x)| *e == empresa && x.usuario_id == m.usuario_id)
+        {
+            x.1 = m.clone();
+        }
+        m
+    }
+}
+
+impl RolesEmpresa for Almacen {
+    async fn asegurar_base(&self, empresa: EmpresaId) -> Result<(), ErrorAlmacen> {
+        for nombre in ROLES_BASE {
+            let existe = self
+                .roles
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(e, r)| *e == empresa && r.nombre == nombre);
+            if !existe {
+                let rol = Rol {
+                    id: RolId::desde(self.nuevo_id()),
+                    nombre: nombre.into(),
+                    es_sistema: true,
+                };
+                self.roles.lock().unwrap().push((empresa, rol));
+            }
+        }
+        Ok(())
+    }
+
+    async fn listar_roles(&self, empresa: EmpresaId) -> Result<Vec<Rol>, ErrorAlmacen> {
+        let roles = self.roles.lock().unwrap();
+        Ok(roles
+            .iter()
+            .filter(|(e, _)| *e == empresa)
+            .map(|(_, r)| r.clone())
+            .collect())
+    }
+}
+
+impl GuardarMiembro for Almacen {
+    async fn agregar(
+        &self,
+        empresa: EmpresaId,
+        n: &NuevoMiembro,
+        rol: RolId,
+    ) -> Result<Miembro, ErrorGuardar> {
+        let rol = self
+            .roles
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(e, r)| *e == empresa && r.id == rol)
+            .map(|(_, r)| r.clone())
+            .ok_or(ErrorGuardar::RolNoExiste)?;
+        let nuevo_id = UsuarioId::desde(self.nuevo_id());
+        let (id, nombre) = self
+            .personas
+            .lock()
+            .unwrap()
+            .entry(n.correo.como_texto().into())
+            .or_insert((nuevo_id, n.nombre.clone()))
+            .clone();
+        let mut v = self.miembros.lock().unwrap();
+        if v.iter().any(|(e, m)| *e == empresa && m.usuario_id == id) {
+            return Err(ErrorGuardar::YaEsMiembro);
+        }
+        let m = Miembro {
+            usuario_id: id,
+            correo: Correo::nuevo(n.correo.como_texto()).unwrap(),
+            nombre,
+            rol,
+            estado: EstadoMembresia::Activa,
+            version: Version(1),
+            creado_en: OffsetDateTime::UNIX_EPOCH,
+        };
+        v.push((empresa, m.clone()));
+        Ok(m)
+    }
+
+    async fn cambiar_rol(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+        rol: RolId,
+        version: Version,
+    ) -> Result<Miembro, ErrorGuardar> {
+        let mut m = self
+            .miembro(empresa, usuario)
+            .await?
+            .ok_or(ErrorGuardar::NoExiste)?;
+        if m.version != version {
+            return Err(ErrorGuardar::ConflictoVersion);
+        }
+        let roles = self.listar_roles(empresa).await?;
+        m.rol = roles
+            .into_iter()
+            .find(|r| r.id == rol)
+            .ok_or(ErrorGuardar::RolNoExiste)?;
+        m.version = Version(version.0 + 1);
+        Ok(self.reemplazar(empresa, m))
+    }
+
+    async fn cambiar_estado(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+        estado: EstadoMembresia,
+    ) -> Result<Miembro, ErrorGuardar> {
+        let mut m = self
+            .miembro(empresa, usuario)
+            .await?
+            .ok_or(ErrorGuardar::NoExiste)?;
+        m.estado = estado;
+        m.version = Version(m.version.0 + 1);
+        Ok(self.reemplazar(empresa, m))
+    }
+}
+
+impl BuscarMiembros for Almacen {
+    async fn miembro(&self, empresa: EmpresaId, usuario: UsuarioId) -> Result<Option<Miembro>, ErrorAlmacen> {
+        let v = self.miembros.lock().unwrap();
+        Ok(v.iter()
+            .find(|(e, m)| *e == empresa && m.usuario_id == usuario)
+            .map(|(_, m)| m.clone()))
+    }
+
+    async fn listar_miembros(
+        &self,
+        empresa: EmpresaId,
+        estado: Option<EstadoMembresia>,
+        rol: Option<RolId>,
+        despues: Option<UsuarioId>,
+        limite: Limite,
+    ) -> Result<Vec<Miembro>, ErrorAlmacen> {
+        let mut v: Vec<Miembro> = self
+            .miembros
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(e, m)| {
+                *e == empresa
+                    && estado.is_none_or(|x| m.estado == x)
+                    && rol.is_none_or(|r| m.rol.id == r)
+                    && despues.is_none_or(|d| m.usuario_id > d)
+            })
+            .map(|(_, m)| m.clone())
+            .collect();
+        v.sort_by_key(|m| m.usuario_id);
+        v.truncate(usize::from(limite.valor()) + 1);
+        Ok(v)
+    }
+}
+
+/// Empresas que existen, con su estado.
+#[derive(Default)]
+pub struct Empresas(pub Mutex<HashMap<EmpresaId, EstadoEmpresa>>);
+
+impl Empresas {
+    pub fn con(pares: &[(EmpresaId, EstadoEmpresa)]) -> Self {
+        Self(Mutex::new(pares.iter().copied().collect()))
+    }
+}
+
+impl ConsultaEmpresa for Empresas {
+    async fn estado(&self, empresa: EmpresaId) -> Result<Option<EstadoEmpresa>, ErrorAlmacen> {
+        Ok(self.0.lock().unwrap().get(&empresa).copied())
+    }
+}

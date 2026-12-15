@@ -1745,6 +1745,11 @@ name = "usuarios-application"
 version = "0.1.0"
 dependencies = [
  "kernel",
+ "thiserror",
+ "time",
+ "tokio",
+ "usuarios-domain",
+ "uuid",
 ]
 
 [[package]]
@@ -1752,20 +1757,36 @@ name = "usuarios-domain"
 version = "0.1.0"
 dependencies = [
  "kernel",
+ "thiserror",
+ "time",
+ "uuid",
 ]
 
 [[package]]
 name = "usuarios-inbound"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "kernel",
+ "plataforma",
+ "serde",
+ "time",
+ "usuarios-application",
+ "uuid",
 ]
 
 [[package]]
 name = "usuarios-outbound"
 version = "0.1.0"
 dependencies = [
+ "empresas-api",
  "kernel",
+ "plataforma",
+ "sqlx",
+ "time",
+ "usuarios-application",
+ "usuarios-domain",
+ "uuid",
 ]
 
 [[package]]
