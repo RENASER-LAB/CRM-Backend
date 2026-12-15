@@ -82,9 +82,9 @@ impl Hashtags {
 
     /// `forPlatform` de n8n (`:331-335`), que se aplica a Facebook: suma los del banco de la marca sin repetir (el
     /// repetido conserva su lugar y toma el valor de la última aparición, como el `Map` de JavaScript) y deja
-    /// `max(los que ya había, minimo)`. Sin banco devuelve los mismos. `minimo` es `facebook_hashtags` (3 por defecto
-    /// en n8n); quien llama lo acota con el tope de la [`ReglaRed`].
-    pub fn completar_con_banco<S: AsRef<str>>(&self, banco: &[S], minimo: usize) -> Self {
+    /// `max(los que ya había, minimo)`, sin pasar nunca el tope de la [`ReglaRed`] que eligió el cliente. Sin banco
+    /// devuelve los mismos. `minimo` es `facebook_hashtags` (3 por defecto en n8n).
+    pub fn completar_con_banco<S: AsRef<str>>(&self, banco: &[S], minimo: usize, regla: &ReglaRed) -> Self {
         let del_banco: Vec<Hashtag> = banco
             .iter()
             .filter_map(|h| Hashtag::normalizar(h.as_ref()))
@@ -100,7 +100,7 @@ impl Hashtags {
                 None => unidos.push(h),
             }
         }
-        unidos.truncate(self.0.len().max(minimo));
+        unidos.truncate(self.0.len().max(minimo).min(regla.max_hashtags()));
         Self(unidos)
     }
 }
@@ -231,22 +231,29 @@ mod pruebas {
     #[test]
     fn facebook_se_completa_con_el_banco_hasta_el_minimo() {
         let base = normalizar_hashtags(Some("#Marca"), &["#Uno"], &regla(15));
-        let h = base.completar_con_banco(&["#Dos", "#Tres", "#Cuatro"], 3);
+        let h = base.completar_con_banco(&["#Dos", "#Tres", "#Cuatro"], 3, &regla(15));
         assert_eq!(textos(&h), vec!["#Marca", "#Uno", "#Dos"]);
     }
 
     #[test]
     fn el_banco_no_recorta_lo_que_ya_habia() {
         let base = normalizar_hashtags(None, &["#Uno", "#Dos", "#Tres", "#Cuatro"], &regla(15));
-        let h = base.completar_con_banco(&["#Cinco"], 3);
+        let h = base.completar_con_banco(&["#Cinco"], 3, &regla(15));
         assert_eq!(h.len(), 4);
     }
 
     #[test]
     fn sin_banco_queda_igual_y_el_repetido_toma_el_valor_del_banco() {
         let base = normalizar_hashtags(None, &["#gestion"], &regla(15));
-        assert_eq!(base.completar_con_banco::<&str>(&[], 3), base);
-        let h = base.completar_con_banco(&["#Gestion", "#Otro"], 3);
+        assert_eq!(base.completar_con_banco::<&str>(&[], 3, &regla(15)), base);
+        let h = base.completar_con_banco(&["#Gestion", "#Otro"], 3, &regla(15));
         assert_eq!(textos(&h), vec!["#Gestion", "#Otro"]);
+    }
+
+    #[test]
+    fn el_banco_nunca_pasa_el_tope_del_cliente() {
+        let base = normalizar_hashtags(Some("#Marca"), &["#Uno"], &regla(15));
+        let h = base.completar_con_banco(&["#Dos", "#Tres", "#Cuatro"], 5, &regla(3));
+        assert_eq!(textos(&h), vec!["#Marca", "#Uno", "#Dos"]);
     }
 }
