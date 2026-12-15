@@ -4,16 +4,26 @@
 //! genera ids (ARCH-05): todo lo que varía por cliente (topes de red, rangos de láminas) llega como parámetro.
 
 mod aviso;
+mod avisos_texto;
+mod caption;
+mod cobertura;
 mod error;
 mod formato;
 mod hashtags;
 mod laminas;
+mod limpieza;
+mod patron;
 mod red;
 mod texto;
 
 pub use aviso::Aviso;
+pub use avisos_texto::{
+    avisar_datos_por_completar, avisar_largo, avisar_promesa_prohibida, hay_promesa_prohibida,
+};
+pub use caption::{Caption, EntradaCaption};
 pub use error::ErrorPublicacion;
 pub use formato::{Estado, Formato, Proporcion};
 pub use hashtags::{Hashtag, Hashtags, normalizar_hashtags};
 pub use laminas::{Lamina, Laminas, ModoCantidad, ReglaLaminas};
+pub use limpieza::limpiar_texto_publico;
 pub use red::{Plataforma, ReglaRed};

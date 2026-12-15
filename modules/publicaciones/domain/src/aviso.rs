@@ -32,10 +32,9 @@ impl Aviso {
             Self::CaptionSuperaLimite { max } => format!("caption supera {max} caracteres"),
             Self::PromesaNoPermitida => "posible promesa no permitida".to_owned(),
             Self::FaltanDatosPorCompletar => "faltan datos por completar".to_owned(),
-            Self::HashtagsIncompletos {
-                esperados,
-                quedaron,
-            } => format!("se esperaban {esperados} hashtags y quedaron {quedaron}"),
+            Self::HashtagsIncompletos { esperados, quedaron } => {
+                format!("se esperaban {esperados} hashtags y quedaron {quedaron}")
+            }
             Self::LaminasFueraDeRango { llegaron } => {
                 format!("cantidad de láminas fuera del rango pedido: {llegaron}")
             }
@@ -66,11 +65,19 @@ mod pruebas {
             "caption supera 2200 caracteres"
         );
         assert_eq!(
-            Aviso::HashtagsIncompletos { esperados: 10, quedaron: 7 }.mensaje(),
+            Aviso::HashtagsIncompletos {
+                esperados: 10,
+                quedaron: 7
+            }
+            .mensaje(),
             "se esperaban 10 hashtags y quedaron 7"
         );
         assert_eq!(
-            Aviso::CarruselCorto { minimo: 3, llegaron: 2 }.mensaje(),
+            Aviso::CarruselCorto {
+                minimo: 3,
+                llegaron: 2
+            }
+            .mensaje(),
             "un carrusel necesita al menos 3 láminas y llegaron 2"
         );
         assert_eq!(
@@ -81,9 +88,19 @@ mod pruebas {
             Aviso::LaminasFueraDeRango { llegaron: 12 }.mensaje(),
             "cantidad de láminas fuera del rango pedido: 12"
         );
-        assert_eq!(Aviso::PromesaNoPermitida.mensaje(), "posible promesa no permitida");
-        assert_eq!(Aviso::FaltanDatosPorCompletar.mensaje(), "faltan datos por completar");
-        assert!(Aviso::CitaLiteralNoCoincide.mensaje().starts_with("la cita literal"));
+        assert_eq!(
+            Aviso::PromesaNoPermitida.mensaje(),
+            "posible promesa no permitida"
+        );
+        assert_eq!(
+            Aviso::FaltanDatosPorCompletar.mensaje(),
+            "faltan datos por completar"
+        );
+        assert!(
+            Aviso::CitaLiteralNoCoincide
+                .mensaje()
+                .starts_with("la cita literal")
+        );
         assert!(Aviso::FragmentoSinVerificar.mensaje().contains("transcripción"));
     }
 }

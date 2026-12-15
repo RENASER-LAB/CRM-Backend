@@ -108,7 +108,10 @@ mod pruebas {
 
     #[test]
     fn para_comparar_quita_tildes_signos_y_mayusculas() {
-        assert_eq!(para_comparar("  ¡Guárdalo,   y ENVÍASELO!  "), "guardalo y enviaselo");
+        assert_eq!(
+            para_comparar("  ¡Guárdalo,   y ENVÍASELO!  "),
+            "guardalo y enviaselo"
+        );
         assert_eq!(para_comparar("Año 2026: más ñoño"), "ano 2026 mas nono");
     }
 

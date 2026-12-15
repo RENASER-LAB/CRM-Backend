@@ -115,9 +115,7 @@ pub fn normalizar_hashtags<S: AsRef<str>>(
 ) -> Hashtags {
     let mut vistos: Vec<String> = Vec::new();
     let mut salida: Vec<Hashtag> = Vec::new();
-    let candidatos = marca
-        .into_iter()
-        .chain(del_modelo.iter().map(AsRef::as_ref));
+    let candidatos = marca.into_iter().chain(del_modelo.iter().map(AsRef::as_ref));
     for texto in candidatos {
         let Some(h) = Hashtag::normalizar(texto) else {
             continue;
@@ -148,9 +146,15 @@ mod pruebas {
     #[test]
     fn quita_tildes_y_signos_y_antepone_la_almohadilla() {
         assert_eq!(Hashtag::normalizar("#Gestión").unwrap().como_texto(), "#Gestion");
-        assert_eq!(Hashtag::normalizar("Liderazgo 2026").unwrap().como_texto(), "#Liderazgo2026");
+        assert_eq!(
+            Hashtag::normalizar("Liderazgo 2026").unwrap().como_texto(),
+            "#Liderazgo2026"
+        );
         assert_eq!(Hashtag::normalizar("Pingüino").unwrap().como_texto(), "#Pinguino");
-        assert_eq!(Hashtag::normalizar("#Contabilidad_Pyme!").unwrap().como_texto(), "#Contabilidad_Pyme");
+        assert_eq!(
+            Hashtag::normalizar("#Contabilidad_Pyme!").unwrap().como_texto(),
+            "#Contabilidad_Pyme"
+        );
     }
 
     #[test]
@@ -168,7 +172,14 @@ mod pruebas {
 
     #[test]
     fn la_marca_va_primero_sin_duplicados_ni_tildes() {
-        let lista = ["#Gestión", "#gestion", "#escuelarenaser", "Finanzas", "#Finanzas", "#x"];
+        let lista = [
+            "#Gestión",
+            "#gestion",
+            "#escuelarenaser",
+            "Finanzas",
+            "#Finanzas",
+            "#x",
+        ];
         let h = normalizar_hashtags(Some("#EscuelaRenaser"), &lista, &regla(10));
         assert_eq!(textos(&h), vec!["#EscuelaRenaser", "#Gestion", "#Finanzas"]);
     }
@@ -203,7 +214,10 @@ mod pruebas {
         let h = normalizar_hashtags(Some("#Marca"), &["#Uno"], &regla(10));
         assert_eq!(
             h.aviso_de_cantidad(10),
-            Some(Aviso::HashtagsIncompletos { esperados: 10, quedaron: 2 })
+            Some(Aviso::HashtagsIncompletos {
+                esperados: 10,
+                quedaron: 2
+            })
         );
         assert_eq!(h.aviso_de_cantidad(2), None);
     }

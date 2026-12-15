@@ -218,7 +218,10 @@ mod pruebas {
     #[test]
     fn titulo_en_blanco_cuenta_como_sin_titulo() {
         assert_eq!(Lamina::nueva(1, Some("   ")).unwrap().titulo(), None);
-        assert_eq!(Lamina::nueva(1, Some(" Portada ")).unwrap().titulo(), Some("Portada"));
+        assert_eq!(
+            Lamina::nueva(1, Some(" Portada ")).unwrap().titulo(),
+            Some("Portada")
+        );
     }
 
     #[test]
@@ -237,7 +240,11 @@ mod pruebas {
         assert!(carrusel_escuela.comprobar(7).is_ok());
         assert_eq!(
             carrusel_escuela.comprobar(9).unwrap_err(),
-            ErrorPublicacion::CantidadDeLaminas { minimo: 6, maximo: 8, llegaron: 9 }
+            ErrorPublicacion::CantidadDeLaminas {
+                minimo: 6,
+                maximo: 8,
+                llegaron: 9
+            }
         );
         assert!(carrusel_escuela.comprobar(5).is_err());
     }
@@ -264,7 +271,10 @@ mod pruebas {
         let r = ReglaLaminas::nueva(3, 10).unwrap();
         assert_eq!(
             r.aviso_de_cantidad(ModoCantidad::Carrusel, 2),
-            Some(Aviso::CarruselCorto { minimo: 3, llegaron: 2 })
+            Some(Aviso::CarruselCorto {
+                minimo: 3,
+                llegaron: 2
+            })
         );
         assert_eq!(
             r.aviso_de_cantidad(ModoCantidad::Individual, 0),
@@ -272,7 +282,10 @@ mod pruebas {
         );
         assert_eq!(
             r.aviso_de_cantidad(ModoCantidad::Automatico, 0),
-            Some(Aviso::CarruselCorto { minimo: 3, llegaron: 0 })
+            Some(Aviso::CarruselCorto {
+                minimo: 3,
+                llegaron: 0
+            })
         );
     }
 

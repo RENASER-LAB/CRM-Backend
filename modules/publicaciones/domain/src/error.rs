@@ -7,10 +7,7 @@
 pub enum ErrorPublicacion {
     /// Un dato que no cumple su regla: qué campo y por qué, en palabras para la persona.
     #[error("{campo}: {motivo}")]
-    Dato {
-        campo: &'static str,
-        motivo: String,
-    },
+    Dato { campo: &'static str, motivo: String },
     /// El agente intentó un cambio de estado que no le toca (aprobar o descartar es de Coordinación).
     #[error("el agente no puede pasar una publicación de «{desde}» a «{hacia}»")]
     TransicionNoPermitida {

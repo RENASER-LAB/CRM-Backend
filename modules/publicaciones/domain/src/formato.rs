@@ -56,10 +56,7 @@ impl Proporcion {
         match texto {
             "retrato" => Ok(Self::Retrato),
             "cuadrada" => Ok(Self::Cuadrada),
-            _ => Err(ErrorPublicacion::dato(
-                "proporcion",
-                "usa retrato o cuadrada",
-            )),
+            _ => Err(ErrorPublicacion::dato("proporcion", "usa retrato o cuadrada")),
         }
     }
 }
@@ -134,7 +131,10 @@ mod pruebas {
     #[test]
     fn proporcion_valida_y_desconocida() {
         assert_eq!(Proporcion::desde_texto("retrato").unwrap(), Proporcion::Retrato);
-        assert_eq!(Proporcion::desde_texto("cuadrada").unwrap().como_texto(), "cuadrada");
+        assert_eq!(
+            Proporcion::desde_texto("cuadrada").unwrap().como_texto(),
+            "cuadrada"
+        );
         assert!(Proporcion::desde_texto("horizontal").is_err());
     }
 
