@@ -519,3 +519,46 @@ async fn la_app_no_puede_apagar_la_seguridad_por_fila_ni_borrar() {
         .await;
     assert!(borrar.is_err(), "crm_app no debería poder borrar empresas");
 }
+
+#[tokio::test]
+async fn dos_ediciones_a_la_vez_con_la_misma_version_una_gana_y_la_otra_es_conflicto() {
+    let Some((app, _)) = app().await else { return };
+    let id = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let ruta = format!("/v1/empresas/{id}");
+    let (r1, r2) = tokio::join!(
+        pedir(
+            &app,
+            Method::PATCH,
+            &ruta,
+            Some(json!({"version": 1, "nombre": "Primera"}))
+        ),
+        pedir(
+            &app,
+            Method::PATCH,
+            &ruta,
+            Some(json!({"version": 1, "nombre": "Segunda"}))
+        ),
+    );
+    let mut estados = [r1.0, r2.0];
+    estados.sort();
+    assert_eq!(estados, [StatusCode::OK, StatusCode::CONFLICT]);
+    let (_, final_, _) = pedir(&app, Method::GET, &ruta, None).await;
+    assert_eq!(final_["version"], 2);
+}
+
+#[tokio::test]
+async fn dos_suspensiones_a_la_vez_suben_la_version_una_sola_vez() {
+    let Some((app, _)) = app().await else { return };
+    let id = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let ruta = format!("/v1/empresas/{id}/suspender");
+    let (r1, r2) = tokio::join!(
+        pedir(&app, Method::POST, &ruta, None),
+        pedir(&app, Method::POST, &ruta, None)
+    );
+    assert_eq!((r1.0, r2.0), (StatusCode::OK, StatusCode::OK));
+    let (_, e, _) = pedir(&app, Method::GET, &format!("/v1/empresas/{id}"), None).await;
+    assert_eq!(
+        (e["estado"].as_str(), e["version"].as_i64()),
+        (Some("suspendida"), Some(2))
+    );
+}

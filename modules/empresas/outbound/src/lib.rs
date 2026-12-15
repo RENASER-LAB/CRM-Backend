@@ -167,10 +167,12 @@ impl GuardarEmpresa for RepoEmpresasPg {
     }
 
     /// Cambia el estado y sube la versión.
+    /// Solo escribe si el estado de verdad cambia (`estado <> $2`): dos suspensiones a la vez suben la versión una
+    /// sola vez. Si no tocó nada, devuelve la empresa como está, o [`ErrorGuardar::NoExiste`].
     async fn cambiar_estado(&self, id: EmpresaId, estado: EstadoEmpresa) -> Result<Empresa, ErrorGuardar> {
         let sql = concat!(
             "UPDATE empresas.empresas SET estado = $2, version = version + 1, actualizado_en = now()
-             WHERE id = $1 RETURNING ",
+             WHERE id = $1 AND estado <> $2 RETURNING ",
             columnas!(),
             ""
         );
@@ -180,9 +182,10 @@ impl GuardarEmpresa for RepoEmpresasPg {
             .fetch_optional(&self.pool)
             .await
             .map_err(error_al_guardar)?;
-        fila.ok_or(ErrorGuardar::NoExiste)?
-            .a_empresa()
-            .map_err(ErrorGuardar::Almacen)
+        match fila {
+            Some(f) => Ok(f.a_empresa()?),
+            None => self.por_id(id).await?.ok_or(ErrorGuardar::NoExiste),
+        }
     }
 }
 

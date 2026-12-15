@@ -102,9 +102,21 @@ fn error_al_guardar(e: sqlx::Error) -> ErrorGuardar {
 }
 
 impl RolesEmpresa for RepoUsuariosPg {
-    /// Inserta los [`ROLES_BASE`] que falten; `ON CONFLICT DO NOTHING` hace que repetirlo no duplique nada.
+    /// Si ya están los [`ROLES_BASE`], solo lee (una lectura no escribe). Si falta alguno, lo inserta;
+    /// `ON CONFLICT DO NOTHING` hace que dos pedidos a la vez no los dupliquen.
     async fn asegurar_base(&self, empresa: EmpresaId) -> Result<(), ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let base: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM usuarios.roles WHERE empresa_id = $1 AND es_sistema AND nombre = ANY($2::text[])",
+        )
+        .bind(empresa.valor())
+        .bind(&ROLES_BASE[..])
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        if usize::try_from(base).is_ok_and(|n| n == ROLES_BASE.len()) {
+            return tx.commit().await.map_err(error_almacen);
+        }
         sqlx::query(
             "INSERT INTO usuarios.roles (empresa_id, nombre, es_sistema)
              SELECT $1, nombre, true FROM unnest($2::text[]) AS nombre
@@ -203,7 +215,8 @@ impl GuardarMiembro for RepoUsuariosPg {
         }
     }
 
-    /// Cambia el estado de la membresía y sube su versión.
+    /// Cambia el estado y sube la versión solo si de verdad cambia (`estado <> $3`): dos suspensiones a la vez suben la
+    /// versión una sola vez. Devuelve la membresía como queda.
     async fn cambiar_estado(
         &self,
         empresa: EmpresaId,
@@ -213,7 +226,7 @@ impl GuardarMiembro for RepoUsuariosPg {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         sqlx::query(
             "UPDATE usuarios.membresias SET estado = $3, version = version + 1, actualizado_en = now()
-             WHERE empresa_id = $1 AND usuario_id = $2",
+             WHERE empresa_id = $1 AND usuario_id = $2 AND estado <> $3",
         )
         .bind(empresa.valor())
         .bind(usuario.valor())
