@@ -12,7 +12,7 @@ Corto a propósito: lo viejo se borra (queda en git).
 - Sin código. `scripts/verificar.sh` sale en 1 a propósito mientras no exista `Cargo.toml`; con un proyecto de
   prueba fuera de esta carpeta se comprobó que sale en 0 cuando todo pasa y distinto de 0 si falla el formato,
   clippy o una prueba (`--rapido` no corre las pruebas).
-- El repositorio todavía no tiene remoto; el dueño pasará el de GitHub.
+- Repo en GitHub: RENASER-LAB/CRM-Backend (privado), rama `main` subida el 2026-12-15. `.claude/` no se sube.
 - **Stack decidido por el dueño:** Rust + Axum + Tokio + Tower; Rig + RAG + RMCP; PostgreSQL + SQLx + pgvector;
   OIDC + RBAC + ABAC. Los nombres de los crates y sus enlaces se comprobaron con `cargo info` en crates.io.
 - **Dos reglas en `.claude/rules/`**, pedidas por el dueño: `no-inventar.md` (primero la documentación oficial del
@@ -38,7 +38,7 @@ Corto a propósito: lo viejo se borra (queda en git).
   qué pasó y cómo se arregló (plantillas en `.github/`).
 
 ## Siguiente paso
-- **El plan lo entrega el dueño** (2026-12-14), junto con el repo de GitHub. Esperarlo; no redactar uno propio.
+- **El plan lo entrega el dueño** (2026-12-14). Esperarlo; no redactar uno propio.
 - Con su plan, revisar lo que haga falta (tablas, rutas de la API y orden de trabajo), sin código hasta que lo apruebe.
   Punto de partida: `../crm-prototipo/docs/diseno-bd-tablas.json` (propuesta de noviembre), comparado con lo que el
   frontend sumó después: responsable de cada número de WhatsApp, aprobaciones de Coordinación, landing y flujo del
