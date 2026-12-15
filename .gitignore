@@ -15,3 +15,6 @@ graphify-out/
 
 # Caché de Python (docs/bd/generar.py)
 __pycache__/
+
+# Hooks de git locales del dueño: no se suben
+.githooks/
