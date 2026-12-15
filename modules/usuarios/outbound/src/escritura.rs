@@ -104,7 +104,7 @@ impl GuardarMiembro for EscrituraUsuariosPg {
 
     /// Un solo `UPDATE … RETURNING` que exige la versión y ya devuelve la membresía armada. Si no toca filas, lee con
     /// [`leer_fila`] para decir si no existe o si la versión cambió (solo en ese camino hay una segunda sentencia y no se
-    /// anota nada). Si cambió, anota `cambiar_rol` con [`FilaCambio::al_cambiar_rol`].
+    /// anota nada). Si cambió el rol, anota `cambiar_rol` con [`FilaCambio::al_cambiar_rol`]; si se pidió el mismo, sube la versión y no anota.
     async fn cambiar_rol(
         &self,
         autor: &Autor,
@@ -127,7 +127,9 @@ impl GuardarMiembro for EscrituraUsuariosPg {
         .map_err(error_al_guardar)?;
         let resultado = match cambiada {
             Some(c) => {
-                auditoria::anotar(&mut tx, &c.al_cambiar_rol(autor, empresa)?).await?;
+                if let Some(evento) = c.al_cambiar_rol(autor, empresa)? {
+                    auditoria::anotar(&mut tx, &evento).await?;
+                }
                 Ok(c.fila.a_miembro()?)
             }
             None => match leer_fila(&mut tx, empresa, usuario).await? {

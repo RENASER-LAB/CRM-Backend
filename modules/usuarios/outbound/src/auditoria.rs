@@ -58,15 +58,19 @@ impl FilaCambio {
         Ok(self.evento(autor, empresa, "agregar", cambios))
     }
 
-    /// Cambiar el rol: el rol de antes y el de ahora.
+    /// Cambiar el rol: el rol de antes y el de ahora. `None` si el rol es el mismo que ya tenía: sube la versión, pero no
+    /// hay nada que anotar.
     pub(crate) fn al_cambiar_rol(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
-    ) -> Result<EventoAuditoria, ErrorAlmacen> {
+    ) -> Result<Option<EventoAuditoria>, ErrorAlmacen> {
         let cambios = Cambios::diferencias([("rol_id", json!(self.rol_antes), json!(self.fila.rol_id))])
             .map_err(interno)?;
-        Ok(self.evento(autor, empresa, "cambiar_rol", cambios))
+        if cambios.es_vacio() {
+            return Ok(None);
+        }
+        Ok(Some(self.evento(autor, empresa, "cambiar_rol", cambios)))
     }
 
     /// Suspender o activar: el estado de antes y el de ahora. `None` si ya estaba en ese estado: no cambió nada, no se

@@ -214,6 +214,13 @@ impl Cambios {
         Self::nuevo(Value::Object(antes), Value::Object(despues))
     }
 
+    /// ¿No cambió ningún campo? Es cuando `antes` y `despues` no traen ninguno (como deja [`Cambios::diferencias`] una
+    /// edición que no tocó nada): los adaptadores no anotan una fila sin cambios.
+    pub fn es_vacio(&self) -> bool {
+        let sin_campos = |v: &Value| v.is_null() || v.as_object().is_some_and(serde_json::Map::is_empty);
+        sin_campos(&self.antes) && sin_campos(&self.despues)
+    }
+
     /// Cómo era antes.
     pub const fn antes(&self) -> &Value {
         &self.antes
@@ -509,6 +516,21 @@ mod pruebas {
                 "antes": {"nombre": "Renaser", "ruc_nuevo": null},
                 "despues": {"nombre": "Renaser SAC", "ruc_nuevo": "20999999999"}
             })
+        );
+    }
+
+    #[test]
+    fn solo_los_cambios_sin_ningun_campo_son_vacios() {
+        let vacio = Cambios::diferencias([("estado", json!("activa"), json!("activa"))]).unwrap();
+        assert!(vacio.es_vacio());
+        assert!(Cambios::nuevo(Value::Null, json!({})).unwrap().es_vacio());
+        let con_uno = Cambios::diferencias([("estado", json!("activa"), json!("suspendida"))]).unwrap();
+        assert!(!con_uno.es_vacio());
+        // Crear no tiene «antes», pero sí campos «despues».
+        assert!(
+            !Cambios::nuevo(Value::Null, json!({"nombre": "x"}))
+                .unwrap()
+                .es_vacio()
         );
     }
 

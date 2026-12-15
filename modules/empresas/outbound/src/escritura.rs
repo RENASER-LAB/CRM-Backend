@@ -91,8 +91,8 @@ impl GuardarEmpresa for EscrituraEmpresasPg {
     }
 
     /// En una transacción fijada a la empresa: un solo `UPDATE` que exige la versión y, si cambia la zona, que
-    /// PostgreSQL la conozca; sube la versión y devuelve también los valores de antes (`old.`). Si cambia algo anota
-    /// `editar` con [`Cambio::al_editar`]. Si no toca filas, [`Self::por_que_no_se_edito`] dice por qué (solo en ese
+    /// PostgreSQL la conozca; sube la versión y devuelve también los valores de antes (`old.`). Si cambia algún campo
+    /// anota `editar` con [`Cambio::al_editar`] (si se pidió lo mismo que ya había, sube la versión y no anota). Si no toca filas, [`Self::por_que_no_se_edito`] dice por qué (solo en ese
     /// camino hay más sentencias) y no se anota nada.
     async fn editar(
         &self,
@@ -129,7 +129,9 @@ impl GuardarEmpresa for EscrituraEmpresasPg {
             drop(tx);
             return Err(self.por_que_no_se_edito(id, c.zona_horaria.as_ref()).await?);
         };
-        auditoria::anotar(&mut tx, &cambio.al_editar(autor)?).await?;
+        if let Some(evento) = cambio.al_editar(autor)? {
+            auditoria::anotar(&mut tx, &evento).await?;
+        }
         tx.commit().await.map_err(error_almacen)?;
         Ok(cambio.ahora.a_empresa()?)
     }

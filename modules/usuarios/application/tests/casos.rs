@@ -551,3 +551,30 @@ async fn repetir_un_estado_no_anota_otra_vez_porque_no_cambio_nada() {
     let acciones: Vec<_> = s.almacen.anotadas().into_iter().map(|(a, _, _)| a).collect();
     assert_eq!(acciones, ["agregar", "suspender"]);
 }
+
+// Aceptación: 013-R9
+#[tokio::test]
+async fn cambiar_al_mismo_rol_no_anota_nada_pero_cambiar_a_otro_si() {
+    let s = servicio().await;
+    let actor = administrador_de(A);
+    let marketing = rol(&s, A, "Marketing").await;
+    let gerencia = rol(&s, A, "Gerencia").await;
+    let ana =
+        s.c.agregar(&actor, A, persona("ana@renaser.pe", marketing))
+            .await
+            .unwrap();
+    let mismo = CambiarRol {
+        version: ana.version,
+        rol_id: marketing,
+    };
+    let igual = s.c.cambiar_rol(&actor, A, ana.usuario_id, mismo).await.unwrap();
+    assert_eq!(igual.version, Version(2), "la versión sube");
+    assert_eq!(s.almacen.anotadas().len(), 1, "solo el alta");
+    let otro = CambiarRol {
+        version: igual.version,
+        rol_id: gerencia,
+    };
+    s.c.cambiar_rol(&actor, A, ana.usuario_id, otro).await.unwrap();
+    let acciones: Vec<_> = s.almacen.anotadas().into_iter().map(|(a, _, _)| a).collect();
+    assert_eq!(acciones, ["agregar", "cambiar_rol"]);
+}

@@ -1097,3 +1097,59 @@ async fn cada_modulo_lee_solo_su_tabla_y_solo_la_de_la_empresa_pedida() {
     );
     assert_eq!(resto[0].id, de_usuarios[1].id);
 }
+
+// Aceptación: 013-R9
+#[tokio::test]
+async fn editar_o_cambiar_el_rol_sin_cambios_reales_no_deja_fila() {
+    let Some((app, pool)) = app_con(comun::keycloak().await).await else {
+        return;
+    };
+    let (empresa, _, _, juan) = empresa_con_gente(&app).await;
+    let url = format!("/v1/empresas/{empresa}");
+    let antes_e = filas(&pool, "empresas", &empresa).await.len();
+    let antes_u = filas(&pool, "usuarios", &empresa).await.len();
+    // Mismo nombre y misma zona horaria: la versión sube y no hay nada que anotar.
+    let (s, e, _) = pedir(&app, Method::GET, &url, None).await;
+    assert_eq!(s, StatusCode::OK);
+    let igual = json!({"version": 1, "nombre": e["nombre"], "zona_horaria": e["zona_horaria"]});
+    let (s, editada, _) = pedir(&app, Method::PATCH, &url, Some(igual)).await;
+    assert_eq!((s, editada["version"].as_i64()), (StatusCode::OK, Some(2)));
+    // El mismo rol que ya tiene Juan.
+    let juan_id = juan_id(&app, &empresa, &juan).await;
+    let (s, m, _) = pedir(&app, Method::GET, &format!("{url}/usuarios/{juan_id}"), None).await;
+    assert_eq!(s, StatusCode::OK);
+    let mismo_rol = json!({"version": m["version"], "rol_id": m["rol"]["id"]});
+    let (s, cambiada, _) = pedir(
+        &app,
+        Method::PATCH,
+        &format!("{url}/usuarios/{juan_id}"),
+        Some(mismo_rol),
+    )
+    .await;
+    assert_eq!((s, cambiada["version"].as_i64()), (StatusCode::OK, Some(2)));
+    assert_eq!(
+        filas(&pool, "empresas", &empresa).await.len(),
+        antes_e,
+        "editar lo mismo no anota"
+    );
+    assert_eq!(
+        filas(&pool, "usuarios", &empresa).await.len(),
+        antes_u,
+        "el mismo rol no anota"
+    );
+    // Y un cambio de verdad sí: la fila nueva trae solo lo que cambió.
+    let (s, ..) = pedir(
+        &app,
+        Method::PATCH,
+        &url,
+        Some(json!({"version": 2, "nombre": "Otro nombre"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let hechas = filas(&pool, "empresas", &empresa).await;
+    assert_eq!(hechas.len(), antes_e + 1);
+    assert_eq!(
+        hechas.last().unwrap().cambios,
+        Some(json!({"antes": {"nombre": "Renaser"}, "despues": {"nombre": "Otro nombre"}}))
+    );
+}

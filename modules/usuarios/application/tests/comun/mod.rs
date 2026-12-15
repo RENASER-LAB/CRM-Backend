@@ -168,6 +168,7 @@ impl GuardarMiembro for Almacen {
         if m.version != version {
             return Err(ErrorGuardar::ConflictoVersion);
         }
+        let rol_antes = m.rol.id;
         m.rol = self
             .roles
             .lock()
@@ -177,7 +178,10 @@ impl GuardarMiembro for Almacen {
             .map(|(_, r)| r.clone())
             .ok_or(ErrorGuardar::RolNoExiste)?;
         m.version = Version(version.0 + 1);
-        self.anotar("cambiar_rol", usuario, autor);
+        // Pedir el mismo rol sube la versión pero no cambia nada: no se anota, como en PostgreSQL.
+        if m.rol.id != rol_antes {
+            self.anotar("cambiar_rol", usuario, autor);
+        }
         Ok(self.reemplazar(empresa, m))
     }
 

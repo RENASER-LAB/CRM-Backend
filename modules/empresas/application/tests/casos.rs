@@ -366,3 +366,24 @@ async fn repetir_un_estado_no_anota_otra_vez_porque_no_cambio_nada() {
     let acciones: Vec<_> = almacen.anotadas().into_iter().map(|(a, _)| a).collect();
     assert_eq!(acciones, ["crear", "suspender", "activar"]);
 }
+
+// Aceptación: 013-R9
+#[tokio::test]
+async fn editar_pidiendo_lo_mismo_no_anota_nada_pero_editar_algo_si() {
+    let almacen = EnMemoria::default();
+    let s = Sistema::sobre(almacen.clone());
+    let e = s.c.crear(&admin(), crear("renaser", None)).await.unwrap();
+    // Mismo nombre que ya tenía: la versión sube a 2 y no hay nada que anotar.
+    let mismo = EditarEmpresa {
+        nombre: Some("Renaser".into()),
+        ..cambio_de_nombre(1)
+    };
+    assert_eq!(
+        s.c.editar(&admin(), e.id, mismo).await.unwrap().version,
+        Version(2)
+    );
+    assert_eq!(almacen.anotadas().len(), 1, "solo la creación");
+    s.c.editar(&admin(), e.id, cambio_de_nombre(2)).await.unwrap();
+    let acciones: Vec<_> = almacen.anotadas().into_iter().map(|(a, _)| a).collect();
+    assert_eq!(acciones, ["crear", "editar"]);
+}

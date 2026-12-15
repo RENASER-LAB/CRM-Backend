@@ -99,7 +99,10 @@ impl GuardarEmpresa for EnMemoria {
             Version(version.0 + 1),
             a.creado_en(),
         );
-        self.anotar("editar", autor);
+        // Pedir lo mismo que ya había sube la versión pero no cambia ningún campo: no se anota, como en PostgreSQL.
+        if (nueva.nombre(), nueva.ruc(), nueva.zona_horaria()) != (a.nombre(), a.ruc(), a.zona_horaria()) {
+            self.anotar("editar", autor);
+        }
         Ok(Self::reemplazar(&mut filas, nueva))
     }
 

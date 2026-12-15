@@ -48,8 +48,9 @@ pub(crate) fn al_crear(autor: &Autor, fila: &Fila) -> Result<EventoAuditoria, Er
 }
 
 impl Cambio {
-    /// Editar: solo el nombre, el RUC y la zona horaria que de verdad cambiaron, con [`Cambios::diferencias`].
-    pub(crate) fn al_editar(&self, autor: &Autor) -> Result<EventoAuditoria, ErrorAlmacen> {
+    /// Editar: solo el nombre, el RUC y la zona horaria que de verdad cambiaron, con [`Cambios::diferencias`]. `None` si
+    /// no cambió ninguno (se pidió lo mismo que ya había): la edición sube la versión, pero no hay nada que anotar.
+    pub(crate) fn al_editar(&self, autor: &Autor) -> Result<Option<EventoAuditoria>, ErrorAlmacen> {
         let f = &self.ahora;
         let cambios = Cambios::diferencias([
             ("nombre", json!(self.antes_nombre), json!(f.nombre)),
@@ -61,7 +62,10 @@ impl Cambio {
             ),
         ])
         .map_err(interno)?;
-        Ok(evento(autor, EmpresaId::desde(f.id), "editar", cambios))
+        if cambios.es_vacio() {
+            return Ok(None);
+        }
+        Ok(Some(evento(autor, EmpresaId::desde(f.id), "editar", cambios)))
     }
 
     /// Suspender o activar: el estado de antes y el de ahora. `None` si ya estaba en ese estado: no cambió nada, no se
