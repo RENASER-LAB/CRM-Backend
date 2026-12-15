@@ -2164,6 +2164,7 @@ dependencies = [
  "empresas-api",
  "kernel",
  "plataforma",
+ "serde_json",
  "sqlx",
  "time",
  "usuarios-application",

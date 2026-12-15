@@ -8,7 +8,7 @@ use crate::ports::outbound::{
     ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, GuardarRolesBase,
 };
 use crate::vista::{MiembroVista, RolVista};
-use kernel::{Acceso, Actor, EmpresaId, ErrorAlmacen, UsuarioId};
+use kernel::{Acceso, Actor, Autor, EmpresaId, ErrorAlmacen, UsuarioId};
 use usuarios_api::AsegurarRolesBase;
 use usuarios_domain::{EstadoMembresia, Miembro, NuevoMiembro};
 
@@ -84,7 +84,10 @@ where
         objetivo: EstadoMembresia,
     ) -> Result<MiembroVista, ErrorUsuarios> {
         self.para_manejar(actor, empresa).await?;
-        let m = self.almacen.cambiar_estado(empresa, usuario, objetivo).await?;
+        let m = self
+            .almacen
+            .cambiar_estado(&Autor::equipo(actor), empresa, usuario, objetivo)
+            .await?;
         Ok(MiembroVista::from(&m))
     }
 }
@@ -105,7 +108,10 @@ where
         self.para_manejar(actor, empresa).await?;
         let nuevo = NuevoMiembro::validar(&d.correo, &d.nombre)?;
         Ok(MiembroVista::from(
-            &self.almacen.agregar(empresa, &nuevo, d.rol_id).await?,
+            &self
+                .almacen
+                .agregar(&Autor::equipo(actor), empresa, &nuevo, d.rol_id)
+                .await?,
         ))
     }
 
@@ -120,7 +126,7 @@ where
         self.para_manejar(actor, empresa).await?;
         let m = self
             .almacen
-            .cambiar_rol(empresa, usuario, d.rol_id, d.version)
+            .cambiar_rol(&Autor::equipo(actor), empresa, usuario, d.rol_id, d.version)
             .await?;
         Ok(MiembroVista::from(&m))
     }

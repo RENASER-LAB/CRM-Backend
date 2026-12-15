@@ -5,7 +5,7 @@
 mod comun;
 
 use comun::{Almacen, Empresas};
-use kernel::{Actor, EmpresaId, Limite, Membresia, ROL_ADMINISTRADOR, RolId, UsuarioId, Version};
+use kernel::{Actor, Autor, EmpresaId, Limite, Membresia, ROL_ADMINISTRADOR, RolId, UsuarioId, Version};
 use usuarios_api::{AsegurarRolesBase, ConsultaPersonas};
 use usuarios_application::ports::outbound::EstadoEmpresa;
 use usuarios_application::{
@@ -24,6 +24,8 @@ const NUEVA: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xe));
 /// Los dos lados sobre el mismo almacén y las mismas empresas en memoria: `c` cambia datos (comandos) y `q` solo lee
 /// (consultas, que además dan la API pública `ConsultaPersonas`).
 struct Servicio {
+    /// El almacén que comparten los dos lados, para ver lo que se anotó en la auditoría.
+    almacen: Almacen,
     c: ServicioComandosUsuarios<Almacen, Empresas>,
     q: ServicioConsultasUsuarios<Almacen, Empresas>,
 }
@@ -60,6 +62,7 @@ async fn servicio() -> Servicio {
     ]);
     let almacen = Almacen::default();
     let s = Servicio {
+        almacen: almacen.clone(),
         c: ServicioComandosUsuarios::nuevo(almacen.clone(), empresas.clone()),
         q: ServicioConsultasUsuarios::nuevo(almacen, empresas),
     };
@@ -456,4 +459,95 @@ async fn consulta_personas_da_la_persona_del_correo_y_todas_sus_membresias() {
             },
         ]
     );
+}
+
+/// Un Administrador de la empresa que además es una persona del CRM, para ver quién queda como autor de lo anotado.
+fn administrador_de(empresa: EmpresaId) -> Actor {
+    Actor {
+        usuario: Some(UsuarioId::desde(Uuid::from_u128(77))),
+        ..de(empresa, ROL_ADMINISTRADOR)
+    }
+}
+
+// Aceptación: 013-R9
+#[tokio::test]
+async fn cada_comando_le_pasa_al_almacen_al_autor_del_actor() {
+    let s = servicio().await;
+    let actor = administrador_de(A);
+    let autor = Autor::equipo(&actor);
+    assert_eq!(autor.usuario(), actor.usuario);
+    let marketing = rol(&s, A, "Marketing").await;
+    let gerencia = rol(&s, A, "Gerencia").await;
+    let ana =
+        s.c.agregar(&actor, A, persona("ana@renaser.pe", marketing))
+            .await
+            .unwrap();
+    let cambio = CambiarRol {
+        version: ana.version,
+        rol_id: gerencia,
+    };
+    s.c.cambiar_rol(&actor, A, ana.usuario_id, cambio).await.unwrap();
+    s.c.suspender(&actor, A, ana.usuario_id).await.unwrap();
+    s.c.activar(&actor, A, ana.usuario_id).await.unwrap();
+    let id = ana.usuario_id;
+    assert_eq!(
+        s.almacen.anotadas(),
+        [
+            ("agregar", id, autor.clone()),
+            ("cambiar_rol", id, autor.clone()),
+            ("suspender", id, autor.clone()),
+            ("activar", id, autor)
+        ]
+    );
+}
+
+// Aceptación: 013-R9
+#[tokio::test]
+async fn lo_que_falla_o_se_niega_no_deja_nada_anotado() {
+    let s = servicio().await;
+    let admin_a = administrador_de(A);
+    let marketing = rol(&s, A, "Marketing").await;
+    let ana =
+        s.c.agregar(&admin_a, A, persona("ana@renaser.pe", marketing))
+            .await
+            .unwrap();
+    let sin_permiso = Actor {
+        usuario: Some(UsuarioId::desde(Uuid::from_u128(78))),
+        ..de(A, "Gerencia")
+    };
+    // Ya es miembro, versión vieja, sin permiso, empresa suspendida y persona que no existe: ninguno anota.
+    assert!(
+        s.c.agregar(&admin_a, A, persona("ana@renaser.pe", marketing))
+            .await
+            .is_err()
+    );
+    let vieja = CambiarRol {
+        version: Version(99),
+        rol_id: marketing,
+    };
+    assert!(s.c.cambiar_rol(&admin_a, A, ana.usuario_id, vieja).await.is_err());
+    assert!(s.c.suspender(&sin_permiso, A, ana.usuario_id).await.is_err());
+    assert!(s.c.suspender(&admin(), SUSPENDIDA, ana.usuario_id).await.is_err());
+    assert!(
+        s.c.activar(&admin_a, A, UsuarioId::desde(Uuid::from_u128(999)))
+            .await
+            .is_err()
+    );
+    assert_eq!(s.almacen.anotadas().len(), 1, "solo el alta del principio");
+}
+
+// Aceptación: 013-R9
+#[tokio::test]
+async fn repetir_un_estado_no_anota_otra_vez_porque_no_cambio_nada() {
+    let s = servicio().await;
+    let actor = administrador_de(A);
+    let marketing = rol(&s, A, "Marketing").await;
+    let ana =
+        s.c.agregar(&actor, A, persona("ana@renaser.pe", marketing))
+            .await
+            .unwrap();
+    s.c.suspender(&actor, A, ana.usuario_id).await.unwrap();
+    s.c.suspender(&actor, A, ana.usuario_id).await.unwrap();
+    let acciones: Vec<_> = s.almacen.anotadas().into_iter().map(|(a, _, _)| a).collect();
+    assert_eq!(acciones, ["agregar", "suspender"]);
 }

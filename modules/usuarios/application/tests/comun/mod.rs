@@ -3,7 +3,7 @@
 //! envenena, la prueba debe caerse.
 #![allow(clippy::unwrap_used)]
 
-use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId, Version};
+use kernel::{Autor, EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId, Version};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
@@ -17,6 +17,9 @@ use usuarios_domain::{
 };
 use uuid::Uuid;
 
+/// Una anotación de auditoría: la acción, la persona sobre la que fue y el autor.
+pub type Anotada = (&'static str, UsuarioId, Autor);
+
 /// Un solo almacén que cumple los puertos de los dos lados. Se clona para dar el mismo estado a los comandos y a las
 /// consultas, como lo hace la misma base en producción.
 #[derive(Default, Clone)]
@@ -25,9 +28,24 @@ pub struct Almacen {
     personas: Arc<Mutex<HashMap<String, (UsuarioId, NombrePersona)>>>,
     miembros: Arc<Mutex<Vec<(EmpresaId, Miembro)>>>,
     contador: Arc<Mutex<u128>>,
+    /// Lo que se anotaría en la auditoría: la acción, la persona sobre la que fue y el autor, solo de los cambios que de
+    /// verdad se guardan, como hace el adaptador de PostgreSQL (un conflicto o un cambio que no cambia nada no anotan).
+    anotadas: Arc<Mutex<Vec<Anotada>>>,
 }
 
 impl Almacen {
+    /// Lo anotado hasta ahora, en orden.
+    pub fn anotadas(&self) -> Vec<Anotada> {
+        self.anotadas.lock().unwrap().clone()
+    }
+
+    fn anotar(&self, accion: &'static str, usuario: UsuarioId, autor: &Autor) {
+        self.anotadas
+            .lock()
+            .unwrap()
+            .push((accion, usuario, autor.clone()));
+    }
+
     fn nuevo_id(&self) -> Uuid {
         let mut c = self.contador.lock().unwrap();
         *c += 1;
@@ -99,6 +117,7 @@ impl GuardarRolesBase for Almacen {
 impl GuardarMiembro for Almacen {
     async fn agregar(
         &self,
+        autor: &Autor,
         empresa: EmpresaId,
         n: &NuevoMiembro,
         rol: RolId,
@@ -133,11 +152,13 @@ impl GuardarMiembro for Almacen {
             creado_en: OffsetDateTime::UNIX_EPOCH,
         };
         v.push((empresa, m.clone()));
+        self.anotar("agregar", id, autor);
         Ok(m)
     }
 
     async fn cambiar_rol(
         &self,
+        autor: &Autor,
         empresa: EmpresaId,
         usuario: UsuarioId,
         rol: RolId,
@@ -156,11 +177,13 @@ impl GuardarMiembro for Almacen {
             .map(|(_, r)| r.clone())
             .ok_or(ErrorGuardar::RolNoExiste)?;
         m.version = Version(version.0 + 1);
+        self.anotar("cambiar_rol", usuario, autor);
         Ok(self.reemplazar(empresa, m))
     }
 
     async fn cambiar_estado(
         &self,
+        autor: &Autor,
         empresa: EmpresaId,
         usuario: UsuarioId,
         estado: EstadoMembresia,
@@ -171,6 +194,12 @@ impl GuardarMiembro for Almacen {
         }
         m.estado = estado;
         m.version = Version(m.version.0 + 1);
+        let accion = if estado == EstadoMembresia::Suspendida {
+            "suspender"
+        } else {
+            "activar"
+        };
+        self.anotar(accion, usuario, autor);
         Ok(self.reemplazar(empresa, m))
     }
 }

@@ -1,6 +1,6 @@
 //! Puertos de salida de los comandos: escribir membresías y devolver cómo quedaron, como entidad del dominio.
 
-use kernel::{EmpresaId, ErrorAlmacen, RolId, UsuarioId, Version};
+use kernel::{Autor, EmpresaId, ErrorAlmacen, RolId, UsuarioId, Version};
 use std::future::Future;
 use usuarios_domain::{EstadoMembresia, Miembro, NuevoMiembro};
 
@@ -19,27 +19,32 @@ pub enum ErrorGuardar {
     Almacen(#[from] ErrorAlmacen),
 }
 
-/// Escribir membresías.
+/// Escribir membresías. Cada método recibe el [`Autor`] del cambio y deja su fila de auditoría en la MISMA transacción:
+/// si el cambio falla no queda fila, y si la fila falla no se guarda el cambio (013-R9).
 pub trait GuardarMiembro: Send + Sync {
-    /// Suma la persona (la crea si su correo es nuevo; si existe, la reutiliza) con el rol dado.
+    /// Suma la persona (la crea si su correo es nuevo; si existe, la reutiliza) con el rol dado. Anota `agregar`.
     fn agregar(
         &self,
+        autor: &Autor,
         empresa: EmpresaId,
         nuevo: &NuevoMiembro,
         rol: RolId,
     ) -> impl Future<Output = Result<Miembro, ErrorGuardar>> + Send;
-    /// Cambia el rol solo si la versión coincide.
+    /// Cambia el rol solo si la versión coincide. Anota `cambiar_rol` con el rol de antes y el de ahora.
     fn cambiar_rol(
         &self,
+        autor: &Autor,
         empresa: EmpresaId,
         usuario: UsuarioId,
         rol: RolId,
         version: Version,
     ) -> impl Future<Output = Result<Miembro, ErrorGuardar>> + Send;
     /// Lleva la membresía a ese estado y sube la versión. Si ya está en él, la devuelve como está, sin cambiarla ni
-    /// subir la versión: repetirlo es seguro. [`ErrorGuardar::NoExiste`] si la persona no está en la empresa.
+    /// subir la versión: repetirlo es seguro, y como no cambió nada, no anota nada. Si cambió, anota `suspender` o
+    /// `activar`. [`ErrorGuardar::NoExiste`] si la persona no está en la empresa.
     fn cambiar_estado(
         &self,
+        autor: &Autor,
         empresa: EmpresaId,
         usuario: UsuarioId,
         estado: EstadoMembresia,

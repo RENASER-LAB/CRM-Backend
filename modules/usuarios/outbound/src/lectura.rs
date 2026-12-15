@@ -3,8 +3,12 @@
 //! fila que la escritura. Implementa [`LeerMiembros`], [`LeerRoles`] y [`PersonasGlobales`]. No escribe nada (lo vigila
 //! `architecture-tests`); lo que cambia datos está en `escritura.rs`.
 
+use crate::auditoria::SQL_LEER;
 use crate::filas::{FilaMiembro, leer_fila};
-use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId};
+use kernel::{
+    ConsultaAuditoria, CursorAuditoria, EmpresaId, ErrorAlmacen, Limite, Membresia, RegistroAuditoria, RolId,
+    UsuarioId,
+};
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgConnection, PgPool};
 use usuarios_application::ports::outbound::{LeerMiembros, LeerRoles, PersonasGlobales};
@@ -147,5 +151,18 @@ impl PersonasGlobales for LecturaUsuariosPg {
                 .await
                 .map_err(error_almacen)?;
         Ok(filas.into_iter().map(Membresia::from).collect())
+    }
+}
+
+impl ConsultaAuditoria for LecturaUsuariosPg {
+    /// La auditoría de la empresa en `usuarios.auditoria`, con [`plataforma::auditoria::leer`]: una página por cursor
+    /// `(creado_en, id)` dentro de una transacción fijada a la empresa. Solo lee.
+    async fn auditoria(
+        &self,
+        empresa: EmpresaId,
+        despues: Option<CursorAuditoria>,
+        limite: Limite,
+    ) -> Result<Vec<RegistroAuditoria>, ErrorAlmacen> {
+        plataforma::auditoria::leer(&self.pool, SQL_LEER, empresa, despues, limite).await
     }
 }

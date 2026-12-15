@@ -31,7 +31,8 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// Pieza C (auditoría, 013-R9): empresas escribía sin transacción y ahora cada cambio anota su fila de auditoría en la
 /// MISMA transacción; como la tabla tiene seguridad por fila, además del `INSERT` suma `BEGIN`, `set_config` y `COMMIT`
 /// (3 más). Antes → ahora: crear 7 → 11, editar 3 → 7, suspender 3 → 7, activar 3 → 7 y suspender lo ya suspendido 3 → 6
-/// (no cambia nada, así que no hay `INSERT`).
+/// (no cambia nada, así que no hay `INSERT`). Usuarios ya tenía transacción: solo suma el `INSERT` (+1): agregar 8 → 9,
+/// cambiar rol 7 → 8, suspender 7 → 8 y activar 7 → 8; suspender lo ya suspendido sigue en 7 (no anota nada).
 const TOPES: [(&str, usize); 16] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
@@ -42,16 +43,16 @@ const TOPES: [(&str, usize); 16] = [
     ("POST /v1/empresas/{id}/suspender (ya suspendida)", 6),
     ("POST /v1/empresas/{id}/activar", 7),
     ("GET /v1/empresas/{id}/roles", 7),
-    ("POST /v1/empresas/{id}/usuarios", 8),
+    ("POST /v1/empresas/{id}/usuarios", 9),
     ("GET /v1/empresas/{id}/usuarios", 7),
     ("GET /v1/empresas/{id}/usuarios/{usuario}", 7),
-    ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 7),
-    ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 7),
+    ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 8),
+    ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 8),
     (
         "POST /v1/empresas/{id}/usuarios/{usuario}/suspender (ya suspendida)",
         7,
     ),
-    ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 7),
+    ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 8),
 ];
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
