@@ -2,7 +2,10 @@
 # Verificación del backend: es la parada medible del bucle «verificar» del arnés. Sale con 0 solo si TODO pasa.
 #
 #   scripts/verificar.sh            arnés + formato + check + clippy + todas las pruebas (con PostgreSQL 18 de prueba)
-#   scripts/verificar.sh --rapido   arnés + formato + check + clippy (sin pruebas ni base)
+#   scripts/verificar.sh --rapido   arnés + formato + check + clippy + audit + deny (sin pruebas ni base)
+#
+# Necesita red para audit y deny. En el CI el núcleo del arnés no existe: el flujo pone ARNES_OMITIR=1 y entonces solo
+# se comprueba que el perfil y los scripts que nombra existan. Nunca depende de la variable CI.
 #
 # El resultado es el código de salida. No se juzga filtrando la salida con grep o head: así se escondió un error
 # de compilación en el frontend (incidente I-008 de crm-prototipo).
@@ -22,12 +25,23 @@ paso() {
 }
 
 # 1. El arnés: el grafo y el perfil siguen siendo válidos, y la lista de funcionalidades se puede leer.
-if command -v arnes >/dev/null 2>&1; then
-  ARNES=(arnes)
+#    El núcleo del arnés vive solo en la máquina del dueño. Sin él, solo se omite si se pide con ARNES_OMITIR=1, y aun así
+#    se comprueba que el perfil exista y que los comandos verificar y e2e que nombra existan y se puedan ejecutar.
+if [[ ${ARNES_OMITIR:-} == 1 ]]; then
+  printf '\n▶ arnés omitido (ARNES_OMITIR=1): se revisa el perfil sin el núcleo\n'
+  scripts_del_perfil=$(grep -E '^  (verificar|e2e): ' arnes.perfil.yaml | grep -oE 'scripts/[a-z0-9_-]+\.sh' | sort -u || true)
+  [[ $(wc -w <<<"$scripts_del_perfil") -eq 2 ]] || { printf '✘ el perfil no nombra los scripts verificar y e2e\n' >&2; exit 1; }
+  for script in $scripts_del_perfil; do
+    [[ -x $script ]] || { printf '✘ el perfil nombra %s, que no existe o no se puede ejecutar\n' "$script" >&2; exit 1; }
+  done
+elif command -v arnes >/dev/null 2>&1; then
+  paso arnes validar
+elif [[ -f $HOME/Documentos/arnes/bin/arnes.mjs ]]; then
+  paso node "$HOME/Documentos/arnes/bin/arnes.mjs" validar
 else
-  ARNES=(node "$HOME/Documentos/arnes/bin/arnes.mjs")
+  printf '\n✘ No encuentro el arnés (~/Documentos/arnes). Si de verdad no está, corre con ARNES_OMITIR=1.\n' >&2
+  exit 1
 fi
-paso "${ARNES[@]}" validar
 paso node -e 'JSON.parse(require("node:fs").readFileSync("funcionalidades.json", "utf8"))'
 
 # 2. El código Rust (sección 6 de arquitectura.md). --locked: si Cargo.lock no coincide, falla en vez de cambiarlo.
@@ -50,9 +64,11 @@ if [[ $RAPIDO -eq 0 ]]; then
   paso cargo test --workspace --locked
 fi
 
-# 4. cargo audit y cargo deny (sección 6) todavía no están instalados ni aprobados: se avisa, no se dan por pasados.
+# 4. Suministro (sección 6): vulnerabilidades conocidas (RustSec) y licencias, fuentes y crates prohibidos (deny.toml).
 for herramienta in audit deny; do
-  cargo "$herramienta" --version >/dev/null 2>&1 || printf '\n⚠ cargo %s no está instalado: falta aprobarlo (sección 6 de arquitectura.md).\n' "$herramienta"
+  cargo "$herramienta" --version >/dev/null 2>&1 || { printf '\n✘ falta cargo-%s: cargo install --locked cargo-%s\n' "$herramienta" "$herramienta" >&2; exit 1; }
 done
+paso cargo audit --deny warnings
+paso cargo deny check
 
 printf '\n✔ verificar: todo pasó%s\n' "$([[ $RAPIDO -eq 1 ]] && echo ' (modo rápido: sin pruebas)')"
