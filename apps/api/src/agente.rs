@@ -114,13 +114,34 @@ impl ConfigAgente {
     }
 }
 
-/// Valida el bloque del agente: topes del trabajo, rango de láminas, tope de bytes y que el arriendo de la cola cubra el
-/// tiempo total de un trabajo más un margen ([`ConfigCola::nueva`]), para que otro trabajador no retome uno que sigue
-/// corriendo. No exige el token del puente: eso lo hace [`plataforma::config::Config`] al leer, solo con el agente encendido.
+/// Lo más que puede durar un solo paso del trabajo: el mayor entre una llamada al puente, una de texto y las de `render` con
+/// todos sus reintentos (cada intento puede tardar su tiempo máximo y entre uno y otro se espera 1×, 2×… la espera). Un paso
+/// puede empezar justo en el límite de tiempo del trabajo y terminar así de tarde.
+fn paso_mas_largo(agente: &Agente) -> Duration {
+    let intentos = REINTENTO_RENDER.intentos.max(1);
+    let esperas: u32 = (1..intentos).sum();
+    let render = (agente.render_tiempo * intentos).saturating_add(REINTENTO_RENDER.espera * esperas);
+    agente.puente_tiempo.max(agente.tiempo_texto).max(render)
+}
+
+/// Cuánto se arrienda un trabajo de la cola: su tiempo máximo, más **dos** pasos largos (el último paso, que puede empezar en
+/// el límite, y la espera de turno de la conexión, que puede costar otro paso de otro trabajo) y el margen. Así otra
+/// instancia no retoma un trabajo que sigue vivo. Lo usa [`config_agente`].
+fn arriendo_del_trabajo(agente: &Agente) -> Duration {
+    agente
+        .tiempo_trabajo
+        .saturating_add(paso_mas_largo(agente).saturating_mul(2))
+        .saturating_add(MARGEN_DEL_ARRIENDO * 2)
+}
+
+/// Valida el bloque del agente: topes del trabajo, rango de láminas, tope de bytes y que el arriendo de la cola
+/// ([`arriendo_del_trabajo`]) cubra el tiempo total de un trabajo, su último paso y un margen ([`ConfigCola::nueva`]), para que
+/// otro trabajador no retome uno que sigue corriendo. No exige el token del puente: eso lo hace [`plataforma::config::Config`]
+/// al leer, solo con el agente encendido.
 pub fn config_agente(agente: &Agente) -> Result<ConfigAgente, ErrorAgente> {
     let pasos = NonZeroU16::new(agente.max_pasos).ok_or(ErrorAgente::PasosCero)?;
     let topes_ia = TopesIa::nuevos(pasos, agente.tiempo_trabajo, agente.max_imagenes)?;
-    let arriendo = agente.tiempo_trabajo.saturating_add(MARGEN_DEL_ARRIENDO * 2);
+    let arriendo = arriendo_del_trabajo(agente);
     Ok(ConfigAgente {
         topes: Topes {
             pasos: agente.max_pasos,
@@ -334,6 +355,27 @@ mod pruebas {
         .collect();
         vars.extend(cambios.iter().map(|(k, v)| ((*k).into(), (*v).into())));
         Config::leer(move |k| vars.get(k).cloned()).unwrap().agente
+    }
+
+    #[test]
+    fn el_arriendo_cubre_el_trabajo_mas_el_paso_mas_largo_con_su_espera_de_turno() {
+        // Por defecto el paso más largo es render: 3 intentos de 120 s y esperas de 2 s y 4 s = 366 s (más que el puente, 300 s).
+        let a = agente(&[]);
+        assert_eq!(paso_mas_largo(&a), Duration::from_secs(366));
+        let c = config_agente(&a).unwrap();
+        assert!(
+            c.cola.arriendo() >= a.tiempo_trabajo + a.puente_tiempo * 2 + MARGEN_DEL_ARRIENDO,
+            "{:?}",
+            c.cola.arriendo()
+        );
+        assert_eq!(
+            c.cola.arriendo(),
+            a.tiempo_trabajo + Duration::from_secs(366 * 2) + MARGEN_DEL_ARRIENDO * 2
+        );
+        // Un puente más lento alarga el arriendo: el paso más largo manda.
+        let lento = agente(&[("CRM_PUENTE_CHATGPT_TIEMPO_S", "900")]);
+        assert_eq!(paso_mas_largo(&lento), Duration::from_secs(900));
+        assert!(config_agente(&lento).unwrap().cola.arriendo() > c.cola.arriendo());
     }
 
     #[test]

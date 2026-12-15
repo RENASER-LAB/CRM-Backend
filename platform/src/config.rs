@@ -268,6 +268,35 @@ impl Config {
                 format!("{laminas_max} es menor que el mínimo {laminas_min}"),
             ));
         }
+        let tiempo_trabajo = segundos("CRM_AGENTE_TIEMPO_TRABAJO_S", TIEMPO_TRABAJO_S_POR_DEFECTO)?;
+        let pasos_de_tiempo = [
+            (
+                "CRM_PUENTE_CHATGPT_TIEMPO_S",
+                segundos("CRM_PUENTE_CHATGPT_TIEMPO_S", PUENTE_TIEMPO_S_POR_DEFECTO)?,
+            ),
+            (
+                "CRM_RENDER_TIEMPO_S",
+                segundos("CRM_RENDER_TIEMPO_S", RENDER_TIEMPO_S_POR_DEFECTO)?,
+            ),
+            (
+                "CRM_AGENTE_TIEMPO_TEXTO_S",
+                segundos("CRM_AGENTE_TIEMPO_TEXTO_S", TIEMPO_TEXTO_S_POR_DEFECTO)?,
+            ),
+        ];
+        // Un paso no puede durar más que el trabajo entero: el arriendo de la cola se calcula con el tiempo del trabajo y el
+        // paso más largo, y un paso mayor que el trabajo no tendría sentido.
+        for (clave, tiempo) in pasos_de_tiempo {
+            if tiempo > tiempo_trabajo {
+                return Err(ErrorConfig::Invalida(
+                    clave,
+                    format!(
+                        "{} s es más que el tiempo máximo de un trabajo (CRM_AGENTE_TIEMPO_TRABAJO_S = {} s)",
+                        tiempo.as_secs(),
+                        tiempo_trabajo.as_secs()
+                    ),
+                ));
+            }
+        }
         let texto_url = var("CRM_TEXTO_CHATGPT_URL").filter(|u| !u.trim().is_empty());
         if let Some(url) = &texto_url
             && !TEXTO_URL_SOLO_ESTA_MAQUINA.iter().any(|ok| {
@@ -298,7 +327,7 @@ impl Config {
             texto_url,
             max_pasos,
             max_imagenes: numero_o(var, "CRM_AGENTE_MAX_IMAGENES", MAX_IMAGENES_POR_DEFECTO)?,
-            tiempo_trabajo: segundos("CRM_AGENTE_TIEMPO_TRABAJO_S", TIEMPO_TRABAJO_S_POR_DEFECTO)?,
+            tiempo_trabajo,
             laminas_min,
             laminas_max,
             intervalo: Duration::from_millis(intervalo_ms),
@@ -449,6 +478,32 @@ mod pruebas {
         assert_eq!(a.trabajos_por_vuelta, 3);
         assert_eq!(a.max_bytes_archivo, 20 * 1024 * 1024);
         assert!(a.dir_archivos.is_relative() && a.dir_sesiones.is_relative());
+    }
+
+    #[test]
+    fn un_paso_no_puede_durar_mas_que_el_trabajo_entero() {
+        // El puente por defecto tarda hasta 300 s: un trabajo de 200 s no lo cubre.
+        let r = Config::leer(con(&[("CRM_AGENTE_TIEMPO_TRABAJO_S", "200")]));
+        assert!(
+            matches!(&r, Err(ErrorConfig::Invalida("CRM_PUENTE_CHATGPT_TIEMPO_S", m)) if m.contains("200 s")),
+            "{:?}",
+            r.err()
+        );
+        for (clave, valor) in [
+            ("CRM_RENDER_TIEMPO_S", "700"),
+            ("CRM_AGENTE_TIEMPO_TEXTO_S", "700"),
+        ] {
+            let r = Config::leer(con(&[("CRM_AGENTE_TIEMPO_TRABAJO_S", "600"), (clave, valor)]));
+            assert!(
+                matches!(&r, Err(ErrorConfig::Invalida(c, _)) if *c == clave),
+                "{clave}"
+            );
+        }
+        let ok = Config::leer(con(&[
+            ("CRM_AGENTE_TIEMPO_TRABAJO_S", "300"),
+            ("CRM_PUENTE_CHATGPT_TIEMPO_S", "300"),
+        ]));
+        assert!(ok.is_ok(), "un paso igual al trabajo cabe");
     }
 
     #[test]
