@@ -1,8 +1,7 @@
 -- Spec 015 (fase 3, contactos): los permisos `contactos:ver` y `contactos:manejar`. Esta migración los suma al catálogo
 -- (`kernel::Permiso` tiene los mismos códigos y una prueba de integración los compara) y los da a los roles base de las
 -- empresas que ya existen, igual que la 0005 con los permisos de la fase 2. El Administrador los recibe aunque la empresa
--- sea anterior a esta migración (hallazgo del revisor de la pieza A). El número 0006 está reservado para la auditoría
--- de la pieza C; se acepta el salto.
+-- sea anterior a esta migración (hallazgo del revisor de la pieza A).
 --
 -- Permisos iniciales, los mismos de `usuarios_domain::permisos_iniciales`: el Administrador, los dos; Gerencia, Marketing,
 -- Coordinación de marketing y Atención al cliente, `contactos:ver`; y Coordinación de marketing y Atención al cliente,

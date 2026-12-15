@@ -133,6 +133,6 @@ deny`) y `scripts/e2e.sh` en 0 con la sección «Contactos», con revisor de otr
    está aprobada. Alcanza para miles de contactos por empresa; con más habría que pedirla.
 10. **Buscar o crear por la API pública** exige que la empresa exista y esté activa (como cualquier cambio) y devuelve el
     contacto aunque ya existiera. Un contacto creado así no tiene nombre.
-11. **Migración 0007 de `usuarios`:** el 0006 está reservado a la auditoría de la pieza C.
+11. **Migración 0007 de `usuarios`:** sigue a la 0005 (permisos) y a la 0006 (auditoría), que ya existen.
 12. **`version` y `actualizado_en`** se suman a `contactos` (no están en `modelo.txt`) para editar sin pisar a otro
     (arquitectura §7).
