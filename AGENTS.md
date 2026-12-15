@@ -85,6 +85,27 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
 - Si algo salió mal, mejora el arnés, no solo el código: `arnes incidente "<qué pasó>"` y ciérralo con una mejora concreta.
 - Todo lo del backend vive dentro de esta carpeta; nada suelto en `~/Documentos`.
 
+## Piezas que ya existen (úsalas antes de escribir algo nuevo)
+Antes de crear una función, un tipo, un trabajo en segundo plano o un script, búscalo aquí y en el grafo
+(`graphify-out/`). Duplicar algo que ya existe es una falla de revisión (`no-inventar.md`, «Duplicación»).
+
+| Para | Usa | Dónde |
+|---|---|---|
+| Conectar, migrar por esquema y transacción con empresa fijada (RLS) | `bd::conectar`, `bd::migrar`, `bd::transaccion_de` | `platform/src/bd.rs` |
+| Traducir errores de SQLx (no disponible, única, foránea) | `bd::error_almacen`, `viola_unica`, `viola_foranea` | `platform/src/bd.rs` |
+| Error HTTP común y extractores que validan | `ErrorHttp`, `JsonValido`, `ConsultaValida`, `RutaValida` | `platform/src/http.rs` |
+| Capas de resiliencia (tiempo máximo, id de pedido, trazas) y salud | `http::con_capas`, `rutas_salud`, `senal_de_apagado` | `platform/src/http.rs` |
+| Configuración por entorno (base, Keycloak, SMTP, intervalos) | `config::Config` | `platform/src/config.rs` |
+| Quién pide y qué puede (RBAC por empresa), con traza de negaciones | `kernel::Actor`, `Acceso::registrar`, `ActorActual` | `shared/kernel/src/actor.rs` |
+| Ids tipados, versión, páginas con cursor y tope | `id!`, `Version`, `Limite`, `Pagina` | `shared/kernel/src/lib.rs` |
+| Sesión de Keycloak en cada pedido | `identidad_inbound::exigir_sesion`, `GET /v1/yo` | `modules/identidad` |
+| Datos de una empresa o sus ids (por su API, nunca su tabla) | `empresas_api::ConsultaEmpresas` | `modules/empresas/api` |
+| Personas y sus membresías; roles base | `usuarios_api::ConsultaPersonas`, `AsegurarRolesBase` | `modules/usuarios/api` |
+| Avisar por correo (cola persistente, reintentos, sin duplicar) | `notificaciones_api::EncolarAviso` | `modules/notificaciones` |
+| Trabajo en segundo plano supervisado, acotado y con apagado | el trabajador de `notificaciones-inbound` y `roles_base.rs` | `modules/notificaciones/inbound`, `apps/api/src` |
+| Comandos y consultas separados (CQRS ligero) | el patrón de empresas y usuarios | `arquitectura.md` §8 |
+| Base, Keycloak y Mailpit desechables para pruebas | `bd-prueba.sh`, `keycloak-prueba.sh`, `mailpit-prueba.sh` | `scripts/` |
+
 ## Dónde está cada cosa
 | Qué | Dónde |
 |---|---|
