@@ -3,7 +3,11 @@
 
 [advisories]
 # Vulnerabilidades y crates sin mantenimiento de RustSec. Ignorar una exige un ADR con su motivo.
-ignore = []
+ignore = [
+    # chrono sin mantenimiento (informativo, no vulnerabilidad): lo trae oauth2 5.0 para las fechas de la
+    # introspección; el CRM usa time. Aprobado por el dueño: docs/architecture/adr/0001-chrono-sin-mantenimiento.md.
+    { id = "RUSTSEC-2026-0543", reason = "chrono solo entra por oauth2; ver ADR 0001" },
+]
 
 [licenses]
 # Solo licencias permisivas, que dejan usar el código en un producto cerrado. Una licencia nueva se aprueba antes.
