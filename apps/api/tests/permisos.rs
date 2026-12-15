@@ -275,13 +275,19 @@ async fn permisos_por_rol(pool: &PgPool, empresa: &str) -> BTreeMap<String, Vec<
     por_rol
 }
 
-/// Lo que debe tener cada rol base al nacer (spec 013, plan de la pieza A y decisión del dueño sobre publicaciones),
+/// Lo que debe tener cada rol base al nacer (spec 013, plan de la pieza A, decisión del dueño sobre publicaciones y spec 015
+/// sobre contactos),
 /// escrito a mano: no se calcula con el mismo código que se prueba.
 fn iniciales() -> BTreeMap<String, Vec<String>> {
-    let ver = ["marcas:ver", "personas:ver", "roles:ver"];
+    let ver = ["contactos:ver", "marcas:ver", "personas:ver", "roles:ver"];
     let con_publicaciones = [&ver[..], &["publicaciones:pedir", "publicaciones:ver"]].concat();
+    // Coordinación de marketing y Atención al cliente también manejan contactos (015-R2).
+    let coordinacion = [&con_publicaciones[..], &["contactos:manejar"]].concat();
+    let atencion = [&ver[..], &["contactos:manejar"]].concat();
     let todos = [
         "auditoria:ver",
+        "contactos:manejar",
+        "contactos:ver",
         "invitaciones:manejar",
         "marcas:manejar",
         "marcas:ver",
@@ -299,8 +305,8 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
     };
     BTreeMap::from([
         ("Administrador".to_owned(), de(&todos)),
-        ("Atención al cliente".to_owned(), de(&ver)),
-        ("Coordinación de marketing".to_owned(), de(&con_publicaciones)),
+        ("Atención al cliente".to_owned(), de(&atencion)),
+        ("Coordinación de marketing".to_owned(), de(&coordinacion)),
         ("Gerencia".to_owned(), de(&con_publicaciones)),
         ("Marketing".to_owned(), de(&con_publicaciones)),
     ])
