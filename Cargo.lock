@@ -417,11 +417,16 @@ checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
 name = "crm-api"
 version = "0.1.0"
 dependencies = [
+ "archivos-application",
+ "archivos-outbound",
  "axum",
  "empresas-api",
  "empresas-application",
  "empresas-inbound",
  "empresas-outbound",
+ "ia-application",
+ "ia-domain",
+ "ia-outbound",
  "identidad-application",
  "identidad-inbound",
  "identidad-outbound",
@@ -432,6 +437,10 @@ dependencies = [
  "notificaciones-inbound",
  "notificaciones-outbound",
  "plataforma",
+ "publicaciones-application",
+ "publicaciones-domain",
+ "publicaciones-inbound",
+ "publicaciones-outbound",
  "serde_json",
  "sqlx",
  "thiserror 2.0.21",
@@ -1906,9 +1915,8 @@ dependencies = [
  "plataforma",
  "publicaciones-application",
  "serde",
+ "serde_json",
  "time",
- "tokio",
- "tracing",
  "uuid",
 ]
 
