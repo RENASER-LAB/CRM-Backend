@@ -30,15 +30,17 @@ módulos reales, los crates de apoyo, el proveedor de OIDC y los modelos de IA. 
 ## Cómo se verifica
 | Comando | Qué hace | Cuándo |
 |---|---|---|
-| `scripts/verificar.sh --rapido` | arnés válido + formato (`cargo fmt`) + `clippy` sin avisos + `aceptacion.sh` + pruebas de seguridad marcadas | en cada cambio |
+| `scripts/verificar.sh --rapido` | arnés válido + formato + `cargo check --locked` + clippy sin avisos + `aceptacion.sh` + pruebas de seguridad marcadas + `cargo audit` y `cargo deny` (necesitan red) | en cada cambio |
 | `scripts/verificar.sh` | lo anterior + `cargo check --locked` + todas las pruebas, con PostgreSQL 18 de prueba en Docker | **antes de decir «terminado»**; debe salir en 0 |
 | `scripts/e2e.sh` | levanta base y servicio, le hace pedidos reales con `curl` y revisa su registro | después de verificar |
-| `docker compose -f deploy/local/compose.yaml up -d` | PostgreSQL 18 (`127.0.0.1:15450`) y Keycloak (`127.0.0.1:18450`) para desarrollar | al trabajar en local |
+| `docker compose -f deploy/local/compose.yaml up -d` | PostgreSQL 18 (`127.0.0.1:15450`), Keycloak (`127.0.0.1:18450`) y Mailpit (SMTP `127.0.0.1:11025`, página y API `127.0.0.1:18470`) para desarrollar | al trabajar en local |
 | `arnes correr` | corre el comando del nodo actual y avanza según su código de salida | en el nodo «verificar» del arnés |
 
 - Compilar es pesado: el perfil lo pasa por `~/.config/renaser-e2e/herramientas/pesado.sh` (un trabajo pesado a la vez
   en la máquina y con tope de memoria). A mano, úsalo igual: `pesado.sh scripts/verificar.sh`.
 - El resultado es el código de salida. No lo juzgues filtrando la salida con `grep` o `head`.
+- El CI (`.github/workflows/verificar.yml`) corre lo mismo en cada PR, pero **sin el núcleo del arnés**
+  (`ARNES_OMITIR=1`): ahí solo se revisa que el perfil y sus scripts existan. `arnes validar` se corre en local.
 - La app se conecta con `crm_app`, que **no es superusuario**: un superusuario se salta la seguridad por fila.
 
 ## Pruebas
@@ -77,6 +79,7 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
 - **El stack es cerrado.** No se cambia ni se le suma nada sin aprobación del dueño → `.claude/rules/stack-tecnologico.md`
 - **La arquitectura la escribe el dueño** (v0.1, en revisión): no la edites ni la completes sin que él lo pida. Si
   choca con otra regla, pregúntale → `.claude/rules/arquitectura.md`
+- **CQRS ligero:** los comandos van por el dominio y puertos de escritura; las consultas, por puertos de lectura que devuelven vistas → sección 8 de `.claude/rules/arquitectura.md`
 - **Comentarios breves y directos** en cada función: cómo funciona y con cuáles se relaciona → `.claude/rules/comentarios.md`
 - **Primero el plan, después el código.** Nada de código del backend hasta que el dueño apruebe el plan en un artifact.
 - **Nunca probar en producción.** Toda prueba corre en local, con base de prueba y cuentas de prueba. Si algo solo se
@@ -93,6 +96,39 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
   primero. No la inventes.
 - Si algo salió mal, mejora el arnés, no solo el código: `arnes incidente "<qué pasó>"` y ciérralo con una mejora concreta.
 - Todo lo del backend vive dentro de esta carpeta; nada suelto en `~/Documentos`.
+
+## Varios agentes en paralelo
+Cada sesión trabaja en su worktree. Para no pisarse ni duplicar:
+1. Antes de tocar algo **compartido** se avisa por mensaje a las otras sesiones del backend (`ListAgents`, `SendMessage`):
+   `platform/`, `shared/kernel/`, `apps/api/`, `Cargo.toml`/`Cargo.lock`, `deploy/local/`, `scripts/`, `AGENTS.md`,
+   `funcionalidades.json`, `PROGRESO.md`, `.claude/rules/` y las API públicas (`modules/*/api`).
+2. Lo que sirve a más de un módulo se propone primero, va a `platform/` y se suma a la tabla de abajo.
+3. Cada módulo es de una sola sesión; los demás lo usan solo por su API pública.
+4. Si dos necesitan el mismo archivo compartido, lo cambia uno y el otro rebasa.
+5. Al abrir un PR se avisa: número, rama base y archivos compartidos que toca.
+6. Antes de que el dueño fusione un PR y borre su rama, se corre `scripts/antes-de-fusionar.sh <PR>`: pasa a `main`
+   los PR que usan esa rama de base. Si no, GitHub los cierra al borrarla (incidente I-002, PR #14).
+
+## Piezas que ya existen (úsalas antes de escribir algo nuevo)
+Antes de crear una función, un tipo, un trabajo en segundo plano o un script, búscalo aquí y en el grafo
+(`graphify-out/`). Duplicar algo que ya existe es una falla de revisión (`no-inventar.md`, «Duplicación»).
+
+| Para | Usa | Dónde |
+|---|---|---|
+| Conectar, migrar por esquema y transacción con empresa fijada (RLS) | `bd::conectar`, `bd::migrar`, `bd::transaccion_de` | `platform/src/bd.rs` |
+| Traducir errores de SQLx (no disponible, única, foránea) | `bd::error_almacen`, `viola_unica`, `viola_foranea` | `platform/src/bd.rs` |
+| Error HTTP común y extractores que validan | `ErrorHttp`, `JsonValido`, `ConsultaValida`, `RutaValida` | `platform/src/http.rs` |
+| Capas de resiliencia (tiempo máximo, id de pedido, trazas) y salud | `http::con_capas`, `rutas_salud`, `senal_de_apagado` | `platform/src/http.rs` |
+| Configuración por entorno (base, Keycloak, SMTP, intervalos) | `config::Config` | `platform/src/config.rs` |
+| Quién pide y qué puede (RBAC por empresa), con traza de negaciones | `kernel::Actor`, `Acceso::registrar`, `ActorActual` | `shared/kernel/src/actor.rs` |
+| Ids tipados, versión, páginas con cursor y tope | `id!`, `Version`, `Limite`, `Pagina` | `shared/kernel/src/lib.rs` |
+| Sesión de Keycloak en cada pedido | `identidad_inbound::exigir_sesion`, `GET /v1/yo` | `modules/identidad` |
+| Datos de una empresa o sus ids (por su API, nunca su tabla) | `empresas_api::ConsultaEmpresas` | `modules/empresas/api` |
+| Personas y sus membresías; roles base | `usuarios_api::ConsultaPersonas`, `AsegurarRolesBase` | `modules/usuarios/api` |
+| Avisar por correo (cola persistente, reintentos, sin duplicar) | `notificaciones_api::EncolarAviso` | `modules/notificaciones` |
+| Trabajo en segundo plano supervisado, acotado y con apagado | el trabajador de `notificaciones-inbound` y `roles_base.rs` | `modules/notificaciones/inbound`, `apps/api/src` |
+| Comandos y consultas separados (CQRS ligero) | el patrón de empresas y usuarios | `arquitectura.md` §8 |
+| Base, Keycloak y Mailpit desechables para pruebas | `bd-prueba.sh`, `keycloak-prueba.sh`, `mailpit-prueba.sh` | `scripts/` |
 
 ## Dónde está cada cosa
 | Qué | Dónde |

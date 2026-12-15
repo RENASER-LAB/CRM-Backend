@@ -1,0 +1,25 @@
+//! Lo que comparten los handlers de los dos lados: la traducción del error del caso de uso a HTTP.
+
+use plataforma::http::ErrorHttp;
+use usuarios_application::ErrorUsuarios;
+
+/// Traduce el error del caso de uso a su código HTTP y a un mensaje en español.
+pub(crate) fn a_http(e: ErrorUsuarios) -> ErrorHttp {
+    match e {
+        ErrorUsuarios::DatoInvalido(d) => ErrorHttp::dato_invalido(d.campo, d.motivo),
+        ErrorUsuarios::EmpresaNoExiste => ErrorHttp::no_existe("La empresa no existe."),
+        ErrorUsuarios::EmpresaSuspendida => ErrorHttp::conflicto(
+            "empresa_suspendida",
+            "La empresa está suspendida: reactívala para hacer cambios.",
+        ),
+        ErrorUsuarios::NoExiste => ErrorHttp::no_existe("Esa persona no está en la empresa."),
+        ErrorUsuarios::YaEsMiembro => ErrorHttp::conflicto("ya_existe", "Esa persona ya está en la empresa."),
+        ErrorUsuarios::RolNoExiste => ErrorHttp::dato_invalido("rol_id", "Ese rol no existe en la empresa."),
+        ErrorUsuarios::ConflictoVersion => ErrorHttp::conflicto(
+            "conflicto_version",
+            "La persona cambió desde que la leíste. Vuelve a leerla y repite el cambio.",
+        ),
+        ErrorUsuarios::SinPermiso => ErrorHttp::sin_permiso(),
+        ErrorUsuarios::Almacen(a) => a.into(),
+    }
+}
