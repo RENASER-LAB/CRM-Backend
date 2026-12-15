@@ -2,7 +2,9 @@
 //! runtime (ARCH-01); no genera ids ni lee la hora (ARCH-05): eso lo da quien lo llama.
 
 mod empresa;
+mod marca;
 mod valores;
 
 pub use empresa::{CambiosEmpresa, Empresa, EstadoEmpresa, NuevaEmpresa};
+pub use marca::{CambiosMarca, ColorMarca, EstadoMarca, Marca, NombreCorto, NuevaMarca};
 pub use valores::{ErrorDato, Nombre, Ruc, Slug, ZonaHoraria};
