@@ -33,6 +33,10 @@ const INFRAESTRUCTURA: [&str; 7] = ["axum", "sqlx", "tokio", "tower", "tower-htt
 const PROHIBIDO_EN_INBOUND: [&str; 1] = ["sqlx"];
 const PROHIBIDO_EN_OUTBOUND: [&str; 2] = ["axum", "tower-http"];
 
+/// Crates externos que solo puede usar un crate (el adaptador que los envuelve): `lettre` es del adaptador de correo, así el
+/// dominio, la aplicación y los demás módulos no conocen al cliente SMTP (spec 010, 010-R8).
+const RESERVADOS: [(&str, &str); 1] = [("lettre", "notificaciones-outbound")];
+
 /// ¿La capa puede usar el crate externo `dep`?
 fn externo_permitido(capa: Capa, dep: &str) -> bool {
     match capa {
@@ -112,6 +116,10 @@ pub fn revisar(crates: &[Crate]) -> Vec<String> {
                 }
             } else if !externo_permitido(origen.1, d) {
                 errores.push(format!("{} no puede usar {d} (ARCH-01 y ARCH-02)", c.nombre));
+            } else if let Some((_, dueno)) = RESERVADOS.iter().find(|(r, _)| r == d)
+                && c.nombre != *dueno
+            {
+                errores.push(format!("{} no puede usar {d}: solo {dueno}", c.nombre));
             }
         }
     }

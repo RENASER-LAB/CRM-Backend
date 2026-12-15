@@ -64,4 +64,10 @@ impl<L: LeerEmpresas> ConsultaEmpresas for ServicioConsultasEmpresas<L> {
             .map(|v| v.id)
             .collect())
     }
+
+    /// El nombre de la empresa, leído con [`LeerEmpresas::ver`], para que otros módulos la nombren (por ejemplo, en un
+    /// aviso por correo).
+    async fn nombre(&self, id: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
+        Ok(self.lectura.ver(id).await?.map(|e| e.nombre))
+    }
 }
