@@ -3,6 +3,7 @@
 //! de `GET /v1/publicaciones`. Nunca nombra puertos ni tipos de escritura.
 
 use super::avisos::AvisoDePublicacion;
+use super::cola::MotivoFallo;
 use super::identidad::PublicacionId;
 use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId};
 use publicaciones_domain::{Estado, Proporcion};
@@ -79,4 +80,57 @@ pub trait LeerPublicaciones: Send + Sync {
         despues: Option<CursorPublicaciones>,
         limite: Limite,
     ) -> impl Future<Output = Result<Vec<ResumenPublicacion>, ErrorAlmacen>> + Send;
+}
+
+/// En qué punto está un pedido de publicación (el trabajo de la cola que la produce).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EstadoDePedido {
+    EnCola,
+    EnCurso,
+    /// Se acabó el cupo de la cuenta de IA: vuelve a intentarse solo a la hora de [`PedidoVista::vuelve_en`].
+    EsperaCupo,
+    /// La publicación quedó por aprobar: su id está en [`PedidoVista::publicacion`].
+    Terminado,
+    /// No se pudo producir: el porqué está en [`PedidoVista::motivo`].
+    Fallido,
+    Cancelado,
+}
+
+impl EstadoDePedido {
+    /// El texto que ve quien consulta.
+    pub const fn como_texto(self) -> &'static str {
+        match self {
+            Self::EnCola => "en_cola",
+            Self::EnCurso => "en_curso",
+            Self::EsperaCupo => "espera_cupo",
+            Self::Terminado => "terminado",
+            Self::Fallido => "fallido",
+            Self::Cancelado => "cancelado",
+        }
+    }
+}
+
+/// Cómo va un pedido de publicación: lo que se le cuenta a quien lo hizo. Nunca trae la entrada del trabajo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PedidoVista {
+    /// El id del trabajo que devolvió el pedido.
+    pub trabajo: Uuid,
+    pub estado: EstadoDePedido,
+    /// Solo esperando cupo: cuándo vuelve a intentarse.
+    pub vuelve_en: Option<OffsetDateTime>,
+    /// Solo terminado: la publicación que quedó por aprobar.
+    pub publicacion: Option<Uuid>,
+    /// Solo fallido: por qué.
+    pub motivo: Option<MotivoFallo>,
+    pub creado_en: OffsetDateTime,
+}
+
+/// Leer cómo va un pedido. Corre con la seguridad por fila de la empresa.
+pub trait LeerPedidos: Send + Sync {
+    /// El pedido de la empresa; `None` si no existe, es de otra empresa o no es un pedido de publicación.
+    fn pedido(
+        &self,
+        empresa: EmpresaId,
+        trabajo: Uuid,
+    ) -> impl Future<Output = Result<Option<PedidoVista>, ErrorAlmacen>> + Send;
 }

@@ -1,15 +1,38 @@
 //! Las consultas de publicaciones: comprueban el permiso del actor ([`kernel::Actor::pedir_publicaciones`], el mismo que
 //! para pedir) y leen vistas por el puerto de lectura, sin pasar por el dominio de escritura (CQRS ligero, §8 de
 //! `arquitectura.md`). No usan puertos ni tipos de escritura (lo vigila `architecture-tests`). Implementan
-//! [`ConsultasPublicaciones`], que usa el adaptador HTTP.
+//! [`ConsultasPublicaciones`] y [`ConsultasPedidos`] (cómo va el trabajo que produce una publicación), que usa el adaptador HTTP.
 
-use crate::ports::inbound::{ConsultasPublicaciones, ErrorConsultas, FiltroPublicaciones};
+use crate::ports::inbound::{ConsultasPedidos, ConsultasPublicaciones, ErrorConsultas, FiltroPublicaciones};
 use crate::ports::outbound::{
-    CursorPublicaciones, EstadoDeEmpresa, LeerPublicaciones, PublicacionId, PublicacionVista,
-    ResumenPublicacion,
+    CursorPublicaciones, EstadoDeEmpresa, LeerPedidos, LeerPublicaciones, PedidoVista, PublicacionId,
+    PublicacionVista, ResumenPublicacion,
 };
 use kernel::{Acceso, Actor, EmpresaId, Pagina};
 use publicaciones_domain::{ErrorPublicacion, Estado};
+use uuid::Uuid;
+
+/// Para leer: la empresa existe y el actor puede pedir publicaciones en ella. Quien no es de la empresa la ve como
+/// inexistente; quien lo es pero tiene otro rol, sin permiso. Anota las negaciones con [`Acceso::registrar`]. Lo usan las
+/// consultas de publicaciones y las de pedidos: ver cómo va un pedido es lo mismo que ver publicaciones.
+async fn para_leer<E: EstadoDeEmpresa>(
+    empresas: &E,
+    actor: &Actor,
+    empresa: EmpresaId,
+) -> Result<(), ErrorConsultas> {
+    let activa = empresas
+        .esta_activa(empresa)
+        .await?
+        .ok_or(ErrorConsultas::Oculto)?;
+    match actor
+        .pedir_publicaciones(empresa, activa)
+        .registrar(actor, Some(empresa))
+    {
+        Acceso::Permitido => Ok(()),
+        Acceso::SinPermiso => Err(ErrorConsultas::SinPermiso),
+        Acceso::Oculto => Err(ErrorConsultas::Oculto),
+    }
+}
 
 /// Las consultas, genéricas sobre el almacén de lectura y sobre quien sabe si la empresa está activa (DIP): en producción
 /// PostgreSQL y el módulo de empresas; en pruebas, dobles en memoria.
@@ -26,24 +49,6 @@ where
     /// Arma las consultas con su lectura y el estado de la empresa.
     pub fn nuevo(lectura: L, empresas: E) -> Self {
         Self { lectura, empresas }
-    }
-
-    /// Para leer: la empresa existe y el actor puede pedir publicaciones en ella. Quien no es de la empresa la ve como
-    /// inexistente; quien lo es pero tiene otro rol, sin permiso. Anota las negaciones con [`Acceso::registrar`].
-    async fn para_leer(&self, actor: &Actor, empresa: EmpresaId) -> Result<(), ErrorConsultas> {
-        let activa = self
-            .empresas
-            .esta_activa(empresa)
-            .await?
-            .ok_or(ErrorConsultas::Oculto)?;
-        match actor
-            .pedir_publicaciones(empresa, activa)
-            .registrar(actor, Some(empresa))
-        {
-            Acceso::Permitido => Ok(()),
-            Acceso::SinPermiso => Err(ErrorConsultas::SinPermiso),
-            Acceso::Oculto => Err(ErrorConsultas::Oculto),
-        }
     }
 }
 
@@ -70,7 +75,7 @@ where
         empresa: EmpresaId,
         id: PublicacionId,
     ) -> Result<PublicacionVista, ErrorConsultas> {
-        self.para_leer(actor, empresa).await?;
+        para_leer(&self.empresas, actor, empresa).await?;
         self.lectura
             .ver(empresa, id)
             .await?
@@ -85,7 +90,7 @@ where
         empresa: EmpresaId,
         filtro: FiltroPublicaciones<'_>,
     ) -> Result<Pagina<ResumenPublicacion, CursorPublicaciones>, ErrorConsultas> {
-        self.para_leer(actor, empresa).await?;
+        para_leer(&self.empresas, actor, empresa).await?;
         let estado = filtro
             .estado
             .map(Estado::desde_texto)
@@ -103,5 +108,43 @@ where
                 id: f.id,
             },
         ))
+    }
+}
+
+/// Las consultas de pedidos: cómo va el trabajo que produce una publicación. Mismo permiso que ver publicaciones.
+pub struct ServicioConsultasPedidos<P, E> {
+    pedidos: P,
+    empresas: E,
+}
+
+impl<P, E> ServicioConsultasPedidos<P, E>
+where
+    P: LeerPedidos,
+    E: EstadoDeEmpresa,
+{
+    /// Arma las consultas con la lectura de pedidos y el estado de la empresa.
+    pub fn nuevo(pedidos: P, empresas: E) -> Self {
+        Self { pedidos, empresas }
+    }
+}
+
+impl<P, E> ConsultasPedidos for ServicioConsultasPedidos<P, E>
+where
+    P: LeerPedidos,
+    E: EstadoDeEmpresa,
+{
+    /// El pedido con [`LeerPedidos::pedido`], si el actor puede ver publicaciones; el que no existe en la empresa (o es de
+    /// otra) es `PedidoNoExiste`.
+    async fn ver_pedido(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        trabajo: Uuid,
+    ) -> Result<PedidoVista, ErrorConsultas> {
+        para_leer(&self.empresas, actor, empresa).await?;
+        self.pedidos
+            .pedido(empresa, trabajo)
+            .await?
+            .ok_or(ErrorConsultas::PedidoNoExiste)
     }
 }

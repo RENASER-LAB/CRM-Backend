@@ -501,3 +501,161 @@ async fn parametros_de_la_lista_que_no_sirven_se_rechazan() {
         assert_eq!(r["error"]["campo"].as_str(), campo, "{ruta}: {r}");
     }
 }
+
+/// Cambia el estado de un trabajo de la cola como lo haría el trabajador (la política `del_trabajador_*` de `ia_trabajos`),
+/// dejando coherentes sus columnas: `sets` es lo que cambia (el CHECK exige hora de término en los finales y de espera si espera).
+async fn como_el_trabajador(pool: &sqlx::PgPool, trabajo: &str, sets: &str) {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.trabajador', 'ia', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let cambio = format!("UPDATE ia.ia_trabajos SET {sets}, actualizado_en = now() WHERE id = $1");
+    let tocadas = sqlx::query(sqlx::AssertSqlSafe(cambio))
+        .bind(trabajo.parse::<Uuid>().unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .rows_affected();
+    assert_eq!(tocadas, 1);
+    tx.commit().await.unwrap();
+}
+
+/// `GET …/publicaciones/pedidos/{trabajo}` como ese token.
+async fn ver_pedido(app: &Router, e: &Escenario, token: &str, trabajo: &str) -> (StatusCode, Value) {
+    pedir_con_id(
+        app,
+        Some(token),
+        Method::GET,
+        &e.ruta(&format!("/pedidos/{trabajo}")),
+        None,
+        None,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn el_pedido_se_ve_en_cada_estado_con_lo_que_le_toca() {
+    let Some((app, pool)) = app().await else { return };
+    let e = escenario(&app).await;
+    let id = id_de_pedido("estado");
+    let (s, aceptado) = pedido(&app, &e.marketing, &e, &id, pedido_imagen(&e)).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{aceptado}");
+    let trabajo = aceptado["trabajo"].as_str().unwrap().to_owned();
+    let entrada = trabajos_con_clave(&pool, e.empresa_id(), &format!("publicacion:{id}")).await[0]
+        .2
+        .clone();
+    let publicacion = serde_json::from_str::<Value>(&entrada).unwrap()["publicacion"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Recién pedido: en cola, sin nada más. Y la respuesta no trae la entrada del trabajo.
+    let (s, v) = ver_pedido(&app, &e, &e.marketing, &trabajo).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["trabajo"], trabajo);
+    assert_eq!(v["estado"], "en_cola");
+    assert!(
+        v["vuelve_en"].is_null() && v["publicacion"].is_null() && v["motivo"].is_null(),
+        "{v}"
+    );
+    assert!(v["creado_en"].is_string());
+    assert!(
+        v.get("entrada").is_none() && !v.to_string().contains("Cómo fijar"),
+        "{v}"
+    );
+
+    como_el_trabajador(
+        &pool,
+        &trabajo,
+        "estado = 'en_curso', arrendado_hasta = now() + interval '10 minutes', intentos = 1",
+    )
+    .await;
+    assert_eq!(
+        ver_pedido(&app, &e, &e.marketing, &trabajo).await.1["estado"],
+        "en_curso"
+    );
+
+    como_el_trabajador(
+        &pool,
+        &trabajo,
+        "estado = 'espera_cupo', arrendado_hasta = NULL, siguiente_intento_en = '2030-01-01T10:00:00Z'",
+    )
+    .await;
+    let (_, v) = ver_pedido(&app, &e, &e.admin, &trabajo).await;
+    assert_eq!(v["estado"], "espera_cupo");
+    assert_eq!(v["vuelve_en"], "2030-01-01T10:00:00Z");
+    assert!(v["publicacion"].is_null() && v["motivo"].is_null(), "{v}");
+
+    como_el_trabajador(
+        &pool,
+        &trabajo,
+        "estado = 'fallido', siguiente_intento_en = NULL, motivo_fallo = 'limite_plan', terminado_en = now()",
+    )
+    .await;
+    let (_, v) = ver_pedido(&app, &e, &e.marketing, &trabajo).await;
+    assert_eq!(
+        (v["estado"].as_str(), v["motivo"].as_str()),
+        (Some("fallido"), Some("limite_plan"))
+    );
+    assert!(v["vuelve_en"].is_null() && v["publicacion"].is_null(), "{v}");
+
+    como_el_trabajador(&pool, &trabajo, "estado = 'terminado', motivo_fallo = NULL").await;
+    let (_, v) = ver_pedido(&app, &e, &e.marketing, &trabajo).await;
+    assert_eq!(v["estado"], "terminado");
+    assert_eq!(
+        v["publicacion"], publicacion,
+        "trae el id de la publicación que quedó por aprobar"
+    );
+    assert!(v["motivo"].is_null() && v["vuelve_en"].is_null(), "{v}");
+}
+
+#[tokio::test]
+async fn ver_un_pedido_pide_el_mismo_permiso_que_ver_publicaciones_y_lo_ajeno_es_404() {
+    let Some((app, _)) = app().await else { return };
+    let (a, b) = (escenario(&app).await, escenario(&app).await);
+    let (_, de_a) = pedido(&app, &a.marketing, &a, &id_de_pedido("a"), pedido_imagen(&a)).await;
+    let (_, de_b) = pedido(&app, &b.marketing, &b, &id_de_pedido("b"), pedido_imagen(&b)).await;
+    let (de_a, de_b) = (
+        de_a["trabajo"].as_str().unwrap(),
+        de_b["trabajo"].as_str().unwrap(),
+    );
+    // Atención al cliente no ve pedidos (403); Marketing y el Administrador sí.
+    assert_eq!(
+        ver_pedido(&app, &a, &a.atencion, de_a).await.0,
+        StatusCode::FORBIDDEN
+    );
+    for token in [&a.marketing, &a.admin] {
+        assert_eq!(ver_pedido(&app, &a, token, de_a).await.0, StatusCode::OK);
+    }
+    // La persona de B no ve ni que existe la empresa de A (404); el pedido de B pedido por la ruta de A no existe para A.
+    assert_eq!(
+        ver_pedido(&app, &a, &b.marketing, de_a).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (s, r) = ver_pedido(&app, &a, &a.marketing, de_b).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{r}");
+    assert_eq!(
+        ver_pedido(&app, &a, &a.marketing, &Uuid::new_v4().to_string())
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    // El id que no es un uuid y la ausencia de sesión.
+    assert!(
+        ver_pedido(&app, &a, &a.marketing, "no-es-uuid")
+            .await
+            .0
+            .is_client_error()
+    );
+    let (s, _) = pedir_con_id(
+        &app,
+        None,
+        Method::GET,
+        &a.ruta(&format!("/pedidos/{de_a}")),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}

@@ -23,7 +23,7 @@ mod salidas;
 mod sesion;
 mod topes;
 
-pub use consultas::ServicioConsultasPublicaciones;
+pub use consultas::{ServicioConsultasPedidos, ServicioConsultasPublicaciones};
 pub use entrada::{DatosEvento, EntradaTrabajo, VERSION_ENTRADA};
 pub use error::{ErrorPedido, ErrorProducir, Tope};
 pub use pedido::{PLATAFORMA_POR_DEFECTO, PedidoPublicacion, PedirPublicacion};

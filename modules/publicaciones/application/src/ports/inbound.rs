@@ -1,9 +1,11 @@
 //! Puertos de entrada de publicaciones: lo que el módulo ofrece a su adaptador HTTP. Pedir una publicación (el lado de los
 //! comandos) y ver o listar las que ya hay (el lado de las consultas, CQRS ligero). Los handlers dependen de estos traits,
 //! nunca de los puertos de salida (ARCH-02). Los implementan [`crate::use_cases::PedirPublicacion`] y
-//! [`crate::use_cases::ServicioConsultasPublicaciones`].
+//! [`crate::use_cases::ServicioConsultasPublicaciones`] y [`crate::use_cases::ServicioConsultasPedidos`].
 
-use crate::ports::outbound::{CursorPublicaciones, PublicacionId, PublicacionVista, ResumenPublicacion};
+use crate::ports::outbound::{
+    CursorPublicaciones, PedidoVista, PublicacionId, PublicacionVista, ResumenPublicacion,
+};
 use crate::use_cases::{DatosEvento, ErrorPedido};
 use kernel::{Actor, EmpresaId, ErrorAlmacen, Limite, MarcaId, Pagina};
 use std::future::Future;
@@ -59,6 +61,9 @@ pub enum ErrorConsultas {
     /// La publicación no existe en la empresa (la de otra empresa tampoco se ve).
     #[error("la publicación no existe")]
     NoExiste,
+    /// El pedido no existe en la empresa (el de otra empresa tampoco se ve).
+    #[error("el pedido no existe")]
+    PedidoNoExiste,
     /// Un parámetro de la consulta no sirve.
     #[error("{campo}: {motivo}")]
     Invalido { campo: &'static str, motivo: String },
@@ -83,4 +88,15 @@ pub trait ConsultasPublicaciones: Send + Sync {
         empresa: EmpresaId,
         filtro: FiltroPublicaciones<'_>,
     ) -> impl Future<Output = Result<Pagina<ResumenPublicacion, CursorPublicaciones>, ErrorConsultas>> + Send;
+}
+
+/// Ver cómo va un pedido de publicación.
+pub trait ConsultasPedidos: Send + Sync {
+    /// El estado del pedido (el id de trabajo que devolvió `pedir_publicacion`) con lo que le toca según su estado.
+    fn ver_pedido(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        trabajo: Uuid,
+    ) -> impl Future<Output = Result<PedidoVista, ErrorConsultas>> + Send;
 }

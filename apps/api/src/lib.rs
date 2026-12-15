@@ -17,6 +17,8 @@ use empresas_application::{
     ServicioComandosEmpresas, ServicioComandosMarcas, ServicioConsultasEmpresas, ServicioConsultasMarcas,
 };
 use empresas_outbound::{EscrituraEmpresasPg, EscrituraMarcasPg, LecturaEmpresasPg, LecturaMarcasPg};
+use ia_application::ServicioConsultasTrabajos;
+use ia_outbound::LecturaIaPg;
 use identidad_application::ServicioIdentidad;
 use identidad_inbound::exigir_sesion;
 use identidad_outbound::{
@@ -28,8 +30,12 @@ use notificaciones_inbound::ConfigTrabajador;
 use notificaciones_outbound::{ConfigSmtp, CorreoSmtp, DatosSmtp, EnviosPg, ErrorConfigSmtp};
 use plataforma::config::{Keycloak, Smtp};
 use plataforma::{bd, http};
-use publicaciones_application::use_cases::{PedirPublicacion, ServicioConsultasPublicaciones};
-use publicaciones_outbound::{AuditoriaPedidoPg, EmpresasActivas, LecturaPublicacionesPg, MarcasDeEmpresas};
+use publicaciones_application::use_cases::{
+    PedirPublicacion, ServicioConsultasPedidos, ServicioConsultasPublicaciones,
+};
+use publicaciones_outbound::{
+    AuditoriaPedidoPg, EmpresasActivas, LecturaPublicacionesPg, MarcasDeEmpresas, PedidosDeIa,
+};
 use roles_base::ComandosEmpresasConRolesBase;
 pub use roles_base::{completar_roles_ahora, completar_roles_cada};
 use sqlx::PgPool;
@@ -165,6 +171,13 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
             pool.clone(),
         ))),
     ));
+    // Cómo va un pedido: el trabajo de la cola de IA que lo produce, visto por la consulta pública de IA.
+    let consultas_pedidos = Arc::new(ServicioConsultasPedidos::nuevo(
+        PedidosDeIa::nuevo(ServicioConsultasTrabajos::nuevo(LecturaIaPg::nuevo(pool.clone()))),
+        EmpresasActivas(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
+            pool.clone(),
+        ))),
+    ));
     let protegidas = Router::new()
         .merge(empresas_inbound::rutas(comandos_empresas, consultas_empresas))
         .merge(empresas_inbound::rutas_marcas(comandos_marcas, consultas_marcas))
@@ -175,6 +188,7 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         .merge(publicaciones_inbound::rutas(
             pedir_publicaciones,
             consultas_publicaciones,
+            consultas_pedidos,
         ))
         .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
     let rutas = protegidas.merge(http::rutas_salud(pool));

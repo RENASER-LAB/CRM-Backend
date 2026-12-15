@@ -1,12 +1,14 @@
 //! Handlers de las consultas de publicaciones (`GET`): cada uno llama a [`ConsultasPublicaciones`].
 
-use crate::dto::{FiltroPublicacionesDto, PaginaDto, PublicacionDto};
+use crate::dto::{FiltroPublicacionesDto, PaginaDto, PedidoEstadoDto, PublicacionDto};
 use crate::error::consulta_a_http;
 use axum::Json;
 use axum::extract::State;
 use kernel::EmpresaId;
 use plataforma::http::{ActorActual, ConsultaValida, ErrorHttp, RutaValida};
-use publicaciones_application::ports::inbound::{ConsultasPublicaciones, FiltroPublicaciones};
+use publicaciones_application::ports::inbound::{
+    ConsultasPedidos, ConsultasPublicaciones, FiltroPublicaciones,
+};
 use publicaciones_application::ports::outbound::PublicacionId;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -49,6 +51,22 @@ pub(crate) async fn ver<Q: ConsultasPublicaciones>(
                 EmpresaId::desde(empresa),
                 PublicacionId::desde(publicacion),
             )
+            .await
+            .map_err(consulta_a_http)?
+            .into(),
+    ))
+}
+
+/// `GET …/publicaciones/pedidos/{trabajo_id}`: cómo va el pedido con [`ConsultasPedidos::ver_pedido`] (el `trabajo` que devolvió
+/// el `POST …/pedidos`). El de otra empresa o inexistente es 404.
+pub(crate) async fn ver_pedido<T: ConsultasPedidos>(
+    State(pedidos): State<Arc<T>>,
+    ActorActual(actor): ActorActual,
+    RutaValida((empresa, trabajo)): RutaValida<(Uuid, Uuid)>,
+) -> Result<Json<PedidoEstadoDto>, ErrorHttp> {
+    Ok(Json(
+        pedidos
+            .ver_pedido(&actor, EmpresaId::desde(empresa), trabajo)
             .await
             .map_err(consulta_a_http)?
             .into(),

@@ -35,6 +35,7 @@ fn tomado(t: &TrabajoPedido) -> TrabajoTomado {
 /// El motivo del arnés como lo guarda la cola de IA.
 fn motivo_de_ia(m: MotivoFallo) -> MotivoIa {
     match m {
+        MotivoFallo::SinSesion => MotivoIa::SinSesion,
         MotivoFallo::SesionVencida => MotivoIa::SesionVencida,
         MotivoFallo::LimitePlan => MotivoIa::LimitePlan,
         MotivoFallo::ModeloNoDisponible => MotivoIa::ModeloNoDisponible,

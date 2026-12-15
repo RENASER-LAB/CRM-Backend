@@ -5,7 +5,8 @@
 use kernel::{Limite, MarcaId, Pagina};
 use publicaciones_application::ports::inbound::DatosPedido;
 use publicaciones_application::ports::outbound::{
-    AvisoDePublicacion, CursorPublicaciones, LaminaVista, PublicacionId, PublicacionVista, ResumenPublicacion,
+    AvisoDePublicacion, CursorPublicaciones, LaminaVista, MotivoFallo, PedidoVista, PublicacionId,
+    PublicacionVista, ResumenPublicacion,
 };
 use publicaciones_application::use_cases::DatosEvento;
 use serde::{Deserialize, Serialize};
@@ -80,6 +81,45 @@ impl PedidoDto {
 #[derive(Serialize)]
 pub struct PedidoAceptadoDto {
     pub trabajo: Uuid,
+}
+
+/// Cómo va un pedido, en la respuesta de `GET …/publicaciones/pedidos/{trabajo_id}`. Cada dato viene solo en el estado que le
+/// toca: `vuelve_en` esperando cupo, `publicacion` terminado y `motivo` fallido.
+#[derive(Serialize)]
+pub struct PedidoEstadoDto {
+    trabajo: Uuid,
+    estado: &'static str,
+    #[serde(with = "time::serde::rfc3339::option")]
+    vuelve_en: Option<OffsetDateTime>,
+    publicacion: Option<Uuid>,
+    motivo: Option<&'static str>,
+    #[serde(with = "time::serde::rfc3339")]
+    creado_en: OffsetDateTime,
+}
+
+/// El código del motivo, igual al que guarda la cola de IA.
+const fn motivo_a_texto(m: MotivoFallo) -> &'static str {
+    match m {
+        MotivoFallo::SinSesion => "sin_sesion",
+        MotivoFallo::SesionVencida => "sesion_vencida",
+        MotivoFallo::LimitePlan => "limite_plan",
+        MotivoFallo::ModeloNoDisponible => "modelo_no_disponible",
+        MotivoFallo::Tiempo => "tiempo",
+        MotivoFallo::Otro => "otro",
+    }
+}
+
+impl From<PedidoVista> for PedidoEstadoDto {
+    fn from(p: PedidoVista) -> Self {
+        Self {
+            trabajo: p.trabajo,
+            estado: p.estado.como_texto(),
+            vuelve_en: p.vuelve_en,
+            publicacion: p.publicacion,
+            motivo: p.motivo.map(motivo_a_texto),
+            creado_en: p.creado_en,
+        }
+    }
 }
 
 /// Parámetros de `GET …/publicaciones`.
@@ -289,6 +329,49 @@ mod pruebas {
         ] {
             assert!(cursor_de_texto(malo).is_err(), "{malo:?}");
         }
+    }
+
+    #[test]
+    fn el_estado_de_un_pedido_sale_con_cada_dato_en_su_estado() {
+        use publicaciones_application::ports::outbound::EstadoDePedido;
+        let base = |estado, vuelve_en, publicacion, motivo| PedidoVista {
+            trabajo: Uuid::from_u128(5),
+            estado,
+            vuelve_en,
+            publicacion,
+            motivo,
+            creado_en: OffsetDateTime::UNIX_EPOCH,
+        };
+        let espera = serde_json::to_value(PedidoEstadoDto::from(base(
+            EstadoDePedido::EsperaCupo,
+            Some(OffsetDateTime::UNIX_EPOCH + time::Duration::hours(2)),
+            None,
+            None,
+        )))
+        .unwrap();
+        assert_eq!(espera["estado"], "espera_cupo");
+        assert_eq!(espera["vuelve_en"], "1970-01-01T02:00:00Z");
+        assert!(espera["publicacion"].is_null() && espera["motivo"].is_null());
+        let hecho = serde_json::to_value(PedidoEstadoDto::from(base(
+            EstadoDePedido::Terminado,
+            None,
+            Some(Uuid::from_u128(9)),
+            None,
+        )))
+        .unwrap();
+        assert_eq!(hecho["publicacion"], "00000000-0000-0000-0000-000000000009");
+        assert!(hecho["vuelve_en"].is_null());
+        let roto = serde_json::to_value(PedidoEstadoDto::from(base(
+            EstadoDePedido::Fallido,
+            None,
+            None,
+            Some(MotivoFallo::LimitePlan),
+        )))
+        .unwrap();
+        assert_eq!(
+            (roto["estado"].as_str(), roto["motivo"].as_str()),
+            (Some("fallido"), Some("limite_plan"))
+        );
     }
 
     #[test]

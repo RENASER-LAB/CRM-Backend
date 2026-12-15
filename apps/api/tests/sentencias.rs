@@ -33,7 +33,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 
 /// El tope de viajes de cada ruta, medido con una persona ya enlazada (salvo donde el nombre diga otra cosa). Bajarlo
 /// es bienvenido; subirlo exige explicar en el commit qué consulta nueva hace falta.
-const TOPES: [(&str, usize); 26] = [
+const TOPES: [(&str, usize); 27] = [
     ("POST /v1/empresas", 7),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -74,6 +74,9 @@ const TOPES: [(&str, usize); 26] = [
     ("POST /v1/empresas/{id}/publicaciones/pedidos", 15),
     ("GET /v1/empresas/{id}/publicaciones", 7),
     ("GET /v1/empresas/{id}/publicaciones/{publicacion}", 10),
+    // Cómo va un pedido, medido: 7 como listar (reconocer a la persona, leer la empresa y leer el trabajo de la cola de IA, cada
+    // lectura en su transacción de empresa).
+    ("GET /v1/empresas/{id}/publicaciones/pedidos/{trabajo}", 7),
 ];
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
@@ -197,20 +200,30 @@ fn tabla(mediciones: &[Medicion]) -> String {
     )
 }
 
-/// Las tres rutas de publicaciones (spec 012, T9), con Rosa (Administradora): pedir una, y ver y listar una que ya está por
-/// aprobar (se guarda por el puerto de escritura, fuera de lo medido). `marca` es la ruta de la marca de la empresa.
+/// Las cuatro rutas de publicaciones (spec 012, T9), con Rosa (Administradora): pedir una, ver cómo va ese pedido, y ver y
+/// listar una que ya está por aprobar (se guarda por el puerto de escritura, fuera de lo medido). `marca` es la ruta de la marca de la empresa.
 async fn publicaciones(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &str) {
     let pool = comun::pool_migrado().await.unwrap();
     let empresa_id = EmpresaId::desde(empresa.rsplit('/').next().unwrap().parse().unwrap());
     let marca_id = MarcaId::desde(marca.rsplit('/').next().unwrap().parse().unwrap());
     let base = format!("{empresa}/publicaciones");
+    let aceptado = m
+        .medir(
+            "POST /v1/empresas/{id}/publicaciones/pedidos",
+            StatusCode::ACCEPTED,
+            token,
+            Method::POST,
+            &format!("{base}/pedidos"),
+            Some(json!({"marca": marca_id.valor(), "formato": "imagen", "tema": "Cómo fijar tu precio"})),
+        )
+        .await;
     m.medir(
-        "POST /v1/empresas/{id}/publicaciones/pedidos",
-        StatusCode::ACCEPTED,
+        "GET /v1/empresas/{id}/publicaciones/pedidos/{trabajo}",
+        StatusCode::OK,
         token,
-        Method::POST,
-        &format!("{base}/pedidos"),
-        Some(json!({"marca": marca_id.valor(), "formato": "imagen", "tema": "Cómo fijar tu precio"})),
+        Method::GET,
+        &format!("{base}/pedidos/{}", aceptado["trabajo"].as_str().unwrap()),
+        None,
     )
     .await;
     let nueva = comun_pub::publicacion(empresa_id, marca_id, 1, vec![]);

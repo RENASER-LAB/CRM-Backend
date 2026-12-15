@@ -31,6 +31,8 @@ pub struct TrabajoPedido {
 /// Por qué terminó mal un pedido (los motivos que guarda la cola).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MotivoFallo {
+    /// La cuenta de IA nunca se vinculó.
+    SinSesion,
     SesionVencida,
     LimitePlan,
     ModeloNoDisponible,

@@ -12,6 +12,7 @@ mod fuentes;
 mod ia;
 mod lectura;
 mod otros_modulos;
+mod pedidos;
 mod prompts;
 mod reglas_red;
 mod render;
@@ -25,6 +26,7 @@ pub use lectura::LecturaPublicacionesPg;
 pub use otros_modulos::{
     ActoresDeUsuarios, AvisoPorTraza, EmpresasActivas, ImagenesEnArchivos, MarcasDeEmpresas,
 };
+pub use pedidos::PedidosDeIa;
 pub use prompts::PromptsEmbebidos;
 pub use reglas_red::ReglasRedPg;
 pub use render::{ReintentoRender, RenderHttp};

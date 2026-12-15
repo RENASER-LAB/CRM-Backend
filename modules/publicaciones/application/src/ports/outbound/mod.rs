@@ -32,7 +32,8 @@ pub use escritura::{
 pub use fuentes::{BuscarFuentes, FuenteCandidata};
 pub use identidad::PublicacionId;
 pub use lectura::{
-    CursorPublicaciones, LaminaVista, LeerPublicaciones, PublicacionVista, ResumenPublicacion,
+    CursorPublicaciones, EstadoDePedido, LaminaVista, LeerPedidos, LeerPublicaciones, PedidoVista,
+    PublicacionVista, ResumenPublicacion,
 };
 pub use marcas::{EstadoDeEmpresa, LeerMarca, MarcaDeTrabajo};
 pub use modelos::{
