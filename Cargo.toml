@@ -20,6 +20,7 @@ members = [
     "modules/notificaciones/api",
     "modules/notificaciones/domain",
     "modules/notificaciones/application",
+    "modules/notificaciones/inbound",
     "modules/notificaciones/outbound",
     "apps/api",
     "architecture-tests",

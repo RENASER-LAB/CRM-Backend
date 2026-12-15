@@ -1247,6 +1247,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "notificaciones-inbound"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "notificaciones-application",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "notificaciones-outbound"
 version = "0.1.0"
 dependencies = [
