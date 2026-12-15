@@ -1,5 +1,5 @@
 //! Adaptadores de salida de publicaciones: el registro en PostgreSQL con seguridad por fila (esquema `publicaciones`), con su
-//! auditoría en la misma transacción. Cada adaptador implementa un puerto de `publicaciones-application`; `apps/api` los
+//! auditoría en la misma transacción, y las reglas por red. Cada adaptador implementa un puerto de `publicaciones-application`; `apps/api` los
 //! conecta (ARCH-01).
 
 mod auditoria;
@@ -7,9 +7,11 @@ mod carga;
 mod escritura;
 mod filas;
 mod lectura;
+mod reglas_red;
 
 pub use escritura::EscrituraPublicacionesPg;
 pub use lectura::LecturaPublicacionesPg;
+pub use reglas_red::ReglasRedPg;
 
 use sqlx::migrate::Migrator;
 
