@@ -21,7 +21,7 @@ fn violaciones(fuente: &str) -> Vec<String> {
 }
 
 #[test]
-fn las_consultas_de_empresas_usuarios_y_contactos_no_escriben() {
+fn las_consultas_de_empresas_usuarios_contactos_y_conversaciones_no_escriben() {
     let errores = revisar_consultas(&modulos(), &MODULOS_CQRS);
     assert!(errores.is_empty(), "violaciones:\n{}", errores.join("\n"));
 }
@@ -78,6 +78,41 @@ fn una_consulta_de_contactos_que_usa_una_entidad_o_un_puerto_de_escritura_se_det
             "consultas.rs",
             "use x::{ContactoVista, ContactoItem, ConsultasContactos, LeerContactos, FiltroContactos};",
             contactos
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn una_consulta_de_conversaciones_que_usa_una_entidad_o_un_puerto_de_escritura_se_detecta() {
+    // Aceptación: 017-A31
+    let chats = MODULOS_CQRS
+        .iter()
+        .find(|r| r.modulo == "conversaciones")
+        .unwrap()
+        .prohibidos;
+    let e = escrituras_en_consultas(
+        "consultas.rs",
+        "use crate::ports::outbound::{GuardarCambio, LeerBandeja};\n\
+         fn ver() {\n    let c: Conversacion = todo();\n    let p: Plantilla = todo();\n}\n\
+         let sql = \"UPDATE conversaciones.conversaciones SET estado = 'bot'\";",
+        chats,
+    );
+    assert_eq!(
+        e,
+        vec![
+            "consultas.rs:1: GuardarCambio (puerto, servicio o adaptador de escritura)",
+            "consultas.rs:3: Conversacion (entidad o tipo de escritura del módulo)",
+            "consultas.rs:4: Plantilla (entidad o tipo de escritura del módulo)",
+            "consultas.rs:6: UPDATE (SQL que escribe)",
+        ]
+    );
+    // Los nombres de las vistas y de las consultas de chats no se marcan.
+    assert!(
+        escrituras_en_consultas(
+            "consultas.rs",
+            "use x::{ChatResumenVista, PlantillaVista, ConsultasChats, LeerBandeja, FiltroBandeja, ConversacionId};",
+            chats
         )
         .is_empty()
     );
