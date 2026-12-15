@@ -28,3 +28,6 @@ que se fusione.
 `modules/*/inbound` no está en `docs/api/openapi.json`. T9 suma a mano las rutas de marcas y de publicaciones (cuerpos,
 respuestas, códigos y el error común) siguiendo el patrón de `feature/openapi-swagger-zap`, y comprueba que el escaneo
 de ZAP del E2E no saque ningún 500.
+
+**Antes de cada commit** (agente principal e implementadores): `specs/012-agente-publicaciones/compartido.sh`. Si sale
+en 1, el commit toca algo compartido: primero se avisa a la sesión «crm backend» y se espera su respuesta.
