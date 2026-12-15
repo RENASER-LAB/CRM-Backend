@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><title>Base de datos del CRM</title>
-<meta name="claude:search" content="Diseño de base de datos multiempresa para un CRM en PostgreSQL, explicado fase por fase: entidad-relación, modelo relacional, de la primera a la quinta forma normal y desnormalización, con el modelo lógico en cada fase. Se elige un grupo de tablas, se busca por tabla o columna y se copia el SQL. Esquema, ER, normalización, diccionario de datos.">
+<meta name="claude:search" content="Diseño de base de datos multiempresa para un CRM en PostgreSQL, explicado fase por fase: entidad-relación, modelo relacional, de la primera a la quinta forma normal y desnormalización, con el modelo lógico en cada fase, y cómo guardar los secretos de muchas empresas. Se elige un grupo de tablas, se busca por tabla o columna y se copia el SQL. Esquema, ER, normalización, diccionario de datos.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -61,7 +61,7 @@ ol{margin:0;padding-left:22px;display:grid;gap:12px;max-width:80ch}
 <div class="scroll"><table class="den"><thead><tr><th>Red</th><th>Cuántos tokens</th><th>Cuánto dura</th></tr></thead><tbody>
 <tr><td>Meta: Facebook, Instagram y WhatsApp</td><td>Uno por empresa; cubre las páginas y cuentas que esa empresa autorizó</td><td>No caduca, salvo que la empresa quite el permiso</td></tr>
 <tr><td>TikTok</td><td>Uno por cada cuenta de TikTok</td><td>2 horas; se renueva solo con otro que dura 180 días</td></tr></tbody></table></div>
-<p>Con 100 empresas son unos 100 tokens de Meta, más uno por cada cuenta de TikTok. Ni Meta ni TikTok ofrecen publicar sin guardar uno. La tabla <code>integraciones</code> guarda de quién es cada uno, su estado y dónde está; el token vive en un gestor de secretos cifrado.</p>
+<p>Con 100 empresas son unos 100 tokens de Meta, más uno por cada cuenta de TikTok. Ni Meta ni TikTok ofrecen publicar sin guardar uno. La tabla <code>integraciones</code> guarda de quién es cada uno, su estado y dónde está; el token se guarda cifrado (pestaña «Secretos»).</p>
 <p>Fuentes: <a href="https://developers.facebook.com/docs/facebook-login/facebook-login-for-business">Facebook Login for Business</a>, <a href="https://developers.facebook.com/docs/facebook-login/security">seguridad</a> y <a href="https://developers.tiktok.com/doc/oauth-user-access-token-management">tokens de TikTok</a>.</p></div>
 <div class="box" id="ia"><h2>La IA de cada empresa: ChatGPT para el contenido, DeepSeek para el chatbot</h2>
 <div class="scroll"><table class="den"><thead><tr><th>Tarea</th><th>Con qué trabaja</th><th>Cómo lo controla la base</th></tr></thead><tbody>
@@ -79,8 +79,31 @@ ol{margin:0;padding-left:22px;display:grid;gap:12px;max-width:80ch}
 <li><b>¿PostgreSQL 18 o 19?</b> Los identificadores usan <code>uuidv7()</code>. En la prueba con la 17 los reemplacé por identificadores al azar.</li>
 <li><b>¿Funciones limitadas para entrar, aceptar invitaciones y recibir avisos externos?</b> Ocurren antes de saber la empresa. Las recomiendo para no abrir el candado.</li>
 <li><b>¿La meta de publicaciones es por cuenta?</b> La de la marca sería la suma.</li>
-<li><b>¿Dónde se guardan los tokens y llaves?</b> Recomiendo un gestor de secretos cifrado, por ejemplo el de AWS, donde ya tienes cuenta.</li></ol>
+<li><b>¿Cómo se guardan los tokens y llaves?</b> Recomiendo una sola llave de KMS y los secretos cifrados en la base. Está explicado en la pestaña «Secretos».</li></ol>
 <p>También falta el proveedor de ingreso (OIDC), los modelos de IA, quién paga la clave de DeepSeek (cada empresa o la plataforma) y con qué se crean los vectores para buscar en documentos.</p></div>
+</section>
+<section id="p-secretos" role="tabpanel" hidden>
+<h2>Secretos de 100 empresas con una sola llave en AWS, no 300</h2>
+<p>Cada empresa tiene unos 3 secretos: su token de Meta, el de TikTok y su clave de DeepSeek. Con 100 empresas son unos 300. Hay tres formas de guardarlos.</p>
+<div class="scroll"><table class="den"><thead><tr><th>Forma</th><th>Cuánto cuesta con 300</th><th>Qué hay que crear en AWS</th><th>Lo malo</th></tr></thead><tbody>
+<tr><td>Un secreto de Secrets Manager por cada uno</td><td>Unos 120 USD al mes</td><td>300 secretos</td><td>Lo que tú no quieres: AWS lleno, y el costo sube con cada empresa</td></tr>
+<tr><td>Parameter Store, nivel estándar</td><td>Gratis</td><td>300 parámetros</td><td>Tope de 10 000 y solo 40 lecturas por segundo, compartidas</td></tr>
+<tr><td><b>Recomendada:</b> una llave de KMS y los secretos cifrados en la base</td><td>1 USD al mes, más las solicitudes (20 000 gratis al mes)</td><td><b>Una sola llave</b></td><td>Hay que aprobar dos crates nuevos para cifrar</td></tr></tbody></table></div>
+<h2>Cómo funciona la recomendada</h2>
+<ol>
+<li><b>Una sola llave maestra en AWS (KMS).</b> Nunca sale de AWS y nadie la ve, ni siquiera el backend.</li>
+<li><b>Cada empresa recibe su propia llave de datos.</b> La crea KMS y se guarda en la base ya cifrada con la llave maestra. AWS dice que se puede guardar junto a los datos que cifra.</li>
+<li><b>Los tokens se guardan cifrados con esa llave</b>, en una tabla <code>secretos</code> de la base. Una copia de la base no sirve a nadie sin la llave de AWS.</li>
+<li><b>Cada cifrado lleva el id de la empresa como «contexto».</b> AWS se niega a descifrar si el contexto no coincide, así que el token de una empresa nunca se descifra como si fuera de otra.</li>
+<li><b>Sumar la empresa 101 no crea nada nuevo en AWS.</b> Solo filas en la base.</li></ol>
+<div class="box"><h3>Así cambiaría la base</h3><p>Se suma una tabla y cambian dos columnas. Todavía no está en el modelo: espera tu decisión.</p>
+<div class="scroll"><table class="den"><thead><tr><th>Tabla</th><th>Cambio</th></tr></thead><tbody>
+<tr><td>secretos (nueva)</td><td>empresa, tipo (meta, tiktok, deepseek…), el token cifrado, la llave de datos cifrada, su versión y cuándo vence</td></tr>
+<tr><td>integraciones</td><td><code>secreto_ref</code> pasa a apuntar a <code>secretos</code></td></tr>
+<tr><td>conexiones_ia</td><td>lo mismo: su llave apunta a <code>secretos</code></td></tr></tbody></table></div>
+<p>Además, el token de TikTok se renueva cada 2 horas: en la base es solo actualizar una fila.</p></div>
+<p><b>Por aprobar:</b> el SDK oficial de AWS para Rust (<code>aws-sdk-kms</code>) y el de cifrado (AWS Encryption SDK for Rust, o un crate de AES-GCM). Ninguno está en tu stack. Costos y límites leídos hoy en AWS; los precios pueden cambiar.</p>
+<p>Fuentes: <a href="https://aws.amazon.com/secrets-manager/pricing/">precios de Secrets Manager</a>, <a href="https://aws.amazon.com/systems-manager/pricing/">de Parameter Store</a> y <a href="https://aws.amazon.com/kms/pricing/">de KMS</a>; <a href="https://docs.aws.amazon.com/kms/latest/developerguide/kms-cryptography.html#enveloping">cifrado con llave de datos</a> y <a href="https://docs.aws.amazon.com/kms/latest/APIReference/API_GenerateDataKey.html">GenerateDataKey</a>.</p>
 </section><div class="pn"><button class="go" id="ant" type="button">Anterior</button><button class="go" id="sig" type="button">Siguiente</button></div></main>
 <script type="application/json" id="bd">__BD__</script><script type="text/plain" id="sql">__SQL__</script>
 <script>{
@@ -92,7 +115,7 @@ const W=160,H=58,X=n=>10+E[n][0]*313,Y=n=>8+E[n][1]*146;
 $('dia').innerHTML=L.map(([a,c,v,d,b])=>{if(E[a][1]==E[b][1]){const x1=X(a)+W,x2=X(b),y=Y(a)+H/2;return `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}"/><text x="${x1+8}" y="${y-8}" font-size="15" font-weight="600">${c}</text><text x="${x2-8}" y="${y-8}" font-size="15" font-weight="600" text-anchor="end">${d}</text><text x="${(x1+x2)/2}" y="${y+19}" font-size="14" text-anchor="middle">${v}</text>`}
 if(Y(a)>Y(b)){[a,c,d,b]=[b,d,c,a]}const x=X(a)+W/2,y1=Y(a)+H,y2=Y(b);return `<line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}"/><text x="${x-9}" y="${y1+18}" font-size="15" font-weight="600" text-anchor="end">${c}</text><text x="${x-9}" y="${y2-8}" font-size="15" font-weight="600" text-anchor="end">${d}</text><text x="${x+10}" y="${(y1+y2)/2+5}" font-size="14">${v}</text>`}).join('')+Object.entries(E).map(([n,z])=>`<rect class="e" x="${X(n)}" y="${Y(n)}" width="${W}" height="${H}" rx="6"/><text x="${X(n)+W/2}" y="${Y(n)+25}" font-size="17" font-weight="600" text-anchor="middle">${n}</text><text x="${X(n)+W/2}" y="${Y(n)+45}" font-size="13" text-anchor="middle">${z[2]}</text>`).join('');
 const tb=(h,r)=>`<table><thead><tr>${h.map(x=>`<th>${e(x)}</th>`).join('')}</tr></thead><tbody>${r.map(z=>`<tr>${z.map(x=>`<td>${e(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
-const P=[['entidad-relacion','Entidad-relación','El dibujo'],['modelo-relacional','Relacional','{{BORRADOR}} tablas',0],['norma-1','1.ª norma','{{F1}} tablas',1],['norma-2','2.ª norma','{{F2}} tablas',2],['norma-3','3.ª norma','{{F2}} tablas',3],['norma-4','4.ª norma','{{F2}} tablas',4],['norma-5','5.ª norma','{{F5}} tablas',5],['desnormalizacion','Desnormalizar','{{FINAL}} tablas, final']];
+const P=[['entidad-relacion','Entidad-relación','El dibujo'],['modelo-relacional','Relacional','{{BORRADOR}} tablas',0],['norma-1','1.ª norma','{{F1}} tablas',1],['norma-2','2.ª norma','{{F2}} tablas',2],['norma-3','3.ª norma','{{F2}} tablas',3],['norma-4','4.ª norma','{{F2}} tablas',4],['norma-5','5.ª norma','{{F5}} tablas',5],['desnormalizacion','Desnormalizar','{{FINAL}} tablas, final'],['secretos','Secretos','100 empresas']];
 const T=[
 {h:'Cada entidad se vuelve una tabla, todavía con errores',p:['Es el paso directo del dibujo a tablas. Las relaciones 1 a N se vuelven una columna que apunta a la otra tabla. Lo que tiene muchos valores queda, por ahora, como una lista dentro de una celda.','Eso está mal, y las fases siguientes lo corrigen una por una.'],x:[]},
 {h:'1.ª norma: un solo dato por celda',p:['<b>Problema:</b> con una lista en texto, para saber qué números atienden eventos hay que leer celda por celda, y nada impide escribir «evento» y «Eventos».','<b>Qué hice:</b> cada lista se volvió una tabla, con una fila por valor. Por eso es la fase que más tablas crea: {{NACEN}}.'],x:[['Antes: lineas_whatsapp',[['número','usos'],[['930','Eventos, Contratación']]]],['Después: linea_usos',[['número','uso'],[['930','Eventos'],['930','Contratación']]]]]},
@@ -131,7 +154,7 @@ const r=t.filter(x=>q?(x.n+' '+x.d+' '+x.c.map(c=>c.n).join(' ')).toLowerCase().
 document.addEventListener('click',v=>{const b=v.target.closest('[data-g]');if(b){g=b.dataset.g;$('q').value='';pintar()}});
 $('q').oninput=pintar;
 $('tabs').innerHTML=P.map(p=>`<button role="tab" type="button" data-p="${p[0]}"><b>${p[1]}</b><span>${p[2]}</span></button>`).join('');
-const ver=n=>{en=n;const p=P[n],z=p[3]!==undefined;A('[role=tab]').forEach((b,i)=>b.setAttribute('aria-selected',i==n));$('p-entidad-relacion').hidden=n!=0;$('p-fase').hidden=!z;$('p-desnormalizacion').hidden=n!=7;$('ant').hidden=!n;$('sig').hidden=n==7;if(n)$('ant').textContent='Anterior: '+P[n-1][1];if(n<7)$('sig').textContent='Siguiente: '+P[n+1][1];if(z){fase=p[3];if(!cambia(fase,g))g=m.map(x=>x.id).find(x=>cambia(fase,x))||'acceso'}pintar();const b=A('[role=tab]')[n],c=$('tabs');c.scrollLeft=b.offsetLeft-c.offsetLeft-20};
+const ver=n=>{en=n;const p=P[n],z=p[3]!==undefined;A('[role=tab]').forEach((b,i)=>b.setAttribute('aria-selected',i==n));$('p-entidad-relacion').hidden=n!=0;$('p-fase').hidden=!z;$('p-desnormalizacion').hidden=n!=7;$('p-secretos').hidden=n!=8;$('ant').hidden=!n;$('sig').hidden=n==P.length-1;if(n)$('ant').textContent='Anterior: '+P[n-1][1];if(n<P.length-1)$('sig').textContent='Siguiente: '+P[n+1][1];if(z){fase=p[3];if(!cambia(fase,g))g=m.map(x=>x.id).find(x=>cambia(fase,x))||'acceso'}pintar();const b=A('[role=tab]')[n],c=$('tabs');c.scrollLeft=b.offsetLeft-c.offsetLeft-20};
 const ruta=()=>{const n=P.findIndex(p=>p[0]==location.hash.slice(1));ver(n<0?0:n)};
 const ir=n=>{location.hash=P[n][0];scrollTo(0,0)};
 A('[role=tab]').forEach((b,i)=>b.onclick=()=>ir(i));$('ant').onclick=()=>ir(en-1);$('sig').onclick=()=>ir(en+1);addEventListener('hashchange',ruta);ruta();
