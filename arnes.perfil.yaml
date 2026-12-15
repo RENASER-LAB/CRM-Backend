@@ -9,10 +9,10 @@ rutas:
   funcionalidades: funcionalidades.json
   specs: specs/
 comandos:
-  especificar: "skill: escribe la spec en specs/NNN-<tema>/spec.md"
-  aclarar: "skill: pregunta lo ambiguo a quien decide, en el diálogo de la consola y con la opción recomendada primero"
-  planear: "skill: plan técnico (tablas, migraciones de SQLx y contrato de la API), con el enlace oficial de cada pieza que use"
-  dividir: "skill: tareas ordenadas"
+  especificar: "skill: speckit-specify (specs/NNN-<tema>/spec.md, en español de Perú)"
+  aclarar: "skill: speckit-clarify (lo ambiguo al dueño en el diálogo de la consola, con la opción recomendada primero)"
+  planear: "skill: speckit-plan (tablas, migraciones de SQLx y contrato de la API, con el enlace oficial de cada pieza; revisa la constitución en .specify/memory/constitution.md)"
+  dividir: "skill: speckit-tasks y speckit-analyze"
   reproducir: "agente: gh issue create --label bug (qué pasa, cómo reproducirlo y qué se espera) + prueba que falla por la causa"
   implementar: "agente: el cambio y sus pruebas, nada fuera del alcance"
   # Compilar Rust es un trabajo pesado: pasa por pesado.sh (uno a la vez en la máquina y con tope de memoria).
