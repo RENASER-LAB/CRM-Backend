@@ -30,7 +30,7 @@ módulos reales, los crates de apoyo, el proveedor de OIDC y los modelos de IA. 
 ## Cómo se verifica
 | Comando | Qué hace | Cuándo |
 |---|---|---|
-| `scripts/verificar.sh --rapido` | arnés válido + formato (`cargo fmt`) + `clippy` sin avisos | en cada cambio |
+| `scripts/verificar.sh --rapido` | arnés válido + formato + `cargo check --locked` + clippy sin avisos + `cargo audit` y `cargo deny` (necesitan red) | en cada cambio |
 | `scripts/verificar.sh` | lo anterior + `cargo check --locked` + todas las pruebas, con PostgreSQL 18 de prueba en Docker | **antes de decir «terminado»**; debe salir en 0 |
 | `scripts/e2e.sh` | levanta base y servicio, le hace pedidos reales con `curl` y revisa su registro | después de verificar |
 | `docker compose -f deploy/local/compose.yaml up -d` | PostgreSQL 18 (`127.0.0.1:15450`) y Keycloak (`127.0.0.1:18450`) para desarrollar | al trabajar en local |
@@ -39,6 +39,8 @@ módulos reales, los crates de apoyo, el proveedor de OIDC y los modelos de IA. 
 - Compilar es pesado: el perfil lo pasa por `~/.config/renaser-e2e/herramientas/pesado.sh` (un trabajo pesado a la vez
   en la máquina y con tope de memoria). A mano, úsalo igual: `pesado.sh scripts/verificar.sh`.
 - El resultado es el código de salida. No lo juzgues filtrando la salida con `grep` o `head`.
+- El CI (`.github/workflows/verificar.yml`) corre lo mismo en cada PR, pero **sin el núcleo del arnés**
+  (`ARNES_OMITIR=1`): ahí solo se revisa que el perfil y sus scripts existan. `arnes validar` se corre en local.
 - La app se conecta con `crm_app`, que **no es superusuario**: un superusuario se salta la seguridad por fila.
 
 ## Roles
