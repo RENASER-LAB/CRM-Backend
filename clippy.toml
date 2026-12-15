@@ -1,0 +1,4 @@
+# En las pruebas sí se permite unwrap, expect y panic: una prueba que falla debe caerse.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
