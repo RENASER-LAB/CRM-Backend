@@ -8,12 +8,15 @@
 //! - cualquier otro: token vencido o revocado.
 #![allow(dead_code)]
 
-use axum::http::StatusCode;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
 use axum::routing::post;
 use axum::{Form, Json, Router};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::time::Duration;
+use tower::ServiceExt;
+use uuid::Uuid;
 
 pub const EMISOR: &str = "http://keycloak.prueba/realms/crm";
 pub const ADMIN: &str = "admin";
@@ -64,14 +67,21 @@ pub async fn keycloak() -> plataforma::config::Keycloak {
     }
 }
 
-/// La aplicación conectada a la base de prueba, ya migrada, con un Keycloak de mentira que responde.
-pub async fn app() -> Option<(Router, sqlx::PgPool)> {
-    let keycloak = keycloak().await;
-    app_con(keycloak).await
+/// Configuración que apunta a un puerto donde no hay nadie: Keycloak caído.
+pub async fn keycloak_caido() -> plataforma::config::Keycloak {
+    let escucha = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dir = escucha.local_addr().unwrap();
+    drop(escucha);
+    plataforma::config::Keycloak {
+        emisor: EMISOR.into(),
+        url_introspeccion: format!("http://{dir}/introspect"),
+        cliente: "crm-backend".into(),
+        secreto: "secreto".into(),
+    }
 }
 
-/// La aplicación con la configuración de Keycloak dada; `None` si no hay base y no se exige.
-pub async fn app_con(keycloak: plataforma::config::Keycloak) -> Option<(Router, sqlx::PgPool)> {
+/// El pool de `crm_app` conectado a la base de prueba y ya migrada; `None` si no hay base y no se exige (`EXIGIR_BD=1`).
+pub async fn pool_migrado() -> Option<sqlx::PgPool> {
     let (Ok(url), Ok(url_dueno)) = (
         std::env::var("TEST_DATABASE_URL"),
         std::env::var("TEST_DATABASE_URL_MIGRACIONES"),
@@ -87,20 +97,115 @@ pub async fn app_con(keycloak: plataforma::config::Keycloak) -> Option<(Router, 
     let dueno = plataforma::bd::conectar(&url_dueno, 2).await.unwrap();
     crm_api::migrar(&dueno).await.unwrap();
     dueno.close().await;
-    let pool = plataforma::bd::conectar(&url, 5).await.unwrap();
+    Some(plataforma::bd::conectar(&url, 5).await.unwrap())
+}
+
+/// La aplicación conectada a la base de prueba, ya migrada, con un Keycloak de mentira que responde.
+pub async fn app() -> Option<(Router, sqlx::PgPool)> {
+    let keycloak = keycloak().await;
+    app_con(keycloak).await
+}
+
+/// La aplicación con la configuración de Keycloak dada, conectada a la base de prueba y ya migrada; `None` si no hay base
+/// y no se exige (`EXIGIR_BD=1`).
+pub async fn app_con(keycloak: plataforma::config::Keycloak) -> Option<(Router, sqlx::PgPool)> {
+    let pool = pool_migrado().await?;
     let app = crm_api::aplicacion(pool.clone(), Duration::from_secs(10), keycloak).unwrap();
     Some((app, pool))
 }
 
-/// Configuración que apunta a un puerto donde no hay nadie: Keycloak caído.
-pub async fn keycloak_caido() -> plataforma::config::Keycloak {
-    let escucha = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let dir = escucha.local_addr().unwrap();
-    drop(escucha);
-    plataforma::config::Keycloak {
-        emisor: EMISOR.into(),
-        url_introspeccion: format!("http://{dir}/introspect"),
-        cliente: "crm-backend".into(),
-        secreto: "secreto".into(),
+/// Un pedido como admin-plataforma (que puede todo, FR-011) y su respuesta: estado, cuerpo JSON (o `null`) y el
+/// `x-request-id`. Para pedir como otra persona, [`pedir_como`].
+pub async fn pedir(
+    app: &Router,
+    metodo: Method,
+    ruta: &str,
+    cuerpo: Option<Value>,
+) -> (StatusCode, Value, Option<String>) {
+    pedir_como(app, Some(ADMIN), metodo, ruta, cuerpo).await
+}
+
+/// Un pedido con el token dado (o sin token) a la aplicación completa.
+pub async fn pedir_como(
+    app: &Router,
+    token: Option<&str>,
+    metodo: Method,
+    ruta: &str,
+    cuerpo: Option<Value>,
+) -> (StatusCode, Value, Option<String>) {
+    let mut req = Request::builder().method(metodo).uri(ruta);
+    if let Some(t) = token {
+        req = req.header("authorization", format!("Bearer {t}"));
     }
+    let body = match cuerpo {
+        Some(v) => {
+            req = req.header("content-type", "application/json");
+            Body::from(v.to_string())
+        }
+        None => Body::empty(),
+    };
+    let r = app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
+    let estado = r.status();
+    let id = r
+        .headers()
+        .get("x-request-id")
+        .map(|v| v.to_str().unwrap().to_owned());
+    let bytes = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+    let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (estado, json, id)
+}
+
+/// Un slug que no choca con otras pruebas que corren en paralelo sobre la misma base.
+pub fn slug() -> String {
+    format!("prueba-{}", &Uuid::new_v4().simple().to_string()[..12])
+}
+
+/// Un correo que no choca con otras pruebas que corren en paralelo.
+pub fn correo(nombre: &str) -> String {
+    format!(
+        "{nombre}.{}@renaser.pe",
+        &Uuid::new_v4().simple().to_string()[..8]
+    )
+}
+
+/// Crea una empresa como admin-plataforma y devuelve su JSON.
+pub async fn crear_empresa(app: &Router) -> Value {
+    let (s, e, _) = pedir(
+        app,
+        Method::POST,
+        "/v1/empresas",
+        Some(json!({"nombre": "Renaser", "slug": slug()})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    e
+}
+
+/// El id del rol con ese nombre en la empresa (los lista con `GET …/roles`).
+pub async fn rol(app: &Router, empresa: &str, nombre: &str) -> String {
+    let (_, roles, _) = pedir(app, Method::GET, &format!("/v1/empresas/{empresa}/roles"), None).await;
+    roles
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["nombre"] == nombre)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .into()
+}
+
+/// Agrega a la persona a la empresa con ese rol, como admin-plataforma; devuelve su id.
+pub async fn agregar(app: &Router, empresa: &str, correo: &str, nombre_rol: &str) -> String {
+    let cuerpo =
+        json!({"correo": correo, "nombre": "Persona", "rol_id": rol(app, empresa, nombre_rol).await});
+    let (s, m, _) = pedir(
+        app,
+        Method::POST,
+        &format!("/v1/empresas/{empresa}/usuarios"),
+        Some(cuerpo),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    m["usuario_id"].as_str().unwrap().into()
 }

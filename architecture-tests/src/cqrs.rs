@@ -1,0 +1,206 @@
+//! CQRS ligero (sección 8 de `arquitectura.md` y spec 007): el código de consultas no escribe. Funciones puras con `std`:
+//! las pruebas las aplican a los archivos reales de `modules/` y a fuentes y carpetas de mentira que deben fallar.
+//!
+//! Un archivo es de consultas si se llama `consultas.rs` o `lectura.rs`. En él no puede aparecer:
+//! - una entidad, un dato de alta o de cambio del módulo (su lista está en [`MODULOS_CQRS`]);
+//! - un nombre que empiece con `Guardar`, `Comandos` o `Escritura`, ni los módulos `escritura` y `comandos`;
+//! - SQL que escribe o cambia la estructura (`INSERT`, `UPDATE`, `DELETE`, `COPY`, `CREATE`…);
+//! - un `use …::*`: no se sabría qué trae, y podría traer un puerto de escritura.
+//!
+//! No hay excepciones: si hiciera falta una, tendría que escribirse aquí, atada a un archivo y a una función, y el dueño
+//! tendría que aprobarla.
+
+pub use crate::lexico::{Separado, separar};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Lo que el código de consultas de un módulo no puede nombrar: sus entidades y sus tipos de escritura.
+pub struct ReglasModulo {
+    pub modulo: &'static str,
+    pub prohibidos: &'static [&'static str],
+}
+
+/// Los módulos con CQRS ligero y lo que sus consultas no pueden nombrar (entidades, datos de alta o de cambio y el
+/// error de guardar). Además, para todos, lo que dice [`motivo_de_nombre`].
+pub const MODULOS_CQRS: [ReglasModulo; 2] = [
+    ReglasModulo {
+        modulo: "empresas",
+        prohibidos: &[
+            "Empresa",
+            "NuevaEmpresa",
+            "CambiosEmpresa",
+            "CrearEmpresa",
+            "EditarEmpresa",
+            "CargarEmpresa",
+            "ErrorGuardar",
+        ],
+    },
+    ReglasModulo {
+        modulo: "usuarios",
+        prohibidos: &[
+            "Miembro",
+            "NuevoMiembro",
+            "Rol",
+            "AgregarPersona",
+            "CambiarRol",
+            "ErrorGuardar",
+        ],
+    },
+];
+
+/// Todo nombre que empiece así es de escritura o de comandos: puertos `Guardar…`, servicios y puertos `Comandos…` y
+/// adaptadores `Escritura…`.
+const PREFIJOS_DE_ESCRITURA: [&str; 3] = ["Guardar", "Comandos", "Escritura"];
+
+/// Módulos de archivo que son del lado de los comandos.
+const MODULOS_DE_ESCRITURA: [&str; 2] = ["escritura", "comandos"];
+
+/// Palabras de SQL que escriben o cambian la estructura.
+const SQL_QUE_ESCRIBE: [&str; 10] = [
+    "INSERT", "UPDATE", "DELETE", "TRUNCATE", "MERGE", "COPY", "CALL", "CREATE", "ALTER", "DROP",
+];
+
+/// Un archivo es de consultas si se llama `consultas.rs` o `lectura.rs`: el nombre marca el lado.
+const NOMBRES_DE_CONSULTAS: [&str; 2] = ["consultas", "lectura"];
+
+/// Las capas de un módulo donde viven consultas.
+const CAPAS_CON_CONSULTAS: [&str; 3] = ["application", "inbound", "outbound"];
+
+/// Las palabras de un fuente (letras, dígitos y `_`) con su número de línea.
+fn palabras(fuente: &str) -> impl Iterator<Item = (usize, &str)> {
+    fuente.lines().enumerate().flat_map(|(n, linea)| {
+        linea
+            .split(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
+            .filter(|p| !p.is_empty())
+            .map(move |p| (n + 1, p))
+    })
+}
+
+/// ¿Por qué este nombre del código no puede estar en una consulta? `None` si puede.
+fn motivo_de_nombre(palabra: &str, prohibidos: &[&str]) -> Option<&'static str> {
+    if prohibidos.contains(&palabra) {
+        Some("entidad o tipo de escritura del módulo")
+    } else if PREFIJOS_DE_ESCRITURA.iter().any(|p| palabra.starts_with(p))
+        || MODULOS_DE_ESCRITURA.contains(&palabra)
+    {
+        Some("puerto, servicio o adaptador de escritura")
+    } else {
+        None
+    }
+}
+
+/// Las líneas de los `use` del código que traen todo con `*`. Cada sentencia termina en `;`; el `use` es la palabra `use`
+/// y lo que sigue hasta el `;` (así una multiplicación en otro lugar no cuenta).
+fn imports_con_asterisco(codigo: &str) -> impl Iterator<Item = usize> + '_ {
+    codigo
+        .split(';')
+        .scan(1, |linea, sentencia| {
+            let inicio = *linea;
+            *linea += sentencia.matches('\n').count();
+            Some((inicio, sentencia))
+        })
+        .filter_map(|(inicio, s)| {
+            let uso = s.match_indices("use").map(|(i, _)| i).find(|&i| {
+                let es_palabra = |ch: Option<char>| ch.is_some_and(|x| x.is_alphanumeric() || x == '_');
+                !es_palabra(s[..i].chars().next_back()) && !es_palabra(s[i + 3..].chars().next())
+            })?;
+            s[uso..]
+                .contains('*')
+                .then(|| inicio + s[..uso].matches('\n').count())
+        })
+}
+
+/// Revisa el fuente de un archivo de consultas y devuelve una línea por cada cosa de escritura que nombra:
+/// `archivo:línea: palabra (motivo)`, en el orden del archivo. Vacío = cumple.
+pub fn escrituras_en_consultas(archivo: &str, fuente: &str, prohibidos: &[&str]) -> Vec<String> {
+    let Separado { codigo, textos } = separar(fuente);
+    let en_nombres = palabras(&codigo)
+        .filter_map(|(l, p)| motivo_de_nombre(p, prohibidos).map(|m| (l, format!("{p} ({m})"))));
+    let en_sql = palabras(&textos)
+        .filter(|(_, p)| SQL_QUE_ESCRIBE.contains(&p.to_ascii_uppercase().as_str()))
+        .map(|(l, p)| (l, format!("{p} (SQL que escribe)")));
+    let en_imports =
+        imports_con_asterisco(&codigo).map(|l| (l, "use con * (no se sabe qué trae: nómbralo)".to_owned()));
+    let mut todo: Vec<(usize, String)> = en_nombres.chain(en_sql).chain(en_imports).collect();
+    todo.sort_by_key(|(l, _)| *l);
+    todo.into_iter()
+        .map(|(l, m)| format!("{archivo}:{l}: {m}"))
+        .collect()
+}
+
+/// Todos los `.rs` de una carpeta, recursivamente y en orden.
+fn archivos_rs(carpeta: &Path) -> Vec<PathBuf> {
+    let mut rutas: Vec<PathBuf> = fs::read_dir(carpeta)
+        .map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect())
+        .unwrap_or_default();
+    rutas.sort();
+    rutas
+        .into_iter()
+        .flat_map(|r| {
+            if r.is_dir() {
+                archivos_rs(&r)
+            } else if r.extension().is_some_and(|x| x == "rs") {
+                vec![r]
+            } else {
+                Vec::new()
+            }
+        })
+        .collect()
+}
+
+/// Los archivos de consultas de un módulo, por capa: los `.rs` de `modulos/<modulo>/<capa>/src` cuyo nombre es
+/// `consultas` o `lectura`. Devuelve (capa, ruta desde `modulos`).
+fn archivos_de_consultas(modulos: &Path, modulo: &str) -> Vec<(&'static str, String)> {
+    CAPAS_CON_CONSULTAS
+        .iter()
+        .flat_map(|capa| {
+            archivos_rs(&modulos.join(modulo).join(capa).join("src"))
+                .into_iter()
+                .filter(|r| {
+                    r.file_stem()
+                        .and_then(|s| s.to_str())
+                        .is_some_and(|s| NOMBRES_DE_CONSULTAS.contains(&s))
+                })
+                .filter_map(move |r| {
+                    let relativa = r.strip_prefix(modulos).ok()?.to_str()?.to_owned();
+                    Some((*capa, relativa))
+                })
+        })
+        .collect()
+}
+
+/// Revisa los archivos de consultas de cada módulo de `modulos` (la carpeta `modules/`). Un módulo con reglas en
+/// `reglas` debe tener al menos un archivo de consultas en cada capa (si no, la prueba no vigilaría nada). Devuelve las
+/// violaciones; vacío = cumple.
+pub fn revisar_consultas(modulos: &Path, reglas: &[ReglasModulo]) -> Vec<String> {
+    let Ok(entradas) = fs::read_dir(modulos) else {
+        return vec![format!("no se pudo leer {}", modulos.display())];
+    };
+    let mut nombres: Vec<String> = entradas
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    nombres.sort();
+    nombres
+        .iter()
+        .flat_map(|modulo| {
+            let regla = reglas.iter().find(|r| r.modulo == modulo);
+            let archivos = archivos_de_consultas(modulos, modulo);
+            let faltan = CAPAS_CON_CONSULTAS
+                .iter()
+                .filter(|_| regla.is_some())
+                .filter(|capa| !archivos.iter().any(|(c, _)| c == *capa))
+                .map(|capa| {
+                    format!("{modulo}/{capa}: no hay archivo de consultas (consultas.rs o lectura.rs)")
+                })
+                .collect::<Vec<_>>();
+            let prohibidos = regla.map_or(&[][..], |r| r.prohibidos);
+            let escrituras = archivos.into_iter().flat_map(|(_, ruta)| {
+                let fuente = fs::read_to_string(modulos.join(&ruta)).unwrap_or_default();
+                escrituras_en_consultas(&ruta, &fuente, prohibidos)
+            });
+            faltan.into_iter().chain(escrituras).collect::<Vec<_>>()
+        })
+        .collect()
+}

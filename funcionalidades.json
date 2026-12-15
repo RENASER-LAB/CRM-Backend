@@ -25,6 +25,24 @@
       "descripcion": "Contrato OpenAPI 3.1 escrito a mano (docs/api/openapi.json), servido en GET /openapi.json y visible en Swagger UI; escaneo activo de seguridad con OWASP ZAP 2.17.1 contra el servicio local en cada E2E (falla con alertas medias o altas)",
       "prueba": "scripts/verificar.sh en 0 (apps/api/tests/contrato.rs: contrato y rutas no se separan) y scripts/e2e.sh en 0 con scripts/seguridad.sh",
       "estado": "pendiente"
+    },
+    {
+      "id": "F06",
+      "descripcion": "Menos viajes a PostgreSQL por pedido: cada ruta de /v1 hace entre 3 y 9 (antes entre 3 y 19), con un tope por ruta que falla si alguien agrega una consulta",
+      "prueba": "scripts/verificar.sh en 0 (apps/api/tests/sentencias.rs) y scripts/e2e.sh en 0",
+      "estado": "pendiente"
+    },
+    {
+      "id": "F07",
+      "descripcion": "CQRS ligero en empresas y usuarios: comandos por el dominio y puertos de escritura; consultas por puertos de lectura que devuelven vistas; mismas rutas y respuestas, mismos topes de viajes, y una prueba de arquitectura que falla si una consulta escribe",
+      "prueba": "scripts/verificar.sh en 0 (incluye architecture-tests/tests/consultas.rs y apps/api/tests/sentencias.rs sin subir topes) y scripts/e2e.sh en 0",
+      "estado": "pendiente"
+    },
+    {
+      "id": "F10",
+      "descripcion": "Notificaciones por correo: cola persistente en PostgreSQL (notificaciones.envios, idempotente por clave, con seguridad por fila) y trabajador de Tokio supervisado que manda por SMTP con lettre (local sin TLS solo en loopback; TLS implícito o STARTTLS obligatorio y sin retroceso a texto plano), con reintentos de espera creciente y tope; primer caso: avisar a la persona que agregan a una empresa, una sola vez",
+      "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con dobles, cola contra PostgreSQL 18, adaptador contra un SMTP de prueba, trabajador y arquitectura) y scripts/e2e.sh en 0 con el correo recibido en Mailpit",
+      "estado": "pasa"
     }
   ]
 }

@@ -46,8 +46,8 @@ fn c(nombre: &str, deps: &[&str]) -> Crate {
 fn el_workspace_cumple_la_arquitectura() {
     let grafo = grafo_real();
     assert!(
-        grafo.len() >= 14,
-        "se esperaban los 14 crates, hay {}",
+        grafo.len() >= 23,
+        "se esperaban los 23 crates, hay {}",
         grafo.len()
     );
     let errores = revisar(&grafo);
@@ -108,6 +108,31 @@ fn un_ciclo_entre_modulos_se_detecta() {
         c("pagos-outbound", &["ventas-api"]),
     ]);
     assert_eq!(e, vec!["ciclo entre módulos: pagos -> ventas -> pagos"]);
+}
+
+#[test]
+fn lettre_solo_lo_usa_el_adaptador_de_correo() {
+    let bien = revisar(&[c("notificaciones-outbound", &["lettre"])]);
+    assert!(bien.is_empty(), "{bien:?}");
+    // Ni el dominio ni la aplicación ni la entrada ni otro módulo lo conocen (el dominio y la aplicación, además, por ARCH-01
+    // no pueden usar infraestructura; aquí se prueba la regla propia de lettre).
+    for crate_ajeno in [
+        "notificaciones-domain",
+        "notificaciones-application",
+        "notificaciones-inbound",
+        "usuarios-outbound",
+        "crm-api",
+        "plataforma",
+    ] {
+        let e = revisar(&[c(crate_ajeno, &["lettre"])]);
+        assert_eq!(
+            e,
+            vec![format!(
+                "{crate_ajeno} no puede usar lettre: solo notificaciones-outbound"
+            )],
+            "{crate_ajeno}"
+        );
+    }
 }
 
 #[test]

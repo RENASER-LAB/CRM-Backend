@@ -8,89 +8,15 @@
 
 mod comun;
 
-use comun::{app, app_con};
-
 use axum::Router;
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
+use axum::http::{Method, StatusCode};
+use comun::{agregar, app, app_con, correo, crear_empresa, pedir, pedir_como, rol, slug};
 use serde_json::{Value, json};
-use tower::ServiceExt;
 use uuid::Uuid;
-
-/// Un pedido como admin-plataforma (que puede todo, FR-011) y su respuesta: estado, cuerpo JSON (o `null`) y el
-/// `x-request-id`. Para pedir como otra persona, [`pedir_como`].
-async fn pedir(
-    app: &Router,
-    metodo: Method,
-    ruta: &str,
-    cuerpo: Option<Value>,
-) -> (StatusCode, Value, Option<String>) {
-    pedir_como(app, Some(comun::ADMIN), metodo, ruta, cuerpo).await
-}
-
-/// Un pedido con el token dado (o sin token) a la aplicación completa.
-async fn pedir_como(
-    app: &Router,
-    token: Option<&str>,
-    metodo: Method,
-    ruta: &str,
-    cuerpo: Option<Value>,
-) -> (StatusCode, Value, Option<String>) {
-    let mut req = Request::builder().method(metodo).uri(ruta);
-    if let Some(t) = token {
-        req = req.header("authorization", format!("Bearer {t}"));
-    }
-    let body = match cuerpo {
-        Some(v) => {
-            req = req.header("content-type", "application/json");
-            Body::from(v.to_string())
-        }
-        None => Body::empty(),
-    };
-    let r = app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
-    let estado = r.status();
-    let id = r
-        .headers()
-        .get("x-request-id")
-        .map(|v| v.to_str().unwrap().to_owned());
-    let bytes = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
-    let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-    (estado, json, id)
-}
-
-/// Un slug que no choca con otras pruebas que corren en paralelo sobre la misma base.
-fn slug() -> String {
-    format!("prueba-{}", &Uuid::new_v4().simple().to_string()[..12])
-}
 
 /// RUC de 11 dígitos distinto en cada llamada.
 fn ruc() -> String {
     format!("20{:09}", Uuid::new_v4().as_u128() % 1_000_000_000)
-}
-
-async fn crear_empresa(app: &Router) -> Value {
-    let (s, e, _) = pedir(
-        app,
-        Method::POST,
-        "/v1/empresas",
-        Some(json!({"nombre": "Renaser", "slug": slug()})),
-    )
-    .await;
-    assert_eq!(s, StatusCode::CREATED);
-    e
-}
-
-async fn rol(app: &Router, empresa: &str, nombre: &str) -> String {
-    let (_, roles, _) = pedir(app, Method::GET, &format!("/v1/empresas/{empresa}/roles"), None).await;
-    roles
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["nombre"] == nombre)
-        .unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .into()
 }
 
 #[tokio::test]
@@ -271,6 +197,93 @@ async fn empresas_lista_por_paginas_sin_repetir() {
             .iter()
             .all(|e| !ids1.contains(&&e["id"]))
     );
+}
+
+/// Los nombres de los roles de la empresa, los que devuelve `GET …/roles`, ordenados.
+async fn nombres_de_roles(app: &Router, empresa: &str) -> Vec<String> {
+    let (_, roles, _) = pedir(app, Method::GET, &format!("/v1/empresas/{empresa}/roles"), None).await;
+    roles
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["nombre"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn crear_una_empresa_deja_sus_5_roles_base_y_se_puede_agregar_sin_listarlos_antes() {
+    let Some((app, pool)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    // Sin pedir `GET …/roles`: el id del rol se lee de la base, con la seguridad por fila fijada a la empresa.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.empresa_id', $1, true)")
+        .bind(&a)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let marketing: Uuid = sqlx::query_scalar("SELECT id FROM usuarios.roles WHERE nombre = 'Marketing'")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (estado, m, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{a}/usuarios"),
+        Some(json!({"correo": correo("ana"), "nombre": "Ana", "rol_id": marketing})),
+    )
+    .await;
+    assert_eq!(
+        (estado, m["rol"]["nombre"].as_str()),
+        (StatusCode::CREATED, Some("Marketing"))
+    );
+    assert_eq!(nombres_de_roles(&app, &a).await.len(), 5);
+}
+
+#[tokio::test]
+async fn completar_los_roles_base_de_una_empresa_vieja_la_deja_con_los_5_sin_duplicados() {
+    let Some((app, pool)) = app().await else { return };
+    let url_dueno = std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap();
+    let dueno = plataforma::bd::conectar(&url_dueno, 2).await.unwrap();
+    // Una empresa de antes de la spec 007: creada directo en la base, sin roles, y con uno solo de ellos a medias.
+    let vieja: Uuid = sqlx::query_scalar(
+        "INSERT INTO empresas.empresas (nombre, slug, zona_horaria) VALUES ('Vieja', $1, 'America/Lima') RETURNING id",
+    )
+    .bind(slug())
+    .fetch_one(&dueno)
+    .await
+    .unwrap();
+    let mut tx = dueno.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.empresa_id', $1, true)")
+        .bind(vieja.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO usuarios.roles (empresa_id, nombre, es_sistema) VALUES ($1, 'Gerencia', true)
+         ON CONFLICT ON CONSTRAINT roles_nombre_unico DO NOTHING",
+    )
+    .bind(vieja)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    dueno.close().await;
+    // Se completa por las API (con el pool de la app) dos veces. No se afirma cuántos roles crea cada vuelta: otras pruebas
+    // de este mismo archivo crean empresas y completan roles a la vez. Solo importa cómo queda la empresa vieja.
+    crm_api::completar_roles_ahora(&pool).await.unwrap();
+    crm_api::completar_roles_ahora(&pool).await.unwrap();
+    // Queda con exactamente los 5 roles base, sin duplicados: los mismos que una empresa recién creada.
+    let vieja = vieja.to_string();
+    let nueva = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let mut de_la_vieja = nombres_de_roles(&app, &vieja).await;
+    let mut de_la_nueva = nombres_de_roles(&app, &nueva).await;
+    de_la_vieja.sort();
+    de_la_nueva.sort();
+    assert_eq!(de_la_nueva.len(), 5);
+    assert_eq!(de_la_vieja, de_la_nueva);
+    let sin_repetir: std::collections::HashSet<_> = de_la_vieja.iter().collect();
+    assert_eq!(sin_repetir.len(), 5);
 }
 
 #[tokio::test]
@@ -629,29 +642,6 @@ async fn una_empresa_no_ve_el_nombre_que_otra_le_puso_a_una_persona() {
 }
 
 // ---------- Spec 003: login con Keycloak y permisos ----------
-
-/// Un correo que no choca con otras pruebas que corren en paralelo.
-fn correo(nombre: &str) -> String {
-    format!(
-        "{nombre}.{}@renaser.pe",
-        &Uuid::new_v4().simple().to_string()[..8]
-    )
-}
-
-/// Agrega a la persona a la empresa con ese rol, como admin-plataforma; devuelve su id.
-async fn agregar(app: &Router, empresa: &str, correo: &str, nombre_rol: &str) -> String {
-    let cuerpo =
-        json!({"correo": correo, "nombre": "Persona", "rol_id": rol(app, empresa, nombre_rol).await});
-    let (s, m, _) = pedir(
-        app,
-        Method::POST,
-        &format!("/v1/empresas/{empresa}/usuarios"),
-        Some(cuerpo),
-    )
-    .await;
-    assert_eq!(s, StatusCode::CREATED);
-    m["usuario_id"].as_str().unwrap().into()
-}
 
 #[tokio::test]
 async fn login_sin_sesion_valida_es_401_y_salud_no_pide_token() {
@@ -1013,4 +1003,120 @@ async fn enlazar_la_misma_cuenta_50_veces_a_la_vez_siempre_devuelve_la_persona()
     while let Some(r) = a_la_vez.join_next().await {
         assert_eq!(r.unwrap(), Some(persona));
     }
+}
+
+#[tokio::test]
+async fn la_funcion_membresias_de_respeta_la_politica_y_no_deja_el_ajuste_puesto() {
+    let Some((app, pool)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let b = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let rosa = agregar(&app, &a, &correo("rosa"), "Administrador").await;
+    let juan = agregar(&app, &a, &correo("juan"), "Gerencia").await;
+    agregar(&app, &b, &correo("ana"), "Gerencia").await;
+    let consulta = "SELECT empresa_id FROM usuarios.membresias_de($1)";
+    // Cada persona recibe solo sus membresías, no las de las otras personas de la empresa.
+    for persona in [&rosa, &juan] {
+        let id = Uuid::parse_str(persona).unwrap();
+        let vistas: Vec<Uuid> = sqlx::query_scalar(consulta)
+            .bind(id)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(vistas, vec![Uuid::parse_str(&a).unwrap()]);
+    }
+    // Quien no existe no recibe nada.
+    let nadie: Vec<Uuid> = sqlx::query_scalar(consulta)
+        .bind(Uuid::new_v4())
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert!(nadie.is_empty());
+    // Una persona bloqueada no tiene membresías.
+    sqlx::query("UPDATE usuarios.usuarios SET estado = 'bloqueado' WHERE id = $1")
+        .bind(Uuid::parse_str(&juan).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let bloqueada: Vec<Uuid> = sqlx::query_scalar(consulta)
+        .bind(Uuid::parse_str(&juan).unwrap())
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert!(bloqueada.is_empty());
+    // El ajuste dura lo que la sentencia: en la MISMA conexión donde corrió la función, la siguiente consulta ya no ve
+    // membresías (ni app.usuario_id puesto).
+    let mut conexion = pool.acquire().await.unwrap();
+    let propias: Vec<Uuid> = sqlx::query_scalar(consulta)
+        .bind(Uuid::parse_str(&rosa).unwrap())
+        .fetch_all(&mut *conexion)
+        .await
+        .unwrap();
+    assert_eq!(propias.len(), 1);
+    let visibles: i64 = sqlx::query_scalar("SELECT count(*) FROM usuarios.membresias")
+        .fetch_one(&mut *conexion)
+        .await
+        .unwrap();
+    let ajuste: Option<String> =
+        sqlx::query_scalar("SELECT NULLIF(current_setting('app.usuario_id', true), '')")
+            .fetch_one(&mut *conexion)
+            .await
+            .unwrap();
+    assert_eq!((visibles, ajuste), (0, None));
+}
+
+#[tokio::test]
+async fn suspender_dos_veces_una_membresia_no_sube_la_version_en_la_base() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let juan = agregar(&app, &a, &correo("juan"), "Gerencia").await;
+    let ruta = format!("/v1/empresas/{a}/usuarios/{juan}/suspender");
+    let (_, una, _) = pedir(&app, Method::POST, &ruta, None).await;
+    let (_, dos, _) = pedir(&app, Method::POST, &ruta, None).await;
+    assert_eq!(
+        (una["estado"].as_str(), una["version"].as_i64()),
+        (Some("suspendida"), Some(2))
+    );
+    assert_eq!(
+        dos["version"].as_i64(),
+        Some(2),
+        "repetir no reescribe la versión"
+    );
+}
+
+#[tokio::test]
+async fn editar_sin_leer_antes_sigue_diciendo_por_que_no_se_edito() {
+    let Some((app, _)) = app().await else { return };
+    let id = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let ruta = format!("/v1/empresas/{id}");
+    let error = |e: &Value| e["error"]["codigo"].as_str().map(str::to_owned);
+    // Una empresa que no existe es 404, aunque la zona sea mala (la empresa se mira primero).
+    let inexistente = format!("/v1/empresas/{}", Uuid::new_v4());
+    let mala = json!({"version": 1, "zona_horaria": "Marte/Olimpo"});
+    let (s, e, _) = pedir(&app, Method::PATCH, &inexistente, Some(mala.clone())).await;
+    assert_eq!(
+        (s, error(&e).as_deref()),
+        (StatusCode::NOT_FOUND, Some("no_existe"))
+    );
+    let (s, _, _) = pedir(&app, Method::POST, &format!("{inexistente}/suspender"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // Zona que no existe: 422 con la versión buena y también con una vieja (la zona se dice antes que el conflicto).
+    for version in [1, 99] {
+        let cuerpo = json!({"version": version, "zona_horaria": "Marte/Olimpo"});
+        let (s, e, _) = pedir(&app, Method::PATCH, &ruta, Some(cuerpo)).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "versión {version}: {e}");
+    }
+    // Zona buena con versión vieja: conflicto. Sin zona y con versión vieja: también conflicto.
+    for cuerpo in [
+        json!({"version": 99, "zona_horaria": "America/Lima"}),
+        json!({"version": 99, "nombre": "Otro nombre"}),
+    ] {
+        let (s, e, _) = pedir(&app, Method::PATCH, &ruta, Some(cuerpo)).await;
+        assert_eq!(
+            (s, error(&e).as_deref()),
+            (StatusCode::CONFLICT, Some("conflicto_version"))
+        );
+    }
+    // Nada de lo anterior tocó la empresa: sigue en la versión 1.
+    let (_, e, _) = pedir(&app, Method::GET, &ruta, None).await;
+    assert_eq!(e["version"].as_i64(), Some(1));
 }
