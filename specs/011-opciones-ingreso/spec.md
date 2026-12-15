@@ -105,6 +105,17 @@ no es el de una persona del CRM.
   el cambio anotado en su cabecera. La spec 009 decidió no copiar ninguna; estos dos cambios no se pueden hacer con CSS.
   Al subir de versión de Keycloak hay que recopiarlas (ver «Pendientes»).
 
+## Límites conocidos (revisión de la 3.ª ronda, ninguno bloquea)
+- **Enlace con Google antes del OTP:** Keycloak guarda el enlace antes de la acción «configurar OTP». Si alguien con la
+  contraseña y un Google con ese correo abandona ese paso, la vez siguiente entra solo con Google. Es coherente con lo
+  decidido: quien entra con Google usa el segundo factor de Google.
+- **«Enviar correo de acciones» del administrador de Keycloak:** da una sesión sin pasar por los flujos. El CRM no la
+  usa; no usarla desde la consola para las cuentas con contraseña.
+- **Llaves de acceso (passkeys):** no están activadas ni registradas; si un día se activan, cuentan como segundo factor.
+  Fijar explícitamente su política en el realm queda para cuando el dueño decida sobre passkeys.
+- **Incidente I-001 del arnés en esta tarea:** la prueba «el OTP viejo ya no sirve» no podía fallar y pasó el
+  verificador; la encontró el revisor. Mejora: regla en AGENTS.md, toda prueba de seguridad se demuestra fallando.
+
 ## Pendientes del dueño
 - **Subtítulo de la pantalla de ingreso:** texto neutro puesto por el agente («Entra con Google o con tu correo de la
   empresa»); el exacto lo decide el dueño (`loginSubtitle` y `loginSubtitleSocial` en `messages_es.properties`).
