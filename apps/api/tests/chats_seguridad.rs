@@ -178,6 +178,17 @@ async fn una_empresa_no_ve_ni_escribe_las_filas_de_otra_directo_en_la_base() {
             .unwrap();
         assert_eq!(n, 0, "{tabla} sin empresa fijada");
         tx.rollback().await.unwrap();
+        // FORCE: ni el dueño de la tabla ve filas sin fijar una empresa.
+        let mut tx = plataforma::bd::transaccion(&a.dueno).await.unwrap();
+        let (n,): (i64,) = sqlx::query_as(sqlx::AssertSqlSafe(todas.clone()))
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(
+            n, 0,
+            "{tabla}: el dueño vio filas sin empresa fijada (falta FORCE)"
+        );
+        tx.rollback().await.unwrap();
         // Con la empresa A fijada, solo las suyas.
         let mut tx = transaccion_de(&a.pool, EmpresaId::desde(Uuid::parse_str(&a.empresa).unwrap()))
             .await

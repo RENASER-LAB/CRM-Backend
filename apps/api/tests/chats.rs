@@ -736,23 +736,27 @@ async fn buscar_por_nombre_o_por_digitos_del_telefono_y_el_sql_es_solo_texto() {
                 .collect::<Vec<_>>()
         }
     };
-    assert_eq!(buscar("rosa").await, [rosa.clone()]);
-    assert_eq!(buscar("ROS%C3%81").await, [rosa.clone()], "mayúsculas y tilde");
-    assert_eq!(buscar("p%C3%A9rez").await, [rosa.clone()]);
+    assert_eq!(buscar("rosa").await, std::slice::from_ref(&rosa));
+    assert_eq!(
+        buscar("ROS%C3%81").await,
+        std::slice::from_ref(&rosa),
+        "mayúsculas y tilde"
+    );
+    assert_eq!(buscar("p%C3%A9rez").await, std::slice::from_ref(&rosa));
     assert_eq!(
         buscar("ri%CC%81os").await,
         Vec::<String>::new(),
         "una tilde combinada no es lo mismo: es texto"
     );
-    assert_eq!(buscar("%C3%91andu").await, [otro.clone()]);
+    assert_eq!(buscar("%C3%91andu").await, std::slice::from_ref(&otro));
     assert_eq!(
         buscar("654").await,
-        [rosa.clone()],
+        std::slice::from_ref(&rosa),
         "dígitos: solo en el teléfono"
     );
-    assert_eq!(buscar("%2B51%209222").await, [otro.clone()]);
+    assert_eq!(buscar("%2B51%209222").await, std::slice::from_ref(&otro));
     // «222» solo está en el teléfono del otro.
-    assert_eq!(buscar("222").await, [otro.clone()]);
+    assert_eq!(buscar("222").await, std::slice::from_ref(&otro));
     for hostil in [
         "%25",
         "_",
