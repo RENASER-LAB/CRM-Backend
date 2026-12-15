@@ -96,6 +96,7 @@ pedir GET "/v1/empresas/$LOG/roles"
 ADM=$(jq -r '.[] | select(.nombre=="Administrador") | .id' <<<"$CUERPO")
 GER=$(jq -r '.[] | select(.nombre=="Gerencia") | .id' <<<"$CUERPO")
 pedir POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"rosa@renaser.pe\",\"nombre\":\"Rosa Quispe\",\"rol_id\":\"$ADM\"}"; esperar "agrega a su primer Administrador" 201
+ROSA_ID=$(jq -r .usuario_id <<<"$CUERPO")
 pedir POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"juan@renaser.pe\",\"nombre\":\"Juan Pérez\",\"rol_id\":\"$GER\"}"; esperar "y a alguien de Gerencia" 201
 pedir POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"sinverificar@renaser.pe\",\"nombre\":\"Sin Verificar\",\"rol_id\":\"$ADM\"}"; esperar "y a alguien sin correo verificado" 201
 sesion rosa ROSA; sesion juan JUAN; sesion sinverificar SINV
@@ -107,6 +108,26 @@ pedir_como "$ROSA" GET "/v1/empresas/$AJENA"; esperar "una empresa ajena es 404"
 pedir_como "$JUAN" GET "/v1/empresas/$LOG/usuarios"; esperar "Gerencia ve a las personas" 200 '.datos | length' 4
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
 esperar "Gerencia no agrega personas (403)" 403 .error.codigo sin_permiso
+echo "Auditoría"
+# Cada cambio de arriba dejó su fila en la tabla de su módulo, en la misma transacción. La ve admin-plataforma, con los dos
+# módulos juntos y por fecha; Gerencia no (403) y lo ajeno es 404. (El Administrador de la empresa la ve desde que la pieza
+# de permisos le da `auditoria:ver`; hasta entonces recibe 403 como cualquier miembro.)
+pedir GET "/v1/empresas/$LOG/auditoria?limite=100"
+esperar "admin-plataforma ve la auditoría de los dos módulos" 200 '[.datos[].entidad] | unique | join(",")' "empresa,membresia"
+esperar "la creación de la empresa y las 4 altas de personas quedaron anotadas" 200 '[.datos[] | .accion] | sort | join(",")' "agregar,agregar,agregar,agregar,crear"
+esperar "lo que hizo Rosa lleva su id de persona" 200 "[.datos[] | select(.usuario_id == \"$ROSA_ID\")] | length" 1
+esperar "todo cambio lleva el id del pedido para cruzarlo con las trazas" 200 '[.datos[] | select(.id_pedido == null)] | length' 0
+esperar "nada de datos personales en lo que cambió" 200 '[.datos[] | tostring | select(test("@renaser"))] | length' 0
+pedir GET "/v1/empresas/$LOG/auditoria?limite=2"; esperar "por páginas de 2 hay siguiente" 200 '.datos | length' 2
+SIGUIENTE=$(jq -r .siguiente <<<"$CUERPO")
+pedir GET "/v1/empresas/$LOG/auditoria?limite=2&despues=$SIGUIENTE"; esperar "la página siguiente sigue desde el cursor" 200 '.datos | length' 2
+pedir GET "/v1/empresas/$LOG/auditoria?despues=inventado"; esperar "un cursor inventado es 400" 400 .error.codigo pedido_mal_formado
+pedir_como "$JUAN" GET "/v1/empresas/$LOG/auditoria"; esperar "Gerencia no ve la auditoría (403)" 403 .error.codigo sin_permiso
+pedir_como "$JUAN" GET "/v1/empresas/$AJENA/auditoria"; esperar "la auditoría de una empresa ajena es 404" 404
+pedir_como "" GET "/v1/empresas/$LOG/auditoria"; esperar "sin token es 401" 401 .error.codigo no_autenticado
+pedir PATCH "/v1/empresas/$LOG" '{"version":1,"nombre":"Consultora Renaser SAC"}'; esperar "editar una empresa" 200
+pedir GET "/v1/empresas/$LOG/auditoria?limite=1"
+esperar "lo último queda primero, con lo que cambió" 200 '.datos[0] | "\(.accion) \(.cambios.antes.nombre) → \(.cambios.despues.nombre)"' "editar Consultora Renaser → Consultora Renaser SAC"
 pedir_como "$SINV" GET "/v1/empresas/$LOG"; esperar "sin correo verificado no se enlaza (404)" 404
 curl -s -o /dev/null -d client_id=crm-pruebas -d "refresh_token=$ROSA_REFRESCO" "$OIDC/logout"
 sleep 16
