@@ -228,6 +228,9 @@ name = "deranged"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
+dependencies = [
+ "serde_core",
+]
 
 [[package]]
 name = "digest"
@@ -277,7 +280,13 @@ dependencies = [
 name = "empresas-application"
 version = "0.1.0"
 dependencies = [
+ "empresas-api",
+ "empresas-domain",
  "kernel",
+ "thiserror",
+ "time",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -285,20 +294,35 @@ name = "empresas-domain"
 version = "0.1.0"
 dependencies = [
  "kernel",
+ "thiserror",
+ "time",
+ "uuid",
 ]
 
 [[package]]
 name = "empresas-inbound"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "empresas-application",
  "kernel",
+ "plataforma",
+ "serde",
+ "time",
+ "uuid",
 ]
 
 [[package]]
 name = "empresas-outbound"
 version = "0.1.0"
 dependencies = [
+ "empresas-application",
+ "empresas-domain",
  "kernel",
+ "plataforma",
+ "sqlx",
+ "time",
+ "uuid",
 ]
 
 [[package]]

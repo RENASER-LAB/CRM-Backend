@@ -1,0 +1,133 @@
+//! Almacén en memoria con el mismo contrato que el de PostgreSQL (LSP): slug y RUC únicos, versión que sube y
+//! conflicto si la versión no coincide. Solo para pruebas: si el candado se envenena, la prueba debe caerse.
+#![allow(clippy::unwrap_used)]
+
+use empresas_application::ports::outbound::{BuscarEmpresas, ErrorGuardar, GuardarEmpresa};
+use empresas_domain::{CambiosEmpresa, Empresa, EstadoEmpresa, NuevaEmpresa};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, Version};
+use std::sync::Mutex;
+use time::OffsetDateTime;
+
+#[derive(Default)]
+pub struct EnMemoria {
+    filas: Mutex<Vec<Empresa>>,
+    pub caido: bool,
+}
+
+impl EnMemoria {
+    pub fn caido() -> Self {
+        Self {
+            caido: true,
+            ..Self::default()
+        }
+    }
+
+    fn reemplazar(filas: &mut [Empresa], nueva: Empresa) -> Empresa {
+        if let Some(f) = filas.iter_mut().find(|f| f.id() == nueva.id()) {
+            *f = nueva.clone();
+        }
+        nueva
+    }
+}
+
+impl GuardarEmpresa for EnMemoria {
+    async fn crear(&self, n: &NuevaEmpresa) -> Result<Empresa, ErrorGuardar> {
+        if self.caido {
+            return Err(ErrorAlmacen::NoDisponible.into());
+        }
+        let mut filas = self.filas.lock().unwrap();
+        if filas.iter().any(|f| f.slug() == &n.slug) {
+            return Err(ErrorGuardar::SlugRepetido);
+        }
+        if n.ruc.is_some() && filas.iter().any(|f| f.ruc() == n.ruc.as_ref()) {
+            return Err(ErrorGuardar::RucRepetido);
+        }
+        let id = EmpresaId::desde(uuid::Uuid::from_u128(filas.len() as u128 + 1));
+        let e = Empresa::reconstruir(
+            id,
+            n.nombre.clone(),
+            n.slug.clone(),
+            n.ruc.clone(),
+            n.zona_horaria.clone(),
+            EstadoEmpresa::Activa,
+            Version(1),
+            OffsetDateTime::UNIX_EPOCH,
+        );
+        filas.push(e.clone());
+        Ok(e)
+    }
+
+    async fn editar(
+        &self,
+        id: EmpresaId,
+        c: &CambiosEmpresa,
+        version: Version,
+    ) -> Result<Empresa, ErrorGuardar> {
+        let mut filas = self.filas.lock().unwrap();
+        let a = filas
+            .iter()
+            .find(|f| f.id() == id)
+            .cloned()
+            .ok_or(ErrorGuardar::NoExiste)?;
+        if a.version() != version {
+            return Err(ErrorGuardar::ConflictoVersion);
+        }
+        let nueva = Empresa::reconstruir(
+            id,
+            c.nombre.clone().unwrap_or_else(|| a.nombre().clone()),
+            a.slug().clone(),
+            c.ruc.clone().unwrap_or_else(|| a.ruc().cloned()),
+            c.zona_horaria.clone().unwrap_or_else(|| a.zona_horaria().clone()),
+            a.estado(),
+            Version(version.0 + 1),
+            a.creado_en(),
+        );
+        Ok(Self::reemplazar(&mut filas, nueva))
+    }
+
+    async fn cambiar_estado(&self, id: EmpresaId, estado: EstadoEmpresa) -> Result<Empresa, ErrorGuardar> {
+        let mut filas = self.filas.lock().unwrap();
+        let a = filas
+            .iter()
+            .find(|f| f.id() == id)
+            .cloned()
+            .ok_or(ErrorGuardar::NoExiste)?;
+        let nueva = Empresa::reconstruir(
+            id,
+            a.nombre().clone(),
+            a.slug().clone(),
+            a.ruc().cloned(),
+            a.zona_horaria().clone(),
+            estado,
+            Version(a.version().0 + 1),
+            a.creado_en(),
+        );
+        Ok(Self::reemplazar(&mut filas, nueva))
+    }
+}
+
+impl BuscarEmpresas for EnMemoria {
+    async fn por_id(&self, id: EmpresaId) -> Result<Option<Empresa>, ErrorAlmacen> {
+        Ok(self.filas.lock().unwrap().iter().find(|f| f.id() == id).cloned())
+    }
+
+    async fn listar(
+        &self,
+        estado: Option<EstadoEmpresa>,
+        despues: Option<EmpresaId>,
+        limite: Limite,
+    ) -> Result<Vec<Empresa>, ErrorAlmacen> {
+        let mut v: Vec<Empresa> = self
+            .filas
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|f| estado.is_none_or(|e| f.estado() == e))
+            .filter(|f| despues.is_none_or(|d| f.id() > d))
+            .cloned()
+            .collect();
+        v.sort_by_key(Empresa::id);
+        v.truncate(usize::from(limite.valor()) + 1);
+        Ok(v)
+    }
+}

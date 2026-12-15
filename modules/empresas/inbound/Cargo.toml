@@ -7,6 +7,12 @@ publish.workspace = true
 
 [dependencies]
 kernel.workspace = true
+plataforma.workspace = true
+empresas-application.workspace = true
+axum.workspace = true
+serde.workspace = true
+time.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true
