@@ -17,8 +17,8 @@ use plataforma::bd::transaccion_de;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::collections::HashMap;
+use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 async fn app() -> Option<(Router, PgPool)> {
@@ -629,4 +629,1459 @@ async fn lo_ajeno_es_404_en_la_ficha_la_etapa_el_asesor_la_tarea_y_la_interaccio
     let (s, _) = leer(&app, &e.ana, &format!("{b}/oportunidades/{}", Uuid::new_v4())).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     let _ = pedir; // `pedir` (admin-plataforma) se usa en otras pruebas
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Etapa, asesor, tarea e interacciones.
+
+#[tokio::test]
+async fn mover_de_etapa_es_libre_exige_la_version_y_deja_historial_y_auditoria() {
+    // Aceptación: 018-A9, 018-A10 y 018-A11
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let id = id_de(&abrir(&app, &e.ana, &e, &telefono(1)).await);
+    let ruta = format!("{}/oportunidades/{id}/etapa", base(&e.empresa));
+    let (s, o) = mandar(
+        &app,
+        &e.ana,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 1, "etapa": "inscrito"}),
+    )
+    .await;
+    assert_eq!(
+        (s, o["etapa"].clone(), o["version"].clone()),
+        (StatusCode::OK, json!("inscrito"), json!(2)),
+        "{o}"
+    );
+    let (s, o) = mandar(
+        &app,
+        &e.ana,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 1, "etapa": "cliente"}),
+    )
+    .await;
+    assert_eq!(
+        (s, o["error"]["codigo"].clone()),
+        (StatusCode::CONFLICT, json!("conflicto_version"))
+    );
+    // Hacia atrás también.
+    let (s, o) = mandar(
+        &app,
+        &e.ana,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 2, "etapa": "nuevo"}),
+    )
+    .await;
+    assert_eq!(
+        (s, o["etapa"].clone(), o["version"].clone()),
+        (StatusCode::OK, json!("nuevo"), json!(3))
+    );
+    // Pedir la misma etapa no cambia nada: ni versión, ni historial, ni auditoría.
+    let antes = (
+        contar(&pool, &e.empresa, "seguimiento.oportunidad_etapas").await,
+        auditoria(&pool, &e.empresa).await.len(),
+    );
+    let (s, o) = mandar(
+        &app,
+        &e.ana,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 3, "etapa": "nuevo"}),
+    )
+    .await;
+    assert_eq!((s, o["version"].clone()), (StatusCode::OK, json!(3)));
+    assert_eq!(
+        antes,
+        (
+            contar(&pool, &e.empresa, "seguimiento.oportunidad_etapas").await,
+            auditoria(&pool, &e.empresa).await.len()
+        )
+    );
+    // Perdido pide motivo; al sacarla de perdido, el motivo se borra.
+    let (s, o) = mandar(
+        &app,
+        &e.ana,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 3, "etapa": "perdido"}),
+    )
+    .await;
+    assert_eq!(
+        (s, o["error"]["campo"].clone()),
+        (StatusCode::UNPROCESSABLE_ENTITY, json!("motivo_perdida"))
+    );
+    let (s, o) = mandar(
+        &app,
+        &e.ana,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 3, "etapa": "perdido", "motivo_perdida": "  No   le interesó "}),
+    )
+    .await;
+    assert_eq!(
+        (s, o["motivo_perdida"].clone(), o["version"].clone()),
+        (StatusCode::OK, json!("No le interesó"), json!(4)),
+        "{o}"
+    );
+    let (s, o) = mandar(
+        &app,
+        &e.ana,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 4, "etapa": "contactado"}),
+    )
+    .await;
+    assert_eq!((s, o["motivo_perdida"].clone()), (StatusCode::OK, Value::Null));
+    // Datos malos: nada cambia.
+    for (cuerpo, campo) in [
+        (json!({"version": 5, "etapa": "ganado"}), "etapa"),
+        (
+            json!({"version": 5, "etapa": "perdido", "motivo_perdida": "x".repeat(301)}),
+            "motivo_perdida",
+        ),
+        (
+            json!({"version": 5, "etapa": "nuevo", "motivo_perdida": "algo"}),
+            "motivo_perdida",
+        ),
+        (
+            json!({"version": 5, "etapa": "perdido", "motivo_perdida": "con\u{0}nulo"}),
+            "motivo_perdida",
+        ),
+    ] {
+        let (s, o) = mandar(&app, &e.ana, Method::PATCH, &ruta, cuerpo).await;
+        assert_eq!(
+            (s, o["error"]["campo"].clone()),
+            (StatusCode::UNPROCESSABLE_ENTITY, json!(campo)),
+            "{o}"
+        );
+    }
+    let (s, _) = mandar(&app, &e.ana, Method::PATCH, &ruta, json!({"etapa": "nuevo"})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "sin versión no se mueve");
+    // Historial: la etapa de nacimiento y cinco cambios (inscrito, nuevo, perdido, contactado) = 1 + 4.
+    assert_eq!(
+        contar(&pool, &e.empresa, "seguimiento.oportunidad_etapas").await,
+        5
+    );
+    let cambios = auditoria(&pool, &e.empresa)
+        .await
+        .into_iter()
+        .filter(|f| f.0 == "cambiar_etapa")
+        .count();
+    assert_eq!(cambios, 4);
+}
+
+#[tokio::test]
+async fn dos_movimientos_a_la_vez_con_la_misma_version_uno_gana_y_el_otro_es_conflicto() {
+    // Aceptación: 018-A9
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let id = id_de(&abrir(&app, &e.ana, &e, &telefono(1)).await);
+    let ruta = format!("{}/oportunidades/{id}/etapa", base(&e.empresa));
+    let (a, b) = tokio::join!(
+        mandar(
+            &app,
+            &e.ana,
+            Method::PATCH,
+            &ruta,
+            json!({"version": 1, "etapa": "contactado"})
+        ),
+        mandar(
+            &app,
+            &e.gerencia,
+            Method::PATCH,
+            &ruta,
+            json!({"version": 1, "etapa": "inscrito"})
+        ),
+    );
+    let mut estados = [a.0, b.0];
+    estados.sort();
+    assert_eq!(estados, [StatusCode::OK, StatusCode::CONFLICT], "{a:?} {b:?}");
+    // Solo el ganador dejó historial (la fila de nacimiento y la suya).
+    assert_eq!(
+        contar(&pool, &e.empresa, "seguimiento.oportunidad_etapas").await,
+        2
+    );
+    let (_, f) = leer(
+        &app,
+        &e.gerencia,
+        &format!("{}/oportunidades/{id}", base(&e.empresa)),
+    )
+    .await;
+    assert_eq!(f["version"], json!(2));
+}
+
+#[tokio::test]
+async fn cambiar_el_asesor_exige_version_pasa_las_tareas_pendientes_y_el_asesor_tiene_que_ser_de_la_empresa()
+{
+    // Aceptación: 018-A13
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let otra = equipo(&app).await;
+    let id = id_de(&abrir(&app, &e.ana, &e, &telefono(1)).await);
+    let ruta = format!("{}/oportunidades/{id}/asesor", base(&e.empresa));
+    let (s, o) = mandar(
+        &app,
+        &e.gerencia,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 1, "asesor_id": e.beto_id}),
+    )
+    .await;
+    assert_eq!(
+        (s, o["asesor_id"].clone(), o["version"].clone()),
+        (StatusCode::OK, json!(e.beto_id), json!(2)),
+        "{o}"
+    );
+    // Las tareas pendientes pasaron a Beto, y Ana ya no ve la oportunidad.
+    let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&e.empresa)))
+        .await
+        .unwrap();
+    let responsables: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT responsable_id FROM seguimiento.tareas WHERE oportunidad_id = $1",
+    )
+    .bind(uuid(&id))
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(responsables, vec![uuid(&e.beto_id)]);
+    let (s, _) = leer(&app, &e.ana, &format!("{}/oportunidades/{id}", base(&e.empresa))).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // Versión vieja: 409. Pedir el mismo asesor no cambia nada.
+    let (s, o) = mandar(
+        &app,
+        &e.gerencia,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 1, "asesor_id": e.ana_id}),
+    )
+    .await;
+    assert_eq!(
+        (s, o["error"]["codigo"].clone()),
+        (StatusCode::CONFLICT, json!("conflicto_version"))
+    );
+    let (s, o) = mandar(
+        &app,
+        &e.gerencia,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 2, "asesor_id": e.beto_id}),
+    )
+    .await;
+    assert_eq!((s, o["version"].clone()), (StatusCode::OK, json!(2)));
+    // Una persona de otra empresa no puede ser asesor, y la oportunidad no cambia.
+    let (s, o) = mandar(
+        &app,
+        &e.gerencia,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 2, "asesor_id": otra.ana_id}),
+    )
+    .await;
+    assert_eq!(
+        (s, o["error"]["campo"].clone()),
+        (StatusCode::UNPROCESSABLE_ENTITY, json!("asesor_id")),
+        "{o}"
+    );
+    // Dejarla sin asesor es explícito: faltar el campo es un error.
+    let (s, _) = mandar(&app, &e.gerencia, Method::PATCH, &ruta, json!({"version": 2})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, o) = mandar(
+        &app,
+        &e.gerencia,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 2, "asesor_id": null}),
+    )
+    .await;
+    assert_eq!(
+        (s, o["asesor_id"].clone(), o["version"].clone()),
+        (StatusCode::OK, Value::Null, json!(3))
+    );
+    let (_, f) = leer(
+        &app,
+        &e.gerencia,
+        &format!("{}/oportunidades/{id}", base(&e.empresa)),
+    )
+    .await;
+    assert_eq!(f["asesor_id"], Value::Null);
+    let cambios = auditoria(&pool, &e.empresa)
+        .await
+        .into_iter()
+        .filter(|f| f.0 == "cambiar_asesor")
+        .count();
+    assert_eq!(cambios, 2, "el mismo asesor y el rechazado no anotan nada");
+}
+
+#[tokio::test]
+async fn marcar_una_tarea_hecha_suma_un_intento_y_repetirlo_no_cambia_la_hora() {
+    // Aceptación: 018-A14
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let r = abrir(&app, &e.ana, &e, &telefono(1)).await;
+    let id = id_de(&r);
+    let t0 = r["tareas"][0]["id"].as_str().unwrap();
+    let t1 = r["tareas"][1]["id"].as_str().unwrap();
+    let ruta = |t: &str| format!("{}/tareas/{t}/hecha", base(&e.empresa));
+    let (s, h) = mandar(&app, &e.ana, Method::POST, &ruta(t0), json!({})).await;
+    assert_eq!(
+        (s, h["intentos"].clone(), h["oportunidad_id"].clone()),
+        (StatusCode::OK, json!(1), json!(id)),
+        "{h}"
+    );
+    let hora = h["tarea"]["hecha_en"].clone();
+    assert!(hora.is_string());
+    let (s, otra) = mandar(&app, &e.ana, Method::POST, &ruta(t1), json!({})).await;
+    assert_eq!((s, otra["intentos"].clone()), (StatusCode::OK, json!(2)));
+    let (s, repetida) = mandar(&app, &e.ana, Method::POST, &ruta(t0), json!({})).await;
+    assert_eq!(
+        (
+            s,
+            repetida["intentos"].clone(),
+            repetida["tarea"]["hecha_en"].clone()
+        ),
+        (StatusCode::OK, json!(2), hora)
+    );
+    let (_, f) = leer(&app, &e.ana, &format!("{}/oportunidades/{id}", base(&e.empresa))).await;
+    assert_eq!(f["intentos"], json!(2));
+    let estados: Vec<_> = f["cadencia"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["estado"].as_str().unwrap())
+        .collect();
+    assert_eq!(estados, vec!["hecho", "hecho", "pendiente", "pendiente"]);
+    let (s, _) = mandar(
+        &app,
+        &e.ana,
+        Method::POST,
+        &ruta(&Uuid::new_v4().to_string()),
+        json!({}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let hechas = auditoria(&pool, &e.empresa)
+        .await
+        .into_iter()
+        .filter(|f| f.0 == "hacer_tarea")
+        .count();
+    assert_eq!(hechas, 2, "repetir no anota nada");
+}
+
+#[tokio::test]
+async fn la_primera_interaccion_de_una_persona_marca_atendido_en_y_las_siguientes_no_lo_cambian() {
+    // Aceptación: 018-A15 y 018-A8
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let id = id_de(&abrir(&app, &e.ana, &e, &telefono(1)).await);
+    let ruta = format!("{}/interacciones", base(&e.empresa));
+    let ficha = format!("{}/oportunidades/{id}", base(&e.empresa));
+    let (s, i) = mandar(
+        &app,
+        &e.ana,
+        Method::POST,
+        &ruta,
+        json!({"oportunidad_id": id, "tipo": "llamada", "texto": "  Contestó y pidió fechas "}),
+    )
+    .await;
+    assert_eq!(
+        (s, i["marco_atencion"].clone(), i["texto"].clone()),
+        (StatusCode::CREATED, json!(true), json!("Contestó y pidió fechas")),
+        "{i}"
+    );
+    let (_, f1) = leer(&app, &e.ana, &ficha).await;
+    assert!(f1["atendido_en"].is_string());
+    let (s, i) = mandar(
+        &app,
+        &e.ana,
+        Method::POST,
+        &ruta,
+        json!({"oportunidad_id": id, "tipo": "nota", "texto": "Quedó en confirmar"}),
+    )
+    .await;
+    assert_eq!(
+        (s, i["marco_atencion"].clone()),
+        (StatusCode::CREATED, json!(false))
+    );
+    let (_, f2) = leer(&app, &e.ana, &ficha).await;
+    assert_eq!(f2["atendido_en"], f1["atendido_en"]);
+    // La línea de tiempo trae las dos interacciones y el cambio de etapa de nacimiento, de lo más nuevo a lo más viejo.
+    let linea = f2["linea_de_tiempo"].as_array().unwrap();
+    let clases: Vec<_> = linea
+        .iter()
+        .map(|x| {
+            (
+                x["clase"].as_str().unwrap(),
+                x["tipo"].clone(),
+                x["etapa"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        clases,
+        vec![
+            ("interaccion", json!("nota"), Value::Null),
+            ("interaccion", json!("llamada"), Value::Null),
+            ("etapa", Value::Null, json!("nuevo"))
+        ]
+    );
+    assert_eq!(linea[0]["autor_tipo"], json!("equipo"));
+    assert_eq!(linea[0]["autor_id"], json!(e.ana_id));
+    // Una persona no marca atención sobre la oportunidad de otra, y los datos malos no dejan nada.
+    let cuenta = contar(&pool, &e.empresa, "seguimiento.interacciones").await;
+    for cuerpo in [
+        json!({"oportunidad_id": id, "tipo": "sms", "texto": "hola"}),
+        json!({"oportunidad_id": id, "tipo": "nota", "texto": ""}),
+        json!({"oportunidad_id": id, "tipo": "nota", "texto": "a".repeat(2001)}),
+        json!({"oportunidad_id": id, "tipo": "nota", "texto": "hola\u{0}"}),
+    ] {
+        let (s, v) = mandar(&app, &e.ana, Method::POST, &ruta, cuerpo).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    }
+    let (s, _) = mandar(
+        &app,
+        &e.ana,
+        Method::POST,
+        &ruta,
+        json!({"oportunidad_id": Uuid::new_v4(), "tipo": "nota", "texto": "hola"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    assert_eq!(
+        contar(&pool, &e.empresa, "seguimiento.interacciones").await,
+        cuenta
+    );
+    // Auditoría: registrar ×2 y atender ×1, sin el texto.
+    let filas = auditoria(&pool, &e.empresa).await;
+    let acciones: Vec<_> = filas.iter().map(|f| f.0.as_str()).collect();
+    assert_eq!(acciones.iter().filter(|a| **a == "registrar").count(), 2);
+    assert_eq!(acciones.iter().filter(|a| **a == "atender").count(), 1);
+    assert!(
+        filas
+            .iter()
+            .all(|f| !f.6.clone().unwrap_or_default().contains("Contestó")),
+        "el texto no se audita"
+    );
+}
+
+#[tokio::test]
+async fn dos_primeras_interacciones_a_la_vez_marcan_la_atencion_una_sola_vez() {
+    // Aceptación: 018-A15
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let id = id_de(&abrir(&app, &e.ana, &e, &telefono(1)).await);
+    let ruta = format!("{}/interacciones", base(&e.empresa));
+    let cuerpo = |t: &str| json!({"oportunidad_id": id, "tipo": "nota", "texto": t});
+    let (a, b, c) = tokio::join!(
+        mandar(&app, &e.ana, Method::POST, &ruta, cuerpo("uno")),
+        mandar(&app, &e.gerencia, Method::POST, &ruta, cuerpo("dos")),
+        mandar(&app, &e.coordinacion, Method::POST, &ruta, cuerpo("tres")),
+    );
+    let marcas = [&a, &b, &c]
+        .iter()
+        .filter(|r| r.1["marco_atencion"] == json!(true))
+        .count();
+    assert!(
+        [&a, &b, &c].iter().all(|r| r.0 == StatusCode::CREATED),
+        "{a:?} {b:?} {c:?}"
+    );
+    assert_eq!(marcas, 1, "una sola marcó");
+    let atender = auditoria(&pool, &e.empresa)
+        .await
+        .into_iter()
+        .filter(|f| f.0 == "atender")
+        .count();
+    assert_eq!(atender, 1);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Indicadores.
+
+#[tokio::test]
+async fn el_resumen_tareas_de_hoy_y_rendimiento_dan_los_numeros_del_frontend() {
+    // Aceptación: 018-A17
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let mut o = Vec::new();
+    for n in 0..4 {
+        o.push(id_de(&abrir(&app, &e.ana, &e, &telefono(n)).await));
+    }
+    let emp = &e.empresa;
+    // o0: atendida a los 6 minutos, inscrita, con su tarea más tarde hoy.
+    mutar(&pool, emp, ATENDER, &o[0], Some(6)).await;
+    mutar(&pool, emp, COMO_INSCRITA, &o[0], None).await;
+    mutar(&pool, emp, TAREAS_AL_FINAL_DE_HOY, &o[0], None).await;
+    // o1: atendida a los 10 minutos, con su tarea vencida.
+    mutar(&pool, emp, ATENDER, &o[1], Some(10)).await;
+    mutar(&pool, emp, TAREAS_EN, &o[1], Some(-30)).await;
+    // o2: sin atender.
+    // o3: ingresó hace 10 días, atendida a los 2 minutos, inscrita, con su tarea vencida.
+    mutar(&pool, emp, ENVEJECER, &o[3], Some(10 * 24 * 60)).await;
+    mutar(&pool, emp, ATENDER, &o[3], Some(2)).await;
+    mutar(&pool, emp, COMO_INSCRITA, &o[3], None).await;
+    mutar(&pool, emp, TAREAS_EN, &o[3], Some(-60)).await;
+    let (s, r) = leer(&app, &e.ana, &format!("{}/resumen", base(emp))).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        r,
+        json!({"sin_atender": 1, "vencidas": 2, "inscritos_semana": 1, "minutos_primera_respuesta": 6, "porcentaje_contactados": 75}),
+        "(6 + 10 + 2) / 3 = 6 minutos; 3 de 4 contactadas = 75 %"
+    );
+    let (_, rend) = leer(&app, &e.gerencia, &format!("{}/rendimiento", base(emp))).await;
+    assert_eq!(
+        rend,
+        json!([{"asesor_id": e.ana_id, "asignados": 4, "contactados": 3, "inscritos": 2, "vencidas": 2}])
+    );
+    let (_, hoy) = leer(&app, &e.ana, &format!("{}/tareas-hoy", base(emp))).await;
+    let por_oportunidad: HashMap<_, _> = hoy
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| (t["oportunidad_id"].as_str().unwrap().to_owned(), t))
+        .collect();
+    assert_eq!(
+        por_oportunidad.len(),
+        3,
+        "o0 (hoy), o1 y o3 (vencidas); la sin atender no"
+    );
+    assert_eq!(por_oportunidad[&o[0]]["vencida"], json!(false));
+    assert_eq!(
+        (
+            por_oportunidad[&o[1]]["vencida"].clone(),
+            por_oportunidad[&o[3]]["vencida"].clone()
+        ),
+        (json!(true), json!(true))
+    );
+    // Por hora de vencimiento: primero la vencida hace una hora (o3), luego hace media (o1), al final la de hoy (o0).
+    let orden: Vec<_> = hoy
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["oportunidad_id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(orden, vec![o[3].clone(), o[1].clone(), o[0].clone()]);
+    // Una empresa sin oportunidades: todo en cero, sin dividir por cero.
+    let vacia = equipo(&app).await;
+    let (_, r) = leer(
+        &app,
+        &vacia.gerencia,
+        &format!("{}/resumen", base(&vacia.empresa)),
+    )
+    .await;
+    assert_eq!(
+        r,
+        json!({"sin_atender": 0, "vencidas": 0, "inscritos_semana": 0, "minutos_primera_respuesta": 0, "porcentaje_contactados": 0})
+    );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Acceso: 401, 403, 404 y empresa suspendida.
+
+/// Las once rutas con un cuerpo válido (los ids de la oportunidad y la tarea de `abrir`).
+fn todas_las_rutas(
+    empresa: &str,
+    oportunidad: &str,
+    tarea: &str,
+) -> Vec<(Method, String, Option<Value>, bool)> {
+    let b = base(empresa);
+    vec![
+        (Method::GET, format!("{b}/leads"), None, false),
+        (Method::GET, format!("{b}/kanban"), None, false),
+        (
+            Method::GET,
+            format!("{b}/oportunidades/{oportunidad}"),
+            None,
+            false,
+        ),
+        (Method::GET, format!("{b}/tareas-hoy"), None, false),
+        (Method::GET, format!("{b}/resumen"), None, false),
+        (Method::GET, format!("{b}/rendimiento"), None, false),
+        (
+            Method::POST,
+            format!("{b}/oportunidades"),
+            Some(json!({"telefono": "+51911000000", "marca_id": Uuid::new_v4()})),
+            true,
+        ),
+        (
+            Method::PATCH,
+            format!("{b}/oportunidades/{oportunidad}/etapa"),
+            Some(json!({"version": 1, "etapa": "contactado"})),
+            true,
+        ),
+        (
+            Method::PATCH,
+            format!("{b}/oportunidades/{oportunidad}/asesor"),
+            Some(json!({"version": 1, "asesor_id": null})),
+            true,
+        ),
+        (
+            Method::POST,
+            format!("{b}/tareas/{tarea}/hecha"),
+            Some(json!({})),
+            true,
+        ),
+        (
+            Method::POST,
+            format!("{b}/interacciones"),
+            Some(json!({"oportunidad_id": oportunidad, "tipo": "nota", "texto": "hola"})),
+            true,
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn sin_token_es_401_y_sin_el_permiso_es_403_en_las_once_rutas() {
+    // Aceptación: 018-A18
+    let Some((app, _)) = app().await else { return };
+    let e = equipo(&app).await;
+    let r = abrir(&app, &e.ana, &e, &telefono(1)).await;
+    let (id, tarea) = (id_de(&r), r["tareas"][0]["id"].as_str().unwrap().to_owned());
+    for (metodo, ruta, cuerpo, _) in todas_las_rutas(&e.empresa, &id, &tarea) {
+        let (s, v, _) = pedir_como(&app, None, metodo.clone(), &ruta, cuerpo.clone()).await;
+        assert_eq!(
+            (s, v["error"]["codigo"].clone()),
+            (StatusCode::UNAUTHORIZED, json!("no_autenticado")),
+            "{metodo} {ruta}"
+        );
+        let (s, _, _) = pedir_como(&app, Some("falso"), metodo.clone(), &ruta, cuerpo).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED, "{metodo} {ruta}");
+    }
+    // Gerencia pierde `seguimiento:manejar` (el Administrador se lo quita): lee, pero no cambia nada, desde el siguiente pedido.
+    let (_, roles) = leer(&app, &e.admin, &format!("/v1/empresas/{}/roles", e.empresa)).await;
+    let gerencia = roles
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["nombre"] == "Gerencia")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let ruta_permisos = format!("/v1/empresas/{}/roles/{gerencia}/permisos", e.empresa);
+    let (_, p) = leer(&app, &e.admin, &ruta_permisos).await;
+    let sin_manejar: Vec<_> = p["permisos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| **c != json!("seguimiento:manejar"))
+        .cloned()
+        .collect();
+    assert!(sin_manejar.len() < p["permisos"].as_array().unwrap().len());
+    let (s, _) = mandar(
+        &app,
+        &e.admin,
+        Method::PUT,
+        &ruta_permisos,
+        json!({"version": p["version"], "permisos": sin_manejar}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    for (metodo, ruta, cuerpo, escribe) in todas_las_rutas(&e.empresa, &id, &tarea) {
+        let (s, v, _) = pedir_como(&app, Some(&e.gerencia), metodo.clone(), &ruta, cuerpo).await;
+        if escribe {
+            assert_eq!(
+                (s, v["error"]["codigo"].clone()),
+                (StatusCode::FORBIDDEN, json!("sin_permiso")),
+                "{metodo} {ruta}"
+            );
+        } else {
+            assert_eq!(s, StatusCode::OK, "{metodo} {ruta}: {v}");
+        }
+    }
+    // Sin `seguimiento:ver` tampoco se lee (el Administrador le quita ver y ver_todo a Marketing).
+    let marketing = roles
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["nombre"] == "Marketing")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let ruta_m = format!("/v1/empresas/{}/roles/{marketing}/permisos", e.empresa);
+    let (_, p) = leer(&app, &e.admin, &ruta_m).await;
+    let sin_ver: Vec<_> = p["permisos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| !c.as_str().unwrap().starts_with("seguimiento:ver"))
+        .cloned()
+        .collect();
+    let (s, _) = mandar(
+        &app,
+        &e.admin,
+        Method::PUT,
+        &ruta_m,
+        json!({"version": p["version"], "permisos": sin_ver}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, v) = leer(&app, &e.marketing, &format!("{}/leads", base(&e.empresa))).await;
+    assert_eq!(
+        (s, v["error"]["codigo"].clone()),
+        (StatusCode::FORBIDDEN, json!("sin_permiso"))
+    );
+}
+
+#[tokio::test]
+async fn una_empresa_o_una_oportunidad_ajena_es_404_y_la_suspendida_no_admite_cambios() {
+    // Aceptación: 018-A7 y 018-A19
+    let Some((app, _)) = app().await else { return };
+    let e = equipo(&app).await;
+    let otra = equipo(&app).await;
+    let r = abrir(&app, &e.ana, &e, &telefono(1)).await;
+    let (id, tarea) = (id_de(&r), r["tareas"][0]["id"].as_str().unwrap().to_owned());
+    // Ana, de la empresa B, pide lo de la empresa A: la empresa no existe para ella.
+    for (metodo, ruta, cuerpo, _) in todas_las_rutas(&e.empresa, &id, &tarea) {
+        let (s, _, _) = pedir_como(&app, Some(&otra.ana), metodo.clone(), &ruta, cuerpo).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{metodo} {ruta}");
+    }
+    // Gerencia de B con la oportunidad de A por la ruta de B: 404.
+    let (s, _) = leer(
+        &app,
+        &otra.gerencia,
+        &format!("{}/oportunidades/{id}", base(&otra.empresa)),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // La empresa suspendida: admin-plataforma la lee y no la cambia; quien trabaja en ella no la ve.
+    let (s, _, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{}/suspender", e.empresa),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    for (metodo, ruta, cuerpo, escribe) in todas_las_rutas(&e.empresa, &id, &tarea) {
+        let (s, v, _) = pedir(&app, metodo.clone(), &ruta, cuerpo.clone()).await;
+        if escribe {
+            assert_eq!(
+                (s, v["error"]["codigo"].clone()),
+                (StatusCode::CONFLICT, json!("empresa_suspendida")),
+                "{metodo} {ruta}"
+            );
+        } else {
+            assert_eq!(s, StatusCode::OK, "{metodo} {ruta}: {v}");
+        }
+        let (s, _, _) = pedir_como(&app, Some(&e.gerencia), metodo.clone(), &ruta, cuerpo).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{metodo} {ruta}");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Entradas hostiles.
+
+#[tokio::test]
+async fn el_texto_hostil_se_guarda_como_texto_o_se_rechaza_sin_tocar_otras_tablas() {
+    // Aceptación: 018-A25
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let id = id_de(&abrir(&app, &e.ana, &e, &telefono(1)).await);
+    let ruta = format!("{}/interacciones", base(&e.empresa));
+    let guardables = [
+        "'; DROP TABLE seguimiento.oportunidades; --",
+        "100 % _seguro_",
+        "ñandú 🙂 日本語 \" \\ ' \n con salto",
+        "<script>alert(1)</script>",
+    ];
+    for t in guardables {
+        let (s, v) = mandar(
+            &app,
+            &e.ana,
+            Method::POST,
+            &ruta,
+            json!({"oportunidad_id": id, "tipo": "nota", "texto": t}),
+        )
+        .await;
+        assert_eq!(
+            (s, v["texto"].clone()),
+            (StatusCode::CREATED, json!(t.trim())),
+            "{t:?}"
+        );
+    }
+    let (_, f) = leer(&app, &e.ana, &format!("{}/oportunidades/{id}", base(&e.empresa))).await;
+    let textos: Vec<_> = f["linea_de_tiempo"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|x| x["texto"].as_str())
+        .collect();
+    assert!(guardables.iter().all(|t| textos.contains(&t.trim())));
+    // Rechazados: nulo, controles, larguísimo (422 por el tope del dominio; el cuerpo de 100 000 caracteres, 413 por el del pedido).
+    for t in ["\u{0}", "a\u{7}b", &"x".repeat(3000)] {
+        let (s, _) = mandar(
+            &app,
+            &e.ana,
+            Method::POST,
+            &ruta,
+            json!({"oportunidad_id": id, "tipo": "nota", "texto": t}),
+        )
+        .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let (s, _) = mandar(
+        &app,
+        &e.ana,
+        Method::POST,
+        &ruta,
+        json!({"oportunidad_id": id, "tipo": "nota", "texto": "x".repeat(100_000)}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::PAYLOAD_TOO_LARGE);
+    // Teléfonos, orígenes, ids y filtros hostiles.
+    let crear = format!("{}/oportunidades", base(&e.empresa));
+    for tel in [
+        "'; DROP TABLE x; --",
+        "+51'; --",
+        "\u{0}",
+        &format!("+{}", "9".repeat(5000)),
+    ] {
+        let (s, v) = mandar(
+            &app,
+            &e.ana,
+            Method::POST,
+            &crear,
+            json!({"telefono": tel, "marca_id": e.marca}),
+        )
+        .await;
+        assert_eq!(
+            (s, v["error"]["campo"].clone()),
+            (StatusCode::UNPROCESSABLE_ENTITY, json!("telefono")),
+            "{tel:.20}"
+        );
+    }
+    let (s, _) = mandar(
+        &app,
+        &e.ana,
+        Method::POST,
+        &crear,
+        json!({"telefono": telefono(9), "marca_id": e.marca, "origen": "x'; --"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    for q in [
+        "estado=%27%3B+DROP+TABLE+x%3B--",
+        "marca_id=%27",
+        "limite=999999999999",
+    ] {
+        let (s, _) = leer(&app, &e.ana, &format!("{}/leads?{q}", base(&e.empresa))).await;
+        assert!(s.is_client_error(), "{q}: {s}");
+    }
+    let (s, _) = leer(
+        &app,
+        &e.ana,
+        &format!("{}/oportunidades/no-es-un-id", base(&e.empresa)),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    // Todo sigue en su lugar: la oportunidad y sus tablas.
+    assert_eq!(contar(&pool, &e.empresa, "seguimiento.oportunidades").await, 1);
+    assert_eq!(contar(&pool, &e.empresa, "seguimiento.interacciones").await, 4);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Seguridad por fila, privilegios y restricciones directo en la base.
+
+const TABLAS: [&str; 7] = [
+    "seguimiento.leads",
+    "seguimiento.lead_respuestas",
+    "seguimiento.oportunidades",
+    "seguimiento.oportunidad_etapas",
+    "seguimiento.tareas",
+    "seguimiento.interacciones",
+    "seguimiento.auditoria",
+];
+
+/// Una empresa con una oportunidad de Ana: devuelve el equipo y los ids de su oportunidad, su contacto y su tarea.
+async fn con_una_oportunidad(app: &Router) -> (Equipo, String, String, String) {
+    let e = equipo(app).await;
+    let r = abrir(app, &e.ana, &e, &telefono(1)).await;
+    let (id, contacto, tarea) = (
+        id_de(&r),
+        r["contacto"]["id"].as_str().unwrap().to_owned(),
+        r["tareas"][0]["id"].as_str().unwrap().to_owned(),
+    );
+    (e, id, contacto, tarea)
+}
+
+#[tokio::test]
+async fn la_seguridad_por_fila_solo_deja_ver_y_escribir_la_empresa_fijada() {
+    // Aceptación: 018-A20 y 018-R14
+    let Some((app, pool)) = app().await else { return };
+    let (a, _, _, _) = con_una_oportunidad(&app).await;
+    let (b, id_b, contacto_b, _) = con_una_oportunidad(&app).await;
+    // Sin empresa fijada, cero filas en las siete tablas.
+    for tabla in TABLAS {
+        let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {tabla}")))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 0, "{tabla} sin empresa fijada");
+    }
+    // Con la empresa A fijada, solo lo suyo.
+    assert_eq!(contar(&pool, &a.empresa, "seguimiento.oportunidades").await, 1);
+    assert_eq!(contar(&pool, &a.empresa, "seguimiento.tareas").await, 4);
+    let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&a.empresa)))
+        .await
+        .unwrap();
+    let de_b: i64 = sqlx::query_scalar("SELECT count(*) FROM seguimiento.oportunidades WHERE id = $1")
+        .bind(uuid(&id_b))
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(de_b, 0, "la oportunidad de B no se ve desde A");
+    // Cambiar lo de B desde A no toca nada.
+    let tocadas = sqlx::query("UPDATE seguimiento.oportunidades SET etapa = 'cliente' WHERE id = $1")
+        .bind(uuid(&id_b))
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .rows_affected();
+    assert_eq!(tocadas, 0);
+    tx.rollback().await.unwrap();
+    // Escribir una fila de B con la empresa A fijada lo rechaza PostgreSQL (42501) en cada tabla que se puede escribir.
+    let escrituras: [(&str, &'static str); 5] = [
+        (
+            "oportunidades",
+            "INSERT INTO seguimiento.oportunidades (empresa_id, contacto_id, marca_id) VALUES ($1, $2, $3)",
+        ),
+        (
+            "leads",
+            "INSERT INTO seguimiento.leads (empresa_id, contacto_id, origen) SELECT $1, $2, 'landing'",
+        ),
+        (
+            "etapas",
+            "INSERT INTO seguimiento.oportunidad_etapas (empresa_id, oportunidad_id, etapa) SELECT $1, $3, 'nuevo'",
+        ),
+        (
+            "tareas",
+            "INSERT INTO seguimiento.tareas (empresa_id, oportunidad_id, canal, texto, vence_en) SELECT $1, $3, 'llamada', 'x', now()",
+        ),
+        (
+            "interacciones",
+            "INSERT INTO seguimiento.interacciones (empresa_id, contacto_id, oportunidad_id, tipo, texto) SELECT $1, $2, $3, 'nota', 'x'",
+        ),
+    ];
+    for (nombre, sql) in escrituras {
+        let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&a.empresa)))
+            .await
+            .unwrap();
+        let r = sqlx::query(sql)
+            .bind(uuid(&b.empresa))
+            .bind(uuid(&contacto_b))
+            .bind(uuid(&id_b))
+            .execute(&mut *tx)
+            .await;
+        assert_eq!(codigo(r), Some("42501".into()), "{nombre}");
+    }
+    let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&a.empresa)))
+        .await
+        .unwrap();
+    let r = sqlx::query(
+        "INSERT INTO seguimiento.auditoria (empresa_id, actor_tipo, accion, entidad, resultado) VALUES ($1, 'sistema', 'x', 'y', 'hecho')",
+    )
+    .bind(uuid(&b.empresa))
+    .execute(&mut *tx)
+    .await;
+    assert_eq!(codigo(r), Some("42501".into()), "auditoria");
+}
+
+#[tokio::test]
+async fn crm_app_no_borra_nada_y_solo_actualiza_oportunidades_y_tareas() {
+    // Aceptación: 018-A20 y 018-R1
+    let Some((app, pool)) = app().await else { return };
+    let (e, id, _, _) = con_una_oportunidad(&app).await;
+    let fijada = EmpresaId::desde(uuid(&e.empresa));
+    for tabla in TABLAS {
+        let mut tx = transaccion_de(&pool, fijada).await.unwrap();
+        let r = sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {tabla}")))
+            .execute(&mut *tx)
+            .await;
+        assert_eq!(codigo(r), Some("42501".into()), "DELETE en {tabla}");
+        let mut tx = transaccion_de(&pool, fijada).await.unwrap();
+        let r = sqlx::query(sqlx::AssertSqlSafe(format!("TRUNCATE {tabla}")))
+            .execute(&mut *tx)
+            .await;
+        assert_eq!(codigo(r), Some("42501".into()), "TRUNCATE en {tabla}");
+    }
+    // El historial, las interacciones, los leads, sus respuestas y la auditoría no se corrigen.
+    for (tabla, columna) in [
+        ("seguimiento.oportunidad_etapas", "etapa"),
+        ("seguimiento.interacciones", "texto"),
+        ("seguimiento.leads", "origen"),
+        ("seguimiento.lead_respuestas", "respuesta"),
+        ("seguimiento.auditoria", "accion"),
+    ] {
+        let mut tx = transaccion_de(&pool, fijada).await.unwrap();
+        let r = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE {tabla} SET {columna} = {columna}"
+        )))
+        .execute(&mut *tx)
+        .await;
+        assert_eq!(codigo(r), Some("42501".into()), "UPDATE en {tabla}");
+    }
+    // Lo que sí cambia: las oportunidades y las tareas.
+    mutar(&pool, &e.empresa, COMO_INSCRITA, &id, None).await;
+    mutar(&pool, &e.empresa, TAREAS_EN, &id, Some(5)).await;
+    // La app no es superusuario ni se salta la seguridad por fila.
+    let (super_, salta): (bool, bool) =
+        sqlx::query_as("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!((super_, salta), (false, false));
+}
+
+#[tokio::test]
+async fn las_claves_foraneas_y_las_restricciones_de_la_base_protegen_lo_que_la_app_no_revisa() {
+    // Aceptación: 018-A20 y 018-R14
+    let Some((app, pool)) = app().await else { return };
+    let (a, id_a, contacto_a, _) = con_una_oportunidad(&app).await;
+    let (b, _, contacto_b, _) = con_una_oportunidad(&app).await;
+    let fijada = EmpresaId::desde(uuid(&a.empresa));
+    // Una sentencia dentro de su propia transacción de A; devuelve el código de error.
+    async fn intentar(
+        pool: &PgPool,
+        empresa: EmpresaId,
+        sql: &'static str,
+        binds: &[Uuid],
+    ) -> Option<String> {
+        let mut tx = transaccion_de(pool, empresa).await.unwrap();
+        let mut q = sqlx::query(sql);
+        for b in binds {
+            q = q.bind(*b);
+        }
+        codigo(q.execute(&mut *tx).await)
+    }
+    let (ea, id, ca, cb, aa, ab) = (
+        uuid(&a.empresa),
+        uuid(&id_a),
+        uuid(&contacto_a),
+        uuid(&contacto_b),
+        uuid(&a.ana_id),
+        uuid(&b.ana_id),
+    );
+    // Mezclar empresas: el contacto de B en una oportunidad de A, el asesor de B y una interacción con otro contacto.
+    let casos: [(&str, &'static str, Vec<Uuid>, &str); 10] = [
+        (
+            "contacto de otra empresa en una oportunidad",
+            "INSERT INTO seguimiento.oportunidades (empresa_id, contacto_id, marca_id) VALUES ($1, $2, gen_random_uuid())",
+            vec![ea, cb],
+            "23503",
+        ),
+        (
+            "asesor de otra empresa",
+            "UPDATE seguimiento.oportunidades SET asesor_id = $2 WHERE id = $1",
+            vec![id, ab],
+            "23503",
+        ),
+        (
+            "responsable de otra empresa",
+            "UPDATE seguimiento.tareas SET responsable_id = $2 WHERE oportunidad_id = $1",
+            vec![id, ab],
+            "23503",
+        ),
+        (
+            "interacción con el contacto de otra oportunidad",
+            "INSERT INTO seguimiento.interacciones (empresa_id, contacto_id, oportunidad_id, tipo, texto) VALUES ($1, $3, $2, 'nota', 'x')",
+            vec![ea, id, cb],
+            "23503",
+        ),
+        (
+            "perdido sin motivo",
+            "UPDATE seguimiento.oportunidades SET etapa = 'perdido' WHERE id = $1",
+            vec![id],
+            "23514",
+        ),
+        (
+            "motivo en una etapa que no es perdido",
+            "UPDATE seguimiento.oportunidades SET motivo_perdida = 'caro' WHERE id = $1",
+            vec![id],
+            "23514",
+        ),
+        (
+            "una etapa que no existe",
+            "UPDATE seguimiento.oportunidades SET etapa = 'ganado' WHERE id = $1",
+            vec![id],
+            "23514",
+        ),
+        (
+            "un paso de cadencia que no existe",
+            "INSERT INTO seguimiento.tareas (empresa_id, oportunidad_id, canal, paso_cadencia, texto, vence_en) VALUES ($1, $2, 'llamada', 5, 'x', now())",
+            vec![ea, id],
+            "23514",
+        ),
+        (
+            "el mismo paso de cadencia dos veces",
+            "INSERT INTO seguimiento.tareas (empresa_id, oportunidad_id, canal, paso_cadencia, texto, vence_en) VALUES ($1, $2, 'llamada', 0, 'x', now())",
+            vec![ea, id],
+            "23505",
+        ),
+        (
+            "una interacción del bot con persona",
+            "INSERT INTO seguimiento.interacciones (empresa_id, contacto_id, oportunidad_id, autor_tipo, autor_id, tipo, texto)
+             VALUES ($1, $3, $2, 'bot', $4, 'nota', 'x')",
+            vec![ea, id, ca, aa],
+            "23514",
+        ),
+    ];
+    for (nombre, sql, binds, esperado) in casos {
+        assert_eq!(
+            intentar(&pool, fijada, sql, &binds).await,
+            Some(esperado.into()),
+            "{nombre}"
+        );
+    }
+    assert_eq!(
+        intentar(
+            &pool,
+            fijada,
+            "INSERT INTO seguimiento.leads (empresa_id, contacto_id, origen) VALUES ($1, $2, 'tiktok')",
+            &[ea, ca]
+        )
+        .await,
+        Some("23514".into()),
+        "origen desconocido"
+    );
+}
+
+#[tokio::test]
+async fn las_siete_tablas_tienen_la_seguridad_por_fila_activa_forzada_y_con_su_politica() {
+    // Aceptación: 018-A20 y 018-R1
+    let Some((_, pool)) = app().await else { return };
+    for tabla in TABLAS {
+        let (activa, forzada): (bool, bool) = sqlx::query_as(
+            "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = $1::regclass",
+        )
+        .bind(tabla)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((activa, forzada), (true, true), "{tabla}");
+        let nombre = tabla.trim_start_matches("seguimiento.");
+        let politicas: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_policies WHERE schemaname = 'seguimiento' AND tablename = $1
+               AND policyname = 'por_empresa' AND qual LIKE '%app.empresa_id%' AND with_check LIKE '%app.empresa_id%'",
+        )
+        .bind(nombre)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(politicas, 1, "{tabla} necesita su política por_empresa");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Auditoría y la API del bot.
+
+fn servicios(
+    pool: &PgPool,
+) -> (
+    std::sync::Arc<crm_api::ComandosDeSeguimiento>,
+    std::sync::Arc<crm_api::ConsultasDeSeguimiento>,
+) {
+    use std::sync::Arc;
+    let empresas = Arc::new(empresas_application::ServicioConsultasEmpresas::nuevo(
+        empresas_outbound::LecturaEmpresasPg::nuevo(pool.clone()),
+    ));
+    let (cc, cq) = crm_api::servicios_de_contactos(pool, &empresas);
+    crm_api::servicios_de_seguimiento(pool, &empresas, &cc, &cq)
+}
+
+#[tokio::test]
+async fn cada_cambio_deja_su_fila_con_quien_lo_hizo_y_el_pedido_sin_datos_personales() {
+    // Aceptación: 018-A22
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let r = abrir(&app, &e.ana, &e, &telefono(1)).await;
+    let (id, t0) = (id_de(&r), r["tareas"][0]["id"].as_str().unwrap().to_owned());
+    let b = base(&e.empresa);
+    let (s, _, pedido_etapa) = pedir_como(
+        &app,
+        Some(&e.ana),
+        Method::PATCH,
+        &format!("{b}/oportunidades/{id}/etapa"),
+        Some(json!({"version": 1, "etapa": "perdido", "motivo_perdida": "Se fue a otra escuela"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    mandar(
+        &app,
+        &e.gerencia,
+        Method::PATCH,
+        &format!("{b}/oportunidades/{id}/asesor"),
+        json!({"version": 2, "asesor_id": e.beto_id}),
+    )
+    .await;
+    mandar(
+        &app,
+        &e.beto,
+        Method::POST,
+        &format!("{b}/tareas/{t0}/hecha"),
+        json!({}),
+    )
+    .await;
+    mandar(
+        &app,
+        &e.beto,
+        Method::POST,
+        &format!("{b}/interacciones"),
+        json!({"oportunidad_id": id, "tipo": "correo", "texto": "Texto privado del correo"}),
+    )
+    .await;
+    let filas = auditoria(&pool, &e.empresa).await;
+    let resumen: Vec<(&str, &str)> = filas.iter().map(|f| (f.0.as_str(), f.1.as_str())).collect();
+    assert_eq!(
+        resumen,
+        vec![
+            ("crear", "oportunidad"),
+            ("cambiar_etapa", "oportunidad"),
+            ("cambiar_asesor", "oportunidad"),
+            ("hacer_tarea", "tarea"),
+            ("registrar", "interaccion"),
+            ("atender", "oportunidad"),
+        ]
+    );
+    // Quién: Ana creó y movió; Gerencia (otra persona) cambió el asesor; Beto hizo lo demás. Todas llevan el id del pedido.
+    let quien: Vec<_> = filas.iter().map(|f| f.4.unwrap().to_string()).collect();
+    assert_eq!(quien[0], e.ana_id);
+    assert_eq!(quien[1], e.ana_id);
+    assert_ne!(quien[2], e.ana_id);
+    assert_eq!(
+        &quien[3..],
+        &[e.beto_id.clone(), e.beto_id.clone(), e.beto_id.clone()]
+    );
+    assert!(filas.iter().all(|f| f.3 == "equipo" && f.5.is_some()));
+    assert_eq!(
+        filas[1].5.as_deref(),
+        pedido_etapa.as_deref(),
+        "el id del pedido cruza con las trazas"
+    );
+    assert_eq!(filas[1].2, Some(uuid(&id)));
+    let cambios: Value = serde_json::from_str(filas[1].6.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        cambios,
+        json!({"antes": {"etapa": "nuevo"}, "despues": {"etapa": "perdido"}}),
+        "sin el motivo"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(filas[2].6.as_deref().unwrap()).unwrap()["despues"],
+        json!({"asesor_id": e.beto_id})
+    );
+    // Nada de texto libre ni de datos personales en lo que se anotó.
+    let todo = filas.iter().filter_map(|f| f.6.clone()).collect::<String>();
+    for secreto in ["Se fue a otra escuela", "Texto privado", &telefono(1)] {
+        assert!(!todo.contains(secreto), "la auditoría guardó «{secreto}»");
+    }
+    // La ve admin-plataforma junto a la de los otros módulos.
+    let (s, a, _) = pedir(
+        &app,
+        Method::GET,
+        &format!("/v1/empresas/{}/auditoria?limite=100", e.empresa),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let entidades: std::collections::BTreeSet<_> = a["datos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["entidad"].as_str().unwrap())
+        .collect();
+    assert!(
+        ["oportunidad", "tarea", "interaccion", "membresia", "contacto"]
+            .iter()
+            .all(|n| entidades.contains(n)),
+        "{entidades:?}"
+    );
+}
+
+#[tokio::test]
+async fn si_la_fila_de_auditoria_falla_el_cambio_no_se_guarda() {
+    // Aceptación: 018-A22 y 018-R15
+    use kernel::{Actor, ContactoId, MarcaId, OportunidadId, TareaId, UsuarioId, Version};
+    use seguimiento_application::{
+        CambiarAsesor, ComandosSeguimiento, CrearOportunidad, MoverDeEtapa, RegistrarInteraccion,
+    };
+    let Some((app, pool)) = app().await else { return };
+    let (e, id, _, tarea) = con_una_oportunidad(&app).await;
+    let (comandos, _) = servicios(&pool);
+    let empresa = EmpresaId::desde(uuid(&e.empresa));
+    let admin = Actor {
+        usuario: None,
+        admin_plataforma: true,
+        membresias: vec![],
+    };
+    let (oportunidad, tarea) = (OportunidadId::desde(uuid(&id)), TareaId::desde(uuid(&tarea)));
+    let antes = (
+        contar(&pool, &e.empresa, "seguimiento.oportunidades").await,
+        auditoria(&pool, &e.empresa).await.len(),
+    );
+    // La fila de auditoría no admite un id de pedido de más de 100 caracteres (la tabla lo exige): con uno así, la fila falla
+    // en cada cambio y, como va en la misma transacción, el cambio también.
+    let falla = plataforma::auditoria::con_id_de_pedido("x".repeat(101), async {
+        let crear = comandos
+            .crear(
+                &admin,
+                empresa,
+                CrearOportunidad {
+                    telefono: "+51955555555".into(),
+                    marca_id: MarcaId::desde(e.marca),
+                    origen: Some("landing".into()),
+                    asesor_id: None,
+                },
+            )
+            .await;
+        let mover = comandos
+            .mover_de_etapa(
+                &admin,
+                empresa,
+                oportunidad,
+                MoverDeEtapa {
+                    version: Version(1),
+                    etapa: "inscrito".into(),
+                    motivo_perdida: None,
+                },
+            )
+            .await;
+        let asesor = comandos
+            .cambiar_asesor(
+                &admin,
+                empresa,
+                oportunidad,
+                CambiarAsesor {
+                    version: Version(1),
+                    asesor_id: Some(UsuarioId::desde(uuid(&e.beto_id))),
+                },
+            )
+            .await;
+        let hecha = comandos.marcar_tarea_hecha(&admin, empresa, tarea).await;
+        let interaccion = comandos
+            .registrar_interaccion(
+                &admin,
+                empresa,
+                RegistrarInteraccion {
+                    oportunidad_id: oportunidad,
+                    tipo: "nota".into(),
+                    texto: "hola".into(),
+                },
+            )
+            .await;
+        (
+            crear.is_err(),
+            mover.is_err(),
+            asesor.is_err(),
+            hecha.is_err(),
+            interaccion.is_err(),
+        )
+    })
+    .await;
+    assert_eq!(
+        falla,
+        (true, true, true, true, true),
+        "si la fila falla, el cambio falla"
+    );
+    // Nada se guardó: la misma oportunidad, en su versión 1, sin lead nuevo, sin hecha, sin interacciones, sin contacto de más.
+    assert_eq!(
+        (
+            contar(&pool, &e.empresa, "seguimiento.oportunidades").await,
+            auditoria(&pool, &e.empresa).await.len()
+        ),
+        antes
+    );
+    assert_eq!(contar(&pool, &e.empresa, "seguimiento.leads").await, 0);
+    assert_eq!(contar(&pool, &e.empresa, "seguimiento.interacciones").await, 0);
+    assert_eq!(
+        contar(&pool, &e.empresa, "seguimiento.oportunidad_etapas").await,
+        1
+    );
+    let (_, f) = leer(&app, &e.ana, &format!("{}/oportunidades/{id}", base(&e.empresa))).await;
+    assert_eq!(
+        (
+            f["version"].clone(),
+            f["etapa"].clone(),
+            f["intentos"].clone(),
+            f["atendido_en"].clone()
+        ),
+        (json!(1), json!("nuevo"), json!(0), Value::Null)
+    );
+    let _ = ContactoId::desde(Uuid::nil());
+}
+
+#[tokio::test]
+async fn la_api_del_bot_anota_en_la_linea_de_tiempo_sin_marcar_la_atencion() {
+    // Aceptación: 018-A15
+    use kernel::{EmpresaId, OportunidadId};
+    use seguimiento_api::{ErrorInteraccionDelBot, RegistrarInteraccionDelBot};
+    let Some((app, pool)) = app().await else { return };
+    let (e, id, _, _) = con_una_oportunidad(&app).await;
+    let otra = equipo(&app).await;
+    let (comandos, _) = servicios(&pool);
+    let empresa = EmpresaId::desde(uuid(&e.empresa));
+    let oportunidad = OportunidadId::desde(uuid(&id));
+    comandos
+        .registrar_interaccion_del_bot(empresa, oportunidad, "Le envió fechas y precio")
+        .await
+        .unwrap();
+    let (_, f) = leer(&app, &e.ana, &format!("{}/oportunidades/{id}", base(&e.empresa))).await;
+    assert_eq!(f["atendido_en"], Value::Null, "el bot no cuenta");
+    assert_eq!(f["estado"], json!("sin-atender"));
+    let entrada = &f["linea_de_tiempo"][0];
+    assert_eq!(
+        (
+            entrada["autor_tipo"].clone(),
+            entrada["texto"].clone(),
+            entrada["autor_id"].clone()
+        ),
+        (json!("bot"), json!("Le envió fechas y precio"), Value::Null)
+    );
+    let filas = auditoria(&pool, &e.empresa).await;
+    assert_eq!(
+        (filas[1].0.as_str(), filas[1].3.as_str(), filas[1].4),
+        ("registrar", "sistema", None)
+    );
+    // Una persona después sí la marca; lo ajeno, vacío y suspendido se rechaza.
+    let (s, i) = mandar(
+        &app,
+        &e.ana,
+        Method::POST,
+        &format!("{}/interacciones", base(&e.empresa)),
+        json!({"oportunidad_id": id, "tipo": "nota", "texto": "Le escribí"}),
+    )
+    .await;
+    assert_eq!(
+        (s, i["marco_atencion"].clone()),
+        (StatusCode::CREATED, json!(true))
+    );
+    assert_eq!(
+        comandos
+            .registrar_interaccion_del_bot(empresa, oportunidad, "  ")
+            .await,
+        Err(ErrorInteraccionDelBot::TextoInvalido)
+    );
+    let ajena = EmpresaId::desde(uuid(&otra.empresa));
+    assert_eq!(
+        comandos
+            .registrar_interaccion_del_bot(ajena, oportunidad, "hola")
+            .await,
+        Err(ErrorInteraccionDelBot::NoExiste)
+    );
+    let (s, _, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{}/suspender", e.empresa),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        comandos
+            .registrar_interaccion_del_bot(empresa, oportunidad, "hola")
+            .await,
+        Err(ErrorInteraccionDelBot::EmpresaSuspendida)
+    );
 }

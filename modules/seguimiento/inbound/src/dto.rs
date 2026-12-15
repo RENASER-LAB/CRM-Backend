@@ -8,7 +8,7 @@ use seguimiento_application::{
     OportunidadVista, PasoVista, PestanasVista, RegistrarInteraccion, RendimientoVista, ResumenVista,
     TareaDeHoyVista, TareaHechaVista, TareaProximaVista, TareaVista,
 };
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
 

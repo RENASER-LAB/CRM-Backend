@@ -23,6 +23,7 @@ usuarios-outbound.workspace = true
 identidad-application.workspace = true
 identidad-inbound.workspace = true
 identidad-outbound.workspace = true
+seguimiento-api.workspace = true
 seguimiento-application.workspace = true
 seguimiento-inbound.workspace = true
 seguimiento-outbound.workspace = true

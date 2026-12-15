@@ -387,6 +387,7 @@ dependencies = [
  "notificaciones-inbound",
  "notificaciones-outbound",
  "plataforma",
+ "seguimiento-api",
  "seguimiento-application",
  "seguimiento-domain",
  "seguimiento-inbound",
