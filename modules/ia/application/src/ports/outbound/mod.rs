@@ -13,6 +13,6 @@ pub use escritura::{
     CambioConexion, CierreEjecucion, ColaDeTrabajos, EjecucionId, GuardarConexion, GuardarEjecucion,
     GuardarTrabajo, NuevaEjecucion, ResultadoCola, ResultadoEjecucion,
 };
-pub use lectura::{ConexionVista, LeerRutas, RutaVista};
+pub use lectura::{ConexionVista, LeerRutas, LeerTrabajos, RutaVista};
 pub use reloj::Reloj;
 pub use turnos::TurnosDeConexion;

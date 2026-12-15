@@ -187,6 +187,44 @@ impl TrabajoId {
     }
 }
 
+/// En qué punto está un trabajo de la cola (los valores de `ia_trabajos.estado`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EstadoDeTrabajo {
+    EnCola,
+    EnCurso,
+    /// Se acabó el cupo: vuelve a la cola sola a la hora de [`VistaTrabajo::vuelve_en`].
+    EsperaCupo,
+    Terminado,
+    Fallido,
+    Cancelado,
+}
+
+/// Lo que se puede ver de un trabajo de la cola: nunca su entrada ni su resultado (pueden traer datos de personas).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VistaTrabajo {
+    pub id: TrabajoId,
+    pub tarea: Tarea,
+    /// El id del registro de quien pidió el trabajo (la publicación).
+    pub referencia: Uuid,
+    pub estado: EstadoDeTrabajo,
+    /// Solo esperando cupo: cuándo vuelve a intentarse.
+    pub vuelve_en: Option<OffsetDateTime>,
+    /// Solo fallido: por qué.
+    pub motivo: Option<MotivoFallo>,
+    pub creado_en: OffsetDateTime,
+}
+
+/// Mirar un trabajo de la cola (el lado de leer, aparte de [`ColaIa`], que escribe). Lo implementa el caso de uso de
+/// consultas de IA; la conecta `apps/api`.
+pub trait ConsultaTrabajosIa: Send + Sync {
+    /// El trabajo de esa empresa; `None` si no existe o es de otra empresa (la seguridad por fila no deja ver los ajenos).
+    fn ver(
+        &self,
+        empresa: EmpresaId,
+        trabajo: TrabajoId,
+    ) -> impl Future<Output = Result<Option<VistaTrabajo>, ErrorAlmacen>> + Send;
+}
+
 /// Un trabajo para encolar. `referencia` es el id del registro de quien pide (la publicación); `clave` hace idempotente
 /// el pedido: la misma clave en la misma empresa devuelve el trabajo que ya existe.
 #[derive(Debug, Clone, PartialEq, Eq)]

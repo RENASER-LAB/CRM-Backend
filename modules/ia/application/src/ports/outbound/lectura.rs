@@ -1,6 +1,7 @@
 //! Puerto de lectura de rutas (CQRS, `arquitectura.md` §8): devuelve vistas armadas por SQL directo, sin las entidades del
 //! dominio. Lo implementa `LecturaIaPg` en `ia-outbound`.
 
+use ia_api::{TrabajoId, VistaTrabajo};
 use ia_domain::{ConexionId, EstadoConexion, Metodo, Orden, Proveedor, TareaIa};
 use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
 use std::future::Future;
@@ -39,4 +40,15 @@ pub trait LeerRutas: Send + Sync {
         tarea: TareaIa,
         marca: Option<MarcaId>,
     ) -> impl Future<Output = Result<Vec<RutaVista>, ErrorAlmacen>> + Send;
+}
+
+/// Leer un trabajo de la cola como vista.
+pub trait LeerTrabajos: Send + Sync {
+    /// El trabajo de la empresa con su estado, la hora de vuelta si espera cupo y el motivo si falló; `None` si no existe o es
+    /// de otra empresa. No devuelve la entrada ni el resultado.
+    fn ver(
+        &self,
+        empresa: EmpresaId,
+        trabajo: TrabajoId,
+    ) -> impl Future<Output = Result<Option<VistaTrabajo>, ErrorAlmacen>> + Send;
 }
