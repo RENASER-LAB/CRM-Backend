@@ -93,7 +93,8 @@ where
             .ok_or(ErrorUsuarios::EmpresaNoExiste)
     }
 
-    /// Lleva la membresía al estado pedido. Si ya está ahí, la devuelve sin tocarla.
+    /// Lleva la membresía al estado pedido con [`GuardarMiembro::cambiar_estado`], que ya es idempotente: si está en ese
+    /// estado, la devuelve sin tocarla ni subir la versión. Por eso no se lee antes (una lectura de más).
     async fn llevar_a(
         &self,
         actor: &Actor,
@@ -102,17 +103,8 @@ where
         objetivo: EstadoMembresia,
     ) -> Result<MiembroVista, ErrorUsuarios> {
         self.para_manejar(actor, empresa).await?;
-        let actual = self
-            .almacen
-            .miembro(empresa, usuario)
-            .await?
-            .ok_or(ErrorUsuarios::NoExiste)?;
-        match actual.transicion_a(objetivo) {
-            None => Ok(MiembroVista::from(&actual)),
-            Some(e) => Ok(MiembroVista::from(
-                &self.almacen.cambiar_estado(empresa, usuario, e).await?,
-            )),
-        }
+        let m = self.almacen.cambiar_estado(empresa, usuario, objetivo).await?;
+        Ok(MiembroVista::from(&m))
     }
 }
 

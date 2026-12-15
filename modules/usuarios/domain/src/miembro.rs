@@ -90,13 +90,6 @@ pub struct Miembro {
     pub creado_en: OffsetDateTime,
 }
 
-impl Miembro {
-    /// El estado al que pasa si se pide `objetivo`, o `None` si ya está ahí: repetirlo no cambia nada.
-    pub fn transicion_a(&self, objetivo: EstadoMembresia) -> Option<EstadoMembresia> {
-        (self.estado != objetivo).then_some(objetivo)
-    }
-}
-
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -128,28 +121,6 @@ mod pruebas {
         assert_eq!(
             NuevoMiembro::validar("rosa@renaser.pe", "R").unwrap_err().campo,
             "nombre"
-        );
-    }
-
-    #[test]
-    fn suspender_una_membresia_suspendida_no_cambia_nada() {
-        let m = Miembro {
-            usuario_id: UsuarioId::desde(uuid::Uuid::nil()),
-            correo: Correo::nuevo("rosa@renaser.pe").unwrap(),
-            nombre: NombrePersona::nuevo("Rosa Quispe").unwrap(),
-            rol: Rol {
-                id: RolId::desde(uuid::Uuid::nil()),
-                nombre: "Gerencia".into(),
-                es_sistema: true,
-            },
-            estado: EstadoMembresia::Suspendida,
-            version: Version(1),
-            creado_en: OffsetDateTime::UNIX_EPOCH,
-        };
-        assert_eq!(m.transicion_a(EstadoMembresia::Suspendida), None);
-        assert_eq!(
-            m.transicion_a(EstadoMembresia::Activa),
-            Some(EstadoMembresia::Activa)
         );
     }
 }

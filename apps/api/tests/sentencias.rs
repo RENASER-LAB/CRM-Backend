@@ -27,7 +27,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 
 /// El tope de viajes de cada ruta, medido con una persona ya enlazada (salvo donde el nombre diga otra cosa). Bajarlo
 /// es bienvenido; subirlo exige explicar en el commit qué consulta nueva hace falta.
-const TOPES: [(&str, usize); 16] = [
+const TOPES: [(&str, usize); 17] = [
     ("POST /v1/empresas", 4),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -38,12 +38,16 @@ const TOPES: [(&str, usize); 16] = [
     ("POST /v1/empresas/{id}/activar", 4),
     ("GET /v1/empresas/{id}/roles (primera vez: crea los base)", 9),
     ("GET /v1/empresas/{id}/roles", 7),
-    ("POST /v1/empresas/{id}/usuarios", 9),
+    ("POST /v1/empresas/{id}/usuarios", 8),
     ("GET /v1/empresas/{id}/usuarios", 7),
     ("GET /v1/empresas/{id}/usuarios/{usuario}", 7),
-    ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 8),
-    ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 12),
-    ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 12),
+    ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 7),
+    ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 7),
+    (
+        "POST /v1/empresas/{id}/usuarios/{usuario}/suspender (ya suspendida)",
+        8,
+    ),
+    ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 7),
 ];
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
@@ -266,6 +270,15 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     .await;
     m.medir(
         "POST /v1/empresas/{id}/usuarios/{usuario}/suspender",
+        ok,
+        &t,
+        Method::POST,
+        &format!("{ana}/suspender"),
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/usuarios/{usuario}/suspender (ya suspendida)",
         ok,
         &t,
         Method::POST,

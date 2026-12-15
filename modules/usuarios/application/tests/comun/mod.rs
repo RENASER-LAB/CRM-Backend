@@ -146,6 +146,9 @@ impl GuardarMiembro for Almacen {
             .miembro(empresa, usuario)
             .await?
             .ok_or(ErrorGuardar::NoExiste)?;
+        if m.estado == estado {
+            return Ok(m);
+        }
         m.estado = estado;
         m.version = Version(m.version.0 + 1);
         Ok(self.reemplazar(empresa, m))

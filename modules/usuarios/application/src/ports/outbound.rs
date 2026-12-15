@@ -71,6 +71,8 @@ pub trait GuardarMiembro: Send + Sync {
         rol: RolId,
         version: Version,
     ) -> impl Future<Output = Result<Miembro, ErrorGuardar>> + Send;
+    /// Lleva la membresía a ese estado y sube la versión. Si ya está en él, la devuelve como está, sin cambiarla ni
+    /// subir la versión: repetirlo es seguro. [`ErrorGuardar::NoExiste`] si la persona no está en la empresa.
     fn cambiar_estado(
         &self,
         empresa: EmpresaId,

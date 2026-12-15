@@ -13,16 +13,34 @@ use usuarios_domain::{
 };
 use uuid::Uuid;
 
-/// Lo que se lee de una membresía: la persona, su rol y su estado. Es un macro para armar el SQL con `concat!` y que
-/// quede fijo al compilar (sqlx 0.9 solo acepta `&'static str`).
+/// Lo que se lee de una membresía: la persona, su rol y su estado, desde `$origen` (la tabla o una escritura con
+/// `RETURNING`). Son macros para armar el SQL con `concat!` y que quede fijo al compilar (sqlx 0.9 solo acepta
+/// `&'static str`).
 macro_rules! miembro_sql {
-    () => {
-        "SELECT u.id AS usuario_id, u.email, m.nombre, r.id AS rol_id, r.nombre AS rol_nombre, r.es_sistema,
-                m.estado, m.version, m.creado_en
-         FROM usuarios.membresias m
-         JOIN usuarios.usuarios u ON u.id = m.usuario_id
-         JOIN usuarios.roles r ON r.empresa_id = m.empresa_id AND r.id = m.rol_id
-         WHERE m.empresa_id = $1 "
+    ($origen:literal) => {
+        concat!(
+            "SELECT u.id AS usuario_id, u.email, m.nombre, r.id AS rol_id, r.nombre AS rol_nombre, r.es_sistema,
+                    m.estado, m.version, m.creado_en
+             FROM ",
+            $origen,
+            " m
+             JOIN usuarios.usuarios u ON u.id = m.usuario_id
+             JOIN usuarios.roles r ON r.empresa_id = m.empresa_id AND r.id = m.rol_id
+             WHERE m.empresa_id = $1 "
+        )
+    };
+}
+
+/// Escribe una membresía (`INSERT` o `UPDATE` sin `RETURNING`) y devuelve cómo quedó, en una sola sentencia: la
+/// escritura va en un `WITH` y el `SELECT` lee su `RETURNING` con la persona y el rol.
+macro_rules! miembro_escrito_sql {
+    ($escritura:literal) => {
+        concat!(
+            "WITH escrita AS (",
+            $escritura,
+            " RETURNING empresa_id, usuario_id, rol_id, nombre, estado, version, creado_en) ",
+            miembro_sql!("escrita")
+        )
     };
 }
 
@@ -126,12 +144,15 @@ async fn leer_miembro(
     empresa: EmpresaId,
     usuario: UsuarioId,
 ) -> Result<Option<Miembro>, ErrorAlmacen> {
-    let fila: Option<FilaMiembro> = sqlx::query_as(concat!(miembro_sql!(), "AND m.usuario_id = $2"))
-        .bind(empresa.valor())
-        .bind(usuario.valor())
-        .fetch_optional(con)
-        .await
-        .map_err(error_almacen)?;
+    let fila: Option<FilaMiembro> = sqlx::query_as(concat!(
+        miembro_sql!("usuarios.membresias"),
+        "AND m.usuario_id = $2"
+    ))
+    .bind(empresa.valor())
+    .bind(usuario.valor())
+    .fetch_optional(con)
+    .await
+    .map_err(error_almacen)?;
     fila.map(FilaMiembro::a_miembro).transpose()
 }
 
@@ -168,8 +189,8 @@ impl RolesEmpresa for RepoUsuariosPg {
 
 impl GuardarMiembro for RepoUsuariosPg {
     /// En una transacción: crea la persona si su correo es nuevo (si ya existe, la reutiliza sin tocar su fila, que es
-    /// compartida entre empresas) y la suma a la empresa con el nombre que esta le da (issue #3). La base rechaza una
-    /// segunda membresía y un rol de otra empresa.
+    /// compartida entre empresas) y la suma a la empresa con el nombre que esta le da (issue #3), con un solo `INSERT`
+    /// que ya devuelve la membresía armada. La base rechaza una segunda membresía y un rol de otra empresa.
     async fn agregar(
         &self,
         empresa: EmpresaId,
@@ -195,24 +216,24 @@ impl GuardarMiembro for RepoUsuariosPg {
                 .await
                 .map_err(error_almacen)?,
         };
-        sqlx::query(
-            "INSERT INTO usuarios.membresias (empresa_id, usuario_id, rol_id, nombre) VALUES ($1, $2, $3, $4)",
-        )
+        let fila: Option<FilaMiembro> = sqlx::query_as(miembro_escrito_sql!(
+            "INSERT INTO usuarios.membresias (empresa_id, usuario_id, rol_id, nombre) VALUES ($1, $2, $3, $4)"
+        ))
         .bind(empresa.valor())
         .bind(usuario)
         .bind(rol.valor())
         .bind(n.nombre.como_texto())
-            .execute(&mut *tx)
-            .await
-            .map_err(error_al_guardar)?;
-        let m = leer_miembro(&mut tx, empresa, UsuarioId::desde(usuario)).await?;
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_al_guardar)?;
         tx.commit().await.map_err(error_almacen)?;
-        m.ok_or_else(|| {
+        fila.map(FilaMiembro::a_miembro).transpose()?.ok_or_else(|| {
             ErrorGuardar::Almacen(ErrorAlmacen::Interno("membresía recién creada no aparece".into()))
         })
     }
 
-    /// Cambia el rol solo si la versión coincide; si no toca filas, dice si no existe o si cambió.
+    /// Un solo `UPDATE … RETURNING` que exige la versión y ya devuelve la membresía armada. Si no toca filas, lee con
+    /// [`leer_miembro`] para decir si no existe o si la versión cambió (solo en ese camino hay una segunda sentencia).
     async fn cambiar_rol(
         &self,
         empresa: EmpresaId,
@@ -221,29 +242,31 @@ impl GuardarMiembro for RepoUsuariosPg {
         version: Version,
     ) -> Result<Miembro, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let tocadas = sqlx::query(
+        let cambiada: Option<FilaMiembro> = sqlx::query_as(miembro_escrito_sql!(
             "UPDATE usuarios.membresias SET rol_id = $3, version = version + 1, actualizado_en = now()
-             WHERE empresa_id = $1 AND usuario_id = $2 AND version = $4",
-        )
+             WHERE empresa_id = $1 AND usuario_id = $2 AND version = $4"
+        ))
         .bind(empresa.valor())
         .bind(usuario.valor())
         .bind(rol.valor())
         .bind(version.0)
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
-        .map_err(error_al_guardar)?
-        .rows_affected();
-        let m = leer_miembro(&mut tx, empresa, usuario).await?;
+        .map_err(error_al_guardar)?;
+        let resultado = match cambiada {
+            Some(f) => Ok(f.a_miembro()?),
+            None => match leer_miembro(&mut tx, empresa, usuario).await? {
+                Some(_) => Err(ErrorGuardar::ConflictoVersion),
+                None => Err(ErrorGuardar::NoExiste),
+            },
+        };
         tx.commit().await.map_err(error_almacen)?;
-        match (tocadas, m) {
-            (1, Some(m)) => Ok(m),
-            (_, Some(_)) => Err(ErrorGuardar::ConflictoVersion),
-            (_, None) => Err(ErrorGuardar::NoExiste),
-        }
+        resultado
     }
 
-    /// Cambia el estado y sube la versión solo si de verdad cambia (`estado <> $3`): dos suspensiones a la vez suben la
-    /// versión una sola vez. Devuelve la membresía como queda.
+    /// Lleva la membresía al estado dado con un solo `UPDATE … RETURNING`, que solo escribe si de verdad cambia
+    /// (`estado <> $3`): dos suspensiones a la vez suben la versión una sola vez y repetirla no cambia nada. Si no tocó
+    /// filas, devuelve la membresía como está con [`leer_miembro`], o [`ErrorGuardar::NoExiste`].
     async fn cambiar_estado(
         &self,
         empresa: EmpresaId,
@@ -251,19 +274,22 @@ impl GuardarMiembro for RepoUsuariosPg {
         estado: EstadoMembresia,
     ) -> Result<Miembro, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        sqlx::query(
+        let cambiada: Option<FilaMiembro> = sqlx::query_as(miembro_escrito_sql!(
             "UPDATE usuarios.membresias SET estado = $3, version = version + 1, actualizado_en = now()
-             WHERE empresa_id = $1 AND usuario_id = $2 AND estado <> $3",
-        )
+             WHERE empresa_id = $1 AND usuario_id = $2 AND estado <> $3"
+        ))
         .bind(empresa.valor())
         .bind(usuario.valor())
         .bind(estado.como_texto())
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(error_al_guardar)?;
-        let m = leer_miembro(&mut tx, empresa, usuario).await?;
+        let actual = match cambiada {
+            Some(f) => Some(f.a_miembro()?),
+            None => leer_miembro(&mut tx, empresa, usuario).await?,
+        };
         tx.commit().await.map_err(error_almacen)?;
-        m.ok_or(ErrorGuardar::NoExiste)
+        actual.ok_or(ErrorGuardar::NoExiste)
     }
 }
 
@@ -286,7 +312,7 @@ impl BuscarMiembros for RepoUsuariosPg {
     ) -> Result<Vec<Miembro>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let filas: Vec<FilaMiembro> = sqlx::query_as(concat!(
-            miembro_sql!(),
+            miembro_sql!("usuarios.membresias"),
             "AND ($2::text IS NULL OR m.estado = $2) AND ($3::uuid IS NULL OR m.rol_id = $3)
              AND ($4::uuid IS NULL OR u.id > $4) ORDER BY u.id LIMIT $5"
         ))
