@@ -84,4 +84,9 @@ Decisión presentada en el artifact «Agente de publicaciones» (https://claude.
 13. **base64 0.23.1** aprobado como dependencia directa, solo en `ia-outbound`.
 14. **Quién pide publicaciones:** Marketing, Coordinación de marketing, Gerencia y Administrador piden al agente y ven las
     que quedan por aprobar; Atención al cliente no. Aprobar es de Coordinación (otra spec).
-15. Crates aprobados para el plan: `rig-agent` y `rig-reqwest` 0.47.2 (reqwest 0.13 junto a la 0.12.28). Ver `plan.md`.
+15. **base64** también en el adaptador de `render` (`publicaciones-outbound`), misma versión 0.23.1.
+16. **Clave de plantilla de `render`:** columna opcional `plantilla_render` en `marcas` (ej. `escuela_renaser`); sin ella, la
+    marca no usa plantillas y va solo con imagen de IA.
+17. **Topes de Renaser:** los de n8n, cargados como datos (no migración): carrusel e imagen IG 10/2200, FB 15/5000, TikTok
+    5/4000; flyer IG 5, FB 3, TikTok 5 (mismos caracteres). Después los cambia el cliente.
+18. Crates aprobados para el plan: `rig-agent` y `rig-reqwest` 0.47.2 (reqwest 0.13 junto a la 0.12.28). Ver `plan.md`.
