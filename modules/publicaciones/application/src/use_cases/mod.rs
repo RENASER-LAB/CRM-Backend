@@ -27,6 +27,6 @@ pub use consultas::ServicioConsultasPublicaciones;
 pub use entrada::{DatosEvento, EntradaTrabajo, VERSION_ENTRADA};
 pub use error::{ErrorPedido, ErrorProducir, Tope};
 pub use pedido::{PLATAFORMA_POR_DEFECTO, PedidoPublicacion, PedirPublicacion};
-pub use procesar::{Procesador, ResultadoProcesar};
+pub use procesar::{Procesador, ResultadoProcesar, TOPE_DE_ESPERAS_POR_DEFECTO};
 pub use productor::{Producida, ProducirPublicacion, Productor, Puertos};
 pub use topes::{Presupuesto, Topes};

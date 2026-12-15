@@ -156,6 +156,71 @@ async fn sin_cupo_y_sin_hora_espera_lo_configurado() {
 }
 
 #[tokio::test]
+async fn un_retry_after_de_cero_no_repite_el_pedido_antes_de_la_espera_minima() {
+    // Antes, `vuelve_en = Some(ahora)` dejaba el trabajo listo ya: se repetía cada vuelta del trabajador.
+    let ahora = EntornoDoble::nuevo(0).ahora();
+    for vuelve_en in [
+        ahora,
+        ahora - time::Duration::hours(2),
+        ahora + time::Duration::minutes(5),
+    ] {
+        let m = montar(
+            con_permiso(),
+            MarcasDoble::default(),
+            Err(ErrorProducir::SinCupo {
+                vuelve_en: Some(vuelve_en),
+            }),
+        );
+        let ResultadoProcesar::EsperaCupo { hasta } = m.procesador.procesar_siguiente().await.unwrap() else {
+            panic!("debía esperar");
+        };
+        assert_eq!(hasta, ahora + time::Duration::hours(1), "{vuelve_en}");
+    }
+}
+
+#[tokio::test]
+async fn el_trabajo_que_ya_espero_el_tope_de_veces_falla_con_limite_de_plan() {
+    let sin_cupo = || Err(ErrorProducir::SinCupo { vuelve_en: None });
+    // La espera número 24 todavía se permite (es la toma número 24); la toma 25 ya no.
+    let m = montar(con_permiso(), MarcasDoble::default(), sin_cupo());
+    m.cola.vaciar();
+    m.cola.poner_en_intento(EMPRESA, entrada_json(), 24);
+    assert!(matches!(
+        m.procesador.procesar_siguiente().await.unwrap(),
+        ResultadoProcesar::EsperaCupo { .. }
+    ));
+    m.cola.poner_en_intento(EMPRESA, entrada_json(), 25);
+    let r = m.procesador.procesar_siguiente().await.unwrap();
+    assert!(matches!(r, ResultadoProcesar::Fallido { .. }), "{r:?}");
+    assert_eq!(m.cola.cierres(), ["espera", "fallido:LimitePlan"]);
+    // Y avisa a Coordinación en las dos.
+    assert_eq!(m.avisos.0.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn el_tope_de_esperas_se_configura() {
+    let m = montar(
+        con_permiso(),
+        MarcasDoble::default(),
+        Err(ErrorProducir::SinCupo { vuelve_en: None }),
+    );
+    m.cola.vaciar();
+    let Montaje { cola, procesador, .. } = m;
+    let procesador = procesador.con_tope_de_esperas(2);
+    cola.poner_en_intento(EMPRESA, entrada_json(), 2);
+    assert!(matches!(
+        procesador.procesar_siguiente().await.unwrap(),
+        ResultadoProcesar::EsperaCupo { .. }
+    ));
+    cola.poner_en_intento(EMPRESA, entrada_json(), 3);
+    assert!(matches!(
+        procesador.procesar_siguiente().await.unwrap(),
+        ResultadoProcesar::Fallido { .. }
+    ));
+    assert_eq!(cola.cierres(), ["espera", "fallido:LimitePlan"]);
+}
+
+#[tokio::test]
 async fn la_sesion_vencida_falla_con_ese_motivo_y_avisa() {
     let m = montar(
         con_permiso(),
@@ -216,7 +281,9 @@ async fn una_falla_interna_del_almacen_cierra_el_trabajo_sin_reintentarlo() {
     assert_eq!(m.cola.cierres(), ["fallido:Otro"]);
     assert_eq!(m.productor.llamadas(), 1);
     // El detalle de la base no sale en el resultado.
-    let ResultadoProcesar::Fallido { motivo } = r else { unreachable!() };
+    let ResultadoProcesar::Fallido { motivo } = r else {
+        unreachable!()
+    };
     assert!(!motivo.contains("constraint"), "{motivo}");
 }
 

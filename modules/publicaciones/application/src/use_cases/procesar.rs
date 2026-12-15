@@ -17,6 +17,11 @@ use std::time::Duration;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+/// Cuántas veces puede esperar cupo un mismo trabajo antes de darse por vencido (requisito 7: nunca reintenta sin límite).
+/// Con la espera mínima por defecto de una hora son al menos 24 horas de espera en total. Se cambia con
+/// [`Procesador::con_tope_de_esperas`].
+pub const TOPE_DE_ESPERAS_POR_DEFECTO: u16 = 24;
+
 /// Qué pasó con el trabajo que se tomó.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResultadoProcesar {
@@ -41,6 +46,7 @@ pub struct Procesador<C, A, E, V, P, R> {
     productor: P,
     reloj: R,
     espera_sin_hora: Duration,
+    tope_de_esperas: u16,
 }
 
 impl<C, A, E, V, P, R> Procesador<C, A, E, V, P, R>
@@ -53,7 +59,8 @@ where
     R: Reloj,
 {
     /// Arma el trabajador con la cola, quien reconstruye al actor, el estado de la empresa, el aviso a Coordinación, quien
-    /// produce, el reloj y cuánto espera un trabajo sin cupo cuando la conexión no dice cuándo se renueva.
+    /// produce, el reloj y lo menos que espera un trabajo sin cupo: es la espera cuando la conexión no dice cuándo se renueva
+    /// y el piso cuando lo dice.
     pub fn nuevo(
         cola: C,
         actores: A,
@@ -71,7 +78,16 @@ where
             productor,
             reloj,
             espera_sin_hora,
+            tope_de_esperas: TOPE_DE_ESPERAS_POR_DEFECTO,
         }
+    }
+
+    /// Cambia cuántas veces puede esperar cupo un trabajo (por defecto [`TOPE_DE_ESPERAS_POR_DEFECTO`]). Al pasarlo, el
+    /// trabajo falla con el motivo `limite_plan` ([`Self::esperar`]).
+    #[must_use]
+    pub fn con_tope_de_esperas(mut self, tope: u16) -> Self {
+        self.tope_de_esperas = tope;
+        self
     }
 
     /// Toma un trabajo, comprueba otra vez el permiso de quien pidió (con [`kernel::Actor::pedir_publicaciones`]; si ya no
@@ -183,14 +199,28 @@ where
         })
     }
 
-    /// Deja el trabajo esperando cupo hasta la hora que dio la conexión (o la espera configurada) y avisa a Coordinación.
-    /// No hace más llamadas a la IA.
+    /// Deja el trabajo esperando cupo y avisa a Coordinación; no hace más llamadas a la IA. La hora es la que dio la
+    /// conexión, pero nunca antes de `espera_sin_hora` desde ahora (un `Retry-After` de 0 no puede repetir el pedido cada
+    /// pocos segundos). Cada espera es una vuelta más de la cola, y `intento` cuenta todas las veces que se tomó el trabajo
+    /// (esperas y abandonos): si ya se tomó más veces que el tope de esperas, falla con `limite_plan` en vez de esperar de nuevo.
     async fn esperar(
         &self,
         trabajo: &TrabajoPedido,
         vuelve_en: Option<OffsetDateTime>,
     ) -> Result<ResultadoProcesar, ErrorAlmacen> {
-        let hasta = vuelve_en.unwrap_or(self.reloj.ahora() + self.espera_sin_hora);
+        if i32::from(trabajo.intento) > i32::from(self.tope_de_esperas) {
+            self.avisar(trabajo, MotivoAviso::SinCupo { vuelve_en: None })
+                .await;
+            return self
+                .fallar(
+                    trabajo,
+                    MotivoFallo::LimitePlan,
+                    "el cupo de la cuenta de IA no volvió tras el tope de esperas",
+                )
+                .await;
+        }
+        let piso = self.reloj.ahora() + self.espera_sin_hora;
+        let hasta = vuelve_en.map_or(piso, |v| v.max(piso));
         self.cola.esperar_cupo(trabajo, hasta).await?;
         self.avisar(
             trabajo,

@@ -585,8 +585,12 @@ impl ColaMem {
     pub fn resultados(&self) -> Vec<String> {
         self.0.lock().unwrap().resultados.clone()
     }
-    /// Deja un trabajo listo para tomar.
+    /// Deja un trabajo listo para tomar, en su primer intento.
     pub fn poner(&self, empresa: EmpresaId, entrada: String) {
+        self.poner_en_intento(empresa, entrada, 1);
+    }
+    /// Deja un trabajo listo para tomar, como si ya se hubiera tomado `intento - 1` veces antes (esperas de cupo).
+    pub fn poner_en_intento(&self, empresa: EmpresaId, entrada: String, intento: i16) {
         let mut e = self.0.lock().unwrap();
         let n = e.pendientes.len() as u128 + 1;
         e.pendientes.push_back(TrabajoPedido {
@@ -594,8 +598,12 @@ impl ColaMem {
             empresa,
             referencia: Uuid::from_u128(0x1001),
             entrada,
-            intento: 1,
+            intento,
         });
+    }
+    /// Quita los trabajos pendientes (los que dejó `poner`).
+    pub fn vaciar(&self) {
+        self.0.lock().unwrap().pendientes.clear();
     }
     /// Pasa lo encolado a pendiente, como si el trabajador lo viera.
     pub fn liberar(&self) {
