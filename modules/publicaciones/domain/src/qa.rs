@@ -208,13 +208,13 @@ mod pruebas {
 
     #[test]
     fn el_punto_no_se_tolera_si_hay_otros_problemas_visuales() {
-        let casos: Vec<Box<dyn Fn(&mut InformeQa)>> = vec![
-            Box::new(|i| i.paleta_ok = Some(false)),
-            Box::new(|i| i.numeracion_ok = Some(false)),
-            Box::new(|i| i.elementos_no_deseados = vec!["marca de agua".into()]),
-            Box::new(|i| i.texto_sobre_rostro = true),
-            Box::new(|i| i.identidad = Some("baja".into())),
-            Box::new(|i| i.diseno = Some("baja".into())),
+        let casos: [fn(&mut InformeQa); 6] = [
+            |i| i.paleta_ok = Some(false),
+            |i| i.numeracion_ok = Some(false),
+            |i| i.elementos_no_deseados = vec!["marca de agua".into()],
+            |i| i.texto_sobre_rostro = true,
+            |i| i.identidad = Some("baja".into()),
+            |i| i.diseno = Some("baja".into()),
         ];
         for caso in casos {
             let mut informe = reprobada_por_punto();

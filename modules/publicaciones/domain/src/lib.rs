@@ -17,6 +17,7 @@ mod hashtags;
 mod laminas;
 mod limpieza;
 mod patron;
+mod publicacion;
 mod qa;
 mod qa_flyer;
 mod red;
@@ -36,6 +37,7 @@ pub use formato::{Estado, Formato, Proporcion};
 pub use hashtags::{Hashtag, Hashtags, normalizar_hashtags};
 pub use laminas::{Lamina, Laminas, ModoCantidad, ReglaLaminas};
 pub use limpieza::limpiar_texto_publico;
+pub use publicacion::Publicacion;
 pub use qa::{
     Bloqueo, INTENTOS_MAXIMOS, InformeQa, ResultadoQa, debe_reintentar, instruccion_de_reintento,
     juzgar_lamina,
