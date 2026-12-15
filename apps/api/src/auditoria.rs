@@ -22,8 +22,8 @@ use std::sync::Arc;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-/// Dos fuentes de auditoría que se leen como una sola: pide a las dos a la vez y se queda con las filas más nuevas de las
-/// dos juntas. Cada fuente trae hasta `limite + 1` de las suyas, así que las `limite + 1` más nuevas del conjunto salen
+/// Dos fuentes de auditoría que se leen como una sola: pide una y luego la otra (así un pedido toma una sola conexión del
+/// pool a la vez, no dos) y se queda con las filas más nuevas de las dos juntas. Cada fuente trae hasta `limite + 1` de las suyas, así que las `limite + 1` más nuevas del conjunto salen
 /// siempre de ahí.
 pub struct Unidas<A, B>(pub A, pub B);
 
@@ -41,17 +41,15 @@ fn juntar(
 }
 
 impl<A: ConsultaAuditoria, B: ConsultaAuditoria> ConsultaAuditoria for Unidas<A, B> {
-    /// Lee las dos fuentes a la vez con [`tokio::try_join`] y las junta con [`juntar`]; si una falla, falla todo.
+    /// Lee una fuente y después la otra, y las junta con [`juntar`]; si una falla, falla todo.
     async fn auditoria(
         &self,
         empresa: EmpresaId,
         despues: Option<CursorAuditoria>,
         limite: Limite,
     ) -> Result<Vec<RegistroAuditoria>, ErrorAlmacen> {
-        let (a, b) = tokio::try_join!(
-            self.0.auditoria(empresa, despues, limite),
-            self.1.auditoria(empresa, despues, limite)
-        )?;
+        let a = self.0.auditoria(empresa, despues, limite).await?;
+        let b = self.1.auditoria(empresa, despues, limite).await?;
         Ok(juntar(a, b, limite))
     }
 }
@@ -277,6 +275,45 @@ mod pruebas {
         ) -> Result<Vec<RegistroAuditoria>, ErrorAlmacen> {
             Err(ErrorAlmacen::NoDisponible)
         }
+    }
+
+    /// Una fuente que cuenta cuántas lecturas hay en vuelo a la vez (y cede el turno a mitad de la lectura, como una
+    /// consulta a la base).
+    struct Contada {
+        en_vuelo: Arc<std::sync::atomic::AtomicUsize>,
+        maximo: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl ConsultaAuditoria for Contada {
+        async fn auditoria(
+            &self,
+            _: EmpresaId,
+            _: Option<CursorAuditoria>,
+            _: Limite,
+        ) -> Result<Vec<RegistroAuditoria>, ErrorAlmacen> {
+            use std::sync::atomic::Ordering::SeqCst;
+            let ahora = self.en_vuelo.fetch_add(1, SeqCst) + 1;
+            self.maximo.fetch_max(ahora, SeqCst);
+            tokio::task::yield_now().await;
+            self.en_vuelo.fetch_sub(1, SeqCst);
+            Ok(vec![])
+        }
+    }
+
+    #[tokio::test]
+    async fn las_fuentes_se_leen_una_despues_de_la_otra_para_tomar_una_sola_conexion() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let (en_vuelo, maximo) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let nueva = || Contada {
+            en_vuelo: Arc::clone(&en_vuelo),
+            maximo: Arc::clone(&maximo),
+        };
+        let unidas = Unidas(nueva(), nueva());
+        unidas
+            .auditoria(EMPRESA, None, Limite::desde(None))
+            .await
+            .unwrap();
+        assert_eq!(maximo.load(SeqCst), 1, "nunca dos lecturas a la vez");
     }
 
     /// La API de empresas de mentira: devuelve el estado que se le diga.
