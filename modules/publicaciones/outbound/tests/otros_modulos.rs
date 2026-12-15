@@ -502,3 +502,99 @@ async fn el_aviso_a_coordinacion_solo_traza_y_no_falla() {
         .await
         .unwrap();
 }
+
+// ---------------------------------------------------------- biblioteca
+
+use ia_api::{BibliotecaIa, FragmentoEncontrado};
+use publicaciones_application::ports::outbound::BuscarFuentes;
+use publicaciones_outbound::FuentesDeBiblioteca;
+
+/// Lo que se le preguntó a la biblioteca: marca, consulta y límite.
+type Consulta = (Option<MarcaId>, String, u16);
+
+#[derive(Clone, Default)]
+struct BibliotecaFalsa {
+    consultas: Arc<Mutex<Vec<Consulta>>>,
+    usados: Arc<Mutex<Vec<(Uuid, i32)>>>,
+}
+
+impl BibliotecaIa for BibliotecaFalsa {
+    async fn buscar(
+        &self,
+        _: EmpresaId,
+        marca: Option<MarcaId>,
+        consulta: &str,
+        limite: u16,
+    ) -> Result<Vec<FragmentoEncontrado>, ErrorAlmacen> {
+        self.consultas
+            .lock()
+            .unwrap()
+            .push((marca, consulta.to_owned(), limite));
+        Ok(vec![FragmentoEncontrado {
+            documento: Uuid::from_u128(0xD0C),
+            orden: 7,
+            titulo: "Clase de precios".into(),
+            texto: "Tu precio dice quién eres".into(),
+        }])
+    }
+    async fn marcar_usado(&self, _: EmpresaId, documento: Uuid, orden: i32) -> Result<(), ErrorAlmacen> {
+        self.usados.lock().unwrap().push((documento, orden));
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn buscar_arma_la_consulta_con_tema_y_brief_en_la_marca_y_traduce_los_fragmentos() {
+    let b = BibliotecaFalsa::default();
+    let a = FuentesDeBiblioteca::nuevo(b.clone());
+    let candidatas = a
+        .buscar(
+            EMPRESA,
+            MARCA,
+            " Cómo fijar tu precio ",
+            Some("  para emprendedores "),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        b.consultas.lock().unwrap().as_slice(),
+        [(
+            Some(MARCA),
+            "Cómo fijar tu precio para emprendedores".to_owned(),
+            10
+        )]
+    );
+    assert_eq!(candidatas.len(), 1);
+    let c = &candidatas[0];
+    assert_eq!(
+        (
+            c.fuente_id.as_str(),
+            c.fragmento,
+            c.titulo.as_str(),
+            c.contenido.as_str()
+        ),
+        (
+            Uuid::from_u128(0xD0C).to_string().as_str(),
+            7,
+            "Clase de precios",
+            "Tu precio dice quién eres"
+        )
+    );
+    // Sin brief, la consulta es solo el tema.
+    a.buscar(EMPRESA, MARCA, "Precios", None).await.unwrap();
+    assert_eq!(b.consultas.lock().unwrap()[1].1, "Precios");
+}
+
+#[tokio::test]
+async fn marcar_usada_llega_a_la_biblioteca_con_su_documento_y_posicion() {
+    let b = BibliotecaFalsa::default();
+    let a = FuentesDeBiblioteca::nuevo(b.clone());
+    a.marcar_usada(EMPRESA, &Uuid::from_u128(0xD0C).to_string(), 7)
+        .await
+        .unwrap();
+    assert_eq!(b.usados.lock().unwrap().as_slice(), [(Uuid::from_u128(0xD0C), 7)]);
+    // Un id que no es un documento no llega a la biblioteca y es un error interno.
+    let e = a.marcar_usada(EMPRESA, "no-es-un-uuid", 1).await.unwrap_err();
+    assert!(matches!(e, ErrorAlmacen::Interno(_)));
+    assert_eq!(b.usados.lock().unwrap().len(), 1);
+}

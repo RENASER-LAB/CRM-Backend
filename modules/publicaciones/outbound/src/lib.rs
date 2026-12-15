@@ -8,6 +8,7 @@ mod carga;
 mod cola;
 mod escritura;
 mod filas;
+mod fuentes;
 mod ia;
 mod lectura;
 mod otros_modulos;
@@ -18,6 +19,7 @@ mod render;
 pub use auditoria_pedido::AuditoriaPedidoPg;
 pub use cola::ColaPedidosIa;
 pub use escritura::EscrituraPublicacionesPg;
+pub use fuentes::FuentesDeBiblioteca;
 pub use ia::IaAdaptador;
 pub use lectura::LecturaPublicacionesPg;
 pub use otros_modulos::{
