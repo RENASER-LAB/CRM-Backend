@@ -87,6 +87,12 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
 - Si algo salió mal, mejora el arnés, no solo el código: `arnes incidente "<qué pasó>"` y ciérralo con una mejora concreta.
 - Todo lo del backend vive dentro de esta carpeta; nada suelto en `~/Documentos`.
 
+## Probar en local
+`docker compose -f deploy/local/compose.yaml up -d bd keycloak mailpit`, arrancar `crm-api` con las variables de
+`scripts/e2e.sh` (base en `127.0.0.1:15450`, Keycloak en `127.0.0.1:18450`, `CRM_ORIGENES_CORS=http://localhost:3000`) y
+`scripts/datos-demo.sh` (empresa Renaser con rosa de Administrador y juan de Gerencia). Las cuentas de prueba usan la
+clave `solo-pruebas` y el código de `scripts/codigo-otp.sh`. Mailpit muestra los correos en `127.0.0.1:18470`.
+
 ## Conexión con el frontend
 - `../crm-prototipo` (Next.js, `oidc-client-ts`) entra por Keycloak con el cliente público `crm-frontend` (Authorization
   Code + PKCE S256, sin secreto; vuelve a `http://localhost:3000/auth/callback`) y llama a la API con `Bearer`.

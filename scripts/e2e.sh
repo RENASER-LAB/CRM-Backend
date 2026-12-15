@@ -40,15 +40,8 @@ for _ in $(seq 1 60); do curl -sf "$API/listo" -o /dev/null && break; sleep 0.5;
 FALLAS=0
 # Segundo factor de las cuentas de prueba del realm (RFC 4226, apéndice D). Keycloak no deja usar dos veces el mismo código
 # de la ventana de 30 s: scripts/e2e-ingreso.py usa la ventana siguiente (+1) con la cuenta «juan».
-OTP_PRUEBA=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ
-# codigo_otp [DESFASE] → código TOTP (RFC 6238, SHA-1, 6 dígitos, 30 s) de OTP_PRUEBA, solo con la biblioteca estándar
-codigo_otp() {
-  python3 -I -c '
-import base64, hmac, hashlib, struct, sys, time
-h = hmac.new(base64.b32decode(sys.argv[1]), struct.pack(">Q", int(time.time() // 30) + int(sys.argv[2])), hashlib.sha1).digest()
-o = h[19] & 15
-print("%06d" % ((struct.unpack(">I", h[o:o + 4])[0] & 0x7FFFFFFF) % 1000000))' "$OTP_PRUEBA" "${1:-0}"
-}
+# codigo_otp [DESFASE] → código TOTP de las cuentas de prueba (lo calcula scripts/codigo-otp.sh)
+codigo_otp() { scripts/codigo-otp.sh "${1:-0}"; }
 # sesion USUARIO VARIABLE → pide un token real a Keycloak (cliente de pruebas «crm-pruebas», con la clave y el código
 # OTP de la cuenta, que es obligatorio) y lo deja en VARIABLE; el refresh queda en VARIABLE_REFRESCO, para cerrar la sesión.
 sesion() {
