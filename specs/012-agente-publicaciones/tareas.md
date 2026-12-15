@@ -23,3 +23,8 @@ Orden: T0 → (T1, T2, T3) en paralelo → (T4, T5, T6) en paralelo → T7 → T
 Coordinación con la sesión «crm backend» (AGENTS.md, «Varios agentes en paralelo»): antes de tocar un archivo compartido
 se le avisa qué y por qué; esta spec es dueña del cliente HTTP de `platform` y de las migraciones de `empresas` hasta
 que se fusione.
+
+**Al traer main con el PR #9 (OpenAPI) fusionado:** `apps/api/tests/contrato.rs` falla si una ruta de
+`modules/*/inbound` no está en `docs/api/openapi.json`. T9 suma a mano las rutas de marcas y de publicaciones (cuerpos,
+respuestas, códigos y el error común) siguiendo el patrón de `feature/openapi-swagger-zap`, y comprueba que el escaneo
+de ZAP del E2E no saque ningún 500.
