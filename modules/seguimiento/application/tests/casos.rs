@@ -197,6 +197,16 @@ async fn crear_busca_o_crea_el_contacto_y_deja_la_oportunidad_en_nuevo_con_su_ca
 }
 
 #[tokio::test]
+async fn admin_plataforma_con_persona_pero_sin_membresia_en_la_empresa_no_queda_de_asesor() {
+    // Aceptación: 018-A1
+    let m = mundo();
+    let mut admin = admin_plataforma();
+    admin.usuario = Some(persona(77));
+    let r = m.c.crear(&admin, A, crear(TELEFONO)).await.unwrap();
+    assert_eq!(r.oportunidad.asesor_id, None);
+}
+
+#[tokio::test]
 async fn crear_con_asesor_origen_y_para_otra_marca_reutiliza_el_contacto() {
     // Aceptación: 018-A3
     let m = mundo();

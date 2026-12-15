@@ -131,7 +131,10 @@ where
             .contactos
             .buscar_o_crear_por_telefono(empresa, &d.telefono)
             .await?;
-        let asesor = d.asesor_id.or(actor.usuario);
+        // Sin asesor pedido, la atiende quien la crea, si trabaja en esta empresa (admin-plataforma no: la clave foránea del
+        // asesor exige una membresía).
+        let es_de_la_empresa = actor.membresias.iter().any(|m| m.empresa == empresa && m.activa);
+        let asesor = d.asesor_id.or(actor.usuario.filter(|_| es_de_la_empresa));
         let nueva = NuevaOportunidad::nueva(contacto.id, d.marca_id, asesor, origen, self.reloj.ahora());
         let g = self.almacen.crear(&Autor::equipo(actor), empresa, &nueva).await?;
         Ok(OportunidadCreadaVista {

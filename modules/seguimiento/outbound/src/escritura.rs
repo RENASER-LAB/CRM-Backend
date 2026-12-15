@@ -1,0 +1,424 @@
+//! Lado de los comandos del adaptador de seguimiento: escribe en PostgreSQL con seguridad por fila. Toda operación corre en una
+//! transacción fijada a su empresa ([`transaccion_de`]): las políticas solo dejan ver y escribir esa empresa. Implementa
+//! [`GuardarOportunidad`], [`GuardarTarea`], [`GuardarInteraccion`] y [`RegistrarAuditoria`]; cada cambio anota su fila de
+//! `seguimiento.auditoria` en esa MISMA transacción (018-R15). El [`Alcance`] se aplica dentro del SQL (`asesor_id = persona`):
+//! lo ajeno no existe. Lo que solo lee está en `lectura.rs`.
+
+use crate::auditoria;
+use crate::filas::{FilaOportunidad, canal_de, etapa_de};
+use kernel::{
+    Autor, EmpresaId, ErrorAlmacen, EventoAuditoria, OportunidadId, RegistrarAuditoria, TareaId, UsuarioId,
+    Version,
+};
+use plataforma::bd::{error_almacen, transaccion_de, viola_foranea};
+use seguimiento_application::Alcance;
+use seguimiento_application::ports::outbound::{
+    ErrorGuardar, GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada,
+    OportunidadGuardada, TareaGuardada, TareaHecha,
+};
+use seguimiento_domain::{CambioDeEtapa, NuevaInteraccion, NuevaOportunidad, Oportunidad};
+use sqlx::{FromRow, PgPool};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+/// Escritura de seguimiento en PostgreSQL.
+#[derive(Clone)]
+pub struct EscrituraSeguimientoPg {
+    pool: PgPool,
+}
+
+impl EscrituraSeguimientoPg {
+    pub fn nuevo(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+/// Traduce el error de escribir por el nombre de su restricción: un asesor o un responsable que no es de la empresa.
+fn error_al_guardar(e: sqlx::Error) -> ErrorGuardar {
+    if viola_foranea(&e, "oportunidades_asesor") || viola_foranea(&e, "tareas_responsable") {
+        ErrorGuardar::AsesorNoExiste
+    } else {
+        ErrorGuardar::Almacen(error_almacen(e))
+    }
+}
+
+/// Lo que devuelve la sentencia de crear: la oportunidad y los ids de sus tareas, por orden de paso.
+#[derive(FromRow)]
+struct FilaCreada {
+    #[sqlx(flatten)]
+    fila: FilaOportunidad,
+    tarea_ids: Vec<Uuid>,
+}
+
+/// Lo que devuelve la sentencia de mover de etapa: la oportunidad y su etapa de antes.
+#[derive(FromRow)]
+struct FilaCambioDeEtapa {
+    #[sqlx(flatten)]
+    fila: FilaOportunidad,
+    etapa_antes: String,
+}
+
+/// Lo que devuelve la sentencia de cambiar el asesor: la oportunidad y su asesor de antes.
+#[derive(FromRow)]
+struct FilaCambioDeAsesor {
+    #[sqlx(flatten)]
+    fila: FilaOportunidad,
+    asesor_antes: Option<Uuid>,
+}
+
+/// Lo que devuelve la sentencia de marcar una tarea: la tarea, la hora de antes y los intentos de su oportunidad.
+#[derive(FromRow)]
+struct FilaTareaHecha {
+    id: Uuid,
+    oportunidad_id: Uuid,
+    paso_cadencia: Option<i16>,
+    canal: String,
+    texto: String,
+    vence_en: OffsetDateTime,
+    hecha_en: Option<OffsetDateTime>,
+    hecha_antes: Option<OffsetDateTime>,
+    intentos: i64,
+}
+
+/// Qué columnas de una oportunidad devuelve cada escritura con `RETURNING`.
+macro_rules! columnas_de_oportunidad {
+    () => {
+        "id, contacto_id, marca_id, asesor_id, etapa, motivo_perdida, atendido_en, version, creado_en"
+    };
+}
+
+impl GuardarOportunidad for EscrituraSeguimientoPg {
+    /// En una transacción fijada a la empresa, un solo `WITH` encadenado: el lead (si trae origen), la oportunidad en `nuevo`
+    /// con su ingreso, su primera fila de historial y sus tareas de cadencia (con el responsable igual al asesor). Después anota
+    /// `crear`. Una clave foránea rota (el asesor no es de la empresa) deshace todo.
+    async fn crear(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        nueva: &NuevaOportunidad,
+    ) -> Result<OportunidadGuardada, ErrorGuardar> {
+        let canales: Vec<&str> = nueva.tareas.iter().map(|t| t.paso.canal.como_texto()).collect();
+        let pasos: Vec<i16> = nueva.tareas.iter().map(|t| i16::from(t.paso.dia)).collect();
+        let textos: Vec<&str> = nueva.tareas.iter().map(|t| t.paso.texto).collect();
+        let vencen: Vec<OffsetDateTime> = nueva.tareas.iter().map(|t| t.vence_en).collect();
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let creada: FilaCreada = sqlx::query_as(concat!(
+            "WITH lead AS (
+                 INSERT INTO seguimiento.leads (empresa_id, contacto_id, origen, recibido_en)
+                 SELECT $1, $2, $3, $7 WHERE $3::text IS NOT NULL
+                 RETURNING id),
+             op AS (
+                 INSERT INTO seguimiento.oportunidades
+                     (empresa_id, contacto_id, marca_id, lead_id, asesor_id, creado_en, actualizado_en)
+                 VALUES ($1, $2, $4, (SELECT id FROM lead), $5, $7, $7)
+                 RETURNING ",
+            columnas_de_oportunidad!(),
+            "),
+             etapa AS (
+                 INSERT INTO seguimiento.oportunidad_etapas (empresa_id, oportunidad_id, etapa, cambiado_por, cambiado_en)
+                 SELECT $1, id, 'nuevo', $6, $7 FROM op),
+             tareas AS (
+                 INSERT INTO seguimiento.tareas
+                     (empresa_id, oportunidad_id, responsable_id, canal, paso_cadencia, texto, vence_en)
+                 SELECT $1, op.id, $5, t.canal, t.paso, t.texto, t.vence
+                 FROM op, unnest($8::text[], $9::smallint[], $10::text[], $11::timestamptz[]) AS t(canal, paso, texto, vence)
+                 RETURNING id, paso_cadencia)
+             SELECT op.*, ARRAY(SELECT id FROM tareas ORDER BY paso_cadencia) AS tarea_ids FROM op"
+        ))
+        .bind(empresa.valor())
+        .bind(nueva.contacto.valor())
+        .bind(nueva.origen.map(|o| o.como_texto()))
+        .bind(nueva.marca.valor())
+        .bind(nueva.asesor.map(UsuarioId::valor))
+        .bind(autor.usuario().map(UsuarioId::valor))
+        .bind(nueva.ingreso)
+        .bind(canales)
+        .bind(pasos)
+        .bind(textos)
+        .bind(vencen)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(error_al_guardar)?;
+        if creada.tarea_ids.len() != nueva.tareas.len() {
+            return Err(ErrorGuardar::Almacen(ErrorAlmacen::Interno(
+                "seguimiento: la cadencia no quedó completa".into(),
+            )));
+        }
+        let oportunidad = creada.fila.a_oportunidad()?;
+        auditoria::anotar(&mut tx, &auditoria::al_crear(autor, empresa, &oportunidad)?).await?;
+        tx.commit().await.map_err(error_almacen)?;
+        let tareas = nueva
+            .tareas
+            .iter()
+            .zip(creada.tarea_ids)
+            .map(|(t, id)| TareaGuardada {
+                id: TareaId::desde(id),
+                paso_cadencia: Some(t.paso.dia),
+                canal: t.paso.canal,
+                texto: t.paso.texto.to_owned(),
+                vence_en: t.vence_en,
+                hecha_en: None,
+            })
+            .collect();
+        Ok(OportunidadGuardada { oportunidad, tareas })
+    }
+
+    /// Un solo `UPDATE … RETURNING` que exige la versión y el alcance, y escribe la fila de historial en el mismo `WITH`. La
+    /// versión y el motivo solo se tocan si la etapa de verdad cambia (`CASE WHEN etapa <> $3`; en un `UPDATE`, el lado derecho
+    /// ve la fila de antes): pedir la misma etapa devuelve lo mismo, sin historial ni auditoría. Si no toca filas, una lectura
+    /// dice si no existe (o es ajena) o si la versión cambió. Si cambió, anota `cambiar_etapa`.
+    async fn mover_de_etapa(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        alcance: Alcance,
+        oportunidad: OportunidadId,
+        cambio: &CambioDeEtapa,
+        version: Version,
+    ) -> Result<Oportunidad, ErrorGuardar> {
+        let persona = alcance.persona().map(UsuarioId::valor);
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let cambiada: Option<FilaCambioDeEtapa> = sqlx::query_as(concat!(
+            "WITH cambiada AS (
+                 UPDATE seguimiento.oportunidades SET
+                     etapa = $3,
+                     motivo_perdida = CASE WHEN etapa = $3 THEN motivo_perdida ELSE $4 END,
+                     version = CASE WHEN etapa <> $3 THEN version + 1 ELSE version END,
+                     actualizado_en = CASE WHEN etapa <> $3 THEN now() ELSE actualizado_en END
+                 WHERE empresa_id = $1 AND id = $2 AND version = $5 AND ($6::uuid IS NULL OR asesor_id = $6)
+                 RETURNING ",
+            columnas_de_oportunidad!(),
+            ", old.etapa AS etapa_antes),
+             historial AS (
+                 INSERT INTO seguimiento.oportunidad_etapas (empresa_id, oportunidad_id, etapa, cambiado_por)
+                 SELECT $1, id, etapa, $7 FROM cambiada WHERE etapa <> etapa_antes)
+             SELECT * FROM cambiada"
+        ))
+        .bind(empresa.valor())
+        .bind(oportunidad.valor())
+        .bind(cambio.etapa().como_texto())
+        .bind(cambio.motivo())
+        .bind(version.0)
+        .bind(persona)
+        .bind(autor.usuario().map(UsuarioId::valor))
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_al_guardar)?;
+        let Some(c) = cambiada else {
+            let existe = existe_visible(&mut tx, empresa, oportunidad, persona).await?;
+            tx.commit().await.map_err(error_almacen)?;
+            return Err(if existe {
+                ErrorGuardar::ConflictoVersion
+            } else {
+                ErrorGuardar::NoExiste
+            });
+        };
+        let nueva = c.fila.a_oportunidad()?;
+        let antes = etapa_de(&c.etapa_antes)?;
+        if let Some(evento) = auditoria::al_mover_de_etapa(autor, empresa, &nueva, antes)? {
+            auditoria::anotar(&mut tx, &evento).await?;
+        }
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(nueva)
+    }
+
+    /// Un solo `UPDATE … RETURNING` que exige la versión y el alcance, y en el mismo `WITH` pasa las tareas pendientes al
+    /// nuevo asesor. La versión solo sube si el asesor de verdad cambia. Si no toca filas, una lectura dice por qué. Si
+    /// cambió, anota `cambiar_asesor`; una clave foránea rota (no es de la empresa) deshace todo.
+    async fn cambiar_asesor(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        alcance: Alcance,
+        oportunidad: OportunidadId,
+        asesor: Option<UsuarioId>,
+        version: Version,
+    ) -> Result<Oportunidad, ErrorGuardar> {
+        let persona = alcance.persona().map(UsuarioId::valor);
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let cambiada: Option<FilaCambioDeAsesor> = sqlx::query_as(concat!(
+            "WITH cambiada AS (
+                 UPDATE seguimiento.oportunidades SET
+                     asesor_id = $3,
+                     version = CASE WHEN asesor_id IS DISTINCT FROM $3 THEN version + 1 ELSE version END,
+                     actualizado_en = CASE WHEN asesor_id IS DISTINCT FROM $3 THEN now() ELSE actualizado_en END
+                 WHERE empresa_id = $1 AND id = $2 AND version = $4 AND ($5::uuid IS NULL OR asesor_id = $5)
+                 RETURNING ",
+            columnas_de_oportunidad!(),
+            ", old.asesor_id AS asesor_antes),
+             tareas AS (
+                 UPDATE seguimiento.tareas t SET responsable_id = $3
+                 FROM cambiada c
+                 WHERE t.empresa_id = $1 AND t.oportunidad_id = c.id AND t.hecha_en IS NULL
+                   AND c.asesor_id IS DISTINCT FROM c.asesor_antes)
+             SELECT * FROM cambiada"
+        ))
+        .bind(empresa.valor())
+        .bind(oportunidad.valor())
+        .bind(asesor.map(UsuarioId::valor))
+        .bind(version.0)
+        .bind(persona)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_al_guardar)?;
+        let Some(c) = cambiada else {
+            let existe = existe_visible(&mut tx, empresa, oportunidad, persona).await?;
+            tx.commit().await.map_err(error_almacen)?;
+            return Err(if existe {
+                ErrorGuardar::ConflictoVersion
+            } else {
+                ErrorGuardar::NoExiste
+            });
+        };
+        let nueva = c.fila.a_oportunidad()?;
+        if let Some(evento) =
+            auditoria::al_cambiar_asesor(autor, empresa, &nueva, c.asesor_antes.map(UsuarioId::desde))?
+        {
+            auditoria::anotar(&mut tx, &evento).await?;
+        }
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(nueva)
+    }
+}
+
+/// ¿La oportunidad existe en la empresa y la ve ese alcance? Se usa solo cuando un `UPDATE` no tocó filas, para decir si fue
+/// porque no existe (404) o porque la versión cambió (409).
+async fn existe_visible(
+    tx: &mut sqlx::PgConnection,
+    empresa: EmpresaId,
+    oportunidad: OportunidadId,
+    persona: Option<Uuid>,
+) -> Result<bool, ErrorAlmacen> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM seguimiento.oportunidades
+                        WHERE empresa_id = $1 AND id = $2 AND ($3::uuid IS NULL OR asesor_id = $3))",
+    )
+    .bind(empresa.valor())
+    .bind(oportunidad.valor())
+    .bind(persona)
+    .fetch_one(tx)
+    .await
+    .map_err(error_almacen)
+}
+
+impl GuardarTarea for EscrituraSeguimientoPg {
+    /// Un solo `UPDATE … RETURNING` que pone `hecha_en` solo si todavía no la tiene (`COALESCE`: dos a la vez dejan la hora de
+    /// la primera) y exige que la oportunidad de la tarea sea visible para ese alcance. Devuelve también la hora de antes y los
+    /// pasos de cadencia hechos de la oportunidad. Si no hay fila, la tarea no existe. Anota `hacer_tarea` solo si cambió.
+    async fn marcar_hecha(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        alcance: Alcance,
+        tarea: TareaId,
+        ahora: OffsetDateTime,
+    ) -> Result<TareaHecha, ErrorGuardar> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let hecha: Option<FilaTareaHecha> = sqlx::query_as(
+            "WITH hecha AS (
+                 UPDATE seguimiento.tareas t SET hecha_en = COALESCE(t.hecha_en, $3)
+                 FROM seguimiento.oportunidades o
+                 WHERE t.empresa_id = $1 AND t.id = $2 AND o.empresa_id = t.empresa_id AND o.id = t.oportunidad_id
+                   AND ($4::uuid IS NULL OR o.asesor_id = $4)
+                 RETURNING t.id, t.oportunidad_id, t.paso_cadencia, t.canal, t.texto, t.vence_en, t.hecha_en,
+                           old.hecha_en AS hecha_antes)
+             SELECT h.*,
+                    (SELECT count(*) FROM seguimiento.tareas x
+                     WHERE x.empresa_id = $1 AND x.oportunidad_id = h.oportunidad_id AND x.paso_cadencia IS NOT NULL
+                       AND (x.hecha_en IS NOT NULL OR x.id = h.id)) AS intentos
+             FROM hecha h",
+        )
+        .bind(empresa.valor())
+        .bind(tarea.valor())
+        .bind(ahora)
+        .bind(alcance.persona().map(UsuarioId::valor))
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_al_guardar)?;
+        let h = hecha.ok_or(ErrorGuardar::NoExiste)?;
+        if h.hecha_antes.is_none() {
+            auditoria::anotar(&mut tx, &auditoria::al_hacer_tarea(autor, empresa, h.id)?).await?;
+        }
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(TareaHecha {
+            tarea: TareaGuardada {
+                id: TareaId::desde(h.id),
+                paso_cadencia: h.paso_cadencia.and_then(|p| u8::try_from(p).ok()),
+                canal: canal_de(&h.canal)?,
+                texto: h.texto,
+                vence_en: h.vence_en,
+                hecha_en: h.hecha_en,
+            },
+            oportunidad: OportunidadId::desde(h.oportunidad_id),
+            intentos: h.intentos,
+        })
+    }
+}
+
+impl GuardarInteraccion for EscrituraSeguimientoPg {
+    /// Un solo `WITH`: lee la oportunidad visible, marca `atendido_en` solo si es de una persona, todavía no lo tiene y no es
+    /// del bot (`atendido_en IS NULL`: dos primeras a la vez dejan una sola ganadora, la otra espera el candado de la fila y ya
+    /// no lo encuentra vacío) e inserta la interacción. Si no hay oportunidad visible, no devuelve filas. Anota `registrar` y,
+    /// si marcó la atención, `atender`.
+    async fn registrar(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        alcance: Alcance,
+        nueva: &NuevaInteraccion,
+        ahora: OffsetDateTime,
+    ) -> Result<InteraccionGuardada, ErrorGuardar> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let escrita: Option<(Uuid, OffsetDateTime, bool)> = sqlx::query_as(
+            "WITH op AS (
+                 SELECT id, contacto_id FROM seguimiento.oportunidades
+                 WHERE empresa_id = $1 AND id = $2 AND ($3::uuid IS NULL OR asesor_id = $3)),
+             atendida AS (
+                 UPDATE seguimiento.oportunidades SET atendido_en = $9, actualizado_en = $9
+                 WHERE empresa_id = $1 AND id = $2 AND atendido_en IS NULL AND $8 AND EXISTS (SELECT 1 FROM op)
+                 RETURNING id),
+             nueva AS (
+                 INSERT INTO seguimiento.interacciones
+                     (empresa_id, contacto_id, oportunidad_id, autor_tipo, autor_id, tipo, texto, creado_en)
+                 SELECT $1, op.contacto_id, op.id, $4, $5, $6, $7, $9 FROM op
+                 RETURNING id, creado_en)
+             SELECT nueva.id, nueva.creado_en, EXISTS (SELECT 1 FROM atendida) AS marco FROM nueva",
+        )
+        .bind(empresa.valor())
+        .bind(nueva.oportunidad.valor())
+        .bind(alcance.persona().map(UsuarioId::valor))
+        .bind(nueva.autor.como_texto())
+        .bind(nueva.autor.persona().map(UsuarioId::valor))
+        .bind(nueva.tipo.como_texto())
+        .bind(nueva.texto.como_texto())
+        .bind(nueva.marca_atencion())
+        .bind(ahora)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_al_guardar)?;
+        let (id, creado_en, marco_atencion) = escrita.ok_or(ErrorGuardar::NoExiste)?;
+        let evento =
+            auditoria::al_registrar_interaccion(autor, empresa, id, nueva.oportunidad.valor(), nueva.tipo)?;
+        auditoria::anotar(&mut tx, &evento).await?;
+        if marco_atencion {
+            auditoria::anotar(
+                &mut tx,
+                &auditoria::al_atender(autor, empresa, nueva.oportunidad.valor())?,
+            )
+            .await?;
+        }
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(InteraccionGuardada {
+            creado_en,
+            marco_atencion,
+        })
+    }
+}
+
+impl RegistrarAuditoria for EscrituraSeguimientoPg {
+    /// Guarda un evento suelto de una empresa en `seguimiento.auditoria`, en su propia transacción, con
+    /// [`plataforma::auditoria::registrar_suelto`].
+    async fn registrar(&self, evento: &EventoAuditoria) -> Result<(), ErrorAlmacen> {
+        plataforma::auditoria::registrar_suelto(&self.pool, auditoria::SQL_INSERTAR, evento).await
+    }
+}
