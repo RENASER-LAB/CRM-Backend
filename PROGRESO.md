@@ -49,9 +49,21 @@ Corto a propósito: lo viejo se borra (queda en git).
 - Decidido por el dueño el 2026-12-15: 8 crates de apoyo aprobados, Keycloak en Docker como proveedor de login,
   PostgreSQL 18 y claves foráneas entre módulos. Sin login todavía: el servicio escucha solo en 127.0.0.1.
 
+## Estado verificado — 2026-12-15 (login, rama `feature/login-keycloak`, sobre `fix/3-nombre-por-empresa`)
+- Spec 003 (`specs/003-login-keycloak/`): T1 a T6 hechas. Módulo `identidad` (4 crates, sin `api`): introspección con
+  `oauth2` 5.0 y `reqwest` 0.12.28 (el dueño cambió `openidconnect` por la vulnerabilidad de `rsa`), caché de 15 s solo
+  de sesiones activas, tope de 4 KB por token y 32 llamadas a la vez a Keycloak, audiencia exigida.
+- Una persona, una cuenta de Keycloak (UNIQUE). Política de solo lectura `propias` en `usuarios.membresias`.
+  `kernel::Acceso::registrar` deja cada negación en las trazas. `chrono` es excepción anotada (ADR 0001).
+- `scripts/verificar.sh` en 0 con 120 pruebas; `scripts/e2e.sh` en 0 con 35 comprobaciones contra Keycloak 26.8.2 y
+  PostgreSQL 18 reales (realm de desarrollo en `deploy/local/keycloak/`). Revisor: «falla» en la 1.ª ronda (3 bloqueos,
+  arreglados en 4 commits).
+- Pendiente antes de desplegar: TLS hacia Keycloak (hoy http en local; no hay crate de TLS aprobado).
+
 ## Siguiente paso
-- Fase 1: revisión independiente, PR y aprobación del dueño. Después, el login con Keycloak (falta aprobar el crate
-  que valida sus tokens) y la autorización por rol (RBAC).
+- Login: 2.ª ronda del revisor, verificador, PR (base `fix/3-nombre-por-empresa`) y aprobación del dueño.
+- En paralelo, tres features desde el login, cada una en su worktree: los cinco tipos de prueba (004), OpenAPI con
+  Swagger y escaneo de ZAP (005) y menos consultas a la base (006).
 - Con su plan, revisar lo que haga falta (tablas, rutas de la API y orden de trabajo), sin código hasta que lo apruebe.
   Punto de partida: `../crm-prototipo/docs/diseno-bd-tablas.json` (propuesta de noviembre), comparado con lo que el
   frontend sumó después: responsable de cada número de WhatsApp, aprobaciones de Coordinación, landing y flujo del

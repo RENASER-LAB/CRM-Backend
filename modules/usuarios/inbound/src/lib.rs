@@ -10,7 +10,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use dto::{AgregarDto, CambiarRolDto, FiltroDto, MiembroDto, PaginaDto, RolDto};
 use kernel::{EmpresaId, UsuarioId};
-use plataforma::http::{ConsultaValida, ErrorHttp, JsonValido, RutaValida};
+use plataforma::http::{ActorActual, ConsultaValida, ErrorHttp, JsonValido, RutaValida};
 use std::sync::Arc;
 use usuarios_application::{CasosUsuarios, ErrorUsuarios};
 use uuid::Uuid;
@@ -46,20 +46,25 @@ fn ids((empresa, usuario): (Uuid, Uuid)) -> (EmpresaId, UsuarioId) {
 /// `GET …/roles`: los roles de la empresa con [`CasosUsuarios::roles`].
 async fn roles<C: CasosUsuarios>(
     State(casos): State<Arc<C>>,
+    ActorActual(actor): ActorActual,
     RutaValida(empresa): RutaValida<Uuid>,
 ) -> Result<Json<Vec<RolDto>>, ErrorHttp> {
-    let r = casos.roles(EmpresaId::desde(empresa)).await.map_err(a_http)?;
+    let r = casos
+        .roles(&actor, EmpresaId::desde(empresa))
+        .await
+        .map_err(a_http)?;
     Ok(Json(r.into_iter().map(Into::into).collect()))
 }
 
 /// `POST …/usuarios`: suma una persona con [`CasosUsuarios::agregar`] y responde 201 con `Location`.
 async fn agregar<C: CasosUsuarios>(
     State(casos): State<Arc<C>>,
+    ActorActual(actor): ActorActual,
     RutaValida(empresa): RutaValida<Uuid>,
     JsonValido(d): JsonValido<AgregarDto>,
 ) -> Result<impl IntoResponse, ErrorHttp> {
     let m = casos
-        .agregar(EmpresaId::desde(empresa), d.into())
+        .agregar(&actor, EmpresaId::desde(empresa), d.into())
         .await
         .map_err(a_http)?;
     let ubicacion = format!("/v1/empresas/{empresa}/usuarios/{}", m.usuario_id);
@@ -73,12 +78,13 @@ async fn agregar<C: CasosUsuarios>(
 /// `GET …/usuarios`: una página con [`CasosUsuarios::listar`].
 async fn listar<C: CasosUsuarios>(
     State(casos): State<Arc<C>>,
+    ActorActual(actor): ActorActual,
     RutaValida(empresa): RutaValida<Uuid>,
     ConsultaValida(f): ConsultaValida<FiltroDto>,
 ) -> Result<Json<PaginaDto>, ErrorHttp> {
     Ok(Json(
         casos
-            .listar(EmpresaId::desde(empresa), f.into())
+            .listar(&actor, EmpresaId::desde(empresa), f.into())
             .await
             .map_err(a_http)?
             .into(),
@@ -88,40 +94,48 @@ async fn listar<C: CasosUsuarios>(
 /// `GET …/usuarios/{usuario_id}`: una persona con [`CasosUsuarios::ver`].
 async fn ver<C: CasosUsuarios>(
     State(casos): State<Arc<C>>,
+    ActorActual(actor): ActorActual,
     RutaValida(r): RutaValida<(Uuid, Uuid)>,
 ) -> Result<Json<MiembroDto>, ErrorHttp> {
     let (e, u) = ids(r);
-    Ok(Json(casos.ver(e, u).await.map_err(a_http)?.into()))
+    Ok(Json(casos.ver(&actor, e, u).await.map_err(a_http)?.into()))
 }
 
 /// `PATCH …/usuarios/{usuario_id}`: cambia el rol con [`CasosUsuarios::cambiar_rol`]; exige `version`.
 async fn cambiar_rol<C: CasosUsuarios>(
     State(casos): State<Arc<C>>,
+    ActorActual(actor): ActorActual,
     RutaValida(r): RutaValida<(Uuid, Uuid)>,
     JsonValido(d): JsonValido<CambiarRolDto>,
 ) -> Result<Json<MiembroDto>, ErrorHttp> {
     let (e, u) = ids(r);
     Ok(Json(
-        casos.cambiar_rol(e, u, d.into()).await.map_err(a_http)?.into(),
+        casos
+            .cambiar_rol(&actor, e, u, d.into())
+            .await
+            .map_err(a_http)?
+            .into(),
     ))
 }
 
 /// `POST …/suspender`: con [`CasosUsuarios::suspender`]; repetirlo no cambia nada.
 async fn suspender<C: CasosUsuarios>(
     State(casos): State<Arc<C>>,
+    ActorActual(actor): ActorActual,
     RutaValida(r): RutaValida<(Uuid, Uuid)>,
 ) -> Result<Json<MiembroDto>, ErrorHttp> {
     let (e, u) = ids(r);
-    Ok(Json(casos.suspender(e, u).await.map_err(a_http)?.into()))
+    Ok(Json(casos.suspender(&actor, e, u).await.map_err(a_http)?.into()))
 }
 
 /// `POST …/activar`: con [`CasosUsuarios::activar`].
 async fn activar<C: CasosUsuarios>(
     State(casos): State<Arc<C>>,
+    ActorActual(actor): ActorActual,
     RutaValida(r): RutaValida<(Uuid, Uuid)>,
 ) -> Result<Json<MiembroDto>, ErrorHttp> {
     let (e, u) = ids(r);
-    Ok(Json(casos.activar(e, u).await.map_err(a_http)?.into()))
+    Ok(Json(casos.activar(&actor, e, u).await.map_err(a_http)?.into()))
 }
 
 /// Traduce el error del caso de uso a su código HTTP y a un mensaje en español.
@@ -140,6 +154,7 @@ fn a_http(e: ErrorUsuarios) -> ErrorHttp {
             "conflicto_version",
             "La persona cambió desde que la leíste. Vuelve a leerla y repite el cambio.",
         ),
+        ErrorUsuarios::SinPermiso => ErrorHttp::sin_permiso(),
         ErrorUsuarios::Almacen(a) => a.into(),
     }
 }

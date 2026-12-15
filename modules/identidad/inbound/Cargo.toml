@@ -1,0 +1,21 @@
+[package]
+name = "identidad-inbound"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+kernel.workspace = true
+plataforma.workspace = true
+identidad-application.workspace = true
+axum.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+identidad-domain.workspace = true
+tokio.workspace = true
+tower.workspace = true
+
+[lints]
+workspace = true

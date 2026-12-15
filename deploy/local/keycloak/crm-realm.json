@@ -1,0 +1,111 @@
+{
+  "realm": "crm",
+  "enabled": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "admin-plataforma",
+        "description": "Administra la plataforma: crea empresas y maneja a las personas de cualquiera"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "crm-backend",
+      "description": "El backend: solo valida tokens por introspección. Secreto solo de desarrollo.",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "solo-desarrollo-crm-backend",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false
+    },
+    {
+      "clientId": "crm-pruebas",
+      "description": "Solo para el E2E y pruebas en local: pide tokens con usuario y clave. Nunca en producción.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "audiencia-crm-backend",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "crm-backend",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "plataforma",
+      "email": "plataforma@renaser.pe",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Admin",
+      "lastName": "Plataforma",
+      "realmRoles": [
+        "admin-plataforma"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "solo-pruebas",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "rosa",
+      "email": "rosa@renaser.pe",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Rosa",
+      "lastName": "Quispe",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "solo-pruebas",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "juan",
+      "email": "juan@renaser.pe",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Juan",
+      "lastName": "Pérez",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "solo-pruebas",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "sinverificar",
+      "email": "sinverificar@renaser.pe",
+      "emailVerified": false,
+      "enabled": true,
+      "firstName": "Sin",
+      "lastName": "Verificar",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "solo-pruebas",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

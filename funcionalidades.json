@@ -13,6 +13,18 @@
       "descripcion": "Usuarios de una empresa: 5 roles base, agregar personas (una sola por correo en todas sus empresas), listar, ver, cambiar rol con control de versión, suspender y reactivar; cada empresa ve solo lo suyo, también en la base",
       "prueba": "scripts/verificar.sh en 0 (incluye la prueba de seguridad por fila) y scripts/e2e.sh en 0",
       "estado": "pasa"
+    },
+    {
+      "id": "F03",
+      "descripcion": "Login con Keycloak: cada ruta /v1 exige sesión validada por introspección; la cuenta se enlaza a la persona por correo verificado (una persona, una cuenta); permisos por rol: admin-plataforma maneja todo, el Administrador de una empresa maneja a sus personas, los demás solo ven; empresa ajena 404; Keycloak caído 503; cada negación queda en las trazas sin el token",
+      "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso, integración HTTP con Keycloak de mentira y PostgreSQL 18) y scripts/e2e.sh en 0 con Keycloak 26.8.2 real",
+      "estado": "pasa"
+    },
+    {
+      "id": "F06",
+      "descripcion": "Menos viajes a PostgreSQL por pedido: cada ruta de /v1 hace entre 3 y 9 (antes entre 3 y 19), con un tope por ruta que falla si alguien agrega una consulta",
+      "prueba": "scripts/verificar.sh en 0 (apps/api/tests/sentencias.rs) y scripts/e2e.sh en 0",
+      "estado": "pendiente"
     }
   ]
 }

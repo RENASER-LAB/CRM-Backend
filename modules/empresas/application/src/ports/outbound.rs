@@ -33,7 +33,8 @@ pub trait GuardarEmpresa: Send + Sync {
         cambios: &CambiosEmpresa,
         version: Version,
     ) -> impl Future<Output = Result<Empresa, ErrorGuardar>> + Send;
-    /// Cambia el estado y sube la versión.
+    /// Lleva la empresa a ese estado y sube la versión. Si ya está en él, la devuelve como está, sin cambiarla ni subir
+    /// la versión: repetirlo es seguro. [`ErrorGuardar::NoExiste`] si no existe.
     fn cambiar_estado(
         &self,
         id: EmpresaId,

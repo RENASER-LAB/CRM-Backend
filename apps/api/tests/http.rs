@@ -1,98 +1,28 @@
 //! Pruebas de integración: pedidos HTTP reales a la aplicación completa contra PostgreSQL 18 de prueba
-//! (`scripts/bd-prueba.sh`). Recorren los requisitos de specs/001-empresas-usuarios.
+//! (`scripts/bd-prueba.sh`) y un Keycloak de mentira (`comun`). Recorren los requisitos de specs/001-empresas-usuarios
+//! y specs/003-login-keycloak.
 //!
 //! Necesitan `TEST_DATABASE_URL` (crm_app) y `TEST_DATABASE_URL_MIGRACIONES` (dueño de las tablas). Sin ella se saltan, salvo con `EXIGIR_BD=1` (lo pone `scripts/verificar.sh`), que
 //! las hace fallar: así no pasan en silencio sin haber corrido.
 #![allow(clippy::unwrap_used)]
 
+mod comun;
+
 use axum::Router;
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
+use axum::http::{Method, StatusCode};
+use comun::{agregar, app_con, correo, crear_empresa, pedir, pedir_como, rol, slug};
 use serde_json::{Value, json};
-use std::time::Duration;
-use tower::ServiceExt;
 use uuid::Uuid;
 
-/// La aplicación conectada a la base de prueba, ya migrada; `None` si no hay base y no se exige.
+/// La aplicación conectada a la base de prueba, ya migrada, con un Keycloak de mentira que responde.
 async fn app() -> Option<(Router, sqlx::PgPool)> {
-    let (Ok(url), Ok(url_dueno)) = (
-        std::env::var("TEST_DATABASE_URL"),
-        std::env::var("TEST_DATABASE_URL_MIGRACIONES"),
-    ) else {
-        assert!(
-            std::env::var("EXIGIR_BD").is_err(),
-            "faltan las URL de la base de prueba y EXIGIR_BD=1 las exige"
-        );
-        eprintln!("sin TEST_DATABASE_URL y TEST_DATABASE_URL_MIGRACIONES: se salta la prueba de integración");
-        return None;
-    };
-    // Migra el dueño de las tablas; la app y las pruebas usan crm_app, que no lo es.
-    let dueno = plataforma::bd::conectar(&url_dueno, 2).await.unwrap();
-    crm_api::migrar(&dueno).await.unwrap();
-    dueno.close().await;
-    let pool = plataforma::bd::conectar(&url, 5).await.unwrap();
-    Some((crm_api::aplicacion(pool.clone(), Duration::from_secs(10)), pool))
-}
-
-/// Un pedido y su respuesta: estado, cuerpo JSON (o `null`) y el `x-request-id`.
-async fn pedir(
-    app: &Router,
-    metodo: Method,
-    ruta: &str,
-    cuerpo: Option<Value>,
-) -> (StatusCode, Value, Option<String>) {
-    let mut req = Request::builder().method(metodo).uri(ruta);
-    let body = match cuerpo {
-        Some(v) => {
-            req = req.header("content-type", "application/json");
-            Body::from(v.to_string())
-        }
-        None => Body::empty(),
-    };
-    let r = app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
-    let estado = r.status();
-    let id = r
-        .headers()
-        .get("x-request-id")
-        .map(|v| v.to_str().unwrap().to_owned());
-    let bytes = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
-    let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-    (estado, json, id)
-}
-
-/// Un slug que no choca con otras pruebas que corren en paralelo sobre la misma base.
-fn slug() -> String {
-    format!("prueba-{}", &Uuid::new_v4().simple().to_string()[..12])
+    let keycloak = comun::keycloak().await;
+    app_con(keycloak).await
 }
 
 /// RUC de 11 dígitos distinto en cada llamada.
 fn ruc() -> String {
     format!("20{:09}", Uuid::new_v4().as_u128() % 1_000_000_000)
-}
-
-async fn crear_empresa(app: &Router) -> Value {
-    let (s, e, _) = pedir(
-        app,
-        Method::POST,
-        "/v1/empresas",
-        Some(json!({"nombre": "Renaser", "slug": slug()})),
-    )
-    .await;
-    assert_eq!(s, StatusCode::CREATED);
-    e
-}
-
-async fn rol(app: &Router, empresa: &str, nombre: &str) -> String {
-    let (_, roles, _) = pedir(app, Method::GET, &format!("/v1/empresas/{empresa}/roles"), None).await;
-    roles
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["nombre"] == nombre)
-        .unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .into()
 }
 
 #[tokio::test]
@@ -628,4 +558,484 @@ async fn una_empresa_no_ve_el_nombre_que_otra_le_puso_a_una_persona() {
         vec!["R. Q."],
         "el listado de A también usa el nombre de A"
     );
+}
+
+// ---------- Spec 003: login con Keycloak y permisos ----------
+
+#[tokio::test]
+async fn login_sin_sesion_valida_es_401_y_salud_no_pide_token() {
+    let Some((app, _)) = app().await else { return };
+    // FR-001 y FR-003: sin token, con otro esquema o con token vencido, 401.
+    for token in [None, Some("vencido")] {
+        let (s, e, _) = pedir_como(&app, token, Method::GET, "/v1/empresas", None).await;
+        assert_eq!(
+            (s, e["error"]["codigo"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("no_autenticado"))
+        );
+    }
+    let (s, _, _) = pedir_como(
+        &app,
+        None,
+        Method::POST,
+        "/v1/empresas",
+        Some(json!({"nombre": "X"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    for ruta in ["/salud", "/listo"] {
+        assert_eq!(
+            pedir_como(&app, None, Method::GET, ruta, None).await.0,
+            StatusCode::NO_CONTENT
+        );
+    }
+}
+
+#[tokio::test]
+async fn login_con_keycloak_caido_es_503_y_nunca_deja_pasar() {
+    let Some((caido, _)) = app_con(comun::keycloak_caido().await).await else {
+        return;
+    };
+    // FR-008 y SC-004.
+    let (s, e, _) = pedir(&caido, Method::GET, "/v1/empresas", None).await;
+    assert_eq!(
+        (s, e["error"]["codigo"].as_str()),
+        (StatusCode::SERVICE_UNAVAILABLE, Some("no_disponible"))
+    );
+    assert_eq!(
+        pedir_como(&caido, None, Method::GET, "/salud", None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    // Keycloak responde 500: igual 503.
+    let Some((sano, _)) = app().await else { return };
+    assert_eq!(
+        pedir_como(&sano, Some("roto"), Method::GET, "/v1/empresas", None)
+            .await
+            .0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+}
+
+#[tokio::test]
+async fn login_el_administrador_maneja_personas_y_los_demas_solo_ven() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let (rosa, juan) = (correo("rosa"), correo("juan"));
+    agregar(&app, &a, &rosa, "Administrador").await;
+    agregar(&app, &a, &juan, "Gerencia").await;
+    let (t_rosa, t_juan) = (format!("persona:{rosa}"), format!("persona:{juan}"));
+    let ruta = format!("/v1/empresas/{a}/usuarios");
+
+    // FR-007: la primera vez se enlaza por correo; FR-006: ve su empresa, sus roles y sus personas.
+    for r in [
+        format!("/v1/empresas/{a}"),
+        format!("/v1/empresas/{a}/roles"),
+        ruta.clone(),
+    ] {
+        assert_eq!(
+            pedir_como(&app, Some(&t_juan), Method::GET, &r, None).await.0,
+            StatusCode::OK,
+            "{r}"
+        );
+    }
+    // FR-005: solo el Administrador agrega personas; Gerencia recibe 403.
+    let nueva = json!({"correo": correo("ana"), "nombre": "Ana", "rol_id": rol(&app, &a, "Marketing").await});
+    let (s, _, _) = pedir_como(&app, Some(&t_juan), Method::POST, &ruta, Some(nueva.clone())).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _, _) = pedir_como(&app, Some(&t_rosa), Method::POST, &ruta, Some(nueva)).await;
+    assert_eq!(s, StatusCode::CREATED);
+    // FR-004 y FR-013: crear, listar todas y editar empresas es solo de admin-plataforma.
+    let (s, _, _) = pedir_como(&app, Some(&t_rosa), Method::GET, "/v1/empresas", None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let alta = json!({"nombre": "Otra", "slug": slug()});
+    let (s, _, _) = pedir_como(&app, Some(&t_rosa), Method::POST, "/v1/empresas", Some(alta)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _, _) = pedir_como(
+        &app,
+        Some(&t_rosa),
+        Method::POST,
+        &format!("/v1/empresas/{a}/suspender"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn login_una_empresa_ajena_es_404_y_sin_correo_verificado_no_se_entra() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let b = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let rosa = correo("rosa");
+    agregar(&app, &a, &rosa, "Administrador").await;
+    // SC-003: la empresa ajena no existe para ella, ni para ver ni para cambiar.
+    let t = format!("persona:{rosa}");
+    for r in [format!("/v1/empresas/{b}"), format!("/v1/empresas/{b}/usuarios")] {
+        assert_eq!(
+            pedir_como(&app, Some(&t), Method::GET, &r, None).await.0,
+            StatusCode::NOT_FOUND,
+            "{r}"
+        );
+    }
+    // FR-010: con el correo sin verificar no se enlaza: su propia empresa también es 404.
+    let otra = correo("otra");
+    agregar(&app, &a, &otra, "Administrador").await;
+    let t_otra = format!("sinverificar:{otra}");
+    assert_eq!(
+        pedir_como(
+            &app,
+            Some(&t_otra),
+            Method::GET,
+            &format!("/v1/empresas/{a}"),
+            None
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn login_empresa_o_membresia_suspendida_no_ve_nada_pero_admin_plataforma_si() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let (rosa, juan) = (correo("rosa"), correo("juan"));
+    agregar(&app, &a, &rosa, "Administrador").await;
+    let id_juan = agregar(&app, &a, &juan, "Gerencia").await;
+    let ver = format!("/v1/empresas/{a}");
+    let (t_rosa, t_juan) = (format!("persona:{rosa}"), format!("persona:{juan}"));
+    assert_eq!(
+        pedir_como(&app, Some(&t_juan), Method::GET, &ver, None).await.0,
+        StatusCode::OK
+    );
+    // Membresía suspendida: deja de ver su empresa en el siguiente pedido.
+    let (s, _, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{a}/usuarios/{id_juan}/suspender"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        pedir_como(&app, Some(&t_juan), Method::GET, &ver, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    // FR-012: empresa suspendida, su gente no ve nada; admin-plataforma sí, y la puede reactivar.
+    assert_eq!(
+        pedir(&app, Method::POST, &format!("{ver}/suspender"), None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        pedir_como(&app, Some(&t_rosa), Method::GET, &ver, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(pedir(&app, Method::GET, &ver, None).await.0, StatusCode::OK);
+    assert_eq!(
+        pedir(&app, Method::POST, &format!("{ver}/activar"), None).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        pedir_como(&app, Some(&t_rosa), Method::GET, &ver, None).await.0,
+        StatusCode::OK
+    );
+}
+
+/// Todas las rutas protegidas, con un cuerpo válido donde hace falta, sobre la empresa `e` y la persona `u`.
+fn todas_las_rutas(e: &str, u: &str, rol: &str) -> Vec<(Method, String, Option<Value>)> {
+    let alta = json!({"correo": correo("x"), "nombre": "X", "rol_id": rol});
+    vec![
+        (Method::GET, "/v1/empresas".into(), None),
+        (
+            Method::POST,
+            "/v1/empresas".into(),
+            Some(json!({"nombre": "X", "slug": slug()})),
+        ),
+        (Method::GET, format!("/v1/empresas/{e}"), None),
+        (
+            Method::PATCH,
+            format!("/v1/empresas/{e}"),
+            Some(json!({"version": 1, "nombre": "Y"})),
+        ),
+        (Method::POST, format!("/v1/empresas/{e}/suspender"), None),
+        (Method::POST, format!("/v1/empresas/{e}/activar"), None),
+        (Method::GET, format!("/v1/empresas/{e}/roles"), None),
+        (Method::GET, format!("/v1/empresas/{e}/usuarios"), None),
+        (Method::POST, format!("/v1/empresas/{e}/usuarios"), Some(alta)),
+        (Method::GET, format!("/v1/empresas/{e}/usuarios/{u}"), None),
+        (
+            Method::PATCH,
+            format!("/v1/empresas/{e}/usuarios/{u}"),
+            Some(json!({"version": 1, "rol_id": rol})),
+        ),
+        (
+            Method::POST,
+            format!("/v1/empresas/{e}/usuarios/{u}/suspender"),
+            None,
+        ),
+        (
+            Method::POST,
+            format!("/v1/empresas/{e}/usuarios/{u}/activar"),
+            None,
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn login_cada_ruta_sin_sesion_es_401_y_cada_ruta_de_empresa_ajena_es_403_o_404() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let b = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let rosa = correo("rosa");
+    agregar(&app, &a, &rosa, "Administrador").await;
+    let gente_b = agregar(&app, &b, &correo("juan"), "Gerencia").await;
+    let rol_b = rol(&app, &b, "Marketing").await;
+    // SC-001: sin sesión, todas 401.
+    for (m, r, c) in todas_las_rutas(&b, &gente_b, &rol_b) {
+        let (s, _, _) = pedir_como(&app, None, m.clone(), &r, c).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED, "{m} {r}");
+    }
+    // SC-003: el Administrador de A no ve ni cambia nada de B. Las rutas de toda la plataforma dan 403; las de B, 404.
+    let t = format!("persona:{rosa}");
+    for (m, r, c) in todas_las_rutas(&b, &gente_b, &rol_b) {
+        let (s, _, _) = pedir_como(&app, Some(&t), m.clone(), &r, c).await;
+        let esperado = if r == "/v1/empresas" {
+            StatusCode::FORBIDDEN
+        } else {
+            StatusCode::NOT_FOUND
+        };
+        assert_eq!(s, esperado, "{m} {r}");
+    }
+    // Y B quedó igual: su persona sigue activa con su rol.
+    let (_, juan, _) = pedir(
+        &app,
+        Method::GET,
+        &format!("/v1/empresas/{b}/usuarios/{gente_b}"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        (juan["estado"].as_str(), juan["rol"]["nombre"].as_str()),
+        (Some("activa"), Some("Gerencia"))
+    );
+}
+
+#[tokio::test]
+async fn login_una_persona_tiene_una_sola_cuenta_de_keycloak() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let rosa = correo("rosa");
+    agregar(&app, &a, &rosa, "Administrador").await;
+    let ver = format!("/v1/empresas/{a}");
+    // Diez primeros pedidos a la vez con la misma cuenta: todos entran y queda un solo enlace (issue #5).
+    let t = format!("persona:{rosa}");
+    let mut a_la_vez = tokio::task::JoinSet::new();
+    for _ in 0..10 {
+        let (app, t, ver) = (app.clone(), t.clone(), ver.clone());
+        a_la_vez.spawn(async move { pedir_como(&app, Some(&t), Method::GET, &ver, None).await.0 });
+    }
+    while let Some(estado) = a_la_vez.join_next().await {
+        assert_eq!(estado.unwrap(), StatusCode::OK);
+    }
+    // Otra cuenta de Keycloak con el mismo correo no hereda a la persona.
+    let otra = format!("otracuenta:{rosa}");
+    let (s, e, _) = pedir_como(&app, Some(&otra), Method::GET, &ver, None).await;
+    assert_eq!(
+        (s, e["error"]["codigo"].as_str()),
+        (StatusCode::UNAUTHORIZED, Some("no_autenticado"))
+    );
+}
+
+#[tokio::test]
+async fn la_politica_propias_solo_deja_leer_las_membresias_de_la_persona() {
+    let Some((app, pool)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let rosa = agregar(&app, &a, &correo("rosa"), "Administrador").await;
+    agregar(&app, &a, &correo("juan"), "Gerencia").await;
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.usuario_id', $1, true)")
+        .bind(&rosa)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    // Con app.usuario_id de Rosa: solo su membresía, aunque la empresa tenga dos.
+    let vistas: Vec<Uuid> = sqlx::query_scalar("SELECT usuario_id FROM usuarios.membresias")
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(vistas, vec![Uuid::parse_str(&rosa).unwrap()]);
+    // Es solo de lectura: no puede cambiar ni su propia membresía.
+    let cambiadas = sqlx::query("UPDATE usuarios.membresias SET nombre = 'X'")
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .rows_affected();
+    assert_eq!(cambiadas, 0);
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn login_una_persona_bloqueada_deja_de_ver_su_empresa_en_el_siguiente_pedido() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let rosa = correo("rosa");
+    agregar(&app, &a, &rosa, "Administrador").await;
+    let (t, ver) = (format!("persona:{rosa}"), format!("/v1/empresas/{a}"));
+    assert_eq!(
+        pedir_como(&app, Some(&t), Method::GET, &ver, None).await.0,
+        StatusCode::OK
+    );
+    // Seguridad: crm_app no puede bloquear personas; lo hace el dueño de las tablas.
+    let dueno = plataforma::bd::conectar(&std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap(), 1)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE usuarios.usuarios SET estado = 'bloqueado' WHERE email = $1")
+        .bind(&rosa)
+        .execute(&dueno)
+        .await
+        .unwrap();
+    dueno.close().await;
+    // Ya enlazada y con la sesión en caché, igual pierde sus membresías al instante.
+    assert_eq!(
+        pedir_como(&app, Some(&t), Method::GET, &ver, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn enlazar_la_misma_cuenta_50_veces_a_la_vez_siempre_devuelve_la_persona() {
+    use identidad_application::ports::Identidades;
+    let Some((app, pool)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let id = agregar(&app, &a, &correo("rosa"), "Gerencia").await;
+    let persona = kernel::UsuarioId::desde(Uuid::parse_str(&id).unwrap());
+    let repo = std::sync::Arc::new(identidad_outbound::RepoIdentidadesPg::nuevo(pool));
+    let sujeto = format!("kc-{}", Uuid::new_v4());
+    // Contrato de enlazar (issue #5): la misma cuenta siempre recibe su persona, nunca «otra cuenta». La carrera real
+    // es rara de provocar aquí; la detecta login_una_persona_tiene_una_sola_cuenta_de_keycloak (10 pedidos a la vez).
+    let mut a_la_vez = tokio::task::JoinSet::new();
+    for _ in 0..50 {
+        let (repo, sujeto) = (repo.clone(), sujeto.clone());
+        a_la_vez.spawn(async move { repo.enlazar(comun::EMISOR, &sujeto, persona).await.unwrap() });
+    }
+    while let Some(r) = a_la_vez.join_next().await {
+        assert_eq!(r.unwrap(), Some(persona));
+    }
+}
+
+#[tokio::test]
+async fn la_funcion_membresias_de_respeta_la_politica_y_no_deja_el_ajuste_puesto() {
+    let Some((app, pool)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let b = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let rosa = agregar(&app, &a, &correo("rosa"), "Administrador").await;
+    let juan = agregar(&app, &a, &correo("juan"), "Gerencia").await;
+    agregar(&app, &b, &correo("ana"), "Gerencia").await;
+    let consulta = "SELECT empresa_id FROM usuarios.membresias_de($1)";
+    // Cada persona recibe solo sus membresías, no las de las otras personas de la empresa.
+    for persona in [&rosa, &juan] {
+        let id = Uuid::parse_str(persona).unwrap();
+        let vistas: Vec<Uuid> = sqlx::query_scalar(consulta)
+            .bind(id)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(vistas, vec![Uuid::parse_str(&a).unwrap()]);
+    }
+    // Quien no existe no recibe nada.
+    let nadie: Vec<Uuid> = sqlx::query_scalar(consulta)
+        .bind(Uuid::new_v4())
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert!(nadie.is_empty());
+    // Una persona bloqueada no tiene membresías.
+    sqlx::query("UPDATE usuarios.usuarios SET estado = 'bloqueado' WHERE id = $1")
+        .bind(Uuid::parse_str(&juan).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let bloqueada: Vec<Uuid> = sqlx::query_scalar(consulta)
+        .bind(Uuid::parse_str(&juan).unwrap())
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert!(bloqueada.is_empty());
+    // El ajuste dura lo que la sentencia: en la MISMA conexión donde corrió la función, la siguiente consulta ya no ve
+    // membresías (ni app.usuario_id puesto).
+    let mut conexion = pool.acquire().await.unwrap();
+    let propias: Vec<Uuid> = sqlx::query_scalar(consulta)
+        .bind(Uuid::parse_str(&rosa).unwrap())
+        .fetch_all(&mut *conexion)
+        .await
+        .unwrap();
+    assert_eq!(propias.len(), 1);
+    let visibles: i64 = sqlx::query_scalar("SELECT count(*) FROM usuarios.membresias")
+        .fetch_one(&mut *conexion)
+        .await
+        .unwrap();
+    let ajuste: Option<String> =
+        sqlx::query_scalar("SELECT NULLIF(current_setting('app.usuario_id', true), '')")
+            .fetch_one(&mut *conexion)
+            .await
+            .unwrap();
+    assert_eq!((visibles, ajuste), (0, None));
+}
+
+#[tokio::test]
+async fn suspender_dos_veces_una_membresia_no_sube_la_version_en_la_base() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let juan = agregar(&app, &a, &correo("juan"), "Gerencia").await;
+    let ruta = format!("/v1/empresas/{a}/usuarios/{juan}/suspender");
+    let (_, una, _) = pedir(&app, Method::POST, &ruta, None).await;
+    let (_, dos, _) = pedir(&app, Method::POST, &ruta, None).await;
+    assert_eq!(
+        (una["estado"].as_str(), una["version"].as_i64()),
+        (Some("suspendida"), Some(2))
+    );
+    assert_eq!(
+        dos["version"].as_i64(),
+        Some(2),
+        "repetir no reescribe la versión"
+    );
+}
+
+#[tokio::test]
+async fn editar_sin_leer_antes_sigue_diciendo_por_que_no_se_edito() {
+    let Some((app, _)) = app().await else { return };
+    let id = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let ruta = format!("/v1/empresas/{id}");
+    let error = |e: &Value| e["error"]["codigo"].as_str().map(str::to_owned);
+    // Una empresa que no existe es 404, aunque la zona sea mala (la empresa se mira primero).
+    let inexistente = format!("/v1/empresas/{}", Uuid::new_v4());
+    let mala = json!({"version": 1, "zona_horaria": "Marte/Olimpo"});
+    let (s, e, _) = pedir(&app, Method::PATCH, &inexistente, Some(mala.clone())).await;
+    assert_eq!(
+        (s, error(&e).as_deref()),
+        (StatusCode::NOT_FOUND, Some("no_existe"))
+    );
+    let (s, _, _) = pedir(&app, Method::POST, &format!("{inexistente}/suspender"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // Zona que no existe: 422 con la versión buena y también con una vieja (la zona se dice antes que el conflicto).
+    for version in [1, 99] {
+        let cuerpo = json!({"version": version, "zona_horaria": "Marte/Olimpo"});
+        let (s, e, _) = pedir(&app, Method::PATCH, &ruta, Some(cuerpo)).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "versión {version}: {e}");
+    }
+    // Zona buena con versión vieja: conflicto. Sin zona y con versión vieja: también conflicto.
+    for cuerpo in [
+        json!({"version": 99, "zona_horaria": "America/Lima"}),
+        json!({"version": 99, "nombre": "Otro nombre"}),
+    ] {
+        let (s, e, _) = pedir(&app, Method::PATCH, &ruta, Some(cuerpo)).await;
+        assert_eq!(
+            (s, error(&e).as_deref()),
+            (StatusCode::CONFLICT, Some("conflicto_version"))
+        );
+    }
+    // Nada de lo anterior tocó la empresa: sigue en la versión 1.
+    let (_, e, _) = pedir(&app, Method::GET, &ruta, None).await;
+    assert_eq!(e["version"].as_i64(), Some(1));
 }

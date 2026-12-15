@@ -1,0 +1,124 @@
+//! Adaptador de entrada de identidad: el middleware de Axum que exige sesión en `/v1`. Lee el token, lo resuelve con
+//! [`ResolverActor`] y deja el [`kernel::Actor`] en el pedido, donde lo toma `plataforma::http::ActorActual`.
+
+use axum::extract::{Request, State};
+use axum::http::header::AUTHORIZATION;
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use identidad_application::{ErrorAcceso, ResolverActor};
+use plataforma::http::ErrorHttp;
+use std::sync::Arc;
+
+/// Saca el token de `Authorization: Bearer <token>`. El esquema no distingue mayúsculas (RFC 6750 y RFC 9110).
+fn token_portador(req: &Request) -> Option<&str> {
+    let valor = req.headers().get(AUTHORIZATION)?.to_str().ok()?;
+    let (esquema, token) = valor.split_once(' ')?;
+    let token = token.trim();
+    (esquema.eq_ignore_ascii_case("bearer") && !token.is_empty()).then_some(token)
+}
+
+/// Traduce el error de acceso a HTTP: sesión inválida 401; Keycloak caído 503 (nunca deja pasar, FR-008). La traza
+/// lleva el motivo y el id del pedido (lo pone el span de plataforma), nunca el token (FR-009).
+fn a_http(e: ErrorAcceso) -> ErrorHttp {
+    match e {
+        ErrorAcceso::NoAutenticado(motivo) => {
+            tracing::info!(%motivo, "sesión rechazada");
+            ErrorHttp::no_autenticado()
+        }
+        ErrorAcceso::ProveedorNoDisponible(detalle) => {
+            tracing::warn!(%detalle, "no se pudo validar la sesión");
+            ErrorHttp::no_disponible()
+        }
+        ErrorAcceso::Almacen(e) => e.into(),
+    }
+}
+
+/// Middleware para `axum::middleware::from_fn_with_state`: sin token responde 401; con token, resuelve el actor con
+/// [`ResolverActor::resolver`] y sigue con el pedido.
+pub async fn exigir_sesion<R: ResolverActor + 'static>(
+    State(resolver): State<Arc<R>>,
+    mut req: Request,
+    next: Next,
+) -> Response {
+    let Some(token) = token_portador(&req) else {
+        tracing::info!(motivo = "sin token", "sesión rechazada");
+        return ErrorHttp::no_autenticado().into_response();
+    };
+    match resolver.resolver(token).await {
+        Ok(actor) => {
+            req.extensions_mut().insert(actor);
+            next.run(req).await
+        }
+        Err(e) => a_http(e).into_response(),
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use axum::Router;
+    use axum::body::Body;
+    use axum::http::StatusCode;
+    use axum::routing::get;
+    use identidad_application::ports::ErrorIntrospeccion;
+    use identidad_domain::ErrorSesion;
+    use kernel::Actor;
+    use plataforma::http::ActorActual;
+    use tower::ServiceExt;
+
+    /// Resuelve según el token: «bueno» da un actor admin, «caido» simula Keycloak caído, lo demás es inválido.
+    struct Falso;
+
+    impl ResolverActor for Falso {
+        async fn resolver(&self, token: &str) -> Result<Actor, ErrorAcceso> {
+            match token {
+                "bueno" => Ok(Actor {
+                    usuario: None,
+                    admin_plataforma: true,
+                    membresias: vec![],
+                }),
+                "caido" => Err(ErrorIntrospeccion("sin respuesta".into()).into()),
+                _ => Err(ErrorSesion::Inactivo.into()),
+            }
+        }
+    }
+
+    async fn pedir(autorizacion: Option<&str>) -> StatusCode {
+        let app = Router::new()
+            .route(
+                "/",
+                get(|ActorActual(a): ActorActual| async move { a.admin_plataforma.to_string() }),
+            )
+            .route_layer(axum::middleware::from_fn_with_state(
+                Arc::new(Falso),
+                exigir_sesion::<Falso>,
+            ));
+        let mut req = Request::builder().uri("/");
+        if let Some(v) = autorizacion {
+            req = req.header(AUTHORIZATION, v);
+        }
+        app.oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+            .status()
+    }
+
+    #[tokio::test]
+    async fn con_token_valido_pasa_con_su_actor() {
+        assert_eq!(pedir(Some("Bearer bueno")).await, StatusCode::OK);
+        assert_eq!(pedir(Some("bearer bueno")).await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn sin_token_o_con_otro_esquema_es_401() {
+        assert_eq!(pedir(None).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(pedir(Some("Basic bueno")).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(pedir(Some("Bearer ")).await, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn token_invalido_es_401_y_keycloak_caido_es_503() {
+        assert_eq!(pedir(Some("Bearer vencido")).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(pedir(Some("Bearer caido")).await, StatusCode::SERVICE_UNAVAILABLE);
+    }
+}
