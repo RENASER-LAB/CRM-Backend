@@ -237,8 +237,11 @@ impl Config {
         let max_bytes_archivo: u64 = numero_o(var, "CRM_ARCHIVOS_MAX_BYTES", MAX_BYTES_ARCHIVO_POR_DEFECTO)?;
         let max_pasos: u16 = numero_o(var, "CRM_AGENTE_MAX_PASOS", MAX_PASOS_POR_DEFECTO)?;
         let intervalo_ms: u64 = numero_o(var, "CRM_AGENTE_INTERVALO_MS", INTERVALO_AGENTE_MS_POR_DEFECTO)?;
-        let trabajos_por_vuelta: u16 =
-            numero_o(var, "CRM_AGENTE_TRABAJOS_POR_VUELTA", TRABAJOS_POR_VUELTA_POR_DEFECTO)?;
+        let trabajos_por_vuelta: u16 = numero_o(
+            var,
+            "CRM_AGENTE_TRABAJOS_POR_VUELTA",
+            TRABAJOS_POR_VUELTA_POR_DEFECTO,
+        )?;
         let laminas_min: u8 = numero_o(var, "CRM_AGENTE_LAMINAS_MIN", LAMINAS_MIN_POR_DEFECTO)?;
         let laminas_max: u8 = numero_o(var, "CRM_AGENTE_LAMINAS_MAX", LAMINAS_MAX_POR_DEFECTO)?;
         for (clave, es_cero) in [
@@ -267,7 +270,11 @@ impl Config {
             render_tiempo: segundos("CRM_RENDER_TIEMPO_S", RENDER_TIEMPO_S_POR_DEFECTO)?,
             dir_archivos: numero_o(var, "CRM_ARCHIVOS_DIR", PathBuf::from(DIR_ARCHIVOS_POR_DEFECTO))?,
             max_bytes_archivo,
-            dir_sesiones: numero_o(var, "CRM_SESIONES_CHATGPT_DIR", PathBuf::from(DIR_SESIONES_POR_DEFECTO))?,
+            dir_sesiones: numero_o(
+                var,
+                "CRM_SESIONES_CHATGPT_DIR",
+                PathBuf::from(DIR_SESIONES_POR_DEFECTO),
+            )?,
             tiempo_texto: segundos("CRM_AGENTE_TIEMPO_TEXTO_S", TIEMPO_TEXTO_S_POR_DEFECTO)?,
             max_pasos,
             max_imagenes: numero_o(var, "CRM_AGENTE_MAX_IMAGENES", MAX_IMAGENES_POR_DEFECTO)?,
@@ -449,7 +456,9 @@ mod pruebas {
     #[test]
     fn el_agente_apagado_no_necesita_token_y_acepta_uno_de_sobra() {
         assert!(Config::leer(con(&[("CRM_AGENTE_ENCENDIDO", "false")])).is_ok());
-        let a = Config::leer(con(&[("CRM_PUENTE_CHATGPT_TOKEN", "t")])).unwrap().agente;
+        let a = Config::leer(con(&[("CRM_PUENTE_CHATGPT_TOKEN", "t")]))
+            .unwrap()
+            .agente;
         assert!(!a.encendido);
     }
 
@@ -518,14 +527,24 @@ mod pruebas {
 
     #[test]
     fn el_rango_de_laminas_al_reves_o_mal_escrito_se_rechaza() {
-        let al_reves = Config::leer(con(&[("CRM_AGENTE_LAMINAS_MIN", "5"), ("CRM_AGENTE_LAMINAS_MAX", "4")]));
+        let al_reves = Config::leer(con(&[
+            ("CRM_AGENTE_LAMINAS_MIN", "5"),
+            ("CRM_AGENTE_LAMINAS_MAX", "4"),
+        ]));
         assert!(matches!(
             al_reves,
             Err(ErrorConfig::Invalida("CRM_AGENTE_LAMINAS_MAX", _))
         ));
         let texto = Config::leer(con(&[("CRM_AGENTE_MAX_PASOS", "muchos")]));
-        assert!(matches!(texto, Err(ErrorConfig::Invalida("CRM_AGENTE_MAX_PASOS", _))));
-        let ok = Config::leer(con(&[("CRM_AGENTE_LAMINAS_MIN", "5"), ("CRM_AGENTE_LAMINAS_MAX", "5")])).unwrap();
+        assert!(matches!(
+            texto,
+            Err(ErrorConfig::Invalida("CRM_AGENTE_MAX_PASOS", _))
+        ));
+        let ok = Config::leer(con(&[
+            ("CRM_AGENTE_LAMINAS_MIN", "5"),
+            ("CRM_AGENTE_LAMINAS_MAX", "5"),
+        ]))
+        .unwrap();
         assert_eq!((ok.agente.laminas_min, ok.agente.laminas_max), (5, 5));
     }
 }
