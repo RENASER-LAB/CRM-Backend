@@ -96,6 +96,8 @@ Cada sesión trabaja en su worktree. Para no pisarse ni duplicar:
 3. Cada módulo es de una sola sesión; los demás lo usan solo por su API pública.
 4. Si dos necesitan el mismo archivo compartido, lo cambia uno y el otro rebasa.
 5. Al abrir un PR se avisa: número, rama base y archivos compartidos que toca.
+6. Antes de que el dueño fusione un PR y borre su rama, se corre `scripts/antes-de-fusionar.sh <PR>`: pasa a `main`
+   los PR que usan esa rama de base. Si no, GitHub los cierra al borrarla (incidente I-002, PR #14).
 
 ## Piezas que ya existen (úsalas antes de escribir algo nuevo)
 Antes de crear una función, un tipo, un trabajo en segundo plano o un script, búscalo aquí y en el grafo
