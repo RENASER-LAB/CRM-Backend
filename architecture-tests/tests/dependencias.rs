@@ -57,7 +57,19 @@ fn el_workspace_cumple_la_arquitectura() {
 #[test]
 fn el_dominio_que_usa_la_base_se_detecta() {
     let e = revisar(&[c("kernel", &[]), c("ventas-domain", &["kernel", "sqlx"])]);
-    assert_eq!(e, vec!["ventas-domain es núcleo y no puede usar sqlx (ARCH-01)"]);
+    assert_eq!(e, vec!["ventas-domain no puede usar sqlx (ARCH-01 y ARCH-02)"]);
+}
+
+#[test]
+fn el_adaptador_de_entrada_que_usa_la_base_se_detecta() {
+    let e = revisar(&[c("kernel", &[]), c("ventas-inbound", &["kernel", "sqlx"])]);
+    assert_eq!(e, vec!["ventas-inbound no puede usar sqlx (ARCH-01 y ARCH-02)"]);
+}
+
+#[test]
+fn el_adaptador_de_salida_que_sirve_http_se_detecta() {
+    let e = revisar(&[c("ventas-outbound", &["axum"])]);
+    assert_eq!(e, vec!["ventas-outbound no puede usar axum (ARCH-01 y ARCH-02)"]);
 }
 
 #[test]

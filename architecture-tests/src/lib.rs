@@ -26,6 +26,20 @@ enum Capa {
 /// Infraestructura que no puede entrar al núcleo: HTTP, base, runtime y proveedores de IA (ARCH-01).
 const INFRAESTRUCTURA: [&str; 7] = ["axum", "sqlx", "tokio", "tower", "tower-http", "rig-core", "rmcp"];
 
+/// Lo que cada adaptador tampoco puede usar: el de entrada no toca la base (ARCH-02) y el de salida no sirve HTTP.
+const PROHIBIDO_EN_INBOUND: [&str; 1] = ["sqlx"];
+const PROHIBIDO_EN_OUTBOUND: [&str; 2] = ["axum", "tower-http"];
+
+/// ¿La capa puede usar el crate externo `dep`?
+fn externo_permitido(capa: Capa, dep: &str) -> bool {
+    match capa {
+        Capa::Api | Capa::Domain | Capa::Application => !INFRAESTRUCTURA.contains(&dep),
+        Capa::Inbound => !PROHIBIDO_EN_INBOUND.contains(&dep),
+        Capa::Outbound => !PROHIBIDO_EN_OUTBOUND.contains(&dep),
+        _ => true,
+    }
+}
+
 /// Separa `empresas-application` en (`empresas`, Application). Los compartidos no tienen módulo.
 fn clasificar(nombre: &str) -> Option<(Option<&str>, Capa)> {
     let fija = match nombre {
@@ -93,10 +107,8 @@ pub fn revisar(crates: &[Crate]) -> Vec<String> {
                 {
                     modulos.entry(a).or_default().insert(b);
                 }
-            } else if matches!(origen.1, Capa::Api | Capa::Domain | Capa::Application)
-                && INFRAESTRUCTURA.contains(&d.as_str())
-            {
-                errores.push(format!("{} es núcleo y no puede usar {d} (ARCH-01)", c.nombre));
+            } else if !externo_permitido(origen.1, d) {
+                errores.push(format!("{} no puede usar {d} (ARCH-01 y ARCH-02)", c.nombre));
             }
         }
     }
