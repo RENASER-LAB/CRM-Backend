@@ -6,6 +6,10 @@
       {
         "name": "admin-plataforma",
         "description": "Administra la plataforma: crea empresas y maneja a las personas de cualquiera"
+      },
+      {
+        "name": "bot",
+        "description": "La cuenta de servicio del chatbot externo: solo usa /v1/bot y nunca actúa como persona"
       }
     ]
   },
@@ -28,6 +32,31 @@
       "publicClient": true,
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "audiencia-crm-backend",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "crm-backend",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "bot-whatsapp",
+      "description": "El chatbot externo (Python): pide su token con client_credentials y usa solo /v1/bot. Secreto solo de desarrollo.",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "solo-desarrollo-bot-whatsapp",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": true,
       "protocolMappers": [
         {
           "name": "audiencia-crm-backend",
@@ -105,6 +134,14 @@
           "value": "solo-pruebas",
           "temporary": false
         }
+      ]
+    },
+    {
+      "username": "service-account-bot-whatsapp",
+      "enabled": true,
+      "serviceAccountClientId": "bot-whatsapp",
+      "realmRoles": [
+        "bot"
       ]
     }
   ]
