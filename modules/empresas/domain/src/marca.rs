@@ -63,21 +63,23 @@ impl ColorMarca {
 }
 
 /// Hashtag propio de la marca, que el agente pone primero en cada publicación (`#EscuelaRenaser`). Decisión del dueño,
-/// 2026-12-15, spec 012. Se guarda con `#`; acepta el texto con o sin él. De 1 a 49 letras, números o `_`, sin espacios.
+/// 2026-12-15, spec 012. Se guarda con `#`; acepta el texto con o sin él. De 2 a 49 letras, números o `_`, sin espacios:
+/// el mismo mínimo que `publicaciones_domain::Hashtag`, para que el de la marca nunca se descarte al publicar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HashtagMarca(String);
 
 impl HashtagMarca {
+    pub const MIN: usize = 2;
     pub const MAX: usize = 49;
 
     /// Valida y agrega el `#` si falta. Rechaza espacios, signos y un segundo `#`.
     pub fn nuevo(texto: &str) -> Result<Self, ErrorDato> {
         let cuerpo = texto.trim().strip_prefix('#').unwrap_or(texto.trim());
         let largo = cuerpo.chars().count();
-        if largo == 0 || largo > Self::MAX {
+        if !(Self::MIN..=Self::MAX).contains(&largo) {
             return Err(error(
                 "hashtag",
-                "debe tener entre 1 y 49 caracteres después del #",
+                "debe tener entre 2 y 49 caracteres después del #",
             ));
         }
         if !cuerpo.chars().all(|c| c.is_alphanumeric() || c == '_') {
@@ -353,7 +355,15 @@ mod pruebas {
             "#Año_2026"
         );
         assert!(HashtagMarca::nuevo(&"a".repeat(49)).is_ok());
-        for malo in ["", "#", "Kelin Merma", "##Kelin", "#Kelin!", &"a".repeat(50)] {
+        for malo in [
+            "",
+            "#",
+            "#a",
+            "Kelin Merma",
+            "##Kelin",
+            "#Kelin!",
+            &"a".repeat(50),
+        ] {
             assert_eq!(
                 HashtagMarca::nuevo(malo).unwrap_err().campo,
                 "hashtag",
