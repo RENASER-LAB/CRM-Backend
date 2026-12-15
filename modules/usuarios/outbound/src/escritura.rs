@@ -36,6 +36,10 @@ macro_rules! miembro_escrito_sql {
     };
 }
 
+/// Lo que devuelve la sentencia de cambiar los permisos de un rol: nombre, si es del sistema, versión nueva, y los
+/// códigos que borró y los que insertó (los que alimentan la fila de auditoría).
+type RolCambiado = (String, bool, i32, Vec<String>, Vec<String>);
+
 /// Escritura de membresías en PostgreSQL.
 #[derive(Clone)]
 pub struct EscrituraUsuariosPg {
@@ -208,7 +212,7 @@ impl GuardarPermisosRol for EscrituraUsuariosPg {
             .map(|p| p.codigo())
             .collect();
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let cambiado: Option<(String, bool, i32, Vec<String>, Vec<String>)> = sqlx::query_as(
+        let cambiado: Option<RolCambiado> = sqlx::query_as(
             "WITH rol AS (
                  UPDATE usuarios.roles SET version = version + 1
                  WHERE empresa_id = $1 AND id = $2 AND version = $3 AND nombre <> $4
