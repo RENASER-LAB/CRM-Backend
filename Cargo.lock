@@ -1094,6 +1094,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "notificaciones-application"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "notificaciones-api",
+ "notificaciones-domain",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "notificaciones-domain"
 version = "0.1.0"
 dependencies = [
