@@ -25,4 +25,6 @@ pub trait ConsultaEmpresas: Send + Sync {
         despues: Option<EmpresaId>,
         limite: Limite,
     ) -> impl Future<Output = Result<Vec<EmpresaId>, ErrorAlmacen>> + Send;
+    /// El nombre de la empresa, o `None` si no existe. Lo usan los avisos por correo para nombrarla.
+    fn nombre(&self, id: EmpresaId) -> impl Future<Output = Result<Option<String>, ErrorAlmacen>> + Send;
 }

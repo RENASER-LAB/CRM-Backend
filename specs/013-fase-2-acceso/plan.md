@@ -7,8 +7,10 @@ Se construye pieza por pieza, cada una en su rama y su PR, sobre `main` con CQRS
 
 **Catálogo (013-R1).** Una sola fuente: el enum `kernel::Permiso` con su código de texto (`personas:ver`,
 `personas:manejar`, `roles:ver`, `roles:manejar`, `marcas:ver`, `marcas:manejar`, `auditoria:ver`,
-`invitaciones:manejar`). Solo los códigos que usa el código de hoy y de esta fase; cada fase siguiente suma los suyos
-(chats, pagos, ia…). La tabla `usuarios.permisos` (global, sin seguridad por fila, solo `SELECT` para `crm_app`) se
+`invitaciones:manejar`, `publicaciones:pedir`, `publicaciones:ver`: diez en total; los dos últimos los pidió el dueño el
+2026-12-15 para el agente de publicaciones, que los usará). Solo los códigos que usa el código de hoy y de esta fase;
+cada fase siguiente suma los suyos (chats, pagos, ia…), con su migración, que también se los da al rol Administrador de
+las empresas que ya existen. La tabla `usuarios.permisos` (global, sin seguridad por fila, solo `SELECT` para `crm_app`) se
 llena en la migración, y una prueba compara la tabla con el enum para que nunca se separen.
 
 **Permisos por rol (013-R2, R3).** Tabla `usuarios.rol_permisos (empresa_id, rol_id, permiso_codigo)`, clave primaria
@@ -20,8 +22,9 @@ iniciales, que reproducen las reglas de hoy:
 
 | Rol | Permisos |
 |---|---|
-| Administrador | todos (no se pueden cambiar) |
-| Gerencia, Marketing, Coordinación de marketing, Atención al cliente | `personas:ver`, `roles:ver`, `marcas:ver` |
+| Administrador | todos (no se pueden cambiar); si un binario anterior lo dejó sin permisos, `AsegurarRolesBase` se los da |
+| Gerencia, Marketing, Coordinación de marketing | `personas:ver`, `roles:ver`, `marcas:ver`, `publicaciones:pedir`, `publicaciones:ver` |
+| Atención al cliente | `personas:ver`, `roles:ver`, `marcas:ver` |
 
 **Actor (013-R4).** `kernel::Membresia` suma `permisos: Vec<Permiso>`; `usuarios.membresias_de` (función de la 0004) se
 reemplaza en una migración nueva para devolverlos en el mismo viaje (los topes de `sentencias.rs` no suben). Las reglas
@@ -87,6 +90,7 @@ Qué se audita (acción · entidad · `entidad_id`):
 | usuarios | agregar | `agregar` · `membresia` · id de la persona | antes `null`; después: rol_id, estado |
 | usuarios | cambiar rol | `cambiar_rol` · `membresia` · id de la persona | `rol_id` |
 | usuarios | suspender / activar | `suspender` / `activar` · `membresia` · id de la persona | `estado` |
+| usuarios | cambiar los permisos de un rol (pieza A) | `cambiar_permisos` · `rol` · id del rol | `antes.permisos_quitados` y `despues.permisos_agregados`; solo la lista que no está vacía |
 
 `entidad_id` de una membresía es el id de la persona: dentro de una empresa es única (`membresias_unica`) y es como la
 API la nombra (`…/usuarios/{usuario}`). No se guardan el correo ni el nombre (datos personales). Los roles base no se
@@ -109,10 +113,11 @@ fila). `apps/api` suma `auditoria.rs`: `Unidas<A, B>` junta dos fuentes por `(cr
 página. Ruta: `GET /v1/empresas/{e}/auditoria?limite=&despues=` → `{"datos": […], "siguiente": "<cursor>"|null}`. Es una
 consulta: no escribe (la prueba de sentencias lo vigila). Ningún módulo lee el esquema de otro: solo se juntan por esta API.
 
-**Dependencia de A.** El Administrador solo recibe `auditoria:ver` cuando A (migración 0005 de usuarios y `membresias_de`
-con permisos) esté en la rama. Mientras tanto, en esta rama lo ven admin-plataforma y cualquier actor al que se le dé el
-permiso en la prueba, y a todo miembro sin permiso se le responde 403; la prueba con el Administrador real por Keycloak se
-corre al juntar las dos ramas.
+**Dependencia de A (resuelta al juntar las dos ramas).** El Administrador recibe `auditoria:ver` por la migración 0005 de
+usuarios y `membresias_de` con permisos, y la ruta lo pide con `Actor::puede`. Cambiar los permisos de un rol (comando de A)
+se audita igual que los demás (D3): el adaptador saca los permisos quitados y agregados de los `RETURNING` de la misma
+sentencia y anota la fila en la misma transacción; pedir los mismos permisos que ya tenía no anota nada. La prueba con el
+Administrador real por Keycloak (Rosa) está en `scripts/e2e.sh`.
 
 **Pruebas.** Dominio y kernel (invariantes, secretos, cursor); casos de uso con dobles (el `Autor` que llega al puerto,
 nada se pasa si se niega el permiso); integración contra PostgreSQL (cada comando deja su fila; si el cambio falla no queda

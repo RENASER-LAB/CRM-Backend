@@ -233,6 +233,17 @@ async fn otros_modulos_recorren_todas_las_empresas_por_paginas_de_ids() {
 }
 
 #[tokio::test]
+async fn otros_modulos_piden_el_nombre_de_la_empresa() {
+    let s = servicio();
+    let e = s.c.crear(&admin(), crear("renaser", None)).await.unwrap();
+    assert_eq!(s.q.nombre(e.id).await.unwrap(), Some(e.nombre));
+    assert_eq!(
+        s.q.nombre(EmpresaId::desde(uuid::Uuid::nil())).await.unwrap(),
+        None
+    );
+}
+
+#[tokio::test]
 async fn si_el_almacen_no_responde_se_dice_no_disponible() {
     let s = Sistema::sobre(EnMemoria::caido());
     assert_eq!(

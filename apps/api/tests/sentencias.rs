@@ -35,8 +35,11 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// `COMMIT` (3 más): crear 7 → 11, editar 3 → 7, suspender 3 → 7, activar 3 → 7 y suspender lo ya suspendido 3 → 6 (sin
 /// `INSERT`). La ruta nueva de leer la auditoría (`GET …/auditoria`) mide 11: dos de identidad, una para el estado de la
 /// empresa y, por cada uno de los dos módulos, `BEGIN`, `set_config`, `SELECT` y `COMMIT` (la tabla tiene seguridad por
-/// fila).
-const TOPES: [(&str, usize); 17] = [
+/// fila). Al juntar con la pieza A (permisos): cambiar los permisos de un rol (`PUT …/roles/{rol}/permisos`) también se
+/// anota (D3), así que suma el `INSERT` de su fila: 7 → 8, sin `BEGIN` ni `COMMIT` de más porque ya corría en una
+/// transacción. La fila sale de lo que el mismo `WITH` borró e insertó (`RETURNING`), sin lecturas nuevas. El resto de las
+/// rutas de A (el catálogo y la lectura de los permisos de un rol) conserva su tope.
+const TOPES: [(&str, usize); 20] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -47,7 +50,10 @@ const TOPES: [(&str, usize); 17] = [
     ("POST /v1/empresas/{id}/suspender (ya suspendida)", 6),
     ("POST /v1/empresas/{id}/activar", 7),
     ("GET /v1/empresas/{id}/roles", 7),
-    ("POST /v1/empresas/{id}/usuarios", 9),
+    // 9 de agregar (8 y el `INSERT` de su fila de auditoría) + 5 del aviso por correo (spec 010): leer el nombre de la
+    // empresa (1) y encolar en la transacción de su empresa (BEGIN, set_config, INSERT y COMMIT). El trabajador manda el
+    // correo después y no cuenta aquí.
+    ("POST /v1/empresas/{id}/usuarios", 14),
     ("GET /v1/empresas/{id}/usuarios", 7),
     ("GET /v1/empresas/{id}/usuarios/{usuario}", 7),
     ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 8),
@@ -57,6 +63,9 @@ const TOPES: [(&str, usize); 17] = [
         7,
     ),
     ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 8),
+    ("GET /v1/permisos", 2),
+    ("GET /v1/empresas/{id}/roles/{rol}/permisos", 7),
+    ("PUT /v1/empresas/{id}/roles/{rol}/permisos", 8),
 ];
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
@@ -296,6 +305,33 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         Method::POST,
         &format!("{ana}/activar"),
         None,
+    )
+    .await;
+
+    // Los permisos: el catálogo, los de un rol y su cambio (un comando que escribe en una sola sentencia).
+    m.medir("GET /v1/permisos", ok, &t, Method::GET, "/v1/permisos", None)
+        .await;
+    let de_rol = format!(
+        "{empresa}/roles/{}/permisos",
+        id_de_rol(&roles, "Coordinación de marketing")
+    );
+    m.medir(
+        "GET /v1/empresas/{id}/roles/{rol}/permisos",
+        ok,
+        &t,
+        Method::GET,
+        &de_rol,
+        None,
+    )
+    .await;
+    let nuevos = json!({"version": 1, "permisos": ["personas:ver", "roles:ver"]});
+    m.medir(
+        "PUT /v1/empresas/{id}/roles/{rol}/permisos",
+        ok,
+        &t,
+        Method::PUT,
+        &de_rol,
+        Some(nuevos),
     )
     .await;
 

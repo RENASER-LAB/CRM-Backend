@@ -1153,3 +1153,164 @@ async fn editar_o_cambiar_el_rol_sin_cambios_reales_no_deja_fila() {
         Some(json!({"antes": {"nombre": "Renaser"}, "despues": {"nombre": "Otro nombre"}}))
     );
 }
+
+/// `PUT …/roles/{rol}/permisos` como esa persona; devuelve el estado.
+async fn poner_permisos(
+    app: &Router,
+    token: &str,
+    empresa: &str,
+    rol: &str,
+    version: i64,
+    permisos: &[&str],
+) -> StatusCode {
+    pedir_como(
+        app,
+        Some(token),
+        Method::PUT,
+        &format!("/v1/empresas/{empresa}/roles/{rol}/permisos"),
+        Some(json!({"version": version, "permisos": permisos})),
+    )
+    .await
+    .0
+}
+
+// Aceptación: 013-R9, 013-R10
+#[tokio::test]
+async fn el_administrador_real_ve_la_auditoria_y_cada_cambio_de_permisos_de_un_rol_deja_su_fila() {
+    let Some((app, pool)) = app_con(comun::keycloak().await).await else {
+        return;
+    };
+    let (empresa, rosa_id, rosa, juan) = empresa_con_gente(&app).await;
+    let (como_rosa, como_juan) = (format!("persona:{rosa}"), format!("persona:{juan}"));
+    let gerencia = rol(&app, &empresa, "Gerencia").await;
+    let administrador = rol(&app, &empresa, "Administrador").await;
+    let ver = format!("/v1/empresas/{empresa}/auditoria");
+
+    // El Administrador real (sus permisos salen de la base) la ve; Gerencia, que no tiene `auditoria:ver`, no.
+    let (s, _, _) = pedir_como(&app, Some(&como_rosa), Method::GET, &ver, None).await;
+    assert_eq!(s, StatusCode::OK, "Rosa tiene auditoria:ver por su rol");
+    let (s, _, _) = pedir_como(&app, Some(&como_juan), Method::GET, &ver, None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "Gerencia no tiene auditoria:ver");
+
+    // Un cambio real de permisos: Gerencia pierde las publicaciones y gana personas:manejar.
+    let nuevos = ["personas:ver", "personas:manejar", "roles:ver", "marcas:ver"];
+    assert_eq!(
+        poner_permisos(&app, &como_rosa, &empresa, &gerencia, 1, &nuevos).await,
+        StatusCode::OK
+    );
+    // Pedir lo mismo otra vez sube la versión, pero no cambia ningún permiso: no deja fila.
+    assert_eq!(
+        poner_permisos(&app, &como_rosa, &empresa, &gerencia, 2, &nuevos).await,
+        StatusCode::OK
+    );
+    // Quitarle personas:manejar: solo se quita, no se agrega nada.
+    let sin_manejar = ["personas:ver", "roles:ver", "marcas:ver"];
+    assert_eq!(
+        poner_permisos(&app, &como_rosa, &empresa, &gerencia, 3, &sin_manejar).await,
+        StatusCode::OK
+    );
+    // Lo que falla o se niega no deja fila: versión vieja, rol protegido y sin permiso.
+    assert_eq!(
+        poner_permisos(&app, &como_rosa, &empresa, &gerencia, 1, &[]).await,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        poner_permisos(&app, &como_rosa, &empresa, &administrador, 1, &[]).await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        poner_permisos(&app, &como_juan, &empresa, &gerencia, 4, &[]).await,
+        StatusCode::FORBIDDEN
+    );
+
+    let hechas: Vec<_> = filas(&pool, "usuarios", &empresa)
+        .await
+        .into_iter()
+        .filter(|f| f.accion == "cambiar_permisos")
+        .collect();
+    assert_eq!(hechas.len(), 2, "solo los dos cambios reales: {hechas:?}");
+    for f in &hechas {
+        assert_eq!(
+            (
+                f.entidad.as_str(),
+                f.entidad_id,
+                f.actor_tipo.as_str(),
+                f.usuario_id
+            ),
+            ("rol", Some(uuid(&gerencia)), "equipo", Some(uuid(&rosa_id)))
+        );
+        assert_eq!(f.resultado, "hecho");
+        assert!(f.id_pedido.is_some(), "lleva el id del pedido");
+    }
+    assert_eq!(
+        hechas[0].cambios,
+        Some(json!({
+            "antes": {"permisos_quitados": ["publicaciones:pedir", "publicaciones:ver"]},
+            "despues": {"permisos_agregados": ["personas:manejar"]}
+        }))
+    );
+    assert_eq!(
+        hechas[1].cambios,
+        Some(json!({"antes": {"permisos_quitados": ["personas:manejar"]}, "despues": {}}))
+    );
+
+    // Y Rosa los ve por la ruta, junto a lo demás de su empresa, del más nuevo al más viejo.
+    let (s, pagina) = leer_pagina(&app, &como_rosa, &empresa, "").await;
+    assert_eq!(s, StatusCode::OK);
+    let acciones: Vec<_> = pagina["datos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["accion"] == "cambiar_permisos")
+        .map(|f| (f["entidad"].as_str().unwrap(), f["entidad_id"].as_str().unwrap()))
+        .collect();
+    assert_eq!(acciones, [("rol", gerencia.as_str()), ("rol", gerencia.as_str())]);
+}
+
+// Aceptación: 013-R9
+#[tokio::test]
+async fn si_la_fila_de_auditoria_falla_el_cambio_de_permisos_de_un_rol_no_se_guarda() {
+    use usuarios_application::ports::outbound::GuardarPermisosRol;
+    let Some((app, pool)) = app_con(comun::keycloak().await).await else {
+        return;
+    };
+    let (empresa, _, rosa, _) = empresa_con_gente(&app).await;
+    let gerencia = rol(&app, &empresa, "Gerencia").await;
+    let escritura = EscrituraUsuariosPg::nuevo(pool.clone());
+    let r = plataforma::auditoria::con_id_de_pedido(
+        id_que_rompe_la_auditoria(),
+        escritura.reemplazar_permisos(
+            &Autor::sistema(),
+            EmpresaId::desde(uuid(&empresa)),
+            kernel::RolId::desde(uuid(&gerencia)),
+            &[Permiso::PersonasVer],
+            Version(1),
+        ),
+    )
+    .await;
+    assert!(r.is_err(), "si la fila falla, el cambio falla");
+    // Nada se guardó: el rol sigue en la versión 1 y con sus 5 permisos iniciales.
+    let (s, leido, _) = pedir_como(
+        &app,
+        Some(&format!("persona:{rosa}")),
+        Method::GET,
+        &format!("/v1/empresas/{empresa}/roles/{gerencia}/permisos"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        (
+            leido["version"].as_i64(),
+            leido["permisos"].as_array().unwrap().len()
+        ),
+        (Some(1), 5),
+        "no se guardó"
+    );
+    assert!(
+        filas(&pool, "usuarios", &empresa)
+            .await
+            .iter()
+            .all(|f| f.accion != "cambiar_permisos")
+    );
+}

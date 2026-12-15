@@ -1,10 +1,10 @@
-//! Cómo se anota en `usuarios.auditoria` cada cambio de membresías (013-R9): arma el evento común de [`kernel`] con lo
-//! que cambió. Lo usa `escritura.rs` dentro de la transacción del cambio; las sentencias son las de
+//! Cómo se anota en `usuarios.auditoria` cada cambio de membresías y de permisos de un rol (013-R9): arma el evento
+//! común de [`kernel`] con lo que cambió. Lo usa `escritura.rs` dentro de la transacción del cambio; las sentencias son las de
 //! `plataforma::auditoria`. No se guardan el correo ni el nombre de la persona (datos personales): la fila dice quién
 //! con el id de la persona.
 
 use crate::filas::FilaMiembro;
-use kernel::{Autor, Cambios, EmpresaId, ErrorAlmacen, ErrorAuditoria, EventoAuditoria};
+use kernel::{Autor, Cambios, EmpresaId, ErrorAlmacen, ErrorAuditoria, EventoAuditoria, RolId};
 use serde_json::{Value, json};
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
@@ -17,6 +17,10 @@ pub(crate) const SQL_LEER: &str = plataforma::sql_leer_auditoria!("usuarios");
 /// Lo que cambia es una membresía, que dentro de una empresa es única por persona: su `entidad_id` es el id de la
 /// persona, como la nombra la API (`…/usuarios/{usuario}`).
 const ENTIDAD: &str = "membresia";
+
+/// Lo que cambia al guardar los permisos de un rol es el rol: su `entidad_id` es el id del rol, como lo nombra la API
+/// (`…/roles/{rol}/permisos`).
+const ENTIDAD_ROL: &str = "rol";
 
 /// Una membresía tal como quedó tras escribirla, con el rol y el estado de antes (vacíos si se acaba de crear). Es lo que
 /// devuelve `miembro_escrito_sql!`.
@@ -92,6 +96,36 @@ impl FilaCambio {
             .map_err(interno)?;
         Ok(Some(self.evento(autor, empresa, accion, cambios)))
     }
+}
+
+/// El evento de cambiar los permisos de un rol: en `antes`, los permisos que tenía y ya no (`permisos_quitados`); en
+/// `despues`, los que no tenía y ahora sí (`permisos_agregados`). Solo lleva la lista que no está vacía. `None` si no se
+/// quitó ni se agregó ninguno (pidió los mismos que ya tenía): sube la versión del rol, pero no hay nada que anotar.
+/// Los códigos vienen de lo que la propia sentencia borró e insertó, en orden alfabético.
+pub(crate) fn al_cambiar_permisos(
+    autor: &Autor,
+    empresa: EmpresaId,
+    rol: RolId,
+    quitados: &[String],
+    agregados: &[String],
+) -> Result<Option<EventoAuditoria>, ErrorAlmacen> {
+    if quitados.is_empty() && agregados.is_empty() {
+        return Ok(None);
+    }
+    let lista = |clave: &str, codigos: &[String]| match codigos.is_empty() {
+        true => json!({}),
+        false => json!({ clave: codigos }),
+    };
+    let cambios = Cambios::nuevo(
+        lista("permisos_quitados", quitados),
+        lista("permisos_agregados", agregados),
+    )
+    .map_err(interno)?;
+    Ok(Some(
+        EventoAuditoria::nuevo(empresa, autor.clone(), "cambiar_permisos", ENTIDAD_ROL)
+            .sobre(rol.valor())
+            .con_cambios(cambios),
+    ))
 }
 
 /// Inserta el evento en la transacción en curso, que ya está fijada a su empresa.

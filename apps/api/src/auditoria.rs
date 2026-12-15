@@ -330,6 +330,9 @@ mod pruebas {
         async fn ids(&self, _: Option<EmpresaId>, _: Limite) -> Result<Vec<EmpresaId>, ErrorAlmacen> {
             Ok(vec![])
         }
+        async fn nombre(&self, _: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
+            Ok(None)
+        }
     }
 
     fn servicio<C: ConsultaAuditoria>(

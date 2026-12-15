@@ -847,7 +847,19 @@ fn todas_las_rutas(e: &str, u: &str, rol: &str) -> Vec<(Method, String, Option<V
         ),
         (Method::POST, format!("/v1/empresas/{e}/suspender"), None),
         (Method::POST, format!("/v1/empresas/{e}/activar"), None),
+        (Method::GET, format!("/v1/empresas/{e}/auditoria"), None),
+        (Method::GET, "/v1/permisos".into(), None),
         (Method::GET, format!("/v1/empresas/{e}/roles"), None),
+        (
+            Method::GET,
+            format!("/v1/empresas/{e}/roles/{rol}/permisos"),
+            None,
+        ),
+        (
+            Method::PUT,
+            format!("/v1/empresas/{e}/roles/{rol}/permisos"),
+            Some(json!({"version": 1, "permisos": []})),
+        ),
         (Method::GET, format!("/v1/empresas/{e}/usuarios"), None),
         (Method::POST, format!("/v1/empresas/{e}/usuarios"), Some(alta)),
         (Method::GET, format!("/v1/empresas/{e}/usuarios/{u}"), None),
@@ -883,18 +895,27 @@ async fn login_cada_ruta_sin_sesion_es_401_y_cada_ruta_de_empresa_ajena_es_403_o
         let (s, _, _) = pedir_como(&app, None, m.clone(), &r, c).await;
         assert_eq!(s, StatusCode::UNAUTHORIZED, "{m} {r}");
     }
-    // SC-003: el Administrador de A no ve ni cambia nada de B. Las rutas de toda la plataforma dan 403; las de B, 404.
+    // SC-003: el Administrador de A no ve ni cambia nada de B. Las rutas de toda la plataforma dan 403; las de B, 404; el
+    // catálogo de permisos es global y lo lee cualquier sesión (200).
     let t = format!("persona:{rosa}");
     for (m, r, c) in todas_las_rutas(&b, &gente_b, &rol_b) {
         let (s, _, _) = pedir_como(&app, Some(&t), m.clone(), &r, c).await;
-        let esperado = if r == "/v1/empresas" {
-            StatusCode::FORBIDDEN
-        } else {
-            StatusCode::NOT_FOUND
+        let esperado = match r.as_str() {
+            "/v1/empresas" => StatusCode::FORBIDDEN,
+            "/v1/permisos" => StatusCode::OK,
+            _ => StatusCode::NOT_FOUND,
         };
         assert_eq!(s, esperado, "{m} {r}");
     }
-    // Y B quedó igual: su persona sigue activa con su rol.
+    // Y B quedó igual: su persona sigue activa con su rol, y el rol Marketing de B sigue con sus permisos y su versión.
+    let (_, permisos_b, _) = pedir(
+        &app,
+        Method::GET,
+        &format!("/v1/empresas/{b}/roles/{rol_b}/permisos"),
+        None,
+    )
+    .await;
+    assert_eq!(permisos_b["version"], 1);
     let (_, juan, _) = pedir(
         &app,
         Method::GET,

@@ -2,9 +2,11 @@
 //! único lugar que conoce a todos los módulos (sección 3 de `arquitectura.md`).
 
 pub mod auditoria;
+mod avisos;
 mod roles_base;
 
 use auditoria::{ServicioAuditoria, Unidas};
+use avisos::ComandosUsuariosConAviso;
 use axum::Router;
 use axum::middleware::from_fn_with_state;
 use empresas_application::{ServicioComandosEmpresas, ServicioConsultasEmpresas};
@@ -14,13 +16,19 @@ use identidad_inbound::exigir_sesion;
 use identidad_outbound::{
     ConfigKeycloak, ErrorConfig, IntrospeccionKeycloak, PersonasPorApi, RepoIdentidadesPg,
 };
-use plataforma::config::Keycloak;
+use notificaciones_application::{ConfigCola, ErrorConfigCola, ServicioCola, ServicioComandosNotificaciones};
+use notificaciones_domain::PoliticaReintentos;
+use notificaciones_inbound::ConfigTrabajador;
+use notificaciones_outbound::{ConfigSmtp, CorreoSmtp, DatosSmtp, EnviosPg, ErrorConfigSmtp};
+use plataforma::config::{Keycloak, Smtp};
 use plataforma::{bd, http};
 use roles_base::ComandosEmpresasConRolesBase;
 pub use roles_base::{completar_roles_ahora, completar_roles_cada};
 use sqlx::PgPool;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
 use usuarios_application::{ServicioComandosUsuarios, ServicioConsultasUsuarios};
 use usuarios_outbound::{EmpresasPorApi, EscrituraUsuariosPg, LecturaUsuariosPg};
 
@@ -29,9 +37,9 @@ type ConsultasDeUsuarios = ServicioConsultasUsuarios<LecturaUsuariosPg, Empresas
 type Identidad =
     ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<ConsultasDeUsuarios>>;
 
-/// Corre las migraciones de cada módulo en orden de dependencia: usuarios apunta a `empresas.empresas` e identidad a
-/// `usuarios.usuarios`. Solo migra: los roles base de las empresas que no los tengan los completa [`completar_roles_cada`]
-/// por las API de los módulos, sin que ninguno lea las tablas del otro.
+/// Corre las migraciones de cada módulo en orden de dependencia: usuarios y notificaciones apuntan a `empresas.empresas`
+/// e identidad a `usuarios.usuarios`. Solo migra: los roles base de las empresas que no los tengan los completa
+/// [`completar_roles_cada`] por las API de los módulos, sin que ninguno lea las tablas del otro.
 pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     bd::migrar(pool, empresas_outbound::migraciones(), empresas_outbound::ESQUEMA).await?;
     bd::migrar(pool, usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA).await?;
@@ -40,15 +48,41 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         identidad_outbound::migraciones(),
         identidad_outbound::ESQUEMA,
     )
+    .await?;
+    bd::migrar(
+        pool,
+        notificaciones_outbound::migraciones(),
+        notificaciones_outbound::ESQUEMA,
+    )
     .await
 }
+
+/// Cuánto se espera, desde que llega la señal de apagado, a que terminen los pedidos en curso y el envío de correo en curso,
+/// todo a la vez. Un envío puede tardar hasta 30 s (el tiempo máximo de `ConfigSmtp`) más lo que tarda en registrar su
+/// resultado; los pedidos tienen 10 s por defecto. La vuelta de roles base no se espera: se cancela al apagar (su tope de
+/// 30 s solo acota cuánto podría tardar si la cancelación llegara tarde). 45 s deja 15 s de margen sobre el envío. Pasado el tope se cierra igual: un correo a medias vence
+/// su arriendo y se reintenta, y los roles se completan en la vuelta siguiente.
+pub const TOPE_APAGADO: Duration = Duration::from_secs(45);
+
+/// Cuántos correos toma el trabajador por vuelta. Se mandan uno tras otro, así que el lote entero tiene que caber en el
+/// arriendo: [`ConfigCola::nueva`] lo exige y `config_correo` falla (y el servicio no arranca) si no cabe.
+const LOTE_DE_CORREOS: u16 = 5;
+/// Cuánto se reserva un lote tomado: 5 envíos de hasta 30 s (el tiempo máximo de `ConfigSmtp`) son 150 s, más 30 s de
+/// margen, y sobra para que un trabajador lento no pierda sus envíos antes de tiempo.
+const ARRIENDO_DE_CORREOS: Duration = Duration::from_secs(300);
+/// Intentos por correo y espera entre ellos: 30 s, 1 min, 2 min… hasta 1 h; al octavo intento pasa a `fallido`.
+const INTENTOS_DE_CORREO: u32 = 8;
+const ESPERA_BASE_DE_CORREO: Duration = Duration::from_secs(30);
+const ESPERA_MAXIMA_DE_CORREO: Duration = Duration::from_secs(3600);
 
 /// Arma la aplicación. En cada módulo hay un servicio de comandos y otro de consultas, con su adaptador de PostgreSQL
 /// cada uno sobre el mismo pool. Usuarios consulta a empresas por su API (`ConsultaEmpresas`) e identidad consulta a
 /// usuarios por la suya (`ConsultaPersonas`). Crear una empresa pide además sus roles base a usuarios por
-/// `AsegurarRolesBase` ([`ComandosEmpresasConRolesBase`]). La auditoría de una empresa junta la de los dos módulos por su
-/// API ([`auditoria::Unidas`]). Las rutas de empresas y usuarios exigen sesión con
-/// [`exigir_sesion`]; `salud` y `listo`, no. Todo va envuelto en las capas de resiliencia de [`http::con_capas`]. Falla
+/// `AsegurarRolesBase` ([`ComandosEmpresasConRolesBase`]) y agregar a una persona encola su aviso por correo con
+/// `EncolarAviso` ([`ComandosUsuariosConAviso`]); el trabajador que manda esos correos es [`trabajador_de_correo`].
+/// La auditoría de una empresa junta la de los dos módulos por su API ([`auditoria::Unidas`]). Las rutas de empresas y
+/// usuarios exigen sesión con [`exigir_sesion`]; `salud` y `listo`, no. Todo va envuelto en las capas de resiliencia de
+/// [`http::con_capas`]. Falla
 /// si la configuración de Keycloak no sirve.
 pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> Result<Router, ErrorConfig> {
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
@@ -61,6 +95,13 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
     let consultas_usuarios = Arc::new(ServicioConsultasUsuarios::nuevo(
         LecturaUsuariosPg::nuevo(pool.clone()),
         EmpresasPorApi(Arc::clone(&consultas_empresas)),
+    ));
+    let comandos_usuarios_con_aviso = Arc::new(ComandosUsuariosConAviso::nuevo(
+        Arc::clone(&comandos_usuarios),
+        Arc::clone(&consultas_empresas),
+        Arc::new(ServicioComandosNotificaciones::nuevo(EnviosPg::nuevo(
+            pool.clone(),
+        ))),
     ));
     let comandos_empresas = Arc::new(ComandosEmpresasConRolesBase::nuevo(
         Arc::new(ServicioComandosEmpresas::nuevo(EscrituraEmpresasPg::nuevo(
@@ -87,9 +128,143 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
     ));
     let protegidas = Router::new()
         .merge(empresas_inbound::rutas(comandos_empresas, consultas_empresas))
-        .merge(usuarios_inbound::rutas(comandos_usuarios, consultas_usuarios))
+        .merge(usuarios_inbound::rutas(
+            comandos_usuarios_con_aviso,
+            consultas_usuarios,
+        ))
         .merge(auditoria::rutas(consultas_auditoria))
         .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
     let rutas = protegidas.merge(http::rutas_salud(pool));
     Ok(http::con_capas(rutas, tiempo_pedido))
+}
+
+/// Por qué la configuración del correo no sirve.
+#[derive(Debug, thiserror::Error)]
+pub enum ErrorCorreo {
+    #[error(transparent)]
+    Smtp(#[from] ErrorConfigSmtp),
+    #[error(transparent)]
+    Cola(#[from] ErrorConfigCola),
+}
+
+/// La configuración del correo ya validada: el servidor SMTP y la cola que lo alimenta.
+pub struct ConfigCorreo {
+    smtp: ConfigSmtp,
+    cola: ConfigCola,
+}
+
+impl ConfigCorreo {
+    /// El modo de conexión, para las trazas de arranque.
+    pub fn modo(&self) -> notificaciones_outbound::ModoSmtp {
+        self.smtp.modo()
+    }
+}
+
+/// Valida la configuración del correo: las reglas de [`ConfigSmtp::validar`] (modo, host de loopback en el modo local,
+/// credenciales) y que el arriendo de la cola cubra un lote entero de envíos de hasta [`ConfigSmtp::tiempo_por_envio`]
+/// ([`ConfigCola::nueva`]). `main` la llama antes de migrar: si no sirve, el servicio no arranca y no se manda nada.
+pub fn config_correo(smtp: &Smtp) -> Result<ConfigCorreo, ErrorCorreo> {
+    let smtp = ConfigSmtp::validar(DatosSmtp {
+        modo: &smtp.modo,
+        host: &smtp.host,
+        puerto: smtp.puerto,
+        usuario: smtp.usuario.as_deref(),
+        clave: smtp.clave.as_deref(),
+        remitente: &smtp.remitente,
+    })?;
+    let cola = ConfigCola::nueva(
+        LOTE_DE_CORREOS,
+        ARRIENDO_DE_CORREOS,
+        smtp.tiempo_por_envio(),
+        PoliticaReintentos::nueva(INTENTOS_DE_CORREO, ESPERA_BASE_DE_CORREO, ESPERA_MAXIMA_DE_CORREO),
+    )?;
+    Ok(ConfigCorreo { smtp, cola })
+}
+
+/// Lanza el trabajador que manda los correos de la cola: [`ServicioCola`] sobre [`EnviosPg`] (la cola en PostgreSQL) y
+/// [`CorreoSmtp`] (`lettre`), movido por el trabajador supervisado de `notificaciones-inbound`. Corre hasta que `apagado`
+/// valga `true`; el `JoinHandle` se espera al apagar para no cortar un envío a la mitad. Falla si no se puede preparar la
+/// conexión TLS.
+pub fn trabajador_de_correo(
+    pool: PgPool,
+    config: &ConfigCorreo,
+    apagado: watch::Receiver<bool>,
+) -> Result<JoinHandle<()>, ErrorConfigSmtp> {
+    let servicio = ServicioCola::nuevo(
+        EnviosPg::nuevo(pool),
+        CorreoSmtp::nuevo(&config.smtp)?,
+        config.cola,
+    );
+    Ok(notificaciones_inbound::lanzar(
+        Arc::new(servicio),
+        ConfigTrabajador::default(),
+        apagado,
+    ))
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn smtp_local() -> Smtp {
+        Smtp {
+            modo: "local".into(),
+            host: "127.0.0.1".into(),
+            puerto: None,
+            usuario: None,
+            clave: None,
+            remitente: "CRM Renaser <crm@renaser.pe>".into(),
+        }
+    }
+
+    #[test]
+    fn el_lote_de_produccion_cabe_en_su_arriendo_en_cada_modo() {
+        let tls = Smtp {
+            modo: "starttls".into(),
+            host: "smtp.renaser.pe".into(),
+            usuario: Some("crm".into()),
+            clave: Some("clave".into()),
+            ..smtp_local()
+        };
+        assert!(config_correo(&smtp_local()).is_ok());
+        assert!(config_correo(&tls).is_ok());
+    }
+
+    #[test]
+    fn el_tope_de_apagado_deja_terminar_la_vuelta_de_roles_en_curso() {
+        assert!(
+            TOPE_APAGADO >= roles_base::TOPE_DE_UNA_VUELTA + Duration::from_secs(10),
+            "{TOPE_APAGADO:?} no alcanza para una vuelta de roles"
+        );
+    }
+
+    #[test]
+    fn el_tope_de_apagado_deja_terminar_el_envio_en_curso() {
+        let tiempo = config_correo(&smtp_local()).unwrap().smtp.tiempo_por_envio();
+        assert!(
+            TOPE_APAGADO >= tiempo + Duration::from_secs(10),
+            "{TOPE_APAGADO:?} no alcanza para {tiempo:?}"
+        );
+    }
+
+    #[test]
+    fn las_constantes_de_produccion_respetan_la_relacion_lote_por_tiempo_mas_margen() {
+        // Si alguien sube el lote o baja el arriendo sin pensar, esta prueba (y el arranque) fallan: otro trabajador podría
+        // retomar un envío vencido y el correo saldría dos veces.
+        let tiempo = config_correo(&smtp_local()).unwrap().smtp.tiempo_por_envio();
+        let necesario = tiempo * u32::from(LOTE_DE_CORREOS) + notificaciones_application::MARGEN_DEL_ARRIENDO;
+        assert!(
+            ARRIENDO_DE_CORREOS >= necesario,
+            "arriendo {ARRIENDO_DE_CORREOS:?} < {necesario:?}"
+        );
+        assert!(matches!(
+            ConfigCola::nueva(
+                LOTE_DE_CORREOS * 2,
+                necesario,
+                tiempo,
+                PoliticaReintentos::nueva(1, Duration::ZERO, Duration::ZERO)
+            ),
+            Err(ErrorConfigCola::ArriendoCorto { .. })
+        ));
+    }
 }

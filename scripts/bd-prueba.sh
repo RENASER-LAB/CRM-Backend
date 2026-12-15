@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Base de prueba desechable: PostgreSQL 18 en Docker, solo en 127.0.0.1 y en un puerto al azar (no choca con los otros
 # proyectos). Dos usuarios, ninguno superusuario (un superusuario se salta la seguridad por fila):
-#   crm_migraciones  dueño de la base y de las tablas: corre las migraciones
+#   crm_migraciones  dueño de la base y de las tablas: corre las migraciones. Puede crear bases (CREATEDB, sigue sin ser
+#                    superusuario ni saltarse la seguridad por fila): una prueba migra una base aparte hasta la 0004,
+#                    carga datos viejos y aplica la 0005 (spec 013)
 #   crm_app          el que usa la app: solo lee, crea y actualiza (lo que le dan las migraciones)
 #
 #   scripts/bd-prueba.sh levantar <nombre>   crea el contenedor e imprime dos líneas: URL de la app y URL de migraciones
@@ -20,7 +22,7 @@ case $ACCION in
       sleep 0.5
     done
     docker exec "$NOMBRE" psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -q \
-      -c "CREATE ROLE crm_migraciones LOGIN PASSWORD '$CLAVE' NOSUPERUSER NOBYPASSRLS" \
+      -c "CREATE ROLE crm_migraciones LOGIN PASSWORD '$CLAVE' NOSUPERUSER NOBYPASSRLS CREATEDB" \
       -c "CREATE ROLE crm_app LOGIN PASSWORD '$CLAVE' NOSUPERUSER NOBYPASSRLS" \
       -c "CREATE DATABASE crm OWNER crm_migraciones" >/dev/null
     PUERTO=$(docker port "$NOMBRE" 5432/tcp | head -1 | awk -F: '{print $NF}')

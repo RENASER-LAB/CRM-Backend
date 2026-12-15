@@ -1,11 +1,13 @@
 //! Quién hace el pedido y qué puede hacer. Lo arma el módulo de identidad con la sesión de Keycloak; los casos de uso
-//! de empresas y usuarios lo reciben y deciden el permiso con estas reglas puras (ARCH-02, spec 003).
+//! de empresas y usuarios lo reciben y deciden el permiso con estas reglas puras (ARCH-02, spec 003). Las reglas
+//! de acceso por rol se preguntan con [`Actor::puede`] y un [`Permiso`], nunca por el nombre del rol (spec 013).
 
 use crate::EmpresaId;
 use crate::Permiso;
 use crate::UsuarioId;
 
-/// El rol de una empresa que maneja a sus personas (uno de los roles base).
+/// El rol base «Administrador». Ya no decide ningún permiso (eso lo dice [`Actor::puede`]): solo sirve para proteger sus
+/// permisos, que nadie cambia, para que la empresa nunca quede sin quien la maneje.
 pub const ROL_ADMINISTRADOR: &str = "Administrador";
 
 /// La pertenencia del actor a una empresa: con qué rol, qué permisos le da ese rol hoy y si está activa. Los permisos
@@ -96,19 +98,6 @@ impl Actor {
             _ => Acceso::Oculto,
         }
     }
-
-    /// Agregar personas, cambiarles el rol y suspenderlas: admin-plataforma o el Administrador activo de una empresa
-    /// activa (FR-005, FR-011). Otro miembro recibe «sin permiso»; alguien de fuera, «oculto».
-    pub fn manejar_personas(&self, empresa: EmpresaId, empresa_activa: bool) -> Acceso {
-        if self.admin_plataforma {
-            return Acceso::Permitido;
-        }
-        match self.membresia_activa(empresa) {
-            Some(m) if empresa_activa && m.rol == ROL_ADMINISTRADOR => Acceso::Permitido,
-            Some(_) if empresa_activa => Acceso::SinPermiso,
-            _ => Acceso::Oculto,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -164,33 +153,13 @@ mod pruebas {
     #[test]
     fn empresa_suspendida_o_membresia_suspendida_niegan_todo_menos_a_admin_plataforma() {
         assert_eq!(persona("Marketing", true).ver_empresa(A, false), Acceso::Oculto);
+        let todos = Permiso::TODOS;
         assert_eq!(
-            persona(ROL_ADMINISTRADOR, true).manejar_personas(A, false),
+            persona_con(ROL_ADMINISTRADOR, true, todos).puede(A, Permiso::PersonasManejar, false),
             Acceso::Oculto
         );
         assert_eq!(persona("Marketing", false).ver_empresa(A, true), Acceso::Oculto);
         assert_eq!(admin_plataforma().ver_empresa(A, false), Acceso::Permitido);
-    }
-
-    #[test]
-    fn solo_el_administrador_maneja_personas_y_los_demas_reciben_sin_permiso() {
-        assert_eq!(
-            persona(ROL_ADMINISTRADOR, true).manejar_personas(A, true),
-            Acceso::Permitido
-        );
-        assert_eq!(
-            persona("Gerencia", true).manejar_personas(A, true),
-            Acceso::SinPermiso
-        );
-        assert_eq!(
-            persona(ROL_ADMINISTRADOR, true).manejar_personas(B, true),
-            Acceso::Oculto
-        );
-    }
-
-    #[test]
-    fn admin_plataforma_maneja_las_personas_de_cualquier_empresa() {
-        assert_eq!(admin_plataforma().manejar_personas(B, true), Acceso::Permitido);
     }
 
     #[test]

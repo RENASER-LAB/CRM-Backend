@@ -3,5 +3,5 @@
 mod comandos;
 mod consultas;
 
-pub use comandos::{AgregarPersona, CambiarRol, ComandosUsuarios};
+pub use comandos::{AgregarPersona, CambiarPermisos, CambiarRol, ComandosUsuarios};
 pub use consultas::{ConsultasUsuarios, FiltroMiembros};

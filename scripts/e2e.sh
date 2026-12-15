@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# E2E: levanta PostgreSQL 18 y Keycloak de prueba, arranca el servicio de verdad y le hace pedidos HTTP reales con
-# curl y tokens reales de Keycloak, como lo haría el frontend. Al final revisa el registro del servicio: un ERROR o un pánico hace fallar.
+# E2E: levanta PostgreSQL 18, Keycloak y Mailpit de prueba, arranca el servicio de verdad y le hace pedidos HTTP reales con
+# curl y tokens reales de Keycloak, como lo haría el frontend. Comprueba por la API de Mailpit que el correo del caso real
+# (avisar a la persona que agregan a una empresa) llegó. Al final revisa el registro del servicio: un ERROR o un pánico
+# hace fallar.
 # Nunca apunta a producción. Sale con 0 solo si todo pasa. Deja el registro en target/e2e/servicio.log.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -8,6 +10,7 @@ command -v jq >/dev/null || { echo "falta jq" >&2; exit 1; }
 
 BD="crm-bd-e2e-$$"
 KC="crm-kc-e2e-$$"
+MP="crm-mp-e2e-$$"
 REGISTRO=target/e2e/servicio.log
 mkdir -p target/e2e
 PID=""
@@ -15,17 +18,29 @@ limpiar() {
   [[ -n $PID ]] && kill "$PID" 2>/dev/null && wait "$PID" 2>/dev/null
   scripts/bd-prueba.sh borrar "$BD"
   scripts/keycloak-prueba.sh borrar "$KC"
+  scripts/mailpit-prueba.sh borrar "$MP"
 }
 trap limpiar EXIT
 
 { read -r URL_BD; read -r URL_MIGRACIONES; } < <(scripts/bd-prueba.sh levantar "$BD")
+{ read -r SMTP_PUERTO; read -r MAILPIT; } < <(scripts/mailpit-prueba.sh levantar "$MP")
 REALM=$(scripts/keycloak-prueba.sh levantar "$KC")
 OIDC=$REALM/protocol/openid-connect
 PUERTO=$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 cargo build -q --locked -p crm-api
-DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES CRM_DIRECCION=127.0.0.1:$PUERTO RUST_LOG=info \
+# El correo va a Mailpit, sin TLS: es el modo «local», que solo acepta un host de loopback.
+CORREO=(CRM_SMTP_MODO=local CRM_SMTP_HOST=127.0.0.1 CRM_SMTP_PUERTO="$SMTP_PUERTO" CRM_SMTP_REMITENTE="CRM Renaser <crm@renaser.pe>")
+# El servicio no arranca con un correo mal configurado: modo local con un host que no es de esta máquina.
+if env DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES CRM_DIRECCION=127.0.0.1:0 RUST_LOG=info \
+  KEYCLOAK_EMISOR=$REALM KEYCLOAK_INTROSPECCION=$OIDC/token/introspect KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=x \
+  "${CORREO[@]}" CRM_SMTP_HOST=smtp.ejemplo.pe ./target/debug/crm-api >target/e2e/arranque-malo.log 2>&1; then
+  ARRANQUE_MALO=0
+else
+  ARRANQUE_MALO=1
+fi
+env DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES CRM_DIRECCION=127.0.0.1:$PUERTO RUST_LOG=info \
   KEYCLOAK_EMISOR=$REALM KEYCLOAK_INTROSPECCION=$OIDC/token/introspect \
-  KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend \
+  KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend "${CORREO[@]}" \
   ./target/debug/crm-api >"$REGISTRO" 2>&1 &
 PID=$!
 API=http://127.0.0.1:$PUERTO
@@ -57,6 +72,22 @@ esperar() { # esperar DESCRIPCIÓN ESTADO_ESPERADO [FILTRO_JQ VALOR_ESPERADO]
   if [[ $ok -eq 1 ]]; then echo "  ✔ $1"; else echo "  ✘ $1 (estado $ESTADO, cuerpo $CUERPO)"; FALLAS=$((FALLAS+1)); fi
 }
 
+# correos_para DIRECCIÓN [ESPERA_S] → deja en $CORREOS el JSON de los correos que Mailpit recibió para esa dirección. Espera
+# hasta ESPERA_S segundos (20 por defecto) a que llegue al menos uno: el trabajador revisa la cola cada pocos segundos.
+correos_para() {
+  local espera=${2:-20} n=0
+  for _ in $(seq 1 "$espera"); do
+    CORREOS=$(curl -s -G --data-urlencode "query=to:$1" "$MAILPIT/api/v1/search")
+    n=$(jq -r '.messages_count' <<<"$CORREOS")
+    [[ $n -ge 1 ]] && return
+    sleep 1
+  done
+}
+
+echo "Arranque"
+[[ $ARRANQUE_MALO -eq 1 ]] && grep -q "loopback" target/e2e/arranque-malo.log \
+  && echo "  ✔ modo local con un host que no es de esta máquina: no arranca" \
+  || { echo "  ✘ el modo local aceptó un host que no es de loopback"; FALLAS=$((FALLAS+1)); }
 echo "Empresas"
 pedir GET /salud; esperar "salud responde" 204
 SLUG="e2e-$RANDOM$RANDOM"
@@ -75,6 +106,15 @@ OTRO=$(jq -r '.[] | select(.nombre=="Gerencia") | .id' <<<"$CUERPO")
 pedir POST "/v1/empresas/$EMP/usuarios" "{\"correo\":\"Ana.Torres@Renaser.pe\",\"nombre\":\"Ana Torres\",\"rol_id\":\"$ROL\"}"
 esperar "agregar persona (correo en minúsculas)" 201 .correo ana.torres@renaser.pe
 USU=$(jq -r .usuario_id <<<"$CUERPO")
+echo "Correo (Mailpit)"
+correos_para ana.torres@renaser.pe
+ID_CORREO=$(jq -r '.messages[0].ID' <<<"$CORREOS")
+MENSAJE=$(curl -s "$MAILPIT/api/v1/message/$ID_CORREO")
+[[ $(jq -r '.messages_count' <<<"$CORREOS") == 1 ]] && echo "  ✔ a la persona agregada le llegó un correo" || { echo "  ✘ no llegó el correo a ana.torres@renaser.pe: $CORREOS"; FALLAS=$((FALLAS+1)); }
+[[ $(jq -r '.Subject' <<<"$MENSAJE") == "Te agregaron a Escuela Renaser SAC en el CRM de Renaser" ]] && echo "  ✔ el asunto nombra a la empresa" || { echo "  ✘ asunto inesperado: $(jq -r '.Subject' <<<"$MENSAJE")"; FALLAS=$((FALLAS+1)); }
+[[ $(jq -r '.From.Address' <<<"$MENSAJE") == crm@renaser.pe && $(jq -r '.To[0].Address' <<<"$MENSAJE") == ana.torres@renaser.pe ]] && echo "  ✔ del remitente configurado a la persona" || { echo "  ✘ remitente o destinatario inesperados"; FALLAS=$((FALLAS+1)); }
+jq -e '.Text | contains("Hola Ana Torres") and contains("Marketing")' <<<"$MENSAJE" >/dev/null && echo "  ✔ el texto saluda por el nombre y dice el rol" || { echo "  ✘ texto inesperado: $(jq -r '.Text' <<<"$MENSAJE")"; FALLAS=$((FALLAS+1)); }
+echo "Usuarios (sigue)"
 pedir POST "/v1/empresas/$EMP/usuarios" "{\"correo\":\"ana.torres@renaser.pe\",\"nombre\":\"Ana Torres\",\"rol_id\":\"$ROL\"}"
 esperar "dos veces en la misma empresa es 409" 409 .error.codigo ya_existe
 pedir PATCH "/v1/empresas/$EMP/usuarios/$USU" "{\"version\":1,\"rol_id\":\"$OTRO\"}"; esperar "cambiar rol" 200 .rol.nombre Gerencia
@@ -108,14 +148,34 @@ pedir_como "$ROSA" GET "/v1/empresas/$AJENA"; esperar "una empresa ajena es 404"
 pedir_como "$JUAN" GET "/v1/empresas/$LOG/usuarios"; esperar "Gerencia ve a las personas" 200 '.datos | length' 4
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
 esperar "Gerencia no agrega personas (403)" 403 .error.codigo sin_permiso
+echo "Permisos por rol"
+pedir_como "$ROSA" GET /v1/permisos; esperar "el catálogo de permisos (10) lo lee quien tiene sesión" 200 'length' 10
+pedir_como "" GET /v1/permisos; esperar "el catálogo sin token es 401" 401 .error.codigo no_autenticado
+pedir_como "$JUAN" GET "/v1/empresas/$LOG/roles/$GER/permisos"; esperar "Gerencia lee los permisos de su rol (versión 1)" 200 .version 1
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$ADM/permisos" '{"version":1,"permisos":[]}'
+esperar "los permisos del Administrador no se cambian (422 rol_protegido)" 422 .error.codigo rol_protegido
+pedir_como "$JUAN" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:manejar"]}'
+esperar "Gerencia no cambia permisos de roles (403)" 403 .error.codigo sin_permiso
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:ver","personas:manejar","roles:ver","marcas:ver"]}'
+esperar "el Administrador le da personas:manejar a Gerencia (versión 2)" 200 .version 2
+pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
+esperar "Juan ya puede agregar personas" 201
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":2,"permisos":["personas:ver","roles:ver","marcas:ver"]}'
+esperar "el Administrador se lo quita (versión 3)" 200 .version 3
+pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"iris@renaser.pe\",\"nombre\":\"Iris Soto\",\"rol_id\":\"$GER\"}"
+esperar "y Juan vuelve al 403 en el siguiente pedido" 403 .error.codigo sin_permiso
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":2,"permisos":[]}'
+esperar "una versión vieja es conflicto (409)" 409 .error.codigo conflicto_version
 echo "Auditoría"
-# Cada cambio de arriba dejó su fila en la tabla de su módulo, en la misma transacción. La ve admin-plataforma, con los dos
-# módulos juntos y por fecha; Gerencia no (403) y lo ajeno es 404. (El Administrador de la empresa la ve desde que la pieza
-# de permisos le da `auditoria:ver`; hasta entonces recibe 403 como cualquier miembro.)
+# Cada cambio de arriba dejó su fila en la tabla de su módulo, en la misma transacción: la empresa, las 5 altas de personas
+# y los 2 cambios de permisos de Gerencia. La ven admin-plataforma y el Administrador de la empresa (Rosa, por Keycloak,
+# con `auditoria:ver`), con los módulos juntos y por fecha; Gerencia no (403) y lo ajeno es 404.
 pedir GET "/v1/empresas/$LOG/auditoria?limite=100"
-esperar "admin-plataforma ve la auditoría de los dos módulos" 200 '[.datos[].entidad] | unique | join(",")' "empresa,membresia"
-esperar "la creación de la empresa y las 4 altas de personas quedaron anotadas" 200 '[.datos[] | .accion] | sort | join(",")' "agregar,agregar,agregar,agregar,crear"
-esperar "lo que hizo Rosa lleva su id de persona" 200 "[.datos[] | select(.usuario_id == \"$ROSA_ID\")] | length" 1
+esperar "admin-plataforma ve la auditoría de los dos módulos" 200 '[.datos[].entidad] | unique | join(",")' "empresa,membresia,rol"
+esperar "la creación, las 5 altas y los 2 cambios de permisos quedaron anotados" 200 '[.datos[] | .accion] | sort | join(",")' "agregar,agregar,agregar,agregar,agregar,cambiar_permisos,cambiar_permisos,crear"
+esperar "lo que hizo Rosa (1 alta y 2 cambios de permisos) lleva su id de persona" 200 "[.datos[] | select(.usuario_id == \"$ROSA_ID\")] | length" 3
+esperar "el primer cambio de permisos de Gerencia dice qué se quitó y qué se agregó" 200 "[.datos[] | select(.accion == \"cambiar_permisos\" and .cambios.despues.permisos_agregados != null) | \"\(.entidad) \(.entidad_id == \"$GER\") \(.cambios.antes.permisos_quitados | join(\"+\")) -> \(.cambios.despues.permisos_agregados | join(\"+\"))\"] | join(\";\")" "rol true publicaciones:pedir+publicaciones:ver -> personas:manejar"
+esperar "el segundo, que se le quitó personas:manejar, sin nada agregado" 200 "[.datos[] | select(.accion == \"cambiar_permisos\" and .cambios.despues.permisos_agregados == null) | \"\(.cambios.antes.permisos_quitados | join(\"+\")) \(.cambios.despues | keys | length)\"] | join(\";\")" "personas:manejar 0"
 esperar "todo cambio lleva el id del pedido para cruzarlo con las trazas" 200 '[.datos[] | select(.id_pedido == null)] | length' 0
 esperar "nada de datos personales en lo que cambió" 200 '[.datos[] | tostring | select(test("@renaser"))] | length' 0
 pedir GET "/v1/empresas/$LOG/auditoria?limite=2"; esperar "por páginas de 2 hay siguiente" 200 '.datos | length' 2
@@ -128,10 +188,23 @@ pedir_como "" GET "/v1/empresas/$LOG/auditoria"; esperar "sin token es 401" 401 
 pedir PATCH "/v1/empresas/$LOG" '{"version":1,"nombre":"Consultora Renaser SAC"}'; esperar "editar una empresa" 200
 pedir GET "/v1/empresas/$LOG/auditoria?limite=1"
 esperar "lo último queda primero, con lo que cambió" 200 '.datos[0] | "\(.accion) \(.cambios.antes.nombre) → \(.cambios.despues.nombre)"' "editar Consultora Renaser → Consultora Renaser SAC"
+pedir_como "$ROSA" GET "/v1/empresas/$LOG/auditoria?limite=100"
+esperar "el Administrador real (Rosa, por Keycloak) ve la auditoría de su empresa" 200 '.datos | length' 9
+esperar "y ve el cambio de permisos de Gerencia que hizo" 200 "[.datos[] | select(.accion == \"cambiar_permisos\" and .usuario_id == \"$ROSA_ID\" and .entidad_id == \"$GER\")] | length" 2
+pedir_como "$ROSA" GET "/v1/empresas/$AJENA/auditoria"; esperar "pero no la de una empresa ajena (404)" 404
 pedir_como "$SINV" GET "/v1/empresas/$LOG"; esperar "sin correo verificado no se enlaza (404)" 404
 curl -s -o /dev/null -d client_id=crm-pruebas -d "refresh_token=$ROSA_REFRESCO" "$OIDC/logout"
 sleep 16
 pedir_como "$ROSA" GET "/v1/empresas/$LOG"; esperar "sesión cerrada en Keycloak deja de servir en menos de 30 s" 401
+
+echo "Correo: sin duplicados"
+sleep 7  # dos vueltas del trabajador: si hubiera un envío de más, ya habría llegado
+# Un correo por cada persona agregada con 201 en todo el E2E; el sexto es el de Eva, que agrega Juan con personas:manejar.
+CORREOS_ESPERADOS=6
+TOTAL=$(curl -s "$MAILPIT/api/v1/messages" | jq -r .messages_count)
+[[ $TOTAL -eq $CORREOS_ESPERADOS ]] && echo "  ✔ $CORREOS_ESPERADOS personas agregadas, $CORREOS_ESPERADOS correos (los 409 y los 403 no mandaron nada)" || { echo "  ✘ se esperaban $CORREOS_ESPERADOS correos y hay $TOTAL"; FALLAS=$((FALLAS+1)); }
+REPETIDOS=$(curl -s "$MAILPIT/api/v1/messages" | jq -r '[.messages[].To[0].Address] | group_by(.) | map(select(length > 1)) | length')
+[[ $REPETIDOS -eq 0 ]] && echo "  ✔ ninguna persona recibió el aviso dos veces" || { echo "  ✘ hay personas con el aviso repetido"; FALLAS=$((FALLAS+1)); }
 
 echo "Apagado ordenado y registro"
 kill -TERM "$PID"; wait "$PID" 2>/dev/null || true; PID=""
@@ -141,6 +214,12 @@ if [[ $NEGADOS -ge 4 ]] && ! grep -E "eyJ|solo-desarrollo" "$REGISTRO" >/dev/nul
   echo "  ✔ cada negación quedó en el registro ($NEGADOS) sin tokens ni secretos"
 else
   echo "  ✘ faltan negaciones en el registro ($NEGADOS) o hay un token o secreto"; FALLAS=$((FALLAS+1))
+fi
+ENVIADOS=$(grep -c "correo enviado" "$REGISTRO" || true)
+if [[ $ENVIADOS -eq $CORREOS_ESPERADOS ]] && ! grep -E "@renaser\.pe" "$REGISTRO" >/dev/null; then
+  echo "  ✔ el registro dice que se enviaron los $ENVIADOS correos y no lleva ninguna dirección"
+else
+  echo "  ✘ el registro debía decir $CORREOS_ESPERADOS correos enviados sin direcciones (dice $ENVIADOS)"; FALLAS=$((FALLAS+1))
 fi
 if grep -E "ERROR|panicked" "$REGISTRO" >/dev/null; then
   echo "  ✘ el registro tiene errores:"; grep -E "ERROR|panicked" "$REGISTRO" | head -5; FALLAS=$((FALLAS+1))

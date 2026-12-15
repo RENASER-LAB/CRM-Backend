@@ -3,33 +3,40 @@
 //! envenena, la prueba debe caerse.
 #![allow(clippy::unwrap_used)]
 
-use kernel::{Autor, EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId, Version};
+use kernel::{Autor, EmpresaId, ErrorAlmacen, Limite, Membresia, Permiso, RolId, UsuarioId, Version};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
 use usuarios_application::ports::outbound::{
-    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, GuardarRolesBase, LeerMiembros, LeerRoles,
-    PersonasGlobales,
+    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, GuardarPermisosRol, GuardarRolesBase,
+    LeerMiembros, LeerPermisosRol, LeerRoles, PersonasGlobales,
 };
-use usuarios_application::{MiembroVista, RolVista};
+use usuarios_application::{MiembroVista, PermisosRolVista, RolVista};
 use usuarios_domain::{
-    Correo, EstadoMembresia, Miembro, NombrePersona, NuevoMiembro, Rol, roles_base_que_faltan,
+    Correo, EstadoMembresia, Miembro, NombrePersona, NuevoMiembro, Rol, RolConPermisos, es_rol_protegido,
+    permisos_iniciales, roles_base_que_faltan,
 };
 use uuid::Uuid;
 
-/// Una anotación de auditoría: la acción, la persona sobre la que fue y el autor.
-pub type Anotada = (&'static str, UsuarioId, Autor);
+/// Una anotación de auditoría: la acción, el id del registro sobre el que fue (la persona o el rol) y el autor.
+pub type Anotada = (&'static str, Uuid, Autor);
+
+/// Versión y permisos de cada rol de cada empresa.
+type PermisosPorRol = HashMap<(EmpresaId, RolId), (Version, Vec<Permiso>)>;
 
 /// Un solo almacén que cumple los puertos de los dos lados. Se clona para dar el mismo estado a los comandos y a las
 /// consultas, como lo hace la misma base en producción.
 #[derive(Default, Clone)]
 pub struct Almacen {
     roles: Arc<Mutex<Vec<(EmpresaId, Rol)>>>,
+    /// Los permisos y la versión de cada rol, como `rol_permisos` y `roles.version` en PostgreSQL.
+    permisos: Arc<Mutex<PermisosPorRol>>,
     personas: Arc<Mutex<HashMap<String, (UsuarioId, NombrePersona)>>>,
     miembros: Arc<Mutex<Vec<(EmpresaId, Miembro)>>>,
     contador: Arc<Mutex<u128>>,
-    /// Lo que se anotaría en la auditoría: la acción, la persona sobre la que fue y el autor, solo de los cambios que de
-    /// verdad se guardan, como hace el adaptador de PostgreSQL (un conflicto o un cambio que no cambia nada no anotan).
+    /// Lo que se anotaría en la auditoría: la acción, el registro sobre el que fue (persona o rol) y el autor, solo de los
+    /// cambios que de verdad se guardan, como hace el adaptador de PostgreSQL (un conflicto o un cambio que no cambia
+    /// nada no anotan).
     anotadas: Arc<Mutex<Vec<Anotada>>>,
 }
 
@@ -39,11 +46,11 @@ impl Almacen {
         self.anotadas.lock().unwrap().clone()
     }
 
-    fn anotar(&self, accion: &'static str, usuario: UsuarioId, autor: &Autor) {
+    fn anotar(&self, accion: &'static str, entidad: Uuid, autor: &Autor) {
         self.anotadas
             .lock()
             .unwrap()
-            .push((accion, usuario, autor.clone()));
+            .push((accion, entidad, autor.clone()));
     }
 
     fn nuevo_id(&self) -> Uuid {
@@ -108,9 +115,85 @@ impl GuardarRolesBase for Almacen {
                 nombre: nombre.into(),
                 es_sistema: true,
             };
+            // Como el adaptador de PostgreSQL: los permisos iniciales solo se dan a los roles recién creados.
+            self.permisos
+                .lock()
+                .unwrap()
+                .insert((empresa, rol.id), (Version(1), permisos_iniciales(nombre)));
             roles.push((empresa, rol));
         }
         Ok(())
+    }
+}
+
+impl GuardarPermisosRol for Almacen {
+    /// Mismo contrato que PostgreSQL: el rol tiene que ser de la empresa, no puede ser el protegido y la versión tiene
+    /// que coincidir; al guardar, la versión sube y los permisos quedan exactamente los pedidos.
+    async fn reemplazar_permisos(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        rol: RolId,
+        permisos: &[Permiso],
+        version: Version,
+    ) -> Result<RolConPermisos, ErrorGuardar> {
+        let r = self
+            .roles
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(e, r)| *e == empresa && r.id == rol)
+            .map(|(_, r)| r.clone())
+            .ok_or(ErrorGuardar::RolNoEncontrado)?;
+        if es_rol_protegido(&r.nombre) {
+            return Err(ErrorGuardar::RolProtegido);
+        }
+        let mut todos = self.permisos.lock().unwrap();
+        let actual = todos
+            .get_mut(&(empresa, rol))
+            .ok_or(ErrorGuardar::RolNoEncontrado)?;
+        if actual.0 != version {
+            return Err(ErrorGuardar::ConflictoVersion);
+        }
+        // Pedir los mismos permisos que ya tenía sube la versión pero no cambia nada: no se anota, como en PostgreSQL.
+        let cambio = actual.1.len() != permisos.len() || actual.1.iter().any(|p| !permisos.contains(p));
+        *actual = (Version(version.0 + 1), permisos.to_vec());
+        if cambio {
+            self.anotar("cambiar_permisos", rol.valor(), autor);
+        }
+        Ok(RolConPermisos {
+            rol: r,
+            version: actual.0,
+            permisos: permisos.to_vec(),
+        })
+    }
+}
+
+impl LeerPermisosRol for Almacen {
+    /// El rol con sus permisos en el orden del catálogo, o `None` si no es de la empresa.
+    async fn permisos_de_rol(
+        &self,
+        empresa: EmpresaId,
+        rol: RolId,
+    ) -> Result<Option<PermisosRolVista>, ErrorAlmacen> {
+        let roles = self.roles.lock().unwrap();
+        let Some((_, r)) = roles.iter().find(|(e, r)| *e == empresa && r.id == rol) else {
+            return Ok(None);
+        };
+        let todos = self.permisos.lock().unwrap();
+        let (version, permisos) = todos
+            .get(&(empresa, rol))
+            .cloned()
+            .unwrap_or((Version(1), vec![]));
+        Ok(Some(PermisosRolVista::nueva(
+            RolVista {
+                id: r.id,
+                nombre: r.nombre.clone(),
+                es_sistema: r.es_sistema,
+            },
+            version,
+            permisos,
+        )))
     }
 }
 
@@ -152,7 +235,7 @@ impl GuardarMiembro for Almacen {
             creado_en: OffsetDateTime::UNIX_EPOCH,
         };
         v.push((empresa, m.clone()));
-        self.anotar("agregar", id, autor);
+        self.anotar("agregar", id.valor(), autor);
         Ok(m)
     }
 
@@ -180,7 +263,7 @@ impl GuardarMiembro for Almacen {
         m.version = Version(version.0 + 1);
         // Pedir el mismo rol sube la versión pero no cambia nada: no se anota, como en PostgreSQL.
         if m.rol.id != rol_antes {
-            self.anotar("cambiar_rol", usuario, autor);
+            self.anotar("cambiar_rol", usuario.valor(), autor);
         }
         Ok(self.reemplazar(empresa, m))
     }
@@ -203,7 +286,7 @@ impl GuardarMiembro for Almacen {
         } else {
             "activar"
         };
-        self.anotar(accion, usuario, autor);
+        self.anotar(accion, usuario.valor(), autor);
         Ok(self.reemplazar(empresa, m))
     }
 }
@@ -256,7 +339,13 @@ impl PersonasGlobales for Almacen {
             .map(|(e, m)| Membresia {
                 empresa: *e,
                 rol: m.rol.nombre.clone(),
-                permisos: vec![],
+                permisos: self
+                    .permisos
+                    .lock()
+                    .unwrap()
+                    .get(&(*e, m.rol.id))
+                    .map(|(_, p)| p.clone())
+                    .unwrap_or_default(),
                 activa: m.estado == EstadoMembresia::Activa,
             })
             .collect())

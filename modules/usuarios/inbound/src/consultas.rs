@@ -1,11 +1,12 @@
-//! Handlers de las consultas de usuarios (`GET`): cada uno llama a un caso de uso de [`ConsultasUsuarios`].
+//! Handlers de las consultas de usuarios (`GET`): cada uno llama a un caso de uso de [`ConsultasUsuarios`]. Incluyen el
+//! catálogo de permisos y los permisos de un rol.
 
-use crate::dto::{FiltroDto, MiembroDto, PaginaDto, RolDto};
+use crate::dto::{FiltroDto, MiembroDto, PaginaDto, PermisoDto, PermisosRolDto, RolDto};
 use crate::error::a_http;
 use crate::ids;
 use axum::Json;
 use axum::extract::State;
-use kernel::EmpresaId;
+use kernel::{EmpresaId, RolId};
 use plataforma::http::{ActorActual, ConsultaValida, ErrorHttp, RutaValida};
 use std::sync::Arc;
 use usuarios_application::ConsultasUsuarios;
@@ -22,6 +23,34 @@ pub(crate) async fn roles<Q: ConsultasUsuarios>(
         .await
         .map_err(a_http)?;
     Ok(Json(r.into_iter().map(Into::into).collect()))
+}
+
+/// `GET /v1/permisos`: el catálogo de permisos con [`ConsultasUsuarios::catalogo_de_permisos`]. Cualquier persona con
+/// sesión lo puede leer: el extractor del actor exige la sesión, aunque el catálogo no dependa de él.
+pub(crate) async fn catalogo<Q: ConsultasUsuarios>(
+    State(consultas): State<Arc<Q>>,
+    ActorActual(_): ActorActual,
+) -> Json<Vec<PermisoDto>> {
+    Json(
+        consultas
+            .catalogo_de_permisos()
+            .into_iter()
+            .map(Into::into)
+            .collect(),
+    )
+}
+
+/// `GET …/roles/{rol_id}/permisos`: el rol con sus permisos y su versión, con [`ConsultasUsuarios::permisos_de_rol`].
+pub(crate) async fn permisos_de_rol<Q: ConsultasUsuarios>(
+    State(consultas): State<Arc<Q>>,
+    ActorActual(actor): ActorActual,
+    RutaValida((empresa, rol)): RutaValida<(Uuid, Uuid)>,
+) -> Result<Json<PermisosRolDto>, ErrorHttp> {
+    let r = consultas
+        .permisos_de_rol(&actor, EmpresaId::desde(empresa), RolId::desde(rol))
+        .await
+        .map_err(a_http)?;
+    Ok(Json(r.into()))
 }
 
 /// `GET …/usuarios`: una página con [`ConsultasUsuarios::listar`].
