@@ -58,11 +58,16 @@ no es el de una persona del CRM.
    El realm activa la protección contra fuerza bruta (bloqueo temporal tras 5 fallos, espera de 1 min que crece hasta 15 min):
    el E2E comprueba que una cuenta con malos intentos queda bloqueada aunque después use la contraseña buena.
 7. **[011-R6]** Tema `crm`: (a) en celular el formulario queda arriba, justo bajo el encabezado, y se centra desde 992 px;
-   (b) el campo del correo trae `placeholder="tu.nombre@renaser.pe"`; (c) el error de un campo va en `role="alert"`;
+   (b) el campo del correo trae `placeholder="Tu correo"` (sin dominio, por decisión del dueño, para probar en local); (c) el error de un campo va en `role="alert"`;
    (d) subtítulo bajo el título («Entra con tu correo de la empresa», o «Entra con Google o con tu correo de la empresa»
    si el realm tiene Google activo); (e) el botón «Continuar con Google», «Pruebe de otra manera», la lista de métodos, las
    pantallas de configurar el OTP (con QR), de ingresar el código y de códigos de respaldo, y los avisos, con el diseño
-   del CRM, en claro y oscuro, sin recursos externos y sin barra de desplazamiento horizontal en celular.
+   del CRM, en claro y oscuro, sin recursos externos y sin barra de desplazamiento horizontal en celular;
+   (f) todo el texto en tuteo, español de Perú (regla del dueño): `messages_es.properties` del tema `login` sobrescribe cada clave de
+   Keycloak que use «usted» en las pantallas del realm, y el tema `email` «crm» (`emailTheme`, solo mensajes) hace lo mismo con los
+   correos; «código de barras» pasa a «código QR» y «aplicación de identificación móvil» a «app autenticadora». El E2E comprueba
+   varios de estos textos y que ninguna página ni correo recorridos diga «usted», «su cuenta», «Introduzca», «haga clic» ni «Pruebe»
+   (se demostró fallando con un texto en usted).
 8. **[011-R7]** `deploy/local/compose.yaml` suma Mailpit (`axllent/mailpit:v1.35.1`, buzón y API en `127.0.0.1:18470`) y pasa
    a Keycloak las variables del realm; `scripts/keycloak-prueba.sh` levanta Keycloak con su Mailpit en una red propia,
    acepta `VAR=valor` extra y se borra completo.
@@ -95,8 +100,7 @@ no es el de una persona del CRM.
   valiendo junto al nuevo): la prueba falla con ese valor (se probó).
 - **Fuerza bruta activa** con bloqueo temporal (no permanente): un atacante no puede dejar fuera para siempre a una persona.
   Valores: 5 fallos, +1 min por vez, máximo 15 min, reinicio a las 12 h.
-- **Placeholder** `tu.nombre@renaser.pe` (el frontend usa `renaser.test`, dominio de su prototipo; el de las cuentas de prueba
-  de aquí es `renaser.pe`).
+- **Placeholder «Tu correo»**, sin dominio (decisión del dueño, 2026-12-15, para probar en local).
 - **SMTP por defecto con STARTTLS obligatorio** (puerto 587) y credenciales vacías: en producción hay que definir `CRM_SMTP_HOST`,
   `CRM_SMTP_DE`, `CRM_SMTP_USUARIO` y `CRM_SMTP_CLAVE`; sin ellas el envío falla (el host por defecto es `smtp.invalid`).
   **Ojo:** el realm no puede impedir que alguien ponga `CRM_SMTP_SSL=false` y `CRM_SMTP_STARTTLS=false` a la vez (por ejemplo en el
@@ -117,6 +121,9 @@ no es el de una persona del CRM.
   verificador; la encontró el revisor. Mejora: regla en AGENTS.md, toda prueba de seguridad se demuestra fallando.
 
 ## Pendientes del dueño
+- **Placeholder del correo con el dominio real:** hoy dice «Tu correo» (sin dominio). Con el dominio real se decide al ir a producción
+  (`usernamePlaceholder` en `messages_es.properties`).
+- **Orden del botón de Google** (hoy debajo del formulario, tras el divisor «o»): queda pendiente hasta producción.
 - **Subtítulo de la pantalla de ingreso:** texto neutro puesto por el agente («Entra con Google o con tu correo de la
   empresa»); el exacto lo decide el dueño (`loginSubtitle` y `loginSubtitleSocial` en `messages_es.properties`).
 - **Crear el cliente OAuth en Google Cloud** y ponerlo en las variables (`guia-google.md`). Para producción, URL de retorno
@@ -142,6 +149,13 @@ no es el de una persona del CRM.
 - `ResetOTP` (26.8.2, `services/.../authenticators/resetcred/ResetOTP.java`): `authenticate` siempre agrega `CONFIGURE_TOTP`; con
   «Remove all» borra los OTP guardados. `ValidateOTP` del direct grant (`.../directgrant/ValidateOTP.java`): usa siempre la
   credencial OTP por defecto y, con el paso obligatorio y sin OTP, lanza `AuthenticationFlowException` (500).
+
+## Tuteo: de dónde salen los textos
+Los textos por defecto son los de `theme/base/login/messages/messages_es.properties` y `theme/base/email/messages/messages_es.properties` de
+Keycloak 26.8.2 (dentro de `org.keycloak.keycloak-themes-26.8.2.jar`; en el repositorio oficial, `themes/src/main/resources-community/...`).
+Se sobrescribieron las claves que usan «usted» y están en las pantallas del realm: login, Google y su enlace, configurar e ingresar
+el OTP, códigos de respaldo, «Prueba de otra manera», olvidé mi contraseña, cambiar contraseña, cuenta bloqueada, acceso denegado y errores.
+Las claves de pantallas que el realm no usa (passkeys, dispositivos OAuth, organizaciones, borrar cuenta, Kerberos, consola) no se tocaron.
 
 ## Nota de la 3.ª ronda: otros caminos con contraseña
 Se revisaron todos los autenticadores del realm que aceptan una contraseña: `auth-username-password-form` (flujo `browser crm`, con
