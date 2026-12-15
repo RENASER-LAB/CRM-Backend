@@ -42,7 +42,8 @@ async fn filas_vistas_por(pool: &PgPool, empresa: EmpresaId, tabla: &str) -> i64
 fn de_la_ia(accion: &str) -> DatosAuditoria {
     DatosAuditoria {
         actor: ActorAuditoria::Ia,
-        usuario: None,
+        // La IA siempre actúa en nombre de quien la activó (forma común de auditoría).
+        usuario: Some(uuid::Uuid::from_u128(7)),
         accion: accion.into(),
         herramienta: Some("generar_imagen".into()),
         id_pedido: Some("pedido-1".into()),
@@ -220,4 +221,47 @@ async fn la_auditoria_se_guarda_con_el_cambio_o_no_se_guarda_ninguno() {
         None,
         "no quedó la publicación sin su rastro"
     );
+}
+
+/// Las reglas de la forma común de auditoría las pone la base: cada `INSERT` malo falla aunque el código se equivoque.
+#[tokio::test]
+async fn la_base_rechaza_auditorias_que_no_cumplen_la_forma_comun() {
+    let Some(pool) = pool_migrado().await else { return };
+    let a = empresa(&pool).await;
+    let malas = [
+        (
+            "ia sin herramienta",
+            "'ia', gen_random_uuid(), NULL, 'hecho', NULL, NULL",
+        ),
+        (
+            "equipo con herramienta",
+            "'equipo', NULL, 'redactar', 'hecho', NULL, NULL",
+        ),
+        ("ia sin usuario", "'ia', NULL, 'redactar', 'hecho', NULL, NULL"),
+        (
+            "negado con cambios",
+            "'equipo', NULL, NULL, 'negado', '{\"antes\": null}', NULL",
+        ),
+        (
+            "id de pedido largo",
+            "'sistema', NULL, NULL, 'hecho', NULL, repeat('x', 101)",
+        ),
+        (
+            "herramienta larga",
+            "'ia', gen_random_uuid(), repeat('h', 81), 'hecho', NULL, NULL",
+        ),
+    ];
+    for (caso, valores) in malas {
+        let mut tx = transaccion_de(&pool, a).await.unwrap();
+        let sql = format!(
+            "INSERT INTO publicaciones.auditoria \
+             (empresa_id, actor_tipo, usuario_id, herramienta, resultado, cambios, id_pedido, accion, entidad) \
+             VALUES ($1, {valores}, 'probar', 'publicacion')"
+        );
+        let r = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(a.valor())
+            .execute(&mut *tx)
+            .await;
+        assert!(r.is_err(), "la base aceptó: {caso}");
+    }
 }

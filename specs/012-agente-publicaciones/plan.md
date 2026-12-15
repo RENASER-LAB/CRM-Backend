@@ -156,3 +156,12 @@ repositorio. El arnés guarda por los casos de uso de publicaciones, en nombre d
 `solicitado_por`, y el trabajador vuelve a comprobar con `Actor` y `Acceso::registrar` que esa persona todavía puede
 antes de escribir (si no, el trabajo falla con la negación registrada). El resultado queda `por_aprobar`. La auditoría
 (un registro por módulo con `actor_tipo = ia`) usa la forma común que define la sesión «crm backend»: no se crea otra.
+
+## 8. Auditoría común (pieza C de la sesión «crm backend», todavía no en main)
+`shared/kernel/src/auditoria.rs`: `Autor::equipo(&Actor) | ia(UsuarioId, herramienta) | sistema()`,
+`Cambios::nuevo(antes, despues)` (rechaza claves con token, secret, password, contraseña o api_key),
+`EventoAuditoria::nuevo(empresa, autor, accion, entidad).sobre(id).con_cambios(c).negado().en_pedido(id)`, y los puertos
+`RegistrarAuditoria` y `ConsultaAuditoria` que cada módulo implementa sobre su tabla. El adaptador inserta con
+`plataforma::auditoria::insertar(&mut *tx, sql_insertar_auditoria!("<esquema>"), &evento)` en la misma transacción.
+Mientras no esté en main, `ia` y `publicaciones` usan un struct interno mínimo (`DatosAuditoria`) con la misma forma, y
+sus tablas ya tienen los mismos CHECK. Cuando llegue, se reemplaza el struct y se suma `ConsultaAuditoria`.
