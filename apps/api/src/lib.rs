@@ -55,10 +55,10 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     .await
 }
 
-/// Cuánto se espera, desde que llega la señal de apagado, a que terminen los pedidos en curso, el envío de correo en curso
-/// y la vuelta de roles base en curso, todo a la vez. Un envío puede tardar hasta 30 s (el tiempo máximo de `ConfigSmtp`)
-/// más lo que tarda en registrar su resultado, y una vuelta de roles tiene su propio tope de 30 s; los pedidos tienen 10 s
-/// por defecto. 45 s deja 15 s de margen sobre los dos más largos. Pasado el tope se cierra igual: un correo a medias vence
+/// Cuánto se espera, desde que llega la señal de apagado, a que terminen los pedidos en curso y el envío de correo en curso,
+/// todo a la vez. Un envío puede tardar hasta 30 s (el tiempo máximo de `ConfigSmtp`) más lo que tarda en registrar su
+/// resultado; los pedidos tienen 10 s por defecto. La vuelta de roles base no se espera: se cancela al apagar (su tope de
+/// 30 s solo acota cuánto podría tardar si la cancelación llegara tarde). 45 s deja 15 s de margen sobre el envío. Pasado el tope se cierra igual: un correo a medias vence
 /// su arriendo y se reintenta, y los roles se completan en la vuelta siguiente.
 pub const TOPE_APAGADO: Duration = Duration::from_secs(45);
 
@@ -77,8 +77,8 @@ const ESPERA_MAXIMA_DE_CORREO: Duration = Duration::from_secs(3600);
 /// cada uno sobre el mismo pool. Usuarios consulta a empresas por su API (`ConsultaEmpresas`) e identidad consulta a
 /// usuarios por la suya (`ConsultaPersonas`). Crear una empresa pide además sus roles base a usuarios por
 /// `AsegurarRolesBase` ([`ComandosEmpresasConRolesBase`]) y agregar a una persona encola su aviso por correo con
-/// `EncolarAviso` ([`ComandosUsuariosConAviso`]); el trabajador que manda esos correos es [`trabajador_de_correo`]. Las rutas de empresas y usuarios exigen sesión con
-/// [`exigir_sesion`]; `salud` y `listo`, no. Todo va envuelto en las capas de resiliencia de [`http::con_capas`]. Falla
+/// `EncolarAviso` ([`ComandosUsuariosConAviso`]); el trabajador que manda esos correos es [`trabajador_de_correo`].
+/// Las rutas de empresas y usuarios exigen sesión con [`exigir_sesion`]; `salud` y `listo`, no. Todo va envuelto en las capas de resiliencia de [`http::con_capas`]. Falla
 /// si la configuración de Keycloak no sirve.
 pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> Result<Router, ErrorConfig> {
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(

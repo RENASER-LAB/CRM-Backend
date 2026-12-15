@@ -201,6 +201,13 @@ El agente las tomó para poder avanzar; el dueño las confirma o las cambia.
     depende del de otro. Si se quiere una sola, iría en `kernel`.
 15. **`tokio` con `io-util` solo en las pruebas** de `notificaciones-outbound` (para el servidor SMTP de mentira).
 
+## Notas tras la 2.ª revisión
+- El margen del arriendo (30 s) es para todo el lote. Si la base estuviera muy degradada (cinco registros más la espera
+  de una conexión del pool), el último resultado podría llegar después del arriendo; entonces otro trabajador reintenta
+  y el correo podría salir dos veces. Es poco probable; si pasa, subir `MARGEN_DEL_ARRIENDO`.
+- Entrega «al menos una vez»: un envío cortado por el tope o por un apagado se reenvía al vencer su arriendo. El
+  `Message-ID` fijo por envío ayuda a que el cliente de correo no lo muestre dos veces.
+
 ## Pendientes del dueño
 
 Lo que el revisor señaló y no se implementó aquí. Decide el dueño.

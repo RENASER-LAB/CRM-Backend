@@ -7,8 +7,9 @@ use kernel::ErrorAlmacen;
 use notificaciones_domain::{Decision, PoliticaReintentos};
 use std::time::Duration;
 
-/// Colchón del arriendo: cubre lo que tardan, por cada envío, tomarlo y registrar su resultado en la base, y la diferencia
-/// entre relojes. Se suma al tiempo máximo del lote al validar [`ConfigCola`].
+/// Colchón del arriendo, para TODO el lote (no por cada envío): cubre tomar el lote, registrar los resultados en la base y
+/// la diferencia entre relojes. Con la base muy degradada (esperas largas por una conexión) podría no alcanzar: ver la
+/// spec 010. Se suma al tiempo máximo del lote al validar [`ConfigCola`].
 pub const MARGEN_DEL_ARRIENDO: Duration = Duration::from_secs(30);
 
 /// Por qué una [`ConfigCola`] no sirve.
