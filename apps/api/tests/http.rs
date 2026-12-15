@@ -962,14 +962,44 @@ async fn la_funcion_membresias_de_respeta_la_politica_y_no_deja_el_ajuste_puesto
         .await
         .unwrap();
     assert!(bloqueada.is_empty());
-    // El ajuste dura lo que la sentencia: después, ninguna conexión del pool ve membresías sin fijar su empresa o persona.
-    for _ in 0..5 {
-        let visibles: i64 = sqlx::query_scalar("SELECT count(*) FROM usuarios.membresias")
-            .fetch_one(&pool)
+    // El ajuste dura lo que la sentencia: en la MISMA conexión donde corrió la función, la siguiente consulta ya no ve
+    // membresías (ni app.usuario_id puesto).
+    let mut conexion = pool.acquire().await.unwrap();
+    let propias: Vec<Uuid> = sqlx::query_scalar(consulta)
+        .bind(Uuid::parse_str(&rosa).unwrap())
+        .fetch_all(&mut *conexion)
+        .await
+        .unwrap();
+    assert_eq!(propias.len(), 1);
+    let visibles: i64 = sqlx::query_scalar("SELECT count(*) FROM usuarios.membresias")
+        .fetch_one(&mut *conexion)
+        .await
+        .unwrap();
+    let ajuste: Option<String> =
+        sqlx::query_scalar("SELECT NULLIF(current_setting('app.usuario_id', true), '')")
+            .fetch_one(&mut *conexion)
             .await
             .unwrap();
-        assert_eq!(visibles, 0);
-    }
+    assert_eq!((visibles, ajuste), (0, None));
+}
+
+#[tokio::test]
+async fn suspender_dos_veces_una_membresia_no_sube_la_version_en_la_base() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let juan = agregar(&app, &a, &correo("juan"), "Gerencia").await;
+    let ruta = format!("/v1/empresas/{a}/usuarios/{juan}/suspender");
+    let (_, una, _) = pedir(&app, Method::POST, &ruta, None).await;
+    let (_, dos, _) = pedir(&app, Method::POST, &ruta, None).await;
+    assert_eq!(
+        (una["estado"].as_str(), una["version"].as_i64()),
+        (Some("suspendida"), Some(2))
+    );
+    assert_eq!(
+        dos["version"].as_i64(),
+        Some(2),
+        "repetir no reescribe la versión"
+    );
 }
 
 #[tokio::test]

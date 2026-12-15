@@ -58,6 +58,7 @@ struct Campos {
 }
 
 impl Visit for Campos {
+    /// Guarda los campos de texto del evento de sqlx (la sentencia que se mandó).
     fn record_str(&mut self, campo: &Field, valor: &str) {
         match campo.name() {
             "summary" => self.resumen = valor.to_owned(),
@@ -65,6 +66,7 @@ impl Visit for Campos {
             _ => {}
         }
     }
+    /// Los demás campos no sirven para contar viajes: se ignoran.
     fn record_debug(&mut self, _: &Field, _: &dyn std::fmt::Debug) {}
 }
 
@@ -73,6 +75,7 @@ impl Visit for Campos {
 struct Registro(Arc<Mutex<Vec<String>>>);
 
 impl<S: Subscriber> Layer<S> for Registro {
+    /// Por cada evento `sqlx::query`, anota la sentencia con [`Campos`].
     fn on_event(&self, evento: &Event<'_>, _: Context<'_, S>) {
         if evento.metadata().target() != "sqlx::query" {
             return;

@@ -135,7 +135,17 @@ impl<A: GuardarEmpresa + BuscarEmpresas> CasosEmpresas for ServicioEmpresas<A> {
     ) -> Result<EmpresaVista, ErrorEmpresas> {
         self.para_administrar(actor, id).await?;
         let ruc = d.ruc.as_ref().map(|r| r.as_deref());
-        let cambios = CambiosEmpresa::validar(d.nombre.as_deref(), ruc, d.zona_horaria.as_deref())?;
+        let cambios = match CambiosEmpresa::validar(d.nombre.as_deref(), ruc, d.zona_horaria.as_deref()) {
+            Ok(c) => c,
+            // Datos inválidos: si la empresa no existe, primero el 404, como antes de dejar de leerla (solo se lee en
+            // este camino de error; el feliz sigue en una sentencia).
+            Err(e) => {
+                return Err(match self.almacen.por_id(id).await? {
+                    None => ErrorEmpresas::NoExiste,
+                    Some(_) => ErrorEmpresas::from(e),
+                });
+            }
+        };
         Ok(EmpresaVista::from(
             &self.almacen.editar(id, &cambios, d.version).await?,
         ))

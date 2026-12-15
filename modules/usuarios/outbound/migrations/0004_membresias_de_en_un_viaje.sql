@@ -17,4 +17,6 @@ AS $$
     WHERE m.usuario_id = p_usuario;
 $$;
 
+-- Mínimo privilegio: PostgreSQL da EXECUTE a PUBLIC por defecto; solo crm_app la usa.
+REVOKE EXECUTE ON FUNCTION usuarios.membresias_de(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION usuarios.membresias_de(uuid) TO crm_app;

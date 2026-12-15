@@ -135,6 +135,17 @@ async fn lo_que_no_existe_es_no_existe() {
         servicio().suspender(&admin(), id).await,
         Err(ErrorEmpresas::NoExiste)
     );
+    // Con datos inválidos, lo que no existe sigue siendo 404, no 422.
+    let invalida = EditarEmpresa {
+        version: Version(1),
+        nombre: Some(String::new()),
+        ruc: None,
+        zona_horaria: None,
+    };
+    assert_eq!(
+        servicio().editar(&admin(), id, invalida).await,
+        Err(ErrorEmpresas::NoExiste)
+    );
 }
 
 #[tokio::test]
