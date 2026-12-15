@@ -41,3 +41,9 @@ en 1, el commit toca algo compartido: primero se avisa a la sesión «crm backen
 - `archivos`: bytes huérfanos si la empresa no existe y tipo declarado sin comparar con los bytes; sin efecto entre
   empresas (publicaciones solo pasa empresas válidas). Queda anotado para una spec de limpieza.
 - `marcas_nombre_unico` distingue mayúsculas, igual que `empresas`; se mantiene la convención.
+
+**Commits con varios agentes en este worktree (incidente I-002):** nunca `git commit` a secas. Siempre
+`specs/012-agente-publicaciones/commit.sh [--avisado] -m "<mensaje>" -- <rutas>`: usa un índice propio (solo lleva esas
+rutas) y corre `compartido.sh`. Las URL de las bases de prueba van en variables de entorno, nunca en un archivo compartido
+del scratchpad. El commit 667c1d0 («quién puede pedir publicaciones») también trae, por este incidente, la capa
+`ia-application` de T4 (EjecutorIa, ServicioColaIa y sus puertos).
