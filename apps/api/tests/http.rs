@@ -577,3 +577,43 @@ async fn dos_suspensiones_a_la_vez_suben_la_version_una_sola_vez() {
         (Some("suspendida"), Some(2))
     );
 }
+
+/// Issue #3: si la empresa A agrega un correo que ya existe en la empresa B, A no puede ver el nombre que puso B.
+/// Cada empresa guarda su propio nombre para la persona.
+#[tokio::test]
+async fn una_empresa_no_ve_el_nombre_que_otra_le_puso_a_una_persona() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let b = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let correo = format!("rosa.{}@renaser.pe", Uuid::new_v4().simple());
+    let alta = |nombre: &str, rol: String| json!({"correo": correo, "nombre": nombre, "rol_id": rol});
+    let (_, en_b, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{b}/usuarios"),
+        Some(alta("Rosa Quispe", rol(&app, &b, "Gerencia").await)),
+    )
+    .await;
+    let (s, en_a, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{a}/usuarios"),
+        Some(alta("R. Q.", rol(&app, &a, "Marketing").await)),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(
+        en_a["nombre"], "R. Q.",
+        "A debe ver el nombre que escribió A, no el de B"
+    );
+    assert_eq!(
+        en_a["usuario_id"], en_b["usuario_id"],
+        "sigue siendo la misma persona"
+    );
+    let u = en_b["usuario_id"].as_str().unwrap();
+    let (_, vista_b, _) = pedir(&app, Method::GET, &format!("/v1/empresas/{b}/usuarios/{u}"), None).await;
+    assert_eq!(
+        vista_b["nombre"], "Rosa Quispe",
+        "lo que hizo A no cambia lo que ve B"
+    );
+}

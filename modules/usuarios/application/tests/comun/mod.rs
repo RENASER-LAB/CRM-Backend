@@ -87,7 +87,7 @@ impl GuardarMiembro for Almacen {
             .map(|(_, r)| r.clone())
             .ok_or(ErrorGuardar::RolNoExiste)?;
         let nuevo_id = UsuarioId::desde(self.nuevo_id());
-        let (id, nombre) = self
+        let (id, _nombre_de_registro) = self
             .personas
             .lock()
             .unwrap()
@@ -101,7 +101,7 @@ impl GuardarMiembro for Almacen {
         let m = Miembro {
             usuario_id: id,
             correo: Correo::nuevo(n.correo.como_texto()).unwrap(),
-            nombre,
+            nombre: n.nombre.clone(),
             rol,
             estado: EstadoMembresia::Activa,
             version: Version(1),

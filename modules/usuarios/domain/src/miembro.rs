@@ -66,7 +66,8 @@ impl NuevoMiembro {
     }
 }
 
-/// Una persona dentro de una empresa: quién es, con qué rol y en qué estado. Se arma desde el almacén.
+/// Una persona dentro de una empresa: quién es, con qué rol y en qué estado. Se arma desde el almacén. El nombre es el
+/// que le puso esta empresa: otra empresa puede llamarla distinto y no ve este (issue #3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Miembro {
     pub usuario_id: UsuarioId,

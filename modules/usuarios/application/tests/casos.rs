@@ -214,3 +214,26 @@ async fn ver_a_alguien_que_no_esta_es_no_existe() {
         Err(ErrorUsuarios::NoExiste)
     );
 }
+
+#[tokio::test]
+async fn cada_empresa_ve_su_propio_nombre_para_la_misma_persona() {
+    let s = servicio();
+    let alta = |nombre: &str, rol_id| AgregarPersona {
+        correo: "rosa@renaser.pe".into(),
+        nombre: nombre.into(),
+        rol_id,
+    };
+    let en_b = s
+        .agregar(B, alta("Rosa Quispe", rol(&s, B, "Gerencia").await))
+        .await
+        .unwrap();
+    let en_a = s
+        .agregar(A, alta("R. Q.", rol(&s, A, "Marketing").await))
+        .await
+        .unwrap();
+    assert_eq!(
+        (en_a.nombre.as_str(), en_a.usuario_id),
+        ("R. Q.", en_b.usuario_id)
+    );
+    assert_eq!(s.ver(B, en_b.usuario_id).await.unwrap().nombre, "Rosa Quispe");
+}

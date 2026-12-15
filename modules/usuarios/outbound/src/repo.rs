@@ -13,7 +13,7 @@ use uuid::Uuid;
 /// quede fijo al compilar (sqlx 0.9 solo acepta `&'static str`).
 macro_rules! miembro_sql {
     () => {
-        "SELECT u.id AS usuario_id, u.email, u.nombre, r.id AS rol_id, r.nombre AS rol_nombre, r.es_sistema,
+        "SELECT u.id AS usuario_id, u.email, m.nombre, r.id AS rol_id, r.nombre AS rol_nombre, r.es_sistema,
                 m.estado, m.version, m.creado_en
          FROM usuarios.membresias m
          JOIN usuarios.usuarios u ON u.id = m.usuario_id
@@ -152,8 +152,9 @@ impl RolesEmpresa for RepoUsuariosPg {
 }
 
 impl GuardarMiembro for RepoUsuariosPg {
-    /// En una transacción: crea la persona si su correo es nuevo (si existe, la reutiliza sin cambiarle el nombre) y
-    /// la suma a la empresa. La base rechaza una segunda membresía y un rol de otra empresa.
+    /// En una transacción: crea la persona si su correo es nuevo (si ya existe, la reutiliza sin tocar su fila, que es
+    /// compartida entre empresas) y la suma a la empresa con el nombre que esta le da (issue #3). La base rechaza una
+    /// segunda membresía y un rol de otra empresa.
     async fn agregar(
         &self,
         empresa: EmpresaId,
@@ -161,20 +162,31 @@ impl GuardarMiembro for RepoUsuariosPg {
         rol: RolId,
     ) -> Result<Miembro, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let usuario: Uuid = sqlx::query_scalar(
+        let nuevo: Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO usuarios.usuarios (email, nombre) VALUES ($1, $2)
-             ON CONFLICT ON CONSTRAINT usuarios_email_unico DO UPDATE SET email = EXCLUDED.email
+             ON CONFLICT ON CONSTRAINT usuarios_email_unico DO NOTHING
              RETURNING id",
         )
         .bind(n.correo.como_texto())
         .bind(n.nombre.como_texto())
-        .fetch_one(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(error_almacen)?;
-        sqlx::query("INSERT INTO usuarios.membresias (empresa_id, usuario_id, rol_id) VALUES ($1, $2, $3)")
-            .bind(empresa.valor())
-            .bind(usuario)
-            .bind(rol.valor())
+        let usuario: Uuid = match nuevo {
+            Some(id) => id,
+            None => sqlx::query_scalar("SELECT id FROM usuarios.usuarios WHERE email = $1")
+                .bind(n.correo.como_texto())
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(error_almacen)?,
+        };
+        sqlx::query(
+            "INSERT INTO usuarios.membresias (empresa_id, usuario_id, rol_id, nombre) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(empresa.valor())
+        .bind(usuario)
+        .bind(rol.valor())
+        .bind(n.nombre.como_texto())
             .execute(&mut *tx)
             .await
             .map_err(error_al_guardar)?;
