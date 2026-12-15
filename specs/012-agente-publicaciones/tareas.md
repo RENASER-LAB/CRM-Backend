@@ -57,3 +57,8 @@ del scratchpad. El commit 667c1d0 («quién puede pedir publicaciones») tambié
 - GRANT anticipados (INSERT en `conexiones_ia` e `ia_rutas`, UPDATE de `secreto_ref`, INSERT en
   `publicacion_revisiones`): los usarán la pantalla de conexiones y la aprobación (otras specs).
 - Crates vacíos (`ia-inbound`, `archivos-inbound`, `publicaciones-api`) y getters sin comentario, como en empresas.
+
+**Después de este PR (cuando #17 y #21 de la sesión «crm backend» estén en main):** un PR chico que conecte
+`AvisarCoordinacion` en `apps/api` con `notificaciones_api::Aviso::IaSinCupo` y
+`usuarios_api::ConsultaPersonas::miembros_con_rol(empresa, "Coordinación de marketing")`: un aviso por persona; si algo
+falla, solo una traza con ids. Hasta entonces el aviso queda en trazas y en el estado del pedido.
