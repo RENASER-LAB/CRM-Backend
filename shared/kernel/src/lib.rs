@@ -3,7 +3,7 @@
 
 mod actor;
 
-pub use actor::{Acceso, Actor, Membresia, ROL_ADMINISTRADOR, ROL_GERENCIA};
+pub use actor::{Acceso, Actor, Membresia, ROL_ADMINISTRADOR};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use uuid::Uuid;

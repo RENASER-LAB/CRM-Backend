@@ -7,9 +7,6 @@ use crate::UsuarioId;
 /// El rol de una empresa que maneja a sus personas (uno de los roles base).
 pub const ROL_ADMINISTRADOR: &str = "Administrador";
 
-/// El rol de una empresa que, junto con el Administrador, maneja sus marcas (spec 012, T1). Es uno de los roles base.
-pub const ROL_GERENCIA: &str = "Gerencia";
-
 /// La pertenencia del actor a una empresa: con qué rol y si está activa.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Membresia {
@@ -94,17 +91,15 @@ impl Actor {
         }
     }
 
-    /// Crear, editar, archivar y activar marcas: admin-plataforma, o el Administrador o la Gerencia activos de una
-    /// empresa activa (spec 012, T1). Otro miembro recibe «sin permiso»; alguien de fuera, «oculto». Leerlas no usa
-    /// esta regla sino [`Actor::ver_empresa`].
+    /// Crear, editar, archivar y activar marcas: admin-plataforma, o el Administrador activo de una empresa activa
+    /// (decisión del dueño, 2026-12-15, spec 012). Otro miembro, incluida la Gerencia, recibe «sin permiso»; alguien de
+    /// fuera, «oculto». Leerlas no usa esta regla sino [`Actor::ver_empresa`]: todo miembro activo las ve.
     pub fn manejar_marcas(&self, empresa: EmpresaId, empresa_activa: bool) -> Acceso {
         if self.admin_plataforma {
             return Acceso::Permitido;
         }
         match self.membresia_activa(empresa) {
-            Some(m) if empresa_activa && (m.rol == ROL_ADMINISTRADOR || m.rol == ROL_GERENCIA) => {
-                Acceso::Permitido
-            }
+            Some(m) if empresa_activa && m.rol == ROL_ADMINISTRADOR => Acceso::Permitido,
             Some(_) if empresa_activa => Acceso::SinPermiso,
             _ => Acceso::Oculto,
         }
@@ -188,15 +183,17 @@ mod pruebas {
     }
 
     #[test]
-    fn administrador_y_gerencia_manejan_marcas_y_los_demas_reciben_sin_permiso() {
-        for rol in [ROL_ADMINISTRADOR, ROL_GERENCIA] {
-            assert_eq!(
-                persona(rol, true).manejar_marcas(A, true),
-                Acceso::Permitido,
-                "{rol}"
-            );
-        }
-        for rol in ["Marketing", "Coordinación de marketing", "Atención al cliente"] {
+    fn solo_el_administrador_maneja_marcas_y_los_demas_reciben_sin_permiso() {
+        assert_eq!(
+            persona(ROL_ADMINISTRADOR, true).manejar_marcas(A, true),
+            Acceso::Permitido
+        );
+        for rol in [
+            "Gerencia",
+            "Marketing",
+            "Coordinación de marketing",
+            "Atención al cliente",
+        ] {
             assert_eq!(
                 persona(rol, true).manejar_marcas(A, true),
                 Acceso::SinPermiso,
@@ -207,18 +204,21 @@ mod pruebas {
 
     #[test]
     fn marcas_de_otra_empresa_o_con_empresa_o_membresia_suspendida_se_ocultan() {
-        assert_eq!(
-            persona(ROL_GERENCIA, true).manejar_marcas(B, true),
-            Acceso::Oculto
-        );
-        assert_eq!(
-            persona(ROL_GERENCIA, true).manejar_marcas(A, false),
-            Acceso::Oculto
-        );
-        assert_eq!(
-            persona(ROL_GERENCIA, false).manejar_marcas(A, true),
-            Acceso::Oculto
-        );
+        let admin = |activa| persona(ROL_ADMINISTRADOR, activa);
+        assert_eq!(admin(true).manejar_marcas(B, true), Acceso::Oculto);
+        assert_eq!(admin(true).manejar_marcas(A, false), Acceso::Oculto);
+        assert_eq!(admin(false).manejar_marcas(A, true), Acceso::Oculto);
         assert_eq!(admin_plataforma().manejar_marcas(B, true), Acceso::Permitido);
+    }
+
+    #[test]
+    fn todo_miembro_activo_ve_las_marcas_de_su_empresa() {
+        for rol in ["Gerencia", "Marketing", "Atención al cliente"] {
+            assert_eq!(
+                persona(rol, true).ver_empresa(A, true),
+                Acceso::Permitido,
+                "{rol}"
+            );
+        }
     }
 }

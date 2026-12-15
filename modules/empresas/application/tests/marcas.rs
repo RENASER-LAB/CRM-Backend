@@ -11,9 +11,7 @@ use empresas_application::{
     ComandosEmpresas, ComandosMarcas, ConsultasMarcas, CrearEmpresa, CrearMarca, EditarMarca, ErrorEmpresas,
     FiltroMarcas, MarcaVista, ServicioComandosEmpresas, ServicioComandosMarcas, ServicioConsultasMarcas,
 };
-use kernel::{
-    Actor, EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, ROL_ADMINISTRADOR, ROL_GERENCIA, Version,
-};
+use kernel::{Actor, EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, ROL_ADMINISTRADOR, Version};
 
 fn admin_plataforma() -> Actor {
     Actor {
@@ -115,13 +113,13 @@ fn filtro(estado: Option<&str>, despues: Option<MarcaId>, limite: u16) -> Filtro
 }
 
 #[tokio::test]
-async fn administrador_y_gerencia_crean_y_la_marca_nace_activa_con_el_color_en_minusculas() {
+async fn el_administrador_y_admin_plataforma_crean_y_la_marca_nace_activa_con_el_color_en_minusculas() {
     let s = Sistema::por_defecto().await;
-    for (rol, nombre) in [(ROL_ADMINISTRADOR, "Escuela"), (ROL_GERENCIA, "Kelin")] {
-        let m =
-            s.c.crear(&miembro_de(s.a, rol), s.a, nueva(nombre))
-                .await
-                .unwrap();
+    for (actor, nombre) in [
+        (miembro_de(s.a, ROL_ADMINISTRADOR), "Escuela"),
+        (admin_plataforma(), "Kelin"),
+    ] {
+        let m = s.c.crear(&actor, s.a, nueva(nombre)).await.unwrap();
         assert_eq!(
             (m.estado, m.version, m.color.as_str(), m.empresa),
             ("activa", Version(1), "#c8102e", s.a)
@@ -133,7 +131,12 @@ async fn administrador_y_gerencia_crean_y_la_marca_nace_activa_con_el_color_en_m
 #[tokio::test]
 async fn otro_rol_recibe_sin_permiso_y_quien_no_es_de_la_empresa_no_la_ve_y_no_se_guarda_nada() {
     let s = Sistema::por_defecto().await;
-    for rol in ["Marketing", "Coordinación de marketing", "Atención al cliente"] {
+    for rol in [
+        "Gerencia",
+        "Marketing",
+        "Coordinación de marketing",
+        "Atención al cliente",
+    ] {
         let e =
             s.c.crear(&miembro_de(s.a, rol), s.a, nueva("Escuela"))
                 .await
@@ -169,13 +172,13 @@ async fn una_empresa_que_no_existe_o_esta_suspendida_no_recibe_marcas() {
         ErrorEmpresas::NoExiste
     );
     s.empresas.suspender(&admin, s.a).await.unwrap();
-    // Admin-plataforma ve la empresa suspendida y se le dice por qué no; la gerencia ya no la ve.
+    // Admin-plataforma ve la empresa suspendida y se le dice por qué no; el Administrador de la empresa ya no la ve.
     assert_eq!(
         s.c.crear(&admin, s.a, nueva("Escuela")).await.unwrap_err(),
         ErrorEmpresas::EmpresaSuspendida
     );
     assert_eq!(
-        s.c.crear(&miembro_de(s.a, ROL_GERENCIA), s.a, nueva("Escuela"))
+        s.c.crear(&miembro_de(s.a, ROL_ADMINISTRADOR), s.a, nueva("Escuela"))
             .await
             .unwrap_err(),
         ErrorEmpresas::NoExiste
@@ -186,7 +189,7 @@ async fn una_empresa_que_no_existe_o_esta_suspendida_no_recibe_marcas() {
 #[tokio::test]
 async fn los_datos_invalidos_dicen_el_campo_y_no_guardan() {
     let s = Sistema::por_defecto().await;
-    let gerencia = miembro_de(s.a, ROL_GERENCIA);
+    let administrador = miembro_de(s.a, ROL_ADMINISTRADOR);
     let casos = [
         (
             CrearMarca {
@@ -218,7 +221,7 @@ async fn los_datos_invalidos_dicen_el_campo_y_no_guardan() {
         ),
     ];
     for (datos, campo) in casos {
-        match s.c.crear(&gerencia, s.a, datos).await.unwrap_err() {
+        match s.c.crear(&administrador, s.a, datos).await.unwrap_err() {
             ErrorEmpresas::DatoInvalido(d) => assert_eq!(d.campo, campo),
             otro => panic!("se esperaba dato inválido en {campo}: {otro:?}"),
         }
@@ -231,7 +234,7 @@ async fn el_nombre_no_se_repite_en_la_empresa_pero_si_en_otra() {
     let s = Sistema::por_defecto().await;
     s.marca(s.a, "Escuela Renaser").await;
     let e =
-        s.c.crear(&miembro_de(s.a, ROL_GERENCIA), s.a, nueva("Escuela Renaser"))
+        s.c.crear(&miembro_de(s.a, ROL_ADMINISTRADOR), s.a, nueva("Escuela Renaser"))
             .await
             .unwrap_err();
     assert_eq!(e, ErrorEmpresas::MarcaRepetida);
@@ -244,10 +247,10 @@ async fn el_nombre_no_se_repite_en_la_empresa_pero_si_en_otra() {
 async fn editar_sube_la_version_y_la_vieja_es_conflicto() {
     let s = Sistema::por_defecto().await;
     let m = s.marca(s.a, "Kelin").await;
-    let gerencia = miembro_de(s.a, ROL_GERENCIA);
+    let administrador = miembro_de(s.a, ROL_ADMINISTRADOR);
     let editada =
         s.c.editar(
-            &gerencia,
+            &administrador,
             s.a,
             m.id,
             EditarMarca {
@@ -264,7 +267,7 @@ async fn editar_sube_la_version_y_la_vieja_es_conflicto() {
     // Repetir la misma edición con la versión vieja choca.
     let e =
         s.c.editar(
-            &gerencia,
+            &administrador,
             s.a,
             m.id,
             EditarMarca {
@@ -283,15 +286,18 @@ async fn editar_rechaza_cambios_vacios_datos_malos_nombre_repetido_y_marca_ajena
     let m = s.marca(s.a, "Kelin").await;
     s.marca(s.a, "Paraíso").await;
     let ajena = s.marca(s.b, "Kelin de B").await;
-    let gerencia = miembro_de(s.a, ROL_GERENCIA);
-    let vacio = s.c.editar(&gerencia, s.a, m.id, cambio(1)).await.unwrap_err();
+    let administrador = miembro_de(s.a, ROL_ADMINISTRADOR);
+    let vacio =
+        s.c.editar(&administrador, s.a, m.id, cambio(1))
+            .await
+            .unwrap_err();
     assert!(matches!(vacio, ErrorEmpresas::DatoInvalido(d) if d.campo == "cambios"));
     let malo = EditarMarca {
         color: Some("azul".into()),
         ..cambio(1)
     };
     assert!(matches!(
-        s.c.editar(&gerencia, s.a, m.id, malo).await.unwrap_err(),
+        s.c.editar(&administrador, s.a, m.id, malo).await.unwrap_err(),
         ErrorEmpresas::DatoInvalido(d) if d.campo == "color"
     ));
     let repetido = EditarMarca {
@@ -299,7 +305,7 @@ async fn editar_rechaza_cambios_vacios_datos_malos_nombre_repetido_y_marca_ajena
         ..cambio(1)
     };
     assert_eq!(
-        s.c.editar(&gerencia, s.a, m.id, repetido).await.unwrap_err(),
+        s.c.editar(&administrador, s.a, m.id, repetido).await.unwrap_err(),
         ErrorEmpresas::MarcaRepetida
     );
     // Una marca de B no se edita desde A: para A no existe.
@@ -308,7 +314,9 @@ async fn editar_rechaza_cambios_vacios_datos_malos_nombre_repetido_y_marca_ajena
         ..cambio(1)
     };
     assert_eq!(
-        s.c.editar(&gerencia, s.a, ajena.id, color).await.unwrap_err(),
+        s.c.editar(&administrador, s.a, ajena.id, color)
+            .await
+            .unwrap_err(),
         ErrorEmpresas::MarcaNoExiste
     );
     // Sin permiso, ni se mira lo demás.
@@ -323,14 +331,14 @@ async fn editar_rechaza_cambios_vacios_datos_malos_nombre_repetido_y_marca_ajena
 async fn archivar_y_activar_cambian_el_estado_y_repetir_no_sube_la_version() {
     let s = Sistema::por_defecto().await;
     let m = s.marca(s.a, "Kelin").await;
-    let gerencia = miembro_de(s.a, ROL_GERENCIA);
-    let a1 = s.c.archivar(&gerencia, s.a, m.id).await.unwrap();
-    let a2 = s.c.archivar(&gerencia, s.a, m.id).await.unwrap();
+    let administrador = miembro_de(s.a, ROL_ADMINISTRADOR);
+    let a1 = s.c.archivar(&administrador, s.a, m.id).await.unwrap();
+    let a2 = s.c.archivar(&administrador, s.a, m.id).await.unwrap();
     assert_eq!(
         (a1.estado, a1.version, a2.version),
         ("archivada", Version(2), Version(2))
     );
-    let v = s.c.activar(&gerencia, s.a, m.id).await.unwrap();
+    let v = s.c.activar(&administrador, s.a, m.id).await.unwrap();
     assert_eq!((v.estado, v.version), ("activa", Version(3)));
     // Archivar no borra: la marca sigue ahí.
     assert_eq!(s.marcas.total(), 1);
@@ -350,13 +358,24 @@ async fn archivar_y_activar_exigen_permiso_y_que_la_marca_exista_en_la_empresa()
         s.c.activar(&marketing, s.a, m.id).await.unwrap_err(),
         ErrorEmpresas::SinPermiso
     );
-    let gerencia = miembro_de(s.a, ROL_GERENCIA);
+    // La Gerencia lee pero no archiva ni edita (decisión del dueño, 2026-12-15).
+    let gerencia = miembro_de(s.a, "Gerencia");
     assert_eq!(
-        s.c.archivar(&gerencia, s.a, ajena.id).await.unwrap_err(),
+        s.c.archivar(&gerencia, s.a, m.id).await.unwrap_err(),
+        ErrorEmpresas::SinPermiso
+    );
+    assert_eq!(
+        s.c.editar(&gerencia, s.a, m.id, cambio(1)).await.unwrap_err(),
+        ErrorEmpresas::SinPermiso
+    );
+    assert!(s.q.ver(&gerencia, s.a, m.id).await.is_ok());
+    let administrador = miembro_de(s.a, ROL_ADMINISTRADOR);
+    assert_eq!(
+        s.c.archivar(&administrador, s.a, ajena.id).await.unwrap_err(),
         ErrorEmpresas::MarcaNoExiste
     );
     // La marca de A sigue activa tras los intentos fallidos.
-    assert_eq!(s.q.ver(&gerencia, s.a, m.id).await.unwrap().estado, "activa");
+    assert_eq!(s.q.ver(&administrador, s.a, m.id).await.unwrap().estado, "activa");
 }
 
 #[tokio::test]
