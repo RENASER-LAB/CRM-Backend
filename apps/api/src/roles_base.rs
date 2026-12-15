@@ -21,8 +21,9 @@ use usuarios_outbound::{EmpresasPorApi, EscrituraUsuariosPg};
 /// Cuántas empresas se piden por página a la API de empresas al recorrerlas.
 const EMPRESAS_POR_PAGINA: u16 = 100;
 
-/// Lo más que puede tardar una vuelta del trabajo: pasado ese tiempo se corta y se deja una traza (nunca más que el
-/// intervalo, para que las vueltas no se apilen).
+/// Lo más que puede tardar una vuelta del trabajo: pasado ese tiempo se corta y se deja una traza. Es fijo y no depende
+/// del intervalo: las vueltas ya van una tras otra (la espera viene después), y un intervalo corto no debe dejar sin
+/// recorrer a las últimas empresas.
 const TOPE_DE_UNA_VUELTA: Duration = Duration::from_secs(30);
 
 /// Los comandos de empresas, más los roles base al crear. `crear` es la única que cambia; las demás pasan tal cual.
@@ -104,7 +105,7 @@ where
     match fallidas {
         0 => Ok(()),
         n => Err(ErrorAlmacen::Interno(format!(
-            "{n} empresas quedaron sin completar sus roles base"
+            "{n} empresa(s) quedaron sin completar sus roles base"
         ))),
     }
 }
@@ -128,12 +129,15 @@ pub async fn completar_roles_ahora(pool: &PgPool) -> Result<(), ErrorAlmacen> {
 /// tarea, sin trabajo sin límite (ARCH-07): una vuelta a la vez, cada una con tope de tiempo, y se cancela en cuanto
 /// llega el apagado, aun a mitad de una vuelta. Una falla o un tiempo agotado quedan en las trazas y la tarea sigue con
 /// la próxima vuelta.
-async fn repetir<F, Fut>(intervalo: Duration, mut apagado: watch::Receiver<bool>, mut accion: F)
-where
+async fn repetir<F, Fut>(
+    intervalo: Duration,
+    tope: Duration,
+    mut apagado: watch::Receiver<bool>,
+    mut accion: F,
+) where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<(), ErrorAlmacen>>,
 {
-    let tope = intervalo.min(TOPE_DE_UNA_VUELTA);
     while !*apagado.borrow() {
         tokio::select! {
             _ = apagado.changed() => break,
@@ -159,7 +163,7 @@ pub fn completar_roles_cada(
     intervalo: Duration,
     apagado: watch::Receiver<bool>,
 ) -> JoinHandle<()> {
-    tokio::spawn(repetir(intervalo, apagado, move || {
+    tokio::spawn(repetir(intervalo, TOPE_DE_UNA_VUELTA, apagado, move || {
         let pool = pool.clone();
         async move { completar_roles_ahora(&pool).await }
     }))
@@ -294,7 +298,7 @@ mod pruebas {
         let (avisar, aviso) = watch::channel(false);
         let cuenta = Arc::new(AtomicU32::new(0));
         let c = Arc::clone(&cuenta);
-        let tarea = tokio::spawn(repetir(CORTO, aviso, move || {
+        let tarea = tokio::spawn(repetir(CORTO, CORTO, aviso, move || {
             let c = Arc::clone(&c);
             async move {
                 c.fetch_add(1, Ordering::SeqCst);
@@ -314,7 +318,7 @@ mod pruebas {
         let (avisar, aviso) = watch::channel(false);
         let cuenta = Arc::new(AtomicU32::new(0));
         let c = Arc::clone(&cuenta);
-        let tarea = tokio::spawn(repetir(CORTO, aviso, move || {
+        let tarea = tokio::spawn(repetir(CORTO, CORTO, aviso, move || {
             let c = Arc::clone(&c);
             async move {
                 // La primera vuelta falla, la segunda funciona, la tercera falla...
@@ -340,7 +344,7 @@ mod pruebas {
         let cuenta = Arc::new(AtomicU32::new(0));
         let c = Arc::clone(&cuenta);
         // Cada vuelta se cuelga para siempre: el tope de tiempo la corta y la tarea sigue viva.
-        let tarea = tokio::spawn(repetir(CORTO, aviso, move || {
+        let tarea = tokio::spawn(repetir(CORTO, CORTO, aviso, move || {
             let c = Arc::clone(&c);
             async move {
                 c.fetch_add(1, Ordering::SeqCst);
@@ -360,7 +364,7 @@ mod pruebas {
         let (_avisar, aviso) = watch::channel(true);
         let cuenta = Arc::new(AtomicU32::new(0));
         let c = Arc::clone(&cuenta);
-        repetir(CORTO, aviso, move || {
+        repetir(CORTO, CORTO, aviso, move || {
             let c = Arc::clone(&c);
             async move {
                 c.fetch_add(1, Ordering::SeqCst);
@@ -443,7 +447,7 @@ mod pruebas {
             mala: Some(mala),
         };
         let r = completar_todas(&empresas(5), &usuarios).await;
-        assert!(matches!(r, Err(ErrorAlmacen::Interno(m)) if m.starts_with("1 empresas")));
+        assert!(matches!(r, Err(ErrorAlmacen::Interno(m)) if m.starts_with("1 empresa(s)")));
         assert_eq!(
             usuarios.pedidos.lock().unwrap().len(),
             5,
