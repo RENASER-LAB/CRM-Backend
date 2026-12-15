@@ -232,7 +232,7 @@ impl PersonasGlobales for LecturaUsuariosPg {
 
 #[cfg(test)]
 mod pruebas {
-    use super::*;
+    use super::{Permiso, permisos_de, primera_vez};
 
     #[test]
     fn un_codigo_desconocido_se_anota_solo_la_primera_vez() {
