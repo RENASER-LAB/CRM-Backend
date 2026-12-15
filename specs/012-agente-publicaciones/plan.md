@@ -28,7 +28,7 @@ backend en esta rama y `~/Documentos/N8NPublicaciones`).
 | # | Qué | Decidido |
 |---|---|---|
 | P1 | Agente de Rig | `rig-agent` 0.47.2 (MIT). https://docs.rs/rig-agent/0.47.2 |
-| P2 | Transporte HTTP de Rig | `rig-reqwest` 0.47.2 con reqwest 0.13, junto a reqwest 0.12.28 de `oauth2`: excepción anotada en `deny.toml` |
+| P2 | Transporte HTTP de Rig | `rig-reqwest` 0.47.2 con reqwest 0.13, **solo dentro de Rig**. El código del proyecto (identidad y el cliente de `platform`) usa una sola versión, reqwest 0.12.28. `deny.toml` no existe en esta base (llega con el PR #2): la excepción «reqwest 0.12 y 0.13» queda anotada aquí y se escribe en `deny.toml` al rebasar sobre main, junto a ISC y 0BSD |
 | P3 | Módulos | Dos: `ia` (conexiones, rutas, trabajos, ejecuciones, llamadas y adaptadores de modelo) y `publicaciones` |
 | P4 | `marcas` y `archivos` | `marcas` en el módulo `empresas` (migración nueva); `archivos` en un módulo propio, disco local en desarrollo detrás de un puerto |
 | P5 | Biblioteca | Importar la de n8n a `documentos`/`documento_fragmentos` y buscar con texto completo de PostgreSQL |

@@ -6,7 +6,7 @@ escribe una sola tarea. Nada empieza hasta que el dueño apruebe el plan.
 
 | # | Pieza | Responsable | Depende de | Termina cuando |
 |---|---|---|---|---|
-| T0 | Crates en el workspace: `rig-core` 0.47.2, `rig-agent` 0.47.2, `rig-reqwest` 0.47.2; excepción de reqwest doble en `deny.toml`; `platform/src/cliente_http.rs` (tiempo máximo, semáforo, errores tipados) y su fila en AGENTS.md | agente principal | aprobación | `verificar.sh --rapido` en 0 con `cargo deny` |
+| T0 | Crates en el workspace: `rig-core` 0.47.2, `rig-agent` 0.47.2, `rig-reqwest` 0.47.2; `platform/src/cliente_http.rs` con reqwest 0.12.28 (tiempo máximo, semáforo, errores tipados) y su fila en AGENTS.md | agente principal | aprobación | `verificar.sh --rapido` en 0 |
 | T1 | `empresas`: migración `marcas` y `membresia_marcas` (número siguiente en su carpeta), dominio, repo y lectura en `empresas-api` (CQRS) | implementador A | T0 | pruebas de dominio, caso de uso e integración con RLS |
 | T2 | Módulo `archivos` (5 crates): tabla `archivos`, puerto `GuardarArchivo` con adaptador en disco local | implementador B | T0 | guarda, no duplica por huella y aísla por empresa |
 | T3 | `publicaciones-domain`: formatos, estados, láminas, hashtags con tope configurable, datos críticos, cita literal y veredicto de QA (portados de n8n) | implementador C | T0 | unitarias, cada regla con su caso que falla |
