@@ -694,3 +694,111 @@ async fn dos_cambios_a_la_vez_con_la_misma_version_uno_gana_y_el_otro_es_conflic
     assert_eq!(leido["version"], 2);
     assert_eq!(leido["permisos"].as_array().unwrap().len(), 1);
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// La migración 0005 sobre empresas que ya existían.
+
+/// Una base aparte (creada y borrada por la prueba), migrada hasta la 0004 de usuarios, con dos empresas «viejas» que
+/// tienen sus 5 roles base y un rol propio, todos sin permisos. Devuelve, después de aplicar la 0005, los permisos por
+/// rol de cada empresa y si la seguridad por fila quedó forzada en las tres tablas.
+async fn aplicar_la_0005_a_empresas_viejas(url_dueno: &str) -> (Vec<BTreeMap<String, Vec<String>>>, bool) {
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+    use std::str::FromStr;
+    let nombre = format!("crm_mig0005_{}", &Uuid::new_v4().simple().to_string()[..12]);
+    let general = plataforma::bd::conectar(url_dueno, 1).await.unwrap();
+    // El dueño de las tablas puede crear bases (scripts/bd-prueba.sh); sigue sin ser superusuario.
+    // El nombre lo genera la prueba (letras y dígitos), no viene de fuera.
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {nombre}")))
+        .execute(&general)
+        .await
+        .unwrap();
+    let opciones = PgConnectOptions::from_str(url_dueno).unwrap().database(&nombre);
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect_with(opciones)
+        .await
+        .unwrap();
+
+    let resultado = async {
+        plataforma::bd::migrar(&pool, empresas_outbound::migraciones(), empresas_outbound::ESQUEMA)
+            .await
+            .unwrap();
+        let mut hasta_la_0004 = usuarios_outbound::migraciones();
+        hasta_la_0004.create_schema(usuarios_outbound::ESQUEMA);
+        hasta_la_0004.dangerous_set_table_name(format!("{}._sqlx_migrations", usuarios_outbound::ESQUEMA));
+        hasta_la_0004.run_to(4, &pool).await.unwrap();
+
+        let mut empresas = Vec::new();
+        for slug in ["vieja-uno", "vieja-dos"] {
+            let id: Uuid = sqlx::query_scalar("INSERT INTO empresas.empresas (nombre, slug) VALUES ($1, $2) RETURNING id")
+                .bind("Empresa vieja")
+                .bind(slug)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            let mut tx = plataforma::bd::transaccion_de(&pool, EmpresaId::desde(id)).await.unwrap();
+            let base: Vec<String> = iniciales().into_keys().collect();
+            sqlx::query("INSERT INTO usuarios.roles (empresa_id, nombre, es_sistema) SELECT $1, n, true FROM unnest($2::text[]) AS n")
+                .bind(id)
+                .bind(base)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO usuarios.roles (empresa_id, nombre, es_sistema) VALUES ($1, 'Propio', false)")
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            empresas.push(id.to_string());
+        }
+        // Ahora sí, la 0005: la que se prueba.
+        plataforma::bd::migrar(&pool, usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA)
+            .await
+            .unwrap();
+        let mut por_empresa = Vec::new();
+        for e in &empresas {
+            por_empresa.push(permisos_por_rol(&pool, e).await);
+        }
+        let forzadas: bool = sqlx::query_scalar(
+            "SELECT bool_and(relforcerowsecurity) FROM pg_class
+             WHERE oid IN ('usuarios.roles'::regclass, 'usuarios.membresias'::regclass, 'usuarios.rol_permisos'::regclass)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        (por_empresa, forzadas)
+    }
+    .await;
+
+    pool.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {nombre} WITH (FORCE)"
+    )))
+    .execute(&general)
+    .await
+    .unwrap();
+    general.close().await;
+    resultado
+}
+
+#[tokio::test]
+async fn la_migracion_0005_da_sus_permisos_iniciales_a_las_empresas_que_ya_existian() {
+    // Aceptación: 013-R2
+    let Ok(url_dueno) = std::env::var("TEST_DATABASE_URL_MIGRACIONES") else {
+        assert!(
+            std::env::var("EXIGIR_BD").is_err(),
+            "EXIGIR_BD=1 exige la base de prueba"
+        );
+        return;
+    };
+    let (por_empresa, forzadas) = aplicar_la_0005_a_empresas_viejas(&url_dueno).await;
+    // Los 5 roles base con sus permisos iniciales (escritos a mano en `iniciales`) y el rol propio, sin nada.
+    let mut esperado = iniciales();
+    esperado.insert("Propio".to_owned(), vec![]);
+    assert_eq!(por_empresa, vec![esperado.clone(), esperado]);
+    assert!(
+        forzadas,
+        "la 0005 dejó sin FORCE la seguridad por fila de alguna tabla"
+    );
+}
