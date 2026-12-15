@@ -319,4 +319,20 @@ mod pruebas {
         assert_eq!(una, "«Costos fijos y variables» explicados");
         assert_eq!(limpiar_texto_publico(&una), una);
     }
+
+    /// Casos límite comparados con la salida real de `cleanPublic` ejecutada en Node 22 con el código de n8n.
+    #[test]
+    fn casos_limite_dan_lo_mismo_que_el_codigo_de_n8n() {
+        assert_eq!(limpiar_texto_publico("Día 0 - cero"), "Cero");
+        assert_eq!(limpiar_texto_publico("clase 000: x"), "X");
+        assert_eq!(
+            limpiar_texto_publico("en el día 5«Texto largo»"),
+            "En la clase «Texto largo»"
+        );
+        // Con tres espacios entre «día» y el número la expresión original no coincide.
+        assert_eq!(
+            limpiar_texto_publico("En   el   día   5 ,  «abc defg»"),
+            "En el día 5 , «abc defg»"
+        );
+    }
 }
