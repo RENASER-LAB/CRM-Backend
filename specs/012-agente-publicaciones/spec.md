@@ -89,4 +89,10 @@ Decisión presentada en el artifact «Agente de publicaciones» (https://claude.
     marca no usa plantillas y va solo con imagen de IA.
 17. **Topes de Renaser:** los de n8n, cargados como datos (no migración): carrusel e imagen IG 10/2200, FB 15/5000, TikTok
     5/4000; flyer IG 5, FB 3, TikTok 5 (mismos caracteres). Después los cambia el cliente.
-18. Crates aprobados para el plan: `rig-agent` y `rig-reqwest` 0.47.2 (reqwest 0.13 junto a la 0.12.28). Ver `plan.md`.
+18. **QA que no pasa tras el reintento:** se entrega por aprobar CON AVISO visible para Coordinación (no se descarta). Los
+    avisos (de QA y los blandos: caption largo, promesa prohibida, datos por completar…) se guardan con la publicación.
+19. **Red por defecto del pedido:** Instagram, si quien pide no la indica.
+20. **Aviso a Coordinación** por cupo agotado o sesión vencida: lo suma la sesión «crm backend» a notificaciones; mientras,
+    queda en trazas y en el estado del trabajo.
+21. **`rig-agent` se quita:** el arnés vive en application y el texto sale con `rig-core`.
+22. Crates aprobados para el plan: `rig-agent` y `rig-reqwest` 0.47.2 (reqwest 0.13 junto a la 0.12.28). Ver `plan.md`.
