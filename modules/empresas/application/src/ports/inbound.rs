@@ -3,7 +3,7 @@
 
 use crate::use_cases::ErrorEmpresas;
 use crate::vista::EmpresaVista;
-use kernel::{EmpresaId, Limite, Pagina, Version};
+use kernel::{Actor, EmpresaId, Limite, Pagina, Version};
 use std::future::Future;
 
 /// Datos para crear una empresa, tal como llegan.
@@ -32,19 +32,38 @@ pub struct FiltroEmpresas {
     pub limite: Limite,
 }
 
-/// Todo lo que se puede hacer con empresas. Lo implementa [`crate::ServicioEmpresas`].
+/// Todo lo que se puede hacer con empresas, siempre en nombre de un [`Actor`] cuyo permiso decide el caso de uso
+/// (ARCH-02). Lo implementa [`crate::ServicioEmpresas`].
 pub trait CasosEmpresas: Send + Sync {
-    fn crear(&self, datos: CrearEmpresa) -> impl Future<Output = Result<EmpresaVista, ErrorEmpresas>> + Send;
+    fn crear(
+        &self,
+        actor: &Actor,
+        datos: CrearEmpresa,
+    ) -> impl Future<Output = Result<EmpresaVista, ErrorEmpresas>> + Send;
     fn listar(
         &self,
+        actor: &Actor,
         filtro: FiltroEmpresas,
     ) -> impl Future<Output = Result<Pagina<EmpresaVista, EmpresaId>, ErrorEmpresas>> + Send;
-    fn ver(&self, id: EmpresaId) -> impl Future<Output = Result<EmpresaVista, ErrorEmpresas>> + Send;
+    fn ver(
+        &self,
+        actor: &Actor,
+        id: EmpresaId,
+    ) -> impl Future<Output = Result<EmpresaVista, ErrorEmpresas>> + Send;
     fn editar(
         &self,
+        actor: &Actor,
         id: EmpresaId,
         datos: EditarEmpresa,
     ) -> impl Future<Output = Result<EmpresaVista, ErrorEmpresas>> + Send;
-    fn suspender(&self, id: EmpresaId) -> impl Future<Output = Result<EmpresaVista, ErrorEmpresas>> + Send;
-    fn activar(&self, id: EmpresaId) -> impl Future<Output = Result<EmpresaVista, ErrorEmpresas>> + Send;
+    fn suspender(
+        &self,
+        actor: &Actor,
+        id: EmpresaId,
+    ) -> impl Future<Output = Result<EmpresaVista, ErrorEmpresas>> + Send;
+    fn activar(
+        &self,
+        actor: &Actor,
+        id: EmpresaId,
+    ) -> impl Future<Output = Result<EmpresaVista, ErrorEmpresas>> + Send;
 }

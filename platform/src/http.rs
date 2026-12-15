@@ -97,6 +97,26 @@ impl ErrorHttp {
         }
     }
 
+    /// 401: el pedido no trae una sesión válida. Lleva `WWW-Authenticate: Bearer`, como pide OAuth 2 (RFC 6750).
+    pub fn no_autenticado() -> Self {
+        Self {
+            estado: StatusCode::UNAUTHORIZED,
+            codigo: "no_autenticado",
+            mensaje: "Inicia sesión para continuar.".into(),
+            campo: None,
+        }
+    }
+
+    /// 403: tiene sesión, pero su rol no le permite hacer esto.
+    pub fn sin_permiso() -> Self {
+        Self {
+            estado: StatusCode::FORBIDDEN,
+            codigo: "sin_permiso",
+            mensaje: "Tu rol no te permite hacer esto.".into(),
+            campo: None,
+        }
+    }
+
     /// 404: lo pedido no existe (o es de otra empresa, que para quien pregunta es lo mismo).
     pub fn no_existe(mensaje: impl Into<String>) -> Self {
         Self {
@@ -167,7 +187,12 @@ impl IntoResponse for ErrorHttp {
                 campo: self.campo,
             },
         };
-        (self.estado, Json(cuerpo)).into_response()
+        let mut r = (self.estado, Json(cuerpo)).into_response();
+        if self.estado == StatusCode::UNAUTHORIZED {
+            r.headers_mut()
+                .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+        }
+        r
     }
 }
 
@@ -336,4 +361,21 @@ pub async fn senal_de_apagado() {
         () = terminar => {},
     }
     tracing::info!("apagando: se terminan los pedidos en curso");
+}
+
+/// El actor del pedido, que dejó el middleware de identidad. Si no está, el pedido no pasó por el login: 401.
+pub struct ActorActual(pub kernel::Actor);
+
+impl<S: Send + Sync> FromRequestParts<S> for ActorActual {
+    type Rejection = ErrorHttp;
+
+    /// Toma el [`kernel::Actor`] de las extensiones del pedido.
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        parts
+            .extensions
+            .get::<kernel::Actor>()
+            .cloned()
+            .map(Self)
+            .ok_or_else(ErrorHttp::no_autenticado)
+    }
 }
