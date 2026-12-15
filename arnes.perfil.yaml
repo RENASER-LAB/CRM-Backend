@@ -14,7 +14,7 @@ comandos:
   planear: "skill: plan técnico (tablas, migraciones de SQLx y contrato de la API), con el enlace oficial de cada pieza que use"
   dividir: "skill: tareas ordenadas"
   reproducir: "agente: gh issue create --label bug (qué pasa, cómo reproducirlo y qué se espera) + prueba que falla por la causa"
-  implementar: "agente: el cambio y sus pruebas, nada fuera del alcance"
+  implementar: "agente: el cambio y las pruebas de los cinco tipos que le correspondan (unitaria, integración, aceptación con su id de la spec, E2E y seguridad marcada «Seguridad:»), nada fuera del alcance"
   # Compilar Rust es un trabajo pesado: pasa por pesado.sh (uno a la vez en la máquina y con tope de memoria).
   verificar: "~/.config/renaser-e2e/herramientas/pesado.sh scripts/verificar.sh"
   verificar_rapido: "~/.config/renaser-e2e/herramientas/pesado.sh scripts/verificar.sh --rapido"
@@ -29,6 +29,7 @@ reglas:
   - "Nunca contra producción ni con sus secretos."
   - "Solo el dueño aprueba y fusiona."
   - "Cada funcionalidad nueva es una feature: su rama y su PR."
+  - "Cinco tipos de prueba (specs/004-cinco-tipos-de-prueba): unitarias, de integración, de aceptación (cada escenario de las specs, con su id), E2E y de seguridad (marcadas «Seguridad:»); un cambio lleva las que le correspondan y scripts/verificar.sh falla si falta una de aceptación o no hay de seguridad."
   - "Un commit por cada función terminada, a nombre del dueño, con un mensaje que dice qué hace, a qué afecta y por qué."
   - "Cada bug encontrado es primero un issue con la etiqueta bug; se arregla en un PR que explica qué pasó, por qué y cómo se arregló, y lo cierra con Closes #N."
   - "Reglas de código en .claude/rules/ (no inventar, stack tecnológico y arquitectura, que la escribe el dueño)."

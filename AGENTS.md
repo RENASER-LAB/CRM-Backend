@@ -30,7 +30,7 @@ módulos reales, los crates de apoyo, el proveedor de OIDC y los modelos de IA. 
 ## Cómo se verifica
 | Comando | Qué hace | Cuándo |
 |---|---|---|
-| `scripts/verificar.sh --rapido` | arnés válido + formato (`cargo fmt`) + `clippy` sin avisos | en cada cambio |
+| `scripts/verificar.sh --rapido` | arnés válido + formato (`cargo fmt`) + `clippy` sin avisos + `aceptacion.sh` + pruebas de seguridad marcadas | en cada cambio |
 | `scripts/verificar.sh` | lo anterior + `cargo check --locked` + todas las pruebas, con PostgreSQL 18 de prueba en Docker | **antes de decir «terminado»**; debe salir en 0 |
 | `scripts/e2e.sh` | levanta base y servicio, le hace pedidos reales con `curl` y revisa su registro | después de verificar |
 | `docker compose -f deploy/local/compose.yaml up -d` | PostgreSQL 18 (`127.0.0.1:15450`) y Keycloak (`127.0.0.1:18450`) para desarrollar | al trabajar en local |
@@ -40,6 +40,16 @@ módulos reales, los crates de apoyo, el proveedor de OIDC y los modelos de IA. 
   en la máquina y con tope de memoria). A mano, úsalo igual: `pesado.sh scripts/verificar.sh`.
 - El resultado es el código de salida. No lo juzgues filtrando la salida con `grep` o `head`.
 - La app se conecta con `crm_app`, que **no es superusuario**: un superusuario se salta la seguridad por fila.
+
+## Pruebas
+Cinco tipos (`specs/004-cinco-tipos-de-prueba/`); un cambio lleva las que le correspondan.
+| Tipo | Qué prueba | Dónde vive | Comando |
+|---|---|---|---|
+| Unitaria | dominio y casos de uso, sin base ni red | `domain/src/` y `application/tests/` | `cargo test --workspace --locked` |
+| Integración | HTTP real con PostgreSQL 18 y Keycloak de mentira | `apps/api/tests/`, `*/outbound/tests/` | `scripts/verificar.sh` |
+| Aceptación | cada escenario de las specs, por su id (`// Aceptación: 003-H1-E2`) | las de arriba y `scripts/e2e.sh` | `scripts/aceptacion.sh` |
+| E2E | el servicio con PostgreSQL y Keycloak reales | `scripts/e2e.sh` | `scripts/e2e.sh` |
+| Seguridad | sin sesión, rol, empresa ajena, fila, inyección SQL (`// Seguridad: …`); dependencias | las marcadas; `cargo audit` y `cargo deny` | `scripts/verificar.sh`; ZAP: `scripts/seguridad.sh` (`feature/openapi-swagger-zap`) |
 
 ## Roles
 | Rol | Qué hace | Qué no hace |
