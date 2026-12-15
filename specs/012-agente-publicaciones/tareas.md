@@ -47,3 +47,13 @@ en 1, el commit toca algo compartido: primero se avisa a la sesión «crm backen
 rutas) y corre `compartido.sh`. Las URL de las bases de prueba van en variables de entorno, nunca en un archivo compartido
 del scratchpad. El commit 667c1d0 («quién puede pedir publicaciones») también trae, por este incidente, la capa
 `ia-application` de T4 (EjecutorIa, ServicioColaIa y sus puertos).
+
+**Revisión final (2026-12-15): menores que quedan para después, con su motivo:**
+- `ia_ejecuciones.trabajo_id`, `solicitado_por` y `conexion_id` van vacíos: el consumo no se atribuye a un pedido ni a una
+  persona, y el «un en_curso por conexión» lo cuida solo el semáforo del proceso (una instancia). Pide sumar el trabajo y
+  quien pidió al contrato de `ServicioIa`; va con la atribución de costos.
+- La auditoría del pedido guarda el id del trabajo con entidad 'publicacion' y repetir el pedido duplica su fila.
+- Un fallo a medias de la entrega deja un borrador huérfano (visible al listar sin filtro).
+- GRANT anticipados (INSERT en `conexiones_ia` e `ia_rutas`, UPDATE de `secreto_ref`, INSERT en
+  `publicacion_revisiones`): los usarán la pantalla de conexiones y la aprobación (otras specs).
+- Crates vacíos (`ia-inbound`, `archivos-inbound`, `publicaciones-api`) y getters sin comentario, como en empresas.
