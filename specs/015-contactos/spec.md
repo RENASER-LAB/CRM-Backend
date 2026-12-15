@@ -40,7 +40,8 @@ aceptar que le escriban. Reemplaza los contactos de prueba del frontend (`../crm
 ## Requisitos
 - **[015-R1]** El módulo `contactos` tiene sus cinco crates, su esquema, su migración y su registro propio
   (`contactos._sqlx_migrations`). Las tres tablas llevan seguridad por fila con `FORCE` por `empresa_id`; `crm_app` no es
-  dueño y solo tiene `SELECT`, `INSERT` y `UPDATE` sobre `contactos`, y `SELECT` e `INSERT` sobre las identidades, los
+  dueño y sobre `contactos` solo tiene `SELECT`, `INSERT` y `UPDATE` de nombre, documento, versión y fecha de cambio (no del id, la empresa ni la
+  fecha de creación), y `SELECT` e `INSERT` sobre las identidades, los
   consentimientos y la auditoría: nada se borra ni se corrige a escondidas.
 - **[015-R2]** `contactos:ver` y `contactos:manejar` entran al catálogo (`kernel::Permiso` y `usuarios.permisos`, que una
   prueba compara) y los roles base nacen con los permisos de D3. La migración 0007 de `usuarios` los da a los roles de las
