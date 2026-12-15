@@ -74,7 +74,8 @@ POST …/usuarios ──► usuarios (agrega) ──► decorador de apps/api �
 6. **[010-R6]** Dos trabajadores a la vez nunca toman el mismo envío (`SKIP LOCKED`), y un resultado tardío no pisa a
    otro (el número de intento es el candado). El correo lleva un `Message-ID` fijo por envío.
 7. **[010-R7]** Al recibir la señal de apagado, el trabajador termina el envío en curso, no toma más y `apps/api` espera
-   su fin, a la vez que a los pedidos en curso, con un solo tope de 45 s contado desde la señal (un envío tarda hasta 30 s).
+   su fin, a la vez que a los pedidos en curso y a la tarea de roles base (spec 007), con un solo tope de 45 s contado desde la
+   señal (un envío tarda hasta 30 s y una vuelta de roles tiene su propio tope de 30 s).
    El aviso de apagado llega a las tareas siempre, también si el servidor termina por un error.
 8. **[010-R8]** `lettre` solo lo usa `notificaciones-outbound`. El dominio y la aplicación no lo conocen: la aplicación
    pide `EnviarCorreo` (puerto de salida). Una prueba de arquitectura lo hace cumplir y tiene su caso negativo.
@@ -140,7 +141,7 @@ POST …/usuarios ──► usuarios (agrega) ──► decorador de apps/api �
 |---|---|---|
 | Envíos por vuelta | 5 | `apps/api/src/lib.rs` |
 | Arriendo de un lote tomado | 300 s (5 × 30 s + 30 s de margen = 180 s como mínimo) | `apps/api/src/lib.rs` |
-| Tope de apagado, contado desde la señal, para pedidos y envío en curso a la vez | 45 s (un envío tarda hasta 30 s) | `apps/api/src/lib.rs` |
+| Tope de apagado, contado desde la señal, para pedidos, envío en curso y vuelta de roles a la vez | 45 s (un envío o una vuelta de roles tardan hasta 30 s) | `apps/api/src/lib.rs` |
 | Intentos por envío y espera entre ellos | 8; 30 s, 1 min, 2 min… hasta 1 h | `apps/api/src/lib.rs` |
 | Descanso del trabajador sin trabajo | 3 s; con errores de la cola 5 s, 10 s… hasta 60 s | `notificaciones-inbound` |
 | Tiempo máximo de un envío completo por SMTP | 30 s | `ConfigSmtp` |
@@ -148,7 +149,7 @@ POST …/usuarios ──► usuarios (agrega) ──► decorador de apps/api �
 
 ## Viajes a la base
 
-Solo cambia una ruta de la prueba `apps/api/tests/sentencias.rs`: `POST /v1/empresas/{id}/usuarios` pasa de 8 a 13
+Tras el rebase sobre `feature/cqrs-ligero` (HEAD `e1d8c65`) las demás rutas quedan como en CQRS (`POST /v1/empresas` 7). Solo cambia una ruta de la prueba `apps/api/tests/sentencias.rs`: `POST /v1/empresas/{id}/usuarios` pasa de 8 a 13
 (1 para leer el nombre de la empresa y 4 para encolar: `BEGIN`, `set_config`, `INSERT` y `COMMIT`). El trabajador manda
 el correo después y no cuenta en ninguna ruta.
 
