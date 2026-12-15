@@ -125,11 +125,18 @@ echo "Tema de login (spec 009)"
 # La página de login del cliente crm-frontend, pedida con PKCE como lo hace el frontend, debe traer el tema «crm».
 RETO=$(printf %s "$(head -c 48 /dev/urandom | base64 | tr -d '=+/' | head -c 43)" | openssl dgst -sha256 -binary | base64 | tr '+/' '-_' | tr -d '=')
 curl -s -o target/e2e/login.html -w '%{http_code}' "$OIDC/auth?client_id=crm-frontend&response_type=code&scope=openid&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fauth%2Fcallback&code_challenge=$RETO&code_challenge_method=S256&state=e2e&nonce=e2e" >target/e2e/login.estado
-[[ $(cat target/e2e/login.estado) == 200 ]] && grep -q 'login/crm/css/crm.css' target/e2e/login.html && grep -q 'Ingresa a tu cuenta' target/e2e/login.html \
+TEXTOS_OK=1; for texto in 'Ingresa a tu cuenta' 'Correo' 'Contraseña' 'Ingresar' '¿Olvidaste tu contraseña?'; do grep -qF "$texto" target/e2e/login.html || TEXTOS_OK=0; done
+[[ $(cat target/e2e/login.estado) == 200 ]] && grep -q 'login/crm/css/crm.css' target/e2e/login.html && [[ $TEXTOS_OK == 1 ]] \
   && echo "  ✔ la página de login responde 200 y enlaza el CSS del tema" || { echo "  ✘ la página de login no trae el tema (estado $(cat target/e2e/login.estado))"; FALLAS=$((FALLAS+1)); }
 CSS=$(sed -n 's/.*href="\([^"]*login\/crm\/css\/crm.css\)".*/\1/p' target/e2e/login.html | head -1)
 [[ -n $CSS && $(curl -s -o /dev/null -w '%{http_code} %{content_type}' "${REALM%/realms/crm}$CSS") == "200 text/css"* ]] \
   && echo "  ✔ Keycloak sirve el CSS del tema" || { echo "  ✘ Keycloak no sirve el CSS del tema"; FALLAS=$((FALLAS+1)); }
+LOGO=${CSS%css/crm.css}img/logo-renaser.png
+[[ -n $CSS && $(curl -s -o /dev/null -w '%{http_code} %{content_type}' "${REALM%/realms/crm}$LOGO") == "200 image/png"* ]] \
+  && echo "  ✔ Keycloak sirve el logo del tema" || { echo "  ✘ Keycloak no sirve el logo del tema"; FALLAS=$((FALLAS+1)); }
+# Seguridad: el tema no carga nada de fuera (privacidad y funcionar sin internet).
+! grep -rqE 'https?://|@import|<script' deploy/local/keycloak/themes/crm \
+  && echo "  ✔ el tema no pide recursos externos" || { echo "  ✘ el tema pide recursos externos"; FALLAS=$((FALLAS+1)); }
 
 echo "Apagado ordenado y registro"
 kill -TERM "$PID"; wait "$PID" 2>/dev/null || true; PID=""

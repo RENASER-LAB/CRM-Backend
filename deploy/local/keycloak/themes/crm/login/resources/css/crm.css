@@ -14,6 +14,8 @@
   --crm-campo-texto: #545454;
   --crm-primario: #fad85d;
   --crm-tinta: #131215;
+  /* Anillo de foco: amarillo en oscuro; en claro, tinta (el amarillo sobre blanco no llega a 3:1, WCAG 1.4.11). */
+  --crm-foco: var(--crm-primario);
   --crm-peligro: #fe7070;
   --crm-exito: #21bb85;
   --crm-malla-base: #050507;
@@ -29,6 +31,7 @@
 
 @media (prefers-color-scheme: light) {
   :root {
+    --crm-foco: var(--crm-tinta);
     --crm-superficie: #ffffff;
     --crm-texto: #131215;
     --crm-texto-suave: #5f6368;
@@ -205,7 +208,7 @@ body#keycloak-bg {
 }
 
 .pf-v5-c-form-control:focus-within {
-  outline: 2px solid var(--crm-primario);
+  outline: 2px solid var(--crm-foco);
   outline-offset: 2px;
 }
 
@@ -312,7 +315,7 @@ body#keycloak-bg {
 
 .pf-v5-c-button:focus-visible,
 .pf-v5-c-form__helper-text a:focus-visible {
-  outline: 2px solid var(--crm-primario);
+  outline: 2px solid var(--crm-foco);
   outline-offset: 2px;
 }
 

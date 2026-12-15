@@ -42,6 +42,8 @@ del producto. Es un tema de tipo `login` llamado `crm` en `deploy/local/keycloak
   claro y oscuro, escritorio y celular, en `target/tema-keycloak/` (con el navegador sin cabeza de Playwright).
 
 ## Pendientes del dueño (no los decidió el agente)
+- **Recuperar contraseña:** `resetPasswordAllowed: true` muestra «¿Olvidaste tu contraseña?», pero el realm de prueba no
+  tiene SMTP y no envía el correo. Configurar SMTP o dejarlo en `false` hasta tenerlo.
 - **Tipografía:** empaquetar los archivos de Poppins e Inter (licencia SIL OFL 1.1) dentro del tema. Hoy se usa la
   pila de respaldo del sistema; sin empaquetarlas, el login no se ve con la misma letra que el CRM.
 - **Fondo animado:** el de `/ingresar` es un sombreador animado (`fondo-animado.tsx`); aquí va el degradado fijo. Si
