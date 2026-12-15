@@ -47,7 +47,11 @@ pub fn juzgar_flyer(
         .collect::<Vec<_>>()
         .join(" ");
     ResultadoQaFlyer {
-        pasa: informe.pasa_segun_el_modelo && discrepancias.is_empty() && banderas.is_empty(),
+        // Si el juez falló, no pasa aunque su respuesta diga que sí (hallazgo del revisor).
+        pasa: informe.pasa_segun_el_modelo
+            && !informe.fallo_del_juez
+            && discrepancias.is_empty()
+            && banderas.is_empty(),
         discrepancias,
         instrucciones_de_correccion: instrucciones,
     }
@@ -170,6 +174,9 @@ mod pruebas {
     #[test]
     fn si_el_juez_fallo_no_se_compara_y_no_pasa() {
         let informe = InformeQaFlyer {
+            // Aunque su respuesta diga que pasa: si el juez falló, no pasa.
+            pasa_segun_el_modelo: true,
+            lecturas: todo_bien(),
             fallo_del_juez: true,
             ..Default::default()
         };
