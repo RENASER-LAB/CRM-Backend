@@ -6,6 +6,7 @@
 mod aviso;
 mod avisos_texto;
 mod caption;
+mod cita;
 mod cobertura;
 mod error;
 mod flyer;
@@ -24,6 +25,7 @@ pub use avisos_texto::{
     avisar_datos_por_completar, avisar_largo, avisar_promesa_prohibida, hay_promesa_prohibida,
 };
 pub use caption::{Caption, EntradaCaption};
+pub use cita::{Candidata, CitaVerificada, avisos_de_cita, cita_literal_coincide, verificar_fragmento};
 pub use error::ErrorPublicacion;
 pub use flyer::{CampoCritico, DatoCritico, DatosCriticos, EventoFlyer};
 pub use flyer_avisos::{avisar_enlace_o_telefono, avisar_textos_largos, normalizar_vinetas};
