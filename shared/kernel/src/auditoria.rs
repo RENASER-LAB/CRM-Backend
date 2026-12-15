@@ -166,19 +166,28 @@ fn clave_secreta(clave: &str) -> bool {
     CLAVES_SECRETAS.iter().any(|s| clave.contains(s))
 }
 
-/// Revisa que el valor sea un objeto (o nulo) y que ninguno de sus campos, a ninguna profundidad, parezca un secreto.
-fn sin_secretos(valor: &Value) -> Result<(), ErrorAuditoria> {
+/// Revisa que ninguna clave, a ninguna profundidad (también dentro de arreglos), parezca un secreto. Los valores que no
+/// son objetos ni arreglos no tienen claves: pasan.
+fn claves_sin_secretos(valor: &Value) -> Result<(), ErrorAuditoria> {
     match valor {
-        Value::Null => Ok(()),
         Value::Object(campos) => campos.iter().try_for_each(|(clave, v)| {
             if clave_secreta(clave) {
                 Err(ErrorAuditoria::CambiosConSecreto(clave.clone()))
-            } else if v.is_object() {
-                sin_secretos(v)
             } else {
-                Ok(())
+                claves_sin_secretos(v)
             }
         }),
+        Value::Array(elementos) => elementos.iter().try_for_each(claves_sin_secretos),
+        _ => Ok(()),
+    }
+}
+
+/// Revisa que el valor sea un objeto (o nulo) y que ninguna de sus claves parezca un secreto, con
+/// [`claves_sin_secretos`].
+fn sin_secretos(valor: &Value) -> Result<(), ErrorAuditoria> {
+    match valor {
+        Value::Null => Ok(()),
+        Value::Object(_) => claves_sin_secretos(valor),
         _ => Err(ErrorAuditoria::CambiosNoSonObjeto),
     }
 }
@@ -529,6 +538,18 @@ mod pruebas {
             hondo,
             Err(ErrorAuditoria::CambiosConSecreto("refresh_token".into()))
         );
+        // También dentro de arreglos, a cualquier profundidad.
+        let en_arreglo = Cambios::nuevo(
+            Value::Null,
+            json!({"canales": [{"nombre": "a"}, {"credencial": {"token": "x"}}]}),
+        );
+        assert_eq!(en_arreglo, Err(ErrorAuditoria::CambiosConSecreto("token".into())));
+        let arreglos_anidados = Cambios::nuevo(json!({"m": [[{"api_key": "x"}]]}), Value::Null);
+        assert_eq!(
+            arreglos_anidados,
+            Err(ErrorAuditoria::CambiosConSecreto("api_key".into()))
+        );
+        assert!(Cambios::nuevo(Value::Null, json!({"canales": [{"nombre": "a"}], "n": [1, [2]]})).is_ok());
         // Un campo común sí pasa.
         assert!(Cambios::nuevo(Value::Null, json!({"hashtags": ["a"], "rol_id": "1"})).is_ok());
     }
