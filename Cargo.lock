@@ -635,6 +635,7 @@ dependencies = [
  "plataforma",
  "sqlx",
  "time",
+ "tokio",
  "uuid",
 ]
 
