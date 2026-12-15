@@ -80,6 +80,8 @@ pub struct ServicioAuditoria<E, C> {
 }
 
 impl<E: ConsultaEmpresas, C: ConsultaAuditoria> ServicioAuditoria<E, C> {
+    /// Arma el servicio con la API de empresas (de la que sale el estado para la regla de acceso, como lo usa
+    /// [`Self::listar`]) y las fuentes de auditoría ya juntas (normalmente una [`Unidas`]); lo llama [`crate::aplicacion`].
     pub fn nuevo(empresas: Arc<E>, fuentes: C) -> Self {
         Self { empresas, fuentes }
     }
@@ -139,6 +141,8 @@ struct RegistroDto {
 }
 
 impl From<RegistroAuditoria> for RegistroDto {
+    /// Pasa la fila que devuelve [`ServicioAuditoria::listar`] a su forma HTTP (ARCH-03): los tipos de actor y resultado
+    /// salen como su código de texto y las fechas, en RFC 3339; la usa [`listar`] para armar cada página.
     fn from(r: RegistroAuditoria) -> Self {
         Self {
             id: r.id,
