@@ -77,4 +77,5 @@ Decisión presentada en el artifact «Agente de publicaciones» (https://claude.
 6. **Formatos:** los tres (carrusel, post y flyer) entran en esta spec. El orden de trabajo lo propone el plan.
 7. **Hashtags:** los decide cada cliente; el tope por marca y red es configurable, no fijo en el código.
 8. **Base:** la rama sale de `feature/notificaciones` para reutilizar login, CQRS, `Actor` y notificaciones.
-9. Crates aprobados para el plan: `rig-agent` y `rig-reqwest` 0.47.2 (reqwest 0.13 junto a la 0.12.28). Ver `plan.md`.
+9. **Marcas:** solo el Administrador las crea, edita, archiva y activa; verlas, todo miembro activo de la empresa.
+10. Crates aprobados para el plan: `rig-agent` y `rig-reqwest` 0.47.2 (reqwest 0.13 junto a la 0.12.28). Ver `plan.md`.
