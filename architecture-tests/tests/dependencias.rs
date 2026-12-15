@@ -46,8 +46,8 @@ fn c(nombre: &str, deps: &[&str]) -> Crate {
 fn el_workspace_cumple_la_arquitectura() {
     let grafo = grafo_real();
     assert!(
-        grafo.len() >= 23,
-        "se esperaban los 23 crates, hay {}",
+        grafo.len() >= 38,
+        "se esperaban los 38 crates, hay {}",
         grafo.len()
     );
     let errores = revisar(&grafo);

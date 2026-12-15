@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use architecture_tests::cqrs::{
-    MODULOS_CQRS, ReglasModulo, escrituras_en_consultas, revisar_consultas, separar,
+    MODULOS_CQRS, ReglasModulo, SIN_ENTRADA_HTTP, escrituras_en_consultas, revisar_consultas, separar,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -237,4 +237,122 @@ fn un_modulo_sin_archivo_de_consultas_en_una_capa_no_pasa_en_silencio() {
         vec!["ventas/inbound: no hay archivo de consultas (consultas.rs o lectura.rs)"]
     );
     let _ = fs::remove_dir_all(raiz);
+}
+
+// ---- Spec 012: archivos, ia y publicaciones ----
+
+/// Lo que no puede nombrar una consulta del módulo `modulo` de [`MODULOS_CQRS`].
+fn prohibidos_de(modulo: &str) -> &'static [&'static str] {
+    MODULOS_CQRS
+        .iter()
+        .find(|r| r.modulo == modulo)
+        .unwrap_or_else(|| panic!("{modulo} no está en MODULOS_CQRS"))
+        .prohibidos
+}
+
+#[test]
+fn los_tres_modulos_del_agente_estan_en_la_lista_de_cqrs() {
+    for modulo in ["archivos", "ia", "publicaciones"] {
+        assert!(!prohibidos_de(modulo).is_empty(), "{modulo}");
+    }
+}
+
+#[test]
+fn una_consulta_de_cada_modulo_nuevo_que_nombra_su_entidad_o_un_puerto_de_escritura_se_detecta() {
+    let casos = [
+        (
+            "archivos",
+            "use x::{NuevoArchivo, GuardarRegistro};\nfn ver() { let _: Archivo = todo(); }",
+            3,
+        ),
+        (
+            "ia",
+            "use x::{NuevoTrabajo, GuardarTrabajo};\nfn ver() { let _: Conexion = todo(); let _ = Ruta::nueva(); }",
+            4,
+        ),
+        (
+            "publicaciones",
+            "use x::{PublicacionNueva, DejarPorAprobar, GuardarPublicacion};\nfn ver() { let _: Publicacion = todo(); }",
+            4,
+        ),
+    ];
+    for (modulo, fuente, esperadas) in casos {
+        let e = escrituras_en_consultas("consultas.rs", fuente, prohibidos_de(modulo));
+        assert_eq!(e.len(), esperadas, "{modulo}: {e:?}");
+    }
+}
+
+#[test]
+fn las_vistas_y_los_puertos_de_lectura_de_los_modulos_nuevos_no_se_marcan() {
+    let lecturas = [
+        (
+            "archivos",
+            "use x::{ArchivoId, ArchivoVista, LeerRegistro, LeerBytes};",
+        ),
+        (
+            "ia",
+            "use x::{ConexionVista, RutaVista, LeerRutas, LeerBiblioteca, TrabajoTomado};",
+        ),
+        (
+            "publicaciones",
+            "use x::{PublicacionVista, ResumenPublicacion, PublicacionId, LeerPublicaciones, ConsultasPublicaciones};",
+        ),
+    ];
+    for (modulo, fuente) in lecturas {
+        let e = escrituras_en_consultas("consultas.rs", fuente, prohibidos_de(modulo));
+        assert!(e.is_empty(), "{modulo}: {e:?}");
+    }
+}
+
+/// Una carpeta `modules/` de mentira con un módulo `nombre` que solo tiene `application` y `outbound` (sin `inbound`).
+fn modulo_sin_entrada(nombre: &str, sufijo: &str, con_outbound: bool) -> PathBuf {
+    let raiz = std::env::temp_dir().join(format!("crm-arq-sin-entrada-{}-{sufijo}", std::process::id()));
+    let _ = fs::remove_dir_all(&raiz);
+    let capas = if con_outbound {
+        vec![("application", "consultas.rs"), ("outbound", "lectura.rs")]
+    } else {
+        vec![("application", "consultas.rs")]
+    };
+    for (capa, archivo) in capas {
+        let src = raiz.join(nombre).join(capa).join("src");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join(archivo), "pub fn ver() {}").unwrap();
+    }
+    raiz
+}
+
+#[test]
+fn un_modulo_sin_entrada_http_no_necesita_consultas_en_inbound_pero_si_en_las_otras_capas() {
+    let sin_entrada = SIN_ENTRADA_HTTP[0];
+    let regla = [ReglasModulo {
+        modulo: sin_entrada,
+        prohibidos: &["Venta"],
+    }];
+    let completo = modulo_sin_entrada(sin_entrada, "completo", true);
+    assert!(revisar_consultas(&completo, &regla).is_empty());
+    // Sin outbound sí falla: solo `inbound` se perdona.
+    let incompleto = modulo_sin_entrada(sin_entrada, "incompleto", false);
+    assert_eq!(
+        revisar_consultas(&incompleto, &regla),
+        vec![format!(
+            "{sin_entrada}/outbound: no hay archivo de consultas (consultas.rs o lectura.rs)"
+        )]
+    );
+    // Un módulo que no está en la lista de sin entrada sigue necesitando su `inbound`.
+    let ventas = modulo_sin_entrada("ventas", "ventas", true);
+    assert_eq!(
+        revisar_consultas(&ventas, &VENTAS),
+        vec!["ventas/inbound: no hay archivo de consultas (consultas.rs o lectura.rs)"]
+    );
+    let _ = (
+        fs::remove_dir_all(completo),
+        fs::remove_dir_all(incompleto),
+        fs::remove_dir_all(ventas),
+    );
+}
+
+#[test]
+fn solo_archivos_e_ia_estan_exentos_de_inbound_y_publicaciones_si_lo_tiene() {
+    assert_eq!(SIN_ENTRADA_HTTP, ["archivos", "ia"]);
+    assert!(modulos().join("publicaciones/inbound/src/consultas.rs").is_file());
 }
