@@ -159,6 +159,10 @@ TOTAL=$(curl -s "$MAILPIT/api/v1/messages" | jq -r .messages_count)
 REPETIDOS=$(curl -s "$MAILPIT/api/v1/messages" | jq -r '[.messages[].To[0].Address] | group_by(.) | map(select(length > 1)) | length')
 [[ $REPETIDOS -eq 0 ]] && echo "  ✔ ninguna persona recibió el aviso dos veces" || { echo "  ✘ hay personas con el aviso repetido"; FALLAS=$((FALLAS+1)); }
 
+# ZAP agrega personas a su propia empresa, con direcciones de ataque: el trabajador manda sus avisos y rechaza las que no
+# son direcciones (un ERROR «correo fallido»). Se anota hasta dónde llegaba el registro para contar los correos del E2E sin
+# los de ZAP.
+LINEAS_ANTES_DE_ZAP=$(wc -l <"$REGISTRO")
 echo "Seguridad (ZAP)"
 # ZAP ataca de verdad (crea, cambia y suspende), así que tiene su propia empresa, su persona y su rol, y los demás
 # datos del E2E no se tocan. Va con un token nuevo: el de arriba tiene pocos minutos de vida.
@@ -184,14 +188,16 @@ if [[ $NEGADOS -ge 4 ]] && ! grep -E "eyJ|solo-desarrollo" "$REGISTRO" >/dev/nul
 else
   echo "  ✘ faltan negaciones en el registro ($NEGADOS) o hay un token o secreto"; FALLAS=$((FALLAS+1))
 fi
-ENVIADOS=$(grep -c "correo enviado" "$REGISTRO" || true)
+ENVIADOS=$(head -n "$LINEAS_ANTES_DE_ZAP" "$REGISTRO" | grep -c "correo enviado" || true)
 if [[ $ENVIADOS -eq 5 ]] && ! grep -E "@renaser\.pe" "$REGISTRO" >/dev/null; then
   echo "  ✔ el registro dice que se enviaron los $ENVIADOS correos y no lleva ninguna dirección"
 else
   echo "  ✘ el registro debía decir 5 correos enviados sin direcciones (dice $ENVIADOS)"; FALLAS=$((FALLAS+1))
 fi
-if grep -E "ERROR|panicked" "$REGISTRO" >/dev/null; then
-  echo "  ✘ el registro tiene errores:"; grep -E "ERROR|panicked" "$REGISTRO" | head -5; FALLAS=$((FALLAS+1))
+# Ningún ERROR ni pánico, salvo los «correo fallido: no se intenta más» de las direcciones de ataque que ZAP agregó.
+ERRORES=$({ head -n "$LINEAS_ANTES_DE_ZAP" "$REGISTRO"; tail -n +"$((LINEAS_ANTES_DE_ZAP + 1))" "$REGISTRO" | grep -v "ERROR correo fallido: no se intenta más" || true; } | grep -E "ERROR|panicked" || true)
+if [[ -n $ERRORES ]]; then
+  echo "  ✘ el registro tiene errores:"; head -5 <<<"$ERRORES"; FALLAS=$((FALLAS+1))
 else
   echo "  ✔ el registro no tiene ERROR ni pánicos"
 fi
