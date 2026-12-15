@@ -10,4 +10,4 @@ Responsable: agente principal. Cada tarea termina con su commit.
       FR-010).
 - [x] T4 Permisos en los casos de uso de empresas y usuarios, y rutas que piden el actor.
 - [x] T5 `crm-api`: configuración de Keycloak, middleware montado, pruebas de integración con Keycloak de mentira.
-- [ ] T6 Realm de desarrollo, Keycloak en el E2E con cuentas reales y CI.
+- [x] T6 Realm de desarrollo, Keycloak en el E2E con cuentas reales y CI.
