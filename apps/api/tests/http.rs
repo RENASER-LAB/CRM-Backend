@@ -616,4 +616,16 @@ async fn una_empresa_no_ve_el_nombre_que_otra_le_puso_a_una_persona() {
         vista_b["nombre"], "Rosa Quispe",
         "lo que hizo A no cambia lo que ve B"
     );
+    let (_, lista_a, _) = pedir(&app, Method::GET, &format!("/v1/empresas/{a}/usuarios"), None).await;
+    let nombres: Vec<&str> = lista_a["datos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["nombre"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        nombres,
+        vec!["R. Q."],
+        "el listado de A también usa el nombre de A"
+    );
 }

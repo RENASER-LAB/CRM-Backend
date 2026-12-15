@@ -43,7 +43,8 @@ Corto a propósito: lo viejo se borra (queda en git).
 - `scripts/verificar.sh` en 0 con 71 pruebas (unitarias, casos de uso, capas, integración HTTP contra PostgreSQL 18
   en Docker y arquitectura). `scripts/e2e.sh` en 0: 18 de 18 con el servicio real; registro sin errores.
 - Revisor independiente (Sonnet 5.5): «falla» en la 1.ª ronda (5 hallazgos), «ok» en la 2.ª. Queda abierto el
-  hallazgo 3 para el dueño: el nombre de una persona se ve desde otra empresa que la agregue con el mismo correo.
+  hallazgo 3, que pasó a ser el issue #3: cada empresa guarda su propio nombre para la persona (rama
+  `fix/3-nombre-por-empresa`).
 - La app usa `crm_app` (solo SELECT, INSERT y UPDATE); migra `crm_migraciones`, dueño de las tablas.
 - Decidido por el dueño el 2026-12-15: 8 crates de apoyo aprobados, Keycloak en Docker como proveedor de login,
   PostgreSQL 18 y claves foráneas entre módulos. Sin login todavía: el servicio escucha solo en 127.0.0.1.
