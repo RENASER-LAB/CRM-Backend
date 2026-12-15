@@ -48,6 +48,11 @@ if [[ $RAPIDO -eq 0 ]]; then
   { read -r TEST_DATABASE_URL; read -r TEST_DATABASE_URL_MIGRACIONES; } < <(scripts/bd-prueba.sh levantar "$BD")
   export TEST_DATABASE_URL TEST_DATABASE_URL_MIGRACIONES EXIGIR_BD=1
   paso cargo test --workspace --locked
+  # 3b. Una carrera hace fallar una prueba de concurrencia solo a veces (incidente I-001, issue #5): una corrida no
+  # basta. Se repiten 5 veces las que lanzan pedidos a la vez («a_la_vez») y la de una cuenta por persona.
+  for _ in 1 2 3 4 5; do
+    paso cargo test --locked -p crm-api --test http -- a_la_vez sola_cuenta
+  done
 fi
 
 # 4. cargo audit y cargo deny (sección 6) todavía no están instalados ni aprobados: se avisa, no se dan por pasados.
