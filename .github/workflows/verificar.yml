@@ -1,0 +1,57 @@
+# Corre la verificación completa del backend en cada PR y en cada push a main (sección 6 de arquitectura.md).
+# Para que un PR no se pueda fusionar con esto en rojo, el dueño activa la protección de la rama main en GitHub.
+name: verificar
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Mínimo privilegio: el flujo solo lee el repositorio.
+permissions:
+  contents: read
+
+concurrency:
+  group: verificar-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Traer el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust de rust-toolchain.toml
+        run: rustup toolchain install && rustup show active-toolchain
+
+      - name: Caché de Cargo y de cargo-audit y cargo-deny
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-audit
+            ~/.cargo/bin/cargo-deny
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Instalar cargo-audit y cargo-deny (versiones fijas)
+        run: |
+          command -v cargo-audit || cargo install --locked cargo-audit@0.23.0
+          command -v cargo-deny || cargo install --locked cargo-deny@0.22.3
+
+      - name: Verificación completa (con PostgreSQL 18 en Docker)
+        run: scripts/verificar.sh
+
+      - name: E2E con el servicio real
+        run: scripts/e2e.sh
+
+      - name: Registro del servicio en el E2E
+        if: always()
+        run: cat target/e2e/servicio.log || true
