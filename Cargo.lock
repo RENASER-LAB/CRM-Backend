@@ -262,6 +262,10 @@ dependencies = [
  "identidad-inbound",
  "identidad-outbound",
  "kernel",
+ "notificaciones-api",
+ "notificaciones-application",
+ "notificaciones-domain",
+ "notificaciones-outbound",
  "plataforma",
  "serde_json",
  "sqlx",
@@ -1111,6 +1115,20 @@ version = "0.1.0"
 dependencies = [
  "kernel",
  "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
+name = "notificaciones-outbound"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "notificaciones-api",
+ "notificaciones-application",
+ "notificaciones-domain",
+ "plataforma",
+ "sqlx",
+ "tracing",
  "uuid",
 ]
 

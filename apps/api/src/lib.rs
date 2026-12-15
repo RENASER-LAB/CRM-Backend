@@ -27,9 +27,9 @@ type ConsultasDeUsuarios = ServicioConsultasUsuarios<LecturaUsuariosPg, Empresas
 type Identidad =
     ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<ConsultasDeUsuarios>>;
 
-/// Corre las migraciones de cada módulo en orden de dependencia: usuarios apunta a `empresas.empresas` e identidad a
-/// `usuarios.usuarios`. Solo migra: los roles base de las empresas que no los tengan los completa [`completar_roles_cada`]
-/// por las API de los módulos, sin que ninguno lea las tablas del otro.
+/// Corre las migraciones de cada módulo en orden de dependencia: usuarios y notificaciones apuntan a `empresas.empresas`
+/// e identidad a `usuarios.usuarios`. Solo migra: los roles base de las empresas que no los tengan los completa
+/// [`completar_roles_cada`] por las API de los módulos, sin que ninguno lea las tablas del otro.
 pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     bd::migrar(pool, empresas_outbound::migraciones(), empresas_outbound::ESQUEMA).await?;
     bd::migrar(pool, usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA).await?;
@@ -37,6 +37,12 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         pool,
         identidad_outbound::migraciones(),
         identidad_outbound::ESQUEMA,
+    )
+    .await?;
+    bd::migrar(
+        pool,
+        notificaciones_outbound::migraciones(),
+        notificaciones_outbound::ESQUEMA,
     )
     .await
 }

@@ -20,6 +20,7 @@ members = [
     "modules/notificaciones/api",
     "modules/notificaciones/domain",
     "modules/notificaciones/application",
+    "modules/notificaciones/outbound",
     "apps/api",
     "architecture-tests",
 ]
@@ -76,3 +77,5 @@ identidad-inbound = { path = "modules/identidad/inbound" }
 identidad-outbound = { path = "modules/identidad/outbound" }
 notificaciones-api = { path = "modules/notificaciones/api" }
 notificaciones-domain = { path = "modules/notificaciones/domain" }
+notificaciones-application = { path = "modules/notificaciones/application" }
+notificaciones-outbound = { path = "modules/notificaciones/outbound" }
