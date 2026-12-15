@@ -40,11 +40,12 @@ pub fn migraciones() -> Migrator {
 /// Esquema propio del módulo (ARCH-04).
 pub const ESQUEMA: &str = "usuarios";
 
-/// Da sus roles base a las empresas que no los tengan, con la función `usuarios.completar_roles_base()` (migración 0005),
-/// y devuelve cuántos creó. Es idempotente. La corre `apps/api` al arrancar con el dueño de las tablas: así una empresa
-/// cuyos roles no se pudieron crear al crearla queda completa en el siguiente arranque.
-pub async fn completar_roles_base(dueno: &PgPool) -> Result<i32, sqlx::Error> {
+/// Da sus roles base a las empresas que no los tengan, con la función `usuarios.completar_roles_base()` (migraciones 0005
+/// y 0006), y devuelve cuántos creó. Es idempotente. Se puede correr con el pool de la app (`crm_app`): la función es
+/// `SECURITY DEFINER`, no recibe argumentos y solo completa los 5 roles base, así que no abre ningún otro permiso. La
+/// corre `apps/api` al migrar y cada cierto tiempo en segundo plano.
+pub async fn completar_roles_base(pool: &PgPool) -> Result<i32, sqlx::Error> {
     sqlx::query_scalar("SELECT usuarios.completar_roles_base()")
-        .fetch_one(dueno)
+        .fetch_one(pool)
         .await
 }

@@ -15,6 +15,7 @@ use identidad_outbound::{
 use plataforma::config::Keycloak;
 use plataforma::{bd, http};
 use roles_base::ComandosEmpresasConRolesBase;
+pub use roles_base::completar_roles_cada;
 use sqlx::PgPool;
 use std::sync::Arc;
 use std::time::Duration;
