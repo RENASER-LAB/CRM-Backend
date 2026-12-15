@@ -19,9 +19,9 @@ Antes de escribir código se busca primero en la documentación oficial del stac
 aprobación (`.claude/rules/no-inventar.md`).
 
 ### IV. Multiempresa y seguridad
-Cada empresa ve y toca solo lo suyo, y la base de datos lo hace cumplir con seguridad por fila. La app trabaja con
-mínimo privilegio: no es dueña de las tablas, no borra y no puede apagar la seguridad por fila. Toda ruta niega por
-defecto. Nunca se prueba en producción.
+Identidad verificada, RBAC y autorización por empresa; se niega por defecto; consultas parametrizadas; secretos fuera
+del código; auditoría y mínimo privilegio en PostgreSQL (`arquitectura.md`, sección 5). La app se conecta con un
+usuario que no es superusuario (`AGENTS.md`). Nunca se prueba en producción (`AGENTS.md`).
 
 ### V. Calidad verificable (NO NEGOCIABLE)
 «Terminado» es `scripts/verificar.sh` en 0 (formato, `cargo check --locked`, clippy sin avisos, pruebas unitarias,
@@ -36,8 +36,7 @@ Solo el dueño aprueba y fusiona.
 
 ## Restricciones
 
-El código vive en esta carpeta y sigue la estructura de `arquitectura.md`. Los secretos nunca van en el código ni en
-la base: se guarda solo dónde están. Todo texto para personas va en español de Perú.
+Todo lo del backend vive en esta carpeta (`AGENTS.md`) y sigue la estructura de `arquitectura.md`.
 
 ## Flujo de trabajo
 
@@ -47,9 +46,8 @@ dudas de negocio se preguntan al dueño con la opción recomendada primero; no s
 
 ## Gobernanza
 
-Las reglas detalladas viven en `AGENTS.md` y `.claude/rules/`; si chocan con esta constitución, mandan ellas. Los
-cambios a esta constitución los decide el dueño y suben la versión: mayor si se quita o redefine un principio, menor
-si se agrega uno, parche si solo se aclara. Cada plan (`speckit-plan`) y cada revisión comprueban que el cambio
-cumple estos principios.
+Esta constitución solo resume reglas que ya están en `AGENTS.md` y `.claude/rules/`; si chocan, mandan ellas. Los
+cambios los decide el dueño. Cada plan (`speckit-plan`) y cada revisión comprueban que el cambio cumple estos
+principios.
 
 **Versión**: 1.0.0 | **Ratificada**: 2026-12-15 | **Última enmienda**: 2026-12-15
