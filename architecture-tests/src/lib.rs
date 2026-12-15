@@ -27,7 +27,18 @@ enum Capa {
 }
 
 /// Infraestructura que no puede entrar al núcleo: HTTP, base, runtime y proveedores de IA (ARCH-01).
-const INFRAESTRUCTURA: [&str; 7] = ["axum", "sqlx", "tokio", "tower", "tower-http", "rig-core", "rmcp"];
+const INFRAESTRUCTURA: [&str; 10] = [
+    "axum",
+    "sqlx",
+    "tokio",
+    "tower",
+    "tower-http",
+    "rig-core",
+    "rig-agent",
+    "reqwest",
+    "oauth2",
+    "rmcp",
+];
 
 /// Lo que cada adaptador tampoco puede usar: el de entrada no toca la base (ARCH-02) y el de salida no sirve HTTP.
 const PROHIBIDO_EN_INBOUND: [&str; 1] = ["sqlx"];

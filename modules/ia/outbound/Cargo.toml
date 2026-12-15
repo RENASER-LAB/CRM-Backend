@@ -1,0 +1,30 @@
+[package]
+name = "ia-outbound"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+kernel.workspace = true
+plataforma.workspace = true
+ia-api.workspace = true
+ia-application.workspace = true
+ia-domain.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
+time.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+rig-core.workspace = true
+rig-agent.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true
