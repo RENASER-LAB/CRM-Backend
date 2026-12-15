@@ -1088,6 +1088,7 @@ async fn yo_dice_quien_entro_sus_empresas_y_su_rol_en_cada_una() {
         (admin["usuario_id"].is_null(), admin["admin_plataforma"].as_bool()),
         (true, Some(true))
     );
+    assert!(admin["membresias"].as_array().unwrap().is_empty());
     // Seguridad: sin sesión, 401.
     assert_eq!(
         pedir_como(&app, None, Method::GET, "/v1/yo", None).await.0,

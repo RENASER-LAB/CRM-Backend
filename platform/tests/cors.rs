@@ -70,6 +70,15 @@ async fn un_comodin_no_abre_la_api_ni_entra_en_panico() {
     assert_eq!(permitido(&r), None);
 }
 
+// Seguridad: un «*» mezclado con un origen válido deja solo el válido.
+#[tokio::test]
+async fn un_comodin_mezclado_deja_solo_el_origen_valido() {
+    let r = preflight(app(&["*", FRONTEND]), FRONTEND).await;
+    assert_eq!(permitido(&r), Some(FRONTEND));
+    let r = preflight(app(&["*", FRONTEND]), "http://cualquiera.example").await;
+    assert_eq!(permitido(&r), None);
+}
+
 // Seguridad: solo los métodos que usa la API; ni DELETE ni PUT.
 #[tokio::test]
 async fn el_preflight_solo_permite_los_metodos_de_la_api() {

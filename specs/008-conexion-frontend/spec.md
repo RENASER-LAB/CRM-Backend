@@ -20,11 +20,13 @@ llama directo a la API.
 
 6. **[008-R6]** `GET /v1/yo` dice quién entró (`usuario_id`, `null` si la cuenta no es persona del CRM), si es
    admin-plataforma y sus membresías (`empresa_id`, `rol`, `activa`), para que el frontend mande a cada persona a su
-   espacio. Sale del actor de la sesión, sin consultar la base; sin sesión, 401. Lo pidió el frontend.
+   espacio. Sale del actor de la sesión, sin consultar la base; sin sesión, 401. Lo pidió el frontend. Las membresías
+   van ordenadas por empresa. `activa` es el estado de la membresía, no el de la empresa: una empresa suspendida con
+   membresía activa aparece igual, y sus rutas responden 404.
 
 ## Terminado
-`scripts/verificar.sh` en 0 (`platform/tests/cors.rs` y la configuración) y `scripts/e2e.sh` en 0 (preflight real del
-frontend y de un origen ajeno). 008-R5 probado contra Keycloak 26.8.2 real: con PKCE responde 200, sin PKCE lo
+`scripts/verificar.sh` en 0 (`platform/tests/cors.rs`, la configuración y la prueba de integración de `/v1/yo`) y
+`scripts/e2e.sh` en 0 (preflight real del frontend y de un origen ajeno, y `/v1/yo` con el token real de Rosa). 008-R5 probado contra Keycloak 26.8.2 real: con PKCE responde 200, sin PKCE lo
 rechaza, un redirect ajeno da 400 y el password grant da `unauthorized_client`.
 
 ## Referencias

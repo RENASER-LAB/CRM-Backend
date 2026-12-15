@@ -24,6 +24,7 @@ struct YoDto {
     membresias: Vec<MembresiaDto>,
 }
 
+/// Una membresía en `GET /v1/yo`. `activa` es el estado de la membresía, no el de la empresa.
 #[derive(Serialize)]
 struct MembresiaDto {
     empresa_id: Uuid,
@@ -32,13 +33,14 @@ struct MembresiaDto {
 }
 
 /// `GET /v1/yo`: quién hizo el pedido, con sus empresas y su rol en cada una. Sale del actor que dejó
-/// [`exigir_sesion`]: no consulta la base.
+/// [`exigir_sesion`]: no consulta la base. Las membresías van ordenadas por empresa, para que el orden sea estable.
 async fn yo(ActorActual(actor): ActorActual) -> Json<YoDto> {
+    let mut membresias = actor.membresias;
+    membresias.sort_by_key(|m| m.empresa);
     Json(YoDto {
         usuario_id: actor.usuario.map(kernel::UsuarioId::valor),
         admin_plataforma: actor.admin_plataforma,
-        membresias: actor
-            .membresias
+        membresias: membresias
             .into_iter()
             .map(|m| MembresiaDto {
                 empresa_id: m.empresa.valor(),
