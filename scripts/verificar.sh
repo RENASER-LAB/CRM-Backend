@@ -22,12 +22,17 @@ paso() {
 }
 
 # 1. El arnés: el grafo y el perfil siguen siendo válidos, y la lista de funcionalidades se puede leer.
+#    El núcleo del arnés vive solo en la máquina del dueño: en el CI (CI=true) no está y se dice, no se finge.
 if command -v arnes >/dev/null 2>&1; then
-  ARNES=(arnes)
+  paso arnes validar
+elif [[ -f $HOME/Documentos/arnes/bin/arnes.mjs ]]; then
+  paso node "$HOME/Documentos/arnes/bin/arnes.mjs" validar
+elif [[ ${CI:-} == true ]]; then
+  printf '\n⚠ arnes validar: el núcleo del arnés no está en el CI; se valida en la máquina del dueño.\n'
 else
-  ARNES=(node "$HOME/Documentos/arnes/bin/arnes.mjs")
+  printf '\n✘ No encuentro el arnés (~/Documentos/arnes).\n' >&2
+  exit 1
 fi
-paso "${ARNES[@]}" validar
 paso node -e 'JSON.parse(require("node:fs").readFileSync("funcionalidades.json", "utf8"))'
 
 # 2. El código Rust (sección 6 de arquitectura.md). --locked: si Cargo.lock no coincide, falla en vez de cambiarlo.
@@ -50,9 +55,11 @@ if [[ $RAPIDO -eq 0 ]]; then
   paso cargo test --workspace --locked
 fi
 
-# 4. cargo audit y cargo deny (sección 6) todavía no están instalados ni aprobados: se avisa, no se dan por pasados.
+# 4. Suministro (sección 6): vulnerabilidades conocidas (RustSec) y licencias, fuentes y crates prohibidos (deny.toml).
 for herramienta in audit deny; do
-  cargo "$herramienta" --version >/dev/null 2>&1 || printf '\n⚠ cargo %s no está instalado: falta aprobarlo (sección 6 de arquitectura.md).\n' "$herramienta"
+  cargo "$herramienta" --version >/dev/null 2>&1 || { printf '\n✘ falta cargo-%s: cargo install --locked cargo-%s\n' "$herramienta" "$herramienta" >&2; exit 1; }
 done
+paso cargo audit --deny warnings
+paso cargo deny check
 
 printf '\n✔ verificar: todo pasó%s\n' "$([[ $RAPIDO -eq 1 ]] && echo ' (modo rápido: sin pruebas)')"
