@@ -946,13 +946,16 @@ async fn login_una_persona_tiene_una_sola_cuenta_de_keycloak() {
     let rosa = correo("rosa");
     agregar(&app, &a, &rosa, "Administrador").await;
     let ver = format!("/v1/empresas/{a}");
-    // Dos primeros pedidos a la vez con la misma cuenta: los dos entran y queda un solo enlace.
+    // Diez primeros pedidos a la vez con la misma cuenta: todos entran y queda un solo enlace (issue #5).
     let t = format!("persona:{rosa}");
-    let (uno, dos) = tokio::join!(
-        pedir_como(&app, Some(&t), Method::GET, &ver, None),
-        pedir_como(&app, Some(&t), Method::GET, &ver, None)
-    );
-    assert_eq!((uno.0, dos.0), (StatusCode::OK, StatusCode::OK));
+    let mut a_la_vez = tokio::task::JoinSet::new();
+    for _ in 0..10 {
+        let (app, t, ver) = (app.clone(), t.clone(), ver.clone());
+        a_la_vez.spawn(async move { pedir_como(&app, Some(&t), Method::GET, &ver, None).await.0 });
+    }
+    while let Some(estado) = a_la_vez.join_next().await {
+        assert_eq!(estado.unwrap(), StatusCode::OK);
+    }
     // Otra cuenta de Keycloak con el mismo correo no hereda a la persona.
     let otra = format!("otracuenta:{rosa}");
     let (s, e, _) = pedir_como(&app, Some(&otra), Method::GET, &ver, None).await;
@@ -1016,4 +1019,25 @@ async fn login_una_persona_bloqueada_deja_de_ver_su_empresa_en_el_siguiente_pedi
         pedir_como(&app, Some(&t), Method::GET, &ver, None).await.0,
         StatusCode::NOT_FOUND
     );
+}
+
+#[tokio::test]
+async fn enlazar_la_misma_cuenta_50_veces_a_la_vez_siempre_devuelve_la_persona() {
+    use identidad_application::ports::Identidades;
+    let Some((app, pool)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let id = agregar(&app, &a, &correo("rosa"), "Gerencia").await;
+    let persona = kernel::UsuarioId::desde(Uuid::parse_str(&id).unwrap());
+    let repo = std::sync::Arc::new(identidad_outbound::RepoIdentidadesPg::nuevo(pool));
+    let sujeto = format!("kc-{}", Uuid::new_v4());
+    // Contrato de enlazar (issue #5): la misma cuenta siempre recibe su persona, nunca «otra cuenta». La carrera real
+    // es rara de provocar aquí; la detecta login_una_persona_tiene_una_sola_cuenta_de_keycloak (10 pedidos a la vez).
+    let mut a_la_vez = tokio::task::JoinSet::new();
+    for _ in 0..50 {
+        let (repo, sujeto) = (repo.clone(), sujeto.clone());
+        a_la_vez.spawn(async move { repo.enlazar(comun::EMISOR, &sujeto, persona).await.unwrap() });
+    }
+    while let Some(r) = a_la_vez.join_next().await {
+        assert_eq!(r.unwrap(), Some(persona));
+    }
 }

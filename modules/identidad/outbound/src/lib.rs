@@ -50,7 +50,8 @@ impl Identidades for RepoIdentidadesPg {
     }
 
     /// `ON CONFLICT DO NOTHING` y vuelve a leer: si dos pedidos enlazan a la vez, ambos ven el mismo enlace. Si la
-    /// persona ya es de otra cuenta, la restricción `identidades_usuario_unico` lo frena y devuelve `None`.
+    /// persona ya es de otra cuenta, la restricción `identidades_usuario_unico` lo frena y devuelve `None`; si la frenó
+    /// porque el pedido gemelo de esta misma cuenta enlazó primero, devuelve la persona.
     async fn enlazar(
         &self,
         emisor: &str,
@@ -67,7 +68,11 @@ impl Identidades for RepoIdentidadesPg {
         .execute(&self.pool)
         .await;
         match guardado {
-            Err(e) if viola_unica(&e, "identidades_usuario_unico") => return Ok(None),
+            // Si el pedido gemelo de la misma cuenta ganó la carrera, el enlace ya está y es el mismo (issue #5).
+            Err(e) if viola_unica(&e, "identidades_usuario_unico") => {
+                let ya = self.persona_de(emisor, sujeto).await?;
+                return Ok(ya.filter(|p| *p == persona));
+            }
             Err(e) => return Err(error_almacen(e)),
             Ok(_) => {}
         }
