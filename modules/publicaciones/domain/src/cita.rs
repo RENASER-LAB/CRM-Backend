@@ -62,7 +62,9 @@ pub fn cita_literal_coincide(valor: &str, fragmentos_literales: &[&str]) -> bool
 }
 
 /// Los avisos de cita de una publicación (`:2451-2453`): si el modelo dice usar una cita literal y no coincide
-/// exactamente con los fragmentos investigados, y si el fragmento de la investigación no se pudo verificar.
+/// exactamente con los fragmentos investigados, y si el fragmento de la investigación no se pudo verificar. A diferencia
+/// de n8n, una cita literal en blanco también avisa: con `includes('')` pasaba sin cita (el código manda sobre el
+/// modelo; hallazgo del revisor).
 pub fn avisos_de_cita(
     usa_cita_literal: bool,
     fragmento_citado: &str,
@@ -70,7 +72,8 @@ pub fn avisos_de_cita(
     investigacion_verificada: bool,
 ) -> Vec<Aviso> {
     let mut avisos = Vec::new();
-    if usa_cita_literal && !cita_literal_coincide(fragmento_citado, fragmentos_literales) {
+    let en_blanco = fragmento_citado.trim().is_empty();
+    if usa_cita_literal && (en_blanco || !cita_literal_coincide(fragmento_citado, fragmentos_literales)) {
         avisos.push(Aviso::CitaLiteralNoCoincide);
     }
     if !investigacion_verificada {
@@ -218,6 +221,15 @@ mod pruebas {
     fn una_cita_en_blanco_coincide_como_en_n8n() {
         assert!(cita_literal_coincide("   ", &[CLASE_CAJA]));
         assert!(!cita_literal_coincide("   ", &[]));
+    }
+
+    #[test]
+    fn una_cita_literal_en_blanco_avisa_aunque_coincida_con_todo() {
+        assert_eq!(
+            avisos_de_cita(true, "   ", &[CLASE_CAJA], true),
+            vec![Aviso::CitaLiteralNoCoincide]
+        );
+        assert!(avisos_de_cita(false, "", &[CLASE_CAJA], true).is_empty());
     }
 
     #[test]
