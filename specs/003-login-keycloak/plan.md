@@ -10,8 +10,9 @@ caso de uso»).
 
 ## Contexto técnico
 **Lenguaje/versión**: Rust 1.100.1 (workspace de la fase 1).
-**Dependencias nuevas** (aprobadas el 2026-12-15): `openidconnect` 4.1 (introspección vía su `oauth2` 5.0) y `reqwest`
-0.12.28 (el cliente HTTP que trae `openidconnect`).
+**Dependencias nuevas** (aprobadas el 2026-12-15): `oauth2` 5.0 (introspección) y `reqwest` 0.12.28 (su cliente HTTP).
+Se empezó con `openidconnect` 4.1, pero trae `rsa` 0.9 (RUSTSEC-2023-0071) y solo se usaba su `oauth2`: el dueño lo
+cambió. `chrono`, que trae `oauth2`, queda como excepción anotada en el ADR 0001.
 **Almacenamiento**: PostgreSQL 18; esquema nuevo `identidad` con la tabla `identidades` (emisor, sujeto → persona).
 **Pruebas**: `cargo test`; Keycloak de mentira (un servidor Axum en la prueba) para la integración; Keycloak real en
 Docker solo en el E2E.
@@ -21,9 +22,9 @@ Docker solo en el E2E.
 ## Revisión de la constitución
 | Principio | Cumple | Cómo |
 |---|---|---|
-| I Arquitectura | Sí | Módulo `identidad` con sus 5 crates; empresas y usuarios no dependen de él: reciben el actor del `kernel`. Sin ciclos |
-| II Stack | Sí | Solo `openidconnect` y `reqwest` 0.12.28, aprobados |
-| III No inventar | Sí | La validación es la introspección de `openidconnect`/`oauth2`; nada de validar tokens a mano |
+| I Arquitectura | Sí | Módulo `identidad` con 4 crates (sin `api`: ningún otro módulo lo usa); empresas y usuarios no dependen de él: reciben el actor del `kernel`. Sin ciclos |
+| II Stack | Sí | Solo `oauth2` 5.0 y `reqwest` 0.12.28, aprobados |
+| III No inventar | Sí | La validación es la introspección de `oauth2`; nada de validar tokens a mano |
 | IV Seguridad | Sí | Se niega por defecto; 401, 403 y 404 sin revelar empresas ajenas; correo verificado; función limitada en la base |
 | V Calidad | Sí | Pruebas de política, de casos de uso, de integración y E2E con Keycloak real |
 | VI Trazable | Sí | Una feature, un commit por pieza |
@@ -39,11 +40,12 @@ puras: `puede_ver_empresa`, `puede_manejar_personas` (admin-plataforma, o Admini
   la regla de enlace: sin correo verificado no se enlaza (FR-010).
 - **application**: `ResolverActor`: introspección → identidad enlazada o enlace por correo → membresías → actor.
   Puertos: `IntrospeccionTokens`, `Identidades`, `PersonasDelCrm`.
-- **outbound**: introspección con `openidconnect` (cliente confidencial `crm-backend`) y caché de 15 s; repositorio de
+- **outbound**: introspección con `oauth2` (cliente confidencial `crm-backend`) y caché de 15 s; repositorio de
   `identidades` (esquema `identidad`); `PersonasDelCrm` por la API de usuarios.
 - **inbound**: middleware de Axum que lee `Authorization`, resuelve el actor y lo deja en el pedido; 401 si falta o no
   sirve, 503 si Keycloak no responde.
-- **api**: `ResolverActor` como contrato público.
+- **Sin `api`**: `ResolverActor` vive en application y lo usan su inbound y `apps/api`. Empresas y usuarios solo
+  reciben `kernel::Actor`; un crate `api` vacío no tendría responsabilidad real (`arquitectura.md`, sección 2).
 
 ### Usuarios
 `usuarios-api` gana `ConsultaPersonas` (buscar por correo y membresías de una persona). Las membresías de una persona en
@@ -63,9 +65,9 @@ de prueba.
 
 ## Estructura
 ```text
-modules/identidad/{api,domain,application,inbound,outbound}
+modules/identidad/{domain,application,inbound,outbound}
 modules/identidad/outbound/migrations/0001_identidades.sql
-modules/usuarios/outbound/migrations/0003_membresias_de.sql
+modules/usuarios/outbound/migrations/0003_membresias_propias.sql
 shared/kernel/src/actor.rs
 deploy/local/keycloak/realm-crm.json
 ```

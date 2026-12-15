@@ -13,6 +13,10 @@ members = [
     "modules/usuarios/application",
     "modules/usuarios/inbound",
     "modules/usuarios/outbound",
+    "modules/identidad/domain",
+    "modules/identidad/application",
+    "modules/identidad/inbound",
+    "modules/identidad/outbound",
     "apps/api",
     "architecture-tests",
 ]
@@ -46,6 +50,10 @@ time = { version = "=0.3.55", features = ["serde-well-known"] }
 thiserror = "=2.0.21"
 tracing = "=0.1.45"
 tracing-subscriber = { version = "=0.3.24", features = ["env-filter", "json"] }
+# Login con Keycloak (2026-12-15). Sin TLS por ahora, como sqlx: Keycloak corre en local; la TLS se decide antes de
+# desplegar.
+oauth2 = { version = "=5.0.0", default-features = false, features = ["reqwest"] }
+reqwest = { version = "=0.12.28", default-features = false }
 
 kernel = { path = "shared/kernel" }
 plataforma = { path = "platform" }
@@ -59,3 +67,7 @@ usuarios-domain = { path = "modules/usuarios/domain" }
 usuarios-application = { path = "modules/usuarios/application" }
 usuarios-inbound = { path = "modules/usuarios/inbound" }
 usuarios-outbound = { path = "modules/usuarios/outbound" }
+identidad-domain = { path = "modules/identidad/domain" }
+identidad-application = { path = "modules/identidad/application" }
+identidad-inbound = { path = "modules/identidad/inbound" }
+identidad-outbound = { path = "modules/identidad/outbound" }
