@@ -7,3 +7,6 @@ Responsable: agente implementador (una sola persona). Cada tarea termina con su 
 - [x] T3 Usuarios: lo mismo.
 - [x] T4 Prueba de arquitectura de consultas, con su caso negativo.
 - [x] T5 `AGENTS.md` apunta a la regla; `scripts/verificar.sh` y `scripts/e2e.sh` en 0.
+- [x] T6 Roles base al crear la empresa (decorador en `apps/api`, `AsegurarRolesBase`, migración 0005), `GET …/roles` puro y
+  sin excepciones en la regla.
+- [x] T7 Arreglos del revisor: `use …::*`, más SQL, literal `'"'`, `cqrs.rs`, una sola fila por módulo y alias de `apps/api`.

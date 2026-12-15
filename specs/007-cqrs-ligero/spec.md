@@ -45,6 +45,7 @@ Las consultas pueden usar objetos de valor del dominio (por ejemplo, `EstadoEmpr
 | `cambiar_rol` | comando | `GuardarMiembro` y `ConsultaEmpresa` |
 | `suspender` | comando | `GuardarMiembro` y `ConsultaEmpresa` |
 | `activar` | comando | `GuardarMiembro` y `ConsultaEmpresa` |
+| `asegurar_roles_base` (API pública `AsegurarRolesBase`; la pide `apps/api` al crear una empresa) | comando | `GuardarRolesBase` |
 | `roles` | consulta | `LeerRoles` y `ConsultaEmpresa` |
 | `listar` | consulta | `LeerMiembros` y `ConsultaEmpresa` |
 | `ver` | consulta | `LeerMiembros` y `ConsultaEmpresa` |
@@ -57,8 +58,9 @@ lados. `ResolverActor` de identidad ya es una consulta y no se toca.
 
 Cada módulo: `ports/inbound/{comandos,consultas}.rs`, `ports/outbound/{escritura,lectura}.rs`,
 `use_cases/{comandos,consultas,error}.rs` (application); `{comandos,consultas}.rs` con los handlers (inbound);
-`{escritura,lectura}.rs` con los adaptadores de PostgreSQL (outbound). El **nombre del archivo** marca el lado: la prueba
-de arquitectura revisa todo archivo `consultas.rs` o `lectura.rs`. Los dos servicios de cada módulo (`ServicioComandos…`
+`{escritura,lectura}.rs` con los adaptadores de PostgreSQL (outbound), más `filas.rs` con la fila que los dos lados
+comparten. El **nombre del archivo** marca el lado: la prueba de arquitectura revisa todo archivo `consultas.rs` o
+`lectura.rs`. Los dos servicios de cada módulo (`ServicioComandos…`
 y `ServicioConsultas…`) los arma `apps/api` y comparten la misma base.
 
 ## Requisitos
@@ -79,6 +81,14 @@ y `ServicioConsultas…`) los arma `apps/api` y comparten la misma base.
 - **FR-007**: Los dobles en memoria de las pruebas de casos de uso DEBEN cumplir el mismo contrato que PostgreSQL en los
   dos lados (LSP).
 - **FR-008**: No se agregan crates.
+- **FR-009**: Los 5 roles base de una empresa DEBEN crearse **al crearla** (decisión del dueño, 2026-12-15), con un comando
+  de usuarios que expone su API pública (`usuarios_api::AsegurarRolesBase`) y que `apps/api` pide justo después de
+  `ComandosEmpresas::crear` (un decorador, sin eventos). Es idempotente: repetirlo no duplica nada.
+- **FR-010**: `GET …/roles` DEBE ser una consulta pura (sin `INSERT`). Una migración de usuarios (0005) da los roles base a
+  las empresas que ya existían y `apps/api` repite esa función al arrancar, así una empresa cuyos roles fallaron al
+  crearla queda completa en el siguiente arranque.
+- **FR-011**: La regla de arquitectura NO admite excepciones. También prohíbe `use …::*` en archivos de consultas y las
+  palabras de SQL `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `MERGE`, `COPY`, `CALL`, `CREATE`, `ALTER` y `DROP`.
 
 ## Terminado
 
@@ -86,6 +96,17 @@ y `ServicioConsultas…`) los arma `apps/api` y comparten la misma base.
    cambios en lo que espera y la prueba de arquitectura nueva).
 2. `pesado.sh scripts/e2e.sh` sale en 0.
 3. Un commit por pieza terminada, sin push ni PR hasta que el dueño lo pida.
+
+## Viajes a la base (cambian por los roles base al crear)
+
+Misma prueba (`apps/api/tests/sentencias.rs`), medida el 2026-12-15. Solo cambian dos filas; las demás quedan igual.
+
+| Ruta | Antes (spec 006) | Ahora | Por qué |
+|---|---|---|---|
+| POST /v1/empresas | 3 | 7 | + `BEGIN`, `set_config`, `INSERT` de los roles base y `COMMIT` |
+| GET /v1/empresas/{id}/roles (primera vez: crea los base) | 9 | desaparece | ya no hay «primera vez»: los roles existen desde que se crea la empresa |
+| GET /v1/empresas/{id}/roles | 7 | 7 | igual, y ahora sin escribir (la prueba exige que ningún `GET` escriba) |
+| las otras 14 rutas | — | sin cambio | topes iguales |
 
 ## Fuera de alcance
 
@@ -97,13 +118,13 @@ y `ServicioConsultas…`) los arma `apps/api` y comparten la misma base.
 
 El agente las tomó para poder avanzar; el dueño las confirma o las cambia.
 
-1. **`GET …/roles` sigue creando los roles base si faltan.** Es una consulta que, la primera vez en una empresa, escribe
-   (decisión 1 de la spec 006: así ninguna otra ruta los comprueba y se ahorran 4 viajes). Para no sumar viajes, el
-   puerto de lectura `LeerRoles::roles_de` conserva esa escritura dentro del adaptador de PostgreSQL, y la prueba de
-   arquitectura la lista como **la única excepción** (con su motivo). El caso de uso de consulta no usa ningún puerto de
-   escritura. Alternativa sin excepción: crear los roles base cuando se crea la empresa (hace falta que `usuarios` se
-   entere: un evento o una llamada de `apps/api`, que el dueño descartó por ahora) o en el primer `agregar` (la lista de
-   roles saldría vacía hasta entonces y el frontend no tendría qué elegir).
+1. **(Resuelta por el dueño el 2026-12-15.)** Los roles base se crean al crear la empresa, no al listar. Lo que quedó a
+   criterio del agente: el pedido de roles va **después** de crear la empresa (los roles apuntan a ella por clave
+   foránea; no hay una transacción entre módulos). Si ese pedido falla, la empresa ya existe: se responde el error del
+   almacén (503), se deja una traza con su id y repetir `POST /v1/empresas` daría «slug repetido». Para no dejarla sin
+   roles, `apps/api` corre `usuarios.completar_roles_base()` al arrancar con el dueño de las tablas (idempotente). Hasta
+   ese arranque, `GET …/roles` de esa empresa sale vacío y `POST …/usuarios` dice «el rol no existe». Alternativas:
+   completar también en `activar` o en un `GET` (suma viajes) o un trabajo periódico.
 2. **`CargarEmpresa` es un puerto de escritura.** Los comandos de empresas a veces necesitan leer la empresa (permiso de
    un miembro y motivo de un rechazo); lo hacen con la entidad, por un puerto del lado de los comandos, no por el de
    lectura.
@@ -111,3 +132,8 @@ El agente las tomó para poder avanzar; el dueño las confirma o las cambia.
    un tipo por lado, sobre el mismo `PgPool`.
 4. **Estructura de archivos por lado dentro de las carpetas que ya existían** (`ports/inbound`, `ports/outbound`,
    `use_cases`), y no carpetas `comandos/` y `consultas/` nuevas, para respetar la sección 3 de `arquitectura.md`.
+5. **`usuarios.completar_roles_base()` lee `empresas.empresas`** (solo los ids, para recorrerlos) dentro de una función
+   de la migración 0005. Es la única consulta entre esquemas de módulos y la corre el dueño de las tablas, nunca
+   `crm_app` (se le quitó el `EXECUTE`). Las claves foráneas entre módulos ya estaban aprobadas.
+6. **Crear una empresa pasa de 3 a 7 viajes** (ver la tabla). Son los 4 de la transacción de los roles base (`BEGIN`,
+   `set_config`, el `INSERT` y `COMMIT`); `GET …/roles` por primera vez baja de 9 a 7.
