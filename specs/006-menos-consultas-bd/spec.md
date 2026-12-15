@@ -4,7 +4,7 @@
 
 **Creada**: 2026-12-15
 
-**Estado**: Medida («antes» tomado); por implementar
+**Estado**: Implementada y medida; decisiones por confirmar al final
 
 **Pedido del dueño**: «no hacer tantas consultas en la bd, con programación funcional». Se lee así: menos idas y
 vueltas a PostgreSQL por pedido HTTP, sin consultas repetidas ni lecturas que nadie usa, y el código de acceso a datos
@@ -66,6 +66,56 @@ en su nombre.
    leen la empresa para decidir el permiso aunque quien pide sea admin-plataforma (que puede todo) y la base ya diga
    «no existe» o «cambió» si el `UPDATE` no toca nada.
 
+## Después (rama `feature/menos-consultas-bd`)
+
+Mismo recorrido y misma prueba (`apps/api/tests/sentencias.rs`); cada tope de la prueba es el número de «Después».
+
+| Ruta | Antes | Después | Ahorro |
+|---|---|---|---|
+| POST /v1/empresas | 4 | 3 | 1 |
+| GET /v1/empresas | 3 | 3 | 0 |
+| GET /v1/empresas/{id} (primer pedido: enlaza la cuenta) | 9 | 6 | 3 |
+| GET /v1/empresas/{id} | 6 | 3 | 3 |
+| PATCH /v1/empresas/{id} | 4 | 3 | 1 |
+| POST /v1/empresas/{id}/suspender | 4 | 3 | 1 |
+| POST /v1/empresas/{id}/suspender (ya suspendida) | 3 | 3 | 0 |
+| POST /v1/empresas/{id}/activar | 4 | 3 | 1 |
+| GET /v1/empresas/{id}/roles (primera vez: crea los base) | 12 | 9 | 3 |
+| GET /v1/empresas/{id}/roles | 14 | 7 | 7 |
+| POST /v1/empresas/{id}/usuarios | 16 | 8 | 8 |
+| GET /v1/empresas/{id}/usuarios | 14 | 7 | 7 |
+| GET /v1/empresas/{id}/usuarios/{usuario} | 14 | 7 | 7 |
+| PATCH /v1/empresas/{id}/usuarios/{usuario} | 15 | 7 | 8 |
+| POST /v1/empresas/{id}/usuarios/{usuario}/suspender | 19 | 7 | 12 |
+| POST /v1/empresas/{id}/usuarios/{usuario}/suspender (ya suspendida) | 14 (*) | 7 | 7 |
+| POST /v1/empresas/{id}/usuarios/{usuario}/activar | 19 | 7 | 12 |
+
+(*) Fila agregada después: la misma ruta de antes sin su último paso (5 de identidad, 1 de empresa, 4 de roles base,
+4 de leer la membresía); no se corrió con el código viejo.
+
+Lo que queda en cada ruta de usuarios (7 viajes): `persona_de` (1), `membresias_de` (1), estado de la empresa por la API
+de empresas (1) y la transacción de la ruta: `BEGIN`, `set_config`, la sentencia y `COMMIT` (4).
+
+### Qué se hizo, en orden de ahorro
+
+1. Los 5 roles base se crean solo en `GET …/roles` y en la misma transacción que lee los roles (`roles_de`); el resto
+   de rutas dejó de comprobarlos (−4 viajes en 6 rutas).
+2. `usuarios.membresias_de(uuid)` (migración 0004): fija `app.usuario_id` y lee en una sola sentencia (−3 viajes en
+   todo pedido de una persona).
+3. Escribir y leer en una sola sentencia (`WITH … (INSERT|UPDATE … RETURNING) SELECT`) en `agregar`, `cambiar_rol` y
+   `cambiar_estado`; `suspender` y `activar` no leen antes.
+4. Empresas: la zona horaria se comprueba dentro del `INSERT`/`UPDATE`; admin-plataforma no lee la empresa antes de
+   escribirla; `cambiar_estado` es un solo `UPDATE … RETURNING`.
+5. Funcional: lo que se arma de filas son funciones puras e iteradores (`roles_base_que_faltan`, `From<Fila>` +
+   `into_iter().map(..).collect()`, `Option::map(..).transpose()`), sin contadores ni bucles con estado.
+
+### Lo que no cambió
+
+Todas las pruebas que ya había siguen pasando sin cambiarles lo que comprueban; las políticas de seguridad por fila, el
+control de versión y las claves foráneas no se tocaron. Se agregaron: la prueba de sentencias, una prueba de la función
+`membresias_de` (cada persona ve solo lo suyo, quien no existe o está bloqueada no recibe nada y el ajuste no queda
+puesto) y una de los motivos por los que una edición no se hace (404, 422 y 409, en ese orden).
+
 ## Requisitos
 
 - **FR-001**: Cada ruta de `/v1` DEBE mandar menos viajes que antes (la tabla «después» lo muestra) sin cambiar su
@@ -81,6 +131,7 @@ en su nombre.
   respuestas) con funciones puras e iteradores, probadas sin base.
 - **FR-006**: No se agregan crates.
 
+
 ## Fuera de alcance (decisión del dueño si lo quiere)
 
 - Guardar en memoria las membresías de la persona unos segundos, como ya se hace con la introspección de Keycloak. Quitaría
@@ -89,3 +140,30 @@ en su nombre.
   sería seguro; queda sin hacer porque suma estado compartido que el dueño no pidió.
 - `test_before_acquire` del pool (por defecto, SQLx comprueba la conexión al sacarla del pool): no cuenta en esta
   medida y cambiarlo es una decisión de resiliencia.
+
+## Decisiones por confirmar
+
+El agente las tomó para poder avanzar; el dueño las confirma o las cambia.
+
+1. **Los roles base se crean al primer `GET …/roles`, no en cada pedido de usuarios.** Antes, cualquier ruta de usuarios
+   los creaba si faltaban. Ninguna respuesta cambia, pero una empresa nueva no tiene filas en `usuarios.roles` hasta
+   que alguien lista sus roles. Si se quiere que existan desde que se crea la empresa, hace falta que `usuarios` se
+   entere (un evento o una llamada de `apps/api`): es una decisión de diseño entre módulos.
+2. **Una función SQL (`usuarios.membresias_de`) en una migración.** Es `SECURITY INVOKER` y la seguridad por fila sigue
+   igual, pero es la primera función en la base. La alternativa sin función es dejar los 4 viajes.
+3. **Repetir un cambio de estado ya no se detiene en el caso de uso:** el `UPDATE` corre siempre y reescribe la fila con
+   los mismos valores si el estado no cambia (versión y fecha intactas). Se quitó `transicion_a` de los dominios de
+   empresas y usuarios, que quedó sin uso; la regla «ya está en ese estado» vive ahora en el SQL y en los dobles de
+   prueba (que cumplen el mismo contrato).
+4. **Admin-plataforma no lee la empresa antes de editarla, suspenderla o activarla.** Las respuestas son las mismas
+   (404, 409, 422) pero salen del `UPDATE` y no de una lectura previa.
+5. **Fuera de esta ronda, por si el dueño las quiere:** guardar las membresías o el enlace cuenta-persona en memoria
+   (ver «Fuera de alcance»); y una función SQL por operación de usuarios para quitar los 3 viajes de transacción
+   (`BEGIN`, `set_config`, `COMMIT`) de cada ruta, que las bajaría de 7 a 4.
+
+## Hallazgo ajeno a esta tarea
+
+`login_una_persona_tiene_una_sola_cuenta_de_keycloak` (de la spec 003) falla a veces: en 3 de 40 corridas sobre el
+commit de medida (antes de optimizar nada), una de las dos primeras peticiones simultáneas de la misma cuenta recibe 401.
+`RepoIdentidadesPg::enlazar` trata como «persona de otra cuenta» una violación de `identidades_usuario_unico` aunque la
+haya causado la otra petición con el mismo enlace. No se arregló aquí: va en su propio issue.
