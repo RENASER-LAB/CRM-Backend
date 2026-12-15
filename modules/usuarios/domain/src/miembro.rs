@@ -2,6 +2,7 @@
 
 use crate::valores::{Correo, ErrorDato, NombrePersona};
 use kernel::{RolId, UsuarioId, Version};
+use std::collections::HashSet;
 use time::OffsetDateTime;
 
 /// Los roles con que nace toda empresa: los cinco del frontend. Son del sistema y no se borran.
@@ -12,6 +13,16 @@ pub const ROLES_BASE: [&str; 5] = [
     "Atención al cliente",
     "Administrador",
 ];
+
+/// Cuáles de los [`ROLES_BASE`] no están entre los roles que la empresa ya tiene (por nombre). Es una función pura: el
+/// almacén le pasa los nombres y crea solo los que devuelve, sin contar ni comparar nada por su cuenta.
+pub fn roles_base_que_faltan<'a>(tiene: impl IntoIterator<Item = &'a str>) -> Vec<&'static str> {
+    let tiene: HashSet<&str> = tiene.into_iter().collect();
+    ROLES_BASE
+        .into_iter()
+        .filter(|nombre| !tiene.contains(nombre))
+        .collect()
+}
 
 /// Un rol de una empresa.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +100,16 @@ impl Miembro {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn faltan_solo_los_roles_base_que_la_empresa_no_tiene() {
+        assert_eq!(roles_base_que_faltan([]), ROLES_BASE.to_vec());
+        assert_eq!(
+            roles_base_que_faltan(["Gerencia", "Administrador", "Otro rol"]),
+            vec!["Marketing", "Coordinación de marketing", "Atención al cliente"]
+        );
+        assert!(roles_base_que_faltan(ROLES_BASE).is_empty());
+    }
 
     #[test]
     fn hay_cinco_roles_base_sin_repetir() {

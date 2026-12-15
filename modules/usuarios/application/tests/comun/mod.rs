@@ -11,7 +11,9 @@ use usuarios_application::ports::outbound::{
     BuscarMiembros, ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, PersonasGlobales,
     RolesEmpresa,
 };
-use usuarios_domain::{Correo, EstadoMembresia, Miembro, NombrePersona, NuevoMiembro, ROLES_BASE, Rol};
+use usuarios_domain::{
+    Correo, EstadoMembresia, Miembro, NombrePersona, NuevoMiembro, Rol, roles_base_que_faltan,
+};
 use uuid::Uuid;
 
 #[derive(Default)]
@@ -42,33 +44,29 @@ impl Almacen {
 }
 
 impl RolesEmpresa for Almacen {
-    async fn asegurar_base(&self, empresa: EmpresaId) -> Result<(), ErrorAlmacen> {
-        for nombre in ROLES_BASE {
-            let existe = self
-                .roles
-                .lock()
-                .unwrap()
+    async fn roles_de(&self, empresa: EmpresaId) -> Result<Vec<Rol>, ErrorAlmacen> {
+        let mut roles = self.roles.lock().unwrap();
+        let faltan = roles_base_que_faltan(
+            roles
                 .iter()
-                .any(|(e, r)| *e == empresa && r.nombre == nombre);
-            if !existe {
-                let rol = Rol {
-                    id: RolId::desde(self.nuevo_id()),
-                    nombre: nombre.into(),
-                    es_sistema: true,
-                };
-                self.roles.lock().unwrap().push((empresa, rol));
-            }
+                .filter(|(e, _)| *e == empresa)
+                .map(|(_, r)| r.nombre.as_str()),
+        );
+        for nombre in faltan {
+            let rol = Rol {
+                id: RolId::desde(self.nuevo_id()),
+                nombre: nombre.into(),
+                es_sistema: true,
+            };
+            roles.push((empresa, rol));
         }
-        Ok(())
-    }
-
-    async fn listar_roles(&self, empresa: EmpresaId) -> Result<Vec<Rol>, ErrorAlmacen> {
-        let roles = self.roles.lock().unwrap();
-        Ok(roles
+        let mut de_la_empresa: Vec<Rol> = roles
             .iter()
             .filter(|(e, _)| *e == empresa)
             .map(|(_, r)| r.clone())
-            .collect())
+            .collect();
+        de_la_empresa.sort_by(|a, b| a.nombre.cmp(&b.nombre));
+        Ok(de_la_empresa)
     }
 }
 
@@ -126,10 +124,13 @@ impl GuardarMiembro for Almacen {
         if m.version != version {
             return Err(ErrorGuardar::ConflictoVersion);
         }
-        let roles = self.listar_roles(empresa).await?;
-        m.rol = roles
-            .into_iter()
-            .find(|r| r.id == rol)
+        m.rol = self
+            .roles
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(e, r)| *e == empresa && r.id == rol)
+            .map(|(_, r)| r.clone())
             .ok_or(ErrorGuardar::RolNoExiste)?;
         m.version = Version(version.0 + 1);
         Ok(self.reemplazar(empresa, m))

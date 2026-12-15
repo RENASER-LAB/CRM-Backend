@@ -49,10 +49,9 @@ pub trait PersonasGlobales: Send + Sync {
 
 /// Los roles de una empresa.
 pub trait RolesEmpresa: Send + Sync {
-    /// Crea los roles base que falten. Repetirlo no duplica nada.
-    fn asegurar_base(&self, empresa: EmpresaId) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
-    fn listar_roles(&self, empresa: EmpresaId)
-    -> impl Future<Output = Result<Vec<Rol>, ErrorAlmacen>> + Send;
+    /// Los roles de la empresa, ordenados por nombre. Si le falta alguno de los roles base, lo crea antes de
+    /// devolverlos (en el mismo viaje a la base). Repetirlo no duplica nada.
+    fn roles_de(&self, empresa: EmpresaId) -> impl Future<Output = Result<Vec<Rol>, ErrorAlmacen>> + Send;
 }
 
 /// Escribir membresías.

@@ -36,14 +36,14 @@ const TOPES: [(&str, usize); 16] = [
     ("POST /v1/empresas/{id}/suspender", 4),
     ("POST /v1/empresas/{id}/suspender (ya suspendida)", 3),
     ("POST /v1/empresas/{id}/activar", 4),
-    ("GET /v1/empresas/{id}/roles (primera vez: crea los base)", 12),
-    ("GET /v1/empresas/{id}/roles", 14),
-    ("POST /v1/empresas/{id}/usuarios", 16),
-    ("GET /v1/empresas/{id}/usuarios", 14),
-    ("GET /v1/empresas/{id}/usuarios/{usuario}", 14),
-    ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 15),
-    ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 19),
-    ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 19),
+    ("GET /v1/empresas/{id}/roles (primera vez: crea los base)", 9),
+    ("GET /v1/empresas/{id}/roles", 10),
+    ("POST /v1/empresas/{id}/usuarios", 12),
+    ("GET /v1/empresas/{id}/usuarios", 10),
+    ("GET /v1/empresas/{id}/usuarios/{usuario}", 10),
+    ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 11),
+    ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 15),
+    ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 15),
 ];
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.

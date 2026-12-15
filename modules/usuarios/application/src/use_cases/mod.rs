@@ -61,11 +61,11 @@ where
     }
 
     /// Para leer: la empresa existe y el actor la puede ver ([`Actor::ver_empresa`]); a quien no la ve, como si no
-    /// existiera. Solo con permiso se crean sus roles base: quien no es de la empresa no provoca escrituras.
+    /// existiera. Es una sola lectura (el estado de la empresa, por su API) y ninguna escritura.
     async fn para_leer(&self, actor: &Actor, empresa: EmpresaId) -> Result<(), ErrorUsuarios> {
         let activa = self.estado_empresa(empresa).await? == EstadoEmpresa::Activa;
         match actor.ver_empresa(empresa, activa).registrar(actor, Some(empresa)) {
-            Acceso::Permitido => Ok(self.almacen.asegurar_base(empresa).await?),
+            Acceso::Permitido => Ok(()),
             _ => Err(ErrorUsuarios::EmpresaNoExiste),
         }
     }
@@ -81,7 +81,7 @@ where
             Acceso::Oculto => Err(ErrorUsuarios::EmpresaNoExiste),
             Acceso::SinPermiso => Err(ErrorUsuarios::SinPermiso),
             Acceso::Permitido if estado == EstadoEmpresa::Suspendida => Err(ErrorUsuarios::EmpresaSuspendida),
-            Acceso::Permitido => Ok(self.almacen.asegurar_base(empresa).await?),
+            Acceso::Permitido => Ok(()),
         }
     }
 
@@ -121,12 +121,14 @@ where
     A: RolesEmpresa + GuardarMiembro + BuscarMiembros,
     E: ConsultaEmpresa,
 {
-    /// Los roles de la empresa, si el actor la ve ([`Self::para_leer`]).
+    /// Los roles de la empresa, si el actor la ve ([`Self::para_leer`]). Es el único caso de uso que pide los roles
+    /// base: con [`RolesEmpresa::roles_de`] se crean si faltan. Los demás no los necesitan, porque nadie puede nombrar
+    /// un rol que no ha visto aquí y una persona solo está en la empresa con un rol.
     async fn roles(&self, actor: &Actor, empresa: EmpresaId) -> Result<Vec<RolVista>, ErrorUsuarios> {
         self.para_leer(actor, empresa).await?;
         Ok(self
             .almacen
-            .listar_roles(empresa)
+            .roles_de(empresa)
             .await?
             .iter()
             .map(RolVista::from)

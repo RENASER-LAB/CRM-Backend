@@ -8,7 +8,9 @@ use time::OffsetDateTime;
 use usuarios_application::ports::outbound::{
     BuscarMiembros, ErrorGuardar, GuardarMiembro, PersonasGlobales, RolesEmpresa,
 };
-use usuarios_domain::{Correo, EstadoMembresia, Miembro, NombrePersona, NuevoMiembro, ROLES_BASE, Rol};
+use usuarios_domain::{
+    Correo, EstadoMembresia, Miembro, NombrePersona, NuevoMiembro, Rol, roles_base_que_faltan,
+};
 use uuid::Uuid;
 
 /// Lo que se lee de una membresía: la persona, su rol y su estado. Es un macro para armar el SQL con `concat!` y que
@@ -77,6 +79,47 @@ struct FilaRol {
     es_sistema: bool,
 }
 
+impl From<FilaRol> for Rol {
+    fn from(f: FilaRol) -> Self {
+        Self {
+            id: RolId::desde(f.id),
+            nombre: f.nombre,
+            es_sistema: f.es_sistema,
+        }
+    }
+}
+
+/// Lee los roles de la empresa, por nombre, dentro de la transacción ya abierta.
+async fn leer_roles(con: &mut PgConnection, empresa: EmpresaId) -> Result<Vec<Rol>, ErrorAlmacen> {
+    let filas: Vec<FilaRol> = sqlx::query_as(
+        "SELECT id, nombre, es_sistema FROM usuarios.roles WHERE empresa_id = $1 ORDER BY nombre",
+    )
+    .bind(empresa.valor())
+    .fetch_all(con)
+    .await
+    .map_err(error_almacen)?;
+    Ok(filas.into_iter().map(Rol::from).collect())
+}
+
+/// Crea los roles base dados, del sistema. Los que ya existen se dejan como están.
+async fn crear_roles_base(
+    con: &mut PgConnection,
+    empresa: EmpresaId,
+    nombres: &[&str],
+) -> Result<(), ErrorAlmacen> {
+    sqlx::query(
+        "INSERT INTO usuarios.roles (empresa_id, nombre, es_sistema)
+         SELECT $1, nombre, true FROM unnest($2::text[]) AS nombre
+         ON CONFLICT ON CONSTRAINT roles_nombre_unico DO NOTHING",
+    )
+    .bind(empresa.valor())
+    .bind(nombres)
+    .execute(con)
+    .await
+    .map_err(error_almacen)?;
+    Ok(())
+}
+
 /// Lee una membresía dentro de la transacción ya abierta.
 async fn leer_miembro(
     con: &mut PgConnection,
@@ -104,52 +147,22 @@ fn error_al_guardar(e: sqlx::Error) -> ErrorGuardar {
 }
 
 impl RolesEmpresa for RepoUsuariosPg {
-    /// Si ya están los [`ROLES_BASE`], solo lee (una lectura no escribe). Si falta alguno, lo inserta;
-    /// `ON CONFLICT DO NOTHING` hace que dos pedidos a la vez no los dupliquen.
-    async fn asegurar_base(&self, empresa: EmpresaId) -> Result<(), ErrorAlmacen> {
+    /// En una transacción: lee los roles con [`leer_roles`] y, solo si faltan roles base según
+    /// [`roles_base_que_faltan`], los crea con [`crear_roles_base`] y vuelve a leer. Una empresa que ya los tiene cuesta
+    /// una lectura, sin escribir; `ON CONFLICT DO NOTHING` hace que dos pedidos a la vez no los dupliquen y la
+    /// segunda lectura ve lo que cualquiera de los dos haya creado.
+    async fn roles_de(&self, empresa: EmpresaId) -> Result<Vec<Rol>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let base: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM usuarios.roles WHERE empresa_id = $1 AND es_sistema AND nombre = ANY($2::text[])",
-        )
-        .bind(empresa.valor())
-        .bind(&ROLES_BASE[..])
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(error_almacen)?;
-        if usize::try_from(base).is_ok_and(|n| n == ROLES_BASE.len()) {
-            return tx.commit().await.map_err(error_almacen);
-        }
-        sqlx::query(
-            "INSERT INTO usuarios.roles (empresa_id, nombre, es_sistema)
-             SELECT $1, nombre, true FROM unnest($2::text[]) AS nombre
-             ON CONFLICT ON CONSTRAINT roles_nombre_unico DO NOTHING",
-        )
-        .bind(empresa.valor())
-        .bind(&ROLES_BASE[..])
-        .execute(&mut *tx)
-        .await
-        .map_err(error_almacen)?;
-        tx.commit().await.map_err(error_almacen)
-    }
-
-    async fn listar_roles(&self, empresa: EmpresaId) -> Result<Vec<Rol>, ErrorAlmacen> {
-        let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let filas: Vec<FilaRol> = sqlx::query_as(
-            "SELECT id, nombre, es_sistema FROM usuarios.roles WHERE empresa_id = $1 ORDER BY nombre",
-        )
-        .bind(empresa.valor())
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(error_almacen)?;
+        let roles = leer_roles(&mut tx, empresa).await?;
+        let faltan = roles_base_que_faltan(roles.iter().map(|r| r.nombre.as_str()));
+        let roles = if faltan.is_empty() {
+            roles
+        } else {
+            crear_roles_base(&mut tx, empresa, &faltan).await?;
+            leer_roles(&mut tx, empresa).await?
+        };
         tx.commit().await.map_err(error_almacen)?;
-        Ok(filas
-            .into_iter()
-            .map(|f| Rol {
-                id: RolId::desde(f.id),
-                nombre: f.nombre,
-                es_sistema: f.es_sistema,
-            })
-            .collect())
+        Ok(roles)
     }
 }
 
