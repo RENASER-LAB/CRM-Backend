@@ -45,12 +45,20 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// empresa y `BEGIN`, `set_config`, `SELECT` y `COMMIT`). Crear (9) suma la lectura del contacto ya creado y el `INSERT`
 /// de su auditoría; editar (8) y registrar un consentimiento (8), el `INSERT` de la auditoría. La auditoría de la empresa
 /// suma el tercer módulo (`BEGIN`, `set_config`, `SELECT` y `COMMIT`): 11 → 15.
-const TOPES: [(&str, usize); 26] = [
+///
+/// Seguimiento (spec 018, 018-R17), medido con un Administrador ya enlazado (2 viajes de identidad y 1 para el estado de la
+/// empresa en todas). Lecturas: la bandeja (12) hace dos sentencias en su transacción (las cuentas y las filas) y lee los
+/// contactos por `contactos_api`; el kanban (11) y la ficha (12, con la línea de tiempo en una segunda sentencia) igual; tareas
+/// de hoy, resumen y rendimiento (7) son una sola sentencia y, con la lista de hoy vacía, no leen contactos. Comandos: mover de
+/// etapa, cambiar asesor y marcar una tarea (8) son una sentencia con su `INSERT` de auditoría; registrar una interacción (9)
+/// suma el `INSERT` de `atender`, porque la primera marca la atención; crear (15) incluye buscar o crear el contacto por
+/// `contactos_api` (su propia transacción y su auditoría). La auditoría de la empresa suma el cuarto módulo: 15 → 19.
+const TOPES: [(&str, usize); 37] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
     ("GET /v1/empresas/{id}", 3),
-    ("GET /v1/empresas/{id}/auditoria", 15),
+    ("GET /v1/empresas/{id}/auditoria", 19),
     ("PATCH /v1/empresas/{id}", 7),
     ("POST /v1/empresas/{id}/suspender", 7),
     ("POST /v1/empresas/{id}/suspender (ya suspendida)", 6),
@@ -78,6 +86,26 @@ const TOPES: [(&str, usize); 26] = [
     ("GET /v1/empresas/{id}/contactos/{contacto}", 7),
     ("PATCH /v1/empresas/{id}/contactos/{contacto}", 8),
     ("POST /v1/empresas/{id}/contactos/{contacto}/consentimiento", 8),
+    ("POST /v1/empresas/{id}/seguimiento/oportunidades", 15),
+    ("GET /v1/empresas/{id}/seguimiento/leads", 12),
+    ("GET /v1/empresas/{id}/seguimiento/kanban", 11),
+    (
+        "GET /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}",
+        12,
+    ),
+    ("GET /v1/empresas/{id}/seguimiento/tareas-hoy", 7),
+    ("GET /v1/empresas/{id}/seguimiento/resumen", 7),
+    ("GET /v1/empresas/{id}/seguimiento/rendimiento", 7),
+    ("POST /v1/empresas/{id}/seguimiento/interacciones", 9),
+    (
+        "PATCH /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}/etapa",
+        8,
+    ),
+    (
+        "PATCH /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}/asesor",
+        8,
+    ),
+    ("POST /v1/empresas/{id}/seguimiento/tareas/{tarea}/hecha", 8),
 ];
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
@@ -403,6 +431,89 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         Method::PATCH,
         &contacto,
         Some(json!({"version": 1, "nombre": "Rosa Quispe Ríos"})),
+    )
+    .await;
+
+    // Seguimiento: crear una oportunidad, leerla de todas las formas, y moverla, asignarla, marcar una tarea y anotar una
+    // interacción.
+    let seg = format!("{empresa}/seguimiento");
+    let abierta = m
+        .medir(
+            "POST /v1/empresas/{id}/seguimiento/oportunidades",
+            StatusCode::CREATED,
+            &t,
+            Method::POST,
+            &format!("{seg}/oportunidades"),
+            Some(json!({"telefono": "+51911222333", "marca_id": uuid::Uuid::new_v4(), "origen": "landing"})),
+        )
+        .await;
+    let oportunidad = format!(
+        "{seg}/oportunidades/{}",
+        abierta["oportunidad"]["id"].as_str().unwrap()
+    );
+    let tarea = abierta["tareas"][0]["id"].as_str().unwrap().to_owned();
+    for (nombre, ruta) in [
+        (
+            "GET /v1/empresas/{id}/seguimiento/leads",
+            format!("{seg}/leads?limite=5"),
+        ),
+        (
+            "GET /v1/empresas/{id}/seguimiento/kanban",
+            format!("{seg}/kanban"),
+        ),
+        (
+            "GET /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}",
+            oportunidad.clone(),
+        ),
+        (
+            "GET /v1/empresas/{id}/seguimiento/tareas-hoy",
+            format!("{seg}/tareas-hoy"),
+        ),
+        (
+            "GET /v1/empresas/{id}/seguimiento/resumen",
+            format!("{seg}/resumen"),
+        ),
+        (
+            "GET /v1/empresas/{id}/seguimiento/rendimiento",
+            format!("{seg}/rendimiento"),
+        ),
+    ] {
+        m.medir(nombre, ok, &t, Method::GET, &ruta, None).await;
+    }
+    m.medir(
+        "POST /v1/empresas/{id}/seguimiento/interacciones",
+        StatusCode::CREATED,
+        &t,
+        Method::POST,
+        &format!("{seg}/interacciones"),
+        Some(json!({"oportunidad_id": abierta["oportunidad"]["id"], "tipo": "llamada", "texto": "Contestó"})),
+    )
+    .await;
+    m.medir(
+        "PATCH /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}/etapa",
+        ok,
+        &t,
+        Method::PATCH,
+        &format!("{oportunidad}/etapa"),
+        Some(json!({"version": 1, "etapa": "contactado"})),
+    )
+    .await;
+    m.medir(
+        "PATCH /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}/asesor",
+        ok,
+        &t,
+        Method::PATCH,
+        &format!("{oportunidad}/asesor"),
+        Some(json!({"version": 2, "asesor_id": juan_id})),
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/seguimiento/tareas/{tarea}/hecha",
+        ok,
+        &t,
+        Method::POST,
+        &format!("{seg}/tareas/{tarea}/hecha"),
+        Some(json!({})),
     )
     .await;
 
