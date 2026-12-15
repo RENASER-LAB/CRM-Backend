@@ -49,10 +49,9 @@ pub trait PersonasGlobales: Send + Sync {
 
 /// Los roles de una empresa.
 pub trait RolesEmpresa: Send + Sync {
-    /// Crea los roles base que falten. Repetirlo no duplica nada.
-    fn asegurar_base(&self, empresa: EmpresaId) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
-    fn listar_roles(&self, empresa: EmpresaId)
-    -> impl Future<Output = Result<Vec<Rol>, ErrorAlmacen>> + Send;
+    /// Los roles de la empresa, ordenados por nombre. Si le falta alguno de los roles base, lo crea antes de
+    /// devolverlos (en el mismo viaje a la base). Repetirlo no duplica nada.
+    fn roles_de(&self, empresa: EmpresaId) -> impl Future<Output = Result<Vec<Rol>, ErrorAlmacen>> + Send;
 }
 
 /// Escribir membresías.
@@ -72,6 +71,8 @@ pub trait GuardarMiembro: Send + Sync {
         rol: RolId,
         version: Version,
     ) -> impl Future<Output = Result<Miembro, ErrorGuardar>> + Send;
+    /// Lleva la membresía a ese estado y sube la versión. Si ya está en él, la devuelve como está, sin cambiarla ni
+    /// subir la versión: repetirlo es seguro. [`ErrorGuardar::NoExiste`] si la persona no está en la empresa.
     fn cambiar_estado(
         &self,
         empresa: EmpresaId,

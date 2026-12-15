@@ -92,6 +92,9 @@ impl GuardarEmpresa for EnMemoria {
             .find(|f| f.id() == id)
             .cloned()
             .ok_or(ErrorGuardar::NoExiste)?;
+        if a.estado() == estado {
+            return Ok(a);
+        }
         let nueva = Empresa::reconstruir(
             id,
             a.nombre().clone(),
