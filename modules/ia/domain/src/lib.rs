@@ -12,7 +12,7 @@ pub use conexion::{Conexion, DatosConexion, Disponibilidad, ESPERA_SIN_CUPO_POR_
 pub use ruta::{DatosRuta, ErrorRuta, MotivoSinRuta, Ruta, elegir_ruta};
 pub use topes::{Consumido, ErrorTopes, TopeSuperado, Topes};
 pub use trabajo::{
-    DatosTrabajo, ErrorTrabajo, EstadoTrabajo, MAX_BYTES_ENTRADA, MAX_CLAVE, MotivoFallo, NuevoTrabajo,
+    DatosTrabajo, ErrorTrabajo, EstadoTrabajo, MAX_BYTES_ENTRADA, MAX_CLAVE, MotivoFallo, NuevoTrabajo, Toma,
     Trabajo,
 };
 pub use valores::{ConexionId, EstadoConexion, Metodo, Orden, Proveedor, TareaIa, TrabajoId};
