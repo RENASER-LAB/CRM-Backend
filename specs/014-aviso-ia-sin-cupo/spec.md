@@ -1,6 +1,6 @@
 # Spec 014 · Aviso por correo cuando la IA de una empresa se queda sin cupo
 
-**Estado:** propuesta, falta la aprobación del dueño · **Fecha:** 2026-12-15 · **Módulo:** `notificaciones` (y una consulta en `usuarios-api`)
+**Estado:** aprobada por el dueño el 2026-12-15 (destinatarios: Coordinación de marketing) · **Fecha:** 2026-12-15 · **Módulo:** `notificaciones` (y una consulta en `usuarios-api`)
 
 ## Por qué
 Cada empresa genera contenido con su suscripción de ChatGPT (spec 012, sesión del agente de publicaciones). Cuando se
