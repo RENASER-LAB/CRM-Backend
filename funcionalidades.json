@@ -19,6 +19,12 @@
       "descripcion": "Login con Keycloak: cada ruta /v1 exige sesión validada por introspección; la cuenta se enlaza a la persona por correo verificado (una persona, una cuenta); permisos por rol: admin-plataforma maneja todo, el Administrador de una empresa maneja a sus personas, los demás solo ven; empresa ajena 404; Keycloak caído 503; cada negación queda en las trazas sin el token",
       "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso, integración HTTP con Keycloak de mentira y PostgreSQL 18) y scripts/e2e.sh en 0 con Keycloak 26.8.2 real",
       "estado": "pasa"
+    },
+    {
+      "id": "F05",
+      "descripcion": "Contrato OpenAPI 3.1 escrito a mano (docs/api/openapi.json), servido en GET /openapi.json y visible en Swagger UI; escaneo activo de seguridad con OWASP ZAP 2.17.1 contra el servicio local en cada E2E (falla con alertas medias o altas)",
+      "prueba": "scripts/verificar.sh en 0 (apps/api/tests/contrato.rs: contrato y rutas no se separan) y scripts/e2e.sh en 0 con scripts/seguridad.sh",
+      "estado": "pendiente"
     }
   ]
 }
