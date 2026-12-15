@@ -60,4 +60,6 @@ Tablas de la base aprobada que entran: `empresas`, `usuarios`, `roles`, `membres
   la primera vez que se usa la empresa en ese módulo (requisito 2).
 - El nombre es de la persona y es uno solo en todas sus empresas: una empresa no lo cambia (ajusta el requisito 10:
   se cambia el rol).
+  **Reemplazada por el issue #3 (2026-12-15, decisión del dueño):** cada empresa guarda su propio nombre para la
+  persona, en su membresía; una empresa no ve el que puso otra.
 - Para el requisito 14 se suma una columna `version` a `empresas`, `usuarios` y `membresias`.
