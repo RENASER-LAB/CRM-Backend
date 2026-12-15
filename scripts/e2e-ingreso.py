@@ -408,6 +408,10 @@ for texto in ("Configura tu app autenticadora", "Debes configurar tu app autenti
     comprobar(f"las pantallas dicen «{texto}»", texto in todo)
 comprobar("ninguna pantalla dice «código de barras» ni «aplicación de identificación móvil»", "código de barras" not in todo and "identificación móvil" not in todo)
 comprobar("el correo de recuperar contraseña está en tuteo («Restablece tu contraseña», «Si fuiste tú»)", any("Restablece tu contraseña" in c and "Si fuiste tú" in c for c in CORREOS))
+# Keycloak pasa el plazo ya con su unidad («5 minutos»): el texto no debe repetirla («5 minutos minutos»).
+comprobar("el correo dice el plazo del enlace una sola vez, con su unidad («vence en 5 minutos»)",
+          any(re.search(r"vence en \d+ (minutos?|horas?|días?)\b", c) for c in CORREOS)
+          and not any(re.search(r"(minutos?|horas?|días?) (minutos?|horas?|días?)", c) for c in CORREOS))
 PROHIBIDO = re.compile(r"\busted\b|\bsu (cuenta|contraseña|correo)\b|\bintroduzca\b|\bhaga (clic|click)\b|\bpruebe\b|\bingrese\b|\btiene que\b", re.I)
 mal = sorted({m.group(0).lower() for texto in PAGINAS + CORREOS for m in PROHIBIDO.finditer(texto)})
 comprobar(f"ninguna de las {len(PAGINAS)} páginas ni de los {len(CORREOS)} correos recorridos usa «usted» («su cuenta», «Introduzca», «haga clic», «Pruebe»...)", not mal, str(mal))
