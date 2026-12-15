@@ -14,13 +14,33 @@ use super::post;
 use super::sesion::Sesion;
 use super::topes::{Presupuesto, Topes};
 use crate::ports::outbound::{
-    BuscarFuentes, CargarPublicacion, CargarReglaRed, DejarPorAprobar, Entorno, GuardarArchivoDeLamina,
-    GuardarImagen, GuardarPublicacion, LeerMarca, Modelos, Prompts, Render,
+    BuscarFuentes, CargarPublicacion, CargarReglaRed, DejarPorAprobar, Entorno, ErrorModelo,
+    GuardarArchivoDeLamina, GuardarImagen, GuardarPublicacion, LeerMarca, MarcaDeTrabajo, Modelos, Prompts,
+    Render, TareaDeModelo,
 };
 use kernel::{EmpresaId, MarcaId};
 use publicaciones_domain::{Formato, Plataforma, ReglaLaminas};
 use std::future::Future;
 use uuid::Uuid;
+
+/// Las tareas de IA cuando todo el trabajo es texto.
+const SOLO_TEXTO: [TareaDeModelo; 1] = [TareaDeModelo::Texto];
+/// Las tareas de IA cuando también se pintan imágenes y se juzgan.
+const TEXTO_IMAGEN_Y_JUICIO: [TareaDeModelo; 3] = [
+    TareaDeModelo::Texto,
+    TareaDeModelo::Imagen,
+    TareaDeModelo::Analisis,
+];
+
+/// Las tareas de IA que necesita producir `formato` con esta marca: el post siempre pinta y juzga; el carrusel y el flyer
+/// solo si la marca no dibuja con las plantillas de `render` (entonces no hay imagen de IA ni juez, solo texto).
+fn tareas_de_ia(formato: Formato, marca: &MarcaDeTrabajo) -> &'static [TareaDeModelo] {
+    if formato != Formato::Imagen && marca.plantilla_render.is_some() {
+        &SOLO_TEXTO
+    } else {
+        &TEXTO_IMAGEN_Y_JUICIO
+    }
+}
 
 /// Lo que produjo un trabajo, para el resultado que guarda la cola.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,6 +121,32 @@ where
     Mr: LeerMarca,
     T: Entorno,
 {
+    /// Comprueba, antes de gastar nada, que la empresa tiene ruta para cada tarea de IA que este formato va a usar. Sin
+    /// ella (por ejemplo, sin juez) el trabajo pintaría imágenes y fallaría al juzgarlas: falla ya, con
+    /// [`ErrorModelo::SinRuta`] (motivo `modelo_no_disponible` en la cola).
+    async fn comprobar_rutas(
+        &self,
+        empresa: EmpresaId,
+        marca: &MarcaDeTrabajo,
+        formato: Formato,
+    ) -> Result<(), ErrorProducir> {
+        for tarea in tareas_de_ia(formato, marca) {
+            if !self
+                .puertos
+                .modelos
+                .tiene_ruta(empresa, Some(marca.id), *tarea)
+                .await?
+            {
+                tracing::warn!(
+                    ?tarea,
+                    "la empresa no tiene ruta de IA para una tarea del trabajo"
+                );
+                return Err(ErrorProducir::Modelo(ErrorModelo::SinRuta));
+            }
+        }
+        Ok(())
+    }
+
     /// Marca como usada por la marca la fuente de la biblioteca que sustenta la publicación, para que no se repita en esa
     /// cuenta. Si falla no cambia el resultado (la publicación ya quedó por aprobar): solo lo deja en las trazas.
     async fn marcar_fuente_usada(&self, empresa: EmpresaId, marca: MarcaId, borrador: &Borrador) {
@@ -147,7 +193,7 @@ where
     T: Entorno,
 {
     /// Carga la marca y la regla de la red, produce el borrador según el formato con un presupuesto nuevo y lo entrega.
-    /// Falla sin gastar nada si la marca ya no está activa o no hay regla de red; el resto de los fallos vienen de los
+    /// Falla sin gastar nada si la marca ya no está activa, no hay regla de red o falta una ruta de IA ([`Self::comprobar_rutas`]); el resto de los fallos vienen de los
     /// formatos (`carrusel`, `post`, `flyer`) y de `entrega`.
     async fn producir(
         &self,
@@ -169,6 +215,7 @@ where
             .regla(empresa, marca.id, plataforma, formato)
             .await?
             .ok_or(ErrorProducir::SinReglaDeRed)?;
+        self.comprobar_rutas(empresa, &marca, formato).await?;
         let regla_laminas = if formato == Formato::Carrusel {
             self.regla_de_laminas(entrada)?
         } else {

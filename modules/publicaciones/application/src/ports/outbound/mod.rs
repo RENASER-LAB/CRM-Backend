@@ -36,8 +36,8 @@ pub use lectura::{
 };
 pub use marcas::{EstadoDeEmpresa, LeerMarca, MarcaDeTrabajo};
 pub use modelos::{
-    ErrorModelo, Imagen, JuzgarImagen, Modelos, PedidoJuicio, PedidoPintura, PedidoRedaccion, PintarImagen,
-    RedactarTexto,
+    ComprobarRutas, ErrorModelo, Imagen, JuzgarImagen, Modelos, PedidoJuicio, PedidoPintura, PedidoRedaccion,
+    PintarImagen, RedactarTexto, TareaDeModelo,
 };
 pub use prompts::{ClavePrompt, PromptVigente, Prompts};
 pub use regla_red::{CargarReglaRed, ErrorGuardarReglaRed, GuardarReglaRed};

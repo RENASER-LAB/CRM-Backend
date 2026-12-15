@@ -78,6 +78,10 @@ struct EstadoModelo {
     llamadas: Vec<String>,
     prompts_de_imagen: Vec<String>,
     referencias_por_imagen: Vec<usize>,
+    /// Las tareas para las que la empresa NO tiene ruta (por defecto, ninguna: tiene todas).
+    sin_ruta: Vec<TareaDeModelo>,
+    /// Cuántas veces se preguntó por una ruta.
+    consultas_de_ruta: usize,
 }
 
 /// El modelo guionado: respuestas por prompt en el orden en que se cargan. Sin respuesta cargada, falla con `Proveedor`.
@@ -85,6 +89,17 @@ struct EstadoModelo {
 pub struct ModeloGuionado(Arc<Mutex<EstadoModelo>>);
 
 impl ModeloGuionado {
+    /// Quita la ruta de IA de `tarea`: `tiene_ruta` responde `false`, como una empresa sin esa conexión.
+    pub fn sin_ruta_para(&self, tarea: TareaDeModelo) -> &Self {
+        self.0.lock().unwrap().sin_ruta.push(tarea);
+        self
+    }
+
+    /// Cuántas veces se preguntó si había ruta.
+    pub fn consultas_de_ruta(&self) -> usize {
+        self.0.lock().unwrap().consultas_de_ruta
+    }
+
     /// Carga la siguiente respuesta de texto del prompt `clave`.
     pub fn redactar(&self, clave: ClavePrompt, r: Result<&str, ErrorModelo>) -> &Self {
         self.0
@@ -173,6 +188,19 @@ impl PintarImagen for ModeloGuionado {
         e.prompts_de_imagen.push(pedido.prompt);
         e.referencias_por_imagen.push(pedido.referencias.len());
         e.pinturas.pop_front().unwrap_or(Err(ErrorModelo::Proveedor))
+    }
+}
+
+impl ComprobarRutas for ModeloGuionado {
+    async fn tiene_ruta(
+        &self,
+        _: EmpresaId,
+        _: Option<MarcaId>,
+        tarea: TareaDeModelo,
+    ) -> Result<bool, ErrorAlmacen> {
+        let mut e = self.0.lock().unwrap();
+        e.consultas_de_ruta += 1;
+        Ok(!e.sin_ruta.contains(&tarea))
     }
 }
 

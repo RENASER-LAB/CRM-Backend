@@ -3,11 +3,11 @@
 //! turno y registrar el consumo es asunto de IA. Redactar es la tarea «texto»; juzgar, «análisis» (otra ruta, con visión);
 //! pintar, «imagen». Lo conecta `apps/api` (T9); lo usa `producir` a través de los puertos.
 
-use ia_api::{ErrorIa, ImagenEntrada, PedidoImagen, PedidoTexto, ServicioIa, Tarea};
-use kernel::EmpresaId;
+use ia_api::{ConsultaRutasIa, ErrorIa, ImagenEntrada, PedidoImagen, PedidoTexto, ServicioIa, Tarea};
+use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
 use publicaciones_application::ports::outbound::{
-    ErrorModelo, Imagen, JuzgarImagen, PedidoJuicio, PedidoPintura, PedidoRedaccion, PintarImagen,
-    RedactarTexto,
+    ComprobarRutas, ErrorModelo, Imagen, JuzgarImagen, PedidoJuicio, PedidoPintura, PedidoRedaccion,
+    PintarImagen, RedactarTexto, TareaDeModelo,
 };
 
 /// Los puertos de modelos sobre un [`ServicioIa`].
@@ -107,5 +107,22 @@ impl<S: ServicioIa> PintarImagen for IaAdaptador<S> {
             .await
             .map(|r| r.png)
             .map_err(error_del_modelo)
+    }
+}
+
+impl<S: ConsultaRutasIa> ComprobarRutas for IaAdaptador<S> {
+    /// Pregunta a la IA con [`ConsultaRutasIa::tiene_ruta`] (sin llamar a ningún proveedor), con la tarea que corresponde.
+    async fn tiene_ruta(
+        &self,
+        empresa: EmpresaId,
+        marca: Option<MarcaId>,
+        tarea: TareaDeModelo,
+    ) -> Result<bool, ErrorAlmacen> {
+        let tarea = match tarea {
+            TareaDeModelo::Texto => Tarea::Texto,
+            TareaDeModelo::Imagen => Tarea::Imagen,
+            TareaDeModelo::Analisis => Tarea::Analisis,
+        };
+        self.servicio.tiene_ruta(empresa, marca, tarea).await
     }
 }

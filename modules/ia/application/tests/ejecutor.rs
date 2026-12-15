@@ -8,7 +8,7 @@ use comun::{
     CONSUMO_BUENO, Ejecuciones, Mundo, Proveedores, RelojFijo, Turnos, clave_api, conexion, empresa, inicio,
     marca, suscripcion,
 };
-use ia_api::{Consumo, ErrorIa, PedidoImagen, PedidoTexto, ServicioIa, Tarea};
+use ia_api::{ConsultaRutasIa, Consumo, ErrorIa, PedidoImagen, PedidoTexto, ServicioIa, Tarea};
 use ia_application::{EjecutorIa, ErrorProveedor, ResultadoEjecucion};
 use ia_domain::{EstadoConexion, Metodo, MotivoFallo, Orden, TareaIa};
 use std::sync::Arc;
@@ -317,6 +317,58 @@ async fn sin_rutas_o_con_una_tarea_que_no_corresponde_no_hay_ruta() {
         ErrorIa::SinRuta
     );
     assert!(b.proveedores.llamadas.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn tiene_ruta_responde_sin_llamar_a_nadie_con_las_mismas_reglas_que_un_pedido() {
+    // Solo hay ruta de texto: imagen y análisis no tienen.
+    let b = banco(mundo_texto(None), Duration::ZERO);
+    let (e, m) = (empresa(), Some(marca(7)));
+    assert!(b.ejecutor.tiene_ruta(e, None, Tarea::Texto).await.unwrap());
+    assert!(b.ejecutor.tiene_ruta(e, m, Tarea::Texto).await.unwrap());
+    assert!(!b.ejecutor.tiene_ruta(e, None, Tarea::Imagen).await.unwrap());
+    assert!(!b.ejecutor.tiene_ruta(e, m, Tarea::Analisis).await.unwrap());
+    // Sin ninguna ruta, tampoco la de texto.
+    let vacio = banco(Mundo::default(), Duration::ZERO);
+    assert!(!vacio.ejecutor.tiene_ruta(e, None, Tarea::Texto).await.unwrap());
+    // Una conexión solo por vincular (apagada) no cuenta.
+    let apagada = Mundo::default().ruta(
+        TareaIa::Imagen,
+        None,
+        Orden::Principal,
+        "gpt-image-2",
+        conexion(3, Metodo::ClaveApi, EstadoConexion::PorVincular, None),
+    );
+    let b2 = banco(apagada, Duration::ZERO);
+    assert!(!b2.ejecutor.tiene_ruta(e, None, Tarea::Imagen).await.unwrap());
+    // Preguntar no llama a ningún proveedor ni abre ejecuciones.
+    for banco in [&b, &vacio, &b2] {
+        assert!(banco.proveedores.llamadas.lock().unwrap().is_empty());
+        assert!(banco.ejecuciones.cierres.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn tiene_ruta_cuenta_la_conexion_sin_cupo_o_vencida_porque_se_arregla_sola_o_con_una_persona() {
+    let hasta = inicio() + Dur::hours(2);
+    for estado in [EstadoConexion::SinCupo, EstadoConexion::Vencida] {
+        let cupo = (estado == EstadoConexion::SinCupo).then_some(hasta);
+        let mundo = Mundo::default().ruta(
+            TareaIa::Texto,
+            None,
+            Orden::Principal,
+            "gpt-5.5",
+            conexion(1, Metodo::Siwc, estado, cupo),
+        );
+        let b = banco(mundo, Duration::ZERO);
+        assert!(
+            b.ejecutor
+                .tiene_ruta(empresa(), None, Tarea::Texto)
+                .await
+                .unwrap(),
+            "{estado:?}"
+        );
+    }
 }
 
 #[tokio::test]

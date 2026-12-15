@@ -3,7 +3,7 @@
 //! llamando a la API pública del módulo de IA (que elige la ruta, la conexión y registra el consumo); en las pruebas del
 //! arnés, un doble con respuestas guionadas. Los usa el caso de uso `producir`.
 
-use kernel::{EmpresaId, MarcaId};
+use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
 use std::future::Future;
 use time::OffsetDateTime;
 
@@ -146,7 +146,30 @@ pub trait PintarImagen: Send + Sync {
     ) -> impl Future<Output = Result<Vec<u8>, ErrorModelo>> + Send;
 }
 
-/// Los tres juntos: lo que pide el arnés. Lo cumple todo tipo que tenga los tres puertos (el adaptador de IA).
-pub trait Modelos: RedactarTexto + JuzgarImagen + PintarImagen {}
+/// Qué hace el modelo en un paso: las tres tareas de IA que usa el arnés (cada una tiene su ruta).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TareaDeModelo {
+    /// Redactar (la tarea «texto»).
+    Texto,
+    /// Pintar (la tarea «imagen»).
+    Imagen,
+    /// Juzgar una imagen (la tarea «análisis»).
+    Analisis,
+}
 
-impl<T: RedactarTexto + JuzgarImagen + PintarImagen> Modelos for T {}
+/// Preguntar, sin gastar nada, si la empresa tiene con qué hacer una tarea. El arnés lo usa al empezar para no pintar
+/// imágenes que después no se podrán juzgar.
+pub trait ComprobarRutas: Send + Sync {
+    /// `true` si hay una ruta para la tarea (de la marca o de la empresa) cuya conexión se podrá usar; `false` si no hay.
+    fn tiene_ruta(
+        &self,
+        empresa: EmpresaId,
+        marca: Option<MarcaId>,
+        tarea: TareaDeModelo,
+    ) -> impl Future<Output = Result<bool, ErrorAlmacen>> + Send;
+}
+
+/// Los cuatro juntos: lo que pide el arnés. Lo cumple todo tipo que tenga los cuatro puertos (el adaptador de IA).
+pub trait Modelos: RedactarTexto + JuzgarImagen + PintarImagen + ComprobarRutas {}
+
+impl<T: RedactarTexto + JuzgarImagen + PintarImagen + ComprobarRutas> Modelos for T {}

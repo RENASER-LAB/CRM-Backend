@@ -6,7 +6,7 @@ mod doble;
 
 use doble::*;
 use publicaciones_application::ports::outbound::{
-    AspectoFlyer, ClavePrompt, ErrorModelo, ErrorRender, ProblemaRender,
+    AspectoFlyer, ClavePrompt, ErrorModelo, ErrorRender, ProblemaRender, TareaDeModelo,
 };
 use publicaciones_application::use_cases::{ErrorProducir, ProducirPublicacion, Tope};
 use publicaciones_domain::{Estado, Formato, MAX_INSTRUCCION_DEL_JUEZ};
@@ -584,6 +584,54 @@ async fn un_aviso_con_muchos_motivos_se_acota_para_que_el_guardado_no_falle() {
         "{avisos:?}"
     );
     assert!(avisos.iter().all(|a| a.lamina != Some(0)));
+}
+
+#[tokio::test]
+async fn sin_ruta_de_juez_o_de_imagen_falla_al_empezar_sin_gastar_ni_una_llamada() {
+    // Antes se pintaba la primera imagen y recién al juzgarla se descubría que no había juez.
+    for (formato, falta) in [
+        ("carrusel", TareaDeModelo::Analisis),
+        ("carrusel", TareaDeModelo::Imagen),
+        ("carrusel", TareaDeModelo::Texto),
+        ("imagen", TareaDeModelo::Analisis),
+        ("flyer", TareaDeModelo::Imagen),
+    ] {
+        let b = Banco::nuevo();
+        guion_carrusel(&b, 3);
+        b.modelo.sin_ruta_para(falta);
+        let e = producir(&b, formato).await.unwrap_err();
+        assert_eq!(
+            e,
+            ErrorProducir::Modelo(ErrorModelo::SinRuta),
+            "{formato} sin {falta:?}"
+        );
+        assert_eq!(
+            b.modelo.total_de_llamadas(),
+            0,
+            "{formato} sin {falta:?}: no gastó nada"
+        );
+        assert!(b.escritura.publicaciones().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn con_plantillas_de_render_solo_hace_falta_la_ruta_de_texto() {
+    let mut b = Banco::nuevo();
+    b.marcas.marca.as_mut().unwrap().plantilla_render = Some("escuela_renaser".into());
+    b.render = RenderDoble::default().con_laminas(Ok(render_ok(3)));
+    b.modelo
+        .sin_ruta_para(TareaDeModelo::Imagen)
+        .sin_ruta_para(TareaDeModelo::Analisis)
+        .redactar(ClavePrompt::FuenteDeInvestigacion, Ok(&json_fuente(FRAGMENTO)))
+        .redactar(ClavePrompt::CarruselPlantillas, Ok(&json_plantillas(3)));
+    producir(&b, "carrusel").await.unwrap();
+    assert_eq!(b.escritura.publicaciones()[0].estado, Estado::PorAprobar);
+    // Pero sin la de texto no se puede ni con plantillas.
+    let mut b = Banco::nuevo();
+    b.marcas.marca.as_mut().unwrap().plantilla_render = Some("escuela_renaser".into());
+    b.modelo.sin_ruta_para(TareaDeModelo::Texto);
+    let e = producir(&b, "carrusel").await.unwrap_err();
+    assert_eq!(e, ErrorProducir::Modelo(ErrorModelo::SinRuta));
 }
 
 #[tokio::test]

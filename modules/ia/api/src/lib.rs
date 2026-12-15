@@ -146,6 +146,21 @@ pub trait ServicioIa: Send + Sync {
     ) -> impl Future<Output = Result<ImagenGenerada, ErrorIa>> + Send;
 }
 
+/// Preguntar a la IA si una empresa tiene con qué hacer una tarea, sin llamar a ningún proveedor ni gastar nada. Lo usa
+/// quien necesita fallar antes de empezar un trabajo largo (por ejemplo, no generar imágenes si después no habrá juez).
+/// Lo implementa el mismo ejecutor de IA que [`ServicioIa`], con las mismas reglas para elegir la ruta.
+pub trait ConsultaRutasIa: Send + Sync {
+    /// `true` si hay una ruta configurada para `tarea` (la de la `marca` si la tiene y, si no, la de la empresa) cuya
+    /// conexión se podrá usar: activa, o sin cupo o con la sesión vencida (se arregla con el tiempo o con una persona; el
+    /// pedido lo dirá al hacerse). `false` si no hay ruta, o solo hay conexiones por vincular, revocadas o un respaldo apagado.
+    fn tiene_ruta(
+        &self,
+        empresa: EmpresaId,
+        marca: Option<MarcaId>,
+        tarea: Tarea,
+    ) -> impl Future<Output = Result<bool, ErrorAlmacen>> + Send;
+}
+
 /// Id de un trabajo de la cola de IA (`ia_trabajos`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TrabajoId(Uuid);

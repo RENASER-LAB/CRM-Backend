@@ -10,7 +10,8 @@ use crate::ports::outbound::{
 };
 use crate::ports::proveedores::{Destino, ErrorProveedor, ProveedorImagen, ProveedorTexto};
 use ia_api::{
-    Consumo, ErrorIa, ImagenGenerada, PedidoImagen, PedidoTexto, RespuestaTexto, ServicioIa, Tarea,
+    ConsultaRutasIa, Consumo, ErrorIa, ImagenGenerada, PedidoImagen, PedidoTexto, RespuestaTexto, ServicioIa,
+    Tarea,
 };
 use ia_domain::{
     Conexion, Disponibilidad, ESPERA_SIN_CUPO_POR_DEFECTO, EstadoConexion, MotivoFallo, Ruta, TareaIa,
@@ -359,5 +360,37 @@ where
             })
             .await?;
         Ok(ImagenGenerada { png, consumo })
+    }
+}
+
+impl<L, C, E, T, PT, PI, R> ConsultaRutasIa for EjecutorIa<L, C, E, T, PT, PI, R>
+where
+    L: LeerRutas,
+    C: GuardarConexion,
+    E: GuardarEjecucion,
+    T: TurnosDeConexion,
+    PT: ProveedorTexto,
+    PI: ProveedorImagen,
+    R: Reloj,
+{
+    /// Elige la ruta con [`EjecutorIa::elegir`], igual que un pedido real pero sin llamar a nadie: hay ruta si se eligió una
+    /// o si la que hay está sin cupo o con la sesión vencida; no la hay solo con [`ErrorIa::SinRuta`]. Un fallo del almacén
+    /// se devuelve tal cual.
+    async fn tiene_ruta(
+        &self,
+        empresa: EmpresaId,
+        marca: Option<MarcaId>,
+        tarea: Tarea,
+    ) -> Result<bool, ErrorAlmacen> {
+        let tarea = match tarea {
+            Tarea::Texto => TareaIa::Texto,
+            Tarea::Imagen => TareaIa::Imagen,
+            Tarea::Analisis => TareaIa::Analisis,
+        };
+        match self.elegir(empresa, tarea, marca).await {
+            Err(ErrorIa::SinRuta) => Ok(false),
+            Err(ErrorIa::Almacen(e)) => Err(e),
+            Ok(_) | Err(_) => Ok(true),
+        }
     }
 }
