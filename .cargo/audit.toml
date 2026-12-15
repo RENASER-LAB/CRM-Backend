@@ -1,0 +1,4 @@
+# Configuración de cargo audit. Ignorar un aviso exige un ADR con su motivo.
+[advisories]
+# chrono sin mantenimiento (informativo, no vulnerabilidad): lo trae oauth2. Ver docs/architecture/adr/0001.
+ignore = ["RUSTSEC-2026-0543"]
