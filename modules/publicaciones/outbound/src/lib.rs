@@ -8,10 +8,12 @@ mod escritura;
 mod filas;
 mod lectura;
 mod reglas_red;
+mod render;
 
 pub use escritura::EscrituraPublicacionesPg;
 pub use lectura::LecturaPublicacionesPg;
 pub use reglas_red::ReglasRedPg;
+pub use render::{ReintentoRender, RenderHttp};
 
 use sqlx::migrate::Migrator;
 
