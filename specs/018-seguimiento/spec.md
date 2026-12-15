@@ -1,0 +1,163 @@
+# Spec 018 · Fase 4: seguimiento
+
+**Estado:** decidida por el dueño el 2026-12-15 (plan «Fase 3 y 4» aprobado en un artifact,
+https://claude.ai/artifact/PyGdBHwyLzHZYD51z5ttKj). **Rama:** `feature/fase-4-seguimiento`, sobre
+`feature/fase-2-auditoria` y `feature/fase-3-contactos` (la pieza 1, que trae `contactos-api`).
+
+## Qué y por qué
+Quien atiende a las personas interesadas necesita saber a quién escribir primero, qué le toca hoy y en qué etapa va cada
+una. Este módulo reemplaza los datos de prueba de `../crm-prototipo/src/modulos/seguimiento/` (`datos.ts`, `consultas.ts`):
+la **bandeja de leads**, la **ficha** con su embudo, su línea de tiempo y su cadencia, las **tareas de hoy**, los
+**indicadores** y el **kanban** de cada persona. Una *oportunidad* es el interés de un contacto en una marca; el «lead» del
+frontend es esa oportunidad con el nombre del contacto.
+
+## Decisiones del dueño (2026-12-15)
+- **D1:** módulo `seguimiento` de cinco crates (`api`, `domain`, `application`, `inbound`, `outbound`), esquema propio
+  `seguimiento` con su registro de migraciones de SQLx (ARCH-04), seguridad por fila con `FORCE` por `empresa_id`, `crm_app`
+  con mínimo privilegio y CQRS ligero (arquitectura §8).
+- **D2:** las etapas son `nuevo`, `contactado`, `inscrito`, `asistio`, `cliente` y `perdido`. El movimiento es **libre**
+  (también hacia atrás), con historial en `oportunidad_etapas` y su fila de auditoría, en la misma transacción. Lleva
+  versión: si es vieja, 409.
+- **D3:** la cadencia es **fija en código**: día 0 WhatsApp de bienvenida, día 1 llamada, día 3 WhatsApp con testimonio y día
+  7 WhatsApp de último intento. Se crea con la oportunidad y cada fecha es la de ingreso más N días.
+- **D4:** el kanban de cada persona muestra sus oportunidades (`asesor_id` = ella). Quien tiene `seguimiento:ver_todo`
+  (Gerencia, Coordinación de marketing y Administrador) ve las de toda la empresa.
+- **D5:** las marcas que ve cada persona (ABAC) son otra pieza: por ahora no se filtra por la marca de la persona, pero la
+  consulta acepta el filtro de marca.
+- **D6:** permisos nuevos al final de `kernel::Permiso`, después de los de contactos: `seguimiento:ver`,
+  `seguimiento:manejar` y `seguimiento:ver_todo`. Administrador, Gerencia y Coordinación de marketing: los tres. Marketing y
+  Atención al cliente: ver y manejar. La migración 0009 de `usuarios` los da también al Administrador de las empresas que
+  ya existen.
+- **D7:** la primera interacción humana marca `atendido_en`; la del bot no cuenta.
+
+## Forma de los datos (esquema `seguimiento`)
+- **Oportunidad:** `contacto_id`, `marca_id`, `producto_id` (nulo), `lead_id` (nulo), `asesor_id` (la persona; nulo si nadie
+  la tiene), `etapa`, `motivo_perdida` (solo si es `perdido`), `atendido_en` (nulo hasta el primer contacto humano),
+  `version` y fechas. `creado_en` es el **ingreso**.
+- **Historial de etapas:** una fila por cada cambio (la primera, `nuevo`, al crearla), con quién y cuándo. Solo se agregan filas.
+- **Tarea:** `canal` (`whatsapp`, `llamada`, `correo`), `paso_cadencia` (0, 1, 3 o 7; nulo si no es de la cadencia), `texto`,
+  `vence_en`, `responsable_id` y `hecha_en`. Un paso de la cadencia no se repite en una oportunidad.
+- **Interacción:** `tipo` (`llamada`, `nota`, `correo`), `texto`, de quién (`equipo` o `bot`) y a qué oportunidad pertenece.
+- **Lead:** la entrada de la persona (`origen`: `landing`, `formulario_meta`, `clic_whatsapp`, `whatsapp`, `importacion`).
+- **Estado de atención** (se calcula, no se guarda): `sin-atender`, `vencida`, `hoy` o `al-dia`, como en
+  `consultas.ts` del frontend. Reglas en el plan.
+
+## Requisitos
+1. **[018-R1]** El módulo `seguimiento` tiene sus cinco crates, su esquema, su migración y su registro propio
+   (`seguimiento._sqlx_migrations`). Todas sus tablas con `empresa_id` llevan seguridad por fila con `FORCE`; `crm_app` no es
+   dueño y solo tiene `SELECT`, `INSERT` y `UPDATE` donde hace falta; el historial de etapas, las interacciones y la
+   auditoría no se corrigen ni se borran.
+2. **[018-R2]** `seguimiento:ver`, `seguimiento:manejar` y `seguimiento:ver_todo` entran al catálogo (`kernel::Permiso` y
+   `usuarios.permisos`, que una prueba compara) y los roles base nacen con los permisos de D6. La migración 0009 de `usuarios`
+   los da a los roles de las empresas que ya existen, el Administrador incluido.
+3. **[018-R3]** Crear una oportunidad busca o crea el contacto por teléfono con `contactos-api`, la deja en `nuevo`, con su
+   primera fila de historial, su cadencia de cuatro tareas y su fila de auditoría, todo en una transacción. Si algo falla, no
+   queda nada de eso.
+4. **[018-R4]** La cadencia tiene los cuatro pasos de D3 y la fecha de cada tarea es el ingreso más N días (0, 1, 3 y 7).
+5. **[018-R5]** La bandeja (`GET …/leads`) trae el estado calculado de cada oportunidad, la alerta cuando lleva más de 15
+   minutos sin atender, los conteos de las pestañas (`sin_atender`, `hoy`, `vencida`, `todos`) y acepta el filtro por marca.
+   Ordena por estado, luego por espera (la mayor primero) y luego por vencimiento.
+6. **[018-R6]** El kanban (`GET …/kanban`) agrupa por etapa. Cada persona ve solo las suyas; con `seguimiento:ver_todo`, las de
+   toda la empresa. La misma regla vale para la bandeja, la ficha, las tareas de hoy, el resumen y el rendimiento.
+7. **[018-R7]** La ficha (`GET …/oportunidades/{o}`) trae los datos, el embudo, la línea de tiempo (interacciones e historial
+   de etapas, de lo más nuevo a lo más viejo) y la cadencia con el estado de cada paso (`hecho`, `vencido` o `pendiente`).
+8. **[018-R8]** Mover de etapa (`PATCH …/oportunidades/{o}/etapa`) exige `version`; una vieja es 409 `conflicto_version`.
+   Se puede ir a cualquier etapa. `perdido` exige `motivo_perdida`; cualquier otra etapa lo borra. Cada cambio deja su fila
+   de historial y su fila de auditoría en la misma transacción. Pedir la etapa que ya tiene no cambia nada.
+9. **[018-R9]** Cambiar el asesor (`PATCH …/oportunidades/{o}/asesor`) exige `version`, deja su fila de auditoría y pasa las
+   tareas pendientes al nuevo asesor.
+10. **[018-R10]** Marcar una tarea como hecha (`POST …/tareas/{t}/hecha`) pone `hecha_en` una sola vez (repetirlo no cambia la
+    hora) y, si es de la cadencia, suma un intento.
+11. **[018-R11]** Registrar una interacción (`POST …/interacciones`: `llamada`, `nota` o `correo`) la suma a la línea de tiempo.
+    La primera hecha por una persona del equipo marca `atendido_en`; las siguientes no lo cambian; la del bot no lo marca.
+12. **[018-R12]** `GET …/tareas-hoy`, `…/resumen` y `…/rendimiento` devuelven los indicadores del frontend: las tareas que vencen
+    hoy o ya vencieron; sin atender, vencidas, inscritos de la semana, minutos de primera respuesta y porcentaje de
+    contactados; y, por asesor, asignados, contactados, inscritos y vencidas.
+13. **[018-R13]** Sin token, 401. Con token pero sin el permiso, 403. Una empresa, una oportunidad o una tarea que no son de
+    quien pregunta (o que son de otro asesor, sin `ver_todo`), 404. Una empresa suspendida se puede leer pero no admite
+    cambios (409 `empresa_suspendida`). Cada negación queda en las trazas.
+14. **[018-R14]** Una empresa no ve ni escribe lo de otra, tampoco directo en la base: la seguridad por fila lo impide y las
+    claves foráneas rechazan una oportunidad que mezcle empresas.
+15. **[018-R15]** Cada cambio (crear, mover de etapa, cambiar asesor, marcar una tarea, registrar una interacción) deja su fila
+    en `seguimiento.auditoria`, en la misma transacción; si el cambio falla no queda fila y si la fila falla no se guarda el
+    cambio.
+16. **[018-R16]** CQRS ligero: las consultas usan puertos de lectura y SQL directo, y la prueba de arquitectura vigila los
+    archivos de consultas de `seguimiento` como los de los otros módulos.
+17. **[018-R17]** Cada ruta nueva tiene su tope de viajes a PostgreSQL en `apps/api/tests/sentencias.rs`.
+18. **[018-R18]** Las entradas hostiles (texto con comillas, `%`, `_`, caracteres de control, valores larguísimos, ids ajenos) se
+    rechazan o se tratan como texto; nunca llegan al SQL sin parametrizar.
+
+## Escenarios de aceptación
+1. **[018-A1]** Dado un Atención al cliente, cuando crea una oportunidad con teléfono `+51987654321` y marca, entonces responde 201
+   con `Location`, etapa `nuevo`, versión 1, él como asesor, cuatro tareas de cadencia y una fila de historial `nuevo`.
+2. **[018-A2]** Dada una oportunidad creada el día D a las 10:00, entonces sus tareas vencen en D+0, D+1, D+3 y D+7 a las 10:00 con
+   los canales whatsapp, llamada, whatsapp y whatsapp, y no se puede repetir un paso.
+3. **[018-A3]** Dada una oportunidad cuyo contacto ya existe, cuando se crea otra para otra marca, entonces las dos usan el mismo
+   contacto (no se duplica).
+4. **[018-A4]** Dada una oportunidad `nuevo` sin atender de hace 20 minutos y otra de hace 5, entonces la primera está `sin-atender` con
+   alerta y la segunda `sin-atender` sin alerta; con una tarea vencida y atendida, `vencida`; con una tarea hoy más tarde, `hoy`;
+   cerrada (`cliente` o `perdido`), `al-dia`.
+5. **[018-A5]** Dada la bandeja con varias oportunidades, entonces salen ordenadas por estado, espera y vencimiento, los conteos de
+   las pestañas suman lo que hay, y `marca_id` filtra la lista y los conteos.
+6. **[018-A6]** Dado un asesor con dos oportunidades y otro con una, cuando el primero pide el kanban, entonces ve solo las suyas
+   agrupadas en las seis etapas; cuando Gerencia lo pide, ve las tres. Lo mismo con la bandeja, las tareas de hoy y los
+   indicadores.
+7. **[018-A7]** Dada una oportunidad ajena (de otro asesor), cuando un asesor sin `ver_todo` pide su ficha, mueve su etapa, cambia su
+   asesor, marca una tarea suya o le registra una interacción, entonces 404 en todos.
+8. **[018-A8]** Dada la ficha, entonces trae la etapa, el embudo, la cadencia con cuatro pasos y la línea de tiempo con las
+   interacciones y los cambios de etapa, de lo más nuevo a lo más viejo.
+9. **[018-A9]** Dada una oportunidad en versión 1, cuando se mueve a `inscrito` con `version: 1`, entonces queda en la 2 con una fila
+   de historial y una de auditoría; con `version: 1` otra vez, 409 `conflicto_version`; dos movimientos a la vez con la misma
+   versión dejan uno ganador.
+10. **[018-A10]** Dada una oportunidad `inscrito`, cuando se mueve a `nuevo` (hacia atrás), entonces se acepta y queda en el historial.
+11. **[018-A11]** Dado `perdido` sin motivo, entonces 422 con `campo` `motivo_perdida`; con motivo, queda `perdido` con su motivo; al
+    sacarla de `perdido`, el motivo se borra.
+12. **[018-A12]** Dada una etapa desconocida o un motivo larguísimo, entonces 422 y no queda nada.
+13. **[018-A13]** Dado un cambio de asesor con la versión vigente, entonces la oportunidad y sus tareas pendientes pasan al nuevo asesor;
+    un asesor de otra empresa es 422 `asesor_id`.
+14. **[018-A14]** Dada una tarea de la cadencia, cuando se marca hecha, entonces la ficha muestra ese paso `hecho`; marcarla otra vez
+    devuelve 200 y no cambia la hora.
+15. **[018-A15]** Dada una oportunidad sin atender, cuando una persona registra una llamada, entonces `atendido_en` queda con esa hora;
+    con una nota después, no cambia; una interacción del bot no lo marca.
+16. **[018-A16]** Dado un tipo de interacción desconocido o un texto vacío o de más de 2 000 caracteres, entonces 422.
+17. **[018-A17]** Dados el resumen y el rendimiento de un conjunto conocido, entonces los números coinciden con los de `consultas.ts`.
+18. **[018-A18]** Dado un token ausente o inválido, entonces 401 en todas las rutas; un Gerencia sin el permiso `seguimiento:manejar`
+    (quitado por el Administrador) recibe 403 al crear, mover, asignar, marcar o registrar, y 200 al leer.
+19. **[018-A19]** Dada una empresa suspendida, cuando se lee, 200; cuando se crea o se cambia algo, 409 `empresa_suspendida`.
+20. **[018-A20]** Dado un cliente directo de la base como `crm_app`, cuando lee `oportunidades` sin fijar empresa ve cero filas, con la
+    empresa A no ve las de B y no puede escribir una de B con la empresa A fijada; `DELETE` en cualquier tabla y `UPDATE` en el
+    historial, las interacciones y la auditoría dan «permiso denegado» (42501).
+21. **[018-A21]** Dado el catálogo de la base y el enum `kernel::Permiso`, entonces son iguales y cada rol base nace con los permisos de
+    D6; una empresa creada antes de la 0009 queda igual al aplicarla.
+22. **[018-A22]** Dado un cambio, entonces deja su fila en `seguimiento.auditoria` con quién, qué cambió y el `x-request-id`; uno que
+    falla no deja fila, y si la fila falla (disparador de prueba) el cambio no se guarda.
+23. **[018-A23]** Dado el código de consultas de `seguimiento`, cuando nombra una entidad, un puerto de escritura o SQL que escribe, la
+    prueba de arquitectura falla.
+24. **[018-A24]** Dada cada ruta nueva, entonces su número de viajes a PostgreSQL no pasa su tope.
+25. **[018-A25]** Dados textos hostiles (`'; DROP TABLE …`, `%`, `_`, `\u0000`, unicode, 100 000 caracteres), entonces se rechazan o se
+    guardan como texto, sin tocar otras tablas.
+
+## Terminado
+`scripts/verificar.sh` en 0 (aceptación con estos ids, pruebas de seguridad demostradas fallando, `cargo audit` y `cargo deny`) y
+`scripts/e2e.sh` en 0 con la sección «Seguimiento», con revisor de otro modelo y verificador independiente.
+
+## Preguntas para el dueño (no se inventó ninguna regla)
+1. **Duplicados:** ¿puede un contacto tener dos oportunidades abiertas en la misma marca? Hoy sí (el diseño solo hace única la
+   terna empresa, contacto y id). Repetir el `POST` crea otra oportunidad y otra cadencia.
+2. **Asesor:** ¿quién puede cambiar el asesor? Hoy, quien tenga `seguimiento:manejar` y vea la oportunidad. Y una oportunidad sin
+   asesor solo la ve quien tiene `ver_todo`: ¿puede una persona «tomarla»?
+3. **Asesor suspendido:** la base solo comprueba que el asesor sea de la empresa, no que su membresía esté activa.
+4. **Nota como atención:** hoy cualquier interacción de una persona (llamada, nota o correo) marca `atendido_en`. ¿Una nota cuenta?
+5. **Zona horaria de «hoy»:** el diseño da una zona por empresa (`empresas.zona_horaria`), pero `empresas-api` no la expone. Hoy
+   «hoy» es el día de `America/Lima`.
+6. **Nombres:** la bandeja y el kanban traen el nombre del contacto de `contactos-api`, que hoy lee un contacto a la vez (ver el
+   plan, «Contactos»). ¿Se pide a la pieza 1 una lectura por lotes? Los nombres de las personas del equipo y de las marcas
+   viven en otros módulos: la API devuelve sus ids.
+7. **Rendimiento:** solo salen los asesores con al menos una oportunidad; el frontend lista a todo el equipo.
+8. **Cerrar una oportunidad** (`cliente` o `perdido`) no cancela sus tareas pendientes: dejan de salir en «hoy» mientras esté cerrada.
+9. **Bandeja sin cursor:** trae hasta `limite` (100 como máximo) en el orden de urgencia y dice si hay más; no hay páginas.
+10. **Origen y campaña:** el lead guarda el origen; el nombre de la campaña vive en el módulo de campañas, que no existe todavía.
+11. **Producto y marca sin clave foránea:** `productos` y `marcas` no existen en esta base (las marcas están en la rama del agente de
+    publicaciones). `marca_id` y `producto_id` son columnas sin clave foránea hasta que lleguen; la migración que las agrega
+    queda anotada en el plan.
+12. **Bot:** no hay ruta HTTP para que el bot registre una interacción; `seguimiento-api` expone un puerto para que lo use Chats.
