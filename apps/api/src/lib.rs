@@ -55,6 +55,13 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     .await
 }
 
+/// Cuánto se espera, desde que llega la señal de apagado, a que terminen los pedidos en curso, el envío de correo en curso
+/// y la vuelta de roles base en curso, todo a la vez. Un envío puede tardar hasta 30 s (el tiempo máximo de `ConfigSmtp`)
+/// más lo que tarda en registrar su resultado, y una vuelta de roles tiene su propio tope de 30 s; los pedidos tienen 10 s
+/// por defecto. 45 s deja 15 s de margen sobre los dos más largos. Pasado el tope se cierra igual: un correo a medias vence
+/// su arriendo y se reintenta, y los roles se completan en la vuelta siguiente.
+pub const TOPE_APAGADO: Duration = Duration::from_secs(45);
+
 /// Cuántos correos toma el trabajador por vuelta. Se mandan uno tras otro, así que el lote entero tiene que caber en el
 /// arriendo: [`ConfigCola::nueva`] lo exige y `config_correo` falla (y el servicio no arranca) si no cabe.
 const LOTE_DE_CORREOS: u16 = 5;
@@ -209,6 +216,23 @@ mod pruebas {
         };
         assert!(config_correo(&smtp_local()).is_ok());
         assert!(config_correo(&tls).is_ok());
+    }
+
+    #[test]
+    fn el_tope_de_apagado_deja_terminar_la_vuelta_de_roles_en_curso() {
+        assert!(
+            TOPE_APAGADO >= roles_base::TOPE_DE_UNA_VUELTA + Duration::from_secs(10),
+            "{TOPE_APAGADO:?} no alcanza para una vuelta de roles"
+        );
+    }
+
+    #[test]
+    fn el_tope_de_apagado_deja_terminar_el_envio_en_curso() {
+        let tiempo = config_correo(&smtp_local()).unwrap().smtp.tiempo_por_envio();
+        assert!(
+            TOPE_APAGADO >= tiempo + Duration::from_secs(10),
+            "{TOPE_APAGADO:?} no alcanza para {tiempo:?}"
+        );
     }
 
     #[test]

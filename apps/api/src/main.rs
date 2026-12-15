@@ -1,11 +1,11 @@
 //! Arranque del servicio: configuración, trazas, base, migraciones y servidor con apagado ordenado.
 
+use crm_api::TOPE_APAGADO;
 use plataforma::config::Config;
 use plataforma::{bd, http, telemetria};
 use std::future::IntoFuture;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
 use tokio::sync::watch;
 
 #[tokio::main]
@@ -20,16 +20,11 @@ async fn main() -> ExitCode {
     }
 }
 
-/// Cuánto se espera a que terminen los pedidos en curso al apagar. Pasado ese tiempo, se apaga igual.
-const TOPE_APAGADO: Duration = Duration::from_secs(20);
-
-/// Cuánto se espera a que termine la tarea en segundo plano una vez dado el aviso de apagado.
-const TOPE_TAREAS: Duration = Duration::from_secs(5);
-
 /// Lee la configuración (y valida la del correo antes de tocar la base), migra con el usuario dueño si hay
-/// `DATABASE_URL_MIGRACIONES`, conecta la app con [`bd::conectar`], lanza el trabajador de correo y sirve
-/// [`crm_api::aplicacion`] hasta [`http::senal_de_apagado`], con tope [`TOPE_APAGADO`]. Junto al servidor corren el
-/// trabajador de correo y [`crm_api::completar_roles_cada`], que se apagan con el mismo aviso.
+/// `DATABASE_URL_MIGRACIONES`, conecta la app con [`bd::conectar`], lanza el trabajador de correo y la tarea de roles base
+/// ([`crm_api::completar_roles_cada`]) y sirve [`crm_api::aplicacion`] hasta [`http::senal_de_apagado`] o hasta que el
+/// servidor termine por su cuenta. En los dos casos avisa el apagado a las tareas y espera a los pedidos, al trabajador de
+/// correo y a la tarea de roles juntos, con un solo tope: [`TOPE_APAGADO`].
 async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::desde_entorno()?;
     let correo = crm_api::config_correo(&config.smtp)?;
@@ -47,15 +42,15 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(direccion = %config.direccion, modo_correo = ?correo.modo(), "crm-backend escuchando");
 
     let (avisar, aviso) = watch::channel(false);
-    let trabajador = crm_api::trabajador_de_correo(pool.clone(), &correo, aviso.clone())?;
     let avisar = Arc::new(avisar);
-    let desde_la_senal = Arc::clone(&avisar);
+    let trabajador = crm_api::trabajador_de_correo(pool.clone(), &correo, aviso.clone())?;
+    let al_recibir_la_senal = Arc::clone(&avisar);
     tokio::spawn(async move {
         http::senal_de_apagado().await;
-        let _ = desde_la_senal.send(true);
+        let _ = al_recibir_la_senal.send(true);
     });
-    // Una sola tarea en segundo plano: al arrancar y cada cierto tiempo completa, por las API de los módulos, los roles
-    // base que falten (spec 007). Se apaga con el mismo aviso.
+    // Segunda tarea en segundo plano: al arrancar y cada cierto tiempo completa, por las API de los módulos, los roles base
+    // que falten (spec 007). Se apaga con el mismo aviso.
     let roles = crm_api::completar_roles_cada(pool.clone(), config.intervalo_roles_base, aviso.clone());
     let mut para_servidor = aviso.clone();
     let servidor = axum::serve(escucha, app)
@@ -63,33 +58,39 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
             let _ = para_servidor.changed().await;
         })
         .into_future();
+    // Pase lo que pase con el servidor (apagado pedido o error), las demás tareas se enteran: el aviso va siempre antes de
+    // devolver su resultado.
+    let servidor = async move {
+        let resultado = servidor.await;
+        let _ = avisar.send(true);
+        resultado
+    };
+    // El tope corre desde el aviso: pedidos, envío en curso y vuelta de roles se esperan a la vez, no uno después del otro.
     let mut para_tope = aviso;
     let tope = async move {
         let _ = para_tope.changed().await;
         tokio::time::sleep(TOPE_APAGADO).await;
     };
-    let fin = tokio::select! {
-        resultado = servidor => resultado,
+    // Las tres tareas se esperan a la vez. Un fallo de una de las dos tareas en segundo plano (pánico o cancelación) se deja
+    // en las trazas, no se ignora (ARCH-07).
+    let servicio = async {
+        let (servidor, roles, trabajador) = tokio::join!(servidor, roles, trabajador);
+        if let Err(e) = roles {
+            tracing::error!(error = %e, "la tarea de roles base terminó con error o pánico");
+        }
+        if let Err(e) = trabajador {
+            tracing::error!(error = %e, "el trabajador de correo terminó con error o pánico");
+        }
+        servidor
+    };
+    let resultado = tokio::select! {
+        servidor = servicio => servidor,
         () = tope => {
-            tracing::warn!("pasó el tope de apagado: se cierra con pedidos sin terminar");
+            tracing::warn!("pasó el tope de apagado: se cierra con trabajo sin terminar; un correo a medias vence su arriendo y se reintenta");
             Ok(())
         }
     };
-    // Aunque el servidor haya terminado por un error, la tarea de roles se apaga y se espera (con tope) antes de cerrar.
-    let _ = avisar.send(true);
-    match tokio::time::timeout(TOPE_TAREAS, roles).await {
-        Ok(Ok(())) => {}
-        // La tarea terminó con un pánico (o la cancelaron): se deja constancia, no se ignora (ARCH-07).
-        Ok(Err(e)) => tracing::error!(error = %e, "la tarea de roles base terminó con error o pánico"),
-        Err(_) => tracing::warn!("la tarea de roles base no terminó a tiempo"),
-    }
-    if tokio::time::timeout(TOPE_APAGADO, trabajador).await.is_err() {
-        tracing::warn!(
-            "el trabajador de correo no terminó a tiempo: lo que quedó a medias vence su arriendo y se reintenta"
-        );
-    }
-    fin?;
     pool.close().await;
     tracing::info!("crm-backend apagado");
-    Ok(())
+    Ok(resultado?)
 }
