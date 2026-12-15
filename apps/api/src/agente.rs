@@ -210,12 +210,17 @@ fn cliente(tiempo: Duration) -> Result<ClienteHttp, ErrorClienteHttp> {
 fn armar(pool: &PgPool, config: &ConfigAgente) -> Result<ProcesadorDelAgente, ErrorAgente> {
     let a = &config.agente;
     let token = a.puente_token.as_deref().ok_or(ErrorAgente::SinToken)?;
+    let mut sesiones = SesionesChatgpt::nuevo(a.dir_sesiones.clone())?;
+    if let Some(direccion) = &a.texto_url {
+        // Solo pruebas locales y E2E: `config` ya comprobó que la dirección es de esta máquina.
+        sesiones = sesiones.con_direccion(direccion);
+    }
     let ejecutor: Ejecutor = EjecutorIa::nuevo(
         LecturaIaPg::nuevo(pool.clone()),
         EscrituraConexionesPg::nuevo(pool.clone()),
         EscrituraEjecucionesPg::nuevo(pool.clone()),
         TurnosEnMemoria::default(),
-        RigTexto::nuevo(SesionesChatgpt::nuevo(a.dir_sesiones.clone())?, a.tiempo_texto),
+        RigTexto::nuevo(sesiones, a.tiempo_texto),
         PuenteImagen::nuevo(cliente(a.puente_tiempo)?, &a.puente_url, token)?,
         RelojDelSistema,
     );

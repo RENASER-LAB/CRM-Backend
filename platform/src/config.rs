@@ -88,6 +88,9 @@ pub struct Agente {
     pub dir_sesiones: PathBuf,
     /// Tiempo máximo de cada llamada de texto o juicio a la IA.
     pub tiempo_texto: Duration,
+    /// Dirección que reemplaza a `chatgpt.com` en las llamadas de texto (`CRM_TEXTO_CHATGPT_URL`). Solo para pruebas locales
+    /// y el E2E: debe ser `http` en esta máquina. Sin ella (lo normal) el texto va al backend de ChatGPT que usa Rig.
+    pub texto_url: Option<String>,
     /// Topes de un trabajo: llamadas a la IA, imágenes y tiempo total. Pasos y tiempo, al menos 1.
     pub max_pasos: u16,
     pub max_imagenes: u16,
@@ -151,13 +154,17 @@ const LAMINAS_MAX_POR_DEFECTO: u8 = 10;
 const INTERVALO_AGENTE_MS_POR_DEFECTO: u64 = 5_000;
 const TRABAJOS_POR_VUELTA_POR_DEFECTO: u16 = 3;
 const ESPERA_SIN_CUPO_S_POR_DEFECTO: u64 = 3600;
+/// Los únicos comienzos que acepta `CRM_TEXTO_CHATGPT_URL`: texto sin TLS, solo hacia esta máquina. Así la variable no
+/// puede mandar el token de la sesión de ChatGPT a un servidor ajeno.
+const TEXTO_URL_SOLO_ESTA_MAQUINA: [&str; 3] = ["http://127.0.0.1", "http://localhost", "http://[::1]"];
 
 impl Config {
     /// Lee la configuración con [`Self::leer`]: `DATABASE_URL`, las cuatro `KEYCLOAK_*` y `CRM_SMTP_MODO`, `CRM_SMTP_HOST`
     /// y `CRM_SMTP_REMITENTE` son obligatorias; `DATABASE_URL_MIGRACIONES`, `CRM_SMTP_PUERTO`, `CRM_SMTP_USUARIO` y
     /// `CRM_SMTP_CLAVE` son opcionales; `CRM_DIRECCION`, `CRM_MAX_CONEXIONES`, `CRM_TIEMPO_PEDIDO_MS` y
     /// `CRM_ROLES_BASE_INTERVALO_MS` (60 000 por defecto, al menos 1) tienen valor por defecto. El agente de publicaciones se
-    /// configura con las `CRM_AGENTE_*`, `CRM_PUENTE_CHATGPT_*`, `CRM_RENDER_*`, `CRM_ARCHIVOS_*` y `CRM_SESIONES_CHATGPT_DIR`
+    /// configura con las `CRM_AGENTE_*`, `CRM_PUENTE_CHATGPT_*`, `CRM_RENDER_*`, `CRM_ARCHIVOS_*`, `CRM_SESIONES_CHATGPT_DIR` y,
+    /// solo en pruebas locales, `CRM_TEXTO_CHATGPT_URL`
     /// (ver [`Agente`] y [`Self::leer_agente`]); todas tienen valor por defecto salvo el token del puente, obligatorio solo
     /// con el agente encendido.
     pub fn desde_entorno() -> Result<Self, ErrorConfig> {
@@ -261,6 +268,18 @@ impl Config {
                 format!("{laminas_max} es menor que el mínimo {laminas_min}"),
             ));
         }
+        let texto_url = var("CRM_TEXTO_CHATGPT_URL").filter(|u| !u.trim().is_empty());
+        if let Some(url) = &texto_url
+            && !TEXTO_URL_SOLO_ESTA_MAQUINA.iter().any(|ok| {
+                url.strip_prefix(ok)
+                    .is_some_and(|resto| resto.is_empty() || resto.starts_with([':', '/']))
+            })
+        {
+            return Err(ErrorConfig::Invalida(
+                "CRM_TEXTO_CHATGPT_URL",
+                "debe ser http en esta máquina (127.0.0.1, localhost o [::1])".into(),
+            ));
+        }
         Ok(Agente {
             encendido,
             puente_url: numero_o(var, "CRM_PUENTE_CHATGPT_URL", PUENTE_URL_POR_DEFECTO.to_owned())?,
@@ -276,6 +295,7 @@ impl Config {
                 PathBuf::from(DIR_SESIONES_POR_DEFECTO),
             )?,
             tiempo_texto: segundos("CRM_AGENTE_TIEMPO_TEXTO_S", TIEMPO_TEXTO_S_POR_DEFECTO)?,
+            texto_url,
             max_pasos,
             max_imagenes: numero_o(var, "CRM_AGENTE_MAX_IMAGENES", MAX_IMAGENES_POR_DEFECTO)?,
             tiempo_trabajo: segundos("CRM_AGENTE_TIEMPO_TRABAJO_S", TIEMPO_TRABAJO_S_POR_DEFECTO)?,
@@ -429,6 +449,35 @@ mod pruebas {
         assert_eq!(a.trabajos_por_vuelta, 3);
         assert_eq!(a.max_bytes_archivo, 20 * 1024 * 1024);
         assert!(a.dir_archivos.is_relative() && a.dir_sesiones.is_relative());
+    }
+
+    #[test]
+    fn la_direccion_del_texto_solo_acepta_http_en_esta_maquina() {
+        assert_eq!(Config::leer(con(&[])).unwrap().agente.texto_url, None);
+        for ok in [
+            "http://127.0.0.1:4000",
+            "http://localhost",
+            "http://[::1]:9/x",
+            "http://127.0.0.1",
+        ] {
+            let a = Config::leer(con(&[("CRM_TEXTO_CHATGPT_URL", ok)]))
+                .unwrap()
+                .agente;
+            assert_eq!(a.texto_url.as_deref(), Some(ok));
+        }
+        for mala in [
+            "https://127.0.0.1",
+            "http://chatgpt.com",
+            "http://127.0.0.1.ejemplo.pe",
+            "http://localhost.ejemplo.pe:80",
+            "127.0.0.1:4000",
+        ] {
+            let r = Config::leer(con(&[("CRM_TEXTO_CHATGPT_URL", mala)]));
+            assert!(
+                matches!(r, Err(ErrorConfig::Invalida("CRM_TEXTO_CHATGPT_URL", _))),
+                "{mala}"
+            );
+        }
     }
 
     #[test]
