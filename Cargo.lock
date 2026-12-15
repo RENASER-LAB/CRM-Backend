@@ -1086,6 +1086,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "notificaciones-api"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "notificaciones-domain"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
 name = "nu-ansi-term"
 version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

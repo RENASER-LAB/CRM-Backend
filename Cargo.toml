@@ -17,6 +17,8 @@ members = [
     "modules/identidad/application",
     "modules/identidad/inbound",
     "modules/identidad/outbound",
+    "modules/notificaciones/api",
+    "modules/notificaciones/domain",
     "apps/api",
     "architecture-tests",
 ]
