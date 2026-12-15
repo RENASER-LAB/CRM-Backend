@@ -10,6 +10,7 @@ use kernel::{ErrorAlmacen, Membresia, UsuarioId};
 use plataforma::bd::error_almacen;
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
+use std::sync::Arc;
 use usuarios_api::ConsultaPersonas;
 use uuid::Uuid;
 
@@ -71,7 +72,8 @@ impl Identidades for RepoIdentidadesPg {
 }
 
 /// [`PersonasDelCrm`] sobre la API pública de usuarios ([`ConsultaPersonas`]): identidad no lee sus tablas (ARCH-04).
-pub struct PersonasPorApi<C>(pub C);
+/// `apps/api` le pasa el servicio de usuarios.
+pub struct PersonasPorApi<C>(pub Arc<C>);
 
 impl<C: ConsultaPersonas> PersonasDelCrm for PersonasPorApi<C> {
     async fn por_correo(&self, correo: &str) -> Result<Option<UsuarioId>, ErrorAlmacen> {

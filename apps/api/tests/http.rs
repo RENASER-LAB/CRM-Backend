@@ -1,9 +1,12 @@
 //! Pruebas de integración: pedidos HTTP reales a la aplicación completa contra PostgreSQL 18 de prueba
-//! (`scripts/bd-prueba.sh`). Recorren los requisitos de specs/001-empresas-usuarios.
+//! (`scripts/bd-prueba.sh`) y un Keycloak de mentira (`comun`). Recorren los requisitos de specs/001-empresas-usuarios
+//! y specs/003-login-keycloak.
 //!
 //! Necesitan `TEST_DATABASE_URL` (crm_app) y `TEST_DATABASE_URL_MIGRACIONES` (dueño de las tablas). Sin ella se saltan, salvo con `EXIGIR_BD=1` (lo pone `scripts/verificar.sh`), que
 //! las hace fallar: así no pasan en silencio sin haber corrido.
 #![allow(clippy::unwrap_used)]
+
+mod comun;
 
 use axum::Router;
 use axum::body::Body;
@@ -13,8 +16,14 @@ use std::time::Duration;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-/// La aplicación conectada a la base de prueba, ya migrada; `None` si no hay base y no se exige.
+/// La aplicación conectada a la base de prueba, ya migrada, con un Keycloak de mentira que responde.
 async fn app() -> Option<(Router, sqlx::PgPool)> {
+    let keycloak = comun::keycloak().await;
+    app_con(keycloak).await
+}
+
+/// La aplicación con la configuración de Keycloak dada; `None` si no hay base y no se exige.
+async fn app_con(keycloak: plataforma::config::Keycloak) -> Option<(Router, sqlx::PgPool)> {
     let (Ok(url), Ok(url_dueno)) = (
         std::env::var("TEST_DATABASE_URL"),
         std::env::var("TEST_DATABASE_URL_MIGRACIONES"),
@@ -31,17 +40,33 @@ async fn app() -> Option<(Router, sqlx::PgPool)> {
     crm_api::migrar(&dueno).await.unwrap();
     dueno.close().await;
     let pool = plataforma::bd::conectar(&url, 5).await.unwrap();
-    Some((crm_api::aplicacion(pool.clone(), Duration::from_secs(10)), pool))
+    let app = crm_api::aplicacion(pool.clone(), Duration::from_secs(10), keycloak).unwrap();
+    Some((app, pool))
 }
 
-/// Un pedido y su respuesta: estado, cuerpo JSON (o `null`) y el `x-request-id`.
+/// Un pedido como admin-plataforma (que puede todo, FR-011) y su respuesta: estado, cuerpo JSON (o `null`) y el
+/// `x-request-id`. Para pedir como otra persona, [`pedir_como`].
 async fn pedir(
     app: &Router,
     metodo: Method,
     ruta: &str,
     cuerpo: Option<Value>,
 ) -> (StatusCode, Value, Option<String>) {
+    pedir_como(app, Some(comun::ADMIN), metodo, ruta, cuerpo).await
+}
+
+/// Un pedido con el token dado (o sin token) a la aplicación completa.
+async fn pedir_como(
+    app: &Router,
+    token: Option<&str>,
+    metodo: Method,
+    ruta: &str,
+    cuerpo: Option<Value>,
+) -> (StatusCode, Value, Option<String>) {
     let mut req = Request::builder().method(metodo).uri(ruta);
+    if let Some(t) = token {
+        req = req.header("authorization", format!("Bearer {t}"));
+    }
     let body = match cuerpo {
         Some(v) => {
             req = req.header("content-type", "application/json");
@@ -627,5 +652,210 @@ async fn una_empresa_no_ve_el_nombre_que_otra_le_puso_a_una_persona() {
         nombres,
         vec!["R. Q."],
         "el listado de A también usa el nombre de A"
+    );
+}
+
+// ---------- Spec 003: login con Keycloak y permisos ----------
+
+/// Un correo que no choca con otras pruebas que corren en paralelo.
+fn correo(nombre: &str) -> String {
+    format!(
+        "{nombre}.{}@renaser.pe",
+        &Uuid::new_v4().simple().to_string()[..8]
+    )
+}
+
+/// Agrega a la persona a la empresa con ese rol, como admin-plataforma; devuelve su id.
+async fn agregar(app: &Router, empresa: &str, correo: &str, nombre_rol: &str) -> String {
+    let cuerpo =
+        json!({"correo": correo, "nombre": "Persona", "rol_id": rol(app, empresa, nombre_rol).await});
+    let (s, m, _) = pedir(
+        app,
+        Method::POST,
+        &format!("/v1/empresas/{empresa}/usuarios"),
+        Some(cuerpo),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    m["usuario_id"].as_str().unwrap().into()
+}
+
+#[tokio::test]
+async fn login_sin_sesion_valida_es_401_y_salud_no_pide_token() {
+    let Some((app, _)) = app().await else { return };
+    // FR-001 y FR-003: sin token, con otro esquema o con token vencido, 401.
+    for token in [None, Some("vencido")] {
+        let (s, e, _) = pedir_como(&app, token, Method::GET, "/v1/empresas", None).await;
+        assert_eq!(
+            (s, e["error"]["codigo"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("no_autenticado"))
+        );
+    }
+    let (s, _, _) = pedir_como(
+        &app,
+        None,
+        Method::POST,
+        "/v1/empresas",
+        Some(json!({"nombre": "X"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    for ruta in ["/salud", "/listo"] {
+        assert_eq!(
+            pedir_como(&app, None, Method::GET, ruta, None).await.0,
+            StatusCode::NO_CONTENT
+        );
+    }
+}
+
+#[tokio::test]
+async fn login_con_keycloak_caido_es_503_y_nunca_deja_pasar() {
+    let Some((caido, _)) = app_con(comun::keycloak_caido().await).await else {
+        return;
+    };
+    // FR-008 y SC-004.
+    let (s, e, _) = pedir(&caido, Method::GET, "/v1/empresas", None).await;
+    assert_eq!(
+        (s, e["error"]["codigo"].as_str()),
+        (StatusCode::SERVICE_UNAVAILABLE, Some("no_disponible"))
+    );
+    assert_eq!(
+        pedir_como(&caido, None, Method::GET, "/salud", None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    // Keycloak responde 500: igual 503.
+    let Some((sano, _)) = app().await else { return };
+    assert_eq!(
+        pedir_como(&sano, Some("roto"), Method::GET, "/v1/empresas", None)
+            .await
+            .0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+}
+
+#[tokio::test]
+async fn login_el_administrador_maneja_personas_y_los_demas_solo_ven() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let (rosa, juan) = (correo("rosa"), correo("juan"));
+    agregar(&app, &a, &rosa, "Administrador").await;
+    agregar(&app, &a, &juan, "Gerencia").await;
+    let (t_rosa, t_juan) = (format!("persona:{rosa}"), format!("persona:{juan}"));
+    let ruta = format!("/v1/empresas/{a}/usuarios");
+
+    // FR-007: la primera vez se enlaza por correo; FR-006: ve su empresa, sus roles y sus personas.
+    for r in [
+        format!("/v1/empresas/{a}"),
+        format!("/v1/empresas/{a}/roles"),
+        ruta.clone(),
+    ] {
+        assert_eq!(
+            pedir_como(&app, Some(&t_juan), Method::GET, &r, None).await.0,
+            StatusCode::OK,
+            "{r}"
+        );
+    }
+    // FR-005: solo el Administrador agrega personas; Gerencia recibe 403.
+    let nueva = json!({"correo": correo("ana"), "nombre": "Ana", "rol_id": rol(&app, &a, "Marketing").await});
+    let (s, _, _) = pedir_como(&app, Some(&t_juan), Method::POST, &ruta, Some(nueva.clone())).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _, _) = pedir_como(&app, Some(&t_rosa), Method::POST, &ruta, Some(nueva)).await;
+    assert_eq!(s, StatusCode::CREATED);
+    // FR-004 y FR-013: crear, listar todas y editar empresas es solo de admin-plataforma.
+    let (s, _, _) = pedir_como(&app, Some(&t_rosa), Method::GET, "/v1/empresas", None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let alta = json!({"nombre": "Otra", "slug": slug()});
+    let (s, _, _) = pedir_como(&app, Some(&t_rosa), Method::POST, "/v1/empresas", Some(alta)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _, _) = pedir_como(
+        &app,
+        Some(&t_rosa),
+        Method::POST,
+        &format!("/v1/empresas/{a}/suspender"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn login_una_empresa_ajena_es_404_y_sin_correo_verificado_no_se_entra() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let b = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let rosa = correo("rosa");
+    agregar(&app, &a, &rosa, "Administrador").await;
+    // SC-003: la empresa ajena no existe para ella, ni para ver ni para cambiar.
+    let t = format!("persona:{rosa}");
+    for r in [format!("/v1/empresas/{b}"), format!("/v1/empresas/{b}/usuarios")] {
+        assert_eq!(
+            pedir_como(&app, Some(&t), Method::GET, &r, None).await.0,
+            StatusCode::NOT_FOUND,
+            "{r}"
+        );
+    }
+    // FR-010: con el correo sin verificar no se enlaza: su propia empresa también es 404.
+    let otra = correo("otra");
+    agregar(&app, &a, &otra, "Administrador").await;
+    let t_otra = format!("sinverificar:{otra}");
+    assert_eq!(
+        pedir_como(
+            &app,
+            Some(&t_otra),
+            Method::GET,
+            &format!("/v1/empresas/{a}"),
+            None
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn login_empresa_o_membresia_suspendida_no_ve_nada_pero_admin_plataforma_si() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let (rosa, juan) = (correo("rosa"), correo("juan"));
+    agregar(&app, &a, &rosa, "Administrador").await;
+    let id_juan = agregar(&app, &a, &juan, "Gerencia").await;
+    let ver = format!("/v1/empresas/{a}");
+    let (t_rosa, t_juan) = (format!("persona:{rosa}"), format!("persona:{juan}"));
+    assert_eq!(
+        pedir_como(&app, Some(&t_juan), Method::GET, &ver, None).await.0,
+        StatusCode::OK
+    );
+    // Membresía suspendida: deja de ver su empresa en el siguiente pedido.
+    let (s, _, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{a}/usuarios/{id_juan}/suspender"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        pedir_como(&app, Some(&t_juan), Method::GET, &ver, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    // FR-012: empresa suspendida, su gente no ve nada; admin-plataforma sí, y la puede reactivar.
+    assert_eq!(
+        pedir(&app, Method::POST, &format!("{ver}/suspender"), None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        pedir_como(&app, Some(&t_rosa), Method::GET, &ver, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(pedir(&app, Method::GET, &ver, None).await.0, StatusCode::OK);
+    assert_eq!(
+        pedir(&app, Method::POST, &format!("{ver}/activar"), None).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        pedir_como(&app, Some(&t_rosa), Method::GET, &ver, None).await.0,
+        StatusCode::OK
     );
 }
