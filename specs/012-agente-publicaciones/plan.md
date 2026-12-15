@@ -117,3 +117,35 @@ puente y las sesiones nunca van en la base: `conexiones_ia.secreto_ref` apunta a
 | 10 sin secretos | adaptadores, trazas | prueba que busca el token en registros y base |
 E2E (`scripts/e2e.sh`): pedido real a la API con puente y `render` falsos; luego, solo si el dueño lo autoriza, un
 carrusel con una cuenta de prueba.
+
+## 5. Ajustes al empezar (2026-12-15, agente principal)
+- **Dónde va Rig:** ARCH-01 prohíbe Rig en `application` (`architecture-tests` ya lo rechaza: `rig-core`, `rig-agent`,
+  `reqwest` y `oauth2` están en la lista de infraestructura). Por eso `rig-agent` vive en `ia-outbound` como adaptador,
+  y **el arnés** (pasos por formato, topes, reintento de QA, cupo) vive en `publicaciones-application::producir`, que
+  solo conoce puertos. Modelo + arnés, con la frontera que pide la arquitectura.
+- **Investigar no es una herramienta con vuelta al modelo entre módulos:** como en n8n (WF-05), la búsqueda por texto es
+  determinista, el modelo elige el fragmento y el código comprueba la cita literal.
+- **`membresia_marcas` queda fuera de T1:** referencia `usuarios.membresias`, que migra después de `empresas`. Va en una
+  spec siguiente (ABAC por marca), coordinada con la sesión «crm backend».
+- **Huella de `archivos`:** SHA-256 con la función `sha256(bytea)` de PostgreSQL, sin crate nuevo.
+
+## 6. Contrato entre `ia` y `publicaciones` (lo usan T4, T5, T6 y T8)
+`ia-api` (solo tipos simples; sin tokio, sqlx, axum ni Rig):
+- `Tarea`: `Texto | Imagen | Analisis` (los valores de `ia_rutas.tarea` que usa el agente).
+- `ServicioIa` (trait, `async fn` con `+ Send` como los puertos existentes):
+  - `texto(empresa, PedidoTexto { marca, tarea, instrucciones, entrada, esquema_json: Option<String>, imagenes: Vec<ImagenEntrada> }) -> Result<RespuestaTexto { texto, consumo }, ErrorIa>`.
+    `tarea = Analisis` es el juez con visión (otra ruta que la de redactar).
+  - `imagen(empresa, PedidoImagen { marca, prompt, referencias: Vec<ImagenEntrada>, ancho, alto }) -> Result<ImagenGenerada { png: Vec<u8>, consumo }, ErrorIa>`.
+- `ColaIa` (trait) sobre `ia_trabajos`, que es el registro del pedido de publicación (tiene `publicacion_id`, `entrada`,
+  `estado`, `intentos` y `siguiente_intento_en`): `encolar` idempotente, `tomar_siguiente` (con arriendo, patrón del
+  trabajador de notificaciones), `terminar`, `fallar(motivo)` y `esperar_cupo(hasta)`.
+- `ErrorIa`: `SinCupo { vuelve_en }`, `SesionVencida`, `SinRuta`, `Tiempo`, `Proveedor`, `SalidaInvalida`, `NoDisponible`.
+- `Consumo`: tokens de entrada y salida y `costo_usd: Option` (vacío con la suscripción).
+- `ia-application` implementa los dos traits: elige la ruta (`ia_rutas`, marca primero y luego empresa; orden 1 y luego
+  el respaldo **solo si está activo**), toma el turno de la conexión (un `en_curso` por conexión) y registra
+  `ia_ejecuciones` e `ia_llamadas`. Sus puertos de salida (`ProveedorTexto`, `ProveedorImagen`) los implementa
+  `ia-outbound`: Rig `providers::chatgpt` con `rig-agent` para texto y visión, y el puente `chatgpt` con
+  `plataforma::cliente_http` para imagen.
+- `publicaciones-application` define sus propios puertos (`Redactor`, `Pintor`, `Juez`, `Cola`, `Biblioteca`,
+  `Render`, `Archivos`) y `publicaciones-outbound` los implementa llamando a `ia-api`, `archivos-api`, `empresas-api` y
+  a `render`. El trabajador vive en `publicaciones-inbound` y llama al caso `procesar_siguiente`.
