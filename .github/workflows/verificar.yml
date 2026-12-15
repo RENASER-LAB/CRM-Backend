@@ -11,14 +11,20 @@ on:
 permissions:
   contents: read
 
+# Un push nuevo a un PR cancela la corrida vieja; en main nunca se cancela.
 concurrency:
   group: verificar-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verificar:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      AUDIT_VERSION: 0.23.0
+      DENY_VERSION: 0.22.3
+      # El núcleo del arnés no está en el CI: verificar.sh solo revisa el perfil (ver su encabezado).
+      ARNES_OMITIR: "1"
     steps:
       - name: Traer el código
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,13 +44,15 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-
+          key: cargo-${{ runner.os }}-audit${{ env.AUDIT_VERSION }}-deny${{ env.DENY_VERSION }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-audit${{ env.AUDIT_VERSION }}-deny${{ env.DENY_VERSION }}-
 
-      - name: Instalar cargo-audit y cargo-deny (versiones fijas)
+      - name: Instalar cargo-audit y cargo-deny (versiones fijas, comprobadas)
         run: |
-          command -v cargo-audit || cargo install --locked cargo-audit@0.23.0
-          command -v cargo-deny || cargo install --locked cargo-deny@0.22.3
+          cargo audit --version 2>/dev/null | grep -qx "cargo-audit-audit $AUDIT_VERSION" || cargo install --locked --force "cargo-audit@$AUDIT_VERSION"
+          cargo deny --version 2>/dev/null | grep -qx "cargo-deny $DENY_VERSION" || cargo install --locked --force "cargo-deny@$DENY_VERSION"
+          cargo audit --version | grep -qx "cargo-audit-audit $AUDIT_VERSION"
+          cargo deny --version | grep -qx "cargo-deny $DENY_VERSION"
 
       - name: Verificación completa (con PostgreSQL 18 en Docker)
         run: scripts/verificar.sh
