@@ -9,7 +9,8 @@
 #       «${CRM_...}» del realm: CRM_GOOGLE_ACTIVADO, CRM_GOOGLE_CLIENT_ID, CRM_SMTP_HOST...).
 #   scripts/keycloak-prueba.sh borrar <nombre>     borra Keycloak, Mailpit y la red
 #
-# Nunca apunta a producción: el realm vive y muere con el contenedor.
+# Nunca apunta a producción: el realm vive y muere con el contenedor. El cliente «crm-pruebas» del realm (password grant con
+# usuario, clave y OTP) existe SOLO para el E2E y el desarrollo local: no se despliega nunca, junto con las cuentas de prueba.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ACCION=${1:-}; NOMBRE=${2:-}
@@ -26,7 +27,7 @@ case $ACCION in
     # SMTP sin TLS y sin clave solo aquí: el realm, por defecto, exige TLS (ver spec 011).
     docker run -d --rm --name "$NOMBRE" --network "$RED" --memory 1g -p 127.0.0.1::8080 \
       -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=solo-desarrollo \
-      -e "CRM_SMTP_HOST=$CORREO" -e CRM_SMTP_PUERTO=1025 -e CRM_SMTP_SSL=false -e CRM_SMTP_AUTH=false \
+      -e "CRM_SMTP_HOST=$CORREO" -e CRM_SMTP_PUERTO=1025 -e CRM_SMTP_SSL=false -e CRM_SMTP_STARTTLS=false -e CRM_SMTP_AUTH=false \
       "${EXTRAS[@]}" \
       -v "$PWD/deploy/local/keycloak:/opt/keycloak/data/import:ro" \
       -v "$PWD/deploy/local/keycloak/themes/crm:/opt/keycloak/themes/crm:ro" \

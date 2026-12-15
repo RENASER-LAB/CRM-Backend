@@ -165,6 +165,23 @@ def pedir_otp(n):
         elegir_metodo(n, "Aplicación de autenticador")
 
 
+def abrir_recuperacion(destino):
+    """Pide «¿Olvidaste tu contraseña?» para `destino`, lee el correo en Mailpit y abre su enlace: devuelve (navegador, correo)."""
+    n = Navegador(); n.pedir(url_de_ingreso())
+    n.pedir(urllib.parse.urljoin(n.url, html.unescape(re.search(r'href="([^"]*reset-credentials[^"]*)"', n.pagina).group(1))))
+    n.enviar("kc-reset-password-form", username=destino)
+    mensaje = correo_para(destino)
+    n.pedir(enlace_de_correo(mensaje))
+    return n, mensaje
+
+
+def tokens_otp(correo_cuenta):
+    """Etiquetas de los OTP que la cuenta tiene guardados, según la API de administración."""
+    _, usuarios = admin("GET", "/users?exact=true&username=" + urllib.parse.quote(correo_cuenta))
+    _, credenciales = admin("GET", f"/users/{usuarios[0]['id']}/credentials")
+    return [c["userLabel"] for c in credenciales if c["type"] == "otp"]
+
+
 def secreto_de(n):
     """Clave base32 de la página de configurar OTP. Sin JavaScript hay que abrir «¿No consigues escanear?» (modo manual)."""
     manual = re.search(r'<a href="([^"]+)" id="mode-manual"', n.pagina)
@@ -173,6 +190,7 @@ def secreto_de(n):
 
 
 def enlace_de_correo(mensaje):
+    """Primer enlace del texto de un correo de Mailpit (el de «restablecer contraseña» de Keycloak)."""
     return html.unescape(re.search(r"https?://\S+", mensaje["Text"]).group(0))
 
 
@@ -245,14 +263,62 @@ nueva = "Nueva-" + secrets.token_hex(4)
 comprobar("luego pide la contraseña nueva", n.formulario("kc-passwd-update-form") is not None)
 n.enviar("kc-passwd-update-form", **{"password-new": nueva, "password-confirm": nueva})
 comprobar("con la contraseña nueva entra", n.entregó_código(), n.url[:100])
-n = ingresar_con_clave(correo, nueva); pedir_otp(n)
-n.enviar("kc-otp-login-form", otp=totp(secreto, +2))
-comprobar("el OTP viejo ya no sirve (el reinicio quitó todos los anteriores)", not n.entregó_código())
+comprobar("el reinicio dejó UN solo OTP y es el nuevo (se lee por la API de administración)", tokens_otp(correo) == ["E2E nuevo"], str(tokens_otp(correo)))
 n = ingresar_con_clave(correo, nueva); pedir_otp(n)
 n.enviar("kc-otp-login-form", otp=totp(secreto2, +1))
 comprobar("el OTP nuevo sí", n.entregó_código(), n.url[:100])
 n = ingresar_con_clave(correo, CLAVE)
 comprobar("la contraseña vieja ya no sirve", n.formulario("kc-otp-login-form") is None and not n.entregó_código())
+
+# Una cuenta con contraseña y SIN OTP (recién creada por la empresa, o creada por Google y con contraseña puesta después) no
+# puede saltarse el segundo factor por el correo: el flujo exige configurar el OTP antes de entregar el código.
+sin_otp = f"sinotp-{secrets.token_hex(3)}@renaser.pe"
+admin("POST", "/users", {"username": sin_otp, "email": sin_otp, "emailVerified": True, "enabled": True, "firstName": "Sin", "lastName": "Otp",
+                         "credentials": [{"type": "password", "value": CLAVE, "temporary": False}]})
+n, _ = abrir_recuperacion(sin_otp)
+comprobar("una cuenta SIN OTP que recupera su contraseña por correo debe configurar el OTP (no entra solo con el correo)",
+          n.formulario("kc-totp-settings-form") is not None and not n.entregó_código(), n.url[:100])
+secreto3 = secreto_de(n)
+n.enviar("kc-totp-settings-form", totp=totp(secreto3), userLabel="E2E sin OTP")
+if n.formulario("kc-recovery-codes-settings-form") is not None:
+    n.enviar("kc-recovery-codes-settings-form")
+comprobar("y la contraseña nueva; solo entonces recibe el código de autorización", n.formulario("kc-passwd-update-form") is not None and not n.entregó_código())
+n.enviar("kc-passwd-update-form", **{"password-new": nueva, "password-confirm": nueva})
+if n.formulario("kc-recovery-codes-settings-form") is not None:  # «agregar códigos de respaldo» pide los códigos al final
+    n.enviar("kc-recovery-codes-settings-form")
+comprobar("al terminar entra", n.entregó_código(), n.url[:100])
+comprobar("y la cuenta quedó con un OTP", tokens_otp(sin_otp) == ["E2E sin OTP"])
+
+print("Password grant solo local y fuerza bruta (spec 011-R5)")
+
+
+def pedir_token(cliente, usuario, clave, otp=None, realm=REALM):
+    """Password grant: devuelve el JSON de respuesta (con access_token o con error); si Keycloak niega con una página HTML
+    (cuenta sin OTP: «Acceso denegado», 401), devuelve {"error": "acceso_denegado"}."""
+    datos = {"grant_type": "password", "client_id": cliente, "username": usuario, "password": clave}
+    if otp:
+        datos["totp"] = otp
+    try:
+        return json.load(urllib.request.urlopen(urllib.request.Request(realm + "/protocol/openid-connect/token", urllib.parse.urlencode(datos).encode())))
+    except urllib.error.HTTPError as e:
+        cuerpo = e.read()
+        try:
+            return json.loads(cuerpo)
+        except ValueError:
+            return {"error": "acceso_denegado" if e.code == 401 else f"http_{e.code}"}
+
+
+sin_otp2 = f"sinotp2-{secrets.token_hex(3)}@renaser.pe"
+admin("POST", "/users", {"username": sin_otp2, "email": sin_otp2, "emailVerified": True, "enabled": True, "firstName": "Sin", "lastName": "Otp",
+                         "credentials": [{"type": "password", "value": CLAVE, "temporary": False}]})
+comprobar("el password grant NO da token a una cuenta sin OTP aunque la contraseña sea buena (acceso denegado, 401)", pedir_token("crm-pruebas", sin_otp2, CLAVE).get("error") == "acceso_denegado")
+comprobar("ni con un código OTP inventado", "access_token" not in pedir_token("crm-pruebas", sin_otp2, CLAVE, "123456"))
+comprobar("el password grant con cuenta de prueba, contraseña y OTP sí da token", "access_token" in pedir_token("crm-pruebas", "plataforma", CLAVE, totp(OTP_PRUEBA, +1)))
+comprobar("admin-cli no tiene password grant en el realm «crm»", pedir_token("admin-cli", "plataforma", CLAVE, totp(OTP_PRUEBA, -1)).get("error") == "unauthorized_client")
+fuerza = [pedir_token("crm-pruebas", sin_otp2, "mala-" + str(i)).get("error") for i in range(6)]
+comprobar("la fuerza bruta bloquea la cuenta tras varios intentos malos: ni la contraseña buena entra", "access_token" not in pedir_token("crm-pruebas", sin_otp2, CLAVE, "123456") and all(fuerza))
+_, bloqueo = admin("GET", "/attack-detection/brute-force/users/" + admin("GET", "/users?exact=true&username=" + urllib.parse.quote(sin_otp2))[1][0]["id"])
+comprobar("y la API de administración lo ve bloqueado", bloqueo is not None and bloqueo.get("disabled") is True, str(bloqueo))
 
 print("Primer ingreso con un proveedor externo, sin enlazar solo (spec 011-R1)")
 # La cuenta externa tiene el correo de «juan» (cuenta de prueba que ya existe, con OTP). Google real no se puede usar en pruebas:
@@ -286,7 +352,7 @@ comprobar("con el correo de una cuenta que ya existe NO la enlaza solo: pide con
 n.enviar("kc-register-form", submitAction="linkAccount")
 comprobar("luego pide re-autenticarse con la contraseña de la cuenta (no por correo)", n.formulario("kc-form-login") is not None and "password" in n.pagina and not n.entregó_código())
 n.enviar("kc-form-login", username="juan@renaser.pe", password=CLAVE)
-comprobar("y su segundo factor", n.formulario("kc-otp-login-form") is not None or n.formulario("kc-recovery-code-login-form") is not None and not n.entregó_código())
+comprobar("y su segundo factor", (n.formulario("kc-otp-login-form") is not None or n.formulario("kc-recovery-code-login-form") is not None) and not n.entregó_código())
 pedir_otp(n)
 n.enviar("kc-otp-login-form", otp=totp(OTP_PRUEBA, +1))  # +1: el +0 lo usa el E2E al pedir el token de juan
 comprobar("con todo eso queda vinculada y entra", n.entregó_código(), n.url[:100])

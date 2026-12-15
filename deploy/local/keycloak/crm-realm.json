@@ -12,11 +12,11 @@
   "registrationAllowed": false,
   "smtpServer": {
     "host": "${CRM_SMTP_HOST:smtp.invalid}",
-    "port": "${CRM_SMTP_PUERTO:465}",
+    "port": "${CRM_SMTP_PUERTO:587}",
     "from": "${CRM_SMTP_DE:no-responder@renaser.pe}",
     "fromDisplayName": "Renaser",
-    "ssl": "${CRM_SMTP_SSL:true}",
-    "starttls": "${CRM_SMTP_STARTTLS:false}",
+    "ssl": "${CRM_SMTP_SSL:false}",
+    "starttls": "${CRM_SMTP_STARTTLS:true}",
     "auth": "${CRM_SMTP_AUTH:true}",
     "user": "${CRM_SMTP_USUARIO:}",
     "password": "${CRM_SMTP_CLAVE:}"
@@ -412,7 +412,7 @@
     },
     {
       "alias": "Reset - Conditional OTP",
-      "description": "Flow to determine if the OTP should be reset or not. Set to REQUIRED to force.",
+      "description": "Flow to determine if the OTP should be reset or not. Set to REQUIRED to force. (crm: con «Remove all»)",
       "providerId": "basic-flow",
       "topLevel": false,
       "builtIn": true,
@@ -1164,7 +1164,7 @@
     },
     {
       "alias": "reset credentials",
-      "description": "Reset credentials for a user if they forgot their password or something",
+      "description": "Reset credentials for a user if they forgot their password or something (crm: una cuenta sin OTP también debe configurarlo, spec 011)",
       "providerId": "basic-flow",
       "topLevel": true,
       "builtIn": true,
@@ -1200,6 +1200,14 @@
           "autheticatorFlow": true,
           "flowAlias": "Reset - Conditional OTP",
           "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 50,
+          "autheticatorFlow": true,
+          "flowAlias": "Reset - Exigir OTP si no tiene",
+          "userSetupAllowed": false
         }
       ]
     },
@@ -1217,6 +1225,124 @@
           "priority": 10,
           "autheticatorFlow": false,
           "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "direct grant crm",
+      "description": "OpenID Connect Resource Owner Grant del CRM: siempre exige el OTP (parámetro totp); una cuenta sin OTP no obtiene token. Solo local (spec 011).",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticatorFlow": false,
+          "priority": 10,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false,
+          "authenticator": "direct-grant-validate-username",
+          "requirement": "REQUIRED"
+        },
+        {
+          "authenticatorFlow": false,
+          "priority": 20,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false,
+          "authenticator": "direct-grant-validate-password",
+          "requirement": "REQUIRED"
+        },
+        {
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 30,
+          "autheticatorFlow": true,
+          "flowAlias": "direct grant crm OTP",
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 40,
+          "autheticatorFlow": true,
+          "flowAlias": "direct grant crm sin OTP",
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "direct grant crm OTP",
+      "description": "Cuenta con OTP: lo valida. Es el mismo subflujo «Direct Grant - Conditional OTP» de Keycloak.",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticatorFlow": false,
+          "priority": 10,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false,
+          "authenticator": "conditional-user-configured",
+          "requirement": "REQUIRED"
+        },
+        {
+          "authenticatorFlow": false,
+          "priority": 20,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false,
+          "authenticator": "direct-grant-validate-otp",
+          "requirement": "REQUIRED"
+        }
+      ]
+    },
+    {
+      "alias": "Reset - Exigir OTP si no tiene",
+      "description": "crm: si «Reset - Conditional OTP» no se ejecutó (la cuenta no tiene OTP), el OTP Form obligatorio hace que Keycloak agregue «Configure OTP»: el correo no da entrada sin segundo factor. Spec 011.",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticatorFlow": false,
+          "priority": 10,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false,
+          "authenticator": "conditional-sub-flow-executed",
+          "requirement": "REQUIRED",
+          "authenticatorConfig": "reset 2FA no ejecutado"
+        },
+        {
+          "authenticatorFlow": false,
+          "priority": 20,
+          "autheticatorFlow": false,
+          "userSetupAllowed": true,
+          "authenticator": "auth-otp-form",
+          "requirement": "REQUIRED"
+        }
+      ]
+    },
+    {
+      "alias": "direct grant crm sin OTP",
+      "description": "Cuenta sin OTP: se le niega el acceso (con «OTP Form» REQUIRED Keycloak 26.8.2 responde 500 en el password grant).",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticatorFlow": false,
+          "priority": 10,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false,
+          "authenticator": "conditional-sub-flow-executed",
+          "requirement": "REQUIRED",
+          "authenticatorConfig": "direct grant crm 2FA no ejecutado"
+        },
+        {
+          "authenticatorFlow": false,
+          "priority": 20,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false,
+          "authenticator": "deny-access-authenticator",
+          "requirement": "REQUIRED"
         }
       ]
     }
@@ -1281,6 +1407,20 @@
       "alias": "reset otp quitar todos",
       "config": {
         "action_on_otp_reset_flag": "Remove all"
+      }
+    },
+    {
+      "alias": "reset 2FA no ejecutado",
+      "config": {
+        "flow_to_check": "Reset - Conditional OTP",
+        "check_result": "not-executed"
+      }
+    },
+    {
+      "alias": "direct grant crm 2FA no ejecutado",
+      "config": {
+        "flow_to_check": "direct grant crm OTP",
+        "check_result": "not-executed"
       }
     }
   ],
@@ -1357,6 +1497,14 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "admin-cli",
+      "description": "Cliente de administración por defecto de Keycloak: sin password grant en este realm (nada lo usa; la administración va por el realm master).",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false
     }
   ],
   "users": [
@@ -1447,5 +1595,14 @@
         }
       ]
     }
-  ]
+  ],
+  "directGrantFlow": "direct grant crm",
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 5,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "waitIncrementSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "maxDeltaTimeSeconds": 43200
 }

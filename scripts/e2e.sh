@@ -159,10 +159,13 @@ echo "Opciones de ingreso (spec 011)"
 # Estáticas: nada secreto en el JSON del realm y los valores por defecto son los seguros.
 REALM_JSON=deploy/local/keycloak/crm-realm.json
 [[ $(jq -r '.registrationAllowed' $REALM_JSON) == false ]] && echo "  ✔ el realm no permite registrarse" || { echo "  ✘ el realm permite registrarse"; FALLAS=$((FALLAS+1)); }
-[[ $(jq -r '.smtpServer.ssl' $REALM_JSON) == '${CRM_SMTP_SSL:true}' && $(jq -r '.smtpServer.password' $REALM_JSON) == '${CRM_SMTP_CLAVE:}' ]] \
-  && echo "  ✔ el SMTP del realm exige TLS por defecto y su clave sale del entorno" || { echo "  ✘ el SMTP del realm no exige TLS por defecto o trae su clave escrita"; FALLAS=$((FALLAS+1)); }
-[[ $(jq -r '.identityProviders[0].enabled' $REALM_JSON) == '${CRM_GOOGLE_ACTIVADO:false}' && $(jq -r '.identityProviders[0].config.clientSecret' $REALM_JSON) == '${CRM_GOOGLE_CLIENT_SECRET:'* ]] \
+# SMTP: por defecto STARTTLS obligatorio (Keycloak 26.8.2 pone mail.smtp.starttls.required) y la clave sale del entorno.
+[[ $(jq -r '.smtpServer.starttls' $REALM_JSON) == '${CRM_SMTP_STARTTLS:true}' && $(jq -r '.smtpServer.ssl' $REALM_JSON) == '${CRM_SMTP_SSL:false}' && $(jq -r '.smtpServer.password' $REALM_JSON) == '${CRM_SMTP_CLAVE:}' ]] \
+  && echo "  ✔ el SMTP del realm exige TLS por defecto (STARTTLS) y su clave sale del entorno" || { echo "  ✘ el SMTP del realm no exige TLS por defecto o trae su clave escrita"; FALLAS=$((FALLAS+1)); }
+[[ $(jq -r '.identityProviders[0].enabled' $REALM_JSON) == '${CRM_GOOGLE_ACTIVADO:false}' && $(jq -r '.identityProviders[0].config.clientSecret' $REALM_JSON) == '${CRM_GOOGLE_CLIENT_SECRET:sin-configurar}' ]] \
   && echo "  ✔ Google viene apagado y su secreto sale del entorno" || { echo "  ✘ Google no viene apagado o trae su secreto escrito"; FALLAS=$((FALLAS+1)); }
+[[ $(jq -r '.bruteForceProtected' $REALM_JSON) == true && $(jq -r '.directGrantFlow' $REALM_JSON) == 'direct grant crm' ]] \
+  && echo "  ✔ el realm trae la fuerza bruta activa y el password grant propio (siempre con OTP)" || { echo "  ✘ el realm no trae la fuerza bruta activa o el password grant propio"; FALLAS=$((FALLAS+1)); }
 # Reales: contra Keycloak 26.8.2 y Mailpit, recorriendo las páginas como un navegador.
 RESULTADO=0; python3 -I scripts/e2e-ingreso.py "$REALM" "$BUZON" "$REALM_GOOGLE" || RESULTADO=$?
 FALLAS=$((FALLAS+RESULTADO))

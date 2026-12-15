@@ -4,7 +4,8 @@
 #
 #   docker compose -f deploy/local/compose.yaml up -d
 #
-# Las claves son solo de desarrollo local. Nunca se usan en producción.
+# Las claves son solo de desarrollo local. Nunca se usan en producción. El cliente «crm-pruebas» del realm (password grant
+# con usuario, clave y OTP) y las cuentas de prueba tampoco: son solo para local y el E2E.
 name: crm-backend
 services:
   bd:
@@ -31,10 +32,11 @@ services:
     environment:
       - KC_BOOTSTRAP_ADMIN_USERNAME=admin
       - KC_BOOTSTRAP_ADMIN_PASSWORD=solo-desarrollo
-      # Correo de «¿Olvidaste tu contraseña?»: en local, a Mailpit y sin TLS. Sin estas cuatro líneas el realm exige TLS.
+      # Correo de «¿Olvidaste tu contraseña?»: en local, a Mailpit y sin TLS. Sin estas cinco líneas el realm exige TLS (STARTTLS).
       - CRM_SMTP_HOST=mailpit
       - CRM_SMTP_PUERTO=1025
       - CRM_SMTP_SSL=false
+      - CRM_SMTP_STARTTLS=false
       - CRM_SMTP_AUTH=false
       # «Continuar con Google»: solo aparece si CRM_GOOGLE_ACTIVADO=true. Se leen del entorno de quien corre compose
       # o de deploy/local/.env (no se versiona). Sin definirlas no pasan al contenedor. Ver guia-google.md.
