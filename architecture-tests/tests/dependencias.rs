@@ -111,6 +111,7 @@ fn un_ciclo_entre_modulos_se_detecta() {
     assert_eq!(e, vec!["ciclo entre módulos: pagos -> ventas -> pagos"]);
 }
 
+// Aceptación: 010-R8
 #[test]
 fn lettre_solo_lo_usa_el_adaptador_de_correo() {
     let bien = revisar(&[c("notificaciones-outbound", &["lettre"])]);

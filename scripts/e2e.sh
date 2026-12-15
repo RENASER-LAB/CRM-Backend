@@ -84,6 +84,7 @@ correos_para() {
   done
 }
 
+# Aceptación: 010-R10 — el modo local con un host que no es de loopback no arranca.
 echo "Arranque"
 [[ $ARRANQUE_MALO -eq 1 ]] && grep -q "loopback" target/e2e/arranque-malo.log \
   && echo "  ✔ modo local con un host que no es de esta máquina: no arranca" \
@@ -118,6 +119,7 @@ OTRO=$(jq -r '.[] | select(.nombre=="Gerencia") | .id' <<<"$CUERPO")
 pedir POST "/v1/empresas/$EMP/usuarios" "{\"correo\":\"Ana.Torres@Renaser.pe\",\"nombre\":\"Ana Torres\",\"rol_id\":\"$ROL\"}"
 esperar "agregar persona (correo en minúsculas)" 201 .correo ana.torres@renaser.pe
 USU=$(jq -r .usuario_id <<<"$CUERPO")
+# Aceptación: 010-R13, 010-R15 — el aviso al agregar a la persona llega a Mailpit, una sola vez.
 echo "Correo (Mailpit)"
 correos_para ana.torres@renaser.pe
 ID_CORREO=$(jq -r '.messages[0].ID' <<<"$CORREOS")
