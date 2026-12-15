@@ -27,7 +27,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 
 /// El tope de viajes de cada ruta, medido con una persona ya enlazada (salvo donde el nombre diga otra cosa). Bajarlo
 /// es bienvenido; subirlo exige explicar en el commit qué consulta nueva hace falta.
-const TOPES: [(&str, usize); 16] = [
+const TOPES: [(&str, usize); 23] = [
     ("POST /v1/empresas", 7),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -49,6 +49,19 @@ const TOPES: [(&str, usize); 16] = [
         7,
     ),
     ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 7),
+    // Marcas (spec 012, T1): 3 de reconocer a la persona, 1 de leer la empresa y la marca en su transacción de empresa
+    // (BEGIN, set_config, sentencia, COMMIT). Archivar y activar cargan la marca antes (otra transacción) para aplicar el
+    // método del dominio y luego guardan el estado.
+    ("POST /v1/empresas/{id}/marcas", 7),
+    ("GET /v1/empresas/{id}/marcas", 7),
+    ("GET /v1/empresas/{id}/marcas/{marca}", 7),
+    ("PATCH /v1/empresas/{id}/marcas/{marca}", 7),
+    ("POST /v1/empresas/{id}/marcas/{marca}/archivar", 11),
+    (
+        "POST /v1/empresas/{id}/marcas/{marca}/archivar (ya archivada)",
+        11,
+    ),
+    ("POST /v1/empresas/{id}/marcas/{marca}/activar", 11),
 ];
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
@@ -290,6 +303,51 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         None,
     )
     .await;
+
+    // Rosa, Administradora, maneja las marcas de su empresa.
+    let marcas = format!("{empresa}/marcas");
+    let marca = m
+        .medir(
+            "POST /v1/empresas/{id}/marcas",
+            StatusCode::CREATED,
+            &t,
+            Method::POST,
+            &marcas,
+            Some(json!({"nombre": "Escuela Renaser", "nombre_corto": "Escuela", "color": "#c8102e"})),
+        )
+        .await;
+    let marca = format!("{marcas}/{}", marca["id"].as_str().unwrap());
+    m.medir("GET /v1/empresas/{id}/marcas", ok, &t, Method::GET, &marcas, None)
+        .await;
+    m.medir(
+        "GET /v1/empresas/{id}/marcas/{marca}",
+        ok,
+        &t,
+        Method::GET,
+        &marca,
+        None,
+    )
+    .await;
+    m.medir(
+        "PATCH /v1/empresas/{id}/marcas/{marca}",
+        ok,
+        &t,
+        Method::PATCH,
+        &marca,
+        Some(json!({"version": 1, "color": "#00ff00"})),
+    )
+    .await;
+    for (nombre, accion) in [
+        ("POST /v1/empresas/{id}/marcas/{marca}/archivar", "archivar"),
+        (
+            "POST /v1/empresas/{id}/marcas/{marca}/archivar (ya archivada)",
+            "archivar",
+        ),
+        ("POST /v1/empresas/{id}/marcas/{marca}/activar", "activar"),
+    ] {
+        m.medir(nombre, ok, &t, Method::POST, &format!("{marca}/{accion}"), None)
+            .await;
+    }
 
     // Admin-plataforma: la lista, la edición y los estados de la empresa.
     let admin = comun::ADMIN;
