@@ -293,9 +293,19 @@ pub fn con_cors(router: Router, origenes: &[HeaderValue]) -> Router {
     if origenes.is_empty() {
         return router;
     }
+    // `AllowOrigin::list` entra en pánico con «*»: la configuración ya lo rechaza, y aquí se filtra por si alguien
+    // llama a esta función sin pasar por ella. Abrir a cualquier origen nunca es una opción con login.
+    let lista: Vec<HeaderValue> = origenes
+        .iter()
+        .filter(|o| o.as_bytes() != b"*")
+        .cloned()
+        .collect();
+    if lista.is_empty() {
+        return router;
+    }
     router.layer(
         CorsLayer::new()
-            .allow_origin(AllowOrigin::list(origenes.iter().cloned()))
+            .allow_origin(AllowOrigin::list(lista))
             .allow_methods([Method::GET, Method::POST, Method::PATCH])
             .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
             .expose_headers([header::LOCATION, HeaderName::from_static("x-request-id")])

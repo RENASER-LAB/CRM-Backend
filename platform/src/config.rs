@@ -90,9 +90,10 @@ fn origenes_cors(valor: Option<String>) -> Result<Vec<HeaderValue>, ErrorConfig>
         .map(str::trim)
         .filter(|o| !o.is_empty())
         .map(|o| {
-            let valido = (o.starts_with("http://") || o.starts_with("https://"))
-                && !o.contains('*')
-                && !o.ends_with('/');
+            // Solo «esquema://host[:puerto]», como llega en la cabecera Origin: con ruta, barra o comodín nunca
+            // coincidiría, y es mejor que el error de tipeo falle al arrancar.
+            let host = o.strip_prefix("https://").or_else(|| o.strip_prefix("http://"));
+            let valido = host.is_some_and(|h| !h.is_empty() && !h.contains(['/', '*', '?', '#']));
             if !valido {
                 return Err(invalido(o));
             }
@@ -182,6 +183,8 @@ mod pruebas {
             "localhost:3000",
             "http://localhost:3000/",
             "https://*.renaser.pe",
+            "http://",
+            "http://localhost:3000/ruta",
         ] {
             assert!(
                 matches!(

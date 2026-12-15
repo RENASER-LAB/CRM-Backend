@@ -63,6 +63,31 @@ async fn un_origen_ajeno_no_recibe_permiso() {
     assert_eq!(permitido(&r), None);
 }
 
+// Seguridad: «*» nunca abre la API, aunque llegue sin pasar por la configuración.
+#[tokio::test]
+async fn un_comodin_no_abre_la_api_ni_entra_en_panico() {
+    let r = preflight(app(&["*"]), "http://cualquiera.example").await;
+    assert_eq!(permitido(&r), None);
+}
+
+// Seguridad: solo los métodos que usa la API; ni DELETE ni PUT.
+#[tokio::test]
+async fn el_preflight_solo_permite_los_metodos_de_la_api() {
+    let r = preflight(app(&[FRONTEND]), FRONTEND).await;
+    let metodos = r.headers()[header::ACCESS_CONTROL_ALLOW_METHODS]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        ["GET", "POST", "PATCH"].iter().all(|m| metodos.contains(m)),
+        "{metodos}"
+    );
+    assert!(
+        !metodos.contains("DELETE") && !metodos.contains("PUT"),
+        "{metodos}"
+    );
+}
+
 // Seguridad: sin CRM_ORIGENES_CORS no se abre nada (se niega por defecto).
 #[tokio::test]
 async fn sin_origenes_configurados_no_hay_cors() {
