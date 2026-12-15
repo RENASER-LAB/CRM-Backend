@@ -29,6 +29,7 @@ reglas:
   - "Nunca contra producción ni con sus secretos."
   - "Solo el dueño aprueba y fusiona."
   - "Cada funcionalidad nueva es una feature: su rama y su PR."
+  - "Un commit por cada función terminada, a nombre del dueño, con un mensaje que dice qué hace, a qué afecta y por qué."
   - "Cada bug encontrado es primero un issue con la etiqueta bug; se arregla en un PR que explica qué pasó, por qué y cómo se arregló, y lo cierra con Closes #N."
   - "Reglas de código en .claude/rules/ (no inventar, stack tecnológico y arquitectura, que la escribe el dueño)."
   - "Sin crates nuevos ni librerías propias sin aprobación del dueño; siempre con la documentación oficial."

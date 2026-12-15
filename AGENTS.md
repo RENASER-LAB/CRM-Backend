@@ -73,6 +73,8 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
   puede probar con un servicio real (Meta, WhatsApp, pagos), se arma en local y se le pregunta al dueño antes.
 - **No declares victoria.** «Terminado» es `scripts/verificar.sh` en 0 y el E2E pasado, no «compila».
 - **Cada funcionalidad nueva es una feature**, con su rama y su PR.
+- **Un commit por cada función terminada**, a nombre del dueño. El mensaje dice qué hace, a qué afecta y por qué se
+  hizo así. Nada de commits que mezclan varias cosas.
 - **Cada bug es primero un issue** (`gh issue create --label bug`): qué pasa, cómo reproducirlo y qué se espera. Se
   arregla en un PR que explica qué pasó, por qué y cómo se arregló, y lo cierra con `Closes #N`. Así queda en `.github/`.
 - Una tarea por rama y por carpeta de trabajo. No toques lo que no te pidieron: un segundo problema va a su propio issue.
@@ -88,7 +90,7 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
 | Frontend (pantallas, roles y reglas de estado ya probadas) | `../crm-prototipo` |
 | Diseño de la base (propuesta por aprobar): modelo, SQL, prueba y página | `docs/bd/` (`generar.py`, `probar.sh`) |
 | Diseño de base de datos previo (noviembre) | `../crm-prototipo/docs/diseno-bd-tablas.json` |
-| Reglas detalladas (no inventar, stack, arquitectura y comentarios) | `.claude/rules/` |
+| Reglas detalladas (no inventar, stack, arquitectura y comentarios). Son locales: `.claude/` no se sube | `.claude/rules/` |
 | Specs | `specs/` (se crea con la primera) |
 | Script de verificación | `scripts/verificar.sh` |
 | Hooks de Claude Code (inicio, grafo primero, tras git y parada) | `.claude/settings.json` → `scripts/ganchos.mjs` |
