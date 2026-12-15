@@ -122,6 +122,7 @@ async fn la_misma_persona_es_una_sola_en_dos_empresas_pero_no_dos_veces_en_una()
     assert_eq!(repetida, Err(ErrorUsuarios::YaEsMiembro));
 }
 
+// Seguridad: un rol de otra empresa no se puede usar.
 #[tokio::test]
 async fn un_rol_de_otra_empresa_no_sirve() {
     let s = servicio();
@@ -148,6 +149,7 @@ async fn empresa_suspendida_no_acepta_cambios_y_la_inexistente_es_404() {
 }
 
 // Aceptación: 001-R12
+// Seguridad: una empresa no ve a las personas de otra.
 #[tokio::test]
 async fn una_empresa_no_ve_a_las_personas_de_otra() {
     let s = servicio();
@@ -314,6 +316,7 @@ async fn cada_empresa_ve_su_propio_nombre_para_la_misma_persona() {
 }
 
 // Aceptación: 003-H3-E1, 003-H3-E2
+// Seguridad: solo el Administrador maneja personas.
 #[tokio::test]
 async fn el_administrador_de_la_empresa_maneja_personas_y_otro_rol_no() {
     let s = servicio();
@@ -339,6 +342,7 @@ async fn el_administrador_de_la_empresa_maneja_personas_y_otro_rol_no() {
 }
 
 // Aceptación: 003-H3-E3
+// Seguridad: quien no es de la empresa no ve nada ni se entera de que existe.
 #[tokio::test]
 async fn alguien_de_otra_empresa_no_ve_nada_y_ni_se_entera_de_que_existe() {
     let s = servicio();
@@ -351,6 +355,7 @@ async fn alguien_de_otra_empresa_no_ve_nada_y_ni_se_entera_de_que_existe() {
     );
 }
 
+// Seguridad: la gente de una empresa suspendida no ve nada.
 #[tokio::test]
 async fn la_gente_de_una_empresa_suspendida_no_ve_nada_pero_admin_plataforma_si() {
     let s = servicio();
@@ -361,6 +366,7 @@ async fn la_gente_de_una_empresa_suspendida_no_ve_nada_pero_admin_plataforma_si(
     assert!(s.roles(&admin(), SUSPENDIDA).await.is_ok());
 }
 
+// Seguridad: sin permiso no se revisan ni los datos del pedido.
 #[tokio::test]
 async fn sin_permiso_no_se_revisan_los_datos() {
     let s = servicio();

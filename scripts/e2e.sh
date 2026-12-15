@@ -73,6 +73,9 @@ pedir POST /v1/empresas '{"nombre":"X","slug":"ab"}'; esperar "dato inválido di
 pedir PATCH "/v1/empresas/$EMP" '{"version":1,"nombre":"Escuela Renaser SAC"}'; esperar "editar sube la versión" 200 .version 2
 # Aceptación: 001-R14 — la edición con versión vieja es conflicto.
 pedir PATCH "/v1/empresas/$EMP" '{"version":1,"nombre":"Otra vez"}'; esperar "versión vieja es conflicto" 409 .error.codigo conflicto_version
+# Seguridad: un texto de inyección SQL en el slug o en un filtro se rechaza y no toca la base.
+pedir POST /v1/empresas "{\"nombre\":\"Renaser\",\"slug\":\"x' OR 1=1 --\"}"; esperar "inyección SQL en el slug es 422" 422 .error.campo slug
+pedir GET "/v1/empresas?estado=x%27%20OR%201%3D1%20--"; esperar "inyección SQL en el filtro es 422" 422
 # Aceptación: 001-R3 — lista por páginas.
 pedir GET "/v1/empresas?limite=1"; esperar "lista por páginas" 200 '.datos | length' 1
 echo "Usuarios"
@@ -99,8 +102,10 @@ esperar "empresa suspendida no acepta cambios" 409 .error.codigo empresa_suspend
 pedir GET "/v1/empresas/$EMP/usuarios"; esperar "pero se puede leer" 200 '.datos | length' 1
 
 echo "Login con Keycloak"
+# Seguridad: sin sesión no se atiende ninguna ruta de /v1.
 # Aceptación: 003-H1-E1
 pedir_como "" GET /v1/empresas; esperar "sin token es 401" 401 .error.codigo no_autenticado
+# Seguridad: un token que Keycloak no reconoce no entra.
 # Aceptación: 003-H1-E2
 pedir_como "no-es-un-token" GET /v1/empresas; esperar "token falso es 401" 401 .error.codigo no_autenticado
 # Aceptación: 003-H1-E4 — «salud» no pide sesión.
@@ -122,17 +127,22 @@ pedir_como "$ROSA" GET "/v1/empresas/$LOG"; esperar "Rosa entra y ve su empresa"
 # Aceptación: 003-H3-E1 — el Administrador agrega personas.
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"luis@renaser.pe\",\"nombre\":\"Luis Paredes\",\"rol_id\":\"$GER\"}"
 esperar "el Administrador agrega personas" 201
+# Seguridad: sin el rol admin-plataforma no se lista el total de las empresas.
 # Aceptación: 003-H2-E2
 pedir_como "$ROSA" GET /v1/empresas; esperar "listar todas las empresas es 403" 403 .error.codigo sin_permiso
+# Seguridad: una empresa ajena es 404, como si no existiera.
 # Aceptación: 003-H2-E3, 003-H3-E3
 pedir_como "$ROSA" GET "/v1/empresas/$AJENA"; esperar "una empresa ajena es 404" 404
 # Aceptación: 003-H3-E2 — Gerencia ve a las personas de su empresa.
 pedir_como "$JUAN" GET "/v1/empresas/$LOG/usuarios"; esperar "Gerencia ve a las personas" 200 '.datos | length' 4
 # Aceptación: 003-H3-E2
+# Seguridad: solo el Administrador agrega personas.
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
 esperar "Gerencia no agrega personas (403)" 403 .error.codigo sin_permiso
+# Seguridad: sin correo verificado no se enlaza a nadie.
 # Aceptación: 003-H4-E2
 pedir_como "$SINV" GET "/v1/empresas/$LOG"; esperar "sin correo verificado no se enlaza (404)" 404
+# Seguridad: una sesión cerrada en Keycloak deja de servir en menos de 30 s.
 # Aceptación: 003-H1-E3
 curl -s -o /dev/null -d client_id=crm-pruebas -d "refresh_token=$ROSA_REFRESCO" "$OIDC/logout"
 sleep 16
@@ -142,6 +152,7 @@ echo "Apagado ordenado y registro"
 # Aceptación: 001-R17 — el servicio se apaga ordenadamente.
 kill -TERM "$PID"; wait "$PID" 2>/dev/null || true; PID=""
 grep -q "crm-backend apagado" "$REGISTRO" && echo "  ✔ se apagó ordenadamente" || { echo "  ✘ no registró el apagado"; FALLAS=$((FALLAS+1)); }
+# Seguridad: cada acceso negado queda en el registro y el registro no guarda tokens ni secretos.
 NEGADOS=$(grep -c "acceso negado" "$REGISTRO" || true)
 if [[ $NEGADOS -ge 4 ]] && ! grep -E "eyJ|solo-desarrollo" "$REGISTRO" >/dev/null; then
   echo "  ✔ cada negación quedó en el registro ($NEGADOS) sin tokens ni secretos"

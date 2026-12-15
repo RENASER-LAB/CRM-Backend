@@ -41,6 +41,7 @@ fn json(ruta: &str, cuerpo: String) -> Request<Body> {
 }
 
 // Aceptación: 001-R16
+// Seguridad: un pedido lento no retiene al servicio: se corta por tiempo.
 #[tokio::test]
 async fn el_pedido_que_tarda_se_corta_con_503_en_json() {
     let (s, e) = pedir(Request::get("/lento").body(Body::empty()).unwrap()).await;
@@ -50,6 +51,7 @@ async fn el_pedido_que_tarda_se_corta_con_503_en_json() {
     );
 }
 
+// Seguridad: un cuerpo demasiado grande se rechaza.
 #[tokio::test]
 async fn el_cuerpo_demasiado_grande_es_413_en_json() {
     let grande = format!("\"{}\"", "x".repeat(70 * 1024));
@@ -60,6 +62,7 @@ async fn el_cuerpo_demasiado_grande_es_413_en_json() {
     );
 }
 
+// Seguridad: el error no filtra detalles internos.
 #[tokio::test]
 async fn el_json_roto_es_400_con_mensaje_en_espanol_sin_detalles_de_serde() {
     let (s, e) = pedir(json("/eco", "{roto".into())).await;
@@ -78,6 +81,7 @@ async fn sin_content_type_es_415() {
     assert_eq!(pedir(req).await.0, StatusCode::UNSUPPORTED_MEDIA_TYPE);
 }
 
+// Seguridad: un pánico no filtra detalles internos.
 #[tokio::test]
 async fn un_panico_es_500_sin_detalles() {
     let (s, e) = pedir(Request::get("/explota").body(Body::empty()).unwrap()).await;

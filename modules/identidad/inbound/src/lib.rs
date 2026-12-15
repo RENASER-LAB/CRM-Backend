@@ -110,6 +110,7 @@ mod pruebas {
     }
 
     // Aceptación: 003-H1-E1
+    // Seguridad: sin token o con otro esquema de autorización, 401.
     #[tokio::test]
     async fn sin_token_o_con_otro_esquema_es_401() {
         assert_eq!(pedir(None).await, StatusCode::UNAUTHORIZED);
@@ -117,6 +118,7 @@ mod pruebas {
         assert_eq!(pedir(Some("Bearer ")).await, StatusCode::UNAUTHORIZED);
     }
 
+    // Seguridad: un token inválido es 401 y Keycloak caído es 503, nunca un acceso.
     #[tokio::test]
     async fn token_invalido_es_401_y_keycloak_caido_es_503() {
         assert_eq!(pedir(Some("Bearer vencido")).await, StatusCode::UNAUTHORIZED);

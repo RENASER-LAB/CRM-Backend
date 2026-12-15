@@ -189,6 +189,7 @@ async fn si_el_almacen_no_responde_se_dice_no_disponible() {
 }
 
 // Aceptación: 003-H2-E1, 003-H2-E2
+// Seguridad: solo admin-plataforma crea y lista empresas.
 #[tokio::test]
 async fn solo_admin_plataforma_crea_y_lista_empresas() {
     let s = servicio();
@@ -206,6 +207,7 @@ async fn solo_admin_plataforma_crea_y_lista_empresas() {
 }
 
 // Aceptación: 003-H2-E3
+// Seguridad: un miembro no edita su empresa y la ajena no existe.
 #[tokio::test]
 async fn un_miembro_ve_su_empresa_y_no_la_puede_editar_y_la_ajena_no_existe() {
     let s = servicio();
@@ -228,6 +230,7 @@ async fn un_miembro_ve_su_empresa_y_no_la_puede_editar_y_la_ajena_no_existe() {
     assert_eq!(s.suspender(&de_a, a.id).await, Err(ErrorEmpresas::SinPermiso));
 }
 
+// Seguridad: a la gente de una empresa suspendida se le oculta todo.
 #[tokio::test]
 async fn una_empresa_suspendida_se_le_oculta_a_su_gente() {
     let s = servicio();

@@ -465,6 +465,7 @@ async fn usuarios_empresa_suspendida_o_inexistente() {
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
+// Seguridad: una empresa no ve ni toca a las personas de otra, ni por la API ni por la seguridad por fila de la base.
 #[tokio::test]
 async fn usuarios_una_empresa_no_ve_ni_toca_a_otra() {
     let Some((app, pool)) = app().await else { return };
@@ -537,6 +538,7 @@ fn codigo(r: Result<sqlx::postgres::PgQueryResult, sqlx::Error>) -> Option<Strin
     }
 }
 
+// Seguridad: la app (crm_app) no puede apagar la seguridad por fila, cambiar la estructura ni borrar datos.
 #[tokio::test]
 async fn la_app_no_puede_apagar_la_seguridad_por_fila_ni_borrar() {
     let Some((app, pool)) = app().await else { return };
@@ -607,6 +609,7 @@ async fn dos_suspensiones_a_la_vez_suben_la_version_una_sola_vez() {
 
 /// Issue #3: si la empresa A agrega un correo que ya existe en la empresa B, A no puede ver el nombre que puso B.
 /// Cada empresa guarda su propio nombre para la persona.
+// Seguridad: aislamiento entre empresas: una no ve el dato que otra guardó de la misma persona.
 #[tokio::test]
 async fn una_empresa_no_ve_el_nombre_que_otra_le_puso_a_una_persona() {
     let Some((app, _)) = app().await else { return };
@@ -682,6 +685,7 @@ async fn agregar(app: &Router, empresa: &str, correo: &str, nombre_rol: &str) ->
     m["usuario_id"].as_str().unwrap().into()
 }
 
+// Seguridad: sin sesión o con una sesión inválida no se atiende ninguna ruta protegida.
 #[tokio::test]
 async fn login_sin_sesion_valida_es_401_y_salud_no_pide_token() {
     let Some((app, _)) = app().await else { return };
@@ -711,6 +715,7 @@ async fn login_sin_sesion_valida_es_401_y_salud_no_pide_token() {
     }
 }
 
+// Seguridad: con Keycloak caído o roto nunca se deja pasar un pedido sin validar.
 #[tokio::test]
 async fn login_con_keycloak_caido_es_503_y_nunca_deja_pasar() {
     let Some((caido, _)) = app_con(comun::keycloak_caido().await).await else {
@@ -736,6 +741,7 @@ async fn login_con_keycloak_caido_es_503_y_nunca_deja_pasar() {
     );
 }
 
+// Seguridad: solo el Administrador maneja personas y solo admin-plataforma maneja empresas; los demás roles reciben 403.
 #[tokio::test]
 async fn login_el_administrador_maneja_personas_y_los_demas_solo_ven() {
     let Some((app, _)) = app().await else { return };
@@ -816,6 +822,7 @@ async fn login_el_administrador_maneja_personas_y_los_demas_solo_ven() {
     assert_eq!(s, StatusCode::FORBIDDEN);
 }
 
+// Seguridad: una empresa ajena no existe para quien no es de ella y un correo sin verificar no se enlaza.
 #[tokio::test]
 async fn login_una_empresa_ajena_es_404_y_sin_correo_verificado_no_se_entra() {
     let Some((app, _)) = app().await else { return };
@@ -850,6 +857,7 @@ async fn login_una_empresa_ajena_es_404_y_sin_correo_verificado_no_se_entra() {
     );
 }
 
+// Seguridad: con la empresa o la membresía suspendida la persona no ve nada; solo admin-plataforma.
 #[tokio::test]
 async fn login_empresa_o_membresia_suspendida_no_ve_nada_pero_admin_plataforma_si() {
     let Some((app, _)) = app().await else { return };
@@ -938,6 +946,7 @@ fn todas_las_rutas(e: &str, u: &str, rol: &str) -> Vec<(Method, String, Option<V
     ]
 }
 
+// Seguridad: ninguna ruta se salta la sesión ni el aislamiento entre empresas (se prueban todas).
 #[tokio::test]
 async fn login_cada_ruta_sin_sesion_es_401_y_cada_ruta_de_empresa_ajena_es_403_o_404() {
     let Some((app, _)) = app().await else { return };
@@ -977,6 +986,7 @@ async fn login_cada_ruta_sin_sesion_es_401_y_cada_ruta_de_empresa_ajena_es_403_o
     );
 }
 
+// Seguridad: otra cuenta de Keycloak con el mismo correo no hereda a la persona ya enlazada.
 #[tokio::test]
 async fn login_una_persona_tiene_una_sola_cuenta_de_keycloak() {
     let Some((app, _)) = app().await else { return };
@@ -1003,6 +1013,7 @@ async fn login_una_persona_tiene_una_sola_cuenta_de_keycloak() {
     );
 }
 
+// Seguridad: la seguridad por fila de «propias» solo deja leer la membresía de la propia persona y ninguna escritura.
 #[tokio::test]
 async fn la_politica_propias_solo_deja_leer_las_membresias_de_la_persona() {
     let Some((app, pool)) = app().await else { return };
@@ -1078,4 +1089,116 @@ async fn enlazar_la_misma_cuenta_50_veces_a_la_vez_siempre_devuelve_la_persona()
     while let Some(r) = a_la_vez.join_next().await {
         assert_eq!(r.unwrap(), Some(persona));
     }
+}
+
+// Seguridad: un texto de inyección SQL en el slug, el nombre, el correo y los filtros no ejecuta nada: se rechaza o se
+// guarda como texto.
+/// Un `' OR 1=1 --` se rechaza (400 o 422) donde la regla del campo no lo deja pasar, y donde sí cabe (nombre y
+/// correo) se guarda tal cual como texto. Las tablas siguen ahí y no apareció ninguna fila de más.
+#[tokio::test]
+async fn una_inyeccion_sql_se_rechaza_o_es_solo_texto_y_no_tiene_efectos() {
+    let Some((app, pool)) = app().await else { return };
+    let veneno = "x' OR 1=1 --";
+    let rechazado = |s: StatusCode| s == StatusCode::BAD_REQUEST || s == StatusCode::UNPROCESSABLE_ENTITY;
+    // El slug solo admite minúsculas, números y guiones: se rechaza y no crea nada.
+    let (s, e, _) = pedir(
+        &app,
+        Method::POST,
+        "/v1/empresas",
+        Some(json!({"nombre": "Renaser", "slug": veneno})),
+    )
+    .await;
+    assert_eq!(
+        (s, e["error"]["campo"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("slug"))
+    );
+    // El nombre sí admite el texto: se guarda tal cual, no como parte de una consulta.
+    let (s, creada, _) = pedir(
+        &app,
+        Method::POST,
+        "/v1/empresas",
+        Some(json!({"nombre": veneno, "slug": slug()})),
+    )
+    .await;
+    assert_eq!(
+        (s, creada["nombre"].as_str()),
+        (StatusCode::CREATED, Some(veneno))
+    );
+    let id = creada["id"].as_str().unwrap();
+    // Los filtros y las rutas con texto de inyección se rechazan.
+    let (s, _, _) = pedir(
+        &app,
+        Method::GET,
+        "/v1/empresas?estado=x%27%20OR%201%3D1%20--",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, _, _) = pedir(
+        &app,
+        Method::GET,
+        "/v1/empresas?despues=x%27%20OR%201%3D1%20--",
+        None,
+    )
+    .await;
+    assert!(
+        rechazado(s),
+        "el cursor con texto de SQL debe rechazarse, dio {s}"
+    );
+    let (s, _, _) = pedir(&app, Method::GET, "/v1/empresas/x%27%20OR%201%3D1%20--", None).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _, _) = pedir(
+        &app,
+        Method::GET,
+        &format!("/v1/empresas/{id}/usuarios?rol_id=x%27%20OR%201%3D1%20--"),
+        None,
+    )
+    .await;
+    assert!(
+        rechazado(s),
+        "el filtro por rol con texto de SQL debe rechazarse, dio {s}"
+    );
+    // Un correo con comilla y comentario de SQL, pero sin espacios, es un correo raro y se guarda como texto.
+    let correo = "o'x'--@renaser.pe";
+    let alta = json!({"correo": correo, "nombre": veneno, "rol_id": rol(&app, id, "Gerencia").await});
+    let (s, m, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{id}/usuarios"),
+        Some(alta),
+    )
+    .await;
+    assert_eq!(
+        (s, m["correo"].as_str(), m["nombre"].as_str()),
+        (StatusCode::CREATED, Some(correo), Some(veneno))
+    );
+    // Con espacios y punto y coma no es un correo: 422.
+    let mala = json!({"correo": "a'; DROP TABLE usuarios.usuarios; --@renaser.pe", "nombre": "Ana", "rol_id": rol(&app, id, "Gerencia").await});
+    let (s, e, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{id}/usuarios"),
+        Some(mala),
+    )
+    .await;
+    assert_eq!(
+        (s, e["error"]["campo"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("correo"))
+    );
+    // Sin efectos: las tablas siguen ahí, el slug venenoso no se creó y el filtro no devolvió «todo».
+    let con_slug_venenoso: i64 = sqlx::query_scalar("SELECT count(*) FROM empresas.empresas WHERE slug = $1")
+        .bind(veneno)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(con_slug_venenoso, 0);
+    let tablas: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_tables WHERE (schemaname, tablename) IN (('empresas', 'empresas'), ('usuarios', 'usuarios'), ('usuarios', 'membresias'))",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(tablas, 3, "una inyección no debe borrar tablas");
+    let (_, lista, _) = pedir(&app, Method::GET, &format!("/v1/empresas/{id}/usuarios"), None).await;
+    assert_eq!(lista["datos"].as_array().unwrap().len(), 1);
 }

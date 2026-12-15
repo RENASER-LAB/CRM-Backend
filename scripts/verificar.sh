@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verificación del backend: es la parada medible del bucle «verificar» del arnés. Sale con 0 solo si TODO pasa.
 #
-#   scripts/verificar.sh            arnés + aceptación + formato + check + clippy + todas las pruebas
+#   scripts/verificar.sh            arnés + aceptación + seguridad marcada + formato + check + clippy + todas las pruebas
 #                                   (con PostgreSQL 18 de prueba)
 #   scripts/verificar.sh --rapido   lo mismo sin las pruebas ni la base
 #
@@ -31,9 +31,10 @@ fi
 paso "${ARNES[@]}" validar
 paso node -e 'JSON.parse(require("node:fs").readFileSync("funcionalidades.json", "utf8"))'
 
-# 1b. Las pruebas de aceptación (specs/004-cinco-tipos-de-prueba): cada escenario de las specs tiene su prueba con su id.
-#     Solo lee archivos, por eso también corre en --rapido.
+# 1b. Las pruebas de aceptación y de seguridad (specs/004-cinco-tipos-de-prueba): cada escenario de las specs tiene su
+#     prueba con su id, y hay pruebas marcadas «Seguridad:». Solo leen archivos, por eso también corren en --rapido.
 paso scripts/aceptacion.sh
+paso scripts/aceptacion.sh --seguridad
 
 # 2. El código Rust (sección 6 de arquitectura.md). --locked: si Cargo.lock no coincide, falla en vez de cambiarlo.
 if [[ ! -f Cargo.toml ]]; then
