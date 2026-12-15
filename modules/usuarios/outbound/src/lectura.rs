@@ -8,6 +8,8 @@ use crate::filas::{FilaMiembro, leer_fila};
 use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, Permiso, RolId, UsuarioId, Version};
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgConnection, PgPool};
+use std::collections::HashSet;
+use std::sync::{Mutex, OnceLock};
 use usuarios_application::ports::outbound::{LeerMiembros, LeerPermisosRol, LeerRoles, PersonasGlobales};
 use usuarios_application::{MiembroVista, PermisosRolVista, RolVista};
 use usuarios_domain::EstadoMembresia;
@@ -65,14 +67,25 @@ impl LeerRoles for LecturaUsuariosPg {
     }
 }
 
+/// ¿Es la primera vez que este proceso ve ese código desconocido? Guarda los códigos vistos en un conjunto (acotado por
+/// el catálogo de la base) para que [`permisos_de`] lo anote una sola vez y no en cada pedido.
+fn primera_vez(codigo: &str) -> bool {
+    static VISTOS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    VISTOS
+        .get_or_init(Default::default)
+        .lock()
+        .is_ok_and(|mut vistos| vistos.insert(codigo.to_owned()))
+}
+
 /// Los códigos de la base como permisos, sin repetir y en el orden del catálogo. Un código que este binario no conoce
-/// (la base ya tiene el permiso de una fase más nueva) se deja fuera y se anota: negar lo desconocido es lo seguro.
+/// (la base ya tiene el permiso de una fase más nueva) se deja fuera y se anota una sola vez ([`primera_vez`]): negar lo
+/// desconocido es lo seguro. La usan [`LeerPermisosRol`] y la lectura de membresías.
 fn permisos_de(codigos: &[String]) -> Vec<Permiso> {
     let mut permisos: Vec<Permiso> = codigos
         .iter()
         .filter_map(|c| {
             let p = Permiso::desde_codigo(c);
-            if p.is_none() {
+            if p.is_none() && primera_vez(c) {
                 tracing::warn!(codigo = %c, "permiso desconocido en la base; se ignora");
             }
             p
@@ -214,5 +227,28 @@ impl PersonasGlobales for LecturaUsuariosPg {
                 .await
                 .map_err(error_almacen)?;
         Ok(filas.into_iter().map(Membresia::from).collect())
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn un_codigo_desconocido_se_anota_solo_la_primera_vez() {
+        assert!(primera_vez("pruebas:codigo_nuevo"));
+        assert!(!primera_vez("pruebas:codigo_nuevo"));
+        assert!(primera_vez("pruebas:otro_codigo"));
+    }
+
+    #[test]
+    fn los_permisos_salen_sin_repetir_en_el_orden_del_catalogo_y_sin_los_desconocidos() {
+        let de_la_base: Vec<String> = ["roles:ver", "pruebas:futuro", "personas:ver", "roles:ver"]
+            .map(String::from)
+            .into();
+        assert_eq!(
+            permisos_de(&de_la_base),
+            vec![Permiso::PersonasVer, Permiso::RolesVer]
+        );
     }
 }
