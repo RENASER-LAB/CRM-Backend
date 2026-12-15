@@ -24,6 +24,7 @@ members = [
     "modules/identidad/outbound",
     "modules/seguimiento/api",
     "modules/seguimiento/domain",
+    "modules/seguimiento/application",
     "modules/notificaciones/api",
     "modules/notificaciones/domain",
     "modules/notificaciones/application",
@@ -94,6 +95,7 @@ identidad-inbound = { path = "modules/identidad/inbound" }
 identidad-outbound = { path = "modules/identidad/outbound" }
 seguimiento-api = { path = "modules/seguimiento/api" }
 seguimiento-domain = { path = "modules/seguimiento/domain" }
+seguimiento-application = { path = "modules/seguimiento/application" }
 notificaciones-api = { path = "modules/notificaciones/api" }
 notificaciones-domain = { path = "modules/notificaciones/domain" }
 notificaciones-application = { path = "modules/notificaciones/application" }

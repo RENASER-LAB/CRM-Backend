@@ -2,7 +2,7 @@
 //! `obtenerLeads`. Son funciones puras: la hora y la ventana de «hoy» entran como datos (ARCH-05). La bandeja de PostgreSQL
 //! repite esta regla con un `CASE` para poder ordenar y contar en la base; una prueba de integración cruza las dos.
 
-use crate::valores::Etapa;
+use crate::valores::{ErrorDato, Etapa};
 use std::cmp::{Ordering, Reverse};
 use time::OffsetDateTime;
 
@@ -28,6 +28,17 @@ impl EstadoAtencion {
             Self::Hoy => "hoy",
             Self::AlDia => "al-dia",
         }
+    }
+
+    /// Lee un estado por su texto exacto (el filtro `estado` de la bandeja); otra cosa es un dato inválido del campo `estado`.
+    pub fn desde_texto(texto: &str) -> Result<Self, ErrorDato> {
+        [Self::SinAtender, Self::Vencida, Self::Hoy, Self::AlDia]
+            .into_iter()
+            .find(|e| e.como_texto() == texto)
+            .ok_or_else(|| ErrorDato {
+                campo: "estado",
+                motivo: "debe ser sin-atender, vencida, hoy o al-dia".into(),
+            })
     }
 
     /// El lugar en la bandeja: lo más urgente primero.
@@ -75,6 +86,21 @@ pub struct Atencion {
     pub en_alerta: bool,
 }
 
+impl Atencion {
+    /// Arma la atención a partir del estado y la espera, y decide la alerta: `vencida`, o `sin-atender` con más de
+    /// [`PLAZO_PRIMER_CONTACTO_MIN`] minutos. La usan [`calcular_atencion`] y el adaptador de la bandeja, que trae el estado
+    /// y la espera ya calculados por la base.
+    pub const fn nueva(estado: EstadoAtencion, minutos_espera: i64) -> Self {
+        Self {
+            estado,
+            minutos_espera,
+            en_alerta: matches!(estado, EstadoAtencion::Vencida)
+                || (matches!(estado, EstadoAtencion::SinAtender)
+                    && minutos_espera > PLAZO_PRIMER_CONTACTO_MIN),
+        }
+    }
+}
+
 /// Calcula la atención, igual que `estadoDe` y `aVista` del frontend: etapa cerrada → `al-dia`; sin `atendido_en` →
 /// `sin-atender`; con su próxima tarea ya vencida → `vencida`; con esa tarea dentro de hoy → `hoy`; si no, `al-dia`. La usa la
 /// ficha y es el modelo del `CASE` de la bandeja.
@@ -95,12 +121,7 @@ pub fn calcular_atencion(d: &DatosDeAtencion, ahora: OffsetDateTime, hoy: Ventan
         (EstadoAtencion::Vencida, Some(vence)) => (ahora - vence).whole_minutes(),
         _ => 0,
     };
-    Atencion {
-        estado,
-        minutos_espera,
-        en_alerta: estado == EstadoAtencion::Vencida
-            || (estado == EstadoAtencion::SinAtender && minutos_espera > PLAZO_PRIMER_CONTACTO_MIN),
-    }
+    Atencion::nueva(estado, minutos_espera)
 }
 
 /// Compara dos oportunidades por urgencia, para la bandeja: primero el estado (`sin-atender`, `vencida`, `hoy`, `al-dia`),
@@ -234,6 +255,25 @@ mod pruebas {
                     (EstadoAtencion::AlDia, 0, false)
                 );
             }
+        }
+    }
+
+    #[test]
+    fn un_estado_se_lee_por_su_texto_exacto() {
+        for e in [
+            EstadoAtencion::SinAtender,
+            EstadoAtencion::Vencida,
+            EstadoAtencion::Hoy,
+            EstadoAtencion::AlDia,
+        ] {
+            assert_eq!(EstadoAtencion::desde_texto(e.como_texto()), Ok(e));
+        }
+        for malo in ["", "todos", "Hoy", "al_dia"] {
+            assert_eq!(
+                EstadoAtencion::desde_texto(malo).unwrap_err().campo,
+                "estado",
+                "{malo:?}"
+            );
         }
     }
 

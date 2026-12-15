@@ -152,6 +152,14 @@ impl CanalTarea {
             Self::Correo => "correo",
         }
     }
+
+    /// Lee un canal por su texto exacto; `None` si no es uno de los tres (la base no deja guardar otro). La usa el adaptador
+    /// al leer una tarea.
+    pub fn desde_texto(texto: &str) -> Option<Self> {
+        [Self::Whatsapp, Self::Llamada, Self::Correo]
+            .into_iter()
+            .find(|c| c.como_texto() == texto)
+    }
 }
 
 /// Qué tipo de interacción con la persona se registra a mano.
@@ -282,6 +290,8 @@ mod pruebas {
         }
         assert_eq!(TipoInteraccion::desde_texto("sms").unwrap_err().campo, "tipo");
         assert_eq!(CanalTarea::Llamada.como_texto(), "llamada");
+        assert_eq!(CanalTarea::desde_texto("correo"), Some(CanalTarea::Correo));
+        assert_eq!(CanalTarea::desde_texto("sms"), None);
     }
 
     #[test]

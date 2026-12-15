@@ -1,0 +1,122 @@
+//! Puertos de salida de los comandos: escribir oportunidades, tareas e interacciones y devolver cómo quedaron. Cada método
+//! recibe el [`Autor`] del cambio y deja su fila de auditoría en la MISMA transacción: si el cambio falla no queda fila, y si
+//! la fila falla no se guarda el cambio (018-R15). Los que tocan algo existente reciben el [`Alcance`]: lo ajeno no existe.
+
+use crate::alcance::Alcance;
+use kernel::{Autor, EmpresaId, ErrorAlmacen, OportunidadId, TareaId, UsuarioId, Version};
+use seguimiento_domain::{CambioDeEtapa, CanalTarea, NuevaInteraccion, NuevaOportunidad, Oportunidad};
+use std::future::Future;
+use time::OffsetDateTime;
+
+/// Por qué no se pudo guardar.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ErrorGuardar {
+    /// La oportunidad o la tarea no existe en la empresa, o es de otro asesor y quien pide no ve todo.
+    #[error("no existe")]
+    NoExiste,
+    #[error("la oportunidad cambió desde que se leyó")]
+    ConflictoVersion,
+    /// El asesor no es una persona de la empresa (lo dice la clave foránea).
+    #[error("el asesor no es de la empresa")]
+    AsesorNoExiste,
+    #[error(transparent)]
+    Almacen(#[from] ErrorAlmacen),
+}
+
+/// Una tarea tal como quedó guardada.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TareaGuardada {
+    pub id: TareaId,
+    pub paso_cadencia: Option<u8>,
+    pub canal: CanalTarea,
+    pub texto: String,
+    pub vence_en: OffsetDateTime,
+    pub hecha_en: Option<OffsetDateTime>,
+}
+
+/// Lo que devuelve crear una oportunidad: ella y sus tareas de cadencia, por orden de día.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OportunidadGuardada {
+    pub oportunidad: Oportunidad,
+    pub tareas: Vec<TareaGuardada>,
+}
+
+/// Lo que devuelve marcar una tarea como hecha.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TareaHecha {
+    pub tarea: TareaGuardada,
+    pub oportunidad: OportunidadId,
+    /// Los pasos de la cadencia hechos de esa oportunidad, con este incluido.
+    pub intentos: i64,
+}
+
+/// Lo que devuelve registrar una interacción.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InteraccionGuardada {
+    pub creado_en: OffsetDateTime,
+    /// `true` si esta interacción marcó `atendido_en`.
+    pub marco_atencion: bool,
+}
+
+/// Escribir oportunidades.
+pub trait GuardarOportunidad: Send + Sync {
+    /// En una transacción: el lead (si trae origen), la oportunidad en `nuevo` con su primera fila de historial, sus tareas de
+    /// cadencia y la fila `crear`. Si algo falla, no queda nada. [`ErrorGuardar::AsesorNoExiste`] si el asesor no es de la
+    /// empresa.
+    fn crear(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        nueva: &NuevaOportunidad,
+    ) -> impl Future<Output = Result<OportunidadGuardada, ErrorGuardar>> + Send;
+    /// Pasa la oportunidad a la etapa del cambio solo si `version` coincide. Si de verdad cambia (de etapa o de motivo), sube la
+    /// versión y anota el historial y `cambiar_etapa`; si pide lo mismo que ya tiene, la devuelve como está, sin tocar nada.
+    fn mover_de_etapa(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        alcance: Alcance,
+        oportunidad: OportunidadId,
+        cambio: &CambioDeEtapa,
+        version: Version,
+    ) -> impl Future<Output = Result<Oportunidad, ErrorGuardar>> + Send;
+    /// Cambia el asesor solo si `version` coincide; pasa también las tareas pendientes al nuevo asesor y anota
+    /// `cambiar_asesor`. Pedir el mismo asesor no cambia nada.
+    fn cambiar_asesor(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        alcance: Alcance,
+        oportunidad: OportunidadId,
+        asesor: Option<UsuarioId>,
+        version: Version,
+    ) -> impl Future<Output = Result<Oportunidad, ErrorGuardar>> + Send;
+}
+
+/// Escribir tareas.
+pub trait GuardarTarea: Send + Sync {
+    /// Pone `hecha_en = ahora` si todavía no la tiene; repetirlo devuelve la misma hora y no anota nada. Si cambió, anota
+    /// `hacer_tarea`.
+    fn marcar_hecha(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        alcance: Alcance,
+        tarea: TareaId,
+        ahora: OffsetDateTime,
+    ) -> impl Future<Output = Result<TareaHecha, ErrorGuardar>> + Send;
+}
+
+/// Escribir interacciones.
+pub trait GuardarInteraccion: Send + Sync {
+    /// Guarda la interacción; si es de una persona del equipo y la oportunidad no tenía `atendido_en`, lo pone a `ahora`
+    /// (solo la primera vez, aunque lleguen dos a la vez). Anota `registrar` y, si marcó la atención, `atender`.
+    fn registrar(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        alcance: Alcance,
+        nueva: &NuevaInteraccion,
+        ahora: OffsetDateTime,
+    ) -> impl Future<Output = Result<InteraccionGuardada, ErrorGuardar>> + Send;
+}

@@ -52,7 +52,8 @@ frontend es esa oportunidad con el nombre del contacto.
    los da a los roles de las empresas que ya existen, el Administrador incluido.
 3. **[018-R3]** Crear una oportunidad busca o crea el contacto por teléfono con `contactos-api`, la deja en `nuevo`, con su
    primera fila de historial, su cadencia de cuatro tareas y su fila de auditoría, todo en una transacción. Si algo falla, no
-   queda nada de eso.
+   queda nada de eso. (El contacto lo guarda `contactos` en su propia transacción: si lo demás falla, el contacto queda y
+   repetir el pedido lo reutiliza.)
 4. **[018-R4]** La cadencia tiene los cuatro pasos de D3 y la fecha de cada tarea es el ingreso más N días (0, 1, 3 y 7).
 5. **[018-R5]** La bandeja (`GET …/leads`) trae el estado calculado de cada oportunidad, la alerta cuando lleva más de 15
    minutos sin atender, los conteos de las pestañas (`sin_atender`, `hoy`, `vencida`, `todos`) y acepta el filtro por marca.
@@ -74,8 +75,9 @@ frontend es esa oportunidad con el nombre del contacto.
     hoy o ya vencieron; sin atender, vencidas, inscritos de la semana, minutos de primera respuesta y porcentaje de
     contactados; y, por asesor, asignados, contactados, inscritos y vencidas.
 13. **[018-R13]** Sin token, 401. Con token pero sin el permiso, 403. Una empresa, una oportunidad o una tarea que no son de
-    quien pregunta (o que son de otro asesor, sin `ver_todo`), 404. Una empresa suspendida se puede leer pero no admite
-    cambios (409 `empresa_suspendida`). Cada negación queda en las trazas.
+    quien pregunta (o que son de otro asesor, sin `ver_todo`), 404. Una empresa suspendida la lee admin-plataforma pero no admite
+    cambios (409 `empresa_suspendida`); a quien trabaja en ella no se le muestra (404), como en usuarios y contactos. Cada
+    negación queda en las trazas.
 14. **[018-R14]** Una empresa no ve ni escribe lo de otra, tampoco directo en la base: la seguridad por fila lo impide y las
     claves foráneas rechazan una oportunidad que mezcle empresas.
 15. **[018-R15]** Cada cambio (crear, mover de etapa, cambiar asesor, marcar una tarea, registrar una interacción) deja su fila
@@ -123,7 +125,8 @@ frontend es esa oportunidad con el nombre del contacto.
 17. **[018-A17]** Dados el resumen y el rendimiento de un conjunto conocido, entonces los números coinciden con los de `consultas.ts`.
 18. **[018-A18]** Dado un token ausente o inválido, entonces 401 en todas las rutas; un Gerencia sin el permiso `seguimiento:manejar`
     (quitado por el Administrador) recibe 403 al crear, mover, asignar, marcar o registrar, y 200 al leer.
-19. **[018-A19]** Dada una empresa suspendida, cuando se lee, 200; cuando se crea o se cambia algo, 409 `empresa_suspendida`.
+19. **[018-A19]** Dada una empresa suspendida, cuando admin-plataforma la lee, 200; cuando crea o cambia algo, 409
+    `empresa_suspendida`; para una persona de esa empresa, 404.
 20. **[018-A20]** Dado un cliente directo de la base como `crm_app`, cuando lee `oportunidades` sin fijar empresa ve cero filas, con la
     empresa A no ve las de B y no puede escribir una de B con la empresa A fijada; `DELETE` en cualquier tabla y `UPDATE` en el
     historial, las interacciones y la auditoría dan «permiso denegado» (42501).

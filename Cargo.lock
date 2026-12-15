@@ -1759,6 +1759,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "seguimiento-application"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "seguimiento-api",
+ "seguimiento-domain",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "seguimiento-domain"
 version = "0.1.0"
 dependencies = [

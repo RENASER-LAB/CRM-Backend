@@ -1,0 +1,138 @@
+//! Puertos de salida de las consultas: leer ya armado como vistas, sin pasar por las entidades del dominio. Todos reciben el
+//! [`Alcance`] (lo propio o todo) y la hora; la base cuenta «hoy» en la zona `America/Lima`.
+
+use crate::alcance::Alcance;
+use crate::vista::{
+    ColumnaVista, ContactoVista, LeadVista, PestanasVista, RendimientoVista, ResumenVista, TareaDeHoyVista,
+};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, OportunidadId, TareaId, UsuarioId, Version};
+use seguimiento_domain::{CanalTarea, EstadoAtencion, Etapa, Origen, VentanaDelDia};
+use std::future::Future;
+use time::OffsetDateTime;
+
+/// Cómo filtrar la bandeja.
+#[derive(Debug, Clone, Copy)]
+pub struct CriterioBandeja {
+    pub marca: Option<MarcaId>,
+    /// La pestaña: un estado, o `None` para «todos».
+    pub estado: Option<EstadoAtencion>,
+    pub limite: Limite,
+}
+
+/// Lo que lee la bandeja: las cuentas de las pestañas, las filas y si había más.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BandejaLeida {
+    pub pestanas: PestanasVista,
+    pub filas: Vec<LeadVista>,
+    pub hay_mas: bool,
+}
+
+/// Una tarea de la ficha, tal como está en la base.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TareaLeida {
+    pub id: TareaId,
+    pub paso_cadencia: Option<u8>,
+    pub canal: CanalTarea,
+    pub texto: String,
+    pub vence_en: OffsetDateTime,
+    pub hecha_en: Option<OffsetDateTime>,
+}
+
+/// Una entrada de la línea de tiempo, tal como está en la base.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntradaLeida {
+    pub fecha: OffsetDateTime,
+    /// Una interacción (`llamada`, `nota` o `correo`) o un cambio de etapa (la etapa).
+    pub tipo_o_etapa: &'static str,
+    pub es_interaccion: bool,
+    pub texto: Option<String>,
+    pub de_bot: bool,
+    pub autor_id: Option<UsuarioId>,
+}
+
+/// Todo lo que lee la ficha de una oportunidad.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FichaLeida {
+    pub id: OportunidadId,
+    pub contacto: ContactoVista,
+    pub marca_id: MarcaId,
+    pub asesor_id: Option<UsuarioId>,
+    pub etapa: Etapa,
+    pub motivo_perdida: Option<String>,
+    pub origen: Option<Origen>,
+    pub ingreso: OffsetDateTime,
+    pub atendido_en: Option<OffsetDateTime>,
+    pub version: Version,
+    pub tareas: Vec<TareaLeida>,
+    pub linea_de_tiempo: Vec<EntradaLeida>,
+    /// Hoy, de las 00:00 a las 00:00, en la zona de la empresa: para decir si su próxima tarea es de hoy.
+    pub hoy: VentanaDelDia,
+}
+
+/// Leer la bandeja de leads.
+pub trait LeerBandeja: Send + Sync {
+    /// Las oportunidades visibles con su estado calculado, ordenadas por estado, espera y vencimiento, hasta `limite` (y si
+    /// hay más), con las cuentas de las cuatro pestañas (con el filtro de marca, sin el de estado).
+    fn bandeja(
+        &self,
+        empresa: EmpresaId,
+        alcance: Alcance,
+        criterio: CriterioBandeja,
+        ahora: OffsetDateTime,
+    ) -> impl Future<Output = Result<BandejaLeida, ErrorAlmacen>> + Send;
+}
+
+/// Leer el kanban.
+pub trait LeerKanban: Send + Sync {
+    /// Las seis columnas, cada una con su total y sus primeras `limite` oportunidades visibles, de la más nueva a la más
+    /// vieja.
+    fn kanban(
+        &self,
+        empresa: EmpresaId,
+        alcance: Alcance,
+        marca: Option<MarcaId>,
+        limite: Limite,
+        ahora: OffsetDateTime,
+    ) -> impl Future<Output = Result<Vec<ColumnaVista>, ErrorAlmacen>> + Send;
+}
+
+/// Leer la ficha de una oportunidad.
+pub trait LeerFicha: Send + Sync {
+    /// La ficha, o `None` si no existe o no es visible para ese alcance.
+    fn ficha(
+        &self,
+        empresa: EmpresaId,
+        alcance: Alcance,
+        oportunidad: OportunidadId,
+        ahora: OffsetDateTime,
+    ) -> impl Future<Output = Result<Option<FichaLeida>, ErrorAlmacen>> + Send;
+}
+
+/// Leer las tareas de hoy.
+pub trait LeerTareasDeHoy: Send + Sync {
+    /// Las tareas pendientes de oportunidades abiertas que vencen hoy o ya vencieron, por hora de vencimiento.
+    fn tareas_de_hoy(
+        &self,
+        empresa: EmpresaId,
+        alcance: Alcance,
+        ahora: OffsetDateTime,
+    ) -> impl Future<Output = Result<Vec<TareaDeHoyVista>, ErrorAlmacen>> + Send;
+}
+
+/// Leer los indicadores.
+pub trait LeerIndicadores: Send + Sync {
+    /// Los cinco números de gerencia de lo visible.
+    fn resumen(
+        &self,
+        empresa: EmpresaId,
+        alcance: Alcance,
+        ahora: OffsetDateTime,
+    ) -> impl Future<Output = Result<ResumenVista, ErrorAlmacen>> + Send;
+    /// Por asesor, lo asignado, lo contactado, lo inscrito y lo vencido de lo visible.
+    fn rendimiento(
+        &self,
+        empresa: EmpresaId,
+        alcance: Alcance,
+        ahora: OffsetDateTime,
+    ) -> impl Future<Output = Result<Vec<RendimientoVista>, ErrorAlmacen>> + Send;
+}
