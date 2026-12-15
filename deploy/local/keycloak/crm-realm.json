@@ -93,6 +93,36 @@
       ]
     },
     {
+      "username": "ana",
+      "email": "ana@renaser.pe",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Ana",
+      "lastName": "Salas",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "solo-pruebas",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "beto",
+      "email": "beto@renaser.pe",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Beto",
+      "lastName": "Rojas",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "solo-pruebas",
+          "temporary": false
+        }
+      ]
+    },
+    {
       "username": "sinverificar",
       "email": "sinverificar@renaser.pe",
       "emailVerified": false,
