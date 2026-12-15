@@ -255,6 +255,66 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
+name = "contactos-api"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "contactos-application"
+version = "0.1.0"
+dependencies = [
+ "contactos-api",
+ "contactos-domain",
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "contactos-domain"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "uuid",
+]
+
+[[package]]
+name = "contactos-inbound"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "contactos-application",
+ "kernel",
+ "plataforma",
+ "serde",
+ "time",
+ "uuid",
+]
+
+[[package]]
+name = "contactos-outbound"
+version = "0.1.0"
+dependencies = [
+ "contactos-api",
+ "contactos-application",
+ "contactos-domain",
+ "empresas-api",
+ "kernel",
+ "plataforma",
+ "serde_json",
+ "sqlx",
+ "time",
+ "uuid",
+]
+
+[[package]]
 name = "core-foundation"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

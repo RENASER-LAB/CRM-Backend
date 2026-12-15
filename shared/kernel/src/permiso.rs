@@ -50,6 +50,8 @@ catalogo! {
     InvitacionesManejar => ("invitaciones:manejar", "Invitar personas por correo, reenviar y anular invitaciones"),
     PublicacionesPedir => ("publicaciones:pedir", "Pedir publicaciones al agente, por persona o por IA"),
     PublicacionesVer => ("publicaciones:ver", "Ver las publicaciones y su estado"),
+    ContactosVer => ("contactos:ver", "Ver los contactos de la empresa, sus datos y su consentimiento"),
+    ContactosManejar => ("contactos:manejar", "Crear y cambiar contactos y registrar su consentimiento"),
     ChatsVer => ("chats:ver", "Ver los números y los chats de la empresa"),
     ChatsAtender => ("chats:atender", "Tomar chats, responder, pasarlos, devolverlos al bot y resolverlos"),
 }
@@ -105,6 +107,8 @@ mod pruebas {
                 "invitaciones:manejar",
                 "publicaciones:pedir",
                 "publicaciones:ver",
+                "contactos:ver",
+                "contactos:manejar",
                 "chats:ver",
                 "chats:atender",
             ]

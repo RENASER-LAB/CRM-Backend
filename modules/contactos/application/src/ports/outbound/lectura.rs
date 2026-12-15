@@ -1,0 +1,35 @@
+//! Puertos de salida de las consultas: leer contactos ya armados como vistas, sin pasar por las entidades del dominio.
+
+use crate::busqueda::BusquedaContactos;
+use crate::vista::{ContactoItem, ContactoVista};
+use contactos_api::ContactoResumen;
+use kernel::{ContactoId, EmpresaId, ErrorAlmacen, Limite};
+use std::future::Future;
+
+/// Leer contactos para mostrarlos.
+pub trait LeerContactos: Send + Sync {
+    /// El contacto con sus identidades y su consentimiento vigente, o `None` si no es de la empresa.
+    fn contacto(
+        &self,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+    ) -> impl Future<Output = Result<Option<ContactoVista>, ErrorAlmacen>> + Send;
+    /// Hasta `limite + 1` contactos ordenados por id, después de `despues`, que cumplen la búsqueda.
+    fn listar(
+        &self,
+        empresa: EmpresaId,
+        busqueda: &BusquedaContactos,
+        despues: Option<ContactoId>,
+        limite: Limite,
+    ) -> impl Future<Output = Result<Vec<ContactoItem>, ErrorAlmacen>> + Send;
+}
+
+/// Leer el resumen que contactos ofrece a los demás módulos.
+pub trait LeerResumenContacto: Send + Sync {
+    /// El resumen, o `None` si el contacto no es de la empresa.
+    fn resumen(
+        &self,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+    ) -> impl Future<Output = Result<Option<ContactoResumen>, ErrorAlmacen>> + Send;
+}

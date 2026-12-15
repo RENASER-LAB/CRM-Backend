@@ -47,6 +47,7 @@ macro_rules! id {
 id!(EmpresaId, "una empresa");
 id!(UsuarioId, "una persona");
 id!(RolId, "un rol de una empresa");
+id!(ContactoId, "un contacto: la persona interesada, una sola vez por empresa");
 id!(ConversacionId, "una conversación (un chat con un contacto en un canal)");
 id!(MensajeId, "un mensaje de una conversación");
 id!(CanalId, "un canal (un número de WhatsApp u otra red conectada)");

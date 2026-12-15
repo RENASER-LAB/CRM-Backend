@@ -1,0 +1,156 @@
+//! Lado de las consultas del adaptador de contactos: SQL directo que arma las vistas, sin pasar por las entidades del
+//! dominio. Cada lectura corre en una transacción fijada a su empresa ([`transaccion_de`]), con la misma seguridad por fila
+//! que la escritura. Implementa [`LeerContactos`], [`LeerResumenContacto`] y [`ConsultaAuditoria`]. No escribe nada (lo
+//! vigila `architecture-tests`); lo que cambia datos está en `escritura.rs`.
+
+use crate::auditoria::SQL_LEER;
+use crate::filas::{FilaContacto, leer_fila};
+use contactos_api::ContactoResumen;
+use contactos_application::ports::outbound::{LeerContactos, LeerResumenContacto};
+use contactos_application::{BusquedaContactos, ContactoItem, ContactoVista};
+use kernel::{
+    ConsultaAuditoria, ContactoId, CursorAuditoria, EmpresaId, ErrorAlmacen, Limite, RegistroAuditoria,
+};
+use plataforma::bd::{error_almacen, transaccion_de};
+use sqlx::{FromRow, PgPool};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+/// Lectura de contactos en PostgreSQL.
+#[derive(Clone)]
+pub struct LecturaContactosPg {
+    pool: PgPool,
+}
+
+impl LecturaContactosPg {
+    pub fn nuevo(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    /// El contacto con `leer_fila`, en una transacción fijada a su empresa, ya como fila. Lo comparten `contacto` y `resumen`.
+    async fn fila(&self, empresa: EmpresaId, contacto: ContactoId) -> Result<Option<FilaContacto>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let fila = leer_fila(&mut tx, empresa, contacto).await?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(fila)
+    }
+}
+
+/// Un renglón de la lista, tal como lo devuelve la consulta de listar.
+#[derive(FromRow)]
+struct FilaItem {
+    id: Uuid,
+    nombre: Option<String>,
+    telefono: Option<String>,
+    correo: Option<String>,
+    creado_en: OffsetDateTime,
+}
+
+impl From<FilaItem> for ContactoItem {
+    fn from(f: FilaItem) -> Self {
+        Self {
+            id: ContactoId::desde(f.id),
+            nombre: f.nombre,
+            telefono: f.telefono,
+            correo: f.correo,
+            creado_en: f.creado_en,
+        }
+    }
+}
+
+impl LeerContactos for LecturaContactosPg {
+    /// Un contacto con todo lo suyo en una sola sentencia ([`leer_fila`]).
+    async fn contacto(
+        &self,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+    ) -> Result<Option<ContactoVista>, ErrorAlmacen> {
+        self.fila(empresa, contacto)
+            .await?
+            .map(FilaContacto::a_vista)
+            .transpose()
+    }
+
+    /// Una página por cursor (id mayor que `despues`). La búsqueda va como parámetros: el texto se compara con `strpos` sobre
+    /// el nombre en minúsculas y los dígitos sobre los teléfonos, así que `%`, `_` y las comillas no tienen ningún efecto.
+    async fn listar(
+        &self,
+        empresa: EmpresaId,
+        busqueda: &BusquedaContactos,
+        despues: Option<ContactoId>,
+        limite: Limite,
+    ) -> Result<Vec<ContactoItem>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas: Vec<FilaItem> = sqlx::query_as(
+            "SELECT c.id, c.nombre, c.creado_en,
+                    (SELECT i.valor FROM contactos.contacto_identidades i
+                     WHERE i.empresa_id = c.empresa_id AND i.contacto_id = c.id AND i.tipo = 'telefono' AND i.es_principal) AS telefono,
+                    (SELECT i.valor FROM contactos.contacto_identidades i
+                     WHERE i.empresa_id = c.empresa_id AND i.contacto_id = c.id AND i.tipo = 'email' AND i.es_principal) AS correo
+             FROM contactos.contactos c
+             WHERE c.empresa_id = $1
+               AND ($2::uuid IS NULL OR c.id > $2)
+               AND ($3::text IS NULL
+                    OR strpos(lower(c.nombre), lower($3)) > 0
+                    OR ($4::text IS NOT NULL AND EXISTS (
+                        SELECT 1 FROM contactos.contacto_identidades t
+                        WHERE t.empresa_id = c.empresa_id AND t.contacto_id = c.id AND t.tipo = 'telefono'
+                          AND strpos(t.valor, $4) > 0)))
+             ORDER BY c.id
+             LIMIT $5",
+        )
+        .bind(empresa.valor())
+        .bind(despues.map(ContactoId::valor))
+        .bind(busqueda.texto.as_deref())
+        .bind(busqueda.digitos.as_deref())
+        .bind(i64::from(limite.valor()) + 1)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(filas.into_iter().map(ContactoItem::from).collect())
+    }
+}
+
+impl LeerResumenContacto for LecturaContactosPg {
+    /// El resumen para otros módulos con la misma lectura de un contacto ([`Self::fila`]): nombre y identidades principales.
+    async fn resumen(
+        &self,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+    ) -> Result<Option<ContactoResumen>, ErrorAlmacen> {
+        let vista = self
+            .fila(empresa, contacto)
+            .await?
+            .map(FilaContacto::a_vista)
+            .transpose()?;
+        Ok(vista.map(|v| {
+            let principal = |tipo: &str| {
+                v.identidades
+                    .iter()
+                    .find(|i| i.tipo == tipo && i.es_principal)
+                    .map(|i| i.valor.clone())
+            };
+            ContactoResumen {
+                id: v.id,
+                telefono: principal("telefono"),
+                correo: principal("email"),
+                whatsapp_id: principal("whatsapp_id"),
+                nombre: v.nombre,
+            }
+        }))
+    }
+}
+
+impl ConsultaAuditoria for LecturaContactosPg {
+    /// La auditoría de la empresa en `contactos.auditoria`, con [`plataforma::auditoria::leer`]: una página por cursor
+    /// `(creado_en, id)` dentro de una transacción fijada a la empresa. Solo lee.
+    async fn auditoria(
+        &self,
+        empresa: EmpresaId,
+        despues: Option<CursorAuditoria>,
+        limite: Limite,
+    ) -> Result<Vec<RegistroAuditoria>, ErrorAlmacen> {
+        plataforma::auditoria::leer(&self.pool, SQL_LEER, empresa, despues, limite).await
+    }
+}
