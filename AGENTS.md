@@ -33,7 +33,7 @@ módulos reales, los crates de apoyo, el proveedor de OIDC y los modelos de IA. 
 | `scripts/verificar.sh --rapido` | arnés válido + formato (`cargo fmt`) + `clippy` sin avisos | en cada cambio |
 | `scripts/verificar.sh` | lo anterior + `cargo check --locked` + todas las pruebas, con PostgreSQL 18 de prueba en Docker | **antes de decir «terminado»**; debe salir en 0 |
 | `scripts/e2e.sh` | levanta base y servicio, le hace pedidos reales con `curl` y revisa su registro | después de verificar |
-| `docker compose -f deploy/local/compose.yaml up -d` | PostgreSQL 18 (`127.0.0.1:15450`) y Keycloak (`127.0.0.1:18450`) para desarrollar | al trabajar en local |
+| `docker compose -f deploy/local/compose.yaml up -d` | PostgreSQL 18 (`127.0.0.1:15450`), Keycloak (`127.0.0.1:18450`) y Mailpit (SMTP `127.0.0.1:11025`, página y API `127.0.0.1:18470`) para desarrollar | al trabajar en local |
 | `arnes correr` | corre el comando del nodo actual y avanza según su código de salida | en el nodo «verificar» del arnés |
 
 - Compilar es pesado: el perfil lo pasa por `~/.config/renaser-e2e/herramientas/pesado.sh` (un trabajo pesado a la vez
