@@ -1,0 +1,383 @@
+//! Cuenta cuántos viajes a PostgreSQL hace cada ruta de `/v1` (spec 006) y falla si alguna manda más que su tope. Si
+//! alguien agrega una consulta de más, esta prueba lo dice con la lista de sentencias de esa ruta.
+//!
+//! Cómo se cuenta: SQLx deja un evento de `tracing` con el destino `sqlx::query` por cada sentencia que ejecuta
+//! (nivel DEBUG; ver `QueryLogger` en sqlx-core 0.9.1). Aquí un suscriptor los guarda. SQLx no registra el `BEGIN`, así
+//! que se suma uno por cada transacción, y cada transacción de [`plataforma::bd`] empieza con un `set_config`.
+//! Un viaje es entonces: cada sentencia registrada (incluido `COMMIT`) más un `BEGIN` por transacción.
+//!
+//! Va en su propio binario y con un solo hilo: el suscriptor se fija con `set_default`, que es por hilo, y `tracing`
+//! guarda por proceso el interés de cada punto de registro (como en `platform/tests/trazas.rs`).
+//!
+//! Necesita la base de prueba (`TEST_DATABASE_URL` y `TEST_DATABASE_URL_MIGRACIONES`); sin ella se salta, salvo con
+//! `EXIGIR_BD=1`.
+#![allow(clippy::unwrap_used)]
+
+mod comun;
+
+use axum::Router;
+use axum::http::{Method, StatusCode};
+use comun::{agregar, app_con, correo, pedir_como, slug};
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use tracing::field::{Field, Visit};
+use tracing::{Event, Subscriber};
+use tracing_subscriber::Layer;
+use tracing_subscriber::layer::{Context, SubscriberExt};
+
+/// El tope de viajes de cada ruta, medido con una persona ya enlazada (salvo donde el nombre diga otra cosa). Bajarlo
+/// es bienvenido; subirlo exige explicar en el commit qué consulta nueva hace falta.
+const TOPES: [(&str, usize); 16] = [
+    ("POST /v1/empresas", 4),
+    ("GET /v1/empresas", 3),
+    ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 9),
+    ("GET /v1/empresas/{id}", 6),
+    ("PATCH /v1/empresas/{id}", 4),
+    ("POST /v1/empresas/{id}/suspender", 4),
+    ("POST /v1/empresas/{id}/suspender (ya suspendida)", 3),
+    ("POST /v1/empresas/{id}/activar", 4),
+    ("GET /v1/empresas/{id}/roles (primera vez: crea los base)", 12),
+    ("GET /v1/empresas/{id}/roles", 14),
+    ("POST /v1/empresas/{id}/usuarios", 16),
+    ("GET /v1/empresas/{id}/usuarios", 14),
+    ("GET /v1/empresas/{id}/usuarios/{usuario}", 14),
+    ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 15),
+    ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 19),
+    ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 19),
+];
+
+/// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
+#[derive(Default)]
+struct Campos {
+    resumen: String,
+    completo: String,
+}
+
+impl Visit for Campos {
+    fn record_str(&mut self, campo: &Field, valor: &str) {
+        match campo.name() {
+            "summary" => self.resumen = valor.to_owned(),
+            "db.statement" => self.completo = valor.to_owned(),
+            _ => {}
+        }
+    }
+    fn record_debug(&mut self, _: &Field, _: &dyn std::fmt::Debug) {}
+}
+
+/// Guarda cada sentencia que ejecuta SQLx, con los espacios y saltos de línea juntados en uno.
+#[derive(Clone, Default)]
+struct Registro(Arc<Mutex<Vec<String>>>);
+
+impl<S: Subscriber> Layer<S> for Registro {
+    fn on_event(&self, evento: &Event<'_>, _: Context<'_, S>) {
+        if evento.metadata().target() != "sqlx::query" {
+            return;
+        }
+        let mut c = Campos::default();
+        evento.record(&mut c);
+        let sql = if c.completo.trim().is_empty() {
+            c.resumen
+        } else {
+            c.completo
+        };
+        let sql = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+        self.0.lock().unwrap().push(sql);
+    }
+}
+
+impl Registro {
+    /// Lo registrado hasta ahora; deja el registro vacío para la próxima medición.
+    fn tomar(&self) -> Vec<String> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+}
+
+/// Viajes a la base de una lista de sentencias: cada una, más el `BEGIN` que SQLx no registra de cada transacción (una
+/// transacción empieza siempre con `set_config`, ver [`plataforma::bd::transaccion_de`]).
+fn viajes(sentencias: &[String]) -> usize {
+    sentencias.len()
+        + sentencias
+            .iter()
+            .filter(|s| s.starts_with("SELECT set_config"))
+            .count()
+}
+
+/// Una ruta medida: su nombre y las sentencias que mandó.
+struct Medicion {
+    nombre: &'static str,
+    sentencias: Vec<String>,
+}
+
+/// Hace los pedidos y guarda, de los medidos, qué sentencias mandó cada uno.
+struct Medidor<'a> {
+    app: &'a Router,
+    registro: &'a Registro,
+    mediciones: Vec<Medicion>,
+}
+
+impl Medidor<'_> {
+    /// Un pedido medido: guarda sus sentencias bajo `nombre` y devuelve el cuerpo. Exige el estado esperado, para no
+    /// medir un error.
+    async fn medir(
+        &mut self,
+        nombre: &'static str,
+        esperado: StatusCode,
+        token: &str,
+        metodo: Method,
+        ruta: &str,
+        cuerpo: Option<Value>,
+    ) -> Value {
+        self.registro.tomar();
+        let (estado, cuerpo, _) = pedir_como(self.app, Some(token), metodo, ruta, cuerpo).await;
+        let sentencias = self.registro.tomar();
+        assert_eq!(estado, esperado, "{nombre}: {cuerpo}");
+        self.mediciones.push(Medicion { nombre, sentencias });
+        cuerpo
+    }
+}
+
+/// El id de un rol, de la lista que devolvió `GET …/roles`.
+fn id_de_rol(roles: &Value, nombre: &str) -> String {
+    roles
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["nombre"] == nombre)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// La tabla de Markdown de las mediciones, para pegarla en la spec.
+fn tabla(mediciones: &[Medicion]) -> String {
+    mediciones.iter().fold(
+        "| Ruta | Sentencias registradas | Viajes |\n|---|---|---|".to_owned(),
+        |t, m| {
+            format!(
+                "{t}\n| {} | {} | {} |",
+                m.nombre,
+                m.sentencias.len(),
+                viajes(&m.sentencias)
+            )
+        },
+    )
+}
+
+/// Un pedido por ruta, en el orden que cada una necesita: primero las de usuarios, que una empresa suspendida corta, y
+/// al final las de empresas.
+async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
+    let mut m = Medidor {
+        app,
+        registro,
+        mediciones: Vec::new(),
+    };
+    let ok = StatusCode::OK;
+
+    // Admin-plataforma crea la empresa y le suma, sin medir, dos personas.
+    let creada = m
+        .medir(
+            "POST /v1/empresas",
+            StatusCode::CREATED,
+            comun::ADMIN,
+            Method::POST,
+            "/v1/empresas",
+            Some(json!({"nombre": "Renaser", "slug": slug()})),
+        )
+        .await;
+    let a = creada["id"].as_str().unwrap().to_owned();
+    let roles = m
+        .medir(
+            "GET /v1/empresas/{id}/roles (primera vez: crea los base)",
+            ok,
+            comun::ADMIN,
+            Method::GET,
+            &format!("/v1/empresas/{a}/roles"),
+            None,
+        )
+        .await;
+    let (rosa, juan) = (correo("rosa"), correo("juan"));
+    agregar(app, &a, &rosa, "Administrador").await;
+    let juan_id = agregar(app, &a, &juan, "Gerencia").await;
+
+    // Rosa, Administradora: la primera vez se enlaza su cuenta; después se la reconoce.
+    let t = format!("persona:{rosa}");
+    let empresa = format!("/v1/empresas/{a}");
+    m.medir(
+        "GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)",
+        ok,
+        &t,
+        Method::GET,
+        &empresa,
+        None,
+    )
+    .await;
+    m.medir("GET /v1/empresas/{id}", ok, &t, Method::GET, &empresa, None)
+        .await;
+    m.medir(
+        "GET /v1/empresas/{id}/roles",
+        ok,
+        &t,
+        Method::GET,
+        &format!("{empresa}/roles"),
+        None,
+    )
+    .await;
+    let usuarios = format!("{empresa}/usuarios");
+    let nueva = json!({"correo": correo("ana"), "nombre": "Ana", "rol_id": id_de_rol(&roles, "Marketing")});
+    let ana = m
+        .medir(
+            "POST /v1/empresas/{id}/usuarios",
+            StatusCode::CREATED,
+            &t,
+            Method::POST,
+            &usuarios,
+            Some(nueva),
+        )
+        .await;
+    let ana = format!("{usuarios}/{}", ana["usuario_id"].as_str().unwrap());
+    m.medir(
+        "GET /v1/empresas/{id}/usuarios",
+        ok,
+        &t,
+        Method::GET,
+        &usuarios,
+        None,
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/usuarios/{usuario}",
+        ok,
+        &t,
+        Method::GET,
+        &format!("{usuarios}/{juan_id}"),
+        None,
+    )
+    .await;
+    let cambio = json!({"version": 1, "rol_id": id_de_rol(&roles, "Gerencia")});
+    m.medir(
+        "PATCH /v1/empresas/{id}/usuarios/{usuario}",
+        ok,
+        &t,
+        Method::PATCH,
+        &ana,
+        Some(cambio),
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/usuarios/{usuario}/suspender",
+        ok,
+        &t,
+        Method::POST,
+        &format!("{ana}/suspender"),
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/usuarios/{usuario}/activar",
+        ok,
+        &t,
+        Method::POST,
+        &format!("{ana}/activar"),
+        None,
+    )
+    .await;
+
+    // Admin-plataforma: la lista, la edición y los estados de la empresa.
+    let admin = comun::ADMIN;
+    m.medir(
+        "GET /v1/empresas",
+        ok,
+        admin,
+        Method::GET,
+        "/v1/empresas?limite=5",
+        None,
+    )
+    .await;
+    let edicion = json!({"version": 1, "nombre": "Renaser SAC"});
+    m.medir(
+        "PATCH /v1/empresas/{id}",
+        ok,
+        admin,
+        Method::PATCH,
+        &empresa,
+        Some(edicion),
+    )
+    .await;
+    for (nombre, accion) in [
+        ("POST /v1/empresas/{id}/suspender", "suspender"),
+        ("POST /v1/empresas/{id}/suspender (ya suspendida)", "suspender"),
+        ("POST /v1/empresas/{id}/activar", "activar"),
+    ] {
+        m.medir(
+            nombre,
+            ok,
+            admin,
+            Method::POST,
+            &format!("{empresa}/{accion}"),
+            None,
+        )
+        .await;
+    }
+    m.mediciones
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn cada_ruta_manda_como_maximo_sus_viajes_a_la_base() {
+    let keycloak = comun::keycloak().await;
+    let Some((app, _)) = app_con(keycloak).await else {
+        return;
+    };
+    let registro = Registro::default();
+    let _guardia = tracing::subscriber::set_default(tracing_subscriber::registry().with(registro.clone()));
+    tracing::callsite::rebuild_interest_cache();
+
+    let mediciones = recorrer(&app, &registro).await;
+    eprintln!("\n{}", tabla(&mediciones));
+
+    let nombres: Vec<_> = mediciones.iter().map(|m| m.nombre).collect();
+    let topes: Vec<_> = TOPES.iter().map(|(n, _)| *n).collect();
+    let mut a_comparar = nombres.clone();
+    a_comparar.sort_unstable();
+    let mut esperados = topes.clone();
+    esperados.sort_unstable();
+    assert_eq!(
+        a_comparar, esperados,
+        "cada ruta medida tiene su tope, y al revés"
+    );
+
+    let excedidas: Vec<String> = mediciones
+        .iter()
+        .filter_map(|m| {
+            let tope = TOPES.iter().find(|(n, _)| *n == m.nombre).map(|(_, t)| *t)?;
+            let n = viajes(&m.sentencias);
+            (n > tope).then(|| {
+                format!(
+                    "{}: {n} viajes, el tope es {tope}\n  {}",
+                    m.nombre,
+                    m.sentencias.join("\n  ")
+                )
+            })
+        })
+        .collect();
+    assert!(
+        excedidas.is_empty(),
+        "rutas que mandan más de lo permitido:\n{}",
+        excedidas.join("\n")
+    );
+}
+
+#[test]
+fn los_viajes_suman_un_begin_por_transaccion() {
+    let s = |t: &str| t.to_owned();
+    assert_eq!(viajes(&[]), 0);
+    assert_eq!(viajes(&[s("SELECT 1")]), 1);
+    assert_eq!(
+        viajes(&[
+            s("SELECT set_config('app.empresa_id', $1, true)"),
+            s("SELECT 1"),
+            s("COMMIT")
+        ]),
+        4
+    );
+}
