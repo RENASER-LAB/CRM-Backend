@@ -37,8 +37,20 @@ Corto a propósito: lo viejo se borra (queda en git).
 - **Reglas de GitHub en el arnés:** cada funcionalidad nueva es una feature; cada bug, primero un issue; los PR explican
   qué pasó y cómo se arregló (plantillas en `.github/`).
 
+## Estado verificado — 2026-12-15 (fase 1, rama `feature/fase-1-empresas-usuarios`)
+- Código en Rust: workspace con `kernel`, `plataforma`, módulos `empresas` y `usuarios` (cinco crates cada uno),
+  `apps/api` y `architecture-tests`. Spec, plan y tareas en `specs/001-empresas-usuarios/`.
+- `scripts/verificar.sh` en 0 con 71 pruebas (unitarias, casos de uso, capas, integración HTTP contra PostgreSQL 18
+  en Docker y arquitectura). `scripts/e2e.sh` en 0: 18 de 18 con el servicio real; registro sin errores.
+- Revisor independiente (Sonnet 5.5): «falla» en la 1.ª ronda (5 hallazgos), «ok» en la 2.ª. Queda abierto el
+  hallazgo 3 para el dueño: el nombre de una persona se ve desde otra empresa que la agregue con el mismo correo.
+- La app usa `crm_app` (solo SELECT, INSERT y UPDATE); migra `crm_migraciones`, dueño de las tablas.
+- Decidido por el dueño el 2026-12-15: 8 crates de apoyo aprobados, Keycloak en Docker como proveedor de login,
+  PostgreSQL 18 y claves foráneas entre módulos. Sin login todavía: el servicio escucha solo en 127.0.0.1.
+
 ## Siguiente paso
-- **El plan lo entrega el dueño** (2026-12-14). Esperarlo; no redactar uno propio.
+- Fase 1: revisión independiente, PR y aprobación del dueño. Después, el login con Keycloak (falta aprobar el crate
+  que valida sus tokens) y la autorización por rol (RBAC).
 - Con su plan, revisar lo que haga falta (tablas, rutas de la API y orden de trabajo), sin código hasta que lo apruebe.
   Punto de partida: `../crm-prototipo/docs/diseno-bd-tablas.json` (propuesta de noviembre), comparado con lo que el
   frontend sumó después: responsable de cada número de WhatsApp, aprobaciones de Coordinación, landing y flujo del
