@@ -264,9 +264,10 @@ impl GuardarMiembro for RepoUsuariosPg {
         resultado
     }
 
-    /// Lleva la membresía al estado dado con un solo `UPDATE … RETURNING`, que solo escribe si de verdad cambia
-    /// (`estado <> $3`): dos suspensiones a la vez suben la versión una sola vez y repetirla no cambia nada. Si no tocó
-    /// filas, devuelve la membresía como está con [`leer_miembro`], o [`ErrorGuardar::NoExiste`].
+    /// Lleva la membresía al estado dado con un solo `UPDATE … RETURNING`, siempre (cambie o no). La versión y la fecha
+    /// solo se tocan si el estado de verdad cambia (`CASE WHEN estado <> $3`; en un `UPDATE`, el lado derecho ve la fila
+    /// de antes): dos suspensiones a la vez suben la versión una sola vez y repetirla devuelve lo mismo. Si no hay
+    /// fila, la persona no está en la empresa.
     async fn cambiar_estado(
         &self,
         empresa: EmpresaId,
@@ -274,9 +275,12 @@ impl GuardarMiembro for RepoUsuariosPg {
         estado: EstadoMembresia,
     ) -> Result<Miembro, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let cambiada: Option<FilaMiembro> = sqlx::query_as(miembro_escrito_sql!(
-            "UPDATE usuarios.membresias SET estado = $3, version = version + 1, actualizado_en = now()
-             WHERE empresa_id = $1 AND usuario_id = $2 AND estado <> $3"
+        let actual: Option<FilaMiembro> = sqlx::query_as(miembro_escrito_sql!(
+            "UPDATE usuarios.membresias SET
+                version = CASE WHEN estado <> $3 THEN version + 1 ELSE version END,
+                actualizado_en = CASE WHEN estado <> $3 THEN now() ELSE actualizado_en END,
+                estado = $3
+             WHERE empresa_id = $1 AND usuario_id = $2"
         ))
         .bind(empresa.valor())
         .bind(usuario.valor())
@@ -284,12 +288,11 @@ impl GuardarMiembro for RepoUsuariosPg {
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_al_guardar)?;
-        let actual = match cambiada {
-            Some(f) => Some(f.a_miembro()?),
-            None => leer_miembro(&mut tx, empresa, usuario).await?,
-        };
         tx.commit().await.map_err(error_almacen)?;
-        actual.ok_or(ErrorGuardar::NoExiste)
+        actual
+            .map(FilaMiembro::a_miembro)
+            .transpose()?
+            .ok_or(ErrorGuardar::NoExiste)
     }
 }
 

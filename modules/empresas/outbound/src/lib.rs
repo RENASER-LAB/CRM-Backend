@@ -37,27 +37,28 @@ impl RepoEmpresasPg {
         Self { pool }
     }
 
-    /// ¿PostgreSQL conoce esa zona horaria? Así no se guarda una zona que después no sirve para mostrar horas.
-    async fn zona_existe(&self, zona: &ZonaHoraria) -> Result<(), ErrorGuardar> {
-        let existe: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = $1)")
-                .bind(zona.como_texto())
-                .fetch_one(&self.pool)
-                .await
-                .map_err(error_almacen)?;
-        if existe {
-            Ok(())
-        } else {
-            Err(ErrorGuardar::ZonaHorariaDesconocida)
-        }
+    /// ¿PostgreSQL conoce esa zona horaria? Solo se pregunta cuando una edición no tocó nada y hay que decir por qué.
+    async fn zona_existe(&self, zona: &ZonaHoraria) -> Result<bool, ErrorAlmacen> {
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = $1)")
+            .bind(zona.como_texto())
+            .fetch_one(&self.pool)
+            .await
+            .map_err(error_almacen)
     }
 
-    /// Distingue por qué un `UPDATE … WHERE version = $n` no tocó nada: la empresa no existe o cambió.
-    async fn por_que_no_se_edito(&self, id: EmpresaId) -> ErrorGuardar {
-        match self.por_id(id).await {
-            Ok(Some(_)) => ErrorGuardar::ConflictoVersion,
-            Ok(None) => ErrorGuardar::NoExiste,
-            Err(e) => ErrorGuardar::Almacen(e),
+    /// Distingue por qué un `UPDATE … WHERE version = $n` no tocó nada, en este orden: la empresa no existe, la zona
+    /// horaria que se pidió no existe, o la versión cambió.
+    async fn por_que_no_se_edito(
+        &self,
+        id: EmpresaId,
+        zona: Option<&ZonaHoraria>,
+    ) -> Result<ErrorGuardar, ErrorAlmacen> {
+        if self.por_id(id).await?.is_none() {
+            return Ok(ErrorGuardar::NoExiste);
+        }
+        match zona {
+            Some(z) if !self.zona_existe(z).await? => Ok(ErrorGuardar::ZonaHorariaDesconocida),
+            _ => Ok(ErrorGuardar::ConflictoVersion),
         }
     }
 }
@@ -109,35 +110,37 @@ fn error_al_guardar(e: sqlx::Error) -> ErrorGuardar {
 }
 
 impl GuardarEmpresa for RepoEmpresasPg {
-    /// Confirma la zona con [`Self::zona_existe`] e inserta; la base pone id, estado, versión y fecha.
+    /// Un solo `INSERT … SELECT … WHERE EXISTS` que solo inserta si PostgreSQL conoce la zona horaria (así no se guarda
+    /// una zona que después no sirve para mostrar horas); la base pone id, estado, versión y fecha. Si no inserta
+    /// ninguna fila, es porque la zona no existe.
     async fn crear(&self, n: &NuevaEmpresa) -> Result<Empresa, ErrorGuardar> {
-        self.zona_existe(&n.zona_horaria).await?;
         let sql = concat!(
-            "INSERT INTO empresas.empresas (nombre, slug, ruc, zona_horaria) VALUES ($1, $2, $3, $4) RETURNING ",
+            "INSERT INTO empresas.empresas (nombre, slug, ruc, zona_horaria)
+             SELECT $1::text, $2::text, $3::text, $4::text
+             WHERE EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = $4::text)
+             RETURNING ",
             columnas!(),
             ""
         );
-        let fila: Fila = sqlx::query_as(sql)
+        let fila: Option<Fila> = sqlx::query_as(sql)
             .bind(n.nombre.como_texto())
             .bind(n.slug.como_texto())
             .bind(n.ruc.as_ref().map(Ruc::como_texto))
             .bind(n.zona_horaria.como_texto())
-            .fetch_one(&self.pool)
+            .fetch_optional(&self.pool)
             .await
             .map_err(error_al_guardar)?;
-        Ok(fila.a_empresa()?)
+        Ok(fila.ok_or(ErrorGuardar::ZonaHorariaDesconocida)?.a_empresa()?)
     }
 
-    /// Un solo `UPDATE` que exige la versión y la sube; si no toca filas, [`Self::por_que_no_se_edito`].
+    /// Un solo `UPDATE` que exige la versión y, si cambia la zona, que PostgreSQL la conozca; sube la versión. Si no
+    /// toca filas, [`Self::por_que_no_se_edito`] dice por qué (solo en ese camino hay más sentencias).
     async fn editar(
         &self,
         id: EmpresaId,
         c: &CambiosEmpresa,
         version: Version,
     ) -> Result<Empresa, ErrorGuardar> {
-        if let Some(zona) = &c.zona_horaria {
-            self.zona_existe(zona).await?;
-        }
         let sql = concat!(
             "UPDATE empresas.empresas SET
                 nombre = COALESCE($2, nombre),
@@ -146,6 +149,7 @@ impl GuardarEmpresa for RepoEmpresasPg {
                 version = version + 1,
                 actualizado_en = now()
              WHERE id = $1 AND version = $6
+               AND ($5::text IS NULL OR EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = $5::text))
              RETURNING ",
             columnas!(),
             ""
@@ -162,17 +166,21 @@ impl GuardarEmpresa for RepoEmpresasPg {
             .map_err(error_al_guardar)?;
         match fila {
             Some(f) => Ok(f.a_empresa()?),
-            None => Err(self.por_que_no_se_edito(id).await),
+            None => Err(self.por_que_no_se_edito(id, c.zona_horaria.as_ref()).await?),
         }
     }
 
-    /// Cambia el estado y sube la versión.
-    /// Solo escribe si el estado de verdad cambia (`estado <> $2`): dos suspensiones a la vez suben la versión una
-    /// sola vez. Si no tocó nada, devuelve la empresa como está, o [`ErrorGuardar::NoExiste`].
+    /// Lleva la empresa al estado dado con un solo `UPDATE … RETURNING`, siempre (cambie o no). La versión y la fecha
+    /// solo se tocan si el estado de verdad cambia (`CASE WHEN estado <> $2`; en un `UPDATE`, el lado derecho ve la fila
+    /// de antes): dos suspensiones a la vez suben la versión una sola vez y repetirla devuelve lo mismo. Sin fila,
+    /// [`ErrorGuardar::NoExiste`].
     async fn cambiar_estado(&self, id: EmpresaId, estado: EstadoEmpresa) -> Result<Empresa, ErrorGuardar> {
         let sql = concat!(
-            "UPDATE empresas.empresas SET estado = $2, version = version + 1, actualizado_en = now()
-             WHERE id = $1 AND estado <> $2 RETURNING ",
+            "UPDATE empresas.empresas SET
+                version = CASE WHEN estado <> $2 THEN version + 1 ELSE version END,
+                actualizado_en = CASE WHEN estado <> $2 THEN now() ELSE actualizado_en END,
+                estado = $2
+             WHERE id = $1 RETURNING ",
             columnas!(),
             ""
         );
@@ -182,10 +190,7 @@ impl GuardarEmpresa for RepoEmpresasPg {
             .fetch_optional(&self.pool)
             .await
             .map_err(error_al_guardar)?;
-        match fila {
-            Some(f) => Ok(f.a_empresa()?),
-            None => self.por_id(id).await?.ok_or(ErrorGuardar::NoExiste),
-        }
+        Ok(fila.ok_or(ErrorGuardar::NoExiste)?.a_empresa()?)
     }
 }
 

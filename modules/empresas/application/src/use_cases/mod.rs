@@ -4,7 +4,7 @@ use crate::ports::inbound::{CasosEmpresas, CrearEmpresa, EditarEmpresa, FiltroEm
 use crate::ports::outbound::{BuscarEmpresas, ErrorGuardar, GuardarEmpresa};
 use crate::vista::EmpresaVista;
 use empresas_api::{ConsultaEmpresas, EstadoEmpresaPublico};
-use empresas_domain::{CambiosEmpresa, Empresa, ErrorDato, EstadoEmpresa, NuevaEmpresa};
+use empresas_domain::{CambiosEmpresa, ErrorDato, EstadoEmpresa, NuevaEmpresa};
 use kernel::{Acceso, Actor, EmpresaId, ErrorAlmacen, Pagina};
 
 /// Por qué falló un caso de uso de empresas. El adaptador HTTP lo traduce a su código.
@@ -53,36 +53,33 @@ impl<A: GuardarEmpresa + BuscarEmpresas> ServicioEmpresas<A> {
         Self { almacen }
     }
 
-    /// Para cambiar una empresa hace falta ser admin-plataforma (FR-013). A un miembro que la ve se le dice «sin
-    /// permiso»; a quien no la ve, «no existe». Devuelve la empresa para no leerla dos veces.
-    async fn para_administrar(&self, actor: &Actor, id: EmpresaId) -> Result<Empresa, ErrorEmpresas> {
+    /// Para cambiar una empresa hace falta ser admin-plataforma (FR-013), que puede con cualquiera y por eso no la lee
+    /// antes: si no existe, lo dice la base al escribir. A un miembro que la ve se le dice «sin permiso»; a quien no la
+    /// ve, «no existe»; para decidirlo sí se lee la empresa.
+    async fn para_administrar(&self, actor: &Actor, id: EmpresaId) -> Result<(), ErrorEmpresas> {
+        if actor.administrar_plataforma() == Acceso::Permitido {
+            return Ok(());
+        }
         let e = self.almacen.por_id(id).await?.ok_or(ErrorEmpresas::NoExiste)?;
-        let acceso = match (
-            actor.administrar_plataforma(),
-            actor.ver_empresa(id, e.estado() == EstadoEmpresa::Activa),
-        ) {
-            (Acceso::Permitido, _) => Acceso::Permitido,
-            (_, Acceso::Permitido) => Acceso::SinPermiso,
+        let acceso = match actor.ver_empresa(id, e.estado() == EstadoEmpresa::Activa) {
+            Acceso::Permitido => Acceso::SinPermiso,
             _ => Acceso::Oculto,
         };
-        exigir(acceso, actor, Some(id))?;
-        Ok(e)
+        exigir(acceso, actor, Some(id))
     }
 
-    /// Lleva la empresa al estado pedido. Si ya está ahí, la devuelve sin tocarla: repetirlo es seguro.
+    /// Lleva la empresa al estado pedido con [`GuardarEmpresa::cambiar_estado`], que ya es idempotente: si está en ese
+    /// estado, la devuelve sin tocarla ni subir la versión. Por eso no se lee antes (una lectura de más).
     async fn llevar_a(
         &self,
         actor: &Actor,
         id: EmpresaId,
         objetivo: EstadoEmpresa,
     ) -> Result<EmpresaVista, ErrorEmpresas> {
-        let actual = self.para_administrar(actor, id).await?;
-        match actual.transicion_a(objetivo) {
-            None => Ok(EmpresaVista::from(&actual)),
-            Some(estado) => Ok(EmpresaVista::from(
-                &self.almacen.cambiar_estado(id, estado).await?,
-            )),
-        }
+        self.para_administrar(actor, id).await?;
+        Ok(EmpresaVista::from(
+            &self.almacen.cambiar_estado(id, objetivo).await?,
+        ))
     }
 }
 

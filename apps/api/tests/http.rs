@@ -971,3 +971,41 @@ async fn la_funcion_membresias_de_respeta_la_politica_y_no_deja_el_ajuste_puesto
         assert_eq!(visibles, 0);
     }
 }
+
+#[tokio::test]
+async fn editar_sin_leer_antes_sigue_diciendo_por_que_no_se_edito() {
+    let Some((app, _)) = app().await else { return };
+    let id = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let ruta = format!("/v1/empresas/{id}");
+    let error = |e: &Value| e["error"]["codigo"].as_str().map(str::to_owned);
+    // Una empresa que no existe es 404, aunque la zona sea mala (la empresa se mira primero).
+    let inexistente = format!("/v1/empresas/{}", Uuid::new_v4());
+    let mala = json!({"version": 1, "zona_horaria": "Marte/Olimpo"});
+    let (s, e, _) = pedir(&app, Method::PATCH, &inexistente, Some(mala.clone())).await;
+    assert_eq!(
+        (s, error(&e).as_deref()),
+        (StatusCode::NOT_FOUND, Some("no_existe"))
+    );
+    let (s, _, _) = pedir(&app, Method::POST, &format!("{inexistente}/suspender"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // Zona que no existe: 422 con la versión buena y también con una vieja (la zona se dice antes que el conflicto).
+    for version in [1, 99] {
+        let cuerpo = json!({"version": version, "zona_horaria": "Marte/Olimpo"});
+        let (s, e, _) = pedir(&app, Method::PATCH, &ruta, Some(cuerpo)).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "versión {version}: {e}");
+    }
+    // Zona buena con versión vieja: conflicto. Sin zona y con versión vieja: también conflicto.
+    for cuerpo in [
+        json!({"version": 99, "zona_horaria": "America/Lima"}),
+        json!({"version": 99, "nombre": "Otro nombre"}),
+    ] {
+        let (s, e, _) = pedir(&app, Method::PATCH, &ruta, Some(cuerpo)).await;
+        assert_eq!(
+            (s, error(&e).as_deref()),
+            (StatusCode::CONFLICT, Some("conflicto_version"))
+        );
+    }
+    // Nada de lo anterior tocó la empresa: sigue en la versión 1.
+    let (_, e, _) = pedir(&app, Method::GET, &ruta, None).await;
+    assert_eq!(e["version"].as_i64(), Some(1));
+}

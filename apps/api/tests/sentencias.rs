@@ -28,14 +28,14 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// El tope de viajes de cada ruta, medido con una persona ya enlazada (salvo donde el nombre diga otra cosa). Bajarlo
 /// es bienvenido; subirlo exige explicar en el commit qué consulta nueva hace falta.
 const TOPES: [(&str, usize); 17] = [
-    ("POST /v1/empresas", 4),
+    ("POST /v1/empresas", 3),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
     ("GET /v1/empresas/{id}", 3),
-    ("PATCH /v1/empresas/{id}", 4),
-    ("POST /v1/empresas/{id}/suspender", 4),
+    ("PATCH /v1/empresas/{id}", 3),
+    ("POST /v1/empresas/{id}/suspender", 3),
     ("POST /v1/empresas/{id}/suspender (ya suspendida)", 3),
-    ("POST /v1/empresas/{id}/activar", 4),
+    ("POST /v1/empresas/{id}/activar", 3),
     ("GET /v1/empresas/{id}/roles (primera vez: crea los base)", 9),
     ("GET /v1/empresas/{id}/roles", 7),
     ("POST /v1/empresas/{id}/usuarios", 8),
@@ -45,7 +45,7 @@ const TOPES: [(&str, usize); 17] = [
     ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 7),
     (
         "POST /v1/empresas/{id}/usuarios/{usuario}/suspender (ya suspendida)",
-        8,
+        7,
     ),
     ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 7),
 ];

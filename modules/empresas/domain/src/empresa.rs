@@ -131,11 +131,6 @@ impl Empresa {
         }
     }
 
-    /// El estado al que pasa si se pide `objetivo`, o `None` si ya está ahí: así suspender dos veces no hace nada.
-    pub fn transicion_a(&self, objetivo: EstadoEmpresa) -> Option<EstadoEmpresa> {
-        (self.estado != objetivo).then_some(objetivo)
-    }
-
     pub fn id(&self) -> EmpresaId {
         self.id
     }
@@ -199,22 +194,6 @@ mod pruebas {
             CambiosEmpresa::validar(None, Some(None), None).unwrap().ruc,
             Some(None)
         );
-    }
-
-    #[test]
-    fn suspender_una_suspendida_no_cambia_nada() {
-        let e = Empresa::reconstruir(
-            EmpresaId::desde(uuid::Uuid::nil()),
-            Nombre::nuevo("Renaser").unwrap(),
-            Slug::nuevo("renaser").unwrap(),
-            None,
-            ZonaHoraria::por_defecto(),
-            EstadoEmpresa::Suspendida,
-            Version(1),
-            OffsetDateTime::UNIX_EPOCH,
-        );
-        assert_eq!(e.transicion_a(EstadoEmpresa::Suspendida), None);
-        assert_eq!(e.transicion_a(EstadoEmpresa::Activa), Some(EstadoEmpresa::Activa));
     }
 
     #[test]
