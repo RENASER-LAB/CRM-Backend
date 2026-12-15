@@ -47,7 +47,16 @@ macro_rules! id {
 id!(EmpresaId, "una empresa");
 id!(UsuarioId, "una persona");
 id!(RolId, "un rol de una empresa");
-id!(ContactoId, "un contacto: la persona interesada, una sola vez por empresa");
+id!(
+    ContactoId,
+    "un contacto: la persona interesada, una sola vez por empresa"
+);
+id!(MarcaId, "una marca de una empresa");
+id!(
+    OportunidadId,
+    "una oportunidad: el interés de un contacto en una marca"
+);
+id!(TareaId, "una tarea de seguimiento de una oportunidad");
 
 /// Versión de un registro para que dos ediciones simultáneas no se pisen: se edita solo si coincide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -134,7 +134,12 @@ mod pruebas {
         for rol in ROLES_BASE {
             let p = permisos_iniciales(rol);
             assert!(p.contains(&Permiso::ContactosVer), "{rol} ve contactos");
-            let maneja = ["Administrador", "Coordinación de marketing", "Atención al cliente"].contains(&rol);
+            let maneja = [
+                "Administrador",
+                "Coordinación de marketing",
+                "Atención al cliente",
+            ]
+            .contains(&rol);
             assert_eq!(p.contains(&Permiso::ContactosManejar), maneja, "{rol}");
         }
     }
@@ -145,7 +150,10 @@ mod pruebas {
         for rol in ROLES_BASE {
             let p = permisos_iniciales(rol);
             assert!(p.contains(&Permiso::SeguimientoVer), "{rol} ve su seguimiento");
-            assert!(p.contains(&Permiso::SeguimientoManejar), "{rol} maneja su seguimiento");
+            assert!(
+                p.contains(&Permiso::SeguimientoManejar),
+                "{rol} maneja su seguimiento"
+            );
             let ve_todo = ["Administrador", "Gerencia", "Coordinación de marketing"].contains(&rol);
             assert_eq!(p.contains(&Permiso::SeguimientoVerTodo), ve_todo, "{rol}");
         }

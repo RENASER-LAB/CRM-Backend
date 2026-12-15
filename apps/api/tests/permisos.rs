@@ -314,10 +314,22 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
     };
     BTreeMap::from([
         ("Administrador".to_owned(), de(&todos)),
-        ("Atención al cliente".to_owned(), de(&con(&atencion, &en_seguimiento))),
-        ("Coordinación de marketing".to_owned(), de(&con(&coordinacion, &con_todo_el_seguimiento))),
-        ("Gerencia".to_owned(), de(&con(&con_publicaciones, &con_todo_el_seguimiento))),
-        ("Marketing".to_owned(), de(&con(&con_publicaciones, &en_seguimiento))),
+        (
+            "Atención al cliente".to_owned(),
+            de(&con(&atencion, &en_seguimiento)),
+        ),
+        (
+            "Coordinación de marketing".to_owned(),
+            de(&con(&coordinacion, &con_todo_el_seguimiento)),
+        ),
+        (
+            "Gerencia".to_owned(),
+            de(&con(&con_publicaciones, &con_todo_el_seguimiento)),
+        ),
+        (
+            "Marketing".to_owned(),
+            de(&con(&con_publicaciones, &en_seguimiento)),
+        ),
     ])
 }
 
