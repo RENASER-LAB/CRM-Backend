@@ -85,6 +85,16 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
 - Si algo salió mal, mejora el arnés, no solo el código: `arnes incidente "<qué pasó>"` y ciérralo con una mejora concreta.
 - Todo lo del backend vive dentro de esta carpeta; nada suelto en `~/Documentos`.
 
+## Varios agentes en paralelo
+Cada sesión trabaja en su worktree. Para no pisarse ni duplicar:
+1. Antes de tocar algo **compartido** se avisa por mensaje a las otras sesiones del backend (`ListAgents`, `SendMessage`):
+   `platform/`, `shared/kernel/`, `apps/api/`, `Cargo.toml`/`Cargo.lock`, `deploy/local/`, `scripts/`, `AGENTS.md`,
+   `funcionalidades.json`, `PROGRESO.md`, `.claude/rules/` y las API públicas (`modules/*/api`).
+2. Lo que sirve a más de un módulo se propone primero, va a `platform/` y se suma a la tabla de abajo.
+3. Cada módulo es de una sola sesión; los demás lo usan solo por su API pública.
+4. Si dos necesitan el mismo archivo compartido, lo cambia uno y el otro rebasa.
+5. Al abrir un PR se avisa: número, rama base y archivos compartidos que toca.
+
 ## Piezas que ya existen (úsalas antes de escribir algo nuevo)
 Antes de crear una función, un tipo, un trabajo en segundo plano o un script, búscalo aquí y en el grafo
 (`graphify-out/`). Duplicar algo que ya existe es una falla de revisión (`no-inventar.md`, «Duplicación»).
