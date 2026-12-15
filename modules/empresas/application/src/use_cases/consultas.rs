@@ -7,7 +7,7 @@ use crate::ports::outbound::LeerEmpresas;
 use crate::vista::EmpresaVista;
 use empresas_api::{ConsultaEmpresas, EstadoEmpresaPublico};
 use empresas_domain::EstadoEmpresa;
-use kernel::{Actor, EmpresaId, ErrorAlmacen, Pagina};
+use kernel::{Actor, EmpresaId, ErrorAlmacen, Limite, Pagina};
 
 /// Las consultas, genéricas sobre el almacén de lectura (DIP): en producción PostgreSQL; en pruebas, un doble en
 /// memoria.
@@ -53,5 +53,15 @@ impl<L: LeerEmpresas> ConsultaEmpresas for ServicioConsultasEmpresas<L> {
                 EstadoEmpresaPublico::Suspendida
             }
         }))
+    }
+
+    /// Una página de ids con [`LeerEmpresas::listar`] (sin filtro de estado): las vistas que trae de más se descartan.
+    async fn ids(&self, despues: Option<EmpresaId>, limite: Limite) -> Result<Vec<EmpresaId>, ErrorAlmacen> {
+        let vistas = self.lectura.listar(None, despues, limite).await?;
+        Ok(vistas
+            .iter()
+            .take(usize::from(limite.valor()))
+            .map(|v| v.id)
+            .collect())
     }
 }

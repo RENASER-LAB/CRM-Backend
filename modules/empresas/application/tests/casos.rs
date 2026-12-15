@@ -207,6 +207,29 @@ async fn otros_modulos_ven_el_estado_publico() {
 }
 
 #[tokio::test]
+async fn otros_modulos_recorren_todas_las_empresas_por_paginas_de_ids() {
+    let s = servicio();
+    let mut creadas = Vec::new();
+    for slug in ["uno-1", "dos-2", "tres-3", "cuatro-4", "cinco-5"] {
+        creadas.push(s.c.crear(&admin(), crear(slug, None)).await.unwrap().id);
+    }
+    s.c.suspender(&admin(), creadas[1]).await.unwrap();
+    // Páginas de 2: 2 + 2 + 1, sin repetir ni saltar, y la suspendida también viene.
+    let mut vistas = Vec::new();
+    let mut despues = None;
+    loop {
+        let pagina = s.q.ids(despues, Limite::desde(Some(2))).await.unwrap();
+        assert!(pagina.len() <= 2);
+        vistas.extend(pagina.iter().copied());
+        if pagina.len() < 2 {
+            break;
+        }
+        despues = pagina.last().copied();
+    }
+    assert_eq!(vistas, creadas);
+}
+
+#[tokio::test]
 async fn si_el_almacen_no_responde_se_dice_no_disponible() {
     let s = Sistema::sobre(EnMemoria::caido());
     assert_eq!(
