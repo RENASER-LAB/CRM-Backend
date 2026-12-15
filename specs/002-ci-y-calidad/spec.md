@@ -8,7 +8,8 @@ pide `cargo audit` y `cargo deny`. Hasta hoy todo se corría solo en local y esa
 
 ## Requisitos
 1. `cargo audit` revisa `Cargo.lock` contra la base de vulnerabilidades de RustSec; una vulnerabilidad hace fallar.
-2. `cargo deny` revisa licencias permitidas, crates prohibidos o repetidos y fuentes (solo crates.io).
+2. `cargo deny` revisa licencias permitidas, crates prohibidos (los de «Lo que no entra» del stack) y fuentes (solo
+   crates.io). Los crates repetidos solo avisan: que fallen lo decide el dueño.
 3. `scripts/verificar.sh` corre los dos; si no están instalados, falla (antes solo avisaba).
 4. Un flujo de GitHub Actions corre `scripts/verificar.sh` completo (con PostgreSQL 18 en Docker) en cada PR y en cada
    push a `main`. Sus acciones van fijadas por versión y con permisos mínimos (solo lectura).
