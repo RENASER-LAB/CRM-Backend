@@ -23,6 +23,9 @@ usuarios-outbound.workspace = true
 identidad-application.workspace = true
 identidad-inbound.workspace = true
 identidad-outbound.workspace = true
+seguimiento-application.workspace = true
+seguimiento-inbound.workspace = true
+seguimiento-outbound.workspace = true
 notificaciones-api.workspace = true
 notificaciones-domain.workspace = true
 notificaciones-application.workspace = true
@@ -39,6 +42,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+seguimiento-domain.workspace = true
 empresas-domain.workspace = true
 usuarios-domain.workspace = true
 tower.workspace = true

@@ -26,6 +26,11 @@ use plataforma::config::{Keycloak, Smtp};
 use plataforma::{bd, http};
 use roles_base::ComandosEmpresasConRolesBase;
 pub use roles_base::{completar_roles_ahora, completar_roles_cada};
+use seguimiento_application::{ServicioComandosSeguimiento, ServicioConsultasSeguimiento};
+use seguimiento_outbound::{
+    ContactosPorApi, EmpresasPorApi as EmpresasParaSeguimiento, EscrituraSeguimientoPg, LecturaSeguimientoPg,
+    RelojDelSistema,
+};
 use sqlx::PgPool;
 use std::sync::Arc;
 use std::time::Duration;
@@ -42,6 +47,24 @@ pub type ComandosDeContactos =
 /// Las consultas de contactos. Implementan también `contactos_api::ConsultaContactos`.
 pub type ConsultasDeContactos =
     ServicioConsultasContactos<LecturaContactosPg, EmpresasParaContactos<ConsultasDeEmpresas>>;
+/// Los dos servicios de contactos juntos, como los ve seguimiento: busca o crea por teléfono con los comandos y lee los
+/// resúmenes con las consultas, siempre por `contactos_api`.
+pub type ContactosDeSeguimiento = ContactosPorApi<ComandosDeContactos, ConsultasDeContactos>;
+/// Los comandos de seguimiento con su adaptador de PostgreSQL, la consulta a empresas por su API, el reloj del sistema y los
+/// contactos por su API.
+pub type ComandosDeSeguimiento = ServicioComandosSeguimiento<
+    EscrituraSeguimientoPg,
+    EmpresasParaSeguimiento<ConsultasDeEmpresas>,
+    RelojDelSistema,
+    ContactosDeSeguimiento,
+>;
+/// Las consultas de seguimiento, con las mismas piezas que los comandos.
+pub type ConsultasDeSeguimiento = ServicioConsultasSeguimiento<
+    LecturaSeguimientoPg,
+    EmpresasParaSeguimiento<ConsultasDeEmpresas>,
+    RelojDelSistema,
+    ContactosDeSeguimiento,
+>;
 type ConsultasDeUsuarios = ServicioConsultasUsuarios<LecturaUsuariosPg, EmpresasPorApi<ConsultasDeEmpresas>>;
 type Identidad =
     ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<ConsultasDeUsuarios>>;
@@ -69,6 +92,13 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         contactos_outbound::migraciones(),
         contactos_outbound::ESQUEMA,
     )
+    .await?;
+    // Seguimiento apunta a empresas, usuarios y contactos: va al final.
+    bd::migrar(
+        pool,
+        seguimiento_outbound::migraciones(),
+        seguimiento_outbound::ESQUEMA,
+    )
     .await
 }
 
@@ -86,6 +116,31 @@ pub fn servicios_de_contactos(
         Arc::new(ServicioConsultasContactos::nuevo(
             LecturaContactosPg::nuevo(pool.clone()),
             EmpresasParaContactos(Arc::clone(empresas)),
+        )),
+    )
+}
+
+/// Arma los dos lados de seguimiento sobre el pool, la API de empresas y los servicios de contactos (por `contactos_api`):
+/// lo que [`aplicacion`] monta en sus rutas.
+pub fn servicios_de_seguimiento(
+    pool: &PgPool,
+    empresas: &Arc<ConsultasDeEmpresas>,
+    comandos_contactos: &Arc<ComandosDeContactos>,
+    consultas_contactos: &Arc<ConsultasDeContactos>,
+) -> (Arc<ComandosDeSeguimiento>, Arc<ConsultasDeSeguimiento>) {
+    let contactos = || ContactosPorApi(Arc::clone(comandos_contactos), Arc::clone(consultas_contactos));
+    (
+        Arc::new(ServicioComandosSeguimiento::nuevo(
+            EscrituraSeguimientoPg::nuevo(pool.clone()),
+            EmpresasParaSeguimiento(Arc::clone(empresas)),
+            RelojDelSistema,
+            contactos(),
+        )),
+        Arc::new(ServicioConsultasSeguimiento::nuevo(
+            LecturaSeguimientoPg::nuevo(pool.clone()),
+            EmpresasParaSeguimiento(Arc::clone(empresas)),
+            RelojDelSistema,
+            contactos(),
         )),
     )
 }
@@ -113,7 +168,7 @@ const ESPERA_MAXIMA_DE_CORREO: Duration = Duration::from_secs(3600);
 /// usuarios por la suya (`ConsultaPersonas`). Crear una empresa pide además sus roles base a usuarios por
 /// `AsegurarRolesBase` ([`ComandosEmpresasConRolesBase`]) y agregar a una persona encola su aviso por correo con
 /// `EncolarAviso` ([`ComandosUsuariosConAviso`]); el trabajador que manda esos correos es [`trabajador_de_correo`].
-/// La auditoría de una empresa junta la de los tres módulos (empresas, usuarios y contactos) por su API ([`auditoria::Unidas`]). Las rutas de empresas y
+/// La auditoría de una empresa junta la de los cuatro módulos (empresas, usuarios, contactos y seguimiento) por su API ([`auditoria::Unidas`]). Las rutas de empresas y
 /// usuarios exigen sesión con [`exigir_sesion`]; `salud` y `listo`, no. Todo va envuelto en las capas de resiliencia de
 /// [`http::con_capas`]. Falla
 /// si la configuración de Keycloak no sirve.
@@ -146,13 +201,22 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         Arc::clone(&consultas_empresas),
         Unidas(
             Unidas(
-                LecturaEmpresasPg::nuevo(pool.clone()),
-                LecturaUsuariosPg::nuevo(pool.clone()),
+                Unidas(
+                    LecturaEmpresasPg::nuevo(pool.clone()),
+                    LecturaUsuariosPg::nuevo(pool.clone()),
+                ),
+                LecturaContactosPg::nuevo(pool.clone()),
             ),
-            LecturaContactosPg::nuevo(pool.clone()),
+            LecturaSeguimientoPg::nuevo(pool.clone()),
         ),
     ));
     let (comandos_contactos, consultas_contactos) = servicios_de_contactos(&pool, &consultas_empresas);
+    let (comandos_seguimiento, consultas_seguimiento) = servicios_de_seguimiento(
+        &pool,
+        &consultas_empresas,
+        &comandos_contactos,
+        &consultas_contactos,
+    );
     let identidad: Arc<Identidad> = Arc::new(ServicioIdentidad::nuevo(
         IntrospeccionKeycloak::nuevo(ConfigKeycloak {
             emisor: keycloak.emisor,
@@ -170,6 +234,10 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
             consultas_usuarios,
         ))
         .merge(contactos_inbound::rutas(comandos_contactos, consultas_contactos))
+        .merge(seguimiento_inbound::rutas(
+            comandos_seguimiento,
+            consultas_seguimiento,
+        ))
         .merge(auditoria::rutas(consultas_auditoria))
         .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
     let rutas = protegidas.merge(http::rutas_salud(pool));
