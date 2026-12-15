@@ -1,8 +1,8 @@
 //! Lado de los comandos del adaptador de marcas: escribe en PostgreSQL (esquema `empresas`) con seguridad por fila. Toda
 //! operación corre en una transacción fijada a su empresa ([`transaccion_de`]): la política solo deja ver y escribir
-//! esa empresa. Implementa [`GuardarMarca`] y [`CargarMarca`]; lo que solo lee está en `lectura_marcas.rs`.
+//! esa empresa. Implementa [`GuardarMarca`] y [`CargarMarca`]; lo que solo lee está en `lectura.rs`.
 
-use crate::filas_marca::{FilaMarca, columnas_marca, leer_en, leer_marca};
+use super::filas::{FilaMarca, columnas_marca, leer_en, leer_marca};
 use empresas_application::ports::outbound::{CargarMarca, ErrorGuardarMarca, GuardarMarca};
 use empresas_domain::{CambiosMarca, ColorMarca, EstadoMarca, Marca, Nombre, NombreCorto, NuevaMarca};
 use kernel::{EmpresaId, ErrorAlmacen, MarcaId, Version};

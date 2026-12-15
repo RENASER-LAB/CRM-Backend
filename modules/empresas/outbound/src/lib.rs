@@ -1,6 +1,6 @@
 //! Adaptadores de salida de empresas en PostgreSQL con SQLx (esquema `empresas`), uno por lado: `escritura` para los
 //! comandos (pasa por las entidades del dominio) y `lectura` para las consultas (SQL directo a vistas). Las marcas
-//! tienen los suyos (`escritura_marcas` y `lectura_marcas`). Todos usan el mismo `PgPool`; las marcas, además, la
+//! tienen los suyos (carpeta `marcas`). Todos usan el mismo `PgPool`; las marcas, además, la
 //! seguridad por fila.
 
 /// Columnas que se leen siempre. Es un macro para armar el SQL con `concat!` y que quede fijo al compilar: sqlx 0.9
@@ -12,16 +12,14 @@ macro_rules! columnas {
 }
 
 mod escritura;
-mod escritura_marcas;
 mod filas;
-mod filas_marca;
 mod lectura;
-mod lectura_marcas;
+mod marcas;
 
 pub use escritura::EscrituraEmpresasPg;
-pub use escritura_marcas::EscrituraMarcasPg;
+
 pub use lectura::LecturaEmpresasPg;
-pub use lectura_marcas::LecturaMarcasPg;
+pub use marcas::{EscrituraMarcasPg, LecturaMarcasPg};
 
 use sqlx::migrate::Migrator;
 

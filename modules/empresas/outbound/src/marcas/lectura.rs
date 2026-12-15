@@ -1,9 +1,9 @@
 //! Lado de las consultas del adaptador de marcas: SQL directo que arma las vistas, sin pasar por la entidad del dominio.
 //! Cada lectura corre en una transacción fijada a su empresa ([`transaccion_de`]), con la misma seguridad por fila que la
 //! escritura. Implementa [`LeerMarcas`]; no escribe nada (lo vigila `architecture-tests`). Lo que cambia datos está en
-//! `escritura_marcas.rs`.
+//! `escritura.rs`.
 
-use crate::filas_marca::{FilaMarca, columnas_marca, leer_marca};
+use super::filas::{FilaMarca, columnas_marca, leer_marca};
 use empresas_application::MarcaVista;
 use empresas_application::ports::outbound::LeerMarcas;
 use empresas_domain::EstadoMarca;
