@@ -1,4 +1,5 @@
-//! Puertos: lo que el caso de uso ofrece (`inbound`) y lo que necesita (`outbound`).
+//! Puertos: lo que el caso de uso ofrece (`inbound`) y lo que necesita (`outbound`), cada uno partido en comandos y
+//! consultas.
 
 pub mod inbound;
 pub mod outbound;

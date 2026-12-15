@@ -15,12 +15,13 @@ use plataforma::{bd, http};
 use sqlx::PgPool;
 use std::sync::Arc;
 use std::time::Duration;
-use usuarios_application::ServicioUsuarios;
-use usuarios_outbound::{EmpresasPorApi, RepoUsuariosPg};
+use usuarios_application::{ServicioComandosUsuarios, ServicioConsultasUsuarios};
+use usuarios_outbound::{EmpresasPorApi, EscrituraUsuariosPg, LecturaUsuariosPg};
 
 type ConsultasEmpresas = ServicioConsultasEmpresas<LecturaEmpresasPg>;
-type Usuarios = ServicioUsuarios<RepoUsuariosPg, EmpresasPorApi<ConsultasEmpresas>>;
-type Identidad = ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<Usuarios>>;
+type ConsultasUsuarios = ServicioConsultasUsuarios<LecturaUsuariosPg, EmpresasPorApi<ConsultasEmpresas>>;
+type Identidad =
+    ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<ConsultasUsuarios>>;
 
 /// Corre las migraciones de cada módulo en orden de dependencia: usuarios apunta a `empresas.empresas` e identidad a
 /// `usuarios.usuarios`.
@@ -46,8 +47,12 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
         pool.clone(),
     )));
-    let usuarios = Arc::new(ServicioUsuarios::nuevo(
-        RepoUsuariosPg::nuevo(pool.clone()),
+    let comandos_usuarios = Arc::new(ServicioComandosUsuarios::nuevo(
+        EscrituraUsuariosPg::nuevo(pool.clone()),
+        EmpresasPorApi(Arc::clone(&consultas_empresas)),
+    ));
+    let consultas_usuarios = Arc::new(ServicioConsultasUsuarios::nuevo(
+        LecturaUsuariosPg::nuevo(pool.clone()),
         EmpresasPorApi(Arc::clone(&consultas_empresas)),
     ));
     let identidad: Arc<Identidad> = Arc::new(ServicioIdentidad::nuevo(
@@ -58,11 +63,11 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
             secreto: keycloak.secreto,
         })?,
         RepoIdentidadesPg::nuevo(pool.clone()),
-        PersonasPorApi(Arc::clone(&usuarios)),
+        PersonasPorApi(Arc::clone(&consultas_usuarios)),
     ));
     let protegidas = Router::new()
         .merge(empresas_inbound::rutas(comandos_empresas, consultas_empresas))
-        .merge(usuarios_inbound::rutas(usuarios))
+        .merge(usuarios_inbound::rutas(comandos_usuarios, consultas_usuarios))
         .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
     let rutas = protegidas.merge(http::rutas_salud(pool));
     Ok(http::con_capas(rutas, tiempo_pedido))

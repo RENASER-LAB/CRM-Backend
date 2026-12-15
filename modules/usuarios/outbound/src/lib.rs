@@ -1,11 +1,32 @@
-//! Adaptadores de salida de usuarios: el repositorio en PostgreSQL (esquema `usuarios`, con seguridad por fila) y la
-//! consulta al módulo de empresas por su API pública.
+//! Adaptadores de salida de usuarios: PostgreSQL con seguridad por fila (esquema `usuarios`), uno por lado
+//! (`escritura` para los comandos y `lectura` para las consultas, sobre el mismo `PgPool`) y la consulta al módulo de
+//! empresas por su API pública.
+
+/// Lo que se lee de una membresía: la persona, su rol y su estado, desde `$origen` (la tabla o una escritura con
+/// `RETURNING`). Son macros para armar el SQL con `concat!` y que quede fijo al compilar (sqlx 0.9 solo acepta
+/// `&'static str`).
+macro_rules! miembro_sql {
+    ($origen:literal) => {
+        concat!(
+            "SELECT u.id AS usuario_id, u.email, m.nombre, r.id AS rol_id, r.nombre AS rol_nombre, r.es_sistema,
+                    m.estado, m.version, m.creado_en
+             FROM ",
+            $origen,
+            " m
+             JOIN usuarios.usuarios u ON u.id = m.usuario_id
+             JOIN usuarios.roles r ON r.empresa_id = m.empresa_id AND r.id = m.rol_id
+             WHERE m.empresa_id = $1 "
+        )
+    };
+}
 
 mod empresas;
-mod repo;
+mod escritura;
+mod lectura;
 
 pub use empresas::EmpresasPorApi;
-pub use repo::RepoUsuariosPg;
+pub use escritura::EscrituraUsuariosPg;
+pub use lectura::LecturaUsuariosPg;
 
 use sqlx::migrate::Migrator;
 

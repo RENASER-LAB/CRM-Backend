@@ -1,0 +1,47 @@
+//! Puertos de salida de las consultas: leer personas, roles y membresías ya armados como vistas, sin pasar por las
+//! entidades del dominio.
+
+use crate::vista::{MiembroVista, RolVista};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId};
+use std::future::Future;
+use usuarios_domain::EstadoMembresia;
+
+/// Personas en todas sus empresas, para reconocer a quien inicia sesión.
+pub trait PersonasGlobales: Send + Sync {
+    fn persona_por_correo(
+        &self,
+        correo: &str,
+    ) -> impl Future<Output = Result<Option<UsuarioId>, ErrorAlmacen>> + Send;
+    fn membresias_de(
+        &self,
+        usuario: UsuarioId,
+    ) -> impl Future<Output = Result<Vec<Membresia>, ErrorAlmacen>> + Send;
+}
+
+/// Los roles de una empresa.
+pub trait LeerRoles: Send + Sync {
+    /// Los roles de la empresa, ordenados por nombre. Si le falta alguno de los roles base, el adaptador lo crea antes
+    /// de devolverlos (en el mismo viaje a la base; decisión 1 de la spec 007). Repetirlo no duplica nada.
+    fn roles_de(
+        &self,
+        empresa: EmpresaId,
+    ) -> impl Future<Output = Result<Vec<RolVista>, ErrorAlmacen>> + Send;
+}
+
+/// Leer membresías.
+pub trait LeerMiembros: Send + Sync {
+    fn miembro(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> impl Future<Output = Result<Option<MiembroVista>, ErrorAlmacen>> + Send;
+    /// Hasta `limite + 1` personas ordenadas por id, después de `despues`.
+    fn listar_miembros(
+        &self,
+        empresa: EmpresaId,
+        estado: Option<EstadoMembresia>,
+        rol: Option<RolId>,
+        despues: Option<UsuarioId>,
+        limite: Limite,
+    ) -> impl Future<Output = Result<Vec<MiembroVista>, ErrorAlmacen>> + Send;
+}
