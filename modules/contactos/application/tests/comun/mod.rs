@@ -14,9 +14,7 @@ use contactos_domain::{
     CambiosContacto, Consentimiento, Contacto, Identidad, NuevoConsentimiento, NuevoContacto, Telefono,
     TipoIdentidad,
 };
-use kernel::{
-    ActorTipo, Autor, ContactoId, EmpresaId, ErrorAlmacen, Limite, UsuarioId, Version,
-};
+use kernel::{ActorTipo, Autor, ContactoId, EmpresaId, ErrorAlmacen, Limite, UsuarioId, Version};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use time::{Duration, OffsetDateTime};
@@ -108,9 +106,10 @@ impl Estado {
     }
 }
 
-/// Las identidades de un contacto nuevo, todas principales y en el orden de [`NuevoContacto::identidades`].
+/// Las identidades de un contacto nuevo, todas principales y ordenadas por el texto de su tipo, como las devuelve PostgreSQL
+/// (`ORDER BY tipo`).
 fn identidades_de(nuevo: &NuevoContacto) -> Vec<Identidad> {
-    nuevo
+    let mut v: Vec<Identidad> = nuevo
         .identidades()
         .into_iter()
         .map(|(tipo, valor)| Identidad {
@@ -118,7 +117,9 @@ fn identidades_de(nuevo: &NuevoContacto) -> Vec<Identidad> {
             valor: valor.to_owned(),
             es_principal: true,
         })
-        .collect()
+        .collect();
+    v.sort_by_key(|i| i.tipo.como_texto());
+    v
 }
 
 impl GuardarContacto for Almacen {
@@ -300,7 +301,13 @@ impl LeerContactos for Almacen {
         empresa: EmpresaId,
         contacto: ContactoId,
     ) -> Result<Option<ContactoVista>, ErrorAlmacen> {
-        Ok(self.estado.lock().unwrap().completo(empresa, contacto).as_ref().map(vista))
+        Ok(self
+            .estado
+            .lock()
+            .unwrap()
+            .completo(empresa, contacto)
+            .as_ref()
+            .map(vista))
     }
 
     /// Como la consulta SQL: por id, después de `despues`, por nombre (sin mayúsculas) o por dígitos del teléfono.

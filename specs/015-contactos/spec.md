@@ -31,7 +31,7 @@ aceptar que le escriban. Reemplaza los contactos de prueba del frontend (`../crm
 ## Forma de los datos
 - **Contacto:** `nombre` (opcional, 2 a 120 caracteres), documento opcional (`tipo_documento` ∈ `dni`, `ce`, `pasaporte`
   y `numero_documento`, los dos o ninguno, único por empresa), `version` y fechas.
-- **Identidad:** `tipo` ∈ `telefono`, `whatsapp_id`, `correo`; `valor`; `es_principal`. El valor es único por empresa y tipo.
+- **Identidad:** `tipo` ∈ `telefono`, `whatsapp_id`, `email` (así lo dice `modelo.txt`; al crear, el campo se llama `correo`); `valor`; `es_principal`. El valor es único por empresa y tipo.
   El teléfono va en E.164 (`+51987654321`); el correo, en minúsculas.
 - **Consentimiento:** `finalidad` ∈ `promociones`, `recordatorios`, `reclutamiento`; `canal` ∈ `whatsapp`, `email`,
   `llamada`; `otorgado` (falso es una baja); `fuente` (de dónde salió, texto corto) y `registrado_en` (lo pone el
@@ -55,7 +55,7 @@ aceptar que le escriban. Reemplaza los contactos de prueba del frontend (`../crm
 - **[015-R7]** Registrar un consentimiento agrega una fila con la hora del servidor; nunca cambia ni borra las anteriores y el
   vigente pasa a ser el último. Un valor fuera de las listas es 422.
 - **[015-R8]** Sin token, 401. Con token pero sin el permiso, 403. Una empresa o un contacto que no son de quien pregunta,
-  404. Una empresa suspendida se puede leer pero no admite cambios (409 `empresa_suspendida`). Cada negación queda en las
+  404. Una empresa suspendida solo la lee admin-plataforma y nadie la cambia (409 `empresa_suspendida`; un miembro recibe 404, como en usuarios). Cada negación queda en las
   trazas.
 - **[015-R9]** Una empresa no ve ni escribe contactos de otra, tampoco directo en la base: la seguridad por fila lo impide y
   una clave foránea rechaza un contacto de otra empresa en una identidad o un consentimiento.
@@ -71,7 +71,7 @@ aceptar que le escriban. Reemplaza los contactos de prueba del frontend (`../crm
 
 ## Escenarios de aceptación
 1. **[015-A1]** Dado un Administrador, cuando crea un contacto con teléfono `+51987654321`, nombre y correo, entonces
-   responde 201 con `Location`, versión 1 y sus dos identidades, las dos principales.
+   responde 201 con `Location`, versión 1 y sus dos identidades, las dos principales (ordenadas por tipo: `email`, `telefono`).
 2. **[015-A2]** Dado un contacto con ese teléfono en la empresa, cuando se vuelve a crear con el mismo teléfono, entonces 409
    `ya_existe` y el número de contactos de la empresa no cambia. Lo mismo con un correo repetido.
 3. **[015-A3]** Dado un teléfono sin `+`, con letras o de más de 15 dígitos, cuando se crea, entonces 422 con `campo`
@@ -90,7 +90,8 @@ aceptar que le escriban. Reemplaza los contactos de prueba del frontend (`../crm
    403. Dado Atención al cliente o Coordinación de marketing, las tres escrituras funcionan; Marketing solo lee.
 10. **[015-A10]** Dado un token ausente o inválido, entonces 401 en las cinco rutas; dado un contacto de la empresa B pedido
     con la ruta de la empresa A, 404; dada la empresa B sin ser su miembro, 404.
-11. **[015-A11]** Dada una empresa suspendida, cuando se lista, 200; cuando se crea, 409 `empresa_suspendida`.
+11. **[015-A11]** Dada una empresa suspendida, cuando un miembro pide, 404 (como en usuarios: `Actor::puede` oculta la empresa
+    suspendida); cuando admin-plataforma lista, 200; cuando crea o edita, 409 `empresa_suspendida`.
 12. **[015-A12]** Dado un cliente directo de la base como `crm_app`, cuando lee `contactos` sin fijar empresa ve cero filas y con
     la empresa A no ve las de B; cuando intenta escribir una fila de B con la empresa A fijada, PostgreSQL la rechaza.
 13. **[015-A13]** Dado `crm_app`, cuando intenta `DELETE` en las cuatro tablas o `UPDATE` en identidades, consentimientos y
@@ -106,7 +107,7 @@ aceptar que le escriban. Reemplaza los contactos de prueba del frontend (`../crm
     la prueba de arquitectura falla.
 19. **[015-A19]** Dada cada ruta nueva, entonces su número de viajes a PostgreSQL no pasa su tope.
 20. **[015-A20]** Dado un cambio, entonces deja su fila en `contactos.auditoria` con quién, qué cambió y el `x-request-id`, y un
-    cambio que falla no deja fila. *(Entra al integrar la pieza C.)*
+    cambio que falla no deja fila. La auditoría guarda etiquetas e ids, nunca nombres, documentos, teléfonos ni correos.
 
 ## Terminado
 `scripts/verificar.sh` en 0 (aceptación con estos ids, pruebas de seguridad demostradas fallando, `cargo audit` y `cargo

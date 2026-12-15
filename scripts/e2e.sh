@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # E2E: levanta PostgreSQL 18, Keycloak y Mailpit de prueba, arranca el servicio de verdad y le hace pedidos HTTP reales con
 # curl y tokens reales de Keycloak, como lo haría el frontend. Comprueba por la API de Mailpit que el correo del caso real
-# (avisar a la persona que agregan a una empresa) llegó. Al final revisa el registro del servicio: un ERROR o un pánico
+# (avisar a la persona que agregan a una empresa) llegó. Prueba también los contactos (spec 015) y su auditoría. Al final revisa el registro del servicio: un ERROR o un pánico
 # hace fallar.
 # Nunca apunta a producción. Sale con 0 solo si todo pasa. Deja el registro en target/e2e/servicio.log.
 set -euo pipefail
@@ -156,11 +156,11 @@ pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$ADM/permisos" '{"version":1,"pe
 esperar "los permisos del Administrador no se cambian (422 rol_protegido)" 422 .error.codigo rol_protegido
 pedir_como "$JUAN" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:manejar"]}'
 esperar "Gerencia no cambia permisos de roles (403)" 403 .error.codigo sin_permiso
-pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:ver","personas:manejar","roles:ver","marcas:ver"]}'
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:ver","personas:manejar","roles:ver","marcas:ver","contactos:ver"]}'
 esperar "el Administrador le da personas:manejar a Gerencia (versión 2)" 200 .version 2
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
 esperar "Juan ya puede agregar personas" 201
-pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":2,"permisos":["personas:ver","roles:ver","marcas:ver"]}'
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":2,"permisos":["personas:ver","roles:ver","marcas:ver","contactos:ver"]}'
 esperar "el Administrador se lo quita (versión 3)" 200 .version 3
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"iris@renaser.pe\",\"nombre\":\"Iris Soto\",\"rol_id\":\"$GER\"}"
 esperar "y Juan vuelve al 403 en el siguiente pedido" 403 .error.codigo sin_permiso
@@ -192,6 +192,34 @@ pedir_como "$ROSA" GET "/v1/empresas/$LOG/auditoria?limite=100"
 esperar "el Administrador real (Rosa, por Keycloak) ve la auditoría de su empresa" 200 '.datos | length' 9
 esperar "y ve el cambio de permisos de Gerencia que hizo" 200 "[.datos[] | select(.accion == \"cambiar_permisos\" and .usuario_id == \"$ROSA_ID\" and .entidad_id == \"$GER\")] | length" 2
 pedir_como "$ROSA" GET "/v1/empresas/$AJENA/auditoria"; esperar "pero no la de una empresa ajena (404)" 404
+echo "Contactos"
+CONT="/v1/empresas/$LOG/contactos"
+pedir_como "$ROSA" POST "$CONT" '{"nombre":"Lucía Paredes","telefono":"+51 987 654 321","correo":"Lucia@Ejemplo.pe"}'
+esperar "el Administrador crea un contacto (versión 1, teléfono y correo normalizados)" 201 '"\(.version) \(.identidades | map(.valor) | join(","))"' "1 lucia@ejemplo.pe,+51987654321"
+CON=$(jq -r .id <<<"$CUERPO")
+pedir_como "$ROSA" POST "$CONT" '{"telefono":"+51987654321"}'; esperar "el mismo teléfono es 409 y no duplica" 409 .error.codigo ya_existe
+pedir_como "$ROSA" POST "$CONT" '{"telefono":"987654321"}'; esperar "un teléfono sin + es 422 con su campo" 422 .error.campo telefono
+pedir_como "$ROSA" POST "$CONT" '{"nombre":"Sin Identidad"}'; esperar "sin teléfono, correo ni WhatsApp es 422" 422 .error.campo identidades
+pedir_como "$JUAN" GET "$CONT"; esperar "Gerencia ve los contactos (uno solo: el 409 no duplicó)" 200 '.datos | length' 1
+pedir_como "$JUAN" POST "$CONT" '{"telefono":"+51911111111"}'; esperar "Gerencia no crea contactos (403)" 403 .error.codigo sin_permiso
+pedir_como "$JUAN" GET "$CONT/$CON"; esperar "Gerencia ve un contacto con sus 2 identidades" 200 '.identidades | length' 2
+pedir_como "$JUAN" GET "$CONT?q=98765"; esperar "la búsqueda por dígitos del teléfono lo encuentra" 200 '.datos | length' 1
+pedir_como "$JUAN" GET "$CONT?q=luc%C3%ADa"; esperar "la búsqueda por nombre no distingue mayúsculas" 200 '.datos | length' 1
+pedir_como "$JUAN" GET "$CONT?q=%25"; esperar "un % en la búsqueda es texto, no un comodín" 200 '.datos | length' 0
+pedir_como "$JUAN" GET "$CONT?q=%27%3B%20DROP%20TABLE%20contactos.contactos%3B%20--"; esperar "una búsqueda con SQL no rompe nada" 200 '.datos | length' 0
+pedir_como "$ROSA" PATCH "$CONT/$CON" '{"version":1,"nombre":"Lucía Paredes Rojas"}'; esperar "editar sube la versión" 200 .version 2
+pedir_como "$ROSA" PATCH "$CONT/$CON" '{"version":1,"nombre":"Otra vez"}'; esperar "una versión vieja es conflicto" 409 .error.codigo conflicto_version
+pedir_como "$ROSA" POST "$CONT/$CON/consentimiento" '{"finalidad":"promociones","canal":"whatsapp","otorgado":true,"fuente":"formulario"}'; esperar "registrar que acepta" 201 .otorgado true
+pedir_como "$ROSA" POST "$CONT/$CON/consentimiento" '{"finalidad":"promociones","canal":"whatsapp","otorgado":false,"fuente":"whatsapp"}'; esperar "registrar que retira" 201 .otorgado false
+pedir_como "$ROSA" POST "$CONT/$CON/consentimiento" '{"finalidad":"ofertas","canal":"whatsapp","otorgado":true,"fuente":"x"}'; esperar "una finalidad fuera de la lista es 422" 422 .error.campo finalidad
+pedir_como "$JUAN" GET "$CONT/$CON"; esperar "el vigente es el último (la baja), no los dos" 200 '[.consentimientos[] | "\(.canal) \(.otorgado)"] | join(",")' "whatsapp false"
+pedir_como "" GET "$CONT"; esperar "sin token es 401" 401 .error.codigo no_autenticado
+pedir_como "$ROSA" GET "/v1/empresas/$AJENA/contactos"; esperar "los contactos de una empresa ajena son 404" 404
+pedir_como "$ROSA" GET "$CONT/$(cat /proc/sys/kernel/random/uuid)"; esperar "un contacto que no existe es 404" 404
+pedir_como "$ROSA" GET "/v1/empresas/$LOG/auditoria?limite=100"
+esperar "la auditoría junta lo de contactos (crear, editar y 2 consentimientos)" 200 '[.datos[] | select(.entidad=="contacto")] | length' 4
+CAMBIOS=$(jq -r '[.datos[] | select(.entidad=="contacto") | .cambios | tostring] | join(" ")' <<<"$CUERPO")
+[[ $CAMBIOS != *987654321* && $CAMBIOS != *Luc* && $CAMBIOS != *ejemplo* ]] && echo "  ✔ la auditoría de contactos no lleva el teléfono ni el nombre" || { echo "  ✘ la auditoría de contactos lleva datos personales"; FALLAS=$((FALLAS+1)); }
 pedir_como "$SINV" GET "/v1/empresas/$LOG"; esperar "sin correo verificado no se enlaza (404)" 404
 curl -s -o /dev/null -d client_id=crm-pruebas -d "refresh_token=$ROSA_REFRESCO" "$OIDC/logout"
 sleep 16

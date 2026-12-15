@@ -39,12 +39,18 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// anota (D3), así que suma el `INSERT` de su fila: 7 → 8, sin `BEGIN` ni `COMMIT` de más porque ya corría en una
 /// transacción. La fila sale de lo que el mismo `WITH` borró e insertó (`RETURNING`), sin lecturas nuevas. El resto de las
 /// rutas de A (el catálogo y la lectura de los permisos de un rol) conserva su tope.
-const TOPES: [(&str, usize); 20] = [
+///
+/// Contactos (spec 015): una lectura de contacto es UNA sentencia (el contacto, sus identidades y su consentimiento vigente
+/// salen juntos), así que las lecturas miden igual que las de usuarios (7: dos de identidad, una para el estado de la
+/// empresa y `BEGIN`, `set_config`, `SELECT` y `COMMIT`). Crear (9) suma la lectura del contacto ya creado y el `INSERT`
+/// de su auditoría; editar (8) y registrar un consentimiento (8), el `INSERT` de la auditoría. La auditoría de la empresa
+/// suma el tercer módulo (`BEGIN`, `set_config`, `SELECT` y `COMMIT`): 11 → 15.
+const TOPES: [(&str, usize); 26] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
     ("GET /v1/empresas/{id}", 3),
-    ("GET /v1/empresas/{id}/auditoria", 11),
+    ("GET /v1/empresas/{id}/auditoria", 15),
     ("PATCH /v1/empresas/{id}", 7),
     ("POST /v1/empresas/{id}/suspender", 7),
     ("POST /v1/empresas/{id}/suspender (ya suspendida)", 6),
@@ -66,6 +72,12 @@ const TOPES: [(&str, usize); 20] = [
     ("GET /v1/permisos", 2),
     ("GET /v1/empresas/{id}/roles/{rol}/permisos", 7),
     ("PUT /v1/empresas/{id}/roles/{rol}/permisos", 8),
+    ("POST /v1/empresas/{id}/contactos", 9),
+    ("GET /v1/empresas/{id}/contactos", 7),
+    ("GET /v1/empresas/{id}/contactos?q=", 7),
+    ("GET /v1/empresas/{id}/contactos/{contacto}", 7),
+    ("PATCH /v1/empresas/{id}/contactos/{contacto}", 8),
+    ("POST /v1/empresas/{id}/contactos/{contacto}/consentimiento", 8),
 ];
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
@@ -332,6 +344,65 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         Method::PUT,
         &de_rol,
         Some(nuevos),
+    )
+    .await;
+
+    // Contactos: crear (con dos identidades), listar, buscar, ver, editar y registrar un consentimiento.
+    let contactos = format!("{empresa}/contactos");
+    let creado = m
+        .medir(
+            "POST /v1/empresas/{id}/contactos",
+            StatusCode::CREATED,
+            &t,
+            Method::POST,
+            &contactos,
+            Some(json!({"nombre": "Rosa Quispe", "telefono": "+51987654321", "correo": "rosa.q@renaser.pe"})),
+        )
+        .await;
+    let contacto = format!("{contactos}/{}", creado["id"].as_str().unwrap());
+    m.medir(
+        "GET /v1/empresas/{id}/contactos",
+        ok,
+        &t,
+        Method::GET,
+        &format!("{contactos}?limite=5"),
+        None,
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/contactos?q=",
+        ok,
+        &t,
+        Method::GET,
+        &format!("{contactos}?q=rosa%2098765"),
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/contactos/{contacto}/consentimiento",
+        StatusCode::CREATED,
+        &t,
+        Method::POST,
+        &format!("{contacto}/consentimiento"),
+        Some(json!({"finalidad": "promociones", "canal": "whatsapp", "otorgado": true, "fuente": "manual"})),
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/contactos/{contacto}",
+        ok,
+        &t,
+        Method::GET,
+        &contacto,
+        None,
+    )
+    .await;
+    m.medir(
+        "PATCH /v1/empresas/{id}/contactos/{contacto}",
+        ok,
+        &t,
+        Method::PATCH,
+        &contacto,
+        Some(json!({"version": 1, "nombre": "Rosa Quispe Ríos"})),
     )
     .await;
 
