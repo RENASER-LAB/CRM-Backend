@@ -117,6 +117,8 @@ impl From<FilaMembresia> for Membresia {
         Self {
             empresa: EmpresaId::desde(f.empresa_id),
             rol: f.rol,
+            // Provisional (A1): la migración que los devuelve en el mismo viaje llega en A2.
+            permisos: Vec::new(),
             activa: f.activa,
         }
     }

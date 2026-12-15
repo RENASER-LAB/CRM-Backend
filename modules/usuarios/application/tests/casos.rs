@@ -43,6 +43,7 @@ fn de(empresa: EmpresaId, rol: &str) -> Actor {
         membresias: vec![Membresia {
             empresa,
             rol: rol.into(),
+            permisos: vec![],
             activa: true,
         }],
     }
@@ -444,11 +445,13 @@ async fn consulta_personas_da_la_persona_del_correo_y_todas_sus_membresias() {
             Membresia {
                 empresa: A,
                 rol: "Gerencia".into(),
+                permisos: vec![],
                 activa: true
             },
             Membresia {
                 empresa: B,
                 rol: ROL_ADMINISTRADOR.into(),
+                permisos: vec![],
                 activa: false
             },
         ]

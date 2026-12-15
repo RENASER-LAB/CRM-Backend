@@ -223,6 +223,7 @@ impl PersonasGlobales for Almacen {
             .map(|(e, m)| Membresia {
                 empresa: *e,
                 rol: m.rol.nombre.clone(),
+                permisos: vec![],
                 activa: m.estado == EstadoMembresia::Activa,
             })
             .collect())
