@@ -13,6 +13,8 @@ members = [
     "modules/usuarios/application",
     "modules/usuarios/inbound",
     "modules/usuarios/outbound",
+    "modules/contactos/api",
+    "modules/contactos/domain",
     "modules/identidad/domain",
     "modules/identidad/application",
     "modules/identidad/inbound",
@@ -66,6 +68,8 @@ lettre = { version = "=0.11.26", default-features = false, features = ["builder"
 
 kernel = { path = "shared/kernel" }
 plataforma = { path = "platform" }
+contactos-api = { path = "modules/contactos/api" }
+contactos-domain = { path = "modules/contactos/domain" }
 empresas-api = { path = "modules/empresas/api" }
 empresas-domain = { path = "modules/empresas/domain" }
 empresas-application = { path = "modules/empresas/application" }

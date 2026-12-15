@@ -1,0 +1,68 @@
+//! Lo único del módulo de contactos que otros módulos pueden usar (chats y seguimiento). Ninguna operación recibe un actor:
+//! quien llama ya decidió el permiso, igual que `AsegurarRolesBase` de usuarios. Los contactos son de una empresa: cada
+//! operación dice de cuál.
+
+use kernel::{ContactoId, EmpresaId, ErrorAlmacen};
+use std::future::Future;
+
+/// Lo que los demás módulos saben de un contacto: quién es y cómo escribirle. No lleva el consentimiento ni la auditoría.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContactoResumen {
+    pub id: ContactoId,
+    pub nombre: Option<String>,
+    /// El teléfono principal, en E.164 (`+51987654321`).
+    pub telefono: Option<String>,
+    /// El correo principal, en minúsculas.
+    pub correo: Option<String>,
+    /// El id de WhatsApp principal (a veces WhatsApp no manda el número).
+    pub whatsapp_id: Option<String>,
+}
+
+/// Lo que devuelve [`BuscarOCrearContacto::buscar_o_crear_por_telefono`]: el contacto y si se creó en esta llamada.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContactoBuscado {
+    pub contacto: ContactoResumen,
+    /// `true` si no existía y esta llamada lo creó; `false` si ya estaba (también el que perdió una carrera).
+    pub creado: bool,
+}
+
+/// Por qué no se pudo buscar o crear un contacto.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ErrorBuscarOCrear {
+    /// El teléfono no es un E.164 (`+` y de 8 a 15 dígitos): reintentar no lo arregla.
+    #[error("el teléfono no es un número E.164")]
+    TelefonoInvalido,
+    #[error("la empresa no existe")]
+    EmpresaNoExiste,
+    /// Una empresa suspendida no admite contactos nuevos.
+    #[error("la empresa está suspendida")]
+    EmpresaSuspendida,
+    /// La base no respondió: se puede reintentar.
+    #[error(transparent)]
+    Almacen(#[from] ErrorAlmacen),
+}
+
+/// Comandos que otros módulos pueden pedirle a contactos. La implementa el servicio de comandos de contactos y la conecta
+/// `apps/api`.
+pub trait BuscarOCrearContacto: Send + Sync {
+    /// Devuelve el contacto de la empresa que tiene ese teléfono o, si no hay, lo crea sin nombre y con ese teléfono como su
+    /// identidad principal. Es idempotente: el mismo teléfono dos veces, también a la vez, deja un solo contacto. El
+    /// teléfono se normaliza como en la API HTTP (se aceptan espacios, guiones y paréntesis). Deja su fila de auditoría
+    /// cuando crea.
+    fn buscar_o_crear_por_telefono(
+        &self,
+        empresa: EmpresaId,
+        telefono: &str,
+    ) -> impl Future<Output = Result<ContactoBuscado, ErrorBuscarOCrear>> + Send;
+}
+
+/// Consulta que otros módulos hacen a contactos. La implementa el servicio de consultas de contactos y la conecta
+/// `apps/api`.
+pub trait ConsultaContactos: Send + Sync {
+    /// El resumen del contacto, o `None` si no existe en esa empresa (un contacto de otra empresa tampoco existe aquí).
+    fn resumen(
+        &self,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+    ) -> impl Future<Output = Result<Option<ContactoResumen>, ErrorAlmacen>> + Send;
+}
