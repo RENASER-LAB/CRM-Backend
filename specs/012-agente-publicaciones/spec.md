@@ -82,4 +82,6 @@ Decisión presentada en el artifact «Agente de publicaciones» (https://claude.
 11. **Flyer:** una publicación con dos láminas: la 1 en 4:5 (feed) y la 2 en 9:16 (historia); la publicación es retrato.
 12. **Hashtag de la marca:** columna opcional `hashtag` en `marcas`, que edita el Administrador; va primero.
 13. **base64 0.23.1** aprobado como dependencia directa, solo en `ia-outbound`.
-14. Crates aprobados para el plan: `rig-agent` y `rig-reqwest` 0.47.2 (reqwest 0.13 junto a la 0.12.28). Ver `plan.md`.
+14. **Quién pide publicaciones:** Marketing, Coordinación de marketing, Gerencia y Administrador piden al agente y ven las
+    que quedan por aprobar; Atención al cliente no. Aprobar es de Coordinación (otra spec).
+15. Crates aprobados para el plan: `rig-agent` y `rig-reqwest` 0.47.2 (reqwest 0.13 junto a la 0.12.28). Ver `plan.md`.
