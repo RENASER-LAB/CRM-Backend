@@ -128,7 +128,8 @@ no es el de una persona del CRM.
   empresa»); el exacto lo decide el dueño (`loginSubtitle` y `loginSubtitleSocial` en `messages_es.properties`).
 - **Crear el cliente OAuth en Google Cloud** y ponerlo en las variables (`guia-google.md`). Para producción, URL de retorno
   de su dominio con HTTPS.
-- **Quien controla el correo controla la cuenta.** Recuperar la contraseña por correo reemplaza también el OTP (decisión: el
+- **DECIDIDO por el dueño (2026-12-15): se queda así.** Quien controla el correo controla la cuenta: recuperar la
+  contraseña por correo (SMTP, ya armado) reemplaza también el OTP (decisión: el
   correo es el último recurso, como en el flujo estándar de Keycloak). El reinicio **no quita los códigos de respaldo viejos**: si
   alguien los tenía anotados, siguen valiendo. Alternativas: exigir siempre el segundo factor (quitar «Reset - Conditional OTP»;
   entonces quien pierde el teléfono solo se recupera con los códigos) o que el administrador reinicie los códigos.
