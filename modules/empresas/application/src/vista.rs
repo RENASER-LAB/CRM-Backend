@@ -34,6 +34,8 @@ pub struct MarcaVista {
     pub nombre: String,
     pub nombre_corto: String,
     pub color: String,
+    /// El hashtag propio de la marca con su `#`, si tiene.
+    pub hashtag: Option<String>,
     pub estado: &'static str,
     pub version: Version,
     pub creado_en: OffsetDateTime,

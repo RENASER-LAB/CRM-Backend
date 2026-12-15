@@ -62,6 +62,35 @@ impl ColorMarca {
     }
 }
 
+/// Hashtag propio de la marca, que el agente pone primero en cada publicación (`#EscuelaRenaser`). Decisión del dueño,
+/// 2026-12-15, spec 012. Se guarda con `#`; acepta el texto con o sin él. De 1 a 49 letras, números o `_`, sin espacios.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HashtagMarca(String);
+
+impl HashtagMarca {
+    pub const MAX: usize = 49;
+
+    /// Valida y agrega el `#` si falta. Rechaza espacios, signos y un segundo `#`.
+    pub fn nuevo(texto: &str) -> Result<Self, ErrorDato> {
+        let cuerpo = texto.trim().strip_prefix('#').unwrap_or(texto.trim());
+        let largo = cuerpo.chars().count();
+        if largo == 0 || largo > Self::MAX {
+            return Err(error(
+                "hashtag",
+                "debe tener entre 1 y 49 caracteres después del #",
+            ));
+        }
+        if !cuerpo.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            return Err(error("hashtag", "usa solo letras, números o _, sin espacios"));
+        }
+        Ok(Self(format!("#{cuerpo}")))
+    }
+
+    pub fn como_texto(&self) -> &str {
+        &self.0
+    }
+}
+
 /// Estado de una marca. Archivar no borra nada: los datos quedan y se puede activar de nuevo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EstadoMarca {
@@ -94,41 +123,60 @@ pub struct NuevaMarca {
     pub nombre: Nombre,
     pub nombre_corto: NombreCorto,
     pub color: ColorMarca,
+    pub hashtag: Option<HashtagMarca>,
 }
 
 impl NuevaMarca {
-    /// Valida los tres datos con sus tipos y devuelve el primer error.
-    pub fn validar(nombre: &str, nombre_corto: &str, color: &str) -> Result<Self, ErrorDato> {
+    /// Valida los datos con sus tipos y devuelve el primer error. El hashtag es opcional.
+    pub fn validar(
+        nombre: &str,
+        nombre_corto: &str,
+        color: &str,
+        hashtag: Option<&str>,
+    ) -> Result<Self, ErrorDato> {
         Ok(Self {
             nombre: Nombre::nuevo(nombre)?,
             nombre_corto: NombreCorto::nuevo(nombre_corto)?,
             color: ColorMarca::nuevo(color)?,
+            hashtag: hashtag.map(HashtagMarca::nuevo).transpose()?,
         })
     }
 }
 
-/// Lo que se puede editar de una marca; lo que no llega se deja como está.
+/// Lo que se puede editar de una marca; lo que no llega se deja como está. En `hashtag`, `Some(None)` lo quita.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CambiosMarca {
     pub nombre: Option<Nombre>,
     pub nombre_corto: Option<NombreCorto>,
     pub color: Option<ColorMarca>,
+    pub hashtag: Option<Option<HashtagMarca>>,
 }
 
 impl CambiosMarca {
-    /// Valida solo lo que llega. Si no llega nada, es un error: un cambio vacío no tiene sentido.
+    /// Valida solo lo que llega. Un hashtag vacío (`""`) lo quita. Si no llega nada, es un error: un cambio vacío no
+    /// tiene sentido.
     pub fn validar(
         nombre: Option<&str>,
         nombre_corto: Option<&str>,
         color: Option<&str>,
+        hashtag: Option<&str>,
     ) -> Result<Self, ErrorDato> {
+        let hashtag = match hashtag.map(str::trim) {
+            None => None,
+            Some("") => Some(None),
+            Some(texto) => Some(Some(HashtagMarca::nuevo(texto)?)),
+        };
         let cambios = Self {
             nombre: nombre.map(Nombre::nuevo).transpose()?,
             nombre_corto: nombre_corto.map(NombreCorto::nuevo).transpose()?,
             color: color.map(ColorMarca::nuevo).transpose()?,
+            hashtag,
         };
         if cambios == Self::default() {
-            return Err(error("cambios", "envía al menos nombre, nombre_corto o color"));
+            return Err(error(
+                "cambios",
+                "envía al menos nombre, nombre_corto, color o hashtag",
+            ));
         }
         Ok(cambios)
     }
@@ -143,6 +191,7 @@ pub struct Marca {
     nombre: Nombre,
     nombre_corto: NombreCorto,
     color: ColorMarca,
+    hashtag: Option<HashtagMarca>,
     estado: EstadoMarca,
     version: Version,
     creado_en: OffsetDateTime,
@@ -157,6 +206,7 @@ impl Marca {
         nombre: Nombre,
         nombre_corto: NombreCorto,
         color: ColorMarca,
+        hashtag: Option<HashtagMarca>,
         estado: EstadoMarca,
         version: Version,
         creado_en: OffsetDateTime,
@@ -167,6 +217,7 @@ impl Marca {
             nombre,
             nombre_corto,
             color,
+            hashtag,
             estado,
             version,
             creado_en,
@@ -207,6 +258,9 @@ impl Marca {
     pub fn color(&self) -> &ColorMarca {
         &self.color
     }
+    pub fn hashtag(&self) -> Option<&HashtagMarca> {
+        self.hashtag.as_ref()
+    }
     pub fn estado(&self) -> EstadoMarca {
         self.estado
     }
@@ -230,6 +284,7 @@ mod pruebas {
             Nombre::nuevo("Escuela Renaser").unwrap(),
             NombreCorto::nuevo("Escuela").unwrap(),
             ColorMarca::nuevo("#c8102e").unwrap(),
+            HashtagMarca::nuevo("#EscuelaRenaser").ok(),
             estado,
             Version(3),
             OffsetDateTime::UNIX_EPOCH,
@@ -262,26 +317,61 @@ mod pruebas {
 
     #[test]
     fn nueva_marca_devuelve_el_campo_que_falla() {
-        assert!(NuevaMarca::validar("Kelin", "Kelin", "#112233").is_ok());
-        let campo = |n, c, col| NuevaMarca::validar(n, c, col).unwrap_err().campo;
-        assert_eq!(campo("K", "Kelin", "#112233"), "nombre");
-        assert_eq!(campo("Kelin", "", "#112233"), "nombre_corto");
-        assert_eq!(campo("Kelin", "Kelin", "azul"), "color");
+        assert!(NuevaMarca::validar("Kelin", "Kelin", "#112233", None).is_ok());
+        let campo = |n, c, col, h| NuevaMarca::validar(n, c, col, h).unwrap_err().campo;
+        assert_eq!(campo("K", "Kelin", "#112233", None), "nombre");
+        assert_eq!(campo("Kelin", "", "#112233", None), "nombre_corto");
+        assert_eq!(campo("Kelin", "Kelin", "azul", None), "color");
+        assert_eq!(campo("Kelin", "Kelin", "#112233", Some("Kelin Merma")), "hashtag");
     }
 
     #[test]
     fn cambios_vacios_se_rechazan_y_solo_se_validan_los_que_llegan() {
         assert_eq!(
-            CambiosMarca::validar(None, None, None).unwrap_err().campo,
+            CambiosMarca::validar(None, None, None, None).unwrap_err().campo,
             "cambios"
         );
-        let c = CambiosMarca::validar(None, None, Some("#000000")).unwrap();
+        let c = CambiosMarca::validar(None, None, Some("#000000"), None).unwrap();
         assert!(c.nombre.is_none() && c.nombre_corto.is_none() && c.color.is_some());
         assert_eq!(
-            CambiosMarca::validar(Some("Kelin"), None, Some("malo"))
+            CambiosMarca::validar(Some("Kelin"), None, Some("malo"), None)
                 .unwrap_err()
                 .campo,
             "color"
+        );
+    }
+
+    #[test]
+    fn hashtag_lleva_numeral_y_solo_letras_numeros_o_guion_bajo() {
+        assert_eq!(
+            HashtagMarca::nuevo("EscuelaRenaser").unwrap().como_texto(),
+            "#EscuelaRenaser"
+        );
+        assert_eq!(
+            HashtagMarca::nuevo(" #Año_2026 ").unwrap().como_texto(),
+            "#Año_2026"
+        );
+        assert!(HashtagMarca::nuevo(&"a".repeat(49)).is_ok());
+        for malo in ["", "#", "Kelin Merma", "##Kelin", "#Kelin!", &"a".repeat(50)] {
+            assert_eq!(
+                HashtagMarca::nuevo(malo).unwrap_err().campo,
+                "hashtag",
+                "{malo:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn cambiar_hashtag_vacio_lo_quita_y_uno_malo_falla() {
+        let quitar = CambiosMarca::validar(None, None, None, Some("")).unwrap();
+        assert_eq!(quitar.hashtag, Some(None));
+        let poner = CambiosMarca::validar(None, None, None, Some("KelinMerma")).unwrap();
+        assert_eq!(poner.hashtag, Some(HashtagMarca::nuevo("#KelinMerma").ok()));
+        assert_eq!(
+            CambiosMarca::validar(None, None, None, Some("con espacio"))
+                .unwrap_err()
+                .campo,
+            "hashtag"
         );
     }
 

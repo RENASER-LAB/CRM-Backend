@@ -38,6 +38,7 @@ fn nueva(nombre: &str) -> CrearMarca {
         nombre: nombre.into(),
         nombre_corto: "Corto".into(),
         color: "#C8102E".into(),
+        hashtag: Some("EscuelaRenaser".into()),
     }
 }
 
@@ -47,6 +48,7 @@ fn cambio(version: i32) -> EditarMarca {
         nombre: None,
         nombre_corto: None,
         color: None,
+        hashtag: None,
     }
 }
 

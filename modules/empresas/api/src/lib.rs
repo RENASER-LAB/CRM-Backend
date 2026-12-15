@@ -44,6 +44,8 @@ pub struct MarcaPublica {
     pub nombre_corto: String,
     /// `#rrggbb` en minúsculas.
     pub color: String,
+    /// El hashtag propio de la marca con su `#` (`#EscuelaRenaser`), si tiene: va primero en sus publicaciones.
+    pub hashtag: Option<String>,
     pub estado: EstadoMarcaPublico,
 }
 

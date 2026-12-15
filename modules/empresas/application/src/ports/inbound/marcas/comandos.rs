@@ -12,6 +12,7 @@ pub struct CrearMarca {
     pub nombre: String,
     pub nombre_corto: String,
     pub color: String,
+    pub hashtag: Option<String>,
 }
 
 /// Datos para editar una marca; lo que no llega se deja igual.
@@ -21,6 +22,8 @@ pub struct EditarMarca {
     pub nombre: Option<String>,
     pub nombre_corto: Option<String>,
     pub color: Option<String>,
+    /// `Some("")` quita el hashtag.
+    pub hashtag: Option<String>,
 }
 
 /// Todo lo que cambia marcas, siempre en nombre de un [`Actor`] cuyo permiso decide el caso de uso (ARCH-02). Lo

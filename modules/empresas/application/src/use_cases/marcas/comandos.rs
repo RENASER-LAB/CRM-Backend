@@ -30,6 +30,7 @@ impl From<&Marca> for MarcaVista {
             nombre: m.nombre().como_texto().to_owned(),
             nombre_corto: m.nombre_corto().como_texto().to_owned(),
             color: m.color().como_texto().to_owned(),
+            hashtag: m.hashtag().map(|h| h.como_texto().to_owned()),
             estado: m.estado().como_texto(),
             version: m.version(),
             creado_en: m.creado_en(),
@@ -110,7 +111,7 @@ where
         d: CrearMarca,
     ) -> Result<MarcaVista, ErrorEmpresas> {
         self.para_manejar(actor, empresa).await?;
-        let nueva = NuevaMarca::validar(&d.nombre, &d.nombre_corto, &d.color)?;
+        let nueva = NuevaMarca::validar(&d.nombre, &d.nombre_corto, &d.color, d.hashtag.as_deref())?;
         Ok(MarcaVista::from(&self.almacen.crear(empresa, &nueva).await?))
     }
 
@@ -124,8 +125,12 @@ where
         d: EditarMarca,
     ) -> Result<MarcaVista, ErrorEmpresas> {
         self.para_manejar(actor, empresa).await?;
-        let cambios =
-            CambiosMarca::validar(d.nombre.as_deref(), d.nombre_corto.as_deref(), d.color.as_deref())?;
+        let cambios = CambiosMarca::validar(
+            d.nombre.as_deref(),
+            d.nombre_corto.as_deref(),
+            d.color.as_deref(),
+            d.hashtag.as_deref(),
+        )?;
         Ok(MarcaVista::from(
             &self.almacen.editar(empresa, id, &cambios, d.version).await?,
         ))

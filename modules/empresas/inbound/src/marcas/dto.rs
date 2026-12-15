@@ -14,6 +14,7 @@ pub struct CrearMarcaDto {
     nombre: String,
     nombre_corto: String,
     color: String,
+    hashtag: Option<String>,
 }
 
 impl From<CrearMarcaDto> for CrearMarca {
@@ -22,6 +23,7 @@ impl From<CrearMarcaDto> for CrearMarca {
             nombre: d.nombre,
             nombre_corto: d.nombre_corto,
             color: d.color,
+            hashtag: d.hashtag,
         }
     }
 }
@@ -34,6 +36,8 @@ pub struct EditarMarcaDto {
     nombre: Option<String>,
     nombre_corto: Option<String>,
     color: Option<String>,
+    /// `""` quita el hashtag.
+    hashtag: Option<String>,
 }
 
 impl From<EditarMarcaDto> for EditarMarca {
@@ -43,6 +47,7 @@ impl From<EditarMarcaDto> for EditarMarca {
             nombre: d.nombre,
             nombre_corto: d.nombre_corto,
             color: d.color,
+            hashtag: d.hashtag,
         }
     }
 }
@@ -73,6 +78,7 @@ pub struct MarcaDto {
     nombre: String,
     nombre_corto: String,
     color: String,
+    hashtag: Option<String>,
     estado: &'static str,
     version: i32,
     #[serde(with = "time::serde::rfc3339")]
@@ -86,6 +92,7 @@ impl From<MarcaVista> for MarcaDto {
             nombre: v.nombre,
             nombre_corto: v.nombre_corto,
             color: v.color,
+            hashtag: v.hashtag,
             estado: v.estado,
             version: v.version.0,
             creado_en: v.creado_en,

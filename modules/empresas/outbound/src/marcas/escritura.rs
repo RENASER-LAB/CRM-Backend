@@ -4,7 +4,9 @@
 
 use super::filas::{FilaMarca, columnas_marca, leer_en, leer_marca};
 use empresas_application::ports::outbound::{CargarMarca, ErrorGuardarMarca, GuardarMarca};
-use empresas_domain::{CambiosMarca, ColorMarca, EstadoMarca, Marca, Nombre, NombreCorto, NuevaMarca};
+use empresas_domain::{
+    CambiosMarca, ColorMarca, EstadoMarca, HashtagMarca, Marca, Nombre, NombreCorto, NuevaMarca,
+};
 use kernel::{EmpresaId, ErrorAlmacen, MarcaId, Version};
 use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
 use sqlx::PgPool;
@@ -39,7 +41,7 @@ impl GuardarMarca for EscrituraMarcasPg {
     async fn crear(&self, empresa: EmpresaId, n: &NuevaMarca) -> Result<Marca, ErrorGuardarMarca> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let fila: FilaMarca = sqlx::query_as(concat!(
-            "INSERT INTO empresas.marcas (empresa_id, nombre, nombre_corto, color) VALUES ($1, $2, $3, $4)
+            "INSERT INTO empresas.marcas (empresa_id, nombre, nombre_corto, color, hashtag) VALUES ($1, $2, $3, $4, $5)
              RETURNING ",
             columnas_marca!()
         ))
@@ -47,6 +49,7 @@ impl GuardarMarca for EscrituraMarcasPg {
         .bind(n.nombre.como_texto())
         .bind(n.nombre_corto.como_texto())
         .bind(n.color.como_texto())
+        .bind(n.hashtag.as_ref().map(HashtagMarca::como_texto))
         .fetch_one(&mut *tx)
         .await
         .map_err(error_al_guardar)?;
@@ -69,6 +72,7 @@ impl GuardarMarca for EscrituraMarcasPg {
                 nombre = COALESCE($3, nombre),
                 nombre_corto = COALESCE($4, nombre_corto),
                 color = COALESCE($5, color),
+                hashtag = CASE WHEN $7 THEN $8 ELSE hashtag END,
                 version = version + 1,
                 actualizado_en = now()
              WHERE empresa_id = $1 AND id = $2 AND version = $6
@@ -81,6 +85,13 @@ impl GuardarMarca for EscrituraMarcasPg {
         .bind(c.nombre_corto.as_ref().map(NombreCorto::como_texto))
         .bind(c.color.as_ref().map(ColorMarca::como_texto))
         .bind(version.0)
+        // $7 dice si el hashtag cambia (también para quitarlo) y $8 es el nuevo, o NULL.
+        .bind(c.hashtag.is_some())
+        .bind(
+            c.hashtag
+                .as_ref()
+                .and_then(|h| h.as_ref().map(HashtagMarca::como_texto)),
+        )
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_al_guardar)?;
