@@ -1,0 +1,21 @@
+# 012 · Tareas
+
+Cada tarea es una pieza completa (código y pruebas) con **un solo responsable**. Hasta 3 implementadores a la vez,
+cada uno en su worktree y con su base de prueba; lo pesado pasa por `pesado.sh`. Las migraciones de cada módulo las
+escribe una sola tarea. Nada empieza hasta que el dueño apruebe el plan.
+
+| # | Pieza | Responsable | Depende de | Termina cuando |
+|---|---|---|---|---|
+| T0 | Crates en el workspace: `rig-core` 0.47.2, `rig-agent` 0.47.2, `rig-reqwest` 0.47.2; excepción de reqwest doble en `deny.toml` | agente principal | aprobación | `verificar.sh --rapido` en 0 con `cargo deny` |
+| T1 | `empresas`: migración `marcas` + puerto y API pública para leer marcas | implementador A | T0 | pruebas de dominio, caso de uso e integración con RLS |
+| T2 | Módulo `archivos` (5 crates): tabla `archivos`, puerto `GuardarArchivo` con adaptador en disco local | implementador B | T0 | guarda, no duplica por huella y aísla por empresa |
+| T3 | `publicaciones-domain`: formatos, estados, láminas, hashtags con tope configurable, datos críticos, cita literal y veredicto de QA (portados de n8n) | implementador C | T0 | unitarias, cada regla con su caso que falla |
+| T4 | Módulo `ia`: dominio (conexión, ruta, trabajo, topes), migraciones `conexiones_ia`, `ia_rutas`, `ia_trabajos`, `ia_ejecuciones`, `ia_llamadas` y repos SQLx | implementador A | T1 | integración: cola idempotente, un trabajo por conexión, RLS |
+| T5 | `ia-outbound`: adaptadores del puente chatgpt (imagen, reqwest 0.12) y de Rig chatgpt (texto y juez), con tiempo máximo, semáforo y errores (429 → sin cupo, 503 → sesión vencida) | implementador B | T0 | servidor falso con Axum: 200, 429, 503 y tiempo vencido |
+| T6 | `publicaciones`: migraciones (`publicaciones`, `publicacion_laminas`, `publicacion_hashtags`, `publicacion_revisiones`, `reglas_red`), repos, adaptador de `render` y prompts vigentes con `include_str!` | implementador C | T3 | integración y contrato de `render` con servidor falso |
+| T7 | Biblioteca: migraciones `documentos` y `documento_fragmentos` (texto completo), herramienta `investigar_biblioteca` y script de importación desde n8n | implementador B | T5 | devuelve la cita literal y bloquea fuentes ya usadas |
+| T8 | El arnés del agente (`publicaciones-application::producir`): `rig-agent` con herramientas, topes, espera de cupo con `EncolarAviso`, registro en `ia_ejecuciones` e `ia_llamadas` | agente principal | T4-T7 | `MockCompletionModel`: cada formato, cada tope y cada camino que falla |
+| T9 | `inbound` y composición: rutas `/v1/publicaciones/*` con `Actor`, trabajador supervisado de la cola (patrón de notificaciones), `apps/api`, `architecture-tests` y topes de `sentencias.rs` | implementador A | T8 | pruebas HTTP y de arquitectura con casos negativos |
+| T10 | E2E: `scripts/e2e.sh` con puente y `render` falsos; los tres formatos quedan `por_aprobar` | agente principal | T9 | `verificar.sh` en 0 y E2E pasado; cuenta real solo si el dueño la autoriza |
+
+Orden: T0 → (T1, T2, T3) en paralelo → (T4, T5, T6) en paralelo → T7 → T8 → T9 → T10 → revisor → verificador → PR.

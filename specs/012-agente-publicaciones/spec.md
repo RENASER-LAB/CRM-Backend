@@ -75,3 +75,6 @@ Decisión presentada en el artifact «Agente de publicaciones» (https://claude.
    base64; `render` expone salud y listo; n8n deja de llamarlo cuando el agente lo reemplace.
 5. **`rig-core` 0.47.2** estable entra al stack, con sus `features` por defecto.
 6. **Formatos:** los tres (carrusel, post y flyer) entran en esta spec. El orden de trabajo lo propone el plan.
+7. **Hashtags:** los decide cada cliente; el tope por marca y red es configurable, no fijo en el código.
+8. **Base:** la rama sale de `feature/notificaciones` para reutilizar login, CQRS, `Actor` y notificaciones.
+9. Crates aprobados para el plan: `rig-agent` y `rig-reqwest` 0.47.2 (reqwest 0.13 junto a la 0.12.28). Ver `plan.md`.
