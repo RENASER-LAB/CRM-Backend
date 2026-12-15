@@ -2,7 +2,7 @@
 //! ([`transaccion_de`]): las políticas de seguridad por fila solo dejan ver y escribir esa empresa.
 
 use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId, Version};
-use plataforma::bd::{error_almacen, transaccion_de, transaccion_de_persona, viola_foranea, viola_unica};
+use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
 use sqlx::{FromRow, PgConnection, PgPool};
 use time::OffsetDateTime;
 use usuarios_application::ports::outbound::{
@@ -310,6 +310,16 @@ struct FilaMembresia {
     activa: bool,
 }
 
+impl From<FilaMembresia> for Membresia {
+    fn from(f: FilaMembresia) -> Self {
+        Self {
+            empresa: EmpresaId::desde(f.empresa_id),
+            rol: f.rol,
+            activa: f.activa,
+        }
+    }
+}
+
 impl PersonasGlobales for RepoUsuariosPg {
     /// `usuarios.usuarios` es global (sin seguridad por fila): se busca por su correo único. Una persona bloqueada no
     /// cuenta.
@@ -323,29 +333,15 @@ impl PersonasGlobales for RepoUsuariosPg {
         Ok(id.map(UsuarioId::desde))
     }
 
-    /// Con [`transaccion_de_persona`], la política `propias` deja ver solo las membresías de esa persona. Si está
-    /// bloqueada, ninguna.
+    /// Una sola sentencia: la función `usuarios.membresias_de` (migración 0004) fija `app.usuario_id` y lee. La política
+    /// `propias` deja ver solo las membresías de esa persona; si está bloqueada, ninguna.
     async fn membresias_de(&self, usuario: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
-        let mut tx = transaccion_de_persona(&self.pool, usuario).await?;
-        let filas: Vec<FilaMembresia> = sqlx::query_as(
-            "SELECT m.empresa_id, r.nombre AS rol, m.estado = 'activa' AS activa
-             FROM usuarios.membresias m
-             JOIN usuarios.roles r ON r.empresa_id = m.empresa_id AND r.id = m.rol_id
-             JOIN usuarios.usuarios u ON u.id = m.usuario_id AND u.estado = 'activo'
-             WHERE m.usuario_id = $1",
-        )
-        .bind(usuario.valor())
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(error_almacen)?;
-        tx.commit().await.map_err(error_almacen)?;
-        Ok(filas
-            .into_iter()
-            .map(|f| Membresia {
-                empresa: EmpresaId::desde(f.empresa_id),
-                rol: f.rol,
-                activa: f.activa,
-            })
-            .collect())
+        let filas: Vec<FilaMembresia> =
+            sqlx::query_as("SELECT empresa_id, rol, activa FROM usuarios.membresias_de($1)")
+                .bind(usuario.valor())
+                .fetch_all(&self.pool)
+                .await
+                .map_err(error_almacen)?;
+        Ok(filas.into_iter().map(Membresia::from).collect())
     }
 }

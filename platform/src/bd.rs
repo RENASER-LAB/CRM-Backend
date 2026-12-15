@@ -1,7 +1,7 @@
 //! Base de datos: el pool con sus topes, las migraciones de cada módulo, la transacción por empresa (seguridad por
 //! fila) y la traducción de errores de SQLx a [`ErrorAlmacen`].
 
-use kernel::{EmpresaId, ErrorAlmacen, UsuarioId};
+use kernel::{EmpresaId, ErrorAlmacen};
 use sqlx::migrate::Migrator;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -63,21 +63,6 @@ pub async fn transaccion_de(
     let mut tx = pool.begin().await.map_err(error_almacen)?;
     sqlx::query("SELECT set_config('app.empresa_id', $1, true)")
         .bind(empresa.valor().to_string())
-        .execute(&mut *tx)
-        .await
-        .map_err(error_almacen)?;
-    Ok(tx)
-}
-
-/// Abre una transacción que solo ve las membresías de una persona: fija `app.usuario_id`, que lee la política de
-/// solo lectura `propias` (spec 003). Sirve para saber a qué empresas pertenece quien inicia sesión.
-pub async fn transaccion_de_persona(
-    pool: &PgPool,
-    usuario: UsuarioId,
-) -> Result<Transaction<'static, Postgres>, ErrorAlmacen> {
-    let mut tx = pool.begin().await.map_err(error_almacen)?;
-    sqlx::query("SELECT set_config('app.usuario_id', $1, true)")
-        .bind(usuario.valor().to_string())
         .execute(&mut *tx)
         .await
         .map_err(error_almacen)?;

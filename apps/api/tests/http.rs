@@ -923,3 +923,51 @@ async fn enlazar_la_misma_cuenta_50_veces_a_la_vez_siempre_devuelve_la_persona()
         assert_eq!(r.unwrap(), Some(persona));
     }
 }
+
+#[tokio::test]
+async fn la_funcion_membresias_de_respeta_la_politica_y_no_deja_el_ajuste_puesto() {
+    let Some((app, pool)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let b = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let rosa = agregar(&app, &a, &correo("rosa"), "Administrador").await;
+    let juan = agregar(&app, &a, &correo("juan"), "Gerencia").await;
+    agregar(&app, &b, &correo("ana"), "Gerencia").await;
+    let consulta = "SELECT empresa_id FROM usuarios.membresias_de($1)";
+    // Cada persona recibe solo sus membresías, no las de las otras personas de la empresa.
+    for persona in [&rosa, &juan] {
+        let id = Uuid::parse_str(persona).unwrap();
+        let vistas: Vec<Uuid> = sqlx::query_scalar(consulta)
+            .bind(id)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(vistas, vec![Uuid::parse_str(&a).unwrap()]);
+    }
+    // Quien no existe no recibe nada.
+    let nadie: Vec<Uuid> = sqlx::query_scalar(consulta)
+        .bind(Uuid::new_v4())
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert!(nadie.is_empty());
+    // Una persona bloqueada no tiene membresías.
+    sqlx::query("UPDATE usuarios.usuarios SET estado = 'bloqueado' WHERE id = $1")
+        .bind(Uuid::parse_str(&juan).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let bloqueada: Vec<Uuid> = sqlx::query_scalar(consulta)
+        .bind(Uuid::parse_str(&juan).unwrap())
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert!(bloqueada.is_empty());
+    // El ajuste dura lo que la sentencia: después, ninguna conexión del pool ve membresías sin fijar su empresa o persona.
+    for _ in 0..5 {
+        let visibles: i64 = sqlx::query_scalar("SELECT count(*) FROM usuarios.membresias")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(visibles, 0);
+    }
+}
