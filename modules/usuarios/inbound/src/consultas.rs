@@ -1,4 +1,5 @@
-//! Handlers de las consultas de usuarios (`GET`): cada uno llama a un caso de uso de [`ConsultasUsuarios`].
+//! Handlers de las consultas de usuarios (`GET`): cada uno llama a un caso de uso de [`ConsultasUsuarios`]. Incluyen el
+//! catálogo de permisos y los permisos de un rol.
 
 use crate::dto::{FiltroDto, MiembroDto, PaginaDto, PermisoDto, PermisosRolDto, RolDto};
 use crate::error::a_http;

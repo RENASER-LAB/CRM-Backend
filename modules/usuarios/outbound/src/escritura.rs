@@ -1,6 +1,7 @@
 //! Lado de los comandos del adaptador de usuarios: escribe membresías en PostgreSQL con seguridad por fila. Toda
 //! operación corre en una transacción fijada a su empresa ([`transaccion_de`]): las políticas solo dejan ver y
-//! escribir esa empresa. Implementa [`GuardarMiembro`] y [`GuardarRolesBase`]; lo que solo lee está en `lectura.rs`.
+//! escribir esa empresa. Implementa [`GuardarMiembro`], [`GuardarPermisosRol`] (reemplaza los permisos de un rol)
+//! y [`GuardarRolesBase`] (roles base y sus permisos iniciales); lo que solo lee está en `lectura.rs`.
 
 use crate::filas::{FilaMiembro, leer_fila};
 use kernel::{EmpresaId, ErrorAlmacen, Permiso, RolId, UsuarioId, Version};

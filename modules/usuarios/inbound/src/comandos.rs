@@ -1,4 +1,5 @@
-//! Handlers de los comandos de usuarios (`POST` y `PATCH`): cada uno llama a un caso de uso de [`ComandosUsuarios`].
+//! Handlers de los comandos de usuarios (`POST`, `PATCH` y `PUT`): cada uno llama a un caso de uso de
+//! [`ComandosUsuarios`]. El `PUT` cambia los permisos de un rol.
 
 use crate::dto::{AgregarDto, CambiarPermisosDto, CambiarRolDto, MiembroDto, PermisosRolDto};
 use crate::error::a_http;

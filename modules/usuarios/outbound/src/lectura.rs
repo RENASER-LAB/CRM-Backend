@@ -1,6 +1,7 @@
 //! Lado de las consultas del adaptador de usuarios: SQL directo que arma las vistas, sin pasar por las entidades del
 //! dominio. Cada lectura corre en una transacción fijada a su empresa ([`transaccion_de`]), con la misma seguridad por
-//! fila que la escritura. Implementa [`LeerMiembros`], [`LeerRoles`] y [`PersonasGlobales`]. No escribe nada (lo vigila
+//! fila que la escritura. Implementa [`LeerMiembros`], [`LeerRoles`], [`LeerPermisosRol`] (el rol con sus permisos y su
+//! versión) y [`PersonasGlobales`] (que trae los permisos de cada membresía). No escribe nada (lo vigila
 //! `architecture-tests`); lo que cambia datos está en `escritura.rs`.
 
 use crate::filas::{FilaMiembro, leer_fila};
