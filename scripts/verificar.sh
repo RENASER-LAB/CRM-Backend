@@ -29,7 +29,9 @@ paso() {
 #    se comprueba que el perfil exista y que los comandos verificar y e2e que nombra existan y se puedan ejecutar.
 if [[ ${ARNES_OMITIR:-} == 1 ]]; then
   printf '\n▶ arnés omitido (ARNES_OMITIR=1): se revisa el perfil sin el núcleo\n'
-  for script in $(grep -E '^  (verificar|e2e): ' arnes.perfil.yaml | grep -oE 'scripts/[a-z0-9_-]+\.sh' | sort -u); do
+  scripts_del_perfil=$(grep -E '^  (verificar|e2e): ' arnes.perfil.yaml | grep -oE 'scripts/[a-z0-9_-]+\.sh' | sort -u || true)
+  [[ $(wc -w <<<"$scripts_del_perfil") -eq 2 ]] || { printf '✘ el perfil no nombra los scripts verificar y e2e\n' >&2; exit 1; }
+  for script in $scripts_del_perfil; do
     [[ -x $script ]] || { printf '✘ el perfil nombra %s, que no existe o no se puede ejecutar\n' "$script" >&2; exit 1; }
   done
 elif command -v arnes >/dev/null 2>&1; then

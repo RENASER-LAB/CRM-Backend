@@ -26,7 +26,8 @@ usuario que no es superusuario (`AGENTS.md`). Nunca se prueba en producción (`A
 ### V. Calidad verificable (NO NEGOCIABLE)
 «Terminado» es `scripts/verificar.sh` en 0 (formato, `cargo check --locked`, clippy sin avisos, pruebas unitarias,
 de casos de uso, de integración contra PostgreSQL 18 y de arquitectura, `cargo audit` y `cargo deny`) y
-`scripts/e2e.sh` en 0. Antes de verificar, otro modelo distinto del que implementó revisa el cambio.
+`scripts/e2e.sh` en 0 (`AGENTS.md` y sección 6 de `arquitectura.md`). Antes de verificar, otro modelo distinto del
+que implementó revisa el cambio (roles de `AGENTS.md`).
 
 ### VI. Trabajo trazable
 Cada funcionalidad nueva es una feature con su rama y su PR. Cada bug es primero un issue, y el PR que lo arregla
