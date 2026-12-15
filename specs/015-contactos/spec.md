@@ -40,7 +40,8 @@ aceptar que le escriban. Reemplaza los contactos de prueba del frontend (`../crm
 ## Requisitos
 - **[015-R1]** El módulo `contactos` tiene sus cinco crates, su esquema, su migración y su registro propio
   (`contactos._sqlx_migrations`). Las tres tablas llevan seguridad por fila con `FORCE` por `empresa_id`; `crm_app` no es
-  dueño y solo tiene `SELECT`, `INSERT` y `UPDATE` sobre `contactos`, y `SELECT` e `INSERT` sobre las identidades, los
+  dueño y sobre `contactos` solo tiene `SELECT`, `INSERT` y `UPDATE` de nombre, documento, versión y fecha de cambio (no del id, la empresa ni la
+  fecha de creación), y `SELECT` e `INSERT` sobre las identidades, los
   consentimientos y la auditoría: nada se borra ni se corrige a escondidas.
 - **[015-R2]** `contactos:ver` y `contactos:manejar` entran al catálogo (`kernel::Permiso` y `usuarios.permisos`, que una
   prueba compara) y los roles base nacen con los permisos de D3. La migración 0007 de `usuarios` los da a los roles de las
@@ -68,6 +69,8 @@ aceptar que le escriban. Reemplaza los contactos de prueba del frontend (`../crm
 - **[015-R13]** Cada ruta nueva tiene su tope de viajes a PostgreSQL en `apps/api/tests/sentencias.rs`.
 - **[015-R14]** Las entradas hostiles (texto con comillas, `%`, `_`, caracteres de control, ceros a la izquierda, unicode, valores
   larguísimos) se rechazan o se tratan como texto; nunca llegan al SQL sin parametrizar.
+- **[015-R15]** La auditoría de un consentimiento anota la finalidad, el canal y si acepta; nunca la `fuente`, que es texto libre
+  y podría traer datos personales.
 
 ## Escenarios de aceptación
 1. **[015-A1]** Dado un Administrador, cuando crea un contacto con teléfono `+51987654321`, nombre y correo, entonces
@@ -131,6 +134,6 @@ deny`) y `scripts/e2e.sh` en 0 con la sección «Contactos», con revisor de otr
    está aprobada. Alcanza para miles de contactos por empresa; con más habría que pedirla.
 10. **Buscar o crear por la API pública** exige que la empresa exista y esté activa (como cualquier cambio) y devuelve el
     contacto aunque ya existiera. Un contacto creado así no tiene nombre.
-11. **Migración 0007 de `usuarios`:** el 0006 está reservado a la auditoría de la pieza C.
+11. **Migración 0007 de `usuarios`:** sigue a la 0005 (permisos) y a la 0006 (auditoría), que ya existen.
 12. **`version` y `actualizado_en`** se suman a `contactos` (no están en `modelo.txt`) para editar sin pisar a otro
     (arquitectura §7).

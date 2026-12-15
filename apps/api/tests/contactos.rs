@@ -1256,15 +1256,28 @@ async fn crm_app_no_borra_nada_y_solo_actualiza_contactos() {
         .await;
         assert_eq!(codigo(r).as_deref(), Some("42501"), "UPDATE en {tabla}");
     }
-    // `contactos` sí se actualiza (nombre, documento y versión).
+    // `contactos` solo se actualiza en lo que se edita (nombre, documento, versión y fecha de cambio).
     let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&a))).await.unwrap();
-    let tocadas = sqlx::query("UPDATE contactos.contactos SET nombre = 'Cambiado Ya'")
-        .execute(&mut *tx)
-        .await
-        .unwrap()
-        .rows_affected();
+    let tocadas = sqlx::query(
+        "UPDATE contactos.contactos SET nombre = 'Cambiado Ya', tipo_documento = 'dni', numero_documento = 'ABC12345',
+             version = version + 1, actualizado_en = now()",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap()
+    .rows_affected();
     tx.rollback().await.unwrap();
     assert_eq!(tocadas, 1);
+    // Cualquier otra columna da «permiso denegado»: el id, la empresa y la fecha de creación no se tocan.
+    for columna in ["id = uuidv7()", "empresa_id = empresa_id", "creado_en = now()"] {
+        let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&a))).await.unwrap();
+        let r = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE contactos.contactos SET {columna}"
+        )))
+        .execute(&mut *tx)
+        .await;
+        assert_eq!(codigo(r).as_deref(), Some("42501"), "UPDATE de {columna}");
+    }
     // `crm_app` no es dueño: no puede apagar la seguridad por fila ni cambiar la estructura.
     for sql in [
         "ALTER TABLE contactos.contactos DISABLE ROW LEVEL SECURITY",
@@ -1283,7 +1296,6 @@ async fn crm_app_no_borra_nada_y_solo_actualiza_contactos() {
         .await;
     for (tabla, privilegio, esperado) in [
         ("contactos.contactos", "DELETE", false),
-        ("contactos.contactos", "UPDATE", true),
         ("contactos.contacto_identidades", "UPDATE", false),
         ("contactos.consentimientos", "UPDATE", false),
         ("contactos.auditoria", "DELETE", false),
@@ -1296,6 +1308,24 @@ async fn crm_app_no_borra_nada_y_solo_actualiza_contactos() {
             .await
             .unwrap();
         assert_eq!(tiene, esperado, "{privilegio} en {tabla}");
+    }
+    for (columna, esperado) in [
+        ("nombre", true),
+        ("tipo_documento", true),
+        ("numero_documento", true),
+        ("version", true),
+        ("actualizado_en", true),
+        ("id", false),
+        ("empresa_id", false),
+        ("creado_en", false),
+    ] {
+        let tiene: bool =
+            sqlx::query_scalar("SELECT has_column_privilege('crm_app', 'contactos.contactos', $1, 'UPDATE')")
+                .bind(columna)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(tiene, esperado, "UPDATE de contactos.{columna}");
     }
 }
 
@@ -1756,7 +1786,15 @@ async fn cada_cambio_deja_su_fila_con_quien_lo_hizo_y_un_cambio_que_falla_no_dej
         cambios[1],
         json!({"antes": {"nombre": "con_valor"}, "despues": {"nombre": "otro_valor"}})
     );
-    assert_eq!(cambios[2]["despues"]["finalidad"], "promociones");
+    // El consentimiento anota finalidad, canal y si acepta; la `fuente` (texto libre) nunca va a la auditoría (015-R20).
+    assert_eq!(
+        cambios[2],
+        json!({"antes": null, "despues": {"finalidad": "promociones", "canal": "whatsapp", "otorgado": true}})
+    );
+    assert!(
+        !todo.contains("formulario"),
+        "la fuente no debe estar en la auditoría: {todo}"
+    );
     // El Administrador la ve junta con las de los demás módulos.
     let (s, p, _) = pedir_como(
         &app,

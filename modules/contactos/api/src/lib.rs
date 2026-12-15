@@ -46,9 +46,13 @@ pub enum ErrorBuscarOCrear {
 /// `apps/api`.
 pub trait BuscarOCrearContacto: Send + Sync {
     /// Devuelve el contacto de la empresa que tiene ese teléfono o, si no hay, lo crea sin nombre y con ese teléfono como su
-    /// identidad principal. Es idempotente: el mismo teléfono dos veces, también a la vez, deja un solo contacto. El
-    /// teléfono se normaliza como en la API HTTP (se aceptan espacios, guiones y paréntesis). Deja su fila de auditoría
-    /// cuando crea.
+    /// identidad principal. Es idempotente: el mismo teléfono dos veces, también a la vez, deja un solo contacto. Deja su
+    /// fila de auditoría cuando crea.
+    ///
+    /// **El teléfono va en E.164: empieza con `+` y trae al menos 8 dígitos (hasta 15, el primero no es 0).** Se aceptan y
+    /// se quitan espacios, guiones, puntos y paréntesis, pero sin `+` es [`ErrorBuscarOCrear::TelefonoInvalido`]: no se
+    /// asume ningún país. Ojo: el `wa_id` que WhatsApp manda en sus webhooks llega **sin `+`** (`51987654321`); quien lo use
+    /// debe anteponerlo (`format!("+{wa_id}")`) antes de llamar.
     fn buscar_o_crear_por_telefono(
         &self,
         empresa: EmpresaId,

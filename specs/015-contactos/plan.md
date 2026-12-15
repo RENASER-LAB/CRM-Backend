@@ -26,7 +26,7 @@ ARCH-08, §7 SOLID y §8 CQRS ligero), `no-inventar.md` y `stack-tecnologico.md`
 - `consentimientos(id, empresa_id, contacto_id, finalidad, canal, otorgado, fuente, registrado_en)`; `registrado_en` lo pone
   la base con `clock_timestamp()`. Índice por `(empresa_id, contacto_id, finalidad, canal, registrado_en DESC)`.
 - Las tres con `ENABLE` y `FORCE ROW LEVEL SECURITY` y la política `por_empresa` (igual que `usuarios`).
-- `GRANT`: `SELECT, INSERT, UPDATE` en `contactos`; `SELECT, INSERT` en identidades y consentimientos. Nadie borra.
+- `GRANT`: `SELECT, INSERT` en `contactos` y `UPDATE` solo de `nombre`, `tipo_documento`, `numero_documento`, `version` y `actualizado_en`; `SELECT, INSERT` en identidades y consentimientos. Nadie borra.
 - `contactos.auditoria` va en la misma `0001`: la forma común de la spec 013, solo `SELECT` e `INSERT`, con seguridad por fila.
 - Migración `0007_permisos_de_contactos.sql` de `usuarios`: inserta los dos permisos en `usuarios.permisos` y se los da a los
   roles base de las empresas que ya existen, igual que la 0005.

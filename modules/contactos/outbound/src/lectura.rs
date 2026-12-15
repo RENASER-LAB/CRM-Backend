@@ -23,6 +23,7 @@ pub struct LecturaContactosPg {
 }
 
 impl LecturaContactosPg {
+    /// Arma el adaptador de lectura sobre el pool de `apps/api`; lo usa `ServicioConsultasContactos` como su almacén.
     pub fn nuevo(pool: PgPool) -> Self {
         Self { pool }
     }

@@ -76,6 +76,7 @@ impl<A, E> ServicioComandosContactos<A, E>
 where
     E: ConsultaEmpresa,
 {
+    /// Arma el servicio con el almacén de escritura y la consulta a empresas; `apps/api` le pasa los de `contactos-outbound`.
     pub fn nuevo(almacen: A, empresas: E) -> Self {
         Self { almacen, empresas }
     }
