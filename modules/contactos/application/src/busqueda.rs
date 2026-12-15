@@ -48,8 +48,14 @@ mod pruebas {
 
     #[test]
     fn sin_texto_o_con_solo_espacios_no_hay_busqueda() {
-        assert_eq!(BusquedaContactos::desde(None).unwrap(), BusquedaContactos::default());
-        assert_eq!(BusquedaContactos::desde(Some("  \t ")).unwrap(), BusquedaContactos::default());
+        assert_eq!(
+            BusquedaContactos::desde(None).unwrap(),
+            BusquedaContactos::default()
+        );
+        assert_eq!(
+            BusquedaContactos::desde(Some("  \t ")).unwrap(),
+            BusquedaContactos::default()
+        );
     }
 
     #[test]
@@ -66,7 +72,13 @@ mod pruebas {
 
     #[test]
     fn los_comodines_y_el_sql_valen_como_texto() {
-        for q in ["%", "_", "'; DROP TABLE contactos.contactos; --", "a\\b", "\" OR 1=1"] {
+        for q in [
+            "%",
+            "_",
+            "'; DROP TABLE contactos.contactos; --",
+            "a\\b",
+            "\" OR 1=1",
+        ] {
             let b = BusquedaContactos::desde(Some(q)).unwrap();
             assert_eq!(b.texto.as_deref(), Some(q));
         }

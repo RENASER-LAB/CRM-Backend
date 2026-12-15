@@ -315,6 +315,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "conversaciones-api"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "conversaciones-domain"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "uuid",
+]
+
+[[package]]
 name = "core-foundation"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -279,7 +279,13 @@ async fn permisos_por_rol(pool: &PgPool, empresa: &str) -> BTreeMap<String, Vec<
 /// sobre contactos y spec 017 sobre chats),
 /// escrito a mano: no se calcula con el mismo código que se prueba.
 fn iniciales() -> BTreeMap<String, Vec<String>> {
-    let ver = ["chats:ver", "contactos:ver", "marcas:ver", "personas:ver", "roles:ver"];
+    let ver = [
+        "chats:ver",
+        "contactos:ver",
+        "marcas:ver",
+        "personas:ver",
+        "roles:ver",
+    ];
     let con_publicaciones = [&ver[..], &["publicaciones:pedir", "publicaciones:ver"]].concat();
     // Coordinación de marketing y Atención al cliente también manejan contactos (015-R2).
     // y atienden chats (017-R2); Gerencia y Marketing solo los ven.

@@ -128,7 +128,12 @@ mod pruebas {
         for rol in ROLES_BASE {
             let p = permisos_iniciales(rol);
             assert!(p.contains(&Permiso::ContactosVer), "{rol} ve contactos");
-            let maneja = ["Administrador", "Coordinación de marketing", "Atención al cliente"].contains(&rol);
+            let maneja = [
+                "Administrador",
+                "Coordinación de marketing",
+                "Atención al cliente",
+            ]
+            .contains(&rol);
             assert_eq!(p.contains(&Permiso::ContactosManejar), maneja, "{rol}");
         }
     }
@@ -140,7 +145,12 @@ mod pruebas {
         for rol in ROLES_BASE {
             let p = permisos_iniciales(rol);
             assert!(p.contains(&Permiso::ChatsVer), "{rol} ve chats");
-            let atiende = ["Administrador", "Coordinación de marketing", "Atención al cliente"].contains(&rol);
+            let atiende = [
+                "Administrador",
+                "Coordinación de marketing",
+                "Atención al cliente",
+            ]
+            .contains(&rol);
             assert_eq!(p.contains(&Permiso::ChatsAtender), atiende, "{rol}");
         }
     }
@@ -149,9 +159,10 @@ mod pruebas {
     fn solo_el_administrador_maneja_algo_al_nacer() {
         for rol in ROLES_BASE.into_iter().filter(|r| *r != ROL_ADMINISTRADOR) {
             // Salvo los contactos (decisión del dueño, 015-R2), ningún rol que no sea el Administrador nace manejando algo.
-            let maneja = permisos_iniciales(rol)
-                .iter()
-                .any(|p| (p.codigo().ends_with(":manejar") && *p != Permiso::ContactosManejar) || *p == Permiso::AuditoriaVer);
+            let maneja = permisos_iniciales(rol).iter().any(|p| {
+                (p.codigo().ends_with(":manejar") && *p != Permiso::ContactosManejar)
+                    || *p == Permiso::AuditoriaVer
+            });
             // `chats:atender` tampoco termina en «:manejar»: se comprueba aparte en `todos_ven_los_chats…`.
             assert!(!maneja, "{rol} no debería nacer manejando nada");
         }

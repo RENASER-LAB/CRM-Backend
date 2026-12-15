@@ -1,0 +1,28 @@
+//! Dominio de chats: la conversación con sus estados y transiciones, la ventana de 24 h, los valores validados y los
+//! cursores de la bandeja. No conoce HTTP, base de datos ni runtime, y no obtiene la hora por su cuenta (ARCH-01, ARCH-05).
+
+mod busqueda;
+mod conversacion;
+mod cursor;
+mod error;
+mod estados;
+mod mensajes;
+mod valores;
+
+pub use busqueda::{Busqueda, CON_TILDE, MAXIMO_BUSQUEDA, SIN_TILDE, normalizar};
+pub use conversacion::{
+    Accion, Cambio, Conversacion, DatosConversacion, MOTIVO_DEVUELTO_AL_BOT, VENTANA, ventana_abierta,
+};
+pub use cursor::{CursorBandeja, CursorInvalido, CursorMensajes};
+pub use error::{ErrorChat, ErrorDato};
+pub use estados::{
+    AutorMensaje, DestinoPase, EstadoConversacion, EstadoEntrega, MotivoCierre, Seccion, Tema, Temperatura,
+    TipoMensaje,
+};
+pub use mensajes::{
+    ADELANTO_TOLERADO, MensajeDelEquipo, MensajeNuevo, NuevaCalificacion, NuevoPase, Plantilla, Saliente,
+};
+pub use valores::{
+    IdExterno, MotivoDePase, Nota, NotaDePase, RazonDeCalificacion, ResumenDePase, TelefonoDeLinea,
+    TextoMensaje,
+};

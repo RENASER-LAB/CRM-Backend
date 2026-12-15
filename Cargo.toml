@@ -27,6 +27,8 @@ members = [
     "modules/notificaciones/application",
     "modules/notificaciones/inbound",
     "modules/notificaciones/outbound",
+    "modules/conversaciones/api",
+    "modules/conversaciones/domain",
     "apps/api",
     "architecture-tests",
 ]
@@ -95,3 +97,5 @@ notificaciones-domain = { path = "modules/notificaciones/domain" }
 notificaciones-application = { path = "modules/notificaciones/application" }
 notificaciones-inbound = { path = "modules/notificaciones/inbound" }
 notificaciones-outbound = { path = "modules/notificaciones/outbound" }
+conversaciones-api = { path = "modules/conversaciones/api" }
+conversaciones-domain = { path = "modules/conversaciones/domain" }

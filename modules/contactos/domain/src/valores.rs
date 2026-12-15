@@ -77,7 +77,10 @@ impl Correo {
         if forma_valida {
             Ok(Self(c))
         } else {
-            Err(ErrorDato::de("correo", "escribe un correo como nombre@empresa.com"))
+            Err(ErrorDato::de(
+                "correo",
+                "escribe un correo como nombre@empresa.com",
+            ))
         }
     }
 
@@ -219,7 +222,11 @@ mod pruebas {
             ("+12345678", "+12345678"),
             ("+123456789012345", "+123456789012345"),
         ] {
-            assert_eq!(Telefono::nuevo(entrada).unwrap().como_texto(), esperado, "{entrada}");
+            assert_eq!(
+                Telefono::nuevo(entrada).unwrap().como_texto(),
+                esperado,
+                "{entrada}"
+            );
         }
     }
 
@@ -269,9 +276,16 @@ mod pruebas {
 
     #[test]
     fn el_id_de_whatsapp_no_admite_espacios_ni_controles_ni_mas_de_100() {
-        assert_eq!(IdWhatsapp::nuevo(" 51987654321 ").unwrap().como_texto(), "51987654321");
+        assert_eq!(
+            IdWhatsapp::nuevo(" 51987654321 ").unwrap().como_texto(),
+            "51987654321"
+        );
         for malo in ["", "   ", "51 987", "a\tb", "a\u{0}b", &"x".repeat(101)] {
-            assert_eq!(IdWhatsapp::nuevo(malo).unwrap_err().campo, "whatsapp_id", "{malo:?}");
+            assert_eq!(
+                IdWhatsapp::nuevo(malo).unwrap_err().campo,
+                "whatsapp_id",
+                "{malo:?}"
+            );
         }
         assert!(IdWhatsapp::nuevo(&"x".repeat(100)).is_ok());
     }
@@ -283,7 +297,11 @@ mod pruebas {
             "Rosa Quispe"
         );
         for malo in ["R", "", "   ", "Ro\u{7}sa", &"x".repeat(121), &"x".repeat(5000)] {
-            assert_eq!(NombreContacto::nuevo(malo).unwrap_err().campo, "nombre", "{malo:?}");
+            assert_eq!(
+                NombreContacto::nuevo(malo).unwrap_err().campo,
+                "nombre",
+                "{malo:?}"
+            );
         }
         assert!(NombreContacto::nuevo("Ñandú Ríos").is_ok());
     }
@@ -293,8 +311,14 @@ mod pruebas {
         let d = Documento::nuevo("dni", " 0123456a ").unwrap();
         assert_eq!(d.tipo, TipoDocumento::Dni);
         assert_eq!(d.numero.como_texto(), "0123456A");
-        assert_eq!(Documento::nuevo("DNI", "12345678").unwrap_err().campo, "tipo_documento");
-        assert_eq!(Documento::nuevo("licencia", "12345678").unwrap_err().campo, "tipo_documento");
+        assert_eq!(
+            Documento::nuevo("DNI", "12345678").unwrap_err().campo,
+            "tipo_documento"
+        );
+        assert_eq!(
+            Documento::nuevo("licencia", "12345678").unwrap_err().campo,
+            "tipo_documento"
+        );
         for malo in ["123", "", "1234 5678", "12-345678", "ñandú1234", &"1".repeat(21)] {
             assert_eq!(
                 Documento::nuevo("ce", malo).unwrap_err().campo,
