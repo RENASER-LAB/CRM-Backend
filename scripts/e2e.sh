@@ -121,6 +121,16 @@ cors() { # cors ORIGEN → cabecera Access-Control-Allow-Origin del preflight (v
 [[ $(cors http://localhost:3000) == "http://localhost:3000" ]] && echo "  ✔ el frontend recibe permiso del navegador" || { echo "  ✘ el frontend no recibe permiso"; FALLAS=$((FALLAS+1)); }
 [[ -z $(cors http://malicioso.example) ]] && echo "  ✔ un origen ajeno no recibe permiso" || { echo "  ✘ un origen ajeno recibió permiso"; FALLAS=$((FALLAS+1)); }
 
+echo "Tema de login (spec 009)"
+# La página de login del cliente crm-frontend, pedida con PKCE como lo hace el frontend, debe traer el tema «crm».
+RETO=$(printf %s "$(head -c 48 /dev/urandom | base64 | tr -d '=+/' | head -c 43)" | openssl dgst -sha256 -binary | base64 | tr '+/' '-_' | tr -d '=')
+curl -s -o target/e2e/login.html -w '%{http_code}' "$OIDC/auth?client_id=crm-frontend&response_type=code&scope=openid&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fauth%2Fcallback&code_challenge=$RETO&code_challenge_method=S256&state=e2e&nonce=e2e" >target/e2e/login.estado
+[[ $(cat target/e2e/login.estado) == 200 ]] && grep -q 'login/crm/css/crm.css' target/e2e/login.html && grep -q 'Ingresa a tu cuenta' target/e2e/login.html \
+  && echo "  ✔ la página de login responde 200 y enlaza el CSS del tema" || { echo "  ✘ la página de login no trae el tema (estado $(cat target/e2e/login.estado))"; FALLAS=$((FALLAS+1)); }
+CSS=$(sed -n 's/.*href="\([^"]*login\/crm\/css\/crm.css\)".*/\1/p' target/e2e/login.html | head -1)
+[[ -n $CSS && $(curl -s -o /dev/null -w '%{http_code} %{content_type}' "${REALM%/realms/crm}$CSS") == "200 text/css"* ]] \
+  && echo "  ✔ Keycloak sirve el CSS del tema" || { echo "  ✘ Keycloak no sirve el CSS del tema"; FALLAS=$((FALLAS+1)); }
+
 echo "Apagado ordenado y registro"
 kill -TERM "$PID"; wait "$PID" 2>/dev/null || true; PID=""
 grep -q "crm-backend apagado" "$REGISTRO" && echo "  ✔ se apagó ordenadamente" || { echo "  ✘ no registró el apagado"; FALLAS=$((FALLAS+1)); }
