@@ -276,16 +276,19 @@ async fn permisos_por_rol(pool: &PgPool, empresa: &str) -> BTreeMap<String, Vec<
 }
 
 /// Lo que debe tener cada rol base al nacer (spec 013, plan de la pieza A, decisión del dueño sobre publicaciones y spec 015
-/// sobre contactos),
+/// sobre contactos y spec 017 sobre chats),
 /// escrito a mano: no se calcula con el mismo código que se prueba.
 fn iniciales() -> BTreeMap<String, Vec<String>> {
-    let ver = ["contactos:ver", "marcas:ver", "personas:ver", "roles:ver"];
+    let ver = ["chats:ver", "contactos:ver", "marcas:ver", "personas:ver", "roles:ver"];
     let con_publicaciones = [&ver[..], &["publicaciones:pedir", "publicaciones:ver"]].concat();
     // Coordinación de marketing y Atención al cliente también manejan contactos (015-R2).
-    let coordinacion = [&con_publicaciones[..], &["contactos:manejar"]].concat();
-    let atencion = [&ver[..], &["contactos:manejar"]].concat();
+    // y atienden chats (017-R2); Gerencia y Marketing solo los ven.
+    let coordinacion = [&con_publicaciones[..], &["contactos:manejar", "chats:atender"]].concat();
+    let atencion = [&ver[..], &["contactos:manejar", "chats:atender"]].concat();
     let todos = [
         "auditoria:ver",
+        "chats:atender",
+        "chats:ver",
         "contactos:manejar",
         "contactos:ver",
         "invitaciones:manejar",
