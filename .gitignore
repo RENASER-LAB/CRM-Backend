@@ -9,3 +9,6 @@
 
 # Grafo de graphify: se reconstruye en cada carpeta de trabajo
 graphify-out/
+
+# Configuración local de Claude Code (reglas, agentes, hooks): no se sube
+.claude/
