@@ -1,6 +1,7 @@
 # 012 · Plan técnico del agente de publicaciones
 
-**Estado:** propuesto, por aprobar en el artifact «Agente de publicaciones · plan». Sin código hasta que el dueño lo apruebe.
+**Estado:** aprobado por el dueño el 2026-12-15 en el artifact «Plan del agente de publicaciones»
+(https://claude.ai/artifact/2WZ7javaDMC3okXDrBpGMC), con la tabla nueva `publicaciones.reglas_red`.
 Base: `spec.md` (aclarada) y tres lecturas de la fuente oficial (rig-core 0.47.2 en `~/.cargo/registry`, el código del
 backend en esta rama y `~/Documentos/N8NPublicaciones`).
 
