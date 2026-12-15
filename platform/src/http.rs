@@ -2,9 +2,10 @@
 //! resiliencia, `salud` y `listo`, y el apagado ordenado.
 
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
-use axum::extract::{FromRequest, FromRequestParts, Request, State};
+use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode, header};
+use axum::middleware::{Next, from_fn};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -14,9 +15,7 @@ use serde::de::DeserializeOwned;
 use sqlx::PgPool;
 use std::time::Duration;
 use tower_http::catch_panic::CatchPanicLayer;
-use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
-use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
 /// Tope del cuerpo de un pedido: las rutas de la fase 1 nunca necesitan más.
@@ -62,6 +61,36 @@ impl ErrorHttp {
             estado: StatusCode::BAD_REQUEST,
             codigo: "pedido_mal_formado",
             mensaje: mensaje.into(),
+            campo: None,
+        }
+    }
+
+    /// 413: el cuerpo pasa el tope de [`TOPE_CUERPO`].
+    pub fn demasiado_grande() -> Self {
+        Self {
+            estado: StatusCode::PAYLOAD_TOO_LARGE,
+            codigo: "demasiado_grande",
+            mensaje: "El cuerpo del pedido es demasiado grande.".into(),
+            campo: None,
+        }
+    }
+
+    /// 415: falta la cabecera `content-type: application/json`.
+    pub fn sin_json() -> Self {
+        Self {
+            estado: StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            codigo: "sin_json",
+            mensaje: "Envía el cuerpo como JSON, con la cabecera content-type: application/json.".into(),
+            campo: None,
+        }
+    }
+
+    /// 503: el pedido pasó el tiempo máximo y se cortó; el cliente puede reintentar.
+    pub fn tiempo_agotado() -> Self {
+        Self {
+            estado: StatusCode::SERVICE_UNAVAILABLE,
+            codigo: "tiempo_agotado",
+            mensaje: "El pedido tardó demasiado y se cortó. Intenta de nuevo en unos segundos.".into(),
             campo: None,
         }
     }
@@ -185,34 +214,63 @@ impl<S: Send + Sync, T: DeserializeOwned + Send> FromRequestParts<S> for RutaVal
     }
 }
 
+/// Traduce el rechazo de Axum conservando su estado (413, 415 o 400) y con un mensaje fijo en español: el texto de
+/// Axum está en inglés y trae detalles internos de serde. El detalle va a las trazas.
 fn rechazo_json(e: JsonRejection) -> ErrorHttp {
-    ErrorHttp::pedido_mal_formado(format!("El cuerpo JSON no es válido: {}", e.body_text()))
+    tracing::debug!(detalle = %e.body_text(), "cuerpo rechazado");
+    match e.status() {
+        StatusCode::PAYLOAD_TOO_LARGE => ErrorHttp::demasiado_grande(),
+        StatusCode::UNSUPPORTED_MEDIA_TYPE => ErrorHttp::sin_json(),
+        _ => ErrorHttp::pedido_mal_formado("El cuerpo no es un JSON válido o le falta un campo obligatorio."),
+    }
 }
 
 fn rechazo_consulta(e: QueryRejection) -> ErrorHttp {
-    ErrorHttp::pedido_mal_formado(format!(
-        "Los parámetros de la consulta no son válidos: {}",
-        e.body_text()
-    ))
+    tracing::debug!(detalle = %e.body_text(), "consulta rechazada");
+    ErrorHttp::pedido_mal_formado("Los parámetros de la consulta no son válidos.")
 }
 
 fn rechazo_ruta(e: PathRejection) -> ErrorHttp {
-    ErrorHttp::pedido_mal_formado(format!("La ruta no es válida: {}", e.body_text()))
+    tracing::debug!(detalle = %e.body_text(), "ruta rechazada");
+    ErrorHttp::pedido_mal_formado("La ruta no es válida: revisa que los ids tengan formato UUID.")
 }
 
 /// Envuelve el router con las capas de resiliencia, de afuera hacia adentro: id de pedido, trazas con ese id, pánicos
-/// convertidos en 500 sin detalles, tiempo máximo (503) y tope de cuerpo. [`Router::layer`] aplica la última por fuera.
+/// convertidos en 500 sin detalles, tiempo máximo (503 en JSON) y tope de cuerpo (413 en JSON). [`Router::layer`]
+/// aplica la última por fuera.
 pub fn con_capas(router: Router, tiempo_pedido: Duration) -> Router {
     router
-        .layer(RequestBodyLimitLayer::new(TOPE_CUERPO))
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::SERVICE_UNAVAILABLE,
-            tiempo_pedido,
-        ))
+        .layer(DefaultBodyLimit::max(TOPE_CUERPO))
+        .layer(from_fn(move |req: Request, next: Next| {
+            cortar_si_tarda(req, next, tiempo_pedido)
+        }))
         .layer(CatchPanicLayer::custom(respuesta_a_panico))
         .layer(PropagateRequestIdLayer::x_request_id())
-        .layer(TraceLayer::new_for_http())
+        .layer(TraceLayer::new_for_http().make_span_with(span_del_pedido))
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
+}
+
+/// Corta el pedido si pasa `tope` y responde [`ErrorHttp::tiempo_agotado`]. Al cortarlo se suelta su transacción, que
+/// PostgreSQL deshace.
+async fn cortar_si_tarda(req: Request, next: Next, tope: Duration) -> Response {
+    match tokio::time::timeout(tope, next.run(req)).await {
+        Ok(respuesta) => respuesta,
+        Err(_) => {
+            tracing::warn!(tope_ms = tope.as_millis(), "pedido cortado por tiempo máximo");
+            ErrorHttp::tiempo_agotado().into_response()
+        }
+    }
+}
+
+/// El span de cada pedido lleva su `x-request-id` (lo pone [`SetRequestIdLayer`] antes), el método y la ruta: así
+/// todas las trazas del pedido se pueden juntar por su id.
+fn span_del_pedido(req: &Request) -> tracing::Span {
+    let id = req
+        .headers()
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("-");
+    tracing::info_span!("pedido", id_pedido = %id, metodo = %req.method(), ruta = %req.uri().path())
 }
 
 /// Un pánico no tumba el servicio: se registra y el cliente recibe el mismo 500 que cualquier error interno.
