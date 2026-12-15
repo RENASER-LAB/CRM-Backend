@@ -58,7 +58,7 @@ async fn vaciar_la_cola(pool: &PgPool, config: &ConfigAgente) -> Vec<ResultadoPr
             otro => resultados.push(otro),
         }
     }
-    panic!("la cola no se vació en 500 pedidos");
+    unreachable!("la cola no se vació en 500 pedidos");
 }
 
 /// Pide una imagen como Marketing y devuelve la clave de su trabajo.

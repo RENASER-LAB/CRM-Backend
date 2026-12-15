@@ -246,7 +246,7 @@ fn prohibidos_de(modulo: &str) -> &'static [&'static str] {
     MODULOS_CQRS
         .iter()
         .find(|r| r.modulo == modulo)
-        .unwrap_or_else(|| panic!("{modulo} no está en MODULOS_CQRS"))
+        .expect("el módulo debe estar en MODULOS_CQRS")
         .prohibidos
 }
 
