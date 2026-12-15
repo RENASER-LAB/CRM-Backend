@@ -7,11 +7,13 @@ mod carga;
 mod escritura;
 mod filas;
 mod lectura;
+mod prompts;
 mod reglas_red;
 mod render;
 
 pub use escritura::EscrituraPublicacionesPg;
 pub use lectura::LecturaPublicacionesPg;
+pub use prompts::PromptsEmbebidos;
 pub use reglas_red::ReglasRedPg;
 pub use render::{ReintentoRender, RenderHttp};
 
