@@ -7,8 +7,10 @@ mod roles_base;
 use avisos::ComandosUsuariosConAviso;
 use axum::Router;
 use axum::middleware::from_fn_with_state;
-use empresas_application::{ServicioComandosEmpresas, ServicioConsultasEmpresas};
-use empresas_outbound::{EscrituraEmpresasPg, LecturaEmpresasPg};
+use empresas_application::{
+    ServicioComandosEmpresas, ServicioComandosMarcas, ServicioConsultasEmpresas, ServicioConsultasMarcas,
+};
+use empresas_outbound::{EscrituraEmpresasPg, EscrituraMarcasPg, LecturaEmpresasPg, LecturaMarcasPg};
 use identidad_application::ServicioIdentidad;
 use identidad_inbound::exigir_sesion;
 use identidad_outbound::{
@@ -78,7 +80,7 @@ const ESPERA_MAXIMA_DE_CORREO: Duration = Duration::from_secs(3600);
 /// usuarios por la suya (`ConsultaPersonas`). Crear una empresa pide además sus roles base a usuarios por
 /// `AsegurarRolesBase` ([`ComandosEmpresasConRolesBase`]) y agregar a una persona encola su aviso por correo con
 /// `EncolarAviso` ([`ComandosUsuariosConAviso`]); el trabajador que manda esos correos es [`trabajador_de_correo`].
-/// Las rutas de empresas y usuarios exigen sesión con [`exigir_sesion`]; `salud` y `listo`, no. Todo va envuelto en las capas de resiliencia de [`http::con_capas`]. Falla
+/// Las rutas de empresas, sus marcas y usuarios exigen sesión con [`exigir_sesion`]; `salud` y `listo`, no. Todo va envuelto en las capas de resiliencia de [`http::con_capas`]. Falla
 /// si la configuración de Keycloak no sirve.
 pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> Result<Router, ErrorConfig> {
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
@@ -105,6 +107,16 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         ))),
         Arc::clone(&comandos_usuarios),
     ));
+    // Marcas de la empresa (spec 012, T1): comandos y consultas propios; leen el estado de la empresa por los puertos del
+    // mismo módulo, no por su API pública.
+    let comandos_marcas = Arc::new(ServicioComandosMarcas::nuevo(
+        EscrituraMarcasPg::nuevo(pool.clone()),
+        EscrituraEmpresasPg::nuevo(pool.clone()),
+    ));
+    let consultas_marcas = Arc::new(ServicioConsultasMarcas::nuevo(
+        LecturaMarcasPg::nuevo(pool.clone()),
+        LecturaEmpresasPg::nuevo(pool.clone()),
+    ));
     let identidad: Arc<Identidad> = Arc::new(ServicioIdentidad::nuevo(
         IntrospeccionKeycloak::nuevo(ConfigKeycloak {
             emisor: keycloak.emisor,
@@ -117,6 +129,7 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
     ));
     let protegidas = Router::new()
         .merge(empresas_inbound::rutas(comandos_empresas, consultas_empresas))
+        .merge(empresas_inbound::rutas_marcas(comandos_marcas, consultas_marcas))
         .merge(usuarios_inbound::rutas(
             comandos_usuarios_con_aviso,
             consultas_usuarios,
