@@ -92,38 +92,16 @@ impl Mundo {
 
     /// Carga como dueño el canal y la línea, las plantillas y una respuesta rápida de esta empresa.
     async fn cargar_numero(&self) {
-        let e = &self.empresa;
-        let sentencias = [
-            format!(
-                "INSERT INTO conversaciones.canales (id, empresa_id, plataforma, nombre, id_externo)
-                 VALUES ('{l}', '{e}', 'whatsapp', 'Eventos', 'ext-{l}')",
-                l = self.linea
-            ),
-            format!(
-                "INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164)
-                 VALUES ('{e}', '{l}', '{t}')",
-                l = self.linea,
-                t = self.telefono_linea
-            ),
-            format!("INSERT INTO conversaciones.linea_usos VALUES ('{e}', '{}', 'Eventos')", self.linea),
-            format!(
-                "INSERT INTO conversaciones.plantillas (id, empresa_id, canal_id, nombre, idioma, categoria, cuerpo, estado_meta)
-                 VALUES ('{p}', '{e}', '{l}', 'seguimiento', 'es', 'utilidad', 'Hola, ¿sigues interesada?', 'aprobada'),
-                        ('{q}', '{e}', '{l}', 'borrador', 'es', 'marketing', 'Oferta', 'pendiente')",
-                p = self.plantilla,
-                q = self.plantilla_pendiente,
-                l = self.linea
-            ),
-            format!(
-                "INSERT INTO conversaciones.respuestas_rapidas (empresa_id, titulo, texto)
-                 VALUES ('{e}', 'Medios de pago', 'Puedes pagar por Yape o transferencia.')"
-            ),
-        ];
-        for s in sentencias {
-            self.sql(&s).await;
-        }
+        sembrar_numero(
+            &self.dueno,
+            &self.empresa,
+            self.linea,
+            &self.telefono_linea,
+            self.plantilla,
+            self.plantilla_pendiente,
+        )
+        .await;
     }
-
     /// Corre una sentencia como dueño de las tablas, fijada a la empresa (la seguridad por fila vale también para él).
     pub async fn sql(&self, sentencia: &str) {
         self.sql_en(&self.empresa, sentencia).await;
@@ -264,4 +242,54 @@ impl Mundo {
         ))
         .await
     }
+}
+
+/// Carga como dueño de las tablas el número de una empresa (canal y línea), sus dos plantillas (una aprobada y una pendiente),
+/// un uso y una respuesta rápida. La app no puede escribirlos: los administra otra pieza.
+pub async fn sembrar_numero(
+    dueno: &PgPool,
+    empresa: &str,
+    linea: Uuid,
+    telefono: &str,
+    plantilla: Uuid,
+    pendiente: Uuid,
+) {
+    let e = empresa;
+    let sentencias = [
+            format!(
+                "INSERT INTO conversaciones.canales (id, empresa_id, plataforma, nombre, id_externo)
+                 VALUES ('{l}', '{e}', 'whatsapp', 'Eventos', 'ext-{l}')",
+                l = linea
+            ),
+            format!(
+                "INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164)
+                 VALUES ('{e}', '{l}', '{t}')",
+                l = linea,
+                t = telefono
+            ),
+            format!("INSERT INTO conversaciones.linea_usos VALUES ('{e}', '{}', 'Eventos')", linea),
+            format!(
+                "INSERT INTO conversaciones.plantillas (id, empresa_id, canal_id, nombre, idioma, categoria, cuerpo, estado_meta)
+                 VALUES ('{p}', '{e}', '{l}', 'seguimiento', 'es', 'utilidad', 'Hola, ¿sigues interesada?', 'aprobada'),
+                        ('{q}', '{e}', '{l}', 'borrador', 'es', 'marketing', 'Oferta', 'pendiente')",
+                p = plantilla,
+                q = pendiente,
+                l = linea
+            ),
+            format!(
+                "INSERT INTO conversaciones.respuestas_rapidas (empresa_id, titulo, texto)
+                 VALUES ('{e}', 'Medios de pago', 'Puedes pagar por Yape o transferencia.')"
+            ),
+        ];
+    let mut tx =
+        plataforma::bd::transaccion_de(dueno, kernel::EmpresaId::desde(Uuid::parse_str(empresa).unwrap()))
+            .await
+            .unwrap();
+    for s in sentencias {
+        sqlx::query(sqlx::AssertSqlSafe(s))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
 }
