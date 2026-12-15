@@ -50,6 +50,7 @@ impl Telefono {
         }
     }
 
+    /// El teléfono E.164 ya limpio, tal como se guarda y se compara. Lo usan los adaptadores de salida y las vistas.
     pub fn como_texto(&self) -> &str {
         &self.0
     }
@@ -84,6 +85,7 @@ impl Correo {
         }
     }
 
+    /// El correo en minúsculas, tal como se guarda y se compara. Lo usan los adaptadores de salida y las vistas.
     pub fn como_texto(&self) -> &str {
         &self.0
     }
@@ -110,6 +112,7 @@ impl IdWhatsapp {
         }
     }
 
+    /// El id de WhatsApp sin espacios, tal como se guarda y se compara. Lo usan los adaptadores de salida y las vistas.
     pub fn como_texto(&self) -> &str {
         &self.0
     }
@@ -133,6 +136,7 @@ impl NombreContacto {
         Ok(Self(limpio))
     }
 
+    /// El nombre ya limpio, tal como se guarda. Lo usan los adaptadores de salida y las vistas.
     pub fn como_texto(&self) -> &str {
         &self.0
     }
@@ -185,6 +189,7 @@ impl NumeroDocumento {
         }
     }
 
+    /// El número de documento en mayúsculas, tal como se guarda y se compara. Lo usan los adaptadores de salida y las vistas.
     pub fn como_texto(&self) -> &str {
         &self.0
     }

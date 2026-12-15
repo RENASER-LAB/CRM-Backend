@@ -23,6 +23,7 @@ pub struct CrearDto {
 }
 
 impl From<CrearDto> for CrearContacto {
+    /// Pasa el cuerpo de `POST …/contactos` al dato del caso de uso, que es quien lo valida.
     fn from(d: CrearDto) -> Self {
         Self {
             nombre: d.nombre,
@@ -55,6 +56,7 @@ pub struct EditarDto {
 }
 
 impl From<EditarDto> for EditarContacto {
+    /// Pasa el cuerpo de `PATCH …/contactos/{contacto_id}` al dato del caso de uso, con su versión.
     fn from(d: EditarDto) -> Self {
         Self {
             version: Version(d.version),
@@ -76,6 +78,7 @@ pub struct RegistrarConsentimientoDto {
 }
 
 impl From<RegistrarConsentimientoDto> for RegistrarConsentimiento {
+    /// Pasa el cuerpo de `POST …/consentimiento` al dato del caso de uso, que valida las listas y la fuente.
     fn from(d: RegistrarConsentimientoDto) -> Self {
         Self {
             finalidad: d.finalidad,
@@ -96,6 +99,7 @@ pub struct FiltroDto {
 }
 
 impl From<FiltroDto> for FiltroContactos {
+    /// Pasa los parámetros de `GET …/contactos` al filtro del caso de uso y acota el límite con [`Limite::desde`].
     fn from(f: FiltroDto) -> Self {
         Self {
             q: f.q,
@@ -114,6 +118,7 @@ pub struct IdentidadDto {
 }
 
 impl From<IdentidadVista> for IdentidadDto {
+    /// Copia la identidad de la vista a su forma HTTP.
     fn from(i: IdentidadVista) -> Self {
         Self {
             tipo: i.tipo,
@@ -135,6 +140,7 @@ pub struct ConsentimientoDto {
 }
 
 impl From<ConsentimientoVista> for ConsentimientoDto {
+    /// Copia el consentimiento de la vista a su forma HTTP, con la fecha en RFC 3339.
     fn from(k: ConsentimientoVista) -> Self {
         Self {
             finalidad: k.finalidad,
@@ -161,6 +167,7 @@ pub struct ContactoDto {
 }
 
 impl From<ContactoVista> for ContactoDto {
+    /// Copia el contacto de la vista a su forma HTTP, con sus identidades y su consentimiento vigente.
     fn from(c: ContactoVista) -> Self {
         Self {
             id: c.id.valor(),
@@ -187,6 +194,7 @@ pub struct ItemDto {
 }
 
 impl From<ContactoItem> for ItemDto {
+    /// Copia un renglón de la lista a su forma HTTP.
     fn from(c: ContactoItem) -> Self {
         Self {
             id: c.id.valor(),
@@ -206,6 +214,7 @@ pub struct PaginaDto {
 }
 
 impl From<Pagina<ContactoItem, ContactoId>> for PaginaDto {
+    /// Arma la página HTTP con sus renglones y el id del último como cursor de la siguiente.
     fn from(p: Pagina<ContactoItem, ContactoId>) -> Self {
         Self {
             datos: p.datos.into_iter().map(Into::into).collect(),

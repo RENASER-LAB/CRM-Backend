@@ -44,6 +44,7 @@ pub struct EscrituraContactosPg {
 }
 
 impl EscrituraContactosPg {
+    /// Arma el adaptador de escritura sobre el pool de `apps/api`; lo usa `ServicioComandosContactos` como su almacén.
     pub fn nuevo(pool: PgPool) -> Self {
         Self { pool }
     }
