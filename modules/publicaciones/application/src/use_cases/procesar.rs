@@ -75,8 +75,9 @@ where
     }
 
     /// Toma un trabajo, comprueba otra vez el permiso de quien pidió (con [`kernel::Actor::pedir_publicaciones`]; si ya no
-    /// puede, falla el trabajo y la negación queda en las trazas), lo produce y lo cierra. Un error del almacén no cierra
-    /// el trabajo: se devuelve para que su arriendo venza y la cola lo reintente.
+    /// puede, falla el trabajo y la negación queda en las trazas), lo produce y lo cierra. Si el almacén no está
+    /// disponible no cierra el trabajo: se devuelve el error para que su arriendo venza y la cola lo reintente; un error
+    /// interno sí lo cierra como fallido ([`Self::ante_error_del_almacen`]).
     pub async fn procesar_siguiente(&self) -> Result<ResultadoProcesar, ErrorAlmacen> {
         let Some(trabajo) = self.cola.tomar_siguiente().await? else {
             return Ok(ResultadoProcesar::SinTrabajo);
@@ -90,8 +91,10 @@ where
                 )
                 .await;
         };
-        if !self.todavia_puede(&trabajo, &entrada).await? {
-            return self.cerrar_negado(&trabajo).await;
+        match self.todavia_puede(&trabajo, &entrada).await {
+            Ok(true) => {}
+            Ok(false) => return self.cerrar_negado(&trabajo).await,
+            Err(e) => return self.ante_error_del_almacen(&trabajo, e).await,
         }
         match self.productor.producir(trabajo.empresa, &entrada).await {
             Ok(producida) => self.terminar(&trabajo, &producida).await,
@@ -105,7 +108,7 @@ where
                 )
                 .await
             }
-            Err(ErrorProducir::Almacen(e)) => Err(e),
+            Err(ErrorProducir::Almacen(e)) => self.ante_error_del_almacen(&trabajo, e).await,
             Err(otro) => {
                 let motivo = otro.motivo_de_cola();
                 self.fallar(&trabajo, motivo, &otro.to_string()).await
@@ -134,6 +137,24 @@ where
             .pedir_publicaciones(trabajo.empresa, activa)
             .registrar(&actor, Some(trabajo.empresa))
             == Acceso::Permitido)
+    }
+
+    /// Qué hacer con un error del almacén. `NoDisponible` es pasajero: se devuelve para que el arriendo venza y la cola
+    /// reintente. `Interno` (por ejemplo, un guardado que la base rechaza siempre) no se arregla repitiéndolo, y cada
+    /// repetición rehace el trabajo y gasta imágenes: el trabajo se cierra como fallido (motivo «otro»).
+    async fn ante_error_del_almacen(
+        &self,
+        trabajo: &TrabajoPedido,
+        e: ErrorAlmacen,
+    ) -> Result<ResultadoProcesar, ErrorAlmacen> {
+        match e {
+            ErrorAlmacen::NoDisponible => Err(e),
+            ErrorAlmacen::Interno(detalle) => {
+                tracing::error!(trabajo = %trabajo.id, error = %detalle, "falla interna del almacén: el trabajo no se reintenta");
+                self.fallar(trabajo, MotivoFallo::Otro, "falla interna del almacén")
+                    .await
+            }
+        }
     }
 
     /// Cierra como fallido un trabajo cuya persona ya no puede; no se produce nada.

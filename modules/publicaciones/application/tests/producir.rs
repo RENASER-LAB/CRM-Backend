@@ -448,6 +448,50 @@ async fn una_lamina_de_plantilla_incorrecta_se_entrega_con_aviso() {
     );
 }
 
+/// El mismo tope que la tabla `publicacion_avisos` (`CHECK char_length(mensaje) BETWEEN 1 AND 1000`).
+const MAX_MENSAJE: usize = 1000;
+
+#[tokio::test]
+async fn un_aviso_con_muchos_motivos_se_acota_para_que_el_guardado_no_falle() {
+    let mut b = Banco::nuevo();
+    b.marcas.marca.as_mut().unwrap().plantilla_render = Some("escuela_renaser".into());
+    let mut malo = render_ok(3);
+    malo.correcto = false;
+    malo.problemas = vec![
+        ProblemaRender {
+            numero: 2,
+            motivos: (0..80).map(|i| format!("el texto {i} no cabe en su caja")).collect(),
+        },
+        // Un número de lámina que no existe (0): no puede ir al guardado como lámina, que exige >= 1.
+        ProblemaRender {
+            numero: 0,
+            motivos: vec!["problema sin lámina".into()],
+        },
+    ];
+    b.render = RenderDoble::default().con_laminas(Ok(malo));
+    b.modelo
+        .redactar(ClavePrompt::FuenteDeInvestigacion, Ok(&json_fuente(FRAGMENTO)))
+        .redactar(ClavePrompt::CarruselPlantillas, Ok(&json_plantillas(3)));
+    producir(&b, "carrusel").await.unwrap();
+    let avisos = avisos_guardados(&b);
+    let largo = avisos.iter().find(|a| a.lamina == Some(2)).expect("el aviso de la lámina 2");
+    assert_eq!(largo.mensaje.chars().count(), MAX_MENSAJE, "se corta justo en el tope");
+    assert!(largo.mensaje.ends_with('…'));
+    assert!(largo.mensaje.starts_with("la lámina 2 no pasó el control de calidad: el texto 0"));
+    assert!(
+        avisos.iter().all(|a| (1..=MAX_MENSAJE).contains(&a.mensaje.chars().count())),
+        "ningún mensaje se pasa del tope de la tabla"
+    );
+    // El aviso de la lámina 0 queda para toda la publicación.
+    assert!(
+        avisos
+            .iter()
+            .any(|a| a.lamina.is_none() && a.mensaje.contains("problema sin lámina")),
+        "{avisos:?}"
+    );
+    assert!(avisos.iter().all(|a| a.lamina != Some(0)));
+}
+
 #[tokio::test]
 async fn si_render_no_responde_el_trabajo_falla_con_ese_error() {
     let mut b = Banco::nuevo();

@@ -202,6 +202,25 @@ async fn un_error_del_almacen_no_cierra_el_trabajo() {
 }
 
 #[tokio::test]
+async fn una_falla_interna_del_almacen_cierra_el_trabajo_sin_reintentarlo() {
+    // Antes se devolvía el error: el arriendo vencía y el trabajo se rehacía (con sus imágenes) hasta el tope de abandonos.
+    let m = montar(
+        con_permiso(),
+        MarcasDoble::default(),
+        Err(ErrorProducir::Almacen(ErrorAlmacen::Interno(
+            "new row violates check constraint".into(),
+        ))),
+    );
+    let r = m.procesador.procesar_siguiente().await.unwrap();
+    assert!(matches!(r, ResultadoProcesar::Fallido { .. }), "{r:?}");
+    assert_eq!(m.cola.cierres(), ["fallido:Otro"]);
+    assert_eq!(m.productor.llamadas(), 1);
+    // El detalle de la base no sale en el resultado.
+    let ResultadoProcesar::Fallido { motivo } = r else { unreachable!() };
+    assert!(!motivo.contains("constraint"), "{motivo}");
+}
+
+#[tokio::test]
 async fn si_quien_pidio_ya_no_puede_falla_sin_producir() {
     for (nombre, actores, empresas) in [
         (

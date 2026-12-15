@@ -8,6 +8,28 @@ use publicaciones_domain::Aviso;
 
 /// Código de los avisos de calidad de una lámina.
 pub(super) const CONTROL_DE_CALIDAD: &str = "control_de_calidad";
+/// Lo más largo que puede ser el mensaje de un aviso, en caracteres: el mismo tope que la tabla `publicacion_avisos`
+/// (`CHECK … BETWEEN 1 AND 1000`). Más largo, el guardado fallaría y se perdería la publicación entera.
+const MAX_MENSAJE_AVISO: usize = 1000;
+/// Cómo termina un mensaje que se cortó.
+const CORTE: char = '…';
+
+/// Acota un mensaje a [`MAX_MENSAJE_AVISO`] caracteres, con «…» al final si se cortó. Lo que viene de `render` o del juez
+/// no tiene tope propio; todo aviso pasa por aquí (en [`juntar`], por donde salen todos hacia la publicación) antes de llegar al guardado.
+fn acotar_mensaje(mensaje: String) -> String {
+    if mensaje.chars().count() <= MAX_MENSAJE_AVISO {
+        return mensaje;
+    }
+    let mut corto: String = mensaje.chars().take(MAX_MENSAJE_AVISO - 1).collect();
+    corto.push(CORTE);
+    corto
+}
+
+/// La lámina de un aviso a partir del número que dio otro servicio: solo si cabe en el orden de una lámina (desde 1); si
+/// no, el aviso queda para toda la publicación (un 0 o un número enorme no pueden ir al guardado, que exige `>= 1`).
+fn lamina_valida(numero: u32) -> Option<u16> {
+    u16::try_from(numero).ok().filter(|n| *n >= 1)
+}
 
 /// El código estable de un aviso del dominio.
 fn codigo_de(a: &Aviso) -> &'static str {
@@ -38,6 +60,10 @@ pub(super) fn juntar(dominio: &[Aviso], calidad: Vec<AvisoDePublicacion>) -> Vec
             lamina: None,
         })
         .chain(calidad)
+        .map(|a| AvisoDePublicacion {
+            mensaje: acotar_mensaje(a.mensaje),
+            ..a
+        })
         .collect()
 }
 
@@ -55,7 +81,17 @@ pub(super) fn de_render(r: &ResultadoRender) -> Vec<AvisoDePublicacion> {
     let mut avisos: Vec<AvisoDePublicacion> = r
         .problemas
         .iter()
-        .map(|p| de_calidad(u16::try_from(p.numero).unwrap_or(0), &p.motivos.join("; ")))
+        .map(|p| match lamina_valida(p.numero) {
+            Some(lamina) => de_calidad(lamina, &p.motivos.join("; ")),
+            None => AvisoDePublicacion {
+                codigo: CONTROL_DE_CALIDAD.to_owned(),
+                mensaje: format!(
+                    "el servicio de plantillas marcó un problema: {}",
+                    p.motivos.join("; ")
+                ),
+                lamina: None,
+            },
+        })
         .collect();
     if !r.correcto && avisos.is_empty() {
         avisos.push(AvisoDePublicacion {
