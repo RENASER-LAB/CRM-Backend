@@ -104,6 +104,27 @@ impl Actor {
             _ => Acceso::Oculto,
         }
     }
+
+    /// Pedir publicaciones al agente y ver las que quedan por aprobar: admin-plataforma, o un miembro activo de una
+    /// empresa activa con rol Marketing, Coordinación de marketing, Gerencia o Administrador (decisión del dueño,
+    /// 2026-12-15, spec 012). Atención al cliente recibe «sin permiso»; alguien de fuera, «oculto». Regla provisoria:
+    /// cuando se fusione la fase 2 pasa a `puede(…, Permiso::PublicacionesPedir, …)` con el mismo reparto inicial.
+    pub fn pedir_publicaciones(&self, empresa: EmpresaId, empresa_activa: bool) -> Acceso {
+        const ROLES: [&str; 4] = [
+            "Marketing",
+            "Coordinación de marketing",
+            "Gerencia",
+            ROL_ADMINISTRADOR,
+        ];
+        if self.admin_plataforma {
+            return Acceso::Permitido;
+        }
+        match self.membresia_activa(empresa) {
+            Some(m) if empresa_activa && ROLES.contains(&m.rol.as_str()) => Acceso::Permitido,
+            Some(_) if empresa_activa => Acceso::SinPermiso,
+            _ => Acceso::Oculto,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -220,5 +241,37 @@ mod pruebas {
                 "{rol}"
             );
         }
+    }
+
+    #[test]
+    fn pedir_publicaciones_lo_pueden_cuatro_roles_y_atencion_no() {
+        for rol in [
+            "Marketing",
+            "Coordinación de marketing",
+            "Gerencia",
+            "Administrador",
+        ] {
+            assert_eq!(
+                persona(rol, true).pedir_publicaciones(A, true),
+                Acceso::Permitido,
+                "{rol}"
+            );
+        }
+        assert_eq!(
+            persona("Atención al cliente", true).pedir_publicaciones(A, true),
+            Acceso::SinPermiso
+        );
+        assert_eq!(
+            persona("Marketing", false).pedir_publicaciones(A, true),
+            Acceso::Oculto
+        );
+        assert_eq!(
+            persona("Marketing", true).pedir_publicaciones(B, true),
+            Acceso::Oculto
+        );
+        assert_eq!(
+            persona("Marketing", true).pedir_publicaciones(A, false),
+            Acceso::Oculto
+        );
     }
 }
