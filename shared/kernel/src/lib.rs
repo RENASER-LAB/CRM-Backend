@@ -1,6 +1,9 @@
 //! Tipos de negocio que comparten todos los módulos: ids, páginas y el error del almacén.
 //! No depende de ningún módulo ni de infraestructura (`arquitectura.md`, sección 3).
 
+mod actor;
+
+pub use actor::{Acceso, Actor, Membresia, ROL_ADMINISTRADOR};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use uuid::Uuid;
