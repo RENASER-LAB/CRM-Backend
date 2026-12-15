@@ -1,2 +1,14 @@
-//! Publicaciones que produce el agente (carrusel, post, flyer) hasta dejarlas por aprobar.
-//! Dominio: entidades, invariantes y errores. No conoce HTTP, base ni proveedores.
+//! Publicaciones que produce el agente (carrusel, imagen, flyer) hasta dejarlas por aprobar.
+//! Dominio puro: las reglas deterministas que hoy aplica n8n (`N8NPublicaciones/scripts/build_workflows.py`), con
+//! entidades, invariantes y errores. No conoce HTTP, base, runtime ni proveedores de IA (ARCH-01) y no lee la hora ni
+//! genera ids (ARCH-05): todo lo que varía por cliente (topes de red, rangos de láminas) llega como parámetro.
+
+mod aviso;
+mod error;
+mod formato;
+mod red;
+
+pub use aviso::Aviso;
+pub use error::ErrorPublicacion;
+pub use formato::{Estado, Formato, Proporcion};
+pub use red::{Plataforma, ReglaRed};
