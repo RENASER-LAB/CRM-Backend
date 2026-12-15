@@ -15,7 +15,7 @@ use identidad_outbound::{
 use plataforma::config::Keycloak;
 use plataforma::{bd, http};
 use roles_base::ComandosEmpresasConRolesBase;
-pub use roles_base::completar_roles_cada;
+pub use roles_base::{completar_roles_ahora, completar_roles_cada};
 use sqlx::PgPool;
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,15 +28,11 @@ type Identidad =
     ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<ConsultasDeUsuarios>>;
 
 /// Corre las migraciones de cada módulo en orden de dependencia: usuarios apunta a `empresas.empresas` e identidad a
-/// `usuarios.usuarios`. Después de las de usuarios completa los roles base de las empresas que no los tengan
-/// ([`usuarios_outbound::completar_roles_base`], idempotente): corre con el dueño de las tablas, que es quien migra.
+/// `usuarios.usuarios`. Solo migra: los roles base de las empresas que no los tengan los completa [`completar_roles_cada`]
+/// por las API de los módulos, sin que ninguno lea las tablas del otro.
 pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     bd::migrar(pool, empresas_outbound::migraciones(), empresas_outbound::ESQUEMA).await?;
     bd::migrar(pool, usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA).await?;
-    let creados = usuarios_outbound::completar_roles_base(pool).await?;
-    if creados > 0 {
-        tracing::info!(creados, "roles base completados en empresas que no los tenían");
-    }
     bd::migrar(
         pool,
         identidad_outbound::migraciones(),

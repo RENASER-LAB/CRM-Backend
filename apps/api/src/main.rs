@@ -50,7 +50,8 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
         http::senal_de_apagado().await;
         let _ = desde_la_senal.send(true);
     });
-    // Una sola tarea en segundo plano: completa los roles base que falten (spec 007). Se apaga con el mismo aviso.
+    // Una sola tarea en segundo plano: al arrancar y cada cierto tiempo completa, por las API de los módulos, los roles
+    // base que falten (spec 007). Se apaga con el mismo aviso.
     let roles = crm_api::completar_roles_cada(pool.clone(), config.intervalo_roles_base, aviso.clone());
     let mut para_servidor = aviso.clone();
     let servidor = axum::serve(escucha, app)
@@ -72,8 +73,11 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     };
     // Aunque el servidor haya terminado por un error, la tarea de roles se apaga y se espera (con tope) antes de cerrar.
     let _ = avisar.send(true);
-    if tokio::time::timeout(TOPE_TAREAS, roles).await.is_err() {
-        tracing::warn!("la tarea de roles base no terminó a tiempo");
+    match tokio::time::timeout(TOPE_TAREAS, roles).await {
+        Ok(Ok(())) => {}
+        // La tarea terminó con un pánico (o la cancelaron): se deja constancia, no se ignora (ARCH-07).
+        Ok(Err(e)) => tracing::error!(error = %e, "la tarea de roles base terminó con error o pánico"),
+        Err(_) => tracing::warn!("la tarea de roles base no terminó a tiempo"),
     }
     fin?;
     pool.close().await;

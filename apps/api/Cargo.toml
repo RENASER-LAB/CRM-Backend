@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 kernel.workspace = true
 plataforma.workspace = true
+empresas-api.workspace = true
 empresas-application.workspace = true
 empresas-inbound.workspace = true
 empresas-outbound.workspace = true

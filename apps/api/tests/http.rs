@@ -247,11 +247,11 @@ async fn crear_una_empresa_deja_sus_5_roles_base_y_se_puede_agregar_sin_listarlo
 }
 
 #[tokio::test]
-async fn completar_los_roles_base_de_una_empresa_vieja_los_da_sin_duplicar() {
-    let Some((app, _)) = app().await else { return };
+async fn completar_los_roles_base_de_una_empresa_vieja_la_deja_con_los_5_sin_duplicados() {
+    let Some((app, pool)) = app().await else { return };
     let url_dueno = std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap();
     let dueno = plataforma::bd::conectar(&url_dueno, 2).await.unwrap();
-    // Una empresa de antes de la spec 007: creada directo en la base, sin roles.
+    // Una empresa de antes de la spec 007: creada directo en la base, sin roles, y con uno solo de ellos a medias.
     let vieja: Uuid = sqlx::query_scalar(
         "INSERT INTO empresas.empresas (nombre, slug, zona_horaria) VALUES ('Vieja', $1, 'America/Lima') RETURNING id",
     )
@@ -259,31 +259,37 @@ async fn completar_los_roles_base_de_una_empresa_vieja_los_da_sin_duplicar() {
     .fetch_one(&dueno)
     .await
     .unwrap();
-    let vieja = vieja.to_string();
-    // Con uno solo ya creado, completar da los que faltan; repetirlo no crea ninguno más. (Otra prueba que migre a la
-    // vez también completa los roles de las empresas sin ellos, así que aquí no se afirma cuántos crea cada llamada.)
     let mut tx = dueno.begin().await.unwrap();
     sqlx::query("SELECT set_config('app.empresa_id', $1, true)")
-        .bind(&vieja)
+        .bind(vieja.to_string())
         .execute(&mut *tx)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO usuarios.roles (empresa_id, nombre, es_sistema) VALUES ($1, 'Gerencia', true)")
-        .bind(Uuid::parse_str(&vieja).unwrap())
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO usuarios.roles (empresa_id, nombre, es_sistema) VALUES ($1, 'Gerencia', true)
+         ON CONFLICT ON CONSTRAINT roles_nombre_unico DO NOTHING",
+    )
+    .bind(vieja)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
-    usuarios_outbound::completar_roles_base(&dueno).await.unwrap();
-    assert_eq!(usuarios_outbound::completar_roles_base(&dueno).await.unwrap(), 0);
     dueno.close().await;
-    // Los nombres son los mismos que los de una empresa recién creada (los de `ROLES_BASE`), una sola vez cada uno.
+    // Se completa por las API (con el pool de la app) dos veces. No se afirma cuántos roles crea cada vuelta: otras pruebas
+    // de este mismo archivo crean empresas y completan roles a la vez. Solo importa cómo queda la empresa vieja.
+    crm_api::completar_roles_ahora(&pool).await.unwrap();
+    crm_api::completar_roles_ahora(&pool).await.unwrap();
+    // Queda con exactamente los 5 roles base, sin duplicados: los mismos que una empresa recién creada.
+    let vieja = vieja.to_string();
     let nueva = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
-    assert_eq!(
-        nombres_de_roles(&app, &vieja).await,
-        nombres_de_roles(&app, &nueva).await
-    );
-    assert_eq!(nombres_de_roles(&app, &vieja).await.len(), 5);
+    let mut de_la_vieja = nombres_de_roles(&app, &vieja).await;
+    let mut de_la_nueva = nombres_de_roles(&app, &nueva).await;
+    de_la_vieja.sort();
+    de_la_nueva.sort();
+    assert_eq!(de_la_nueva.len(), 5);
+    assert_eq!(de_la_vieja, de_la_nueva);
+    let sin_repetir: std::collections::HashSet<_> = de_la_vieja.iter().collect();
+    assert_eq!(sin_repetir.len(), 5);
 }
 
 #[tokio::test]

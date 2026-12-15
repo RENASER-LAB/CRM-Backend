@@ -1,6 +1,6 @@
 //! Una empresa sin roles base queda completada por el trabajo en segundo plano, sin reiniciar y con el pool de la app
-//! (`crm_app`). Va en su propio archivo (su propio proceso) para que ninguna otra prueba migre a la vez: migrar también
-//! completa los roles, y entonces no se sabría quién los completó.
+//! (`crm_app`) y las API de los módulos. Va en su propio archivo (su propio proceso) para que ninguna otra prueba complete
+//! roles a la vez (las de `http.rs` también llaman a `completar_roles_ahora`), y entonces no se sabría quién los completó.
 #![allow(clippy::unwrap_used)]
 
 mod comun;
@@ -76,14 +76,12 @@ async fn el_trabajo_completa_los_roles_de_una_empresa_sin_reiniciar() {
         .unwrap();
     // Repetir nada: sigue habiendo 5, no 10.
     assert_eq!(roles_de(&app, &sin_roles).await.len(), 5);
-    la_app_solo_puede_pedir_que_se_completen_los_roles_base_nada_mas(&pool).await;
+    la_app_sigue_sin_poder_escribir_roles_sin_fijar_una_empresa(&pool).await;
 }
 
-/// La app (`crm_app`) ejecuta la función y no gana ninguna otra puerta a los roles.
-async fn la_app_solo_puede_pedir_que_se_completen_los_roles_base_nada_mas(pool: &sqlx::PgPool) {
-    // crm_app ejecuta la función y no tiene ninguna otra puerta a los roles de las empresas: sin empresa fijada no ve ni
-    // escribe nada en `usuarios.roles` (la seguridad por fila vale para ella).
-    assert!(usuarios_outbound::completar_roles_base(pool).await.is_ok());
+/// El trabajo no abrió ningún permiso: `crm_app` sigue sin poder escribir en `usuarios.roles` sin fijar una empresa (la
+/// seguridad por fila vale para ella).
+async fn la_app_sigue_sin_poder_escribir_roles_sin_fijar_una_empresa(pool: &sqlx::PgPool) {
     let escribir = sqlx::query(
         "INSERT INTO usuarios.roles (empresa_id, nombre, es_sistema) SELECT id, 'Intruso', false FROM empresas.empresas LIMIT 1",
     )

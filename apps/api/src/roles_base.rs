@@ -2,8 +2,12 @@
 //! empresas conozca a usuarios: envuelve los comandos de empresas y, después de crear, le pide los roles a usuarios por
 //! su API pública ([`AsegurarRolesBase`]).
 
-use empresas_application::{ComandosEmpresas, CrearEmpresa, EditarEmpresa, EmpresaVista, ErrorEmpresas};
-use kernel::{Actor, EmpresaId};
+use empresas_api::ConsultaEmpresas;
+use empresas_application::{
+    ComandosEmpresas, CrearEmpresa, EditarEmpresa, EmpresaVista, ErrorEmpresas, ServicioConsultasEmpresas,
+};
+use empresas_outbound::LecturaEmpresasPg;
+use kernel::{Actor, EmpresaId, ErrorAlmacen, Limite};
 use sqlx::PgPool;
 use std::future::Future;
 use std::sync::Arc;
@@ -11,6 +15,11 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use usuarios_api::AsegurarRolesBase;
+use usuarios_application::ServicioComandosUsuarios;
+use usuarios_outbound::{EmpresasPorApi, EscrituraUsuariosPg};
+
+/// Cuántas empresas se piden por página a la API de empresas al recorrerlas.
+const EMPRESAS_POR_PAGINA: u16 = 100;
 
 /// Lo más que puede tardar una vuelta del trabajo: pasado ese tiempo se corta y se deja una traza (nunca más que el
 /// intervalo, para que las vueltas no se apilen).
@@ -67,36 +76,83 @@ where
     }
 }
 
-/// Repite `accion` cada `intervalo` hasta que `apagado` cambie (o su emisor desaparezca). Es una sola tarea, sin trabajo
-/// sin límite (ARCH-07): una vuelta a la vez, cada una con tope de tiempo, y se cancela en cuanto llega el apagado, aun a
-/// mitad de una vuelta. Una falla o un tiempo agotado quedan en las trazas y la tarea sigue con la próxima vuelta; si la
-/// acción creó algo, se cuenta en las trazas.
+/// Pide los roles base de **todas** las empresas, sin que usuarios lea las tablas de empresas (ARCH-04): recorre las
+/// empresas por páginas con [`ConsultaEmpresas::ids`] y a cada una le pide sus roles a usuarios por su API pública
+/// ([`AsegurarRolesBase`], idempotente). Cada empresa es una transacción breve de usuarios bajo la seguridad por fila de
+/// siempre. Si una falla, se deja una traza con su id, se sigue con las demás y al final se devuelve un error. Cuesta unas
+/// 4 idas a la base por empresa en cada vuelta (spec 007).
+async fn completar_todas<C, R>(empresas: &C, roles: &R) -> Result<(), ErrorAlmacen>
+where
+    C: ConsultaEmpresas,
+    R: AsegurarRolesBase,
+{
+    let limite = Limite::desde(Some(EMPRESAS_POR_PAGINA));
+    let (mut despues, mut fallidas) = (None, 0_usize);
+    loop {
+        let pagina = empresas.ids(despues, limite).await?;
+        for id in &pagina {
+            if let Err(e) = roles.asegurar_roles_base(*id).await {
+                tracing::warn!(empresa = %id, error = %e, "no se pudieron completar los roles base de la empresa");
+                fallidas += 1;
+            }
+        }
+        match pagina.last() {
+            Some(ultima) if pagina.len() >= usize::from(EMPRESAS_POR_PAGINA) => despues = Some(*ultima),
+            _ => break,
+        }
+    }
+    match fallidas {
+        0 => Ok(()),
+        n => Err(ErrorAlmacen::Interno(format!(
+            "{n} empresas quedaron sin completar sus roles base"
+        ))),
+    }
+}
+
+/// Una vuelta completa con los servicios armados sobre `pool` (el de la app, `crm_app`): empresas por su API de
+/// consulta y usuarios por su servicio de comandos, que implementa [`AsegurarRolesBase`]. La usan el trabajo en segundo
+/// plano y las pruebas.
+pub async fn completar_roles_ahora(pool: &PgPool) -> Result<(), ErrorAlmacen> {
+    let empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
+        pool.clone(),
+    )));
+    let usuarios = ServicioComandosUsuarios::nuevo(
+        EscrituraUsuariosPg::nuevo(pool.clone()),
+        EmpresasPorApi(Arc::clone(&empresas)),
+    );
+    completar_todas(empresas.as_ref(), &usuarios).await
+}
+
+/// Hace una vuelta de `accion` y después espera `intervalo`, y repite hasta que `apagado` cambie (o su emisor
+/// desaparezca). La primera vuelta es de inmediato: completa al arrancar lo que haya quedado pendiente. Es una sola
+/// tarea, sin trabajo sin límite (ARCH-07): una vuelta a la vez, cada una con tope de tiempo, y se cancela en cuanto
+/// llega el apagado, aun a mitad de una vuelta. Una falla o un tiempo agotado quedan en las trazas y la tarea sigue con
+/// la próxima vuelta.
 async fn repetir<F, Fut>(intervalo: Duration, mut apagado: watch::Receiver<bool>, mut accion: F)
 where
     F: FnMut() -> Fut,
-    Fut: Future<Output = Result<i32, sqlx::Error>>,
+    Fut: Future<Output = Result<(), ErrorAlmacen>>,
 {
     let tope = intervalo.min(TOPE_DE_UNA_VUELTA);
     while !*apagado.borrow() {
         tokio::select! {
             _ = apagado.changed() => break,
-            () = tokio::time::sleep(intervalo) => {}
-        }
-        tokio::select! {
-            _ = apagado.changed() => break,
             vuelta = tokio::time::timeout(tope, accion()) => match vuelta {
-                Ok(Ok(0)) => {}
-                Ok(Ok(creados)) => tracing::info!(creados, "roles base completados en empresas que no los tenían"),
+                Ok(Ok(())) => {}
                 Ok(Err(e)) => tracing::warn!(error = %e, "no se pudieron completar los roles base; se reintenta"),
                 Err(_) => tracing::warn!(?tope, "completar los roles base tardó demasiado; se reintenta"),
             },
         }
+        tokio::select! {
+            _ = apagado.changed() => break,
+            () = tokio::time::sleep(intervalo) => {}
+        }
     }
 }
 
-/// Lanza la tarea que cada `intervalo` completa los roles base de las empresas que no los tengan, con
-/// `usuarios_outbound::completar_roles_base` (una función `SECURITY DEFINER` que `crm_app` puede ejecutar y nada más).
-/// Recupera la empresa cuyos roles fallaron al crearla ([`ComandosEmpresasConRolesBase`]) sin reiniciar el servicio. Se
+/// Lanza la tarea que, al arrancar y después cada `intervalo`, completa los roles base de las empresas que no los tengan
+/// con [`completar_roles_ahora`]. Recupera la empresa cuyos roles fallaron al crearla ([`ComandosEmpresasConRolesBase`])
+/// sin reiniciar el servicio, y completa las que ya existían antes de que los roles se crearan al crear la empresa. Se
 /// apaga con el mismo aviso de apagado que el servidor; quien la lanza espera el `JoinHandle`.
 pub fn completar_roles_cada(
     pool: PgPool,
@@ -105,7 +161,7 @@ pub fn completar_roles_cada(
 ) -> JoinHandle<()> {
     tokio::spawn(repetir(intervalo, apagado, move || {
         let pool = pool.clone();
-        async move { usuarios_outbound::completar_roles_base(&pool).await }
+        async move { completar_roles_ahora(&pool).await }
     }))
 }
 
@@ -113,7 +169,7 @@ pub fn completar_roles_cada(
 #[allow(clippy::unwrap_used)]
 mod pruebas {
     use super::*;
-    use kernel::{ErrorAlmacen, Version};
+    use kernel::Version;
     use std::sync::Mutex;
     use time::OffsetDateTime;
 
@@ -240,7 +296,10 @@ mod pruebas {
         let c = Arc::clone(&cuenta);
         let tarea = tokio::spawn(repetir(CORTO, aviso, move || {
             let c = Arc::clone(&c);
-            async move { Ok(i32::try_from(c.fetch_add(1, Ordering::SeqCst)).unwrap()) }
+            async move {
+                c.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
         }));
         esperar(&cuenta, 3).await;
         avisar.send(true).unwrap();
@@ -258,11 +317,11 @@ mod pruebas {
         let tarea = tokio::spawn(repetir(CORTO, aviso, move || {
             let c = Arc::clone(&c);
             async move {
-                // Las vueltas impares fallan.
+                // La primera vuelta falla, la segunda funciona, la tercera falla...
                 if c.fetch_add(1, Ordering::SeqCst).is_multiple_of(2) {
-                    Err(sqlx::Error::PoolTimedOut)
+                    Err(ErrorAlmacen::NoDisponible)
                 } else {
-                    Ok(0)
+                    Ok(())
                 }
             }
         }));
@@ -285,7 +344,7 @@ mod pruebas {
             let c = Arc::clone(&c);
             async move {
                 c.fetch_add(1, Ordering::SeqCst);
-                std::future::pending::<Result<i32, sqlx::Error>>().await
+                std::future::pending::<Result<(), ErrorAlmacen>>().await
             }
         }));
         esperar(&cuenta, 2).await;
@@ -305,10 +364,90 @@ mod pruebas {
             let c = Arc::clone(&c);
             async move {
                 c.fetch_add(1, Ordering::SeqCst);
-                Ok(0)
+                Ok(())
             }
         })
         .await;
         assert_eq!(cuenta.load(Ordering::SeqCst), 0);
+    }
+
+    /// Empresas de mentira, ordenadas por id, con la misma paginación que la API real.
+    struct EmpresasFalsas(Vec<EmpresaId>);
+
+    impl ConsultaEmpresas for EmpresasFalsas {
+        async fn estado(
+            &self,
+            _: EmpresaId,
+        ) -> Result<Option<empresas_api::EstadoEmpresaPublico>, ErrorAlmacen> {
+            Ok(None)
+        }
+        async fn ids(
+            &self,
+            despues: Option<EmpresaId>,
+            limite: Limite,
+        ) -> Result<Vec<EmpresaId>, ErrorAlmacen> {
+            Ok(self
+                .0
+                .iter()
+                .filter(|id| despues.is_none_or(|d| **id > d))
+                .take(usize::from(limite.valor()))
+                .copied()
+                .collect())
+        }
+    }
+
+    fn empresas(n: u128) -> EmpresasFalsas {
+        EmpresasFalsas(
+            (1..=n)
+                .map(|i| EmpresaId::desde(uuid::Uuid::from_u128(i)))
+                .collect(),
+        )
+    }
+
+    /// Usuarios de mentira que fallan solo para la empresa `mala`, si la hay.
+    struct RolesPorEmpresa {
+        pedidos: Mutex<Vec<EmpresaId>>,
+        mala: Option<EmpresaId>,
+    }
+
+    impl AsegurarRolesBase for RolesPorEmpresa {
+        async fn asegurar_roles_base(&self, empresa: EmpresaId) -> Result<(), ErrorAlmacen> {
+            self.pedidos.lock().unwrap().push(empresa);
+            if self.mala == Some(empresa) {
+                Err(ErrorAlmacen::NoDisponible)
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn completar_todas_recorre_todas_las_empresas_por_paginas_una_sola_vez_cada_una() {
+        // 0, 1, justo una página, una de más y varias páginas.
+        for n in [0_u128, 1, 100, 101, 250] {
+            let usuarios = RolesPorEmpresa {
+                pedidos: Mutex::new(vec![]),
+                mala: None,
+            };
+            completar_todas(&empresas(n), &usuarios).await.unwrap();
+            let pedidos = usuarios.pedidos.lock().unwrap();
+            assert_eq!(*pedidos, empresas(n).0, "con {n} empresas");
+        }
+    }
+
+    #[tokio::test]
+    async fn una_empresa_que_falla_no_frena_a_las_demas_y_la_vuelta_dice_que_fallo() {
+        let mala = EmpresaId::desde(uuid::Uuid::from_u128(2));
+        let usuarios = RolesPorEmpresa {
+            pedidos: Mutex::new(vec![]),
+            mala: Some(mala),
+        };
+        let r = completar_todas(&empresas(5), &usuarios).await;
+        assert!(matches!(r, Err(ErrorAlmacen::Interno(m)) if m.starts_with("1 empresas")));
+        assert_eq!(
+            usuarios.pedidos.lock().unwrap().len(),
+            5,
+            "las demás se completaron"
+        );
     }
 }
