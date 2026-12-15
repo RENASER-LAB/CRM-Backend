@@ -24,7 +24,7 @@ const EMPRESAS_POR_PAGINA: u16 = 100;
 /// Lo más que puede tardar una vuelta del trabajo: pasado ese tiempo se corta y se deja una traza. Es fijo y no depende
 /// del intervalo: las vueltas ya van una tras otra (la espera viene después), y un intervalo corto no debe dejar sin
 /// recorrer a las últimas empresas.
-const TOPE_DE_UNA_VUELTA: Duration = Duration::from_secs(30);
+pub(crate) const TOPE_DE_UNA_VUELTA: Duration = Duration::from_secs(30);
 
 /// Los comandos de empresas, más los roles base al crear. `crear` es la única que cambia; las demás pasan tal cual.
 pub struct ComandosEmpresasConRolesBase<C, R> {
@@ -397,6 +397,9 @@ mod pruebas {
                 .take(usize::from(limite.valor()))
                 .copied()
                 .collect())
+        }
+        async fn nombre(&self, _: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
+            Ok(None)
         }
     }
 

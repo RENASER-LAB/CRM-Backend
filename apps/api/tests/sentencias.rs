@@ -37,7 +37,9 @@ const TOPES: [(&str, usize); 19] = [
     ("POST /v1/empresas/{id}/suspender (ya suspendida)", 3),
     ("POST /v1/empresas/{id}/activar", 3),
     ("GET /v1/empresas/{id}/roles", 7),
-    ("POST /v1/empresas/{id}/usuarios", 8),
+    // 8 de agregar + 5 del aviso por correo (spec 010): leer el nombre de la empresa (1) y encolar en la transacción de su
+    // empresa (BEGIN, set_config, INSERT y COMMIT). El trabajador manda el correo después y no cuenta aquí.
+    ("POST /v1/empresas/{id}/usuarios", 13),
     ("GET /v1/empresas/{id}/usuarios", 7),
     ("GET /v1/empresas/{id}/usuarios/{usuario}", 7),
     ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 7),

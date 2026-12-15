@@ -80,9 +80,8 @@ pub async fn keycloak_caido() -> plataforma::config::Keycloak {
     }
 }
 
-/// La aplicación con la configuración de Keycloak dada, conectada a la base de prueba y ya migrada; `None` si no hay
-/// base y no se exige (`EXIGIR_BD=1`).
-pub async fn app_con(keycloak: plataforma::config::Keycloak) -> Option<(Router, sqlx::PgPool)> {
+/// El pool de `crm_app` conectado a la base de prueba y ya migrada; `None` si no hay base y no se exige (`EXIGIR_BD=1`).
+pub async fn pool_migrado() -> Option<sqlx::PgPool> {
     let (Ok(url), Ok(url_dueno)) = (
         std::env::var("TEST_DATABASE_URL"),
         std::env::var("TEST_DATABASE_URL_MIGRACIONES"),
@@ -98,7 +97,13 @@ pub async fn app_con(keycloak: plataforma::config::Keycloak) -> Option<(Router, 
     let dueno = plataforma::bd::conectar(&url_dueno, 2).await.unwrap();
     crm_api::migrar(&dueno).await.unwrap();
     dueno.close().await;
-    let pool = plataforma::bd::conectar(&url, 5).await.unwrap();
+    Some(plataforma::bd::conectar(&url, 5).await.unwrap())
+}
+
+/// La aplicación con la configuración de Keycloak dada, conectada a la base de prueba y ya migrada; `None` si no hay base
+/// y no se exige (`EXIGIR_BD=1`).
+pub async fn app_con(keycloak: plataforma::config::Keycloak) -> Option<(Router, sqlx::PgPool)> {
+    let pool = pool_migrado().await?;
     let app = crm_api::aplicacion(pool.clone(), Duration::from_secs(10), keycloak).unwrap();
     Some((app, pool))
 }
