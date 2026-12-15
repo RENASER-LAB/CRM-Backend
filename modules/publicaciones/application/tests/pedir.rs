@@ -1,0 +1,282 @@
+//! Pedir una publicación: permiso por rol, lo ajeno se oculta, la marca debe existir y estar activa, el pedido es
+//! idempotente y deja auditoría con actor «equipo». Aceptación de los requisitos 1, 9 y 14 de la spec 012.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod doble;
+
+use doble::*;
+use kernel::Actor;
+use publicaciones_application::ports::outbound::ActorAuditoria;
+use publicaciones_application::use_cases::{
+    DatosEvento, EntradaTrabajo, ErrorPedido, PedidoPublicacion, PedirPublicacion,
+};
+use publicaciones_domain::{Formato, Plataforma};
+
+type Caso = PedirPublicacion<MarcasDoble, MarcasDoble, ColaMem, AuditoriaDoble, EntornoDoble>;
+
+fn caso(cola: &ColaMem, auditoria: &AuditoriaDoble, marcas: MarcasDoble) -> Caso {
+    PedirPublicacion::nuevo(
+        marcas.clone(),
+        marcas,
+        cola.clone(),
+        auditoria.clone(),
+        EntornoDoble::nuevo(1),
+    )
+}
+
+fn pedido(formato: Formato) -> PedidoPublicacion {
+    PedidoPublicacion {
+        marca: MARCA,
+        formato,
+        plataforma: Plataforma::Instagram,
+        tema: "Cómo fijar tu precio".into(),
+        brief: Some("  para emprendedores ".into()),
+        laminas: None,
+        evento: None,
+        id_pedido: "pedido-1".into(),
+    }
+}
+
+fn evento() -> DatosEvento {
+    doble::evento()
+}
+
+#[tokio::test]
+async fn cuatro_roles_piden_y_se_encola_con_quien_pidio() {
+    for rol in [
+        "Marketing",
+        "Coordinación de marketing",
+        "Gerencia",
+        "Administrador",
+    ] {
+        let (cola, aud) = (ColaMem::default(), AuditoriaDoble::default());
+        let id = caso(&cola, &aud, MarcasDoble::default())
+            .pedir(&actor(rol, EMPRESA), EMPRESA, pedido(Formato::Carrusel))
+            .await
+            .unwrap();
+        let encolados = cola.encolados();
+        assert_eq!(encolados.len(), 1, "{rol}");
+        assert_eq!(encolados[0].clave, "publicacion:pedido-1");
+        let entrada: EntradaTrabajo = serde_json::from_str(&encolados[0].entrada).unwrap();
+        assert_eq!(entrada.solicitado_por, PERSONA);
+        assert_eq!(entrada.brief.as_deref(), Some("para emprendedores"));
+        assert_eq!(entrada.publicacion, encolados[0].referencia);
+        // La auditoría del pedido es del equipo, de esa persona, sin herramienta.
+        let anotadas = aud.0.lock().unwrap().clone();
+        assert_eq!(anotadas.len(), 1);
+        assert_eq!(anotadas[0].0, id);
+        assert_eq!(anotadas[0].1.actor, ActorAuditoria::Equipo);
+        assert_eq!(anotadas[0].1.usuario, Some(PERSONA));
+        assert_eq!(anotadas[0].1.herramienta, None);
+    }
+}
+
+#[tokio::test]
+async fn atencion_al_cliente_no_puede_pedir_y_no_se_encola_nada() {
+    let (cola, aud) = (ColaMem::default(), AuditoriaDoble::default());
+    let e = caso(&cola, &aud, MarcasDoble::default())
+        .pedir(
+            &actor("Atención al cliente", EMPRESA),
+            EMPRESA,
+            pedido(Formato::Imagen),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e, ErrorPedido::SinPermiso);
+    assert!(cola.encolados().is_empty() && aud.0.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn quien_es_de_otra_empresa_o_esta_suspendido_no_ve_ni_que_existe() {
+    let (cola, aud) = (ColaMem::default(), AuditoriaDoble::default());
+    let c = caso(&cola, &aud, MarcasDoble::default());
+    let de_fuera = actor("Marketing", OTRA_EMPRESA);
+    assert_eq!(
+        c.pedir(&de_fuera, EMPRESA, pedido(Formato::Imagen))
+            .await
+            .unwrap_err(),
+        ErrorPedido::Oculto
+    );
+    let mut suspendido = actor("Marketing", EMPRESA);
+    suspendido.membresias[0].activa = false;
+    assert_eq!(
+        c.pedir(&suspendido, EMPRESA, pedido(Formato::Imagen))
+            .await
+            .unwrap_err(),
+        ErrorPedido::Oculto
+    );
+    let c2 = caso(
+        &cola,
+        &aud,
+        MarcasDoble {
+            empresa_activa: Some(false),
+            ..MarcasDoble::default()
+        },
+    );
+    assert_eq!(
+        c2.pedir(&actor("Marketing", EMPRESA), EMPRESA, pedido(Formato::Imagen))
+            .await
+            .unwrap_err(),
+        ErrorPedido::Oculto
+    );
+    assert!(cola.encolados().is_empty());
+}
+
+#[tokio::test]
+async fn sin_persona_enlazada_no_hay_a_nombre_de_quien_producir() {
+    let (cola, aud) = (ColaMem::default(), AuditoriaDoble::default());
+    let admin = Actor {
+        usuario: None,
+        admin_plataforma: true,
+        membresias: vec![],
+    };
+    let e = caso(&cola, &aud, MarcasDoble::default())
+        .pedir(&admin, EMPRESA, pedido(Formato::Imagen))
+        .await
+        .unwrap_err();
+    assert_eq!(e, ErrorPedido::SinPermiso);
+}
+
+#[tokio::test]
+async fn la_marca_de_otra_empresa_o_inexistente_se_oculta_y_la_archivada_se_rechaza() {
+    let (cola, aud) = (ColaMem::default(), AuditoriaDoble::default());
+    let actor = actor("Gerencia", EMPRESA);
+    let sin_marca = MarcasDoble {
+        marca: None,
+        ..MarcasDoble::default()
+    };
+    let e = caso(&cola, &aud, sin_marca)
+        .pedir(&actor, EMPRESA, pedido(Formato::Imagen))
+        .await
+        .unwrap_err();
+    assert_eq!(e, ErrorPedido::Oculto);
+    let mut otra = pedido(Formato::Imagen);
+    otra.marca = kernel::MarcaId::desde(uuid::Uuid::from_u128(0xBEEF));
+    let e = caso(&cola, &aud, MarcasDoble::default())
+        .pedir(&actor, EMPRESA, otra)
+        .await
+        .unwrap_err();
+    assert_eq!(e, ErrorPedido::Oculto);
+    let mut archivada = marca();
+    archivada.activa = false;
+    let e = caso(
+        &cola,
+        &aud,
+        MarcasDoble {
+            marca: Some(archivada),
+            ..MarcasDoble::default()
+        },
+    )
+    .pedir(&actor, EMPRESA, pedido(Formato::Imagen))
+    .await
+    .unwrap_err();
+    assert_eq!(e, ErrorPedido::MarcaArchivada);
+    assert!(cola.encolados().is_empty());
+}
+
+#[tokio::test]
+async fn repetir_el_pedido_devuelve_el_mismo_trabajo_sin_duplicar() {
+    let (cola, aud) = (ColaMem::default(), AuditoriaDoble::default());
+    let c = caso(&cola, &aud, MarcasDoble::default());
+    let a = actor("Marketing", EMPRESA);
+    let uno = c.pedir(&a, EMPRESA, pedido(Formato::Carrusel)).await.unwrap();
+    let dos = c.pedir(&a, EMPRESA, pedido(Formato::Carrusel)).await.unwrap();
+    assert_eq!(uno, dos);
+    assert_eq!(cola.encolados().len(), 1);
+    // Otro id de pedido es otro trabajo.
+    let mut otro = pedido(Formato::Carrusel);
+    otro.id_pedido = "pedido-2".into();
+    assert_ne!(c.pedir(&a, EMPRESA, otro).await.unwrap(), uno);
+}
+
+#[tokio::test]
+async fn los_pedidos_que_no_sirven_se_rechazan_con_su_campo() {
+    let (cola, aud) = (ColaMem::default(), AuditoriaDoble::default());
+    let c = caso(&cola, &aud, MarcasDoble::default());
+    let a = actor("Marketing", EMPRESA);
+    let casos: Vec<(&str, PedidoPublicacion)> = vec![
+        (
+            "tema",
+            PedidoPublicacion {
+                tema: "   ".into(),
+                ..pedido(Formato::Carrusel)
+            },
+        ),
+        (
+            "id_pedido",
+            PedidoPublicacion {
+                id_pedido: String::new(),
+                ..pedido(Formato::Carrusel)
+            },
+        ),
+        (
+            "id_pedido",
+            PedidoPublicacion {
+                id_pedido: "x".repeat(101),
+                ..pedido(Formato::Carrusel)
+            },
+        ),
+        (
+            "brief",
+            PedidoPublicacion {
+                brief: Some("x".repeat(4001)),
+                ..pedido(Formato::Carrusel)
+            },
+        ),
+        (
+            "laminas",
+            PedidoPublicacion {
+                laminas: Some(0),
+                ..pedido(Formato::Carrusel)
+            },
+        ),
+        (
+            "laminas",
+            PedidoPublicacion {
+                laminas: Some(3),
+                ..pedido(Formato::Flyer)
+            },
+        ),
+        ("evento", pedido(Formato::Flyer)),
+        (
+            "evento",
+            PedidoPublicacion {
+                evento: Some(evento()),
+                ..pedido(Formato::Carrusel)
+            },
+        ),
+        (
+            "evento.titulo",
+            PedidoPublicacion {
+                evento: Some(DatosEvento {
+                    titulo: " ".into(),
+                    ..evento()
+                }),
+                ..pedido(Formato::Flyer)
+            },
+        ),
+    ];
+    for (campo, p) in casos {
+        let e = c.pedir(&a, EMPRESA, p).await.unwrap_err();
+        assert!(
+            matches!(&e, ErrorPedido::Invalido { campo: c, .. } if *c == campo),
+            "{campo}: {e:?}"
+        );
+    }
+    assert!(cola.encolados().is_empty());
+}
+
+#[tokio::test]
+async fn un_flyer_con_evento_y_sin_tema_se_acepta() {
+    let (cola, aud) = (ColaMem::default(), AuditoriaDoble::default());
+    let p = PedidoPublicacion {
+        tema: String::new(),
+        evento: Some(evento()),
+        ..pedido(Formato::Flyer)
+    };
+    caso(&cola, &aud, MarcasDoble::default())
+        .pedir(&actor("Marketing", EMPRESA), EMPRESA, p)
+        .await
+        .unwrap();
+    assert_eq!(cola.encolados().len(), 1);
+}
