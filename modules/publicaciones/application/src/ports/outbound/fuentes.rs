@@ -33,12 +33,13 @@ pub trait BuscarFuentes: Send + Sync {
         brief: Option<&str>,
     ) -> impl Future<Output = Result<Vec<FuenteCandidata>, ErrorAlmacen>> + Send;
 
-    /// Marca el pasaje como ya usado: la búsqueda deja de devolverlo (una fuente ya publicada no se repite). Repetirlo no
-    /// cambia nada. Lo llama el arnés después de dejar la publicación por aprobar.
+    /// Marca la fuente como ya usada por la marca: la búsqueda deja de devolvérsela a ESA marca (una fuente ya publicada no
+    /// se repite en la misma cuenta) y sigue disponible para las demás. Repetirlo no cambia nada. Lo llama el arnés después
+    /// de dejar la publicación por aprobar.
     fn marcar_usada(
         &self,
         empresa: EmpresaId,
+        marca: MarcaId,
         fuente_id: &str,
-        fragmento: i32,
     ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
 }

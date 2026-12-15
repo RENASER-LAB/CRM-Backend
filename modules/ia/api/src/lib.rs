@@ -236,12 +236,12 @@ pub struct FragmentoEncontrado {
 }
 
 /// La biblioteca de fuentes donde investiga el agente. La implementa el caso de uso de la biblioteca de IA (busca con el
-/// texto completo de PostgreSQL y recuerda qué fragmentos ya se usaron); la conecta `apps/api`.
+/// texto completo de PostgreSQL y recuerda qué fuentes usó cada marca); la conecta `apps/api`.
 pub trait BibliotecaIa: Send + Sync {
-    /// Los fragmentos de la empresa que responden a `consulta`, del más al menos relevante y sin los ya usados, hasta
-    /// `limite` (el servicio lo acota). Con `marca` salen primero los documentos de esa marca y luego los comunes (sin
-    /// marca); los de otras marcas no. Sin `marca`, todos los de la empresa. Una consulta vacía o demasiado corta no
-    /// devuelve nada.
+    /// Los fragmentos de la empresa que responden a `consulta` (cualquiera de sus palabras), del más al menos relevante,
+    /// hasta `limite` (el servicio lo acota) y con a lo sumo dos fragmentos de cada fuente. Con `marca` salen
+    /// primero los documentos de esa marca y luego los comunes (sin marca); los de otras marcas no, ni las fuentes que esa
+    /// marca ya usó. Sin `marca`, todos los de la empresa. Una consulta vacía o demasiado corta no devuelve nada.
     fn buscar(
         &self,
         empresa: EmpresaId,
@@ -250,13 +250,13 @@ pub trait BibliotecaIa: Send + Sync {
         limite: u16,
     ) -> impl Future<Output = Result<Vec<FragmentoEncontrado>, ErrorAlmacen>> + Send;
 
-    /// Marca el fragmento como ya usado: la búsqueda deja de devolverlo. Repetirlo no cambia nada, y un fragmento que no
-    /// existe (o es de otra empresa) tampoco da error.
+    /// Marca la fuente (el documento) como ya usada por `marca`: la búsqueda deja de devolvérsela a esa marca, y solo a
+    /// ella. Repetirlo no cambia nada, y un documento que no existe (o es de otra empresa) tampoco da error.
     fn marcar_usado(
         &self,
         empresa: EmpresaId,
+        marca: MarcaId,
         documento: Uuid,
-        orden: i32,
     ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
 }
 

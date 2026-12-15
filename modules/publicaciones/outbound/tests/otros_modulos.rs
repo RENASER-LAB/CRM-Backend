@@ -515,7 +515,7 @@ type Consulta = (Option<MarcaId>, String, u16);
 #[derive(Clone, Default)]
 struct BibliotecaFalsa {
     consultas: Arc<Mutex<Vec<Consulta>>>,
-    usados: Arc<Mutex<Vec<(Uuid, i32)>>>,
+    usados: Arc<Mutex<Vec<(MarcaId, Uuid)>>>,
 }
 
 impl BibliotecaIa for BibliotecaFalsa {
@@ -537,8 +537,8 @@ impl BibliotecaIa for BibliotecaFalsa {
             texto: "Tu precio dice quién eres".into(),
         }])
     }
-    async fn marcar_usado(&self, _: EmpresaId, documento: Uuid, orden: i32) -> Result<(), ErrorAlmacen> {
-        self.usados.lock().unwrap().push((documento, orden));
+    async fn marcar_usado(&self, _: EmpresaId, marca: MarcaId, documento: Uuid) -> Result<(), ErrorAlmacen> {
+        self.usados.lock().unwrap().push((marca, documento));
         Ok(())
     }
 }
@@ -586,15 +586,18 @@ async fn buscar_arma_la_consulta_con_tema_y_brief_en_la_marca_y_traduce_los_frag
 }
 
 #[tokio::test]
-async fn marcar_usada_llega_a_la_biblioteca_con_su_documento_y_posicion() {
+async fn marcar_usada_llega_a_la_biblioteca_con_la_marca_y_el_documento() {
     let b = BibliotecaFalsa::default();
     let a = FuentesDeBiblioteca::nuevo(b.clone());
-    a.marcar_usada(EMPRESA, &Uuid::from_u128(0xD0C).to_string(), 7)
+    a.marcar_usada(EMPRESA, MARCA, &Uuid::from_u128(0xD0C).to_string())
         .await
         .unwrap();
-    assert_eq!(b.usados.lock().unwrap().as_slice(), [(Uuid::from_u128(0xD0C), 7)]);
+    assert_eq!(
+        b.usados.lock().unwrap().as_slice(),
+        [(MARCA, Uuid::from_u128(0xD0C))]
+    );
     // Un id que no es un documento no llega a la biblioteca y es un error interno.
-    let e = a.marcar_usada(EMPRESA, "no-es-un-uuid", 1).await.unwrap_err();
+    let e = a.marcar_usada(EMPRESA, MARCA, "no-es-un-uuid").await.unwrap_err();
     assert!(matches!(e, ErrorAlmacen::Interno(_)));
     assert_eq!(b.usados.lock().unwrap().len(), 1);
 }

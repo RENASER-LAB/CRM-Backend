@@ -1,8 +1,8 @@
 //! La biblioteca de fuentes del agente. Valida la consulta con el dominio (`Consulta`, `LimiteBusqueda`) y delega en los
-//! puertos de leer y de marcar usados; implementa `ia_api::BibliotecaIa`, que es lo que ve `publicaciones`. No conoce SQL:
+//! puertos de leer y de marcar fuentes usadas por una marca; implementa `ia_api::BibliotecaIa`, que es lo que ve `publicaciones`. No conoce SQL:
 //! el texto completo es asunto del adaptador de `ia-outbound`.
 
-use crate::ports::outbound::{GuardarUsoFragmento, LeerBiblioteca};
+use crate::ports::outbound::{GuardarUsoFuente, LeerBiblioteca};
 use ia_api::{BibliotecaIa, FragmentoEncontrado};
 use ia_domain::{Consulta, LimiteBusqueda};
 use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
@@ -14,14 +14,14 @@ pub struct ServicioBiblioteca<L, G> {
     guardar: G,
 }
 
-impl<L: LeerBiblioteca, G: GuardarUsoFragmento> ServicioBiblioteca<L, G> {
+impl<L: LeerBiblioteca, G: GuardarUsoFuente> ServicioBiblioteca<L, G> {
     /// Arma el servicio con el adaptador de lectura y el de marcar usos (los dos de `ia-outbound`).
     pub fn nuevo(leer: L, guardar: G) -> Self {
         Self { leer, guardar }
     }
 }
 
-impl<L: LeerBiblioteca, G: GuardarUsoFragmento> BibliotecaIa for ServicioBiblioteca<L, G> {
+impl<L: LeerBiblioteca, G: GuardarUsoFuente> BibliotecaIa for ServicioBiblioteca<L, G> {
     /// Una consulta vacía o corta responde «sin resultados» sin tocar el almacén; si vale, pide hasta `limite` (acotado por
     /// el dominio) y, por si un adaptador se pasa, corta la lista a ese límite.
     async fn buscar(
@@ -40,13 +40,13 @@ impl<L: LeerBiblioteca, G: GuardarUsoFragmento> BibliotecaIa for ServicioBibliot
         Ok(encontrados)
     }
 
-    /// Marca el fragmento como usado con el puerto de escritura.
+    /// Anota con el puerto de escritura que la marca usó la fuente.
     async fn marcar_usado(
         &self,
         empresa: EmpresaId,
+        marca: MarcaId,
         documento: Uuid,
-        orden: i32,
     ) -> Result<(), ErrorAlmacen> {
-        self.guardar.marcar_usado(empresa, documento, orden).await
+        self.guardar.marcar_usada(empresa, marca, documento).await
     }
 }

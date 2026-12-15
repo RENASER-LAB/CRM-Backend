@@ -455,7 +455,7 @@ impl Render for RenderDoble {
 #[derive(Clone, Default)]
 pub struct FuentesDoble {
     pub candidatas: Vec<FuenteCandidata>,
-    pub usadas: Arc<Mutex<Vec<(String, i32)>>>,
+    pub usadas: Arc<Mutex<Vec<(MarcaId, String)>>>,
 }
 
 impl FuentesDoble {
@@ -477,11 +477,8 @@ impl BuscarFuentes for FuentesDoble {
     ) -> Result<Vec<FuenteCandidata>, ErrorAlmacen> {
         Ok(self.candidatas.clone())
     }
-    async fn marcar_usada(&self, _: EmpresaId, fuente_id: &str, fragmento: i32) -> Result<(), ErrorAlmacen> {
-        self.usadas
-            .lock()
-            .unwrap()
-            .push((fuente_id.to_owned(), fragmento));
+    async fn marcar_usada(&self, _: EmpresaId, marca: MarcaId, fuente_id: &str) -> Result<(), ErrorAlmacen> {
+        self.usadas.lock().unwrap().push((marca, fuente_id.to_owned()));
         Ok(())
     }
 }

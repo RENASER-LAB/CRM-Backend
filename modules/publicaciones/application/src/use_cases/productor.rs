@@ -101,14 +101,14 @@ where
     Mr: LeerMarca,
     T: Entorno,
 {
-    /// Marca como usado el pasaje de la biblioteca que sustenta la publicación, para que no se repita. Si falla no cambia el
-    /// resultado (la publicación ya quedó por aprobar): solo lo deja en las trazas.
-    async fn marcar_fuente_usada(&self, empresa: EmpresaId, borrador: &Borrador) {
+    /// Marca como usada por la marca la fuente de la biblioteca que sustenta la publicación, para que no se repita en esa
+    /// cuenta. Si falla no cambia el resultado (la publicación ya quedó por aprobar): solo lo deja en las trazas.
+    async fn marcar_fuente_usada(&self, empresa: EmpresaId, marca: MarcaId, borrador: &Borrador) {
         let Some(f) = &borrador.fuente_usada else { return };
         if let Err(e) = self
             .puertos
             .fuentes
-            .marcar_usada(empresa, &f.fuente_id, f.fragmento)
+            .marcar_usada(empresa, marca, &f.fuente_id)
             .await
         {
             tracing::warn!(error = %e, "no se pudo marcar la fuente como usada");
@@ -208,7 +208,7 @@ where
             &borrador,
         )
         .await?;
-        self.marcar_fuente_usada(empresa, &borrador).await;
+        self.marcar_fuente_usada(empresa, marca.id, &borrador).await;
         Ok(Producida {
             publicacion: entrada.publicacion,
             formato,

@@ -8,7 +8,7 @@ mod lectura;
 mod reloj;
 mod turnos;
 
-pub use biblioteca::{GuardarUsoFragmento, LeerBiblioteca};
+pub use biblioteca::{GuardarUsoFuente, LeerBiblioteca};
 pub use escritura::{
     CambioConexion, CierreEjecucion, ColaDeTrabajos, EjecucionId, GuardarConexion, GuardarEjecucion,
     GuardarTrabajo, NuevaEjecucion, ResultadoCola, ResultadoEjecucion,

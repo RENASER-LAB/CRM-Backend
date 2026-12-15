@@ -104,19 +104,88 @@ async fn busca_en_espanol_y_une_plural_y_singular() {
     // Una palabra que no está no encuentra nada; las vacías del idioma tampoco (consulta sin lexemas: sin error).
     assert!(s.buscar(e, None, "astronomía", 5).await.unwrap().is_empty());
     assert!(s.buscar(e, None, "el de la los", 5).await.unwrap().is_empty());
-    // Con la sintaxis de búsqueda web: las palabras se unen con Y, y `or` y `-` valen.
+    // Con varias palabras basta CUALQUIERA (como n8n): equipo está en el primero y presupuesto en el segundo.
+    assert_eq!(s.buscar(e, None, "equipo presupuesto", 5).await.unwrap().len(), 2);
+    // Una palabra que no está no estorba a las que sí.
+    assert_eq!(s.buscar(e, None, "astronomía equipo", 5).await.unwrap().len(), 1);
+}
+
+/// Con varias palabras, el fragmento que junta más de ellas va primero, aunque otros tengan una sola.
+#[tokio::test]
+async fn con_varias_palabras_gana_el_fragmento_que_junta_mas() {
+    let Some(pool) = pool_migrado().await else { return };
+    let e = empresa(&pool).await;
+    let s = servicio(&pool);
+    documento(
+        &pool,
+        e,
+        None,
+        "Solo delegar",
+        "listo",
+        &["Aprende a delegar con calma."],
+    )
+    .await;
+    documento(
+        &pool,
+        e,
+        None,
+        "Solo equipo",
+        "listo",
+        &["Tu equipo necesita claridad."],
+    )
+    .await;
+    documento(
+        &pool,
+        e,
+        None,
+        "Las dos",
+        "listo",
+        &["Delegar en tu equipo exige claridad."],
+    )
+    .await;
+    let r = s.buscar(e, None, "delegar equipo", 10).await.unwrap();
+    assert_eq!(r.len(), 3, "cualquiera de las dos palabras basta");
+    assert_eq!(r[0].titulo, "Las dos", "{:?}", titulos(&r));
+}
+
+/// De cada fuente salen como mucho dos fragmentos, los más relevantes, y el límite se aplica después (como WF-05).
+#[tokio::test]
+async fn de_cada_fuente_salen_a_lo_sumo_dos_fragmentos_y_el_limite_se_aplica_despues() {
+    let Some(pool) = pool_migrado().await else { return };
+    let e = empresa(&pool).await;
+    let s = servicio(&pool);
+    let larga = documento(
+        &pool,
+        e,
+        None,
+        "Larga",
+        "listo",
+        &[
+            "Delegar una vez.",
+            "Delegar, delegar y delegar.",
+            "Delegar, delegar, delegar, delegar.",
+            "Una cuarta mención de delegar entre cosas.",
+            "Sin relación con el tema.",
+        ],
+    )
+    .await;
+    documento(&pool, e, None, "Corta", "listo", &["Otro pasaje sobre delegar."]).await;
+
+    let r = s.buscar(e, None, "delegar", 10).await.unwrap();
+    let de_larga: Vec<i32> = r
+        .iter()
+        .filter(|f| f.documento == larga)
+        .map(|f| f.orden)
+        .collect();
+    assert_eq!(de_larga.len(), 2, "tope de dos por fuente: {r:?}");
     assert!(
-        s.buscar(e, None, "equipo presupuesto", 5)
-            .await
-            .unwrap()
-            .is_empty(),
-        "Y exige ambas"
+        de_larga.contains(&2) && de_larga.contains(&1),
+        "se quedan los dos más relevantes: {de_larga:?}"
     );
-    assert_eq!(
-        s.buscar(e, None, "equipo or presupuesto", 5).await.unwrap().len(),
-        2
-    );
-    assert_eq!(s.buscar(e, None, "equipo -delegar", 5).await.unwrap().len(), 0);
+    assert_eq!(r.len(), 3, "dos de la larga y uno de la corta");
+    // El límite corta DESPUÉS del tope por fuente: con límite 3 llegan las dos fuentes.
+    assert_eq!(s.buscar(e, None, "delegar", 3).await.unwrap().len(), 3);
+    assert_eq!(s.buscar(e, None, "delegar", 1).await.unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -204,12 +273,14 @@ async fn con_marca_salen_primero_los_de_la_marca_luego_los_comunes_y_nunca_los_d
     assert_eq!(sin_marca[0].titulo, "De la marca dos", "y manda la relevancia");
 }
 
+/// Una fuente usada deja de servir SOLO a esa marca (como known_published_source de n8n, por marca y fuente).
 #[tokio::test]
-async fn un_fragmento_usado_no_vuelve_y_los_demas_del_documento_si() {
+async fn una_fuente_usada_deja_de_servir_solo_a_esa_marca() {
     let Some(pool) = pool_migrado().await else { return };
     let e = empresa(&pool).await;
     let s = servicio(&pool);
-    let doc = documento(
+    let (m1, m2) = (marca(&pool, e).await, marca(&pool, e).await);
+    let comun = documento(
         &pool,
         e,
         None,
@@ -221,33 +292,51 @@ async fn un_fragmento_usado_no_vuelve_y_los_demas_del_documento_si() {
         ],
     )
     .await;
-    assert_eq!(s.buscar(e, None, "liderazgo", 10).await.unwrap().len(), 2);
+    let otra = documento(
+        &pool,
+        e,
+        None,
+        "Confianza",
+        "listo",
+        &["El liderazgo nace de la confianza."],
+    )
+    .await;
+    for m in [m1, m2] {
+        assert_eq!(s.buscar(e, Some(m), "liderazgo", 10).await.unwrap().len(), 3);
+    }
 
-    s.marcar_usado(e, doc, 0).await.unwrap();
-    let r = s.buscar(e, None, "liderazgo", 10).await.unwrap();
-    assert_eq!(
-        r.iter().map(|f| f.orden).collect::<Vec<_>>(),
-        [1],
-        "solo queda el no usado"
-    );
+    s.marcar_usado(e, m1, comun).await.unwrap();
+    // La marca uno pierde la fuente entera (sus dos fragmentos); conserva la otra.
+    let de_m1 = s.buscar(e, Some(m1), "liderazgo", 10).await.unwrap();
+    assert_eq!(titulos(&de_m1), ["Confianza"]);
+    assert_eq!(de_m1[0].documento, otra);
+    // La marca dos y la búsqueda sin marca siguen viéndola completa.
+    assert_eq!(s.buscar(e, Some(m2), "liderazgo", 10).await.unwrap().len(), 3);
+    assert_eq!(s.buscar(e, None, "liderazgo", 10).await.unwrap().len(), 3);
 
-    // Repetirlo no cambia la hora ni da error; marcar uno que no existe tampoco.
+    // Repetirlo no cambia nada (ni da error) y conserva la primera hora; un documento que no existe tampoco da error.
     let hora = |pool: PgPool| async move {
         let mut tx = transaccion_de(&pool, e).await.unwrap();
-        let h: Option<time::OffsetDateTime> =
-            sqlx::query_scalar("SELECT usado_en FROM ia.documento_fragmentos WHERE orden = 0")
+        let h: time::OffsetDateTime =
+            sqlx::query_scalar("SELECT usado_en FROM ia.documento_usos WHERE marca_id = $1")
+                .bind(m1.valor())
                 .fetch_one(&mut *tx)
                 .await
                 .unwrap();
         h
     };
     let antes = hora(pool.clone()).await;
-    assert!(antes.is_some());
-    s.marcar_usado(e, doc, 0).await.unwrap();
-    s.marcar_usado(e, doc, 99).await.unwrap();
-    s.marcar_usado(e, Uuid::new_v4(), 0).await.unwrap();
+    s.marcar_usado(e, m1, comun).await.unwrap();
+    s.marcar_usado(e, m1, Uuid::new_v4()).await.unwrap();
     assert_eq!(hora(pool.clone()).await, antes, "se conserva la primera hora");
-    assert_eq!(s.buscar(e, None, "liderazgo", 10).await.unwrap().len(), 1);
+    assert_eq!(filas_vistas_por(&pool, e, "documento_usos").await, 1);
+    // Cada marca tiene su propio uso: la dos también puede usar la misma fuente.
+    s.marcar_usado(e, m2, comun).await.unwrap();
+    assert_eq!(filas_vistas_por(&pool, e, "documento_usos").await, 2);
+    assert_eq!(
+        titulos(&s.buscar(e, Some(m2), "liderazgo", 10).await.unwrap()),
+        ["Confianza"]
+    );
 }
 
 #[tokio::test]
@@ -326,12 +415,26 @@ async fn la_seguridad_por_fila_aisla_cada_empresa_sin_ayuda_del_codigo() {
         .await
         .unwrap();
     assert_eq!(sin_empresa, 0, "sin empresa fijada se ven filas");
-    // B no puede marcar como usado un fragmento de A (ni siquiera lo ve)...
-    s.marcar_usado(b, doc, 0).await.unwrap();
+    // B no puede marcar como usada una fuente de A (ni siquiera la ve): no se guarda nada y A la sigue encontrando.
+    let (marca_a, marca_b) = (marca(&pool, a).await, marca(&pool, b).await);
+    s.marcar_usado(b, marca_b, doc).await.unwrap();
     assert_eq!(
-        s.buscar(a, None, "delegación", 10).await.unwrap().len(),
+        filas_vistas_por(&pool, a, "documento_usos").await,
+        0,
+        "B marcó una fuente de A"
+    );
+    assert_eq!(
+        s.buscar(a, Some(marca_a), "delegación", 10).await.unwrap().len(),
         1,
         "A lo sigue encontrando"
+    );
+    // Lo que A sí marca, B no lo ve.
+    s.marcar_usado(a, marca_a, doc).await.unwrap();
+    assert_eq!(filas_vistas_por(&pool, a, "documento_usos").await, 1);
+    assert_eq!(
+        filas_vistas_por(&pool, b, "documento_usos").await,
+        0,
+        "B ve usos de A"
     );
     // ...ni escribir un documento o un fragmento a nombre de A (WITH CHECK).
     let mut tx = transaccion_de(&pool, b).await.unwrap();
@@ -359,6 +462,20 @@ async fn la_seguridad_por_fila_aisla_cada_empresa_sin_ayuda_del_codigo() {
         es_codigo(&frag_de_a, "42501"),
         "B escribió un fragmento de A: {frag_de_a}"
     );
+    drop(tx);
+    let mut tx = transaccion_de(&pool, b).await.unwrap();
+    let uso_de_a =
+        sqlx::query("INSERT INTO ia.documento_usos (empresa_id, marca_id, documento_id) VALUES ($1, $2, $3)")
+            .bind(a.valor())
+            .bind(marca_a.valor())
+            .bind(doc)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+    assert!(
+        es_codigo(&uso_de_a, "42501"),
+        "B escribió un uso de A: {uso_de_a}"
+    );
 }
 
 #[tokio::test]
@@ -375,21 +492,24 @@ async fn la_app_solo_tiene_los_privilegios_minimos() {
     )
     .await;
 
-    // Cambiar el estado del documento y marcar un fragmento usado sí se puede.
+    // Cambiar el estado del documento sí se puede, y anotar un uso.
+    let m = marca(&pool, e).await;
     let mut tx = transaccion_de(&pool, e).await.unwrap();
     sqlx::query("UPDATE ia.documentos SET estado = 'listo' WHERE id = $1")
         .bind(doc)
         .execute(&mut *tx)
         .await
         .unwrap();
-    sqlx::query("UPDATE ia.documento_fragmentos SET usado_en = now() WHERE documento_id = $1")
+    sqlx::query("INSERT INTO ia.documento_usos (empresa_id, marca_id, documento_id) VALUES ($1, $2, $3)")
+        .bind(e.valor())
+        .bind(m.valor())
         .bind(doc)
         .execute(&mut *tx)
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
-    // Todo lo demás no: el título, el origen, la marca, el texto, la columna calculada, ni borrar ni vaciar.
+    // Todo lo demás no: el título, el origen, la marca, el texto, un uso, ni borrar ni vaciar.
     for sql in [
         "UPDATE ia.documentos SET titulo = 'otro'",
         "UPDATE ia.documentos SET origen = 'otro'",
@@ -400,6 +520,11 @@ async fn la_app_solo_tiene_los_privilegios_minimos() {
         "DELETE FROM ia.documentos",
         "DELETE FROM ia.documento_fragmentos",
         "TRUNCATE ia.documento_fragmentos",
+        // Un uso se anota y ya: ni se edita ni se borra.
+        "UPDATE ia.documento_usos SET usado_en = now()",
+        "UPDATE ia.documento_usos SET marca_id = marca_id",
+        "DELETE FROM ia.documento_usos",
+        "TRUNCATE ia.documento_usos",
     ] {
         let mut tx = transaccion_de(&pool, e).await.unwrap();
         let err = sqlx::query(sqlx::AssertSqlSafe(sql.to_owned()))
@@ -416,6 +541,7 @@ async fn la_app_solo_tiene_los_privilegios_minimos() {
         .unwrap_err();
     assert!(es_codigo(&err, "428C9"), "columna calculada: {err}");
     assert_eq!(filas_vistas_por(&pool, e, "documento_fragmentos").await, 1);
+    assert_eq!(filas_vistas_por(&pool, e, "documento_usos").await, 1);
 }
 
 #[tokio::test]
@@ -496,20 +622,47 @@ async fn la_base_rechaza_lo_que_el_diseno_prohibe() {
     )
     .await;
     assert!(es_codigo(&e, "428C9"), "la columna calculada no se escribe: {e}");
+
+    // Usos: la marca y el documento tienen que ser de la empresa, y una marca no repite el uso de un documento.
+    let m_de_a = marca(&pool, a).await;
+    let uso = "INSERT INTO ia.documento_usos (empresa_id, marca_id, documento_id) VALUES ($1, $2, $3)";
+    let intentar = |marca: MarcaId, documento: Uuid| {
+        let pool = pool.clone();
+        async move {
+            let mut tx = transaccion_de(&pool, a).await.unwrap();
+            let r = sqlx::query(uso)
+                .bind(a.valor())
+                .bind(marca.valor())
+                .bind(documento)
+                .execute(&mut *tx)
+                .await;
+            if r.is_ok() {
+                tx.commit().await.unwrap();
+            }
+            r
+        }
+    };
+    let e = intentar(m_de_b, doc).await.unwrap_err();
+    assert!(es_codigo(&e, "23503"), "uso con marca de otra empresa: {e}");
+    let e = intentar(m_de_a, Uuid::new_v4()).await.unwrap_err();
+    assert!(es_codigo(&e, "23503"), "uso de un documento inexistente: {e}");
+    intentar(m_de_a, doc).await.unwrap();
+    let e = intentar(m_de_a, doc).await.unwrap_err();
+    assert!(es_codigo(&e, "23505"), "uso repetido: {e}");
 }
 
 #[tokio::test]
-async fn las_dos_tablas_nuevas_tienen_la_seguridad_por_fila_activa_y_forzada() {
+async fn las_tres_tablas_nuevas_tienen_la_seguridad_por_fila_activa_y_forzada() {
     let Some(pool) = pool_migrado().await else { return };
     let filas: Vec<(String, bool, bool)> = sqlx::query_as(
         "SELECT c.relname::text, c.relrowsecurity, c.relforcerowsecurity
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE n.nspname = 'ia' AND c.relname IN ('documentos', 'documento_fragmentos') ORDER BY 1",
+         WHERE n.nspname = 'ia' AND c.relname IN ('documentos', 'documento_fragmentos', 'documento_usos') ORDER BY 1",
     )
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!(filas.len(), 2);
+    assert_eq!(filas.len(), 3);
     for (tabla, activa, forzada) in filas {
         assert!(
             activa && forzada,

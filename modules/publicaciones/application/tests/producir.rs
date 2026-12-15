@@ -749,10 +749,10 @@ async fn una_publicacion_sin_avisos_se_guarda_sin_avisos_y_marca_la_fuente_como_
             .iter()
             .all(|a| a.codigo != "control_de_calidad")
     );
-    // El pasaje que contiene la cita (fragmento 4 de la fuente s1) queda marcado: no se repetirá.
+    // La fuente que sustenta la cita (s1) queda marcada como usada por LA MARCA del trabajo: no se repetirá en esa cuenta.
     assert_eq!(
         b.fuentes.usadas.lock().unwrap().as_slice(),
-        [("s1".to_owned(), 4)]
+        [(MARCA, "s1".to_owned())]
     );
 }
 

@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 use ia_api::{BibliotecaIa, FragmentoEncontrado};
-use ia_application::{GuardarUsoFragmento, LeerBiblioteca, ServicioBiblioteca};
+use ia_application::{GuardarUsoFuente, LeerBiblioteca, ServicioBiblioteca};
 use ia_domain::{Consulta, LimiteBusqueda, MAX_CARACTERES_CONSULTA, MAX_FRAGMENTOS};
 use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
 use std::sync::{Arc, Mutex};
@@ -41,20 +41,20 @@ impl LeerBiblioteca for LeerDoble {
     }
 }
 
-/// Doble de escritura: anota qué fragmentos se marcaron.
+/// Doble de escritura: anota qué fuentes marcó cada marca.
 #[derive(Clone, Default)]
 struct GuardarDoble {
-    marcados: Arc<Mutex<Vec<(EmpresaId, Uuid, i32)>>>,
+    marcados: Arc<Mutex<Vec<(EmpresaId, MarcaId, Uuid)>>>,
 }
 
-impl GuardarUsoFragmento for GuardarDoble {
-    async fn marcar_usado(
+impl GuardarUsoFuente for GuardarDoble {
+    async fn marcar_usada(
         &self,
         empresa: EmpresaId,
+        marca: MarcaId,
         documento: Uuid,
-        orden: i32,
     ) -> Result<(), ErrorAlmacen> {
-        self.marcados.lock().unwrap().push((empresa, documento, orden));
+        self.marcados.lock().unwrap().push((empresa, marca, documento));
         Ok(())
     }
 }
@@ -147,9 +147,9 @@ async fn el_error_del_almacen_sube_tal_cual() {
 }
 
 #[tokio::test]
-async fn marcar_usado_lo_pasa_al_puerto_de_escritura() {
+async fn marcar_usado_pasa_la_marca_y_la_fuente_al_puerto_de_escritura() {
     let (s, _, guardar) = servicio();
-    let doc = Uuid::from_u128(7);
-    s.marcar_usado(empresa(), doc, 3).await.unwrap();
-    assert_eq!(*guardar.marcados.lock().unwrap(), vec![(empresa(), doc, 3)]);
+    let (doc, marca) = (Uuid::from_u128(7), MarcaId::desde(Uuid::from_u128(9)));
+    s.marcar_usado(empresa(), marca, doc).await.unwrap();
+    assert_eq!(*guardar.marcados.lock().unwrap(), vec![(empresa(), marca, doc)]);
 }

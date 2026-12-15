@@ -7,6 +7,9 @@ pub const MIN_CARACTERES_CONSULTA: usize = 3;
 pub const MAX_CARACTERES_CONSULTA: usize = 500;
 /// Tope de fragmentos por búsqueda: el agente no necesita más para citar, y cada uno entra en su contexto.
 pub const MAX_FRAGMENTOS: u16 = 20;
+/// Cuántos fragmentos de una misma fuente trae como máximo una búsqueda: así los resultados cubren varias fuentes (como WF-05
+/// de n8n, que toma 2 por fuente).
+pub const MAX_FRAGMENTOS_POR_FUENTE: u16 = 2;
 
 /// Por qué una consulta no sirve para buscar. No es un fallo: la búsqueda responde «sin resultados».
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

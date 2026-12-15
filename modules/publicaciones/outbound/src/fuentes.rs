@@ -1,6 +1,6 @@
 //! Adaptador de la biblioteca de fuentes: implementa [`BuscarFuentes`] con [`ia_api::BibliotecaIa`], la API pública de la
-//! biblioteca de IA (búsqueda de texto completo y fragmentos ya usados). Solo traduce: el documento es la fuente y su posición,
-//! el pasaje. La búsqueda ya excluye lo usado y respeta la marca; aquí se arma la consulta con el tema y el brief. Lo conecta
+//! biblioteca de IA (búsqueda de texto completo y fuentes ya usadas por cada marca). Solo traduce: el documento es la fuente
+//! y su posición, el pasaje. La búsqueda ya excluye lo que la marca usó y respeta la marca; aquí se arma la consulta con el tema y el brief. Lo conecta
 //! `apps/api` (T9); lo usa `producir` en la investigación del carrusel.
 
 use ia_api::BibliotecaIa;
@@ -58,17 +58,17 @@ impl<B: BibliotecaIa> BuscarFuentes for FuentesDeBiblioteca<B> {
             .collect())
     }
 
-    /// Marca el pasaje como usado en la biblioteca. Un id de fuente que no es un documento es un error interno (lo armó
-    /// este mismo adaptador en `buscar`).
+    /// Marca la fuente como usada por la marca en la biblioteca. Un id de fuente que no es un documento es un error
+    /// interno (lo armó este mismo adaptador en `buscar`).
     async fn marcar_usada(
         &self,
         empresa: EmpresaId,
+        marca: MarcaId,
         fuente_id: &str,
-        fragmento: i32,
     ) -> Result<(), ErrorAlmacen> {
         let documento = Uuid::parse_str(fuente_id).map_err(|_| {
             ErrorAlmacen::Interno("el id de la fuente no es un documento de la biblioteca".into())
         })?;
-        self.biblioteca.marcar_usado(empresa, documento, fragmento).await
+        self.biblioteca.marcar_usado(empresa, marca, documento).await
     }
 }

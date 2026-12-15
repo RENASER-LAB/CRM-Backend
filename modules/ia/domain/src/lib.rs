@@ -11,7 +11,8 @@ mod trabajo;
 mod valores;
 
 pub use biblioteca::{
-    Consulta, ErrorConsulta, LimiteBusqueda, MAX_CARACTERES_CONSULTA, MAX_FRAGMENTOS, MIN_CARACTERES_CONSULTA,
+    Consulta, ErrorConsulta, LimiteBusqueda, MAX_CARACTERES_CONSULTA, MAX_FRAGMENTOS,
+    MAX_FRAGMENTOS_POR_FUENTE, MIN_CARACTERES_CONSULTA,
 };
 pub use conexion::{Conexion, DatosConexion, Disponibilidad, ESPERA_SIN_CUPO_POR_DEFECTO, ErrorConexion};
 pub use ruta::{DatosRuta, ErrorRuta, MotivoSinRuta, Ruta, elegir_ruta};
