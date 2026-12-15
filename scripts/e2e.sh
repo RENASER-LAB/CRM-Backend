@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # E2E: levanta PostgreSQL 18 y Keycloak de prueba, arranca el servicio de verdad y le hace pedidos HTTP reales con
-# curl y tokens reales de Keycloak, como lo haría el frontend. Al final revisa el registro del servicio: un ERROR o un pánico hace fallar.
+# curl y tokens reales de Keycloak, como lo haría el frontend. Después lo escanea con OWASP ZAP (scripts/seguridad.sh) y al
+# final revisa el registro del servicio, ataques incluidos: un ERROR o un pánico hace fallar.
 # Nunca apunta a producción. Sale con 0 solo si todo pasa. Deja el registro en target/e2e/servicio.log.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -111,6 +112,22 @@ pedir_como "$SINV" GET "/v1/empresas/$LOG"; esperar "sin correo verificado no se
 curl -s -o /dev/null -d client_id=crm-pruebas -d "refresh_token=$ROSA_REFRESCO" "$OIDC/logout"
 sleep 16
 pedir_como "$ROSA" GET "/v1/empresas/$LOG"; esperar "sesión cerrada en Keycloak deja de servir en menos de 30 s" 401
+
+echo "Seguridad (ZAP)"
+# ZAP ataca de verdad (crea, cambia y suspende), así que tiene su propia empresa, su persona y su rol, y los demás
+# datos del E2E no se tocan. Va con un token nuevo: el de arriba tiene pocos minutos de vida.
+pedir POST /v1/empresas "{\"nombre\":\"Objetivo de ZAP\",\"slug\":\"e2e-zap-$RANDOM$RANDOM\"}"; esperar "empresa para ZAP" 201
+ZAP_EMPRESA=$(jq -r .id <<<"$CUERPO")
+pedir GET "/v1/empresas/$ZAP_EMPRESA/roles"; ZAP_ROL=$(jq -r '.[] | select(.nombre=="Marketing") | .id' <<<"$CUERPO")
+pedir POST "/v1/empresas/$ZAP_EMPRESA/usuarios" "{\"correo\":\"zap@renaser.pe\",\"nombre\":\"Persona de ZAP\",\"rol_id\":\"$ZAP_ROL\"}"
+esperar "persona para ZAP" 201
+ZAP_USUARIO=$(jq -r .usuario_id <<<"$CUERPO")
+sesion plataforma ADMIN
+if scripts/seguridad.sh "$API" "$ADMIN" "$ZAP_EMPRESA" "$ZAP_USUARIO" "$ZAP_ROL"; then
+  echo "  ✔ ZAP: nada de riesgo medio ni alto (reporte en target/seguridad/)"
+else
+  echo "  ✘ ZAP halló algo de riesgo medio o alto, o no pudo correr (ver arriba y target/seguridad/)"; FALLAS=$((FALLAS+1))
+fi
 
 echo "Apagado ordenado y registro"
 kill -TERM "$PID"; wait "$PID" 2>/dev/null || true; PID=""

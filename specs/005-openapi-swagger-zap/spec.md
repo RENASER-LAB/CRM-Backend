@@ -31,12 +31,16 @@ Decisiones suyas, ya tomadas:
    `include_str!`), con `content-type: application/json`.
 4. **Swagger UI** (`deploy/local/compose.yaml`, servicio `swagger-ui`) muestra el contrato en `127.0.0.1:18460`.
    El puerto es nuevo: otros proyectos usan 5433, 5434, 8080, 4200, 15450 y 18450.
-5. **ZAP.** `scripts/seguridad.sh <url-base> <token-admin>` corre ZAP en Docker contra el contrato, con la cabecera
+5. **ZAP.** `scripts/seguridad.sh <url-base> <token-admin> [<empresa-id> <usuario-id> <rol-id>]` corre ZAP en Docker contra el contrato, con la cabecera
    `Authorization: Bearer <token>` en todos los pedidos, y sale distinto de 0 si hay alertas de riesgo medio o alto.
    Deja los reportes (HTML y JSON) en `target/seguridad/` y muestra cuántas alertas hay por riesgo. No usa reglas de
-   «ignorar»: si encuentra algo real, se arregla o se reporta.
-6. **`scripts/e2e.sh`** llama a `scripts/seguridad.sh` con el servicio arriba y el token del usuario `plataforma`; así
-   el CI lo corre solo. Después de ZAP, el E2E sigue revisando que el registro del servicio no tenga `ERROR` ni pánicos.
+   «ignorar»: si encuentra algo real, se arregla o se reporta. Solo escanea `127.0.0.1` o `localhost`. Los ids son
+   opcionales: con ellos ZAP usa una empresa, una persona y un rol que existen en vez de los ejemplos del contrato (con
+   los de ejemplo casi todo sería 404 y el escaneo no probaría nada); el contrato lleva ejemplos de UUID válidos para
+   que ZAP no mande el nombre del parámetro como valor (400 en todo).
+6. **`scripts/e2e.sh`** llama a `scripts/seguridad.sh` con el servicio arriba, un token nuevo del usuario `plataforma` y
+   una empresa, una persona y un rol creados solo para ZAP; así el CI lo corre solo. Falla si el token deja de servir
+   durante el escaneo (los pedidos siguientes serían 401 y no probarían nada). Después de ZAP, el E2E sigue revisando que el registro del servicio no tenga `ERROR` ni pánicos.
 
 ## Fuera de alcance
 - Probar la API con «Try it out» desde Swagger UI: pedir desde otro origen necesita CORS y el servicio no lo tiene
@@ -70,4 +74,8 @@ Decisiones suyas, ya tomadas:
 - El contrato sale con `servers: http://127.0.0.1:3700` (el puerto por defecto de `CRM_DIRECCION`); ZAP lo reemplaza con
   `-O <url-base>`.
 - El token se pasa a ZAP por línea de comandos (`-z`): es un token de la cuenta de prueba, de 5 minutos, del Keycloak
-  desechable del E2E.
+  desechable del E2E. El escaneo dura cerca de un minuto; `seguridad.sh` comprueba que el token siga sirviendo al final.
+- ZAP corre con `-silent` (no busca ni instala complementos al arrancar): así el escaneo depende solo de la imagen
+  fijada 2.17.1 y no de lo que publiquen ese día. Y con `--network host` para ver el `127.0.0.1` de la máquina.
+- El criterio «medio o alto falla» lo aplica `seguridad.sh` leyendo el JSON de ZAP (`riskcode` 2 o 3), no un archivo de
+  reglas de ZAP: así no hay una lista de reglas puestas en «ignorar» ni en «avisar».
