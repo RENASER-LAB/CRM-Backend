@@ -18,6 +18,10 @@ llama directo a la API.
 5. **[008-R5]** El realm tiene el cliente público `crm-frontend`: solo flujo de código con PKCE S256 obligatorio,
    redirect `http://localhost:3000/auth/callback`, sin password grant y con el mapper de audiencia a `crm-backend`.
 
+6. **[008-R6]** `GET /v1/yo` dice quién entró (`usuario_id`, `null` si la cuenta no es persona del CRM), si es
+   admin-plataforma y sus membresías (`empresa_id`, `rol`, `activa`), para que el frontend mande a cada persona a su
+   espacio. Sale del actor de la sesión, sin consultar la base; sin sesión, 401. Lo pidió el frontend.
+
 ## Terminado
 `scripts/verificar.sh` en 0 (`platform/tests/cors.rs` y la configuración) y `scripts/e2e.sh` en 0 (preflight real del
 frontend y de un origen ajeno). 008-R5 probado contra Keycloak 26.8.2 real: con PKCE responde 200, sin PKCE lo
