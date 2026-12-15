@@ -68,6 +68,8 @@ aceptar que le escriban. Reemplaza los contactos de prueba del frontend (`../crm
 - **[015-R13]** Cada ruta nueva tiene su tope de viajes a PostgreSQL en `apps/api/tests/sentencias.rs`.
 - **[015-R14]** Las entradas hostiles (texto con comillas, `%`, `_`, caracteres de control, ceros a la izquierda, unicode, valores
   larguísimos) se rechazan o se tratan como texto; nunca llegan al SQL sin parametrizar.
+- **[015-R15]** La auditoría de un consentimiento anota la finalidad, el canal y si acepta; nunca la `fuente`, que es texto libre
+  y podría traer datos personales.
 
 ## Escenarios de aceptación
 1. **[015-A1]** Dado un Administrador, cuando crea un contacto con teléfono `+51987654321`, nombre y correo, entonces

@@ -1756,7 +1756,12 @@ async fn cada_cambio_deja_su_fila_con_quien_lo_hizo_y_un_cambio_que_falla_no_dej
         cambios[1],
         json!({"antes": {"nombre": "con_valor"}, "despues": {"nombre": "otro_valor"}})
     );
-    assert_eq!(cambios[2]["despues"]["finalidad"], "promociones");
+    // El consentimiento anota finalidad, canal y si acepta; la `fuente` (texto libre) nunca va a la auditoría (015-R20).
+    assert_eq!(
+        cambios[2],
+        json!({"antes": null, "despues": {"finalidad": "promociones", "canal": "whatsapp", "otorgado": true}})
+    );
+    assert!(!todo.contains("formulario"), "la fuente no debe estar en la auditoría: {todo}");
     // El Administrador la ve junta con las de los demás módulos.
     let (s, p, _) = pedir_como(
         &app,

@@ -107,7 +107,8 @@ pub(crate) fn al_editar(
     ))
 }
 
-/// Registrar un consentimiento: antes no había nada de esa fila; después, finalidad, canal, si acepta y la fuente.
+/// Registrar un consentimiento: antes no había nada de esa fila; después, finalidad, canal y si acepta. La `fuente` es texto
+/// libre de quien registra y podría traer datos personales: no se audita (015-R20); queda en `contactos.consentimientos`.
 pub(crate) fn al_registrar_consentimiento(
     autor: &Autor,
     empresa: EmpresaId,
@@ -118,7 +119,6 @@ pub(crate) fn al_registrar_consentimiento(
         "finalidad": consentimiento.finalidad.como_texto(),
         "canal": consentimiento.canal.como_texto(),
         "otorgado": consentimiento.otorgado,
-        "fuente": consentimiento.fuente,
     });
     let cambios = Cambios::nuevo(Value::Null, despues).map_err(interno)?;
     Ok(
