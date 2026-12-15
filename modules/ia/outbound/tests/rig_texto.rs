@@ -37,6 +37,16 @@ impl ConectarModelo for Fijo {
     }
 }
 
+/// Conexión doble lenta: tarda en entregar el modelo, como un refresco de token que no termina.
+struct Lenta(DynModel<Completion>);
+
+impl ConectarModelo for Lenta {
+    async fn conectar(&self, _destino: &Destino) -> Result<DynModel<Completion>, ErrorProveedor> {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        Ok(self.0.clone())
+    }
+}
+
 /// Un destino cualquiera: el doble lo ignora.
 fn destino() -> Destino {
     Destino {
@@ -502,4 +512,13 @@ async fn el_token_no_aparece_en_ningun_error() -> Resultado {
     }
     let _ = std::fs::remove_dir_all(&raiz);
     Ok(())
+}
+
+#[tokio::test]
+async fn una_conexion_lenta_tambien_corta_por_tiempo() {
+    let modelo = MockCompletionModel::from_turns(vec![MockTurn::text("tarde")]);
+    let proveedor = RigTexto::nuevo(Lenta(modelo.clone().erase()), Duration::from_millis(200));
+    let r = proveedor.texto(&destino(), &pedido(None, false)).await;
+    assert_eq!(r, Err(ErrorProveedor::Tiempo));
+    assert_eq!(modelo.request_count(), 0, "no debía llegar al modelo");
 }

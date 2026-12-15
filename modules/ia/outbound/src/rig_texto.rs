@@ -166,21 +166,23 @@ impl<C: ConectarModelo> RigTexto<C> {
 }
 
 impl<C: ConectarModelo> ProveedorTexto for RigTexto<C> {
-    /// Conecta el modelo del `destino`, arma el pedido con [`armar_pedido`], llama con `DynModel::call`
-    /// (`driver/dyn_model.rs:152`) bajo el tiempo máximo y lee la respuesta con [`leer_respuesta`]. Un fallo de Rig se
-    /// clasifica con [`desde_rig`]; solo se registra su clase, nunca su texto.
+    /// Arma el pedido con [`armar_pedido`], conecta el modelo del `destino` (puede refrescar el token por red) y llama con
+    /// `DynModel::call` (`driver/dyn_model.rs:152`), las dos cosas **bajo el mismo tiempo máximo total**: el cliente
+    /// compartido de Rig no trae tiempo propio (`rig-reqwest-0.47.2/src/lib.rs:132-137`). Lee la respuesta con
+    /// [`leer_respuesta`]. Un fallo de Rig se clasifica con [`desde_rig`]; solo se registra su clase, nunca su texto.
     async fn texto(&self, destino: &Destino, pedido: &PedidoTexto) -> Result<RespuestaTexto, ErrorProveedor> {
         let (peticion, esquema) = armar_pedido(pedido)?;
-        let modelo = self.conexion.conectar(destino).await?;
-        let respuesta = match tokio::time::timeout(self.tiempo_maximo, modelo.call(peticion)).await {
-            Err(_) => return Err(ErrorProveedor::Tiempo),
-            Ok(Err(error)) => {
+        let conectar_y_llamar = async {
+            let modelo = self.conexion.conectar(destino).await?;
+            modelo.call(peticion).await.map_err(|error| {
                 let motivo = desde_rig(&error, (self.ahora)());
                 tracing::warn!(?motivo, estado = ?error.provider_response_status(), "la llamada de texto falló");
-                return Err(motivo);
-            }
-            Ok(Ok(respuesta)) => respuesta,
+                motivo
+            })
         };
+        let respuesta = tokio::time::timeout(self.tiempo_maximo, conectar_y_llamar)
+            .await
+            .map_err(|_| ErrorProveedor::Tiempo)??;
         if respuesta.error.is_some() {
             tracing::warn!("el modelo reportó un fallo en su respuesta");
             return Err(ErrorProveedor::Proveedor);
