@@ -8,9 +8,12 @@ modelo) y el verificador independiente.
 - [x] A2 Migración de `usuarios`: `permisos` (catálogo), `rol_permisos`, `roles.version`, permisos iniciales de las
       empresas existentes y `membresias_de` que devuelve los permisos en un viaje.
 - [x] A3 `AsegurarRolesBase` crea también los permisos iniciales.
-- [ ] A4 Casos de uso de empresas y usuarios con `Actor::puede`; `ROL_ADMINISTRADOR` solo protege su rol.
-- [ ] A5 Rutas `GET /v1/permisos`, `GET` y `PUT …/roles/{r}/permisos` (CQRS), topes en `sentencias.rs`.
-- [ ] A6 Pruebas de integración y E2E; escenarios 013-R1 a R4 nombrados.
+- [x] A4 Casos de uso de empresas y usuarios con `Actor::puede`; `ROL_ADMINISTRADOR` solo protege su rol.
+- [x] A5 Rutas `GET /v1/permisos`, `GET` y `PUT …/roles/{r}/permisos` (CQRS), topes en `sentencias.rs`.
+- [x] A6 Pruebas de integración y E2E; escenarios 013-R1 a R4 nombrados.
+
+Pendiente de la pieza A: las rutas nuevas (`GET /v1/permisos` y `GET`/`PUT /v1/empresas/{e}/roles/{r}/permisos`) todavía no
+están en `docs/api/openapi.json`, que no existe en esta rama; se suman cuando entre el PR #9 (contrato OpenAPI y ZAP).
 
 ## Pieza B · Invitaciones · Pieza C · Auditoría · Pieza D · Marcas por persona
 Se detallan al empezar cada una.

@@ -107,6 +107,24 @@ pedir_como "$ROSA" GET "/v1/empresas/$AJENA"; esperar "una empresa ajena es 404"
 pedir_como "$JUAN" GET "/v1/empresas/$LOG/usuarios"; esperar "Gerencia ve a las personas" 200 '.datos | length' 4
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
 esperar "Gerencia no agrega personas (403)" 403 .error.codigo sin_permiso
+echo "Permisos por rol"
+pedir_como "$ROSA" GET /v1/permisos; esperar "el catálogo de permisos (10) lo lee quien tiene sesión" 200 'length' 10
+pedir_como "" GET /v1/permisos; esperar "el catálogo sin token es 401" 401 .error.codigo no_autenticado
+pedir_como "$JUAN" GET "/v1/empresas/$LOG/roles/$GER/permisos"; esperar "Gerencia lee los permisos de su rol (versión 1)" 200 .version 1
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$ADM/permisos" '{"version":1,"permisos":[]}'
+esperar "los permisos del Administrador no se cambian (422 rol_protegido)" 422 .error.codigo rol_protegido
+pedir_como "$JUAN" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:manejar"]}'
+esperar "Gerencia no cambia permisos de roles (403)" 403 .error.codigo sin_permiso
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:ver","personas:manejar","roles:ver","marcas:ver"]}'
+esperar "el Administrador le da personas:manejar a Gerencia (versión 2)" 200 .version 2
+pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
+esperar "Juan ya puede agregar personas" 201
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":2,"permisos":["personas:ver","roles:ver","marcas:ver"]}'
+esperar "el Administrador se lo quita (versión 3)" 200 .version 3
+pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"iris@renaser.pe\",\"nombre\":\"Iris Soto\",\"rol_id\":\"$GER\"}"
+esperar "y Juan vuelve al 403 en el siguiente pedido" 403 .error.codigo sin_permiso
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":2,"permisos":[]}'
+esperar "una versión vieja es conflicto (409)" 409 .error.codigo conflicto_version
 pedir_como "$SINV" GET "/v1/empresas/$LOG"; esperar "sin correo verificado no se enlaza (404)" 404
 curl -s -o /dev/null -d client_id=crm-pruebas -d "refresh_token=$ROSA_REFRESCO" "$OIDC/logout"
 sleep 16

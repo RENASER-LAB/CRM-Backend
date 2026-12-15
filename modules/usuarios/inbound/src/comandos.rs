@@ -1,13 +1,13 @@
 //! Handlers de los comandos de usuarios (`POST` y `PATCH`): cada uno llama a un caso de uso de [`ComandosUsuarios`].
 
-use crate::dto::{AgregarDto, CambiarRolDto, MiembroDto};
+use crate::dto::{AgregarDto, CambiarPermisosDto, CambiarRolDto, MiembroDto, PermisosRolDto};
 use crate::error::a_http;
 use crate::ids;
 use axum::Json;
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
-use kernel::EmpresaId;
+use kernel::{EmpresaId, RolId};
 use plataforma::http::{ActorActual, ErrorHttp, JsonValido, RutaValida};
 use std::sync::Arc;
 use usuarios_application::ComandosUsuarios;
@@ -47,6 +47,21 @@ pub(crate) async fn cambiar_rol<C: ComandosUsuarios>(
             .map_err(a_http)?
             .into(),
     ))
+}
+
+/// `PUT …/roles/{rol_id}/permisos`: deja al rol con esos permisos con [`ComandosUsuarios::cambiar_permisos`]; exige
+/// `version`. El rol Administrador responde 422 `rol_protegido`.
+pub(crate) async fn cambiar_permisos<C: ComandosUsuarios>(
+    State(comandos): State<Arc<C>>,
+    ActorActual(actor): ActorActual,
+    RutaValida((empresa, rol)): RutaValida<(Uuid, Uuid)>,
+    JsonValido(d): JsonValido<CambiarPermisosDto>,
+) -> Result<Json<PermisosRolDto>, ErrorHttp> {
+    let r = comandos
+        .cambiar_permisos(&actor, EmpresaId::desde(empresa), RolId::desde(rol), d.into())
+        .await
+        .map_err(a_http)?;
+    Ok(Json(r.into()))
 }
 
 /// `POST …/suspender`: con [`ComandosUsuarios::suspender`]; repetirlo no cambia nada.

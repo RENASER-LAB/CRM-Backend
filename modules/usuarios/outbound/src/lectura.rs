@@ -4,11 +4,11 @@
 //! `architecture-tests`); lo que cambia datos está en `escritura.rs`.
 
 use crate::filas::{FilaMiembro, leer_fila};
-use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, Permiso, RolId, UsuarioId};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, Permiso, RolId, UsuarioId, Version};
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgConnection, PgPool};
-use usuarios_application::ports::outbound::{LeerMiembros, LeerRoles, PersonasGlobales};
-use usuarios_application::{MiembroVista, RolVista};
+use usuarios_application::ports::outbound::{LeerMiembros, LeerPermisosRol, LeerRoles, PersonasGlobales};
+use usuarios_application::{MiembroVista, PermisosRolVista, RolVista};
 use usuarios_domain::EstadoMembresia;
 use uuid::Uuid;
 
@@ -61,6 +61,69 @@ impl LeerRoles for LecturaUsuariosPg {
         let roles = leer_roles(&mut tx, empresa).await?;
         tx.commit().await.map_err(error_almacen)?;
         Ok(roles)
+    }
+}
+
+/// Los códigos de la base como permisos, sin repetir y en el orden del catálogo. Un código que este binario no conoce
+/// (la base ya tiene el permiso de una fase más nueva) se deja fuera y se anota: negar lo desconocido es lo seguro.
+fn permisos_de(codigos: &[String]) -> Vec<Permiso> {
+    let mut permisos: Vec<Permiso> = codigos
+        .iter()
+        .filter_map(|c| {
+            let p = Permiso::desde_codigo(c);
+            if p.is_none() {
+                tracing::warn!(codigo = %c, "permiso desconocido en la base; se ignora");
+            }
+            p
+        })
+        .collect();
+    permisos.sort_unstable();
+    permisos.dedup();
+    permisos
+}
+
+#[derive(FromRow)]
+struct FilaPermisosRol {
+    id: Uuid,
+    nombre: String,
+    es_sistema: bool,
+    version: i32,
+    permisos: Vec<String>,
+}
+
+impl LeerPermisosRol for LecturaUsuariosPg {
+    /// Una sola sentencia, en una transacción fijada a la empresa: el rol y sus códigos de permiso juntos. Si el rol no
+    /// es de la empresa, la seguridad por fila no lo deja ver y devuelve `None`.
+    async fn permisos_de_rol(
+        &self,
+        empresa: EmpresaId,
+        rol: RolId,
+    ) -> Result<Option<PermisosRolVista>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let fila: Option<FilaPermisosRol> = sqlx::query_as(
+            "SELECT r.id, r.nombre, r.es_sistema, r.version,
+                    ARRAY(SELECT rp.permiso_codigo FROM usuarios.rol_permisos rp
+                          WHERE rp.empresa_id = r.empresa_id AND rp.rol_id = r.id) AS permisos
+             FROM usuarios.roles r
+             WHERE r.empresa_id = $1 AND r.id = $2",
+        )
+        .bind(empresa.valor())
+        .bind(rol.valor())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(fila.map(|f| {
+            PermisosRolVista::nueva(
+                RolVista {
+                    id: RolId::desde(f.id),
+                    nombre: f.nombre,
+                    es_sistema: f.es_sistema,
+                },
+                Version(f.version),
+                permisos_de(&f.permisos),
+            )
+        }))
     }
 }
 
@@ -117,21 +180,10 @@ impl From<FilaMembresia> for Membresia {
     /// Arma la membresía con los permisos de su rol. Un código que este binario no conoce (la base ya tiene el permiso de
     /// una fase más nueva) se deja fuera y se anota: negar lo desconocido es lo seguro, y no tumba el inicio de sesión.
     fn from(f: FilaMembresia) -> Self {
-        let permisos = f
-            .permisos
-            .iter()
-            .filter_map(|c| {
-                let p = Permiso::desde_codigo(c);
-                if p.is_none() {
-                    tracing::warn!(codigo = %c, "permiso desconocido en la base; se ignora");
-                }
-                p
-            })
-            .collect();
         Self {
             empresa: EmpresaId::desde(f.empresa_id),
             rol: f.rol,
-            permisos,
+            permisos: permisos_de(&f.permisos),
             activa: f.activa,
         }
     }

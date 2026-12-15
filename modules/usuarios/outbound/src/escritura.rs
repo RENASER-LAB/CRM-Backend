@@ -3,11 +3,16 @@
 //! escribir esa empresa. Implementa [`GuardarMiembro`] y [`GuardarRolesBase`]; lo que solo lee está en `lectura.rs`.
 
 use crate::filas::{FilaMiembro, leer_fila};
-use kernel::{EmpresaId, ErrorAlmacen, RolId, UsuarioId, Version};
+use kernel::{EmpresaId, ErrorAlmacen, Permiso, RolId, UsuarioId, Version};
 use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
 use sqlx::PgPool;
-use usuarios_application::ports::outbound::{ErrorGuardar, GuardarMiembro, GuardarRolesBase};
-use usuarios_domain::{EstadoMembresia, Miembro, NuevoMiembro, ROLES_BASE, permisos_iniciales};
+use usuarios_application::ports::outbound::{
+    ErrorGuardar, GuardarMiembro, GuardarPermisosRol, GuardarRolesBase,
+};
+use usuarios_domain::{
+    EstadoMembresia, Miembro, NuevoMiembro, ROL_PROTEGIDO, ROLES_BASE, Rol, RolConPermisos, es_rol_protegido,
+    permisos_iniciales,
+};
 use uuid::Uuid;
 
 /// Escribe una membresía (`INSERT` o `UPDATE` sin `RETURNING`) y devuelve cómo quedó, en una sola sentencia: la
@@ -152,6 +157,73 @@ impl GuardarMiembro for EscrituraUsuariosPg {
             .map(FilaMiembro::a_miembro)
             .transpose()?
             .ok_or(ErrorGuardar::NoExiste)
+    }
+}
+
+impl GuardarPermisosRol for EscrituraUsuariosPg {
+    /// Una sola sentencia en una transacción fijada a la empresa: un `UPDATE` de la versión del rol, solo si coincide y si
+    /// no es el rol protegido, y, con lo que ese `UPDATE` devuelve, borra los permisos que ya no van y agrega los nuevos
+    /// (`ON CONFLICT DO NOTHING` deja los que ya estaban). El `UPDATE` bloquea la fila del rol: dos cambios a la vez se
+    /// ordenan y el segundo ve la versión vieja. Si no toca ninguna fila, una segunda lectura dice por qué: no existe, es
+    /// el protegido o la versión cambió.
+    async fn reemplazar_permisos(
+        &self,
+        empresa: EmpresaId,
+        rol: RolId,
+        permisos: &[Permiso],
+        version: Version,
+    ) -> Result<RolConPermisos, ErrorGuardar> {
+        let codigos: Vec<&str> = permisos.iter().map(|p| p.codigo()).collect();
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let cambiado: Option<(String, bool, i32)> = sqlx::query_as(
+            "WITH rol AS (
+                 UPDATE usuarios.roles SET version = version + 1
+                 WHERE empresa_id = $1 AND id = $2 AND version = $3 AND nombre <> $4
+                 RETURNING id, nombre, es_sistema, version),
+             quitados AS (
+                 DELETE FROM usuarios.rol_permisos rp USING rol
+                 WHERE rp.empresa_id = $1 AND rp.rol_id = rol.id AND rp.permiso_codigo <> ALL($5::text[])),
+             puestos AS (
+                 INSERT INTO usuarios.rol_permisos (empresa_id, rol_id, permiso_codigo)
+                 SELECT $1, rol.id, codigo FROM rol, unnest($5::text[]) AS codigo
+                 ON CONFLICT DO NOTHING)
+             SELECT nombre, es_sistema, version FROM rol",
+        )
+        .bind(empresa.valor())
+        .bind(rol.valor())
+        .bind(version.0)
+        .bind(ROL_PROTEGIDO)
+        .bind(codigos)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        let resultado = match cambiado {
+            Some((nombre, es_sistema, nueva)) => Ok(RolConPermisos {
+                rol: Rol {
+                    id: rol,
+                    nombre,
+                    es_sistema,
+                },
+                version: Version(nueva),
+                permisos: permisos.to_vec(),
+            }),
+            None => {
+                let nombre: Option<String> =
+                    sqlx::query_scalar("SELECT nombre FROM usuarios.roles WHERE empresa_id = $1 AND id = $2")
+                        .bind(empresa.valor())
+                        .bind(rol.valor())
+                        .fetch_optional(&mut *tx)
+                        .await
+                        .map_err(error_almacen)?;
+                Err(match nombre {
+                    None => ErrorGuardar::RolNoEncontrado,
+                    Some(n) if es_rol_protegido(&n) => ErrorGuardar::RolProtegido,
+                    Some(_) => ErrorGuardar::ConflictoVersion,
+                })
+            }
+        };
+        tx.commit().await.map_err(error_almacen)?;
+        resultado
     }
 }
 

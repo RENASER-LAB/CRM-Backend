@@ -368,3 +368,329 @@ async fn un_rol_base_que_falta_se_recrea_con_sus_permisos_y_no_se_toca_a_los_dem
     esperado.get_mut("Gerencia").unwrap().retain(|c| c != "roles:ver");
     assert_eq!(permisos_por_rol(&pool, &a).await, esperado);
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Rutas de permisos (A5) y reglas de acceso por permiso (A4), con la aplicación completa y tokens de Keycloak de mentira.
+
+use axum::http::{Method, StatusCode};
+use comun::pedir_como;
+use serde_json::{Value, json};
+
+/// Una empresa con Rosa (Administrador) y Juan (Gerencia). Devuelve el id de la empresa y los tokens de los dos.
+async fn empresa_con_rosa_y_juan(app: &Router) -> (String, String, String) {
+    let a = crear_empresa(app).await["id"].as_str().unwrap().to_owned();
+    let (rosa, juan) = (correo("rosa"), correo("juan"));
+    agregar(app, &a, &rosa, "Administrador").await;
+    agregar(app, &a, &juan, "Gerencia").await;
+    (a, format!("persona:{rosa}"), format!("persona:{juan}"))
+}
+
+fn ruta_permisos(empresa: &str, rol_id: &str) -> String {
+    format!("/v1/empresas/{empresa}/roles/{rol_id}/permisos")
+}
+
+/// El cuerpo de `PUT …/permisos`.
+fn cambio(version: i64, permisos: &[&str]) -> Option<Value> {
+    Some(json!({"version": version, "permisos": permisos}))
+}
+
+/// Juan intenta agregar a una persona nueva: el estado de la respuesta dice si puede manejar personas.
+async fn juan_agrega(app: &Router, t: &str, empresa: &str, rol_id: &str) -> StatusCode {
+    let alta = json!({"correo": correo("nueva"), "nombre": "Nueva Persona", "rol_id": rol_id});
+    let (s, _, _) = pedir_como(
+        app,
+        Some(t),
+        Method::POST,
+        &format!("/v1/empresas/{empresa}/usuarios"),
+        Some(alta),
+    )
+    .await;
+    s
+}
+
+#[tokio::test]
+async fn el_catalogo_lo_lee_cualquier_sesion_y_sin_sesion_es_401() {
+    // Aceptación: 013-R1
+    let Some((app, _)) = app().await else { return };
+    let (_, rosa, _) = empresa_con_rosa_y_juan(&app).await;
+    let esperados: Vec<&str> = Permiso::TODOS.iter().map(|p| p.codigo()).collect();
+    for token in [Some(comun::ADMIN), Some(rosa.as_str())] {
+        let (s, cuerpo, _) = pedir_como(&app, token, Method::GET, "/v1/permisos", None).await;
+        assert_eq!(s, StatusCode::OK);
+        let codigos: Vec<&str> = cuerpo
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["codigo"].as_str().unwrap())
+            .collect();
+        assert_eq!(codigos, esperados);
+        assert!(
+            cuerpo
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|p| !p["descripcion"].as_str().unwrap().is_empty())
+        );
+    }
+    let (s, e, _) = pedir_como(&app, None, Method::GET, "/v1/permisos", None).await;
+    assert_eq!(
+        (s, e["error"]["codigo"].as_str()),
+        (StatusCode::UNAUTHORIZED, Some("no_autenticado"))
+    );
+    let (s, _, _) = pedir_como(&app, Some("token-falso"), Method::GET, "/v1/permisos", None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn el_administrador_le_da_y_le_quita_personas_manejar_a_gerencia_y_juan_lo_nota_al_instante() {
+    // Aceptación: 013-R3
+    // Aceptación: 013-R4
+    let Some((app, _)) = app().await else { return };
+    let (a, rosa, juan) = empresa_con_rosa_y_juan(&app).await;
+    let gerencia = rol(&app, &a, "Gerencia").await;
+    let marketing = rol(&app, &a, "Marketing").await;
+    let ruta = ruta_permisos(&a, &gerencia);
+
+    // Gerencia nace solo viendo: Juan no puede agregar personas (403).
+    assert_eq!(
+        juan_agrega(&app, &juan, &a, &marketing).await,
+        StatusCode::FORBIDDEN
+    );
+    let (s, leido, _) = pedir_como(&app, Some(&rosa), Method::GET, &ruta, None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(leido["version"], 1);
+    assert_eq!(leido["editable"], true);
+    assert_eq!(leido["rol"]["nombre"], "Gerencia");
+
+    // Rosa le da personas:manejar (y conserva los de ver, más uno repetido y desordenado): vale en el siguiente pedido.
+    let nuevo = [
+        "personas:manejar",
+        "roles:ver",
+        "personas:ver",
+        "marcas:ver",
+        "personas:manejar",
+    ];
+    let (s, r, _) = pedir_como(&app, Some(&rosa), Method::PUT, &ruta, cambio(1, &nuevo)).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["version"], 2);
+    assert_eq!(
+        r["permisos"],
+        json!(["personas:ver", "personas:manejar", "roles:ver", "marcas:ver"])
+    );
+    assert_eq!(
+        juan_agrega(&app, &juan, &a, &marketing).await,
+        StatusCode::CREATED
+    );
+
+    // Se lo quita: Juan vuelve al 403 en el siguiente pedido, sin reiniciar nada ni esperar.
+    let (s, r, _) = pedir_como(
+        &app,
+        Some(&rosa),
+        Method::PUT,
+        &ruta,
+        cambio(2, &["personas:ver", "roles:ver", "marcas:ver"]),
+    )
+    .await;
+    assert_eq!((s, &r["version"]), (StatusCode::OK, &json!(3)));
+    assert_eq!(
+        juan_agrega(&app, &juan, &a, &marketing).await,
+        StatusCode::FORBIDDEN
+    );
+    // Lo demás de Juan sigue igual: ve las personas.
+    let (s, _, _) = pedir_como(
+        &app,
+        Some(&juan),
+        Method::GET,
+        &format!("/v1/empresas/{a}/usuarios"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn quitar_personas_ver_o_roles_ver_corta_esa_lectura_pero_no_el_resto() {
+    // Aceptación: 013-R4
+    let Some((app, _)) = app().await else { return };
+    let (a, rosa, juan) = empresa_con_rosa_y_juan(&app).await;
+    let gerencia = rol(&app, &a, "Gerencia").await;
+    // Gerencia queda sin permisos.
+    let (s, _, _) = pedir_como(
+        &app,
+        Some(&rosa),
+        Method::PUT,
+        &ruta_permisos(&a, &gerencia),
+        cambio(1, &[]),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    for ruta in [
+        format!("/v1/empresas/{a}/usuarios"),
+        format!("/v1/empresas/{a}/roles"),
+        ruta_permisos(&a, &gerencia),
+    ] {
+        let (s, e, _) = pedir_como(&app, Some(&juan), Method::GET, &ruta, None).await;
+        assert_eq!(
+            (s, e["error"]["codigo"].as_str()),
+            (StatusCode::FORBIDDEN, Some("sin_permiso")),
+            "{ruta}"
+        );
+    }
+    // Sigue siendo miembro activo: su empresa la ve (403 solo en lo que pide un permiso), y el catálogo también.
+    let (s, _, _) = pedir_como(&app, Some(&juan), Method::GET, &format!("/v1/empresas/{a}"), None).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _, _) = pedir_como(&app, Some(&juan), Method::GET, "/v1/permisos", None).await;
+    assert_eq!(s, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn los_permisos_del_administrador_no_se_cambian_ni_por_el_ni_por_admin_plataforma() {
+    // Aceptación: 013-R3
+    let Some((app, pool)) = app().await else { return };
+    let (a, rosa, _) = empresa_con_rosa_y_juan(&app).await;
+    let administrador = rol(&app, &a, "Administrador").await;
+    let ruta = ruta_permisos(&a, &administrador);
+    for token in [rosa.as_str(), comun::ADMIN] {
+        let (s, e, _) = pedir_como(&app, Some(token), Method::PUT, &ruta, cambio(1, &[])).await;
+        assert_eq!(
+            (s, e["error"]["codigo"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("rol_protegido"))
+        );
+    }
+    let (s, leido, _) = pedir_como(&app, Some(&rosa), Method::GET, &ruta, None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        (leido["editable"].clone(), leido["version"].clone()),
+        (json!(false), json!(1))
+    );
+    assert_eq!(leido["permisos"].as_array().unwrap().len(), Permiso::TODOS.len());
+    // Y en la base no se tocó nada: el Administrador sigue con todos y en la versión 1.
+    assert_eq!(
+        permisos_por_rol(&pool, &a).await["Administrador"].len(),
+        Permiso::TODOS.len()
+    );
+}
+
+#[tokio::test]
+async fn cambiar_permisos_dice_por_que_no_se_pudo() {
+    // Aceptación: 013-R3
+    let Some((app, _)) = app().await else { return };
+    let (a, rosa, juan) = empresa_con_rosa_y_juan(&app).await;
+    let otra = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let gerencia = rol(&app, &a, "Gerencia").await;
+    let ruta = ruta_permisos(&a, &gerencia);
+    let codigo = |v: &Value| v["error"]["codigo"].as_str().map(str::to_owned);
+
+    // Gerencia no maneja roles: 403 (aunque el cuerpo traiga un código inventado).
+    let (s, e, _) = pedir_como(&app, Some(&juan), Method::PUT, &ruta, cambio(1, &["inventado:x"])).await;
+    assert_eq!(
+        (s, codigo(&e)),
+        (StatusCode::FORBIDDEN, Some("sin_permiso".into()))
+    );
+    // Un código fuera del catálogo: 422 en el campo permisos.
+    let (s, e, _) = pedir_como(&app, Some(&rosa), Method::PUT, &ruta, cambio(1, &["inventado:x"])).await;
+    assert_eq!(
+        (s, codigo(&e), e["error"]["campo"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("dato_invalido".into()),
+            Some("permisos")
+        )
+    );
+    // Un campo que no existe, o sin versión: pedido mal formado y no se toca nada.
+    let (s, _, _) = pedir_como(
+        &app,
+        Some(&rosa),
+        Method::PUT,
+        &ruta,
+        Some(json!({"version": 1, "permisos": [], "rol": "x"})),
+    )
+    .await;
+    assert!(
+        s.is_client_error() && s != StatusCode::FORBIDDEN && s != StatusCode::NOT_FOUND,
+        "{s}"
+    );
+    let (s, _, _) = pedir_como(
+        &app,
+        Some(&rosa),
+        Method::PUT,
+        &ruta,
+        Some(json!({"permisos": []})),
+    )
+    .await;
+    assert!(
+        s.is_client_error() && s != StatusCode::FORBIDDEN && s != StatusCode::NOT_FOUND,
+        "{s}"
+    );
+    // Versión vieja: 409 conflicto_version.
+    let (s, _, _) = pedir_como(&app, Some(&rosa), Method::PUT, &ruta, cambio(1, &["roles:ver"])).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, e, _) = pedir_como(&app, Some(&rosa), Method::PUT, &ruta, cambio(1, &["roles:ver"])).await;
+    assert_eq!(
+        (s, codigo(&e)),
+        (StatusCode::CONFLICT, Some("conflicto_version".into()))
+    );
+    // Un rol que no existe, o de otra empresa: 404.
+    let (s, _, _) = pedir_como(
+        &app,
+        Some(&rosa),
+        Method::PUT,
+        &ruta_permisos(&a, &Uuid::new_v4().to_string()),
+        cambio(1, &[]),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let rol_ajeno = rol(&app, &otra, "Gerencia").await;
+    let (s, _, _) = pedir_como(
+        &app,
+        Some(&rosa),
+        Method::PUT,
+        &ruta_permisos(&a, &rol_ajeno),
+        cambio(1, &[]),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // Y Rosa no puede tocar los roles de la otra empresa: 404, y el rol de esa empresa no cambió.
+    let (s, _, _) = pedir_como(
+        &app,
+        Some(&rosa),
+        Method::PUT,
+        &ruta_permisos(&otra, &rol_ajeno),
+        cambio(1, &[]),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (_, ajeno, _) = pedir_como(
+        &app,
+        Some(comun::ADMIN),
+        Method::GET,
+        &ruta_permisos(&otra, &rol_ajeno),
+        None,
+    )
+    .await;
+    assert_eq!(ajeno["version"], 1);
+}
+
+#[tokio::test]
+async fn dos_cambios_a_la_vez_con_la_misma_version_uno_gana_y_el_otro_es_conflicto() {
+    let Some((app, _)) = app().await else { return };
+    let (a, rosa, _) = empresa_con_rosa_y_juan(&app).await;
+    let gerencia = rol(&app, &a, "Gerencia").await;
+    let ruta = ruta_permisos(&a, &gerencia);
+    let pedidos = ["marcas:ver", "personas:manejar"].map(|permiso| {
+        let (app, rosa, ruta) = (app.clone(), rosa.clone(), ruta.clone());
+        tokio::spawn(
+            async move { pedir_como(&app, Some(&rosa), Method::PUT, &ruta, cambio(1, &[permiso])).await },
+        )
+    });
+    let mut estados = Vec::new();
+    for p in pedidos {
+        estados.push(p.await.unwrap().0);
+    }
+    estados.sort();
+    assert_eq!(estados, vec![StatusCode::OK, StatusCode::CONFLICT]);
+    // Quedó la versión 2, con los permisos de uno solo de los dos (no una mezcla).
+    let (_, leido, _) = pedir_como(&app, Some(&rosa), Method::GET, &ruta, None).await;
+    assert_eq!(leido["version"], 2);
+    assert_eq!(leido["permisos"].as_array().unwrap().len(), 1);
+}

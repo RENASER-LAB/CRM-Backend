@@ -1,8 +1,27 @@
-//! Los permisos con que nace cada rol base (spec 013, 013-R2). Es la única fuente en el código: el almacén la usa al crear
-//! los roles de una empresa, y la migración 0005 de usuarios repite la misma tabla para las empresas que ya existían.
+//! Los permisos de los roles (spec 013): con cuáles nace cada rol base (013-R2), qué rol no se puede cambiar (013-R3) y
+//! cómo queda un rol con sus permisos. La tabla de permisos iniciales es la única fuente en el código: el almacén la usa
+//! al crear los roles de una empresa, y la migración 0005 de usuarios repite la misma tabla para las empresas que ya
+//! existían.
 
-use crate::miembro::ROLES_BASE;
-use kernel::{Permiso, ROL_ADMINISTRADOR};
+use crate::miembro::{ROLES_BASE, Rol};
+use kernel::{Permiso, ROL_ADMINISTRADOR, Version};
+
+/// El rol cuyos permisos nadie cambia: el Administrador. Así la empresa nunca queda sin quien la maneje (decisión D1).
+pub const ROL_PROTEGIDO: &str = ROL_ADMINISTRADOR;
+
+/// ¿Es el rol protegido? Lo preguntan el almacén (al escribir) y las vistas (para decir si se puede editar).
+pub fn es_rol_protegido(nombre: &str) -> bool {
+    nombre == ROL_PROTEGIDO
+}
+
+/// Un rol con los permisos que tiene hoy y la versión para editarlos sin pisar a otro. Es lo que devuelve el comando de
+/// cambiar permisos. Los permisos van sin repetir y en el orden del catálogo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RolConPermisos {
+    pub rol: Rol,
+    pub version: Version,
+    pub permisos: Vec<Permiso>,
+}
 
 /// El rol base que no pide ni ve publicaciones (decisión del dueño, 2026-12-15).
 const ROL_SIN_PUBLICACIONES: &str = "Atención al cliente";
@@ -73,6 +92,15 @@ mod pruebas {
         assert!(permisos_iniciales("Propio").is_empty());
         assert!(permisos_iniciales("administrador").is_empty());
         assert!(permisos_iniciales("").is_empty());
+    }
+
+    #[test]
+    fn solo_el_administrador_es_el_rol_protegido() {
+        assert!(es_rol_protegido("Administrador"));
+        for rol in ROLES_BASE.into_iter().filter(|r| *r != ROL_ADMINISTRADOR) {
+            assert!(!es_rol_protegido(rol), "{rol}");
+        }
+        assert!(!es_rol_protegido("administrador"));
     }
 
     #[test]
