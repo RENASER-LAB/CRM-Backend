@@ -1,0 +1,8 @@
+//! Dominio de empresas: qué es una empresa válida y en qué estados puede estar. No conoce HTTP, base de datos ni
+//! runtime (ARCH-01); no genera ids ni lee la hora (ARCH-05): eso lo da quien lo llama.
+
+mod empresa;
+mod valores;
+
+pub use empresa::{CambiosEmpresa, Empresa, EstadoEmpresa, NuevaEmpresa};
+pub use valores::{ErrorDato, Nombre, Ruc, Slug, ZonaHoraria};

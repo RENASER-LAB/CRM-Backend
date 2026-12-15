@@ -1,0 +1,8 @@
+//! Dominio de usuarios: la persona (una sola aunque trabaje en varias empresas), sus roles en cada empresa y su
+//! membresía. No conoce HTTP, base de datos ni runtime (ARCH-01).
+
+mod miembro;
+mod valores;
+
+pub use miembro::{EstadoMembresia, Miembro, NuevoMiembro, ROLES_BASE, Rol};
+pub use valores::{Correo, ErrorDato, NombrePersona};

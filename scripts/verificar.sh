@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Verificación del backend: es la parada medible del bucle «verificar» del arnés. Sale con 0 solo si TODO pasa.
 #
-#   scripts/verificar.sh            arnés + formato + clippy + pruebas
-#   scripts/verificar.sh --rapido   arnés + formato + clippy (sin pruebas)
+#   scripts/verificar.sh            arnés + formato + check + clippy + todas las pruebas (con PostgreSQL 18 de prueba)
+#   scripts/verificar.sh --rapido   arnés + formato + check + clippy (sin pruebas ni base)
 #
 # El resultado es el código de salida. No se juzga filtrando la salida con grep o head: así se escondió un error
 # de compilación en el frontend (incidente I-008 de crm-prototipo).
@@ -30,16 +30,29 @@ fi
 paso "${ARNES[@]}" validar
 paso node -e 'JSON.parse(require("node:fs").readFileSync("funcionalidades.json", "utf8"))'
 
-# 2. El código Rust. Sin Cargo.toml no hay nada que verificar, y eso no cuenta como «pasó».
+# 2. El código Rust (sección 6 de arquitectura.md). --locked: si Cargo.lock no coincide, falla en vez de cambiarlo.
 if [[ ! -f Cargo.toml ]]; then
-  printf '\n✘ No hay Cargo.toml en la raíz: todavía no existe el proyecto Rust, así que no hay código que verificar.\n' >&2
+  printf '\n✘ No hay Cargo.toml en la raíz: no hay código que verificar.\n' >&2
   exit 1
 fi
-
 paso cargo fmt --all -- --check
-paso cargo clippy --workspace --all-targets --all-features -- -D warnings
+paso cargo check --workspace --locked
+paso cargo clippy --workspace --all-targets --locked -- -D warnings
+
 if [[ $RAPIDO -eq 0 ]]; then
-  paso cargo test --workspace --all-features
+  # 3. Todas las pruebas, con las de integración contra un PostgreSQL 18 desechable. EXIGIR_BD=1 hace que fallen si
+  #    no tienen base, en vez de saltarse en silencio.
+  BD="crm-bd-verificar-$$"
+  trap 'scripts/bd-prueba.sh borrar "$BD"' EXIT
+  printf '\n▶ base de prueba (PostgreSQL 18 en Docker)\n'
+  { read -r TEST_DATABASE_URL; read -r TEST_DATABASE_URL_MIGRACIONES; } < <(scripts/bd-prueba.sh levantar "$BD")
+  export TEST_DATABASE_URL TEST_DATABASE_URL_MIGRACIONES EXIGIR_BD=1
+  paso cargo test --workspace --locked
 fi
+
+# 4. cargo audit y cargo deny (sección 6) todavía no están instalados ni aprobados: se avisa, no se dan por pasados.
+for herramienta in audit deny; do
+  cargo "$herramienta" --version >/dev/null 2>&1 || printf '\n⚠ cargo %s no está instalado: falta aprobarlo (sección 6 de arquitectura.md).\n' "$herramienta"
+done
 
 printf '\n✔ verificar: todo pasó%s\n' "$([[ $RAPIDO -eq 1 ]] && echo ' (modo rápido: sin pruebas)')"
