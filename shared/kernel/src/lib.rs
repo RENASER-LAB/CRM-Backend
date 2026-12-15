@@ -3,7 +3,7 @@
 
 mod actor;
 
-pub use actor::{Acceso, Actor, Membresia, ROL_ADMINISTRADOR};
+pub use actor::{Acceso, Actor, Membresia, ROL_ADMINISTRADOR, ROL_GERENCIA};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use uuid::Uuid;
@@ -40,6 +40,7 @@ macro_rules! id {
 id!(EmpresaId, "una empresa");
 id!(UsuarioId, "una persona");
 id!(RolId, "un rol de una empresa");
+id!(MarcaId, "una marca de una empresa");
 
 /// Versión de un registro para que dos ediciones simultáneas no se pisen: se edita solo si coincide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
