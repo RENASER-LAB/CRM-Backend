@@ -1,5 +1,18 @@
 {
   "version": 1,
   "nota": "Cada funcionalidad nace en «pendiente». Solo pasa a «pasa» con el comando verificar en 0 y su E2E en verde. El agente cambia el estado, nunca borra ni reescribe la descripción ni la prueba.",
-  "funcionalidades": []
+  "funcionalidades": [
+    {
+      "id": "F01",
+      "descripcion": "Empresas: crear, listar por páginas, ver, editar con control de versión, suspender y reactivar, con slug y RUC únicos",
+      "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso e integración HTTP contra PostgreSQL 18) y scripts/e2e.sh en 0",
+      "estado": "pendiente"
+    },
+    {
+      "id": "F02",
+      "descripcion": "Usuarios de una empresa: 5 roles base, agregar personas (una sola por correo en todas sus empresas), listar, ver, cambiar rol con control de versión, suspender y reactivar; cada empresa ve solo lo suyo, también en la base",
+      "prueba": "scripts/verificar.sh en 0 (incluye la prueba de seguridad por fila) y scripts/e2e.sh en 0",
+      "estado": "pendiente"
+    }
+  ]
 }

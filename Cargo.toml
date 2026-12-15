@@ -54,7 +54,6 @@ empresas-domain = { path = "modules/empresas/domain" }
 empresas-application = { path = "modules/empresas/application" }
 empresas-inbound = { path = "modules/empresas/inbound" }
 empresas-outbound = { path = "modules/empresas/outbound" }
-usuarios-api = { path = "modules/usuarios/api" }
 usuarios-domain = { path = "modules/usuarios/domain" }
 usuarios-application = { path = "modules/usuarios/application" }
 usuarios-inbound = { path = "modules/usuarios/inbound" }

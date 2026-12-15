@@ -18,8 +18,8 @@ comandos:
   # Compilar Rust es un trabajo pesado: pasa por pesado.sh (uno a la vez en la máquina y con tope de memoria).
   verificar: "~/.config/renaser-e2e/herramientas/pesado.sh scripts/verificar.sh"
   verificar_rapido: "~/.config/renaser-e2e/herramientas/pesado.sh scripts/verificar.sh --rapido"
-  e2e: "manual: pedidos reales a la API del servidor local con una base de prueba (nunca producción); pasa a ser un script cuando exista el primer endpoint"
-  logs: "manual: leer el registro del servidor local durante el E2E buscando ERROR, panics y trazas nuevas"
+  e2e: "scripts/e2e.sh"
+  logs: "manual: target/e2e/servicio.log del último E2E sin ERROR ni pánicos (scripts/e2e.sh ya lo revisa) y trazas nuevas que no se esperaban"
   mejorar: "agente: arnes incidente «qué pasó» --causa <causa>, agregar la mejora (regla, chequeo, prueba, hook o tope) y arnes incidente cerrar <id> --mejora <archivo> --tipo <tipo>"
   pr: "manual: sin remoto; el pedido de cambios es la rama de la tarea más specs/NNN-<tema>/pedido-de-cambios.md (con remoto: gh pr create --fill)"
   cerrar: "manual: git worktree remove <carpeta> && git branch -d <rama>"

@@ -8,7 +8,7 @@ Backend en **Rust** del CRM de Renaser. Reemplaza los datos de prueba del fronte
 datos reales servidos por una API. El frontend ya tiene 5 roles en `main`: Gerencia, Marketing, Coordinación de
 marketing, Atención al cliente y Administrador.
 
-Todavía **no tiene código**. Primero va el plan (tablas, rutas de la API y orden de trabajo), que el dueño aprueba.
+Fase 1 en curso: módulos de **empresas** y **usuarios** (`specs/001-empresas-usuarios/`). El servicio es `apps/api`.
 
 ## Stack
 Decidido por el dueño. Los crates y sus enlaces oficiales están en `.claude/rules/stack-tecnologico.md`.
@@ -31,15 +31,15 @@ módulos reales, los crates de apoyo, el proveedor de OIDC y los modelos de IA. 
 | Comando | Qué hace | Cuándo |
 |---|---|---|
 | `scripts/verificar.sh --rapido` | arnés válido + formato (`cargo fmt`) + `clippy` sin avisos | en cada cambio |
-| `scripts/verificar.sh` | lo anterior + todas las pruebas (`cargo test`) | **antes de decir «terminado»**; debe salir en 0 |
+| `scripts/verificar.sh` | lo anterior + `cargo check --locked` + todas las pruebas, con PostgreSQL 18 de prueba en Docker | **antes de decir «terminado»**; debe salir en 0 |
+| `scripts/e2e.sh` | levanta base y servicio, le hace pedidos reales con `curl` y revisa su registro | después de verificar |
+| `docker compose -f deploy/local/compose.yaml up -d` | PostgreSQL 18 (`127.0.0.1:15450`) y Keycloak (`127.0.0.1:18450`) para desarrollar | al trabajar en local |
 | `arnes correr` | corre el comando del nodo actual y avanza según su código de salida | en el nodo «verificar» del arnés |
 
 - Compilar es pesado: el perfil lo pasa por `~/.config/renaser-e2e/herramientas/pesado.sh` (un trabajo pesado a la vez
   en la máquina y con tope de memoria). A mano, úsalo igual: `pesado.sh scripts/verificar.sh`.
-- Mientras no exista `Cargo.toml`, `scripts/verificar.sh` sale en 1 a propósito: sin código no hay nada que dar por bueno.
 - El resultado es el código de salida. No lo juzgues filtrando la salida con `grep` o `head`.
-- E2E: pedidos reales a la API del servidor local con una base de prueba. Hoy es manual; pasa a ser un script con el
-  primer endpoint.
+- La app se conecta con `crm_app`, que **no es superusuario**: un superusuario se salta la seguridad por fila.
 
 ## Roles
 | Rol | Qué hace | Qué no hace |

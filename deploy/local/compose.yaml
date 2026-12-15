@@ -1,0 +1,35 @@
+# Entorno local: PostgreSQL 18 y Keycloak (proveedor de login OIDC). Solo escucha en esta máquina y en puertos propios
+# para no chocar con los otros proyectos (5433, 5434, 8080 y 4200 ya están ocupados).
+#
+#   docker compose -f deploy/local/compose.yaml up -d
+#
+# Las claves son solo de desarrollo local. Nunca se usan en producción.
+name: crm-backend
+services:
+  bd:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: solo-desarrollo
+    ports:
+      - "127.0.0.1:15450:5432"
+    volumes:
+      - bd:/var/lib/postgresql
+      - ./bd-inicio.sql:/docker-entrypoint-initdb.d/bd-inicio.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      retries: 10
+    mem_limit: 512m
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: start-dev
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: solo-desarrollo
+    ports:
+      - "127.0.0.1:18450:8080"
+    mem_limit: 1g
+
+volumes:
+  bd:
