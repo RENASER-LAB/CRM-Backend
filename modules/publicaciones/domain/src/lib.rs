@@ -6,9 +6,11 @@
 mod aviso;
 mod error;
 mod formato;
+mod laminas;
 mod red;
 
 pub use aviso::Aviso;
 pub use error::ErrorPublicacion;
 pub use formato::{Estado, Formato, Proporcion};
+pub use laminas::{Lamina, Laminas, ModoCantidad, ReglaLaminas};
 pub use red::{Plataforma, ReglaRed};
