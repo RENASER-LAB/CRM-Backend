@@ -11,10 +11,15 @@ use axum::Router;
 use axum::middleware::from_fn_with_state;
 use contactos_application::{ServicioComandosContactos, ServicioConsultasContactos};
 use contactos_outbound::{EmpresasPorApi as EmpresasParaContactos, EscrituraContactosPg, LecturaContactosPg};
+use conversaciones_application::{ServicioComandosBot, ServicioComandosChats, ServicioConsultasChats};
+use conversaciones_outbound::{
+    AsesoresPorApi, ContactosPorApi, EmpresasPorApi as EmpresasParaChats, EscrituraChatsPg, LecturaChatsPg,
+    RelojDelSistema,
+};
 use empresas_application::{ServicioComandosEmpresas, ServicioConsultasEmpresas};
 use empresas_outbound::{EscrituraEmpresasPg, LecturaEmpresasPg};
 use identidad_application::ServicioIdentidad;
-use identidad_inbound::exigir_sesion;
+use identidad_inbound::{exigir_bot, exigir_sesion};
 use identidad_outbound::{
     ConfigKeycloak, ErrorConfig, IntrospeccionKeycloak, PersonasPorApi, RepoIdentidadesPg,
 };
@@ -43,6 +48,21 @@ pub type ComandosDeContactos =
 pub type ConsultasDeContactos =
     ServicioConsultasContactos<LecturaContactosPg, EmpresasParaContactos<ConsultasDeEmpresas>>;
 type ConsultasDeUsuarios = ServicioConsultasUsuarios<LecturaUsuariosPg, EmpresasPorApi<ConsultasDeEmpresas>>;
+/// Los comandos del equipo sobre los chats: su PostgreSQL, la consulta a empresas y a asesores por sus API y el reloj.
+type ComandosDeChats = ServicioComandosChats<
+    EscrituraChatsPg,
+    EmpresasParaChats<ConsultasDeEmpresas>,
+    AsesoresPorApi<ConsultasDeUsuarios>,
+    RelojDelSistema,
+>;
+type ConsultasDeChats = ServicioConsultasChats<LecturaChatsPg, EmpresasParaChats<ConsultasDeEmpresas>>;
+/// Lo que usa el bot externo: el mismo almacén, y contactos por su API. Implementa también `conversaciones_api::SalidaDeMensajes`.
+type ComandosDelBot = ServicioComandosBot<
+    EscrituraChatsPg,
+    EmpresasParaChats<ConsultasDeEmpresas>,
+    ContactosPorApi<ComandosDeContactos>,
+    RelojDelSistema,
+>;
 type Identidad =
     ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<ConsultasDeUsuarios>>;
 
@@ -69,6 +89,13 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         contactos_outbound::migraciones(),
         contactos_outbound::ESQUEMA,
     )
+    .await?;
+    // Chats apunta a empresas, usuarios y contactos: va al final.
+    bd::migrar(
+        pool,
+        conversaciones_outbound::migraciones(),
+        conversaciones_outbound::ESQUEMA,
+    )
     .await
 }
 
@@ -86,6 +113,35 @@ pub fn servicios_de_contactos(
         Arc::new(ServicioConsultasContactos::nuevo(
             LecturaContactosPg::nuevo(pool.clone()),
             EmpresasParaContactos(Arc::clone(empresas)),
+        )),
+    )
+}
+
+/// Arma los tres servicios de chats sobre el pool y las API de los otros módulos: los comandos y las consultas del equipo (lo
+/// que [`aplicacion`] monta en `/v1/empresas/{e}/…`) y el del bot externo (`/v1/bot/…`), que también es la cola de salida
+/// pública (`conversaciones_api::SalidaDeMensajes`) que usará Meta.
+fn servicios_de_chats(
+    pool: &PgPool,
+    empresas: &Arc<ConsultasDeEmpresas>,
+    usuarios: &Arc<ConsultasDeUsuarios>,
+    contactos: &Arc<ComandosDeContactos>,
+) -> (Arc<ComandosDeChats>, Arc<ConsultasDeChats>, Arc<ComandosDelBot>) {
+    (
+        Arc::new(ServicioComandosChats::nuevo(
+            EscrituraChatsPg::nuevo(pool.clone()),
+            EmpresasParaChats(Arc::clone(empresas)),
+            AsesoresPorApi(Arc::clone(usuarios)),
+            RelojDelSistema,
+        )),
+        Arc::new(ServicioConsultasChats::nuevo(
+            LecturaChatsPg::nuevo(pool.clone()),
+            EmpresasParaChats(Arc::clone(empresas)),
+        )),
+        Arc::new(ServicioComandosBot::nuevo(
+            EscrituraChatsPg::nuevo(pool.clone()),
+            EmpresasParaChats(Arc::clone(empresas)),
+            ContactosPorApi(Arc::clone(contactos)),
+            RelojDelSistema,
         )),
     )
 }
@@ -146,13 +202,22 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         Arc::clone(&consultas_empresas),
         Unidas(
             Unidas(
-                LecturaEmpresasPg::nuevo(pool.clone()),
-                LecturaUsuariosPg::nuevo(pool.clone()),
+                Unidas(
+                    LecturaEmpresasPg::nuevo(pool.clone()),
+                    LecturaUsuariosPg::nuevo(pool.clone()),
+                ),
+                LecturaContactosPg::nuevo(pool.clone()),
             ),
-            LecturaContactosPg::nuevo(pool.clone()),
+            LecturaChatsPg::nuevo(pool.clone()),
         ),
     ));
     let (comandos_contactos, consultas_contactos) = servicios_de_contactos(&pool, &consultas_empresas);
+    let (comandos_chats, consultas_chats, bot) = servicios_de_chats(
+        &pool,
+        &consultas_empresas,
+        &consultas_usuarios,
+        &comandos_contactos,
+    );
     let identidad: Arc<Identidad> = Arc::new(ServicioIdentidad::nuevo(
         IntrospeccionKeycloak::nuevo(ConfigKeycloak {
             emisor: keycloak.emisor,
@@ -170,9 +235,16 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
             consultas_usuarios,
         ))
         .merge(contactos_inbound::rutas(comandos_contactos, consultas_contactos))
+        .merge(conversaciones_inbound::rutas(comandos_chats, consultas_chats))
         .merge(auditoria::rutas(consultas_auditoria))
-        .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
-    let rutas = protegidas.merge(http::rutas_salud(pool));
+        .route_layer(from_fn_with_state(
+            Arc::clone(&identidad),
+            exigir_sesion::<Identidad>,
+        ));
+    // La API del bot externo no usa la sesión de una persona: exige su cuenta de servicio (rol `bot`, spec 017, D5).
+    let del_bot = conversaciones_inbound::rutas_bot(bot)
+        .route_layer(from_fn_with_state(identidad, exigir_bot::<Identidad>));
+    let rutas = protegidas.merge(del_bot).merge(http::rutas_salud(pool));
     Ok(http::con_capas(rutas, tiempo_pedido))
 }
 

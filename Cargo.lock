@@ -346,6 +346,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "conversaciones-inbound"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "conversaciones-api",
+ "conversaciones-application",
+ "kernel",
+ "plataforma",
+ "serde",
+ "time",
+ "uuid",
+]
+
+[[package]]
 name = "conversaciones-outbound"
 version = "0.1.0"
 dependencies = [
@@ -422,6 +436,10 @@ dependencies = [
  "contactos-application",
  "contactos-inbound",
  "contactos-outbound",
+ "conversaciones-api",
+ "conversaciones-application",
+ "conversaciones-inbound",
+ "conversaciones-outbound",
  "empresas-api",
  "empresas-application",
  "empresas-domain",
