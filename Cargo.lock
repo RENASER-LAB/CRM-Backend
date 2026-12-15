@@ -187,7 +187,21 @@ checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
 name = "crm-api"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "empresas-application",
+ "empresas-inbound",
+ "empresas-outbound",
  "kernel",
+ "plataforma",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tracing",
+ "usuarios-application",
+ "usuarios-inbound",
+ "usuarios-outbound",
+ "uuid",
 ]
 
 [[package]]

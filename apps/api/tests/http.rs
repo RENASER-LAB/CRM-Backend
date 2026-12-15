@@ -1,0 +1,497 @@
+//! Pruebas de integración: pedidos HTTP reales a la aplicación completa contra PostgreSQL 18 de prueba
+//! (`scripts/bd-prueba.sh`). Recorren los requisitos de specs/001-empresas-usuarios.
+//!
+//! Necesitan `TEST_DATABASE_URL`. Sin ella se saltan, salvo con `EXIGIR_BD=1` (lo pone `scripts/verificar.sh`), que
+//! las hace fallar: así no pasan en silencio sin haber corrido.
+#![allow(clippy::unwrap_used)]
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use serde_json::{Value, json};
+use std::time::Duration;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+/// La aplicación conectada a la base de prueba, ya migrada; `None` si no hay base y no se exige.
+async fn app() -> Option<(Router, sqlx::PgPool)> {
+    let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
+        assert!(
+            std::env::var("EXIGIR_BD").is_err(),
+            "falta TEST_DATABASE_URL y EXIGIR_BD=1 la exige"
+        );
+        eprintln!("sin TEST_DATABASE_URL: se salta la prueba de integración");
+        return None;
+    };
+    let pool = plataforma::bd::conectar(&url, 5).await.unwrap();
+    crm_api::migrar(&pool).await.unwrap();
+    Some((crm_api::aplicacion(pool.clone(), Duration::from_secs(10)), pool))
+}
+
+/// Un pedido y su respuesta: estado, cuerpo JSON (o `null`) y el `x-request-id`.
+async fn pedir(
+    app: &Router,
+    metodo: Method,
+    ruta: &str,
+    cuerpo: Option<Value>,
+) -> (StatusCode, Value, Option<String>) {
+    let mut req = Request::builder().method(metodo).uri(ruta);
+    let body = match cuerpo {
+        Some(v) => {
+            req = req.header("content-type", "application/json");
+            Body::from(v.to_string())
+        }
+        None => Body::empty(),
+    };
+    let r = app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
+    let estado = r.status();
+    let id = r
+        .headers()
+        .get("x-request-id")
+        .map(|v| v.to_str().unwrap().to_owned());
+    let bytes = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+    let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (estado, json, id)
+}
+
+/// Un slug que no choca con otras pruebas que corren en paralelo sobre la misma base.
+fn slug() -> String {
+    format!("prueba-{}", &Uuid::new_v4().simple().to_string()[..12])
+}
+
+/// RUC de 11 dígitos distinto en cada llamada.
+fn ruc() -> String {
+    format!("20{:09}", Uuid::new_v4().as_u128() % 1_000_000_000)
+}
+
+async fn crear_empresa(app: &Router) -> Value {
+    let (s, e, _) = pedir(
+        app,
+        Method::POST,
+        "/v1/empresas",
+        Some(json!({"nombre": "Renaser", "slug": slug()})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    e
+}
+
+async fn rol(app: &Router, empresa: &str, nombre: &str) -> String {
+    let (_, roles, _) = pedir(app, Method::GET, &format!("/v1/empresas/{empresa}/roles"), None).await;
+    roles
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["nombre"] == nombre)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .into()
+}
+
+#[tokio::test]
+async fn empresas_crear_ver_editar_y_estados() {
+    let Some((app, _)) = app().await else { return };
+    // R1: nace activa, con zona de Lima, versión 1 y su dirección en Location.
+    let (s, e, id_pedido) = pedir(
+        &app,
+        Method::POST,
+        "/v1/empresas",
+        Some(json!({"nombre": "  Escuela  Renaser ", "slug": slug()})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert!(id_pedido.is_some(), "R16: todo pedido lleva x-request-id");
+    assert_eq!(
+        (
+            e["estado"].as_str(),
+            e["zona_horaria"].as_str(),
+            e["version"].as_i64()
+        ),
+        (Some("activa"), Some("America/Lima"), Some(1))
+    );
+    assert_eq!(e["nombre"], "Escuela Renaser");
+    let id = e["id"].as_str().unwrap();
+    // R3: verla.
+    let (s, vista, _) = pedir(&app, Method::GET, &format!("/v1/empresas/{id}"), None).await;
+    assert_eq!((s, vista["id"].as_str()), (StatusCode::OK, Some(id)));
+    // R4: editar nombre, RUC y zona; la versión sube.
+    let r = ruc();
+    let cambio =
+        json!({"version": 1, "nombre": "Escuela Renaser SAC", "ruc": r, "zona_horaria": "America/Bogota"});
+    let (s, ed, _) = pedir(
+        &app,
+        Method::PATCH,
+        &format!("/v1/empresas/{id}"),
+        Some(cambio.clone()),
+    )
+    .await;
+    assert_eq!(
+        (s, ed["version"].as_i64(), ed["ruc"].as_str()),
+        (StatusCode::OK, Some(2), Some(r.as_str()))
+    );
+    // R14: la misma edición con la versión vieja es conflicto.
+    let (s, err, _) = pedir(&app, Method::PATCH, &format!("/v1/empresas/{id}"), Some(cambio)).await;
+    assert_eq!(
+        (s, err["error"]["codigo"].as_str()),
+        (StatusCode::CONFLICT, Some("conflicto_version"))
+    );
+    // R4: el slug no se edita (campo desconocido = pedido mal formado).
+    let (s, _, _) = pedir(
+        &app,
+        Method::PATCH,
+        &format!("/v1/empresas/{id}"),
+        Some(json!({"version": 2, "slug": "otro"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    // R4: "ruc": null lo quita.
+    let (_, sin_ruc, _) = pedir(
+        &app,
+        Method::PATCH,
+        &format!("/v1/empresas/{id}"),
+        Some(json!({"version": 2, "ruc": null})),
+    )
+    .await;
+    assert!(sin_ruc["ruc"].is_null());
+    // R5: suspender dos veces no cambia nada la segunda; reactivar.
+    let (_, s1, _) = pedir(&app, Method::POST, &format!("/v1/empresas/{id}/suspender"), None).await;
+    let (_, s2, _) = pedir(&app, Method::POST, &format!("/v1/empresas/{id}/suspender"), None).await;
+    assert_eq!(
+        (
+            s1["estado"].as_str(),
+            s1["version"].as_i64(),
+            s2["version"].as_i64()
+        ),
+        (Some("suspendida"), Some(4), Some(4))
+    );
+    let (_, a, _) = pedir(&app, Method::POST, &format!("/v1/empresas/{id}/activar"), None).await;
+    assert_eq!(a["estado"], "activa");
+}
+
+#[tokio::test]
+async fn empresas_slug_y_ruc_unicos_y_reintento_sin_duplicar() {
+    let Some((app, pool)) = app().await else { return };
+    let (s, r) = (slug(), ruc());
+    let cuerpo = json!({"nombre": "Kelin", "slug": s, "ruc": r});
+    let (primero, _, _) = pedir(&app, Method::POST, "/v1/empresas", Some(cuerpo.clone())).await;
+    // R15: reintentar la misma creación no duplica: responde «ya existe».
+    let (segundo, err, _) = pedir(&app, Method::POST, "/v1/empresas", Some(cuerpo)).await;
+    assert_eq!((primero, segundo), (StatusCode::CREATED, StatusCode::CONFLICT));
+    assert_eq!(err["error"]["codigo"], "ya_existe");
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM empresas.empresas WHERE slug = $1")
+        .bind(&s)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    // R6: el RUC tampoco se repite.
+    let (s2, _, _) = pedir(
+        &app,
+        Method::POST,
+        "/v1/empresas",
+        Some(json!({"nombre": "Otra", "slug": slug(), "ruc": r})),
+    )
+    .await;
+    assert_eq!(s2, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn empresas_errores_claros() {
+    let Some((app, _)) = app().await else { return };
+    // R13: dato inválido dice el campo.
+    let (s, e, _) = pedir(
+        &app,
+        Method::POST,
+        "/v1/empresas",
+        Some(json!({"nombre": "Renaser", "slug": "Mal Slug"})),
+    )
+    .await;
+    assert_eq!(
+        (s, e["error"]["campo"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("slug"))
+    );
+    // Una zona con buena forma que no existe la rechaza la base.
+    let (s, e, _) = pedir(
+        &app,
+        Method::POST,
+        "/v1/empresas",
+        Some(json!({"nombre": "Renaser", "slug": slug(), "zona_horaria": "Marte/Olimpo"})),
+    )
+    .await;
+    assert_eq!(
+        (s, e["error"]["campo"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("zona_horaria"))
+    );
+    // JSON roto y id con mala forma: 400. Lo que no existe: 404.
+    let (s, _, _) = pedir(&app, Method::POST, "/v1/empresas", Some(json!("no es un objeto"))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _, _) = pedir(&app, Method::GET, "/v1/empresas/no-es-un-id", None).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, e, _) = pedir(
+        &app,
+        Method::GET,
+        &format!("/v1/empresas/{}", Uuid::new_v4()),
+        None,
+    )
+    .await;
+    assert_eq!(
+        (s, e["error"]["codigo"].as_str()),
+        (StatusCode::NOT_FOUND, Some("no_existe"))
+    );
+    let (s, _, _) = pedir(&app, Method::GET, "/v1/empresas?estado=borrada", None).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn empresas_lista_por_paginas_sin_repetir() {
+    let Some((app, _)) = app().await else { return };
+    for _ in 0..3 {
+        crear_empresa(&app).await;
+    }
+    let (s, p1, _) = pedir(&app, Method::GET, "/v1/empresas?limite=2", None).await;
+    assert_eq!((s, p1["datos"].as_array().unwrap().len()), (StatusCode::OK, 2));
+    let siguiente = p1["siguiente"].as_str().unwrap();
+    let (_, p2, _) = pedir(
+        &app,
+        Method::GET,
+        &format!("/v1/empresas?limite=2&despues={siguiente}"),
+        None,
+    )
+    .await;
+    let ids1: Vec<&Value> = p1["datos"].as_array().unwrap().iter().map(|e| &e["id"]).collect();
+    assert!(
+        p2["datos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| !ids1.contains(&&e["id"]))
+    );
+}
+
+#[tokio::test]
+async fn usuarios_roles_base_agregar_y_persona_unica() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let b = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    // R2: 5 roles base, sin repetirse al pedirlos otra vez.
+    let (_, roles, _) = pedir(&app, Method::GET, &format!("/v1/empresas/{a}/roles"), None).await;
+    let (_, otra_vez, _) = pedir(&app, Method::GET, &format!("/v1/empresas/{a}/roles"), None).await;
+    assert_eq!(
+        (
+            roles.as_array().unwrap().len(),
+            otra_vez.as_array().unwrap().len()
+        ),
+        (5, 5)
+    );
+    // R7: agregar; el correo se guarda en minúsculas.
+    let correo = format!("Rosa.{}@Renaser.pe", &Uuid::new_v4().simple().to_string()[..8]);
+    let alta = |rol: String| json!({"correo": correo, "nombre": "Rosa Quispe", "rol_id": rol});
+    let (s, m, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{a}/usuarios"),
+        Some(alta(rol(&app, &a, "Marketing").await)),
+    )
+    .await;
+    assert_eq!(
+        (s, m["correo"].as_str(), m["rol"]["nombre"].as_str()),
+        (
+            StatusCode::CREATED,
+            Some(correo.to_lowercase().as_str()),
+            Some("Marketing")
+        )
+    );
+    // R7: la misma persona en otra empresa es la misma persona.
+    let (_, en_b, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{b}/usuarios"),
+        Some(alta(rol(&app, &b, "Gerencia").await)),
+    )
+    .await;
+    assert_eq!(m["usuario_id"], en_b["usuario_id"]);
+    // R8: una sola membresía por empresa.
+    let (s, e, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{a}/usuarios"),
+        Some(alta(rol(&app, &a, "Gerencia").await)),
+    )
+    .await;
+    assert_eq!(
+        (s, e["error"]["codigo"].as_str()),
+        (StatusCode::CONFLICT, Some("ya_existe"))
+    );
+    // Un rol de otra empresa no sirve.
+    let (s, e, _) = pedir(&app, Method::POST, &format!("/v1/empresas/{a}/usuarios"),
+        Some(json!({"correo": "otro@renaser.pe", "nombre": "Luis Paredes", "rol_id": rol(&app, &b, "Gerencia").await}))).await;
+    assert_eq!(
+        (s, e["error"]["campo"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("rol_id"))
+    );
+}
+
+#[tokio::test]
+async fn usuarios_listar_ver_cambiar_rol_y_estados() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let mk = rol(&app, &a, "Marketing").await;
+    let mut ids = vec![];
+    for n in 0..3 {
+        let (_, m, _) = pedir(&app, Method::POST, &format!("/v1/empresas/{a}/usuarios"),
+            Some(json!({"correo": format!("p{n}.{}@renaser.pe", Uuid::new_v4().simple()), "nombre": "Persona Prueba", "rol_id": mk}))).await;
+        ids.push(m["usuario_id"].as_str().unwrap().to_owned());
+    }
+    // R9: lista por páginas y filtra por rol.
+    let (_, p, _) = pedir(
+        &app,
+        Method::GET,
+        &format!("/v1/empresas/{a}/usuarios?limite=2&rol_id={mk}"),
+        None,
+    )
+    .await;
+    assert_eq!(p["datos"].as_array().unwrap().len(), 2);
+    assert!(p["siguiente"].is_string());
+    // R10: cambiar el rol exige la versión.
+    let u = &ids[0];
+    let at = rol(&app, &a, "Atención al cliente").await;
+    let (s, c, _) = pedir(
+        &app,
+        Method::PATCH,
+        &format!("/v1/empresas/{a}/usuarios/{u}"),
+        Some(json!({"version": 1, "rol_id": at})),
+    )
+    .await;
+    assert_eq!(
+        (s, c["rol"]["nombre"].as_str(), c["version"].as_i64()),
+        (StatusCode::OK, Some("Atención al cliente"), Some(2))
+    );
+    let (s, _, _) = pedir(
+        &app,
+        Method::PATCH,
+        &format!("/v1/empresas/{a}/usuarios/{u}"),
+        Some(json!({"version": 1, "rol_id": mk})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    // R11: suspender y reactivar la membresía; filtrar por estado.
+    let (_, sus, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{a}/usuarios/{u}/suspender"),
+        None,
+    )
+    .await;
+    assert_eq!(sus["estado"], "suspendida");
+    let (_, solo_sus, _) = pedir(
+        &app,
+        Method::GET,
+        &format!("/v1/empresas/{a}/usuarios?estado=suspendida"),
+        None,
+    )
+    .await;
+    assert_eq!(solo_sus["datos"].as_array().unwrap().len(), 1);
+    let (_, act, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{a}/usuarios/{u}/activar"),
+        None,
+    )
+    .await;
+    assert_eq!(act["estado"], "activa");
+}
+
+#[tokio::test]
+async fn usuarios_empresa_suspendida_o_inexistente() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let mk = rol(&app, &a, "Marketing").await;
+    pedir(&app, Method::POST, &format!("/v1/empresas/{a}/suspender"), None).await;
+    let (s, e, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{a}/usuarios"),
+        Some(json!({"correo": "rosa@renaser.pe", "nombre": "Rosa Quispe", "rol_id": mk})),
+    )
+    .await;
+    assert_eq!(
+        (s, e["error"]["codigo"].as_str()),
+        (StatusCode::CONFLICT, Some("empresa_suspendida"))
+    );
+    // Leer sí se puede con la empresa suspendida.
+    let (s, _, _) = pedir(&app, Method::GET, &format!("/v1/empresas/{a}/usuarios"), None).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _, _) = pedir(
+        &app,
+        Method::GET,
+        &format!("/v1/empresas/{}/roles", Uuid::new_v4()),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn usuarios_una_empresa_no_ve_ni_toca_a_otra() {
+    let Some((app, pool)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let b = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let (_, m, _) = pedir(&app, Method::POST, &format!("/v1/empresas/{a}/usuarios"),
+        Some(json!({"correo": format!("solo-a.{}@renaser.pe", Uuid::new_v4().simple()), "nombre": "Solo de A", "rol_id": rol(&app, &a, "Gerencia").await}))).await;
+    let u = m["usuario_id"].as_str().unwrap();
+    // R12: por la API, B no la ve ni la puede suspender.
+    let (s, _, _) = pedir(&app, Method::GET, &format!("/v1/empresas/{b}/usuarios/{u}"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{b}/usuarios/{u}/suspender"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // R12: y en la base misma, sin empresa fijada, la seguridad por fila no deja ver ninguna membresía.
+    let sin_empresa: i64 = sqlx::query_scalar("SELECT count(*) FROM usuarios.membresias")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(sin_empresa, 0);
+    let mut tx = plataforma::bd::transaccion_de(&pool, kernel_id(&b))
+        .await
+        .unwrap();
+    let desde_b: i64 = sqlx::query_scalar("SELECT count(*) FROM usuarios.membresias WHERE usuario_id = $1")
+        .bind(Uuid::parse_str(u).unwrap())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(desde_b, 0);
+}
+
+fn kernel_id(texto: &str) -> kernel::EmpresaId {
+    kernel::EmpresaId::desde(Uuid::parse_str(texto).unwrap())
+}
+
+#[tokio::test]
+async fn salud_y_listo() {
+    let Some((app, pool)) = app().await else { return };
+    // R17: vivo y listo con la base arriba.
+    assert_eq!(
+        pedir(&app, Method::GET, "/salud", None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        pedir(&app, Method::GET, "/listo", None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    // Sin base, «listo» dice 503 y «salud» sigue en 204: el balanceador deja de mandar pedidos sin reiniciar.
+    pool.close().await;
+    assert_eq!(
+        pedir(&app, Method::GET, "/listo", None).await.0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(
+        pedir(&app, Method::GET, "/salud", None).await.0,
+        StatusCode::NO_CONTENT
+    );
+}
