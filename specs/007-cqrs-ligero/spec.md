@@ -85,10 +85,24 @@ y `ServicioConsultas…`) los arma `apps/api` y comparten la misma base.
   de usuarios que expone su API pública (`usuarios_api::AsegurarRolesBase`) y que `apps/api` pide justo después de
   `ComandosEmpresas::crear` (un decorador, sin eventos). Es idempotente: repetirlo no duplica nada.
 - **FR-010**: `GET …/roles` DEBE ser una consulta pura (sin `INSERT`). Una migración de usuarios (0005) da los roles base a
-  las empresas que ya existían y `apps/api` repite esa función al arrancar, así una empresa cuyos roles fallaron al
-  crearla queda completa en el siguiente arranque.
+  las empresas que ya existían. Si el pedido de roles falla al crear una empresa, un **trabajo en segundo plano** (una
+  sola tarea de Tokio, cada `CRM_ROLES_BASE_INTERVALO_MS` ms, 60 000 por defecto) la completa sin reiniciar el servicio.
+- **FR-012**: El trabajo DEBE ser supervisado, cancelable y acotado (ARCH-07): una vuelta a la vez, cada una con tope de
+  tiempo (el menor entre el intervalo y 30 s), se cancela con el mismo aviso de apagado que el servidor (aun a mitad de
+  una vuelta) y `main` espera su fin con tope. Una falla o un tiempo agotado quedan en las trazas (`warn`) y no tumban el
+  servicio.
 - **FR-011**: La regla de arquitectura NO admite excepciones. También prohíbe `use …::*` en archivos de consultas y las
   palabras de SQL `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `MERGE`, `COPY`, `CALL`, `CREATE`, `ALTER` y `DROP`.
+
+## El trabajo en segundo plano
+
+`apps/api/src/roles_base.rs` (`completar_roles_cada`) lanza **una** tarea con `tokio::spawn`: espera el intervalo, hace
+una vuelta (`usuarios_outbound::completar_roles_base` con el pool de la app) y repite hasta el aviso de apagado
+(`watch`, el mismo de `main.rs`). Cada vuelta tiene tope de tiempo y se cancela con el aviso. `main.rs` da el aviso al
+terminar el servidor (por señal o por error) y espera a la tarea hasta 5 s antes de cerrar el pool. Configuración:
+`CRM_ROLES_BASE_INTERVALO_MS` (por defecto 60 000; 0 se rechaza). Pruebas: unitarias de la tarea (repite, sobrevive a una
+falla, corta una vuelta colgada, se apaga con el aviso) y `apps/api/tests/roles_segundo_plano.rs` (una empresa sin roles
+queda con sus 5 roles sin reiniciar, con intervalo de 100 ms, y la app no gana ninguna otra puerta a `usuarios.roles`).
 
 ## Terminado
 
@@ -121,10 +135,10 @@ El agente las tomó para poder avanzar; el dueño las confirma o las cambia.
 1. **(Resuelta por el dueño el 2026-12-15.)** Los roles base se crean al crear la empresa, no al listar. Lo que quedó a
    criterio del agente: el pedido de roles va **después** de crear la empresa (los roles apuntan a ella por clave
    foránea; no hay una transacción entre módulos). Si ese pedido falla, la empresa ya existe: se responde el error del
-   almacén (503), se deja una traza con su id y repetir `POST /v1/empresas` daría «slug repetido». Para no dejarla sin
-   roles, `apps/api` corre `usuarios.completar_roles_base()` al arrancar con el dueño de las tablas (idempotente). Hasta
-   ese arranque, `GET …/roles` de esa empresa sale vacío y `POST …/usuarios` dice «el rol no existe». Alternativas:
-   completar también en `activar` o en un `GET` (suma viajes) o un trabajo periódico.
+   almacén (503), se deja una traza con su id y repetir `POST /v1/empresas` daría «slug repetido». Por decisión del dueño
+   (2026-12-15) se recupera con el **trabajo en segundo plano** de FR-010, sin esperar al siguiente arranque: hasta su
+   próxima vuelta (60 s por defecto), `GET …/roles` de esa empresa sale vacío y `POST …/usuarios` dice «el rol no existe».
+   `apps/api` además completa al arrancar, con el dueño de las tablas.
 2. **`CargarEmpresa` es un puerto de escritura.** Los comandos de empresas a veces necesitan leer la empresa (permiso de
    un miembro y motivo de un rechazo); lo hacen con la entidad, por un puerto del lado de los comandos, no por el de
    lectura.
@@ -132,8 +146,18 @@ El agente las tomó para poder avanzar; el dueño las confirma o las cambia.
    un tipo por lado, sobre el mismo `PgPool`.
 4. **Estructura de archivos por lado dentro de las carpetas que ya existían** (`ports/inbound`, `ports/outbound`,
    `use_cases`), y no carpetas `comandos/` y `consultas/` nuevas, para respetar la sección 3 de `arquitectura.md`.
-5. **`usuarios.completar_roles_base()` lee `empresas.empresas`** (solo los ids, para recorrerlos) dentro de una función
+5. **Cómo corre el trabajo sin abrir permisos** (migración 0006). La app es `crm_app`, que no es dueña de las tablas y
+   está sujeta a la seguridad por fila; completar los roles de **todas** las empresas exige fijar `app.empresa_id` en
+   cada una. Se eligió una función `usuarios.completar_roles_base()` **`SECURITY DEFINER`** (corre con los derechos de
+   `crm_migraciones`, la dueña) y a `crm_app` solo se le da `EXECUTE` sobre ella (se le quita a `PUBLIC`). Mínimo
+   privilegio: no recibe argumentos ni devuelve filas, así que `crm_app` no puede elegir empresa ni nombres; solo inserta
+   los 5 roles base (`es_sistema = true`), solo donde falten (lee antes de escribir) y con `ON CONFLICT DO NOTHING`;
+   `search_path` fijo (`pg_catalog, pg_temp`) con todo calificado, y devuelve `app.empresa_id` a su valor anterior. No
+   hay ningún permiso nuevo sobre las tablas: `crm_app` sigue sin poder escribir en `usuarios.roles` por su cuenta (una
+   prueba lo comprueba). Alternativas descartadas: dar `BYPASSRLS` o una conexión de dueño a la app (abre todo), o una
+   política de seguridad por fila para el trabajo (la app tendría que poder fijar a mano cualquier empresa).
+6. **`usuarios.completar_roles_base()` lee `empresas.empresas`** (solo los ids, para recorrerlos) dentro de una función
    de la migración 0005. Es la única consulta entre esquemas de módulos y la corre el dueño de las tablas, nunca
    `crm_app` (se le quitó el `EXECUTE`). Las claves foráneas entre módulos ya estaban aprobadas.
-6. **Crear una empresa pasa de 3 a 7 viajes** (ver la tabla). Son los 4 de la transacción de los roles base (`BEGIN`,
+7. **Crear una empresa pasa de 3 a 7 viajes** (ver la tabla). Son los 4 de la transacción de los roles base (`BEGIN`,
    `set_config`, el `INSERT` y `COMMIT`); `GET …/roles` por primera vez baja de 9 a 7.

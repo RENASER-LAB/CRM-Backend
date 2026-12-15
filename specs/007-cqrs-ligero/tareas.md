@@ -10,3 +10,4 @@ Responsable: agente implementador (una sola persona). Cada tarea termina con su 
 - [x] T6 Roles base al crear la empresa (decorador en `apps/api`, `AsegurarRolesBase`, migración 0005), `GET …/roles` puro y
   sin excepciones en la regla.
 - [x] T7 Arreglos del revisor: `use …::*`, más SQL, literal `'"'`, `cqrs.rs`, una sola fila por módulo y alias de `apps/api`.
+- [x] T8 Trabajo en segundo plano que completa los roles base (migración 0006, `CRM_ROLES_BASE_INTERVALO_MS`, apagado ordenado).
