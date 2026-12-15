@@ -31,3 +31,13 @@ de ZAP del E2E no saque ningún 500.
 
 **Antes de cada commit** (agente principal e implementadores): `specs/012-agente-publicaciones/compartido.sh`. Si sale
 en 1, el commit toca algo compartido: primero se avisa a la sesión «crm backend» y se espera su respuesta.
+
+**Hallazgos menores de la revisión adelantada, y dónde se resuelven:**
+- Flyer = 2 láminas (4:5 y 9:16): lo impone y lo prueba T8 al armar el flyer.
+- El puente es una sola cuenta para todas las empresas (`Destino.referencia_secreto` no se usa en la imagen): por ahora
+  solo Renaser (aviso abierto de términos de OpenAI). Un puente por conexión, cuando haya otra empresa.
+- `archivos` en `MODULOS_CQRS` de `architecture-tests`: T9, que ya toca ese archivo (compartido, se avisa antes).
+- `rig-agent` sin uso: el arnés va en application y no puede usar Rig. Se decide con el dueño en T8 si se quita.
+- `archivos`: bytes huérfanos si la empresa no existe y tipo declarado sin comparar con los bytes; sin efecto entre
+  empresas (publicaciones solo pasa empresas válidas). Queda anotado para una spec de limpieza.
+- `marcas_nombre_unico` distingue mayúsculas, igual que `empresas`; se mantiene la convención.
