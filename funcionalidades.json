@@ -37,6 +37,12 @@
       "descripcion": "Notificaciones por correo: cola persistente en PostgreSQL (notificaciones.envios, idempotente por clave, con seguridad por fila) y trabajador de Tokio supervisado que manda por SMTP con lettre (local sin TLS solo en loopback; TLS implícito o STARTTLS obligatorio y sin retroceso a texto plano), con reintentos de espera creciente y tope; primer caso: avisar a la persona que agregan a una empresa, una sola vez",
       "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con dobles, cola contra PostgreSQL 18, adaptador contra un SMTP de prueba, trabajador y arquitectura) y scripts/e2e.sh en 0 con el correo recibido en Mailpit",
       "estado": "pasa"
+    },
+    {
+      "id": "F15",
+      "descripcion": "Contactos (fase 3, pieza 1): una persona por empresa con sus teléfonos E.164, correos e id de WhatsApp y su consentimiento con historial; lista paginada por cursor con búsqueda, ver, crear (409 si el teléfono ya existe), editar con versión y registrar consentimiento; permisos contactos:ver y contactos:manejar; seguridad por fila con FORCE y crm_app sin DELETE; auditoría en la misma transacción; API pública buscar_o_crear_por_telefono (idempotente) y resumen para chats y seguimiento",
+      "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con dobles, integración contra PostgreSQL 18, topes de viajes y arquitectura) y scripts/e2e.sh en 0 con la sección «Contactos»",
+      "estado": "pasa"
     }
   ]
 }

@@ -12,7 +12,7 @@ verificador independiente. Un commit por cada tarea terminada.
 - [x] T6 `contactos-outbound`: migración `0001_contactos.sql`, escritura y lectura en PostgreSQL.
 - [x] T7 `contactos-inbound` y composición en `apps/api`; `apps/api/tests/contactos.rs` y topes en `sentencias.rs`.
 - [x] T8 `architecture-tests`: `contactos` en `MODULOS_CQRS` y en el conteo de crates.
-- [ ] T9 Pruebas de seguridad demostradas fallando (RLS, `GRANT`, 403/404/401 y SQL hostil).
-- [ ] T10 E2E: sección «Contactos» de `scripts/e2e.sh`.
+- [x] T9 Pruebas de seguridad demostradas fallando (RLS, `GRANT`, 403/404/401 y SQL hostil).
+- [x] T10 E2E: sección «Contactos» de `scripts/e2e.sh`.
 - [x] T11 Auditoría: `contactos.auditoria` y los puertos con `Autor` (cuando la pieza C esté integrada).
-- [ ] T12 `PROGRESO.md`, `funcionalidades.json`, rama al día con `main` y la base, `verificar.sh` y `e2e.sh` en 0.
+- [x] T12 `PROGRESO.md`, `funcionalidades.json`, rama al día con `main` y la base, `verificar.sh` y `e2e.sh` en 0.
