@@ -56,5 +56,6 @@ CREATE POLICY por_empresa ON usuarios.membresias
 
 -- Mínimo privilegio: crm_app no es dueño de las tablas, así que no puede apagar la seguridad por fila, ni borrar, ni
 -- cambiar la estructura. Las migraciones las corre crm_migraciones.
+-- El rol crm_app tiene que existir antes de migrar: lo crean deploy/local/bd-inicio.sql y scripts/bd-prueba.sh.
 GRANT USAGE ON SCHEMA usuarios TO crm_app;
 GRANT SELECT, INSERT, UPDATE ON usuarios.usuarios, usuarios.roles, usuarios.membresias TO crm_app;

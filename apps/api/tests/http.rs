@@ -15,16 +15,18 @@ use uuid::Uuid;
 
 /// La aplicación conectada a la base de prueba, ya migrada; `None` si no hay base y no se exige.
 async fn app() -> Option<(Router, sqlx::PgPool)> {
-    let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
+    let (Ok(url), Ok(url_dueno)) = (
+        std::env::var("TEST_DATABASE_URL"),
+        std::env::var("TEST_DATABASE_URL_MIGRACIONES"),
+    ) else {
         assert!(
             std::env::var("EXIGIR_BD").is_err(),
-            "falta TEST_DATABASE_URL y EXIGIR_BD=1 la exige"
+            "faltan las URL de la base de prueba y EXIGIR_BD=1 las exige"
         );
-        eprintln!("sin TEST_DATABASE_URL: se salta la prueba de integración");
+        eprintln!("sin TEST_DATABASE_URL y TEST_DATABASE_URL_MIGRACIONES: se salta la prueba de integración");
         return None;
     };
     // Migra el dueño de las tablas; la app y las pruebas usan crm_app, que no lo es.
-    let url_dueno = std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap();
     let dueno = plataforma::bd::conectar(&url_dueno, 2).await.unwrap();
     crm_api::migrar(&dueno).await.unwrap();
     dueno.close().await;
@@ -500,6 +502,14 @@ async fn salud_y_listo() {
     );
 }
 
+/// El código SQLSTATE de un error de la base; 42501 es «permiso denegado».
+fn codigo(r: Result<sqlx::postgres::PgQueryResult, sqlx::Error>) -> Option<String> {
+    match r {
+        Err(sqlx::Error::Database(d)) => d.code().map(|c| c.into_owned()),
+        _ => None,
+    }
+}
+
 #[tokio::test]
 async fn la_app_no_puede_apagar_la_seguridad_por_fila_ni_borrar() {
     let Some((app, pool)) = app().await else { return };
@@ -508,8 +518,9 @@ async fn la_app_no_puede_apagar_la_seguridad_por_fila_ni_borrar() {
     let quitar = sqlx::query("ALTER TABLE usuarios.membresias DISABLE ROW LEVEL SECURITY")
         .execute(&pool)
         .await;
-    assert!(
-        quitar.is_err(),
+    assert_eq!(
+        codigo(quitar),
+        Some("42501".into()),
         "crm_app no debería poder apagar la seguridad por fila"
     );
     // Borrar es desactivar: la app no tiene permiso de DELETE.
@@ -517,7 +528,11 @@ async fn la_app_no_puede_apagar_la_seguridad_por_fila_ni_borrar() {
         .bind(Uuid::parse_str(&a).unwrap())
         .execute(&pool)
         .await;
-    assert!(borrar.is_err(), "crm_app no debería poder borrar empresas");
+    assert_eq!(
+        codigo(borrar),
+        Some("42501".into()),
+        "crm_app no debería poder borrar empresas"
+    );
 }
 
 #[tokio::test]
