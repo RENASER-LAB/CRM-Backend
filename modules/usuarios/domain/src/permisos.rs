@@ -163,7 +163,6 @@ mod pruebas {
                 (p.codigo().ends_with(":manejar") && *p != Permiso::ContactosManejar)
                     || *p == Permiso::AuditoriaVer
             });
-            // `chats:atender` tampoco termina en «:manejar»: se comprueba aparte en `todos_ven_los_chats…`.
             assert!(!maneja, "{rol} no debería nacer manejando nada");
         }
     }

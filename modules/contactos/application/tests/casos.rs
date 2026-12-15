@@ -128,8 +128,8 @@ async fn crear_deja_sus_identidades_principales_en_la_version_1() {
     assert_eq!(
         identidades,
         vec![
-            ("telefono", "+51987654321", true),
-            ("email", "rosa@renaser.pe", true)
+            ("email", "rosa@renaser.pe", true),
+            ("telefono", "+51987654321", true)
         ]
     );
     assert!(v.consentimientos.is_empty());

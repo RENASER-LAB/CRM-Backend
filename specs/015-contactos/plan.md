@@ -27,7 +27,7 @@ ARCH-08, §7 SOLID y §8 CQRS ligero), `no-inventar.md` y `stack-tecnologico.md`
   la base con `clock_timestamp()`. Índice por `(empresa_id, contacto_id, finalidad, canal, registrado_en DESC)`.
 - Las tres con `ENABLE` y `FORCE ROW LEVEL SECURITY` y la política `por_empresa` (igual que `usuarios`).
 - `GRANT`: `SELECT, INSERT, UPDATE` en `contactos`; `SELECT, INSERT` en identidades y consentimientos. Nadie borra.
-- `0002_auditoria.sql` (con la pieza C): `contactos.auditoria` con la forma común de la spec 013, solo `SELECT` e `INSERT`.
+- `contactos.auditoria` va en la misma `0001`: la forma común de la spec 013, solo `SELECT` e `INSERT`, con seguridad por fila.
 - Migración `0007_permisos_de_contactos.sql` de `usuarios`: inserta los dos permisos en `usuarios.permisos` y se los da a los
   roles base de las empresas que ya existen, igual que la 0005.
 
@@ -62,10 +62,11 @@ Errores: 422 `dato_invalido` (con `campo`), 409 `ya_existe`, 409 `conflicto_vers
 - Editar: un `UPDATE … WHERE version = $n RETURNING` dentro de `WITH`, y solo si no toca fila, una lectura dice si no existe o
   si cambió la versión.
 
-## Auditoría (pieza C)
-Los puertos `Guardar…` reciben el `Autor` del cambio y su adaptador inserta la fila en `contactos.auditoria` con
-`plataforma::auditoria::insertar` dentro de la misma transacción. Hasta que `feature/fase-2-auditoria` traiga
-`kernel::EventoAuditoria` y `plataforma::auditoria`, esa parte queda sin hacer; la integración es el último paso.
+## Auditoría (pieza C, ya integrada)
+Los puertos `Guardar…` reciben el `Autor` del cambio (`Autor::equipo(actor)`; `Autor::sistema()` en la API pública) y su
+adaptador inserta la fila con `plataforma::auditoria::insertar` dentro de la misma transacción. Guarda etiquetas y ids
+(`identidades: ["email","telefono"]`, `nombre: con_valor → otro_valor`), nunca los datos personales. `LecturaContactosPg`
+implementa `ConsultaAuditoria` y `apps/api` suma contactos a `Unidas` (`GET /v1/empresas/{e}/auditoria`).
 
 ## Pruebas
 - **Unitarias:** dominio (cada valor con su camino que falla), `kernel::Permiso`, `permisos_iniciales`.

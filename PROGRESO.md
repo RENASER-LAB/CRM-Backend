@@ -73,6 +73,14 @@ Corto a propósito: lo viejo se borra (queda en git).
   el lote, más seis menores); la ronda de arreglos está hecha y falta la 2.ª ronda del revisor y el verificador.
 - Decisiones por confirmar con el dueño al final de la spec (la más importante: el aviso se encola en su propia transacción).
 
+## Estado verificado — 2026-12-15 (contactos, rama `feature/fase-3-contactos`, sobre `feature/fase-2-auditoria`)
+- Spec 015 (`specs/015-contactos/`): módulo `contactos` de cinco crates, esquema propio con su registro de migraciones, seguridad
+  por fila con `FORCE`, `crm_app` sin `DELETE` y solo `INSERT` en identidades, consentimientos y auditoría. Rutas
+  `/v1/empresas/{e}/contactos` (lista con búsqueda, ver, crear, editar con versión y consentimiento) y API pública `contactos-api`
+  (`buscar_o_crear_por_telefono` idempotente y `resumen`). Permisos `contactos:ver` y `contactos:manejar` (migración 0007 de usuarios).
+- Las pruebas de seguridad se demostraron fallando (13 roturas, evidencia en el commit «las pruebas de seguridad se demostraron
+  fallando»). Decisiones del agente por confirmar con el dueño: al final de la spec.
+
 ## Siguiente paso
 - Login: 2.ª ronda del revisor, verificador, PR (base `fix/3-nombre-por-empresa`) y aprobación del dueño.
 - En paralelo, tres features desde el login, cada una en su worktree: los cinco tipos de prueba (004), OpenAPI con

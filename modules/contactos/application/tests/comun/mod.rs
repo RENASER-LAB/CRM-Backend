@@ -106,9 +106,10 @@ impl Estado {
     }
 }
 
-/// Las identidades de un contacto nuevo, todas principales y en el orden de [`NuevoContacto::identidades`].
+/// Las identidades de un contacto nuevo, todas principales y ordenadas por el texto de su tipo, como las devuelve PostgreSQL
+/// (`ORDER BY tipo`).
 fn identidades_de(nuevo: &NuevoContacto) -> Vec<Identidad> {
-    nuevo
+    let mut v: Vec<Identidad> = nuevo
         .identidades()
         .into_iter()
         .map(|(tipo, valor)| Identidad {
@@ -116,7 +117,9 @@ fn identidades_de(nuevo: &NuevoContacto) -> Vec<Identidad> {
             valor: valor.to_owned(),
             es_principal: true,
         })
-        .collect()
+        .collect();
+    v.sort_by_key(|i| i.tipo.como_texto());
+    v
 }
 
 impl GuardarContacto for Almacen {

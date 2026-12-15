@@ -418,6 +418,10 @@ name = "crm-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "contactos-api",
+ "contactos-application",
+ "contactos-inbound",
+ "contactos-outbound",
  "empresas-api",
  "empresas-application",
  "empresas-domain",
