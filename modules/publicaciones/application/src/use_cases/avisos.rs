@@ -26,9 +26,13 @@ fn acotar_mensaje(mensaje: String) -> String {
 }
 
 /// La lámina de un aviso a partir del número que dio otro servicio: solo si cabe en el orden de una lámina (desde 1); si
-/// no, el aviso queda para toda la publicación (un 0 o un número enorme no pueden ir al guardado, que exige `>= 1`).
+/// no, el aviso queda para toda la publicación. El guardado lo pasa a `smallint` (`i16`) y exige `>= 1`: por eso el
+/// rango es 1..=32767 y no el de `u16` (hallazgo de la revisión: un 40000 cerraba el trabajo como fallido).
 fn lamina_valida(numero: u32) -> Option<u16> {
-    u16::try_from(numero).ok().filter(|n| *n >= 1)
+    i16::try_from(numero)
+        .ok()
+        .filter(|n| *n >= 1)
+        .and_then(|n| u16::try_from(n).ok())
 }
 
 /// El código estable de un aviso del dominio.
@@ -101,4 +105,18 @@ pub(super) fn de_render(r: &ResultadoRender) -> Vec<AvisoDePublicacion> {
         });
     }
     avisos
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::lamina_valida;
+
+    #[test]
+    fn la_lamina_del_aviso_cabe_en_smallint_o_va_a_toda_la_publicacion() {
+        assert_eq!(lamina_valida(1), Some(1));
+        assert_eq!(lamina_valida(32767), Some(32767));
+        for fuera in [0, 32768, 40000, 70000] {
+            assert_eq!(lamina_valida(fuera), None, "{fuera}");
+        }
+    }
 }
