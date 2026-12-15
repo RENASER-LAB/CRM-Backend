@@ -16,14 +16,24 @@ pub enum Tarea {
 }
 
 /// Una imagen que acompaña el pedido (referencia de estilo, foto autorizada o la lámina a juzgar).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ImagenEntrada {
     pub tipo_mime: String,
     pub bytes: Vec<u8>,
 }
 
+impl std::fmt::Debug for ImagenEntrada {
+    /// Muestra el tipo y el tamaño, nunca los bytes: una foto de una persona no va a las trazas.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImagenEntrada")
+            .field("tipo_mime", &self.tipo_mime)
+            .field("bytes", &self.bytes.len())
+            .finish()
+    }
+}
+
 /// Pedido de texto. `entrada` es el encargo (JSON en texto); si hay `esquema_json`, la respuesta debe cumplirlo.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct PedidoTexto {
     pub marca: Option<MarcaId>,
     pub tarea: Tarea,
@@ -33,14 +43,41 @@ pub struct PedidoTexto {
     pub imagenes: Vec<ImagenEntrada>,
 }
 
+impl std::fmt::Debug for PedidoTexto {
+    /// Muestra la tarea, la marca y los tamaños, nunca el texto: el encargo puede traer datos de personas.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PedidoTexto")
+            .field("marca", &self.marca)
+            .field("tarea", &self.tarea)
+            .field("instrucciones", &self.instrucciones.len())
+            .field("entrada", &self.entrada.len())
+            .field("esquema_json", &self.esquema_json.is_some())
+            .field("imagenes", &self.imagenes)
+            .finish()
+    }
+}
+
 /// Pedido de imagen: el prompt, las referencias y el tamaño en píxeles.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct PedidoImagen {
     pub marca: Option<MarcaId>,
     pub prompt: String,
     pub referencias: Vec<ImagenEntrada>,
     pub ancho: u32,
     pub alto: u32,
+}
+
+impl std::fmt::Debug for PedidoImagen {
+    /// Muestra la marca, el tamaño y las referencias sin sus bytes; el prompt, solo su largo.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PedidoImagen")
+            .field("marca", &self.marca)
+            .field("prompt", &self.prompt.len())
+            .field("referencias", &self.referencias)
+            .field("ancho", &self.ancho)
+            .field("alto", &self.alto)
+            .finish()
+    }
 }
 
 /// Lo que gastó una llamada. Con la suscripción de ChatGPT no hay costo en dólares: va vacío, pero los tokens sí.
@@ -186,4 +223,36 @@ pub trait ColaIa: Send + Sync {
         trabajo: &TrabajoTomado,
         hasta: OffsetDateTime,
     ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn el_debug_no_vuelca_textos_ni_imagenes() {
+        let imagen = ImagenEntrada {
+            tipo_mime: "image/png".into(),
+            bytes: vec![7; 40],
+        };
+        let texto = PedidoTexto {
+            marca: None,
+            tarea: Tarea::Texto,
+            instrucciones: "secreto de sistema".into(),
+            entrada: "Juana Pérez, DNI 12345678".into(),
+            esquema_json: None,
+            imagenes: vec![imagen.clone()],
+        };
+        let imagen_pedida = PedidoImagen {
+            marca: None,
+            prompt: "retrato de Juana Pérez".into(),
+            referencias: vec![imagen],
+            ancho: 1080,
+            alto: 1350,
+        };
+        let volcado = format!("{texto:?} {imagen_pedida:?}");
+        for privado in ["secreto", "Juana", "12345678", "[7, 7"] {
+            assert!(!volcado.contains(privado), "{privado} salió en {volcado}");
+        }
+    }
 }
