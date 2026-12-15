@@ -6,11 +6,14 @@
 mod aviso;
 mod error;
 mod formato;
+mod hashtags;
 mod laminas;
 mod red;
+mod texto;
 
 pub use aviso::Aviso;
 pub use error::ErrorPublicacion;
 pub use formato::{Estado, Formato, Proporcion};
+pub use hashtags::{Hashtag, Hashtags, normalizar_hashtags};
 pub use laminas::{Lamina, Laminas, ModoCantidad, ReglaLaminas};
 pub use red::{Plataforma, ReglaRed};
