@@ -57,7 +57,9 @@ where
                     panicos,
                     "el trabajador de notificaciones entró en pánico; se relanza"
                 );
-                descansar(pausa(config, panicos), &mut apagado).await;
+                if !descansar(pausa(config, panicos), &mut apagado).await {
+                    return;
+                }
             }
             Err(_) => return,
         }
@@ -73,14 +75,16 @@ fn pausa(config: ConfigTrabajador, veces: u32) -> Duration {
         .map_or(config.espera_maxima, |d| d.min(config.espera_maxima))
 }
 
-/// Duerme `duracion`, o menos si llega la señal de apagado.
-async fn descansar(duracion: Duration, apagado: &mut watch::Receiver<bool>) {
+/// Duerme `duracion`, o menos si llega la señal de apagado. Devuelve `false` si hay que parar: ya se estaba apagando, llegó
+/// la señal o se descartó el emisor del canal (nadie podrá avisar nunca más, y eso se trata como apagado: si no, `changed`
+/// devolvería error al instante y el bucle giraría sin dormir).
+async fn descansar(duracion: Duration, apagado: &mut watch::Receiver<bool>) -> bool {
     if *apagado.borrow() {
-        return;
+        return false;
     }
     tokio::select! {
-        () = tokio::time::sleep(duracion) => {}
-        _ = apagado.changed() => {}
+        () = tokio::time::sleep(duracion) => !*apagado.borrow(),
+        cambio = apagado.changed() => cambio.is_ok() && !*apagado.borrow(),
     }
 }
 
@@ -95,7 +99,7 @@ async fn bucle<P: ProcesarCola>(
     while !*apagado.borrow() {
         let seguir = {
             let apagado = apagado.clone();
-            move || !*apagado.borrow()
+            move || !*apagado.borrow() && apagado.has_changed().is_ok()
         };
         let espera = match proceso.procesar_lote(&seguir).await {
             Ok(r) => {
@@ -121,7 +125,9 @@ async fn bucle<P: ProcesarCola>(
                 pausa(config, errores)
             }
         };
-        descansar(espera, &mut apagado).await;
+        if !descansar(espera, &mut apagado).await {
+            return;
+        }
     }
 }
 

@@ -198,3 +198,29 @@ async fn si_ya_se_estaba_apagando_no_hace_ninguna_vuelta() {
         .unwrap();
     assert_eq!(g.vueltas(), 0);
 }
+
+#[tokio::test]
+async fn si_se_descarta_el_emisor_del_apagado_se_trata_como_apagado_y_no_gira_sin_dormir() {
+    // Descansando: sin emisor, nadie podrá avisar nunca; el trabajador sale en vez de girar.
+    let g = Guion::nuevo([]);
+    let (parar, apagado) = watch::channel(false);
+    let t = lanzar(Arc::clone(&g), config(60_000), apagado);
+    hasta(|| g.vueltas() == 1).await;
+    drop(parar);
+    tokio::time::timeout(Duration::from_secs(2), t)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(g.vueltas(), 1, "no hizo vueltas de más");
+
+    // Con el emisor ya descartado desde antes, tampoco gira: a lo sumo una vuelta y sale al primer descanso.
+    let g = Guion::nuevo([]);
+    let (parar, apagado) = watch::channel(false);
+    drop(parar);
+    let t = lanzar(Arc::clone(&g), config(10), apagado);
+    tokio::time::timeout(Duration::from_secs(2), t)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(g.vueltas() <= 1, "dio {} vueltas", g.vueltas());
+}
