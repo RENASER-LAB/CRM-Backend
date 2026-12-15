@@ -1,0 +1,105 @@
+//! Aplica las reglas al grafo real del workspace y comprueba con grafos de mentira que una violación sí se detecta.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use architecture_tests::{Crate, revisar};
+use std::process::Command;
+
+/// El grafo real: cada miembro del workspace con sus dependencias normales, leído de `cargo metadata`.
+fn grafo_real() -> Vec<Crate> {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let salida = Command::new(cargo)
+        .args(["metadata", "--format-version", "1", "--no-deps", "--offline"])
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
+        .output()
+        .expect("cargo metadata");
+    assert!(
+        salida.status.success(),
+        "{}",
+        String::from_utf8_lossy(&salida.stderr)
+    );
+    let meta: serde_json::Value = serde_json::from_slice(&salida.stdout).unwrap();
+    meta["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| Crate {
+            nombre: p["name"].as_str().unwrap().into(),
+            deps: p["dependencies"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|d| d["kind"].is_null())
+                .map(|d| d["name"].as_str().unwrap().into())
+                .collect(),
+        })
+        .collect()
+}
+
+fn c(nombre: &str, deps: &[&str]) -> Crate {
+    Crate {
+        nombre: nombre.into(),
+        deps: deps.iter().map(|d| (*d).into()).collect(),
+    }
+}
+
+#[test]
+fn el_workspace_cumple_la_arquitectura() {
+    let grafo = grafo_real();
+    assert!(
+        grafo.len() >= 14,
+        "se esperaban los 14 crates, hay {}",
+        grafo.len()
+    );
+    let errores = revisar(&grafo);
+    assert!(errores.is_empty(), "violaciones:\n{}", errores.join("\n"));
+}
+
+#[test]
+fn el_dominio_que_usa_la_base_se_detecta() {
+    let e = revisar(&[c("kernel", &[]), c("ventas-domain", &["kernel", "sqlx"])]);
+    assert_eq!(e, vec!["ventas-domain es núcleo y no puede usar sqlx (ARCH-01)"]);
+}
+
+#[test]
+fn el_handler_que_usa_el_repositorio_se_detecta() {
+    let e = revisar(&[
+        c("ventas-outbound", &[]),
+        c("ventas-inbound", &["ventas-outbound"]),
+    ]);
+    assert_eq!(e, vec!["ventas-inbound no puede depender de ventas-outbound"]);
+}
+
+#[test]
+fn leer_el_dominio_de_otro_modulo_se_detecta() {
+    let e = revisar(&[c("pagos-domain", &[]), c("ventas-outbound", &["pagos-domain"])]);
+    assert_eq!(e, vec!["ventas-outbound no puede depender de pagos-domain"]);
+}
+
+#[test]
+fn la_api_de_otro_modulo_si_se_puede_usar_desde_un_adaptador() {
+    assert!(revisar(&[c("pagos-api", &[]), c("ventas-outbound", &["pagos-api"])]).is_empty());
+    assert!(revisar(&[c("pagos-api", &[]), c("ventas-inbound", &["pagos-api"])]).is_empty());
+}
+
+#[test]
+fn la_aplicacion_no_puede_usar_la_api_de_otro_modulo() {
+    let e = revisar(&[c("pagos-api", &[]), c("ventas-application", &["pagos-api"])]);
+    assert_eq!(e, vec!["ventas-application no puede depender de pagos-api"]);
+}
+
+#[test]
+fn un_ciclo_entre_modulos_se_detecta() {
+    let e = revisar(&[
+        c("pagos-api", &[]),
+        c("ventas-api", &[]),
+        c("ventas-outbound", &["pagos-api"]),
+        c("pagos-outbound", &["ventas-api"]),
+    ]);
+    assert_eq!(e, vec!["ciclo entre módulos: pagos -> ventas -> pagos"]);
+}
+
+#[test]
+fn plataforma_no_puede_depender_de_un_modulo() {
+    let e = revisar(&[c("ventas-api", &[]), c("plataforma", &["ventas-api"])]);
+    assert_eq!(e, vec!["plataforma no puede depender de ventas-api"]);
+}
