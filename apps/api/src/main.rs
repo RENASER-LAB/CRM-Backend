@@ -2,7 +2,10 @@
 
 use plataforma::config::Config;
 use plataforma::{bd, http, telemetria};
+use std::future::IntoFuture;
 use std::process::ExitCode;
+use std::time::Duration;
+use tokio::sync::watch;
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -16,8 +19,11 @@ async fn main() -> ExitCode {
     }
 }
 
+/// Cuánto se espera a que terminen los pedidos en curso al apagar. Pasado ese tiempo, se apaga igual.
+const TOPE_APAGADO: Duration = Duration::from_secs(20);
+
 /// Lee la configuración, migra con el usuario dueño si hay `DATABASE_URL_MIGRACIONES`, conecta la app con
-/// [`bd::conectar`] y sirve [`crm_api::aplicacion`] hasta [`http::senal_de_apagado`].
+/// [`bd::conectar`] y sirve [`crm_api::aplicacion`] hasta [`http::senal_de_apagado`], con tope [`TOPE_APAGADO`].
 async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::desde_entorno()?;
     match &config.url_migraciones {
@@ -33,7 +39,26 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let escucha = tokio::net::TcpListener::bind(config.direccion).await?;
     tracing::info!(direccion = %config.direccion, "crm-backend escuchando");
 
-    axum::serve(escucha, app).with_graceful_shutdown(http::senal_de_apagado()).await?;
+    let (avisar, aviso) = watch::channel(false);
+    tokio::spawn(async move {
+        http::senal_de_apagado().await;
+        let _ = avisar.send(true);
+    });
+    let mut para_servidor = aviso.clone();
+    let servidor = axum::serve(escucha, app)
+        .with_graceful_shutdown(async move {
+            let _ = para_servidor.changed().await;
+        })
+        .into_future();
+    let mut para_tope = aviso;
+    let tope = async move {
+        let _ = para_tope.changed().await;
+        tokio::time::sleep(TOPE_APAGADO).await;
+    };
+    tokio::select! {
+        resultado = servidor => resultado?,
+        () = tope => tracing::warn!("pasó el tope de apagado: se cierra con pedidos sin terminar"),
+    }
     pool.close().await;
     tracing::info!("crm-backend apagado");
     Ok(())
