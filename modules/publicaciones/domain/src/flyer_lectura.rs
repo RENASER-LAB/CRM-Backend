@@ -2,7 +2,7 @@
 //! sobre el veredicto del modelo. Usa los [`DatosCriticos`] de `flyer`; el veredicto final lo arma `qa_flyer`.
 
 use crate::flyer::{CampoCritico, DatosCriticos};
-use crate::texto::sin_espacios;
+use crate::texto::{en_una_linea_acotada, sin_espacios};
 
 /// Lo que el juez leyó en el flyer para un campo. Sin `campo` se busca por posición, como n8n (`read[k]`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -27,29 +27,16 @@ impl Discrepancia {
         let leido = if self.encontrado.is_empty() {
             " (no aparece)".to_owned()
         } else {
-            format!(" (se leyó \"{}\")", acotar(&self.encontrado, self.campo.maximo()))
+            format!(
+                " (se leyó \"{}\")",
+                en_una_linea_acotada(&self.encontrado, self.campo.maximo())
+            )
         };
         format!(
             "{} debe decir exactamente \"{}\"{leido}",
             self.campo.etiqueta(),
             self.esperado
         )
-    }
-}
-
-/// Deja el texto leído en una sola línea, sin comillas, y lo corta en `maximo` caracteres con «…» si sobra. Lo usa
-/// [`Discrepancia::instruccion`].
-fn acotar(texto: &str, maximo: usize) -> String {
-    let limpio: String = texto
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .filter(|c| !matches!(c, '"' | '“' | '”'))
-        .collect();
-    let limpio = limpio.split_whitespace().collect::<Vec<_>>().join(" ");
-    if limpio.chars().count() <= maximo {
-        limpio
-    } else {
-        format!("{}…", limpio.chars().take(maximo).collect::<String>())
     }
 }
 

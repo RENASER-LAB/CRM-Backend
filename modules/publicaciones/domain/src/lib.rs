@@ -39,8 +39,8 @@ pub use laminas::{Lamina, Laminas, ModoCantidad, ReglaLaminas};
 pub use limpieza::limpiar_texto_publico;
 pub use publicacion::Publicacion;
 pub use qa::{
-    Bloqueo, INTENTOS_MAXIMOS, InformeQa, ResultadoQa, debe_reintentar, instruccion_de_reintento,
-    juzgar_lamina,
+    Bloqueo, INTENTOS_MAXIMOS, InformeQa, MAX_INSTRUCCION_DEL_JUEZ, ResultadoQa, debe_reintentar,
+    instruccion_de_reintento, juzgar_lamina, limpiar_instruccion_del_juez,
 };
 pub use qa_flyer::{
     EstrategiaDeReintento, InformeQaFlyer, ResultadoQaFlyer, estrategia_de_reintento, juzgar_flyer,

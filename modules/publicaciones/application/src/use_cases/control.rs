@@ -7,7 +7,9 @@ use super::error::ErrorProducir;
 use super::salidas::SalidaQaLamina;
 use super::sesion::Sesion;
 use crate::ports::outbound::{AvisoDePublicacion, ClavePrompt, Modelos, Prompts, Reloj};
-use publicaciones_domain::{InformeQa, debe_reintentar, instruccion_de_reintento, juzgar_lamina};
+use publicaciones_domain::{
+    InformeQa, debe_reintentar, instruccion_de_reintento, juzgar_lamina, limpiar_instruccion_del_juez,
+};
 use serde_json::{Value, json};
 
 /// Cuántos caracteres de las correcciones del juez pasan al motivo del fallo.
@@ -36,7 +38,8 @@ fn informe_del_dominio(s: SalidaQaLamina) -> InformeQa {
     InformeQa {
         pasa_segun_el_modelo: s.verdict == "pass",
         errores_de_ortografia: s.spelling_errors,
-        instrucciones_de_correccion: s.fix_instructions,
+        // Lo que pide el juez entra al prompt del reintento: una línea, sin comillas y con tope.
+        instrucciones_de_correccion: limpiar_instruccion_del_juez(&s.fix_instructions),
         paleta_ok: s.palette_ok,
         numeracion_ok: s.numbering_ok,
         elementos_no_deseados: s.unwanted_elements,
@@ -44,7 +47,11 @@ fn informe_del_dominio(s: SalidaQaLamina) -> InformeQa {
         identidad: s.identity_match,
         diseno: s.design_match,
         personajes_protegidos: s.protected_characters,
-        letras_deformes: s.malformed_letters,
+        letras_deformes: s
+            .malformed_letters
+            .iter()
+            .map(|l| limpiar_instruccion_del_juez(l))
+            .collect(),
     }
 }
 

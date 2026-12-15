@@ -28,6 +28,23 @@ fn sin_tilde(c: char) -> char {
     }
 }
 
+/// Deja un texto que viene de un modelo en una sola línea, sin comillas (rectas ni tipográficas), y lo corta en `maximo`
+/// caracteres con «…» si sobra. Es lo que se hace con todo texto no confiable antes de que entre a otro prompt (arquitectura
+/// §5): lo usan [`crate::Discrepancia::instruccion`] y [`crate::limpiar_instruccion_del_juez`].
+pub(crate) fn en_una_linea_acotada(texto: &str, maximo: usize) -> String {
+    let limpio: String = texto
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .filter(|c| !matches!(c, '"' | '“' | '”'))
+        .collect();
+    let limpio = limpio.split_whitespace().collect::<Vec<_>>().join(" ");
+    if limpio.chars().count() <= maximo {
+        limpio
+    } else {
+        format!("{}…", limpio.chars().take(maximo).collect::<String>())
+    }
+}
+
 /// `_norm` de n8n (`build_workflows.py:337`): minúsculas, sin tildes, todo lo que no sea `a-z`, `0-9` o espacio pasa
 /// a espacio y los espacios se juntan. Con ella se comparan el gancho, el CTA y el cierre del caption.
 pub(crate) fn para_comparar(texto: &str) -> String {

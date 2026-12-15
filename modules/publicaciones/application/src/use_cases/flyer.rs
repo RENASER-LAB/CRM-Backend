@@ -18,7 +18,8 @@ use crate::ports::outbound::{
 use publicaciones_domain::{
     Aviso, CampoCritico, DatosCriticos, EstrategiaDeReintento, EventoFlyer, Formato, InformeQaFlyer, Lectura,
     Proporcion, ReglaLaminas, ReglaRed, avisar_promesa_prohibida, avisar_textos_largos, debe_reintentar,
-    estrategia_de_reintento, instruccion_de_reintento, juzgar_flyer, normalizar_hashtags, normalizar_vinetas,
+    estrategia_de_reintento, instruccion_de_reintento, juzgar_flyer, limpiar_instruccion_del_juez,
+    normalizar_hashtags, normalizar_vinetas,
 };
 use serde_json::{Value, json};
 
@@ -122,7 +123,8 @@ fn informe_del_dominio(s: Option<SalidaQaFlyer>) -> InformeQaFlyer {
     };
     InformeQaFlyer {
         pasa_segun_el_modelo: s.verdict == "pass",
-        instrucciones_de_correccion: s.fix_instructions,
+        // Lo que pide el juez entra al prompt del reintento: una línea, sin comillas y con tope.
+        instrucciones_de_correccion: limpiar_instruccion_del_juez(&s.fix_instructions),
         fallo_del_juez: false,
         lecturas: s
             .critical_data
@@ -147,7 +149,7 @@ struct PedidoDeLamina<'a> {
 }
 
 /// Pinta una lámina del flyer con IA, la juzga contra los datos críticos y, si no pasa, la rehace una vez: edita la imagen
-/// anterior si hay correcciones, o la genera de nuevo si no. Si tampoco pasa, falla (no se entrega).
+/// anterior si hay correcciones, o la genera de nuevo si no. Si tampoco pasa, se entrega con un aviso de calidad.
 async fn lamina_con_ia<M: Modelos, P: Prompts, R: Reloj>(
     s: &mut Sesion<'_, M, P, R>,
     p: &PedidoDeLamina<'_>,
