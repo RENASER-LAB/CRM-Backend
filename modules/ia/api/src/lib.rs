@@ -1,2 +1,189 @@
-//! Conexiones de IA de cada empresa, rutas por tarea, la cola de trabajos y los adaptadores de modelos (Rig y el puente chatgpt).
-//! Contrato público del módulo: tipos y traits que pueden usar otros módulos.
+//! Lo único del módulo de IA que otros módulos pueden usar: pedir texto (o un juicio con visión) e imágenes con la
+//! conexión que la empresa tiene para esa tarea ([`ServicioIa`]), y la cola de trabajos largos sobre `ia_trabajos`
+//! ([`ColaIa`]). Qué proveedor, qué cuenta y qué modelo se usan es asunto de IA: quien pide no lo sabe (spec 012, plan §6).
+
+use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
+use std::future::Future;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+/// Para qué se usa la IA; elige la ruta en `ia_rutas`. `Analisis` es el juez con visión, con otra ruta que `Texto`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Tarea {
+    Texto,
+    Imagen,
+    Analisis,
+}
+
+/// Una imagen que acompaña el pedido (referencia de estilo, foto autorizada o la lámina a juzgar).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImagenEntrada {
+    pub tipo_mime: String,
+    pub bytes: Vec<u8>,
+}
+
+/// Pedido de texto. `entrada` es el encargo (JSON en texto); si hay `esquema_json`, la respuesta debe cumplirlo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PedidoTexto {
+    pub marca: Option<MarcaId>,
+    pub tarea: Tarea,
+    pub instrucciones: String,
+    pub entrada: String,
+    pub esquema_json: Option<String>,
+    pub imagenes: Vec<ImagenEntrada>,
+}
+
+/// Pedido de imagen: el prompt, las referencias y el tamaño en píxeles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PedidoImagen {
+    pub marca: Option<MarcaId>,
+    pub prompt: String,
+    pub referencias: Vec<ImagenEntrada>,
+    pub ancho: u32,
+    pub alto: u32,
+}
+
+/// Lo que gastó una llamada. Con la suscripción de ChatGPT no hay costo en dólares: va vacío, pero los tokens sí.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Consumo {
+    pub tokens_entrada: u64,
+    pub tokens_salida: u64,
+    pub costo_usd: Option<f64>,
+}
+
+/// Respuesta de texto con su consumo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RespuestaTexto {
+    pub texto: String,
+    pub consumo: Consumo,
+}
+
+/// Imagen generada (PNG) con su consumo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImagenGenerada {
+    pub png: Vec<u8>,
+    pub consumo: Consumo,
+}
+
+/// Por qué falló un pedido a la IA. Ninguna variante lleva secretos ni el texto crudo del proveedor.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ErrorIa {
+    /// Se acabó el cupo del plan o de la clave. El trabajo espera; nunca pasa solo a otra conexión de pago.
+    #[error("se acabó el cupo de la conexión de IA")]
+    SinCupo { vuelve_en: Option<OffsetDateTime> },
+    /// La sesión de la cuenta venció o hay que volver a autorizarla: la reconecta una persona.
+    #[error("la sesión de la cuenta de IA venció")]
+    SesionVencida,
+    /// La empresa no tiene una ruta activa para esa tarea.
+    #[error("no hay una conexión de IA activa para esta tarea")]
+    SinRuta,
+    /// El proveedor no respondió a tiempo.
+    #[error("la IA no respondió a tiempo")]
+    Tiempo,
+    /// El proveedor rechazó o falló el pedido por otro motivo.
+    #[error("el proveedor de IA falló")]
+    Proveedor,
+    /// La respuesta no cumple el esquema pedido.
+    #[error("la respuesta de la IA no cumple el formato pedido")]
+    SalidaInvalida,
+    /// La base o un servicio propio no respondió: se puede reintentar.
+    #[error(transparent)]
+    Almacen(#[from] ErrorAlmacen),
+}
+
+/// Pide texto e imágenes a la IA. La implementa el caso de uso de IA (elige la ruta, toma el turno de la conexión y
+/// registra `ia_ejecuciones` e `ia_llamadas`); la conecta `apps/api`.
+pub trait ServicioIa: Send + Sync {
+    /// Texto o juicio con visión según `pedido.tarea`.
+    fn texto(
+        &self,
+        empresa: EmpresaId,
+        pedido: PedidoTexto,
+    ) -> impl Future<Output = Result<RespuestaTexto, ErrorIa>> + Send;
+
+    /// Genera una imagen PNG.
+    fn imagen(
+        &self,
+        empresa: EmpresaId,
+        pedido: PedidoImagen,
+    ) -> impl Future<Output = Result<ImagenGenerada, ErrorIa>> + Send;
+}
+
+/// Id de un trabajo de la cola de IA (`ia_trabajos`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TrabajoId(Uuid);
+
+impl TrabajoId {
+    /// Envuelve un `Uuid` que ya existe (de la base).
+    pub const fn desde(uuid: Uuid) -> Self {
+        Self(uuid)
+    }
+
+    /// Devuelve el `Uuid` de adentro.
+    pub const fn valor(self) -> Uuid {
+        self.0
+    }
+}
+
+/// Un trabajo para encolar. `referencia` es el id del registro de quien pide (la publicación); `clave` hace idempotente
+/// el pedido: la misma clave en la misma empresa devuelve el trabajo que ya existe.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NuevoTrabajo {
+    pub empresa: EmpresaId,
+    pub tarea: Tarea,
+    pub referencia: Uuid,
+    pub clave: String,
+    pub entrada: String,
+}
+
+/// Un trabajo tomado de la cola, con su intento (que sirve de candado al terminarlo).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrabajoTomado {
+    pub id: TrabajoId,
+    pub empresa: EmpresaId,
+    pub referencia: Uuid,
+    pub entrada: String,
+    pub intento: i16,
+}
+
+/// Por qué terminó mal un trabajo. Son los motivos de `ia_ejecuciones.motivo_fallo`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MotivoFallo {
+    SinSesion,
+    SesionVencida,
+    LimitePlan,
+    ModeloNoDisponible,
+    Tiempo,
+    Otro,
+}
+
+/// La cola de trabajos largos de IA. Tomar usa arriendo (`FOR UPDATE SKIP LOCKED`), como el trabajador de
+/// notificaciones; terminar, fallar o esperar solo valen si el intento coincide.
+pub trait ColaIa: Send + Sync {
+    /// Encola sin duplicar (por `clave`) y devuelve el id del trabajo.
+    fn encolar(&self, trabajo: NuevoTrabajo) -> impl Future<Output = Result<TrabajoId, ErrorAlmacen>> + Send;
+
+    /// Toma el siguiente trabajo listo (en cola o cuya espera venció), si hay.
+    fn tomar_siguiente(&self) -> impl Future<Output = Result<Option<TrabajoTomado>, ErrorAlmacen>> + Send;
+
+    /// Marca el trabajo como terminado con su resultado (JSON en texto).
+    fn terminar(
+        &self,
+        trabajo: &TrabajoTomado,
+        resultado: String,
+    ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
+
+    /// Marca el trabajo como fallido con su motivo.
+    fn fallar(
+        &self,
+        trabajo: &TrabajoTomado,
+        motivo: MotivoFallo,
+    ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
+
+    /// Deja el trabajo esperando cupo hasta `hasta`; vuelve a la cola sola cuando pasa la hora.
+    fn esperar_cupo(
+        &self,
+        trabajo: &TrabajoTomado,
+        hasta: OffsetDateTime,
+    ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
+}
