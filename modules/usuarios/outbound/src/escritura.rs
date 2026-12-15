@@ -163,7 +163,8 @@ impl GuardarMiembro for EscrituraUsuariosPg {
 
 impl GuardarPermisosRol for EscrituraUsuariosPg {
     /// Una sola sentencia en una transacción fijada a la empresa: un `UPDATE` de la versión del rol, solo si coincide y si
-    /// no es el rol protegido, y, con lo que ese `UPDATE` devuelve, borra los permisos que ya no van y agrega los nuevos
+    /// no es el rol protegido, y, con lo que ese `UPDATE` devuelve, borra los permisos del catálogo que ya no van (no los
+    /// códigos que este binario no conoce) y agrega los nuevos
     /// (`ON CONFLICT DO NOTHING` deja los que ya estaban). El `UPDATE` bloquea la fila del rol: dos cambios a la vez se
     /// ordenan y el segundo ve la versión vieja. Si no toca ninguna fila, una segunda lectura dice por qué: no existe, es
     /// el protegido o la versión cambió.
@@ -174,7 +175,14 @@ impl GuardarPermisosRol for EscrituraUsuariosPg {
         permisos: &[Permiso],
         version: Version,
     ) -> Result<RolConPermisos, ErrorGuardar> {
-        let codigos: Vec<&str> = permisos.iter().map(|p| p.codigo()).collect();
+        let puestos: Vec<&str> = permisos.iter().map(|p| p.codigo()).collect();
+        // Solo se quitan los permisos que este binario conoce y no se piden: un código de una fase más nueva, que
+        // este binario no ve, no se borra por un PUT de un binario viejo.
+        let quitados: Vec<&str> = Permiso::TODOS
+            .iter()
+            .filter(|p| !permisos.contains(p))
+            .map(|p| p.codigo())
+            .collect();
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let cambiado: Option<(String, bool, i32)> = sqlx::query_as(
             "WITH rol AS (
@@ -183,7 +191,7 @@ impl GuardarPermisosRol for EscrituraUsuariosPg {
                  RETURNING id, nombre, es_sistema, version),
              quitados AS (
                  DELETE FROM usuarios.rol_permisos rp USING rol
-                 WHERE rp.empresa_id = $1 AND rp.rol_id = rol.id AND rp.permiso_codigo <> ALL($5::text[])),
+                 WHERE rp.empresa_id = $1 AND rp.rol_id = rol.id AND rp.permiso_codigo = ANY($6::text[])),
              puestos AS (
                  INSERT INTO usuarios.rol_permisos (empresa_id, rol_id, permiso_codigo)
                  SELECT $1, rol.id, codigo FROM rol, unnest($5::text[]) AS codigo
@@ -194,7 +202,8 @@ impl GuardarPermisosRol for EscrituraUsuariosPg {
         .bind(rol.valor())
         .bind(version.0)
         .bind(ROL_PROTEGIDO)
-        .bind(codigos)
+        .bind(puestos)
+        .bind(quitados)
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_almacen)?;
