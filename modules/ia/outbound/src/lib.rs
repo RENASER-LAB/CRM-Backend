@@ -2,7 +2,9 @@
 //! Adaptadores de salida: SQLx, migraciones y clientes externos.
 
 pub mod errores;
+pub mod puente;
 pub mod rig_texto;
 
 pub use errores::ErrorArmado;
+pub use puente::PuenteImagen;
 pub use rig_texto::{ConectarModelo, RigTexto, SesionesChatgpt};

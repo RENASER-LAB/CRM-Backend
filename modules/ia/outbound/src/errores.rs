@@ -20,9 +20,6 @@ pub enum ErrorArmado {
     /// La dirección base del puente no es una URL http o https.
     #[error("la dirección del puente de IA no es válida")]
     DireccionInvalida,
-    /// No se pudo crear el cliente HTTP del puente.
-    #[error("no se pudo crear el cliente HTTP del puente de IA")]
-    ClienteHttp,
 }
 
 /// Códigos de error de OpenAI que significan «se acabó el cupo» (`provider_response.rs:287-293`, la lista de códigos
