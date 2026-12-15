@@ -2,23 +2,40 @@
 //! vistas (lectura), las reglas por red, las plantillas de `render` y los prompts. Los implementa `publicaciones-outbound`;
 //! en las pruebas del caso de uso, dobles con el mismo contrato (LSP).
 
+mod actores;
+mod archivos;
 mod auditoria;
+mod cola;
+mod entorno;
 mod escritura;
+mod fuentes;
 mod identidad;
 mod lectura;
+mod marcas;
+mod modelos;
 mod prompts;
 mod regla_red;
 mod render;
 
+pub use actores::{AuditarPedido, AvisarCoordinacion, MotivoAviso, ResolverActor};
+pub use archivos::{ErrorGuardarImagen, GuardarImagen};
 pub use auditoria::{ActorAuditoria, DatosAuditoria};
+pub use cola::{ColaPedidos, MotivoFallo, NuevoPedido, TrabajoPedido};
+pub use entorno::{Entorno, NuevoId, Reloj};
 pub use escritura::{
     ArchivoDeLamina, CargarPublicacion, DejarPorAprobar, ErrorEnviarAprobacion, ErrorGuardarLamina,
     ErrorGuardarPublicacion, GuardarArchivoDeLamina, GuardarPublicacion, PublicacionCargada,
     PublicacionNueva,
 };
+pub use fuentes::{BuscarFuentes, FuenteCandidata};
 pub use identidad::PublicacionId;
 pub use lectura::{
     CursorPublicaciones, LaminaVista, LeerPublicaciones, PublicacionVista, ResumenPublicacion,
+};
+pub use marcas::{EstadoDeEmpresa, LeerMarca, MarcaDeTrabajo};
+pub use modelos::{
+    ErrorModelo, Imagen, JuzgarImagen, Modelos, PedidoJuicio, PedidoPintura, PedidoRedaccion, PintarImagen,
+    RedactarTexto,
 };
 pub use prompts::{ClavePrompt, PromptVigente, Prompts};
 pub use regla_red::{CargarReglaRed, ErrorGuardarReglaRed, GuardarReglaRed};
