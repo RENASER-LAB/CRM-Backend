@@ -34,6 +34,9 @@ const SQL_TOMAR: &str = "WITH tomados AS (
     FROM tomados t WHERE e.id = t.id
     RETURNING e.id, e.empresa_id, e.clave, e.destinatario_correo, e.destinatario_nombre, e.asunto, e.cuerpo, e.intentos";
 
+/// El motivo de un envío cuyos datos guardados ya no pasan la validación del dominio: no se puede mandar.
+pub const MOTIVO_DATO_ROTO: &str = "los datos guardados del envío no son válidos";
+
 /// Los tres resultados de un intento. Todos exigen que la fila siga pendiente y con los intentos con que se tomó.
 const SQL_ENVIADO: &str = "UPDATE notificaciones.envios
     SET estado = 'enviado', enviado_en = now(), ultimo_error = NULL, actualizado_en = now()
@@ -152,6 +155,25 @@ impl ColaDeEnvios for EnviosPg {
             .fetch_all(&mut *tx)
             .await
             .map_err(error_almacen)?;
+        // Una fila que no pasa la validación del dominio no tumba el lote: se marca fallida en esta misma transacción y las
+        // demás siguen. Solo se dice su id y el campo roto, nunca el contenido.
+        let mut envios = Vec::with_capacity(filas.len());
+        for fila in filas {
+            let (id, intentos) = (fila.id(), fila.intentos());
+            match fila.a_envio() {
+                Ok(envio) => envios.push(envio),
+                Err(e) => {
+                    tracing::error!(envio = %id, error = %e, "envío con un dato roto en la cola: pasa a fallido");
+                    sqlx::query(SQL_FALLIDO)
+                        .bind(id)
+                        .bind(intentos)
+                        .bind(MOTIVO_DATO_ROTO)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(error_almacen)?;
+                }
+            }
+        }
         tx.commit().await.map_err(error_almacen)?;
         if agotados > 0 {
             tracing::error!(
@@ -159,7 +181,7 @@ impl ColaDeEnvios for EnviosPg {
                 "envíos que se tomaron sin confirmarse hasta agotar sus intentos: pasan a fallido"
             );
         }
-        filas.into_iter().map(FilaEnvio::a_envio).collect()
+        Ok(envios)
     }
 
     /// Aplica la decisión con el `UPDATE` que le toca ([`SQL_ENVIADO`], [`SQL_REINTENTAR`] o [`SQL_FALLIDO`]), todos con

@@ -7,7 +7,7 @@ mod filas;
 mod smtp;
 
 pub use config_smtp::{ConfigSmtp, DatosSmtp, ErrorConfigSmtp, ModoSmtp};
-pub use envios::EnviosPg;
+pub use envios::{EnviosPg, MOTIVO_DATO_ROTO};
 pub use smtp::CorreoSmtp;
 
 use sqlx::migrate::Migrator;

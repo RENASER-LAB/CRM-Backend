@@ -19,6 +19,16 @@ pub(crate) struct FilaEnvio {
 }
 
 impl FilaEnvio {
+    /// El id de la fila, para poder marcarla fallida si no sirve ([`Self::a_envio`] la consume).
+    pub(crate) fn id(&self) -> Uuid {
+        self.id
+    }
+
+    /// Los intentos con que se tomó, el candado al marcarla.
+    pub(crate) fn intentos(&self) -> i32 {
+        self.intentos
+    }
+
     /// Vuelve a validar lo que viene de la base y arma la entidad. Un dato roto es un error interno que no repite el
     /// contenido (podría llevar datos personales): solo dice el id y el campo.
     pub(crate) fn a_envio(self) -> Result<Envio, ErrorAlmacen> {

@@ -16,7 +16,7 @@ use notificaciones_application::{ConfigCola, ProcesarCola, ServicioCola};
 use notificaciones_domain::{
     DatosEnvio, Envio, FalloEnvio, MOTIVO_SIN_INTENTOS, Motivo, NuevoEnvio, PoliticaReintentos,
 };
-use notificaciones_outbound::EnviosPg;
+use notificaciones_outbound::{EnviosPg, MOTIVO_DATO_ROTO};
 use plataforma::bd::transaccion_de;
 use serde_json::json;
 use sqlx::{PgPool, Row};
@@ -613,4 +613,43 @@ async fn quien_no_puede_agregar_personas_no_dispara_ningun_aviso() {
     .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     assert_eq!(envios_de(&pool, id).await.len(), antes);
+}
+
+#[tokio::test]
+async fn una_fila_con_un_dato_roto_se_marca_fallida_y_no_tumba_el_lote() {
+    let Some((pool, _c)) = aislar().await else { return };
+    let (cola, e) = (EnviosPg::nuevo(pool.clone()), empresa(&pool).await);
+    let (buena1, rota, buena2) = (clave("buena1"), clave("rota"), clave("buena2"));
+    cola.encolar(e, &nuevo(&buena1)).await.unwrap();
+    cola.encolar(e, &nuevo(&buena2)).await.unwrap();
+    // Una fila que la base acepta (minúsculas, largo) pero el dominio no: un correo sin arroba.
+    let mut tx = transaccion_de(&pool, e).await.unwrap();
+    sqlx::query(
+        "INSERT INTO notificaciones.envios (empresa_id, clave, destinatario_correo, destinatario_nombre, asunto, cuerpo)
+         VALUES ($1, $2, 'sin-arroba', 'X', 'a', 'b')",
+    )
+    .bind(e.valor())
+    .bind(&rota)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let lote = cola
+        .tomar_lote(10, Duration::from_secs(60), &politica(3))
+        .await
+        .unwrap();
+    let mut claves: Vec<_> = lote
+        .iter()
+        .map(|e| e.contenido().clave().como_texto().to_owned())
+        .collect();
+    claves.sort();
+    let mut esperadas = vec![buena1.clone(), buena2.clone()];
+    esperadas.sort();
+    assert_eq!(claves, esperadas, "las filas buenas siguen en el lote");
+    assert_eq!(
+        fila(&pool, &rota).await,
+        ("fallido".into(), 1, Some(MOTIVO_DATO_ROTO.into()), false)
+    );
+    assert_eq!(fila(&pool, &buena1).await.0, "pendiente");
 }
