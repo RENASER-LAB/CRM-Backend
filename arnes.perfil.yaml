@@ -13,7 +13,7 @@ comandos:
   aclarar: "skill: pregunta lo ambiguo a quien decide, en el diálogo de la consola y con la opción recomendada primero"
   planear: "skill: plan técnico (tablas, migraciones de SQLx y contrato de la API), con el enlace oficial de cada pieza que use"
   dividir: "skill: tareas ordenadas"
-  reproducir: "agente: issue + prueba que falla por la causa"
+  reproducir: "agente: gh issue create --label bug (qué pasa, cómo reproducirlo y qué se espera) + prueba que falla por la causa"
   implementar: "agente: el cambio y sus pruebas, nada fuera del alcance"
   # Compilar Rust es un trabajo pesado: pasa por pesado.sh (uno a la vez en la máquina y con tope de memoria).
   verificar: "~/.config/renaser-e2e/herramientas/pesado.sh scripts/verificar.sh"
@@ -28,5 +28,7 @@ reglas:
   - "Primero el plan aprobado por el dueño (tablas, API y orden de trabajo); después el código."
   - "Nunca contra producción ni con sus secretos."
   - "Solo el dueño aprueba y fusiona."
+  - "Cada funcionalidad nueva es una feature: su rama y su PR."
+  - "Cada bug encontrado es primero un issue con la etiqueta bug; se arregla en un PR que explica qué pasó, por qué y cómo se arregló, y lo cierra con Closes #N."
   - "Reglas de código en .claude/rules/ (no inventar, stack tecnológico y arquitectura, que la escribe el dueño)."
   - "Sin crates nuevos ni librerías propias sin aprobación del dueño; siempre con la documentación oficial."
