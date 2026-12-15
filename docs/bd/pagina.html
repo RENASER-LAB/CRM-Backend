@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Base de datos del CRM</title>
+<meta name="claude:search" content="Diseño de base de datos multiempresa para un CRM en PostgreSQL, explicado fase por fase: entidad-relación, modelo relacional, de la primera a la quinta forma normal y desnormalización, con el modelo lógico en cada fase. Se elige un grupo de tablas, se busca por tabla o columna y se copia el SQL. Esquema, ER, normalización, diccionario de datos.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c1a17);--ink:light-dark(#10201c,#e9f2ee);--soft:light-dark(#4c5f59,#a5b8b1);--line:light-dark(#cfdad6,#2b413a);--deep:#00463c;--field:light-dark(#e6f5c8,#1c3a2f);--link:light-dark(#00604f,#b9e08a);--bad:light-dark(#b3301b,#ff9d8c);--badbg:light-dark(#ffe4de,#4a2119)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:700;line-height:1.15;margin:0;text-wrap:balance}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05}h2{font-size:clamp(25px,3vw,34px)}h3{font-size:19px}
+p{margin:0;max-width:68ch}a{color:var(--link)}code{font:600 14px ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.w{padding-inline:max(5vw,16px)}.w>*{max-width:1240px;margin-inline:auto}
+header{background:var(--deep);color:#fff;padding-top:clamp(26px,4vw,48px)}header p{color:#dcebe5;margin-top:12px}header .a{display:grid;gap:26px}
+.steps{display:flex;gap:6px;overflow-x:auto}
+.steps button{all:unset;box-sizing:border-box;cursor:pointer;flex:none;white-space:nowrap;padding:12px 14px 14px;background:#0b5a4d;border-radius:8px 8px 0 0;display:grid;gap:2px;align-content:start}.steps b{font:700 17px/1.2 "Inter Tight",Inter,sans-serif}.steps span{font-size:14px;color:#cfe3db}
+.steps [aria-selected=true]{background:var(--bg);color:var(--ink)}.steps [aria-selected=true] span{color:var(--soft)}
+:focus-visible{outline:3px solid #ff6f59!important;outline-offset:2px}
+main>section{display:grid;gap:26px;padding-block:34px 60px}main>section[hidden]{display:none}
+.exp{display:grid;gap:20px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{font:600 15px Inter,sans-serif;min-height:44px;padding:8px 14px;border:1px solid var(--soft);border-radius:22px;background:none;color:var(--ink);cursor:pointer}.chips [aria-pressed=true]{background:var(--deep);color:#fff;border-color:var(--deep)}
+.scroll{overflow-x:auto}.key{display:flex;flex-wrap:wrap;gap:8px 24px;font-size:15px}
+svg{display:block;width:100%;min-width:860px;max-width:1120px;height:auto}svg text{font-family:Inter,sans-serif;fill:var(--ink)}svg .e{fill:var(--field);stroke:var(--link);stroke-width:1.5}svg line{stroke:var(--soft);stroke-width:1.5}
+.rel{display:grid;gap:12px 48px;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr))}
+.r{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,.9fr) minmax(0,1fr);align-items:center}
+.r>b{background:var(--field);border:1.5px solid var(--link);border-radius:6px;padding:10px 8px;text-align:center;font-size:15px;line-height:1.25}
+.r>div{display:grid;grid-template-columns:auto 1fr auto;font-size:14px;text-align:center;padding-inline:6px}.r>div i{grid-column:1/-1;font-style:normal;border-bottom:1.5px solid var(--soft);padding-bottom:3px;line-height:1.2}.r>div u{text-decoration:none;font-weight:600;color:var(--link)}
+.cards{columns:360px;column-gap:40px}.t{break-inside:avoid;padding:0 0 26px;display:grid;gap:6px}.t p{font-size:15px}
+.t h3{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}.tag{font:600 13px Inter,sans-serif;color:var(--link)}
+.t ul{list-style:none;margin:2px 0 0;padding:0;border-top:2px solid var(--link)}.t li{border-bottom:1px solid var(--line);padding:5px 0;font-size:14px;line-height:1.4;display:flex;flex-wrap:wrap;gap:0 10px;justify-content:space-between}.t li span{color:var(--soft)}.t li small{flex-basis:100%;font-size:13px;color:var(--soft)}
+.t li.pk code{text-decoration:underline;text-underline-offset:3px}.t li.bad{background:var(--badbg);padding-inline:8px}.t li.bad span{color:var(--bad);font-weight:600}.t li.ok{background:var(--field);padding-inline:8px}.t li.ok span{color:var(--link);font-weight:600}
+.x{background:var(--badbg);padding:8px 10px;font-size:14px!important}
+.ba{display:grid;gap:16px 28px;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));align-items:start}.no{color:var(--bad)}.si{color:var(--link)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;vertical-align:top;padding:6px 10px 6px 0;border-bottom:1px solid var(--line)}th{color:var(--soft)}
+.den{min-width:720px}.den td:first-child{font-weight:600}
+.box{background:var(--field);padding:22px;border-radius:8px;display:grid;gap:18px}
+.tools{display:flex;flex-wrap:wrap;gap:10px}input,.go{font:inherit;min-height:44px;border:1px solid var(--soft);background:var(--bg);color:var(--ink);border-radius:6px;padding:8px 14px}input{flex:1 1 220px}.go{background:var(--deep);border-color:var(--deep);color:#fff;font-weight:600;cursor:pointer}
+.pn{display:flex;justify-content:space-between;padding-bottom:50px}.pn [hidden]{display:block;visibility:hidden}
+ol{margin:0;padding-left:22px;display:grid;gap:12px;max-width:80ch}
+@media(max-width:600px){.steps b{font-size:16px}.r{grid-template-columns:minmax(0,1fr) 92px minmax(0,1fr)}}
+</style></head><body>
+<header class="w"><div class="a"><div><h1>La base de datos, fase por fase</h1><p>Del dibujo de las entidades a la base final. En cada fase ves qué cambia, por qué y cómo queda el modelo. Propuesta para tu revisión.</p></div><div class="steps" role="tablist" id="tabs"></div></div></header>
+<main class="w">
+<section id="p-entidad-relacion" role="tabpanel">
+<h2>El CRM sigue un camino: marca, campaña, contacto, pedido y pago</h2>
+<div class="key"><span><b>Caja:</b> algo que el CRM guarda</span><span><b>Línea:</b> cómo se relacionan</span><span><b>1 y N:</b> uno y muchos. Un producto tiene muchas campañas</span></div>
+<div class="scroll" tabindex="0" role="img" aria-label="Diagrama entidad-relación con las 16 entidades principales"><svg id="dia" viewBox="0 0 1120 660"></svg></div>
+<p>Esas son las entidades principales. Elige un grupo para ver sus relaciones.</p>
+<div class="chips" data-c></div><div class="rel" id="rel"></div></section>
+<section id="p-fase" role="tabpanel" hidden><div id="exp" class="exp"></div>
+<div class="exp" style="gap:12px"><h2 id="ml"></h2><p id="mk"></p></div><div class="chips" data-c></div><p id="sin" role="status"></p><div class="cards" id="mod"></div></section>
+<section id="p-desnormalizacion" role="tabpanel" hidden>
+<h2>Al final se repiten unos pocos datos, a propósito</h2>
+<p>La regla: un dato se repite solo si sirve para proteger, para recordar o para ir rápido. Si no cumple ninguna, se calcula.</p>
+<div class="scroll"><table class="den"><thead><tr><th>Tabla</th><th>Qué se repite</th><th>Motivo</th><th>Por qué</th></tr></thead><tbody id="den"></tbody></table></div>
+<div class="box"><h3>Lo que no se guarda, porque se calcula</h3><p>El total y el saldo de un pedido, los cupos libres, quién asistió y la meta de cada marca. Si alguno resulta lento con datos reales, se mide y recién ahí se decide.</p></div>
+<h2>El modelo final: {{FINAL}} tablas</h2><p>Todas las tablas de una empresa llevan además <code>empresa_id</code>; aquí se oculta para leer mejor. El SQL creó las {{FINAL}} tablas y sus {{FK}} relaciones en un PostgreSQL 17 temporal, y la base rechazó mezclar dos empresas.</p>
+<div class="chips" data-c></div><div class="tools"><input id="q" type="search" placeholder="Buscar en las {{FINAL}} tablas" aria-label="Buscar tabla o columna"><button id="cp" class="go" type="button">Copiar el SQL</button></div><p id="n" role="status"></p><div class="cards" id="fin"></div>
+<div class="box" id="redes"><h2>Redes de cada empresa: un token por empresa, guardado fuera de la base</h2>
+<div class="scroll"><table class="den"><thead><tr><th>Red</th><th>Cuántos tokens</th><th>Cuánto dura</th></tr></thead><tbody>
+<tr><td>Meta: Facebook, Instagram y WhatsApp</td><td>Uno por empresa; cubre las páginas y cuentas que esa empresa autorizó</td><td>No caduca, salvo que la empresa quite el permiso</td></tr>
+<tr><td>TikTok</td><td>Uno por cada cuenta de TikTok</td><td>2 horas; se renueva solo con otro que dura 180 días</td></tr></tbody></table></div>
+<p>Con 100 empresas son unos 100 tokens de Meta, más uno por cada cuenta de TikTok. Ni Meta ni TikTok ofrecen publicar sin guardar uno. La tabla <code>integraciones</code> guarda de quién es cada uno, su estado y dónde está; el token vive en un gestor de secretos cifrado.</p>
+<p>Fuentes: <a href="https://developers.facebook.com/docs/facebook-login/facebook-login-for-business">Facebook Login for Business</a>, <a href="https://developers.facebook.com/docs/facebook-login/security">seguridad</a> y <a href="https://developers.tiktok.com/doc/oauth-user-access-token-management">tokens de TikTok</a>.</p></div>
+<div class="box" id="ia"><h2>La IA de cada empresa: ChatGPT para el contenido, DeepSeek para el chatbot</h2>
+<div class="scroll"><table class="den"><thead><tr><th>Tarea</th><th>Con qué trabaja</th><th>Cómo lo controla la base</th></tr></thead><tbody>
+<tr><td>Imágenes</td><td>Suscripción de ChatGPT de la empresa</td><td>Va en cola, un trabajo a la vez por cuenta</td></tr>
+<tr><td>Carruseles</td><td>La misma suscripción</td><td>Un trabajo por lámina: si falla una, se repite solo esa</td></tr>
+<tr><td>Análisis y textos</td><td>La misma suscripción</td><td>En la misma cola; si se acaba el cupo, espera</td></tr>
+<tr><td>Chatbot</td><td>DeepSeek con clave de API, siempre</td><td>Rechaza cualquier otro proveedor y la suscripción</td></tr></tbody></table></div>
+<p>Cada empresa tiene sus propias conexiones y no puede usar las de otra. La base guarda el estado de cada una y dónde está su llave, nunca la llave.</p>
+<p><b>Por confirmar con OpenAI:</b> su vía oficial para usar el plan en otras apps («Sign in with ChatGPT») hoy es para socios seleccionados, con lista de espera, y todavía no genera imágenes. Sus términos no dejan compartir una cuenta entre personas.</p>
+<p>Fuentes: <a href="https://developers.openai.com/siwc/request-client-id">acceso</a>, <a href="https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations">límites</a> y <a href="https://openai.com/policies/services-agreement/">acuerdo de servicios</a>.</p></div>
+<div class="box" id="decidir"><h2>Lo que falta que decidas</h2><ol>
+<li><b>¿Una persona puede tener varios roles en la misma empresa?</b> Puse uno, como en tu frontend.</li>
+<li><b>¿Los módulos pueden unirse con claves foráneas?</b> Recomiendo que sí: protegen los datos y la lectura sigue por la API.</li>
+<li><b>¿Estos nueve grupos serán los módulos del backend?</b></li>
+<li><b>¿PostgreSQL 18 o 19?</b> Los identificadores usan <code>uuidv7()</code>. En la prueba con la 17 los reemplacé por identificadores al azar.</li>
+<li><b>¿Funciones limitadas para entrar, aceptar invitaciones y recibir avisos externos?</b> Ocurren antes de saber la empresa. Las recomiendo para no abrir el candado.</li>
+<li><b>¿La meta de publicaciones es por cuenta?</b> La de la marca sería la suma.</li>
+<li><b>¿Dónde se guardan los tokens y llaves?</b> Recomiendo un gestor de secretos cifrado, por ejemplo el de AWS, donde ya tienes cuenta.</li></ol>
+<p>También falta el proveedor de ingreso (OIDC), los modelos de IA, quién paga la clave de DeepSeek (cada empresa o la plataforma) y con qué se crean los vectores para buscar en documentos.</p></div>
+</section><div class="pn"><button class="go" id="ant" type="button">Anterior</button><button class="go" id="sig" type="button">Siguiente</button></div></main>
+<script type="application/json" id="bd">__BD__</script><script type="text/plain" id="sql">__SQL__</script>
+<script>{
+const $=i=>document.getElementById(i),e=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),A=s=>[...document.querySelectorAll(s)];
+const {m,t,er,f}=JSON.parse($('bd').textContent);let g='acceso',fase=0,en=0;
+const E={Usuario:[0,0,'correo, nombre'],Empresa:[1,0,'nombre, RUC'],Marca:[2,0,'nombre, color'],Publicación:[0,1,'formato, texto'],Campaña:[1,1,'nombre, fechas'],Producto:[2,1,'nombre, precio'],Fecha:[3,1,'día, lugar, cupos'],Oportunidad:[0,2,'etapa'],Lead:[1,2,'origen, fecha'],Contacto:[2,2,'nombre, teléfono'],Inscripción:[3,2,'código QR, llegada'],Pedido:[0,3,'estado, moneda'],Pago:[1,3,'monto, vía'],Conversación:[2,3,'estado, tema'],Mensaje:[3,3,'texto, hora'],Canal:[2,4,'red o número']};
+const L=[['Usuario','N','trabaja en','N','Empresa'],['Empresa','1','tiene','N','Marca'],['Marca','1','ofrece','N','Producto'],['Publicación','N','difunde','1','Campaña'],['Campaña','N','promociona','1','Producto'],['Producto','1','se da en','N','Fecha'],['Campaña','1','trae','N','Lead'],['Fecha','1','recibe','N','Inscripción'],['Oportunidad','N','nace de','1','Lead'],['Lead','N','es de','1','Contacto'],['Contacto','1','hace','N','Inscripción'],['Oportunidad','1','termina en','N','Pedido'],['Pedido','1','recibe','N','Pago'],['Contacto','1','conversa en','N','Conversación'],['Conversación','1','contiene','N','Mensaje'],['Canal','1','recibe','N','Conversación']];
+const W=160,H=58,X=n=>10+E[n][0]*313,Y=n=>8+E[n][1]*146;
+$('dia').innerHTML=L.map(([a,c,v,d,b])=>{if(E[a][1]==E[b][1]){const x1=X(a)+W,x2=X(b),y=Y(a)+H/2;return `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}"/><text x="${x1+8}" y="${y-8}" font-size="15" font-weight="600">${c}</text><text x="${x2-8}" y="${y-8}" font-size="15" font-weight="600" text-anchor="end">${d}</text><text x="${(x1+x2)/2}" y="${y+19}" font-size="14" text-anchor="middle">${v}</text>`}
+if(Y(a)>Y(b)){[a,c,d,b]=[b,d,c,a]}const x=X(a)+W/2,y1=Y(a)+H,y2=Y(b);return `<line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}"/><text x="${x-9}" y="${y1+18}" font-size="15" font-weight="600" text-anchor="end">${c}</text><text x="${x-9}" y="${y2-8}" font-size="15" font-weight="600" text-anchor="end">${d}</text><text x="${x+10}" y="${(y1+y2)/2+5}" font-size="14">${v}</text>`}).join('')+Object.entries(E).map(([n,z])=>`<rect class="e" x="${X(n)}" y="${Y(n)}" width="${W}" height="${H}" rx="6"/><text x="${X(n)+W/2}" y="${Y(n)+25}" font-size="17" font-weight="600" text-anchor="middle">${n}</text><text x="${X(n)+W/2}" y="${Y(n)+45}" font-size="13" text-anchor="middle">${z[2]}</text>`).join('');
+const tb=(h,r)=>`<table><thead><tr>${h.map(x=>`<th>${e(x)}</th>`).join('')}</tr></thead><tbody>${r.map(z=>`<tr>${z.map(x=>`<td>${e(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+const P=[['entidad-relacion','Entidad-relación','El dibujo'],['modelo-relacional','Relacional','{{BORRADOR}} tablas',0],['norma-1','1.ª norma','{{F1}} tablas',1],['norma-2','2.ª norma','{{F2}} tablas',2],['norma-3','3.ª norma','{{F2}} tablas',3],['norma-4','4.ª norma','{{F2}} tablas',4],['norma-5','5.ª norma','{{F5}} tablas',5],['desnormalizacion','Desnormalizar','{{FINAL}} tablas, final']];
+const T=[
+{h:'Cada entidad se vuelve una tabla, todavía con errores',p:['Es el paso directo del dibujo a tablas. Las relaciones 1 a N se vuelven una columna que apunta a la otra tabla. Lo que tiene muchos valores queda, por ahora, como una lista dentro de una celda.','Eso está mal, y las fases siguientes lo corrigen una por una.'],x:[]},
+{h:'1.ª norma: un solo dato por celda',p:['<b>Problema:</b> con una lista en texto, para saber qué números atienden eventos hay que leer celda por celda, y nada impide escribir «evento» y «Eventos».','<b>Qué hice:</b> cada lista se volvió una tabla, con una fila por valor. Por eso es la fase que más tablas crea: {{NACEN}}.'],x:[['Antes: lineas_whatsapp',[['número','usos'],[['930','Eventos, Contratación']]]],['Después: linea_usos',[['número','uso'],[['930','Eventos'],['930','Contratación']]]]]},
+{h:'2.ª norma: depender de toda la clave',p:['<b>Problema:</b> la clave de <code>rol_permisos</code> es rol + permiso, pero la descripción depende solo del permiso. Se repite en cada rol y corregirla exige cambiar muchas filas.','<b>Qué hice:</b> nace <code>permisos</code> con su descripción. Lo mismo con <code>pedido_items</code>: el nombre es del producto, así que sale de ahí.'],x:[['Antes: rol_permisos',[['rol','permiso','descripción'],[['Atención','pagos:validar','Validar un pago'],['Gerencia','pagos:validar','Validar un pago']]]],['Después: rol_permisos',[['rol','permiso'],[['Atención','pagos:validar'],['Gerencia','pagos:validar']]]],['Nueva: permisos',[['permiso','descripción'],[['pagos:validar','Validar un pago']]]]]},
+{h:'3.ª norma: no depender de otro dato',p:['<b>Problema:</b> la marca ya se sabe por el producto. Si también se guarda en la campaña, un día el producto cambia de marca y las dos se contradicen.','<b>Qué hice:</b> quité cinco columnas que se deducen: la marca en <code>campanas</code> y <code>cuentas_anuncios</code>, el producto en <code>leads</code>, «asistió» en <code>inscripciones</code> (lo dice la hora de llegada) y el total en <code>pedidos</code> (se suma de sus ítems).','<b>Con su refuerzo, Boyce-Codd:</b> todo dato que identifica a otros es único. El id de Meta no se repite en <code>canales</code> ni el de la operación en <code>pagos</code>.'],x:[['Antes: campanas',[['campaña','producto','marca'],[['Dic-01','Retiro','Paraíso'],['Dic-02','Retiro','Paraíso']]]],['Después: campanas',[['campaña','producto'],[['Dic-01','Retiro'],['Dic-02','Retiro']]]],['La marca vive en productos',[['producto','marca'],[['Retiro','Paraíso']]]]]},
+{h:'4.ª norma: no mezclar dos listas que no se relacionan',p:['<b>Problema:</b> las marcas que ve Rosa no dependen de los números que atiende. Juntas obligan a combinar todo con todo: 2 marcas por 2 números son 4 filas.','<b>Qué hice:</b> <code>persona_alcance</code> desaparece. Las marcas van a <code>membresia_marcas</code>, y el número guarda a su único responsable en <code>lineas_whatsapp</code>.'],x:[['Antes: persona_alcance',[['persona','marca','número'],[['Rosa','Escuela','930'],['Rosa','Escuela','318'],['Rosa','Kelin','930'],['Rosa','Kelin','318']]]],['Después: membresia_marcas',[['persona','marca'],[['Rosa','Escuela'],['Rosa','Kelin']]]],['Después: lineas_whatsapp',[['número','responsable'],[['930','Rosa'],['318','Rosa']]]]]},
+{h:'5.ª norma: partir solo si no se inventan datos',p:['<b>Problema:</b> la publicación tenía sus cuentas en una tabla y sus ubicaciones en otra. Salía en el feed de Instagram y en la historia de Facebook, pero al unirlas aparecen combinaciones que nadie programó.','<b>Qué hice:</b> junté las dos en <code>publicacion_destinos</code>, con una fila por salida real. Por eso baja de {{F2}} a {{F5}} tablas. Los resultados ahora se miden por salida, no por publicación.'],x:[['Antes: al unir las dos tablas',[['cuenta','ubicación'],[['Instagram','feed'],['Instagram','historia (falsa)'],['Facebook','feed (falsa)'],['Facebook','historia']]]],['Después: publicacion_destinos',[['cuenta','ubicación'],[['Instagram','feed'],['Facebook','historia']]]]]}];
+$('den').innerHTML=[['{{EMPRESA}} tablas','empresa_id','Proteger','La base filtra cada fila por empresa sin tener que seguir relaciones.'],
+['oportunidades','marca_id','Proteger','Hace falta cuando aún no hay producto. Cuando lo hay, la base obliga a que coincidan.'],
+['oportunidades, inscripciones, pedidos','contacto_id','Proteger','Impide unir el lead de una persona con la compra de otra.'],
+['ia_rutas','proveedor y metodo','Proteger','La base solo acepta el chatbot con DeepSeek y clave de API.'],
+['pedido_items','precio_unitario','Recordar','Es el precio cobrado ese día, aunque mañana suba.'],
+['leads, auditoria, webhooks_recibidos, eventos_salida','copia en JSON','Recordar','Queda tal como llegó, para revisar un reclamo.'],
+['ia_trabajos','pedido y respuesta en JSON','Recordar','Queda lo que se pidió y lo que respondió la IA.'],
+['oportunidades','etapa','Ir rápido','El embudo la lee siempre. El historial completo está en oportunidad_etapas.'],
+['conversaciones','ultimo_mensaje_contacto_en','Ir rápido','La bandeja la muestra en cada chat y de ahí sale la ventana de 24 horas.'],
+['flujo_versiones','definicion en JSON','Ir rápido','El lienzo del bot se abre y se guarda entero. Partirlo daría tres tablas más sin ganar nada.']].map(r=>`<tr>${r.map(x=>`<td>${e(x)}</td>`).join('')}</tr>`).join('');
+A('[data-c]').forEach(c=>{c.innerHTML=m.map(x=>`<button type="button" data-g="${x.id}">${e(x.n)}<span data-k="${x.id}"></span></button>`).join('')});
+const prev=k=>new Map(k?f[k-1].map(x=>[x.n,new Set(x.c.map(c=>c[0]))]):[]);
+const esNueva=(x,k,o)=>k&&!o.has(x.n),colNueva=(x,c,k,o)=>k&&o.has(x.n)&&!o.get(x.n).has(c[0]);
+const cambia=(k,id)=>{if(!k)return f[0].filter(x=>x.m==id&&x.c.some(c=>c[2])).length;const o=prev(k),a=new Map(f[k].map(x=>[x.n,x]));let n=0;for(const x of f[k])if(x.m==id&&(esNueva(x,k,o)||x.c.some(c=>colNueva(x,c,k,o))||[...o.get(x.n)||[]].some(c=>!x.c.some(y=>y[0]==c))))n++;for(const x of f[k-1])if(x.m==id&&!a.has(x.n))n++;return n};
+const modelo=()=>{const k=fase,o=prev(k),ahora=new Map(f[k].map(x=>[x.n,x]));
+$('exp').innerHTML=`<h2>${T[k].h}</h2>${T[k].p.map(x=>`<p>${x}</p>`).join('')}<div class="ba">${T[k].x.map(([h,a],i)=>`<div><b class="${i?'si':'no'}">${e(h)}</b>${tb(...a)}</div>`).join('')}</div>${T[k].x.length?'<p style="font-size:14px;color:var(--soft)">Datos inventados para el ejemplo.</p>':''}`;
+$('ml').textContent=k?`Modelo lógico después de la ${k}.ª norma: ${f[k].length} tablas`:`Modelo lógico del borrador: ${f[0].length} tablas`;
+$('mk').innerHTML=`${k?'<b class="si">Verde:</b> lo nuevo de esta fase. ':''}${k<5?'<b class="no">Rojo:</b> lo que todavía falta corregir. ':''}El subrayado es la clave y → apunta a otra tabla. ${k?'El número de cada grupo dice cuántas tablas cambian aquí.':'El número de cada grupo dice cuántas tablas tienen errores.'}`;
+const l=f[k].filter(x=>x.m==g).map(x=>{const nu=esNueva(x,k,o),q=k&&!nu?[...o.get(x.n)].filter(c=>!x.c.some(y=>y[0]==c)):[];const s=nu||q.length||x.c.some(c=>colNueva(x,c,k,o));return[s?0:1,`<article class="t"><h3>${x.n}${nu?'<span class="tag">tabla nueva</span>':q.length?'<span class="tag">cambió</span>':''}</h3><ul>${x.c.map(c=>`<li class="${x.p.includes(c[0])?'pk ':''}${c[2]?'bad':nu||colNueva(x,c,k,o)?'ok':''}"><code>${c[0]}</code><span>${c[2]?(k?`la corrige la ${c[2]}.ª norma`:c[2]==1?'lista':'ya está en otra tabla'):c[1]?'→ '+c[1]:''}</span></li>`).join('')}</ul>${q.length?`<p style="font-size:14px">Salió: <code>${q.join(', ')}</code></p>`:''}</article>`]});
+const fuera=k?f[k-1].filter(x=>x.m==g&&!ahora.has(x.n)).map(x=>x.n):[];
+$('sin').innerHTML=fuera.length?`Desaparece: <code>${fuera.join(', ')}</code>`:k&&!cambia(k,g)?'En este grupo no cambia nada en esta fase.':'';
+$('mod').innerHTML=l.sort((a,b)=>a[0]-b[0]).map(x=>x[1]).join('')};
+const uq=x=>[...new Set(x.u.filter(u=>u.join()!='empresa_id,id').map(u=>u.filter(c=>c!='empresa_id').join(' + ')))];
+const fin=x=>`<article class="t"><h3>${x.n}</h3><p>${e(x.d)}</p><ul>${x.c.filter(c=>c.n!='empresa_id'||x.s=='G').map(c=>`<li class="${x.pk.includes(c.n)?'pk':''}"><code>${c.n}</code><span>${c.f?'→ '+c.f:e(c.t)}${c.o?', opcional':''}</span>${c.v||c.q?`<small>${e([c.v&&c.v.join(', '),c.q].filter(Boolean).join('. '))}</small>`:''}</li>`).join('')}</ul>${uq(x).length?`<p style="font-size:13px;color:var(--soft)">No se repite: ${e(uq(x).join('; '))}</p>`:''}${x.x.map(k=>`<p class="x"><b>Dato repetido a propósito:</b> ${e(k)}</p>`).join('')}</article>`;
+const pintar=()=>{const q=$('q').value.trim().toLowerCase();A('[data-g]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.g==g&&!(q&&b.closest('#p-desnormalizacion'))));
+$('rel').innerHTML=er[g].map(([a,c,v,d,b])=>`<div class="r"><b>${e(a)}</b><div><i>${e(v)}</i><u>${c}</u><span></span><u>${d}</u></div><b>${e(b)}</b></div>`).join('');
+modelo();A('#p-fase [data-k]').forEach(s=>{const n=cambia(fase,s.dataset.k);s.textContent=n?` (${n})`:''});
+const r=t.filter(x=>q?(x.n+' '+x.d+' '+x.c.map(c=>c.n).join(' ')).toLowerCase().includes(q):x.m==g);$('fin').innerHTML=r.map(fin).join('');$('n').textContent=q?(r.length?`${r.length} tablas con «${q}»`:'Ninguna tabla coincide. Prueba con otra palabra.'):`${r.length} tablas. ${m.find(x=>x.id==g).d}.`};
+document.addEventListener('click',v=>{const b=v.target.closest('[data-g]');if(b){g=b.dataset.g;$('q').value='';pintar()}});
+$('q').oninput=pintar;
+$('tabs').innerHTML=P.map(p=>`<button role="tab" type="button" data-p="${p[0]}"><b>${p[1]}</b><span>${p[2]}</span></button>`).join('');
+const ver=n=>{en=n;const p=P[n],z=p[3]!==undefined;A('[role=tab]').forEach((b,i)=>b.setAttribute('aria-selected',i==n));$('p-entidad-relacion').hidden=n!=0;$('p-fase').hidden=!z;$('p-desnormalizacion').hidden=n!=7;$('ant').hidden=!n;$('sig').hidden=n==7;if(n)$('ant').textContent='Anterior: '+P[n-1][1];if(n<7)$('sig').textContent='Siguiente: '+P[n+1][1];if(z){fase=p[3];if(!cambia(fase,g))g=m.map(x=>x.id).find(x=>cambia(fase,x))||'acceso'}pintar();const b=A('[role=tab]')[n],c=$('tabs');c.scrollLeft=b.offsetLeft-c.offsetLeft-20};
+const ruta=()=>{const n=P.findIndex(p=>p[0]==location.hash.slice(1));ver(n<0?0:n)};
+const ir=n=>{location.hash=P[n][0];scrollTo(0,0)};
+A('[role=tab]').forEach((b,i)=>b.onclick=()=>ir(i));$('ant').onclick=()=>ir(en-1);$('sig').onclick=()=>ir(en+1);addEventListener('hashchange',ruta);ruta();
+$('cp').onclick=async()=>{try{await navigator.clipboard.writeText($('sql').textContent.trim());$('cp').textContent='SQL copiado'}catch{$('cp').textContent='No se pudo copiar'}setTimeout(()=>$('cp').textContent='Copiar el SQL',2500)};
+}</script></body></html>

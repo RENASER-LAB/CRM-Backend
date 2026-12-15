@@ -1,0 +1,224 @@
+@acceso|Acceso y empresas|Quién entra, a qué empresa y con qué permisos
+empresas G|Cada empresa que usa el CRM. Es la raíz de todo.
+ nombre:text;slug:text#Nombre corto para la dirección;ruc:text?;plan:text#Para cuando se venda el CRM;estado:text=activa,suspendida;zona_horaria:text#America/Lima por defecto;creado_en:timestamptz
+ u slug;u ruc
+usuarios G|La persona que inicia sesión, una sola vez aunque trabaje en dos empresas.
+ email:text;nombre:text;estado:text=activo,bloqueado;ultimo_acceso:timestamptz?;creado_en:timestamptz
+ u email
+identidades G|Con qué cuenta del proveedor OIDC entra. Aquí no se guardan contraseñas.
+ usuario_id:uuid>usuarios;emisor:text#Quién lo identifica;sujeto:text#Id que da ese proveedor;creado_en:timestamptz
+ u emisor,sujeto
+sesiones G|Cada sesión abierta y la empresa elegida.
+ usuario_id:uuid>usuarios;empresa_id:uuid?>empresas;token_hash:text;expira_en:timestamptz;ip:inet?;agente:text?;creado_en:timestamptz
+ u token_hash;k usuario_id,empresa_id>membresias(usuario_id,empresa_id)
+roles E|Los roles de cada empresa: Gerencia, Marketing, Coordinación, Atención, Administrador.
+ nombre:text;es_sistema:boolean#Los roles base no se borran
+ u empresa_id,nombre
+permisos G|Catálogo fijo de acciones, igual para todas las empresas.
+ codigo:text#pagos:validar, chats:pasar…;descripcion:text;grupo:text
+ p codigo
+rol_permisos E|Qué puede hacer cada rol (RBAC).
+ rol_id:uuid>roles;permiso_codigo:text>permisos
+ p empresa_id,rol_id,permiso_codigo
+membresias E|Quién trabaja en qué empresa y con qué rol.
+ usuario_id:uuid>usuarios;rol_id:uuid>roles;estado:text=activa,suspendida;creado_en:timestamptz
+ u empresa_id,usuario_id;u usuario_id,empresa_id
+invitaciones E|Invitar a una persona por correo, con su rol.
+ email:text;nombre:text;rol_id:uuid>roles;token_hash:text;invitado_por:uuid>membresias;expira_en:timestamptz;aceptada_en:timestamptz?;creado_en:timestamptz
+ u token_hash
+marcas E|Las marcas de cada empresa: Escuela, Kelin, Paraíso, Consulting.
+ nombre:text;nombre_corto:text;color:text;estado:text=activa,archivada
+ u empresa_id,nombre
+membresia_marcas E|Qué marcas ve cada persona (ABAC).
+ membresia_id:uuid>membresias;marca_id:uuid>marcas
+ p empresa_id,membresia_id,marca_id
+@canales|Canales|Redes sociales, números de WhatsApp, cuentas de anuncios y sus autorizaciones
+integraciones E|La autorización de cada empresa en Meta o TikTok: con ella se publica y se leen métricas.
+ proveedor:text=meta,tiktok;tipo_token:text=bisu,usuario,tiktok_usuario#bisu: el token de Meta para socios tecnológicos, no caduca;id_externo:text#Cartera de negocio en Meta o cuenta en TikTok;secreto_ref:text#Dónde está guardado el token. El token nunca va en la base;conectada_por:uuid>membresias;estado:text=activa,por_renovar,vencida,revocada;expira_en:timestamptz?#Vacío si no caduca;verificada_en:timestamptz?#Meta pide revisar el token al menos una vez al día;conectada_en:timestamptz
+ u empresa_id,proveedor,id_externo
+cuentas_anuncios E|La cuenta de Meta o TikTok que paga los anuncios. Su marca sale de sus canales.
+ integracion_id:uuid?>integraciones;plataforma:text=meta,tiktok;nombre:text;id_externo:text;estado:text=conectada,desconectada
+ u plataforma,id_externo
+canales E|Cada red social o número conectado.
+ marca_id:uuid?>marcas#Vacío si sirve a toda la empresa;plataforma:text=facebook,instagram,tiktok,whatsapp;nombre:text;id_externo:text#Id en Meta o TikTok;estado:text=conectado,desconectado;requiere_autorizacion:boolean#Lo que sale por aquí lo aprueba Coordinación;integracion_id:uuid?>integraciones#Con qué autorización se publica;cuenta_anuncios_id:uuid?>cuentas_anuncios
+ u plataforma,id_externo
+lineas_whatsapp E|Lo propio de un canal que es WhatsApp: su número y su responsable.
+ canal_id:uuid>canales;telefono_e164:text;responsable_id:uuid?>membresias#Uno solo por número
+ p empresa_id,canal_id;u telefono_e164
+linea_usos E|Para qué sirve cada número: eventos, cursos, contratación…
+ canal_id:uuid>lineas_whatsapp;uso:text
+ p empresa_id,canal_id,uso
+@contactos|Contactos y seguimiento|La persona interesada y el camino hasta que compra
+contactos E|La persona, una sola vez por empresa.
+ nombre:text?;tipo_documento:text?=dni,ce,pasaporte;numero_documento:text?;propietario_id:uuid?>membresias#Quién la atiende; se puede reasignar;creado_en:timestamptz
+ u empresa_id,tipo_documento,numero_documento
+contacto_identidades E|Sus teléfonos, correos e id de WhatsApp. WhatsApp a veces no manda el número.
+ contacto_id:uuid>contactos;tipo:text=telefono,whatsapp_id,email;valor:text;es_principal:boolean;creado_en:timestamptz
+ u empresa_id,tipo,valor
+consentimientos E|Si aceptó o dejó de aceptar mensajes, con su historial.
+ contacto_id:uuid>contactos;finalidad:text=promociones,recordatorios,reclutamiento;canal:text=whatsapp,email,llamada;otorgado:boolean#Falso = baja;fuente:text;registrado_en:timestamptz
+leads E|Cada vez que alguien deja sus datos o escribe desde un anuncio.
+ contacto_id:uuid>contactos;campana_id:uuid?>campanas;publicacion_id:uuid?>publicaciones#Publicación de la que llegó;canal_id:uuid?>canales;origen:text=landing,formulario_meta,clic_whatsapp,whatsapp,importacion;id_externo:text?#Para avisarle a Meta si compró;datos_originales:jsonb?#El formulario tal como llegó;recibido_en:timestamptz
+ u empresa_id,origen,id_externo;u empresa_id,contacto_id,id
+ x datos_originales es la foto del formulario, para poder revisar un reclamo.
+lead_respuestas E|Lo que respondió en el cuestionario de la landing.
+ lead_id:uuid>leads;pregunta_id:uuid>formulario_preguntas;respuesta:text
+ p empresa_id,lead_id,pregunta_id
+oportunidades E|El interés de un contacto en una marca o producto: su embudo.
+ contacto_id:uuid>contactos;marca_id:uuid>marcas;producto_id:uuid?>productos;lead_id:uuid?>leads#De qué lead nació;asesor_id:uuid?>membresias;etapa:text=nuevo,contactado,inscrito,asistio,cliente,perdido;motivo_perdida:text?;creado_en:timestamptz
+ u empresa_id,contacto_id,id;k empresa_id,marca_id,producto_id>productos(empresa_id,marca_id,id);k empresa_id,contacto_id,lead_id>leads(empresa_id,contacto_id,id)
+ x etapa repite la última fila de oportunidad_etapas, para filtrar el embudo rápido. Las dos se escriben en la misma transacción.
+ x marca_id se repite cuando hay producto. Una clave foránea obliga a que coincidan.
+oportunidad_etapas E|Cada cambio de etapa, con quién y cuándo.
+ oportunidad_id:uuid>oportunidades;etapa:text=nuevo,contactado,inscrito,asistio,cliente,perdido;cambiado_por:uuid?>membresias#Vacío si fue el sistema;cambiado_en:timestamptz
+tareas E|Lo que toca hacer: los seguimientos de los días 0, 1, 3 y 7.
+ oportunidad_id:uuid>oportunidades;responsable_id:uuid?>membresias;canal:text=whatsapp,llamada,correo;paso_cadencia:smallint?;texto:text;vence_en:timestamptz;hecha_en:timestamptz?
+interacciones E|Llamadas y notas del equipo sobre un contacto.
+ contacto_id:uuid>contactos;autor_id:uuid>membresias;tipo:text=llamada,nota,correo;texto:text;creado_en:timestamptz
+@eventos|Productos y eventos|Lo que la empresa ofrece, quién se inscribe y quién llega
+productos E|Todo lo que se vende u ofrece: evento, curso, servicio.
+ marca_id:uuid>marcas;responsable_id:uuid?>membresias;nombre:text;tipo:text=evento,curso,servicio,contenido_digital;precio:numeric(12,2)#0 si es gratis;moneda:char(3)#PEN o USD;estado:text=borrador,a_la_venta,cerrado;creado_en:timestamptz
+ u empresa_id,marca_id,id
+eventos E|Lo propio de un producto que es evento.
+ producto_id:uuid>productos;dirige:text?;porcentaje_separacion:smallint#50 = se separa con la mitad;enlace_grupo:text?#Grupo de WhatsApp
+ p empresa_id,producto_id
+fechas_evento E|Cada fecha del evento, con su lugar y sus cupos.
+ producto_id:uuid>eventos;inicia_en:timestamptz;termina_en:timestamptz?;modalidad:text=presencial,virtual,mixta;lugar:text?;enlace:text?;cupos:integer?#Vacío = sin límite
+inscripciones E|Quién se inscribió a qué fecha, con su entrada QR y su llegada.
+ fecha_evento_id:uuid>fechas_evento;contacto_id:uuid>contactos;lead_id:uuid?>leads;pedido_item_id:uuid?>pedido_items#Vacío si es gratis;codigo:text#Va en el QR;estado:text=registrada,confirmada,cancelada;acompanantes:smallint;limite_pago:timestamptz?;registrada_en:timestamptz;llegada_en:timestamptz?#Con valor = asistió;en_grupo_en:timestamptz?
+ u codigo;u empresa_id,fecha_evento_id,contacto_id;u empresa_id,pedido_item_id;k empresa_id,contacto_id,lead_id>leads(empresa_id,contacto_id,id)
+ x contacto_id también sale del lead. Se repite para que la base rechace el lead de otra persona.
+lista_espera E|Quién espera cupo en una fecha llena, en orden de llegada.
+ fecha_evento_id:uuid>fechas_evento;contacto_id:uuid>contactos;desde:timestamptz;ofrecido_en:timestamptz?;ofrecido_hasta:timestamptz?
+ u empresa_id,fecha_evento_id,contacto_id
+recordatorios E|Avisos programados de una fecha: 24 h antes, 2 h antes…
+ fecha_evento_id:uuid>fechas_evento;plantilla_id:uuid>plantillas;momento:text;programado_para:timestamptz;estado:text=programado,enviado,cancelado
+recordatorio_envios E|A qué inscrito se le mandó cada aviso y con qué mensaje.
+ recordatorio_id:uuid>recordatorios;inscripcion_id:uuid>inscripciones;mensaje_id:uuid?>mensajes
+ p empresa_id,recordatorio_id,inscripcion_id
+@ventas|Ventas y pagos|Pedidos, cobros y devoluciones
+pedidos E|Cada compra de un contacto. El total se suma de sus ítems.
+ contacto_id:uuid>contactos;oportunidad_id:uuid?>oportunidades;estado:text=abierto,confirmado,anulado;moneda:char(3);creado_por:uuid?>membresias;creado_en:timestamptz
+ k empresa_id,contacto_id,oportunidad_id>oportunidades(empresa_id,contacto_id,id)
+ x contacto_id también sale de la oportunidad. Se repite para que la base impida mezclar personas.
+pedido_items E|Qué productos lleva cada pedido y a qué precio se vendieron.
+ pedido_id:uuid>pedidos;producto_id:uuid>productos;cantidad:integer;precio_unitario:numeric(12,2)#Precio cobrado ese día;descuento:numeric(12,2)
+ u empresa_id,pedido_id,producto_id
+ x precio_unitario es la foto del precio de ese día. Si mañana sube el producto, la venta vieja no cambia.
+enlaces_pago E|Enlaces de cobro enviados: el total, el saldo o la diferencia.
+ pedido_id:uuid>pedidos;monto:numeric(12,2);url:text;id_externo:text?;vence_en:timestamptz?;enviado_en:timestamptz?
+pagos E|Cada pago recibido, por pasarela o con captura.
+ pedido_id:uuid>pedidos;enlace_pago_id:uuid?>enlaces_pago;via:text=niubiz,hotmart,yape,transferencia;monto:numeric(12,2);estado:text=por_revisar,aprobado,rechazado;id_externo:text?#Operación en la pasarela;comprobante_id:uuid?>archivos;revisado_por:uuid?>membresias;revisado_en:timestamptz?;recibido_en:timestamptz
+ u empresa_id,via,id_externo
+reembolsos E|Devoluciones, por ejemplo de un pago duplicado.
+ pago_id:uuid>pagos;monto:numeric(12,2);motivo:text;solicitado_por:uuid>membresias;id_externo:text?;devuelto_en:timestamptz?;creado_en:timestamptz
+@marketing|Marketing|Campañas, landings y publicaciones con su aprobación
+campanas E|Cómo se promociona un producto. Su marca sale del producto.
+ producto_id:uuid>productos;fecha_evento_id:uuid?>fechas_evento;cuenta_anuncios_id:uuid?>cuentas_anuncios;nombre:text;codigo:text#Va en el enlace propio;frase:text?#Lo que escribe la persona en WhatsApp;id_externo:text?;estado:text=borrador,publicada,terminada;inicia_en:date?;termina_en:date?;creado_por:uuid>membresias;creado_en:timestamptz
+ u codigo
+landings E|La página de una campaña.
+ campana_id:uuid>campanas;titular:text;descripcion:text;registro:text=formulario,cuestionario;publicada_en:timestamptz?
+ p empresa_id,campana_id
+landing_pasos E|Pasos terminados antes de publicar: revisión, medición, enlace…
+ campana_id:uuid>landings;paso:text=pagina,revision,medicion,enlace,aprobar,comprobar;completado_por:uuid>membresias;completado_en:timestamptz
+ p empresa_id,campana_id,paso
+formulario_preguntas E|Preguntas del cuestionario de la landing.
+ campana_id:uuid>landings;orden:smallint;pregunta:text;tipo:text=texto,opcion,numero;obligatoria:boolean
+ u empresa_id,campana_id,orden
+publicaciones E|Cada carrusel, flyer, reel o imagen, con su autor.
+ marca_id:uuid>marcas;autor_id:uuid>membresias;campana_id:uuid?>campanas;formato:text=carrusel,imagen,flyer,leads,reel;origen:text=ia,subida;proporcion:text=retrato,cuadrada;titulo:text;texto:text;destino:text=ninguno,whatsapp,landing;codigo:text?#Para saber quién llegó por ella;estado:text=borrador,por_aprobar,con_cambios,aprobada,descartada;creado_en:timestamptz
+ u codigo
+publicacion_laminas E|Las imágenes o videos, en orden.
+ publicacion_id:uuid>publicaciones;orden:smallint;archivo_id:uuid?>archivos#Vacío mientras la IA la genera;titulo:text?
+ p empresa_id,publicacion_id,orden
+publicacion_hashtags E|Sus hashtags, uno por fila.
+ publicacion_id:uuid>publicaciones;hashtag:text
+ p empresa_id,publicacion_id,hashtag
+publicacion_destinos E|Dónde sale: en qué cuenta y en qué lugar (feed, historia o reel).
+ publicacion_id:uuid>publicaciones;canal_id:uuid>canales;ubicacion:text=feed,historia,reel;estado:text=programada,publicada,fallida;programada_para:timestamptz?;publicada_en:timestamptz?;id_externo:text?;error:text?
+ u empresa_id,publicacion_id,canal_id,ubicacion
+publicacion_revisiones E|Cada vez que Coordinación aprueba o devuelve.
+ publicacion_id:uuid>publicaciones;revisor_id:uuid>membresias;decision:text=aprobada,devuelta;nota:text?;enviada_en:timestamptz;decidida_en:timestamptz
+destino_metricas E|Resultados que da la red, medidos por día.
+ destino_id:uuid>publicacion_destinos;medido_el:date;alcance:integer;visualizaciones:integer;interacciones:integer;clics:integer
+ p empresa_id,destino_id,medido_el
+aprobacion_formatos E|Qué formatos pasan siempre por Coordinación.
+ formato:text=carrusel,imagen,flyer,leads,reel
+ p empresa_id,formato
+metas_publicacion E|Meta del mes por cuenta. La de la marca es la suma.
+ canal_id:uuid>canales;mes:date#Primer día del mes;meta:smallint;piloto_activo:boolean
+ p empresa_id,canal_id,mes
+recursos E|Biblioteca: fotos, logos y textos, con su permiso de uso.
+ marca_id:uuid?>marcas#Vacío = sirve para todas;tipo:text=foto,logo,texto;nombre:text;archivo_id:uuid?>archivos;texto:text?;tiene_permiso:boolean;permiso_vence_el:date?
+@conversaciones|Conversaciones|Los chats de WhatsApp y redes
+conversaciones E|Cada chat con un contacto en un canal.
+ contacto_id:uuid>contactos;canal_id:uuid>canales;tema:text=cliente,contratacion;estado:text=bot,esperando,equipo,cerrada;asesor_id:uuid?>membresias;motivo_cierre:text?=inscrito,no_interesa,no_responde,bot;leida_hasta:timestamptz?;ultimo_mensaje_contacto_en:timestamptz?;iniciada_en:timestamptz;cerrada_en:timestamptz?
+ x ultimo_mensaje_contacto_en se podría buscar en mensajes, pero la bandeja lo pide en cada fila. De ahí sale la ventana de 24 h.
+mensajes E|Cada mensaje: de la persona, del equipo, de la IA o del sistema.
+ conversacion_id:uuid>conversaciones;autor_tipo:text=contacto,equipo,ia,sistema;autor_id:uuid?>membresias#Solo si es del equipo;desde:text?=app,crm;plantilla_id:uuid?>plantillas;tipo:text=texto,imagen,audio,video,documento,plantilla;contenido:text?;id_externo:text?#Id de WhatsApp: evita duplicados;estado_entrega:text?=enviado,entregado,leido,fallido;enviado_en:timestamptz
+ u empresa_id,id_externo
+mensaje_archivos E|Fotos, audios o documentos de un mensaje.
+ mensaje_id:uuid>mensajes;archivo_id:uuid>archivos
+ p empresa_id,mensaje_id,archivo_id
+conversacion_pases E|Cada vez que el chat cambia de manos, con motivo y resumen.
+ conversacion_id:uuid>conversaciones;de_id:uuid?>membresias#Vacío = venía del bot;a_id:uuid?>membresias#Vacío = a la cola o al bot;destino:text=persona,cola,bot;motivo:text;resumen:text?;creado_en:timestamptz
+calificaciones E|Qué tan cerca está de comprar y por qué, según la IA.
+ conversacion_id:uuid>conversaciones;temperatura:text=caliente,tibio,frio;razon:text;creado_en:timestamptz
+plantillas E|Plantillas de WhatsApp aprobadas por Meta.
+ canal_id:uuid>canales;nombre:text;idioma:text;categoria:text=utilidad,marketing,autenticacion;cuerpo:text;estado_meta:text=pendiente,aprobada,rechazada
+ u empresa_id,canal_id,nombre,idioma
+respuestas_rapidas E|Textos listos para que el asesor responda.
+ marca_id:uuid?>marcas;titulo:text;texto:text
+@ia|Bot e inteligencia artificial|Lo que el bot dice, sabe y hace
+bot_voces E|Cómo habla el bot en cada marca.
+ marca_id:uuid>marcas;asistente:text#Nombre con que firma;voz:text;instrucciones:text
+ p empresa_id,marca_id
+bot_textos_fijos E|Respuestas fijas: «soy un asistente», «te paso con el equipo»…
+ marca_id:uuid>bot_voces;clave:text=persona,equipo,sin_dato,archivo,no_puede;texto:text
+ p empresa_id,marca_id,clave
+flujo_versiones E|El flujo del bot de una campaña, versión por versión.
+ campana_id:uuid>campanas;version:integer;definicion:jsonb#Bloques, botones y tiempos;creado_por:uuid>membresias;publicada_en:timestamptz?;creado_en:timestamptz
+ u empresa_id,campana_id,version
+ x definicion guarda el lienzo entero en JSON. Siempre se lee y se guarda completo; partirlo daría tres tablas más sin ganar nada.
+flujo_ejecuciones E|En qué punto del flujo va cada chat.
+ conversacion_id:uuid>conversaciones;flujo_version_id:uuid>flujo_versiones;nodo_actual:text;estado:text=activa,esperando,terminada;proximo_paso_en:timestamptz?;iniciada_en:timestamptz
+preguntas_frecuentes E|Preguntas y respuestas de cada marca.
+ marca_id:uuid>marcas;pregunta:text;respuesta:text;activa:boolean
+documentos E|Documentos que la IA puede consultar (RAG).
+ marca_id:uuid?>marcas;titulo:text;archivo_id:uuid?>archivos;estado:text=procesando,listo,fallido;creado_por:uuid>membresias;creado_en:timestamptz
+documento_roles E|Qué roles pueden recibir cada documento. Sin filas, nadie.
+ documento_id:uuid>documentos;rol_id:uuid>roles
+ p empresa_id,documento_id,rol_id
+documento_fragmentos E|El documento en trozos, con su vector para buscar por parecido.
+ documento_id:uuid>documentos;orden:integer;texto:text;modelo:text;embedding:vector#Tamaño según el modelo que elijas
+ u empresa_id,documento_id,modelo,orden
+conexiones_ia E|Con qué cuenta de IA trabaja cada empresa: su suscripción de ChatGPT o una clave de API.
+ nombre:text;proveedor:text=openai,deepseek;metodo:text=siwc,codex,clave_api#siwc y codex usan la suscripción de ChatGPT;titular_id:uuid?>membresias#Dueño de la cuenta de ChatGPT;cuenta:text?#Correo con que se vinculó;secreto_ref:text?#Dónde está guardada la llave. La llave nunca va en la base;estado:text=por_vincular,activa,sin_cupo,vencida,revocada;cupo_vuelve_en:timestamptz?;vinculada_en:timestamptz?;creado_en:timestamptz
+ u empresa_id,nombre;u empresa_id,id,proveedor,metodo
+ia_rutas E|Qué conexión y qué modelo usa cada tarea, por empresa o por marca.
+ tarea:text=texto,imagen,analisis,chatbot,embeddings;marca_id:uuid?>marcas#Vacío = toda la empresa;orden:smallint#1 es la principal, 2 el respaldo;conexion_id:uuid>conexiones_ia;proveedor:text=openai,deepseek;metodo:text=siwc,codex,clave_api;modelo:text
+ k empresa_id,conexion_id,proveedor,metodo>conexiones_ia(empresa_id,id,proveedor,metodo)
+ x proveedor y metodo también están en la conexión. Se repiten para que la base solo acepte el chatbot con DeepSeek y clave de API.
+ia_trabajos E|La cola de contenido y análisis. Con la suscripción va uno a la vez por conexión.
+ tarea:text=texto,imagen,analisis;publicacion_id:uuid?>publicaciones;lamina_orden:smallint?#Qué lámina del carrusel: si falla, se repite solo esa;conexion_id:uuid?>conexiones_ia#Vacío hasta que empieza;solicitado_por:uuid?>membresias;estado:text=en_cola,en_curso,espera_cupo,terminado,fallido,cancelado;entrada:jsonb;resultado:jsonb?;intentos:smallint;siguiente_intento_en:timestamptz?;creado_en:timestamptz;terminado_en:timestamptz?
+ k empresa_id,publicacion_id,lamina_orden>publicacion_laminas(empresa_id,publicacion_id,orden)
+ x entrada y resultado guardan la foto de lo que se pidió y lo que respondió la IA.
+ia_ejecuciones E|Cada vez que trabaja un agente: modelo, costo y resultado.
+ conversacion_id:uuid?>conversaciones#Si fue el chatbot;trabajo_id:uuid?>ia_trabajos#Si fue contenido o análisis;conexion_id:uuid>conexiones_ia;solicitado_por:uuid?>membresias;agente:text;modelo:text;estado:text=en_curso,terminada,fallida,cancelada;tokens_entrada:integer;tokens_salida:integer;costo_usd:numeric(12,6)?#Vacío con la suscripción: no se cobra por uso;motivo_fallo:text?=sin_sesion,sesion_vencida,limite_plan,modelo_no_disponible,tiempo,otro;iniciada_en:timestamptz;terminada_en:timestamptz?
+ia_llamadas E|Cada herramienta que usó y si tenía permiso.
+ ejecucion_id:uuid>ia_ejecuciones;orden:integer;herramienta:text;autorizada:boolean;aprobada_por:uuid?>membresias#Para acciones críticas;resultado:text=ok,error,denegada
+ p empresa_id,ejecucion_id,orden
+@plataforma|Plataforma|Piezas de apoyo que usan todos los módulos
+archivos E|Todo archivo subido, una sola vez.
+ ruta:text;tipo_mime:text;bytes:bigint;huella:text#Detecta repetidos;subido_por:uuid?>membresias;creado_en:timestamptz
+ u empresa_id,huella
+webhooks_recibidos G|Avisos de Meta, Niubiz u Hotmart tal como llegan. No se procesan dos veces.
+ proveedor:text;id_externo:text;empresa_id:uuid?>empresas#Vacío hasta saber de quién es;contenido:jsonb;recibido_en:timestamptz;procesado_en:timestamptz?;error:text?
+ u proveedor,id_externo
+ x contenido es la copia exacta de lo que mandó el proveedor, para poder revisar un reclamo.
+eventos_salida E|Avisos entre módulos: «pago aprobado» confirma la inscripción.
+ tipo:text;entidad_id:uuid;contenido:jsonb;creado_en:timestamptz;enviado_en:timestamptz?
+ x contenido es la foto del hecho en ese momento.
+auditoria E|Quién hizo qué y cuándo, incluida la IA.
+ actor_tipo:text=equipo,ia,sistema;membresia_id:uuid?>membresias;accion:text;entidad:text;entidad_id:uuid?;cambios:jsonb?;creado_en:timestamptz
+ x cambios guarda el antes y el después. La auditoría nunca se corrige.

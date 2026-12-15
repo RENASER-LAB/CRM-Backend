@@ -29,6 +29,14 @@ Corto a propósito: lo viejo se borra (queda en git).
 - **Roles** en `AGENTS.md` y subagentes `implementador` (Sonnet 5.5) y `revisor` (Opus 5.5), adaptados de la rama
   `arnes/revisar-con-modelos` del núcleo. Las reglas de reparto y el tope de 3 son propuesta del agente, por confirmar.
 
+- **Base de datos (propuesta, 2026-12-15):** 74 tablas multiempresa en `docs/bd/` (`modelo.txt` es la fuente;
+  `generar.py` saca el SQL y la página del artifact «Base de datos del CRM»; `probar.sh` la crea en un PostgreSQL 17
+  temporal: 23 de 23 comprobaciones). Decidido por el dueño: imágenes, carruseles y análisis con la suscripción de
+  ChatGPT de cada empresa; el chatbot siempre con DeepSeek y clave de API. Cada empresa guarda su autorización de Meta
+  y TikTok en `integraciones` (el token va en un gestor de secretos, no en la base).
+- **Reglas de GitHub en el arnés:** cada funcionalidad nueva es una feature; cada bug, primero un issue; los PR explican
+  qué pasó y cómo se arregló (plantillas en `.github/`).
+
 ## Siguiente paso
 - **El plan lo entrega el dueño** (2026-12-14), junto con el repo de GitHub. Esperarlo; no redactar uno propio.
 - Con su plan, revisar lo que haga falta (tablas, rutas de la API y orden de trabajo), sin código hasta que lo apruebe.
