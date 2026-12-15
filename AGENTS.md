@@ -71,6 +71,9 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
 - **Primero el plan, después el código.** Nada de código del backend hasta que el dueño apruebe el plan en un artifact.
 - **Nunca probar en producción.** Toda prueba corre en local, con base de prueba y cuentas de prueba. Si algo solo se
   puede probar con un servicio real (Meta, WhatsApp, pagos), se arma en local y se le pregunta al dueño antes.
+- **Una prueba de seguridad se demuestra fallando.** Antes de darla por buena se rompe a propósito lo que protege y se
+  ve que falla; esa evidencia (qué se rompió y la salida) va en la entrega. Una prueba que no puede fallar no prueba
+  nada (incidente I-001 de la spec 011).
 - **No declares victoria.** «Terminado» es `scripts/verificar.sh` en 0 y el E2E pasado, no «compila».
 - **Cada funcionalidad nueva es una feature**, con su rama y su PR.
 - **Un commit por cada función terminada**, a nombre del dueño. El mensaje dice qué hace, a qué afecta y por qué se
