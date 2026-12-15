@@ -67,6 +67,7 @@ fn persona(correo: &str, rol_id: RolId) -> AgregarPersona {
     }
 }
 
+// Aceptación: 001-R2
 #[tokio::test]
 async fn toda_empresa_tiene_sus_5_roles_base_sin_repetirse() {
     let s = servicio();
@@ -75,6 +76,7 @@ async fn toda_empresa_tiene_sus_5_roles_base_sin_repetirse() {
     assert!(s.roles(&admin(), A).await.unwrap().iter().all(|r| r.es_sistema));
 }
 
+// Aceptación: 001-R7
 #[tokio::test]
 async fn agrega_una_persona_activa_con_su_rol_y_correo_normalizado() {
     let s = servicio();
@@ -89,6 +91,7 @@ async fn agrega_una_persona_activa_con_su_rol_y_correo_normalizado() {
     );
 }
 
+// Aceptación: 001-R7, 001-R8
 #[tokio::test]
 async fn la_misma_persona_es_una_sola_en_dos_empresas_pero_no_dos_veces_en_una() {
     let s = servicio();
@@ -144,6 +147,7 @@ async fn empresa_suspendida_no_acepta_cambios_y_la_inexistente_es_404() {
     );
 }
 
+// Aceptación: 001-R12
 #[tokio::test]
 async fn una_empresa_no_ve_a_las_personas_de_otra() {
     let s = servicio();
@@ -168,6 +172,7 @@ async fn una_empresa_no_ve_a_las_personas_de_otra() {
     assert!(s.listar(&admin(), B, filtro).await.unwrap().datos.is_empty());
 }
 
+// Aceptación: 001-R10
 #[tokio::test]
 async fn cambiar_rol_exige_la_version() {
     let s = servicio();
@@ -195,6 +200,7 @@ async fn cambiar_rol_exige_la_version() {
     );
 }
 
+// Aceptación: 001-R11
 #[tokio::test]
 async fn suspender_dos_veces_no_cambia_nada_la_segunda() {
     let s = servicio();
@@ -218,6 +224,7 @@ async fn suspender_dos_veces_no_cambia_nada_la_segunda() {
     );
 }
 
+// Aceptación: 001-R9
 #[tokio::test]
 async fn lista_por_paginas_filtra_por_rol_y_rechaza_estado_desconocido() {
     let s = servicio();
@@ -306,6 +313,7 @@ async fn cada_empresa_ve_su_propio_nombre_para_la_misma_persona() {
     );
 }
 
+// Aceptación: 003-H3-E1, 003-H3-E2
 #[tokio::test]
 async fn el_administrador_de_la_empresa_maneja_personas_y_otro_rol_no() {
     let s = servicio();
@@ -330,6 +338,7 @@ async fn el_administrador_de_la_empresa_maneja_personas_y_otro_rol_no() {
     );
 }
 
+// Aceptación: 003-H3-E3
 #[tokio::test]
 async fn alguien_de_otra_empresa_no_ve_nada_y_ni_se_entera_de_que_existe() {
     let s = servicio();

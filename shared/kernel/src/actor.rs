@@ -136,6 +136,7 @@ mod pruebas {
         assert_eq!(p.ver_empresa(B, true), Acceso::Oculto);
     }
 
+    // Aceptación: 003-H3-E4
     #[test]
     fn empresa_suspendida_o_membresia_suspendida_niegan_todo_menos_a_admin_plataforma() {
         assert_eq!(persona("Marketing", true).ver_empresa(A, false), Acceso::Oculto);

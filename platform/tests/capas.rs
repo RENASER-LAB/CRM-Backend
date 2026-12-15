@@ -40,6 +40,7 @@ fn json(ruta: &str, cuerpo: String) -> Request<Body> {
         .unwrap()
 }
 
+// Aceptación: 001-R16
 #[tokio::test]
 async fn el_pedido_que_tarda_se_corta_con_503_en_json() {
     let (s, e) = pedir(Request::get("/lento").body(Body::empty()).unwrap()).await;

@@ -58,61 +58,88 @@ esperar() { # esperar DESCRIPCIÓN ESTADO_ESPERADO [FILTRO_JQ VALOR_ESPERADO]
 }
 
 echo "Empresas"
+# Aceptación: 001-R17 — el servicio está vivo.
 pedir GET /salud; esperar "salud responde" 204
+# Aceptación: 001-R1 — crear una empresa: activa, hora de Lima y versión 1 (más abajo, 003-H2-E1).
 SLUG="e2e-$RANDOM$RANDOM"
 pedir POST /v1/empresas "{\"nombre\":\"Escuela Renaser\",\"slug\":\"$SLUG\",\"ruc\":\"20$(printf %09d $RANDOM$RANDOM | cut -c1-9)\"}"
 esperar "crear empresa (activa, Lima, versión 1)" 201 '"\(.estado) \(.zona_horaria) \(.version)"' "activa America/Lima 1"
 EMP=$(jq -r .id <<<"$CUERPO")
+# Aceptación: 001-R6, 001-R13 — el slug no se repite y el error dice «ya existe».
 pedir POST /v1/empresas "{\"nombre\":\"Otra\",\"slug\":\"$SLUG\"}"; esperar "slug repetido es 409" 409 .error.codigo ya_existe
+# Aceptación: 001-R13 — el dato inválido dice qué campo.
 pedir POST /v1/empresas '{"nombre":"X","slug":"ab"}'; esperar "dato inválido dice el campo" 422 .error.campo nombre
+# Aceptación: 001-R4 — editar sube la versión.
 pedir PATCH "/v1/empresas/$EMP" '{"version":1,"nombre":"Escuela Renaser SAC"}'; esperar "editar sube la versión" 200 .version 2
+# Aceptación: 001-R14 — la edición con versión vieja es conflicto.
 pedir PATCH "/v1/empresas/$EMP" '{"version":1,"nombre":"Otra vez"}'; esperar "versión vieja es conflicto" 409 .error.codigo conflicto_version
+# Aceptación: 001-R3 — lista por páginas.
 pedir GET "/v1/empresas?limite=1"; esperar "lista por páginas" 200 '.datos | length' 1
 echo "Usuarios"
+# Aceptación: 001-R2 — nacen los 5 roles base.
 pedir GET "/v1/empresas/$EMP/roles"; esperar "5 roles base" 200 'length' 5
 ROL=$(jq -r '.[] | select(.nombre=="Marketing") | .id' <<<"$CUERPO")
 OTRO=$(jq -r '.[] | select(.nombre=="Gerencia") | .id' <<<"$CUERPO")
+# Aceptación: 001-R7 — agregar a una persona (correo en minúsculas).
 pedir POST "/v1/empresas/$EMP/usuarios" "{\"correo\":\"Ana.Torres@Renaser.pe\",\"nombre\":\"Ana Torres\",\"rol_id\":\"$ROL\"}"
 esperar "agregar persona (correo en minúsculas)" 201 .correo ana.torres@renaser.pe
 USU=$(jq -r .usuario_id <<<"$CUERPO")
+# Aceptación: 001-R8 — una sola membresía por empresa.
 pedir POST "/v1/empresas/$EMP/usuarios" "{\"correo\":\"ana.torres@renaser.pe\",\"nombre\":\"Ana Torres\",\"rol_id\":\"$ROL\"}"
 esperar "dos veces en la misma empresa es 409" 409 .error.codigo ya_existe
+# Aceptación: 001-R10 — cambiar el rol de la persona.
 pedir PATCH "/v1/empresas/$EMP/usuarios/$USU" "{\"version\":1,\"rol_id\":\"$OTRO\"}"; esperar "cambiar rol" 200 .rol.nombre Gerencia
+# Aceptación: 001-R11 — suspender y reactivar la membresía.
 pedir POST "/v1/empresas/$EMP/usuarios/$USU/suspender"; esperar "suspender membresía" 200 .estado suspendida
 pedir POST "/v1/empresas/$EMP/usuarios/$USU/activar"; esperar "reactivar membresía" 200 .estado activa
+# Aceptación: 001-R5 — suspender la empresa; no se borra: se puede leer.
 pedir POST "/v1/empresas/$EMP/suspender"; esperar "suspender empresa" 200 .estado suspendida
 pedir POST "/v1/empresas/$EMP/usuarios" "{\"correo\":\"luis@renaser.pe\",\"nombre\":\"Luis Paredes\",\"rol_id\":\"$ROL\"}"
 esperar "empresa suspendida no acepta cambios" 409 .error.codigo empresa_suspendida
 pedir GET "/v1/empresas/$EMP/usuarios"; esperar "pero se puede leer" 200 '.datos | length' 1
 
 echo "Login con Keycloak"
+# Aceptación: 003-H1-E1
 pedir_como "" GET /v1/empresas; esperar "sin token es 401" 401 .error.codigo no_autenticado
+# Aceptación: 003-H1-E2
 pedir_como "no-es-un-token" GET /v1/empresas; esperar "token falso es 401" 401 .error.codigo no_autenticado
+# Aceptación: 003-H1-E4 — «salud» no pide sesión.
 pedir_como "" GET /salud; esperar "salud no pide token" 204
+# Aceptación: 003-H2-E1 — admin-plataforma crea la empresa.
 pedir POST /v1/empresas "{\"nombre\":\"Consultora Renaser\",\"slug\":\"e2e-login-$RANDOM$RANDOM\"}"; esperar "admin-plataforma crea empresa" 201
 LOG=$(jq -r .id <<<"$CUERPO")
 pedir POST /v1/empresas "{\"nombre\":\"Ajena\",\"slug\":\"e2e-ajena-$RANDOM$RANDOM\"}"; AJENA=$(jq -r .id <<<"$CUERPO")
 pedir GET "/v1/empresas/$LOG/roles"
 ADM=$(jq -r '.[] | select(.nombre=="Administrador") | .id' <<<"$CUERPO")
 GER=$(jq -r '.[] | select(.nombre=="Gerencia") | .id' <<<"$CUERPO")
+# Aceptación: 003-H3-E1 — admin-plataforma agrega al primer Administrador.
 pedir POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"rosa@renaser.pe\",\"nombre\":\"Rosa Quispe\",\"rol_id\":\"$ADM\"}"; esperar "agrega a su primer Administrador" 201
 pedir POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"juan@renaser.pe\",\"nombre\":\"Juan Pérez\",\"rol_id\":\"$GER\"}"; esperar "y a alguien de Gerencia" 201
 pedir POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"sinverificar@renaser.pe\",\"nombre\":\"Sin Verificar\",\"rol_id\":\"$ADM\"}"; esperar "y a alguien sin correo verificado" 201
 sesion rosa ROSA; sesion juan JUAN; sesion sinverificar SINV
+# Aceptación: 003-H4-E1 — Rosa entra con su cuenta de Keycloak y la enlazan por su correo verificado.
 pedir_como "$ROSA" GET "/v1/empresas/$LOG"; esperar "Rosa entra y ve su empresa" 200 .id "$LOG"
+# Aceptación: 003-H3-E1 — el Administrador agrega personas.
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"luis@renaser.pe\",\"nombre\":\"Luis Paredes\",\"rol_id\":\"$GER\"}"
 esperar "el Administrador agrega personas" 201
+# Aceptación: 003-H2-E2
 pedir_como "$ROSA" GET /v1/empresas; esperar "listar todas las empresas es 403" 403 .error.codigo sin_permiso
+# Aceptación: 003-H2-E3, 003-H3-E3
 pedir_como "$ROSA" GET "/v1/empresas/$AJENA"; esperar "una empresa ajena es 404" 404
+# Aceptación: 003-H3-E2 — Gerencia ve a las personas de su empresa.
 pedir_como "$JUAN" GET "/v1/empresas/$LOG/usuarios"; esperar "Gerencia ve a las personas" 200 '.datos | length' 4
+# Aceptación: 003-H3-E2
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
 esperar "Gerencia no agrega personas (403)" 403 .error.codigo sin_permiso
+# Aceptación: 003-H4-E2
 pedir_como "$SINV" GET "/v1/empresas/$LOG"; esperar "sin correo verificado no se enlaza (404)" 404
+# Aceptación: 003-H1-E3
 curl -s -o /dev/null -d client_id=crm-pruebas -d "refresh_token=$ROSA_REFRESCO" "$OIDC/logout"
 sleep 16
 pedir_como "$ROSA" GET "/v1/empresas/$LOG"; esperar "sesión cerrada en Keycloak deja de servir en menos de 30 s" 401
 
 echo "Apagado ordenado y registro"
+# Aceptación: 001-R17 — el servicio se apaga ordenadamente.
 kill -TERM "$PID"; wait "$PID" 2>/dev/null || true; PID=""
 grep -q "crm-backend apagado" "$REGISTRO" && echo "  ✔ se apagó ordenadamente" || { echo "  ✘ no registró el apagado"; FALLAS=$((FALLAS+1)); }
 NEGADOS=$(grep -c "acceso negado" "$REGISTRO" || true)

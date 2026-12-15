@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Verificación del backend: es la parada medible del bucle «verificar» del arnés. Sale con 0 solo si TODO pasa.
 #
-#   scripts/verificar.sh            arnés + formato + check + clippy + todas las pruebas (con PostgreSQL 18 de prueba)
-#   scripts/verificar.sh --rapido   arnés + formato + check + clippy (sin pruebas ni base)
+#   scripts/verificar.sh            arnés + aceptación + formato + check + clippy + todas las pruebas
+#                                   (con PostgreSQL 18 de prueba)
+#   scripts/verificar.sh --rapido   lo mismo sin las pruebas ni la base
 #
 # El resultado es el código de salida. No se juzga filtrando la salida con grep o head: así se escondió un error
 # de compilación en el frontend (incidente I-008 de crm-prototipo).
@@ -29,6 +30,10 @@ else
 fi
 paso "${ARNES[@]}" validar
 paso node -e 'JSON.parse(require("node:fs").readFileSync("funcionalidades.json", "utf8"))'
+
+# 1b. Las pruebas de aceptación (specs/004-cinco-tipos-de-prueba): cada escenario de las specs tiene su prueba con su id.
+#     Solo lee archivos, por eso también corre en --rapido.
+paso scripts/aceptacion.sh
 
 # 2. El código Rust (sección 6 de arquitectura.md). --locked: si Cargo.lock no coincide, falla en vez de cambiarlo.
 if [[ ! -f Cargo.toml ]]; then

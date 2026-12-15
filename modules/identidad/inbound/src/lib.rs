@@ -109,6 +109,7 @@ mod pruebas {
         assert_eq!(pedir(Some("bearer bueno")).await, StatusCode::OK);
     }
 
+    // Aceptación: 003-H1-E1
     #[tokio::test]
     async fn sin_token_o_con_otro_esquema_es_401() {
         assert_eq!(pedir(None).await, StatusCode::UNAUTHORIZED);

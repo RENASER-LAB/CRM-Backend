@@ -42,6 +42,7 @@ fn c(nombre: &str, deps: &[&str]) -> Crate {
     }
 }
 
+// Aceptación: 001-R18
 #[test]
 fn el_workspace_cumple_la_arquitectura() {
     let grafo = grafo_real();
