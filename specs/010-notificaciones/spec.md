@@ -1,0 +1,127 @@
+# Especificación: notificaciones por correo
+
+**Rama**: `feature/notificaciones` (sale de `feature/cqrs-ligero`)
+
+**Creada**: 2026-12-15
+
+**Estado**: En implementación; decisiones por confirmar al final
+
+**Qué es**: el CRM manda correos por una cola guardada en PostgreSQL y un trabajador asíncrono, sin que ningún pedido
+HTTP espere al servidor de correo. El primer caso real es el aviso a una persona cuando un Administrador la agrega a una
+empresa.
+
+## Decisiones del dueño (2026-12-15)
+
+- **Crate aprobado**: `lettre` 0.11.26, con Tokio y TLS por `rustls` desde el inicio, con solo las `features`
+  necesarias (anotado en `.claude/rules/stack-tecnologico.md`).
+- **Local**: Mailpit (`axllent/mailpit:v1.35.1`) **sin TLS**. **Producción**: TLS implícito o STARTTLS **obligatorio**, con
+  validación de certificados y **sin retroceso** a texto plano. Configuración distinta por entorno; la clave nunca se
+  imprime. En modo local solo vale un host de loopback: así nadie manda correo real sin TLS por error.
+- **Cola persistente en PostgreSQL y trabajador asíncrono**: tabla de salida en el esquema propio del módulo, trabajador
+  de Tokio supervisado, cancelable y acotado (ARCH-07), lotes con `FOR UPDATE SKIP LOCKED`, reintentos con espera
+  creciente y tope, idempotente, apagado ordenado con la señal de `apps/api`, y nunca esperar al SMTP con una
+  transacción abierta (ARCH-06).
+- **Hexagonal**: `lettre` es el adaptador de **salida**; el dominio y la aplicación no lo conocen; el puerto es
+  `EnviarCorreo`.
+- **La recuperación de contraseñas la hace Keycloak**: no se duplica en Rust.
+- **Mínimo privilegio** en la base y **seguridad por fila** si la tabla tiene `empresa_id`.
+- **CloudFront** gestiona el HTTPS web aparte: no se toca.
+
+## Cómo funciona
+
+```
+POST …/usuarios ──► usuarios (agrega) ──► decorador de apps/api ──► EncolarAviso (API de notificaciones)
+                                                                        │ INSERT idempotente (transacción corta)
+                                                                        ▼
+                                                   notificaciones.envios  (pendiente)
+                                                                        │ 1. tomar lote (UPDATE … SKIP LOCKED, arriendo)
+              Trabajador de Tokio (supervisado) ────────────────────────┤ 2. enviar por SMTP (sin transacción abierta)
+                                                                        │ 3. registrar resultado (transacción corta)
+                                                                        ▼
+                                                      enviado | pendiente (reintento) | fallido
+```
+
+- **Tomar** es un solo `UPDATE … RETURNING` sobre las filas que da `SELECT … FOR UPDATE SKIP LOCKED`: sube `intentos` y
+  corre `proximo_intento` hacia adelante (el *arriendo*). Mientras el arriendo no venza, ningún otro trabajador toca la
+  fila; si el servicio se cae a mitad de un envío, la fila vuelve a estar disponible al vencer el arriendo.
+- **Registrar** exige `estado = 'pendiente'` y el mismo número de `intentos` con que se tomó: un resultado tardío de un
+  trabajador cuyo arriendo venció no pisa al que tomó la fila después.
+- La garantía honesta es de **«al menos una vez»**: SMTP no tiene confirmación transaccional. Si el servicio se cae entre
+  que el servidor aceptó el correo y que se registró, el correo se reenvía; lleva el mismo `Message-ID` para que quien lo
+  recibe pueda reconocerlo. Fuera de esa ventana no hay duplicados.
+
+## Requisitos
+
+1. **[010-R1]** El módulo `notificaciones` tiene su esquema de PostgreSQL, su migración y su registro de migraciones
+   (ARCH-04). La tabla `notificaciones.envios` guarda, por envío: empresa, clave de idempotencia, destinatario (correo y
+   nombre), asunto, cuerpo, estado (`pendiente`, `enviado` o `fallido`), intentos, próximo intento y último error.
+2. **[010-R2]** Encolar es idempotente: el mismo hecho (misma clave) encolado dos veces, incluso a la vez, deja **un solo**
+   envío. La base lo garantiza con una restricción única.
+3. **[010-R3]** El trabajador es una tarea de Tokio supervisada (si entra en pánico se registra y se relanza con espera),
+   cancelable por la señal de apagado y acotada: lotes de tamaño fijo, un envío a la vez y un tiempo máximo por envío.
+4. **[010-R4]** Nunca se espera al servidor SMTP con una transacción abierta ni con una conexión del pool reservada: tomar,
+   enviar y registrar son tres pasos, cada uno en su propia transacción corta (ARCH-06).
+5. **[010-R5]** Un fallo transitorio (conexión, tiempo agotado, respuesta 4xx, TLS) reintenta con espera que crece al doble
+   en cada intento y tiene un tope; un fallo permanente (respuesta 5xx de rechazo, dirección inválida) pasa a `fallido`
+   sin reintentos. Al agotar el tope de intentos pasa a `fallido`. Un envío tomado tantas veces que ya no tiene intentos
+   (el servicio se cayó cada vez) también pasa a `fallido` al volver a tomarse, y no se envía.
+6. **[010-R6]** Dos trabajadores a la vez nunca toman el mismo envío (`SKIP LOCKED`), y un resultado tardío no pisa a
+   otro (el número de intento es el candado). El correo lleva un `Message-ID` fijo por envío.
+7. **[010-R7]** Al recibir la señal de apagado, el trabajador termina el envío en curso, no toma más y `apps/api` espera
+   su fin con el mismo tope que a los pedidos en curso.
+8. **[010-R8]** `lettre` solo lo usa `notificaciones-outbound`. El dominio y la aplicación no lo conocen: la aplicación
+   pide `EnviarCorreo` (puerto de salida). Una prueba de arquitectura lo hace cumplir y tiene su caso negativo.
+9. **[010-R9]** La configuración de correo sale de variables de entorno: `CRM_SMTP_MODO` (`local`, `tls-implicito` o
+   `starttls`; sin ella el servicio no arranca), `CRM_SMTP_HOST`, `CRM_SMTP_PUERTO` (por defecto 1025, 465 o 587 según el
+   modo), `CRM_SMTP_USUARIO`, `CRM_SMTP_CLAVE` y `CRM_SMTP_REMITENTE`. La clave nunca se imprime: ni en trazas ni en
+   `Debug`.
+10. **[010-R10]** En modo `local` solo se acepta un host de loopback (`localhost` o una IP de loopback) y no se aceptan
+    credenciales (irían en texto plano). Con otro host, el servicio no arranca.
+11. **[010-R11]** En `tls-implicito` y `starttls` los certificados se validan contra los certificados raíz del sistema y
+    nunca se vuelve a texto plano: si el servidor no ofrece TLS no se manda ni la clave ni el correo, y el envío queda
+    como fallo transitorio. Estos modos exigen usuario y clave.
+12. **[010-R12]** Mínimo privilegio: `crm_app` solo tiene `SELECT`, `INSERT` y `UPDATE` sobre `envios` (sin `DELETE` ni
+    `TRUNCATE`). La tabla tiene seguridad por fila por `empresa_id`: encolar solo pasa dentro de la transacción de una
+    empresa y los pedidos de una empresa no ven los envíos de otra. El trabajador ve todas las empresas solo con su propia
+    política (`SELECT` y `UPDATE`), nunca `INSERT`.
+13. **[010-R13]** Caso real: cuando un Administrador (o admin-plataforma) agrega a una persona a una empresa, se encola un
+    correo de aviso a esa persona, **una sola vez por empresa y persona**. Lo orquesta `apps/api` con un decorador de los
+    comandos de usuarios, sin que usuarios conozca a notificaciones. Si encolar falla, la persona igual queda agregada, se
+    deja una traza con los ids y se responde igual que hoy.
+14. **[010-R14]** El correo es solo texto plano. Los datos que vienen de personas (nombres) se limpian de caracteres de
+    control antes de ir al asunto o al cuerpo. El último error guardado y las trazas nunca llevan el correo del
+    destinatario, la clave ni el texto del servidor SMTP: solo un motivo corto y el código numérico.
+15. **[010-R15]** Para desarrollar en local, `deploy/local/compose.yaml` levanta Mailpit solo en `127.0.0.1`. El E2E
+    levanta un Mailpit desechable y comprueba por su API HTTP que llegó el correo del caso real.
+
+## Terminado
+
+1. `pesado.sh scripts/verificar.sh` sale en 0, con las pruebas de [010-R1] a [010-R14]: dominio, casos de uso con
+   dobles, integración contra PostgreSQL 18 (reintento, tope, no duplicar, `SKIP LOCKED` con dos trabajadores, seguridad
+   por fila y privilegios), el adaptador contra un servidor SMTP de prueba hecho en la propia prueba, el modo local que
+   rechaza hosts que no son de loopback y los modos TLS que no aceptan texto plano.
+2. `pesado.sh scripts/e2e.sh` sale en 0, con el correo del caso real recibido en Mailpit ([010-R15]).
+3. Un commit por pieza terminada, sin `push` ni PR hasta que el dueño lo pida.
+
+## Fuera de alcance
+
+- Recuperación de contraseñas, verificación del correo y cualquier flujo de identidad: son de Keycloak.
+- Plantillas HTML, adjuntos, bandejas de entrada, reenvío manual de los `fallido` y pantallas para ver la cola.
+- Otros avisos además del de «persona agregada a una empresa».
+- HTTPS de la web (CloudFront).
+
+## Documentación consultada (versiones fijadas)
+
+- `lettre` 0.11.26: <https://docs.rs/lettre/0.11.26/lettre/> (`AsyncSmtpTransport::relay`, `starttls_relay`,
+  `builder_dangerous`, `Tls::Required`, `transport::smtp::Error`) y las `features` de su `Cargo.toml`:
+  `smtp-transport`, `builder`, `tokio1`, `tokio1-rustls`, `aws-lc-rs` y `rustls-native-certs`.
+- PostgreSQL 18: bloqueos por fila y `SKIP LOCKED` <https://www.postgresql.org/docs/18/sql-select.html#SQL-FOR-UPDATE-SHARE>;
+  seguridad por fila <https://www.postgresql.org/docs/18/ddl-rowsecurity.html>; privilegios
+  <https://www.postgresql.org/docs/18/ddl-priv.html>.
+- SQLx 0.9.1: <https://docs.rs/sqlx/0.9.1/sqlx/>. Tokio 1.54.2: <https://docs.rs/tokio/1.54.2/tokio/>.
+- SMTP: RFC 5321 (<https://www.rfc-editor.org/rfc/rfc5321>), STARTTLS en RFC 3207 y TLS implícito en RFC 8314.
+- Mailpit v1.35.1: <https://mailpit.axllent.org/docs/> (SMTP en 1025 y API HTTP en `/api/v1/messages`).
+
+## Decisiones por confirmar
+
+El agente las tomó para poder avanzar; el dueño las confirma o las cambia. (Se completan al terminar.)
