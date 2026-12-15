@@ -82,6 +82,8 @@ lettre = { version = "=0.11.26", default-features = false, features = ["builder"
 # rig-reqwest (reqwest 0.13, solo dentro de Rig). El resto del proyecto usa reqwest 0.12.28.
 rig-core = { version = "=0.47.2", features = ["reqwest"] }
 rig-agent = "=0.47.2"
+# 2026-12-15, spec 012: codificar imágenes para el puente chatgpt (la misma versión que usa rig-core).
+base64 = "=0.23.1"
 
 kernel = { path = "shared/kernel" }
 plataforma = { path = "platform" }

@@ -1151,6 +1151,7 @@ dependencies = [
 name = "ia-outbound"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "ia-api",
  "ia-application",
  "ia-domain",
