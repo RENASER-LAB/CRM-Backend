@@ -14,9 +14,11 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sqlx::PgPool;
 use std::time::Duration;
+use tower_http::LatencyUnit;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
-use tower_http::trace::TraceLayer;
+use tower_http::trace::{DefaultOnResponse, TraceLayer};
+use tracing::Level;
 
 /// Tope del cuerpo de un pedido: las rutas de la fase 1 nunca necesitan más.
 const TOPE_CUERPO: usize = 64 * 1024;
@@ -246,7 +248,15 @@ pub fn con_capas(router: Router, tiempo_pedido: Duration) -> Router {
         }))
         .layer(CatchPanicLayer::custom(respuesta_a_panico))
         .layer(PropagateRequestIdLayer::x_request_id())
-        .layer(TraceLayer::new_for_http().make_span_with(span_del_pedido))
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(span_del_pedido)
+                .on_response(
+                    DefaultOnResponse::new()
+                        .level(Level::INFO)
+                        .latency_unit(LatencyUnit::Millis),
+                ),
+        )
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
 }
 
@@ -262,6 +272,7 @@ async fn cortar_si_tarda(req: Request, next: Next, tope: Duration) -> Response {
     }
 }
 
+/// Cada respuesta deja una línea `info` con su estado y duración en milisegundos, dentro de este span.
 /// El span de cada pedido lleva su `x-request-id` (lo pone [`SetRequestIdLayer`] antes), el método y la ruta: así
 /// todas las trazas del pedido se pueden juntar por su id.
 fn span_del_pedido(req: &Request) -> tracing::Span {
