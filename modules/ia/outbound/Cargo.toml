@@ -24,6 +24,8 @@ serde_json.workspace = true
 base64.workspace = true
 
 [dev-dependencies]
+# Las pruebas de integración migran antes las empresas: las tablas de IA apuntan a `empresas.empresas` y `empresas.marcas`.
+empresas-outbound.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 axum.workspace = true
