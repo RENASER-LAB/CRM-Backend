@@ -6,8 +6,8 @@ escribe una sola tarea. Nada empieza hasta que el dueño apruebe el plan.
 
 | # | Pieza | Responsable | Depende de | Termina cuando |
 |---|---|---|---|---|
-| T0 | Crates en el workspace: `rig-core` 0.47.2, `rig-agent` 0.47.2, `rig-reqwest` 0.47.2; excepción de reqwest doble en `deny.toml` | agente principal | aprobación | `verificar.sh --rapido` en 0 con `cargo deny` |
-| T1 | `empresas`: migración `marcas` + puerto y API pública para leer marcas | implementador A | T0 | pruebas de dominio, caso de uso e integración con RLS |
+| T0 | Crates en el workspace: `rig-core` 0.47.2, `rig-agent` 0.47.2, `rig-reqwest` 0.47.2; excepción de reqwest doble en `deny.toml`; `platform/src/cliente_http.rs` (tiempo máximo, semáforo, errores tipados) y su fila en AGENTS.md | agente principal | aprobación | `verificar.sh --rapido` en 0 con `cargo deny` |
+| T1 | `empresas`: migración `marcas` y `membresia_marcas` (número siguiente en su carpeta), dominio, repo y lectura en `empresas-api` (CQRS) | implementador A | T0 | pruebas de dominio, caso de uso e integración con RLS |
 | T2 | Módulo `archivos` (5 crates): tabla `archivos`, puerto `GuardarArchivo` con adaptador en disco local | implementador B | T0 | guarda, no duplica por huella y aísla por empresa |
 | T3 | `publicaciones-domain`: formatos, estados, láminas, hashtags con tope configurable, datos críticos, cita literal y veredicto de QA (portados de n8n) | implementador C | T0 | unitarias, cada regla con su caso que falla |
 | T4 | Módulo `ia`: dominio (conexión, ruta, trabajo, topes), migraciones `conexiones_ia`, `ia_rutas`, `ia_trabajos`, `ia_ejecuciones`, `ia_llamadas` y repos SQLx | implementador A | T1 | integración: cola idempotente, un trabajo por conexión, RLS |
@@ -19,3 +19,7 @@ escribe una sola tarea. Nada empieza hasta que el dueño apruebe el plan.
 | T10 | E2E: `scripts/e2e.sh` con puente y `render` falsos; los tres formatos quedan `por_aprobar` | agente principal | T9 | `verificar.sh` en 0 y E2E pasado; cuenta real solo si el dueño la autoriza |
 
 Orden: T0 → (T1, T2, T3) en paralelo → (T4, T5, T6) en paralelo → T7 → T8 → T9 → T10 → revisor → verificador → PR.
+
+Coordinación con la sesión «crm backend» (AGENTS.md, «Varios agentes en paralelo»): antes de tocar un archivo compartido
+se le avisa qué y por qué; esta spec es dueña del cliente HTTP de `platform` y de las migraciones de `empresas` hasta
+que se fusione.
