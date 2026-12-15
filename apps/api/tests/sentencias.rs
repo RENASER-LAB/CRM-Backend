@@ -27,15 +27,20 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 
 /// El tope de viajes de cada ruta, medido con una persona ya enlazada (salvo donde el nombre diga otra cosa). Bajarlo
 /// es bienvenido; subirlo exige explicar en el commit qué consulta nueva hace falta.
+///
+/// Pieza C (auditoría, 013-R9): empresas escribía sin transacción y ahora cada cambio anota su fila de auditoría en la
+/// MISMA transacción; como la tabla tiene seguridad por fila, además del `INSERT` suma `BEGIN`, `set_config` y `COMMIT`
+/// (3 más). Antes → ahora: crear 7 → 11, editar 3 → 7, suspender 3 → 7, activar 3 → 7 y suspender lo ya suspendido 3 → 6
+/// (no cambia nada, así que no hay `INSERT`).
 const TOPES: [(&str, usize); 16] = [
-    ("POST /v1/empresas", 7),
+    ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
     ("GET /v1/empresas/{id}", 3),
-    ("PATCH /v1/empresas/{id}", 3),
-    ("POST /v1/empresas/{id}/suspender", 3),
-    ("POST /v1/empresas/{id}/suspender (ya suspendida)", 3),
-    ("POST /v1/empresas/{id}/activar", 3),
+    ("PATCH /v1/empresas/{id}", 7),
+    ("POST /v1/empresas/{id}/suspender", 7),
+    ("POST /v1/empresas/{id}/suspender (ya suspendida)", 6),
+    ("POST /v1/empresas/{id}/activar", 7),
     ("GET /v1/empresas/{id}/roles", 7),
     ("POST /v1/empresas/{id}/usuarios", 8),
     ("GET /v1/empresas/{id}/usuarios", 7),

@@ -427,6 +427,7 @@ dependencies = [
  "empresas-domain",
  "kernel",
  "plataforma",
+ "serde_json",
  "sqlx",
  "time",
  "uuid",
