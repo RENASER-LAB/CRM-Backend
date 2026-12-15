@@ -1,6 +1,8 @@
 //! Avisos de las reglas deterministas: n8n los guarda como texto en `qa.warnings` y no bloquea (el equipo decide);
 //! aquí son un tipo y [`Aviso::mensaje`] devuelve el mismo texto que escribe n8n. Los producen `caption`, `hashtags`,
-//! `laminas` y `cita`; los lee quien guarda la publicación para dejarlos junto a ella.
+//! `laminas`, `cita` y `flyer`; los lee quien guarda la publicación para dejarlos junto a ella.
+
+use crate::flyer::CampoCritico;
 
 /// Una advertencia sobre una publicación. No impide guardarla: la persona que aprueba decide.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +25,14 @@ pub enum Aviso {
     CitaLiteralNoCoincide,
     /// El fragmento investigado no se encontró en la transcripción (`:2453`, `:2500`).
     FragmentoSinVerificar,
+    /// Un dato crítico del flyer no cabe en el diseño (`:6611`).
+    DatoCriticoMuyLargo { campo: CampoCritico, largo: usize },
+    /// El caption no copia exactos fecha, hora, lugar o precio del evento (`:6618-6619`).
+    CaptionSinDatosExactos { campos: Vec<CampoCritico> },
+    /// Kicker, subtítulo o viñetas más largos de lo recomendado (`:6617`).
+    TextosDelFlyerLargos,
+    /// El texto trae un enlace o teléfono cuando el enlace lo pone el sistema (`:6621-6622`).
+    EnlaceOTelefonoEnTexto,
 }
 
 impl Aviso {
@@ -49,6 +59,23 @@ impl Aviso {
             }
             Self::FragmentoSinVerificar => {
                 "el fragmento de la investigación no se pudo verificar en la transcripción".to_owned()
+            }
+            Self::DatoCriticoMuyLargo { campo, largo } => format!(
+                "{} muy largo para el flyer ({largo} caracteres)",
+                campo.etiqueta().to_lowercase()
+            ),
+            Self::CaptionSinDatosExactos { campos } => format!(
+                "el texto de publicación no copia exactos: {}",
+                campos
+                    .iter()
+                    .map(|c| c.etiqueta().to_lowercase())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Self::TextosDelFlyerLargos => "textos del flyer más largos de lo recomendado".to_owned(),
+            Self::EnlaceOTelefonoEnTexto => {
+                "el texto trae un enlace o un teléfono: el enlace lo pone el sistema según la cuenta"
+                    .to_owned()
             }
         }
     }
@@ -102,5 +129,29 @@ mod pruebas {
                 .starts_with("la cita literal")
         );
         assert!(Aviso::FragmentoSinVerificar.mensaje().contains("transcripción"));
+        assert_eq!(
+            Aviso::DatoCriticoMuyLargo {
+                campo: CampoCritico::Inscripcion,
+                largo: 75
+            }
+            .mensaje(),
+            "inscripción muy largo para el flyer (75 caracteres)"
+        );
+        assert_eq!(
+            Aviso::CaptionSinDatosExactos {
+                campos: vec![CampoCritico::Fecha, CampoCritico::Hora]
+            }
+            .mensaje(),
+            "el texto de publicación no copia exactos: fecha, hora"
+        );
+        assert_eq!(
+            Aviso::TextosDelFlyerLargos.mensaje(),
+            "textos del flyer más largos de lo recomendado"
+        );
+        assert!(
+            Aviso::EnlaceOTelefonoEnTexto
+                .mensaje()
+                .contains("enlace lo pone el sistema")
+        );
     }
 }
