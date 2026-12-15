@@ -3,8 +3,8 @@
 #![allow(clippy::unwrap_used)]
 
 use identidad_application::ports::{ErrorIntrospeccion, Identidades, IntrospeccionTokens, PersonasDelCrm};
-use identidad_application::{ErrorAcceso, ResolverActor, ServicioIdentidad};
-use identidad_domain::{DatosToken, ErrorSesion, ROL_ADMIN_PLATAFORMA};
+use identidad_application::{ErrorAcceso, ResolverActor, ResolverBot, ServicioIdentidad};
+use identidad_domain::{DatosToken, ErrorSesion, ROL_ADMIN_PLATAFORMA, ROL_BOT};
 use kernel::{EmpresaId, ErrorAlmacen, Membresia, UsuarioId};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -195,4 +195,49 @@ async fn un_token_enorme_se_rechaza_sin_preguntar_a_keycloak() {
         s.resolver(&enorme).await,
         Err(ErrorAcceso::NoAutenticado(ErrorSesion::TokenFueraDeTamano))
     );
+}
+
+#[tokio::test]
+async fn la_cuenta_del_bot_valida_como_bot_y_no_como_persona() {
+    // Aceptación: 017-A25
+    let s = servicio(&[
+        ("bot", datos("kc-bot", "", false, &[ROL_BOT])),
+        ("rosa", datos("kc-rosa", "rosa@renaser.pe", true, &[])),
+        (
+            "admin",
+            datos("kc-admin", "admin@x.pe", true, &[ROL_ADMIN_PLATAFORMA]),
+        ),
+    ]);
+    assert_eq!(s.validar_bot("bot").await, Ok(()));
+    // Una persona (con o sin admin-plataforma) no es el bot.
+    assert_eq!(s.validar_bot("rosa").await, Err(ErrorAcceso::NoEsBot));
+    assert_eq!(s.validar_bot("admin").await, Err(ErrorAcceso::NoEsBot));
+    // La cuenta del bot nunca actúa como persona, aunque el token sea válido.
+    assert_eq!(s.resolver("bot").await, Err(ErrorAcceso::CuentaDeServicio));
+}
+
+#[tokio::test]
+async fn validar_al_bot_rechaza_tokens_vencidos_enormes_o_con_el_proveedor_caido() {
+    // Aceptación: 017-A25
+    let s = servicio(&[("bot", datos("kc-bot", "", false, &[ROL_BOT]))]);
+    assert_eq!(
+        s.validar_bot("vencido").await,
+        Err(ErrorAcceso::NoAutenticado(ErrorSesion::Inactivo))
+    );
+    assert_eq!(
+        s.validar_bot(&"a".repeat(5000)).await,
+        Err(ErrorAcceso::NoAutenticado(ErrorSesion::TokenFueraDeTamano))
+    );
+    let caido = ServicioIdentidad::nuevo(
+        Tokens {
+            caido: true,
+            ..Tokens::default()
+        },
+        Enlaces::default(),
+        Personas,
+    );
+    assert!(matches!(
+        caido.validar_bot("bot").await,
+        Err(ErrorAcceso::ProveedorNoDisponible(_))
+    ));
 }

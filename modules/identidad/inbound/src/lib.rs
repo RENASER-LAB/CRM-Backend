@@ -5,7 +5,7 @@ use axum::extract::{Request, State};
 use axum::http::header::AUTHORIZATION;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use identidad_application::{ErrorAcceso, ResolverActor};
+use identidad_application::{ErrorAcceso, ResolverActor, ResolverBot};
 use plataforma::http::ErrorHttp;
 use std::sync::Arc;
 
@@ -30,6 +30,21 @@ fn a_http(e: ErrorAcceso) -> ErrorHttp {
             ErrorHttp::no_disponible()
         }
         ErrorAcceso::Almacen(e) => e.into(),
+        // La cuenta es válida pero no es para esto: 403, y queda en las trazas sin token.
+        ErrorAcceso::CuentaDeServicio => {
+            tracing::info!(
+                motivo = "cuenta de servicio en una ruta de personas",
+                "cuenta rechazada para esta ruta"
+            );
+            ErrorHttp::sin_permiso()
+        }
+        ErrorAcceso::NoEsBot => {
+            tracing::info!(
+                motivo = "cuenta que no es la del bot en una ruta del bot",
+                "cuenta rechazada para esta ruta"
+            );
+            ErrorHttp::sin_permiso()
+        }
     }
 }
 
@@ -49,6 +64,24 @@ pub async fn exigir_sesion<R: ResolverActor + 'static>(
             req.extensions_mut().insert(actor);
             next.run(req).await
         }
+        Err(e) => a_http(e).into_response(),
+    }
+}
+
+/// Middleware para `axum::middleware::from_fn_with_state` de las rutas del bot (`/v1/bot`): sin token responde 401; con el
+/// token de una cuenta que no es la del bot (una persona), 403; con la cuenta del bot, sigue con el pedido. Hermano de
+/// [`exigir_sesion`]: no deja ningún actor en el pedido, porque el bot no es una persona.
+pub async fn exigir_bot<R: ResolverBot + 'static>(
+    State(resolver): State<Arc<R>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let Some(token) = token_portador(&req) else {
+        tracing::info!(motivo = "sin token", "sesión rechazada");
+        return ErrorHttp::no_autenticado().into_response();
+    };
+    match resolver.validar_bot(token).await {
+        Ok(()) => next.run(req).await,
         Err(e) => a_http(e).into_response(),
     }
 }
@@ -114,6 +147,68 @@ mod pruebas {
         assert_eq!(pedir(None).await, StatusCode::UNAUTHORIZED);
         assert_eq!(pedir(Some("Basic bueno")).await, StatusCode::UNAUTHORIZED);
         assert_eq!(pedir(Some("Bearer ")).await, StatusCode::UNAUTHORIZED);
+    }
+
+    /// Resuelve según el token: «bot» es la cuenta del bot, «caido» simula Keycloak caído y lo demás, una persona o nada.
+    struct FalsoBot;
+
+    impl ResolverBot for FalsoBot {
+        async fn validar_bot(&self, token: &str) -> Result<(), ErrorAcceso> {
+            match token {
+                "bot" => Ok(()),
+                "persona" => Err(ErrorAcceso::NoEsBot),
+                "caido" => Err(ErrorIntrospeccion("sin respuesta".into()).into()),
+                _ => Err(ErrorSesion::Inactivo.into()),
+            }
+        }
+    }
+
+    async fn pedir_al_bot(autorizacion: Option<&str>) -> StatusCode {
+        let app = Router::new().route("/", get(|| async { "ok" })).route_layer(
+            axum::middleware::from_fn_with_state(Arc::new(FalsoBot), exigir_bot::<FalsoBot>),
+        );
+        let mut req = Request::builder().uri("/");
+        if let Some(v) = autorizacion {
+            req = req.header(AUTHORIZATION, v);
+        }
+        app.oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+            .status()
+    }
+
+    #[tokio::test]
+    async fn la_ruta_del_bot_solo_deja_pasar_a_la_cuenta_del_bot() {
+        assert_eq!(pedir_al_bot(Some("Bearer bot")).await, StatusCode::OK);
+        assert_eq!(pedir_al_bot(Some("Bearer persona")).await, StatusCode::FORBIDDEN);
+        assert_eq!(pedir_al_bot(None).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            pedir_al_bot(Some("Bearer vencido")).await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            pedir_al_bot(Some("Bearer caido")).await,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
+
+    #[tokio::test]
+    async fn una_cuenta_de_servicio_en_una_ruta_de_personas_es_403() {
+        struct ConBot;
+        impl ResolverActor for ConBot {
+            async fn resolver(&self, _: &str) -> Result<Actor, ErrorAcceso> {
+                Err(ErrorAcceso::CuentaDeServicio)
+            }
+        }
+        let app = Router::new().route("/", get(|| async { "ok" })).route_layer(
+            axum::middleware::from_fn_with_state(Arc::new(ConBot), exigir_sesion::<ConBot>),
+        );
+        let req = Request::builder()
+            .uri("/")
+            .header(AUTHORIZATION, "Bearer x")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(app.oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]
