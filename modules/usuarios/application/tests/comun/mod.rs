@@ -8,7 +8,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
 use usuarios_application::ports::outbound::{
-    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, LeerMiembros, LeerRoles, PersonasGlobales,
+    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, GuardarRolesBase, LeerMiembros, LeerRoles,
+    PersonasGlobales,
 };
 use usuarios_application::{MiembroVista, RolVista};
 use usuarios_domain::{
@@ -54,7 +55,28 @@ impl Almacen {
 }
 
 impl LeerRoles for Almacen {
+    /// Solo lee, como PostgreSQL: los roles que la empresa tenga, por nombre; sin crear ninguno.
     async fn roles_de(&self, empresa: EmpresaId) -> Result<Vec<RolVista>, ErrorAlmacen> {
+        let mut de_la_empresa: Vec<RolVista> = self
+            .roles
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(e, _)| *e == empresa)
+            .map(|(_, r)| RolVista {
+                id: r.id,
+                nombre: r.nombre.clone(),
+                es_sistema: r.es_sistema,
+            })
+            .collect();
+        de_la_empresa.sort_by(|a, b| a.nombre.cmp(&b.nombre));
+        Ok(de_la_empresa)
+    }
+}
+
+impl GuardarRolesBase for Almacen {
+    /// Crea solo los roles base que faltan, como `ON CONFLICT DO NOTHING`: repetirlo no duplica ni cambia los ids.
+    async fn asegurar_roles_base(&self, empresa: EmpresaId) -> Result<(), ErrorAlmacen> {
         let mut roles = self.roles.lock().unwrap();
         let faltan = roles_base_que_faltan(
             roles
@@ -70,17 +92,7 @@ impl LeerRoles for Almacen {
             };
             roles.push((empresa, rol));
         }
-        let mut de_la_empresa: Vec<RolVista> = roles
-            .iter()
-            .filter(|(e, _)| *e == empresa)
-            .map(|(_, r)| RolVista {
-                id: r.id,
-                nombre: r.nombre.clone(),
-                es_sistema: r.es_sistema,
-            })
-            .collect();
-        de_la_empresa.sort_by(|a, b| a.nombre.cmp(&b.nombre));
-        Ok(de_la_empresa)
+        Ok(())
     }
 }
 

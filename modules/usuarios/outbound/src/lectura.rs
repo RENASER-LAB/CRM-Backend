@@ -1,16 +1,15 @@
 //! Lado de las consultas del adaptador de usuarios: SQL directo que arma las vistas, sin pasar por las entidades del
 //! dominio. Cada lectura corre en una transacción fijada a su empresa ([`transaccion_de`]), con la misma seguridad por
-//! fila que la escritura. Implementa [`LeerMiembros`], [`LeerRoles`] y [`PersonasGlobales`]. No escribe, salvo una
-//! excepción nombrada en `architecture-tests`: los roles base de [`LeerRoles::roles_de`] (decisión 1 de la spec 007).
-//! Lo que cambia datos está en `escritura.rs`.
+//! fila que la escritura. Implementa [`LeerMiembros`], [`LeerRoles`] y [`PersonasGlobales`]. No escribe nada (lo vigila
+//! `architecture-tests`); lo que cambia datos está en `escritura.rs`.
 
-use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId, Version};
+use crate::filas::{FilaMiembro, leer_fila};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId};
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgConnection, PgPool};
-use time::OffsetDateTime;
 use usuarios_application::ports::outbound::{LeerMiembros, LeerRoles, PersonasGlobales};
 use usuarios_application::{MiembroVista, RolVista};
-use usuarios_domain::{EstadoMembresia, roles_base_que_faltan};
+use usuarios_domain::EstadoMembresia;
 use uuid::Uuid;
 
 /// Lectura de personas, roles y membresías en PostgreSQL.
@@ -22,42 +21,6 @@ pub struct LecturaUsuariosPg {
 impl LecturaUsuariosPg {
     pub fn nuevo(pool: PgPool) -> Self {
         Self { pool }
-    }
-}
-
-/// Una membresía con su persona y su rol, tal como la devuelve `miembro_sql!`.
-#[derive(FromRow)]
-struct FilaVista {
-    usuario_id: Uuid,
-    email: String,
-    nombre: String,
-    rol_id: Uuid,
-    rol_nombre: String,
-    es_sistema: bool,
-    estado: String,
-    version: i32,
-    creado_en: OffsetDateTime,
-}
-
-impl FilaVista {
-    /// Arma la vista con los textos de la base. Solo el estado se comprueba (con [`EstadoMembresia::desde_texto`]) para
-    /// que sea uno de los conocidos; si no lo es, es un error interno, no un dato válido.
-    fn a_vista(self) -> Result<MiembroVista, ErrorAlmacen> {
-        let estado = EstadoMembresia::desde_texto(&self.estado)
-            .map_err(|e| ErrorAlmacen::Interno(format!("fila de miembro inválida: {e}")))?;
-        Ok(MiembroVista {
-            usuario_id: UsuarioId::desde(self.usuario_id),
-            correo: self.email,
-            nombre: self.nombre,
-            rol: RolVista {
-                id: RolId::desde(self.rol_id),
-                nombre: self.rol_nombre,
-                es_sistema: self.es_sistema,
-            },
-            estado: estado.como_texto(),
-            version: Version(self.version),
-            creado_en: self.creado_en,
-        })
     }
 }
 
@@ -90,41 +53,12 @@ async fn leer_roles(con: &mut PgConnection, empresa: EmpresaId) -> Result<Vec<Ro
     Ok(filas.into_iter().map(RolVista::from).collect())
 }
 
-/// Crea los roles base dados, del sistema. Los que ya existen se dejan como están. Es la única escritura de este
-/// archivo (excepción de `architecture-tests`).
-async fn crear_roles_base(
-    con: &mut PgConnection,
-    empresa: EmpresaId,
-    nombres: &[&str],
-) -> Result<(), ErrorAlmacen> {
-    sqlx::query(
-        "INSERT INTO usuarios.roles (empresa_id, nombre, es_sistema)
-         SELECT $1, nombre, true FROM unnest($2::text[]) AS nombre
-         ON CONFLICT ON CONSTRAINT roles_nombre_unico DO NOTHING",
-    )
-    .bind(empresa.valor())
-    .bind(nombres)
-    .execute(con)
-    .await
-    .map_err(error_almacen)?;
-    Ok(())
-}
-
 impl LeerRoles for LecturaUsuariosPg {
-    /// En una transacción: lee los roles con [`leer_roles`] y, solo si faltan roles base según
-    /// [`roles_base_que_faltan`], los crea con [`crear_roles_base`] y vuelve a leer. Una empresa que ya los tiene cuesta
-    /// una lectura, sin escribir; `ON CONFLICT DO NOTHING` hace que dos pedidos a la vez no los dupliquen y la
-    /// segunda lectura ve lo que cualquiera de los dos haya creado.
+    /// Solo lee: los roles de la empresa en una transacción fijada a ella, con [`leer_roles`]. Los roles base ya los
+    /// creó el comando de crear la empresa (spec 007).
     async fn roles_de(&self, empresa: EmpresaId) -> Result<Vec<RolVista>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let roles = leer_roles(&mut tx, empresa).await?;
-        let faltan = roles_base_que_faltan(roles.iter().map(|r| r.nombre.as_str()));
-        let roles = if faltan.is_empty() {
-            roles
-        } else {
-            crear_roles_base(&mut tx, empresa, &faltan).await?;
-            leer_roles(&mut tx, empresa).await?
-        };
         tx.commit().await.map_err(error_almacen)?;
         Ok(roles)
     }
@@ -138,17 +72,9 @@ impl LeerMiembros for LecturaUsuariosPg {
         usuario: UsuarioId,
     ) -> Result<Option<MiembroVista>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let fila: Option<FilaVista> = sqlx::query_as(concat!(
-            miembro_sql!("usuarios.membresias"),
-            "AND m.usuario_id = $2"
-        ))
-        .bind(empresa.valor())
-        .bind(usuario.valor())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(error_almacen)?;
+        let fila = leer_fila(&mut tx, empresa, usuario).await?;
         tx.commit().await.map_err(error_almacen)?;
-        fila.map(FilaVista::a_vista).transpose()
+        fila.map(FilaMiembro::a_vista).transpose()
     }
 
     /// Página por cursor (id de la persona mayor que `despues`), con filtros opcionales de estado y rol.
@@ -161,7 +87,7 @@ impl LeerMiembros for LecturaUsuariosPg {
         limite: Limite,
     ) -> Result<Vec<MiembroVista>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let filas: Vec<FilaVista> = sqlx::query_as(concat!(
+        let filas: Vec<FilaMiembro> = sqlx::query_as(concat!(
             miembro_sql!("usuarios.membresias"),
             "AND ($2::text IS NULL OR m.estado = $2) AND ($3::uuid IS NULL OR m.rol_id = $3)
              AND ($4::uuid IS NULL OR u.id > $4) ORDER BY u.id LIMIT $5"
@@ -175,7 +101,7 @@ impl LeerMiembros for LecturaUsuariosPg {
         .await
         .map_err(error_almacen)?;
         tx.commit().await.map_err(error_almacen)?;
-        filas.into_iter().map(FilaVista::a_vista).collect()
+        filas.into_iter().map(FilaMiembro::a_vista).collect()
     }
 }
 

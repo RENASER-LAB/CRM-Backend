@@ -6,7 +6,7 @@ mod comun;
 
 use comun::{Almacen, Empresas};
 use kernel::{Actor, EmpresaId, Limite, Membresia, ROL_ADMINISTRADOR, RolId, UsuarioId, Version};
-use usuarios_api::ConsultaPersonas;
+use usuarios_api::{AsegurarRolesBase, ConsultaPersonas};
 use usuarios_application::ports::outbound::EstadoEmpresa;
 use usuarios_application::{
     AgregarPersona, CambiarRol, ComandosUsuarios, ConsultasUsuarios, ErrorUsuarios, FiltroMiembros,
@@ -18,6 +18,8 @@ const A: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xa));
 const B: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xb));
 const SUSPENDIDA: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xc));
 const NO_EXISTE: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xd));
+/// Existe pero nadie le pidió sus roles base todavía.
+const NUEVA: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xe));
 
 /// Los dos lados sobre el mismo almacén y las mismas empresas en memoria: `c` cambia datos (comandos) y `q` solo lee
 /// (consultas, que además dan la API pública `ConsultaPersonas`).
@@ -46,17 +48,24 @@ fn de(empresa: EmpresaId, rol: &str) -> Actor {
     }
 }
 
-fn servicio() -> Servicio {
+/// Los servicios con las empresas A, B y la suspendida ya creadas y con sus roles base, como las deja el comando de crear
+/// una empresa (`apps/api` pide `asegurar_roles_base` al crearla).
+async fn servicio() -> Servicio {
     let empresas = Empresas::con(&[
         (A, EstadoEmpresa::Activa),
         (B, EstadoEmpresa::Activa),
         (SUSPENDIDA, EstadoEmpresa::Suspendida),
+        (NUEVA, EstadoEmpresa::Activa),
     ]);
     let almacen = Almacen::default();
-    Servicio {
+    let s = Servicio {
         c: ServicioComandosUsuarios::nuevo(almacen.clone(), empresas.clone()),
         q: ServicioConsultasUsuarios::nuevo(almacen, empresas),
+    };
+    for empresa in [A, B, SUSPENDIDA] {
+        s.c.asegurar_roles_base(empresa).await.unwrap();
     }
+    s
 }
 
 async fn rol(s: &Servicio, empresa: EmpresaId, nombre: &str) -> RolId {
@@ -78,16 +87,30 @@ fn persona(correo: &str, rol_id: RolId) -> AgregarPersona {
 }
 
 #[tokio::test]
-async fn toda_empresa_tiene_sus_5_roles_base_sin_repetirse() {
-    let s = servicio();
-    assert_eq!(s.q.roles(&admin(), A).await.unwrap().len(), 5);
-    assert_eq!(s.q.roles(&admin(), A).await.unwrap().len(), 5);
-    assert!(s.q.roles(&admin(), A).await.unwrap().iter().all(|r| r.es_sistema));
+async fn toda_empresa_creada_tiene_sus_5_roles_base_y_pedirlos_otra_vez_no_los_repite() {
+    let s = servicio().await;
+    let antes = s.q.roles(&admin(), A).await.unwrap();
+    s.c.asegurar_roles_base(A).await.unwrap();
+    s.c.asegurar_roles_base(A).await.unwrap();
+    let despues = s.q.roles(&admin(), A).await.unwrap();
+    assert_eq!(despues.len(), 5);
+    assert_eq!(antes, despues, "repetir no cambia ni los ids ni la cantidad");
+    assert!(despues.iter().all(|r| r.es_sistema));
+}
+
+#[tokio::test]
+async fn pedir_los_roles_solo_lee_no_crea_los_base() {
+    let s = servicio().await;
+    let otra = NUEVA;
+    assert!(s.q.roles(&admin(), otra).await.unwrap().is_empty());
+    assert!(s.q.roles(&admin(), otra).await.unwrap().is_empty());
+    s.c.asegurar_roles_base(otra).await.unwrap();
+    assert_eq!(s.q.roles(&admin(), otra).await.unwrap().len(), 5);
 }
 
 #[tokio::test]
 async fn agrega_una_persona_activa_con_su_rol_y_correo_normalizado() {
-    let s = servicio();
+    let s = servicio().await;
     let gerencia = rol(&s, A, "Gerencia").await;
     let m =
         s.c.agregar(&admin(), A, persona("Rosa@Renaser.PE", gerencia))
@@ -101,7 +124,7 @@ async fn agrega_una_persona_activa_con_su_rol_y_correo_normalizado() {
 
 #[tokio::test]
 async fn la_misma_persona_es_una_sola_en_dos_empresas_pero_no_dos_veces_en_una() {
-    let s = servicio();
+    let s = servicio().await;
     let en_a =
         s.c.agregar(
             &admin(),
@@ -131,7 +154,7 @@ async fn la_misma_persona_es_una_sola_en_dos_empresas_pero_no_dos_veces_en_una()
 
 #[tokio::test]
 async fn un_rol_de_otra_empresa_no_sirve() {
-    let s = servicio();
+    let s = servicio().await;
     let rol_de_b = rol(&s, B, "Gerencia").await;
     assert_eq!(
         s.c.agregar(&admin(), A, persona("rosa@renaser.pe", rol_de_b))
@@ -142,7 +165,7 @@ async fn un_rol_de_otra_empresa_no_sirve() {
 
 #[tokio::test]
 async fn empresa_suspendida_no_acepta_cambios_y_la_inexistente_es_404() {
-    let s = servicio();
+    let s = servicio().await;
     let r = rol(&s, SUSPENDIDA, "Gerencia").await;
     assert_eq!(
         s.c.agregar(&admin(), SUSPENDIDA, persona("rosa@renaser.pe", r))
@@ -157,7 +180,7 @@ async fn empresa_suspendida_no_acepta_cambios_y_la_inexistente_es_404() {
 
 #[tokio::test]
 async fn una_empresa_no_ve_a_las_personas_de_otra() {
-    let s = servicio();
+    let s = servicio().await;
     let m =
         s.c.agregar(
             &admin(),
@@ -181,7 +204,7 @@ async fn una_empresa_no_ve_a_las_personas_de_otra() {
 
 #[tokio::test]
 async fn cambiar_rol_exige_la_version() {
-    let s = servicio();
+    let s = servicio().await;
     let m =
         s.c.agregar(
             &admin(),
@@ -211,7 +234,7 @@ async fn cambiar_rol_exige_la_version() {
 
 #[tokio::test]
 async fn suspender_dos_veces_no_cambia_nada_la_segunda() {
-    let s = servicio();
+    let s = servicio().await;
     let m =
         s.c.agregar(
             &admin(),
@@ -234,7 +257,7 @@ async fn suspender_dos_veces_no_cambia_nada_la_segunda() {
 
 #[tokio::test]
 async fn lista_por_paginas_filtra_por_rol_y_rechaza_estado_desconocido() {
-    let s = servicio();
+    let s = servicio().await;
     let mk = rol(&s, A, "Marketing").await;
     for c in ["a@renaser.pe", "b@renaser.pe", "c@renaser.pe"] {
         s.c.agregar(&admin(), A, persona(c, mk)).await.unwrap();
@@ -270,7 +293,7 @@ async fn lista_por_paginas_filtra_por_rol_y_rechaza_estado_desconocido() {
 
 #[tokio::test]
 async fn con_permiso_los_datos_invalidos_dicen_el_campo() {
-    let s = servicio();
+    let s = servicio().await;
     let r =
         s.c.agregar(
             &admin(),
@@ -287,7 +310,7 @@ async fn con_permiso_los_datos_invalidos_dicen_el_campo() {
 
 #[tokio::test]
 async fn ver_a_alguien_que_no_esta_es_no_existe() {
-    let s = servicio();
+    let s = servicio().await;
     assert_eq!(
         s.q.ver(&admin(), A, UsuarioId::desde(Uuid::nil())).await,
         Err(ErrorUsuarios::NoExiste)
@@ -296,7 +319,7 @@ async fn ver_a_alguien_que_no_esta_es_no_existe() {
 
 #[tokio::test]
 async fn cada_empresa_ve_su_propio_nombre_para_la_misma_persona() {
-    let s = servicio();
+    let s = servicio().await;
     let alta = |nombre: &str, rol_id| AgregarPersona {
         correo: "rosa@renaser.pe".into(),
         nombre: nombre.into(),
@@ -322,7 +345,7 @@ async fn cada_empresa_ve_su_propio_nombre_para_la_misma_persona() {
 
 #[tokio::test]
 async fn el_administrador_de_la_empresa_maneja_personas_y_otro_rol_no() {
-    let s = servicio();
+    let s = servicio().await;
     let mk = rol(&s, A, "Marketing").await;
     let ok =
         s.c.agregar(&de(A, ROL_ADMINISTRADOR), A, persona("ana@renaser.pe", mk))
@@ -350,7 +373,7 @@ async fn el_administrador_de_la_empresa_maneja_personas_y_otro_rol_no() {
 
 #[tokio::test]
 async fn alguien_de_otra_empresa_no_ve_nada_y_ni_se_entera_de_que_existe() {
-    let s = servicio();
+    let s = servicio().await;
     let de_b = de(B, ROL_ADMINISTRADOR);
     assert_eq!(s.q.roles(&de_b, A).await, Err(ErrorUsuarios::EmpresaNoExiste));
     let mk = rol(&s, A, "Marketing").await;
@@ -362,7 +385,7 @@ async fn alguien_de_otra_empresa_no_ve_nada_y_ni_se_entera_de_que_existe() {
 
 #[tokio::test]
 async fn la_gente_de_una_empresa_suspendida_no_ve_nada_pero_admin_plataforma_si() {
-    let s = servicio();
+    let s = servicio().await;
     assert_eq!(
         s.q.roles(&de(SUSPENDIDA, ROL_ADMINISTRADOR), SUSPENDIDA).await,
         Err(ErrorUsuarios::EmpresaNoExiste)
@@ -372,7 +395,7 @@ async fn la_gente_de_una_empresa_suspendida_no_ve_nada_pero_admin_plataforma_si(
 
 #[tokio::test]
 async fn sin_permiso_no_se_revisan_los_datos() {
-    let s = servicio();
+    let s = servicio().await;
     let r =
         s.c.agregar(
             &de(A, "Gerencia"),
@@ -389,7 +412,7 @@ async fn sin_permiso_no_se_revisan_los_datos() {
 
 #[tokio::test]
 async fn consulta_personas_da_la_persona_del_correo_y_todas_sus_membresias() {
-    let s = servicio();
+    let s = servicio().await;
     let m =
         s.c.agregar(
             &admin(),

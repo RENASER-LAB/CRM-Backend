@@ -6,10 +6,12 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+kernel.workspace = true
 plataforma.workspace = true
 empresas-application.workspace = true
 empresas-inbound.workspace = true
 empresas-outbound.workspace = true
+usuarios-api.workspace = true
 usuarios-application.workspace = true
 usuarios-inbound.workspace = true
 usuarios-outbound.workspace = true
@@ -22,7 +24,7 @@ sqlx.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-kernel.workspace = true
+time.workspace = true
 tower.workspace = true
 serde_json.workspace = true
 uuid.workspace = true

@@ -45,3 +45,12 @@ pub trait GuardarMiembro: Send + Sync {
         estado: EstadoMembresia,
     ) -> impl Future<Output = Result<Miembro, ErrorGuardar>> + Send;
 }
+
+/// Escribir los roles base de una empresa.
+pub trait GuardarRolesBase: Send + Sync {
+    /// Crea los roles base que le falten a la empresa y deja como están los que ya tiene. Repetirlo no duplica nada.
+    fn asegurar_roles_base(
+        &self,
+        empresa: EmpresaId,
+    ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
+}

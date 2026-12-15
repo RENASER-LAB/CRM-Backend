@@ -1,13 +1,13 @@
 //! Lado de los comandos del adaptador de usuarios: escribe membresías en PostgreSQL con seguridad por fila. Toda
 //! operación corre en una transacción fijada a su empresa ([`transaccion_de`]): las políticas solo dejan ver y
-//! escribir esa empresa. Implementa [`GuardarMiembro`]; lo que solo lee está en `lectura.rs`.
+//! escribir esa empresa. Implementa [`GuardarMiembro`] y [`GuardarRolesBase`]; lo que solo lee está en `lectura.rs`.
 
+use crate::filas::{FilaMiembro, leer_fila};
 use kernel::{EmpresaId, ErrorAlmacen, RolId, UsuarioId, Version};
 use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
-use sqlx::{FromRow, PgConnection, PgPool};
-use time::OffsetDateTime;
-use usuarios_application::ports::outbound::{ErrorGuardar, GuardarMiembro};
-use usuarios_domain::{Correo, EstadoMembresia, Miembro, NombrePersona, NuevoMiembro, Rol};
+use sqlx::PgPool;
+use usuarios_application::ports::outbound::{ErrorGuardar, GuardarMiembro, GuardarRolesBase};
+use usuarios_domain::{EstadoMembresia, Miembro, NuevoMiembro, ROLES_BASE};
 use uuid::Uuid;
 
 /// Escribe una membresía (`INSERT` o `UPDATE` sin `RETURNING`) y devuelve cómo quedó, en una sola sentencia: la
@@ -33,58 +33,6 @@ impl EscrituraUsuariosPg {
     pub fn nuevo(pool: PgPool) -> Self {
         Self { pool }
     }
-}
-
-#[derive(FromRow)]
-struct FilaMiembro {
-    usuario_id: Uuid,
-    email: String,
-    nombre: String,
-    rol_id: Uuid,
-    rol_nombre: String,
-    es_sistema: bool,
-    estado: String,
-    version: i32,
-    creado_en: OffsetDateTime,
-}
-
-impl FilaMiembro {
-    /// Vuelve a validar lo que viene de la base: si no cumple las reglas, es un error interno.
-    fn a_miembro(self) -> Result<Miembro, ErrorAlmacen> {
-        let corrupto =
-            |e: usuarios_domain::ErrorDato| ErrorAlmacen::Interno(format!("fila de miembro inválida: {e}"));
-        Ok(Miembro {
-            usuario_id: UsuarioId::desde(self.usuario_id),
-            correo: Correo::nuevo(&self.email).map_err(corrupto)?,
-            nombre: NombrePersona::nuevo(&self.nombre).map_err(corrupto)?,
-            rol: Rol {
-                id: RolId::desde(self.rol_id),
-                nombre: self.rol_nombre,
-                es_sistema: self.es_sistema,
-            },
-            estado: EstadoMembresia::desde_texto(&self.estado).map_err(corrupto)?,
-            version: Version(self.version),
-            creado_en: self.creado_en,
-        })
-    }
-}
-
-/// Lee una membresía dentro de la transacción ya abierta.
-async fn leer_miembro(
-    con: &mut PgConnection,
-    empresa: EmpresaId,
-    usuario: UsuarioId,
-) -> Result<Option<Miembro>, ErrorAlmacen> {
-    let fila: Option<FilaMiembro> = sqlx::query_as(concat!(
-        miembro_sql!("usuarios.membresias"),
-        "AND m.usuario_id = $2"
-    ))
-    .bind(empresa.valor())
-    .bind(usuario.valor())
-    .fetch_optional(con)
-    .await
-    .map_err(error_almacen)?;
-    fila.map(FilaMiembro::a_miembro).transpose()
 }
 
 /// Traduce el error de escribir una membresía por el nombre de su restricción.
@@ -144,7 +92,7 @@ impl GuardarMiembro for EscrituraUsuariosPg {
     }
 
     /// Un solo `UPDATE … RETURNING` que exige la versión y ya devuelve la membresía armada. Si no toca filas, lee con
-    /// [`leer_miembro`] para decir si no existe o si la versión cambió (solo en ese camino hay una segunda sentencia).
+    /// [`leer_fila`] para decir si no existe o si la versión cambió (solo en ese camino hay una segunda sentencia).
     async fn cambiar_rol(
         &self,
         empresa: EmpresaId,
@@ -166,7 +114,7 @@ impl GuardarMiembro for EscrituraUsuariosPg {
         .map_err(error_al_guardar)?;
         let resultado = match cambiada {
             Some(f) => Ok(f.a_miembro()?),
-            None => match leer_miembro(&mut tx, empresa, usuario).await? {
+            None => match leer_fila(&mut tx, empresa, usuario).await? {
                 Some(_) => Err(ErrorGuardar::ConflictoVersion),
                 None => Err(ErrorGuardar::NoExiste),
             },
@@ -204,5 +152,24 @@ impl GuardarMiembro for EscrituraUsuariosPg {
             .map(FilaMiembro::a_miembro)
             .transpose()?
             .ok_or(ErrorGuardar::NoExiste)
+    }
+}
+
+impl GuardarRolesBase for EscrituraUsuariosPg {
+    /// Un solo `INSERT` de los [`ROLES_BASE`] en una transacción fijada a la empresa. `ON CONFLICT DO NOTHING` deja los
+    /// que ya existen y hace que dos pedidos a la vez no los dupliquen: repetirlo es seguro.
+    async fn asegurar_roles_base(&self, empresa: EmpresaId) -> Result<(), ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        sqlx::query(
+            "INSERT INTO usuarios.roles (empresa_id, nombre, es_sistema)
+             SELECT $1, nombre, true FROM unnest($2::text[]) AS nombre
+             ON CONFLICT ON CONSTRAINT roles_nombre_unico DO NOTHING",
+        )
+        .bind(empresa.valor())
+        .bind(ROLES_BASE.as_slice())
+        .execute(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)
     }
 }

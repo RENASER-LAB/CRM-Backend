@@ -22,12 +22,14 @@ macro_rules! miembro_sql {
 
 mod empresas;
 mod escritura;
+mod filas;
 mod lectura;
 
 pub use empresas::EmpresasPorApi;
 pub use escritura::EscrituraUsuariosPg;
 pub use lectura::LecturaUsuariosPg;
 
+use sqlx::PgPool;
 use sqlx::migrate::Migrator;
 
 /// Las migraciones del módulo. Corren después de las de empresas, porque sus tablas apuntan a `empresas.empresas`.
@@ -37,3 +39,12 @@ pub fn migraciones() -> Migrator {
 
 /// Esquema propio del módulo (ARCH-04).
 pub const ESQUEMA: &str = "usuarios";
+
+/// Da sus roles base a las empresas que no los tengan, con la función `usuarios.completar_roles_base()` (migración 0005),
+/// y devuelve cuántos creó. Es idempotente. La corre `apps/api` al arrancar con el dueño de las tablas: así una empresa
+/// cuyos roles no se pudieron crear al crearla queda completa en el siguiente arranque.
+pub async fn completar_roles_base(dueno: &PgPool) -> Result<i32, sqlx::Error> {
+    sqlx::query_scalar("SELECT usuarios.completar_roles_base()")
+        .fetch_one(dueno)
+        .await
+}

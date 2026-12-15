@@ -27,8 +27,8 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 
 /// El tope de viajes de cada ruta, medido con una persona ya enlazada (salvo donde el nombre diga otra cosa). Bajarlo
 /// es bienvenido; subirlo exige explicar en el commit qué consulta nueva hace falta.
-const TOPES: [(&str, usize); 17] = [
-    ("POST /v1/empresas", 3),
+const TOPES: [(&str, usize); 16] = [
+    ("POST /v1/empresas", 7),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
     ("GET /v1/empresas/{id}", 3),
@@ -36,7 +36,6 @@ const TOPES: [(&str, usize); 17] = [
     ("POST /v1/empresas/{id}/suspender", 3),
     ("POST /v1/empresas/{id}/suspender (ya suspendida)", 3),
     ("POST /v1/empresas/{id}/activar", 3),
-    ("GET /v1/empresas/{id}/roles (primera vez: crea los base)", 9),
     ("GET /v1/empresas/{id}/roles", 7),
     ("POST /v1/empresas/{id}/usuarios", 8),
     ("GET /v1/empresas/{id}/usuarios", 7),
@@ -193,16 +192,6 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         )
         .await;
     let a = creada["id"].as_str().unwrap().to_owned();
-    let roles = m
-        .medir(
-            "GET /v1/empresas/{id}/roles (primera vez: crea los base)",
-            ok,
-            comun::ADMIN,
-            Method::GET,
-            &format!("/v1/empresas/{a}/roles"),
-            None,
-        )
-        .await;
     let (rosa, juan) = (correo("rosa"), correo("juan"));
     agregar(app, &a, &rosa, "Administrador").await;
     let juan_id = agregar(app, &a, &juan, "Gerencia").await;
@@ -221,15 +210,16 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     .await;
     m.medir("GET /v1/empresas/{id}", ok, &t, Method::GET, &empresa, None)
         .await;
-    m.medir(
-        "GET /v1/empresas/{id}/roles",
-        ok,
-        &t,
-        Method::GET,
-        &format!("{empresa}/roles"),
-        None,
-    )
-    .await;
+    let roles = m
+        .medir(
+            "GET /v1/empresas/{id}/roles",
+            ok,
+            &t,
+            Method::GET,
+            &format!("{empresa}/roles"),
+            None,
+        )
+        .await;
     let usuarios = format!("{empresa}/usuarios");
     let nueva = json!({"correo": correo("ana"), "nombre": "Ana", "rol_id": id_de_rol(&roles, "Marketing")});
     let ana = m
@@ -361,6 +351,25 @@ async fn cada_ruta_manda_como_maximo_sus_viajes_a_la_base() {
         a_comparar, esperados,
         "cada ruta medida tiene su tope, y al revés"
     );
+
+    // CQRS ligero: un `GET` es una consulta y no escribe nada (salvo enlazar la cuenta de Keycloak a la persona la primera
+    // vez, que es de identidad y no de la consulta).
+    let escritas: Vec<String> = mediciones
+        .iter()
+        .filter(|m| m.nombre.starts_with("GET"))
+        .flat_map(|m| {
+            m.sentencias
+                .iter()
+                .filter(|s| !s.contains("identidad."))
+                .filter(|s| {
+                    ["INSERT", "UPDATE", "DELETE"]
+                        .iter()
+                        .any(|w| s.to_uppercase().contains(w))
+                })
+                .map(|s| format!("{}: {s}", m.nombre))
+        })
+        .collect();
+    assert!(escritas.is_empty(), "un GET escribió:\n{}", escritas.join("\n"));
 
     let excedidas: Vec<String> = mediciones
         .iter()

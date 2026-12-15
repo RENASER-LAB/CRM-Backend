@@ -4,9 +4,12 @@
 use super::acceso::estado_empresa;
 use super::error::ErrorUsuarios;
 use crate::ports::inbound::{AgregarPersona, CambiarRol, ComandosUsuarios};
-use crate::ports::outbound::{ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro};
+use crate::ports::outbound::{
+    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, GuardarRolesBase,
+};
 use crate::vista::{MiembroVista, RolVista};
-use kernel::{Acceso, Actor, EmpresaId, UsuarioId};
+use kernel::{Acceso, Actor, EmpresaId, ErrorAlmacen, UsuarioId};
+use usuarios_api::AsegurarRolesBase;
 use usuarios_domain::{EstadoMembresia, Miembro, NuevoMiembro};
 
 impl From<ErrorGuardar> for ErrorUsuarios {
@@ -142,5 +145,18 @@ where
     ) -> Result<MiembroVista, ErrorUsuarios> {
         self.llevar_a(actor, empresa, usuario, EstadoMembresia::Activa)
             .await
+    }
+}
+
+impl<A, E> AsegurarRolesBase for ServicioComandosUsuarios<A, E>
+where
+    A: GuardarRolesBase,
+    E: ConsultaEmpresa,
+{
+    /// Lo que otros módulos piden por la API de usuarios: los roles base de una empresa recién creada, con
+    /// [`GuardarRolesBase::asegurar_roles_base`], que es idempotente. No comprueba permisos: no hay actor, lo pide
+    /// `apps/api` justo después de que admin-plataforma creó la empresa.
+    async fn asegurar_roles_base(&self, empresa: EmpresaId) -> Result<(), ErrorAlmacen> {
+        self.almacen.asegurar_roles_base(empresa).await
     }
 }

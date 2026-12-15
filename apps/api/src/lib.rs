@@ -1,6 +1,8 @@
 //! Raíz de composición (`apps/api`): crea los adaptadores, los inyecta en los casos de uso y monta las rutas. Es el
 //! único lugar que conoce a todos los módulos (sección 3 de `arquitectura.md`).
 
+mod roles_base;
+
 use axum::Router;
 use axum::middleware::from_fn_with_state;
 use empresas_application::{ServicioComandosEmpresas, ServicioConsultasEmpresas};
@@ -12,22 +14,28 @@ use identidad_outbound::{
 };
 use plataforma::config::Keycloak;
 use plataforma::{bd, http};
+use roles_base::ComandosEmpresasConRolesBase;
 use sqlx::PgPool;
 use std::sync::Arc;
 use std::time::Duration;
 use usuarios_application::{ServicioComandosUsuarios, ServicioConsultasUsuarios};
 use usuarios_outbound::{EmpresasPorApi, EscrituraUsuariosPg, LecturaUsuariosPg};
 
-type ConsultasEmpresas = ServicioConsultasEmpresas<LecturaEmpresasPg>;
-type ConsultasUsuarios = ServicioConsultasUsuarios<LecturaUsuariosPg, EmpresasPorApi<ConsultasEmpresas>>;
+type ConsultasDeEmpresas = ServicioConsultasEmpresas<LecturaEmpresasPg>;
+type ConsultasDeUsuarios = ServicioConsultasUsuarios<LecturaUsuariosPg, EmpresasPorApi<ConsultasDeEmpresas>>;
 type Identidad =
-    ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<ConsultasUsuarios>>;
+    ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<ConsultasDeUsuarios>>;
 
 /// Corre las migraciones de cada módulo en orden de dependencia: usuarios apunta a `empresas.empresas` e identidad a
-/// `usuarios.usuarios`.
+/// `usuarios.usuarios`. Después de las de usuarios completa los roles base de las empresas que no los tengan
+/// ([`usuarios_outbound::completar_roles_base`], idempotente): corre con el dueño de las tablas, que es quien migra.
 pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     bd::migrar(pool, empresas_outbound::migraciones(), empresas_outbound::ESQUEMA).await?;
     bd::migrar(pool, usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA).await?;
+    let creados = usuarios_outbound::completar_roles_base(pool).await?;
+    if creados > 0 {
+        tracing::info!(creados, "roles base completados en empresas que no los tenían");
+    }
     bd::migrar(
         pool,
         identidad_outbound::migraciones(),
@@ -36,14 +44,13 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     .await
 }
 
-/// Arma la aplicación: servicios con sus repositorios (en cada módulo, uno de comandos y otro de consultas sobre la
-/// misma base); usuarios consulta empresas por su API e identidad consulta
-/// usuarios por la suya. Las rutas de empresas y usuarios exigen sesión con [`exigir_sesion`]; `salud` y `listo`, no.
-/// Todo va envuelto en las capas de resiliencia de [`http::con_capas`]. Falla si la configuración de Keycloak no sirve.
+/// Arma la aplicación. En cada módulo hay un servicio de comandos y otro de consultas, con su adaptador de PostgreSQL
+/// cada uno sobre el mismo pool. Usuarios consulta a empresas por su API (`ConsultaEmpresas`) e identidad consulta a
+/// usuarios por la suya (`ConsultaPersonas`). Crear una empresa pide además sus roles base a usuarios por
+/// `AsegurarRolesBase` ([`ComandosEmpresasConRolesBase`]). Las rutas de empresas y usuarios exigen sesión con
+/// [`exigir_sesion`]; `salud` y `listo`, no. Todo va envuelto en las capas de resiliencia de [`http::con_capas`]. Falla
+/// si la configuración de Keycloak no sirve.
 pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> Result<Router, ErrorConfig> {
-    let comandos_empresas = Arc::new(ServicioComandosEmpresas::nuevo(EscrituraEmpresasPg::nuevo(
-        pool.clone(),
-    )));
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
         pool.clone(),
     )));
@@ -54,6 +61,12 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
     let consultas_usuarios = Arc::new(ServicioConsultasUsuarios::nuevo(
         LecturaUsuariosPg::nuevo(pool.clone()),
         EmpresasPorApi(Arc::clone(&consultas_empresas)),
+    ));
+    let comandos_empresas = Arc::new(ComandosEmpresasConRolesBase::nuevo(
+        Arc::new(ServicioComandosEmpresas::nuevo(EscrituraEmpresasPg::nuevo(
+            pool.clone(),
+        ))),
+        Arc::clone(&comandos_usuarios),
     ));
     let identidad: Arc<Identidad> = Arc::new(ServicioIdentidad::nuevo(
         IntrospeccionKeycloak::nuevo(ConfigKeycloak {
