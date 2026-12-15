@@ -2,7 +2,7 @@
 # Antes de cada commit de la spec 012: lista los archivos COMPARTIDOS que están en el índice (los que exige avisar ANTES
 # a la sesión «crm backend», AGENTS.md «Varios agentes en paralelo», regla 1). Sale en 1 si hay alguno, para que el
 # aviso se mande antes de hacer el commit. Incidente: dos avisos tarde (kernel y empresas-api) el 2026-12-15.
-compartidos=$(git diff --cached --name-only | grep -E '^(platform/|shared/|apps/api/|Cargo\.toml$|deploy/|scripts/|AGENTS\.md$|funcionalidades\.json$|PROGRESO\.md$|architecture-tests/|modules/[^/]+/api/)' | grep -vE '^modules/(ia|publicaciones|archivos)/api/')
+compartidos=$(git diff --cached --name-only | grep -E '^(platform/|shared/|apps/api/|Cargo\.toml$|deploy/|scripts/|AGENTS\.md$|funcionalidades\.json$|PROGRESO\.md$|architecture-tests/|\.claude/rules/|modules/[^/]+/api/)' | grep -vE '^modules/(ia|publicaciones|archivos)/api/')
 if [[ -n $compartidos ]]; then
   echo "Archivos compartidos en este commit: avisa ANTES a la sesión «crm backend»:" >&2
   echo "$compartidos" >&2
