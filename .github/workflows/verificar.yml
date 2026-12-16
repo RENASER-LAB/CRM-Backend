@@ -25,11 +25,20 @@ jobs:
       DENY_VERSION: 0.22.3
       # El núcleo del arnés no está en el CI: verificar.sh solo revisa el perfil (ver su encabezado).
       ARNES_OMITIR: "1"
+      # Sin depuración ni compilación incremental: el target pesa mucho menos y el runner no se queda sin disco (issue #32).
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Traer el código
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Liberar disco del runner (herramientas preinstaladas que no se usan)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
 
       - name: Rust de rust-toolchain.toml
         run: rustup toolchain install && rustup show active-toolchain
@@ -43,7 +52,6 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            target
           key: cargo-${{ runner.os }}-audit${{ env.AUDIT_VERSION }}-deny${{ env.DENY_VERSION }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-audit${{ env.AUDIT_VERSION }}-deny${{ env.DENY_VERSION }}-
 
