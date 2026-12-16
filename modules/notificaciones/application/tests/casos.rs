@@ -83,7 +83,10 @@ async fn un_correo_invalido_no_se_encola_y_se_dice_por_que() {
         nombre,
         rol,
         ..
-    } = aviso(1);
+    } = aviso(1)
+    else {
+        unreachable!("aviso() arma siempre PersonaAgregadaAEmpresa")
+    };
     let malo = Aviso::PersonaAgregadaAEmpresa {
         empresa,
         empresa_nombre,
@@ -110,7 +113,10 @@ async fn los_caracteres_de_control_de_los_nombres_no_llegan_al_asunto() {
         correo,
         rol,
         ..
-    } = aviso(1);
+    } = aviso(1)
+    else {
+        unreachable!("aviso() arma siempre PersonaAgregadaAEmpresa")
+    };
     let aviso = Aviso::PersonaAgregadaAEmpresa {
         empresa,
         empresa_nombre: "Renaser\r\nBcc: otro@x.pe".into(),
