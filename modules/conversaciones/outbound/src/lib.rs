@@ -36,6 +36,7 @@ mod auditoria;
 mod canales;
 mod contactos;
 mod empresas;
+mod encolado;
 mod entrantes;
 mod escritura;
 mod filas;

@@ -592,7 +592,7 @@ pub struct MensajeDelBotRegistradoDto {
     pub duplicado: bool,
 }
 
-/// Un mensaje del equipo por enviar, tal como lo lee el bot de la cola de salida.
+/// Un mensaje del equipo (o una plantilla del sistema) por enviar, tal como lo lee el bot de la cola de salida.
 #[derive(Serialize)]
 pub struct SalidaDto {
     mensaje_id: Uuid,
@@ -602,6 +602,7 @@ pub struct SalidaDto {
     tipo: &'static str,
     contenido: String,
     plantilla: Option<PlantillaDeSalidaDto>,
+    variables: Vec<String>,
 }
 
 /// El nombre y el idioma de la plantilla que hay que enviar.
@@ -623,6 +624,7 @@ impl From<MensajeParaEnviar> for SalidaDto {
             plantilla: m
                 .plantilla
                 .map(|(nombre, idioma)| PlantillaDeSalidaDto { nombre, idioma }),
+            variables: m.variables,
         }
     }
 }

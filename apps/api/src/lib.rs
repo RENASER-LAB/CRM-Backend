@@ -93,8 +93,9 @@ type ConsultasDeChats = ServicioConsultasChats<
     EmpresasParaChats<ConsultasDeEmpresas>,
     AsesoresPorApi<ConsultasDeUsuarios>,
 >;
-/// Lo que usa el bot externo: el mismo almacén, y contactos por su API. Implementa también `conversaciones_api::SalidaDeMensajes`.
-type ComandosDelBot = ServicioComandosBot<
+/// Lo que usa el bot externo: el mismo almacén, y contactos por su API. Implementa también `conversaciones_api::SalidaDeMensajes` y
+/// `conversaciones_api::EncolarPlantilla`.
+pub type ComandosDelBot = ServicioComandosBot<
     EscrituraChatsPg,
     EmpresasParaChats<ConsultasDeEmpresas>,
     ContactosPorApi<ComandosDeContactos>,
@@ -210,6 +211,22 @@ type ServiciosDeChats = (
     Arc<ComandosDelBot>,
     Arc<AdministracionDeChats>,
 );
+
+/// El servicio que usan los otros módulos para encolar plantillas (`conversaciones_api::EncolarPlantilla`, recordatorios y
+/// confirmaciones) y para leer la cola de salida (`conversaciones_api::SalidaDeMensajes`): es el mismo del bot, sobre el pool, la API
+/// de empresas y la de contactos.
+pub fn encolador_de_plantillas(
+    pool: &PgPool,
+    empresas: &Arc<ConsultasDeEmpresas>,
+    contactos: &Arc<ComandosDeContactos>,
+) -> Arc<ComandosDelBot> {
+    Arc::new(ServicioComandosBot::nuevo(
+        EscrituraChatsPg::nuevo(pool.clone()),
+        EmpresasParaChats(Arc::clone(empresas)),
+        ContactosPorApi(Arc::clone(contactos)),
+        RelojDelSistema,
+    ))
+}
 
 /// La consulta pública de canales (`conversaciones_api::ConsultaCanales`): la misma lectura de PostgreSQL de chats, que cada
 /// pedido fija a la empresa. La usan los otros módulos (publicaciones) sin pasar por HTTP.

@@ -133,6 +133,8 @@ pub struct MensajeParaEnviar {
     pub contenido: String,
     /// Nombre e idioma de la plantilla, si es de tipo `plantilla`.
     pub plantilla: Option<(String, String)>,
+    /// Los valores con que se llena la plantilla, en orden (`{{1}}`, `{{2}}`…); los aplica quien envía. Vacío si no lleva.
+    pub variables: Vec<String>,
 }
 
 /// Lo que se le confirma a la cola sobre un mensaje: cómo quedó y, la primera vez, el id que le dio WhatsApp.
@@ -183,4 +185,47 @@ pub trait SalidaDeMensajes: Send + Sync {
         mensaje: MensajeId,
         confirmacion: ConfirmacionDeEntrega,
     ) -> impl Future<Output = Result<Entrega, ErrorSalida>> + Send;
+}
+
+/// Por qué no se pudo encolar una plantilla.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ErrorEncolarPlantilla {
+    #[error("la empresa no existe")]
+    EmpresaNoExiste,
+    #[error("la empresa está suspendida")]
+    EmpresaSuspendida,
+    /// La marca no tiene un canal de WhatsApp conectado.
+    #[error("la marca no tiene un número de WhatsApp conectado")]
+    SinNumero,
+    /// El número de la marca no tiene una plantilla aprobada con ese nombre.
+    #[error("la plantilla no existe en el número de la marca o no está aprobada")]
+    PlantillaNoDisponible,
+    /// El teléfono no se puede leer como número internacional.
+    #[error("el teléfono no es un número internacional válido")]
+    TelefonoInvalido,
+    /// Las variables no cumplen su regla (hasta 20, de 1 a 1024 caracteres cada una).
+    #[error("variables: {0}")]
+    VariablesInvalidas(String),
+    #[error(transparent)]
+    Almacen(#[from] ErrorAlmacen),
+}
+
+/// Encolar una plantilla de WhatsApp aprobada para un teléfono, como mensaje del `sistema`: lo envía quien lee la cola de salida
+/// ([`SalidaDeMensajes`]). La usan los recordatorios y las confirmaciones de otros módulos. No lleva actor: quien llama ya decidió.
+pub trait EncolarPlantilla: Send + Sync {
+    /// Elige el número de la marca (su canal de WhatsApp conectado más antiguo; sin ninguno, [`ErrorEncolarPlantilla::SinNumero`]),
+    /// busca o crea el contacto de `telefono` (con `contactos-api`), abre o reutiliza su chat en ese número y deja en la cola un
+    /// mensaje del `sistema` con la plantilla `plantilla` (por nombre) y sus `variables`. La plantilla tiene que estar aprobada en
+    /// ese número ([`ErrorEncolarPlantilla::PlantillaNoDisponible`]); si hay varios idiomas aprobados, va el primero por idioma. Deja
+    /// su fila de auditoría como `sistema`, con el chat y la plantilla, sin el teléfono ni las variables. Devuelve el id del mensaje.
+    ///
+    /// **No es idempotente:** llamarla dos veces deja dos mensajes. Quien reintenta debe guardar el [`MensajeId`] devuelto.
+    fn encolar(
+        &self,
+        empresa: EmpresaId,
+        marca: MarcaId,
+        telefono: &str,
+        plantilla: &str,
+        variables: Vec<String>,
+    ) -> impl Future<Output = Result<MensajeId, ErrorEncolarPlantilla>> + Send;
 }

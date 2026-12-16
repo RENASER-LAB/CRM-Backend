@@ -69,6 +69,46 @@ por esta API.
 17. **[026-A17]** Seguridad: `integracion_id`, `cuenta_anuncios_id` o `version` en el cuerpo del `POST` no se aceptan (422/400) y
     `crm_app` no puede escribir esas columnas.
 
+## Encolar una plantilla para otro módulo (`EncolarPlantilla`)
+Lo pide la fase 5 (recordatorios y confirmación del QR, spec de la otra sesión). Va en el mismo módulo y la misma rama, en
+`conversaciones-api`; lo implementa `ServicioComandosBot`, el mismo servicio de la cola de salida.
+
+- **D8:** `EncolarPlantilla::encolar(empresa, marca, telefono, plantilla, variables) -> MensajeId`. Sin actor: quien llama ya decidió.
+- **D9:** elige el número de la marca: su canal de WhatsApp **conectado** más antiguo (`creado_en`, y `id` si empatan). Sin ninguno,
+  `SinNumero`. La plantilla se busca **por nombre** en ese número y tiene que estar `aprobada` (si no, `PlantillaNoDisponible`); si hay
+  varios idiomas aprobados, va el primero por idioma. No salta a otro número: un recordatorio sale siempre del mismo.
+- **D10:** busca o crea el contacto por teléfono (`contactos-api`; si no es internacional, `TelefonoInvalido`) y abre o reutiliza su chat
+  abierto en ese número (uno resuelto abre otro). Un chat nuevo entra como los demás del cliente (`bot`). Enviar una plantilla **no
+  abre la ventana de 24 h**: solo la abre lo que responde la persona.
+- **D11:** el mensaje es de autor `sistema`, tipo `plantilla`, con el cuerpo de la plantilla y sus `variables` (un arreglo JSON de
+  textos en la columna nueva `mensajes.variables`; hasta 20, de 1 a 1024 caracteres). Va a la cola de salida que lee el bot, que
+  aplica las variables (`MensajeParaEnviar.variables`, y `variables` en `SalidaDelBot`). Migración `0004`: `mensajes_solo_equipo` deja
+  que un mensaje del `sistema` lleve su estado de entrega (que confirma el bot), y suma `variables`.
+- **D12:** auditoría `encolar_plantilla` como `sistema`, en la misma transacción, con ids y cantidad de variables; nunca el teléfono
+  ni los valores. Primero se elige el número y la plantilla y, solo si existen, se busca o crea el contacto: un pedido que va a fallar
+  no crea contactos.
+- **D13:** **no es idempotente**: la firma no trae `id_externo`; llamarla dos veces deja dos mensajes. Quien reintenta debe guardar el
+  `MensajeId` devuelto. Si más adelante hace falta, se suma una clave de idempotencia sin romper la firma.
+- **D14:** errores: `SinNumero`, `PlantillaNoDisponible`, `TelefonoInvalido`, `Almacen` y, además, `EmpresaNoExiste`,
+  `EmpresaSuspendida` (no se encola en una empresa suspendida) y `VariablesInvalidas`.
+
+### Escenarios de aceptación
+18. **[026-A18]** Dada una marca con dos números de WhatsApp, cuando se encola «recordatorio» con dos variables, entonces el mensaje
+    del sistema queda en la cola del primer número (el más antiguo), con sus variables y su auditoría `encolar_plantilla` como
+    `sistema`; encolarlo otra vez deja otro mensaje y el mismo contacto.
+19. **[026-A19]** Dada una marca sin número conectado, o una plantilla que no está aprobada en el primer número, cuando se encola,
+    entonces `SinNumero` o `PlantillaNoDisponible`, no queda mensaje ni se crea el contacto.
+20. **[026-A20]** Dado un teléfono que no es internacional, o variables que no cumplen su regla, entonces `TelefonoInvalido` o
+    `VariablesInvalidas` y no queda nada.
+21. **[026-A21]** Seguridad: dada una empresa suspendida, inexistente o una marca de otra empresa, entonces `EmpresaSuspendida`,
+    `EmpresaNoExiste` o `SinNumero`, y no queda nada.
+22. **[026-A22]** Dado un mensaje encolado, cuando el bot de ese número lee la cola, entonces recibe la plantilla (nombre e idioma),
+    sus variables y el teléfono del contacto; al confirmarlo, el mensaje pasa a `enviado`, y el bot de otro número no lo ve.
+23. **[026-A23]** Dado un contacto con un chat abierto en ese número, cuando se encola, entonces usa ese chat y no abre otro; con el
+    chat resuelto abre uno nuevo; en los dos casos no cambia `ultimo_mensaje_contacto_en` (no se abre la ventana de 24 h).
+24. **[026-A24]** Seguridad: la auditoría de lo encolado no guarda el teléfono ni las variables, y `crm_app` no puede cambiar las
+    variables ni el cuerpo de un mensaje ya guardado (solo el estado de entrega y el id externo).
+
 ## Fuera de alcance
 La conexión real con Meta o TikTok, la clave foránea de `integracion_id` y `cuenta_anuncios_id`, los permisos por marca de cada
 persona (spec 019) y las metas de publicación.

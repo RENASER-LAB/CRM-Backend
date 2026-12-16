@@ -1,0 +1,68 @@
+//! Encolar una plantilla de WhatsApp para otro módulo (`conversaciones_api::EncolarPlantilla`, spec 026). Vive sobre el mismo
+//! [`ServicioComandosBot`] porque lo que deja en la cola de salida lo lee el bot (o, mañana, Meta). No hay actor: quien llama ya
+//! decidió el permiso, y todo queda en la auditoría como `sistema`.
+
+use super::bot::ServicioComandosBot;
+use super::error::ErrorChats;
+use crate::ports::outbound::{ColaDePlantillas, ConsultaEmpresa, ContactosDelChat, ErrorContacto};
+use conversaciones_api::{EncolarPlantilla, ErrorEncolarPlantilla};
+use conversaciones_domain::PlantillaAEnviar;
+use kernel::{Autor, EmpresaId, ErrorAlmacen, MarcaId, MensajeId};
+
+/// Pasa el error de comprobar la empresa al de la API pública: solo puede ser que no exista, esté suspendida o falle la base.
+fn de_empresa(e: ErrorChats) -> ErrorEncolarPlantilla {
+    match e {
+        ErrorChats::EmpresaNoExiste => ErrorEncolarPlantilla::EmpresaNoExiste,
+        ErrorChats::EmpresaSuspendida => ErrorEncolarPlantilla::EmpresaSuspendida,
+        ErrorChats::Almacen(a) => ErrorEncolarPlantilla::Almacen(a),
+        otro => ErrorEncolarPlantilla::Almacen(ErrorAlmacen::Interno(format!(
+            "error inesperado al encolar una plantilla: {otro}"
+        ))),
+    }
+}
+
+/// Pasa el error de buscar o crear el contacto al de la API pública.
+fn de_contacto(e: ErrorContacto) -> ErrorEncolarPlantilla {
+    match e {
+        ErrorContacto::TelefonoInvalido => ErrorEncolarPlantilla::TelefonoInvalido,
+        ErrorContacto::EmpresaNoExiste => ErrorEncolarPlantilla::EmpresaNoExiste,
+        ErrorContacto::EmpresaSuspendida => ErrorEncolarPlantilla::EmpresaSuspendida,
+        ErrorContacto::Almacen(a) => ErrorEncolarPlantilla::Almacen(a),
+    }
+}
+
+impl<A, E, C, R> EncolarPlantilla for ServicioComandosBot<A, E, C, R>
+where
+    A: ColaDePlantillas,
+    E: ConsultaEmpresa,
+    C: ContactosDelChat,
+    R: Send + Sync,
+{
+    /// Comprueba que la empresa exista y esté activa, valida la plantilla ([`PlantillaAEnviar::nuevo`]: un nombre inválido no
+    /// puede existir, así que es «no disponible»), elige el número con [`ColaDePlantillas::destino`] (antes de tocar contactos: un
+    /// pedido que va a fallar no crea nada), busca o crea el contacto con [`ContactosDelChat`] y lo encola con
+    /// [`ColaDePlantillas::encolar`] como `sistema`.
+    async fn encolar(
+        &self,
+        empresa: EmpresaId,
+        marca: MarcaId,
+        telefono: &str,
+        plantilla: &str,
+        variables: Vec<String>,
+    ) -> Result<MensajeId, ErrorEncolarPlantilla> {
+        self.empresa_activa(empresa).await.map_err(de_empresa)?;
+        let plantilla = PlantillaAEnviar::nuevo(plantilla, &variables).map_err(|e| match e.campo {
+            "variables" => ErrorEncolarPlantilla::VariablesInvalidas(e.motivo),
+            _ => ErrorEncolarPlantilla::PlantillaNoDisponible,
+        })?;
+        let destino = self.almacen.destino(empresa, marca, &plantilla).await?;
+        let contacto = self
+            .contactos
+            .buscar_o_crear(empresa, telefono)
+            .await
+            .map_err(de_contacto)?;
+        self.almacen
+            .encolar(&Autor::sistema(), empresa, &destino, &contacto, &plantilla)
+            .await
+    }
+}

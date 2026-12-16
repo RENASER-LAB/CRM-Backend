@@ -11,3 +11,4 @@ Responsable de toda la pieza: el implementador «canales-api» (un solo agente).
 - [x] T7 Rutas HTTP, composición en `apps/api`, contrato OpenAPI y CQRS al día.
 - [x] T8 Integración, aceptación y seguridad demostrada fallando (026-A15 a A17), topes de `sentencias.rs`.
 - [ ] T9 Sección del E2E; rama al día con `main`; `verificar.sh` y `e2e.sh` en 0; subida.
+- [x] T10 `EncolarPlantilla` (D8 a D14): API, dominio, aplicación, migración `0004`, adaptador, contrato y pruebas (026-A18 a A24).

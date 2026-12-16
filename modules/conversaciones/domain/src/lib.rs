@@ -6,6 +6,7 @@ mod busqueda;
 mod canales;
 mod conversacion;
 mod cursor;
+mod encolado;
 mod error;
 mod estados;
 mod mensajes;
@@ -20,6 +21,7 @@ pub use conversacion::{
     Accion, Cambio, Conversacion, DatosConversacion, MOTIVO_DEVUELTO_AL_BOT, VENTANA, ventana_abierta,
 };
 pub use cursor::{CursorBandeja, CursorInvalido, CursorMensajes};
+pub use encolado::{MAXIMO_VARIABLES, PlantillaAEnviar};
 pub use error::{ErrorChat, ErrorDato};
 pub use estados::{
     AutorMensaje, CategoriaDePlantilla, DestinoPase, EstadoConversacion, EstadoDeCanal, EstadoEntrega,
@@ -31,5 +33,5 @@ pub use mensajes::{
 pub use valores::{
     ClienteDeBot, CuerpoDePlantilla, IdExterno, IdiomaDePlantilla, MotivoDePase, NombreDeCanal,
     NombreDeLinea, NombreDePlantilla, Nota, NotaDePase, RazonDeCalificacion, ResumenDePase, TelefonoDeLinea,
-    TextoDeRespuesta, TextoMensaje, TituloDeRespuesta, UsoDeLinea,
+    TextoDeRespuesta, TextoMensaje, TituloDeRespuesta, UsoDeLinea, VariableDePlantilla,
 };

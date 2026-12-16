@@ -104,6 +104,13 @@ texto_validado!(
     120
 );
 texto_validado!(
+    /// Un valor con que se llena una plantilla (`{{1}}`, `{{2}}`…).
+    VariableDePlantilla,
+    "variables",
+    1,
+    1024
+);
+texto_validado!(
     /// Para qué sirve un número: eventos, cursos, contratación…
     UsoDeLinea,
     "usos",

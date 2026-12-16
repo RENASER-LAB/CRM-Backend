@@ -5,16 +5,18 @@
 #![allow(clippy::unwrap_used, dead_code)]
 
 use conversaciones_api::{
-    ARRIENDOS_MAXIMOS, ConfirmacionDeEntrega, Entrega, EstadoCanal, MensajeParaEnviar, Plataforma,
+    ARRIENDOS_MAXIMOS, ConfirmacionDeEntrega, Entrega, ErrorEncolarPlantilla, EstadoCanal, MensajeParaEnviar,
+    Plataforma,
 };
 use conversaciones_application::ports::outbound::{
-    CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ColaDeSalida, ConsultaAsesores, ConsultaEmpresa,
-    ContactoDelChat, ContactosDelChat, CuentasDelBot, EntranteAGuardar, ErrorContacto, ErrorGuardar,
-    EstadoEmpresa, FiltroCanales, FiltroLectura, GuardarCalificacion, GuardarCambio, GuardarCanal,
-    GuardarEntrante, GuardarLectura, GuardarLinea, GuardarMensajeDelBot, GuardarNota, GuardarPlantilla,
-    GuardarReenvio, GuardarRespuesta, GuardarRespuestaRapida, LeerBandeja, LeerCanales, LeerChat, LeerLineas,
-    LeerPlantillas, LeerRespuestasRapidas, LineaDelBot, MensajeCargado, MensajeGuardado, NotaGuardada,
-    ReconocerEntrante, Reloj,
+    CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ColaDePlantillas, ColaDeSalida,
+    ConsultaAsesores, ConsultaEmpresa, ContactoDelChat, ContactosDelChat, CuentasDelBot, DestinoDePlantilla,
+    EntranteAGuardar, ErrorContacto, ErrorGuardar, EstadoEmpresa, FiltroCanales, FiltroLectura,
+    GuardarCalificacion, GuardarCambio, GuardarCanal, GuardarEntrante, GuardarLectura, GuardarLinea,
+    GuardarMensajeDelBot, GuardarNota, GuardarPlantilla, GuardarReenvio, GuardarRespuesta,
+    GuardarRespuestaRapida, LeerBandeja, LeerCanales, LeerChat, LeerLineas, LeerPlantillas,
+    LeerRespuestasRapidas, LineaDelBot, MensajeCargado, MensajeGuardado, NotaGuardada, ReconocerEntrante,
+    Reloj,
 };
 use conversaciones_application::{
     CanalVista, ChatDetalleVista, ChatResumenVista, EntranteRegistrado, LineaVista, PlantillaVista,
@@ -24,7 +26,7 @@ use conversaciones_domain::{
     AutorMensaje, Cambio, CambiosCanal, CambiosLinea, CambiosPlantilla, CambiosRespuesta, Conversacion,
     CursorMensajes, DatosConversacion, EstadoConversacion, EstadoDeCanal, EstadoEntrega, IdExterno,
     MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, NuevaLinea, NuevaPlantilla, NuevaRespuesta,
-    NuevoCanal, Plantilla, Tema, TipoMensaje,
+    NuevoCanal, Plantilla, PlantillaAEnviar, Tema, TipoMensaje,
 };
 use kernel::{
     Actor, Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia,
@@ -110,6 +112,10 @@ pub struct Datos {
     /// Los canales de redes de cada empresa y las marcas que existen (la clave foránea de PostgreSQL).
     pub canales: Vec<(EmpresaId, CanalVista)>,
     pub marcas: Vec<(EmpresaId, MarcaId)>,
+    /// Las plantillas por nombre: empresa, número, nombre, si Meta la aprobó e id.
+    pub catalogo: Vec<(EmpresaId, CanalId, String, bool, PlantillaId)>,
+    /// Lo que se encoló como mensaje del sistema: mensaje, número, contacto, plantilla y variables.
+    pub encolados: Vec<(MensajeId, CanalId, ContactoId, PlantillaId, Vec<String>)>,
 }
 
 /// El mundo en memoria: el almacén, las empresas, los asesores, los contactos y el reloj. Se clona para que la prueba mire lo
@@ -690,6 +696,7 @@ impl ColaDeSalida for Mundo {
                     tipo: "texto",
                     contenido: m.contenido.unwrap_or_default(),
                     plantilla: None,
+                    variables: vec![],
                 });
             }
             if !dados.is_empty() {
@@ -1052,5 +1059,61 @@ impl GuardarRespuestaRapida for Mundo {
         _: &CambiosRespuesta,
     ) -> Result<RespuestaRapidaVista, ErrorGuardar> {
         Err(ErrorGuardar::NoExiste)
+    }
+}
+
+// Cola de plantillas (spec 026): el primer canal de WhatsApp conectado de la marca (el más antiguo es el primero que se cargó) y, en él,
+// la plantilla aprobada con ese nombre.
+impl ColaDePlantillas for Mundo {
+    async fn destino(
+        &self,
+        empresa: EmpresaId,
+        marca: MarcaId,
+        p: &PlantillaAEnviar,
+    ) -> Result<DestinoDePlantilla, ErrorEncolarPlantilla> {
+        self.falla()?;
+        self.con(|d| {
+            let canal = d
+                .canales
+                .iter()
+                .find(|(e, c)| {
+                    *e == empresa
+                        && c.marca_id == Some(marca)
+                        && c.plataforma == Plataforma::Whatsapp
+                        && c.estado == EstadoCanal::Conectado
+                })
+                .map(|(_, c)| c.id)
+                .ok_or(ErrorEncolarPlantilla::SinNumero)?;
+            d.catalogo
+                .iter()
+                .find(|(e, c, n, aprobada, _)| {
+                    *e == empresa && *c == canal && n == p.nombre.como_texto() && *aprobada
+                })
+                .map(|(_, _, _, _, id)| DestinoDePlantilla {
+                    canal,
+                    plantilla: *id,
+                })
+                .ok_or(ErrorEncolarPlantilla::PlantillaNoDisponible)
+        })
+    }
+
+    async fn encolar(
+        &self,
+        autor: &Autor,
+        _: EmpresaId,
+        destino: &DestinoDePlantilla,
+        contacto: &ContactoDelChat,
+        p: &PlantillaAEnviar,
+    ) -> Result<MensajeId, ErrorEncolarPlantilla> {
+        self.falla()?;
+        Ok(self.con(|d| {
+            d.siguiente += 1;
+            let id = MensajeId::desde(Uuid::from_u128(d.siguiente));
+            let variables = p.variables_como_texto().into_iter().map(str::to_owned).collect();
+            d.encolados
+                .push((id, destino.canal, contacto.id, destino.plantilla, variables));
+            d.auditoria.push((tipo_de(autor), "encolar_plantilla"));
+            id
+        }))
     }
 }

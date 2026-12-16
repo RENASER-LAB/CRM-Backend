@@ -7641,7 +7641,8 @@
           "para_telefono",
           "tipo",
           "contenido",
-          "plantilla"
+          "plantilla",
+          "variables"
         ],
         "properties": {
           "mensaje_id": {
@@ -7689,6 +7690,13 @@
                 "type": "null"
               }
             ]
+          },
+          "variables": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Los valores con que se llena la plantilla, en orden (`{{1}}`, `{{2}}`…); los aplica quien envía. Vacío si el mensaje no los lleva. Las plantillas que encolan otros módulos (recordatorios) las traen."
           }
         }
       },
