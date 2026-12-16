@@ -5,16 +5,17 @@
 use super::acceso::estado_empresa;
 use super::error::ErrorChats;
 use crate::ports::inbound::{
-    AdministrarChats, CambiarLinea, CambiarPlantilla, CambiarRespuesta, DatosLinea, DatosPlantilla,
-    DatosRespuesta,
+    AdministrarChats, CambiarCanal, CambiarLinea, CambiarPlantilla, CambiarRespuesta, DatosCanal, DatosLinea,
+    DatosPlantilla, DatosRespuesta,
 };
 use crate::ports::outbound::{
-    ConsultaAsesores, ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarLinea, GuardarPlantilla,
-    GuardarRespuestaRapida,
+    ConsultaAsesores, ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarCanal, GuardarLinea,
+    GuardarPlantilla, GuardarRespuestaRapida,
 };
-use crate::vista::{LineaVista, PlantillaVista, RespuestaRapidaVista};
+use crate::vista::{CanalVista, LineaVista, PlantillaVista, RespuestaRapidaVista};
 use conversaciones_domain::{
-    CambiosLinea, CambiosPlantilla, CambiosRespuesta, ErrorDato, NuevaLinea, NuevaPlantilla, NuevaRespuesta,
+    CambiosCanal, CambiosLinea, CambiosPlantilla, CambiosRespuesta, ErrorDato, NuevaLinea, NuevaPlantilla,
+    NuevaRespuesta, NuevoCanal,
 };
 use kernel::{Acceso, Actor, Autor, CanalId, EmpresaId, Permiso, PlantillaId, UsuarioId};
 use uuid::Uuid;
@@ -93,10 +94,54 @@ where
 
 impl<A, E, S> AdministrarChats for ServicioAdministracionChats<A, E, S>
 where
-    A: GuardarLinea + GuardarPlantilla + GuardarRespuestaRapida,
+    A: GuardarLinea + GuardarCanal + GuardarPlantilla + GuardarRespuestaRapida,
     E: ConsultaEmpresa,
     S: ConsultaAsesores,
 {
+    /// Permiso y empresa activa ([`Self::exigir`]), los datos ([`NuevoCanal::nuevo`]) y [`GuardarCanal::crear_canal`]. Una marca
+    /// que no es de la empresa la rechaza el almacén (422 con campo `marca_id`); la plataforma, el dominio.
+    async fn crear_canal(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        d: DatosCanal,
+    ) -> Result<CanalVista, ErrorChats> {
+        self.exigir(actor, empresa).await?;
+        let nuevo = NuevoCanal::nuevo(
+            &d.plataforma,
+            &d.nombre,
+            &d.id_externo,
+            d.marca_id,
+            d.requiere_autorizacion,
+        )?;
+        Ok(self
+            .almacen
+            .crear_canal(&Autor::equipo(actor), empresa, &nuevo)
+            .await?)
+    }
+
+    /// Lo mismo al editar: [`CambiosCanal::nuevo`] y [`GuardarCanal::editar_canal`] con la versión. Uno de WhatsApp no se edita
+    /// aquí (422 con campo `canal`).
+    async fn editar_canal(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        canal: CanalId,
+        d: CambiarCanal,
+    ) -> Result<CanalVista, ErrorChats> {
+        self.exigir(actor, empresa).await?;
+        let cambios = CambiosCanal::nuevo(
+            d.nombre.as_deref(),
+            d.marca_id,
+            d.estado.as_deref(),
+            d.requiere_autorizacion,
+        )?;
+        Ok(self
+            .almacen
+            .editar_canal(&Autor::equipo(actor), empresa, canal, d.version, &cambios)
+            .await?)
+    }
+
     /// Primero el permiso (y, si trae `client_id`, que sea admin-plataforma), después los datos ([`NuevaLinea::nuevo`]) y el
     /// responsable, y al final [`GuardarLinea::crear_linea`].
     async fn crear_linea(

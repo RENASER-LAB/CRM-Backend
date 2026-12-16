@@ -18,11 +18,15 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 /// Abre el chat del contacto en ese número o, si ya hay uno abierto (el índice único parcial), le sube la fecha de su último
-/// mensaje y le refresca la copia del nombre y el teléfono. `xmax = 0` dice si la fila se acaba de crear.
-const SQL_CHAT: &str = "INSERT INTO conversaciones.conversaciones AS c
+/// mensaje y le refresca la copia del nombre y el teléfono. `xmax = 0` dice si la fila se acaba de crear. La comparten el bot
+/// (este archivo) y la cola de plantillas (`encolado.rs`). `$8` es la fecha del mensaje (nula: ahora) y `$9` dice si el mensaje
+/// viene del contacto: con `true` abre o renueva la ventana de 24 h (`ultimo_mensaje_contacto_en`); con `false` (lo que manda el
+/// sistema) la deja como estaba, y nula si el chat es nuevo (`GREATEST` ignora los nulos).
+pub(crate) const SQL_CHAT: &str = "INSERT INTO conversaciones.conversaciones AS c
         (empresa_id, contacto_id, canal_id, tema, estado, contacto_nombre, contacto_telefono,
          ultimo_mensaje_en, ultimo_mensaje_contacto_en)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::timestamptz, now()), COALESCE($8::timestamptz, now()))
+    VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::timestamptz, now()),
+            CASE WHEN $9 THEN COALESCE($8::timestamptz, now()) END)
     ON CONFLICT (empresa_id, contacto_id, canal_id) WHERE estado <> 'cerrada'
     DO UPDATE SET
         ultimo_mensaje_en = GREATEST(c.ultimo_mensaje_en, EXCLUDED.ultimo_mensaje_en),
@@ -142,6 +146,7 @@ impl GuardarEntrante for EscrituraChatsPg {
             .bind(e.contacto_nombre.as_deref())
             .bind(e.contacto_telefono.as_deref())
             .bind(enviado_en)
+            .bind(true)
             .fetch_one(&mut *tx)
             .await
             .map_err(error_almacen)?;
