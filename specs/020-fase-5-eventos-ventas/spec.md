@@ -1,6 +1,6 @@
 # 020 · Fase 5: eventos, inscripciones y ventas
 
-**Pedido por:** el dueño (vía la sesión «crm backend», 2026-12-16) · **Estado:** especificada (falta aclarar) · Sin código
+**Pedido por:** el dueño (vía la sesión «crm backend», 2026-12-16) · **Estado:** aclarada · Sin código
 hasta que el dueño apruebe el plan en un artifact.
 
 ## Qué y por qué
@@ -59,5 +59,21 @@ enlaces_pago, pagos y reembolsos.
 3. Las 7 reglas probadas del frontend, portadas con sus mismos casos.
 4. Revisión con otro modelo y verificador independiente en «ok».
 
-## Por aclarar con el dueño (ver el artifact del plan)
-Las preguntas, con la opción recomendada primero, están en `plan.md` §2.
+## Aclarado (respuestas del dueño, 2026-12-16)
+1. **Cobro manual primero:** Yape y transferencia con captura que valida Atención al cliente; el enlace de pago se registra
+   a mano. La pasarela (Niubiz u otra) va en una spec aparte, con su visto bueno.
+2. **Manda el diseño aprobado:** producto + evento + fechas_evento (moneda PEN o USD); la API también da la vista simple
+   que usa hoy el frontend.
+3. **Recordatorios:** se programan y se registra cada envío; el envío real lo hace el módulo de chats cuando exista, sin
+   WhatsApp real hasta su visto bueno.
+4. **Permisos iniciales:** Gerencia crea y edita eventos y productos; Atención al cliente inscribe, valida o rechaza pagos,
+   hace check-in y ofrece cupos; Administrador todo eso; un reembolso lo registra Atención al cliente y lo aprueba
+   Gerencia o Administrador. Ajustables por el Administrador (permisos de la fase 2).
+5. **Dos módulos:** `ventas` (productos, pedidos, ítems, enlaces, pagos, reembolsos) y `eventos` (eventos, fechas,
+   inscripciones, lista de espera, recordatorios y sus envíos).
+6. **Lista de espera:** la oferta de un cupo dura **12 horas**; si no paga, vence y se ofrece al siguiente.
+7. **Estados:** pedido abierto → confirmado (pagó la separación) → anulado; pago por revisar → aprobado | rechazado;
+   inscripción registrada → confirmada (primer pago aprobado, o al instante si es gratis) → cancelada. Parcial, vencido y
+   cobrado se calculan, no se guardan.
+8. **Orden:** el plan se aprueba ahora; el código empieza cuando contactos y seguimiento estén en main (chats solo para
+   enviar recordatorios).
