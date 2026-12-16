@@ -27,7 +27,7 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
     # Importa el realm «crm» de ./keycloak al arrancar (si ya existe, lo deja como está). Cuentas de prueba:
-    # plataforma, rosa, juan y sinverificar, todas con la clave «solo-pruebas» y el segundo factor de prueba
+    # plataforma, rosa, juan, ana, beto, luis, mia y sinverificar, todas con la clave «solo-pruebas» y el segundo factor de prueba
     # GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ (se carga en una app autenticadora; ver specs/011-opciones-ingreso/).
     command: start-dev --import-realm
     environment:
