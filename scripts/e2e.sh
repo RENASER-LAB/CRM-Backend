@@ -300,6 +300,21 @@ pedir_como "$ROSA" GET "/v1/empresas/$LOG/auditoria?limite=100"
 esperar "la auditoría junta lo de chats: lo del bot como sistema y lo del equipo con su persona" 200 '[.datos[] | select(.entidad == "conversacion" or .entidad == "mensaje" or .entidad == "nota" or .entidad == "salida" or .entidad == "calificacion") | .actor_tipo] | unique | join(",")' "equipo,sistema"
 CAMBIOS=$(jq -r '[.datos[] | select(.entidad == "conversacion" or .entidad == "mensaje" or .entidad == "nota") | .cambios | tostring] | join(" ")' <<<"$CUERPO")
 [[ $CAMBIOS != *quiero\ informes* && $CAMBIOS != *44433322* && $CAMBIOS != *llamadas* && $CAMBIOS != *ayudar* ]] && echo "  ✔ la auditoría de chats no lleva textos ni teléfonos" || { echo "  ✘ la auditoría de chats lleva textos o teléfonos"; FALLAS=$((FALLAS+1)); }
+# Administración: el Administrador da de alta el número, la plantilla y la respuesta rápida; los demás roles no. La cuenta de
+# servicio del número nuevo abre sus chats en ese número.
+CHAT_LINEA2="+519$(printf %08d $((RANDOM*RANDOM % 100000000)))"
+pedir_como "$JUAN" POST "/v1/empresas/$LOG/lineas" "{\"nombre\":\"Escuela\",\"telefono\":\"$CHAT_LINEA2\"}"; esperar "quien no administra chats no da de alta un número (403)" 403 .error.codigo sin_permiso
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/lineas" "{\"nombre\":\"Escuela\",\"telefono\":\"${CHAT_LINEA2#+}\"}"; esperar "un teléfono sin + es 422" 422 .error.campo telefono
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/lineas" "{\"nombre\":\"Escuela\",\"telefono\":\"$CHAT_LINEA2\",\"responsable_id\":\"$JUAN_ID\",\"usos\":[\"ventas\"]}"; esperar "el Administrador da de alta un número con su responsable (Juan atiende chats)" 201 '"\(.version) \(.telefono == "'$CHAT_LINEA2'")"' "1 true"
+LINEA2=$(jq -r .id <<<"$CUERPO")
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/lineas" "{\"nombre\":\"Otra\",\"telefono\":\"$CHAT_LINEA2\"}"; esperar "el mismo teléfono otra vez es 409" 409 .error.codigo ya_existe
+pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/lineas/$LINEA2" '{"version":1,"nombre":"Escuela 2","responsable_id":null}'; esperar "lo edita con su versión" 200 '"\(.version) \(.nombre) \(.responsable_id)"' "2 Escuela 2 null"
+pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/lineas/$LINEA2" '{"version":1,"nombre":"Vieja"}'; esperar "con una versión vieja es 409" 409 .error.codigo conflicto_version
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/plantillas" "{\"linea_id\":\"$LINEA2\",\"nombre\":\"aviso\",\"idioma\":\"es\",\"categoria\":\"utilidad\",\"cuerpo\":\"Hola\",\"estado_meta\":\"aprobada\"}"; esperar "el Administrador crea una plantilla" 201 .estado_meta aprobada
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/respuestas-rapidas" '{"titulo":"Saludo","texto":"Hola"}'; esperar "y una respuesta rápida" 201 .version 1
+pedir_como "$JUAN" POST "/v1/empresas/$LOG/respuestas-rapidas" '{"titulo":"Saludo 2","texto":"Hola"}'; esperar "otro rol no crea respuestas rápidas (403)" 403 .error.codigo sin_permiso
+pedir_como "$ROSA" GET "/v1/empresas/$LOG/auditoria?limite=100"
+esperar "la auditoría de chats anota el alta del número, de la plantilla y de la respuesta rápida" 200 '[.datos[] | select(.accion == "crear" and (.entidad == "linea" or .entidad == "plantilla" or .entidad == "respuesta_rapida")) | .entidad] | sort | join(",")' "linea,plantilla,respuesta_rapida"
 pedir_como "$SINV" GET "/v1/empresas/$LOG"; esperar "sin correo verificado no se enlaza (404)" 404
 curl -s -o /dev/null -d client_id=crm-pruebas -d "refresh_token=$ROSA_REFRESCO" "$OIDC/logout"
 sleep 16
