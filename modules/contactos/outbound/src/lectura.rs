@@ -145,6 +145,60 @@ impl LeerResumenContacto for LecturaContactosPg {
             }
         }))
     }
+
+    /// Todos los resúmenes en UNA sentencia en una transacción fijada a la empresa: `ANY($2)` con los ids, y el nombre y las
+    /// identidades principales de cada uno como subconsultas. Los ids de otra empresa no salen (la seguridad por fila y el
+    /// filtro por empresa) y los repetidos salen una sola vez.
+    async fn resumenes(
+        &self,
+        empresa: EmpresaId,
+        contactos: &[ContactoId],
+    ) -> Result<Vec<ContactoResumen>, ErrorAlmacen> {
+        let ids: Vec<Uuid> = contactos.iter().map(|c| c.valor()).collect();
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas: Vec<FilaResumen> = sqlx::query_as(
+            "SELECT c.id, c.nombre,
+                    (SELECT i.valor FROM contactos.contacto_identidades i
+                     WHERE i.empresa_id = c.empresa_id AND i.contacto_id = c.id AND i.tipo = 'telefono' AND i.es_principal) AS telefono,
+                    (SELECT i.valor FROM contactos.contacto_identidades i
+                     WHERE i.empresa_id = c.empresa_id AND i.contacto_id = c.id AND i.tipo = 'email' AND i.es_principal) AS correo,
+                    (SELECT i.valor FROM contactos.contacto_identidades i
+                     WHERE i.empresa_id = c.empresa_id AND i.contacto_id = c.id AND i.tipo = 'whatsapp_id' AND i.es_principal) AS whatsapp_id
+             FROM contactos.contactos c
+             WHERE c.empresa_id = $1 AND c.id = ANY($2::uuid[])
+             ORDER BY c.id",
+        )
+        .bind(empresa.valor())
+        .bind(ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(filas.into_iter().map(ContactoResumen::from).collect())
+    }
+}
+
+/// Un resumen tal como lo devuelve la consulta por lotes.
+#[derive(FromRow)]
+struct FilaResumen {
+    id: Uuid,
+    nombre: Option<String>,
+    telefono: Option<String>,
+    correo: Option<String>,
+    whatsapp_id: Option<String>,
+}
+
+impl From<FilaResumen> for ContactoResumen {
+    /// Copia la fila al resumen que ven los demás módulos.
+    fn from(f: FilaResumen) -> Self {
+        Self {
+            id: ContactoId::desde(f.id),
+            nombre: f.nombre,
+            telefono: f.telefono,
+            correo: f.correo,
+            whatsapp_id: f.whatsapp_id,
+        }
+    }
 }
 
 impl ConsultaAuditoria for LecturaContactosPg {

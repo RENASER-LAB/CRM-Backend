@@ -6,7 +6,9 @@
 mod comun;
 
 use comun::{Almacen, Empresas};
-use contactos_api::{BuscarOCrearContacto, ConsultaContactos, ErrorBuscarOCrear};
+use contactos_api::{
+    BuscarOCrearContacto, ConsultaContactos, ErrorBuscarOCrear, ErrorResumenes, MAX_RESUMENES,
+};
 use contactos_application::ports::outbound::EstadoEmpresa;
 use contactos_application::{
     AgregarIdentidad, ComandosContactos, ConsultasContactos, CrearContacto, EditarContacto, ErrorContactos,
@@ -962,5 +964,53 @@ async fn las_identidades_piden_contactos_manejar_y_cada_cambio_anota_quien_lo_hi
             ("agregar_identidad", ActorTipo::Equipo, Some(PERSONA)),
             ("quitar_identidad", ActorTipo::Equipo, Some(PERSONA)),
         ]
+    );
+}
+
+#[tokio::test]
+async fn los_resumenes_por_lotes_traen_solo_los_de_la_empresa_sin_repetir_y_con_tope() {
+    // Aceptación: 015-A27
+    let s = servicio();
+    let uno = crear(&s, A, con_telefono("+51911111111")).await;
+    let dos =
+        s.c.crear(
+            &maneja(A),
+            A,
+            CrearContacto {
+                nombre: Some("Rosa Quispe".into()),
+                correo: Some("rosa@renaser.pe".into()),
+                ..con_telefono("+51922222222")
+            },
+        )
+        .await
+        .unwrap()
+        .id;
+    let ajeno = crear(&s, B, con_telefono("+51933333333")).await;
+    let no_existe = ContactoId::desde(Uuid::from_u128(999));
+    let r =
+        s.q.resumenes(A, &[dos, ajeno, no_existe, uno, dos])
+            .await
+            .unwrap();
+    let ids: Vec<ContactoId> = r.iter().map(|x| x.id).collect();
+    assert_eq!(
+        ids,
+        vec![uno, dos],
+        "solo los de la empresa, por id y sin repetir"
+    );
+    assert_eq!(r[1].nombre.as_deref(), Some("Rosa Quispe"));
+    assert_eq!(r[1].telefono.as_deref(), Some("+51922222222"));
+    assert_eq!(r[1].correo.as_deref(), Some("rosa@renaser.pe"));
+    // Una lista vacía no es un error; más del tope sí, y justo el tope pasa.
+    assert_eq!(s.q.resumenes(A, &[]).await.unwrap(), vec![]);
+    let tope: Vec<ContactoId> = (0..MAX_RESUMENES as u128)
+        .map(|n| ContactoId::desde(Uuid::from_u128(n + 1000)))
+        .collect();
+    assert!(s.q.resumenes(A, &tope).await.is_ok());
+    let pasado: Vec<ContactoId> = (0..=MAX_RESUMENES as u128)
+        .map(|n| ContactoId::desde(Uuid::from_u128(n + 1000)))
+        .collect();
+    assert_eq!(
+        s.q.resumenes(A, &pasado).await.unwrap_err(),
+        ErrorResumenes::Demasiados
     );
 }

@@ -12,7 +12,9 @@ mod comun;
 use axum::Router;
 use axum::http::{Method, StatusCode};
 use comun::{agregar, app_con, correo, crear_empresa, pedir, pedir_como};
-use contactos_api::{BuscarOCrearContacto, ConsultaContactos, ErrorBuscarOCrear};
+use contactos_api::{
+    BuscarOCrearContacto, ConsultaContactos, ErrorBuscarOCrear, ErrorResumenes, MAX_RESUMENES,
+};
 use empresas_application::ServicioConsultasEmpresas;
 use empresas_outbound::LecturaEmpresasPg;
 use kernel::{ContactoId, EmpresaId};
@@ -2299,6 +2301,100 @@ async fn buscar_o_crear_por_telefono_es_idempotente_y_el_resumen_solo_ve_su_empr
         .unwrap();
     assert!(en_otra.creado);
     assert_ne!(en_otra.contacto.id, primero.contacto.id);
+}
+
+#[tokio::test]
+async fn los_resumenes_por_lotes_traen_los_de_la_empresa_y_nada_de_las_demas() {
+    // Aceptación: 015-A27
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let otra = equipo(&app).await;
+    let (_, consultas) = servicios(&pool);
+    let empresa = EmpresaId::desde(uuid(&e.empresa));
+    let uno = crear(
+        &app,
+        &e.admin,
+        &e.empresa,
+        json!({"telefono": telefono(1), "nombre": "Rosa Quispe"}),
+    )
+    .await;
+    let dos = crear(
+        &app,
+        &e.admin,
+        &e.empresa,
+        json!({"correo": "a@renaser.pe", "whatsapp_id": "wa-2"}),
+    )
+    .await;
+    let ajeno = crear(&app, &otra.admin, &otra.empresa, json!({"telefono": telefono(3)})).await;
+    let id = |c: &Value| ContactoId::desde(uuid(c["id"].as_str().unwrap()));
+    let r = consultas
+        .resumenes(
+            empresa,
+            &[
+                id(&dos),
+                id(&ajeno),
+                ContactoId::desde(Uuid::new_v4()),
+                id(&uno),
+                id(&dos),
+            ],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        r.iter().map(|x| x.id).collect::<Vec<_>>(),
+        vec![id(&uno), id(&dos)]
+    );
+    assert_eq!(
+        (r[0].nombre.as_deref(), r[0].telefono.as_deref()),
+        (Some("Rosa Quispe"), Some(telefono(1).as_str()))
+    );
+    assert_eq!(
+        (
+            r[1].correo.as_deref(),
+            r[1].whatsapp_id.as_deref(),
+            r[1].telefono.as_deref()
+        ),
+        (Some("a@renaser.pe"), Some("wa-2"), None)
+    );
+    // La principal de cada tipo, no una cualquiera: con dos teléfonos sale el primero.
+    agregar_identidad(
+        &app,
+        &e.admin,
+        &e,
+        uno["id"].as_str().unwrap(),
+        json!({"version": 1, "tipo": "telefono", "valor": "+51900000009"}),
+    )
+    .await;
+    let r = consultas.resumenes(empresa, &[id(&uno)]).await.unwrap();
+    assert_eq!(r[0].telefono.as_deref(), Some(telefono(1).as_str()));
+    // Lo de la otra empresa solo se ve con la otra empresa; el tope y la lista vacía.
+    assert!(
+        consultas
+            .resumenes(empresa, &[id(&ajeno)])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        consultas
+            .resumenes(EmpresaId::desde(uuid(&otra.empresa)), &[id(&ajeno)])
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(consultas.resumenes(empresa, &[]).await.unwrap().is_empty());
+    let tope: Vec<ContactoId> = (0..MAX_RESUMENES)
+        .map(|_| ContactoId::desde(Uuid::new_v4()))
+        .collect();
+    assert!(consultas.resumenes(empresa, &tope).await.unwrap().is_empty());
+    let pasado: Vec<ContactoId> = (0..=MAX_RESUMENES)
+        .map(|_| ContactoId::desde(Uuid::new_v4()))
+        .collect();
+    assert_eq!(
+        consultas.resumenes(empresa, &pasado).await.unwrap_err(),
+        ErrorResumenes::Demasiados
+    );
 }
 
 #[tokio::test]

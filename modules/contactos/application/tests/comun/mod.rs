@@ -463,6 +463,23 @@ impl LeerResumenContacto for Almacen {
             .as_ref()
             .map(resumen_de))
     }
+
+    /// Como la consulta SQL: los de la empresa entre los pedidos, ordenados por id y sin repetir.
+    async fn resumenes(
+        &self,
+        empresa: EmpresaId,
+        contactos: &[ContactoId],
+    ) -> Result<Vec<ContactoResumen>, ErrorAlmacen> {
+        let e = self.estado.lock().unwrap();
+        let mut v: Vec<ContactoResumen> = e
+            .contactos
+            .iter()
+            .filter(|(x, c)| *x == empresa && contactos.contains(&c.id))
+            .map(|(_, c)| resumen_de(c))
+            .collect();
+        v.sort_by_key(|r| r.id);
+        Ok(v)
+    }
 }
 
 /// Las empresas que existen y su estado.

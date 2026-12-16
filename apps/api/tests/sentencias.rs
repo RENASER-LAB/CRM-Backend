@@ -567,3 +567,67 @@ fn los_viajes_suman_un_begin_por_transaccion() {
         4
     );
 }
+
+/// La lectura por lotes de `contactos-api` es UNA sentencia de lectura: una transacción de la empresa (`BEGIN`, `set_config` y
+/// `COMMIT`) y un solo `SELECT`, sea cual sea la cantidad de ids (015-A27). Con una lista vacía no toca la base.
+#[tokio::test(flavor = "current_thread")]
+async fn los_resumenes_por_lotes_son_una_sola_sentencia() {
+    use contactos_api::ConsultaContactos;
+    use empresas_application::ServicioConsultasEmpresas;
+    use empresas_outbound::LecturaEmpresasPg;
+    use kernel::{ContactoId, EmpresaId};
+    use std::sync::Arc;
+    let Some((app, pool)) = app_con(comun::keycloak().await).await else {
+        return;
+    };
+    let registro = Registro::default();
+    let _guardia = tracing::subscriber::set_default(tracing_subscriber::registry().with(registro.clone()));
+    tracing::callsite::rebuild_interest_cache();
+    let empresa = comun::crear_empresa(&app).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut ids = Vec::new();
+    for n in 0..10 {
+        let (s, c, _) = pedir_como(
+            &app,
+            Some(comun::ADMIN),
+            Method::POST,
+            &format!("/v1/empresas/{empresa}/contactos"),
+            Some(json!({"telefono": format!("+5198000000{n}")})),
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED);
+        ids.push(ContactoId::desde(
+            uuid::Uuid::parse_str(c["id"].as_str().unwrap()).unwrap(),
+        ));
+    }
+    let empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
+        pool.clone(),
+    )));
+    let (_, consultas) = crm_api::servicios_de_contactos(&pool, &empresas);
+    let empresa = EmpresaId::desde(uuid::Uuid::parse_str(&empresa).unwrap());
+    registro.tomar();
+    let r = consultas.resumenes(empresa, &ids).await.unwrap();
+    let sentencias = registro.tomar();
+    assert_eq!(r.len(), 10);
+    let lecturas = sentencias
+        .iter()
+        .filter(|s| s.to_uppercase().starts_with("SELECT C.ID"))
+        .count();
+    assert_eq!(
+        lecturas,
+        1,
+        "una sola lectura para 10 ids:\n{}",
+        sentencias.join("\n")
+    );
+    assert!(
+        viajes(&sentencias) <= 4,
+        "{} viajes:\n{}",
+        viajes(&sentencias),
+        sentencias.join("\n")
+    );
+    registro.tomar();
+    assert!(consultas.resumenes(empresa, &[]).await.unwrap().is_empty());
+    assert!(registro.tomar().is_empty(), "una lista vacía no toca la base");
+}
