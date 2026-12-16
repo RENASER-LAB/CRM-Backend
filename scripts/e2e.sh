@@ -238,18 +238,18 @@ pedir_como "$JUAN" GET "/v1/empresas/$LOG/usuarios"; esperar "Gerencia ve a las 
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
 esperar "Gerencia no agrega personas (403)" 403 .error.codigo sin_permiso
 echo "Permisos por rol"
-pedir_como "$ROSA" GET /v1/permisos; esperar "el catálogo de permisos (18) lo lee quien tiene sesión" 200 'length' 18
+pedir_como "$ROSA" GET /v1/permisos; esperar "el catálogo de permisos (26) lo lee quien tiene sesión" 200 'length' 26
 pedir_como "" GET /v1/permisos; esperar "el catálogo sin token es 401" 401 .error.codigo no_autenticado
 pedir_como "$JUAN" GET "/v1/empresas/$LOG/roles/$GER/permisos"; esperar "Gerencia lee los permisos de su rol (versión 1)" 200 .version 1
 pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$ADM/permisos" '{"version":1,"permisos":[]}'
 esperar "los permisos del Administrador no se cambian (422 rol_protegido)" 422 .error.codigo rol_protegido
 pedir_como "$JUAN" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:manejar"]}'
 esperar "Gerencia no cambia permisos de roles (403)" 403 .error.codigo sin_permiso
-pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:ver","personas:manejar","roles:ver","marcas:ver","contactos:ver","chats:ver","seguimiento:ver","seguimiento:manejar","seguimiento:ver_todo"]}'
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:ver","personas:manejar","roles:ver","marcas:ver","contactos:ver","chats:ver","seguimiento:ver","seguimiento:manejar","seguimiento:ver_todo","eventos:ver","productos:manejar","eventos:manejar","reembolsos:aprobar"]}'
 esperar "el Administrador le da personas:manejar a Gerencia (versión 2)" 200 .version 2
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
 esperar "Juan ya puede agregar personas" 201
-pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":2,"permisos":["personas:ver","roles:ver","marcas:ver","contactos:ver","chats:ver","seguimiento:ver","seguimiento:manejar","seguimiento:ver_todo"]}'
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":2,"permisos":["personas:ver","roles:ver","marcas:ver","contactos:ver","chats:ver","seguimiento:ver","seguimiento:manejar","seguimiento:ver_todo","eventos:ver","productos:manejar","eventos:manejar","reembolsos:aprobar"]}'
 esperar "el Administrador se lo quita (versión 3)" 200 .version 3
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"iris@renaser.pe\",\"nombre\":\"Iris Soto\",\"rol_id\":\"$GER\"}"
 esperar "y Juan vuelve al 403 en el siguiente pedido" 403 .error.codigo sin_permiso
@@ -374,7 +374,7 @@ pedir_como "$BOT" POST "$BOTR/cola-salida/arrendar?limite=10"; esperar "arrendad
 pedir_como "$BOT" POST "$BOTR/cola-salida/$MSG/confirmacion" '{"estado":"enviado","id_externo":"wamid.e2e.o1"}'; esperar "el bot confirma que lo envió" 200 .estado enviado
 pedir_como "$BOT" POST "$BOTR/cola-salida/$MSG/confirmacion" '{"estado":"leido"}'; esperar "y luego que lo leyeron" 200 .estado leido
 pedir_como "$BOT" POST "$BOTR/cola-salida/$MSG/confirmacion" '{"estado":"entregado"}'; esperar "una confirmación atrasada no retrocede el estado" 200 .estado leido
-pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":3,"permisos":["personas:ver","roles:ver","marcas:ver","contactos:ver","chats:ver","chats:atender","seguimiento:ver","seguimiento:manejar","seguimiento:ver_todo"]}'; esperar "el Administrador le da chats:atender a Gerencia" 200 .version 4
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":3,"permisos":["personas:ver","roles:ver","marcas:ver","contactos:ver","chats:ver","chats:atender","seguimiento:ver","seguimiento:manejar","seguimiento:ver_todo","eventos:ver","productos:manejar","eventos:manejar","reembolsos:aprobar"]}'; esperar "el Administrador le da chats:atender a Gerencia" 200 .version 4
 JUAN_ID=$(curl -s -H "authorization: Bearer $ROSA" "$API/v1/empresas/$LOG/usuarios?limite=100" | jq -r '.datos[] | select(.correo=="juan@renaser.pe") | .usuario_id')
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/conversaciones/$CHAT/pasar" "{\"a\":\"$JUAN_ID\",\"nota\":\"\"}"; esperar "pasar exige una nota (422)" 422 .error.campo nota
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/conversaciones/$CHAT/pasar" "{\"a\":\"$ROSA_ID\",\"nota\":\"x\"}"; esperar "no se pasa a sí misma (422)" 422 .error.campo a

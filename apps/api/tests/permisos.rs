@@ -283,6 +283,7 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
     let ver = [
         "chats:ver",
         "contactos:ver",
+        "eventos:ver",
         "marcas:ver",
         "personas:ver",
         "roles:ver",
@@ -295,6 +296,15 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
     // Todos ven y manejan el seguimiento; Gerencia y Coordinación de marketing lo ven de toda la empresa (018-R2).
     let en_seguimiento = ["seguimiento:ver", "seguimiento:manejar"];
     let con_todo_el_seguimiento = ["seguimiento:ver", "seguimiento:manejar", "seguimiento:ver_todo"];
+    // Todos ven los eventos; Gerencia maneja productos y eventos y aprueba reembolsos; Atención al cliente inscribe, valida
+    // pagos, hace check-in y registra reembolsos (spec 020, plan §5).
+    let de_gerencia_en_ventas = ["productos:manejar", "eventos:manejar", "reembolsos:aprobar"];
+    let de_atencion_en_ventas = [
+        "inscripciones:manejar",
+        "pagos:validar",
+        "checkin:registrar",
+        "reembolsos:registrar",
+    ];
     fn con<'a>(base: &[&'a str], mas: &[&'a str]) -> Vec<&'a str> {
         [base, mas].concat()
     }
@@ -303,15 +313,23 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
         "chats:administrar",
         "chats:atender",
         "chats:ver",
+        "checkin:registrar",
         "contactos:manejar",
         "contactos:ver",
+        "eventos:manejar",
+        "eventos:ver",
+        "inscripciones:manejar",
         "invitaciones:manejar",
         "marcas:manejar",
         "marcas:ver",
+        "pagos:validar",
         "personas:manejar",
         "personas:ver",
+        "productos:manejar",
         "publicaciones:pedir",
         "publicaciones:ver",
+        "reembolsos:aprobar",
+        "reembolsos:registrar",
         "roles:manejar",
         "roles:ver",
         "seguimiento:manejar",
@@ -327,7 +345,7 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
         ("Administrador".to_owned(), de(&todos)),
         (
             "Atención al cliente".to_owned(),
-            de(&con(&atencion, &en_seguimiento)),
+            de(&con(&con(&atencion, &en_seguimiento), &de_atencion_en_ventas)),
         ),
         (
             "Coordinación de marketing".to_owned(),
@@ -335,7 +353,7 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
         ),
         (
             "Gerencia".to_owned(),
-            de(&con(&con_publicaciones, &con_todo_el_seguimiento)),
+            de(&con(&con(&con_publicaciones, &con_todo_el_seguimiento), &de_gerencia_en_ventas)),
         ),
         (
             "Marketing".to_owned(),
