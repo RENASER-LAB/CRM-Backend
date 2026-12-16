@@ -1,7 +1,7 @@
 //! Los casos de uso de canales de redes con dobles en memoria (spec 026): el permiso `chats:administrar`, la empresa activa, los
 //! datos válidos, la marca de la empresa, la cuenta única, la versión y que uno de WhatsApp no se edite aquí. Cada regla tiene su
 //! camino que falla. Las pruebas de PostgreSQL y de HTTP están en `apps/api/tests/canales.rs`.
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::panic)]
 
 mod comun;
 
