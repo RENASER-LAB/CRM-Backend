@@ -2,6 +2,8 @@
 
 mod comandos;
 mod consultas;
+mod invitaciones;
 
 pub use comandos::{AgregarPersona, CambiarPermisos, CambiarRol, ComandosUsuarios};
 pub use consultas::{ConsultasUsuarios, FiltroMiembros};
+pub use invitaciones::{ComandosInvitaciones, ConsultasInvitaciones, InvitarPersona};

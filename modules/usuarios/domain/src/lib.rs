@@ -7,8 +7,8 @@ mod permisos;
 mod valores;
 
 pub use invitacion::{
-    AccesoInvitado, EstadoInvitacion, EstadoVisible, Invitacion, InvitacionId, MotivoNoValida, NuevaInvitacion,
-    VIGENCIA_INVITACION,
+    AccesoInvitado, EstadoInvitacion, EstadoVisible, Invitacion, InvitacionId, MotivoNoValida,
+    NuevaInvitacion, VIGENCIA_INVITACION,
 };
 pub use miembro::{EstadoMembresia, Miembro, NuevoMiembro, ROLES_BASE, Rol, roles_base_que_faltan};
 pub use permisos::{ROL_PROTEGIDO, RolConPermisos, es_rol_protegido, permisos_iniciales};

@@ -5,7 +5,9 @@ mod acceso;
 mod comandos;
 mod consultas;
 mod error;
+mod invitaciones;
 
 pub use comandos::ServicioComandosUsuarios;
 pub use consultas::ServicioConsultasUsuarios;
 pub use error::ErrorUsuarios;
+pub use invitaciones::{ErrorInvitaciones, ServicioComandosInvitaciones, ServicioConsultasInvitaciones};

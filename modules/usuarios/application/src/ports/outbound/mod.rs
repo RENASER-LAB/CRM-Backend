@@ -4,8 +4,16 @@
 
 mod empresa;
 mod escritura;
+mod invitaciones;
 mod lectura;
 
 pub use empresa::{ConsultaEmpresa, EstadoEmpresa};
 pub use escritura::{ErrorGuardar, GuardarMiembro, GuardarPermisosRol, GuardarRolesBase};
-pub use lectura::{LeerMiembros, LeerPermisosRol, LeerRoles, PersonasGlobales};
+pub use invitaciones::{
+    AltaInvitacion, BuscarInvitacion, CuentasDeAcceso, DatosDelCorreo, EnviarInvitacion,
+    ErrorCorreoInvitacion, ErrorCuentas, ErrorGuardarInvitacion, GeneradorDeTokens, GuardarInvitacion,
+    InvitacionGuardada, Reloj,
+};
+pub use lectura::{
+    LeerInvitaciones, LeerMiembros, LeerPermisosRol, LeerRoles, PersonasGlobales, TOPE_PENDIENTES,
+};

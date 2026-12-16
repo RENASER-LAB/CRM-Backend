@@ -188,7 +188,11 @@ impl Invitacion {
 
     /// ¿Se puede aceptar con una sesión de ese correo verificado? Solo si sigue pendiente, no venció y el correo es el MISMO
     /// que se invitó (ya en minúsculas, como lo deja [`Correo`]).
-    pub fn comprobar_aceptacion(&self, correo_de_la_sesion: &str, ahora: OffsetDateTime) -> Result<(), MotivoNoValida> {
+    pub fn comprobar_aceptacion(
+        &self,
+        correo_de_la_sesion: &str,
+        ahora: OffsetDateTime,
+    ) -> Result<(), MotivoNoValida> {
         if self.estado != EstadoInvitacion::Pendiente {
             return Err(MotivoNoValida::NoPendiente);
         }
@@ -234,7 +238,10 @@ mod pruebas {
 
     #[test]
     fn vence_a_los_siete_dias() {
-        assert_eq!(Invitacion::vence_desde(AHORA).unix_timestamp(), AHORA.unix_timestamp() + 7 * 86_400);
+        assert_eq!(
+            Invitacion::vence_desde(AHORA).unix_timestamp(),
+            AHORA.unix_timestamp() + 7 * 86_400
+        );
     }
 
     #[test]
@@ -258,8 +265,14 @@ mod pruebas {
         let i = invitacion(EstadoInvitacion::Pendiente);
         assert_eq!(i.estado_en(AHORA), EstadoVisible::Pendiente);
         assert_eq!(i.estado_en(i.expira_en), EstadoVisible::Vencida);
-        assert_eq!(invitacion(EstadoInvitacion::Aceptada).estado_en(i.expira_en), EstadoVisible::Aceptada);
-        assert_eq!(invitacion(EstadoInvitacion::Anulada).estado_en(AHORA), EstadoVisible::Anulada);
+        assert_eq!(
+            invitacion(EstadoInvitacion::Aceptada).estado_en(i.expira_en),
+            EstadoVisible::Aceptada
+        );
+        assert_eq!(
+            invitacion(EstadoInvitacion::Anulada).estado_en(AHORA),
+            EstadoVisible::Anulada
+        );
     }
 
     // Aceptación: 013-R7
@@ -269,8 +282,14 @@ mod pruebas {
         assert_eq!(i.comprobar_aceptacion("rosa@renaser.pe", AHORA), Ok(()));
         assert_eq!(i.comprobar_aceptacion(" ROSA@renaser.pe ", AHORA), Ok(()));
         // Los caminos que fallan.
-        assert_eq!(i.comprobar_aceptacion("otra@renaser.pe", AHORA), Err(MotivoNoValida::OtroCorreo));
-        assert_eq!(i.comprobar_aceptacion("rosa@renaser.pe", i.expira_en), Err(MotivoNoValida::Vencida));
+        assert_eq!(
+            i.comprobar_aceptacion("otra@renaser.pe", AHORA),
+            Err(MotivoNoValida::OtroCorreo)
+        );
+        assert_eq!(
+            i.comprobar_aceptacion("rosa@renaser.pe", i.expira_en),
+            Err(MotivoNoValida::Vencida)
+        );
         for e in [EstadoInvitacion::Aceptada, EstadoInvitacion::Anulada] {
             assert_eq!(
                 invitacion(e).comprobar_aceptacion("rosa@renaser.pe", AHORA),
@@ -291,7 +310,11 @@ mod pruebas {
         for a in [AccesoInvitado::Contrasena, AccesoInvitado::Google] {
             assert_eq!(AccesoInvitado::desde_texto(a.como_texto()), Ok(a));
         }
-        for e in [EstadoInvitacion::Pendiente, EstadoInvitacion::Aceptada, EstadoInvitacion::Anulada] {
+        for e in [
+            EstadoInvitacion::Pendiente,
+            EstadoInvitacion::Aceptada,
+            EstadoInvitacion::Anulada,
+        ] {
             assert_eq!(EstadoInvitacion::desde_texto(e.como_texto()), Ok(e));
         }
         assert!(EstadoInvitacion::desde_texto("vencida").is_err());
