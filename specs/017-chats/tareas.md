@@ -29,4 +29,9 @@ verificador independiente. Un commit por cada tarea terminada.
   `apps/api` (017-A34 a A36: `apps/api/tests/chats_administracion.rs`; topes en `sentencias.rs`; sección «Chats» del E2E).
 - [x] T19 Seguridad nueva demostrada fallando (017-A35 y A34): sin `chats:administrar` el caso de uso deja pasar a Ana; el 404 de otra
   empresa se vuelve 403; un responsable que no atiende se acepta. Cada ruptura se vio caer y se restauró.
+- [x] T21 Hallazgos del revisor, decisiones del dueño del 2026-12-16 (D11 y D12): el `client_id` de un número y el `estado_meta` de una
+  plantilla son solo de admin-plataforma (403 al Administrador); editar una plantilla la devuelve a `pendiente` (017-A43 a A45).
+- [x] T22 Hallazgos técnicos: `id_externo` único por número con la migración `0002` (D13, 017-A46); un id de otro chat no es duplicado
+  (017-A47); salida y mensaje se bloquean en el mismo orden contra el 40P01 (017-A48); reenviar vuelve a comprobar el chat y la plantilla
+  (017-A49); la conversión `EstadoEntrega` ↔ `Entrega` en un solo lugar (`application/src/entrega.rs`).
 - [ ] T20 Rama al día (`main`, `feature/fase-3-contactos`, `feature/usuarios-con-permiso`), `verificar.sh` y `e2e.sh` en 0, y subida.
