@@ -98,6 +98,8 @@ Cada sesión trabaja en su worktree. Para no pisarse ni duplicar:
 5. Al abrir un PR se avisa: número, rama base y archivos compartidos que toca.
 6. Antes de que el dueño fusione un PR y borre su rama, se corre `scripts/antes-de-fusionar.sh <PR>`: pasa a `main`
    los PR que usan esa rama de base. Si no, GitHub los cierra al borrarla (incidente I-002, PR #14).
+7. Cada agente guarda sus archivos temporales solo en su subcarpeta del scratchpad, con el nombre de su pieza.
+   Nunca escribe ni borra en la raíz ni en la carpeta de otro: así se pisaron `urls.txt` y `env.sh` entre agentes.
 
 ## Piezas que ya existen (úsalas antes de escribir algo nuevo)
 Antes de crear una función, un tipo, un trabajo en segundo plano o un script, búscalo aquí y en el grafo
