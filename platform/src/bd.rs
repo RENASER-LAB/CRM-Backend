@@ -8,19 +8,39 @@ use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use std::str::FromStr;
 use std::time::Duration;
 
-/// Tope de una consulta: si tarda más, PostgreSQL la corta y libera la conexión.
+/// Tope de una consulta de la app: si tarda más, PostgreSQL la corta y libera la conexión.
 const TIEMPO_CONSULTA: &str = "5s";
+/// Tope de una sentencia de migración. Es amplio a propósito: una migración grande, o una base recién creada con la
+/// máquina cargada, tarda más de [`TIEMPO_CONSULTA`] y no debe cortarse a medias (issue #18). Aun así es finito: una
+/// migración colgada por un bloqueo no se queda esperando para siempre.
+const TIEMPO_MIGRACION: &str = "5min";
+/// Conexiones de la conexión de migrar: las migraciones corren una tras otra, no hacen falta más.
+const CONEXIONES_AL_MIGRAR: u32 = 2;
 /// Cuánto espera un pedido por una conexión libre antes de rendirse con «no disponible».
 const ESPERA_CONEXION: Duration = Duration::from_secs(3);
 /// Intentos al arrancar, por si la base todavía se está levantando.
 const INTENTOS_AL_ARRANCAR: u32 = 10;
 
-/// Crea el pool con tope de conexiones, espera máxima y `statement_timeout`. Reintenta al arrancar con espera
-/// creciente: si la base tarda en levantar, el servicio no se cae.
+/// Crea el pool de la app con tope de conexiones, espera máxima y `statement_timeout` de [`TIEMPO_CONSULTA`]. Reintenta
+/// al arrancar con espera creciente: si la base tarda en levantar, el servicio no se cae. Las migraciones no usan este
+/// pool sino [`conectar_para_migrar`].
 pub async fn conectar(url: &str, max_conexiones: u32) -> Result<PgPool, sqlx::Error> {
+    conectar_con(url, max_conexiones, TIEMPO_CONSULTA).await
+}
+
+/// Crea el pool con el que se migra (el del dueño de las tablas): igual que [`conectar`], pero con `statement_timeout`
+/// de [`TIEMPO_MIGRACION`] en vez del tope de 5 s de la app. Lo usan `main` y las pruebas que migran, antes de llamar
+/// a [`migrar`]; el tráfico de la app sigue con [`conectar`].
+pub async fn conectar_para_migrar(url: &str) -> Result<PgPool, sqlx::Error> {
+    conectar_con(url, CONEXIONES_AL_MIGRAR, TIEMPO_MIGRACION).await
+}
+
+/// Lo común de [`conectar`] y [`conectar_para_migrar`]: arma las opciones con el `statement_timeout` dado y abre el pool,
+/// reintentando con espera creciente.
+async fn conectar_con(url: &str, max_conexiones: u32, tope_sentencia: &str) -> Result<PgPool, sqlx::Error> {
     let opciones = PgConnectOptions::from_str(url)?
         .application_name("crm-backend")
-        .options([("statement_timeout", TIEMPO_CONSULTA)]);
+        .options([("statement_timeout", tope_sentencia)]);
     let mut espera = Duration::from_millis(250);
     for intento in 1..=INTENTOS_AL_ARRANCAR {
         let pool = PgPoolOptions::new()
