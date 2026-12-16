@@ -150,6 +150,7 @@ impl ErrorHttp {
             codigo,
             mensaje: mensaje.into(),
             campo: None,
+            existente: None,
         }
     }
 
