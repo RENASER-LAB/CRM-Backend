@@ -171,12 +171,12 @@ Corto a propósito: lo viejo se borra (queda en git).
 - **Siguiente paso:** que el dueño revise y apruebe el PR de la spec 012.
 
 
-## Estado verificado — 2026-12-16 (spec 022, rama `feature/registro-landing`)
+## Estado verificado — 2026-12-16 (spec 027, rama `feature/registro-landing`)
 - **Registro desde la landing** (parte de seguimiento y contactos del plan 024): `seguimiento_api::RegistrarDesdeLanding` y
   `contactos_api::RegistrarAceptacionDeLanding`. Contacto por teléfono, consentimiento con versión, texto e IP, lead con respuestas,
   oportunidad (reusa la abierta, decisión D8) y cadencia; idempotente por `(empresa, vía, id_externo)`, también a la vez; auditoría
   `sistema` sin datos personales. Sin ruta HTTP: el receptor es de la spec 024. Seguridad demostrada fallando (8 cambios en el código y
   2 en la base, todos detectados).
 - **Interesados:** solo las reglas puras y el puerto `EncolarInteres`; faltan sus tablas, que `docs/bd/modelo.txt` no trae (preguntas en
-  la spec 022).
-- **Sin confirmar:** las respuestas del dueño a las 8 preguntas de `specs/022-registro-landing-interesados/spec.md`.
+  la spec 027).
+- **Sin confirmar:** las respuestas del dueño a las 8 preguntas de `specs/027-registro-landing-interesados/spec.md`.

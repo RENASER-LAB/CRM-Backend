@@ -1,6 +1,6 @@
 //! Lo único del módulo de seguimiento que otros módulos pueden usar: Chats anota en la línea de tiempo de una oportunidad lo
 //! que el bot le dijo a la persona (la interacción del bot no cuenta como atención, 018-R11) y Captación entrega a quien se
-//! registró en una landing o en un formulario de Meta ([`RegistrarDesdeLanding`], spec 022). Ninguna operación recibe un actor:
+//! registró en una landing o en un formulario de Meta ([`RegistrarDesdeLanding`], spec 027). Ninguna operación recibe un actor:
 //! quien llama ya decidió el permiso, igual que `BuscarOCrearContacto` de contactos.
 
 use kernel::{CampanaId, ContactoId, EmpresaId, ErrorAlmacen, LeadId, MarcaId, OportunidadId, PreguntaId};

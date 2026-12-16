@@ -1,4 +1,4 @@
-# Spec 022 · Registro desde la landing e interesados (la parte de seguimiento y contactos del plan 024)
+# Spec 027 · Registro desde la landing e interesados (la parte de seguimiento y contactos del plan 024)
 
 **Estado:** plan 024 aprobado por el dueño el 2026-12-16 (https://claude.ai/artifact/AZGPfz4CyxZeMNuzXaZpEW); esta pieza es el reparto
 de «seguimiento y contactos». **Rama:** `feature/registro-landing`, sobre `main`. El receptor HTTP (`captacion`) y las campañas son de la
@@ -54,53 +54,53 @@ pub trait RegistrarAceptacionDeLanding: Send + Sync {
 una carrera). La oportunidad puede ser una reusada aunque `nuevo` sea `true`.
 
 ## Requisitos
-- **022-R1** `registrar` valida primero todo lo que recibe y no toca nada si algo falla: `id_externo`, nombre (2 a 120), correo
+- **027-R1** `registrar` valida primero todo lo que recibe y no toca nada si algo falla: `id_externo`, nombre (2 a 120), correo
   válido, versión (1 a 40) y texto (1 a 2 000) del consentimiento, hasta 50 respuestas sin repetir pregunta y valores de 1 a 2 000 caracteres sin controles; el
   teléfono E.164 lo valida contactos. Falla con `DatoInvalido{campo}`.
-- **022-R2** Sin `otorgado` el registro es `SinConsentimiento`: no se crea ni el contacto.
-- **022-R3** Busca o crea el contacto por teléfono (`contactos-api`) y registra la aceptación con versión, texto, IP y la hora del
+- **027-R2** Sin `otorgado` el registro es `SinConsentimiento`: no se crea ni el contacto.
+- **027-R3** Busca o crea el contacto por teléfono (`contactos-api`) y registra la aceptación con versión, texto, IP y la hora del
   servidor (finalidad `promociones`, canal `whatsapp`, fuente `landing`; la misma versión, texto e IP ya registrados no se repiten). Si el
   último consentimiento de ese par es una baja,
   responde `Suprimido` y no guarda lead, oportunidad ni consentimiento nuevo. Rellena el nombre solo si el contacto no tenía y
   suma el correo si no es de otro contacto; nunca pisa lo que ya había.
-- **022-R4** Crea el lead (`origen` = la vía, `id_externo`, `campana_id`, `calificado`, `puntaje`, y en `datos_originales` el origen
+- **027-R4** Crea el lead (`origen` = la vía, `id_externo`, `campana_id`, `calificado`, `puntaje`, y en `datos_originales` el origen
   de la publicidad y el código de campaña, sin datos personales) con sus respuestas en `lead_respuestas` (una fila por pregunta; una
   opción múltiple va una por línea).
-- **022-R5** Crea la oportunidad en `nuevo`, sin asesor y con su cadencia de cuatro tareas, o **reusa la abierta** de ese contacto
+- **027-R5** Crea la oportunidad en `nuevo`, sin asesor y con su cadencia de cuatro tareas, o **reusa la abierta** de ese contacto
   y esa marca (sin duplicar su cadencia). Con otra marca, o con la anterior cerrada, crea otra.
-- **022-R6** Idempotente por `(empresa, vía, id_externo)`: repetir devuelve lo mismo con `nuevo = false` y no crea contacto,
+- **027-R6** Idempotente por `(empresa, vía, id_externo)`: repetir devuelve lo mismo con `nuevo = false` y no crea contacto,
   consentimiento, lead, respuestas ni tareas de más, también con pedidos a la vez.
-- **022-R7** Una empresa que no existe o está suspendida es `EmpresaNoDisponible`. Una empresa no ve ni toca lo de otra (seguridad
+- **027-R7** Una empresa que no existe o está suspendida es `EmpresaNoDisponible`. Una empresa no ve ni toca lo de otra (seguridad
   por fila): el mismo teléfono en otra empresa es otro contacto.
-- **022-R8** Todo lo de seguimiento (lead, respuestas, oportunidad, historial, cadencia y auditoría) se guarda en una sola
+- **027-R8** Todo lo de seguimiento (lead, respuestas, oportunidad, historial, cadencia y auditoría) se guarda en una sola
   transacción. Deja auditoría con actor `sistema` y sin nombre, teléfono, correo, IP, texto del consentimiento ni respuestas.
-- **022-R9** Interesados, solo lo que no depende de decisiones abiertas: las reglas puras del Java (`ReglasDeInteres`): quién queda
+- **027-R9** Interesados, solo lo que no depende de decisiones abiertas: las reglas puras del Java (`ReglasDeInteres`): quién queda
   fuera del mensaje, un mensaje por número y 24 horas, nunca dos veces el mismo evento y el plazo desde la última actividad, más el
   puerto `EncolarInteres` con su doble de prueba. Sin tablas, sin ruta y sin API pública hasta contestar las preguntas.
 
 ## Escenarios de aceptación
-1. **[022-A1]** Dado un registro completo de una persona nueva, entonces queda su contacto (nombre y correo), su consentimiento con versión,
+1. **[027-A1]** Dado un registro completo de una persona nueva, entonces queda su contacto (nombre y correo), su consentimiento con versión,
    texto e IP, su lead con origen `landing`, `calificado`, `puntaje` y respuestas, y una oportunidad `nuevo` con 4 tareas; `nuevo` es `true`.
-2. **[022-A2]** Dado un registro sin `otorgado`, entonces `SinConsentimiento` y no existe ni el contacto.
-3. **[022-A3]** Dado un contacto que retiró su consentimiento, cuando se registra otra vez por la landing, entonces `Suprimido` y no hay lead,
+2. **[027-A2]** Dado un registro sin `otorgado`, entonces `SinConsentimiento` y no existe ni el contacto.
+3. **[027-A3]** Dado un contacto que retiró su consentimiento, cuando se registra otra vez por la landing, entonces `Suprimido` y no hay lead,
    oportunidad ni consentimiento nuevos.
-4. **[022-A4]** Dado el mismo `id_externo` dos veces, entonces la segunda devuelve lo mismo con `nuevo = false` y hay una sola fila de cada
+4. **[027-A4]** Dado el mismo `id_externo` dos veces, entonces la segunda devuelve lo mismo con `nuevo = false` y hay una sola fila de cada
    cosa; con ocho pedidos a la vez, también.
-5. **[022-A5]** Dado un contacto con una oportunidad abierta en la marca, cuando se registra con otro `id_externo`, entonces se reusa la
+5. **[027-A5]** Dado un contacto con una oportunidad abierta en la marca, cuando se registra con otro `id_externo`, entonces se reusa la
    oportunidad (dos leads, 4 tareas); con otra marca o con la anterior cerrada, se crea otra; ocho a la vez dejan una sola abierta.
-6. **[022-A6]** Dadas dos empresas, entonces el mismo teléfono son dos contactos, `crm_app` de una no ve ni escribe el lead de la otra y una
+6. **[027-A6]** Dadas dos empresas, entonces el mismo teléfono son dos contactos, `crm_app` de una no ve ni escribe el lead de la otra y una
    empresa inexistente o suspendida es `EmpresaNoDisponible`.
-7. **[022-A7]** Dados datos inválidos (teléfono sin `+`, nombre de una letra, correo roto, `id_externo` vacío o larguísimo, pregunta repetida,
+7. **[027-A7]** Dados datos inválidos (teléfono sin `+`, nombre de una letra, correo roto, `id_externo` vacío o larguísimo, pregunta repetida,
    valor con control, texto hostil), entonces `DatoInvalido` con su campo y no queda nada.
-8. **[022-A8]** Dado un registro, entonces la auditoría de seguimiento y la de contactos tienen sus filas con actor `sistema` y ninguna trae
+8. **[027-A8]** Dado un registro, entonces la auditoría de seguimiento y la de contactos tienen sus filas con actor `sistema` y ninguna trae
    el nombre, el teléfono, el correo, la IP, el texto del consentimiento ni las respuestas.
-9. **[022-A9]** Dado un contacto con nombre, cuando la landing trae otro nombre, entonces no se pisa; un correo que es de otro contacto se ignora
+9. **[027-A9]** Dado un contacto con nombre, cuando la landing trae otro nombre, entonces no se pisa; un correo que es de otro contacto se ignora
    sin error y sin revelar de quién es.
-10. **[022-A10]** Dado `crm_app` directo en la base, entonces no puede borrar ni corregir leads, respuestas ni consentimientos.
-11. **[022-A11]** Dadas las reglas de interés, entonces un interesado inscrito, dado de baja o con evento no vigente sale con su motivo, uno sin
+10. **[027-A10]** Dado `crm_app` directo en la base, entonces no puede borrar ni corregir leads, respuestas ni consentimientos.
+11. **[027-A11]** Dadas las reglas de interés, entonces un interesado inscrito, dado de baja o con evento no vigente sale con su motivo, uno sin
     campaña vence, los eventos de un mismo número van en un solo mensaje, un número con mensaje en las últimas 24 horas no recibe otro y el
     plazo cuenta desde la última actividad.
-12. **[022-A12]** Dado el puerto `EncolarInteres` con su doble, entonces un evento ya ofrecido nunca se vuelve a ofrecer.
+12. **[027-A12]** Dado el puerto `EncolarInteres` con su doble, entonces un evento ya ofrecido nunca se vuelve a ofrecer.
 
 ## Preguntas abiertas para el dueño (no se inventó ninguna regla)
 1. **Interesados necesita tablas que `docs/bd/modelo.txt` no tiene.** Una fila por contacto y evento (`etapa` datos o dia, `dia`, `clave` de la

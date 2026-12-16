@@ -1,4 +1,4 @@
-//! Puerto de salida de los interesados (spec 022-R9): encolar el mensaje de interés que sale por el número de WhatsApp de la
+//! Puerto de salida de los interesados (spec 027-R9): encolar el mensaje de interés que sale por el número de WhatsApp de la
 //! marca. Tiene la misma forma que `conversaciones_api::EncolarPlantilla` (spec de canales, rama `feature/canales-api`), que lo
 //! implementará un adaptador cuando llegue a `main`; mientras tanto las pruebas usan un doble. Ojo: encolar **no es idempotente**,
 //! así que quien lo use debe guardar el [`MensajeId`] antes de reintentar (por eso los interesados necesitan su tabla de mensajes,

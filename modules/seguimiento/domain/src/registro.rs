@@ -1,5 +1,5 @@
 //! El registro de quien llega por una landing o un formulario de Meta, ya validado: lo que se guarda en el lead, sus respuestas y
-//! la oportunidad con su cadencia. Se valida una vez, en la frontera, y no puede existir inválido (spec 022-R1). No lee la hora
+//! la oportunidad con su cadencia. Se valida una vez, en la frontera, y no puede existir inválido (spec 027-R1). No lee la hora
 //! (ARCH-05): la recibe. Lo arma el caso de uso `RegistrarDesdeLanding` y lo guarda el almacén de seguimiento.
 
 use crate::cadencia::{TareaNueva, cadencia_de};
@@ -220,7 +220,7 @@ mod pruebas {
 
     #[test]
     fn un_registro_valido_se_limpia_y_trae_su_cadencia() {
-        // Aceptación: 022-A1
+        // Aceptación: 027-A1
         let l = NuevoLead::validar(base(), ahora()).unwrap();
         assert_eq!(l.nombre, "Ana Pérez");
         assert_eq!(l.publicidad, vec![("utm_source", "meta".to_owned())]);
@@ -230,7 +230,7 @@ mod pruebas {
 
     #[test]
     fn las_opciones_multiples_van_una_por_linea_y_sin_valores_no_se_guardan() {
-        // Aceptación: 022-A1
+        // Aceptación: 027-A1
         let (p1, p2, p3) = (
             PreguntaId::desde(Uuid::from_u128(11)),
             PreguntaId::desde(Uuid::from_u128(12)),
@@ -249,7 +249,7 @@ mod pruebas {
 
     #[test]
     fn cada_dato_malo_dice_su_campo() {
-        // Aceptación: 022-A7
+        // Aceptación: 027-A7
         let p = PreguntaId::desde(Uuid::from_u128(11));
         let largo = "x".repeat(MAX_RESPUESTA + 1);
         for (version, texto, esperado) in [
@@ -382,7 +382,7 @@ mod pruebas {
 
     #[test]
     fn un_texto_hostil_gigante_se_rechaza_sin_recorrerlo() {
-        // Aceptación: 022-A7
+        // Aceptación: 027-A7
         let enorme = "'; DROP TABLE x; --".repeat(10_000);
         assert_eq!(
             campo(DatosDeLead {

@@ -1,4 +1,4 @@
-//! El registro desde una landing o un formulario de Meta (spec 022): implementa la API pública `RegistrarDesdeLanding` sobre los
+//! El registro desde una landing o un formulario de Meta (spec 027): implementa la API pública `RegistrarDesdeLanding` sobre los
 //! puertos de salida. No lleva actor ni permisos (quien llama ya decidió); su autor es el sistema. Comparte el servicio de comandos
 //! con `comandos.rs` y se apoya en contactos (`ResolverContacto`, `AceptarEnContactos`) y en el almacén de leads
 //! (`GuardarLeadDeLanding`).

@@ -1,4 +1,4 @@
-//! Los interesados (spec 022-R9): las reglas puras del dominio junto con el puerto `EncolarInteres` y su doble. Todavía no hay caso
+//! Los interesados (spec 027-R9): las reglas puras del dominio junto con el puerto `EncolarInteres` y su doble. Todavía no hay caso
 //! de uso (faltan sus tablas, ver la spec): esta prueba arma a mano el ciclo «decidir, encolar y marcar ofrecido» para fijar el
 //! contrato que ese caso de uso tendrá que cumplir.
 #![allow(clippy::unwrap_used)]
@@ -95,7 +95,7 @@ async fn una_vuelta(
 
 #[tokio::test]
 async fn un_evento_ya_ofrecido_nunca_se_vuelve_a_ofrecer_y_los_de_un_numero_salen_en_un_mensaje() {
-    // Aceptación: 022-A12
+    // Aceptación: 027-A12
     let cola = Cola::default();
     let ahora = OffsetDateTime::UNIX_EPOCH + Duration::days(20_000);
     let mut gente = vec![
@@ -150,7 +150,7 @@ async fn un_evento_ya_ofrecido_nunca_se_vuelve_a_ofrecer_y_los_de_un_numero_sale
 
 #[tokio::test]
 async fn si_el_numero_no_puede_enviar_el_error_llega_tal_cual_y_no_se_marca_nada() {
-    // Aceptación: 022-A12
+    // Aceptación: 027-A12
     let cola = Cola {
         sin_numero: true,
         ..Cola::default()

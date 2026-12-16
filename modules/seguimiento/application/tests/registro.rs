@@ -1,5 +1,5 @@
-//! El registro desde una landing (spec 022) con dobles en memoria que cumplen el mismo contrato que PostgreSQL y que contactos.
-//! Cada regla con su camino que debe fallar. Los ids `022-A#` son los escenarios de la spec 022.
+//! El registro desde una landing (spec 027) con dobles en memoria que cumplen el mismo contrato que PostgreSQL y que contactos.
+//! Cada regla con su camino que debe fallar. Los ids `027-A#` son los escenarios de la spec 027.
 #![allow(clippy::unwrap_used)]
 
 use kernel::{
@@ -257,7 +257,7 @@ fn registro(id: &str, telefono: &str) -> RegistroLanding {
 
 #[tokio::test]
 async fn un_registro_completo_crea_contacto_consentimiento_lead_y_oportunidad() {
-    // Aceptación: 022-A1
+    // Aceptación: 027-A1
     let m = mundo();
     let r = m.s.registrar(A, registro("reg-1", "+51987654321")).await.unwrap();
     assert!(r.nuevo);
@@ -287,7 +287,7 @@ async fn un_registro_completo_crea_contacto_consentimiento_lead_y_oportunidad() 
 
 #[tokio::test]
 async fn sin_consentimiento_no_se_crea_nada_ni_el_contacto() {
-    // Aceptación: 022-A2
+    // Aceptación: 027-A2
     // Seguridad: sin la casilla marcada no se guarda a nadie, aunque lo demás esté perfecto.
     let m = mundo();
     let mut r = registro("reg-1", "+51987654321");
@@ -308,7 +308,7 @@ async fn sin_consentimiento_no_se_crea_nada_ni_el_contacto() {
 
 #[tokio::test]
 async fn quien_retiro_su_consentimiento_es_suprimido_y_no_queda_nada() {
-    // Aceptación: 022-A3
+    // Aceptación: 027-A3
     // Seguridad: una persona suprimida no vuelve a entrar por una landing.
     let m = mundo();
     let primero = m.s.registrar(A, registro("reg-1", "+51987654321")).await.unwrap();
@@ -328,7 +328,7 @@ async fn quien_retiro_su_consentimiento_es_suprimido_y_no_queda_nada() {
 
 #[tokio::test]
 async fn repetir_el_id_externo_devuelve_lo_mismo_sin_crear_nada_mas() {
-    // Aceptación: 022-A4
+    // Aceptación: 027-A4
     let m = mundo();
     let uno = m.s.registrar(A, registro("reg-1", "+51987654321")).await.unwrap();
     let dos = m.s.registrar(A, registro("reg-1", "+51987654321")).await.unwrap();
@@ -353,7 +353,7 @@ async fn repetir_el_id_externo_devuelve_lo_mismo_sin_crear_nada_mas() {
 
 #[tokio::test]
 async fn otro_registro_de_la_misma_persona_reusa_la_oportunidad_abierta_de_esa_marca() {
-    // Aceptación: 022-A5
+    // Aceptación: 027-A5
     let m = mundo();
     let uno = m.s.registrar(A, registro("reg-1", "+51987654321")).await.unwrap();
     let dos = m.s.registrar(A, registro("reg-2", "+51987654321")).await.unwrap();
@@ -369,7 +369,7 @@ async fn otro_registro_de_la_misma_persona_reusa_la_oportunidad_abierta_de_esa_m
 
 #[tokio::test]
 async fn una_empresa_que_no_existe_o_esta_suspendida_no_guarda_nada() {
-    // Aceptación: 022-A6
+    // Aceptación: 027-A6
     // Seguridad: el mismo teléfono en otra empresa es otro contacto y una empresa que no sirve no recibe nada.
     let m = mundo();
     for e in [SUSPENDIDA, NO_EXISTE] {
@@ -390,7 +390,7 @@ async fn una_empresa_que_no_existe_o_esta_suspendida_no_guarda_nada() {
 
 #[tokio::test]
 async fn un_dato_malo_dice_su_campo_y_no_deja_ni_el_contacto() {
-    // Aceptación: 022-A7
+    // Aceptación: 027-A7
     // Seguridad: lo que no valida no llega a contactos ni a la base.
     let m = mundo();
     let casos: Vec<(RegistroLanding, &str)> = vec![

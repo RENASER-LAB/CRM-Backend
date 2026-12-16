@@ -1,4 +1,4 @@
-//! Las reglas puras de los interesados (registro parcial de la landing, spec 022-R9): a quien dejó nombre y celular y no terminó de
+//! Las reglas puras de los interesados (registro parcial de la landing, spec 027-R9): a quien dejó nombre y celular y no terminó de
 //! registrarse se le escribe **un solo mensaje**, y estas reglas dicen a quién, cuándo y con qué texto. Vienen de `ReglasDeInteres`
 //! y la spec 026 de renaser-crm. No leen la hora, ni la base, ni hablan con el bot (ARCH-05): reciben lo que se sabe de cada
 //! interesado y devuelven la decisión; quien llama (todavía no existe: faltan sus tablas, ver la spec) lee y aplica.
@@ -229,7 +229,7 @@ mod pruebas {
 
     #[test]
     fn quien_ya_no_hace_falta_sale_con_su_motivo_y_en_este_orden() {
-        // Aceptación: 022-A11
+        // Aceptación: 027-A11
         let baja = HechosDeInteres {
             asistente_en_baja: true,
             inscrito: true,
@@ -274,7 +274,7 @@ mod pruebas {
 
     #[test]
     fn la_baja_de_la_persona_cierra_todo_sin_mensaje() {
-        // Aceptación: 022-A11
+        // Aceptación: 027-A11
         // Seguridad: con BAJA no sale ningún mensaje, por ningún número.
         let d = decidir(vec![pendiente(1, None), pendiente(2, canal(9))], true, sin_tope);
         assert!(d.ofertas.is_empty());
@@ -288,7 +288,7 @@ mod pruebas {
 
     #[test]
     fn los_eventos_de_un_mismo_numero_van_juntos_y_los_numeros_distintos_van_aparte() {
-        // Aceptación: 022-A11
+        // Aceptación: 027-A11
         let d = decidir(
             vec![
                 pendiente(1, None),
@@ -317,7 +317,7 @@ mod pruebas {
 
     #[test]
     fn un_numero_con_el_tope_alcanzado_no_recibe_otro_mensaje_pero_el_otro_si() {
-        // Aceptación: 022-A11
+        // Aceptación: 027-A11
         // Seguridad: nunca más de un mensaje de interés por número cada 24 horas.
         let d = decidir(vec![pendiente(1, None), pendiente(2, canal(9))], false, |c| {
             c.is_none()
@@ -336,7 +336,7 @@ mod pruebas {
 
     #[test]
     fn el_plazo_cuenta_desde_la_ultima_actividad() {
-        // Aceptación: 022-A11
+        // Aceptación: 027-A11
         let ultima = lima(2026, 12, 16, 10, 0);
         let plazo = Duration::minutes(30);
         assert!(!termino_de_llenar(ultima, ultima + Duration::minutes(29), plazo));
@@ -348,7 +348,7 @@ mod pruebas {
 
     #[test]
     fn la_etapa_nunca_baja_y_solo_quien_espera_se_ofrece() {
-        // Aceptación: 022-A12
+        // Aceptación: 027-A12
         assert_eq!(EtapaInteres::Dia.alcanzar(EtapaInteres::Datos), EtapaInteres::Dia);
         assert_eq!(EtapaInteres::Datos.alcanzar(EtapaInteres::Dia), EtapaInteres::Dia);
         for e in [
@@ -366,7 +366,7 @@ mod pruebas {
 
     #[test]
     fn los_eventos_se_nombran_y_la_plantilla_depende_de_la_etapa() {
-        // Aceptación: 022-A11
+        // Aceptación: 027-A11
         assert_eq!(nombrar_eventos(&["A"]), "A");
         assert_eq!(nombrar_eventos(&["A", "B"]), "A o B");
         assert_eq!(nombrar_eventos(&["A", "B", "C"]), "A, B o C");

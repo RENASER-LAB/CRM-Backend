@@ -1,5 +1,5 @@
 //! Puerto de salida del registro desde una landing: buscar un registro ya hecho y guardar uno nuevo con todo lo de seguimiento en
-//! una sola transacción (spec 022-R8). Lo implementa `seguimiento-outbound`; en las pruebas, un doble en memoria con el mismo
+//! una sola transacción (spec 027-R8). Lo implementa `seguimiento-outbound`; en las pruebas, un doble en memoria con el mismo
 //! contrato (LSP).
 
 use kernel::{Autor, ContactoId, EmpresaId, ErrorAlmacen, LeadId, OportunidadId};

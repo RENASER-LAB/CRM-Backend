@@ -1,7 +1,7 @@
-//! El registro desde una landing (spec 022) contra PostgreSQL de verdad y con los servicios reales de contactos y seguimiento
+//! El registro desde una landing (spec 027) contra PostgreSQL de verdad y con los servicios reales de contactos y seguimiento
 //! (`RegistrarDesdeLanding`): el contacto, la prueba del consentimiento, el lead con sus respuestas, la oportunidad con su
 //! cadencia, la idempotencia también con pedidos a la vez, el aislamiento entre empresas, los privilegios de `crm_app` y que la
-//! auditoría no lleve datos personales. Cada prueba lleva el id de su escenario (`022-A#`); las de seguridad se demostraron
+//! auditoría no lleve datos personales. Cada prueba lleva el id de su escenario (`027-A#`); las de seguridad se demostraron
 //! rompiendo a propósito lo que protegen (la evidencia está en la entrega de la pieza).
 //!
 //! Necesitan la base de prueba (`TEST_DATABASE_URL` y `TEST_DATABASE_URL_MIGRACIONES`); sin ella se saltan, salvo con
@@ -164,7 +164,7 @@ async fn auditoria(pool: &PgPool, empresa: &str, esquema: &'static str) -> Vec<F
 
 #[tokio::test]
 async fn un_registro_completo_deja_contacto_prueba_de_consentimiento_lead_y_oportunidad() {
-    // Aceptación: 022-A1
+    // Aceptación: 027-A1
     let Some((app, pool)) = app().await else { return };
     let e = nueva_empresa(&app).await;
     let s = servicio(&pool);
@@ -297,7 +297,7 @@ async fn un_registro_completo_deja_contacto_prueba_de_consentimiento_lead_y_opor
 
 #[tokio::test]
 async fn sin_consentimiento_no_se_crea_ni_el_contacto() {
-    // Aceptación: 022-A2
+    // Aceptación: 027-A2
     // Seguridad: sin la casilla no se guarda a nadie, tampoco en contactos.
     let Some((app, pool)) = app().await else { return };
     let e = nueva_empresa(&app).await;
@@ -317,7 +317,7 @@ async fn sin_consentimiento_no_se_crea_ni_el_contacto() {
 
 #[tokio::test]
 async fn quien_retiro_su_consentimiento_es_suprimido_y_no_queda_nada_nuevo() {
-    // Aceptación: 022-A3
+    // Aceptación: 027-A3
     // Seguridad: una baja de promociones por WhatsApp no se revierte desde una landing; una baja de otra finalidad no estorba.
     let Some((app, pool)) = app().await else { return };
     let e = nueva_empresa(&app).await;
@@ -368,7 +368,7 @@ async fn quien_retiro_su_consentimiento_es_suprimido_y_no_queda_nada_nuevo() {
 
 #[tokio::test]
 async fn repetir_el_id_externo_no_duplica_nada_tampoco_con_ocho_pedidos_a_la_vez() {
-    // Aceptación: 022-A4
+    // Aceptación: 027-A4
     // Seguridad: la idempotencia la sostiene la base (restricción única), no solo el código: ocho pedidos a la vez dejan uno.
     let Some((app, pool)) = app().await else { return };
     let e = nueva_empresa(&app).await;
@@ -421,7 +421,7 @@ async fn repetir_el_id_externo_no_duplica_nada_tampoco_con_ocho_pedidos_a_la_vez
 
 #[tokio::test]
 async fn otro_registro_reusa_la_oportunidad_abierta_y_ocho_a_la_vez_dejan_una() {
-    // Aceptación: 022-A5
+    // Aceptación: 027-A5
     let Some((app, pool)) = app().await else { return };
     let e = nueva_empresa(&app).await;
     let s = servicio(&pool);
@@ -501,7 +501,7 @@ async fn otro_registro_reusa_la_oportunidad_abierta_y_ocho_a_la_vez_dejan_una() 
 
 #[tokio::test]
 async fn cada_empresa_ve_solo_lo_suyo_y_una_que_no_sirve_no_recibe_nada() {
-    // Aceptación: 022-A6
+    // Aceptación: 027-A6
     // Seguridad: aislamiento por empresa también directo en la base y empresas inexistentes o suspendidas.
     let Some((app, pool)) = app().await else { return };
     let (a, b) = (nueva_empresa(&app).await, nueva_empresa(&app).await);
@@ -566,7 +566,7 @@ async fn cada_empresa_ve_solo_lo_suyo_y_una_que_no_sirve_no_recibe_nada() {
 
 #[tokio::test]
 async fn un_dato_malo_dice_su_campo_y_no_deja_nada() {
-    // Aceptación: 022-A7
+    // Aceptación: 027-A7
     // Seguridad: entradas hostiles (inyección, controles, valores gigantes) se rechazan o se guardan como texto, sin llegar sin
     // parametrizar al SQL.
     let Some((app, pool)) = app().await else { return };
@@ -684,7 +684,7 @@ async fn un_dato_malo_dice_su_campo_y_no_deja_nada() {
 
 #[tokio::test]
 async fn la_auditoria_es_del_sistema_y_no_lleva_datos_personales() {
-    // Aceptación: 022-A8
+    // Aceptación: 027-A8
     // Seguridad: nada de nombre, teléfono, correo, IP, texto del consentimiento, respuestas, clave externa ni publicidad en la
     // auditoría de seguimiento ni en la de contactos.
     let Some((app, pool)) = app().await else { return };
@@ -749,7 +749,7 @@ async fn la_auditoria_es_del_sistema_y_no_lleva_datos_personales() {
 
 #[tokio::test]
 async fn la_landing_no_pisa_el_nombre_ni_el_correo_de_otro_contacto() {
-    // Aceptación: 022-A9
+    // Aceptación: 027-A9
     // Seguridad: quien llena una landing no puede cambiar el nombre de otra persona ni descubrir de quién es un correo.
     let Some((app, pool)) = app().await else { return };
     let e = nueva_empresa(&app).await;
@@ -793,7 +793,7 @@ async fn la_landing_no_pisa_el_nombre_ni_el_correo_de_otro_contacto() {
 
 #[tokio::test]
 async fn crm_app_no_puede_corregir_ni_borrar_leads_respuestas_ni_consentimientos() {
-    // Aceptación: 022-A10
+    // Aceptación: 027-A10
     // Seguridad: lo que prueba un consentimiento o un registro solo se agrega: sin UPDATE ni DELETE para la app.
     let Some((app, pool)) = app().await else { return };
     let e = nueva_empresa(&app).await;

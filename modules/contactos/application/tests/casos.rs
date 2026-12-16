@@ -1028,7 +1028,7 @@ fn aceptacion(nombre: Option<&str>, correo: Option<&str>) -> AceptacionDeLanding
 
 #[tokio::test]
 async fn la_aceptacion_de_landing_suma_el_consentimiento_el_nombre_y_el_correo() {
-    // Aceptación: 022-A1
+    // Aceptación: 027-A1
     let s = servicio();
     let id = crear(&s, A, con_telefono("+51987654321")).await;
     s.c.registrar_aceptacion_de_landing(A, id, aceptacion(Some("Ana  Pérez"), Some("ANA@correo.com")))
@@ -1057,7 +1057,7 @@ async fn la_aceptacion_de_landing_suma_el_consentimiento_el_nombre_y_el_correo()
 
 #[tokio::test]
 async fn quien_retiro_su_consentimiento_no_vuelve_a_aceptar_por_la_landing() {
-    // Aceptación: 022-A3
+    // Aceptación: 027-A3
     // Seguridad: una baja de promociones por WhatsApp no se revierte desde una landing (no hay forma de saltarla).
     let s = servicio();
     let id = crear(&s, A, con_telefono("+51987654321")).await;
@@ -1093,7 +1093,7 @@ async fn quien_retiro_su_consentimiento_no_vuelve_a_aceptar_por_la_landing() {
 
 #[tokio::test]
 async fn la_aceptacion_no_pisa_el_nombre_y_un_correo_ajeno_se_ignora_sin_error() {
-    // Aceptación: 022-A9
+    // Aceptación: 027-A9
     let s = servicio();
     let con_nombre = crear(
         &s,
@@ -1130,7 +1130,7 @@ async fn la_aceptacion_no_pisa_el_nombre_y_un_correo_ajeno_se_ignora_sin_error()
 
 #[tokio::test]
 async fn la_aceptacion_rechaza_datos_malos_contactos_ajenos_y_empresas_que_no_sirven() {
-    // Aceptación: 022-A7
+    // Aceptación: 027-A7
     // Seguridad: nada se guarda con datos hostiles ni cruzando empresas.
     let s = servicio();
     let id = crear(&s, A, con_telefono("+51987654321")).await;

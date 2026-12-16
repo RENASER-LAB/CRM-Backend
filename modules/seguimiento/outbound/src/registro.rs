@@ -1,4 +1,4 @@
-//! El registro desde una landing en PostgreSQL (spec 022): implementa [`GuardarLeadDeLanding`] sobre el mismo pool de la escritura.
+//! El registro desde una landing en PostgreSQL (spec 027): implementa [`GuardarLeadDeLanding`] sobre el mismo pool de la escritura.
 //! Todo corre en una transacción fijada a la empresa (seguridad por fila): el lead, sus respuestas, la oportunidad (nueva con su
 //! historial y su cadencia, o la abierta que ya había) y la auditoría. La idempotencia la da la restricción única
 //! `leads_origen_externo_unico`; una sola abierta por contacto y marca, el índice parcial de la 0004. Lo que solo lee de leads
