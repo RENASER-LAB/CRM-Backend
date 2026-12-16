@@ -1,6 +1,7 @@
 //! Las filas que comparten los dos lados: la del chat cargado para cambiarlo. Una fila que no cumple las reglas del dominio es
 //! un dato roto de la base: error interno, no un dato válido.
 
+use conversaciones_application::LineaVista;
 use conversaciones_application::ports::outbound::ChatCargado;
 use conversaciones_domain::{
     Conversacion, DatosConversacion, ErrorDato, EstadoConversacion, MotivoCierre, Tema,
@@ -62,5 +63,36 @@ impl FilaCarga {
             conversacion,
             responsable: self.responsable_id.map(UsuarioId::desde),
         })
+    }
+}
+
+/// Un número tal como lo devuelve `linea_sql!`: lo comparten la lectura (la lista) y la escritura (cómo quedó).
+#[derive(FromRow)]
+pub(crate) struct FilaLinea {
+    canal_id: Uuid,
+    nombre: String,
+    telefono_e164: String,
+    responsable_id: Option<Uuid>,
+    marca_id: Option<Uuid>,
+    client_id: Option<String>,
+    version: i32,
+    usos: Vec<String>,
+    esperando: i64,
+}
+
+impl From<FilaLinea> for LineaVista {
+    /// Copia los textos de la base a la vista.
+    fn from(f: FilaLinea) -> Self {
+        Self {
+            id: CanalId::desde(f.canal_id),
+            nombre: f.nombre,
+            telefono: f.telefono_e164,
+            responsable: f.responsable_id.map(UsuarioId::desde),
+            marca_id: f.marca_id,
+            client_id: f.client_id,
+            version: Version(f.version),
+            usos: f.usos,
+            esperando: f.esperando,
+        }
     }
 }

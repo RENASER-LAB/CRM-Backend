@@ -64,6 +64,7 @@ CREATE TABLE conversaciones.plantillas (
     categoria   text NOT NULL CHECK (categoria IN ('utilidad', 'marketing', 'autenticacion')),
     cuerpo      text NOT NULL CHECK (char_length(cuerpo) BETWEEN 1 AND 1024),
     estado_meta text NOT NULL DEFAULT 'pendiente' CHECK (estado_meta IN ('pendiente', 'aprobada', 'rechazada')),
+    version     integer NOT NULL DEFAULT 1 CHECK (version >= 1),
     PRIMARY KEY (empresa_id, id),
     CONSTRAINT plantillas_linea FOREIGN KEY (empresa_id, canal_id)
         REFERENCES conversaciones.lineas_whatsapp (empresa_id, canal_id),
@@ -76,6 +77,7 @@ CREATE TABLE conversaciones.respuestas_rapidas (
     empresa_id uuid NOT NULL CONSTRAINT respuestas_empresa REFERENCES empresas.empresas (id),
     titulo     text NOT NULL CHECK (char_length(titulo) BETWEEN 1 AND 80),
     texto      text NOT NULL CHECK (char_length(texto) BETWEEN 1 AND 4096),
+    version    integer NOT NULL DEFAULT 1 CHECK (version >= 1),
     PRIMARY KEY (empresa_id, id)
 );
 
@@ -304,8 +306,10 @@ $$;
 REVOKE EXECUTE ON FUNCTION conversaciones.linea_del_cliente(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION conversaciones.linea_del_cliente(text) TO crm_app;
 
--- Mínimo privilegio: crm_app no es dueño, no puede apagar la seguridad por fila ni borrar nada. Lee todo; los números,
--- las plantillas y las respuestas rápidas las administra otra pieza (pregunta 1 de la spec), así que aquí solo se leen.
+-- Mínimo privilegio: crm_app no es dueño, no puede apagar la seguridad por fila ni borrar nada. Lee todo. Los números, las
+-- plantillas y las respuestas rápidas los da de alta y los edita el Administrador (`chats:administrar`, decisión D8): la app los
+-- escribe, pero solo las columnas que se editan, y lo único que se borra es el uso de un número (`linea_usos`, una lista sin
+-- historia que se reemplaza entera).
 -- Agrega mensajes, pases, calificaciones, notas y auditoría, que nunca se corrigen; de `mensajes` solo cambian el estado de
 -- la entrega y el id de WhatsApp. Del chat solo cambia lo que cambian sus transiciones y su último mensaje.
 -- El rol crm_app tiene que existir antes de migrar: lo crean deploy/local/bd-inicio.sql y scripts/bd-prueba.sh.
@@ -317,4 +321,11 @@ GRANT INSERT ON conversaciones.conversaciones, conversaciones.mensajes, conversa
 GRANT UPDATE (estado, asesor_id, motivo_cierre, leida_hasta, ultimo_mensaje_contacto_en, ultimo_mensaje_en,
     contacto_nombre, contacto_telefono, version, cerrada_en) ON conversaciones.conversaciones TO crm_app;
 GRANT UPDATE (estado_entrega, id_externo) ON conversaciones.mensajes TO crm_app;
+GRANT INSERT ON conversaciones.canales, conversaciones.lineas_whatsapp, conversaciones.linea_usos,
+    conversaciones.plantillas, conversaciones.respuestas_rapidas TO crm_app;
+GRANT UPDATE (nombre) ON conversaciones.canales TO crm_app;
+GRANT UPDATE (responsable_id, marca_id, client_id, version) ON conversaciones.lineas_whatsapp TO crm_app;
+GRANT DELETE ON conversaciones.linea_usos TO crm_app;
+GRANT UPDATE (nombre, idioma, categoria, cuerpo, estado_meta, version) ON conversaciones.plantillas TO crm_app;
+GRANT UPDATE (titulo, texto, version) ON conversaciones.respuestas_rapidas TO crm_app;
 GRANT UPDATE (estado, intentos, arrendada_hasta, actualizado_en) ON conversaciones.salidas TO crm_app;

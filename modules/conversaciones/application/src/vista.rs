@@ -16,6 +16,11 @@ pub struct LineaVista {
     pub nombre: String,
     pub telefono: String,
     pub responsable: Option<UsuarioId>,
+    /// La marca de la empresa a la que pertenece el número; de ella sale la marca de sus chats.
+    pub marca_id: Option<Uuid>,
+    /// El `client_id` de Keycloak de la cuenta de servicio del bot de este número.
+    pub client_id: Option<String>,
+    pub version: Version,
     pub usos: Vec<String>,
     /// Cuántos chats están en `esperando` en este número.
     pub esperando: i64,
@@ -123,6 +128,7 @@ pub struct PlantillaVista {
     pub categoria: String,
     pub cuerpo: String,
     pub estado_meta: String,
+    pub version: Version,
 }
 
 /// Una persona a la que se le puede pasar un chat.
@@ -138,6 +144,7 @@ pub struct RespuestaRapidaVista {
     pub id: Uuid,
     pub titulo: String,
     pub texto: String,
+    pub version: Version,
 }
 
 /// Lo que se le dice al bot tras registrar un mensaje entrante.

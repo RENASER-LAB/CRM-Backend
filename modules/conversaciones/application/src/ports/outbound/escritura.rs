@@ -2,10 +2,11 @@
 //! algo recibe el [`Autor`] y deja su fila de auditoría en la MISMA transacción: si el cambio falla no queda fila, y si la
 //! fila falla no se guarda el cambio (017-R16).
 
-use crate::vista::EntranteRegistrado;
+use crate::vista::{EntranteRegistrado, LineaVista, PlantillaVista, RespuestaRapidaVista};
 use conversaciones_api::{ConfirmacionDeEntrega, Entrega, MensajeParaEnviar};
 use conversaciones_domain::{
-    Cambio, Conversacion, EstadoEntrega, IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion,
+    Cambio, CambiosLinea, CambiosPlantilla, CambiosRespuesta, Conversacion, EstadoEntrega, IdExterno,
+    MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, NuevaLinea, NuevaPlantilla, NuevaRespuesta,
     Plantilla, Tema, TipoMensaje,
 };
 use kernel::{
@@ -31,6 +32,9 @@ pub enum ErrorGuardar {
     /// El `id_externo` ya es de otro mensaje.
     #[error("el id externo ya es de otro mensaje")]
     IdExternoRepetido,
+    /// Ya hay otro con ese valor: el teléfono o el `client_id` de un número, o el nombre de una plantilla en su número.
+    #[error("ya existe otro con ese {0}")]
+    YaExiste(&'static str),
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }
@@ -269,4 +273,67 @@ pub trait GuardarLectura: Send + Sync {
         empresa: EmpresaId,
         conversacion: ConversacionId,
     ) -> impl Future<Output = Result<(), ErrorGuardar>> + Send;
+}
+
+/// Dar de alta y editar números de WhatsApp. Cada método deja su fila de auditoría en la MISMA transacción.
+pub trait GuardarLinea: Send + Sync {
+    /// Crea el número (canal, línea y usos) y devuelve cómo quedó. [`ErrorGuardar::YaExiste`] si el teléfono o el `client_id`
+    /// ya son de otro número.
+    fn crear_linea(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        nueva: &NuevaLinea,
+    ) -> impl Future<Output = Result<LineaVista, ErrorGuardar>> + Send;
+    /// Cambia el número solo si su versión es la que se leyó. [`ErrorGuardar::NoExiste`] si no es de la empresa y
+    /// [`ErrorGuardar::ConflictoVersion`] si cambió desde que se leyó.
+    fn editar_linea(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        linea: CanalId,
+        version: Version,
+        cambios: &CambiosLinea,
+    ) -> impl Future<Output = Result<LineaVista, ErrorGuardar>> + Send;
+}
+
+/// Dar de alta y editar plantillas de WhatsApp.
+pub trait GuardarPlantilla: Send + Sync {
+    /// Crea la plantilla en su número. [`ErrorGuardar::LineaNoExiste`] si el número no es de la empresa y
+    /// [`ErrorGuardar::YaExiste`] si ya hay una con ese nombre e idioma en el número.
+    fn crear_plantilla(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        nueva: &NuevaPlantilla,
+    ) -> impl Future<Output = Result<PlantillaVista, ErrorGuardar>> + Send;
+    /// Cambia la plantilla solo si su versión es la que se leyó.
+    fn editar_plantilla(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        plantilla: PlantillaId,
+        version: Version,
+        cambios: &CambiosPlantilla,
+    ) -> impl Future<Output = Result<PlantillaVista, ErrorGuardar>> + Send;
+}
+
+/// Dar de alta y editar respuestas rápidas.
+pub trait GuardarRespuestaRapida: Send + Sync {
+    /// Crea la respuesta rápida de la empresa.
+    fn crear_respuesta_rapida(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        nueva: &NuevaRespuesta,
+    ) -> impl Future<Output = Result<RespuestaRapidaVista, ErrorGuardar>> + Send;
+    /// Cambia la respuesta solo si su versión es la que se leyó.
+    fn editar_respuesta_rapida(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        respuesta: Uuid,
+        version: Version,
+        cambios: &CambiosRespuesta,
+    ) -> impl Future<Output = Result<RespuestaRapidaVista, ErrorGuardar>> + Send;
 }

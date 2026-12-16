@@ -4,7 +4,7 @@
 //! consulta de la auditoría. No escribe nada (lo vigila `architecture-tests`); lo que cambia datos está en `escritura.rs`.
 
 use crate::auditoria::SQL_LEER;
-use crate::filas::corrupto;
+use crate::filas::{FilaLinea, corrupto};
 use conversaciones_application::ports::outbound::{
     FiltroLectura, LeerBandeja, LeerChat, LeerLineas, LeerPlantillas, LeerRespuestasRapidas,
 };
@@ -30,15 +30,8 @@ const NOTAS_EN_EL_DETALLE: i64 = 50;
 /// Cuántas respuestas rápidas o plantillas trae su lista.
 const TOPE_DE_LISTAS: i64 = 200;
 
-/// Los números de la empresa, cada uno con sus usos y cuántos chats esperan en él.
-const SQL_LINEAS: &str = "SELECT l.canal_id, c.nombre, l.telefono_e164, l.responsable_id,
-        ARRAY(SELECT u.uso FROM conversaciones.linea_usos u
-              WHERE u.empresa_id = l.empresa_id AND u.canal_id = l.canal_id ORDER BY u.uso) AS usos,
-        (SELECT count(*) FROM conversaciones.conversaciones v
-         WHERE v.empresa_id = l.empresa_id AND v.canal_id = l.canal_id AND v.estado = 'esperando') AS esperando
-    FROM conversaciones.lineas_whatsapp l
-    JOIN conversaciones.canales c ON c.empresa_id = l.empresa_id AND c.id = l.canal_id
-    WHERE l.empresa_id = $1 ORDER BY c.nombre, l.canal_id";
+/// Los números de la empresa, cada uno con sus usos y cuántos chats esperan en él, por nombre.
+const SQL_LINEAS: &str = linea_sql!("ORDER BY c.nombre, l.canal_id");
 
 /// La bandeja: filtra por número, estado y búsqueda (los dígitos solo miran el teléfono; el texto, el nombre sin mayúsculas ni
 /// tildes, con `strpos`: nada de comodines), pone el puesto de cada estado, pagina por cursor y, solo para la página, cuenta lo
@@ -104,16 +97,6 @@ impl LecturaChatsPg {
     pub fn nuevo(pool: PgPool) -> Self {
         Self { pool }
     }
-}
-
-#[derive(FromRow)]
-struct FilaLinea {
-    canal_id: Uuid,
-    nombre: String,
-    telefono_e164: String,
-    responsable_id: Option<Uuid>,
-    usos: Vec<String>,
-    esperando: i64,
 }
 
 #[derive(FromRow)]
@@ -236,17 +219,7 @@ impl LeerLineas for LecturaChatsPg {
             .await
             .map_err(error_almacen)?;
         tx.commit().await.map_err(error_almacen)?;
-        Ok(filas
-            .into_iter()
-            .map(|f| LineaVista {
-                id: CanalId::desde(f.canal_id),
-                nombre: f.nombre,
-                telefono: f.telefono_e164,
-                responsable: f.responsable_id.map(UsuarioId::desde),
-                usos: f.usos,
-                esperando: f.esperando,
-            })
-            .collect())
+        Ok(filas.into_iter().map(LineaVista::from).collect())
     }
 }
 
@@ -403,8 +376,8 @@ impl LeerRespuestasRapidas for LecturaChatsPg {
         empresa: EmpresaId,
     ) -> Result<Vec<RespuestaRapidaVista>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let filas: Vec<(Uuid, String, String)> = sqlx::query_as(
-            "SELECT id, titulo, texto FROM conversaciones.respuestas_rapidas WHERE empresa_id = $1
+        let filas: Vec<(Uuid, String, String, i32)> = sqlx::query_as(
+            "SELECT id, titulo, texto, version FROM conversaciones.respuestas_rapidas WHERE empresa_id = $1
              ORDER BY titulo, id LIMIT $2",
         )
         .bind(empresa.valor())
@@ -415,7 +388,12 @@ impl LeerRespuestasRapidas for LecturaChatsPg {
         tx.commit().await.map_err(error_almacen)?;
         Ok(filas
             .into_iter()
-            .map(|(id, titulo, texto)| RespuestaRapidaVista { id, titulo, texto })
+            .map(|(id, titulo, texto, version)| RespuestaRapidaVista {
+                id,
+                titulo,
+                texto,
+                version: Version(version),
+            })
             .collect())
     }
 }
@@ -428,8 +406,8 @@ impl LeerPlantillas for LecturaChatsPg {
         linea: Option<CanalId>,
     ) -> Result<Vec<PlantillaVista>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let filas: Vec<(Uuid, Uuid, String, String, String, String, String)> = sqlx::query_as(
-            "SELECT id, canal_id, nombre, idioma, categoria, cuerpo, estado_meta FROM conversaciones.plantillas
+        let filas: Vec<(Uuid, Uuid, String, String, String, String, String, i32)> = sqlx::query_as(
+            "SELECT id, canal_id, nombre, idioma, categoria, cuerpo, estado_meta, version FROM conversaciones.plantillas
              WHERE empresa_id = $1 AND ($2::uuid IS NULL OR canal_id = $2)
              ORDER BY nombre, idioma, id LIMIT $3",
         )
@@ -443,7 +421,7 @@ impl LeerPlantillas for LecturaChatsPg {
         Ok(filas
             .into_iter()
             .map(
-                |(id, canal, nombre, idioma, categoria, cuerpo, estado_meta)| PlantillaVista {
+                |(id, canal, nombre, idioma, categoria, cuerpo, estado_meta, version)| PlantillaVista {
                     id: PlantillaId::desde(id),
                     linea_id: CanalId::desde(canal),
                     nombre,
@@ -451,6 +429,7 @@ impl LeerPlantillas for LecturaChatsPg {
                     categoria,
                     cuerpo,
                     estado_meta,
+                    version: Version(version),
                 },
             )
             .collect())

@@ -89,6 +89,101 @@ texto_validado!(
     1000
 );
 
+texto_validado!(
+    /// El nombre con que el equipo reconoce un número de WhatsApp.
+    NombreDeLinea,
+    "nombre",
+    1,
+    120
+);
+texto_validado!(
+    /// Para qué sirve un número: eventos, cursos, contratación…
+    UsoDeLinea,
+    "usos",
+    1,
+    120
+);
+texto_validado!(
+    /// El título de una respuesta rápida.
+    TituloDeRespuesta,
+    "titulo",
+    1,
+    80
+);
+texto_validado!(
+    /// El texto de una respuesta rápida.
+    TextoDeRespuesta,
+    "texto",
+    1,
+    4096
+);
+texto_validado!(
+    /// El nombre de una plantilla de WhatsApp.
+    NombreDePlantilla,
+    "nombre",
+    1,
+    120
+);
+texto_validado!(
+    /// El cuerpo de una plantilla de WhatsApp (1024 caracteres es el tope de Meta).
+    CuerpoDePlantilla,
+    "cuerpo",
+    1,
+    1024
+);
+
+/// El idioma de una plantilla: de 2 a 12 letras, con `_` o `-` (`es`, `es_PE`, `en-US`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdiomaDePlantilla(String);
+
+impl IdiomaDePlantilla {
+    /// Valida la forma del código de idioma.
+    pub fn nuevo(texto: &str) -> Result<Self, ErrorDato> {
+        let t = texto.trim();
+        let valido = (2..=12).contains(&t.len())
+            && t.bytes()
+                .all(|b| b.is_ascii_alphabetic() || b == b'_' || b == b'-')
+            && t.bytes().next().is_some_and(|b| b.is_ascii_alphabetic());
+        if valido {
+            Ok(Self(t.to_owned()))
+        } else {
+            Err(ErrorDato::nuevo(
+                "idioma",
+                "escribe el código del idioma, por ejemplo es o es_PE",
+            ))
+        }
+    }
+
+    /// El código ya validado.
+    pub fn como_texto(&self) -> &str {
+        &self.0
+    }
+}
+
+/// El `client_id` del cliente de Keycloak de la cuenta de servicio de un número: de 1 a 100 caracteres ASCII visibles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClienteDeBot(String);
+
+impl ClienteDeBot {
+    pub const MAX: usize = 100;
+
+    /// Valida que sea de 1 a 100 caracteres visibles, sin espacios: así no entra nada raro a un índice ni a una traza.
+    pub fn nuevo(texto: &str) -> Result<Self, ErrorDato> {
+        if texto.is_empty() || texto.len() > Self::MAX || !texto.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(ErrorDato::nuevo(
+                "client_id",
+                "debe tener de 1 a 100 caracteres visibles, sin espacios ni acentos",
+            ));
+        }
+        Ok(Self(texto.to_owned()))
+    }
+
+    /// El `client_id` ya validado.
+    pub fn como_texto(&self) -> &str {
+        &self.0
+    }
+}
+
 /// El id que da WhatsApp a un mensaje: identifica un mensaje de la empresa y evita duplicados (de 1 a 200 caracteres
 /// visibles, sin espacios).
 #[derive(Debug, Clone, PartialEq, Eq)]

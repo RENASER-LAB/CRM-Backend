@@ -30,6 +30,9 @@ pub enum ErrorChats {
     LineaNoExiste,
     #[error("el id externo ya es de otro mensaje")]
     IdExternoRepetido,
+    /// Ya hay otro con ese valor (el teléfono o el `client_id` de un número, el nombre de una plantilla en su número).
+    #[error("ya existe otro con ese {0}")]
+    YaExiste(&'static str),
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }
@@ -49,6 +52,7 @@ impl From<ErrorGuardar> for ErrorChats {
             ErrorGuardar::NoExiste => Self::NoExiste,
             ErrorGuardar::LineaNoExiste => Self::LineaNoExiste,
             ErrorGuardar::IdExternoRepetido => Self::IdExternoRepetido,
+            ErrorGuardar::YaExiste(campo) => Self::YaExiste(campo),
             ErrorGuardar::Almacen(a) => Self::Almacen(a),
         }
     }

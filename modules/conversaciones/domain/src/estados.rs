@@ -156,6 +156,24 @@ lista_cerrada! {
 }
 
 lista_cerrada! {
+    /// La categoría de una plantilla de WhatsApp.
+    CategoriaDePlantilla, "categoria", {
+        Utilidad => "utilidad",
+        Marketing => "marketing",
+        Autenticacion => "autenticacion",
+    }
+}
+
+lista_cerrada! {
+    /// Lo que Meta dijo de una plantilla.
+    EstadoMeta, "estado_meta", {
+        Pendiente => "pendiente",
+        Aprobada => "aprobada",
+        Rechazada => "rechazada",
+    }
+}
+
+lista_cerrada! {
     /// Cómo va un mensaje del equipo según quien lo envía.
     EstadoEntrega, "estado", {
         Enviado => "enviado",
