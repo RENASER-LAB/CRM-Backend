@@ -1,0 +1,715 @@
+/*
+  Tema de login «crm»: el diseño de /ingresar del CRM (../crm-prototipo, src/app/globals.css) sobre el tema keycloak.v2.
+  Solo CSS: sin JavaScript y sin ningún recurso de red externa (spec 009).
+  Los valores salen de globals.css: oscuro por defecto y claro con prefers-color-scheme.
+*/
+
+:root {
+  /* Oscuro (por defecto). */
+  --crm-superficie: #161717;
+  --crm-texto: #ffffff;
+  --crm-texto-suave: #949494;
+  --crm-borde: #3f3f3f;
+  /* Borde del botón de contorno: el texto al 10 %, como la variante «contorno» del botón del CRM. */
+  --crm-linea: rgb(255 255 255 / 0.1);
+  --crm-aviso: #c49d50;
+  --crm-campo: rgb(255 255 255 / 0.13);
+  --crm-campo-texto: #545454;
+  --crm-primario: #fad85d;
+  --crm-tinta: #131215;
+  /* Anillo de foco: amarillo en oscuro; en claro, tinta (el amarillo sobre blanco no llega a 3:1, WCAG 1.4.11). */
+  --crm-foco: var(--crm-primario);
+  --crm-peligro: #fe7070;
+  --crm-exito: #21bb85;
+  --crm-malla-base: #050507;
+  --crm-malla-cian: #00b4ff;
+  --crm-malla-hielo: #7ff3ff;
+  --crm-malla-oro: #fad85d;
+  --crm-radio-campo: 0.75rem;
+  --crm-radio-boton: 0.5rem;
+  /* Poppins (texto) no se carga de ninguna red: si no está instalada, cae a la fuente del sistema. */
+  --crm-fuente: "Poppins", system-ui, sans-serif;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --crm-foco: var(--crm-tinta);
+    --crm-superficie: #ffffff;
+    --crm-texto: #131215;
+    --crm-texto-suave: #5f6368;
+    --crm-borde: #e1e3e8;
+    --crm-linea: rgb(19 18 21 / 0.1);
+    /* En claro el ocre del CRM no llega al contraste sobre blanco: un ocre más oscuro para el ícono de aviso. */
+    --crm-aviso: #8a6a1f;
+    --crm-campo: rgb(19 18 21 / 0.06);
+    --crm-campo-texto: #9aa0a6;
+    --crm-malla-base: #f4f6fb;
+    /* En claro el rojo del CRM no llega al contraste sobre blanco: un rojo más oscuro para el texto de error. */
+    --crm-peligro: #c93232;
+    color-scheme: light;
+  }
+}
+
+/* Pantalla: en celular, solo la columna del formulario; desde 992 px, formulario a la izquierda y degradado a la derecha. */
+body#keycloak-bg {
+  min-height: 100vh;
+  margin: 0;
+  background: var(--crm-superficie);
+  color: var(--crm-texto);
+  font-family: var(--crm-fuente);
+}
+
+@media (min-width: 992px) {
+  body#keycloak-bg {
+    /* Versión simple del fondo animado: base, cian, hielo y oro fijos. */
+    background:
+      radial-gradient(45% 38% at 76% 20%, var(--crm-malla-oro) 0%, transparent 62%),
+      radial-gradient(48% 40% at 58% 50%, var(--crm-malla-hielo) 0%, transparent 64%),
+      radial-gradient(55% 42% at 92% 86%, var(--crm-malla-cian) 0%, transparent 62%),
+      radial-gradient(35% 30% at 58% 90%, var(--crm-malla-oro) 0%, transparent 62%),
+      radial-gradient(40% 30% at 10% 60%, var(--crm-malla-cian) 0%, transparent 62%),
+      var(--crm-malla-base);
+    background-attachment: fixed;
+  }
+}
+
+.pf-v5-c-login {
+  display: block;
+  min-height: 100vh;
+  padding: 0;
+  background: transparent;
+}
+
+/* Columna del formulario: logo arriba y el formulario centrado en el resto. */
+.pf-v5-c-login .pf-v5-c-login__container {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  min-height: 100vh;
+  margin: 0;
+  padding: 1.5rem;
+  background: var(--crm-superficie);
+}
+
+@media (min-width: 992px) {
+  .pf-v5-c-login .pf-v5-c-login__container {
+    width: 50%;
+    padding: 1.5rem 2.5rem;
+  }
+}
+
+/* Poppins con respaldo del sistema en todo el login (PF trae su propia fuente de títulos y de texto). */
+.pf-v5-c-login,
+.pf-v5-c-login .pf-v5-c-title,
+.pf-v5-c-login .pf-v5-c-button,
+.pf-v5-c-login input {
+  font-family: var(--crm-fuente);
+}
+
+.pf-v5-c-login__header {
+  padding: 0;
+}
+
+/* Marca: logo redondo y «Renaser» (nombre visible del realm). */
+#kc-header-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: auto;
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.5;
+  text-align: left;
+  text-transform: none;
+  color: var(--crm-texto) !important;
+}
+
+#kc-header-wrapper::before {
+  content: "";
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: url("../img/logo-renaser.png") center / cover no-repeat;
+}
+
+/* Tarjeta sin marco: el formulario va directo sobre la superficie. En celular queda arriba, justo bajo el
+   encabezado; desde pantallas grandes (992 px, donde aparece el degradado) se centra en la columna. */
+.pf-v5-c-login__main {
+  align-self: center;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 24rem;
+  margin: 0;
+  padding: 1rem 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--crm-texto);
+}
+
+@media (min-width: 992px) {
+  .pf-v5-c-login__main {
+    margin: auto 0;
+  }
+}
+
+.pf-v5-c-login__main-header {
+  display: block;
+  padding: 0 0 1.25rem;
+  border: 0;
+  text-align: center;
+}
+
+.pf-v5-c-login__main-body,
+.pf-v5-c-login__main-footer {
+  padding: 0;
+}
+
+#kc-page-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--crm-texto);
+}
+
+/* Etiquetas. */
+.pf-v5-c-form__label,
+.pf-v5-c-form__label-text {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--crm-texto-suave);
+}
+
+.pf-v5-c-form {
+  gap: 0.75rem;
+}
+
+/* Campos: fondo translúcido, sin borde, radio de 0.75 rem y alto de 2.75 rem. */
+.pf-v5-c-form-control {
+  --pf-v5-c-form-control--BackgroundColor: transparent;
+  border: 0;
+  border-radius: var(--crm-radio-campo);
+  background: var(--crm-campo);
+  color: var(--crm-texto);
+}
+
+.pf-v5-c-form-control::before,
+.pf-v5-c-form-control::after {
+  display: none;
+}
+
+.pf-v5-c-form-control input {
+  box-sizing: border-box;
+  border: 0;
+  outline: 0;
+  height: 2.75rem;
+  padding: 0 1rem;
+  font-family: inherit;
+  font-size: 1rem;
+  color: var(--crm-texto);
+  background: transparent;
+}
+
+.pf-v5-c-form-control input::placeholder {
+  color: var(--crm-campo-texto);
+}
+
+.pf-v5-c-form-control:focus-within {
+  outline: 2px solid var(--crm-foco);
+  outline-offset: 2px;
+}
+
+.pf-v5-c-form-control.pf-m-error {
+  outline: 1px solid var(--crm-peligro);
+}
+
+/* Contraseña: el botón de mostrar va dentro del campo, a la derecha. */
+.pf-v5-c-input-group {
+  position: relative;
+  display: block;
+}
+
+.pf-v5-c-input-group__item:not(.pf-m-fill) {
+  position: absolute;
+  inset: 0 0.25rem 0 auto;
+  display: flex;
+  align-items: center;
+}
+
+.pf-v5-c-input-group__item.pf-m-fill input {
+  padding-right: 3rem;
+}
+
+.pf-v5-c-button.pf-m-control {
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--crm-texto-suave);
+}
+
+.pf-v5-c-button.pf-m-control::before,
+.pf-v5-c-button.pf-m-control::after {
+  display: none;
+}
+
+.pf-v5-c-button.pf-m-control:hover {
+  color: var(--crm-texto);
+}
+
+/* «¿Olvidaste tu contraseña?» en la fila de la etiqueta, a la derecha, como en /ingresar. */
+.pf-v5-c-form__group:has(> .pf-v5-c-input-group) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "etiqueta ayuda"
+    "campo campo"
+    "error error";
+  align-items: center;
+}
+
+.pf-v5-c-form__group:has(> .pf-v5-c-input-group) > .pf-v5-c-form__group-label {
+  grid-area: etiqueta;
+}
+
+.pf-v5-c-form__group:has(> .pf-v5-c-input-group) > .pf-v5-c-input-group {
+  grid-area: campo;
+}
+
+.pf-v5-c-form__group:has(> .pf-v5-c-input-group) > .pf-v5-c-form__helper-text {
+  grid-area: ayuda;
+}
+
+.pf-v5-c-form__group:has(> .pf-v5-c-input-group) > [id^="input-error-container"] {
+  grid-area: error;
+}
+
+.pf-v5-c-helper-text {
+  justify-content: flex-end;
+}
+
+.pf-v5-c-form__helper-text a,
+.pf-v5-c-helper-text__item-text a {
+  font-size: 0.75rem;
+  color: var(--crm-texto-suave);
+  text-decoration: none;
+}
+
+.pf-v5-c-form__helper-text a:hover {
+  color: var(--crm-texto);
+}
+
+/* Botón principal: amarillo del CRM, texto oscuro, 3 rem de alto. */
+.pf-v5-c-button.pf-m-primary {
+  --pf-v5-c-button--m-primary--BackgroundColor: var(--crm-primario);
+  --pf-v5-c-button--m-primary--Color: var(--crm-tinta);
+  min-height: 3rem;
+  border-radius: var(--crm-radio-boton);
+  background: var(--crm-primario);
+  color: var(--crm-tinta);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.pf-v5-c-button.pf-m-primary:hover,
+.pf-v5-c-button.pf-m-primary:focus {
+  background: var(--crm-primario);
+  filter: brightness(0.95);
+}
+
+.pf-v5-c-button:focus-visible,
+.pf-v5-c-form__helper-text a:focus-visible {
+  outline: 2px solid var(--crm-foco);
+  outline-offset: 2px;
+}
+
+/* Avisos (credenciales inválidas, etc.). */
+.pf-v5-c-alert {
+  border: 1px solid var(--crm-borde);
+  border-radius: var(--crm-radio-campo);
+  background: transparent;
+  color: var(--crm-texto);
+}
+
+.pf-v5-c-alert.pf-m-danger {
+  border-color: var(--crm-peligro);
+}
+
+.pf-v5-c-alert.pf-m-success {
+  border-color: var(--crm-exito);
+}
+
+.pf-v5-c-form-control__icon.pf-m-status {
+  color: var(--crm-peligro);
+}
+
+.pf-v5-c-helper-text__item.pf-m-error,
+.pf-v5-c-helper-text__item-text.pf-m-error {
+  color: var(--crm-peligro);
+}
+
+/* Pie y enlaces secundarios en el tono suave del diseño. */
+.pf-v5-c-login__main-footer a,
+#kc-info a {
+  color: var(--crm-texto-suave);
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Opciones de ingreso (spec 011): subtítulo, «Continuar con Google», segundo factor (OTP y códigos de respaldo).
+   --------------------------------------------------------------------------------------------------------------- */
+
+/* PF define .pf-screen-reader en su v3, no en la v5 que usa Keycloak: el texto «Warning alert:» de la página de
+   códigos de respaldo se veía. Se oculta a la vista y sigue para el lector de pantalla. */
+.pf-screen-reader {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Subtítulo bajo el título (solo en la página de ingreso). */
+.crm-subtitulo {
+  margin: 0 0 1.25rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--crm-texto-suave);
+}
+
+/* Enlaces del contenido (¿No consigues escanear?, Imprimir...): del color del texto y subrayados; el azul de PF no se lee en oscuro. */
+.pf-v5-c-login a:not(.pf-v5-c-button),
+.pf-v5-c-login .pf-v5-c-button.pf-m-link {
+  color: var(--crm-texto);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.pf-v5-c-login .pf-v5-c-button.pf-m-link {
+  --pf-v5-c-button--m-link--Color: var(--crm-texto);
+  --pf-v5-c-button--m-link--hover--Color: var(--crm-texto);
+}
+
+/* «¿Olvidaste tu contraseña?» y el pie conservan su estilo suave (más arriba): sin subrayado ni el color del texto. */
+.pf-v5-c-login .pf-v5-c-form__helper-text a,
+.pf-v5-c-login .pf-v5-c-helper-text__item-text a,
+.pf-v5-c-login .pf-v5-c-login__main-footer a,
+.pf-v5-c-login #kc-info a {
+  color: var(--crm-texto-suave);
+  text-decoration: none;
+}
+
+.pf-v5-c-login .pf-v5-c-form__helper-text a:hover {
+  color: var(--crm-texto);
+}
+
+/* Botones de contorno («Pruebe de otra manera» y «Continuar con Google»): borde del texto al 10 %, 3 rem de alto. */
+.pf-v5-c-button.pf-m-secondary,
+.pf-v5-c-button.pf-m-tertiary {
+  --pf-v5-c-button--m-secondary--Color: var(--crm-texto);
+  --pf-v5-c-button--m-tertiary--Color: var(--crm-texto);
+  min-height: 3rem;
+  border: 1px solid var(--crm-linea);
+  border-radius: var(--crm-radio-boton);
+  background: transparent;
+  color: var(--crm-texto);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.pf-v5-c-button.pf-m-secondary::before,
+.pf-v5-c-button.pf-m-secondary::after,
+.pf-v5-c-button.pf-m-tertiary::before,
+.pf-v5-c-button.pf-m-tertiary::after {
+  display: none;
+}
+
+.pf-v5-c-button.pf-m-secondary:hover,
+.pf-v5-c-button.pf-m-tertiary:hover {
+  background: var(--crm-campo);
+}
+
+/* «Continuar con Google»: el ícono a la izquierda y el texto centrado. */
+#kc-social-providers {
+  margin-top: 0.25rem;
+}
+
+#kc-social-providers ul {
+  padding: 0;
+  list-style: none;
+}
+
+#kc-social-providers .pf-v5-c-button img {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* Divisor «o» entre el formulario y Google. */
+.kc-login-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.25rem 0 1rem;
+  font-size: 0.75rem;
+  color: var(--crm-texto-suave);
+}
+
+.kc-login-divider::before,
+.kc-login-divider::after {
+  content: "";
+  flex: 1;
+  border-bottom: 1px solid var(--crm-linea);
+}
+
+.kc-login-divider span {
+  color: var(--crm-texto-suave);
+}
+
+/* Avisos: el texto del color del CRM (el de PF, ocre o verde oscuro, no se lee en oscuro) y el color solo en el borde y el ícono. */
+.pf-v5-c-alert {
+  --pf-v5-c-alert__title--Color: var(--crm-texto);
+  --pf-v5-c-alert__title--m-success--Color: var(--crm-texto);
+  --pf-v5-c-alert__title--m-warning--Color: var(--crm-texto);
+  --pf-v5-c-alert__title--m-danger--Color: var(--crm-texto);
+  --pf-v5-c-alert__title--m-info--Color: var(--crm-texto);
+  margin-bottom: 1rem;
+}
+
+.pf-v5-c-alert__title {
+  font-weight: 500;
+  color: var(--crm-texto);
+}
+
+.pf-v5-c-alert.pf-m-warning {
+  border-color: var(--crm-aviso);
+}
+
+.pf-v5-c-alert.pf-m-warning .pf-v5-c-alert__icon {
+  color: var(--crm-aviso);
+}
+
+.pf-v5-c-alert.pf-m-success .pf-v5-c-alert__icon {
+  color: var(--crm-exito);
+}
+
+.pf-v5-c-alert.pf-m-danger .pf-v5-c-alert__icon {
+  color: var(--crm-peligro);
+}
+
+.pf-v5-c-alert__description {
+  color: var(--crm-texto-suave);
+}
+
+/* Casillas («Cerrar sesión en otros dispositivos», «He guardado estos códigos...»): etiqueta legible y casilla con el color del CRM. */
+.pf-v5-c-check__label,
+#kc-form-options label,
+label[for="kcRecoveryCodesConfirmationCheck"] {
+  font-size: 0.875rem;
+  color: var(--crm-texto);
+}
+
+.pf-v5-c-check__input,
+#kcRecoveryCodesConfirmationCheck {
+  accent-color: var(--crm-primario);
+}
+
+/* Un poco de aire entre las casillas y el botón que sigue. */
+#kc-form-options,
+#kc-recovery-codes-settings-form .pf-v5-c-check,
+#kc-totp-settings-form .pf-v5-c-check {
+  margin-bottom: 0.5rem;
+}
+
+#kc-recovery-codes-settings-form {
+  margin-top: 0.75rem;
+}
+
+/* Pasos de «Configura tu aplicación» (instalar, escanear, escribir el código). */
+#kc-totp-settings,
+#kc-totp-supported-apps {
+  color: var(--crm-texto);
+}
+
+#kc-totp-settings li {
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+#kc-totp-settings ul {
+  padding-left: 1rem;
+  list-style: none;
+  color: var(--crm-texto-suave);
+}
+
+/* El código QR va sobre blanco: los lectores de código no leen un QR claro sobre oscuro. */
+#kc-totp-secret-qr-code {
+  display: block;
+  margin: 0.75rem auto;
+  padding: 0.5rem;
+  border-radius: var(--crm-radio-campo);
+  background: #ffffff;
+}
+
+#kc-totp-secret-key {
+  display: block;
+  padding: 0.75rem 1rem;
+  border-radius: var(--crm-radio-campo);
+  background: var(--crm-campo);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.875rem;
+  letter-spacing: 0.08em;
+  overflow-wrap: anywhere;
+}
+
+/* Códigos de respaldo: una cuadrícula de dos columnas sobre la superficie de los campos. */
+.pf-v5-c-panel {
+  --pf-v5-c-panel--BackgroundColor: transparent;
+  border-radius: var(--crm-radio-campo);
+  background: var(--crm-campo);
+  color: var(--crm-texto);
+  box-shadow: none;
+}
+
+.pf-v5-c-panel::before {
+  display: none;
+}
+
+#kc-recovery-codes-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem 1rem;
+  margin: 0;
+  padding: 1rem;
+  counter-reset: codigo;
+  list-style: none;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.875rem;
+  letter-spacing: 0.04em;
+  color: var(--crm-texto);
+}
+
+/* El número de cada código se conserva (al ingresar, Keycloak pide «el código #3»), en un ancho fijo. */
+#kc-recovery-codes-list li {
+  display: flex;
+  gap: 0.5rem;
+  counter-increment: codigo;
+}
+
+#kc-recovery-codes-list li::before {
+  content: counter(codigo) ".";
+  flex: none;
+  min-width: 1.5rem;
+  text-align: right;
+  color: var(--crm-texto-suave);
+}
+
+.kc-recovery-codes-warning {
+  margin-bottom: 1rem;
+}
+
+/* Elegir otra manera de ingresar: tarjetas de contorno sobre la superficie, no blancas. */
+.select-auth-container {
+  --pf-v5-c-data-list--BorderColor: transparent;
+  --pf-v5-c-data-list--BorderTopColor: transparent;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  list-style: none;
+}
+
+.pf-v5-c-data-list__item {
+  border: 1px solid var(--crm-linea);
+  border-radius: var(--crm-radio-campo);
+  background: transparent;
+  color: var(--crm-texto);
+  overflow: hidden;
+}
+
+.pf-v5-c-data-list__item.pf-m-clickable:hover,
+.pf-v5-c-data-list__item.pf-m-clickable:focus-within {
+  background: var(--crm-campo);
+}
+
+.pf-v5-c-data-list__item-row {
+  background: transparent;
+  color: var(--crm-texto);
+}
+
+.select-auth-box-headline {
+  font-family: var(--crm-fuente);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--crm-texto);
+}
+
+.select-auth-box-desc,
+.select-auth-box-parent .pf-v5-u-color-200 {
+  font-size: 0.75rem;
+  color: var(--crm-texto-suave);
+}
+
+.select-auth-box-parent i,
+.select-auth-box-parent .fa-angle-right {
+  color: var(--crm-texto-suave);
+}
+
+/* El título de cada opción queda junto a su ícono y solo la descripción baja a otra línea. */
+.pf-v5-c-data-list__item-content > .pf-v5-c-data-list__cell:not(.pf-m-icon):not(.select-auth-box-desc) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* El aviso «Reiniciar el inicio de sesión» del botón junto al correo salía 160 % a la derecha y daba una barra de
+   desplazamiento horizontal en celular: ahora cae debajo del botón, alineado a su borde derecho. */
+.kc-login-tooltip .kc-tooltip-text {
+  top: 110%;
+  right: 0;
+  left: auto;
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.kc-login-tooltip .kc-tooltip-text::after {
+  display: none;
+}
+
+/* Lista de métodos: separada del campo del correo. */
+.select-auth-container {
+  margin-top: 1rem;
+}
+
+/* Códigos de respaldo en una columna en celular: en dos, el código se parte en dos renglones. */
+@media (max-width: 479px) {
+  #kc-recovery-codes-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* «Pruebe de otra manera» es un enlace con forma de botón: su texto queda centrado en los 3 rem. */
+a.pf-v5-c-button.pf-m-secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

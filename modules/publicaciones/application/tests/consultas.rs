@@ -2,7 +2,10 @@
 //! filtro por estado, la página con cursor y la publicación que no existe. Aceptación de los requisitos 9 y 14 de la spec 012.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use kernel::{Actor, EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, UsuarioId};
+mod doble;
+
+use doble::{actor, actor_con, permisos_con, permisos_sin};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, Permiso};
 use publicaciones_application::ports::inbound::{
     ConsultasPublicaciones, ErrorConsultas, FiltroPublicaciones,
 };
@@ -19,19 +22,6 @@ use uuid::Uuid;
 const EMPRESA: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xE1));
 const OTRA: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xE2));
 const MARCA: MarcaId = MarcaId::desde(Uuid::from_u128(0xA1));
-
-fn actor(rol: &str, empresa: EmpresaId) -> Actor {
-    Actor {
-        usuario: Some(UsuarioId::desde(Uuid::from_u128(0xC1))),
-        admin_plataforma: false,
-        membresias: vec![Membresia {
-            empresa,
-            rol: rol.into(),
-            permisos: Vec::new(),
-            activa: true,
-        }],
-    }
-}
 
 fn resumen(n: u128, estado: Estado) -> ResumenPublicacion {
     ResumenPublicacion {
@@ -312,4 +302,54 @@ async fn la_pagina_trae_el_cursor_de_su_ultima_fila_y_con_el_se_sigue() {
         .unwrap();
     assert_eq!(tercera.datos.len(), 1);
     assert!(tercera.siguiente.is_none(), "la última página no trae cursor");
+}
+
+// Aceptación: 021-R2
+// Seguridad: sin `publicaciones:ver` no se lista ni se ve, aunque el rol pueda pedir.
+#[tokio::test]
+async fn sin_el_permiso_de_ver_no_se_lista_ni_se_ve() {
+    let s = servicio(LecturaMem {
+        filas: vec![resumen(2, Estado::PorAprobar)],
+        vista: Some(vista(2)),
+        ..LecturaMem::default()
+    });
+    let sin = actor_con(
+        "Marketing",
+        EMPRESA,
+        permisos_sin("Marketing", Permiso::PublicacionesVer),
+    );
+    assert_eq!(
+        s.listar(&sin, EMPRESA, filtro(None, 10)).await.unwrap_err(),
+        ErrorConsultas::SinPermiso
+    );
+    assert_eq!(
+        s.ver(&sin, EMPRESA, PublicacionId::desde(Uuid::from_u128(2)))
+            .await
+            .unwrap_err(),
+        ErrorConsultas::SinPermiso
+    );
+}
+
+// Regla 021: el Administrador le da `publicaciones:ver` a Atención al cliente y ya ve y lista.
+#[tokio::test]
+async fn si_el_administrador_le_da_el_permiso_de_ver_a_atencion_al_cliente_ya_ve() {
+    let s = servicio(LecturaMem {
+        filas: vec![resumen(2, Estado::PorAprobar)],
+        vista: Some(vista(2)),
+        ..LecturaMem::default()
+    });
+    let a = actor_con(
+        "Atención al cliente",
+        EMPRESA,
+        permisos_con("Atención al cliente", Permiso::PublicacionesVer),
+    );
+    assert_eq!(
+        s.listar(&a, EMPRESA, filtro(None, 10)).await.unwrap().datos.len(),
+        1
+    );
+    assert!(
+        s.ver(&a, EMPRESA, PublicacionId::desde(Uuid::from_u128(2)))
+            .await
+            .is_ok()
+    );
 }

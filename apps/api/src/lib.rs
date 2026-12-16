@@ -14,7 +14,9 @@ pub use agente::{
 use auditoria::{ServicioAuditoria, Unidas};
 use avisos::ComandosUsuariosConAviso;
 use axum::Router;
+use axum::http::header;
 use axum::middleware::from_fn_with_state;
+use axum::routing::get;
 use contactos_application::{ServicioComandosContactos, ServicioConsultasContactos};
 use contactos_outbound::{EmpresasPorApi as EmpresasParaContactos, EscrituraContactosPg, LecturaContactosPg};
 use conversaciones_application::{
@@ -93,6 +95,19 @@ type ComandosDelBot = ServicioComandosBot<
 >;
 type Identidad =
     ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<ConsultasDeUsuarios>>;
+
+/// El contrato OpenAPI de la API, escrito a mano en `docs/api/openapi.json` y embebido al compilar: lo que sirve
+/// `GET /openapi.json` es siempre el archivo del repositorio.
+const CONTRATO: &str = include_str!("../../../docs/api/openapi.json");
+
+/// `GET /openapi.json`: responde [`CONTRATO`] como JSON, sin token (no es secreto). Lo monta [`aplicacion`] fuera de
+/// `/v1` y de la sesión; Swagger UI y ZAP lo leen de aquí o del archivo.
+fn rutas_contrato() -> Router {
+    Router::new().route(
+        "/openapi.json",
+        get(|| async { ([(header::CONTENT_TYPE, "application/json")], CONTRATO) }),
+    )
+}
 
 /// Corre las migraciones de cada módulo en orden de dependencia: usuarios y notificaciones apuntan a `empresas.empresas`
 /// e identidad a `usuarios.usuarios`. Solo migra: los roles base de las empresas que no los tengan los completa
@@ -222,9 +237,9 @@ const ESPERA_MAXIMA_DE_CORREO: Duration = Duration::from_secs(3600);
 /// `AsegurarRolesBase` ([`ComandosEmpresasConRolesBase`]) y agregar a una persona encola su aviso por correo con
 /// `EncolarAviso` ([`ComandosUsuariosConAviso`]); el trabajador que manda esos correos es [`trabajador_de_correo`].
 /// La auditoría de una empresa junta la de los tres módulos (empresas, usuarios y contactos) por su API
-/// ([`auditoria::Unidas`]). Las rutas de empresas, sus marcas y usuarios exigen sesión con [`exigir_sesion`]; `salud` y
-/// `listo`, no. Todo va envuelto en las capas de resiliencia de [`http::con_capas`]. Falla
-/// si la configuración de Keycloak no sirve.
+/// ([`auditoria::Unidas`]). Las rutas de empresas, sus marcas y usuarios exigen sesión con [`exigir_sesion`]; `salud`,
+/// `listo` y `openapi.json` ([`rutas_contrato`]), no. Todo va envuelto en las capas de resiliencia de
+/// [`http::con_capas`]. Falla si la configuración de Keycloak no sirve.
 pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> Result<Router, ErrorConfig> {
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
         pool.clone(),
@@ -332,6 +347,7 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
             administracion_chats,
         ))
         .merge(auditoria::rutas(consultas_auditoria))
+        .merge(identidad_inbound::rutas())
         .merge(publicaciones_inbound::rutas(
             pedir_publicaciones,
             consultas_publicaciones,
@@ -344,7 +360,10 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
     // La API del bot externo no usa la sesión de una persona: exige su cuenta de servicio (rol `bot`, spec 017, D5).
     let del_bot = conversaciones_inbound::rutas_bot(bot)
         .route_layer(from_fn_with_state(identidad, exigir_bot::<Identidad>));
-    let rutas = protegidas.merge(del_bot).merge(http::rutas_salud(pool));
+    let rutas = protegidas
+        .merge(del_bot)
+        .merge(http::rutas_salud(pool))
+        .merge(rutas_contrato());
     Ok(http::con_capas(rutas, tiempo_pedido))
 }
 

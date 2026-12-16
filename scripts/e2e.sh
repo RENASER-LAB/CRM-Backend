@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# E2E: levanta PostgreSQL 18, Keycloak y Mailpit de prueba, arranca el servicio de verdad y le hace pedidos HTTP reales con
+# E2E: levanta PostgreSQL 18, dos Keycloak de prueba (uno sin variables de Google y otro con variables de mentira) con
+# su Mailpit, y otro Mailpit para el correo del CRM; arranca el servicio de verdad y le hace pedidos HTTP reales con
 # curl y tokens reales de Keycloak, como lo haría el frontend. Comprueba por la API de Mailpit que el correo del caso real
 # (avisar a la persona que agregan a una empresa) llegó. Prueba también los contactos (spec 015) y su auditoría, y el
 # agente de publicaciones (spec 012, T10) contra el servicio real con el puente de imágenes, `render` y el backend de texto
-# de ChatGPT en falso (modules/ia/outbound/examples/servicios_falsos.rs): sin red externa ni cuota. Al final revisa el
-# registro del servicio: un ERROR o un pánico hace fallar, y el token del puente no puede estar en él.
+# de ChatGPT en falso (modules/ia/outbound/examples/servicios_falsos.rs): sin red externa ni cuota. Después lo escanea con
+# OWASP ZAP (scripts/seguridad.sh) y al final revisa el registro del servicio, ataques incluidos: un ERROR o un pánico
+# hace fallar, y el token del puente no puede estar en él.
 # Nunca apunta a producción. Sale con 0 solo si todo pasa. Deja el registro en target/e2e/servicio.log.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -12,6 +14,7 @@ command -v jq >/dev/null || { echo "falta jq" >&2; exit 1; }
 
 BD="crm-bd-e2e-$$"
 KC="crm-kc-e2e-$$"
+KCG="crm-kcg-e2e-$$"   # el mismo realm, con «Continuar con Google» activo (variables de mentira)
 MP="crm-mp-e2e-$$"
 REGISTRO=target/e2e/servicio.log
 mkdir -p target/e2e
@@ -23,13 +26,17 @@ limpiar() {
   [[ -n $PID_FALSOS ]] && { kill "$PID_FALSOS" 2>/dev/null; wait "$PID_FALSOS" 2>/dev/null; } || true
   scripts/bd-prueba.sh borrar "$BD"
   scripts/keycloak-prueba.sh borrar "$KC"
+  scripts/keycloak-prueba.sh borrar "$KCG"
   scripts/mailpit-prueba.sh borrar "$MP"
 }
 trap limpiar EXIT
 
 { read -r URL_BD; read -r URL_MIGRACIONES; } < <(scripts/bd-prueba.sh levantar "$BD")
 { read -r SMTP_PUERTO; read -r MAILPIT; } < <(scripts/mailpit-prueba.sh levantar "$MP")
-REALM=$(scripts/keycloak-prueba.sh levantar "$KC")
+SALIDA_KC=$(scripts/keycloak-prueba.sh levantar "$KC")
+REALM=${SALIDA_KC%%$'\n'*}; BUZON=${SALIDA_KC##*$'\n'}
+SALIDA_KCG=$(scripts/keycloak-prueba.sh levantar "$KCG" CRM_GOOGLE_ACTIVADO=true CRM_GOOGLE_CLIENT_ID=id-de-mentira.apps.googleusercontent.com CRM_GOOGLE_CLIENT_SECRET=secreto-de-mentira)
+REALM_GOOGLE=${SALIDA_KCG%%$'\n'*}
 OIDC=$REALM/protocol/openid-connect
 PUERTO=$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 cargo build -q --locked -p crm-api
@@ -74,17 +81,30 @@ else
 fi
 env DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES CRM_DIRECCION=127.0.0.1:$PUERTO RUST_LOG=info \
   KEYCLOAK_EMISOR=$REALM KEYCLOAK_INTROSPECCION=$OIDC/token/introspect \
-  KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend "${CORREO[@]}" "${AGENTE[@]}" \
+  KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend CRM_ORIGENES_CORS=http://localhost:3000 "${CORREO[@]}" "${AGENTE[@]}" \
   ./target/debug/crm-api >"$REGISTRO" 2>&1 &
 PID=$!
 API=http://127.0.0.1:$PUERTO
 for _ in $(seq 1 60); do curl -sf "$API/listo" -o /dev/null && break; sleep 0.5; done
 
 FALLAS=0
-# sesion USUARIO VARIABLE → pide un token real a Keycloak (cliente de pruebas «crm-pruebas») y lo deja en VARIABLE;
-# el refresh queda en VARIABLE_REFRESCO, para cerrar la sesión.
+# Segundo factor de las cuentas de prueba del realm (RFC 4226, apéndice D). Keycloak no deja usar dos veces el mismo código
+# de la ventana de 30 s: scripts/e2e-ingreso.py usa la ventana siguiente (+1) con la cuenta «juan».
+# codigo_otp [DESFASE] → código TOTP de las cuentas de prueba (lo calcula scripts/codigo-otp.sh)
+codigo_otp() { scripts/codigo-otp.sh "${1:-0}"; }
+# sesion USUARIO VARIABLE → pide un token real a Keycloak (cliente de pruebas «crm-pruebas», con la clave y el código
+# OTP de la cuenta, que es obligatorio) y lo deja en VARIABLE; el refresh queda en VARIABLE_REFRESCO, para cerrar la sesión.
+# Keycloak no acepta dos veces el mismo código OTP de una cuenta: si scripts/e2e-ingreso.py ya usó la ventana de 30 s que
+# toca ahora (usa la siguiente, +1, con «plataforma»), el pedido falla y no da token. Entonces se espera a la ventana que
+# sigue y se repite, hasta 3 veces; así el E2E no depende de cuánto tardó cada sección (falló en el CI del PR #20).
 sesion() {
-  local r; r=$(curl -s -d grant_type=password -d client_id=crm-pruebas -d "username=$1" -d password=solo-pruebas "$OIDC/token")
+  local r intento
+  for intento in 1 2 3; do
+    r=$(curl -s -d grant_type=password -d client_id=crm-pruebas -d "username=$1" -d password=solo-pruebas -d "totp=$(codigo_otp)" "$OIDC/token")
+    [[ $(jq -r '.access_token // empty' <<<"$r") != "" ]] && break
+    echo "  (sesión de $1 rechazada: $(jq -r '.error_description // .error // "sin respuesta"' <<<"$r"); se espera la ventana OTP que sigue)" >&2
+    sleep $((31 - $(date +%s) % 30))
+  done
   printf -v "$2" '%s' "$(jq -r .access_token <<<"$r")"
   printf -v "${2}_REFRESCO" '%s' "$(jq -r .refresh_token <<<"$r")"
 }
@@ -201,6 +221,7 @@ pedir POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"sinverificar@renaser.pe\"
 sesion rosa ROSA; sesion juan JUAN; sesion sinverificar SINV
 # Aceptación: 003-H4-E1 — Rosa entra con su cuenta de Keycloak y la enlazan por su correo verificado.
 pedir_como "$ROSA" GET "/v1/empresas/$LOG"; esperar "Rosa entra y ve su empresa" 200 .id "$LOG"
+pedir_como "$ROSA" GET /v1/yo; esperar "yo: Rosa es Administrador de su empresa" 200 '.membresias[] | select(.empresa_id=="'"$LOG"'") | .rol' Administrador
 # Aceptación: 003-H3-E1 — el Administrador agrega personas.
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"luis@renaser.pe\",\"nombre\":\"Luis Paredes\",\"rol_id\":\"$GER\"}"
 esperar "el Administrador agrega personas" 201
@@ -415,9 +436,78 @@ TOTAL=$(curl -s "$MAILPIT/api/v1/messages" | jq -r .messages_count)
 REPETIDOS=$(curl -s "$MAILPIT/api/v1/messages" | jq -r '[.messages[].To[0].Address] | group_by(.) | map(select(length > 1)) | length')
 [[ $REPETIDOS -eq 0 ]] && echo "  ✔ ninguna persona recibió el aviso dos veces" || { echo "  ✘ hay personas con el aviso repetido"; FALLAS=$((FALLAS+1)); }
 
+echo "Frontend (CORS)"
+cors() { # cors ORIGEN → cabecera Access-Control-Allow-Origin del preflight (vacía si no hay permiso)
+  curl -s -o /dev/null -D - -X OPTIONS "$API/v1/empresas" -H "origin: $1" -H 'access-control-request-method: GET' \
+    -H 'access-control-request-headers: authorization' | tr -d '\r' | sed -n 's/^access-control-allow-origin: //Ip'
+}
+[[ $(cors http://localhost:3000) == "http://localhost:3000" ]] && echo "  ✔ el frontend recibe permiso del navegador" || { echo "  ✘ el frontend no recibe permiso"; FALLAS=$((FALLAS+1)); }
+[[ -z $(cors http://malicioso.example) ]] && echo "  ✔ un origen ajeno no recibe permiso" || { echo "  ✘ un origen ajeno recibió permiso"; FALLAS=$((FALLAS+1)); }
+
+echo "Tema de login (spec 009)"
+# Aceptación: 009-R6 — el E2E comprueba que la página de login del realm responde 200 y enlaza el CSS del tema.
+# Aceptación: 009-R2, 009-R3 — la página de login del cliente crm-frontend (PKCE) enlaza el CSS y trae los textos del diseño.
+# La página de login del cliente crm-frontend, pedida con PKCE como lo hace el frontend, debe traer el tema «crm».
+RETO=$(printf %s "$(head -c 48 /dev/urandom | base64 | tr -d '=+/' | head -c 43)" | openssl dgst -sha256 -binary | base64 | tr '+/' '-_' | tr -d '=')
+curl -s -o target/e2e/login.html -w '%{http_code}' "$OIDC/auth?client_id=crm-frontend&response_type=code&scope=openid&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fauth%2Fcallback&code_challenge=$RETO&code_challenge_method=S256&state=e2e&nonce=e2e" >target/e2e/login.estado
+TEXTOS_OK=1; for texto in 'Ingresa a tu cuenta' 'Correo' 'Contraseña' 'Ingresar' '¿Olvidaste tu contraseña?'; do grep -qF "$texto" target/e2e/login.html || TEXTOS_OK=0; done
+[[ $(cat target/e2e/login.estado) == 200 ]] && grep -q 'login/crm/css/crm.css' target/e2e/login.html && [[ $TEXTOS_OK == 1 ]] \
+  && echo "  ✔ la página de login responde 200 y enlaza el CSS del tema" || { echo "  ✘ la página de login no trae el tema (estado $(cat target/e2e/login.estado))"; FALLAS=$((FALLAS+1)); }
+# Aceptación: 009-R1, 009-R5 — el realm usa el tema `crm` y el Keycloak de prueba lo monta: sirve su CSS desde /resources/…/login/crm.
+CSS=$(sed -n 's/.*href="\([^"]*login\/crm\/css\/crm.css\)".*/\1/p' target/e2e/login.html | head -1)
+[[ -n $CSS && $(curl -s -o /dev/null -w '%{http_code} %{content_type}' "${REALM%/realms/crm}$CSS") == "200 text/css"* ]] \
+  && echo "  ✔ Keycloak sirve el CSS del tema" || { echo "  ✘ Keycloak no sirve el CSS del tema"; FALLAS=$((FALLAS+1)); }
+LOGO=${CSS%css/crm.css}img/logo-renaser.png
+[[ -n $CSS && $(curl -s -o /dev/null -w '%{http_code} %{content_type}' "${REALM%/realms/crm}$LOGO") == "200 image/png"* ]] \
+  && echo "  ✔ Keycloak sirve el logo del tema" || { echo "  ✘ Keycloak no sirve el logo del tema"; FALLAS=$((FALLAS+1)); }
+# Aceptación: 009-R4 — ningún origen externo en el tema (los colores y prefers-color-scheme solo se vieron en capturas).
+# Seguridad: el tema no carga nada de fuera (privacidad y funcionar sin internet).
+! grep -rqE 'https?://|@import|<script' deploy/local/keycloak/themes/crm \
+  && echo "  ✔ el tema no pide recursos externos" || { echo "  ✘ el tema pide recursos externos"; FALLAS=$((FALLAS+1)); }
+
+echo "Opciones de ingreso (spec 011)"
+# Aceptación: 011-R1, 011-R1b, 011-R2, 011-R3, 011-R4, 011-R5, 011-R6 — scripts/e2e-ingreso.py recorre Keycloak real como un
+# navegador (sin registro, Google, primer ingreso externo sin enlazar solo, OTP obligatorio, recuperar contraseña, password
+# grant con OTP y fuerza bruta, tuteo) y lo de arriba revisa el JSON del realm.
+# Aceptación: 011-R7 — keycloak-prueba.sh levanta Keycloak con su Mailpit y el E2E lee el correo por su API (el compose
+# no se levanta aquí).
+# Estáticas: nada secreto en el JSON del realm y los valores por defecto son los seguros.
+REALM_JSON=deploy/local/keycloak/crm-realm.json
+[[ $(jq -r '.registrationAllowed' $REALM_JSON) == false ]] && echo "  ✔ el realm no permite registrarse" || { echo "  ✘ el realm permite registrarse"; FALLAS=$((FALLAS+1)); }
+# SMTP: por defecto STARTTLS obligatorio (Keycloak 26.8.2 pone mail.smtp.starttls.required) y la clave sale del entorno.
+[[ $(jq -r '.smtpServer.starttls' $REALM_JSON) == '${CRM_SMTP_STARTTLS:true}' && $(jq -r '.smtpServer.ssl' $REALM_JSON) == '${CRM_SMTP_SSL:false}' && $(jq -r '.smtpServer.password' $REALM_JSON) == '${CRM_SMTP_CLAVE:}' ]] \
+  && echo "  ✔ el SMTP del realm exige TLS por defecto (STARTTLS) y su clave sale del entorno" || { echo "  ✘ el SMTP del realm no exige TLS por defecto o trae su clave escrita"; FALLAS=$((FALLAS+1)); }
+[[ $(jq -r '.identityProviders[0].enabled' $REALM_JSON) == '${CRM_GOOGLE_ACTIVADO:false}' && $(jq -r '.identityProviders[0].config.clientSecret' $REALM_JSON) == '${CRM_GOOGLE_CLIENT_SECRET:sin-configurar}' ]] \
+  && echo "  ✔ Google viene apagado y su secreto sale del entorno" || { echo "  ✘ Google no viene apagado o trae su secreto escrito"; FALLAS=$((FALLAS+1)); }
+[[ $(jq -r '.bruteForceProtected' $REALM_JSON) == true && $(jq -r '.directGrantFlow' $REALM_JSON) == 'direct grant crm' ]] \
+  && echo "  ✔ el realm trae la fuerza bruta activa y el password grant propio (siempre con OTP)" || { echo "  ✘ el realm no trae la fuerza bruta activa o el password grant propio"; FALLAS=$((FALLAS+1)); }
+# Reales: contra Keycloak 26.8.2 y Mailpit, recorriendo las páginas como un navegador.
+RESULTADO=0; python3 -I scripts/e2e-ingreso.py "$REALM" "$BUZON" "$REALM_GOOGLE" || RESULTADO=$?
+FALLAS=$((FALLAS+RESULTADO))
+
 # El agente de publicaciones, con los servicios falsos y el servicio real (scripts/e2e/agente.sh).
 source scripts/e2e/agente.sh
 probar_agente
+
+# ZAP agrega personas a su propia empresa, con direcciones de ataque: el trabajador manda sus avisos y rechaza las que no
+# son direcciones (un ERROR «correo fallido»). Se anota hasta dónde llegaba el registro para contar los correos del E2E sin
+# los de ZAP.
+LINEAS_ANTES_DE_ZAP=$(wc -l <"$REGISTRO")
+echo "Seguridad (ZAP)"
+# ZAP ataca de verdad (crea, cambia y suspende), así que tiene su propia empresa, su persona y su rol, y los demás
+# datos del E2E no se tocan. Va con un token nuevo: el de arriba tiene pocos minutos de vida.
+pedir POST /v1/empresas "{\"nombre\":\"Objetivo de ZAP\",\"slug\":\"e2e-zap-$RANDOM$RANDOM\"}"; esperar "empresa para ZAP" 201
+ZAP_EMPRESA=$(jq -r .id <<<"$CUERPO")
+pedir GET "/v1/empresas/$ZAP_EMPRESA/roles"; ZAP_ROL=$(jq -r '.[] | select(.nombre=="Marketing") | .id' <<<"$CUERPO")
+pedir POST "/v1/empresas/$ZAP_EMPRESA/usuarios" "{\"correo\":\"zap@renaser.pe\",\"nombre\":\"Persona de ZAP\",\"rol_id\":\"$ZAP_ROL\"}"
+esperar "persona para ZAP" 201
+ZAP_USUARIO=$(jq -r .usuario_id <<<"$CUERPO")
+sesion plataforma ADMIN
+if scripts/seguridad.sh "$API" "$ADMIN" "$ZAP_EMPRESA" "$ZAP_USUARIO" "$ZAP_ROL"; then
+  echo "  ✔ ZAP: nada de riesgo medio ni alto (reporte en target/seguridad/)"
+else
+  echo "  ✘ ZAP halló algo de riesgo medio o alto, o no pudo correr (ver arriba y target/seguridad/)"; FALLAS=$((FALLAS+1))
+fi
 
 echo "Apagado ordenado y registro"
 # Aceptación: 001-R17 — el servicio se apaga ordenadamente.
@@ -430,14 +520,16 @@ if [[ $NEGADOS -ge 4 ]] && ! grep -E "eyJ|solo-desarrollo" "$REGISTRO" >/dev/nul
 else
   echo "  ✘ faltan negaciones en el registro ($NEGADOS) o hay un token o secreto"; FALLAS=$((FALLAS+1))
 fi
-ENVIADOS=$(grep -c "correo enviado" "$REGISTRO" || true)
+ENVIADOS=$(head -n "$LINEAS_ANTES_DE_ZAP" "$REGISTRO" | grep -c "correo enviado" || true)
 if [[ $ENVIADOS -eq $CORREOS_ESPERADOS ]] && ! grep -E "@renaser\.pe" "$REGISTRO" >/dev/null; then
   echo "  ✔ el registro dice que se enviaron los $ENVIADOS correos y no lleva ninguna dirección"
 else
   echo "  ✘ el registro debía decir $CORREOS_ESPERADOS correos enviados sin direcciones (dice $ENVIADOS)"; FALLAS=$((FALLAS+1))
 fi
-if grep -E "ERROR|panicked" "$REGISTRO" >/dev/null; then
-  echo "  ✘ el registro tiene errores:"; grep -E "ERROR|panicked" "$REGISTRO" | head -5; FALLAS=$((FALLAS+1))
+# Ningún ERROR ni pánico, salvo los «correo fallido: no se intenta más» de las direcciones de ataque que ZAP agregó.
+ERRORES=$({ head -n "$LINEAS_ANTES_DE_ZAP" "$REGISTRO"; tail -n +"$((LINEAS_ANTES_DE_ZAP + 1))" "$REGISTRO" | grep -v "ERROR correo fallido: no se intenta más" || true; } | grep -E "ERROR|panicked" || true)
+if [[ -n $ERRORES ]]; then
+  echo "  ✘ el registro tiene errores:"; head -5 <<<"$ERRORES"; FALLAS=$((FALLAS+1))
 else
   echo "  ✔ el registro no tiene ERROR ni pánicos"
 fi
