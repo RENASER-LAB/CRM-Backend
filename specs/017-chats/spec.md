@@ -112,8 +112,8 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
 1. **[017-A1]** Dado un número con responsable, cuando otra persona con `chats:atender` toma un chat suyo, entonces 403
    `sin_permiso` y el chat sigue en `esperando`; cuando lo toma el responsable, 200, estado `equipo` y asesor él.
 2. **[017-A2]** Dado un número sin responsable, cuando cualquiera con `chats:atender` toma un chat `esperando` o `bot`, entonces
-   pasa a `equipo` con su asesor; con dos personas a la vez, una recibe 200 y la otra 409 `conflicto_version`, y el chat
-   queda con una sola asesora.
+   pasa a `equipo` con su asesor; con dos personas a la vez, una recibe 200 y la otra 409 (`chat_ocupado` o `conflicto_version`), y el
+   chat queda con una sola asesora.
 3. **[017-A3]** Dado un chat `equipo` de Ana, cuando Ana responde con texto dentro de la ventana, entonces 201, el mensaje es del
    equipo `desde = crm` y hay una fila `pendiente` en la cola de salida; cuando responde otra persona, 403.
 4. **[017-A4]** Dado un chat cuyo último mensaje del contacto fue hace más de 24 h (o el contacto nunca escribió), cuando Ana
@@ -217,3 +217,20 @@ de otro modelo y verificador independiente.
    ¿Una cuenta por empresa?
 10. **Reintento de mensajes `fallido`.** Un mensaje que el bot confirma como `fallido` no se reintenta solo. ¿Quieres un botón
     «reenviar»?
+11. **Adjuntos.** `mensaje_archivos` (fotos, audios y documentos) no está en esta pieza: un mensaje de imagen, audio, video o
+    documento se registra con su tipo y su pie, pero sin el archivo. ¿Qué módulo guarda los archivos?
+12. **Nombre de la persona.** `buscar_o_crear_por_telefono` crea el contacto sin nombre y el bot no puede mandarlo: el chat
+    muestra el teléfono hasta que alguien nombre al contacto en el módulo de contactos.
+
+## Decisiones del agente por confirmar con el dueño
+- **D-a.** `POST …/cola-salida/arrendar` es un `POST` (arrendar cambia la cola) con `?limite=`; la confirmación es
+  `POST …/cola-salida/{mensaje}/confirmacion`.
+- **D-b.** El bot registra siempre lo que ya ocurrió (un mensaje suyo o del contacto), en cualquier estado del chat: rechazarlo
+  perdería un hecho. Solo `pedir el pase` exige estar en `bot`.
+- **D-c.** `tomar` no escribe un pase (el pase es cuando el chat cambia de manos por decisión: bot → cola, persona → persona,
+  persona → bot); el motivo del pase del bot queda visible aunque después alguien lo tome.
+- **D-d.** Un mensaje del contacto que llega con la hora en el futuro (más de 5 minutos) se rechaza: de esa hora sale la ventana
+  de 24 h.
+- **D-e.** Las migraciones de chats van después de las de contactos; `canales`, `lineas_whatsapp`, `linea_usos`, `plantillas` y
+  `respuestas_rapidas` quedan aquí solo con las columnas que chats usa y de solo lectura para la app.
+- **D-f.** Un mensaje del equipo que el bot no confirma tras 5 arriendos queda `fallido` y sale de la cola.
