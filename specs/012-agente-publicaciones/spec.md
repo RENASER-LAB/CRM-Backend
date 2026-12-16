@@ -98,4 +98,13 @@ Decisión presentada en el artifact «Agente de publicaciones» (https://claude.
 22. **Biblioteca, como n8n:** la búsqueda usa cualquiera de las palabras (OR) ordenada por relevancia; una fuente usada
     deja de servir solo para esa marca; como máximo 2 fragmentos por fuente en cada búsqueda.
 23. **Licencia CDLA-Permissive-2.0** aprobada solo para `webpki-root-certs` (llega por Rig), como excepción en `deny.toml`.
-24. Crates aprobados para el plan: `rig-agent` y `rig-reqwest` 0.47.2 (reqwest 0.13 junto a la 0.12.28). Ver `plan.md`.
+24. **Biblioteca desde cero (dueño, 2026-12-16):** no se importa nada de n8n; la biblioteca empieza vacía y se llenará
+    desde el CRM (subir documentos, spec aparte). Se quita el script de importación. Esto reemplaza la parte de
+    «importar» de la decisión P5 del plan.
+25. **Carrusel sin fuentes:** si la biblioteca no trae fuentes, el agente redacta solo con tema y brief, sin cita literal,
+    y lo entrega por aprobar con el aviso «sin fuente de la biblioteca».
+26. **Modelos de Renaser:** texto y juez con `gpt-6.2-sol` (el modelo por defecto de Rig 0.47.2); imágenes con
+    `gpt-image-2` por el puente. Se cargan como datos en `ia_rutas` (se cambian sin tocar código).
+27. **Prueba con la cuenta real de ChatGPT:** autorizada para después de aprobar el PR, en local, un carrusel, sin publicar.
+28. **Mejoras de `render`** (URL en vez de base64, salud y listo): spec aparte, después.
+29. Crates aprobados para el plan: `rig-agent` y `rig-reqwest` 0.47.2 (reqwest 0.13 junto a la 0.12.28). Ver `plan.md`.
