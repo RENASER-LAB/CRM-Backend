@@ -213,11 +213,28 @@ pedir_como "$ROSA" POST "$CONT/$CON/consentimiento" '{"finalidad":"promociones",
 pedir_como "$ROSA" POST "$CONT/$CON/consentimiento" '{"finalidad":"promociones","canal":"whatsapp","otorgado":false,"fuente":"whatsapp"}'; esperar "registrar que retira" 201 .otorgado false
 pedir_como "$ROSA" POST "$CONT/$CON/consentimiento" '{"finalidad":"ofertas","canal":"whatsapp","otorgado":true,"fuente":"x"}'; esperar "una finalidad fuera de la lista es 422" 422 .error.campo finalidad
 pedir_como "$JUAN" GET "$CONT/$CON"; esperar "el vigente es el último (la baja), no los dos" 200 '[.consentimientos[] | "\(.canal) \(.otorgado)"] | join(",")' "whatsapp false"
+pedir_como "$ROSA" POST "$CONT" '{"telefono":"+51911111111","tipo_documento":"dni","numero_documento":"12345678"}'; esperar "un DNI de 8 dígitos se acepta" 201 .numero_documento 12345678
+pedir_como "$ROSA" POST "$CONT" '{"telefono":"+51922222222","tipo_documento":"dni","numero_documento":"1234567"}'; esperar "un DNI de 7 dígitos es 422 con su campo" 422 .error.campo numero_documento
+pedir_como "$ROSA" POST "$CONT" '{"telefono":"+51933333333","tipo_documento":"ruc","numero_documento":"20123456789"}'; esperar "un RUC de 11 dígitos se acepta" 201 .tipo_documento ruc
+pedir_como "$ROSA" POST "$CONT" '{"telefono":"+51944444444","tipo_documento":"ce","numero_documento":"a12345678"}'; esperar "un carné de 9 caracteres se acepta, en mayúsculas" 201 .numero_documento A12345678
+pedir_como "$ROSA" POST "$CONT" '{"telefono":"+51955555555","tipo_documento":"pasaporte","numero_documento":"AB123"}'; esperar "un pasaporte de 5 es 422" 422 .error.campo numero_documento
+pedir_como "$ROSA" POST "$CONT" '{"telefono":"+51966666666","tipo_documento":"dni","numero_documento":"12345678"}'; esperar "el mismo documento en la empresa es 409" 409 .error.codigo ya_existe
+pedir_como "$ROSA" GET "$CONT/$CON"; VER=$(jq -r .version <<<"$CUERPO"); TEL1=$(jq -r '.identidades[] | select(.tipo=="telefono") | .id' <<<"$CUERPO")
+pedir_como "$ROSA" POST "$CONT/$CON/identidades" "{\"version\":$VER,\"tipo\":\"telefono\",\"valor\":\"+51 977 777 777\"}"
+esperar "agregar un segundo teléfono: 201, no es principal y sube la versión" 201 '"\(.version) \([.identidades[] | select(.valor=="+51977777777") | .es_principal][0])"' "$((VER+1)) false"
+pedir_como "$ROSA" POST "$CONT/$CON/identidades" "{\"version\":$((VER+1)),\"tipo\":\"telefono\",\"valor\":\"+51911111111\"}"; esperar "un teléfono que ya es de otro contacto es 409" 409 .error.codigo ya_existe
+pedir_como "$JUAN" POST "$CONT/$CON/identidades" "{\"version\":$((VER+1)),\"tipo\":\"telefono\",\"valor\":\"+51988888888\"}"; esperar "Gerencia no agrega identidades (403)" 403 .error.codigo sin_permiso
+pedir_como "$ROSA" DELETE "$CONT/$CON/identidades/$TEL1?version=$VER"; esperar "una versión vieja al quitar es conflicto" 409 .error.codigo conflicto_version
+pedir_como "$ROSA" DELETE "$CONT/$CON/identidades/$TEL1?version=$((VER+1))"
+esperar "quitar la principal: el otro teléfono pasa a ser el principal" 200 '[.identidades[] | select(.tipo=="telefono") | "\(.valor) \(.es_principal)"] | join(",")' "+51977777777 true"
+pedir_como "$ROSA" GET "$CONT/$CON"; CORREO_ID=$(jq -r '.identidades[] | select(.tipo=="email") | .id' <<<"$CUERPO"); TEL2=$(jq -r '.identidades[] | select(.tipo=="telefono") | .id' <<<"$CUERPO"); VER=$(jq -r .version <<<"$CUERPO")
+pedir_como "$ROSA" DELETE "$CONT/$CON/identidades/$CORREO_ID?version=$VER"; esperar "se quita el correo" 200 '.identidades | length' 1
+pedir_como "$ROSA" DELETE "$CONT/$CON/identidades/$TEL2?version=$((VER+1))"; esperar "la última identidad no se quita (422)" 422 .error.codigo ultima_identidad
 pedir_como "" GET "$CONT"; esperar "sin token es 401" 401 .error.codigo no_autenticado
 pedir_como "$ROSA" GET "/v1/empresas/$AJENA/contactos"; esperar "los contactos de una empresa ajena son 404" 404
 pedir_como "$ROSA" GET "$CONT/$(cat /proc/sys/kernel/random/uuid)"; esperar "un contacto que no existe es 404" 404
 pedir_como "$ROSA" GET "/v1/empresas/$LOG/auditoria?limite=100"
-esperar "la auditoría junta lo de contactos (crear, editar y 2 consentimientos)" 200 '[.datos[] | select(.entidad=="contacto")] | length' 4
+esperar "la auditoría junta lo de contactos (4 altas, 1 edición, 2 consentimientos, 1 identidad agregada y 2 quitadas)" 200 '[.datos[] | select(.entidad=="contacto")] | length' 10
 CAMBIOS=$(jq -r '[.datos[] | select(.entidad=="contacto") | .cambios | tostring] | join(" ")' <<<"$CUERPO")
 [[ $CAMBIOS != *987654321* && $CAMBIOS != *Luc* && $CAMBIOS != *ejemplo* ]] && echo "  ✔ la auditoría de contactos no lleva el teléfono ni el nombre" || { echo "  ✘ la auditoría de contactos lleva datos personales"; FALLAS=$((FALLAS+1)); }
 pedir_como "$SINV" GET "/v1/empresas/$LOG"; esperar "sin correo verificado no se enlaza (404)" 404
