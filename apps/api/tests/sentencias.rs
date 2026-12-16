@@ -491,6 +491,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn cada_ruta_manda_como_maximo_sus_viajes_a_la_base() {
+    // Aceptación: 015-A19
     let keycloak = comun::keycloak().await;
     let Some((app, _)) = app_con(keycloak).await else {
         return;

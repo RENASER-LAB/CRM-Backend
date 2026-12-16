@@ -62,6 +62,7 @@ async fn quitar_todos(pool: &PgPool, empresa: &str, rol_id: &str) {
 #[tokio::test]
 async fn el_catalogo_de_la_base_es_igual_al_enum_de_kernel() {
     // Aceptación: 013-R1
+    // Aceptación: 015-A14
     let Some((_, pool)) = app().await else { return };
     let en_base: Vec<(String, String)> =
         sqlx::query_as("SELECT codigo, descripcion FROM usuarios.permisos ORDER BY codigo")
@@ -315,6 +316,7 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
 #[tokio::test]
 async fn una_empresa_nueva_nace_con_sus_5_roles_y_sus_permisos_iniciales() {
     // Aceptación: 013-R2
+    // Aceptación: 015-A14
     let Some((app, pool)) = app().await else { return };
     let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
     assert_eq!(permisos_por_rol(&pool, &a).await, iniciales());
