@@ -13,11 +13,16 @@ pub(crate) fn a_http(e: ErrorUsuarios) -> ErrorHttp {
             "La empresa está suspendida: reactívala para hacer cambios.",
         ),
         ErrorUsuarios::NoExiste => ErrorHttp::no_existe("Esa persona no está en la empresa."),
+        ErrorUsuarios::RolNoEncontrado => ErrorHttp::no_existe("Ese rol no existe en la empresa."),
+        ErrorUsuarios::RolProtegido => ErrorHttp::regla_no_cumplida(
+            "rol_protegido",
+            "Los permisos del Administrador no se pueden cambiar: la empresa siempre necesita quien la maneje.",
+        ),
         ErrorUsuarios::YaEsMiembro => ErrorHttp::conflicto("ya_existe", "Esa persona ya está en la empresa."),
         ErrorUsuarios::RolNoExiste => ErrorHttp::dato_invalido("rol_id", "Ese rol no existe en la empresa."),
         ErrorUsuarios::ConflictoVersion => ErrorHttp::conflicto(
             "conflicto_version",
-            "La persona cambió desde que la leíste. Vuelve a leerla y repite el cambio.",
+            "Lo que quieres cambiar ya cambió desde que lo leíste. Vuelve a leerlo y repite el cambio.",
         ),
         ErrorUsuarios::SinPermiso => ErrorHttp::sin_permiso(),
         ErrorUsuarios::Almacen(a) => a.into(),

@@ -58,6 +58,17 @@ impl ErrorHttp {
         }
     }
 
+    /// 422: el pedido se entiende, pero una regla del negocio lo impide. `codigo` dice cuál (`rol_protegido`…); a
+    /// diferencia de [`ErrorHttp::dato_invalido`], no es un dato mal escrito.
+    pub fn regla_no_cumplida(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self {
+            estado: StatusCode::UNPROCESSABLE_ENTITY,
+            codigo,
+            mensaje: mensaje.into(),
+            campo: None,
+        }
+    }
+
     /// 400: el pedido no se puede leer (JSON roto, parámetro con formato malo).
     pub fn pedido_mal_formado(mensaje: impl Into<String>) -> Self {
         Self {

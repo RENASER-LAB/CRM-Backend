@@ -67,11 +67,17 @@ pub async fn keycloak() -> plataforma::config::Keycloak {
     }
 }
 
-/// Configuración que apunta a un puerto donde no hay nadie: Keycloak caído.
+/// Configuración de un Keycloak caído: el puerto queda tomado por esta prueba y cada conexión se cierra apenas llega,
+/// sin responder. No se suelta el puerto (antes se hacía `drop`): otra prueba en paralelo podía recibirlo para su
+/// [`keycloak`] y la «caída» respondía 200 (issue #30).
 pub async fn keycloak_caido() -> plataforma::config::Keycloak {
     let escucha = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let dir = escucha.local_addr().unwrap();
-    drop(escucha);
+    tokio::spawn(async move {
+        while let Ok((conexion, _)) = escucha.accept().await {
+            drop(conexion);
+        }
+    });
     plataforma::config::Keycloak {
         emisor: EMISOR.into(),
         url_introspeccion: format!("http://{dir}/introspect"),
@@ -98,6 +104,12 @@ pub async fn pool_migrado() -> Option<sqlx::PgPool> {
     crm_api::migrar(&dueno).await.unwrap();
     dueno.close().await;
     Some(plataforma::bd::conectar(&url, 5).await.unwrap())
+}
+
+/// La aplicación conectada a la base de prueba, ya migrada, con un Keycloak de mentira que responde.
+pub async fn app() -> Option<(Router, sqlx::PgPool)> {
+    let keycloak = keycloak().await;
+    app_con(keycloak).await
 }
 
 /// La aplicación con la configuración de Keycloak dada, conectada a la base de prueba y ya migrada; `None` si no hay base

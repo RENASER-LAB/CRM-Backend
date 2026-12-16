@@ -6,6 +6,12 @@ pub mod ports;
 pub mod use_cases;
 pub mod vista;
 
-pub use ports::inbound::{ComandosEmpresas, ConsultasEmpresas, CrearEmpresa, EditarEmpresa, FiltroEmpresas};
-pub use use_cases::{ErrorEmpresas, ServicioComandosEmpresas, ServicioConsultasEmpresas};
-pub use vista::EmpresaVista;
+pub use ports::inbound::{
+    ComandosEmpresas, ComandosMarcas, ConsultasEmpresas, ConsultasMarcas, CrearEmpresa, CrearMarca,
+    EditarEmpresa, EditarMarca, FiltroEmpresas, FiltroMarcas,
+};
+pub use use_cases::{
+    ErrorEmpresas, ServicioComandosEmpresas, ServicioComandosMarcas, ServicioConsultasEmpresas,
+    ServicioConsultasMarcas,
+};
+pub use vista::{EmpresaVista, MarcaVista};
