@@ -247,6 +247,26 @@ async fn el_bot_registra_sus_mensajes_sin_duplicar_y_pide_el_pase_solo_desde_bot
         .await,
         1
     );
+    // Un id que ya es de OTRO chat del mismo número no es un reintento de este: conflicto, y no se guarda nada ni se devuelve el
+    // mensaje del otro chat.
+    let otro_chat = m.chat_en_bot().await;
+    let (s, v) = m
+        .del_bot(
+            Method::POST,
+            &format!("conversaciones/{otro_chat}/mensajes-del-bot"),
+            Some(json!({"contenido": "Soy el asistente", "id_externo": id})),
+        )
+        .await;
+    assert_eq!(
+        (s, v["error"]["codigo"].as_str(), v["mensaje_id"].is_null()),
+        (StatusCode::CONFLICT, Some("id_externo_repetido"), true),
+        "{v}"
+    );
+    assert_eq!(
+        m.contar("mensajes", &format!("conversacion_id = '{otro_chat}' AND autor_tipo = 'ia'"))
+            .await,
+        0
+    );
     let ajeno = uuid::Uuid::new_v4();
     let (s, _) = m
         .del_bot(

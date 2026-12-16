@@ -254,6 +254,8 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
     un mensaje nuevo de A, sin 409 que revele lo de B) y B conserva el suyo; repetirlo en A es idempotente (200, `duplicado`); directo en
     la base, el mismo id en el mismo número da 23505 y un mensaje con un número distinto al de su chat, 23503. La migración 0002 rellena
     el número de los mensajes que ya existían y deja la seguridad por fila forzada.
+47. **[017-A47]** Dado un `id_externo` que el bot ya registró en un chat, cuando lo manda otra vez para el mismo chat, entonces 200
+    `duplicado`; para OTRO chat del mismo número, 409 `id_externo_repetido` (no se devuelve el mensaje del otro chat) y no se guarda nada.
 
 ## Topes
 - Texto de un mensaje: 1 a 4096 caracteres. Nota del equipo: 1 a 2000. Nota del pase: 1 a 500. Motivo del pase del bot: 1 a 500;
