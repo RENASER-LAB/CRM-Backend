@@ -645,4 +645,27 @@ async fn la_integracion_y_la_cuenta_de_anuncios_no_se_escriben_desde_aqui() {
         };
         assert_eq!(codigo.as_deref(), Some("42501"), "{columna}");
     }
+    // Tampoco puede fijarlas al insertar un canal (migración 0005): solo las columnas que la app inserta tienen permiso.
+    for (columna, valor) in [
+        ("integracion_id", format!("'{intruso}'")),
+        ("cuenta_anuncios_id", format!("'{intruso}'")),
+        ("version", "9".to_owned()),
+        ("estado", "'desconectado'".to_owned()),
+    ] {
+        let mut tx = plataforma::bd::transaccion_de(&m.pool, EmpresaId::desde(m.empresa.parse().unwrap()))
+            .await
+            .unwrap();
+        let r = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO conversaciones.canales (empresa_id, plataforma, nombre, id_externo, {columna})
+             VALUES ('{}', 'tiktok', 'X', 'ins-{intruso}', {valor})",
+            m.empresa
+        )))
+        .execute(&mut *tx)
+        .await;
+        let codigo = match r {
+            Err(sqlx::Error::Database(d)) => d.code().map(|c| c.into_owned()),
+            _ => None,
+        };
+        assert_eq!(codigo.as_deref(), Some("42501"), "INSERT con {columna}");
+    }
 }
