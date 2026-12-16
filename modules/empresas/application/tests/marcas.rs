@@ -11,7 +11,10 @@ use empresas_application::{
     ComandosEmpresas, ComandosMarcas, ConsultasMarcas, CrearEmpresa, CrearMarca, EditarMarca, ErrorEmpresas,
     FiltroMarcas, MarcaVista, ServicioComandosEmpresas, ServicioComandosMarcas, ServicioConsultasMarcas,
 };
-use kernel::{Actor, EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, ROL_ADMINISTRADOR, Version};
+use kernel::{
+    Actor, EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, Permiso, ROL_ADMINISTRADOR, Version,
+};
+use usuarios_domain::permisos_iniciales;
 
 fn admin_plataforma() -> Actor {
     Actor {
@@ -21,17 +24,32 @@ fn admin_plataforma() -> Actor {
     }
 }
 
+/// Un miembro activo con el rol base `rol` y los permisos con los que nace ese rol ([`permisos_iniciales`]).
 fn miembro_de(empresa: EmpresaId, rol: &str) -> Actor {
+    miembro_con(empresa, rol, permisos_iniciales(rol))
+}
+
+/// Un miembro activo con un rol y los permisos que se le den: así se prueba lo que el Administrador le quita o le suma a un
+/// rol.
+fn miembro_con(empresa: EmpresaId, rol: &str, permisos: Vec<Permiso>) -> Actor {
     Actor {
         usuario: None,
         admin_plataforma: false,
         membresias: vec![Membresia {
             empresa,
             rol: rol.into(),
-            permisos: Vec::new(),
+            permisos,
             activa: true,
         }],
     }
+}
+
+/// Los permisos iniciales del rol base `rol` sin `quitado`: lo que pasa cuando el Administrador se lo quita al rol.
+fn sin_permiso(rol: &str, quitado: Permiso) -> Vec<Permiso> {
+    permisos_iniciales(rol)
+        .into_iter()
+        .filter(|p| *p != quitado)
+        .collect()
 }
 
 fn nueva(nombre: &str) -> CrearMarca {
@@ -548,4 +566,115 @@ async fn la_plantilla_de_render_se_guarda_se_cambia_se_quita_y_vacia_es_dato_inv
     };
     let m = s.c.editar(&administrador, s.a, m.id, quitar).await.unwrap();
     assert_eq!(m.plantilla_render, None);
+}
+
+// Aceptación: 021-R1 · Seguridad: quitarle `marcas:manejar` a un rol le cierra crear, editar, archivar y activar.
+#[tokio::test]
+async fn sin_el_permiso_marcas_manejar_ningun_comando_pasa_aunque_el_rol_sea_el_del_administrador() {
+    let s = Sistema::por_defecto().await;
+    let m = s.marca(s.a, "Kelin").await;
+    let sin = miembro_con(
+        s.a,
+        ROL_ADMINISTRADOR,
+        sin_permiso(ROL_ADMINISTRADOR, Permiso::MarcasManejar),
+    );
+    assert_eq!(
+        s.c.crear(&sin, s.a, nueva("Otra")).await.unwrap_err(),
+        ErrorEmpresas::SinPermiso
+    );
+    assert_eq!(
+        s.c.editar(&sin, s.a, m.id, cambio(1)).await.unwrap_err(),
+        ErrorEmpresas::SinPermiso
+    );
+    assert_eq!(
+        s.c.archivar(&sin, s.a, m.id).await.unwrap_err(),
+        ErrorEmpresas::SinPermiso
+    );
+    assert_eq!(
+        s.c.activar(&sin, s.a, m.id).await.unwrap_err(),
+        ErrorEmpresas::SinPermiso
+    );
+    // Nada cambió, y lo demás que su rol sí tiene sigue funcionando.
+    assert_eq!(s.marcas.total(), 1);
+    assert_eq!(s.q.ver(&sin, s.a, m.id).await.unwrap().estado, "activa");
+}
+
+// Aceptación: 021-R1 · Seguridad: la empresa ajena sigue oculta aunque el rol tenga el permiso.
+#[tokio::test]
+async fn el_permiso_marcas_manejar_vale_solo_en_su_empresa() {
+    let s = Sistema::por_defecto().await;
+    let de_b = miembro_con(
+        s.b,
+        "Rol propio",
+        vec![Permiso::MarcasManejar, Permiso::MarcasVer],
+    );
+    assert_eq!(
+        s.c.crear(&de_b, s.a, nueva("Escuela")).await.unwrap_err(),
+        ErrorEmpresas::NoExiste
+    );
+    assert_eq!(s.marcas.total(), 0);
+}
+
+// Aceptación: 021-R1: el Administrador le da `marcas:manejar` a Marketing y Marketing maneja las marcas.
+#[tokio::test]
+async fn si_el_administrador_le_da_el_permiso_a_marketing_marketing_maneja_las_marcas() {
+    let s = Sistema::por_defecto().await;
+    let m = s.marca(s.a, "Kelin").await;
+    let mut permisos = permisos_iniciales("Marketing");
+    permisos.push(Permiso::MarcasManejar);
+    let marketing = miembro_con(s.a, "Marketing", permisos);
+    let nueva_marca = s.c.crear(&marketing, s.a, nueva("Escuela")).await.unwrap();
+    let editada = EditarMarca {
+        nombre: Some("Kelin 2".into()),
+        ..cambio(1)
+    };
+    assert_eq!(
+        s.c.editar(&marketing, s.a, m.id, editada).await.unwrap().nombre,
+        "Kelin 2"
+    );
+    assert_eq!(
+        s.c.archivar(&marketing, s.a, m.id).await.unwrap().estado,
+        "archivada"
+    );
+    assert_eq!(s.c.activar(&marketing, s.a, m.id).await.unwrap().estado, "activa");
+    assert_eq!(
+        s.q.ver(&marketing, s.a, nueva_marca.id).await.unwrap().nombre,
+        "Escuela"
+    );
+}
+
+// Aceptación: 021-R1 · Seguridad: quitarle `marcas:ver` a un rol le cierra listar y ver, y se le dice «sin permiso».
+#[tokio::test]
+async fn sin_el_permiso_de_ver_marcas_no_se_listan_ni_se_ven() {
+    let s = Sistema::por_defecto().await;
+    let m = s.marca(s.a, "Kelin").await;
+    let sin = miembro_con(s.a, "Marketing", sin_permiso("Marketing", Permiso::MarcasVer));
+    assert_eq!(
+        s.q.listar(&sin, s.a, filtro(None, None, 10)).await.unwrap_err(),
+        ErrorEmpresas::SinPermiso
+    );
+    assert_eq!(
+        s.q.ver(&sin, s.a, m.id).await.unwrap_err(),
+        ErrorEmpresas::SinPermiso
+    );
+    // Quien no es de la empresa sigue sin saber que existe.
+    let de_b = miembro_de(s.b, ROL_ADMINISTRADOR);
+    assert_eq!(
+        s.q.ver(&de_b, s.a, m.id).await.unwrap_err(),
+        ErrorEmpresas::NoExiste
+    );
+}
+
+// Aceptación: 021-R1: el Administrador le da `marcas:ver` a un rol que no lo tenía y ese rol ya las ve.
+#[tokio::test]
+async fn si_el_administrador_le_da_marcas_ver_a_un_rol_nuevo_ese_rol_las_ve() {
+    let s = Sistema::por_defecto().await;
+    let m = s.marca(s.a, "Kelin").await;
+    let vacio = miembro_con(s.a, "Rol propio", vec![]);
+    assert_eq!(
+        s.q.ver(&vacio, s.a, m.id).await.unwrap_err(),
+        ErrorEmpresas::SinPermiso
+    );
+    let con = miembro_con(s.a, "Rol propio", vec![Permiso::MarcasVer]);
+    assert_eq!(s.q.ver(&con, s.a, m.id).await.unwrap().id, m.id);
 }

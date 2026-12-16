@@ -9,6 +9,7 @@ use empresas_application::{
     ServicioComandosEmpresas, ServicioConsultasEmpresas,
 };
 use kernel::{Actor, EmpresaId, ErrorAlmacen, Limite, Membresia, ROL_ADMINISTRADOR, Version};
+use usuarios_domain::permisos_iniciales;
 
 fn crear(slug: &str, ruc: Option<&str>) -> CrearEmpresa {
     CrearEmpresa {
@@ -34,7 +35,7 @@ fn miembro_de(empresa: EmpresaId, rol: &str) -> Actor {
         membresias: vec![Membresia {
             empresa,
             rol: rol.into(),
-            permisos: vec![],
+            permisos: permisos_iniciales(rol),
             activa: true,
         }],
     }
