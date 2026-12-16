@@ -3,6 +3,7 @@
 
 mod agente;
 pub mod auditoria;
+mod aviso_ia;
 mod avisos;
 mod roles_base;
 mod trabajador_publicaciones;
