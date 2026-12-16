@@ -104,13 +104,13 @@ frontend es esa oportunidad con el nombre del contacto.
 16. **[018-R16]** CQRS ligero: las consultas usan puertos de lectura y SQL directo, y la prueba de arquitectura vigila los
     archivos de consultas de `seguimiento` como los de los otros módulos.
 17. **[018-R17]** Cada ruta nueva tiene su tope de viajes a PostgreSQL en `apps/api/tests/sentencias.rs`.
+18. **[018-R18]** Las entradas hostiles (texto con comillas, `%`, `_`, caracteres de control, valores larguísimos, ids ajenos) se
+    rechazan o se tratan como texto; nunca llegan al SQL sin parametrizar.
 19. **[018-R19]** Un contacto no tiene dos oportunidades abiertas (que no sean `cliente` ni `perdido`) en la misma marca: crear otra o
     reabrir una cerrada cuando ya hay una abierta es 409 `ya_existe` con el id de la existente (`error.existente`). La base lo
     hace cumplir con un índice único parcial, también con pedidos a la vez.
 20. **[018-R20]** Al cerrar una oportunidad (`cliente` o `perdido`) sus tareas pendientes se cancelan, con su fila de auditoría; al
     reabrirla (de cerrada a una etapa abierta) se arma la cadencia de nuevo desde ese día.
-18. **[018-R18]** Las entradas hostiles (texto con comillas, `%`, `_`, caracteres de control, valores larguísimos, ids ajenos) se
-    rechazan o se tratan como texto; nunca llegan al SQL sin parametrizar.
 
 ## Escenarios de aceptación
 1. **[018-A1]** Dado un Atención al cliente, cuando crea una oportunidad con teléfono `+51987654321` y marca, entonces responde 201
