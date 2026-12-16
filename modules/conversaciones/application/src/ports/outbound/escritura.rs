@@ -35,7 +35,7 @@ pub enum ErrorGuardar {
     /// Ya hay otro con ese valor: el teléfono o el `client_id` de un número, o el nombre de una plantilla en su número.
     #[error("ya existe otro con ese {0}")]
     YaExiste(&'static str),
-    /// El valor repetido (el teléfono o el `client_id` de un número, o la cuenta de un canal) ya es de OTRA empresa. El almacén
+    /// El valor repetido (el teléfono de un número o la cuenta de un canal) ya es de OTRA empresa. El almacén
     /// lo distingue de [`Self::YaExiste`] con la seguridad por fila puesta; el caso de uso decide a quién se le dice (issue #28).
     #[error("ese {0} ya es de otra empresa")]
     EnOtraEmpresa(&'static str),
@@ -289,8 +289,8 @@ pub trait GuardarLectura: Send + Sync {
 
 /// Dar de alta y editar números de WhatsApp. Cada método deja su fila de auditoría en la MISMA transacción.
 pub trait GuardarLinea: Send + Sync {
-    /// Crea el número (canal, línea y usos) y devuelve cómo quedó. [`ErrorGuardar::YaExiste`] si el teléfono o el `client_id`
-    /// ya son de otro número de la empresa y [`ErrorGuardar::EnOtraEmpresa`] si son de una ajena.
+    /// Crea el número (canal, línea y usos) y devuelve cómo quedó. [`ErrorGuardar::YaExiste`] si el teléfono ya es de otro
+    /// número de la empresa y [`ErrorGuardar::EnOtraEmpresa`] si es de una ajena (el `client_id` repetido sigue siendo `YaExiste`).
     fn crear_linea(
         &self,
         autor: &Autor,

@@ -189,20 +189,6 @@ async fn un_numero_de_otra_empresa_no_se_cuenta_al_administrador_pero_si_a_admin
             assert!(!texto.contains("otra empresa") && !texto.contains(&tel), "{v}");
         }
     }
-    // Un `client_id` que ya es de Y: solo admin-plataforma puede mandarlo y recibe el motivo real; el Administrador, 403 (A43).
-    let (s, v) = x
-        .como(
-            comun::ADMIN,
-            Method::POST,
-            "lineas",
-            Some(linea_con_cuenta(&x, &telefono(), &y.cliente)),
-        )
-        .await;
-    assert_eq!(
-        (s, v["error"]["codigo"].as_str()),
-        (StatusCode::CONFLICT, Some("ya_existe_en_otra_empresa")),
-        "{v}"
-    );
     assert_eq!(
         x.contar("lineas_whatsapp", "true").await,
         antes_x,
@@ -657,20 +643,6 @@ async fn solo_admin_plataforma_enlaza_la_cuenta_del_bot_y_el_administrador_no_pu
             Method::PATCH,
             &format!("lineas/{nueva}"),
             Some(json!({"version": 2, "client_id": y.cliente})),
-        )
-        .await;
-    assert_eq!(
-        (s, v["error"]["codigo"].as_str()),
-        (StatusCode::CONFLICT, Some("ya_existe_en_otra_empresa")),
-        "{v}"
-    );
-    // Una cuenta que ya es de otro número de SU empresa sigue siendo `ya_existe` (017-A50).
-    let (s, v) = x
-        .como(
-            comun::ADMIN,
-            Method::PATCH,
-            &format!("lineas/{}", x.linea),
-            Some(json!({"version": 1, "client_id": cuenta})),
         )
         .await;
     assert_eq!(

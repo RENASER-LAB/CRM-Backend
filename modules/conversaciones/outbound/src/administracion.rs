@@ -140,10 +140,9 @@ impl GuardarLinea for EscrituraChatsPg {
         let canal: Uuid = match creada {
             Ok(canal) => canal,
             Err(e) => {
-                let mut repetidos = vec![Repetido::Telefono(n.telefono.como_texto())];
-                repetidos.extend(n.cliente.as_ref().map(|c| Repetido::ClienteBot(c.como_texto())));
+                let telefono = Repetido::Telefono(n.telefono.como_texto());
                 return Err(
-                    duplicados::resolver(&self.pool, empresa, tx, error_de_linea(e), &repetidos).await,
+                    duplicados::resolver(&self.pool, empresa, tx, error_de_linea(e), &[telefono]).await,
                 );
             }
         };
@@ -177,7 +176,7 @@ impl GuardarLinea for EscrituraChatsPg {
     ) -> Result<LineaVista, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let cliente = c.cliente.as_ref().map(|x| x.as_ref().map(|c| c.como_texto()));
-        let editada = sqlx::query_as(SQL_EDITAR_LINEA)
+        let fila: Option<CambiosDeLinea> = sqlx::query_as(SQL_EDITAR_LINEA)
             .bind(empresa.valor())
             .bind(linea.valor())
             .bind(version.0)
@@ -188,16 +187,8 @@ impl GuardarLinea for EscrituraChatsPg {
             .bind(cliente.is_some())
             .bind(cliente.flatten())
             .fetch_optional(&mut *tx)
-            .await;
-        let fila: Option<CambiosDeLinea> = match editada {
-            Ok(fila) => fila,
-            Err(e) => {
-                let repetidos: Vec<_> = cliente.flatten().map(Repetido::ClienteBot).into_iter().collect();
-                return Err(
-                    duplicados::resolver(&self.pool, empresa, tx, error_de_linea(e), &repetidos).await,
-                );
-            }
-        };
+            .await
+            .map_err(error_de_linea)?;
         let Some((r_antes, r_ahora, m_antes, m_ahora, c_antes, c_ahora)) = fila else {
             let existe: Option<i32> = sqlx::query_scalar(
                 "SELECT version FROM conversaciones.lineas_whatsapp WHERE empresa_id = $1 AND canal_id = $2",

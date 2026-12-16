@@ -56,8 +56,8 @@ detrás de un puerto de salida, para que más adelante Meta envíe directo sin t
   `ya_existe`; admin-plataforma recibe 409 `ya_existe_en_otra_empresa`, el motivo real. Para distinguirlos no se agrega ninguna lectura
   que salte la seguridad por fila: tras el choque se pregunta, con la transacción fijada a la empresa, si el valor es suyo (lo
   ajeno no aparece). La causa real queda en las trazas (`alta rechazada: el valor ya es de otra empresa`) con el id de la empresa y el
-  campo, sin el teléfono. El `client_id` (solo admin-plataforma, D11) y la edición reciben el mismo trato. El mismo código lo usan los
-  canales de redes (spec 026, D7).
+  campo, sin el teléfono. El mismo código lo usan los canales de redes (spec 026, D7). El `client_id` y la cuenta del bot no entran aquí: el chatbot se
+  maneja aparte.
 - **D12 (decidida):** una plantilla nace `pendiente`. Si al editarla cambia el nombre, el idioma, la categoría o el cuerpo, vuelve a
   `pendiente` (el texto nuevo necesita aprobación). Marcarla `aprobada` o `rechazada` (mandar `estado_meta`, al crear o al editar) lo
   hace solo admin-plataforma, y más adelante Meta; el Administrador recibe 403. Un `estado_meta` explícito de admin-plataforma gana
@@ -273,7 +273,7 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
     plantilla que ya no está aprobada (la editaron) o no es del número del chat, entonces no se reenvía: 422 `plantilla_no_disponible` por
     la API y, aunque el pedido llegue a la base, la misma sentencia lo rechaza (conflicto) y el mensaje sigue `fallido`.
 50. **[017-A50]** Seguridad: dados el número de la empresa Y y el Administrador de la empresa X, cuando X da de alta un número con el
-    teléfono de Y (o un `client_id`, siendo admin-plataforma), entonces el Administrador recibe 409 `alta_no_disponible`, que no dice que
+    teléfono de Y, entonces el Administrador recibe 409 `alta_no_disponible`, que no dice que
     existe en otra empresa, y no se crea nada; con un teléfono de su propia empresa, 409 `ya_existe`; admin-plataforma recibe 409
     `ya_existe_en_otra_empresa`. El teléfono de Y sigue siendo de Y y la auditoría de Y no cambia.
 

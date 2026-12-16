@@ -1,5 +1,5 @@
-//! Distingue «ya lo tiene MI empresa» de «ya es de OTRA» cuando un alta choca con una restricción única global (el teléfono y el
-//! `client_id` de un número, la cuenta de un canal: issue #28). Lo ajeno no se ve con la seguridad por fila puesta, así que se
+//! Distingue «ya lo tiene MI empresa» de «ya es de OTRA» cuando un alta choca con una restricción única global (el teléfono de
+//! un número y la cuenta de un canal: issue #28). Lo ajeno no se ve con la seguridad por fila puesta, así que se
 //! pregunta con una transacción nueva fijada a la empresa: si la fila aparece es suya; si no, es de otra. Lo usan los tres
 //! altas y ediciones que escriben esos valores ([`crate::administracion`] y [`crate::canales`]).
 
@@ -12,8 +12,6 @@ use sqlx::{PgPool, Postgres, Transaction};
 pub(crate) enum Repetido<'a> {
     /// El teléfono de un número de WhatsApp.
     Telefono(&'a str),
-    /// La cuenta de servicio del bot de un número.
-    ClienteBot(&'a str),
     /// La cuenta de un canal (plataforma e `id_externo`).
     Cuenta {
         plataforma: &'a str,
@@ -26,7 +24,6 @@ impl Repetido<'_> {
     fn campo(&self) -> &'static str {
         match self {
             Self::Telefono(_) => "teléfono",
-            Self::ClienteBot(_) => "client_id",
             Self::Cuenta { .. } => "id_externo",
         }
     }
@@ -40,11 +37,6 @@ impl Repetido<'_> {
             )
             .bind(empresa.valor())
             .bind(*t),
-            Self::ClienteBot(c) => sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM conversaciones.lineas_whatsapp WHERE empresa_id = $1 AND client_id = $2)",
-            )
-            .bind(empresa.valor())
-            .bind(*c),
             Self::Cuenta { plataforma, id_externo } => sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM conversaciones.canales
                                 WHERE empresa_id = $1 AND plataforma = $2 AND id_externo = $3)",
