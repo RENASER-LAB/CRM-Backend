@@ -1,5 +1,6 @@
 //! Configuración del servicio, leída una sola vez de las variables de entorno al arrancar.
 
+use axum::http::HeaderValue;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -16,6 +17,9 @@ pub struct Config {
     /// Cada cuánto el trabajo en segundo plano completa los roles base de las empresas que no los tengan.
     pub intervalo_roles_base: Duration,
     pub keycloak: Keycloak,
+    /// Orígenes del navegador que pueden llamar a la API (CORS), por ejemplo el frontend en `http://localhost:3000`.
+    /// Vacío: ningún navegador de otro origen puede (se niega por defecto).
+    pub origenes_cors: Vec<HeaderValue>,
     pub smtp: Smtp,
     /// El agente de publicaciones (spec 012). Apagado por defecto.
     pub agente: Agente,
@@ -214,6 +218,7 @@ impl Config {
             tiempo_pedido: Duration::from_millis(ms),
             intervalo_roles_base: Duration::from_millis(intervalo_ms),
             keycloak,
+            origenes_cors: origenes_cors(var("CRM_ORIGENES_CORS"))?,
             smtp,
             agente: Self::leer_agente(&var)?,
         })
@@ -335,6 +340,28 @@ impl Config {
     }
 }
 
+/// Lee `CRM_ORIGENES_CORS`, separados por comas. Cada uno tiene que ser `http://` o `https://` y nunca `*`: con login,
+/// abrir la API a cualquier origen no es aceptable. Sin la variable, la lista queda vacía.
+fn origenes_cors(valor: Option<String>) -> Result<Vec<HeaderValue>, ErrorConfig> {
+    let invalido = |o: &str| ErrorConfig::Invalida("CRM_ORIGENES_CORS", o.to_owned());
+    valor
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|o| !o.is_empty())
+        .map(|o| {
+            // Solo «esquema://host[:puerto]», como llega en la cabecera Origin: con ruta, barra o comodín nunca
+            // coincidiría, y es mejor que el error de tipeo falle al arrancar.
+            let host = o.strip_prefix("https://").or_else(|| o.strip_prefix("http://"));
+            let valido = host.is_some_and(|h| !h.is_empty() && !h.contains(['/', '*', '?', '#']));
+            if !valido {
+                return Err(invalido(o));
+            }
+            HeaderValue::from_str(o).map_err(|_| invalido(o))
+        })
+        .collect()
+}
+
 /// Lee `clave` y la convierte con `FromStr`; si no está, devuelve `por_defecto`.
 fn numero_o<T: std::str::FromStr>(
     var: &impl Fn(&str) -> Option<String>,
@@ -453,6 +480,37 @@ mod pruebas {
         let c = Config::leer(con(&[])).unwrap();
         assert!(c.direccion.ip().is_loopback());
         assert_eq!(c.max_conexiones, 10);
+    }
+
+    // Aceptación: 008-R4 — `CRM_ORIGENES_CORS` rechaza comodines, barras finales y lo que no sea http(s).
+    #[test]
+    fn los_origenes_cors_se_leen_y_un_comodin_o_algo_raro_se_rechaza() {
+        let c = Config::leer(con(&[(
+            "CRM_ORIGENES_CORS",
+            "http://localhost:3000, http://localhost:3100",
+        )]))
+        .unwrap();
+        assert_eq!(
+            c.origenes_cors,
+            ["http://localhost:3000", "http://localhost:3100"]
+        );
+        assert!(Config::leer(con(&[])).unwrap().origenes_cors.is_empty());
+        for malo in [
+            "*",
+            "localhost:3000",
+            "http://localhost:3000/",
+            "https://*.renaser.pe",
+            "http://",
+            "http://localhost:3000/ruta",
+        ] {
+            assert!(
+                matches!(
+                    Config::leer(con(&[("CRM_ORIGENES_CORS", malo)])),
+                    Err(ErrorConfig::Invalida("CRM_ORIGENES_CORS", _))
+                ),
+                "{malo}"
+            );
+        }
     }
 
     #[test]

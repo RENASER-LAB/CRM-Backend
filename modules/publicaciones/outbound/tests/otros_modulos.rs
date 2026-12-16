@@ -11,7 +11,7 @@ use ia_api::{
     ColaIa, Consumo, ErrorIa, ImagenGenerada, MotivoFallo as MotivoIa, NuevoTrabajo, PedidoImagen,
     PedidoTexto, RespuestaTexto, ServicioIa, Tarea, TrabajoId, TrabajoTomado,
 };
-use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, UsuarioId};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, Permiso, UsuarioId};
 use publicaciones_application::ports::outbound::{
     AvisarCoordinacion, ColaPedidos, ErrorGuardarImagen, ErrorModelo, EstadoDeEmpresa, GuardarImagen, Imagen,
     JuzgarImagen, LeerMarca, MotivoAviso, MotivoFallo, NuevoPedido, PedidoJuicio, PedidoPintura,
@@ -451,13 +451,24 @@ impl ConsultaPersonas for PersonasFalsas {
     }
 }
 
+/// Los permisos de publicaciones con los que nace cada rol base, y solo esos: el kernel decide con `actor.puede` y el
+/// reparto inicial completo ya lo prueba `usuarios`. Atención al cliente no pide ni ve publicaciones.
+fn permisos_de(rol: &str) -> Vec<Permiso> {
+    match rol {
+        "Marketing" | "Coordinación de marketing" | "Gerencia" | "Administrador" => {
+            vec![Permiso::PublicacionesPedir, Permiso::PublicacionesVer]
+        }
+        _ => Vec::new(),
+    }
+}
+
 #[tokio::test]
 async fn el_actor_se_arma_con_las_membresias_de_hoy_y_el_permiso_lo_decide_el_kernel() {
     let usuario = Uuid::from_u128(0xC1);
     let membresia = |rol: &str, activa| Membresia {
         empresa: EMPRESA,
         rol: rol.into(),
-        permisos: Vec::new(),
+        permisos: permisos_de(rol),
         activa,
     };
     let actor = ActoresDeUsuarios(PersonasFalsas(vec![membresia("Marketing", true)]))
@@ -468,7 +479,7 @@ async fn el_actor_se_arma_con_las_membresias_de_hoy_y_el_permiso_lo_decide_el_ke
     assert_eq!(actor.usuario.map(UsuarioId::valor), Some(usuario));
     assert!(!actor.admin_plataforma);
     assert_eq!(
-        actor.pedir_publicaciones(EMPRESA, true),
+        actor.puede(EMPRESA, Permiso::PublicacionesPedir, true),
         kernel::Acceso::Permitido
     );
     // Con la membresía suspendida o con otro rol, el mismo adaptador da un actor sin permiso.
@@ -478,7 +489,7 @@ async fn el_actor_se_arma_con_las_membresias_de_hoy_y_el_permiso_lo_decide_el_ke
         .unwrap()
         .unwrap();
     assert_eq!(
-        suspendida.pedir_publicaciones(EMPRESA, true),
+        suspendida.puede(EMPRESA, Permiso::PublicacionesPedir, true),
         kernel::Acceso::Oculto
     );
     let atencion = ActoresDeUsuarios(PersonasFalsas(vec![membresia("Atención al cliente", true)]))
@@ -487,7 +498,7 @@ async fn el_actor_se_arma_con_las_membresias_de_hoy_y_el_permiso_lo_decide_el_ke
         .unwrap()
         .unwrap();
     assert_eq!(
-        atencion.pedir_publicaciones(EMPRESA, true),
+        atencion.puede(EMPRESA, Permiso::PublicacionesPedir, true),
         kernel::Acceso::SinPermiso
     );
 }

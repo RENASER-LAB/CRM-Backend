@@ -6,7 +6,7 @@ use crate::ports::outbound::{CargarEmpresa, CargarMarca, ErrorGuardarMarca, Guar
 use crate::use_cases::ErrorEmpresas;
 use crate::vista::MarcaVista;
 use empresas_domain::{CambiosMarca, EstadoEmpresa, EstadoMarca, Marca, NuevaMarca};
-use kernel::{Acceso, Actor, EmpresaId, MarcaId};
+use kernel::{Acceso, Actor, EmpresaId, MarcaId, Permiso};
 
 impl From<ErrorGuardarMarca> for ErrorEmpresas {
     /// Pasa el error del almacén a uno del caso de uso.
@@ -55,8 +55,9 @@ where
         Self { almacen, empresas }
     }
 
-    /// Para cambiar marcas: la empresa existe, el actor las maneja ([`Actor::manejar_marcas`]) y la empresa está activa.
-    /// Otro miembro recibe «sin permiso»; quien no la ve, «no existe». Lee la empresa con [`CargarEmpresa::por_id`].
+    /// Para cambiar marcas: la empresa existe, el actor tiene el permiso `marcas:manejar` ([`Permiso::MarcasManejar`],
+    /// con [`Actor::puede`]) y la empresa está activa. Otro miembro recibe «sin permiso»; quien no la ve, «no existe».
+    /// Lee la empresa con [`CargarEmpresa::por_id`].
     async fn para_manejar(&self, actor: &Actor, empresa: EmpresaId) -> Result<(), ErrorEmpresas> {
         let e = self
             .empresas
@@ -65,7 +66,7 @@ where
             .ok_or(ErrorEmpresas::NoExiste)?;
         let activa = e.estado() == EstadoEmpresa::Activa;
         match actor
-            .manejar_marcas(empresa, activa)
+            .puede(empresa, Permiso::MarcasManejar, activa)
             .registrar(actor, Some(empresa))
         {
             Acceso::Oculto => Err(ErrorEmpresas::NoExiste),
