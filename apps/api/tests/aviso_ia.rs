@@ -24,9 +24,11 @@ use usuarios_outbound::{EmpresasPorApi, LecturaUsuariosPg};
 use uuid::Uuid;
 
 const COORDINACION: &str = "Coordinación de marketing";
-const DESDE: i64 = 1_800_000_000;
+/// El inicio de una ventana de 6 horas del aviso (1_799_992_800 es múltiplo de 21_600).
+const DESDE: i64 = 1_799_992_800;
+const VENTANA: i64 = 6 * 3600;
 
-/// Un reloj que da siempre la misma hora: así «el mismo corte» es el mismo segundo.
+/// Un reloj que da siempre la misma hora: así se elige en qué ventana de 6 horas cae cada aviso.
 struct RelojFijo(i64);
 
 impl Reloj for RelojFijo {
@@ -115,12 +117,16 @@ async fn la_cola_recibe_un_envio_por_cada_coordinadora_activa_y_repetir_el_corte
         "la otra empresa no recibe nada"
     );
 
-    // 022-R2: el mismo corte (la misma hora) no duplica.
+    // 022-R2: el mismo corte (la misma ventana de 6 horas) no duplica, aunque sea otra hora o otro motivo.
     aviso(&pool, RelojFijo(DESDE)).avisar(ea, motivo).await.unwrap();
+    aviso(&pool, RelojFijo(DESDE + 3600))
+        .avisar(ea, MotivoAviso::SesionVencida)
+        .await
+        .unwrap();
     assert_eq!(encolados(&pool, ea).await, primero);
 
-    // 022-R2: un corte nuevo (otra hora) sí avisa de nuevo.
-    aviso(&pool, RelojFijo(DESDE + 7200))
+    // 022-R2: la ventana siguiente es un corte nuevo y sí avisa de nuevo.
+    aviso(&pool, RelojFijo(DESDE + VENTANA))
         .avisar(ea, MotivoAviso::SesionVencida)
         .await
         .unwrap();
