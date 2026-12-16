@@ -2619,6 +2619,7 @@ dependencies = [
  "sqlx",
  "time",
  "tracing",
+ "usuarios-api",
  "usuarios-application",
  "usuarios-domain",
  "uuid",
