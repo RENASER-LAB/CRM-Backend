@@ -41,6 +41,10 @@ por esta API.
   que cambiar, 422; versión vieja, 409 `conflicto_version`.
 - **026-R6** Todo exige `chats:administrar`; escribir exige la empresa activa (409 `empresa_suspendida`).
 - **026-R7** Los canales no se borran: se desconectan (arquitectura §7).
+- **026-R8** Editar una línea de WhatsApp (`PATCH …/lineas/{l}`) sube `lineas_whatsapp.version`, **no** `canales.version`, aunque también
+  cambie la marca o el nombre de su canal: cada tabla tiene su propia versión y cada ruta exige la suya. `canales.version` solo la sube
+  el `PATCH …/canales/{c}` de una red social. Quien lea un canal de WhatsApp por la API pública no debe usar `version` para detectar
+  que cambió.
 
 ## Escenarios de aceptación
 1. **[026-A1]** Dada una línea de WhatsApp con marca, cuando se crea o se edita su marca, entonces su canal tiene esa misma `marca_id`.
@@ -77,6 +81,9 @@ Lo pide la fase 5 (recordatorios y confirmación del QR, spec de la otra sesión
 - **D9:** elige el número de la marca: su canal de WhatsApp **conectado** más antiguo (`creado_en`, y `id` si empatan). Sin ninguno,
   `SinNumero`. La plantilla se busca **por nombre** en ese número y tiene que estar `aprobada` (si no, `PlantillaNoDisponible`); si hay
   varios idiomas aprobados, va el primero por idioma. No salta a otro número: un recordatorio sale siempre del mismo.
+  **Riesgo conocido:** como el número es «el más antiguo conectado», si el equipo desconecta ese número, los recordatorios siguientes
+  salen de otro (y las plantillas aprobadas en uno no lo están en el otro: pasarían a `PlantillaNoDisponible`). Mejora futura: un
+  «número principal» de la marca que se elija a propósito, en vez de deducirlo por antigüedad.
 - **D10:** busca o crea el contacto por teléfono (`contactos-api`; si no es internacional, `TelefonoInvalido`) y abre o reutiliza su chat
   abierto en ese número (uno resuelto abre otro). Un chat nuevo entra como los demás del cliente (`bot`). Enviar una plantilla **no
   abre la ventana de 24 h**: solo la abre lo que responde la persona.
