@@ -36,6 +36,11 @@ backend en esta rama y `~/Documentos/N8NPublicaciones`).
 | P6 | Base de la rama | `feature/notificaciones`, para reutilizar lo hecho |
 | P7 | Hashtags | Los decide cada cliente: tope por marca y red, configurable. Para Renaser se siembran los valores que hoy usa n8n |
 
+> **P5, la parte de «importar la de n8n», se quitó por decisión del dueño del 2026-12-16** (spec, «Aclarado» 24): la
+> biblioteca empieza vacía y se llena desde el CRM (spec aparte). Se borraron el script `importar-biblioteca.sh` y su
+> prueba; la búsqueda con texto completo de PostgreSQL sigue igual. Sin fuentes, el carrusel se redacta con tema y brief
+> («Aclarado» 25).
+
 **Pendiente de aprobar en este plan:** P7 necesita guardar el tope por marca y red, y el diseño de `docs/bd/` no tiene
 dónde. Se propone una tabla `publicaciones.reglas_red` (`empresa_id`, `marca_id`, `plataforma`, `max_hashtags`,
 `max_caracteres`), con RLS como las demás.

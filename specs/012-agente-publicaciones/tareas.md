@@ -18,6 +18,11 @@ escribe una sola tarea. Nada empieza hasta que el dueño apruebe el plan.
 | T9 | `inbound` y composición: rutas `/v1/publicaciones/*` con `Actor`, trabajador supervisado de la cola (patrón de notificaciones), `apps/api`, `architecture-tests` y topes de `sentencias.rs` | implementador A | T8 | pruebas HTTP y de arquitectura con casos negativos |
 | T10 | E2E: `scripts/e2e.sh` con puente y `render` falsos; los tres formatos quedan `por_aprobar` | agente principal | T9 | `verificar.sh` en 0 y E2E pasado; cuenta real solo si el dueño la autoriza |
 
+> **T7, la parte del «script de importación desde n8n», se quitó por decisión del dueño del 2026-12-16** («Aclarado» 24
+> de la spec): no se importa nada de n8n y la biblioteca empieza vacía. El resto de T7 (migraciones, búsqueda y fuentes
+> usadas) sigue. Sin fuentes, el carrusel se redacta con tema y brief y sale con el aviso `sin_fuente_de_biblioteca`
+> («Aclarado» 25).
+
 Orden: T0 → (T1, T2, T3) en paralelo → (T4, T5, T6) en paralelo → T7 → T8 → T9 → T10 → revisor → verificador → PR.
 
 Coordinación con la sesión «crm backend» (AGENTS.md, «Varios agentes en paralelo»): antes de tocar un archivo compartido

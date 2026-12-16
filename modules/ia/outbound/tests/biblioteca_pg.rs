@@ -273,7 +273,7 @@ async fn con_marca_salen_primero_los_de_la_marca_luego_los_comunes_y_nunca_los_d
     assert_eq!(sin_marca[0].titulo, "De la marca dos", "y manda la relevancia");
 }
 
-/// Una fuente usada deja de servir SOLO a esa marca (como known_published_source de n8n, por marca y fuente).
+/// Una fuente usada deja de servir SOLO a esa marca (por marca y fuente, como lo hacía n8n).
 #[tokio::test]
 async fn una_fuente_usada_deja_de_servir_solo_a_esa_marca() {
     let Some(pool) = pool_migrado().await else { return };
@@ -578,7 +578,7 @@ async fn la_base_rechaza_lo_que_el_diseno_prohibe() {
     assert!(es_codigo(&e, "23514"), "título vacío: {e}");
     let e = falla(&pool, a, &doc_sql("titulo, origen", "'t', ''"), None).await;
     assert!(es_codigo(&e, "23514"), "origen vacío: {e}");
-    // El mismo origen dos veces en la empresa (importar sin duplicar).
+    // El mismo origen dos veces en la empresa (cargar sin duplicar).
     let ok = doc_sql("titulo, origen", "'t', 'n8n:1'");
     let mut tx = transaccion_de(&pool, a).await.unwrap();
     sqlx::query(sqlx::AssertSqlSafe(ok.clone()))
