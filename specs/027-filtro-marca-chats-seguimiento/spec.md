@@ -1,0 +1,55 @@
+# 027 · Filtro por marca en chats y seguimiento (pieza D de la spec 013)
+
+**Pedido por:** el dueño · **Fecha:** 2026-12-16 · **Estado:** en curso
+**Origen:** spec 019 (marcas por persona), «Aclarado» 3: «filtra todo lo que tiene marca: chats, seguimiento (leads y
+oportunidades), publicaciones…; cada módulo filtra con la consulta del requisito 2». Publicaciones ya lo hace; esta spec lo
+agrega a `conversaciones` (017) y `seguimiento` (018). No cambia la regla de qué marcas ve cada persona (es la de la 019:
+Administrador y Gerencia todas; sin marcas asignadas todas; si no, solo las asignadas y activas).
+
+## Requisitos
+1. **[027-R1] Chats, lectura.** Las líneas (números), la bandeja, el detalle de un chat y las plantillas solo traen lo cuya
+   marca (la de la línea del número) está entre las marcas visibles de la persona. El chat de una marca que no ve es 404 en el
+   detalle.
+2. **[027-R2] Chats, comandos.** Tomar, responder, pasar, devolver al bot, resolver, anotar, marcar leído y reenviar sobre un chat de
+   una marca que la persona no ve dan 404 y no cambian nada.
+3. **[027-R3] Seguimiento, lectura.** La bandeja (y sus conteos), el kanban (y sus totales), la ficha, las tareas de hoy, el resumen y el
+   rendimiento cuentan solo oportunidades de marcas visibles. La ficha de otra marca es 404.
+4. **[027-R4] Seguimiento, comandos.** Mover de etapa, cambiar el asesor, marcar una tarea hecha y registrar una interacción sobre una
+   oportunidad de una marca que no ve dan 404. Crear una oportunidad en una marca que no ve da 404 (la marca «no existe» para
+   esa persona, igual que al pedir una publicación).
+5. **[027-R5] El filtro va dentro del SQL.** Cada consulta recibe las marcas como un parámetro (`marca_id = ANY($n)`; `Todas` es
+   sin filtro): no se lee y se descarta en Rust. El único viaje extra por pedido es leer las marcas visibles (una transacción
+   de 4 sentencias, como en publicaciones).
+6. **[027-R6] La API del bot no cambia** (es por número, con su cuenta de servicio).
+
+## Decisiones
+- **D1 · Un número sin marca lo ve todo el que ve chats.** `lineas_whatsapp.marca_id` admite nulo; esos números (y un chat de un
+  canal que no es un número) no se ocultan por marca. Solo se oculta lo que tiene marca y no está entre las visibles.
+- **D2 · Plantillas.** Cuelgan de un número, así que se filtran igual que las líneas. Las respuestas rápidas no tienen marca y no se
+  filtran. La administración de números y plantillas (`chats:administrar`) es del Administrador, que ve todas.
+- **D3 · 404, nunca 403.** Lo de otra marca «no existe» para la persona (no se revela). Crear una oportunidad en una marca que no
+  ve también da 404, como `pedir` en publicaciones (019).
+- **D4 · Quién decide las marcas.** `kernel::MarcasVisibles::de_actor` y, para una persona, `ConsultaPersonas::marcas_visibles` de
+  usuarios (armada en `apps/api` con `personas_con_marcas`, que ya usa publicaciones). Cada módulo tiene su propio puerto
+  `LeerMarcasVisibles` y su adaptador por la API pública de usuarios (ARCH-04): no se importan entre módulos.
+- **D5 · Comandos de chats.** `cargar` trae la marca del número junto con el chat (sin viaje extra) y el caso de uso la compara con
+  `MarcasVisibles::permite`; `marcar_leido`, que no carga el chat, lleva el filtro dentro de su `UPDATE`.
+- **D6 · Seguimiento.** Cada puerto recibe `&MarcasVisibles` junto al `Alcance` y lo aplica dentro del mismo SQL (`marcas_sql!`). Lo
+  que sale por la API del bot (anotar lo que dijo el bot) usa `Todas`.
+
+## Escenarios (aceptación)
+1. **[027-A1]** Dada Ana (Marketing) con solo la marca A y números de las marcas A y B, cuando lista los números, entonces ve solo el de A.
+2. **[027-A2]** Dados chats de A y de B, cuando Ana lista la bandeja, entonces solo ve los de A (también con `linea` de B: vacía).
+3. **[027-A3]** Cuando Ana abre el chat de B, entonces 404; el de A, 200.
+4. **[027-A4]** Cuando Ana intenta tomar, responder, pasar, resolver, anotar, marcar leído o reenviar sobre el chat de B, entonces 404 y el chat no cambia.
+5. **[027-A5]** Gerencia, y quien no tiene marcas asignadas, ven los dos números y los dos chats.
+6. **[027-A6]** Un número sin marca lo ve Ana.
+7. **[027-A7]** Dadas oportunidades de A y de B, cuando Ana abre la bandeja, el kanban, las tareas de hoy, el resumen y el rendimiento, entonces solo cuentan las de A.
+8. **[027-A8]** Cuando Ana pide la ficha, mueve la etapa, cambia el asesor, marca la tarea o registra una interacción de una oportunidad de B, entonces 404 y no cambia nada.
+9. **[027-A9]** Cuando Ana crea una oportunidad en la marca B, entonces 404; en la A, 201.
+10. **[027-A10]** Gerencia ve y mueve las dos marcas.
+
+## Criterios de éxito
+1. `scripts/verificar.sh` en 0, con las pruebas de seguridad que fallan a propósito si se quita el filtro.
+2. `scripts/e2e.sh` en 0 con los casos de la marca (chats y seguimiento).
+3. Los topes de `apps/api/tests/sentencias.rs` medidos: cada ruta de chats y seguimiento suma las 4 sentencias de leer las marcas.
