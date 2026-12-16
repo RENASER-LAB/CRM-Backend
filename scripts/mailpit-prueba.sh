@@ -7,11 +7,13 @@
 #
 # Nunca manda correo afuera: Mailpit solo guarda lo que recibe.
 set -euo pipefail
+# shellcheck source=scripts/imagenes.sh
+source "$(dirname "$0")/imagenes.sh"
 ACCION=${1:-}; NOMBRE=${2:-}
 [[ -n $NOMBRE ]] || { echo "uso: scripts/mailpit-prueba.sh levantar|borrar <nombre>" >&2; exit 1; }
 case $ACCION in
   levantar)
-    docker run -d --rm --name "$NOMBRE" --memory 128m -p 127.0.0.1::1025 -p 127.0.0.1::8025 axllent/mailpit:v1.35.1 >/dev/null
+    docker run -d --rm --name "$NOMBRE" --memory 128m -p 127.0.0.1::1025 -p 127.0.0.1::8025 "$IMAGEN_MAILPIT" >/dev/null
     SMTP=$(docker port "$NOMBRE" 1025/tcp | head -1 | awk -F: '{print $NF}')
     WEB=$(docker port "$NOMBRE" 8025/tcp | head -1 | awk -F: '{print $NF}')
     for _ in $(seq 1 60); do
