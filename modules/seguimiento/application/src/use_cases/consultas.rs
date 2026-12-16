@@ -7,16 +7,16 @@ use super::error::ErrorSeguimiento;
 use crate::alcance::Alcance;
 use crate::ports::inbound::{ConsultasSeguimiento, FiltroBandeja, FiltroKanban};
 use crate::ports::outbound::{
-    ConsultaEmpresa, CriterioBandeja, FichaLeida, LeerBandeja, LeerContactos, LeerFicha, LeerIndicadores,
-    LeerKanban, LeerTareasDeHoy, Momento, Reloj,
+    ConsultaEmpresa, ConsultaEquipo, CriterioBandeja, FichaLeida, LeerBandeja, LeerContactos, LeerFicha,
+    LeerIndicadores, LeerKanban, LeerTareasDeHoy, Momento, Reloj,
 };
 use crate::vista::{
     AtencionVista, BandejaVista, ColumnaVista, ContactoVista, EmbudoVista, EntradaVista, FichaVista,
     LeadVista, PasoVista, RendimientoVista, ResumenVista, TareaDeHoyVista,
 };
-use kernel::{Actor, ContactoId, EmpresaId, OportunidadId, Permiso};
+use kernel::{Actor, ContactoId, EmpresaId, OportunidadId, Permiso, UsuarioId};
 use seguimiento_domain::{DatosDeAtencion, EstadoAtencion, Etapa, calcular_atencion, estado_de_paso};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use time::OffsetDateTime;
 
 /// Las cinco etapas del camino del embudo; `perdido` se muestra aparte (como `CAMINO` de `embudo-etapas.tsx`).
@@ -29,25 +29,27 @@ const CAMINO_DEL_EMBUDO: [Etapa; 5] = [
 ];
 
 /// Las consultas, genéricas sobre el almacén de lectura, la consulta a empresas, el reloj y el módulo de contactos (DIP).
-pub struct ServicioConsultasSeguimiento<L, E, R, C> {
+pub struct ServicioConsultasSeguimiento<L, E, R, C, P> {
     lectura: L,
     empresas: E,
     reloj: R,
     contactos: C,
+    equipo: P,
 }
 
-impl<L, E, R, C> ServicioConsultasSeguimiento<L, E, R, C>
+impl<L, E, R, C, P> ServicioConsultasSeguimiento<L, E, R, C, P>
 where
     E: ConsultaEmpresa,
     R: Reloj,
     C: LeerContactos,
 {
-    pub fn nuevo(lectura: L, empresas: E, reloj: R, contactos: C) -> Self {
+    pub fn nuevo(lectura: L, empresas: E, reloj: R, contactos: C, equipo: P) -> Self {
         Self {
             lectura,
             empresas,
             reloj,
             contactos,
+            equipo,
         }
     }
 
@@ -88,12 +90,13 @@ fn completar(leads: &mut [LeadVista], contactos: &HashMap<ContactoId, ContactoVi
     }
 }
 
-impl<L, E, R, C> ConsultasSeguimiento for ServicioConsultasSeguimiento<L, E, R, C>
+impl<L, E, R, C, P> ConsultasSeguimiento for ServicioConsultasSeguimiento<L, E, R, C, P>
 where
     L: LeerBandeja + LeerKanban + LeerFicha + LeerTareasDeHoy + LeerIndicadores,
     E: ConsultaEmpresa,
     R: Reloj,
     C: LeerContactos,
+    P: ConsultaEquipo,
 {
     /// Las oportunidades visibles por urgencia, con [`LeerBandeja::bandeja`], el filtro de marca y la pestaña pedida; después
     /// completa los contactos. Una pestaña desconocida es un dato inválido del campo `estado`.
@@ -212,7 +215,10 @@ where
             .await?)
     }
 
-    /// El rendimiento por asesor con [`LeerIndicadores::rendimiento`].
+    /// El rendimiento por asesor con [`LeerIndicadores::rendimiento`], completado con todo el equipo de seguimiento
+    /// ([`ConsultaEquipo::que_manejan`]): quien tiene `seguimiento:manejar` sale aunque tenga 0 oportunidades (decisión del dueño,
+    /// 2026-12-16). Quien ve todo recibe al equipo entero; quien ve lo suyo, solo su fila. Los que tienen oportunidades y ya no
+    /// están en el equipo salen igual, sin nombre.
     async fn rendimiento(
         &self,
         actor: &Actor,
@@ -220,10 +226,32 @@ where
     ) -> Result<Vec<RendimientoVista>, ErrorSeguimiento> {
         let alcance = self.para_leer(actor, empresa).await?;
         let (ahora, zona) = self.momento(empresa).await?;
-        Ok(self
+        let mut filas = self
             .lectura
             .rendimiento(empresa, alcance, Momento { ahora, zona: &zona })
-            .await?)
+            .await?;
+        let equipo = self.equipo.que_manejan(empresa).await?;
+        for f in &mut filas {
+            f.nombre = equipo
+                .iter()
+                .find(|m| m.id == f.asesor_id)
+                .map(|m| m.nombre.clone());
+        }
+        let con_filas: HashSet<UsuarioId> = filas.iter().map(|f| f.asesor_id).collect();
+        let sin_filas = equipo
+            .into_iter()
+            .filter(|m| alcance.persona().is_none_or(|yo| yo == m.id))
+            .filter(|m| !con_filas.contains(&m.id))
+            .map(|m| RendimientoVista {
+                asesor_id: m.id,
+                nombre: Some(m.nombre),
+                asignados: 0,
+                contactados: 0,
+                inscritos: 0,
+                vencidas: 0,
+            });
+        filas.extend(sin_filas);
+        Ok(filas)
     }
 }
 
@@ -233,7 +261,7 @@ fn armar_ficha(f: FichaLeida, contacto: ContactoVista, ahora: OffsetDateTime) ->
     let proxima_tarea = f
         .tareas
         .iter()
-        .filter(|t| t.hecha_en.is_none())
+        .filter(|t| t.hecha_en.is_none() && t.cancelada_en.is_none())
         .map(|t| t.vence_en)
         .min();
     let atencion = calcular_atencion(

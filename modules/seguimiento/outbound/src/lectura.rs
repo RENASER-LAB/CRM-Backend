@@ -496,6 +496,7 @@ impl LeerIndicadores for LecturaSeguimientoPg {
             .map(
                 |(asesor, asignados, contactados, inscritos, vencidas)| RendimientoVista {
                     asesor_id: UsuarioId::desde(asesor),
+                    nombre: None,
                     asignados,
                     contactados,
                     inscritos,

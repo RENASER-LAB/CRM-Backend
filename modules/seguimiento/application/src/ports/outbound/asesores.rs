@@ -14,3 +14,20 @@ pub trait ConsultaAsesores: Send + Sync {
         persona: UsuarioId,
     ) -> impl Future<Output = Result<bool, ErrorAlmacen>> + Send;
 }
+
+/// Una persona del equipo que atiende el seguimiento, con el nombre que su empresa le puso.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MiembroDelEquipo {
+    pub id: UsuarioId,
+    pub nombre: String,
+}
+
+/// Preguntar a otro módulo quién forma el equipo de seguimiento.
+pub trait ConsultaEquipo: Send + Sync {
+    /// Las personas de la empresa con la membresía y la cuenta activas cuyo rol tiene `seguimiento:manejar`, con su nombre. Es
+    /// lo que completa el rendimiento con quienes todavía no tienen oportunidades.
+    fn que_manejan(
+        &self,
+        empresa: EmpresaId,
+    ) -> impl Future<Output = Result<Vec<MiembroDelEquipo>, ErrorAlmacen>> + Send;
+}

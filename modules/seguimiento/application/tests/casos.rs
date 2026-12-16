@@ -80,7 +80,7 @@ fn admin_plataforma() -> Actor {
 }
 
 type Comandos = ServicioComandosSeguimiento<Almacen, Empresas, RelojFijo, Contactos, Personas>;
-type Consultas = ServicioConsultasSeguimiento<Almacen, Empresas, RelojFijo, Contactos>;
+type Consultas = ServicioConsultasSeguimiento<Almacen, Empresas, RelojFijo, Contactos, Personas>;
 
 /// Los dos lados sobre el mismo almacén, los mismos contactos y la misma hora.
 struct Mundo {
@@ -110,13 +110,14 @@ fn mundo() -> Mundo {
             empresas.clone(),
             RelojFijo(ahora()),
             contactos.clone(),
-            personas,
+            personas.clone(),
         ),
         q: ServicioConsultasSeguimiento::nuevo(
             almacen.clone(),
             empresas,
             RelojFijo(ahora()),
             contactos.clone(),
+            personas.clone(),
         ),
         almacen,
         contactos,
@@ -1020,6 +1021,56 @@ async fn cada_consulta_exige_seguimiento_ver_y_cada_persona_ve_lo_suyo() {
     assert_eq!(
         alcances,
         vec![Alcance::Propio(persona(1)), Alcance::Todo, Alcance::Todo]
+    );
+}
+
+#[tokio::test]
+async fn el_rendimiento_lista_a_todo_el_equipo_aunque_no_tenga_oportunidades() {
+    // Aceptación: 018-A30
+    let m = mundo();
+    let con_filas = seguimiento_application::RendimientoVista {
+        asesor_id: persona(2),
+        nombre: None,
+        asignados: 3,
+        contactados: 2,
+        inscritos: 1,
+        vencidas: 1,
+    };
+    // Ana (persona 40, que ya no está en el equipo) todavía tiene una oportunidad: sale, sin nombre.
+    let ya_no_esta = seguimiento_application::RendimientoVista {
+        asesor_id: persona(40),
+        nombre: None,
+        asignados: 1,
+        ..con_filas.clone()
+    };
+    m.almacen.cargar_indicadores(
+        seguimiento_application::ResumenVista {
+            sin_atender: 0,
+            vencidas: 0,
+            inscritos_semana: 0,
+            minutos_primera_respuesta: 0,
+            porcentaje_contactados: 0,
+        },
+        vec![con_filas.clone(), ya_no_esta],
+    );
+    // Quien ve todo recibe a las nueve personas del equipo: la de las tres filas con sus números, las demás en cero y con nombre.
+    let todos = m.q.rendimiento(&gerencia(), A).await.unwrap();
+    assert_eq!(todos.len(), 10, "las 9 del equipo y la que ya no está");
+    let de = |id: u128| todos.iter().find(|r| r.asesor_id == persona(id)).unwrap();
+    assert_eq!((de(2).asignados, de(2).nombre.is_some()), (3, true));
+    assert_eq!(
+        (de(5).asignados, de(5).vencidas, de(5).nombre.is_some()),
+        (0, 0, true)
+    );
+    assert_eq!((de(40).asignados, de(40).nombre.clone()), (1, None));
+    // Quien ve lo suyo recibe de más, del equipo, solo su propia fila (con ceros si no tiene oportunidades), nunca la de otra persona
+    // que tampoco tiene oportunidades. (Las filas con oportunidades ya las limita el almacén real a su alcance.)
+    let suyo = m.q.rendimiento(&asesor(5), A).await.unwrap();
+    let ids: Vec<_> = suyo.iter().map(|r| r.asesor_id).collect();
+    assert!(ids.contains(&persona(5)) && !ids.contains(&persona(3)), "{ids:?}");
+    assert_eq!(
+        suyo.iter().find(|r| r.asesor_id == persona(5)).unwrap().asignados,
+        0
     );
 }
 

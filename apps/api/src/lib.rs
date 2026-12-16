@@ -65,6 +65,7 @@ pub type ConsultasDeSeguimiento = ServicioConsultasSeguimiento<
     EmpresasParaSeguimiento<ConsultasDeEmpresas>,
     RelojDelSistema,
     ContactosDeSeguimiento,
+    AsesoresPorApi<ConsultasDeUsuarios>,
 >;
 pub type ConsultasDeUsuarios =
     ServicioConsultasUsuarios<LecturaUsuariosPg, EmpresasPorApi<ConsultasDeEmpresas>>;
@@ -145,6 +146,7 @@ pub fn servicios_de_seguimiento(
             EmpresasParaSeguimiento(Arc::clone(empresas)),
             RelojDelSistema,
             contactos(),
+            AsesoresPorApi(Arc::clone(consultas_usuarios)),
         )),
     )
 }

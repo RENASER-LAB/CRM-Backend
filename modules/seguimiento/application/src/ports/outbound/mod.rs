@@ -9,7 +9,7 @@ mod escritura;
 mod lectura;
 mod reloj;
 
-pub use asesores::ConsultaAsesores;
+pub use asesores::{ConsultaAsesores, ConsultaEquipo, MiembroDelEquipo};
 pub use contactos::{ErrorContacto, LeerContactos, ResolverContacto};
 pub use empresa::{ConsultaEmpresa, EstadoEmpresa, ZONA_POR_DEFECTO};
 pub use escritura::{

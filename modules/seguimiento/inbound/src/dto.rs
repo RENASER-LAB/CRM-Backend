@@ -556,6 +556,7 @@ impl From<ResumenVista> for ResumenDto {
 #[derive(Serialize)]
 pub struct RendimientoDto {
     asesor_id: Uuid,
+    nombre: Option<String>,
     asignados: i64,
     contactados: i64,
     inscritos: i64,
@@ -566,6 +567,7 @@ impl From<RendimientoVista> for RendimientoDto {
     fn from(r: RendimientoVista) -> Self {
         Self {
             asesor_id: r.asesor_id.valor(),
+            nombre: r.nombre,
             asignados: r.asignados,
             contactados: r.contactados,
             inscritos: r.inscritos,

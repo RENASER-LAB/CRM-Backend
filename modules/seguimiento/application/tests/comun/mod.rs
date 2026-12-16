@@ -9,11 +9,11 @@ use kernel::{
     UsuarioId, Version,
 };
 use seguimiento_application::ports::outbound::{
-    BandejaLeida, ConsultaAsesores, ConsultaEmpresa, CriterioBandeja, ErrorContacto, ErrorGuardar,
-    EstadoEmpresa, FichaLeida, GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada,
-    LeerBandeja, LeerContactos, LeerFicha, LeerIndicadores, LeerKanban, LeerTareasDeHoy, Momento,
-    MovimientoDeEtapa, OportunidadGuardada, Reloj, ResolverContacto, TareaGuardada, TareaHecha,
-    ZONA_POR_DEFECTO,
+    BandejaLeida, ConsultaAsesores, ConsultaEmpresa, ConsultaEquipo, CriterioBandeja, ErrorContacto,
+    ErrorGuardar, EstadoEmpresa, FichaLeida, GuardarInteraccion, GuardarOportunidad, GuardarTarea,
+    InteraccionGuardada, LeerBandeja, LeerContactos, LeerFicha, LeerIndicadores, LeerKanban, LeerTareasDeHoy,
+    MiembroDelEquipo, Momento, MovimientoDeEtapa, OportunidadGuardada, Reloj, ResolverContacto,
+    TareaGuardada, TareaHecha, ZONA_POR_DEFECTO,
 };
 use seguimiento_application::{
     Alcance, ColumnaVista, ContactoVista, RendimientoVista, ResumenVista, TareaDeHoyVista,
@@ -66,6 +66,22 @@ pub struct Personas(pub std::collections::HashSet<(EmpresaId, UsuarioId)>);
 impl ConsultaAsesores for Personas {
     async fn esta_activo(&self, empresa: EmpresaId, persona: UsuarioId) -> Result<bool, ErrorAlmacen> {
         Ok(self.0.contains(&(empresa, persona)))
+    }
+}
+
+impl ConsultaEquipo for Personas {
+    async fn que_manejan(&self, empresa: EmpresaId) -> Result<Vec<MiembroDelEquipo>, ErrorAlmacen> {
+        let mut equipo: Vec<_> = self
+            .0
+            .iter()
+            .filter(|(e, _)| *e == empresa)
+            .map(|(_, p)| MiembroDelEquipo {
+                id: *p,
+                nombre: format!("Persona {}", p.valor().as_u128() & 0xff),
+            })
+            .collect();
+        equipo.sort_by_key(|m| m.id);
+        Ok(equipo)
     }
 }
 

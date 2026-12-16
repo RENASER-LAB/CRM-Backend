@@ -526,8 +526,17 @@ async fn cada_persona_ve_lo_suyo_y_quien_tiene_ver_todo_ve_toda_la_empresa() {
     assert_eq!(bg["datos"].as_array().unwrap().len(), 3);
     let (_, r) = leer(&app, &e.beto, &format!("{}/rendimiento", base(&e.empresa))).await;
     assert_eq!(r.as_array().unwrap().len(), 1);
+    // Quien ve todo recibe a todo el equipo con `seguimiento:manejar` (las seis personas), con 0 si no tiene oportunidades.
     let (_, r) = leer(&app, &e.gerencia, &format!("{}/rendimiento", base(&e.empresa))).await;
-    assert_eq!(r.as_array().unwrap().len(), 2);
+    assert_eq!(r.as_array().unwrap().len(), 6);
+    let con_oportunidades = r
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["asignados"] != json!(0))
+        .count();
+    assert_eq!(con_oportunidades, 2, "Ana y Beto; las otras cuatro salen en cero");
+    assert!(r.as_array().unwrap().iter().all(|f| f["nombre"].is_string()));
     let (_, rs) = leer(&app, &e.beto, &format!("{}/resumen", base(&e.empresa))).await;
     assert_eq!(rs["sin_atender"], json!(1));
     let (_, rs) = leer(&app, &e.gerencia, &format!("{}/resumen", base(&e.empresa))).await;
@@ -1131,9 +1140,34 @@ async fn el_resumen_tareas_de_hoy_y_rendimiento_dan_los_numeros_del_frontend() {
         "(6 + 10 + 2) / 3 = 6 minutos; 3 de 4 contactadas = 75 %"
     );
     let (_, rend) = leer(&app, &e.gerencia, &format!("{}/rendimiento", base(emp))).await;
+    // Todo el equipo con `seguimiento:manejar` (seis personas): Ana primero, con sus números; las otras cinco en cero y con nombre.
+    let filas = rend.as_array().unwrap();
+    assert_eq!(filas.len(), 6, "{rend}");
     assert_eq!(
-        rend,
-        json!([{"asesor_id": e.ana_id, "asignados": 4, "contactados": 3, "inscritos": 2, "vencidas": 2}])
+        (
+            filas[0]["asesor_id"].clone(),
+            filas[0]["asignados"].clone(),
+            filas[0]["contactados"].clone(),
+            filas[0]["inscritos"].clone(),
+            filas[0]["vencidas"].clone()
+        ),
+        (json!(e.ana_id), json!(4), json!(3), json!(2), json!(2))
+    );
+    assert!(
+        filas[1..]
+            .iter()
+            .all(|f| f["asignados"] == json!(0) && f["vencidas"] == json!(0) && f["nombre"].is_string())
+    );
+    // Una sola vez cada persona.
+    let distintos: std::collections::BTreeSet<_> =
+        filas.iter().map(|f| f["asesor_id"].as_str().unwrap()).collect();
+    assert_eq!(distintos.len(), 6);
+    // Quien ve lo suyo no ve a los demás: Beto, sin oportunidades aquí, recibe solo su fila en cero.
+    let (_, suyo) = leer(&app, &e.beto, &format!("{}/rendimiento", base(emp))).await;
+    assert_eq!(suyo.as_array().unwrap().len(), 1);
+    assert_eq!(
+        (suyo[0]["asesor_id"].clone(), suyo[0]["asignados"].clone()),
+        (json!(e.beto_id), json!(0))
     );
     let (_, hoy) = leer(&app, &e.ana, &format!("{}/tareas-hoy", base(emp))).await;
     let por_oportunidad: HashMap<_, _> = hoy
@@ -2696,6 +2730,12 @@ async fn hoy_se_cuenta_en_la_zona_horaria_de_la_empresa() {
         seguimiento_outbound::EmpresasPorApi(Arc::clone(&empresas)),
         RelojFijo(ahora),
         seguimiento_outbound::ContactosPorApi(cc, cq),
+        seguimiento_outbound::AsesoresPorApi(Arc::new(
+            usuarios_application::ServicioConsultasUsuarios::nuevo(
+                usuarios_outbound::LecturaUsuariosPg::nuevo(pool.clone()),
+                usuarios_outbound::EmpresasPorApi(Arc::clone(&empresas)),
+            ),
+        )),
     );
     let admin = Actor {
         usuario: None,

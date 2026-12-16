@@ -234,9 +234,11 @@ pub struct ResumenVista {
 }
 
 /// El rendimiento de un asesor (`RendimientoResponsable` del frontend).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RendimientoVista {
     pub asesor_id: UsuarioId,
+    /// El nombre que su empresa le puso, si sigue en el equipo (activa y con `seguimiento:manejar`).
+    pub nombre: Option<String>,
     pub asignados: i64,
     pub contactados: i64,
     pub inscritos: i64,
