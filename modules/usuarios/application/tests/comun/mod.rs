@@ -2,14 +2,19 @@
 //! una membresía por empresa, versión que sube y cada empresa ve solo lo suyo. Solo para pruebas: si el candado se
 //! envenena, la prueba debe caerse.
 #![allow(clippy::unwrap_used)]
+// Cada archivo de pruebas usa solo una parte de los dobles.
+#![allow(dead_code)]
 
-use kernel::{Autor, EmpresaId, ErrorAlmacen, Limite, Membresia, Permiso, RolId, UsuarioId, Version};
+use kernel::{
+    Autor, EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, Permiso, RolId, UsuarioId, Version,
+};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
 use usuarios_application::ports::outbound::{
-    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, GuardarPermisosRol, GuardarRolesBase,
-    LeerMiembros, LeerPermisosRol, LeerRoles, PersonasGlobales,
+    ConsultaEmpresa, ConsultaMarcasDeEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMarcasDePersona,
+    GuardarMiembro, GuardarPermisosRol, GuardarRolesBase, LeerMarcasDePersona, LeerMiembros, LeerPermisosRol,
+    LeerRoles, PersonaConMarcas, PersonasGlobales,
 };
 use usuarios_application::{MiembroVista, PermisosRolVista, RolVista};
 use usuarios_domain::{
@@ -24,6 +29,9 @@ pub type Anotada = (&'static str, Uuid, Autor);
 /// Versión y permisos de cada rol de cada empresa.
 type PermisosPorRol = HashMap<(EmpresaId, RolId), (Version, Vec<Permiso>)>;
 
+/// Las marcas asignadas a cada persona de cada empresa.
+type MarcasPorPersona = HashMap<(EmpresaId, UsuarioId), Vec<MarcaId>>;
+
 /// Un solo almacén que cumple los puertos de los dos lados. Se clona para dar el mismo estado a los comandos y a las
 /// consultas, como lo hace la misma base en producción.
 #[derive(Default, Clone)]
@@ -34,6 +42,8 @@ pub struct Almacen {
     personas: Arc<Mutex<HashMap<String, (UsuarioId, NombrePersona)>>>,
     miembros: Arc<Mutex<Vec<(EmpresaId, Miembro)>>>,
     contador: Arc<Mutex<u128>>,
+    /// Las marcas asignadas a cada persona de cada empresa, como `membresia_marcas` en PostgreSQL.
+    marcas: Arc<Mutex<MarcasPorPersona>>,
     /// Lo que se anotaría en la auditoría: la acción, el registro sobre el que fue (persona o rol) y el autor, solo de los
     /// cambios que de verdad se guardan, como hace el adaptador de PostgreSQL (un conflicto o un cambio que no cambia
     /// nada no anotan).
@@ -327,6 +337,53 @@ impl LeerMiembros for Almacen {
     }
 }
 
+impl GuardarMarcasDePersona for Almacen {
+    /// Mismo contrato que PostgreSQL: la persona tiene que ser de la empresa; deja exactamente las marcas pedidas, y solo
+    /// anota `asignar_marcas` si el conjunto cambió. Las marcas ya llegan validadas (el doble no sabe de otras empresas).
+    async fn reemplazar_marcas(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+        marcas: &[MarcaId],
+    ) -> Result<Vec<MarcaId>, ErrorGuardar> {
+        self.buscar(empresa, usuario).ok_or(ErrorGuardar::NoExiste)?;
+        let mut nuevas = marcas.to_vec();
+        nuevas.sort();
+        nuevas.dedup();
+        let antes = self
+            .marcas
+            .lock()
+            .unwrap()
+            .insert((empresa, usuario), nuevas.clone())
+            .unwrap_or_default();
+        if antes != nuevas {
+            self.anotar("asignar_marcas", usuario.valor(), autor);
+        }
+        Ok(nuevas)
+    }
+}
+
+impl LeerMarcasDePersona for Almacen {
+    /// Su rol y sus marcas, o `None` si no es de la empresa.
+    async fn marcas_de(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> Result<Option<PersonaConMarcas>, ErrorAlmacen> {
+        Ok(self.buscar(empresa, usuario).map(|m| PersonaConMarcas {
+            rol: m.rol.nombre,
+            marcas: self
+                .marcas
+                .lock()
+                .unwrap()
+                .get(&(empresa, usuario))
+                .cloned()
+                .unwrap_or_default(),
+        }))
+    }
+}
+
 impl PersonasGlobales for Almacen {
     async fn persona_por_correo(&self, correo: &str) -> Result<Option<UsuarioId>, ErrorAlmacen> {
         Ok(self.personas.lock().unwrap().get(correo).map(|(id, _)| *id))
@@ -413,5 +470,23 @@ impl Empresas {
 impl ConsultaEmpresa for Empresas {
     async fn estado(&self, empresa: EmpresaId) -> Result<Option<EstadoEmpresa>, ErrorAlmacen> {
         Ok(self.0.lock().unwrap().get(&empresa).copied())
+    }
+}
+
+/// Las marcas activas de cada empresa, como las diría el módulo de empresas.
+#[derive(Default, Clone)]
+pub struct Marcas(pub Arc<Mutex<HashMap<EmpresaId, Vec<MarcaId>>>>);
+
+impl Marcas {
+    pub fn con(pares: &[(EmpresaId, &[MarcaId])]) -> Self {
+        Self(Arc::new(Mutex::new(
+            pares.iter().map(|(e, m)| (*e, m.to_vec())).collect(),
+        )))
+    }
+}
+
+impl ConsultaMarcasDeEmpresa for Marcas {
+    async fn activas(&self, empresa: EmpresaId) -> Result<Vec<MarcaId>, ErrorAlmacen> {
+        Ok(self.0.lock().unwrap().get(&empresa).cloned().unwrap_or_default())
     }
 }

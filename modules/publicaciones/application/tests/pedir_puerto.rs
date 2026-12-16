@@ -8,7 +8,7 @@ use doble::*;
 use publicaciones_application::ports::inbound::{DatosPedido, PedirPublicaciones};
 use publicaciones_application::use_cases::{EntradaTrabajo, ErrorPedido, PedirPublicacion};
 
-type Caso = PedirPublicacion<MarcasDoble, MarcasDoble, ColaMem, AuditoriaDoble, EntornoDoble>;
+type Caso = PedirPublicacion<MarcasDoble, MarcasDoble, ColaMem, AuditoriaDoble, EntornoDoble, VisiblesDoble>;
 
 fn caso(cola: &ColaMem) -> Caso {
     let marcas = MarcasDoble::default();
@@ -18,6 +18,7 @@ fn caso(cola: &ColaMem) -> Caso {
         cola.clone(),
         AuditoriaDoble::default(),
         EntornoDoble::nuevo(1),
+        VisiblesDoble::default(),
     )
 }
 

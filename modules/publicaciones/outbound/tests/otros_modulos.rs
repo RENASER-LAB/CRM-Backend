@@ -11,15 +11,15 @@ use ia_api::{
     ColaIa, Consumo, ErrorIa, ImagenGenerada, MotivoFallo as MotivoIa, NuevoTrabajo, PedidoImagen,
     PedidoTexto, RespuestaTexto, ServicioIa, Tarea, TrabajoId, TrabajoTomado,
 };
-use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, Permiso, UsuarioId};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, MarcasVisibles, Membresia, Permiso, UsuarioId};
 use publicaciones_application::ports::outbound::{
     AvisarCoordinacion, ColaPedidos, ErrorGuardarImagen, ErrorModelo, EstadoDeEmpresa, GuardarImagen, Imagen,
-    JuzgarImagen, LeerMarca, MotivoAviso, MotivoFallo, NuevoPedido, PedidoJuicio, PedidoPintura,
-    PedidoRedaccion, PintarImagen, RedactarTexto, ResolverActor, TrabajoPedido,
+    JuzgarImagen, LeerMarca, LeerMarcasVisibles, MotivoAviso, MotivoFallo, NuevoPedido, PedidoJuicio,
+    PedidoPintura, PedidoRedaccion, PintarImagen, RedactarTexto, ResolverActor, TrabajoPedido,
 };
 use publicaciones_outbound::{
     ActoresDeUsuarios, AvisoPorTraza, ColaPedidosIa, EmpresasActivas, IaAdaptador, ImagenesEnArchivos,
-    MarcasDeEmpresas,
+    MarcasDeEmpresas, MarcasVisiblesDeUsuarios,
 };
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
@@ -461,6 +461,45 @@ impl ConsultaPersonas for PersonasFalsas {
     /// Publicaciones no avisa por rol: el doble no devuelve a nadie.
     async fn miembros_con_rol(&self, _: EmpresaId, _: &str) -> Result<Vec<Destinatario>, ErrorAlmacen> {
         Ok(Vec::new())
+    }
+    /// Estas pruebas no restringen marcas: el doble dice que ve todas.
+    async fn marcas_visibles(&self, _: EmpresaId, _: UsuarioId) -> Result<MarcasVisibles, ErrorAlmacen> {
+        Ok(MarcasVisibles::Todas)
+    }
+}
+
+/// Un módulo de usuarios que responde siempre las mismas marcas visibles.
+struct PersonasConMarcas(MarcasVisibles);
+
+impl ConsultaPersonas for PersonasConMarcas {
+    async fn por_correo(&self, _: &str) -> Result<Option<UsuarioId>, ErrorAlmacen> {
+        Ok(None)
+    }
+    async fn membresias(&self, _: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
+        Ok(Vec::new())
+    }
+    async fn con_permiso(&self, _: EmpresaId, _: Permiso) -> Result<Vec<PersonaConPermiso>, ErrorAlmacen> {
+        Ok(Vec::new())
+    }
+    async fn miembros_con_rol(&self, _: EmpresaId, _: &str) -> Result<Vec<Destinatario>, ErrorAlmacen> {
+        Ok(Vec::new())
+    }
+    async fn marcas_visibles(&self, _: EmpresaId, _: UsuarioId) -> Result<MarcasVisibles, ErrorAlmacen> {
+        Ok(self.0.clone())
+    }
+}
+
+// Aceptación: 019-R2
+#[tokio::test]
+async fn las_marcas_visibles_son_las_que_dice_la_api_de_usuarios() {
+    let persona = UsuarioId::desde(Uuid::from_u128(7));
+    for dicho in [
+        MarcasVisibles::Todas,
+        MarcasVisibles::Solo(vec![MARCA]),
+        MarcasVisibles::Solo(vec![]),
+    ] {
+        let adaptador = MarcasVisiblesDeUsuarios(PersonasConMarcas(dicho.clone()));
+        assert_eq!(adaptador.marcas_visibles(EMPRESA, persona).await.unwrap(), dicho);
     }
 }
 

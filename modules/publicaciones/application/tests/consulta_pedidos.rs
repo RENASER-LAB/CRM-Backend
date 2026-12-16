@@ -5,7 +5,7 @@
 mod doble;
 
 use doble::*;
-use kernel::{Actor, EmpresaId, ErrorAlmacen, Permiso};
+use kernel::{Actor, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles, Permiso};
 use publicaciones_application::ports::inbound::{ConsultasPedidos, ErrorConsultas};
 use publicaciones_application::ports::outbound::{EstadoDePedido, LeerPedidos, PedidoVista};
 use publicaciones_application::use_cases::ServicioConsultasPedidos;
@@ -36,6 +36,7 @@ impl LeerPedidos for PedidosMem {
 fn pedido() -> PedidoVista {
     PedidoVista {
         trabajo: TRABAJO,
+        marca: MARCA,
         estado: EstadoDePedido::EsperaCupo,
         vuelve_en: Some(OffsetDateTime::UNIX_EPOCH + time::Duration::hours(1)),
         publicacion: None,
@@ -44,13 +45,26 @@ fn pedido() -> PedidoVista {
     }
 }
 
-fn servicio(lectura: PedidosMem, empresa_activa: bool) -> ServicioConsultasPedidos<PedidosMem, MarcasDoble> {
+fn servicio(
+    lectura: PedidosMem,
+    empresa_activa: bool,
+) -> ServicioConsultasPedidos<PedidosMem, MarcasDoble, VisiblesDoble> {
+    servicio_con(lectura, empresa_activa, VisiblesDoble::default())
+}
+
+/// El servicio con las marcas que ve la persona (spec 019).
+fn servicio_con(
+    lectura: PedidosMem,
+    empresa_activa: bool,
+    visibles: VisiblesDoble,
+) -> ServicioConsultasPedidos<PedidosMem, MarcasDoble, VisiblesDoble> {
     ServicioConsultasPedidos::nuevo(
         lectura,
         MarcasDoble {
             empresa_activa: Some(empresa_activa),
             ..MarcasDoble::default()
         },
+        visibles,
     )
 }
 
@@ -168,4 +182,51 @@ async fn sin_el_permiso_de_ver_no_se_ve_el_pedido_y_con_el_permiso_dado_si() {
         permisos_con("Atención al cliente", Permiso::PublicacionesVer),
     );
     assert_eq!(s.ver_pedido(&atencion, EMPRESA, TRABAJO).await.unwrap(), pedido());
+}
+
+// Aceptación: 019-R2
+// Seguridad: el pedido de una marca que la persona no ve «no existe» (404), igual que ver y listar publicaciones.
+#[tokio::test]
+async fn quien_solo_ve_la_marca_a_no_ve_el_pedido_de_la_marca_b() {
+    let otra = MarcaId::desde(Uuid::from_u128(0xA2));
+    let lectura = PedidosMem {
+        pedido: Some(pedido()),
+        ..PedidosMem::default()
+    };
+    let a = actor("Marketing", EMPRESA);
+    // El pedido es de MARCA: quien ve solo OTRA no lo ve; quien ve MARCA, o todas, sí.
+    let e = servicio_con(
+        lectura.clone(),
+        true,
+        VisiblesDoble::con(MarcasVisibles::Solo(vec![otra])),
+    )
+    .ver_pedido(&a, EMPRESA, TRABAJO)
+    .await
+    .unwrap_err();
+    assert_eq!(e, ErrorConsultas::PedidoNoExiste);
+    for visibles in [MarcasVisibles::Solo(vec![MARCA, otra]), MarcasVisibles::Todas] {
+        let p = servicio_con(lectura.clone(), true, VisiblesDoble::con(visibles))
+            .ver_pedido(&a, EMPRESA, TRABAJO)
+            .await
+            .unwrap();
+        assert_eq!(p, pedido());
+    }
+    // Sin ninguna marca visible, tampoco.
+    let e = servicio_con(lectura, true, VisiblesDoble::con(MarcasVisibles::Solo(vec![])))
+        .ver_pedido(&a, EMPRESA, TRABAJO)
+        .await
+        .unwrap_err();
+    assert_eq!(e, ErrorConsultas::PedidoNoExiste);
+}
+
+// Seguridad: sin permiso, ni se lee el pedido ni se pregunta por las marcas.
+#[tokio::test]
+async fn sin_permiso_no_se_pregunta_por_las_marcas() {
+    let visibles = VisiblesDoble::default();
+    let e = servicio_con(PedidosMem::default(), true, visibles.clone())
+        .ver_pedido(&actor("Atención al cliente", EMPRESA), EMPRESA, TRABAJO)
+        .await
+        .unwrap_err();
+    assert_eq!(e, ErrorConsultas::SinPermiso);
+    assert!(visibles.preguntas().is_empty());
 }
