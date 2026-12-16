@@ -10,6 +10,7 @@ kernel.workspace = true
 plataforma.workspace = true
 contactos-api.workspace = true
 empresas-api.workspace = true
+usuarios-api.workspace = true
 seguimiento-application.workspace = true
 seguimiento-domain.workspace = true
 serde_json.workspace = true

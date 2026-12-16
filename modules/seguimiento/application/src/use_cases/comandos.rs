@@ -8,11 +8,11 @@ use crate::ports::inbound::{
     CambiarAsesor, ComandosSeguimiento, CrearOportunidad, MoverDeEtapa, RegistrarInteraccion,
 };
 use crate::ports::outbound::{
-    ConsultaEmpresa, ErrorContacto, ErrorGuardar, EstadoEmpresa, GuardarInteraccion, GuardarOportunidad,
-    GuardarTarea, Reloj, ResolverContacto, TareaGuardada, TareaHecha,
+    ConsultaAsesores, ConsultaEmpresa, ErrorContacto, ErrorGuardar, EstadoEmpresa, GuardarInteraccion,
+    GuardarOportunidad, GuardarTarea, Reloj, ResolverContacto, TareaGuardada, TareaHecha,
 };
 use crate::vista::{InteraccionVista, OportunidadCreadaVista, OportunidadVista, TareaHechaVista, TareaVista};
-use kernel::{Actor, Autor, EmpresaId, ErrorAlmacen, OportunidadId, Permiso, TareaId};
+use kernel::{Actor, Autor, EmpresaId, ErrorAlmacen, OportunidadId, Permiso, TareaId, UsuarioId};
 use seguimiento_api::{ErrorInteraccionDelBot, RegistrarInteraccionDelBot};
 use seguimiento_domain::{
     AutorInteraccion, CambioDeEtapa, ErrorDato, NuevaInteraccion, NuevaOportunidad, Oportunidad, Origen,
@@ -82,25 +82,49 @@ impl From<&TareaGuardada> for TareaVista {
     }
 }
 
-/// Los comandos, genéricos sobre el almacén de escritura, la consulta a empresas, el reloj y el módulo de contactos (DIP).
-pub struct ServicioComandosSeguimiento<A, E, R, C> {
+/// Los comandos, genéricos sobre el almacén de escritura, la consulta a empresas, el reloj, el módulo de contactos y el de personas
+/// (DIP).
+pub struct ServicioComandosSeguimiento<A, E, R, C, P> {
     almacen: A,
     empresas: E,
     reloj: R,
     contactos: C,
+    personas: P,
 }
 
-impl<A, E, R, C> ServicioComandosSeguimiento<A, E, R, C>
+impl<A, E, R, C, P> ServicioComandosSeguimiento<A, E, R, C, P>
 where
     E: ConsultaEmpresa,
+    P: ConsultaAsesores,
 {
-    pub fn nuevo(almacen: A, empresas: E, reloj: R, contactos: C) -> Self {
+    pub fn nuevo(almacen: A, empresas: E, reloj: R, contactos: C, personas: P) -> Self {
         Self {
             almacen,
             empresas,
             reloj,
             contactos,
+            personas,
         }
+    }
+
+    /// Comprueba que la persona a la que se asigna una oportunidad tenga la membresía activa en la empresa. Si es el propio actor y
+    /// su membresía activa ya viene en el [`Actor`], no hace falta preguntar. Si no, [`ConsultaAsesores::esta_activo`] (una
+    /// pregunta a usuarios por su API); una persona sin membresía activa es un dato inválido del campo `asesor_id`.
+    async fn exigir_asesor_activo(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        asesor: UsuarioId,
+    ) -> Result<(), ErrorSeguimiento> {
+        let es_el_actor = actor.usuario == Some(asesor)
+            && actor.membresias.iter().any(|m| m.empresa == empresa && m.activa);
+        if es_el_actor || self.personas.esta_activo(empresa, asesor).await? {
+            return Ok(());
+        }
+        Err(ErrorSeguimiento::DatoInvalido(ErrorDato {
+            campo: "asesor_id",
+            motivo: "esa persona no tiene una membresía activa en la empresa".into(),
+        }))
     }
 
     /// Para cambiar algo: el actor tiene `seguimiento:manejar` y la empresa está activa ([`decidir`]). Devuelve el alcance
@@ -110,12 +134,13 @@ where
     }
 }
 
-impl<A, E, R, C> ComandosSeguimiento for ServicioComandosSeguimiento<A, E, R, C>
+impl<A, E, R, C, P> ComandosSeguimiento for ServicioComandosSeguimiento<A, E, R, C, P>
 where
     A: GuardarOportunidad + GuardarTarea + GuardarInteraccion,
     E: ConsultaEmpresa,
     R: Reloj,
     C: ResolverContacto,
+    P: ConsultaAsesores,
 {
     /// Primero el permiso ([`Self::exigir`]), después el origen (así a quien manda datos malos no se le crea un contacto),
     /// luego busca o crea el contacto en `contactos` por su teléfono y, al final, [`GuardarOportunidad::crear`] guarda la
@@ -129,6 +154,9 @@ where
     ) -> Result<OportunidadCreadaVista, ErrorSeguimiento> {
         self.exigir(actor, empresa).await?;
         let origen = d.origen.as_deref().map(Origen::desde_texto).transpose()?;
+        if let Some(asesor) = d.asesor_id {
+            self.exigir_asesor_activo(actor, empresa, asesor).await?;
+        }
         let contacto = self
             .contactos
             .buscar_o_crear_por_telefono(empresa, &d.telefono)
@@ -172,7 +200,9 @@ where
         Ok(OportunidadVista::from(&o))
     }
 
-    /// Cambia el asesor con [`GuardarOportunidad::cambiar_asesor`], que exige la versión; antes, [`Self::exigir`].
+    /// Cambia el asesor con [`GuardarOportunidad::cambiar_asesor`], que exige la versión; antes, [`Self::exigir`] y que el nuevo
+    /// asesor tenga la membresía activa ([`Self::exigir_asesor_activo`]). Quien no ve todo puede tomar una oportunidad sin asesor
+    /// si se la asigna a sí mismo ([`Alcance::PropioOLibre`]).
     async fn cambiar_asesor(
         &self,
         actor: &Actor,
@@ -181,6 +211,14 @@ where
         d: CambiarAsesor,
     ) -> Result<OportunidadVista, ErrorSeguimiento> {
         let alcance = self.exigir(actor, empresa).await?;
+        if let Some(asesor) = d.asesor_id {
+            self.exigir_asesor_activo(actor, empresa, asesor).await?;
+        }
+        // Quien no ve todo puede tomar una oportunidad sin asesor, pero solo para sí.
+        let alcance = match (alcance, d.asesor_id) {
+            (Alcance::Propio(yo), Some(asesor)) if yo == asesor => Alcance::PropioOLibre(yo),
+            (otro, _) => otro,
+        };
         let o = self
             .almacen
             .cambiar_asesor(
@@ -254,12 +292,13 @@ where
     }
 }
 
-impl<A, E, R, C> RegistrarInteraccionDelBot for ServicioComandosSeguimiento<A, E, R, C>
+impl<A, E, R, C, P> RegistrarInteraccionDelBot for ServicioComandosSeguimiento<A, E, R, C, P>
 where
     A: GuardarInteraccion,
     E: ConsultaEmpresa,
     R: Reloj,
     C: Send + Sync,
+    P: Send + Sync,
 {
     /// Lo que otros módulos piden por la API de seguimiento: anotar lo que el bot le dijo a la persona. No comprueba permisos
     /// (no hay actor: quien llama ya los decidió), pero la empresa tiene que existir y estar activa. La interacción es del bot,

@@ -324,7 +324,7 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
             Err(e) => return Err(error_al_guardar(e)),
         };
         let Some(c) = cambiada else {
-            let existe = existe_visible(&mut tx, empresa, oportunidad, persona).await?;
+            let existe = existe_visible(&mut tx, empresa, oportunidad, persona, false).await?;
             tx.commit().await.map_err(error_almacen)?;
             return Err(if existe {
                 ErrorGuardar::ConflictoVersion
@@ -369,7 +369,8 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
                      asesor_id = $3,
                      version = CASE WHEN asesor_id IS DISTINCT FROM $3 THEN version + 1 ELSE version END,
                      actualizado_en = CASE WHEN asesor_id IS DISTINCT FROM $3 THEN now() ELSE actualizado_en END
-                 WHERE empresa_id = $1 AND id = $2 AND version = $4 AND ($5::uuid IS NULL OR asesor_id = $5)
+                 WHERE empresa_id = $1 AND id = $2 AND version = $4
+                   AND ($5::uuid IS NULL OR asesor_id = $5 OR ($6 AND asesor_id IS NULL))
                  RETURNING ",
             columnas_de_oportunidad!(),
             ", old.asesor_id AS asesor_antes),
@@ -385,11 +386,13 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
         .bind(asesor.map(UsuarioId::valor))
         .bind(version.0)
         .bind(persona)
+        .bind(alcance.incluye_libres())
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_al_guardar)?;
         let Some(c) = cambiada else {
-            let existe = existe_visible(&mut tx, empresa, oportunidad, persona).await?;
+            let existe =
+                existe_visible(&mut tx, empresa, oportunidad, persona, alcance.incluye_libres()).await?;
             tx.commit().await.map_err(error_almacen)?;
             return Err(if existe {
                 ErrorGuardar::ConflictoVersion
@@ -415,14 +418,17 @@ async fn existe_visible(
     empresa: EmpresaId,
     oportunidad: OportunidadId,
     persona: Option<Uuid>,
+    incluye_libres: bool,
 ) -> Result<bool, ErrorAlmacen> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM seguimiento.oportunidades
-                        WHERE empresa_id = $1 AND id = $2 AND ($3::uuid IS NULL OR asesor_id = $3))",
+                        WHERE empresa_id = $1 AND id = $2
+                          AND ($3::uuid IS NULL OR asesor_id = $3 OR ($4 AND asesor_id IS NULL)))",
     )
     .bind(empresa.valor())
     .bind(oportunidad.valor())
     .bind(persona)
+    .bind(incluye_libres)
     .fetch_one(tx)
     .await
     .map_err(error_almacen)

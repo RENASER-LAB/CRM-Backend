@@ -11,6 +11,9 @@ pub enum Alcance {
     Todo,
     /// Solo las oportunidades cuyo asesor es esta persona.
     Propio(UsuarioId),
+    /// Lo suyo y también lo que no tiene asesor: lo que puede tomar para sí quien tiene `seguimiento:manejar` (decisión del
+    /// dueño, 2026-12-16). Solo lo piden los comandos que se la asignan a sí misma.
+    PropioOLibre(UsuarioId),
 }
 
 impl Alcance {
@@ -18,7 +21,12 @@ impl Alcance {
     pub const fn persona(self) -> Option<UsuarioId> {
         match self {
             Self::Todo => None,
-            Self::Propio(p) => Some(p),
+            Self::Propio(p) | Self::PropioOLibre(p) => Some(p),
         }
+    }
+
+    /// ¿Incluye también las oportunidades sin asesor?
+    pub const fn incluye_libres(self) -> bool {
+        matches!(self, Self::PropioOLibre(_))
     }
 }

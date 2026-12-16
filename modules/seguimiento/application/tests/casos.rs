@@ -4,7 +4,7 @@
 
 mod comun;
 
-use comun::{Almacen, Contactos, Empresas, Lectura, RelojFijo};
+use comun::{Almacen, Contactos, Empresas, Lectura, Personas, RelojFijo};
 use kernel::{
     Actor, ActorTipo, ContactoId, EmpresaId, Limite, MarcaId, Membresia, OportunidadId, Permiso, TareaId,
     UsuarioId, Version,
@@ -79,7 +79,7 @@ fn admin_plataforma() -> Actor {
     }
 }
 
-type Comandos = ServicioComandosSeguimiento<Almacen, Empresas, RelojFijo, Contactos>;
+type Comandos = ServicioComandosSeguimiento<Almacen, Empresas, RelojFijo, Contactos, Personas>;
 type Consultas = ServicioConsultasSeguimiento<Almacen, Empresas, RelojFijo, Contactos>;
 
 /// Los dos lados sobre el mismo almacén, los mismos contactos y la misma hora.
@@ -100,12 +100,15 @@ fn mundo() -> Mundo {
         .into(),
     );
     let (almacen, contactos) = (Almacen::default(), Contactos::default());
+    // Las personas 1 a 9 trabajan en A con la membresía activa; las demás no.
+    let personas = Personas((1..=9).map(|n| (A, persona(n))).collect());
     Mundo {
         c: ServicioComandosSeguimiento::nuevo(
             almacen.clone(),
             empresas.clone(),
             RelojFijo(ahora()),
             contactos.clone(),
+            personas,
         ),
         q: ServicioConsultasSeguimiento::nuevo(
             almacen.clone(),
@@ -700,6 +703,106 @@ async fn la_api_del_bot_rechaza_texto_malo_oportunidades_ajenas_y_empresas_suspe
         Err(ErrorInteraccionDelBot::EmpresaSuspendida)
     );
     assert!(m.almacen.interacciones().is_empty());
+}
+
+#[tokio::test]
+async fn solo_se_asigna_un_asesor_con_la_membresia_activa() {
+    // Aceptación: 018-A28
+    let m = mundo();
+    let gerencia = gerencia();
+    let inactivo = persona(40);
+    let con_inactivo = CrearOportunidad {
+        asesor_id: Some(inactivo),
+        ..crear(TELEFONO)
+    };
+    let e = m.c.crear(&gerencia, A, con_inactivo).await.unwrap_err();
+    assert!(
+        matches!(e, ErrorSeguimiento::DatoInvalido(ref d) if d.campo == "asesor_id"),
+        "{e:?}"
+    );
+    assert_eq!(
+        m.contactos.cuantos(A),
+        0,
+        "un asesor inválido no deja ni el contacto"
+    );
+    let o = oportunidad_de(&m, &gerencia, TELEFONO).await;
+    let pedido = CambiarAsesor {
+        version: Version(1),
+        asesor_id: Some(inactivo),
+    };
+    let e = m.c.cambiar_asesor(&gerencia, A, o, pedido).await.unwrap_err();
+    assert!(
+        matches!(e, ErrorSeguimiento::DatoInvalido(ref d) if d.campo == "asesor_id"),
+        "{e:?}"
+    );
+    // Una persona activa sí; y dejarla sin asesor no necesita comprobar a nadie.
+    let ok = CambiarAsesor {
+        version: Version(1),
+        asesor_id: Some(persona(5)),
+    };
+    assert_eq!(
+        m.c.cambiar_asesor(&gerencia, A, o, ok).await.unwrap().asesor_id,
+        Some(persona(5))
+    );
+    let nadie = CambiarAsesor {
+        version: Version(2),
+        asesor_id: None,
+    };
+    assert_eq!(
+        m.c.cambiar_asesor(&gerencia, A, o, nadie)
+            .await
+            .unwrap()
+            .asesor_id,
+        None
+    );
+}
+
+#[tokio::test]
+async fn quien_maneja_toma_una_oportunidad_sin_asesor_solo_para_si() {
+    // Aceptación: 018-A28
+    let m = mundo();
+    let sin_asesor = CrearOportunidad {
+        asesor_id: None,
+        ..crear(TELEFONO)
+    };
+    // Admin-plataforma la crea sin asesor (no es de la empresa): nadie la tiene.
+    let o =
+        m.c.crear(&admin_plataforma(), A, sin_asesor)
+            .await
+            .unwrap()
+            .oportunidad
+            .id;
+    let (ana, beto) = (asesor(1), asesor(2));
+    let asignar = |version, a: u128| CambiarAsesor {
+        version: Version(version),
+        asesor_id: Some(persona(a)),
+    };
+    // No se la puede dar a otra persona ni tomarla para otra.
+    assert_eq!(
+        m.c.cambiar_asesor(&ana, A, o, asignar(1, 2)).await.unwrap_err(),
+        ErrorSeguimiento::NoExiste
+    );
+    // La toma para sí.
+    assert_eq!(
+        m.c.cambiar_asesor(&ana, A, o, asignar(1, 1))
+            .await
+            .unwrap()
+            .asesor_id,
+        Some(persona(1))
+    );
+    // Ya tiene dueña: otro asesor sin ver_todo no se la quita ni se la pasa.
+    assert_eq!(
+        m.c.cambiar_asesor(&beto, A, o, asignar(2, 2)).await.unwrap_err(),
+        ErrorSeguimiento::NoExiste
+    );
+    // Quien ve todo la reasigna.
+    assert_eq!(
+        m.c.cambiar_asesor(&gerencia(), A, o, asignar(2, 2))
+            .await
+            .unwrap()
+            .asesor_id,
+        Some(persona(2))
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

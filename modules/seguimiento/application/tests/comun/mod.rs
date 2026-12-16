@@ -9,10 +9,10 @@ use kernel::{
     UsuarioId, Version,
 };
 use seguimiento_application::ports::outbound::{
-    BandejaLeida, ConsultaEmpresa, CriterioBandeja, ErrorContacto, ErrorGuardar, EstadoEmpresa, FichaLeida,
-    GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada, LeerBandeja, LeerContactos,
-    LeerFicha, LeerIndicadores, LeerKanban, LeerTareasDeHoy, OportunidadGuardada, Reloj, ResolverContacto,
-    TareaGuardada, TareaHecha,
+    BandejaLeida, ConsultaAsesores, ConsultaEmpresa, CriterioBandeja, ErrorContacto, ErrorGuardar,
+    EstadoEmpresa, FichaLeida, GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada,
+    LeerBandeja, LeerContactos, LeerFicha, LeerIndicadores, LeerKanban, LeerTareasDeHoy, OportunidadGuardada,
+    Reloj, ResolverContacto, TareaGuardada, TareaHecha,
 };
 use seguimiento_application::{
     Alcance, ColumnaVista, ContactoVista, RendimientoVista, ResumenVista, TareaDeHoyVista,
@@ -43,6 +43,16 @@ pub struct Empresas(pub HashMap<EmpresaId, EstadoEmpresa>);
 impl ConsultaEmpresa for Empresas {
     async fn estado(&self, empresa: EmpresaId) -> Result<Option<EstadoEmpresa>, ErrorAlmacen> {
         Ok(self.0.get(&empresa).copied())
+    }
+}
+
+/// Las personas con la membresía activa en cada empresa.
+#[derive(Clone, Default)]
+pub struct Personas(pub std::collections::HashSet<(EmpresaId, UsuarioId)>);
+
+impl ConsultaAsesores for Personas {
+    async fn esta_activo(&self, empresa: EmpresaId, persona: UsuarioId) -> Result<bool, ErrorAlmacen> {
+        Ok(self.0.contains(&(empresa, persona)))
     }
 }
 
@@ -238,7 +248,12 @@ impl EstadoAlmacen {
             .iter_mut()
             .filter(|(e, _)| *e == empresa)
             .map(|(_, o)| o)
-            .find(|o| o.id == id && alcance.persona().is_none_or(|p| o.asesor == Some(p)))
+            .find(|o| {
+                o.id == id
+                    && alcance.persona().is_none_or(|p| {
+                        o.asesor == Some(p) || (alcance.incluye_libres() && o.asesor.is_none())
+                    })
+            })
     }
 }
 

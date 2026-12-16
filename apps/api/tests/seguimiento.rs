@@ -1789,7 +1789,11 @@ fn servicios(
         empresas_outbound::LecturaEmpresasPg::nuevo(pool.clone()),
     ));
     let (cc, cq) = crm_api::servicios_de_contactos(pool, &empresas);
-    crm_api::servicios_de_seguimiento(pool, &empresas, &cc, &cq)
+    let usuarios = Arc::new(usuarios_application::ServicioConsultasUsuarios::nuevo(
+        usuarios_outbound::LecturaUsuariosPg::nuevo(pool.clone()),
+        usuarios_outbound::EmpresasPorApi(Arc::clone(&empresas)),
+    ));
+    crm_api::servicios_de_seguimiento(pool, &empresas, &cc, &cq, &usuarios)
 }
 
 #[tokio::test]
@@ -2473,4 +2477,154 @@ async fn cerrar_cancela_las_tareas_pendientes_y_reabrir_arma_la_cadencia_de_nuev
         anotadas(&filas, "cancelar_tareas").last().unwrap()["antes"],
         json!({"tareas_pendientes": 4})
     );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Asesor con la membresía activa y oportunidades sin asesor que se toman (decisión del 2026-12-16).
+
+#[tokio::test]
+async fn solo_se_asigna_un_asesor_con_la_membresia_activa_y_se_comprueba_por_usuarios() {
+    // Aceptación: 018-A28
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let id = id_de(&abrir(&app, &e.ana, &e, &telefono(1)).await);
+    let (s, _, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{}/usuarios/{}/suspender", e.empresa, e.beto_id),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    // Beto, suspendido, no puede ser asesor: ni al crear (y no se crea ni el contacto) ni al cambiar.
+    let cuerpo = json!({"telefono": telefono(2), "marca_id": e.marca, "asesor_id": e.beto_id});
+    let (s, v) = mandar(
+        &app,
+        &e.gerencia,
+        Method::POST,
+        &format!("{}/oportunidades", base(&e.empresa)),
+        cuerpo,
+    )
+    .await;
+    assert_eq!(
+        (s, v["error"]["campo"].clone()),
+        (StatusCode::UNPROCESSABLE_ENTITY, json!("asesor_id")),
+        "{v}"
+    );
+    assert_eq!(contar(&pool, &e.empresa, "seguimiento.oportunidades").await, 1);
+    let ruta = format!("{}/oportunidades/{id}/asesor", base(&e.empresa));
+    let (s, v) = mandar(
+        &app,
+        &e.gerencia,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 1, "asesor_id": e.beto_id}),
+    )
+    .await;
+    assert_eq!(
+        (s, v["error"]["campo"].clone()),
+        (StatusCode::UNPROCESSABLE_ENTITY, json!("asesor_id")),
+        "{v}"
+    );
+    // Reactivado, sí.
+    let (s, _, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{}/usuarios/{}/activar", e.empresa, e.beto_id),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, v) = mandar(
+        &app,
+        &e.gerencia,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 1, "asesor_id": e.beto_id}),
+    )
+    .await;
+    assert_eq!(
+        (s, v["asesor_id"].clone()),
+        (StatusCode::OK, json!(e.beto_id)),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn quien_maneja_toma_una_oportunidad_sin_asesor_solo_para_si_y_no_quita_la_de_otro() {
+    // Aceptación: 018-A28
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let id = id_de(&abrir(&app, &e.ana, &e, &telefono(1)).await);
+    let ruta = format!("{}/oportunidades/{id}/asesor", base(&e.empresa));
+    // Gerencia la deja sin asesor: ya nadie la ve entre los asesores.
+    let (s, _) = mandar(
+        &app,
+        &e.gerencia,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 1, "asesor_id": null}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = leer(&app, &e.ana, &format!("{}/oportunidades/{id}", base(&e.empresa))).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // Beto no se la puede dar a Ana, pero sí tomarla para él.
+    let (s, _) = mandar(
+        &app,
+        &e.beto,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 2, "asesor_id": e.ana_id}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, v) = mandar(
+        &app,
+        &e.beto,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 1, "asesor_id": e.beto_id}),
+    )
+    .await;
+    assert_eq!(
+        (s, v["error"]["codigo"].clone()),
+        (StatusCode::CONFLICT, json!("conflicto_version")),
+        "versión vieja: {v}"
+    );
+    let (s, v) = mandar(
+        &app,
+        &e.beto,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 2, "asesor_id": e.beto_id}),
+    )
+    .await;
+    assert_eq!(
+        (s, v["asesor_id"].clone(), v["version"].clone()),
+        (StatusCode::OK, json!(e.beto_id), json!(3)),
+        "{v}"
+    );
+    // Ya es de Beto: Ana no se la quita ni se la pasa.
+    let (s, _) = mandar(
+        &app,
+        &e.ana,
+        Method::PATCH,
+        &ruta,
+        json!({"version": 3, "asesor_id": e.ana_id}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // Sus tareas pendientes pasaron a Beto.
+    let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&e.empresa)))
+        .await
+        .unwrap();
+    let responsables: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT responsable_id FROM seguimiento.tareas WHERE oportunidad_id = $1",
+    )
+    .bind(uuid(&id))
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(responsables, vec![uuid(&e.beto_id)]);
 }

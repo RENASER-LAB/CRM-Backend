@@ -1816,6 +1816,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "time",
+ "usuarios-api",
  "uuid",
 ]
 

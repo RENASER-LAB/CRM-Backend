@@ -28,8 +28,8 @@ use roles_base::ComandosEmpresasConRolesBase;
 pub use roles_base::{completar_roles_ahora, completar_roles_cada};
 use seguimiento_application::{ServicioComandosSeguimiento, ServicioConsultasSeguimiento};
 use seguimiento_outbound::{
-    ContactosPorApi, EmpresasPorApi as EmpresasParaSeguimiento, EscrituraSeguimientoPg, LecturaSeguimientoPg,
-    RelojDelSistema,
+    AsesoresPorApi, ContactosPorApi, EmpresasPorApi as EmpresasParaSeguimiento, EscrituraSeguimientoPg,
+    LecturaSeguimientoPg, RelojDelSistema,
 };
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -57,6 +57,7 @@ pub type ComandosDeSeguimiento = ServicioComandosSeguimiento<
     EmpresasParaSeguimiento<ConsultasDeEmpresas>,
     RelojDelSistema,
     ContactosDeSeguimiento,
+    AsesoresPorApi<ConsultasDeUsuarios>,
 >;
 /// Las consultas de seguimiento, con las mismas piezas que los comandos.
 pub type ConsultasDeSeguimiento = ServicioConsultasSeguimiento<
@@ -65,7 +66,8 @@ pub type ConsultasDeSeguimiento = ServicioConsultasSeguimiento<
     RelojDelSistema,
     ContactosDeSeguimiento,
 >;
-type ConsultasDeUsuarios = ServicioConsultasUsuarios<LecturaUsuariosPg, EmpresasPorApi<ConsultasDeEmpresas>>;
+pub type ConsultasDeUsuarios =
+    ServicioConsultasUsuarios<LecturaUsuariosPg, EmpresasPorApi<ConsultasDeEmpresas>>;
 type Identidad =
     ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<ConsultasDeUsuarios>>;
 
@@ -127,6 +129,7 @@ pub fn servicios_de_seguimiento(
     empresas: &Arc<ConsultasDeEmpresas>,
     comandos_contactos: &Arc<ComandosDeContactos>,
     consultas_contactos: &Arc<ConsultasDeContactos>,
+    consultas_usuarios: &Arc<ConsultasDeUsuarios>,
 ) -> (Arc<ComandosDeSeguimiento>, Arc<ConsultasDeSeguimiento>) {
     let contactos = || ContactosPorApi(Arc::clone(comandos_contactos), Arc::clone(consultas_contactos));
     (
@@ -135,6 +138,7 @@ pub fn servicios_de_seguimiento(
             EmpresasParaSeguimiento(Arc::clone(empresas)),
             RelojDelSistema,
             contactos(),
+            AsesoresPorApi(Arc::clone(consultas_usuarios)),
         )),
         Arc::new(ServicioConsultasSeguimiento::nuevo(
             LecturaSeguimientoPg::nuevo(pool.clone()),
@@ -216,6 +220,7 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         &consultas_empresas,
         &comandos_contactos,
         &consultas_contactos,
+        &consultas_usuarios,
     );
     let identidad: Arc<Identidad> = Arc::new(ServicioIdentidad::nuevo(
         IntrospeccionKeycloak::nuevo(ConfigKeycloak {

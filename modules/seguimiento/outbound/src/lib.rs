@@ -78,6 +78,7 @@ macro_rules! columnas_de_lead {
     };
 }
 
+mod asesores;
 mod auditoria;
 mod contactos;
 mod empresas;
@@ -86,6 +87,7 @@ mod filas;
 mod lectura;
 mod reloj;
 
+pub use asesores::AsesoresPorApi;
 pub use contactos::ContactosPorApi;
 pub use empresas::EmpresasPorApi;
 pub use escritura::EscrituraSeguimientoPg;

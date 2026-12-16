@@ -2,12 +2,14 @@
 //! consulta nunca usa uno de `escritura`); `empresa`, `reloj` y `contactos` son de los dos lados. Los implementa
 //! `seguimiento-outbound`; en las pruebas, un doble en memoria con el mismo contrato (LSP).
 
+mod asesores;
 mod contactos;
 mod empresa;
 mod escritura;
 mod lectura;
 mod reloj;
 
+pub use asesores::ConsultaAsesores;
 pub use contactos::{ErrorContacto, LeerContactos, ResolverContacto};
 pub use empresa::{ConsultaEmpresa, EstadoEmpresa};
 pub use escritura::{
