@@ -77,6 +77,12 @@ enlaces_pago, pagos y reembolsos.
    cobrado se calculan, no se guardan.
 8. **Orden:** el plan se aprueba ahora; el código empieza cuando contactos y seguimiento estén en main (chats solo para
    enviar recordatorios).
+9. **Devoluciones (2026-12-16, al cerrar T1):** la alerta de pago duplicado desaparece apenas se **registra** la devolución,
+   aunque todavía no esté aprobada. Lo pagado recién baja cuando se **aprueba**, porque ahí se devuelve el dinero. La
+   aprueba siempre una persona distinta de la que la registró, también si es Administrador.
+10. **Anular sin pagos:** un pedido abierto también se puede anular (abierto → anulado).
+11. **Monto distinto:** una captura validada por un monto que no es ni el total ni la separación también sale como excepción,
+    no solo los pagos de pasarela.
 
 ## Escenarios (los de `escenarios.md` que ya tienen prueba)
 ### Ventas
@@ -92,6 +98,7 @@ enlaces_pago, pagos y reembolsos.
 1. **[020-E1]** El código de entrada es `PREFIJO-0001` y se normaliza («tal 1» → «TAL-0001»); uno mal formado no se construye.
 2. **[020-E2]** Check-in: «pasa», «debe» (pasa y se cobra ahí) o «ya ingresó»; repetirlo no cambia la hora de llegada y se puede deshacer. Una inscripción cancelada no pasa.
 3. **[020-E3]** Cupos libres = cupos − Σ(1 + acompañantes) de las no canceladas − ofertas vigentes; sin cupos definidos no hay límite; nunca es negativo.
+4. **[020-E4]** Lista de espera: se ofrece al más antiguo sin oferta y solo con cupo libre; la oferta dura 12 horas y, vencida, pasa al siguiente (bordes: justo a las 12 horas).
 5. **[020-E5]** Inscripción registrada → confirmada → cancelada; la gratuita nace confirmada; cualquier otra transición falla.
 7. **[020-E7]** Una fecha que termina antes de empezar o unos acompañantes negativos no se construyen.
 
