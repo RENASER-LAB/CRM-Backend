@@ -1,1 +1,9 @@
-//! Dominio de eventos: código de entrada, check-in, cupos libres, lista de espera con oferta y recordatorios, con sus reglas. No conoce HTTP, base de datos ni runtime (ARCH-01). Vacío por ahora (spec 020, T0); las reglas llegan con T2.
+//! Dominio de eventos: el código de entrada, la inscripción con su check-in, los cupos libres, la lista de espera con su
+//! oferta de 12 horas, la fecha del evento y los 3 recordatorios con que nace. No conoce HTTP, base de datos ni runtime
+//! (ARCH-01), no lee la hora (la recibe, ARCH-05) y no conoce a `ventas`: si la persona debe algo llega como `Deuda`.
+
+mod codigo;
+mod error;
+
+pub use codigo::{CodigoEntrada, PrefijoCodigo};
+pub use error::ErrorEventos;

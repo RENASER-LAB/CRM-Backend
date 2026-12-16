@@ -89,5 +89,6 @@ enlaces_pago, pagos y reembolsos.
 7. **[020-V7]** Un reembolso es mayor que 0, la suma de los reembolsos no pasa del pago y solo se reembolsa un pago aprobado; se aprueba una sola vez.
 
 ### Eventos
+1. **[020-E1]** El código de entrada es `PREFIJO-0001` y se normaliza («tal 1» → «TAL-0001»); uno mal formado no se construye.
 
 ### HTTP y E2E
