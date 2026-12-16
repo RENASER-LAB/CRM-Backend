@@ -755,10 +755,10 @@ async fn la_landing_no_pisa_el_nombre_ni_el_correo_de_otro_contacto() {
         .registrar(empresa_de(&e), registro("reg-1", &tel(13)))
         .await
         .unwrap();
-    // El mismo teléfono con otro nombre: no pisa.
+    // El mismo teléfono con otro nombre y un correo nuevo (así la sentencia que completa datos sí corre): el nombre no se pisa.
     let otro_nombre = RegistroLanding {
         nombre: "Alguien Más".into(),
-        correo: None,
+        correo: Some("alguien.mas@correo.com".into()),
         ..registro("reg-2", &tel(13))
     };
     s.registrar(empresa_de(&e), otro_nombre).await.unwrap();
