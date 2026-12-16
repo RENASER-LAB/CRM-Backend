@@ -1,7 +1,9 @@
 //! Puerto de entrada de las consultas del equipo: lo que solo lee la bandeja y devuelve vistas.
 
 use crate::use_cases::ErrorChats;
-use crate::vista::{ChatDetalleVista, ChatResumenVista, LineaVista, PlantillaVista, RespuestaRapidaVista};
+use crate::vista::{
+    AsesorVista, ChatDetalleVista, ChatResumenVista, LineaVista, PlantillaVista, RespuestaRapidaVista,
+};
 use conversaciones_domain::CursorBandeja;
 use kernel::{Actor, CanalId, ConversacionId, EmpresaId, Pagina};
 use std::future::Future;
@@ -47,6 +49,12 @@ pub trait ConsultasChats: Send + Sync {
         chat: ConversacionId,
         pagina: VerChat,
     ) -> impl Future<Output = Result<ChatDetalleVista, ErrorChats>> + Send;
+    /// Las personas a las que se les puede pasar un chat: activas y con `chats:atender`.
+    fn asesores(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+    ) -> impl Future<Output = Result<Vec<AsesorVista>, ErrorChats>> + Send;
     /// Los textos listos para responder.
     fn respuestas_rapidas(
         &self,

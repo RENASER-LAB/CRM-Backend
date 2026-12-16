@@ -53,6 +53,9 @@ fn chat_a_http(e: conversaciones_application::ErrorChat) -> ErrorHttp {
             "ventana_cerrada",
             "Pasaron más de 24 horas desde el último mensaje de la persona: solo puedes mandar una plantilla.",
         ),
+        C::NoEstaFallido => {
+            ErrorHttp::conflicto("no_esta_fallido", "Solo se reenvía un mensaje que quedó fallido.")
+        }
         C::EstadoInvalido => {
             ErrorHttp::conflicto("estado_invalido", "El chat no está en un estado que admita eso.")
         }

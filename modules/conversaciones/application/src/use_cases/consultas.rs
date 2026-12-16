@@ -5,25 +5,32 @@ use super::acceso::estado_empresa;
 use super::error::ErrorChats;
 use crate::ports::inbound::{ConsultasChats, FiltroBandeja, VerChat};
 use crate::ports::outbound::{
-    ConsultaEmpresa, EstadoEmpresa, FiltroLectura, LeerBandeja, LeerChat, LeerLineas, LeerPlantillas,
-    LeerRespuestasRapidas,
+    ConsultaAsesores, ConsultaEmpresa, EstadoEmpresa, FiltroLectura, LeerBandeja, LeerChat, LeerLineas,
+    LeerPlantillas, LeerRespuestasRapidas,
 };
-use crate::vista::{ChatDetalleVista, ChatResumenVista, LineaVista, PlantillaVista, RespuestaRapidaVista};
+use crate::vista::{
+    AsesorVista, ChatDetalleVista, ChatResumenVista, LineaVista, PlantillaVista, RespuestaRapidaVista,
+};
 use conversaciones_domain::{Busqueda, CursorBandeja, CursorMensajes, Seccion};
 use kernel::{Acceso, Actor, CanalId, ConversacionId, EmpresaId, Limite, Pagina, Permiso};
 
 /// Las consultas, genéricas sobre el almacén de lectura y la consulta a empresas (DIP).
-pub struct ServicioConsultasChats<L, E> {
+pub struct ServicioConsultasChats<L, E, S> {
     lectura: L,
     empresas: E,
+    asesores: S,
 }
 
-impl<L, E> ServicioConsultasChats<L, E>
+impl<L, E, S> ServicioConsultasChats<L, E, S>
 where
     E: ConsultaEmpresa,
 {
-    pub fn nuevo(lectura: L, empresas: E) -> Self {
-        Self { lectura, empresas }
+    pub fn nuevo(lectura: L, empresas: E, asesores: S) -> Self {
+        Self {
+            lectura,
+            empresas,
+            asesores,
+        }
     }
 
     /// Para leer: la empresa existe y el actor tiene `chats:ver` ([`Actor::puede`]). A quien no la ve, como si no existiera; a
@@ -42,10 +49,11 @@ where
     }
 }
 
-impl<L, E> ConsultasChats for ServicioConsultasChats<L, E>
+impl<L, E, S> ConsultasChats for ServicioConsultasChats<L, E, S>
 where
     L: LeerLineas + LeerBandeja + LeerChat + LeerRespuestasRapidas + LeerPlantillas,
     E: ConsultaEmpresa,
+    S: ConsultaAsesores,
 {
     /// Los números con [`LeerLineas::lineas`], si el actor tiene `chats:ver`.
     async fn lineas(&self, actor: &Actor, empresa: EmpresaId) -> Result<Vec<LineaVista>, ErrorChats> {
@@ -107,6 +115,17 @@ where
             .chat(empresa, chat, Limite::desde(pagina.mensajes_limite), antes)
             .await?
             .ok_or(ErrorChats::NoExiste)
+    }
+
+    /// Las personas a las que se les puede pasar un chat con [`ConsultaAsesores::asesores`] (la API de usuarios), si el actor
+    /// tiene `chats:ver`.
+    async fn asesores(&self, actor: &Actor, empresa: EmpresaId) -> Result<Vec<AsesorVista>, ErrorChats> {
+        self.para_leer(actor, empresa).await?;
+        let personas = self.asesores.asesores(empresa).await?;
+        Ok(personas
+            .into_iter()
+            .map(|(id, nombre)| AsesorVista { id, nombre })
+            .collect())
     }
 
     /// Las respuestas rápidas con [`LeerRespuestasRapidas::respuestas_rapidas`].

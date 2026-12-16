@@ -125,6 +125,13 @@ pub struct PlantillaVista {
     pub estado_meta: String,
 }
 
+/// Una persona a la que se le puede pasar un chat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AsesorVista {
+    pub id: UsuarioId,
+    pub nombre: String,
+}
+
 /// Un texto listo para que el asesor responda.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RespuestaRapidaVista {

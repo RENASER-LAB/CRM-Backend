@@ -277,3 +277,42 @@ fn un_chat_guardado_incoherente_no_se_reconstruye() {
         Conversacion::reconstruir(datos(EstadoConversacion::Cerrada, None, Some(MotivoCierre::Bot))).is_ok()
     );
 }
+
+#[test]
+fn reenviar_solo_un_mensaje_fallido_de_un_chat_propio_y_con_la_ventana_para_el_texto() {
+    // Aceptación: 017-A41
+    use conversaciones_domain::{EstadoEntrega, TipoMensaje};
+    let fallido = Some(EstadoEntrega::Fallido);
+    let c = de_ana();
+    assert_eq!(c.reenviar(ANA, TipoMensaje::Texto, fallido, ahora()), Ok(()));
+    assert_eq!(
+        c.reenviar(LUIS, TipoMensaje::Texto, fallido, ahora()),
+        Err(ErrorChat::NoEsSuyo)
+    );
+    for otro in [
+        None,
+        Some(EstadoEntrega::Enviado),
+        Some(EstadoEntrega::Entregado),
+        Some(EstadoEntrega::Leido),
+    ] {
+        assert_eq!(
+            c.reenviar(ANA, TipoMensaje::Texto, otro, ahora()),
+            Err(ErrorChat::NoEstaFallido),
+            "{otro:?}"
+        );
+    }
+    // Con la ventana cerrada el texto no se reenvía, pero una plantilla sí.
+    let viejo = chat(
+        EstadoConversacion::Equipo,
+        Some(ANA),
+        Some(ahora() - Duration::hours(30)),
+    );
+    assert_eq!(
+        viejo.reenviar(ANA, TipoMensaje::Texto, fallido, ahora()),
+        Err(ErrorChat::VentanaCerrada)
+    );
+    assert_eq!(
+        viejo.reenviar(ANA, TipoMensaje::Plantilla, fallido, ahora()),
+        Ok(())
+    );
+}

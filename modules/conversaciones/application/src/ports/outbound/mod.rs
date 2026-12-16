@@ -5,9 +5,10 @@ mod externos;
 mod lectura;
 
 pub use escritura::{
-    CargarChat, CargarPlantilla, ChatCargado, ColaDeSalida, CuentasDelBot, EntranteAGuardar, ErrorGuardar,
-    GuardarCalificacion, GuardarCambio, GuardarEntrante, GuardarMensajeDelBot, GuardarNota, GuardarRespuesta,
-    LineaDelBot, MensajeGuardado, NotaGuardada, ReconocerEntrante,
+    CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ColaDeSalida, CuentasDelBot, EntranteAGuardar,
+    ErrorGuardar, GuardarCalificacion, GuardarCambio, GuardarEntrante, GuardarLectura, GuardarMensajeDelBot,
+    GuardarNota, GuardarReenvio, GuardarRespuesta, LineaDelBot, MensajeCargado, MensajeGuardado,
+    NotaGuardada, ReconocerEntrante,
 };
 pub use externos::{
     ConsultaAsesores, ConsultaEmpresa, ContactoDelChat, ContactosDelChat, ErrorContacto, EstadoEmpresa, Reloj,

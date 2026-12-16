@@ -55,7 +55,11 @@ type ComandosDeChats = ServicioComandosChats<
     AsesoresPorApi<ConsultasDeUsuarios>,
     RelojDelSistema,
 >;
-type ConsultasDeChats = ServicioConsultasChats<LecturaChatsPg, EmpresasParaChats<ConsultasDeEmpresas>>;
+type ConsultasDeChats = ServicioConsultasChats<
+    LecturaChatsPg,
+    EmpresasParaChats<ConsultasDeEmpresas>,
+    AsesoresPorApi<ConsultasDeUsuarios>,
+>;
 /// Lo que usa el bot externo: el mismo almacén, y contactos por su API. Implementa también `conversaciones_api::SalidaDeMensajes`.
 type ComandosDelBot = ServicioComandosBot<
     EscrituraChatsPg,
@@ -136,6 +140,7 @@ fn servicios_de_chats(
         Arc::new(ServicioConsultasChats::nuevo(
             LecturaChatsPg::nuevo(pool.clone()),
             EmpresasParaChats(Arc::clone(empresas)),
+            AsesoresPorApi(Arc::clone(usuarios)),
         )),
         Arc::new(ServicioComandosBot::nuevo(
             EscrituraChatsPg::nuevo(pool.clone()),

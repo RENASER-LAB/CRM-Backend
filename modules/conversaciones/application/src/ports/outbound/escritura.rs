@@ -5,7 +5,8 @@
 use crate::vista::EntranteRegistrado;
 use conversaciones_api::{ConfirmacionDeEntrega, Entrega, MensajeParaEnviar};
 use conversaciones_domain::{
-    Cambio, Conversacion, IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, Plantilla, Tema,
+    Cambio, Conversacion, EstadoEntrega, IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion,
+    Plantilla, Tema, TipoMensaje,
 };
 use kernel::{
     Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, MensajeId, PlantillaId, UsuarioId,
@@ -221,4 +222,51 @@ pub trait ColaDeSalida: Send + Sync {
         mensaje: MensajeId,
         confirmacion: &ConfirmacionDeEntrega,
     ) -> impl Future<Output = Result<Entrega, ErrorGuardar>> + Send;
+}
+
+/// Un mensaje del equipo leído para reenviarlo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MensajeCargado {
+    pub id: MensajeId,
+    pub conversacion: ConversacionId,
+    pub autor: Option<UsuarioId>,
+    pub tipo: TipoMensaje,
+    pub contenido: Option<String>,
+    pub plantilla: Option<PlantillaId>,
+    pub entrega: Option<EstadoEntrega>,
+    pub enviado_en: OffsetDateTime,
+}
+
+/// Leer un mensaje del equipo para decidir si se reenvía.
+pub trait CargarMensaje: Send + Sync {
+    /// El mensaje del equipo de la empresa, o `None` si no existe, es de otra empresa o no es del equipo.
+    fn mensaje(
+        &self,
+        empresa: EmpresaId,
+        mensaje: MensajeId,
+    ) -> impl Future<Output = Result<Option<MensajeCargado>, ErrorAlmacen>> + Send;
+}
+
+/// Volver a poner en la cola de salida un mensaje fallido.
+pub trait GuardarReenvio: Send + Sync {
+    /// En una transacción: deja el mensaje sin estado de entrega y su salida `pendiente` con los intentos en cero, solo si
+    /// sigue `fallido`; si no, [`ErrorGuardar::ConflictoVersion`]. Anota `reenviar`.
+    fn guardar_reenvio(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        mensaje: MensajeId,
+    ) -> impl Future<Output = Result<(), ErrorGuardar>> + Send;
+}
+
+/// Marcar un chat como leído.
+pub trait GuardarLectura: Send + Sync {
+    /// Sube `leida_hasta` del chat a ahora y anota `marcar_leido`, en una transacción. [`ErrorGuardar::NoExiste`] si el chat no
+    /// es de la empresa.
+    fn marcar_leido(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        conversacion: ConversacionId,
+    ) -> impl Future<Output = Result<(), ErrorGuardar>> + Send;
 }

@@ -6,18 +6,19 @@
 
 use conversaciones_api::{ARRIENDOS_MAXIMOS, ConfirmacionDeEntrega, Entrega, MensajeParaEnviar};
 use conversaciones_application::ports::outbound::{
-    CargarChat, CargarPlantilla, ChatCargado, ColaDeSalida, ConsultaAsesores, ConsultaEmpresa,
+    CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ColaDeSalida, ConsultaAsesores, ConsultaEmpresa,
     ContactoDelChat, ContactosDelChat, CuentasDelBot, EntranteAGuardar, ErrorContacto, ErrorGuardar,
-    EstadoEmpresa, FiltroLectura, GuardarCalificacion, GuardarCambio, GuardarEntrante, GuardarMensajeDelBot,
-    GuardarNota, GuardarRespuesta, LeerBandeja, LeerChat, LeerLineas, LeerPlantillas, LeerRespuestasRapidas,
-    LineaDelBot, MensajeGuardado, NotaGuardada, ReconocerEntrante, Reloj,
+    EstadoEmpresa, FiltroLectura, GuardarCalificacion, GuardarCambio, GuardarEntrante, GuardarLectura,
+    GuardarMensajeDelBot, GuardarNota, GuardarReenvio, GuardarRespuesta, LeerBandeja, LeerChat, LeerLineas,
+    LeerPlantillas, LeerRespuestasRapidas, LineaDelBot, MensajeCargado, MensajeGuardado, NotaGuardada,
+    ReconocerEntrante, Reloj,
 };
 use conversaciones_application::{
     ChatDetalleVista, ChatResumenVista, EntranteRegistrado, LineaVista, PlantillaVista, RespuestaRapidaVista,
 };
 use conversaciones_domain::{
     AutorMensaje, Cambio, Conversacion, CursorMensajes, DatosConversacion, EstadoConversacion, EstadoEntrega,
-    IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, Plantilla, Tema,
+    IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, Plantilla, Tema, TipoMensaje,
 };
 use kernel::{
     Actor, Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, Limite, Membresia, MensajeId,
@@ -64,6 +65,8 @@ pub struct FilaMensaje {
     pub contenido: Option<String>,
     pub id_externo: Option<String>,
     pub estado: Option<EstadoEntrega>,
+    /// El mensaje fue una plantilla.
+    pub plantilla: bool,
 }
 
 /// La salida de un mensaje del equipo: `pendiente`, `arrendada` o `terminada`.
@@ -93,6 +96,8 @@ pub struct Datos {
     pub ahora: Option<OffsetDateTime>,
     /// La próxima vez que se guarde un cambio, otra persona ya lo cambió (sube la versión por debajo).
     pub otro_cambia_antes: bool,
+    /// Los chats que alguien marcó como leídos.
+    pub leidos: Vec<ConversacionId>,
     pub cae: bool,
     pub filtro_pedido: Option<FiltroLectura>,
     pub siguiente: u128,
@@ -262,6 +267,14 @@ impl ConsultaEmpresa for Mundo {
 }
 
 impl ConsultaAsesores for Mundo {
+    async fn asesores(&self, _: EmpresaId) -> Result<Vec<(UsuarioId, String)>, ErrorAlmacen> {
+        let mut v: Vec<UsuarioId> = self.con(|d| d.asesores.iter().copied().collect());
+        v.sort();
+        Ok(v.into_iter()
+            .map(|id| (id, format!("Asesor {}", id.valor().as_u128())))
+            .collect())
+    }
+
     async fn es_asesor(&self, _: EmpresaId, persona: UsuarioId) -> Result<bool, ErrorAlmacen> {
         Ok(self.con(|d| d.asesores.contains(&persona)))
     }
@@ -384,6 +397,7 @@ impl GuardarRespuesta for Mundo {
                 contenido: Some(mensaje.contenido.clone()),
                 id_externo: None,
                 estado: None,
+                plantilla: false,
             });
             d.salidas.push(FilaSalida {
                 mensaje: id,
@@ -537,6 +551,7 @@ impl GuardarEntrante for Mundo {
                 contenido: e.mensaje.contenido.as_ref().map(|c| c.como_texto().to_owned()),
                 id_externo: Some(e.mensaje.id_externo.como_texto().to_owned()),
                 estado: None,
+                plantilla: false,
             });
             d.auditoria.push((tipo_de(autor), "recibir_mensaje"));
             Ok(EntranteRegistrado {
@@ -583,6 +598,7 @@ impl GuardarMensajeDelBot for Mundo {
                 contenido: m.contenido.as_ref().map(|c| c.como_texto().to_owned()),
                 id_externo: Some(m.id_externo.como_texto().to_owned()),
                 estado: None,
+                plantilla: false,
             });
             d.auditoria.push((tipo_de(autor), "registrar_mensaje_del_bot"));
             Ok((id, false))
@@ -774,5 +790,78 @@ impl LeerPlantillas for Mundo {
         _: Option<CanalId>,
     ) -> Result<Vec<PlantillaVista>, ErrorAlmacen> {
         Ok(Vec::new())
+    }
+}
+
+impl CargarMensaje for Mundo {
+    async fn mensaje(
+        &self,
+        _: EmpresaId,
+        mensaje: MensajeId,
+    ) -> Result<Option<MensajeCargado>, ErrorAlmacen> {
+        Ok(self.con(|d| {
+            let m = d
+                .mensajes
+                .iter()
+                .find(|m| m.id == mensaje && m.autor == AutorMensaje::Equipo)?;
+            Some(MensajeCargado {
+                id: m.id,
+                conversacion: m.chat,
+                autor: Some(ANA),
+                tipo: if m.plantilla {
+                    TipoMensaje::Plantilla
+                } else {
+                    TipoMensaje::Texto
+                },
+                contenido: m.contenido.clone(),
+                plantilla: None,
+                entrega: m.estado,
+                enviado_en: d.ahora.unwrap(),
+            })
+        }))
+    }
+}
+
+impl GuardarReenvio for Mundo {
+    /// Solo si sigue fallido; deja la salida pendiente de nuevo y sin intentos.
+    async fn guardar_reenvio(
+        &self,
+        autor: &Autor,
+        _: EmpresaId,
+        mensaje: MensajeId,
+    ) -> Result<(), ErrorGuardar> {
+        self.con(|d| {
+            let m = d
+                .mensajes
+                .iter_mut()
+                .find(|m| m.id == mensaje)
+                .ok_or(ErrorGuardar::NoExiste)?;
+            if m.estado != Some(EstadoEntrega::Fallido) {
+                return Err(ErrorGuardar::ConflictoVersion);
+            }
+            m.estado = None;
+            for s in d.salidas.iter_mut().filter(|s| s.mensaje == mensaje) {
+                s.estado = "pendiente";
+                s.intentos = 0;
+            }
+            d.auditoria.push((tipo_de(autor), "reenviar"));
+            Ok(())
+        })
+    }
+}
+
+impl GuardarLectura for Mundo {
+    async fn marcar_leido(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        conversacion: ConversacionId,
+    ) -> Result<(), ErrorGuardar> {
+        self.con(|d| {
+            fila(d, empresa, conversacion).ok_or(ErrorGuardar::NoExiste)?;
+            d.leidos.push(conversacion);
+            d.auditoria.push((tipo_de(autor), "marcar_leido"));
+            Ok(())
+        })
     }
 }

@@ -4,12 +4,14 @@
 //! está en `entrantes.rs` y la cola de salida en `salida.rs`; lo que solo lee, en `lectura.rs`.
 
 use crate::auditoria::{self, ENTIDAD_CHAT, ENTIDAD_MENSAJE};
-use crate::filas::{FilaCarga, SQL_CARGAR};
+use crate::filas::{FilaCarga, SQL_CARGAR, corrupto};
 use conversaciones_application::ports::outbound::{
-    CargarChat, CargarPlantilla, ChatCargado, ErrorGuardar, GuardarCambio, GuardarNota, GuardarRespuesta,
-    MensajeGuardado, NotaGuardada,
+    CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ErrorGuardar, GuardarCambio, GuardarLectura,
+    GuardarNota, GuardarReenvio, GuardarRespuesta, MensajeCargado, MensajeGuardado, NotaGuardada,
 };
-use conversaciones_domain::{Cambio, Conversacion, MensajeDelEquipo, Nota, Plantilla};
+use conversaciones_domain::{
+    Cambio, Conversacion, EstadoEntrega, MensajeDelEquipo, Nota, Plantilla, TipoMensaje,
+};
 use kernel::{
     Autor, Cambios, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, MensajeId, PlantillaId,
     RegistrarAuditoria, UsuarioId, Version,
@@ -271,5 +273,130 @@ impl RegistrarAuditoria for EscrituraChatsPg {
     /// [`plataforma::auditoria::registrar_suelto`].
     async fn registrar(&self, evento: &kernel::EventoAuditoria) -> Result<(), ErrorAlmacen> {
         plataforma::auditoria::registrar_suelto(&self.pool, auditoria::SQL_INSERTAR, evento).await
+    }
+}
+
+/// Un mensaje del equipo, para reenviarlo.
+const SQL_MENSAJE: &str =
+    "SELECT id, conversacion_id, autor_id, tipo, contenido, plantilla_id, estado_entrega, enviado_en
+    FROM conversaciones.mensajes WHERE empresa_id = $1 AND id = $2 AND autor_tipo = 'equipo'";
+
+/// Deja el mensaje sin estado de entrega y su salida pendiente con los intentos en cero, solo si sigue fallido. Devuelve cuántos
+/// mensajes cambió (0 o 1).
+const SQL_REENVIAR: &str = "WITH m AS (
+        UPDATE conversaciones.mensajes SET estado_entrega = NULL
+        WHERE empresa_id = $1 AND id = $2 AND autor_tipo = 'equipo' AND estado_entrega = 'fallido' RETURNING id),
+    s AS (
+        UPDATE conversaciones.salidas SET estado = 'pendiente', intentos = 0, arrendada_hasta = NULL, actualizado_en = now()
+        WHERE empresa_id = $1 AND mensaje_id = $2 AND EXISTS (SELECT 1 FROM m) RETURNING 1)
+    SELECT count(*) FROM m";
+
+impl CargarMensaje for EscrituraChatsPg {
+    /// Lee el mensaje del equipo con [`SQL_MENSAJE`], en la transacción de la empresa.
+    async fn mensaje(
+        &self,
+        empresa: EmpresaId,
+        mensaje: MensajeId,
+    ) -> Result<Option<MensajeCargado>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let fila: Option<(
+            Uuid,
+            Uuid,
+            Option<Uuid>,
+            String,
+            Option<String>,
+            Option<Uuid>,
+            Option<String>,
+            OffsetDateTime,
+        )> = sqlx::query_as(SQL_MENSAJE)
+            .bind(empresa.valor())
+            .bind(mensaje.valor())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        fila.map(
+            |(id, chat, autor, tipo, contenido, plantilla, entrega, enviado_en)| {
+                Ok(MensajeCargado {
+                    id: MensajeId::desde(id),
+                    conversacion: ConversacionId::desde(chat),
+                    autor: autor.map(UsuarioId::desde),
+                    tipo: TipoMensaje::desde_texto(&tipo).map_err(corrupto)?,
+                    contenido,
+                    plantilla: plantilla.map(PlantillaId::desde),
+                    entrega: entrega
+                        .as_deref()
+                        .map(EstadoEntrega::desde_texto)
+                        .transpose()
+                        .map_err(corrupto)?,
+                    enviado_en,
+                })
+            },
+        )
+        .transpose()
+    }
+}
+
+impl GuardarReenvio for EscrituraChatsPg {
+    /// Una sola sentencia ([`SQL_REENVIAR`]) más la fila de auditoría `reenviar` (con el estado de antes y de ahora, sin el
+    /// texto). Si ya no estaba fallido (otro lo reenvió o el bot lo confirmó), es un conflicto.
+    async fn guardar_reenvio(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        mensaje: MensajeId,
+    ) -> Result<(), ErrorGuardar> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let (cambiados,): (i64,) = sqlx::query_as(SQL_REENVIAR)
+            .bind(empresa.valor())
+            .bind(mensaje.valor())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+        if cambiados == 0 {
+            return Err(ErrorGuardar::ConflictoVersion);
+        }
+        let cambios = auditoria::cambios(
+            json!({"estado_entrega": "fallido"}),
+            json!({"estado_entrega": null}),
+        )?;
+        let evento = auditoria::evento(
+            empresa,
+            autor,
+            "reenviar",
+            ENTIDAD_MENSAJE,
+            Some(mensaje.valor()),
+            cambios,
+        );
+        auditoria::anotar(&mut tx, &evento).await?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(())
+    }
+}
+
+impl GuardarLectura for EscrituraChatsPg {
+    /// `UPDATE` de `leida_hasta` del chat (si no es de la empresa, no toca nada y no existe) y la fila de auditoría
+    /// `marcar_leido`, en una transacción.
+    async fn marcar_leido(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        conversacion: ConversacionId,
+    ) -> Result<(), ErrorGuardar> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let id: Option<Uuid> = sqlx::query_scalar(
+            "UPDATE conversaciones.conversaciones SET leida_hasta = now() WHERE empresa_id = $1 AND id = $2 RETURNING id",
+        )
+        .bind(empresa.valor())
+        .bind(conversacion.valor())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        let id = id.ok_or(ErrorGuardar::NoExiste)?;
+        let cambios = auditoria::cambios(Value::Null, json!({"leido": true}))?;
+        let evento = auditoria::evento(empresa, autor, "marcar_leido", ENTIDAD_CHAT, Some(id), cambios);
+        auditoria::anotar(&mut tx, &evento).await?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(())
     }
 }

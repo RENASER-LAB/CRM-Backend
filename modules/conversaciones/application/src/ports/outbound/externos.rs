@@ -22,6 +22,12 @@ pub trait ConsultaEmpresa: Send + Sync {
 
 /// Preguntar por las personas del equipo sin depender del módulo de usuarios (DIP).
 pub trait ConsultaAsesores: Send + Sync {
+    /// Las personas del equipo de la empresa que pueden atender chats (activas, con `chats:atender`), por nombre.
+    fn asesores(
+        &self,
+        empresa: EmpresaId,
+    ) -> impl Future<Output = Result<Vec<(UsuarioId, String)>, ErrorAlmacen>> + Send;
+
     /// ¿Es una persona del equipo de la empresa que puede atender chats? Tiene que tener una membresía activa con el
     /// permiso `chats:atender`.
     fn es_asesor(

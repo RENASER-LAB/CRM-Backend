@@ -3,9 +3,10 @@
 
 use conversaciones_api::MensajeParaEnviar;
 use conversaciones_application::{
-    Anotar, CalificacionVista, ChatDetalleVista, ChatEstadoVista, ChatResumenVista, EntranteDelBot,
-    EntranteRegistrado, FiltroBandeja, LineaVista, MensajeDelBot, MensajeVista, NotaVista, PasarChat,
-    PaseVista, PedirPaseDelBot, PlantillaVista, ResolverChat, ResponderChat, RespuestaRapidaVista, VerChat,
+    Anotar, AsesorVista, CalificacionVista, ChatDetalleVista, ChatEstadoVista, ChatResumenVista,
+    EntranteDelBot, EntranteRegistrado, FiltroBandeja, LineaVista, MensajeDelBot, MensajeVista, NotaVista,
+    PasarChat, PaseVista, PedirPaseDelBot, PlantillaVista, ResolverChat, ResponderChat, RespuestaRapidaVista,
+    VerChat,
 };
 use kernel::{CanalId, Pagina, PlantillaId, UsuarioId};
 use serde::{Deserialize, Serialize};
@@ -466,6 +467,22 @@ impl From<PlantillaVista> for PlantillaDto {
             categoria: p.categoria,
             cuerpo: p.cuerpo,
             estado_meta: p.estado_meta,
+        }
+    }
+}
+
+/// Una persona a la que se le puede pasar un chat.
+#[derive(Serialize)]
+pub struct AsesorDto {
+    id: Uuid,
+    nombre: String,
+}
+
+impl From<AsesorVista> for AsesorDto {
+    fn from(a: AsesorVista) -> Self {
+        Self {
+            id: a.id.valor(),
+            nombre: a.nombre,
         }
     }
 }

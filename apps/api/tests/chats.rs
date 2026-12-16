@@ -1092,3 +1092,190 @@ async fn las_notas_validan_su_texto_y_las_deja_quien_atiende_tenga_o_no_el_chat(
     );
     assert_eq!(m.contar("notas", "true").await, 1);
 }
+
+#[tokio::test]
+async fn marcar_leido_lo_hace_quien_atiende_y_deja_su_fila() {
+    // Aceptación: 017-A39
+    let Some(m) = Mundo::montar().await else { return };
+    let chat = m.chat_esperando().await;
+    let (_, d) = m
+        .como(&m.ana.0, Method::GET, &format!("conversaciones/{chat}"), None)
+        .await;
+    assert_eq!(d["no_leidos"], 1);
+    let ruta = format!("conversaciones/{chat}/leido");
+    let (s, _) = m.como(&m.gerencia.0, Method::POST, &ruta, None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "quien solo ve no marca");
+    let (_, d) = m
+        .como(&m.ana.0, Method::GET, &format!("conversaciones/{chat}"), None)
+        .await;
+    assert_eq!(d["no_leidos"], 1, "no cambió");
+    // Ana no tiene el chat, pero atiende: lo puede marcar como leído.
+    let (s, _) = m.como(&m.ana.0, Method::POST, &ruta, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, d) = m
+        .como(&m.ana.0, Method::GET, &format!("conversaciones/{chat}"), None)
+        .await;
+    assert_eq!(d["no_leidos"], 0);
+    assert_eq!(
+        m.contar("auditoria", "accion = 'marcar_leido' AND actor_tipo = 'equipo'")
+            .await,
+        1
+    );
+    let (s, _) = m
+        .como(
+            &m.ana.0,
+            Method::POST,
+            &format!("conversaciones/{}/leido", Uuid::new_v4()),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = m.como("falso", Method::POST, &ruta, None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn los_asesores_son_las_personas_activas_que_atienden_chats() {
+    // Aceptación: 017-A40
+    let Some(m) = Mundo::montar().await else { return };
+    let otra = Mundo::montar().await.unwrap();
+    // Una persona más de Atención al cliente que luego se suspende.
+    let eva = comun::correo("eva");
+    let eva_id = comun::agregar(&m.app, &m.empresa, &eva, "Atención al cliente").await;
+    let (s, _, _) = comun::pedir(
+        &m.app,
+        Method::POST,
+        &m.ruta(&format!("usuarios/{eva_id}/suspender")),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, v) = m.como(&m.gerencia.0, Method::GET, "asesores", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let mut ids: Vec<&str> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["id"].as_str().unwrap())
+        .collect();
+    ids.sort();
+    let mut esperados = vec![m.admin.1.to_string(), m.ana.1.to_string(), m.luis.1.to_string()];
+    esperados.sort();
+    assert_eq!(
+        ids,
+        esperados.iter().map(String::as_str).collect::<Vec<_>>(),
+        "Gerencia y Marketing solo ven; Eva está suspendida"
+    );
+    assert!(v[0]["nombre"].as_str().is_some());
+    let (s, _, _) =
+        comun::pedir_como(&m.app, Some(&m.ana.0), Method::GET, &otra.ruta("asesores"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _, _) = comun::pedir_como(&m.app, None, Method::GET, &m.ruta("asesores"), None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let (s, _) = m
+        .como(
+            &m.ana.0,
+            Method::POST,
+            &format!("conversaciones/{}/pasar", m.chat_de(&m.ana.0).await),
+            Some(json!({"a": eva_id, "nota": "x"})),
+        )
+        .await;
+    assert_eq!(
+        s,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "una persona suspendida no recibe pases"
+    );
+}
+
+#[tokio::test]
+async fn un_mensaje_fallido_se_reenvia_y_vuelve_a_la_cola() {
+    // Aceptación: 017-A41
+    let Some(m) = Mundo::montar().await else { return };
+    let chat = m.chat_de(&m.ana.0).await;
+    let (_, enviado) = m
+        .como(
+            &m.ana.0,
+            Method::POST,
+            &format!("conversaciones/{chat}/mensajes"),
+            Some(json!({"contenido": "hola"})),
+        )
+        .await;
+    let id = enviado["id"].as_str().unwrap().to_owned();
+    let ruta = format!("mensajes/{id}/reenviar");
+    let (s, v) = m.como(&m.ana.0, Method::POST, &ruta, None).await;
+    assert_eq!(
+        (s, v["error"]["codigo"].as_str()),
+        (StatusCode::CONFLICT, Some("no_esta_fallido")),
+        "{v}"
+    );
+    // El bot confirma que falló.
+    m.del_bot(Method::POST, "cola-salida/arrendar", None).await;
+    let (s, _) = m
+        .del_bot(
+            Method::POST,
+            &format!("cola-salida/{id}/confirmacion"),
+            Some(json!({"estado": "fallido"})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        m.contar(
+            "salidas",
+            &format!("mensaje_id = '{id}' AND estado = 'terminada'")
+        )
+        .await,
+        1
+    );
+    for (token, esperado) in [
+        (&m.luis.0, StatusCode::FORBIDDEN),
+        (&m.gerencia.0, StatusCode::FORBIDDEN),
+    ] {
+        let (s, _) = m.como(token, Method::POST, &ruta, None).await;
+        assert_eq!(s, esperado);
+    }
+    let (s, _) = m
+        .como(
+            &m.ana.0,
+            Method::POST,
+            &format!("mensajes/{}/reenviar", Uuid::new_v4()),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // Con la ventana cerrada el texto no se reenvía.
+    m.sql(&format!("UPDATE conversaciones.conversaciones SET ultimo_mensaje_contacto_en = now() - interval '30 hours' WHERE id = '{chat}'")).await;
+    let (s, v) = m.como(&m.ana.0, Method::POST, &ruta, None).await;
+    assert_eq!(
+        (s, v["error"]["codigo"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("ventana_cerrada"))
+    );
+    assert_eq!(
+        m.contar("mensajes", &format!("id = '{id}' AND estado_entrega = 'fallido'"))
+            .await,
+        1
+    );
+    m.sql(&format!(
+        "UPDATE conversaciones.conversaciones SET ultimo_mensaje_contacto_en = now() WHERE id = '{chat}'"
+    ))
+    .await;
+    let (s, v) = m.como(&m.ana.0, Method::POST, &ruta, None).await;
+    assert_eq!(
+        (s, v["id"].as_str(), v["estado_entrega"].is_null()),
+        (StatusCode::OK, Some(id.as_str()), true),
+        "{v}"
+    );
+    assert_eq!(
+        m.contar(
+            "salidas",
+            &format!("mensaje_id = '{id}' AND estado = 'pendiente' AND intentos = 0")
+        )
+        .await,
+        1
+    );
+    let (_, lote) = m.del_bot(Method::POST, "cola-salida/arrendar", None).await;
+    assert_eq!(lote["datos"][0]["mensaje_id"], id.as_str(), "otra vez en la cola");
+    // Ya reenviado, no está fallido: no se repite.
+    let (s, _) = m.como(&m.ana.0, Method::POST, &ruta, None).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(m.contar("auditoria", "accion = 'reenviar'").await, 1);
+}

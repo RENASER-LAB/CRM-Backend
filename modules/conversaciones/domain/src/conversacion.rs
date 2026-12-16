@@ -4,7 +4,7 @@
 //! se pisan.
 
 use crate::error::{ErrorChat, ErrorDato};
-use crate::estados::{DestinoPase, EstadoConversacion, MotivoCierre, Tema, TipoMensaje};
+use crate::estados::{DestinoPase, EstadoConversacion, EstadoEntrega, MotivoCierre, Tema, TipoMensaje};
 use crate::mensajes::{MensajeDelEquipo, NuevoPase, Saliente};
 use crate::valores::{MotivoDePase, NotaDePase, ResumenDePase};
 use kernel::{CanalId, ContactoId, ConversacionId, UsuarioId, Version};
@@ -209,6 +209,26 @@ impl Conversacion {
                 })
             }
         }
+    }
+
+    /// Reenviar un mensaje que quedó `fallido`: solo quien tiene el chat, y solo si de verdad está fallido. Un texto exige la
+    /// ventana de 24 h abierta, como al responder (la plantilla vale siempre). No cambia el chat: el adaptador vuelve a poner el
+    /// mensaje en la cola de salida.
+    pub fn reenviar(
+        &self,
+        persona: UsuarioId,
+        tipo: TipoMensaje,
+        entrega: Option<EstadoEntrega>,
+        ahora: OffsetDateTime,
+    ) -> Result<(), ErrorChat> {
+        self.exigir_de(persona)?;
+        if entrega != Some(EstadoEntrega::Fallido) {
+            return Err(ErrorChat::NoEstaFallido);
+        }
+        if tipo == TipoMensaje::Texto && !ventana_abierta(self.ultimo_mensaje_contacto_en, ahora) {
+            return Err(ErrorChat::VentanaCerrada);
+        }
+        Ok(())
     }
 
     /// Pasar a otra persona del equipo: solo quien lo tiene, nunca a sí mismo y con una nota de por qué. Sigue en `equipo`,

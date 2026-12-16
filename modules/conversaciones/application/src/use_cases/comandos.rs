@@ -7,15 +7,15 @@ use super::acceso::estado_empresa;
 use super::error::ErrorChats;
 use crate::ports::inbound::{Anotar, ComandosChats, PasarChat, ResolverChat, ResponderChat};
 use crate::ports::outbound::{
-    CargarChat, CargarPlantilla, ChatCargado, ConsultaAsesores, ConsultaEmpresa, EstadoEmpresa,
-    GuardarCambio, GuardarNota, GuardarRespuesta, Reloj,
+    CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ConsultaAsesores, ConsultaEmpresa,
+    EstadoEmpresa, GuardarCambio, GuardarLectura, GuardarNota, GuardarReenvio, GuardarRespuesta, Reloj,
 };
 use crate::vista::{ChatEstadoVista, MensajeVista, NotaVista};
 use conversaciones_domain::{
     AutorMensaje, Cambio, Conversacion, ErrorChat, ErrorDato, MotivoCierre, Nota, NotaDePase, Saliente,
     TextoMensaje,
 };
-use kernel::{Acceso, Actor, Autor, ConversacionId, EmpresaId, Permiso, UsuarioId};
+use kernel::{Acceso, Actor, Autor, ConversacionId, EmpresaId, MensajeId, Permiso, UsuarioId};
 
 /// Los comandos del equipo, genéricos sobre el almacén, la consulta a empresas, la consulta a asesores y el reloj (DIP).
 pub struct ServicioComandosChats<A, E, S, R> {
@@ -98,7 +98,14 @@ where
 
 impl<A, E, S, R> ComandosChats for ServicioComandosChats<A, E, S, R>
 where
-    A: CargarChat + CargarPlantilla + GuardarCambio + GuardarRespuesta + GuardarNota,
+    A: CargarChat
+        + CargarMensaje
+        + CargarPlantilla
+        + GuardarCambio
+        + GuardarRespuesta
+        + GuardarNota
+        + GuardarLectura
+        + GuardarReenvio,
     E: ConsultaEmpresa,
     S: ConsultaAsesores,
     R: Reloj,
@@ -209,6 +216,56 @@ where
         let mut cargado = self.cargar(empresa, chat).await?;
         let cambio = cargado.conversacion.resolver(persona, motivo)?;
         self.guardar(actor, empresa, &cargado.conversacion, &cambio).await
+    }
+
+    /// Marca el chat como leído con [`GuardarLectura::marcar_leido`]: lo puede hacer quien tiene `chats:atender`, tenga o no
+    /// el chat (como anotar).
+    async fn marcar_leido(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        chat: ConversacionId,
+    ) -> Result<(), ErrorChats> {
+        self.exigir(actor, empresa).await?;
+        Ok(self
+            .almacen
+            .marcar_leido(&Autor::equipo(actor), empresa, chat)
+            .await?)
+    }
+
+    /// Lee el mensaje del equipo ([`CargarMensaje`]) y su chat, deja que [`Conversacion::reenviar`] decida (dueño del chat,
+    /// mensaje fallido y ventana para el texto con la hora del [`Reloj`]) y lo vuelve a poner en la cola con
+    /// [`GuardarReenvio`]. Devuelve el mensaje, ya sin estado de entrega.
+    async fn reenviar(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        mensaje: MensajeId,
+    ) -> Result<MensajeVista, ErrorChats> {
+        let persona = self.exigir(actor, empresa).await?;
+        let m = self
+            .almacen
+            .mensaje(empresa, mensaje)
+            .await?
+            .ok_or(ErrorChats::NoExiste)?;
+        let cargado = self.cargar(empresa, m.conversacion).await?;
+        cargado
+            .conversacion
+            .reenviar(persona, m.tipo, m.entrega, self.reloj.ahora())?;
+        self.almacen
+            .guardar_reenvio(&Autor::equipo(actor), empresa, mensaje)
+            .await?;
+        Ok(MensajeVista {
+            id: m.id,
+            autor: AutorMensaje::Equipo,
+            autor_id: m.autor,
+            desde: Some("crm".to_owned()),
+            tipo: m.tipo,
+            contenido: m.contenido,
+            plantilla_id: m.plantilla,
+            estado_entrega: None,
+            enviado_en: m.enviado_en,
+        })
     }
 
     /// Guarda el apunte sobre la persona del chat con [`GuardarNota`]. Lo puede hacer quien tiene `chats:atender`, tenga o

@@ -8,7 +8,7 @@ use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use conversaciones_application::ComandosChats;
-use kernel::{ConversacionId, EmpresaId};
+use kernel::{ConversacionId, EmpresaId, MensajeId};
 use plataforma::http::{ActorActual, ErrorHttp, JsonValido, RutaValida};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -96,4 +96,28 @@ pub(crate) async fn anotar<C: ComandosChats>(
     let (e, chat) = ids(r);
     let n = c.anotar(&actor, e, chat, d.into()).await.map_err(a_http)?;
     Ok((StatusCode::CREATED, Json(NotaDto::from(n))))
+}
+
+/// `POST …/conversaciones/{c}/leido`: con [`ComandosChats::marcar_leido`]; 204.
+pub(crate) async fn marcar_leido<C: ComandosChats>(
+    State(c): State<Arc<C>>,
+    ActorActual(actor): ActorActual,
+    RutaValida(r): RutaValida<(Uuid, Uuid)>,
+) -> Result<StatusCode, ErrorHttp> {
+    let (e, chat) = ids(r);
+    c.marcar_leido(&actor, e, chat).await.map_err(a_http)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /v1/empresas/{e}/mensajes/{m}/reenviar`: con [`ComandosChats::reenviar`]; devuelve el mensaje, otra vez en la cola.
+pub(crate) async fn reenviar<C: ComandosChats>(
+    State(c): State<Arc<C>>,
+    ActorActual(actor): ActorActual,
+    RutaValida((empresa, mensaje)): RutaValida<(Uuid, Uuid)>,
+) -> Result<Json<MensajeDto>, ErrorHttp> {
+    let m = c
+        .reenviar(&actor, EmpresaId::desde(empresa), MensajeId::desde(mensaje))
+        .await
+        .map_err(a_http)?;
+    Ok(Json(m.into()))
 }

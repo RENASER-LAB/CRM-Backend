@@ -43,6 +43,9 @@ pub enum ErrorChat {
     /// No se puede pasar un chat a uno mismo.
     #[error("no puedes pasarte el chat a ti mismo")]
     ASiMismo,
+    /// Solo se reenvía un mensaje que quedó `fallido`.
+    #[error("el mensaje no está fallido")]
+    NoEstaFallido,
     /// La plantilla no está aprobada o no es del número del chat.
     #[error("la plantilla no está disponible para este chat")]
     PlantillaNoDisponible,

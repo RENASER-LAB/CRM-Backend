@@ -56,8 +56,10 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// pedido suma el viaje que dice de qué número es la cuenta (`linea_del_cliente`): reconocer un mensaje entrante cuesta 4, buscar o crear el contacto por la API de contactos lo que cuesta allá (más el
 /// estado de la empresa) y guardar el chat y el mensaje 6: 19 en total; repetido, solo reconocer y el estado de la empresa: 6.
 /// El mensaje del bot y la calificación son una transacción (7); pedir el pase carga y guarda (11); arrendar (7) y confirmar
-/// (8, con el bloqueo del mensaje) también.
-const TOPES: [(&str, usize); 44] = [
+/// (8, con el bloqueo del mensaje) también. `GET …/asesores` mide 7 (la consulta a usuarios es una transacción); `…/leido` 8
+/// (un `UPDATE` y su auditoría, sin cargar el chat); `…/reenviar` 16: cargar el mensaje (4), cargar su chat (4) y guardar el
+/// reenvío con su auditoría (5), más los 3 de identidad y empresa.
+const TOPES: [(&str, usize); 47] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -90,10 +92,13 @@ const TOPES: [(&str, usize); 44] = [
     ("GET /v1/empresas/{id}/conversaciones/{chat}", 11),
     ("GET /v1/empresas/{id}/respuestas-rapidas", 7),
     ("GET /v1/empresas/{id}/plantillas", 7),
+    ("GET /v1/empresas/{id}/asesores", 7),
     // Chats: comandos del equipo.
     ("POST /v1/empresas/{id}/conversaciones/{chat}/tomar", 12),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/mensajes", 12),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/notas", 12),
+    ("POST /v1/empresas/{id}/conversaciones/{chat}/leido", 8),
+    ("POST /v1/empresas/{id}/mensajes/{mensaje}/reenviar", 16),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/pasar", 13),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/devolver-al-bot", 12),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/resolver", 12),
@@ -585,6 +590,60 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         Method::POST,
         &del_bot(&format!("cola-salida/{mensaje}/confirmacion")),
         Some(json!({"estado": "enviado", "id_externo": "wamid.o1"})),
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/asesores",
+        ok,
+        &t,
+        Method::GET,
+        &equipo("asesores"),
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/conversaciones/{chat}/leido",
+        StatusCode::NO_CONTENT,
+        &t,
+        Method::POST,
+        &de_chat("leido"),
+        None,
+    )
+    .await;
+    // Un mensaje que el bot da por fallido, para reenviarlo.
+    let otro = pedir_como(
+        app,
+        Some(&t),
+        Method::POST,
+        &de_chat("mensajes"),
+        Some(json!({"contenido": "Segundo"})),
+    )
+    .await
+    .1;
+    let fallido = otro["id"].as_str().unwrap().to_owned();
+    pedir_como(
+        app,
+        Some(&bot),
+        Method::POST,
+        &del_bot("cola-salida/arrendar?limite=5"),
+        None,
+    )
+    .await;
+    pedir_como(
+        app,
+        Some(&bot),
+        Method::POST,
+        &del_bot(&format!("cola-salida/{fallido}/confirmacion")),
+        Some(json!({"estado": "fallido"})),
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/mensajes/{mensaje}/reenviar",
+        ok,
+        &t,
+        Method::POST,
+        &equipo(&format!("mensajes/{fallido}/reenviar")),
+        None,
     )
     .await;
     m.medir(

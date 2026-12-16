@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 type Comandos = ServicioComandosChats<Mundo, Mundo, Mundo, Mundo>;
 type Bot = ServicioComandosBot<Mundo, Mundo, Mundo, Mundo>;
-type Consultas = ServicioConsultasChats<Mundo, Mundo>;
+type Consultas = ServicioConsultasChats<Mundo, Mundo, Mundo>;
 
 fn comandos(m: &Mundo) -> Comandos {
     ServicioComandosChats::nuevo(m.clone(), m.clone(), m.clone(), m.clone())
@@ -36,7 +36,7 @@ fn bot(m: &Mundo) -> Bot {
 }
 
 fn consultas(m: &Mundo) -> Consultas {
-    ServicioConsultasChats::nuevo(m.clone(), m.clone())
+    ServicioConsultasChats::nuevo(m.clone(), m.clone(), m.clone())
 }
 
 const PLANTILLA: PlantillaId = PlantillaId::desde(Uuid::from_u128(0x50));
@@ -1253,4 +1253,115 @@ async fn el_filtro_de_la_bandeja_se_interpreta_en_el_servicio() {
             .unwrap_err(),
         ErrorChats::CursorInvalido
     );
+}
+
+#[tokio::test]
+async fn marcar_leido_lo_hace_quien_atiende_y_deja_su_fila() {
+    // Aceptación: 017-A39
+    let m = Mundo::nuevo();
+    let chat = m.chat(EstadoConversacion::Equipo, Some(ANA), None);
+    let c = comandos(&m);
+    c.marcar_leido(&atiende(LUIS), EMPRESA, chat).await.unwrap();
+    assert_eq!(m.con(|d| d.leidos.clone()), vec![chat]);
+    assert_eq!(m.auditoria(), vec![("equipo", "marcar_leido")]);
+    assert_eq!(
+        c.marcar_leido(&solo_ve(LUIS), EMPRESA, chat).await.unwrap_err(),
+        ErrorChats::SinPermiso
+    );
+    let ajeno = ConversacionId::desde(Uuid::from_u128(5));
+    assert_eq!(
+        c.marcar_leido(&atiende(LUIS), EMPRESA, ajeno).await.unwrap_err(),
+        ErrorChats::NoExiste
+    );
+    assert_eq!(m.con(|d| d.leidos.len()), 1);
+}
+
+#[tokio::test]
+async fn los_asesores_los_lee_quien_ve_y_vienen_de_la_api_de_usuarios() {
+    // Aceptación: 017-A40
+    let m = Mundo::nuevo();
+    let q = consultas(&m);
+    let v = q.asesores(&solo_ve(LUIS), EMPRESA).await.unwrap();
+    assert_eq!(v.iter().map(|a| a.id).collect::<Vec<_>>(), vec![ANA, LUIS]);
+    let sin = actor(LUIS, &[Permiso::PersonasVer]);
+    assert_eq!(
+        q.asesores(&sin, EMPRESA).await.unwrap_err(),
+        ErrorChats::SinPermiso
+    );
+    let ajena = Actor {
+        usuario: Some(LUIS),
+        admin_plataforma: false,
+        membresias: vec![],
+    };
+    assert_eq!(
+        q.asesores(&ajena, EMPRESA).await.unwrap_err(),
+        ErrorChats::EmpresaNoExiste
+    );
+}
+
+#[tokio::test]
+async fn reenviar_un_mensaje_fallido_lo_deja_otra_vez_en_la_cola() {
+    // Aceptación: 017-A41
+    let m = Mundo::nuevo();
+    let chat = m.chat(EstadoConversacion::Equipo, Some(ANA), Some(ahora()));
+    let c = comandos(&m);
+    let enviado = c
+        .responder(&atiende(ANA), EMPRESA, chat, texto("hola"))
+        .await
+        .unwrap()
+        .id;
+    let b = bot(&m);
+    // Sin estar fallido no se reenvía.
+    assert_eq!(
+        c.reenviar(&atiende(ANA), EMPRESA, enviado).await.unwrap_err(),
+        ErrorChats::Chat(ErrorChat::NoEstaFallido)
+    );
+    b.confirmar_entrega(&cuenta(CLIENTE_A), EMPRESA, enviado, "fallido", None)
+        .await
+        .unwrap();
+    m.con(|d| assert!(d.salidas.iter().all(|s| s.estado == "terminada")));
+    // Otra persona no lo reenvía; quien solo ve, tampoco; uno que no existe, no.
+    assert_eq!(
+        c.reenviar(&atiende(LUIS), EMPRESA, enviado).await.unwrap_err(),
+        ErrorChats::Chat(ErrorChat::NoEsSuyo)
+    );
+    assert_eq!(
+        c.reenviar(&solo_ve(ANA), EMPRESA, enviado).await.unwrap_err(),
+        ErrorChats::SinPermiso
+    );
+    assert_eq!(
+        c.reenviar(
+            &atiende(ANA),
+            EMPRESA,
+            kernel::MensajeId::desde(Uuid::from_u128(77))
+        )
+        .await
+        .unwrap_err(),
+        ErrorChats::NoExiste
+    );
+    // Con la ventana cerrada, el texto no; con ella abierta, sí.
+    m.mover_reloj(Duration::hours(30));
+    assert_eq!(
+        c.reenviar(&atiende(ANA), EMPRESA, enviado).await.unwrap_err(),
+        ErrorChats::Chat(ErrorChat::VentanaCerrada)
+    );
+    m.mover_reloj(Duration::hours(-30));
+    let v = c.reenviar(&atiende(ANA), EMPRESA, enviado).await.unwrap();
+    assert_eq!((v.id, v.estado_entrega), (enviado, None));
+    m.con(|d| {
+        assert!(
+            d.salidas
+                .iter()
+                .all(|s| s.estado == "pendiente" && s.intentos == 0)
+        )
+    });
+    assert_eq!(
+        b.arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, None)
+            .await
+            .unwrap()
+            .len(),
+        1,
+        "otra vez en la cola"
+    );
+    assert!(m.auditoria().contains(&("equipo", "reenviar")));
 }

@@ -3,7 +3,7 @@
 
 use crate::use_cases::ErrorChats;
 use crate::vista::{ChatEstadoVista, MensajeVista, NotaVista};
-use kernel::{Actor, ConversacionId, EmpresaId, PlantillaId, UsuarioId};
+use kernel::{Actor, ConversacionId, EmpresaId, MensajeId, PlantillaId, UsuarioId};
 use std::future::Future;
 
 /// Responder: un texto libre o una plantilla (uno solo de los dos).
@@ -73,6 +73,20 @@ pub trait ComandosChats: Send + Sync {
         chat: ConversacionId,
         datos: ResolverChat,
     ) -> impl Future<Output = Result<ChatEstadoVista, ErrorChats>> + Send;
+    /// Marca el chat como leído hasta ahora.
+    fn marcar_leido(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        chat: ConversacionId,
+    ) -> impl Future<Output = Result<(), ErrorChats>> + Send;
+    /// Vuelve a poner en la cola de salida un mensaje que quedó fallido.
+    fn reenviar(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        mensaje: MensajeId,
+    ) -> impl Future<Output = Result<MensajeVista, ErrorChats>> + Send;
     /// Guarda una nota sobre la persona del chat.
     fn anotar(
         &self,

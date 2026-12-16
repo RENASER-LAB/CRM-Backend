@@ -12,6 +12,6 @@ pub use ports::inbound::{
 };
 pub use use_cases::{ErrorChats, ServicioComandosBot, ServicioComandosChats, ServicioConsultasChats};
 pub use vista::{
-    CalificacionVista, ChatDetalleVista, ChatEstadoVista, ChatResumenVista, EntranteRegistrado, LineaVista,
-    MensajeVista, NotaVista, PaseVista, PlantillaVista, RespuestaRapidaVista,
+    AsesorVista, CalificacionVista, ChatDetalleVista, ChatEstadoVista, ChatResumenVista, EntranteRegistrado,
+    LineaVista, MensajeVista, NotaVista, PaseVista, PlantillaVista, RespuestaRapidaVista,
 };

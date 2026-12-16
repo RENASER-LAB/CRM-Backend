@@ -32,9 +32,18 @@ where
         )
         .route(&format!("{chat}/resolver"), post(comandos::resolver::<C>))
         .route(&format!("{chat}/notas"), post(comandos::anotar::<C>))
+        .route(&format!("{chat}/leido"), post(comandos::marcar_leido::<C>))
+        .route(
+            "/v1/empresas/{empresa_id}/mensajes/{mensaje_id}/reenviar",
+            post(comandos::reenviar::<C>),
+        )
         .with_state(comandos);
     let de_consultas = Router::new()
         .route("/v1/empresas/{empresa_id}/lineas", get(consultas::lineas::<Q>))
+        .route(
+            "/v1/empresas/{empresa_id}/asesores",
+            get(consultas::asesores::<Q>),
+        )
         .route(
             "/v1/empresas/{empresa_id}/conversaciones",
             get(consultas::listar::<Q>),

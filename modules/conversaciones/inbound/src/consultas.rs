@@ -1,8 +1,8 @@
 //! Handlers de las consultas del equipo (`GET`): cada uno llama a un caso de uso de [`ConsultasChats`].
 
 use crate::dto::{
-    ChatDetalleDto, FiltroDto, LineaDto, LineaSalidaDto, PaginaBandejaDto, PaginaMensajesDto, PlantillaDto,
-    RespuestaRapidaDto,
+    AsesorDto, ChatDetalleDto, FiltroDto, LineaDto, LineaSalidaDto, PaginaBandejaDto, PaginaMensajesDto,
+    PlantillaDto, RespuestaRapidaDto,
 };
 use crate::error::a_http;
 use axum::Json;
@@ -81,6 +81,19 @@ pub(crate) async fn plantillas<Q: ConsultasChats>(
 ) -> Result<Json<Vec<PlantillaDto>>, ErrorHttp> {
     let v = q
         .plantillas(&actor, EmpresaId::desde(empresa), l.linea.map(CanalId::desde))
+        .await
+        .map_err(a_http)?;
+    Ok(Json(v.into_iter().map(Into::into).collect()))
+}
+
+/// `GET …/asesores`: con [`ConsultasChats::asesores`]; las personas a las que se les puede pasar un chat.
+pub(crate) async fn asesores<Q: ConsultasChats>(
+    State(q): State<Arc<Q>>,
+    ActorActual(actor): ActorActual,
+    RutaValida(empresa): RutaValida<Uuid>,
+) -> Result<Json<Vec<AsesorDto>>, ErrorHttp> {
+    let v = q
+        .asesores(&actor, EmpresaId::desde(empresa))
         .await
         .map_err(a_http)?;
     Ok(Json(v.into_iter().map(Into::into).collect()))
