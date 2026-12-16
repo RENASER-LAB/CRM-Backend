@@ -214,6 +214,33 @@ async fn otros_modulos_ven_el_estado_publico() {
 }
 
 #[tokio::test]
+async fn otros_modulos_piden_la_zona_horaria_de_la_empresa() {
+    let s = servicio();
+    // Sin zona pedida, la de por defecto; con una pedida, esa.
+    let por_defecto = s.c.crear(&admin(), crear("renaser", None)).await.unwrap();
+    assert_eq!(
+        s.q.zona_horaria(por_defecto.id).await.unwrap().as_deref(),
+        Some("America/Lima")
+    );
+    let con_zona = CrearEmpresa {
+        zona_horaria: Some("America/Bogota".into()),
+        ..crear("kelin", None)
+    };
+    let bogota = s.c.crear(&admin(), con_zona).await.unwrap();
+    assert_eq!(
+        s.q.zona_horaria(bogota.id).await.unwrap().as_deref(),
+        Some("America/Bogota")
+    );
+    // Una empresa que no existe no tiene zona.
+    assert_eq!(
+        s.q.zona_horaria(EmpresaId::desde(uuid::Uuid::nil()))
+            .await
+            .unwrap(),
+        None
+    );
+}
+
+#[tokio::test]
 async fn otros_modulos_recorren_todas_las_empresas_por_paginas_de_ids() {
     let s = servicio();
     let mut creadas = Vec::new();

@@ -41,6 +41,8 @@ correo a Coordinación de marketing** de esa empresa.
 2. **[014-A2]** Dado el mismo aviso dos veces, cuando se encola, entonces la segunda vez responde `YaEstaba`.
 3. **[014-A3]** Dado `SesionVencida` sin `vuelve_en`, cuando se encola, entonces el cuerpo pide volver a conectar la cuenta
    y no menciona una hora de vuelta.
+4. **[014-A4]** Dado una empresa con personas de varios roles, algunas inactivas, y otra empresa con el mismo rol, cuando se
+   piden los `miembros_con_rol` de uno de ellos, entonces vuelven solo las personas activas de esa empresa con ese rol.
 
 ## Terminado
 `scripts/verificar.sh` en 0 y `scripts/e2e.sh` en 0, con las pruebas 014-A1 a A3 en `modules/notificaciones`.

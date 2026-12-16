@@ -54,7 +54,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// Agregar una identidad (10) suma a editar el `INSERT` de la identidad; quitar la principal de su tipo (11) suma el `DELETE`
 /// y el `UPDATE` que promueve a la siguiente.
 ///
-/// Chats (spec 017), medido: la auditoría suma el cuarto módulo (15 → 19). Una lectura del equipo es una transacción (4:
+/// Chats (spec 017), medido: la auditoría suma el cuarto módulo (15 → 19; con seguimiento, el quinto, 23). Una lectura del equipo es una transacción (4:
 /// `BEGIN`, `set_config`, el `SELECT` y `COMMIT`) más los dos viajes de identidad y el estado de la empresa: líneas, bandeja
 /// (UNA sentencia), respuestas rápidas y plantillas miden 7; el detalle de un chat corre cinco sentencias (cabecera, mensajes,
 /// pases, calificación y notas): 11. Una transición (`tomar`, `devolver-al-bot`, `resolver`) carga el chat (4 viajes) y lo
@@ -71,12 +71,23 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// con su auditoría: crear una plantilla o una respuesta rápida mide 8 y editarlas 8; crear un número 10 (la sentencia que
 /// crea el canal, la línea y sus usos, más el responsable por la API de usuarios) y editarlo 12 (el `UPDATE` con versión, el
 /// nombre y los usos).
-const TOPES: [(&str, usize); 66] = [
+///
+/// Seguimiento (spec 018, 018-R17), medido con un Administrador ya enlazado (2 viajes de identidad y 1 para el estado de la
+/// empresa en todas). Lecturas: cada una pregunta además la zona horaria de la empresa a `empresas-api` (un viaje). La bandeja
+/// (13) hace dos sentencias en su transacción (las cuentas y las filas) y lee los contactos por `contactos_api` en una sola
+/// lectura por lotes; el kanban (12) y la ficha (13, con la línea de tiempo en una segunda sentencia) igual. Tareas de hoy y
+/// resumen (8) son una sola sentencia y, con la lista de hoy vacía, no leen contactos. El rendimiento (12) suma la lectura del
+/// equipo con `seguimiento:manejar` a `usuarios-api` (otra transacción: 4). Comandos: mover de etapa y marcar una tarea (8) son
+/// una sentencia con su `INSERT` de auditoría; cambiar asesor (9) suma la pregunta a usuarios por su API de si el asesor tiene
+/// la membresía activa; registrar una interacción (9) suma el `INSERT` de `atender`, porque la primera marca la atención; crear
+/// (15) incluye buscar o crear el contacto por `contactos_api` (su propia transacción y su auditoría). Con los dos, la auditoría de la
+/// empresa suma el quinto módulo: 19 → 23.
+const TOPES: [(&str, usize); 77] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
     ("GET /v1/empresas/{id}", 3),
-    ("GET /v1/empresas/{id}/auditoria", 19),
+    ("GET /v1/empresas/{id}/auditoria", 23),
     ("PATCH /v1/empresas/{id}", 7),
     ("POST /v1/empresas/{id}/suspender", 7),
     ("POST /v1/empresas/{id}/suspender (ya suspendida)", 6),
@@ -165,6 +176,26 @@ const TOPES: [(&str, usize); 66] = [
         "DELETE /v1/empresas/{id}/contactos/{contacto}/identidades/{identidad}",
         11,
     ),
+    ("POST /v1/empresas/{id}/seguimiento/oportunidades", 15),
+    ("GET /v1/empresas/{id}/seguimiento/leads", 13),
+    ("GET /v1/empresas/{id}/seguimiento/kanban", 12),
+    (
+        "GET /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}",
+        13,
+    ),
+    ("GET /v1/empresas/{id}/seguimiento/tareas-hoy", 8),
+    ("GET /v1/empresas/{id}/seguimiento/resumen", 8),
+    ("GET /v1/empresas/{id}/seguimiento/rendimiento", 12),
+    ("POST /v1/empresas/{id}/seguimiento/interacciones", 9),
+    (
+        "PATCH /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}/etapa",
+        8,
+    ),
+    (
+        "PATCH /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}/asesor",
+        9,
+    ),
+    ("POST /v1/empresas/{id}/seguimiento/tareas/{tarea}/hecha", 8),
 ];
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
@@ -945,6 +976,95 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         )
         .await;
     }
+    // Seguimiento: crear una oportunidad, leerla de todas las formas, y moverla, asignarla, marcar una tarea y anotar una
+    // interacción.
+    let seg = format!("{empresa}/seguimiento");
+    let abierta = m
+        .medir(
+            "POST /v1/empresas/{id}/seguimiento/oportunidades",
+            StatusCode::CREATED,
+            &t,
+            Method::POST,
+            &format!("{seg}/oportunidades"),
+            Some(json!({"telefono": "+51911222333", "marca_id": uuid::Uuid::new_v4(), "origen": "landing"})),
+        )
+        .await;
+    // Dos más, sin medir: la bandeja y el kanban leen los contactos de las tres con UNA lectura por lotes, no una por contacto.
+    for tel in ["+51911222444", "+51911222555"] {
+        let cuerpo = json!({"telefono": tel, "marca_id": uuid::Uuid::new_v4()});
+        let ruta = format!("{seg}/oportunidades");
+        let (s, _, _) = pedir_como(app, Some(&t), Method::POST, &ruta, Some(cuerpo)).await;
+        assert_eq!(s, StatusCode::CREATED);
+    }
+    let oportunidad = format!(
+        "{seg}/oportunidades/{}",
+        abierta["oportunidad"]["id"].as_str().unwrap()
+    );
+    let tarea = abierta["tareas"][0]["id"].as_str().unwrap().to_owned();
+    for (nombre, ruta) in [
+        (
+            "GET /v1/empresas/{id}/seguimiento/leads",
+            format!("{seg}/leads?limite=5"),
+        ),
+        (
+            "GET /v1/empresas/{id}/seguimiento/kanban",
+            format!("{seg}/kanban"),
+        ),
+        (
+            "GET /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}",
+            oportunidad.clone(),
+        ),
+        (
+            "GET /v1/empresas/{id}/seguimiento/tareas-hoy",
+            format!("{seg}/tareas-hoy"),
+        ),
+        (
+            "GET /v1/empresas/{id}/seguimiento/resumen",
+            format!("{seg}/resumen"),
+        ),
+        (
+            "GET /v1/empresas/{id}/seguimiento/rendimiento",
+            format!("{seg}/rendimiento"),
+        ),
+    ] {
+        m.medir(nombre, ok, &t, Method::GET, &ruta, None).await;
+    }
+    m.medir(
+        "POST /v1/empresas/{id}/seguimiento/interacciones",
+        StatusCode::CREATED,
+        &t,
+        Method::POST,
+        &format!("{seg}/interacciones"),
+        Some(json!({"oportunidad_id": abierta["oportunidad"]["id"], "tipo": "llamada", "texto": "Contestó"})),
+    )
+    .await;
+    m.medir(
+        "PATCH /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}/etapa",
+        ok,
+        &t,
+        Method::PATCH,
+        &format!("{oportunidad}/etapa"),
+        Some(json!({"version": 1, "etapa": "contactado"})),
+    )
+    .await;
+    m.medir(
+        "PATCH /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}/asesor",
+        ok,
+        &t,
+        Method::PATCH,
+        &format!("{oportunidad}/asesor"),
+        Some(json!({"version": 2, "asesor_id": juan_id})),
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/seguimiento/tareas/{tarea}/hecha",
+        ok,
+        &t,
+        Method::POST,
+        &format!("{seg}/tareas/{tarea}/hecha"),
+        Some(json!({})),
+    )
+    .await;
 
     // Admin-plataforma: la lista, la auditoría, la edición y los estados de la empresa.
     let admin = comun::ADMIN;
@@ -996,6 +1116,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn cada_ruta_manda_como_maximo_sus_viajes_a_la_base() {
+    // Aceptación: 018-A24
     // Aceptación: 015-A19
     let keycloak = comun::keycloak().await;
     let Some((app, _)) = app_con(keycloak).await else {

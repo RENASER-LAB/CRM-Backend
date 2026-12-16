@@ -105,6 +105,20 @@ Corto a propósito: lo viejo se borra (queda en git).
   código, cada una vista caer y restaurada. Sin revisor ni verificador independientes todavía.
 - Pendiente del dueño: las 12 preguntas y las 6 decisiones del agente al final de la spec.
 
+## Estado verificado — 2026-12-15 (seguimiento, rama `feature/fase-4-seguimiento`, sobre `feature/fase-3-contactos`)
+- Spec 018 (`specs/018-seguimiento/`): módulo `seguimiento` de cinco crates, esquema propio con su registro de migraciones y
+  seguridad por fila con `FORCE`; 11 rutas bajo `/v1/empresas/{e}/seguimiento` (bandeja con estado calculado y alerta a los 15 min,
+  kanban, ficha, crear, mover de etapa con versión, asesor, tarea hecha, interacción, tareas de hoy, resumen y rendimiento).
+  Cada persona ve lo suyo; con `seguimiento:ver_todo`, toda la empresa. Permisos nuevos en la migración 0009 de usuarios. Crea el
+  contacto por `contactos-api`. La primera interacción humana marca `atendido_en`; la del bot (`seguimiento-api`) no.
+- Pruebas: 22 de casos de uso, 25 de integración y 11 topes de viajes nuevos; las de seguridad se demostraron rompiendo a propósito
+  (RLS apagada, `DELETE` y `UPDATE` dados a `crm_app`, alcance siempre «todo», permiso sin comprobar, versión sin exigir, auditoría
+  sin escribir): cada una hizo fallar su prueba y se restauró. `scripts/verificar.sh` en 0 y `scripts/e2e.sh` en 0 (128 comprobaciones,
+  con la sección «Seguimiento»); falta el revisor, el verificador independiente y el PR. El 2026-12-16 el dueño decidió: una sola abierta por contacto y marca
+  (409 con el id, índice único parcial), cerrar cancela las tareas y reabrir arma la cadencia de nuevo, tomar una sin asesor, asesor con
+  membresía activa, solo llamada, correo o WhatsApp marcan la atención, y contactos por lotes (hecho). Pendientes de otras APIs: la
+  zona horaria de la empresa (`empresas-api`) y el equipo con `seguimiento:manejar` para el rendimiento (`usuarios-api`).
+
 ## Siguiente paso
 - Login: 2.ª ronda del revisor, verificador, PR (base `fix/3-nombre-por-empresa`) y aprobación del dueño.
 - En paralelo, tres features desde el login, cada una en su worktree: los cinco tipos de prueba (004), OpenAPI con

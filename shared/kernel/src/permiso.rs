@@ -55,6 +55,9 @@ catalogo! {
     ChatsVer => ("chats:ver", "Ver los números y los chats de la empresa"),
     ChatsAtender => ("chats:atender", "Tomar chats, responder, pasarlos, devolverlos al bot y resolverlos"),
     ChatsAdministrar => ("chats:administrar", "Dar de alta y editar los números de WhatsApp, las plantillas y las respuestas rápidas"),
+    SeguimientoVer => ("seguimiento:ver", "Ver el seguimiento de las personas interesadas: bandeja, kanban, tareas e indicadores"),
+    SeguimientoManejar => ("seguimiento:manejar", "Crear oportunidades, moverlas de etapa, cambiar su asesor, marcar tareas y registrar interacciones"),
+    SeguimientoVerTodo => ("seguimiento:ver_todo", "Ver el seguimiento de toda la empresa, no solo lo propio"),
 }
 
 impl Permiso {
@@ -93,7 +96,7 @@ mod pruebas {
     use std::collections::HashSet;
 
     #[test]
-    fn el_catalogo_trae_los_permisos_de_la_fase() {
+    fn el_catalogo_trae_los_dieciocho_permisos_de_la_fase() {
         let codigos: Vec<&str> = Permiso::TODOS.iter().map(|p| p.codigo()).collect();
         assert_eq!(
             codigos,
@@ -113,6 +116,9 @@ mod pruebas {
                 "chats:ver",
                 "chats:atender",
                 "chats:administrar",
+                "seguimiento:ver",
+                "seguimiento:manejar",
+                "seguimiento:ver_todo",
             ]
         );
     }

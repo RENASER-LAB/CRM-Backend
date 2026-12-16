@@ -277,7 +277,7 @@ async fn permisos_por_rol(pool: &PgPool, empresa: &str) -> BTreeMap<String, Vec<
 }
 
 /// Lo que debe tener cada rol base al nacer (spec 013, plan de la pieza A, decisión del dueño sobre publicaciones y spec 015
-/// sobre contactos y spec 017 sobre chats),
+/// sobre contactos, spec 017 sobre chats y spec 018 sobre seguimiento),
 /// escrito a mano: no se calcula con el mismo código que se prueba.
 fn iniciales() -> BTreeMap<String, Vec<String>> {
     let ver = [
@@ -292,6 +292,12 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
     // y atienden chats (017-R2); Gerencia y Marketing solo los ven.
     let coordinacion = [&con_publicaciones[..], &["contactos:manejar", "chats:atender"]].concat();
     let atencion = [&ver[..], &["contactos:manejar", "chats:atender"]].concat();
+    // Todos ven y manejan el seguimiento; Gerencia y Coordinación de marketing lo ven de toda la empresa (018-R2).
+    let en_seguimiento = ["seguimiento:ver", "seguimiento:manejar"];
+    let con_todo_el_seguimiento = ["seguimiento:ver", "seguimiento:manejar", "seguimiento:ver_todo"];
+    fn con<'a>(base: &[&'a str], mas: &[&'a str]) -> Vec<&'a str> {
+        [base, mas].concat()
+    }
     let todos = [
         "auditoria:ver",
         "chats:administrar",
@@ -308,6 +314,9 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
         "publicaciones:ver",
         "roles:manejar",
         "roles:ver",
+        "seguimiento:manejar",
+        "seguimiento:ver",
+        "seguimiento:ver_todo",
     ];
     let de = |codigos: &[&str]| {
         let mut v: Vec<String> = codigos.iter().map(|c| (*c).to_owned()).collect();
@@ -316,10 +325,22 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
     };
     BTreeMap::from([
         ("Administrador".to_owned(), de(&todos)),
-        ("Atención al cliente".to_owned(), de(&atencion)),
-        ("Coordinación de marketing".to_owned(), de(&coordinacion)),
-        ("Gerencia".to_owned(), de(&con_publicaciones)),
-        ("Marketing".to_owned(), de(&con_publicaciones)),
+        (
+            "Atención al cliente".to_owned(),
+            de(&con(&atencion, &en_seguimiento)),
+        ),
+        (
+            "Coordinación de marketing".to_owned(),
+            de(&con(&coordinacion, &con_todo_el_seguimiento)),
+        ),
+        (
+            "Gerencia".to_owned(),
+            de(&con(&con_publicaciones, &con_todo_el_seguimiento)),
+        ),
+        (
+            "Marketing".to_owned(),
+            de(&con(&con_publicaciones, &en_seguimiento)),
+        ),
     ])
 }
 

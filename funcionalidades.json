@@ -63,6 +63,12 @@
       "estado": "pasa"
     },
     {
+      "id": "F18",
+      "descripcion": "Seguimiento (fase 4): oportunidades por etapa (nuevo, contactado, inscrito, asistio, cliente, perdido) con movimiento libre, historial y versión; cadencia fija de cuatro tareas (días 0, 1, 3 y 7); bandeja con estado calculado y alerta a los 15 minutos; kanban, ficha, tareas de hoy, resumen y rendimiento; cada persona ve lo suyo y con seguimiento:ver_todo toda la empresa; la primera interacción humana marca atendido_en y la del bot no; permisos seguimiento:ver, manejar y ver_todo; seguridad por fila con FORCE y crm_app sin DELETE; auditoría en la misma transacción",
+      "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con dobles, integración contra PostgreSQL 18, topes de viajes y arquitectura) y scripts/e2e.sh en 0 con la sección «Seguimiento»",
+      "estado": "pasa"
+    },
+    {
       "id": "F11",
       "descripcion": "Opciones de ingreso del realm «crm» de Keycloak: Continuar con Google (cualquier cuenta, por variables de entorno, sin enlazar solo a una cuenta existente), segundo factor obligatorio con OTP y códigos de respaldo a toda cuenta con contraseña (también al recuperarla por correo), sin registro abierto, recuperar contraseña por SMTP con TLS (Mailpit en local), fuerza bruta activa y tema con el diseño del CRM",
       "prueba": "scripts/verificar.sh en 0 y scripts/e2e.sh en 0 (sección «Opciones de ingreso», scripts/e2e-ingreso.py, contra Keycloak 26.8.2 y Mailpit reales)",
