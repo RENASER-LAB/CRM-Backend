@@ -1,4 +1,4 @@
-# Spec 022 · Tareas
+# Spec 027 · Tareas
 
 Responsable de toda la pieza: el implementador de «registro-landing» (un solo agente). Un commit por tarea terminada.
 

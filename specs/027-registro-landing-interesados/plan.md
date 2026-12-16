@@ -1,4 +1,4 @@
-# Spec 022 · Plan técnico
+# Spec 027 · Plan técnico
 
 Sin crates nuevos (solo `serde_json`, `time`, `uuid`, `sqlx`, `thiserror`, ya aprobados). Manda `arquitectura.md` (ARCH-01 a ARCH-08, §8).
 
@@ -26,5 +26,5 @@ Sin crates nuevos (solo `serde_json`, `time`, `uuid`, `sqlx`, `thiserror`, ya ap
 
 ## Pruebas
 Unitarias (dominio de los dos módulos), de aplicación con dobles en memoria, de integración en `apps/api/tests/registro_landing.rs` con
-PostgreSQL y los servicios reales (aceptación 022-A#, concurrencia, otra empresa, privilegios, auditoría), de seguridad marcadas y demostradas
+PostgreSQL y los servicios reales (aceptación 027-A#, concurrencia, otra empresa, privilegios, auditoría), de seguridad marcadas y demostradas
 fallando, y E2E: el servicio real arranca con el nuevo cableado y `scripts/e2e.sh` pasa; el E2E por HTTP del registro es de la spec 024.
