@@ -59,13 +59,18 @@ Tabla `<esquema>.auditoria` en cada módulo, con esta forma exacta:
    cliente con `PUT …/roles/{r}/permisos` y control de versión; nunca los del rol Administrador (403 o 422).
 4. **[013-R4]** Toda regla de acceso pregunta por un permiso, no por el nombre del rol, y deja la negación en las trazas
    con `Acceso::registrar`; lo ajeno sigue siendo 404.
-5. *(pendiente: pieza B, sin implementar todavía)* 013-R5: El Administrador invita por correo con un rol; la persona recibe el correo (Mailpit en local) con un enlace
-   de un solo uso que vence; el token se guarda como hash.
-6. *(pendiente: pieza B, sin implementar todavía)* 013-R6: Reenviar crea un token nuevo y anula el anterior; anular deja la invitación anulada sin borrarla.
-7. *(pendiente: pieza B, sin implementar todavía)* 013-R7: Aceptar con el token, ya con sesión de Keycloak y el MISMO correo verificado, crea la membresía activa con
-   el rol de la invitación; un token vencido, anulado, usado o de otro correo da error sin revelar por qué.
-8. *(pendiente: pieza B, sin implementar todavía)* 013-R8: Una cuenta con contraseña invitada se crea en Keycloak con una cuenta de servicio de permiso mínimo y queda
-   obligada a poner contraseña y segundo factor; la cuenta de servicio no puede nada más que manejar usuarios del realm.
+5. **[013-R5]** El Administrador (permiso `invitaciones:manejar`) invita por correo con un rol y dice si la persona entrará con
+   contraseña o con Google; la persona recibe el correo (Mailpit en local) con un enlace de un solo uso que vence a los 7 días
+   (decisión por confirmar); el token se guarda solo como hash y la invitación queda en `usuarios.invitaciones`, con su fila de
+   auditoría en la misma transacción. Quien no tiene el permiso recibe 403, y una empresa ajena, 404. `GET …/invitaciones` lista las
+   pendientes.
+6. **[013-R6]** Reenviar crea un token nuevo, deja sin efecto el anterior y vuelve a mandar el correo; anular deja la invitación
+   anulada sin borrarla, y un enlace anulado ya no sirve. Las dos acciones dejan su fila de auditoría.
+7. **[013-R7]** Aceptar con el token, ya con sesión de Keycloak y el MISMO correo verificado, crea la membresía activa con
+   el rol de la invitación; un token vencido, anulado, usado o de otro correo da el mismo error, sin revelar por qué.
+8. **[013-R8]** Una cuenta con contraseña invitada se crea en Keycloak con una cuenta de servicio de permiso mínimo y queda
+   obligada a poner contraseña y segundo factor (Keycloak le manda el correo); la cuenta de servicio no puede nada más que
+   manejar usuarios del realm. Quien entra con Google no recibe cuenta: solo acepta la invitación.
 9. **[013-R9]** Cada cambio de empresas y usuarios deja su fila de auditoría en la misma transacción; si el cambio falla,
    no queda fila, y si la fila falla, el cambio no se guarda.
 10. **[013-R10]** `GET /v1/empresas/{e}/auditoria` lista por páginas lo de esa empresa para el Administrador y

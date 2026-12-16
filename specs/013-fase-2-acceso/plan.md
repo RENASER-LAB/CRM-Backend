@@ -126,5 +126,78 @@ seguridad por fila esconde lo ajeno y rechaza escribir en otra empresa; IA simul
 cursor entre los dos módulos, 403, 404); E2E (un cambio real deja su fila y la ve admin-plataforma; Gerencia recibe 403);
 `sentencias.rs` con los topes nuevos. Las de seguridad, demostradas fallando. Aceptación: `// Aceptación: 013-R9` a `R11`.
 
-## Piezas B y D
-Se planean en detalle al empezar cada una, con el mismo formato, sobre lo que quede en `main`.
+## Pieza B · Invitaciones
+
+Rama `feature/invitaciones`, sobre `main` (A y C ya fusionadas). Escenarios 013-R5 a 013-R8. Decisiones del dueño: D2 (cuenta de
+servicio de permiso mínimo), permiso `invitaciones:manejar` (ya en el catálogo; lo tiene el Administrador) y el correo de la
+invitación por el módulo `notificaciones` (un `Aviso` nuevo, con su plantilla, por su API pública), hacia Mailpit en local.
+
+**Dónde vive.** En el módulo `usuarios` y su esquema (`usuarios.invitaciones`), porque aceptar crea la persona y su membresía en
+la MISMA transacción (ARCH-04: nadie lee tablas ajenas). Es un lado nuevo de comandos y de consultas, con sus propios archivos
+(`invitaciones.rs`); las migraciones del módulo las escribe un solo agente: la 0011 (la 0008 es de chats y la 0010 de marcas).
+
+**Tabla `usuarios.invitaciones`** (modelo de `docs/bd/modelo.txt`, con lo que hace falta para los estados): `id`, `empresa_id`,
+`email` (minúsculas), `nombre`, `rol_id` (clave compuesta con la empresa, como `membresias`), `acceso` (`contrasena` o `google`),
+`token_hash` (SHA-256 en hexadecimal, único: el token nunca se guarda), `estado` (`pendiente`, `aceptada`, `anulada`; «vencida» se
+calcula con `expira_en`), `invitado_por` (nulo si invita admin-plataforma sin membresía), `envios` (cuántas veces se mandó), `expira_en`,
+`aceptada_en`, `anulada_en`, `creado_en`, `actualizado_en`. Índice único parcial `(empresa_id, email) WHERE estado = 'pendiente'`: una
+sola invitación pendiente por correo y empresa. Seguridad por fila `por_empresa` con `FORCE`; sin `DELETE`; `UPDATE` solo de las
+columnas que cambian. Una política de SOLO LECTURA `por_token` deja a quien acepta ver la fila de su token (la empresa aún no se
+sabe, como `propias` en la 0003): el cliente fija `app.token_hash` en la transacción y después fija la empresa para escribir.
+
+**Token.** 64 caracteres hexadecimales de dos `Uuid::new_v4` (el generador del sistema operativo; `uuid` ya está aprobado), detrás de
+un puerto de generación (ARCH-05). El hash lo calcula PostgreSQL (`sha256`, función de serie desde la 11), así no entra ningún
+crate de criptografía (`no-inventar.md`). El enlace del correo es `{CRM_URL_APP}/aceptar-invitacion?token=…` (ruta del frontend por
+confirmar).
+
+**Rutas** (CQRS: los `GET` son consultas y el resto, comandos):
+| Ruta | Permiso | Qué hace |
+|---|---|---|
+| `POST /v1/empresas/{e}/invitaciones` | `invitaciones:manejar` | invita (`correo`, `nombre`, `rol_id`, `acceso`); 201 sin el token |
+| `GET /v1/empresas/{e}/invitaciones` | `invitaciones:manejar` | las pendientes (estado calculado: `pendiente` o `vencida`), de la más nueva a la más vieja, con tope |
+| `POST /v1/empresas/{e}/invitaciones/{i}/reenviar` | `invitaciones:manejar` | token nuevo, anula el anterior, renueva el plazo y vuelve a mandar |
+| `POST /v1/empresas/{e}/invitaciones/{i}/anular` | `invitaciones:manejar` | la deja anulada, sin borrarla |
+| `POST /v1/invitaciones/aceptar` | sesión con correo verificado | `{token}` → crea la membresía con el rol |
+
+**Aceptar (013-R7).** `exigir_sesion` deja además el correo verificado de la sesión (`plataforma::http::CorreoVerificadoActual`, un
+extractor nuevo; la introspección ya lo trae). El caso de uso busca la invitación por el hash (política `por_token`), y exige
+`pendiente`, no vencida y el MISMO correo; si no, devuelve siempre el mismo 404 `invitacion_no_valida` (no revela cuál de las cuatro
+razones fue; la causa va a las trazas). En una sola transacción fijada a la empresa de la invitación: la marca `aceptada` con un
+`UPDATE … WHERE estado = 'pendiente' AND expira_en > now()` (si dos pedidos compiten, uno solo gana), crea la persona si es nueva (o
+reutiliza la que ya existe) y su membresía con el rol, y anota `aceptar` sobre la invitación y `agregar` sobre la membresía. El enlace
+con la cuenta de Keycloak ocurre solo en el pedido siguiente (spec 003: por correo verificado). Si la persona ya es miembro de la
+empresa, la invitación no se acepta (409).
+
+**Keycloak (013-R8, D2).** Puerto `CuentasDeAcceso` en `usuarios-application`; adaptador `CuentasKeycloak` en `usuarios-outbound` (el
+módulo de identidad no puede ser el dueño: crearía un ciclo entre módulos). Usa `reqwest` 0.12.28 y `oauth2` 5.0 (ya aprobados;
+sin crates nuevos): el token de la cuenta de servicio con `client_credentials` (`exchange_client_credentials`), guardado hasta poco
+antes de que venza, y tres llamadas de la API de administración, cada una leída en la documentación oficial
+(https://www.keycloak.org/docs-api/latest/rest-api/index.html; la versión 26.8.2 no tiene página propia, solo `latest`):
+`POST /admin/realms/{realm}/users` (201 con `Location`; 409 si ya existe), `GET /admin/realms/{realm}/users?email=&exact=true` (si
+ya existía) y `PUT /admin/realms/{realm}/users/{id}/execute-actions-email?lifespan=` con `["UPDATE_PASSWORD","CONFIGURE_TOTP"]`.
+La cuenta nace con `enabled: true` y `emailVerified: false`; Keycloak la marca verificada al seguir el enlace del correo. En el realm
+de prueba, el cliente confidencial `crm-invitaciones` (cuenta de servicio, sin flujos de navegador) tiene SOLO el rol `manage-users` de
+`realm-management`. El realm sale de `KEYCLOAK_EMISOR` (`…/realms/crm`); las credenciales, de `CRM_KEYCLOAK_INVITACIONES_CLIENTE` y
+`CRM_KEYCLOAK_INVITACIONES_SECRETO` (opcionales: sin ellas, invitar con acceso por contraseña responde 503, y con Google funciona).
+
+**Orden y transacciones (ARCH-06).** Invitar: permiso → datos → una transacción (invitación + auditoría `invitar`) → FUERA de
+transacción, la cuenta de Keycloak (si es por contraseña) → el aviso (`EncolarAviso`, su propia transacción, idempotente por
+`invitacion:{id}:{envios}`). Si Keycloak o el aviso fallan, la invitación queda pendiente y el error sale (503); «reenviar» repite
+los dos pasos (la creación de la cuenta es idempotente). Nunca se espera a Keycloak con una conexión o una transacción abiertas.
+
+**Auditoría.** `invitar`, `reenviar`, `anular` y `aceptar`, entidad `invitacion` con `entidad_id` = la invitación, en la misma
+transacción. Sin el correo ni el nombre (datos personales) ni el token: `cambios` lleva `rol_id`, `acceso`, `estado` y `expira_en`.
+
+**Decisiones por confirmar con el dueño.** (1) Vigencia de 7 días. (2) `acceso` obligatorio en el cuerpo (el frontend de hoy no lo manda).
+(3) Al anular, la cuenta de Keycloak ya creada NO se borra (sin credenciales no entra; el realm no tiene registro abierto). (4) El
+enlace `…/aceptar-invitacion?token=` y `CRM_URL_APP`. (5) El token viaja en el cuerpo del correo en claro y queda en
+`notificaciones.envios` hasta que ese módulo limpie sus cuerpos. (6) Con el rol de la invitación borrado o cambiado, se usa el rol
+guardado. (7) Una persona bloqueada que acepta queda con membresía pero sin acceso.
+
+**Pruebas.** Dominio (estados, vigencia, correo, token), casos de uso con dobles (orden, errores, nada pasa sin permiso), integración
+contra PostgreSQL (seguridad por fila, `por_token`, carrera de dos aceptaciones, auditoría atómica, sin `DELETE`), adaptador de Keycloak
+contra un servidor de mentira (token, creación, 409, ejecución de acciones, sin filtrar el secreto), rutas (403, 404, enlaces vencidos,
+usados, de otro correo), aviso (plantilla) y E2E con Keycloak y Mailpit reales. Las de seguridad, demostradas fallando.
+
+## Pieza D
+Se planea en detalle al empezar, con el mismo formato, sobre lo que quede en `main`.
