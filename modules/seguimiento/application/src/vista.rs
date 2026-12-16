@@ -80,6 +80,8 @@ pub struct PestanasVista {
     pub hoy: i64,
     pub vencida: i64,
     pub todos: i64,
+    /// Las que no tienen asesor.
+    pub sin_asignar: i64,
 }
 
 /// La bandeja: las pestañas, las oportunidades por urgencia (hasta el límite) y si había más.

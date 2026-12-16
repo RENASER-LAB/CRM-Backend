@@ -24,6 +24,17 @@ pub struct CriterioBandeja {
     pub marca: Option<MarcaId>,
     /// La pestaña: un estado, o `None` para «todos».
     pub estado: Option<EstadoAtencion>,
+    /// Solo las que no tienen asesor.
+    pub sin_asignar: bool,
+    pub limite: Limite,
+}
+
+/// Cómo filtrar el kanban.
+#[derive(Debug, Clone, Copy)]
+pub struct CriterioKanban {
+    pub marca: Option<MarcaId>,
+    /// Solo las que no tienen asesor.
+    pub sin_asignar: bool,
     pub limite: Limite,
 }
 
@@ -94,14 +105,13 @@ pub trait LeerBandeja: Send + Sync {
 
 /// Leer el kanban.
 pub trait LeerKanban: Send + Sync {
-    /// Las seis columnas, cada una con su total y sus primeras `limite` oportunidades visibles, de la más nueva a la más
+    /// Las seis columnas, cada una con su total y sus primeras `criterio.limite` oportunidades visibles, de la más nueva a la más
     /// vieja.
     fn kanban(
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
-        marca: Option<MarcaId>,
-        limite: Limite,
+        criterio: CriterioKanban,
         momento: Momento<'_>,
     ) -> impl Future<Output = Result<Vec<ColumnaVista>, ErrorAlmacen>> + Send;
 }

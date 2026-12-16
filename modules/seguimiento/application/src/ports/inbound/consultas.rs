@@ -11,6 +11,8 @@ pub struct FiltroBandeja {
     pub marca: Option<MarcaId>,
     /// La pestaña (`sin-atender`, `vencida`, `hoy` o `al-dia`); sin valor, todas.
     pub estado: Option<String>,
+    /// Solo las oportunidades sin asesor (la pestaña «sin asignar»).
+    pub sin_asignar: bool,
     pub limite: Limite,
 }
 
@@ -18,6 +20,8 @@ pub struct FiltroBandeja {
 #[derive(Debug, Clone, Copy)]
 pub struct FiltroKanban {
     pub marca: Option<MarcaId>,
+    /// Solo las oportunidades sin asesor.
+    pub sin_asignar: bool,
     pub limite: Limite,
 }
 

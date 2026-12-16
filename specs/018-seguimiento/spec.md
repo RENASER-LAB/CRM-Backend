@@ -37,15 +37,17 @@ frontend es esa oportunidad con el nombre del contacto.
 - **D9 · Cerrar cancela:** al pasar a `cliente` o `perdido`, sus tareas pendientes se cancelan (quedan con `cancelada_en`, con su
   fila de auditoría). Si la reabren (de cerrada a una etapa abierta), se arma la cadencia de nuevo desde ese día.
 - **Por defecto (decide el dueño y queda así):**
-  - Una oportunidad sin asesor la puede tomar quien tenga `seguimiento:manejar` (asignándosela a sí misma).
+  - Una oportunidad sin asesor la puede tomar quien tenga `seguimiento:manejar` (asignándosela a sí misma). Para poder tomarla,
+    quien maneja ve en la bandeja y en el kanban, además de lo suyo, las oportunidades **sin asesor** (pestaña y filtro «sin
+    asignar»; también puede abrir su ficha). Lo de otros asesores sigue oculto, y las tareas de hoy, el resumen y el rendimiento
+    no cambian. *(Decidido por defecto por el coordinador, 2026-12-16.)*
   - Solo se asigna un asesor con la membresía activa, comprobada por `usuarios-api`.
   - Solo una llamada, un correo o un WhatsApp marcan `atendido_en`; una nota no.
-  - «Hoy» usa la zona horaria de la empresa. *Pendiente:* `empresas-api` no la expone y es una API compartida; se pidió permiso
-    antes de tocarla (mientras tanto, `America/Lima`).
+  - «Hoy» usa la zona horaria de la empresa (`empresas-api` suma `zona_horaria(id)`; sin zona, `America/Lima`). Hecho.
   - Los nombres de los contactos salen de la lectura por lotes `ConsultaContactos::resumenes(empresa, &[ContactoId])` de contactos
     (una sola sentencia, hasta 200 por lote; el adaptador parte los pedidos más grandes). Hecho.
-  - El rendimiento lista a todo el equipo con `seguimiento:manejar`, aunque tenga 0 oportunidades. *Pendiente:* falta en
-    `usuarios-api` una consulta de «personas activas con este permiso»; se pidió.
+  - El rendimiento lista a todo el equipo con `seguimiento:manejar` (personas activas, por `usuarios-api`:
+    `ConsultaPersonas::con_permiso`), aunque tenga 0 oportunidades. Quien ve lo suyo recibe solo su fila. Hecho.
 
 ## Forma de los datos (esquema `seguimiento`)
 - **Oportunidad:** `contacto_id`, `marca_id`, `producto_id` (nulo), `lead_id` (nulo), `asesor_id` (la persona; nulo si nadie
@@ -112,6 +114,10 @@ frontend es esa oportunidad con el nombre del contacto.
 20. **[018-R20]** Al cerrar una oportunidad (`cliente` o `perdido`) sus tareas pendientes se cancelan, con su fila de auditoría; al
     reabrirla (de cerrada a una etapa abierta) se arma la cadencia de nuevo desde ese día.
 
+21. **[018-R21]** «Hoy» se cuenta en la zona horaria de la empresa.
+22. **[018-R22]** El rendimiento trae a todo el equipo con `seguimiento:manejar`, también a quien no tiene oportunidades.
+23. **[018-R23]** Quien tiene `seguimiento:manejar` ve en la bandeja y el kanban, además de lo suyo, las oportunidades sin asesor.
+
 ## Escenarios de aceptación
 1. **[018-A1]** Dado un Atención al cliente, cuando crea una oportunidad con teléfono `+51987654321` y marca, entonces responde 201
    con `Location`, etapa `nuevo`, versión 1, él como asesor, cuatro tareas de cadencia y una fila de historial `nuevo`.
@@ -170,23 +176,24 @@ frontend es esa oportunidad con el nombre del contacto.
     tareas de hoy ni se pueden marcar), con su fila de auditoría; cuando se reabre, nace una cadencia nueva de cuatro tareas desde ese día.
 28. **[018-A28]** Dada una oportunidad sin asesor, cuando quien tiene `seguimiento:manejar` se la asigna a sí mismo, entonces la toma; asignársela
     a otra persona o tomar la de otro asesor sin `ver_todo` es 404; un asesor sin membresía activa es 422 `asesor_id`.
+29. **[018-A29]** Dada la misma tarea a las 08:00 UTC del 16/12 y la hora 03:00 UTC, entonces en una empresa de Lima es de mañana (`al-dia`) y en
+    una de Auckland es de hoy (`hoy`).
+30. **[018-A30]** Dado un equipo de seis personas con `seguimiento:manejar`, cuando Gerencia pide el rendimiento, entonces salen las seis (las
+    que no tienen oportunidades, en cero y con nombre); cuando un asesor lo pide, solo su fila.
+31. **[018-A31]** Dada una oportunidad sin asesor y otra de otro asesor, cuando un asesor que maneja pide la bandeja y el kanban, entonces ve la suya y la
+    libre (no la del otro), con la cuenta y el filtro «sin asignar»; quien solo ve (sin manejar) no ve la libre.
 
 ## Terminado
 `scripts/verificar.sh` en 0 (aceptación con estos ids, pruebas de seguridad demostradas fallando, `cargo audit` y `cargo deny`) y
 `scripts/e2e.sh` en 0 con la sección «Seguimiento», con revisor de otro modelo y verificador independiente.
 
 ## Preguntas que siguen abiertas (no se inventó ninguna regla)
-Resueltas el 2026-12-16 (ver «Decisiones»): duplicados, cerrar una oportunidad, quién toma una sin asesor, asesor con membresía
-activa y qué interacciones marcan la atención. Quedan:
-1. **Zona horaria de «hoy»:** hace falta que `empresas-api` exponga `zona_horaria`. Es una API compartida: se pidió permiso. Mientras
-   tanto, «hoy» es el día de `America/Lima`.
-2. **Rendimiento de todo el equipo:** falta en `usuarios-api` una consulta de personas activas con un permiso (por ejemplo,
-   `personas_con_permiso(empresa, Permiso)`). Mientras tanto solo salen los asesores con al menos una oportunidad.
-3. **Una oportunidad sin asesor** solo la ve quien tiene `ver_todo`; quien tiene `manejar` puede tomarla si conoce su id, pero no
-   la encuentra en su bandeja. ¿Se muestra una bandeja «sin asignar» a quien maneja?
-4. **Bandeja sin cursor:** trae hasta `limite` (100 como máximo) en el orden de urgencia y dice si hay más; no hay páginas.
-5. **Origen y campaña:** el lead guarda el origen; el nombre de la campaña vive en el módulo de campañas, que no existe todavía.
-6. **Producto y marca sin clave foránea:** `productos` y `marcas` no existen en esta base (las marcas están en la rama del agente de
+Resueltas el 2026-12-16 (ver «Decisiones»): duplicados, cerrar una oportunidad, quién toma una sin asesor y que la ve, asesor con
+membresía activa, qué interacciones marcan la atención, zona horaria, nombres de contactos por lotes y rendimiento de todo el equipo.
+Quedan:
+1. **Bandeja sin cursor:** trae hasta `limite` (100 como máximo) en el orden de urgencia y dice si hay más; no hay páginas.
+2. **Origen y campaña:** el lead guarda el origen; el nombre de la campaña vive en el módulo de campañas, que no existe todavía.
+3. **Producto y marca sin clave foránea:** `productos` y `marcas` no existen en esta base (las marcas están en la rama del agente de
    publicaciones). `marca_id` y `producto_id` son columnas sin clave foránea hasta que lleguen; la migración que las agrega
    queda anotada en el plan.
-7. **Bot:** no hay ruta HTTP para que el bot registre una interacción; `seguimiento-api` expone un puerto para que lo use Chats.
+4. **Bot:** no hay ruta HTTP para que el bot registre una interacción; `seguimiento-api` expone un puerto para que lo use Chats.

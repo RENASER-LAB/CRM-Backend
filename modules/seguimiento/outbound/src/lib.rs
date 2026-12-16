@@ -16,7 +16,8 @@ macro_rules! hoy_sql {
 
 /// Las oportunidades visibles con su próxima tarea pendiente, su estado de atención y su espera, calculados en la base. Repite
 /// la regla de `seguimiento_domain::calcular_atencion` (una prueba de integración cruza las dos). Parámetros: `$1` la empresa,
-/// `$2` la persona a la que se limita (o nulo si ve todo), `$3` la hora y `$4` la marca (o nulo). Define los trozos `hoy` y
+/// `$2` la persona a la que se limita (o nulo si ve todo), `$3` la hora, `$4` la marca (o nulo), `$5` la zona de la empresa, `$6` si
+/// además ve las que no tienen asesor y `$7` si solo quiere esas. Define los trozos `hoy` y
 /// `espera`; la sentencia que la usa sigue con `, …` o con el `SELECT`.
 macro_rules! espera_sql {
     () => {
@@ -43,7 +44,9 @@ macro_rules! espera_sql {
                     WHERE t.empresa_id = o.empresa_id AND t.oportunidad_id = o.id AND t.hecha_en IS NULL
                       AND t.cancelada_en IS NULL
                     ORDER BY t.vence_en, t.id LIMIT 1) p ON true
-                WHERE o.empresa_id = $1 AND ($2::uuid IS NULL OR o.asesor_id = $2) AND ($4::uuid IS NULL OR o.marca_id = $4)),
+                WHERE o.empresa_id = $1
+                  AND ($2::uuid IS NULL OR o.asesor_id = $2 OR ($6::boolean AND o.asesor_id IS NULL))
+                  AND ($4::uuid IS NULL OR o.marca_id = $4) AND (NOT $7::boolean OR o.asesor_id IS NULL)),
              espera AS (
                 SELECT b.*,
                        CASE b.estado

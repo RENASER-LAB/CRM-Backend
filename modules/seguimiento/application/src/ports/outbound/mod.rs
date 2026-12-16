@@ -17,7 +17,7 @@ pub use escritura::{
     MovimientoDeEtapa, OportunidadGuardada, TareaGuardada, TareaHecha,
 };
 pub use lectura::{
-    BandejaLeida, CriterioBandeja, EntradaLeida, FichaLeida, LeerBandeja, LeerFicha, LeerIndicadores,
-    LeerKanban, LeerTareasDeHoy, Momento, TareaLeida,
+    BandejaLeida, CriterioBandeja, CriterioKanban, EntradaLeida, FichaLeida, LeerBandeja, LeerFicha,
+    LeerIndicadores, LeerKanban, LeerTareasDeHoy, Momento, TareaLeida,
 };
 pub use reloj::Reloj;

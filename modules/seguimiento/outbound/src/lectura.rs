@@ -12,8 +12,8 @@ use kernel::{
 };
 use plataforma::bd::{error_almacen, transaccion_de};
 use seguimiento_application::ports::outbound::{
-    BandejaLeida, CriterioBandeja, EntradaLeida, FichaLeida, LeerBandeja, LeerFicha, LeerIndicadores,
-    LeerKanban, LeerTareasDeHoy, Momento, TareaLeida,
+    BandejaLeida, CriterioBandeja, CriterioKanban, EntradaLeida, FichaLeida, LeerBandeja, LeerFicha,
+    LeerIndicadores, LeerKanban, LeerTareasDeHoy, Momento, TareaLeida,
 };
 use seguimiento_application::{
     Alcance, ColumnaVista, ContactoVista, PestanasVista, RendimientoVista, ResumenVista, TareaDeHoyVista,
@@ -57,10 +57,11 @@ impl LeerBandeja for LecturaSeguimientoPg {
         momento: Momento<'_>,
     ) -> Result<BandejaLeida, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let (sin_atender, vencida, hoy, todos): (i64, i64, i64, i64) = sqlx::query_as(concat!(
+        let (sin_atender, vencida, hoy, todos, sin_asignar): (i64, i64, i64, i64, i64) = sqlx::query_as(concat!(
             espera_sql!(),
             " SELECT count(*) FILTER (WHERE estado = 'sin-atender'), count(*) FILTER (WHERE estado = 'vencida'),
-                     count(*) FILTER (WHERE estado = 'hoy'), count(*)
+                     count(*) FILTER (WHERE estado = 'hoy'), count(*),
+                     count(*) FILTER (WHERE asesor_id IS NULL)
               FROM espera"
         ))
         .bind(empresa.valor())
@@ -68,6 +69,8 @@ impl LeerBandeja for LecturaSeguimientoPg {
         .bind(momento.ahora)
         .bind(criterio.marca.map(MarcaId::valor))
         .bind(momento.zona)
+        .bind(alcance.incluye_libres())
+        .bind(false)
         .fetch_one(&mut *tx)
         .await
         .map_err(error_almacen)?;
@@ -76,16 +79,18 @@ impl LeerBandeja for LecturaSeguimientoPg {
             " SELECT ",
             columnas_de_lead!(),
             " FROM espera
-              WHERE ($6::text IS NULL OR estado = $6)
+              WHERE ($8::text IS NULL OR estado = $8)
               ORDER BY CASE estado WHEN 'sin-atender' THEN 0 WHEN 'vencida' THEN 1 WHEN 'hoy' THEN 2 ELSE 3 END,
                        minutos_espera DESC, tarea_vence ASC NULLS LAST, id
-              LIMIT $7"
+              LIMIT $9"
         ))
         .bind(empresa.valor())
         .bind(persona(alcance))
         .bind(momento.ahora)
         .bind(criterio.marca.map(MarcaId::valor))
         .bind(momento.zona)
+        .bind(alcance.incluye_libres())
+        .bind(criterio.sin_asignar)
         .bind(criterio.estado.map(|e| e.como_texto()))
         .bind(i64::from(criterio.limite.valor()) + 1)
         .fetch_all(&mut *tx)
@@ -104,6 +109,7 @@ impl LeerBandeja for LecturaSeguimientoPg {
                 hoy,
                 vencida,
                 todos,
+                sin_asignar,
             },
             filas,
             hay_mas,
@@ -126,8 +132,7 @@ impl LeerKanban for LecturaSeguimientoPg {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
-        marca: Option<MarcaId>,
-        limite: Limite,
+        criterio: CriterioKanban,
         momento: Momento<'_>,
     ) -> Result<Vec<ColumnaVista>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
@@ -139,14 +144,16 @@ impl LeerKanban for LecturaSeguimientoPg {
                  FROM espera e)
               SELECT ",
             columnas_de_lead!(),
-            ", total FROM numeradas WHERE n <= $6 ORDER BY etapa, n"
+            ", total FROM numeradas WHERE n <= $8 ORDER BY etapa, n"
         ))
         .bind(empresa.valor())
         .bind(persona(alcance))
         .bind(momento.ahora)
-        .bind(marca.map(MarcaId::valor))
+        .bind(criterio.marca.map(MarcaId::valor))
         .bind(momento.zona)
-        .bind(i64::from(limite.valor()))
+        .bind(alcance.incluye_libres())
+        .bind(criterio.sin_asignar)
+        .bind(i64::from(criterio.limite.valor()))
         .fetch_all(&mut *tx)
         .await
         .map_err(error_almacen)?;
@@ -303,13 +310,15 @@ impl LeerFicha for LecturaSeguimientoPg {
               FROM seguimiento.oportunidades o
               CROSS JOIN hoy
               LEFT JOIN seguimiento.leads l ON l.empresa_id = o.empresa_id AND l.id = o.lead_id
-              WHERE o.empresa_id = $1 AND o.id = $4 AND ($2::uuid IS NULL OR o.asesor_id = $2)"
+              WHERE o.empresa_id = $1 AND o.id = $4
+                AND ($2::uuid IS NULL OR o.asesor_id = $2 OR ($6::boolean AND o.asesor_id IS NULL))"
         ))
         .bind(empresa.valor())
         .bind(persona(alcance))
         .bind(momento.ahora)
         .bind(oportunidad.valor())
         .bind(momento.zona)
+        .bind(alcance.incluye_libres())
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_almacen)?;
@@ -395,13 +404,15 @@ impl LeerTareasDeHoy for LecturaSeguimientoPg {
             " SELECT tarea_id, id, contacto_id, asesor_id, tarea_canal, tarea_texto, tarea_vence,
                      (estado = 'vencida') AS vencida
               FROM espera WHERE estado IN ('vencida', 'hoy') AND tarea_id IS NOT NULL
-              ORDER BY tarea_vence, id LIMIT $6"
+              ORDER BY tarea_vence, id LIMIT $8"
         ))
         .bind(empresa.valor())
         .bind(persona(alcance))
         .bind(momento.ahora)
         .bind(None::<Uuid>)
         .bind(momento.zona)
+        .bind(alcance.incluye_libres())
+        .bind(false)
         .bind(TOPE_DE_TAREAS_DE_HOY)
         .fetch_all(&mut *tx)
         .await
@@ -452,6 +463,8 @@ impl LeerIndicadores for LecturaSeguimientoPg {
             .bind(momento.ahora)
         .bind(None::<Uuid>)
             .bind(momento.zona)
+            .bind(alcance.incluye_libres())
+            .bind(false)
             .fetch_one(&mut *tx)
             .await
             .map_err(error_almacen)?;
@@ -487,6 +500,8 @@ impl LeerIndicadores for LecturaSeguimientoPg {
         .bind(momento.ahora)
         .bind(None::<Uuid>)
         .bind(momento.zona)
+        .bind(alcance.incluye_libres())
+        .bind(false)
         .fetch_all(&mut *tx)
         .await
         .map_err(error_almacen)?;

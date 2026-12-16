@@ -854,11 +854,13 @@ async fn la_bandeja_pide_el_alcance_correcto_y_completa_el_nombre_del_contacto()
             hoy: 0,
             vencida: 0,
             todos: 2,
+            sin_asignar: 0,
         },
         filas: vec![lead(1, rosa), lead(2, rosa), lead(3, sin_nombre)],
         hay_mas: true,
     });
     let filtro = FiltroBandeja {
+        sin_asignar: false,
         marca: Some(MARCA),
         estado: Some("sin-atender".into()),
         limite: Limite::desde(Some(30)),
@@ -883,7 +885,48 @@ async fn la_bandeja_pide_el_alcance_correcto_y_completa_el_nombre_del_contacto()
     );
     m.q.bandeja(&gerencia(), A, filtro).await.unwrap();
     let alcances: Vec<_> = m.almacen.lecturas().into_iter().map(|l| l.alcance).collect();
-    assert_eq!(alcances, vec![Alcance::Propio(persona(1)), Alcance::Todo]);
+    assert_eq!(alcances, vec![Alcance::PropioOLibre(persona(1)), Alcance::Todo]);
+}
+
+#[tokio::test]
+async fn quien_maneja_ve_ademas_lo_que_no_tiene_asesor_y_quien_solo_ve_no() {
+    // Aceptación: 018-A31
+    let m = mundo();
+    m.almacen.cargar_bandeja(BandejaLeida {
+        pestanas: PestanasVista::default(),
+        filas: vec![],
+        hay_mas: false,
+    });
+    m.almacen.cargar_columnas(vec![]);
+    let f = FiltroBandeja {
+        sin_asignar: false,
+        marca: None,
+        estado: None,
+        limite: Limite::desde(None),
+    };
+    let k = FiltroKanban {
+        sin_asignar: true,
+        marca: None,
+        limite: Limite::desde(None),
+    };
+    let solo_ve = actor(3, &[Permiso::SeguimientoVer]);
+    for quien in [&asesor(1), &solo_ve] {
+        m.q.bandeja(quien, A, f.clone()).await.unwrap();
+        m.q.kanban(quien, A, k).await.unwrap();
+    }
+    m.q.bandeja(&gerencia(), A, f).await.unwrap();
+    let alcances: Vec<_> = m.almacen.lecturas().into_iter().map(|l| l.alcance).collect();
+    assert_eq!(
+        alcances,
+        vec![
+            Alcance::PropioOLibre(persona(1)),
+            Alcance::PropioOLibre(persona(1)),
+            Alcance::Propio(persona(3)),
+            Alcance::Propio(persona(3)),
+            Alcance::Todo,
+        ]
+    );
+    assert!(m.almacen.criterios().iter().all(|c| !c.sin_asignar));
 }
 
 #[tokio::test]
@@ -906,6 +949,7 @@ async fn las_lecturas_cuentan_hoy_en_la_zona_de_la_empresa_y_sin_zona_en_la_de_p
         vec![],
     );
     let filtro = FiltroBandeja {
+        sin_asignar: false,
         marca: None,
         estado: None,
         limite: Limite::desde(None),
@@ -937,6 +981,7 @@ async fn una_pestana_desconocida_es_un_dato_invalido_y_no_toca_la_base() {
     let m = mundo();
     for malo in ["todos", "SinAtender", "'; DROP TABLE x; --", ""] {
         let f = FiltroBandeja {
+            sin_asignar: false,
             marca: None,
             estado: Some(malo.into()),
             limite: Limite::desde(None),
@@ -972,11 +1017,13 @@ async fn cada_consulta_exige_seguimiento_ver_y_cada_persona_ve_lo_suyo() {
     let id = OportunidadId::desde(Uuid::from_u128(1));
     let sin_ver = actor(2, &[Permiso::SeguimientoManejar]);
     let filtro = FiltroBandeja {
+        sin_asignar: false,
         marca: None,
         estado: None,
         limite: Limite::desde(None),
     };
     let kanban = FiltroKanban {
+        sin_asignar: false,
         marca: None,
         limite: Limite::desde(None),
     };
@@ -1097,6 +1144,7 @@ async fn el_kanban_completa_los_contactos_de_todas_las_columnas() {
             &asesor(1),
             A,
             FiltroKanban {
+                sin_asignar: false,
                 marca: None,
                 limite: Limite::desde(None),
             },
@@ -1114,7 +1162,7 @@ async fn el_kanban_completa_los_contactos_de_todas_las_columnas() {
         m.almacen.lecturas(),
         vec![Lectura {
             que: "kanban",
-            alcance: Alcance::Propio(persona(1)),
+            alcance: Alcance::PropioOLibre(persona(1)),
             zona: "America/Bogota".to_owned()
         }]
     );

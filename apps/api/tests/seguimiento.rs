@@ -377,7 +377,7 @@ async fn la_bandeja_calcula_el_estado_la_alerta_y_el_orden() {
     assert_eq!(orden, esperado);
     assert_eq!(
         b["pestanas"],
-        json!({"sin_atender": 2, "hoy": 1, "vencida": 1, "todos": 6})
+        json!({"sin_atender": 2, "hoy": 1, "vencida": 1, "todos": 6, "sin_asignar": 0})
     );
     assert_eq!(b["hay_mas"], json!(false));
 }
@@ -454,7 +454,7 @@ async fn la_bandeja_filtra_por_pestana_y_por_marca_y_acota_el_limite() {
     assert_eq!(vacia["datos"], json!([]));
     assert_eq!(
         vacia["pestanas"],
-        json!({"sin_atender": 0, "hoy": 0, "vencida": 0, "todos": 0}),
+        json!({"sin_atender": 0, "hoy": 0, "vencida": 0, "todos": 0, "sin_asignar": 0}),
         "el filtro de marca cuenta también"
     );
     let (_, de_la_marca) = leer(&app, &e.ana, &format!("{ruta}?marca_id={}", e.marca)).await;
@@ -2601,7 +2601,17 @@ async fn quien_maneja_toma_una_oportunidad_sin_asesor_solo_para_si_y_no_quita_la
     )
     .await;
     assert_eq!(s, StatusCode::OK);
+    // Quien maneja la puede ver (para tomarla), pero todavía no cambiarla: eso lo hace su asesor o quien la toma.
     let (s, _) = leer(&app, &e.ana, &format!("{}/oportunidades/{id}", base(&e.empresa))).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = mandar(
+        &app,
+        &e.ana,
+        Method::PATCH,
+        &format!("{}/oportunidades/{id}/etapa", base(&e.empresa)),
+        json!({"version": 2, "etapa": "contactado"}),
+    )
+    .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     // Beto no se la puede dar a Ana, pero sí tomarla para él.
     let (s, _) = mandar(
@@ -2743,6 +2753,7 @@ async fn hoy_se_cuenta_en_la_zona_horaria_de_la_empresa() {
         membresias: vec![],
     };
     let filtro = || FiltroBandeja {
+        sin_asignar: false,
         marca: None,
         estado: None,
         limite: Limite::desde(None),
@@ -2755,4 +2766,106 @@ async fn hoy_se_cuenta_en_la_zona_horaria_de_la_empresa() {
         let hoy = consultas.tareas_de_hoy(&admin, e).await.unwrap();
         assert_eq!(hoy.len(), usize::from(esperado == "hoy"), "{empresa}");
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// «Sin asignar»: quien maneja ve también las oportunidades sin asesor (decisión del 2026-12-16).
+
+#[tokio::test]
+async fn quien_maneja_ve_en_la_bandeja_y_el_kanban_las_oportunidades_sin_asesor_pero_no_las_de_otro() {
+    // Aceptación: 018-A31
+    let Some((app, _)) = app().await else { return };
+    let e = equipo(&app).await;
+    let b = base(&e.empresa);
+    let de_ana = id_de(&abrir(&app, &e.ana, &e, &telefono(1)).await);
+    let de_beto = id_de(&abrir(&app, &e.beto, &e, &telefono(2)).await);
+    let libre = id_de(&abrir(&app, &e.beto, &e, &telefono(3)).await);
+    let (s, _) = mandar(
+        &app,
+        &e.gerencia,
+        Method::PATCH,
+        &format!("{b}/oportunidades/{libre}/asesor"),
+        json!({"version": 1, "asesor_id": null}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    // Ana ve la suya y la libre, no la de Beto; su pestaña «sin asignar» cuenta 1.
+    let (_, lista) = leer(&app, &e.ana, &format!("{b}/leads")).await;
+    let mut vistas = ids(&lista["datos"]);
+    vistas.sort();
+    let mut esperadas = vec![de_ana.clone(), libre.clone()];
+    esperadas.sort();
+    assert_eq!(vistas, esperadas);
+    assert_eq!(lista["pestanas"]["sin_asignar"], json!(1));
+    assert_eq!(lista["pestanas"]["todos"], json!(2));
+    // El filtro «sin asignar» deja solo la libre, y las cuentas no cambian.
+    let (_, solo) = leer(&app, &e.ana, &format!("{b}/leads?sin_asignar=true")).await;
+    assert_eq!(ids(&solo["datos"]), vec![libre.clone()]);
+    assert_eq!(solo["datos"][0]["asesor_id"], Value::Null);
+    assert_eq!(solo["pestanas"]["todos"], json!(2));
+    // En el kanban, igual; y su ficha también se puede abrir, la de Beto no.
+    let (_, k) = leer(&app, &e.ana, &format!("{b}/kanban")).await;
+    let mut en_kanban = ids(&k["etapas"][0]["oportunidades"]);
+    en_kanban.sort();
+    assert_eq!(en_kanban, esperadas);
+    let (_, k) = leer(&app, &e.ana, &format!("{b}/kanban?sin_asignar=true")).await;
+    assert_eq!(ids(&k["etapas"][0]["oportunidades"]), vec![libre.clone()]);
+    assert_eq!(k["etapas"][0]["total"], json!(1));
+    assert_eq!(
+        leer(&app, &e.ana, &format!("{b}/oportunidades/{libre}")).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        leer(&app, &e.ana, &format!("{b}/oportunidades/{de_beto}"))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    // Quien ve todo sigue viendo todo (tres) y el filtro también le sirve.
+    let (_, g) = leer(&app, &e.gerencia, &format!("{b}/leads")).await;
+    assert_eq!(g["datos"].as_array().unwrap().len(), 3);
+    let (_, g) = leer(&app, &e.gerencia, &format!("{b}/leads?sin_asignar=true")).await;
+    assert_eq!(ids(&g["datos"]), vec![libre.clone()]);
+    // Las tareas de hoy, el resumen y el rendimiento no cambian: siguen siendo de lo propio.
+    let (_, r) = leer(&app, &e.ana, &format!("{b}/resumen")).await;
+    assert_eq!(r["sin_atender"], json!(1));
+    // Quien solo puede ver (sin manejar) no ve lo libre.
+    let (_, roles) = leer(&app, &e.admin, &format!("/v1/empresas/{}/roles", e.empresa)).await;
+    let atencion = roles
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["nombre"] == "Atención al cliente")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let ruta_permisos = format!("/v1/empresas/{}/roles/{atencion}/permisos", e.empresa);
+    let (_, p) = leer(&app, &e.admin, &ruta_permisos).await;
+    let sin_manejar: Vec<_> = p["permisos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| **c != json!("seguimiento:manejar"))
+        .cloned()
+        .collect();
+    let (s, _) = mandar(
+        &app,
+        &e.admin,
+        Method::PUT,
+        &ruta_permisos,
+        json!({"version": p["version"], "permisos": sin_manejar}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, solo_ve) = leer(&app, &e.ana, &format!("{b}/leads")).await;
+    assert_eq!(
+        ids(&solo_ve["datos"]),
+        vec![de_ana.clone()],
+        "sin manejar, solo lo suyo"
+    );
+    assert_eq!(
+        leer(&app, &e.ana, &format!("{b}/oportunidades/{libre}")).await.0,
+        StatusCode::NOT_FOUND
+    );
 }

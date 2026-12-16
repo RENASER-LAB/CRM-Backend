@@ -5,15 +5,14 @@
 #![allow(clippy::unwrap_used, dead_code)]
 
 use kernel::{
-    ActorTipo, Autor, ContactoId, EmpresaId, ErrorAlmacen, Limite, MarcaId, OportunidadId, TareaId,
-    UsuarioId, Version,
+    ActorTipo, Autor, ContactoId, EmpresaId, ErrorAlmacen, OportunidadId, TareaId, UsuarioId, Version,
 };
 use seguimiento_application::ports::outbound::{
-    BandejaLeida, ConsultaAsesores, ConsultaEmpresa, ConsultaEquipo, CriterioBandeja, ErrorContacto,
-    ErrorGuardar, EstadoEmpresa, FichaLeida, GuardarInteraccion, GuardarOportunidad, GuardarTarea,
-    InteraccionGuardada, LeerBandeja, LeerContactos, LeerFicha, LeerIndicadores, LeerKanban, LeerTareasDeHoy,
-    MiembroDelEquipo, Momento, MovimientoDeEtapa, OportunidadGuardada, Reloj, ResolverContacto,
-    TareaGuardada, TareaHecha, ZONA_POR_DEFECTO,
+    BandejaLeida, ConsultaAsesores, ConsultaEmpresa, ConsultaEquipo, CriterioBandeja, CriterioKanban,
+    ErrorContacto, ErrorGuardar, EstadoEmpresa, FichaLeida, GuardarInteraccion, GuardarOportunidad,
+    GuardarTarea, InteraccionGuardada, LeerBandeja, LeerContactos, LeerFicha, LeerIndicadores, LeerKanban,
+    LeerTareasDeHoy, MiembroDelEquipo, Momento, MovimientoDeEtapa, OportunidadGuardada, Reloj,
+    ResolverContacto, TareaGuardada, TareaHecha, ZONA_POR_DEFECTO,
 };
 use seguimiento_application::{
     Alcance, ColumnaVista, ContactoVista, RendimientoVista, ResumenVista, TareaDeHoyVista,
@@ -493,8 +492,7 @@ impl LeerKanban for Almacen {
         &self,
         _: EmpresaId,
         alcance: Alcance,
-        _: Option<MarcaId>,
-        _: Limite,
+        _: CriterioKanban,
         momento: Momento<'_>,
     ) -> Result<Vec<ColumnaVista>, ErrorAlmacen> {
         let mut e = self.estado.lock().unwrap();

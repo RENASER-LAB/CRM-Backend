@@ -7,14 +7,14 @@ use super::error::ErrorSeguimiento;
 use crate::alcance::Alcance;
 use crate::ports::inbound::{ConsultasSeguimiento, FiltroBandeja, FiltroKanban};
 use crate::ports::outbound::{
-    ConsultaEmpresa, ConsultaEquipo, CriterioBandeja, FichaLeida, LeerBandeja, LeerContactos, LeerFicha,
-    LeerIndicadores, LeerKanban, LeerTareasDeHoy, Momento, Reloj,
+    ConsultaEmpresa, ConsultaEquipo, CriterioBandeja, CriterioKanban, FichaLeida, LeerBandeja, LeerContactos,
+    LeerFicha, LeerIndicadores, LeerKanban, LeerTareasDeHoy, Momento, Reloj,
 };
 use crate::vista::{
     AtencionVista, BandejaVista, ColumnaVista, ContactoVista, EmbudoVista, EntradaVista, FichaVista,
     LeadVista, PasoVista, RendimientoVista, ResumenVista, TareaDeHoyVista,
 };
-use kernel::{Actor, ContactoId, EmpresaId, OportunidadId, Permiso, UsuarioId};
+use kernel::{Acceso, Actor, ContactoId, EmpresaId, OportunidadId, Permiso, UsuarioId};
 use seguimiento_domain::{DatosDeAtencion, EstadoAtencion, Etapa, calcular_atencion, estado_de_paso};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use time::OffsetDateTime;
@@ -57,6 +57,25 @@ where
     /// sin el permiso, «sin permiso». Devuelve su alcance.
     async fn para_leer(&self, actor: &Actor, empresa: EmpresaId) -> Result<Alcance, ErrorSeguimiento> {
         decidir(&self.empresas, actor, empresa, Permiso::SeguimientoVer, false).await
+    }
+
+    /// Para leer una lista o una ficha de oportunidades: [`Self::para_leer`], y quien no ve todo pero maneja el seguimiento
+    /// (`seguimiento:manejar`) ve además las que no tienen asesor, para poder tomarlas ([`Alcance::PropioOLibre`]; decisión del
+    /// dueño, 2026-12-16). Lo de otros asesores sigue oculto. Preguntar por `manejar` no es una negación: no se registra.
+    async fn para_ver_oportunidades(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+    ) -> Result<Alcance, ErrorSeguimiento> {
+        let alcance = self.para_leer(actor, empresa).await?;
+        Ok(match alcance {
+            Alcance::Propio(yo)
+                if actor.puede(empresa, Permiso::SeguimientoManejar, true) == Acceso::Permitido =>
+            {
+                Alcance::PropioOLibre(yo)
+            }
+            otro => otro,
+        })
     }
 
     /// La hora y la zona de la empresa para contar «hoy»: la hora del reloj y [`ConsultaEmpresa::zona_horaria`] (otra pregunta a
@@ -106,12 +125,13 @@ where
         empresa: EmpresaId,
         f: FiltroBandeja,
     ) -> Result<BandejaVista, ErrorSeguimiento> {
-        let alcance = self.para_leer(actor, empresa).await?;
+        let alcance = self.para_ver_oportunidades(actor, empresa).await?;
         let (ahora, zona) = self.momento(empresa).await?;
         let estado = f.estado.as_deref().map(EstadoAtencion::desde_texto).transpose()?;
         let criterio = CriterioBandeja {
             marca: f.marca,
             estado,
+            sin_asignar: f.sin_asignar,
             limite: f.limite,
         };
         let mut leida = self
@@ -136,15 +156,18 @@ where
         empresa: EmpresaId,
         f: FiltroKanban,
     ) -> Result<Vec<ColumnaVista>, ErrorSeguimiento> {
-        let alcance = self.para_leer(actor, empresa).await?;
+        let alcance = self.para_ver_oportunidades(actor, empresa).await?;
         let (ahora, zona) = self.momento(empresa).await?;
         let mut columnas = self
             .lectura
             .kanban(
                 empresa,
                 alcance,
-                f.marca,
-                f.limite,
+                CriterioKanban {
+                    marca: f.marca,
+                    sin_asignar: f.sin_asignar,
+                    limite: f.limite,
+                },
                 Momento { ahora, zona: &zona },
             )
             .await?;
@@ -167,7 +190,7 @@ where
         empresa: EmpresaId,
         oportunidad: OportunidadId,
     ) -> Result<FichaVista, ErrorSeguimiento> {
-        let alcance = self.para_leer(actor, empresa).await?;
+        let alcance = self.para_ver_oportunidades(actor, empresa).await?;
         let (ahora, zona) = self.momento(empresa).await?;
         let f = self
             .lectura

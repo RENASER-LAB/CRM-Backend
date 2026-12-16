@@ -96,6 +96,8 @@ impl From<RegistrarInteraccionDto> for RegistrarInteraccion {
 pub struct FiltroBandejaDto {
     marca_id: Option<Uuid>,
     estado: Option<String>,
+    #[serde(default)]
+    sin_asignar: bool,
     limite: Option<u16>,
 }
 
@@ -104,6 +106,7 @@ impl From<FiltroBandejaDto> for FiltroBandeja {
         Self {
             marca: f.marca_id.map(MarcaId::desde),
             estado: f.estado,
+            sin_asignar: f.sin_asignar,
             limite: Limite::desde(f.limite),
         }
     }
@@ -114,6 +117,8 @@ impl From<FiltroBandejaDto> for FiltroBandeja {
 #[serde(deny_unknown_fields)]
 pub struct FiltroKanbanDto {
     marca_id: Option<Uuid>,
+    #[serde(default)]
+    sin_asignar: bool,
     limite: Option<u16>,
 }
 
@@ -121,6 +126,7 @@ impl From<FiltroKanbanDto> for FiltroKanban {
     fn from(f: FiltroKanbanDto) -> Self {
         Self {
             marca: f.marca_id.map(MarcaId::desde),
+            sin_asignar: f.sin_asignar,
             limite: Limite::desde(f.limite),
         }
     }
@@ -211,6 +217,7 @@ pub struct PestanasDto {
     hoy: i64,
     vencida: i64,
     todos: i64,
+    sin_asignar: i64,
 }
 
 impl From<PestanasVista> for PestanasDto {
@@ -220,6 +227,7 @@ impl From<PestanasVista> for PestanasDto {
             hoy: p.hoy,
             vencida: p.vencida,
             todos: p.todos,
+            sin_asignar: p.sin_asignar,
         }
     }
 }
