@@ -10,15 +10,9 @@ mod comun;
 
 use axum::Router;
 use axum::http::{Method, StatusCode};
-use comun::{agregar, app_con, correo, crear_empresa, pedir, pedir_como, rol, slug};
+use comun::{agregar, app, app_con, correo, crear_empresa, pedir, pedir_como, rol, slug};
 use serde_json::{Value, json};
 use uuid::Uuid;
-
-/// La aplicación conectada a la base de prueba, ya migrada, con un Keycloak de mentira que responde.
-async fn app() -> Option<(Router, sqlx::PgPool)> {
-    let keycloak = comun::keycloak().await;
-    app_con(keycloak).await
-}
 
 /// RUC de 11 dígitos distinto en cada llamada.
 fn ruc() -> String {
@@ -1190,6 +1184,61 @@ async fn una_inyeccion_sql_se_rechaza_o_es_solo_texto_y_no_tiene_efectos() {
     assert_eq!(tablas, 3, "una inyección no debe borrar tablas");
     let (_, lista, _) = pedir(&app, Method::GET, &format!("/v1/empresas/{id}/usuarios"), None).await;
     assert_eq!(lista["datos"].as_array().unwrap().len(), 1);
+}
+
+// Aceptación: 008-R6 — `/v1/yo` dice quién entró, si es admin-plataforma y sus membresías; sin sesión, 401.
+#[tokio::test]
+async fn yo_dice_quien_entro_sus_empresas_y_su_rol_en_cada_una() {
+    let Some((app, _)) = app().await else { return };
+    let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let b = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let rosa = correo("rosa");
+    let id = agregar(&app, &a, &rosa, "Administrador").await;
+    agregar(&app, &b, &rosa, "Marketing").await;
+    let (s, yo, _) = pedir_como(
+        &app,
+        Some(&format!("persona:{rosa}")),
+        Method::GET,
+        "/v1/yo",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        (yo["usuario_id"].as_str(), yo["admin_plataforma"].as_bool()),
+        (Some(id.as_str()), Some(false))
+    );
+    let mut roles: Vec<(String, String, bool)> = yo["membresias"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            (
+                m["empresa_id"].as_str().unwrap().into(),
+                m["rol"].as_str().unwrap().into(),
+                m["activa"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    roles.sort();
+    let mut esperado = vec![
+        (a, "Administrador".to_string(), true),
+        (b, "Marketing".to_string(), true),
+    ];
+    esperado.sort();
+    assert_eq!(roles, esperado);
+    // admin-plataforma sin persona del CRM: sin usuario y sin membresías.
+    let (_, admin, _) = pedir(&app, Method::GET, "/v1/yo", None).await;
+    assert_eq!(
+        (admin["usuario_id"].is_null(), admin["admin_plataforma"].as_bool()),
+        (true, Some(true))
+    );
+    assert!(admin["membresias"].as_array().unwrap().is_empty());
+    // Seguridad: sin sesión, 401.
+    assert_eq!(
+        pedir_como(&app, None, Method::GET, "/v1/yo", None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
 }
 
 #[tokio::test]

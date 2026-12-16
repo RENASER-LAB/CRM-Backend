@@ -1,10 +1,12 @@
-# Entorno local: PostgreSQL 18, Keycloak (proveedor de login OIDC) y Mailpit (servidor de correo de mentira). Solo
-# escucha en esta máquina y en puertos propios para no chocar con los otros proyectos (5433, 5434, 8080 y 4200 ya están
-# ocupados).
+# Entorno local: PostgreSQL 18, Keycloak (proveedor de login OIDC), Swagger UI (documentación de la API) y Mailpit
+# (servidor de correo de mentira: atrapa los correos de Keycloak y los del CRM). Solo escucha en esta máquina y en puertos
+# propios para no chocar con los otros proyectos (5433, 5434, 8080 y 4200 ya están ocupados). Mailpit: buzón y API en
+# http://127.0.0.1:18470.
 #
 #   docker compose -f deploy/local/compose.yaml up -d
 #
-# Las claves son solo de desarrollo local. Nunca se usan en producción.
+# Las claves son solo de desarrollo local. Nunca se usan en producción. El cliente «crm-pruebas» del realm (password grant
+# con usuario, clave y OTP) y las cuentas de prueba tampoco: son solo para local y el E2E.
 name: crm-backend
 services:
   bd:
@@ -25,20 +27,50 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
     # Importa el realm «crm» de ./keycloak al arrancar (si ya existe, lo deja como está). Cuentas de prueba:
-    # plataforma, rosa, juan y sinverificar, todas con la clave «solo-pruebas».
+    # plataforma, rosa, juan y sinverificar, todas con la clave «solo-pruebas» y el segundo factor de prueba
+    # GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ (se carga en una app autenticadora; ver specs/011-opciones-ingreso/).
     command: start-dev --import-realm
     environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: solo-desarrollo
+      - KC_BOOTSTRAP_ADMIN_USERNAME=admin
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=solo-desarrollo
+      # Correo de «¿Olvidaste tu contraseña?»: en local, a Mailpit y sin TLS. Sin estas cinco líneas el realm exige TLS (STARTTLS).
+      - CRM_SMTP_HOST=mailpit
+      - CRM_SMTP_PUERTO=1025
+      - CRM_SMTP_SSL=false
+      - CRM_SMTP_STARTTLS=false
+      - CRM_SMTP_AUTH=false
+      # «Continuar con Google»: solo aparece si CRM_GOOGLE_ACTIVADO=true. Se leen del entorno de quien corre compose
+      # o de deploy/local/.env (no se versiona). Sin definirlas no pasan al contenedor. Ver guia-google.md.
+      - CRM_GOOGLE_ACTIVADO
+      - CRM_GOOGLE_CLIENT_ID
+      - CRM_GOOGLE_CLIENT_SECRET
+    depends_on:
+      - mailpit
     ports:
       - "127.0.0.1:18450:8080"
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
+      # Tema de login «crm» (diseño de /ingresar del CRM). En start-dev no se cachea: se edita y se recarga la página.
+      - ./keycloak/themes/crm:/opt/keycloak/themes/crm:ro
     mem_limit: 1g
 
-  # Mailpit recibe el correo del CRM en desarrollo y lo muestra en su página y su API; no manda nada afuera. SMTP sin TLS,
-  # solo en esta máquina: es el modo «local» (CRM_SMTP_MODO=local, host 127.0.0.1, puerto 11025). La página y la API:
-  # http://127.0.0.1:18470 (por ejemplo, /api/v1/messages).
+  swagger-ui:
+    # Documentación de la API en http://127.0.0.1:18460 (solo para leerla: sin CORS en el servicio, «Try it out» no
+    # llega a él). Imagen oficial en versión fija; SWAGGER_JSON apunta al contrato montado de solo lectura. Docs:
+    # https://github.com/swagger-api/swagger-ui/blob/master/docs/usage/installation.md
+    image: swaggerapi/swagger-ui:v5.36.0
+    environment:
+      SWAGGER_JSON: /contrato/openapi.json
+    ports:
+      - "127.0.0.1:18460:8080"
+    volumes:
+      - ../../docs/api:/contrato:ro
+    mem_limit: 128m
+
+  # Mailpit recibe el correo de desarrollo (el de Keycloak y el del CRM) y lo muestra en su página y su API; no manda nada
+  # afuera. SMTP sin TLS, solo en esta máquina: es el modo «local» del CRM (CRM_SMTP_MODO=local, host 127.0.0.1, puerto
+  # 11025); Keycloak lo alcanza dentro de la red de compose en mailpit:1025. La página y la API: http://127.0.0.1:18470
+  # (por ejemplo, /api/v1/messages).
   mailpit:
     image: axllent/mailpit:v1.35.1
     ports:

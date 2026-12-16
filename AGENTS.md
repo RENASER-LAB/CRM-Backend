@@ -32,8 +32,8 @@ módulos reales, los crates de apoyo, el proveedor de OIDC y los modelos de IA. 
 |---|---|---|
 | `scripts/verificar.sh --rapido` | arnés válido + formato + `cargo check --locked` + clippy sin avisos + `aceptacion.sh` + pruebas de seguridad marcadas + `cargo audit` y `cargo deny` (necesitan red) | en cada cambio |
 | `scripts/verificar.sh` | lo anterior + `cargo check --locked` + todas las pruebas, con PostgreSQL 18 de prueba en Docker | **antes de decir «terminado»**; debe salir en 0 |
-| `scripts/e2e.sh` | levanta base y servicio, le hace pedidos reales con `curl` y revisa su registro | después de verificar |
-| `docker compose -f deploy/local/compose.yaml up -d` | PostgreSQL 18 (`127.0.0.1:15450`), Keycloak (`127.0.0.1:18450`) y Mailpit (SMTP `127.0.0.1:11025`, página y API `127.0.0.1:18470`) para desarrollar | al trabajar en local |
+| `scripts/e2e.sh` | levanta base y servicio, le hace pedidos reales con `curl`, lo escanea con OWASP ZAP (`scripts/seguridad.sh`) y revisa su registro | después de verificar |
+| `docker compose -f deploy/local/compose.yaml up -d` | PostgreSQL 18 (`127.0.0.1:15450`), Keycloak (`127.0.0.1:18450`), Swagger UI (`127.0.0.1:18460`) y Mailpit (SMTP `127.0.0.1:11025`, página y API `127.0.0.1:18470`) para desarrollar | al trabajar en local |
 | `arnes correr` | corre el comando del nodo actual y avanza según su código de salida | en el nodo «verificar» del arnés |
 
 - Compilar es pesado: el perfil lo pasa por `~/.config/renaser-e2e/herramientas/pesado.sh` (un trabajo pesado a la vez
@@ -84,6 +84,9 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
 - **Primero el plan, después el código.** Nada de código del backend hasta que el dueño apruebe el plan en un artifact.
 - **Nunca probar en producción.** Toda prueba corre en local, con base de prueba y cuentas de prueba. Si algo solo se
   puede probar con un servicio real (Meta, WhatsApp, pagos), se arma en local y se le pregunta al dueño antes.
+- **Una prueba de seguridad se demuestra fallando.** Antes de darla por buena se rompe a propósito lo que protege y se
+  ve que falla; esa evidencia (qué se rompió y la salida) va en la entrega. Una prueba que no puede fallar no prueba
+  nada (incidente I-001 de la spec 011).
 - **No declares victoria.** «Terminado» es `scripts/verificar.sh` en 0 y el E2E pasado, no «compila».
 - **Cada funcionalidad nueva es una feature**, con su rama y su PR.
 - **Un commit por cada función terminada**, a nombre del dueño. El mensaje dice qué hace, a qué afecta y por qué se
@@ -96,6 +99,18 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
   primero. No la inventes.
 - Si algo salió mal, mejora el arnés, no solo el código: `arnes incidente "<qué pasó>"` y ciérralo con una mejora concreta.
 - Todo lo del backend vive dentro de esta carpeta; nada suelto en `~/Documentos`.
+
+## Probar en local
+`docker compose -f deploy/local/compose.yaml up -d bd keycloak mailpit`, arrancar `crm-api` con las variables de
+`scripts/e2e.sh` (base en `127.0.0.1:15450`, Keycloak en `127.0.0.1:18450`, `CRM_ORIGENES_CORS=http://localhost:3000`) y
+`scripts/datos-demo.sh` (empresa Renaser con rosa de Administrador y juan de Gerencia). Las cuentas de prueba usan la
+clave `solo-pruebas` y el código de `scripts/codigo-otp.sh`. Mailpit muestra los correos en `127.0.0.1:18470`.
+
+## Conexión con el frontend
+- `../crm-prototipo` (Next.js, `oidc-client-ts`) entra por Keycloak con el cliente público `crm-frontend` (Authorization
+  Code + PKCE S256, sin secreto; vuelve a `http://localhost:3000/auth/callback`) y llama a la API con `Bearer`.
+- El backend abre CORS solo a los orígenes de `CRM_ORIGENES_CORS` (separados por comas; sin la variable, a ninguno).
+- El frontend lee la API y Keycloak de su `.env` (`NEXT_PUBLIC_*` solo para datos públicos; nunca secretos).
 
 ## Varios agentes en paralelo
 Cada sesión trabaja en su worktree. Para no pisarse ni duplicar:
@@ -137,6 +152,7 @@ Antes de crear una función, un tipo, un trabajo en segundo plano o un script, b
 | Qué | Dónde |
 |---|---|
 | Frontend (pantallas, roles y reglas de estado ya probadas) | `../crm-prototipo` |
+| Documentación de la API: contrato OpenAPI escrito a mano, que el servicio sirve en `GET /openapi.json` y Swagger UI muestra en `http://127.0.0.1:18460` (con el compose) | `docs/api/openapi.json` |
 | Diseño de la base (propuesta por aprobar): modelo, SQL, prueba y página | `docs/bd/` (`generar.py`, `probar.sh`) |
 | Diseño de base de datos previo (noviembre) | `../crm-prototipo/docs/diseno-bd-tablas.json` |
 | Reglas detalladas (no inventar, stack, arquitectura y comentarios). Son locales: `.claude/` no se sube | `.claude/rules/` |
