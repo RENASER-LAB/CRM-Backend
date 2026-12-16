@@ -42,6 +42,8 @@ pub struct Mundo {
     pub bot: String,
     pub plantilla: Uuid,
     pub plantilla_pendiente: Uuid,
+    /// Una marca activa de la empresa (spec 026: la marca de un canal es de la empresa, la clave foránea no admite otra).
+    pub marca: Uuid,
     /// Administrador, Atención al cliente (Ana), Coordinación de marketing (Luis), Gerencia y Marketing: su token y su id.
     pub admin: (String, Uuid),
     pub ana: (String, Uuid),
@@ -90,6 +92,15 @@ impl Mundo {
             p.next().unwrap(),
         );
         let cliente = cliente();
+        let (estado, marca, _) = pedir_como(
+            &app,
+            Some(&admin.0),
+            Method::POST,
+            &format!("/v1/empresas/{empresa}/marcas"),
+            Some(json!({"nombre": format!("Escuela {}", Uuid::new_v4().simple()), "nombre_corto": "ER", "color": "#c8102e"})),
+        )
+        .await;
+        assert_eq!(estado, StatusCode::CREATED, "{marca}");
         let m = Self {
             app,
             pool,
@@ -101,6 +112,7 @@ impl Mundo {
             bot: token_del_bot(&cliente),
             plantilla: Uuid::new_v4(),
             plantilla_pendiente: Uuid::new_v4(),
+            marca: Uuid::parse_str(marca["id"].as_str().unwrap()).unwrap(),
             admin,
             ana,
             luis,

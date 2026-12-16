@@ -35,6 +35,9 @@ pub enum ErrorGuardar {
     /// Ya hay otro con ese valor: el teléfono o el `client_id` de un número, o el nombre de una plantilla en su número.
     #[error("ya existe otro con ese {0}")]
     YaExiste(&'static str),
+    /// La marca no existe en la empresa (la clave foránea de `canales.marca_id` la rechazó).
+    #[error("la marca no existe en la empresa")]
+    MarcaNoExiste,
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }

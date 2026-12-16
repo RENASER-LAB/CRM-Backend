@@ -53,6 +53,9 @@ impl From<ErrorGuardar> for ErrorChats {
             ErrorGuardar::LineaNoExiste => Self::LineaNoExiste,
             ErrorGuardar::IdExternoRepetido => Self::IdExternoRepetido,
             ErrorGuardar::YaExiste(campo) => Self::YaExiste(campo),
+            ErrorGuardar::MarcaNoExiste => {
+                Self::DatoInvalido(ErrorDato::nuevo("marca_id", "esa marca no existe en la empresa"))
+            }
             ErrorGuardar::Almacen(a) => Self::Almacen(a),
         }
     }
