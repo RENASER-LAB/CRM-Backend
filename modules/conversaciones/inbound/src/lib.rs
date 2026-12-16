@@ -16,25 +16,43 @@ use conversaciones_application::{AdministrarChats, ComandosBot, ComandosChats, C
 use std::sync::Arc;
 
 /// Las rutas del equipo: los comandos y las consultas que les pasa `apps/api`. Cada lado tiene su propio estado y las rutas de
-/// los dos se juntan.
+/// los dos se juntan. Cada ruta va escrita completa, sin `format!`: así la prueba de contrato
+/// (`apps/api/tests/contrato.rs`) la lee del código y la compara con `docs/api/openapi.json`.
 pub fn rutas<C, Q, A>(comandos: Arc<C>, consultas: Arc<Q>, administracion: Arc<A>) -> Router
 where
     C: ComandosChats + 'static,
     Q: ConsultasChats + 'static,
     A: AdministrarChats + 'static,
 {
-    let chat = "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}";
     let de_comandos = Router::new()
-        .route(&format!("{chat}/tomar"), post(comandos::tomar::<C>))
-        .route(&format!("{chat}/mensajes"), post(comandos::responder::<C>))
-        .route(&format!("{chat}/pasar"), post(comandos::pasar::<C>))
         .route(
-            &format!("{chat}/devolver-al-bot"),
+            "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}/tomar",
+            post(comandos::tomar::<C>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}/mensajes",
+            post(comandos::responder::<C>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}/pasar",
+            post(comandos::pasar::<C>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}/devolver-al-bot",
             post(comandos::devolver_al_bot::<C>),
         )
-        .route(&format!("{chat}/resolver"), post(comandos::resolver::<C>))
-        .route(&format!("{chat}/notas"), post(comandos::anotar::<C>))
-        .route(&format!("{chat}/leido"), post(comandos::marcar_leido::<C>))
+        .route(
+            "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}/resolver",
+            post(comandos::resolver::<C>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}/notas",
+            post(comandos::anotar::<C>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}/leido",
+            post(comandos::marcar_leido::<C>),
+        )
         .route(
             "/v1/empresas/{empresa_id}/mensajes/{mensaje_id}/reenviar",
             post(comandos::reenviar::<C>),
@@ -50,7 +68,10 @@ where
             "/v1/empresas/{empresa_id}/conversaciones",
             get(consultas::listar::<Q>),
         )
-        .route(chat, get(consultas::ver::<Q>))
+        .route(
+            "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}",
+            get(consultas::ver::<Q>),
+        )
         .route(
             "/v1/empresas/{empresa_id}/respuestas-rapidas",
             get(consultas::respuestas_rapidas::<Q>),
@@ -90,25 +111,31 @@ where
 }
 
 /// Las rutas del bot externo. `apps/api` las protege con el middleware de la cuenta de servicio, no con el de las personas.
+/// Van escritas completas, como las del equipo, para que la prueba de contrato las lea.
 pub fn rutas_bot<B: ComandosBot + 'static>(bot: Arc<B>) -> Router {
-    let base = "/v1/bot/empresas/{empresa_id}";
     Router::new()
-        .route(&format!("{base}/mensajes-entrantes"), post(bot::recibir::<B>))
         .route(
-            &format!("{base}/conversaciones/{{conversacion_id}}/mensajes-del-bot"),
+            "/v1/bot/empresas/{empresa_id}/mensajes-entrantes",
+            post(bot::recibir::<B>),
+        )
+        .route(
+            "/v1/bot/empresas/{empresa_id}/conversaciones/{conversacion_id}/mensajes-del-bot",
             post(bot::mensaje_del_bot::<B>),
         )
         .route(
-            &format!("{base}/conversaciones/{{conversacion_id}}/pase"),
+            "/v1/bot/empresas/{empresa_id}/conversaciones/{conversacion_id}/pase",
             post(bot::pedir_pase::<B>),
         )
         .route(
-            &format!("{base}/conversaciones/{{conversacion_id}}/calificacion"),
+            "/v1/bot/empresas/{empresa_id}/conversaciones/{conversacion_id}/calificacion",
             post(bot::calificar::<B>),
         )
-        .route(&format!("{base}/cola-salida/arrendar"), post(bot::arrendar::<B>))
         .route(
-            &format!("{base}/cola-salida/{{mensaje_id}}/confirmacion"),
+            "/v1/bot/empresas/{empresa_id}/cola-salida/arrendar",
+            post(bot::arrendar::<B>),
+        )
+        .route(
+            "/v1/bot/empresas/{empresa_id}/cola-salida/{mensaje_id}/confirmacion",
             post(bot::confirmar::<B>),
         )
         .with_state(bot)
