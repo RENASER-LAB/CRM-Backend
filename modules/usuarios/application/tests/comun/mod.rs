@@ -11,7 +11,6 @@ use kernel::{
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
-use usuarios_api::Destinatario;
 use usuarios_application::ports::outbound::{
     ConsultaEmpresa, ConsultaMarcasDeEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMarcasDePersona,
     GuardarMiembro, GuardarPermisosRol, GuardarRolesBase, LeerMarcasDePersona, LeerMiembros, LeerPermisosRol,
@@ -409,20 +408,45 @@ impl PersonasGlobales for Almacen {
             .collect())
     }
 
+    async fn personas_con_permiso(
+        &self,
+        empresa: EmpresaId,
+        permiso: Permiso,
+    ) -> Result<Vec<usuarios_api::PersonaConPermiso>, ErrorAlmacen> {
+        let v = self.miembros.lock().unwrap();
+        let permisos = self.permisos.lock().unwrap();
+        let mut personas: Vec<_> = v
+            .iter()
+            .filter(|(e, m)| {
+                *e == empresa
+                    && m.estado == EstadoMembresia::Activa
+                    && permisos
+                        .get(&(*e, m.rol.id))
+                        .is_some_and(|(_, p)| p.contains(&permiso))
+            })
+            .map(|(_, m)| usuarios_api::PersonaConPermiso {
+                id: m.usuario_id,
+                nombre: m.nombre.como_texto().to_owned(),
+            })
+            .collect();
+        personas.sort_by(|a, b| a.nombre.cmp(&b.nombre));
+        Ok(personas)
+    }
+
     /// Las personas activas de la empresa con ese rol, como la consulta de PostgreSQL (en el doble no hay cuentas
     /// bloqueadas).
     async fn activos_con_rol(
         &self,
         empresa: EmpresaId,
         rol: &str,
-    ) -> Result<Vec<Destinatario>, ErrorAlmacen> {
-        let mut v: Vec<Destinatario> = self
+    ) -> Result<Vec<usuarios_api::Destinatario>, ErrorAlmacen> {
+        let mut v: Vec<usuarios_api::Destinatario> = self
             .miembros
             .lock()
             .unwrap()
             .iter()
             .filter(|(e, m)| *e == empresa && m.rol.nombre == rol && m.estado == EstadoMembresia::Activa)
-            .map(|(_, m)| Destinatario {
+            .map(|(_, m)| usuarios_api::Destinatario {
                 usuario: m.usuario_id,
                 correo: m.correo.como_texto().to_owned(),
                 nombre: m.nombre.como_texto().to_owned(),

@@ -23,7 +23,7 @@ use publicaciones_outbound::{
 };
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
-use usuarios_api::{ConsultaPersonas, Destinatario};
+use usuarios_api::{ConsultaPersonas, Destinatario, PersonaConPermiso};
 use uuid::Uuid;
 
 const EMPRESA: EmpresaId = EmpresaId::desde(Uuid::from_u128(1));
@@ -419,6 +419,10 @@ impl ConsultaEmpresas for EmpresasFalsas {
     async fn nombre(&self, _: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
         Ok(None)
     }
+    /// Publicaciones no cuenta «hoy»: el doble no tiene zona horaria.
+    async fn zona_horaria(&self, _: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
+        Ok(None)
+    }
 }
 
 #[tokio::test]
@@ -449,6 +453,11 @@ impl ConsultaPersonas for PersonasFalsas {
     async fn membresias(&self, _: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
         Ok(self.0.clone())
     }
+    /// Publicaciones no pasa chats a nadie: el doble no devuelve a nadie.
+    async fn con_permiso(&self, _: EmpresaId, _: Permiso) -> Result<Vec<PersonaConPermiso>, ErrorAlmacen> {
+        Ok(Vec::new())
+    }
+
     /// Publicaciones no avisa por rol: el doble no devuelve a nadie.
     async fn miembros_con_rol(&self, _: EmpresaId, _: &str) -> Result<Vec<Destinatario>, ErrorAlmacen> {
         Ok(Vec::new())
@@ -467,6 +476,9 @@ impl ConsultaPersonas for PersonasConMarcas {
         Ok(None)
     }
     async fn membresias(&self, _: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
+        Ok(Vec::new())
+    }
+    async fn con_permiso(&self, _: EmpresaId, _: Permiso) -> Result<Vec<PersonaConPermiso>, ErrorAlmacen> {
         Ok(Vec::new())
     }
     async fn miembros_con_rol(&self, _: EmpresaId, _: &str) -> Result<Vec<Destinatario>, ErrorAlmacen> {

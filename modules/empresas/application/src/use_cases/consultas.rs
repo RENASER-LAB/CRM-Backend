@@ -70,4 +70,10 @@ impl<L: LeerEmpresas> ConsultaEmpresas for ServicioConsultasEmpresas<L> {
     async fn nombre(&self, id: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
         Ok(self.lectura.ver(id).await?.map(|e| e.nombre))
     }
+
+    /// La zona horaria de la empresa, leída con [`LeerEmpresas::ver`], para que otros módulos cuenten los días en su hora
+    /// (seguimiento: «hoy»).
+    async fn zona_horaria(&self, id: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
+        Ok(self.lectura.ver(id).await?.map(|e| e.zona_horaria))
+    }
 }

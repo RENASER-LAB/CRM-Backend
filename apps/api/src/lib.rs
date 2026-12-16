@@ -45,6 +45,11 @@ use publicaciones_outbound::{
 };
 use roles_base::ComandosEmpresasConRolesBase;
 pub use roles_base::{completar_roles_ahora, completar_roles_cada};
+use seguimiento_application::{ServicioComandosSeguimiento, ServicioConsultasSeguimiento};
+use seguimiento_outbound::{
+    AsesoresPorApi, ContactosPorApi, EmpresasPorApi as EmpresasParaSeguimiento, EscrituraSeguimientoPg,
+    LecturaSeguimientoPg, RelojDelSistema,
+};
 use sqlx::PgPool;
 use std::sync::Arc;
 use std::time::Duration;
@@ -63,7 +68,28 @@ pub type ComandosDeContactos =
 /// Las consultas de contactos. Implementan también `contactos_api::ConsultaContactos`.
 pub type ConsultasDeContactos =
     ServicioConsultasContactos<LecturaContactosPg, EmpresasParaContactos<ConsultasDeEmpresas>>;
-type ConsultasDeUsuarios = ServicioConsultasUsuarios<LecturaUsuariosPg, EmpresasPorApi<ConsultasDeEmpresas>>;
+/// Los dos servicios de contactos juntos, como los ve seguimiento: busca o crea por teléfono con los comandos y lee los
+/// resúmenes con las consultas, siempre por `contactos_api`.
+pub type ContactosDeSeguimiento = ContactosPorApi<ComandosDeContactos, ConsultasDeContactos>;
+/// Los comandos de seguimiento con su adaptador de PostgreSQL, la consulta a empresas por su API, el reloj del sistema y los
+/// contactos por su API.
+pub type ComandosDeSeguimiento = ServicioComandosSeguimiento<
+    EscrituraSeguimientoPg,
+    EmpresasParaSeguimiento<ConsultasDeEmpresas>,
+    RelojDelSistema,
+    ContactosDeSeguimiento,
+    AsesoresPorApi<ConsultasDeUsuarios>,
+>;
+/// Las consultas de seguimiento, con las mismas piezas que los comandos.
+pub type ConsultasDeSeguimiento = ServicioConsultasSeguimiento<
+    LecturaSeguimientoPg,
+    EmpresasParaSeguimiento<ConsultasDeEmpresas>,
+    RelojDelSistema,
+    ContactosDeSeguimiento,
+    AsesoresPorApi<ConsultasDeUsuarios>,
+>;
+pub type ConsultasDeUsuarios =
+    ServicioConsultasUsuarios<LecturaUsuariosPg, EmpresasPorApi<ConsultasDeEmpresas>>;
 type Identidad =
     ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<ConsultasDeUsuarios>>;
 
@@ -112,6 +138,13 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         publicaciones_outbound::migraciones(),
         publicaciones_outbound::ESQUEMA,
     )
+    .await?;
+    // Seguimiento apunta a empresas, usuarios y contactos: va al final.
+    bd::migrar(
+        pool,
+        seguimiento_outbound::migraciones(),
+        seguimiento_outbound::ESQUEMA,
+    )
     .await
 }
 
@@ -145,6 +178,34 @@ fn marcas_visibles_de_usuarios(
     ))
 }
 
+/// Arma los dos lados de seguimiento sobre el pool, la API de empresas y los servicios de contactos (por `contactos_api`):
+/// lo que [`aplicacion`] monta en sus rutas.
+pub fn servicios_de_seguimiento(
+    pool: &PgPool,
+    empresas: &Arc<ConsultasDeEmpresas>,
+    comandos_contactos: &Arc<ComandosDeContactos>,
+    consultas_contactos: &Arc<ConsultasDeContactos>,
+    consultas_usuarios: &Arc<ConsultasDeUsuarios>,
+) -> (Arc<ComandosDeSeguimiento>, Arc<ConsultasDeSeguimiento>) {
+    let contactos = || ContactosPorApi(Arc::clone(comandos_contactos), Arc::clone(consultas_contactos));
+    (
+        Arc::new(ServicioComandosSeguimiento::nuevo(
+            EscrituraSeguimientoPg::nuevo(pool.clone()),
+            EmpresasParaSeguimiento(Arc::clone(empresas)),
+            RelojDelSistema,
+            contactos(),
+            AsesoresPorApi(Arc::clone(consultas_usuarios)),
+        )),
+        Arc::new(ServicioConsultasSeguimiento::nuevo(
+            LecturaSeguimientoPg::nuevo(pool.clone()),
+            EmpresasParaSeguimiento(Arc::clone(empresas)),
+            RelojDelSistema,
+            contactos(),
+            AsesoresPorApi(Arc::clone(consultas_usuarios)),
+        )),
+    )
+}
+
 /// Cuánto se espera, desde que llega la señal de apagado, a que terminen los pedidos en curso y el envío de correo en curso,
 /// todo a la vez. Un envío puede tardar hasta 30 s (el tiempo máximo de `ConfigSmtp`) más lo que tarda en registrar su
 /// resultado; los pedidos tienen 10 s por defecto. La vuelta de roles base no se espera: se cancela al apagar (su tope de
@@ -168,7 +229,7 @@ const ESPERA_MAXIMA_DE_CORREO: Duration = Duration::from_secs(3600);
 /// usuarios por la suya (`ConsultaPersonas`). Crear una empresa pide además sus roles base a usuarios por
 /// `AsegurarRolesBase` ([`ComandosEmpresasConRolesBase`]) y agregar a una persona encola su aviso por correo con
 /// `EncolarAviso` ([`ComandosUsuariosConAviso`]); el trabajador que manda esos correos es [`trabajador_de_correo`].
-/// La auditoría de una empresa junta la de los tres módulos (empresas, usuarios y contactos) por su API
+/// La auditoría de una empresa junta la de los cuatro módulos (empresas, usuarios, contactos y seguimiento) por su API
 /// ([`auditoria::Unidas`]). Las rutas de empresas, sus marcas y usuarios exigen sesión con [`exigir_sesion`]; `salud`,
 /// `listo` y `openapi.json` ([`rutas_contrato`]), no. Todo va envuelto en las capas de resiliencia de
 /// [`http::con_capas`]. Falla si la configuración de Keycloak no sirve.
@@ -201,13 +262,23 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         Arc::clone(&consultas_empresas),
         Unidas(
             Unidas(
-                LecturaEmpresasPg::nuevo(pool.clone()),
-                LecturaUsuariosPg::nuevo(pool.clone()),
+                Unidas(
+                    LecturaEmpresasPg::nuevo(pool.clone()),
+                    LecturaUsuariosPg::nuevo(pool.clone()),
+                ),
+                LecturaContactosPg::nuevo(pool.clone()),
             ),
-            LecturaContactosPg::nuevo(pool.clone()),
+            LecturaSeguimientoPg::nuevo(pool.clone()),
         ),
     ));
     let (comandos_contactos, consultas_contactos) = servicios_de_contactos(&pool, &consultas_empresas);
+    let (comandos_seguimiento, consultas_seguimiento) = servicios_de_seguimiento(
+        &pool,
+        &consultas_empresas,
+        &comandos_contactos,
+        &consultas_contactos,
+        &consultas_usuarios,
+    );
     // Marcas de la empresa (spec 012, T1): comandos y consultas propios; leen el estado de la empresa por los puertos del
     // mismo módulo, no por su API pública.
     let comandos_marcas = Arc::new(ServicioComandosMarcas::nuevo(
@@ -277,6 +348,10 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
             consultas_usuarios,
         ))
         .merge(contactos_inbound::rutas(comandos_contactos, consultas_contactos))
+        .merge(seguimiento_inbound::rutas(
+            comandos_seguimiento,
+            consultas_seguimiento,
+        ))
         .merge(auditoria::rutas(consultas_auditoria))
         .merge(identidad_inbound::rutas())
         .merge(publicaciones_inbound::rutas(

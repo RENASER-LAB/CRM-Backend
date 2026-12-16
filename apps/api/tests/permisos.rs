@@ -277,7 +277,7 @@ async fn permisos_por_rol(pool: &PgPool, empresa: &str) -> BTreeMap<String, Vec<
 }
 
 /// Lo que debe tener cada rol base al nacer (spec 013, plan de la pieza A, decisión del dueño sobre publicaciones y spec 015
-/// sobre contactos),
+/// sobre contactos y spec 018 sobre seguimiento),
 /// escrito a mano: no se calcula con el mismo código que se prueba.
 fn iniciales() -> BTreeMap<String, Vec<String>> {
     let ver = ["contactos:ver", "marcas:ver", "personas:ver", "roles:ver"];
@@ -285,6 +285,12 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
     // Coordinación de marketing y Atención al cliente también manejan contactos (015-R2).
     let coordinacion = [&con_publicaciones[..], &["contactos:manejar"]].concat();
     let atencion = [&ver[..], &["contactos:manejar"]].concat();
+    // Todos ven y manejan el seguimiento; Gerencia y Coordinación de marketing lo ven de toda la empresa (018-R2).
+    let en_seguimiento = ["seguimiento:ver", "seguimiento:manejar"];
+    let con_todo_el_seguimiento = ["seguimiento:ver", "seguimiento:manejar", "seguimiento:ver_todo"];
+    fn con<'a>(base: &[&'a str], mas: &[&'a str]) -> Vec<&'a str> {
+        [base, mas].concat()
+    }
     let todos = [
         "auditoria:ver",
         "contactos:manejar",
@@ -298,6 +304,9 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
         "publicaciones:ver",
         "roles:manejar",
         "roles:ver",
+        "seguimiento:manejar",
+        "seguimiento:ver",
+        "seguimiento:ver_todo",
     ];
     let de = |codigos: &[&str]| {
         let mut v: Vec<String> = codigos.iter().map(|c| (*c).to_owned()).collect();
@@ -306,10 +315,22 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
     };
     BTreeMap::from([
         ("Administrador".to_owned(), de(&todos)),
-        ("Atención al cliente".to_owned(), de(&atencion)),
-        ("Coordinación de marketing".to_owned(), de(&coordinacion)),
-        ("Gerencia".to_owned(), de(&con_publicaciones)),
-        ("Marketing".to_owned(), de(&con_publicaciones)),
+        (
+            "Atención al cliente".to_owned(),
+            de(&con(&atencion, &en_seguimiento)),
+        ),
+        (
+            "Coordinación de marketing".to_owned(),
+            de(&con(&coordinacion, &con_todo_el_seguimiento)),
+        ),
+        (
+            "Gerencia".to_owned(),
+            de(&con(&con_publicaciones, &con_todo_el_seguimiento)),
+        ),
+        (
+            "Marketing".to_owned(),
+            de(&con(&con_publicaciones, &en_seguimiento)),
+        ),
     ])
 }
 
@@ -713,7 +734,7 @@ async fn aplicar_la_0005_a_empresas_viejas(url_dueno: &str) -> (Vec<BTreeMap<Str
     use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
     use std::str::FromStr;
     let nombre = format!("crm_mig0005_{}", &Uuid::new_v4().simple().to_string()[..12]);
-    let general = plataforma::bd::conectar(url_dueno, 1).await.unwrap();
+    let general = plataforma::bd::conectar_para_migrar(url_dueno).await.unwrap();
     // El dueño de las tablas puede crear bases (scripts/bd-prueba.sh); sigue sin ser superusuario.
     // El nombre lo genera la prueba (letras y dígitos), no viene de fuera.
     sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {nombre}")))

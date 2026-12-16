@@ -238,18 +238,18 @@ pedir_como "$JUAN" GET "/v1/empresas/$LOG/usuarios"; esperar "Gerencia ve a las 
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
 esperar "Gerencia no agrega personas (403)" 403 .error.codigo sin_permiso
 echo "Permisos por rol"
-pedir_como "$ROSA" GET /v1/permisos; esperar "el catálogo de permisos (12) lo lee quien tiene sesión" 200 'length' 12
+pedir_como "$ROSA" GET /v1/permisos; esperar "el catálogo de permisos (15) lo lee quien tiene sesión" 200 'length' 15
 pedir_como "" GET /v1/permisos; esperar "el catálogo sin token es 401" 401 .error.codigo no_autenticado
 pedir_como "$JUAN" GET "/v1/empresas/$LOG/roles/$GER/permisos"; esperar "Gerencia lee los permisos de su rol (versión 1)" 200 .version 1
 pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$ADM/permisos" '{"version":1,"permisos":[]}'
 esperar "los permisos del Administrador no se cambian (422 rol_protegido)" 422 .error.codigo rol_protegido
 pedir_como "$JUAN" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:manejar"]}'
 esperar "Gerencia no cambia permisos de roles (403)" 403 .error.codigo sin_permiso
-pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:ver","personas:manejar","roles:ver","marcas:ver","contactos:ver"]}'
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:ver","personas:manejar","roles:ver","marcas:ver","contactos:ver","seguimiento:ver","seguimiento:manejar","seguimiento:ver_todo"]}'
 esperar "el Administrador le da personas:manejar a Gerencia (versión 2)" 200 .version 2
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
 esperar "Juan ya puede agregar personas" 201
-pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":2,"permisos":["personas:ver","roles:ver","marcas:ver","contactos:ver"]}'
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":2,"permisos":["personas:ver","roles:ver","marcas:ver","contactos:ver","seguimiento:ver","seguimiento:manejar","seguimiento:ver_todo"]}'
 esperar "el Administrador se lo quita (versión 3)" 200 .version 3
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"iris@renaser.pe\",\"nombre\":\"Iris Soto\",\"rol_id\":\"$GER\"}"
 esperar "y Juan vuelve al 403 en el siguiente pedido" 403 .error.codigo sin_permiso
@@ -326,6 +326,85 @@ pedir_como "$ROSA" GET "/v1/empresas/$LOG/auditoria?limite=100"
 esperar "la auditoría junta lo de contactos (4 altas, 1 edición, 2 consentimientos, 1 identidad agregada y 2 quitadas)" 200 '[.datos[] | select(.entidad=="contacto")] | length' 10
 CAMBIOS=$(jq -r '[.datos[] | select(.entidad=="contacto") | .cambios | tostring] | join(" ")' <<<"$CUERPO")
 [[ $CAMBIOS != *987654321* && $CAMBIOS != *Luc* && $CAMBIOS != *ejemplo* ]] && echo "  ✔ la auditoría de contactos no lleva el teléfono ni el nombre" || { echo "  ✘ la auditoría de contactos lleva datos personales"; FALLAS=$((FALLAS+1)); }
+echo "Seguimiento"
+SEG="/v1/empresas/$LOG/seguimiento"
+pedir_como "$ROSA" GET "/v1/empresas/$LOG/roles"; ATC=$(jq -r '.[] | select(.nombre=="Atención al cliente") | .id' <<<"$CUERPO")
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"ana@renaser.pe\",\"nombre\":\"Ana Salas\",\"rol_id\":\"$ATC\"}"; esperar "el Administrador suma a Ana (Atención al cliente)" 201
+ANA_ID=$(jq -r .usuario_id <<<"$CUERPO")
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"beto@renaser.pe\",\"nombre\":\"Beto Rojas\",\"rol_id\":\"$ATC\"}"; esperar "y a Beto (Atención al cliente)" 201
+sesion ana ANA; sesion beto BETO
+MARCA=$(cat /proc/sys/kernel/random/uuid)
+pedir_como "$ANA" POST "$SEG/oportunidades" "{\"telefono\":\"+51 987 111 222\",\"marca_id\":\"$MARCA\",\"origen\":\"landing\"}"
+esperar "Ana crea una oportunidad (nuevo, versión 1, ella de asesora)" 201 '"\(.oportunidad.etapa) \(.oportunidad.version) \(.oportunidad.asesor_id == "'"$ANA_ID"'")"' "nuevo 1 true"
+esperar "con su cadencia de cuatro tareas (días 0, 1, 3 y 7)" 201 '[.tareas[].paso_cadencia] | join(",")' "0,1,3,7"
+OP1=$(jq -r .oportunidad.id <<<"$CUERPO"); TAREA1=$(jq -r '.tareas[0].id' <<<"$CUERPO")
+pedir_como "$BETO" POST "$SEG/oportunidades" "{\"telefono\":\"+51 987 333 444\",\"marca_id\":\"$MARCA\"}"; esperar "Beto crea la suya" 201
+OP2=$(jq -r .oportunidad.id <<<"$CUERPO")
+pedir_como "$ANA" POST "$SEG/oportunidades" '{"telefono":"987654","marca_id":"'"$MARCA"'"}'; esperar "un teléfono mal escrito es 422 con su campo" 422 .error.campo telefono
+echo "  (el kanban de cada persona)"
+pedir_como "$ANA" GET "$SEG/kanban"; esperar "Ana ve solo la suya, en la columna «nuevo»" 200 '"\(.etapas[0].total) \(.etapas[0].oportunidades[0].id == "'"$OP1"'")"' "1 true"
+pedir_como "$BETO" GET "$SEG/kanban"; esperar "Beto ve solo la suya" 200 '[.etapas[].oportunidades[].id] | join(",")' "$OP2"
+pedir_como "$JUAN" GET "$SEG/kanban"; esperar "Gerencia (ver_todo) ve las dos" 200 '[.etapas[].oportunidades[].id] | length' 2
+pedir_como "$ROSA" GET "$SEG/leads"; esperar "el Administrador ve las dos en la bandeja, sin atender" 200 '"\(.pestanas.todos) \(.pestanas.sin_atender) \([.datos[].estado] | unique | join(","))"' "2 2 sin-atender"
+pedir_como "$BETO" GET "$SEG/oportunidades/$OP1"; esperar "Beto no ve la oportunidad de Ana (404)" 404
+pedir_como "$BETO" PATCH "$SEG/oportunidades/$OP1/etapa" '{"version":1,"etapa":"contactado"}'; esperar "ni la mueve (404)" 404
+pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP1/etapa" '{"version":1,"etapa":"contactado"}'; esperar "Ana la mueve a contactado (versión 2)" 200 '"\(.etapa) \(.version)"' "contactado 2"
+pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP1/etapa" '{"version":1,"etapa":"inscrito"}'; esperar "con una versión vieja es conflicto (409)" 409 .error.codigo conflicto_version
+pedir_como "$ANA" GET "$SEG/kanban"; esperar "en el kanban pasó a la columna «contactado»" 200 '"\(.etapas[0].total) \(.etapas[1].oportunidades[0].id == "'"$OP1"'")"' "0 true"
+pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP1/etapa" '{"version":2,"etapa":"nuevo"}'; esperar "también se puede volver atrás" 200 .etapa nuevo
+pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP1/etapa" '{"version":3,"etapa":"perdido"}'; esperar "perdido sin motivo es 422" 422 .error.campo motivo_perdida
+echo "  (tareas e interacciones)"
+pedir_como "$BETO" POST "$SEG/tareas/$TAREA1/hecha" '{}'; esperar "Beto no marca una tarea de Ana (404)" 404
+pedir_como "$ANA" POST "$SEG/tareas/$TAREA1/hecha" '{}'; esperar "Ana marca su tarea del día 0: suma un intento" 200 .intentos 1
+HORA=$(jq -r .tarea.hecha_en <<<"$CUERPO")
+pedir_como "$ANA" POST "$SEG/tareas/$TAREA1/hecha" '{}'; esperar "marcarla otra vez no cambia la hora ni suma" 200 '"\(.intentos) \(.tarea.hecha_en == "'"$HORA"'")"' "1 true"
+pedir_como "$ANA" POST "$SEG/interacciones" "{\"oportunidad_id\":\"$OP1\",\"tipo\":\"llamada\",\"texto\":\"Contestó y pidió fechas\"}"; esperar "Ana registra una llamada: marca la atención" 201 .marco_atencion true
+pedir_como "$ANA" POST "$SEG/interacciones" "{\"oportunidad_id\":\"$OP1\",\"tipo\":\"nota\",\"texto\":\"Quedó en confirmar\"}"; esperar "la nota siguiente ya no" 201 .marco_atencion false
+pedir_como "$ANA" POST "$SEG/interacciones" "{\"oportunidad_id\":\"$OP1\",\"tipo\":\"sms\",\"texto\":\"hola\"}"; esperar "un tipo desconocido es 422" 422 .error.campo tipo
+pedir_como "$ANA" GET "$SEG/oportunidades/$OP1"
+esperar "la ficha trae su cadencia (un paso hecho) y su línea de tiempo (2 interacciones y 3 cambios de etapa)" 200 '"\([.cadencia[] | select(.estado=="hecho")] | length) \(.linea_de_tiempo | length) \(.atendido_en != null)"' "1 5 true"
+esperar "y su embudo con las cinco etapas" 200 '.embudo.camino | join(",")' "nuevo,contactado,inscrito,asistio,cliente"
+echo "  (indicadores)"
+pedir_como "$JUAN" GET "$SEG/resumen"; esperar "Gerencia ve el resumen: 1 sin atender y 50 % contactados" 200 '"\(.sin_atender) \(.porcentaje_contactados)"' "1 50"
+pedir_como "$JUAN" GET "$SEG/rendimiento"
+esperar "y el rendimiento de todo el equipo con seguimiento:manejar (7 personas), con ceros y nombre para quien no tiene oportunidades" 200 '"\(length) \([.[] | select(.asignados == 0)] | length) \([.[] | select(.nombre == null)] | length)"' "7 5 0"
+pedir_como "$ANA" GET "$SEG/rendimiento"; esperar "Ana ve el suyo, no el de Beto" 200 '"\(length) \(.[0].asesor_id == "'"$ANA_ID"'")"' "1 true"
+pedir_como "$ANA" GET "$SEG/tareas-hoy"; esperar "las tareas de hoy salen con su estado" 200 'type' array
+pedir_como "" GET "$SEG/kanban"; esperar "sin token es 401" 401 .error.codigo no_autenticado
+pedir_como "$ROSA" GET "/v1/empresas/$AJENA/seguimiento/kanban"; esperar "el seguimiento de una empresa ajena es 404" 404
+pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP1/asesor" '{"version":3}'; esperar "cambiar el asesor sin decir cuál es 400" 400
+pedir_como "$JUAN" PATCH "$SEG/oportunidades/$OP1/asesor" "{\"version\":3,\"asesor_id\":\"$ANA_ID\"}"; esperar "Gerencia reasigna (el mismo asesor no cambia nada)" 200 .version 3
+pedir_como "$ROSA" GET "/v1/empresas/$LOG/auditoria?limite=100"
+esperar "la auditoría de seguimiento: 2 altas, 2 cambios de etapa, la atención, la tarea y las 2 interacciones" 200 '[.datos[] | select(.entidad=="oportunidad" or .entidad=="tarea" or .entidad=="interaccion") | "\(.entidad) \(.accion)"] | sort | join(",")' "interaccion registrar,interaccion registrar,oportunidad atender,oportunidad cambiar_etapa,oportunidad cambiar_etapa,oportunidad crear,oportunidad crear,tarea hacer_tarea"
+CAMBIOS=$(jq -r '[.datos[] | select(.entidad=="oportunidad" or .entidad=="tarea" or .entidad=="interaccion") | .cambios | tostring] | join(" ")' <<<"$CUERPO")
+[[ $CAMBIOS != *987111222* && $CAMBIOS != *Contestó* && $CAMBIOS != *fechas* ]] && echo "  ✔ la auditoría de seguimiento no lleva teléfonos ni lo que se escribió" || { echo "  ✘ la auditoría de seguimiento lleva datos personales"; FALLAS=$((FALLAS+1)); }
+echo "  (una sola abierta por persona y marca, cerrar, tomar y WhatsApp)"
+pedir_como "$ANA" POST "$SEG/oportunidades" "{\"telefono\":\"+51987111222\",\"marca_id\":\"$MARCA\"}"
+esperar "otra oportunidad de la misma persona y marca es 409 con el id de la que ya existe" 409 '"\(.error.codigo) \(.error.existente == "'"$OP1"'")"' "ya_existe true"
+pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP1/etapa" '{"version":3,"etapa":"perdido","motivo_perdida":"Se fue a otra escuela"}'; esperar "Ana la cierra como perdida" 200 .version 4
+pedir_como "$ANA" GET "$SEG/oportunidades/$OP1"
+esperar "al cerrarla se cancelan sus tareas pendientes (la del día 0 ya estaba hecha)" 200 '[.cadencia[].estado] | join(",")' "hecho,cancelado,cancelado,cancelado"
+TAREA2=$(jq -r '.cadencia[1].tarea_id' <<<"$CUERPO")
+pedir_como "$ANA" POST "$SEG/tareas/$TAREA2/hecha" '{}'; esperar "una tarea cancelada no se marca (409)" 409 .error.codigo tarea_cancelada
+pedir_como "$ANA" POST "$SEG/oportunidades" "{\"telefono\":\"+51987111222\",\"marca_id\":\"$MARCA\"}"; esperar "cerrada, ya se puede abrir otra de esa persona y marca" 201
+OP3=$(jq -r .oportunidad.id <<<"$CUERPO")
+pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP1/etapa" '{"version":4,"etapa":"contactado"}'
+esperar "reabrir la cerrada choca con la nueva y dice cuál es (409)" 409 '"\(.error.codigo) \(.error.existente == "'"$OP3"'")"' "ya_existe true"
+pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP3/etapa" '{"version":1,"etapa":"perdido","motivo_perdida":"Duplicada"}'; esperar "se cierra la nueva" 200
+pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP1/etapa" '{"version":4,"etapa":"contactado"}'; esperar "ahora sí se reabre la primera" 200 .etapa contactado
+pedir_como "$ANA" GET "$SEG/oportunidades/$OP1"
+esperar "y su cadencia se arma de nuevo (cuatro pasos nuevos, sin intentos)" 200 '"\([.cadencia[].dia] | join(",")) \(.intentos) \([.cadencia[] | select(.cancelada_en != null)] | length)"' "0,1,3,7 0 0"
+pedir_como "$JUAN" PATCH "$SEG/oportunidades/$OP2/asesor" '{"version":1,"asesor_id":null}'; esperar "Gerencia deja la de Beto sin asesor" 200 .asesor_id null
+pedir_como "$ANA" GET "$SEG/leads?sin_asignar=true"; esperar "Ana, que maneja, ve la oportunidad sin asesor en su filtro «sin asignar»" 200 '"\(.datos | length) \(.datos[0].id == "'"$OP2"'") \(.pestanas.sin_asignar)"' "1 true 1"
+pedir_como "$ANA" GET "$SEG/kanban?sin_asignar=true"; esperar "y en el kanban" 200 '[.etapas[].oportunidades[].id] | join(",")' "$OP2"
+pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP2/etapa" '{"version":2,"etapa":"contactado"}'; esperar "pero no la mueve hasta tomarla (404)" 404
+pedir_como "$BETO" PATCH "$SEG/oportunidades/$OP2/asesor" "{\"version\":2,\"asesor_id\":\"$ANA_ID\"}"; esperar "Beto no se la puede dar a Ana (404)" 404
+pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP2/asesor" "{\"version\":2,\"asesor_id\":\"$ANA_ID\"}"; esperar "Ana, que maneja, la toma para ella" 200 '.asesor_id == "'"$ANA_ID"'"' true
+pedir_como "$ANA" POST "$SEG/interacciones" "{\"oportunidad_id\":\"$OP2\",\"tipo\":\"nota\",\"texto\":\"Pidió fechas\"}"; esperar "una nota no marca la atención" 201 .marco_atencion false
+pedir_como "$ANA" POST "$SEG/interacciones" "{\"oportunidad_id\":\"$OP2\",\"tipo\":\"whatsapp\",\"texto\":\"Le escribí\"}"; esperar "un WhatsApp sí" 201 .marco_atencion true
+pedir_como "$ROSA" PATCH "$SEG/oportunidades/$OP2/asesor" "{\"version\":3,\"asesor_id\":\"$ROSA_ID\"}"; esperar "el Administrador puede ser asesor" 200
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/usuarios/$ANA_ID/suspender"; esperar "se suspende a Ana" 200
+pedir_como "$ROSA" PATCH "$SEG/oportunidades/$OP2/asesor" "{\"version\":4,\"asesor_id\":\"$ANA_ID\"}"; esperar "una persona suspendida no puede ser asesora (422)" 422 .error.campo asesor_id
 # Seguridad: sin correo verificado no se enlaza a nadie.
 # Aceptación: 003-H4-E2
 pedir_como "$SINV" GET "/v1/empresas/$LOG"; esperar "sin correo verificado no se enlaza (404)" 404
@@ -337,8 +416,9 @@ pedir_como "$ROSA" GET "/v1/empresas/$LOG"; esperar "sesión cerrada en Keycloak
 
 echo "Correo: sin duplicados"
 sleep 7  # dos vueltas del trabajador: si hubiera un envío de más, ya habría llegado
-# Un correo por cada persona agregada con 201 en todo el E2E; el sexto es el de Eva, que agrega Juan con personas:manejar.
-CORREOS_ESPERADOS=6
+# Un correo por cada persona agregada con 201 en todo el E2E; el sexto es el de Eva, que agrega Juan con personas:manejar, y
+# el séptimo y el octavo, los de Ana y Beto de la sección de seguimiento.
+CORREOS_ESPERADOS=8
 TOTAL=$(curl -s "$MAILPIT/api/v1/messages" | jq -r .messages_count)
 [[ $TOTAL -eq $CORREOS_ESPERADOS ]] && echo "  ✔ $CORREOS_ESPERADOS personas agregadas, $CORREOS_ESPERADOS correos (los 409 y los 403 no mandaron nada)" || { echo "  ✘ se esperaban $CORREOS_ESPERADOS correos y hay $TOTAL"; FALLAS=$((FALLAS+1)); }
 REPETIDOS=$(curl -s "$MAILPIT/api/v1/messages" | jq -r '[.messages[].To[0].Address] | group_by(.) | map(select(length > 1)) | length')

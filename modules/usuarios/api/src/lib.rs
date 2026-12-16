@@ -1,8 +1,18 @@
 //! Lo único del módulo de usuarios que otros módulos pueden usar. El módulo de identidad lo usa para reconocer a quien
 //! inicia sesión (spec 003).
 
-use kernel::{EmpresaId, ErrorAlmacen, MarcasVisibles, Membresia, UsuarioId};
+use kernel::{EmpresaId, ErrorAlmacen, MarcasVisibles, Membresia, Permiso, UsuarioId};
 use std::future::Future;
+
+/// Una persona del equipo de una empresa, con el nombre que esa empresa le puso.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersonaConPermiso {
+    pub id: UsuarioId,
+    pub nombre: String,
+}
+
+/// Cuántas personas devuelve [`ConsultaPersonas::con_permiso`] como máximo.
+pub const TOPE_CON_PERMISO: usize = 500;
 
 /// Consultas sobre las personas del CRM. La implementa el caso de uso de usuarios y la conecta `apps/api`.
 pub trait ConsultaPersonas: Send + Sync {
@@ -16,6 +26,15 @@ pub trait ConsultaPersonas: Send + Sync {
         &self,
         usuario: UsuarioId,
     ) -> impl Future<Output = Result<Vec<Membresia>, ErrorAlmacen>> + Send;
+    /// Las personas con membresía activa en la empresa (y no bloqueadas) cuyo rol tiene ese permiso, por nombre y hasta
+    /// [`TOPE_CON_PERMISO`]. Sirve para saber a quién se le puede pasar un chat. No decide permisos: quien llama ya los
+    /// comprobó.
+    fn con_permiso(
+        &self,
+        empresa: EmpresaId,
+        permiso: Permiso,
+    ) -> impl Future<Output = Result<Vec<PersonaConPermiso>, ErrorAlmacen>> + Send;
+
     /// Las personas activas de la empresa con ese rol (por nombre), hasta [`TOPE_DESTINATARIOS`], ordenadas por id. Sirve
     /// para avisar por correo a un rol (spec 014: Coordinación de marketing). No decide permisos: quien la llama ya lo hizo.
     fn miembros_con_rol(

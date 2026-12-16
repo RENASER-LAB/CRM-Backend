@@ -100,7 +100,7 @@ pub async fn pool_migrado() -> Option<sqlx::PgPool> {
         return None;
     };
     // Migra el dueño de las tablas; la app y las pruebas usan crm_app, que no lo es.
-    let dueno = plataforma::bd::conectar(&url_dueno, 2).await.unwrap();
+    let dueno = plataforma::bd::conectar_para_migrar(&url_dueno).await.unwrap();
     crm_api::migrar(&dueno).await.unwrap();
     dueno.close().await;
     Some(plataforma::bd::conectar(&url, 5).await.unwrap())
