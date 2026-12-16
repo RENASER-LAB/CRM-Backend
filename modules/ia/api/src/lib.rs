@@ -199,13 +199,18 @@ pub enum EstadoDeTrabajo {
     Cancelado,
 }
 
-/// Lo que se puede ver de un trabajo de la cola: nunca su entrada ni su resultado (pueden traer datos de personas).
+/// Lo que se puede ver de un trabajo de la cola: nunca su resultado (puede traer datos de personas). La [`entrada`]
+/// (`VistaTrabajo::entrada`) sí viaja, pero solo para el módulo que encoló el trabajo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VistaTrabajo {
     pub id: TrabajoId,
     pub tarea: Tarea,
     /// El id del registro de quien pidió el trabajo (la publicación).
     pub referencia: Uuid,
+    /// La entrada del trabajo como texto opaco: el JSON que escribió el mismo módulo que lo encoló, que es el único que sabe
+    /// leerlo (spec 019: publicaciones saca de ahí la marca del pedido). Es solo para quien encoló: puede traer datos de
+    /// personas, así que NUNCA sale por HTTP ni a las trazas.
+    pub entrada: String,
     pub estado: EstadoDeTrabajo,
     /// Solo esperando cupo: cuándo vuelve a intentarse.
     pub vuelve_en: Option<OffsetDateTime>,

@@ -4,10 +4,10 @@
 
 use archivos_api::{ErrorGuardarArchivo, GuardarArchivo};
 use empresas_api::{ConsultaEmpresas, ConsultaMarcas, EstadoEmpresaPublico, EstadoMarcaPublico};
-use kernel::{Actor, EmpresaId, ErrorAlmacen, MarcaId, UsuarioId};
+use kernel::{Actor, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles, UsuarioId};
 use publicaciones_application::ports::outbound::{
-    AvisarCoordinacion, ErrorGuardarImagen, EstadoDeEmpresa, GuardarImagen, LeerMarca, MarcaDeTrabajo,
-    MotivoAviso, ResolverActor,
+    AvisarCoordinacion, ErrorGuardarImagen, EstadoDeEmpresa, GuardarImagen, LeerMarca, LeerMarcasVisibles,
+    MarcaDeTrabajo, MotivoAviso, ResolverActor,
 };
 use usuarios_api::ConsultaPersonas;
 use uuid::Uuid;
@@ -84,6 +84,22 @@ impl<P: ConsultaPersonas> ResolverActor for ActoresDeUsuarios<P> {
             admin_plataforma: false,
             membresias,
         }))
+    }
+}
+
+/// Saber qué marcas ve una persona con el módulo de usuarios.
+#[derive(Clone)]
+pub struct MarcasVisiblesDeUsuarios<P>(pub P);
+
+impl<P: ConsultaPersonas> LeerMarcasVisibles for MarcasVisiblesDeUsuarios<P> {
+    /// Pregunta [`ConsultaPersonas::marcas_visibles`]: ya trae la regla (Administrador y Gerencia ven todas; quien no tiene
+    /// marcas asignadas también; el resto, solo las suyas).
+    async fn marcas_visibles(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> Result<MarcasVisibles, ErrorAlmacen> {
+        self.0.marcas_visibles(empresa, usuario).await
     }
 }
 

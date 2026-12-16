@@ -70,7 +70,7 @@ pub(crate) async fn persona_de_correo(
 /// Escritura de membresías en PostgreSQL.
 #[derive(Clone)]
 pub struct EscrituraUsuariosPg {
-    pool: PgPool,
+    pub(crate) pool: PgPool,
 }
 
 impl EscrituraUsuariosPg {

@@ -336,6 +336,7 @@ mod pruebas {
         use publicaciones_application::ports::outbound::EstadoDePedido;
         let base = |estado, vuelve_en, publicacion, motivo| PedidoVista {
             trabajo: Uuid::from_u128(5),
+            marca: kernel::MarcaId::desde(Uuid::from_u128(7)),
             estado,
             vuelve_en,
             publicacion,
@@ -372,6 +373,37 @@ mod pruebas {
             (roto["estado"].as_str(), roto["motivo"].as_str()),
             (Some("fallido"), Some("limite_plan"))
         );
+    }
+
+    // Seguridad (019): la respuesta de un pedido nunca lleva la entrada del trabajo ni la marca que salió de ella.
+    // Aceptación: 019-R2
+    #[test]
+    fn la_respuesta_de_un_pedido_no_lleva_ni_la_entrada_ni_la_marca() {
+        use publicaciones_application::ports::outbound::EstadoDePedido;
+        let v = serde_json::to_value(PedidoEstadoDto::from(PedidoVista {
+            trabajo: Uuid::from_u128(5),
+            marca: kernel::MarcaId::desde(Uuid::from_u128(7)),
+            estado: EstadoDePedido::EnCola,
+            vuelve_en: None,
+            publicacion: None,
+            motivo: None,
+            creado_en: OffsetDateTime::UNIX_EPOCH,
+        }))
+        .unwrap();
+        let mut claves: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        claves.sort_unstable();
+        assert_eq!(
+            claves,
+            [
+                "creado_en",
+                "estado",
+                "motivo",
+                "publicacion",
+                "trabajo",
+                "vuelve_en"
+            ]
+        );
+        assert!(!v.to_string().contains("00000000-0000-0000-0000-000000000007"));
     }
 
     #[test]

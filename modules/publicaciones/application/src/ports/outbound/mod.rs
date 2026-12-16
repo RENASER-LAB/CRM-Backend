@@ -35,7 +35,7 @@ pub use lectura::{
     CursorPublicaciones, EstadoDePedido, LaminaVista, LeerPedidos, LeerPublicaciones, PedidoVista,
     PublicacionVista, ResumenPublicacion,
 };
-pub use marcas::{EstadoDeEmpresa, LeerMarca, MarcaDeTrabajo};
+pub use marcas::{EstadoDeEmpresa, LeerMarca, LeerMarcasVisibles, MarcaDeTrabajo};
 pub use modelos::{
     ComprobarRutas, ErrorModelo, Imagen, JuzgarImagen, Modelos, PedidoJuicio, PedidoPintura, PedidoRedaccion,
     PintarImagen, RedactarTexto, TareaDeModelo,

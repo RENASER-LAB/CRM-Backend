@@ -6,14 +6,19 @@ mod empresa;
 mod escritura;
 mod invitaciones;
 mod lectura;
+mod marcas;
 
 pub use empresa::{ConsultaEmpresa, EstadoEmpresa};
-pub use escritura::{ErrorGuardar, GuardarMiembro, GuardarPermisosRol, GuardarRolesBase};
+pub use escritura::{
+    ErrorGuardar, GuardarMarcasDePersona, GuardarMiembro, GuardarPermisosRol, GuardarRolesBase,
+};
 pub use invitaciones::{
     AltaInvitacion, BuscarInvitacion, CuentasDeAcceso, DatosDelCorreo, EnviarInvitacion,
     ErrorCorreoInvitacion, ErrorCuentas, ErrorGuardarInvitacion, GeneradorDeTokens, GuardarInvitacion,
     InvitacionGuardada, Reloj,
 };
 pub use lectura::{
-    LeerInvitaciones, LeerMiembros, LeerPermisosRol, LeerRoles, PersonasGlobales, TOPE_PENDIENTES,
+    LeerInvitaciones, LeerMarcasDePersona, LeerMiembros, LeerPermisosRol, LeerRoles, PersonaConMarcas,
+    PersonasGlobales, TOPE_PENDIENTES,
 };
+pub use marcas::{ConsultaMarcasDeEmpresa, SinMarcasActivas};

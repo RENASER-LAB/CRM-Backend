@@ -14,7 +14,7 @@ use axum::Router;
 use axum::routing::{get, patch, post, put};
 use kernel::{EmpresaId, UsuarioId};
 use std::sync::Arc;
-use usuarios_application::{ComandosUsuarios, ConsultasUsuarios};
+use usuarios_application::{ComandosMarcasDePersona, ComandosUsuarios, ConsultasUsuarios};
 use uuid::Uuid;
 
 /// Las rutas de personas y roles de una empresa: los comandos y las consultas que les pasa `apps/api`. Cada lado tiene
@@ -58,6 +58,24 @@ where
         )
         .with_state(consultas);
     de_comandos.merge(de_consultas)
+}
+
+/// Las rutas de las marcas de una persona (`…/usuarios/{usuario_id}/marcas`): el `PUT` es de comandos y el `GET`, de
+/// consultas. Van aparte de [`rutas`] porque el comando de asignar marcas es otro servicio; `apps/api` las junta.
+pub fn rutas_de_marcas<C, Q>(comandos: Arc<C>, consultas: Arc<Q>) -> Router
+where
+    C: ComandosMarcasDePersona + 'static,
+    Q: ConsultasUsuarios + 'static,
+{
+    Router::new()
+        .route(
+            "/v1/empresas/{empresa_id}/usuarios/{usuario_id}/marcas",
+            put(comandos::asignar_marcas::<C>).with_state(comandos),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/usuarios/{usuario_id}/marcas",
+            get(consultas::ver_marcas::<Q>).with_state(consultas),
+        )
 }
 
 /// Ids de una ruta con empresa y persona. Los usan los handlers de los dos lados.

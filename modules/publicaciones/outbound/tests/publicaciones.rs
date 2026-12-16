@@ -5,7 +5,7 @@
 mod comun;
 
 use comun::{archivo, carrusel, empresa, marca, pool_migrado};
-use kernel::Limite;
+use kernel::{Limite, MarcasVisibles};
 use publicaciones_application::ports::outbound::{
     CargarPublicacion, CursorPublicaciones, DejarPorAprobar, ErrorEnviarAprobacion, ErrorGuardarLamina,
     ErrorGuardarPublicacion, GuardarArchivoDeLamina, GuardarPublicacion, LeerPublicaciones, PublicacionId,
@@ -219,7 +219,12 @@ async fn el_dominio_decide_cuando_queda_por_aprobar_y_el_agente_no_pasa_de_ahi()
         .unwrap();
     escritura.dejar_por_aprobar(e, nueva.id, None).await.unwrap();
     assert_eq!(
-        lectura.ver(e, nueva.id).await.unwrap().unwrap().estado,
+        lectura
+            .ver(e, nueva.id, &MarcasVisibles::Todas)
+            .await
+            .unwrap()
+            .unwrap()
+            .estado,
         Estado::PorAprobar
     );
     assert!(matches!(
@@ -260,7 +265,11 @@ async fn el_flyer_son_dos_laminas_en_retrato() {
     )
     .unwrap();
     escritura.guardar(&nueva).await.unwrap();
-    let vista = lectura.ver(e, nueva.id).await.unwrap().unwrap();
+    let vista = lectura
+        .ver(e, nueva.id, &MarcasVisibles::Todas)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
         (vista.formato.as_str(), vista.proporcion, vista.laminas.len()),
         ("flyer", Proporcion::Retrato, 2)
@@ -281,7 +290,11 @@ async fn la_vista_trae_todo_y_la_lista_pagina_por_cursor_con_filtro_de_estado() 
         escritura.guardar(&nueva).await.unwrap();
         ids.push(nueva.id);
     }
-    let vista = lectura.ver(e, ids[0]).await.unwrap().unwrap();
+    let vista = lectura
+        .ver(e, ids[0], &MarcasVisibles::Todas)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(vista.titulo, "Cómo fijar tu precio");
     assert_eq!(vista.hashtags, ["#EscuelaRenaser", "#Precios", "#Gestion"]);
     assert_eq!(vista.laminas.iter().map(|l| l.orden).collect::<Vec<_>>(), [1, 2]);
@@ -289,7 +302,7 @@ async fn la_vista_trae_todo_y_la_lista_pagina_por_cursor_con_filtro_de_estado() 
 
     // Página de 2 (pide 3 filas), luego la siguiente con el cursor de la última que se muestra.
     let p1 = lectura
-        .listar(e, None, None, Limite::desde(Some(2)))
+        .listar(e, &MarcasVisibles::Todas, None, None, Limite::desde(Some(2)))
         .await
         .unwrap();
     assert_eq!(p1.len(), 3, "una fila de más avisa que hay otra página");
@@ -299,7 +312,13 @@ async fn la_vista_trae_todo_y_la_lista_pagina_por_cursor_con_filtro_de_estado() 
         id: ultima.id,
     };
     let p2 = lectura
-        .listar(e, None, Some(cursor), Limite::desde(Some(2)))
+        .listar(
+            e,
+            &MarcasVisibles::Todas,
+            None,
+            Some(cursor),
+            Limite::desde(Some(2)),
+        )
         .await
         .unwrap();
     assert_eq!(p2.len(), 1);
@@ -317,14 +336,26 @@ async fn la_vista_trae_todo_y_la_lista_pagina_por_cursor_con_filtro_de_estado() 
     // Filtro de estado: ninguna está por aprobar.
     assert!(
         lectura
-            .listar(e, Some(Estado::PorAprobar), None, Limite::desde(None))
+            .listar(
+                e,
+                &MarcasVisibles::Todas,
+                Some(Estado::PorAprobar),
+                None,
+                Limite::desde(None)
+            )
             .await
             .unwrap()
             .is_empty()
     );
     assert_eq!(
         lectura
-            .listar(e, Some(Estado::Borrador), None, Limite::desde(None))
+            .listar(
+                e,
+                &MarcasVisibles::Todas,
+                Some(Estado::Borrador),
+                None,
+                Limite::desde(None)
+            )
             .await
             .unwrap()
             .len(),
