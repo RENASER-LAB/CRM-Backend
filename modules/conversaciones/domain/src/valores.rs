@@ -97,6 +97,13 @@ texto_validado!(
     120
 );
 texto_validado!(
+    /// El nombre con que el equipo reconoce un canal de una red social.
+    NombreDeCanal,
+    "nombre",
+    1,
+    120
+);
+texto_validado!(
     /// Para qué sirve un número: eventos, cursos, contratación…
     UsoDeLinea,
     "usos",

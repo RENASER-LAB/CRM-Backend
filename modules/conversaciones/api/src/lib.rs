@@ -1,11 +1,104 @@
-//! Lo único del módulo de conversaciones que otros módulos pueden usar: la cola de salida de mensajes del equipo. Hoy la
-//! lee el bot externo por la API HTTP; la pieza de Meta la usará directo, sin pasar por HTTP. Ninguna operación recibe un
-//! actor: quien llama ya se autenticó (el bot con la cuenta de servicio de su número). Cada operación es de UNA línea (un número
-//! de WhatsApp): quien lee la cola de una línea no ve ni confirma los mensajes de otra. La conecta `apps/api`.
+//! Lo único del módulo de conversaciones que otros módulos pueden usar: la cola de salida de mensajes del equipo y la consulta
+//! de canales. La cola la lee hoy el bot externo por la API HTTP; la pieza de Meta la usará directo, sin pasar por HTTP. Ninguna
+//! operación recibe un actor: quien llama ya se autenticó (el bot con la cuenta de servicio de su número) o ya decidió el permiso.
+//! Cada operación de la cola es de UNA línea (un número de WhatsApp): quien lee la cola de una línea no ve ni confirma los mensajes
+//! de otra. Los canales los lee, por ejemplo, publicaciones. La conecta `apps/api`.
 
-use kernel::{CanalId, ConversacionId, EmpresaId, ErrorAlmacen, MensajeId};
+use kernel::{CanalId, ConversacionId, EmpresaId, ErrorAlmacen, MarcaId, MensajeId};
 use std::future::Future;
 use std::time::Duration;
+use uuid::Uuid;
+
+/// Cuántos canales trae como máximo [`ConsultaCanales::de_marca`].
+pub const TOPE_DE_CANALES: usize = 200;
+
+/// La red social o el servicio al que pertenece un canal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Plataforma {
+    Facebook,
+    Instagram,
+    Tiktok,
+    Whatsapp,
+}
+
+impl Plataforma {
+    /// El código estable de la plataforma, el mismo que guarda la base y que viaja por HTTP.
+    pub const fn codigo(self) -> &'static str {
+        match self {
+            Self::Facebook => "facebook",
+            Self::Instagram => "instagram",
+            Self::Tiktok => "tiktok",
+            Self::Whatsapp => "whatsapp",
+        }
+    }
+
+    /// Lo contrario de [`Plataforma::codigo`]; `None` si no es una plataforma conocida.
+    pub fn desde_codigo(codigo: &str) -> Option<Self> {
+        [Self::Facebook, Self::Instagram, Self::Tiktok, Self::Whatsapp]
+            .into_iter()
+            .find(|p| p.codigo() == codigo)
+    }
+}
+
+/// Si el canal está en uso. Los canales no se borran: se desconectan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EstadoCanal {
+    Conectado,
+    Desconectado,
+}
+
+impl EstadoCanal {
+    /// El código estable del estado.
+    pub const fn codigo(self) -> &'static str {
+        match self {
+            Self::Conectado => "conectado",
+            Self::Desconectado => "desconectado",
+        }
+    }
+
+    /// Lo contrario de [`EstadoCanal::codigo`]; `None` si no es un estado conocido.
+    pub fn desde_codigo(codigo: &str) -> Option<Self> {
+        [Self::Conectado, Self::Desconectado]
+            .into_iter()
+            .find(|e| e.codigo() == codigo)
+    }
+}
+
+/// Un canal tal como lo ven los otros módulos: sin secretos ni detalles de la base.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanalPublico {
+    pub id: CanalId,
+    /// La marca a la que sirve; vacío si sirve a toda la empresa.
+    pub marca_id: Option<MarcaId>,
+    pub plataforma: Plataforma,
+    pub nombre: String,
+    /// El id de la cuenta en Meta o TikTok (el teléfono, en WhatsApp).
+    pub id_externo: String,
+    pub estado: EstadoCanal,
+    /// Si lo que sale por este canal lo aprueba Coordinación.
+    pub requiere_autorizacion: bool,
+    /// Con qué autorización de Meta o TikTok se publica; el dueño de esa tabla la enlaza.
+    pub integracion_id: Option<Uuid>,
+}
+
+/// Lectura de los canales de una empresa para otros módulos. Cada operación es UNA sentencia fijada a la empresa (seguridad por
+/// fila): un canal de otra empresa no aparece. No lleva actor: quien llama ya decidió el permiso. La implementa
+/// `conversaciones-outbound`.
+pub trait ConsultaCanales: Send + Sync {
+    /// Los canales de una marca, por nombre, hasta [`TOPE_DE_CANALES`].
+    fn de_marca(
+        &self,
+        empresa: EmpresaId,
+        marca: MarcaId,
+    ) -> impl Future<Output = Result<Vec<CanalPublico>, ErrorAlmacen>> + Send;
+
+    /// Un canal de la empresa; `None` si no existe o es de otra.
+    fn canal(
+        &self,
+        empresa: EmpresaId,
+        canal: CanalId,
+    ) -> impl Future<Output = Result<Option<CanalPublico>, ErrorAlmacen>> + Send;
+}
 
 /// Cuánto dura el arriendo de un mensaje: si quien lo arrendó no confirma en este tiempo, otro lector lo recibe.
 pub const ARRIENDO: Duration = Duration::from_secs(120);

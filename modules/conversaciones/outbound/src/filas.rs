@@ -1,12 +1,13 @@
 //! Las filas que comparten los dos lados: la del chat cargado para cambiarlo. Una fila que no cumple las reglas del dominio es
 //! un dato roto de la base: error interno, no un dato válido.
 
-use conversaciones_application::LineaVista;
+use conversaciones_api::{EstadoCanal, Plataforma};
 use conversaciones_application::ports::outbound::ChatCargado;
+use conversaciones_application::{CanalVista, LineaVista};
 use conversaciones_domain::{
     Conversacion, DatosConversacion, ErrorDato, EstadoConversacion, MotivoCierre, Tema,
 };
-use kernel::{CanalId, ContactoId, ConversacionId, ErrorAlmacen, UsuarioId, Version};
+use kernel::{CanalId, ContactoId, ConversacionId, ErrorAlmacen, MarcaId, UsuarioId, Version};
 use sqlx::FromRow;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -109,5 +110,42 @@ impl From<FilaLinea> for LineaVista {
             usos: f.usos,
             esperando: f.esperando,
         }
+    }
+}
+
+/// Un canal tal como lo devuelve `SELECT` o `RETURNING` con [`columnas_canal`].
+#[derive(FromRow)]
+pub(crate) struct FilaCanal {
+    id: Uuid,
+    marca_id: Option<Uuid>,
+    plataforma: String,
+    nombre: String,
+    id_externo: String,
+    estado: String,
+    requiere_autorizacion: bool,
+    integracion_id: Option<Uuid>,
+    cuenta_anuncios_id: Option<Uuid>,
+    version: i32,
+}
+
+impl FilaCanal {
+    /// Pasa la fila a la vista. Una plataforma o un estado fuera de lista es un dato roto de la base (la tabla los acota con
+    /// `CHECK`): error interno.
+    pub(crate) fn a_vista(self) -> Result<CanalVista, ErrorAlmacen> {
+        let roto =
+            |campo: &str, valor: &str| ErrorAlmacen::Interno(format!("canal con {campo} inválido: {valor}"));
+        Ok(CanalVista {
+            id: CanalId::desde(self.id),
+            marca_id: self.marca_id.map(MarcaId::desde),
+            plataforma: Plataforma::desde_codigo(&self.plataforma)
+                .ok_or_else(|| roto("plataforma", &self.plataforma))?,
+            nombre: self.nombre,
+            id_externo: self.id_externo,
+            estado: EstadoCanal::desde_codigo(&self.estado).ok_or_else(|| roto("estado", &self.estado))?,
+            requiere_autorizacion: self.requiere_autorizacion,
+            integracion_id: self.integracion_id,
+            cuenta_anuncios_id: self.cuenta_anuncios_id,
+            version: Version(self.version),
+        })
     }
 }

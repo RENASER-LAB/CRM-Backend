@@ -1,8 +1,11 @@
 //! Puertos de salida de las consultas: leer la bandeja ya armada como vistas, sin pasar por las entidades del dominio.
 
-use crate::vista::{ChatDetalleVista, ChatResumenVista, LineaVista, PlantillaVista, RespuestaRapidaVista};
+use crate::vista::{
+    CanalVista, ChatDetalleVista, ChatResumenVista, LineaVista, PlantillaVista, RespuestaRapidaVista,
+};
+use conversaciones_api::Plataforma;
 use conversaciones_domain::{Busqueda, CursorBandeja, CursorMensajes, EstadoConversacion};
-use kernel::{CanalId, ConversacionId, EmpresaId, ErrorAlmacen, Limite};
+use kernel::{CanalId, ConversacionId, EmpresaId, ErrorAlmacen, Limite, MarcaId};
 use std::future::Future;
 
 /// Qué chats de la bandeja pedir.
@@ -13,6 +16,23 @@ pub struct FiltroLectura {
     pub busqueda: Option<Busqueda>,
     pub despues: Option<CursorBandeja>,
     pub limite: Limite,
+}
+
+/// Qué canales pedir: de una plataforma, de una marca o de toda la empresa.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FiltroCanales {
+    pub plataforma: Option<Plataforma>,
+    pub marca: Option<MarcaId>,
+}
+
+/// Los canales de la empresa, de cualquier plataforma (spec 026).
+pub trait LeerCanales: Send + Sync {
+    /// Hasta 200 canales, por plataforma y nombre, con el filtro que se diga.
+    fn canales(
+        &self,
+        empresa: EmpresaId,
+        filtro: FiltroCanales,
+    ) -> impl Future<Output = Result<Vec<CanalVista>, ErrorAlmacen>> + Send;
 }
 
 /// Los números de la empresa.

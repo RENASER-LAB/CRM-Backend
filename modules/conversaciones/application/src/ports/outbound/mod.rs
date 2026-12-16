@@ -6,11 +6,14 @@ mod lectura;
 
 pub use escritura::{
     CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ColaDeSalida, CuentasDelBot, EntranteAGuardar,
-    ErrorGuardar, GuardarCalificacion, GuardarCambio, GuardarEntrante, GuardarLectura, GuardarLinea,
-    GuardarMensajeDelBot, GuardarNota, GuardarPlantilla, GuardarReenvio, GuardarRespuesta,
+    ErrorGuardar, GuardarCalificacion, GuardarCambio, GuardarCanal, GuardarEntrante, GuardarLectura,
+    GuardarLinea, GuardarMensajeDelBot, GuardarNota, GuardarPlantilla, GuardarReenvio, GuardarRespuesta,
     GuardarRespuestaRapida, LineaDelBot, MensajeCargado, MensajeGuardado, NotaGuardada, ReconocerEntrante,
 };
 pub use externos::{
     ConsultaAsesores, ConsultaEmpresa, ContactoDelChat, ContactosDelChat, ErrorContacto, EstadoEmpresa, Reloj,
 };
-pub use lectura::{FiltroLectura, LeerBandeja, LeerChat, LeerLineas, LeerPlantillas, LeerRespuestasRapidas};
+pub use lectura::FiltroLectura;
+pub use lectura::{
+    FiltroCanales, LeerBandeja, LeerCanales, LeerChat, LeerLineas, LeerPlantillas, LeerRespuestasRapidas,
+};

@@ -2,12 +2,12 @@
 //! algo recibe el [`Autor`] y deja su fila de auditoría en la MISMA transacción: si el cambio falla no queda fila, y si la
 //! fila falla no se guarda el cambio (017-R16).
 
-use crate::vista::{EntranteRegistrado, LineaVista, PlantillaVista, RespuestaRapidaVista};
+use crate::vista::{CanalVista, EntranteRegistrado, LineaVista, PlantillaVista, RespuestaRapidaVista};
 use conversaciones_api::{ConfirmacionDeEntrega, Entrega, MensajeParaEnviar};
 use conversaciones_domain::{
-    Cambio, CambiosLinea, CambiosPlantilla, CambiosRespuesta, Conversacion, EstadoEntrega, IdExterno,
-    MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, NuevaLinea, NuevaPlantilla, NuevaRespuesta,
-    Plantilla, Tema, TipoMensaje,
+    Cambio, CambiosCanal, CambiosLinea, CambiosPlantilla, CambiosRespuesta, Conversacion, EstadoEntrega,
+    IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, NuevaLinea, NuevaPlantilla,
+    NuevaRespuesta, NuevoCanal, Plantilla, Tema, TipoMensaje,
 };
 use kernel::{
     Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, MensajeId, PlantillaId, UsuarioId,
@@ -38,6 +38,9 @@ pub enum ErrorGuardar {
     /// La marca no existe en la empresa (la clave foránea de `canales.marca_id` la rechazó).
     #[error("la marca no existe en la empresa")]
     MarcaNoExiste,
+    /// El canal es de WhatsApp: su nombre y su marca se editan por la línea (spec 026, D6).
+    #[error("el canal es de WhatsApp")]
+    CanalDeWhatsapp,
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }
@@ -300,6 +303,29 @@ pub trait GuardarLinea: Send + Sync {
         version: Version,
         cambios: &CambiosLinea,
     ) -> impl Future<Output = Result<LineaVista, ErrorGuardar>> + Send;
+}
+
+/// Dar de alta y editar los canales de redes sociales (spec 026). Cada método deja su fila de auditoría en la MISMA transacción.
+pub trait GuardarCanal: Send + Sync {
+    /// Crea el canal (nace `conectado`) y devuelve cómo quedó. [`ErrorGuardar::YaExiste`] si la plataforma y el `id_externo` ya
+    /// son de otro canal y [`ErrorGuardar::MarcaNoExiste`] si la marca no es de la empresa.
+    fn crear_canal(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        nuevo: &NuevoCanal,
+    ) -> impl Future<Output = Result<CanalVista, ErrorGuardar>> + Send;
+    /// Cambia el canal solo si su versión es la que se leyó. [`ErrorGuardar::NoExiste`] si no es de la empresa,
+    /// [`ErrorGuardar::CanalDeWhatsapp`] si es de WhatsApp, [`ErrorGuardar::ConflictoVersion`] si cambió desde que se leyó y
+    /// [`ErrorGuardar::MarcaNoExiste`] si la marca no es de la empresa.
+    fn editar_canal(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        canal: CanalId,
+        version: Version,
+        cambios: &CambiosCanal,
+    ) -> impl Future<Output = Result<CanalVista, ErrorGuardar>> + Send;
 }
 
 /// Dar de alta y editar plantillas de WhatsApp.

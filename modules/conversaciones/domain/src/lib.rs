@@ -3,6 +3,7 @@
 
 mod administracion;
 mod busqueda;
+mod canales;
 mod conversacion;
 mod cursor;
 mod error;
@@ -14,20 +15,21 @@ pub use administracion::{
     CambiosLinea, CambiosPlantilla, CambiosRespuesta, MAXIMO_USOS, NuevaLinea, NuevaPlantilla, NuevaRespuesta,
 };
 pub use busqueda::{Busqueda, CON_TILDE, MAXIMO_BUSQUEDA, SIN_TILDE, normalizar};
+pub use canales::{CambiosCanal, NuevoCanal};
 pub use conversacion::{
     Accion, Cambio, Conversacion, DatosConversacion, MOTIVO_DEVUELTO_AL_BOT, VENTANA, ventana_abierta,
 };
 pub use cursor::{CursorBandeja, CursorInvalido, CursorMensajes};
 pub use error::{ErrorChat, ErrorDato};
 pub use estados::{
-    AutorMensaje, CategoriaDePlantilla, DestinoPase, EstadoConversacion, EstadoEntrega, EstadoMeta,
-    MotivoCierre, Seccion, Tema, Temperatura, TipoMensaje,
+    AutorMensaje, CategoriaDePlantilla, DestinoPase, EstadoConversacion, EstadoDeCanal, EstadoEntrega,
+    EstadoMeta, MotivoCierre, RedSocial, Seccion, Tema, Temperatura, TipoMensaje,
 };
 pub use mensajes::{
     ADELANTO_TOLERADO, MensajeDelEquipo, MensajeNuevo, NuevaCalificacion, NuevoPase, Plantilla, Saliente,
 };
 pub use valores::{
-    ClienteDeBot, CuerpoDePlantilla, IdExterno, IdiomaDePlantilla, MotivoDePase, NombreDeLinea,
-    NombreDePlantilla, Nota, NotaDePase, RazonDeCalificacion, ResumenDePase, TelefonoDeLinea,
+    ClienteDeBot, CuerpoDePlantilla, IdExterno, IdiomaDePlantilla, MotivoDePase, NombreDeCanal,
+    NombreDeLinea, NombreDePlantilla, Nota, NotaDePase, RazonDeCalificacion, ResumenDePase, TelefonoDeLinea,
     TextoDeRespuesta, TextoMensaje, TituloDeRespuesta, UsoDeLinea,
 };

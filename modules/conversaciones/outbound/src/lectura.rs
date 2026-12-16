@@ -1,16 +1,18 @@
 //! Lado de las consultas del adaptador de chats: SQL directo que arma las vistas, sin pasar por las entidades del dominio.
 //! Cada lectura corre en una transacción fijada a su empresa ([`transaccion_de`]), con la misma seguridad por fila que la
-//! escritura. Implementa [`LeerLineas`], [`LeerBandeja`], [`LeerChat`], [`LeerRespuestasRapidas`], [`LeerPlantillas`] y la
+//! escritura. Implementa [`LeerLineas`], [`LeerCanales`] y la API pública [`ConsultaCanales`], [`LeerBandeja`], [`LeerChat`], [`LeerRespuestasRapidas`], [`LeerPlantillas`] y la
 //! consulta de la auditoría. No escribe nada (lo vigila `architecture-tests`); lo que cambia datos está en `escritura.rs`.
 
 use crate::auditoria::SQL_LEER;
-use crate::filas::{FilaLinea, FilaPlantilla, corrupto};
+use crate::filas::{FilaCanal, FilaLinea, FilaPlantilla, corrupto};
+use conversaciones_api::{CanalPublico, ConsultaCanales, TOPE_DE_CANALES};
 use conversaciones_application::ports::outbound::{
-    FiltroLectura, LeerBandeja, LeerChat, LeerLineas, LeerPlantillas, LeerRespuestasRapidas,
+    FiltroCanales, FiltroLectura, LeerBandeja, LeerCanales, LeerChat, LeerLineas, LeerPlantillas,
+    LeerRespuestasRapidas,
 };
 use conversaciones_application::{
-    CalificacionVista, ChatDetalleVista, ChatResumenVista, LineaVista, MensajeVista, NotaVista, PaseVista,
-    PlantillaVista, RespuestaRapidaVista,
+    CalificacionVista, CanalVista, ChatDetalleVista, ChatResumenVista, LineaVista, MensajeVista, NotaVista,
+    PaseVista, PlantillaVista, RespuestaRapidaVista,
 };
 use conversaciones_domain::{
     AutorMensaje, Busqueda, CON_TILDE, CursorMensajes, DestinoPase, EstadoConversacion, EstadoEntrega,
@@ -18,7 +20,7 @@ use conversaciones_domain::{
 };
 use kernel::{
     CanalId, ConsultaAuditoria, ContactoId, ConversacionId, CursorAuditoria, EmpresaId, ErrorAlmacen, Limite,
-    MensajeId, PlantillaId, RegistroAuditoria, UsuarioId, Version,
+    MarcaId, MensajeId, PlantillaId, RegistroAuditoria, UsuarioId, Version,
 };
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgPool};
@@ -29,6 +31,28 @@ use uuid::Uuid;
 const NOTAS_EN_EL_DETALLE: i64 = 50;
 /// Cuántas respuestas rápidas o plantillas trae su lista.
 const TOPE_DE_LISTAS: i64 = 200;
+
+/// Los canales de la empresa de cualquier plataforma, por plataforma y nombre, con el filtro (`$2` la plataforma, `$3` la marca) y
+/// el tope (`$4`).
+const SQL_CANALES: &str = concat!(
+    "SELECT ",
+    columnas_canal!(),
+    " FROM conversaciones.canales WHERE empresa_id = $1
+      AND ($2::text IS NULL OR plataforma = $2) AND ($3::uuid IS NULL OR marca_id = $3)
+    ORDER BY plataforma, nombre, id LIMIT $4"
+);
+/// Los canales de una marca, por nombre, con el tope (`$3`): lo que lee [`ConsultaCanales::de_marca`].
+const SQL_CANALES_DE_MARCA: &str = concat!(
+    "SELECT ",
+    columnas_canal!(),
+    " FROM conversaciones.canales WHERE empresa_id = $1 AND marca_id = $2 ORDER BY nombre, id LIMIT $3"
+);
+/// Un canal de la empresa: lo que lee [`ConsultaCanales::canal`].
+const SQL_CANAL: &str = concat!(
+    "SELECT ",
+    columnas_canal!(),
+    " FROM conversaciones.canales WHERE empresa_id = $1 AND id = $2"
+);
 
 /// Los números de la empresa, cada uno con sus usos y cuántos chats esperan en él, por nombre.
 const SQL_LINEAS: &str = linea_sql!("ORDER BY c.nombre, l.canal_id");
@@ -206,6 +230,56 @@ impl FilaPase {
             resumen: self.resumen,
             creado_en: self.creado_en,
         })
+    }
+}
+
+impl LeerCanales for LecturaChatsPg {
+    /// Los canales con [`SQL_CANALES`], en una transacción fijada a la empresa, hasta [`TOPE_DE_CANALES`].
+    async fn canales(&self, empresa: EmpresaId, f: FiltroCanales) -> Result<Vec<CanalVista>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas: Vec<FilaCanal> = sqlx::query_as(SQL_CANALES)
+            .bind(empresa.valor())
+            .bind(f.plataforma.map(|p| p.codigo()))
+            .bind(f.marca.map(MarcaId::valor))
+            .bind(TOPE_DE_CANALES as i64)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        filas.into_iter().map(FilaCanal::a_vista).collect()
+    }
+}
+
+impl ConsultaCanales for LecturaChatsPg {
+    /// Los canales de la marca con [`SQL_CANALES_DE_MARCA`]: UNA sentencia en una transacción fijada a la empresa; los de otra
+    /// empresa no salen (la seguridad por fila y el filtro por empresa). Hasta [`TOPE_DE_CANALES`].
+    async fn de_marca(&self, empresa: EmpresaId, marca: MarcaId) -> Result<Vec<CanalPublico>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas: Vec<FilaCanal> = sqlx::query_as(SQL_CANALES_DE_MARCA)
+            .bind(empresa.valor())
+            .bind(marca.valor())
+            .bind(TOPE_DE_CANALES as i64)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        filas
+            .into_iter()
+            .map(|f| f.a_vista().map(CanalVista::a_publico))
+            .collect()
+    }
+
+    /// Un canal con [`SQL_CANAL`]; `None` si no es de la empresa.
+    async fn canal(&self, empresa: EmpresaId, canal: CanalId) -> Result<Option<CanalPublico>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let fila: Option<FilaCanal> = sqlx::query_as(SQL_CANAL)
+            .bind(empresa.valor())
+            .bind(canal.valor())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        fila.map(|f| f.a_vista().map(CanalVista::a_publico)).transpose()
     }
 }
 

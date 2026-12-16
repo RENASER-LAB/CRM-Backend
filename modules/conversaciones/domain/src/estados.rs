@@ -165,6 +165,23 @@ lista_cerrada! {
 }
 
 lista_cerrada! {
+    /// Las redes que el Administrador da de alta como canal (spec 026). WhatsApp no está: sus números se dan de alta por las líneas.
+    RedSocial, "plataforma", {
+        Facebook => "facebook",
+        Instagram => "instagram",
+        Tiktok => "tiktok",
+    }
+}
+
+lista_cerrada! {
+    /// Si un canal está en uso. Los canales no se borran: se desconectan (arquitectura §7).
+    EstadoDeCanal, "estado", {
+        Conectado => "conectado",
+        Desconectado => "desconectado",
+    }
+}
+
+lista_cerrada! {
     /// Lo que Meta dijo de una plantilla.
     EstadoMeta, "estado_meta", {
         Pendiente => "pendiente",

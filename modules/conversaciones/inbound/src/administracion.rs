@@ -2,8 +2,8 @@
 //! pedido. No deciden el permiso (ARCH-02): `chats:administrar` lo exige el caso de uso.
 
 use crate::dto::{
-    CrearLineaDto, CrearPlantillaDto, CrearRespuestaDto, EditarLineaDto, EditarPlantillaDto,
-    EditarRespuestaDto, LineaSalidaDto, PlantillaDto, RespuestaRapidaDto,
+    CanalDto, CrearCanalDto, CrearLineaDto, CrearPlantillaDto, CrearRespuestaDto, EditarCanalDto,
+    EditarLineaDto, EditarPlantillaDto, EditarRespuestaDto, LineaSalidaDto, PlantillaDto, RespuestaRapidaDto,
 };
 use crate::error::a_http;
 use axum::Json;
@@ -39,6 +39,34 @@ pub(crate) async fn editar_linea<A: AdministrarChats>(
 ) -> Result<Json<LineaSalidaDto>, ErrorHttp> {
     let v = a
         .editar_linea(&actor, EmpresaId::desde(empresa), CanalId::desde(linea), d.into())
+        .await
+        .map_err(a_http)?;
+    Ok(Json(v.into()))
+}
+
+/// `POST …/canales`: da de alta un canal de Facebook, Instagram o TikTok con [`AdministrarChats::crear_canal`]; 201.
+pub(crate) async fn crear_canal<A: AdministrarChats>(
+    State(a): State<Arc<A>>,
+    ActorActual(actor): ActorActual,
+    RutaValida(empresa): RutaValida<Uuid>,
+    JsonValido(d): JsonValido<CrearCanalDto>,
+) -> Result<impl IntoResponse, ErrorHttp> {
+    let v = a
+        .crear_canal(&actor, EmpresaId::desde(empresa), d.into())
+        .await
+        .map_err(a_http)?;
+    Ok((StatusCode::CREATED, Json(CanalDto::from(v))))
+}
+
+/// `PATCH …/canales/{c}`: edita un canal con [`AdministrarChats::editar_canal`]; exige `version`.
+pub(crate) async fn editar_canal<A: AdministrarChats>(
+    State(a): State<Arc<A>>,
+    ActorActual(actor): ActorActual,
+    RutaValida((empresa, canal)): RutaValida<(Uuid, Uuid)>,
+    JsonValido(d): JsonValido<EditarCanalDto>,
+) -> Result<Json<CanalDto>, ErrorHttp> {
+    let v = a
+        .editar_canal(&actor, EmpresaId::desde(empresa), CanalId::desde(canal), d.into())
         .await
         .map_err(a_http)?;
     Ok(Json(v.into()))
