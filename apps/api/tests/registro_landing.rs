@@ -1,0 +1,815 @@
+//! El registro desde una landing (spec 022) contra PostgreSQL de verdad y con los servicios reales de contactos y seguimiento
+//! (`RegistrarDesdeLanding`): el contacto, la prueba del consentimiento, el lead con sus respuestas, la oportunidad con su
+//! cadencia, la idempotencia también con pedidos a la vez, el aislamiento entre empresas, los privilegios de `crm_app` y que la
+//! auditoría no lleve datos personales. Cada prueba lleva el id de su escenario (`022-A#`); las de seguridad se demostraron
+//! rompiendo a propósito lo que protegen (la evidencia está en la entrega de la pieza).
+//!
+//! Necesitan la base de prueba (`TEST_DATABASE_URL` y `TEST_DATABASE_URL_MIGRACIONES`); sin ella se saltan, salvo con
+//! `EXIGIR_BD=1` (lo pone `scripts/verificar.sh`).
+#![allow(clippy::unwrap_used)]
+
+mod comun;
+
+use axum::Router;
+use axum::http::{Method, StatusCode};
+use comun::{app_con, crear_empresa, pedir};
+use kernel::{EmpresaId, MarcaId, PreguntaId};
+use plataforma::bd::transaccion_de;
+use seguimiento_api::{
+    ConsentimientoLanding, ErrorRegistro, LeadRegistrado, OrigenLanding, RegistrarDesdeLanding,
+    RegistroLanding, RespuestaLanding, ViaLead,
+};
+use sqlx::PgPool;
+use std::sync::Arc;
+use uuid::Uuid;
+
+const TEXTO: &str = "Autorizo a RENASER a escribirme por WhatsApp. Puedo pedir la baja respondiendo BAJA.";
+const IP: &str = "203.0.113.9";
+const PREGUNTA_CIUDAD: u128 = 0x41;
+const PREGUNTA_INTERES: u128 = 0x42;
+
+async fn app() -> Option<(Router, PgPool)> {
+    app_con(comun::keycloak().await).await
+}
+
+fn uuid(texto: &str) -> Uuid {
+    Uuid::parse_str(texto).unwrap()
+}
+
+fn empresa_de(id: &str) -> EmpresaId {
+    EmpresaId::desde(uuid(id))
+}
+
+/// Los servicios reales de seguimiento (con contactos, empresas y usuarios reales) sobre el pool de `crm_app`.
+fn servicio(pool: &PgPool) -> Arc<crm_api::ComandosDeSeguimiento> {
+    let empresas = Arc::new(empresas_application::ServicioConsultasEmpresas::nuevo(
+        empresas_outbound::LecturaEmpresasPg::nuevo(pool.clone()),
+    ));
+    let (cc, cq) = crm_api::servicios_de_contactos(pool, &empresas);
+    let usuarios = Arc::new(usuarios_application::ServicioConsultasUsuarios::nuevo(
+        usuarios_outbound::LecturaUsuariosPg::nuevo(pool.clone()),
+        usuarios_outbound::EmpresasPorApi(Arc::clone(&empresas)),
+    ));
+    crm_api::servicios_de_seguimiento(pool, &empresas, &cc, &cq, &usuarios).0
+}
+
+async fn nueva_empresa(app: &Router) -> String {
+    crear_empresa(app).await["id"].as_str().unwrap().to_owned()
+}
+
+fn marca(n: u128) -> MarcaId {
+    MarcaId::desde(Uuid::from_u128(n))
+}
+
+/// Un registro completo y válido: con campaña, origen de publicidad y dos respuestas (una de opción múltiple).
+fn registro(id: &str, telefono: &str) -> RegistroLanding {
+    RegistroLanding {
+        id_externo: id.into(),
+        via: ViaLead::Landing,
+        marca_id: marca(1),
+        campana_id: Some(kernel::CampanaId::desde(Uuid::from_u128(0xca))),
+        producto_id: None,
+        codigo_campana: Some("abc12345".into()),
+        nombre: "Ana Pérez".into(),
+        telefono: telefono.into(),
+        correo: Some("ana.perez@correo.com".into()),
+        consentimiento: ConsentimientoLanding {
+            version: "2026-11-v1".into(),
+            texto: TEXTO.into(),
+            ip: Some(IP.parse().unwrap()),
+            otorgado: true,
+        },
+        origen: OrigenLanding {
+            utm_source: Some("meta".into()),
+            fbclid: Some("IwAR-abc".into()),
+            ..OrigenLanding::default()
+        },
+        respuestas: vec![
+            RespuestaLanding {
+                pregunta_id: PreguntaId::desde(Uuid::from_u128(PREGUNTA_CIUDAD)),
+                valores: vec!["Lima".into()],
+            },
+            RespuestaLanding {
+                pregunta_id: PreguntaId::desde(Uuid::from_u128(PREGUNTA_INTERES)),
+                valores: vec!["Ventas".into(), "Marketing".into()],
+            },
+        ],
+        calificado: Some(true),
+        puntaje: Some(8),
+    }
+}
+
+/// Un teléfono peruano distinto por número, en E.164.
+fn tel(n: u32) -> String {
+    format!("+519{:08}", 10_000_000 + n)
+}
+
+/// Una consulta de un solo número como la app: `crm_app` con la empresa fijada.
+async fn contar(pool: &PgPool, empresa: &str, tabla: &'static str) -> i64 {
+    let mut tx = transaccion_de(pool, empresa_de(empresa)).await.unwrap();
+    let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {tabla}")))
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    n
+}
+
+/// El código de error de PostgreSQL de una sentencia que falló.
+fn codigo<T>(r: Result<T, sqlx::Error>) -> Option<String> {
+    match r {
+        Err(sqlx::Error::Database(d)) => d.code().map(|c| c.into_owned()),
+        _ => None,
+    }
+}
+
+/// Todas las filas de auditoría de la empresa en un módulo, como texto: cada fila entera, para buscar datos personales.
+async fn auditoria(
+    pool: &PgPool,
+    empresa: &str,
+    esquema: &'static str,
+) -> Vec<(String, String, String, Option<Uuid>, String)> {
+    let mut tx = transaccion_de(pool, empresa_de(empresa)).await.unwrap();
+    let sql = match esquema {
+        "seguimiento" => {
+            "SELECT accion, entidad, actor_tipo, usuario_id, a::text FROM seguimiento.auditoria a ORDER BY creado_en, id"
+        }
+        _ => {
+            "SELECT accion, entidad, actor_tipo, usuario_id, a::text FROM contactos.auditoria a ORDER BY creado_en, id"
+        }
+    };
+    let filas = sqlx::query_as(sql).fetch_all(&mut *tx).await.unwrap();
+    tx.rollback().await.unwrap();
+    filas
+}
+
+#[tokio::test]
+async fn un_registro_completo_deja_contacto_prueba_de_consentimiento_lead_y_oportunidad() {
+    // Aceptación: 022-A1
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app).await;
+    let s = servicio(&pool);
+    let r = s
+        .registrar(empresa_de(&e), registro("reg-1", &tel(1)))
+        .await
+        .unwrap();
+    assert!(r.nuevo);
+    let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
+    // El contacto: su nombre, su teléfono y su correo.
+    let (nombre, version): (Option<String>, i32) =
+        sqlx::query_as("SELECT nombre, version FROM contactos.contactos WHERE id = $1")
+            .bind(r.contacto.valor())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!((nombre.as_deref(), version), (Some("Ana Pérez"), 2));
+    let identidades: Vec<(String, String, bool)> = sqlx::query_as(
+        "SELECT tipo, valor, es_principal FROM contactos.contacto_identidades WHERE contacto_id = $1 ORDER BY tipo",
+    )
+    .bind(r.contacto.valor())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        identidades,
+        vec![
+            ("email".into(), "ana.perez@correo.com".into(), true),
+            ("telefono".into(), tel(1), true)
+        ]
+    );
+    // La prueba del consentimiento: finalidad, canal, versión, texto e IP.
+    let k: (
+        String,
+        String,
+        bool,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT finalidad, canal, otorgado, fuente, version_texto, texto, host(ip)
+         FROM contactos.consentimientos WHERE contacto_id = $1",
+    )
+    .bind(r.contacto.valor())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        k,
+        (
+            "promociones".into(),
+            "whatsapp".into(),
+            true,
+            "landing".into(),
+            Some("2026-11-v1".into()),
+            Some(TEXTO.into()),
+            Some(IP.into())
+        )
+    );
+    // El lead: vía, clave externa, campaña, marca, lo que calculó el servidor y de qué publicidad llegó (sin datos personales).
+    let l: (
+        String,
+        String,
+        Option<Uuid>,
+        Option<Uuid>,
+        Option<bool>,
+        Option<i32>,
+        String,
+    ) = sqlx::query_as(
+        "SELECT origen, id_externo, campana_id, marca_id, calificado, puntaje, datos_originales::text
+         FROM seguimiento.leads WHERE id = $1",
+    )
+    .bind(r.lead.valor())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        (l.0.as_str(), l.1.as_str(), l.2, l.3, l.4, l.5),
+        (
+            "landing",
+            "reg-1",
+            Some(Uuid::from_u128(0xca)),
+            Some(Uuid::from_u128(1)),
+            Some(true),
+            Some(8)
+        )
+    );
+    let datos: serde_json::Value = serde_json::from_str(&l.6).unwrap();
+    assert_eq!(datos["origen"]["utm_source"], "meta");
+    assert_eq!(datos["codigo_campana"], "abc12345");
+    assert!(
+        !l.6.contains("Ana") && !l.6.contains("correo.com"),
+        "sin datos personales: {}",
+        l.6
+    );
+    // Las respuestas: una por pregunta; la opción múltiple, una por línea.
+    let resp: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT pregunta_id, respuesta FROM seguimiento.lead_respuestas WHERE lead_id = $1 ORDER BY pregunta_id",
+    )
+    .bind(r.lead.valor())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        resp,
+        vec![
+            (Uuid::from_u128(PREGUNTA_CIUDAD), "Lima".into()),
+            (Uuid::from_u128(PREGUNTA_INTERES), "Ventas\nMarketing".into())
+        ]
+    );
+    // La oportunidad: en `nuevo`, sin asesor, ligada al lead, con su historial y sus cuatro tareas sin responsable.
+    let o: (String, Option<Uuid>, Option<Uuid>, i32) = sqlx::query_as(
+        "SELECT etapa, asesor_id, lead_id, version FROM seguimiento.oportunidades WHERE id = $1",
+    )
+    .bind(r.oportunidad.valor())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(o, ("nuevo".into(), None, Some(r.lead.valor()), 1));
+    let tareas: Vec<(Option<i16>, String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT paso_cadencia, canal, responsable_id FROM seguimiento.tareas WHERE oportunidad_id = $1 ORDER BY paso_cadencia",
+    )
+    .bind(r.oportunidad.valor())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        tareas,
+        vec![
+            (Some(0), "whatsapp".into(), None),
+            (Some(1), "llamada".into(), None),
+            (Some(3), "whatsapp".into(), None),
+            (Some(7), "whatsapp".into(), None)
+        ]
+    );
+    let etapas: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM seguimiento.oportunidad_etapas WHERE oportunidad_id = $1")
+            .bind(r.oportunidad.valor())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(etapas, 1);
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn sin_consentimiento_no_se_crea_ni_el_contacto() {
+    // Aceptación: 022-A2
+    // Seguridad: sin la casilla no se guarda a nadie, tampoco en contactos.
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app).await;
+    let mut r = registro("reg-1", &tel(2));
+    r.consentimiento.otorgado = false;
+    let err = servicio(&pool).registrar(empresa_de(&e), r).await.unwrap_err();
+    assert_eq!(err, ErrorRegistro::SinConsentimiento);
+    for tabla in [
+        "contactos.contactos",
+        "contactos.consentimientos",
+        "seguimiento.leads",
+        "seguimiento.oportunidades",
+    ] {
+        assert_eq!(contar(&pool, &e, tabla).await, 0, "{tabla}");
+    }
+}
+
+#[tokio::test]
+async fn quien_retiro_su_consentimiento_es_suprimido_y_no_queda_nada_nuevo() {
+    // Aceptación: 022-A3
+    // Seguridad: una baja de promociones por WhatsApp no se revierte desde una landing; una baja de otra finalidad no estorba.
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app).await;
+    let s = servicio(&pool);
+    let primero = s
+        .registrar(empresa_de(&e), registro("reg-1", &tel(3)))
+        .await
+        .unwrap();
+    let baja = |finalidad: &'static str| {
+        let (pool, e) = (pool.clone(), e.clone());
+        async move {
+            let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
+            sqlx::query(
+                "INSERT INTO contactos.consentimientos (empresa_id, contacto_id, finalidad, canal, otorgado, fuente)
+                 VALUES ($1, $2, $3, 'whatsapp', false, 'manual')",
+            )
+            .bind(uuid(&e))
+            .bind(primero.contacto.valor())
+            .bind(finalidad)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+        }
+    };
+    baja("recordatorios").await;
+    s.registrar(empresa_de(&e), registro("reg-2", &tel(3)))
+        .await
+        .unwrap();
+    baja("promociones").await;
+    let antes = (
+        contar(&pool, &e, "seguimiento.leads").await,
+        contar(&pool, &e, "contactos.consentimientos").await,
+        contar(&pool, &e, "seguimiento.oportunidades").await,
+    );
+    let err = s
+        .registrar(empresa_de(&e), registro("reg-3", &tel(3)))
+        .await
+        .unwrap_err();
+    assert_eq!(err, ErrorRegistro::Suprimido);
+    let despues = (
+        contar(&pool, &e, "seguimiento.leads").await,
+        contar(&pool, &e, "contactos.consentimientos").await,
+        contar(&pool, &e, "seguimiento.oportunidades").await,
+    );
+    assert_eq!(antes, despues, "no queda nada nuevo");
+}
+
+#[tokio::test]
+async fn repetir_el_id_externo_no_duplica_nada_tampoco_con_ocho_pedidos_a_la_vez() {
+    // Aceptación: 022-A4
+    // Seguridad: la idempotencia la sostiene la base (restricción única), no solo el código: ocho pedidos a la vez dejan uno.
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app).await;
+    let s = servicio(&pool);
+    let uno = s
+        .registrar(empresa_de(&e), registro("reg-1", &tel(4)))
+        .await
+        .unwrap();
+    let dos = s
+        .registrar(empresa_de(&e), registro("reg-1", &tel(4)))
+        .await
+        .unwrap();
+    assert!(uno.nuevo && !dos.nuevo);
+    assert_eq!(
+        (uno.contacto, uno.lead, uno.oportunidad),
+        (dos.contacto, dos.lead, dos.oportunidad)
+    );
+    // Ahora a la vez, con otra clave.
+    let tareas: Vec<_> = (0..8)
+        .map(|_| {
+            let (s, e) = (Arc::clone(&s), e.clone());
+            tokio::spawn(async move { s.registrar(empresa_de(&e), registro("reg-2", &tel(5))).await })
+        })
+        .collect();
+    let mut resultados: Vec<LeadRegistrado> = Vec::new();
+    for t in tareas {
+        resultados.push(t.await.unwrap().unwrap());
+    }
+    assert_eq!(
+        resultados.iter().filter(|r| r.nuevo).count(),
+        1,
+        "solo uno lo creó"
+    );
+    assert!(resultados.windows(2).all(
+        |w| (w[0].lead, w[0].oportunidad, w[0].contacto) == (w[1].lead, w[1].oportunidad, w[1].contacto)
+    ));
+    // Una fila de cada cosa por persona: dos personas en total.
+    for (tabla, esperado) in [
+        ("contactos.contactos", 2),
+        ("contactos.consentimientos", 2),
+        ("seguimiento.leads", 2),
+        ("seguimiento.lead_respuestas", 4),
+        ("seguimiento.oportunidades", 2),
+        ("seguimiento.tareas", 8),
+        ("seguimiento.oportunidad_etapas", 2),
+    ] {
+        assert_eq!(contar(&pool, &e, tabla).await, esperado, "{tabla}");
+    }
+}
+
+#[tokio::test]
+async fn otro_registro_reusa_la_oportunidad_abierta_y_ocho_a_la_vez_dejan_una() {
+    // Aceptación: 022-A5
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app).await;
+    let s = servicio(&pool);
+    let uno = s
+        .registrar(empresa_de(&e), registro("reg-1", &tel(6)))
+        .await
+        .unwrap();
+    let dos = s
+        .registrar(empresa_de(&e), registro("reg-2", &tel(6)))
+        .await
+        .unwrap();
+    assert!(dos.nuevo);
+    assert_eq!(dos.oportunidad, uno.oportunidad, "se reusa la abierta");
+    assert_ne!(dos.lead, uno.lead);
+    assert_eq!(
+        contar(&pool, &e, "seguimiento.tareas").await,
+        4,
+        "la cadencia no se duplica"
+    );
+    // Repetir el segundo (el que reusó) devuelve la misma oportunidad.
+    let repetido = s
+        .registrar(empresa_de(&e), registro("reg-2", &tel(6)))
+        .await
+        .unwrap();
+    assert_eq!(
+        (repetido.lead, repetido.oportunidad, repetido.nuevo),
+        (dos.lead, uno.oportunidad, false)
+    );
+    // Otra marca: otra oportunidad.
+    let mut otra = registro("reg-3", &tel(6));
+    otra.marca_id = marca(2);
+    assert_ne!(
+        s.registrar(empresa_de(&e), otra).await.unwrap().oportunidad,
+        uno.oportunidad
+    );
+    // Cerrada la primera, un registro nuevo crea otra.
+    let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
+    sqlx::query("UPDATE seguimiento.oportunidades SET etapa = 'perdido', motivo_perdida = 'No contesta' WHERE id = $1")
+        .bind(uno.oportunidad.valor())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let tras = s
+        .registrar(empresa_de(&e), registro("reg-4", &tel(6)))
+        .await
+        .unwrap();
+    assert_ne!(tras.oportunidad, uno.oportunidad);
+    // Ocho a la vez de otra persona con claves distintas: ocho leads y una sola oportunidad abierta.
+    let tareas: Vec<_> = (0..8)
+        .map(|n| {
+            let (s, e) = (Arc::clone(&s), e.clone());
+            tokio::spawn(async move {
+                s.registrar(empresa_de(&e), registro(&format!("vivo-{n}"), &tel(7)))
+                    .await
+            })
+        })
+        .collect();
+    let mut oportunidades = std::collections::HashSet::new();
+    for t in tareas {
+        oportunidades.insert(t.await.unwrap().unwrap().oportunidad);
+    }
+    assert_eq!(oportunidades.len(), 1);
+    let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
+    let (leads, abiertas): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM seguimiento.leads WHERE id_externo LIKE 'vivo-%'),
+                (SELECT count(*) FROM seguimiento.oportunidades o JOIN contactos.contacto_identidades i
+                   ON i.contacto_id = o.contacto_id AND i.valor = $1 WHERE o.etapa NOT IN ('cliente', 'perdido'))",
+    )
+    .bind(tel(7))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!((leads, abiertas), (8, 1));
+}
+
+#[tokio::test]
+async fn cada_empresa_ve_solo_lo_suyo_y_una_que_no_sirve_no_recibe_nada() {
+    // Aceptación: 022-A6
+    // Seguridad: aislamiento por empresa también directo en la base y empresas inexistentes o suspendidas.
+    let Some((app, pool)) = app().await else { return };
+    let (a, b) = (nueva_empresa(&app).await, nueva_empresa(&app).await);
+    let s = servicio(&pool);
+    let en_a = s
+        .registrar(empresa_de(&a), registro("reg-1", &tel(8)))
+        .await
+        .unwrap();
+    let en_b = s
+        .registrar(empresa_de(&b), registro("reg-1", &tel(8)))
+        .await
+        .unwrap();
+    assert!(en_b.nuevo, "el mismo id_externo en otra empresa no choca");
+    assert_ne!(
+        (en_a.contacto, en_a.lead, en_a.oportunidad),
+        (en_b.contacto, en_b.lead, en_b.oportunidad)
+    );
+    // Directo en la base: con la empresa B fijada no se ve el lead de A ni se puede escribir uno de A.
+    let mut tx = transaccion_de(&pool, empresa_de(&b)).await.unwrap();
+    let ajeno: i64 = sqlx::query_scalar("SELECT count(*) FROM seguimiento.leads WHERE id = $1")
+        .bind(en_a.lead.valor())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(ajeno, 0);
+    let escribir = sqlx::query(
+        "INSERT INTO seguimiento.leads (empresa_id, contacto_id, origen) VALUES ($1, $2, 'landing')",
+    )
+    .bind(uuid(&a))
+    .bind(en_a.contacto.valor())
+    .execute(&mut *tx)
+    .await;
+    assert_eq!(
+        codigo(escribir).as_deref(),
+        Some("42501"),
+        "la seguridad por fila lo rechaza"
+    );
+    tx.rollback().await.unwrap();
+    // Empresa que no existe y empresa suspendida.
+    assert_eq!(
+        s.registrar(EmpresaId::desde(Uuid::new_v4()), registro("reg-1", &tel(9)))
+            .await
+            .unwrap_err(),
+        ErrorRegistro::EmpresaNoDisponible
+    );
+    let (st, _, _) = pedir(&app, Method::POST, &format!("/v1/empresas/{b}/suspender"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let antes = contar(&pool, &b, "seguimiento.leads").await;
+    assert_eq!(
+        s.registrar(empresa_de(&b), registro("reg-9", &tel(9)))
+            .await
+            .unwrap_err(),
+        ErrorRegistro::EmpresaNoDisponible
+    );
+    assert_eq!(contar(&pool, &b, "seguimiento.leads").await, antes);
+    assert_eq!(
+        contar(&pool, &b, "contactos.contactos").await,
+        1,
+        "el de la persona de antes, ningún contacto nuevo"
+    );
+}
+
+#[tokio::test]
+async fn un_dato_malo_dice_su_campo_y_no_deja_nada() {
+    // Aceptación: 022-A7
+    // Seguridad: entradas hostiles (inyección, controles, valores gigantes) se rechazan o se guardan como texto, sin llegar sin
+    // parametrizar al SQL.
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app).await;
+    let s = servicio(&pool);
+    let pregunta = PreguntaId::desde(Uuid::from_u128(PREGUNTA_CIUDAD));
+    let casos: Vec<(RegistroLanding, &str)> = vec![
+        (registro("", &tel(10)), "id_externo"),
+        (registro(&"i".repeat(201), &tel(10)), "id_externo"),
+        (
+            RegistroLanding {
+                nombre: "A".into(),
+                ..registro("x", &tel(10))
+            },
+            "nombre",
+        ),
+        (
+            RegistroLanding {
+                nombre: "x".repeat(100_000),
+                ..registro("x", &tel(10))
+            },
+            "nombre",
+        ),
+        (
+            RegistroLanding {
+                correo: Some("roto".into()),
+                ..registro("x", &tel(10))
+            },
+            "correo",
+        ),
+        (registro("x", "987654321"), "telefono"),
+        (registro("x", "+0123"), "telefono"),
+        (
+            RegistroLanding {
+                codigo_campana: Some("a\u{0}b".into()),
+                ..registro("x", &tel(10))
+            },
+            "codigo_campana",
+        ),
+        (
+            RegistroLanding {
+                respuestas: vec![
+                    RespuestaLanding {
+                        pregunta_id: pregunta,
+                        valores: vec!["a".into()],
+                    },
+                    RespuestaLanding {
+                        pregunta_id: pregunta,
+                        valores: vec!["b".into()],
+                    },
+                ],
+                ..registro("x", &tel(10))
+            },
+            "respuestas",
+        ),
+        (
+            RegistroLanding {
+                respuestas: vec![RespuestaLanding {
+                    pregunta_id: pregunta,
+                    valores: vec!["a\nb".into()],
+                }],
+                ..registro("x", &tel(10))
+            },
+            "respuestas",
+        ),
+        (
+            {
+                let mut r = registro("x", &tel(10));
+                r.consentimiento.version = String::new();
+                r
+            },
+            "version",
+        ),
+        (
+            {
+                let mut r = registro("x", &tel(10));
+                r.consentimiento.texto = "x".repeat(2_001);
+                r
+            },
+            "texto",
+        ),
+    ];
+    for (r, campo) in casos {
+        assert_eq!(
+            s.registrar(empresa_de(&e), r).await.unwrap_err(),
+            ErrorRegistro::DatoInvalido { campo },
+            "{campo}"
+        );
+    }
+    for tabla in [
+        "contactos.contactos",
+        "contactos.consentimientos",
+        "seguimiento.leads",
+        "seguimiento.oportunidades",
+    ] {
+        assert_eq!(contar(&pool, &e, tabla).await, 0, "{tabla}");
+    }
+    // Un texto con comillas, `%` y `_` es solo texto: se guarda tal cual.
+    let hostil = RegistroLanding {
+        nombre: "Robert'); DROP TABLE seguimiento.leads;-- 100%_".into(),
+        ..registro("hostil", &tel(11))
+    };
+    s.registrar(empresa_de(&e), hostil).await.unwrap();
+    let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
+    let nombre: Option<String> = sqlx::query_scalar("SELECT nombre FROM contactos.contactos")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        nombre.as_deref(),
+        Some("Robert'); DROP TABLE seguimiento.leads;-- 100%_")
+    );
+}
+
+#[tokio::test]
+async fn la_auditoria_es_del_sistema_y_no_lleva_datos_personales() {
+    // Aceptación: 022-A8
+    // Seguridad: nada de nombre, teléfono, correo, IP, texto del consentimiento, respuestas, clave externa ni publicidad en la
+    // auditoría de seguimiento ni en la de contactos.
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app).await;
+    let s = servicio(&pool);
+    s.registrar(empresa_de(&e), registro("reg-secreto-77", &tel(12)))
+        .await
+        .unwrap();
+    s.registrar(empresa_de(&e), registro("reg-secreto-78", &tel(12)))
+        .await
+        .unwrap();
+    let t12 = tel(12);
+    let personales = [
+        "Ana",
+        "Pérez",
+        "ana.perez",
+        "correo.com",
+        &t12,
+        "9100",
+        IP,
+        "Autorizo",
+        "BAJA",
+        "Lima",
+        "Ventas",
+        "Marketing",
+        "reg-secreto",
+        "IwAR-abc",
+        "abc12345",
+        "2026-11-v1",
+    ];
+    for esquema in ["seguimiento", "contactos"] {
+        let filas = auditoria(&pool, &e, esquema).await;
+        assert!(!filas.is_empty(), "{esquema} dejó auditoría");
+        for (accion, entidad, actor, usuario, todo) in &filas {
+            assert_eq!(
+                (actor.as_str(), *usuario),
+                ("sistema", None),
+                "{esquema} {accion} {entidad}"
+            );
+            for dato in personales {
+                assert!(
+                    !todo.contains(dato),
+                    "{esquema} {accion}: la fila trae «{dato}»: {todo}"
+                );
+            }
+        }
+    }
+    let acciones: Vec<_> = auditoria(&pool, &e, "seguimiento")
+        .await
+        .into_iter()
+        .map(|f| (f.0, f.1))
+        .collect();
+    assert!(acciones.contains(&("registrar_desde_landing".into(), "lead".into())));
+    assert!(acciones.contains(&("crear".into(), "oportunidad".into())));
+    let de_contactos: Vec<_> = auditoria(&pool, &e, "contactos")
+        .await
+        .into_iter()
+        .map(|f| f.0)
+        .collect();
+    assert!(de_contactos.contains(&"aceptar_desde_landing".to_owned()));
+}
+
+#[tokio::test]
+async fn la_landing_no_pisa_el_nombre_ni_el_correo_de_otro_contacto() {
+    // Aceptación: 022-A9
+    // Seguridad: quien llena una landing no puede cambiar el nombre de otra persona ni descubrir de quién es un correo.
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app).await;
+    let s = servicio(&pool);
+    let ana = s
+        .registrar(empresa_de(&e), registro("reg-1", &tel(13)))
+        .await
+        .unwrap();
+    // El mismo teléfono con otro nombre: no pisa.
+    let otro_nombre = RegistroLanding {
+        nombre: "Alguien Más".into(),
+        correo: None,
+        ..registro("reg-2", &tel(13))
+    };
+    s.registrar(empresa_de(&e), otro_nombre).await.unwrap();
+    // Otro teléfono con el correo de Ana: se registra sin error y sin ese correo.
+    let beto = RegistroLanding {
+        nombre: "Beto Ruiz".into(),
+        ..registro("reg-3", &tel(14))
+    };
+    let beto = s.registrar(empresa_de(&e), beto).await.unwrap();
+    assert_ne!(beto.contacto, ana.contacto);
+    let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
+    let nombres: Vec<(Uuid, Option<String>)> = sqlx::query_as("SELECT id, nombre FROM contactos.contactos")
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    let nombre = |id: Uuid| nombres.iter().find(|(i, _)| *i == id).unwrap().1.clone();
+    assert_eq!(nombre(ana.contacto.valor()).as_deref(), Some("Ana Pérez"));
+    assert_eq!(nombre(beto.contacto.valor()).as_deref(), Some("Beto Ruiz"));
+    let correos_de_beto: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM contactos.contacto_identidades WHERE contacto_id = $1 AND tipo = 'email'",
+    )
+    .bind(beto.contacto.valor())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(correos_de_beto, 0);
+}
+
+#[tokio::test]
+async fn crm_app_no_puede_corregir_ni_borrar_leads_respuestas_ni_consentimientos() {
+    // Aceptación: 022-A10
+    // Seguridad: lo que prueba un consentimiento o un registro solo se agrega: sin UPDATE ni DELETE para la app.
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app).await;
+    servicio(&pool)
+        .registrar(empresa_de(&e), registro("reg-1", &tel(15)))
+        .await
+        .unwrap();
+    let sentencias = [
+        "DELETE FROM seguimiento.leads",
+        "UPDATE seguimiento.leads SET puntaje = 0",
+        "DELETE FROM seguimiento.lead_respuestas",
+        "UPDATE seguimiento.lead_respuestas SET respuesta = 'x'",
+        "DELETE FROM contactos.consentimientos",
+        "UPDATE contactos.consentimientos SET otorgado = false",
+        "UPDATE contactos.consentimientos SET texto = 'otro texto'",
+    ];
+    for sql in sentencias {
+        let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
+        let r = sqlx::query(sql).execute(&mut *tx).await;
+        assert_eq!(codigo(r).as_deref(), Some("42501"), "{sql}");
+    }
+}

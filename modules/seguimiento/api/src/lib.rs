@@ -1,9 +1,12 @@
-//! Lo único del módulo de seguimiento que otros módulos pueden usar. Hoy, una sola cosa: Chats anota en la línea de tiempo de
-//! una oportunidad lo que el bot le dijo a la persona. La interacción del bot no cuenta como atención (018-R11). Ninguna
-//! operación recibe un actor: quien llama ya decidió el permiso, igual que `BuscarOCrearContacto` de contactos.
+//! Lo único del módulo de seguimiento que otros módulos pueden usar: Chats anota en la línea de tiempo de una oportunidad lo
+//! que el bot le dijo a la persona (la interacción del bot no cuenta como atención, 018-R11) y Captación entrega a quien se
+//! registró en una landing o en un formulario de Meta ([`RegistrarDesdeLanding`], spec 022). Ninguna operación recibe un actor:
+//! quien llama ya decidió el permiso, igual que `BuscarOCrearContacto` de contactos.
 
-use kernel::{EmpresaId, ErrorAlmacen, OportunidadId};
+use kernel::{CampanaId, ContactoId, EmpresaId, ErrorAlmacen, LeadId, MarcaId, OportunidadId, PreguntaId};
 use std::future::Future;
+use std::net::IpAddr;
+use uuid::Uuid;
 
 /// Por qué no se pudo anotar lo que hizo el bot.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -35,4 +38,113 @@ pub trait RegistrarInteraccionDelBot: Send + Sync {
         oportunidad: OportunidadId,
         texto: &str,
     ) -> impl Future<Output = Result<(), ErrorInteraccionDelBot>> + Send;
+}
+
+/// Por dónde llegó el lead. Es el `origen` de la tabla `leads`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViaLead {
+    /// Llenó una landing (el receptor único de captación).
+    Landing,
+    /// Llenó un formulario instantáneo de Meta (Lead Ads).
+    FormularioMeta,
+}
+
+/// Lo que la persona aceptó al registrarse: la versión y el texto que vio, desde qué IP y si lo aceptó.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConsentimientoLanding {
+    /// La versión del texto (de 1 a 40 caracteres).
+    pub version: String,
+    /// El texto completo que aceptó (de 1 a 2 000 caracteres).
+    pub texto: String,
+    pub ip: Option<IpAddr>,
+    /// Sin `true` no hay registro: [`ErrorRegistro::SinConsentimiento`].
+    pub otorgado: bool,
+}
+
+/// De qué publicidad llegó. Todo es opcional y de 1 a 300 caracteres si viene.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OrigenLanding {
+    pub utm_source: Option<String>,
+    pub utm_medium: Option<String>,
+    pub utm_campaign: Option<String>,
+    pub utm_content: Option<String>,
+    pub ctwa_clid: Option<String>,
+    pub fbclid: Option<String>,
+    pub fbp: Option<String>,
+    pub fbc: Option<String>,
+}
+
+/// Lo que respondió a una pregunta del cuestionario. Una opción múltiple trae varios valores; sin valores, no se guarda.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RespuestaLanding {
+    pub pregunta_id: PreguntaId,
+    pub valores: Vec<String>,
+}
+
+/// Todo lo que seguimiento necesita de quien se registró. El teléfono va en E.164 (`+51987654321`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegistroLanding {
+    /// La clave de idempotencia (de 1 a 200 caracteres): el id del registro de la landing o el `leadgen_id` de Meta. Repetirla
+    /// con la misma vía devuelve el mismo resultado.
+    pub id_externo: String,
+    pub via: ViaLead,
+    pub marca_id: MarcaId,
+    pub campana_id: Option<CampanaId>,
+    pub producto_id: Option<Uuid>,
+    /// El código público de la campaña, tal como llegó (hasta 60 caracteres).
+    pub codigo_campana: Option<String>,
+    pub nombre: String,
+    pub telefono: String,
+    pub correo: Option<String>,
+    pub consentimiento: ConsentimientoLanding,
+    pub origen: OrigenLanding,
+    pub respuestas: Vec<RespuestaLanding>,
+    /// Lo que calculó el servidor con el cuestionario; seguimiento solo lo guarda.
+    pub calificado: Option<bool>,
+    pub puntaje: Option<i32>,
+}
+
+/// Cómo quedó el registro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeadRegistrado {
+    pub contacto: ContactoId,
+    pub lead: LeadId,
+    /// La oportunidad nueva o la que ya estaba abierta de ese contacto en esa marca (decisión D8 del dueño).
+    pub oportunidad: OportunidadId,
+    /// `true` si esta llamada creó el lead; `false` si es la repetición de un `id_externo` ya registrado.
+    pub nuevo: bool,
+}
+
+/// Por qué no se pudo registrar.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ErrorRegistro {
+    /// La persona no aceptó recibir mensajes: no se guarda nada, ni el contacto.
+    #[error("sin consentimiento")]
+    SinConsentimiento,
+    /// La persona retiró su consentimiento (o está suprimida): no se guarda nada.
+    #[error("la persona retiró su consentimiento")]
+    Suprimido,
+    /// Un dato no sirve; `campo` dice cuál. Reintentar no lo arregla.
+    #[error("dato inválido: {campo}")]
+    DatoInvalido { campo: &'static str },
+    /// La empresa no existe o está suspendida.
+    #[error("la empresa no está disponible")]
+    EmpresaNoDisponible,
+    /// La base no respondió: se puede reintentar con el mismo `id_externo`.
+    #[error(transparent)]
+    Almacen(#[from] ErrorAlmacen),
+}
+
+/// Registrar a quien llegó por una landing o un formulario de Meta. La implementa el servicio de comandos de seguimiento y la
+/// conecta `apps/api`; la usa el receptor único de captación.
+pub trait RegistrarDesdeLanding: Send + Sync {
+    /// Busca o crea el contacto por teléfono, registra su consentimiento (versión, texto e IP), crea el lead con sus respuestas y
+    /// la oportunidad con su cadencia (o reusa la abierta de esa marca) y deja su auditoría con autor `sistema`, sin datos
+    /// personales. Es idempotente por `(empresa, vía, id_externo)`, también con pedidos a la vez: el segundo devuelve lo mismo con
+    /// `nuevo = false`. Con un contacto que retiró su consentimiento responde [`ErrorRegistro::Suprimido`] sin guardar nada.
+    fn registrar(
+        &self,
+        empresa: EmpresaId,
+        registro: RegistroLanding,
+    ) -> impl Future<Output = Result<LeadRegistrado, ErrorRegistro>> + Send;
 }

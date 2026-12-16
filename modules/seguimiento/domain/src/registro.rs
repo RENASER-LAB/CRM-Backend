@@ -1,0 +1,405 @@
+//! El registro de quien llega por una landing o un formulario de Meta, ya validado: lo que se guarda en el lead, sus respuestas y
+//! la oportunidad con su cadencia. Se valida una vez, en la frontera, y no puede existir inválido (spec 022-R1). No lee la hora
+//! (ARCH-05): la recibe. Lo arma el caso de uso `RegistrarDesdeLanding` y lo guarda el almacén de seguimiento.
+
+use crate::cadencia::{TareaNueva, cadencia_de};
+use crate::valores::{ErrorDato, Origen};
+use kernel::{CampanaId, MarcaId, PreguntaId};
+use std::collections::HashSet;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+/// Cuántas respuestas admite un registro.
+pub const MAX_RESPUESTAS: usize = 50;
+/// Largo máximo de una respuesta (todos sus valores juntos, uno por línea), como la tabla `lead_respuestas`.
+pub const MAX_RESPUESTA: usize = 2_000;
+const MAX_ID_EXTERNO: usize = 200;
+const MAX_CODIGO_CAMPANA: usize = 60;
+const MAX_PUBLICIDAD: usize = 300;
+const MAX_VERSION: usize = 40;
+const MAX_TEXTO: usize = 2_000;
+/// Lo que se lee de la landing nunca se mira más allá de esto, antes de contar caracteres (un texto de 100 000 se rechaza sin
+/// recorrerlo entero).
+const TOPE_DE_ENTRADA: usize = 8_000;
+
+/// Lo que llega, todavía sin validar. Es un préstamo de los textos de `RegistroLanding` (seguimiento-api): el dominio no depende
+/// de la API.
+#[derive(Debug, Clone)]
+pub struct DatosDeLead<'a> {
+    pub id_externo: &'a str,
+    pub origen: Origen,
+    pub marca: MarcaId,
+    pub campana: Option<CampanaId>,
+    pub producto: Option<Uuid>,
+    pub codigo_campana: Option<&'a str>,
+    pub nombre: &'a str,
+    pub telefono: &'a str,
+    pub correo: Option<&'a str>,
+    /// La versión y el texto del consentimiento que se le mostró: se validan aquí para que un registro con un texto malo no deje ni
+    /// el contacto (contactos los vuelve a validar y es quien los guarda).
+    pub consentimiento_version: &'a str,
+    pub consentimiento_texto: &'a str,
+    /// De qué publicidad llegó: nombre del dato y su valor si vino (`utm_source`, `fbclid`…).
+    pub publicidad: Vec<(&'static str, Option<&'a str>)>,
+    /// Cada pregunta con sus valores; una opción múltiple trae varios.
+    pub respuestas: Vec<(PreguntaId, Vec<&'a str>)>,
+    pub calificado: Option<bool>,
+    pub puntaje: Option<i32>,
+}
+
+/// El registro validado y con su cadencia: lo único que el almacén sabe guardar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NuevoLead {
+    pub id_externo: String,
+    pub origen: Origen,
+    pub marca: MarcaId,
+    pub campana: Option<CampanaId>,
+    pub producto: Option<Uuid>,
+    pub codigo_campana: Option<String>,
+    pub nombre: String,
+    pub telefono: String,
+    pub correo: Option<String>,
+    /// Solo los datos que vinieron, con su nombre estable.
+    pub publicidad: Vec<(&'static str, String)>,
+    /// Una fila por pregunta; los valores de una opción múltiple van uno por línea (no pueden traer saltos, así no hay ambigüedad).
+    pub respuestas: Vec<(PreguntaId, String)>,
+    pub calificado: Option<bool>,
+    pub puntaje: Option<i32>,
+    pub ingreso: OffsetDateTime,
+    /// La cadencia fija de cuatro tareas, para la oportunidad si hay que crearla (no se arma de nuevo al reusar una abierta).
+    pub tareas: Vec<TareaNueva>,
+}
+
+/// Un error del campo con su motivo.
+fn error(campo: &'static str, motivo: &str) -> ErrorDato {
+    ErrorDato {
+        campo,
+        motivo: motivo.into(),
+    }
+}
+
+/// Un texto limpio de `min` a `max` caracteres y sin caracteres de control (un salto de línea también lo es).
+fn texto(campo: &'static str, valor: &str, min: usize, max: usize) -> Result<String, ErrorDato> {
+    texto_con(campo, valor, min, max, false)
+}
+
+/// Como [`texto`], pero con `con_saltos` deja pasar los saltos de línea (el texto del consentimiento los puede traer).
+fn texto_con(
+    campo: &'static str,
+    valor: &str,
+    min: usize,
+    max: usize,
+    con_saltos: bool,
+) -> Result<String, ErrorDato> {
+    let limpio = valor.trim();
+    let largo = limpio.chars().count();
+    let control = limpio
+        .chars()
+        .any(|c| c.is_control() && !(con_saltos && (c == '\n' || c == '\r')));
+    if valor.len() > TOPE_DE_ENTRADA || !(min..=max).contains(&largo) || control {
+        return Err(error(campo, "texto vacío, muy largo o con caracteres de control"));
+    }
+    Ok(limpio.to_owned())
+}
+
+/// Una validación liviana del correo (lo estricto es de contactos): una sola `@`, un punto en el dominio y sin espacios.
+fn correo(valor: &str) -> Result<String, ErrorDato> {
+    let c = texto("correo", valor, 3, 254)?;
+    let valido = c.split_once('@').is_some_and(|(local, dominio)| {
+        !local.is_empty()
+            && !dominio.contains('@')
+            && dominio.contains('.')
+            && !dominio.starts_with('.')
+            && !dominio.ends_with('.')
+            && !c.chars().any(char::is_whitespace)
+    });
+    if valido {
+        Ok(c)
+    } else {
+        Err(error("correo", "escribe un correo como nombre@empresa.com"))
+    }
+}
+
+/// Las respuestas: sin repetir pregunta, cada valor limpio y las de cero valores se omiten (una pregunta sin responder).
+fn respuestas(entradas: &[(PreguntaId, Vec<&str>)]) -> Result<Vec<(PreguntaId, String)>, ErrorDato> {
+    if entradas.len() > MAX_RESPUESTAS {
+        return Err(error("respuestas", "son demasiadas"));
+    }
+    let mut vistas = HashSet::new();
+    let mut salida = Vec::new();
+    for (pregunta, valores) in entradas {
+        if !vistas.insert(*pregunta) {
+            return Err(error("respuestas", "una pregunta viene repetida"));
+        }
+        if valores.is_empty() {
+            continue;
+        }
+        let limpios = valores
+            .iter()
+            .map(|v| texto("respuestas", v, 1, MAX_RESPUESTA))
+            .collect::<Result<Vec<_>, _>>()?;
+        let junto = limpios.join("\n");
+        if junto.chars().count() > MAX_RESPUESTA {
+            return Err(error("respuestas", "una respuesta es muy larga"));
+        }
+        salida.push((*pregunta, junto));
+    }
+    Ok(salida)
+}
+
+impl NuevoLead {
+    /// Valida y limpia todo (el primer error dice su campo) y arma la cadencia desde `ingreso`. El teléfono NO se valida aquí: lo
+    /// hace contactos (E.164) y es lo primero que toca, así que un teléfono malo no deja nada.
+    pub fn validar(d: DatosDeLead<'_>, ingreso: OffsetDateTime) -> Result<Self, ErrorDato> {
+        texto("version", d.consentimiento_version, 1, MAX_VERSION)?;
+        texto_con("texto", d.consentimiento_texto, 1, MAX_TEXTO, true)?;
+        let publicidad = d
+            .publicidad
+            .into_iter()
+            .filter_map(|(nombre, valor)| valor.map(|v| (nombre, v)))
+            .map(|(nombre, v)| texto("origen", v, 1, MAX_PUBLICIDAD).map(|t| (nombre, t)))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Self {
+            id_externo: texto("id_externo", d.id_externo, 1, MAX_ID_EXTERNO)?,
+            origen: d.origen,
+            marca: d.marca,
+            campana: d.campana,
+            producto: d.producto,
+            codigo_campana: d
+                .codigo_campana
+                .map(|c| texto("codigo_campana", c, 1, MAX_CODIGO_CAMPANA))
+                .transpose()?,
+            nombre: {
+                let n = d.nombre.split_whitespace().collect::<Vec<_>>().join(" ");
+                texto("nombre", &n, 2, 120)?
+            },
+            telefono: d.telefono.to_owned(),
+            correo: d.correo.map(correo).transpose()?,
+            publicidad,
+            respuestas: respuestas(&d.respuestas)?,
+            calificado: d.calificado,
+            puntaje: d.puntaje,
+            ingreso,
+            tareas: cadencia_de(ingreso),
+        })
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::hora_de_prueba::lima;
+
+    fn base<'a>() -> DatosDeLead<'a> {
+        DatosDeLead {
+            id_externo: "reg-1",
+            origen: Origen::Landing,
+            marca: MarcaId::desde(Uuid::from_u128(1)),
+            campana: None,
+            producto: None,
+            codigo_campana: Some("abc12345"),
+            nombre: "  Ana   Pérez ",
+            telefono: "+51987654321",
+            correo: Some("ana@correo.com"),
+            consentimiento_version: "2026-11-v1",
+            consentimiento_texto: "Autorizo a RENASER a escribirme.\nPuedo pedir la baja.",
+            publicidad: vec![("utm_source", Some("meta")), ("fbclid", None)],
+            respuestas: vec![],
+            calificado: Some(true),
+            puntaje: Some(8),
+        }
+    }
+
+    fn ahora() -> OffsetDateTime {
+        lima(2026, 12, 16, 10, 0)
+    }
+
+    fn campo(d: DatosDeLead<'_>) -> &'static str {
+        NuevoLead::validar(d, ahora()).unwrap_err().campo
+    }
+
+    #[test]
+    fn un_registro_valido_se_limpia_y_trae_su_cadencia() {
+        // Aceptación: 022-A1
+        let l = NuevoLead::validar(base(), ahora()).unwrap();
+        assert_eq!(l.nombre, "Ana Pérez");
+        assert_eq!(l.publicidad, vec![("utm_source", "meta".to_owned())]);
+        assert_eq!(l.tareas.len(), 4);
+        assert_eq!(l.tareas[0].vence_en, ahora());
+    }
+
+    #[test]
+    fn las_opciones_multiples_van_una_por_linea_y_sin_valores_no_se_guardan() {
+        // Aceptación: 022-A1
+        let (p1, p2, p3) = (
+            PreguntaId::desde(Uuid::from_u128(11)),
+            PreguntaId::desde(Uuid::from_u128(12)),
+            PreguntaId::desde(Uuid::from_u128(13)),
+        );
+        let d = DatosDeLead {
+            respuestas: vec![(p1, vec!["Lima", "Cusco"]), (p2, vec![]), (p3, vec![" Sí "])],
+            ..base()
+        };
+        let l = NuevoLead::validar(d, ahora()).unwrap();
+        assert_eq!(
+            l.respuestas,
+            vec![(p1, "Lima\nCusco".to_owned()), (p3, "Sí".to_owned())]
+        );
+    }
+
+    #[test]
+    fn cada_dato_malo_dice_su_campo() {
+        // Aceptación: 022-A7
+        let p = PreguntaId::desde(Uuid::from_u128(11));
+        let largo = "x".repeat(MAX_RESPUESTA + 1);
+        for (version, texto, esperado) in [
+            ("", "t", "version"),
+            ("v\u{0}", "t", "version"),
+            ("v", " ", "texto"),
+            ("v", "a\u{7}", "texto"),
+        ] {
+            let d = DatosDeLead {
+                consentimiento_version: version,
+                consentimiento_texto: texto,
+                ..base()
+            };
+            assert_eq!(campo(d), esperado);
+        }
+        assert_eq!(
+            campo(DatosDeLead {
+                id_externo: "",
+                ..base()
+            }),
+            "id_externo"
+        );
+        assert_eq!(
+            campo(DatosDeLead {
+                id_externo: &"i".repeat(201),
+                ..base()
+            }),
+            "id_externo"
+        );
+        assert_eq!(
+            campo(DatosDeLead {
+                id_externo: "a\u{0}b",
+                ..base()
+            }),
+            "id_externo"
+        );
+        assert_eq!(
+            campo(DatosDeLead {
+                nombre: "A",
+                ..base()
+            }),
+            "nombre"
+        );
+        assert_eq!(
+            campo(DatosDeLead {
+                nombre: &"n".repeat(121),
+                ..base()
+            }),
+            "nombre"
+        );
+        assert_eq!(
+            campo(DatosDeLead {
+                nombre: "Ana\u{7}",
+                ..base()
+            }),
+            "nombre"
+        );
+        for c in ["sin-arroba", "a@b", "a b@c.com", "@c.com", "a@@c.com", ".@c.com."] {
+            assert_eq!(
+                campo(DatosDeLead {
+                    correo: Some(c),
+                    ..base()
+                }),
+                "correo",
+                "{c}"
+            );
+        }
+        assert_eq!(
+            campo(DatosDeLead {
+                codigo_campana: Some(&"c".repeat(61)),
+                ..base()
+            }),
+            "codigo_campana"
+        );
+        assert_eq!(
+            campo(DatosDeLead {
+                publicidad: vec![("fbp", Some("a\nb"))],
+                ..base()
+            }),
+            "origen"
+        );
+        assert_eq!(
+            campo(DatosDeLead {
+                respuestas: vec![(p, vec!["a"]), (p, vec!["b"])],
+                ..base()
+            }),
+            "respuestas"
+        );
+        assert_eq!(
+            campo(DatosDeLead {
+                respuestas: vec![(p, vec!["a\nb"])],
+                ..base()
+            }),
+            "respuestas"
+        );
+        assert_eq!(
+            campo(DatosDeLead {
+                respuestas: vec![(p, vec![&largo])],
+                ..base()
+            }),
+            "respuestas"
+        );
+        assert_eq!(
+            campo(DatosDeLead {
+                respuestas: vec![(p, vec!["  "])],
+                ..base()
+            }),
+            "respuestas"
+        );
+        let muchas: Vec<_> = (0..51u128)
+            .map(|n| (PreguntaId::desde(Uuid::from_u128(n)), vec!["x"]))
+            .collect();
+        assert_eq!(
+            campo(DatosDeLead {
+                respuestas: muchas,
+                ..base()
+            }),
+            "respuestas"
+        );
+        let junto = vec!["y".repeat(1_500), "z".repeat(1_500)];
+        let refs: Vec<&str> = junto.iter().map(String::as_str).collect();
+        assert_eq!(
+            campo(DatosDeLead {
+                respuestas: vec![(p, refs)],
+                ..base()
+            }),
+            "respuestas"
+        );
+    }
+
+    #[test]
+    fn un_texto_hostil_gigante_se_rechaza_sin_recorrerlo() {
+        // Aceptación: 022-A7
+        let enorme = "'; DROP TABLE x; --".repeat(10_000);
+        assert_eq!(
+            campo(DatosDeLead {
+                nombre: &enorme,
+                ..base()
+            }),
+            "nombre"
+        );
+        // Un texto con comillas y porcentajes es solo texto.
+        let l = NuevoLead::validar(
+            DatosDeLead {
+                nombre: "O'Brien 100%_",
+                ..base()
+            },
+            ahora(),
+        )
+        .unwrap();
+        assert_eq!(l.nombre, "O'Brien 100%_");
+    }
+}

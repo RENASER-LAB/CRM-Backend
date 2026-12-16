@@ -4,7 +4,7 @@
 //! cambió con etiquetas y con ids.
 
 use kernel::{Autor, Cambios, EmpresaId, ErrorAlmacen, ErrorAuditoria, EventoAuditoria, UsuarioId};
-use seguimiento_domain::{Etapa, Oportunidad, TipoInteraccion};
+use seguimiento_domain::{Etapa, NuevoLead, Oportunidad, TipoInteraccion};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -18,6 +18,7 @@ pub(crate) const SQL_LEER: &str = plataforma::sql_leer_auditoria!("seguimiento")
 const OPORTUNIDAD: &str = "oportunidad";
 const TAREA: &str = "tarea";
 const INTERACCION: &str = "interaccion";
+const LEAD: &str = "lead";
 
 /// Un error de armar el evento es una falla nuestra, no del dato: interno.
 fn interno(e: ErrorAuditoria) -> ErrorAlmacen {
@@ -39,6 +40,32 @@ pub(crate) fn al_crear(
     Ok(
         EventoAuditoria::nuevo(empresa, autor.clone(), "crear", OPORTUNIDAD)
             .sobre(oportunidad.id.valor())
+            .con_cambios(cambios),
+    )
+}
+
+/// Registrar un lead que llegó de una landing o de Meta: antes no había nada; después, por qué vía, si trae campaña, cuántas
+/// respuestas, lo que calculó el servidor y si creó la oportunidad o reusó la abierta. Nunca el nombre, el teléfono, el correo,
+/// las respuestas, el id externo ni el origen de la publicidad.
+pub(crate) fn al_registrar_lead(
+    autor: &Autor,
+    empresa: EmpresaId,
+    lead: Uuid,
+    nuevo: &NuevoLead,
+    oportunidad_nueva: bool,
+) -> Result<EventoAuditoria, ErrorAlmacen> {
+    let despues = json!({
+        "via": nuevo.origen.como_texto(),
+        "con_campana": nuevo.campana.is_some(),
+        "respuestas": nuevo.respuestas.len(),
+        "calificado": nuevo.calificado,
+        "puntaje": nuevo.puntaje,
+        "oportunidad_nueva": oportunidad_nueva,
+    });
+    let cambios = Cambios::nuevo(Value::Null, despues).map_err(interno)?;
+    Ok(
+        EventoAuditoria::nuevo(empresa, autor.clone(), "registrar_desde_landing", LEAD)
+            .sobre(lead)
             .con_cambios(cambios),
     )
 }

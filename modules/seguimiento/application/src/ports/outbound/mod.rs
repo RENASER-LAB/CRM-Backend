@@ -6,16 +6,21 @@ mod asesores;
 mod contactos;
 mod empresa;
 mod escritura;
+mod lead;
 mod lectura;
 mod reloj;
 
 pub use asesores::{ConsultaAsesores, ConsultaEquipo, MiembroDelEquipo};
-pub use contactos::{ErrorContacto, LeerContactos, ResolverContacto};
+pub use contactos::{
+    AceptacionParaContactos, AceptarEnContactos, ErrorAceptarContacto, ErrorContacto, LeerContactos,
+    ResolverContacto,
+};
 pub use empresa::{ConsultaEmpresa, EstadoEmpresa, ZONA_POR_DEFECTO};
 pub use escritura::{
     ErrorGuardar, GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada,
     MovimientoDeEtapa, OportunidadGuardada, TareaGuardada, TareaHecha,
 };
+pub use lead::{GuardarLeadDeLanding, LeadGuardado};
 pub use lectura::{
     BandejaLeida, CriterioBandeja, CriterioKanban, EntradaLeida, FichaLeida, LeerBandeja, LeerFicha,
     LeerIndicadores, LeerKanban, LeerTareasDeHoy, Momento, TareaLeida,

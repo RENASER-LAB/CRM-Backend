@@ -5,6 +5,7 @@ mod acceso;
 mod comandos;
 mod consultas;
 mod error;
+mod registro;
 
 pub use comandos::ServicioComandosSeguimiento;
 pub use consultas::ServicioConsultasSeguimiento;

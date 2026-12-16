@@ -96,6 +96,7 @@ mod empresas;
 mod escritura;
 mod filas;
 mod lectura;
+mod registro;
 mod reloj;
 
 pub use asesores::AsesoresPorApi;
