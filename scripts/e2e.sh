@@ -293,6 +293,11 @@ LOGO=${CSS%css/crm.css}img/logo-renaser.png
   && echo "  ✔ el tema no pide recursos externos" || { echo "  ✘ el tema pide recursos externos"; FALLAS=$((FALLAS+1)); }
 
 echo "Opciones de ingreso (spec 011)"
+# Aceptación: 011-R1, 011-R1b, 011-R2, 011-R3, 011-R4, 011-R5, 011-R6 — scripts/e2e-ingreso.py recorre Keycloak real como un
+# navegador (sin registro, Google, primer ingreso externo sin enlazar solo, OTP obligatorio, recuperar contraseña, password
+# grant con OTP y fuerza bruta, tuteo) y lo de arriba revisa el JSON del realm.
+# Aceptación: 011-R7 — keycloak-prueba.sh levanta Keycloak con su Mailpit y el E2E lee el correo por su API (el compose
+# no se levanta aquí).
 # Estáticas: nada secreto en el JSON del realm y los valores por defecto son los seguros.
 REALM_JSON=deploy/local/keycloak/crm-realm.json
 [[ $(jq -r '.registrationAllowed' $REALM_JSON) == false ]] && echo "  ✔ el realm no permite registrarse" || { echo "  ✘ el realm permite registrarse"; FALLAS=$((FALLAS+1)); }
