@@ -11,6 +11,21 @@ use sqlx::FromRow;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+/// Una plantilla como la devuelve `SELECT`/`RETURNING`: id, número, nombre, idioma, categoría, cuerpo, estado en Meta y versión.
+pub(crate) type FilaPlantilla = (Uuid, Uuid, String, String, String, String, String, i32);
+
+/// Un mensaje cargado para reenviarlo: id, chat, autor, tipo, contenido, plantilla, estado de entrega y hora de envío.
+pub(crate) type FilaMensaje = (
+    Uuid,
+    Uuid,
+    Option<Uuid>,
+    String,
+    Option<String>,
+    Option<Uuid>,
+    Option<String>,
+    OffsetDateTime,
+);
+
 /// Error de una fila que no cumple las reglas del dominio: interno.
 pub(crate) fn corrupto(e: ErrorDato) -> ErrorAlmacen {
     ErrorAlmacen::Interno(format!("fila de chat inválida: {e}"))

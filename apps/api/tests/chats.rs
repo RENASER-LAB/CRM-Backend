@@ -1159,7 +1159,7 @@ async fn los_asesores_son_las_personas_activas_que_atienden_chats() {
         .map(|a| a["id"].as_str().unwrap())
         .collect();
     ids.sort();
-    let mut esperados = vec![m.admin.1.to_string(), m.ana.1.to_string(), m.luis.1.to_string()];
+    let mut esperados = [m.admin.1.to_string(), m.ana.1.to_string(), m.luis.1.to_string()];
     esperados.sort();
     assert_eq!(
         ids,

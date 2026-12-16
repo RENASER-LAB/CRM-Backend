@@ -4,7 +4,7 @@
 //! consulta de la auditoría. No escribe nada (lo vigila `architecture-tests`); lo que cambia datos está en `escritura.rs`.
 
 use crate::auditoria::SQL_LEER;
-use crate::filas::{FilaLinea, corrupto};
+use crate::filas::{FilaLinea, FilaPlantilla, corrupto};
 use conversaciones_application::ports::outbound::{
     FiltroLectura, LeerBandeja, LeerChat, LeerLineas, LeerPlantillas, LeerRespuestasRapidas,
 };
@@ -406,7 +406,7 @@ impl LeerPlantillas for LecturaChatsPg {
         linea: Option<CanalId>,
     ) -> Result<Vec<PlantillaVista>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let filas: Vec<(Uuid, Uuid, String, String, String, String, String, i32)> = sqlx::query_as(
+        let filas: Vec<FilaPlantilla> = sqlx::query_as(
             "SELECT id, canal_id, nombre, idioma, categoria, cuerpo, estado_meta, version FROM conversaciones.plantillas
              WHERE empresa_id = $1 AND ($2::uuid IS NULL OR canal_id = $2)
              ORDER BY nombre, idioma, id LIMIT $3",

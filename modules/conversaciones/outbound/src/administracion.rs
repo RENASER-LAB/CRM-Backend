@@ -5,7 +5,7 @@
 
 use crate::auditoria::{self};
 use crate::escritura::EscrituraChatsPg;
-use crate::filas::FilaLinea;
+use crate::filas::{FilaLinea, FilaPlantilla};
 use conversaciones_application::ports::outbound::{
     ErrorGuardar, GuardarLinea, GuardarPlantilla, GuardarRespuestaRapida,
 };
@@ -51,7 +51,6 @@ type CambiosDeLinea = (
 );
 
 const SQL_PLANTILLA: &str = "id, canal_id, nombre, idioma, categoria, cuerpo, estado_meta, version";
-type FilaPlantilla = (Uuid, Uuid, String, String, String, String, String, i32);
 /// La fila de editar una plantilla: los ocho campos de [`FilaPlantilla`] seguidos de lo que valían antes el nombre, el idioma,
 /// la categoría y el estado. Va plana: una tupla dentro de otra la lee PostgreSQL como un registro y no como columnas.
 type FilaEditada = (

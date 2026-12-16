@@ -4,7 +4,7 @@
 //! está en `entrantes.rs` y la cola de salida en `salida.rs`; lo que solo lee, en `lectura.rs`.
 
 use crate::auditoria::{self, ENTIDAD_CHAT, ENTIDAD_MENSAJE};
-use crate::filas::{FilaCarga, SQL_CARGAR, corrupto};
+use crate::filas::{FilaCarga, FilaMensaje, SQL_CARGAR, corrupto};
 use conversaciones_application::ports::outbound::{
     CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ErrorGuardar, GuardarCambio, GuardarLectura,
     GuardarNota, GuardarReenvio, GuardarRespuesta, MensajeCargado, MensajeGuardado, NotaGuardada,
@@ -299,16 +299,7 @@ impl CargarMensaje for EscrituraChatsPg {
         mensaje: MensajeId,
     ) -> Result<Option<MensajeCargado>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let fila: Option<(
-            Uuid,
-            Uuid,
-            Option<Uuid>,
-            String,
-            Option<String>,
-            Option<Uuid>,
-            Option<String>,
-            OffsetDateTime,
-        )> = sqlx::query_as(SQL_MENSAJE)
+        let fila: Option<FilaMensaje> = sqlx::query_as(SQL_MENSAJE)
             .bind(empresa.valor())
             .bind(mensaje.valor())
             .fetch_optional(&mut *tx)
