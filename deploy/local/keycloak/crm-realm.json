@@ -1628,6 +1628,12 @@
           "type": "password",
           "value": "solo-pruebas",
           "temporary": false
+        },
+        {
+          "type": "otp",
+          "userLabel": "Solo pruebas (RFC 4226, apéndice D)",
+          "secretData": "{\"value\":\"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\",\"secretEncoding\":\"BASE32\"}"
         }
       ]
     },
@@ -1643,6 +1649,12 @@
           "type": "password",
           "value": "solo-pruebas",
           "temporary": false
+        },
+        {
+          "type": "otp",
+          "userLabel": "Solo pruebas (RFC 4226, apéndice D)",
+          "secretData": "{\"value\":\"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\",\"secretEncoding\":\"BASE32\"}"
         }
       ]
     },
