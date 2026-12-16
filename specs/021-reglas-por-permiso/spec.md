@@ -10,7 +10,8 @@ el permiso, así el Administrador las puede ajustar. El comportamiento inicial n
 permisos iniciales de los roles base (#19).
 
 ## Requisitos
-1. Crear, editar, archivar y activar marcas usan `actor.puede(empresa, Permiso::MarcasManejar, activa)`.
+1. Crear, editar, archivar y activar marcas usan `actor.puede(empresa, Permiso::MarcasManejar, activa)`; listar y ver
+   marcas usan `Permiso::MarcasVer` (los 5 roles base lo tienen de inicio).
 2. Pedir publicaciones usa `Permiso::PublicacionesPedir`, y ver o listar publicaciones y el estado de un pedido usan
    `Permiso::PublicacionesVer`. El trabajador vuelve a comprobar `PublicacionesPedir` de quien pidió.
 3. Se quitan `Actor::manejar_marcas` y `Actor::pedir_publicaciones` del kernel, sin dejar duplicados.
