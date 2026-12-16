@@ -29,6 +29,17 @@ fn registrada_pasa_a_confirmada_y_de_ahi_a_cancelada() {
 }
 
 #[test]
+fn una_inscripcion_registrada_tambien_se_puede_cancelar_y_libera_su_cupo() {
+    // Aceptación: 020-E5
+    // Aclarado 15 del dueño (2026-12-16): cancelar sin pagar es válido y libera el cupo.
+    let mut i = nueva(false, 2);
+    assert_eq!(i.ocupa(), 3);
+    i.cancelar().unwrap();
+    assert_eq!(i.estado(), EstadoInscripcion::Cancelada);
+    assert_eq!(i.ocupa(), 0);
+}
+
+#[test]
 fn la_inscripcion_gratuita_nace_confirmada() {
     // Aceptación: 020-E5
     assert_eq!(nueva(true, 0).estado(), EstadoInscripcion::Confirmada);
@@ -39,15 +50,19 @@ fn la_inscripcion_gratuita_nace_confirmada() {
 fn cualquier_otra_transicion_falla_y_deja_el_estado_como_estaba() {
     // Aceptación: 020-E5
     let esperado = |desde, a| ErrorEventos::Transicion { desde, a };
-    let mut registrada = nueva(false, 0);
-    assert_eq!(registrada.cancelar(), Err(esperado("registrada", "cancelada")));
-    assert_eq!(registrada.estado(), EstadoInscripcion::Registrada);
     let mut confirmada = nueva(true, 0);
     assert_eq!(confirmada.confirmar(), Err(esperado("confirmada", "confirmada")));
+    assert_eq!(confirmada.estado(), EstadoInscripcion::Confirmada);
     confirmada.cancelar().unwrap();
     assert_eq!(confirmada.confirmar(), Err(esperado("cancelada", "confirmada")));
     assert_eq!(confirmada.cancelar(), Err(esperado("cancelada", "cancelada")));
     assert_eq!(confirmada.estado(), EstadoInscripcion::Cancelada);
+    let mut registrada_cancelada = nueva(false, 0);
+    registrada_cancelada.cancelar().unwrap();
+    assert_eq!(
+        registrada_cancelada.confirmar(),
+        Err(esperado("cancelada", "confirmada"))
+    );
 }
 
 #[test]

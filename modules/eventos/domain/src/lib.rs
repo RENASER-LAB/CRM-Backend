@@ -12,11 +12,11 @@ mod hora_de_prueba;
 mod inscripcion;
 mod recordatorios;
 
-pub use codigo::{CodigoEntrada, PrefijoCodigo};
+pub use codigo::{CodigoEntrada, PREFIJO_SIN_LETRAS, PrefijoCodigo};
 pub use cupos::{Cupos, alcanza_para, cupos_libres};
 pub use error::ErrorEventos;
 pub use espera::{
-    DURACION_OFERTA, EsperaDeCupo, Oferta, ofertas_vencidas, ofrecer_cupo, siguiente_a_ofrecer,
+    DURACION_OFERTA, EsperaDeCupo, Oferta, ofertas_vencidas, ofrecer_cupo, orden_de_cola, siguiente_a_ofrecer,
 };
 pub use fecha::{FechaEvento, Modalidad, NuevaFecha};
 pub use inscripcion::{

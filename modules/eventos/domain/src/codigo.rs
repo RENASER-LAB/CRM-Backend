@@ -7,6 +7,10 @@ use std::fmt;
 
 /// Cuántas letras admite el prefijo como máximo (tope propio; el frontend no lo limita).
 pub const MAX_LETRAS_PREFIJO: usize = 10;
+/// Cuántas letras toma el prefijo del nombre del evento (aclarado 12 de la spec 020).
+const LETRAS_DEL_NOMBRE: usize = 3;
+/// El prefijo de un evento cuyo nombre no tiene ninguna letra (por ejemplo «2027»).
+pub const PREFIJO_SIN_LETRAS: &str = "EVE";
 /// Cuántos dígitos se muestran como mínimo (`0001`).
 const DIGITOS_MINIMOS: usize = 4;
 
@@ -28,10 +32,40 @@ impl PrefijoCodigo {
         Ok(Self(limpio))
     }
 
+    /// El prefijo automático de un evento: sus 3 primeras letras en mayúscula y sin tildes («Taller de liderazgo» → `TAL`).
+    /// Salta lo que no sea letra; con menos de 3 usa las que haya y sin ninguna usa [`PREFIJO_SIN_LETRAS`]. Cumple la
+    /// misma regla que [`PrefijoCodigo::nuevo`].
+    pub fn del_nombre(nombre: &str) -> Self {
+        let letras: String = nombre
+            .chars()
+            .filter_map(sin_tilde)
+            .take(LETRAS_DEL_NOMBRE)
+            .collect();
+        if letras.is_empty() {
+            return Self(PREFIJO_SIN_LETRAS.to_owned());
+        }
+        Self(letras)
+    }
+
     /// El prefijo como texto (`TAL`).
     pub fn como_texto(&self) -> &str {
         &self.0
     }
+}
+
+/// La letra A–Z en mayúscula de un carácter: las vocales con tilde, la ü y la ñ se traducen a mano (sin crates); cualquier
+/// otro carácter que no sea una letra ASCII da `None` y se salta.
+fn sin_tilde(c: char) -> Option<char> {
+    let base = match c {
+        'á' | 'Á' | 'à' | 'À' | 'ä' | 'Ä' => 'A',
+        'é' | 'É' | 'è' | 'È' | 'ë' | 'Ë' => 'E',
+        'í' | 'Í' | 'ì' | 'Ì' | 'ï' | 'Ï' => 'I',
+        'ó' | 'Ó' | 'ò' | 'Ò' | 'ö' | 'Ö' => 'O',
+        'ú' | 'Ú' | 'ù' | 'Ù' | 'ü' | 'Ü' => 'U',
+        'ñ' | 'Ñ' => 'N',
+        otro => otro.to_ascii_uppercase(),
+    };
+    base.is_ascii_uppercase().then_some(base)
 }
 
 /// Un código de entrada: prefijo y número desde 1, que se muestra con 4 dígitos como mínimo (`TAL-0001`).
@@ -155,5 +189,43 @@ mod pruebas {
             assert!(PrefijoCodigo::nuevo(texto).is_err(), "{texto:?}");
         }
         assert!(CodigoEntrada::nuevo(PrefijoCodigo::nuevo("TAL").unwrap(), 0).is_err());
+    }
+
+    #[test]
+    fn el_prefijo_sale_de_las_tres_primeras_letras_del_nombre() {
+        // Aceptación: 020-E1
+        // Aclarado 12 del dueño: «Taller de liderazgo» → TAL, sin tildes, la ñ queda N.
+        let caso = |nombre: &str| PrefijoCodigo::del_nombre(nombre).como_texto().to_owned();
+        assert_eq!(caso("Taller de liderazgo"), "TAL");
+        assert_eq!(caso("Retiro"), "RET");
+        assert_eq!(caso("Máster en Finanzas"), "MAS");
+        assert_eq!(caso("Éxito"), "EXI");
+        assert_eq!(caso("Ñandú"), "NAN");
+        assert_eq!(caso("Pingüino"), "PIN");
+        assert_eq!(caso("ÁÉÍÓÚ"), "AEI");
+        assert_eq!(caso("  ¡Gran retiro!"), "GRA");
+        assert_eq!(caso("3 de Oro"), "DEO", "salta lo que no es letra");
+        assert_eq!(caso("a-b-c-d"), "ABC");
+    }
+
+    #[test]
+    fn con_menos_de_tres_letras_usa_las_que_hay_y_sin_letras_usa_eve() {
+        // Aceptación: 020-E1
+        let caso = |nombre: &str| PrefijoCodigo::del_nombre(nombre).como_texto().to_owned();
+        assert_eq!(caso("Ya"), "YA");
+        assert_eq!(caso("X"), "X");
+        assert_eq!(caso("2027"), PREFIJO_SIN_LETRAS);
+        assert_eq!(caso(""), "EVE");
+        assert_eq!(caso("¡¿ 12 ?!"), "EVE");
+        assert_eq!(
+            caso("漢字"),
+            "EVE",
+            "una letra que no es del alfabeto latino no cuenta"
+        );
+        // El prefijo automático siempre cumple la regla de PrefijoCodigo::nuevo.
+        assert_eq!(
+            PrefijoCodigo::nuevo(&caso("Taller")),
+            Ok(PrefijoCodigo::del_nombre("Taller"))
+        );
     }
 }

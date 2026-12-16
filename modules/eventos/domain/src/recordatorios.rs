@@ -145,7 +145,7 @@ impl Recordatorio {
 
 /// Los 3 recordatorios con que nace una fecha que empieza en `inicia_en`: la confirmación sale al crearse (`ahora`), el del
 /// QR 24 h antes y el último 2 h antes. Siempre son 3: si la fecha se crea tarde, el de 24 h queda con hora pasada (no se
-/// descarta ni se mueve) y `toca_enviar` lo marcará como pendiente de inmediato. Pregunta abierta al dueño (ver informe).
+/// descarta ni se mueve) y `toca_enviar` lo da como pendiente de inmediato: se manda ya (aclarado 13 de la spec 020).
 pub fn recordatorios_iniciales(
     inicia_en: OffsetDateTime,
     ahora: OffsetDateTime,
@@ -207,9 +207,10 @@ mod pruebas {
     }
 
     #[test]
-    fn un_evento_creado_tarde_conserva_los_tres_aunque_uno_ya_haya_pasado() {
+    fn un_recordatorio_con_la_hora_ya_pasada_se_manda_de_inmediato_decision_del_dueno() {
         // Aceptación: 020-E6
-        // Evento en 10 h: el de 24 h cae en el pasado y el de 2 h aún no. Es una decisión abierta (ver informe).
+        // Aclarado 13 del dueño (2026-12-16): un recordatorio con la hora ya pasada se manda de inmediato, no se salta.
+        // Evento en 10 h: el de 24 h cae en el pasado y el de 2 h aún no.
         let ahora = lima(2026, 12, 7, 8, 0);
         let r = recordatorios_iniciales(lima(2026, 12, 7, 18, 0), ahora).unwrap();
         assert_eq!(r.len(), 3);

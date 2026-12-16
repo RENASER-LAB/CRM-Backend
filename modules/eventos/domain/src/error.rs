@@ -16,8 +16,8 @@ pub enum ErrorEventos {
     /// Para entrar al grupo hay que haber pagado todo.
     #[error("la persona aún debe dinero")]
     ConDeuda,
-    /// La persona de la lista de espera ya recibió su oferta.
-    #[error("la persona ya recibió una oferta de cupo")]
+    /// La persona de la lista de espera ya tiene una oferta de cupo vigente.
+    #[error("la persona ya tiene una oferta de cupo vigente")]
     YaOfrecida,
     /// Una cuenta de cupos o de fechas se salió de rango.
     #[error("la cuenta se salió de rango")]

@@ -1,4 +1,4 @@
-//! La inscripción: su estado (registrada → confirmada → cancelada), los acompañantes, el check-in en la puerta y el grupo de
+//! La inscripción: su estado (registrada → confirmada, y cancelada desde cualquiera de las dos), los acompañantes, el check-in en la puerta y el grupo de
 //! WhatsApp. Porta `resultadoCheckin`, `marcarLlegada`, `deshacerLlegada` y `porAgregarAlGrupo` de `pagos/reglas.ts`. No
 //! conoce a `ventas`: si la persona debe algo llega como [`Deuda`]. La hora entra como dato (ARCH-05).
 
@@ -149,17 +149,20 @@ impl Inscripcion {
 
     /// Confirma la inscripción con el primer pago aprobado: solo desde «registrada». Ventas la llama en la misma transacción.
     pub fn confirmar(&mut self) -> Result<(), ErrorEventos> {
-        self.pasar_a(EstadoInscripcion::Confirmada, EstadoInscripcion::Registrada)
+        self.pasar_a(EstadoInscripcion::Confirmada, &[EstadoInscripcion::Registrada])
     }
 
-    /// Cancela la inscripción: solo desde «confirmada» (el plan solo permite registrada → confirmada → cancelada).
+    /// Cancela la inscripción desde «registrada» o «confirmada» (aclarado 15 de la spec 020: cancelar sin pagar libera el cupo).
     pub fn cancelar(&mut self) -> Result<(), ErrorEventos> {
-        self.pasar_a(EstadoInscripcion::Cancelada, EstadoInscripcion::Confirmada)
+        self.pasar_a(
+            EstadoInscripcion::Cancelada,
+            &[EstadoInscripcion::Registrada, EstadoInscripcion::Confirmada],
+        )
     }
 
-    /// Cambia de estado si el actual es `desde`; cualquier otra transición falla y deja la inscripción como estaba.
-    fn pasar_a(&mut self, a: EstadoInscripcion, desde: EstadoInscripcion) -> Result<(), ErrorEventos> {
-        if self.estado != desde {
+    /// Cambia de estado si el actual es uno de `desde`; cualquier otra transición falla y deja la inscripción como estaba.
+    fn pasar_a(&mut self, a: EstadoInscripcion, desde: &[EstadoInscripcion]) -> Result<(), ErrorEventos> {
+        if !desde.contains(&self.estado) {
             return Err(ErrorEventos::Transicion {
                 desde: self.estado.como_texto(),
                 a: a.como_texto(),

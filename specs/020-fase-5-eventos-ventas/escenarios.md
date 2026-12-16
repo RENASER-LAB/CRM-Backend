@@ -17,15 +17,14 @@ pruebas** (forma `1. **[020-V1]** …`). Al cerrar T7 no debe quedar ninguno sol
   aprueba una sola vez y nunca por quien lo registró, tampoco un Administrador.
 
 ## T2 · eventos-domain
-- **020-E1** El código de entrada es `PREFIJO-0001` y se normaliza («tal 1» → «TAL-0001»); uno mal formado no se construye.
+- **020-E1** El código de entrada es `PREFIJO-0001`: las letras salen solas de las 3 primeras del nombre del evento, sin tildes («Taller de liderazgo» → `TAL`; sin letras, `EVE`), y lo escrito a mano se normaliza («tal 1» → «TAL-0001»); uno mal formado no se construye.
 - **020-E2** Check-in: «pasa», «debe» (pasa y se cobra ahí) o «ya ingresó»; repetirlo no cambia la hora de llegada y se puede
   deshacer. Una inscripción cancelada no pasa.
 - **020-E3** Cupos libres = cupos − Σ(1 + acompañantes) de las no canceladas − ofertas vigentes; sin cupos definidos no hay
   límite; nunca es negativo.
-- **020-E4** Lista de espera: se ofrece al más antiguo sin oferta y solo con cupo libre; la oferta dura 12 horas y, vencida, pasa
-  al siguiente (bordes: justo a las 12 horas).
-- **020-E5** Inscripción registrada → confirmada → cancelada; la gratuita nace confirmada; cualquier otra transición falla.
-- **020-E6** Un evento nuevo nace con 3 recordatorios (confirmación, 24 h antes con el QR y 2 h antes), con su hora según la fecha.
+- **020-E4** Lista de espera: se ofrece al más antiguo sin oferta y solo con cupo libre; la oferta dura 12 horas y, vencida (justo a las 12 horas ya venció), la persona vuelve al final de la cola, después de los que nunca tuvieron oferta, y se le puede ofrecer otra vez; nadie con una oferta vigente recibe otra.
+- **020-E5** Inscripción registrada → confirmada; se cancela desde registrada o confirmada (y libera su cupo); la gratuita nace confirmada; cualquier otra transición falla.
+- **020-E6** Un evento nuevo nace con 3 recordatorios (confirmación, 24 h antes con el QR y 2 h antes), con su hora según la fecha; uno con la hora ya pasada se manda de inmediato.
 - **020-E7** Una fecha que termina antes de empezar o unos acompañantes negativos no se construyen.
 
 ## T3 · ventas con PostgreSQL

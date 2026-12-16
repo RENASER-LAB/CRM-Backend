@@ -1,6 +1,7 @@
-//! La lista de espera de una fecha llena: se ofrece el cupo al más antiguo sin oferta, solo si hay cupo libre, y la oferta
-//! dura 12 horas. Porta `siguienteEnEspera` y `ofrecerCupo` de `pagos/reglas.ts` y suma el plazo (decisión 6 de la spec 020).
-//! La hora entra como dato (ARCH-05). Una oferta vencida no se repite: el cupo pasa al siguiente. Usa [`crate::cupos_libres`].
+//! La lista de espera de una fecha llena: se ofrece el cupo a quien toca, solo si hay cupo libre, y la oferta dura 12 horas.
+//! Porta `siguienteEnEspera` y `ofrecerCupo` de `pagos/reglas.ts` y suma el plazo (decisión 6 de la spec 020). La hora entra
+//! como dato (ARCH-05). Quien deja vencer su oferta vuelve al final de la cola y se le puede ofrecer otra vez (aclarado 14).
+//! Usa [`crate::cupos_libres`].
 
 use crate::error::ErrorEventos;
 use kernel::ContactoId;
@@ -80,9 +81,10 @@ impl EsperaDeCupo {
         }
     }
 
-    /// Le ofrece el cupo desde `ahora` por 12 horas; si ya tuvo oferta (vigente o vencida) no se repite.
+    /// Le ofrece el cupo desde `ahora` por 12 horas. Si su oferta anterior ya venció, la reemplaza (vuelve al final de la
+    /// cola); si aún vale no se repite.
     pub fn ofrecer(&mut self, ahora: OffsetDateTime) -> Result<(), ErrorEventos> {
-        if self.oferta.is_some() {
+        if self.tiene_oferta_vigente(ahora) {
             return Err(ErrorEventos::YaOfrecida);
         }
         self.oferta = Some(Oferta::nueva(ahora)?);
@@ -113,17 +115,39 @@ impl EsperaDeCupo {
     }
 }
 
-/// A quién toca ofrecerle el cupo: el más antiguo (`desde`) que aún no tuvo oferta. En un empate, el primero de la lista.
-pub fn siguiente_a_ofrecer(espera: &[EsperaDeCupo]) -> Option<usize> {
+/// Su turno en la cola: primero quienes nunca tuvieron oferta, por orden de llegada (`desde`); después quienes la dejaron
+/// vencer, por el instante en que venció. `None` si hoy tiene una oferta vigente (no recibe otra).
+fn turno(e: &EsperaDeCupo, ahora: OffsetDateTime) -> Option<(bool, OffsetDateTime)> {
+    match e.oferta {
+        None => Some((false, e.desde)),
+        Some(o) if !o.vigente(ahora) => Some((true, o.hasta)),
+        Some(_) => None,
+    }
+}
+
+/// A quién toca ofrecerle el cupo: el de menor [`turno`]. En un empate, el primero de la lista.
+pub fn siguiente_a_ofrecer(espera: &[EsperaDeCupo], ahora: OffsetDateTime) -> Option<usize> {
     espera
         .iter()
         .enumerate()
-        .filter(|(_, e)| e.oferta.is_none())
-        .min_by_key(|(_, e)| e.desde)
-        .map(|(i, _)| i)
+        .filter_map(|(i, e)| turno(e, ahora).map(|t| (t, i)))
+        .min()
+        .map(|(_, i)| i)
 }
 
-/// Ofrece el cupo al siguiente de la lista, solo si queda al menos un cupo libre (`libres`); con la fecha llena no hace
+/// La cola completa en orden de turno: los índices de quienes esperan (sin oferta vigente), el primero al frente. Quienes tienen
+/// una oferta vigente no están en la cola. La usa la consulta de la lista de espera para mostrar la posición de cada uno.
+pub fn orden_de_cola(espera: &[EsperaDeCupo], ahora: OffsetDateTime) -> Vec<usize> {
+    let mut cola: Vec<_> = espera
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| turno(e, ahora).map(|t| (t, i)))
+        .collect();
+    cola.sort();
+    cola.into_iter().map(|(_, i)| i).collect()
+}
+
+/// Ofrece el cupo al siguiente de la cola, solo si queda al menos un cupo libre (`libres`); con la fecha llena no hace
 /// nada. Devuelve a quién se lo ofreció. Combina [`siguiente_a_ofrecer`] y [`EsperaDeCupo::ofrecer`].
 pub fn ofrecer_cupo(
     espera: &mut [EsperaDeCupo],
@@ -131,7 +155,7 @@ pub fn ofrecer_cupo(
     ahora: OffsetDateTime,
 ) -> Result<Option<ContactoId>, ErrorEventos> {
     let Some(elegido) = (libres > 0)
-        .then(|| siguiente_a_ofrecer(espera))
+        .then(|| siguiente_a_ofrecer(espera, ahora))
         .flatten()
         .and_then(|i| espera.get_mut(i))
     else {
@@ -141,7 +165,7 @@ pub fn ofrecer_cupo(
     Ok(Some(elegido.contacto))
 }
 
-/// Quiénes tienen una oferta vencida en `ahora`: el trabajo supervisado los libera y ofrece al siguiente.
+/// Quiénes tienen una oferta vencida en `ahora`: ya no reservan cupo y están de vuelta en la cola, al final.
 pub fn ofertas_vencidas(espera: &[EsperaDeCupo], ahora: OffsetDateTime) -> Vec<ContactoId> {
     espera
         .iter()
