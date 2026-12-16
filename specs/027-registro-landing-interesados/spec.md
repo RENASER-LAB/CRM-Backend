@@ -101,6 +101,8 @@ una carrera). La oportunidad puede ser una reusada aunque `nuevo` sea `true`.
     campaña vence, los eventos de un mismo número van en un solo mensaje, un número con mensaje en las últimas 24 horas no recibe otro y el
     plazo cuenta desde la última actividad.
 12. **[027-A12]** Dado el puerto `EncolarInteres` con su doble, entonces un evento ya ofrecido nunca se vuelve a ofrecer.
+13. **[027-A13]** Dada una aceptación (o una baja) en curso sobre un contacto, cuando llega otra escritura de su historial de consentimientos, entonces
+    espera el candado de la fila del contacto: la baja manual y la aceptación de una landing toman el mismo, y el historial queda en el orden en que se decidió.
 
 ## Preguntas abiertas para el dueño (no se inventó ninguna regla)
 1. **Interesados necesita tablas que `docs/bd/modelo.txt` no tiene.** Una fila por contacto y evento (`etapa` datos o dia, `dia`, `clave` de la

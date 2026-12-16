@@ -385,10 +385,28 @@ impl GuardarIdentidad for EscrituraContactosPg {
     }
 }
 
+/// Bloquea la fila del contacto (`FOR UPDATE`) dentro de la transacción ya abierta y devuelve su nombre actual: `None` si el
+/// contacto no es de la empresa. Es el candado común de todo lo que agrega al historial de consentimientos (alta o baja manual y
+/// aceptación de una landing): dos a la vez se ordenan, y la hora que cada una pone (`registrado_en`) se toma ya con el candado,
+/// así que el historial queda en el orden en que se decidió. Lo usan [`GuardarConsentimiento::registrar`] y
+/// [`GuardarAceptacionDeLanding::aceptar_desde_landing`].
+async fn bloquear_contacto(
+    tx: &mut PgConnection,
+    empresa: EmpresaId,
+    contacto: ContactoId,
+) -> Result<Option<Option<String>>, ErrorAlmacen> {
+    sqlx::query_scalar("SELECT nombre FROM contactos.contactos WHERE empresa_id = $1 AND id = $2 FOR UPDATE")
+        .bind(empresa.valor())
+        .bind(contacto.valor())
+        .fetch_optional(tx)
+        .await
+        .map_err(error_almacen)
+}
+
 impl GuardarConsentimiento for EscrituraContactosPg {
-    /// En una transacción fijada a la empresa: un `INSERT` en el historial con la hora del servidor (`registrado_en`) y su
-    /// fila de auditoría. Nunca toca las filas anteriores. Si el contacto no es de la empresa, la clave foránea
-    /// `consentimientos_contacto` lo rechaza.
+    /// En una transacción fijada a la empresa: primero el candado del contacto ([`bloquear_contacto`], el mismo de la aceptación
+    /// de una landing; sin contacto, [`ErrorGuardar::NoExiste`]) y luego un `INSERT` en el historial con la hora del servidor
+    /// (`registrado_en`) y su fila de auditoría. Nunca toca las filas anteriores.
     async fn registrar(
         &self,
         autor: &Autor,
@@ -397,6 +415,9 @@ impl GuardarConsentimiento for EscrituraContactosPg {
         nuevo: &NuevoConsentimiento,
     ) -> Result<Consentimiento, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
+        if bloquear_contacto(&mut tx, empresa, contacto).await?.is_none() {
+            return Err(ErrorGuardar::NoExiste);
+        }
         let registrado_en: OffsetDateTime = sqlx::query_scalar(
             "INSERT INTO contactos.consentimientos (empresa_id, contacto_id, finalidad, canal, otorgado, fuente)
              VALUES ($1, $2, $3, $4, $5, $6)
@@ -435,7 +456,7 @@ struct UltimoConsentimiento {
 }
 
 impl GuardarAceptacionDeLanding for EscrituraContactosPg {
-    /// En una transacción fijada a la empresa: bloquea la fila del contacto (así una baja y una aceptación a la vez se ordenan), lee
+    /// En una transacción fijada a la empresa: bloquea la fila del contacto con [`bloquear_contacto`] (así una baja y una aceptación a la vez se ordenan), lee
     /// el último consentimiento de `promociones` por `whatsapp` (una baja es [`ErrorAceptar::Retirado`] y no queda nada), agrega la
     /// fila con versión, texto e IP, suma el correo si es libre (`ON CONFLICT DO NOTHING`: si es de otro contacto se ignora) y
     /// rellena el nombre solo si estaba vacío, subiendo la versión una vez si algo cambió; al final anota `aceptar_desde_landing`.
@@ -447,15 +468,7 @@ impl GuardarAceptacionDeLanding for EscrituraContactosPg {
         a: &AceptacionValida,
     ) -> Result<(), ErrorAceptar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let Some(nombre_actual): Option<Option<String>> = sqlx::query_scalar(
-            "SELECT nombre FROM contactos.contactos WHERE empresa_id = $1 AND id = $2 FOR UPDATE",
-        )
-        .bind(empresa.valor())
-        .bind(contacto.valor())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(error_almacen)?
-        else {
+        let Some(nombre_actual) = bloquear_contacto(&mut tx, empresa, contacto).await? else {
             return Err(ErrorAceptar::NoExiste);
         };
         // El último consentimiento de ese par, con su prueba: una baja corta el paso; el mismo texto, versión e IP ya registrados

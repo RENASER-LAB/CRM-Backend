@@ -88,7 +88,8 @@ pub trait GuardarIdentidad: Send + Sync {
 
 /// Escribir consentimientos.
 pub trait GuardarConsentimiento: Send + Sync {
-    /// Agrega una fila al historial del contacto con la hora del servidor; nunca cambia las anteriores.
+    /// Agrega una fila al historial del contacto con la hora del servidor; nunca cambia las anteriores. Antes bloquea la fila del
+    /// contacto, igual que la aceptación de una landing, para que dos altas o bajas a la vez queden en orden.
     /// [`ErrorGuardar::NoExiste`] si el contacto no es de la empresa. Anota `registrar_consentimiento`.
     fn registrar(
         &self,

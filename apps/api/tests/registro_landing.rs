@@ -816,3 +816,99 @@ async fn crm_app_no_puede_corregir_ni_borrar_leads_respuestas_ni_consentimientos
         assert_eq!(codigo(r).as_deref(), Some("42501"), "{sql}");
     }
 }
+
+/// Abre una transacción de la empresa y bloquea la fila del contacto, como lo hace un cambio en curso (un `UPDATE` de su nombre).
+/// Mientras no se confirme, cualquier otra escritura del historial de ese contacto tiene que esperar el candado. Es `FOR NO KEY
+/// UPDATE` a propósito: el `INSERT` de un consentimiento solo toma `FOR KEY SHARE` por su clave foránea, que no choca con este;
+/// así la espera solo se explica si el código toma su propio `FOR UPDATE` (con `FOR UPDATE` aquí, la clave foránea esperaría sola
+/// y la prueba pasaría aunque faltara el candado).
+async fn tener_el_candado(
+    pool: &PgPool,
+    empresa: &str,
+    contacto: Uuid,
+) -> sqlx::Transaction<'static, sqlx::Postgres> {
+    let mut tx = transaccion_de(pool, empresa_de(empresa)).await.unwrap();
+    sqlx::query("SELECT 1 FROM contactos.contactos WHERE empresa_id = $1 AND id = $2 FOR NO KEY UPDATE")
+        .bind(uuid(empresa))
+        .bind(contacto)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx
+}
+
+/// ¿Sigue sin terminar la tarea después de darle medio segundo? Es como se ve que está esperando un candado.
+async fn sigue_esperando<T>(tarea: &mut tokio::task::JoinHandle<T>) -> bool {
+    tokio::time::timeout(std::time::Duration::from_millis(500), tarea)
+        .await
+        .is_err()
+}
+
+#[tokio::test]
+async fn una_baja_manual_espera_el_candado_del_contacto_y_queda_despues_de_la_aceptacion() {
+    // Aceptación: 027-A13
+    // Seguridad: la baja manual toma el mismo candado que la aceptación de la landing; sin él, la baja se colaría en medio de una
+    // aceptación en curso y el historial quedaría en un orden que nadie decidió.
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app).await;
+    let primero = servicio(&pool)
+        .registrar(empresa_de(&e), registro("reg-1", &tel(40)))
+        .await
+        .unwrap();
+    let contacto = primero.contacto.valor();
+    let candado = tener_el_candado(&pool, &e, contacto).await;
+    let ruta = format!("/v1/empresas/{e}/contactos/{contacto}/consentimiento");
+    let mut baja = tokio::spawn({
+        let app = app.clone();
+        async move {
+            pedir(
+                &app,
+                Method::POST,
+                &ruta,
+                Some(serde_json::json!({
+                    "finalidad": "promociones", "canal": "whatsapp", "otorgado": false, "fuente": "manual"
+                })),
+            )
+            .await
+        }
+    });
+    assert!(
+        sigue_esperando(&mut baja).await,
+        "la baja manual no esperó el candado del contacto"
+    );
+    assert_eq!(
+        contar(&pool, &e, "contactos.consentimientos").await,
+        1,
+        "sin candado, ya se habría colado"
+    );
+    candado.commit().await.unwrap();
+    let (estado, _, _) = baja.await.unwrap();
+    assert_eq!(estado, StatusCode::CREATED);
+    assert_eq!(contar(&pool, &e, "contactos.consentimientos").await, 2);
+}
+
+#[tokio::test]
+async fn una_aceptacion_de_landing_espera_el_candado_del_contacto() {
+    // Aceptación: 027-A13
+    // Seguridad: la aceptación de la landing y la baja manual se ordenan por el mismo candado.
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app).await;
+    let s = servicio(&pool);
+    let primero = s
+        .registrar(empresa_de(&e), registro("reg-1", &tel(41)))
+        .await
+        .unwrap();
+    let candado = tener_el_candado(&pool, &e, primero.contacto.valor()).await;
+    let mut otra = tokio::spawn({
+        let (s, e) = (Arc::clone(&s), e.clone());
+        async move { s.registrar(empresa_de(&e), registro("reg-2", &tel(41))).await }
+    });
+    assert!(
+        sigue_esperando(&mut otra).await,
+        "la aceptación no esperó el candado del contacto"
+    );
+    assert_eq!(contar(&pool, &e, "seguimiento.leads").await, 1);
+    candado.commit().await.unwrap();
+    assert!(otra.await.unwrap().unwrap().nuevo);
+    assert_eq!(contar(&pool, &e, "seguimiento.leads").await, 2);
+}
