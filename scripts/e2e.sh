@@ -374,7 +374,7 @@ pedir_como "$BOT" POST "$BOTR/cola-salida/arrendar?limite=10"; esperar "arrendad
 pedir_como "$BOT" POST "$BOTR/cola-salida/$MSG/confirmacion" '{"estado":"enviado","id_externo":"wamid.e2e.o1"}'; esperar "el bot confirma que lo envió" 200 .estado enviado
 pedir_como "$BOT" POST "$BOTR/cola-salida/$MSG/confirmacion" '{"estado":"leido"}'; esperar "y luego que lo leyeron" 200 .estado leido
 pedir_como "$BOT" POST "$BOTR/cola-salida/$MSG/confirmacion" '{"estado":"entregado"}'; esperar "una confirmación atrasada no retrocede el estado" 200 .estado leido
-pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":3,"permisos":["personas:ver","roles:ver","marcas:ver","contactos:ver","chats:ver","chats:atender"]}'; esperar "el Administrador le da chats:atender a Gerencia" 200 .version 4
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":3,"permisos":["personas:ver","roles:ver","marcas:ver","contactos:ver","chats:ver","chats:atender","seguimiento:ver","seguimiento:manejar","seguimiento:ver_todo"]}'; esperar "el Administrador le da chats:atender a Gerencia" 200 .version 4
 JUAN_ID=$(curl -s -H "authorization: Bearer $ROSA" "$API/v1/empresas/$LOG/usuarios?limite=100" | jq -r '.datos[] | select(.correo=="juan@renaser.pe") | .usuario_id')
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/conversaciones/$CHAT/pasar" "{\"a\":\"$JUAN_ID\",\"nota\":\"\"}"; esperar "pasar exige una nota (422)" 422 .error.campo nota
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/conversaciones/$CHAT/pasar" "{\"a\":\"$ROSA_ID\",\"nota\":\"x\"}"; esperar "no se pasa a sí misma (422)" 422 .error.campo a
