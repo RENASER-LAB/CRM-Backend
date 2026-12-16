@@ -22,7 +22,8 @@ avisando a la sesión «crm backend» cada archivo de `usuarios` que toque.
 - **API pública** en `usuarios-api`, dentro de `ConsultaPersonas` (junto a `con_permiso` y `miembros_con_rol`, con sus
   dobles): `marcas_visibles(empresa, usuario) -> MarcasVisibles { Todas | Solo(Vec<MarcaId>) }`.
   La usan publicaciones (mío), chats y seguimiento (de la sesión «crm backend»), y después eventos y ventas.
-- **Rutas** (con `personas:manejar` de la fase 2, que hoy tiene solo el Administrador; ajeno = 404):
+- **Rutas** (con `marcas:manejar` de la fase 2, cuyo texto dice «…y asignarlas a las personas»; hoy solo el Administrador lo
+  tiene; ajeno = 404):
   - `GET /v1/empresas/{empresa_id}/usuarios/{usuario_id}/marcas`;
   - `PUT /v1/empresas/{empresa_id}/usuarios/{usuario_id}/marcas` con `{ "marcas": [uuid…] }`. Reemplaza el conjunto
     (idempotente) y rechaza con 422 una marca de otra empresa o archivada.
