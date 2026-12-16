@@ -10,6 +10,7 @@ mod fecha;
 #[cfg(test)]
 mod hora_de_prueba;
 mod inscripcion;
+mod recordatorios;
 
 pub use codigo::{CodigoEntrada, PrefijoCodigo};
 pub use cupos::{Cupos, alcanza_para, cupos_libres};
@@ -21,6 +22,10 @@ pub use fecha::{FechaEvento, Modalidad, NuevaFecha};
 pub use inscripcion::{
     Acompanantes, Deuda, EstadoInscripcion, Inscripcion, InscripcionGuardada, NuevaInscripcion,
     ResultadoCheckin,
+};
+pub use recordatorios::{
+    EstadoRecordatorio, HORAS_ANTES_CON_QR, HORAS_ANTES_RECORDATORIO, MomentoRecordatorio, Recordatorio,
+    recordatorios_iniciales,
 };
 
 #[cfg(test)]

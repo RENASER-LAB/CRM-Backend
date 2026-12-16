@@ -100,6 +100,7 @@ enlaces_pago, pagos y reembolsos.
 3. **[020-E3]** Cupos libres = cupos − Σ(1 + acompañantes) de las no canceladas − ofertas vigentes; sin cupos definidos no hay límite; nunca es negativo.
 4. **[020-E4]** Lista de espera: se ofrece al más antiguo sin oferta y solo con cupo libre; la oferta dura 12 horas y, vencida, pasa al siguiente (bordes: justo a las 12 horas).
 5. **[020-E5]** Inscripción registrada → confirmada → cancelada; la gratuita nace confirmada; cualquier otra transición falla.
+6. **[020-E6]** Un evento nuevo nace con 3 recordatorios (confirmación, 24 h antes con el QR y 2 h antes), con su hora según la fecha.
 7. **[020-E7]** Una fecha que termina antes de empezar o unos acompañantes negativos no se construyen.
 
 ### HTTP y E2E
