@@ -588,6 +588,32 @@ async fn la_primera_interaccion_de_una_persona_marca_la_atencion_y_las_siguiente
 }
 
 #[tokio::test]
+async fn una_nota_no_marca_la_atencion_y_la_llamada_que_sigue_si() {
+    // Aceptación: 018-A15
+    let m = mundo();
+    let yo = asesor(1);
+    let o = oportunidad_de(&m, &yo, TELEFONO).await;
+    let primera =
+        m.c.registrar_interaccion(&yo, A, nota(o, "Pidió fechas"))
+            .await
+            .unwrap();
+    assert!(!primera.marco_atencion);
+    assert_eq!(m.almacen.oportunidades(A)[0].atendido_en, None);
+    let llamada = RegistrarInteraccion {
+        oportunidad_id: o,
+        tipo: "llamada".into(),
+        texto: "Contestó".into(),
+    };
+    assert!(
+        m.c.registrar_interaccion(&yo, A, llamada)
+            .await
+            .unwrap()
+            .marco_atencion
+    );
+    assert_eq!(m.almacen.oportunidades(A)[0].atendido_en, Some(ahora()));
+}
+
+#[tokio::test]
 async fn una_interaccion_con_tipo_o_texto_malo_no_llega_al_almacen() {
     // Aceptación: 018-A16
     let m = mundo();
@@ -638,10 +664,12 @@ async fn la_interaccion_del_bot_queda_en_la_linea_de_tiempo_pero_no_marca_la_ate
         Some(&("registrar", ActorTipo::Sistema, None))
     );
     // Después una persona sí la marca.
-    let p =
-        m.c.registrar_interaccion(&asesor(1), A, nota(o, "Le escribí"))
-            .await
-            .unwrap();
+    let escrita = RegistrarInteraccion {
+        oportunidad_id: o,
+        tipo: "whatsapp".into(),
+        texto: "Le escribí".into(),
+    };
+    let p = m.c.registrar_interaccion(&asesor(1), A, escrita).await.unwrap();
     assert!(p.marco_atencion);
 }
 

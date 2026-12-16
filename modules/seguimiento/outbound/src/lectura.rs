@@ -18,7 +18,7 @@ use seguimiento_application::ports::outbound::{
 use seguimiento_application::{
     Alcance, ColumnaVista, ContactoVista, PestanasVista, RendimientoVista, ResumenVista, TareaDeHoyVista,
 };
-use seguimiento_domain::{Etapa, Origen, VentanaDelDia};
+use seguimiento_domain::{Etapa, Origen, TipoInteraccion, VentanaDelDia};
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -213,10 +213,9 @@ impl FilaEntrada {
     /// Pasa la fila a la entrada de la ficha; el tipo o la etapa tienen que ser de la lista (la base lo exige).
     fn a_entrada(self) -> Result<EntradaLeida, ErrorAlmacen> {
         let tipo_o_etapa = if self.es_interaccion {
-            ["llamada", "nota", "correo"]
-                .into_iter()
-                .find(|t| *t == self.tipo_o_etapa)
-                .ok_or_else(|| corrupto("tipo de interacción"))?
+            TipoInteraccion::desde_texto(&self.tipo_o_etapa)
+                .map_err(|_| corrupto("tipo de interacción"))?
+                .como_texto()
         } else {
             etapa_de(&self.tipo_o_etapa)?.como_texto()
         };

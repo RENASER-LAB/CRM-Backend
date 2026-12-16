@@ -168,6 +168,7 @@ pub enum TipoInteraccion {
     Llamada,
     Nota,
     Correo,
+    Whatsapp,
 }
 
 impl TipoInteraccion {
@@ -177,17 +178,24 @@ impl TipoInteraccion {
             Self::Llamada => "llamada",
             Self::Nota => "nota",
             Self::Correo => "correo",
+            Self::Whatsapp => "whatsapp",
         }
+    }
+
+    /// ¿Cuenta como haber atendido a la persona? Una llamada, un correo o un WhatsApp sí; una nota no, porque es algo que el
+    /// equipo se anota a sí mismo (decisión del dueño, 2026-12-16). La usa [`crate::NuevaInteraccion::marca_atencion`].
+    pub const fn cuenta_como_atencion(self) -> bool {
+        !matches!(self, Self::Nota)
     }
 
     /// Lee un tipo por su texto exacto; otra cosa es un dato inválido del campo `tipo`.
     pub fn desde_texto(texto: &str) -> Result<Self, ErrorDato> {
-        [Self::Llamada, Self::Nota, Self::Correo]
+        [Self::Llamada, Self::Nota, Self::Correo, Self::Whatsapp]
             .into_iter()
             .find(|t| t.como_texto() == texto)
             .ok_or_else(|| ErrorDato {
                 campo: "tipo",
-                motivo: "debe ser llamada, nota o correo".into(),
+                motivo: "debe ser llamada, nota, correo o whatsapp".into(),
             })
     }
 }
@@ -292,6 +300,28 @@ mod pruebas {
         assert_eq!(CanalTarea::Llamada.como_texto(), "llamada");
         assert_eq!(CanalTarea::desde_texto("correo"), Some(CanalTarea::Correo));
         assert_eq!(CanalTarea::desde_texto("sms"), None);
+    }
+
+    #[test]
+    fn solo_una_llamada_un_correo_o_un_whatsapp_cuentan_como_atencion() {
+        // Aceptación: 018-A15
+        let cuentan: Vec<_> = [
+            TipoInteraccion::Llamada,
+            TipoInteraccion::Nota,
+            TipoInteraccion::Correo,
+            TipoInteraccion::Whatsapp,
+        ]
+        .into_iter()
+        .filter(|t| t.cuenta_como_atencion())
+        .collect();
+        assert_eq!(
+            cuentan,
+            vec![
+                TipoInteraccion::Llamada,
+                TipoInteraccion::Correo,
+                TipoInteraccion::Whatsapp
+            ]
+        );
     }
 
     #[test]

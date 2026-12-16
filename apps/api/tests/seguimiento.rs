@@ -1074,7 +1074,7 @@ async fn dos_primeras_interacciones_a_la_vez_marcan_la_atencion_una_sola_vez() {
     let e = equipo(&app).await;
     let id = id_de(&abrir(&app, &e.ana, &e, &telefono(1)).await);
     let ruta = format!("{}/interacciones", base(&e.empresa));
-    let cuerpo = |t: &str| json!({"oportunidad_id": id, "tipo": "nota", "texto": t});
+    let cuerpo = |t: &str| json!({"oportunidad_id": id, "tipo": "llamada", "texto": t});
     let (a, b, c) = tokio::join!(
         mandar(&app, &e.ana, Method::POST, &ruta, cuerpo("uno")),
         mandar(&app, &e.gerencia, Method::POST, &ruta, cuerpo("dos")),
@@ -2050,7 +2050,7 @@ async fn la_api_del_bot_anota_en_la_linea_de_tiempo_sin_marcar_la_atencion() {
         &e.ana,
         Method::POST,
         &format!("{}/interacciones", base(&e.empresa)),
-        json!({"oportunidad_id": id, "tipo": "nota", "texto": "Le escribí"}),
+        json!({"oportunidad_id": id, "tipo": "whatsapp", "texto": "Le escribí"}),
     )
     .await;
     assert_eq!(
@@ -2084,4 +2084,47 @@ async fn la_api_del_bot_anota_en_la_linea_de_tiempo_sin_marcar_la_atencion() {
             .await,
         Err(ErrorInteraccionDelBot::EmpresaSuspendida)
     );
+}
+
+#[tokio::test]
+async fn una_nota_no_marca_la_atencion_pero_un_whatsapp_o_un_correo_si() {
+    // Aceptación: 018-A15
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let ruta = format!("{}/interacciones", base(&e.empresa));
+    let ficha = |id: &str| format!("{}/oportunidades/{id}", base(&e.empresa));
+    for (n, (tipo, marca)) in [
+        ("nota", false),
+        ("whatsapp", true),
+        ("correo", true),
+        ("llamada", true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = id_de(&abrir(&app, &e.ana, &e, &telefono(n as u32)).await);
+        let (s, i) = mandar(
+            &app,
+            &e.ana,
+            Method::POST,
+            &ruta,
+            json!({"oportunidad_id": id, "tipo": tipo, "texto": "Hola"}),
+        )
+        .await;
+        assert_eq!(
+            (s, i["marco_atencion"].clone()),
+            (StatusCode::CREATED, json!(marca)),
+            "{tipo}: {i}"
+        );
+        let (_, f) = leer(&app, &e.ana, &ficha(&id)).await;
+        assert_eq!(f["atendido_en"].is_string(), marca, "{tipo}");
+        assert_eq!(f["estado"] == json!("sin-atender"), !marca, "{tipo}");
+    }
+    // La nota sola no deja la oportunidad atendida: no se anota «atender».
+    let atender = auditoria(&pool, &e.empresa)
+        .await
+        .into_iter()
+        .filter(|f| f.0 == "atender")
+        .count();
+    assert_eq!(atender, 3);
 }

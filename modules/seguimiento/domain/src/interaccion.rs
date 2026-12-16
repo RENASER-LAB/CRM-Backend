@@ -62,9 +62,11 @@ impl NuevaInteraccion {
         })
     }
 
-    /// ¿Debe marcar `atendido_en` (si todavía no lo tiene)? Lo decide su autor ([`AutorInteraccion::marca_atencion`]).
+    /// ¿Debe marcar `atendido_en` (si todavía no lo tiene)? Solo si su autor es una persona del equipo
+    /// ([`AutorInteraccion::marca_atencion`]) y el tipo cuenta como atención ([`TipoInteraccion::cuenta_como_atencion`]): una
+    /// nota no.
     pub const fn marca_atencion(&self) -> bool {
-        self.autor.marca_atencion()
+        self.autor.marca_atencion() && self.tipo.cuenta_como_atencion()
     }
 }
 
@@ -91,6 +93,21 @@ mod pruebas {
         assert!(!de_bot.marca_atencion());
         let de_persona = NuevaInteraccion::nueva(OPORTUNIDAD, persona, "llamada", "Contestó").unwrap();
         assert!(de_persona.marca_atencion());
+    }
+
+    #[test]
+    fn una_nota_de_una_persona_no_marca_la_atencion_pero_un_whatsapp_si() {
+        // Aceptación: 018-A15
+        let persona = AutorInteraccion::Equipo(Some(UsuarioId::desde(Uuid::from_u128(7))));
+        let nota = NuevaInteraccion::nueva(OPORTUNIDAD, persona, "nota", "Pidió fechas").unwrap();
+        assert!(!nota.marca_atencion());
+        for tipo in ["llamada", "correo", "whatsapp"] {
+            let n = NuevaInteraccion::nueva(OPORTUNIDAD, persona, tipo, "Le escribí").unwrap();
+            assert!(n.marca_atencion(), "{tipo}");
+        }
+        let del_bot =
+            NuevaInteraccion::nueva(OPORTUNIDAD, AutorInteraccion::Bot, "whatsapp", "Hola").unwrap();
+        assert!(!del_bot.marca_atencion(), "el bot nunca cuenta");
     }
 
     #[test]
