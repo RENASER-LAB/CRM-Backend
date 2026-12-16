@@ -42,6 +42,7 @@ fn c(nombre: &str, deps: &[&str]) -> Crate {
     }
 }
 
+// Aceptación: 001-R18
 #[test]
 fn el_workspace_cumple_la_arquitectura() {
     let grafo = grafo_real();
@@ -110,6 +111,7 @@ fn un_ciclo_entre_modulos_se_detecta() {
     assert_eq!(e, vec!["ciclo entre módulos: pagos -> ventas -> pagos"]);
 }
 
+// Aceptación: 010-R8
 #[test]
 fn lettre_solo_lo_usa_el_adaptador_de_correo() {
     let bien = revisar(&[c("notificaciones-outbound", &["lettre"])]);

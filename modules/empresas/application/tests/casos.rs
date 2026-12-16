@@ -59,6 +59,7 @@ fn servicio() -> Sistema {
     Sistema::sobre(EnMemoria::default())
 }
 
+// Aceptación: 001-R1
 #[tokio::test]
 async fn crea_una_empresa_activa_en_version_1_con_zona_de_lima() {
     let e = servicio()
@@ -78,6 +79,7 @@ async fn rechaza_datos_invalidos_con_el_campo() {
     assert!(matches!(r, Err(ErrorEmpresas::DatoInvalido(d)) if d.campo == "slug"));
 }
 
+// Aceptación: 001-R6
 #[tokio::test]
 async fn slug_y_ruc_no_se_repiten() {
     let s = servicio();
@@ -94,6 +96,7 @@ async fn slug_y_ruc_no_se_repiten() {
     );
 }
 
+// Aceptación: 001-R14
 #[tokio::test]
 async fn editar_con_version_vieja_es_conflicto() {
     let s = servicio();
@@ -166,6 +169,7 @@ async fn lo_que_no_existe_es_no_existe() {
     );
 }
 
+// Aceptación: 001-R3
 #[tokio::test]
 async fn lista_por_paginas_y_filtra_por_estado() {
     let s = servicio();
@@ -250,6 +254,8 @@ async fn si_el_almacen_no_responde_se_dice_no_disponible() {
     );
 }
 
+// Aceptación: 003-H2-E1, 003-H2-E2
+// Seguridad: solo admin-plataforma crea y lista empresas.
 #[tokio::test]
 async fn solo_admin_plataforma_crea_y_lista_empresas() {
     let s = servicio();
@@ -266,6 +272,8 @@ async fn solo_admin_plataforma_crea_y_lista_empresas() {
     assert_eq!(s.q.listar(&alguien, filtro).await, Err(ErrorEmpresas::SinPermiso));
 }
 
+// Aceptación: 003-H2-E3
+// Seguridad: un miembro no edita su empresa y la ajena no existe.
 #[tokio::test]
 async fn un_miembro_ve_su_empresa_y_no_la_puede_editar_y_la_ajena_no_existe() {
     let s = servicio();
@@ -291,6 +299,7 @@ async fn un_miembro_ve_su_empresa_y_no_la_puede_editar_y_la_ajena_no_existe() {
     assert_eq!(s.c.suspender(&de_a, a.id).await, Err(ErrorEmpresas::SinPermiso));
 }
 
+// Seguridad: a la gente de una empresa suspendida se le oculta todo.
 #[tokio::test]
 async fn una_empresa_suspendida_se_le_oculta_a_su_gente() {
     let s = servicio();

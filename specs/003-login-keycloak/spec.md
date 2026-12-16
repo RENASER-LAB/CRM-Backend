@@ -34,12 +34,12 @@ sesión cerrada en Keycloak: las tres se rechazan; con una sesión válida, se a
 
 **Escenarios de aceptación**:
 
-1. **Dado** un pedido sin sesión, **cuando** pide la lista de empresas, **entonces** se rechaza como «no autenticado».
-2. **Dado** una sesión que Keycloak no reconoce o ya venció, **cuando** pide cualquier ruta, **entonces** se rechaza
+1. **[003-H1-E1]** **Dado** un pedido sin sesión, **cuando** pide la lista de empresas, **entonces** se rechaza como «no autenticado».
+2. **[003-H1-E2]** **Dado** una sesión que Keycloak no reconoce o ya venció, **cuando** pide cualquier ruta, **entonces** se rechaza
    como «no autenticado».
-3. **Dado** una sesión que se cerró en Keycloak, **cuando** pasan unos segundos y pide de nuevo, **entonces** se
+3. **[003-H1-E3]** **Dado** una sesión que se cerró en Keycloak, **cuando** pasan unos segundos y pide de nuevo, **entonces** se
    rechaza.
-4. **Dado** cualquier pedido, **cuando** pide «salud» o «listo», **entonces** se atiende sin sesión.
+4. **[003-H1-E4]** **Dado** cualquier pedido, **cuando** pide «salud» o «listo», **entonces** se atiende sin sesión.
 
 ---
 
@@ -55,10 +55,10 @@ persona sin ese rol, las dos cosas se rechazan.
 
 **Escenarios de aceptación**:
 
-1. **Dado** admin-plataforma, **cuando** crea una empresa, **entonces** se crea.
-2. **Dado** una persona sin ese rol, **cuando** crea una empresa o pide la lista de todas, **entonces** se rechaza como
+1. **[003-H2-E1]** **Dado** admin-plataforma, **cuando** crea una empresa, **entonces** se crea.
+2. **[003-H2-E2]** **Dado** una persona sin ese rol, **cuando** crea una empresa o pide la lista de todas, **entonces** se rechaza como
    «sin permiso».
-3. **Dado** una persona de la empresa A, **cuando** pide ver la empresa B, **entonces** recibe «no existe», como si B
+3. **[003-H2-E3]** **Dado** una persona de la empresa A, **cuando** pide ver la empresa B, **entonces** recibe «no existe», como si B
    no existiera.
 
 ---
@@ -76,13 +76,13 @@ Marketing de A, agregar se rechaza pero ver la lista sí funciona; con una de la
 
 **Escenarios de aceptación**:
 
-1. **Dado** un Administrador activo de A, **cuando** agrega, cambia de rol o suspende a una persona de A, **entonces** se
+1. **[003-H3-E1]** **Dado** un Administrador activo de A, **cuando** agrega, cambia de rol o suspende a una persona de A, **entonces** se
    hace.
-2. **Dado** alguien de A con otro rol, **cuando** intenta lo mismo, **entonces** se rechaza como «sin permiso»; **y
+2. **[003-H3-E2]** **Dado** alguien de A con otro rol, **cuando** intenta lo mismo, **entonces** se rechaza como «sin permiso»; **y
    cuando** pide la lista de personas de A, **entonces** la ve.
-3. **Dado** alguien que no pertenece a A, **cuando** pide cualquier cosa de las personas de A, **entonces** recibe «no
+3. **[003-H3-E3]** **Dado** alguien que no pertenece a A, **cuando** pide cualquier cosa de las personas de A, **entonces** recibe «no
    existe».
-4. **Dado** una persona con la membresía suspendida en A, **cuando** pide algo de A, **entonces** se trata como si no
+4. **[003-H3-E4]** **Dado** una persona con la membresía suspendida en A, **cuando** pide algo de A, **entonces** se trata como si no
    perteneciera a A.
 
 ---
@@ -99,9 +99,9 @@ su empresa; otra persona con otro correo no la ve.
 
 **Escenarios de aceptación**:
 
-1. **Dado** una persona agregada con su correo, **cuando** entra por primera vez con una cuenta de Keycloak de ese
+1. **[003-H4-E1]** **Dado** una persona agregada con su correo, **cuando** entra por primera vez con una cuenta de Keycloak de ese
    correo, **entonces** queda enlazada y las siguientes veces se la reconoce por su cuenta, aunque cambie de correo.
-2. **Dado** una cuenta de Keycloak cuyo correo no está verificado, **cuando** entra por primera vez, **entonces** no se
+2. **[003-H4-E2]** **Dado** una cuenta de Keycloak cuyo correo no está verificado, **cuando** entra por primera vez, **entonces** no se
    enlaza y se rechaza: así nadie entra con el correo de otra persona.
 
 ---
