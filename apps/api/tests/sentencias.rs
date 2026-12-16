@@ -33,7 +33,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 
 /// El tope de viajes de cada ruta, medido con una persona ya enlazada (salvo donde el nombre diga otra cosa). Bajarlo
 /// es bienvenido; subirlo exige explicar en el commit qué consulta nueva hace falta.
-const TOPES: [(&str, usize); 27] = [
+const TOPES: [(&str, usize); 30] = [
     ("POST /v1/empresas", 7),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -77,6 +77,9 @@ const TOPES: [(&str, usize); 27] = [
     // Cómo va un pedido, medido: 7 como listar (reconocer a la persona, leer la empresa y leer el trabajo de la cola de IA, cada
     // lectura en su transacción de empresa).
     ("GET /v1/empresas/{id}/publicaciones/pedidos/{trabajo}", 7),
+    ("GET /v1/permisos", 2),
+    ("GET /v1/empresas/{id}/roles/{rol}/permisos", 7),
+    ("PUT /v1/empresas/{id}/roles/{rol}/permisos", 7),
 ];
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
@@ -423,6 +426,33 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     }
 
     publicaciones(&mut m, &t, &empresa, &marca).await;
+
+    // Los permisos: el catálogo, los de un rol y su cambio (un comando que escribe en una sola sentencia).
+    m.medir("GET /v1/permisos", ok, &t, Method::GET, "/v1/permisos", None)
+        .await;
+    let de_rol = format!(
+        "{empresa}/roles/{}/permisos",
+        id_de_rol(&roles, "Coordinación de marketing")
+    );
+    m.medir(
+        "GET /v1/empresas/{id}/roles/{rol}/permisos",
+        ok,
+        &t,
+        Method::GET,
+        &de_rol,
+        None,
+    )
+    .await;
+    let nuevos = json!({"version": 1, "permisos": ["personas:ver", "roles:ver"]});
+    m.medir(
+        "PUT /v1/empresas/{id}/roles/{rol}/permisos",
+        ok,
+        &t,
+        Method::PUT,
+        &de_rol,
+        Some(nuevos),
+    )
+    .await;
 
     // Admin-plataforma: la lista, la edición y los estados de la empresa.
     let admin = comun::ADMIN;

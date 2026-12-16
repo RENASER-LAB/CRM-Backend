@@ -301,6 +301,7 @@ mod pruebas {
         );
     }
 
+    // Aceptación: 010-R7, 010-R16
     #[test]
     fn el_tope_de_apagado_deja_terminar_el_envio_en_curso() {
         let tiempo = config_correo(&smtp_local()).unwrap().smtp.tiempo_por_envio();

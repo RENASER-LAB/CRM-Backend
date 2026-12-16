@@ -2,8 +2,10 @@
 //! No depende de ningún módulo ni de infraestructura (`arquitectura.md`, sección 3).
 
 mod actor;
+mod permiso;
 
 pub use actor::{Acceso, Actor, Membresia, ROL_ADMINISTRADOR};
+pub use permiso::Permiso;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use uuid::Uuid;

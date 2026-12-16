@@ -14,6 +14,7 @@ empresas-api.workspace = true
 sqlx.workspace = true
 uuid.workspace = true
 time.workspace = true
+tracing.workspace = true
 
 [lints]
 workspace = true
