@@ -311,7 +311,8 @@ impl LeerFicha for LecturaSeguimientoPg {
               CROSS JOIN hoy
               LEFT JOIN seguimiento.leads l ON l.empresa_id = o.empresa_id AND l.id = o.lead_id
               WHERE o.empresa_id = $1 AND o.id = $4
-                AND ($2::uuid IS NULL OR o.asesor_id = $2 OR ($6::boolean AND o.asesor_id IS NULL))"
+                AND ",
+            alcance_sql!("o.asesor_id", "$2", "$6")
         ))
         .bind(empresa.valor())
         .bind(persona(alcance))

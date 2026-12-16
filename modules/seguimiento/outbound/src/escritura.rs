@@ -115,7 +115,7 @@ impl EscrituraSeguimientoPg {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let otra: Option<(Uuid, bool)> = sqlx::query_as(concat!(
             "SELECT o2.id, ",
-            "($3::uuid IS NULL OR o2.asesor_id = $3 OR ($4::boolean AND o2.asesor_id IS NULL))",
+            alcance_sql!("o2.asesor_id", "$3", "$4"),
             " FROM seguimiento.oportunidades o
              JOIN seguimiento.oportunidades o2
                ON o2.empresa_id = o.empresa_id AND o2.contacto_id = o.contacto_id AND o2.marca_id = o.marca_id
@@ -235,7 +235,7 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
             // Ya había una abierta: se dice cuál. Si mientras tanto se cerró, se vuelve a intentar.
             let existente: Option<(Uuid, bool)> = sqlx::query_as(concat!(
                 "SELECT id, ",
-                "($4::uuid IS NULL OR asesor_id = $4 OR ($5::boolean AND asesor_id IS NULL))",
+                alcance_sql!("asesor_id", "$4", "$5"),
                 " FROM seguimiento.oportunidades
                  WHERE empresa_id = $1 AND contacto_id = $2 AND marca_id = $3 AND etapa NOT IN ('cliente', 'perdido')"
             ))
@@ -387,7 +387,7 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
                      version = CASE WHEN asesor_id IS DISTINCT FROM $3 THEN version + 1 ELSE version END,
                      actualizado_en = CASE WHEN asesor_id IS DISTINCT FROM $3 THEN now() ELSE actualizado_en END
                  WHERE empresa_id = $1 AND id = $2 AND version = $4
-                   AND ", "($5::uuid IS NULL OR asesor_id = $5 OR ($6::boolean AND asesor_id IS NULL))", "
+                   AND ", alcance_sql!("asesor_id", "$5", "$6"), "
                  RETURNING ",
             columnas_de_oportunidad!(),
             ", old.asesor_id AS asesor_antes),
@@ -440,7 +440,7 @@ async fn existe_visible(
     sqlx::query_scalar(concat!(
         "SELECT EXISTS (SELECT 1 FROM seguimiento.oportunidades
                         WHERE empresa_id = $1 AND id = $2 AND ",
-        "($3::uuid IS NULL OR asesor_id = $3 OR ($4::boolean AND asesor_id IS NULL))",
+        alcance_sql!("asesor_id", "$3", "$4"),
         ")"
     ))
     .bind(empresa.valor())

@@ -21,4 +21,6 @@ pub trait ConsultaEmpresa: Send + Sync {
 }
 
 /// La zona con que se cuenta «hoy» cuando la empresa no dice otra (la del diseño: `empresas.zona_horaria` nace así).
+/// Repite `ZonaHoraria::POR_DEFECTO` de `empresas-domain`: `empresas-api` no la exporta y este módulo no puede depender del
+/// dominio de otro (arquitectura §3). Si `empresas-api` la publica algún día, se usa esa y se borra esta.
 pub const ZONA_POR_DEFECTO: &str = "America/Lima";

@@ -2,6 +2,28 @@
 //! para los comandos y `lectura` para las consultas, sobre el mismo `PgPool`), el reloj del sistema y las consultas a los
 //! módulos de empresas y contactos por sus API públicas.
 
+/// El predicado del alcance de quien pregunta sobre la columna `$col` (018-R6): ve todo si la persona `$persona` es nula, lo suyo
+/// si coincide y, con `$libres` verdadero, también lo que no tiene asesor. Es la única copia: la usan lectura, escritura y la
+/// sentencia de `espera_sql!`; cada una pasa sus propios parámetros (`"$2"`, `"$6"`…), que se enlazan con
+/// `Alcance::persona` y `Alcance::incluye_libres`.
+macro_rules! alcance_sql {
+    ($col:literal, $persona:literal, $libres:literal) => {
+        concat!(
+            "(",
+            $persona,
+            "::uuid IS NULL OR ",
+            $col,
+            " = ",
+            $persona,
+            " OR (",
+            $libres,
+            "::boolean AND ",
+            $col,
+            " IS NULL))"
+        )
+    };
+}
+
 /// El día de hoy como un intervalo `[desde, hasta)` en la zona de la empresa, a partir de la hora `$3` y de la zona `$5` (la de
 /// la empresa, de `empresas-api`). Es el primer trozo de toda sentencia que cuenta «hoy».
 macro_rules! hoy_sql {
@@ -45,7 +67,7 @@ macro_rules! espera_sql {
                       AND t.cancelada_en IS NULL
                     ORDER BY t.vence_en, t.id LIMIT 1) p ON true
                 WHERE o.empresa_id = $1
-                  AND ($2::uuid IS NULL OR o.asesor_id = $2 OR ($6::boolean AND o.asesor_id IS NULL))
+                  AND ", alcance_sql!("o.asesor_id", "$2", "$6"), "
                   AND ($4::uuid IS NULL OR o.marca_id = $4) AND (NOT $7::boolean OR o.asesor_id IS NULL)),
              espera AS (
                 SELECT b.*,
