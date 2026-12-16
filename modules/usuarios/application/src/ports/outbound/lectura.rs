@@ -2,9 +2,9 @@
 //! entidades del dominio.
 
 use crate::vista::{MiembroVista, PermisosRolVista, RolVista};
-use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, Permiso, RolId, UsuarioId};
 use std::future::Future;
-use usuarios_api::Destinatario;
+use usuarios_api::{Destinatario, PersonaConPermiso};
 use usuarios_domain::EstadoMembresia;
 
 /// Personas en todas sus empresas, para reconocer a quien inicia sesión.
@@ -17,6 +17,13 @@ pub trait PersonasGlobales: Send + Sync {
         &self,
         usuario: UsuarioId,
     ) -> impl Future<Output = Result<Vec<Membresia>, ErrorAlmacen>> + Send;
+    /// Las personas activas de la empresa cuyo rol tiene el permiso, por nombre y hasta `TOPE_CON_PERMISO`.
+    fn personas_con_permiso(
+        &self,
+        empresa: EmpresaId,
+        permiso: Permiso,
+    ) -> impl Future<Output = Result<Vec<PersonaConPermiso>, ErrorAlmacen>> + Send;
+
     /// Las personas activas (en la empresa y en el CRM) con ese rol, hasta `TOPE_DESTINATARIOS`.
     fn activos_con_rol(
         &self,
