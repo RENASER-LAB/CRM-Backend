@@ -212,6 +212,7 @@ async fn un_mensaje_a_un_chat_resuelto_abre_uno_nuevo_y_contratacion_nace_espera
 #[tokio::test]
 async fn el_bot_registra_sus_mensajes_sin_duplicar_y_pide_el_pase_solo_desde_bot() {
     // Aceptación: 017-A21
+    // Aceptación: 017-A47
     let Some(m) = Mundo::montar().await else { return };
     let chat = m.chat_en_bot().await;
     let ruta = format!("conversaciones/{chat}/mensajes-del-bot");
@@ -360,6 +361,7 @@ async fn la_calificacion_se_guarda_y_valida_su_temperatura() {
 
 #[tokio::test]
 async fn la_cola_arrienda_con_tope_no_repite_antes_de_vencer_y_agota_los_arriendos() {
+    // Aceptación: 017-A42
     // Aceptación: 017-A23
     let Some(m) = Mundo::montar().await else { return };
     let chat = m.chat_de(&m.ana.0).await;

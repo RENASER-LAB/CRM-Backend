@@ -29,9 +29,9 @@ Una migración, que corre DESPUÉS de empresas, usuarios y contactos (las claves
 - `asesor_id`, `responsable_id`, `autor_id`, `de_id` y `a_id` apuntan a `usuarios.membresias (empresa_id, usuario_id)` (clave
   `membresias_unica`): la base garantiza que son de la empresa. `contacto_id` apunta a la clave de `contactos.contactos`.
 - `GRANT` mínimo (`crm_app`): `SELECT` en todo; `INSERT` solo en `conversaciones`, `mensajes`, `salidas`, `conversacion_pases`,
-  `calificaciones`, `notas` y `auditoria` (los números, las plantillas y las respuestas rápidas los administra otra pieza);
+  `calificaciones`, `notas` y `auditoria`, y también en números, usos, plantillas y respuestas rápidas, que administra el Administrador (D8);
   `UPDATE` por columnas: en `conversaciones` lo que cambian sus transiciones, en `salidas` su estado y arriendo y, en `mensajes`,
-  solo `estado_entrega` e `id_externo`; sin `DELETE` ni `TRUNCATE`.
+  solo `estado_entrega` e `id_externo`; `DELETE` solo en `linea_usos` (quitar un uso de un número, con auditoría) y nunca `TRUNCATE`.
 - La auditoría, con la forma exacta de la spec 013 (como `usuarios.auditoria`).
 
 ## Reglas del dominio (`Conversacion`)

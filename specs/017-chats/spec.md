@@ -92,7 +92,7 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
 ## Requisitos
 - **[017-R1]** El módulo `conversaciones` tiene sus cinco crates, su esquema, su migración y su registro propio
   (`conversaciones._sqlx_migrations`). Todas las tablas llevan seguridad por fila con `FORCE` por `empresa_id`; `crm_app` no es
-  dueño y no puede borrar ni tocar `auditoria`, `mensajes` (salvo `estado_entrega` e `id_externo`), `conversacion_pases`,
+  dueño y no puede borrar (salvo los usos de un número, `linea_usos`, que el Administrador edita por D8 y quedan en la auditoría) ni tocar `auditoria`, `mensajes` (salvo `estado_entrega` e `id_externo`), `conversacion_pases`,
   `calificaciones` ni `notas`: solo agrega y lee.
 - **[017-R2]** `chats:ver` y `chats:atender` entran al catálogo (`kernel::Permiso` y `usuarios.permisos`, que una prueba compara)
   y los roles base nacen con los permisos de D3. La migración 0008 de `usuarios` los da a los roles de las empresas que ya
@@ -210,7 +210,7 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
     `sistema`, qué cambió y el `x-request-id`; un cambio que falla no deja fila; lo del bot no guarda texto de mensajes.
 27. **[017-A27]** Dado un cliente directo de la base como `crm_app`, cuando lee `conversaciones.conversaciones` sin fijar empresa ve cero
     filas y con la empresa A no ve las de B; cuando intenta escribir una fila de B con la empresa A fijada, PostgreSQL la rechaza.
-28. **[017-A28]** Dado `crm_app`, cuando intenta `DELETE` en cualquier tabla del módulo, o `UPDATE` en `auditoria`, `notas`,
+28. **[017-A28]** Dado `crm_app`, cuando intenta `DELETE` en cualquier tabla del módulo salvo `linea_usos`, o `UPDATE` en `auditoria`, `notas`,
     `calificaciones` o `conversacion_pases`, entonces PostgreSQL responde «permiso denegado» (42501); un `UPDATE` del contenido de
     un mensaje también.
 29. **[017-A29]** Dado el catálogo de la base y el enum `kernel::Permiso`, entonces son iguales (catorce permisos) y cada rol base nace

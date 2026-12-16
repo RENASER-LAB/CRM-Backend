@@ -258,6 +258,7 @@ pedir_como "$BOT" GET "/v1/empresas/$LOG/usuarios"; esperar "ni para las demás 
 pedir_como "$BOT" POST "$BOTR/mensajes-entrantes" "$ENTRANTE"; esperar "el bot registra el mensaje entrante (crea el contacto y el chat)" 201 '"\(.chat_nuevo) \(.duplicado)"' "true false"
 CHAT=$(jq -r .conversacion_id <<<"$CUERPO")
 pedir_como "$BOT" POST "$BOTR/mensajes-entrantes" "$ENTRANTE"; esperar "el mismo mensaje otra vez no duplica (200)" 200 .duplicado true
+# Aceptación: 017-A42
 pedir_como "$BOT" POST "$BOTR/mensajes-entrantes" "{\"telefono_linea\":\"+51900000000\",\"telefono_contacto\":\"+51944433322\",\"contenido\":\"x\",\"id_externo\":\"wamid.e2e.x\"}"; esperar "el número ya no se manda en el cuerpo: sale de la cuenta (400)" 400 .error.codigo pedido_mal_formado
 pedir_como "$BOT" POST "$BOTR/conversaciones/$CHAT/mensajes-del-bot" '{"contenido":"Hola, soy el asistente","id_externo":"wamid.e2e.b1"}'; esperar "el bot registra lo que dijo" 201 .duplicado false
 pedir_como "$BOT" POST "$BOTR/conversaciones/$CHAT/calificacion" '{"temperatura":"caliente","razon":"Pidió informes"}'; esperar "el bot guarda su calificación" 204
