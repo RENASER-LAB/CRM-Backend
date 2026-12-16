@@ -480,10 +480,12 @@ async fn la_app_no_borra_no_corrige_lo_que_no_se_corrige_y_no_apaga_la_seguridad
     .await;
     let e = Some(m.empresa.as_str());
     for tabla in TABLAS {
-        for verbo in [
-            format!("DELETE FROM conversaciones.{tabla}"),
-            format!("TRUNCATE conversaciones.{tabla}"),
-        ] {
+        // Los usos de un número se reemplazan enteros al editarlo: de esa tabla la app sí borra (solo con `chats:administrar`).
+        let mut verbos = vec![format!("TRUNCATE conversaciones.{tabla}")];
+        if tabla != "linea_usos" {
+            verbos.push(format!("DELETE FROM conversaciones.{tabla}"));
+        }
+        for verbo in verbos {
             assert_eq!(
                 como_app(&m.pool, e, &verbo).await.as_deref(),
                 Some("42501"),
@@ -529,23 +531,31 @@ async fn la_app_no_borra_no_corrige_lo_que_no_se_corrige_y_no_apaga_la_seguridad
     ] {
         assert_eq!(como_app(&m.pool, e, permitido).await, None, "{permitido}");
     }
-    // Los números, las plantillas y las respuestas rápidas las administra otra pieza: la app solo los lee.
-    for escribir in [
-        format!(
-            "INSERT INTO conversaciones.canales (empresa_id, plataforma, nombre, id_externo) VALUES ('{}', 'whatsapp', 'x', 'y')",
-            m.empresa
-        ),
-        format!(
-            "INSERT INTO conversaciones.respuestas_rapidas (empresa_id, titulo, texto) VALUES ('{}', 'x', 'y')",
-            m.empresa
-        ),
-        "UPDATE conversaciones.lineas_whatsapp SET responsable_id = NULL".to_owned(),
-        "UPDATE conversaciones.plantillas SET estado_meta = 'aprobada'".to_owned(),
+    // Los números, las plantillas y las respuestas rápidas los administra el Administrador por la app (D8): crear y cambiar lo
+    // editable se puede; lo que identifica a la fila (empresa, teléfono, canal, id externo) nunca se corrige.
+    for permitido in [
+        "UPDATE conversaciones.lineas_whatsapp SET responsable_id = NULL, marca_id = NULL, client_id = NULL, version = version WHERE false",
+        "UPDATE conversaciones.canales SET nombre = 'x' WHERE false",
+        "UPDATE conversaciones.plantillas SET estado_meta = 'aprobada', cuerpo = 'x' WHERE false",
+        "UPDATE conversaciones.respuestas_rapidas SET titulo = 'x', texto = 'y' WHERE false",
+        "DELETE FROM conversaciones.linea_usos WHERE false",
+    ] {
+        assert_eq!(como_app(&m.pool, e, permitido).await, None, "{permitido}");
+    }
+    for corregir in [
+        "UPDATE conversaciones.lineas_whatsapp SET telefono_e164 = '+51900000000'",
+        "UPDATE conversaciones.lineas_whatsapp SET empresa_id = gen_random_uuid()",
+        "UPDATE conversaciones.canales SET id_externo = 'otro'",
+        "UPDATE conversaciones.canales SET empresa_id = gen_random_uuid()",
+        "UPDATE conversaciones.plantillas SET canal_id = gen_random_uuid()",
+        "UPDATE conversaciones.plantillas SET empresa_id = gen_random_uuid()",
+        "UPDATE conversaciones.respuestas_rapidas SET empresa_id = gen_random_uuid()",
+        "UPDATE conversaciones.linea_usos SET uso = 'otro'",
     ] {
         assert_eq!(
-            como_app(&m.pool, e, &escribir).await.as_deref(),
+            como_app(&m.pool, e, corregir).await.as_deref(),
             Some("42501"),
-            "{escribir}"
+            "{corregir}"
         );
     }
 }
