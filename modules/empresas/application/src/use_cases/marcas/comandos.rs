@@ -55,8 +55,9 @@ where
         Self { almacen, empresas }
     }
 
-    /// Para cambiar marcas: la empresa existe, el actor tiene el permiso `marcas:manejar` ([`Permiso::MarcasManejar`], con [`Actor::puede`]) y la empresa está activa.
-    /// Otro miembro recibe «sin permiso»; quien no la ve, «no existe». Lee la empresa con [`CargarEmpresa::por_id`].
+    /// Para cambiar marcas: la empresa existe, el actor tiene el permiso `marcas:manejar` ([`Permiso::MarcasManejar`],
+    /// con [`Actor::puede`]) y la empresa está activa. Otro miembro recibe «sin permiso»; quien no la ve, «no existe».
+    /// Lee la empresa con [`CargarEmpresa::por_id`].
     async fn para_manejar(&self, actor: &Actor, empresa: EmpresaId) -> Result<(), ErrorEmpresas> {
         let e = self
             .empresas

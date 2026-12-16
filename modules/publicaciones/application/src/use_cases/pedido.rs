@@ -1,7 +1,8 @@
-//! Pedir una publicación al agente. Es el lado «equipo»: comprueba el permiso `publicaciones:pedir` ([`Permiso::PublicacionesPedir`], con [`Actor::puede`]), que la
-//! marca exista y esté activa, y deja el pedido en la cola de IA con una clave idempotente. No produce nada: eso lo hace
-//! el trabajador con [`super::Procesador`]. Guarda en la entrada del trabajo quién pidió, para que el trabajador vuelva a
-//! comprobar su permiso (plan §7). Usa los puertos `EstadoDeEmpresa`, `LeerMarca`, `ColaPedidos`, `AuditarPedido` y `NuevoId`.
+//! Pedir una publicación al agente. Es el lado «equipo»: comprueba el permiso `publicaciones:pedir`
+//! ([`Permiso::PublicacionesPedir`], con [`Actor::puede`]), que la marca exista y esté activa, y deja el pedido en la
+//! cola de IA con una clave idempotente. No produce nada: eso lo hace el trabajador con [`super::Procesador`]. Guarda
+//! en la entrada del trabajo quién pidió, para que el trabajador vuelva a comprobar su permiso (plan §7). Usa los
+//! puertos `EstadoDeEmpresa`, `LeerMarca`, `ColaPedidos`, `AuditarPedido` y `NuevoId`.
 
 use super::entrada::{DatosEvento, EntradaTrabajo, VERSION_ENTRADA};
 use super::error::ErrorPedido;
@@ -68,10 +69,11 @@ where
         }
     }
 
-    /// Comprueba el permiso (lo ajeno se oculta; quien solo puede como admin de plataforma, sin membresía permitida en la
-    /// empresa, recibe «sin permiso»: el trabajador no podría producir a su nombre), valida el pedido, comprueba la marca, encola con clave idempotente y deja
-    /// la auditoría con actor «equipo». Devuelve el id del trabajo: el mismo si el pedido se repite con el mismo `id_pedido`.
-    /// El trabajador lo toma con [`super::Procesador::procesar_siguiente`].
+    /// Comprueba el permiso (lo ajeno se oculta; quien solo puede como admin de plataforma, sin membresía con el
+    /// permiso en la empresa, recibe «sin permiso»: el trabajador no podría producir a su nombre), valida el pedido,
+    /// comprueba la marca, encola con clave idempotente y deja la auditoría con actor «equipo». Devuelve el id del
+    /// trabajo: el mismo si el pedido se repite con el mismo `id_pedido`. El trabajador lo toma con
+    /// [`super::Procesador::procesar_siguiente`].
     pub async fn pedir(
         &self,
         actor: &Actor,
@@ -94,8 +96,8 @@ where
         // Sin persona enlazada no hay a nombre de quién producir ni autor que guardar.
         let usuario = actor.usuario.ok_or(ErrorPedido::SinPermiso)?.valor();
         // El trabajo corre en nombre de una persona de la empresa: el trabajador reconstruye a quien pidió con sus
-        // membresías (sin ser admin de plataforma, que `usuarios` no expone). Quien solo puede por ser admin de plataforma,
-        // sin una membresía activa con un rol permitido en esta empresa, recibiría un 202 y su pedido fallaría en
+        // membresías (sin ser admin de plataforma, que `usuarios` no expone). Quien solo puede por ser admin de
+        // plataforma, sin una membresía activa con el permiso en esta empresa, recibiría un 202 y su pedido fallaría en
         // silencio: se rechaza ahora, con la misma regla que aplicará el trabajador.
         let como_el_trabajador = Actor {
             admin_plataforma: false,

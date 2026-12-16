@@ -2,7 +2,10 @@
 //! filtro por estado, la página con cursor y la publicación que no existe. Aceptación de los requisitos 9 y 14 de la spec 012.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use kernel::{Actor, EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, Permiso, UsuarioId};
+mod doble;
+
+use doble::{actor, actor_con, permisos_con, permisos_sin};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, Permiso};
 use publicaciones_application::ports::inbound::{
     ConsultasPublicaciones, ErrorConsultas, FiltroPublicaciones,
 };
@@ -14,31 +17,11 @@ use publicaciones_application::use_cases::ServicioConsultasPublicaciones;
 use publicaciones_domain::{Estado, Proporcion};
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
-use usuarios_domain::permisos_iniciales;
 use uuid::Uuid;
 
 const EMPRESA: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xE1));
 const OTRA: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xE2));
 const MARCA: MarcaId = MarcaId::desde(Uuid::from_u128(0xA1));
-
-/// Un actor con el rol base `rol` y sus permisos iniciales.
-fn actor(rol: &str, empresa: EmpresaId) -> Actor {
-    actor_con(rol, empresa, permisos_iniciales(rol))
-}
-
-/// Un actor con un rol activo en `empresa` y justo los permisos dados.
-fn actor_con(rol: &str, empresa: EmpresaId, permisos: Vec<Permiso>) -> Actor {
-    Actor {
-        usuario: Some(UsuarioId::desde(Uuid::from_u128(0xC1))),
-        admin_plataforma: false,
-        membresias: vec![Membresia {
-            empresa,
-            rol: rol.into(),
-            permisos,
-            activa: true,
-        }],
-    }
-}
 
 fn resumen(n: u128, estado: Estado) -> ResumenPublicacion {
     ResumenPublicacion {
@@ -333,10 +316,7 @@ async fn sin_el_permiso_de_ver_no_se_lista_ni_se_ve() {
     let sin = actor_con(
         "Marketing",
         EMPRESA,
-        permisos_iniciales("Marketing")
-            .into_iter()
-            .filter(|p| *p != Permiso::PublicacionesVer)
-            .collect(),
+        permisos_sin("Marketing", Permiso::PublicacionesVer),
     );
     assert_eq!(
         s.listar(&sin, EMPRESA, filtro(None, 10)).await.unwrap_err(),
@@ -358,9 +338,11 @@ async fn si_el_administrador_le_da_el_permiso_de_ver_a_atencion_al_cliente_ya_ve
         vista: Some(vista(2)),
         ..LecturaMem::default()
     });
-    let mut permisos = permisos_iniciales("Atención al cliente");
-    permisos.push(Permiso::PublicacionesVer);
-    let a = actor_con("Atención al cliente", EMPRESA, permisos);
+    let a = actor_con(
+        "Atención al cliente",
+        EMPRESA,
+        permisos_con("Atención al cliente", Permiso::PublicacionesVer),
+    );
     assert_eq!(
         s.listar(&a, EMPRESA, filtro(None, 10)).await.unwrap().datos.len(),
         1

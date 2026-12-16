@@ -607,7 +607,6 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "tokio",
- "usuarios-domain",
  "uuid",
 ]
 
@@ -1897,7 +1896,6 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
- "usuarios-domain",
  "uuid",
 ]
 
@@ -1949,7 +1947,6 @@ dependencies = [
  "tokio",
  "tracing",
  "usuarios-api",
- "usuarios-domain",
  "uuid",
 ]
 

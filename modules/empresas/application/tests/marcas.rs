@@ -4,7 +4,7 @@
 mod comun;
 mod doble_marcas;
 
-use comun::EnMemoria;
+use comun::{EnMemoria, permisos_de};
 use doble_marcas::MarcasEnMemoria;
 use empresas_api::{ConsultaMarcas, EstadoMarcaPublico};
 use empresas_application::{
@@ -14,7 +14,6 @@ use empresas_application::{
 use kernel::{
     Actor, EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, Permiso, ROL_ADMINISTRADOR, Version,
 };
-use usuarios_domain::permisos_iniciales;
 
 fn admin_plataforma() -> Actor {
     Actor {
@@ -24,9 +23,9 @@ fn admin_plataforma() -> Actor {
     }
 }
 
-/// Un miembro activo con el rol base `rol` y los permisos con los que nace ese rol ([`permisos_iniciales`]).
+/// Un miembro activo con el rol base `rol` y los permisos con los que nace ese rol ([`permisos_de`]).
 fn miembro_de(empresa: EmpresaId, rol: &str) -> Actor {
-    miembro_con(empresa, rol, permisos_iniciales(rol))
+    miembro_con(empresa, rol, permisos_de(rol))
 }
 
 /// Un miembro activo con un rol y los permisos que se le den: así se prueba lo que el Administrador le quita o le suma a un
@@ -46,10 +45,7 @@ fn miembro_con(empresa: EmpresaId, rol: &str, permisos: Vec<Permiso>) -> Actor {
 
 /// Los permisos iniciales del rol base `rol` sin `quitado`: lo que pasa cuando el Administrador se lo quita al rol.
 fn sin_permiso(rol: &str, quitado: Permiso) -> Vec<Permiso> {
-    permisos_iniciales(rol)
-        .into_iter()
-        .filter(|p| *p != quitado)
-        .collect()
+    permisos_de(rol).into_iter().filter(|p| *p != quitado).collect()
 }
 
 fn nueva(nombre: &str) -> CrearMarca {
@@ -622,7 +618,7 @@ async fn el_permiso_marcas_manejar_vale_solo_en_su_empresa() {
 async fn si_el_administrador_le_da_el_permiso_a_marketing_marketing_maneja_las_marcas() {
     let s = Sistema::por_defecto().await;
     let m = s.marca(s.a, "Kelin").await;
-    let mut permisos = permisos_iniciales("Marketing");
+    let mut permisos = permisos_de("Marketing");
     permisos.push(Permiso::MarcasManejar);
     let marketing = miembro_con(s.a, "Marketing", permisos);
     let nueva_marca = s.c.crear(&marketing, s.a, nueva("Escuela")).await.unwrap();
@@ -678,6 +674,13 @@ async fn si_el_administrador_le_da_marcas_ver_a_un_rol_nuevo_ese_rol_las_ve() {
         s.q.ver(&vacio, s.a, m.id).await.unwrap_err(),
         ErrorEmpresas::SinPermiso
     );
+    assert_eq!(
+        s.q.listar(&vacio, s.a, filtro(None, None, 10)).await.unwrap_err(),
+        ErrorEmpresas::SinPermiso
+    );
     let con = miembro_con(s.a, "Rol propio", vec![Permiso::MarcasVer]);
     assert_eq!(s.q.ver(&con, s.a, m.id).await.unwrap().id, m.id);
+    let lista = s.q.listar(&con, s.a, filtro(None, None, 10)).await.unwrap();
+    assert_eq!(lista.datos.len(), 1);
+    assert_eq!(lista.datos[0].id, m.id);
 }

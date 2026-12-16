@@ -24,7 +24,6 @@ use publicaciones_outbound::{
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
 use usuarios_api::ConsultaPersonas;
-use usuarios_domain::permisos_iniciales;
 use uuid::Uuid;
 
 const EMPRESA: EmpresaId = EmpresaId::desde(Uuid::from_u128(1));
@@ -452,13 +451,24 @@ impl ConsultaPersonas for PersonasFalsas {
     }
 }
 
+/// Los permisos de publicaciones con los que nace cada rol base, y solo esos: el kernel decide con `actor.puede` y el
+/// reparto inicial completo ya lo prueba `usuarios`. Atención al cliente no pide ni ve publicaciones.
+fn permisos_de(rol: &str) -> Vec<Permiso> {
+    match rol {
+        "Marketing" | "Coordinación de marketing" | "Gerencia" | "Administrador" => {
+            vec![Permiso::PublicacionesPedir, Permiso::PublicacionesVer]
+        }
+        _ => Vec::new(),
+    }
+}
+
 #[tokio::test]
 async fn el_actor_se_arma_con_las_membresias_de_hoy_y_el_permiso_lo_decide_el_kernel() {
     let usuario = Uuid::from_u128(0xC1);
     let membresia = |rol: &str, activa| Membresia {
         empresa: EMPRESA,
         rol: rol.into(),
-        permisos: permisos_iniciales(rol),
+        permisos: permisos_de(rol),
         activa,
     };
     let actor = ActoresDeUsuarios(PersonasFalsas(vec![membresia("Marketing", true)]))
