@@ -17,4 +17,4 @@ verificador independiente. Un commit por cada tarea terminada.
 - [x] T9 Pruebas de seguridad demostradas fallando (RLS, `GRANT`, 401/403/404, alcance, 409 de versión, entradas hostiles).
 - [x] T10 Topes de viajes en `sentencias.rs` con el número medido.
 - [x] T11 E2E: sección «Seguimiento» de `scripts/e2e.sh`.
-- [ ] T12 `PROGRESO.md`, `funcionalidades.json`, rama al día con `main` y la base, `verificar.sh` y `e2e.sh` en 0.
+- [x] T12 `PROGRESO.md`, `funcionalidades.json`, rama al día con `main` y la base, `verificar.sh` y `e2e.sh` en 0.
