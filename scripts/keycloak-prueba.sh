@@ -12,6 +12,8 @@
 # Nunca apunta a producción: el realm vive y muere con el contenedor. El cliente «crm-pruebas» del realm (password grant con
 # usuario, clave y OTP) existe SOLO para el E2E y el desarrollo local: no se despliega nunca, junto con las cuentas de prueba.
 set -euo pipefail
+# shellcheck source=scripts/imagenes.sh
+source "$(dirname "$0")/imagenes.sh"
 cd "$(dirname "$0")/.."
 ACCION=${1:-}; NOMBRE=${2:-}
 [[ -n $NOMBRE ]] || { echo "uso: scripts/keycloak-prueba.sh levantar|borrar <nombre> [VAR=valor ...]" >&2; exit 1; }
@@ -23,7 +25,7 @@ case $ACCION in
     shift 2
     EXTRAS=(); for variable in "$@"; do EXTRAS+=(-e "$variable"); done
     docker network create "$RED" >/dev/null
-    docker run -d --rm --name "$CORREO" --network "$RED" --memory 128m -p 127.0.0.1::8025 axllent/mailpit:v1.35.1 >/dev/null
+    docker run -d --rm --name "$CORREO" --network "$RED" --memory 128m -p 127.0.0.1::8025 "$IMAGEN_MAILPIT" >/dev/null
     # SMTP sin TLS y sin clave solo aquí: el realm, por defecto, exige TLS (ver spec 011).
     docker run -d --rm --name "$NOMBRE" --network "$RED" --memory 1g -p 127.0.0.1::8080 \
       -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=solo-desarrollo \
