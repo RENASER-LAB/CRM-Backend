@@ -348,7 +348,7 @@ async fn editar_exige_la_version_y_distingue_quitar_de_no_mandar() {
             A,
             id,
             EditarContacto {
-                numero_documento: Some(Some("a1234567".into())),
+                numero_documento: Some(Some("a12345678".into())),
                 tipo_documento: Some(Some("ce".into())),
                 ..cambio(1)
             },
@@ -357,7 +357,7 @@ async fn editar_exige_la_version_y_distingue_quitar_de_no_mandar() {
         .unwrap();
     assert_eq!(
         (v.version, v.nombre.as_deref(), v.numero_documento.as_deref()),
-        (Version(2), Some("Rosa Quispe"), Some("A1234567"))
+        (Version(2), Some("Rosa Quispe"), Some("A12345678"))
     );
     // La misma versión otra vez: conflicto.
     let e =

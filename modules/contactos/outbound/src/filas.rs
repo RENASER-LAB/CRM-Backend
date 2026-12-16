@@ -94,10 +94,7 @@ impl FilaContacto {
     /// Para los comandos: vuelve a validar lo que viene de la base y arma la entidad.
     pub(crate) fn a_contacto(self) -> Result<Contacto, ErrorAlmacen> {
         let documento = match (&self.tipo_documento, &self.numero_documento) {
-            (Some(t), Some(n)) => Some(Documento {
-                tipo: TipoDocumento::desde_texto(t).map_err(corrupto)?,
-                numero: contactos_domain::NumeroDocumento::nuevo(n).map_err(corrupto)?,
-            }),
+            (Some(t), Some(n)) => Some(Documento::nuevo(t, n).map_err(corrupto)?),
             _ => None,
         };
         Ok(Contacto {

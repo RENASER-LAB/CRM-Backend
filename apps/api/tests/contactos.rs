@@ -362,6 +362,82 @@ async fn un_dato_invalido_dice_su_campo_y_un_cuerpo_raro_es_400() {
 }
 
 #[tokio::test]
+async fn el_documento_se_valida_por_su_tipo_y_no_se_repite_en_la_empresa() {
+    // Aceptación: 015-A21
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let crear_con = |n: u32, tipo: &'static str, numero: &'static str| {
+        let (app, token, empresa) = (app.clone(), e.admin.clone(), e.empresa.clone());
+        async move {
+            pedir_como(
+                &app,
+                Some(&token),
+                Method::POST,
+                &ruta(&empresa),
+                Some(json!({"telefono": telefono(n), "tipo_documento": tipo, "numero_documento": numero})),
+            )
+            .await
+        }
+    };
+    // Lo válido de cada tipo se acepta y el número sale en mayúsculas.
+    for (n, tipo, numero, guardado) in [
+        (1, "dni", "01234567", "01234567"),
+        (2, "ruc", "20123456789", "20123456789"),
+        (3, "ce", "a12345678", "A12345678"),
+        (4, "pasaporte", "ab1234", "AB1234"),
+    ] {
+        let (s, c, _) = crear_con(n, tipo, numero).await;
+        assert_eq!(s, StatusCode::CREATED, "{tipo} {numero}: {c}");
+        assert_eq!(
+            (c["tipo_documento"].as_str(), c["numero_documento"].as_str()),
+            (Some(tipo), Some(guardado))
+        );
+    }
+    // Lo que no cumple la regla de su tipo es 422 con su campo y no deja nada.
+    let antes = contar(&pool, &e.empresa, "contactos.contactos").await;
+    for (tipo, numero) in [
+        ("dni", "1234567"),
+        ("dni", "123456789"),
+        ("dni", "1234567A"),
+        ("ruc", "2012345678"),
+        ("ruc", "201234567890"),
+        ("ce", "12345678"),
+        ("ce", "1234567890123"),
+        ("pasaporte", "AB123"),
+        ("pasaporte", "AB12345678901"),
+        ("pasaporte", "AB-1234"),
+    ] {
+        let (s, err, _) = crear_con(9, tipo, numero).await;
+        assert_eq!(
+            (s, err["error"]["campo"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("numero_documento")),
+            "{tipo} {numero}"
+        );
+    }
+    let (s, err, _) = crear_con(9, "licencia", "12345678").await;
+    assert_eq!(
+        (s, err["error"]["campo"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("tipo_documento"))
+    );
+    assert_eq!(contar(&pool, &e.empresa, "contactos.contactos").await, antes);
+    // El mismo documento (aunque el número venga en minúsculas) no se repite en la empresa; en otra empresa sí.
+    let (s, err, _) = crear_con(9, "ce", "A12345678").await;
+    assert_eq!(
+        (s, err["error"]["codigo"].as_str()),
+        (StatusCode::CONFLICT, Some("ya_existe"))
+    );
+    let otra = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let (s, _, _) = pedir(
+        &app,
+        Method::POST,
+        &ruta(&otra),
+        Some(json!({"telefono": telefono(1), "tipo_documento": "ce", "numero_documento": "A12345678"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+}
+
+#[tokio::test]
 async fn la_lista_pagina_por_cursor_sin_repetir_ni_saltar() {
     // Aceptación: 015-A4
     let Some((app, _)) = app().await else { return };
@@ -578,7 +654,7 @@ async fn editar_exige_la_version_y_distingue_quitar_de_no_mandar() {
         async move { pedir_como(&app, Some(&token), Method::PATCH, &r, Some(cuerpo)).await }
     };
     let (s, v, _) =
-        patch(json!({"version": 1, "tipo_documento": "ce", "numero_documento": "a1234567"})).await;
+        patch(json!({"version": 1, "tipo_documento": "ce", "numero_documento": "a12345678"})).await;
     assert_eq!(
         (
             s,
@@ -586,7 +662,7 @@ async fn editar_exige_la_version_y_distingue_quitar_de_no_mandar() {
             v["nombre"].clone(),
             v["numero_documento"].clone()
         ),
-        (StatusCode::OK, json!(2), json!("Rosa Quispe"), json!("A1234567")),
+        (StatusCode::OK, json!(2), json!("Rosa Quispe"), json!("A12345678")),
         "{v}"
     );
     assert_eq!(v["tipo_documento"], "ce");
@@ -601,7 +677,7 @@ async fn editar_exige_la_version_y_distingue_quitar_de_no_mandar() {
         (StatusCode::OK, json!(3), Value::Null)
     );
     assert_eq!(
-        v["numero_documento"], "A1234567",
+        v["numero_documento"], "A12345678",
         "no mandar el documento lo deja igual"
     );
     let (s, v, _) = patch(json!({"version": 3, "tipo_documento": null, "numero_documento": null})).await;
@@ -1259,7 +1335,7 @@ async fn crm_app_no_borra_nada_y_solo_actualiza_contactos() {
     // `contactos` solo se actualiza en lo que se edita (nombre, documento, versión y fecha de cambio).
     let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&a))).await.unwrap();
     let tocadas = sqlx::query(
-        "UPDATE contactos.contactos SET nombre = 'Cambiado Ya', tipo_documento = 'dni', numero_documento = 'ABC12345',
+        "UPDATE contactos.contactos SET nombre = 'Cambiado Ya', tipo_documento = 'dni', numero_documento = '12345678',
              version = version + 1, actualizado_en = now()",
     )
     .execute(&mut *tx)
@@ -1355,6 +1431,31 @@ async fn la_base_tambien_exige_telefono_e164_correo_en_minusculas_y_un_principal
             .execute(&mut *tx)
             .await;
         assert_eq!(codigo(r).as_deref(), Some(esperado), "{tipo} {valor:?}");
+    }
+    // El documento por tipo, también en la base (015-A21): cada uno con su caso válido y con los que deben fallar.
+    for (tipo, numero, esperado) in [
+        ("dni", "12345678", None),
+        ("ruc", "20123456789", None),
+        ("ce", "A12345678", None),
+        ("pasaporte", "AB1234", None),
+        ("dni", "1234567", Some("23514")),
+        ("dni", "123456789", Some("23514")),
+        ("dni", "1234567A", Some("23514")),
+        ("ruc", "2012345678", Some("23514")),
+        ("ruc", "2012345678A", Some("23514")),
+        ("ce", "12345678", Some("23514")),
+        ("ce", "1234567890123", Some("23514")),
+        ("pasaporte", "AB123", Some("23514")),
+        ("pasaporte", "ab1234", Some("23514")),
+        ("licencia", "12345678", Some("23514")),
+    ] {
+        let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&a))).await.unwrap();
+        let r = sqlx::query("UPDATE contactos.contactos SET tipo_documento = $1, numero_documento = $2")
+            .bind(tipo)
+            .bind(numero)
+            .execute(&mut *tx)
+            .await;
+        assert_eq!(codigo(r).as_deref(), esperado, "{tipo} {numero}");
     }
     // Documento a medias, número en minúsculas, nombre de un carácter y versión 0.
     for (sql, esperado) in [

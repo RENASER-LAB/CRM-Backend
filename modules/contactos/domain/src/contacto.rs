@@ -302,11 +302,11 @@ mod pruebas {
         let c = CambiosContacto::validar(DatosCambio {
             nombre: Some(Some("Ana Ríos")),
             tipo_documento: Some(Some("ce")),
-            numero_documento: Some(Some("a1234567")),
+            numero_documento: Some(Some("a12345678")),
         })
         .unwrap();
         assert_eq!(c.nombre.unwrap().unwrap().como_texto(), "Ana Ríos");
-        assert_eq!(c.documento.unwrap().unwrap().numero.como_texto(), "A1234567");
+        assert_eq!(c.documento.unwrap().unwrap().numero.como_texto(), "A12345678");
         let c = CambiosContacto::validar(DatosCambio {
             tipo_documento: Some(None),
             numero_documento: Some(None),
