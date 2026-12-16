@@ -5,7 +5,9 @@ mod acceso;
 mod comandos;
 mod consultas;
 mod error;
+mod marcas;
 
 pub use comandos::ServicioComandosUsuarios;
 pub use consultas::ServicioConsultasUsuarios;
 pub use error::ErrorUsuarios;
+pub use marcas::ServicioComandosMarcasDePersona;

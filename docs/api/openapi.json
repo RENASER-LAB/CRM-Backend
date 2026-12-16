@@ -759,6 +759,122 @@
         }
       }
     },
+    "/v1/empresas/{empresa_id}/usuarios/{usuario_id}/marcas": {
+      "get": {
+        "tags": [
+          "Usuarios"
+        ],
+        "operationId": "verMarcasDePersona",
+        "summary": "Ve las marcas asignadas a una persona",
+        "description": "Pide el permiso `marcas:manejar` en la empresa. Devuelve los ids de las marcas que se le asignaron, ordenados; vacío significa que no tiene restricción y ve todas. La persona que no es de la empresa responde 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/UsuarioId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las marcas asignadas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarcasDePersona"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Usuarios"
+        ],
+        "operationId": "asignarMarcasAPersona",
+        "summary": "Asigna marcas a una persona",
+        "description": "Pide el permiso `marcas:manejar` y la empresa activa. Reemplaza las marcas de la persona por las que mandas (repetirlo da lo mismo) y lo anota en la auditoría (`asignar_marcas`). Con marcas asignadas, la persona solo ve lo de esas marcas, salvo el Administrador y Gerencia, que siempre ven todas; con la lista vacía vuelve a ver todas. Una marca de otra empresa, archivada o inexistente, o más de 50, es 422 `dato_invalido` en `marcas`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/UsuarioId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarcasDePersona"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Las marcas que quedaron.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarcasDePersona"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
     "/v1/permisos": {
       "get": {
         "tags": [
@@ -6586,6 +6702,27 @@
             "type": "string",
             "description": "De 1 a 60 caracteres.",
             "example": "formulario de la landing"
+          }
+        }
+      },
+      "MarcasDePersona": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "marcas"
+        ],
+        "properties": {
+          "marcas": {
+            "type": "array",
+            "maxItems": 50,
+            "description": "Los ids de las marcas de la persona; reemplazan a las anteriores. Vacío: sin restricción, ve todas.",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": [
+              "9b2f1c04-3a6d-4e8e-8f5b-1d2c3b4a5e6f"
+            ]
           }
         }
       },

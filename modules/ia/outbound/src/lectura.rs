@@ -19,9 +19,9 @@ const SQL_RUTAS: &str = "SELECT r.tarea, r.marca_id, r.orden, r.modelo,
     WHERE r.empresa_id = $1 AND r.tarea = $2 AND (r.marca_id IS NULL OR r.marca_id = $3)
     ORDER BY r.orden, r.marca_id NULLS LAST";
 
-/// Un trabajo de la cola, sin su entrada ni su resultado.
+/// Un trabajo de la cola, con su entrada (solo para quien lo encoló, ver `VistaTrabajo::entrada`) y sin su resultado.
 const SQL_TRABAJO: &str =
-    "SELECT tarea, publicacion_id, estado, siguiente_intento_en, motivo_fallo, creado_en
+    "SELECT tarea, publicacion_id, entrada::text AS entrada, estado, siguiente_intento_en, motivo_fallo, creado_en
     FROM ia.ia_trabajos WHERE empresa_id = $1 AND id = $2";
 
 /// Una fila de [`SQL_RUTAS`].
@@ -100,6 +100,7 @@ impl LeerRutas for LecturaIaPg {
 struct FilaTrabajo {
     tarea: String,
     publicacion_id: Uuid,
+    entrada: String,
     estado: String,
     siguiente_intento_en: Option<OffsetDateTime>,
     motivo_fallo: Option<String>,
@@ -140,6 +141,7 @@ impl FilaTrabajo {
             id,
             tarea,
             referencia: self.publicacion_id,
+            entrada: self.entrada,
             estado,
             vuelve_en: self.siguiente_intento_en,
             motivo,

@@ -389,6 +389,7 @@ async fn de_punta_a_punta_pedir_y_procesar_deja_la_publicacion_por_aprobar_nunca
         cola.clone(),
         AuditoriaDoble::default(),
         EntornoDoble::nuevo(0),
+        VisiblesDoble::default(),
     );
     let trabajo = pedir
         .pedir(
