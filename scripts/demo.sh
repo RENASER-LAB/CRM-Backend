@@ -5,6 +5,9 @@
 #
 #   scripts/demo.sh           levanta todo y deja el servicio corriendo en segundo plano (no lo corras dentro de
 #                             pesado.sh: compila con él por dentro)
+#   scripts/demo.sh limpio    lo mismo, pero antes borra la base local de demo y recrea Keycloak (realm nuevo). Úsalo
+#                             si cambió el realm: al reimportarlo, las cuentas cambian de id y el backend (con razón) no
+#                             deja que una cuenta nueva tome a una persona ya enlazada a la anterior.
 #   scripts/demo.sh parar     detiene el servicio y los falsos (la base y Keycloak siguen; para bajarlos:
 #                             docker compose -f deploy/local/compose.yaml down)
 #
@@ -36,7 +39,13 @@ if [[ ${1:-} == parar ]]; then
   echo "✔ servicio y falsos detenidos"
   exit 0
 fi
-[[ -z ${1:-} ]] || { echo "uso: scripts/demo.sh [parar]" >&2; exit 1; }
+case ${1:-} in
+  "") ;;
+  limpio)
+    echo "▶ borrando la base local de demo y recreando Keycloak (solo deploy/local de este proyecto)"
+    docker compose -f deploy/local/compose.yaml down -v >/dev/null ;;
+  *) echo "uso: scripts/demo.sh [limpio|parar]" >&2; exit 1 ;;
+esac
 parar_pid "$DIR/api.pid"; parar_pid "$DIR/falsos.pid"
 
 echo "▶ PostgreSQL, Keycloak, Mailpit y Swagger (deploy/local)"
