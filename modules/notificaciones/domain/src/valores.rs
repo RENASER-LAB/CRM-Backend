@@ -189,6 +189,7 @@ mod pruebas {
         assert!(Correo::nuevo(&format!("{}@renaser.pe", "a".repeat(250))).is_err());
     }
 
+    // Aceptación: 010-R14
     #[test]
     fn el_nombre_se_limpia_y_rechaza_el_control() {
         assert_eq!(
@@ -200,6 +201,7 @@ mod pruebas {
         assert!(NombreDestinatario::nuevo(&"a".repeat(121)).is_err());
     }
 
+    // Aceptación: 010-R14
     #[test]
     fn el_asunto_es_una_sola_linea() {
         assert_eq!(Asunto::nuevo("  Hola ").unwrap().como_texto(), "Hola");
@@ -209,6 +211,7 @@ mod pruebas {
         assert!(Asunto::nuevo(&"a".repeat(200)).is_ok());
     }
 
+    // Aceptación: 010-R14
     #[test]
     fn el_cuerpo_admite_saltos_de_linea_pero_no_otros_controles() {
         assert!(Cuerpo::nuevo("Hola\n\nGracias\t.").is_ok());

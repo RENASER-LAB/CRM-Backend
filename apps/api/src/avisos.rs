@@ -288,6 +288,7 @@ mod pruebas {
         )
     }
 
+    // Aceptación: 010-R13
     #[tokio::test]
     async fn al_agregar_a_la_persona_se_encola_su_aviso_con_los_datos_del_hecho() {
         let (c, a) = (Falsos::que_agrega(), Arc::new(Avisos::default()));
@@ -324,6 +325,7 @@ mod pruebas {
         }
     }
 
+    // Aceptación: 010-R13
     #[tokio::test]
     async fn si_el_aviso_no_se_puede_encolar_la_persona_igual_queda_agregada() {
         let (c, a) = (

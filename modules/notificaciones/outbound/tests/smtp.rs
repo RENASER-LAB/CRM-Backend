@@ -181,6 +181,7 @@ fn envio(id: u128) -> Envio {
     .unwrap()
 }
 
+// Aceptación: 010-R6
 #[tokio::test]
 async fn en_modo_local_manda_el_correo_con_su_message_id_fijo() {
     let s = servidor(Guion::ACEPTA).await;
@@ -199,6 +200,7 @@ async fn en_modo_local_manda_el_correo_con_su_message_id_fijo() {
     assert!(!s.recibio(&["AUTH"]), "en modo local no hay credenciales");
 }
 
+// Aceptación: 010-R14
 #[tokio::test]
 async fn un_rechazo_5xx_es_permanente_y_el_motivo_no_repite_la_direccion() {
     let s = servidor(Guion {
@@ -264,6 +266,7 @@ async fn un_servidor_que_no_responde_vence_por_tiempo_y_es_pasajero() {
     assert!(t.elapsed() < Duration::from_secs(5), "tardó {:?}", t.elapsed());
 }
 
+// Aceptación: 010-R11
 #[tokio::test]
 async fn un_servidor_sin_starttls_no_recibe_ni_la_clave_ni_el_correo() {
     let s = servidor(Guion::ACEPTA).await;
@@ -279,6 +282,7 @@ async fn un_servidor_sin_starttls_no_recibe_ni_la_clave_ni_el_correo() {
     assert!(!s.comandos().concat().contains("clave-secreta"));
 }
 
+// Aceptación: 010-R11
 #[tokio::test]
 async fn un_servidor_que_anuncia_starttls_pero_no_hace_tls_tampoco_recibe_nada() {
     let s = servidor(Guion {
@@ -307,6 +311,7 @@ async fn un_servidor_que_anuncia_starttls_pero_no_hace_tls_tampoco_recibe_nada()
     assert!(s.mensaje().is_none());
 }
 
+// Aceptación: 010-R11
 #[tokio::test]
 async fn el_tls_implicito_contra_un_servidor_de_texto_plano_no_manda_nada() {
     let s = servidor(Guion::ACEPTA).await;
