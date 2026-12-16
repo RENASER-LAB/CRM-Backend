@@ -27,8 +27,9 @@ mod empresas;
 mod escritura;
 mod filas;
 mod lectura;
+mod marcas_persona;
 
-pub use empresas::EmpresasPorApi;
+pub use empresas::{EmpresasPorApi, MarcasPorApi};
 pub use escritura::EscrituraUsuariosPg;
 pub use lectura::LecturaUsuariosPg;
 

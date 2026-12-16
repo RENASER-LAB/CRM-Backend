@@ -1,6 +1,6 @@
 //! Lo que entra y sale por HTTP, separado de los tipos del caso de uso (ARCH-03).
 
-use kernel::{Limite, Pagina, Permiso, RolId, UsuarioId, Version};
+use kernel::{Limite, MarcaId, Pagina, Permiso, RolId, UsuarioId, Version};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use usuarios_application::{
@@ -176,6 +176,28 @@ impl From<Pagina<MiembroVista, UsuarioId>> for PaginaDto {
         Self {
             datos: p.datos.into_iter().map(Into::into).collect(),
             siguiente: p.siguiente.map(UsuarioId::valor),
+        }
+    }
+}
+
+/// Cuerpo de `PUT …/usuarios/{usuario_id}/marcas` y respuesta de sus dos rutas: los ids de las marcas de la persona. Vacío
+/// es «sin restricción».
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MarcasDto {
+    marcas: Vec<Uuid>,
+}
+
+impl From<MarcasDto> for Vec<MarcaId> {
+    fn from(d: MarcasDto) -> Self {
+        d.marcas.into_iter().map(MarcaId::desde).collect()
+    }
+}
+
+impl From<Vec<MarcaId>> for MarcasDto {
+    fn from(marcas: Vec<MarcaId>) -> Self {
+        Self {
+            marcas: marcas.into_iter().map(MarcaId::valor).collect(),
         }
     }
 }

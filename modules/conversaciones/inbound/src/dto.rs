@@ -3,18 +3,35 @@
 
 use conversaciones_api::MensajeParaEnviar;
 use conversaciones_application::{
-    Anotar, AsesorVista, CalificacionVista, CambiarLinea, CambiarPlantilla, CambiarRespuesta,
-    ChatDetalleVista, ChatEstadoVista, ChatResumenVista, DatosLinea, DatosPlantilla, DatosRespuesta,
-    EntranteDelBot, EntranteRegistrado, FiltroBandeja, LineaVista, MensajeDelBot, MensajeVista, NotaVista,
-    PasarChat, PaseVista, PedirPaseDelBot, PlantillaVista, ResolverChat, ResponderChat, RespuestaRapidaVista,
-    VerChat,
+    Anotar, AsesorVista, CalificacionVista, CambiarCanal, CambiarLinea, CambiarPlantilla, CambiarRespuesta,
+    CanalVista, ChatDetalleVista, ChatEstadoVista, ChatResumenVista, DatosCanal, DatosLinea, DatosPlantilla,
+    DatosRespuesta, EntranteDelBot, EntranteRegistrado, FiltroBandeja, FiltroDeCanales, LineaVista,
+    MensajeDelBot, MensajeVista, NotaVista, PasarChat, PaseVista, PedirPaseDelBot, PlantillaVista,
+    ResolverChat, ResponderChat, RespuestaRapidaVista, VerChat,
 };
-use kernel::{CanalId, Pagina, PlantillaId, UsuarioId, Version};
+use kernel::{CanalId, MarcaId, Pagina, PlantillaId, UsuarioId, Version};
 use serde::{Deserialize, Deserializer, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 // ----------------------------------------------------------------------------------------------------------------- entradas
+
+/// Parámetros de `GET …/canales`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FiltroCanalesDto {
+    plataforma: Option<String>,
+    marca_id: Option<Uuid>,
+}
+
+impl From<FiltroCanalesDto> for FiltroDeCanales {
+    fn from(f: FiltroCanalesDto) -> Self {
+        Self {
+            plataforma: f.plataforma,
+            marca_id: f.marca_id.map(MarcaId::desde),
+        }
+    }
+}
 
 /// Parámetros de `GET …/conversaciones`.
 #[derive(Deserialize)]
@@ -239,6 +256,38 @@ impl From<LineaVista> for LineaSalidaDto {
             version: l.version.0,
             usos: l.usos,
             esperando: l.esperando,
+        }
+    }
+}
+
+/// Un canal de una red social o de WhatsApp.
+#[derive(Serialize)]
+pub struct CanalDto {
+    id: Uuid,
+    marca_id: Option<Uuid>,
+    plataforma: &'static str,
+    nombre: String,
+    id_externo: String,
+    estado: &'static str,
+    requiere_autorizacion: bool,
+    integracion_id: Option<Uuid>,
+    cuenta_anuncios_id: Option<Uuid>,
+    version: i32,
+}
+
+impl From<CanalVista> for CanalDto {
+    fn from(c: CanalVista) -> Self {
+        Self {
+            id: c.id.valor(),
+            marca_id: c.marca_id.map(MarcaId::valor),
+            plataforma: c.plataforma.codigo(),
+            nombre: c.nombre,
+            id_externo: c.id_externo,
+            estado: c.estado.codigo(),
+            requiere_autorizacion: c.requiere_autorizacion,
+            integracion_id: c.integracion_id,
+            cuenta_anuncios_id: c.cuenta_anuncios_id,
+            version: c.version.0,
         }
     }
 }
@@ -543,7 +592,7 @@ pub struct MensajeDelBotRegistradoDto {
     pub duplicado: bool,
 }
 
-/// Un mensaje del equipo por enviar, tal como lo lee el bot de la cola de salida.
+/// Un mensaje del equipo (o una plantilla del sistema) por enviar, tal como lo lee el bot de la cola de salida.
 #[derive(Serialize)]
 pub struct SalidaDto {
     mensaje_id: Uuid,
@@ -553,6 +602,7 @@ pub struct SalidaDto {
     tipo: &'static str,
     contenido: String,
     plantilla: Option<PlantillaDeSalidaDto>,
+    variables: Vec<String>,
 }
 
 /// El nombre y el idioma de la plantilla que hay que enviar.
@@ -574,6 +624,7 @@ impl From<MensajeParaEnviar> for SalidaDto {
             plantilla: m
                 .plantilla
                 .map(|(nombre, idioma)| PlantillaDeSalidaDto { nombre, idioma }),
+            variables: m.variables,
         }
     }
 }
@@ -642,6 +693,54 @@ impl From<EditarLineaDto> for CambiarLinea {
             responsable_id: d.responsable_id.map(|r| r.map(UsuarioId::desde)),
             client_id: d.client_id,
             usos: d.usos,
+        }
+    }
+}
+
+/// Cuerpo de `POST …/canales`. La integración y la cuenta de anuncios no se mandan: las enlaza la pieza de Meta.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CrearCanalDto {
+    plataforma: String,
+    nombre: String,
+    id_externo: String,
+    marca_id: Option<Uuid>,
+    #[serde(default)]
+    requiere_autorizacion: bool,
+}
+
+impl From<CrearCanalDto> for DatosCanal {
+    fn from(d: CrearCanalDto) -> Self {
+        Self {
+            plataforma: d.plataforma,
+            nombre: d.nombre,
+            id_externo: d.id_externo,
+            marca_id: d.marca_id.map(MarcaId::desde),
+            requiere_autorizacion: d.requiere_autorizacion,
+        }
+    }
+}
+
+/// Cuerpo de `PATCH …/canales/{c}`: `"marca_id": null` quita la marca; no mandarlo la deja igual.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditarCanalDto {
+    version: i32,
+    nombre: Option<String>,
+    #[serde(default, deserialize_with = "presente")]
+    marca_id: Option<Option<Uuid>>,
+    estado: Option<String>,
+    requiere_autorizacion: Option<bool>,
+}
+
+impl From<EditarCanalDto> for CambiarCanal {
+    fn from(d: EditarCanalDto) -> Self {
+        Self {
+            version: Version(d.version),
+            nombre: d.nombre,
+            marca_id: d.marca_id.map(|m| m.map(MarcaId::desde)),
+            estado: d.estado,
+            requiere_autorizacion: d.requiere_autorizacion,
         }
     }
 }

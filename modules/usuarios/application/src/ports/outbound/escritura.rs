@@ -1,6 +1,6 @@
 //! Puertos de salida de los comandos: escribir membresías y devolver cómo quedaron, como entidad del dominio.
 
-use kernel::{Autor, EmpresaId, ErrorAlmacen, Permiso, RolId, UsuarioId, Version};
+use kernel::{Autor, EmpresaId, ErrorAlmacen, MarcaId, Permiso, RolId, UsuarioId, Version};
 use std::future::Future;
 use usuarios_domain::{EstadoMembresia, Miembro, NuevoMiembro, RolConPermisos};
 
@@ -19,6 +19,8 @@ pub enum ErrorGuardar {
     RolProtegido,
     #[error("la membresía cambió desde que se leyó")]
     ConflictoVersion,
+    #[error("hay una marca que no es de la empresa")]
+    MarcaNoExiste,
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }
@@ -71,6 +73,23 @@ pub trait GuardarPermisosRol: Send + Sync {
         permisos: &[Permiso],
         version: Version,
     ) -> impl Future<Output = Result<RolConPermisos, ErrorGuardar>> + Send;
+}
+
+/// Escribir las marcas asignadas a una persona. Como los otros de escritura, recibe el [`Autor`] y deja su fila de
+/// auditoría en la MISMA transacción (013-R9).
+pub trait GuardarMarcasDePersona: Send + Sync {
+    /// Deja a la persona con exactamente `marcas` (sin repetir; vacío quita todas) en una transacción: agrega las que le
+    /// faltan y borra las que sobran, y repetirlo no cambia nada. Devuelve cómo quedaron, ordenadas por id.
+    /// [`ErrorGuardar::NoExiste`] si la persona no está en la empresa y [`ErrorGuardar::MarcaNoExiste`] si la base rechaza
+    /// una marca por ser de otra empresa. Si el conjunto de verdad cambió, anota `asignar_marcas` sobre la persona con
+    /// las marcas de antes y las de ahora; si pidió el mismo conjunto, no anota nada.
+    fn reemplazar_marcas(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+        marcas: &[MarcaId],
+    ) -> impl Future<Output = Result<Vec<MarcaId>, ErrorGuardar>> + Send;
 }
 
 /// Escribir los roles base de una empresa.

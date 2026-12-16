@@ -1,7 +1,7 @@
 //! Handlers de los comandos de usuarios (`POST`, `PATCH` y `PUT`): cada uno llama a un caso de uso de
 //! [`ComandosUsuarios`]. El `PUT` cambia los permisos de un rol.
 
-use crate::dto::{AgregarDto, CambiarPermisosDto, CambiarRolDto, MiembroDto, PermisosRolDto};
+use crate::dto::{AgregarDto, CambiarPermisosDto, CambiarRolDto, MarcasDto, MiembroDto, PermisosRolDto};
 use crate::error::a_http;
 use crate::ids;
 use axum::Json;
@@ -11,7 +11,7 @@ use axum::response::IntoResponse;
 use kernel::{EmpresaId, RolId};
 use plataforma::http::{ActorActual, ErrorHttp, JsonValido, RutaValida};
 use std::sync::Arc;
-use usuarios_application::ComandosUsuarios;
+use usuarios_application::{ComandosMarcasDePersona, ComandosUsuarios};
 use uuid::Uuid;
 
 /// `POST …/usuarios`: suma una persona con [`ComandosUsuarios::agregar`] y responde 201 con `Location`.
@@ -85,4 +85,20 @@ pub(crate) async fn activar<C: ComandosUsuarios>(
 ) -> Result<Json<MiembroDto>, ErrorHttp> {
     let (e, u) = ids(r);
     Ok(Json(comandos.activar(&actor, e, u).await.map_err(a_http)?.into()))
+}
+
+/// `PUT …/usuarios/{usuario_id}/marcas`: deja a la persona con esas marcas con [`ComandosMarcasDePersona::asignar_marcas`];
+/// repetirlo da lo mismo. Una marca de otra empresa o archivada responde 422.
+pub(crate) async fn asignar_marcas<C: ComandosMarcasDePersona>(
+    State(comandos): State<Arc<C>>,
+    ActorActual(actor): ActorActual,
+    RutaValida(r): RutaValida<(Uuid, Uuid)>,
+    JsonValido(d): JsonValido<MarcasDto>,
+) -> Result<Json<MarcasDto>, ErrorHttp> {
+    let (e, u) = ids(r);
+    let marcas = comandos
+        .asignar_marcas(&actor, e, u, d.into())
+        .await
+        .map_err(a_http)?;
+    Ok(Json(marcas.into()))
 }

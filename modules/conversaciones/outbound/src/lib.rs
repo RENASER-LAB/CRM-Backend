@@ -22,11 +22,21 @@ macro_rules! linea_sql {
     };
 }
 
+/// Las columnas de un canal que leen la lista, la API pública y el `RETURNING` de escribir (spec 026). Es una macro para poder
+/// juntarlas con `concat!` y que el SQL quede fijo al compilar, igual que [`linea_sql`].
+macro_rules! columnas_canal {
+    () => {
+        "id, marca_id, plataforma, nombre, id_externo, estado, requiere_autorizacion, integracion_id, cuenta_anuncios_id, version"
+    };
+}
+
 mod administracion;
 mod asesores;
 mod auditoria;
+mod canales;
 mod contactos;
 mod empresas;
+mod encolado;
 mod entrantes;
 mod escritura;
 mod filas;

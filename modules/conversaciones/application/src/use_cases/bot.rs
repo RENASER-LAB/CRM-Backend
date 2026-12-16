@@ -27,9 +27,9 @@ use kernel::{Autor, CanalId, ConversacionId, CuentaBot, EmpresaId, MensajeId};
 
 /// Los casos de uso del bot, genéricos sobre el almacén, la consulta a empresas, los contactos y el reloj (DIP).
 pub struct ServicioComandosBot<A, E, C, R> {
-    almacen: A,
-    empresas: E,
-    contactos: C,
+    pub(super) almacen: A,
+    pub(super) empresas: E,
+    pub(super) contactos: C,
     reloj: R,
 }
 
@@ -47,7 +47,7 @@ where
     }
 
     /// La empresa existe y está activa: el bot no registra nada en una empresa suspendida ni inexistente. Solo lee su estado.
-    async fn empresa_activa(&self, empresa: EmpresaId) -> Result<(), ErrorChats> {
+    pub(super) async fn empresa_activa(&self, empresa: EmpresaId) -> Result<(), ErrorChats> {
         match estado_empresa(&self.empresas, empresa).await? {
             EstadoEmpresa::Activa => Ok(()),
             EstadoEmpresa::Suspendida => Err(ErrorChats::EmpresaSuspendida),
