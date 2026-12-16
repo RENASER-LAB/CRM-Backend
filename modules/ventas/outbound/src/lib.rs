@@ -1,0 +1,1 @@
+//! Adaptadores de salida de ventas: PostgreSQL con seguridad por fila (esquema `ventas`, sus migraciones en `migrations/`), uno por lado (escritura y lectura). Vacío por ahora (spec 020, T0); llegan con T3.

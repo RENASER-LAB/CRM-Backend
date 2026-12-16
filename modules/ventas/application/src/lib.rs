@@ -1,0 +1,1 @@
+//! Casos de uso de ventas (pedidos, enlaces de pago, pagos con captura, revisión y reembolsos con aprobación), partidos en comandos y consultas. No conoce HTTP ni la base (ARCH-01). Vacío por ahora (spec 020, T0); llegan con T3.

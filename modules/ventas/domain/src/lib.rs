@@ -1,0 +1,1 @@
+//! Dominio de ventas: productos, pedidos, pagos, saldo, estado del cobro y reembolsos, con sus reglas. No conoce HTTP, base de datos ni runtime (ARCH-01). Vacío por ahora (spec 020, T0); las reglas llegan con T1.
