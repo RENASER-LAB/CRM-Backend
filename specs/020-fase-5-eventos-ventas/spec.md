@@ -77,3 +77,10 @@ enlaces_pago, pagos y reembolsos.
    cobrado se calculan, no se guardan.
 8. **Orden:** el plan se aprueba ahora; el código empieza cuando contactos y seguimiento estén en main (chats solo para
    enviar recordatorios).
+
+## Escenarios (los de `escenarios.md` que ya tienen prueba)
+### Ventas
+
+### Eventos
+
+### HTTP y E2E
