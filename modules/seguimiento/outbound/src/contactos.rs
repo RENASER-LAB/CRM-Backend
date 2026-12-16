@@ -92,7 +92,6 @@ impl<B: RegistrarAceptacionDeLanding, Q: Send + Sync> AceptarEnContactos for Con
             .await
         {
             Ok(()) => Ok(()),
-            Err(ErrorAceptacion::Retirado) => Err(ErrorAceptarContacto::Retirado),
             Err(ErrorAceptacion::DatoInvalido { campo }) => Err(ErrorAceptarContacto::DatoInvalido(campo)),
             Err(ErrorAceptacion::ContactoNoExiste) => Err(ErrorAceptarContacto::NoExiste),
             Err(ErrorAceptacion::EmpresaNoExiste) => Err(ErrorAceptarContacto::EmpresaNoExiste),

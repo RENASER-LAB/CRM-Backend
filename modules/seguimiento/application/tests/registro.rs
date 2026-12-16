@@ -18,7 +18,7 @@ use seguimiento_application::ports::outbound::{
     ZONA_POR_DEFECTO,
 };
 use seguimiento_domain::{NuevoLead, Origen};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -66,12 +66,11 @@ impl ConsultaEmpresa for Empresas {
     }
 }
 
-/// Lo que guardó contactos: los contactos por (empresa, teléfono), la aceptación de cada uno y quién retiró.
+/// Lo que guardó contactos: los contactos por (empresa, teléfono), y la aceptación de cada uno.
 #[derive(Default)]
 struct EstadoContactos {
     contactos: HashMap<(EmpresaId, String), ContactoId>,
     aceptaciones: Vec<(ContactoId, AceptacionParaContactos)>,
-    retirados: HashSet<ContactoId>,
 }
 
 #[derive(Clone, Default)]
@@ -84,10 +83,6 @@ impl Contactos {
 
     fn aceptaciones(&self) -> Vec<(ContactoId, AceptacionParaContactos)> {
         self.0.lock().unwrap().aceptaciones.clone()
-    }
-
-    fn retirar(&self, c: ContactoId) {
-        self.0.lock().unwrap().retirados.insert(c);
     }
 }
 
@@ -117,7 +112,7 @@ impl ResolverContacto for Contactos {
 }
 
 impl AceptarEnContactos for Contactos {
-    /// Como contactos: una baja lo rechaza sin guardar nada; si no, agrega la aceptación.
+    /// Como contactos: agrega la aceptación (también a quien se había dado de baja).
     async fn aceptar_desde_landing(
         &self,
         _: EmpresaId,
@@ -125,9 +120,6 @@ impl AceptarEnContactos for Contactos {
         a: AceptacionParaContactos,
     ) -> Result<(), ErrorAceptarContacto> {
         let mut s = self.0.lock().unwrap();
-        if s.retirados.contains(&c) {
-            return Err(ErrorAceptarContacto::Retirado);
-        }
         s.aceptaciones.push((c, a));
         Ok(())
     }
@@ -303,26 +295,6 @@ async fn sin_consentimiento_no_se_crea_nada_ni_el_contacto() {
             m.contactos.aceptaciones().len()
         ),
         (0, 0, 0)
-    );
-}
-
-#[tokio::test]
-async fn quien_retiro_su_consentimiento_es_suprimido_y_no_queda_nada() {
-    // Aceptación: 027-A3
-    // Seguridad: una persona suprimida no vuelve a entrar por una landing.
-    let m = mundo();
-    let primero = m.s.registrar(A, registro("reg-1", "+51987654321")).await.unwrap();
-    m.contactos.retirar(primero.contacto);
-    assert_eq!(
-        m.s.registrar(A, registro("reg-2", "+51987654321"))
-            .await
-            .unwrap_err(),
-        ErrorRegistro::Suprimido
-    );
-    assert_eq!(
-        (m.leads.leads(), m.contactos.aceptaciones().len()),
-        (1, 1),
-        "nada nuevo"
     );
 }
 

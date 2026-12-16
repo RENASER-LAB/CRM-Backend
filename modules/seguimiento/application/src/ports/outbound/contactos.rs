@@ -55,9 +55,6 @@ pub struct AceptacionParaContactos {
 /// Por qué contactos no pudo guardar la aceptación.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ErrorAceptarContacto {
-    /// El contacto retiró su consentimiento de promociones por WhatsApp.
-    #[error("el contacto retiró su consentimiento")]
-    Retirado,
     #[error("dato inválido: {0}")]
     DatoInvalido(&'static str),
     #[error("el contacto no existe en la empresa")]
@@ -72,8 +69,8 @@ pub enum ErrorAceptarContacto {
 
 /// Registrar en contactos que la persona aceptó recibir mensajes (un comando de otro módulo).
 pub trait AceptarEnContactos: Send + Sync {
-    /// Guarda la aceptación con su prueba (versión, texto, IP), rellena el nombre si estaba vacío y suma el correo si es libre; si
-    /// el contacto había retirado su consentimiento, [`ErrorAceptarContacto::Retirado`] sin guardar nada.
+    /// Guarda la aceptación con su prueba (versión, texto, IP), rellena el nombre si estaba vacío y suma el correo si es libre;. Quien se había dado de baja queda
+    /// aceptado otra vez.
     fn aceptar_desde_landing(
         &self,
         empresa: EmpresaId,

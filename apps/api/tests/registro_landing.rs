@@ -316,9 +316,9 @@ async fn sin_consentimiento_no_se_crea_ni_el_contacto() {
 }
 
 #[tokio::test]
-async fn quien_retiro_su_consentimiento_es_suprimido_y_no_queda_nada_nuevo() {
+async fn quien_se_dio_de_baja_y_vuelve_a_aceptar_queda_aceptado_con_una_fila_nueva() {
     // Aceptación: 027-A3
-    // Seguridad: una baja de promociones por WhatsApp no se revierte desde una landing; una baja de otra finalidad no estorba.
+    // Seguridad: la baja es historia y no se toca: volver a aceptar agrega una fila, nunca corrige la baja.
     let Some((app, pool)) = app().await else { return };
     let e = nueva_empresa(&app).await;
     let s = servicio(&pool);
@@ -344,26 +344,32 @@ async fn quien_retiro_su_consentimiento_es_suprimido_y_no_queda_nada_nuevo() {
         }
     };
     baja("recordatorios").await;
-    s.registrar(empresa_de(&e), registro("reg-2", &tel(3)))
+    baja("promociones").await;
+    let segundo = s
+        .registrar(empresa_de(&e), registro("reg-2", &tel(3)))
         .await
         .unwrap();
-    baja("promociones").await;
-    let antes = (
-        contar(&pool, &e, "seguimiento.leads").await,
-        contar(&pool, &e, "contactos.consentimientos").await,
-        contar(&pool, &e, "seguimiento.oportunidades").await,
+    assert!(segundo.nuevo);
+    assert_eq!(segundo.contacto, primero.contacto);
+    let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
+    let historial: Vec<(String, bool, String)> = sqlx::query_as(
+        "SELECT finalidad, otorgado, fuente FROM contactos.consentimientos
+         WHERE finalidad = 'promociones' AND canal = 'whatsapp' ORDER BY registrado_en, id",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        historial,
+        vec![
+            ("promociones".to_owned(), true, "landing".to_owned()),
+            ("promociones".to_owned(), false, "manual".to_owned()),
+            ("promociones".to_owned(), true, "landing".to_owned()),
+        ],
+        "la aceptación, la baja (intacta) y la aceptación nueva"
     );
-    let err = s
-        .registrar(empresa_de(&e), registro("reg-3", &tel(3)))
-        .await
-        .unwrap_err();
-    assert_eq!(err, ErrorRegistro::Suprimido);
-    let despues = (
-        contar(&pool, &e, "seguimiento.leads").await,
-        contar(&pool, &e, "contactos.consentimientos").await,
-        contar(&pool, &e, "seguimiento.oportunidades").await,
-    );
-    assert_eq!(antes, despues, "no queda nada nuevo");
+    assert_eq!(contar(&pool, &e, "seguimiento.leads").await, 2);
 }
 
 #[tokio::test]

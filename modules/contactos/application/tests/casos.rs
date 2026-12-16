@@ -1056,9 +1056,9 @@ async fn la_aceptacion_de_landing_suma_el_consentimiento_el_nombre_y_el_correo()
 }
 
 #[tokio::test]
-async fn quien_retiro_su_consentimiento_no_vuelve_a_aceptar_por_la_landing() {
+async fn quien_se_dio_de_baja_y_vuelve_a_aceptar_por_la_landing_queda_aceptado_con_una_fila_nueva() {
     // Aceptación: 027-A3
-    // Seguridad: una baja de promociones por WhatsApp no se revierte desde una landing (no hay forma de saltarla).
+    // Seguridad: la baja anterior queda en el historial, intacta: la aceptación nueva es una fila más, nunca una corrección.
     let s = servicio();
     let id = crear(&s, A, con_telefono("+51987654321")).await;
     s.c.registrar_consentimiento(
@@ -1070,25 +1070,17 @@ async fn quien_retiro_su_consentimiento_no_vuelve_a_aceptar_por_la_landing() {
     .await
     .unwrap();
     let antes = s.almacen.filas_de_historial(A);
-    let e =
-        s.c.registrar_aceptacion_de_landing(A, id, aceptacion(Some("Ana"), None))
-            .await
-            .unwrap_err();
-    assert_eq!(e, ErrorAceptacion::Retirado);
-    assert_eq!(s.almacen.filas_de_historial(A), antes, "no se guardó nada");
-    // Otra finalidad retirada no cuenta: solo el par promociones/whatsapp.
-    let otro = crear(&s, A, con_telefono("+51922222222")).await;
-    s.c.registrar_consentimiento(
-        &maneja(A),
-        A,
-        otro,
-        consentimiento("recordatorios", "whatsapp", false),
-    )
-    .await
-    .unwrap();
-    s.c.registrar_aceptacion_de_landing(A, otro, aceptacion(None, None))
+    s.c.registrar_aceptacion_de_landing(A, id, aceptacion(Some("Ana"), None))
         .await
         .unwrap();
+    assert_eq!(s.almacen.filas_de_historial(A), antes + 1);
+    let ficha = s.q.ver(&maneja(A), A, id).await.unwrap();
+    let k = &ficha.consentimientos[0];
+    assert_eq!(
+        (k.finalidad, k.canal, k.otorgado, k.fuente.as_str()),
+        ("promociones", "whatsapp", true, "landing"),
+        "lo vigente es la aceptación"
+    );
 }
 
 #[tokio::test]

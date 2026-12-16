@@ -13,7 +13,8 @@ celular y no terminó), del que solo se implementan las reglas puras.
 ## Decisiones del dueño que mandan (no se vuelven a preguntar)
 - **D8 (spec 018):** un contacto no tiene dos oportunidades abiertas en la misma marca. Aquí **se reusa la abierta**, no se da 409.
 - **Idempotencia** por empresa e `id_externo`; **actor `sistema`** en la auditoría; **sin datos personales** en la auditoría.
-- Si el contacto **retiró el consentimiento** o está suprimido, el registro responde `Suprimido` y no guarda nada.
+- **Quien se dio de baja y vuelve a aceptar en una landing queda aceptado otra vez** (dueño, 2026-12-16): fila nueva en el historial; la baja
+  anterior no se toca. No existe `Suprimido` ni `Retirado`.
 - Lo que estaba en `docs/bd/modelo.txt` se usa tal cual; **no se inventan tablas**: lo que no cabe se anota como pregunta.
 
 ## Firmas (API pública)
@@ -36,7 +37,7 @@ pub struct RegistroLanding {
     pub calificado: Option<bool>, pub puntaje: Option<i32>,
 }
 pub struct LeadRegistrado { pub contacto: ContactoId, pub lead: LeadId, pub oportunidad: OportunidadId, pub nuevo: bool }
-pub enum ErrorRegistro { SinConsentimiento, Suprimido, DatoInvalido { campo: &'static str }, EmpresaNoDisponible, Almacen(ErrorAlmacen) }
+pub enum ErrorRegistro { SinConsentimiento, DatoInvalido { campo: &'static str }, EmpresaNoDisponible, Almacen(ErrorAlmacen) }
 pub trait RegistrarDesdeLanding: Send + Sync {
     fn registrar(&self, empresa: EmpresaId, registro: RegistroLanding)
         -> impl Future<Output = Result<LeadRegistrado, ErrorRegistro>> + Send;
@@ -44,7 +45,7 @@ pub trait RegistrarDesdeLanding: Send + Sync {
 
 // contactos-api (operación nueva, sin actor)
 pub struct AceptacionDeLanding { pub nombre: Option<String>, pub correo: Option<String>, pub version: String, pub texto: String, pub ip: Option<IpAddr> }
-pub enum ErrorAceptacion { Retirado, DatoInvalido { campo: &'static str }, ContactoNoExiste, EmpresaNoExiste, EmpresaSuspendida, Almacen(ErrorAlmacen) }
+pub enum ErrorAceptacion { DatoInvalido { campo: &'static str }, ContactoNoExiste, EmpresaNoExiste, EmpresaSuspendida, Almacen(ErrorAlmacen) }
 pub trait RegistrarAceptacionDeLanding: Send + Sync {
     fn registrar_aceptacion_de_landing(&self, empresa: EmpresaId, contacto: ContactoId, aceptacion: AceptacionDeLanding)
         -> impl Future<Output = Result<(), ErrorAceptacion>> + Send;
@@ -59,9 +60,8 @@ una carrera). La oportunidad puede ser una reusada aunque `nuevo` sea `true`.
   teléfono E.164 lo valida contactos. Falla con `DatoInvalido{campo}`.
 - **027-R2** Sin `otorgado` el registro es `SinConsentimiento`: no se crea ni el contacto.
 - **027-R3** Busca o crea el contacto por teléfono (`contactos-api`) y registra la aceptación con versión, texto, IP y la hora del
-  servidor (finalidad `promociones`, canal `whatsapp`, fuente `landing`; la misma versión, texto e IP ya registrados no se repiten). Si el
-  último consentimiento de ese par es una baja,
-  responde `Suprimido` y no guarda lead, oportunidad ni consentimiento nuevo. Rellena el nombre solo si el contacto no tenía y
+  servidor (finalidad `promociones`, canal `whatsapp`, fuente `landing`; la misma versión, texto e IP ya vigentes no se repiten). Si el
+  último consentimiento de ese par es una baja, la aceptación es una fila nueva y la baja no se toca. Rellena el nombre solo si el contacto no tenía y
   suma el correo si no es de otro contacto; nunca pisa lo que ya había.
 - **027-R4** Crea el lead (`origen` = la vía, `id_externo`, `campana_id`, `calificado`, `puntaje`, y en `datos_originales` el origen
   de la publicidad y el código de campaña, sin datos personales) con sus respuestas en `lead_respuestas` (una fila por pregunta; una
@@ -82,8 +82,8 @@ una carrera). La oportunidad puede ser una reusada aunque `nuevo` sea `true`.
 1. **[027-A1]** Dado un registro completo de una persona nueva, entonces queda su contacto (nombre y correo), su consentimiento con versión,
    texto e IP, su lead con origen `landing`, `calificado`, `puntaje` y respuestas, y una oportunidad `nuevo` con 4 tareas; `nuevo` es `true`.
 2. **[027-A2]** Dado un registro sin `otorgado`, entonces `SinConsentimiento` y no existe ni el contacto.
-3. **[027-A3]** Dado un contacto que retiró su consentimiento, cuando se registra otra vez por la landing, entonces `Suprimido` y no hay lead,
-   oportunidad ni consentimiento nuevos.
+3. **[027-A3]** Dado un contacto que se dio de baja (promociones por WhatsApp), cuando se registra otra vez por la landing, entonces queda aceptado otra vez: hay una
+   fila nueva en su historial de consentimientos (la baja anterior no se toca) y el lead se guarda.
 4. **[027-A4]** Dado el mismo `id_externo` dos veces, entonces la segunda devuelve lo mismo con `nuevo = false` y hay una sola fila de cada
    cosa; con ocho pedidos a la vez, también.
 5. **[027-A5]** Dado un contacto con una oportunidad abierta en la marca, cuando se registra con otro `id_externo`, entonces se reusa la
@@ -114,8 +114,6 @@ una carrera). La oportunidad puede ser una reusada aunque `nuevo` sea `true`.
    que es del dueño. La prueba del consentimiento también agrega `version_texto`, `texto` e `ip` a `contactos.consentimientos` (0004).
 3. **Opción múltiple:** `lead_respuestas` tiene una fila por pregunta. Se guarda una opción por línea (los valores no pueden traer saltos de
    línea, así que no hay ambigüedad). Alternativa: cambiar la clave primaria para una fila por opción.
-4. **«Suprimido»:** no hay en contactos una lista de supresión aparte; se entiende como «el último consentimiento de promociones por WhatsApp es
-   una baja». ¿Quien se dio de baja puede volver a aceptar desde una landing? Hoy no: responde `Suprimido`.
 5. **Finalidad y canal:** la aceptación de la landing se guarda como `promociones` por `whatsapp`. ¿También `email`, o `recordatorios`?
 6. **Oportunidad reusada:** hoy no deja una nota en su línea de tiempo cuando una persona se vuelve a registrar. ¿Se quiere?
 7. **Asesor:** la oportunidad nace sin asesor (la toma quien maneje seguimiento, como en 018). ¿Se reparte por turno?

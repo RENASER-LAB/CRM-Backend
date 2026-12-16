@@ -103,9 +103,6 @@ pub trait GuardarConsentimiento: Send + Sync {
 /// Por qué no se pudo guardar la aceptación de una landing.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ErrorAceptar {
-    /// El último consentimiento del contacto para promociones por WhatsApp es una baja.
-    #[error("el contacto retiró su consentimiento")]
-    Retirado,
     #[error("el contacto no existe en la empresa")]
     NoExiste,
     #[error(transparent)]
@@ -114,10 +111,10 @@ pub enum ErrorAceptar {
 
 /// Escribir la aceptación que una persona da al llenar una landing.
 pub trait GuardarAceptacionDeLanding: Send + Sync {
-    /// En una transacción fijada a la empresa y con el contacto bloqueado: si el último consentimiento `promociones` por
-    /// `whatsapp` es una baja, [`ErrorAceptar::Retirado`] sin guardar nada; si no, agrega la fila del historial con versión,
-    /// texto e IP, rellena el nombre solo si estaba vacío, suma el correo si es libre y anota `aceptar_desde_landing`
-    /// (sin datos personales). [`ErrorAceptar::NoExiste`] si el contacto no es de la empresa.
+    /// En una transacción fijada a la empresa y con el contacto bloqueado: agrega la fila del historial con versión, texto e IP
+    /// (también a quien se había dado de baja: es una fila nueva y la baja anterior no se toca; la misma prueba ya vigente no se
+    /// repite), rellena el nombre solo si estaba vacío, suma el correo si es libre y anota `aceptar_desde_landing` (sin datos
+    /// personales). [`ErrorAceptar::NoExiste`] si el contacto no es de la empresa.
     fn aceptar_desde_landing(
         &self,
         autor: &Autor,

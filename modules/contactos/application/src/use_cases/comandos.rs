@@ -283,7 +283,6 @@ where
             .aceptar_desde_landing(&Autor::sistema(), empresa, contacto, &valida)
             .await
             .map_err(|e| match e {
-                ErrorAceptar::Retirado => ErrorAceptacion::Retirado,
                 ErrorAceptar::NoExiste => ErrorAceptacion::ContactoNoExiste,
                 ErrorAceptar::Almacen(a) => ErrorAceptacion::Almacen(a),
             })

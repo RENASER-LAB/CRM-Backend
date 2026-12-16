@@ -121,9 +121,6 @@ pub enum ErrorRegistro {
     /// La persona no aceptó recibir mensajes: no se guarda nada, ni el contacto.
     #[error("sin consentimiento")]
     SinConsentimiento,
-    /// La persona retiró su consentimiento (o está suprimida): no se guarda nada.
-    #[error("la persona retiró su consentimiento")]
-    Suprimido,
     /// Un dato no sirve; `campo` dice cuál. Reintentar no lo arregla.
     #[error("dato inválido: {campo}")]
     DatoInvalido { campo: &'static str },
@@ -141,7 +138,8 @@ pub trait RegistrarDesdeLanding: Send + Sync {
     /// Busca o crea el contacto por teléfono, registra su consentimiento (versión, texto e IP), crea el lead con sus respuestas y
     /// la oportunidad con su cadencia (o reusa la abierta de esa marca) y deja su auditoría con autor `sistema`, sin datos
     /// personales. Es idempotente por `(empresa, vía, id_externo)`, también con pedidos a la vez: el segundo devuelve lo mismo con
-    /// `nuevo = false`. Con un contacto que retiró su consentimiento responde [`ErrorRegistro::Suprimido`] sin guardar nada.
+    /// `nuevo = false`. Quien se había dado de baja y vuelve a registrarse queda aceptado otra vez (fila nueva en su
+    /// historial; la baja anterior no se toca).
     fn registrar(
         &self,
         empresa: EmpresaId,

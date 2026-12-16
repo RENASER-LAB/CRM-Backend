@@ -75,7 +75,7 @@ where
 {
     /// En este orden, para no guardar nada si algo falla: sin `otorgado`, [`ErrorRegistro::SinConsentimiento`]; luego los datos
     /// ([`NuevoLead::validar`]); la empresa activa; si ese `id_externo` ya está registrado, devuelve lo mismo con `nuevo = false`;
-    /// busca o crea el contacto (contactos valida el teléfono); registra la aceptación (una baja es `Suprimido`) y al final
+    /// busca o crea el contacto (contactos valida el teléfono); registra la aceptación (quien se dio de baja queda aceptado otra vez) y al final
     /// [`GuardarLeadDeLanding::registrar`] guarda lead, respuestas, oportunidad y auditoría en una transacción. El contacto y la
     /// aceptación son de contactos, con su propia transacción: si guardar el lead falla, quedan y reintentar los reutiliza.
     async fn registrar(
@@ -125,7 +125,6 @@ where
             )
             .await
             .map_err(|e| match e {
-                ErrorAceptarContacto::Retirado => ErrorRegistro::Suprimido,
                 ErrorAceptarContacto::DatoInvalido(campo) => ErrorRegistro::DatoInvalido { campo },
                 ErrorAceptarContacto::EmpresaNoExiste | ErrorAceptarContacto::EmpresaSuspendida => {
                     ErrorRegistro::EmpresaNoDisponible

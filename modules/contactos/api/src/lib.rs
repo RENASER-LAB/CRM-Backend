@@ -116,10 +116,6 @@ pub struct AceptacionDeLanding {
 /// Por qué no se pudo registrar la aceptación de una landing.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ErrorAceptacion {
-    /// El último consentimiento del contacto para promociones por WhatsApp es una baja: no se le vuelve a registrar desde una
-    /// landing. No se guarda nada.
-    #[error("el contacto retiró su consentimiento")]
-    Retirado,
     /// Un dato no sirve (el campo dice cuál: `nombre`, `correo`, `version` o `texto`): reintentar no lo arregla.
     #[error("dato inválido: {campo}")]
     DatoInvalido { campo: &'static str },
@@ -138,8 +134,9 @@ pub enum ErrorAceptacion {
 /// Registrar que una persona aceptó recibir mensajes al llenar una landing. La implementa el servicio de comandos de contactos y
 /// la conecta `apps/api`; la usa seguimiento al registrar a quien llega de un anuncio.
 pub trait RegistrarAceptacionDeLanding: Send + Sync {
-    /// En una sola transacción: comprueba que el contacto no haya retirado su consentimiento ([`ErrorAceptacion::Retirado`]),
-    /// agrega al historial «aceptó promociones por WhatsApp» con la versión, el texto y la IP (la fuente es `landing`), rellena
+    /// En una sola transacción: agrega al historial «aceptó promociones por WhatsApp» con la versión, el texto y la IP (la fuente es
+    /// `landing`; quien se había dado de baja y vuelve a aceptar queda aceptado otra vez: es una fila nueva y la baja anterior no se
+    /// toca, decisión del dueño del 2026-12-16; la misma versión, texto e IP ya vigentes no se repiten), rellena
     /// el nombre si el contacto no tenía y suma el correo si no es de otro contacto. Un correo que ya es de otro contacto se
     /// ignora sin error, para no revelar de quién es. Deja su fila de auditoría (autor: el sistema) sin nombre, correo, IP ni
     /// texto.

@@ -358,8 +358,8 @@ impl GuardarConsentimiento for Almacen {
 }
 
 impl GuardarAceptacionDeLanding for Almacen {
-    /// Como PostgreSQL: el contacto es de la empresa, una baja vigente de promociones por WhatsApp lo rechaza sin guardar nada, la
-    /// aceptación se suma al historial, el nombre solo se rellena si estaba vacío y un correo repetido en la empresa se ignora.
+    /// Como PostgreSQL: el contacto es de la empresa, la
+    /// aceptación se suma al historial (también a quien se había dado de baja), el nombre solo se rellena si estaba vacío y un correo repetido en la empresa se ignora.
     async fn aceptar_desde_landing(
         &self,
         autor: &Autor,
@@ -368,15 +368,8 @@ impl GuardarAceptacionDeLanding for Almacen {
         a: &AceptacionValida,
     ) -> Result<(), ErrorAceptar> {
         let mut e = self.estado.lock().unwrap();
-        let Some(actual) = e.completo(empresa, contacto) else {
+        if e.completo(empresa, contacto).is_none() {
             return Err(ErrorAceptar::NoExiste);
-        };
-        let vigente = actual
-            .consentimientos
-            .iter()
-            .find(|k| k.finalidad == Finalidad::Promociones && k.canal == Canal::Whatsapp);
-        if vigente.is_some_and(|k| !k.otorgado) {
-            return Err(ErrorAceptar::Retirado);
         }
         let k = Consentimiento {
             finalidad: Finalidad::Promociones,

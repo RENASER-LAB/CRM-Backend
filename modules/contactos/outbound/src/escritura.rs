@@ -460,7 +460,7 @@ struct UltimoConsentimiento {
 
 impl GuardarAceptacionDeLanding for EscrituraContactosPg {
     /// En una transacción fijada a la empresa: bloquea la fila del contacto con [`bloquear_contacto`] (así una baja y una aceptación a la vez se ordenan), lee
-    /// el último consentimiento de `promociones` por `whatsapp` (una baja es [`ErrorAceptar::Retirado`] y no queda nada), agrega la
+    /// el último consentimiento de `promociones` por `whatsapp` (si es una baja, la aceptación es una fila nueva y la baja no se toca), agrega la
     /// fila con versión, texto e IP, suma el correo si es libre (`ON CONFLICT DO NOTHING`: si es de otro contacto se ignora) y
     /// rellena el nombre solo si estaba vacío, subiendo la versión una vez si algo cambió; al final anota `aceptar_desde_landing`.
     async fn aceptar_desde_landing(
@@ -474,8 +474,9 @@ impl GuardarAceptacionDeLanding for EscrituraContactosPg {
         let Some(nombre_actual) = bloquear_contacto(&mut tx, empresa, contacto).await? else {
             return Err(ErrorAceptar::NoExiste);
         };
-        // El último consentimiento de ese par, con su prueba: una baja corta el paso; el mismo texto, versión e IP ya registrados
-        // no se vuelven a guardar (un reintento o dos pedidos a la vez no llenan el historial de filas iguales).
+        // El último consentimiento de ese par, con su prueba: el mismo texto, versión e IP ya vigentes no se vuelven a guardar (un
+        // reintento o dos pedidos a la vez no llenan el historial de filas iguales). Si el último es una baja, la aceptación es
+        // una fila nueva: la baja no se toca.
         let ultimo: Option<UltimoConsentimiento> = sqlx::query_as(
             "SELECT otorgado, version_texto, texto, host(ip) AS ip FROM contactos.consentimientos
              WHERE empresa_id = $1 AND contacto_id = $2 AND finalidad = $3 AND canal = $4
@@ -488,9 +489,6 @@ impl GuardarAceptacionDeLanding for EscrituraContactosPg {
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_almacen)?;
-        if ultimo.as_ref().is_some_and(|u| !u.otorgado) {
-            return Err(ErrorAceptar::Retirado);
-        }
         let ip = a.ip.map(|ip| ip.to_string());
         let ya_registrado = matches!(
             &ultimo,
