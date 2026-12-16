@@ -34,6 +34,8 @@ services:
       - "127.0.0.1:18450:8080"
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
+      # Tema de login «crm» (diseño de /ingresar del CRM). En start-dev no se cachea: se edita y se recarga la página.
+      - ./keycloak/themes/crm:/opt/keycloak/themes/crm:ro
     mem_limit: 1g
 
   swagger-ui:

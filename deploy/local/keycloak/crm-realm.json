@@ -1,6 +1,14 @@
 {
   "realm": "crm",
   "enabled": true,
+  "displayName": "Renaser",
+  "loginTheme": "crm",
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "es"
+  ],
+  "defaultLocale": "es",
+  "resetPasswordAllowed": true,
   "roles": {
     "realm": [
       {
