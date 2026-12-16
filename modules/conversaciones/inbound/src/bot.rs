@@ -11,7 +11,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use conversaciones_application::ComandosBot;
+use conversaciones_application::{ComandosBot, codigo_de_entrega};
 use kernel::{ConversacionId, EmpresaId, MensajeId};
 use plataforma::http::{BotActual, ConsultaValida, ErrorHttp, JsonValido, RutaValida};
 use serde::Serialize;
@@ -143,11 +143,6 @@ pub(crate) async fn confirmar<B: ComandosBot>(
         )
         .await
         .map_err(a_http)?;
-    let estado = match e {
-        conversaciones_api::Entrega::Enviado => "enviado",
-        conversaciones_api::Entrega::Entregado => "entregado",
-        conversaciones_api::Entrega::Leido => "leido",
-        conversaciones_api::Entrega::Fallido => "fallido",
-    };
+    let estado = codigo_de_entrega(e);
     Ok(Json(EntregaDto { estado }))
 }

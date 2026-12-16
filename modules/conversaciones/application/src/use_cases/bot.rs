@@ -7,6 +7,7 @@
 
 use super::acceso::estado_empresa;
 use super::error::ErrorChats;
+use crate::entrega::{a_la_api, al_dominio};
 use crate::ports::inbound::{ComandosBot, EntranteDelBot, MensajeDelBot, PedirPaseDelBot};
 use crate::ports::outbound::{
     CargarChat, ColaDeSalida, ConsultaEmpresa, ContactosDelChat, CuentasDelBot, EntranteAGuardar,
@@ -23,26 +24,6 @@ use conversaciones_domain::{
     ResumenDePase, Tema,
 };
 use kernel::{Autor, CanalId, ConversacionId, CuentaBot, EmpresaId, MensajeId};
-
-/// Pasa el estado de la entrega de la API pública al del dominio.
-const fn al_dominio(e: Entrega) -> EstadoEntrega {
-    match e {
-        Entrega::Enviado => EstadoEntrega::Enviado,
-        Entrega::Entregado => EstadoEntrega::Entregado,
-        Entrega::Leido => EstadoEntrega::Leido,
-        Entrega::Fallido => EstadoEntrega::Fallido,
-    }
-}
-
-/// Pasa el estado de la entrega del dominio al de la API pública.
-const fn a_la_api(e: EstadoEntrega) -> Entrega {
-    match e {
-        EstadoEntrega::Enviado => Entrega::Enviado,
-        EstadoEntrega::Entregado => Entrega::Entregado,
-        EstadoEntrega::Leido => Entrega::Leido,
-        EstadoEntrega::Fallido => Entrega::Fallido,
-    }
-}
 
 /// Los casos de uso del bot, genéricos sobre el almacén, la consulta a empresas, los contactos y el reloj (DIP).
 pub struct ServicioComandosBot<A, E, C, R> {

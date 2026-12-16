@@ -6,6 +6,7 @@ use crate::auditoria::{self, ENTIDAD_MENSAJE};
 use crate::escritura::EscrituraChatsPg;
 use conversaciones_api::{ARRIENDO, ARRIENDOS_MAXIMOS, ConfirmacionDeEntrega, Entrega, MensajeParaEnviar};
 use conversaciones_application::ports::outbound::{ColaDeSalida, ErrorGuardar};
+use conversaciones_application::{a_la_api, al_dominio};
 use conversaciones_domain::EstadoEntrega;
 use kernel::{Autor, CanalId, ConversacionId, EmpresaId, ErrorAlmacen, MensajeId};
 use plataforma::bd::{error_almacen, transaccion_de, viola_unica};
@@ -75,26 +76,6 @@ struct FilaSalida {
     contenido: Option<String>,
     plantilla_nombre: Option<String>,
     plantilla_idioma: Option<String>,
-}
-
-/// Pasa el estado del dominio al de la API pública.
-const fn a_la_api(e: EstadoEntrega) -> Entrega {
-    match e {
-        EstadoEntrega::Enviado => Entrega::Enviado,
-        EstadoEntrega::Entregado => Entrega::Entregado,
-        EstadoEntrega::Leido => Entrega::Leido,
-        EstadoEntrega::Fallido => Entrega::Fallido,
-    }
-}
-
-/// Pasa el estado de la API pública al del dominio.
-const fn al_dominio(e: Entrega) -> EstadoEntrega {
-    match e {
-        Entrega::Enviado => EstadoEntrega::Enviado,
-        Entrega::Entregado => EstadoEntrega::Entregado,
-        Entrega::Leido => EstadoEntrega::Leido,
-        Entrega::Fallido => EstadoEntrega::Fallido,
-    }
 }
 
 impl ColaDeSalida for EscrituraChatsPg {
