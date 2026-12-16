@@ -119,6 +119,22 @@ Corto a propósito: lo viejo se borra (queda en git).
   membresía activa, solo llamada, correo o WhatsApp marcan la atención, y contactos por lotes (hecho). Pendientes de otras APIs: la
   zona horaria de la empresa (`empresas-api`) y el equipo con `seguimiento:manejar` para el rendimiento (`usuarios-api`).
 
+## Estado verificado — 2026-12-16 (invitaciones, rama `feature/invitaciones`, spec 013 pieza B)
+- Escenarios 013-R5 a R8 (repuestos como escenarios numerados): invitar por correo con un rol y por contraseña o Google, reenviar,
+  anular, aceptar y listar las pendientes, en el módulo `usuarios` (tabla `usuarios.invitaciones`, migración **0015**). El token solo
+  se guarda como hash (SHA-256 que calcula PostgreSQL, sin crates nuevos); todo enlace que no sirve (vencido, usado, anulado, de otro
+  correo, sin correo verificado) da el mismo 404. Con contraseña, el backend crea la cuenta en Keycloak con la cuenta de servicio
+  `crm-invitaciones` (solo `manage-users`) y Keycloak manda el correo para poner contraseña y segundo factor; el correo de la invitación
+  sale por `notificaciones` (`Aviso::InvitacionAEmpresa`). Cada cambio deja su fila de auditoría en la misma transacción.
+- **Lo que solo mostró el Keycloak real (26.8.2):** una cuenta de servicio sin el scope `kc-admin-api` recibe 401 en la API de
+  administración (el cliente del realm de prueba lo trae), y abrir el enlace de `execute-actions-email` NO verifica el correo: por eso
+  `VERIFY_EMAIL` va entre las acciones.
+- `scripts/verificar.sh` en 0 y `scripts/e2e.sh` en 0 (sección «Invitaciones», Keycloak y Mailpit reales). Seguridad demostrada fallando:
+  se rompió a propósito cada regla (permiso, empresa ajena, vencido, usado, otro correo, hash, auditoría, RLS y permisos de la tabla,
+  cuenta de servicio con un rol de más) y cada prueba falló; después se restauró.
+- Decisiones del agente por confirmar con el dueño: `specs/013-fase-2-acceso/plan.md`, «Decisiones por confirmar» (vigencia de 7 días,
+  `acceso` obligatorio, no borrar la cuenta de Keycloak al anular, enlace `/aceptar-invitacion` y `CRM_URL_APP`, token en el cuerpo del correo).
+
 ## Siguiente paso
 - Login: 2.ª ronda del revisor, verificador, PR (base `fix/3-nombre-por-empresa`) y aprobación del dueño.
 - En paralelo, tres features desde el login, cada una en su worktree: los cinco tipos de prueba (004), OpenAPI con
