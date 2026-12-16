@@ -97,6 +97,12 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
 - Si algo salió mal, mejora el arnés, no solo el código: `arnes incidente "<qué pasó>"` y ciérralo con una mejora concreta.
 - Todo lo del backend vive dentro de esta carpeta; nada suelto en `~/Documentos`.
 
+## Conexión con el frontend
+- `../crm-prototipo` (Next.js, `oidc-client-ts`) entra por Keycloak con el cliente público `crm-frontend` (Authorization
+  Code + PKCE S256, sin secreto; vuelve a `http://localhost:3000/auth/callback`) y llama a la API con `Bearer`.
+- El backend abre CORS solo a los orígenes de `CRM_ORIGENES_CORS` (separados por comas; sin la variable, a ninguno).
+- El frontend lee la API y Keycloak de su `.env` (`NEXT_PUBLIC_*` solo para datos públicos; nunca secretos).
+
 ## Varios agentes en paralelo
 Cada sesión trabaja en su worktree. Para no pisarse ni duplicar:
 1. Antes de tocar algo **compartido** se avisa por mensaje a las otras sesiones del backend (`ListAgents`, `SendMessage`):

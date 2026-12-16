@@ -201,6 +201,7 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
             comandos_usuarios_con_aviso,
             consultas_usuarios,
         ))
+        .merge(identidad_inbound::rutas())
         .merge(publicaciones_inbound::rutas(
             pedir_publicaciones,
             consultas_publicaciones,

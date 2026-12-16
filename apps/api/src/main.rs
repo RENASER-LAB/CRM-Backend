@@ -39,7 +39,10 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
         None => tracing::warn!("sin DATABASE_URL_MIGRACIONES: no se corren las migraciones"),
     }
     let pool = bd::conectar(&config.url_bd, config.max_conexiones).await?;
-    let app = crm_api::aplicacion(pool.clone(), config.tiempo_pedido, config.keycloak.clone())?;
+    let app = http::con_cors(
+        crm_api::aplicacion(pool.clone(), config.tiempo_pedido, config.keycloak.clone())?,
+        &config.origenes_cors,
+    );
     let escucha = tokio::net::TcpListener::bind(config.direccion).await?;
     tracing::info!(direccion = %config.direccion, modo_correo = ?correo.modo(), agente_encendido = agente.encendido(), "crm-backend escuchando");
 

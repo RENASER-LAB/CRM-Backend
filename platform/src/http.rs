@@ -4,7 +4,7 @@
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Request, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{Next, from_fn};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -16,6 +16,7 @@ use sqlx::PgPool;
 use std::time::Duration;
 use tower_http::LatencyUnit;
 use tower_http::catch_panic::CatchPanicLayer;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::Level;
@@ -294,6 +295,33 @@ pub fn con_capas(router: Router, tiempo_pedido: Duration) -> Router {
                 ),
         )
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
+}
+
+/// CORS solo para `origenes` (los de `CRM_ORIGENES_CORS`): métodos y cabeceras que usa la API, y deja leer
+/// `Location` y `x-request-id`. Va por FUERA de todo en `apps/api`, así el preflight `OPTIONS` del navegador se responde
+/// antes de exigir sesión. Sin orígenes, no se agrega: ningún navegador de otro origen puede llamar (se niega).
+pub fn con_cors(router: Router, origenes: &[HeaderValue]) -> Router {
+    if origenes.is_empty() {
+        return router;
+    }
+    // `AllowOrigin::list` entra en pánico con «*»: la configuración ya lo rechaza, y aquí se filtra por si alguien
+    // llama a esta función sin pasar por ella. Abrir a cualquier origen nunca es una opción con login.
+    let lista: Vec<HeaderValue> = origenes
+        .iter()
+        .filter(|o| o.as_bytes() != b"*")
+        .cloned()
+        .collect();
+    if lista.is_empty() {
+        return router;
+    }
+    router.layer(
+        CorsLayer::new()
+            .allow_origin(AllowOrigin::list(lista))
+            .allow_methods([Method::GET, Method::POST, Method::PATCH])
+            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+            .expose_headers([header::LOCATION, HeaderName::from_static("x-request-id")])
+            .max_age(Duration::from_secs(600)),
+    )
 }
 
 /// Corta el pedido si pasa `tope` y responde [`ErrorHttp::tiempo_agotado`]. Al cortarlo se suelta su transacción, que

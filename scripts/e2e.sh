@@ -75,7 +75,7 @@ else
 fi
 env DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES CRM_DIRECCION=127.0.0.1:$PUERTO RUST_LOG=info \
   KEYCLOAK_EMISOR=$REALM KEYCLOAK_INTROSPECCION=$OIDC/token/introspect \
-  KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend "${CORREO[@]}" "${AGENTE[@]}" \
+  KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend CRM_ORIGENES_CORS=http://localhost:3000 "${CORREO[@]}" "${AGENTE[@]}" \
   ./target/debug/crm-api >"$REGISTRO" 2>&1 &
 PID=$!
 API=http://127.0.0.1:$PUERTO
@@ -201,6 +201,7 @@ pedir POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"sinverificar@renaser.pe\"
 sesion rosa ROSA; sesion juan JUAN; sesion sinverificar SINV
 # Aceptación: 003-H4-E1 — Rosa entra con su cuenta de Keycloak y la enlazan por su correo verificado.
 pedir_como "$ROSA" GET "/v1/empresas/$LOG"; esperar "Rosa entra y ve su empresa" 200 .id "$LOG"
+pedir_como "$ROSA" GET /v1/yo; esperar "yo: Rosa es Administrador de su empresa" 200 '.membresias[] | select(.empresa_id=="'"$LOG"'") | .rol' Administrador
 # Aceptación: 003-H3-E1 — el Administrador agrega personas.
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"luis@renaser.pe\",\"nombre\":\"Luis Paredes\",\"rol_id\":\"$GER\"}"
 esperar "el Administrador agrega personas" 201
@@ -251,6 +252,14 @@ TOTAL=$(curl -s "$MAILPIT/api/v1/messages" | jq -r .messages_count)
 [[ $TOTAL -eq $CORREOS_ESPERADOS ]] && echo "  ✔ $CORREOS_ESPERADOS personas agregadas, $CORREOS_ESPERADOS correos (los 409 y los 403 no mandaron nada)" || { echo "  ✘ se esperaban $CORREOS_ESPERADOS correos y hay $TOTAL"; FALLAS=$((FALLAS+1)); }
 REPETIDOS=$(curl -s "$MAILPIT/api/v1/messages" | jq -r '[.messages[].To[0].Address] | group_by(.) | map(select(length > 1)) | length')
 [[ $REPETIDOS -eq 0 ]] && echo "  ✔ ninguna persona recibió el aviso dos veces" || { echo "  ✘ hay personas con el aviso repetido"; FALLAS=$((FALLAS+1)); }
+
+echo "Frontend (CORS)"
+cors() { # cors ORIGEN → cabecera Access-Control-Allow-Origin del preflight (vacía si no hay permiso)
+  curl -s -o /dev/null -D - -X OPTIONS "$API/v1/empresas" -H "origin: $1" -H 'access-control-request-method: GET' \
+    -H 'access-control-request-headers: authorization' | tr -d '\r' | sed -n 's/^access-control-allow-origin: //Ip'
+}
+[[ $(cors http://localhost:3000) == "http://localhost:3000" ]] && echo "  ✔ el frontend recibe permiso del navegador" || { echo "  ✘ el frontend no recibe permiso"; FALLAS=$((FALLAS+1)); }
+[[ -z $(cors http://malicioso.example) ]] && echo "  ✔ un origen ajeno no recibe permiso" || { echo "  ✘ un origen ajeno recibió permiso"; FALLAS=$((FALLAS+1)); }
 
 # El agente de publicaciones, con los servicios falsos y el servicio real (scripts/e2e/agente.sh).
 source scripts/e2e/agente.sh
