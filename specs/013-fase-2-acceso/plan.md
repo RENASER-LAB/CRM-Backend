@@ -134,7 +134,7 @@ invitación por el módulo `notificaciones` (un `Aviso` nuevo, con su plantilla,
 
 **Dónde vive.** En el módulo `usuarios` y su esquema (`usuarios.invitaciones`), porque aceptar crea la persona y su membresía en
 la MISMA transacción (ARCH-04: nadie lee tablas ajenas). Es un lado nuevo de comandos y de consultas, con sus propios archivos
-(`invitaciones.rs`); las migraciones del módulo las escribe un solo agente: la 0011 (la 0008 es de chats y la 0010 de marcas).
+(`invitaciones.rs`); las migraciones del módulo las escribe un solo agente: la 0015 (la 0008 es de chats y de la 0010 a la 0014, de la pieza D y la fase 5).
 
 **Tabla `usuarios.invitaciones`** (modelo de `docs/bd/modelo.txt`, con lo que hace falta para los estados): `id`, `empresa_id`,
 `email` (minúsculas), `nombre`, `rol_id` (clave compuesta con la empresa, como `membresias`), `acceso` (`contrasena` o `google`),
