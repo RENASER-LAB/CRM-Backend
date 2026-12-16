@@ -21,7 +21,7 @@ fn usuario_id(texto: &str) -> UsuarioId {
     UsuarioId::desde(Uuid::parse_str(texto).unwrap())
 }
 
-// Aceptación: 014-R4
+// Aceptación: 014-A4
 #[tokio::test]
 async fn solo_las_personas_activas_de_esa_empresa_con_ese_rol() {
     let Some((app, pool)) = app_con(comun::keycloak().await).await else {
