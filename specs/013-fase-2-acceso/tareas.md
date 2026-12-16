@@ -33,14 +33,14 @@ están en `docs/api/openapi.json`, que no existe en esta rama; se suman cuando e
       sumados (solo cambia el `PUT` de permisos, 7 → 8).
 
 ## Pieza B · Invitaciones (rama `feature/invitaciones`, desde `main`; implementador de la pieza B)
-- [ ] B1 Dominio: `Invitacion`, estados, acceso, vigencia (7 días) y quién puede aceptar, con sus pruebas.
-- [ ] B2 Aplicación: puertos y casos de uso (invitar, reenviar, anular, aceptar, pendientes), con dobles.
-- [ ] B3 Migración 0011 y adaptador de PostgreSQL (escritura y lectura), auditoría en la misma transacción.
-- [ ] B4 Cliente de la API de administración de Keycloak (`oauth2` + `reqwest`), con servidor de mentira.
-- [ ] B5 `Aviso::InvitacionAPersona` y su plantilla en notificaciones.
-- [ ] B6 Rutas HTTP y correo verificado de la sesión (`CorreoVerificadoActual`).
-- [ ] B7 Composición en `apps/api`, configuración, contrato OpenAPI y topes de `sentencias.rs`.
-- [ ] B8 Realm de prueba (`crm-invitaciones`), E2E con Keycloak y Mailpit, pruebas de seguridad demostradas fallando.
+- [x] B1 Dominio: `Invitacion`, estados, acceso, vigencia (7 días) y quién puede aceptar, con sus pruebas.
+- [x] B2 Aplicación: puertos y casos de uso (invitar, reenviar, anular, aceptar, pendientes), con dobles.
+- [x] B3 Migración 0011 y adaptador de PostgreSQL (escritura y lectura), auditoría en la misma transacción.
+- [x] B4 Cliente de la API de administración de Keycloak (`oauth2` + `reqwest`), con servidor de mentira.
+- [x] B5 `Aviso::InvitacionAPersona` y su plantilla en notificaciones.
+- [x] B6 Rutas HTTP y correo verificado de la sesión (`CorreoVerificadoActual`).
+- [x] B7 Composición en `apps/api`, configuración, contrato OpenAPI y topes de `sentencias.rs`.
+- [x] B8 Realm de prueba (`crm-invitaciones`), E2E con Keycloak y Mailpit, pruebas de seguridad demostradas fallando.
 
 ## Pieza D · Marcas por persona
 Se detalla al empezar.
