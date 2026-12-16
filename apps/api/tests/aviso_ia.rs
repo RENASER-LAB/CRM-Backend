@@ -35,19 +35,12 @@ impl Reloj for RelojFijo {
     }
 }
 
+type Empresas = ServicioConsultasEmpresas<LecturaEmpresasPg>;
+type Usuarios = ServicioConsultasUsuarios<LecturaUsuariosPg, EmpresasPorApi<Empresas>>;
+type AvisoReal = AvisoACoordinacion<Empresas, Usuarios, ServicioComandosNotificaciones<EnviosPg>, RelojFijo>;
+
 /// El aviso armado como en producción (adaptadores reales sobre `pool`), con la hora de `reloj`.
-fn aviso(
-    pool: &PgPool,
-    reloj: RelojFijo,
-) -> AvisoACoordinacion<
-    ServicioConsultasEmpresas<LecturaEmpresasPg>,
-    ServicioConsultasUsuarios<
-        LecturaUsuariosPg,
-        EmpresasPorApi<ServicioConsultasEmpresas<LecturaEmpresasPg>>,
-    >,
-    ServicioComandosNotificaciones<EnviosPg>,
-    RelojFijo,
-> {
+fn aviso(pool: &PgPool, reloj: RelojFijo) -> AvisoReal {
     let empresas = || ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(pool.clone()));
     AvisoACoordinacion::nuevo(
         empresas(),

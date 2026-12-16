@@ -357,10 +357,7 @@ mod pruebas {
     // Aceptación: 022-R3
     #[tokio::test]
     async fn si_no_se_lee_la_empresa_o_sus_personas_no_se_encola_nada_y_el_trabajo_sigue() {
-        let casos: [(
-            Result<Option<String>, ErrorAlmacen>,
-            Result<Vec<Destinatario>, ErrorAlmacen>,
-        ); 4] = [
+        let casos = [
             (Ok(None), Ok(vec![persona(1)])),
             (Err(ErrorAlmacen::NoDisponible), Ok(vec![persona(1)])),
             (escuela(), Err(ErrorAlmacen::NoDisponible)),
