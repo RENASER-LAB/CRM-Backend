@@ -2,7 +2,7 @@
 
 use crate::use_cases::ErrorUsuarios;
 use crate::vista::{MiembroVista, PermisoVista, PermisosRolVista, RolVista};
-use kernel::{Actor, EmpresaId, Limite, Pagina, RolId, UsuarioId};
+use kernel::{Actor, EmpresaId, Limite, MarcaId, Pagina, RolId, UsuarioId};
 use std::future::Future;
 
 /// Cómo filtrar y paginar las personas de una empresa.
@@ -41,6 +41,14 @@ pub trait ConsultasUsuarios: Send + Sync {
         empresa: EmpresaId,
         rol: RolId,
     ) -> impl Future<Output = Result<PermisosRolVista, ErrorUsuarios>> + Send;
+    /// Las marcas asignadas a una persona, ordenadas (`GET …/usuarios/{usuario}/marcas`), con el permiso `marcas:manejar`.
+    /// Vacío significa que no tiene restricción. Una persona que no es de la empresa no existe (404).
+    fn ver_marcas(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> impl Future<Output = Result<Vec<MarcaId>, ErrorUsuarios>> + Send;
     /// El catálogo de permisos, global y fijo (`GET /v1/permisos`). No lee la base: sale de `kernel::Permiso`.
     fn catalogo_de_permisos(&self) -> Vec<PermisoVista>;
 }

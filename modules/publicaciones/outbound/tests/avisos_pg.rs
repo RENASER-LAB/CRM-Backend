@@ -6,6 +6,7 @@
 mod comun;
 
 use comun::{carrusel, empresa, marca, pool_migrado};
+use kernel::MarcasVisibles;
 use plataforma::bd::transaccion_de;
 use publicaciones_application::ports::outbound::{AvisoDePublicacion, GuardarPublicacion, LeerPublicaciones};
 use publicaciones_outbound::{EscrituraPublicacionesPg, LecturaPublicacionesPg};
@@ -37,7 +38,7 @@ async fn los_avisos_se_guardan_con_la_publicacion_y_salen_en_su_vista_en_orden()
     // Guardar otra vez el mismo id no duplica los avisos.
     assert!(!escritura.guardar(&nueva).await.unwrap());
     let vista = LecturaPublicacionesPg::nuevo(pool.clone())
-        .ver(e, nueva.id)
+        .ver(e, nueva.id, &MarcasVisibles::Todas)
         .await
         .unwrap()
         .unwrap();
@@ -55,7 +56,7 @@ async fn una_publicacion_sin_avisos_los_trae_vacios() {
         .await
         .unwrap();
     let vista = LecturaPublicacionesPg::nuevo(pool)
-        .ver(e, nueva.id)
+        .ver(e, nueva.id, &MarcasVisibles::Todas)
         .await
         .unwrap()
         .unwrap();
@@ -74,7 +75,7 @@ async fn un_aviso_que_la_base_rechaza_deshace_toda_la_publicacion() {
     assert!(escritura.guardar(&nueva).await.is_err());
     let lectura = LecturaPublicacionesPg::nuevo(pool);
     assert_eq!(
-        lectura.ver(e, nueva.id).await.unwrap(),
+        lectura.ver(e, nueva.id, &MarcasVisibles::Todas).await.unwrap(),
         None,
         "la publicación no quedó a medias"
     );

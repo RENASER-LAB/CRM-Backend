@@ -43,7 +43,7 @@ type RolCambiado = (String, bool, i32, Vec<String>, Vec<String>);
 /// Escritura de membresías en PostgreSQL.
 #[derive(Clone)]
 pub struct EscrituraUsuariosPg {
-    pool: PgPool,
+    pub(crate) pool: PgPool,
 }
 
 impl EscrituraUsuariosPg {

@@ -2,7 +2,7 @@
 //! Cada lectura corre en una transacción fijada a su empresa ([`transaccion_de`]), con la misma seguridad por fila que al
 //! escribir. Implementa [`LeerPublicaciones`]; no cambia nada (lo vigila `architecture-tests`).
 
-use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, MarcasVisibles};
 use plataforma::bd::{error_almacen, transaccion_de};
 use publicaciones_application::ports::outbound::{
     AvisoDePublicacion, CursorPublicaciones, LaminaVista, LeerPublicaciones, PublicacionId, PublicacionVista,
@@ -13,10 +13,12 @@ use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-/// La publicación completa, sin pasar por la entidad.
+/// La publicación completa, sin pasar por la entidad. `$3` son las marcas que la persona ve (`NULL` es todas; spec
+/// 019): la publicación de otra marca no aparece.
 const SQL_VER: &str =
     "SELECT id, marca_id, autor_id, campana_id, formato, origen, proporcion, titulo, texto, estado, creado_en
-    FROM publicaciones.publicaciones WHERE empresa_id = $1 AND id = $2";
+    FROM publicaciones.publicaciones
+    WHERE empresa_id = $1 AND id = $2 AND ($3::uuid[] IS NULL OR marca_id = ANY($3))";
 
 /// Sus láminas y sus hashtags, en orden.
 const SQL_LAMINAS: &str = "SELECT orden, titulo, archivo_id FROM publicaciones.publicacion_laminas
@@ -39,6 +41,7 @@ const SQL_LISTAR: &str = "SELECT p.id, p.marca_id, p.formato, p.titulo, p.estado
     WHERE p.empresa_id = $1
       AND ($2::text IS NULL OR p.estado = $2)
       AND ($3::timestamptz IS NULL OR (p.creado_en, p.id) < ($3, $4))
+      AND ($6::uuid[] IS NULL OR p.marca_id = ANY($6))
     ORDER BY p.creado_en DESC, p.id DESC LIMIT $5";
 
 /// Lectura de publicaciones en PostgreSQL.
@@ -173,16 +176,19 @@ impl FilaResumen {
 
 impl LeerPublicaciones for LecturaPublicacionesPg {
     /// Cuatro lecturas en la transacción de la empresa (la publicación, sus láminas, sus hashtags y sus avisos). Con la política
-    /// `por_empresa`, la publicación de otra empresa no aparece aunque se conozca su id.
+    /// `por_empresa`, la publicación de otra empresa no aparece aunque se conozca su id, y con `marcas` tampoco la de una
+    /// marca que la persona no ve.
     async fn ver(
         &self,
         empresa: EmpresaId,
         id: PublicacionId,
+        marcas: &MarcasVisibles,
     ) -> Result<Option<PublicacionVista>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let fila: Option<FilaVista> = sqlx::query_as(SQL_VER)
             .bind(empresa.valor())
             .bind(id.valor())
+            .bind(marcas.como_filtro())
             .fetch_optional(&mut *tx)
             .await
             .map_err(error_almacen)?;
@@ -212,10 +218,12 @@ impl LeerPublicaciones for LecturaPublicacionesPg {
         fila.a_vista(laminas, hashtags, avisos).map(Some)
     }
 
-    /// Una página con [`SQL_LISTAR`]: pide una fila de más para que el caso de uso sepa si hay otra página.
+    /// Una página con [`SQL_LISTAR`], solo de las marcas de `marcas`: pide una fila de más para que el caso de uso sepa si hay
+    /// otra página.
     async fn listar(
         &self,
         empresa: EmpresaId,
+        marcas: &MarcasVisibles,
         estado: Option<Estado>,
         despues: Option<CursorPublicaciones>,
         limite: Limite,
@@ -227,6 +235,7 @@ impl LeerPublicaciones for LecturaPublicacionesPg {
             .bind(despues.map(|c| c.creado_en))
             .bind(despues.map(|c| c.id.valor()))
             .bind(i64::from(limite.valor()) + 1)
+            .bind(marcas.como_filtro())
             .fetch_all(&mut *tx)
             .await
             .map_err(error_almacen)?;

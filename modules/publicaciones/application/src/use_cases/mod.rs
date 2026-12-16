@@ -13,6 +13,7 @@ mod entrega;
 mod error;
 mod flyer;
 mod investigacion;
+mod marcas_del_actor;
 mod pedido;
 mod plantilla;
 mod post;

@@ -4,7 +4,9 @@
 //! con el id de la persona.
 
 use crate::filas::FilaMiembro;
-use kernel::{Autor, Cambios, EmpresaId, ErrorAlmacen, ErrorAuditoria, EventoAuditoria, RolId};
+use kernel::{
+    Autor, Cambios, EmpresaId, ErrorAlmacen, ErrorAuditoria, EventoAuditoria, MarcaId, RolId, UsuarioId,
+};
 use serde_json::{Value, json};
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
@@ -124,6 +126,27 @@ pub(crate) fn al_cambiar_permisos(
     Ok(Some(
         EventoAuditoria::nuevo(empresa, autor.clone(), "cambiar_permisos", ENTIDAD_ROL)
             .sobre(rol.valor())
+            .con_cambios(cambios),
+    ))
+}
+
+/// El evento de asignar marcas a una persona: las marcas que tenía y las que tiene ahora (ordenadas), en el campo `marcas`.
+/// Es sobre la membresía, como los otros cambios de la persona: su `entidad_id` es el id de la persona. `None` si el
+/// conjunto no cambió (repetir el mismo `PUT`): no hay nada que anotar.
+pub(crate) fn al_asignar_marcas(
+    autor: &Autor,
+    empresa: EmpresaId,
+    usuario: UsuarioId,
+    antes: &[MarcaId],
+    despues: &[MarcaId],
+) -> Result<Option<EventoAuditoria>, ErrorAlmacen> {
+    let cambios = Cambios::diferencias([("marcas", json!(antes), json!(despues))]).map_err(interno)?;
+    if cambios.es_vacio() {
+        return Ok(None);
+    }
+    Ok(Some(
+        EventoAuditoria::nuevo(empresa, autor.clone(), "asignar_marcas", ENTIDAD)
+            .sobre(usuario.valor())
             .con_cambios(cambios),
     ))
 }
