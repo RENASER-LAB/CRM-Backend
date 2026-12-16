@@ -404,9 +404,10 @@ async fn bloquear_contacto(
 }
 
 impl GuardarConsentimiento for EscrituraContactosPg {
-    /// En una transacción fijada a la empresa: primero el candado del contacto ([`bloquear_contacto`], el mismo de la aceptación
-    /// de una landing; sin contacto, [`ErrorGuardar::NoExiste`]) y luego un `INSERT` en el historial con la hora del servidor
-    /// (`registrado_en`) y su fila de auditoría. Nunca toca las filas anteriores.
+    /// En una transacción fijada a la empresa y con UNA sentencia que primero toma el candado del contacto (el mismo `FOR UPDATE`
+    /// de [`bloquear_contacto`], en un `WITH` para no sumar un viaje a la base) y luego inserta en el historial con la hora del
+    /// servidor (`registrado_en`, tomada ya con el candado): sin contacto en la empresa no inserta y es
+    /// [`ErrorGuardar::NoExiste`]. Después anota su fila de auditoría. Nunca toca las filas anteriores.
     async fn registrar(
         &self,
         autor: &Autor,
@@ -415,12 +416,11 @@ impl GuardarConsentimiento for EscrituraContactosPg {
         nuevo: &NuevoConsentimiento,
     ) -> Result<Consentimiento, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        if bloquear_contacto(&mut tx, empresa, contacto).await?.is_none() {
-            return Err(ErrorGuardar::NoExiste);
-        }
-        let registrado_en: OffsetDateTime = sqlx::query_scalar(
-            "INSERT INTO contactos.consentimientos (empresa_id, contacto_id, finalidad, canal, otorgado, fuente)
-             VALUES ($1, $2, $3, $4, $5, $6)
+        let registrado_en: Option<OffsetDateTime> = sqlx::query_scalar(
+            "WITH candado AS (
+                 SELECT id FROM contactos.contactos WHERE empresa_id = $1 AND id = $2 FOR UPDATE)
+             INSERT INTO contactos.consentimientos (empresa_id, contacto_id, finalidad, canal, otorgado, fuente)
+             SELECT $1, id, $3, $4, $5, $6 FROM candado
              RETURNING registrado_en",
         )
         .bind(empresa.valor())
@@ -429,9 +429,12 @@ impl GuardarConsentimiento for EscrituraContactosPg {
         .bind(nuevo.canal.como_texto())
         .bind(nuevo.otorgado)
         .bind(&nuevo.fuente)
-        .fetch_one(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(error_al_guardar)?;
+        let Some(registrado_en) = registrado_en else {
+            return Err(ErrorGuardar::NoExiste);
+        };
         let registrado = Consentimiento {
             finalidad: nuevo.finalidad,
             canal: nuevo.canal,
