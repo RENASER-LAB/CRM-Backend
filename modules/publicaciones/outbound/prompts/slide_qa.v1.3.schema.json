@@ -1,0 +1,95 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "transcription",
+    "text_matches",
+    "spelling_errors",
+    "numbering_ok",
+    "face_visible",
+    "identity_match",
+    "text_over_face",
+    "unwanted_elements",
+    "palette_ok",
+    "verdict",
+    "fix_instructions",
+    "design_match",
+    "malformed_letters",
+    "protected_characters"
+  ],
+  "properties": {
+    "transcription": {
+      "type": "string"
+    },
+    "text_matches": {
+      "type": "boolean"
+    },
+    "spelling_errors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "numbering_ok": {
+      "type": "boolean"
+    },
+    "face_visible": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "text_over_face": {
+      "type": "boolean"
+    },
+    "unwanted_elements": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "palette_ok": {
+      "type": "boolean"
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "fail"
+      ]
+    },
+    "fix_instructions": {
+      "type": "string"
+    },
+    "identity_match": {
+      "type": "string",
+      "enum": [
+        "alta",
+        "media",
+        "baja",
+        "no_aplica"
+      ]
+    },
+    "design_match": {
+      "type": "string",
+      "enum": [
+        "alta",
+        "media",
+        "baja",
+        "no_aplica"
+      ]
+    },
+    "malformed_letters": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "protected_characters": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

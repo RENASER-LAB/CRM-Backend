@@ -1,6 +1,6 @@
-//! Adaptador HTTP de usuarios: lee el pedido, llama a un caso de uso y arma la respuesta (ARCH-02). Todas las rutas
-//! cuelgan de una empresa: `/v1/empresas/{empresa_id}/…`. Los `POST` y `PATCH` están en `comandos` y los `GET` en
-//! `consultas`.
+//! Adaptador HTTP de usuarios: lee el pedido, llama a un caso de uso y arma la respuesta (ARCH-02). Las rutas cuelgan de
+//! una empresa (`/v1/empresas/{empresa_id}/…`), salvo el catálogo `/v1/permisos`. Los `POST`, `PATCH` y `PUT` están en
+//! `comandos` y los `GET` en `consultas`.
 
 mod comandos;
 mod consultas;
@@ -8,7 +8,7 @@ mod dto;
 mod error;
 
 use axum::Router;
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use kernel::{EmpresaId, UsuarioId};
 use std::sync::Arc;
 use usuarios_application::{ComandosUsuarios, ConsultasUsuarios};
@@ -36,9 +36,18 @@ where
             "/v1/empresas/{empresa_id}/usuarios/{usuario_id}/activar",
             post(comandos::activar::<C>),
         )
+        .route(
+            "/v1/empresas/{empresa_id}/roles/{rol_id}/permisos",
+            put(comandos::cambiar_permisos::<C>),
+        )
         .with_state(comandos);
     let de_consultas = Router::new()
+        .route("/v1/permisos", get(consultas::catalogo::<Q>))
         .route("/v1/empresas/{empresa_id}/roles", get(consultas::roles::<Q>))
+        .route(
+            "/v1/empresas/{empresa_id}/roles/{rol_id}/permisos",
+            get(consultas::permisos_de_rol::<Q>),
+        )
         .route("/v1/empresas/{empresa_id}/usuarios", get(consultas::listar::<Q>))
         .route(
             "/v1/empresas/{empresa_id}/usuarios/{usuario_id}",
