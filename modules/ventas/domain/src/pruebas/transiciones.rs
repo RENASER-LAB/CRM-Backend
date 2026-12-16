@@ -30,16 +30,22 @@ fn el_pedido_nace_abierto_y_va_a_confirmado_y_a_anulado() {
 }
 
 #[test]
+fn un_pedido_abierto_sin_pagos_tambien_se_anula() {
+    // Aceptación: 020-V6
+    let mut p = pedido();
+    assert_eq!(p.anular(), Ok(()));
+    assert_eq!(p.estado(), EstadoPedido::Anulado);
+    assert_eq!(
+        p.confirmar(),
+        invalida("anulado", "confirmado"),
+        "un anulado no se confirma"
+    );
+    assert_eq!(p.anular(), invalida("anulado", "anulado"));
+}
+
+#[test]
 fn cualquier_otra_transicion_del_pedido_falla_y_no_cambia_el_estado() {
     // Aceptación: 020-V6
-    let mut abierto = pedido();
-    assert_eq!(
-        abierto.anular(),
-        invalida("abierto", "anulado"),
-        "abierto no se anula directo"
-    );
-    assert_eq!(abierto.estado(), EstadoPedido::Abierto);
-
     let mut confirmado = pedido();
     confirmado.confirmar().unwrap();
     assert_eq!(confirmado.confirmar(), invalida("confirmado", "confirmado"));

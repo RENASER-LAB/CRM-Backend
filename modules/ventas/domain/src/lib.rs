@@ -6,6 +6,7 @@ mod cobro;
 mod error;
 mod excepciones;
 mod monto;
+mod neto;
 mod pago;
 mod pedido;
 #[cfg(test)]

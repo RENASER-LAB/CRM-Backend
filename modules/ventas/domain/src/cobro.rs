@@ -5,7 +5,9 @@
 use crate::error::ErrorVentas;
 use crate::excepciones::{Excepcion, detectar};
 use crate::monto::Monto;
+use crate::neto::neto;
 use crate::pago::Pago;
+use crate::reembolso::Reembolso;
 use time::OffsetDateTime;
 
 /// El porcentaje del total que hay que pagar para separar el cupo (`eventos.porcentaje_separacion`, de 0 a 100).
@@ -61,28 +63,28 @@ pub struct Cobro {
 }
 
 impl Cobro {
-    /// Calcula el cobro. `pagado` suma solo los pagos aprobados (020-V2) y `saldo = máx(0, total − pagado)`. Todos los pagos
-    /// deben estar en la moneda del total. `limite_pago` viene de la inscripción (puede faltar: entonces nunca vence).
-    /// El orden de `pagos` es el de llegada. La usan los casos de uso de cobranza y de check-in.
+    /// Calcula el cobro. `pagado` = Σ pagos aprobados − Σ reembolsos aprobados (020-V2) y `saldo = máx(0, total − pagado)`.
+    /// Todos los pagos y reembolsos deben estar en la moneda del total, y cada reembolso ser de un pago aprobado de la lista.
+    /// La excepción mira lo pagado menos lo devuelto o por devolver: registrar un reembolso apaga la alerta del pago repetido.
+    /// `limite_pago` viene de la inscripción (puede faltar: entonces nunca vence). El orden de `pagos` es el de llegada. La usan
+    /// los casos de uso de cobranza y de check-in.
     pub fn calcular(
         total: Monto,
         pagos: &[Pago],
+        reembolsos: &[Reembolso],
         separacion: Separacion,
         limite_pago: Option<OffsetDateTime>,
     ) -> Result<Self, ErrorVentas> {
-        let mut pagado = Monto::cero(total.moneda());
         for pago in pagos {
             total.misma_moneda(pago.monto())?;
-            if pago.cuenta() {
-                pagado = pagado.sumar(pago.monto())?;
-            }
         }
+        let neto = neto(total.moneda(), pagos, reembolsos)?;
         let separacion_minima = total.porcentaje_hacia_arriba(separacion.porcentaje())?;
-        let excepcion = detectar(total, pagado, separacion_minima, pagos);
+        let excepcion = detectar(total, neto.proyectado, separacion_minima, &neto.efectivos);
         Ok(Self {
             total,
-            pagado,
-            saldo: total.restar_hasta_cero(pagado)?,
+            pagado: neto.pagado,
+            saldo: total.restar_hasta_cero(neto.pagado)?,
             separacion_minima,
             limite_pago,
             excepcion,

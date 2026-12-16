@@ -65,7 +65,7 @@ fn un_pago_en_otra_moneda_es_un_error() {
         Monto::nuevo(100, Moneda::Usd).unwrap(),
         super::hoy(),
     );
-    let resultado = Cobro::calcular(pen(PRECIO), &[dolares], Separacion::nueva(50).unwrap(), None);
+    let resultado = Cobro::calcular(pen(PRECIO), &[dolares], &[], Separacion::nueva(50).unwrap(), None);
     assert_eq!(
         resultado,
         Err(ErrorVentas::MonedaDistinta {
@@ -93,6 +93,6 @@ fn la_separacion_pasa_de_100_no_se_construye() {
 fn la_separacion_minima_es_el_porcentaje_del_total() {
     // Aceptación: 020-V3
     assert_eq!(cobro(&[], None).separacion_minima(), pen(14_000));
-    let tres_cuartos = Cobro::calcular(pen(PRECIO), &[], Separacion::nueva(75).unwrap(), None).unwrap();
+    let tres_cuartos = Cobro::calcular(pen(PRECIO), &[], &[], Separacion::nueva(75).unwrap(), None).unwrap();
     assert_eq!(tres_cuartos.separacion_minima(), pen(21_000));
 }

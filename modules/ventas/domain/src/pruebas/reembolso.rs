@@ -123,6 +123,18 @@ fn se_aprueba_una_sola_vez() {
 }
 
 #[test]
+fn quien_lo_registro_no_puede_aprobarlo_ni_siendo_administrador() {
+    // Aceptación: 020-V7
+    let mut r = pedir(&pasarela(2, 28_000), &[], 28_000).unwrap();
+    assert_eq!(
+        r.aprobar(persona(1), hoy()),
+        Err(ErrorVentas::AprobadorEsSolicitante)
+    );
+    assert_eq!(r.aprobado(), None, "sigue sin aprobar");
+    assert_eq!(r.aprobar(persona(2), hoy()), Ok(()), "otra persona sí puede");
+}
+
+#[test]
 fn un_reembolso_guardado_ya_aprobado_no_se_aprueba_otra_vez() {
     // Aceptación: 020-V7
     let aprobado = Some((persona(9), hoy()));

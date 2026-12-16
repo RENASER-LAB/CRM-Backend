@@ -101,10 +101,14 @@ impl Reembolso {
         self.aprobado
     }
 
-    /// Lo aprueba una persona en `ahora`. Se aprueba una sola vez: la segunda falla y no cambia quién lo aprobó.
+    /// Lo aprueba una persona en `ahora`. Se aprueba una sola vez (la segunda falla y no cambia quién lo aprobó) y nunca la misma
+    /// persona que lo registró, tampoco un Administrador.
     pub fn aprobar(&mut self, por: UsuarioId, ahora: OffsetDateTime) -> Result<(), ErrorVentas> {
         if self.aprobado.is_some() {
             return Err(ErrorVentas::ReembolsoYaAprobado);
+        }
+        if por == self.solicitado_por {
+            return Err(ErrorVentas::AprobadorEsSolicitante);
         }
         self.aprobado = Some((por, ahora));
         Ok(())

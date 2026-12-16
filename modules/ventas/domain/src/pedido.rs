@@ -1,5 +1,5 @@
 //! El pedido y sus ítems: el total sale de los ítems (precio × cantidad − descuento) y no se guarda. El pedido pasa por tres
-//! estados: abierto → confirmado → anulado (decisión 7 de la spec 020).
+//! estados: abierto → confirmado → anulado, y también abierto → anulado (decisión 7 y aclarado 10 de la spec 020).
 
 use crate::error::ErrorVentas;
 use crate::monto::{Moneda, Monto};
@@ -170,9 +170,14 @@ impl Pedido {
         self.pasar_a(EstadoPedido::Abierto, EstadoPedido::Confirmado)
     }
 
-    /// Pasa de confirmado a anulado. Un pedido abierto no se anula directamente (plan §3, decisión 7).
+    /// Pasa a anulado desde abierto (aún sin pagos) o desde confirmado (aclarado 10 de la spec 020). Un anulado no vuelve.
     pub fn anular(&mut self) -> Result<(), ErrorVentas> {
-        self.pasar_a(EstadoPedido::Confirmado, EstadoPedido::Anulado)
+        let desde = if self.estado == EstadoPedido::Abierto {
+            EstadoPedido::Abierto
+        } else {
+            EstadoPedido::Confirmado
+        };
+        self.pasar_a(desde, EstadoPedido::Anulado)
     }
 
     /// Cambia de `desde` a `hasta` solo si el pedido está en `desde`; las demás transiciones fallan.

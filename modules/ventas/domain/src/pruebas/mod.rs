@@ -2,6 +2,7 @@
 //! `crm-prototipo/scripts/probar-pagos.mjs`: precio S/ 280, hoy 2026-12-07 y límites 2026-12-12 (pendiente) y 2026-12-01 (vencido).
 
 mod cobro;
+mod devoluciones;
 mod estado;
 mod excepciones;
 mod monto;
@@ -65,7 +66,7 @@ pub(super) fn yape_rechazado(n: u128, centimos: i64) -> Pago {
 
 /// El cobro de S/ 280 con la separación del 50 % del frontend y el límite dado.
 pub(super) fn cobro(pagos: &[Pago], limite: Option<OffsetDateTime>) -> Cobro {
-    Cobro::calcular(pen(PRECIO), pagos, Separacion::nueva(50).unwrap(), limite).unwrap()
+    Cobro::calcular(pen(PRECIO), pagos, &[], Separacion::nueva(50).unwrap(), limite).unwrap()
 }
 
 /// El límite que aún no pasó (2026-12-12).

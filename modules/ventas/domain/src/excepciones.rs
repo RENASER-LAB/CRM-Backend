@@ -1,7 +1,6 @@
 //! Las excepciones de cobro que atiende una persona: un pago repetido y un monto que no es ni el total ni la separación.
 
 use crate::monto::Monto;
-use crate::pago::Pago;
 use uuid::Uuid;
 
 /// Lo que el asesor debe resolver en un pedido. Un cobro normal no tiene excepción.
@@ -13,35 +12,36 @@ pub enum Excepcion {
     MontoDistinto { pagado: Monto, total: Monto },
 }
 
-/// Busca la excepción de un cobro, solo con pagos aprobados: primero el duplicado (el pago que repite el monto de uno
-/// anterior, si lo pagado pasa el total) y, si no hay, el monto distinto. Lo usa [`crate::Cobro::calcular`].
+/// Busca la excepción de un cobro con lo que queda de cada pago aprobado (sin lo devuelto ni lo por devolver): primero el
+/// duplicado (el pago que repite el monto de uno anterior, si lo pagado pasa el total) y, si no hay, el monto distinto. Una
+/// devolución registrada deja de contar el pago repetido, así que la alerta desaparece sin esperar su aprobación. Lo usa
+/// [`crate::Cobro::calcular`].
 pub(crate) fn detectar(
     total: Monto,
-    pagado: Monto,
+    proyectado: Monto,
     separacion_minima: Monto,
-    pagos: &[Pago],
+    efectivos: &[(Uuid, Monto)],
 ) -> Option<Excepcion> {
-    if pagado.centimos() > total.centimos()
-        && let Some(repetido) = pago_repetido(pagos)
+    if proyectado.centimos() > total.centimos()
+        && let Some((pago, monto)) = pago_repetido(efectivos)
     {
-        return Some(Excepcion::Duplicado {
-            pago: repetido.id(),
-            monto: repetido.monto(),
-        });
+        return Some(Excepcion::Duplicado { pago, monto });
     }
-    let es_normal = [total, separacion_minima].contains(&pagado);
-    if pagado.centimos() > 0 && !es_normal {
-        return Some(Excepcion::MontoDistinto { pagado, total });
+    let es_normal = [total, separacion_minima].contains(&proyectado);
+    if proyectado.centimos() > 0 && !es_normal {
+        return Some(Excepcion::MontoDistinto {
+            pagado: proyectado,
+            total,
+        });
     }
     None
 }
 
-/// El primer pago aprobado cuyo monto ya había llegado antes en otro pago aprobado.
-fn pago_repetido(pagos: &[Pago]) -> Option<&Pago> {
-    let aprobados: Vec<&Pago> = pagos.iter().filter(|p| p.cuenta()).collect();
-    aprobados
+/// El primer pago cuyo monto ya había llegado antes en otro pago.
+fn pago_repetido(efectivos: &[(Uuid, Monto)]) -> Option<(Uuid, Monto)> {
+    efectivos
         .iter()
         .enumerate()
-        .find(|(i, p)| aprobados[..*i].iter().any(|antes| antes.monto() == p.monto()))
-        .map(|(_, p)| *p)
+        .find(|(i, (_, monto))| efectivos[..*i].iter().any(|(_, antes)| antes == monto))
+        .map(|(_, e)| *e)
 }

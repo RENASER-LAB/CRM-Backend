@@ -102,6 +102,7 @@ fn la_separacion_sale_del_evento_y_no_es_siempre_la_mitad() {
         let c = Cobro::calcular(
             pen(PRECIO),
             pagos,
+            &[],
             Separacion::nueva(75).unwrap(),
             limite_pasado(),
         )
@@ -119,7 +120,14 @@ fn la_separacion_sale_del_evento_y_no_es_siempre_la_mitad() {
 #[test]
 fn con_separacion_cero_no_pagar_nada_no_separa() {
     // Aceptación: 020-V3
-    let c = Cobro::calcular(pen(PRECIO), &[], Separacion::nueva(0).unwrap(), limite_pasado()).unwrap();
+    let c = Cobro::calcular(
+        pen(PRECIO),
+        &[],
+        &[],
+        Separacion::nueva(0).unwrap(),
+        limite_pasado(),
+    )
+    .unwrap();
     assert!(!c.alcanza_separacion());
     assert_eq!(c.estado(hoy()), EstadoCobro::Vencido);
 }
@@ -130,6 +138,7 @@ fn con_separacion_cien_solo_el_total_es_parcial_o_mas() {
     let c = Cobro::calcular(
         pen(PRECIO),
         &[pasarela(1, 27_999)],
+        &[],
         Separacion::nueva(100).unwrap(),
         limite_pasado(),
     )
@@ -140,7 +149,7 @@ fn con_separacion_cien_solo_el_total_es_parcial_o_mas() {
 #[test]
 fn un_pedido_de_cero_esta_pagado() {
     // Aceptación: 020-V3
-    let gratis = Cobro::calcular(pen(0), &[], Separacion::nueva(50).unwrap(), limite_pasado()).unwrap();
+    let gratis = Cobro::calcular(pen(0), &[], &[], Separacion::nueva(50).unwrap(), limite_pasado()).unwrap();
     assert_eq!(gratis.estado(hoy()), EstadoCobro::Pagado);
 }
 

@@ -7,14 +7,14 @@ pruebas** (forma `1. **[020-V1]** …`). Al cerrar T7 no debe quedar ninguno sol
 ## T1 · ventas-domain
 - **020-V1** El total es la suma de precio × cantidad − descuento de los ítems; un descuento mayor que el ítem, una cantidad de 0
   o una moneda que no sea PEN o USD no se pueden construir.
-- **020-V2** Pagado suma solo los pagos aprobados; uno por revisar o rechazado no cuenta. El saldo nunca es negativo.
+- **020-V2** Pagado suma solo los pagos aprobados y descuenta los reembolsos aprobados; un pago por revisar o rechazado no cuenta, ni un reembolso aún sin aprobar. El saldo nunca es negativo.
 - **020-V3** Estado del cobro: pagado, parcial (llegó a la separación y por eso no vence), vencido o pendiente, con los casos del
   frontend y sus bordes (justo en la separación, justo en la fecha límite).
 - **020-V4** Etapa de cobranza: por enviar, enlace enviado, parcial, vencido o cobrado.
-- **020-V5** Excepciones: duplicado y monto distinto, con los casos del frontend; un pago normal no es excepción.
-- **020-V6** Transiciones: pedido abierto → confirmado → anulado y pago por revisar → aprobado | rechazado; cualquier otra falla.
+- **020-V5** Excepciones: duplicado y monto distinto, con los casos del frontend (también una captura validada); un pago normal no es excepción, y registrar la devolución del pago repetido apaga la alerta sin esperar su aprobación ni dejar un falso «monto distinto».
+- **020-V6** Transiciones: pedido abierto → confirmado → anulado, y también abierto → anulado; pago por revisar → aprobado | rechazado; cualquier otra falla.
 - **020-V7** Un reembolso es mayor que 0, la suma de los reembolsos no pasa del pago y solo se reembolsa un pago aprobado; se
-  aprueba una sola vez.
+  aprueba una sola vez y nunca por quien lo registró, tampoco un Administrador.
 
 ## T2 · eventos-domain
 - **020-E1** El código de entrada es `PREFIJO-0001` y se normaliza («tal 1» → «TAL-0001»); uno mal formado no se construye.
