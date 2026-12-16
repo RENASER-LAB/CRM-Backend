@@ -350,6 +350,31 @@ impl PersonasGlobales for Almacen {
             })
             .collect())
     }
+
+    async fn personas_con_permiso(
+        &self,
+        empresa: EmpresaId,
+        permiso: Permiso,
+    ) -> Result<Vec<usuarios_api::PersonaConPermiso>, ErrorAlmacen> {
+        let v = self.miembros.lock().unwrap();
+        let permisos = self.permisos.lock().unwrap();
+        let mut personas: Vec<_> = v
+            .iter()
+            .filter(|(e, m)| {
+                *e == empresa
+                    && m.estado == EstadoMembresia::Activa
+                    && permisos
+                        .get(&(*e, m.rol.id))
+                        .is_some_and(|(_, p)| p.contains(&permiso))
+            })
+            .map(|(_, m)| usuarios_api::PersonaConPermiso {
+                id: m.usuario_id,
+                nombre: m.nombre.como_texto().to_owned(),
+            })
+            .collect();
+        personas.sort_by(|a, b| a.nombre.cmp(&b.nombre));
+        Ok(personas)
+    }
 }
 
 /// Empresas que existen, con su estado.

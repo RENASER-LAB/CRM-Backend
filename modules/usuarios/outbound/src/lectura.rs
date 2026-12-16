@@ -14,6 +14,7 @@ use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgConnection, PgPool};
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
+use usuarios_api::{PersonaConPermiso, TOPE_CON_PERMISO};
 use usuarios_application::ports::outbound::{LeerMiembros, LeerPermisosRol, LeerRoles, PersonasGlobales};
 use usuarios_application::{MiembroVista, PermisosRolVista, RolVista};
 use usuarios_domain::EstadoMembresia;
@@ -231,6 +232,37 @@ impl PersonasGlobales for LecturaUsuariosPg {
                 .await
                 .map_err(error_almacen)?;
         Ok(filas.into_iter().map(Membresia::from).collect())
+    }
+
+    /// Las personas activas con membresía activa en la empresa cuyo rol tiene el permiso, en una transacción fijada a ella.
+    async fn personas_con_permiso(
+        &self,
+        empresa: EmpresaId,
+        permiso: Permiso,
+    ) -> Result<Vec<PersonaConPermiso>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT m.usuario_id, m.nombre FROM usuarios.membresias m
+             JOIN usuarios.usuarios u ON u.id = m.usuario_id AND u.estado = 'activo'
+             WHERE m.empresa_id = $1 AND m.estado = 'activa'
+               AND EXISTS (SELECT 1 FROM usuarios.rol_permisos rp
+                           WHERE rp.empresa_id = m.empresa_id AND rp.rol_id = m.rol_id AND rp.permiso_codigo = $2)
+             ORDER BY m.nombre, m.usuario_id LIMIT $3",
+        )
+        .bind(empresa.valor())
+        .bind(permiso.codigo())
+        .bind(i64::try_from(TOPE_CON_PERMISO).unwrap_or(500))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(filas
+            .into_iter()
+            .map(|(id, nombre)| PersonaConPermiso {
+                id: UsuarioId::desde(id),
+                nombre,
+            })
+            .collect())
     }
 }
 
