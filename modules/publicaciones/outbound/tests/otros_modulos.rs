@@ -11,7 +11,7 @@ use ia_api::{
     ColaIa, Consumo, ErrorIa, ImagenGenerada, MotivoFallo as MotivoIa, NuevoTrabajo, PedidoImagen,
     PedidoTexto, RespuestaTexto, ServicioIa, Tarea, TrabajoId, TrabajoTomado,
 };
-use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, UsuarioId};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, Permiso, UsuarioId};
 use publicaciones_application::ports::outbound::{
     AvisarCoordinacion, ColaPedidos, ErrorGuardarImagen, ErrorModelo, EstadoDeEmpresa, GuardarImagen, Imagen,
     JuzgarImagen, LeerMarca, MotivoAviso, MotivoFallo, NuevoPedido, PedidoJuicio, PedidoPintura,
@@ -23,7 +23,7 @@ use publicaciones_outbound::{
 };
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
-use usuarios_api::ConsultaPersonas;
+use usuarios_api::{ConsultaPersonas, PersonaConPermiso};
 use uuid::Uuid;
 
 const EMPRESA: EmpresaId = EmpresaId::desde(Uuid::from_u128(1));
@@ -448,6 +448,10 @@ impl ConsultaPersonas for PersonasFalsas {
     }
     async fn membresias(&self, _: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
         Ok(self.0.clone())
+    }
+    /// Publicaciones no pasa chats a nadie: el doble no devuelve a nadie.
+    async fn con_permiso(&self, _: EmpresaId, _: Permiso) -> Result<Vec<PersonaConPermiso>, ErrorAlmacen> {
+        Ok(Vec::new())
     }
 }
 
