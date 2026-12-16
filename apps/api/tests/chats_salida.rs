@@ -67,11 +67,10 @@ async fn esta_bloqueada(m: &Mundo, tabla: &str, columna: &str, id: &str) -> bool
     .fetch_one(&mut *tx)
     .await;
     tx.rollback().await.unwrap();
-    match r {
-        Ok(_) => false,
-        Err(sqlx::Error::Database(d)) if d.code().as_deref() == Some("55P03") => true,
-        Err(e) => panic!("{e}"),
-    }
+    let tomada = matches!(&r, Err(sqlx::Error::Database(d)) if d.code().as_deref() == Some("55P03"));
+    // Cualquier otro error (distinto de «candado tomado») es un fallo de la prueba.
+    assert!(r.is_ok() || tomada, "error inesperado: {r:?}");
+    tomada
 }
 
 /// Lanza un pedido en otra tarea (no bloquea a la prueba mientras espera un candado).
