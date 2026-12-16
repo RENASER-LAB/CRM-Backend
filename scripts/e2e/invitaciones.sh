@@ -13,12 +13,18 @@
 #     no; el mismo enlace dos veces, tampoco; uno anulado o reenviado (el anterior), tampoco;
 #   - lo que no es de Rosa (403, 404, sin sesión 401) y la auditoría que dejó todo.
 
-# token_del_correo_a DIRECCIÓN → deja en $TOKEN_INVITACION el token del último correo de invitación que el CRM mandó a esa dirección.
+# token_del_correo_a DIRECCIÓN [N] → espera hasta 30 s a que Mailpit tenga N (1 por defecto) correos de INVITACIÓN para esa dirección
+# (el asunto empieza con «Te invitaron»: la persona puede tener antes otros avisos, como el de «te agregaron») y deja en
+# $TOKEN_INVITACION el token del más nuevo y en $CORREOS el JSON de la búsqueda.
 token_del_correo_a() {
-  correos_para "$1"
-  local id
-  id=$(jq -r '.messages[0].ID' <<<"$CORREOS")
-  TOKEN_INVITACION=$(curl -s "$MAILPIT/api/v1/message/$id" | jq -r .Text | grep -o 'token=[0-9a-f]*' | head -1 | cut -d= -f2)
+  local n=${2:-1} id
+  for _ in $(seq 1 30); do
+    CORREOS=$(curl -s -G --data-urlencode "query=to:$1 subject:\"Te invitaron\"" "$MAILPIT/api/v1/search")
+    [[ $(jq -r '.messages_count' <<<"$CORREOS") -ge $n ]] && break
+    sleep 1
+  done
+  id=$(jq -r '.messages[0].ID // empty' <<<"$CORREOS")
+  TOKEN_INVITACION=$([[ -n $id ]] && curl -s "$MAILPIT/api/v1/message/$id" | jq -r .Text | grep -o 'token=[0-9a-f]*' | head -1 | cut -d= -f2 || true)
 }
 
 # Cuántos correos de invitación del CRM esperaba esta sección en Mailpit; los suma e2e.sh al total de correos.
@@ -44,13 +50,12 @@ probar_invitaciones() {
   esperar "Rosa invita a Ana (Google)" 201 .estado pendiente
   local ANA_INV; ANA_INV=$(jq -r .id <<<"$CUERPO")
   [[ $(jq -r 'has("token") or has("token_hash")' <<<"$CUERPO") == false ]] && echo "  ✔ la respuesta no lleva el token" || { echo "  ✘ la respuesta lleva el token"; FALLAS=$((FALLAS+1)); }
-  correos_para ana@renaser.pe
-  CORREOS_DE_INVITACIONES=$((CORREOS_DE_INVITACIONES+1))
-  [[ $(jq -r '.messages_count' <<<"$CORREOS") -ge 1 ]] && echo "  ✔ la invitación llega a Mailpit" || { echo "  ✘ no llegó el correo de la invitación"; FALLAS=$((FALLAS+1)); }
   token_del_correo_a ana@renaser.pe
+  CORREOS_DE_INVITACIONES=$((CORREOS_DE_INVITACIONES+1))
   local ANA_TOKEN=$TOKEN_INVITACION
+  [[ $(jq -r '.messages_count' <<<"$CORREOS") -ge 1 ]] && echo "  ✔ la invitación llega a Mailpit" || { echo "  ✘ no llegó el correo de la invitación"; FALLAS=$((FALLAS+1)); }
   [[ ${#ANA_TOKEN} -eq 64 ]] && echo "  ✔ el correo trae el enlace con un token de 64 caracteres" || { echo "  ✘ el correo no trae el token (${#ANA_TOKEN})"; FALLAS=$((FALLAS+1)); }
-  curl -s "$MAILPIT/api/v1/message/$(jq -r '.messages[0].ID' <<<"$CORREOS")" | jq -r .Text | grep -q "http://localhost:3000/aceptar-invitacion?token=" \
+  curl -s "$MAILPIT/api/v1/message/$(jq -r '.messages[0].ID // empty' <<<"$CORREOS")" | jq -r .Text | grep -q "http://localhost:3000/aceptar-invitacion?token=" \
     && echo "  ✔ el enlace apunta al frontend" || { echo "  ✘ el enlace no apunta al frontend"; FALLAS=$((FALLAS+1)); }
   pedir_como "$ROSA_INV" GET "$URL"; esperar "Rosa ve la pendiente" 200 '.[0].correo' ana@renaser.pe
   # Con Google no se crea cuenta: la de Ana es la del realm, y solo hay una con ese correo.
@@ -78,9 +83,8 @@ probar_invitaciones() {
   # Aceptación: 013-R6 — reenviar cambia el token y el anterior deja de servir.
   pedir_como "$ROSA_INV" POST "$URL/$ANA_INV/reenviar"; esperar "Rosa reenvía la invitación de Ana" 200 .envios 2
   CORREOS_DE_INVITACIONES=$((CORREOS_DE_INVITACIONES+1))
-  for _ in $(seq 1 30); do [[ $(curl -s -G --data-urlencode "query=to:ana@renaser.pe" "$MAILPIT/api/v1/search" | jq -r .messages_count) -ge 2 ]] && break; sleep 1; done
-  local ANA_TOKEN_2
-  ANA_TOKEN_2=$(curl -s -G --data-urlencode "query=to:ana@renaser.pe" "$MAILPIT/api/v1/search" | jq -r '.messages[0].ID' | xargs -I{} curl -s "$MAILPIT/api/v1/message/{}" | jq -r .Text | grep -o 'token=[0-9a-f]*' | head -1 | cut -d= -f2)
+  token_del_correo_a ana@renaser.pe 2
+  local ANA_TOKEN_2=$TOKEN_INVITACION
   [[ -n $ANA_TOKEN_2 && $ANA_TOKEN_2 != "$ANA_TOKEN" ]] && echo "  ✔ el reenvío trae un token nuevo" || { echo "  ✘ el reenvío no trae un token nuevo"; FALLAS=$((FALLAS+1)); }
   sesion ana ANA_SESION
   pedir_como "$ANA_SESION" POST /v1/invitaciones/aceptar "{\"token\":\"$ANA_TOKEN\"}"; esperar "el enlace anterior ya no sirve (404)" 404
