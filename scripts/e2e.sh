@@ -238,19 +238,19 @@ esperar "la auditoría junta lo de contactos (4 altas, 1 edición, 2 consentimie
 CAMBIOS=$(jq -r '[.datos[] | select(.entidad=="contacto") | .cambios | tostring] | join(" ")' <<<"$CUERPO")
 [[ $CAMBIOS != *987654321* && $CAMBIOS != *Luc* && $CAMBIOS != *ejemplo* ]] && echo "  ✔ la auditoría de contactos no lleva el teléfono ni el nombre" || { echo "  ✘ la auditoría de contactos lleva datos personales"; FALLAS=$((FALLAS+1)); }
 echo "Chats"
-# El número, su plantilla y una respuesta rápida los carga el dueño de las tablas (la app no los escribe: los administra otra
-# pieza). El bot de prueba pide su token con client_credentials, como lo haría el chatbot de verdad.
+# El primer número, su plantilla y una respuesta rápida los carga el dueño de las tablas; el segundo número lo da de alta el
+# Administrador por la API (más abajo). Cada número tiene su cuenta de servicio (`bot-whatsapp-a` y `-b`). El bot de prueba pide su token con client_credentials, como lo haría el chatbot de verdad.
 CHAT_LINEA="+519$(printf %08d $((RANDOM*RANDOM % 100000000)))"
 CANAL=$(cat /proc/sys/kernel/random/uuid); PLANTILLA=$(cat /proc/sys/kernel/random/uuid)
 sql_dueno() { docker exec -e PGPASSWORD=solo-pruebas "$BD" psql -h 127.0.0.1 -U crm_migraciones -d crm -v ON_ERROR_STOP=1 -q -c "BEGIN; SELECT set_config('app.empresa_id', '$LOG', true); $1; COMMIT;" >/dev/null; }
 sql_dueno "INSERT INTO conversaciones.canales (id, empresa_id, plataforma, nombre, id_externo) VALUES ('$CANAL', '$LOG', 'whatsapp', 'Eventos', 'e2e-$CANAL');
-  INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164) VALUES ('$LOG', '$CANAL', '$CHAT_LINEA');
+  INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164, client_id) VALUES ('$LOG', '$CANAL', '$CHAT_LINEA', 'bot-whatsapp-a');
   INSERT INTO conversaciones.plantillas (id, empresa_id, canal_id, nombre, idioma, categoria, cuerpo, estado_meta) VALUES ('$PLANTILLA', '$LOG', '$CANAL', 'seguimiento', 'es', 'utilidad', 'Hola, sigues interesada?', 'aprobada');
   INSERT INTO conversaciones.respuestas_rapidas (empresa_id, titulo, texto) VALUES ('$LOG', 'Medios de pago', 'Puedes pagar por Yape')"
-BOT=$(curl -s -d grant_type=client_credentials -d client_id=bot-whatsapp -d client_secret=solo-desarrollo-bot-whatsapp "$OIDC/token" | jq -r .access_token)
+BOT=$(curl -s -d grant_type=client_credentials -d client_id=bot-whatsapp-a -d client_secret=solo-desarrollo-bot-whatsapp-a "$OIDC/token" | jq -r .access_token)
 [[ -n $BOT && $BOT != null ]] && echo "  ✔ el bot pide su token a Keycloak con client_credentials" || { echo "  ✘ no se pudo pedir el token del bot"; FALLAS=$((FALLAS+1)); }
 BOTR="/v1/bot/empresas/$LOG"
-ENTRANTE="{\"telefono_linea\":\"$CHAT_LINEA\",\"telefono_contacto\":\"+51944433322\",\"contenido\":\"Hola, quiero informes\",\"id_externo\":\"wamid.e2e.1\"}"
+ENTRANTE="{\"telefono_contacto\":\"+51944433322\",\"contenido\":\"Hola, quiero informes\",\"id_externo\":\"wamid.e2e.1\"}"
 pedir_como "" POST "$BOTR/mensajes-entrantes" "$ENTRANTE"; esperar "la API del bot sin token es 401" 401 .error.codigo no_autenticado
 pedir_como "$ROSA" POST "$BOTR/mensajes-entrantes" "$ENTRANTE"; esperar "una persona (aunque sea Administradora) no usa la API del bot (403)" 403 .error.codigo sin_permiso
 pedir_como "$BOT" GET "/v1/empresas/$LOG/conversaciones"; esperar "la cuenta del bot no sirve para las rutas del equipo (403)" 403 .error.codigo sin_permiso
@@ -258,8 +258,7 @@ pedir_como "$BOT" GET "/v1/empresas/$LOG/usuarios"; esperar "ni para las demás 
 pedir_como "$BOT" POST "$BOTR/mensajes-entrantes" "$ENTRANTE"; esperar "el bot registra el mensaje entrante (crea el contacto y el chat)" 201 '"\(.chat_nuevo) \(.duplicado)"' "true false"
 CHAT=$(jq -r .conversacion_id <<<"$CUERPO")
 pedir_como "$BOT" POST "$BOTR/mensajes-entrantes" "$ENTRANTE"; esperar "el mismo mensaje otra vez no duplica (200)" 200 .duplicado true
-pedir_como "$BOT" POST "$BOTR/mensajes-entrantes" "{\"telefono_linea\":\"+51900000000\",\"telefono_contacto\":\"+51944433322\",\"contenido\":\"x\",\"id_externo\":\"wamid.e2e.x\"}"
-esperar "una línea que la empresa no tiene es 422" 422 .error.campo telefono_linea
+pedir_como "$BOT" POST "$BOTR/mensajes-entrantes" "{\"telefono_linea\":\"+51900000000\",\"telefono_contacto\":\"+51944433322\",\"contenido\":\"x\",\"id_externo\":\"wamid.e2e.x\"}"; esperar "el número ya no se manda en el cuerpo: sale de la cuenta (400)" 400 .error.codigo pedido_mal_formado
 pedir_como "$BOT" POST "$BOTR/conversaciones/$CHAT/mensajes-del-bot" '{"contenido":"Hola, soy el asistente","id_externo":"wamid.e2e.b1"}'; esperar "el bot registra lo que dijo" 201 .duplicado false
 pedir_como "$BOT" POST "$BOTR/conversaciones/$CHAT/calificacion" '{"temperatura":"caliente","razon":"Pidió informes"}'; esperar "el bot guarda su calificación" 204
 pedir_como "$BOT" POST "$BOTR/conversaciones/$CHAT/pase" '{"motivo":"Quiere pagar en cuotas","resumen":"Pidió informes y cuotas"}'; esperar "el bot pide el pase a una persona" 200 .estado esperando
@@ -293,7 +292,7 @@ pedir_como "$ROSA" POST "/v1/empresas/$LOG/conversaciones/$CHAT/pasar" "{\"a\":\
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/conversaciones/$CHAT/resolver" '{"motivo":"inscrito"}'; esperar "Rosa ya no tiene el chat: no lo resuelve (403)" 403 .error.codigo no_es_suyo
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/conversaciones/$CHAT/resolver" '{"motivo":"aburrido"}'; esperar "un motivo fuera de la lista es 422" 422 .error.campo motivo
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/conversaciones/$CHAT/resolver" '{"motivo":"inscrito"}'; esperar "Juan lo resuelve con su motivo" 200 '"\(.estado) \(.motivo_cierre)"' "cerrada inscrito"
-pedir_como "$BOT" POST "$BOTR/mensajes-entrantes" "{\"telefono_linea\":\"$CHAT_LINEA\",\"telefono_contacto\":\"+51944433322\",\"contenido\":\"Gracias\",\"id_externo\":\"wamid.e2e.2\"}"
+pedir_como "$BOT" POST "$BOTR/mensajes-entrantes" "{\"telefono_contacto\":\"+51944433322\",\"contenido\":\"Gracias\",\"id_externo\":\"wamid.e2e.2\"}"
 esperar "si la persona vuelve a escribir, se abre un chat nuevo" 201 '"\(.chat_nuevo) \(.conversacion_id != "'$CHAT'")"' "true true"
 pedir_como "$JUAN" GET "/v1/empresas/$LOG/conversaciones?limite=10"; esperar "la bandeja pone primero el que espera y al final el resuelto" 200 '[.datos[].estado] | join(",")' "bot,cerrada"
 pedir_como "$ROSA" GET "/v1/empresas/$LOG/auditoria?limite=100"
@@ -304,9 +303,14 @@ CAMBIOS=$(jq -r '[.datos[] | select(.entidad == "conversacion" or .entidad == "m
 # servicio del número nuevo abre sus chats en ese número.
 CHAT_LINEA2="+519$(printf %08d $((RANDOM*RANDOM % 100000000)))"
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/lineas" "{\"nombre\":\"Escuela\",\"telefono\":\"$CHAT_LINEA2\"}"; esperar "quien no administra chats no da de alta un número (403)" 403 .error.codigo sin_permiso
-pedir_como "$ROSA" POST "/v1/empresas/$LOG/lineas" "{\"nombre\":\"Escuela\",\"telefono\":\"${CHAT_LINEA2#+}\"}"; esperar "un teléfono sin + es 422" 422 .error.campo telefono
-pedir_como "$ROSA" POST "/v1/empresas/$LOG/lineas" "{\"nombre\":\"Escuela\",\"telefono\":\"$CHAT_LINEA2\",\"responsable_id\":\"$JUAN_ID\",\"usos\":[\"ventas\"]}"; esperar "el Administrador da de alta un número con su responsable (Juan atiende chats)" 201 '"\(.version) \(.telefono == "'$CHAT_LINEA2'")"' "1 true"
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/lineas" "{\"nombre\":\"Escuela\",\"telefono\":\"${CHAT_LINEA2#+}\"}"; esperar "un teléfono sin + es 422" 422 .error.campo linea
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/lineas" "{\"nombre\":\"Escuela\",\"telefono\":\"$CHAT_LINEA2\",\"responsable_id\":\"$JUAN_ID\",\"client_id\":\"bot-whatsapp-b\",\"usos\":[\"ventas\"]}"; esperar "el Administrador da de alta un número con su responsable (Juan atiende chats)" 201 '"\(.version) \(.telefono == "'$CHAT_LINEA2'")"' "1 true"
 LINEA2=$(jq -r .id <<<"$CUERPO")
+BOT_B=$(curl -s -d grant_type=client_credentials -d client_id=bot-whatsapp-b -d client_secret=solo-desarrollo-bot-whatsapp-b "$OIDC/token" | jq -r .access_token)
+pedir_como "$BOT_B" POST "$BOTR/mensajes-entrantes" '{"telefono_contacto":"+51944433399","contenido":"Hola B","id_externo":"wamid.e2e.b2"}'; esperar "la cuenta del número nuevo abre su chat en ese número" 201 .chat_nuevo true
+CHAT_B=$(jq -r .conversacion_id <<<"$CUERPO")
+pedir_como "$BOT" POST "$BOTR/conversaciones/$CHAT_B/pase" '{"motivo":"x"}'; esperar "la cuenta del primer número no toca el chat del segundo (404)" 404
+pedir_como "$BOT_B" POST "$BOTR/conversaciones/$CHAT/pase" '{"motivo":"x"}'; esperar "ni la del segundo el del primero (404)" 404
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/lineas" "{\"nombre\":\"Otra\",\"telefono\":\"$CHAT_LINEA2\"}"; esperar "el mismo teléfono otra vez es 409" 409 .error.codigo ya_existe
 pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/lineas/$LINEA2" '{"version":1,"nombre":"Escuela 2","responsable_id":null}'; esperar "lo edita con su versión" 200 '"\(.version) \(.nombre) \(.responsable_id)"' "2 Escuela 2 null"
 pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/lineas/$LINEA2" '{"version":1,"nombre":"Vieja"}'; esperar "con una versión vieja es 409" 409 .error.codigo conflicto_version
