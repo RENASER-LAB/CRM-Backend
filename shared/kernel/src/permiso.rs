@@ -54,6 +54,7 @@ catalogo! {
     ContactosManejar => ("contactos:manejar", "Crear y cambiar contactos y registrar su consentimiento"),
     ChatsVer => ("chats:ver", "Ver los números y los chats de la empresa"),
     ChatsAtender => ("chats:atender", "Tomar chats, responder, pasarlos, devolverlos al bot y resolverlos"),
+    ChatsAdministrar => ("chats:administrar", "Dar de alta y editar los números de WhatsApp, las plantillas y las respuestas rápidas"),
 }
 
 impl Permiso {
@@ -111,6 +112,7 @@ mod pruebas {
                 "contactos:manejar",
                 "chats:ver",
                 "chats:atender",
+                "chats:administrar",
             ]
         );
     }

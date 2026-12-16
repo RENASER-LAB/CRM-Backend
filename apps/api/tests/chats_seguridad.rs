@@ -352,8 +352,8 @@ async fn el_catalogo_de_permisos_trae_los_de_chats_y_es_igual_al_enum() {
         base.is_superset(&enum_),
         "el enum tiene un permiso que la base no"
     );
-    assert!(enum_.contains("chats:ver") && enum_.contains("chats:atender"));
-    assert_eq!(Permiso::TODOS.len(), 14);
+    assert!(enum_.contains("chats:ver") && enum_.contains("chats:atender") && enum_.contains("chats:administrar"));
+    assert_eq!(Permiso::TODOS.len(), 15);
     // Y cada rol base de una empresa nueva nace con los suyos: Gerencia y Marketing leen, Atención y Coordinación atienden.
     let permisos = |token: &str| {
         let (m, token) = (&m, token.to_owned());
@@ -495,7 +495,7 @@ async fn la_migracion_0008_da_los_permisos_de_chats_a_las_empresas_que_ya_existi
     };
     let (por_empresa, forzadas) = aplicar_la_0008_a_empresas_viejas(&url_dueno).await;
     let esperado: std::collections::BTreeMap<String, Vec<String>> = [
-        ("Administrador", vec!["chats:atender", "chats:ver"]),
+        ("Administrador", vec!["chats:administrar", "chats:atender", "chats:ver"]),
         ("Atención al cliente", vec!["chats:atender", "chats:ver"]),
         ("Coordinación de marketing", vec!["chats:atender", "chats:ver"]),
         // Gerencia conserva lo que ya le había dado el Administrador (`personas:manejar`) y suma solo ver.

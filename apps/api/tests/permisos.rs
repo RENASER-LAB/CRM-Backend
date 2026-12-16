@@ -293,6 +293,7 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
     let atencion = [&ver[..], &["contactos:manejar", "chats:atender"]].concat();
     let todos = [
         "auditoria:ver",
+        "chats:administrar",
         "chats:atender",
         "chats:ver",
         "contactos:manejar",
