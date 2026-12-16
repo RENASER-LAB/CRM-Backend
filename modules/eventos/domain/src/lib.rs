@@ -4,6 +4,16 @@
 
 mod codigo;
 mod error;
+#[cfg(test)]
+mod hora_de_prueba;
+mod inscripcion;
 
 pub use codigo::{CodigoEntrada, PrefijoCodigo};
 pub use error::ErrorEventos;
+pub use inscripcion::{
+    Acompanantes, Deuda, EstadoInscripcion, Inscripcion, InscripcionGuardada, NuevaInscripcion,
+    ResultadoCheckin,
+};
+
+#[cfg(test)]
+mod pruebas_inscripcion;

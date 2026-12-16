@@ -90,5 +90,9 @@ enlaces_pago, pagos y reembolsos.
 
 ### Eventos
 1. **[020-E1]** El código de entrada es `PREFIJO-0001` y se normaliza («tal 1» → «TAL-0001»); uno mal formado no se construye.
+2. **[020-E2]** Check-in: «pasa», «debe» (pasa y se cobra ahí) o «ya ingresó»; repetirlo no cambia la hora de llegada y se puede deshacer. Una inscripción cancelada no pasa.
+3. **[020-E3]** Cupos libres = cupos − Σ(1 + acompañantes) de las no canceladas − ofertas vigentes; sin cupos definidos no hay límite; nunca es negativo.
+5. **[020-E5]** Inscripción registrada → confirmada → cancelada; la gratuita nace confirmada; cualquier otra transición falla.
+7. **[020-E7]** Una fecha que termina antes de empezar o unos acompañantes negativos no se construyen.
 
 ### HTTP y E2E
