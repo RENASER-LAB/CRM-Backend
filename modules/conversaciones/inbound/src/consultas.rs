@@ -1,8 +1,8 @@
 //! Handlers de las consultas del equipo (`GET`): cada uno llama a un caso de uso de [`ConsultasChats`].
 
 use crate::dto::{
-    AsesorDto, ChatDetalleDto, FiltroDto, LineaDto, LineaSalidaDto, PaginaBandejaDto, PaginaMensajesDto,
-    PlantillaDto, RespuestaRapidaDto,
+    AsesorDto, CanalDto, ChatDetalleDto, FiltroCanalesDto, FiltroDto, LineaDto, LineaSalidaDto,
+    PaginaBandejaDto, PaginaMensajesDto, PlantillaDto, RespuestaRapidaDto,
 };
 use crate::error::a_http;
 use axum::Json;
@@ -21,6 +21,20 @@ pub(crate) async fn lineas<Q: ConsultasChats>(
 ) -> Result<Json<Vec<LineaSalidaDto>>, ErrorHttp> {
     let v = q
         .lineas(&actor, EmpresaId::desde(empresa))
+        .await
+        .map_err(a_http)?;
+    Ok(Json(v.into_iter().map(Into::into).collect()))
+}
+
+/// `GET …/canales`: los canales de cualquier plataforma con [`ConsultasChats::canales`]; pide `chats:administrar`.
+pub(crate) async fn canales<Q: ConsultasChats>(
+    State(q): State<Arc<Q>>,
+    ActorActual(actor): ActorActual,
+    RutaValida(empresa): RutaValida<Uuid>,
+    ConsultaValida(f): ConsultaValida<FiltroCanalesDto>,
+) -> Result<Json<Vec<CanalDto>>, ErrorHttp> {
+    let v = q
+        .canales(&actor, EmpresaId::desde(empresa), f.into())
         .await
         .map_err(a_http)?;
     Ok(Json(v.into_iter().map(Into::into).collect()))

@@ -53,6 +53,13 @@ impl From<ErrorGuardar> for ErrorChats {
             ErrorGuardar::LineaNoExiste => Self::LineaNoExiste,
             ErrorGuardar::IdExternoRepetido => Self::IdExternoRepetido,
             ErrorGuardar::YaExiste(campo) => Self::YaExiste(campo),
+            ErrorGuardar::CanalDeWhatsapp => Self::DatoInvalido(ErrorDato::nuevo(
+                "canal",
+                "es un número de WhatsApp: su nombre y su marca se editan en las líneas",
+            )),
+            ErrorGuardar::MarcaNoExiste => {
+                Self::DatoInvalido(ErrorDato::nuevo("marca_id", "esa marca no existe en la empresa"))
+            }
             ErrorGuardar::Almacen(a) => Self::Almacen(a),
         }
     }

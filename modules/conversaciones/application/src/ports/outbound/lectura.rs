@@ -2,9 +2,12 @@
 //! leen algo con marca (números, chats y plantillas) reciben las [`MarcasVisibles`] de quien pregunta y las aplican dentro del SQL
 //! (spec 027): lo de una marca que no ve no existe para esa persona. Un número sin marca lo ve cualquiera.
 
-use crate::vista::{ChatDetalleVista, ChatResumenVista, LineaVista, PlantillaVista, RespuestaRapidaVista};
+use crate::vista::{
+    CanalVista, ChatDetalleVista, ChatResumenVista, LineaVista, PlantillaVista, RespuestaRapidaVista,
+};
+use conversaciones_api::Plataforma;
 use conversaciones_domain::{Busqueda, CursorBandeja, CursorMensajes, EstadoConversacion};
-use kernel::{CanalId, ConversacionId, EmpresaId, ErrorAlmacen, Limite, MarcasVisibles};
+use kernel::{CanalId, ConversacionId, EmpresaId, ErrorAlmacen, Limite, MarcaId, MarcasVisibles};
 use std::future::Future;
 
 /// Qué chats de la bandeja pedir.
@@ -17,6 +20,23 @@ pub struct FiltroLectura {
     pub limite: Limite,
     /// Las marcas que ve quien pregunta: solo trae los chats de números de esas marcas (o sin marca).
     pub marcas: MarcasVisibles,
+}
+
+/// Qué canales pedir: de una plataforma, de una marca o de toda la empresa.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FiltroCanales {
+    pub plataforma: Option<Plataforma>,
+    pub marca: Option<MarcaId>,
+}
+
+/// Los canales de la empresa, de cualquier plataforma (spec 026).
+pub trait LeerCanales: Send + Sync {
+    /// Hasta 200 canales, por plataforma y nombre, con el filtro que se diga.
+    fn canales(
+        &self,
+        empresa: EmpresaId,
+        filtro: FiltroCanales,
+    ) -> impl Future<Output = Result<Vec<CanalVista>, ErrorAlmacen>> + Send;
 }
 
 /// Los números de la empresa.

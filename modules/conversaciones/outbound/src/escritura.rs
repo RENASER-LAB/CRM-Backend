@@ -378,12 +378,12 @@ impl GuardarReenvio for EscrituraChatsPg {
     }
 }
 
-/// Sube `leida_hasta` del chat `$2` de la empresa `$1`, solo si su número es de una marca que ve quien actúa o no tiene (`$3`, nulo si
-/// ve todas; spec 027). La marca se lee del número en la misma sentencia: no hay otro viaje.
+/// Sube `leida_hasta` del chat `$2` de la empresa `$1`, solo si su canal es de una marca que ve quien actúa o no tiene (`$3`, nulo si
+/// ve todas; spec 027). La marca se lee del canal en la misma sentencia: no hay otro viaje.
 const SQL_LEIDO: &str = concat!(
     "UPDATE conversaciones.conversaciones c SET leida_hasta = now() WHERE c.empresa_id = $1 AND c.id = $2 AND ",
     marcas_sql!(
-        "(SELECT l.marca_id FROM conversaciones.lineas_whatsapp l WHERE l.empresa_id = c.empresa_id AND l.canal_id = c.canal_id)",
+        "(SELECT ca.marca_id FROM conversaciones.canales ca WHERE ca.empresa_id = c.empresa_id AND ca.id = c.canal_id)",
         "$3"
     ),
     " RETURNING c.id"

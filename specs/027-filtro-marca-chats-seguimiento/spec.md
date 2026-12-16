@@ -8,7 +8,7 @@ Administrador y Gerencia todas; sin marcas asignadas todas; si no, solo las asig
 
 ## Requisitos
 1. **[027-R1]** Chats, lectura. Las líneas (números), la bandeja, el detalle de un chat y las plantillas solo traen lo cuya
-   marca (la de la línea del número) está entre las marcas visibles de la persona. El chat de una marca que no ve es 404 en el
+   marca (la de su canal, que es la del número) está entre las marcas visibles de la persona. El chat de una marca que no ve es 404 en el
    detalle.
 2. **[027-R2]** Chats, comandos. Tomar, responder, pasar, devolver al bot, resolver, anotar, marcar leído y reenviar sobre un chat de
    una marca que la persona no ve dan 404 y no cambian nada.
@@ -23,8 +23,9 @@ Administrador y Gerencia todas; sin marcas asignadas todas; si no, solo las asig
 6. **[027-R6]** La API del bot no cambia (es por número, con su cuenta de servicio).
 
 ## Decisiones
-- **D1 · Un número sin marca lo ve todo el que ve chats.** `lineas_whatsapp.marca_id` admite nulo; esos números (y un chat de un
-  canal que no es un número) no se ocultan por marca. Solo se oculta lo que tiene marca y no está entre las visibles.
+- **D1 · Un número sin marca lo ve todo el que ve chats.** La marca de un chat es la de su canal (`canales.marca_id`, spec 026; en un
+  número de WhatsApp es la misma de su línea, porque crear o editar la línea escribe las dos en una transacción). Admite nulo: un canal
+  sin marca no se oculta. Solo se oculta lo que tiene marca y no está entre las visibles.
 - **D2 · Plantillas.** Cuelgan de un número, así que se filtran igual que las líneas. Las respuestas rápidas no tienen marca y no se
   filtran. La administración de números y plantillas (`chats:administrar`) es del Administrador, que ve todas.
 - **D3 · 404, nunca 403.** Lo de otra marca «no existe» para la persona (no se revela). Crear una oportunidad en una marca que no

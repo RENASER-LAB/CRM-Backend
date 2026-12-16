@@ -1,8 +1,9 @@
 //! Las filas que comparten los dos lados: la del chat cargado para cambiarlo. Una fila que no cumple las reglas del dominio es
 //! un dato roto de la base: error interno, no un dato válido.
 
-use conversaciones_application::LineaVista;
+use conversaciones_api::{EstadoCanal, Plataforma};
 use conversaciones_application::ports::outbound::ChatCargado;
+use conversaciones_application::{CanalVista, LineaVista};
 use conversaciones_domain::{
     Conversacion, DatosConversacion, ErrorDato, EstadoConversacion, MotivoCierre, Tema,
 };
@@ -47,13 +48,14 @@ pub(crate) struct FilaCarga {
     marca_id: Option<Uuid>,
 }
 
-/// Lee un chat, el responsable de su número (si el número tiene) y la marca del número: lo que necesitan las transiciones del
+/// Lee un chat, el responsable de su número (si el número tiene) y la marca de su canal (spec 026 y 027): lo que necesitan las transiciones del
 /// dominio y el filtro por marca de los comandos (spec 027), sin otro viaje.
 pub(crate) const SQL_CARGAR: &str =
     "SELECT c.id, c.contacto_id, c.canal_id, c.tema, c.estado, c.asesor_id, c.motivo_cierre,
-        c.ultimo_mensaje_contacto_en, c.version, l.responsable_id, l.marca_id
+        c.ultimo_mensaje_contacto_en, c.version, l.responsable_id, ca.marca_id
     FROM conversaciones.conversaciones c
     LEFT JOIN conversaciones.lineas_whatsapp l ON l.empresa_id = c.empresa_id AND l.canal_id = c.canal_id
+    LEFT JOIN conversaciones.canales ca ON ca.empresa_id = c.empresa_id AND ca.id = c.canal_id
     WHERE c.empresa_id = $1 AND c.id = $2";
 
 impl FilaCarga {
@@ -112,5 +114,42 @@ impl From<FilaLinea> for LineaVista {
             usos: f.usos,
             esperando: f.esperando,
         }
+    }
+}
+
+/// Un canal tal como lo devuelve `SELECT` o `RETURNING` con [`columnas_canal`].
+#[derive(FromRow)]
+pub(crate) struct FilaCanal {
+    id: Uuid,
+    marca_id: Option<Uuid>,
+    plataforma: String,
+    nombre: String,
+    id_externo: String,
+    estado: String,
+    requiere_autorizacion: bool,
+    integracion_id: Option<Uuid>,
+    cuenta_anuncios_id: Option<Uuid>,
+    version: i32,
+}
+
+impl FilaCanal {
+    /// Pasa la fila a la vista. Una plataforma o un estado fuera de lista es un dato roto de la base (la tabla los acota con
+    /// `CHECK`): error interno.
+    pub(crate) fn a_vista(self) -> Result<CanalVista, ErrorAlmacen> {
+        let roto =
+            |campo: &str, valor: &str| ErrorAlmacen::Interno(format!("canal con {campo} inválido: {valor}"));
+        Ok(CanalVista {
+            id: CanalId::desde(self.id),
+            marca_id: self.marca_id.map(MarcaId::desde),
+            plataforma: Plataforma::desde_codigo(&self.plataforma)
+                .ok_or_else(|| roto("plataforma", &self.plataforma))?,
+            nombre: self.nombre,
+            id_externo: self.id_externo,
+            estado: EstadoCanal::desde_codigo(&self.estado).ok_or_else(|| roto("estado", &self.estado))?,
+            requiere_autorizacion: self.requiere_autorizacion,
+            integracion_id: self.integracion_id,
+            cuenta_anuncios_id: self.cuenta_anuncios_id,
+            version: Version(self.version),
+        })
     }
 }

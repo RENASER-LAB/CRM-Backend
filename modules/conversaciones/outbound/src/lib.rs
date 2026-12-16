@@ -22,8 +22,8 @@ macro_rules! linea_sql {
     };
 }
 
-/// El predicado de marcas (spec 027) sobre la columna `$marca` (la del número) con el arreglo de marcas visibles `$param`: nulo es que
-/// ve todas; si no, deja pasar lo que no tiene marca (un número sin marca lo ve todo el que ve chats) y lo que está en la lista.
+/// El predicado de marcas (spec 027) sobre la columna `$marca` (la de `canales.marca_id`, que es la del número y la de cualquier otro canal) con el arreglo de marcas visibles `$param`: nulo es que
+/// ve todas; si no, deja pasar lo que no tiene marca (un canal sin marca lo ve todo el que ve chats) y lo que está en la lista.
 /// Es la única copia: la usan las cuatro lecturas y `marcar_leido`, cada una con su propio parámetro (`"$2"`, `"$8"`…), que se
 /// enlaza con `MarcasVisibles::como_filtro`.
 macro_rules! marcas_sql {
@@ -42,11 +42,21 @@ macro_rules! marcas_sql {
     };
 }
 
+/// Las columnas de un canal que leen la lista, la API pública y el `RETURNING` de escribir (spec 026). Es una macro para poder
+/// juntarlas con `concat!` y que el SQL quede fijo al compilar, igual que [`linea_sql`].
+macro_rules! columnas_canal {
+    () => {
+        "id, marca_id, plataforma, nombre, id_externo, estado, requiere_autorizacion, integracion_id, cuenta_anuncios_id, version"
+    };
+}
+
 mod administracion;
 mod asesores;
 mod auditoria;
+mod canales;
 mod contactos;
 mod empresas;
+mod encolado;
 mod entrantes;
 mod escritura;
 mod filas;

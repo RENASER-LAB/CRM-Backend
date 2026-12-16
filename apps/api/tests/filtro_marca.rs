@@ -42,11 +42,13 @@ async fn asignar(m: &Mundo, persona: Uuid, marcas: &[Uuid]) {
     assert_eq!(s, StatusCode::OK, "{v}");
 }
 
-/// Le pone marca a un número, como dueño de las tablas.
+/// Le pone marca a un número, como dueño de las tablas: en su línea y en su canal, como lo hace la app (spec 026, D2). El filtro
+/// lee la marca del canal.
 async fn marcar_numero(m: &Mundo, linea: Uuid, marca: Option<Uuid>) {
     let valor = marca.map_or("NULL".to_owned(), |u| format!("'{u}'"));
     m.sql(&format!(
-        "UPDATE conversaciones.lineas_whatsapp SET marca_id = {valor} WHERE canal_id = '{linea}'"
+        "UPDATE conversaciones.lineas_whatsapp SET marca_id = {valor} WHERE canal_id = '{linea}';
+         UPDATE conversaciones.canales SET marca_id = {valor} WHERE id = '{linea}'"
     ))
     .await;
 }

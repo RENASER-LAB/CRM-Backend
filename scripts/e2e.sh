@@ -418,6 +418,25 @@ pedir_como "$ROSA" POST "/v1/empresas/$LOG/respuestas-rapidas" '{"titulo":"Salud
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/respuestas-rapidas" '{"titulo":"Saludo 2","texto":"Hola"}'; esperar "otro rol no crea respuestas rápidas (403)" 403 .error.codigo sin_permiso
 pedir_como "$ROSA" GET "/v1/empresas/$LOG/auditoria?limite=100"
 esperar "la auditoría de chats anota el alta del número, de la plantilla y de la respuesta rápida" 200 '[.datos[] | select(.accion == "crear" and (.entidad == "linea" or .entidad == "plantilla" or .entidad == "respuesta_rapida")) | .entidad] | sort | join(",")' "linea,plantilla,respuesta_rapida"
+echo "Canales de redes"
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/marcas" '{"nombre":"Escuela Canales","nombre_corto":"EC","color":"#c8102e"}'; esperar "el Administrador crea una marca para sus canales" 201
+MARCA_CANAL=$(jq -r .id <<<"$CUERPO")
+# Seguridad: quien no administra chats no ve, no crea y no edita canales (403) y el Administrador no escribe la integración de Meta.
+pedir_como "$JUAN" GET "/v1/empresas/$LOG/canales"; esperar "quien no administra chats no ve los canales (403)" 403 .error.codigo sin_permiso
+pedir_como "$JUAN" POST "/v1/empresas/$LOG/canales" '{"plataforma":"facebook","nombre":"Escuela","id_externo":"e2e-canal-1"}'; esperar "ni crea uno (403)" 403 .error.codigo sin_permiso
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/canales" '{"plataforma":"whatsapp","nombre":"Escuela","id_externo":"e2e-canal-1"}'; esperar "WhatsApp no se da de alta aquí, sino por las líneas (422)" 422 .error.campo plataforma
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/canales" "{\"plataforma\":\"facebook\",\"nombre\":\"Escuela en Facebook\",\"id_externo\":\"e2e-canal-$$\",\"marca_id\":\"$MARCA_CANAL\",\"requiere_autorizacion\":true}"; esperar "el Administrador crea un canal de Facebook de su marca" 201 '"\(.estado) \(.version) \(.requiere_autorizacion) \(.marca_id == "'"$MARCA_CANAL"'")"' "conectado 1 true true"
+CANAL=$(jq -r .id <<<"$CUERPO")
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/canales" "{\"plataforma\":\"facebook\",\"nombre\":\"Otra\",\"id_externo\":\"e2e-canal-$$\"}"; esperar "la misma cuenta otra vez es 409" 409 .error.codigo ya_existe
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/canales" "{\"plataforma\":\"tiktok\",\"nombre\":\"TikTok\",\"id_externo\":\"e2e-tt-$$\",\"marca_id\":\"$(cat /proc/sys/kernel/random/uuid)\"}"; esperar "una marca que no es de la empresa es 422" 422 .error.campo marca_id
+pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/canales/$CANAL" '{"version":1,"nombre":"Escuela FB","estado":"desconectado","marca_id":null}'; esperar "lo edita con su versión" 200 '"\(.version) \(.nombre) \(.estado) \(.marca_id)"' "2 Escuela FB desconectado null"
+pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/canales/$CANAL" '{"version":1,"nombre":"Vieja"}'; esperar "con una versión vieja es 409" 409 .error.codigo conflicto_version
+pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/canales/$CANAL" '{"version":2,"integracion_id":"'"$(cat /proc/sys/kernel/random/uuid)"'"}'
+if [[ $ESTADO == 400 || $ESTADO == 422 ]]; then echo "  ✔ la integración no se escribe desde aquí ($ESTADO)"; else echo "  ✘ la integración se aceptó (estado $ESTADO)"; FALLAS=$((FALLAS+1)); fi
+pedir_como "$ROSA" GET "/v1/empresas/$LOG/canales?plataforma=facebook"; esperar "la lista filtra por plataforma" 200 '[.[] | .plataforma] | unique | join(",")' facebook
+pedir_como "$ROSA" GET "/v1/empresas/$LOG/canales?plataforma=whatsapp"; esperar "y trae los números de WhatsApp" 200 '[.[] | .plataforma] | unique | join(",")' whatsapp
+# La marca era solo para esto: se archiva para que no cuente entre las marcas activas de lo que sigue (los topes de Renaser).
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/marcas/$MARCA_CANAL/archivar"; esperar "la marca de los canales se archiva" 200
 echo "Seguimiento"
 SEG="/v1/empresas/$LOG/seguimiento"
 pedir_como "$ROSA" GET "/v1/empresas/$LOG/roles"; ATC=$(jq -r '.[] | select(.nombre=="Atención al cliente") | .id' <<<"$CUERPO")

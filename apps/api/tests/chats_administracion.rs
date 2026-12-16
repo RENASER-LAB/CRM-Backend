@@ -16,7 +16,7 @@ use uuid::Uuid;
 /// admin-plataforma (017-A43).
 fn linea_nueva(m: &Mundo, telefono: &str) -> Value {
     json!({
-        "nombre": "Escuela", "telefono": telefono, "marca_id": Uuid::new_v4(), "responsable_id": m.ana.1,
+        "nombre": "Escuela", "telefono": telefono, "marca_id": m.marca, "responsable_id": m.ana.1,
         "usos": ["ventas", "soporte"],
     })
 }
