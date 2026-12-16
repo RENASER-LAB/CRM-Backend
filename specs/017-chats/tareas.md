@@ -18,3 +18,15 @@ verificador independiente. Un commit por cada tarea terminada.
 - [x] T11 Seguridad demostrada fallando: `apps/api/tests/chats_seguridad.rs` (A25, A27, A28, A29, A30, A33).
 - [x] T12 E2E: sección «Chats» de `scripts/e2e.sh`.
 - [x] T13 `PROGRESO.md`, `funcionalidades.json`, rama al día con `main` y la base, `verificar.sh` y `e2e.sh` en 0.
+- [x] T14 Cuenta del bot por número (D5 nueva): `conversaciones.linea_del_cliente(client_id)` y el `client_id` de cada línea; la empresa
+  y la línea salen del token, no de la ruta (017-A37, 017-A38, 017-A42).
+- [x] T15 Permiso `chats:administrar` (solo el Administrador; usuarios 0008 también para las empresas que ya existen) y la
+  consulta pública `usuarios_api::ConsultaPersonas::con_permiso` (rama `feature/usuarios-con-permiso`, de la que se junta aquí).
+- [x] T16 Marcar leído (`…/leido`), reenviar un mensaje fallido (`…/mensajes/{m}/reenviar`) y `GET …/asesores` con `con_permiso`
+  (017-A39 a A41).
+- [x] T17 Administración en dominio, aplicación y adaptador (`administracion.rs` en cada capa), con auditoría y versión.
+- [x] T18 Rutas `POST`/`PATCH` de `lineas`, `plantillas` y `respuestas-rapidas` en `conversaciones-inbound` y su composición en
+  `apps/api` (017-A34 a A36: `apps/api/tests/chats_administracion.rs`; topes en `sentencias.rs`; sección «Chats» del E2E).
+- [x] T19 Seguridad nueva demostrada fallando (017-A35 y A34): sin `chats:administrar` el caso de uso deja pasar a Ana; el 404 de otra
+  empresa se vuelve 403; un responsable que no atiende se acepta. Cada ruptura se vio caer y se restauró.
+- [ ] T20 Rama al día (`main`, `feature/fase-3-contactos`, `feature/usuarios-con-permiso`), `verificar.sh` y `e2e.sh` en 0, y subida.

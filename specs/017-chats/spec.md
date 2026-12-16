@@ -247,7 +247,8 @@ de otro modelo y verificador independiente.
 3. **Marca.** `marca_id` de la línea es un `uuid` sin clave foránea: la tabla `marcas` todavía no está en `main`. Se agrega la clave
    cuando exista.
 4. **Estado de las plantillas.** Hasta conectar Meta, el Administrador puede poner `estado_meta`; al sincronizar desde Meta, lo de Meta manda.
-5. **`GET …/asesores`** usa una consulta nueva de `usuarios-api` (`personas_con_permiso`), agregada en su propio commit.
+5. **`GET …/asesores`** usa la consulta de `usuarios-api` `ConsultaPersonas::con_permiso(empresa, Permiso::ChatsAtender)`, que vive en la rama
+   `feature/usuarios-con-permiso` y de ahí se junta.
 
 ## Decisiones del agente por confirmar con el dueño
 - **D-a.** `POST …/cola-salida/arrendar` es un `POST` (arrendar cambia la cola) con `?limite=`; la confirmación es
