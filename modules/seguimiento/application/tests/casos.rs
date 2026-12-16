@@ -925,6 +925,7 @@ fn tarea_leida(n: u128, dia: u8, vence: OffsetDateTime, hecha: Option<OffsetDate
         texto: format!("Paso {dia}"),
         vence_en: vence,
         hecha_en: hecha,
+        cancelada_en: None,
     }
 }
 

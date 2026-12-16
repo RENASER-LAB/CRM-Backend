@@ -84,6 +84,36 @@ pub(crate) fn al_cambiar_asesor(
     }))
 }
 
+/// Cerrar la oportunidad cancela sus tareas pendientes: de `n` pendientes a ninguna.
+pub(crate) fn al_cancelar_tareas(
+    autor: &Autor,
+    empresa: EmpresaId,
+    oportunidad: &Oportunidad,
+    n: i64,
+) -> Result<EventoAuditoria, ErrorAlmacen> {
+    let cambios = Cambios::diferencias([("tareas_pendientes", json!(n), json!(0))]).map_err(interno)?;
+    Ok(
+        EventoAuditoria::nuevo(empresa, autor.clone(), "cancelar_tareas", OPORTUNIDAD)
+            .sobre(oportunidad.id.valor())
+            .con_cambios(cambios),
+    )
+}
+
+/// Reabrir la oportunidad arma su cadencia de nuevo: de ninguna tarea pendiente a `n`.
+pub(crate) fn al_armar_cadencia(
+    autor: &Autor,
+    empresa: EmpresaId,
+    oportunidad: &Oportunidad,
+    n: i64,
+) -> Result<EventoAuditoria, ErrorAlmacen> {
+    let cambios = Cambios::diferencias([("tareas_pendientes", json!(0), json!(n))]).map_err(interno)?;
+    Ok(
+        EventoAuditoria::nuevo(empresa, autor.clone(), "armar_cadencia", OPORTUNIDAD)
+            .sobre(oportunidad.id.valor())
+            .con_cambios(cambios),
+    )
+}
+
 /// Marcar una tarea como hecha: de no hecha a hecha. Solo se llama si de verdad cambió.
 pub(crate) fn al_hacer_tarea(
     autor: &Autor,

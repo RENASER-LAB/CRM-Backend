@@ -291,6 +291,7 @@ impl GuardarOportunidad for Almacen {
         oportunidad: OportunidadId,
         cambio: &CambioDeEtapa,
         version: Version,
+        _ahora: OffsetDateTime,
     ) -> Result<Oportunidad, ErrorGuardar> {
         let mut e = self.estado.lock().unwrap();
         let o = e

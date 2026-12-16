@@ -55,6 +55,7 @@ macro_rules! espera_sql {
                 LEFT JOIN LATERAL (
                     SELECT t.id, t.canal, t.texto, t.vence_en FROM seguimiento.tareas t
                     WHERE t.empresa_id = o.empresa_id AND t.oportunidad_id = o.id AND t.hecha_en IS NULL
+                      AND t.cancelada_en IS NULL
                     ORDER BY t.vence_en, t.id LIMIT 1) p ON true
                 WHERE o.empresa_id = $1 AND ($2::uuid IS NULL OR o.asesor_id = $2) AND ($4::uuid IS NULL OR o.marca_id = $4)),
              espera AS (

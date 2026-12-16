@@ -176,7 +176,7 @@ macro_rules! tareas_sql {
             "ARRAY(SELECT ",
             $col,
             " FROM seguimiento.tareas t
-                    WHERE t.empresa_id = o.empresa_id AND t.oportunidad_id = o.id
+                    WHERE t.empresa_id = o.empresa_id AND t.oportunidad_id = o.id AND t.ciclo = o.ciclo
                     ORDER BY t.paso_cadencia NULLS LAST, t.vence_en, t.id)"
         )
     };
@@ -196,6 +196,7 @@ struct FilaFicha {
     tarea_textos: Vec<String>,
     tarea_vencen: Vec<OffsetDateTime>,
     tarea_hechas: Vec<Option<OffsetDateTime>>,
+    tarea_canceladas: Vec<Option<OffsetDateTime>>,
 }
 
 /// Una entrada de la línea de tiempo como la devuelve su sentencia.
@@ -240,6 +241,7 @@ impl FilaFicha {
             self.tarea_textos.len(),
             self.tarea_vencen.len(),
             self.tarea_hechas.len(),
+            self.tarea_canceladas.len(),
         ]
         .iter()
         .any(|l| *l != n)
@@ -257,6 +259,7 @@ impl FilaFicha {
                     texto: self.tarea_textos[i].clone(),
                     vence_en: self.tarea_vencen[i],
                     hecha_en: self.tarea_hechas[i],
+                    cancelada_en: self.tarea_canceladas[i],
                 })
             })
             .collect()
@@ -291,7 +294,9 @@ impl LeerFicha for LecturaSeguimientoPg {
             tareas_sql!("t.vence_en"),
             " AS tarea_vencen, ",
             tareas_sql!("t.hecha_en"),
-            " AS tarea_hechas
+            " AS tarea_hechas, ",
+            tareas_sql!("t.cancelada_en"),
+            " AS tarea_canceladas
               FROM seguimiento.oportunidades o
               CROSS JOIN hoy
               LEFT JOIN seguimiento.leads l ON l.empresa_id = o.empresa_id AND l.id = o.lead_id

@@ -394,6 +394,8 @@ pub struct PasoDto {
     vence_en: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339::option")]
     hecha_en: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    cancelada_en: Option<OffsetDateTime>,
     estado: &'static str,
 }
 
@@ -406,6 +408,7 @@ impl From<PasoVista> for PasoDto {
             texto: p.texto,
             vence_en: p.vence_en,
             hecha_en: p.hecha_en,
+            cancelada_en: p.cancelada_en,
             estado: p.estado,
         }
     }

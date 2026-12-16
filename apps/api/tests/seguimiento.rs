@@ -1800,6 +1800,14 @@ async fn cada_cambio_deja_su_fila_con_quien_lo_hizo_y_el_pedido_sin_datos_person
     let r = abrir(&app, &e.ana, &e, &telefono(1)).await;
     let (id, t0) = (id_de(&r), r["tareas"][0]["id"].as_str().unwrap().to_owned());
     let b = base(&e.empresa);
+    mandar(
+        &app,
+        &e.ana,
+        Method::POST,
+        &format!("{b}/tareas/{t0}/hecha"),
+        json!({}),
+    )
+    .await;
     let (s, _, pedido_etapa) = pedir_como(
         &app,
         Some(&e.ana),
@@ -1821,14 +1829,6 @@ async fn cada_cambio_deja_su_fila_con_quien_lo_hizo_y_el_pedido_sin_datos_person
         &app,
         &e.beto,
         Method::POST,
-        &format!("{b}/tareas/{t0}/hecha"),
-        json!({}),
-    )
-    .await;
-    mandar(
-        &app,
-        &e.beto,
-        Method::POST,
         &format!("{b}/interacciones"),
         json!({"oportunidad_id": id, "tipo": "correo", "texto": "Texto privado del correo"}),
     )
@@ -1839,37 +1839,34 @@ async fn cada_cambio_deja_su_fila_con_quien_lo_hizo_y_el_pedido_sin_datos_person
         resumen,
         vec![
             ("crear", "oportunidad"),
-            ("cambiar_etapa", "oportunidad"),
-            ("cambiar_asesor", "oportunidad"),
             ("hacer_tarea", "tarea"),
+            ("cambiar_etapa", "oportunidad"),
+            ("cancelar_tareas", "oportunidad"),
+            ("cambiar_asesor", "oportunidad"),
             ("registrar", "interaccion"),
             ("atender", "oportunidad"),
         ]
     );
-    // Quién: Ana creó y movió; Gerencia (otra persona) cambió el asesor; Beto hizo lo demás. Todas llevan el id del pedido.
+    // Quién: Ana creó, marcó y movió (y al cerrar se cancelaron las tareas); Gerencia (otra persona) cambió el asesor; Beto hizo lo demás. Todas llevan el id del pedido.
     let quien: Vec<_> = filas.iter().map(|f| f.4.unwrap().to_string()).collect();
-    assert_eq!(quien[0], e.ana_id);
-    assert_eq!(quien[1], e.ana_id);
-    assert_ne!(quien[2], e.ana_id);
-    assert_eq!(
-        &quien[3..],
-        &[e.beto_id.clone(), e.beto_id.clone(), e.beto_id.clone()]
-    );
+    assert!(quien[..4].iter().all(|q| *q == e.ana_id));
+    assert_ne!(quien[4], e.ana_id);
+    assert_eq!(&quien[5..], &[e.beto_id.clone(), e.beto_id.clone()]);
     assert!(filas.iter().all(|f| f.3 == "equipo" && f.5.is_some()));
     assert_eq!(
-        filas[1].5.as_deref(),
+        filas[2].5.as_deref(),
         pedido_etapa.as_deref(),
         "el id del pedido cruza con las trazas"
     );
-    assert_eq!(filas[1].2, Some(uuid(&id)));
-    let cambios: Value = serde_json::from_str(filas[1].6.as_deref().unwrap()).unwrap();
+    assert_eq!(filas[2].2, Some(uuid(&id)));
+    let cambios: Value = serde_json::from_str(filas[2].6.as_deref().unwrap()).unwrap();
     assert_eq!(
         cambios,
         json!({"antes": {"etapa": "nuevo"}, "despues": {"etapa": "perdido"}}),
         "sin el motivo"
     );
     assert_eq!(
-        serde_json::from_str::<Value>(filas[2].6.as_deref().unwrap()).unwrap()["despues"],
+        serde_json::from_str::<Value>(filas[4].6.as_deref().unwrap()).unwrap()["despues"],
         json!({"asesor_id": e.beto_id})
     );
     // Nada de texto libre ni de datos personales en lo que se anotó.
@@ -2296,4 +2293,184 @@ where
         salidas.push(t.await.unwrap());
     }
     salidas
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Cerrar cancela las tareas pendientes y reabrir arma la cadencia de nuevo (decisión del 2026-12-16).
+
+#[tokio::test]
+async fn cerrar_cancela_las_tareas_pendientes_y_reabrir_arma_la_cadencia_de_nuevo() {
+    // Aceptación: 018-A27
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let r = abrir(&app, &e.ana, &e, &telefono(1)).await;
+    let (id, t0, t1) = (
+        id_de(&r),
+        r["tareas"][0]["id"].as_str().unwrap().to_owned(),
+        r["tareas"][1]["id"].as_str().unwrap().to_owned(),
+    );
+    let (ficha, etapa, hoy) = (
+        format!("{}/oportunidades/{id}", base(&e.empresa)),
+        format!("{}/oportunidades/{id}/etapa", base(&e.empresa)),
+        format!("{}/tareas-hoy", base(&e.empresa)),
+    );
+    // Atendida y con su tarea del día 1 vencida: sale en las tareas de hoy. La del día 0 ya se hizo.
+    mutar(&pool, &e.empresa, ATENDER, &id, Some(5)).await;
+    let (s, _) = mandar(
+        &app,
+        &e.ana,
+        Method::POST,
+        &format!("{}/tareas/{t0}/hecha", base(&e.empresa)),
+        json!({}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    mutar(&pool, &e.empresa, TAREAS_EN, &id, Some(-90)).await;
+    let (_, antes) = leer(&app, &e.ana, &hoy).await;
+    assert_eq!(antes.as_array().unwrap().len(), 1);
+    // Cerrarla cancela las 3 pendientes: no salen en «hoy», la ficha las dice canceladas y no se pueden marcar.
+    let (s, o) = mandar(
+        &app,
+        &e.ana,
+        Method::PATCH,
+        &etapa,
+        json!({"version": 1, "etapa": "perdido", "motivo_perdida": "Se fue"}),
+    )
+    .await;
+    assert_eq!((s, o["version"].clone()), (StatusCode::OK, json!(2)), "{o}");
+    let (_, f) = leer(&app, &e.ana, &ficha).await;
+    let estados: Vec<_> = f["cadencia"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["estado"].as_str().unwrap())
+        .collect();
+    assert_eq!(estados, vec!["hecho", "cancelado", "cancelado", "cancelado"]);
+    assert!(f["cadencia"][1]["cancelada_en"].is_string());
+    assert_eq!(
+        (f["estado"].clone(), f["intentos"].clone()),
+        (json!("al-dia"), json!(1))
+    );
+    let (_, despues) = leer(&app, &e.ana, &hoy).await;
+    assert_eq!(despues, json!([]));
+    let (s, v) = mandar(
+        &app,
+        &e.ana,
+        Method::POST,
+        &format!("{}/tareas/{t1}/hecha", base(&e.empresa)),
+        json!({}),
+    )
+    .await;
+    assert_eq!(
+        (s, v["error"]["codigo"].clone()),
+        (StatusCode::CONFLICT, json!("tarea_cancelada")),
+        "{v}"
+    );
+    let (s, _) = mandar(
+        &app,
+        &e.beto,
+        Method::POST,
+        &format!("{}/tareas/{t1}/hecha", base(&e.empresa)),
+        json!({}),
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::NOT_FOUND,
+        "a quien no ve la oportunidad no se le dice que está cancelada"
+    );
+    let anotadas = |filas: &[FilaAuditoria], accion: &str| -> Vec<Value> {
+        filas
+            .iter()
+            .filter(|f| f.0 == accion)
+            .map(|f| serde_json::from_str(f.6.as_deref().unwrap()).unwrap())
+            .collect()
+    };
+    let filas = auditoria(&pool, &e.empresa).await;
+    assert_eq!(
+        anotadas(&filas, "cancelar_tareas"),
+        vec![json!({"antes": {"tareas_pendientes": 3}, "despues": {"tareas_pendientes": 0}})]
+    );
+    // De cerrada a cerrada no cambia nada en las tareas.
+    let (s, _) = mandar(
+        &app,
+        &e.ana,
+        Method::PATCH,
+        &etapa,
+        json!({"version": 2, "etapa": "cliente"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        anotadas(&auditoria(&pool, &e.empresa).await, "cancelar_tareas").len(),
+        1
+    );
+    assert_eq!(contar(&pool, &e.empresa, "seguimiento.tareas").await, 4);
+    // Reabrirla arma la cadencia de nuevo desde ese día: cuatro tareas nuevas, intentos en 0.
+    let (s, o) = mandar(
+        &app,
+        &e.ana,
+        Method::PATCH,
+        &etapa,
+        json!({"version": 3, "etapa": "contactado"}),
+    )
+    .await;
+    assert_eq!(
+        (s, o["etapa"].clone()),
+        (StatusCode::OK, json!("contactado")),
+        "{o}"
+    );
+    let (_, f) = leer(&app, &e.ana, &ficha).await;
+    let pasos: Vec<_> = f["cadencia"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["dia"].as_i64().unwrap())
+        .collect();
+    assert_eq!(pasos, vec![0, 1, 3, 7]);
+    assert_eq!(f["intentos"], json!(0));
+    let reapertura = instante(&f["cadencia"][0]["vence_en"]);
+    let dias: Vec<_> = f["cadencia"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (instante(&p["vence_en"]) - reapertura).whole_days())
+        .collect();
+    assert_eq!(dias, vec![0, 1, 3, 7]);
+    assert!(
+        f["cadencia"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["cancelada_en"].is_null() && p["hecha_en"].is_null())
+    );
+    assert!(
+        (OffsetDateTime::now_utc() - reapertura).whole_seconds().abs() < 60,
+        "desde el día en que se reabrió"
+    );
+    assert_eq!(
+        contar(&pool, &e.empresa, "seguimiento.tareas").await,
+        8,
+        "las viejas se quedan como historial"
+    );
+    let filas = auditoria(&pool, &e.empresa).await;
+    assert_eq!(
+        anotadas(&filas, "armar_cadencia"),
+        vec![json!({"antes": {"tareas_pendientes": 0}, "despues": {"tareas_pendientes": 4}})]
+    );
+    // Y se cierra otra vez: cancela las cuatro de este ciclo, no las del anterior.
+    let (s, _) = mandar(
+        &app,
+        &e.ana,
+        Method::PATCH,
+        &etapa,
+        json!({"version": 4, "etapa": "cliente"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let filas = auditoria(&pool, &e.empresa).await;
+    assert_eq!(
+        anotadas(&filas, "cancelar_tareas").last().unwrap()["antes"],
+        json!({"tareas_pendientes": 4})
+    );
 }

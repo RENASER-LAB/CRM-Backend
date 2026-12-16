@@ -169,6 +169,7 @@ pub struct PasoVista {
     pub texto: String,
     pub vence_en: OffsetDateTime,
     pub hecha_en: Option<OffsetDateTime>,
+    pub cancelada_en: Option<OffsetDateTime>,
     pub estado: &'static str,
 }
 

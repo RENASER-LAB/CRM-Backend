@@ -25,6 +25,7 @@ impl From<ErrorGuardar> for ErrorSeguimiento {
         match e {
             ErrorGuardar::NoExiste => Self::NoExiste,
             ErrorGuardar::ConflictoVersion => Self::ConflictoVersion,
+            ErrorGuardar::TareaCancelada => Self::TareaCancelada,
             ErrorGuardar::YaHayUnaAbierta(id) => Self::YaHayUnaAbierta(id),
             ErrorGuardar::AsesorNoExiste => Self::DatoInvalido(ErrorDato {
                 campo: "asesor_id",
@@ -165,6 +166,7 @@ where
                 oportunidad,
                 &cambio,
                 d.version,
+                self.reloj.ahora(),
             )
             .await?;
         Ok(OportunidadVista::from(&o))

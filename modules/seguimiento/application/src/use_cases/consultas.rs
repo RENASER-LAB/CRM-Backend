@@ -237,7 +237,15 @@ fn armar_ficha(f: FichaLeida, contacto: ContactoVista, ahora: OffsetDateTime) ->
                 texto: t.texto.clone(),
                 vence_en: t.vence_en,
                 hecha_en: t.hecha_en,
-                estado: estado_de_paso(t.hecha_en.is_some(), t.vence_en, ahora, cerrada).como_texto(),
+                cancelada_en: t.cancelada_en,
+                estado: estado_de_paso(
+                    t.hecha_en.is_some(),
+                    t.cancelada_en.is_some(),
+                    t.vence_en,
+                    ahora,
+                    cerrada,
+                )
+                .como_texto(),
             })
         })
         .collect();

@@ -36,6 +36,8 @@ pub struct TareaLeida {
     pub texto: String,
     pub vence_en: OffsetDateTime,
     pub hecha_en: Option<OffsetDateTime>,
+    /// Cuándo se canceló, si se cerró su oportunidad antes de hacerla.
+    pub cancelada_en: Option<OffsetDateTime>,
 }
 
 /// Una entrada de la línea de tiempo, tal como está en la base.

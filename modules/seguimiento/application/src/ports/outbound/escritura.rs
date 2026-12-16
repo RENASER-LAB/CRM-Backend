@@ -16,6 +16,9 @@ pub enum ErrorGuardar {
     NoExiste,
     #[error("la oportunidad cambió desde que se leyó")]
     ConflictoVersion,
+    /// La tarea se canceló al cerrar su oportunidad: ya no se puede marcar.
+    #[error("la tarea está cancelada")]
+    TareaCancelada,
     /// El asesor no es una persona de la empresa (lo dice la clave foránea).
     #[error("el asesor no es de la empresa")]
     AsesorNoExiste,
@@ -72,8 +75,11 @@ pub trait GuardarOportunidad: Send + Sync {
         empresa: EmpresaId,
         nueva: &NuevaOportunidad,
     ) -> impl Future<Output = Result<OportunidadGuardada, ErrorGuardar>> + Send;
-    /// Pasa la oportunidad a la etapa del cambio solo si `version` coincide. Si de verdad cambia (de etapa o de motivo), sube la
-    /// versión y anota el historial y `cambiar_etapa`; si pide lo mismo que ya tiene, la devuelve como está, sin tocar nada.
+    /// Pasa la oportunidad a la etapa del cambio solo si `version` coincide. Si de verdad cambia de etapa, sube la versión y anota
+    /// el historial y `cambiar_etapa`; si pide la misma que ya tiene, la devuelve como está, sin tocar nada. Si pasa de abierta a
+    /// cerrada (`cliente` o `perdido`), cancela sus tareas pendientes (`cancelar_tareas`); si pasa de cerrada a abierta, arma su
+    /// cadencia de nuevo desde `ahora` (`armar_cadencia`). Si ya hay otra abierta de ese contacto en esa marca,
+    /// [`ErrorGuardar::YaHayUnaAbierta`].
     fn mover_de_etapa(
         &self,
         autor: &Autor,
@@ -82,6 +88,7 @@ pub trait GuardarOportunidad: Send + Sync {
         oportunidad: OportunidadId,
         cambio: &CambioDeEtapa,
         version: Version,
+        ahora: OffsetDateTime,
     ) -> impl Future<Output = Result<Oportunidad, ErrorGuardar>> + Send;
     /// Cambia el asesor solo si `version` coincide; pasa también las tareas pendientes al nuevo asesor y anota
     /// `cambiar_asesor`. Pedir el mismo asesor no cambia nada.

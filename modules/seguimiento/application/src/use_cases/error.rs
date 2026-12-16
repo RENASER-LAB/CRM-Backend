@@ -20,6 +20,9 @@ pub enum ErrorSeguimiento {
     /// El contacto ya tiene una oportunidad abierta en esa marca; lleva el id de la que ya existe.
     #[error("ya hay una oportunidad abierta de ese contacto en esa marca")]
     YaHayUnaAbierta(OportunidadId),
+    /// La tarea se canceló al cerrar su oportunidad.
+    #[error("la tarea está cancelada")]
+    TareaCancelada,
     #[error("el actor no tiene permiso")]
     SinPermiso,
     #[error(transparent)]

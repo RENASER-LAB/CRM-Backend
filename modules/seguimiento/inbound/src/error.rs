@@ -22,6 +22,10 @@ pub(crate) fn a_http(e: ErrorSeguimiento) -> ErrorHttp {
             "Ese contacto ya tiene una oportunidad abierta en esa marca: sigue con ella, o ciérrala antes de abrir otra.",
             id.valor(),
         ),
+        ErrorSeguimiento::TareaCancelada => ErrorHttp::conflicto(
+            "tarea_cancelada",
+            "Esa tarea se canceló porque la oportunidad se cerró: ya no hay que hacerla.",
+        ),
         ErrorSeguimiento::SinPermiso => ErrorHttp::sin_permiso(),
         ErrorSeguimiento::Almacen(a) => a.into(),
     }

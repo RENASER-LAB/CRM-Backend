@@ -63,6 +63,8 @@ pub enum EstadoPaso {
     Hecho,
     Vencido,
     Pendiente,
+    /// Su oportunidad se cerró antes de hacerlo (decisión del dueño, 2026-12-16): ya no hay que hacerlo.
+    Cancelado,
 }
 
 impl EstadoPaso {
@@ -72,21 +74,25 @@ impl EstadoPaso {
             Self::Hecho => "hecho",
             Self::Vencido => "vencido",
             Self::Pendiente => "pendiente",
+            Self::Cancelado => "cancelado",
         }
     }
 }
 
-/// El estado de un paso: `Hecho` si su tarea ya se hizo; `Vencido` si no, pasó su fecha y la oportunidad sigue abierta; y
-/// `Pendiente` en lo demás (también en una oportunidad cerrada: ya no hay nada que vencer). Igual que `obtenerCadencia` del
-/// frontend.
+/// El estado de un paso: `Hecho` si su tarea ya se hizo; `Cancelado` si no, y se canceló al cerrar la oportunidad; `Vencido` si
+/// tampoco, pasó su fecha y la oportunidad sigue abierta; y `Pendiente` en lo demás. Como `obtenerCadencia` del frontend, más lo
+/// cancelado.
 pub fn estado_de_paso(
     hecha: bool,
+    cancelada: bool,
     vence_en: OffsetDateTime,
     ahora: OffsetDateTime,
     cerrada: bool,
 ) -> EstadoPaso {
     if hecha {
         EstadoPaso::Hecho
+    } else if cancelada {
+        EstadoPaso::Cancelado
     } else if vence_en < ahora && !cerrada {
         EstadoPaso::Vencido
     } else {
@@ -138,20 +144,62 @@ mod pruebas {
         let vence = lima(2026, 11, 23, 10, 0);
         let antes = lima(2026, 11, 23, 9, 0);
         let despues = lima(2026, 11, 23, 11, 0);
-        assert_eq!(estado_de_paso(true, vence, despues, false), EstadoPaso::Hecho);
-        assert_eq!(estado_de_paso(true, vence, antes, false), EstadoPaso::Hecho);
-        assert_eq!(estado_de_paso(false, vence, despues, false), EstadoPaso::Vencido);
-        assert_eq!(estado_de_paso(false, vence, antes, false), EstadoPaso::Pendiente);
+        assert_eq!(
+            estado_de_paso(true, false, vence, despues, false),
+            EstadoPaso::Hecho
+        );
+        assert_eq!(
+            estado_de_paso(true, false, vence, antes, false),
+            EstadoPaso::Hecho
+        );
+        assert_eq!(
+            estado_de_paso(false, false, vence, despues, false),
+            EstadoPaso::Vencido
+        );
+        assert_eq!(
+            estado_de_paso(false, false, vence, antes, false),
+            EstadoPaso::Pendiente
+        );
         // Justo a la hora todavía no venció.
-        assert_eq!(estado_de_paso(false, vence, vence, false), EstadoPaso::Pendiente);
+        assert_eq!(
+            estado_de_paso(false, false, vence, vence, false),
+            EstadoPaso::Pendiente
+        );
     }
 
     #[test]
     fn en_una_oportunidad_cerrada_ningun_paso_se_vence() {
         let vence = lima(2026, 11, 23, 10, 0);
         let despues = lima(2026, 12, 23, 10, 0);
-        assert_eq!(estado_de_paso(false, vence, despues, true), EstadoPaso::Pendiente);
-        assert_eq!(estado_de_paso(true, vence, despues, true), EstadoPaso::Hecho);
+        assert_eq!(
+            estado_de_paso(false, false, vence, despues, true),
+            EstadoPaso::Pendiente
+        );
+        assert_eq!(
+            estado_de_paso(true, false, vence, despues, true),
+            EstadoPaso::Hecho
+        );
         assert_eq!(EstadoPaso::Vencido.como_texto(), "vencido");
+    }
+
+    #[test]
+    fn un_paso_cancelado_no_se_vence_ni_cuenta_como_hecho() {
+        // Aceptación: 018-A27
+        let vence = lima(2026, 11, 23, 10, 0);
+        let despues = lima(2026, 12, 23, 10, 0);
+        assert_eq!(
+            estado_de_paso(false, true, vence, despues, true),
+            EstadoPaso::Cancelado
+        );
+        assert_eq!(
+            estado_de_paso(false, true, vence, despues, false),
+            EstadoPaso::Cancelado
+        );
+        assert_eq!(
+            estado_de_paso(true, true, vence, despues, true),
+            EstadoPaso::Hecho,
+            "lo hecho se queda hecho"
+        );
+        assert_eq!(EstadoPaso::Cancelado.como_texto(), "cancelado");
     }
 }

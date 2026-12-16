@@ -16,7 +16,7 @@ use seguimiento_application::ports::outbound::{
     ErrorGuardar, GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada,
     OportunidadGuardada, TareaGuardada, TareaHecha,
 };
-use seguimiento_domain::{CambioDeEtapa, NuevaInteraccion, NuevaOportunidad, Oportunidad};
+use seguimiento_domain::{CambioDeEtapa, NuevaInteraccion, NuevaOportunidad, Oportunidad, cadencia_de};
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -62,12 +62,15 @@ struct FilaCreada {
     tarea_ids: Vec<Uuid>,
 }
 
-/// Lo que devuelve la sentencia de mover de etapa: la oportunidad y su etapa de antes.
+/// Lo que devuelve la sentencia de mover de etapa: la oportunidad, su etapa de antes y lo que cambió en sus tareas.
 #[derive(FromRow)]
 struct FilaCambioDeEtapa {
     #[sqlx(flatten)]
     fila: FilaOportunidad,
     etapa_antes: String,
+    /// Las tareas pendientes que se cancelaron (si se cerró) y las de la cadencia nueva (si se reabrió).
+    canceladas: i64,
+    armadas: i64,
 }
 
 /// Lo que devuelve la sentencia de cambiar el asesor: la oportunidad y su asesor de antes.
@@ -241,10 +244,12 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
         )))
     }
 
-    /// Un solo `UPDATE … RETURNING` que exige la versión y el alcance, y escribe la fila de historial en el mismo `WITH`. La
-    /// versión y el motivo solo se tocan si la etapa de verdad cambia (`CASE WHEN etapa <> $3`; en un `UPDATE`, el lado derecho
-    /// ve la fila de antes): pedir la misma etapa devuelve lo mismo, sin historial ni auditoría. Si no toca filas, una lectura
-    /// dice si no existe (o es ajena) o si la versión cambió. Si cambió, anota `cambiar_etapa`.
+    /// Un solo `UPDATE … RETURNING` que exige la versión y el alcance, y escribe en el mismo `WITH` la fila de historial y lo que
+    /// pide cerrar o reabrir: al pasar de abierta a cerrada cancela las tareas pendientes, y al pasar de cerrada a abierta sube
+    /// el `ciclo` e inserta la cadencia nueva desde `ahora`. La versión y el motivo solo se tocan si la etapa de verdad cambia
+    /// (`CASE WHEN etapa <> $3`; en un `UPDATE`, el lado derecho ve la fila de antes): pedir la misma etapa devuelve lo mismo,
+    /// sin historial ni auditoría. Si no toca filas, una lectura dice si no existe (o es ajena) o si la versión cambió. Si
+    /// cambió, anota `cambiar_etapa` y, si corresponde, `cancelar_tareas` o `armar_cadencia`.
     async fn mover_de_etapa(
         &self,
         autor: &Autor,
@@ -253,8 +258,14 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
         oportunidad: OportunidadId,
         cambio: &CambioDeEtapa,
         version: Version,
+        ahora: OffsetDateTime,
     ) -> Result<Oportunidad, ErrorGuardar> {
         let persona = alcance.persona().map(UsuarioId::valor);
+        let cadencia = cadencia_de(ahora);
+        let canales: Vec<&str> = cadencia.iter().map(|t| t.paso.canal.como_texto()).collect();
+        let pasos: Vec<i16> = cadencia.iter().map(|t| i16::from(t.paso.dia)).collect();
+        let textos: Vec<&str> = cadencia.iter().map(|t| t.paso.texto).collect();
+        let vencen: Vec<OffsetDateTime> = cadencia.iter().map(|t| t.vence_en).collect();
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let cambiada: Result<Option<FilaCambioDeEtapa>, sqlx::Error> = sqlx::query_as(concat!(
             "WITH cambiada AS (
@@ -262,15 +273,32 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
                      etapa = $3,
                      motivo_perdida = CASE WHEN etapa = $3 THEN motivo_perdida ELSE $4 END,
                      version = CASE WHEN etapa <> $3 THEN version + 1 ELSE version END,
+                     ciclo = CASE WHEN etapa IN ('cliente', 'perdido') AND $3 NOT IN ('cliente', 'perdido')
+                                  THEN ciclo + 1 ELSE ciclo END,
                      actualizado_en = CASE WHEN etapa <> $3 THEN now() ELSE actualizado_en END
                  WHERE empresa_id = $1 AND id = $2 AND version = $5 AND ($6::uuid IS NULL OR asesor_id = $6)
                  RETURNING ",
             columnas_de_oportunidad!(),
-            ", old.etapa AS etapa_antes),
+            ", ciclo, old.etapa AS etapa_antes),
              historial AS (
                  INSERT INTO seguimiento.oportunidad_etapas (empresa_id, oportunidad_id, etapa, cambiado_por)
-                 SELECT $1, id, etapa, $7 FROM cambiada WHERE etapa <> etapa_antes)
-             SELECT * FROM cambiada"
+                 SELECT $1, id, etapa, $7 FROM cambiada WHERE etapa <> etapa_antes),
+             cancelada AS (
+                 UPDATE seguimiento.tareas t SET cancelada_en = $12
+                 FROM cambiada c
+                 WHERE t.empresa_id = $1 AND t.oportunidad_id = c.id AND t.hecha_en IS NULL AND t.cancelada_en IS NULL
+                   AND c.etapa IN ('cliente', 'perdido') AND c.etapa_antes NOT IN ('cliente', 'perdido')
+                 RETURNING t.id),
+             rearmada AS (
+                 INSERT INTO seguimiento.tareas
+                     (empresa_id, oportunidad_id, responsable_id, canal, paso_cadencia, texto, vence_en, ciclo)
+                 SELECT $1, c.id, c.asesor_id, t.canal, t.paso, t.texto, t.vence, c.ciclo
+                 FROM cambiada c,
+                      unnest($8::text[], $9::smallint[], $10::text[], $11::timestamptz[]) AS t(canal, paso, texto, vence)
+                 WHERE c.etapa NOT IN ('cliente', 'perdido') AND c.etapa_antes IN ('cliente', 'perdido')
+                 RETURNING id)
+             SELECT c.*, (SELECT count(*) FROM cancelada) AS canceladas, (SELECT count(*) FROM rearmada) AS armadas
+             FROM cambiada c"
         ))
         .bind(empresa.valor())
         .bind(oportunidad.valor())
@@ -279,6 +307,11 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
         .bind(version.0)
         .bind(persona)
         .bind(autor.usuario().map(UsuarioId::valor))
+        .bind(canales)
+        .bind(pasos)
+        .bind(textos)
+        .bind(vencen)
+        .bind(ahora)
         .fetch_optional(&mut *tx)
         .await;
         let cambiada = match cambiada {
@@ -302,6 +335,14 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
         let nueva = c.fila.a_oportunidad()?;
         let antes = etapa_de(&c.etapa_antes)?;
         if let Some(evento) = auditoria::al_mover_de_etapa(autor, empresa, &nueva, antes)? {
+            auditoria::anotar(&mut tx, &evento).await?;
+        }
+        if c.canceladas > 0 {
+            let evento = auditoria::al_cancelar_tareas(autor, empresa, &nueva, c.canceladas)?;
+            auditoria::anotar(&mut tx, &evento).await?;
+        }
+        if c.armadas > 0 {
+            let evento = auditoria::al_armar_cadencia(autor, empresa, &nueva, c.armadas)?;
             auditoria::anotar(&mut tx, &evento).await?;
         }
         tx.commit().await.map_err(error_almacen)?;
@@ -335,7 +376,7 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
              tareas AS (
                  UPDATE seguimiento.tareas t SET responsable_id = $3
                  FROM cambiada c
-                 WHERE t.empresa_id = $1 AND t.oportunidad_id = c.id AND t.hecha_en IS NULL
+                 WHERE t.empresa_id = $1 AND t.oportunidad_id = c.id AND t.hecha_en IS NULL AND t.cancelada_en IS NULL
                    AND c.asesor_id IS DISTINCT FROM c.asesor_antes)
              SELECT * FROM cambiada"
         ))
@@ -388,7 +429,7 @@ async fn existe_visible(
 }
 
 impl GuardarTarea for EscrituraSeguimientoPg {
-    /// Un solo `UPDATE … RETURNING` que pone `hecha_en` solo si todavía no la tiene (`COALESCE`: dos a la vez dejan la hora de
+    /// Un solo `UPDATE … RETURNING` que pone `hecha_en` solo si todavía no la tiene y no está cancelada (`COALESCE`: dos a la vez dejan la hora de
     /// la primera) y exige que la oportunidad de la tarea sea visible para ese alcance. Devuelve también la hora de antes y los
     /// pasos de cadencia hechos de la oportunidad. Si no hay fila, la tarea no existe. Anota `hacer_tarea` solo si cambió.
     async fn marcar_hecha(
@@ -405,13 +446,13 @@ impl GuardarTarea for EscrituraSeguimientoPg {
                  UPDATE seguimiento.tareas t SET hecha_en = COALESCE(t.hecha_en, $3)
                  FROM seguimiento.oportunidades o
                  WHERE t.empresa_id = $1 AND t.id = $2 AND o.empresa_id = t.empresa_id AND o.id = t.oportunidad_id
-                   AND ($4::uuid IS NULL OR o.asesor_id = $4)
-                 RETURNING t.id, t.oportunidad_id, t.paso_cadencia, t.canal, t.texto, t.vence_en, t.hecha_en,
+                   AND ($4::uuid IS NULL OR o.asesor_id = $4) AND t.cancelada_en IS NULL
+                 RETURNING t.id, t.oportunidad_id, t.ciclo, t.paso_cadencia, t.canal, t.texto, t.vence_en, t.hecha_en,
                            old.hecha_en AS hecha_antes)
              SELECT h.*,
                     (SELECT count(*) FROM seguimiento.tareas x
                      WHERE x.empresa_id = $1 AND x.oportunidad_id = h.oportunidad_id AND x.paso_cadencia IS NOT NULL
-                       AND (x.hecha_en IS NOT NULL OR x.id = h.id)) AS intentos
+                       AND x.ciclo = h.ciclo AND (x.hecha_en IS NOT NULL OR x.id = h.id)) AS intentos
              FROM hecha h",
         )
         .bind(empresa.valor())
@@ -421,7 +462,28 @@ impl GuardarTarea for EscrituraSeguimientoPg {
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_al_guardar)?;
-        let h = hecha.ok_or(ErrorGuardar::NoExiste)?;
+        let Some(h) = hecha else {
+            // No hay fila: o no existe (o es ajena), o está cancelada porque se cerró su oportunidad.
+            let cancelada: bool = sqlx::query_scalar(
+                "SELECT EXISTS (
+                     SELECT 1 FROM seguimiento.tareas t
+                     JOIN seguimiento.oportunidades o ON o.empresa_id = t.empresa_id AND o.id = t.oportunidad_id
+                     WHERE t.empresa_id = $1 AND t.id = $2 AND t.cancelada_en IS NOT NULL
+                       AND ($3::uuid IS NULL OR o.asesor_id = $3))",
+            )
+            .bind(empresa.valor())
+            .bind(tarea.valor())
+            .bind(alcance.persona().map(UsuarioId::valor))
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+            tx.commit().await.map_err(error_almacen)?;
+            return Err(if cancelada {
+                ErrorGuardar::TareaCancelada
+            } else {
+                ErrorGuardar::NoExiste
+            });
+        };
         if h.hecha_antes.is_none() {
             auditoria::anotar(&mut tx, &auditoria::al_hacer_tarea(autor, empresa, h.id)?).await?;
         }
