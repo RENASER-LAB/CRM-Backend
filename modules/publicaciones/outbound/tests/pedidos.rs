@@ -179,15 +179,18 @@ async fn la_marca_del_pedido_sale_de_la_entrada_del_trabajo() {
     }
 }
 
+// Seguridad: una entrada que no es de publicaciones (un trabajo de otro módulo con tarea de texto) no es un pedido: no existe, y no
+// se escribe ni su contenido en el error.
 #[tokio::test]
-async fn una_entrada_que_no_se_puede_leer_es_un_error_que_no_repite_su_contenido() {
-    let c = ConsultaFalsa::default();
-    let mut v = vista(EstadoDeTrabajo::EnCola);
-    v.entrada = "{\"secreto\": \"dato-de-una-persona\"}".into();
-    *c.vista.lock().unwrap() = Some(v);
-    let e = PedidosDeIa::nuevo(c).pedido(EMPRESA, TRABAJO).await.unwrap_err();
-    assert!(
-        matches!(&e, ErrorAlmacen::Interno(m) if !m.contains("dato-de-una-persona")),
-        "{e:?}"
-    );
+async fn una_entrada_ajena_no_es_un_pedido_y_se_trata_como_inexistente() {
+    for entrada in [
+        r#"{"secreto": "dato-de-una-persona"}"#,
+        r#"{"marca": "no-es-un-id", "tema": "x"}"#,
+        "no es json",
+        "{}",
+    ] {
+        let mut v = vista(EstadoDeTrabajo::EnCola);
+        v.entrada = entrada.into();
+        assert!(pedido(v).await.is_none(), "{entrada}");
+    }
 }

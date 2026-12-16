@@ -61,9 +61,9 @@ fn pedido_de(v: VistaTrabajo, marca: MarcaId) -> PedidoVista {
 }
 
 impl<C: ConsultaTrabajosIa> LeerPedidos for PedidosDeIa<C> {
-    /// Pregunta a IA por el trabajo con [`ConsultaTrabajosIa::ver`]; uno que no es de la tarea de texto (no es un pedido de
-    /// publicación) se trata como inexistente. La marca sale de la entrada que escribió este mismo módulo
-    /// ([`EntradaTrabajo`]); una entrada que no se puede leer es un error interno que no repite su contenido.
+    /// Pregunta a IA por el trabajo con [`ConsultaTrabajosIa::ver`]; uno que no es de la tarea de texto, o cuya entrada no se
+    /// lee como [`EntradaTrabajo`] (no la escribió este módulo), no es un pedido de publicación y se trata como inexistente. La
+    /// marca sale de esa entrada.
     async fn pedido(&self, empresa: EmpresaId, trabajo: Uuid) -> Result<Option<PedidoVista>, ErrorAlmacen> {
         let Some(v) = self
             .consulta
@@ -73,8 +73,8 @@ impl<C: ConsultaTrabajosIa> LeerPedidos for PedidosDeIa<C> {
         else {
             return Ok(None);
         };
-        let entrada: EntradaTrabajo = serde_json::from_str(&v.entrada)
-            .map_err(|_| ErrorAlmacen::Interno("la entrada del pedido no se puede leer".into()))?;
-        Ok(Some(pedido_de(v, MarcaId::desde(entrada.marca))))
+        Ok(serde_json::from_str::<EntradaTrabajo>(&v.entrada)
+            .ok()
+            .map(|entrada| pedido_de(v, MarcaId::desde(entrada.marca))))
     }
 }
