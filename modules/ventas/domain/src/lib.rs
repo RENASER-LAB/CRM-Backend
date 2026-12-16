@@ -1,1 +1,21 @@
-//! Dominio de ventas: productos, pedidos, pagos, saldo, estado del cobro y reembolsos, con sus reglas. No conoce HTTP, base de datos ni runtime (ARCH-01). Vacío por ahora (spec 020, T0); las reglas llegan con T1.
+//! Dominio de ventas: el dinero (`Monto`), el pedido con sus ítems, el pago, el cobro que se calcula (pagado, saldo, estado,
+//! etapa y excepción) y el reembolso, con sus transiciones. No conoce HTTP, base de datos ni runtime (ARCH-01) y no lee la
+//! hora: la recibe como dato (ARCH-05). Porta las reglas de cobro de `src/modulos/pagos/reglas.ts` del frontend (spec 020, T1).
+
+mod cobro;
+mod error;
+mod excepciones;
+mod monto;
+mod pago;
+mod pedido;
+#[cfg(test)]
+mod pruebas;
+mod reembolso;
+
+pub use cobro::{Cobro, EstadoCobro, EtapaCobranza, Separacion};
+pub use error::ErrorVentas;
+pub use excepciones::Excepcion;
+pub use monto::{MAX_CENTIMOS, Moneda, Monto};
+pub use pago::{EstadoPago, Pago, PagoGuardado, Via};
+pub use pedido::{EstadoPedido, ItemPedido, Pedido};
+pub use reembolso::{MAX_MOTIVO, Reembolso};

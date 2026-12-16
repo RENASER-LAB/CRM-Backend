@@ -80,6 +80,13 @@ enlaces_pago, pagos y reembolsos.
 
 ## Escenarios (los de `escenarios.md` que ya tienen prueba)
 ### Ventas
+1. **[020-V1]** El total es la suma de precio × cantidad − descuento de los ítems; un descuento mayor que el ítem, una cantidad de 0 o una moneda que no sea PEN o USD no se pueden construir.
+2. **[020-V2]** Pagado suma solo los pagos aprobados; uno por revisar o rechazado no cuenta. El saldo nunca es negativo.
+3. **[020-V3]** Estado del cobro: pagado, parcial (llegó a la separación y por eso no vence), vencido o pendiente, con los casos del frontend y sus bordes (justo en la separación, justo en la fecha límite).
+4. **[020-V4]** Etapa de cobranza: por enviar, enlace enviado, parcial, vencido o cobrado.
+5. **[020-V5]** Excepciones: duplicado y monto distinto, con los casos del frontend; un pago normal no es excepción.
+6. **[020-V6]** Transiciones: pedido abierto → confirmado → anulado y pago por revisar → aprobado | rechazado; cualquier otra falla.
+7. **[020-V7]** Un reembolso es mayor que 0, la suma de los reembolsos no pasa del pago y solo se reembolsa un pago aprobado; se aprueba una sola vez.
 
 ### Eventos
 

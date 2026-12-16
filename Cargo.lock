@@ -849,6 +849,12 @@ version = "0.1.0"
 [[package]]
 name = "eventos-domain"
 version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "uuid",
+]
 
 [[package]]
 name = "eventos-inbound"
@@ -3751,6 +3757,12 @@ version = "0.1.0"
 [[package]]
 name = "ventas-domain"
 version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "uuid",
+]
 
 [[package]]
 name = "ventas-inbound"
