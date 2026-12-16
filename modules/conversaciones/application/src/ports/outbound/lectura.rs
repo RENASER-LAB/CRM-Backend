@@ -1,0 +1,68 @@
+//! Puertos de salida de las consultas: leer la bandeja ya armada como vistas, sin pasar por las entidades del dominio.
+
+use crate::vista::{ChatDetalleVista, ChatResumenVista, LineaVista, PlantillaVista, RespuestaRapidaVista};
+use conversaciones_domain::{Busqueda, CursorBandeja, CursorMensajes, EstadoConversacion};
+use kernel::{CanalId, ConversacionId, EmpresaId, ErrorAlmacen, Limite};
+use std::future::Future;
+
+/// Qué chats de la bandeja pedir.
+#[derive(Debug, Clone)]
+pub struct FiltroLectura {
+    pub linea: Option<CanalId>,
+    pub estado: Option<EstadoConversacion>,
+    pub busqueda: Option<Busqueda>,
+    pub despues: Option<CursorBandeja>,
+    pub limite: Limite,
+}
+
+/// Los números de la empresa.
+pub trait LeerLineas: Send + Sync {
+    /// Los números con su responsable, sus usos y cuántos chats esperan en cada uno, ordenados por nombre.
+    fn lineas(
+        &self,
+        empresa: EmpresaId,
+    ) -> impl Future<Output = Result<Vec<LineaVista>, ErrorAlmacen>> + Send;
+}
+
+/// La bandeja de chats.
+pub trait LeerBandeja: Send + Sync {
+    /// Hasta `limite + 1` chats en el orden de la bandeja (esperando, bot, equipo, resueltos; dentro de cada uno, el de
+    /// mensaje más reciente primero), después del cursor.
+    fn bandeja(
+        &self,
+        empresa: EmpresaId,
+        filtro: &FiltroLectura,
+    ) -> impl Future<Output = Result<Vec<ChatResumenVista>, ErrorAlmacen>> + Send;
+}
+
+/// Un chat completo.
+pub trait LeerChat: Send + Sync {
+    /// El chat con una página de sus mensajes (los `limite` más nuevos anteriores a `antes`), sus pases, su calificación y
+    /// las notas de la persona; `None` si no es de la empresa.
+    fn chat(
+        &self,
+        empresa: EmpresaId,
+        chat: ConversacionId,
+        mensajes: Limite,
+        antes: Option<CursorMensajes>,
+    ) -> impl Future<Output = Result<Option<ChatDetalleVista>, ErrorAlmacen>> + Send;
+}
+
+/// Las respuestas rápidas de la empresa.
+pub trait LeerRespuestasRapidas: Send + Sync {
+    /// Hasta 200, por título.
+    fn respuestas_rapidas(
+        &self,
+        empresa: EmpresaId,
+    ) -> impl Future<Output = Result<Vec<RespuestaRapidaVista>, ErrorAlmacen>> + Send;
+}
+
+/// Las plantillas de WhatsApp de la empresa.
+pub trait LeerPlantillas: Send + Sync {
+    /// Hasta 200, por nombre; de un número o de todos.
+    fn plantillas(
+        &self,
+        empresa: EmpresaId,
+        linea: Option<CanalId>,
+    ) -> impl Future<Output = Result<Vec<PlantillaVista>, ErrorAlmacen>> + Send;
+}
