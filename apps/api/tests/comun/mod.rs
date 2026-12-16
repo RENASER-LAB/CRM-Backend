@@ -106,6 +106,12 @@ pub async fn pool_migrado() -> Option<sqlx::PgPool> {
     Some(plataforma::bd::conectar(&url, 5).await.unwrap())
 }
 
+/// La aplicación conectada a la base de prueba, ya migrada, con un Keycloak de mentira que responde.
+pub async fn app() -> Option<(Router, sqlx::PgPool)> {
+    let keycloak = keycloak().await;
+    app_con(keycloak).await
+}
+
 /// La aplicación con la configuración de Keycloak dada, conectada a la base de prueba y ya migrada; `None` si no hay base
 /// y no se exige (`EXIGIR_BD=1`).
 pub async fn app_con(keycloak: plataforma::config::Keycloak) -> Option<(Router, sqlx::PgPool)> {

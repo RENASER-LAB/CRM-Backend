@@ -98,41 +98,6 @@ impl Actor {
             _ => Acceso::Oculto,
         }
     }
-
-    /// Crear, editar, archivar y activar marcas: admin-plataforma, o el Administrador activo de una empresa activa
-    /// (decisión del dueño, 2026-12-15, spec 012). Otro miembro, incluida la Gerencia, recibe «sin permiso»; alguien de
-    /// fuera, «oculto». Leerlas no usa esta regla sino [`Actor::ver_empresa`]: todo miembro activo las ve.
-    pub fn manejar_marcas(&self, empresa: EmpresaId, empresa_activa: bool) -> Acceso {
-        if self.admin_plataforma {
-            return Acceso::Permitido;
-        }
-        match self.membresia_activa(empresa) {
-            Some(m) if empresa_activa && m.rol == ROL_ADMINISTRADOR => Acceso::Permitido,
-            Some(_) if empresa_activa => Acceso::SinPermiso,
-            _ => Acceso::Oculto,
-        }
-    }
-
-    /// Pedir publicaciones al agente y ver las que quedan por aprobar: admin-plataforma, o un miembro activo de una
-    /// empresa activa con rol Marketing, Coordinación de marketing, Gerencia o Administrador (decisión del dueño,
-    /// 2026-12-15, spec 012). Atención al cliente recibe «sin permiso»; alguien de fuera, «oculto». Regla provisoria:
-    /// cuando se fusione la fase 2 pasa a `puede(…, Permiso::PublicacionesPedir, …)` con el mismo reparto inicial.
-    pub fn pedir_publicaciones(&self, empresa: EmpresaId, empresa_activa: bool) -> Acceso {
-        const ROLES: [&str; 4] = [
-            "Marketing",
-            "Coordinación de marketing",
-            "Gerencia",
-            ROL_ADMINISTRADOR,
-        ];
-        if self.admin_plataforma {
-            return Acceso::Permitido;
-        }
-        match self.membresia_activa(empresa) {
-            Some(m) if empresa_activa && ROLES.contains(&m.rol.as_str()) => Acceso::Permitido,
-            Some(_) if empresa_activa => Acceso::SinPermiso,
-            _ => Acceso::Oculto,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -267,78 +232,6 @@ mod pruebas {
         assert_eq!(
             admin_plataforma().puede(B, Permiso::AuditoriaVer, false),
             Acceso::Permitido
-        );
-    }
-
-    #[test]
-    fn solo_el_administrador_maneja_marcas_y_los_demas_reciben_sin_permiso() {
-        assert_eq!(
-            persona(ROL_ADMINISTRADOR, true).manejar_marcas(A, true),
-            Acceso::Permitido
-        );
-        for rol in [
-            "Gerencia",
-            "Marketing",
-            "Coordinación de marketing",
-            "Atención al cliente",
-        ] {
-            assert_eq!(
-                persona(rol, true).manejar_marcas(A, true),
-                Acceso::SinPermiso,
-                "{rol}"
-            );
-        }
-    }
-
-    #[test]
-    fn marcas_de_otra_empresa_o_con_empresa_o_membresia_suspendida_se_ocultan() {
-        let admin = |activa| persona(ROL_ADMINISTRADOR, activa);
-        assert_eq!(admin(true).manejar_marcas(B, true), Acceso::Oculto);
-        assert_eq!(admin(true).manejar_marcas(A, false), Acceso::Oculto);
-        assert_eq!(admin(false).manejar_marcas(A, true), Acceso::Oculto);
-        assert_eq!(admin_plataforma().manejar_marcas(B, true), Acceso::Permitido);
-    }
-
-    #[test]
-    fn todo_miembro_activo_ve_las_marcas_de_su_empresa() {
-        for rol in ["Gerencia", "Marketing", "Atención al cliente"] {
-            assert_eq!(
-                persona(rol, true).ver_empresa(A, true),
-                Acceso::Permitido,
-                "{rol}"
-            );
-        }
-    }
-
-    #[test]
-    fn pedir_publicaciones_lo_pueden_cuatro_roles_y_atencion_no() {
-        for rol in [
-            "Marketing",
-            "Coordinación de marketing",
-            "Gerencia",
-            "Administrador",
-        ] {
-            assert_eq!(
-                persona(rol, true).pedir_publicaciones(A, true),
-                Acceso::Permitido,
-                "{rol}"
-            );
-        }
-        assert_eq!(
-            persona("Atención al cliente", true).pedir_publicaciones(A, true),
-            Acceso::SinPermiso
-        );
-        assert_eq!(
-            persona("Marketing", false).pedir_publicaciones(A, true),
-            Acceso::Oculto
-        );
-        assert_eq!(
-            persona("Marketing", true).pedir_publicaciones(B, true),
-            Acceso::Oculto
-        );
-        assert_eq!(
-            persona("Marketing", true).pedir_publicaciones(A, false),
-            Acceso::Oculto
         );
     }
 }
