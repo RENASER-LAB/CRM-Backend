@@ -1,4 +1,4 @@
-# Spec 027 · Registro desde la landing e interesados (la parte de seguimiento y contactos del plan 024)
+# Spec 027 · Registro desde la landing (la parte de seguimiento y contactos del plan 024)
 
 **Estado:** plan 024 aprobado por el dueño el 2026-12-16 (https://claude.ai/artifact/AZGPfz4CyxZeMNuzXaZpEW); esta pieza es el reparto
 de «seguimiento y contactos». **Rama:** `feature/registro-landing`, sobre `main`. El receptor HTTP (`captacion`) y las campañas son de la
@@ -7,8 +7,8 @@ spec 024 (otra sesión): aquí no hay ruta HTTP, solo API pública entre módulo
 ## Qué y por qué
 Quien llena una landing o un formulario de Meta tiene que llegar a seguimiento como una persona con su consentimiento guardado, su
 lead (con lo que respondió) y una oportunidad con su cadencia, sin duplicar nada si el pedido se repite. Esta spec pone esa puerta
-(`seguimiento_api::RegistrarDesdeLanding`) y la prueba. También deja diseñado el registro **parcial** («interesados»: dejó nombre y
-celular y no terminó), del que solo se implementan las reglas puras.
+(`seguimiento_api::RegistrarDesdeLanding`) y la prueba. El registro **parcial** («interesados»: dejó nombre y celular y no terminó) no se
+implementa aquí: queda diseñado, sin tablas nuevas, en «Decisiones del dueño» y va en otra pieza, cuando existan campañas y eventos.
 
 ## Decisiones del dueño que mandan (no se vuelven a preguntar)
 - **D8 (spec 018):** un contacto no tiene dos oportunidades abiertas en la misma marca. Aquí **se reusa la abierta**, no se da 409.
@@ -74,9 +74,6 @@ una carrera). La oportunidad puede ser una reusada aunque `nuevo` sea `true`.
   por fila): el mismo teléfono en otra empresa es otro contacto.
 - **027-R8** Todo lo de seguimiento (lead, respuestas, oportunidad, historial, cadencia y auditoría) se guarda en una sola
   transacción. Deja auditoría con actor `sistema` y sin nombre, teléfono, correo, IP, texto del consentimiento ni respuestas.
-- **027-R9** Interesados, solo lo que no depende de decisiones abiertas: las reglas puras del Java (`ReglasDeInteres`): quién queda
-  fuera del mensaje, un mensaje por número y 24 horas, nunca dos veces el mismo evento y el plazo desde la última actividad, más el
-  puerto `EncolarInteres` con su doble de prueba. Sin tablas, sin ruta y sin API pública hasta contestar las preguntas.
 
 ## Escenarios de aceptación
 1. **[027-A1]** Dado un registro completo de una persona nueva, entonces queda su contacto (nombre y correo), su consentimiento con versión,
@@ -97,10 +94,6 @@ una carrera). La oportunidad puede ser una reusada aunque `nuevo` sea `true`.
 9. **[027-A9]** Dado un contacto con nombre, cuando la landing trae otro nombre, entonces no se pisa; un correo que es de otro contacto se ignora
    sin error y sin revelar de quién es.
 10. **[027-A10]** Dado `crm_app` directo en la base, entonces no puede borrar ni corregir leads, respuestas ni consentimientos.
-11. **[027-A11]** Dadas las reglas de interés, entonces un interesado inscrito, dado de baja o con evento no vigente sale con su motivo, uno sin
-    campaña vence, los eventos de un mismo número van en un solo mensaje, un número con mensaje en las últimas 24 horas no recibe otro y el
-    plazo cuenta desde la última actividad.
-12. **[027-A12]** Dado el puerto `EncolarInteres` con su doble, entonces un evento ya ofrecido nunca se vuelve a ofrecer.
 13. **[027-A13]** Dada una aceptación (o una baja) en curso sobre un contacto, cuando llega otra escritura de su historial de consentimientos, entonces
     espera el candado de la fila del contacto: la baja manual y la aceptación de una landing toman el mismo, y el historial queda en el orden en que se decidió.
 14. **[027-A14]** Dada una aceptación que cubre varias finalidades y canales (lo que diga el texto de esa landing), entonces contactos guarda una fila del historial por
