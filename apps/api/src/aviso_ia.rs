@@ -22,6 +22,7 @@ const VENTANA_DEL_CORTE: i64 = 6 * 60 * 60;
 fn inicio_del_corte(ahora: time::OffsetDateTime) -> time::OffsetDateTime {
     let segundos = ahora.unix_timestamp();
     let inicio = segundos - segundos.rem_euclid(VENTANA_DEL_CORTE);
+    // Inalcanzable: `inicio` nunca es mayor que `ahora`, que ya es una fecha válida. Si fallara, se usa la hora exacta.
     time::OffsetDateTime::from_unix_timestamp(inicio).unwrap_or(ahora)
 }
 
@@ -35,6 +36,7 @@ pub struct AvisoACoordinacion<E, U, N, R> {
 }
 
 impl<E, U, N, R> AvisoACoordinacion<E, U, N, R> {
+    /// Junta las API de empresas, usuarios y notificaciones con el reloj. Lo arma `crate::agente` al encender el agente.
     pub fn nuevo(empresas: E, personas: U, avisos: N, reloj: R) -> Self {
         Self {
             empresas,
