@@ -20,3 +20,7 @@ Después: revisor (otro modelo), verificador, registros y PR.
 solo puede trabajar en el worktree donde está la sesión. Regla: con agentes activos, la sesión no cambia de worktree; para
 trabajar en otra pieza se espera a que terminen (o se lanzan todos los de una pieza y se queda ahí). Para avanzar varias
 piezas a la vez, se las trata en orden, una tanda por worktree.
+
+**Regla de tablas (dueño, 2026-12-16):** mandan las tablas del diseño (`docs/bd`), todo conectado con claves foráneas reales, sin
+huecos y bien normalizado; no se crean más. Esta fase usa solo sus 12 tablas y las dos auditorías. Antes del PR se comparan las
+dos bases (la del diseño y la de las migraciones) tabla por tabla, columna por columna y relación por relación.
