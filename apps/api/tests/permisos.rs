@@ -88,7 +88,7 @@ async fn la_app_solo_lee_el_catalogo_y_no_actualiza_rol_permisos() {
     dar(&pool, &a, &gerencia, "personas:manejar").await;
     // El catálogo es fijo: crm_app no puede agregar, cambiar ni borrar permisos.
     for sentencia in [
-        "INSERT INTO usuarios.permisos (codigo, descripcion) VALUES ('chats:ver', 'Ver chats')",
+        "INSERT INTO usuarios.permisos (codigo, descripcion) VALUES ('reportes:exportar', 'Exportar reportes')",
         "UPDATE usuarios.permisos SET descripcion = 'otra'",
         "DELETE FROM usuarios.permisos",
     ] {
@@ -172,7 +172,7 @@ async fn un_permiso_que_no_esta_en_el_catalogo_no_se_puede_dar() {
         .await
         .unwrap();
     let r = sqlx::query(
-        "INSERT INTO usuarios.rol_permisos (empresa_id, rol_id, permiso_codigo) VALUES ($1, $2, 'chats:ver')",
+        "INSERT INTO usuarios.rol_permisos (empresa_id, rol_id, permiso_codigo) VALUES ($1, $2, 'reportes:exportar')",
     )
     .bind(uuid(&a))
     .bind(uuid(&gerencia))
@@ -277,14 +277,21 @@ async fn permisos_por_rol(pool: &PgPool, empresa: &str) -> BTreeMap<String, Vec<
 }
 
 /// Lo que debe tener cada rol base al nacer (spec 013, plan de la pieza A, decisión del dueño sobre publicaciones y spec 015
-/// sobre contactos y spec 018 sobre seguimiento),
+/// sobre contactos, spec 017 sobre chats y spec 018 sobre seguimiento),
 /// escrito a mano: no se calcula con el mismo código que se prueba.
 fn iniciales() -> BTreeMap<String, Vec<String>> {
-    let ver = ["contactos:ver", "marcas:ver", "personas:ver", "roles:ver"];
+    let ver = [
+        "chats:ver",
+        "contactos:ver",
+        "marcas:ver",
+        "personas:ver",
+        "roles:ver",
+    ];
     let con_publicaciones = [&ver[..], &["publicaciones:pedir", "publicaciones:ver"]].concat();
     // Coordinación de marketing y Atención al cliente también manejan contactos (015-R2).
-    let coordinacion = [&con_publicaciones[..], &["contactos:manejar"]].concat();
-    let atencion = [&ver[..], &["contactos:manejar"]].concat();
+    // y atienden chats (017-R2); Gerencia y Marketing solo los ven.
+    let coordinacion = [&con_publicaciones[..], &["contactos:manejar", "chats:atender"]].concat();
+    let atencion = [&ver[..], &["contactos:manejar", "chats:atender"]].concat();
     // Todos ven y manejan el seguimiento; Gerencia y Coordinación de marketing lo ven de toda la empresa (018-R2).
     let en_seguimiento = ["seguimiento:ver", "seguimiento:manejar"];
     let con_todo_el_seguimiento = ["seguimiento:ver", "seguimiento:manejar", "seguimiento:ver_todo"];
@@ -293,6 +300,9 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
     }
     let todos = [
         "auditoria:ver",
+        "chats:administrar",
+        "chats:atender",
+        "chats:ver",
         "contactos:manejar",
         "contactos:ver",
         "invitaciones:manejar",

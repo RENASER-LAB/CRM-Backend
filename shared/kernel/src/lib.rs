@@ -6,7 +6,7 @@ mod auditoria;
 mod marcas_visibles;
 mod permiso;
 
-pub use actor::{Acceso, Actor, Membresia, ROL_ADMINISTRADOR};
+pub use actor::{Acceso, Actor, CuentaBot, Membresia, ROL_ADMINISTRADOR};
 pub use auditoria::{
     ActorTipo, Autor, Cambios, ConsultaAuditoria, CursorAuditoria, ErrorAuditoria, EventoAuditoria,
     RegistrarAuditoria, RegistroAuditoria, Resultado,
@@ -53,6 +53,13 @@ id!(
     ContactoId,
     "un contacto: la persona interesada, una sola vez por empresa"
 );
+id!(
+    ConversacionId,
+    "una conversación (un chat con un contacto en un canal)"
+);
+id!(MensajeId, "un mensaje de una conversación");
+id!(CanalId, "un canal (un número de WhatsApp u otra red conectada)");
+id!(PlantillaId, "una plantilla de WhatsApp aprobada por Meta");
 id!(MarcaId, "una marca de una empresa");
 id!(
     OportunidadId,

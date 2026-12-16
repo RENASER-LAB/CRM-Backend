@@ -410,6 +410,70 @@ dependencies = [
 ]
 
 [[package]]
+name = "conversaciones-api"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "conversaciones-application"
+version = "0.1.0"
+dependencies = [
+ "conversaciones-api",
+ "conversaciones-domain",
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "conversaciones-domain"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "uuid",
+]
+
+[[package]]
+name = "conversaciones-inbound"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "conversaciones-api",
+ "conversaciones-application",
+ "kernel",
+ "plataforma",
+ "serde",
+ "time",
+ "uuid",
+]
+
+[[package]]
+name = "conversaciones-outbound"
+version = "0.1.0"
+dependencies = [
+ "contactos-api",
+ "conversaciones-api",
+ "conversaciones-application",
+ "conversaciones-domain",
+ "empresas-api",
+ "kernel",
+ "plataforma",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tracing",
+ "usuarios-api",
+ "uuid",
+]
+
+[[package]]
 name = "convert_case"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -484,6 +548,10 @@ dependencies = [
  "contactos-application",
  "contactos-inbound",
  "contactos-outbound",
+ "conversaciones-api",
+ "conversaciones-application",
+ "conversaciones-inbound",
+ "conversaciones-outbound",
  "empresas-api",
  "empresas-application",
  "empresas-domain",
