@@ -15,3 +15,8 @@ solo con archivos (lección de los incidentes I-002 e I-003 de la spec 012).
 | T6 | Rutas HTTP de las tres pantallas, OpenAPI, topes de `sentencias.rs` y conexión en `apps/api` | implementador C | T5 | pruebas HTTP con 403 y 404 |
 | T7 | E2E de los flujos de la spec | agente principal | T6 | `e2e.sh` en 0 |
 Después: revisor (otro modelo), verificador, registros y PR.
+
+**Agentes y worktrees (incidente I-001 de esta tarea):** el aislamiento sigue al worktree ACTUAL de la sesión. Un agente
+solo puede trabajar en el worktree donde está la sesión. Regla: con agentes activos, la sesión no cambia de worktree; para
+trabajar en otra pieza se espera a que terminen (o se lanzan todos los de una pieza y se queda ahí). Para avanzar varias
+piezas a la vez, se las trata en orden, una tanda por worktree.
