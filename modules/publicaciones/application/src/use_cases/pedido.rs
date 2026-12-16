@@ -1,4 +1,4 @@
-//! Pedir una publicación al agente. Es el lado «equipo»: comprueba el permiso con [`Actor::pedir_publicaciones`], que la
+//! Pedir una publicación al agente. Es el lado «equipo»: comprueba el permiso `publicaciones:pedir` ([`Permiso::PublicacionesPedir`], con [`Actor::puede`]), que la
 //! marca exista y esté activa, y deja el pedido en la cola de IA con una clave idempotente. No produce nada: eso lo hace
 //! el trabajador con [`super::Procesador`]. Guarda en la entrada del trabajo quién pidió, para que el trabajador vuelva a
 //! comprobar su permiso (plan §7). Usa los puertos `EstadoDeEmpresa`, `LeerMarca`, `ColaPedidos`, `AuditarPedido` y `NuevoId`.
@@ -9,7 +9,7 @@ use crate::ports::outbound::{
     ActorAuditoria, AuditarPedido, ColaPedidos, DatosAuditoria, EstadoDeEmpresa, LeerMarca, NuevoId,
     NuevoPedido,
 };
-use kernel::{Acceso, Actor, EmpresaId, MarcaId};
+use kernel::{Acceso, Actor, EmpresaId, MarcaId, Permiso};
 use publicaciones_domain::{Formato, Plataforma};
 use uuid::Uuid;
 
@@ -84,7 +84,7 @@ where
             .await?
             .ok_or(ErrorPedido::Oculto)?;
         match actor
-            .pedir_publicaciones(empresa, activa)
+            .puede(empresa, Permiso::PublicacionesPedir, activa)
             .registrar(actor, Some(empresa))
         {
             Acceso::Permitido => {}
@@ -102,7 +102,7 @@ where
             ..actor.clone()
         };
         if como_el_trabajador
-            .pedir_publicaciones(empresa, activa)
+            .puede(empresa, Permiso::PublicacionesPedir, activa)
             .registrar(actor, Some(empresa))
             != Acceso::Permitido
         {

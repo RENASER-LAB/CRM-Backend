@@ -6,7 +6,7 @@
 mod doble;
 
 use doble::*;
-use kernel::{ErrorAlmacen, UsuarioId};
+use kernel::{ErrorAlmacen, Permiso, UsuarioId};
 use publicaciones_application::ports::outbound::{ClavePrompt, ErrorModelo, MotivoAviso, Reloj};
 use publicaciones_application::use_cases::{
     EntradaTrabajo, ErrorProducir, PedidoPublicacion, PedirPublicacion, Procesador, Producida,
@@ -296,6 +296,19 @@ async fn si_quien_pidio_ya_no_puede_falla_sin_producir() {
             MarcasDoble::default(),
         ),
         (
+            // Seguridad: el Administrador le quitó `publicaciones:pedir` a su rol después de que pidió.
+            "permiso quitado al rol",
+            ActoresDoble::default().con(
+                PERSONA,
+                actor_con(
+                    "Marketing",
+                    EMPRESA,
+                    permisos_sin("Marketing", Permiso::PublicacionesPedir),
+                ),
+            ),
+            MarcasDoble::default(),
+        ),
+        (
             "persona que ya no existe",
             ActoresDoble::default(),
             MarcasDoble::default(),
@@ -444,4 +457,23 @@ async fn de_punta_a_punta_sin_cupo_deja_el_trabajo_esperando_sin_publicacion() {
     assert_eq!(avisos.0.lock().unwrap().len(), 1);
     assert!(banco.escritura.publicaciones().is_empty());
     assert_eq!(banco.modelo.total_de_llamadas(), 3);
+}
+
+// Aceptación: 021-R2: si el Administrador le dio `publicaciones:pedir` a Atención al cliente, su pedido se produce.
+#[tokio::test]
+async fn si_el_rol_gano_el_permiso_de_pedir_el_trabajo_se_produce() {
+    let actores = ActoresDoble::default().con(
+        PERSONA,
+        actor_con(
+            "Atención al cliente",
+            EMPRESA,
+            permisos_con("Atención al cliente", Permiso::PublicacionesPedir),
+        ),
+    );
+    let m = montar(actores, MarcasDoble::default(), Ok(producida()));
+    assert_ne!(
+        m.procesador.procesar_siguiente().await.unwrap(),
+        ResultadoProcesar::Negado
+    );
+    assert_eq!(m.productor.llamadas(), 1);
 }

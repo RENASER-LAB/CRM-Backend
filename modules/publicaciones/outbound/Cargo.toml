@@ -27,6 +27,7 @@ empresas-api.workspace = true
 usuarios-api.workspace = true
 
 [dev-dependencies]
+usuarios-domain.workspace = true
 # Las pruebas de integración migran antes empresas (marcas) y archivos, a los que apuntan las tablas de publicaciones.
 empresas-outbound.workspace = true
 archivos-outbound.workspace = true
