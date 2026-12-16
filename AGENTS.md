@@ -30,7 +30,7 @@ módulos reales, los crates de apoyo, el proveedor de OIDC y los modelos de IA. 
 ## Cómo se verifica
 | Comando | Qué hace | Cuándo |
 |---|---|---|
-| `scripts/verificar.sh --rapido` | arnés válido + formato + `cargo check --locked` + clippy sin avisos + `cargo audit` y `cargo deny` (necesitan red) | en cada cambio |
+| `scripts/verificar.sh --rapido` | arnés válido + formato + `cargo check --locked` + clippy sin avisos + `aceptacion.sh` + pruebas de seguridad marcadas + `cargo audit` y `cargo deny` (necesitan red) | en cada cambio |
 | `scripts/verificar.sh` | lo anterior + `cargo check --locked` + todas las pruebas, con PostgreSQL 18 de prueba en Docker | **antes de decir «terminado»**; debe salir en 0 |
 | `scripts/e2e.sh` | levanta base y servicio, le hace pedidos reales con `curl` y revisa su registro | después de verificar |
 | `docker compose -f deploy/local/compose.yaml up -d` | PostgreSQL 18 (`127.0.0.1:15450`), Keycloak (`127.0.0.1:18450`) y Mailpit (SMTP `127.0.0.1:11025`, página y API `127.0.0.1:18470`) para desarrollar | al trabajar en local |
@@ -42,6 +42,16 @@ módulos reales, los crates de apoyo, el proveedor de OIDC y los modelos de IA. 
 - El CI (`.github/workflows/verificar.yml`) corre lo mismo en cada PR, pero **sin el núcleo del arnés**
   (`ARNES_OMITIR=1`): ahí solo se revisa que el perfil y sus scripts existan. `arnes validar` se corre en local.
 - La app se conecta con `crm_app`, que **no es superusuario**: un superusuario se salta la seguridad por fila.
+
+## Pruebas
+Cinco tipos (`specs/004-cinco-tipos-de-prueba/`); un cambio lleva las que le correspondan.
+| Tipo | Qué prueba | Dónde vive | Comando |
+|---|---|---|---|
+| Unitaria | dominio y casos de uso, sin base ni red | `domain/src/` y `application/tests/` | `cargo test --workspace --locked` |
+| Integración | HTTP real con PostgreSQL 18 y Keycloak de mentira | `apps/api/tests/`, `*/outbound/tests/` | `scripts/verificar.sh` |
+| Aceptación | cada escenario de las specs, por su id (`// Aceptación: 003-H1-E2`) | las de arriba y `scripts/e2e.sh` | `scripts/aceptacion.sh` |
+| E2E | el servicio con PostgreSQL y Keycloak reales | `scripts/e2e.sh` | `scripts/e2e.sh` |
+| Seguridad | sin sesión, rol, empresa ajena, fila, inyección SQL (`// Seguridad: …`); dependencias | las marcadas; `cargo audit` y `cargo deny` | `scripts/verificar.sh`; ZAP: `scripts/seguridad.sh` (`feature/openapi-swagger-zap`) |
 
 ## Roles
 | Rol | Qué hace | Qué no hace |
@@ -104,6 +114,8 @@ Cada sesión trabaja en su worktree. Para no pisarse ni duplicar:
 5. Al abrir un PR se avisa: número, rama base y archivos compartidos que toca.
 6. Antes de que el dueño fusione un PR y borre su rama, se corre `scripts/antes-de-fusionar.sh <PR>`: pasa a `main`
    los PR que usan esa rama de base. Si no, GitHub los cierra al borrarla (incidente I-002, PR #14).
+7. Cada agente guarda sus archivos temporales solo en su subcarpeta del scratchpad, con el nombre de su pieza.
+   Nunca escribe ni borra en la raíz ni en la carpeta de otro: así se pisaron `urls.txt` y `env.sh` entre agentes.
 
 ## Piezas que ya existen (úsalas antes de escribir algo nuevo)
 Antes de crear una función, un tipo, un trabajo en segundo plano o un script, búscalo aquí y en el grafo
@@ -122,6 +134,7 @@ Antes de crear una función, un tipo, un trabajo en segundo plano o un script, b
 | Datos de una empresa o sus ids (por su API, nunca su tabla) | `empresas_api::ConsultaEmpresas` | `modules/empresas/api` |
 | Personas y sus membresías; roles base | `usuarios_api::ConsultaPersonas`, `AsegurarRolesBase` | `modules/usuarios/api` |
 | Avisar por correo (cola persistente, reintentos, sin duplicar) | `notificaciones_api::EncolarAviso` | `modules/notificaciones` |
+| Llamar por HTTP a un servicio propio (puente chatgpt, `render`) con tiempo máximo, tope a la vez y de bytes | `cliente_http::ClienteHttp::post_json` | `platform/src/cliente_http.rs` |
 | Trabajo en segundo plano supervisado, acotado y con apagado | el trabajador de `notificaciones-inbound` y `roles_base.rs` | `modules/notificaciones/inbound`, `apps/api/src` |
 | Comandos y consultas separados (CQRS ligero) | el patrón de empresas y usuarios | `arquitectura.md` §8 |
 | Base, Keycloak y Mailpit desechables para pruebas | `bd-prueba.sh`, `keycloak-prueba.sh`, `mailpit-prueba.sh` | `scripts/` |

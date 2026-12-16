@@ -1,9 +1,12 @@
 //! Lo que entra y sale por HTTP, separado de los tipos del caso de uso (ARCH-03).
 
-use kernel::{Limite, Pagina, RolId, UsuarioId, Version};
+use kernel::{Limite, Pagina, Permiso, RolId, UsuarioId, Version};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use usuarios_application::{AgregarPersona, CambiarRol, FiltroMiembros, MiembroVista, RolVista};
+use usuarios_application::{
+    AgregarPersona, CambiarPermisos, CambiarRol, FiltroMiembros, MiembroVista, PermisoVista,
+    PermisosRolVista, RolVista,
+};
 use uuid::Uuid;
 
 /// Cuerpo de `POST …/usuarios`.
@@ -38,6 +41,23 @@ impl From<CambiarRolDto> for CambiarRol {
         Self {
             version: Version(d.version),
             rol_id: RolId::desde(d.rol_id),
+        }
+    }
+}
+
+/// Cuerpo de `PUT …/roles/{rol_id}/permisos`: los códigos que el rol tendrá desde ahora, y la versión que se leyó.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CambiarPermisosDto {
+    version: i32,
+    permisos: Vec<String>,
+}
+
+impl From<CambiarPermisosDto> for CambiarPermisos {
+    fn from(d: CambiarPermisosDto) -> Self {
+        Self {
+            version: Version(d.version),
+            permisos: d.permisos,
         }
     }
 }
@@ -77,6 +97,42 @@ impl From<RolVista> for RolDto {
             id: r.id.valor(),
             nombre: r.nombre,
             es_sistema: r.es_sistema,
+        }
+    }
+}
+
+/// Un permiso del catálogo en la respuesta.
+#[derive(Serialize)]
+pub struct PermisoDto {
+    codigo: &'static str,
+    descripcion: &'static str,
+}
+
+impl From<PermisoVista> for PermisoDto {
+    fn from(p: PermisoVista) -> Self {
+        Self {
+            codigo: p.codigo,
+            descripcion: p.descripcion,
+        }
+    }
+}
+
+/// Un rol con sus permisos en la respuesta. `editable` es falso para el Administrador.
+#[derive(Serialize)]
+pub struct PermisosRolDto {
+    rol: RolDto,
+    version: i32,
+    permisos: Vec<Permiso>,
+    editable: bool,
+}
+
+impl From<PermisosRolVista> for PermisosRolDto {
+    fn from(p: PermisosRolVista) -> Self {
+        Self {
+            rol: p.rol.into(),
+            version: p.version.0,
+            permisos: p.permisos,
+            editable: p.editable,
         }
     }
 }

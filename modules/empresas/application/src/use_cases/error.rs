@@ -16,6 +16,14 @@ pub enum ErrorEmpresas {
     RucRepetido,
     #[error("la empresa cambió desde que se leyó")]
     ConflictoVersion,
+    #[error("la empresa está suspendida")]
+    EmpresaSuspendida,
+    #[error("la marca no existe")]
+    MarcaNoExiste,
+    #[error("ya hay una marca con ese nombre en la empresa")]
+    MarcaRepetida,
+    #[error("la marca cambió desde que se leyó")]
+    MarcaConflictoVersion,
     #[error("el actor no tiene permiso")]
     SinPermiso,
     #[error(transparent)]

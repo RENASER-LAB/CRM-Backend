@@ -1,14 +1,24 @@
 //! Raíz de composición (`apps/api`): crea los adaptadores, los inyecta en los casos de uso y monta las rutas. Es el
 //! único lugar que conoce a todos los módulos (sección 3 de `arquitectura.md`).
 
+mod agente;
 mod avisos;
 mod roles_base;
+mod trabajador_publicaciones;
 
+pub use agente::{
+    ConfigAgente, EntornoDelSistema, ErrorAgente, config_agente, procesar_un_pedido_ahora,
+    trabajador_de_publicaciones,
+};
 use avisos::ComandosUsuariosConAviso;
 use axum::Router;
 use axum::middleware::from_fn_with_state;
-use empresas_application::{ServicioComandosEmpresas, ServicioConsultasEmpresas};
-use empresas_outbound::{EscrituraEmpresasPg, LecturaEmpresasPg};
+use empresas_application::{
+    ServicioComandosEmpresas, ServicioComandosMarcas, ServicioConsultasEmpresas, ServicioConsultasMarcas,
+};
+use empresas_outbound::{EscrituraEmpresasPg, EscrituraMarcasPg, LecturaEmpresasPg, LecturaMarcasPg};
+use ia_application::ServicioConsultasTrabajos;
+use ia_outbound::LecturaIaPg;
 use identidad_application::ServicioIdentidad;
 use identidad_inbound::exigir_sesion;
 use identidad_outbound::{
@@ -20,6 +30,12 @@ use notificaciones_inbound::ConfigTrabajador;
 use notificaciones_outbound::{ConfigSmtp, CorreoSmtp, DatosSmtp, EnviosPg, ErrorConfigSmtp};
 use plataforma::config::{Keycloak, Smtp};
 use plataforma::{bd, http};
+use publicaciones_application::use_cases::{
+    PedirPublicacion, ServicioConsultasPedidos, ServicioConsultasPublicaciones,
+};
+use publicaciones_outbound::{
+    AuditoriaPedidoPg, EmpresasActivas, LecturaPublicacionesPg, MarcasDeEmpresas, PedidosDeIa,
+};
 use roles_base::ComandosEmpresasConRolesBase;
 pub use roles_base::{completar_roles_ahora, completar_roles_cada};
 use sqlx::PgPool;
@@ -52,6 +68,15 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         notificaciones_outbound::migraciones(),
         notificaciones_outbound::ESQUEMA,
     )
+    .await?;
+    // Agente de publicaciones (spec 012): archivos y ia apuntan a `empresas`; publicaciones, a empresas y archivos.
+    bd::migrar(pool, archivos_outbound::migraciones(), archivos_outbound::ESQUEMA).await?;
+    bd::migrar(pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await?;
+    bd::migrar(
+        pool,
+        publicaciones_outbound::migraciones(),
+        publicaciones_outbound::ESQUEMA,
+    )
     .await
 }
 
@@ -78,7 +103,7 @@ const ESPERA_MAXIMA_DE_CORREO: Duration = Duration::from_secs(3600);
 /// usuarios por la suya (`ConsultaPersonas`). Crear una empresa pide además sus roles base a usuarios por
 /// `AsegurarRolesBase` ([`ComandosEmpresasConRolesBase`]) y agregar a una persona encola su aviso por correo con
 /// `EncolarAviso` ([`ComandosUsuariosConAviso`]); el trabajador que manda esos correos es [`trabajador_de_correo`].
-/// Las rutas de empresas y usuarios exigen sesión con [`exigir_sesion`]; `salud` y `listo`, no. Todo va envuelto en las capas de resiliencia de [`http::con_capas`]. Falla
+/// Las rutas de empresas, sus marcas y usuarios exigen sesión con [`exigir_sesion`]; `salud` y `listo`, no. Todo va envuelto en las capas de resiliencia de [`http::con_capas`]. Falla
 /// si la configuración de Keycloak no sirve.
 pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> Result<Router, ErrorConfig> {
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
@@ -105,6 +130,16 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         ))),
         Arc::clone(&comandos_usuarios),
     ));
+    // Marcas de la empresa (spec 012, T1): comandos y consultas propios; leen el estado de la empresa por los puertos del
+    // mismo módulo, no por su API pública.
+    let comandos_marcas = Arc::new(ServicioComandosMarcas::nuevo(
+        EscrituraMarcasPg::nuevo(pool.clone()),
+        EscrituraEmpresasPg::nuevo(pool.clone()),
+    ));
+    let consultas_marcas = Arc::new(ServicioConsultasMarcas::nuevo(
+        LecturaMarcasPg::nuevo(pool.clone()),
+        LecturaEmpresasPg::nuevo(pool.clone()),
+    ));
     let identidad: Arc<Identidad> = Arc::new(ServicioIdentidad::nuevo(
         IntrospeccionKeycloak::nuevo(ConfigKeycloak {
             emisor: keycloak.emisor,
@@ -115,16 +150,56 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         RepoIdentidadesPg::nuevo(pool.clone()),
         PersonasPorApi(Arc::clone(&consultas_usuarios)),
     ));
+    // Publicaciones (spec 012, T9): pedir deja el pedido en la cola de IA (`ia_trabajos`) y ver/listar leen por SQL directo; el
+    // trabajador que lo produce es [`trabajador_de_publicaciones`]. Cada servicio arma sus propios adaptadores sobre el mismo
+    // pool; hablan con empresas por su API pública.
+    let pedir_publicaciones = Arc::new(PedirPublicacion::nuevo(
+        EmpresasActivas(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
+            pool.clone(),
+        ))),
+        MarcasDeEmpresas(ServicioConsultasMarcas::nuevo(
+            LecturaMarcasPg::nuevo(pool.clone()),
+            LecturaEmpresasPg::nuevo(pool.clone()),
+        )),
+        agente::cola_de_pedidos(&pool, agente::config_para_encolar().map_err(a_error_de_config)?),
+        AuditoriaPedidoPg::nuevo(pool.clone()),
+        EntornoDelSistema,
+    ));
+    let consultas_publicaciones = Arc::new(ServicioConsultasPublicaciones::nuevo(
+        LecturaPublicacionesPg::nuevo(pool.clone()),
+        EmpresasActivas(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
+            pool.clone(),
+        ))),
+    ));
+    // Cómo va un pedido: el trabajo de la cola de IA que lo produce, visto por la consulta pública de IA.
+    let consultas_pedidos = Arc::new(ServicioConsultasPedidos::nuevo(
+        PedidosDeIa::nuevo(ServicioConsultasTrabajos::nuevo(LecturaIaPg::nuevo(pool.clone()))),
+        EmpresasActivas(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
+            pool.clone(),
+        ))),
+    ));
     let protegidas = Router::new()
         .merge(empresas_inbound::rutas(comandos_empresas, consultas_empresas))
+        .merge(empresas_inbound::rutas_marcas(comandos_marcas, consultas_marcas))
         .merge(usuarios_inbound::rutas(
             comandos_usuarios_con_aviso,
             consultas_usuarios,
         ))
         .merge(identidad_inbound::rutas())
+        .merge(publicaciones_inbound::rutas(
+            pedir_publicaciones,
+            consultas_publicaciones,
+            consultas_pedidos,
+        ))
         .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
     let rutas = protegidas.merge(http::rutas_salud(pool));
     Ok(http::con_capas(rutas, tiempo_pedido))
+}
+
+/// La configuración mínima de la cola de pedidos de publicaciones no sirvió: no debería pasar (son valores fijos y válidos),
+/// pero `aplicacion` devuelve el error de configuración que ya tenía.
+fn a_error_de_config(e: ErrorAgente) -> ErrorConfig {
+    ErrorConfig::Http(e.to_string())
 }
 
 /// Por qué la configuración del correo no sirve.
@@ -227,6 +302,7 @@ mod pruebas {
         );
     }
 
+    // Aceptación: 010-R7, 010-R16
     #[test]
     fn el_tope_de_apagado_deja_terminar_el_envio_en_curso() {
         let tiempo = config_correo(&smtp_local()).unwrap().smtp.tiempo_por_envio();

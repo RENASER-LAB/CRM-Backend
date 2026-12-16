@@ -3,14 +3,15 @@
 
 use super::acceso::estado_empresa;
 use super::error::ErrorUsuarios;
-use crate::ports::inbound::{AgregarPersona, CambiarRol, ComandosUsuarios};
+use crate::ports::inbound::{AgregarPersona, CambiarPermisos, CambiarRol, ComandosUsuarios};
 use crate::ports::outbound::{
-    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, GuardarRolesBase,
+    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, GuardarPermisosRol, GuardarRolesBase,
 };
-use crate::vista::{MiembroVista, RolVista};
-use kernel::{Acceso, Actor, EmpresaId, ErrorAlmacen, UsuarioId};
+use crate::vista::{MiembroVista, PermisosRolVista, RolVista};
+use kernel::{Acceso, Actor, EmpresaId, ErrorAlmacen, Permiso, RolId, UsuarioId};
+use std::collections::BTreeSet;
 use usuarios_api::AsegurarRolesBase;
-use usuarios_domain::{EstadoMembresia, Miembro, NuevoMiembro};
+use usuarios_domain::{ErrorDato, EstadoMembresia, Miembro, NuevoMiembro, RolConPermisos};
 
 impl From<ErrorGuardar> for ErrorUsuarios {
     /// Pasa el error del almacén a uno del caso de uso.
@@ -19,6 +20,8 @@ impl From<ErrorGuardar> for ErrorUsuarios {
             ErrorGuardar::YaEsMiembro => Self::YaEsMiembro,
             ErrorGuardar::RolNoExiste => Self::RolNoExiste,
             ErrorGuardar::NoExiste => Self::NoExiste,
+            ErrorGuardar::RolNoEncontrado => Self::RolNoEncontrado,
+            ErrorGuardar::RolProtegido => Self::RolProtegido,
             ErrorGuardar::ConflictoVersion => Self::ConflictoVersion,
             ErrorGuardar::Almacen(a) => Self::Almacen(a),
         }
@@ -44,6 +47,33 @@ impl From<&Miembro> for MiembroVista {
     }
 }
 
+impl From<&RolConPermisos> for PermisosRolVista {
+    /// Copia el rol con sus permisos a una vista: la respuesta del comando de cambiar permisos.
+    fn from(r: &RolConPermisos) -> Self {
+        Self::nueva(
+            RolVista {
+                id: r.rol.id,
+                nombre: r.rol.nombre.clone(),
+                es_sistema: r.rol.es_sistema,
+            },
+            r.version,
+            r.permisos.clone(),
+        )
+    }
+}
+
+/// Convierte los códigos pedidos en permisos del catálogo, sin repetir y en el orden del catálogo. Un código que no está
+/// en el catálogo es un dato inválido del campo `permisos` (sin repetir el texto que mandaron).
+fn permisos_pedidos(codigos: &[String]) -> Result<Vec<Permiso>, ErrorDato> {
+    let permisos: Option<BTreeSet<Permiso>> = codigos.iter().map(|c| Permiso::desde_codigo(c)).collect();
+    permisos
+        .map(|p| p.into_iter().collect())
+        .ok_or_else(|| ErrorDato {
+            campo: "permisos",
+            motivo: "hay un permiso que no está en el catálogo (GET /v1/permisos)".into(),
+        })
+}
+
 /// Los comandos, genéricos sobre el almacén de escritura y la consulta a empresas (DIP).
 pub struct ServicioComandosUsuarios<A, E> {
     almacen: A,
@@ -59,12 +89,13 @@ where
         Self { almacen, empresas }
     }
 
-    /// Para cambiar personas: el actor las maneja ([`Actor::manejar_personas`]) y la empresa está activa. Otro miembro
-    /// recibe «sin permiso»; quien no la ve, «no existe».
-    async fn para_manejar(&self, actor: &Actor, empresa: EmpresaId) -> Result<(), ErrorUsuarios> {
+    /// Para cambiar algo: el actor tiene el `permiso` ([`Actor::puede`]) y la empresa está activa. Otro miembro recibe
+    /// «sin permiso»; quien no la ve, «no existe»; una empresa suspendida no admite cambios. Cada negación queda en las
+    /// trazas con [`Acceso::registrar`].
+    async fn exigir(&self, actor: &Actor, empresa: EmpresaId, permiso: Permiso) -> Result<(), ErrorUsuarios> {
         let estado = estado_empresa(&self.empresas, empresa).await?;
         match actor
-            .manejar_personas(empresa, estado == EstadoEmpresa::Activa)
+            .puede(empresa, permiso, estado == EstadoEmpresa::Activa)
             .registrar(actor, Some(empresa))
         {
             Acceso::Oculto => Err(ErrorUsuarios::EmpresaNoExiste),
@@ -83,7 +114,7 @@ where
         usuario: UsuarioId,
         objetivo: EstadoMembresia,
     ) -> Result<MiembroVista, ErrorUsuarios> {
-        self.para_manejar(actor, empresa).await?;
+        self.exigir(actor, empresa, Permiso::PersonasManejar).await?;
         let m = self.almacen.cambiar_estado(empresa, usuario, objetivo).await?;
         Ok(MiembroVista::from(&m))
     }
@@ -91,10 +122,10 @@ where
 
 impl<A, E> ComandosUsuarios for ServicioComandosUsuarios<A, E>
 where
-    A: GuardarMiembro,
+    A: GuardarMiembro + GuardarPermisosRol,
     E: ConsultaEmpresa,
 {
-    /// Primero el permiso ([`Self::para_manejar`]), después los datos ([`NuevoMiembro::validar`]) y al final
+    /// Primero el permiso ([`Self::exigir`]), después los datos ([`NuevoMiembro::validar`]) y al final
     /// [`GuardarMiembro::agregar`]: a quien no tiene permiso no se le dice nada de los datos.
     async fn agregar(
         &self,
@@ -102,14 +133,14 @@ where
         empresa: EmpresaId,
         d: AgregarPersona,
     ) -> Result<MiembroVista, ErrorUsuarios> {
-        self.para_manejar(actor, empresa).await?;
+        self.exigir(actor, empresa, Permiso::PersonasManejar).await?;
         let nuevo = NuevoMiembro::validar(&d.correo, &d.nombre)?;
         Ok(MiembroVista::from(
             &self.almacen.agregar(empresa, &nuevo, d.rol_id).await?,
         ))
     }
 
-    /// Cambia el rol con [`GuardarMiembro::cambiar_rol`], que exige la versión; antes, [`Self::para_manejar`].
+    /// Cambia el rol con [`GuardarMiembro::cambiar_rol`], que exige la versión; antes, [`Self::exigir`].
     async fn cambiar_rol(
         &self,
         actor: &Actor,
@@ -117,7 +148,7 @@ where
         usuario: UsuarioId,
         d: CambiarRol,
     ) -> Result<MiembroVista, ErrorUsuarios> {
-        self.para_manejar(actor, empresa).await?;
+        self.exigir(actor, empresa, Permiso::PersonasManejar).await?;
         let m = self
             .almacen
             .cambiar_rol(empresa, usuario, d.rol_id, d.version)
@@ -145,6 +176,25 @@ where
     ) -> Result<MiembroVista, ErrorUsuarios> {
         self.llevar_a(actor, empresa, usuario, EstadoMembresia::Activa)
             .await
+    }
+
+    /// Primero el permiso `roles:manejar` ([`Self::exigir`]), después los códigos ([`permisos_pedidos`]) y al final
+    /// [`GuardarPermisosRol::reemplazar_permisos`], que exige la versión y rechaza el rol protegido. Un permiso quitado
+    /// vale desde el siguiente pedido de quien lo tenía: los permisos se leen de la base en cada pedido.
+    async fn cambiar_permisos(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        rol: RolId,
+        d: CambiarPermisos,
+    ) -> Result<PermisosRolVista, ErrorUsuarios> {
+        self.exigir(actor, empresa, Permiso::RolesManejar).await?;
+        let permisos = permisos_pedidos(&d.permisos)?;
+        let r = self
+            .almacen
+            .reemplazar_permisos(empresa, rol, &permisos, d.version)
+            .await?;
+        Ok(PermisosRolVista::from(&r))
     }
 }
 

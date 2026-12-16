@@ -203,6 +203,7 @@ mod pruebas {
         }
     }
 
+    // Aceptación: 010-R10
     #[test]
     fn el_modo_local_solo_acepta_hosts_de_loopback() {
         for bueno in ["localhost", "LOCALHOST", "127.0.0.1", "127.1.2.3", "::1"] {
@@ -231,6 +232,7 @@ mod pruebas {
         }
     }
 
+    // Aceptación: 010-R10
     #[test]
     fn el_modo_local_no_acepta_credenciales() {
         let con_clave = DatosSmtp {
@@ -251,6 +253,7 @@ mod pruebas {
         );
     }
 
+    // Aceptación: 010-R11
     #[test]
     fn los_modos_con_tls_exigen_usuario_y_clave_y_aceptan_cualquier_host() {
         for modo in ["tls-implicito", "starttls"] {
@@ -277,6 +280,7 @@ mod pruebas {
         }
     }
 
+    // Aceptación: 010-R9
     #[test]
     fn cada_modo_trae_su_puerto_y_se_puede_cambiar() {
         assert_eq!(ConfigSmtp::validar(base()).unwrap().puerto(), 1025);
@@ -290,6 +294,7 @@ mod pruebas {
         assert_eq!(c.puerto(), 2525);
     }
 
+    // Aceptación: 010-R9
     #[test]
     fn un_modo_host_o_remitente_invalidos_se_rechazan() {
         assert_eq!(
@@ -332,6 +337,7 @@ mod pruebas {
         );
     }
 
+    // Aceptación: 010-R9, 010-R14
     #[test]
     fn la_clave_y_el_usuario_nunca_salen_en_debug_ni_en_los_errores() {
         let c = ConfigSmtp::validar(tls("starttls")).unwrap();
