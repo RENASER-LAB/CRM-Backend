@@ -335,6 +335,7 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         EmpresasActivas(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
             pool.clone(),
         ))),
+        marcas_visibles_de_usuarios(&pool, &consultas_empresas),
     ));
     let protegidas = Router::new()
         .merge(empresas_inbound::rutas(comandos_empresas, consultas_empresas))

@@ -526,3 +526,64 @@ async fn las_marcas_de_una_persona_en_una_empresa_no_cambian_lo_que_ve_en_otra()
     .await;
     assert_eq!(s, StatusCode::OK);
 }
+
+// Aceptación: 019-R2
+// Seguridad: cómo va un pedido sigue la regla de las marcas (el de una marca que no se ve es 404) y su respuesta nunca trae la
+// entrada del trabajo ni la marca.
+#[tokio::test]
+async fn el_pedido_de_otra_marca_es_404_y_la_respuesta_no_trae_la_entrada() {
+    let Some((app, _)) = app().await else { return };
+    let q = equipo(&app).await;
+    // El Administrador pide para la marca 2 (con la 1 sería lo mismo al revés).
+    let (s, aceptado) = pedir_con_id(
+        &app,
+        Some(&q.e.admin),
+        Method::POST,
+        &q.e.ruta("/pedidos"),
+        Some(json!({"marca": q.marca2, "formato": "imagen", "tema": "Cómo fijar tu precio"})),
+        Some(&format!(
+            "pedido-b-{}",
+            &Uuid::new_v4().simple().to_string()[..10]
+        )),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{aceptado}");
+    let ruta_pedido =
+        q.e.ruta(&format!("/pedidos/{}", aceptado["trabajo"].as_str().unwrap()));
+    let estado_de = |token: String| {
+        let (app, ruta) = (app.clone(), ruta_pedido.clone());
+        async move { pedir_como(&app, Some(&token), Method::GET, &ruta, None).await }
+    };
+
+    // Sin restricción, Marketing lo ve; la respuesta lleva solo lo del pedido.
+    let (s, cuerpo, _) = estado_de(q.e.marketing.clone()).await;
+    assert_eq!(s, StatusCode::OK);
+    let mut claves: Vec<&str> = cuerpo.as_object().unwrap().keys().map(String::as_str).collect();
+    claves.sort_unstable();
+    assert_eq!(
+        claves,
+        [
+            "creado_en",
+            "estado",
+            "motivo",
+            "publicacion",
+            "trabajo",
+            "vuelve_en"
+        ]
+    );
+    assert!(
+        !cuerpo.to_string().contains(&q.marca2),
+        "la marca no sale en la respuesta"
+    );
+
+    // Con solo la marca 1, el pedido de la marca 2 no existe; Gerencia, el Administrador y el admin de plataforma lo ven.
+    asignar(&app, &q.e.admin, &q.e.empresa, &q.e.marketing_id, &[&q.e.marca]).await;
+    assert_eq!(estado_de(q.e.marketing.clone()).await.0, StatusCode::NOT_FOUND);
+    asignar(&app, &q.e.admin, &q.e.empresa, &q.gerencia_id, &[&q.e.marca]).await;
+    for token in [&q.gerencia, &q.e.admin, &comun::ADMIN.to_owned()] {
+        assert_eq!(estado_de(token.clone()).await.0, StatusCode::OK, "{token}");
+    }
+    // Asignarle la marca 2 se lo devuelve.
+    asignar(&app, &q.e.admin, &q.e.empresa, &q.e.marketing_id, &[&q.marca2]).await;
+    assert_eq!(estado_de(q.e.marketing.clone()).await.0, StatusCode::OK);
+}

@@ -4,8 +4,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use ia_api::{ConsultaTrabajosIa, EstadoDeTrabajo, MotivoFallo as MotivoIa, Tarea, TrabajoId, VistaTrabajo};
-use kernel::{EmpresaId, ErrorAlmacen};
+use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
 use publicaciones_application::ports::outbound::{EstadoDePedido, LeerPedidos, MotivoFallo};
+use publicaciones_application::use_cases::{EntradaTrabajo, VERSION_ENTRADA};
 use publicaciones_outbound::PedidosDeIa;
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
@@ -14,6 +15,25 @@ use uuid::Uuid;
 const EMPRESA: EmpresaId = EmpresaId::desde(Uuid::from_u128(1));
 const TRABAJO: Uuid = Uuid::from_u128(0xD1);
 const PUBLICACION: Uuid = Uuid::from_u128(0x1001);
+const MARCA: MarcaId = MarcaId::desde(Uuid::from_u128(0xA1));
+
+/// La entrada que escribe publicaciones al encolar, de esa marca.
+fn entrada_de(marca: MarcaId) -> String {
+    serde_json::to_string(&EntradaTrabajo {
+        version: VERSION_ENTRADA,
+        publicacion: PUBLICACION,
+        solicitado_por: Uuid::from_u128(0xC1),
+        marca: marca.valor(),
+        formato: "imagen".into(),
+        plataforma: "instagram".into(),
+        tema: "Cómo fijar tu precio".into(),
+        brief: None,
+        laminas: None,
+        evento: None,
+        id_pedido: "p-1".into(),
+    })
+    .unwrap()
+}
 
 /// La consulta de IA con un solo trabajo cargado y lo que le preguntaron.
 #[derive(Clone, Default)]
@@ -42,6 +62,7 @@ fn vista(estado: EstadoDeTrabajo) -> VistaTrabajo {
         id: TrabajoId::desde(TRABAJO),
         tarea: Tarea::Texto,
         referencia: PUBLICACION,
+        entrada: entrada_de(MARCA),
         estado,
         // Los datos que NO le tocan al estado también vienen cargados: el adaptador no los deja salir.
         vuelve_en: Some(OffsetDateTime::UNIX_EPOCH + time::Duration::hours(5)),
@@ -144,5 +165,29 @@ async fn pregunta_con_la_empresa_y_el_trabajo_y_pasa_lo_que_no_existe_y_los_fall
     assert_eq!(
         lectura.pedido(EMPRESA, TRABAJO).await.unwrap_err(),
         ErrorAlmacen::NoDisponible
+    );
+}
+
+// Aceptación: 019-R2
+#[tokio::test]
+async fn la_marca_del_pedido_sale_de_la_entrada_del_trabajo() {
+    let otra = MarcaId::desde(Uuid::from_u128(0xB2));
+    for marca in [MARCA, otra] {
+        let mut v = vista(EstadoDeTrabajo::EnCola);
+        v.entrada = entrada_de(marca);
+        assert_eq!(pedido(v).await.unwrap().marca, marca);
+    }
+}
+
+#[tokio::test]
+async fn una_entrada_que_no_se_puede_leer_es_un_error_que_no_repite_su_contenido() {
+    let c = ConsultaFalsa::default();
+    let mut v = vista(EstadoDeTrabajo::EnCola);
+    v.entrada = "{\"secreto\": \"dato-de-una-persona\"}".into();
+    *c.vista.lock().unwrap() = Some(v);
+    let e = PedidosDeIa::nuevo(c).pedido(EMPRESA, TRABAJO).await.unwrap_err();
+    assert!(
+        matches!(&e, ErrorAlmacen::Interno(m) if !m.contains("dato-de-una-persona")),
+        "{e:?}"
     );
 }

@@ -110,14 +110,13 @@ const TOPES: [(&str, usize); 52] = [
     // hashtags y avisos en una sola transacción).
     //
     // Spec 019: pedir, listar y ver suman las marcas que ve la persona (`marcas_visibles` de usuarios, una transacción de
-    // empresa de 4 viajes: BEGIN, set_config, SELECT y COMMIT): pedir 15 → 19, listar 7 → 11 y ver 10 → 14. Ver cómo va un pedido
-    // no cambia.
+    // empresa de 4 viajes: BEGIN, set_config, SELECT y COMMIT): pedir 15 → 19, listar 7 → 11 y ver 10 → 14 y cómo va un pedido 7 → 11.
     ("POST /v1/empresas/{id}/publicaciones/pedidos", 19),
     ("GET /v1/empresas/{id}/publicaciones", 11),
     ("GET /v1/empresas/{id}/publicaciones/{publicacion}", 14),
     // Cómo va un pedido, medido: 7 como listar (reconocer a la persona, leer la empresa y leer el trabajo de la cola de IA, cada
-    // lectura en su transacción de empresa).
-    ("GET /v1/empresas/{id}/publicaciones/pedidos/{trabajo}", 7),
+    // lectura en su transacción de empresa) y, desde la spec 019, 4 más por las marcas que ve la persona: 11.
+    ("GET /v1/empresas/{id}/publicaciones/pedidos/{trabajo}", 11),
     ("GET /v1/permisos", 2),
     ("GET /v1/empresas/{id}/roles/{rol}/permisos", 7),
     ("PUT /v1/empresas/{id}/roles/{rol}/permisos", 8),

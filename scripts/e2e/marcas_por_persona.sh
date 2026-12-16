@@ -5,7 +5,7 @@
 #
 # Qué prueba, contra el servicio real y Keycloak real:
 #   - Juan (que el agente dejó en Atención al cliente) pasa a Gerencia y ve las publicaciones de las dos marcas;
-#   - pasa a Marketing, Rosa le asigna solo la marca A y Juan deja de ver las de la B (lista, ver una y pedir = 404);
+#   - pasa a Marketing, Rosa le asigna solo la marca A y Juan deja de ver las de la B (lista, ver una, pedir y cómo va un pedido = 404);
 #   - Gerencia y el Administrador siguen viendo todo aunque tengan marcas asignadas, y Juan (sin permiso) no puede asignar (403);
 #   - una marca que no es de la empresa es 422, y las asignaciones quedaron en la auditoría;
 #   - quitarle las marcas a Juan le devuelve todas. Al final Juan vuelve al rol en que lo encontró.
@@ -61,6 +61,12 @@ probar_marcas_por_persona() {
   pedir_como "$JUAN3" POST "/v1/empresas/$LOG/publicaciones/pedidos" \
     "{\"marca\":\"$MARCA_B\",\"formato\":\"imagen\",\"tema\":\"Prueba de marcas\"}"
   esperar "tampoco puede pedir para la marca B (404)" 404
+  # Cómo va un pedido sigue la misma regla: el de la marca B no existe para él y el de la A sí.
+  local trabajo_a trabajo_b
+  trabajo_a=$(sql_empresa "$LOG" <<<"SELECT id FROM ia.ia_trabajos WHERE entrada->>'marca' = '$MARCA_A' LIMIT 1;")
+  trabajo_b=$(sql_empresa "$LOG" <<<"SELECT id FROM ia.ia_trabajos WHERE entrada->>'marca' = '$MARCA_B' LIMIT 1;")
+  pedir_como "$JUAN3" GET "/v1/empresas/$LOG/publicaciones/pedidos/$trabajo_a"; esperar "Juan ve cómo va un pedido de la marca A" 200
+  pedir_como "$JUAN3" GET "/v1/empresas/$LOG/publicaciones/pedidos/$trabajo_b"; esperar "y el de la marca B no existe para él (404)" 404
   comprobar "Rosa, Administradora, sigue viendo las dos marcas" "$ambas" "$(marcas_listadas "$ROSA3")"
 
   # Seguridad: asignar pide marcas:manejar, y la marca tiene que ser de la empresa.

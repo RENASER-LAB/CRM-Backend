@@ -114,11 +114,14 @@ impl EstadoDePedido {
     }
 }
 
-/// Cómo va un pedido de publicación: lo que se le cuenta a quien lo hizo. Nunca trae la entrada del trabajo.
+/// Cómo va un pedido de publicación: lo que se le cuenta a quien lo hizo. Nunca trae la entrada del trabajo, solo la marca
+/// que salió de ella para decidir quién lo ve.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PedidoVista {
     /// El id del trabajo que devolvió el pedido.
     pub trabajo: Uuid,
+    /// La marca del pedido (spec 019): la persona que no la ve recibe «no existe». No sale por HTTP.
+    pub marca: MarcaId,
     pub estado: EstadoDePedido,
     /// Solo esperando cupo: cuándo vuelve a intentarse.
     pub vuelve_en: Option<OffsetDateTime>,

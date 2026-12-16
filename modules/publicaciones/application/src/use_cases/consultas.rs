@@ -124,29 +124,36 @@ where
 }
 
 /// Las consultas de pedidos: cómo va el trabajo que produce una publicación. Mismo permiso que ver publicaciones.
-pub struct ServicioConsultasPedidos<P, E> {
+pub struct ServicioConsultasPedidos<P, E, V> {
     pedidos: P,
     empresas: E,
+    visibles: V,
 }
 
-impl<P, E> ServicioConsultasPedidos<P, E>
+impl<P, E, V> ServicioConsultasPedidos<P, E, V>
 where
     P: LeerPedidos,
     E: EstadoDeEmpresa,
+    V: LeerMarcasVisibles,
 {
-    /// Arma las consultas con la lectura de pedidos y el estado de la empresa.
-    pub fn nuevo(pedidos: P, empresas: E) -> Self {
-        Self { pedidos, empresas }
+    /// Arma las consultas con la lectura de pedidos, el estado de la empresa y las marcas que ve cada persona.
+    pub fn nuevo(pedidos: P, empresas: E, visibles: V) -> Self {
+        Self {
+            pedidos,
+            empresas,
+            visibles,
+        }
     }
 }
 
-impl<P, E> ConsultasPedidos for ServicioConsultasPedidos<P, E>
+impl<P, E, V> ConsultasPedidos for ServicioConsultasPedidos<P, E, V>
 where
     P: LeerPedidos,
     E: EstadoDeEmpresa,
+    V: LeerMarcasVisibles,
 {
     /// El pedido con [`LeerPedidos::pedido`], si el actor puede ver publicaciones; el que no existe en la empresa (o es de
-    /// otra) es `PedidoNoExiste`.
+    /// otra) es `PedidoNoExiste`, y también el de una marca que el actor no ve ([`marcas_del_actor`], spec 019): igual que `ver`.
     async fn ver_pedido(
         &self,
         actor: &Actor,
@@ -154,9 +161,16 @@ where
         trabajo: Uuid,
     ) -> Result<PedidoVista, ErrorConsultas> {
         para_leer(&self.empresas, actor, empresa).await?;
-        self.pedidos
+        let pedido = self
+            .pedidos
             .pedido(empresa, trabajo)
             .await?
-            .ok_or(ErrorConsultas::PedidoNoExiste)
+            .ok_or(ErrorConsultas::PedidoNoExiste)?;
+        let marcas = marcas_del_actor(&self.visibles, actor, empresa).await?;
+        if marcas.permite(pedido.marca) {
+            Ok(pedido)
+        } else {
+            Err(ErrorConsultas::PedidoNoExiste)
+        }
     }
 }
