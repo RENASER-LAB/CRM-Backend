@@ -42,7 +42,7 @@
     },
     {
       "name": "Chats",
-      "description": "Las conversaciones de WhatsApp de una empresa, sus números, plantillas y respuestas rápidas. Verlos pide `chats:ver`; tomar, responder, pasar, devolver al bot, resolver, anotar y marcar leído, `chats:atender`; dar de alta y editar números, plantillas y respuestas rápidas, `chats:administrar`. Solo quien tiene el chat (`equipo` y su asesor) responde, lo pasa, lo devuelve o lo resuelve."
+      "description": "Las conversaciones de WhatsApp de una empresa, sus números, plantillas y respuestas rápidas. Verlos pide `chats:ver`; tomar, responder, pasar, devolver al bot, resolver, anotar y marcar leído, `chats:atender`; dar de alta y editar números, canales de redes (Facebook, Instagram y TikTok), plantillas y respuestas rápidas, y ver los canales, `chats:administrar`. Solo quien tiene el chat (`equipo` y su asesor) responde, lo pasa, lo devuelve o lo resuelve."
     },
     {
       "name": "Bot externo",
@@ -2104,6 +2104,198 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LineaWhatsapp"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/canales": {
+      "get": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "listarCanales",
+        "summary": "Lista los canales de la empresa (redes y WhatsApp)",
+        "description": "Pide `chats:administrar`. Hasta 200, por plataforma y nombre; filtra por `plataforma` y por `marca_id`. Un canal de WhatsApp aparece aquí pero se edita por su línea.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PlataformaFiltro"
+          },
+          {
+            "$ref": "#/components/parameters/MarcaFiltro"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Los canales.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Canal"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "crearCanal",
+        "summary": "Da de alta un canal de Facebook, Instagram o TikTok",
+        "description": "Pide `chats:administrar` y la empresa activa (suspendida: 409 `empresa_suspendida`). Cada cambio deja su fila de auditoría. WhatsApp se da de alta por `…/lineas` (422 con campo `plataforma`). La plataforma y el `id_externo` son únicos (409 `ya_existe`); la marca tiene que ser de la empresa (422 con campo `marca_id`). Nace `conectado`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrearCanal"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Canal creado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Canal"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/canales/{canal_id}": {
+      "patch": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "editarCanal",
+        "summary": "Edita un canal de una red social",
+        "description": "Pide `chats:administrar` y la empresa activa (suspendida: 409 `empresa_suspendida`). Cada cambio deja su fila de auditoría. Exige la `version` leída (409 `conflicto_version`). Un canal de WhatsApp se edita por su línea (422 con campo `canal`). Sin nada que cambiar, 422.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CanalId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditarCanal"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El canal, con su versión nueva.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Canal"
                 }
               }
             }
@@ -4681,6 +4873,32 @@
         "schema": {
           "type": "boolean",
           "default": false
+        }
+      },
+      "CanalId": {
+        "name": "canal_id",
+        "in": "path",
+        "required": true,
+        "description": "Id del canal.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "5d6e7f80-9a0b-4c1d-8e2f-3a4b5c6d7e8f"
+      },
+      "PlataformaFiltro": {
+        "name": "plataforma",
+        "in": "query",
+        "required": false,
+        "description": "Solo los de esta plataforma.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "facebook",
+            "instagram",
+            "tiktok",
+            "whatsapp"
+          ]
         }
       }
     },
@@ -8450,6 +8668,154 @@
           },
           "texto": {
             "type": "string"
+          }
+        }
+      },
+      "Canal": {
+        "type": "object",
+        "required": [
+          "id",
+          "marca_id",
+          "plataforma",
+          "nombre",
+          "id_externo",
+          "estado",
+          "requiere_autorizacion",
+          "integracion_id",
+          "cuenta_anuncios_id",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marca_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "plataforma": {
+            "type": "string",
+            "enum": [
+              "facebook",
+              "instagram",
+              "tiktok",
+              "whatsapp"
+            ]
+          },
+          "nombre": {
+            "type": "string",
+            "example": "Escuela Renaser"
+          },
+          "id_externo": {
+            "type": "string",
+            "description": "El id de la cuenta en Meta o TikTok (el teléfono, en WhatsApp).",
+            "example": "104567890123456"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "conectado",
+              "desconectado"
+            ]
+          },
+          "requiere_autorizacion": {
+            "type": "boolean",
+            "description": "Lo que sale por este canal lo aprueba Coordinación."
+          },
+          "integracion_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Con qué autorización de Meta o TikTok se publica; la enlaza la pieza de Meta, no estas rutas."
+          },
+          "cuenta_anuncios_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "La cuenta de anuncios que lo paga; la enlaza la pieza de Meta."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CrearCanal": {
+        "type": "object",
+        "required": [
+          "plataforma",
+          "nombre",
+          "id_externo"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "plataforma": {
+            "type": "string",
+            "enum": [
+              "facebook",
+              "instagram",
+              "tiktok"
+            ]
+          },
+          "nombre": {
+            "type": "string",
+            "description": "De 1 a 120 caracteres."
+          },
+          "id_externo": {
+            "type": "string",
+            "description": "De 1 a 200 caracteres visibles, sin espacios; único por plataforma.",
+            "example": "104567890123456"
+          },
+          "marca_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Una marca de la empresa."
+          },
+          "requiere_autorizacion": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "EditarCanal": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "additionalProperties": false,
+        "description": "Cambia solo lo que mandas; `null` en `marca_id` la quita.",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "marca_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "conectado",
+              "desconectado"
+            ]
+          },
+          "requiere_autorizacion": {
+            "type": "boolean"
           }
         }
       }

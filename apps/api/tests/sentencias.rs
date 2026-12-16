@@ -82,7 +82,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// la membresía activa; registrar una interacción (9) suma el `INSERT` de `atender`, porque la primera marca la atención; crear
 /// (15) incluye buscar o crear el contacto por `contactos_api` (su propia transacción y su auditoría). Con los dos, la auditoría de la
 /// empresa suma el quinto módulo: 19 → 23.
-const TOPES: [(&str, usize); 77] = [
+const TOPES: [(&str, usize); 80] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -141,6 +141,10 @@ const TOPES: [(&str, usize); 77] = [
     // Chats: administración (`chats:administrar`).
     ("POST /v1/empresas/{id}/lineas", 10),
     ("PATCH /v1/empresas/{id}/lineas/{linea}", 12),
+    // Canales de redes (spec 026): una lectura del Administrador (7) y una transacción con su auditoría cada escritura.
+    ("GET /v1/empresas/{id}/canales", 7),
+    ("POST /v1/empresas/{id}/canales", 8),
+    ("PATCH /v1/empresas/{id}/canales/{canal}", 8),
     ("POST /v1/empresas/{id}/plantillas", 8),
     ("PATCH /v1/empresas/{id}/plantillas/{plantilla}", 8),
     ("POST /v1/empresas/{id}/respuestas-rapidas", 8),
@@ -740,6 +744,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     let equipo = |resto: &str| format!("{empresa}/{resto}");
     for (nombre, ruta) in [
         ("GET /v1/empresas/{id}/lineas", "lineas"),
+        ("GET /v1/empresas/{id}/canales", "canales"),
         ("GET /v1/empresas/{id}/conversaciones", "conversaciones?limite=5"),
         ("GET /v1/empresas/{id}/respuestas-rapidas", "respuestas-rapidas"),
         ("GET /v1/empresas/{id}/plantillas", "plantillas"),
@@ -888,6 +893,28 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         Method::PATCH,
         &equipo(&format!("lineas/{linea}")),
         Some(json!({"version": 1, "nombre": "Escuela 2", "usos": ["soporte"]})),
+    )
+    .await;
+    let canal = m
+        .medir(
+            "POST /v1/empresas/{id}/canales",
+            creado,
+            &t,
+            Method::POST,
+            &equipo("canales"),
+            Some(
+                json!({"plataforma": "facebook", "nombre": "Escuela", "id_externo": comun::chats::externo()}),
+            ),
+        )
+        .await;
+    let canal = canal["id"].as_str().unwrap().to_owned();
+    m.medir(
+        "PATCH /v1/empresas/{id}/canales/{canal}",
+        ok,
+        &t,
+        Method::PATCH,
+        &equipo(&format!("canales/{canal}")),
+        Some(json!({"version": 1, "nombre": "Escuela 2", "requiere_autorizacion": true})),
     )
     .await;
     let plantilla = m
@@ -1257,4 +1284,84 @@ async fn los_resumenes_por_lotes_son_una_sola_sentencia() {
     registro.tomar();
     assert!(consultas.resumenes(empresa, &[]).await.unwrap().is_empty());
     assert!(registro.tomar().is_empty(), "una lista vacía no toca la base");
+}
+
+/// La consulta pública de canales (`conversaciones-api`) es UNA sentencia de lectura por llamada: una transacción de la empresa
+/// (`BEGIN`, `set_config` y `COMMIT`) y un solo `SELECT`, y `de_marca` trae a lo más 200 aunque la marca tenga más (026-A14).
+#[tokio::test(flavor = "current_thread")]
+async fn la_consulta_publica_de_canales_es_una_sola_sentencia_y_tiene_tope() {
+    // Aceptación: 026-A14
+    use conversaciones_api::{ConsultaCanales, TOPE_DE_CANALES};
+    use kernel::CanalId;
+    let Some((app, pool)) = app_con(comun::keycloak().await).await else {
+        return;
+    };
+    let Some(url) = std::env::var("TEST_DATABASE_URL_MIGRACIONES").ok() else {
+        return;
+    };
+    let registro = Registro::default();
+    let _guardia = tracing::subscriber::set_default(tracing_subscriber::registry().with(registro.clone()));
+    tracing::callsite::rebuild_interest_cache();
+    let empresa = comun::crear_empresa(&app).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (s, marca, _) = pedir_como(
+        &app,
+        Some(comun::ADMIN),
+        Method::POST,
+        &format!("/v1/empresas/{empresa}/marcas"),
+        Some(json!({"nombre": "Escuela", "nombre_corto": "ER", "color": "#c8102e"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{marca}");
+    let marca = marca["id"].as_str().unwrap().to_owned();
+    // 250 canales de la marca, cargados como dueño de las tablas en una sola sentencia.
+    let dueno = plataforma::bd::conectar(&url, 2).await.unwrap();
+    let mut tx = plataforma::bd::transaccion_de(&dueno, EmpresaId::desde(empresa.parse().unwrap()))
+        .await
+        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO conversaciones.canales (empresa_id, plataforma, nombre, id_externo, marca_id)
+         SELECT '{empresa}', 'facebook', 'Canal ' || n, 'masa-{empresa}-' || n, '{marca}' FROM generate_series(1, 250) n"
+    )))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let consulta = crm_api::consulta_de_canales(&pool);
+    let (e, m) = (
+        EmpresaId::desde(empresa.parse().unwrap()),
+        MarcaId::desde(marca.parse().unwrap()),
+    );
+    registro.tomar();
+    let r = consulta.de_marca(e, m).await.unwrap();
+    let sentencias = registro.tomar();
+    assert_eq!(r.len(), TOPE_DE_CANALES);
+    let lecturas = sentencias
+        .iter()
+        .filter(|s| s.to_uppercase().starts_with("SELECT ID"))
+        .count();
+    assert_eq!(lecturas, 1, "una sola lectura:\n{}", sentencias.join("\n"));
+    assert!(
+        viajes(&sentencias) <= 4,
+        "{} viajes:\n{}",
+        viajes(&sentencias),
+        sentencias.join("\n")
+    );
+    let id = CanalId::desde(r[0].id.valor());
+    registro.tomar();
+    assert!(consulta.canal(e, id).await.unwrap().is_some());
+    let sentencias = registro.tomar();
+    let lecturas = sentencias
+        .iter()
+        .filter(|s| s.to_uppercase().starts_with("SELECT ID"))
+        .count();
+    assert_eq!(lecturas, 1, "una sola lectura:\n{}", sentencias.join("\n"));
+    assert!(
+        viajes(&sentencias) <= 4,
+        "{} viajes:\n{}",
+        viajes(&sentencias),
+        sentencias.join("\n")
+    );
 }

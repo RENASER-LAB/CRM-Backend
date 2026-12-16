@@ -4,25 +4,31 @@
 //! (quién y qué) en la misma lista. Solo para pruebas.
 #![allow(clippy::unwrap_used, dead_code)]
 
-use conversaciones_api::{ARRIENDOS_MAXIMOS, ConfirmacionDeEntrega, Entrega, MensajeParaEnviar};
+use conversaciones_api::{
+    ARRIENDOS_MAXIMOS, ConfirmacionDeEntrega, Entrega, EstadoCanal, MensajeParaEnviar, Plataforma,
+};
 use conversaciones_application::ports::outbound::{
     CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ColaDeSalida, ConsultaAsesores, ConsultaEmpresa,
     ContactoDelChat, ContactosDelChat, CuentasDelBot, EntranteAGuardar, ErrorContacto, ErrorGuardar,
-    EstadoEmpresa, FiltroLectura, GuardarCalificacion, GuardarCambio, GuardarEntrante, GuardarLectura,
-    GuardarMensajeDelBot, GuardarNota, GuardarReenvio, GuardarRespuesta, LeerBandeja, LeerChat, LeerLineas,
+    EstadoEmpresa, FiltroCanales, FiltroLectura, GuardarCalificacion, GuardarCambio, GuardarCanal,
+    GuardarEntrante, GuardarLectura, GuardarLinea, GuardarMensajeDelBot, GuardarNota, GuardarPlantilla,
+    GuardarReenvio, GuardarRespuesta, GuardarRespuestaRapida, LeerBandeja, LeerCanales, LeerChat, LeerLineas,
     LeerPlantillas, LeerRespuestasRapidas, LineaDelBot, MensajeCargado, MensajeGuardado, NotaGuardada,
     ReconocerEntrante, Reloj,
 };
 use conversaciones_application::{
-    ChatDetalleVista, ChatResumenVista, EntranteRegistrado, LineaVista, PlantillaVista, RespuestaRapidaVista,
+    CanalVista, ChatDetalleVista, ChatResumenVista, EntranteRegistrado, LineaVista, PlantillaVista,
+    RespuestaRapidaVista,
 };
 use conversaciones_domain::{
-    AutorMensaje, Cambio, Conversacion, CursorMensajes, DatosConversacion, EstadoConversacion, EstadoEntrega,
-    IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, Plantilla, Tema, TipoMensaje,
+    AutorMensaje, Cambio, CambiosCanal, CambiosLinea, CambiosPlantilla, CambiosRespuesta, Conversacion,
+    CursorMensajes, DatosConversacion, EstadoConversacion, EstadoDeCanal, EstadoEntrega, IdExterno,
+    MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, NuevaLinea, NuevaPlantilla, NuevaRespuesta,
+    NuevoCanal, Plantilla, Tema, TipoMensaje,
 };
 use kernel::{
-    Actor, Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, Limite, Membresia, MensajeId,
-    Permiso, PlantillaId, UsuarioId, Version,
+    Actor, Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia,
+    MensajeId, Permiso, PlantillaId, UsuarioId, Version,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -101,6 +107,9 @@ pub struct Datos {
     pub cae: bool,
     pub filtro_pedido: Option<FiltroLectura>,
     pub siguiente: u128,
+    /// Los canales de redes de cada empresa y las marcas que existen (la clave foránea de PostgreSQL).
+    pub canales: Vec<(EmpresaId, CanalVista)>,
+    pub marcas: Vec<(EmpresaId, MarcaId)>,
 }
 
 /// El mundo en memoria: el almacén, las empresas, los asesores, los contactos y el reloj. Se clona para que la prueba mire lo
@@ -880,5 +889,168 @@ impl GuardarLectura for Mundo {
             d.auditoria.push((tipo_de(autor), "marcar_leido"));
             Ok(())
         })
+    }
+}
+
+// Canales (spec 026): las mismas reglas que PostgreSQL: la cuenta (plataforma e `id_externo`) es única, la marca es de la empresa, la
+// versión manda y uno de WhatsApp no se edita aquí. Cada cambio anota su fila de auditoría.
+impl GuardarCanal for Mundo {
+    async fn crear_canal(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        n: &NuevoCanal,
+    ) -> Result<CanalVista, ErrorGuardar> {
+        self.con(|d| {
+            if n.marca.is_some_and(|m| !d.marcas.contains(&(empresa, m))) {
+                return Err(ErrorGuardar::MarcaNoExiste);
+            }
+            let plataforma = Plataforma::desde_codigo(n.red.codigo()).unwrap();
+            if d.canales
+                .iter()
+                .any(|(_, c)| c.plataforma == plataforma && c.id_externo == n.id_externo.como_texto())
+            {
+                return Err(ErrorGuardar::YaExiste("id_externo"));
+            }
+            d.siguiente += 1;
+            let vista = CanalVista {
+                id: CanalId::desde(Uuid::from_u128(d.siguiente)),
+                marca_id: n.marca,
+                plataforma,
+                nombre: n.nombre.como_texto().to_owned(),
+                id_externo: n.id_externo.como_texto().to_owned(),
+                estado: EstadoCanal::Conectado,
+                requiere_autorizacion: n.requiere_autorizacion,
+                integracion_id: None,
+                cuenta_anuncios_id: None,
+                version: Version(1),
+            };
+            d.canales.push((empresa, vista.clone()));
+            d.auditoria.push((tipo_de(autor), "crear"));
+            Ok(vista)
+        })
+    }
+
+    async fn editar_canal(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        canal: CanalId,
+        version: Version,
+        c: &CambiosCanal,
+    ) -> Result<CanalVista, ErrorGuardar> {
+        self.con(|d| {
+            if c.marca
+                .flatten()
+                .is_some_and(|m| !d.marcas.contains(&(empresa, m)))
+            {
+                return Err(ErrorGuardar::MarcaNoExiste);
+            }
+            let (_, v) = d
+                .canales
+                .iter_mut()
+                .find(|(e, v)| *e == empresa && v.id == canal)
+                .ok_or(ErrorGuardar::NoExiste)?;
+            if v.plataforma == Plataforma::Whatsapp {
+                return Err(ErrorGuardar::CanalDeWhatsapp);
+            }
+            if v.version != version {
+                return Err(ErrorGuardar::ConflictoVersion);
+            }
+            if let Some(n) = &c.nombre {
+                v.nombre = n.como_texto().to_owned();
+            }
+            if let Some(m) = c.marca {
+                v.marca_id = m;
+            }
+            if let Some(e) = c.estado {
+                v.estado = match e {
+                    EstadoDeCanal::Conectado => EstadoCanal::Conectado,
+                    EstadoDeCanal::Desconectado => EstadoCanal::Desconectado,
+                };
+            }
+            if let Some(r) = c.requiere_autorizacion {
+                v.requiere_autorizacion = r;
+            }
+            v.version = Version(v.version.0 + 1);
+            let vista = v.clone();
+            d.auditoria.push((tipo_de(autor), "editar"));
+            Ok(vista)
+        })
+    }
+}
+
+impl LeerCanales for Mundo {
+    async fn canales(&self, empresa: EmpresaId, f: FiltroCanales) -> Result<Vec<CanalVista>, ErrorAlmacen> {
+        Ok(self.con(|d| {
+            d.canales
+                .iter()
+                .filter(|(e, c)| {
+                    *e == empresa
+                        && f.plataforma.is_none_or(|p| p == c.plataforma)
+                        && f.marca.is_none_or(|m| c.marca_id == Some(m))
+                })
+                .map(|(_, c)| c.clone())
+                .collect()
+        }))
+    }
+}
+
+// Lo demás de la administración no se prueba con estos dobles (lo cubren las pruebas de PostgreSQL): solo existe para armar el servicio.
+impl GuardarLinea for Mundo {
+    async fn crear_linea(&self, _: &Autor, _: EmpresaId, _: &NuevaLinea) -> Result<LineaVista, ErrorGuardar> {
+        Err(ErrorGuardar::NoExiste)
+    }
+    async fn editar_linea(
+        &self,
+        _: &Autor,
+        _: EmpresaId,
+        _: CanalId,
+        _: Version,
+        _: &CambiosLinea,
+    ) -> Result<LineaVista, ErrorGuardar> {
+        Err(ErrorGuardar::NoExiste)
+    }
+}
+
+impl GuardarPlantilla for Mundo {
+    async fn crear_plantilla(
+        &self,
+        _: &Autor,
+        _: EmpresaId,
+        _: &NuevaPlantilla,
+    ) -> Result<PlantillaVista, ErrorGuardar> {
+        Err(ErrorGuardar::NoExiste)
+    }
+    async fn editar_plantilla(
+        &self,
+        _: &Autor,
+        _: EmpresaId,
+        _: PlantillaId,
+        _: Version,
+        _: &CambiosPlantilla,
+    ) -> Result<PlantillaVista, ErrorGuardar> {
+        Err(ErrorGuardar::NoExiste)
+    }
+}
+
+impl GuardarRespuestaRapida for Mundo {
+    async fn crear_respuesta_rapida(
+        &self,
+        _: &Autor,
+        _: EmpresaId,
+        _: &NuevaRespuesta,
+    ) -> Result<RespuestaRapidaVista, ErrorGuardar> {
+        Err(ErrorGuardar::NoExiste)
+    }
+    async fn editar_respuesta_rapida(
+        &self,
+        _: &Autor,
+        _: EmpresaId,
+        _: Uuid,
+        _: Version,
+        _: &CambiosRespuesta,
+    ) -> Result<RespuestaRapidaVista, ErrorGuardar> {
+        Err(ErrorGuardar::NoExiste)
     }
 }

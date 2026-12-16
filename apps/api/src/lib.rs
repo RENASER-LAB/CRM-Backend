@@ -211,6 +211,15 @@ type ServiciosDeChats = (
     Arc<AdministracionDeChats>,
 );
 
+/// La consulta pública de canales (`conversaciones_api::ConsultaCanales`): la misma lectura de PostgreSQL de chats, que cada
+/// pedido fija a la empresa. La usan los otros módulos (publicaciones) sin pasar por HTTP.
+pub type ConsultaDeCanales = LecturaChatsPg;
+
+/// Arma [`ConsultaDeCanales`] sobre el pool.
+pub fn consulta_de_canales(pool: &PgPool) -> ConsultaDeCanales {
+    LecturaChatsPg::nuevo(pool.clone())
+}
+
 /// Arma los cuatro servicios de chats sobre el pool y las API de los otros módulos: los comandos y las consultas del equipo (lo
 /// que [`aplicacion`] monta en `/v1/empresas/{e}/…`) y el del bot externo (`/v1/bot/…`), que también es la cola de salida
 /// pública (`conversaciones_api::SalidaDeMensajes`) que usará Meta, y el de administración (números, plantillas y respuestas

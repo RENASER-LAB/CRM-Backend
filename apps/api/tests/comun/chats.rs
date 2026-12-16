@@ -215,6 +215,19 @@ impl Mundo {
         (s, v)
     }
 
+    /// Un pedido de una persona de esta empresa a las rutas de OTRA empresa (`otra`): debe ser 404.
+    pub async fn como_en(
+        &self,
+        otra: &Mundo,
+        token: &str,
+        metodo: Method,
+        resto: &str,
+        cuerpo: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let (s, v, _) = pedir_como(&self.app, Some(token), metodo, &otra.ruta(resto), cuerpo).await;
+        (s, v)
+    }
+
     /// Un pedido de la cuenta de servicio de otro número (o de cualquier token).
     pub async fn del_bot_con(
         &self,
