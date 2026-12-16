@@ -475,12 +475,21 @@ async fn consulta_personas_da_las_personas_activas_de_la_empresa_con_un_permiso(
         ("juan@renaser.pe", "Gerencia"),
         ("eva@renaser.pe", "Atención al cliente"),
     ] {
-        let m = s.c.agregar(&admin(), A, persona(correo, rol(&s, A, rol_).await)).await.unwrap();
+        let m =
+            s.c.agregar(&admin(), A, persona(correo, rol(&s, A, rol_).await))
+                .await
+                .unwrap();
         ids.push(m.usuario_id);
     }
     // Eva está suspendida; Rosa, de otra empresa, también atiende pero no cuenta aquí.
     s.c.suspender(&admin(), A, ids[3]).await.unwrap();
-    s.c.agregar(&admin(), B, persona("rosa@renaser.pe", rol(&s, B, "Atención al cliente").await)).await.unwrap();
+    s.c.agregar(
+        &admin(),
+        B,
+        persona("rosa@renaser.pe", rol(&s, B, "Atención al cliente").await),
+    )
+    .await
+    .unwrap();
     let con = s.q.con_permiso(A, Permiso::ChatsAtender).await.unwrap();
     let mut esperadas = vec![ids[0], ids[1]];
     esperadas.sort();
@@ -488,7 +497,12 @@ async fn consulta_personas_da_las_personas_activas_de_la_empresa_con_un_permiso(
     vistas.sort();
     assert_eq!(vistas, esperadas, "solo quien atiende, activo y de esta empresa");
     assert!(con.iter().all(|p| p.nombre == "Rosa Quispe"));
-    assert!(s.q.con_permiso(NUEVA, Permiso::ChatsAtender).await.unwrap().is_empty());
+    assert!(
+        s.q.con_permiso(NUEVA, Permiso::ChatsAtender)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 /// Un Administrador de la empresa que además es una persona del CRM, para ver quién queda como autor de lo anotado.
