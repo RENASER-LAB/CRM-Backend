@@ -425,6 +425,15 @@ impl GuardarConsentimiento for EscrituraContactosPg {
     }
 }
 
+/// El último consentimiento de un par (finalidad, canal) con su prueba, como lo lee la aceptación de una landing.
+#[derive(sqlx::FromRow)]
+struct UltimoConsentimiento {
+    otorgado: bool,
+    version_texto: Option<String>,
+    texto: Option<String>,
+    ip: Option<String>,
+}
+
 impl GuardarAceptacionDeLanding for EscrituraContactosPg {
     /// En una transacción fijada a la empresa: bloquea la fila del contacto (así una baja y una aceptación a la vez se ordenan), lee
     /// el último consentimiento de `promociones` por `whatsapp` (una baja es [`ErrorAceptar::Retirado`] y no queda nada), agrega la
@@ -451,8 +460,8 @@ impl GuardarAceptacionDeLanding for EscrituraContactosPg {
         };
         // El último consentimiento de ese par, con su prueba: una baja corta el paso; el mismo texto, versión e IP ya registrados
         // no se vuelven a guardar (un reintento o dos pedidos a la vez no llenan el historial de filas iguales).
-        let ultimo: Option<(bool, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
-            "SELECT otorgado, version_texto, texto, host(ip) FROM contactos.consentimientos
+        let ultimo: Option<UltimoConsentimiento> = sqlx::query_as(
+            "SELECT otorgado, version_texto, texto, host(ip) AS ip FROM contactos.consentimientos
              WHERE empresa_id = $1 AND contacto_id = $2 AND finalidad = $3 AND canal = $4
              ORDER BY registrado_en DESC, id DESC LIMIT 1",
         )
@@ -463,13 +472,14 @@ impl GuardarAceptacionDeLanding for EscrituraContactosPg {
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_almacen)?;
-        if matches!(ultimo, Some((false, ..))) {
+        if ultimo.as_ref().is_some_and(|u| !u.otorgado) {
             return Err(ErrorAceptar::Retirado);
         }
         let ip = a.ip.map(|ip| ip.to_string());
         let ya_registrado = matches!(
             &ultimo,
-            Some((true, Some(v), Some(t), i)) if *v == a.version && *t == a.texto && *i == ip
+            Some(UltimoConsentimiento { otorgado: true, version_texto: Some(v), texto: Some(t), ip: i })
+                if *v == a.version && *t == a.texto && *i == ip
         );
         if !ya_registrado {
             sqlx::query(

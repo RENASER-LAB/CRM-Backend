@@ -15,10 +15,13 @@ use uuid::Uuid;
 const EMPRESA: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xa));
 const MARCA: MarcaId = MarcaId::desde(Uuid::from_u128(0x1));
 
+/// Un mensaje encolado: teléfono, plantilla y variables.
+type Mensaje = (String, String, Vec<String>);
+
 /// El doble del puerto: anota cada mensaje encolado y puede fallar a pedido.
 #[derive(Clone, Default)]
 struct Cola {
-    mensajes: Arc<Mutex<Vec<(String, String, Vec<String>)>>>,
+    mensajes: Arc<Mutex<Vec<Mensaje>>>,
     sin_numero: bool,
 }
 

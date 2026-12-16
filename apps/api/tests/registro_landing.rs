@@ -123,12 +123,31 @@ fn codigo<T>(r: Result<T, sqlx::Error>) -> Option<String> {
     }
 }
 
+/// Una fila de auditoría entera: acción, entidad, actor, persona y la fila como texto.
+type FilaAuditoria = (String, String, String, Option<Uuid>, String);
+/// Una fila del historial de consentimientos: finalidad, canal, otorgado, fuente, versión, texto e IP.
+type FilaConsentimiento = (
+    String,
+    String,
+    bool,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+/// Un lead: vía, clave externa, campaña, marca, calificado, puntaje y datos originales.
+type FilaLead = (
+    String,
+    String,
+    Option<Uuid>,
+    Option<Uuid>,
+    Option<bool>,
+    Option<i32>,
+    String,
+);
+
 /// Todas las filas de auditoría de la empresa en un módulo, como texto: cada fila entera, para buscar datos personales.
-async fn auditoria(
-    pool: &PgPool,
-    empresa: &str,
-    esquema: &'static str,
-) -> Vec<(String, String, String, Option<Uuid>, String)> {
+async fn auditoria(pool: &PgPool, empresa: &str, esquema: &'static str) -> Vec<FilaAuditoria> {
     let mut tx = transaccion_de(pool, empresa_de(empresa)).await.unwrap();
     let sql = match esquema {
         "seguimiento" => {
@@ -178,15 +197,7 @@ async fn un_registro_completo_deja_contacto_prueba_de_consentimiento_lead_y_opor
         ]
     );
     // La prueba del consentimiento: finalidad, canal, versión, texto e IP.
-    let k: (
-        String,
-        String,
-        bool,
-        String,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-    ) = sqlx::query_as(
+    let k: FilaConsentimiento = sqlx::query_as(
         "SELECT finalidad, canal, otorgado, fuente, version_texto, texto, host(ip)
          FROM contactos.consentimientos WHERE contacto_id = $1",
     )
@@ -207,15 +218,7 @@ async fn un_registro_completo_deja_contacto_prueba_de_consentimiento_lead_y_opor
         )
     );
     // El lead: vía, clave externa, campaña, marca, lo que calculó el servidor y de qué publicidad llegó (sin datos personales).
-    let l: (
-        String,
-        String,
-        Option<Uuid>,
-        Option<Uuid>,
-        Option<bool>,
-        Option<i32>,
-        String,
-    ) = sqlx::query_as(
+    let l: FilaLead = sqlx::query_as(
         "SELECT origen, id_externo, campana_id, marca_id, calificado, puntaje, datos_originales::text
          FROM seguimiento.leads WHERE id = $1",
     )

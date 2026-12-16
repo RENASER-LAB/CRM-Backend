@@ -133,10 +133,13 @@ impl AceptarEnContactos for Contactos {
     }
 }
 
+/// La clave de un lead guardado: empresa, origen e id externo.
+type ClaveLead = (EmpresaId, &'static str, String);
+
 #[derive(Default)]
 struct EstadoLeads {
     /// (empresa, origen, id_externo) → lo guardado.
-    leads: HashMap<(EmpresaId, &'static str, String), LeadGuardado>,
+    leads: HashMap<ClaveLead, LeadGuardado>,
     respuestas: Vec<(LeadId, PreguntaId, String)>,
     /// Oportunidades abiertas por (empresa, contacto, marca) con su número de tareas.
     abiertas: HashMap<(EmpresaId, ContactoId, MarcaId), (OportunidadId, usize)>,

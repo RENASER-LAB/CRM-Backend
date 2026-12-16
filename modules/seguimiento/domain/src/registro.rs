@@ -369,7 +369,7 @@ mod pruebas {
             }),
             "respuestas"
         );
-        let junto = vec!["y".repeat(1_500), "z".repeat(1_500)];
+        let junto = ["y".repeat(1_500), "z".repeat(1_500)];
         let refs: Vec<&str> = junto.iter().map(String::as_str).collect();
         assert_eq!(
             campo(DatosDeLead {

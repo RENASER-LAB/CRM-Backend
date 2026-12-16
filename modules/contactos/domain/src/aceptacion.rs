@@ -87,7 +87,7 @@ mod pruebas {
     #[test]
     fn cada_campo_malo_dice_cual_es() {
         let largo = "x".repeat(MAX_TEXTO + 1);
-        let casos: [(Option<&str>, Option<&str>, &str, &str, &str); 8] = [
+        let casos = [
             (Some("A"), None, "v1", "t", "nombre"),
             (None, Some("sin-arroba"), "v1", "t", "correo"),
             (None, None, "", "t", "version"),
