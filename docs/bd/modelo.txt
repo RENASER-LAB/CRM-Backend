@@ -50,8 +50,9 @@ linea_usos E|Para qué sirve cada número: eventos, cursos, contratación…
  p empresa_id,canal_id,uso
 @contactos|Contactos y seguimiento|La persona interesada y el camino hasta que compra
 contactos E|La persona, una sola vez por empresa.
- nombre:text?;tipo_documento:text?=dni,ce,pasaporte;numero_documento:text?;propietario_id:uuid?>membresias#Quién la atiende; se puede reasignar;creado_en:timestamptz
+ nombre:text?;tipo_documento:text?=dni,ce,ruc,pasaporte;numero_documento:text?#Por tipo: dni 8 dígitos, ce 9 a 12, ruc 11, pasaporte 6 a 12;version:integer#Para editar sin pisar a otro;creado_en:timestamptz;actualizado_en:timestamptz
  u empresa_id,tipo_documento,numero_documento
+ x No tiene propietario_id: el asesor vive en las oportunidades (seguimiento), que sí se reasignan.
 contacto_identidades E|Sus teléfonos, correos e id de WhatsApp. WhatsApp a veces no manda el número.
  contacto_id:uuid>contactos;tipo:text=telefono,whatsapp_id,email;valor:text;es_principal:boolean;creado_en:timestamptz
  u empresa_id,tipo,valor

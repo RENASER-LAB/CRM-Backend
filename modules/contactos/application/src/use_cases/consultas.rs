@@ -8,7 +8,7 @@ use crate::busqueda::BusquedaContactos;
 use crate::ports::inbound::{ConsultasContactos, FiltroContactos};
 use crate::ports::outbound::{ConsultaEmpresa, EstadoEmpresa, LeerContactos, LeerResumenContacto};
 use crate::vista::{ContactoItem, ContactoVista};
-use contactos_api::{ConsultaContactos, ContactoResumen};
+use contactos_api::{ConsultaContactos, ContactoResumen, ErrorResumenes, MAX_RESUMENES};
 use kernel::{Acceso, Actor, ContactoId, EmpresaId, ErrorAlmacen, Pagina, Permiso};
 
 /// Las consultas, genéricas sobre el almacén de lectura y la consulta a empresas (DIP).
@@ -91,5 +91,21 @@ where
         contacto: ContactoId,
     ) -> Result<Option<ContactoResumen>, ErrorAlmacen> {
         self.lectura.resumen(empresa, contacto).await
+    }
+
+    /// Los resúmenes por lotes con [`LeerResumenContacto::resumenes`]. Una lista vacía no toca la base y una de más de
+    /// [`MAX_RESUMENES`] se rechaza antes de leer. Sin actor: quien llama ya decidió el permiso.
+    async fn resumenes(
+        &self,
+        empresa: EmpresaId,
+        contactos: &[ContactoId],
+    ) -> Result<Vec<ContactoResumen>, ErrorResumenes> {
+        if contactos.len() > MAX_RESUMENES {
+            return Err(ErrorResumenes::Demasiados);
+        }
+        if contactos.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(self.lectura.resumenes(empresa, contactos).await?)
     }
 }

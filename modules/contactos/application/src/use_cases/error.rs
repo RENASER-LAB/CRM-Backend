@@ -20,6 +20,10 @@ pub enum ErrorContactos {
     DocumentoRepetido,
     #[error("el contacto cambió desde que se leyó")]
     ConflictoVersion,
+    #[error("esa identidad no es del contacto")]
+    IdentidadNoExiste,
+    #[error("un contacto necesita al menos una identidad")]
+    UltimaIdentidad,
     #[error("el actor no tiene permiso")]
     SinPermiso,
     #[error(transparent)]

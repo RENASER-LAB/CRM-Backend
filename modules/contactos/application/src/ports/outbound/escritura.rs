@@ -3,7 +3,8 @@
 //! falla no queda fila, y si la fila falla no se guarda el cambio (015-R12).
 
 use contactos_domain::{
-    CambiosContacto, Consentimiento, Contacto, NuevoConsentimiento, NuevoContacto, Telefono,
+    CambiosContacto, Consentimiento, Contacto, IdentidadId, NuevaIdentidad, NuevoConsentimiento,
+    NuevoContacto, Telefono,
 };
 use kernel::{Autor, ContactoId, EmpresaId, ErrorAlmacen, Version};
 use std::future::Future;
@@ -19,6 +20,10 @@ pub enum ErrorGuardar {
     NoExiste,
     #[error("el contacto cambió desde que se leyó")]
     ConflictoVersion,
+    #[error("esa identidad no es del contacto")]
+    IdentidadNoExiste,
+    #[error("un contacto necesita al menos una identidad")]
+    UltimaIdentidad,
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }
@@ -51,6 +56,34 @@ pub trait GuardarContacto: Send + Sync {
         empresa: EmpresaId,
         telefono: &Telefono,
     ) -> impl Future<Output = Result<(Contacto, bool), ErrorGuardar>> + Send;
+}
+
+/// Escribir las identidades de un contacto que ya existe. Las dos operaciones comparten la versión del contacto: la comprueban,
+/// la suben y anotan su auditoría en la MISMA transacción que el cambio.
+pub trait GuardarIdentidad: Send + Sync {
+    /// Suma la identidad solo si `version` coincide, y sube la versión del contacto. Es la principal de su tipo si el contacto
+    /// no tenía otra de ese tipo; si no, queda como secundaria. [`ErrorGuardar::IdentidadRepetida`] si el valor ya existe en
+    /// la empresa (de este o de otro contacto), [`ErrorGuardar::NoExiste`] si el contacto no es de la empresa y
+    /// [`ErrorGuardar::ConflictoVersion`] si cambió. Anota `agregar_identidad`.
+    fn agregar_identidad(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+        nueva: &NuevaIdentidad,
+        version: Version,
+    ) -> impl Future<Output = Result<Contacto, ErrorGuardar>> + Send;
+    /// Quita la identidad solo si `version` coincide, y sube la versión del contacto. Nunca deja al contacto sin identidades
+    /// ([`ErrorGuardar::UltimaIdentidad`], sin cambiar nada); si era la principal de su tipo, la más antigua de ese tipo pasa a
+    /// ser la principal. [`ErrorGuardar::IdentidadNoExiste`] si no es de ese contacto. Anota `quitar_identidad`.
+    fn quitar_identidad(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+        identidad: IdentidadId,
+        version: Version,
+    ) -> impl Future<Output = Result<Contacto, ErrorGuardar>> + Send;
 }
 
 /// Escribir consentimientos.

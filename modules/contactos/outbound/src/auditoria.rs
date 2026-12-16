@@ -4,8 +4,8 @@
 //! el id del contacto.
 
 use crate::filas::FilaContacto;
-use contactos_domain::{Consentimiento, Contacto};
-use kernel::{Autor, Cambios, EmpresaId, ErrorAlmacen, ErrorAuditoria, EventoAuditoria};
+use contactos_domain::{Consentimiento, Contacto, TipoIdentidad};
+use kernel::{Autor, Cambios, ContactoId, EmpresaId, ErrorAlmacen, ErrorAuditoria, EventoAuditoria};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 
@@ -124,6 +124,41 @@ pub(crate) fn al_registrar_consentimiento(
     Ok(
         EventoAuditoria::nuevo(empresa, autor.clone(), "registrar_consentimiento", ENTIDAD)
             .sobre(contacto)
+            .con_cambios(cambios),
+    )
+}
+
+/// Agregar una identidad: antes no había nada de esa fila; después, de qué tipo es y si quedó como principal de su tipo. Nunca
+/// el valor (un teléfono o un correo son datos personales).
+pub(crate) fn al_agregar_identidad(
+    autor: &Autor,
+    empresa: EmpresaId,
+    contacto: ContactoId,
+    tipo: TipoIdentidad,
+    es_principal: bool,
+) -> Result<EventoAuditoria, ErrorAlmacen> {
+    let despues = json!({"tipo": tipo.como_texto(), "es_principal": es_principal});
+    let cambios = Cambios::nuevo(Value::Null, despues).map_err(interno)?;
+    Ok(
+        EventoAuditoria::nuevo(empresa, autor.clone(), "agregar_identidad", ENTIDAD)
+            .sobre(contacto.valor())
+            .con_cambios(cambios),
+    )
+}
+
+/// Quitar una identidad: antes, de qué tipo era y si era la principal de su tipo; después, nada. Nunca el valor.
+pub(crate) fn al_quitar_identidad(
+    autor: &Autor,
+    empresa: EmpresaId,
+    contacto: ContactoId,
+    tipo: &str,
+    era_principal: bool,
+) -> Result<EventoAuditoria, ErrorAlmacen> {
+    let antes = json!({"tipo": tipo, "es_principal": era_principal});
+    let cambios = Cambios::nuevo(antes, Value::Null).map_err(interno)?;
+    Ok(
+        EventoAuditoria::nuevo(empresa, autor.clone(), "quitar_identidad", ENTIDAD)
+            .sobre(contacto.valor())
             .con_cambios(cambios),
     )
 }

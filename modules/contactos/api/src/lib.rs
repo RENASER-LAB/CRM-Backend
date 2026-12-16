@@ -26,6 +26,21 @@ pub struct ContactoBuscado {
     pub creado: bool,
 }
 
+/// Cuántos contactos se pueden pedir a la vez a [`ConsultaContactos::resumenes`]. Más que eso es un error: la bandeja y el
+/// kanban piden por páginas, y sin tope un pedido podría traer toda la empresa.
+pub const MAX_RESUMENES: usize = 200;
+
+/// Por qué no se pudieron leer los resúmenes por lotes.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ErrorResumenes {
+    /// Se pidieron más de [`MAX_RESUMENES`] contactos: quien llama debe partir el pedido.
+    #[error("se pidieron más de {MAX_RESUMENES} contactos a la vez")]
+    Demasiados,
+    /// La base no respondió: se puede reintentar.
+    #[error(transparent)]
+    Almacen(#[from] ErrorAlmacen),
+}
+
 /// Por qué no se pudo buscar o crear un contacto.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ErrorBuscarOCrear {
@@ -69,4 +84,14 @@ pub trait ConsultaContactos: Send + Sync {
         empresa: EmpresaId,
         contacto: ContactoId,
     ) -> impl Future<Output = Result<Option<ContactoResumen>, ErrorAlmacen>> + Send;
+
+    /// Los resúmenes de hasta [`MAX_RESUMENES`] contactos de la empresa, en UNA sentencia y ordenados por id. Los que no son de
+    /// esa empresa o no existen no salen (no es un error), y un id repetido sale una sola vez. Una lista vacía devuelve vacío sin
+    /// tocar la base; más de [`MAX_RESUMENES`] es [`ErrorResumenes::Demasiados`]. Es lo que necesitan la bandeja y el kanban de
+    /// seguimiento para mostrar muchos contactos sin pedirlos de a uno.
+    fn resumenes(
+        &self,
+        empresa: EmpresaId,
+        contactos: &[ContactoId],
+    ) -> impl Future<Output = Result<Vec<ContactoResumen>, ErrorResumenes>> + Send;
 }

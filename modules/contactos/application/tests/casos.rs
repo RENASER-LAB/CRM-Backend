@@ -6,11 +6,13 @@
 mod comun;
 
 use comun::{Almacen, Empresas};
-use contactos_api::{BuscarOCrearContacto, ConsultaContactos, ErrorBuscarOCrear};
+use contactos_api::{
+    BuscarOCrearContacto, ConsultaContactos, ErrorBuscarOCrear, ErrorResumenes, MAX_RESUMENES,
+};
 use contactos_application::ports::outbound::EstadoEmpresa;
 use contactos_application::{
-    ComandosContactos, ConsultasContactos, CrearContacto, EditarContacto, ErrorContactos, FiltroContactos,
-    RegistrarConsentimiento, ServicioComandosContactos, ServicioConsultasContactos,
+    AgregarIdentidad, ComandosContactos, ConsultasContactos, CrearContacto, EditarContacto, ErrorContactos,
+    FiltroContactos, RegistrarConsentimiento, ServicioComandosContactos, ServicioConsultasContactos,
 };
 use kernel::{Actor, ActorTipo, ContactoId, EmpresaId, Limite, Membresia, Permiso, UsuarioId, Version};
 use uuid::Uuid;
@@ -348,7 +350,7 @@ async fn editar_exige_la_version_y_distingue_quitar_de_no_mandar() {
             A,
             id,
             EditarContacto {
-                numero_documento: Some(Some("a1234567".into())),
+                numero_documento: Some(Some("a12345678".into())),
                 tipo_documento: Some(Some("ce".into())),
                 ..cambio(1)
             },
@@ -357,7 +359,7 @@ async fn editar_exige_la_version_y_distingue_quitar_de_no_mandar() {
         .unwrap();
     assert_eq!(
         (v.version, v.nombre.as_deref(), v.numero_documento.as_deref()),
-        (Version(2), Some("Rosa Quispe"), Some("A1234567"))
+        (Version(2), Some("Rosa Quispe"), Some("A12345678"))
     );
     // La misma versión otra vez: conflicto.
     let e =
@@ -725,5 +727,290 @@ async fn el_resumen_de_un_contacto_de_otra_empresa_no_existe() {
             .await
             .unwrap(),
         None
+    );
+}
+
+fn agregar(version: i32, tipo: &str, valor: &str) -> AgregarIdentidad {
+    AgregarIdentidad {
+        version: Version(version),
+        tipo: tipo.into(),
+        valor: valor.into(),
+    }
+}
+
+/// Los (tipo, valor, principal) de las identidades de un contacto, en el orden en que salen.
+fn identidades(v: &contactos_application::ContactoVista) -> Vec<(&'static str, String, bool)> {
+    v.identidades
+        .iter()
+        .map(|i| (i.tipo, i.valor.clone(), i.es_principal))
+        .collect()
+}
+
+#[tokio::test]
+async fn agregar_una_identidad_sube_la_version_y_solo_la_primera_de_su_tipo_es_principal() {
+    // Aceptación: 015-A22
+    let s = servicio();
+    let id = crear(&s, A, con_telefono("+51987654321")).await;
+    let v =
+        s.c.agregar_identidad(&maneja(A), A, id, agregar(1, "telefono", "+51 911 111 111"))
+            .await
+            .unwrap();
+    assert_eq!(v.version, Version(2));
+    assert_eq!(
+        identidades(&v),
+        vec![
+            ("telefono", "+51987654321".into(), true),
+            ("telefono", "+51911111111".into(), false)
+        ]
+    );
+    // Un correo que no tenía queda como su principal; el id de WhatsApp, igual.
+    s.c.agregar_identidad(&maneja(A), A, id, agregar(2, "email", "Rosa@Renaser.pe"))
+        .await
+        .unwrap();
+    let v =
+        s.c.agregar_identidad(&maneja(A), A, id, agregar(3, "whatsapp_id", "wa-1"))
+            .await
+            .unwrap();
+    assert_eq!(v.version, Version(4));
+    let principales: Vec<_> = v
+        .identidades
+        .iter()
+        .filter(|i| i.es_principal)
+        .map(|i| i.tipo)
+        .collect();
+    assert_eq!(principales, vec!["email", "telefono", "whatsapp_id"]);
+    assert!(identidades(&v).contains(&("email", "rosa@renaser.pe".into(), true)));
+}
+
+#[tokio::test]
+async fn un_valor_repetido_al_agregar_es_un_error_y_no_cambia_nada() {
+    // Aceptación: 015-A23
+    let s = servicio();
+    let a = crear(&s, A, con_telefono("+51987654321")).await;
+    let b = crear(&s, A, con_telefono("+51911111111")).await;
+    // El de otro contacto de la empresa y el del mismo contacto.
+    for (contacto, valor) in [(a, "+51911111111"), (a, "+51 987 654 321")] {
+        let e =
+            s.c.agregar_identidad(&maneja(A), A, contacto, agregar(1, "telefono", valor))
+                .await
+                .unwrap_err();
+        assert_eq!(e, ErrorContactos::IdentidadRepetida, "{valor}");
+    }
+    assert_eq!(s.q.ver(&solo_ve(A), A, a).await.unwrap().version, Version(1));
+    // En otra empresa, el mismo valor es otro contacto: se puede.
+    let en_b = crear(&s, B, con_telefono("+51955555555")).await;
+    assert!(
+        s.c.agregar_identidad(&maneja(B), B, en_b, agregar(1, "telefono", "+51911111111"))
+            .await
+            .is_ok()
+    );
+    let _ = b;
+}
+
+#[tokio::test]
+async fn agregar_identidad_dice_su_campo_si_el_dato_es_malo_y_exige_la_version() {
+    // Aceptación: 015-A22
+    let s = servicio();
+    let id = crear(&s, A, con_telefono("+51987654321")).await;
+    for (tipo, valor, campo) in [
+        ("telefono", "987654321", "valor"),
+        ("email", "sin-arroba", "valor"),
+        ("whatsapp_id", "con espacio", "valor"),
+        ("correo", "a@b.pe", "tipo"),
+    ] {
+        match s
+            .c
+            .agregar_identidad(&maneja(A), A, id, agregar(1, tipo, valor))
+            .await
+            .unwrap_err()
+        {
+            ErrorContactos::DatoInvalido(d) => assert_eq!(d.campo, campo, "{tipo} {valor}"),
+            otro => panic!("se esperaba un dato inválido, llegó {otro:?}"),
+        }
+    }
+    let e =
+        s.c.agregar_identidad(&maneja(A), A, id, agregar(7, "telefono", "+51911111111"))
+            .await
+            .unwrap_err();
+    assert_eq!(e, ErrorContactos::ConflictoVersion);
+    let e =
+        s.c.agregar_identidad(&maneja(B), B, id, agregar(1, "telefono", "+51911111111"))
+            .await
+            .unwrap_err();
+    assert_eq!(e, ErrorContactos::NoExiste);
+}
+
+#[tokio::test]
+async fn quitar_la_principal_promueve_la_mas_antigua_y_nunca_se_queda_sin_identidades() {
+    // Aceptación: 015-A24
+    let s = servicio();
+    let id = crear(&s, A, con_telefono("+51987654321")).await;
+    s.c.agregar_identidad(&maneja(A), A, id, agregar(1, "telefono", "+51911111111"))
+        .await
+        .unwrap();
+    s.c.agregar_identidad(&maneja(A), A, id, agregar(2, "telefono", "+51922222222"))
+        .await
+        .unwrap();
+    let v = s.q.ver(&solo_ve(A), A, id).await.unwrap();
+    let principal = v.identidades[0].id;
+    // Se quita la principal: pasa a serlo la más antigua de las otras (+51911111111).
+    let v =
+        s.c.quitar_identidad(&maneja(A), A, id, principal, Version(3))
+            .await
+            .unwrap();
+    assert_eq!(v.version, Version(4));
+    assert_eq!(
+        identidades(&v),
+        vec![
+            ("telefono", "+51911111111".into(), true),
+            ("telefono", "+51922222222".into(), false)
+        ]
+    );
+    // Una versión vieja es conflicto; un id ajeno, que no existe.
+    let (segunda, ultima) = (v.identidades[1].id, v.identidades[0].id);
+    assert_eq!(
+        s.c.quitar_identidad(&maneja(A), A, id, segunda, Version(3))
+            .await
+            .unwrap_err(),
+        ErrorContactos::ConflictoVersion
+    );
+    assert_eq!(
+        s.c.quitar_identidad(&maneja(A), A, id, principal, Version(4))
+            .await
+            .unwrap_err(),
+        ErrorContactos::IdentidadNoExiste
+    );
+    // Quitar la otra deja una sola, y esa última no se quita (y no sube la versión).
+    let v =
+        s.c.quitar_identidad(&maneja(A), A, id, segunda, Version(4))
+            .await
+            .unwrap();
+    assert_eq!((v.identidades.len(), v.version), (1, Version(5)));
+    assert_eq!(
+        s.c.quitar_identidad(&maneja(A), A, id, ultima, Version(5))
+            .await
+            .unwrap_err(),
+        ErrorContactos::UltimaIdentidad
+    );
+    assert_eq!(s.q.ver(&solo_ve(A), A, id).await.unwrap().version, Version(5));
+    // Quitar la principal de un tipo sin otras de ese tipo no promueve nada de otro tipo.
+    let v =
+        s.c.agregar_identidad(&maneja(A), A, id, agregar(5, "email", "a@renaser.pe"))
+            .await
+            .unwrap();
+    let telefono = v.identidades.iter().find(|i| i.tipo == "telefono").unwrap().id;
+    let v =
+        s.c.quitar_identidad(&maneja(A), A, id, telefono, Version(6))
+            .await
+            .unwrap();
+    assert_eq!(identidades(&v), vec![("email", "a@renaser.pe".into(), true)]);
+}
+
+#[tokio::test]
+async fn las_identidades_piden_contactos_manejar_y_cada_cambio_anota_quien_lo_hizo() {
+    // Aceptación: 015-A22 y 015-A20
+    let s = servicio();
+    let id = crear(&s, A, con_telefono("+51987654321")).await;
+    let v = s.q.ver(&solo_ve(A), A, id).await.unwrap();
+    let primera = v.identidades[0].id;
+    // Quien solo ve no puede, y a quien no ve la empresa se le oculta.
+    assert_eq!(
+        s.c.agregar_identidad(&solo_ve(A), A, id, agregar(1, "telefono", "+51911111111"))
+            .await
+            .unwrap_err(),
+        ErrorContactos::SinPermiso
+    );
+    assert_eq!(
+        s.c.quitar_identidad(&solo_ve(A), A, id, primera, Version(1))
+            .await
+            .unwrap_err(),
+        ErrorContactos::SinPermiso
+    );
+    assert_eq!(
+        s.c.agregar_identidad(&maneja(B), A, id, agregar(1, "telefono", "+51911111111"))
+            .await
+            .unwrap_err(),
+        ErrorContactos::EmpresaNoExiste
+    );
+    assert_eq!(
+        s.c.agregar_identidad(
+            &maneja(SUSPENDIDA),
+            SUSPENDIDA,
+            id,
+            agregar(1, "telefono", "+51911111111")
+        )
+        .await
+        .unwrap_err(),
+        ErrorContactos::EmpresaNoExiste
+    );
+    // Un cuerpo malo de quien no tiene permiso es 403, no 422.
+    assert_eq!(
+        s.c.agregar_identidad(&solo_ve(A), A, id, agregar(1, "telefono", "mal"))
+            .await
+            .unwrap_err(),
+        ErrorContactos::SinPermiso
+    );
+    assert_eq!(s.almacen.anotaciones().len(), 1);
+    s.c.agregar_identidad(&maneja(A), A, id, agregar(1, "telefono", "+51911111111"))
+        .await
+        .unwrap();
+    s.c.quitar_identidad(&maneja(A), A, id, primera, Version(2))
+        .await
+        .unwrap();
+    assert_eq!(
+        s.almacen.anotaciones(),
+        vec![
+            ("crear", ActorTipo::Equipo, Some(PERSONA)),
+            ("agregar_identidad", ActorTipo::Equipo, Some(PERSONA)),
+            ("quitar_identidad", ActorTipo::Equipo, Some(PERSONA)),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn los_resumenes_por_lotes_traen_solo_los_de_la_empresa_sin_repetir_y_con_tope() {
+    // Aceptación: 015-A27
+    let s = servicio();
+    let uno = crear(&s, A, con_telefono("+51911111111")).await;
+    let dos =
+        s.c.crear(
+            &maneja(A),
+            A,
+            CrearContacto {
+                nombre: Some("Rosa Quispe".into()),
+                correo: Some("rosa@renaser.pe".into()),
+                ..con_telefono("+51922222222")
+            },
+        )
+        .await
+        .unwrap()
+        .id;
+    let ajeno = crear(&s, B, con_telefono("+51933333333")).await;
+    let no_existe = ContactoId::desde(Uuid::from_u128(999));
+    let r =
+        s.q.resumenes(A, &[dos, ajeno, no_existe, uno, dos])
+            .await
+            .unwrap();
+    let ids: Vec<ContactoId> = r.iter().map(|x| x.id).collect();
+    assert_eq!(
+        ids,
+        vec![uno, dos],
+        "solo los de la empresa, por id y sin repetir"
+    );
+    assert_eq!(r[1].nombre.as_deref(), Some("Rosa Quispe"));
+    assert_eq!(r[1].telefono.as_deref(), Some("+51922222222"));
+    assert_eq!(r[1].correo.as_deref(), Some("rosa@renaser.pe"));
+    // Una lista vacía no es un error; más del tope sí, y justo el tope pasa.
+    assert_eq!(s.q.resumenes(A, &[]).await.unwrap(), vec![]);
+    let tope: Vec<ContactoId> = (0..MAX_RESUMENES as u128)
+        .map(|n| ContactoId::desde(Uuid::from_u128(n + 1000)))
+        .collect();
+    assert!(s.q.resumenes(A, &tope).await.is_ok());
+    let pasado: Vec<ContactoId> = (0..=MAX_RESUMENES as u128)
+        .map(|n| ContactoId::desde(Uuid::from_u128(n + 1000)))
+        .collect();
+    assert_eq!(
+        s.q.resumenes(A, &pasado).await.unwrap_err(),
+        ErrorResumenes::Demasiados
     );
 }

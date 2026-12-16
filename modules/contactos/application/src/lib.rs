@@ -7,8 +7,10 @@ pub mod use_cases;
 pub mod vista;
 
 pub use busqueda::BusquedaContactos;
+/// El id de una identidad: los adaptadores de entrada lo reciben de la ruta y lo pasan al caso de uso sin conocer el dominio.
+pub use contactos_domain::IdentidadId;
 pub use ports::inbound::{
-    ComandosContactos, ConsultasContactos, CrearContacto, EditarContacto, FiltroContactos,
+    AgregarIdentidad, ComandosContactos, ConsultasContactos, CrearContacto, EditarContacto, FiltroContactos,
     RegistrarConsentimiento,
 };
 pub use use_cases::{ErrorContactos, ServicioComandosContactos, ServicioConsultasContactos};

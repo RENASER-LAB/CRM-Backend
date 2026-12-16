@@ -4,17 +4,19 @@
 
 use super::acceso::estado_empresa;
 use super::error::ErrorContactos;
-use crate::ports::inbound::{ComandosContactos, CrearContacto, EditarContacto, RegistrarConsentimiento};
+use crate::ports::inbound::{
+    AgregarIdentidad, ComandosContactos, CrearContacto, EditarContacto, RegistrarConsentimiento,
+};
 use crate::ports::outbound::{
-    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarConsentimiento, GuardarContacto,
+    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarConsentimiento, GuardarContacto, GuardarIdentidad,
 };
 use crate::vista::{ConsentimientoVista, ContactoVista, IdentidadVista, resumen_de};
 use contactos_api::{BuscarOCrearContacto, ContactoBuscado, ErrorBuscarOCrear};
 use contactos_domain::{
-    CambiosContacto, Consentimiento, Contacto, DatosCambio, DatosContacto, NuevoConsentimiento,
-    NuevoContacto, Telefono,
+    CambiosContacto, Consentimiento, Contacto, DatosCambio, DatosContacto, IdentidadId, NuevaIdentidad,
+    NuevoConsentimiento, NuevoContacto, Telefono,
 };
-use kernel::{Acceso, Actor, Autor, ContactoId, EmpresaId, ErrorAlmacen, Permiso};
+use kernel::{Acceso, Actor, Autor, ContactoId, EmpresaId, ErrorAlmacen, Permiso, Version};
 
 impl From<ErrorGuardar> for ErrorContactos {
     /// Pasa el error del almacén a uno del caso de uso.
@@ -24,6 +26,8 @@ impl From<ErrorGuardar> for ErrorContactos {
             ErrorGuardar::DocumentoRepetido => Self::DocumentoRepetido,
             ErrorGuardar::NoExiste => Self::NoExiste,
             ErrorGuardar::ConflictoVersion => Self::ConflictoVersion,
+            ErrorGuardar::IdentidadNoExiste => Self::IdentidadNoExiste,
+            ErrorGuardar::UltimaIdentidad => Self::UltimaIdentidad,
             ErrorGuardar::Almacen(a) => Self::Almacen(a),
         }
     }
@@ -54,6 +58,7 @@ impl From<&Contacto> for ContactoVista {
                 .identidades
                 .iter()
                 .map(|i| IdentidadVista {
+                    id: i.id,
                     tipo: i.tipo.como_texto(),
                     valor: i.valor.clone(),
                     es_principal: i.es_principal,
@@ -106,7 +111,7 @@ where
 
 impl<A, E> ComandosContactos for ServicioComandosContactos<A, E>
 where
-    A: GuardarContacto + GuardarConsentimiento,
+    A: GuardarContacto + GuardarConsentimiento + GuardarIdentidad,
     E: ConsultaEmpresa,
 {
     /// Primero el permiso ([`Self::exigir`]), después los datos ([`NuevoContacto::validar`]) y al final
@@ -148,6 +153,42 @@ where
         let c = self
             .almacen
             .editar(&Autor::equipo(actor), empresa, contacto, &cambios, d.version)
+            .await?;
+        Ok(ContactoVista::from(&c))
+    }
+
+    /// Primero el permiso, después el tipo y el valor ([`NuevaIdentidad::validar`]) y al final
+    /// [`GuardarIdentidad::agregar_identidad`], que exige la versión del contacto y rechaza un valor repetido en la empresa.
+    async fn agregar_identidad(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+        d: AgregarIdentidad,
+    ) -> Result<ContactoVista, ErrorContactos> {
+        self.exigir(actor, empresa).await?;
+        let nueva = NuevaIdentidad::validar(&d.tipo, &d.valor)?;
+        let c = self
+            .almacen
+            .agregar_identidad(&Autor::equipo(actor), empresa, contacto, &nueva, d.version)
+            .await?;
+        Ok(ContactoVista::from(&c))
+    }
+
+    /// Primero el permiso y después [`GuardarIdentidad::quitar_identidad`], que exige la versión del contacto y no deja a
+    /// ninguno sin identidades.
+    async fn quitar_identidad(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+        identidad: IdentidadId,
+        version: Version,
+    ) -> Result<ContactoVista, ErrorContactos> {
+        self.exigir(actor, empresa).await?;
+        let c = self
+            .almacen
+            .quitar_identidad(&Autor::equipo(actor), empresa, contacto, identidad, version)
             .await?;
         Ok(ContactoVista::from(&c))
     }

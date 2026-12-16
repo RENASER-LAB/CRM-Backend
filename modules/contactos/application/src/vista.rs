@@ -2,13 +2,14 @@
 //! directo desde la base; los comandos, desde la entidad (los `From` viven en `use_cases/comandos.rs`).
 
 use contactos_api::ContactoResumen;
-use contactos_domain::{Contacto, TipoIdentidad};
+use contactos_domain::{Contacto, IdentidadId, TipoIdentidad};
 use kernel::{ContactoId, Version};
 use time::OffsetDateTime;
 
 /// Una forma de encontrar al contacto, lista para mostrar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdentidadVista {
+    pub id: IdentidadId,
     pub tipo: &'static str,
     pub valor: String,
     pub es_principal: bool,
