@@ -14,4 +14,4 @@ pub use escritura::{
 pub use lectura::{
     LeerMarcasDePersona, LeerMiembros, LeerPermisosRol, LeerRoles, PersonaConMarcas, PersonasGlobales,
 };
-pub use marcas::ConsultaMarcasDeEmpresa;
+pub use marcas::{ConsultaMarcasDeEmpresa, SinMarcasActivas};

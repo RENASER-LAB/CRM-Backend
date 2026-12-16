@@ -166,16 +166,33 @@ pub fn servicios_de_contactos(
     )
 }
 
-/// Las marcas que ve cada persona, para que publicaciones filtre (spec 019): el servicio de consultas de usuarios, por su
-/// API pública (`ConsultaPersonas::marcas_visibles`), sobre el mismo pool.
-fn marcas_visibles_de_usuarios(
+/// El servicio de consultas de usuarios con las marcas de la empresa (`marcas_visibles` ignora las archivadas, spec 019). Sin
+/// `con_marcas`, el servicio de usuarios no tiene marcas activas y quien tiene marcas asignadas no ve ninguna: los módulos que
+/// filtran por marca lo piden con [`marcas_visibles_de_usuarios`].
+pub type PersonasConMarcas = ServicioConsultasUsuarios<
+    LecturaUsuariosPg,
+    EmpresasPorApi<ConsultasDeEmpresas>,
+    MarcasPorApi<ServicioConsultasMarcas<LecturaMarcasPg, LecturaEmpresasPg>>,
+>;
+
+/// Las marcas que ve cada persona, para que publicaciones (y chats, seguimiento…) filtren (spec 019): el servicio de consultas de
+/// usuarios, por su API pública (`ConsultaPersonas::marcas_visibles`), sobre el mismo pool, con las marcas de la empresa por la
+/// API pública de empresas.
+pub fn marcas_visibles_de_usuarios(
     pool: &PgPool,
     empresas: &Arc<ConsultasDeEmpresas>,
-) -> MarcasVisiblesDeUsuarios<ConsultasDeUsuarios> {
-    MarcasVisiblesDeUsuarios(ServicioConsultasUsuarios::nuevo(
-        LecturaUsuariosPg::nuevo(pool.clone()),
-        EmpresasPorApi(Arc::clone(empresas)),
-    ))
+) -> MarcasVisiblesDeUsuarios<PersonasConMarcas> {
+    let marcas = Arc::new(ServicioConsultasMarcas::nuevo(
+        LecturaMarcasPg::nuevo(pool.clone()),
+        LecturaEmpresasPg::nuevo(pool.clone()),
+    ));
+    MarcasVisiblesDeUsuarios(
+        ServicioConsultasUsuarios::nuevo(
+            LecturaUsuariosPg::nuevo(pool.clone()),
+            EmpresasPorApi(Arc::clone(empresas)),
+        )
+        .con_marcas(MarcasPorApi(marcas)),
+    )
 }
 
 /// Arma los dos lados de seguimiento sobre el pool, la API de empresas y los servicios de contactos (por `contactos_api`):

@@ -587,3 +587,55 @@ async fn el_pedido_de_otra_marca_es_404_y_la_respuesta_no_trae_la_entrada() {
     asignar(&app, &q.e.admin, &q.e.empresa, &q.e.marketing_id, &[&q.marca2]).await;
     assert_eq!(estado_de(q.e.marketing.clone()).await.0, StatusCode::OK);
 }
+
+// Aceptación: 019-R2
+// Las marcas archivadas se ignoran: con una asignada archivada y otra activa solo cuenta la activa, y si todas están archivadas la
+// persona no ve ninguna publicación (no vuelve a ver todas) hasta que le asignen otra.
+#[tokio::test]
+async fn las_marcas_archivadas_se_ignoran_al_filtrar_las_publicaciones() {
+    let Some((app, pool)) = app().await else { return };
+    let q = equipo(&app).await;
+    let empresa = q.e.empresa_id();
+    let (m1, m2) = (q.e.marca_id(), MarcaId::desde(uuid(&q.marca2)));
+    por_aprobar(&pool, empresa, m1).await;
+    por_aprobar(&pool, empresa, m2).await;
+    let archivar = |marca: String| {
+        let (app, ruta, token) = (
+            app.clone(),
+            format!("/v1/empresas/{}/marcas/{marca}/archivar", q.e.empresa),
+            q.e.admin.clone(),
+        );
+        async move { pedir_como(&app, Some(&token), Method::POST, &ruta, None).await.0 }
+    };
+    asignar(
+        &app,
+        &q.e.admin,
+        &q.e.empresa,
+        &q.e.marketing_id,
+        &[&q.e.marca, &q.marca2],
+    )
+    .await;
+    let mut ambas = vec![q.e.marca.clone(), q.marca2.clone()];
+    ambas.sort();
+    assert_eq!(marcas_listadas(&app, &q, &q.e.marketing).await, ambas);
+
+    assert_eq!(archivar(q.marca2.clone()).await, StatusCode::OK);
+    assert_eq!(
+        marcas_listadas(&app, &q, &q.e.marketing).await,
+        vec![q.e.marca.clone()]
+    );
+    assert_eq!(archivar(q.e.marca.clone()).await, StatusCode::OK);
+    assert_eq!(
+        marcas_listadas(&app, &q, &q.e.marketing).await,
+        Vec::<String>::new()
+    );
+    // El Administrador sigue viendo todo, y lo asignado se sigue leyendo para poder quitarlo.
+    assert_eq!(marcas_listadas(&app, &q, &q.e.admin).await, ambas);
+    assert_eq!(
+        marcas_de(&ver(&app, &q.e.admin, &q.e.empresa, &q.e.marketing_id).await.1),
+        ambas
+    );
+    // Quitar las marcas devuelve la vista completa.
+    asignar(&app, &q.e.admin, &q.e.empresa, &q.e.marketing_id, &[]).await;
+    assert_eq!(marcas_listadas(&app, &q, &q.e.marketing).await, ambas);
+}

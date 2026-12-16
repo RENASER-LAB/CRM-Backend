@@ -31,7 +31,9 @@ struct Servicio {
     almacen: Almacen,
     personas: ServicioComandosUsuarios<Almacen, Empresas>,
     asignar: Asignar,
-    q: ServicioConsultasUsuarios<Almacen, Empresas>,
+    /// Las marcas activas de cada empresa, para archivar una a mitad de la prueba.
+    marcas: Marcas,
+    q: ServicioConsultasUsuarios<Almacen, Empresas, Marcas>,
 }
 
 /// El administrador de la plataforma: puede todo.
@@ -70,8 +72,9 @@ async fn servicio() -> Servicio {
     let s = Servicio {
         almacen: almacen.clone(),
         personas: ServicioComandosUsuarios::nuevo(almacen.clone(), empresas.clone()),
-        asignar: ServicioComandosMarcasDePersona::nuevo(almacen.clone(), empresas.clone(), marcas),
-        q: ServicioConsultasUsuarios::nuevo(almacen, empresas),
+        asignar: ServicioComandosMarcasDePersona::nuevo(almacen.clone(), empresas.clone(), marcas.clone()),
+        q: ServicioConsultasUsuarios::nuevo(almacen, empresas).con_marcas(marcas.clone()),
+        marcas,
     };
     for e in [A, B, SUSPENDIDA] {
         s.personas.asegurar_roles_base(e).await.unwrap();
@@ -406,5 +409,87 @@ async fn asignar_a_alguien_que_no_esta_es_no_existe() {
             .asignar_marcas(&admin_plataforma(), A, nadie, vec![M1])
             .await,
         Err(ErrorUsuarios::NoExiste)
+    );
+}
+
+/// Archiva una marca de la empresa A: deja de estar entre las activas, como lo diría `ConsultaMarcas::marcas_activas`.
+fn archivar(s: &Servicio, marca: MarcaId) {
+    s.marcas
+        .0
+        .lock()
+        .unwrap()
+        .get_mut(&A)
+        .unwrap()
+        .retain(|m| *m != marca);
+}
+
+// Aceptación: 019-R2
+#[tokio::test]
+async fn una_marca_archivada_se_ignora_y_si_todas_lo_estan_no_ve_ninguna() {
+    let s = servicio().await;
+    let persona = agregar(&s, A, "ana@renaser.pe", "Marketing").await;
+    let admin = de(A, "Administrador");
+    s.asignar
+        .asignar_marcas(&admin, A, persona, vec![M1, M2])
+        .await
+        .unwrap();
+    assert_eq!(
+        s.q.marcas_visibles(A, persona).await.unwrap(),
+        MarcasVisibles::Solo(vec![M1, M2])
+    );
+    // Una asignada archivada y otra activa: solo la activa.
+    archivar(&s, M1);
+    assert_eq!(
+        s.q.marcas_visibles(A, persona).await.unwrap(),
+        MarcasVisibles::Solo(vec![M2])
+    );
+    // Todas archivadas: ninguna (no vuelve a ver todas), hasta que le asignen otra.
+    archivar(&s, M2);
+    assert_eq!(
+        s.q.marcas_visibles(A, persona).await.unwrap(),
+        MarcasVisibles::Solo(vec![])
+    );
+    // La lectura de lo asignado sigue mostrándolas, para que el Administrador pueda quitarlas.
+    assert_eq!(s.q.ver_marcas(&admin, A, persona).await, Ok(vec![M1, M2]));
+    s.asignar
+        .asignar_marcas(&admin, A, persona, vec![])
+        .await
+        .unwrap();
+    assert_eq!(
+        s.q.marcas_visibles(A, persona).await.unwrap(),
+        MarcasVisibles::Todas
+    );
+}
+
+// Aceptación: 019-R2
+#[tokio::test]
+async fn las_marcas_archivadas_no_cambian_lo_que_ven_gerencia_y_el_administrador() {
+    let s = servicio().await;
+    let gerencia = agregar(&s, A, "gerente@renaser.pe", "Gerencia").await;
+    s.asignar
+        .asignar_marcas(&admin_plataforma(), A, gerencia, vec![M1])
+        .await
+        .unwrap();
+    archivar(&s, M1);
+    assert_eq!(
+        s.q.marcas_visibles(A, gerencia).await.unwrap(),
+        MarcasVisibles::Todas
+    );
+}
+
+// Seguridad: sin decirle cuáles marcas están activas, quien tiene marcas asignadas no ve ninguna (se niega por defecto).
+#[tokio::test]
+async fn sin_la_consulta_a_las_marcas_activas_quien_tiene_marcas_asignadas_no_ve_ninguna() {
+    let s = servicio().await;
+    let persona = agregar(&s, A, "ana@renaser.pe", "Marketing").await;
+    s.asignar
+        .asignar_marcas(&admin_plataforma(), A, persona, vec![M1])
+        .await
+        .unwrap();
+    let sin_marcas =
+        ServicioConsultasUsuarios::nuevo(s.almacen.clone(), Empresas::con(&[(A, EstadoEmpresa::Activa)]));
+    assert_eq!(
+        sin_marcas.marcas_visibles(A, persona).await.unwrap(),
+        MarcasVisibles::Solo(vec![])
     );
 }
