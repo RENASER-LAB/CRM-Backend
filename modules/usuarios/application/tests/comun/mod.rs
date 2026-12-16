@@ -30,6 +30,9 @@ pub type Anotada = (&'static str, Uuid, Autor);
 /// Versión y permisos de cada rol de cada empresa.
 type PermisosPorRol = HashMap<(EmpresaId, RolId), (Version, Vec<Permiso>)>;
 
+/// Las marcas asignadas a cada persona de cada empresa.
+type MarcasPorPersona = HashMap<(EmpresaId, UsuarioId), Vec<MarcaId>>;
+
 /// Un solo almacén que cumple los puertos de los dos lados. Se clona para dar el mismo estado a los comandos y a las
 /// consultas, como lo hace la misma base en producción.
 #[derive(Default, Clone)]
@@ -41,7 +44,7 @@ pub struct Almacen {
     miembros: Arc<Mutex<Vec<(EmpresaId, Miembro)>>>,
     contador: Arc<Mutex<u128>>,
     /// Las marcas asignadas a cada persona de cada empresa, como `membresia_marcas` en PostgreSQL.
-    marcas: Arc<Mutex<HashMap<(EmpresaId, UsuarioId), Vec<MarcaId>>>>,
+    marcas: Arc<Mutex<MarcasPorPersona>>,
     /// Lo que se anotaría en la auditoría: la acción, el registro sobre el que fue (persona o rol) y el autor, solo de los
     /// cambios que de verdad se guardan, como hace el adaptador de PostgreSQL (un conflicto o un cambio que no cambia
     /// nada no anotan).

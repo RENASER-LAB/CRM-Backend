@@ -12,7 +12,7 @@ mod comun_pub;
 
 use axum::Router;
 use axum::http::{Method, StatusCode};
-use comun::{agregar, app_con, correo, crear_empresa, pedir, pedir_como};
+use comun::{agregar, app_con, correo, pedir, pedir_como};
 use comun_pub::{Escenario, archivo, escenario, pedir_con_id, publicacion};
 use kernel::{EmpresaId, MarcaId};
 use plataforma::bd::transaccion_de;
