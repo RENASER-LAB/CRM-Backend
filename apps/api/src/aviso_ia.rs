@@ -123,11 +123,11 @@ where
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use kernel::{EmpresaId, Limite, Membresia, UsuarioId};
+    use kernel::{EmpresaId, Limite, Membresia, Permiso, UsuarioId};
     use notificaciones_api::Encolado;
     use std::sync::{Arc, Mutex};
     use time::OffsetDateTime;
-    use usuarios_api::Destinatario;
+    use usuarios_api::{Destinatario, PersonaConPermiso};
     use uuid::Uuid;
 
     const DESDE: i64 = 1_800_000_000;
@@ -164,6 +164,9 @@ mod pruebas {
         async fn nombre(&self, _: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
             self.0.clone()
         }
+        async fn zona_horaria(&self, _: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
+            Ok(Some("America/Lima".into()))
+        }
     }
 
     /// Usuarios de mentira: anota por qué rol se pidió y da las personas (o el error) programados.
@@ -186,6 +189,9 @@ mod pruebas {
             Ok(None)
         }
         async fn membresias(&self, _: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
+            Ok(vec![])
+        }
+        async fn con_permiso(&self, _: EmpresaId, _: Permiso) -> Result<Vec<PersonaConPermiso>, ErrorAlmacen> {
             Ok(vec![])
         }
         async fn miembros_con_rol(&self, _: EmpresaId, rol: &str) -> Result<Vec<Destinatario>, ErrorAlmacen> {
@@ -225,6 +231,9 @@ mod pruebas {
         }
         async fn membresias(&self, u: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
             (**self).membresias(u).await
+        }
+        async fn con_permiso(&self, e: EmpresaId, p: Permiso) -> Result<Vec<PersonaConPermiso>, ErrorAlmacen> {
+            (**self).con_permiso(e, p).await
         }
         async fn miembros_con_rol(&self, e: EmpresaId, r: &str) -> Result<Vec<Destinatario>, ErrorAlmacen> {
             (**self).miembros_con_rol(e, r).await
