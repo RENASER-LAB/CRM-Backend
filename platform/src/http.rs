@@ -176,6 +176,18 @@ impl ErrorHttp {
         }
     }
 
+    /// 503 con su propio código y mensaje: algo de afuera (Keycloak, el correo) no respondió y lo pedido quedó a medias de
+    /// forma que se puede repetir. El mensaje dice qué hacer.
+    pub fn no_disponible_con(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self {
+            estado: StatusCode::SERVICE_UNAVAILABLE,
+            codigo,
+            mensaje: mensaje.into(),
+            campo: None,
+            existente: None,
+        }
+    }
+
     /// 503: la base no responde; el cliente puede reintentar.
     pub fn no_disponible() -> Self {
         Self {
@@ -462,6 +474,25 @@ impl<S: Send + Sync> FromRequestParts<S> for ActorActual {
             .get::<kernel::Actor>()
             .cloned()
             .map(Self)
+            .ok_or_else(ErrorHttp::no_autenticado)
+    }
+}
+
+/// El correo VERIFICADO de la sesión de Keycloak, que dejó el middleware de identidad junto al actor. `None` si la cuenta no tiene
+/// el correo verificado. Lo usa aceptar una invitación (spec 013, 013-R7), que exige el mismo correo al que se invitó. Se guarda
+/// en las extensiones del pedido y se saca con este mismo tipo como extractor; si no está, el pedido no pasó por el login: 401.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CorreoVerificadoActual(pub Option<String>);
+
+impl<S: Send + Sync> FromRequestParts<S> for CorreoVerificadoActual {
+    type Rejection = ErrorHttp;
+
+    /// Toma el correo de las extensiones del pedido.
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        parts
+            .extensions
+            .get::<Self>()
+            .cloned()
             .ok_or_else(ErrorHttp::no_autenticado)
     }
 }

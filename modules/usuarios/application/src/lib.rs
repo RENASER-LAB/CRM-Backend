@@ -13,4 +13,5 @@ pub use use_cases::{
     ErrorInvitaciones, ErrorUsuarios, ServicioComandosInvitaciones, ServicioComandosUsuarios,
     ServicioConsultasInvitaciones, ServicioConsultasUsuarios,
 };
+pub use usuarios_domain::InvitacionId;
 pub use vista::{AceptadaVista, InvitacionVista, MiembroVista, PermisoVista, PermisosRolVista, RolVista};

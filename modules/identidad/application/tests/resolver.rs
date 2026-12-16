@@ -207,3 +207,19 @@ async fn un_token_enorme_se_rechaza_sin_preguntar_a_keycloak() {
         Err(ErrorAcceso::NoAutenticado(ErrorSesion::TokenFueraDeTamano))
     );
 }
+
+// Aceptación: 013-R7
+// Seguridad: aceptar una invitación compara contra el correo VERIFICADO de la sesión: uno sin verificar no llega como correo.
+#[tokio::test]
+async fn la_sesion_trae_su_correo_solo_si_esta_verificado_y_en_minusculas() {
+    let s = servicio(&[
+        ("t1", datos("kc-rosa", " Rosa@Renaser.pe ", true, &[])),
+        ("t2", datos("kc-otra", "otra@renaser.pe", false, &[])),
+    ]);
+    let (actor, correo) = s.resolver_con_correo("t1").await.unwrap();
+    assert_eq!(actor.usuario, Some(ROSA));
+    assert_eq!(correo.as_deref(), Some("rosa@renaser.pe"));
+    let (_, sin_verificar) = s.resolver_con_correo("t2").await.unwrap();
+    assert_eq!(sin_verificar, None);
+    assert!(s.resolver_con_correo("no-existe").await.is_err());
+}

@@ -12,6 +12,9 @@ use crate::vista::{AceptadaVista, InvitacionVista, MiembroVista, RolVista};
 use kernel::{Acceso, Actor, Autor, EmpresaId, Permiso};
 use usuarios_domain::{AccesoInvitado, Invitacion, InvitacionId, NuevaInvitacion, VIGENCIA_INVITACION};
 
+/// El largo máximo de un token que se acepta mirar: el que genera el sistema mide 64; uno más largo no puede ser de nadie.
+const TOPE_TOKEN: usize = 128;
+
 /// Los comandos, genéricos sobre sus seis dependencias (DIP): el almacén, la búsqueda por token, la consulta a empresas, la
 /// hora, el generador de tokens y las dos cosas de afuera (la cuenta de Keycloak y el correo).
 pub struct ServicioComandosInvitaciones<A, B, E, R, G, C, N> {
@@ -215,6 +218,9 @@ where
             tracing::info!(motivo, "invitación rechazada");
             ErrorInvitaciones::NoValida
         };
+        if token.is_empty() || token.len() > TOPE_TOKEN {
+            return Err(rechazo("token de largo imposible"));
+        }
         let Some(correo) = correo_verificado else {
             return Err(rechazo("sesión sin correo verificado"));
         };
