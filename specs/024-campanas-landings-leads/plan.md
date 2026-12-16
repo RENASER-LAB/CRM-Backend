@@ -1,7 +1,7 @@
 # 024 · Plan técnico: migración a Rust de campañas, landings y generador
 
-**Estado:** aprobado; §4 rehecha por la regla de tablas del 2026-12-16, por aprobar. El dueño aprobó el plan eligiendo la opción recomendada de cada pregunta de `spec.md`;
-el mismo día dictó que **ya no se crean más tablas que las del diseño**: la §4 se rehízo y sus excepciones (X1 a X5) esperan su respuesta. El código espera a la fase 5 en `main`. Mandan
+**Estado:** aprobado por el dueño el 2026-12-16, **incluida la §4 rehecha por la regla de tablas** (ya no se crean más tablas que las del diseño) y sus cinco excepciones, que el dueño ya contestó
+(X1, X3 y X4 sin tabla; X2 con **una** tabla, `landing_hallazgos`; X5 con política de lectura). Queda abierta la pregunta 30 de `spec.md` (el registro parcial). El código espera a la fase 5 en `main`. Mandan
 `arquitectura.md` (hexagonal, ARCH-01 a ARCH-08, §7 SOLID, §8 CQRS ligero), `no-inventar.md` y `stack-tecnologico.md`.
 **Crates nuevos: los aprobados el 2026-12-16** (sección 17); los únicos ya aprobados que se pasan a dependencia directa son `hmac` 0.13.0,
 `sha2` 0.11.3 y `hex` 0.4.3. Sin crates nuevos se usan `axum`, `tower-http`, `sqlx`, `serde`, `serde_json`, `time`, `uuid`,
@@ -49,7 +49,7 @@ opciones, versión, licencia y alternativa de `render`).
 | QA visual con IA | `ServicioIa::texto` con `Tarea::Analisis` y capturas como `ImagenEntrada`; salida con esquema | `generador-application::qa_visual` | Sí |
 | Comparación con el molde y `parecido` (distinto del último evento) | Cuentas simples en Rust (fuente, paleta, secciones; huella del `tema.css` contra la última landing de la marca) | `generador-domain` | Parcial: montaje con `image` (pregunta 5) |
 | Exportar zip con Pixel real y `base` | Zip en memoria y guardado en `archivos` | `generador-outbound::zip` | **No:** `zip`, **pregunta 5** |
-| Versiones (`versiones.ts`) | `landings.archivo_id` y `archivo_aprobado_id` (excepción X1) | `campanas` | Sí |
+| Versiones (`versiones.ts`) | `landings.archivo_id` y `archivo_aprobado_id` (X1: sin tabla) | `campanas` | Sí |
 | Editor visual (`ajustes.json`, reglas CSS cerradas) | `landings.ajustes` y el mismo generador de CSS, con la misma lista de propiedades y filtro de valores | `generador-domain::ajustes` | Sí |
 | Cuestionario propuesto por IA (`panel/src/ia.ts`) | `ServicioIa::texto` con esquema del cuestionario | `generador-application::cuestionario_ia` | Sí |
 | Panel y puente con el CRM (`GeneradorLandingsHttp`) | **Desaparecen:** el generador es un módulo del mismo servicio; la pantalla la hace el frontend | — | Sí |
@@ -60,10 +60,10 @@ Del lado CRM (Java):
 | Pieza de hoy | En Rust | Dónde |
 |---|---|---|
 | `campana`, `campana_variante`, `campana_version` | `campanas`, `landings` (una por campaña; la vigente y la aprobada) | `campanas` |
-| `campana_revision`, `campana_hallazgo`, detectores, `RevisorIa` | `landings.revision` (excepción X2); detectores de dominio puros; juez con `ServicioIa` | `campanas-domain`, `campanas-application` |
+| `campana_revision`, `campana_hallazgo`, detectores, `RevisorIa` | `landings.revision_*` y `landing_hallazgos`; detectores de dominio puros; juez con `ServicioIa` | `campanas-domain`, `campanas-application` |
 | `MontadorLanding`, `GuionRegistro` | Montaje con `lol_html` (pregunta 2) y el guion único de registro (JS plano) | `campanas-outbound` |
 | `PasosDeLanding`, `campana_paso`, `campana_marca_prueba`, `campana_prueba_recibida` | `landing_pasos` y las columnas de comprobación de `landings`; la marca de prueba es una marca firmada | `campanas` |
-| `campana_etapa`, `campana_medicion`, `campana_publicada`, `GuionMedicion` | `landings.prefijo_eventos` y `etapas`, `cuentas_anuncios.pixel_id`; `medicion.js`; el recorrido propio, excepción X4 | `campanas` |
+| `campana_etapa`, `campana_medicion`, `campana_publicada`, `GuionMedicion` | `landings.prefijo_eventos` y `etapas`, `cuentas_anuncios.pixel_id`; `medicion.js`; sin recorrido propio (X4: basta el Pixel) | `campanas` |
 | `LecturasMeta`, `meta_pixel_conteo`, `meta_pixel_lectura` | Se piden a la Graph API **simulada** al comprobar, sin guardarlos | `anuncios` |
 | `campana_atribucion`, `EmbudoCampanas` | Se calcula desde `leads` (por la API de seguimiento) y las inscripciones | `campanas` |
 | `POST /api/intake` y `registro.ts` (Systeme.io) | **Un solo** `POST /l/{codigo}/registro` | `captacion` |
@@ -98,22 +98,22 @@ se copia de `apps/api` al abrir T0). **Depende de la fase 5 en `main`** (`produc
 ## 4. Base de datos (regla del dueño, 2026-12-16: mandan las tablas del diseño; no se crean más)
 **Regla:** mandan `docs/bd/modelo.txt` y `bd.sql`: todo conectado, sin huecos y bien normalizado, y **ya no se crean más tablas** que las del
 diseño. Esta sección reemplaza la anterior, que sumaba 34 tablas. Cada dato nuevo vive en una tabla y columna **del diseño**, se **calcula**, sale
-de **otra fase**, o va a la lista corta de **excepciones** de 4.5 (preguntas para el dueño, **no aprobadas**). Un `jsonb` se usa solo para algo que se
+de **otra fase**, o es la **única excepción aprobada** (`landing_hallazgos`, 4.5). Un `jsonb` se usa solo para algo que se
 lee y se escribe entero (un informe, las etapas de una landing, los ajustes del editor), nunca para esconder una relación ni una lista que se consulta
 o se actualiza por partes. Las definiciones exactas se leyeron en `bd.sql` (líneas en la spec).
 
-### 4.1 Qué tablas crea la 024 (todas del diseño, más una auditoría por módulo)
-| Módulo (esquema) | Tablas del diseño que crea | Auditoría |
-|---|---|---|
-| `anuncios` | `integraciones` (`bd.sql:112`) y `cuentas_anuncios` (`:128`) | `anuncios.auditoria` |
-| `campanas` | `campanas` (`:430`), `landings` (`:449`), `landing_pasos` (`:458`) y `formulario_preguntas` (`:466`) | `campanas.auditoria` |
-| `webhooks` | `webhooks_recibidos` (`:829`) y `eventos_salida` (`:841`, la cola de salida; la fase 5 puede necesitarla: la crea quien llegue primero) | — (cada tabla es su propio registro) |
-| `generador` | `recursos` (`:561`, la biblioteca de fotos, logos y textos; nadie la ha creado todavía) | `generador.auditoria` |
-| `captacion` | **ninguna** (no tiene esquema ni migraciones; sus crates sí) | — |
+### 4.1 Qué tablas crea la 024
+| Módulo (esquema) | Tablas del diseño que crea | Fuera del diseño (aprobada) | Auditoría |
+|---|---|---|---|
+| `anuncios` | `integraciones` (`bd.sql:112`) y `cuentas_anuncios` (`:128`) | — | `anuncios.auditoria` |
+| `campanas` | `campanas` (`:430`), `landings` (`:449`), `landing_pasos` (`:458`) y `formulario_preguntas` (`:466`) | **`landing_hallazgos`** (4.3) | `campanas.auditoria` |
+| `webhooks` | `webhooks_recibidos` (`:829`) y `eventos_salida` (`:841`, la cola de salida; la fase 5 puede necesitarla: la crea quien llegue primero) | — | — (cada tabla es su propio registro) |
+| `generador` | `recursos` (`:561`, la biblioteca de fotos, logos y textos; nadie la ha creado todavía) | — | `generador.auditoria` |
+| `captacion` | **ninguna** (no tiene esquema ni migraciones; sus crates sí) | — | — |
 
-**La 024 crea 9 tablas del diseño y 3 de auditoría: 12 tablas.** Con las excepciones de 4.5, si el dueño las aprobara todas, serían 17 o 18. Ya existen y **no
-se tocan** (solo se usan por su API): `leads`, `lead_respuestas`, `consentimientos`, `oportunidades` (seguimiento y contactos), `archivos`, `ia_trabajos`,
-`ia_ejecuciones` e `ia_llamadas` (`ia`), `canales` (chats), `productos`, `fechas_evento` y `eventos` (fase 5). `ia_trabajos` recibe una columna (4.3).
+**La cuenta final de la 024: 13 tablas = 9 del diseño + 1 fuera del diseño (`landing_hallazgos`) + 3 de auditoría.** Ya existen y **no se tocan** (solo se usan por su API): `leads`, `lead_respuestas`,
+`consentimientos`, `oportunidades` (seguimiento y contactos), `archivos`, `ia_ejecuciones` e `ia_llamadas` (`ia`), `canales` (chats), `productos`, `fechas_evento` y `eventos` (fase 5). `ia_trabajos`
+(del módulo `ia`, que es del dueño) recibe `campana_id`, y `publicacion_id` admite nulo, en la T0 de esta spec (4.3).
 
 ### 4.2 Cómo se conectan (todo con clave foránea real)
 - `campanas.producto_id`, `fecha_evento_id` → `ventas.productos` y `eventos.fechas_evento` (compuesta con `empresa_id`); `cuenta_anuncios_id` →
@@ -124,7 +124,7 @@ se tocan** (solo se usan por su API): `leads`, `lead_respuestas`, `consentimient
 - `cuentas_anuncios.integracion_id` → `integraciones`; `integraciones.conectada_por` → `usuarios.usuarios`; `canales.integracion_id` y `cuenta_anuncios_id`
   (de chats) se enlazan con una migración de chats cuando existan estas tablas (spec 026, D-«pieza de Meta»).
 - `recursos.marca_id` → `marcas`; `recursos.archivo_id` → `archivos`; `recursos.padre_id` → `recursos` (la foto de un ponente apunta a su ponente).
-- `ia_trabajos.campana_id` → `campanas`. `eventos_salida.entidad_id` es el id de un `leads` (sin clave foránea: el diseño lo deja genérico por `tipo`).
+- `ia_trabajos.campana_id` → `campanas`; `landing_hallazgos (empresa_id, campana_id)` → `landings`, `archivo_id` → `archivos` y `descartado_por` → `usuarios.usuarios (id)`. `eventos_salida.entidad_id` es el id de un `leads` (sin clave foránea: el diseño lo deja genérico por `tipo`).
 - Leads, contactos, consentimientos y oportunidades los escribe **seguimiento** por `RegistrarDesdeLanding`; la campaña llega en `leads.campana_id`.
 
 ### 4.3 Columnas nuevas en tablas del diseño (solo las necesarias, cada una con su porqué)
@@ -135,30 +135,41 @@ se tocan** (solo se usan por su API): `leads`, `lead_respuestas`, `consentimient
 | `campanas` | `CHECK` del `codigo` (`^[0-9a-hjkmnp-tv-z]{8}$`), de fechas y de `frase` | validar en la base (no es columna) |
 | `cuentas_anuncios` | `pixel_id text CHECK (~ '^\d{10,20}$')` | el Pixel de Meta que usan el kit y la Conversions API; sustituye la lista de Pixeles de la marca: **un Pixel por cuenta** |
 | `landings` | `origen text (generador o subida)` | los pasos y la revisión cambian según venga la página; no se puede deducir con certeza del archivo |
-| `landings` | `archivo_id`, `archivo_aprobado_id` (FK a `archivos`) | la página vigente y la aprobada (zip o HTML): reemplazan las versiones numeradas (excepción X1) |
+| `landings` | `archivo_id`, `archivo_aprobado_id` (FK a `archivos`) | la página en edición y la última aprobada (zip o HTML): reemplazan las versiones numeradas (excepción X1, resuelta sin tabla) |
 | `landings` | `dominio_url`, `ruta_url` (par único) y `direccion` | el link propio (dominio con ruta) y la dirección de una página en otra web (paso 4) |
 | `landings` | `prefijo_eventos text` y `etapas jsonb` (hasta 7, se leen y escriben enteras) | la medición: nombre de los eventos y etapas del embudo (hoy `campana_medicion`) |
 | `landings` | `filtro boolean` y `puntaje_minimo smallint` | las reglas de calificación del cuestionario |
 | `landings` | `consentimiento jsonb` (`{version, texto, cubre: [{finalidad, canal}]}`) | qué cubre la casilla (finalidad `promociones` o `recordatorios`, canal `whatsapp` o `email`); sin al menos una, no se publica |
-| `landings` | `revision jsonb` | el resultado de la última revisión (estado, huella de los datos del evento y hallazgos con su descarte): **solo si no se aprueba la excepción X2** |
+| `landings` | `revision_estado text` (`en_curso`, `sin_hallazgos`, `con_hallazgos`, `no_disponible`), `revision_huella text`, `revisada_en timestamptz` | la revisión vigente de la página vigente es **un solo dato por landing**: su estado, la huella de los datos del evento y del cuestionario contra los que se hizo (si cambian, está vieja) y cuándo; los hallazgos van en `landing_hallazgos` |
 | `landings` | `abrio_en`, `meta_visto_en`, `meta_visto_por`, `prueba_en` | las tres comprobaciones del paso 6 (reemplazan `landing_comprobaciones`) |
 | `landings` | `ajustes jsonb` | los ajustes del editor visual: se leen y se escriben enteros |
-| `landings` | `link_pago text` | el checkout de la entrada: **solo si no se aprueba la excepción X3** |
+| `landings` | `link_pago text` | el checkout de la única entrada de la landing (excepción X3, resuelta sin tabla) |
 | `formulario_preguntas` | `paso smallint` | en qué paso del cuestionario va cada pregunta |
 | `formulario_preguntas` | `ayuda text`, `palabra text` | ayuda de la pregunta y palabra exacta de `palabra_clave` (`CHECK`: solo ese tipo la lleva) |
 | `formulario_preguntas` | `opciones jsonb` | las opciones con `texto`, `descalifica` y `puntos`: se escriben junto con la pregunta y no se consultan por separado (`CHECK`: solo `opcion_unica` y `opcion_multiple`, con 2 o más) |
 | `formulario_preguntas` | `tipo` (valores) | **[CAMBIO]** el `CHECK` pasa de `texto, opcion, numero` a los diez tipos del cuestionario de hoy; nadie usa aún los tres anteriores |
+| `formulario_preguntas` | `retirada_en timestamptz` y el `UNIQUE (empresa_id, campana_id, orden)` del diseño pasa a **índice único parcial** (`WHERE retirada_en IS NULL`) | una pregunta que ya tiene respuestas no se edita en su sitio: se **retira** y se crea otra fila (4.8); la retirada deja libre su `orden` **[CAMBIO]** |
 | `recursos` | `tipo` (valores) | **[CAMBIO]** el `CHECK` suma `ponente`, `testimonio`, `cifra`, `video` y `referencia` a `foto`, `logo` y `texto` |
 | `recursos` | `padre_id uuid` (FK a `recursos`) | la foto de un ponente apunta a su ponente |
 | `recursos` | `detalle text` | cargo del ponente o rol de quien da el testimonio |
 | `recursos` | `url text` | video de Vimeo, enlace de privacidad y redes |
 | `eventos_salida` | `intentos smallint`, `proximo_intento_en`, `error text` | reintentos con espera creciente de la Conversions API y su tope; más `UNIQUE (empresa_id, tipo, entidad_id)` para no duplicar |
 | `webhooks_recibidos` | `intentos smallint`, `proximo_intento_en` | reintentos de un aviso que falló al procesarse (el diseño ya trae `procesado_en` y `error`) |
-| `ia_trabajos` | `campana_id uuid` (FK a `campanas`) y `CHECK` de que lleva `publicacion_id` **o** `campana_id` | la generación de una landing es un trabajo de IA; en el diseño `publicacion_id` es nulo-permitido y hoy la migración lo exige: se ajusta (**cambio en el módulo `ia`**, se avisa) |
+| `ia_trabajos` | `campana_id uuid` (FK a `campanas`), `publicacion_id` admite nulo y `CHECK ((publicacion_id IS NOT NULL) <> (campana_id IS NOT NULL))` | la generación de una landing es un trabajo de IA y un trabajo tiene **exactamente uno** de los dos. Lo hace la **T0 de la 024** (el módulo `ia` es del dueño); se escribe encima de la rama `fix/claves-foraneas-46`, que hoy pone las claves foráneas de `ia`: la T0 espera a que se fusione o rebasa sobre ella |
 
 `recursos.tiene_permiso` hace de «aprobado» en cifras y testimonios y de «autorizó su imagen, también con IA» en un ponente; en una foto de IA vale
 `false` hasta que una persona la aprueba. Los textos de marca (privacidad, WhatsApp de consultas, dominios propios, redes) son `recursos` de tipo `texto`
 con un `nombre` fijo (`politica_de_privacidad`, `whatsapp_consultas`, `whatsapp_mensaje`, `dominio_propio`, `red_instagram`…) documentado en el código.
+
+#### La única tabla fuera del diseño: `landing_hallazgos` (aprobada por el dueño, 2026-12-16)
+Los problemas que encuentra la revisión de una página: una lista que cambia de a uno (cada descarte lleva quién, cuándo y por qué), por eso no va en un `jsonb`.
+- Columnas: `id uuid` (`uuidv7()`), `empresa_id`, `campana_id`, `archivo_id` (la página revisada), `tipo`, `severidad` (`bloqueante` o `aviso`), `origen` (`determinista` o `ia`), `fragmento`, `esperado`,
+  `sugerencia`, `estado` (`abierto`, `descartado` o `resuelto`), `motivo_descarte`, `descartado_por`, `descartado_en`, `creado_en`.
+- Claves: `PRIMARY KEY (id)`, `UNIQUE (empresa_id, id)`; **clave foránea** `(empresa_id, campana_id) → landings`, `(empresa_id, archivo_id) → archivos` y `descartado_por → usuarios.usuarios (id)`.
+- **`CHECK`:** `estado <> 'descartado' OR (motivo_descarte IS NOT NULL AND descartado_por IS NOT NULL AND descartado_en IS NOT NULL)`; y el hallazgo `tipo = 'formulario'` (sin nombre y teléfono, el peor
+  fallo silencioso) **no se puede descartar** (`CHECK (tipo <> 'formulario' OR estado <> 'descartado')`).
+- Seguridad por fila `por_empresa`; `crm_app`: `SELECT, INSERT` y `UPDATE (estado, motivo_descarte, descartado_por, descartado_en)`; nadie borra. Los hallazgos vigentes son los de `archivo_id = landings.archivo_id`;
+  una revisión nueva inserta filas nuevas y las viejas quedan como historia.
 
 ### 4.4 Las 34 tablas de la versión anterior: dónde vive ahora cada una
 | # | Tabla que se sumaba | Dónde vive ahora | Clase |
@@ -167,22 +178,22 @@ con un `nombre` fijo (`politica_de_privacidad`, `whatsapp_consultas`, `whatsapp_
 | 2 | `pixel_conteos` | se piden a la Graph API simulada al comprobar el paso 6, sin guardarlos | se calcula |
 | 3 | `pixel_lecturas` | el «un solo lector por Pixel» pasa a un semáforo en memoria | se calcula |
 | 4 | `conversiones_meta` | `eventos_salida` (`tipo` `meta_lead` o `meta_registro_completo`, `entidad_id` = el lead, `contenido` = el cuerpo, `enviado_en`) | tabla del diseño |
-| 5 | `cuentas_externas` | ubicar la empresa de un `page_id`: política de lectura pública sobre `canales` (excepción X5) | excepción X5 |
+| 5 | `cuentas_externas` | ubicar la empresa de un `page_id`: política de lectura sobre `canales` (4.8) | **X5 resuelta: política** |
 | 6 | `landing_comprobaciones` | `landings.abrio_en`, `meta_visto_en`, `meta_visto_por` y `prueba_en` | columna del diseño |
-| 7 | `landing_versiones` | `landings.archivo_id` y `archivo_aprobado_id` (la historia queda en `archivos`, sin numerar) | excepción X1 |
-| 8 | `landing_revisiones` | `landings.revision jsonb` (estado, huella, fecha) | se lee y escribe entero |
-| 9 | `landing_hallazgos` | `landings.revision jsonb` (la lista; se descarta uno por uno) | excepción X2 |
+| 7 | `landing_versiones` | `landings.archivo_id` y `archivo_aprobado_id` (la historia queda en `archivos`, sin numerar) | **X1 resuelta: sin tabla** |
+| 8 | `landing_revisiones` | `landings.revision_estado`, `revision_huella` y `revisada_en` (un solo dato vigente por landing) | columna del diseño |
+| 9 | `landing_hallazgos` | **la tabla `landing_hallazgos`** (descrita arriba) | **X2 resuelta: la única fuera del diseño** |
 | 10 | `formulario_opciones` | `formulario_preguntas.opciones jsonb` | columna del diseño |
-| 11 | `landing_planes` | un solo plan: el `producto` de la campaña (precio y moneda) y `landings.link_pago` | excepción X3 |
+| 11 | `landing_planes` | una sola entrada: el `producto` de la campaña (precio y moneda) y `landings.link_pago`; otro nivel (VIP) es otro producto con su campaña | **X3 resuelta: sin tabla** |
 | 12 | `landing_medicion` | `cuentas_anuncios.pixel_id`, `landings.prefijo_eventos` y `landings.etapas` | columna del diseño |
 | 13 | `landing_visitas` | `landings.abrio_en` (llega la etapa «entró» desde el dominio de la página) | columna del diseño |
-| 14 | `landing_etapas` | no se guarda: el Pixel de Meta las cuenta | excepción X4 |
+| 14 | `landing_etapas` | no se guarda: el Pixel de Meta las cuenta | **X4 resuelta: sin tabla** |
 | 15 | `marcas_prueba` | una marca firmada con HMAC (`hmac`, `sha2`, `hex`) con la campaña y 24 horas de vida; no se guarda | se calcula |
 | 16 | `pruebas_recibidas` | `landings.prueba_en` y la auditoría de campañas (dominio y quién la pidió) | columna del diseño |
 | 17 | `atribuciones` | `leads.campana_id`, `leads.origen`, `leads.datos_originales` (UTM, `fbclid`, `fbp`, `fbc`); «una vez por contacto» = `DISTINCT contacto_id` | sale de seguimiento; se calcula |
 | 18 | `textos_consentimiento` | `landings.consentimiento jsonb` | columna del diseño |
 | 19 | `campana_formularios_meta` | `campanas.id_externo` (la campaña de Meta que trae el lead al leerlo; **se confirma en la referencia oficial de Lead Ads antes de la tarea**) | columna del diseño |
-| 20 | `landings_publicas` | ubicar la empresa de un `codigo` público: política de lectura pública sobre `campanas` (excepción X5) | excepción X5 |
+| 20 | `landings_publicas` | ubicar la empresa de un `codigo` público: política de lectura sobre `campanas` (4.8) | **X5 resuelta: política** |
 | 21 | `registros_recibidos` | `leads (empresa_id, origen, id_externo)` ya es único y `id_externo` = `registro_id`; las diferencias de calificación van a las trazas | sale de seguimiento |
 | 22 | `topes_de_registro` | contador en memoria por campaña y minuto (se reinicia al reiniciar y no se comparte entre instancias) | se calcula |
 | 23 | `marcas_kit` | `recursos` tipo `texto` con nombre fijo, y `url` | tabla del diseño |
@@ -202,29 +213,49 @@ con un `nombre` fijo (`politica_de_privacidad`, `whatsapp_consultas`, `whatsapp_
 marca es una constante del código (cada landing puede cambiar el suyo); no se elige qué ponentes salen en cada evento (salen los de la marca con permiso, el
 `eventos.dirige` primero); los medios de la biblioteca de la marca valen para todas sus landings; una marca de prueba no se puede invalidar antes de sus 24 horas
 (es una marca firmada, no una fila); el tope de registros se reinicia con el servicio; el conteo de lecturas de Meta no se guarda; el cuestionario **no se versiona**:
-queda congelado al publicar la campaña (una publicada no se edita) y una landing nueva con otras preguntas es otra campaña o una campaña en borrador.
+una pregunta con respuestas no se edita en su sitio, se retira y se crea otra (4.8), y por eso la historia de las preguntas queda en las filas retiradas.
 
-### 4.5 Excepciones: lo que no cabe sin romper algo (preguntas para el dueño; ninguna está aprobada)
-Cada una dice qué es, qué se pierde sin ella y la alternativa **sin tabla**, que es la que usa el plan mientras el dueño no apruebe otra cosa.
-| # | Qué es | Qué se pierde sin ella | Alternativa sin tabla (la del plan) |
-|---|---|---|---|
-| X1 | `landing_versiones`: la historia numerada e inmutable de la página (v1, v2…) con su zip | volver a una versión aprobada anterior a la última, y el número en el link | `landings.archivo_id` y `archivo_aprobado_id`: la vigente y la aprobada (cumple la decisión «versiones solo para no perder la aprobada»); el link inmutable usa los primeros 12 caracteres de la huella del archivo |
-| X2 | `landing_hallazgos`: los hallazgos de la revisión, cada uno con quién y cuándo lo descartó y su motivo | que la lista de hallazgos sea una lista real con clave foránea (hoy es un `jsonb` que se reescribe al descartar uno) | `landings.revision jsonb`, reescrito entero con control de `version` de la campaña; **rompe la regla de «lista que se actualiza por partes»**, por eso es pregunta |
-| X3 | `landing_planes`: varias entradas por evento (general, VIP…) con su link de pago y lo que incluyen | los planes múltiples de una landing: queda uno solo | el `producto` de la campaña (precio y moneda) y `landings.link_pago`; «lo que incluye» va en la descripción |
-| X4 | `landing_etapas`: cada etapa del recorrido de una visita (entró, vio precios…) para contar por campaña y por versión | el contador propio del recorrido y el cruce con UTM; el Pixel de Meta sigue contándolas | no se guarda; el embudo de la campaña usa registros reales (`leads`) y, para lo anterior al registro, lo que lea de Meta al momento; se quita `POST /l/{codigo}/etapas` |
-| X5 | ubicar la empresa de un `codigo` público de campaña (y del `page_id` de un aviso) **sin sesión**: hoy las tablas tienen seguridad por fila y sin empresa fijada no se ve nada | que la landing pública y el aviso de Meta encuentren su empresa | una **política de lectura pública** en `campanas` (solo `estado = 'publicada'` y solo si se fija `app.codigo_publico` con ese código) y otra en `canales` para el `page_id`; **afloja la regla «sin empresa fijada, nada»** para una fila publicada, por eso es pregunta. La alternativa con tabla es el índice global de la versión anterior |
-
-**Si el dueño aprueba todas las excepciones, la 024 crea 17 o 18 tablas** (12 + `landing_versiones`, `landing_hallazgos`, `landing_planes`, `landing_etapas` y uno o dos índices globales); con ninguna, 12.
+### 4.5 Las cinco excepciones: lo que decidió el dueño (2026-12-16)
+| # | Qué era | Decisión del dueño |
+|---|---|---|
+| X1 | `landing_versiones` (historia numerada de la página) | **Sin tabla.** Basta la página en edición y la última aprobada (`landings.archivo_id` y `archivo_aprobado_id`); el link inmutable usa los primeros 12 caracteres de la huella |
+| X2 | `landing_hallazgos` | **Sí, se crea.** Es la **única tabla fuera del diseño** de la 024: clave foránea a su landing, `descartado_por` → `usuarios.usuarios (id)` y `CHECK` de que descartar lleva quién, cuándo y motivo. La revisión misma (estado, huella, cuándo) va en columnas de `landings` |
+| X3 | `landing_planes` (varias entradas) | **Sin tabla.** Una sola entrada por landing; si un evento necesita VIP, es otro producto con su campaña |
+| X4 | `landing_etapas` (recorrido propio) | **Sin tabla.** Basta el Pixel de Meta; se quita `POST /l/{codigo}/etapas` |
+| X5 | ubicar la empresa de un código público o un `page_id` sin sesión | **Política de lectura** (decisión técnica del coordinador, con el precedente de `conversaciones.linea_del_cliente`): solo deja ver la fila cuyo código o `page_id` se fijó en la transacción; ver 4.8 |
 
 ### 4.6 Seguridad por fila y privilegios
 Todas las tablas nuevas con `ENABLE` y `FORCE ROW LEVEL SECURITY` y la política `por_empresa` (como `usuarios`, `contactos` y `seguimiento`), salvo `webhooks_recibidos`
-(global en el diseño; `empresa_id` nulo hasta saberlo; ninguna ruta HTTP la lee). `crm_app`: `SELECT, INSERT, UPDATE` donde hace falta; nadie borra, salvo la purga de
+(global en el diseño; `empresa_id` nulo hasta saberlo; ninguna ruta HTTP la lee). `crm_app`: `SELECT, INSERT, UPDATE` donde hace falta (`landing_hallazgos`: `UPDATE` solo de las columnas del descarte); nadie borra, salvo la purga de
 `webhooks_recibidos` y de `eventos_salida` ya enviados. La copia exacta (`contenido`) de un aviso se guarda solo si la firma es válida.
 
 ### 4.7 Lo de otros que esta spec usa sin tocar
 `leads` (`origen`, `id_externo` único por `(empresa_id, origen, id_externo)`, `datos_originales`), `lead_respuestas`, `consentimientos` (quien se dio de baja y vuelve a marcar
-queda **aceptado otra vez**: lo hace seguimiento), `oportunidades` (**nacen sin asesor**), los interesados (**viven en seguimiento**), `archivos`, `ia_*`, `productos`, `eventos`,
-`fechas_evento` e `inscripciones`.
+queda **aceptado otra vez**: lo hace seguimiento), `oportunidades` (**nacen sin asesor**), `archivos`, `ia_*`, `productos`, `eventos`, `fechas_evento` e `inscripciones`. **Interesados no tiene tablas
+nuevas** (seguimiento los resuelve con contactos, consentimientos, leads, oportunidades y mensajes; el evento sale de `leads.campana_id` y `campanas.producto_id`) y lo hará cuando campañas y eventos estén
+en `main`: **la 024 no depende de una API de interesados** (sección 9, «Registro parcial»).
+
+### 4.8 Las dos reglas que sostienen la base sin tablas
+**Preguntas con respuestas (sin cuestionario congelado y sin tabla de versiones).** Una pregunta de `formulario_preguntas` es inmutable apenas tiene una respuesta en `lead_respuestas`: no cambian su
+`tipo`, su texto, sus `opciones` (con `puntos` y `descalifica`) ni su `paso`.
+- **Sin respuestas** (siempre así en `borrador`): se edita en su sitio.
+- **Con respuestas:** se **retira** (`retirada_en = now()`, no se borra) y se **crea otra fila** con la definición nueva. La pregunta retirada deja de salir en la página y de exigirse; sus respuestas
+  conservan el sentido que tenían porque su fila no cambia, y se siguen calificando con **su** definición. El índice único parcial deja libre su `orden`.
+- **Cómo se sabe si tiene respuestas:** por una consulta de lectura de seguimiento, `seguimiento_api::…pregunta_tiene_respuestas(empresa, PreguntaId)` (**por pedir**, sección 11): `campanas` no lee
+  `lead_respuestas`. Si la consulta no está, se asume que **sí** tiene (se retira en vez de editar: lo seguro).
+- **Efecto en la página:** cambiar las preguntas deja vieja la revisión (la huella incluye el cuestionario) y pide regenerar o subir otra página; mientras no se apruebe la nueva se sigue sirviendo la
+  aprobada, que todavía manda las preguntas anteriores.
+- **Un envío con una pregunta retirada** viene de la página anterior: se acepta, se valida y se califica con la definición de esas preguntas, y **no se le exigen las preguntas nuevas**. Un envío sin ninguna
+  pregunta retirada se valida contra las activas.
+
+**Política de lectura pública (X5).** Mismo patrón que `conversaciones.linea_del_cliente` (`0001_conversaciones.sql:291`): una política `FOR SELECT` adicional, en `campanas.campanas` y en
+`conversaciones.canales` (esta última la escribe chats: se pide), que deja ver solo la fila cuyo identificador público coincide con lo que fijó la transacción (`app.codigo_publico` o `app.page_id_publico`), más
+una función `SECURITY INVOKER` que fija y lee en una sola sentencia, con `EXECUTE` solo para `crm_app`. En `campanas` exige además `estado = 'publicada'`. **Pruebas de seguridad (las cuatro, demostradas fallando):**
+1. **Sin código fijado no se ve nada:** la misma consulta sin `app.codigo_publico` devuelve 0 filas.
+2. **Con el código de otra campaña no se ve esta:** fijar el código de la campaña B no deja leer la A.
+3. **Una campaña no publicada no se ve:** `borrador` y `terminada` devuelven 0 filas aunque el código sea el suyo.
+4. **Nunca se listan varias:** sin `WHERE codigo`, con el código fijado se ve **una** fila como máximo, y `SELECT *` de toda la tabla devuelve 0 o 1; un código con comodines (`%`, `_`) no coincide con otros.
+Además, la política es de **solo lectura** (no hay `INSERT`, `UPDATE` ni `DELETE` por ese camino) y la función no devuelve datos personales (solo `empresa_id` y `campana_id`).
 
 ## 5. El agente de diseño (arnés por rondas)
 **Principio** (spec 012 §7): «la IA no hace, el sistema ejecuta». El modelo solo devuelve texto; el arnés valida y guarda.
@@ -296,7 +327,7 @@ misma `calificar` de dominio que usa el receptor (una sola implementación).
 |---|---|---|
 | `GET campanas?estado&marca_id&cuenta_id&buscar&cursor&limite` | `campanas:ver` | listado con avance (pasos hechos de 6) y acción pendiente |
 | `GET campanas/{c}` · `POST campanas` · `PATCH campanas/{c}` | `ver` · `manejar` | ficha, crear y editar con `version` |
-| `PUT campanas/{c}/landing` | `campanas:manejar` | titular, descripción, registro, planes, dirección, Pixel y etapas, cuestionario completo (preguntas, opciones con puntos y `descalifica`, puntaje mínimo, filtro) |
+| `PUT campanas/{c}/landing` | `campanas:manejar` | titular, descripción, registro, enlace de pago de la entrada, dirección, etapas, consentimiento, cuestionario (preguntas, opciones con puntos y `descalifica`, puntaje mínimo, filtro; una pregunta con respuestas se retira y se crea otra, 4.8) |
 | `GET campanas/{c}/pasos` · `POST campanas/{c}/pasos/{paso}` | `ver` · `manejar` | los seis pasos y completar el que toca (4 y 5) |
 | `POST campanas/{c}/prueba` | `campanas:manejar` | el enlace «Abrir la página para probar» con su marca (24 h) |
 | `POST campanas/{c}/comprobaciones/{clave}` | `campanas:manejar` | «Ya lo vi en Meta» y volver a comprobar |
@@ -322,7 +353,7 @@ misma `calificar` de dominio que usa el receptor (una sola implementación).
 | Ruta | Qué hace |
 |---|---|
 | `GET /l/{codigo}/` y `/l/{codigo}/{*resto}`; `GET /l/{codigo}/v/{huella}/{*resto}`; el dominio propio con su ruta | sirve la página aprobada o, con la huella de su archivo, esa exacta; caché larga solo para lo inmutable; el mismo 404 en todo fallo |
-| `GET /l/{codigo}/medicion.js` | el guion de una página subida, con la configuración vigente y **sin** secretos (las etapas van al Pixel; el recorrido propio es la excepción X4) |
+| `GET /l/{codigo}/medicion.js` | el guion de una página subida, con la configuración vigente y **sin** secretos (las etapas van al Pixel de Meta) |
 | `POST /l/{codigo}/registro` | **receptor único** (sección 9); 202 con cuerpo fijo; 413, 422 y 429 |
 | `GET /webhooks/meta` · `POST /webhooks/meta` | verificación de Meta y aviso firmado (sección 10) |
 
@@ -334,7 +365,7 @@ Las públicas no devuelven ids internos, nombres de empresa ni mensajes de la ba
 `fbclid`, `fbp`, `fbc`, `event_ids`, `consentimiento_version` (debe ser la de la landing, si no 422), `marca_prueba?`, `enviado_en`. **Los dos guiones** (el motor del kit y el de una
 página subida) mandan este mismo cuerpo; el guion de Systeme.io detecta nombre, teléfono, correo y sesión como hoy y arma las `respuestas`.
 - **Orden fijo, lo barato primero:** tope de cuerpo (capa de `plataforma`) → semáforo de pedidos a la vez → campo trampa (si viene lleno: 202 sin
-  crear nada) → ubicar la campaña por `codigo` (política de lectura pública, excepción X5; sin ella, el mismo 404) → fijar la empresa → validar → tope por campaña y
+  crear nada) → ubicar la campaña por `codigo` (política de lectura (4.8); sin ella, el mismo 404) → fijar la empresa → validar → tope por campaña y
   ventana (contador en memoria, con `Retry-After`) → ¿marca de prueba válida (firma y 24 horas)? → idempotencia por `leads.id_externo = registro_id` (la da seguimiento).
 - **Validar y recalcular:** carga el cuestionario de la campaña (congelado al publicar); valida cada respuesta con las reglas de hoy (obligatorias, correo, WhatsApp de 9
   dígitos, opciones que existen, palabra de confirmación sin tildes ni mayúsculas); **calcula `calificado` y `puntaje` con `calificar`** (ninguna opción que
@@ -344,13 +375,15 @@ página subida) mandan este mismo cuerpo; el guion de Systeme.io detecta nombre,
   diga `config`, nunca del cuerpo). Después, si la campaña tiene `fecha_evento_id` (por la respuesta de tipo `sesion` o la única fecha), la
   inscripción de eventos. Después, la cola de conversiones: dos filas en `eventos_salida` (R33). La atribución no se guarda: la campaña queda en `leads.campana_id`. Por último, si el lead es nuevo y calificó, `EncolarPlantilla`
   (pregunta 13). Cada paso es idempotente: si uno falla, el reintento con el mismo `registro_id` continúa desde donde quedó y no duplica.
-- **Parcial (paso 1):** va a los interesados de seguimiento (su API, por acordar); no crea lead ni oportunidad; sale una sola vez por registro.
+- **Registro parcial (paso 1: quien deja sus datos y no termina):** **sin API de interesados y sin tabla nueva** (seguimiento los resuelve con sus propias tablas cuando campañas y eventos estén en `main`), la 024 responde
+  202 y **no guarda nada** de un envío con `completo = false`: no crea lead, oportunidad ni interesado, y no hace falta idempotencia. El guion lo sigue mandando (un solo contrato). Hoy tampoco llegaba a ningún lado:
+  `CONTRATO-REGISTRO.md` dice «falta el receptor». Cambiarlo toca una regla aprobada (R26) y por eso es la **pregunta 30** de `spec.md`, con su recomendada.
 - **Prueba:** si la `marca_prueba` es válida y de esa campaña, solo se escribe `landings.prueba_en` (y la auditoría) y se responde como éxito; el Pixel de la página
   tampoco manda `Lead` ni «Se registró» en una prueba (lo hace el guion de medición).
 - **Respuesta fija:** 202 con el mismo cuerpo exista o no la persona; los errores de seguimiento se traducen sin revelar nada.
 - **Qué NO hace:** no usa cookies de sesión, no identifica por IP salvo para el consentimiento, y no registra teléfonos ni nombres en trazas.
 - **Números iniciales** (por configuración; pregunta 11): cuerpo 16 KB, 5 pedidos a la vez por campaña, 60 registros por minuto por campaña.
-- **Etapas del recorrido:** no hay `POST /l/{codigo}/etapas` mientras no se apruebe la excepción X4; la página manda sus etapas al Pixel de Meta y nada más. Con X4 aprobada, vuelve la ruta con el mismo orden fijo, sin datos de la persona y con tope propio por visita.
+- **Etapas del recorrido:** no hay `POST /l/{codigo}/etapas` (X4: basta el Pixel de Meta); la página manda sus etapas al Pixel y nada más.
 
 ## 10. Meta, simulado en local: webhooks, Lead Ads y Conversions API
 Todo lo que llega o sale hacia Meta se prueba contra un **servicio falso** (`servicios_falsos`, como hizo la spec 012). Las URL base de la Graph API y de
@@ -363,7 +396,7 @@ de Meta** (webhooks, Lead Ads Retrieval, Conversions API, estadísticas de Pixel
    hexadecimales (se decodifican con `hex`); todo lo demás es 401 sin tocar la base. Nada de criptografía a mano; el secreto y la firma no van a trazas.
 3. **Guardar una sola vez:** el cuerpo se parte en avisos; cada uno recibe su `id_externo` (el `leadgen_id`, o un hash del contenido si no trae uno) y se
    inserta con `ON CONFLICT (proveedor, id_externo) DO NOTHING`; repetido = 200 sin reprocesar. Una transacción corta (ARCH-06) y sin llamar a Meta con ella abierta.
-4. **Ubicar la empresa:** por el `page_id` de `canales` (política de lectura pública, excepción X5); sin empresa, el aviso termina en `sin_empresa`.
+4. **Ubicar la empresa:** por el `page_id` de `canales` (política de lectura (4.8)); sin empresa, el aviso termina en `sin_empresa`.
 5. **Procesar fuera del pedido:** un trabajador supervisado, acotado con semáforo, cancelable y con apagado ordenado (ARCH-07) toma los pendientes con
    `FOR UPDATE SKIP LOCKED` y llama a quien registró el proveedor (`webhooks-api::ProcesadorDeAvisos`). `captacion` registra el de `leadgen`; **chats
    registra el suyo para los mensajes de WhatsApp** (su origen `(c:código)` y `ctwa_clid` no se tocan aquí). Éxito = `procesado_en`; fallo = `error` corto
@@ -380,7 +413,9 @@ de Meta** (webhooks, Lead Ads Retrieval, Conversions API, estadísticas de Pixel
 8. **Lectura del Pixel:** al comprobar el paso 6 (y al pedirlo la persona), `anuncios` pide a la Graph API simulada los conteos de las etapas del Pixel de la cuenta (hasta los 7 días que
    Meta permite) **sin guardarlos**; un semáforo en memoria deja un solo lector por Pixel y no repite una lectura hecha hace menos de 60 s. Si ya cuenta «Entró» después de aprobar, se marca sola la
    comprobación 2.
-9. **Purga:** la hace el mismo trabajador: avisos procesados y eventos de salida enviados a los 90 días (el número lo confirma el dueño: pregunta 23).
+9. **Sin chatbot:** la 024 **no depende** de `/v1/bot`, de `client_id`, del estado «bot» de una conversación ni de las calificaciones (la otra sesión los está quitando de `main`). La confirmación por
+    WhatsApp es solo `EncolarPlantilla::encolar`: el mensaje **queda en cola y no sale** hasta que se conecte WhatsApp; el E2E comprueba únicamente que se encoló, una vez.
+10. **Purga:** la hace el mismo trabajador: avisos procesados y eventos de salida enviados a los 90 días (el número lo confirma el dueño: pregunta 23).
 
 ## 11. Lo que se consume y lo que se pide a otras sesiones
 | API | De quién | Estado | Qué pasa mientras |
@@ -389,14 +424,16 @@ de Meta** (webhooks, Lead Ads Retrieval, Conversions API, estadísticas de Pixel
 | La **vía** del lead (`landing` o `formulario_meta`) en `RegistroLanding`, o una operación hermana | seguimiento | **por pedir** | Lead Ads usa el doble |
 | El tipo de `respuestas` y cómo se guarda una opción múltiple en `lead_respuestas` | seguimiento | **por acordar** | se asume `Vec<(PreguntaId, String)>` |
 | `PreguntaId` (y `CampanaId`) en `kernel` con `id!` | kernel (compartido) | **por pedir** | se avisa antes de tocar |
-| Interesados (registro parcial) | seguimiento (viven en seguimiento) | **por pedir** | el parcial no se guarda: el servicio responde 202 y el reintento lo repite |
+| Interesados (registro parcial) | seguimiento: **sin API y sin tablas nuevas**, lo hará con campañas y eventos en `main` | **no se depende de ella** | el parcial responde 202 y no se guarda (pregunta 30) |
 | `conversaciones_api::EncolarPlantilla` | chats | acordada | doble de prueba |
 | Inscripción de eventos y `REGISTRO_CERRADO` | agente principal (spec 020) | **por acordar** la firma | doble de prueba |
 | Una consulta de eventos para el embudo (inscritos, confirmados, asistentes por lote de contactos) | agente principal | **por pedir** | el embudo muestra registros y etapas, sin lo de eventos |
 | `campanas_api::{nombres, ConsultaCampanas, RegistrarAtribucion, ValidarPrueba}` | **esta spec** | se ofrece | — |
 | `archivos`: tipos `application/zip` y `text/html`, tope de bytes | archivos | **por pedir** | sin ello no se puede guardar la landing |
 | `render`: `POST /pagina/capturar` y `/pagina/sondear` | spec aparte de `render` | si la pregunta 3 es (a) | navegador falso |
-| `ia`: ninguna API nueva (cola propia, pregunta 17) | ia | — | — |
+| `ia`: `ia_trabajos.campana_id`, `publicacion_id` nulo y el `CHECK` de uno de los dos | **esta spec (T0)**: el módulo es del dueño | se escribe sobre `fix/claves-foraneas-46` | — |
+| `seguimiento_api::…pregunta_tiene_respuestas(empresa, PreguntaId)` (lectura por lotes) | seguimiento | **por pedir** | sin ella se retira en vez de editar (4.8) |
+| Política de lectura de `conversaciones.canales` por `page_id` | chats | **por pedir** | solo `campanas` tiene la suya hasta entonces; Lead Ads usa el doble |
 
 ## 12. Permisos (al final de `kernel::Permiso`; migración 0013 de `usuarios`, reservada)
 Después del último fusionado de cada rama (hoy `seguimiento:ver_todo`; chats y la spec 020 traen los suyos): se avisa a la sesión «crm backend»
@@ -419,7 +456,7 @@ públicas y los webhooks **no usan permisos**: se protegen por firma, tope, marc
 (`config`: App Secret, verify token, URL base de la Graph API y de la Conversions API, orígenes de las landings, IP del proxy, topes; `cliente_http`:
 `get_json`), `apps/api` (composición, trabajadores, rutas públicas fuera de `exigir_sesion`, servicios falsos), `architecture-tests` (`MODULOS_CQRS`,
 ciclos y la lista de crates de infraestructura con los nuevos), `docs/api/openapi.json`, `scripts/e2e.sh`, `deploy/local/compose.yaml` (`render`
-ampliado y `ffmpeg` si hace falta) y `AGENTS.md` (tabla «Piezas que ya existen»). Cambios en módulos ajenos (se piden, no se hacen aquí): `ia` (columna `ia_trabajos.campana_id` y que `publicacion_id` admita nulo, §4.3), `archivos` (tipos y tope) y `chats` (la clave foránea de `canales.integracion_id` y `cuenta_anuncios_id` hacia las tablas de `anuncios`; y la política de lectura pública de `canales` si X5 se aprueba). Piezas de otras sesiones: la API de seguimiento y sus claves
+ampliado y `ffmpeg` si hace falta) y `AGENTS.md` (tabla «Piezas que ya existen»). Cambios en `ia` (del dueño, **los hace la T0 de esta spec**): `ia_trabajos.campana_id`, `publicacion_id` nulo y el `CHECK` de uno de los dos (§4.3), sobre `fix/claves-foraneas-46`. Cambios en módulos ajenos (se piden): `archivos` (tipos y tope) y `chats` (la clave foránea de `canales.integracion_id` y `cuenta_anuncios_id` hacia las tablas de `anuncios`; y la política de lectura de `canales` por `page_id`, §4.8). Piezas de otras sesiones: la API de seguimiento y sus claves
 foráneas, `contactos`, chats, eventos y ventas (spec 020), `archivos` (tipos) y `render`. **No se toca ninguna tabla ajena.**
 
 ## 14. Auditoría (acción · entidad · `entidad_id`)
@@ -449,7 +486,7 @@ La marca de prueba inválida deja `registro_con_marca_invalida`. No se guardan n
   de texto, puente de imágenes, navegador/`render`): crear una campaña y su cuestionario → **generar** → **revisar** → completar los **seis pasos** con la marca
   de prueba → publicar → registrarse por la landing (calificado y no calificado) → comprobar que el lead **llegó a seguimiento** con su campaña y que la
   Conversions API falsa recibió el evento con los mismos `event_ids`; un aviso `leadgen` firmado (y otro con firma mala). Sin red externa ni secretos reales.
-- **Seguridad** (demostradas fallando: se rompe, se mira que falle y se restaura): firma ausente, ajena y con un byte cambiado; verify token malo; 404 uniforme;
+- **Seguridad** (demostradas fallando: se rompe, se mira que falle y se restaura): **las cuatro de la política de lectura pública (4.8)** (sin código fijado no se ve nada; con el código de otra campaña no se ve esta; una no publicada no se ve; nunca se listan varias); `CHECK` del descarte de un hallazgo y hallazgo del formulario que no se descarta; una pregunta con respuestas que no se edita en su sitio; firma ausente, ajena y con un byte cambiado; verify token malo; 404 uniforme;
   entradas hostiles; zip con `..` y que se infla; SSRF en una URL de referencia; empresa suspendida; ids de otra empresa; datos personales y secretos fuera de
   las trazas y de `eventos_salida` una vez enviado; `cargo audit` y `cargo deny` con los crates nuevos.
 - `apps/api/tests/sentencias.rs` mide cada ruta nueva; los `GET` no escriben; el `POST` público tiene su tope (el número del registro completo se acuerda con la
