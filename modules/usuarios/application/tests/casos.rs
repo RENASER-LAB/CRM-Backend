@@ -481,7 +481,7 @@ async fn consulta_personas_da_la_persona_del_correo_y_todas_sus_membresias() {
 
 #[tokio::test]
 async fn consulta_personas_da_las_personas_activas_de_la_empresa_con_un_permiso() {
-    // Aceptación: 017-A40
+    // Lo usa el listado de asesores de la spec 017 (017-A40, en el PR de chats); aquí aún no hay esa spec.
     let s = servicio().await;
     let mut ids = Vec::new();
     for (correo, rol_) in [
