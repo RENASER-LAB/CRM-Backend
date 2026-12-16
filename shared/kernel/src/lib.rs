@@ -64,6 +64,15 @@ id!(
     "una oportunidad: el interés de un contacto en una marca"
 );
 id!(TareaId, "una tarea de seguimiento de una oportunidad");
+id!(CampanaId, "una campaña de anuncios de una marca");
+id!(
+    LeadId,
+    "un lead: un registro de interés llegado por una landing o un formulario de Meta"
+);
+id!(
+    PreguntaId,
+    "una pregunta de un formulario o cuestionario de captación"
+);
 
 /// Versión de un registro para que dos ediciones simultáneas no se pisen: se edita solo si coincide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
