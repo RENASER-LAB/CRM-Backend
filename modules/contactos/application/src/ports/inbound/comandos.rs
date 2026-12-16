@@ -2,6 +2,7 @@
 
 use crate::use_cases::ErrorContactos;
 use crate::vista::{ConsentimientoVista, ContactoVista};
+use contactos_domain::IdentidadId;
 use kernel::{Actor, ContactoId, EmpresaId, Version};
 use std::future::Future;
 
@@ -23,6 +24,15 @@ pub struct EditarContacto {
     pub nombre: Option<Option<String>>,
     pub tipo_documento: Option<Option<String>>,
     pub numero_documento: Option<Option<String>>,
+}
+
+/// Agregar un teléfono, correo o id de WhatsApp a un contacto que ya existe; exige la versión que se leyó.
+#[derive(Debug, Clone)]
+pub struct AgregarIdentidad {
+    pub version: Version,
+    /// `telefono`, `email` o `whatsapp_id`.
+    pub tipo: String,
+    pub valor: String,
 }
 
 /// Registrar que el contacto acepta (`otorgado`) o retira un consentimiento.
@@ -49,6 +59,25 @@ pub trait ComandosContactos: Send + Sync {
         empresa: EmpresaId,
         contacto: ContactoId,
         datos: EditarContacto,
+    ) -> impl Future<Output = Result<ContactoVista, ErrorContactos>> + Send;
+    /// Suma una identidad al contacto ([`AgregarIdentidad`]); sube la versión del contacto. Un valor que ya existe en la
+    /// empresa es [`ErrorContactos::IdentidadRepetida`].
+    fn agregar_identidad(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+        datos: AgregarIdentidad,
+    ) -> impl Future<Output = Result<ContactoVista, ErrorContactos>> + Send;
+    /// Quita una identidad del contacto; exige la versión que se leyó y sube la del contacto. Siempre queda al menos una
+    /// ([`ErrorContactos::UltimaIdentidad`]).
+    fn quitar_identidad(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+        identidad: IdentidadId,
+        version: Version,
     ) -> impl Future<Output = Result<ContactoVista, ErrorContactos>> + Send;
     /// Agrega una fila al historial y devuelve lo registrado.
     fn registrar_consentimiento(

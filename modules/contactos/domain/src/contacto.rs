@@ -4,6 +4,7 @@ use crate::consentimiento::Consentimiento;
 use crate::valores::{Correo, Documento, ErrorDato, IdWhatsapp, NombreContacto, Telefono};
 use kernel::{ContactoId, Version};
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 /// Qué clase de dato identifica al contacto. Un contacto puede tener uno de cada clase como principal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,9 +35,27 @@ impl TipoIdentidad {
     }
 }
 
+/// Id de una identidad de un contacto (la fila de su teléfono, correo o id de WhatsApp). Lo genera la base con `uuidv7()`; sirve
+/// para quitarla (`DELETE …/identidades/{identidad_id}`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct IdentidadId(Uuid);
+
+impl IdentidadId {
+    /// Envuelve un `Uuid` que ya existe (de la base o de la ruta HTTP).
+    pub const fn desde(uuid: Uuid) -> Self {
+        Self(uuid)
+    }
+
+    /// Devuelve el `Uuid` de adentro, para guardarlo o enviarlo.
+    pub const fn valor(self) -> Uuid {
+        self.0
+    }
+}
+
 /// Una de las formas de encontrar al contacto: su teléfono, su correo o su id de WhatsApp. Se arma desde el almacén.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Identidad {
+    pub id: IdentidadId,
     pub tipo: TipoIdentidad,
     pub valor: String,
     pub es_principal: bool,
@@ -131,6 +150,30 @@ impl NuevoContacto {
             v.push((TipoIdentidad::WhatsappId, w.como_texto()));
         }
         v
+    }
+}
+
+/// Una identidad que se agrega a un contacto que ya existe, validada según su tipo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NuevaIdentidad {
+    pub tipo: TipoIdentidad,
+    /// El valor ya normalizado: teléfono E.164, correo en minúsculas o id de WhatsApp sin espacios.
+    pub valor: String,
+}
+
+impl NuevaIdentidad {
+    /// Valida el `tipo` (`telefono`, `whatsapp_id` o `email`) y el `valor` con el tipo de valor que le toca
+    /// ([`Telefono`], [`Correo`] o [`IdWhatsapp`]). Un valor malo es un dato inválido del campo `valor`.
+    pub fn validar(tipo: &str, valor: &str) -> Result<Self, ErrorDato> {
+        let tipo = TipoIdentidad::desde_texto(tipo)?;
+        let normalizado = match tipo {
+            TipoIdentidad::Telefono => Telefono::nuevo(valor).map(|t| t.como_texto().to_owned()),
+            TipoIdentidad::Email => Correo::nuevo(valor).map(|c| c.como_texto().to_owned()),
+            TipoIdentidad::WhatsappId => IdWhatsapp::nuevo(valor).map(|w| w.como_texto().to_owned()),
+        };
+        normalizado
+            .map(|valor| Self { tipo, valor })
+            .map_err(|e| ErrorDato::de("valor", &e.motivo))
     }
 }
 
@@ -279,6 +322,42 @@ mod pruebas {
     }
 
     #[test]
+    fn una_identidad_nueva_se_valida_segun_su_tipo_y_dice_el_campo_valor() {
+        // 015-R17
+        for (tipo, valor, esperado) in [
+            ("telefono", " +51 987 654 321 ", "+51987654321"),
+            ("email", "Rosa@Renaser.PE", "rosa@renaser.pe"),
+            ("whatsapp_id", " 51987654321 ", "51987654321"),
+        ] {
+            assert_eq!(
+                NuevaIdentidad::validar(tipo, valor).unwrap().valor,
+                esperado,
+                "{tipo}"
+            );
+        }
+        for (tipo, malo) in [
+            ("telefono", "987654321"),
+            ("telefono", ""),
+            ("email", "sin-arroba"),
+            ("whatsapp_id", "con espacio"),
+            ("whatsapp_id", ""),
+        ] {
+            assert_eq!(
+                NuevaIdentidad::validar(tipo, malo).unwrap_err().campo,
+                "valor",
+                "{tipo} {malo:?}"
+            );
+        }
+        for tipo in ["correo", "Telefono", "", "sms"] {
+            assert_eq!(
+                NuevaIdentidad::validar(tipo, "x").unwrap_err().campo,
+                "tipo",
+                "{tipo:?}"
+            );
+        }
+    }
+
+    #[test]
     fn el_tipo_de_identidad_vuelve_a_su_texto_y_uno_desconocido_no() {
         for t in [
             TipoIdentidad::Telefono,
@@ -302,11 +381,11 @@ mod pruebas {
         let c = CambiosContacto::validar(DatosCambio {
             nombre: Some(Some("Ana Ríos")),
             tipo_documento: Some(Some("ce")),
-            numero_documento: Some(Some("a1234567")),
+            numero_documento: Some(Some("a12345678")),
         })
         .unwrap();
         assert_eq!(c.nombre.unwrap().unwrap().como_texto(), "Ana Ríos");
-        assert_eq!(c.documento.unwrap().unwrap().numero.como_texto(), "A1234567");
+        assert_eq!(c.documento.unwrap().unwrap().numero.como_texto(), "A12345678");
         let c = CambiosContacto::validar(DatosCambio {
             tipo_documento: Some(None),
             numero_documento: Some(None),

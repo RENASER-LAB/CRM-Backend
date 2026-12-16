@@ -5,12 +5,16 @@
 
 use crate::auditoria::{self, FilaCambio};
 use crate::filas::leer_fila;
-use contactos_application::ports::outbound::{ErrorGuardar, GuardarConsentimiento, GuardarContacto};
+use contactos_application::ports::outbound::{
+    ErrorGuardar, GuardarConsentimiento, GuardarContacto, GuardarIdentidad,
+};
 use contactos_domain::{
-    CambiosContacto, Consentimiento, Contacto, NuevoConsentimiento, NuevoContacto, Telefono,
+    CambiosContacto, Consentimiento, Contacto, IdentidadId, NuevaIdentidad, NuevoConsentimiento,
+    NuevoContacto, Telefono,
 };
 use kernel::{Autor, ContactoId, EmpresaId, ErrorAlmacen, EventoAuditoria, RegistrarAuditoria, Version};
 use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
+use sqlx::PgConnection;
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -235,6 +239,148 @@ impl GuardarContacto for EscrituraContactosPg {
         // Perder la carrera tres veces seguidas no es una falla interna: el contacto del que ganó existe, pero no se pudo
         // leer a tiempo. Se responde «no disponible» (503) y quien llama puede reintentar.
         Err(ErrorGuardar::Almacen(ErrorAlmacen::NoDisponible))
+    }
+}
+
+/// Sube la versión del contacto solo si coincide con `version`, dentro de la transacción ya abierta. Es lo primero que hacen
+/// agregar y quitar una identidad: el `UPDATE` bloquea la fila del contacto, así que dos cambios a la vez se ordenan y el segundo
+/// ve la versión nueva (y falla con [`ErrorGuardar::ConflictoVersion`], o lee el estado ya cambiado). Si no toca la fila, una
+/// lectura dice si el contacto no existe o si cambió la versión; en los dos casos el llamador no confirma la transacción.
+async fn subir_version(
+    tx: &mut PgConnection,
+    empresa: EmpresaId,
+    contacto: ContactoId,
+    version: Version,
+) -> Result<(), ErrorGuardar> {
+    let subida: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE contactos.contactos SET version = version + 1, actualizado_en = now()
+         WHERE empresa_id = $1 AND id = $2 AND version = $3
+         RETURNING id",
+    )
+    .bind(empresa.valor())
+    .bind(contacto.valor())
+    .bind(version.0)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(error_al_guardar)?;
+    if subida.is_some() {
+        return Ok(());
+    }
+    let existe = leer_fila(tx, empresa, contacto).await?.is_some();
+    Err(if existe {
+        ErrorGuardar::ConflictoVersion
+    } else {
+        ErrorGuardar::NoExiste
+    })
+}
+
+impl GuardarIdentidad for EscrituraContactosPg {
+    /// En una transacción fijada a la empresa: sube la versión con [`subir_version`], inserta la identidad (principal de su
+    /// tipo solo si no hay otra de ese tipo, decidido en el mismo `INSERT`), lee el contacto con [`leer_fila`] y anota
+    /// `agregar_identidad`. Un valor que ya existe en la empresa rompe `identidades_unicas` y se deshace todo, la versión también.
+    async fn agregar_identidad(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+        nueva: &NuevaIdentidad,
+        version: Version,
+    ) -> Result<Contacto, ErrorGuardar> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        subir_version(&mut tx, empresa, contacto, version).await?;
+        let es_principal: bool = sqlx::query_scalar(
+            "INSERT INTO contactos.contacto_identidades (empresa_id, contacto_id, tipo, valor, es_principal)
+             SELECT $1, $2, $3, $4, NOT EXISTS (
+                 SELECT 1 FROM contactos.contacto_identidades
+                 WHERE empresa_id = $1 AND contacto_id = $2 AND tipo = $3 AND es_principal)
+             RETURNING es_principal",
+        )
+        .bind(empresa.valor())
+        .bind(contacto.valor())
+        .bind(nueva.tipo.como_texto())
+        .bind(&nueva.valor)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(error_al_guardar)?;
+        let actual = leer_fila(&mut tx, empresa, contacto)
+            .await?
+            .ok_or_else(no_aparece)?
+            .a_contacto()?;
+        let evento = auditoria::al_agregar_identidad(autor, empresa, contacto, nueva.tipo, es_principal)?;
+        auditoria::anotar(&mut tx, &evento).await?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(actual)
+    }
+
+    /// En una transacción fijada a la empresa: sube la versión con [`subir_version`] y borra la identidad solo si el contacto
+    /// tiene otra (el `DELETE` cuenta sus identidades; la fila del contacto ya está bloqueada, así que dos bajas a la vez no
+    /// pueden dejarlo en cero). Si no borró nada, una lectura dice si la identidad no es de ese contacto o era la última, y no
+    /// se confirma nada. Si quitó la principal de su tipo, la más antigua de ese tipo pasa a ser la principal. Anota
+    /// `quitar_identidad`.
+    async fn quitar_identidad(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+        identidad: IdentidadId,
+        version: Version,
+    ) -> Result<Contacto, ErrorGuardar> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        subir_version(&mut tx, empresa, contacto, version).await?;
+        let borrada: Option<(String, bool)> = sqlx::query_as(
+            "DELETE FROM contactos.contacto_identidades d
+             WHERE d.empresa_id = $1 AND d.contacto_id = $2 AND d.id = $3
+               AND (SELECT count(*) FROM contactos.contacto_identidades x
+                    WHERE x.empresa_id = $1 AND x.contacto_id = $2) > 1
+             RETURNING d.tipo, d.es_principal",
+        )
+        .bind(empresa.valor())
+        .bind(contacto.valor())
+        .bind(identidad.valor())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_al_guardar)?;
+        let Some((tipo, era_principal)) = borrada else {
+            let es_del_contacto: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM contactos.contacto_identidades
+                                WHERE empresa_id = $1 AND contacto_id = $2 AND id = $3)",
+            )
+            .bind(empresa.valor())
+            .bind(contacto.valor())
+            .bind(identidad.valor())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+            tx.rollback().await.map_err(error_almacen)?;
+            return Err(if es_del_contacto {
+                ErrorGuardar::UltimaIdentidad
+            } else {
+                ErrorGuardar::IdentidadNoExiste
+            });
+        };
+        if era_principal {
+            sqlx::query(
+                "UPDATE contactos.contacto_identidades SET es_principal = true
+                 WHERE id = (SELECT id FROM contactos.contacto_identidades
+                             WHERE empresa_id = $1 AND contacto_id = $2 AND tipo = $3
+                             ORDER BY creado_en, id LIMIT 1)
+                   AND empresa_id = $1",
+            )
+            .bind(empresa.valor())
+            .bind(contacto.valor())
+            .bind(&tipo)
+            .execute(&mut *tx)
+            .await
+            .map_err(error_al_guardar)?;
+        }
+        let actual = leer_fila(&mut tx, empresa, contacto)
+            .await?
+            .ok_or_else(no_aparece)?
+            .a_contacto()?;
+        let evento = auditoria::al_quitar_identidad(autor, empresa, contacto, &tipo, era_principal)?;
+        auditoria::anotar(&mut tx, &evento).await?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(actual)
     }
 }
 

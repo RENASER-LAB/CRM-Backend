@@ -142,11 +142,13 @@ impl NombreContacto {
     }
 }
 
-/// Qué documento es: DNI, carné de extranjería o pasaporte.
+/// Qué documento es: DNI, carné de extranjería, RUC o pasaporte. Cada uno tiene su regla de número (decisión del dueño,
+/// 2026-12-16): ver [`TipoDocumento::regla`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TipoDocumento {
     Dni,
     Ce,
+    Ruc,
     Pasaporte,
 }
 
@@ -156,6 +158,7 @@ impl TipoDocumento {
         match self {
             Self::Dni => "dni",
             Self::Ce => "ce",
+            Self::Ruc => "ruc",
             Self::Pasaporte => "pasaporte",
         }
     }
@@ -165,31 +168,60 @@ impl TipoDocumento {
         match texto {
             "dni" => Ok(Self::Dni),
             "ce" => Ok(Self::Ce),
+            "ruc" => Ok(Self::Ruc),
             "pasaporte" => Ok(Self::Pasaporte),
-            _ => Err(ErrorDato::de("tipo_documento", "usa dni, ce o pasaporte")),
+            _ => Err(ErrorDato::de("tipo_documento", "usa dni, ce, ruc o pasaporte")),
+        }
+    }
+
+    /// La regla del número de este tipo: cuántos caracteres (mínimo y máximo) y si son solo dígitos o también letras. Es la
+    /// misma que exige el CHECK `contactos_documento_por_tipo` de la base: DNI, 8 dígitos; carné de extranjería, de 9 a 12
+    /// letras o dígitos; RUC, 11 dígitos; pasaporte, de 6 a 12 letras o dígitos.
+    pub const fn regla(self) -> (usize, usize, bool) {
+        match self {
+            Self::Dni => (8, 8, true),
+            Self::Ce => (9, 12, false),
+            Self::Ruc => (11, 11, true),
+            Self::Pasaporte => (6, 12, false),
+        }
+    }
+
+    /// Lo que se le dice a quien escribió mal el número de este tipo.
+    const fn mensaje(self) -> &'static str {
+        match self {
+            Self::Dni => "un DNI tiene 8 dígitos",
+            Self::Ce => "un carné de extranjería tiene de 9 a 12 letras o dígitos",
+            Self::Ruc => "un RUC tiene 11 dígitos",
+            Self::Pasaporte => "un pasaporte tiene de 6 a 12 letras o dígitos",
         }
     }
 }
 
-/// Número del documento: de 4 a 20 letras y dígitos, en mayúsculas.
+/// Número del documento, ya validado contra la regla de su tipo y en mayúsculas.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NumeroDocumento(String);
 
 impl NumeroDocumento {
-    /// Quita los espacios del borde, pasa a mayúsculas y revisa el largo y que sean solo letras y dígitos ASCII.
-    pub fn nuevo(texto: &str) -> Result<Self, ErrorDato> {
+    /// Quita los espacios del borde, pasa a mayúsculas y revisa la regla del `tipo` ([`TipoDocumento::regla`]): largo y
+    /// solo letras y dígitos ASCII (solo dígitos para DNI y RUC). Un número no se valida sin su tipo.
+    pub fn nuevo(tipo: TipoDocumento, texto: &str) -> Result<Self, ErrorDato> {
         let t = texto.trim().to_ascii_uppercase();
-        if (4..=20).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        let (minimo, maximo, solo_digitos) = tipo.regla();
+        let alfabeto = |b: u8| {
+            if solo_digitos {
+                b.is_ascii_digit()
+            } else {
+                b.is_ascii_alphanumeric()
+            }
+        };
+        if (minimo..=maximo).contains(&t.len()) && t.bytes().all(alfabeto) {
             Ok(Self(t))
         } else {
-            Err(ErrorDato::de(
-                "numero_documento",
-                "debe tener de 4 a 20 letras o dígitos",
-            ))
+            Err(ErrorDato::de("numero_documento", tipo.mensaje()))
         }
     }
 
-    /// El número de documento en mayúsculas, tal como se guarda y se compara. Lo usan los adaptadores de salida y las vistas.
+    /// El número en mayúsculas, tal como se guarda y se compara. Lo usan los adaptadores de salida y las vistas.
     pub fn como_texto(&self) -> &str {
         &self.0
     }
@@ -205,9 +237,10 @@ pub struct Documento {
 impl Documento {
     /// Valida el tipo y el número juntos y devuelve el primer error.
     pub fn nuevo(tipo: &str, numero: &str) -> Result<Self, ErrorDato> {
+        let tipo = TipoDocumento::desde_texto(tipo)?;
         Ok(Self {
-            tipo: TipoDocumento::desde_texto(tipo)?,
-            numero: NumeroDocumento::nuevo(numero)?,
+            tipo,
+            numero: NumeroDocumento::nuevo(tipo, numero)?,
         })
     }
 }
@@ -312,22 +345,61 @@ mod pruebas {
     }
 
     #[test]
-    fn el_documento_pide_tipo_conocido_y_numero_de_4_a_20_letras_o_digitos() {
-        let d = Documento::nuevo("dni", " 0123456a ").unwrap();
-        assert_eq!(d.tipo, TipoDocumento::Dni);
-        assert_eq!(d.numero.como_texto(), "0123456A");
-        assert_eq!(
-            Documento::nuevo("DNI", "12345678").unwrap_err().campo,
-            "tipo_documento"
-        );
-        assert_eq!(
-            Documento::nuevo("licencia", "12345678").unwrap_err().campo,
-            "tipo_documento"
-        );
-        for malo in ["123", "", "1234 5678", "12-345678", "ñandú1234", &"1".repeat(21)] {
+    fn cada_tipo_de_documento_acepta_su_regla_y_pasa_el_numero_a_mayusculas() {
+        // 015-A21: DNI 8 dígitos, CE de 9 a 12, RUC 11 dígitos, pasaporte de 6 a 12.
+        for (tipo, numero, esperado) in [
+            ("dni", " 01234567 ", "01234567"),
+            ("ruc", "20123456789", "20123456789"),
+            ("ce", "a12345678", "A12345678"),
+            ("ce", "123456789", "123456789"),
+            ("ce", "abcdefgh1234", "ABCDEFGH1234"),
+            ("pasaporte", "ab1234", "AB1234"),
+            ("pasaporte", "ab1234567890", "AB1234567890"),
+        ] {
+            let d = Documento::nuevo(tipo, numero).unwrap();
             assert_eq!(
-                Documento::nuevo("ce", malo).unwrap_err().campo,
+                (d.tipo.como_texto(), d.numero.como_texto()),
+                (tipo, esperado),
+                "{tipo} {numero}"
+            );
+        }
+    }
+
+    #[test]
+    fn un_numero_que_no_cumple_la_regla_de_su_tipo_se_rechaza() {
+        for (tipo, malo) in [
+            ("dni", "1234567"),
+            ("dni", "123456789"),
+            ("dni", "1234567A"),
+            ("dni", "1234 5678"),
+            ("dni", "１２３４５６７８"),
+            ("dni", ""),
+            ("ruc", "2012345678"),
+            ("ruc", "201234567890"),
+            ("ruc", "2012345678A"),
+            ("ce", "12345678"),
+            ("ce", "1234567890123"),
+            ("ce", "A1234-5678"),
+            ("ce", "ñandú12345"),
+            ("pasaporte", "AB123"),
+            ("pasaporte", "AB12345678901"),
+            ("pasaporte", "AB 1234"),
+            ("pasaporte", &"1".repeat(5000)),
+        ] {
+            assert_eq!(
+                Documento::nuevo(tipo, malo).unwrap_err().campo,
                 "numero_documento",
+                "{tipo} {malo:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn un_tipo_de_documento_desconocido_se_rechaza_con_su_campo() {
+        for malo in ["DNI", "licencia", "", "dni ", "RUC", "carnet"] {
+            assert_eq!(
+                Documento::nuevo(malo, "12345678").unwrap_err().campo,
+                "tipo_documento",
                 "{malo:?}"
             );
         }
@@ -335,7 +407,12 @@ mod pruebas {
 
     #[test]
     fn cada_tipo_de_documento_vuelve_a_su_texto() {
-        for t in [TipoDocumento::Dni, TipoDocumento::Ce, TipoDocumento::Pasaporte] {
+        for t in [
+            TipoDocumento::Dni,
+            TipoDocumento::Ce,
+            TipoDocumento::Ruc,
+            TipoDocumento::Pasaporte,
+        ] {
             assert_eq!(TipoDocumento::desde_texto(t.como_texto()).unwrap(), t);
         }
     }

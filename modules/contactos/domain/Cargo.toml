@@ -9,8 +9,6 @@ publish.workspace = true
 kernel.workspace = true
 time.workspace = true
 thiserror.workspace = true
-
-[dev-dependencies]
 uuid.workspace = true
 
 [lints]

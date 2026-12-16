@@ -1,6 +1,9 @@
 //! Consulta y comando al módulo de contactos por su API pública (`contactos-api`), nunca por sus tablas (ARCH-04).
 
-use contactos_api::{BuscarOCrearContacto, ConsultaContactos, ContactoResumen, ErrorBuscarOCrear};
+use contactos_api::{
+    BuscarOCrearContacto, ConsultaContactos, ContactoResumen, ErrorBuscarOCrear, ErrorResumenes,
+    MAX_RESUMENES,
+};
 use kernel::{ContactoId, EmpresaId, ErrorAlmacen};
 use seguimiento_application::ContactoVista;
 use seguimiento_application::ports::outbound::{ErrorContacto, LeerContactos, ResolverContacto};
@@ -39,17 +42,25 @@ impl<B: BuscarOCrearContacto, Q: ConsultaContactos> ResolverContacto for Contact
 }
 
 impl<B: BuscarOCrearContacto, Q: ConsultaContactos> LeerContactos for ContactosPorApi<B, Q> {
-    /// Lee de a un contacto con [`ConsultaContactos::resumen`] (la API de contactos todavía no lee por lotes: pregunta 6 de la
-    /// spec 018). Los ids que no existen en la empresa no salen.
+    /// Lee con [`ConsultaContactos::resumenes`], que es una sola sentencia por lote de hasta [`MAX_RESUMENES`]; la bandeja trae a
+    /// lo más 100 y el kanban a lo más 600, así que el pedido se parte en lotes de ese tamaño. Los ids que no existen en la
+    /// empresa no salen.
     async fn resumenes(
         &self,
         empresa: EmpresaId,
         ids: &[ContactoId],
     ) -> Result<Vec<ContactoVista>, ErrorAlmacen> {
         let mut vistas = Vec::with_capacity(ids.len());
-        for id in ids {
-            if let Some(r) = self.1.resumen(empresa, *id).await? {
-                vistas.push(a_vista(r));
+        for lote in ids.chunks(MAX_RESUMENES) {
+            match self.1.resumenes(empresa, lote).await {
+                Ok(resumenes) => vistas.extend(resumenes.into_iter().map(a_vista)),
+                Err(ErrorResumenes::Almacen(a)) => return Err(a),
+                // No puede pasar: el lote nunca pasa del tope.
+                Err(ErrorResumenes::Demasiados) => {
+                    return Err(ErrorAlmacen::Interno(
+                        "seguimiento: un lote de contactos pasó el tope de contactos-api".into(),
+                    ));
+                }
             }
         }
         Ok(vistas)

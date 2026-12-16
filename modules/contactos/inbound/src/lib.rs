@@ -8,7 +8,7 @@ mod dto;
 mod error;
 
 use axum::Router;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use contactos_application::{ComandosContactos, ConsultasContactos};
 use kernel::{ContactoId, EmpresaId};
 use std::sync::Arc;
@@ -26,6 +26,14 @@ where
         .route(
             "/v1/empresas/{empresa_id}/contactos/{contacto_id}",
             axum::routing::patch(comandos::editar::<C>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/contactos/{contacto_id}/identidades",
+            post(comandos::agregar_identidad::<C>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/contactos/{contacto_id}/identidades/{identidad_id}",
+            delete(comandos::quitar_identidad::<C>),
         )
         .route(
             "/v1/empresas/{empresa_id}/contactos/{contacto_id}/consentimiento",

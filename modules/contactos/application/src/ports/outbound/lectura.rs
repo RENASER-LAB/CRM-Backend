@@ -32,4 +32,11 @@ pub trait LeerResumenContacto: Send + Sync {
         empresa: EmpresaId,
         contacto: ContactoId,
     ) -> impl Future<Output = Result<Option<ContactoResumen>, ErrorAlmacen>> + Send;
+    /// Los resúmenes de esos contactos que sean de la empresa, ordenados por id, en una sola sentencia. El llamador ya acotó la
+    /// lista a [`contactos_api::MAX_RESUMENES`].
+    fn resumenes(
+        &self,
+        empresa: EmpresaId,
+        contactos: &[ContactoId],
+    ) -> impl Future<Output = Result<Vec<ContactoResumen>, ErrorAlmacen>> + Send;
 }

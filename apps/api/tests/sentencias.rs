@@ -44,7 +44,8 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// salen juntos), así que las lecturas miden igual que las de usuarios (7: dos de identidad, una para el estado de la
 /// empresa y `BEGIN`, `set_config`, `SELECT` y `COMMIT`). Crear (9) suma la lectura del contacto ya creado y el `INSERT`
 /// de su auditoría; editar (8) y registrar un consentimiento (8), el `INSERT` de la auditoría. La auditoría de la empresa
-/// suma el tercer módulo (`BEGIN`, `set_config`, `SELECT` y `COMMIT`): 11 → 15.
+/// suma el tercer módulo (`BEGIN`, `set_config`, `SELECT` y `COMMIT`): 11 → 15. Agregar una identidad (10) suma a editar el
+/// `INSERT` de la identidad; quitar la principal de su tipo (11) suma el `DELETE` y el `UPDATE` que promueve a la siguiente.
 ///
 /// Seguimiento (spec 018, 018-R17), medido con un Administrador ya enlazado (2 viajes de identidad y 1 para el estado de la
 /// empresa en todas). Lecturas: la bandeja (12) hace dos sentencias en su transacción (las cuentas y las filas) y lee los
@@ -54,7 +55,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// de si el asesor tiene la membresía activa; registrar una interacción (9)
 /// suma el `INSERT` de `atender`, porque la primera marca la atención; crear (15) incluye buscar o crear el contacto por
 /// `contactos_api` (su propia transacción y su auditoría). La auditoría de la empresa suma el cuarto módulo: 15 → 19.
-const TOPES: [(&str, usize); 37] = [
+const TOPES: [(&str, usize); 39] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -87,6 +88,11 @@ const TOPES: [(&str, usize); 37] = [
     ("GET /v1/empresas/{id}/contactos/{contacto}", 7),
     ("PATCH /v1/empresas/{id}/contactos/{contacto}", 8),
     ("POST /v1/empresas/{id}/contactos/{contacto}/consentimiento", 8),
+    ("POST /v1/empresas/{id}/contactos/{contacto}/identidades", 10),
+    (
+        "DELETE /v1/empresas/{id}/contactos/{contacto}/identidades/{identidad}",
+        11,
+    ),
     ("POST /v1/empresas/{id}/seguimiento/oportunidades", 15),
     ("GET /v1/empresas/{id}/seguimiento/leads", 12),
     ("GET /v1/empresas/{id}/seguimiento/kanban", 11),
@@ -435,6 +441,35 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     )
     .await;
 
+    // Identidades editables: agregar un teléfono y quitar la principal (la peor: además promueve a otra).
+    let principal = creado["identidades"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["tipo"] == "telefono")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    m.medir(
+        "POST /v1/empresas/{id}/contactos/{contacto}/identidades",
+        StatusCode::CREATED,
+        &t,
+        Method::POST,
+        &format!("{contacto}/identidades"),
+        Some(json!({"version": 2, "tipo": "telefono", "valor": "+51911111111"})),
+    )
+    .await;
+    m.medir(
+        "DELETE /v1/empresas/{id}/contactos/{contacto}/identidades/{identidad}",
+        ok,
+        &t,
+        Method::DELETE,
+        &format!("{contacto}/identidades/{principal}?version=3"),
+        None,
+    )
+    .await;
+
     // Seguimiento: crear una oportunidad, leerla de todas las formas, y moverla, asignarla, marcar una tarea y anotar una
     // interacción.
     let seg = format!("{empresa}/seguimiento");
@@ -448,6 +483,13 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
             Some(json!({"telefono": "+51911222333", "marca_id": uuid::Uuid::new_v4(), "origen": "landing"})),
         )
         .await;
+    // Dos más, sin medir: la bandeja y el kanban leen los contactos de las tres con UNA lectura por lotes, no una por contacto.
+    for tel in ["+51911222444", "+51911222555"] {
+        let cuerpo = json!({"telefono": tel, "marca_id": uuid::Uuid::new_v4()});
+        let ruta = format!("{seg}/oportunidades");
+        let (s, _, _) = pedir_como(app, Some(&t), Method::POST, &ruta, Some(cuerpo)).await;
+        assert_eq!(s, StatusCode::CREATED);
+    }
     let oportunidad = format!(
         "{seg}/oportunidades/{}",
         abierta["oportunidad"]["id"].as_str().unwrap()
@@ -643,4 +685,68 @@ fn los_viajes_suman_un_begin_por_transaccion() {
         ]),
         4
     );
+}
+
+/// La lectura por lotes de `contactos-api` es UNA sentencia de lectura: una transacción de la empresa (`BEGIN`, `set_config` y
+/// `COMMIT`) y un solo `SELECT`, sea cual sea la cantidad de ids (015-A27). Con una lista vacía no toca la base.
+#[tokio::test(flavor = "current_thread")]
+async fn los_resumenes_por_lotes_son_una_sola_sentencia() {
+    use contactos_api::ConsultaContactos;
+    use empresas_application::ServicioConsultasEmpresas;
+    use empresas_outbound::LecturaEmpresasPg;
+    use kernel::{ContactoId, EmpresaId};
+    use std::sync::Arc;
+    let Some((app, pool)) = app_con(comun::keycloak().await).await else {
+        return;
+    };
+    let registro = Registro::default();
+    let _guardia = tracing::subscriber::set_default(tracing_subscriber::registry().with(registro.clone()));
+    tracing::callsite::rebuild_interest_cache();
+    let empresa = comun::crear_empresa(&app).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut ids = Vec::new();
+    for n in 0..10 {
+        let (s, c, _) = pedir_como(
+            &app,
+            Some(comun::ADMIN),
+            Method::POST,
+            &format!("/v1/empresas/{empresa}/contactos"),
+            Some(json!({"telefono": format!("+5198000000{n}")})),
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED);
+        ids.push(ContactoId::desde(
+            uuid::Uuid::parse_str(c["id"].as_str().unwrap()).unwrap(),
+        ));
+    }
+    let empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
+        pool.clone(),
+    )));
+    let (_, consultas) = crm_api::servicios_de_contactos(&pool, &empresas);
+    let empresa = EmpresaId::desde(uuid::Uuid::parse_str(&empresa).unwrap());
+    registro.tomar();
+    let r = consultas.resumenes(empresa, &ids).await.unwrap();
+    let sentencias = registro.tomar();
+    assert_eq!(r.len(), 10);
+    let lecturas = sentencias
+        .iter()
+        .filter(|s| s.to_uppercase().starts_with("SELECT C.ID"))
+        .count();
+    assert_eq!(
+        lecturas,
+        1,
+        "una sola lectura para 10 ids:\n{}",
+        sentencias.join("\n")
+    );
+    assert!(
+        viajes(&sentencias) <= 4,
+        "{} viajes:\n{}",
+        viajes(&sentencias),
+        sentencias.join("\n")
+    );
+    registro.tomar();
+    assert!(consultas.resumenes(empresa, &[]).await.unwrap().is_empty());
+    assert!(registro.tomar().is_empty(), "una lista vacía no toca la base");
 }

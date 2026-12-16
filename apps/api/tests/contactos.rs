@@ -12,7 +12,9 @@ mod comun;
 use axum::Router;
 use axum::http::{Method, StatusCode};
 use comun::{agregar, app_con, correo, crear_empresa, pedir, pedir_como};
-use contactos_api::{BuscarOCrearContacto, ConsultaContactos, ErrorBuscarOCrear};
+use contactos_api::{
+    BuscarOCrearContacto, ConsultaContactos, ErrorBuscarOCrear, ErrorResumenes, MAX_RESUMENES,
+};
 use empresas_application::ServicioConsultasEmpresas;
 use empresas_outbound::LecturaEmpresasPg;
 use kernel::{ContactoId, EmpresaId};
@@ -85,6 +87,16 @@ fn ruta(empresa: &str) -> String {
 
 fn ruta_de(empresa: &str, contacto: &str) -> String {
     format!("/v1/empresas/{empresa}/contactos/{contacto}")
+}
+
+/// Las identidades de la respuesta sin su `id` (lo genera la base y cambia en cada corrida), para compararlas con lo esperado.
+fn sin_ids(identidades: &Value) -> Value {
+    let quitadas = identidades.as_array().unwrap().iter().map(|i| {
+        let mut i = i.clone();
+        i.as_object_mut().unwrap().remove("id");
+        i
+    });
+    Value::Array(quitadas.collect())
 }
 
 /// Un teléfono E.164 distinto cada vez, para no chocar con otras pruebas en la misma empresa.
@@ -161,7 +173,7 @@ async fn crear_responde_201_con_location_y_deja_sus_identidades_principales() {
     assert_eq!(c["version"], 1);
     assert_eq!(c["nombre"], "Rosa Quispe");
     assert_eq!(
-        c["identidades"],
+        sin_ids(&c["identidades"]),
         json!([
             {"tipo": "email", "valor": "rosa@renaser.pe", "es_principal": true},
             {"tipo": "telefono", "valor": "+51987654321", "es_principal": true},
@@ -359,6 +371,82 @@ async fn un_dato_invalido_dice_su_campo_y_un_cuerpo_raro_es_400() {
     )
     .await;
     assert_eq!(c["nombre"], "O'Brien \"Ñandú\" 🙂");
+}
+
+#[tokio::test]
+async fn el_documento_se_valida_por_su_tipo_y_no_se_repite_en_la_empresa() {
+    // Aceptación: 015-A21
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let crear_con = |n: u32, tipo: &'static str, numero: &'static str| {
+        let (app, token, empresa) = (app.clone(), e.admin.clone(), e.empresa.clone());
+        async move {
+            pedir_como(
+                &app,
+                Some(&token),
+                Method::POST,
+                &ruta(&empresa),
+                Some(json!({"telefono": telefono(n), "tipo_documento": tipo, "numero_documento": numero})),
+            )
+            .await
+        }
+    };
+    // Lo válido de cada tipo se acepta y el número sale en mayúsculas.
+    for (n, tipo, numero, guardado) in [
+        (1, "dni", "01234567", "01234567"),
+        (2, "ruc", "20123456789", "20123456789"),
+        (3, "ce", "a12345678", "A12345678"),
+        (4, "pasaporte", "ab1234", "AB1234"),
+    ] {
+        let (s, c, _) = crear_con(n, tipo, numero).await;
+        assert_eq!(s, StatusCode::CREATED, "{tipo} {numero}: {c}");
+        assert_eq!(
+            (c["tipo_documento"].as_str(), c["numero_documento"].as_str()),
+            (Some(tipo), Some(guardado))
+        );
+    }
+    // Lo que no cumple la regla de su tipo es 422 con su campo y no deja nada.
+    let antes = contar(&pool, &e.empresa, "contactos.contactos").await;
+    for (tipo, numero) in [
+        ("dni", "1234567"),
+        ("dni", "123456789"),
+        ("dni", "1234567A"),
+        ("ruc", "2012345678"),
+        ("ruc", "201234567890"),
+        ("ce", "12345678"),
+        ("ce", "1234567890123"),
+        ("pasaporte", "AB123"),
+        ("pasaporte", "AB12345678901"),
+        ("pasaporte", "AB-1234"),
+    ] {
+        let (s, err, _) = crear_con(9, tipo, numero).await;
+        assert_eq!(
+            (s, err["error"]["campo"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("numero_documento")),
+            "{tipo} {numero}"
+        );
+    }
+    let (s, err, _) = crear_con(9, "licencia", "12345678").await;
+    assert_eq!(
+        (s, err["error"]["campo"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("tipo_documento"))
+    );
+    assert_eq!(contar(&pool, &e.empresa, "contactos.contactos").await, antes);
+    // El mismo documento (aunque el número venga en minúsculas) no se repite en la empresa; en otra empresa sí.
+    let (s, err, _) = crear_con(9, "ce", "A12345678").await;
+    assert_eq!(
+        (s, err["error"]["codigo"].as_str()),
+        (StatusCode::CONFLICT, Some("ya_existe"))
+    );
+    let otra = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
+    let (s, _, _) = pedir(
+        &app,
+        Method::POST,
+        &ruta(&otra),
+        Some(json!({"telefono": telefono(1), "tipo_documento": "ce", "numero_documento": "A12345678"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
 }
 
 #[tokio::test]
@@ -578,7 +666,7 @@ async fn editar_exige_la_version_y_distingue_quitar_de_no_mandar() {
         async move { pedir_como(&app, Some(&token), Method::PATCH, &r, Some(cuerpo)).await }
     };
     let (s, v, _) =
-        patch(json!({"version": 1, "tipo_documento": "ce", "numero_documento": "a1234567"})).await;
+        patch(json!({"version": 1, "tipo_documento": "ce", "numero_documento": "a12345678"})).await;
     assert_eq!(
         (
             s,
@@ -586,7 +674,7 @@ async fn editar_exige_la_version_y_distingue_quitar_de_no_mandar() {
             v["nombre"].clone(),
             v["numero_documento"].clone()
         ),
-        (StatusCode::OK, json!(2), json!("Rosa Quispe"), json!("A1234567")),
+        (StatusCode::OK, json!(2), json!("Rosa Quispe"), json!("A12345678")),
         "{v}"
     );
     assert_eq!(v["tipo_documento"], "ce");
@@ -601,7 +689,7 @@ async fn editar_exige_la_version_y_distingue_quitar_de_no_mandar() {
         (StatusCode::OK, json!(3), Value::Null)
     );
     assert_eq!(
-        v["numero_documento"], "A1234567",
+        v["numero_documento"], "A12345678",
         "no mandar el documento lo deja igual"
     );
     let (s, v, _) = patch(json!({"version": 3, "tipo_documento": null, "numero_documento": null})).await;
@@ -804,6 +892,20 @@ async fn cada_rol_base_puede_lo_que_su_permiso_le_da() {
                 format!("{}/consentimiento", ruta_de(&e.empresa, &id)),
                 json!({"finalidad": "promociones", "canal": "email", "otorgado": true, "fuente": "x"}),
             ),
+            (
+                Method::POST,
+                format!("{}/identidades", ruta_de(&e.empresa, &id)),
+                json!({"version": 1, "tipo": "telefono", "valor": telefono(8)}),
+            ),
+            (
+                Method::DELETE,
+                format!(
+                    "{}/identidades/{}?version=1",
+                    ruta_de(&e.empresa, &id),
+                    Uuid::new_v4()
+                ),
+                json!({}),
+            ),
         ];
         for (metodo, r, cuerpo) in intentos {
             let (s, err, _) = pedir_como(&app, Some(token), metodo.clone(), &r, Some(cuerpo)).await;
@@ -914,7 +1016,7 @@ async fn quitarle_contactos_ver_a_un_rol_le_corta_la_lectura_en_el_siguiente_ped
 }
 
 #[tokio::test]
-async fn sin_sesion_es_401_y_lo_ajeno_es_404_en_las_cinco_rutas() {
+async fn sin_sesion_es_401_y_lo_ajeno_es_404_en_todas_las_rutas() {
     // Aceptación: 015-A10
     let Some((app, _)) = app().await else { return };
     let a = equipo(&app).await;
@@ -927,7 +1029,7 @@ async fn sin_sesion_es_401_y_lo_ajeno_es_404_en_las_cinco_rutas() {
         .to_owned();
     let consentimiento =
         json!({"finalidad": "promociones", "canal": "email", "otorgado": true, "fuente": "x"});
-    let cinco = |empresa: &str, contacto: &str| {
+    let todas = |empresa: &str, contacto: &str| {
         [
             (Method::GET, ruta(empresa), None),
             (Method::GET, ruta_de(empresa, contacto), None),
@@ -946,11 +1048,25 @@ async fn sin_sesion_es_401_y_lo_ajeno_es_404_en_las_cinco_rutas() {
                 format!("{}/consentimiento", ruta_de(empresa, contacto)),
                 Some(consentimiento.clone()),
             ),
+            (
+                Method::POST,
+                format!("{}/identidades", ruta_de(empresa, contacto)),
+                Some(json!({"version": 1, "tipo": "telefono", "valor": telefono(7)})),
+            ),
+            (
+                Method::DELETE,
+                format!(
+                    "{}/identidades/{}?version=1",
+                    ruta_de(empresa, contacto),
+                    Uuid::new_v4()
+                ),
+                None,
+            ),
         ]
     };
     // Sin token o con uno inválido: 401.
     for token in [None, Some("token-falso"), Some("roto")] {
-        for (metodo, r, cuerpo) in cinco(&a.empresa, &id_a) {
+        for (metodo, r, cuerpo) in todas(&a.empresa, &id_a) {
             let (s, err, _) = pedir_como(&app, token, metodo.clone(), &r, cuerpo).await;
             let esperado = if token == Some("roto") {
                 StatusCode::SERVICE_UNAVAILABLE
@@ -961,7 +1077,7 @@ async fn sin_sesion_es_401_y_lo_ajeno_es_404_en_las_cinco_rutas() {
         }
     }
     // Alguien de A pide la empresa B: 404 en todas, también admin de A (no es miembro de B).
-    for (metodo, r, cuerpo) in cinco(&b.empresa, &id_b) {
+    for (metodo, r, cuerpo) in todas(&b.empresa, &id_b) {
         let (s, err, _) = pedir_como(&app, Some(&a.admin), metodo.clone(), &r, cuerpo).await;
         assert_eq!(
             (s, err["error"]["codigo"].as_str()),
@@ -1079,6 +1195,487 @@ async fn una_empresa_suspendida_no_admite_cambios() {
         (StatusCode::CONFLICT, Some("empresa_suspendida"))
     );
     assert_eq!(contar(&pool, &e.empresa, "contactos.contactos").await, 1);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Identidades editables (015-R17).
+
+/// Las rutas de las identidades de un contacto.
+fn ruta_identidades(empresa: &str, contacto: &str) -> String {
+    format!("{}/identidades", ruta_de(empresa, contacto))
+}
+
+/// Agrega una identidad como el token dado y devuelve estado y cuerpo.
+async fn agregar_identidad(
+    app: &Router,
+    token: &str,
+    e: &Equipo,
+    contacto: &str,
+    cuerpo: Value,
+) -> (StatusCode, Value) {
+    let (s, c, _) = pedir_como(
+        app,
+        Some(token),
+        Method::POST,
+        &ruta_identidades(&e.empresa, contacto),
+        Some(cuerpo),
+    )
+    .await;
+    (s, c)
+}
+
+/// Quita una identidad como el token dado y devuelve estado y cuerpo.
+async fn quitar_identidad(
+    app: &Router,
+    token: &str,
+    e: &Equipo,
+    contacto: &str,
+    identidad: &str,
+    version: i64,
+) -> (StatusCode, Value) {
+    let r = format!(
+        "{}/{identidad}?version={version}",
+        ruta_identidades(&e.empresa, contacto)
+    );
+    let (s, c, _) = pedir_como(app, Some(token), Method::DELETE, &r, None).await;
+    (s, c)
+}
+
+/// (tipo, valor, principal) de cada identidad de la respuesta, en su orden.
+fn resumen_identidades(c: &Value) -> Vec<(String, String, bool)> {
+    c["identidades"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            (
+                i["tipo"].as_str().unwrap().to_owned(),
+                i["valor"].as_str().unwrap().to_owned(),
+                i["es_principal"].as_bool().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn se_agregan_identidades_con_la_version_y_solo_la_primera_de_cada_tipo_es_principal() {
+    // Aceptación: 015-A22
+    let Some((app, _)) = app().await else { return };
+    let e = equipo(&app).await;
+    let c = crear(&app, &e.atencion, &e.empresa, json!({"telefono": "+51987654321"})).await;
+    let id = c["id"].as_str().unwrap().to_owned();
+    let (s, c) = agregar_identidad(
+        &app,
+        &e.atencion,
+        &e,
+        &id,
+        json!({"version": 1, "tipo": "telefono", "valor": "+51 911-111-111"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{c}");
+    assert_eq!(c["version"], 2);
+    assert_eq!(
+        resumen_identidades(&c),
+        vec![
+            ("telefono".into(), "+51987654321".into(), true),
+            ("telefono".into(), "+51911111111".into(), false)
+        ]
+    );
+    let (s, c) = agregar_identidad(
+        &app,
+        &e.coordinacion,
+        &e,
+        &id,
+        json!({"version": 2, "tipo": "email", "valor": "Rosa@Renaser.pe"}),
+    )
+    .await;
+    assert_eq!((s, c["version"].clone()), (StatusCode::CREATED, json!(3)), "{c}");
+    assert_eq!(
+        resumen_identidades(&c)[0],
+        ("email".into(), "rosa@renaser.pe".into(), true)
+    );
+    let (_, visto, _) = pedir_como(
+        &app,
+        Some(&e.gerencia),
+        Method::GET,
+        &ruta_de(&e.empresa, &id),
+        None,
+    )
+    .await;
+    assert_eq!(visto["version"], 3);
+    assert_eq!(visto["identidades"].as_array().unwrap().len(), 3);
+    // Datos malos: el campo que falla; versión vieja; contacto que no existe; cuerpo raro.
+    for (cuerpo, campo) in [
+        (
+            json!({"version": 3, "tipo": "telefono", "valor": "987654321"}),
+            "valor",
+        ),
+        (
+            json!({"version": 3, "tipo": "email", "valor": "sin-arroba"}),
+            "valor",
+        ),
+        (
+            json!({"version": 3, "tipo": "whatsapp_id", "valor": "con espacio"}),
+            "valor",
+        ),
+        (
+            json!({"version": 3, "tipo": "correo", "valor": "a@renaser.pe"}),
+            "tipo",
+        ),
+    ] {
+        let (s, err) = agregar_identidad(&app, &e.atencion, &e, &id, cuerpo.clone()).await;
+        assert_eq!(
+            (s, err["error"]["campo"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some(campo)),
+            "{cuerpo}"
+        );
+    }
+    let (s, err) = agregar_identidad(
+        &app,
+        &e.atencion,
+        &e,
+        &id,
+        json!({"version": 1, "tipo": "whatsapp_id", "valor": "wa-1"}),
+    )
+    .await;
+    assert_eq!(
+        (s, err["error"]["codigo"].as_str()),
+        (StatusCode::CONFLICT, Some("conflicto_version"))
+    );
+    let (s, _) = agregar_identidad(
+        &app,
+        &e.atencion,
+        &e,
+        &Uuid::new_v4().to_string(),
+        json!({"version": 1, "tipo": "whatsapp_id", "valor": "wa-1"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    for cuerpo in [
+        json!({"tipo": "telefono", "valor": "+51911111112"}),
+        json!({"version": 3, "tipo": "telefono", "valor": "+51911111112", "es_principal": true}),
+    ] {
+        let (s, _) = agregar_identidad(&app, &e.atencion, &e, &id, cuerpo).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+    }
+    // Nada de lo que falló subió la versión.
+    let (_, visto, _) = pedir_como(
+        &app,
+        Some(&e.gerencia),
+        Method::GET,
+        &ruta_de(&e.empresa, &id),
+        None,
+    )
+    .await;
+    assert_eq!(visto["version"], 3);
+}
+
+#[tokio::test]
+async fn un_valor_repetido_en_la_empresa_es_409_y_no_sube_la_version() {
+    // Aceptación: 015-A23
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let a = crear(
+        &app,
+        &e.admin,
+        &e.empresa,
+        json!({"telefono": "+51987654321", "correo": "a@renaser.pe"}),
+    )
+    .await;
+    let b = crear(&app, &e.admin, &e.empresa, json!({"telefono": "+51911111111"})).await;
+    let (id_a, id_b) = (a["id"].as_str().unwrap(), b["id"].as_str().unwrap());
+    for (contacto, tipo, valor) in [
+        (id_b, "telefono", "+51 987 654 321"),
+        (id_b, "email", "A@Renaser.pe"),
+        (id_a, "telefono", "+51987654321"),
+    ] {
+        let (s, err) = agregar_identidad(
+            &app,
+            &e.admin,
+            &e,
+            contacto,
+            json!({"version": 1, "tipo": tipo, "valor": valor}),
+        )
+        .await;
+        assert_eq!(
+            (s, err["error"]["codigo"].as_str()),
+            (StatusCode::CONFLICT, Some("ya_existe")),
+            "{tipo} {valor}"
+        );
+    }
+    for id in [id_a, id_b] {
+        let (_, v, _) = pedir_como(&app, Some(&e.admin), Method::GET, &ruta_de(&e.empresa, id), None).await;
+        assert_eq!(v["version"], 1, "un 409 no sube la versión");
+    }
+    assert_eq!(
+        contar(&pool, &e.empresa, "contactos.contacto_identidades").await,
+        3
+    );
+    // En otra empresa el mismo teléfono es otro contacto: se puede.
+    let otra = equipo(&app).await;
+    let c = crear(
+        &app,
+        &otra.admin,
+        &otra.empresa,
+        json!({"telefono": "+51922222222"}),
+    )
+    .await;
+    let (s, _) = agregar_identidad(
+        &app,
+        &otra.admin,
+        &otra,
+        c["id"].as_str().unwrap(),
+        json!({"version": 1, "tipo": "telefono", "valor": "+51987654321"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn quitar_la_principal_promueve_la_mas_antigua_y_la_ultima_identidad_no_se_quita() {
+    // Aceptación: 015-A24
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let c = crear(&app, &e.admin, &e.empresa, json!({"telefono": "+51987654321"})).await;
+    let id = c["id"].as_str().unwrap().to_owned();
+    let primera = c["identidades"][0]["id"].as_str().unwrap().to_owned();
+    agregar_identidad(
+        &app,
+        &e.admin,
+        &e,
+        &id,
+        json!({"version": 1, "tipo": "telefono", "valor": "+51911111111"}),
+    )
+    .await;
+    let (_, c) = agregar_identidad(
+        &app,
+        &e.admin,
+        &e,
+        &id,
+        json!({"version": 2, "tipo": "telefono", "valor": "+51922222222"}),
+    )
+    .await;
+    assert_eq!(c["version"], 3);
+    // Se quita la principal: la más antigua de las otras pasa a serlo.
+    let (s, c) = quitar_identidad(&app, &e.atencion, &e, &id, &primera, 3).await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    assert_eq!(c["version"], 4);
+    assert_eq!(
+        resumen_identidades(&c),
+        vec![
+            ("telefono".into(), "+51911111111".into(), true),
+            ("telefono".into(), "+51922222222".into(), false)
+        ]
+    );
+    // Versión vieja, identidad que ya no está o de otro contacto, y un id mal escrito.
+    let segunda = c["identidades"][1]["id"].as_str().unwrap().to_owned();
+    let (s, err) = quitar_identidad(&app, &e.atencion, &e, &id, &segunda, 3).await;
+    assert_eq!(
+        (s, err["error"]["codigo"].as_str()),
+        (StatusCode::CONFLICT, Some("conflicto_version"))
+    );
+    let (s, err) = quitar_identidad(&app, &e.atencion, &e, &id, &primera, 4).await;
+    assert_eq!(
+        (s, err["error"]["codigo"].as_str()),
+        (StatusCode::NOT_FOUND, Some("no_existe"))
+    );
+    let otro = crear(&app, &e.admin, &e.empresa, json!({"telefono": "+51933333333"})).await;
+    let ajena = otro["identidades"][0]["id"].as_str().unwrap();
+    let (s, _) = quitar_identidad(&app, &e.atencion, &e, &id, ajena, 4).await;
+    assert_eq!(
+        s,
+        StatusCode::NOT_FOUND,
+        "una identidad de otro contacto no se quita por este"
+    );
+    let (s, _, _) = pedir_como(
+        &app,
+        Some(&e.admin),
+        Method::DELETE,
+        &format!("{}/{segunda}", ruta_identidades(&e.empresa, &id)),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "sin versión");
+    // Se quita la otra y la última ya no se puede quitar: 422 y la versión no sube.
+    let (s, c) = quitar_identidad(&app, &e.atencion, &e, &id, &segunda, 4).await;
+    assert_eq!((s, c["version"].clone()), (StatusCode::OK, json!(5)));
+    let ultima = c["identidades"][0]["id"].as_str().unwrap().to_owned();
+    let (s, err) = quitar_identidad(&app, &e.atencion, &e, &id, &ultima, 5).await;
+    assert_eq!(
+        (s, err["error"]["codigo"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("ultima_identidad")),
+        "{err}"
+    );
+    let (_, visto, _) = pedir_como(&app, Some(&e.admin), Method::GET, &ruta_de(&e.empresa, &id), None).await;
+    assert_eq!(
+        (
+            visto["version"].clone(),
+            visto["identidades"].as_array().unwrap().len()
+        ),
+        (json!(5), 1)
+    );
+    // La principal de un tipo que se quita no promueve la de otro tipo.
+    let (_, c) = agregar_identidad(
+        &app,
+        &e.admin,
+        &e,
+        &id,
+        json!({"version": 5, "tipo": "email", "valor": "a@renaser.pe"}),
+    )
+    .await;
+    let telefono = c["identidades"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["tipo"] == "telefono")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (s, c) = quitar_identidad(&app, &e.admin, &e, &id, &telefono, 6).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        resumen_identidades(&c),
+        vec![("email".into(), "a@renaser.pe".into(), true)]
+    );
+    // En la base quedan exactamente las de los dos contactos.
+    assert_eq!(
+        contar(&pool, &e.empresa, "contactos.contacto_identidades").await,
+        2
+    );
+}
+
+#[tokio::test]
+async fn dos_bajas_a_la_vez_nunca_dejan_al_contacto_sin_identidades() {
+    // Aceptación: 015-A25
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let c = crear(
+        &app,
+        &e.admin,
+        &e.empresa,
+        json!({"telefono": "+51987654321", "correo": "a@renaser.pe"}),
+    )
+    .await;
+    let id = c["id"].as_str().unwrap().to_owned();
+    let ids: Vec<String> = c["identidades"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_str().unwrap().to_owned())
+        .collect();
+    // Con la misma versión: una gana y la otra es conflicto.
+    let mut tareas = tokio::task::JoinSet::new();
+    for identidad in ids.clone() {
+        let (app, token, empresa, id) = (app.clone(), e.admin.clone(), e.empresa.clone(), id.clone());
+        tareas.spawn(async move {
+            let r = format!("{}/identidades/{identidad}?version=1", ruta_de(&empresa, &id));
+            pedir_como(&app, Some(&token), Method::DELETE, &r, None).await.0
+        });
+    }
+    let mut estados = Vec::new();
+    while let Some(s) = tareas.join_next().await {
+        estados.push(s.unwrap());
+    }
+    assert_eq!(
+        estados.iter().filter(|s| **s == StatusCode::OK).count(),
+        1,
+        "{estados:?}"
+    );
+    assert_eq!(
+        estados.iter().filter(|s| **s == StatusCode::CONFLICT).count(),
+        1,
+        "{estados:?}"
+    );
+    assert_eq!(
+        contar(&pool, &e.empresa, "contactos.contacto_identidades").await,
+        1
+    );
+    // Con la versión nueva de cada uno (las dos leídas antes): tampoco quedan en cero.
+    let (_, v, _) = pedir_como(&app, Some(&e.admin), Method::GET, &ruta_de(&e.empresa, &id), None).await;
+    let (version, resto) = (
+        v["version"].as_i64().unwrap(),
+        v["identidades"][0]["id"].as_str().unwrap().to_owned(),
+    );
+    let (s, err) = quitar_identidad(&app, &e.admin, &e, &id, &resto, version).await;
+    assert_eq!(
+        (s, err["error"]["codigo"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("ultima_identidad"))
+    );
+}
+
+#[tokio::test]
+async fn las_identidades_piden_contactos_manejar_y_cada_cambio_anota_etiquetas_sin_valores() {
+    // Aceptación: 015-A22, 015-A20
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let c = crear(&app, &e.admin, &e.empresa, json!({"telefono": "+51987654321"})).await;
+    let id = c["id"].as_str().unwrap().to_owned();
+    let primera = c["identidades"][0]["id"].as_str().unwrap().to_owned();
+    // Quien solo ve, 403; sin sesión, 401; una empresa ajena, 404 (todas las rutas están en la prueba de 401 y 404).
+    for token in [&e.gerencia, &e.marketing] {
+        let (s, _) = agregar_identidad(
+            &app,
+            token,
+            &e,
+            &id,
+            json!({"version": 1, "tipo": "telefono", "valor": "+51911111111"}),
+        )
+        .await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        let (s, _) = quitar_identidad(&app, token, &e, &id, &primera, 1).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+    }
+    assert_eq!(auditoria(&pool, &e.empresa).await.len(), 1);
+    let (s, _, pedido_agregar) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::POST,
+        &ruta_identidades(&e.empresa, &id),
+        Some(json!({"version": 1, "tipo": "telefono", "valor": "+51911111111"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (s, _) = quitar_identidad(&app, &e.coordinacion, &e, &id, &primera, 2).await;
+    assert_eq!(s, StatusCode::OK);
+    // Lo que falla no deja fila: repetido, versión vieja y la última.
+    agregar_identidad(
+        &app,
+        &e.admin,
+        &e,
+        &id,
+        json!({"version": 3, "tipo": "telefono", "valor": "+51911111111"}),
+    )
+    .await;
+    agregar_identidad(
+        &app,
+        &e.admin,
+        &e,
+        &id,
+        json!({"version": 1, "tipo": "telefono", "valor": "+51944444444"}),
+    )
+    .await;
+    let filas = auditoria(&pool, &e.empresa).await;
+    let acciones: Vec<&str> = filas.iter().map(|f| f.0.as_str()).collect();
+    assert_eq!(acciones, vec!["crear", "agregar_identidad", "quitar_identidad"]);
+    assert_eq!(filas[1].4, pedido_agregar);
+    assert_eq!((filas[1].1, filas[1].2.as_str()), (Some(uuid(&id)), "equipo"));
+    let cambios: Vec<Value> = filas
+        .iter()
+        .map(|f| serde_json::from_str(f.5.as_deref().unwrap()).unwrap())
+        .collect();
+    assert_eq!(
+        cambios[1],
+        json!({"antes": null, "despues": {"tipo": "telefono", "es_principal": false}})
+    );
+    assert_eq!(
+        cambios[2],
+        json!({"antes": {"tipo": "telefono", "es_principal": true}, "despues": null})
+    );
+    let todo = format!("{cambios:?}");
+    for dato in ["987654321", "911111111", "+51"] {
+        assert!(!todo.contains(dato), "la auditoría no debe llevar {dato}: {todo}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1226,12 +1823,15 @@ async fn crm_app_no_borra_nada_y_solo_actualiza_contactos() {
     let Some((app, pool)) = app().await else { return };
     let [(a, _), _] = dos_empresas_con_contacto(&app).await;
     for tabla in TABLAS {
-        let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&a))).await.unwrap();
-        let r = sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {tabla}")))
-            .execute(&mut *tx)
-            .await;
-        assert_eq!(codigo(r).as_deref(), Some("42501"), "DELETE en {tabla}");
-        drop(tx);
+        // Solo las identidades se borran (015-R17): su `DELETE` se prueba aparte, con la seguridad por fila.
+        if tabla != "contactos.contacto_identidades" {
+            let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&a))).await.unwrap();
+            let r = sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {tabla}")))
+                .execute(&mut *tx)
+                .await;
+            assert_eq!(codigo(r).as_deref(), Some("42501"), "DELETE en {tabla}");
+            drop(tx);
+        }
         let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&a))).await.unwrap();
         let r = sqlx::query(sqlx::AssertSqlSafe(format!("TRUNCATE {tabla}")))
             .execute(&mut *tx)
@@ -1259,7 +1859,7 @@ async fn crm_app_no_borra_nada_y_solo_actualiza_contactos() {
     // `contactos` solo se actualiza en lo que se edita (nombre, documento, versión y fecha de cambio).
     let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&a))).await.unwrap();
     let tocadas = sqlx::query(
-        "UPDATE contactos.contactos SET nombre = 'Cambiado Ya', tipo_documento = 'dni', numero_documento = 'ABC12345',
+        "UPDATE contactos.contactos SET nombre = 'Cambiado Ya', tipo_documento = 'dni', numero_documento = '12345678',
              version = version + 1, actualizado_en = now()",
     )
     .execute(&mut *tx)
@@ -1296,6 +1896,7 @@ async fn crm_app_no_borra_nada_y_solo_actualiza_contactos() {
         .await;
     for (tabla, privilegio, esperado) in [
         ("contactos.contactos", "DELETE", false),
+        ("contactos.contacto_identidades", "DELETE", true),
         ("contactos.contacto_identidades", "UPDATE", false),
         ("contactos.consentimientos", "UPDATE", false),
         ("contactos.auditoria", "DELETE", false),
@@ -1330,6 +1931,88 @@ async fn crm_app_no_borra_nada_y_solo_actualiza_contactos() {
 }
 
 #[tokio::test]
+async fn el_delete_de_identidades_solo_toca_la_empresa_fijada_y_solo_se_cambia_es_principal() {
+    // Aceptación: 015-A26
+    let Some((app, pool)) = app().await else { return };
+    let [(a, _), (b, _)] = dos_empresas_con_contacto(&app).await;
+    // Solo `es_principal` se actualiza; el valor, el tipo, el contacto y la empresa no.
+    for columna in [
+        "valor = valor",
+        "tipo = tipo",
+        "contacto_id = contacto_id",
+        "empresa_id = empresa_id",
+        "creado_en = now()",
+    ] {
+        let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&a))).await.unwrap();
+        let r = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE contactos.contacto_identidades SET {columna}"
+        )))
+        .execute(&mut *tx)
+        .await;
+        assert_eq!(codigo(r).as_deref(), Some("42501"), "UPDATE de {columna}");
+    }
+    for (columna, esperado) in [
+        ("es_principal", true),
+        ("valor", false),
+        ("tipo", false),
+        ("contacto_id", false),
+    ] {
+        let tiene: bool = sqlx::query_scalar(
+            "SELECT has_column_privilege('crm_app', 'contactos.contacto_identidades', $1, 'UPDATE')",
+        )
+        .bind(columna)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(tiene, esperado, "UPDATE de contacto_identidades.{columna}");
+    }
+    // El `DELETE` sin empresa fijada no borra nada; con la empresa A fijada no borra las de B, ni nombrándolas.
+    let sin_fijar = sqlx::query("DELETE FROM contactos.contacto_identidades")
+        .execute(&pool)
+        .await
+        .unwrap()
+        .rows_affected();
+    assert_eq!(sin_fijar, 0, "sin empresa fijada");
+    let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&a))).await.unwrap();
+    let ajenas = sqlx::query("DELETE FROM contactos.contacto_identidades WHERE empresa_id = $1")
+        .bind(uuid(&b))
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .rows_affected();
+    let cambiadas = sqlx::query(
+        "UPDATE contactos.contacto_identidades SET es_principal = NOT es_principal WHERE empresa_id = $1",
+    )
+    .bind(uuid(&b))
+    .execute(&mut *tx)
+    .await
+    .unwrap()
+    .rows_affected();
+    let propias = sqlx::query("DELETE FROM contactos.contacto_identidades")
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .rows_affected();
+    tx.commit().await.unwrap();
+    assert_eq!((ajenas, cambiadas, propias), (0, 0, 1), "solo la empresa fijada");
+    // Las de B siguen ahí; las de A se borraron de verdad (es lo que esta prueba hizo).
+    assert_eq!(contar(&pool, &b, "contactos.contacto_identidades").await, 1);
+    assert_eq!(contar(&pool, &a, "contactos.contacto_identidades").await, 0);
+    // Contactos, consentimientos y auditoría siguen sin `DELETE`.
+    for tabla in [
+        "contactos.contactos",
+        "contactos.consentimientos",
+        "contactos.auditoria",
+    ] {
+        let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&b))).await.unwrap();
+        let r = sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {tabla}")))
+            .execute(&mut *tx)
+            .await;
+        assert_eq!(codigo(r).as_deref(), Some("42501"), "DELETE en {tabla}");
+    }
+}
+
+#[tokio::test]
 async fn la_base_tambien_exige_telefono_e164_correo_en_minusculas_y_un_principal_por_tipo() {
     // Aceptación: 015-A3 y 015-A13
     let Some((app, pool)) = app().await else { return };
@@ -1355,6 +2038,31 @@ async fn la_base_tambien_exige_telefono_e164_correo_en_minusculas_y_un_principal
             .execute(&mut *tx)
             .await;
         assert_eq!(codigo(r).as_deref(), Some(esperado), "{tipo} {valor:?}");
+    }
+    // El documento por tipo, también en la base (015-A21): cada uno con su caso válido y con los que deben fallar.
+    for (tipo, numero, esperado) in [
+        ("dni", "12345678", None),
+        ("ruc", "20123456789", None),
+        ("ce", "A12345678", None),
+        ("pasaporte", "AB1234", None),
+        ("dni", "1234567", Some("23514")),
+        ("dni", "123456789", Some("23514")),
+        ("dni", "1234567A", Some("23514")),
+        ("ruc", "2012345678", Some("23514")),
+        ("ruc", "2012345678A", Some("23514")),
+        ("ce", "12345678", Some("23514")),
+        ("ce", "1234567890123", Some("23514")),
+        ("pasaporte", "AB123", Some("23514")),
+        ("pasaporte", "ab1234", Some("23514")),
+        ("licencia", "12345678", Some("23514")),
+    ] {
+        let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&a))).await.unwrap();
+        let r = sqlx::query("UPDATE contactos.contactos SET tipo_documento = $1, numero_documento = $2")
+            .bind(tipo)
+            .bind(numero)
+            .execute(&mut *tx)
+            .await;
+        assert_eq!(codigo(r).as_deref(), esperado, "{tipo} {numero}");
     }
     // Documento a medias, número en minúsculas, nombre de un carácter y versión 0.
     for (sql, esperado) in [
@@ -1546,7 +2254,7 @@ async fn buscar_o_crear_por_telefono_es_idempotente_y_el_resumen_solo_ve_su_empr
     .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(
-        c["identidades"],
+        sin_ids(&c["identidades"]),
         json!([{"tipo": "telefono", "valor": "+51987654321", "es_principal": true}])
     );
     // Y un contacto creado por HTTP lo encuentra la API pública.
@@ -1593,6 +2301,100 @@ async fn buscar_o_crear_por_telefono_es_idempotente_y_el_resumen_solo_ve_su_empr
         .unwrap();
     assert!(en_otra.creado);
     assert_ne!(en_otra.contacto.id, primero.contacto.id);
+}
+
+#[tokio::test]
+async fn los_resumenes_por_lotes_traen_los_de_la_empresa_y_nada_de_las_demas() {
+    // Aceptación: 015-A27
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let otra = equipo(&app).await;
+    let (_, consultas) = servicios(&pool);
+    let empresa = EmpresaId::desde(uuid(&e.empresa));
+    let uno = crear(
+        &app,
+        &e.admin,
+        &e.empresa,
+        json!({"telefono": telefono(1), "nombre": "Rosa Quispe"}),
+    )
+    .await;
+    let dos = crear(
+        &app,
+        &e.admin,
+        &e.empresa,
+        json!({"correo": "a@renaser.pe", "whatsapp_id": "wa-2"}),
+    )
+    .await;
+    let ajeno = crear(&app, &otra.admin, &otra.empresa, json!({"telefono": telefono(3)})).await;
+    let id = |c: &Value| ContactoId::desde(uuid(c["id"].as_str().unwrap()));
+    let r = consultas
+        .resumenes(
+            empresa,
+            &[
+                id(&dos),
+                id(&ajeno),
+                ContactoId::desde(Uuid::new_v4()),
+                id(&uno),
+                id(&dos),
+            ],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        r.iter().map(|x| x.id).collect::<Vec<_>>(),
+        vec![id(&uno), id(&dos)]
+    );
+    assert_eq!(
+        (r[0].nombre.as_deref(), r[0].telefono.as_deref()),
+        (Some("Rosa Quispe"), Some(telefono(1).as_str()))
+    );
+    assert_eq!(
+        (
+            r[1].correo.as_deref(),
+            r[1].whatsapp_id.as_deref(),
+            r[1].telefono.as_deref()
+        ),
+        (Some("a@renaser.pe"), Some("wa-2"), None)
+    );
+    // La principal de cada tipo, no una cualquiera: con dos teléfonos sale el primero.
+    agregar_identidad(
+        &app,
+        &e.admin,
+        &e,
+        uno["id"].as_str().unwrap(),
+        json!({"version": 1, "tipo": "telefono", "valor": "+51900000009"}),
+    )
+    .await;
+    let r = consultas.resumenes(empresa, &[id(&uno)]).await.unwrap();
+    assert_eq!(r[0].telefono.as_deref(), Some(telefono(1).as_str()));
+    // Lo de la otra empresa solo se ve con la otra empresa; el tope y la lista vacía.
+    assert!(
+        consultas
+            .resumenes(empresa, &[id(&ajeno)])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        consultas
+            .resumenes(EmpresaId::desde(uuid(&otra.empresa)), &[id(&ajeno)])
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(consultas.resumenes(empresa, &[]).await.unwrap().is_empty());
+    let tope: Vec<ContactoId> = (0..MAX_RESUMENES)
+        .map(|_| ContactoId::desde(Uuid::new_v4()))
+        .collect();
+    assert!(consultas.resumenes(empresa, &tope).await.unwrap().is_empty());
+    let pasado: Vec<ContactoId> = (0..=MAX_RESUMENES)
+        .map(|_| ContactoId::desde(Uuid::new_v4()))
+        .collect();
+    assert_eq!(
+        consultas.resumenes(empresa, &pasado).await.unwrap_err(),
+        ErrorResumenes::Demasiados
+    );
 }
 
 #[tokio::test]
