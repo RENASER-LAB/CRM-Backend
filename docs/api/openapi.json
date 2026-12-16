@@ -13,6 +13,10 @@
   ],
   "tags": [
     {
+      "name": "Identidad",
+      "description": "Quién es la persona de la sesión: la usa el frontend para saber a qué espacio mandarla."
+    },
+    {
       "name": "Empresas",
       "description": "Clientes del CRM. Crear y ver todas es solo de admin-plataforma; cada empresa ve la suya."
     },
@@ -1443,6 +1447,37 @@
         }
       }
     },
+    "/v1/yo": {
+      "get": {
+        "tags": [
+          "Identidad"
+        ],
+        "operationId": "verYo",
+        "summary": "Dice quién hizo el pedido",
+        "description": "Sale del token ya validado: no consulta la base. Trae si es admin-plataforma y sus empresas con el rol en cada una (ordenadas por empresa). Su nombre y correo están en el token de Keycloak.",
+        "responses": {
+          "200": {
+            "description": "La persona de la sesión.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Yo"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
     "/salud": {
       "get": {
         "tags": [
@@ -2841,6 +2876,55 @@
               "null"
             ],
             "description": "Cursor de la página que sigue (`despues`), un texto opaco; `null` si no hay más."
+          }
+        }
+      },
+      "Yo": {
+        "type": "object",
+        "required": [
+          "usuario_id",
+          "admin_plataforma",
+          "membresias"
+        ],
+        "properties": {
+          "usuario_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` si la cuenta no está enlazada a ninguna persona del CRM (por ejemplo, un admin-plataforma)."
+          },
+          "admin_plataforma": {
+            "type": "boolean"
+          },
+          "membresias": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MembresiaYo"
+            }
+          }
+        }
+      },
+      "MembresiaYo": {
+        "type": "object",
+        "required": [
+          "empresa_id",
+          "rol",
+          "activa"
+        ],
+        "properties": {
+          "empresa_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rol": {
+            "type": "string",
+            "example": "Administrador"
+          },
+          "activa": {
+            "type": "boolean",
+            "description": "Estado de la membresía, no el de la empresa."
           }
         }
       }

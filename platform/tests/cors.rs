@@ -42,6 +42,7 @@ fn permitido(r: &Response) -> Option<&str> {
         .and_then(|v| v.to_str().ok())
 }
 
+// Aceptación: 008-R1 — el preflight de un origen de la lista se responde con permiso y sin pedir sesión.
 #[tokio::test]
 async fn el_preflight_del_frontend_se_responde_sin_pedir_sesion() {
     let r = preflight(app(&[FRONTEND]), FRONTEND).await;
@@ -56,6 +57,7 @@ async fn el_preflight_del_frontend_se_responde_sin_pedir_sesion() {
     assert!(cabeceras.contains("authorization"));
 }
 
+// Aceptación: 008-R2 — un origen fuera de la lista no recibe permiso.
 // Seguridad: un origen que no está en la lista no recibe permiso del navegador.
 #[tokio::test]
 async fn un_origen_ajeno_no_recibe_permiso() {
@@ -97,6 +99,7 @@ async fn el_preflight_solo_permite_los_metodos_de_la_api() {
     );
 }
 
+// Aceptación: 008-R2 — sin la variable, ningún origen recibe permiso.
 // Seguridad: sin CRM_ORIGENES_CORS no se abre nada (se niega por defecto).
 #[tokio::test]
 async fn sin_origenes_configurados_no_hay_cors() {
@@ -104,6 +107,7 @@ async fn sin_origenes_configurados_no_hay_cors() {
     assert_eq!(permitido(&r), None);
 }
 
+// Aceptación: 008-R3 — el navegador puede leer `Location` y `x-request-id`.
 #[tokio::test]
 async fn una_respuesta_deja_leer_location_y_el_id_del_pedido() {
     let req = Request::builder()

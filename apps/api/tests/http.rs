@@ -1186,6 +1186,7 @@ async fn una_inyeccion_sql_se_rechaza_o_es_solo_texto_y_no_tiene_efectos() {
     assert_eq!(lista["datos"].as_array().unwrap().len(), 1);
 }
 
+// Aceptación: 008-R6 — `/v1/yo` dice quién entró, si es admin-plataforma y sus membresías; sin sesión, 401.
 #[tokio::test]
 async fn yo_dice_quien_entro_sus_empresas_y_su_rol_en_cada_una() {
     let Some((app, _)) = app().await else { return };

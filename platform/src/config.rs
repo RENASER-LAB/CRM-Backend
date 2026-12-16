@@ -482,6 +482,7 @@ mod pruebas {
         assert_eq!(c.max_conexiones, 10);
     }
 
+    // Aceptación: 008-R4 — `CRM_ORIGENES_CORS` rechaza comodines, barras finales y lo que no sea http(s).
     #[test]
     fn los_origenes_cors_se_leen_y_un_comodin_o_algo_raro_se_rechaza() {
         let c = Config::leer(con(&[(
