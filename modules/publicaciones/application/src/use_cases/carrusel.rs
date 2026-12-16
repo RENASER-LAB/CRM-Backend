@@ -71,8 +71,8 @@ pub(super) fn encargo(
     })
 }
 
-/// La investigación dentro del encargo. Sin fuentes en la biblioteca no hay nada que citar: va `null` y una nota que le
-/// dice al redactor que escriba solo con el tema y el brief, sin inventar fuente ni cita (el prompt vigente no se toca).
+/// La investigación dentro del encargo. Sin fuentes en la biblioteca no hay nada que citar: va solo una nota que le dice
+/// al redactor que escriba con el tema y el brief, sin inventar fuente ni cita (el prompt vigente no se toca).
 fn investigacion_del_encargo(inv: &Investigacion) -> Value {
     if inv.sin_fuentes {
         return json!({
@@ -112,13 +112,18 @@ where
 }
 
 /// Los avisos de la cita: la del redactor contra los pasajes literales, y la investigación sin verificar. Sin fuentes
-/// no hay cita que comparar: no avisa nada (el aviso de «sin fuente» lo pone [`Investigacion::aviso`]).
+/// no hay pasajes: si aun así el redactor dice citar literal, la cita es inventada y avisa que no coincide (hallazgo de
+/// la revisión); si no, nada (el aviso de «sin fuente» lo pone [`Investigacion::aviso`]).
 pub(super) fn avisos_de_la_cita(
     fuente: Option<&super::salidas::FuenteCitada>,
     inv: &Investigacion,
 ) -> Vec<Aviso> {
     if inv.sin_fuentes {
-        return Vec::new();
+        return if fuente.is_some_and(|f| f.es_cita_literal()) {
+            vec![Aviso::CitaLiteralNoCoincide]
+        } else {
+            Vec::new()
+        };
     }
     let (literal, citado) = fuente.map_or((false, ""), |f| (f.es_cita_literal(), f.fragment.as_str()));
     avisos_de_cita(literal, citado, &inv.literales_ref(), inv.verificada)

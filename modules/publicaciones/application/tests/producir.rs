@@ -111,9 +111,10 @@ async fn la_cita_que_no_esta_en_la_fuente_no_frena_pero_deja_aviso() {
 async fn sin_fuentes_en_la_biblioteca_el_carrusel_se_redacta_solo_con_tema_y_brief_y_deja_aviso() {
     let mut b = Banco::nuevo();
     b.fuentes.candidatas.clear();
-    // Solo se guionan el redactor y las láminas: llamar a research_source fallaría (el doble sin guion da error).
-    b.modelo
-        .redactar(ClavePrompt::CarruselEditorial, Ok(&json_carrusel(3)));
+    // Solo se guionan el redactor y las láminas: llamar a research_source fallaría (el doble sin guion da error). El
+    // redactor obedece la nota: adapta, no cita.
+    let adaptado = json_carrusel(3).replace("\"cita_literal\"", "\"adaptacion\"");
+    b.modelo.redactar(ClavePrompt::CarruselEditorial, Ok(&adaptado));
     laminas_que_pasan(&b, 3);
     let hecho = producir(&b, "carrusel").await.unwrap();
     assert_eq!(hecho.laminas, 3);
@@ -168,11 +169,41 @@ async fn sin_fuentes_el_carrusel_con_plantilla_tambien_se_entrega_con_el_aviso()
     producir(&b, "carrusel").await.unwrap();
     assert_eq!(b.modelo.llamadas_de(ClavePrompt::FuenteDeInvestigacion), 0);
     let codigos: Vec<_> = avisos_guardados(&b).into_iter().map(|a| a.codigo).collect();
+    assert_eq!(
+        codigos
+            .iter()
+            .filter(|c| *c == "sin_fuente_de_biblioteca")
+            .count(),
+        1,
+        "{codigos:?}"
+    );
+    assert!(
+        codigos
+            .iter()
+            .all(|c| c != "cita_literal_no_coincide" && c != "fragmento_sin_verificar"),
+        "{codigos:?}"
+    );
+    assert!(b.fuentes.usadas.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn sin_fuentes_una_cita_literal_del_redactor_es_inventada_y_avisa() {
+    let mut b = Banco::nuevo();
+    b.fuentes.candidatas.clear();
+    // El redactor desobedece la nota y dice citar literal un fragmento que no salió de ninguna fuente.
+    b.modelo
+        .redactar(ClavePrompt::CarruselEditorial, Ok(&json_carrusel(3)));
+    laminas_que_pasan(&b, 3);
+    producir(&b, "carrusel").await.unwrap();
+    let codigos: Vec<_> = avisos_guardados(&b).into_iter().map(|a| a.codigo).collect();
     assert!(
         codigos.contains(&"sin_fuente_de_biblioteca".to_owned()),
         "{codigos:?}"
     );
-    assert!(b.fuentes.usadas.lock().unwrap().is_empty());
+    assert!(
+        codigos.contains(&"cita_literal_no_coincide".to_owned()),
+        "{codigos:?}"
+    );
 }
 
 #[tokio::test]

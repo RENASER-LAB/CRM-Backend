@@ -1,8 +1,8 @@
 //! La investigación del carrusel (WF-05 de n8n): la búsqueda en la biblioteca es del sistema, el modelo solo elige la idea
 //! y copia el fragmento, y el código comprueba que la cita está de verdad en la fuente. Un fragmento que no se encuentra no
 //! frena el trabajo (como en n8n): queda como aviso para quien aprueba. Si la biblioteca no trae nada, no se llama al
-//! modelo: la investigación queda vacía y el carrusel se redacta solo con tema y brief (spec 012, decisión 25). Usa el puerto `BuscarFuentes` (la biblioteca, T7),
-//! la sesión de modelos y `verificar_fragmento` del dominio; lo llama `carrusel`.
+//! modelo: la investigación queda vacía y el carrusel se redacta solo con tema y brief (spec 012, decisión 25). Usa el
+//! puerto `BuscarFuentes` (la biblioteca, T7), la sesión de modelos y `verificar_fragmento` del dominio; lo llama `carrusel`.
 
 use super::borrador::FuenteUsada;
 use super::entrada::EntradaTrabajo;
