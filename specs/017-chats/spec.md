@@ -30,6 +30,19 @@ detrás de un puerto de salida, para que más adelante Meta envíe directo sin t
 - **D6:** el contacto lo pone el módulo `contactos` (spec 015) por su API pública `contactos-api`; aquí no se duplica nada
   suyo.
 
+## Decisiones del dueño (2026-12-16)
+- **D7:** un mensaje a un chat resuelto abre un chat nuevo, que entra con el bot (como ya estaba).
+- **D8:** el Administrador da de alta y edita los números (línea, marca y responsable), las respuestas rápidas y las plantillas,
+  con un permiso nuevo `chats:administrar` (solo el Administrador; migración usuarios 0008, también para las empresas que ya
+  existen). Al conectar Meta, las plantillas se sincronizan desde allá.
+- **D9:** la cuenta de servicio del bot es **por número**. Cada número de WhatsApp es de una marca de la empresa y tiene su
+  propio cliente de Keycloak (`client_id`, guardado en `lineas_whatsapp`). Esa cuenta solo lee y escribe los chats y la cola de
+  salida de su número: la empresa y la línea salen de la cuenta, no de la ruta; si la ruta trae otra empresa u otra línea, 404.
+- **D10 (por defecto, decididas por el dueño):** pasar un chat a quien no es el responsable del número se permite, como en el
+  frontend; `POST …/conversaciones/{c}/leido` marca el chat como leído; `GET …/asesores` trae solo a quienes tienen `chats:atender`
+  y están activos; un mensaje `fallido` se reenvía con `POST …/mensajes/{m}/reenviar`; las notas siguen en `conversaciones.notas`
+  por ahora; los adjuntos quedan para el módulo de archivos, en otra pieza; la marca del chat sale de la línea.
+
 ## Forma de los datos (esquema `conversaciones`)
 Todas las tablas llevan `empresa_id` y seguridad por fila. Los nombres siguen `docs/bd/modelo.txt`; donde el modelo dice
 `membresias` (`asesor_id`, `responsable_id`, `autor_id`, `de_id`, `a_id`) la columna guarda el **id de la persona**
@@ -107,6 +120,17 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
 - **[017-R18]** Cada ruta nueva tiene su tope de viajes a PostgreSQL en `apps/api/tests/sentencias.rs`.
 - **[017-R19]** Las entradas hostiles (texto con comillas, `%`, `_`, caracteres de control, valores larguísimos, ids de otra
   empresa) se rechazan o se tratan como texto; nunca llegan al SQL sin parametrizar.
+- **[017-R20]** `POST …/lineas` y `PATCH …/lineas/{l}` (con `version`) crean y editan un número: nombre, teléfono E.164 único,
+  marca, responsable (una persona activa de la empresa con `chats:atender`), usos y el `client_id` de su cuenta de servicio
+  (único). `POST …/respuestas-rapidas` y `PATCH …/respuestas-rapidas/{r}`, y `POST …/plantillas` y `PATCH …/plantillas/{p}`, hacen
+  lo mismo con sus textos. Todo exige `chats:administrar`; cada cambio deja su fila de auditoría.
+- **[017-R21]** Cada cuenta de servicio del bot pertenece a un solo número. Con el token de esa cuenta, el bot solo ve y escribe los
+  chats, los mensajes y la cola de salida de ese número y de la empresa de ese número; cualquier otra empresa, chat, mensaje o
+  línea es 404. Una cuenta con el rol `bot` que no está en ningún número no ve nada (404).
+- **[017-R22]** `POST …/conversaciones/{c}/leido` marca el chat como leído hasta ahora (comando; `chats:atender`).
+- **[017-R23]** `GET …/asesores` lista a las personas activas de la empresa con `chats:atender` (las que pueden recibir un pase).
+- **[017-R24]** `POST …/mensajes/{m}/reenviar` vuelve a poner en la cola un mensaje `fallido`, solo quien tiene el chat y, si es un
+  texto, con la ventana de 24 h abierta; un mensaje que no está `fallido` es 409.
 
 ## Escenarios de aceptación
 1. **[017-A1]** Dado un número con responsable, cuando otra persona con `chats:atender` toma un chat suyo, entonces 403
@@ -181,6 +205,26 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
 32. **[017-A32]** Dada cada ruta nueva, entonces su número de viajes a PostgreSQL no pasa su tope.
 33. **[017-A33]** Dado un pedido que nombra un chat, una plantilla o una persona de otra empresa (en la ruta o en el cuerpo), entonces
     responde 404 o 422 y no queda ninguna fila; y directo en la base, una clave foránea compuesta con `empresa_id` lo rechaza.
+34. **[017-A34]** Dado un Administrador, cuando crea un número con nombre, teléfono, marca, responsable, usos y `client_id`, entonces 201 y
+    aparece en `GET …/lineas`; con un teléfono o un `client_id` repetido, 409; con un teléfono sin `+`, 422; con un responsable que
+    no atiende chats o es de otra empresa, 422; editarlo con una versión vieja es 409 `conflicto_version`.
+35. **[017-A35]** Dados los demás roles (también Gerencia y Atención al cliente), cuando crean o editan números, plantillas o respuestas
+    rápidas, entonces 403 y no cambia nada; sin token, 401; en una empresa ajena, 404.
+36. **[017-A36]** Dado un Administrador, cuando crea y edita una respuesta rápida y una plantilla (con `estado_meta`), entonces quedan en
+    sus listas; un nombre de plantilla repetido en el número es 409; una plantilla en un número de otra empresa es 422.
+37. **[017-A37]** Dadas dos cuentas de servicio para dos números de la misma empresa, cuando la de A registra un mensaje, entonces el chat es
+    del número A; cuando intenta leer, calificar, pedir el pase, registrar un mensaje del bot o confirmar un mensaje de un chat del
+    número B, entonces 404 y no cambia nada; su cola de salida solo trae mensajes de A.
+38. **[017-A38]** Dada la cuenta de A, cuando usa la ruta de una empresa que no es la de su número, entonces 404; una cuenta con el rol `bot`
+    sin número, 404; una persona en la ruta del bot, 403.
+39. **[017-A39]** Dado un chat con mensajes sin leer, cuando quien atiende lo marca leído, entonces `no_leidos` pasa a 0 y deja su fila de
+    auditoría; quien solo ve recibe 403.
+40. **[017-A40]** Dados un Administrador, una persona de Atención al cliente, una de Gerencia y una suspendida, cuando se lista `…/asesores`,
+    entonces salen quienes tienen `chats:atender` y están activos.
+41. **[017-A41]** Dado un mensaje `fallido` de un chat de Ana, cuando Ana lo reenvía, entonces vuelve a la cola `pendiente` sin estado de
+    entrega; si no está `fallido`, 409; si el chat no es suyo, 403; un texto con la ventana cerrada, 422.
+42. **[017-A42]** Dada la cuenta de A, cuando pide la cola de salida, entonces el bot ya no manda `telefono_linea`: la línea sale de su
+    cuenta.
 
 ## Topes
 - Texto de un mensaje: 1 a 4096 caracteres. Nota del equipo: 1 a 2000. Nota del pase: 1 a 500. Motivo del pase del bot: 1 a 500;
@@ -195,32 +239,15 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
 `scripts/e2e.sh` en 0 con la sección «Chats» (el bot de prueba pide su token con `client_credentials` a Keycloak), con revisor
 de otro modelo y verificador independiente.
 
-## Preguntas para el dueño (reglas de negocio que no están en el plan ni en el frontend)
-1. **Alta de números, plantillas y respuestas rápidas.** El plan solo da rutas de lectura. Hoy esas filas se cargan por SQL
-   (pruebas y E2E) y no hay rutas para crearlas ni editarlas. ¿Qué pieza las administra (la de canales con Meta, o una pantalla
-   del Administrador)?
-2. **Marca del chat.** El frontend muestra la marca de interés en cada chat; `modelo.txt` no la trae en `conversaciones` y la
-   tabla `marcas` no está en esta rama. No se incluye.
-3. **Notas.** `modelo.txt` pone las notas del equipo en `contactos.interacciones` (tipo `nota`), que la spec 015 no incluye. Mientras
-   tanto van a `conversaciones.notas`, atadas a la persona. ¿Se pasan a contactos cuando exista?
-4. **Mensaje del contacto a un chat cerrado.** Se abre un chat nuevo (el cerrado queda como historial). ¿Es lo que quieres, o debe
-   reabrirse el mismo?
-5. **Pasar un chat de un número con responsable** a alguien que no es el responsable: el frontend lo permite y aquí también. ¿Debe
-   exigirse al responsable?
-6. **«Leído».** `leida_hasta` avanza cuando alguien toma el chat o responde. No hay ruta de «marcar como leído» porque leer no
-   puede escribir (CQRS). ¿La quieres?
-7. **Lista de asesores a los que se puede pasar.** No hay ruta propia; la pantalla puede usar las personas de la empresa. ¿Una ruta
-   `…/asesores` que traiga solo a quienes tienen `chats:atender`?
-8. **Nombre y teléfono del chat** se copian del contacto al abrir el chat y con cada mensaje entrante (para listar y buscar sin leer
+## Preguntas que siguen abiertas
+1. **Nombre y teléfono del chat** se copian del contacto al abrir el chat y con cada mensaje entrante (para listar y buscar sin leer
    tablas de contactos). Si editan al contacto, el chat se actualiza con su siguiente mensaje. ¿Basta, o quieres un evento?
-9. **El bot sirve a todas las empresas** con una sola cuenta de servicio: la empresa va en la ruta y debe existir y estar activa.
-   ¿Una cuenta por empresa?
-10. **Reintento de mensajes `fallido`.** Un mensaje que el bot confirma como `fallido` no se reintenta solo. ¿Quieres un botón
-    «reenviar»?
-11. **Adjuntos.** `mensaje_archivos` (fotos, audios y documentos) no está en esta pieza: un mensaje de imagen, audio, video o
-    documento se registra con su tipo y su pie, pero sin el archivo. ¿Qué módulo guarda los archivos?
-12. **Nombre de la persona.** `buscar_o_crear_por_telefono` crea el contacto sin nombre y el bot no puede mandarlo: el chat
-    muestra el teléfono hasta que alguien nombre al contacto en el módulo de contactos.
+2. **Nombre de la persona.** `buscar_o_crear_por_telefono` crea el contacto sin nombre y el bot no puede mandarlo: el chat muestra
+   el teléfono hasta que alguien nombre al contacto en el módulo de contactos.
+3. **Marca.** `marca_id` de la línea es un `uuid` sin clave foránea: la tabla `marcas` todavía no está en `main`. Se agrega la clave
+   cuando exista.
+4. **Estado de las plantillas.** Hasta conectar Meta, el Administrador puede poner `estado_meta`; al sincronizar desde Meta, lo de Meta manda.
+5. **`GET …/asesores`** usa una consulta nueva de `usuarios-api` (`personas_con_permiso`), agregada en su propio commit.
 
 ## Decisiones del agente por confirmar con el dueño
 - **D-a.** `POST …/cola-salida/arrendar` es un `POST` (arrendar cambia la cola) con `?limite=`; la confirmación es
@@ -232,5 +259,5 @@ de otro modelo y verificador independiente.
 - **D-d.** Un mensaje del contacto que llega con la hora en el futuro (más de 5 minutos) se rechaza: de esa hora sale la ventana
   de 24 h.
 - **D-e.** Las migraciones de chats van después de las de contactos; `canales`, `lineas_whatsapp`, `linea_usos`, `plantillas` y
-  `respuestas_rapidas` quedan aquí solo con las columnas que chats usa y de solo lectura para la app.
+  `respuestas_rapidas` quedan aquí solo con las columnas que chats usa; la app los escribe solo con `chats:administrar`.
 - **D-f.** Un mensaje del equipo que el bot no confirma tras 5 arriendos queda `fallido` y sale de la cola.
