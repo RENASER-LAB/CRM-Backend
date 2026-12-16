@@ -1544,7 +1544,7 @@ async fn con_una_oportunidad(app: &Router) -> (Equipo, String, String, String) {
 
 #[tokio::test]
 async fn la_seguridad_por_fila_solo_deja_ver_y_escribir_la_empresa_fijada() {
-    // Aceptación: 018-A20 y 018-R14
+    // Aceptación: 018-A20
     let Some((app, pool)) = app().await else { return };
     let (a, _, _, _) = con_una_oportunidad(&app).await;
     let (b, id_b, contacto_b, _) = con_una_oportunidad(&app).await;
@@ -1626,7 +1626,7 @@ async fn la_seguridad_por_fila_solo_deja_ver_y_escribir_la_empresa_fijada() {
 
 #[tokio::test]
 async fn crm_app_no_borra_nada_y_solo_actualiza_oportunidades_y_tareas() {
-    // Aceptación: 018-A20 y 018-R1
+    // Aceptación: 018-A20
     let Some((app, pool)) = app().await else { return };
     let (e, id, _, _) = con_una_oportunidad(&app).await;
     let fijada = EmpresaId::desde(uuid(&e.empresa));
@@ -1672,7 +1672,7 @@ async fn crm_app_no_borra_nada_y_solo_actualiza_oportunidades_y_tareas() {
 
 #[tokio::test]
 async fn las_claves_foraneas_y_las_restricciones_de_la_base_protegen_lo_que_la_app_no_revisa() {
-    // Aceptación: 018-A20 y 018-R14
+    // Aceptación: 018-A20
     let Some((app, pool)) = app().await else { return };
     let (a, id_a, contacto_a, _) = con_una_oportunidad(&app).await;
     let (b, _, contacto_b, _) = con_una_oportunidad(&app).await;
@@ -1785,7 +1785,7 @@ async fn las_claves_foraneas_y_las_restricciones_de_la_base_protegen_lo_que_la_a
 
 #[tokio::test]
 async fn las_siete_tablas_tienen_la_seguridad_por_fila_activa_forzada_y_con_su_politica() {
-    // Aceptación: 018-A20 y 018-R1
+    // Aceptación: 018-A20
     let Some((_, pool)) = app().await else { return };
     for tabla in TABLAS {
         let (activa, forzada): (bool, bool) = sqlx::query_as(
@@ -1937,7 +1937,7 @@ async fn cada_cambio_deja_su_fila_con_quien_lo_hizo_y_el_pedido_sin_datos_person
 
 #[tokio::test]
 async fn si_la_fila_de_auditoria_falla_el_cambio_no_se_guarda() {
-    // Aceptación: 018-A22 y 018-R15
+    // Aceptación: 018-A22
     use kernel::{Actor, ContactoId, MarcaId, OportunidadId, TareaId, UsuarioId, Version};
     use seguimiento_application::{
         CambiarAsesor, ComandosSeguimiento, CrearOportunidad, MoverDeEtapa, RegistrarInteraccion,

@@ -62,63 +62,63 @@ frontend es esa oportunidad con el nombre del contacto.
   `consultas.ts` del frontend. Reglas en el plan.
 
 ## Requisitos
-1. **[018-R1]** El módulo `seguimiento` tiene sus cinco crates, su esquema, su migración y su registro propio
+- **018-R1** El módulo `seguimiento` tiene sus cinco crates, su esquema, su migración y su registro propio
    (`seguimiento._sqlx_migrations`). Todas sus tablas con `empresa_id` llevan seguridad por fila con `FORCE`; `crm_app` no es
    dueño y solo tiene `SELECT`, `INSERT` y `UPDATE` donde hace falta; el historial de etapas, las interacciones y la
    auditoría no se corrigen ni se borran.
-2. **[018-R2]** `seguimiento:ver`, `seguimiento:manejar` y `seguimiento:ver_todo` entran al catálogo (`kernel::Permiso` y
+- **018-R2** `seguimiento:ver`, `seguimiento:manejar` y `seguimiento:ver_todo` entran al catálogo (`kernel::Permiso` y
    `usuarios.permisos`, que una prueba compara) y los roles base nacen con los permisos de D6. La migración 0009 de `usuarios`
    los da a los roles de las empresas que ya existen, el Administrador incluido.
-3. **[018-R3]** Crear una oportunidad busca o crea el contacto por teléfono con `contactos-api`, la deja en `nuevo`, con su
+- **018-R3** Crear una oportunidad busca o crea el contacto por teléfono con `contactos-api`, la deja en `nuevo`, con su
    primera fila de historial, su cadencia de cuatro tareas y su fila de auditoría, todo en una transacción. Si algo falla, no
    queda nada de eso. (El contacto lo guarda `contactos` en su propia transacción: si lo demás falla, el contacto queda y
    repetir el pedido lo reutiliza.)
-4. **[018-R4]** La cadencia tiene los cuatro pasos de D3 y la fecha de cada tarea es el ingreso más N días (0, 1, 3 y 7).
-5. **[018-R5]** La bandeja (`GET …/leads`) trae el estado calculado de cada oportunidad, la alerta cuando lleva más de 15
+- **018-R4** La cadencia tiene los cuatro pasos de D3 y la fecha de cada tarea es el ingreso más N días (0, 1, 3 y 7).
+- **018-R5** La bandeja (`GET …/leads`) trae el estado calculado de cada oportunidad, la alerta cuando lleva más de 15
    minutos sin atender, los conteos de las pestañas (`sin_atender`, `hoy`, `vencida`, `todos`) y acepta el filtro por marca.
    Ordena por estado, luego por espera (la mayor primero) y luego por vencimiento.
-6. **[018-R6]** El kanban (`GET …/kanban`) agrupa por etapa. Cada persona ve solo las suyas; con `seguimiento:ver_todo`, las de
+- **018-R6** El kanban (`GET …/kanban`) agrupa por etapa. Cada persona ve solo las suyas; con `seguimiento:ver_todo`, las de
    toda la empresa. La misma regla vale para la bandeja, la ficha, las tareas de hoy, el resumen y el rendimiento.
-7. **[018-R7]** La ficha (`GET …/oportunidades/{o}`) trae los datos, el embudo, la línea de tiempo (interacciones e historial
+- **018-R7** La ficha (`GET …/oportunidades/{o}`) trae los datos, el embudo, la línea de tiempo (interacciones e historial
    de etapas, de lo más nuevo a lo más viejo) y la cadencia con el estado de cada paso (`hecho`, `vencido` o `pendiente`).
-8. **[018-R8]** Mover de etapa (`PATCH …/oportunidades/{o}/etapa`) exige `version`; una vieja es 409 `conflicto_version`.
+- **018-R8** Mover de etapa (`PATCH …/oportunidades/{o}/etapa`) exige `version`; una vieja es 409 `conflicto_version`.
    Se puede ir a cualquier etapa. `perdido` exige `motivo_perdida`; cualquier otra etapa lo borra. Cada cambio deja su fila
    de historial y su fila de auditoría en la misma transacción. Pedir la etapa que ya tiene no cambia nada.
-9. **[018-R9]** Cambiar el asesor (`PATCH …/oportunidades/{o}/asesor`) exige `version`, deja su fila de auditoría y pasa las
+- **018-R9** Cambiar el asesor (`PATCH …/oportunidades/{o}/asesor`) exige `version`, deja su fila de auditoría y pasa las
    tareas pendientes al nuevo asesor.
-10. **[018-R10]** Marcar una tarea como hecha (`POST …/tareas/{t}/hecha`) pone `hecha_en` una sola vez (repetirlo no cambia la
+- **018-R10** Marcar una tarea como hecha (`POST …/tareas/{t}/hecha`) pone `hecha_en` una sola vez (repetirlo no cambia la
     hora) y, si es de la cadencia, suma un intento.
-11. **[018-R11]** Registrar una interacción (`POST …/interacciones`: `llamada`, `nota`, `correo` o `whatsapp`) la suma a la línea de tiempo.
+- **018-R11** Registrar una interacción (`POST …/interacciones`: `llamada`, `nota`, `correo` o `whatsapp`) la suma a la línea de tiempo.
     La primera llamada, correo o WhatsApp de una persona del equipo marca `atendido_en`; una nota y las siguientes no lo cambian; la
     del bot no lo marca.
-12. **[018-R12]** `GET …/tareas-hoy`, `…/resumen` y `…/rendimiento` devuelven los indicadores del frontend: las tareas que vencen
+- **018-R12** `GET …/tareas-hoy`, `…/resumen` y `…/rendimiento` devuelven los indicadores del frontend: las tareas que vencen
     hoy o ya vencieron; sin atender, vencidas, inscritos de la semana, minutos de primera respuesta y porcentaje de
     contactados; y, por asesor, asignados, contactados, inscritos y vencidas.
-13. **[018-R13]** Sin token, 401. Con token pero sin el permiso, 403. Una empresa, una oportunidad o una tarea que no son de
+- **018-R13** Sin token, 401. Con token pero sin el permiso, 403. Una empresa, una oportunidad o una tarea que no son de
     quien pregunta (o que son de otro asesor, sin `ver_todo`), 404. Una empresa suspendida la lee admin-plataforma pero no admite
     cambios (409 `empresa_suspendida`); a quien trabaja en ella no se le muestra (404), como en usuarios y contactos. Cada
     negación queda en las trazas.
-14. **[018-R14]** Una empresa no ve ni escribe lo de otra, tampoco directo en la base: la seguridad por fila lo impide y las
+- **018-R14** Una empresa no ve ni escribe lo de otra, tampoco directo en la base: la seguridad por fila lo impide y las
     claves foráneas rechazan una oportunidad que mezcle empresas.
-15. **[018-R15]** Cada cambio (crear, mover de etapa, cambiar asesor, marcar una tarea, registrar una interacción) deja su fila
+- **018-R15** Cada cambio (crear, mover de etapa, cambiar asesor, marcar una tarea, registrar una interacción) deja su fila
     en `seguimiento.auditoria`, en la misma transacción; si el cambio falla no queda fila y si la fila falla no se guarda el
     cambio.
-16. **[018-R16]** CQRS ligero: las consultas usan puertos de lectura y SQL directo, y la prueba de arquitectura vigila los
+- **018-R16** CQRS ligero: las consultas usan puertos de lectura y SQL directo, y la prueba de arquitectura vigila los
     archivos de consultas de `seguimiento` como los de los otros módulos.
-17. **[018-R17]** Cada ruta nueva tiene su tope de viajes a PostgreSQL en `apps/api/tests/sentencias.rs`.
-18. **[018-R18]** Las entradas hostiles (texto con comillas, `%`, `_`, caracteres de control, valores larguísimos, ids ajenos) se
+- **018-R17** Cada ruta nueva tiene su tope de viajes a PostgreSQL en `apps/api/tests/sentencias.rs`.
+- **018-R18** Las entradas hostiles (texto con comillas, `%`, `_`, caracteres de control, valores larguísimos, ids ajenos) se
     rechazan o se tratan como texto; nunca llegan al SQL sin parametrizar.
-19. **[018-R19]** Un contacto no tiene dos oportunidades abiertas (que no sean `cliente` ni `perdido`) en la misma marca: crear otra o
+- **018-R19** Un contacto no tiene dos oportunidades abiertas (que no sean `cliente` ni `perdido`) en la misma marca: crear otra o
     reabrir una cerrada cuando ya hay una abierta es 409 `ya_existe`. El id de la existente (`error.existente`) va solo si esa
     oportunidad está dentro del alcance de quien pregunta (`ver_todo`, o es suya); si es de otro asesor, el 409 sale sin
     `existente`, para no revelar oportunidades ajenas. La base lo hace cumplir con un índice único parcial, también con pedidos a
     la vez.
-20. **[018-R20]** Al cerrar una oportunidad (`cliente` o `perdido`) sus tareas pendientes se cancelan, con su fila de auditoría; al
+- **018-R20** Al cerrar una oportunidad (`cliente` o `perdido`) sus tareas pendientes se cancelan, con su fila de auditoría; al
     reabrirla (de cerrada a una etapa abierta) se arma la cadencia de nuevo desde ese día.
 
-21. **[018-R21]** «Hoy» se cuenta en la zona horaria de la empresa.
-22. **[018-R22]** El rendimiento trae a todo el equipo con `seguimiento:manejar`, también a quien no tiene oportunidades.
-23. **[018-R23]** Quien tiene `seguimiento:manejar` ve en la bandeja y el kanban, además de lo suyo, las oportunidades sin asesor.
+- **018-R21** «Hoy» se cuenta en la zona horaria de la empresa.
+- **018-R22** El rendimiento trae a todo el equipo con `seguimiento:manejar`, también a quien no tiene oportunidades.
+- **018-R23** Quien tiene `seguimiento:manejar` ve en la bandeja y el kanban, además de lo suyo, las oportunidades sin asesor.
 
 ## Escenarios de aceptación
 1. **[018-A1]** Dado un Atención al cliente, cuando crea una oportunidad con teléfono `+51987654321` y marca, entonces responde 201
