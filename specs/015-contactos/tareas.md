@@ -22,4 +22,4 @@ verificador independiente. Un commit por cada tarea terminada.
 - [x] T14 Documento por tipo (dominio y CHECK en la base, migración 0002).
 - [x] T15 Identidades editables: agregar y quitar, con versión, auditoría y `DELETE` solo sobre `contacto_identidades`.
 - [x] T16 `contactos-api`: `resumenes` por lotes, con tope y una sola sentencia.
-- [ ] T17 Al día con `main`, `verificar.sh` y `e2e.sh` en 0 y push.
+- [x] T17 Al día con `main`, `verificar.sh` y `e2e.sh` en 0 y push.
