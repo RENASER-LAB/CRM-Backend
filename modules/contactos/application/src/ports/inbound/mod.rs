@@ -3,5 +3,7 @@
 mod comandos;
 mod consultas;
 
-pub use comandos::{ComandosContactos, CrearContacto, EditarContacto, RegistrarConsentimiento};
+pub use comandos::{
+    AgregarIdentidad, ComandosContactos, CrearContacto, EditarContacto, RegistrarConsentimiento,
+};
 pub use consultas::{ConsultasContactos, FiltroContactos};

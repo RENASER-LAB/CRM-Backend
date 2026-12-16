@@ -8,7 +8,7 @@ pub mod vista;
 
 pub use busqueda::BusquedaContactos;
 pub use ports::inbound::{
-    ComandosContactos, ConsultasContactos, CrearContacto, EditarContacto, FiltroContactos,
+    AgregarIdentidad, ComandosContactos, ConsultasContactos, CrearContacto, EditarContacto, FiltroContactos,
     RegistrarConsentimiento,
 };
 pub use use_cases::{ErrorContactos, ServicioComandosContactos, ServicioConsultasContactos};

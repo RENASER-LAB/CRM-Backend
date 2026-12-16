@@ -2,8 +2,8 @@
 //! contrato con el frontend.
 
 use contactos_application::{
-    ConsentimientoVista, ContactoItem, ContactoVista, CrearContacto, EditarContacto, FiltroContactos,
-    IdentidadVista, RegistrarConsentimiento,
+    AgregarIdentidad, ConsentimientoVista, ContactoItem, ContactoVista, CrearContacto, EditarContacto,
+    FiltroContactos, IdentidadVista, RegistrarConsentimiento,
 };
 use kernel::{ContactoId, Limite, Pagina, Version};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -67,6 +67,41 @@ impl From<EditarDto> for EditarContacto {
     }
 }
 
+/// Cuerpo de `POST …/contactos/{contacto_id}/identidades`: qué se agrega (`telefono`, `email` o `whatsapp_id`) y la versión que
+/// se leyó del contacto.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgregarIdentidadDto {
+    version: i32,
+    tipo: String,
+    valor: String,
+}
+
+impl From<AgregarIdentidadDto> for AgregarIdentidad {
+    /// Pasa el cuerpo de `POST …/identidades` al dato del caso de uso, que valida el tipo y el valor.
+    fn from(d: AgregarIdentidadDto) -> Self {
+        Self {
+            version: Version(d.version),
+            tipo: d.tipo,
+            valor: d.valor,
+        }
+    }
+}
+
+/// Parámetro de `DELETE …/identidades/{identidad_id}`: la versión que se leyó del contacto (`?version=3`).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VersionDto {
+    version: i32,
+}
+
+impl VersionDto {
+    /// La versión como la entiende el caso de uso.
+    pub fn version(&self) -> Version {
+        Version(self.version)
+    }
+}
+
 /// Cuerpo de `POST …/contactos/{contacto_id}/consentimiento`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -112,6 +147,7 @@ impl From<FiltroDto> for FiltroContactos {
 /// Una identidad en la respuesta.
 #[derive(Serialize)]
 pub struct IdentidadDto {
+    id: Uuid,
     tipo: &'static str,
     valor: String,
     es_principal: bool,
@@ -121,6 +157,7 @@ impl From<IdentidadVista> for IdentidadDto {
     /// Copia la identidad de la vista a su forma HTTP.
     fn from(i: IdentidadVista) -> Self {
         Self {
+            id: i.id.valor(),
             tipo: i.tipo,
             valor: i.valor,
             es_principal: i.es_principal,

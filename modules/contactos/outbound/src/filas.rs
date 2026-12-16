@@ -3,7 +3,7 @@
 
 use contactos_application::{ConsentimientoVista, ContactoVista, IdentidadVista};
 use contactos_domain::{
-    Canal, Consentimiento, Contacto, Documento, ErrorDato, Finalidad, Identidad, NombreContacto,
+    Canal, Consentimiento, Contacto, Documento, ErrorDato, Finalidad, Identidad, IdentidadId, NombreContacto,
     TipoDocumento, TipoIdentidad,
 };
 use kernel::{ContactoId, EmpresaId, ErrorAlmacen, Version};
@@ -22,6 +22,7 @@ pub(crate) struct FilaContacto {
     numero_documento: Option<String>,
     version: i32,
     creado_en: OffsetDateTime,
+    identidad_ids: Vec<Uuid>,
     identidad_tipos: Vec<String>,
     identidad_valores: Vec<String>,
     identidad_principales: Vec<bool>,
@@ -43,22 +44,26 @@ fn desparejos() -> ErrorAlmacen {
 }
 
 impl FilaContacto {
-    /// Las identidades como entidades, comprobando que los tres arreglos casen y que cada tipo sea conocido.
+    /// Las identidades como entidades, comprobando que los cuatro arreglos casen y que cada tipo sea conocido.
     fn identidades(&self) -> Result<Vec<Identidad>, ErrorAlmacen> {
-        if self.identidad_tipos.len() != self.identidad_valores.len()
-            || self.identidad_tipos.len() != self.identidad_principales.len()
+        let n = self.identidad_ids.len();
+        if [
+            self.identidad_tipos.len(),
+            self.identidad_valores.len(),
+            self.identidad_principales.len(),
+        ]
+        .iter()
+        .any(|l| *l != n)
         {
             return Err(desparejos());
         }
-        self.identidad_tipos
-            .iter()
-            .zip(&self.identidad_valores)
-            .zip(&self.identidad_principales)
-            .map(|((tipo, valor), principal)| {
+        (0..n)
+            .map(|i| {
                 Ok(Identidad {
-                    tipo: TipoIdentidad::desde_texto(tipo).map_err(corrupto)?,
-                    valor: valor.clone(),
-                    es_principal: *principal,
+                    id: IdentidadId::desde(self.identidad_ids[i]),
+                    tipo: TipoIdentidad::desde_texto(&self.identidad_tipos[i]).map_err(corrupto)?,
+                    valor: self.identidad_valores[i].clone(),
+                    es_principal: self.identidad_principales[i],
                 })
             })
             .collect()
@@ -119,6 +124,7 @@ impl FilaContacto {
             .identidades()?
             .into_iter()
             .map(|i| IdentidadVista {
+                id: i.id,
                 tipo: i.tipo.como_texto(),
                 valor: i.valor,
                 es_principal: i.es_principal,

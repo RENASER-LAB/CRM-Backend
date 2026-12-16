@@ -44,8 +44,9 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// salen juntos), así que las lecturas miden igual que las de usuarios (7: dos de identidad, una para el estado de la
 /// empresa y `BEGIN`, `set_config`, `SELECT` y `COMMIT`). Crear (9) suma la lectura del contacto ya creado y el `INSERT`
 /// de su auditoría; editar (8) y registrar un consentimiento (8), el `INSERT` de la auditoría. La auditoría de la empresa
-/// suma el tercer módulo (`BEGIN`, `set_config`, `SELECT` y `COMMIT`): 11 → 15.
-const TOPES: [(&str, usize); 26] = [
+/// suma el tercer módulo (`BEGIN`, `set_config`, `SELECT` y `COMMIT`): 11 → 15. Agregar una identidad (10) suma a editar el
+/// `INSERT` de la identidad; quitar la principal de su tipo (11) suma el `DELETE` y el `UPDATE` que promueve a la siguiente.
+const TOPES: [(&str, usize); 28] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -78,6 +79,11 @@ const TOPES: [(&str, usize); 26] = [
     ("GET /v1/empresas/{id}/contactos/{contacto}", 7),
     ("PATCH /v1/empresas/{id}/contactos/{contacto}", 8),
     ("POST /v1/empresas/{id}/contactos/{contacto}/consentimiento", 8),
+    ("POST /v1/empresas/{id}/contactos/{contacto}/identidades", 10),
+    (
+        "DELETE /v1/empresas/{id}/contactos/{contacto}/identidades/{identidad}",
+        11,
+    ),
 ];
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
@@ -403,6 +409,35 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         Method::PATCH,
         &contacto,
         Some(json!({"version": 1, "nombre": "Rosa Quispe Ríos"})),
+    )
+    .await;
+
+    // Identidades editables: agregar un teléfono y quitar la principal (la peor: además promueve a otra).
+    let principal = creado["identidades"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["tipo"] == "telefono")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    m.medir(
+        "POST /v1/empresas/{id}/contactos/{contacto}/identidades",
+        StatusCode::CREATED,
+        &t,
+        Method::POST,
+        &format!("{contacto}/identidades"),
+        Some(json!({"version": 2, "tipo": "telefono", "valor": "+51911111111"})),
+    )
+    .await;
+    m.medir(
+        "DELETE /v1/empresas/{id}/contactos/{contacto}/identidades/{identidad}",
+        ok,
+        &t,
+        Method::DELETE,
+        &format!("{contacto}/identidades/{principal}?version=3"),
+        None,
     )
     .await;
 

@@ -41,6 +41,8 @@ macro_rules! contacto_sql {
     ($origen:literal $(, $extra:literal)?) => {
         concat!(
             "SELECT c.id, c.nombre, c.tipo_documento, c.numero_documento, c.version, c.creado_en, ",
+            identidades_sql!("id"),
+            " AS identidad_ids, ",
             identidades_sql!("tipo"),
             " AS identidad_tipos, ",
             identidades_sql!("valor"),

@@ -6,13 +6,13 @@
 use contactos_api::ContactoResumen;
 use contactos_application::BusquedaContactos;
 use contactos_application::ports::outbound::{
-    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarConsentimiento, GuardarContacto, LeerContactos,
-    LeerResumenContacto,
+    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarConsentimiento, GuardarContacto, GuardarIdentidad,
+    LeerContactos, LeerResumenContacto,
 };
 use contactos_application::{ConsentimientoVista, ContactoItem, ContactoVista, IdentidadVista, resumen_de};
 use contactos_domain::{
-    CambiosContacto, Consentimiento, Contacto, Identidad, NuevoConsentimiento, NuevoContacto, Telefono,
-    TipoIdentidad,
+    CambiosContacto, Consentimiento, Contacto, Identidad, IdentidadId, NuevaIdentidad, NuevoConsentimiento,
+    NuevoContacto, Telefono, TipoIdentidad,
 };
 use kernel::{ActorTipo, Autor, ContactoId, EmpresaId, ErrorAlmacen, Limite, UsuarioId, Version};
 use std::collections::HashMap;
@@ -63,6 +63,10 @@ impl Estado {
         self.contador
     }
 
+    fn nuevo_id_de_identidad(&mut self) -> IdentidadId {
+        IdentidadId::desde(Uuid::from_u128(self.siguiente()))
+    }
+
     fn ahora(&mut self) -> OffsetDateTime {
         let n = self.siguiente();
         OffsetDateTime::UNIX_EPOCH + Duration::seconds(i64::try_from(n).unwrap())
@@ -108,11 +112,12 @@ impl Estado {
 
 /// Las identidades de un contacto nuevo, todas principales y ordenadas por el texto de su tipo, como las devuelve PostgreSQL
 /// (`ORDER BY tipo`).
-fn identidades_de(nuevo: &NuevoContacto) -> Vec<Identidad> {
+fn identidades_de(e: &mut Estado, nuevo: &NuevoContacto) -> Vec<Identidad> {
     let mut v: Vec<Identidad> = nuevo
         .identidades()
         .into_iter()
         .map(|(tipo, valor)| Identidad {
+            id: e.nuevo_id_de_identidad(),
             tipo,
             valor: valor.to_owned(),
             es_principal: true,
@@ -120,6 +125,12 @@ fn identidades_de(nuevo: &NuevoContacto) -> Vec<Identidad> {
         .collect();
     v.sort_by_key(|i| i.tipo.como_texto());
     v
+}
+
+/// Deja las identidades en el orden de PostgreSQL: por tipo, la principal primero y, a igual, la más antigua (el orden en que
+/// se agregaron, que es el del vector).
+fn ordenar(identidades: &mut [Identidad]) {
+    identidades.sort_by_key(|i| (i.tipo.como_texto(), !i.es_principal));
 }
 
 impl GuardarContacto for Almacen {
@@ -147,7 +158,7 @@ impl GuardarContacto for Almacen {
             id,
             nombre: nuevo.nombre.clone(),
             documento: nuevo.documento.clone(),
-            identidades: identidades_de(nuevo),
+            identidades: identidades_de(&mut e, nuevo),
             consentimientos: vec![],
             version: Version(1),
             creado_en,
@@ -223,6 +234,7 @@ impl GuardarContacto for Almacen {
             nombre: None,
             documento: None,
             identidades: vec![Identidad {
+                id: e.nuevo_id_de_identidad(),
                 tipo: TipoIdentidad::Telefono,
                 valor: telefono.como_texto().to_owned(),
                 es_principal: true,
@@ -234,6 +246,87 @@ impl GuardarContacto for Almacen {
         e.contactos.push((empresa, c.clone()));
         e.anotar("crear", autor);
         Ok((c, true))
+    }
+}
+
+impl GuardarIdentidad for Almacen {
+    /// Como PostgreSQL: exige la versión y la sube, el valor no se repite en la empresa y la identidad es la principal de su
+    /// tipo solo si no había otra.
+    async fn agregar_identidad(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+        nueva: &NuevaIdentidad,
+        version: Version,
+    ) -> Result<Contacto, ErrorGuardar> {
+        let mut e = self.estado.lock().unwrap();
+        let actual = e.completo(empresa, contacto).ok_or(ErrorGuardar::NoExiste)?;
+        if actual.version != version {
+            return Err(ErrorGuardar::ConflictoVersion);
+        }
+        if e.identidad_repetida(empresa, &[(nueva.tipo, nueva.valor.as_str())]) {
+            return Err(ErrorGuardar::IdentidadRepetida);
+        }
+        let id = e.nuevo_id_de_identidad();
+        let (_, c) = e
+            .contactos
+            .iter_mut()
+            .find(|(x, c)| *x == empresa && c.id == contacto)
+            .unwrap();
+        let es_principal = !c
+            .identidades
+            .iter()
+            .any(|i| i.tipo == nueva.tipo && i.es_principal);
+        c.identidades.push(Identidad {
+            id,
+            tipo: nueva.tipo,
+            valor: nueva.valor.clone(),
+            es_principal,
+        });
+        ordenar(&mut c.identidades);
+        c.version = Version(version.0 + 1);
+        e.anotar("agregar_identidad", autor);
+        Ok(e.completo(empresa, contacto).unwrap())
+    }
+
+    /// Como PostgreSQL: exige la versión y la sube, nunca deja al contacto sin identidades y, si quitó la principal de un tipo,
+    /// la más antigua de ese tipo pasa a ser la principal. Si algo falla no cambia nada.
+    async fn quitar_identidad(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+        identidad: IdentidadId,
+        version: Version,
+    ) -> Result<Contacto, ErrorGuardar> {
+        let mut e = self.estado.lock().unwrap();
+        let actual = e.completo(empresa, contacto).ok_or(ErrorGuardar::NoExiste)?;
+        if actual.version != version {
+            return Err(ErrorGuardar::ConflictoVersion);
+        }
+        let Some(posicion) = actual.identidades.iter().position(|i| i.id == identidad) else {
+            return Err(ErrorGuardar::IdentidadNoExiste);
+        };
+        if actual.identidades.len() <= 1 {
+            return Err(ErrorGuardar::UltimaIdentidad);
+        }
+        let (_, c) = e
+            .contactos
+            .iter_mut()
+            .find(|(x, c)| *x == empresa && c.id == contacto)
+            .unwrap();
+        // El vector guarda el orden en que se agregaron: la posición es la de la entidad leída.
+        let quitada = c.identidades.remove(posicion);
+        if quitada.es_principal
+            && let Some(otra) = c.identidades.iter_mut().find(|i| i.tipo == quitada.tipo)
+        {
+            otra.es_principal = true;
+        }
+        ordenar(&mut c.identidades);
+        c.version = Version(version.0 + 1);
+        e.anotar("quitar_identidad", autor);
+        Ok(e.completo(empresa, contacto).unwrap())
     }
 }
 
@@ -274,6 +367,7 @@ fn vista(c: &Contacto) -> ContactoVista {
             .identidades
             .iter()
             .map(|i| IdentidadVista {
+                id: i.id,
                 tipo: i.tipo.como_texto(),
                 valor: i.valor.clone(),
                 es_principal: i.es_principal,

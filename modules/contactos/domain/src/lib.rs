@@ -7,7 +7,8 @@ mod valores;
 
 pub use consentimiento::{Canal, Consentimiento, Finalidad, NuevoConsentimiento};
 pub use contacto::{
-    CambiosContacto, Contacto, DatosCambio, DatosContacto, Identidad, NuevoContacto, TipoIdentidad,
+    CambiosContacto, Contacto, DatosCambio, DatosContacto, Identidad, IdentidadId, NuevaIdentidad,
+    NuevoContacto, TipoIdentidad,
 };
 pub use valores::{
     Correo, Documento, ErrorDato, IdWhatsapp, NombreContacto, NumeroDocumento, Telefono, TipoDocumento,
