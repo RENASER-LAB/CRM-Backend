@@ -128,6 +128,37 @@ pub(crate) fn al_registrar_consentimiento(
     )
 }
 
+/// Qué hizo una aceptación de landing además de comprobar la baja: solo sí o no, nunca el dato.
+pub(crate) struct QueHizoLaAceptacion {
+    pub(crate) nombre_completado: bool,
+    pub(crate) correo_agregado: bool,
+    pub(crate) consentimiento_nuevo: bool,
+}
+
+/// Aceptar desde una landing: antes no había nada de esa fila; después, finalidad, canal, que aceptó y si se completó el nombre o se
+/// sumó el correo y si el consentimiento era nuevo o ya estaba igual (solo sí o no). Nunca el nombre, el correo, la IP ni el texto: son datos personales o prueba del consentimiento.
+pub(crate) fn al_aceptar_desde_landing(
+    autor: &Autor,
+    empresa: EmpresaId,
+    contacto: ContactoId,
+    hecho: &QueHizoLaAceptacion,
+) -> Result<EventoAuditoria, ErrorAlmacen> {
+    let despues = json!({
+        "finalidad": contactos_domain::FINALIDAD_DE_LANDING,
+        "canal": contactos_domain::CANAL_DE_LANDING,
+        "otorgado": true,
+        "nombre_completado": hecho.nombre_completado,
+        "correo_agregado": hecho.correo_agregado,
+        "consentimiento_nuevo": hecho.consentimiento_nuevo,
+    });
+    let cambios = Cambios::nuevo(Value::Null, despues).map_err(interno)?;
+    Ok(
+        EventoAuditoria::nuevo(empresa, autor.clone(), "aceptar_desde_landing", ENTIDAD)
+            .sobre(contacto.valor())
+            .con_cambios(cambios),
+    )
+}
+
 /// Agregar una identidad: antes no había nada de esa fila; después, de qué tipo es y si quedó como principal de su tipo. Nunca
 /// el valor (un teléfono o un correo son datos personales).
 pub(crate) fn al_agregar_identidad(

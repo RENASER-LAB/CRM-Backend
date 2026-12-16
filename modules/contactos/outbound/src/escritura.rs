@@ -6,11 +6,12 @@
 use crate::auditoria::{self, FilaCambio};
 use crate::filas::leer_fila;
 use contactos_application::ports::outbound::{
-    ErrorGuardar, GuardarConsentimiento, GuardarContacto, GuardarIdentidad,
+    ErrorAceptar, ErrorGuardar, GuardarAceptacionDeLanding, GuardarConsentimiento, GuardarContacto,
+    GuardarIdentidad,
 };
 use contactos_domain::{
-    CambiosContacto, Consentimiento, Contacto, IdentidadId, NuevaIdentidad, NuevoConsentimiento,
-    NuevoContacto, Telefono,
+    AceptacionValida, CANAL_DE_LANDING, CambiosContacto, Consentimiento, Contacto, FINALIDAD_DE_LANDING,
+    FUENTE_DE_LANDING, IdentidadId, NuevaIdentidad, NuevoConsentimiento, NuevoContacto, Telefono,
 };
 use kernel::{Autor, ContactoId, EmpresaId, ErrorAlmacen, EventoAuditoria, RegistrarAuditoria, Version};
 use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
@@ -421,6 +422,115 @@ impl GuardarConsentimiento for EscrituraContactosPg {
         auditoria::anotar(&mut tx, &evento).await?;
         tx.commit().await.map_err(error_almacen)?;
         Ok(registrado)
+    }
+}
+
+impl GuardarAceptacionDeLanding for EscrituraContactosPg {
+    /// En una transacción fijada a la empresa: bloquea la fila del contacto (así una baja y una aceptación a la vez se ordenan), lee
+    /// el último consentimiento de `promociones` por `whatsapp` (una baja es [`ErrorAceptar::Retirado`] y no queda nada), agrega la
+    /// fila con versión, texto e IP, suma el correo si es libre (`ON CONFLICT DO NOTHING`: si es de otro contacto se ignora) y
+    /// rellena el nombre solo si estaba vacío, subiendo la versión una vez si algo cambió; al final anota `aceptar_desde_landing`.
+    async fn aceptar_desde_landing(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+        a: &AceptacionValida,
+    ) -> Result<(), ErrorAceptar> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let Some(nombre_actual): Option<Option<String>> = sqlx::query_scalar(
+            "SELECT nombre FROM contactos.contactos WHERE empresa_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(empresa.valor())
+        .bind(contacto.valor())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?
+        else {
+            return Err(ErrorAceptar::NoExiste);
+        };
+        // El último consentimiento de ese par, con su prueba: una baja corta el paso; el mismo texto, versión e IP ya registrados
+        // no se vuelven a guardar (un reintento o dos pedidos a la vez no llenan el historial de filas iguales).
+        let ultimo: Option<(bool, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT otorgado, version_texto, texto, host(ip) FROM contactos.consentimientos
+             WHERE empresa_id = $1 AND contacto_id = $2 AND finalidad = $3 AND canal = $4
+             ORDER BY registrado_en DESC, id DESC LIMIT 1",
+        )
+        .bind(empresa.valor())
+        .bind(contacto.valor())
+        .bind(FINALIDAD_DE_LANDING)
+        .bind(CANAL_DE_LANDING)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        if matches!(ultimo, Some((false, ..))) {
+            return Err(ErrorAceptar::Retirado);
+        }
+        let ip = a.ip.map(|ip| ip.to_string());
+        let ya_registrado = matches!(
+            &ultimo,
+            Some((true, Some(v), Some(t), i)) if *v == a.version && *t == a.texto && *i == ip
+        );
+        if !ya_registrado {
+            sqlx::query(
+                "INSERT INTO contactos.consentimientos
+                     (empresa_id, contacto_id, finalidad, canal, otorgado, fuente, version_texto, texto, ip)
+                 VALUES ($1, $2, $3, $4, true, $5, $6, $7, $8::inet)",
+            )
+            .bind(empresa.valor())
+            .bind(contacto.valor())
+            .bind(FINALIDAD_DE_LANDING)
+            .bind(CANAL_DE_LANDING)
+            .bind(FUENTE_DE_LANDING)
+            .bind(&a.version)
+            .bind(&a.texto)
+            .bind(&ip)
+            .execute(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+        }
+        let correo_agregado = match &a.correo {
+            Some(correo) => {
+                sqlx::query(
+                    "INSERT INTO contactos.contacto_identidades (empresa_id, contacto_id, tipo, valor, es_principal)
+                     SELECT $1, $2, 'email', $3, NOT EXISTS (
+                         SELECT 1 FROM contactos.contacto_identidades
+                         WHERE empresa_id = $1 AND contacto_id = $2 AND tipo = 'email' AND es_principal)
+                     ON CONFLICT ON CONSTRAINT identidades_unicas DO NOTHING",
+                )
+                .bind(empresa.valor())
+                .bind(contacto.valor())
+                .bind(correo.como_texto())
+                .execute(&mut *tx)
+                .await
+                .map_err(error_almacen)?
+                .rows_affected()
+                    == 1
+            }
+            None => false,
+        };
+        let nombre_completado = nombre_actual.is_none() && a.nombre.is_some();
+        if nombre_completado || correo_agregado {
+            sqlx::query(
+                "UPDATE contactos.contactos SET nombre = COALESCE(nombre, $3), version = version + 1, actualizado_en = now()
+                 WHERE empresa_id = $1 AND id = $2",
+            )
+            .bind(empresa.valor())
+            .bind(contacto.valor())
+            .bind(a.nombre.as_ref().map(|n| n.como_texto()))
+            .execute(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+        }
+        let hecho = auditoria::QueHizoLaAceptacion {
+            nombre_completado,
+            correo_agregado,
+            consentimiento_nuevo: !ya_registrado,
+        };
+        let evento = auditoria::al_aceptar_desde_landing(autor, empresa, contacto, &hecho)?;
+        auditoria::anotar(&mut tx, &evento).await?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(())
     }
 }
 

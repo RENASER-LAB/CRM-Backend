@@ -6,14 +6,15 @@
 use contactos_api::ContactoResumen;
 use contactos_application::BusquedaContactos;
 use contactos_application::ports::outbound::{
-    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarConsentimiento, GuardarContacto, GuardarIdentidad,
-    LeerContactos, LeerResumenContacto,
+    ConsultaEmpresa, ErrorAceptar, ErrorGuardar, EstadoEmpresa, GuardarAceptacionDeLanding,
+    GuardarConsentimiento, GuardarContacto, GuardarIdentidad, LeerContactos, LeerResumenContacto,
 };
 use contactos_application::{ConsentimientoVista, ContactoItem, ContactoVista, IdentidadVista, resumen_de};
 use contactos_domain::{
-    CambiosContacto, Consentimiento, Contacto, Identidad, IdentidadId, NuevaIdentidad, NuevoConsentimiento,
-    NuevoContacto, Telefono, TipoIdentidad,
+    AceptacionValida, CambiosContacto, Consentimiento, Contacto, Identidad, IdentidadId, NuevaIdentidad,
+    NuevoConsentimiento, NuevoContacto, Telefono, TipoIdentidad,
 };
+use contactos_domain::{Canal, Finalidad};
 use kernel::{ActorTipo, Autor, ContactoId, EmpresaId, ErrorAlmacen, Limite, UsuarioId, Version};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -353,6 +354,72 @@ impl GuardarConsentimiento for Almacen {
         e.historial.push((empresa, contacto, k.clone()));
         e.anotar("registrar_consentimiento", autor);
         Ok(k)
+    }
+}
+
+impl GuardarAceptacionDeLanding for Almacen {
+    /// Como PostgreSQL: el contacto es de la empresa, una baja vigente de promociones por WhatsApp lo rechaza sin guardar nada, la
+    /// aceptación se suma al historial, el nombre solo se rellena si estaba vacío y un correo repetido en la empresa se ignora.
+    async fn aceptar_desde_landing(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+        a: &AceptacionValida,
+    ) -> Result<(), ErrorAceptar> {
+        let mut e = self.estado.lock().unwrap();
+        let Some(actual) = e.completo(empresa, contacto) else {
+            return Err(ErrorAceptar::NoExiste);
+        };
+        let vigente = actual
+            .consentimientos
+            .iter()
+            .find(|k| k.finalidad == Finalidad::Promociones && k.canal == Canal::Whatsapp);
+        if vigente.is_some_and(|k| !k.otorgado) {
+            return Err(ErrorAceptar::Retirado);
+        }
+        let k = Consentimiento {
+            finalidad: Finalidad::Promociones,
+            canal: Canal::Whatsapp,
+            otorgado: true,
+            fuente: "landing".into(),
+            registrado_en: e.ahora(),
+        };
+        e.historial.push((empresa, contacto, k));
+        let correo_libre = a
+            .correo
+            .as_ref()
+            .is_some_and(|c| !e.identidad_repetida(empresa, &[(TipoIdentidad::Email, c.como_texto())]));
+        let nuevo_id = e.nuevo_id_de_identidad();
+        let c = e
+            .contactos
+            .iter_mut()
+            .find(|(x, c)| *x == empresa && c.id == contacto)
+            .map(|(_, c)| c)
+            .unwrap();
+        let mut cambio = false;
+        if let (None, Some(n)) = (&c.nombre, &a.nombre) {
+            c.nombre = Some(n.clone());
+            cambio = true;
+        }
+        if let (true, Some(correo)) = (correo_libre, &a.correo) {
+            let es_principal = !c
+                .identidades
+                .iter()
+                .any(|i| i.tipo == TipoIdentidad::Email && i.es_principal);
+            c.identidades.push(Identidad {
+                id: nuevo_id,
+                tipo: TipoIdentidad::Email,
+                valor: correo.como_texto().to_owned(),
+                es_principal,
+            });
+            cambio = true;
+        }
+        if cambio {
+            c.version = Version(c.version.0 + 1);
+        }
+        e.anotar("aceptar_desde_landing", autor);
+        Ok(())
     }
 }
 

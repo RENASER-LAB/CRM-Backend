@@ -3,8 +3,8 @@
 //! falla no queda fila, y si la fila falla no se guarda el cambio (015-R12).
 
 use contactos_domain::{
-    CambiosContacto, Consentimiento, Contacto, IdentidadId, NuevaIdentidad, NuevoConsentimiento,
-    NuevoContacto, Telefono,
+    AceptacionValida, CambiosContacto, Consentimiento, Contacto, IdentidadId, NuevaIdentidad,
+    NuevoConsentimiento, NuevoContacto, Telefono,
 };
 use kernel::{Autor, ContactoId, EmpresaId, ErrorAlmacen, Version};
 use std::future::Future;
@@ -97,4 +97,31 @@ pub trait GuardarConsentimiento: Send + Sync {
         contacto: ContactoId,
         nuevo: &NuevoConsentimiento,
     ) -> impl Future<Output = Result<Consentimiento, ErrorGuardar>> + Send;
+}
+
+/// Por qué no se pudo guardar la aceptación de una landing.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ErrorAceptar {
+    /// El último consentimiento del contacto para promociones por WhatsApp es una baja.
+    #[error("el contacto retiró su consentimiento")]
+    Retirado,
+    #[error("el contacto no existe en la empresa")]
+    NoExiste,
+    #[error(transparent)]
+    Almacen(#[from] ErrorAlmacen),
+}
+
+/// Escribir la aceptación que una persona da al llenar una landing.
+pub trait GuardarAceptacionDeLanding: Send + Sync {
+    /// En una transacción fijada a la empresa y con el contacto bloqueado: si el último consentimiento `promociones` por
+    /// `whatsapp` es una baja, [`ErrorAceptar::Retirado`] sin guardar nada; si no, agrega la fila del historial con versión,
+    /// texto e IP, rellena el nombre solo si estaba vacío, suma el correo si es libre y anota `aceptar_desde_landing`
+    /// (sin datos personales). [`ErrorAceptar::NoExiste`] si el contacto no es de la empresa.
+    fn aceptar_desde_landing(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+        aceptacion: &AceptacionValida,
+    ) -> impl Future<Output = Result<(), ErrorAceptar>> + Send;
 }

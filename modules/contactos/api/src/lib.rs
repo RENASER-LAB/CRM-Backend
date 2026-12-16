@@ -4,6 +4,7 @@
 
 use kernel::{ContactoId, EmpresaId, ErrorAlmacen};
 use std::future::Future;
+use std::net::IpAddr;
 
 /// Lo que los demás módulos saben de un contacto: quién es y cómo escribirle. No lleva el consentimiento ni la auditoría.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,4 +95,58 @@ pub trait ConsultaContactos: Send + Sync {
         empresa: EmpresaId,
         contactos: &[ContactoId],
     ) -> impl Future<Output = Result<Vec<ContactoResumen>, ErrorResumenes>> + Send;
+}
+
+/// Lo que la persona aceptó al llenar una landing o un formulario: el texto y la versión que vio, desde qué IP y los datos que
+/// dejó. Es la prueba del consentimiento, y se guarda con la hora del servidor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AceptacionDeLanding {
+    /// Su nombre, solo se usa si el contacto todavía no tiene uno (nunca pisa el que ya hay).
+    pub nombre: Option<String>,
+    /// Su correo, solo se suma si no es de otro contacto de la empresa.
+    pub correo: Option<String>,
+    /// La versión del texto de consentimiento que se le mostró (de 1 a 40 caracteres).
+    pub version: String,
+    /// El texto completo que aceptó (de 1 a 2 000 caracteres).
+    pub texto: String,
+    /// La IP desde la que lo aceptó, si se conoce.
+    pub ip: Option<IpAddr>,
+}
+
+/// Por qué no se pudo registrar la aceptación de una landing.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ErrorAceptacion {
+    /// El último consentimiento del contacto para promociones por WhatsApp es una baja: no se le vuelve a registrar desde una
+    /// landing. No se guarda nada.
+    #[error("el contacto retiró su consentimiento")]
+    Retirado,
+    /// Un dato no sirve (el campo dice cuál: `nombre`, `correo`, `version` o `texto`): reintentar no lo arregla.
+    #[error("dato inválido: {campo}")]
+    DatoInvalido { campo: &'static str },
+    #[error("el contacto no existe en la empresa")]
+    ContactoNoExiste,
+    #[error("la empresa no existe")]
+    EmpresaNoExiste,
+    /// Una empresa suspendida no admite cambios.
+    #[error("la empresa está suspendida")]
+    EmpresaSuspendida,
+    /// La base no respondió: se puede reintentar.
+    #[error(transparent)]
+    Almacen(#[from] ErrorAlmacen),
+}
+
+/// Registrar que una persona aceptó recibir mensajes al llenar una landing. La implementa el servicio de comandos de contactos y
+/// la conecta `apps/api`; la usa seguimiento al registrar a quien llega de un anuncio.
+pub trait RegistrarAceptacionDeLanding: Send + Sync {
+    /// En una sola transacción: comprueba que el contacto no haya retirado su consentimiento ([`ErrorAceptacion::Retirado`]),
+    /// agrega al historial «aceptó promociones por WhatsApp» con la versión, el texto y la IP (la fuente es `landing`), rellena
+    /// el nombre si el contacto no tenía y suma el correo si no es de otro contacto. Un correo que ya es de otro contacto se
+    /// ignora sin error, para no revelar de quién es. Deja su fila de auditoría (autor: el sistema) sin nombre, correo, IP ni
+    /// texto.
+    fn registrar_aceptacion_de_landing(
+        &self,
+        empresa: EmpresaId,
+        contacto: ContactoId,
+        aceptacion: AceptacionDeLanding,
+    ) -> impl Future<Output = Result<(), ErrorAceptacion>> + Send;
 }
