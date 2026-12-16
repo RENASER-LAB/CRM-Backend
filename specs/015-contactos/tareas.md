@@ -16,3 +16,10 @@ verificador independiente. Un commit por cada tarea terminada.
 - [x] T10 E2E: sección «Contactos» de `scripts/e2e.sh`.
 - [x] T11 Auditoría: `contactos.auditoria` y los puertos con `Autor` (cuando la pieza C esté integrada).
 - [x] T12 `PROGRESO.md`, `funcionalidades.json`, rama al día con `main` y la base, `verificar.sh` y `e2e.sh` en 0.
+
+## Decisiones del 2026-12-16
+- [ ] T13 Spec con las decisiones del dueño; `docs/bd/modelo.txt` al día.
+- [ ] T14 Documento por tipo (dominio y CHECK en la base, migración 0002).
+- [ ] T15 Identidades editables: agregar y quitar, con versión, auditoría y `DELETE` solo sobre `contacto_identidades`.
+- [ ] T16 `contactos-api`: `resumenes` por lotes, con tope y una sola sentencia.
+- [ ] T17 Al día con `main`, `verificar.sh` y `e2e.sh` en 0 y push.

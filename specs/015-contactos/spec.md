@@ -71,6 +71,15 @@ aceptar que le escriban. Reemplaza los contactos de prueba del frontend (`../crm
   larguísimos) se rechazan o se tratan como texto; nunca llegan al SQL sin parametrizar.
 - **[015-R15]** La auditoría de un consentimiento anota la finalidad, el canal y si acepta; nunca la `fuente`, que es texto libre
   y podría traer datos personales.
+- **[015-R16]** El documento es opcional y se valida por su tipo, en el dominio y con un CHECK en la base: `dni`, 8 dígitos; `ce`
+  (carné de extranjería), de 9 a 12 letras o dígitos; `ruc`, 11 dígitos; `pasaporte`, de 6 a 12 letras o dígitos. Va en
+  mayúsculas y no se repite en la empresa.
+- **[015-R17]** Un contacto ya creado puede agregar y quitar un teléfono, un correo o un id de WhatsApp
+  (`POST …/contactos/{c}/identidades` y `DELETE …/contactos/{c}/identidades/{i}`), con `contactos:manejar`, con la `version` del
+  contacto (que sube) y con auditoría de etiquetas sin valores. Siempre queda al menos una identidad y un valor repetido en la
+  empresa da 409. Al quitar la principal de un tipo, la más antigua de ese tipo pasa a ser la principal.
+- **[015-R18]** `contactos-api` lee por lotes: `resumenes(empresa, &[ContactoId])` devuelve los resúmenes en UNA sentencia, con un
+  tope de ids; los que no son de la empresa no salen.
 
 ## Escenarios de aceptación
 1. **[015-A1]** Dado un Administrador, cuando crea un contacto con teléfono `+51987654321`, nombre y correo, entonces
@@ -111,29 +120,51 @@ aceptar que le escriban. Reemplaza los contactos de prueba del frontend (`../crm
 19. **[015-A19]** Dada cada ruta nueva, entonces su número de viajes a PostgreSQL no pasa su tope.
 20. **[015-A20]** Dado un cambio, entonces deja su fila en `contactos.auditoria` con quién, qué cambió y el `x-request-id`, y un
     cambio que falla no deja fila. La auditoría guarda etiquetas e ids, nunca nombres, documentos, teléfonos ni correos.
+21. **[015-A21]** Dado un documento, cuando es un DNI de 8 dígitos, un RUC de 11, un carné de 9 a 12 o un pasaporte de 6 a 12,
+    entonces se acepta (en mayúsculas); cuando un DNI trae 7 o 9 dígitos o letras, un RUC 10, un carné 8 o 13, un pasaporte 5 o 13,
+    o el tipo es otro, entonces 422 con su campo, y la base también lo rechaza (23514).
+22. **[015-A22]** Dado un contacto con un teléfono, cuando se le agrega otro teléfono con su `version`, entonces 201, la versión sube,
+    el nuevo no es principal y el primero sigue siéndolo; un correo que no tenía queda como su principal.
+23. **[015-A23]** Dado un teléfono que ya es de otro contacto de la empresa (o del mismo), cuando se agrega, entonces 409 `ya_existe`
+    y la versión no cambia.
+24. **[015-A24]** Dado un contacto con dos teléfonos, cuando se quita el principal, entonces el otro pasa a ser el principal; cuando
+    se intenta quitar la última identidad, 422 `ultima_identidad` y no cambia nada; con una versión vieja, 409
+    `conflicto_version`; con un id que no es de ese contacto, 404.
+25. **[015-A25]** Dado un contacto con dos identidades, cuando se piden a la vez las dos bajas con la misma versión, entonces una gana
+    y al contacto le queda una identidad.
+26. **[015-A26]** Dado `crm_app`, cuando intenta `DELETE` en identidades de otra empresa (o sin empresa fijada), no borra ninguna
+    fila; cuando intenta `UPDATE` de `valor`, 42501; el `DELETE` solo existe en `contacto_identidades`.
+27. **[015-A27]** Dados tres ids (uno de otra empresa y uno que no existe), cuando se piden sus resúmenes, entonces vuelve solo el
+    propio, con una sola sentencia, y más ids que el tope es un error.
 
 ## Terminado
 `scripts/verificar.sh` en 0 (aceptación con estos ids, pruebas de seguridad demostradas fallando, `cargo audit` y `cargo
 deny`) y `scripts/e2e.sh` en 0 con la sección «Contactos», con revisor de otro modelo y verificador independiente.
 
-## Preguntas y decisiones del agente por confirmar con el dueño
-1. **`propietario_id`** (quién atiende al contacto, en `modelo.txt`) **no está** en esta pieza: apunta a `membresias`, que
-   hoy no tiene la clave `(empresa_id, id)` que hace falta, y reasignar es del seguimiento. Se agrega después con su
-   migración. ¿Lo quieres ya?
-2. **Documento:** `numero_documento` va de 4 a 20 letras y dígitos, en mayúsculas. No hay reglas por tipo (por ejemplo, 8
-   dígitos para el DNI) porque no me las dijeron.
-3. **Crear exige al menos una identidad** (teléfono, correo o id de WhatsApp). Sin ninguna, el contacto no se podría
-   encontrar ni escribir.
-4. **Teléfono solo en E.164 con `+`**; se aceptan espacios, guiones, puntos y paréntesis y se quitan. No se asume ningún país.
-5. **Editar solo cambia nombre y documento.** Sumar o quitar teléfonos y correos de un contacto que ya existe no está en el
-   plan; las identidades hoy solo se crean con el contacto (o por la API pública).
-6. **`POST …/consentimiento` responde el consentimiento registrado** (201). El historial completo no tiene ruta todavía.
-7. **La lista va por `id` ascendente** (los más antiguos primero, `uuidv7`), igual que las personas de una empresa.
-8. **`fuente`** del consentimiento es texto libre de 1 a 60 caracteres (`manual`, `whatsapp`, `formulario`…).
-9. **La búsqueda no usa índice** (`strpos` sobre la empresa): el índice de trigramas necesita la extensión `pg_trgm`, que no
+## Decisiones del dueño (2026-12-16)
+1. **Teléfono:** E.164 con `+` y al menos 8 dígitos; se limpian espacios, guiones, puntos y paréntesis; no se asume ningún país.
+2. **Documento por tipo** (015-R16): `dni`, 8 dígitos; `ce`, de 9 a 12; `ruc`, 11 dígitos; `pasaporte`, de 6 a 12 letras o dígitos.
+   Es opcional.
+3. **Identidades editables** (015-R17): se agregan y se quitan después de crear el contacto; siempre queda al menos una; un
+   teléfono repetido en la empresa es 409.
+4. **`propietario_id` queda fuera**: el asesor vive en las oportunidades de seguimiento. **La lista va de la más antigua a la más
+   nueva** (`id` ascendente). **`version` y `actualizado_en` se quedan** en `contactos`.
+5. **Lectura por lotes** (015-R18) en `contactos-api` para la bandeja y el kanban de seguimiento.
+
+## Decisiones del agente por confirmar con el dueño
+1. **Crear exige al menos una identidad** (teléfono, correo o id de WhatsApp). Sin ninguna, el contacto no se podría encontrar ni
+   escribir.
+2. **`PATCH` solo cambia nombre y documento**; las identidades tienen sus propias rutas (015-R17). `POST …/identidades` y
+   `DELETE …/identidades/{i}` devuelven el contacto completo (201 y 200) y la versión del contacto es la que sube. No hay un tope de
+   identidades por contacto.
+3. **`POST …/consentimiento` responde el consentimiento registrado** (201). El historial completo no tiene ruta todavía.
+4. **`fuente`** del consentimiento es texto libre de 1 a 60 caracteres (`manual`, `whatsapp`, `formulario`…) y no se audita.
+5. **La búsqueda no usa índice** (`strpos` sobre la empresa): el índice de trigramas necesita la extensión `pg_trgm`, que no
    está aprobada. Alcanza para miles de contactos por empresa; con más habría que pedirla.
-10. **Buscar o crear por la API pública** exige que la empresa exista y esté activa (como cualquier cambio) y devuelve el
-    contacto aunque ya existiera. Un contacto creado así no tiene nombre.
-11. **Migración 0007 de `usuarios`:** sigue a la 0005 (permisos) y a la 0006 (auditoría), que ya existen.
-12. **`version` y `actualizado_en`** se suman a `contactos` (no están en `modelo.txt`) para editar sin pisar a otro
-    (arquitectura §7).
+6. **Buscar o crear por la API pública** exige que la empresa exista y esté activa (como cualquier cambio) y devuelve el
+   contacto aunque ya existiera. Un contacto creado así no tiene nombre.
+7. **Migraciones:** `0007` de `usuarios` (permisos), que sigue a la 0005 y a la 0006 (auditoría); `0002_documento_e_identidades` de
+   `contactos`, que no toca la `0001` para no romper las bases que ya la corrieron (chats y seguimiento parten de esta rama).
+8. **`crm_app` y las identidades:** `DELETE` y `UPDATE (es_principal)` sobre `contacto_identidades`, nada más (el valor y el tipo
+   no se corrigen: se quita y se agrega).
+9. **Tope de `resumenes`:** 200 ids por llamada (`contactos_api::MAX_RESUMENES`).
