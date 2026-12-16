@@ -353,7 +353,10 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
         ),
         (
             "Gerencia".to_owned(),
-            de(&con(&con(&con_publicaciones, &con_todo_el_seguimiento), &de_gerencia_en_ventas)),
+            de(&con(
+                &con(&con_publicaciones, &con_todo_el_seguimiento),
+                &de_gerencia_en_ventas,
+            )),
         ),
         (
             "Marketing".to_owned(),
