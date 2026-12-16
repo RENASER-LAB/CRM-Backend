@@ -90,7 +90,10 @@ Corto a propósito: lo viejo se borra (queda en git).
 - Pruebas: 22 de casos de uso, 25 de integración y 11 topes de viajes nuevos; las de seguridad se demostraron rompiendo a propósito
   (RLS apagada, `DELETE` y `UPDATE` dados a `crm_app`, alcance siempre «todo», permiso sin comprobar, versión sin exigir, auditoría
   sin escribir): cada una hizo fallar su prueba y se restauró. `scripts/verificar.sh` en 0 y `scripts/e2e.sh` en 0 (128 comprobaciones,
-  con la sección «Seguimiento»); falta el revisor, el verificador independiente y el PR. 12 preguntas para el dueño al final de la spec.
+  con la sección «Seguimiento»); falta el revisor, el verificador independiente y el PR. El 2026-12-16 el dueño decidió: una sola abierta por contacto y marca
+  (409 con el id, índice único parcial), cerrar cancela las tareas y reabrir arma la cadencia de nuevo, tomar una sin asesor, asesor con
+  membresía activa, solo llamada, correo o WhatsApp marcan la atención, y contactos por lotes (hecho). Pendientes de otras APIs: la
+  zona horaria de la empresa (`empresas-api`) y el equipo con `seguimiento:manejar` para el rendimiento (`usuarios-api`).
 
 ## Siguiente paso
 - Login: 2.ª ronda del revisor, verificador, PR (base `fix/3-nombre-por-empresa`) y aprobación del dueño.

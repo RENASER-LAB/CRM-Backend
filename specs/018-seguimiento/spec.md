@@ -42,8 +42,8 @@ frontend es esa oportunidad con el nombre del contacto.
   - Solo una llamada, un correo o un WhatsApp marcan `atendido_en`; una nota no.
   - «Hoy» usa la zona horaria de la empresa. *Pendiente:* `empresas-api` no la expone y es una API compartida; se pidió permiso
     antes de tocarla (mientras tanto, `America/Lima`).
-  - Los nombres de los contactos salen de la lectura por lotes `resumenes(empresa, &[ContactoId])` que va a agregar contactos.
-    *Pendiente:* todavía no está en `contactos-api` (mientras tanto, una lectura por contacto).
+  - Los nombres de los contactos salen de la lectura por lotes `ConsultaContactos::resumenes(empresa, &[ContactoId])` de contactos
+    (una sola sentencia, hasta 200 por lote; el adaptador parte los pedidos más grandes). Hecho.
   - El rendimiento lista a todo el equipo con `seguimiento:manejar`, aunque tenga 0 oportunidades. *Pendiente:* falta en
     `usuarios-api` una consulta de «personas activas con este permiso»; se pidió.
 
@@ -180,15 +180,13 @@ Resueltas el 2026-12-16 (ver «Decisiones»): duplicados, cerrar una oportunidad
 activa y qué interacciones marcan la atención. Quedan:
 1. **Zona horaria de «hoy»:** hace falta que `empresas-api` exponga `zona_horaria`. Es una API compartida: se pidió permiso. Mientras
    tanto, «hoy» es el día de `America/Lima`.
-2. **Nombres de contactos:** falta `resumenes(empresa, &[ContactoId])` en `contactos-api`. Mientras tanto se lee de a un contacto.
-   Los nombres de las personas del equipo y de las marcas viven en otros módulos: la API devuelve sus ids.
-3. **Rendimiento de todo el equipo:** falta en `usuarios-api` una consulta de personas activas con un permiso (por ejemplo,
+2. **Rendimiento de todo el equipo:** falta en `usuarios-api` una consulta de personas activas con un permiso (por ejemplo,
    `personas_con_permiso(empresa, Permiso)`). Mientras tanto solo salen los asesores con al menos una oportunidad.
-4. **Una oportunidad sin asesor** solo la ve quien tiene `ver_todo`; quien tiene `manejar` puede tomarla si conoce su id, pero no
+3. **Una oportunidad sin asesor** solo la ve quien tiene `ver_todo`; quien tiene `manejar` puede tomarla si conoce su id, pero no
    la encuentra en su bandeja. ¿Se muestra una bandeja «sin asignar» a quien maneja?
-5. **Bandeja sin cursor:** trae hasta `limite` (100 como máximo) en el orden de urgencia y dice si hay más; no hay páginas.
-6. **Origen y campaña:** el lead guarda el origen; el nombre de la campaña vive en el módulo de campañas, que no existe todavía.
-7. **Producto y marca sin clave foránea:** `productos` y `marcas` no existen en esta base (las marcas están en la rama del agente de
+4. **Bandeja sin cursor:** trae hasta `limite` (100 como máximo) en el orden de urgencia y dice si hay más; no hay páginas.
+5. **Origen y campaña:** el lead guarda el origen; el nombre de la campaña vive en el módulo de campañas, que no existe todavía.
+6. **Producto y marca sin clave foránea:** `productos` y `marcas` no existen en esta base (las marcas están en la rama del agente de
    publicaciones). `marca_id` y `producto_id` son columnas sin clave foránea hasta que lleguen; la migración que las agrega
    queda anotada en el plan.
-8. **Bot:** no hay ruta HTTP para que el bot registre una interacción; `seguimiento-api` expone un puerto para que lo use Chats.
+7. **Bot:** no hay ruta HTTP para que el bot registre una interacción; `seguimiento-api` expone un puerto para que lo use Chats.
