@@ -271,6 +271,30 @@ pedir_como "$ROSA" GET "/v1/empresas/$LOG/auditoria?limite=100"
 esperar "la auditoría de seguimiento: 2 altas, 2 cambios de etapa, la atención, la tarea y las 2 interacciones" 200 '[.datos[] | select(.entidad=="oportunidad" or .entidad=="tarea" or .entidad=="interaccion") | "\(.entidad) \(.accion)"] | sort | join(",")' "interaccion registrar,interaccion registrar,oportunidad atender,oportunidad cambiar_etapa,oportunidad cambiar_etapa,oportunidad crear,oportunidad crear,tarea hacer_tarea"
 CAMBIOS=$(jq -r '[.datos[] | select(.entidad=="oportunidad" or .entidad=="tarea" or .entidad=="interaccion") | .cambios | tostring] | join(" ")' <<<"$CUERPO")
 [[ $CAMBIOS != *987111222* && $CAMBIOS != *Contestó* && $CAMBIOS != *fechas* ]] && echo "  ✔ la auditoría de seguimiento no lleva teléfonos ni lo que se escribió" || { echo "  ✘ la auditoría de seguimiento lleva datos personales"; FALLAS=$((FALLAS+1)); }
+echo "  (una sola abierta por persona y marca, cerrar, tomar y WhatsApp)"
+pedir_como "$ANA" POST "$SEG/oportunidades" "{\"telefono\":\"+51987111222\",\"marca_id\":\"$MARCA\"}"
+esperar "otra oportunidad de la misma persona y marca es 409 con el id de la que ya existe" 409 '"\(.error.codigo) \(.error.existente == "'"$OP1"'")"' "ya_existe true"
+pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP1/etapa" '{"version":3,"etapa":"perdido","motivo_perdida":"Se fue a otra escuela"}'; esperar "Ana la cierra como perdida" 200 .version 4
+pedir_como "$ANA" GET "$SEG/oportunidades/$OP1"
+esperar "al cerrarla se cancelan sus tareas pendientes (la del día 0 ya estaba hecha)" 200 '[.cadencia[].estado] | join(",")' "hecho,cancelado,cancelado,cancelado"
+TAREA2=$(jq -r '.cadencia[1].tarea_id' <<<"$CUERPO")
+pedir_como "$ANA" POST "$SEG/tareas/$TAREA2/hecha" '{}'; esperar "una tarea cancelada no se marca (409)" 409 .error.codigo tarea_cancelada
+pedir_como "$ANA" POST "$SEG/oportunidades" "{\"telefono\":\"+51987111222\",\"marca_id\":\"$MARCA\"}"; esperar "cerrada, ya se puede abrir otra de esa persona y marca" 201
+OP3=$(jq -r .oportunidad.id <<<"$CUERPO")
+pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP1/etapa" '{"version":4,"etapa":"contactado"}'
+esperar "reabrir la cerrada choca con la nueva y dice cuál es (409)" 409 '"\(.error.codigo) \(.error.existente == "'"$OP3"'")"' "ya_existe true"
+pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP3/etapa" '{"version":1,"etapa":"perdido","motivo_perdida":"Duplicada"}'; esperar "se cierra la nueva" 200
+pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP1/etapa" '{"version":4,"etapa":"contactado"}'; esperar "ahora sí se reabre la primera" 200 .etapa contactado
+pedir_como "$ANA" GET "$SEG/oportunidades/$OP1"
+esperar "y su cadencia se arma de nuevo (cuatro pasos nuevos, sin intentos)" 200 '"\([.cadencia[].dia] | join(",")) \(.intentos) \([.cadencia[] | select(.cancelada_en != null)] | length)"' "0,1,3,7 0 0"
+pedir_como "$JUAN" PATCH "$SEG/oportunidades/$OP2/asesor" '{"version":1,"asesor_id":null}'; esperar "Gerencia deja la de Beto sin asesor" 200 .asesor_id null
+pedir_como "$BETO" PATCH "$SEG/oportunidades/$OP2/asesor" "{\"version\":2,\"asesor_id\":\"$ANA_ID\"}"; esperar "Beto no se la puede dar a Ana (404)" 404
+pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP2/asesor" "{\"version\":2,\"asesor_id\":\"$ANA_ID\"}"; esperar "Ana, que maneja, la toma para ella" 200 '.asesor_id == "'"$ANA_ID"'"' true
+pedir_como "$ANA" POST "$SEG/interacciones" "{\"oportunidad_id\":\"$OP2\",\"tipo\":\"nota\",\"texto\":\"Pidió fechas\"}"; esperar "una nota no marca la atención" 201 .marco_atencion false
+pedir_como "$ANA" POST "$SEG/interacciones" "{\"oportunidad_id\":\"$OP2\",\"tipo\":\"whatsapp\",\"texto\":\"Le escribí\"}"; esperar "un WhatsApp sí" 201 .marco_atencion true
+pedir_como "$ROSA" PATCH "$SEG/oportunidades/$OP2/asesor" "{\"version\":3,\"asesor_id\":\"$ROSA_ID\"}"; esperar "el Administrador puede ser asesor" 200
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/usuarios/$ANA_ID/suspender"; esperar "se suspende a Ana" 200
+pedir_como "$ROSA" PATCH "$SEG/oportunidades/$OP2/asesor" "{\"version\":4,\"asesor_id\":\"$ANA_ID\"}"; esperar "una persona suspendida no puede ser asesora (422)" 422 .error.campo asesor_id
 pedir_como "$SINV" GET "/v1/empresas/$LOG"; esperar "sin correo verificado no se enlaza (404)" 404
 curl -s -o /dev/null -d client_id=crm-pruebas -d "refresh_token=$ROSA_REFRESCO" "$OIDC/logout"
 sleep 16

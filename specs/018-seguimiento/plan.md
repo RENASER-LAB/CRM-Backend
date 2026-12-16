@@ -21,14 +21,16 @@ nombran por su id de persona (`usuario_id`), no por un id de membresía: el `Act
 nombra a las membresías así (`…/usuarios/{usuario}`); la clave foránea `(empresa_id, asesor_id)` →
 `usuarios.membresias (empresa_id, usuario_id)` (única `membresias_unica`) obliga a que sea de la empresa.
 
+*(Las migraciones: 0001 y 0002 son del módulo; 0003 suma el WhatsApp, 0004 el índice de una abierta por marca y 0005 cancelar y los ciclos.)*
+
 | Tabla | Columnas y claves |
 |---|---|
 | `leads` | `id`, `empresa_id`, `contacto_id` (FK `(empresa_id, contacto_id)` → `contactos.contactos`), `campana_id`, `publicacion_id`, `canal_id` (sin FK: no existen), `origen` (5 valores), `id_externo`, `datos_originales jsonb`, `recibido_en`. Únicas `(empresa_id, origen, id_externo)` y `(empresa_id, contacto_id, id)` |
 | `lead_respuestas` | `empresa_id`, `lead_id`, `pregunta_id` (sin FK: `formulario_preguntas` no existe), `respuesta`. Clave `(empresa_id, lead_id, pregunta_id)`. Sin ruta todavía |
-| `oportunidades` | `id`, `empresa_id`, `contacto_id`, `marca_id` (sin FK: `marcas` no existe en esta base), `producto_id` (nulo, sin FK), `lead_id` (nulo, FK compuesta con `contacto_id`), `asesor_id` (nulo, FK a la membresía), `etapa`, `motivo_perdida`, `atendido_en`, `version`, `creado_en`, `actualizado_en`. Únicas `(empresa_id, id)` y `(empresa_id, contacto_id, id)`; `CHECK ((etapa = 'perdido') = (motivo_perdida IS NOT NULL))` |
+| `oportunidades` | `id`, `empresa_id`, `contacto_id`, `marca_id` (sin FK: `marcas` no existe en esta base), `producto_id` (nulo, sin FK), `lead_id` (nulo, FK compuesta con `contacto_id`), `asesor_id` (nulo, FK a la membresía), `etapa`, `motivo_perdida`, `atendido_en`, `ciclo` (la cadencia que corre hoy), `version`, `creado_en`, `actualizado_en`. Únicas `(empresa_id, id)` y `(empresa_id, contacto_id, id)`; `CHECK ((etapa = 'perdido') = (motivo_perdida IS NOT NULL))`; índice único parcial `(empresa_id, contacto_id, marca_id)` donde `etapa NOT IN ('cliente','perdido')` (0004: una abierta por contacto y marca) |
 | `oportunidad_etapas` | `id`, `empresa_id`, `oportunidad_id` (FK compuesta), `etapa`, `cambiado_por` (nulo; FK a la membresía), `cambiado_en` |
-| `tareas` | `id`, `empresa_id`, `oportunidad_id` (FK compuesta), `responsable_id` (nulo; FK), `canal`, `paso_cadencia` (0, 1, 3, 7 o nulo), `texto`, `vence_en`, `hecha_en`. Única parcial `(empresa_id, oportunidad_id, paso_cadencia)` donde el paso no es nulo |
-| `interacciones` | `id`, `empresa_id`, `contacto_id`, `oportunidad_id` (FK compuesta), `autor_tipo` (`equipo` o `bot`), `autor_id` (FK; solo si es `equipo`), `tipo`, `texto`, `creado_en` |
+| `tareas` | `id`, `empresa_id`, `oportunidad_id` (FK compuesta), `responsable_id` (nulo; FK), `canal`, `paso_cadencia` (0, 1, 3, 7 o nulo), `texto`, `vence_en`, `hecha_en`, `cancelada_en` (0005: se cancela al cerrar; no puede estar hecha y cancelada) y `ciclo`. Única parcial `(empresa_id, oportunidad_id, ciclo, paso_cadencia)` donde el paso no es nulo |
+| `interacciones` | `id`, `empresa_id`, `contacto_id`, `oportunidad_id` (FK compuesta), `autor_tipo` (`equipo` o `bot`), `autor_id` (sin FK; solo si es `equipo`), `tipo` (`llamada`, `nota`, `correo`, `whatsapp`: 0003), `texto`, `creado_en` |
 | `auditoria` | la forma común de la spec 013 (en `0002_auditoria.sql`) |
 
 Diferencias con `modelo.txt`, todas por una razón concreta: `atendido_en` (la regla D7 la necesita en la oportunidad);
@@ -61,8 +63,16 @@ notificaciones, contactos, seguimiento (apunta a `empresas`, `usuarios` y `conta
   está cerrada; `pendiente` en lo demás.
 - **Mover de etapa:** `CambioDeEtapa::nuevo(etapa, motivo)` exige motivo (3 a 300 caracteres) solo para `perdido` y lo descarta en
   las demás; quedarse en la misma etapa no cambia nada (ni versión, ni historial, ni auditoría).
-- **Intento:** una tarea de la cadencia hecha. «Intentos» = tareas de cadencia con `hecha_en`.
-- **Bot:** `AutorInteraccion::Bot` no marca `atendido_en`; `AutorInteraccion::Persona` sí, solo la primera vez.
+- **Intento:** una tarea de la cadencia hecha en el ciclo actual. «Intentos» = tareas de cadencia con `hecha_en` de ese ciclo.
+- **Cerrar y reabrir (D9):** pasar de abierta a `cliente` o `perdido` cancela las tareas pendientes (`cancelada_en`); pasar de cerrada a
+  abierta sube el `ciclo` e inserta la cadencia nueva desde la hora del reloj. Estado de un paso: `hecho`, `cancelado`, `vencido` o
+  `pendiente`.
+- **Una abierta por contacto y marca (D8):** lo cumple el índice de la 0004; crear o reabrir que choca responde
+  `ErrorGuardar::YaHayUnaAbierta(id)` → 409 `ya_existe` con `error.existente`.
+- **Asesor:** `ConsultaAsesores` (por `usuarios-api`) comprueba la membresía activa; `Alcance::PropioOLibre` deja a quien maneja
+  asignarse a sí mismo una oportunidad sin asesor.
+- **Atención:** solo una llamada, un correo o un WhatsApp de una persona del equipo marcan `atendido_en` (la primera vez); una nota y
+  el bot no.
 
 ## Casos de uso y puertos (`seguimiento-application`)
 - **Permisos:** todo `GET` pide `seguimiento:ver`; todo comando pide `seguimiento:manejar` y que la empresa esté activa, con
