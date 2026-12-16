@@ -43,8 +43,8 @@ const SQL_CAMBIO: &str = "WITH cambiada AS (
 /// sigue con esa persona. Si no, no devuelve filas.
 const SQL_RESPUESTA: &str = "WITH mensaje AS (
         INSERT INTO conversaciones.mensajes
-            (empresa_id, conversacion_id, autor_tipo, autor_id, desde, plantilla_id, tipo, contenido)
-        SELECT c.empresa_id, c.id, 'equipo', $3::uuid, 'crm', $4::uuid, $5::text, $6::text
+            (empresa_id, conversacion_id, canal_id, autor_tipo, autor_id, desde, plantilla_id, tipo, contenido)
+        SELECT c.empresa_id, c.id, c.canal_id, 'equipo', $3::uuid, 'crm', $4::uuid, $5::text, $6::text
         FROM conversaciones.conversaciones c
         WHERE c.empresa_id = $1 AND c.id = $2 AND c.estado = 'equipo' AND c.asesor_id = $3::uuid
         RETURNING id, enviado_en),

@@ -892,9 +892,10 @@ async fn el_detalle_pagina_los_mensajes_hacia_atras_sin_repetir_ni_saltar() {
     let Some(m) = Mundo::montar().await else { return };
     let chat = m.chat_en_bot().await;
     m.sql(&format!(
-        "INSERT INTO conversaciones.mensajes (empresa_id, conversacion_id, autor_tipo, tipo, contenido, enviado_en)
-         SELECT '{e}', '{chat}', 'contacto', 'texto', 'm' || n, now() - make_interval(mins => 200 - n) FROM generate_series(1, 119) n",
-        e = m.empresa
+        "INSERT INTO conversaciones.mensajes (empresa_id, conversacion_id, canal_id, autor_tipo, tipo, contenido, enviado_en)
+         SELECT '{e}', '{chat}', '{l}', 'contacto', 'texto', 'm' || n, now() - make_interval(mins => 200 - n) FROM generate_series(1, 119) n",
+        e = m.empresa,
+        l = m.linea
     ))
     .await;
     assert_eq!(

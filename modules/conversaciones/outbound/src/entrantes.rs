@@ -31,35 +31,39 @@ const SQL_CHAT: &str = "INSERT INTO conversaciones.conversaciones AS c
         contacto_telefono = COALESCE(EXCLUDED.contacto_telefono, c.contacto_telefono)
     RETURNING c.id, (xmax = 0)";
 
-/// Guarda el mensaje; si su `id_externo` ya existe, no hace nada y no devuelve fila.
+/// Guarda el mensaje en su chat (con el número del chat); si ese `id_externo` ya existe en ese número, no hace nada y no
+/// devuelve fila.
 const SQL_MENSAJE_ENTRANTE: &str = "INSERT INTO conversaciones.mensajes
-        (empresa_id, conversacion_id, autor_tipo, tipo, contenido, id_externo, enviado_en)
-    VALUES ($1, $2, 'contacto', $3, $4, $5, COALESCE($6::timestamptz, now()))
-    ON CONFLICT (empresa_id, id_externo) DO NOTHING
+        (empresa_id, conversacion_id, canal_id, autor_tipo, tipo, contenido, id_externo, enviado_en)
+    SELECT c.empresa_id, c.id, c.canal_id, 'contacto', $3, $4, $5, COALESCE($6::timestamptz, now())
+    FROM conversaciones.conversaciones c WHERE c.empresa_id = $1 AND c.id = $2
+    ON CONFLICT (empresa_id, canal_id, id_externo) DO NOTHING
     RETURNING id";
 
 /// El mensaje de esa línea que ya tiene ese `id_externo`, con su chat. Uno de otra línea no cuenta: la cuenta de un número no
 /// se entera de lo de otro.
-const SQL_EXISTENTE: &str = "SELECT m.conversacion_id, m.id FROM conversaciones.mensajes m
-    JOIN conversaciones.conversaciones c ON c.empresa_id = m.empresa_id AND c.id = m.conversacion_id
-    WHERE m.empresa_id = $1 AND c.canal_id = $2 AND m.id_externo = $3";
+const SQL_EXISTENTE: &str = "SELECT conversacion_id, id FROM conversaciones.mensajes
+    WHERE empresa_id = $1 AND canal_id = $2 AND id_externo = $3";
 
-/// Guarda el mensaje del bot en el chat, solo si el chat es de la empresa, y le sube la fecha del último mensaje. Devuelve el
-/// id nuevo (si no estaba), si el chat existe y el id que ya tenía ese `id_externo`.
+/// Guarda el mensaje del bot en el chat, solo si el chat es de la empresa y de ese número (`$7`), y le sube la fecha del último
+/// mensaje. Devuelve el id nuevo (si no estaba), si el chat existe y el id y el chat del mensaje que ya tenía ese `id_externo`
+/// en ese número (para que el caso de uso distinga un reintento del mismo chat de un id que es de otro chat).
 const SQL_MENSAJE_DEL_BOT: &str = "WITH chat AS (
-        SELECT id FROM conversaciones.conversaciones WHERE empresa_id = $1 AND id = $2 AND canal_id = $7),
+        SELECT id, canal_id FROM conversaciones.conversaciones WHERE empresa_id = $1 AND id = $2 AND canal_id = $7),
     nuevo AS (
         INSERT INTO conversaciones.mensajes
-            (empresa_id, conversacion_id, autor_tipo, tipo, contenido, id_externo, enviado_en)
-        SELECT $1, chat.id, 'ia', $3, $4, $5, COALESCE($6::timestamptz, now()) FROM chat
-        ON CONFLICT (empresa_id, id_externo) DO NOTHING
+            (empresa_id, conversacion_id, canal_id, autor_tipo, tipo, contenido, id_externo, enviado_en)
+        SELECT $1, chat.id, chat.canal_id, 'ia', $3, $4, $5, COALESCE($6::timestamptz, now()) FROM chat
+        ON CONFLICT (empresa_id, canal_id, id_externo) DO NOTHING
         RETURNING id, enviado_en),
     subir AS (
         UPDATE conversaciones.conversaciones c SET ultimo_mensaje_en = GREATEST(c.ultimo_mensaje_en, n.enviado_en)
         FROM nuevo n WHERE c.empresa_id = $1 AND c.id = $2 RETURNING c.id)
     SELECT (SELECT id FROM nuevo), EXISTS (SELECT 1 FROM chat),
-           (SELECT m.id FROM conversaciones.mensajes m JOIN chat c ON c.id = m.conversacion_id
-            WHERE m.empresa_id = $1 AND m.id_externo = $5)";
+           (SELECT m.id FROM conversaciones.mensajes m
+            WHERE m.empresa_id = $1 AND m.canal_id = $7 AND m.id_externo = $5),
+           (SELECT m.conversacion_id FROM conversaciones.mensajes m
+            WHERE m.empresa_id = $1 AND m.canal_id = $7 AND m.id_externo = $5)";
 
 /// El texto de un mensaje, a lo que guarda la base (`NULL` si no trae).
 fn contenido(m: &MensajeNuevo) -> Option<&str> {
@@ -154,7 +158,7 @@ impl GuardarEntrante for EscrituraChatsPg {
         let Some(mensaje) = mensaje else {
             tx.rollback().await.map_err(error_almacen)?;
             let mut tx = transaccion_de(&self.pool, empresa).await?;
-            // Si lo que choca es de OTRO número, no se revela: el id ya está usado.
+            // El id es único por número: lo que choca es de este mismo número (si no, es una carrera y se busca de nuevo).
             let (conversacion, mensaje) =
                 existente(&mut tx, empresa, e.linea, e.mensaje.id_externo.como_texto())
                     .await?
@@ -189,8 +193,9 @@ impl GuardarEntrante for EscrituraChatsPg {
 }
 
 impl GuardarMensajeDelBot for EscrituraChatsPg {
-    /// Una sola sentencia ([`SQL_MENSAJE_DEL_BOT`]). Si el chat no es de la empresa, no existe; si el `id_externo` ya estaba,
-    /// devuelve ese mensaje y no anota nada; si dos pedidos iguales compiten, el que pierde lo busca con otra lectura.
+    /// Una sola sentencia ([`SQL_MENSAJE_DEL_BOT`]). Si el chat no es de la empresa, no existe; si el `id_externo` ya estaba en
+    /// ese chat, devuelve ese mensaje y no anota nada; si era de otro chat del número, es un conflicto (no un duplicado); si dos
+    /// pedidos iguales compiten, el que pierde lo busca con otra lectura.
     async fn guardar_mensaje_del_bot(
         &self,
         autor: &Autor,
@@ -200,17 +205,18 @@ impl GuardarMensajeDelBot for EscrituraChatsPg {
         m: &MensajeNuevo,
     ) -> Result<(MensajeId, bool), ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let (nuevo, hay_chat, ya): (Option<Uuid>, bool, Option<Uuid>) = sqlx::query_as(SQL_MENSAJE_DEL_BOT)
-            .bind(empresa.valor())
-            .bind(conversacion.valor())
-            .bind(m.tipo.codigo())
-            .bind(contenido(m))
-            .bind(m.id_externo.como_texto())
-            .bind(m.enviado_en)
-            .bind(linea.valor())
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(error_almacen)?;
+        let (nuevo, hay_chat, ya, ya_en): (Option<Uuid>, bool, Option<Uuid>, Option<Uuid>) =
+            sqlx::query_as(SQL_MENSAJE_DEL_BOT)
+                .bind(empresa.valor())
+                .bind(conversacion.valor())
+                .bind(m.tipo.codigo())
+                .bind(contenido(m))
+                .bind(m.id_externo.como_texto())
+                .bind(m.enviado_en)
+                .bind(linea.valor())
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(error_almacen)?;
         if !hay_chat {
             return Err(ErrorGuardar::NoExiste);
         }
@@ -229,13 +235,18 @@ impl GuardarMensajeDelBot for EscrituraChatsPg {
             tx.commit().await.map_err(error_almacen)?;
             return Ok((MensajeId::desde(id), false));
         }
-        let id = match ya {
-            Some(id) => id,
-            None => existente(&mut tx, empresa, linea, m.id_externo.como_texto())
+        // Ya estaba: es un reintento solo si es de ESTE chat. Si otro pedido igual lo guardó entre la lectura y el insert, se
+        // busca con otra lectura. Un id que es de otro chat del número no es un duplicado de este: conflicto.
+        let (en_chat, id) = match (ya_en, ya) {
+            (Some(chat), Some(id)) => (chat, id),
+            _ => existente(&mut tx, empresa, linea, m.id_externo.como_texto())
                 .await?
-                .map(|(_, m)| m.valor())
+                .map(|(c, m)| (c.valor(), m.valor()))
                 .ok_or(ErrorGuardar::IdExternoRepetido)?,
         };
+        if en_chat != conversacion.valor() {
+            return Err(ErrorGuardar::IdExternoRepetido);
+        }
         tx.commit().await.map_err(error_almacen)?;
         Ok((MensajeId::desde(id), true))
     }

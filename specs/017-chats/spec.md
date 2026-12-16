@@ -250,6 +250,10 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
     editar, solo o con otros cambios), 403 y nada cambia; admin-plataforma sí la aprueba.
 45. **[017-A45]** Dada una plantilla `aprobada`, cuando se cambia su cuerpo, nombre, idioma o categoría (quien sea), entonces vuelve a
     `pendiente` y la auditoría anota el cambio de estado; con el mismo valor, sigue `aprobada`.
+46. **[017-A46]** Dadas las cuentas de los números A y B de la misma empresa, cuando A registra un `id_externo` que ya usó B, entonces 201 (es
+    un mensaje nuevo de A, sin 409 que revele lo de B) y B conserva el suyo; repetirlo en A es idempotente (200, `duplicado`); directo en
+    la base, el mismo id en el mismo número da 23505 y un mensaje con un número distinto al de su chat, 23503. La migración 0002 rellena
+    el número de los mensajes que ya existían y deja la seguridad por fila forzada.
 
 ## Topes
 - Texto de un mensaje: 1 a 4096 caracteres. Nota del equipo: 1 a 2000. Nota del pase: 1 a 500. Motivo del pase del bot: 1 a 500;

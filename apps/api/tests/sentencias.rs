@@ -710,7 +710,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
             Method::POST,
             &equipo("lineas"),
             Some(
-                json!({"nombre": "Escuela", "telefono": "+51955500077", "responsable_id": luis_id,
+                json!({"nombre": "Escuela", "telefono": comun::chats::telefono(), "responsable_id": luis_id,
                         "usos": ["ventas"]}),
             ),
         )

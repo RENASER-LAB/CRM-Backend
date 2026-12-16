@@ -203,14 +203,82 @@ async fn la_cuenta_de_un_numero_no_ve_ni_escribe_los_chats_del_otro() {
         0
     );
     assert_eq!(m.contar("mensajes", "autor_tipo = 'ia'").await, 0);
-    // Un id externo de B no es un duplicado para A: choca sin revelar de quién es.
+    // El id externo es único por número (017-A46): A no puede ocupar ni sondear los ids de B. Registrar el mismo id en su número es
+    // un mensaje nuevo de A (201), no un 409 que cuente que B ya lo usó; y B conserva el suyo.
     let (s, v) = m
-        .del_bot(Method::POST, "mensajes-entrantes", Some(entrante(id_de_b)))
+        .del_bot(
+            Method::POST,
+            "mensajes-entrantes",
+            Some(entrante(id_de_b.clone())),
+        )
         .await;
     assert_eq!(
-        (s, v["error"]["codigo"].as_str()),
-        (StatusCode::CONFLICT, Some("id_externo_repetido")),
+        (s, v["duplicado"].as_bool()),
+        (StatusCode::CREATED, Some(false)),
         "{v}"
+    );
+    let chat_nuevo = v["conversacion_id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        m.contar(
+            "mensajes",
+            &format!("id_externo = '{id_de_b}' AND canal_id = '{}'", b.linea)
+        )
+        .await,
+        1,
+        "B sigue con el suyo"
+    );
+    assert_eq!(
+        m.contar(
+            "mensajes",
+            &format!(
+                "id_externo = '{id_de_b}' AND canal_id = '{}' AND conversacion_id = '{chat_nuevo}'",
+                m.linea
+            )
+        )
+        .await,
+        1,
+        "y A tiene el suyo, en un chat suyo"
+    );
+    // Dentro del mismo número sí es idempotente (200, duplicado).
+    let (s, v) = m
+        .del_bot(
+            Method::POST,
+            "mensajes-entrantes",
+            Some(entrante(id_de_b.clone())),
+        )
+        .await;
+    assert_eq!(StatusCode::OK, s, "{v}");
+    assert_eq!(v["duplicado"], true);
+    // Directo en la base: el mismo id en el mismo número lo rechaza la clave única (23505), y un mensaje cuyo número no es el de su
+    // chat, la clave foránea compuesta (23503).
+    let e = Some(m.empresa.as_str());
+    assert_eq!(
+        como_app(
+            &m.pool,
+            e,
+            &format!(
+                "INSERT INTO conversaciones.mensajes (empresa_id, conversacion_id, canal_id, autor_tipo, tipo, contenido, id_externo)
+                 VALUES ('{}', '{chat_nuevo}', '{}', 'contacto', 'texto', 'x', '{id_de_b}')",
+                m.empresa, m.linea
+            )
+        )
+        .await
+        .as_deref(),
+        Some("23505")
+    );
+    assert_eq!(
+        como_app(
+            &m.pool,
+            e,
+            &format!(
+                "INSERT INTO conversaciones.mensajes (empresa_id, conversacion_id, canal_id, autor_tipo, tipo, contenido)
+                 VALUES ('{}', '{chat_a}', '{}', 'contacto', 'texto', 'x')",
+                m.empresa, b.linea
+            )
+        )
+        .await
+        .as_deref(),
+        Some("23503")
     );
     // Lo que el equipo responde sale por la cola del número de ese chat y de ningún otro.
     m.del_bot_con(
@@ -513,6 +581,7 @@ async fn la_app_no_borra_no_corrige_lo_que_no_se_corrige_y_no_apaga_la_seguridad
         "UPDATE conversaciones.mensajes SET contenido = 'otro'",
         "UPDATE conversaciones.mensajes SET autor_tipo = 'equipo'",
         "UPDATE conversaciones.mensajes SET conversacion_id = gen_random_uuid()",
+        "UPDATE conversaciones.mensajes SET canal_id = gen_random_uuid()",
         "UPDATE conversaciones.conversaciones SET contacto_id = gen_random_uuid()",
         "UPDATE conversaciones.conversaciones SET empresa_id = gen_random_uuid()",
         "UPDATE conversaciones.salidas SET mensaje_id = gen_random_uuid()",
@@ -765,8 +834,8 @@ async fn una_clave_foranea_compuesta_rechaza_mezclar_empresas_directo_en_la_base
             a.empresa, b.linea
         ),
         format!(
-            "INSERT INTO conversaciones.mensajes (empresa_id, conversacion_id, autor_tipo, tipo, contenido) VALUES ('{}', '{chat_b}', 'contacto', 'texto', 'x')",
-            a.empresa
+            "INSERT INTO conversaciones.mensajes (empresa_id, conversacion_id, canal_id, autor_tipo, tipo, contenido) VALUES ('{}', '{chat_b}', '{}', 'contacto', 'texto', 'x')",
+            a.empresa, b.linea
         ),
         format!(
             "INSERT INTO conversaciones.notas (empresa_id, conversacion_id, contacto_id, autor_id, texto) VALUES ('{}', '{chat_a}', '{contacto_b}', '{}', 'x')",
@@ -956,5 +1025,127 @@ async fn las_entradas_hostiles_se_rechazan_o_son_solo_texto() {
         m.contar("mensajes", "autor_tipo = 'contacto'").await,
         1,
         "solo el del chat de la prueba"
+    );
+}
+
+/// Una base aparte (la crea y la borra la prueba), migrada hasta la 0001 de chats, con un mensaje en cada número de dos chats
+/// «viejos»; aplica la 0002 y devuelve, por mensaje, si su `canal_id` quedó igual al de su chat; si el mismo `id_externo` entra en
+/// otro número (debe poder) y en el mismo (no); y si la seguridad por fila quedó forzada.
+async fn aplicar_la_0002_a_mensajes_viejos(url_dueno: &str) -> (Vec<bool>, bool, Option<String>, bool) {
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+    use std::str::FromStr;
+    let nombre = format!("crm_mig0002_{}", &Uuid::new_v4().simple().to_string()[..12]);
+    let general = plataforma::bd::conectar(url_dueno, 1).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {nombre}")))
+        .execute(&general)
+        .await
+        .unwrap();
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect_with(PgConnectOptions::from_str(url_dueno).unwrap().database(&nombre))
+        .await
+        .unwrap();
+    let resultado = async {
+        plataforma::bd::migrar(&pool, empresas_outbound::migraciones(), empresas_outbound::ESQUEMA).await.unwrap();
+        plataforma::bd::migrar(&pool, usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA).await.unwrap();
+        plataforma::bd::migrar(&pool, contactos_outbound::migraciones(), contactos_outbound::ESQUEMA).await.unwrap();
+        let mut hasta_la_0001 = conversaciones_outbound::migraciones();
+        hasta_la_0001.create_schema(conversaciones_outbound::ESQUEMA);
+        hasta_la_0001.dangerous_set_table_name(format!("{}._sqlx_migrations", conversaciones_outbound::ESQUEMA));
+        hasta_la_0001.run_to(1, &pool).await.unwrap();
+        let empresa: Uuid = sqlx::query_scalar("INSERT INTO empresas.empresas (nombre, slug) VALUES ('Vieja', 'vieja-chats') RETURNING id")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let (canal1, canal2, chat1, chat2) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let mut tx = transaccion_de(&pool, EmpresaId::desde(empresa)).await.unwrap();
+        let contacto: Uuid = sqlx::query_scalar("INSERT INTO contactos.contactos (empresa_id) VALUES ($1) RETURNING id")
+            .bind(empresa)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        for (canal, chat) in [(canal1, chat1), (canal2, chat2)] {
+            sqlx::query("INSERT INTO conversaciones.canales (id, empresa_id, plataforma, nombre, id_externo) VALUES ($1, $2, 'whatsapp', 'N', $3)")
+                .bind(canal).bind(empresa).bind(format!("ext-{canal}"))
+                .execute(&mut *tx).await.unwrap();
+            sqlx::query("INSERT INTO conversaciones.conversaciones (id, empresa_id, contacto_id, canal_id) VALUES ($1, $2, $3, $4)")
+                .bind(chat).bind(empresa).bind(contacto).bind(canal)
+                .execute(&mut *tx).await.unwrap();
+        }
+        for (chat, externo) in [(chat1, Some("a")), (chat1, None), (chat2, Some("b"))] {
+            sqlx::query("INSERT INTO conversaciones.mensajes (empresa_id, conversacion_id, autor_tipo, tipo, contenido, id_externo) VALUES ($1, $2, 'contacto', 'texto', 'x', $3)")
+                .bind(empresa).bind(chat).bind(externo)
+                .execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+        plataforma::bd::migrar(&pool, conversaciones_outbound::migraciones(), conversaciones_outbound::ESQUEMA).await.unwrap();
+        let mut tx = transaccion_de(&pool, EmpresaId::desde(empresa)).await.unwrap();
+        let iguales: Vec<bool> = sqlx::query_scalar(
+            "SELECT m.canal_id = c.canal_id FROM conversaciones.mensajes m
+             JOIN conversaciones.conversaciones c ON c.empresa_id = m.empresa_id AND c.id = m.conversacion_id
+             ORDER BY m.id_externo NULLS FIRST",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        tx.rollback().await.unwrap();
+        // El mismo id de otro número entra; el del mismo número, no.
+        let insertar = |chat: Uuid, canal: Uuid, externo: &'static str| {
+            let pool = pool.clone();
+            async move {
+                let mut tx = transaccion_de(&pool, EmpresaId::desde(empresa)).await.unwrap();
+                let r = sqlx::query("INSERT INTO conversaciones.mensajes (empresa_id, conversacion_id, canal_id, autor_tipo, tipo, contenido, id_externo) VALUES ($1, $2, $3, 'contacto', 'texto', 'x', $4)")
+                    .bind(empresa).bind(chat).bind(canal).bind(externo)
+                    .execute(&mut *tx).await;
+                let c = codigo(r);
+                tx.rollback().await.unwrap();
+                c
+            }
+        };
+        let en_otro_numero = insertar(chat2, canal2, "a").await;
+        let en_el_mismo = insertar(chat1, canal1, "a").await;
+        let forzadas: bool = sqlx::query_scalar(
+            "SELECT bool_and(relforcerowsecurity) FROM pg_class
+             WHERE oid IN ('conversaciones.conversaciones'::regclass, 'conversaciones.mensajes'::regclass)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        (iguales, en_otro_numero.is_none(), en_el_mismo, forzadas)
+    }
+    .await;
+    pool.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {nombre} WITH (FORCE)"
+    )))
+    .execute(&general)
+    .await
+    .unwrap();
+    general.close().await;
+    resultado
+}
+
+#[tokio::test]
+async fn la_migracion_0002_rellena_el_numero_de_los_mensajes_viejos_y_hace_el_id_externo_unico_por_numero() {
+    // Aceptación: 017-A46
+    let Ok(url_dueno) = std::env::var("TEST_DATABASE_URL_MIGRACIONES") else {
+        assert!(
+            std::env::var("EXIGIR_BD").is_err(),
+            "EXIGIR_BD=1 exige la base de prueba"
+        );
+        return;
+    };
+    let (iguales, en_otro_numero, en_el_mismo, forzadas) =
+        aplicar_la_0002_a_mensajes_viejos(&url_dueno).await;
+    assert_eq!(
+        iguales,
+        vec![true, true, true],
+        "cada mensaje toma el número de su chat"
+    );
+    assert!(en_otro_numero, "el mismo id externo entra en otro número");
+    assert_eq!(en_el_mismo.as_deref(), Some("23505"), "y en el mismo número no");
+    assert!(
+        forzadas,
+        "la 0002 dejó sin FORCE la seguridad por fila de alguna tabla"
     );
 }
