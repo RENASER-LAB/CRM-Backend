@@ -90,62 +90,62 @@ quien lo tiene lo pasa a otra persona (sigue en `equipo`), lo devuelve al bot (�
 si el contacto nunca escribió, solo puede mandar una plantilla aprobada del número del chat.
 
 ## Requisitos
-- **[017-R1]** El módulo `conversaciones` tiene sus cinco crates, su esquema, su migración y su registro propio
+- **017-R1** El módulo `conversaciones` tiene sus cinco crates, su esquema, su migración y su registro propio
   (`conversaciones._sqlx_migrations`). Todas las tablas llevan seguridad por fila con `FORCE` por `empresa_id`; `crm_app` no es
   dueño y no puede borrar (salvo los usos de un número, `linea_usos`, que el Administrador edita por D8 y quedan en la auditoría) ni tocar `auditoria`, `mensajes` (salvo `estado_entrega` e `id_externo`), `conversacion_pases`,
   `calificaciones` ni `notas`: solo agrega y lee.
-- **[017-R2]** `chats:ver` y `chats:atender` entran al catálogo (`kernel::Permiso` y `usuarios.permisos`, que una prueba compara)
+- **017-R2** `chats:ver` y `chats:atender` entran al catálogo (`kernel::Permiso` y `usuarios.permisos`, que una prueba compara)
   y los roles base nacen con los permisos de D3. La migración 0008 de `usuarios` los da a los roles de las empresas que ya
   existen, el Administrador incluido.
-- **[017-R3]** `GET …/lineas` lista los números de la empresa con su responsable, sus usos y cuántos chats esperan en cada uno.
-- **[017-R4]** `GET …/conversaciones` lista por cursor (`despues`, `limite`) y filtra por línea (`linea`), sección (`seccion`) y
+- **017-R3** `GET …/lineas` lista los números de la empresa con su responsable, sus usos y cuántos chats esperan en cada uno.
+- **017-R4** `GET …/conversaciones` lista por cursor (`despues`, `limite`) y filtra por línea (`linea`), sección (`seccion`) y
   búsqueda (`q`). La búsqueda con solo dígitos mira solo el teléfono; con otra cosa, el nombre sin distinguir mayúsculas ni
   tildes. Los caracteres especiales de `q` valen como texto, nunca como SQL ni como comodines. El orden es el del ciclo.
-- **[017-R5]** `GET …/conversaciones/{c}` trae el chat con sus mensajes por página (los más nuevos primero en el cursor, cada
+- **017-R5** `GET …/conversaciones/{c}` trae el chat con sus mensajes por página (los más nuevos primero en el cursor, cada
   página en orden de lectura), su pase del bot, la nota del último pase entre asesores, su calificación vigente, las notas de la
   persona y cuántos mensajes no ha leído el equipo.
-- **[017-R6]** `POST …/tomar`: solo el responsable del número o, si el número no tiene responsable, cualquiera con
+- **017-R6** `POST …/tomar`: solo el responsable del número o, si el número no tiene responsable, cualquiera con
   `chats:atender`. El chat pasa a `equipo` con su asesor. Dos personas a la vez: una gana y la otra recibe 409.
-- **[017-R7]** `POST …/mensajes` responde: solo quien tiene el chat (`equipo` y su asesor). Con la ventana cerrada solo admite
+- **017-R7** `POST …/mensajes` responde: solo quien tiene el chat (`equipo` y su asesor). Con la ventana cerrada solo admite
   una plantilla aprobada del número del chat. El mensaje y su fila en la cola de salida se guardan en una sola transacción.
-- **[017-R8]** `POST …/pasar` pasa el chat a otra persona del equipo (con `chats:atender` y membresía activa) con una nota
+- **017-R8** `POST …/pasar` pasa el chat a otra persona del equipo (con `chats:atender` y membresía activa) con una nota
   obligatoria; solo quien lo tiene y nunca a sí mismo.
-- **[017-R9]** `POST …/devolver-al-bot` y `POST …/resolver`: solo quien tiene el chat. Resolver pide un motivo (`inscrito`,
+- **017-R9** `POST …/devolver-al-bot` y `POST …/resolver`: solo quien tiene el chat. Resolver pide un motivo (`inscrito`,
   `no_interesa`, `no_responde` o `bot`) y deja el chat `cerrada`.
-- **[017-R10]** `POST …/notas` guarda un apunte del equipo sobre la persona del chat; lo pueden hacer quienes tienen
+- **017-R10** `POST …/notas` guarda un apunte del equipo sobre la persona del chat; lo pueden hacer quienes tienen
   `chats:atender`, tengan o no el chat. `GET …/respuestas-rapidas` y `GET …/plantillas` (filtrable por línea) los leen quienes
   tienen `chats:ver`.
-- **[017-R11]** Gerencia y Marketing (solo `chats:ver`) leen todo y reciben 403 al tomar, responder, pasar, devolver, resolver o
+- **017-R11** Gerencia y Marketing (solo `chats:ver`) leen todo y reciben 403 al tomar, responder, pasar, devolver, resolver o
   anotar. Sin token, 401; una empresa o un chat que no son de quien pregunta, 404; una empresa suspendida se lee pero no admite
   cambios (409 `empresa_suspendida`). Cada negación queda en las trazas.
-- **[017-R12]** El bot registra el mensaje entrante del contacto: busca o crea el contacto por teléfono con `contactos-api`, abre
+- **017-R12** El bot registra el mensaje entrante del contacto: busca o crea el contacto por teléfono con `contactos-api`, abre
   el chat si no hay uno abierto y guarda el mensaje. Es idempotente por `id_externo`: repetirlo no duplica nada.
-- **[017-R13]** El bot registra sus mensajes, pide el pase a humano (con motivo y resumen) y guarda la calificación.
-- **[017-R14]** El bot lee la cola de salida con arriendo y tope (un mensaje arrendado no se entrega a otro lector hasta que
+- **017-R13** El bot registra sus mensajes, pide el pase a humano (con motivo y resumen) y guarda la calificación.
+- **017-R14** El bot lee la cola de salida con arriendo y tope (un mensaje arrendado no se entrega a otro lector hasta que
   vence el arriendo; tras 5 arriendos sin confirmar pasa a `fallido`) y confirma la entrega (`enviado`, `entregado`, `leido` o
   `fallido`). Una confirmación atrasada no retrocede el estado.
-- **[017-R15]** La API del bot solo la usa la cuenta de servicio (rol de realm `bot`): una persona del equipo recibe 403 y la
+- **017-R15** La API del bot solo la usa la cuenta de servicio (rol de realm `bot`): una persona del equipo recibe 403 y la
   cuenta de servicio no sirve para las rutas del equipo (403). Todo lo que hace el bot queda en la auditoría con
   `actor_tipo = sistema`.
-- **[017-R16]** Cada cambio (tomar, responder, pasar, devolver, resolver, anotar y todo lo del bot) deja su fila de auditoría en la
+- **017-R16** Cada cambio (tomar, responder, pasar, devolver, resolver, anotar y todo lo del bot) deja su fila de auditoría en la
   misma transacción; si el cambio falla no queda fila y si la fila falla no se guarda el cambio. La consulta
   `GET …/auditoria` incluye las filas de este módulo.
-- **[017-R17]** CQRS ligero: las consultas usan puertos de lectura y SQL directo, y la prueba de arquitectura vigila los
+- **017-R17** CQRS ligero: las consultas usan puertos de lectura y SQL directo, y la prueba de arquitectura vigila los
   archivos de consultas de `conversaciones` como los de los otros módulos.
-- **[017-R18]** Cada ruta nueva tiene su tope de viajes a PostgreSQL en `apps/api/tests/sentencias.rs`.
-- **[017-R19]** Las entradas hostiles (texto con comillas, `%`, `_`, caracteres de control, valores larguísimos, ids de otra
+- **017-R18** Cada ruta nueva tiene su tope de viajes a PostgreSQL en `apps/api/tests/sentencias.rs`.
+- **017-R19** Las entradas hostiles (texto con comillas, `%`, `_`, caracteres de control, valores larguísimos, ids de otra
   empresa) se rechazan o se tratan como texto; nunca llegan al SQL sin parametrizar.
-- **[017-R20]** `POST …/lineas` y `PATCH …/lineas/{l}` (con `version`) crean y editan un número: nombre, teléfono E.164 único,
+- **017-R20** `POST …/lineas` y `PATCH …/lineas/{l}` (con `version`) crean y editan un número: nombre, teléfono E.164 único,
   marca, responsable (una persona activa de la empresa con `chats:atender`), usos y el `client_id` de su cuenta de servicio
   (único; solo lo manda admin-plataforma, D11). `POST …/respuestas-rapidas` y `PATCH …/respuestas-rapidas/{r}`, y `POST …/plantillas` y `PATCH …/plantillas/{p}`, hacen
   lo mismo con sus textos. Todo exige `chats:administrar`; cada cambio deja su fila de auditoría. El `estado_meta` de una plantilla
   solo lo manda admin-plataforma y editar su texto, nombre, idioma o categoría la devuelve a `pendiente` (D12).
-- **[017-R21]** Cada cuenta de servicio del bot pertenece a un solo número. Con el token de esa cuenta, el bot solo ve y escribe los
+- **017-R21** Cada cuenta de servicio del bot pertenece a un solo número. Con el token de esa cuenta, el bot solo ve y escribe los
   chats, los mensajes y la cola de salida de ese número y de la empresa de ese número; cualquier otra empresa, chat, mensaje o
   línea es 404. Una cuenta con el rol `bot` que no está en ningún número no ve nada (404).
-- **[017-R22]** `POST …/conversaciones/{c}/leido` marca el chat como leído hasta ahora (comando; `chats:atender`).
-- **[017-R23]** `GET …/asesores` lista a las personas activas de la empresa con `chats:atender` (las que pueden recibir un pase).
-- **[017-R24]** `POST …/mensajes/{m}/reenviar` vuelve a poner en la cola un mensaje `fallido`, solo quien tiene el chat (se vuelve a
+- **017-R22** `POST …/conversaciones/{c}/leido` marca el chat como leído hasta ahora (comando; `chats:atender`).
+- **017-R23** `GET …/asesores` lista a las personas activas de la empresa con `chats:atender` (las que pueden recibir un pase).
+- **017-R24** `POST …/mensajes/{m}/reenviar` vuelve a poner en la cola un mensaje `fallido`, solo quien tiene el chat (se vuelve a
   comprobar en la misma sentencia que lo reenvía) y, si es un texto, con la ventana de 24 h abierta y, si es una plantilla, mientras siga
   aprobada y sea del número del chat; un mensaje que no está `fallido` es 409.
 
