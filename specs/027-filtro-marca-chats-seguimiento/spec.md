@@ -7,20 +7,20 @@ agrega a `conversaciones` (017) y `seguimiento` (018). No cambia la regla de qu�
 Administrador y Gerencia todas; sin marcas asignadas todas; si no, solo las asignadas y activas).
 
 ## Requisitos
-1. **[027-R1] Chats, lectura.** Las líneas (números), la bandeja, el detalle de un chat y las plantillas solo traen lo cuya
+1. **[027-R1]** Chats, lectura. Las líneas (números), la bandeja, el detalle de un chat y las plantillas solo traen lo cuya
    marca (la de la línea del número) está entre las marcas visibles de la persona. El chat de una marca que no ve es 404 en el
    detalle.
-2. **[027-R2] Chats, comandos.** Tomar, responder, pasar, devolver al bot, resolver, anotar, marcar leído y reenviar sobre un chat de
+2. **[027-R2]** Chats, comandos. Tomar, responder, pasar, devolver al bot, resolver, anotar, marcar leído y reenviar sobre un chat de
    una marca que la persona no ve dan 404 y no cambian nada.
-3. **[027-R3] Seguimiento, lectura.** La bandeja (y sus conteos), el kanban (y sus totales), la ficha, las tareas de hoy, el resumen y el
+3. **[027-R3]** Seguimiento, lectura. La bandeja (y sus conteos), el kanban (y sus totales), la ficha, las tareas de hoy, el resumen y el
    rendimiento cuentan solo oportunidades de marcas visibles. La ficha de otra marca es 404.
-4. **[027-R4] Seguimiento, comandos.** Mover de etapa, cambiar el asesor, marcar una tarea hecha y registrar una interacción sobre una
+4. **[027-R4]** Seguimiento, comandos. Mover de etapa, cambiar el asesor, marcar una tarea hecha y registrar una interacción sobre una
    oportunidad de una marca que no ve dan 404. Crear una oportunidad en una marca que no ve da 404 (la marca «no existe» para
    esa persona, igual que al pedir una publicación).
-5. **[027-R5] El filtro va dentro del SQL.** Cada consulta recibe las marcas como un parámetro (`marca_id = ANY($n)`; `Todas` es
+5. **[027-R5]** El filtro va dentro del SQL. Cada consulta recibe las marcas como un parámetro (`marca_id = ANY($n)`; `Todas` es
    sin filtro): no se lee y se descarta en Rust. El único viaje extra por pedido es leer las marcas visibles (una transacción
    de 4 sentencias, como en publicaciones).
-6. **[027-R6] La API del bot no cambia** (es por número, con su cuenta de servicio).
+6. **[027-R6]** La API del bot no cambia (es por número, con su cuenta de servicio).
 
 ## Decisiones
 - **D1 · Un número sin marca lo ve todo el que ve chats.** `lineas_whatsapp.marca_id` admite nulo; esos números (y un chat de un
