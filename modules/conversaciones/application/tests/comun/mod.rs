@@ -747,6 +747,9 @@ impl LeerLineas for Mundo {
             nombre: "Eventos".into(),
             telefono: TELEFONO_LINEA.into(),
             responsable: None,
+            marca_id: None,
+            client_id: None,
+            version: kernel::Version(1),
             usos: vec![],
             esperando: 0,
         }])

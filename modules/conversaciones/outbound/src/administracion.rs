@@ -52,6 +52,22 @@ type CambiosDeLinea = (
 
 const SQL_PLANTILLA: &str = "id, canal_id, nombre, idioma, categoria, cuerpo, estado_meta, version";
 type FilaPlantilla = (Uuid, Uuid, String, String, String, String, String, i32);
+/// La fila de editar una plantilla: los ocho campos de [`FilaPlantilla`] seguidos de lo que valían antes el nombre, el idioma,
+/// la categoría y el estado. Va plana: una tupla dentro de otra la lee PostgreSQL como un registro y no como columnas.
+type FilaEditada = (
+    Uuid,
+    Uuid,
+    String,
+    String,
+    String,
+    String,
+    String,
+    i32,
+    String,
+    String,
+    String,
+    String,
+);
 
 /// Traduce el error de escribir un número por el nombre de su restricción: el teléfono (también el del canal) o el `client_id`
 /// repetidos son «ya existe».
@@ -298,7 +314,7 @@ impl GuardarPlantilla for EscrituraChatsPg {
         c: &CambiosPlantilla,
     ) -> Result<PlantillaVista, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let fila: Option<(FilaPlantilla, String, String, String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        let fila: Option<FilaEditada> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "UPDATE conversaciones.plantillas SET
                  nombre = COALESCE($4, nombre), idioma = COALESCE($5, idioma), categoria = COALESCE($6, categoria),
                  cuerpo = COALESCE($7, cuerpo), estado_meta = COALESCE($8, estado_meta), version = version + 1
@@ -316,7 +332,7 @@ impl GuardarPlantilla for EscrituraChatsPg {
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_de_plantilla)?;
-        let Some((fila, nombre, idioma, categoria, estado)) = fila else {
+        let Some((id, canal, n, i, cat, cuerpo, est, v, nombre, idioma, categoria, estado)) = fila else {
             let existe: Option<i32> = sqlx::query_scalar(
                 "SELECT version FROM conversaciones.plantillas WHERE empresa_id = $1 AND id = $2",
             )
@@ -331,6 +347,7 @@ impl GuardarPlantilla for EscrituraChatsPg {
                 ErrorGuardar::NoExiste
             });
         };
+        let fila: FilaPlantilla = (id, canal, n, i, cat, cuerpo, est, v);
         let cambios = diferencias([
             ("nombre", json!(nombre), json!(fila.2)),
             ("idioma", json!(idioma), json!(fila.3)),

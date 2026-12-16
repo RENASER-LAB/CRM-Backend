@@ -10,7 +10,7 @@ pub struct AsesoresPorApi<C>(pub Arc<C>);
 
 impl<C: ConsultaPersonas> ConsultaAsesores for AsesoresPorApi<C> {
     /// Pide a la API de usuarios las personas activas de la empresa cuyo rol tiene `chats:atender`
-    /// ([`ConsultaPersonas::con_permiso`]).
+    /// ([`ConsultaPersonas::con_permiso`]); `usuarios-api` pone el tope y el orden.
     async fn asesores(&self, empresa: EmpresaId) -> Result<Vec<(UsuarioId, String)>, ErrorAlmacen> {
         let personas = self.0.con_permiso(empresa, Permiso::ChatsAtender).await?;
         Ok(personas.into_iter().map(|p| (p.id, p.nombre)).collect())
