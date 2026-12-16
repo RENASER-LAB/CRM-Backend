@@ -2628,3 +2628,91 @@ async fn quien_maneja_toma_una_oportunidad_sin_asesor_solo_para_si_y_no_quita_la
     .unwrap();
     assert_eq!(responsables, vec![uuid(&e.beto_id)]);
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// «Hoy» se cuenta en la zona horaria de la empresa (decisión del 2026-12-16).
+
+/// Un reloj fijo, para que «hoy» no dependa de cuándo se corre la prueba.
+struct RelojFijo(OffsetDateTime);
+
+impl seguimiento_application::ports::outbound::Reloj for RelojFijo {
+    fn ahora(&self) -> OffsetDateTime {
+        self.0
+    }
+}
+
+#[tokio::test]
+async fn hoy_se_cuenta_en_la_zona_horaria_de_la_empresa() {
+    // Aceptación: 018-A29
+    use kernel::{Actor, Limite};
+    use seguimiento_application::{ConsultasSeguimiento, FiltroBandeja, ServicioConsultasSeguimiento};
+    use std::sync::Arc;
+    let Some((app, pool)) = app().await else { return };
+    // Dos empresas con la misma tarea a la misma hora: una en la hora de Lima y otra en la de Auckland.
+    let lima = equipo(&app).await;
+    let (s, auckland, _) = pedir(
+        &app,
+        Method::POST,
+        "/v1/empresas",
+        Some(json!({"nombre": "Renaser NZ", "slug": comun::slug(), "zona_horaria": "Pacific/Auckland"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{auckland}");
+    let auckland_id = auckland["id"].as_str().unwrap().to_owned();
+    let ana = correo("ana");
+    agregar(&app, &auckland_id, &ana, "Atención al cliente").await;
+    let ana_nz = format!("persona:{ana}");
+    let marca = Uuid::new_v4();
+    let en_nz = {
+        let ruta = format!("{}/oportunidades", base(&auckland_id));
+        let (s, r) = mandar(
+            &app,
+            &ana_nz,
+            Method::POST,
+            &ruta,
+            json!({"telefono": telefono(1), "marca_id": marca}),
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED, "{r}");
+        id_de(&r)
+    };
+    let en_lima = id_de(&abrir(&app, &lima.ana, &lima, &telefono(1)).await);
+    // Atendidas, con sus tareas pendientes el 16/12/2026 a las 08:00 UTC.
+    const LA_TAREA: &str =
+        "UPDATE seguimiento.tareas SET vence_en = '2026-12-16T08:00:00Z' WHERE oportunidad_id = $1";
+    for (empresa, id) in [(&auckland_id, &en_nz), (&lima.empresa, &en_lima)] {
+        mutar(&pool, empresa, ATENDER, id, Some(1)).await;
+        mutar(&pool, empresa, LA_TAREA, id, None).await;
+    }
+    // Son las 03:00 UTC del 16/12: en Lima todavía es el 15 a las 22:00 y la tarea es de mañana; en Auckland (UTC+13) son las
+    // 16:00 del 16 y la tarea, a las 21:00, es de hoy y aún no vence.
+    let ahora = OffsetDateTime::parse("2026-12-16T03:00:00Z", &Rfc3339).unwrap();
+    let empresas = Arc::new(empresas_application::ServicioConsultasEmpresas::nuevo(
+        empresas_outbound::LecturaEmpresasPg::nuevo(pool.clone()),
+    ));
+    let (cc, cq) = crm_api::servicios_de_contactos(&pool, &empresas);
+    let consultas = ServicioConsultasSeguimiento::nuevo(
+        seguimiento_outbound::LecturaSeguimientoPg::nuevo(pool.clone()),
+        seguimiento_outbound::EmpresasPorApi(Arc::clone(&empresas)),
+        RelojFijo(ahora),
+        seguimiento_outbound::ContactosPorApi(cc, cq),
+    );
+    let admin = Actor {
+        usuario: None,
+        admin_plataforma: true,
+        membresias: vec![],
+    };
+    let filtro = || FiltroBandeja {
+        marca: None,
+        estado: None,
+        limite: Limite::desde(None),
+    };
+    for (empresa, esperado) in [(&lima.empresa, "al-dia"), (&auckland_id, "hoy")] {
+        let e = EmpresaId::desde(uuid(empresa));
+        let b = consultas.bandeja(&admin, e, filtro()).await.unwrap();
+        assert_eq!(b.datos.len(), 1);
+        assert_eq!(b.datos[0].atencion.estado, esperado, "{empresa}");
+        let hoy = consultas.tareas_de_hoy(&admin, e).await.unwrap();
+        assert_eq!(hoy.len(), usize::from(esperado == "hoy"), "{empresa}");
+    }
+}

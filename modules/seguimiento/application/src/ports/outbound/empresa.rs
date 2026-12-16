@@ -16,4 +16,9 @@ pub trait ConsultaEmpresa: Send + Sync {
         &self,
         empresa: EmpresaId,
     ) -> impl Future<Output = Result<Option<EstadoEmpresa>, ErrorAlmacen>> + Send;
+    /// La zona horaria de la empresa con que se cuenta «hoy»; si la empresa no existe o no tiene, [`ZONA_POR_DEFECTO`].
+    fn zona_horaria(&self, empresa: EmpresaId) -> impl Future<Output = Result<String, ErrorAlmacen>> + Send;
 }
+
+/// La zona con que se cuenta «hoy» cuando la empresa no dice otra (la del diseño: `empresas.zona_horaria` nace así).
+pub const ZONA_POR_DEFECTO: &str = "America/Lima";

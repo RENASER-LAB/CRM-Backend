@@ -13,7 +13,7 @@ use kernel::{
 use plataforma::bd::{error_almacen, transaccion_de};
 use seguimiento_application::ports::outbound::{
     BandejaLeida, CriterioBandeja, EntradaLeida, FichaLeida, LeerBandeja, LeerFicha, LeerIndicadores,
-    LeerKanban, LeerTareasDeHoy, TareaLeida,
+    LeerKanban, LeerTareasDeHoy, Momento, TareaLeida,
 };
 use seguimiento_application::{
     Alcance, ColumnaVista, ContactoVista, PestanasVista, RendimientoVista, ResumenVista, TareaDeHoyVista,
@@ -54,7 +54,7 @@ impl LeerBandeja for LecturaSeguimientoPg {
         empresa: EmpresaId,
         alcance: Alcance,
         criterio: CriterioBandeja,
-        ahora: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> Result<BandejaLeida, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let (sin_atender, vencida, hoy, todos): (i64, i64, i64, i64) = sqlx::query_as(concat!(
@@ -65,8 +65,9 @@ impl LeerBandeja for LecturaSeguimientoPg {
         ))
         .bind(empresa.valor())
         .bind(persona(alcance))
-        .bind(ahora)
+        .bind(momento.ahora)
         .bind(criterio.marca.map(MarcaId::valor))
+        .bind(momento.zona)
         .fetch_one(&mut *tx)
         .await
         .map_err(error_almacen)?;
@@ -75,15 +76,16 @@ impl LeerBandeja for LecturaSeguimientoPg {
             " SELECT ",
             columnas_de_lead!(),
             " FROM espera
-              WHERE ($5::text IS NULL OR estado = $5)
+              WHERE ($6::text IS NULL OR estado = $6)
               ORDER BY CASE estado WHEN 'sin-atender' THEN 0 WHEN 'vencida' THEN 1 WHEN 'hoy' THEN 2 ELSE 3 END,
                        minutos_espera DESC, tarea_vence ASC NULLS LAST, id
-              LIMIT $6"
+              LIMIT $7"
         ))
         .bind(empresa.valor())
         .bind(persona(alcance))
-        .bind(ahora)
+        .bind(momento.ahora)
         .bind(criterio.marca.map(MarcaId::valor))
+        .bind(momento.zona)
         .bind(criterio.estado.map(|e| e.como_texto()))
         .bind(i64::from(criterio.limite.valor()) + 1)
         .fetch_all(&mut *tx)
@@ -126,7 +128,7 @@ impl LeerKanban for LecturaSeguimientoPg {
         alcance: Alcance,
         marca: Option<MarcaId>,
         limite: Limite,
-        ahora: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> Result<Vec<ColumnaVista>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let filas: Vec<FilaKanban> = sqlx::query_as(concat!(
@@ -137,12 +139,13 @@ impl LeerKanban for LecturaSeguimientoPg {
                  FROM espera e)
               SELECT ",
             columnas_de_lead!(),
-            ", total FROM numeradas WHERE n <= $5 ORDER BY etapa, n"
+            ", total FROM numeradas WHERE n <= $6 ORDER BY etapa, n"
         ))
         .bind(empresa.valor())
         .bind(persona(alcance))
-        .bind(ahora)
+        .bind(momento.ahora)
         .bind(marca.map(MarcaId::valor))
+        .bind(momento.zona)
         .bind(i64::from(limite.valor()))
         .fetch_all(&mut *tx)
         .await
@@ -275,7 +278,7 @@ impl LeerFicha for LecturaSeguimientoPg {
         empresa: EmpresaId,
         alcance: Alcance,
         oportunidad: OportunidadId,
-        ahora: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> Result<Option<FichaLeida>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let ficha: Option<FilaFicha> = sqlx::query_as(concat!(
@@ -304,8 +307,9 @@ impl LeerFicha for LecturaSeguimientoPg {
         ))
         .bind(empresa.valor())
         .bind(persona(alcance))
-        .bind(ahora)
+        .bind(momento.ahora)
         .bind(oportunidad.valor())
+        .bind(momento.zona)
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_almacen)?;
@@ -383,7 +387,7 @@ impl LeerTareasDeHoy for LecturaSeguimientoPg {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
-        ahora: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> Result<Vec<TareaDeHoyVista>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let filas: Vec<FilaTareaDeHoy> = sqlx::query_as(concat!(
@@ -391,12 +395,13 @@ impl LeerTareasDeHoy for LecturaSeguimientoPg {
             " SELECT tarea_id, id, contacto_id, asesor_id, tarea_canal, tarea_texto, tarea_vence,
                      (estado = 'vencida') AS vencida
               FROM espera WHERE estado IN ('vencida', 'hoy') AND tarea_id IS NOT NULL
-              ORDER BY tarea_vence, id LIMIT $5"
+              ORDER BY tarea_vence, id LIMIT $6"
         ))
         .bind(empresa.valor())
         .bind(persona(alcance))
-        .bind(ahora)
+        .bind(momento.ahora)
         .bind(None::<Uuid>)
+        .bind(momento.zona)
         .bind(TOPE_DE_TAREAS_DE_HOY)
         .fetch_all(&mut *tx)
         .await
@@ -427,7 +432,7 @@ impl LeerIndicadores for LecturaSeguimientoPg {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
-        ahora: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> Result<ResumenVista, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let (sin_atender, vencidas, inscritos_semana, minutos, porcentaje): (i64, i64, i64, i64, i64) =
@@ -444,8 +449,9 @@ impl LeerIndicadores for LecturaSeguimientoPg {
             ))
             .bind(empresa.valor())
             .bind(persona(alcance))
-            .bind(ahora)
-            .bind(None::<Uuid>)
+            .bind(momento.ahora)
+        .bind(None::<Uuid>)
+            .bind(momento.zona)
             .fetch_one(&mut *tx)
             .await
             .map_err(error_almacen)?;
@@ -465,7 +471,7 @@ impl LeerIndicadores for LecturaSeguimientoPg {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
-        ahora: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> Result<Vec<RendimientoVista>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let filas: Vec<(Uuid, i64, i64, i64, i64)> = sqlx::query_as(concat!(
@@ -478,8 +484,9 @@ impl LeerIndicadores for LecturaSeguimientoPg {
         ))
         .bind(empresa.valor())
         .bind(persona(alcance))
-        .bind(ahora)
+        .bind(momento.ahora)
         .bind(None::<Uuid>)
+        .bind(momento.zona)
         .fetch_all(&mut *tx)
         .await
         .map_err(error_almacen)?;

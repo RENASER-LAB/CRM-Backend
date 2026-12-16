@@ -1,5 +1,5 @@
 //! Puertos de salida de las consultas: leer ya armado como vistas, sin pasar por las entidades del dominio. Todos reciben el
-//! [`Alcance`] (lo propio o todo) y la hora; la base cuenta «hoy» en la zona `America/Lima`.
+//! [`Alcance`] (lo propio o todo) y el [`Momento`] (la hora y la zona de la empresa, con la que la base cuenta «hoy»).
 
 use crate::alcance::Alcance;
 use crate::vista::{
@@ -9,6 +9,14 @@ use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, OportunidadId, TareaId, U
 use seguimiento_domain::{CanalTarea, EstadoAtencion, Etapa, Origen, VentanaDelDia};
 use std::future::Future;
 use time::OffsetDateTime;
+
+/// El momento de una lectura: la hora y la zona horaria de la empresa, con la que se cuenta dónde empieza y termina «hoy».
+#[derive(Debug, Clone, Copy)]
+pub struct Momento<'a> {
+    pub ahora: OffsetDateTime,
+    /// Un nombre de la base de datos de zonas (`America/Lima`), el que da `empresas-api`.
+    pub zona: &'a str,
+}
 
 /// Cómo filtrar la bandeja.
 #[derive(Debug, Clone, Copy)]
@@ -80,7 +88,7 @@ pub trait LeerBandeja: Send + Sync {
         empresa: EmpresaId,
         alcance: Alcance,
         criterio: CriterioBandeja,
-        ahora: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> impl Future<Output = Result<BandejaLeida, ErrorAlmacen>> + Send;
 }
 
@@ -94,7 +102,7 @@ pub trait LeerKanban: Send + Sync {
         alcance: Alcance,
         marca: Option<MarcaId>,
         limite: Limite,
-        ahora: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> impl Future<Output = Result<Vec<ColumnaVista>, ErrorAlmacen>> + Send;
 }
 
@@ -106,7 +114,7 @@ pub trait LeerFicha: Send + Sync {
         empresa: EmpresaId,
         alcance: Alcance,
         oportunidad: OportunidadId,
-        ahora: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> impl Future<Output = Result<Option<FichaLeida>, ErrorAlmacen>> + Send;
 }
 
@@ -117,7 +125,7 @@ pub trait LeerTareasDeHoy: Send + Sync {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
-        ahora: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> impl Future<Output = Result<Vec<TareaDeHoyVista>, ErrorAlmacen>> + Send;
 }
 
@@ -128,13 +136,13 @@ pub trait LeerIndicadores: Send + Sync {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
-        ahora: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> impl Future<Output = Result<ResumenVista, ErrorAlmacen>> + Send;
     /// Por asesor, lo asignado, lo contactado, lo inscrito y lo vencido de lo visible.
     fn rendimiento(
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
-        ahora: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> impl Future<Output = Result<Vec<RendimientoVista>, ErrorAlmacen>> + Send;
 }

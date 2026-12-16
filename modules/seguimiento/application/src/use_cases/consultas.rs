@@ -8,7 +8,7 @@ use crate::alcance::Alcance;
 use crate::ports::inbound::{ConsultasSeguimiento, FiltroBandeja, FiltroKanban};
 use crate::ports::outbound::{
     ConsultaEmpresa, CriterioBandeja, FichaLeida, LeerBandeja, LeerContactos, LeerFicha, LeerIndicadores,
-    LeerKanban, LeerTareasDeHoy, Reloj,
+    LeerKanban, LeerTareasDeHoy, Momento, Reloj,
 };
 use crate::vista::{
     AtencionVista, BandejaVista, ColumnaVista, ContactoVista, EmbudoVista, EntradaVista, FichaVista,
@@ -39,6 +39,7 @@ pub struct ServicioConsultasSeguimiento<L, E, R, C> {
 impl<L, E, R, C> ServicioConsultasSeguimiento<L, E, R, C>
 where
     E: ConsultaEmpresa,
+    R: Reloj,
     C: LeerContactos,
 {
     pub fn nuevo(lectura: L, empresas: E, reloj: R, contactos: C) -> Self {
@@ -54,6 +55,12 @@ where
     /// sin el permiso, «sin permiso». Devuelve su alcance.
     async fn para_leer(&self, actor: &Actor, empresa: EmpresaId) -> Result<Alcance, ErrorSeguimiento> {
         decidir(&self.empresas, actor, empresa, Permiso::SeguimientoVer, false).await
+    }
+
+    /// La hora y la zona de la empresa para contar «hoy»: la hora del reloj y [`ConsultaEmpresa::zona_horaria`] (otra pregunta a
+    /// empresas por su API; sin zona, la de por defecto).
+    async fn momento(&self, empresa: EmpresaId) -> Result<(OffsetDateTime, String), ErrorSeguimiento> {
+        Ok((self.reloj.ahora(), self.empresas.zona_horaria(empresa).await?))
     }
 
     /// Los datos de los contactos de la página, de a uno por contacto distinto, con [`LeerContactos::resumenes`]. Los que no
@@ -97,6 +104,7 @@ where
         f: FiltroBandeja,
     ) -> Result<BandejaVista, ErrorSeguimiento> {
         let alcance = self.para_leer(actor, empresa).await?;
+        let (ahora, zona) = self.momento(empresa).await?;
         let estado = f.estado.as_deref().map(EstadoAtencion::desde_texto).transpose()?;
         let criterio = CriterioBandeja {
             marca: f.marca,
@@ -105,7 +113,7 @@ where
         };
         let mut leida = self
             .lectura
-            .bandeja(empresa, alcance, criterio, self.reloj.ahora())
+            .bandeja(empresa, alcance, criterio, Momento { ahora, zona: &zona })
             .await?;
         let contactos = self
             .contactos_de(empresa, leida.filas.iter().map(|l| l.contacto.id))
@@ -126,9 +134,16 @@ where
         f: FiltroKanban,
     ) -> Result<Vec<ColumnaVista>, ErrorSeguimiento> {
         let alcance = self.para_leer(actor, empresa).await?;
+        let (ahora, zona) = self.momento(empresa).await?;
         let mut columnas = self
             .lectura
-            .kanban(empresa, alcance, f.marca, f.limite, self.reloj.ahora())
+            .kanban(
+                empresa,
+                alcance,
+                f.marca,
+                f.limite,
+                Momento { ahora, zona: &zona },
+            )
             .await?;
         let mut ids = Vec::new();
         for columna in &columnas {
@@ -150,10 +165,10 @@ where
         oportunidad: OportunidadId,
     ) -> Result<FichaVista, ErrorSeguimiento> {
         let alcance = self.para_leer(actor, empresa).await?;
-        let ahora = self.reloj.ahora();
+        let (ahora, zona) = self.momento(empresa).await?;
         let f = self
             .lectura
-            .ficha(empresa, alcance, oportunidad, ahora)
+            .ficha(empresa, alcance, oportunidad, Momento { ahora, zona: &zona })
             .await?
             .ok_or(ErrorSeguimiento::NoExiste)?;
         let contacto = self
@@ -171,9 +186,10 @@ where
         empresa: EmpresaId,
     ) -> Result<Vec<TareaDeHoyVista>, ErrorSeguimiento> {
         let alcance = self.para_leer(actor, empresa).await?;
+        let (ahora, zona) = self.momento(empresa).await?;
         let mut tareas = self
             .lectura
-            .tareas_de_hoy(empresa, alcance, self.reloj.ahora())
+            .tareas_de_hoy(empresa, alcance, Momento { ahora, zona: &zona })
             .await?;
         let contactos = self
             .contactos_de(empresa, tareas.iter().map(|t| t.contacto.id))
@@ -189,7 +205,11 @@ where
     /// Los indicadores con [`LeerIndicadores::resumen`].
     async fn resumen(&self, actor: &Actor, empresa: EmpresaId) -> Result<ResumenVista, ErrorSeguimiento> {
         let alcance = self.para_leer(actor, empresa).await?;
-        Ok(self.lectura.resumen(empresa, alcance, self.reloj.ahora()).await?)
+        let (ahora, zona) = self.momento(empresa).await?;
+        Ok(self
+            .lectura
+            .resumen(empresa, alcance, Momento { ahora, zona: &zona })
+            .await?)
     }
 
     /// El rendimiento por asesor con [`LeerIndicadores::rendimiento`].
@@ -199,9 +219,10 @@ where
         empresa: EmpresaId,
     ) -> Result<Vec<RendimientoVista>, ErrorSeguimiento> {
         let alcance = self.para_leer(actor, empresa).await?;
+        let (ahora, zona) = self.momento(empresa).await?;
         Ok(self
             .lectura
-            .rendimiento(empresa, alcance, self.reloj.ahora())
+            .rendimiento(empresa, alcance, Momento { ahora, zona: &zona })
             .await?)
     }
 }

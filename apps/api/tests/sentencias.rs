@@ -48,9 +48,9 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// `INSERT` de la identidad; quitar la principal de su tipo (11) suma el `DELETE` y el `UPDATE` que promueve a la siguiente.
 ///
 /// Seguimiento (spec 018, 018-R17), medido con un Administrador ya enlazado (2 viajes de identidad y 1 para el estado de la
-/// empresa en todas). Lecturas: la bandeja (12) hace dos sentencias en su transacción (las cuentas y las filas) y lee los
-/// contactos por `contactos_api`; el kanban (11) y la ficha (12, con la línea de tiempo en una segunda sentencia) igual; tareas
-/// de hoy, resumen y rendimiento (7) son una sola sentencia y, con la lista de hoy vacía, no leen contactos. Comandos: mover de
+/// empresa en todas). Lecturas: cada una pregunta además la zona horaria de la empresa a `empresas-api` (un viaje). La bandeja (13) hace dos
+/// sentencias en su transacción (las cuentas y las filas) y lee los contactos por `contactos_api`; el kanban (12) y la ficha (13,
+/// con la línea de tiempo en una segunda sentencia) igual; tareas de hoy y resumen (8) son una sola sentencia y, con la lista de hoy vacía, no leen contactos. Comandos: mover de
 /// etapa y marcar una tarea (8) son una sentencia con su `INSERT` de auditoría, y cambiar asesor (9) suma la pregunta a usuarios por su API
 /// de si el asesor tiene la membresía activa; registrar una interacción (9)
 /// suma el `INSERT` de `atender`, porque la primera marca la atención; crear (15) incluye buscar o crear el contacto por
@@ -94,15 +94,15 @@ const TOPES: [(&str, usize); 39] = [
         11,
     ),
     ("POST /v1/empresas/{id}/seguimiento/oportunidades", 15),
-    ("GET /v1/empresas/{id}/seguimiento/leads", 12),
-    ("GET /v1/empresas/{id}/seguimiento/kanban", 11),
+    ("GET /v1/empresas/{id}/seguimiento/leads", 13),
+    ("GET /v1/empresas/{id}/seguimiento/kanban", 12),
     (
         "GET /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}",
-        12,
+        13,
     ),
-    ("GET /v1/empresas/{id}/seguimiento/tareas-hoy", 7),
-    ("GET /v1/empresas/{id}/seguimiento/resumen", 7),
-    ("GET /v1/empresas/{id}/seguimiento/rendimiento", 7),
+    ("GET /v1/empresas/{id}/seguimiento/tareas-hoy", 8),
+    ("GET /v1/empresas/{id}/seguimiento/resumen", 8),
+    ("GET /v1/empresas/{id}/seguimiento/rendimiento", 8),
     ("POST /v1/empresas/{id}/seguimiento/interacciones", 9),
     (
         "PATCH /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}/etapa",

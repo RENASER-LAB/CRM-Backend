@@ -91,14 +91,16 @@ struct Mundo {
 }
 
 fn mundo() -> Mundo {
-    let empresas = Empresas(
-        [
+    let empresas = Empresas {
+        estados: [
             (A, EstadoEmpresa::Activa),
             (B, EstadoEmpresa::Activa),
             (SUSPENDIDA, EstadoEmpresa::Suspendida),
         ]
         .into(),
-    );
+        // La empresa A trabaja en la hora de Bogotá; las demás, en la de por defecto.
+        zonas: [(A, "America/Bogota".to_owned())].into(),
+    };
     let (almacen, contactos) = (Almacen::default(), Contactos::default());
     // Las personas 1 a 9 trabajan en A con la membresía activa; las demás no.
     let personas = Personas((1..=9).map(|n| (A, persona(n))).collect());
@@ -884,6 +886,52 @@ async fn la_bandeja_pide_el_alcance_correcto_y_completa_el_nombre_del_contacto()
 }
 
 #[tokio::test]
+async fn las_lecturas_cuentan_hoy_en_la_zona_de_la_empresa_y_sin_zona_en_la_de_por_defecto() {
+    // Aceptación: 018-A29
+    let m = mundo();
+    m.almacen.cargar_bandeja(BandejaLeida {
+        pestanas: PestanasVista::default(),
+        filas: vec![],
+        hay_mas: false,
+    });
+    m.almacen.cargar_indicadores(
+        seguimiento_application::ResumenVista {
+            sin_atender: 0,
+            vencidas: 0,
+            inscritos_semana: 0,
+            minutos_primera_respuesta: 0,
+            porcentaje_contactados: 0,
+        },
+        vec![],
+    );
+    let filtro = FiltroBandeja {
+        marca: None,
+        estado: None,
+        limite: Limite::desde(None),
+    };
+    m.q.bandeja(&asesor(1), A, filtro.clone()).await.unwrap();
+    m.q.resumen(&asesor(1), A).await.unwrap();
+    // La empresa B no tiene una zona propia: la de por defecto.
+    let mut en_b = asesor(1);
+    en_b.membresias[0].empresa = B;
+    m.q.bandeja(&en_b, B, filtro).await.unwrap();
+    let zonas: Vec<_> = m
+        .almacen
+        .lecturas()
+        .into_iter()
+        .map(|l| (l.que, l.zona))
+        .collect();
+    assert_eq!(
+        zonas,
+        vec![
+            ("bandeja", "America/Bogota".to_owned()),
+            ("resumen", "America/Bogota".to_owned()),
+            ("bandeja", "America/Lima".to_owned())
+        ]
+    );
+}
+
+#[tokio::test]
 async fn una_pestana_desconocida_es_un_dato_invalido_y_no_toca_la_base() {
     let m = mundo();
     for malo in ["todos", "SinAtender", "'; DROP TABLE x; --", ""] {
@@ -1015,7 +1063,8 @@ async fn el_kanban_completa_los_contactos_de_todas_las_columnas() {
         m.almacen.lecturas(),
         vec![Lectura {
             que: "kanban",
-            alcance: Alcance::Propio(persona(1))
+            alcance: Alcance::Propio(persona(1)),
+            zona: "America/Bogota".to_owned()
         }]
     );
 }

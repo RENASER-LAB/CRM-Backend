@@ -11,13 +11,13 @@ mod reloj;
 
 pub use asesores::ConsultaAsesores;
 pub use contactos::{ErrorContacto, LeerContactos, ResolverContacto};
-pub use empresa::{ConsultaEmpresa, EstadoEmpresa};
+pub use empresa::{ConsultaEmpresa, EstadoEmpresa, ZONA_POR_DEFECTO};
 pub use escritura::{
     ErrorGuardar, GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada,
     MovimientoDeEtapa, OportunidadGuardada, TareaGuardada, TareaHecha,
 };
 pub use lectura::{
     BandejaLeida, CriterioBandeja, EntradaLeida, FichaLeida, LeerBandeja, LeerFicha, LeerIndicadores,
-    LeerKanban, LeerTareasDeHoy, TareaLeida,
+    LeerKanban, LeerTareasDeHoy, Momento, TareaLeida,
 };
 pub use reloj::Reloj;

@@ -2,28 +2,14 @@
 //! para los comandos y `lectura` para las consultas, sobre el mismo `PgPool`), el reloj del sistema y las consultas a los
 //! módulos de empresas y contactos por sus API públicas.
 
-/// La zona horaria con que se cuenta «hoy» (pregunta 5 de la spec 018). Es una macro para armar el SQL con `concat!`, que
-/// solo acepta literales: sqlx 0.9 solo acepta `&'static str`.
-macro_rules! zona {
-    () => {
-        "America/Lima"
-    };
-}
-
-/// El día de hoy como un intervalo `[desde, hasta)` en la zona de la empresa, a partir de la hora `$3`. Es el primer trozo de
-/// toda sentencia que cuenta «hoy».
+/// El día de hoy como un intervalo `[desde, hasta)` en la zona de la empresa, a partir de la hora `$3` y de la zona `$5` (la de
+/// la empresa, de `empresas-api`). Es el primer trozo de toda sentencia que cuenta «hoy».
 macro_rules! hoy_sql {
     () => {
         concat!(
             "hoy AS (
-                SELECT (d.dia AT TIME ZONE '",
-            zona!(),
-            "') AS desde, ((d.dia + interval '1 day') AT TIME ZONE '",
-            zona!(),
-            "') AS hasta
-                FROM (SELECT date_trunc('day', $3::timestamptz AT TIME ZONE '",
-            zona!(),
-            "') AS dia) d)"
+                SELECT (d.dia AT TIME ZONE $5::text) AS desde, ((d.dia + interval '1 day') AT TIME ZONE $5::text) AS hasta
+                FROM (SELECT date_trunc('day', $3::timestamptz AT TIME ZONE $5::text) AS dia) d)"
         )
     };
 }

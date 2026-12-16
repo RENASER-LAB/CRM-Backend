@@ -11,8 +11,9 @@ use kernel::{
 use seguimiento_application::ports::outbound::{
     BandejaLeida, ConsultaAsesores, ConsultaEmpresa, CriterioBandeja, ErrorContacto, ErrorGuardar,
     EstadoEmpresa, FichaLeida, GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada,
-    LeerBandeja, LeerContactos, LeerFicha, LeerIndicadores, LeerKanban, LeerTareasDeHoy, MovimientoDeEtapa,
-    OportunidadGuardada, Reloj, ResolverContacto, TareaGuardada, TareaHecha,
+    LeerBandeja, LeerContactos, LeerFicha, LeerIndicadores, LeerKanban, LeerTareasDeHoy, Momento,
+    MovimientoDeEtapa, OportunidadGuardada, Reloj, ResolverContacto, TareaGuardada, TareaHecha,
+    ZONA_POR_DEFECTO,
 };
 use seguimiento_application::{
     Alcance, ColumnaVista, ContactoVista, RendimientoVista, ResumenVista, TareaDeHoyVista,
@@ -38,11 +39,23 @@ impl Reloj for RelojFijo {
 
 /// Las empresas que conocen las pruebas y su estado.
 #[derive(Clone, Default)]
-pub struct Empresas(pub HashMap<EmpresaId, EstadoEmpresa>);
+pub struct Empresas {
+    pub estados: HashMap<EmpresaId, EstadoEmpresa>,
+    /// La zona horaria de las que tienen una distinta de la de por defecto.
+    pub zonas: HashMap<EmpresaId, String>,
+}
 
 impl ConsultaEmpresa for Empresas {
     async fn estado(&self, empresa: EmpresaId) -> Result<Option<EstadoEmpresa>, ErrorAlmacen> {
-        Ok(self.0.get(&empresa).copied())
+        Ok(self.estados.get(&empresa).copied())
+    }
+
+    async fn zona_horaria(&self, empresa: EmpresaId) -> Result<String, ErrorAlmacen> {
+        Ok(self
+            .zonas
+            .get(&empresa)
+            .cloned()
+            .unwrap_or_else(|| ZONA_POR_DEFECTO.to_owned()))
     }
 }
 
@@ -141,6 +154,8 @@ impl LeerContactos for Contactos {
 pub struct Lectura {
     pub que: &'static str,
     pub alcance: Alcance,
+    /// La zona horaria con que se pidió contar «hoy».
+    pub zona: String,
 }
 
 #[derive(Default)]
@@ -444,12 +459,13 @@ impl LeerBandeja for Almacen {
         _: EmpresaId,
         alcance: Alcance,
         criterio: CriterioBandeja,
-        _: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> Result<BandejaLeida, ErrorAlmacen> {
         let mut e = self.estado.lock().unwrap();
         e.lecturas.push(Lectura {
             que: "bandeja",
             alcance,
+            zona: momento.zona.to_owned(),
         });
         e.criterios.push(criterio);
         Ok(e.bandeja.clone().unwrap())
@@ -463,12 +479,13 @@ impl LeerKanban for Almacen {
         alcance: Alcance,
         _: Option<MarcaId>,
         _: Limite,
-        _: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> Result<Vec<ColumnaVista>, ErrorAlmacen> {
         let mut e = self.estado.lock().unwrap();
         e.lecturas.push(Lectura {
             que: "kanban",
             alcance,
+            zona: momento.zona.to_owned(),
         });
         Ok(e.columnas.clone())
     }
@@ -480,12 +497,13 @@ impl LeerFicha for Almacen {
         _: EmpresaId,
         alcance: Alcance,
         oportunidad: OportunidadId,
-        _: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> Result<Option<FichaLeida>, ErrorAlmacen> {
         let mut e = self.estado.lock().unwrap();
         e.lecturas.push(Lectura {
             que: "ficha",
             alcance,
+            zona: momento.zona.to_owned(),
         });
         Ok(e.ficha.clone().filter(|f| f.id == oportunidad))
     }
@@ -496,12 +514,13 @@ impl LeerTareasDeHoy for Almacen {
         &self,
         _: EmpresaId,
         alcance: Alcance,
-        _: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> Result<Vec<TareaDeHoyVista>, ErrorAlmacen> {
         let mut e = self.estado.lock().unwrap();
         e.lecturas.push(Lectura {
             que: "tareas_de_hoy",
             alcance,
+            zona: momento.zona.to_owned(),
         });
         Ok(e.tareas_de_hoy.clone())
     }
@@ -512,12 +531,13 @@ impl LeerIndicadores for Almacen {
         &self,
         _: EmpresaId,
         alcance: Alcance,
-        _: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> Result<ResumenVista, ErrorAlmacen> {
         let mut e = self.estado.lock().unwrap();
         e.lecturas.push(Lectura {
             que: "resumen",
             alcance,
+            zona: momento.zona.to_owned(),
         });
         Ok(e.resumen.unwrap())
     }
@@ -526,12 +546,13 @@ impl LeerIndicadores for Almacen {
         &self,
         _: EmpresaId,
         alcance: Alcance,
-        _: OffsetDateTime,
+        momento: Momento<'_>,
     ) -> Result<Vec<RendimientoVista>, ErrorAlmacen> {
         let mut e = self.estado.lock().unwrap();
         e.lecturas.push(Lectura {
             que: "rendimiento",
             alcance,
+            zona: momento.zona.to_owned(),
         });
         Ok(e.rendimiento.clone())
     }
