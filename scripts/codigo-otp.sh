@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Código del segundo factor (TOTP, RFC 6238: SHA-1, 6 dígitos, 30 s) de las cuentas de PRUEBA del realm de desarrollo
-# (plataforma, rosa, juan, sinverificar comparten este secreto, que está en deploy/local/keycloak/crm-realm.json).
+# (plataforma, rosa, juan, ana, beto, luis, mia y sinverificar comparten este secreto, que está en deploy/local/keycloak/crm-realm.json).
 # Solo para local: con él se entra desde el navegador sin una app autenticadora. Solo usa la biblioteca estándar.
 #
 #   scripts/codigo-otp.sh [DESFASE]   imprime el código actual (DESFASE en periodos de 30 s; por defecto 0)

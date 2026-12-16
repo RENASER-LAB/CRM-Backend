@@ -52,7 +52,7 @@ async fn pool_migrado() -> Option<PgPool> {
         eprintln!("sin TEST_DATABASE_URL y TEST_DATABASE_URL_MIGRACIONES: se salta la prueba de integración");
         return None;
     };
-    let dueno = bd::conectar(&url_dueno, 2).await.unwrap();
+    let dueno = bd::conectar_para_migrar(&url_dueno).await.unwrap();
     bd::migrar(
         &dueno,
         empresas_outbound::migraciones(),

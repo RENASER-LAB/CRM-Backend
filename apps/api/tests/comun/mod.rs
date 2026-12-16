@@ -4,9 +4,13 @@
 //! - `persona:<correo>`: esa persona, con el correo verificado.
 //! - `sinverificar:<correo>`: esa persona, con el correo sin verificar.
 //! - `otracuenta:<correo>`: otra cuenta de Keycloak con el mismo correo (verificado).
+//! - `bot:<cliente>`: la cuenta de servicio de un número (rol de realm `bot`, sin correo, con ese `client_id`).
+//! - `bot-sin-cliente`: una cuenta con el rol `bot` pero sin `client_id`.
 //! - `roto`: Keycloak responde 500.
 //! - cualquier otro: token vencido o revocado.
 #![allow(dead_code)]
+
+pub mod chats;
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
@@ -35,6 +39,21 @@ async fn introspeccion(Form(form): Form<HashMap<String, String>>) -> (StatusCode
             StatusCode::OK,
             Json(persona("admin@plataforma.pe", true, &["admin-plataforma"])),
         );
+    }
+    if let Some(cliente) = token.strip_prefix("bot:") {
+        let v = json!({
+            "active": true, "iss": EMISOR, "sub": format!("kc-service-account-{cliente}"), "client_id": cliente,
+            "token_type": "Bearer", "aud": "crm-backend", "realm_access": {"roles": ["bot"]}
+        });
+        return (StatusCode::OK, Json(v));
+    }
+    // Una cuenta con el rol `bot` pero sin cliente en el token.
+    if token == "bot-sin-cliente" {
+        let v = json!({
+            "active": true, "iss": EMISOR, "sub": "kc-sin-cliente", "token_type": "Bearer", "aud": "crm-backend",
+            "realm_access": {"roles": ["bot"]}
+        });
+        return (StatusCode::OK, Json(v));
     }
     if token == "roto" {
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({})));
@@ -100,7 +119,7 @@ pub async fn pool_migrado() -> Option<sqlx::PgPool> {
         return None;
     };
     // Migra el dueño de las tablas; la app y las pruebas usan crm_app, que no lo es.
-    let dueno = plataforma::bd::conectar(&url_dueno, 2).await.unwrap();
+    let dueno = plataforma::bd::conectar_para_migrar(&url_dueno).await.unwrap();
     crm_api::migrar(&dueno).await.unwrap();
     dueno.close().await;
     Some(plataforma::bd::conectar(&url, 5).await.unwrap())

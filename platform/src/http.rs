@@ -20,6 +20,7 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::Level;
+use uuid::Uuid;
 
 /// Tope del cuerpo de un pedido: las rutas de la fase 1 nunca necesitan más.
 const TOPE_CUERPO: usize = 64 * 1024;
@@ -32,6 +33,7 @@ pub struct ErrorHttp {
     codigo: &'static str,
     mensaje: String,
     campo: Option<&'static str>,
+    existente: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -45,6 +47,9 @@ struct Detalle<'a> {
     mensaje: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     campo: Option<&'a str>,
+    /// El id de lo que ya existe y causó el conflicto (409), para que el cliente vaya a él.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    existente: Option<Uuid>,
 }
 
 impl ErrorHttp {
@@ -55,6 +60,7 @@ impl ErrorHttp {
             codigo: "dato_invalido",
             mensaje: mensaje.into(),
             campo: Some(campo),
+            existente: None,
         }
     }
 
@@ -66,6 +72,7 @@ impl ErrorHttp {
             codigo,
             mensaje: mensaje.into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -76,6 +83,7 @@ impl ErrorHttp {
             codigo: "pedido_mal_formado",
             mensaje: mensaje.into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -86,6 +94,7 @@ impl ErrorHttp {
             codigo: "demasiado_grande",
             mensaje: "El cuerpo del pedido es demasiado grande.".into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -96,6 +105,7 @@ impl ErrorHttp {
             codigo: "sin_json",
             mensaje: "Envía el cuerpo como JSON, con la cabecera content-type: application/json.".into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -106,6 +116,7 @@ impl ErrorHttp {
             codigo: "tiempo_agotado",
             mensaje: "El pedido tardó demasiado y se cortó. Intenta de nuevo en unos segundos.".into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -116,6 +127,7 @@ impl ErrorHttp {
             codigo: "no_autenticado",
             mensaje: "Inicia sesión para continuar.".into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -126,6 +138,19 @@ impl ErrorHttp {
             codigo: "sin_permiso",
             mensaje: "Tu rol no te permite hacer esto.".into(),
             campo: None,
+            existente: None,
+        }
+    }
+
+    /// 403 con un código propio: tiene sesión y permiso en general, pero esto en particular no es suyo (`no_es_suyo`,
+    /// `no_es_el_responsable`…). Para el 403 sin más, [`ErrorHttp::sin_permiso`].
+    pub fn prohibido(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self {
+            estado: StatusCode::FORBIDDEN,
+            codigo,
+            mensaje: mensaje.into(),
+            campo: None,
+            existente: None,
         }
     }
 
@@ -136,6 +161,7 @@ impl ErrorHttp {
             codigo: "no_existe",
             mensaje: mensaje.into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -146,6 +172,19 @@ impl ErrorHttp {
             codigo,
             mensaje: mensaje.into(),
             campo: None,
+            existente: None,
+        }
+    }
+
+    /// 409: choca con algo que ya existe y se dice cuál (`existente`): el cliente puede ir a ello en vez de crear otra cosa.
+    pub fn conflicto_con_existente(
+        codigo: &'static str,
+        mensaje: impl Into<String>,
+        existente: Uuid,
+    ) -> Self {
+        Self {
+            existente: Some(existente),
+            ..Self::conflicto(codigo, mensaje)
         }
     }
 
@@ -157,6 +196,7 @@ impl ErrorHttp {
             mensaje: "El servicio no está disponible en este momento. Intenta de nuevo en unos segundos."
                 .into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -167,6 +207,7 @@ impl ErrorHttp {
             codigo: "interno",
             mensaje: "Ocurrió un error inesperado. Ya quedó registrado.".into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -197,6 +238,7 @@ impl IntoResponse for ErrorHttp {
                 codigo: self.codigo,
                 mensaje: &self.mensaje,
                 campo: self.campo,
+                existente: self.existente,
             },
         };
         let mut r = (self.estado, Json(cuerpo)).into_response();
@@ -430,6 +472,24 @@ impl<S: Send + Sync> FromRequestParts<S> for ActorActual {
         parts
             .extensions
             .get::<kernel::Actor>()
+            .cloned()
+            .map(Self)
+            .ok_or_else(ErrorHttp::no_autenticado)
+    }
+}
+
+/// La cuenta de servicio del bot del pedido, que dejó el middleware `exigir_bot` de identidad. Si no está, el pedido no pasó
+/// por él: 401.
+pub struct BotActual(pub kernel::CuentaBot);
+
+impl<S: Send + Sync> FromRequestParts<S> for BotActual {
+    type Rejection = ErrorHttp;
+
+    /// Toma la [`kernel::CuentaBot`] de las extensiones del pedido.
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        parts
+            .extensions
+            .get::<kernel::CuentaBot>()
             .cloned()
             .map(Self)
             .ok_or_else(ErrorHttp::no_autenticado)

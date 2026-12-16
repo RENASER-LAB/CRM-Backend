@@ -401,6 +401,9 @@ mod pruebas {
         async fn nombre(&self, _: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
             Ok(None)
         }
+        async fn zona_horaria(&self, _: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
+            Ok(None)
+        }
     }
 
     fn empresas(n: u128) -> EmpresasFalsas {

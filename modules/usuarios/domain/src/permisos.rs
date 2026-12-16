@@ -26,22 +26,36 @@ pub struct RolConPermisos {
 /// El rol base que no pide ni ve publicaciones (decisión del dueño, 2026-12-15).
 const ROL_SIN_PUBLICACIONES: &str = "Atención al cliente";
 
-/// Lo que ven todos los roles base: personas, roles, marcas y contactos.
-const DE_TODO_ROL_BASE: [Permiso; 4] = [
+/// Lo que ven todos los roles base: personas, roles, marcas, contactos y chats (Gerencia y Marketing leen la bandeja).
+const DE_TODO_ROL_BASE: [Permiso; 5] = [
     Permiso::PersonasVer,
     Permiso::RolesVer,
     Permiso::MarcasVer,
     Permiso::ContactosVer,
+    Permiso::ChatsVer,
 ];
 
 /// Los roles base que además manejan contactos (decisión del dueño, 2026-12-15): quienes atienden y coordinan el trabajo
 /// con las personas interesadas.
 const ROLES_QUE_MANEJAN_CONTACTOS: [&str; 2] = ["Coordinación de marketing", "Atención al cliente"];
 
+/// Los roles base que además atienden chats (spec 017, decisión del dueño, 2026-12-15): toman, responden, pasan y resuelven.
+/// Gerencia y Marketing solo los ven.
+const ROLES_QUE_ATIENDEN_CHATS: [&str; 2] = ["Coordinación de marketing", "Atención al cliente"];
+
+/// Lo que atienden y manejan todos los roles base en el seguimiento de las personas interesadas (decisión del dueño,
+/// 2026-12-15, spec 018, D6).
+const DE_TODO_ROL_BASE_EN_SEGUIMIENTO: [Permiso; 2] = [Permiso::SeguimientoVer, Permiso::SeguimientoManejar];
+
+/// Los roles base que además ven el seguimiento de toda la empresa, no solo lo propio (spec 018, D6).
+const ROLES_QUE_VEN_TODO_EL_SEGUIMIENTO: [&str; 2] = ["Gerencia", "Coordinación de marketing"];
+
 /// Los permisos iniciales del rol base con ese nombre; vacío si no es uno de los [`ROLES_BASE`]. El Administrador tiene
-/// todos (y nadie se los cambia); Gerencia, Marketing y Coordinación de marketing ven personas, roles, marcas y contactos
-/// y piden y ven publicaciones; Atención al cliente ve lo mismo, sin publicaciones. Coordinación de marketing y Atención al
-/// cliente también manejan contactos. La usa el adaptador de salida al crear los roles ([`crate::roles_base_que_faltan`]
+/// todos (y nadie se los cambia); Gerencia, Marketing y Coordinación de marketing ven personas, roles, marcas, contactos y
+/// chats y piden y ven publicaciones; Atención al cliente ve lo mismo, sin publicaciones. Coordinación de marketing y
+/// Atención al cliente también manejan contactos y atienden chats. Todos ven y manejan el seguimiento y Gerencia y
+/// Coordinación de marketing lo ven de toda la empresa (`seguimiento:ver_todo`). La usa el adaptador de salida al crear
+/// los roles ([`crate::roles_base_que_faltan`]
 /// dice cuáles faltan).
 pub fn permisos_iniciales(rol: &str) -> Vec<Permiso> {
     if !ROLES_BASE.contains(&rol) {
@@ -54,8 +68,15 @@ pub fn permisos_iniciales(rol: &str) -> Vec<Permiso> {
     if ROLES_QUE_MANEJAN_CONTACTOS.contains(&rol) {
         permisos.push(Permiso::ContactosManejar);
     }
+    if ROLES_QUE_ATIENDEN_CHATS.contains(&rol) {
+        permisos.push(Permiso::ChatsAtender);
+    }
     if rol != ROL_SIN_PUBLICACIONES {
         permisos.extend([Permiso::PublicacionesPedir, Permiso::PublicacionesVer]);
+    }
+    permisos.extend(DE_TODO_ROL_BASE_EN_SEGUIMIENTO);
+    if ROLES_QUE_VEN_TODO_EL_SEGUIMIENTO.contains(&rol) {
+        permisos.push(Permiso::SeguimientoVerTodo);
     }
     permisos
 }
@@ -72,18 +93,21 @@ mod pruebas {
     #[test]
     fn los_otros_roles_solo_ven_hasta_que_el_administrador_les_de_mas() {
         for rol in ["Gerencia", "Marketing"] {
-            assert_eq!(
-                permisos_iniciales(rol),
-                vec![
-                    Permiso::PersonasVer,
-                    Permiso::RolesVer,
-                    Permiso::MarcasVer,
-                    Permiso::ContactosVer,
-                    Permiso::PublicacionesPedir,
-                    Permiso::PublicacionesVer
-                ],
-                "{rol}"
-            );
+            let mut esperados = vec![
+                Permiso::PersonasVer,
+                Permiso::RolesVer,
+                Permiso::MarcasVer,
+                Permiso::ContactosVer,
+                Permiso::ChatsVer,
+                Permiso::PublicacionesPedir,
+                Permiso::PublicacionesVer,
+                Permiso::SeguimientoVer,
+                Permiso::SeguimientoManejar,
+            ];
+            if rol == "Gerencia" {
+                esperados.push(Permiso::SeguimientoVerTodo);
+            }
+            assert_eq!(permisos_iniciales(rol), esperados, "{rol}");
         }
     }
 
@@ -97,9 +121,14 @@ mod pruebas {
                 Permiso::RolesVer,
                 Permiso::MarcasVer,
                 Permiso::ContactosVer,
+                Permiso::ChatsVer,
                 Permiso::ContactosManejar,
+                Permiso::ChatsAtender,
                 Permiso::PublicacionesPedir,
-                Permiso::PublicacionesVer
+                Permiso::PublicacionesVer,
+                Permiso::SeguimientoVer,
+                Permiso::SeguimientoManejar,
+                Permiso::SeguimientoVerTodo
             ]
         );
         assert_eq!(
@@ -109,7 +138,11 @@ mod pruebas {
                 Permiso::RolesVer,
                 Permiso::MarcasVer,
                 Permiso::ContactosVer,
-                Permiso::ContactosManejar
+                Permiso::ChatsVer,
+                Permiso::ContactosManejar,
+                Permiso::ChatsAtender,
+                Permiso::SeguimientoVer,
+                Permiso::SeguimientoManejar
             ]
         );
         for rol in ROLES_BASE {
@@ -126,11 +159,51 @@ mod pruebas {
     }
 
     #[test]
+    fn todos_ven_los_chats_y_solo_atencion_y_coordinacion_los_atienden() {
+        // 017-R2 (decisión D3): Administrador, Atención al cliente y Coordinación de marketing ven y atienden chats;
+        // Gerencia y Marketing solo los ven (leen la bandeja, no toman, no responden ni resuelven).
+        for rol in ROLES_BASE {
+            let p = permisos_iniciales(rol);
+            assert!(p.contains(&Permiso::ChatsVer), "{rol} ve chats");
+            let atiende = [
+                "Administrador",
+                "Coordinación de marketing",
+                "Atención al cliente",
+            ]
+            .contains(&rol);
+            assert_eq!(p.contains(&Permiso::ChatsAtender), atiende, "{rol}");
+            // Solo el Administrador da de alta números, plantillas y respuestas rápidas (decisión del dueño, 2026-12-16).
+            assert_eq!(
+                p.contains(&Permiso::ChatsAdministrar),
+                rol == ROL_ADMINISTRADOR,
+                "{rol}"
+            );
+        }
+    }
+
+    #[test]
+    fn todos_atienden_el_seguimiento_y_solo_tres_roles_lo_ven_de_toda_la_empresa() {
+        // Aceptación: 018-A21
+        for rol in ROLES_BASE {
+            let p = permisos_iniciales(rol);
+            assert!(p.contains(&Permiso::SeguimientoVer), "{rol} ve su seguimiento");
+            assert!(
+                p.contains(&Permiso::SeguimientoManejar),
+                "{rol} maneja su seguimiento"
+            );
+            let ve_todo = ["Administrador", "Gerencia", "Coordinación de marketing"].contains(&rol);
+            assert_eq!(p.contains(&Permiso::SeguimientoVerTodo), ve_todo, "{rol}");
+        }
+    }
+
+    #[test]
     fn solo_el_administrador_maneja_algo_al_nacer() {
         for rol in ROLES_BASE.into_iter().filter(|r| *r != ROL_ADMINISTRADOR) {
-            // Salvo los contactos (decisión del dueño, 015-R2), ningún rol que no sea el Administrador nace manejando algo.
+            // Salvo los contactos y el seguimiento (decisiones del dueño, 015-R2 y 018-R2), ningún rol que no sea el
+            // Administrador nace manejando algo.
             let maneja = permisos_iniciales(rol).iter().any(|p| {
-                (p.codigo().ends_with(":manejar") && *p != Permiso::ContactosManejar)
+                (p.codigo().ends_with(":manejar")
+                    && !matches!(p, Permiso::ContactosManejar | Permiso::SeguimientoManejar))
                     || *p == Permiso::AuditoriaVer
             });
             assert!(!maneja, "{rol} no debería nacer manejando nada");

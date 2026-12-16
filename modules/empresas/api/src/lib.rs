@@ -27,6 +27,13 @@ pub trait ConsultaEmpresas: Send + Sync {
     ) -> impl Future<Output = Result<Vec<EmpresaId>, ErrorAlmacen>> + Send;
     /// El nombre de la empresa, o `None` si no existe. Lo usan los avisos por correo para nombrarla.
     fn nombre(&self, id: EmpresaId) -> impl Future<Output = Result<Option<String>, ErrorAlmacen>> + Send;
+    /// La zona horaria de la empresa (un nombre de la base de datos de zonas, como `America/Lima`), o `None` si la empresa no
+    /// existe. Una empresa siempre tiene una (por defecto `America/Lima`). La usa seguimiento para decir cuándo empieza y
+    /// termina «hoy».
+    fn zona_horaria(
+        &self,
+        id: EmpresaId,
+    ) -> impl Future<Output = Result<Option<String>, ErrorAlmacen>> + Send;
 }
 
 /// Estado de una marca tal como lo ven los otros módulos.
