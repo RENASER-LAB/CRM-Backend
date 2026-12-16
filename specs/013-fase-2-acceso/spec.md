@@ -59,12 +59,12 @@ Tabla `<esquema>.auditoria` en cada módulo, con esta forma exacta:
    cliente con `PUT …/roles/{r}/permisos` y control de versión; nunca los del rol Administrador (403 o 422).
 4. **[013-R4]** Toda regla de acceso pregunta por un permiso, no por el nombre del rol, y deja la negación en las trazas
    con `Acceso::registrar`; lo ajeno sigue siendo 404.
-5. **[013-R5]** El Administrador invita por correo con un rol; la persona recibe el correo (Mailpit en local) con un enlace
+5. *(pendiente: pieza B, sin implementar todavía)* 013-R5: El Administrador invita por correo con un rol; la persona recibe el correo (Mailpit en local) con un enlace
    de un solo uso que vence; el token se guarda como hash.
-6. **[013-R6]** Reenviar crea un token nuevo y anula el anterior; anular deja la invitación anulada sin borrarla.
-7. **[013-R7]** Aceptar con el token, ya con sesión de Keycloak y el MISMO correo verificado, crea la membresía activa con
+6. *(pendiente: pieza B, sin implementar todavía)* 013-R6: Reenviar crea un token nuevo y anula el anterior; anular deja la invitación anulada sin borrarla.
+7. *(pendiente: pieza B, sin implementar todavía)* 013-R7: Aceptar con el token, ya con sesión de Keycloak y el MISMO correo verificado, crea la membresía activa con
    el rol de la invitación; un token vencido, anulado, usado o de otro correo da error sin revelar por qué.
-8. **[013-R8]** Una cuenta con contraseña invitada se crea en Keycloak con una cuenta de servicio de permiso mínimo y queda
+8. *(pendiente: pieza B, sin implementar todavía)* 013-R8: Una cuenta con contraseña invitada se crea en Keycloak con una cuenta de servicio de permiso mínimo y queda
    obligada a poner contraseña y segundo factor; la cuenta de servicio no puede nada más que manejar usuarios del realm.
 9. **[013-R9]** Cada cambio de empresas y usuarios deja su fila de auditoría en la misma transacción; si el cambio falla,
    no queda fila, y si la fila falla, el cambio no se guarda.
@@ -72,7 +72,7 @@ Tabla `<esquema>.auditoria` en cada módulo, con esta forma exacta:
     admin-plataforma; para los demás, 403 (o 404 si es ajena).
 11. **[013-R11]** Lo que pide la IA queda con `actor_tipo = ia`, la herramienta, la persona en cuyo nombre se pidió y si se
     hizo o se negó.
-12. **[013-R12]** El Administrador asigna marcas a una persona; quien tiene marcas asignadas solo ve lo de esas marcas.
+12. *(pendiente: pieza D, spec 019)* 013-R12: El Administrador asigna marcas a una persona; quien tiene marcas asignadas solo ve lo de esas marcas.
 
 ## Terminado
 Por pieza: `scripts/verificar.sh` en 0 (aceptación con estos ids, pruebas de seguridad demostradas fallando, `cargo audit`

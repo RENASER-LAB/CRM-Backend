@@ -21,6 +21,12 @@
       "estado": "pasa"
     },
     {
+      "id": "F04",
+      "descripcion": "Cinco tipos de prueba exigidos: unitarias, integración, aceptación (cada escenario de las specs con id y una prueba que lo nombra), E2E y seguridad (pruebas marcadas y contadas, más cargo audit y cargo deny)",
+      "prueba": "scripts/verificar.sh en 0 (incluye scripts/aceptacion.sh y su modo --seguridad) y scripts/e2e.sh en 0",
+      "estado": "pendiente"
+    },
+    {
       "id": "F06",
       "descripcion": "Menos viajes a PostgreSQL por pedido: cada ruta de /v1 hace entre 3 y 9 (antes entre 3 y 19), con un tope por ruta que falla si alguien agrega una consulta",
       "prueba": "scripts/verificar.sh en 0 (apps/api/tests/sentencias.rs) y scripts/e2e.sh en 0",

@@ -4,6 +4,7 @@
 
 use kernel::{EmpresaId, ErrorAlmacen, UsuarioId};
 use std::future::Future;
+use time::OffsetDateTime;
 
 /// Un hecho del CRM del que hay que avisar por correo, con los datos que hacen falta para redactarlo.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,6 +18,28 @@ pub enum Aviso {
         nombre: String,
         rol: String,
     },
+    /// La IA de la empresa se detuvo: se acabó el cupo de su suscripción o venció su sesión (spec 014). Se le avisa a una
+    /// persona de Coordinación de marketing; quien orquesta encola uno por persona. `desde` identifica el corte: el mismo
+    /// corte no se avisa dos veces.
+    IaSinCupo {
+        empresa: EmpresaId,
+        empresa_nombre: String,
+        usuario: UsuarioId,
+        correo: String,
+        nombre: String,
+        motivo: MotivoIaSinCupo,
+        desde: OffsetDateTime,
+        vuelve_en: Option<OffsetDateTime>,
+    },
+}
+
+/// Por qué se detuvo la IA de una empresa. Lo usa [`Aviso::IaSinCupo`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MotivoIaSinCupo {
+    /// Se acabó el cupo de la suscripción; vuelve cuando se renueva.
+    SinCupo,
+    /// Venció la sesión de la cuenta: hay que volver a conectarla.
+    SesionVencida,
 }
 
 /// Si el aviso quedó en la cola o ya estaba de antes.

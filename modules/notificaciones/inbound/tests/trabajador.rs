@@ -124,6 +124,7 @@ async fn sin_trabajo_vuelve_a_mirar_cada_intervalo() {
         .unwrap();
 }
 
+// Aceptación: 010-R7
 #[tokio::test]
 async fn al_apagarse_mientras_descansa_sale_en_seguida() {
     let g = Guion::nuevo([]);
@@ -138,6 +139,7 @@ async fn al_apagarse_mientras_descansa_sale_en_seguida() {
     assert_eq!(g.vueltas(), 1);
 }
 
+// Aceptación: 010-R3, 010-R7
 #[tokio::test]
 async fn al_apagarse_en_pleno_lote_lo_termina_y_le_dice_que_no_siga() {
     let g = Guion::nuevo([Paso::Espera]);
@@ -173,6 +175,7 @@ async fn un_error_de_la_cola_no_lo_mata_y_reintenta() {
         .unwrap();
 }
 
+// Aceptación: 010-R3
 #[tokio::test]
 async fn un_panico_se_supervisa_y_el_trabajador_se_relanza() {
     let g = Guion::nuevo([Paso::Panico, Paso::Panico, con_mas()]);
@@ -187,6 +190,7 @@ async fn un_panico_se_supervisa_y_el_trabajador_se_relanza() {
         .unwrap();
 }
 
+// Aceptación: 010-R7
 #[tokio::test]
 async fn si_ya_se_estaba_apagando_no_hace_ninguna_vuelta() {
     let g = Guion::nuevo([con_mas()]);

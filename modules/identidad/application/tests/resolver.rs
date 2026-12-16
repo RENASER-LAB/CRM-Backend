@@ -105,6 +105,7 @@ fn servicio(tokens: &[(&str, DatosToken)]) -> ServicioIdentidad<Tokens, Enlaces,
     ServicioIdentidad::nuevo(t, Enlaces::default(), Personas)
 }
 
+// Aceptación: 003-H4-E1
 #[tokio::test]
 async fn la_primera_vez_se_enlaza_por_correo_verificado_y_trae_sus_membresias() {
     let s = servicio(&[("t1", datos("kc-rosa", "Rosa@Renaser.pe", true, &[]))]);
@@ -114,6 +115,7 @@ async fn la_primera_vez_se_enlaza_por_correo_verificado_y_trae_sus_membresias() 
     assert_eq!(actor.membresias.len(), 1);
 }
 
+// Aceptación: 003-H4-E1
 #[tokio::test]
 async fn despues_se_reconoce_por_la_cuenta_aunque_cambie_el_correo() {
     let s = servicio(&[
@@ -124,6 +126,8 @@ async fn despues_se_reconoce_por_la_cuenta_aunque_cambie_el_correo() {
     assert_eq!(s.resolver("t2").await.unwrap().usuario, Some(ROSA));
 }
 
+// Aceptación: 003-H4-E2
+// Seguridad: un correo sin verificar no se enlaza: nadie entra con el correo de otra persona.
 #[tokio::test]
 async fn con_correo_sin_verificar_no_se_enlaza_y_no_ve_ninguna_empresa() {
     let s = servicio(&[("t1", datos("kc-falso", "rosa@renaser.pe", false, &[]))]);
@@ -132,12 +136,14 @@ async fn con_correo_sin_verificar_no_se_enlaza_y_no_ve_ninguna_empresa() {
     assert!(actor.membresias.is_empty());
 }
 
+// Seguridad: un correo desconocido no crea personas ni da acceso.
 #[tokio::test]
 async fn un_correo_que_no_es_de_nadie_no_crea_personas() {
     let s = servicio(&[("t1", datos("kc-juan", "juan@renaser.pe", true, &[]))]);
     assert_eq!(s.resolver("t1").await.unwrap().usuario, None);
 }
 
+// Seguridad: el rol de plataforma solo sale del rol de Keycloak.
 #[tokio::test]
 async fn admin_plataforma_sale_del_rol_de_keycloak_aunque_no_sea_persona_del_crm() {
     let s = servicio(&[(
@@ -149,6 +155,8 @@ async fn admin_plataforma_sale_del_rol_de_keycloak_aunque_no_sea_persona_del_crm
     assert_eq!(actor.usuario, None);
 }
 
+// Aceptación: 003-H1-E2
+// Seguridad: un token desconocido o revocado no autentica.
 #[tokio::test]
 async fn un_token_desconocido_o_revocado_no_autentica() {
     let s = servicio(&[]);
@@ -158,6 +166,7 @@ async fn un_token_desconocido_o_revocado_no_autentica() {
     );
 }
 
+// Seguridad: si Keycloak no responde, nada pasa.
 #[tokio::test]
 async fn si_keycloak_no_responde_no_se_deja_pasar() {
     let t = Tokens {
@@ -171,6 +180,7 @@ async fn si_keycloak_no_responde_no_se_deja_pasar() {
     ));
 }
 
+// Seguridad: una persona tiene una sola cuenta de Keycloak; otra con su correo no entra.
 #[tokio::test]
 async fn una_persona_tiene_una_sola_cuenta_y_otra_cuenta_con_su_correo_no_entra() {
     let s = servicio(&[
@@ -184,6 +194,7 @@ async fn una_persona_tiene_una_sola_cuenta_y_otra_cuenta_con_su_correo_no_entra(
     );
 }
 
+// Seguridad: un token enorme se rechaza sin molestar a Keycloak.
 #[tokio::test]
 async fn un_token_enorme_se_rechaza_sin_preguntar_a_keycloak() {
     let t = Tokens {
