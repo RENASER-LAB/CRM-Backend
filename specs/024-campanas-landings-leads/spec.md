@@ -1,7 +1,7 @@
 # 024 · Campañas, landings y leads de anuncios: migración a Rust del CRM de campañas y del generador de landings
 
 **Pedido por:** el dueño (vía la sesión «crm backend», 2026-12-16) · **Estado:** aclarada y plan aprobado por el
-dueño el 2026-12-16 (sus 24 respuestas están en «Aclarado», al final); **la §4 del plan se rehízo por la regla de tablas del mismo día y el dueño ya contestó sus cinco excepciones (X1 a X5); queda abierta la pregunta 30 (el registro parcial)** · **Rama:** `feature/spec-024-campanas-leads` · El código
+dueño el 2026-12-16 (sus 24 respuestas están en «Aclarado», al final); **la §4 del plan se rehízo por la regla de tablas del mismo día y el dueño ya contestó sus cinco excepciones (X1 a X5); la pregunta 30 (el registro parcial) también quedó contestada: opción (b)** · **Rama:** `feature/spec-024-campanas-leads` · El código
 espera a que la fase 5 (`ventas` y `eventos`, spec 020) esté en `main`.
 
 ## Qué y por qué
@@ -37,7 +37,7 @@ borrador anterior, que solo recibía leads y no generaba ni revisaba la página.
   hace el contacto, el consentimiento, el lead, la oportunidad y la cadencia.
 - **Chats:** `conversaciones_api::EncolarPlantilla::encolar(empresa, marca, telefono, plantilla, variables)` para la confirmación
   por WhatsApp (queda en cola sin salir hasta que se conecte WhatsApp; la 024 no depende de `/v1/bot`, de `client_id`, del estado «bot» ni de las calificaciones). El origen `(c:código)` de `wa.me` es de chats.
-  **Los interesados son de seguimiento, sin tablas nuevas y sin API todavía:** la 024 no depende de ellos (R26 y pregunta 30).
+  **Los interesados son de seguimiento, sin tablas nuevas y sin API todavía:** la 024 no depende de ellos; quien deja sus datos y no termina es un lead con `completo = false` (R26).
 - **Fase 5 (agente principal, spec 020, módulos `ventas` y `eventos`):** inscripción, QR por día y `REGISTRO_CERRADO`. El
   receptor llama primero a `RegistrarDesdeLanding` y después a la inscripción de eventos. **Esta spec empieza cuando `ventas`
   y `eventos` estén en `main`.**
@@ -97,10 +97,11 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
 6. **[024-R6]** Una landing por campaña: titular, descripción, modo de registro (`formulario` corto o `cuestionario`), su plan de entrada (el producto de la campaña con su link de pago opcional; **una sola entrada por landing**: si un evento necesita VIP, es otro producto con su campaña), su Pixel (el de la cuenta que anuncia) y sus etapas del embudo (hasta 7), y su dirección (el link del CRM `/l/<código>/` o un dominio propio
    con una ruta; el par es único). **Sin variantes.**
 7. **[024-R7]** Cuestionario con las reglas de hoy (`contratos/src/cuestionario.ts`): pasos con preguntas de diez tipos (`nombre`, `email`, `whatsapp`, `texto_corto`, `texto_largo`,
-   `opcion_unica`, `opcion_multiple`, `sesion`, `consentimiento`, `palabra_clave`); el paso 1 pide nombre y WhatsApp; una opción puede **descalificar** y sumar **puntos**; hay un
-   **puntaje mínimo** y un interruptor de **filtro**. **No hay versiones del cuestionario ni cuestionario congelado, pero una pregunta con respuestas nunca cambia de sentido:** sin respuestas se edita en su sitio
-   (siempre en `borrador`); con respuestas **no se edita: se retira** (`retirada_en`) **y se crea otra fila**. La retirada deja de salir y de exigirse, y sus respuestas se siguen calificando con su definición.
-   Un envío que trae una pregunta retirada viene de la página anterior: se acepta y no se le exigen las preguntas nuevas. Cambiar las preguntas deja vieja la revisión y pide una página nueva.
+   `opcion_unica`, `opcion_multiple`, `sesion`, `consentimiento`, `palabra_clave`); el paso 1 pide nombre y WhatsApp (y la casilla de consentimiento, R38); una opción puede **descalificar** y sumar **puntos**; hay un
+   **puntaje mínimo** y un interruptor de **filtro**. **No hay versiones del cuestionario, y la edición de una pregunta depende del estado de la campaña, no de si tiene respuestas:** en `borrador` se edita
+   **en su sitio**; **desde que la campaña se publica por primera vez**, toda edición **retira** la pregunta (`retirada_en`) **y crea otra fila**, siempre. La retirada deja de salir y de exigirse, y sus respuestas
+   se siguen calificando con su definición. Publicar y editar toman el candado de la campaña, así que una pregunta nunca se edita en su sitio con una respuesta debajo. Un envío que trae una pregunta retirada viene de
+   la página anterior: se acepta y no se le exigen las preguntas nuevas. Cambiar las preguntas deja vieja la revisión y pide una página nueva.
 8. **[024-R8]** Los **seis pasos en orden**, como en `specs/Done/033`: 1 Página, 2 Revisión, 3 Medición, 4 Dirección o link,
    5 Aprobar, 6 Comprobar. Los pasos 1 a 3 se **calculan** (no se guardan) desde la versión vigente, su revisión y la medición;
    saltarse un paso es 409; si una condición anterior deja de cumplirse, los siguientes se vuelven a bloquear; el servidor decide
@@ -183,18 +184,22 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
     Un zip peligroso o un archivo fuera de lista no se sirve.
 
 **Registro único**
-24. **[024-R24]** **Un solo receptor** `POST /l/<código>/registro` con **un solo contrato**, que reemplaza `POST /api/intake` y el `EnvioRegistro` del generador: `registro_id` (UUID), `pagina`,
-    `paso`, `completo`, `respuestas` (por id de pregunta), `utm`, `fbclid`, `fbp`, `fbc`, `event_ids` (`lead` y `complete_registration`), `consentimiento_version`, `marca_prueba` y `enviado_en`.
-    Es idempotente por `registro_id`, que es el `id_externo` del lead en la landing (en un formulario de Meta lo es el `leadgen_id`); un reintento, un pendiente de `localStorage` o un `keepalive`
-    repetido no duplican. Responde siempre igual haya o no una persona ya registrada. El teléfono se normaliza como hoy (9 dígitos → `+51`; pregunta 12).
+24. **[024-R24]** **Un solo receptor** `POST /l/<código>/registro` con **un solo contrato**, que reemplaza `POST /api/intake` y el `EnvioRegistro` del generador: `registro_id` (UUID), `pagina`, `paso`,
+    `completo`, `respuestas` (por id de pregunta), `utm`, `fbclid`, `fbp`, `fbc`, `event_ids` (`lead` y `complete_registration`), `consentimiento_version`, `acepta_privacidad`, `marca_prueba` y `enviado_en`.
+    **El mismo `registro_id` llega primero con `completo = false` y después con `completo = true`, y completa el mismo lead.** Es el `id_externo` del lead en la landing (en un formulario de Meta lo es el `leadgen_id`);
+    un reintento, un pendiente de `localStorage` o un `keepalive` repetido no duplican, y un parcial repetido o tardío no cambia nada. Responde siempre igual haya o no una persona ya registrada (salvo el 409
+    `registro_nuevo` de R26). El teléfono se normaliza como hoy (9 dígitos → `+51`; pregunta 12).
 25. **[024-R25]** **El servidor recalcula** `calificado` y el puntaje con el cuestionario de la campaña y **no confía en el navegador**; si difieren, manda el servidor y se anota la diferencia en
-    las trazas. Valida cada respuesta (obligatorias, correo, WhatsApp, opciones que existen, palabra exacta sin tildes ni mayúsculas). **El consentimiento sale del servidor**: la versión que
-    manda la página debe ser la de la landing (si no, 422), y el texto y lo que cubre se leen de `landings.consentimiento`; la IP sale de la conexión, nunca del cuerpo. Quien se había dado de baja
-    y vuelve a marcar la casilla queda **aceptado otra vez** (lo registra seguimiento).
-26. **[024-R26]** Con un registro **completo** el receptor llama a `RegistrarDesdeLanding` (con `id_externo = registro_id`, la marca y el producto de la campaña y el origen con UTM, `fbclid`, `fbp`
-    y `fbc`) y, si la campaña tiene fecha de evento, después a la inscripción de eventos; mapea sus errores (`SinConsentimiento`, `Suprimido`, `DatoInvalido`, `EmpresaNoDisponible`) a respuestas sin
-    revelar datos; y, si el lead es nuevo y calificó, encola la confirmación por WhatsApp con `EncolarPlantilla` (pregunta 13). **La oportunidad nace sin asesor**. **Un registro parcial (`completo = false`) no se guarda:** responde 202 y no crea nada, porque los interesados de seguimiento no llevan tablas nuevas ni API todavía (ver pregunta 30). La firma final de `RegistrarDesdeLanding` **todavía no llega** (spec 027 de la otra sesión): se anota como pendiente y se usa un doble con la firma acordada. Un fallo
-    después de crear el lead no lo pierde: el reintento lo completa sin duplicar.
+    las trazas. Valida cada respuesta (obligatorias, correo, WhatsApp, opciones que existen, palabra exacta sin tildes ni mayúsculas; en un parcial, las del paso enviado). **El consentimiento sale del servidor**: la versión que
+    manda la página debe ser la de la landing (si no, 422), y el texto y lo que cubre se leen de `landings.consentimiento`; la IP sale de la conexión, nunca del cuerpo. **Sin la casilla marcada no se manda ni
+    se guarda nada** (R38). Quien se había dado de baja y vuelve a marcar la casilla queda **aceptado otra vez** (lo registra seguimiento).
+26. **[024-R26]** Con un registro, parcial o completo, el receptor llama a `RegistrarDesdeLanding` (con `completo`, `id_externo = registro_id`, la marca y el producto de la campaña y el origen con UTM, `fbclid`,
+    `fbp` y `fbc`) y mapea sus errores (`SinConsentimiento`, `Suprimido`, `DatoInvalido`, `EmpresaNoDisponible`) a respuestas sin revelar datos. **Quien deja sus datos y no termina se guarda ya como lead normal** (`completo =
+    false`). **La inscripción, la Conversions API y la confirmación por WhatsApp (`EncolarPlantilla`, pregunta 13) salen solo al completarse y una sola vez**, si el registro calificó y no es de prueba; **con un envío completo el
+    receptor los intenta siempre** (también con `SinCambios`) y cada uno es idempotente por el lead (inscripción por lead y fecha; `eventos_salida` por su único; `EncolarPlantilla` con la clave `confirmacion:{lead_id}`).
+    Si el **teléfono se corrige entre el primer y el último paso**, seguimiento responde `IdExternoDeOtroRegistro` sin guardar: el JS genera un `registro_id` nuevo cuando cambia el teléfono y, de respaldo, el receptor
+    responde 409 `registro_nuevo` para que la página genere otro y reenvíe **una sola vez**; el lead incompleto del teléfono viejo se queda. **La oportunidad nace sin asesor.** El contrato con seguimiento (acordado
+    el 2026-12-16): `RegistroLanding.completo` y `LeadRegistrado.resultado: ResultadoRegistro { Creado { completo }, Completado, SinCambios }` en lugar de `nuevo`; la **firma final todavía no llega** y se usa un doble.
 27. **[024-R27]** Tope de pedidos en lo público (pregunta 11): tamaño máximo del cuerpo, pedidos a la vez, campo trampa
     (`sitio_web`) y registros por campaña y por minuto; nada de esto bloquea a una persona real que se registra una vez.
 
@@ -216,9 +221,9 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
 32. **[024-R32]** Lead Ads: con el `leadgen_id` el procesador pide los datos de la persona a la Graph API (simulada en local con
     el token de la integración), los entrega a seguimiento con origen `formulario_meta` y la campaña que corresponda al formulario;
     sin campaña, el lead entra **sin atribuir** y queda anotado.
-33. **[024-R33]** Conversions API (simulada): al calificar un registro completo (y no ser de prueba), el receptor escribe en `eventos_salida` `Lead` y `CompleteRegistration` con **los mismos `event_ids`
-    que usó el Pixel del navegador**, con los datos de contacto en hash SHA-256; un trabajador los envía con reintentos y tope, sin duplicar, y no envía si no hay consentimiento (pregunta 10).
-    El contenido personal se quita cuando se envía.
+33. **[024-R33]** Conversions API (simulada): al **completarse** un registro calificado (y no ser de prueba), el receptor escribe en `eventos_salida` `Lead` y `CompleteRegistration` con **los mismos `event_ids` que usó el
+    Pixel del navegador**, con los datos de contacto en hash SHA-256; un trabajador los envía con reintentos y tope, sin duplicar. Un parcial no escribe nada. El consentimiento ya está garantizado: sin casilla no hay registro. El
+    contenido personal se quita cuando se envía.
 34. **[024-R34]** Todo se prueba en local con **Meta simulado** (Graph API, Lead Ads y Conversions API falsas, avisos firmados
     con un App Secret de prueba) y **un modelo falso** (sin gastar cupo): ninguna prueba toca cuentas, tokens, números ni la
     suscripción real de ChatGPT.
@@ -234,6 +239,13 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
     fase. La 024 crea **13 tablas: 9 del diseño** (`integraciones`, `cuentas_anuncios`, `campanas`, `landings`, `landing_pasos`, `formulario_preguntas`, `webhooks_recibidos`, `eventos_salida`, `recursos`),
     **1 fuera del diseño aprobada por el dueño** (`landing_hallazgos`) y **3 de auditoría**. Cada columna nueva en una tabla del diseño tiene su porqué (`plan.md` §4.3), cada relación con otra tabla es una
     clave foránea real y quien actúa apunta a `usuarios.usuarios (id)`. Una prueba compara las migraciones con esa lista.
+38. **[024-R38]** **La casilla de consentimiento va en el primer paso** (cambio en el kit y su JS, pregunta 30): con los datos de contacto, desmarcada por defecto, con el texto y la versión de la landing; sin ella el
+    motor no deja avanzar y **no manda ni guarda nada**. Al terminar el paso 1 manda `completo = false` y al terminar todo `completo = true` con el **mismo `registro_id`**; si cambia el teléfono genera uno nuevo; ante el 409
+    `registro_nuevo` genera otro y reenvía una sola vez. El Pixel manda `Lead` y `CompleteRegistration` solo al completar. En el formulario corto (un paso) la casilla va en ese paso. La revisión suma el control que bloquea
+    `casilla_paso_1`.
+39. **[024-R39]** **Recuperación sin reintento:** un envío completo deja una fila `registro_completo` en `eventos_salida` (`entidad_id = registro_id`, con lo necesario para repetir los pasos) antes de llamar a seguimiento;
+    si el pedido se cae a medias y la persona no vuelve, un trabajador supervisado repite los pasos (idempotentes) con espera creciente y tope; al terminar se borran los datos personales de la fila. Sin tabla nueva.
+
 ## Escenarios de aceptación (cada uno lleva `// Aceptación: 024-A#` en su prueba)
 **Campañas y pasos**
 - **A1** Con `campanas:manejar`, crear una campaña con producto, cuenta y frase: queda en `borrador` con un `codigo` único de 8 caracteres; con `version` vieja, editar da 409.
@@ -268,7 +280,7 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
 **Registro único**
 - **A23** Un envío completo califica en el servidor aunque el navegador diga lo contrario (y al revés); queda anotada la diferencia.
 - **A24** Un envío completo llama a seguimiento una vez; el mismo `registro_id` repetido a la vez no duplica lead ni oportunidad.
-- **A25** Un envío **parcial** (`completo = false`) responde 202 y no crea lead, oportunidad ni nada; el envío completo del mismo `registro_id` crea el lead una sola vez.
+- **A25** Un **parcial solo** (`completo = false`, con la casilla marcada) crea un lead incompleto: no hay inscripción, ni filas de la Conversions API, ni confirmación por WhatsApp.
 - **A26** El consentimiento viene del servidor: una versión que no es la de la landing da 422; el texto y lo que cubre salen de `landings.consentimiento`; quien se había dado de baja y vuelve a marcar queda aceptado otra vez.
 - **A27** `Suprimido` y `SinConsentimiento` de seguimiento se traducen sin revelar si la persona existe: la respuesta es la misma.
 - **A28** Un campo trampa lleno responde 202 sin crear nada; un cuerpo de más de 16 KB da 413; pasado el tope por minuto, 429 con `Retry-After`.
@@ -296,13 +308,24 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
 - **A44** Publicar una campaña cuya casilla de consentimiento no cubre ninguna finalidad y canal da 409 `falta_para_publicar`; con `promociones` por `whatsapp`, se publica.
 - **A45** Las migraciones de la 024 crean exactamente las 13 tablas de R37 (9 del diseño, `landing_hallazgos` y 3 de auditoría; una prueba las compara); ninguna otra, y cada relación con otra tabla tiene su clave foránea.
 - **A46** Una campaña con landing publicada tiene la vigente y la aprobada: regenerar no cambia lo que sirve `/l/<código>/` hasta aprobar; con la misma huella no hay cambio.
-- **A47** Una pregunta **sin respuestas** se edita en su sitio; una **con respuestas** no: al editarla se retira (`retirada_en`) y se crea otra fila, y las respuestas guardadas conservan su pregunta y su sentido.
+- **A47** En `borrador`, editar una pregunta la cambia en su sitio; desde que la campaña se publicó por primera vez, editarla la **retira** (`retirada_en`) y crea otra fila, **siempre**, aunque no tenga respuestas; las respuestas guardadas conservan su pregunta y su sentido.
 - **A48** Una pregunta retirada no sale en la página nueva ni se exige; su `orden` queda libre para la fila nueva.
 - **A49** Un envío que trae una pregunta retirada (página anterior) se acepta, se valida y se califica con la definición de esa pregunta, y no se le exigen las preguntas nuevas; un envío sin ninguna retirada se valida contra las activas.
 - **A50** Cambiar las preguntas deja vieja la revisión (`revision_huella`) y bloquea los pasos siguientes hasta tener una página nueva aprobada; mientras tanto se sigue sirviendo la aprobada.
 - **A51** Descartar un hallazgo sin motivo, o sin quién y cuándo, lo rechaza la base (`CHECK`); el hallazgo del formulario no se descarta; el descarte lo hace una persona con `campanas:manejar` y queda en la auditoría.
-- **A52** La política de lectura pública: sin código fijado no se ve nada; con el código de otra campaña no se ve esta; una campaña no publicada no se ve; nunca se listan varias (cuatro pruebas, demostradas fallando).
+- **A52** La política de lectura pública por código en `campanas`: sin código fijado no se ve nada; con el código de otra campaña no se ve esta; una campaña no publicada no se ve; nunca se listan varias (cuatro pruebas, demostradas fallando). El puerto devuelve solo ids.
 - **A53** Con WhatsApp sin conectar, la confirmación queda **en cola** (`EncolarPlantilla`) una sola vez y no sale; la 024 no usa `/v1/bot`, `client_id`, el estado «bot» ni calificaciones.
+- **A54** **Parcial y luego completo:** el mismo `registro_id` completa el mismo lead (resultado `Completado`); salen una sola inscripción, una sola pareja de filas de la Conversions API y una sola confirmación.
+- **A55** **Completo directo** (sin parcial): crea el lead completo y salen los tres efectos una sola vez.
+- **A56** **Completo dos veces** (reintento): el segundo da `SinCambios` y no duplica el lead, la inscripción, las filas de `eventos_salida` ni la confirmación (clave `confirmacion:{lead_id}`).
+- **A57** **Parcial tardío o repetido** (después del completo, o dos veces): da `SinCambios` y no cambia nada; no dispara ningún efecto.
+- **A58** **Sin casilla:** la página no manda nada; si un envío llegara sin `acepta_privacidad`, el receptor responde 422 y no guarda nada (ni lead ni fila de recuperación).
+- **A59** **Teléfono corregido** entre el primer y el último paso: el JS usa un `registro_id` nuevo; si llegara el viejo, seguimiento responde `IdExternoDeOtroRegistro`, el receptor 409 `registro_nuevo` sin guardar, y la página reenvía una sola vez; el lead incompleto del teléfono viejo se queda.
+- **A60** **Caída entre `Completado` y la inscripción, con reintento:** el reintento recibe `SinCambios`, pero el receptor intenta de todos modos los tres efectos y quedan una inscripción, una pareja de filas y una confirmación.
+- **A61** **Caída sin reintento:** la fila `registro_completo` de `eventos_salida` queda sin `enviado_en`; el trabajador repite los pasos y completa lo que falta, una sola vez; terminado, el `contenido` ya no trae datos personales.
+- **A62** **Carrera entre publicar y editar:** con dos pedidos a la vez, o la edición ocurre en `borrador` (en su sitio) antes de publicar, o ocurre ya publicada (retira y crea); nunca queda una pregunta editada en su sitio con una respuesta debajo.
+- **A63** Un aviso de Meta con firma ausente o mala no llama a `empresa_del_canal`; con firma válida, el puerto devuelve solo `(EmpresaId, CanalId)`.
+- **A64** El control `casilla_paso_1` de la revisión bloquea una página cuya casilla no esté en el primer paso, junto al contacto, o que envíe sin ella.
 
 ## Criterios de éxito («terminado» se acuerda aquí, antes del código)
 1. `scripts/verificar.sh` en 0 (dominio, casos de uso con dobles, integración con PostgreSQL 18 con RLS rota a propósito,
@@ -453,8 +476,7 @@ bueno.** Ninguno de los crates de abajo está hoy en `Cargo.lock`.
 
 **Dependencias que NO son preguntas para ti (se acuerdan entre sesiones; se anotan para que no se olviden):** que
 `RegistroLanding` lleve la vía del lead (`landing` o `formulario_meta`) o que exista una operación hermana para Lead Ads; el tipo de
-`respuestas` y cómo se guarda una opción múltiple en `lead_respuestas`; `PreguntaId` en `kernel`; una consulta de lectura de seguimiento para saber si una pregunta tiene respuestas; la API de inscripción de eventos que llama el receptor; una consulta de eventos para el embudo; y la ampliación de
-`archivos` (tipos `application/zip` y `text/html`, y su tope de tamaño). Detalle en `plan.md` §11 y §13.
+`respuestas` y cómo se guarda una opción múltiple en `lead_respuestas`; `PreguntaId` en `kernel`; la API de inscripción de eventos que llama el receptor; una consulta de eventos para el embudo; y, de chats, `empresa_del_canal`. La ampliación de `archivos` (tipos `application/zip` y `text/html` y su tope) la hace la T0, porque ese módulo es nuestro. Detalle en `plan.md` §11 y §13.
 
 ## Aclarado (respuestas del dueño, 2026-12-16)
 El dueño aprobó el plan completo en el chat y eligió **la opción recomendada de cada pregunta**, tal como está escrita arriba. Las
@@ -502,20 +524,21 @@ tablas nuevas y sin API todavía**; y la firma final de `RegistrarDesdeLanding` 
 27. **X3 · Varios planes de entrada:** **sin tabla.** Una sola entrada por landing; si un evento necesita VIP, es otro producto con su campaña.
 28. **X4 · Recorrido propio de la landing:** **sin tabla.** Basta el Pixel de Meta; se quita `POST /l/<código>/etapas`.
 29. **X5 · Ubicar la empresa de un código público o un `page_id` sin sesión:** **política de lectura** (decisión técnica del coordinador, con el precedente de `conversaciones.linea_del_cliente`): solo deja ver la fila
-    cuyo código o `page_id` se fijó en la transacción. Sus cuatro pruebas de seguridad están en `plan.md` §4.8 (A52).
+    cuyo código se fijó en la transacción, y solo en `campanas`; el `page_id` lo resuelve chats con `empresa_del_canal` (ver ajustes de abajo). Sus pruebas de seguridad están en `plan.md` §4.8 (A52 y A63).
 
 ## Tres ajustes del dueño (2026-12-16)
 - **`ia` es del dueño:** `ia_trabajos.campana_id` (con su clave foránea), `publicacion_id` nulo y el `CHECK` de que un trabajo tiene **exactamente uno** de los dos entran en la **T0 de la 024**, encima de la rama
   `fix/claves-foraneas-46`, que hoy pone las claves foráneas de `ia`.
-- **Preguntas con respuestas** (R7, A47 a A50): una pregunta con respuestas no se edita en su sitio; se retira y se crea otra fila, sin tabla nueva (columna `retirada_en`).
+- **Editar preguntas** (R7, A47 a A50 y A62): en `borrador` se editan en su sitio; desde que se publica por primera vez, toda edición retira la pregunta y crea otra (columna `retirada_en`, sin tabla); se **descartó** consultar si tiene respuestas, porque entre la consulta y la edición puede entrar una.
 - **Sin chatbot:** la 024 no depende de `/v1/bot`, `client_id`, el estado «bot» ni las calificaciones; los envíos quedan en cola sin salir hasta que se conecte WhatsApp (R26, A53).
 
-## Pregunta abierta para el dueño
-30. **Registro parcial** (quien deja nombre y WhatsApp en el paso 1 y no termina el cuestionario). Los interesados de seguimiento no llevan tablas nuevas ni API todavía, así que la 024 no puede entregárselos. Hoy el
-    envío parcial tampoco llegaba a ningún lado (`CONTRATO-REGISTRO.md`: «falta el receptor»), y R26 decía que iría a los interesados.
-    - **(a) Recomendada:** **no guardarlo por ahora.** El servidor responde 202 y lo ignora; cuando seguimiento tenga sus interesados, se pide en otra spec, con la casilla de consentimiento en el paso 1 (hoy se pide solo
-      al final, así que no se podría escribir a esa persona).
-    - (b) Guardarlo ya como un lead normal por `RegistrarDesdeLanding`, con la casilla de consentimiento movida al paso 1 y sin inscripción: cambia el kit y depende de cómo seguimiento complete un lead con el mismo
-      `registro_id`.
-    - (c) Una tabla propia: descartada por la regla de tablas.
-    Mientras no contestes, el plan usa (a).
+## Pregunta 30 contestada: registro parcial (dueño, 2026-12-16): opción (b)
+Quien deja sus datos y no termina **se guarda ya como lead normal**. La casilla de consentimiento pasa al **primer paso**, con los datos de contacto; sin casilla marcada no se manda ni se guarda nada. El mismo `registro_id` llega
+primero con `completo = false` y después con `completo = true`, y completa el mismo lead. La inscripción, la Conversions API y la confirmación por WhatsApp salen solo al completarse, una sola vez. Un parcial repetido o tardío
+no cambia nada. Escenarios A25 y A54 a A61; cambio en el kit y su JS en R38 y `plan.md` §7. Contrato con seguimiento acordado y firma final pendiente (R26).
+
+## Ajustes de la sesión «crm backend» (2026-12-16)
+- **Editar preguntas:** se descartó `pregunta_tiene_respuestas`; manda el estado de la campaña (R7).
+- **`page_id`:** chats da `conversaciones_api::empresa_del_canal(plataforma, id_externo)`, que se llama solo después de comprobar la firma; no hay política sobre `canales`. La política por código queda solo en `campanas`
+  y su puerto devuelve solo ids (X5, A52 y A63).
+- **`archivos` es nuestro (del dueño):** sus tipos nuevos (`application/zip`, `text/html`) y su tope entran en la T0, como `ia`.

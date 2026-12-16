@@ -1,7 +1,7 @@
 # 024 · Plan técnico: migración a Rust de campañas, landings y generador
 
 **Estado:** aprobado por el dueño el 2026-12-16, **incluida la §4 rehecha por la regla de tablas** (ya no se crean más tablas que las del diseño) y sus cinco excepciones, que el dueño ya contestó
-(X1, X3 y X4 sin tabla; X2 con **una** tabla, `landing_hallazgos`; X5 con política de lectura). Queda abierta la pregunta 30 de `spec.md` (el registro parcial). El código espera a la fase 5 en `main`. Mandan
+(X1, X3 y X4 sin tabla; X2 con **una** tabla, `landing_hallazgos`; X5 con política de lectura solo sobre `campanas`; el `page_id` lo resuelve chats). La pregunta 30 (registro parcial) también quedó contestada: **(b)**, se guarda ya como lead (sección 9). El código espera a la fase 5 en `main`. Mandan
 `arquitectura.md` (hexagonal, ARCH-01 a ARCH-08, §7 SOLID, §8 CQRS ligero), `no-inventar.md` y `stack-tecnologico.md`.
 **Crates nuevos: los aprobados el 2026-12-16** (sección 17); los únicos ya aprobados que se pasan a dependencia directa son `hmac` 0.13.0,
 `sha2` 0.11.3 y `hex` 0.4.3. Sin crates nuevos se usan `axum`, `tower-http`, `sqlx`, `serde`, `serde_json`, `time`, `uuid`,
@@ -148,7 +148,7 @@ o se actualiza por partes. Las definiciones exactas se leyeron en `bd.sql` (lín
 | `formulario_preguntas` | `ayuda text`, `palabra text` | ayuda de la pregunta y palabra exacta de `palabra_clave` (`CHECK`: solo ese tipo la lleva) |
 | `formulario_preguntas` | `opciones jsonb` | las opciones con `texto`, `descalifica` y `puntos`: se escriben junto con la pregunta y no se consultan por separado (`CHECK`: solo `opcion_unica` y `opcion_multiple`, con 2 o más) |
 | `formulario_preguntas` | `tipo` (valores) | **[CAMBIO]** el `CHECK` pasa de `texto, opcion, numero` a los diez tipos del cuestionario de hoy; nadie usa aún los tres anteriores |
-| `formulario_preguntas` | `retirada_en timestamptz` y el `UNIQUE (empresa_id, campana_id, orden)` del diseño pasa a **índice único parcial** (`WHERE retirada_en IS NULL`) | una pregunta que ya tiene respuestas no se edita en su sitio: se **retira** y se crea otra fila (4.8); la retirada deja libre su `orden` **[CAMBIO]** |
+| `formulario_preguntas` | `retirada_en timestamptz` y el `UNIQUE (empresa_id, campana_id, orden)` del diseño pasa a **índice único parcial** (`WHERE retirada_en IS NULL`) | desde que la campaña se publica por primera vez, toda edición de una pregunta la **retira** y crea otra fila (4.8); la retirada deja libre su `orden` **[CAMBIO]** |
 | `recursos` | `tipo` (valores) | **[CAMBIO]** el `CHECK` suma `ponente`, `testimonio`, `cifra`, `video` y `referencia` a `foto`, `logo` y `texto` |
 | `recursos` | `padre_id uuid` (FK a `recursos`) | la foto de un ponente apunta a su ponente |
 | `recursos` | `detalle text` | cargo del ponente o rol de quien da el testimonio |
@@ -178,7 +178,7 @@ Los problemas que encuentra la revisión de una página: una lista que cambia de
 | 2 | `pixel_conteos` | se piden a la Graph API simulada al comprobar el paso 6, sin guardarlos | se calcula |
 | 3 | `pixel_lecturas` | el «un solo lector por Pixel» pasa a un semáforo en memoria | se calcula |
 | 4 | `conversiones_meta` | `eventos_salida` (`tipo` `meta_lead` o `meta_registro_completo`, `entidad_id` = el lead, `contenido` = el cuerpo, `enviado_en`) | tabla del diseño |
-| 5 | `cuentas_externas` | ubicar la empresa de un `page_id`: política de lectura sobre `canales` (4.8) | **X5 resuelta: política** |
+| 5 | `cuentas_externas` | `conversaciones_api::empresa_del_canal(plataforma, id_externo)` de chats, que devuelve solo `(EmpresaId, CanalId)` y se llama **después** de comprobar la firma | **X5: lo da chats** |
 | 6 | `landing_comprobaciones` | `landings.abrio_en`, `meta_visto_en`, `meta_visto_por` y `prueba_en` | columna del diseño |
 | 7 | `landing_versiones` | `landings.archivo_id` y `archivo_aprobado_id` (la historia queda en `archivos`, sin numerar) | **X1 resuelta: sin tabla** |
 | 8 | `landing_revisiones` | `landings.revision_estado`, `revision_huella` y `revisada_en` (un solo dato vigente por landing) | columna del diseño |
@@ -193,7 +193,7 @@ Los problemas que encuentra la revisión de una página: una lista que cambia de
 | 17 | `atribuciones` | `leads.campana_id`, `leads.origen`, `leads.datos_originales` (UTM, `fbclid`, `fbp`, `fbc`); «una vez por contacto» = `DISTINCT contacto_id` | sale de seguimiento; se calcula |
 | 18 | `textos_consentimiento` | `landings.consentimiento jsonb` | columna del diseño |
 | 19 | `campana_formularios_meta` | `campanas.id_externo` (la campaña de Meta que trae el lead al leerlo; **se confirma en la referencia oficial de Lead Ads antes de la tarea**) | columna del diseño |
-| 20 | `landings_publicas` | ubicar la empresa de un `codigo` público: política de lectura sobre `campanas` (4.8) | **X5 resuelta: política** |
+| 20 | `landings_publicas` | ubicar la empresa de un `codigo` público: política de lectura sobre `campanas` (4.8), con un puerto que devuelve solo los ids | **X5 resuelta: política** |
 | 21 | `registros_recibidos` | `leads (empresa_id, origen, id_externo)` ya es único y `id_externo` = `registro_id`; las diferencias de calificación van a las trazas | sale de seguimiento |
 | 22 | `topes_de_registro` | contador en memoria por campaña y minuto (se reinicia al reiniciar y no se comparte entre instancias) | se calcula |
 | 23 | `marcas_kit` | `recursos` tipo `texto` con nombre fijo, y `url` | tabla del diseño |
@@ -233,29 +233,30 @@ Todas las tablas nuevas con `ENABLE` y `FORCE ROW LEVEL SECURITY` y la política
 `leads` (`origen`, `id_externo` único por `(empresa_id, origen, id_externo)`, `datos_originales`), `lead_respuestas`, `consentimientos` (quien se dio de baja y vuelve a marcar
 queda **aceptado otra vez**: lo hace seguimiento), `oportunidades` (**nacen sin asesor**), `archivos`, `ia_*`, `productos`, `eventos`, `fechas_evento` e `inscripciones`. **Interesados no tiene tablas
 nuevas** (seguimiento los resuelve con contactos, consentimientos, leads, oportunidades y mensajes; el evento sale de `leads.campana_id` y `campanas.producto_id`) y lo hará cuando campañas y eventos estén
-en `main`: **la 024 no depende de una API de interesados** (sección 9, «Registro parcial»).
+en `main`: **la 024 no depende de una API de interesados**: quien deja sus datos y no termina es un lead normal (sección 9).
 
 ### 4.8 Las dos reglas que sostienen la base sin tablas
-**Preguntas con respuestas (sin cuestionario congelado y sin tabla de versiones).** Una pregunta de `formulario_preguntas` es inmutable apenas tiene una respuesta en `lead_respuestas`: no cambian su
-`tipo`, su texto, sus `opciones` (con `puntos` y `descalifica`) ni su `paso`.
-- **Sin respuestas** (siempre así en `borrador`): se edita en su sitio.
-- **Con respuestas:** se **retira** (`retirada_en = now()`, no se borra) y se **crea otra fila** con la definición nueva. La pregunta retirada deja de salir en la página y de exigirse; sus respuestas
-  conservan el sentido que tenían porque su fila no cambia, y se siguen calificando con **su** definición. El índice único parcial deja libre su `orden`.
-- **Cómo se sabe si tiene respuestas:** por una consulta de lectura de seguimiento, `seguimiento_api::…pregunta_tiene_respuestas(empresa, PreguntaId)` (**por pedir**, sección 11): `campanas` no lee
-  `lead_respuestas`. Si la consulta no está, se asume que **sí** tiene (se retira en vez de editar: lo seguro).
+**Editar preguntas (sin cuestionario congelado, sin tabla de versiones y sin consultar respuestas).** La regla no mira si hay respuestas (entre la consulta y la edición puede entrar una): mira el **estado de la campaña**.
+- **Mientras la campaña está en `borrador`:** la pregunta se edita **en su sitio**. No puede haber respuestas reales (solo se registra en una campaña publicada; una inscripción de prueba no guarda respuestas).
+- **Desde que se publica por primera vez** (`publicada` o `terminada`): **toda edición retira la pregunta** (`retirada_en = now()`, no se borra) **y crea otra fila** con la definición nueva, **siempre**, aunque no tenga
+  respuestas. La retirada deja de salir en la página y de exigirse; sus respuestas conservan su sentido porque su fila no cambia, y se siguen calificando con **su** definición. El índice único parcial deja libre su `orden`.
+- **Carrera entre publicar y editar:** las dos órdenes toman el candado de la fila de la campaña (`SELECT … FOR UPDATE`) y la edición decide **bajo ese candado**: si ya está publicada, retira y crea; si sigue en
+  borrador, edita en su sitio, y el publicar que esperaba ve después la pregunta ya editada. No puede quedar una pregunta editada en su sitio con una respuesta debajo. Una prueba lo ejerce con dos pedidos a la vez.
 - **Efecto en la página:** cambiar las preguntas deja vieja la revisión (la huella incluye el cuestionario) y pide regenerar o subir otra página; mientras no se apruebe la nueva se sigue sirviendo la
   aprobada, que todavía manda las preguntas anteriores.
 - **Un envío con una pregunta retirada** viene de la página anterior: se acepta, se valida y se califica con la definición de esas preguntas, y **no se le exigen las preguntas nuevas**. Un envío sin ninguna
   pregunta retirada se valida contra las activas.
 
-**Política de lectura pública (X5).** Mismo patrón que `conversaciones.linea_del_cliente` (`0001_conversaciones.sql:291`): una política `FOR SELECT` adicional, en `campanas.campanas` y en
-`conversaciones.canales` (esta última la escribe chats: se pide), que deja ver solo la fila cuyo identificador público coincide con lo que fijó la transacción (`app.codigo_publico` o `app.page_id_publico`), más
-una función `SECURITY INVOKER` que fija y lee en una sola sentencia, con `EXECUTE` solo para `crm_app`. En `campanas` exige además `estado = 'publicada'`. **Pruebas de seguridad (las cuatro, demostradas fallando):**
+**Política de lectura pública por código (X5), solo en `campanas`.** Mismo patrón que `conversaciones.linea_del_cliente` (`0001_conversaciones.sql:291`): una política `FOR SELECT` adicional en `campanas.campanas`
+que deja ver solo la fila cuyo `codigo` coincide con lo que fijó la transacción (`app.codigo_publico`) y que está `publicada`, más una función `SECURITY INVOKER` que fija y lee en una sola sentencia, con `EXECUTE`
+solo para `crm_app`. El puerto que la usa (`campanas-api::ubicar_publica(codigo) -> Option<(EmpresaId, CampanaId)>`) **devuelve solo los ids**. El `page_id` de un aviso de Meta **no** usa una política: chats da
+`conversaciones_api::empresa_del_canal(plataforma, id_externo) -> Result<Option<(EmpresaId, CanalId)>, ErrorAlmacen>`, que se llama **solo después de comprobar la firma** del aviso. **Pruebas de seguridad (demostradas fallando):**
 1. **Sin código fijado no se ve nada:** la misma consulta sin `app.codigo_publico` devuelve 0 filas.
 2. **Con el código de otra campaña no se ve esta:** fijar el código de la campaña B no deja leer la A.
 3. **Una campaña no publicada no se ve:** `borrador` y `terminada` devuelven 0 filas aunque el código sea el suyo.
 4. **Nunca se listan varias:** sin `WHERE codigo`, con el código fijado se ve **una** fila como máximo, y `SELECT *` de toda la tabla devuelve 0 o 1; un código con comodines (`%`, `_`) no coincide con otros.
-Además, la política es de **solo lectura** (no hay `INSERT`, `UPDATE` ni `DELETE` por ese camino) y la función no devuelve datos personales (solo `empresa_id` y `campana_id`).
+5. **`empresa_del_canal` solo después de la firma:** un aviso con firma ausente o mala no llama al puerto (se comprueba con un doble que falla si lo llaman).
+Además, la política es de **solo lectura** y el puerto no devuelve datos personales.
 
 ## 5. El agente de diseño (arnés por rondas)
 **Principio** (spec 012 §7): «la IA no hace, el sistema ejecuta». El modelo solo devuelve texto; el arnés valida y guarda.
@@ -314,9 +315,14 @@ misma `calificar` de dominio que usa el receptor (una sola implementación).
   archivos, rutas `[A-Za-z0-9._@-]` separadas por `/`, sin `..`). Lo que se sirve se cachea en memoria con tope.
 - **Archivos (decisión 4):** la landing se guarda con `archivos-api::GuardarArchivo`. Hoy `archivos` solo acepta `image/png`, `image/jpeg`, `image/webp` y
   `video/mp4`: **hace falta sumar `application/zip` y `text/html` y subir el tope de bytes** (una migración nueva de `archivos` y su lista `TipoMime`;
-  una migración fusionada no se edita). Es un cambio en un módulo compartido: se avisa (sección 13). S3 o R2 después: lo decide el adaptador de
+  una migración fusionada no se edita). **`archivos` es del dueño, como `ia`: lo hace la T0 de esta spec** (se avisa a las otras sesiones por ser un módulo compartido). S3 o R2 después: lo decide el adaptador de
   `archivos`, no esta spec.
-- **JS del kit (pregunta 6):** archivos planos en `generador-outbound/kit/js/`, con el mismo contrato de `CONTRATO-REGISTRO.md` ya unificado (sección 9).
+- **JS del kit (pregunta 6):** archivos planos en `generador-outbound/kit/js/`, con el mismo contrato de `CONTRATO-REGISTRO.md` ya unificado (sección 9). **Cambios por la pregunta 30 (b):**
+  1) el motor **pone la casilla de consentimiento en el primer paso**, con nombre y WhatsApp, desmarcada por defecto, con el texto y la versión que trae la landing; no deja avanzar ni manda nada sin ella (hoy la añadía al
+  final del último paso: `consentimiento_datos` desaparece); 2) al terminar el paso 1 manda `completo = false` (con la casilla) y al terminar todo `completo = true`, con **el mismo `registro_id`**; 3) si la persona cambia el teléfono
+  después del primer envío, **genera un `registro_id` nuevo**; si el receptor responde 409 `registro_nuevo`, genera otro y reenvía **una sola vez**; 4) el Pixel manda `Lead` y `CompleteRegistration` solo al completar (no en el
+  parcial); 5) el formulario corto (un solo paso) pone la casilla en ese paso y manda solo el completo. La revisión suma un control que **bloquea**: `casilla_paso_1` (casilla en el primer paso junto al contacto, desmarcada, y sin envío
+  sin ella), y `cuestionario_*` y `crm` comprueban parcial y luego completo con el mismo `registro_id`.
 
 ## 8. Rutas
 **Con sesión** (`/v1/empresas/{e}/…`, `exigir_sesion`, `Actor` y 404 para lo ajeno; los `GET` son consultas y el resto comandos). Errores: 422
@@ -362,25 +368,35 @@ Las públicas no devuelven ids internos, nombres de empresa ni mensajes de la ba
 ## 9. Receptor único de registro (`captacion`) y landing pública
 **Contrato** (reemplaza `IntakeRequest` y `EnvioRegistro`; se parte del segundo, que ya lleva `registro_id`, parcial y final, idempotencia y
 `event_ids`): `registro_id`, `pagina`, `paso`, `completo`, `respuestas` (`{id de pregunta: texto | lista | booleano}`), `utm`,
-`fbclid`, `fbp`, `fbc`, `event_ids`, `consentimiento_version` (debe ser la de la landing, si no 422), `marca_prueba?`, `enviado_en`. **Los dos guiones** (el motor del kit y el de una
+`fbclid`, `fbp`, `fbc`, `event_ids`, `consentimiento_version` (debe ser la de la landing, si no 422) y `acepta_privacidad` (la casilla, **marcada en los dos envíos**), `marca_prueba?`, `enviado_en`. **Los dos guiones** (el motor del kit y el de una
 página subida) mandan este mismo cuerpo; el guion de Systeme.io detecta nombre, teléfono, correo y sesión como hoy y arma las `respuestas`.
 - **Orden fijo, lo barato primero:** tope de cuerpo (capa de `plataforma`) → semáforo de pedidos a la vez → campo trampa (si viene lleno: 202 sin
-  crear nada) → ubicar la campaña por `codigo` (política de lectura (4.8); sin ella, el mismo 404) → fijar la empresa → validar → tope por campaña y
-  ventana (contador en memoria, con `Retry-After`) → ¿marca de prueba válida (firma y 24 horas)? → idempotencia por `leads.id_externo = registro_id` (la da seguimiento).
-- **Validar y recalcular:** carga el cuestionario de la campaña (congelado al publicar); valida cada respuesta con las reglas de hoy (obligatorias, correo, WhatsApp de 9
-  dígitos, opciones que existen, palabra de confirmación sin tildes ni mayúsculas); **calcula `calificado` y `puntaje` con `calificar`** (ninguna opción que
-  descalifique y puntaje ≥ mínimo; sin filtro, todo registro completo califica) e **ignora** lo que diga el navegador; si difiere, lo anota en las trazas (sin datos personales).
-- **Completo, no de prueba:** `RegistrarDesdeLanding` con `id_externo = registro_id`, la marca y el producto de la campaña y el origen (`utm_*`, `fbclid`,
-  `fbp`, `fbc`; `ctwa_clid` si llega); el consentimiento (`version`, `texto` y lo que `cubre`: finalidad y canal) sale de `landings.consentimiento`, y la IP de la conexión (detrás del proxy, de la cabecera que
-  diga `config`, nunca del cuerpo). Después, si la campaña tiene `fecha_evento_id` (por la respuesta de tipo `sesion` o la única fecha), la
-  inscripción de eventos. Después, la cola de conversiones: dos filas en `eventos_salida` (R33). La atribución no se guarda: la campaña queda en `leads.campana_id`. Por último, si el lead es nuevo y calificó, `EncolarPlantilla`
-  (pregunta 13). Cada paso es idempotente: si uno falla, el reintento con el mismo `registro_id` continúa desde donde quedó y no duplica.
-- **Registro parcial (paso 1: quien deja sus datos y no termina):** **sin API de interesados y sin tabla nueva** (seguimiento los resuelve con sus propias tablas cuando campañas y eventos estén en `main`), la 024 responde
-  202 y **no guarda nada** de un envío con `completo = false`: no crea lead, oportunidad ni interesado, y no hace falta idempotencia. El guion lo sigue mandando (un solo contrato). Hoy tampoco llegaba a ningún lado:
-  `CONTRATO-REGISTRO.md` dice «falta el receptor». Cambiarlo toca una regla aprobada (R26) y por eso es la **pregunta 30** de `spec.md`, con su recomendada.
+  crear nada) → ubicar la campaña por `codigo` (política de lectura (4.8); sin ella, el mismo 404) → fijar la empresa → validar → **casilla marcada (si no, 422 y nada se guarda)** → tope por campaña y
+  ventana (contador en memoria, con `Retry-After`; el parcial y el completo cuentan cada uno) → ¿marca de prueba válida (firma y 24 horas)? → seguimiento.
+- **Validar y recalcular:** carga el cuestionario de la campaña; valida cada respuesta con las reglas de hoy (obligatorias, correo, WhatsApp de 9 dígitos, opciones que existen, palabra de confirmación sin tildes
+  ni mayúsculas), **en un parcial solo las del paso enviado**; **en un completo calcula `calificado` y `puntaje` con `calificar`** (ninguna opción que descalifique y puntaje ≥ mínimo; sin filtro, todo registro
+  completo califica) e **ignora** lo que diga el navegador; si difiere, lo anota en las trazas (sin datos personales). En un parcial no hay `calificado` (su valor lo fija la firma final de seguimiento).
+- **Casilla de consentimiento en el primer paso:** la casilla va **con los datos de contacto**, no al final. Sin casilla marcada **no se manda ni se guarda nada**: la página no envía y, si llegara un envío sin ella, el receptor
+  responde 422 sin guardar. El consentimiento (`version`, `texto` y lo que `cubre`: finalidad y canal) sale de `landings.consentimiento` y la IP, de la conexión (detrás del proxy, de la cabecera que diga `config`, nunca del cuerpo).
+- **Llamada a seguimiento (no de prueba):** `RegistrarDesdeLanding` con `completo` tal como llegó, `id_externo = registro_id`, la marca y el producto de la campaña y el origen (`utm_*`, `fbclid`, `fbp`, `fbc`;
+  `ctwa_clid` si llega). Resultados: `Creado { completo }`, `Completado` o `SinCambios`. **El mismo `registro_id` llega primero con `completo = false` y después con `completo = true`, y completa el mismo lead.**
+  Un parcial repetido o que llega tarde da `SinCambios`: no cambia nada.
+- **Los tres efectos de un envío completo** (solo si **calificó** y no es de prueba): inscripción en eventos (si la campaña tiene `fecha_evento_id`, por la respuesta de tipo `sesion` o la única fecha), las dos filas de la
+  Conversions API en `eventos_salida` y la confirmación por WhatsApp. **No dependen del resultado:** con un envío completo el receptor **los intenta siempre** (también con `SinCambios`), porque pudo caerse entre
+  `Completado` y la inscripción. Cada uno es **idempotente por el lead**: la inscripción por `(lead, fecha)` (en eventos, `UNIQUE (empresa_id, fecha_evento_id, contacto_id)`); `eventos_salida` por su `UNIQUE (empresa_id,
+  tipo, entidad_id)`; `EncolarPlantilla` con la clave `confirmacion:{lead_id}`. **Un parcial no dispara ninguno.** La atribución no se guarda: la campaña queda en `leads.campana_id`.
+- **Recuperación si nadie reintenta (cabe en `eventos_salida`, sin tabla nueva):** antes de llamar a seguimiento, un envío **completo** deja **una fila** en `eventos_salida`: `tipo = 'registro_completo'`, `entidad_id = registro_id`,
+  `contenido` = lo ya validado que hace falta para repetir los pasos (incluye nombre y teléfono, que son datos personales), `UNIQUE (empresa_id, tipo, entidad_id)` (un reintento no la duplica). El receptor hace los pasos en el
+  mismo pedido (camino normal) y, al terminar todos, pone `enviado_en` y **borra los datos personales del `contenido`**. Si se cae a medias y la persona no reintenta (cerró la página), el **trabajador** toma las filas con `enviado_en`
+  vacío y `proximo_intento_en` vencido (`FOR UPDATE SKIP LOCKED`, con espera creciente) y **repite los pasos**, que son idempotentes. Tras el tope de intentos queda `error` y se borran igual los datos personales (el registro se
+  revisa a mano). Una prueba comprueba que, terminado, el `contenido` ya no trae datos personales.
+- **Teléfono corregido entre el primer y el último paso:** seguimiento responde `IdExternoDeOtroRegistro` y **no guarda**. **Regla nuestra:** el JS de la landing genera un `registro_id` nuevo cuando cambia el teléfono. **Respaldo:**
+  el receptor devuelve a la página un error propio (409 `registro_nuevo`) que la hace generar otro `registro_id` y reenviar **una sola vez**. El lead incompleto del teléfono viejo se queda.
+- **Registro parcial = lead normal:** quien deja sus datos y no termina **se guarda ya** como lead (con `completo = false`) por `RegistrarDesdeLanding`; no hay tablas ni API de interesados (seguimiento los resuelve aparte, con
+  campañas y eventos en `main`).
 - **Prueba:** si la `marca_prueba` es válida y de esa campaña, solo se escribe `landings.prueba_en` (y la auditoría) y se responde como éxito; el Pixel de la página
   tampoco manda `Lead` ni «Se registró» en una prueba (lo hace el guion de medición).
-- **Respuesta fija:** 202 con el mismo cuerpo exista o no la persona; los errores de seguimiento se traducen sin revelar nada.
+- **Respuesta fija:** 202 con el mismo cuerpo exista o no la persona; los errores de seguimiento se traducen sin revelar nada. **Única excepción:** el 409 `registro_nuevo` (quien lo recibe ya tiene el `registro_id`, que no se adivina).
 - **Qué NO hace:** no usa cookies de sesión, no identifica por IP salvo para el consentimiento, y no registra teléfonos ni nombres en trazas.
 - **Números iniciales** (por configuración; pregunta 11): cuerpo 16 KB, 5 pedidos a la vez por campaña, 60 registros por minuto por campaña.
 - **Etapas del recorrido:** no hay `POST /l/{codigo}/etapas` (X4: basta el Pixel de Meta); la página manda sus etapas al Pixel y nada más.
@@ -396,7 +412,7 @@ de Meta** (webhooks, Lead Ads Retrieval, Conversions API, estadísticas de Pixel
    hexadecimales (se decodifican con `hex`); todo lo demás es 401 sin tocar la base. Nada de criptografía a mano; el secreto y la firma no van a trazas.
 3. **Guardar una sola vez:** el cuerpo se parte en avisos; cada uno recibe su `id_externo` (el `leadgen_id`, o un hash del contenido si no trae uno) y se
    inserta con `ON CONFLICT (proveedor, id_externo) DO NOTHING`; repetido = 200 sin reprocesar. Una transacción corta (ARCH-06) y sin llamar a Meta con ella abierta.
-4. **Ubicar la empresa:** por el `page_id` de `canales` (política de lectura (4.8)); sin empresa, el aviso termina en `sin_empresa`.
+4. **Ubicar la empresa:** **después de comprobar la firma**, con `conversaciones_api::empresa_del_canal(plataforma, id_externo)` (el `page_id` de `canales`; devuelve solo los ids); sin empresa, el aviso termina en `sin_empresa`.
 5. **Procesar fuera del pedido:** un trabajador supervisado, acotado con semáforo, cancelable y con apagado ordenado (ARCH-07) toma los pendientes con
    `FOR UPDATE SKIP LOCKED` y llama a quien registró el proveedor (`webhooks-api::ProcesadorDeAvisos`). `captacion` registra el de `leadgen`; **chats
    registra el suyo para los mensajes de WhatsApp** (su origen `(c:código)` y `ctwa_clid` no se tocan aquí). Éxito = `procesado_en`; fallo = `error` corto
@@ -405,7 +421,7 @@ de Meta** (webhooks, Lead Ads Retrieval, Conversions API, estadísticas de Pixel
    Graph API simulada con el token de la integración (`secreto_ref`, leído por `anuncios-api`) usando `plataforma::cliente_http`, a la que se le suma
    `get_json` con el mismo tiempo máximo, tope a la vez y tope de bytes; y entrega a seguimiento con origen `formulario_meta` (la vía en
    `RegistroLanding` se acuerda con la otra sesión). Sin campaña: «sin atribuir».
-7. **Conversions API (cola):** el receptor escribe en `eventos_salida` (`tipo` `meta_lead` y `meta_registro_completo`, `entidad_id` = el id del lead, `UNIQUE (empresa_id, tipo,
+7. **Conversions API (cola):** al completarse un registro (sección 9) el receptor escribe en `eventos_salida` (`tipo` `meta_lead` y `meta_registro_completo`, `entidad_id` = el id del lead, `UNIQUE (empresa_id, tipo,
    entidad_id)`) por `webhooks-api`; el `event_id` es el del Pixel del navegador (si no lo mandó, se genera uno) y el `Pixel` sale de `cuentas_anuncios.pixel_id`. El trabajador toma
    las no enviadas cuyo `proximo_intento_en` ya pasó con `SKIP LOCKED`, arma el cuerpo (contacto en hash SHA-256 con `sha2`, normalizado como pide Meta; `fbp`, `fbc`,
    IP y agente de usuario), llama al servicio simulado y pone `enviado_en`; con error suma `intentos`, guarda `error` y reintenta con espera creciente hasta un tope. Al enviar, el
@@ -420,20 +436,20 @@ de Meta** (webhooks, Lead Ads Retrieval, Conversions API, estadísticas de Pixel
 ## 11. Lo que se consume y lo que se pide a otras sesiones
 | API | De quién | Estado | Qué pasa mientras |
 |---|---|---|---|
-| `seguimiento_api::RegistrarDesdeLanding` | seguimiento | **la firma final todavía no llega** (spec 027 de esa sesión); lo acordado: `id_externo` = `registro_id` en la landing y `leadgen_id` en el formulario de Meta; las oportunidades nacen sin asesor; quien se dio de baja y vuelve a marcar queda aceptado otra vez | doble de prueba con la firma de esta spec; se ajusta cuando llegue |
+| `seguimiento_api::RegistrarDesdeLanding` | seguimiento | **contrato acordado el 2026-12-16; la firma final todavía no llega.** `RegistroLanding.completo: bool`; `LeadRegistrado.resultado: ResultadoRegistro { Creado { completo: bool }, Completado, SinCambios }` en lugar de `nuevo`; seguimiento suma `leads.completado_en`; un lead de `FormularioMeta` siempre nace completo; error `IdExternoDeOtroRegistro` (el mismo `id_externo` con otro teléfono: no guarda). Además: `id_externo` = `registro_id` en la landing y `leadgen_id` en el formulario de Meta; las oportunidades nacen sin asesor; quien se dio de baja y vuelve a marcar queda aceptado otra vez | doble de prueba con esa forma; se ajusta cuando llegue la firma |
 | La **vía** del lead (`landing` o `formulario_meta`) en `RegistroLanding`, o una operación hermana | seguimiento | **por pedir** | Lead Ads usa el doble |
 | El tipo de `respuestas` y cómo se guarda una opción múltiple en `lead_respuestas` | seguimiento | **por acordar** | se asume `Vec<(PreguntaId, String)>` |
 | `PreguntaId` (y `CampanaId`) en `kernel` con `id!` | kernel (compartido) | **por pedir** | se avisa antes de tocar |
-| Interesados (registro parcial) | seguimiento: **sin API y sin tablas nuevas**, lo hará con campañas y eventos en `main` | **no se depende de ella** | el parcial responde 202 y no se guarda (pregunta 30) |
+| Interesados | seguimiento: **sin API y sin tablas nuevas** (los resuelve con contactos, consentimientos, leads, oportunidades y mensajes, y el evento sale de `leads.campana_id` y `campanas.producto_id`), cuando campañas y eventos estén en `main` | **no se depende de ellos** | quien deja sus datos y no termina es un lead con `completo = false` (sección 9) |
 | `conversaciones_api::EncolarPlantilla` | chats | acordada | doble de prueba |
 | Inscripción de eventos y `REGISTRO_CERRADO` | agente principal (spec 020) | **por acordar** la firma | doble de prueba |
 | Una consulta de eventos para el embudo (inscritos, confirmados, asistentes por lote de contactos) | agente principal | **por pedir** | el embudo muestra registros y etapas, sin lo de eventos |
 | `campanas_api::{nombres, ConsultaCampanas, RegistrarAtribucion, ValidarPrueba}` | **esta spec** | se ofrece | — |
-| `archivos`: tipos `application/zip` y `text/html`, tope de bytes | archivos | **por pedir** | sin ello no se puede guardar la landing |
+| `archivos`: tipos `application/zip` y `text/html`, tope de bytes | **esta spec (T0)**: el módulo es del dueño | se escribe en T0 | — |
 | `render`: `POST /pagina/capturar` y `/pagina/sondear` | spec aparte de `render` | si la pregunta 3 es (a) | navegador falso |
 | `ia`: `ia_trabajos.campana_id`, `publicacion_id` nulo y el `CHECK` de uno de los dos | **esta spec (T0)**: el módulo es del dueño | se escribe sobre `fix/claves-foraneas-46` | — |
-| `seguimiento_api::…pregunta_tiene_respuestas(empresa, PreguntaId)` (lectura por lotes) | seguimiento | **por pedir** | sin ella se retira en vez de editar (4.8) |
-| Política de lectura de `conversaciones.canales` por `page_id` | chats | **por pedir** | solo `campanas` tiene la suya hasta entonces; Lead Ads usa el doble |
+| `seguimiento_api::RegistrarDesdeLanding` con `completo` y `ResultadoRegistro` | seguimiento | **acordado el 2026-12-16** (ver arriba); firma final pendiente | doble de prueba |
+| `conversaciones_api::empresa_del_canal(plataforma, id_externo) -> Result<Option<(EmpresaId, CanalId)>, ErrorAlmacen>` | chats | **acordada** | se llama solo después de comprobar la firma; doble de prueba |
 
 ## 12. Permisos (al final de `kernel::Permiso`; migración 0013 de `usuarios`, reservada)
 Después del último fusionado de cada rama (hoy `seguimiento:ver_todo`; chats y la spec 020 traen los suyos): se avisa a la sesión «crm backend»
@@ -456,7 +472,7 @@ públicas y los webhooks **no usan permisos**: se protegen por firma, tope, marc
 (`config`: App Secret, verify token, URL base de la Graph API y de la Conversions API, orígenes de las landings, IP del proxy, topes; `cliente_http`:
 `get_json`), `apps/api` (composición, trabajadores, rutas públicas fuera de `exigir_sesion`, servicios falsos), `architecture-tests` (`MODULOS_CQRS`,
 ciclos y la lista de crates de infraestructura con los nuevos), `docs/api/openapi.json`, `scripts/e2e.sh`, `deploy/local/compose.yaml` (`render`
-ampliado y `ffmpeg` si hace falta) y `AGENTS.md` (tabla «Piezas que ya existen»). Cambios en `ia` (del dueño, **los hace la T0 de esta spec**): `ia_trabajos.campana_id`, `publicacion_id` nulo y el `CHECK` de uno de los dos (§4.3), sobre `fix/claves-foraneas-46`. Cambios en módulos ajenos (se piden): `archivos` (tipos y tope) y `chats` (la clave foránea de `canales.integracion_id` y `cuenta_anuncios_id` hacia las tablas de `anuncios`; y la política de lectura de `canales` por `page_id`, §4.8). Piezas de otras sesiones: la API de seguimiento y sus claves
+ampliado y `ffmpeg` si hace falta) y `AGENTS.md` (tabla «Piezas que ya existen»). Cambios en `ia` (del dueño, **los hace la T0 de esta spec**): `ia_trabajos.campana_id`, `publicacion_id` nulo y el `CHECK` de uno de los dos (§4.3), sobre `fix/claves-foraneas-46`. Cambios en `archivos` (del dueño, **los hace la T0**): los tipos `application/zip` y `text/html` y el tope de bytes. Cambios que se piden a chats: la clave foránea de `canales.integracion_id` y `cuenta_anuncios_id` hacia las tablas de `anuncios`, y `empresa_del_canal` (§4.8). Piezas de otras sesiones: la API de seguimiento y sus claves
 foráneas, `contactos`, chats, eventos y ventas (spec 020), `archivos` (tipos) y `render`. **No se toca ninguna tabla ajena.**
 
 ## 14. Auditoría (acción · entidad · `entidad_id`)
@@ -486,7 +502,7 @@ La marca de prueba inválida deja `registro_con_marca_invalida`. No se guardan n
   de texto, puente de imágenes, navegador/`render`): crear una campaña y su cuestionario → **generar** → **revisar** → completar los **seis pasos** con la marca
   de prueba → publicar → registrarse por la landing (calificado y no calificado) → comprobar que el lead **llegó a seguimiento** con su campaña y que la
   Conversions API falsa recibió el evento con los mismos `event_ids`; un aviso `leadgen` firmado (y otro con firma mala). Sin red externa ni secretos reales.
-- **Seguridad** (demostradas fallando: se rompe, se mira que falle y se restaura): **las cuatro de la política de lectura pública (4.8)** (sin código fijado no se ve nada; con el código de otra campaña no se ve esta; una no publicada no se ve; nunca se listan varias); `CHECK` del descarte de un hallazgo y hallazgo del formulario que no se descarta; una pregunta con respuestas que no se edita en su sitio; firma ausente, ajena y con un byte cambiado; verify token malo; 404 uniforme;
+- **Seguridad** (demostradas fallando: se rompe, se mira que falle y se restaura): **las cinco de 4.8** (sin código fijado no se ve nada; con el código de otra campaña no se ve esta; una no publicada no se ve; nunca se listan varias; `empresa_del_canal` solo después de la firma); la carrera de publicar y editar una pregunta; un envío sin casilla que no se guarda; el contenido de `eventos_salida` sin datos personales una vez terminado; `CHECK` del descarte de un hallazgo y hallazgo del formulario que no se descarta; una pregunta con respuestas que no se edita en su sitio; firma ausente, ajena y con un byte cambiado; verify token malo; 404 uniforme;
   entradas hostiles; zip con `..` y que se infla; SSRF en una URL de referencia; empresa suspendida; ids de otra empresa; datos personales y secretos fuera de
   las trazas y de `eventos_salida` una vez enviado; `cargo audit` y `cargo deny` con los crates nuevos.
 - `apps/api/tests/sentencias.rs` mide cada ruta nueva; los `GET` no escriben; el `POST` público tiene su tope (el número del registro completo se acuerda con la
