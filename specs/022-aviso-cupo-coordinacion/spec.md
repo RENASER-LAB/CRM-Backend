@@ -16,7 +16,8 @@ deja en las trazas (`AvisoPorTraza`). Ya están en main las dos piezas de la otr
 2. **[022-R2]** El mismo corte encolado dos veces no manda dos correos (la clave del aviso la define notificaciones); un
    corte nuevo sí avisa. **Un corte es una ventana de 6 horas por empresa** (decisión del dueño, 2026-12-16): un solo
    correo por persona de Coordinación aunque varias publicaciones se detengan o se reintenten; si sigue sin cupo en la
-   ventana siguiente, sale un recordatorio. El «desde» del correo es el inicio de esa ventana.
+   ventana siguiente, sale un recordatorio. El «desde» del correo es el inicio de esa ventana. Dentro de la misma ventana, una sesión vencida que sigue a un
+   cupo agotado tampoco manda otro correo: es el mismo corte.
 3. **[022-R3]** Si algo falla al avisar (sin Coordinación, base o cola caída), el trabajo sigue su camino y queda solo
    una traza con ids, nunca correos ni datos personales.
 4. La orquestación vive en `apps/api` con el patrón de `apps/api/src/avisos.rs` (acordado con la sesión «crm backend»);
