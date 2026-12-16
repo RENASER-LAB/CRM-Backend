@@ -505,7 +505,7 @@ async fn la_lista_pagina_por_cursor_sin_repetir_ni_saltar() {
 
 #[tokio::test]
 async fn la_busqueda_encuentra_por_nombre_o_digitos_y_los_caracteres_especiales_son_texto() {
-    // Aceptación: 015-A5 y 015-R14
+    // Aceptación: 015-A5
     let Some((app, _)) = app().await else { return };
     let e = equipo(&app).await;
     let rosa = crear(
@@ -2117,7 +2117,7 @@ async fn las_cuatro_tablas_tienen_la_seguridad_por_fila_activa_forzada_y_con_su_
 
 #[tokio::test]
 async fn si_la_fila_de_auditoria_falla_el_cambio_no_se_guarda() {
-    // Aceptación: 015-A20 y 015-R12
+    // Aceptación: 015-A20
     use contactos_application::{ComandosContactos, CrearContacto, EditarContacto, RegistrarConsentimiento};
     use kernel::{Actor, Version};
     let Some((app, pool)) = app().await else { return };

@@ -28,7 +28,7 @@ fn ruc() -> String {
 #[tokio::test]
 async fn empresas_crear_ver_editar_y_estados() {
     let Some((app, _)) = app().await else { return };
-    // R1: nace activa, con zona de Lima, versión 1 y su dirección en Location.
+    // Aceptación: 001-R1, 003-H2-E1 — nace activa (la crea admin-plataforma), con zona de Lima, versión 1 y su dirección en Location.
     let (s, e, id_pedido) = pedir(
         &app,
         Method::POST,
@@ -37,7 +37,8 @@ async fn empresas_crear_ver_editar_y_estados() {
     )
     .await;
     assert_eq!(s, StatusCode::CREATED);
-    assert!(id_pedido.is_some(), "R16: todo pedido lleva x-request-id");
+    // Aceptación: 001-R16 — todo pedido lleva su x-request-id.
+    assert!(id_pedido.is_some(), "todo pedido lleva x-request-id");
     assert_eq!(
         (
             e["estado"].as_str(),
@@ -48,10 +49,10 @@ async fn empresas_crear_ver_editar_y_estados() {
     );
     assert_eq!(e["nombre"], "Escuela Renaser");
     let id = e["id"].as_str().unwrap();
-    // R3: verla.
+    // Aceptación: 001-R3 — verla.
     let (s, vista, _) = pedir(&app, Method::GET, &format!("/v1/empresas/{id}"), None).await;
     assert_eq!((s, vista["id"].as_str()), (StatusCode::OK, Some(id)));
-    // R4: editar nombre, RUC y zona; la versión sube.
+    // Aceptación: 001-R4 — editar nombre, RUC y zona; la versión sube.
     let r = ruc();
     let cambio =
         json!({"version": 1, "nombre": "Escuela Renaser SAC", "ruc": r, "zona_horaria": "America/Bogota"});
@@ -66,13 +67,13 @@ async fn empresas_crear_ver_editar_y_estados() {
         (s, ed["version"].as_i64(), ed["ruc"].as_str()),
         (StatusCode::OK, Some(2), Some(r.as_str()))
     );
-    // R14: la misma edición con la versión vieja es conflicto.
+    // Aceptación: 001-R14 — la misma edición con la versión vieja es conflicto.
     let (s, err, _) = pedir(&app, Method::PATCH, &format!("/v1/empresas/{id}"), Some(cambio)).await;
     assert_eq!(
         (s, err["error"]["codigo"].as_str()),
         (StatusCode::CONFLICT, Some("conflicto_version"))
     );
-    // R4: el slug no se edita (campo desconocido = pedido mal formado).
+    // Aceptación: 001-R4 — el slug no se edita (campo desconocido = pedido mal formado).
     let (s, _, _) = pedir(
         &app,
         Method::PATCH,
@@ -81,7 +82,7 @@ async fn empresas_crear_ver_editar_y_estados() {
     )
     .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
-    // R4: "ruc": null lo quita.
+    // Aceptación: 001-R4 — "ruc": null lo quita.
     let (_, sin_ruc, _) = pedir(
         &app,
         Method::PATCH,
@@ -90,7 +91,7 @@ async fn empresas_crear_ver_editar_y_estados() {
     )
     .await;
     assert!(sin_ruc["ruc"].is_null());
-    // R5: suspender dos veces no cambia nada la segunda; reactivar.
+    // Aceptación: 001-R5 — suspender dos veces no cambia nada la segunda; reactivar.
     let (_, s1, _) = pedir(&app, Method::POST, &format!("/v1/empresas/{id}/suspender"), None).await;
     let (_, s2, _) = pedir(&app, Method::POST, &format!("/v1/empresas/{id}/suspender"), None).await;
     assert_eq!(
@@ -111,7 +112,7 @@ async fn empresas_slug_y_ruc_unicos_y_reintento_sin_duplicar() {
     let (s, r) = (slug(), ruc());
     let cuerpo = json!({"nombre": "Kelin", "slug": s, "ruc": r});
     let (primero, _, _) = pedir(&app, Method::POST, "/v1/empresas", Some(cuerpo.clone())).await;
-    // R15: reintentar la misma creación no duplica: responde «ya existe».
+    // Aceptación: 001-R15 — reintentar la misma creación no duplica: responde «ya existe».
     let (segundo, err, _) = pedir(&app, Method::POST, "/v1/empresas", Some(cuerpo)).await;
     assert_eq!((primero, segundo), (StatusCode::CREATED, StatusCode::CONFLICT));
     assert_eq!(err["error"]["codigo"], "ya_existe");
@@ -121,7 +122,7 @@ async fn empresas_slug_y_ruc_unicos_y_reintento_sin_duplicar() {
         .await
         .unwrap();
     assert_eq!(n, 1);
-    // R6: el RUC tampoco se repite.
+    // Aceptación: 001-R6 — el RUC tampoco se repite.
     let (s2, _, _) = pedir(
         &app,
         Method::POST,
@@ -135,7 +136,7 @@ async fn empresas_slug_y_ruc_unicos_y_reintento_sin_duplicar() {
 #[tokio::test]
 async fn empresas_errores_claros() {
     let Some((app, _)) = app().await else { return };
-    // R13: dato inválido dice el campo.
+    // Aceptación: 001-R13 — dato inválido dice el campo.
     let (s, e, _) = pedir(
         &app,
         Method::POST,
@@ -182,6 +183,7 @@ async fn empresas_errores_claros() {
 #[tokio::test]
 async fn empresas_lista_por_paginas_sin_repetir() {
     let Some((app, _)) = app().await else { return };
+    // Aceptación: 001-R3 — la lista por páginas no repite empresas.
     for _ in 0..3 {
         crear_empresa(&app).await;
     }
@@ -297,7 +299,7 @@ async fn usuarios_roles_base_agregar_y_persona_unica() {
     let Some((app, _)) = app().await else { return };
     let a = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
     let b = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
-    // R2: 5 roles base, sin repetirse al pedirlos otra vez.
+    // Aceptación: 001-R2 — 5 roles base, sin repetirse al pedirlos otra vez.
     let (_, roles, _) = pedir(&app, Method::GET, &format!("/v1/empresas/{a}/roles"), None).await;
     let (_, otra_vez, _) = pedir(&app, Method::GET, &format!("/v1/empresas/{a}/roles"), None).await;
     assert_eq!(
@@ -307,7 +309,7 @@ async fn usuarios_roles_base_agregar_y_persona_unica() {
         ),
         (5, 5)
     );
-    // R7: agregar; el correo se guarda en minúsculas.
+    // Aceptación: 001-R7 — agregar; el correo se guarda en minúsculas.
     let correo = format!("Rosa.{}@Renaser.pe", &Uuid::new_v4().simple().to_string()[..8]);
     let alta = |rol: String| json!({"correo": correo, "nombre": "Rosa Quispe", "rol_id": rol});
     let (s, m, _) = pedir(
@@ -325,7 +327,7 @@ async fn usuarios_roles_base_agregar_y_persona_unica() {
             Some("Marketing")
         )
     );
-    // R7: la misma persona en otra empresa es la misma persona.
+    // Aceptación: 001-R7 — la misma persona en otra empresa es la misma persona.
     let (_, en_b, _) = pedir(
         &app,
         Method::POST,
@@ -334,7 +336,7 @@ async fn usuarios_roles_base_agregar_y_persona_unica() {
     )
     .await;
     assert_eq!(m["usuario_id"], en_b["usuario_id"]);
-    // R8: una sola membresía por empresa.
+    // Aceptación: 001-R8 — una sola membresía por empresa.
     let (s, e, _) = pedir(
         &app,
         Method::POST,
@@ -366,7 +368,7 @@ async fn usuarios_listar_ver_cambiar_rol_y_estados() {
             Some(json!({"correo": format!("p{n}.{}@renaser.pe", Uuid::new_v4().simple()), "nombre": "Persona Prueba", "rol_id": mk}))).await;
         ids.push(m["usuario_id"].as_str().unwrap().to_owned());
     }
-    // R9: lista por páginas y filtra por rol.
+    // Aceptación: 001-R9 — lista por páginas y filtra por rol.
     let (_, p, _) = pedir(
         &app,
         Method::GET,
@@ -376,7 +378,7 @@ async fn usuarios_listar_ver_cambiar_rol_y_estados() {
     .await;
     assert_eq!(p["datos"].as_array().unwrap().len(), 2);
     assert!(p["siguiente"].is_string());
-    // R10: cambiar el rol exige la versión.
+    // Aceptación: 001-R10 — cambiar el rol exige la versión.
     let u = &ids[0];
     let at = rol(&app, &a, "Atención al cliente").await;
     let (s, c, _) = pedir(
@@ -398,7 +400,7 @@ async fn usuarios_listar_ver_cambiar_rol_y_estados() {
     )
     .await;
     assert_eq!(s, StatusCode::CONFLICT);
-    // R11: suspender y reactivar la membresía; filtrar por estado.
+    // Aceptación: 001-R11 — suspender y reactivar la membresía; filtrar por estado.
     let (_, sus, _) = pedir(
         &app,
         Method::POST,
@@ -455,6 +457,7 @@ async fn usuarios_empresa_suspendida_o_inexistente() {
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
+// Seguridad: una empresa no ve ni toca a las personas de otra, ni por la API ni por la seguridad por fila de la base.
 #[tokio::test]
 async fn usuarios_una_empresa_no_ve_ni_toca_a_otra() {
     let Some((app, pool)) = app().await else { return };
@@ -463,7 +466,7 @@ async fn usuarios_una_empresa_no_ve_ni_toca_a_otra() {
     let (_, m, _) = pedir(&app, Method::POST, &format!("/v1/empresas/{a}/usuarios"),
         Some(json!({"correo": format!("solo-a.{}@renaser.pe", Uuid::new_v4().simple()), "nombre": "Solo de A", "rol_id": rol(&app, &a, "Gerencia").await}))).await;
     let u = m["usuario_id"].as_str().unwrap();
-    // R12: por la API, B no la ve ni la puede suspender.
+    // Aceptación: 001-R12 — por la API, B no la ve ni la puede suspender.
     let (s, _, _) = pedir(&app, Method::GET, &format!("/v1/empresas/{b}/usuarios/{u}"), None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     let (s, _, _) = pedir(
@@ -474,7 +477,7 @@ async fn usuarios_una_empresa_no_ve_ni_toca_a_otra() {
     )
     .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    // R12: y en la base misma, sin empresa fijada, la seguridad por fila no deja ver ninguna membresía.
+    // Aceptación: 001-R12 — y en la base misma, sin empresa fijada, la seguridad por fila no deja ver ninguna membresía.
     let sin_empresa: i64 = sqlx::query_scalar("SELECT count(*) FROM usuarios.membresias")
         .fetch_one(&pool)
         .await
@@ -498,7 +501,7 @@ fn kernel_id(texto: &str) -> kernel::EmpresaId {
 #[tokio::test]
 async fn salud_y_listo() {
     let Some((app, pool)) = app().await else { return };
-    // R17: vivo y listo con la base arriba.
+    // Aceptación: 001-R17 — vivo y listo con la base arriba.
     assert_eq!(
         pedir(&app, Method::GET, "/salud", None).await.0,
         StatusCode::NO_CONTENT
@@ -527,6 +530,7 @@ fn codigo(r: Result<sqlx::postgres::PgQueryResult, sqlx::Error>) -> Option<Strin
     }
 }
 
+// Seguridad: la app (crm_app) no puede apagar la seguridad por fila, cambiar la estructura ni borrar datos.
 #[tokio::test]
 async fn la_app_no_puede_apagar_la_seguridad_por_fila_ni_borrar() {
     let Some((app, pool)) = app().await else { return };
@@ -597,6 +601,7 @@ async fn dos_suspensiones_a_la_vez_suben_la_version_una_sola_vez() {
 
 /// Issue #3: si la empresa A agrega un correo que ya existe en la empresa B, A no puede ver el nombre que puso B.
 /// Cada empresa guarda su propio nombre para la persona.
+// Seguridad: aislamiento entre empresas: una no ve el dato que otra guardó de la misma persona.
 #[tokio::test]
 async fn una_empresa_no_ve_el_nombre_que_otra_le_puso_a_una_persona() {
     let Some((app, _)) = app().await else { return };
@@ -649,10 +654,11 @@ async fn una_empresa_no_ve_el_nombre_que_otra_le_puso_a_una_persona() {
 
 // ---------- Spec 003: login con Keycloak y permisos ----------
 
+// Seguridad: sin sesión o con una sesión inválida no se atiende ninguna ruta protegida.
 #[tokio::test]
 async fn login_sin_sesion_valida_es_401_y_salud_no_pide_token() {
     let Some((app, _)) = app().await else { return };
-    // FR-001 y FR-003: sin token, con otro esquema o con token vencido, 401.
+    // Aceptación: 003-H1-E1, 003-H1-E2 (FR-001 y FR-003) — sin token o con token vencido, 401.
     for token in [None, Some("vencido")] {
         let (s, e, _) = pedir_como(&app, token, Method::GET, "/v1/empresas", None).await;
         assert_eq!(
@@ -669,6 +675,7 @@ async fn login_sin_sesion_valida_es_401_y_salud_no_pide_token() {
     )
     .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
+    // Aceptación: 003-H1-E4 — «salud» y «listo» se atienden sin sesión.
     for ruta in ["/salud", "/listo"] {
         assert_eq!(
             pedir_como(&app, None, Method::GET, ruta, None).await.0,
@@ -677,6 +684,7 @@ async fn login_sin_sesion_valida_es_401_y_salud_no_pide_token() {
     }
 }
 
+// Seguridad: con Keycloak caído o roto nunca se deja pasar un pedido sin validar.
 #[tokio::test]
 async fn login_con_keycloak_caido_es_503_y_nunca_deja_pasar() {
     let Some((caido, _)) = app_con(comun::keycloak_caido().await).await else {
@@ -702,6 +710,7 @@ async fn login_con_keycloak_caido_es_503_y_nunca_deja_pasar() {
     );
 }
 
+// Seguridad: solo el Administrador maneja personas y solo admin-plataforma maneja empresas; los demás roles reciben 403.
 #[tokio::test]
 async fn login_el_administrador_maneja_personas_y_los_demas_solo_ven() {
     let Some((app, _)) = app().await else { return };
@@ -712,7 +721,7 @@ async fn login_el_administrador_maneja_personas_y_los_demas_solo_ven() {
     let (t_rosa, t_juan) = (format!("persona:{rosa}"), format!("persona:{juan}"));
     let ruta = format!("/v1/empresas/{a}/usuarios");
 
-    // FR-007: la primera vez se enlaza por correo; FR-006: ve su empresa, sus roles y sus personas.
+    // Aceptación: 003-H4-E1 (FR-006 y FR-007) — la primera vez se enlaza por correo y ve su empresa, sus roles y sus personas.
     for r in [
         format!("/v1/empresas/{a}"),
         format!("/v1/empresas/{a}/roles"),
@@ -724,13 +733,48 @@ async fn login_el_administrador_maneja_personas_y_los_demas_solo_ven() {
             "{r}"
         );
     }
-    // FR-005: solo el Administrador agrega personas; Gerencia recibe 403.
+    // Aceptación: 003-H3-E2 (FR-005) — solo el Administrador agrega personas; Gerencia recibe 403.
     let nueva = json!({"correo": correo("ana"), "nombre": "Ana", "rol_id": rol(&app, &a, "Marketing").await});
     let (s, _, _) = pedir_como(&app, Some(&t_juan), Method::POST, &ruta, Some(nueva.clone())).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
-    let (s, _, _) = pedir_como(&app, Some(&t_rosa), Method::POST, &ruta, Some(nueva)).await;
+    let (s, ana, _) = pedir_como(&app, Some(&t_rosa), Method::POST, &ruta, Some(nueva)).await;
     assert_eq!(s, StatusCode::CREATED);
-    // FR-004 y FR-013: crear, listar todas y editar empresas es solo de admin-plataforma.
+    // Aceptación: 003-H3-E1, 003-H3-E2 (FR-005) — Gerencia no cambia el rol ni suspende a nadie (403);
+    // el Administrador sí: agrega (arriba), cambia el rol, suspende y reactiva.
+    let ruta_ana = format!("{ruta}/{}", ana["usuario_id"].as_str().unwrap());
+    let cambio = json!({"version": 1, "rol_id": rol(&app, &a, "Gerencia").await});
+    for (metodo, r, cuerpo) in [
+        (Method::PATCH, ruta_ana.clone(), Some(cambio.clone())),
+        (Method::POST, format!("{ruta_ana}/suspender"), None),
+        (Method::POST, format!("{ruta_ana}/activar"), None),
+    ] {
+        let (s, _, _) = pedir_como(&app, Some(&t_juan), metodo, &r, cuerpo).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{r}");
+    }
+    let (s, c, _) = pedir_como(&app, Some(&t_rosa), Method::PATCH, &ruta_ana, Some(cambio)).await;
+    assert_eq!(
+        (s, c["rol"]["nombre"].as_str()),
+        (StatusCode::OK, Some("Gerencia"))
+    );
+    let (s, sus, _) = pedir_como(
+        &app,
+        Some(&t_rosa),
+        Method::POST,
+        &format!("{ruta_ana}/suspender"),
+        None,
+    )
+    .await;
+    assert_eq!((s, sus["estado"].as_str()), (StatusCode::OK, Some("suspendida")));
+    let (s, act, _) = pedir_como(
+        &app,
+        Some(&t_rosa),
+        Method::POST,
+        &format!("{ruta_ana}/activar"),
+        None,
+    )
+    .await;
+    assert_eq!((s, act["estado"].as_str()), (StatusCode::OK, Some("activa")));
+    // Aceptación: 003-H2-E2 (FR-004 y FR-013) — crear, listar todas y editar empresas es solo de admin-plataforma.
     let (s, _, _) = pedir_como(&app, Some(&t_rosa), Method::GET, "/v1/empresas", None).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     let alta = json!({"nombre": "Otra", "slug": slug()});
@@ -747,6 +791,7 @@ async fn login_el_administrador_maneja_personas_y_los_demas_solo_ven() {
     assert_eq!(s, StatusCode::FORBIDDEN);
 }
 
+// Seguridad: una empresa ajena no existe para quien no es de ella y un correo sin verificar no se enlaza.
 #[tokio::test]
 async fn login_una_empresa_ajena_es_404_y_sin_correo_verificado_no_se_entra() {
     let Some((app, _)) = app().await else { return };
@@ -754,7 +799,7 @@ async fn login_una_empresa_ajena_es_404_y_sin_correo_verificado_no_se_entra() {
     let b = crear_empresa(&app).await["id"].as_str().unwrap().to_owned();
     let rosa = correo("rosa");
     agregar(&app, &a, &rosa, "Administrador").await;
-    // SC-003: la empresa ajena no existe para ella, ni para ver ni para cambiar.
+    // Aceptación: 003-H2-E3, 003-H3-E3 (SC-003) — la empresa ajena no existe para ella, ni para ver ni para cambiar.
     let t = format!("persona:{rosa}");
     for r in [format!("/v1/empresas/{b}"), format!("/v1/empresas/{b}/usuarios")] {
         assert_eq!(
@@ -763,7 +808,7 @@ async fn login_una_empresa_ajena_es_404_y_sin_correo_verificado_no_se_entra() {
             "{r}"
         );
     }
-    // FR-010: con el correo sin verificar no se enlaza: su propia empresa también es 404.
+    // Aceptación: 003-H4-E2 (FR-010) — con el correo sin verificar no se enlaza: su propia empresa también es 404.
     let otra = correo("otra");
     agregar(&app, &a, &otra, "Administrador").await;
     let t_otra = format!("sinverificar:{otra}");
@@ -781,6 +826,7 @@ async fn login_una_empresa_ajena_es_404_y_sin_correo_verificado_no_se_entra() {
     );
 }
 
+// Seguridad: con la empresa o la membresía suspendida la persona no ve nada; solo admin-plataforma.
 #[tokio::test]
 async fn login_empresa_o_membresia_suspendida_no_ve_nada_pero_admin_plataforma_si() {
     let Some((app, _)) = app().await else { return };
@@ -794,7 +840,7 @@ async fn login_empresa_o_membresia_suspendida_no_ve_nada_pero_admin_plataforma_s
         pedir_como(&app, Some(&t_juan), Method::GET, &ver, None).await.0,
         StatusCode::OK
     );
-    // Membresía suspendida: deja de ver su empresa en el siguiente pedido.
+    // Aceptación: 003-H3-E4 — con la membresía suspendida, deja de ver su empresa en el siguiente pedido.
     let (s, _, _) = pedir(
         &app,
         Method::POST,
@@ -881,6 +927,7 @@ fn todas_las_rutas(e: &str, u: &str, rol: &str) -> Vec<(Method, String, Option<V
     ]
 }
 
+// Seguridad: ninguna ruta se salta la sesión ni el aislamiento entre empresas (se prueban todas).
 #[tokio::test]
 async fn login_cada_ruta_sin_sesion_es_401_y_cada_ruta_de_empresa_ajena_es_403_o_404() {
     let Some((app, _)) = app().await else { return };
@@ -929,6 +976,7 @@ async fn login_cada_ruta_sin_sesion_es_401_y_cada_ruta_de_empresa_ajena_es_403_o
     );
 }
 
+// Seguridad: otra cuenta de Keycloak con el mismo correo no hereda a la persona ya enlazada.
 #[tokio::test]
 async fn login_una_persona_tiene_una_sola_cuenta_de_keycloak() {
     let Some((app, _)) = app().await else { return };
@@ -955,6 +1003,7 @@ async fn login_una_persona_tiene_una_sola_cuenta_de_keycloak() {
     );
 }
 
+// Seguridad: la seguridad por fila de «propias» solo deja leer la membresía de la propia persona y ninguna escritura.
 #[tokio::test]
 async fn la_politica_propias_solo_deja_leer_las_membresias_de_la_persona() {
     let Some((app, pool)) = app().await else { return };
@@ -1030,6 +1079,118 @@ async fn enlazar_la_misma_cuenta_50_veces_a_la_vez_siempre_devuelve_la_persona()
     while let Some(r) = a_la_vez.join_next().await {
         assert_eq!(r.unwrap(), Some(persona));
     }
+}
+
+// Seguridad: un texto de inyección SQL en el slug, el nombre, el correo y los filtros no ejecuta nada: se rechaza o se
+// guarda como texto.
+/// Un `' OR 1=1 --` se rechaza (400 o 422) donde la regla del campo no lo deja pasar, y donde sí cabe (nombre y
+/// correo) se guarda tal cual como texto. Las tablas siguen ahí y no apareció ninguna fila de más.
+#[tokio::test]
+async fn una_inyeccion_sql_se_rechaza_o_es_solo_texto_y_no_tiene_efectos() {
+    let Some((app, pool)) = app().await else { return };
+    let veneno = "x' OR 1=1 --";
+    let rechazado = |s: StatusCode| s == StatusCode::BAD_REQUEST || s == StatusCode::UNPROCESSABLE_ENTITY;
+    // El slug solo admite minúsculas, números y guiones: se rechaza y no crea nada.
+    let (s, e, _) = pedir(
+        &app,
+        Method::POST,
+        "/v1/empresas",
+        Some(json!({"nombre": "Renaser", "slug": veneno})),
+    )
+    .await;
+    assert_eq!(
+        (s, e["error"]["campo"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("slug"))
+    );
+    // El nombre sí admite el texto: se guarda tal cual, no como parte de una consulta.
+    let (s, creada, _) = pedir(
+        &app,
+        Method::POST,
+        "/v1/empresas",
+        Some(json!({"nombre": veneno, "slug": slug()})),
+    )
+    .await;
+    assert_eq!(
+        (s, creada["nombre"].as_str()),
+        (StatusCode::CREATED, Some(veneno))
+    );
+    let id = creada["id"].as_str().unwrap();
+    // Los filtros y las rutas con texto de inyección se rechazan.
+    let (s, _, _) = pedir(
+        &app,
+        Method::GET,
+        "/v1/empresas?estado=x%27%20OR%201%3D1%20--",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, _, _) = pedir(
+        &app,
+        Method::GET,
+        "/v1/empresas?despues=x%27%20OR%201%3D1%20--",
+        None,
+    )
+    .await;
+    assert!(
+        rechazado(s),
+        "el cursor con texto de SQL debe rechazarse, dio {s}"
+    );
+    let (s, _, _) = pedir(&app, Method::GET, "/v1/empresas/x%27%20OR%201%3D1%20--", None).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _, _) = pedir(
+        &app,
+        Method::GET,
+        &format!("/v1/empresas/{id}/usuarios?rol_id=x%27%20OR%201%3D1%20--"),
+        None,
+    )
+    .await;
+    assert!(
+        rechazado(s),
+        "el filtro por rol con texto de SQL debe rechazarse, dio {s}"
+    );
+    // Un correo con comilla y comentario de SQL, pero sin espacios, es un correo raro y se guarda como texto.
+    let correo = "o'x'--@renaser.pe";
+    let alta = json!({"correo": correo, "nombre": veneno, "rol_id": rol(&app, id, "Gerencia").await});
+    let (s, m, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{id}/usuarios"),
+        Some(alta),
+    )
+    .await;
+    assert_eq!(
+        (s, m["correo"].as_str(), m["nombre"].as_str()),
+        (StatusCode::CREATED, Some(correo), Some(veneno))
+    );
+    // Con espacios y punto y coma no es un correo: 422.
+    let mala = json!({"correo": "a'; DROP TABLE usuarios.usuarios; --@renaser.pe", "nombre": "Ana", "rol_id": rol(&app, id, "Gerencia").await});
+    let (s, e, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/v1/empresas/{id}/usuarios"),
+        Some(mala),
+    )
+    .await;
+    assert_eq!(
+        (s, e["error"]["campo"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("correo"))
+    );
+    // Sin efectos: las tablas siguen ahí, el slug venenoso no se creó y el filtro no devolvió «todo».
+    let con_slug_venenoso: i64 = sqlx::query_scalar("SELECT count(*) FROM empresas.empresas WHERE slug = $1")
+        .bind(veneno)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(con_slug_venenoso, 0);
+    let tablas: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_tables WHERE (schemaname, tablename) IN (('empresas', 'empresas'), ('usuarios', 'usuarios'), ('usuarios', 'membresias'))",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(tablas, 3, "una inyección no debe borrar tablas");
+    let (_, lista, _) = pedir(&app, Method::GET, &format!("/v1/empresas/{id}/usuarios"), None).await;
+    assert_eq!(lista["datos"].as_array().unwrap().len(), 1);
 }
 
 #[tokio::test]

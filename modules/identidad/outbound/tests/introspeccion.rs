@@ -102,6 +102,7 @@ async fn lee_el_token_activo_con_correo_verificado_y_roles_y_lo_guarda_en_cache(
     );
 }
 
+// Seguridad: un token revocado, de otro emisor o de otra audiencia no sirve ni se guarda en la caché.
 #[tokio::test]
 async fn revocado_otro_emisor_u_otra_audiencia_es_inactivo_y_no_se_guarda() {
     let (url, llamadas) = keycloak_falso().await;
@@ -131,12 +132,14 @@ async fn la_cache_vence_cuando_vence_el_token_aunque_no_hayan_pasado_15_s() {
     );
 }
 
+// Seguridad: una redirección no se sigue: el secreto del cliente no sale a otro destino.
 #[tokio::test]
 async fn una_redireccion_de_keycloak_no_se_sigue_y_es_error() {
     let (url, _) = keycloak_falso().await;
     assert!(adaptador(url, "secreto").introspectar("redirige").await.is_err());
 }
 
+// Seguridad: si Keycloak falla o rechaza el secreto, es un error y nunca un acceso.
 #[tokio::test]
 async fn si_keycloak_falla_o_rechaza_el_secreto_es_error_nunca_pasa() {
     let (url, _) = keycloak_falso().await;

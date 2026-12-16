@@ -38,47 +38,47 @@ aceptar que le escriban. Reemplaza los contactos de prueba del frontend (`../crm
   servidor). Es un historial: solo se agregan filas. El **vigente** de cada par (finalidad, canal) es el último.
 
 ## Requisitos
-- **[015-R1]** El módulo `contactos` tiene sus cinco crates, su esquema, su migración y su registro propio
+- **015-R1** El módulo `contactos` tiene sus cinco crates, su esquema, su migración y su registro propio
   (`contactos._sqlx_migrations`). Las tres tablas llevan seguridad por fila con `FORCE` por `empresa_id`; `crm_app` no es
   dueño y sobre `contactos` solo tiene `SELECT`, `INSERT` y `UPDATE` de nombre, documento, versión y fecha de cambio (no del id, la empresa ni la
   fecha de creación), y `SELECT` e `INSERT` sobre las identidades, los
   consentimientos y la auditoría: nada se borra ni se corrige a escondidas.
-- **[015-R2]** `contactos:ver` y `contactos:manejar` entran al catálogo (`kernel::Permiso` y `usuarios.permisos`, que una
+- **015-R2** `contactos:ver` y `contactos:manejar` entran al catálogo (`kernel::Permiso` y `usuarios.permisos`, que una
   prueba compara) y los roles base nacen con los permisos de D3. La migración 0007 de `usuarios` los da a los roles de las
   empresas que ya existen, el Administrador incluido.
-- **[015-R3]** Crear un contacto exige al menos una identidad; el teléfono se valida como E.164. Un teléfono, correo o id de
+- **015-R3** Crear un contacto exige al menos una identidad; el teléfono se valida como E.164. Un teléfono, correo o id de
   WhatsApp que ya existe en la empresa da 409 `ya_existe` y no deja ninguna fila nueva, ni siquiera de contacto.
-- **[015-R4]** Listar es por cursor (`despues`, `limite`) y busca por nombre (`q`, sin distinguir mayúsculas) o por los
+- **015-R4** Listar es por cursor (`despues`, `limite`) y busca por nombre (`q`, sin distinguir mayúsculas) o por los
   dígitos del teléfono. Los caracteres especiales de `q` valen como texto, nunca como SQL ni como comodines.
-- **[015-R5]** Ver un contacto trae sus identidades y el consentimiento vigente de cada (finalidad, canal).
-- **[015-R6]** Editar (`PATCH`) exige `version`; una versión vieja es 409 `conflicto_version` y dos ediciones a la vez con la
+- **015-R5** Ver un contacto trae sus identidades y el consentimiento vigente de cada (finalidad, canal).
+- **015-R6** Editar (`PATCH`) exige `version`; una versión vieja es 409 `conflicto_version` y dos ediciones a la vez con la
   misma versión dejan una ganadora. `nombre: null` lo quita; no mandarlo lo deja igual.
-- **[015-R7]** Registrar un consentimiento agrega una fila con la hora del servidor; nunca cambia ni borra las anteriores y el
+- **015-R7** Registrar un consentimiento agrega una fila con la hora del servidor; nunca cambia ni borra las anteriores y el
   vigente pasa a ser el último. Un valor fuera de las listas es 422.
-- **[015-R8]** Sin token, 401. Con token pero sin el permiso, 403. Una empresa o un contacto que no son de quien pregunta,
+- **015-R8** Sin token, 401. Con token pero sin el permiso, 403. Una empresa o un contacto que no son de quien pregunta,
   404. Una empresa suspendida solo la lee admin-plataforma y nadie la cambia (409 `empresa_suspendida`; un miembro recibe 404, como en usuarios). Cada negación queda en las
   trazas.
-- **[015-R9]** Una empresa no ve ni escribe contactos de otra, tampoco directo en la base: la seguridad por fila lo impide y
+- **015-R9** Una empresa no ve ni escribe contactos de otra, tampoco directo en la base: la seguridad por fila lo impide y
   una clave foránea rechaza un contacto de otra empresa en una identidad o un consentimiento.
-- **[015-R10]** `contactos-api` ofrece buscar o crear por teléfono (idempotente, también con dos pedidos a la vez) y leer el
+- **015-R10** `contactos-api` ofrece buscar o crear por teléfono (idempotente, también con dos pedidos a la vez) y leer el
   resumen de un contacto. No recibe un actor y no consulta las tablas de otros módulos (ARCH-04).
-- **[015-R11]** CQRS ligero: las consultas usan puertos de lectura y SQL directo, y la prueba de arquitectura vigila los
+- **015-R11** CQRS ligero: las consultas usan puertos de lectura y SQL directo, y la prueba de arquitectura vigila los
   archivos de consultas de `contactos` como los de empresas y usuarios.
-- **[015-R12]** Cada cambio (crear, editar, registrar consentimiento y buscar o crear por la API) deja su fila de auditoría
+- **015-R12** Cada cambio (crear, editar, registrar consentimiento y buscar o crear por la API) deja su fila de auditoría
   en la misma transacción; si el cambio falla no queda fila y si la fila falla no se guarda el cambio.
-- **[015-R13]** Cada ruta nueva tiene su tope de viajes a PostgreSQL en `apps/api/tests/sentencias.rs`.
-- **[015-R14]** Las entradas hostiles (texto con comillas, `%`, `_`, caracteres de control, ceros a la izquierda, unicode, valores
+- **015-R13** Cada ruta nueva tiene su tope de viajes a PostgreSQL en `apps/api/tests/sentencias.rs`.
+- **015-R14** Las entradas hostiles (texto con comillas, `%`, `_`, caracteres de control, ceros a la izquierda, unicode, valores
   larguísimos) se rechazan o se tratan como texto; nunca llegan al SQL sin parametrizar.
-- **[015-R15]** La auditoría de un consentimiento anota la finalidad, el canal y si acepta; nunca la `fuente`, que es texto libre
+- **015-R15** La auditoría de un consentimiento anota la finalidad, el canal y si acepta; nunca la `fuente`, que es texto libre
   y podría traer datos personales.
-- **[015-R16]** El documento es opcional y se valida por su tipo, en el dominio y con un CHECK en la base: `dni`, 8 dígitos; `ce`
+- **015-R16** El documento es opcional y se valida por su tipo, en el dominio y con un CHECK en la base: `dni`, 8 dígitos; `ce`
   (carné de extranjería), de 9 a 12 letras o dígitos; `ruc`, 11 dígitos; `pasaporte`, de 6 a 12 letras o dígitos. Va en
   mayúsculas y no se repite en la empresa.
-- **[015-R17]** Un contacto ya creado puede agregar y quitar un teléfono, un correo o un id de WhatsApp
+- **015-R17** Un contacto ya creado puede agregar y quitar un teléfono, un correo o un id de WhatsApp
   (`POST …/contactos/{c}/identidades` y `DELETE …/contactos/{c}/identidades/{i}`), con `contactos:manejar`, con la `version` del
   contacto (que sube) y con auditoría de etiquetas sin valores. Siempre queda al menos una identidad y un valor repetido en la
   empresa da 409. Al quitar la principal de un tipo, la más antigua de ese tipo pasa a ser la principal.
-- **[015-R18]** `contactos-api` lee por lotes: `resumenes(empresa, &[ContactoId])` devuelve los resúmenes en UNA sentencia, con un
+- **015-R18** `contactos-api` lee por lotes: `resumenes(empresa, &[ContactoId])` devuelve los resúmenes en UNA sentencia, con un
   tope de ids; los que no son de la empresa no salen.
 
 ## Escenarios de aceptación
