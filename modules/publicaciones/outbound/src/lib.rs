@@ -25,6 +25,7 @@ pub use ia::IaAdaptador;
 pub use lectura::LecturaPublicacionesPg;
 pub use otros_modulos::{
     ActoresDeUsuarios, AvisoPorTraza, EmpresasActivas, ImagenesEnArchivos, MarcasDeEmpresas,
+    MarcasVisiblesDeUsuarios,
 };
 pub use pedidos::PedidosDeIa;
 pub use prompts::PromptsEmbebidos;

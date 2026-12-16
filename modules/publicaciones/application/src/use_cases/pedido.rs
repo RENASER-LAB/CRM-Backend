@@ -2,13 +2,14 @@
 //! ([`Permiso::PublicacionesPedir`], con [`Actor::puede`]), que la marca exista y esté activa, y deja el pedido en la
 //! cola de IA con una clave idempotente. No produce nada: eso lo hace el trabajador con [`super::Procesador`]. Guarda
 //! en la entrada del trabajo quién pidió, para que el trabajador vuelva a comprobar su permiso (plan §7). Usa los
-//! puertos `EstadoDeEmpresa`, `LeerMarca`, `ColaPedidos`, `AuditarPedido` y `NuevoId`.
+//! puertos `EstadoDeEmpresa`, `LeerMarca`, `LeerMarcasVisibles`, `ColaPedidos`, `AuditarPedido` y `NuevoId`.
 
 use super::entrada::{DatosEvento, EntradaTrabajo, VERSION_ENTRADA};
 use super::error::ErrorPedido;
+use super::marcas_del_actor::marcas_del_actor;
 use crate::ports::outbound::{
-    ActorAuditoria, AuditarPedido, ColaPedidos, DatosAuditoria, EstadoDeEmpresa, LeerMarca, NuevoId,
-    NuevoPedido,
+    ActorAuditoria, AuditarPedido, ColaPedidos, DatosAuditoria, EstadoDeEmpresa, LeerMarca,
+    LeerMarcasVisibles, NuevoId, NuevoPedido,
 };
 use kernel::{Acceso, Actor, EmpresaId, MarcaId, Permiso};
 use publicaciones_domain::{Formato, Plataforma};
@@ -42,36 +43,40 @@ pub struct PedidoPublicacion {
 }
 
 /// El caso de uso de pedir. Se arma una vez con sus puertos y se usa por cada pedido.
-pub struct PedirPublicacion<E, M, C, A, I> {
+pub struct PedirPublicacion<E, M, C, A, I, V> {
     empresas: E,
     marcas: M,
     cola: C,
     auditoria: A,
     ids: I,
+    visibles: V,
 }
 
-impl<E, M, C, A, I> PedirPublicacion<E, M, C, A, I>
+impl<E, M, C, A, I, V> PedirPublicacion<E, M, C, A, I, V>
 where
     E: EstadoDeEmpresa,
     M: LeerMarca,
     C: ColaPedidos,
     A: AuditarPedido,
     I: NuevoId,
+    V: LeerMarcasVisibles,
 {
-    /// Arma el caso de uso con sus puertos: la empresa (activa o no), la marca, la cola, la auditoría y los ids.
-    pub fn nuevo(empresas: E, marcas: M, cola: C, auditoria: A, ids: I) -> Self {
+    /// Arma el caso de uso con sus puertos: la empresa (activa o no), la marca, la cola, la auditoría, los ids y las marcas
+    /// que ve cada persona.
+    pub fn nuevo(empresas: E, marcas: M, cola: C, auditoria: A, ids: I, visibles: V) -> Self {
         Self {
             empresas,
             marcas,
             cola,
             auditoria,
             ids,
+            visibles,
         }
     }
 
     /// Comprueba el permiso (lo ajeno se oculta; quien solo puede como admin de plataforma, sin membresía con el
     /// permiso en la empresa, recibe «sin permiso»: el trabajador no podría producir a su nombre), valida el pedido,
-    /// comprueba la marca, encola con clave idempotente y deja la auditoría con actor «equipo». Devuelve el id del
+    /// comprueba que la persona vea la marca (si no, se oculta como si no existiera, spec 019) y que exista y esté activa, encola con clave idempotente y deja la auditoría con actor «equipo». Devuelve el id del
     /// trabajo: el mismo si el pedido se repite con el mismo `id_pedido`. El trabajador lo toma con
     /// [`super::Procesador::procesar_siguiente`].
     pub async fn pedir(
@@ -111,6 +116,13 @@ where
             return Err(ErrorPedido::SinPermiso);
         }
         validar(&pedido)?;
+        // Spec 019: quien tiene marcas asignadas solo pide para ellas; una marca que no ve «no existe».
+        if !marcas_del_actor(&self.visibles, actor, empresa)
+            .await?
+            .permite(pedido.marca)
+        {
+            return Err(ErrorPedido::Oculto);
+        }
         let marca = self
             .marcas
             .marca(empresa, pedido.marca)

@@ -40,7 +40,8 @@ use publicaciones_application::use_cases::{
     PedirPublicacion, ServicioConsultasPedidos, ServicioConsultasPublicaciones,
 };
 use publicaciones_outbound::{
-    AuditoriaPedidoPg, EmpresasActivas, LecturaPublicacionesPg, MarcasDeEmpresas, PedidosDeIa,
+    AuditoriaPedidoPg, EmpresasActivas, LecturaPublicacionesPg, MarcasDeEmpresas, MarcasVisiblesDeUsuarios,
+    PedidosDeIa,
 };
 use roles_base::ComandosEmpresasConRolesBase;
 pub use roles_base::{completar_roles_ahora, completar_roles_cada};
@@ -49,8 +50,10 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
-use usuarios_application::{ServicioComandosUsuarios, ServicioConsultasUsuarios};
-use usuarios_outbound::{EmpresasPorApi, EscrituraUsuariosPg, LecturaUsuariosPg};
+use usuarios_application::{
+    ServicioComandosMarcasDePersona, ServicioComandosUsuarios, ServicioConsultasUsuarios,
+};
+use usuarios_outbound::{EmpresasPorApi, EscrituraUsuariosPg, LecturaUsuariosPg, MarcasPorApi};
 
 pub type ConsultasDeEmpresas = ServicioConsultasEmpresas<LecturaEmpresasPg>;
 /// Los comandos de contactos con su adaptador de PostgreSQL y la consulta a empresas por su API. Implementan también
@@ -130,6 +133,18 @@ pub fn servicios_de_contactos(
     )
 }
 
+/// Las marcas que ve cada persona, para que publicaciones filtre (spec 019): el servicio de consultas de usuarios, por su
+/// API pública (`ConsultaPersonas::marcas_visibles`), sobre el mismo pool.
+fn marcas_visibles_de_usuarios(
+    pool: &PgPool,
+    empresas: &Arc<ConsultasDeEmpresas>,
+) -> MarcasVisiblesDeUsuarios<ConsultasDeUsuarios> {
+    MarcasVisiblesDeUsuarios(ServicioConsultasUsuarios::nuevo(
+        LecturaUsuariosPg::nuevo(pool.clone()),
+        EmpresasPorApi(Arc::clone(empresas)),
+    ))
+}
+
 /// Cuánto se espera, desde que llega la señal de apagado, a que terminen los pedidos en curso y el envío de correo en curso,
 /// todo a la vez. Un envío puede tardar hasta 30 s (el tiempo máximo de `ConfigSmtp`) más lo que tarda en registrar su
 /// resultado; los pedidos tienen 10 s por defecto. La vuelta de roles base no se espera: se cancela al apagar (su tope de
@@ -203,6 +218,13 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         LecturaMarcasPg::nuevo(pool.clone()),
         LecturaEmpresasPg::nuevo(pool.clone()),
     ));
+    // Marcas por persona (spec 019): asignarlas es un servicio aparte de los comandos de usuarios porque consulta las marcas de
+    // la empresa por la API pública de empresas; la lectura (`GET`) es la de las consultas de usuarios.
+    let comandos_marcas_de_persona = Arc::new(ServicioComandosMarcasDePersona::nuevo(
+        EscrituraUsuariosPg::nuevo(pool.clone()),
+        EmpresasPorApi(Arc::clone(&consultas_empresas)),
+        MarcasPorApi(Arc::clone(&consultas_marcas)),
+    ));
     let identidad: Arc<Identidad> = Arc::new(ServicioIdentidad::nuevo(
         IntrospeccionKeycloak::nuevo(ConfigKeycloak {
             emisor: keycloak.emisor,
@@ -227,12 +249,14 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         agente::cola_de_pedidos(&pool, agente::config_para_encolar().map_err(a_error_de_config)?),
         AuditoriaPedidoPg::nuevo(pool.clone()),
         EntornoDelSistema,
+        marcas_visibles_de_usuarios(&pool, &consultas_empresas),
     ));
     let consultas_publicaciones = Arc::new(ServicioConsultasPublicaciones::nuevo(
         LecturaPublicacionesPg::nuevo(pool.clone()),
         EmpresasActivas(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
             pool.clone(),
         ))),
+        marcas_visibles_de_usuarios(&pool, &consultas_empresas),
     ));
     // Cómo va un pedido: el trabajo de la cola de IA que lo produce, visto por la consulta pública de IA.
     let consultas_pedidos = Arc::new(ServicioConsultasPedidos::nuevo(
@@ -246,6 +270,10 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         .merge(empresas_inbound::rutas_marcas(comandos_marcas, consultas_marcas))
         .merge(usuarios_inbound::rutas(
             comandos_usuarios_con_aviso,
+            Arc::clone(&consultas_usuarios),
+        ))
+        .merge(usuarios_inbound::rutas_de_marcas(
+            comandos_marcas_de_persona,
             consultas_usuarios,
         ))
         .merge(contactos_inbound::rutas(comandos_contactos, consultas_contactos))

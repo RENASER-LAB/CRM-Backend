@@ -4,8 +4,8 @@
 
 mod doble;
 
-use doble::{actor, actor_con, permisos_con, permisos_sin};
-use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, Permiso};
+use doble::{VisiblesDoble, actor, actor_con, permisos_con, permisos_sin};
+use kernel::{Actor, EmpresaId, ErrorAlmacen, Limite, MarcaId, MarcasVisibles, Permiso};
 use publicaciones_application::ports::inbound::{
     ConsultasPublicaciones, ErrorConsultas, FiltroPublicaciones,
 };
@@ -22,6 +22,7 @@ use uuid::Uuid;
 const EMPRESA: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xE1));
 const OTRA: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xE2));
 const MARCA: MarcaId = MarcaId::desde(Uuid::from_u128(0xA1));
+const OTRA_MARCA: MarcaId = MarcaId::desde(Uuid::from_u128(0xA2));
 
 fn resumen(n: u128, estado: Estado) -> ResumenPublicacion {
     ResumenPublicacion {
@@ -37,9 +38,13 @@ fn resumen(n: u128, estado: Estado) -> ResumenPublicacion {
 }
 
 fn vista(n: u128) -> PublicacionVista {
+    vista_de(n, MARCA)
+}
+
+fn vista_de(n: u128, marca: MarcaId) -> PublicacionVista {
     PublicacionVista {
         id: PublicacionId::desde(Uuid::from_u128(n)),
-        marca: MARCA,
+        marca,
         autor: Uuid::from_u128(0xC1),
         campana: None,
         formato: "carrusel".into(),
@@ -71,13 +76,18 @@ impl LeerPublicaciones for LecturaMem {
         &self,
         empresa: EmpresaId,
         id: PublicacionId,
+        marcas: &MarcasVisibles,
     ) -> Result<Option<PublicacionVista>, ErrorAlmacen> {
-        Ok(self.vista.clone().filter(|v| empresa == EMPRESA && v.id == id))
+        Ok(self
+            .vista
+            .clone()
+            .filter(|v| empresa == EMPRESA && v.id == id && marcas.permite(v.marca)))
     }
 
     async fn listar(
         &self,
         empresa: EmpresaId,
+        marcas: &MarcasVisibles,
         estado: Option<Estado>,
         despues: Option<CursorPublicaciones>,
         limite: Limite,
@@ -92,6 +102,7 @@ impl LeerPublicaciones for LecturaMem {
         Ok(self
             .filas
             .iter()
+            .filter(|f| marcas.permite(f.marca))
             .filter(|f| estado.is_none_or(|e| f.estado == e))
             .filter(|f| despues.is_none_or(|c| (f.creado_en, f.id) < (c.creado_en, c.id)))
             .take(usize::from(limite.valor()) + 1)
@@ -111,8 +122,15 @@ impl EstadoDeEmpresa for EmpresasMem {
     }
 }
 
-fn servicio(lectura: LecturaMem) -> ServicioConsultasPublicaciones<LecturaMem, EmpresasMem> {
-    ServicioConsultasPublicaciones::nuevo(lectura, EmpresasMem { activa: true })
+type Servicio = ServicioConsultasPublicaciones<LecturaMem, EmpresasMem, VisiblesDoble>;
+
+fn servicio(lectura: LecturaMem) -> Servicio {
+    servicio_con(lectura, VisiblesDoble::default())
+}
+
+/// El servicio con las marcas que ve la persona (spec 019).
+fn servicio_con(lectura: LecturaMem, visibles: VisiblesDoble) -> Servicio {
+    ServicioConsultasPublicaciones::nuevo(lectura, EmpresasMem { activa: true }, visibles)
 }
 
 fn filtro(estado: Option<&str>, limite: u16) -> FiltroPublicaciones<'_> {
@@ -200,7 +218,11 @@ async fn lo_ajeno_se_oculta_y_no_se_toca_la_lectura() {
 
 #[tokio::test]
 async fn una_empresa_suspendida_se_oculta() {
-    let s = ServicioConsultasPublicaciones::nuevo(LecturaMem::default(), EmpresasMem { activa: false });
+    let s = ServicioConsultasPublicaciones::nuevo(
+        LecturaMem::default(),
+        EmpresasMem { activa: false },
+        VisiblesDoble::default(),
+    );
     assert_eq!(
         s.listar(&actor("Gerencia", EMPRESA), EMPRESA, filtro(None, 10))
             .await
@@ -352,4 +374,119 @@ async fn si_el_administrador_le_da_el_permiso_de_ver_a_atencion_al_cliente_ya_ve
             .await
             .is_ok()
     );
+}
+
+/// Dos publicaciones de marcas distintas: la 2 de `MARCA` (la más vieja) y la 3 de `OTRA_MARCA`.
+fn con_dos_marcas() -> LecturaMem {
+    LecturaMem {
+        filas: vec![
+            ResumenPublicacion {
+                marca: OTRA_MARCA,
+                ..resumen(3, Estado::PorAprobar)
+            },
+            resumen(2, Estado::PorAprobar),
+        ],
+        vista: Some(vista_de(3, OTRA_MARCA)),
+        ..LecturaMem::default()
+    }
+}
+
+fn id(n: u128) -> PublicacionId {
+    PublicacionId::desde(Uuid::from_u128(n))
+}
+
+// Aceptación: 019-R2
+#[tokio::test]
+async fn quien_tiene_marcas_asignadas_solo_lista_y_ve_las_suyas() {
+    let visibles = VisiblesDoble::con(MarcasVisibles::Solo(vec![MARCA]));
+    let s = servicio_con(con_dos_marcas(), visibles.clone());
+    let a = actor("Marketing", EMPRESA);
+    let pagina = s.listar(&a, EMPRESA, filtro(None, 10)).await.unwrap();
+    let marcas: Vec<MarcaId> = pagina.datos.iter().map(|r| r.marca).collect();
+    assert_eq!(marcas, vec![MARCA], "la de la otra marca no sale en la lista");
+    // La publicación de una marca que no ve «no existe»: 404, no 403.
+    assert_eq!(
+        s.ver(&a, EMPRESA, id(3)).await.unwrap_err(),
+        ErrorConsultas::NoExiste
+    );
+    // Se le preguntó por la persona del actor en esa empresa.
+    let persona = a.usuario.unwrap();
+    assert_eq!(visibles.preguntas(), vec![(EMPRESA, persona), (EMPRESA, persona)]);
+}
+
+// Aceptación: 019-R2
+#[tokio::test]
+async fn quien_ve_todas_lista_y_ve_las_de_todas_las_marcas() {
+    let s = servicio_con(con_dos_marcas(), VisiblesDoble::con(MarcasVisibles::Todas));
+    let a = actor("Gerencia", EMPRESA);
+    let pagina = s.listar(&a, EMPRESA, filtro(None, 10)).await.unwrap();
+    assert_eq!(pagina.datos.len(), 2);
+    assert_eq!(s.ver(&a, EMPRESA, id(3)).await.unwrap().marca, OTRA_MARCA);
+}
+
+// Seguridad: sin marcas visibles no se ve nada, y es 404 y no 403 (no se revela que existe).
+// Aceptación: 019-R2
+#[tokio::test]
+async fn sin_ninguna_marca_visible_no_lista_nada_y_no_ve_ninguna() {
+    let s = servicio_con(con_dos_marcas(), VisiblesDoble::con(MarcasVisibles::Solo(vec![])));
+    let a = actor("Marketing", EMPRESA);
+    assert!(
+        s.listar(&a, EMPRESA, filtro(None, 10))
+            .await
+            .unwrap()
+            .datos
+            .is_empty()
+    );
+    assert_eq!(
+        s.ver(&a, EMPRESA, id(3)).await.unwrap_err(),
+        ErrorConsultas::NoExiste
+    );
+}
+
+// Seguridad: el admin de plataforma ve todo (como en `Actor::puede`) y quien no tiene persona enlazada, nada.
+#[tokio::test]
+async fn el_admin_de_plataforma_ve_todas_y_un_actor_sin_persona_ninguna() {
+    let restringido = VisiblesDoble::con(MarcasVisibles::Solo(vec![MARCA]));
+    let s = servicio_con(con_dos_marcas(), restringido.clone());
+    let admin = Actor {
+        usuario: None,
+        admin_plataforma: true,
+        membresias: vec![],
+    };
+    assert_eq!(
+        s.listar(&admin, EMPRESA, filtro(None, 10))
+            .await
+            .unwrap()
+            .datos
+            .len(),
+        2
+    );
+    assert!(
+        restringido.preguntas().is_empty(),
+        "al admin de plataforma no se le pregunta"
+    );
+    let sin_persona = Actor {
+        usuario: None,
+        ..actor("Marketing", EMPRESA)
+    };
+    assert!(
+        s.listar(&sin_persona, EMPRESA, filtro(None, 10))
+            .await
+            .unwrap()
+            .datos
+            .is_empty()
+    );
+}
+
+// Seguridad: primero el permiso. Quien no puede ver publicaciones recibe 403 sin que se consulten sus marcas.
+#[tokio::test]
+async fn sin_permiso_no_se_consultan_las_marcas() {
+    let visibles = VisiblesDoble::default();
+    let s = servicio_con(con_dos_marcas(), visibles.clone());
+    let a = actor("Atención al cliente", EMPRESA);
+    assert_eq!(
+        s.listar(&a, EMPRESA, filtro(None, 10)).await.unwrap_err(),
+        ErrorConsultas::SinPermiso
+    );
+    assert!(visibles.preguntas().is_empty());
 }

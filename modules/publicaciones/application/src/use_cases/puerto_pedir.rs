@@ -4,7 +4,9 @@
 use super::error::ErrorPedido;
 use super::pedido::{PedidoPublicacion, PedirPublicacion};
 use crate::ports::inbound::{DatosPedido, PedirPublicaciones};
-use crate::ports::outbound::{AuditarPedido, ColaPedidos, EstadoDeEmpresa, LeerMarca, NuevoId};
+use crate::ports::outbound::{
+    AuditarPedido, ColaPedidos, EstadoDeEmpresa, LeerMarca, LeerMarcasVisibles, NuevoId,
+};
 use kernel::{Actor, EmpresaId};
 use publicaciones_domain::{ErrorPublicacion, Formato, Plataforma};
 use uuid::Uuid;
@@ -39,13 +41,14 @@ fn a_pedido(d: DatosPedido) -> Result<PedidoPublicacion, ErrorPedido> {
     })
 }
 
-impl<E, M, C, A, I> PedirPublicaciones for PedirPublicacion<E, M, C, A, I>
+impl<E, M, C, A, I, V> PedirPublicaciones for PedirPublicacion<E, M, C, A, I, V>
 where
     E: EstadoDeEmpresa,
     M: LeerMarca,
     C: ColaPedidos,
     A: AuditarPedido,
     I: NuevoId,
+    V: LeerMarcasVisibles,
 {
     /// Convierte con [`a_pedido`] y pide con [`PedirPublicacion::pedir`]: permiso, marca activa, cola idempotente y auditoría.
     async fn pedir_publicacion(
