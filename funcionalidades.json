@@ -43,6 +43,12 @@
       "descripcion": "Contactos (fase 3, pieza 1): una persona por empresa con sus teléfonos E.164, correos e id de WhatsApp y su consentimiento con historial; lista paginada por cursor con búsqueda, ver, crear (409 si el teléfono ya existe), editar con versión y registrar consentimiento; permisos contactos:ver y contactos:manejar; seguridad por fila con FORCE y crm_app sin DELETE; auditoría en la misma transacción; API pública buscar_o_crear_por_telefono (idempotente) y resumen para chats y seguimiento",
       "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con dobles, integración contra PostgreSQL 18, topes de viajes y arquitectura) y scripts/e2e.sh en 0 con la sección «Contactos»",
       "estado": "pasa"
+    },
+    {
+      "id": "F17",
+      "descripcion": "Chats (fase 3, pieza 2): bandeja de conversaciones sin bot. Números de WhatsApp con sus chats en espera; bandeja paginada por cursor con filtros por número, sección y búsqueda (nombre o dígitos); detalle con mensajes paginados, pase, calificación y notas; tomar (responsable del número), responder (ventana de 24 h y plantillas aprobadas), pasar con nota, devolver al bot, resolver con motivo y anotar; permisos chats:ver y chats:atender; cola de salida con arriendo que lee y confirma el bot externo; API del bot (/v1/bot) con cuenta de servicio de Keycloak (mensaje entrante idempotente, pase a humano, calificación); seguridad por fila con FORCE, crm_app sin DELETE y auditoría en la misma transacción",
+      "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con dobles, integración contra PostgreSQL 18, seguridad demostrada fallando, topes de viajes y arquitectura) y scripts/e2e.sh en 0 con la sección «Chats»",
+      "estado": "pendiente"
     }
   ]
 }

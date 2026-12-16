@@ -81,6 +81,16 @@ Corto a propósito: lo viejo se borra (queda en git).
 - Las pruebas de seguridad se demostraron fallando (13 roturas, evidencia en el commit «las pruebas de seguridad se demostraron
   fallando»). Decisiones del agente por confirmar con el dueño: al final de la spec.
 
+## Estado verificado — 2026-12-15 (chats, rama `feature/fase-3-chats`, sobre `feature/fase-3-contactos`)
+- Spec 017 (`specs/017-chats/`): módulo `conversaciones` de cinco crates, esquema propio con 12 tablas (seguridad por fila con
+  FORCE, claves foráneas compuestas con `empresa_id`, `crm_app` sin `DELETE` ni corrección de lo que no se corrige), permisos
+  `chats:ver` y `chats:atender` (usuarios 0008), rutas del equipo en `/v1/empresas/{e}/…` y API del bot en
+  `/v1/bot/empresas/{e}/…` con su cuenta de servicio de Keycloak (`bot-whatsapp`, rol `bot`; `exigir_bot` en identidad).
+- Los mensajes del equipo salen por una cola de salida (`conversaciones.salidas`: arriendo de 120 s, 5 arriendos, lote de 50)
+  que lee y confirma el bot por la API; el contrato público es `conversaciones_api::SalidaDeMensajes`, para que Meta envíe
+  directo más adelante.
+- Pendiente del dueño: las 12 preguntas y las 6 decisiones del agente al final de la spec.
+
 ## Siguiente paso
 - Login: 2.ª ronda del revisor, verificador, PR (base `fix/3-nombre-por-empresa`) y aprobación del dueño.
 - En paralelo, tres features desde el login, cada una en su worktree: los cinco tipos de prueba (004), OpenAPI con
