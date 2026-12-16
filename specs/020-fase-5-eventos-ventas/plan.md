@@ -1,7 +1,7 @@
 # 020 · Plan técnico de la fase 5
 
-**Estado:** propuesto, por aprobar en el artifact «Plan de la fase 5: eventos y ventas». Sin código hasta que el dueño
-lo apruebe y hasta que contactos y seguimiento estén en main (decisión 8).
+**Estado:** aprobado por el dueño el 2026-12-16 (artifact https://claude.ai/artifact/DnWVCUAuegBKpNk21aJGDR). Sin código
+hasta que contactos y seguimiento estén en main (decisión 8). Permisos: al final de `kernel::Permiso`; su catálogo en usuarios 0011.
 
 ## 1. Fuentes
 - Diseño aprobado: `docs/bd/modelo.txt` y `bd.sql`:
