@@ -4,11 +4,11 @@
 # aprobar que dejó el agente), `sesion`, `pedir_como`, `esperar`, `comprobar` y `sql_empresa`.
 #
 # Qué prueba, contra el servicio real y Keycloak real:
-#   - Juan, de Gerencia, ve las publicaciones de las dos marcas;
+#   - Juan (que el agente dejó en Atención al cliente) pasa a Gerencia y ve las publicaciones de las dos marcas;
 #   - pasa a Marketing, Rosa le asigna solo la marca A y Juan deja de ver las de la B (lista, ver una y pedir = 404);
 #   - Gerencia y el Administrador siguen viendo todo aunque tengan marcas asignadas, y Juan (sin permiso) no puede asignar (403);
 #   - una marca que no es de la empresa es 422, y las asignaciones quedaron en la auditoría;
-#   - quitarle las marcas a Juan le devuelve todas. Al final Juan vuelve a Gerencia, como lo dejó el resto del E2E.
+#   - quitarle las marcas a Juan le devuelve todas. Al final Juan vuelve al rol en que lo encontró.
 
 # marcas_listadas TOKEN → las marcas distintas de las publicaciones que lista ese token, ordenadas y separadas por espacio.
 marcas_listadas() {
@@ -23,10 +23,16 @@ publicacion_de_marca() {
   jq -r --arg m "$1" '[.datos[] | select(.marca == $m)][0].id' <<<"$CUERPO"
 }
 
+# cambiar_rol_de_juan USUARIO ROL_ID → Rosa le cambia el rol a Juan con la versión que tiene hoy; deja la respuesta en $ESTADO y $CUERPO.
+cambiar_rol_de_juan() {
+  pedir_como "$ROSA3" GET "/v1/empresas/$LOG/usuarios/$1"
+  pedir_como "$ROSA3" PATCH "/v1/empresas/$LOG/usuarios/$1" "{\"version\":$(jq -r .version <<<"$CUERPO"),\"rol_id\":\"$2\"}"
+}
+
 probar_marcas_por_persona() {
   echo "Marcas por persona (spec 019)"
   sesion rosa ROSA3; sesion juan JUAN3
-  local ambas esperadas usuarios juan version marketing gerencia pub_a pub_b
+  local ambas esperadas juan marketing gerencia original pub_a pub_b
   ambas=$(printf '%s\n%s\n' "$MARCA_A" "$MARCA_B" | sort | paste -sd' ')
   pub_a=$(publicacion_de_marca "$MARCA_A"); pub_b=$(publicacion_de_marca "$MARCA_B")
   pedir_como "$ROSA3" GET "/v1/empresas/$LOG/roles"
@@ -34,12 +40,13 @@ probar_marcas_por_persona() {
   gerencia=$(jq -r '.[] | select(.nombre=="Gerencia") | .id' <<<"$CUERPO")
   pedir_como "$ROSA3" GET "/v1/empresas/$LOG/usuarios?limite=100"
   juan=$(jq -r '.datos[] | select(.correo=="juan@renaser.pe") | .usuario_id' <<<"$CUERPO")
+  original=$(jq -r '.datos[] | select(.correo=="juan@renaser.pe") | .rol.id' <<<"$CUERPO")
 
+  cambiar_rol_de_juan "$juan" "$gerencia"; esperar "Juan pasa a Gerencia" 200 .rol.nombre Gerencia
   comprobar "Juan, de Gerencia, ve las publicaciones de las dos marcas" "$ambas" "$(marcas_listadas "$JUAN3")"
 
   # Juan pasa a Marketing: es de los roles que sí se restringen.
-  pedir_como "$ROSA3" GET "/v1/empresas/$LOG/usuarios/$juan"; version=$(jq -r .version <<<"$CUERPO")
-  pedir_como "$ROSA3" PATCH "/v1/empresas/$LOG/usuarios/$juan" "{\"version\":$version,\"rol_id\":\"$marketing\"}"
+  cambiar_rol_de_juan "$juan" "$marketing"
   esperar "Juan pasa a Marketing" 200 .rol.nombre Marketing
   comprobar "Marketing sin marcas asignadas ve las de las dos marcas" "$ambas" "$(marcas_listadas "$JUAN3")"
 
@@ -64,11 +71,12 @@ probar_marcas_por_persona() {
   pedir_como "$ROSA3" GET "/v1/empresas/$AJENA/usuarios/$juan/marcas"; esperar "las marcas de una empresa ajena son 404" 404
 
   # Gerencia ve todo aunque le asignen marcas; quitarlas devuelve la vista completa.
-  pedir_como "$ROSA3" PATCH "/v1/empresas/$LOG/usuarios/$juan" "{\"version\":$((version + 1)),\"rol_id\":\"$gerencia\"}"
+  cambiar_rol_de_juan "$juan" "$gerencia"
   esperar "Juan vuelve a Gerencia con la marca A asignada" 200 .rol.nombre Gerencia
   comprobar "Gerencia ve todas aunque tenga la marca A asignada" "$ambas" "$(marcas_listadas "$JUAN3")"
   pedir_como "$ROSA3" PUT "/v1/empresas/$LOG/usuarios/$juan/marcas" '{"marcas":[]}'
   esperar "Rosa le quita las marcas" 200 '.marcas | length' 0
+  cambiar_rol_de_juan "$juan" "$original"; esperar "Juan vuelve al rol en que lo encontró" 200 .rol.id "$original"
 
   esperadas=$(sql_empresa "$LOG" <<<"SELECT count(*) FROM usuarios.auditoria WHERE accion = 'asignar_marcas' AND entidad_id = '$juan';")
   comprobar "las dos asignaciones que cambiaron algo quedaron en la auditoría" 2 "$esperadas"
