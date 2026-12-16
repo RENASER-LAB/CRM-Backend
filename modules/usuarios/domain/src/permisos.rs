@@ -153,7 +153,11 @@ mod pruebas {
             .contains(&rol);
             assert_eq!(p.contains(&Permiso::ChatsAtender), atiende, "{rol}");
             // Solo el Administrador da de alta números, plantillas y respuestas rápidas (decisión del dueño, 2026-12-16).
-            assert_eq!(p.contains(&Permiso::ChatsAdministrar), rol == ROL_ADMINISTRADOR, "{rol}");
+            assert_eq!(
+                p.contains(&Permiso::ChatsAdministrar),
+                rol == ROL_ADMINISTRADOR,
+                "{rol}"
+            );
         }
     }
 

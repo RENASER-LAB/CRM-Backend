@@ -6,10 +6,10 @@ use crate::auditoria::{self, ENTIDAD_MENSAJE};
 use crate::escritura::EscrituraChatsPg;
 use conversaciones_application::EntranteRegistrado;
 use conversaciones_application::ports::outbound::{
-    EntranteAGuardar, ErrorGuardar, GuardarCalificacion, GuardarEntrante, GuardarMensajeDelBot,
-    ReconocerEntrante, Reconocido,
+    CuentasDelBot, EntranteAGuardar, ErrorGuardar, GuardarCalificacion, GuardarEntrante,
+    GuardarMensajeDelBot, LineaDelBot, ReconocerEntrante,
 };
-use conversaciones_domain::{IdExterno, MensajeNuevo, NuevaCalificacion, TelefonoDeLinea};
+use conversaciones_domain::{IdExterno, MensajeNuevo, NuevaCalificacion};
 use kernel::{Autor, CanalId, ConversacionId, EmpresaId, ErrorAlmacen, MensajeId};
 use plataforma::bd::{error_almacen, transaccion_de};
 use serde_json::{Value, json};
@@ -38,14 +38,16 @@ const SQL_MENSAJE_ENTRANTE: &str = "INSERT INTO conversaciones.mensajes
     ON CONFLICT (empresa_id, id_externo) DO NOTHING
     RETURNING id";
 
-/// El mensaje que ya tiene ese `id_externo`, con su chat.
-const SQL_EXISTENTE: &str =
-    "SELECT conversacion_id, id FROM conversaciones.mensajes WHERE empresa_id = $1 AND id_externo = $2";
+/// El mensaje de esa línea que ya tiene ese `id_externo`, con su chat. Uno de otra línea no cuenta: la cuenta de un número no
+/// se entera de lo de otro.
+const SQL_EXISTENTE: &str = "SELECT m.conversacion_id, m.id FROM conversaciones.mensajes m
+    JOIN conversaciones.conversaciones c ON c.empresa_id = m.empresa_id AND c.id = m.conversacion_id
+    WHERE m.empresa_id = $1 AND c.canal_id = $2 AND m.id_externo = $3";
 
 /// Guarda el mensaje del bot en el chat, solo si el chat es de la empresa, y le sube la fecha del último mensaje. Devuelve el
 /// id nuevo (si no estaba), si el chat existe y el id que ya tenía ese `id_externo`.
 const SQL_MENSAJE_DEL_BOT: &str = "WITH chat AS (
-        SELECT id FROM conversaciones.conversaciones WHERE empresa_id = $1 AND id = $2),
+        SELECT id FROM conversaciones.conversaciones WHERE empresa_id = $1 AND id = $2 AND canal_id = $7),
     nuevo AS (
         INSERT INTO conversaciones.mensajes
             (empresa_id, conversacion_id, autor_tipo, tipo, contenido, id_externo, enviado_en)
@@ -56,7 +58,8 @@ const SQL_MENSAJE_DEL_BOT: &str = "WITH chat AS (
         UPDATE conversaciones.conversaciones c SET ultimo_mensaje_en = GREATEST(c.ultimo_mensaje_en, n.enviado_en)
         FROM nuevo n WHERE c.empresa_id = $1 AND c.id = $2 RETURNING c.id)
     SELECT (SELECT id FROM nuevo), EXISTS (SELECT 1 FROM chat),
-           (SELECT id FROM conversaciones.mensajes WHERE empresa_id = $1 AND id_externo = $5)";
+           (SELECT m.id FROM conversaciones.mensajes m JOIN chat c ON c.id = m.conversacion_id
+            WHERE m.empresa_id = $1 AND m.id_externo = $5)";
 
 /// El texto de un mensaje, a lo que guarda la base (`NULL` si no trae).
 fn contenido(m: &MensajeNuevo) -> Option<&str> {
@@ -67,10 +70,12 @@ fn contenido(m: &MensajeNuevo) -> Option<&str> {
 async fn existente(
     con: &mut PgConnection,
     empresa: EmpresaId,
+    linea: CanalId,
     id_externo: &str,
 ) -> Result<Option<(ConversacionId, MensajeId)>, ErrorAlmacen> {
     let fila: Option<(Uuid, Uuid)> = sqlx::query_as(SQL_EXISTENTE)
         .bind(empresa.valor())
+        .bind(linea.valor())
         .bind(id_externo)
         .fetch_optional(con)
         .await
@@ -79,32 +84,36 @@ async fn existente(
 }
 
 impl ReconocerEntrante for EscrituraChatsPg {
-    /// Una sola lectura: la línea con ese teléfono y el mensaje con ese `id_externo`, en la transacción de la empresa.
+    /// Una sola lectura ([`SQL_EXISTENTE`]) en la transacción de la empresa: el mensaje de esa línea con ese `id_externo`.
     async fn reconocer(
         &self,
         empresa: EmpresaId,
-        linea: &TelefonoDeLinea,
+        linea: CanalId,
         id_externo: &IdExterno,
-    ) -> Result<Reconocido, ErrorAlmacen> {
+    ) -> Result<Option<(ConversacionId, MensajeId)>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let (canal, chat, mensaje): (Option<Uuid>, Option<Uuid>, Option<Uuid>) = sqlx::query_as(
-            "SELECT (SELECT canal_id FROM conversaciones.lineas_whatsapp WHERE empresa_id = $1 AND telefono_e164 = $2),
-                    (SELECT conversacion_id FROM conversaciones.mensajes WHERE empresa_id = $1 AND id_externo = $3),
-                    (SELECT id FROM conversaciones.mensajes WHERE empresa_id = $1 AND id_externo = $3)",
+        let r = existente(&mut tx, empresa, linea, id_externo.como_texto()).await?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(r)
+    }
+}
+
+impl CuentasDelBot for EscrituraChatsPg {
+    /// Una sola sentencia: la función `conversaciones.linea_del_cliente` (migración 0001) fija `app.cliente_bot` y lee el
+    /// número cuyo `client_id` es ese; la política `del_cliente_bot` deja ver solo ese. Sin empresa fijada: de aquí sale.
+    async fn de_cliente(&self, cliente: &str) -> Result<Option<LineaDelBot>, ErrorAlmacen> {
+        let fila: Option<(Uuid, Uuid, String)> = sqlx::query_as(
+            "SELECT empresa_id, canal_id, telefono_e164 FROM conversaciones.linea_del_cliente($1)",
         )
-        .bind(empresa.valor())
-        .bind(linea.como_texto())
-        .bind(id_externo.como_texto())
-        .fetch_one(&mut *tx)
+        .bind(cliente)
+        .fetch_optional(&self.pool)
         .await
         .map_err(error_almacen)?;
-        tx.commit().await.map_err(error_almacen)?;
-        Ok(Reconocido {
-            linea: canal.map(CanalId::desde),
-            existente: chat
-                .zip(mensaje)
-                .map(|(c, m)| (ConversacionId::desde(c), MensajeId::desde(m))),
-        })
+        Ok(fila.map(|(empresa, linea, telefono)| LineaDelBot {
+            empresa: EmpresaId::desde(empresa),
+            linea: CanalId::desde(linea),
+            telefono,
+        }))
     }
 }
 
@@ -145,9 +154,11 @@ impl GuardarEntrante for EscrituraChatsPg {
         let Some(mensaje) = mensaje else {
             tx.rollback().await.map_err(error_almacen)?;
             let mut tx = transaccion_de(&self.pool, empresa).await?;
-            let (conversacion, mensaje) = existente(&mut tx, empresa, e.mensaje.id_externo.como_texto())
-                .await?
-                .ok_or_else(|| ErrorAlmacen::Interno("el mensaje repetido ya no aparece".into()))?;
+            // Si lo que choca es de OTRO número, no se revela: el id ya está usado.
+            let (conversacion, mensaje) =
+                existente(&mut tx, empresa, e.linea, e.mensaje.id_externo.como_texto())
+                    .await?
+                    .ok_or(ErrorGuardar::IdExternoRepetido)?;
             tx.commit().await.map_err(error_almacen)?;
             return Ok(EntranteRegistrado {
                 conversacion,
@@ -184,6 +195,7 @@ impl GuardarMensajeDelBot for EscrituraChatsPg {
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        linea: CanalId,
         conversacion: ConversacionId,
         m: &MensajeNuevo,
     ) -> Result<(MensajeId, bool), ErrorGuardar> {
@@ -195,6 +207,7 @@ impl GuardarMensajeDelBot for EscrituraChatsPg {
             .bind(contenido(m))
             .bind(m.id_externo.como_texto())
             .bind(m.enviado_en)
+            .bind(linea.valor())
             .fetch_one(&mut *tx)
             .await
             .map_err(error_almacen)?;
@@ -218,10 +231,10 @@ impl GuardarMensajeDelBot for EscrituraChatsPg {
         }
         let id = match ya {
             Some(id) => id,
-            None => existente(&mut tx, empresa, m.id_externo.como_texto())
+            None => existente(&mut tx, empresa, linea, m.id_externo.como_texto())
                 .await?
                 .map(|(_, m)| m.valor())
-                .ok_or_else(|| ErrorAlmacen::Interno("el mensaje repetido ya no aparece".into()))?,
+                .ok_or(ErrorGuardar::IdExternoRepetido)?,
         };
         tx.commit().await.map_err(error_almacen)?;
         Ok((MensajeId::desde(id), true))
@@ -229,30 +242,32 @@ impl GuardarMensajeDelBot for EscrituraChatsPg {
 }
 
 impl GuardarCalificacion for EscrituraChatsPg {
-    /// Agrega la fila; la clave foránea compuesta con `empresa_id` rechaza un chat de otra empresa (no existe). Anota
+    /// Agrega la fila solo si el chat es de la empresa y de esa línea (`INSERT … SELECT` del chat); si no, no existe. Anota
     /// `calificar` con la temperatura, sin la razón (puede nombrar a la persona).
     async fn guardar_calificacion(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        linea: CanalId,
         conversacion: ConversacionId,
         c: &NuevaCalificacion,
     ) -> Result<(), ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let id: Uuid = sqlx::query_scalar(
+        let id: Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO conversaciones.calificaciones (empresa_id, conversacion_id, temperatura, razon)
-             VALUES ($1, $2, $3, $4) RETURNING id",
+             SELECT c.empresa_id, c.id, $4, $5 FROM conversaciones.conversaciones c
+             WHERE c.empresa_id = $1 AND c.id = $2 AND c.canal_id = $3
+             RETURNING id",
         )
         .bind(empresa.valor())
         .bind(conversacion.valor())
+        .bind(linea.valor())
         .bind(c.temperatura.codigo())
         .bind(c.razon.como_texto())
-        .fetch_one(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
-        .map_err(|e| match e {
-            sqlx::Error::Database(ref d) if d.is_foreign_key_violation() => ErrorGuardar::NoExiste,
-            otro => ErrorGuardar::Almacen(error_almacen(otro)),
-        })?;
+        .map_err(error_almacen)?;
+        let id = id.ok_or(ErrorGuardar::NoExiste)?;
         let despues = json!({"conversacion_id": conversacion.valor(), "temperatura": c.temperatura.codigo()});
         let cambios = auditoria::cambios(Value::Null, despues)?;
         let evento = auditoria::evento(empresa, autor, "calificar", "calificacion", Some(id), cambios);

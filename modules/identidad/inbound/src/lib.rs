@@ -159,7 +159,9 @@ mod pruebas {
     impl ResolverBot for FalsoBot {
         async fn validar_bot(&self, token: &str) -> Result<CuentaBot, ErrorAcceso> {
             match token {
-                "bot" => Ok(CuentaBot { cliente: "bot-prueba".into() }),
+                "bot" => Ok(CuentaBot {
+                    cliente: "bot-prueba".into(),
+                }),
                 "persona" => Err(ErrorAcceso::NoEsBot),
                 "caido" => Err(ErrorIntrospeccion("sin respuesta".into()).into()),
                 _ => Err(ErrorSesion::Inactivo.into()),

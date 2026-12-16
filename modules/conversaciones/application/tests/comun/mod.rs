@@ -7,17 +7,17 @@
 use conversaciones_api::{ARRIENDOS_MAXIMOS, ConfirmacionDeEntrega, Entrega, MensajeParaEnviar};
 use conversaciones_application::ports::outbound::{
     CargarChat, CargarPlantilla, ChatCargado, ColaDeSalida, ConsultaAsesores, ConsultaEmpresa,
-    ContactoDelChat, ContactosDelChat, EntranteAGuardar, ErrorContacto, ErrorGuardar, EstadoEmpresa,
-    FiltroLectura, GuardarCalificacion, GuardarCambio, GuardarEntrante, GuardarMensajeDelBot, GuardarNota,
-    GuardarRespuesta, LeerBandeja, LeerChat, LeerLineas, LeerPlantillas, LeerRespuestasRapidas,
-    MensajeGuardado, NotaGuardada, ReconocerEntrante, Reconocido, Reloj,
+    ContactoDelChat, ContactosDelChat, CuentasDelBot, EntranteAGuardar, ErrorContacto, ErrorGuardar,
+    EstadoEmpresa, FiltroLectura, GuardarCalificacion, GuardarCambio, GuardarEntrante, GuardarMensajeDelBot,
+    GuardarNota, GuardarRespuesta, LeerBandeja, LeerChat, LeerLineas, LeerPlantillas, LeerRespuestasRapidas,
+    LineaDelBot, MensajeGuardado, NotaGuardada, ReconocerEntrante, Reloj,
 };
 use conversaciones_application::{
     ChatDetalleVista, ChatResumenVista, EntranteRegistrado, LineaVista, PlantillaVista, RespuestaRapidaVista,
 };
 use conversaciones_domain::{
     AutorMensaje, Cambio, Conversacion, CursorMensajes, DatosConversacion, EstadoConversacion, EstadoEntrega,
-    IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, Plantilla, TelefonoDeLinea, Tema,
+    IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, Plantilla, Tema,
 };
 use kernel::{
     Actor, Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, Limite, Membresia, MensajeId,
@@ -34,6 +34,19 @@ pub const ANA: UsuarioId = UsuarioId::desde(Uuid::from_u128(1));
 pub const LUIS: UsuarioId = UsuarioId::desde(Uuid::from_u128(2));
 pub const LINEA: CanalId = CanalId::desde(Uuid::from_u128(0x10));
 pub const TELEFONO_LINEA: &str = "+51900000930";
+/// Un segundo número de la misma empresa, con su propia cuenta de servicio.
+pub const LINEA_B: CanalId = CanalId::desde(Uuid::from_u128(0x11));
+pub const TELEFONO_LINEA_B: &str = "+51900000318";
+/// Las cuentas de servicio (`client_id` de Keycloak) del número A y del B.
+pub const CLIENTE_A: &str = "bot-a";
+pub const CLIENTE_B: &str = "bot-b";
+
+/// La cuenta de servicio de un cliente de Keycloak, como la deja el middleware del bot.
+pub fn cuenta(cliente: &str) -> kernel::CuentaBot {
+    kernel::CuentaBot {
+        cliente: cliente.to_owned(),
+    }
+}
 
 /// Una conversación guardada, con su empresa.
 #[derive(Clone)]
@@ -128,6 +141,17 @@ impl Mundo {
         asesor: Option<UsuarioId>,
         ultimo: Option<OffsetDateTime>,
     ) -> ConversacionId {
+        self.chat_en(LINEA, estado, asesor, ultimo)
+    }
+
+    /// Lo mismo, en el número que se diga.
+    pub fn chat_en(
+        &self,
+        linea: CanalId,
+        estado: EstadoConversacion,
+        asesor: Option<UsuarioId>,
+        ultimo: Option<OffsetDateTime>,
+    ) -> ConversacionId {
         self.con(|d| {
             d.siguiente += 1;
             let id = ConversacionId::desde(Uuid::from_u128(d.siguiente));
@@ -136,7 +160,7 @@ impl Mundo {
             let chat = Conversacion::reconstruir(DatosConversacion {
                 id,
                 contacto: ContactoId::desde(Uuid::from_u128(0xC0)),
-                canal: LINEA,
+                canal: linea,
                 tema: Tema::Cliente,
                 estado,
                 asesor,
@@ -210,6 +234,14 @@ fn fila(d: &mut Datos, empresa: EmpresaId, id: ConversacionId) -> Option<&mut Fi
     d.chats
         .iter_mut()
         .find(|f| f.empresa == empresa && f.chat.id() == id)
+}
+
+/// El número de un chat guardado.
+fn canal_de_chat(d: &Datos, chat: ConversacionId) -> Option<CanalId> {
+    d.chats
+        .iter()
+        .find(|f| f.chat.id() == chat)
+        .map(|f| f.chat.canal())
 }
 
 fn tipo_de(autor: &Autor) -> &'static str {
@@ -389,20 +421,41 @@ impl GuardarNota for Mundo {
 }
 
 impl ReconocerEntrante for Mundo {
+    /// El mensaje de esa línea con ese `id_externo`; uno de otra línea no cuenta.
     async fn reconocer(
         &self,
         _: EmpresaId,
-        linea: &TelefonoDeLinea,
+        linea: CanalId,
         id_externo: &IdExterno,
-    ) -> Result<Reconocido, ErrorAlmacen> {
-        Ok(self.con(|d| Reconocido {
-            linea: (linea.como_texto() == TELEFONO_LINEA).then_some(LINEA),
-            existente: d
-                .mensajes
+    ) -> Result<Option<(ConversacionId, MensajeId)>, ErrorAlmacen> {
+        Ok(self.con(|d| {
+            d.mensajes
                 .iter()
-                .find(|m| m.id_externo.as_deref() == Some(id_externo.como_texto()))
-                .map(|m| (m.chat, m.id)),
+                .find(|m| {
+                    m.id_externo.as_deref() == Some(id_externo.como_texto())
+                        && canal_de_chat(d, m.chat) == Some(linea)
+                })
+                .map(|m| (m.chat, m.id))
         }))
+    }
+}
+
+impl CuentasDelBot for Mundo {
+    /// Cada cuenta es de un número: `bot-a` del A y `bot-b` del B; otra no es de ninguno.
+    async fn de_cliente(&self, cliente: &str) -> Result<Option<LineaDelBot>, ErrorAlmacen> {
+        Ok(match cliente {
+            CLIENTE_A => Some(LineaDelBot {
+                empresa: EMPRESA,
+                linea: LINEA,
+                telefono: TELEFONO_LINEA.into(),
+            }),
+            CLIENTE_B => Some(LineaDelBot {
+                empresa: EMPRESA,
+                linea: LINEA_B,
+                telefono: TELEFONO_LINEA_B.into(),
+            }),
+            _ => None,
+        })
     }
 }
 
@@ -420,6 +473,10 @@ impl GuardarEntrante for Mundo {
                 .iter()
                 .find(|m| m.id_externo.as_deref() == Some(e.mensaje.id_externo.como_texto()))
             {
+                // Como en la base: un id ya usado en OTRO número no es un duplicado de este; choca sin decir de quién es.
+                if canal_de_chat(d, m.chat) != Some(e.linea) {
+                    return Err(ErrorGuardar::IdExternoRepetido);
+                }
                 return Ok(EntranteRegistrado {
                     conversacion: m.chat,
                     mensaje: m.id,
@@ -497,16 +554,24 @@ impl GuardarMensajeDelBot for Mundo {
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        linea: CanalId,
         conversacion: ConversacionId,
         m: &MensajeNuevo,
     ) -> Result<(MensajeId, bool), ErrorGuardar> {
         self.con(|d| {
+            if canal_de_chat(d, conversacion) != Some(linea) {
+                return Err(ErrorGuardar::NoExiste);
+            }
             if let Some(x) = d
                 .mensajes
                 .iter()
                 .find(|x| x.id_externo.as_deref() == Some(m.id_externo.como_texto()))
             {
-                return Ok((x.id, true));
+                return if canal_de_chat(d, x.chat) == Some(linea) {
+                    Ok((x.id, true))
+                } else {
+                    Err(ErrorGuardar::IdExternoRepetido)
+                };
             }
             fila(d, empresa, conversacion).ok_or(ErrorGuardar::NoExiste)?;
             d.siguiente += 1;
@@ -530,11 +595,15 @@ impl GuardarCalificacion for Mundo {
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        linea: CanalId,
         conversacion: ConversacionId,
         c: &NuevaCalificacion,
     ) -> Result<(), ErrorGuardar> {
         self.con(|d| {
             fila(d, empresa, conversacion).ok_or(ErrorGuardar::NoExiste)?;
+            if canal_de_chat(d, conversacion) != Some(linea) {
+                return Err(ErrorGuardar::NoExiste);
+            }
             d.calificaciones.push((conversacion, c.temperatura.codigo()));
             d.auditoria.push((tipo_de(autor), "calificar"));
             Ok(())
@@ -549,12 +618,21 @@ impl ColaDeSalida for Mundo {
         &self,
         autor: &Autor,
         _: EmpresaId,
+        linea: CanalId,
         limite: u16,
     ) -> Result<Vec<MensajeParaEnviar>, ErrorAlmacen> {
         self.con(|d| {
             let mut dados = Vec::new();
             let ids: Vec<usize> = (0..d.salidas.len())
                 .filter(|i| matches!(d.salidas[*i].estado, "pendiente" | "vencida"))
+                .filter(|i| {
+                    let mensaje = d.salidas[*i].mensaje;
+                    d.mensajes
+                        .iter()
+                        .find(|m| m.id == mensaje)
+                        .and_then(|m| canal_de_chat(d, m.chat))
+                        == Some(linea)
+                })
                 .collect();
             for i in ids {
                 if dados.len() >= usize::from(limite) {
@@ -577,7 +655,12 @@ impl ColaDeSalida for Mundo {
                 dados.push(MensajeParaEnviar {
                     id: m.id,
                     conversacion: m.chat,
-                    desde_linea: TELEFONO_LINEA.into(),
+                    desde_linea: if linea == LINEA_B {
+                        TELEFONO_LINEA_B
+                    } else {
+                        TELEFONO_LINEA
+                    }
+                    .into(),
                     para_telefono: Some("+51987654321".into()),
                     tipo: "texto",
                     contenido: m.contenido.unwrap_or_default(),
@@ -596,14 +679,14 @@ impl ColaDeSalida for Mundo {
         &self,
         autor: &Autor,
         _: EmpresaId,
+        linea: CanalId,
         mensaje: MensajeId,
         c: &ConfirmacionDeEntrega,
     ) -> Result<Entrega, ErrorGuardar> {
         self.con(|d| {
-            let pos = d
-                .mensajes
-                .iter()
-                .position(|m| m.id == mensaje && m.autor == AutorMensaje::Equipo);
+            let pos = d.mensajes.iter().position(|m| {
+                m.id == mensaje && m.autor == AutorMensaje::Equipo && canal_de_chat(d, m.chat) == Some(linea)
+            });
             let m = &mut d.mensajes[pos.ok_or(ErrorGuardar::NoExiste)?];
             let nuevo = match c.estado {
                 Entrega::Enviado => EstadoEntrega::Enviado,

@@ -125,7 +125,6 @@ impl From<NotaEntradaDto> for Anotar {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EntranteDto {
-    telefono_linea: String,
     telefono_contacto: String,
     tema: Option<String>,
     tipo: Option<String>,
@@ -138,7 +137,6 @@ pub struct EntranteDto {
 impl From<EntranteDto> for EntranteDelBot {
     fn from(d: EntranteDto) -> Self {
         Self {
-            telefono_linea: d.telefono_linea,
             telefono_contacto: d.telefono_contacto,
             tema: d.tema,
             tipo: d.tipo.unwrap_or_else(|| "texto".to_owned()),

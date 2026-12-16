@@ -209,7 +209,12 @@ async fn la_cuenta_del_bot_valida_como_bot_y_no_como_persona() {
             datos("kc-admin", "admin@x.pe", true, &[ROL_ADMIN_PLATAFORMA]),
         ),
     ]);
-    assert_eq!(s.validar_bot("bot").await, Ok(CuentaBot { cliente: "cliente-kc-bot".into() }));
+    assert_eq!(
+        s.validar_bot("bot").await,
+        Ok(CuentaBot {
+            cliente: "cliente-kc-bot".into()
+        })
+    );
     // Una persona (con o sin admin-plataforma) no es el bot.
     assert_eq!(s.validar_bot("rosa").await, Err(ErrorAcceso::NoEsBot));
     assert_eq!(s.validar_bot("admin").await, Err(ErrorAcceso::NoEsBot));
@@ -220,7 +225,10 @@ async fn la_cuenta_del_bot_valida_como_bot_y_no_como_persona() {
 #[tokio::test]
 async fn una_cuenta_con_el_rol_bot_pero_sin_cliente_no_es_una_cuenta_de_numero() {
     // Aceptación: 017-A38
-    let sin_cliente = DatosToken { cliente: None, ..datos("kc-bot", "", false, &[ROL_BOT]) };
+    let sin_cliente = DatosToken {
+        cliente: None,
+        ..datos("kc-bot", "", false, &[ROL_BOT])
+    };
     let s = servicio(&[("bot", sin_cliente)]);
     assert_eq!(s.validar_bot("bot").await, Err(ErrorAcceso::NoEsBot));
 }

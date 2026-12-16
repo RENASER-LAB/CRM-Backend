@@ -256,7 +256,13 @@ impl PersonasGlobales for LecturaUsuariosPg {
         .await
         .map_err(error_almacen)?;
         tx.commit().await.map_err(error_almacen)?;
-        Ok(filas.into_iter().map(|(id, nombre)| PersonaConPermiso { id: UsuarioId::desde(id), nombre }).collect())
+        Ok(filas
+            .into_iter()
+            .map(|(id, nombre)| PersonaConPermiso {
+                id: UsuarioId::desde(id),
+                nombre,
+            })
+            .collect())
     }
 }
 

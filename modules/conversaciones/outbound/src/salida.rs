@@ -7,18 +7,23 @@ use crate::escritura::EscrituraChatsPg;
 use conversaciones_api::{ARRIENDO, ARRIENDOS_MAXIMOS, ConfirmacionDeEntrega, Entrega, MensajeParaEnviar};
 use conversaciones_application::ports::outbound::{ColaDeSalida, ErrorGuardar};
 use conversaciones_domain::EstadoEntrega;
-use kernel::{Autor, ConversacionId, EmpresaId, ErrorAlmacen, MensajeId};
+use kernel::{Autor, CanalId, ConversacionId, EmpresaId, ErrorAlmacen, MensajeId};
 use plataforma::bd::{error_almacen, transaccion_de, viola_unica};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-/// Arrienda el lote en UNA sentencia: da por fallidos los mensajes cuyo arriendo venció habiendo agotado sus intentos
+/// Arrienda el lote de UNA línea (`$5`; nunca toca mensajes de otro número) en UNA sentencia: da por fallidos los mensajes cuyo arriendo venció habiendo agotado sus intentos
 /// (`vencidos`, y su mensaje queda `fallido`), toma los más antiguos pendientes o de arriendo vencido que no hayan agotado los
 /// suyos (`FOR UPDATE SKIP LOCKED`: dos lectores a la vez no reciben el mismo), sube sus intentos y corre su arriendo. Devuelve
 /// una fila por mensaje arrendado (`clase = 'arrendado'`, con lo necesario para enviarlo) y una por cada uno que se agotó.
-const SQL_ARRENDAR: &str = "WITH vencidos AS (
+const SQL_ARRENDAR: &str = "WITH propias AS (
+        SELECT m.id FROM conversaciones.mensajes m
+        JOIN conversaciones.conversaciones c ON c.empresa_id = m.empresa_id AND c.id = m.conversacion_id
+        WHERE m.empresa_id = $1 AND c.canal_id = $5),
+    vencidos AS (
         UPDATE conversaciones.salidas s SET estado = 'terminada', arrendada_hasta = NULL, actualizado_en = now()
         WHERE s.empresa_id = $1 AND s.estado = 'arrendada' AND s.arrendada_hasta < now() AND s.intentos >= $3
+          AND s.mensaje_id IN (SELECT id FROM propias)
         RETURNING s.mensaje_id),
     fallidos AS (
         UPDATE conversaciones.mensajes m SET estado_entrega = 'fallido'
@@ -27,6 +32,7 @@ const SQL_ARRENDAR: &str = "WITH vencidos AS (
         SELECT mensaje_id FROM conversaciones.salidas
         WHERE empresa_id = $1 AND intentos < $3
           AND (estado = 'pendiente' OR (estado = 'arrendada' AND arrendada_hasta < now()))
+          AND mensaje_id IN (SELECT id FROM propias)
         ORDER BY creado_en, mensaje_id LIMIT $2 FOR UPDATE SKIP LOCKED),
     arrendados AS (
         UPDATE conversaciones.salidas s SET
@@ -44,10 +50,11 @@ const SQL_ARRENDAR: &str = "WITH vencidos AS (
     SELECT 'agotado', v.mensaje_id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM vencidos v
     ORDER BY 1, 10, 2";
 
-/// El mensaje del equipo con su estado de entrega, bloqueado hasta terminar la transacción: dos confirmaciones a la vez se
+/// El mensaje del equipo de esa línea con su estado de entrega, bloqueado hasta terminar la transacción: dos confirmaciones a la vez se
 /// ordenan y cada una ve lo que dejó la otra.
-const SQL_BLOQUEAR: &str = "SELECT estado_entrega FROM conversaciones.mensajes
-    WHERE empresa_id = $1 AND id = $2 AND autor_tipo = 'equipo' FOR UPDATE";
+const SQL_BLOQUEAR: &str = "SELECT m.estado_entrega FROM conversaciones.mensajes m
+    JOIN conversaciones.conversaciones c ON c.empresa_id = m.empresa_id AND c.id = m.conversacion_id
+    WHERE m.empresa_id = $1 AND m.id = $2 AND m.autor_tipo = 'equipo' AND c.canal_id = $3 FOR UPDATE OF m";
 
 /// Cambia el estado del mensaje si la transición se permite (`$5`) y cierra su salida en la misma sentencia.
 const SQL_CONFIRMAR: &str = "WITH m AS (
@@ -97,6 +104,7 @@ impl ColaDeSalida for EscrituraChatsPg {
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        linea: CanalId,
         limite: u16,
     ) -> Result<Vec<MensajeParaEnviar>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
@@ -105,6 +113,7 @@ impl ColaDeSalida for EscrituraChatsPg {
             .bind(i64::from(limite))
             .bind(i32::try_from(ARRIENDOS_MAXIMOS).unwrap_or(i32::MAX))
             .bind(ARRIENDO.as_secs_f64())
+            .bind(linea.valor())
             .fetch_all(&mut *tx)
             .await
             .map_err(error_almacen)?;
@@ -152,6 +161,7 @@ impl ColaDeSalida for EscrituraChatsPg {
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        linea: CanalId,
         mensaje: MensajeId,
         c: &ConfirmacionDeEntrega,
     ) -> Result<Entrega, ErrorGuardar> {
@@ -159,6 +169,7 @@ impl ColaDeSalida for EscrituraChatsPg {
         let actual: Option<(Option<String>,)> = sqlx::query_as(SQL_BLOQUEAR)
             .bind(empresa.valor())
             .bind(mensaje.valor())
+            .bind(linea.valor())
             .fetch_optional(&mut *tx)
             .await
             .map_err(error_almacen)?;

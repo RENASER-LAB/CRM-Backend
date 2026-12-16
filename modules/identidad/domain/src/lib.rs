@@ -190,7 +190,10 @@ mod pruebas {
         };
         assert_eq!(Sesion::desde(con).unwrap().cliente(), Some("bot-linea-a"));
         for vacio in [None, Some(String::new()), Some("  ".into())] {
-            let d = DatosToken { cliente: vacio, ..activo() };
+            let d = DatosToken {
+                cliente: vacio,
+                ..activo()
+            };
             assert_eq!(Sesion::desde(d).unwrap().cliente(), None);
         }
     }

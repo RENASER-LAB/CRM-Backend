@@ -363,7 +363,9 @@ impl PersonasGlobales for Almacen {
             .filter(|(e, m)| {
                 *e == empresa
                     && m.estado == EstadoMembresia::Activa
-                    && permisos.get(&(*e, m.rol.id)).is_some_and(|(_, p)| p.contains(&permiso))
+                    && permisos
+                        .get(&(*e, m.rol.id))
+                        .is_some_and(|(_, p)| p.contains(&permiso))
             })
             .map(|(_, m)| usuarios_api::PersonaConPermiso {
                 id: m.usuario_id,

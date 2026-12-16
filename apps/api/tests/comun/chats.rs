@@ -9,8 +9,23 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-/// El token de la cuenta de servicio del bot en el Keycloak de mentira.
-pub const BOT: &str = "bot";
+/// Un `client_id` de Keycloak distinto en cada llamada: la cuenta de servicio de un número.
+pub fn cliente() -> String {
+    format!("bot-{}", &Uuid::new_v4().simple().to_string()[..12])
+}
+
+/// El token de la cuenta de servicio de ese cliente en el Keycloak de mentira.
+pub fn token_del_bot(cliente: &str) -> String {
+    format!("bot:{cliente}")
+}
+
+/// Otro número de la misma empresa, con su propia cuenta de servicio.
+pub struct Numero {
+    pub linea: Uuid,
+    pub telefono: String,
+    pub cliente: String,
+    pub token: String,
+}
 
 /// Una empresa lista para probar chats.
 pub struct Mundo {
@@ -22,6 +37,9 @@ pub struct Mundo {
     pub empresa: String,
     pub linea: Uuid,
     pub telefono_linea: String,
+    /// El `client_id` de la cuenta de servicio de este número y su token en el Keycloak de mentira.
+    pub cliente: String,
+    pub bot: String,
     pub plantilla: Uuid,
     pub plantilla_pendiente: Uuid,
     /// Administrador, Atención al cliente (Ana), Coordinación de marketing (Luis), Gerencia y Marketing: su token y su id.
@@ -71,6 +89,7 @@ impl Mundo {
             p.next().unwrap(),
             p.next().unwrap(),
         );
+        let cliente = cliente();
         let m = Self {
             app,
             pool,
@@ -78,6 +97,8 @@ impl Mundo {
             empresa,
             linea: Uuid::new_v4(),
             telefono_linea: telefono(),
+            cliente: cliente.clone(),
+            bot: token_del_bot(&cliente),
             plantilla: Uuid::new_v4(),
             plantilla_pendiente: Uuid::new_v4(),
             admin,
@@ -97,6 +118,7 @@ impl Mundo {
             &self.empresa,
             self.linea,
             &self.telefono_linea,
+            &self.cliente,
             self.plantilla,
             self.plantilla_pendiente,
         )
@@ -181,9 +203,43 @@ impl Mundo {
         (s, v)
     }
 
+    /// Un pedido de la cuenta de servicio de otro número (o de cualquier token).
+    pub async fn del_bot_con(
+        &self,
+        token: &str,
+        metodo: Method,
+        resto: &str,
+        cuerpo: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let (s, v, _) = pedir_como(&self.app, Some(token), metodo, &self.ruta_bot(resto), cuerpo).await;
+        (s, v)
+    }
+
+    /// Da de alta, como dueño, un segundo número de esta empresa con su propia cuenta de servicio.
+    pub async fn segundo_numero(&self) -> Numero {
+        let n = Numero {
+            linea: Uuid::new_v4(),
+            telefono: telefono(),
+            cliente: cliente(),
+            token: String::new(),
+        };
+        let n = Numero {
+            token: token_del_bot(&n.cliente),
+            ..n
+        };
+        let e = &self.empresa;
+        self.sql(&format!(
+            "INSERT INTO conversaciones.canales (id, empresa_id, plataforma, nombre, id_externo) VALUES ('{l}', '{e}', 'whatsapp', 'Escuela', 'ext-{l}');
+             INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164, client_id) VALUES ('{e}', '{l}', '{t}', '{c}')",
+            l = n.linea, t = n.telefono, c = n.cliente
+        ))
+        .await;
+        n
+    }
+
     /// Un pedido del bot.
     pub async fn del_bot(&self, metodo: Method, resto: &str, cuerpo: Option<Value>) -> (StatusCode, Value) {
-        let (s, v, _) = pedir_como(&self.app, Some(BOT), metodo, &self.ruta_bot(resto), cuerpo).await;
+        let (s, v, _) = pedir_como(&self.app, Some(&self.bot), metodo, &self.ruta_bot(resto), cuerpo).await;
         (s, v)
     }
 
@@ -195,7 +251,7 @@ impl Mundo {
         enviado_en: Option<&str>,
     ) -> (StatusCode, Value) {
         let mut cuerpo = json!({
-            "telefono_linea": self.telefono_linea, "telefono_contacto": telefono, "contenido": "Hola", "id_externo": id_externo,
+            "telefono_contacto": telefono, "contenido": "Hola", "id_externo": id_externo,
         });
         if let Some(h) = enviado_en {
             cuerpo["enviado_en"] = json!(h);
@@ -251,6 +307,7 @@ pub async fn sembrar_numero(
     empresa: &str,
     linea: Uuid,
     telefono: &str,
+    cliente: &str,
     plantilla: Uuid,
     pendiente: Uuid,
 ) {
@@ -262,10 +319,11 @@ pub async fn sembrar_numero(
                 l = linea
             ),
             format!(
-                "INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164)
-                 VALUES ('{e}', '{l}', '{t}')",
+                "INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164, client_id)
+                 VALUES ('{e}', '{l}', '{t}', '{c}')",
                 l = linea,
-                t = telefono
+                t = telefono,
+                c = cliente
             ),
             format!("INSERT INTO conversaciones.linea_usos VALUES ('{e}', '{}', 'Eventos')", linea),
             format!(

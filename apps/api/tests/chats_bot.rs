@@ -73,14 +73,26 @@ async fn un_mensaje_entrante_crea_el_contacto_el_chat_y_el_mensaje_una_sola_vez(
         (v["conversacion_id"].as_str(), v["chat_nuevo"].as_bool()),
         (Some(chat.as_str()), Some(false))
     );
-    // Una línea que la empresa no tiene.
-    let cuerpo = json!({"telefono_linea": telefono(), "telefono_contacto": tel, "contenido": "x", "id_externo": externo()});
-    let (s, v) = m.del_bot(Method::POST, "mensajes-entrantes", Some(cuerpo)).await;
-    assert_eq!(
-        (s, v["error"]["campo"].as_str()),
-        (StatusCode::UNPROCESSABLE_ENTITY, Some("telefono_linea")),
-        "{v}"
-    );
+    // Una cuenta con el rol bot que no es de ningún número no ve nada (404), y sin client_id tampoco es de un número (403).
+    let cuerpo = json!({"telefono_contacto": tel, "contenido": "x", "id_externo": externo()});
+    let (s, _) = m
+        .del_bot_con(
+            "bot:desconocida",
+            Method::POST,
+            "mensajes-entrantes",
+            Some(cuerpo.clone()),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = m
+        .del_bot_con(
+            "bot-sin-cliente",
+            Method::POST,
+            "mensajes-entrantes",
+            Some(cuerpo),
+        )
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]
@@ -88,12 +100,13 @@ async fn ocho_pedidos_iguales_a_la_vez_dejan_un_solo_mensaje_chat_y_contacto() {
     // Aceptación: 017-A19
     let Some(m) = Mundo::montar().await else { return };
     let (tel, id) = (telefono(), externo());
-    let cuerpo = json!({"telefono_linea": m.telefono_linea, "telefono_contacto": tel, "contenido": "Hola", "id_externo": id});
+    let cuerpo = json!({"telefono_contacto": tel, "contenido": "Hola", "id_externo": id});
     let tareas: Vec<_> = (0..8)
         .map(|_| {
+            let token = m.bot.clone();
             let (app, ruta, c) = (m.app.clone(), m.ruta_bot("mensajes-entrantes"), cuerpo.clone());
             tokio::spawn(
-                async move { comun::pedir_como(&app, Some("bot"), Method::POST, &ruta, Some(c)).await },
+                async move { comun::pedir_como(&app, Some(&token), Method::POST, &ruta, Some(c)).await },
             )
         })
         .collect();
@@ -121,9 +134,12 @@ async fn ocho_pedidos_iguales_a_la_vez_dejan_un_solo_mensaje_chat_y_contacto() {
     let tel = telefono();
     let tareas: Vec<_> = (0..8)
         .map(|_| {
-            let c = json!({"telefono_linea": m.telefono_linea, "telefono_contacto": tel, "contenido": "Hola", "id_externo": externo()});
+            let token = m.bot.clone();
+            let c = json!({"telefono_contacto": tel, "contenido": "Hola", "id_externo": externo()});
             let (app, ruta) = (m.app.clone(), m.ruta_bot("mensajes-entrantes"));
-            tokio::spawn(async move { comun::pedir_como(&app, Some("bot"), Method::POST, &ruta, Some(c)).await })
+            tokio::spawn(
+                async move { comun::pedir_como(&app, Some(&token), Method::POST, &ruta, Some(c)).await },
+            )
         })
         .collect();
     let mut nuevos = 0;
@@ -175,7 +191,7 @@ async fn un_mensaje_a_un_chat_resuelto_abre_uno_nuevo_y_contratacion_nace_espera
         .await,
         1
     );
-    let cuerpo = json!({"telefono_linea": m.telefono_linea, "telefono_contacto": telefono(), "tema": "contratacion",
+    let cuerpo = json!({"telefono_contacto": telefono(), "tema": "contratacion",
                         "contenido": "Quiero postular", "id_externo": externo()});
     let (s, v) = m.del_bot(Method::POST, "mensajes-entrantes", Some(cuerpo)).await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
@@ -400,8 +416,11 @@ async fn dos_lectores_a_la_vez_no_reciben_el_mismo_mensaje() {
     }
     let lectores: Vec<_> = (0..4)
         .map(|_| {
+            let token = m.bot.clone();
             let (app, ruta) = (m.app.clone(), m.ruta_bot("cola-salida/arrendar?limite=10"));
-            tokio::spawn(async move { comun::pedir_como(&app, Some("bot"), Method::POST, &ruta, None).await })
+            tokio::spawn(
+                async move { comun::pedir_como(&app, Some(&token), Method::POST, &ruta, None).await },
+            )
         })
         .collect();
     let mut todos = Vec::new();
@@ -573,7 +592,7 @@ async fn cada_cambio_deja_su_fila_con_quien_y_que_y_nunca_el_texto() {
     // Aceptación: 017-A26
     let Some(m) = Mundo::montar().await else { return };
     let (tel, secreto) = (telefono(), "mi tarjeta termina en 4242");
-    let cuerpo = json!({"telefono_linea": m.telefono_linea, "telefono_contacto": tel, "contenido": secreto, "id_externo": externo()});
+    let cuerpo = json!({"telefono_contacto": tel, "contenido": secreto, "id_externo": externo()});
     let (_, v) = m.del_bot(Method::POST, "mensajes-entrantes", Some(cuerpo)).await;
     let chat = v["conversacion_id"].as_str().unwrap().to_owned();
     m.del_bot(

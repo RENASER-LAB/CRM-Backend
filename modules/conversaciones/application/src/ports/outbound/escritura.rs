@@ -5,8 +5,7 @@
 use crate::vista::EntranteRegistrado;
 use conversaciones_api::{ConfirmacionDeEntrega, Entrega, MensajeParaEnviar};
 use conversaciones_domain::{
-    Cambio, Conversacion, IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, Plantilla,
-    TelefonoDeLinea, Tema,
+    Cambio, Conversacion, IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, Plantilla, Tema,
 };
 use kernel::{
     Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, MensajeId, PlantillaId, UsuarioId,
@@ -119,22 +118,33 @@ pub trait GuardarNota: Send + Sync {
     ) -> impl Future<Output = Result<NotaGuardada, ErrorGuardar>> + Send;
 }
 
-/// Lo que se sabe de un mensaje entrante antes de crear el contacto: si la línea existe y si el mensaje ya estaba.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Reconocido {
-    pub linea: Option<CanalId>,
-    pub existente: Option<(ConversacionId, MensajeId)>,
+/// El número con el que trabaja una cuenta de servicio del bot: de qué empresa es, cuál es su línea y su teléfono.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineaDelBot {
+    pub empresa: EmpresaId,
+    pub linea: CanalId,
+    pub telefono: String,
+}
+
+/// Saber de qué número es una cuenta de servicio del bot.
+pub trait CuentasDelBot: Send + Sync {
+    /// El número cuyo `client_id` es ese, o `None` si ningún número tiene esa cuenta. No decide permisos: lee lo que el
+    /// Administrador dio de alta.
+    fn de_cliente(
+        &self,
+        cliente: &str,
+    ) -> impl Future<Output = Result<Option<LineaDelBot>, ErrorAlmacen>> + Send;
 }
 
 /// Reconocer un mensaje entrante sin escribir nada.
 pub trait ReconocerEntrante: Send + Sync {
-    /// Busca la línea por su teléfono y el mensaje por su `id_externo`, en una sola lectura.
+    /// Busca, entre los mensajes de esa línea, el que tiene ese `id_externo`: su chat y su id.
     fn reconocer(
         &self,
         empresa: EmpresaId,
-        linea: &TelefonoDeLinea,
+        linea: CanalId,
         id_externo: &IdExterno,
-    ) -> impl Future<Output = Result<Reconocido, ErrorAlmacen>> + Send;
+    ) -> impl Future<Output = Result<Option<(ConversacionId, MensajeId)>, ErrorAlmacen>> + Send;
 }
 
 /// Un mensaje entrante listo para guardarse, con su contacto ya resuelto.
@@ -164,11 +174,12 @@ pub trait GuardarEntrante: Send + Sync {
 /// Guardar un mensaje que dijo el bot.
 pub trait GuardarMensajeDelBot: Send + Sync {
     /// Guarda el mensaje (`ia`) en el chat, idempotente por `id_externo`, y sube la fecha del último mensaje. Devuelve su id
-    /// y si ya estaba. [`ErrorGuardar::NoExiste`] si el chat no es de la empresa.
+    /// y si ya estaba. [`ErrorGuardar::NoExiste`] si el chat no es de la empresa y de esa línea.
     fn guardar_mensaje_del_bot(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        linea: CanalId,
         conversacion: ConversacionId,
         mensaje: &MensajeNuevo,
     ) -> impl Future<Output = Result<(MensajeId, bool), ErrorGuardar>> + Send;
@@ -177,11 +188,12 @@ pub trait GuardarMensajeDelBot: Send + Sync {
 /// Guardar la calificación de la IA.
 pub trait GuardarCalificacion: Send + Sync {
     /// Agrega una fila a las calificaciones del chat (la vigente es la última) y su auditoría.
-    /// [`ErrorGuardar::NoExiste`] si el chat no es de la empresa.
+    /// [`ErrorGuardar::NoExiste`] si el chat no es de la empresa y de esa línea.
     fn guardar_calificacion(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        linea: CanalId,
         conversacion: ConversacionId,
         calificacion: &NuevaCalificacion,
     ) -> impl Future<Output = Result<(), ErrorGuardar>> + Send;
@@ -195,6 +207,7 @@ pub trait ColaDeSalida: Send + Sync {
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        linea: CanalId,
         limite: u16,
     ) -> impl Future<Output = Result<Vec<MensajeParaEnviar>, ErrorAlmacen>> + Send;
 
@@ -204,6 +217,7 @@ pub trait ColaDeSalida: Send + Sync {
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        linea: CanalId,
         mensaje: MensajeId,
         confirmacion: &ConfirmacionDeEntrega,
     ) -> impl Future<Output = Result<Entrega, ErrorGuardar>> + Send;

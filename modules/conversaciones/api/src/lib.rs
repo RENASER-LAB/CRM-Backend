@@ -1,8 +1,9 @@
 //! Lo único del módulo de conversaciones que otros módulos pueden usar: la cola de salida de mensajes del equipo. Hoy la
 //! lee el bot externo por la API HTTP; la pieza de Meta la usará directo, sin pasar por HTTP. Ninguna operación recibe un
-//! actor: quien llama ya se autenticó (el bot con su cuenta de servicio). La conecta `apps/api`.
+//! actor: quien llama ya se autenticó (el bot con la cuenta de servicio de su número). Cada operación es de UNA línea (un número
+//! de WhatsApp): quien lee la cola de una línea no ve ni confirma los mensajes de otra. La conecta `apps/api`.
 
-use kernel::{ConversacionId, EmpresaId, ErrorAlmacen, MensajeId};
+use kernel::{CanalId, ConversacionId, EmpresaId, ErrorAlmacen, MensajeId};
 use std::future::Future;
 use std::time::Duration;
 
@@ -70,20 +71,22 @@ pub enum ErrorSalida {
 
 /// La cola de salida de la empresa. La implementa el servicio de comandos del bot y la conecta `apps/api`.
 pub trait SalidaDeMensajes: Send + Sync {
-    /// Arrienda hasta `limite` mensajes pendientes (o con el arriendo vencido), los más antiguos primero. Un mensaje
+    /// Arrienda hasta `limite` mensajes pendientes (o con el arriendo vencido) de esa línea, los más antiguos primero. Un mensaje
     /// arrendado no lo recibe otro lector hasta que venza el arriendo ([`ARRIENDO`]); al arrendarse [`ARRIENDOS_MAXIMOS`]
     /// veces sin confirmar, pasa a fallido en vez de arrendarse otra vez.
     fn arrendar(
         &self,
         empresa: EmpresaId,
+        linea: CanalId,
         limite: u16,
     ) -> impl Future<Output = Result<Vec<MensajeParaEnviar>, ErrorSalida>> + Send;
 
-    /// Dice cómo quedó el mensaje. Es seguro repetirlo y una confirmación atrasada no hace retroceder el estado; devuelve
+    /// Dice cómo quedó el mensaje de esa línea; uno de otra línea no existe. Es seguro repetirlo y una confirmación atrasada no hace retroceder el estado; devuelve
     /// el estado en que quedó el mensaje.
     fn confirmar(
         &self,
         empresa: EmpresaId,
+        linea: CanalId,
         mensaje: MensajeId,
         confirmacion: ConfirmacionDeEntrega,
     ) -> impl Future<Output = Result<Entrega, ErrorSalida>> + Send;

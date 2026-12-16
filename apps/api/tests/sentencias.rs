@@ -52,11 +52,11 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// pases, calificación y notas): 11. Una transición (`tomar`, `devolver-al-bot`, `resolver`) carga el chat (4 viajes) y lo
 /// guarda con su fila de auditoría (`BEGIN`, `set_config`, `UPDATE`, `INSERT` y `COMMIT`): 12; `pasar` suma la lectura de las
 /// membresías del destino (1): 13. Responder y anotar: 12 (cargar y guardar mensaje, salida y último mensaje en UNA
-/// sentencia). La API del bot no tiene identidad de persona (la cuenta de servicio se valida por introspección, sin base):
-/// reconocer un mensaje entrante cuesta 4, buscar o crear el contacto por la API de contactos lo que cuesta allá (más el
-/// estado de la empresa) y guardar el chat y el mensaje 6: 18 en total; repetido, solo reconocer y el estado de la empresa: 5.
-/// El mensaje del bot y la calificación son una transacción (6); pedir el pase carga y guarda (10); arrendar (6) y confirmar
-/// (7, con el bloqueo del mensaje) también.
+/// sentencia). La API del bot no tiene identidad de persona (la cuenta de servicio se valida por introspección, sin base), pero cada
+/// pedido suma el viaje que dice de qué número es la cuenta (`linea_del_cliente`): reconocer un mensaje entrante cuesta 4, buscar o crear el contacto por la API de contactos lo que cuesta allá (más el
+/// estado de la empresa) y guardar el chat y el mensaje 6: 19 en total; repetido, solo reconocer y el estado de la empresa: 6.
+/// El mensaje del bot y la calificación son una transacción (7); pedir el pase carga y guarda (11); arrendar (7) y confirmar
+/// (8, con el bloqueo del mensaje) también.
 const TOPES: [(&str, usize); 44] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
@@ -98,16 +98,16 @@ const TOPES: [(&str, usize); 44] = [
     ("POST /v1/empresas/{id}/conversaciones/{chat}/devolver-al-bot", 12),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/resolver", 12),
     // Chats: la API del bot.
-    ("POST /v1/bot/empresas/{id}/mensajes-entrantes", 18),
-    ("POST /v1/bot/empresas/{id}/mensajes-entrantes (repetido)", 5),
+    ("POST /v1/bot/empresas/{id}/mensajes-entrantes", 19),
+    ("POST /v1/bot/empresas/{id}/mensajes-entrantes (repetido)", 6),
     (
         "POST /v1/bot/empresas/{id}/conversaciones/{chat}/mensajes-del-bot",
-        6,
+        7,
     ),
-    ("POST /v1/bot/empresas/{id}/conversaciones/{chat}/pase", 10),
-    ("POST /v1/bot/empresas/{id}/conversaciones/{chat}/calificacion", 6),
-    ("POST /v1/bot/empresas/{id}/cola-salida/arrendar", 6),
-    ("POST /v1/bot/empresas/{id}/cola-salida/{mensaje}/confirmacion", 7),
+    ("POST /v1/bot/empresas/{id}/conversaciones/{chat}/pase", 11),
+    ("POST /v1/bot/empresas/{id}/conversaciones/{chat}/calificacion", 7),
+    ("POST /v1/bot/empresas/{id}/cola-salida/arrendar", 7),
+    ("POST /v1/bot/empresas/{id}/cola-salida/{mensaje}/confirmacion", 8),
     ("POST /v1/empresas/{id}/contactos", 9),
     ("GET /v1/empresas/{id}/contactos", 7),
     ("GET /v1/empresas/{id}/contactos?q=", 7),
@@ -211,7 +211,7 @@ impl Medidor<'_> {
 
 /// Carga como dueño de las tablas un número de WhatsApp (distinto en cada corrida: el teléfono es único) en la empresa, que la
 /// app no puede escribir, y devuelve ese teléfono.
-async fn sembrar_chats(empresa: &str) -> String {
+async fn sembrar_chats(empresa: &str, cliente: &str) -> String {
     let telefono = comun::chats::telefono();
     let url = std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap();
     let dueno = plataforma::bd::conectar(&url, 1).await.unwrap();
@@ -220,6 +220,7 @@ async fn sembrar_chats(empresa: &str) -> String {
         empresa,
         uuid::Uuid::new_v4(),
         &telefono,
+        cliente,
         uuid::Uuid::new_v4(),
         uuid::Uuid::new_v4(),
     )
@@ -464,16 +465,19 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     // Chats (spec 017): un número y dos personas que atienden, y el bot. La siembra no se mide.
     let luis = correo("luis");
     let luis_id = agregar(app, &a, &luis, "Atención al cliente").await;
-    let linea = sembrar_chats(&a).await;
+    let cliente = comun::chats::cliente();
+    let bot = comun::chats::token_del_bot(&cliente);
+    sembrar_chats(&a, &cliente).await;
     let del_bot = |resto: &str| format!("/v1/bot/empresas/{a}/{resto}");
     let tel = "+51955500001";
-    let entrante = |id: &str, tel: &str| json!({"telefono_linea": linea, "telefono_contacto": tel, "contenido": "Hola", "id_externo": id});
+    let entrante =
+        |id: &str, tel: &str| json!({"telefono_contacto": tel, "contenido": "Hola", "id_externo": id});
     let creado = StatusCode::CREATED;
     let primero = m
         .medir(
             "POST /v1/bot/empresas/{id}/mensajes-entrantes",
             creado,
-            "bot",
+            &bot,
             Method::POST,
             &del_bot("mensajes-entrantes"),
             Some(entrante("wamid.m1", tel)),
@@ -483,7 +487,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     m.medir(
         "POST /v1/bot/empresas/{id}/mensajes-entrantes (repetido)",
         ok,
-        "bot",
+        &bot,
         Method::POST,
         &del_bot("mensajes-entrantes"),
         Some(entrante("wamid.m1", tel)),
@@ -493,7 +497,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     m.medir(
         "POST /v1/bot/empresas/{id}/conversaciones/{chat}/mensajes-del-bot",
         creado,
-        "bot",
+        &bot,
         Method::POST,
         &del_chat("mensajes-del-bot"),
         Some(json!({"contenido": "Soy el asistente", "id_externo": "wamid.b1"})),
@@ -502,7 +506,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     m.medir(
         "POST /v1/bot/empresas/{id}/conversaciones/{chat}/calificacion",
         StatusCode::NO_CONTENT,
-        "bot",
+        &bot,
         Method::POST,
         &del_chat("calificacion"),
         Some(json!({"temperatura": "caliente", "razon": "Pidió el enlace de pago"})),
@@ -511,7 +515,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     m.medir(
         "POST /v1/bot/empresas/{id}/conversaciones/{chat}/pase",
         ok,
-        "bot",
+        &bot,
         Method::POST,
         &del_chat("pase"),
         Some(json!({"motivo": "Pide cuotas", "resumen": "Quiere pagar en dos partes"})),
@@ -567,7 +571,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         .medir(
             "POST /v1/bot/empresas/{id}/cola-salida/arrendar",
             ok,
-            "bot",
+            &bot,
             Method::POST,
             &del_bot("cola-salida/arrendar?limite=5"),
             None,
@@ -577,7 +581,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     m.medir(
         "POST /v1/bot/empresas/{id}/cola-salida/{mensaje}/confirmacion",
         ok,
-        "bot",
+        &bot,
         Method::POST,
         &del_bot(&format!("cola-salida/{mensaje}/confirmacion")),
         Some(json!({"estado": "enviado", "id_externo": "wamid.o1"})),
@@ -611,7 +615,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     ] {
         let nuevo = pedir_como(
             app,
-            Some("bot"),
+            Some(&bot),
             Method::POST,
             &del_bot("mensajes-entrantes"),
             Some(entrante(id, tel)),

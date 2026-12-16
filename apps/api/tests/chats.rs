@@ -793,22 +793,23 @@ async fn buscar_por_nombre_o_por_digitos_del_telefono_y_el_sql_es_solo_texto() {
 async fn las_lineas_dicen_su_responsable_y_cuantos_chats_esperan_y_se_filtra_por_numero() {
     // Aceptación: 017-A15
     let Some(m) = Mundo::montar().await else { return };
-    let otro_canal = Uuid::new_v4();
-    let otro_telefono = telefono();
+    let otro = m.segundo_numero().await;
+    let otro_canal = otro.linea;
     m.sql(&format!(
-        "INSERT INTO conversaciones.canales (id, empresa_id, plataforma, nombre, id_externo) VALUES ('{otro_canal}', '{e}', 'whatsapp', 'Escuela', 'x-{otro_canal}');
-         INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164, responsable_id) VALUES ('{e}', '{otro_canal}', '{otro_telefono}', '{ana}')",
-        e = m.empresa,
-        ana = m.ana.1
+        "UPDATE conversaciones.lineas_whatsapp SET responsable_id = '{}' WHERE canal_id = '{otro_canal}'",
+        m.ana.1
     ))
     .await;
     let primero = m.chat_esperando().await;
     m.chat_esperando().await;
-    // Un chat en el otro número.
-    let cuerpo = json!({"telefono_linea": otro_telefono, "telefono_contacto": telefono(), "contenido": "Hola", "id_externo": externo()});
-    let (s, v) = m.del_bot(Method::POST, "mensajes-entrantes", Some(cuerpo)).await;
+    // Un chat en el otro número, con la cuenta de servicio de ese número.
+    let cuerpo = json!({"telefono_contacto": telefono(), "contenido": "Hola", "id_externo": externo()});
+    let (s, v) = m
+        .del_bot_con(&otro.token, Method::POST, "mensajes-entrantes", Some(cuerpo))
+        .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
-    m.del_bot(
+    m.del_bot_con(
+        &otro.token,
         Method::POST,
         &format!("conversaciones/{}/pase", v["conversacion_id"].as_str().unwrap()),
         Some(json!({"motivo": "x"})),

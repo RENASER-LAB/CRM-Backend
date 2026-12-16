@@ -3,8 +3,8 @@
 
 use crate::vista::{MiembroVista, PermisosRolVista, RolVista};
 use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, Permiso, RolId, UsuarioId};
-use usuarios_api::PersonaConPermiso;
 use std::future::Future;
+use usuarios_api::PersonaConPermiso;
 use usuarios_domain::EstadoMembresia;
 
 /// Personas en todas sus empresas, para reconocer a quien inicia sesión.

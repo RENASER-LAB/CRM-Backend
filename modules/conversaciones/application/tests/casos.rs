@@ -5,7 +5,10 @@
 
 mod comun;
 
-use comun::{ANA, EMPRESA, LINEA, LUIS, Mundo, OTRA_EMPRESA, TELEFONO_LINEA, actor, ahora, atiende, solo_ve};
+use comun::{
+    ANA, CLIENTE_A, CLIENTE_B, EMPRESA, LINEA, LINEA_B, LUIS, Mundo, OTRA_EMPRESA, actor, ahora, atiende,
+    cuenta, solo_ve,
+};
 use conversaciones_api::{Entrega, SalidaDeMensajes};
 use conversaciones_application::ports::outbound::EstadoEmpresa;
 use conversaciones_application::{
@@ -47,7 +50,6 @@ fn texto(t: &str) -> ResponderChat {
 
 fn entrante(id: &str, telefono: &str) -> EntranteDelBot {
     EntranteDelBot {
-        telefono_linea: TELEFONO_LINEA.into(),
         telefono_contacto: telefono.into(),
         tema: None,
         tipo: "texto".into(),
@@ -547,7 +549,7 @@ async fn un_mensaje_entrante_crea_el_contacto_el_chat_y_el_mensaje_una_sola_vez(
     let m = Mundo::nuevo();
     let b = bot(&m);
     let r = b
-        .recibir_mensaje(EMPRESA, entrante("wamid.1", "+51987654321"))
+        .recibir_mensaje(&cuenta(CLIENTE_A), EMPRESA, entrante("wamid.1", "+51987654321"))
         .await
         .unwrap();
     assert_eq!((r.duplicado, r.chat_nuevo), (false, true));
@@ -560,7 +562,7 @@ async fn un_mensaje_entrante_crea_el_contacto_el_chat_y_el_mensaje_una_sola_vez(
     });
     // El mismo mensaje otra vez: lo mismo, sin tocar nada ni llamar a contactos.
     let otra = b
-        .recibir_mensaje(EMPRESA, entrante("wamid.1", "+51987654321"))
+        .recibir_mensaje(&cuenta(CLIENTE_A), EMPRESA, entrante("wamid.1", "+51987654321"))
         .await
         .unwrap();
     assert_eq!(
@@ -575,7 +577,7 @@ async fn un_mensaje_entrante_crea_el_contacto_el_chat_y_el_mensaje_una_sola_vez(
     });
     // Otro mensaje de la misma persona va al mismo chat.
     let siguiente = b
-        .recibir_mensaje(EMPRESA, entrante("wamid.2", "+51987654321"))
+        .recibir_mensaje(&cuenta(CLIENTE_A), EMPRESA, entrante("wamid.2", "+51987654321"))
         .await
         .unwrap();
     assert_eq!(
@@ -594,7 +596,7 @@ async fn un_mensaje_a_un_chat_resuelto_abre_uno_nuevo_y_contratacion_nace_espera
     let m = Mundo::nuevo();
     let b = bot(&m);
     let primero = b
-        .recibir_mensaje(EMPRESA, entrante("a", "+51987654321"))
+        .recibir_mensaje(&cuenta(CLIENTE_A), EMPRESA, entrante("a", "+51987654321"))
         .await
         .unwrap();
     m.con(|d| {
@@ -614,7 +616,7 @@ async fn un_mensaje_a_un_chat_resuelto_abre_uno_nuevo_y_contratacion_nace_espera
             .unwrap();
     });
     let segundo = b
-        .recibir_mensaje(EMPRESA, entrante("b", "+51987654321"))
+        .recibir_mensaje(&cuenta(CLIENTE_A), EMPRESA, entrante("b", "+51987654321"))
         .await
         .unwrap();
     assert_ne!(segundo.conversacion, primero.conversacion);
@@ -623,7 +625,7 @@ async fn un_mensaje_a_un_chat_resuelto_abre_uno_nuevo_y_contratacion_nace_espera
 
     let mut c = entrante("c", "+51911111111");
     c.tema = Some("contratacion".into());
-    let r = b.recibir_mensaje(EMPRESA, c).await.unwrap();
+    let r = b.recibir_mensaje(&cuenta(CLIENTE_A), EMPRESA, c).await.unwrap();
     assert_eq!(m.leer(r.conversacion).estado(), EstadoConversacion::Esperando);
 }
 
@@ -632,11 +634,18 @@ async fn un_entrante_roto_o_sin_linea_no_crea_nada_ni_siquiera_el_contacto() {
     // Aceptación: 017-A19
     let m = Mundo::nuevo();
     let b = bot(&m);
-    let mut sin_linea = entrante("a", "+51987654321");
-    sin_linea.telefono_linea = "+51999999999".into();
+    // Una cuenta que no está en ningún número, o que pide otra empresa, no ve nada (404).
     assert_eq!(
-        b.recibir_mensaje(EMPRESA, sin_linea).await.unwrap_err(),
-        ErrorChats::LineaNoExiste
+        b.recibir_mensaje(&cuenta("bot-desconocido"), EMPRESA, entrante("a", "+51987654321"))
+            .await
+            .unwrap_err(),
+        ErrorChats::NoExiste
+    );
+    assert_eq!(
+        b.recibir_mensaje(&cuenta(CLIENTE_A), OTRA_EMPRESA, entrante("a", "+51987654321"))
+            .await
+            .unwrap_err(),
+        ErrorChats::NoExiste
     );
     let malos: Vec<EntranteDelBot> = vec![
         EntranteDelBot {
@@ -652,10 +661,6 @@ async fn un_entrante_roto_o_sin_linea_no_crea_nada_ni_siquiera_el_contacto() {
             ..entrante("d", "+51987654321")
         },
         EntranteDelBot {
-            telefono_linea: "987".into(),
-            ..entrante("e", "+51987654321")
-        },
-        EntranteDelBot {
             tema: Some("otro".into()),
             ..entrante("f", "+51987654321")
         },
@@ -666,7 +671,10 @@ async fn un_entrante_roto_o_sin_linea_no_crea_nada_ni_siquiera_el_contacto() {
         entrante("h", "987654321"),
     ];
     for malo in malos {
-        let e = b.recibir_mensaje(EMPRESA, malo).await.unwrap_err();
+        let e = b
+            .recibir_mensaje(&cuenta(CLIENTE_A), EMPRESA, malo)
+            .await
+            .unwrap_err();
         assert!(matches!(e, ErrorChats::DatoInvalido(_)), "{e:?}");
     }
     m.con(|d| assert_eq!((d.chats.len(), d.mensajes.len()), (0, 0)));
@@ -679,17 +687,141 @@ async fn un_entrante_roto_o_sin_linea_no_crea_nada_ni_siquiera_el_contacto() {
     // Empresa suspendida o inexistente.
     m.con(|d| d.empresas.insert(EMPRESA, EstadoEmpresa::Suspendida));
     assert_eq!(
-        b.recibir_mensaje(EMPRESA, entrante("i", "+51987654321"))
+        b.recibir_mensaje(&cuenta(CLIENTE_A), EMPRESA, entrante("i", "+51987654321"))
             .await
             .unwrap_err(),
         ErrorChats::EmpresaSuspendida
     );
     let sin = kernel::EmpresaId::desde(Uuid::from_u128(999));
     assert_eq!(
-        b.recibir_mensaje(sin, entrante("j", "+51987654321"))
+        b.recibir_mensaje(&cuenta(CLIENTE_A), sin, entrante("j", "+51987654321"))
             .await
             .unwrap_err(),
-        ErrorChats::EmpresaNoExiste
+        ErrorChats::NoExiste,
+        "la empresa sale de la cuenta: otra empresa en la ruta no existe para ella"
+    );
+}
+
+#[tokio::test]
+async fn la_cuenta_de_un_numero_no_ve_ni_escribe_lo_del_otro() {
+    // Aceptación: 017-A37, 017-A38
+    let m = Mundo::nuevo();
+    let (a, b_) = (bot(&m), bot(&m));
+    let (ca, cb) = (cuenta(CLIENTE_A), cuenta(CLIENTE_B));
+    // Cada cuenta registra en SU número.
+    let ra = a
+        .recibir_mensaje(&ca, EMPRESA, entrante("wa", "+51987654321"))
+        .await
+        .unwrap();
+    let rb = b_
+        .recibir_mensaje(&cb, EMPRESA, entrante("wb", "+51987654321"))
+        .await
+        .unwrap();
+    assert_ne!(
+        ra.conversacion, rb.conversacion,
+        "el mismo contacto en dos números son dos chats"
+    );
+    assert_eq!(m.leer(ra.conversacion).canal(), LINEA);
+    assert_eq!(m.leer(rb.conversacion).canal(), LINEA_B);
+    // La cuenta de A no toca nada del chat de B: 404 y sin cambios.
+    let dato = |id: &str| MensajeDelBot {
+        tipo: "texto".into(),
+        contenido: Some("x".into()),
+        id_externo: id.into(),
+        enviado_en: None,
+    };
+    assert_eq!(
+        a.registrar_mensaje_del_bot(&ca, EMPRESA, rb.conversacion, dato("x1"))
+            .await
+            .unwrap_err(),
+        ErrorChats::NoExiste
+    );
+    let pase = PedirPaseDelBot {
+        motivo: "x".into(),
+        resumen: None,
+    };
+    assert_eq!(
+        a.pedir_pase(&ca, EMPRESA, rb.conversacion, pase)
+            .await
+            .unwrap_err(),
+        ErrorChats::NoExiste
+    );
+    assert_eq!(
+        a.calificar(&ca, EMPRESA, rb.conversacion, "tibio", "x")
+            .await
+            .unwrap_err(),
+        ErrorChats::NoExiste
+    );
+    assert_eq!(
+        m.leer(rb.conversacion).estado(),
+        EstadoConversacion::Bot,
+        "no cambió"
+    );
+    m.con(|d| {
+        assert_eq!(d.calificaciones.len(), 0);
+        assert_eq!(
+            d.mensajes.iter().filter(|x| x.chat == rb.conversacion).count(),
+            1,
+            "solo el suyo"
+        );
+    });
+    // Un id externo de B no es un duplicado para A: choca (409) sin decir de quién es.
+    assert_eq!(
+        a.recibir_mensaje(&ca, EMPRESA, entrante("wb", "+51911111111"))
+            .await
+            .unwrap_err(),
+        ErrorChats::IdExternoRepetido
+    );
+    // La cola: cada una lee y confirma solo lo de su número.
+    let chat_a = m.chat_en(LINEA, EstadoConversacion::Equipo, Some(ANA), Some(ahora()));
+    let chat_b = m.chat_en(LINEA_B, EstadoConversacion::Equipo, Some(LUIS), Some(ahora()));
+    let c = comandos(&m);
+    let de_a = c
+        .responder(&atiende(ANA), EMPRESA, chat_a, texto("de A"))
+        .await
+        .unwrap();
+    let de_b = c
+        .responder(&atiende(LUIS), EMPRESA, chat_b, texto("de B"))
+        .await
+        .unwrap();
+    let leidos_a = a.arrendar_salida(&ca, EMPRESA, None).await.unwrap();
+    assert_eq!(
+        leidos_a.iter().map(|x| x.contenido.as_str()).collect::<Vec<_>>(),
+        ["de A"]
+    );
+    assert_eq!(leidos_a[0].desde_linea, comun::TELEFONO_LINEA);
+    assert_eq!(
+        a.confirmar_entrega(&ca, EMPRESA, de_b.id, "enviado", None)
+            .await
+            .unwrap_err(),
+        ErrorChats::NoExiste
+    );
+    assert_eq!(
+        b_.confirmar_entrega(&cb, EMPRESA, de_a.id, "enviado", None)
+            .await
+            .unwrap_err(),
+        ErrorChats::NoExiste
+    );
+    let leidos_b = b_.arrendar_salida(&cb, EMPRESA, None).await.unwrap();
+    assert_eq!(
+        leidos_b.iter().map(|x| x.contenido.as_str()).collect::<Vec<_>>(),
+        ["de B"]
+    );
+    assert_eq!(
+        a.confirmar_entrega(&ca, EMPRESA, de_a.id, "enviado", None)
+            .await
+            .unwrap(),
+        Entrega::Enviado
+    );
+    // Una cuenta que no es de ningún número, o la empresa de otra: nada.
+    let intrusa = cuenta("bot-intruso");
+    assert_eq!(
+        a.arrendar_salida(&intrusa, EMPRESA, None).await.unwrap_err(),
+        ErrorChats::NoExiste
+    );
+    assert_eq!(
+        a.arrendar_salida(&ca, OTRA_EMPRESA, None).await.unwrap_err(),
+        ErrorChats::NoExiste
     );
 }
 
@@ -706,19 +838,19 @@ async fn el_mensaje_del_bot_es_idempotente_y_exige_que_el_chat_exista() {
         enviado_en: None,
     };
     let (id, dup) = b
-        .registrar_mensaje_del_bot(EMPRESA, chat, dato("wamid.b1"))
+        .registrar_mensaje_del_bot(&cuenta(CLIENTE_A), EMPRESA, chat, dato("wamid.b1"))
         .await
         .unwrap();
     assert!(!dup);
     let (otra, dup) = b
-        .registrar_mensaje_del_bot(EMPRESA, chat, dato("wamid.b1"))
+        .registrar_mensaje_del_bot(&cuenta(CLIENTE_A), EMPRESA, chat, dato("wamid.b1"))
         .await
         .unwrap();
     assert_eq!((otra, dup), (id, true));
     m.con(|d| assert_eq!(d.mensajes.len(), 1));
     let sin_chat = ConversacionId::desde(Uuid::from_u128(5));
     assert_eq!(
-        b.registrar_mensaje_del_bot(EMPRESA, sin_chat, dato("wamid.b2"))
+        b.registrar_mensaje_del_bot(&cuenta(CLIENTE_A), EMPRESA, sin_chat, dato("wamid.b2"))
             .await
             .unwrap_err(),
         ErrorChats::NoExiste
@@ -726,7 +858,7 @@ async fn el_mensaje_del_bot_es_idempotente_y_exige_que_el_chat_exista() {
     // Se registra aunque el chat ya lo tenga una persona: es un hecho que ocurrió.
     let con_equipo = m.chat(EstadoConversacion::Equipo, Some(ANA), None);
     assert!(
-        b.registrar_mensaje_del_bot(EMPRESA, con_equipo, dato("wamid.b3"))
+        b.registrar_mensaje_del_bot(&cuenta(CLIENTE_A), EMPRESA, con_equipo, dato("wamid.b3"))
             .await
             .is_ok()
     );
@@ -742,13 +874,16 @@ async fn el_bot_pide_el_pase_con_motivo_y_resumen_solo_desde_bot() {
         motivo: motivo.into(),
         resumen: Some("Quiere pagar en cuotas".into()),
     };
-    let e = b.pedir_pase(EMPRESA, chat, pedir("")).await.unwrap_err();
+    let e = b
+        .pedir_pase(&cuenta(CLIENTE_A), EMPRESA, chat, pedir(""))
+        .await
+        .unwrap_err();
     assert!(
         matches!(e, ErrorChats::DatoInvalido(ref d) if d.campo == "motivo"),
         "{e:?}"
     );
     let v = b
-        .pedir_pase(EMPRESA, chat, pedir("Pregunta por cuotas"))
+        .pedir_pase(&cuenta(CLIENTE_A), EMPRESA, chat, pedir("Pregunta por cuotas"))
         .await
         .unwrap();
     assert_eq!(v.estado, EstadoConversacion::Esperando);
@@ -756,12 +891,16 @@ async fn el_bot_pide_el_pase_con_motivo_y_resumen_solo_desde_bot() {
     assert_eq!(m.auditoria(), vec![("sistema", "pedir_pase")]);
     // Ya espera a una persona: no se vuelve a pedir.
     assert_eq!(
-        b.pedir_pase(EMPRESA, chat, pedir("otra vez")).await.unwrap_err(),
+        b.pedir_pase(&cuenta(CLIENTE_A), EMPRESA, chat, pedir("otra vez"))
+            .await
+            .unwrap_err(),
         ErrorChats::Chat(ErrorChat::EstadoInvalido)
     );
     let sin_chat = ConversacionId::desde(Uuid::from_u128(5));
     assert_eq!(
-        b.pedir_pase(EMPRESA, sin_chat, pedir("x")).await.unwrap_err(),
+        b.pedir_pase(&cuenta(CLIENTE_A), EMPRESA, sin_chat, pedir("x"))
+            .await
+            .unwrap_err(),
         ErrorChats::NoExiste
     );
 }
@@ -773,6 +912,7 @@ async fn la_calificacion_valida_su_temperatura_y_su_chat() {
     let chat = m.chat(EstadoConversacion::Bot, None, None);
     let b = bot(&m);
     b.calificar(
+        &cuenta(CLIENTE_A),
         EMPRESA,
         chat,
         Temperatura::Caliente.codigo(),
@@ -781,14 +921,19 @@ async fn la_calificacion_valida_su_temperatura_y_su_chat() {
     .await
     .unwrap();
     m.con(|d| assert_eq!(d.calificaciones, vec![(chat, "caliente")]));
-    let e = b.calificar(EMPRESA, chat, "hirviendo", "x").await.unwrap_err();
+    let e = b
+        .calificar(&cuenta(CLIENTE_A), EMPRESA, chat, "hirviendo", "x")
+        .await
+        .unwrap_err();
     assert!(
         matches!(e, ErrorChats::DatoInvalido(ref d) if d.campo == "temperatura"),
         "{e:?}"
     );
     let sin_chat = ConversacionId::desde(Uuid::from_u128(5));
     assert_eq!(
-        b.calificar(EMPRESA, sin_chat, "tibio", "x").await.unwrap_err(),
+        b.calificar(&cuenta(CLIENTE_A), EMPRESA, sin_chat, "tibio", "x")
+            .await
+            .unwrap_err(),
         ErrorChats::NoExiste
     );
 }
@@ -803,25 +948,47 @@ async fn la_cola_arrienda_con_tope_y_agota_los_arriendos() {
         c.responder(&atiende(ANA), EMPRESA, chat, texto(t)).await.unwrap();
     }
     let b = bot(&m);
-    let primero = b.arrendar_salida(EMPRESA, Some(1)).await.unwrap();
+    let primero = b
+        .arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, Some(1))
+        .await
+        .unwrap();
     assert_eq!(
         primero.iter().map(|x| x.contenido.as_str()).collect::<Vec<_>>(),
         ["uno"]
     );
     // Antes de que venza el arriendo, el siguiente es el otro.
-    let segundo = b.arrendar_salida(EMPRESA, Some(5)).await.unwrap();
+    let segundo = b
+        .arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, Some(5))
+        .await
+        .unwrap();
     assert_eq!(
         segundo.iter().map(|x| x.contenido.as_str()).collect::<Vec<_>>(),
         ["dos"]
     );
-    assert!(b.arrendar_salida(EMPRESA, None).await.unwrap().is_empty());
+    assert!(
+        b.arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     // Vencido el arriendo, vuelve a salir; tras 5 arriendos sin confirmar, queda fallido.
     for _ in 0..4 {
         m.vencer_arriendos();
-        assert_eq!(b.arrendar_salida(EMPRESA, Some(10)).await.unwrap().len(), 2);
+        assert_eq!(
+            b.arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, Some(10))
+                .await
+                .unwrap()
+                .len(),
+            2
+        );
     }
     m.vencer_arriendos();
-    assert!(b.arrendar_salida(EMPRESA, Some(10)).await.unwrap().is_empty());
+    assert!(
+        b.arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, Some(10))
+            .await
+            .unwrap()
+            .is_empty()
+    );
     m.con(|d| {
         assert!(
             d.mensajes
@@ -844,23 +1011,34 @@ async fn el_tope_de_la_cola_se_acota_y_la_empresa_suspendida_no_entrega() {
     }
     let b = bot(&m);
     assert_eq!(
-        b.arrendar_salida(EMPRESA, Some(500)).await.unwrap().len(),
+        b.arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, Some(500))
+            .await
+            .unwrap()
+            .len(),
         50,
         "el lote máximo es 50"
     );
     assert_eq!(
-        b.arrendar_salida(EMPRESA, Some(0)).await.unwrap().len(),
+        b.arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, Some(0))
+            .await
+            .unwrap()
+            .len(),
         1,
         "cero se lleva a uno"
     );
     assert_eq!(
-        b.arrendar_salida(EMPRESA, None).await.unwrap().len(),
+        b.arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, None)
+            .await
+            .unwrap()
+            .len(),
         9,
         "el resto"
     );
     m.con(|d| d.empresas.insert(EMPRESA, EstadoEmpresa::Suspendida));
     assert_eq!(
-        b.arrendar_salida(EMPRESA, None).await.unwrap_err(),
+        b.arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, None)
+            .await
+            .unwrap_err(),
         ErrorChats::EmpresaSuspendida
     );
 }
@@ -877,26 +1055,32 @@ async fn confirmar_la_entrega_solo_avanza_y_lo_atrasado_no_retrocede() {
         .id;
     let b = bot(&m);
     assert_eq!(
-        b.confirmar_entrega(EMPRESA, enviado, "enviado", Some("wamid.out1"))
-            .await
-            .unwrap(),
+        b.confirmar_entrega(
+            &cuenta(CLIENTE_A),
+            EMPRESA,
+            enviado,
+            "enviado",
+            Some("wamid.out1")
+        )
+        .await
+        .unwrap(),
         Entrega::Enviado
     );
     assert_eq!(
-        b.confirmar_entrega(EMPRESA, enviado, "leido", None)
+        b.confirmar_entrega(&cuenta(CLIENTE_A), EMPRESA, enviado, "leido", None)
             .await
             .unwrap(),
         Entrega::Leido
     );
     // Una confirmación atrasada responde lo que ya había.
     assert_eq!(
-        b.confirmar_entrega(EMPRESA, enviado, "entregado", None)
+        b.confirmar_entrega(&cuenta(CLIENTE_A), EMPRESA, enviado, "entregado", None)
             .await
             .unwrap(),
         Entrega::Leido
     );
     assert_eq!(
-        b.confirmar_entrega(EMPRESA, enviado, "fallido", None)
+        b.confirmar_entrega(&cuenta(CLIENTE_A), EMPRESA, enviado, "fallido", None)
             .await
             .unwrap(),
         Entrega::Leido
@@ -904,7 +1088,7 @@ async fn confirmar_la_entrega_solo_avanza_y_lo_atrasado_no_retrocede() {
     m.con(|d| assert!(d.salidas.iter().all(|s| s.estado == "terminada")));
     // Datos rotos y mensajes que no existen.
     let e = b
-        .confirmar_entrega(EMPRESA, enviado, "visto", None)
+        .confirmar_entrega(&cuenta(CLIENTE_A), EMPRESA, enviado, "visto", None)
         .await
         .unwrap_err();
     assert!(
@@ -912,7 +1096,13 @@ async fn confirmar_la_entrega_solo_avanza_y_lo_atrasado_no_retrocede() {
         "{e:?}"
     );
     let e = b
-        .confirmar_entrega(EMPRESA, enviado, "enviado", Some("con espacio"))
+        .confirmar_entrega(
+            &cuenta(CLIENTE_A),
+            EMPRESA,
+            enviado,
+            "enviado",
+            Some("con espacio"),
+        )
         .await
         .unwrap_err();
     assert!(
@@ -921,7 +1111,7 @@ async fn confirmar_la_entrega_solo_avanza_y_lo_atrasado_no_retrocede() {
     );
     let ajeno = kernel::MensajeId::desde(Uuid::from_u128(12345));
     assert_eq!(
-        b.confirmar_entrega(EMPRESA, ajeno, "enviado", None)
+        b.confirmar_entrega(&cuenta(CLIENTE_A), EMPRESA, ajeno, "enviado", None)
             .await
             .unwrap_err(),
         ErrorChats::NoExiste
@@ -938,21 +1128,21 @@ async fn la_api_publica_de_la_cola_es_la_misma_que_usa_el_bot() {
         .await
         .unwrap();
     let b = bot(&m);
-    let lote = SalidaDeMensajes::arrendar(&b, EMPRESA, 10).await.unwrap();
+    let lote = SalidaDeMensajes::arrendar(&b, EMPRESA, LINEA, 10).await.unwrap();
     assert_eq!(lote.len(), 1);
     let confirmacion = conversaciones_api::ConfirmacionDeEntrega {
         estado: Entrega::Entregado,
         id_externo: None,
     };
     assert_eq!(
-        SalidaDeMensajes::confirmar(&b, EMPRESA, lote[0].id, confirmacion)
+        SalidaDeMensajes::confirmar(&b, EMPRESA, LINEA, lote[0].id, confirmacion)
             .await
             .unwrap(),
         Entrega::Entregado
     );
     let sin = kernel::EmpresaId::desde(Uuid::from_u128(999));
     assert_eq!(
-        SalidaDeMensajes::arrendar(&b, sin, 10).await.unwrap_err(),
+        SalidaDeMensajes::arrendar(&b, sin, LINEA, 10).await.unwrap_err(),
         conversaciones_api::ErrorSalida::EmpresaNoExiste
     );
 }

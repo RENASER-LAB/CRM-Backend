@@ -30,6 +30,13 @@ CREATE TABLE conversaciones.lineas_whatsapp (
     telefono_e164  text NOT NULL CONSTRAINT lineas_telefono_unico UNIQUE
                        CHECK (telefono_e164 ~ '^\+[1-9][0-9]{7,14}$'),
     responsable_id uuid,
+    -- La marca de la empresa a la que pertenece el número (de ella sale la marca de sus chats). Sin clave foránea: la tabla
+    -- `marcas` todavía no está en esta base (spec 017, pregunta abierta 3).
+    marca_id       uuid,
+    -- El cliente de Keycloak (`client_id`) de la cuenta de servicio de este número: el bot que lo atiende solo ve y escribe lo
+    -- de este número (spec 017, D9). Único: una cuenta, un número.
+    client_id      text CONSTRAINT lineas_cliente_unico UNIQUE CHECK (char_length(client_id) BETWEEN 1 AND 100),
+    version        integer NOT NULL DEFAULT 1 CHECK (version >= 1),
     PRIMARY KEY (empresa_id, canal_id),
     CONSTRAINT lineas_canal FOREIGN KEY (empresa_id, canal_id) REFERENCES conversaciones.canales (empresa_id, id),
     -- El responsable tiene que ser de la misma empresa.
@@ -277,6 +284,25 @@ BEGIN
             tabla);
     END LOOP;
 END $$;
+
+-- Con el token de la cuenta de servicio del bot aún no se sabe la empresa (la ruta no manda: sale del número de la cuenta), así
+-- que una política de SOLO LECTURA deja ver el número cuyo client_id es el que fijó `linea_del_cliente`. Mismo patrón que
+-- `app.usuario_id` en usuarios (spec 003). Sin app.cliente_bot, nada.
+CREATE POLICY del_cliente_bot ON conversaciones.lineas_whatsapp FOR SELECT
+    USING (client_id IS NOT NULL AND client_id = NULLIF(current_setting('app.cliente_bot', true), ''));
+
+-- De qué número es una cuenta de servicio, en una sola sentencia: fija app.cliente_bot (vale hasta el final de la sentencia) y
+-- lee. SECURITY INVOKER (el valor por defecto): corre con los derechos de crm_app, así que la política sigue decidiendo.
+CREATE FUNCTION conversaciones.linea_del_cliente(p_cliente text)
+RETURNS TABLE (empresa_id uuid, canal_id uuid, telefono_e164 text)
+LANGUAGE sql VOLATILE
+AS $$
+    SELECT set_config('app.cliente_bot', p_cliente, true);
+    SELECT l.empresa_id, l.canal_id, l.telefono_e164 FROM conversaciones.lineas_whatsapp l WHERE l.client_id = p_cliente;
+$$;
+
+REVOKE EXECUTE ON FUNCTION conversaciones.linea_del_cliente(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION conversaciones.linea_del_cliente(text) TO crm_app;
 
 -- Mínimo privilegio: crm_app no es dueño, no puede apagar la seguridad por fila ni borrar nada. Lee todo; los números,
 -- las plantillas y las respuestas rápidas las administra otra pieza (pregunta 1 de la spec), así que aquí solo se leen.
