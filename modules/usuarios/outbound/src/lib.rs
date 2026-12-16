@@ -32,7 +32,10 @@ mod lectura;
 
 pub use empresas::EmpresasPorApi;
 pub use escritura::EscrituraUsuariosPg;
-pub use invitaciones::{EscrituraInvitacionesPg, LecturaInvitacionesPg, RelojDelSistema, TokensAleatorios};
+pub use invitaciones::{
+    ConfigCuentas, CuentasKeycloak, ErrorConfigCuentas, EscrituraInvitacionesPg, InvitacionesPorCorreo,
+    LecturaInvitacionesPg, RelojDelSistema, TokensAleatorios,
+};
 pub use lectura::LecturaUsuariosPg;
 
 use sqlx::migrate::Migrator;
