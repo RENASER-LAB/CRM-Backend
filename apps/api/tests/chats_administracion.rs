@@ -144,6 +144,83 @@ async fn el_administrador_crea_y_edita_un_numero_y_admin_plataforma_enlaza_su_cu
 }
 
 #[tokio::test]
+async fn un_numero_de_otra_empresa_no_se_cuenta_al_administrador_pero_si_a_admin_plataforma() {
+    // Aceptación: 017-A50
+    // Seguridad: el 409 de un teléfono repetido no revela que el número existe en otra empresa (issue #28).
+    let Some(x) = Mundo::montar().await else { return };
+    let y = Mundo::montar().await.unwrap();
+    // Un número de Y y, en X, otro propio.
+    let (s, v) = x
+        .como(
+            &x.admin.0,
+            Method::POST,
+            "lineas",
+            Some(linea_nueva(&x, &telefono())),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let propio = v["telefono"].as_str().unwrap().to_owned();
+    let antes_x = x.contar("lineas_whatsapp", "true").await;
+    let antes_y = y.contar("lineas_whatsapp", "true").await;
+    let auditoria_y = y.contar("auditoria", "true").await;
+    // Con el teléfono de Y, el Administrador de X recibe el genérico; con el suyo, `ya_existe`; admin-plataforma, el motivo real.
+    for (token, tel, esperado) in [
+        (&x.admin.0, y.telefono_linea.clone(), "alta_no_disponible"),
+        (&x.admin.0, propio.clone(), "ya_existe"),
+        (&x.admin.0, x.telefono_linea.clone(), "ya_existe"),
+        (
+            &comun::ADMIN.to_owned(),
+            y.telefono_linea.clone(),
+            "ya_existe_en_otra_empresa",
+        ),
+        (&comun::ADMIN.to_owned(), propio.clone(), "ya_existe"),
+    ] {
+        let (s, v) = x
+            .como(token, Method::POST, "lineas", Some(linea_nueva(&x, &tel)))
+            .await;
+        assert_eq!(
+            (s, v["error"]["codigo"].as_str()),
+            (StatusCode::CONFLICT, Some(esperado)),
+            "{tel}: {v}"
+        );
+        // Ni el código ni el mensaje cuentan de quién es ni repiten el teléfono.
+        let texto = v.to_string();
+        if esperado == "alta_no_disponible" {
+            assert!(!texto.contains("otra empresa") && !texto.contains(&tel), "{v}");
+        }
+    }
+    // Un `client_id` que ya es de Y: solo admin-plataforma puede mandarlo y recibe el motivo real; el Administrador, 403 (A43).
+    let (s, v) = x
+        .como(
+            comun::ADMIN,
+            Method::POST,
+            "lineas",
+            Some(linea_con_cuenta(&x, &telefono(), &y.cliente)),
+        )
+        .await;
+    assert_eq!(
+        (s, v["error"]["codigo"].as_str()),
+        (StatusCode::CONFLICT, Some("ya_existe_en_otra_empresa")),
+        "{v}"
+    );
+    assert_eq!(
+        x.contar("lineas_whatsapp", "true").await,
+        antes_x,
+        "nada se creó en X"
+    );
+    assert_eq!(
+        y.contar("lineas_whatsapp", "true").await,
+        antes_y,
+        "nada cambió en Y"
+    );
+    assert_eq!(
+        y.contar("auditoria", "true").await,
+        auditoria_y,
+        "la auditoría de Y no cambió"
+    );
+}
+
+#[tokio::test]
 async fn un_numero_no_admite_repetidos_ni_datos_malos() {
     // Aceptación: 017-A34
     let Some(m) = Mundo::montar().await else { return };
@@ -580,6 +657,20 @@ async fn solo_admin_plataforma_enlaza_la_cuenta_del_bot_y_el_administrador_no_pu
             Method::PATCH,
             &format!("lineas/{nueva}"),
             Some(json!({"version": 2, "client_id": y.cliente})),
+        )
+        .await;
+    assert_eq!(
+        (s, v["error"]["codigo"].as_str()),
+        (StatusCode::CONFLICT, Some("ya_existe_en_otra_empresa")),
+        "{v}"
+    );
+    // Una cuenta que ya es de otro número de SU empresa sigue siendo `ya_existe` (017-A50).
+    let (s, v) = x
+        .como(
+            comun::ADMIN,
+            Method::PATCH,
+            &format!("lineas/{}", x.linea),
+            Some(json!({"version": 1, "client_id": cuenta})),
         )
         .await;
     assert_eq!(

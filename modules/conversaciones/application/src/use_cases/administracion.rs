@@ -114,10 +114,10 @@ where
             d.marca_id,
             d.requiere_autorizacion,
         )?;
-        Ok(self
-            .almacen
+        self.almacen
             .crear_canal(&Autor::equipo(actor), empresa, &nuevo)
-            .await?)
+            .await
+            .map_err(|e| ErrorChats::para(actor, e))
     }
 
     /// Lo mismo al editar: [`CambiosCanal::nuevo`] y [`GuardarCanal::editar_canal`] con la versión. Uno de WhatsApp no se edita
@@ -163,10 +163,10 @@ where
             &d.usos,
         )?;
         self.responsable_valido(empresa, nueva.responsable).await?;
-        Ok(self
-            .almacen
+        self.almacen
             .crear_linea(&Autor::equipo(actor), empresa, &nueva)
-            .await?)
+            .await
+            .map_err(|e| ErrorChats::para(actor, e))
     }
 
     /// Lo mismo al editar: [`CambiosLinea::nuevo`], el responsable si cambia y [`GuardarLinea::editar_linea`] con la versión. El
@@ -191,10 +191,10 @@ where
         )?;
         self.responsable_valido(empresa, cambios.responsable.flatten())
             .await?;
-        Ok(self
-            .almacen
+        self.almacen
             .editar_linea(&Autor::equipo(actor), empresa, linea, d.version, &cambios)
-            .await?)
+            .await
+            .map_err(|e| ErrorChats::para(actor, e))
     }
 
     /// [`NuevaPlantilla::nuevo`] y [`GuardarPlantilla::crear_plantilla`]; nace `pendiente` y solo admin-plataforma puede fijar otro
