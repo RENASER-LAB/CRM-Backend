@@ -304,17 +304,26 @@ CAMBIOS=$(jq -r '[.datos[] | select(.entidad == "conversacion" or .entidad == "m
 CHAT_LINEA2="+519$(printf %08d $((RANDOM*RANDOM % 100000000)))"
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/lineas" "{\"nombre\":\"Escuela\",\"telefono\":\"$CHAT_LINEA2\"}"; esperar "quien no administra chats no da de alta un número (403)" 403 .error.codigo sin_permiso
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/lineas" "{\"nombre\":\"Escuela\",\"telefono\":\"${CHAT_LINEA2#+}\"}"; esperar "un teléfono sin + es 422" 422 .error.campo linea
-pedir_como "$ROSA" POST "/v1/empresas/$LOG/lineas" "{\"nombre\":\"Escuela\",\"telefono\":\"$CHAT_LINEA2\",\"responsable_id\":\"$JUAN_ID\",\"client_id\":\"bot-whatsapp-b\",\"usos\":[\"ventas\"]}"; esperar "el Administrador da de alta un número con su responsable (Juan atiende chats)" 201 '"\(.version) \(.telefono == "'$CHAT_LINEA2'")"' "1 true"
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/lineas" "{\"nombre\":\"Escuela\",\"telefono\":\"$CHAT_LINEA2\",\"responsable_id\":\"$JUAN_ID\",\"usos\":[\"ventas\"]}"; esperar "el Administrador da de alta un número con su responsable (Juan atiende chats)" 201 '"\(.version) \(.telefono == "'$CHAT_LINEA2'") \(.client_id)"' "1 true null"
 LINEA2=$(jq -r .id <<<"$CUERPO")
+# La cuenta del bot la enlaza solo admin-plataforma, que la crea en Keycloak (017-A43): el Administrador, ni la suya ni la ajena.
+pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/lineas/$LINEA2" '{"version":1,"client_id":"bot-whatsapp-b"}'; esperar "el Administrador no enlaza la cuenta del bot (403)" 403 .error.codigo sin_permiso
+pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/lineas/$LINEA2" '{"version":1,"client_id":"bot-whatsapp-a"}'; esperar "ni la de otro número, y no se entera de que existe (403, no 409)" 403 .error.codigo sin_permiso
+pedir PATCH "/v1/empresas/$LOG/lineas/$LINEA2" '{"version":1,"client_id":"bot-whatsapp-b"}'; esperar "admin-plataforma enlaza la cuenta del bot" 200 '"\(.version) \(.client_id)"' "2 bot-whatsapp-b"
 BOT_B=$(curl -s -d grant_type=client_credentials -d client_id=bot-whatsapp-b -d client_secret=solo-desarrollo-bot-whatsapp-b "$OIDC/token" | jq -r .access_token)
 pedir_como "$BOT_B" POST "$BOTR/mensajes-entrantes" '{"telefono_contacto":"+51944433399","contenido":"Hola B","id_externo":"wamid.e2e.b2"}'; esperar "la cuenta del número nuevo abre su chat en ese número" 201 .chat_nuevo true
 CHAT_B=$(jq -r .conversacion_id <<<"$CUERPO")
 pedir_como "$BOT" POST "$BOTR/conversaciones/$CHAT_B/pase" '{"motivo":"x"}'; esperar "la cuenta del primer número no toca el chat del segundo (404)" 404
 pedir_como "$BOT_B" POST "$BOTR/conversaciones/$CHAT/pase" '{"motivo":"x"}'; esperar "ni la del segundo el del primero (404)" 404
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/lineas" "{\"nombre\":\"Otra\",\"telefono\":\"$CHAT_LINEA2\"}"; esperar "el mismo teléfono otra vez es 409" 409 .error.codigo ya_existe
-pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/lineas/$LINEA2" '{"version":1,"nombre":"Escuela 2","responsable_id":null}'; esperar "lo edita con su versión" 200 '"\(.version) \(.nombre) \(.responsable_id)"' "2 Escuela 2 null"
-pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/lineas/$LINEA2" '{"version":1,"nombre":"Vieja"}'; esperar "con una versión vieja es 409" 409 .error.codigo conflicto_version
-pedir_como "$ROSA" POST "/v1/empresas/$LOG/plantillas" "{\"linea_id\":\"$LINEA2\",\"nombre\":\"aviso\",\"idioma\":\"es\",\"categoria\":\"utilidad\",\"cuerpo\":\"Hola\",\"estado_meta\":\"aprobada\"}"; esperar "el Administrador crea una plantilla" 201 .estado_meta aprobada
+pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/lineas/$LINEA2" '{"version":2,"nombre":"Escuela 2","responsable_id":null}'; esperar "lo edita con su versión" 200 '"\(.version) \(.nombre) \(.responsable_id)"' "3 Escuela 2 null"
+pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/lineas/$LINEA2" '{"version":2,"nombre":"Vieja"}'; esperar "con una versión vieja es 409" 409 .error.codigo conflicto_version
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/plantillas" "{\"linea_id\":\"$LINEA2\",\"nombre\":\"aviso\",\"idioma\":\"es\",\"categoria\":\"utilidad\",\"cuerpo\":\"Hola\",\"estado_meta\":\"aprobada\"}"; esperar "el Administrador no crea una plantilla ya aprobada (403)" 403 .error.codigo sin_permiso
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/plantillas" "{\"linea_id\":\"$LINEA2\",\"nombre\":\"aviso\",\"idioma\":\"es\",\"categoria\":\"utilidad\",\"cuerpo\":\"Hola\"}"; esperar "el Administrador crea una plantilla: nace pendiente" 201 .estado_meta pendiente
+PLANTILLA2=$(jq -r .id <<<"$CUERPO")
+pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/plantillas/$PLANTILLA2" '{"version":1,"estado_meta":"aprobada"}'; esperar "el Administrador no la aprueba (403)" 403 .error.codigo sin_permiso
+pedir PATCH "/v1/empresas/$LOG/plantillas/$PLANTILLA2" '{"version":1,"estado_meta":"aprobada"}'; esperar "admin-plataforma la aprueba (hace de Meta)" 200 .estado_meta aprobada
+pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/plantillas/$PLANTILLA2" '{"version":2,"cuerpo":"Hola, texto nuevo"}'; esperar "si el Administrador cambia el texto, vuelve a pendiente" 200 .estado_meta pendiente
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/respuestas-rapidas" '{"titulo":"Saludo","texto":"Hola"}'; esperar "y una respuesta rápida" 201 .version 1
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/respuestas-rapidas" '{"titulo":"Saludo 2","texto":"Hola"}'; esperar "otro rol no crea respuestas rápidas (403)" 403 .error.codigo sin_permiso
 pedir_como "$ROSA" GET "/v1/empresas/$LOG/auditoria?limite=100"

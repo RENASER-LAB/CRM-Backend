@@ -43,6 +43,21 @@ detrás de un puerto de salida, para que más adelante Meta envíe directo sin t
   y están activos; un mensaje `fallido` se reenvía con `POST …/mensajes/{m}/reenviar`; las notas siguen en `conversaciones.notas`
   por ahora; los adjuntos quedan para el módulo de archivos, en otra pieza; la marca del chat sale de la línea.
 
+## Decisiones del dueño (2026-12-16, tras la primera revisión)
+- **D11 (decidida):** la cuenta del bot (`client_id`) de un número la enlaza **solo admin-plataforma**, que es quien la crea en
+  Keycloak. El Administrador de la empresa da de alta y edita el número, pero no puede fijar, cambiar ni quitar su `client_id`: si lo
+  manda (al crear o al editar), **403 `sin_permiso`** (se eligió 403 y no 422 porque el pedido es válido; lo que falta es permiso).
+  Así una empresa no puede apropiarse de la cuenta de otra, y el 409 `ya_existe` por un `client_id` repetido solo lo recibe
+  admin-plataforma: a una empresa nunca le cuenta que una cuenta ya está tomada. No hay ruta nueva: es el mismo campo `client_id` de
+  `POST …/lineas` y `PATCH …/lineas/{l}`, solo para admin-plataforma.
+- **D12 (decidida):** una plantilla nace `pendiente`. Si al editarla cambia el nombre, el idioma, la categoría o el cuerpo, vuelve a
+  `pendiente` (el texto nuevo necesita aprobación). Marcarla `aprobada` o `rechazada` (mandar `estado_meta`, al crear o al editar) lo
+  hace solo admin-plataforma, y más adelante Meta; el Administrador recibe 403. Un `estado_meta` explícito de admin-plataforma gana
+  sobre el reinicio. Reenviar un mensaje con plantilla vuelve a comprobar que la plantilla siga aprobada y sea del número del chat.
+- **D13 (decisión técnica del coordinador):** el `id_externo` es único **por número** (`empresa_id`, `canal_id`, `id_externo`); la
+  cuenta de un número no puede ocupar ni sondear los ids de otro (migración `0002_id_externo_por_numero.sql`, con `canal_id` en
+  `mensajes`).
+
 ## Forma de los datos (esquema `conversaciones`)
 Todas las tablas llevan `empresa_id` y seguridad por fila. Los nombres siguen `docs/bd/modelo.txt`; donde el modelo dice
 `membresias` (`asesor_id`, `responsable_id`, `autor_id`, `de_id`, `a_id`) la columna guarda el **id de la persona**
@@ -54,7 +69,7 @@ Todas las tablas llevan `empresa_id` y seguridad por fila. Los nombres siguen `d
 | `lineas_whatsapp` | lo propio de un canal de WhatsApp | `telefono_e164` (único), `responsable_id` (una sola persona o ninguna) |
 | `linea_usos` | para qué sirve cada número | `uso` (texto) |
 | `conversaciones` | cada chat con un contacto en un canal | `contacto_id`, `canal_id`, `tema` (`cliente`, `contratacion`), `estado` (`bot`, `esperando`, `equipo`, `cerrada`), `asesor_id`, `motivo_cierre` (`inscrito`, `no_interesa`, `no_responde`, `bot`), `leida_hasta`, `ultimo_mensaje_contacto_en`, `ultimo_mensaje_en`, `contacto_nombre` y `contacto_telefono` (copia para buscar y listar), `version`, `iniciada_en`, `cerrada_en` |
-| `mensajes` | cada mensaje | `autor_tipo` (`contacto`, `equipo`, `ia`, `sistema`), `autor_id`, `desde` (`app`, `crm`), `plantilla_id`, `tipo` (`texto`, `imagen`, `audio`, `video`, `documento`, `plantilla`), `contenido`, `id_externo` (único por empresa), `estado_entrega` (`enviado`, `entregado`, `leido`, `fallido`), `enviado_en` |
+| `mensajes` | cada mensaje | `autor_tipo` (`contacto`, `equipo`, `ia`, `sistema`), `autor_id`, `desde` (`app`, `crm`), `plantilla_id`, `tipo` (`texto`, `imagen`, `audio`, `video`, `documento`, `plantilla`), `contenido`, `id_externo` (único por número), `canal_id` (el del chat), `estado_entrega` (`enviado`, `entregado`, `leido`, `fallido`), `enviado_en` |
 | `salidas` | la cola de salida: un mensaje del equipo por fila | `estado` (`pendiente`, `arrendada`, `terminada`), `intentos`, `arrendada_hasta` |
 | `conversacion_pases` | cada vez que el chat cambia de manos | `de_id`, `a_id`, `destino` (`persona`, `cola`, `bot`), `motivo`, `resumen` |
 | `calificaciones` | qué tan cerca está de comprar, según la IA | `temperatura` (`caliente`, `tibio`, `frio`), `razon` |
@@ -122,8 +137,9 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
   empresa) se rechazan o se tratan como texto; nunca llegan al SQL sin parametrizar.
 - **[017-R20]** `POST …/lineas` y `PATCH …/lineas/{l}` (con `version`) crean y editan un número: nombre, teléfono E.164 único,
   marca, responsable (una persona activa de la empresa con `chats:atender`), usos y el `client_id` de su cuenta de servicio
-  (único). `POST …/respuestas-rapidas` y `PATCH …/respuestas-rapidas/{r}`, y `POST …/plantillas` y `PATCH …/plantillas/{p}`, hacen
-  lo mismo con sus textos. Todo exige `chats:administrar`; cada cambio deja su fila de auditoría.
+  (único; solo lo manda admin-plataforma, D11). `POST …/respuestas-rapidas` y `PATCH …/respuestas-rapidas/{r}`, y `POST …/plantillas` y `PATCH …/plantillas/{p}`, hacen
+  lo mismo con sus textos. Todo exige `chats:administrar`; cada cambio deja su fila de auditoría. El `estado_meta` de una plantilla
+  solo lo manda admin-plataforma y editar su texto, nombre, idioma o categoría la devuelve a `pendiente` (D12).
 - **[017-R21]** Cada cuenta de servicio del bot pertenece a un solo número. Con el token de esa cuenta, el bot solo ve y escribe los
   chats, los mensajes y la cola de salida de ese número y de la empresa de ese número; cualquier otra empresa, chat, mensaje o
   línea es 404. Una cuenta con el rol `bot` que no está en ningún número no ve nada (404).
@@ -205,8 +221,9 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
 32. **[017-A32]** Dada cada ruta nueva, entonces su número de viajes a PostgreSQL no pasa su tope.
 33. **[017-A33]** Dado un pedido que nombra un chat, una plantilla o una persona de otra empresa (en la ruta o en el cuerpo), entonces
     responde 404 o 422 y no queda ninguna fila; y directo en la base, una clave foránea compuesta con `empresa_id` lo rechaza.
-34. **[017-A34]** Dado un Administrador, cuando crea un número con nombre, teléfono, marca, responsable, usos y `client_id`, entonces 201 y
-    aparece en `GET …/lineas`; con un teléfono o un `client_id` repetido, 409; con un teléfono sin `+`, 422; con un responsable que
+34. **[017-A34]** Dado un Administrador, cuando crea un número con nombre, teléfono, marca, responsable y usos, entonces 201 y aparece en
+    `GET …/lineas` (sin `client_id`: lo enlaza admin-plataforma, A43); con un teléfono repetido, 409 (con un `client_id` repetido,
+    409 para admin-plataforma); con un teléfono sin `+`, 422; con un responsable que
     no atiende chats o es de otra empresa, 422; editarlo con una versión vieja es 409 `conflicto_version`.
 35. **[017-A35]** Dados los demás roles (también Gerencia y Atención al cliente), cuando crean o editan números, plantillas o respuestas
     rápidas, entonces 403 y no cambia nada; sin token, 401; en una empresa ajena, 404.
@@ -225,6 +242,14 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
     entrega; si no está `fallido`, 409; si el chat no es suyo, 403; un texto con la ventana cerrada, 422.
 42. **[017-A42]** Dada la cuenta de A, cuando pide la cola de salida, entonces el bot ya no manda `telefono_linea`: la línea sale de su
     cuenta.
+
+43. **[017-A43]** Dados el Administrador de la empresa X y la cuenta del bot de la empresa Y, cuando el Administrador manda un `client_id`
+    (el de Y, uno libre o `null`) al crear o editar un número, entonces 403 `sin_permiso` (no 409), no se crea ni cambia nada y la cuenta
+    de Y sigue siendo de Y; admin-plataforma sí lo enlaza, y con uno repetido recibe 409 `ya_existe`.
+44. **[017-A44]** Dado un Administrador, cuando crea una plantilla, entonces nace `pendiente`; si manda `estado_meta` (al crear o al
+    editar, solo o con otros cambios), 403 y nada cambia; admin-plataforma sí la aprueba.
+45. **[017-A45]** Dada una plantilla `aprobada`, cuando se cambia su cuerpo, nombre, idioma o categoría (quien sea), entonces vuelve a
+    `pendiente` y la auditoría anota el cambio de estado; con el mismo valor, sigue `aprobada`.
 
 ## Topes
 - Texto de un mensaje: 1 a 4096 caracteres. Nota del equipo: 1 a 2000. Nota del pase: 1 a 500. Motivo del pase del bot: 1 a 500;
@@ -246,7 +271,7 @@ de otro modelo y verificador independiente.
    el teléfono hasta que alguien nombre al contacto en el módulo de contactos.
 3. **Marca.** `marca_id` de la línea es un `uuid` sin clave foránea: la tabla `marcas` todavía no está en `main`. Se agrega la clave
    cuando exista.
-4. **Estado de las plantillas.** Hasta conectar Meta, el Administrador puede poner `estado_meta`; al sincronizar desde Meta, lo de Meta manda.
+4. **Estado de las plantillas.** Decidido (D12): hasta conectar Meta, solo admin-plataforma pone `estado_meta`; al sincronizar desde Meta, lo de Meta manda.
 5. **`GET …/asesores`** usa la consulta de `usuarios-api` `ConsultaPersonas::con_permiso(empresa, Permiso::ChatsAtender)`, que vive en la rama
    `feature/usuarios-con-permiso` y de ahí se junta.
 

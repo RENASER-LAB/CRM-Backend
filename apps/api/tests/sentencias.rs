@@ -711,7 +711,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
             &equipo("lineas"),
             Some(
                 json!({"nombre": "Escuela", "telefono": "+51955500077", "responsable_id": luis_id,
-                        "client_id": comun::chats::cliente(), "usos": ["ventas"]}),
+                        "usos": ["ventas"]}),
             ),
         )
         .await;
@@ -741,7 +741,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         &t,
         Method::PATCH,
         &equipo(&format!("plantillas/{}", plantilla["id"].as_str().unwrap())),
-        Some(json!({"version": 1, "estado_meta": "aprobada"})),
+        Some(json!({"version": 1, "cuerpo": "Hola de nuevo"})),
     )
     .await;
     let respuesta = m

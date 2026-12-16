@@ -116,7 +116,7 @@ pub struct NuevaPlantilla {
 }
 
 impl NuevaPlantilla {
-    /// Valida cada dato. Sin estado, nace `pendiente`: hasta conectar Meta, solo el Administrador la aprueba a mano.
+    /// Valida cada dato. Sin estado, nace `pendiente`: la aprueba admin-plataforma (hasta conectar Meta) o, más adelante, Meta.
     pub fn nuevo(
         linea: CanalId,
         nombre: &str,

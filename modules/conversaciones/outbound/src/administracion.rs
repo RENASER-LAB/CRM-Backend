@@ -302,8 +302,10 @@ impl GuardarPlantilla for EscrituraChatsPg {
         Ok(plantilla_vista(fila))
     }
 
-    /// `UPDATE … WHERE version = …` con `COALESCE` (lo que no vino no cambia); devuelve lo de antes para la auditoría. Sin
-    /// fila, una lectura dice si no existe o cambió.
+    /// `UPDATE … WHERE version = …` con `COALESCE` (lo que no vino no cambia); devuelve lo de antes para la auditoría. Si cambia
+    /// el nombre, el idioma, la categoría o el cuerpo y no viene un `estado_meta`, la plantilla vuelve a `pendiente` (Meta tiene
+    /// que aprobar el texto nuevo); el `estado_meta` explícito solo lo manda el caso de uso para admin-plataforma. Sin fila, una
+    /// lectura dice si no existe o cambió.
     async fn editar_plantilla(
         &self,
         autor: &Autor,
@@ -316,7 +318,13 @@ impl GuardarPlantilla for EscrituraChatsPg {
         let fila: Option<FilaEditada> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "UPDATE conversaciones.plantillas SET
                  nombre = COALESCE($4, nombre), idioma = COALESCE($5, idioma), categoria = COALESCE($6, categoria),
-                 cuerpo = COALESCE($7, cuerpo), estado_meta = COALESCE($8, estado_meta), version = version + 1
+                 cuerpo = COALESCE($7, cuerpo), version = version + 1,
+                 estado_meta = CASE
+                     WHEN $8::text IS NOT NULL THEN $8::text
+                     WHEN COALESCE($4, nombre) IS DISTINCT FROM nombre OR COALESCE($5, idioma) IS DISTINCT FROM idioma
+                       OR COALESCE($6, categoria) IS DISTINCT FROM categoria OR COALESCE($7, cuerpo) IS DISTINCT FROM cuerpo
+                         THEN 'pendiente'
+                     ELSE estado_meta END
              WHERE empresa_id = $1 AND id = $2 AND version = $3
              RETURNING {SQL_PLANTILLA}, old.nombre, old.idioma, old.categoria, old.estado_meta"
         )))
