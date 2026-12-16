@@ -1,6 +1,6 @@
 # 027 · Filtro por marca en chats y seguimiento (pieza D de la spec 013)
 
-**Pedido por:** el dueño · **Fecha:** 2026-12-16 · **Estado:** en curso
+**Pedido por:** el dueño · **Fecha:** 2026-12-16 · **Estado:** implementada
 **Origen:** spec 019 (marcas por persona), «Aclarado» 3: «filtra todo lo que tiene marca: chats, seguimiento (leads y
 oportunidades), publicaciones…; cada módulo filtra con la consulta del requisito 2». Publicaciones ya lo hace; esta spec lo
 agrega a `conversaciones` (017) y `seguimiento` (018). No cambia la regla de qué marcas ve cada persona (es la de la 019:

@@ -1,7 +1,7 @@
 # E2E del filtro por marca en chats y seguimiento (spec 027, criterio de éxito 2). No se corre solo: `scripts/e2e.sh` lo carga con
 # `source` y llama a `probar_filtro_marca` después de `probar_marcas_por_persona`, con el servicio ya arrancado. Usa lo que define
-# e2e.sh: $LOG (la empresa con Rosa, Administradora), $CANAL y $LINEA2 (los dos números, con sus cuentas de bot `bot-whatsapp-a` y
-# `-b`), $MARCA_A y $MARCA_B (las dos marcas que dejó el agente), $SEG, `sesion`, `pedir_como`, `esperar`, `comprobar` y
+# e2e.sh: $LOG (la empresa con Rosa, Administradora), $CHAT_LINEA y $LINEA2 (los dos números, con sus cuentas de bot `bot-whatsapp-a` y
+# `-b`; el primero se busca por su teléfono porque `$CANAL` ya es otro canal en este punto), $MARCA_A y $MARCA_B (las dos marcas que dejó el agente), $SEG, `sesion`, `pedir_como`, `esperar`, `comprobar` y
 # `sql_empresa`. Beto (Atención al cliente, que sigue activo) hace de la persona restringida.
 #
 # Qué prueba, contra el servicio real y Keycloak real:
@@ -56,7 +56,7 @@ abrir_oportunidad() {
 probar_filtro_marca() {
   echo "Filtro por marca en chats y seguimiento (spec 027)"
   sesion rosa ROSA4; sesion beto BETO4; sesion juan JUAN4
-  local va vb beto sin_marca chat_a chat_b op_a op_b tarea_b version estado_antes
+  local linea_a va vb beto chat_a chat_b op_a op_b tarea_b version estado_antes
   local bot_a bot_b ambos solo_a original gerencia juan
   bot_a=$(curl -s -d grant_type=client_credentials -d client_id=bot-whatsapp-a -d client_secret=solo-desarrollo-bot-whatsapp-a "$OIDC/token" | jq -r .access_token)
   bot_b=$(curl -s -d grant_type=client_credentials -d client_id=bot-whatsapp-b -d client_secret=solo-desarrollo-bot-whatsapp-b "$OIDC/token" | jq -r .access_token)
@@ -65,15 +65,16 @@ probar_filtro_marca() {
 
   # Cada número, de una marca; Beto, con solo la marca A.
   pedir_como "$ROSA4" GET "/v1/empresas/$LOG/lineas"
-  va=$(jq -r --arg l "$CANAL" '.[] | select(.id == $l) | .version' <<<"$CUERPO")
+  linea_a=$(jq -r --arg t "$CHAT_LINEA" '.[] | select(.telefono == $t) | .id' <<<"$CUERPO")
+  va=$(jq -r --arg l "$linea_a" '.[] | select(.id == $l) | .version' <<<"$CUERPO")
   vb=$(jq -r --arg l "$LINEA2" '.[] | select(.id == $l) | .version' <<<"$CUERPO")
-  pedir_como "$ROSA4" PATCH "/v1/empresas/$LOG/lineas/$CANAL" "{\"version\":$va,\"marca_id\":\"$MARCA_A\"}"
+  pedir_como "$ROSA4" PATCH "/v1/empresas/$LOG/lineas/$linea_a" "{\"version\":$va,\"marca_id\":\"$MARCA_A\"}"
   esperar "Rosa pone el número A en la marca A" 200 .marca_id "$MARCA_A"
   pedir_como "$ROSA4" PATCH "/v1/empresas/$LOG/lineas/$LINEA2" "{\"version\":$vb,\"marca_id\":\"$MARCA_B\"}"
   esperar "y el número B en la marca B" 200 .marca_id "$MARCA_B"
   chat_esperando_en "$bot_a"; chat_a=$CHAT_NUEVO
   chat_esperando_en "$bot_b"; chat_b=$CHAT_NUEVO
-  ambos=$(ordenados "$CANAL" "$LINEA2"); solo_a=$CANAL
+  ambos=$(ordenados "$linea_a" "$LINEA2"); solo_a=$linea_a
   pedir_como "$ROSA4" PUT "/v1/empresas/$LOG/usuarios/$beto/marcas" "{\"marcas\":[\"$MARCA_A\"]}"
   esperar "Rosa le asigna a Beto solo la marca A" 200 '.marcas | join(" ")' "$MARCA_A"
 
