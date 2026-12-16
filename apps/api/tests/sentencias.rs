@@ -50,7 +50,8 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// empresa en todas). Lecturas: la bandeja (12) hace dos sentencias en su transacción (las cuentas y las filas) y lee los
 /// contactos por `contactos_api`; el kanban (11) y la ficha (12, con la línea de tiempo en una segunda sentencia) igual; tareas
 /// de hoy, resumen y rendimiento (7) son una sola sentencia y, con la lista de hoy vacía, no leen contactos. Comandos: mover de
-/// etapa, cambiar asesor y marcar una tarea (8) son una sentencia con su `INSERT` de auditoría; registrar una interacción (9)
+/// etapa y marcar una tarea (8) son una sentencia con su `INSERT` de auditoría, y cambiar asesor (9) suma la pregunta a usuarios por su API
+/// de si el asesor tiene la membresía activa; registrar una interacción (9)
 /// suma el `INSERT` de `atender`, porque la primera marca la atención; crear (15) incluye buscar o crear el contacto por
 /// `contactos_api` (su propia transacción y su auditoría). La auditoría de la empresa suma el cuarto módulo: 15 → 19.
 const TOPES: [(&str, usize); 37] = [
@@ -103,7 +104,7 @@ const TOPES: [(&str, usize); 37] = [
     ),
     (
         "PATCH /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}/asesor",
-        8,
+        9,
     ),
     ("POST /v1/empresas/{id}/seguimiento/tareas/{tarea}/hecha", 8),
 ];
