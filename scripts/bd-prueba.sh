@@ -11,12 +11,14 @@
 #
 # Nunca apunta a producción: la base vive y muere con el contenedor.
 set -euo pipefail
+# shellcheck source=scripts/imagenes.sh
+source "$(dirname "$0")/imagenes.sh"
 ACCION=${1:-}; NOMBRE=${2:-}
 [[ -n $NOMBRE ]] || { echo "uso: scripts/bd-prueba.sh levantar|borrar <nombre>" >&2; exit 1; }
 CLAVE=solo-pruebas
 case $ACCION in
   levantar)
-    docker run -d --rm --name "$NOMBRE" --memory 512m -e POSTGRES_PASSWORD="$CLAVE" -p 127.0.0.1::5432 postgres:18 >/dev/null
+    docker run -d --rm --name "$NOMBRE" --memory 512m -e POSTGRES_PASSWORD="$CLAVE" -p 127.0.0.1::5432 "$IMAGEN_PG" >/dev/null
     for _ in $(seq 1 60); do
       docker exec "$NOMBRE" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break
       sleep 0.5

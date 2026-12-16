@@ -26,6 +26,9 @@ jobs:
       # El núcleo del arnés no está en el CI: verificar.sh solo revisa el perfil (ver su encabezado).
       ARNES_OMITIR: "1"
       # Sin depuración ni compilación incremental: el target pesa mucho menos y el runner no se queda sin disco (issue #32).
+      # Imágenes de prueba desde el espejo de Google: Docker Hub corta las descargas anónimas (issue #43). Ver scripts/imagenes.sh.
+      IMAGEN_PG: mirror.gcr.io/library/postgres:18
+      IMAGEN_MAILPIT: mirror.gcr.io/axllent/mailpit:v1.35.1
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
