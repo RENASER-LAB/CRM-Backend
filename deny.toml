@@ -26,6 +26,12 @@ allow = [
 ]
 confidence-threshold = 0.8
 
+# Excepción por crate, no global (dueño, 2026-12-15, spec 012): webpki-root-certs trae los certificados raíz de Mozilla
+# con CDLA-Permissive-2.0 (permisiva, para datos). Llega por rig-core → rig-reqwest.
+[[licenses.exceptions]]
+crate = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]
+
 [licenses.private]
 # Los crates propios no se publican (publish = false): no llevan licencia.
 ignore = true

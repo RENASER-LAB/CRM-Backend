@@ -22,7 +22,7 @@ pub struct ReglasModulo {
 
 /// Los módulos con CQRS ligero y lo que sus consultas no pueden nombrar (entidades, datos de alta o de cambio y el
 /// error de guardar). Además, para todos, lo que dice [`motivo_de_nombre`].
-pub const MODULOS_CQRS: [ReglasModulo; 2] = [
+pub const MODULOS_CQRS: [ReglasModulo; 5] = [
     ReglasModulo {
         modulo: "empresas",
         prohibidos: &[
@@ -33,6 +33,13 @@ pub const MODULOS_CQRS: [ReglasModulo; 2] = [
             "EditarEmpresa",
             "CargarEmpresa",
             "ErrorGuardar",
+            "Marca",
+            "NuevaMarca",
+            "CambiosMarca",
+            "CrearMarca",
+            "EditarMarca",
+            "CargarMarca",
+            "ErrorGuardarMarca",
         ],
     },
     ReglasModulo {
@@ -48,7 +55,46 @@ pub const MODULOS_CQRS: [ReglasModulo; 2] = [
             "ErrorGuardar",
         ],
     },
+    // Spec 012 (agente de publicaciones). Además de lo de cada lista, vale lo de [`motivo_de_nombre`]: nada que empiece con
+    // `Guardar`, `Comandos` o `Escritura`.
+    ReglasModulo {
+        modulo: "archivos",
+        prohibidos: &[
+            "Archivo",
+            "NuevoArchivo",
+            "CalcularHuella",
+            "ErrorGuardar",
+            "ErrorGuardarArchivo",
+        ],
+    },
+    ReglasModulo {
+        modulo: "ia",
+        prohibidos: &[
+            "Conexion",
+            "Ruta",
+            "Trabajo",
+            "NuevoTrabajo",
+            "NuevaEjecucion",
+            "CierreEjecucion",
+            "CambioConexion",
+        ],
+    },
+    ReglasModulo {
+        modulo: "publicaciones",
+        prohibidos: &[
+            "Publicacion",
+            "PublicacionNueva",
+            "PublicacionCargada",
+            "CargarPublicacion",
+            "DejarPorAprobar",
+            "ErrorGuardarPublicacion",
+        ],
+    },
 ];
+
+/// Los módulos que no tienen adaptador de entrada HTTP: sus consultas viven en `application` y `outbound`, y nadie les pide
+/// un archivo de consultas en `inbound`. Quitar un módulo de esta lista cuando gane rutas hace que la regla vuelva a exigirlo.
+pub const SIN_ENTRADA_HTTP: [&str; 2] = ["archivos", "ia"];
 
 /// Todo nombre que empiece así es de escritura o de comandos: puertos `Guardar…`, servicios y puertos `Comandos…` y
 /// adaptadores `Escritura…`.
@@ -192,6 +238,7 @@ pub fn revisar_consultas(modulos: &Path, reglas: &[ReglasModulo]) -> Vec<String>
             let faltan = CAPAS_CON_CONSULTAS
                 .iter()
                 .filter(|_| regla.is_some())
+                .filter(|capa| !(**capa == "inbound" && SIN_ENTRADA_HTTP.contains(&modulo.as_str())))
                 .filter(|capa| !archivos.iter().any(|(c, _)| c == *capa))
                 .map(|capa| {
                     format!("{modulo}/{capa}: no hay archivo de consultas (consultas.rs o lectura.rs)")
