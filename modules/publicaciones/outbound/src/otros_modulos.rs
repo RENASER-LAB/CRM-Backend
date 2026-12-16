@@ -87,13 +87,14 @@ impl<P: ConsultaPersonas> ResolverActor for ActoresDeUsuarios<P> {
     }
 }
 
-/// El aviso a Coordinación mientras `notificaciones` no tenga un aviso que sirva: solo deja una traza. Su enum `Aviso` hoy
-/// tiene una única variante (persona agregada a una empresa); sumar una es cambiar la API de otro módulo.
+/// Un aviso a Coordinación que solo deja una traza, sin correo. Ya no es el aviso del servicio: `apps/api` conecta
+/// `AvisoACoordinacion` (`apps/api/src/aviso_ia.rs`, spec 022), que encola el correo por `notificaciones`. Este se queda
+/// como doble sencillo de [`AvisarCoordinacion`] para las pruebas de este crate que no necesitan correo.
 #[derive(Clone, Copy, Default)]
 pub struct AvisoPorTraza;
 
 impl AvisarCoordinacion for AvisoPorTraza {
-    /// Deja una traza con la empresa y el motivo (nunca secretos).
+    /// Deja una traza con la empresa y el motivo (nunca secretos) y devuelve `Ok`; no encola nada.
     async fn avisar(&self, empresa: EmpresaId, motivo: MotivoAviso) -> Result<(), ErrorAlmacen> {
         tracing::warn!(empresa = %empresa.valor(), ?motivo, "avisar a Coordinación: el agente de publicaciones se detuvo");
         Ok(())
