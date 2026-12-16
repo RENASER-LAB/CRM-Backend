@@ -83,7 +83,14 @@ fn texto(campo: &'static str, valor: &str, min: usize, max: usize) -> Result<Str
     texto_con(campo, valor, min, max, false)
 }
 
-/// Como [`texto`], pero con `con_saltos` deja pasar los saltos de línea (el texto del consentimiento los puede traer).
+/// ¿El texto pasa del tope de entrada? Mide los bytes (`len()` es O(1)): es lo primero que se mira, antes de contar caracteres o
+/// buscar controles, para que un texto hostil gigante se rechace sin recorrerlo.
+fn pasa_del_tope(valor: &str) -> bool {
+    valor.len() > TOPE_DE_ENTRADA
+}
+
+/// Como [`texto`], pero con `con_saltos` deja pasar los saltos de línea (el texto del consentimiento los puede traer). Rechaza
+/// primero por el tope de entrada ([`pasa_del_tope`]) y solo después recorre el texto.
 fn texto_con(
     campo: &'static str,
     valor: &str,
@@ -91,12 +98,15 @@ fn texto_con(
     max: usize,
     con_saltos: bool,
 ) -> Result<String, ErrorDato> {
+    if pasa_del_tope(valor) {
+        return Err(error(campo, "texto vacío, muy largo o con caracteres de control"));
+    }
     let limpio = valor.trim();
     let largo = limpio.chars().count();
     let control = limpio
         .chars()
         .any(|c| c.is_control() && !(con_saltos && (c == '\n' || c == '\r')));
-    if valor.len() > TOPE_DE_ENTRADA || !(min..=max).contains(&largo) || control {
+    if !(min..=max).contains(&largo) || control {
         return Err(error(campo, "texto vacío, muy largo o con caracteres de control"));
     }
     Ok(limpio.to_owned())
@@ -170,6 +180,13 @@ impl NuevoLead {
                 .map(|c| texto("codigo_campana", c, 1, MAX_CODIGO_CAMPANA))
                 .transpose()?,
             nombre: {
+                // El tope va antes de juntar las palabras: `split_whitespace` también recorre el texto entero.
+                if pasa_del_tope(d.nombre) {
+                    return Err(error(
+                        "nombre",
+                        "texto vacío, muy largo o con caracteres de control",
+                    ));
+                }
                 let n = d.nombre.split_whitespace().collect::<Vec<_>>().join(" ");
                 texto("nombre", &n, 2, 120)?
             },
@@ -378,6 +395,47 @@ mod pruebas {
             }),
             "respuestas"
         );
+    }
+
+    /// Lo que tarda `validar` en rechazar el dato, el mejor de tres intentos (así un corte del planificador no lo falsea).
+    fn lo_que_tarda_en_rechazar(d: &DatosDeLead<'_>) -> std::time::Duration {
+        (0..3)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                assert!(NuevoLead::validar(d.clone(), ahora()).is_err());
+                t.elapsed()
+            })
+            .min()
+            .unwrap()
+    }
+
+    #[test]
+    fn un_texto_que_pasa_del_tope_se_rechaza_antes_de_recorrerlo() {
+        // Aceptación: 027-A7
+        // Seguridad: un texto hostil de 64 MiB no cuesta CPU: se rechaza por su largo, sin contar caracteres ni buscar controles
+        // (recorrerlo en una compilación de prueba tarda cientos de milisegundos; mirar su largo, microsegundos).
+        let enorme = "x".repeat(64 * 1024 * 1024);
+        for d in [
+            DatosDeLead {
+                consentimiento_texto: &enorme,
+                ..base()
+            },
+            DatosDeLead {
+                consentimiento_version: &enorme,
+                ..base()
+            },
+            DatosDeLead {
+                nombre: &enorme,
+                ..base()
+            },
+            DatosDeLead {
+                id_externo: &enorme,
+                ..base()
+            },
+        ] {
+            let tarda = lo_que_tarda_en_rechazar(&d);
+            assert!(tarda < std::time::Duration::from_millis(40), "tardó {tarda:?}");
+        }
     }
 
     #[test]
