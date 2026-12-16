@@ -8,11 +8,12 @@ Sin crates nuevos (solo `serde_json`, `time`, `uuid`, `sqlx`, `thiserror`, ya ap
 - **`contactos-api`:** `RegistrarAceptacionDeLanding` (firma en la spec). **`contactos-domain`:** `AceptacionDeLanding::validar`.
   **`contactos-application`:** el servicio implementa el trait con el puerto de salida `GuardarAceptacionDeLanding`.
   **`contactos-outbound`:** una transacción: bloquea la fila del contacto, mira el último consentimiento `promociones/whatsapp` (una baja es
-  `Retirado`), agrega la fila con versión, texto e IP, rellena el nombre si estaba vacío, suma el correo si es libre y anota
+  `Retirado`; el mismo texto, versión e IP ya registrados no se repiten), agrega la fila con versión, texto e IP, rellena el nombre si estaba vacío, suma el correo si es libre y anota
   `aceptar_desde_landing` (sin datos personales).
 
 ## seguimiento
-- **Migración `0006_lead_de_landing.sql`:** `leads.calificado` y `leads.puntaje`.
+- **Migración `0006_lead_de_landing.sql`:** `leads.calificado`, `leads.puntaje` y `leads.marca_id` (con `marca_id` y el `lead_id` de la oportunidad,
+  `buscar_registrado` encuentra la oportunidad de un registro repetido, también si ese registro reusó una abierta).
 - **`seguimiento-api`:** `RegistrarDesdeLanding` y sus tipos (firma en la spec). Agrega `uuid` y usa `std::net::IpAddr`.
 - **`seguimiento-domain`:** `registro.rs` (valida y arma `NuevoRegistro`: textos, respuestas, un valor por línea) e `interes.rs` (reglas puras).
 - **`seguimiento-application`:** puerto `ContactosDeLanding` (adaptado sobre `contactos-api`), `GuardarLeadDeLanding` (buscar por `id_externo` y

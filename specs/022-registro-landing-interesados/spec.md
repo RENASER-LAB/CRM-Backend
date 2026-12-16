@@ -54,26 +54,27 @@ pub trait RegistrarAceptacionDeLanding: Send + Sync {
 una carrera). La oportunidad puede ser una reusada aunque `nuevo` sea `true`.
 
 ## Requisitos
-- **[022-R1]** `registrar` valida primero todo lo que recibe y no toca nada si algo falla: `id_externo`, nombre (2 a 120), correo
-  válido, textos del consentimiento, hasta 50 respuestas sin repetir pregunta y valores de 1 a 2 000 caracteres sin controles; el
+- **022-R1** `registrar` valida primero todo lo que recibe y no toca nada si algo falla: `id_externo`, nombre (2 a 120), correo
+  válido, versión (1 a 40) y texto (1 a 2 000) del consentimiento, hasta 50 respuestas sin repetir pregunta y valores de 1 a 2 000 caracteres sin controles; el
   teléfono E.164 lo valida contactos. Falla con `DatoInvalido{campo}`.
-- **[022-R2]** Sin `otorgado` el registro es `SinConsentimiento`: no se crea ni el contacto.
-- **[022-R3]** Busca o crea el contacto por teléfono (`contactos-api`) y registra la aceptación con versión, texto, IP y la hora del
-  servidor (finalidad `promociones`, canal `whatsapp`, fuente `landing`). Si el último consentimiento de ese par es una baja,
+- **022-R2** Sin `otorgado` el registro es `SinConsentimiento`: no se crea ni el contacto.
+- **022-R3** Busca o crea el contacto por teléfono (`contactos-api`) y registra la aceptación con versión, texto, IP y la hora del
+  servidor (finalidad `promociones`, canal `whatsapp`, fuente `landing`; la misma versión, texto e IP ya registrados no se repiten). Si el
+  último consentimiento de ese par es una baja,
   responde `Suprimido` y no guarda lead, oportunidad ni consentimiento nuevo. Rellena el nombre solo si el contacto no tenía y
   suma el correo si no es de otro contacto; nunca pisa lo que ya había.
-- **[022-R4]** Crea el lead (`origen` = la vía, `id_externo`, `campana_id`, `calificado`, `puntaje`, y en `datos_originales` el origen
+- **022-R4** Crea el lead (`origen` = la vía, `id_externo`, `campana_id`, `calificado`, `puntaje`, y en `datos_originales` el origen
   de la publicidad y el código de campaña, sin datos personales) con sus respuestas en `lead_respuestas` (una fila por pregunta; una
   opción múltiple va una por línea).
-- **[022-R5]** Crea la oportunidad en `nuevo`, sin asesor y con su cadencia de cuatro tareas, o **reusa la abierta** de ese contacto
+- **022-R5** Crea la oportunidad en `nuevo`, sin asesor y con su cadencia de cuatro tareas, o **reusa la abierta** de ese contacto
   y esa marca (sin duplicar su cadencia). Con otra marca, o con la anterior cerrada, crea otra.
-- **[022-R6]** Idempotente por `(empresa, vía, id_externo)`: repetir devuelve lo mismo con `nuevo = false` y no crea contacto,
+- **022-R6** Idempotente por `(empresa, vía, id_externo)`: repetir devuelve lo mismo con `nuevo = false` y no crea contacto,
   consentimiento, lead, respuestas ni tareas de más, también con pedidos a la vez.
-- **[022-R7]** Una empresa que no existe o está suspendida es `EmpresaNoDisponible`. Una empresa no ve ni toca lo de otra (seguridad
+- **022-R7** Una empresa que no existe o está suspendida es `EmpresaNoDisponible`. Una empresa no ve ni toca lo de otra (seguridad
   por fila): el mismo teléfono en otra empresa es otro contacto.
-- **[022-R8]** Todo lo de seguimiento (lead, respuestas, oportunidad, historial, cadencia y auditoría) se guarda en una sola
+- **022-R8** Todo lo de seguimiento (lead, respuestas, oportunidad, historial, cadencia y auditoría) se guarda en una sola
   transacción. Deja auditoría con actor `sistema` y sin nombre, teléfono, correo, IP, texto del consentimiento ni respuestas.
-- **[022-R9]** Interesados, solo lo que no depende de decisiones abiertas: las reglas puras del Java (`ReglasDeInteres`): quién queda
+- **022-R9** Interesados, solo lo que no depende de decisiones abiertas: las reglas puras del Java (`ReglasDeInteres`): quién queda
   fuera del mensaje, un mensaje por número y 24 horas, nunca dos veces el mismo evento y el plazo desde la última actividad, más el
   puerto `EncolarInteres` con su doble de prueba. Sin tablas, sin ruta y sin API pública hasta contestar las preguntas.
 
@@ -106,8 +107,9 @@ una carrera). La oportunidad puede ser una reusada aunque `nuevo` sea `true`.
    visita, `campana_codigo`, versión/texto/IP del consentimiento, UTM, los 7 estados `esperando, ofrecido, inscrito, descartado, retirado,
    suprimido, vencido`, `ultima_actividad`) y una por mensaje de interés (`estado`, `solicitud`, `intentos`, `debido_en`). Propuesta:
    `seguimiento.interesados` y `seguimiento.interes_mensajes`, con la forma de la V54 de Java. Tampoco existe `eventos` en `main` (spec 020).
-2. **`calificado` y `puntaje`** no tienen columna en `leads`. Se agregaron `leads.calificado` y `leads.puntaje` (0006). Falta reflejarlo en
-   `docs/bd/modelo.txt`, que es del dueño.
+2. **`calificado`, `puntaje` y `marca_id`** no tienen columna en `leads`. Se agregaron (migración 0006; `marca_id` es para que repetir un
+   registro encuentre la oportunidad que alimentó aunque haya sido una que ya estaba abierta). Falta reflejarlo en `docs/bd/modelo.txt`,
+   que es del dueño. La prueba del consentimiento también agrega `version_texto`, `texto` e `ip` a `contactos.consentimientos` (0004).
 3. **Opción múltiple:** `lead_respuestas` tiene una fila por pregunta. Se guarda una opción por línea (los valores no pueden traer saltos de
    línea, así que no hay ambigüedad). Alternativa: cambiar la clave primaria para una fila por opción.
 4. **«Suprimido»:** no hay en contactos una lista de supresión aparte; se entiende como «el último consentimiento de promociones por WhatsApp es
