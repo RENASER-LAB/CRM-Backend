@@ -33,6 +33,10 @@ limpiar() {
   scripts/mailpit-prueba.sh borrar "$MP"
 }
 trap limpiar EXIT
+# Un Ctrl+C o un SIGTERM salen por el mismo `limpiar` del EXIT (una sola vez): así no queda el servicio congelado ni el
+# E2E colgado. Un kill -9 no se puede atrapar.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 { read -r URL_BD; read -r URL_MIGRACIONES; } < <(scripts/bd-prueba.sh levantar "$BD")
 { read -r SMTP_PUERTO; read -r MAILPIT; } < <(scripts/mailpit-prueba.sh levantar "$MP")

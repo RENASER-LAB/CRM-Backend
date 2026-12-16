@@ -20,7 +20,7 @@ ASUNTO_SIN_CUPO="se quedó sin cupo"
 # avisos_de_ia_para DIRECCIÓN → cuántos correos «se quedó sin cupo» tiene Mailpit para esa dirección (el de la invitación a la
 # empresa, que también le llega, no cuenta).
 avisos_de_ia_para() {
-  curl -s -G --data-urlencode "query=to:$1" "$MAILPIT/api/v1/search" \
+  curl -m 10 -s -G --data-urlencode "query=to:$1" "$MAILPIT/api/v1/search" \
     | jq -r --arg frase "$ASUNTO_SIN_CUPO" '[.messages[]? | select(.Subject | contains($frase))] | length'
 }
 
@@ -66,8 +66,8 @@ levantar_servicio_sin_cupo() {
     ./target/debug/crm-api >target/e2e/servicio-sin-cupo.log 2>&1 &
   PID_API_SIN_CUPO=$!
   API_SIN_CUPO=http://127.0.0.1:$puerto
-  for _ in $(seq 1 60); do curl -sf "$API_SIN_CUPO/listo" -o /dev/null && break; sleep 0.5; done
-  curl -sf "$API_SIN_CUPO/listo" -o /dev/null || { echo "el servicio sin cupo no levantó" >&2; cat target/e2e/servicio-sin-cupo.log >&2; return 1; }
+  for _ in $(seq 1 60); do curl -m 10 -sf "$API_SIN_CUPO/listo" -o /dev/null && break; sleep 0.5; done
+  curl -m 10 -sf "$API_SIN_CUPO/listo" -o /dev/null || { echo "el servicio sin cupo no levantó" >&2; cat target/e2e/servicio-sin-cupo.log >&2; return 1; }
 }
 
 # apagar_servicio_sin_cupo → apaga el segundo servicio y sus falsos, y descongela el principal. Comprueba que se apagó
@@ -84,9 +84,9 @@ apagar_servicio_sin_cupo() {
 # limpiar_aviso_ia → lo que el `trap` de e2e.sh necesita si la corrida se corta a medias: descongelar el servicio principal
 # (un SIGTERM no llega a un proceso congelado) y apagar lo que esta sección levantó. Es seguro llamarla en cualquier momento.
 limpiar_aviso_ia() {
-  [[ -n ${PID_CONGELADO:-} ]] && kill -CONT "$PID_CONGELADO" 2>/dev/null
-  [[ -n ${PID_API_SIN_CUPO:-} ]] && { kill "$PID_API_SIN_CUPO" 2>/dev/null; wait "$PID_API_SIN_CUPO" 2>/dev/null; }
-  [[ -n ${PID_FALSOS_SIN_CUPO:-} ]] && { kill "$PID_FALSOS_SIN_CUPO" 2>/dev/null; wait "$PID_FALSOS_SIN_CUPO" 2>/dev/null; }
+  [[ -n ${PID_CONGELADO:-} ]] && kill -CONT "$PID_CONGELADO" 2>/dev/null || true
+  [[ -n ${PID_API_SIN_CUPO:-} ]] && { kill "$PID_API_SIN_CUPO" 2>/dev/null; wait "$PID_API_SIN_CUPO" 2>/dev/null; } || true
+  [[ -n ${PID_FALSOS_SIN_CUPO:-} ]] && { kill "$PID_FALSOS_SIN_CUPO" 2>/dev/null; wait "$PID_FALSOS_SIN_CUPO" 2>/dev/null; } || true
   return 0
 }
 
@@ -117,17 +117,17 @@ probar_aviso_ia() {
     echo "  ✘ el trabajo no quedó en espera_cupo: $(sql_empresa "$LOG" <<<"SELECT estado || ' ' || coalesce(motivo_fallo, '') FROM ia.ia_trabajos WHERE id = '$trabajo';")"
     FALLAS=$((FALLAS+1))
   fi
-  resumen=$(curl -s "$FALSO_PUENTE_SIN_CUPO/_resumen")
+  resumen=$(curl -m 10 -s "$FALSO_PUENTE_SIN_CUPO/_resumen")
   comprobar "el puente sin cupo negó la imagen y no pintó ninguna" "1 0" \
     "$(jq -r '"\(.["puente.sin_cupo"] // 0) \(.["puente.imagenes"] // 0)"' <<<"$resumen")"
   if esperar_aviso_de_ia "$CORREO_COORDINACION" 30; then
     echo "  ✔ a la persona de Coordinación le llegó el aviso de que la IA se quedó sin cupo"
   else
-    echo "  ✘ no llegó el aviso a Coordinación (correos: $(curl -s -G --data-urlencode "query=to:$CORREO_COORDINACION" "$MAILPIT/api/v1/search" | jq -c '[.messages[]?.Subject]'))"
+    echo "  ✘ no llegó el aviso a Coordinación (correos: $(curl -m 10 -s -G --data-urlencode "query=to:$CORREO_COORDINACION" "$MAILPIT/api/v1/search" | jq -c '[.messages[]?.Subject]'))"
     FALLAS=$((FALLAS+1))
   fi
-  mensaje=$(curl -s -G --data-urlencode "query=to:$CORREO_COORDINACION subject:\"$ASUNTO_SIN_CUPO\"" "$MAILPIT/api/v1/search" | jq -r '.messages[0].ID // empty')
-  texto=$(curl -s "$MAILPIT/api/v1/message/$mensaje")
+  mensaje=$(curl -m 10 -s -G --data-urlencode "query=to:$CORREO_COORDINACION subject:\"$ASUNTO_SIN_CUPO\"" "$MAILPIT/api/v1/search" | jq -r '.messages[0].ID // empty')
+  texto=$(curl -m 10 -s "$MAILPIT/api/v1/message/$mensaje")
   jq -e '.Subject == "La IA de Consultora Renaser SAC se quedó sin cupo" and (.From.Address == "crm@renaser.pe")' <<<"$texto" >/dev/null \
     && echo "  ✔ el asunto nombra a la empresa y viene del remitente del CRM" \
     || { echo "  ✘ asunto o remitente inesperados: $(jq -r '.Subject' <<<"$texto")"; FALLAS=$((FALLAS+1)); }
@@ -135,11 +135,12 @@ probar_aviso_ia() {
     <<<"$texto" >/dev/null \
     && echo "  ✔ el texto saluda por el nombre, dice el motivo y cuándo vuelve" \
     || { echo "  ✘ texto inesperado: $(jq -r '.Text' <<<"$texto")"; FALLAS=$((FALLAS+1)); }
-  # Aceptación: 022-R2 — el mismo corte no manda dos correos. Se espera más que dos vueltas del trabajador de correo.
+  # Aceptación: 022-R2 — el mismo corte no manda dos correos. Se espera más que dos vueltas del trabajador de correo. La
+  # ventana de 6 horas (otra publicación u otro reintento en el mismo corte) la prueban apps/api/tests/aviso_ia.rs y aviso_ia.rs.
   sleep 8
   comprobar "y fue uno solo (el trabajo no se volvió a tomar)" 1 "$(avisos_de_ia_para "$CORREO_COORDINACION")"
   comprobar "…ni le llegó a nadie más: un solo aviso de la IA en todo Mailpit" 1 \
-    "$(curl -s -G --data-urlencode "query=subject:\"$ASUNTO_SIN_CUPO\"" "$MAILPIT/api/v1/search" | jq -r '.messages_count')"
+    "$(curl -m 10 -s -G --data-urlencode "query=subject:\"$ASUNTO_SIN_CUPO\"" "$MAILPIT/api/v1/search" | jq -r '.messages_count')"
   # Aceptación: 022-R3 — el registro dice qué pasó con ids, nunca con la dirección ni el token.
   apagar_servicio_sin_cupo
   comprobar "el registro del servicio sin cupo no tiene ERROR ni pánicos" 0 \
