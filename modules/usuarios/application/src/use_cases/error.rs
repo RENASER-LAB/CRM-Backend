@@ -14,6 +14,10 @@ pub enum ErrorUsuarios {
     EmpresaSuspendida,
     #[error("la persona no está en la empresa")]
     NoExiste,
+    #[error("el rol no está en la empresa")]
+    RolNoEncontrado,
+    #[error("los permisos de ese rol no se pueden cambiar")]
+    RolProtegido,
     #[error("la persona ya está en la empresa")]
     YaEsMiembro,
     #[error("el rol no existe en la empresa")]

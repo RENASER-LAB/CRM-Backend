@@ -13,6 +13,11 @@ members = [
     "modules/usuarios/application",
     "modules/usuarios/inbound",
     "modules/usuarios/outbound",
+    "modules/contactos/api",
+    "modules/contactos/domain",
+    "modules/contactos/application",
+    "modules/contactos/inbound",
+    "modules/contactos/outbound",
     "modules/identidad/domain",
     "modules/identidad/application",
     "modules/identidad/inbound",
@@ -22,6 +27,21 @@ members = [
     "modules/notificaciones/application",
     "modules/notificaciones/inbound",
     "modules/notificaciones/outbound",
+    "modules/archivos/api",
+    "modules/archivos/domain",
+    "modules/archivos/application",
+    "modules/archivos/inbound",
+    "modules/archivos/outbound",
+    "modules/ia/api",
+    "modules/ia/domain",
+    "modules/ia/application",
+    "modules/ia/inbound",
+    "modules/ia/outbound",
+    "modules/publicaciones/api",
+    "modules/publicaciones/domain",
+    "modules/publicaciones/application",
+    "modules/publicaciones/inbound",
+    "modules/publicaciones/outbound",
     "apps/api",
     "architecture-tests",
 ]
@@ -46,7 +66,7 @@ dbg_macro = "deny"
 axum = "=0.8.9"
 tokio = { version = "=1.54.2", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 tower = { version = "=0.5.3", features = ["util"] }
-tower-http = { version = "=0.7.1", features = ["trace", "request-id", "catch-panic"] }
+tower-http = { version = "=0.7.1", features = ["trace", "request-id", "catch-panic", "cors"] }
 sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "tls-none", "postgres", "macros", "migrate", "uuid", "time"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
@@ -63,9 +83,19 @@ reqwest = { version = "=0.12.28", default-features = false }
 # (cada envío abre su conexión) y sin hostname. aws-lc-rs es el motor criptográfico de rustls (el otro, ring, está en
 # desuso) y rustls-native-certs lee las CA del sistema para validar los certificados.
 lettre = { version = "=0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "aws-lc-rs", "rustls-native-certs"] }
+# IA (2026-12-15, spec 012): Rig 0.47.2 estable. La feature `reqwest` de rig-core trae rig-reqwest (reqwest 0.13, solo
+# dentro de Rig). El resto del proyecto usa reqwest 0.12.28. rig-agent se quitó: el arnés vive en application y no usa Rig.
+rig-core = { version = "=0.47.2", features = ["reqwest"] }
+# 2026-12-15, spec 012: codificar imágenes para el puente chatgpt (la misma versión que usa rig-core).
+base64 = "=0.23.1"
 
 kernel = { path = "shared/kernel" }
 plataforma = { path = "platform" }
+contactos-api = { path = "modules/contactos/api" }
+contactos-domain = { path = "modules/contactos/domain" }
+contactos-application = { path = "modules/contactos/application" }
+contactos-inbound = { path = "modules/contactos/inbound" }
+contactos-outbound = { path = "modules/contactos/outbound" }
 empresas-api = { path = "modules/empresas/api" }
 empresas-domain = { path = "modules/empresas/domain" }
 empresas-application = { path = "modules/empresas/application" }
@@ -85,3 +115,18 @@ notificaciones-domain = { path = "modules/notificaciones/domain" }
 notificaciones-application = { path = "modules/notificaciones/application" }
 notificaciones-inbound = { path = "modules/notificaciones/inbound" }
 notificaciones-outbound = { path = "modules/notificaciones/outbound" }
+archivos-api = { path = "modules/archivos/api" }
+archivos-domain = { path = "modules/archivos/domain" }
+archivos-application = { path = "modules/archivos/application" }
+archivos-inbound = { path = "modules/archivos/inbound" }
+archivos-outbound = { path = "modules/archivos/outbound" }
+ia-api = { path = "modules/ia/api" }
+ia-domain = { path = "modules/ia/domain" }
+ia-application = { path = "modules/ia/application" }
+ia-inbound = { path = "modules/ia/inbound" }
+ia-outbound = { path = "modules/ia/outbound" }
+publicaciones-api = { path = "modules/publicaciones/api" }
+publicaciones-domain = { path = "modules/publicaciones/domain" }
+publicaciones-application = { path = "modules/publicaciones/application" }
+publicaciones-inbound = { path = "modules/publicaciones/inbound" }
+publicaciones-outbound = { path = "modules/publicaciones/outbound" }

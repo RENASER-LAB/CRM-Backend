@@ -3,13 +3,15 @@
 //! empresas por su API pública.
 
 /// Lo que se lee de una membresía: la persona, su rol y su estado, desde `$origen` (la tabla o una escritura con
-/// `RETURNING`). Son macros para armar el SQL con `concat!` y que quede fijo al compilar (sqlx 0.9 solo acepta
-/// `&'static str`).
+/// `RETURNING`), más las columnas `$extra` si se piden (los valores de antes de una escritura). Son macros para armar el
+/// SQL con `concat!` y que quede fijo al compilar (sqlx 0.9 solo acepta `&'static str`).
 macro_rules! miembro_sql {
-    ($origen:literal) => {
+    ($origen:literal $(, $extra:literal)?) => {
         concat!(
             "SELECT u.id AS usuario_id, u.email, m.nombre, r.id AS rol_id, r.nombre AS rol_nombre, r.es_sistema,
-                    m.estado, m.version, m.creado_en
+                    m.estado, m.version, m.creado_en",
+            $($extra,)?
+            "
              FROM ",
             $origen,
             " m
@@ -20,6 +22,7 @@ macro_rules! miembro_sql {
     };
 }
 
+mod auditoria;
 mod empresas;
 mod escritura;
 mod filas;

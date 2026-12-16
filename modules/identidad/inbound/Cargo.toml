@@ -10,7 +10,9 @@ kernel.workspace = true
 plataforma.workspace = true
 identidad-application.workspace = true
 axum.workspace = true
+serde.workspace = true
 tracing.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 identidad-domain.workspace = true

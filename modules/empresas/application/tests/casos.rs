@@ -8,7 +8,9 @@ use empresas_application::{
     ComandosEmpresas, ConsultasEmpresas, CrearEmpresa, EditarEmpresa, ErrorEmpresas, FiltroEmpresas,
     ServicioComandosEmpresas, ServicioConsultasEmpresas,
 };
-use kernel::{Actor, EmpresaId, ErrorAlmacen, Limite, Membresia, ROL_ADMINISTRADOR, Version};
+use kernel::{
+    Actor, Autor, EmpresaId, ErrorAlmacen, Limite, Membresia, ROL_ADMINISTRADOR, UsuarioId, Version,
+};
 
 fn crear(slug: &str, ruc: Option<&str>) -> CrearEmpresa {
     CrearEmpresa {
@@ -34,6 +36,7 @@ fn miembro_de(empresa: EmpresaId, rol: &str) -> Actor {
         membresias: vec![Membresia {
             empresa,
             rol: rol.into(),
+            permisos: vec![],
             activa: true,
         }],
     }
@@ -58,6 +61,7 @@ fn servicio() -> Sistema {
     Sistema::sobre(EnMemoria::default())
 }
 
+// Aceptación: 001-R1
 #[tokio::test]
 async fn crea_una_empresa_activa_en_version_1_con_zona_de_lima() {
     let e = servicio()
@@ -77,6 +81,7 @@ async fn rechaza_datos_invalidos_con_el_campo() {
     assert!(matches!(r, Err(ErrorEmpresas::DatoInvalido(d)) if d.campo == "slug"));
 }
 
+// Aceptación: 001-R6
 #[tokio::test]
 async fn slug_y_ruc_no_se_repiten() {
     let s = servicio();
@@ -93,6 +98,7 @@ async fn slug_y_ruc_no_se_repiten() {
     );
 }
 
+// Aceptación: 001-R14
 #[tokio::test]
 async fn editar_con_version_vieja_es_conflicto() {
     let s = servicio();
@@ -165,6 +171,7 @@ async fn lo_que_no_existe_es_no_existe() {
     );
 }
 
+// Aceptación: 001-R3
 #[tokio::test]
 async fn lista_por_paginas_y_filtra_por_estado() {
     let s = servicio();
@@ -249,6 +256,8 @@ async fn si_el_almacen_no_responde_se_dice_no_disponible() {
     );
 }
 
+// Aceptación: 003-H2-E1, 003-H2-E2
+// Seguridad: solo admin-plataforma crea y lista empresas.
 #[tokio::test]
 async fn solo_admin_plataforma_crea_y_lista_empresas() {
     let s = servicio();
@@ -265,6 +274,8 @@ async fn solo_admin_plataforma_crea_y_lista_empresas() {
     assert_eq!(s.q.listar(&alguien, filtro).await, Err(ErrorEmpresas::SinPermiso));
 }
 
+// Aceptación: 003-H2-E3
+// Seguridad: un miembro no edita su empresa y la ajena no existe.
 #[tokio::test]
 async fn un_miembro_ve_su_empresa_y_no_la_puede_editar_y_la_ajena_no_existe() {
     let s = servicio();
@@ -290,6 +301,7 @@ async fn un_miembro_ve_su_empresa_y_no_la_puede_editar_y_la_ajena_no_existe() {
     assert_eq!(s.c.suspender(&de_a, a.id).await, Err(ErrorEmpresas::SinPermiso));
 }
 
+// Seguridad: a la gente de una empresa suspendida se le oculta todo.
 #[tokio::test]
 async fn una_empresa_suspendida_se_le_oculta_a_su_gente() {
     let s = servicio();
@@ -300,4 +312,98 @@ async fn una_empresa_suspendida_se_le_oculta_a_su_gente() {
         Err(ErrorEmpresas::NoExiste)
     );
     assert!(s.q.ver(&admin(), a.id).await.is_ok());
+}
+
+/// Un admin-plataforma que además es una persona del CRM, para ver quién queda como autor de lo anotado.
+fn admin_persona() -> Actor {
+    Actor {
+        usuario: Some(UsuarioId::desde(uuid::Uuid::from_u128(77))),
+        ..admin()
+    }
+}
+
+fn cambio_de_nombre(version: i32) -> EditarEmpresa {
+    EditarEmpresa {
+        version: Version(version),
+        nombre: Some("Renaser SAC".into()),
+        ruc: None,
+        zona_horaria: None,
+    }
+}
+
+// Aceptación: 013-R9
+#[tokio::test]
+async fn cada_comando_le_pasa_al_almacen_al_autor_del_actor() {
+    let almacen = EnMemoria::default();
+    let s = Sistema::sobre(almacen.clone());
+    let actor = admin_persona();
+    let e = s.c.crear(&actor, crear("renaser", None)).await.unwrap();
+    s.c.editar(&actor, e.id, cambio_de_nombre(1)).await.unwrap();
+    s.c.suspender(&actor, e.id).await.unwrap();
+    s.c.activar(&actor, e.id).await.unwrap();
+    let autor = Autor::equipo(&actor);
+    assert_eq!(autor.usuario(), actor.usuario);
+    assert_eq!(
+        almacen.anotadas(),
+        [
+            ("crear", autor.clone()),
+            ("editar", autor.clone()),
+            ("suspender", autor.clone()),
+            ("activar", autor)
+        ]
+    );
+}
+
+// Aceptación: 013-R9
+#[tokio::test]
+async fn lo_que_falla_o_se_niega_no_deja_nada_anotado() {
+    let almacen = EnMemoria::default();
+    let s = Sistema::sobre(almacen.clone());
+    let e = s.c.crear(&admin_persona(), crear("renaser", None)).await.unwrap();
+    let de_la_empresa = miembro_de(e.id, ROL_ADMINISTRADOR);
+    // Slug repetido, versión vieja, dato inválido, sin permiso y empresa que no existe: ninguno anota.
+    assert!(s.c.crear(&admin(), crear("renaser", None)).await.is_err());
+    assert!(s.c.editar(&admin(), e.id, cambio_de_nombre(9)).await.is_err());
+    assert!(s.c.crear(&admin(), crear("Mal Slug", None)).await.is_err());
+    assert!(s.c.suspender(&de_la_empresa, e.id).await.is_err());
+    assert!(
+        s.c.activar(&admin(), EmpresaId::desde(uuid::Uuid::from_u128(999)))
+            .await
+            .is_err()
+    );
+    assert_eq!(almacen.anotadas().len(), 1, "solo la creación del principio");
+}
+
+// Aceptación: 013-R9
+#[tokio::test]
+async fn repetir_un_estado_no_anota_otra_vez_porque_no_cambio_nada() {
+    let almacen = EnMemoria::default();
+    let s = Sistema::sobre(almacen.clone());
+    let e = s.c.crear(&admin(), crear("renaser", None)).await.unwrap();
+    s.c.suspender(&admin(), e.id).await.unwrap();
+    s.c.suspender(&admin(), e.id).await.unwrap();
+    s.c.activar(&admin(), e.id).await.unwrap();
+    let acciones: Vec<_> = almacen.anotadas().into_iter().map(|(a, _)| a).collect();
+    assert_eq!(acciones, ["crear", "suspender", "activar"]);
+}
+
+// Aceptación: 013-R9
+#[tokio::test]
+async fn editar_pidiendo_lo_mismo_no_anota_nada_pero_editar_algo_si() {
+    let almacen = EnMemoria::default();
+    let s = Sistema::sobre(almacen.clone());
+    let e = s.c.crear(&admin(), crear("renaser", None)).await.unwrap();
+    // Mismo nombre que ya tenía: la versión sube a 2 y no hay nada que anotar.
+    let mismo = EditarEmpresa {
+        nombre: Some("Renaser".into()),
+        ..cambio_de_nombre(1)
+    };
+    assert_eq!(
+        s.c.editar(&admin(), e.id, mismo).await.unwrap().version,
+        Version(2)
+    );
+    assert_eq!(almacen.anotadas().len(), 1, "solo la creación");
+    s.c.editar(&admin(), e.id, cambio_de_nombre(2)).await.unwrap();
+    let acciones: Vec<_> = almacen.anotadas().into_iter().map(|(a, _)| a).collect();
+    assert_eq!(acciones, ["crear", "editar"]);
 }

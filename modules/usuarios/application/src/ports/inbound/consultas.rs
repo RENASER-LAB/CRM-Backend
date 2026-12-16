@@ -1,7 +1,7 @@
 //! Puerto de entrada de las consultas: lo que solo lee personas y roles y devuelve vistas.
 
 use crate::use_cases::ErrorUsuarios;
-use crate::vista::{MiembroVista, RolVista};
+use crate::vista::{MiembroVista, PermisoVista, PermisosRolVista, RolVista};
 use kernel::{Actor, EmpresaId, Limite, Pagina, RolId, UsuarioId};
 use std::future::Future;
 
@@ -34,4 +34,13 @@ pub trait ConsultasUsuarios: Send + Sync {
         empresa: EmpresaId,
         usuario: UsuarioId,
     ) -> impl Future<Output = Result<MiembroVista, ErrorUsuarios>> + Send;
+    /// El rol con sus permisos y su versión (`GET …/roles/{rol}/permisos`).
+    fn permisos_de_rol(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        rol: RolId,
+    ) -> impl Future<Output = Result<PermisosRolVista, ErrorUsuarios>> + Send;
+    /// El catálogo de permisos, global y fijo (`GET /v1/permisos`). No lee la base: sale de `kernel::Permiso`.
+    fn catalogo_de_permisos(&self) -> Vec<PermisoVista>;
 }

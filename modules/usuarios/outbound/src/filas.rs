@@ -13,13 +13,13 @@ use uuid::Uuid;
 /// Una membresía con su persona y su rol, tal como la devuelve `miembro_sql!`.
 #[derive(FromRow)]
 pub(crate) struct FilaMiembro {
-    usuario_id: Uuid,
+    pub(crate) usuario_id: Uuid,
     email: String,
     nombre: String,
-    rol_id: Uuid,
+    pub(crate) rol_id: Uuid,
     rol_nombre: String,
     es_sistema: bool,
-    estado: String,
+    pub(crate) estado: String,
     version: i32,
     creado_en: OffsetDateTime,
 }

@@ -1,0 +1,124 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "idea",
+    "why",
+    "source_id",
+    "fragment",
+    "coverage",
+    "angles",
+    "alternatives",
+    "web_references",
+    "notes",
+    "music_candidates",
+    "course_phase"
+  ],
+  "properties": {
+    "idea": {
+      "type": "string"
+    },
+    "why": {
+      "type": "string"
+    },
+    "source_id": {
+      "type": "string"
+    },
+    "fragment": {
+      "type": "string"
+    },
+    "coverage": {
+      "type": "string",
+      "enum": [
+        "alta",
+        "media",
+        "baja"
+      ]
+    },
+    "angles": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "alternatives": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "idea",
+          "source_id",
+          "fragment"
+        ],
+        "properties": {
+          "idea": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "fragment": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "web_references": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "url",
+          "title",
+          "takeaway"
+        ],
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "takeaway": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "notes": {
+      "type": "string"
+    },
+    "music_candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "url",
+          "license",
+          "source"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "license": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "course_phase": {
+      "type": "string"
+    }
+  }
+}

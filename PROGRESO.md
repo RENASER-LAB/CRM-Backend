@@ -73,6 +73,14 @@ Corto a propósito: lo viejo se borra (queda en git).
   el lote, más seis menores); la ronda de arreglos está hecha y falta la 2.ª ronda del revisor y el verificador.
 - Decisiones por confirmar con el dueño al final de la spec (la más importante: el aviso se encola en su propia transacción).
 
+## Estado verificado — 2026-12-15 (contactos, rama `feature/fase-3-contactos`, sobre `feature/fase-2-auditoria`)
+- Spec 015 (`specs/015-contactos/`): módulo `contactos` de cinco crates, esquema propio con su registro de migraciones, seguridad
+  por fila con `FORCE`, `crm_app` sin `DELETE` y solo `INSERT` en identidades, consentimientos y auditoría. Rutas
+  `/v1/empresas/{e}/contactos` (lista con búsqueda, ver, crear, editar con versión y consentimiento) y API pública `contactos-api`
+  (`buscar_o_crear_por_telefono` idempotente y `resumen`). Permisos `contactos:ver` y `contactos:manejar` (migración 0007 de usuarios).
+- Las pruebas de seguridad se demostraron fallando (13 roturas, evidencia en el commit «las pruebas de seguridad se demostraron
+  fallando»). Decisiones del agente por confirmar con el dueño: al final de la spec.
+
 ## Siguiente paso
 - Login: 2.ª ronda del revisor, verificador, PR (base `fix/3-nombre-por-empresa`) y aprobación del dueño.
 - En paralelo, tres features desde el login, cada una en su worktree: los cinco tipos de prueba (004), OpenAPI con
@@ -110,3 +118,17 @@ Corto a propósito: lo viejo se borra (queda en git).
 - 2026-12-14 · Investigación, sin código: el stack puede reemplazar a n8n en `N8NPublicaciones` (58 flujos), pero
   faltan crates por aprobar (cliente HTTP, S3, OAuth2, fechas, imágenes y CSV) y quedan fuera de Rust el servicio de
   render y el conector de ChatGPT. Respuesta en un artifact; el dueño aún no decide.
+
+## Estado verificado — 2026-12-15 (spec 012, rama `feature/agente-publicaciones`)
+- **Agente de publicaciones** (modelo + arnés) en los módulos `ia`, `publicaciones` y `archivos`, más marcas en `empresas`.
+  `scripts/verificar.sh` en 0 y `scripts/e2e.sh` en 0 (6 publicaciones reales hasta `por_aprobar` con servicios falsos).
+  Revisado con otro modelo y verificado por un agente independiente.
+- **Lo aprendido:** `rig-core` 0.47.2 no trae el agente (está en `rig-agent`, que se quitó: el arnés vive en application) y
+  su proveedor `chatgpt` usa la suscripción solo para texto; las imágenes siguen por el puente `chatgpt/` de n8n. La
+  suscripción (Codex) no acepta esquema JSON: se pide por prompt y se valida en el código.
+- **Varios agentes en un worktree:** commits solo con `specs/012-agente-publicaciones/commit.sh` (índice propio, solo
+  archivos) y `compartido.sh` antes de tocar lo compartido (incidentes I-001, I-002 e I-003).
+- **Sin confirmar:** la prueba con la cuenta real de ChatGPT (la autoriza el dueño) y el correo a Coordinación por cupo
+  agotado (PR aparte cuando entren #17 y #21).
+- **Siguiente paso:** que el dueño revise y apruebe el PR de la spec 012.
+

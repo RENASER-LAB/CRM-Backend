@@ -16,6 +16,24 @@ pub trait ConsultaPersonas: Send + Sync {
         &self,
         usuario: UsuarioId,
     ) -> impl Future<Output = Result<Vec<Membresia>, ErrorAlmacen>> + Send;
+    /// Las personas activas de la empresa con ese rol (por nombre), hasta [`TOPE_DESTINATARIOS`], ordenadas por id. Sirve
+    /// para avisar por correo a un rol (spec 014: Coordinación de marketing). No decide permisos: quien la llama ya lo hizo.
+    fn miembros_con_rol(
+        &self,
+        empresa: EmpresaId,
+        rol: &str,
+    ) -> impl Future<Output = Result<Vec<Destinatario>, ErrorAlmacen>> + Send;
+}
+
+/// Cuántas personas devuelve como máximo [`ConsultaPersonas::miembros_con_rol`]: un aviso nunca sale a una lista sin tope.
+pub const TOPE_DESTINATARIOS: u16 = 200;
+
+/// A quién se le manda un aviso: la persona, su correo y el nombre con que la conoce esa empresa.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Destinatario {
+    pub usuario: UsuarioId,
+    pub correo: String,
+    pub nombre: String,
 }
 
 /// Comandos que otros módulos pueden pedirle a usuarios. La implementa el servicio de comandos de usuarios y la conecta

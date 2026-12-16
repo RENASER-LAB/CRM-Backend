@@ -1,0 +1,190 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "fixes"
+  ],
+  "properties": {
+    "fixes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "index",
+          "slide"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer"
+          },
+          "slide": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "levels-cover",
+                  "level",
+                  "contrast",
+                  "contrast-focus",
+                  "blocks",
+                  "block-focus",
+                  "loops",
+                  "loop-focus"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "subtitle": {
+                "type": "string"
+              },
+              "number": {
+                "type": "integer"
+              },
+              "text": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string"
+              },
+              "cta": {
+                "type": "string"
+              },
+              "kicker": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "less",
+                    "more"
+                  ],
+                  "properties": {
+                    "less": {
+                      "type": "string"
+                    },
+                    "more": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "row": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "less",
+                  "more"
+                ],
+                "properties": {
+                  "less": {
+                    "type": "string"
+                  },
+                  "more": {
+                    "type": "string"
+                  }
+                }
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "shape",
+                    "label"
+                  ],
+                  "properties": {
+                    "shape": {
+                      "type": "string",
+                      "enum": [
+                        "whole",
+                        "bars",
+                        "grid",
+                        "one"
+                      ]
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "shape": {
+                "type": "string",
+                "enum": [
+                  "whole",
+                  "bars",
+                  "grid",
+                  "one",
+                  ""
+                ]
+              },
+              "active": {
+                "type": "integer"
+              },
+              "negativeTitle": {
+                "type": "string"
+              },
+              "negativeNodes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "positiveTitle": {
+                "type": "string"
+              },
+              "positiveNodes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "nodes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "dark": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "subtitle",
+              "number",
+              "text",
+              "detail",
+              "cta",
+              "kicker",
+              "note",
+              "rows",
+              "row",
+              "steps",
+              "shape",
+              "active",
+              "negativeTitle",
+              "negativeNodes",
+              "positiveTitle",
+              "positiveNodes",
+              "nodes",
+              "dark"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
