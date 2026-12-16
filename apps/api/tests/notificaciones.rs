@@ -132,6 +132,7 @@ impl EnviarCorreo for Anotador {
     }
 }
 
+// Aceptación: 010-R1, 010-R2
 #[tokio::test]
 async fn encolar_guarda_un_pendiente_y_repetir_la_clave_no_duplica() {
     let Some((pool, _c)) = aislar().await else { return };
@@ -147,6 +148,7 @@ async fn encolar_guarda_un_pendiente_y_repetir_la_clave_no_duplica() {
     assert_eq!(n, 1);
 }
 
+// Aceptación: 010-R2
 #[tokio::test]
 async fn encolar_la_misma_clave_veinte_veces_a_la_vez_deja_una_sola_fila() {
     let Some((pool, _c)) = aislar().await else { return };
@@ -167,6 +169,7 @@ async fn encolar_la_misma_clave_veinte_veces_a_la_vez_deja_una_sola_fila() {
     );
 }
 
+// Aceptación: 010-R4
 #[tokio::test]
 async fn tomar_arrienda_el_envio_y_registrar_el_resultado_lo_deja_enviado() {
     let Some((pool, _c)) = aislar().await else { return };
@@ -202,6 +205,7 @@ async fn tomar_arrienda_el_envio_y_registrar_el_resultado_lo_deja_enviado() {
     );
 }
 
+// Aceptación: 010-R6
 #[tokio::test]
 async fn un_resultado_tardio_no_pisa_a_quien_retomo_el_envio() {
     let Some((pool, _c)) = aislar().await else { return };
@@ -232,6 +236,7 @@ async fn un_resultado_tardio_no_pisa_a_quien_retomo_el_envio() {
     assert_eq!(fila(&pool, &k).await.0, "enviado");
 }
 
+// Aceptación: 010-R5
 #[tokio::test]
 async fn un_fallo_pasajero_reintenta_hasta_el_tope_y_despues_queda_fallido_sin_mandar_mas() {
     let Some((pool, _c)) = aislar().await else { return };
@@ -263,6 +268,7 @@ async fn un_fallo_pasajero_reintenta_hasta_el_tope_y_despues_queda_fallido_sin_m
     assert_eq!(correo.vistos().len(), 3, "no se manda más allá del tope");
 }
 
+// Aceptación: 010-R5
 #[tokio::test]
 async fn un_fallo_permanente_queda_fallido_de_una_vez() {
     let Some((pool, _c)) = aislar().await else { return };
@@ -284,6 +290,7 @@ async fn un_fallo_permanente_queda_fallido_de_una_vez() {
     );
 }
 
+// Aceptación: 010-R5
 #[tokio::test]
 async fn un_envio_tomado_tantas_veces_que_no_le_quedan_intentos_pasa_a_fallido_y_no_se_manda() {
     let Some((pool, _c)) = aislar().await else { return };
@@ -350,6 +357,7 @@ async fn soltar_devuelve_el_envio_sin_gastar_el_intento() {
     );
 }
 
+// Aceptación: 010-R6
 #[tokio::test]
 async fn tomar_salta_lo_que_otro_trabajador_tiene_bloqueado_sin_esperarlo() {
     let Some((pool, _c)) = aislar().await else { return };
@@ -376,6 +384,7 @@ async fn tomar_salta_lo_que_otro_trabajador_tiene_bloqueado_sin_esperarlo() {
     otro.rollback().await.unwrap();
 }
 
+// Aceptación: 010-R6
 #[tokio::test]
 async fn dos_trabajadores_a_la_vez_mandan_cada_envio_una_sola_vez() {
     let Some((pool, _c)) = aislar().await else { return };
@@ -408,6 +417,7 @@ async fn dos_trabajadores_a_la_vez_mandan_cada_envio_una_sola_vez() {
     }
 }
 
+// Aceptación: 010-R12
 #[tokio::test]
 async fn cada_empresa_ve_solo_sus_envios_y_sin_ajuste_no_se_ve_nada() {
     let Some((pool, _c)) = aislar().await else { return };
@@ -442,6 +452,7 @@ async fn cada_empresa_ve_solo_sus_envios_y_sin_ajuste_no_se_ve_nada() {
     );
 }
 
+// Aceptación: 010-R12
 #[tokio::test]
 async fn la_app_no_borra_no_cambia_el_texto_y_el_trabajador_no_inserta() {
     let Some((pool, _c)) = aislar().await else { return };
@@ -535,6 +546,7 @@ async fn envios_de(pool: &PgPool, empresa: &str) -> Vec<(String, String, String,
     .collect()
 }
 
+// Aceptación: 010-R13
 #[tokio::test]
 async fn agregar_a_una_persona_encola_su_aviso_una_sola_vez_por_empresa() {
     let Some((pool, _c)) = aislar().await else { return };
@@ -590,6 +602,7 @@ async fn agregar_a_una_persona_encola_su_aviso_una_sola_vez_por_empresa() {
     );
 }
 
+// Aceptación: 010-R13
 #[tokio::test]
 async fn quien_no_puede_agregar_personas_no_dispara_ningun_aviso() {
     let Some((pool, _c)) = aislar().await else { return };

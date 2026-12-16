@@ -104,17 +104,30 @@ fn llama_a(texto: &str, metodo: &str) -> bool {
     })
 }
 
-/// Las operaciones de todo el código que monta rutas: los adaptadores de entrada de cada módulo, `salud`/`listo` de
-/// plataforma y la raíz de composición.
+/// Todos los `.rs` de `carpeta`, también los de sus subcarpetas (un módulo puede montar sus rutas en un submódulo, como
+/// las marcas de `empresas-inbound`).
+fn archivos_rs(carpeta: &Path, dentro: &mut Vec<PathBuf>) {
+    for entrada in std::fs::read_dir(carpeta).unwrap() {
+        let ruta = entrada.unwrap().path();
+        if ruta.is_dir() {
+            archivos_rs(&ruta, dentro);
+        } else if ruta.extension().is_some_and(|e| e == "rs") {
+            dentro.push(ruta);
+        }
+    }
+}
+
+/// Las operaciones de todo el código que monta rutas: todo el `src` de los adaptadores de entrada de cada módulo,
+/// `salud`/`listo` de plataforma y la raíz de composición.
 fn operaciones_de_todo_el_codigo() -> BTreeSet<Operacion> {
     let mut archivos = vec![
         raiz().join("platform/src/http.rs"),
         raiz().join("apps/api/src/lib.rs"),
     ];
     for modulo in std::fs::read_dir(raiz().join("modules")).unwrap() {
-        let lib = modulo.unwrap().path().join("inbound/src/lib.rs");
-        if lib.exists() {
-            archivos.push(lib);
+        let src = modulo.unwrap().path().join("inbound/src");
+        if src.exists() {
+            archivos_rs(&src, &mut archivos);
         }
     }
     archivos

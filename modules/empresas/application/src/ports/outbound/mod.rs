@@ -4,6 +4,8 @@
 
 mod escritura;
 mod lectura;
+mod marcas;
 
 pub use escritura::{CargarEmpresa, ErrorGuardar, GuardarEmpresa};
 pub use lectura::LeerEmpresas;
+pub use marcas::{CargarMarca, ErrorGuardarMarca, GuardarMarca, LeerMarcas};

@@ -1,0 +1,381 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "formula": {
+      "type": "string"
+    },
+    "concepts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "angle",
+          "hook",
+          "idea",
+          "cta",
+          "objective"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B",
+              "C"
+            ]
+          },
+          "angle": {
+            "type": "string"
+          },
+          "hook": {
+            "type": "string"
+          },
+          "idea": {
+            "type": "string"
+          },
+          "cta": {
+            "type": "string"
+          },
+          "objective": {
+            "type": "string",
+            "enum": [
+              "ensenar",
+              "demostrar",
+              "contrastar",
+              "proceso",
+              "reflexion",
+              "venta"
+            ]
+          }
+        }
+      }
+    },
+    "chosen_label": {
+      "type": "string",
+      "enum": [
+        "A",
+        "B",
+        "C"
+      ]
+    },
+    "choice_reason": {
+      "type": "string"
+    },
+    "family": {
+      "type": "string",
+      "enum": [
+        "niveles",
+        "contraste",
+        "bloques",
+        "ciclos"
+      ]
+    },
+    "objective": {
+      "type": "string",
+      "enum": [
+        "ensenar",
+        "demostrar",
+        "contrastar",
+        "proceso",
+        "reflexion",
+        "venta"
+      ]
+    },
+    "beneficiary": {
+      "type": "string"
+    },
+    "problem": {
+      "type": "string"
+    },
+    "pattern": {
+      "type": "string"
+    },
+    "classification_reason": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "slides": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "levels-cover",
+              "level",
+              "contrast",
+              "contrast-focus",
+              "blocks",
+              "block-focus",
+              "loops",
+              "loop-focus"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "cta": {
+            "type": "string"
+          },
+          "kicker": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "less",
+                "more"
+              ],
+              "properties": {
+                "less": {
+                  "type": "string"
+                },
+                "more": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "row": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "less",
+              "more"
+            ],
+            "properties": {
+              "less": {
+                "type": "string"
+              },
+              "more": {
+                "type": "string"
+              }
+            }
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "shape",
+                "label"
+              ],
+              "properties": {
+                "shape": {
+                  "type": "string",
+                  "enum": [
+                    "whole",
+                    "bars",
+                    "grid",
+                    "one"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "whole",
+              "bars",
+              "grid",
+              "one",
+              ""
+            ]
+          },
+          "active": {
+            "type": "integer"
+          },
+          "negativeTitle": {
+            "type": "string"
+          },
+          "negativeNodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "positiveTitle": {
+            "type": "string"
+          },
+          "positiveNodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dark": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "subtitle",
+          "number",
+          "text",
+          "detail",
+          "cta",
+          "kicker",
+          "note",
+          "rows",
+          "row",
+          "steps",
+          "shape",
+          "active",
+          "negativeTitle",
+          "negativeNodes",
+          "positiveTitle",
+          "positiveNodes",
+          "nodes",
+          "dark"
+        ]
+      }
+    },
+    "hook": {
+      "type": "string"
+    },
+    "caption": {
+      "type": "string"
+    },
+    "cta": {
+      "type": "string"
+    },
+    "hashtags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "title",
+        "fragment",
+        "use"
+      ],
+      "properties": {
+        "source_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "fragment": {
+          "type": "string"
+        },
+        "use": {
+          "type": "string",
+          "enum": [
+            "adaptacion",
+            "cita_literal"
+          ]
+        }
+      }
+    },
+    "music": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "style",
+        "search_hint",
+        "url",
+        "license_note"
+      ],
+      "properties": {
+        "style": {
+          "type": "string"
+        },
+        "search_hint": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "license_note": {
+          "type": "string"
+        }
+      }
+    },
+    "trend_used": {
+      "type": "string"
+    },
+    "risk_flags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "persona_real",
+          "faltan_datos",
+          "claim_comercial",
+          "tema_sensible",
+          "cita_no_verificada",
+          "derechos_de_terceros"
+        ]
+      }
+    },
+    "editor_notes": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "formula",
+    "concepts",
+    "chosen_label",
+    "choice_reason",
+    "family",
+    "objective",
+    "beneficiary",
+    "problem",
+    "pattern",
+    "classification_reason",
+    "title",
+    "slides",
+    "hook",
+    "caption",
+    "cta",
+    "hashtags",
+    "source",
+    "music",
+    "trend_used",
+    "risk_flags",
+    "editor_notes"
+  ]
+}

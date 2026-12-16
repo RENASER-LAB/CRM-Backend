@@ -1,13 +1,19 @@
 //! Lado de los comandos del adaptador de usuarios: escribe membresías en PostgreSQL con seguridad por fila. Toda
 //! operación corre en una transacción fijada a su empresa ([`transaccion_de`]): las políticas solo dejan ver y
-//! escribir esa empresa. Implementa [`GuardarMiembro`] y [`GuardarRolesBase`]; lo que solo lee está en `lectura.rs`.
+//! escribir esa empresa. Implementa [`GuardarMiembro`], [`GuardarPermisosRol`] (reemplaza los permisos de un rol)
+//! y [`GuardarRolesBase`] (roles base y sus permisos iniciales); lo que solo lee está en `lectura.rs`.
 
 use crate::filas::{FilaMiembro, leer_fila};
-use kernel::{EmpresaId, ErrorAlmacen, RolId, UsuarioId, Version};
+use kernel::{EmpresaId, ErrorAlmacen, Permiso, RolId, UsuarioId, Version};
 use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
 use sqlx::PgPool;
-use usuarios_application::ports::outbound::{ErrorGuardar, GuardarMiembro, GuardarRolesBase};
-use usuarios_domain::{EstadoMembresia, Miembro, NuevoMiembro, ROLES_BASE};
+use usuarios_application::ports::outbound::{
+    ErrorGuardar, GuardarMiembro, GuardarPermisosRol, GuardarRolesBase,
+};
+use usuarios_domain::{
+    EstadoMembresia, Miembro, NuevoMiembro, ROL_PROTEGIDO, ROLES_BASE, Rol, RolConPermisos, es_rol_protegido,
+    permisos_iniciales,
+};
 use uuid::Uuid;
 
 /// Escribe una membresía (`INSERT` o `UPDATE` sin `RETURNING`) y devuelve cómo quedó, en una sola sentencia: la
@@ -155,18 +161,127 @@ impl GuardarMiembro for EscrituraUsuariosPg {
     }
 }
 
+impl GuardarPermisosRol for EscrituraUsuariosPg {
+    /// Una sola sentencia en una transacción fijada a la empresa: un `UPDATE` de la versión del rol, solo si coincide y si
+    /// no es el rol protegido, y, con lo que ese `UPDATE` devuelve, borra los permisos del catálogo que ya no van (no los
+    /// códigos que este binario no conoce) y agrega los nuevos
+    /// (`ON CONFLICT DO NOTHING` deja los que ya estaban). El `UPDATE` bloquea la fila del rol: dos cambios a la vez se
+    /// ordenan y el segundo ve la versión vieja. Si no toca ninguna fila, una segunda lectura dice por qué: no existe, es
+    /// el protegido o la versión cambió.
+    async fn reemplazar_permisos(
+        &self,
+        empresa: EmpresaId,
+        rol: RolId,
+        permisos: &[Permiso],
+        version: Version,
+    ) -> Result<RolConPermisos, ErrorGuardar> {
+        let puestos: Vec<&str> = permisos.iter().map(|p| p.codigo()).collect();
+        // Solo se quitan los permisos que este binario conoce y no se piden: un código de una fase más nueva, que
+        // este binario no ve, no se borra por un PUT de un binario viejo.
+        let quitados: Vec<&str> = Permiso::TODOS
+            .iter()
+            .filter(|p| !permisos.contains(p))
+            .map(|p| p.codigo())
+            .collect();
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let cambiado: Option<(String, bool, i32)> = sqlx::query_as(
+            "WITH rol AS (
+                 UPDATE usuarios.roles SET version = version + 1
+                 WHERE empresa_id = $1 AND id = $2 AND version = $3 AND nombre <> $4
+                 RETURNING id, nombre, es_sistema, version),
+             quitados AS (
+                 DELETE FROM usuarios.rol_permisos rp USING rol
+                 WHERE rp.empresa_id = $1 AND rp.rol_id = rol.id AND rp.permiso_codigo = ANY($6::text[])),
+             puestos AS (
+                 INSERT INTO usuarios.rol_permisos (empresa_id, rol_id, permiso_codigo)
+                 SELECT $1, rol.id, codigo FROM rol, unnest($5::text[]) AS codigo
+                 ON CONFLICT DO NOTHING)
+             SELECT nombre, es_sistema, version FROM rol",
+        )
+        .bind(empresa.valor())
+        .bind(rol.valor())
+        .bind(version.0)
+        .bind(ROL_PROTEGIDO)
+        .bind(puestos)
+        .bind(quitados)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        let resultado = match cambiado {
+            Some((nombre, es_sistema, nueva)) => Ok(RolConPermisos {
+                rol: Rol {
+                    id: rol,
+                    nombre,
+                    es_sistema,
+                },
+                version: Version(nueva),
+                permisos: permisos.to_vec(),
+            }),
+            None => {
+                let nombre: Option<String> =
+                    sqlx::query_scalar("SELECT nombre FROM usuarios.roles WHERE empresa_id = $1 AND id = $2")
+                        .bind(empresa.valor())
+                        .bind(rol.valor())
+                        .fetch_optional(&mut *tx)
+                        .await
+                        .map_err(error_almacen)?;
+                Err(match nombre {
+                    None => ErrorGuardar::RolNoEncontrado,
+                    Some(n) if es_rol_protegido(&n) => ErrorGuardar::RolProtegido,
+                    Some(_) => ErrorGuardar::ConflictoVersion,
+                })
+            }
+        };
+        tx.commit().await.map_err(error_almacen)?;
+        resultado
+    }
+}
+
 impl GuardarRolesBase for EscrituraUsuariosPg {
-    /// Un solo `INSERT` de los [`ROLES_BASE`] en una transacción fijada a la empresa. `ON CONFLICT DO NOTHING` deja los
-    /// que ya existen y hace que dos pedidos a la vez no los dupliquen: repetirlo es seguro.
+    /// Una sola sentencia en una transacción fijada a la empresa. Crea los [`ROLES_BASE`] que falten y, solo a los que
+    /// acaba de crear, les da sus [`permisos_iniciales`] (un `WITH` lee lo que insertó con `RETURNING`). `ON CONFLICT DO
+    /// NOTHING` deja los roles que ya existen sin tocar y no los devuelve, así que repetirlo no duplica nada ni
+    /// devuelve un permiso que el Administrador ya le quitó a un rol. Dos pedidos a la vez: el que pierde la carrera no
+    /// recibe filas del rol y no agrega permisos.
+    ///
+    /// Además repara una sola cosa: si el rol protegido ([`ROL_PROTEGIDO`], el Administrador) existe con cero permisos
+    /// (lo creó un binario anterior a la 0005), se le dan todos los del catálogo. Es seguro porque nadie puede cambiar sus
+    /// permisos, así que cero solo puede ser un rol a medio crear; a ningún otro rol se le devuelve nada, porque un rol
+    /// vacío puede ser lo que el Administrador quiso.
     async fn asegurar_roles_base(&self, empresa: EmpresaId) -> Result<(), ErrorAlmacen> {
+        let (roles, permisos): (Vec<&str>, Vec<&str>) = ROLES_BASE
+            .into_iter()
+            .flat_map(|rol| {
+                permisos_iniciales(rol)
+                    .into_iter()
+                    .map(move |p| (rol, p.codigo()))
+            })
+            .unzip();
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         sqlx::query(
-            "INSERT INTO usuarios.roles (empresa_id, nombre, es_sistema)
-             SELECT $1, nombre, true FROM unnest($2::text[]) AS nombre
-             ON CONFLICT ON CONSTRAINT roles_nombre_unico DO NOTHING",
+            "WITH nuevos AS (
+                 INSERT INTO usuarios.roles (empresa_id, nombre, es_sistema)
+                 SELECT $1, nombre, true FROM unnest($2::text[]) AS nombre
+                 ON CONFLICT ON CONSTRAINT roles_nombre_unico DO NOTHING
+                 RETURNING id, nombre),
+             iniciales AS (
+                 INSERT INTO usuarios.rol_permisos (empresa_id, rol_id, permiso_codigo)
+                 SELECT $1, n.id, p.permiso
+                 FROM nuevos n
+                 JOIN unnest($3::text[], $4::text[]) AS p(rol, permiso) ON p.rol = n.nombre)
+             INSERT INTO usuarios.rol_permisos (empresa_id, rol_id, permiso_codigo)
+             SELECT $1, r.id, p.codigo
+             FROM usuarios.roles r CROSS JOIN usuarios.permisos p
+             WHERE r.empresa_id = $1 AND r.nombre = $5
+               AND NOT EXISTS (SELECT 1 FROM usuarios.rol_permisos rp
+                               WHERE rp.empresa_id = r.empresa_id AND rp.rol_id = r.id)
+             ON CONFLICT DO NOTHING",
         )
         .bind(empresa.valor())
         .bind(ROLES_BASE.as_slice())
+        .bind(roles)
+        .bind(permisos)
+        .bind(ROL_PROTEGIDO)
         .execute(&mut *tx)
         .await
         .map_err(error_almacen)?;

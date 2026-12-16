@@ -67,11 +67,17 @@ pub async fn keycloak() -> plataforma::config::Keycloak {
     }
 }
 
-/// Configuración que apunta a un puerto donde no hay nadie: Keycloak caído.
+/// Configuración de un Keycloak caído: el puerto queda tomado por esta prueba y cada conexión se cierra apenas llega,
+/// sin responder. No se suelta el puerto (antes se hacía `drop`): otra prueba en paralelo podía recibirlo para su
+/// [`keycloak`] y la «caída» respondía 200 (issue #30).
 pub async fn keycloak_caido() -> plataforma::config::Keycloak {
     let escucha = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let dir = escucha.local_addr().unwrap();
-    drop(escucha);
+    tokio::spawn(async move {
+        while let Ok((conexion, _)) = escucha.accept().await {
+            drop(conexion);
+        }
+    });
     plataforma::config::Keycloak {
         emisor: EMISOR.into(),
         url_introspeccion: format!("http://{dir}/introspect"),

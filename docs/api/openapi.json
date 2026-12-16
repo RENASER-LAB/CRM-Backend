@@ -18,7 +18,15 @@
     },
     {
       "name": "Usuarios",
-      "description": "Personas de una empresa y sus roles. Solo el Administrador de la empresa (o admin-plataforma) las maneja; los demás roles las ven."
+      "description": "Personas de una empresa, sus roles y los permisos de cada rol. Agregarlas, cambiarles el rol y suspenderlas pide `personas:manejar`; verlas, `personas:ver`; ver los roles, `roles:ver`; cambiar los permisos de un rol, `roles:manejar`. Cada rol de la empresa los trae de fábrica y se pueden cambiar (menos los del Administrador)."
+    },
+    {
+      "name": "Marcas",
+      "description": "Las marcas de una empresa (Escuela Renaser, Kelin…). Crearlas, editarlas, archivarlas y activarlas es del Administrador de la empresa o admin-plataforma; verlas, de todo miembro activo."
+    },
+    {
+      "name": "Publicaciones",
+      "description": "El agente de publicaciones: se le pide una publicación (queda en cola y responde 202), se consulta cómo va el pedido y se leen las publicaciones que dejó por aprobar. Piden y ven Marketing, Coordinación de marketing, Gerencia y Administrador; Atención al cliente, no."
     },
     {
       "name": "Servicio",
@@ -393,7 +401,7 @@
         ],
         "operationId": "agregarUsuario",
         "summary": "Agrega una persona a la empresa",
-        "description": "Solo el Administrador de la empresa o admin-plataforma, y con la empresa activa. Si el correo ya existe en otra empresa se reutiliza la persona (una sola por correo); dos veces en la misma empresa es 409 `ya_existe`. Un `rol_id` que no es de la empresa es 422 con `campo` = `rol_id`.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Si el correo ya existe en otra empresa se reutiliza la persona (una sola por correo); dos veces en la misma empresa es 409 `ya_existe`. Un `rol_id` que no es de la empresa es 422 con `campo` = `rol_id`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -562,7 +570,7 @@
         ],
         "operationId": "cambiarRolUsuario",
         "summary": "Cambia el rol de una persona",
-        "description": "Solo el Administrador de la empresa o admin-plataforma, y con la empresa activa. Exige la `version` leída: si otra edición se adelantó responde 409 `conflicto_version`.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Exige la `version` leída: si otra edición se adelantó responde 409 `conflicto_version`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -632,7 +640,7 @@
         ],
         "operationId": "suspenderUsuario",
         "summary": "Suspende la membresía de una persona",
-        "description": "Solo el Administrador de la empresa o admin-plataforma, y con la empresa activa. No se borra. Repetirlo no cambia nada.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. No se borra. Repetirlo no cambia nada.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -683,7 +691,7 @@
         ],
         "operationId": "activarUsuario",
         "summary": "Reactiva la membresía de una persona",
-        "description": "Solo el Administrador de la empresa o admin-plataforma, y con la empresa activa. Repetirlo no cambia nada.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Repetirlo no cambia nada.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -717,6 +725,714 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflicto"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/permisos": {
+      "get": {
+        "tags": [
+          "Usuarios"
+        ],
+        "operationId": "verCatalogoPermisos",
+        "summary": "Lista el catálogo de permisos",
+        "description": "El catálogo global y fijo, el mismo para todas las empresas. Lo lee cualquier persona con sesión.",
+        "responses": {
+          "200": {
+            "description": "Los permisos, con su código y qué permiten.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Permiso"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/roles/{rol_id}/permisos": {
+      "get": {
+        "tags": [
+          "Usuarios"
+        ],
+        "operationId": "verPermisosDeRol",
+        "summary": "Ve los permisos de un rol",
+        "description": "Pide el permiso `roles:ver` en la empresa. Devuelve la `version` que hay que mandar al cambiarlos.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/RolId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El rol con sus permisos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermisosRol"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Usuarios"
+        ],
+        "operationId": "cambiarPermisosDeRol",
+        "summary": "Cambia los permisos de un rol",
+        "description": "Pide el permiso `roles:manejar` y la empresa activa. Reemplaza los permisos del rol por los que mandas; exige la `version` leída (409 `conflicto_version` si otra edición se adelantó). Un código fuera del catálogo es 422 `dato_invalido`; el rol Administrador no se cambia (422 `rol_protegido`).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/RolId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CambiarPermisos"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El rol con sus permisos y versión nuevos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermisosRol"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/marcas": {
+      "get": {
+        "tags": [
+          "Marcas"
+        ],
+        "operationId": "listarMarcas",
+        "summary": "Lista las marcas de la empresa por páginas",
+        "description": "Todo miembro activo de la empresa las ve. Filtra por estado. Paginación por cursor: `despues` igual al `siguiente` de la página anterior.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/EstadoMarcaFiltro"
+          },
+          {
+            "$ref": "#/components/parameters/Despues"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Una página de marcas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaMarcas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Marcas"
+        ],
+        "operationId": "crearMarca",
+        "summary": "Crea una marca",
+        "description": "Solo el Administrador de la empresa o admin-plataforma, y con la empresa activa. Nace activa y con versión 1. El nombre no se repite dentro de la empresa (409 `ya_existe`).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrearMarca"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Marca creada.",
+            "headers": {
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Marca"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/marcas/{marca_id}": {
+      "get": {
+        "tags": [
+          "Marcas"
+        ],
+        "operationId": "verMarca",
+        "summary": "Ve una marca",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/MarcaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La marca.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Marca"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Marcas"
+        ],
+        "operationId": "editarMarca",
+        "summary": "Edita una marca",
+        "description": "Solo el Administrador de la empresa o admin-plataforma, y con la empresa activa. Cambia solo lo que mandas y exige la `version` leída: si otra edición se adelantó responde 409 `conflicto_version`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/MarcaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditarMarca"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "La marca, con su versión nueva.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Marca"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/marcas/{marca_id}/archivar": {
+      "post": {
+        "tags": [
+          "Marcas"
+        ],
+        "operationId": "archivarMarca",
+        "summary": "Archiva una marca",
+        "description": "Solo el Administrador de la empresa o admin-plataforma, y con la empresa activa. No se borra y se puede activar de nuevo. Repetirlo no cambia nada.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/MarcaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La marca, archivada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Marca"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/marcas/{marca_id}/activar": {
+      "post": {
+        "tags": [
+          "Marcas"
+        ],
+        "operationId": "activarMarca",
+        "summary": "Activa una marca archivada",
+        "description": "Solo el Administrador de la empresa o admin-plataforma, y con la empresa activa. Repetirlo no cambia nada.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/MarcaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La marca, activa.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Marca"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones/pedidos": {
+      "post": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "pedirPublicacion",
+        "summary": "Pide una publicación al agente",
+        "description": "Pide Marketing, Coordinación de marketing, Gerencia o Administrador de la empresa activa (o admin-plataforma con una de esas membresías). El pedido queda en cola y responde 202 con el id del trabajo; la publicación sale después, por aprobar. Una marca archivada es 409 `marca_archivada`; el flyer necesita `evento` y solo el carrusel lleva `laminas`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PedirPublicacion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Pedido aceptado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PedidoAceptado"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones/pedidos/{trabajo_id}": {
+      "get": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "verPedidoDePublicacion",
+        "summary": "Ve cómo va un pedido",
+        "description": "Mismo permiso que para pedir. `espera_cupo` trae `vuelve_en`; `terminado`, la `publicacion`; `fallido`, el `motivo`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/TrabajoId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El estado del pedido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PedidoEstado"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones": {
+      "get": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "listarPublicaciones",
+        "summary": "Lista las publicaciones por páginas",
+        "description": "Mismo permiso que para pedir. Las más nuevas primero; filtra por estado. Paginación por cursor: `despues` igual al `siguiente` de la página anterior.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/EstadoPublicacionFiltro"
+          },
+          {
+            "$ref": "#/components/parameters/DespuesTexto"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Una página de publicaciones.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaPublicaciones"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones/{publicacion_id}": {
+      "get": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "verPublicacion",
+        "summary": "Ve una publicación",
+        "description": "Mismo permiso que para pedir. Trae sus láminas, hashtags y los avisos del agente.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PublicacionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La publicación.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Publicacion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
           },
           "500": {
             "$ref": "#/components/responses/Interno"
@@ -883,6 +1599,78 @@
           "maximum": 65535,
           "default": 50
         }
+      },
+      "MarcaId": {
+        "name": "marca_id",
+        "in": "path",
+        "required": true,
+        "description": "Id de la marca.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "3f2b8c1e-5a47-4d90-b6e2-7c8d9e0f1a2b"
+      },
+      "RolId": {
+        "name": "rol_id",
+        "in": "path",
+        "required": true,
+        "description": "Id del rol.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "0b8c7a52-6f1d-4c9e-a3b4-5d6e7f809a1b"
+      },
+      "PublicacionId": {
+        "name": "publicacion_id",
+        "in": "path",
+        "required": true,
+        "description": "Id de la publicación.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "5d4c3b2a-1f0e-4a9b-8c7d-6e5f4a3b2c1d"
+      },
+      "TrabajoId": {
+        "name": "trabajo_id",
+        "in": "path",
+        "required": true,
+        "description": "Id del pedido: el `trabajo` que devolvió el 202.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "8a7b6c5d-4e3f-4210-9fed-cba987654321"
+      },
+      "EstadoMarcaFiltro": {
+        "name": "estado",
+        "in": "query",
+        "required": false,
+        "description": "Solo las marcas en este estado.",
+        "schema": {
+          "$ref": "#/components/schemas/EstadoMarca"
+        }
+      },
+      "EstadoPublicacionFiltro": {
+        "name": "estado",
+        "in": "query",
+        "required": false,
+        "description": "Solo las publicaciones en este estado.",
+        "schema": {
+          "$ref": "#/components/schemas/EstadoPublicacion"
+        }
+      },
+      "DespuesTexto": {
+        "name": "despues",
+        "in": "query",
+        "required": false,
+        "description": "Cursor: el `siguiente` de la página anterior, tal cual (un texto opaco).",
+        "schema": {
+          "type": "string"
+        },
+        "example": "2026-12-15T10:00:00Z_5d4c3b2a-1f0e-4a9b-8c7d-6e5f4a3b2c1d"
       }
     },
     "responses": {
@@ -1347,6 +2135,712 @@
             ],
             "format": "uuid",
             "description": "Cursor de la página que sigue (`despues`); `null` si no hay más."
+          }
+        }
+      },
+      "EstadoMarca": {
+        "type": "string",
+        "enum": [
+          "activa",
+          "archivada"
+        ],
+        "description": "Estado de una marca. Archivar no borra nada: se puede activar de nuevo."
+      },
+      "Marca": {
+        "type": "object",
+        "required": [
+          "id",
+          "nombre",
+          "nombre_corto",
+          "color",
+          "hashtag",
+          "plantilla_render",
+          "estado",
+          "version",
+          "creado_en"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nombre": {
+            "type": "string",
+            "example": "Escuela Renaser"
+          },
+          "nombre_corto": {
+            "type": "string",
+            "example": "Escuela"
+          },
+          "color": {
+            "type": "string",
+            "description": "Color de la marca, `#rrggbb` en minúsculas.",
+            "example": "#1d4ed8"
+          },
+          "hashtag": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Hashtag propio, con `#`; el agente lo pone primero en cada publicación.",
+            "example": "#EscuelaRenaser"
+          },
+          "plantilla_render": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Clave de la plantilla de `render` (minúsculas, números y `_`).",
+            "example": "escuela_renaser"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoMarca"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Sube con cada cambio; se manda de vuelta al editar.",
+            "example": 1
+          },
+          "creado_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CrearMarca": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "nombre",
+          "nombre_corto",
+          "color"
+        ],
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "description": "Único entre las marcas de la empresa.",
+            "example": "Escuela Renaser"
+          },
+          "nombre_corto": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 30,
+            "example": "Escuela"
+          },
+          "color": {
+            "type": "string",
+            "description": "`#rrggbb`.",
+            "example": "#1d4ed8"
+          },
+          "hashtag": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 2,
+            "maxLength": 49,
+            "description": "Letras, números o `_`; el `#` se agrega si falta.",
+            "example": "EscuelaRenaser"
+          },
+          "plantilla_render": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 2,
+            "maxLength": 40,
+            "description": "Minúsculas, números y `_`.",
+            "example": "escuela_renaser"
+          }
+        }
+      },
+      "EditarMarca": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version"
+        ],
+        "description": "Solo cambia lo que mandas. `hashtag` y `plantilla_render` con `null` se quitan.",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "La versión que leíste.",
+            "example": 1
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "nombre_corto": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 30
+          },
+          "color": {
+            "type": "string",
+            "example": "#1d4ed8"
+          },
+          "hashtag": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plantilla_render": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PaginaMarcas": {
+        "type": "object",
+        "required": [
+          "datos",
+          "siguiente"
+        ],
+        "properties": {
+          "datos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Marca"
+            }
+          },
+          "siguiente": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Cursor de la página que sigue (`despues`); `null` si no hay más."
+          }
+        }
+      },
+      "Permiso": {
+        "type": "object",
+        "required": [
+          "codigo",
+          "descripcion"
+        ],
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "example": "personas:manejar"
+          },
+          "descripcion": {
+            "type": "string",
+            "example": "Agregar personas, cambiarles el rol y suspenderlas"
+          }
+        }
+      },
+      "PermisosRol": {
+        "type": "object",
+        "required": [
+          "rol",
+          "version",
+          "permisos",
+          "editable"
+        ],
+        "properties": {
+          "rol": {
+            "$ref": "#/components/schemas/Rol"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Sube con cada cambio de permisos; se manda de vuelta al cambiarlos.",
+            "example": 1
+          },
+          "permisos": {
+            "type": "array",
+            "description": "Códigos del catálogo (`GET /v1/permisos`) que el rol tiene.",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "personas:ver",
+              "marcas:ver"
+            ]
+          },
+          "editable": {
+            "type": "boolean",
+            "description": "Es falso para el Administrador: sus permisos no se cambian."
+          }
+        }
+      },
+      "CambiarPermisos": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "permisos"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "La versión que leíste.",
+            "example": 1
+          },
+          "permisos": {
+            "type": "array",
+            "description": "Los códigos que el rol tendrá desde ahora; reemplazan a los anteriores.",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "personas:ver",
+              "marcas:ver"
+            ]
+          }
+        }
+      },
+      "Formato": {
+        "type": "string",
+        "enum": [
+          "carrusel",
+          "imagen",
+          "flyer"
+        ]
+      },
+      "PlataformaPublicacion": {
+        "type": "string",
+        "enum": [
+          "instagram",
+          "facebook",
+          "tiktok"
+        ]
+      },
+      "EstadoPublicacion": {
+        "type": "string",
+        "enum": [
+          "borrador",
+          "por_aprobar",
+          "con_cambios",
+          "aprobada",
+          "descartada"
+        ]
+      },
+      "EstadoPedido": {
+        "type": "string",
+        "enum": [
+          "en_cola",
+          "en_curso",
+          "espera_cupo",
+          "terminado",
+          "fallido",
+          "cancelado"
+        ],
+        "description": "`espera_cupo`: se acabó el cupo de la cuenta de IA y el pedido vuelve a intentarse solo a la hora de `vuelve_en`."
+      },
+      "MotivoFallo": {
+        "type": "string",
+        "enum": [
+          "sin_sesion",
+          "sesion_vencida",
+          "limite_plan",
+          "modelo_no_disponible",
+          "tiempo",
+          "otro"
+        ]
+      },
+      "EventoPublicacion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "titulo"
+        ],
+        "description": "Datos del evento de un flyer.",
+        "properties": {
+          "titulo": {
+            "type": "string",
+            "maxLength": 500,
+            "example": "Taller de liderazgo"
+          },
+          "fecha": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hora": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lugar": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "precio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ponente": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inscripcion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tipo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "descripcion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PedirPublicacion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "marca",
+          "formato"
+        ],
+        "properties": {
+          "marca": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Una marca activa de la empresa."
+          },
+          "formato": {
+            "$ref": "#/components/schemas/Formato"
+          },
+          "plataforma": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlataformaPublicacion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tema": {
+            "type": "string",
+            "maxLength": 500,
+            "default": "",
+            "description": "De qué trata. Opcional en el flyer, que lleva `evento`."
+          },
+          "brief": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4000,
+            "description": "Indicaciones extra para el agente."
+          },
+          "laminas": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 255,
+            "description": "Cuántas láminas; solo para el carrusel."
+          },
+          "evento": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventoPublicacion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Obligatorio en el flyer."
+          }
+        }
+      },
+      "PedidoAceptado": {
+        "type": "object",
+        "required": [
+          "trabajo"
+        ],
+        "properties": {
+          "trabajo": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id del pedido: se consulta en `GET …/publicaciones/pedidos/{trabajo_id}`."
+          }
+        }
+      },
+      "PedidoEstado": {
+        "type": "object",
+        "required": [
+          "trabajo",
+          "estado",
+          "vuelve_en",
+          "publicacion",
+          "motivo",
+          "creado_en"
+        ],
+        "properties": {
+          "trabajo": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoPedido"
+          },
+          "vuelve_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Solo en `espera_cupo`: cuándo vuelve a intentarse."
+          },
+          "publicacion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Solo en `terminado`: la publicación que quedó por aprobar."
+          },
+          "motivo": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MotivoFallo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo en `fallido`."
+          },
+          "creado_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Lamina": {
+        "type": "object",
+        "required": [
+          "orden",
+          "titulo",
+          "archivo"
+        ],
+        "properties": {
+          "orden": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "titulo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "archivo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "AvisoPublicacion": {
+        "type": "object",
+        "required": [
+          "codigo",
+          "mensaje",
+          "lamina"
+        ],
+        "description": "Lo que el agente dejó dicho para quien aprueba.",
+        "properties": {
+          "codigo": {
+            "type": "string"
+          },
+          "mensaje": {
+            "type": "string"
+          },
+          "lamina": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      },
+      "Publicacion": {
+        "type": "object",
+        "required": [
+          "id",
+          "marca",
+          "autor",
+          "campana",
+          "formato",
+          "origen",
+          "proporcion",
+          "titulo",
+          "texto",
+          "estado",
+          "creado_en",
+          "laminas",
+          "hashtags",
+          "avisos"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marca": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "autor": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "campana": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "formato": {
+            "type": "string",
+            "example": "carrusel"
+          },
+          "origen": {
+            "type": "string",
+            "description": "Quién la produjo.",
+            "example": "ia"
+          },
+          "proporcion": {
+            "type": "string",
+            "enum": [
+              "retrato",
+              "cuadrada"
+            ]
+          },
+          "titulo": {
+            "type": "string"
+          },
+          "texto": {
+            "type": "string"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoPublicacion"
+          },
+          "creado_en": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "laminas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Lamina"
+            }
+          },
+          "hashtags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "avisos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AvisoPublicacion"
+            }
+          }
+        }
+      },
+      "ResumenPublicacion": {
+        "type": "object",
+        "required": [
+          "id",
+          "marca",
+          "formato",
+          "titulo",
+          "estado",
+          "creado_en",
+          "laminas",
+          "portada"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marca": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "formato": {
+            "type": "string"
+          },
+          "titulo": {
+            "type": "string"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoPublicacion"
+          },
+          "creado_en": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "laminas": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Cuántas láminas tiene."
+          },
+          "portada": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Archivo de la portada."
+          }
+        }
+      },
+      "PaginaPublicaciones": {
+        "type": "object",
+        "required": [
+          "datos",
+          "siguiente"
+        ],
+        "properties": {
+          "datos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResumenPublicacion"
+            }
+          },
+          "siguiente": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor de la página que sigue (`despues`), un texto opaco; `null` si no hay más."
           }
         }
       }

@@ -1,0 +1,198 @@
+//! Lo que comparten las pruebas HTTP del agente de publicaciones (`publicaciones.rs` y `agente.rs`): un pedido con un
+//! `x-request-id` a elección, una empresa con una persona de cada rol que importa y publicaciones de ejemplo guardadas
+//! por el puerto de escritura. Se suma a `comun` (login y base de prueba), que no se toca.
+#![allow(clippy::unwrap_used, dead_code)]
+
+use crate::comun::{self, agregar, crear_empresa, pedir_como};
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use kernel::{EmpresaId, MarcaId};
+use plataforma::bd::transaccion_de;
+use publicaciones_application::ports::outbound::{AvisoDePublicacion, PublicacionId, PublicacionNueva};
+use publicaciones_domain::{
+    Formato, Lamina, Laminas, Plataforma, Proporcion, Publicacion, ReglaLaminas, ReglaRed,
+    normalizar_hashtags,
+};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+/// Una empresa con su gente y una marca activa.
+pub struct Escenario {
+    pub empresa: String,
+    pub marca: String,
+    pub admin: String,
+    pub marketing: String,
+    pub atencion: String,
+    /// El id del usuario de Marketing (para suspenderlo).
+    pub marketing_id: String,
+}
+
+impl Escenario {
+    pub fn empresa_id(&self) -> EmpresaId {
+        EmpresaId::desde(self.empresa.parse().unwrap())
+    }
+
+    pub fn marca_id(&self) -> MarcaId {
+        MarcaId::desde(self.marca.parse().unwrap())
+    }
+
+    /// ` /v1/empresas/{id}/publicaciones…` con lo que siga.
+    pub fn ruta(&self, resto: &str) -> String {
+        format!("/v1/empresas/{}/publicaciones{resto}", self.empresa)
+    }
+}
+
+/// Crea una empresa, una persona de Administrador, una de Marketing y una de Atención al cliente, y una marca activa.
+pub async fn escenario(app: &Router) -> Escenario {
+    let e = crear_empresa(app).await;
+    let empresa = e["id"].as_str().unwrap().to_owned();
+    let mut tokens = Vec::new();
+    let mut marketing_id = String::new();
+    for rol in ["Administrador", "Marketing", "Atención al cliente"] {
+        let c = comun::correo("persona");
+        let id = agregar(app, &empresa, &c, rol).await;
+        if rol == "Marketing" {
+            marketing_id = id;
+        }
+        tokens.push(format!("persona:{c}"));
+    }
+    let (s, m, _) = pedir_como(
+        app,
+        Some(&tokens[0]),
+        Method::POST,
+        &format!("/v1/empresas/{empresa}/marcas"),
+        Some(json!({"nombre": format!("Escuela {}", Uuid::new_v4().simple()), "nombre_corto": "ER", "color": "#c8102e"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{m}");
+    Escenario {
+        marca: m["id"].as_str().unwrap().to_owned(),
+        empresa,
+        admin: tokens[0].clone(),
+        marketing: tokens[1].clone(),
+        atencion: tokens[2].clone(),
+        marketing_id,
+    }
+}
+
+/// Un pedido con el token y, si se da, ese `x-request-id` (el id que identifica el pedido). Devuelve estado y cuerpo.
+pub async fn pedir_con_id(
+    app: &Router,
+    token: Option<&str>,
+    metodo: Method,
+    ruta: &str,
+    cuerpo: Option<Value>,
+    request_id: Option<&str>,
+) -> (StatusCode, Value) {
+    let mut req = Request::builder().method(metodo).uri(ruta);
+    if let Some(t) = token {
+        req = req.header("authorization", format!("Bearer {t}"));
+    }
+    if let Some(id) = request_id {
+        req = req.header("x-request-id", id);
+    }
+    let body = match cuerpo {
+        Some(v) => {
+            req = req.header("content-type", "application/json");
+            Body::from(v.to_string())
+        }
+        None => Body::empty(),
+    };
+    let r = app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
+    let estado = r.status();
+    let bytes = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+    (estado, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+/// El cuerpo de un pedido de imagen para la marca del escenario.
+pub fn pedido_imagen(e: &Escenario) -> Value {
+    json!({"marca": e.marca, "formato": "imagen", "tema": "Cómo fijar tu precio"})
+}
+
+/// Una publicación en borrador de `n` láminas, con tres hashtags y los avisos dados.
+pub fn publicacion(
+    empresa: EmpresaId,
+    marca: MarcaId,
+    n: u16,
+    avisos: Vec<AvisoDePublicacion>,
+) -> PublicacionNueva {
+    let laminas: Vec<Lamina> = (1..=n)
+        .map(|o| Lamina::nueva(o, Some(&format!("Lámina {o}"))).unwrap())
+        .collect();
+    let regla = ReglaRed::nueva(Plataforma::Instagram, 5, 2200).unwrap();
+    let hashtags = normalizar_hashtags(Some("#EscuelaRenaser"), &["Precios", "#Gestión"], &regla);
+    let publicacion = Publicacion::nueva_borrador(
+        if n == 1 {
+            Formato::Imagen
+        } else {
+            Formato::Carrusel
+        },
+        Proporcion::Retrato,
+        "Cómo fijar tu precio",
+        "Tu precio dice quién eres.",
+        hashtags,
+        Laminas::nuevas(laminas).unwrap(),
+        &ReglaLaminas::nueva(1, 10).unwrap(),
+    )
+    .unwrap();
+    PublicacionNueva {
+        id: PublicacionId::desde(Uuid::new_v4()),
+        empresa,
+        marca,
+        autor: Uuid::new_v4(),
+        campana: None,
+        publicacion,
+        auditoria: None,
+        avisos,
+    }
+}
+
+/// Registra un archivo en la empresa (solo el registro) y devuelve su id.
+pub async fn archivo(pool: &PgPool, empresa: EmpresaId) -> Uuid {
+    let mut tx = transaccion_de(pool, empresa).await.unwrap();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO archivos.archivos (empresa_id, ruta, tipo_mime, bytes, huella)
+         VALUES ($1, 'x', 'image/png', 1, $2) RETURNING id",
+    )
+    .bind(empresa.valor())
+    .bind(format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+/// Los trabajos de la cola de IA de la empresa con esa clave: (estado, motivo del fallo, entrada como texto).
+pub async fn trabajos_con_clave(
+    pool: &PgPool,
+    empresa: EmpresaId,
+    clave: &str,
+) -> Vec<(String, Option<String>, String)> {
+    let mut tx = transaccion_de(pool, empresa).await.unwrap();
+    let filas = sqlx::query_as(
+        "SELECT estado, motivo_fallo, entrada::text FROM ia.ia_trabajos WHERE empresa_id = $1 AND clave = $2",
+    )
+    .bind(empresa.valor())
+    .bind(clave)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    filas
+}
+
+/// Cuántos trabajos hay en la cola de IA de la empresa.
+pub async fn cuantos_trabajos(pool: &PgPool, empresa: EmpresaId) -> i64 {
+    let mut tx = transaccion_de(pool, empresa).await.unwrap();
+    let n = sqlx::query_scalar("SELECT count(*) FROM ia.ia_trabajos WHERE empresa_id = $1")
+        .bind(empresa.valor())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    n
+}

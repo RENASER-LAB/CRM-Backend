@@ -1,14 +1,17 @@
 //! Lado de las consultas del adaptador de usuarios: SQL directo que arma las vistas, sin pasar por las entidades del
 //! dominio. Cada lectura corre en una transacción fijada a su empresa ([`transaccion_de`]), con la misma seguridad por
-//! fila que la escritura. Implementa [`LeerMiembros`], [`LeerRoles`] y [`PersonasGlobales`]. No escribe nada (lo vigila
+//! fila que la escritura. Implementa [`LeerMiembros`], [`LeerRoles`], [`LeerPermisosRol`] (el rol con sus permisos y su
+//! versión) y [`PersonasGlobales`] (que trae los permisos de cada membresía). No escribe nada (lo vigila
 //! `architecture-tests`); lo que cambia datos está en `escritura.rs`.
 
 use crate::filas::{FilaMiembro, leer_fila};
-use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, Permiso, RolId, UsuarioId, Version};
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgConnection, PgPool};
-use usuarios_application::ports::outbound::{LeerMiembros, LeerRoles, PersonasGlobales};
-use usuarios_application::{MiembroVista, RolVista};
+use std::collections::HashSet;
+use std::sync::{Mutex, OnceLock};
+use usuarios_application::ports::outbound::{LeerMiembros, LeerPermisosRol, LeerRoles, PersonasGlobales};
+use usuarios_application::{MiembroVista, PermisosRolVista, RolVista};
 use usuarios_domain::EstadoMembresia;
 use uuid::Uuid;
 
@@ -64,6 +67,80 @@ impl LeerRoles for LecturaUsuariosPg {
     }
 }
 
+/// ¿Es la primera vez que este proceso ve ese código desconocido? Guarda los códigos vistos en un conjunto (acotado por
+/// el catálogo de la base) para que [`permisos_de`] lo anote una sola vez y no en cada pedido.
+fn primera_vez(codigo: &str) -> bool {
+    static VISTOS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    VISTOS
+        .get_or_init(Default::default)
+        .lock()
+        .is_ok_and(|mut vistos| vistos.insert(codigo.to_owned()))
+}
+
+/// Los códigos de la base como permisos, sin repetir y en el orden del catálogo. Un código que este binario no conoce
+/// (la base ya tiene el permiso de una fase más nueva) se deja fuera y se anota una sola vez ([`primera_vez`]): negar lo
+/// desconocido es lo seguro. La usan [`LeerPermisosRol`] y la lectura de membresías.
+fn permisos_de(codigos: &[String]) -> Vec<Permiso> {
+    let mut permisos: Vec<Permiso> = codigos
+        .iter()
+        .filter_map(|c| {
+            let p = Permiso::desde_codigo(c);
+            if p.is_none() && primera_vez(c) {
+                tracing::warn!(codigo = %c, "permiso desconocido en la base; se ignora");
+            }
+            p
+        })
+        .collect();
+    permisos.sort_unstable();
+    permisos.dedup();
+    permisos
+}
+
+#[derive(FromRow)]
+struct FilaPermisosRol {
+    id: Uuid,
+    nombre: String,
+    es_sistema: bool,
+    version: i32,
+    permisos: Vec<String>,
+}
+
+impl LeerPermisosRol for LecturaUsuariosPg {
+    /// Una sola sentencia, en una transacción fijada a la empresa: el rol y sus códigos de permiso juntos. Si el rol no
+    /// es de la empresa, la seguridad por fila no lo deja ver y devuelve `None`.
+    async fn permisos_de_rol(
+        &self,
+        empresa: EmpresaId,
+        rol: RolId,
+    ) -> Result<Option<PermisosRolVista>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let fila: Option<FilaPermisosRol> = sqlx::query_as(
+            "SELECT r.id, r.nombre, r.es_sistema, r.version,
+                    ARRAY(SELECT rp.permiso_codigo FROM usuarios.rol_permisos rp
+                          WHERE rp.empresa_id = r.empresa_id AND rp.rol_id = r.id) AS permisos
+             FROM usuarios.roles r
+             WHERE r.empresa_id = $1 AND r.id = $2",
+        )
+        .bind(empresa.valor())
+        .bind(rol.valor())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(fila.map(|f| {
+            PermisosRolVista::nueva(
+                RolVista {
+                    id: RolId::desde(f.id),
+                    nombre: f.nombre,
+                    es_sistema: f.es_sistema,
+                },
+                Version(f.version),
+                permisos_de(&f.permisos),
+            )
+        }))
+    }
+}
+
 impl LeerMiembros for LecturaUsuariosPg {
     /// Una persona de la empresa con `miembro_sql!`, en una transacción fijada a su empresa.
     async fn miembro(
@@ -110,13 +187,17 @@ struct FilaMembresia {
     empresa_id: Uuid,
     rol: String,
     activa: bool,
+    permisos: Vec<String>,
 }
 
 impl From<FilaMembresia> for Membresia {
+    /// Arma la membresía con los permisos de su rol. Un código que este binario no conoce (la base ya tiene el permiso de
+    /// una fase más nueva) se deja fuera y se anota: negar lo desconocido es lo seguro, y no tumba el inicio de sesión.
     fn from(f: FilaMembresia) -> Self {
         Self {
             empresa: EmpresaId::desde(f.empresa_id),
             rol: f.rol,
+            permisos: permisos_de(&f.permisos),
             activa: f.activa,
         }
     }
@@ -135,15 +216,39 @@ impl PersonasGlobales for LecturaUsuariosPg {
         Ok(id.map(UsuarioId::desde))
     }
 
-    /// Una sola sentencia: la función `usuarios.membresias_de` (migración 0004) fija `app.usuario_id` y lee. La política
-    /// `propias` deja ver solo las membresías de esa persona; si está bloqueada, ninguna.
+    /// Una sola sentencia: la función `usuarios.membresias_de` (migración 0005) fija `app.usuario_id` y lee las membresías
+    /// con los permisos de su rol. Las políticas `propias` y `de_mis_roles` dejan ver solo lo de esa persona; si está
+    /// bloqueada, ninguna.
     async fn membresias_de(&self, usuario: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
         let filas: Vec<FilaMembresia> =
-            sqlx::query_as("SELECT empresa_id, rol, activa FROM usuarios.membresias_de($1)")
+            sqlx::query_as("SELECT empresa_id, rol, activa, permisos FROM usuarios.membresias_de($1)")
                 .bind(usuario.valor())
                 .fetch_all(&self.pool)
                 .await
                 .map_err(error_almacen)?;
         Ok(filas.into_iter().map(Membresia::from).collect())
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::{Permiso, permisos_de, primera_vez};
+
+    #[test]
+    fn un_codigo_desconocido_se_anota_solo_la_primera_vez() {
+        assert!(primera_vez("pruebas:codigo_nuevo"));
+        assert!(!primera_vez("pruebas:codigo_nuevo"));
+        assert!(primera_vez("pruebas:otro_codigo"));
+    }
+
+    #[test]
+    fn los_permisos_salen_sin_repetir_en_el_orden_del_catalogo_y_sin_los_desconocidos() {
+        let de_la_base: Vec<String> = ["roles:ver", "pruebas:futuro", "personas:ver", "roles:ver"]
+            .map(String::from)
+            .into();
+        assert_eq!(
+            permisos_de(&de_la_base),
+            vec![Permiso::PersonasVer, Permiso::RolesVer]
+        );
     }
 }

@@ -1,8 +1,8 @@
 //! Puertos de salida de los comandos: escribir membresías y devolver cómo quedaron, como entidad del dominio.
 
-use kernel::{EmpresaId, ErrorAlmacen, RolId, UsuarioId, Version};
+use kernel::{EmpresaId, ErrorAlmacen, Permiso, RolId, UsuarioId, Version};
 use std::future::Future;
-use usuarios_domain::{EstadoMembresia, Miembro, NuevoMiembro};
+use usuarios_domain::{EstadoMembresia, Miembro, NuevoMiembro, RolConPermisos};
 
 /// Por qué no se pudo guardar.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -13,6 +13,10 @@ pub enum ErrorGuardar {
     RolNoExiste,
     #[error("la persona no está en la empresa")]
     NoExiste,
+    #[error("el rol no está en la empresa")]
+    RolNoEncontrado,
+    #[error("los permisos de ese rol no se pueden cambiar")]
+    RolProtegido,
     #[error("la membresía cambió desde que se leyó")]
     ConflictoVersion,
     #[error(transparent)]
@@ -44,6 +48,21 @@ pub trait GuardarMiembro: Send + Sync {
         usuario: UsuarioId,
         estado: EstadoMembresia,
     ) -> impl Future<Output = Result<Miembro, ErrorGuardar>> + Send;
+}
+
+/// Escribir los permisos de un rol.
+pub trait GuardarPermisosRol: Send + Sync {
+    /// Deja al rol con exactamente `permisos` (sin repetir) y sube su versión, solo si `version` coincide. Todo en una
+    /// transacción. [`ErrorGuardar::RolNoEncontrado`] si el rol no es de la empresa, [`ErrorGuardar::RolProtegido`] si es
+    /// el protegido (`usuarios_domain::es_rol_protegido`) y [`ErrorGuardar::ConflictoVersion`] si cambió desde que se
+    /// leyó.
+    fn reemplazar_permisos(
+        &self,
+        empresa: EmpresaId,
+        rol: RolId,
+        permisos: &[Permiso],
+        version: Version,
+    ) -> impl Future<Output = Result<RolConPermisos, ErrorGuardar>> + Send;
 }
 
 /// Escribir los roles base de una empresa.
