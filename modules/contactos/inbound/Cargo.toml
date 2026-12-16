@@ -9,7 +9,6 @@ publish.workspace = true
 kernel.workspace = true
 plataforma.workspace = true
 contactos-application.workspace = true
-contactos-domain.workspace = true
 axum.workspace = true
 serde.workspace = true
 time.workspace = true

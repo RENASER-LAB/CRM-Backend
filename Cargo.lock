@@ -291,7 +291,6 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "contactos-application",
- "contactos-domain",
  "kernel",
  "plataforma",
  "serde",
