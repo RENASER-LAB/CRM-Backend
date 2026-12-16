@@ -1,0 +1,174 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "brand",
+    "publications"
+  ],
+  "properties": {
+    "brand": {
+      "type": "string",
+      "enum": [
+        "kellin_merma",
+        "escuela_renaser",
+        "renaser_consulting"
+      ]
+    },
+    "publications": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "angle",
+          "hook",
+          "caption",
+          "cta",
+          "hashtags",
+          "slides",
+          "source",
+          "music",
+          "risk_flags",
+          "trend_used",
+          "editor_notes"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B",
+              "C"
+            ]
+          },
+          "angle": {
+            "type": "string"
+          },
+          "hook": {
+            "type": "string"
+          },
+          "caption": {
+            "type": "string"
+          },
+          "cta": {
+            "type": "string"
+          },
+          "hashtags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "slides": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "n",
+                "headline",
+                "support",
+                "visual",
+                "with_person",
+                "person_pose"
+              ],
+              "properties": {
+                "n": {
+                  "type": "integer"
+                },
+                "headline": {
+                  "type": "string"
+                },
+                "support": {
+                  "type": "string"
+                },
+                "visual": {
+                  "type": "string"
+                },
+                "with_person": {
+                  "type": "boolean"
+                },
+                "person_pose": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_id",
+              "title",
+              "fragment",
+              "use"
+            ],
+            "properties": {
+              "source_id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "fragment": {
+                "type": "string"
+              },
+              "use": {
+                "type": "string",
+                "enum": [
+                  "adaptacion",
+                  "cita_literal"
+                ]
+              }
+            }
+          },
+          "music": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "style",
+              "search_hint",
+              "url",
+              "license_note"
+            ],
+            "properties": {
+              "style": {
+                "type": "string"
+              },
+              "search_hint": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "license_note": {
+                "type": "string"
+              }
+            }
+          },
+          "risk_flags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "persona_real",
+                "faltan_datos",
+                "claim_comercial",
+                "tema_sensible",
+                "cita_no_verificada",
+                "derechos_de_terceros"
+              ]
+            }
+          },
+          "trend_used": {
+            "type": "string"
+          },
+          "editor_notes": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

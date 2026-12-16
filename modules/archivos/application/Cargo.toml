@@ -1,0 +1,19 @@
+[package]
+name = "archivos-application"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+kernel.workspace = true
+archivos-api.workspace = true
+archivos-domain.workspace = true
+uuid.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+
+[lints]
+workspace = true
