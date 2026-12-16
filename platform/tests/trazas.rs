@@ -26,6 +26,7 @@ impl Write for Registro {
     }
 }
 
+// Aceptación: 001-R16
 #[tokio::test(flavor = "current_thread")]
 async fn cada_traza_del_pedido_lleva_su_id() {
     let registro = Registro::default();
