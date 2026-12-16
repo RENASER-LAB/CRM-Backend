@@ -17,6 +17,11 @@ permisos iniciales de los roles base (#19).
 3. Se quitan `Actor::manejar_marcas` y `Actor::pedir_publicaciones` del kernel, sin dejar duplicados.
 4. Las negaciones siguen pasando por `Acceso::registrar`, y lo ajeno sigue siendo 404.
 
+## Cambio de comportamiento (anotado)
+Listar y ver marcas pasa a pedir `MarcasVer`. En los permisos iniciales los 5 roles lo tienen, así que hoy nadie pierde
+acceso. Pero si un Administrador se lo quita a un rol, ese rol deja de ver las marcas y, con ellas, los filtros por marca.
+Es lo esperable de permisos ajustables (fase 2); lo señaló la sesión «crm backend».
+
 ## Criterios de éxito
 1. `scripts/verificar.sh` en 0: las pruebas existentes de marcas y publicaciones pasan con los permisos iniciales, y una
    prueba nueva demuestra que, si el Administrador le quita el permiso a Marketing, Marketing ya no puede pedir.
