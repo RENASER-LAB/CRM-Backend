@@ -60,8 +60,11 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// El mensaje del bot y la calificación son una transacción (7); pedir el pase carga y guarda (11); arrendar (7) y confirmar
 /// (8, con el bloqueo del mensaje) también. `GET …/asesores` mide 7 (la consulta a usuarios es una transacción); `…/leido` 8
 /// (un `UPDATE` y su auditoría, sin cargar el chat); `…/reenviar` 16: cargar el mensaje (4), cargar su chat (4) y guardar el
-/// reenvío con su auditoría (5), más los 3 de identidad y empresa.
-const TOPES: [(&str, usize); 49] = [
+/// reenvío con su auditoría (5), más los 3 de identidad y empresa. La administración (`chats:administrar`) es una transacción
+/// con su auditoría: crear una plantilla o una respuesta rápida mide 8 y editarlas 8; crear un número 10 (la sentencia que
+/// crea el canal, la línea y sus usos, más el responsable por la API de usuarios) y editarlo 12 (el `UPDATE` con versión, el
+/// nombre y los usos).
+const TOPES: [(&str, usize); 55] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -95,6 +98,13 @@ const TOPES: [(&str, usize); 49] = [
     ("GET /v1/empresas/{id}/respuestas-rapidas", 7),
     ("GET /v1/empresas/{id}/plantillas", 7),
     ("GET /v1/empresas/{id}/asesores", 7),
+    // Chats: administración (`chats:administrar`).
+    ("POST /v1/empresas/{id}/lineas", 10),
+    ("PATCH /v1/empresas/{id}/lineas/{linea}", 12),
+    ("POST /v1/empresas/{id}/plantillas", 8),
+    ("PATCH /v1/empresas/{id}/plantillas/{plantilla}", 8),
+    ("POST /v1/empresas/{id}/respuestas-rapidas", 8),
+    ("PATCH /v1/empresas/{id}/respuestas-rapidas/{respuesta}", 8),
     // Chats: comandos del equipo.
     ("POST /v1/empresas/{id}/conversaciones/{chat}/tomar", 12),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/mensajes", 12),
@@ -689,6 +699,71 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         Method::POST,
         &de_chat("pasar"),
         Some(json!({"a": luis_id, "nota": "Pregunta por grupos"})),
+    )
+    .await;
+    // Administración (spec 017, D8): alta y edición de un número, una plantilla y una respuesta rápida.
+    let linea = m
+        .medir(
+            "POST /v1/empresas/{id}/lineas",
+            creado,
+            &t,
+            Method::POST,
+            &equipo("lineas"),
+            Some(
+                json!({"nombre": "Escuela", "telefono": "+51955500077", "responsable_id": luis_id,
+                        "client_id": comun::chats::cliente(), "usos": ["ventas"]}),
+            ),
+        )
+        .await;
+    let linea = linea["id"].as_str().unwrap().to_owned();
+    m.medir(
+        "PATCH /v1/empresas/{id}/lineas/{linea}",
+        ok,
+        &t,
+        Method::PATCH,
+        &equipo(&format!("lineas/{linea}")),
+        Some(json!({"version": 1, "nombre": "Escuela 2", "usos": ["soporte"]})),
+    )
+    .await;
+    let plantilla = m
+        .medir(
+            "POST /v1/empresas/{id}/plantillas",
+            creado,
+            &t,
+            Method::POST,
+            &equipo("plantillas"),
+            Some(json!({"linea_id": linea, "nombre": "aviso", "idioma": "es", "categoria": "utilidad", "cuerpo": "Hola"})),
+        )
+        .await;
+    m.medir(
+        "PATCH /v1/empresas/{id}/plantillas/{plantilla}",
+        ok,
+        &t,
+        Method::PATCH,
+        &equipo(&format!("plantillas/{}", plantilla["id"].as_str().unwrap())),
+        Some(json!({"version": 1, "estado_meta": "aprobada"})),
+    )
+    .await;
+    let respuesta = m
+        .medir(
+            "POST /v1/empresas/{id}/respuestas-rapidas",
+            creado,
+            &t,
+            Method::POST,
+            &equipo("respuestas-rapidas"),
+            Some(json!({"titulo": "Saludo", "texto": "Hola"})),
+        )
+        .await;
+    m.medir(
+        "PATCH /v1/empresas/{id}/respuestas-rapidas/{respuesta}",
+        ok,
+        &t,
+        Method::PATCH,
+        &equipo(&format!(
+            "respuestas-rapidas/{}",
+            respuesta["id"].as_str().unwrap()
+        )),
+        Some(json!({"version": 1, "texto": "Hola de nuevo"})),
     )
     .await;
     // Otros dos chats, que Rosa toma sin medir, para devolver el uno al bot y resolver el otro.

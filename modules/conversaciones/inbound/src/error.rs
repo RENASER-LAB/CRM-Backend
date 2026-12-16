@@ -27,6 +27,7 @@ pub(crate) fn a_http(e: ErrorChats) -> ErrorHttp {
             "telefono_linea",
             "La empresa no tiene un número de WhatsApp con ese teléfono.",
         ),
+        E::YaExiste(campo) => ErrorHttp::conflicto("ya_existe", format!("Ya hay otro con ese {campo}.")),
         E::IdExternoRepetido => {
             ErrorHttp::conflicto("id_externo_repetido", "Ese id externo ya es de otro mensaje.")
         }

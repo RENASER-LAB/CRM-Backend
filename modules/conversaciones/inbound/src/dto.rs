@@ -3,13 +3,14 @@
 
 use conversaciones_api::MensajeParaEnviar;
 use conversaciones_application::{
-    Anotar, AsesorVista, CalificacionVista, ChatDetalleVista, ChatEstadoVista, ChatResumenVista,
+    Anotar, AsesorVista, CalificacionVista, CambiarLinea, CambiarPlantilla, CambiarRespuesta,
+    ChatDetalleVista, ChatEstadoVista, ChatResumenVista, DatosLinea, DatosPlantilla, DatosRespuesta,
     EntranteDelBot, EntranteRegistrado, FiltroBandeja, LineaVista, MensajeDelBot, MensajeVista, NotaVista,
     PasarChat, PaseVista, PedirPaseDelBot, PlantillaVista, ResolverChat, ResponderChat, RespuestaRapidaVista,
     VerChat,
 };
-use kernel::{CanalId, Pagina, PlantillaId, UsuarioId};
-use serde::{Deserialize, Serialize};
+use kernel::{CanalId, Pagina, PlantillaId, UsuarioId, Version};
+use serde::{Deserialize, Deserializer, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -219,6 +220,9 @@ pub struct LineaSalidaDto {
     nombre: String,
     telefono: String,
     responsable_id: Option<Uuid>,
+    marca_id: Option<Uuid>,
+    client_id: Option<String>,
+    version: i32,
     usos: Vec<String>,
     esperando: i64,
 }
@@ -230,6 +234,9 @@ impl From<LineaVista> for LineaSalidaDto {
             nombre: l.nombre,
             telefono: l.telefono,
             responsable_id: l.responsable.map(UsuarioId::valor),
+            marca_id: l.marca_id,
+            client_id: l.client_id,
+            version: l.version.0,
             usos: l.usos,
             esperando: l.esperando,
         }
@@ -455,6 +462,7 @@ pub struct PlantillaDto {
     categoria: String,
     cuerpo: String,
     estado_meta: String,
+    version: i32,
 }
 
 impl From<PlantillaVista> for PlantillaDto {
@@ -467,6 +475,7 @@ impl From<PlantillaVista> for PlantillaDto {
             categoria: p.categoria,
             cuerpo: p.cuerpo,
             estado_meta: p.estado_meta,
+            version: p.version.0,
         }
     }
 }
@@ -493,6 +502,7 @@ pub struct RespuestaRapidaDto {
     id: Uuid,
     titulo: String,
     texto: String,
+    version: i32,
 }
 
 impl From<RespuestaRapidaVista> for RespuestaRapidaDto {
@@ -501,6 +511,7 @@ impl From<RespuestaRapidaVista> for RespuestaRapidaDto {
             id: r.id,
             titulo: r.titulo,
             texto: r.texto,
+            version: r.version.0,
         }
     }
 }
@@ -571,4 +582,152 @@ impl From<MensajeParaEnviar> for SalidaDto {
 #[derive(Serialize)]
 pub struct EntregaDto {
     pub estado: &'static str,
+}
+
+// ------------------------------------------------------------------------------------------- administración
+
+/// Distingue «vino `null`» (`Some(None)`) de «no vino» (`None`, por `#[serde(default)]`).
+fn presente<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
+}
+
+/// Cuerpo de `POST …/lineas`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CrearLineaDto {
+    nombre: String,
+    telefono: String,
+    marca_id: Option<Uuid>,
+    responsable_id: Option<Uuid>,
+    client_id: Option<String>,
+    #[serde(default)]
+    usos: Vec<String>,
+}
+
+impl From<CrearLineaDto> for DatosLinea {
+    fn from(d: CrearLineaDto) -> Self {
+        Self {
+            nombre: d.nombre,
+            telefono: d.telefono,
+            marca_id: d.marca_id,
+            responsable_id: d.responsable_id.map(UsuarioId::desde),
+            client_id: d.client_id,
+            usos: d.usos,
+        }
+    }
+}
+
+/// Cuerpo de `PATCH …/lineas/{l}`: `"marca_id": null` quita la marca; no mandarlo la deja igual (igual con el responsable y
+/// el `client_id`).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditarLineaDto {
+    version: i32,
+    nombre: Option<String>,
+    #[serde(default, deserialize_with = "presente")]
+    marca_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "presente")]
+    responsable_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "presente")]
+    client_id: Option<Option<String>>,
+    usos: Option<Vec<String>>,
+}
+
+impl From<EditarLineaDto> for CambiarLinea {
+    fn from(d: EditarLineaDto) -> Self {
+        Self {
+            version: Version(d.version),
+            nombre: d.nombre,
+            marca_id: d.marca_id,
+            responsable_id: d.responsable_id.map(|r| r.map(UsuarioId::desde)),
+            client_id: d.client_id,
+            usos: d.usos,
+        }
+    }
+}
+
+/// Cuerpo de `POST …/plantillas`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CrearPlantillaDto {
+    linea_id: Uuid,
+    nombre: String,
+    idioma: String,
+    categoria: String,
+    cuerpo: String,
+    estado_meta: Option<String>,
+}
+
+impl From<CrearPlantillaDto> for DatosPlantilla {
+    fn from(d: CrearPlantillaDto) -> Self {
+        Self {
+            linea_id: CanalId::desde(d.linea_id),
+            nombre: d.nombre,
+            idioma: d.idioma,
+            categoria: d.categoria,
+            cuerpo: d.cuerpo,
+            estado_meta: d.estado_meta,
+        }
+    }
+}
+
+/// Cuerpo de `PATCH …/plantillas/{p}`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditarPlantillaDto {
+    version: i32,
+    nombre: Option<String>,
+    idioma: Option<String>,
+    categoria: Option<String>,
+    cuerpo: Option<String>,
+    estado_meta: Option<String>,
+}
+
+impl From<EditarPlantillaDto> for CambiarPlantilla {
+    fn from(d: EditarPlantillaDto) -> Self {
+        Self {
+            version: Version(d.version),
+            nombre: d.nombre,
+            idioma: d.idioma,
+            categoria: d.categoria,
+            cuerpo: d.cuerpo,
+            estado_meta: d.estado_meta,
+        }
+    }
+}
+
+/// Cuerpo de `POST …/respuestas-rapidas`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CrearRespuestaDto {
+    titulo: String,
+    texto: String,
+}
+
+impl From<CrearRespuestaDto> for DatosRespuesta {
+    fn from(d: CrearRespuestaDto) -> Self {
+        Self {
+            titulo: d.titulo,
+            texto: d.texto,
+        }
+    }
+}
+
+/// Cuerpo de `PATCH …/respuestas-rapidas/{r}`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditarRespuestaDto {
+    version: i32,
+    titulo: Option<String>,
+    texto: Option<String>,
+}
+
+impl From<EditarRespuestaDto> for CambiarRespuesta {
+    fn from(d: EditarRespuestaDto) -> Self {
+        Self {
+            version: Version(d.version),
+            titulo: d.titulo,
+            texto: d.texto,
+        }
+    }
 }

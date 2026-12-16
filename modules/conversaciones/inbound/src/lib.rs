@@ -3,6 +3,7 @@
 //! externo (`/v1/bot/empresas/{empresa_id}/…`), que exigen su cuenta de servicio. Los `POST` están en `comandos` y `bot`, los
 //! `GET` en `consultas`.
 
+mod administracion;
 mod bot;
 mod comandos;
 mod consultas;
@@ -10,16 +11,17 @@ mod dto;
 mod error;
 
 use axum::Router;
-use axum::routing::{get, post};
-use conversaciones_application::{ComandosBot, ComandosChats, ConsultasChats};
+use axum::routing::{get, patch, post};
+use conversaciones_application::{AdministrarChats, ComandosBot, ComandosChats, ConsultasChats};
 use std::sync::Arc;
 
 /// Las rutas del equipo: los comandos y las consultas que les pasa `apps/api`. Cada lado tiene su propio estado y las rutas de
 /// los dos se juntan.
-pub fn rutas<C, Q>(comandos: Arc<C>, consultas: Arc<Q>) -> Router
+pub fn rutas<C, Q, A>(comandos: Arc<C>, consultas: Arc<Q>, administracion: Arc<A>) -> Router
 where
     C: ComandosChats + 'static,
     Q: ConsultasChats + 'static,
+    A: AdministrarChats + 'static,
 {
     let chat = "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}";
     let de_comandos = Router::new()
@@ -58,7 +60,33 @@ where
             get(consultas::plantillas::<Q>),
         )
         .with_state(consultas);
-    de_comandos.merge(de_consultas)
+    let de_administracion = Router::new()
+        .route(
+            "/v1/empresas/{empresa_id}/lineas",
+            post(administracion::crear_linea::<A>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/lineas/{linea_id}",
+            patch(administracion::editar_linea::<A>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/plantillas",
+            post(administracion::crear_plantilla::<A>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/plantillas/{plantilla_id}",
+            patch(administracion::editar_plantilla::<A>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/respuestas-rapidas",
+            post(administracion::crear_respuesta::<A>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/respuestas-rapidas/{respuesta_id}",
+            patch(administracion::editar_respuesta::<A>),
+        )
+        .with_state(administracion);
+    de_comandos.merge(de_consultas).merge(de_administracion)
 }
 
 /// Las rutas del bot externo. `apps/api` las protege con el middleware de la cuenta de servicio, no con el de las personas.

@@ -11,7 +11,9 @@ use axum::Router;
 use axum::middleware::from_fn_with_state;
 use contactos_application::{ServicioComandosContactos, ServicioConsultasContactos};
 use contactos_outbound::{EmpresasPorApi as EmpresasParaContactos, EscrituraContactosPg, LecturaContactosPg};
-use conversaciones_application::{ServicioComandosBot, ServicioComandosChats, ServicioConsultasChats};
+use conversaciones_application::{
+    ServicioAdministracionChats, ServicioComandosBot, ServicioComandosChats, ServicioConsultasChats,
+};
 use conversaciones_outbound::{
     AsesoresPorApi, ContactosPorApi, EmpresasPorApi as EmpresasParaChats, EscrituraChatsPg, LecturaChatsPg,
     RelojDelSistema,
@@ -54,6 +56,12 @@ type ComandosDeChats = ServicioComandosChats<
     EmpresasParaChats<ConsultasDeEmpresas>,
     AsesoresPorApi<ConsultasDeUsuarios>,
     RelojDelSistema,
+>;
+/// El alta y la edición de números, plantillas y respuestas rápidas (`chats:administrar`).
+type AdministracionDeChats = ServicioAdministracionChats<
+    EscrituraChatsPg,
+    EmpresasParaChats<ConsultasDeEmpresas>,
+    AsesoresPorApi<ConsultasDeUsuarios>,
 >;
 type ConsultasDeChats = ServicioConsultasChats<
     LecturaChatsPg,
@@ -121,15 +129,24 @@ pub fn servicios_de_contactos(
     )
 }
 
-/// Arma los tres servicios de chats sobre el pool y las API de los otros módulos: los comandos y las consultas del equipo (lo
+/// Los cuatro servicios de chats: comandos, consultas, bot y administración.
+type ServiciosDeChats = (
+    Arc<ComandosDeChats>,
+    Arc<ConsultasDeChats>,
+    Arc<ComandosDelBot>,
+    Arc<AdministracionDeChats>,
+);
+
+/// Arma los cuatro servicios de chats sobre el pool y las API de los otros módulos: los comandos y las consultas del equipo (lo
 /// que [`aplicacion`] monta en `/v1/empresas/{e}/…`) y el del bot externo (`/v1/bot/…`), que también es la cola de salida
-/// pública (`conversaciones_api::SalidaDeMensajes`) que usará Meta.
+/// pública (`conversaciones_api::SalidaDeMensajes`) que usará Meta, y el de administración (números, plantillas y respuestas
+/// rápidas, con `chats:administrar`).
 fn servicios_de_chats(
     pool: &PgPool,
     empresas: &Arc<ConsultasDeEmpresas>,
     usuarios: &Arc<ConsultasDeUsuarios>,
     contactos: &Arc<ComandosDeContactos>,
-) -> (Arc<ComandosDeChats>, Arc<ConsultasDeChats>, Arc<ComandosDelBot>) {
+) -> ServiciosDeChats {
     (
         Arc::new(ServicioComandosChats::nuevo(
             EscrituraChatsPg::nuevo(pool.clone()),
@@ -147,6 +164,11 @@ fn servicios_de_chats(
             EmpresasParaChats(Arc::clone(empresas)),
             ContactosPorApi(Arc::clone(contactos)),
             RelojDelSistema,
+        )),
+        Arc::new(ServicioAdministracionChats::nuevo(
+            EscrituraChatsPg::nuevo(pool.clone()),
+            EmpresasParaChats(Arc::clone(empresas)),
+            AsesoresPorApi(Arc::clone(usuarios)),
         )),
     )
 }
@@ -217,7 +239,7 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         ),
     ));
     let (comandos_contactos, consultas_contactos) = servicios_de_contactos(&pool, &consultas_empresas);
-    let (comandos_chats, consultas_chats, bot) = servicios_de_chats(
+    let (comandos_chats, consultas_chats, bot, administracion_chats) = servicios_de_chats(
         &pool,
         &consultas_empresas,
         &consultas_usuarios,
@@ -240,7 +262,11 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
             consultas_usuarios,
         ))
         .merge(contactos_inbound::rutas(comandos_contactos, consultas_contactos))
-        .merge(conversaciones_inbound::rutas(comandos_chats, consultas_chats))
+        .merge(conversaciones_inbound::rutas(
+            comandos_chats,
+            consultas_chats,
+            administracion_chats,
+        ))
         .merge(auditoria::rutas(consultas_auditoria))
         .route_layer(from_fn_with_state(
             Arc::clone(&identidad),
