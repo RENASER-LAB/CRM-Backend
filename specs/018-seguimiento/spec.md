@@ -30,6 +30,23 @@ frontend es esa oportunidad con el nombre del contacto.
   ya existen.
 - **D7:** la primera interacción humana marca `atendido_en`; la del bot no cuenta.
 
+## Decisiones del dueño (2026-12-16)
+- **D8 · Sin duplicados:** mientras un contacto tenga una oportunidad abierta (que no sea `cliente` ni `perdido`) en una marca, no
+  se crea otra: 409 `ya_existe` con el id de la existente. Lo hace cumplir la base con un índice único parcial, también con dos
+  pedidos a la vez. Reabrir una oportunidad cerrada choca igual si ya hay otra abierta de esa persona y marca.
+- **D9 · Cerrar cancela:** al pasar a `cliente` o `perdido`, sus tareas pendientes se cancelan (quedan con `cancelada_en`, con su
+  fila de auditoría). Si la reabren (de cerrada a una etapa abierta), se arma la cadencia de nuevo desde ese día.
+- **Por defecto (decide el dueño y queda así):**
+  - Una oportunidad sin asesor la puede tomar quien tenga `seguimiento:manejar` (asignándosela a sí misma).
+  - Solo se asigna un asesor con la membresía activa, comprobada por `usuarios-api`.
+  - Solo una llamada, un correo o un WhatsApp marcan `atendido_en`; una nota no.
+  - «Hoy» usa la zona horaria de la empresa. *Pendiente:* `empresas-api` no la expone y es una API compartida; se pidió permiso
+    antes de tocarla (mientras tanto, `America/Lima`).
+  - Los nombres de los contactos salen de la lectura por lotes `resumenes(empresa, &[ContactoId])` que va a agregar contactos.
+    *Pendiente:* todavía no está en `contactos-api` (mientras tanto, una lectura por contacto).
+  - El rendimiento lista a todo el equipo con `seguimiento:manejar`, aunque tenga 0 oportunidades. *Pendiente:* falta en
+    `usuarios-api` una consulta de «personas activas con este permiso»; se pidió.
+
 ## Forma de los datos (esquema `seguimiento`)
 - **Oportunidad:** `contacto_id`, `marca_id`, `producto_id` (nulo), `lead_id` (nulo), `asesor_id` (la persona; nulo si nadie
   la tiene), `etapa`, `motivo_perdida` (solo si es `perdido`), `atendido_en` (nulo hasta el primer contacto humano),
@@ -37,7 +54,7 @@ frontend es esa oportunidad con el nombre del contacto.
 - **Historial de etapas:** una fila por cada cambio (la primera, `nuevo`, al crearla), con quién y cuándo. Solo se agregan filas.
 - **Tarea:** `canal` (`whatsapp`, `llamada`, `correo`), `paso_cadencia` (0, 1, 3 o 7; nulo si no es de la cadencia), `texto`,
   `vence_en`, `responsable_id` y `hecha_en`. Un paso de la cadencia no se repite en una oportunidad.
-- **Interacción:** `tipo` (`llamada`, `nota`, `correo`), `texto`, de quién (`equipo` o `bot`) y a qué oportunidad pertenece.
+- **Interacción:** `tipo` (`llamada`, `nota`, `correo`, `whatsapp`), `texto`, de quién (`equipo` o `bot`) y a qué oportunidad pertenece.
 - **Lead:** la entrada de la persona (`origen`: `landing`, `formulario_meta`, `clic_whatsapp`, `whatsapp`, `importacion`).
 - **Estado de atención** (se calcula, no se guarda): `sin-atender`, `vencida`, `hoy` o `al-dia`, como en
   `consultas.ts` del frontend. Reglas en el plan.
@@ -69,8 +86,9 @@ frontend es esa oportunidad con el nombre del contacto.
    tareas pendientes al nuevo asesor.
 10. **[018-R10]** Marcar una tarea como hecha (`POST …/tareas/{t}/hecha`) pone `hecha_en` una sola vez (repetirlo no cambia la
     hora) y, si es de la cadencia, suma un intento.
-11. **[018-R11]** Registrar una interacción (`POST …/interacciones`: `llamada`, `nota` o `correo`) la suma a la línea de tiempo.
-    La primera hecha por una persona del equipo marca `atendido_en`; las siguientes no lo cambian; la del bot no lo marca.
+11. **[018-R11]** Registrar una interacción (`POST …/interacciones`: `llamada`, `nota`, `correo` o `whatsapp`) la suma a la línea de tiempo.
+    La primera llamada, correo o WhatsApp de una persona del equipo marca `atendido_en`; una nota y las siguientes no lo cambian; la
+    del bot no lo marca.
 12. **[018-R12]** `GET …/tareas-hoy`, `…/resumen` y `…/rendimiento` devuelven los indicadores del frontend: las tareas que vencen
     hoy o ya vencieron; sin atender, vencidas, inscritos de la semana, minutos de primera respuesta y porcentaje de
     contactados; y, por asesor, asignados, contactados, inscritos y vencidas.
@@ -144,23 +162,20 @@ frontend es esa oportunidad con el nombre del contacto.
 `scripts/verificar.sh` en 0 (aceptación con estos ids, pruebas de seguridad demostradas fallando, `cargo audit` y `cargo deny`) y
 `scripts/e2e.sh` en 0 con la sección «Seguimiento», con revisor de otro modelo y verificador independiente.
 
-## Preguntas para el dueño (no se inventó ninguna regla)
-1. **Duplicados:** ¿puede un contacto tener dos oportunidades abiertas en la misma marca? Hoy sí (el diseño solo hace única la
-   terna empresa, contacto y id). Repetir el `POST` crea otra oportunidad y otra cadencia.
-2. **Asesor:** ¿quién puede cambiar el asesor? Hoy, quien tenga `seguimiento:manejar` y vea la oportunidad. Y una oportunidad sin
-   asesor solo la ve quien tiene `ver_todo`: ¿puede una persona «tomarla»?
-3. **Asesor suspendido:** la base solo comprueba que el asesor sea de la empresa, no que su membresía esté activa.
-4. **Nota como atención:** hoy cualquier interacción de una persona (llamada, nota o correo) marca `atendido_en`. ¿Una nota cuenta?
-5. **Zona horaria de «hoy»:** el diseño da una zona por empresa (`empresas.zona_horaria`), pero `empresas-api` no la expone. Hoy
-   «hoy» es el día de `America/Lima`.
-6. **Nombres:** la bandeja y el kanban traen el nombre del contacto de `contactos-api`, que hoy lee un contacto a la vez (ver el
-   plan, «Contactos»). ¿Se pide a la pieza 1 una lectura por lotes? Los nombres de las personas del equipo y de las marcas
-   viven en otros módulos: la API devuelve sus ids.
-7. **Rendimiento:** solo salen los asesores con al menos una oportunidad; el frontend lista a todo el equipo.
-8. **Cerrar una oportunidad** (`cliente` o `perdido`) no cancela sus tareas pendientes: dejan de salir en «hoy» mientras esté cerrada.
-9. **Bandeja sin cursor:** trae hasta `limite` (100 como máximo) en el orden de urgencia y dice si hay más; no hay páginas.
-10. **Origen y campaña:** el lead guarda el origen; el nombre de la campaña vive en el módulo de campañas, que no existe todavía.
-11. **Producto y marca sin clave foránea:** `productos` y `marcas` no existen en esta base (las marcas están en la rama del agente de
-    publicaciones). `marca_id` y `producto_id` son columnas sin clave foránea hasta que lleguen; la migración que las agrega
-    queda anotada en el plan.
-12. **Bot:** no hay ruta HTTP para que el bot registre una interacción; `seguimiento-api` expone un puerto para que lo use Chats.
+## Preguntas que siguen abiertas (no se inventó ninguna regla)
+Resueltas el 2026-12-16 (ver «Decisiones»): duplicados, cerrar una oportunidad, quién toma una sin asesor, asesor con membresía
+activa y qué interacciones marcan la atención. Quedan:
+1. **Zona horaria de «hoy»:** hace falta que `empresas-api` exponga `zona_horaria`. Es una API compartida: se pidió permiso. Mientras
+   tanto, «hoy» es el día de `America/Lima`.
+2. **Nombres de contactos:** falta `resumenes(empresa, &[ContactoId])` en `contactos-api`. Mientras tanto se lee de a un contacto.
+   Los nombres de las personas del equipo y de las marcas viven en otros módulos: la API devuelve sus ids.
+3. **Rendimiento de todo el equipo:** falta en `usuarios-api` una consulta de personas activas con un permiso (por ejemplo,
+   `personas_con_permiso(empresa, Permiso)`). Mientras tanto solo salen los asesores con al menos una oportunidad.
+4. **Una oportunidad sin asesor** solo la ve quien tiene `ver_todo`; quien tiene `manejar` puede tomarla si conoce su id, pero no
+   la encuentra en su bandeja. ¿Se muestra una bandeja «sin asignar» a quien maneja?
+5. **Bandeja sin cursor:** trae hasta `limite` (100 como máximo) en el orden de urgencia y dice si hay más; no hay páginas.
+6. **Origen y campaña:** el lead guarda el origen; el nombre de la campaña vive en el módulo de campañas, que no existe todavía.
+7. **Producto y marca sin clave foránea:** `productos` y `marcas` no existen en esta base (las marcas están en la rama del agente de
+   publicaciones). `marca_id` y `producto_id` son columnas sin clave foránea hasta que lleguen; la migración que las agrega
+   queda anotada en el plan.
+8. **Bot:** no hay ruta HTTP para que el bot registre una interacción; `seguimiento-api` expone un puerto para que lo use Chats.
