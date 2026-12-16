@@ -164,7 +164,11 @@ impl ErrorHttp {
     }
 
     /// 409: choca con algo que ya existe y se dice cuál (`existente`): el cliente puede ir a ello en vez de crear otra cosa.
-    pub fn conflicto_con_existente(codigo: &'static str, mensaje: impl Into<String>, existente: Uuid) -> Self {
+    pub fn conflicto_con_existente(
+        codigo: &'static str,
+        mensaje: impl Into<String>,
+        existente: Uuid,
+    ) -> Self {
         Self {
             existente: Some(existente),
             ..Self::conflicto(codigo, mensaje)
