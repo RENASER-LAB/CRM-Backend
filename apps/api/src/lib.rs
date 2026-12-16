@@ -56,7 +56,7 @@ use seguimiento_application::{ServicioComandosSeguimiento, ServicioConsultasSegu
 use seguimiento_outbound::{
     AsesoresPorApi as AsesoresParaSeguimiento, ContactosPorApi as ContactosParaSeguimiento,
     EmpresasPorApi as EmpresasParaSeguimiento, EscrituraSeguimientoPg, LecturaSeguimientoPg,
-    RelojDelSistema as RelojParaSeguimiento,
+    MarcasVisiblesPorApi as MarcasVisiblesParaSeguimiento, RelojDelSistema as RelojParaSeguimiento,
 };
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -116,6 +116,7 @@ pub type ComandosDeSeguimiento = ServicioComandosSeguimiento<
     RelojParaSeguimiento,
     ContactosDeSeguimiento,
     AsesoresParaSeguimiento<ConsultasDeUsuarios>,
+    MarcasVisiblesParaSeguimiento<PersonasConMarcas>,
 >;
 /// Las consultas de seguimiento, con las mismas piezas que los comandos.
 pub type ConsultasDeSeguimiento = ServicioConsultasSeguimiento<
@@ -124,6 +125,7 @@ pub type ConsultasDeSeguimiento = ServicioConsultasSeguimiento<
     RelojParaSeguimiento,
     ContactosDeSeguimiento,
     AsesoresParaSeguimiento<ConsultasDeUsuarios>,
+    MarcasVisiblesParaSeguimiento<PersonasConMarcas>,
 >;
 type Identidad =
     ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<ConsultasDeUsuarios>>;
@@ -300,6 +302,8 @@ pub fn servicios_de_seguimiento(
 ) -> (Arc<ComandosDeSeguimiento>, Arc<ConsultasDeSeguimiento>) {
     let contactos =
         || ContactosParaSeguimiento(Arc::clone(comandos_contactos), Arc::clone(consultas_contactos));
+    // Las marcas que ve cada persona (spec 027): un solo servicio de usuarios con las marcas, para comandos y consultas.
+    let personas = Arc::new(personas_con_marcas(pool, empresas));
     (
         Arc::new(ServicioComandosSeguimiento::nuevo(
             EscrituraSeguimientoPg::nuevo(pool.clone()),
@@ -307,6 +311,7 @@ pub fn servicios_de_seguimiento(
             RelojParaSeguimiento,
             contactos(),
             AsesoresParaSeguimiento(Arc::clone(consultas_usuarios)),
+            MarcasVisiblesParaSeguimiento(Arc::clone(&personas)),
         )),
         Arc::new(ServicioConsultasSeguimiento::nuevo(
             LecturaSeguimientoPg::nuevo(pool.clone()),
@@ -314,6 +319,7 @@ pub fn servicios_de_seguimiento(
             RelojParaSeguimiento,
             contactos(),
             AsesoresParaSeguimiento(Arc::clone(consultas_usuarios)),
+            MarcasVisiblesParaSeguimiento(personas),
         )),
     )
 }

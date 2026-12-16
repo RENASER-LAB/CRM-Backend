@@ -1,9 +1,10 @@
 //! Puertos de salida de los comandos: escribir oportunidades, tareas e interacciones y devolver cómo quedaron. Cada método
 //! recibe el [`Autor`] del cambio y deja su fila de auditoría en la MISMA transacción: si el cambio falla no queda fila, y si
-//! la fila falla no se guarda el cambio (018-R15). Los que tocan algo existente reciben el [`Alcance`]: lo ajeno no existe.
+//! la fila falla no se guarda el cambio (018-R15). Los que tocan algo existente reciben el [`Alcance`] y las [`MarcasVisibles`] de quien actúa (spec 027): lo ajeno, y lo de una marca
+//! que no ve, no existe.
 
 use crate::alcance::Alcance;
-use kernel::{Autor, EmpresaId, ErrorAlmacen, OportunidadId, TareaId, UsuarioId, Version};
+use kernel::{Autor, EmpresaId, ErrorAlmacen, MarcasVisibles, OportunidadId, TareaId, UsuarioId, Version};
 use seguimiento_domain::{CambioDeEtapa, CanalTarea, NuevaInteraccion, NuevaOportunidad, Oportunidad};
 use std::future::Future;
 use time::OffsetDateTime;
@@ -74,6 +75,13 @@ pub struct MovimientoDeEtapa<'a> {
     pub ahora: OffsetDateTime,
 }
 
+/// Lo que pide cambiar de asesor: el asesor nuevo (o ninguno) y con qué versión se leyó la oportunidad.
+#[derive(Debug, Clone, Copy)]
+pub struct CambioDeAsesor {
+    pub asesor: Option<UsuarioId>,
+    pub version: Version,
+}
+
 /// Escribir oportunidades.
 pub trait GuardarOportunidad: Send + Sync {
     /// En una transacción: el lead (si trae origen), la oportunidad en `nuevo` con su primera fila de historial, sus tareas de
@@ -97,6 +105,7 @@ pub trait GuardarOportunidad: Send + Sync {
         autor: &Autor,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         oportunidad: OportunidadId,
         movimiento: MovimientoDeEtapa<'_>,
     ) -> impl Future<Output = Result<Oportunidad, ErrorGuardar>> + Send;
@@ -107,9 +116,9 @@ pub trait GuardarOportunidad: Send + Sync {
         autor: &Autor,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         oportunidad: OportunidadId,
-        asesor: Option<UsuarioId>,
-        version: Version,
+        cambio: CambioDeAsesor,
     ) -> impl Future<Output = Result<Oportunidad, ErrorGuardar>> + Send;
 }
 
@@ -122,6 +131,7 @@ pub trait GuardarTarea: Send + Sync {
         autor: &Autor,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         tarea: TareaId,
         ahora: OffsetDateTime,
     ) -> impl Future<Output = Result<TareaHecha, ErrorGuardar>> + Send;
@@ -136,6 +146,7 @@ pub trait GuardarInteraccion: Send + Sync {
         autor: &Autor,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         nueva: &NuevaInteraccion,
         ahora: OffsetDateTime,
     ) -> impl Future<Output = Result<InteraccionGuardada, ErrorGuardar>> + Send;

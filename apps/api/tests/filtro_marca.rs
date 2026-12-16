@@ -410,3 +410,347 @@ async fn la_api_del_bot_no_cambia_con_las_marcas_de_las_personas() {
     let (s, _) = m.entrante(&telefono(), &externo(), None).await;
     assert_eq!(s, StatusCode::CREATED);
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Seguimiento
+
+/// Las oportunidades de seguimiento de la misma empresa: una de la marca A y otra de la B, las dos de Ana y ya atendidas (así su
+/// primera tarea ya venció y sale en «tareas de hoy»). Luis (Coordinación, que ve toda la empresa) y Ana quedan con solo la marca A.
+struct Seguimiento {
+    m: Mundo,
+    a: Uuid,
+    b: Uuid,
+    opp_a: String,
+    opp_b: String,
+    tarea_b: String,
+}
+
+/// `GET` o comando con cuerpo en las rutas de seguimiento, como ese token.
+async fn seg(
+    m: &Mundo,
+    token: &str,
+    metodo: Method,
+    resto: &str,
+    cuerpo: Option<Value>,
+) -> (StatusCode, Value) {
+    m.como(token, metodo, &format!("seguimiento/{resto}"), cuerpo)
+        .await
+}
+
+/// Abre una oportunidad en esa marca para Ana, como Gerencia, y devuelve su id y el de su primera tarea.
+async fn abrir_para_ana(m: &Mundo, marca: Uuid) -> (String, String) {
+    let (s, v) = seg(
+        m,
+        &m.gerencia.0,
+        Method::POST,
+        "oportunidades",
+        Some(json!({"telefono": telefono(), "marca_id": marca, "asesor_id": m.ana.1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let id = v["oportunidad"]["id"].as_str().unwrap().to_owned();
+    let (s, v2) = seg(
+        m,
+        &m.gerencia.0,
+        Method::POST,
+        "interacciones",
+        Some(json!({"oportunidad_id": id, "tipo": "llamada", "texto": "Contesté"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v2}");
+    (id, v["tareas"][0]["id"].as_str().unwrap().to_owned())
+}
+
+async fn seguimiento_marcado() -> Option<Seguimiento> {
+    let m = Mundo::montar().await?;
+    let (a, b) = (crear_marca(&m, "Escuela").await, crear_marca(&m, "Kelin").await);
+    asignar(&m, m.luis.1, &[a]).await;
+    asignar(&m, m.ana.1, &[a]).await;
+    let (opp_a, _) = abrir_para_ana(&m, a).await;
+    let (opp_b, tarea_b) = abrir_para_ana(&m, b).await;
+    Some(Seguimiento {
+        m,
+        a,
+        b,
+        opp_a,
+        opp_b,
+        tarea_b,
+    })
+}
+
+/// Los ids de oportunidades de las seis columnas del kanban.
+fn del_kanban(k: &Value) -> Vec<String> {
+    let mut todas: Vec<String> = k["etapas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|c| c["oportunidades"].as_array().unwrap().iter())
+        .map(|o| o["id"].as_str().unwrap().to_owned())
+        .collect();
+    todas.sort();
+    todas
+}
+
+#[tokio::test]
+async fn la_bandeja_el_kanban_las_tareas_el_resumen_y_el_rendimiento_solo_cuentan_las_marcas_que_se_ven() {
+    // Aceptación: 027-A7, 027-A10, 027-R3
+    // Seguridad: quien tiene solo la marca A no ve ni cuenta lo de la B en ninguna lectura de seguimiento
+    let Some(x) = seguimiento_marcado().await else {
+        return;
+    };
+    let m = &x.m;
+    let los_dos = ordenados(vec![x.opp_a.clone(), x.opp_b.clone()]);
+    let solo_a = vec![x.opp_a.clone()];
+    // Luis (ve toda la empresa, pero solo la marca A) y Gerencia (todas).
+    for (token, esperadas, cuantas) in [
+        (&m.luis.0, &solo_a, 1),
+        (&m.gerencia.0, &los_dos, 2),
+        (&m.admin.0, &los_dos, 2),
+    ] {
+        let (s, v) = seg(m, token, Method::GET, "leads", None).await;
+        assert_eq!(
+            (s, ids(&v, "id")),
+            (StatusCode::OK, esperadas.clone()),
+            "bandeja: {v}"
+        );
+        assert_eq!(
+            v["pestanas"]["todos"],
+            json!(cuantas),
+            "las pestañas cuentan solo lo visible: {v}"
+        );
+        let (_, v) = seg(m, token, Method::GET, "kanban", None).await;
+        assert_eq!(del_kanban(&v), *esperadas, "kanban: {v}");
+        assert_eq!(
+            v["etapas"][0]["total"],
+            json!(cuantas),
+            "el total de la columna: {v}"
+        );
+        let (_, v) = seg(m, token, Method::GET, "tareas-hoy", None).await;
+        let hoy: Vec<&str> = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["oportunidad_id"].as_str().unwrap())
+            .collect();
+        assert_eq!(hoy.len(), cuantas, "tareas de hoy: {v}");
+        assert!(hoy.contains(&x.opp_a.as_str()));
+        let (_, v) = seg(m, token, Method::GET, "resumen", None).await;
+        assert_eq!(v["porcentaje_contactados"], json!(100), "resumen: {v}");
+        let (_, v) = seg(m, token, Method::GET, "rendimiento", None).await;
+        let de_ana = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["asesor_id"] == json!(m.ana.1))
+            .unwrap();
+        assert_eq!(de_ana["asignados"], json!(cuantas), "rendimiento: {v}");
+    }
+    // La ficha: la de la A, 200; la de la B, 404; Gerencia ve las dos.
+    let (s, _) = seg(
+        m,
+        &m.luis.0,
+        Method::GET,
+        &format!("oportunidades/{}", x.opp_a),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, v) = seg(
+        m,
+        &m.luis.0,
+        Method::GET,
+        &format!("oportunidades/{}", x.opp_b),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+    let (s, _) = seg(
+        m,
+        &m.gerencia.0,
+        Method::GET,
+        &format!("oportunidades/{}", x.opp_b),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    // El filtro por marca que ya existía sigue funcionando junto con las marcas visibles.
+    let (_, v) = seg(
+        m,
+        &m.gerencia.0,
+        Method::GET,
+        &format!("leads?marca_id={}", x.b),
+        None,
+    )
+    .await;
+    assert_eq!(ids(&v, "id"), vec![x.opp_b.clone()]);
+    let (_, v) = seg(
+        m,
+        &m.luis.0,
+        Method::GET,
+        &format!("leads?marca_id={}", x.b),
+        None,
+    )
+    .await;
+    assert!(
+        v["datos"].as_array().unwrap().is_empty(),
+        "pedir la marca B no la revela: {v}"
+    );
+}
+
+#[tokio::test]
+async fn una_oportunidad_de_otra_marca_no_se_mueve_ni_se_reasigna_ni_se_anota_y_no_cambia() {
+    // Aceptación: 027-A8, 027-R4
+    // Seguridad: quien tiene solo la marca A no mueve, no reasigna, no marca tareas ni anota en una oportunidad de la B
+    let Some(x) = seguimiento_marcado().await else {
+        return;
+    };
+    let m = &x.m;
+    let tabla = |t: &str, donde: &str| format!("SELECT count(*) FROM seguimiento.{t} WHERE {donde}");
+    let antes_interacciones: i64 = m
+        .escalar(&tabla(
+            "interacciones",
+            &format!("oportunidad_id = '{}'", x.opp_b),
+        ))
+        .await;
+    let antes_auditoria: i64 = m.escalar(&tabla("auditoria", "true")).await;
+    let version: i32 = m
+        .escalar(&format!(
+            "SELECT version FROM seguimiento.oportunidades WHERE id = '{}'",
+            x.opp_b
+        ))
+        .await;
+    for (metodo, ruta, cuerpo) in [
+        (
+            Method::PATCH,
+            format!("oportunidades/{}/etapa", x.opp_b),
+            Some(json!({"version": version, "etapa": "contactado"})),
+        ),
+        (
+            Method::PATCH,
+            format!("oportunidades/{}/asesor", x.opp_b),
+            Some(json!({"version": version, "asesor_id": m.luis.1})),
+        ),
+        (Method::POST, format!("tareas/{}/hecha", x.tarea_b), None),
+        (
+            Method::POST,
+            "interacciones".to_owned(),
+            Some(json!({"oportunidad_id": x.opp_b, "tipo": "nota", "texto": "no debería entrar"})),
+        ),
+    ] {
+        let (s, v) = seg(m, &m.luis.0, metodo, &ruta, cuerpo).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{ruta}: {v}");
+    }
+    // Nada cambió.
+    let despues: i32 = m
+        .escalar(&format!(
+            "SELECT version FROM seguimiento.oportunidades WHERE id = '{}'",
+            x.opp_b
+        ))
+        .await;
+    assert_eq!(despues, version);
+    let (etapa, asesor): (String, Uuid) = (
+        m.escalar(&format!(
+            "SELECT etapa FROM seguimiento.oportunidades WHERE id = '{}'",
+            x.opp_b
+        ))
+        .await,
+        m.escalar(&format!(
+            "SELECT asesor_id FROM seguimiento.oportunidades WHERE id = '{}'",
+            x.opp_b
+        ))
+        .await,
+    );
+    assert_eq!((etapa.as_str(), asesor), ("nuevo", m.ana.1));
+    assert_eq!(
+        m.escalar::<i64>(&tabla(
+            "interacciones",
+            &format!("oportunidad_id = '{}'", x.opp_b)
+        ))
+        .await,
+        antes_interacciones
+    );
+    assert_eq!(
+        m.escalar::<i64>(&tabla("auditoria", "true")).await,
+        antes_auditoria
+    );
+    assert_eq!(
+        m.escalar::<i64>(&tabla(
+            "tareas",
+            &format!("id = '{}' AND hecha_en IS NOT NULL", x.tarea_b)
+        ))
+        .await,
+        0
+    );
+    // Con su marca sí (la de la A), y Gerencia (todas) mueve la de la B.
+    let (s, v) = seg(
+        m,
+        &m.luis.0,
+        Method::PATCH,
+        &format!("oportunidades/{}/etapa", x.opp_a),
+        Some(json!({"version": 1, "etapa": "contactado"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = seg(
+        m,
+        &m.gerencia.0,
+        Method::PATCH,
+        &format!("oportunidades/{}/etapa", x.opp_b),
+        Some(json!({"version": version, "etapa": "contactado"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+}
+
+#[tokio::test]
+async fn crear_una_oportunidad_en_una_marca_que_no_se_ve_da_404_y_en_la_suya_201() {
+    // Aceptación: 027-A9, 027-R4
+    // Seguridad: quien tiene solo la marca A no abre oportunidades en la B ni deja un contacto
+    let Some(x) = seguimiento_marcado().await else {
+        return;
+    };
+    let m = &x.m;
+    let tel = telefono();
+    let (s, v) = seg(
+        m,
+        &m.luis.0,
+        Method::POST,
+        "oportunidades",
+        Some(json!({"telefono": tel, "marca_id": x.b})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+    let (s, v) = m
+        .como(
+            &m.luis.0,
+            Method::GET,
+            &format!("contactos?q={}", tel.trim_start_matches('+')),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (s, v["datos"].as_array().map(Vec::len)),
+        (StatusCode::OK, Some(0)),
+        "ni el contacto: {v}"
+    );
+    let (s, v) = seg(
+        m,
+        &m.luis.0,
+        Method::POST,
+        "oportunidades",
+        Some(json!({"telefono": tel, "marca_id": x.a})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    // Quitarle las marcas a Luis le devuelve todas.
+    asignar(m, m.luis.1, &[]).await;
+    let (s, v) = seg(
+        m,
+        &m.luis.0,
+        Method::POST,
+        "oportunidades",
+        Some(json!({"telefono": telefono(), "marca_id": x.b})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+}

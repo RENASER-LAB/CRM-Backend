@@ -1,14 +1,15 @@
 //! Las consultas de seguimiento: comprueban el permiso del actor, leen vistas por los puertos de lectura y completan el nombre
 //! del contacto con `contactos`. Leer pide `seguimiento:ver`; cada persona ve lo suyo y, con `seguimiento:ver_todo`, lo de toda
-//! la empresa. No usan puertos ni tipos de escritura (lo vigila `architecture-tests`).
+//! la empresa, y solo de las marcas que ve (spec 027): las pasan a los puertos, que filtran dentro del SQL. No usan puertos ni
+//! tipos de escritura (lo vigila `architecture-tests`).
 
-use super::acceso::decidir;
+use super::acceso::{decidir, marcas_del_actor};
 use super::error::ErrorSeguimiento;
 use crate::alcance::Alcance;
 use crate::ports::inbound::{ConsultasSeguimiento, FiltroBandeja, FiltroKanban};
 use crate::ports::outbound::{
     ConsultaEmpresa, ConsultaEquipo, CriterioBandeja, CriterioKanban, FichaLeida, LeerBandeja, LeerContactos,
-    LeerFicha, LeerIndicadores, LeerKanban, LeerTareasDeHoy, Momento, Reloj,
+    LeerFicha, LeerIndicadores, LeerKanban, LeerMarcasVisibles, LeerTareasDeHoy, Momento, Reloj,
 };
 use crate::vista::{
     AtencionVista, BandejaVista, ColumnaVista, ContactoVista, EmbudoVista, EntradaVista, FichaVista,
@@ -28,29 +29,33 @@ const CAMINO_DEL_EMBUDO: [Etapa; 5] = [
     Etapa::Cliente,
 ];
 
-/// Las consultas, genéricas sobre el almacén de lectura, la consulta a empresas, el reloj y el módulo de contactos (DIP).
-pub struct ServicioConsultasSeguimiento<L, E, R, C, P> {
+/// Las consultas, genéricas sobre el almacén de lectura, la consulta a empresas, el reloj, el módulo de contactos, el equipo y las
+/// marcas visibles (DIP).
+pub struct ServicioConsultasSeguimiento<L, E, R, C, P, M> {
     lectura: L,
     empresas: E,
     reloj: R,
     contactos: C,
     equipo: P,
+    marcas: M,
 }
 
-impl<L, E, R, C, P> ServicioConsultasSeguimiento<L, E, R, C, P>
+impl<L, E, R, C, P, M> ServicioConsultasSeguimiento<L, E, R, C, P, M>
 where
     E: ConsultaEmpresa,
     R: Reloj,
     C: LeerContactos,
 {
-    /// Arma el servicio con sus puertos de salida (la lectura, `empresas`, el reloj, `contactos` y el equipo); lo compone `apps/api` y lo llaman los handlers por [`ConsultasSeguimiento`].
-    pub fn nuevo(lectura: L, empresas: E, reloj: R, contactos: C, equipo: P) -> Self {
+    /// Arma el servicio con sus puertos de salida (la lectura, `empresas`, el reloj, `contactos`, el equipo y las marcas visibles);
+    /// lo compone `apps/api` y lo llaman los handlers por [`ConsultasSeguimiento`].
+    pub fn nuevo(lectura: L, empresas: E, reloj: R, contactos: C, equipo: P, marcas: M) -> Self {
         Self {
             lectura,
             empresas,
             reloj,
             contactos,
             equipo,
+            marcas,
         }
     }
 
@@ -110,13 +115,14 @@ fn completar(leads: &mut [LeadVista], contactos: &HashMap<ContactoId, ContactoVi
     }
 }
 
-impl<L, E, R, C, P> ConsultasSeguimiento for ServicioConsultasSeguimiento<L, E, R, C, P>
+impl<L, E, R, C, P, M> ConsultasSeguimiento for ServicioConsultasSeguimiento<L, E, R, C, P, M>
 where
     L: LeerBandeja + LeerKanban + LeerFicha + LeerTareasDeHoy + LeerIndicadores,
     E: ConsultaEmpresa,
     R: Reloj,
     C: LeerContactos,
     P: ConsultaEquipo,
+    M: LeerMarcasVisibles,
 {
     /// Las oportunidades visibles por urgencia, con [`LeerBandeja::bandeja`], el filtro de marca y la pestaña pedida; después
     /// completa los contactos. Una pestaña desconocida es un dato inválido del campo `estado`.
@@ -127,6 +133,7 @@ where
         f: FiltroBandeja,
     ) -> Result<BandejaVista, ErrorSeguimiento> {
         let alcance = self.para_ver_oportunidades(actor, empresa).await?;
+        let marcas = marcas_del_actor(&self.marcas, actor, empresa).await?;
         let (ahora, zona) = self.momento(empresa).await?;
         let estado = f.estado.as_deref().map(EstadoAtencion::desde_texto).transpose()?;
         let criterio = CriterioBandeja {
@@ -137,7 +144,13 @@ where
         };
         let mut leida = self
             .lectura
-            .bandeja(empresa, alcance, criterio, Momento { ahora, zona: &zona })
+            .bandeja(
+                empresa,
+                alcance,
+                &marcas,
+                criterio,
+                Momento { ahora, zona: &zona },
+            )
             .await?;
         let contactos = self
             .contactos_de(empresa, leida.filas.iter().map(|l| l.contacto.id))
@@ -158,12 +171,14 @@ where
         f: FiltroKanban,
     ) -> Result<Vec<ColumnaVista>, ErrorSeguimiento> {
         let alcance = self.para_ver_oportunidades(actor, empresa).await?;
+        let marcas = marcas_del_actor(&self.marcas, actor, empresa).await?;
         let (ahora, zona) = self.momento(empresa).await?;
         let mut columnas = self
             .lectura
             .kanban(
                 empresa,
                 alcance,
+                &marcas,
                 CriterioKanban {
                     marca: f.marca,
                     sin_asignar: f.sin_asignar,
@@ -192,10 +207,17 @@ where
         oportunidad: OportunidadId,
     ) -> Result<FichaVista, ErrorSeguimiento> {
         let alcance = self.para_ver_oportunidades(actor, empresa).await?;
+        let marcas = marcas_del_actor(&self.marcas, actor, empresa).await?;
         let (ahora, zona) = self.momento(empresa).await?;
         let f = self
             .lectura
-            .ficha(empresa, alcance, oportunidad, Momento { ahora, zona: &zona })
+            .ficha(
+                empresa,
+                alcance,
+                &marcas,
+                oportunidad,
+                Momento { ahora, zona: &zona },
+            )
             .await?
             .ok_or(ErrorSeguimiento::NoExiste)?;
         let contacto = self
@@ -213,10 +235,11 @@ where
         empresa: EmpresaId,
     ) -> Result<Vec<TareaDeHoyVista>, ErrorSeguimiento> {
         let alcance = self.para_leer(actor, empresa).await?;
+        let marcas = marcas_del_actor(&self.marcas, actor, empresa).await?;
         let (ahora, zona) = self.momento(empresa).await?;
         let mut tareas = self
             .lectura
-            .tareas_de_hoy(empresa, alcance, Momento { ahora, zona: &zona })
+            .tareas_de_hoy(empresa, alcance, &marcas, Momento { ahora, zona: &zona })
             .await?;
         let contactos = self
             .contactos_de(empresa, tareas.iter().map(|t| t.contacto.id))
@@ -232,10 +255,11 @@ where
     /// Los indicadores con [`LeerIndicadores::resumen`].
     async fn resumen(&self, actor: &Actor, empresa: EmpresaId) -> Result<ResumenVista, ErrorSeguimiento> {
         let alcance = self.para_leer(actor, empresa).await?;
+        let marcas = marcas_del_actor(&self.marcas, actor, empresa).await?;
         let (ahora, zona) = self.momento(empresa).await?;
         Ok(self
             .lectura
-            .resumen(empresa, alcance, Momento { ahora, zona: &zona })
+            .resumen(empresa, alcance, &marcas, Momento { ahora, zona: &zona })
             .await?)
     }
 
@@ -249,10 +273,11 @@ where
         empresa: EmpresaId,
     ) -> Result<Vec<RendimientoVista>, ErrorSeguimiento> {
         let alcance = self.para_leer(actor, empresa).await?;
+        let marcas = marcas_del_actor(&self.marcas, actor, empresa).await?;
         let (ahora, zona) = self.momento(empresa).await?;
         let mut filas = self
             .lectura
-            .rendimiento(empresa, alcance, Momento { ahora, zona: &zona })
+            .rendimiento(empresa, alcance, &marcas, Momento { ahora, zona: &zona })
             .await?;
         let equipo = self.equipo.que_manejan(empresa).await?;
         for f in &mut filas {

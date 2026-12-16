@@ -1,10 +1,10 @@
 //! Lo que comparten los dos lados para decidir el acceso: el estado de la empresa (que viene de la API del módulo de
-//! empresas), el permiso del actor y su alcance.
+//! empresas), el permiso del actor, su alcance y las marcas que ve (spec 027).
 
 use super::error::ErrorSeguimiento;
 use crate::alcance::Alcance;
-use crate::ports::outbound::{ConsultaEmpresa, EstadoEmpresa};
-use kernel::{Acceso, Actor, EmpresaId, Permiso};
+use crate::ports::outbound::{ConsultaEmpresa, EstadoEmpresa, LeerMarcasVisibles};
+use kernel::{Acceso, Actor, EmpresaId, MarcasVisibles, Permiso};
 
 /// El estado de la empresa, que tiene que existir (si no, 404). Solo lee, con [`ConsultaEmpresa::estado`]. La usan los dos
 /// lados.
@@ -49,4 +49,19 @@ pub(super) async fn decidir(
         .usuario
         .map(Alcance::Propio)
         .ok_or(ErrorSeguimiento::SinPermiso)
+}
+
+/// Las marcas que ve el actor en la empresa: lo que ya dice [`MarcasVisibles::de_actor`] (el admin-plataforma ve todas; quien no
+/// tiene persona, ninguna) o, para una persona, lo que responde [`LeerMarcasVisibles::marcas_visibles`] (todas, o solo las que le
+/// asignaron y siguen activas). Se llama después de [`decidir`]: no decide si puede ver seguimiento, solo de qué marcas. Las
+/// consultas y los comandos las pasan a los puertos, que filtran dentro del SQL.
+pub(super) async fn marcas_del_actor(
+    visibles: &impl LeerMarcasVisibles,
+    actor: &Actor,
+    empresa: EmpresaId,
+) -> Result<MarcasVisibles, ErrorSeguimiento> {
+    match MarcasVisibles::de_actor(actor) {
+        Ok(marcas) => Ok(marcas),
+        Err(usuario) => Ok(visibles.marcas_visibles(empresa, usuario).await?),
+    }
 }
