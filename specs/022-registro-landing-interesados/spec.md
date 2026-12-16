@@ -1,0 +1,122 @@
+# Spec 022 · Registro desde la landing e interesados (la parte de seguimiento y contactos del plan 024)
+
+**Estado:** plan 024 aprobado por el dueño el 2026-12-16 (https://claude.ai/artifact/AZGPfz4CyxZeMNuzXaZpEW); esta pieza es el reparto
+de «seguimiento y contactos». **Rama:** `feature/registro-landing`, sobre `main`. El receptor HTTP (`captacion`) y las campañas son de la
+spec 024 (otra sesión): aquí no hay ruta HTTP, solo API pública entre módulos.
+
+## Qué y por qué
+Quien llena una landing o un formulario de Meta tiene que llegar a seguimiento como una persona con su consentimiento guardado, su
+lead (con lo que respondió) y una oportunidad con su cadencia, sin duplicar nada si el pedido se repite. Esta spec pone esa puerta
+(`seguimiento_api::RegistrarDesdeLanding`) y la prueba. También deja diseñado el registro **parcial** («interesados»: dejó nombre y
+celular y no terminó), del que solo se implementan las reglas puras.
+
+## Decisiones del dueño que mandan (no se vuelven a preguntar)
+- **D8 (spec 018):** un contacto no tiene dos oportunidades abiertas en la misma marca. Aquí **se reusa la abierta**, no se da 409.
+- **Idempotencia** por empresa e `id_externo`; **actor `sistema`** en la auditoría; **sin datos personales** en la auditoría.
+- Si el contacto **retiró el consentimiento** o está suprimido, el registro responde `Suprimido` y no guarda nada.
+- Lo que estaba en `docs/bd/modelo.txt` se usa tal cual; **no se inventan tablas**: lo que no cabe se anota como pregunta.
+
+## Firmas (API pública)
+```rust
+// kernel: CampanaId, LeadId y PreguntaId (OportunidadId ya existía), con el patrón de ContactoId.
+
+// seguimiento-api
+pub enum ViaLead { Landing, FormularioMeta }
+pub struct RegistroLanding {
+    pub id_externo: String,                 // idempotencia: 1 a 200 caracteres, sin controles
+    pub via: ViaLead,                       // landing | formulario_meta (el origen del lead)
+    pub marca_id: MarcaId,
+    pub campana_id: Option<CampanaId>,
+    pub producto_id: Option<Uuid>,
+    pub codigo_campana: Option<String>,
+    pub nombre: String, pub telefono: String, pub correo: Option<String>,
+    pub consentimiento: ConsentimientoLanding, // { version, texto, ip: Option<IpAddr>, otorgado }
+    pub origen: OrigenLanding,              // utm_source/medium/campaign/content, ctwa_clid, fbclid, fbp, fbc
+    pub respuestas: Vec<RespuestaLanding>,  // { pregunta_id: PreguntaId, valores: Vec<String> }
+    pub calificado: Option<bool>, pub puntaje: Option<i32>,
+}
+pub struct LeadRegistrado { pub contacto: ContactoId, pub lead: LeadId, pub oportunidad: OportunidadId, pub nuevo: bool }
+pub enum ErrorRegistro { SinConsentimiento, Suprimido, DatoInvalido { campo: &'static str }, EmpresaNoDisponible, Almacen(ErrorAlmacen) }
+pub trait RegistrarDesdeLanding: Send + Sync {
+    fn registrar(&self, empresa: EmpresaId, registro: RegistroLanding)
+        -> impl Future<Output = Result<LeadRegistrado, ErrorRegistro>> + Send;
+}
+
+// contactos-api (operación nueva, sin actor)
+pub struct AceptacionDeLanding { pub nombre: Option<String>, pub correo: Option<String>, pub version: String, pub texto: String, pub ip: Option<IpAddr> }
+pub enum ErrorAceptacion { Retirado, DatoInvalido { campo: &'static str }, ContactoNoExiste, EmpresaNoExiste, EmpresaSuspendida, Almacen(ErrorAlmacen) }
+pub trait RegistrarAceptacionDeLanding: Send + Sync {
+    fn registrar_aceptacion_de_landing(&self, empresa: EmpresaId, contacto: ContactoId, aceptacion: AceptacionDeLanding)
+        -> impl Future<Output = Result<(), ErrorAceptacion>> + Send;
+}
+```
+**`nuevo`** es `true` si esta llamada creó el lead y `false` si es la repetición de un `id_externo` ya registrado (también el que perdió
+una carrera). La oportunidad puede ser una reusada aunque `nuevo` sea `true`.
+
+## Requisitos
+- **[022-R1]** `registrar` valida primero todo lo que recibe y no toca nada si algo falla: `id_externo`, nombre (2 a 120), correo
+  válido, textos del consentimiento, hasta 50 respuestas sin repetir pregunta y valores de 1 a 2 000 caracteres sin controles; el
+  teléfono E.164 lo valida contactos. Falla con `DatoInvalido{campo}`.
+- **[022-R2]** Sin `otorgado` el registro es `SinConsentimiento`: no se crea ni el contacto.
+- **[022-R3]** Busca o crea el contacto por teléfono (`contactos-api`) y registra la aceptación con versión, texto, IP y la hora del
+  servidor (finalidad `promociones`, canal `whatsapp`, fuente `landing`). Si el último consentimiento de ese par es una baja,
+  responde `Suprimido` y no guarda lead, oportunidad ni consentimiento nuevo. Rellena el nombre solo si el contacto no tenía y
+  suma el correo si no es de otro contacto; nunca pisa lo que ya había.
+- **[022-R4]** Crea el lead (`origen` = la vía, `id_externo`, `campana_id`, `calificado`, `puntaje`, y en `datos_originales` el origen
+  de la publicidad y el código de campaña, sin datos personales) con sus respuestas en `lead_respuestas` (una fila por pregunta; una
+  opción múltiple va una por línea).
+- **[022-R5]** Crea la oportunidad en `nuevo`, sin asesor y con su cadencia de cuatro tareas, o **reusa la abierta** de ese contacto
+  y esa marca (sin duplicar su cadencia). Con otra marca, o con la anterior cerrada, crea otra.
+- **[022-R6]** Idempotente por `(empresa, vía, id_externo)`: repetir devuelve lo mismo con `nuevo = false` y no crea contacto,
+  consentimiento, lead, respuestas ni tareas de más, también con pedidos a la vez.
+- **[022-R7]** Una empresa que no existe o está suspendida es `EmpresaNoDisponible`. Una empresa no ve ni toca lo de otra (seguridad
+  por fila): el mismo teléfono en otra empresa es otro contacto.
+- **[022-R8]** Todo lo de seguimiento (lead, respuestas, oportunidad, historial, cadencia y auditoría) se guarda en una sola
+  transacción. Deja auditoría con actor `sistema` y sin nombre, teléfono, correo, IP, texto del consentimiento ni respuestas.
+- **[022-R9]** Interesados, solo lo que no depende de decisiones abiertas: las reglas puras del Java (`ReglasDeInteres`): quién queda
+  fuera del mensaje, un mensaje por número y 24 horas, nunca dos veces el mismo evento y el plazo desde la última actividad, más el
+  puerto `EncolarInteres` con su doble de prueba. Sin tablas, sin ruta y sin API pública hasta contestar las preguntas.
+
+## Escenarios de aceptación
+1. **[022-A1]** Dado un registro completo de una persona nueva, entonces queda su contacto (nombre y correo), su consentimiento con versión,
+   texto e IP, su lead con origen `landing`, `calificado`, `puntaje` y respuestas, y una oportunidad `nuevo` con 4 tareas; `nuevo` es `true`.
+2. **[022-A2]** Dado un registro sin `otorgado`, entonces `SinConsentimiento` y no existe ni el contacto.
+3. **[022-A3]** Dado un contacto que retiró su consentimiento, cuando se registra otra vez por la landing, entonces `Suprimido` y no hay lead,
+   oportunidad ni consentimiento nuevos.
+4. **[022-A4]** Dado el mismo `id_externo` dos veces, entonces la segunda devuelve lo mismo con `nuevo = false` y hay una sola fila de cada
+   cosa; con ocho pedidos a la vez, también.
+5. **[022-A5]** Dado un contacto con una oportunidad abierta en la marca, cuando se registra con otro `id_externo`, entonces se reusa la
+   oportunidad (dos leads, 4 tareas); con otra marca o con la anterior cerrada, se crea otra; ocho a la vez dejan una sola abierta.
+6. **[022-A6]** Dadas dos empresas, entonces el mismo teléfono son dos contactos, `crm_app` de una no ve ni escribe el lead de la otra y una
+   empresa inexistente o suspendida es `EmpresaNoDisponible`.
+7. **[022-A7]** Dados datos inválidos (teléfono sin `+`, nombre de una letra, correo roto, `id_externo` vacío o larguísimo, pregunta repetida,
+   valor con control, texto hostil), entonces `DatoInvalido` con su campo y no queda nada.
+8. **[022-A8]** Dado un registro, entonces la auditoría de seguimiento y la de contactos tienen sus filas con actor `sistema` y ninguna trae
+   el nombre, el teléfono, el correo, la IP, el texto del consentimiento ni las respuestas.
+9. **[022-A9]** Dado un contacto con nombre, cuando la landing trae otro nombre, entonces no se pisa; un correo que es de otro contacto se ignora
+   sin error y sin revelar de quién es.
+10. **[022-A10]** Dado `crm_app` directo en la base, entonces no puede borrar ni corregir leads, respuestas ni consentimientos.
+11. **[022-A11]** Dadas las reglas de interés, entonces un interesado inscrito, dado de baja o con evento no vigente sale con su motivo, uno sin
+    campaña vence, los eventos de un mismo número van en un solo mensaje, un número con mensaje en las últimas 24 horas no recibe otro y el
+    plazo cuenta desde la última actividad.
+12. **[022-A12]** Dado el puerto `EncolarInteres` con su doble, entonces un evento ya ofrecido nunca se vuelve a ofrecer.
+
+## Preguntas abiertas para el dueño (no se inventó ninguna regla)
+1. **Interesados necesita tablas que `docs/bd/modelo.txt` no tiene.** Una fila por contacto y evento (`etapa` datos o dia, `dia`, `clave` de la
+   visita, `campana_codigo`, versión/texto/IP del consentimiento, UTM, los 7 estados `esperando, ofrecido, inscrito, descartado, retirado,
+   suprimido, vencido`, `ultima_actividad`) y una por mensaje de interés (`estado`, `solicitud`, `intentos`, `debido_en`). Propuesta:
+   `seguimiento.interesados` y `seguimiento.interes_mensajes`, con la forma de la V54 de Java. Tampoco existe `eventos` en `main` (spec 020).
+2. **`calificado` y `puntaje`** no tienen columna en `leads`. Se agregaron `leads.calificado` y `leads.puntaje` (0006). Falta reflejarlo en
+   `docs/bd/modelo.txt`, que es del dueño.
+3. **Opción múltiple:** `lead_respuestas` tiene una fila por pregunta. Se guarda una opción por línea (los valores no pueden traer saltos de
+   línea, así que no hay ambigüedad). Alternativa: cambiar la clave primaria para una fila por opción.
+4. **«Suprimido»:** no hay en contactos una lista de supresión aparte; se entiende como «el último consentimiento de promociones por WhatsApp es
+   una baja». ¿Quien se dio de baja puede volver a aceptar desde una landing? Hoy no: responde `Suprimido`.
+5. **Finalidad y canal:** la aceptación de la landing se guarda como `promociones` por `whatsapp`. ¿También `email`, o `recordatorios`?
+6. **Oportunidad reusada:** hoy no deja una nota en su línea de tiempo cuando una persona se vuelve a registrar. ¿Se quiere?
+7. **Asesor:** la oportunidad nace sin asesor (la toma quien maneje seguimiento, como en 018). ¿Se reparte por turno?
+8. La idempotencia es por `(empresa, vía, id_externo)`, que es la restricción que ya tiene `leads`; no por `(empresa, id_externo)` a secas.
+
+## Terminado
+`scripts/verificar.sh` en 0, `scripts/e2e.sh` en 0, `aceptacion.sh` y `aceptacion.sh --seguridad` en 0; pruebas de los cinco tipos; las de
+seguridad y las reglas, demostradas fallando; revisor (otro modelo) y verificador independiente.
