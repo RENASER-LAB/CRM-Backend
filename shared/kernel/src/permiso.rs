@@ -50,6 +50,8 @@ catalogo! {
     InvitacionesManejar => ("invitaciones:manejar", "Invitar personas por correo, reenviar y anular invitaciones"),
     PublicacionesPedir => ("publicaciones:pedir", "Pedir publicaciones al agente, por persona o por IA"),
     PublicacionesVer => ("publicaciones:ver", "Ver las publicaciones y su estado"),
+    ContactosVer => ("contactos:ver", "Ver los contactos de la empresa, sus datos y su consentimiento"),
+    ContactosManejar => ("contactos:manejar", "Crear y cambiar contactos y registrar su consentimiento"),
 }
 
 impl Permiso {
@@ -88,7 +90,7 @@ mod pruebas {
     use std::collections::HashSet;
 
     #[test]
-    fn el_catalogo_trae_los_diez_permisos_de_la_fase() {
+    fn el_catalogo_trae_los_doce_permisos_de_la_fase() {
         let codigos: Vec<&str> = Permiso::TODOS.iter().map(|p| p.codigo()).collect();
         assert_eq!(
             codigos,
@@ -103,6 +105,8 @@ mod pruebas {
                 "invitaciones:manejar",
                 "publicaciones:pedir",
                 "publicaciones:ver",
+                "contactos:ver",
+                "contactos:manejar",
             ]
         );
     }

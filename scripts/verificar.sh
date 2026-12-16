@@ -84,6 +84,7 @@ if [[ $RAPIDO -eq 0 ]]; then
   # basta. Se repiten 5 veces las que lanzan pedidos a la vez («a_la_vez») y la de una cuenta por persona.
   for _ in 1 2 3 4 5; do
     paso cargo test --locked -p crm-api --test http -- a_la_vez sola_cuenta
+    paso cargo test --locked -p crm-api --test contactos -- a_la_vez
   done
 fi
 

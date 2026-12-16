@@ -21,7 +21,7 @@ fn violaciones(fuente: &str) -> Vec<String> {
 }
 
 #[test]
-fn las_consultas_de_empresas_y_usuarios_no_escriben() {
+fn las_consultas_de_empresas_usuarios_y_contactos_no_escriben() {
     let errores = revisar_consultas(&modulos(), &MODULOS_CQRS);
     assert!(errores.is_empty(), "violaciones:\n{}", errores.join("\n"));
 }
@@ -45,6 +45,41 @@ fn una_consulta_que_usa_la_entidad_o_un_dato_de_alta_se_detecta() {
             "consultas.rs:2: Empresa (entidad o tipo de escritura del módulo)",
             "consultas.rs:3: NuevaEmpresa (entidad o tipo de escritura del módulo)",
         ]
+    );
+}
+
+#[test]
+fn una_consulta_de_contactos_que_usa_una_entidad_o_un_puerto_de_escritura_se_detecta() {
+    // Aceptación: 015-A18
+    let contactos = MODULOS_CQRS
+        .iter()
+        .find(|r| r.modulo == "contactos")
+        .unwrap()
+        .prohibidos;
+    let e = escrituras_en_consultas(
+        "consultas.rs",
+        "use crate::ports::outbound::{GuardarContacto, LeerContactos};\n\
+         fn ver() {\n    let c: Contacto = todo();\n    let k: NuevoConsentimiento = todo();\n}\n\
+         let sql = \"INSERT INTO contactos.consentimientos (x) VALUES (1)\";",
+        contactos,
+    );
+    assert_eq!(
+        e,
+        vec![
+            "consultas.rs:1: GuardarContacto (puerto, servicio o adaptador de escritura)",
+            "consultas.rs:3: Contacto (entidad o tipo de escritura del módulo)",
+            "consultas.rs:4: NuevoConsentimiento (entidad o tipo de escritura del módulo)",
+            "consultas.rs:6: INSERT (SQL que escribe)",
+        ]
+    );
+    // Los nombres de las vistas y de las consultas de contactos no se marcan.
+    assert!(
+        escrituras_en_consultas(
+            "consultas.rs",
+            "use x::{ContactoVista, ContactoItem, ConsultasContactos, LeerContactos, FiltroContactos};",
+            contactos
+        )
+        .is_empty()
     );
 }
 

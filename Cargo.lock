@@ -350,6 +350,66 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
+name = "contactos-api"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "contactos-application"
+version = "0.1.0"
+dependencies = [
+ "contactos-api",
+ "contactos-domain",
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "contactos-domain"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "uuid",
+]
+
+[[package]]
+name = "contactos-inbound"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "contactos-application",
+ "kernel",
+ "plataforma",
+ "serde",
+ "time",
+ "uuid",
+]
+
+[[package]]
+name = "contactos-outbound"
+version = "0.1.0"
+dependencies = [
+ "contactos-api",
+ "contactos-application",
+ "contactos-domain",
+ "empresas-api",
+ "kernel",
+ "plataforma",
+ "serde_json",
+ "sqlx",
+ "time",
+ "uuid",
+]
+
+[[package]]
 name = "convert_case"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -420,6 +480,10 @@ dependencies = [
  "archivos-application",
  "archivos-outbound",
  "axum",
+ "contactos-api",
+ "contactos-application",
+ "contactos-inbound",
+ "contactos-outbound",
  "empresas-api",
  "empresas-application",
  "empresas-domain",

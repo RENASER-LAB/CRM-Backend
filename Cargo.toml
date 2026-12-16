@@ -13,6 +13,11 @@ members = [
     "modules/usuarios/application",
     "modules/usuarios/inbound",
     "modules/usuarios/outbound",
+    "modules/contactos/api",
+    "modules/contactos/domain",
+    "modules/contactos/application",
+    "modules/contactos/inbound",
+    "modules/contactos/outbound",
     "modules/identidad/domain",
     "modules/identidad/application",
     "modules/identidad/inbound",
@@ -86,6 +91,11 @@ base64 = "=0.23.1"
 
 kernel = { path = "shared/kernel" }
 plataforma = { path = "platform" }
+contactos-api = { path = "modules/contactos/api" }
+contactos-domain = { path = "modules/contactos/domain" }
+contactos-application = { path = "modules/contactos/application" }
+contactos-inbound = { path = "modules/contactos/inbound" }
+contactos-outbound = { path = "modules/contactos/outbound" }
 empresas-api = { path = "modules/empresas/api" }
 empresas-domain = { path = "modules/empresas/domain" }
 empresas-application = { path = "modules/empresas/application" }

@@ -26,13 +26,23 @@ pub struct RolConPermisos {
 /// El rol base que no pide ni ve publicaciones (decisión del dueño, 2026-12-15).
 const ROL_SIN_PUBLICACIONES: &str = "Atención al cliente";
 
-/// Lo que ven todos los roles base: personas, roles y marcas.
-const DE_TODO_ROL_BASE: [Permiso; 3] = [Permiso::PersonasVer, Permiso::RolesVer, Permiso::MarcasVer];
+/// Lo que ven todos los roles base: personas, roles, marcas y contactos.
+const DE_TODO_ROL_BASE: [Permiso; 4] = [
+    Permiso::PersonasVer,
+    Permiso::RolesVer,
+    Permiso::MarcasVer,
+    Permiso::ContactosVer,
+];
+
+/// Los roles base que además manejan contactos (decisión del dueño, 2026-12-15): quienes atienden y coordinan el trabajo
+/// con las personas interesadas.
+const ROLES_QUE_MANEJAN_CONTACTOS: [&str; 2] = ["Coordinación de marketing", "Atención al cliente"];
 
 /// Los permisos iniciales del rol base con ese nombre; vacío si no es uno de los [`ROLES_BASE`]. El Administrador tiene
-/// todos (y nadie se los cambia); Gerencia, Marketing y Coordinación de marketing ven personas, roles y marcas y piden y
-/// ven publicaciones; Atención al cliente solo ve personas, roles y marcas. La usa el adaptador de salida al crear los
-/// roles ([`crate::roles_base_que_faltan`] dice cuáles faltan).
+/// todos (y nadie se los cambia); Gerencia, Marketing y Coordinación de marketing ven personas, roles, marcas y contactos
+/// y piden y ven publicaciones; Atención al cliente ve lo mismo, sin publicaciones. Coordinación de marketing y Atención al
+/// cliente también manejan contactos. La usa el adaptador de salida al crear los roles ([`crate::roles_base_que_faltan`]
+/// dice cuáles faltan).
 pub fn permisos_iniciales(rol: &str) -> Vec<Permiso> {
     if !ROLES_BASE.contains(&rol) {
         return Vec::new();
@@ -41,6 +51,9 @@ pub fn permisos_iniciales(rol: &str) -> Vec<Permiso> {
         return Permiso::TODOS.to_vec();
     }
     let mut permisos = DE_TODO_ROL_BASE.to_vec();
+    if ROLES_QUE_MANEJAN_CONTACTOS.contains(&rol) {
+        permisos.push(Permiso::ContactosManejar);
+    }
     if rol != ROL_SIN_PUBLICACIONES {
         permisos.extend([Permiso::PublicacionesPedir, Permiso::PublicacionesVer]);
     }
@@ -58,31 +71,68 @@ mod pruebas {
 
     #[test]
     fn los_otros_roles_solo_ven_hasta_que_el_administrador_les_de_mas() {
-        for rol in ["Gerencia", "Marketing", "Coordinación de marketing"] {
+        for rol in ["Gerencia", "Marketing"] {
             assert_eq!(
                 permisos_iniciales(rol),
                 vec![
                     Permiso::PersonasVer,
                     Permiso::RolesVer,
                     Permiso::MarcasVer,
+                    Permiso::ContactosVer,
                     Permiso::PublicacionesPedir,
                     Permiso::PublicacionesVer
                 ],
                 "{rol}"
             );
         }
+    }
+
+    #[test]
+    fn coordinacion_y_atencion_manejan_contactos_y_los_demas_solo_los_ven() {
+        // 015-R2: Atención al cliente y Coordinación de marketing ven y manejan contactos; Gerencia y Marketing solo ven.
+        assert_eq!(
+            permisos_iniciales("Coordinación de marketing"),
+            vec![
+                Permiso::PersonasVer,
+                Permiso::RolesVer,
+                Permiso::MarcasVer,
+                Permiso::ContactosVer,
+                Permiso::ContactosManejar,
+                Permiso::PublicacionesPedir,
+                Permiso::PublicacionesVer
+            ]
+        );
         assert_eq!(
             permisos_iniciales("Atención al cliente"),
-            vec![Permiso::PersonasVer, Permiso::RolesVer, Permiso::MarcasVer]
+            vec![
+                Permiso::PersonasVer,
+                Permiso::RolesVer,
+                Permiso::MarcasVer,
+                Permiso::ContactosVer,
+                Permiso::ContactosManejar
+            ]
         );
+        for rol in ROLES_BASE {
+            let p = permisos_iniciales(rol);
+            assert!(p.contains(&Permiso::ContactosVer), "{rol} ve contactos");
+            let maneja = [
+                "Administrador",
+                "Coordinación de marketing",
+                "Atención al cliente",
+            ]
+            .contains(&rol);
+            assert_eq!(p.contains(&Permiso::ContactosManejar), maneja, "{rol}");
+        }
     }
 
     #[test]
     fn solo_el_administrador_maneja_algo_al_nacer() {
         for rol in ROLES_BASE.into_iter().filter(|r| *r != ROL_ADMINISTRADOR) {
-            let maneja = permisos_iniciales(rol)
-                .iter()
-                .any(|p| p.codigo().ends_with(":manejar") || *p == Permiso::AuditoriaVer);
+            // Salvo los contactos (decisión del dueño, 015-R2), ningún rol que no sea el Administrador nace manejando algo.
+            let maneja = permisos_iniciales(rol).iter().any(|p| {
+                (p.codigo().ends_with(":manejar") && *p != Permiso::ContactosManejar)
+                    || *p == Permiso::AuditoriaVer
+            });
             assert!(!maneja, "{rol} no debería nacer manejando nada");
         }
     }
