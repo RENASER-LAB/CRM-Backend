@@ -28,8 +28,10 @@ Una migración, que corre DESPUÉS de empresas, usuarios y contactos (las claves
 - `salidas`: una fila por mensaje del equipo (`mensaje_id` es su clave), escrita en la misma sentencia que el mensaje.
 - `asesor_id`, `responsable_id`, `autor_id`, `de_id` y `a_id` apuntan a `usuarios.membresias (empresa_id, usuario_id)` (clave
   `membresias_unica`): la base garantiza que son de la empresa. `contacto_id` apunta a la clave de `contactos.contactos`.
-- `GRANT` mínimo (`crm_app`): `SELECT` e `INSERT` en todo; `UPDATE` solo en `conversaciones`, `lineas_whatsapp` no (se administra
-  por fuera), en `salidas` y, en `mensajes`, solo las columnas `estado_entrega` e `id_externo`; sin `DELETE` ni `TRUNCATE`.
+- `GRANT` mínimo (`crm_app`): `SELECT` en todo; `INSERT` solo en `conversaciones`, `mensajes`, `salidas`, `conversacion_pases`,
+  `calificaciones`, `notas` y `auditoria` (los números, las plantillas y las respuestas rápidas los administra otra pieza);
+  `UPDATE` por columnas: en `conversaciones` lo que cambian sus transiciones, en `salidas` su estado y arriendo y, en `mensajes`,
+  solo `estado_entrega` e `id_externo`; sin `DELETE` ni `TRUNCATE`.
 - La auditoría, con la forma exacta de la spec 013 (como `usuarios.auditoria`).
 
 ## Reglas del dominio (`Conversacion`)
@@ -94,8 +96,9 @@ Equipo (`chats:ver` lee, `chats:atender` cambia): `GET …/lineas`, `GET …/con
 …/conversaciones/{c}/{tomar,mensajes,pasar,devolver-al-bot,resolver,notas}`, `GET …/respuestas-rapidas`, `GET …/plantillas`.
 Bot: `POST /v1/bot/empresas/{e}/mensajes-entrantes`, `…/conversaciones/{c}/mensajes-del-bot`, `…/conversaciones/{c}/pase`,
 `…/conversaciones/{c}/calificacion`, `…/cola-salida/arrendar`, `…/cola-salida/{mensaje}/confirmacion`.
-Errores: `chat_ocupado`→409 `conflicto_version`; `no_es_suyo`/`no_es_el_responsable`→403 `sin_permiso`; `ventana_cerrada` y
-`plantilla_no_disponible`→422; `estado_invalido`→409.
+Errores: `YaTomado`→409 `chat_ocupado`; versión que cambió→409 `conflicto_version`; `NoEsSuyo`→403 `no_es_suyo`; `NoEsElResponsable`→403
+`no_es_el_responsable`; `VentanaCerrada`→422 `ventana_cerrada`; `PlantillaNoDisponible`→422 `plantilla_no_disponible`;
+`EstadoInvalido`→409 `estado_invalido`; chat resuelto→409 `chat_resuelto`. Lo ajeno es siempre 404.
 
 ## CQRS
 Los GET usan `consultas.rs` + puertos `Leer…` con SQL directo y vistas (`…Vista`); los POST pasan por el dominio. La prueba de
@@ -105,6 +108,6 @@ arquitectura suma `conversaciones` a `MODULOS_CQRS` con sus entidades y datos de
 Unitarias: dominio (cada regla con su camino que falla). Casos de uso con dobles de los puertos
 (`conversaciones-application/tests`). Integración contra PostgreSQL 18 con Keycloak de mentira (`apps/api/tests/chats.rs`) y
 la prueba directa de migración 0008. Aceptación: `// Aceptación: 017-A#`. E2E: sección «Chats» de `scripts/e2e.sh` con el bot
-de prueba por `client_credentials`. Seguridad (`apps/api/tests/chats_seguridad.rs`): RLS, `GRANT`, 401/403/404, cuenta de
+de prueba por `client_credentials`. El bot y la cola (`apps/api/tests/chats_bot.rs`). Seguridad (`apps/api/tests/chats_seguridad.rs`): RLS, `GRANT`, 401/403/404, cuenta de
 servicio cruzada, ventana de 24 h, tomar o resolver sin ser el dueño y entradas hostiles; cada una **demostrada fallando**
 (se rompe la regla, se ve fallar, se restaura). Viajes: `apps/api/tests/sentencias.rs`.
