@@ -191,7 +191,11 @@ mod pruebas {
         async fn membresias(&self, _: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
             Ok(vec![])
         }
-        async fn con_permiso(&self, _: EmpresaId, _: Permiso) -> Result<Vec<PersonaConPermiso>, ErrorAlmacen> {
+        async fn con_permiso(
+            &self,
+            _: EmpresaId,
+            _: Permiso,
+        ) -> Result<Vec<PersonaConPermiso>, ErrorAlmacen> {
             Ok(vec![])
         }
         async fn miembros_con_rol(&self, _: EmpresaId, rol: &str) -> Result<Vec<Destinatario>, ErrorAlmacen> {
@@ -232,7 +236,11 @@ mod pruebas {
         async fn membresias(&self, u: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
             (**self).membresias(u).await
         }
-        async fn con_permiso(&self, e: EmpresaId, p: Permiso) -> Result<Vec<PersonaConPermiso>, ErrorAlmacen> {
+        async fn con_permiso(
+            &self,
+            e: EmpresaId,
+            p: Permiso,
+        ) -> Result<Vec<PersonaConPermiso>, ErrorAlmacen> {
             (**self).con_permiso(e, p).await
         }
         async fn miembros_con_rol(&self, e: EmpresaId, r: &str) -> Result<Vec<Destinatario>, ErrorAlmacen> {
