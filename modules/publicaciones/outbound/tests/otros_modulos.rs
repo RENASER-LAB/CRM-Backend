@@ -23,7 +23,7 @@ use publicaciones_outbound::{
 };
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
-use usuarios_api::{ConsultaPersonas, PersonaConPermiso};
+use usuarios_api::{ConsultaPersonas, Destinatario, PersonaConPermiso};
 use uuid::Uuid;
 
 const EMPRESA: EmpresaId = EmpresaId::desde(Uuid::from_u128(1));
@@ -451,6 +451,11 @@ impl ConsultaPersonas for PersonasFalsas {
     }
     /// Publicaciones no pasa chats a nadie: el doble no devuelve a nadie.
     async fn con_permiso(&self, _: EmpresaId, _: Permiso) -> Result<Vec<PersonaConPermiso>, ErrorAlmacen> {
+        Ok(Vec::new())
+    }
+
+    /// Publicaciones no avisa por rol: el doble no devuelve a nadie.
+    async fn miembros_con_rol(&self, _: EmpresaId, _: &str) -> Result<Vec<Destinatario>, ErrorAlmacen> {
         Ok(Vec::new())
     }
 }

@@ -9,7 +9,7 @@ use crate::ports::outbound::{
 };
 use crate::vista::{MiembroVista, PermisoVista, PermisosRolVista, RolVista};
 use kernel::{Acceso, Actor, EmpresaId, ErrorAlmacen, Membresia, Pagina, Permiso, RolId, UsuarioId};
-use usuarios_api::{ConsultaPersonas, PersonaConPermiso};
+use usuarios_api::{ConsultaPersonas, Destinatario, PersonaConPermiso};
 use usuarios_domain::EstadoMembresia;
 
 /// Las consultas, genéricas sobre el almacén de lectura y la consulta a empresas (DIP).
@@ -139,5 +139,14 @@ where
         permiso: Permiso,
     ) -> Result<Vec<PersonaConPermiso>, ErrorAlmacen> {
         self.lectura.personas_con_permiso(empresa, permiso).await
+    }
+
+    /// Las personas activas con ese rol, con [`PersonasGlobales::activos_con_rol`].
+    async fn miembros_con_rol(
+        &self,
+        empresa: EmpresaId,
+        rol: &str,
+    ) -> Result<Vec<Destinatario>, ErrorAlmacen> {
+        self.lectura.activos_con_rol(empresa, rol).await
     }
 }

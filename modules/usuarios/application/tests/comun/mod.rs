@@ -375,6 +375,29 @@ impl PersonasGlobales for Almacen {
         personas.sort_by(|a, b| a.nombre.cmp(&b.nombre));
         Ok(personas)
     }
+
+    /// Las personas activas de la empresa con ese rol, como la consulta de PostgreSQL (en el doble no hay cuentas
+    /// bloqueadas).
+    async fn activos_con_rol(
+        &self,
+        empresa: EmpresaId,
+        rol: &str,
+    ) -> Result<Vec<usuarios_api::Destinatario>, ErrorAlmacen> {
+        let mut v: Vec<usuarios_api::Destinatario> = self
+            .miembros
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(e, m)| *e == empresa && m.rol.nombre == rol && m.estado == EstadoMembresia::Activa)
+            .map(|(_, m)| usuarios_api::Destinatario {
+                usuario: m.usuario_id,
+                correo: m.correo.como_texto().to_owned(),
+                nombre: m.nombre.como_texto().to_owned(),
+            })
+            .collect();
+        v.sort_by_key(|d| d.usuario);
+        Ok(v)
+    }
 }
 
 /// Empresas que existen, con su estado.
