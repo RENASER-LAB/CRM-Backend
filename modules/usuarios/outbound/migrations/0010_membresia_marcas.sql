@@ -1,5 +1,5 @@
 -- Spec 019 (pieza D de la 013): las marcas que ve cada persona (ABAC). Sin marcas asignadas ve todas; con ellas, solo esas
--- (la regla está en `usuarios-domain`). Los números 0008 y 0009 son de otra pieza y se aceptan los saltos.
+-- (la regla está en `usuarios-domain`). La 0009 es de seguimiento y la 0008 está reservada para chats: los saltos se aceptan.
 --
 -- 1. membresias gana UNIQUE (empresa_id, id): su PK es solo `id`, y una clave foránea compuesta necesita una clave única
 --    con las mismas columnas. No hay filas que reescribir ni relleno de datos, así que FORCE de la seguridad por fila no se

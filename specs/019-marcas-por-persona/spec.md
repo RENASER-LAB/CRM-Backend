@@ -1,6 +1,6 @@
 # 019 · Marcas por persona (pieza D de la spec 013)
 
-**Pedido por:** el dueño (pieza D de la spec 013, por la sesión «crm backend») · **Fecha:** 2026-12-16 · **Estado:** aclarada
+**Pedido por:** el dueño (pieza D de la spec 013, por la sesión «crm backend») · **Fecha:** 2026-12-16 · **Estado:** implementada
 **Origen:** spec 013 (fase 2, acceso), «Piezas» D y requisito **013-R12**: «El Administrador asigna marcas a una persona;
 quien tiene marcas asignadas solo ve lo de esas marcas». Va en `usuarios` (013, tabla de piezas) con `membresia_marcas` de
 `docs/bd/modelo.txt:32-34` (ABAC). Hereda D1-D4 de la 013 (roles base, auditoría en la misma transacción, la ven el
@@ -22,6 +22,16 @@ Administrador y admin-plataforma).
 5. **El trabajador de publicaciones no vuelve a comprobar las marcas** (decisión del agente principal, 2026-12-16): al pedir se
    comprueba que la persona vea la marca, y el trabajador ya vuelve a comprobar el permiso de pedir. Si el Administrador le
    quita la marca a la persona entre el pedido y la producción, la publicación se produce igual.
+6. **Las marcas archivadas se ignoran** (decisión del dueño, 2026-12-16): `marcas_visibles` devuelve solo las asignadas que
+   siguen activas, que lee de `empresas-api` (`ConsultaMarcas::marcas_activas`), nunca de la tabla de empresas. Si todas las
+   asignadas están archivadas, no ve ninguna (`Solo([])`) hasta que el Administrador le asigne otra: no vuelve a ver todas.
+   Lo asignado se sigue leyendo en `GET …/marcas` para poder quitarlo.
+
+## Limitaciones conocidas
+- Entre comprobar que las marcas están activas y guardarlas, otra persona puede archivar una (la base solo impide las de otra
+  empresa): queda asignada una marca archivada, que `marcas_visibles` ya ignora (Aclarado 6).
+- El servicio de consultas de usuarios, sin `con_marcas`, no tiene marcas activas y quien tiene marcas asignadas no ve ninguna
+  (se niega por defecto); `crm_api::marcas_visibles_de_usuarios` arma el que sí las tiene.
 
 ## Criterios de éxito
 1. `scripts/verificar.sh` en 0 (dominio, casos de uso, PostgreSQL 18 con RLS rota a propósito).
