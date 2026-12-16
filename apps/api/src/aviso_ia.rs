@@ -13,8 +13,20 @@ use usuarios_api::ConsultaPersonas;
 /// El rol al que se le avisa: el que decide qué hacer cuando la IA se detiene.
 const ROL_COORDINACION: &str = "Coordinación de marketing";
 
-/// Avisa por correo a las personas activas de Coordinación de marketing de la empresa. `reloj` fija el `desde` del aviso: la
-/// clave de notificaciones lo lleva, así que el mismo corte no se manda dos veces y uno nuevo sí.
+/// Cuánto dura un corte para el aviso (decisión del dueño, 2026-12-16): un correo por empresa y por ventana de 6 horas,
+/// aunque varias publicaciones se detengan o se reintenten; si el corte sigue, la ventana siguiente manda un recordatorio.
+const VENTANA_DEL_CORTE: i64 = 6 * 60 * 60;
+
+/// El inicio de la ventana de [`VENTANA_DEL_CORTE`] en la que cae `ahora` (en UTC). Es el `desde` del aviso: la clave de
+/// notificaciones lo lleva, así que dentro de la misma ventana el aviso no se repite. Lo usa [`AvisoACoordinacion`].
+fn inicio_del_corte(ahora: time::OffsetDateTime) -> time::OffsetDateTime {
+    let segundos = ahora.unix_timestamp();
+    let inicio = segundos - segundos.rem_euclid(VENTANA_DEL_CORTE);
+    time::OffsetDateTime::from_unix_timestamp(inicio).unwrap_or(ahora)
+}
+
+/// Avisa por correo a las personas activas de Coordinación de marketing de la empresa. El `desde` del aviso es el inicio
+/// de su ventana ([`inicio_del_corte`]), así que el mismo corte no se manda dos veces y uno nuevo sí.
 pub struct AvisoACoordinacion<E, U, N, R> {
     empresas: E,
     personas: U,
@@ -98,7 +110,7 @@ where
         let Some((empresa_nombre, personas)) = self.destinatarios(empresa).await else {
             return Ok(());
         };
-        let desde = self.reloj.ahora();
+        let desde = inicio_del_corte(self.reloj.ahora());
         let (motivo_ia, vuelve_en) = motivo_y_regreso(motivo);
         for p in personas {
             let usuario = p.usuario;
@@ -130,7 +142,8 @@ mod pruebas {
     use usuarios_api::{Destinatario, PersonaConPermiso};
     use uuid::Uuid;
 
-    const DESDE: i64 = 1_800_000_000;
+    /// El inicio de una ventana de 6 horas (1_799_992_800 es múltiplo de 21_600).
+    const DESDE: i64 = 1_799_992_800;
 
     fn empresa() -> EmpresaId {
         EmpresaId::desde(Uuid::from_u128(9))
@@ -223,7 +236,7 @@ mod pruebas {
 
     impl Reloj for RelojFijo {
         fn ahora(&self) -> OffsetDateTime {
-            en(DESDE)
+            en(DESDE + 1234)
         }
     }
 
@@ -442,6 +455,19 @@ mod pruebas {
         assert!(
             t.contains("la cola no respondió") && !t.contains("renaser.pe"),
             "{t}"
+        );
+    }
+
+    // Aceptación: 022-R2
+    #[test]
+    fn dentro_de_la_misma_ventana_el_desde_no_cambia_y_en_la_siguiente_si() {
+        let inicio = en(DESDE);
+        assert_eq!(inicio_del_corte(en(DESDE)), inicio);
+        assert_eq!(inicio_del_corte(en(DESDE + 3600)), inicio);
+        assert_eq!(inicio_del_corte(en(DESDE + VENTANA_DEL_CORTE - 1)), inicio);
+        assert_eq!(
+            inicio_del_corte(en(DESDE + VENTANA_DEL_CORTE)),
+            en(DESDE + VENTANA_DEL_CORTE)
         );
     }
 }
