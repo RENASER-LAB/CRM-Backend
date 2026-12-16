@@ -65,8 +65,8 @@ pub struct FilaMensaje {
     pub contenido: Option<String>,
     pub id_externo: Option<String>,
     pub estado: Option<EstadoEntrega>,
-    /// El mensaje fue una plantilla.
-    pub plantilla: bool,
+    /// La plantilla con que se mandó, si fue una plantilla.
+    pub plantilla: Option<PlantillaId>,
 }
 
 /// La salida de un mensaje del equipo: `pendiente`, `arrendada` o `terminada`.
@@ -397,7 +397,7 @@ impl GuardarRespuesta for Mundo {
                 contenido: Some(mensaje.contenido.clone()),
                 id_externo: None,
                 estado: None,
-                plantilla: false,
+                plantilla: mensaje.plantilla,
             });
             d.salidas.push(FilaSalida {
                 mensaje: id,
@@ -551,7 +551,7 @@ impl GuardarEntrante for Mundo {
                 contenido: e.mensaje.contenido.as_ref().map(|c| c.como_texto().to_owned()),
                 id_externo: Some(e.mensaje.id_externo.como_texto().to_owned()),
                 estado: None,
-                plantilla: false,
+                plantilla: None,
             });
             d.auditoria.push((tipo_de(autor), "recibir_mensaje"));
             Ok(EntranteRegistrado {
@@ -598,7 +598,7 @@ impl GuardarMensajeDelBot for Mundo {
                 contenido: m.contenido.as_ref().map(|c| c.como_texto().to_owned()),
                 id_externo: Some(m.id_externo.como_texto().to_owned()),
                 estado: None,
-                plantilla: false,
+                plantilla: None,
             });
             d.auditoria.push((tipo_de(autor), "registrar_mensaje_del_bot"));
             Ok((id, false))
@@ -811,13 +811,13 @@ impl CargarMensaje for Mundo {
                 id: m.id,
                 conversacion: m.chat,
                 autor: Some(ANA),
-                tipo: if m.plantilla {
+                tipo: if m.plantilla.is_some() {
                     TipoMensaje::Plantilla
                 } else {
                     TipoMensaje::Texto
                 },
                 contenido: m.contenido.clone(),
-                plantilla: None,
+                plantilla: m.plantilla,
                 entrega: m.estado,
                 enviado_en: d.ahora.unwrap(),
             })
@@ -830,18 +830,32 @@ impl GuardarReenvio for Mundo {
     async fn guardar_reenvio(
         &self,
         autor: &Autor,
-        _: EmpresaId,
+        empresa: EmpresaId,
+        persona: UsuarioId,
         mensaje: MensajeId,
     ) -> Result<(), ErrorGuardar> {
         self.con(|d| {
+            let (chat, plantilla, estado) = d
+                .mensajes
+                .iter()
+                .find(|m| m.id == mensaje)
+                .map(|m| (m.chat, m.plantilla, m.estado))
+                .ok_or(ErrorGuardar::NoExiste)?;
+            // Como el adaptador: solo si sigue fallido, el chat sigue siendo de quien reenvía y la plantilla sigue aprobada.
+            let chat_es_suyo = fila(d, empresa, chat).is_some_and(|f| f.chat.es_de(persona));
+            let plantilla_vigente = plantilla.is_none_or(|p| {
+                d.plantillas
+                    .iter()
+                    .any(|(e, x)| *e == empresa && x.id == p && x.aprobada)
+            });
+            if estado != Some(EstadoEntrega::Fallido) || !chat_es_suyo || !plantilla_vigente {
+                return Err(ErrorGuardar::ConflictoVersion);
+            }
             let m = d
                 .mensajes
                 .iter_mut()
                 .find(|m| m.id == mensaje)
                 .ok_or(ErrorGuardar::NoExiste)?;
-            if m.estado != Some(EstadoEntrega::Fallido) {
-                return Err(ErrorGuardar::ConflictoVersion);
-            }
             m.estado = None;
             for s in d.salidas.iter_mut().filter(|s| s.mensaje == mensaje) {
                 s.estado = "pendiente";

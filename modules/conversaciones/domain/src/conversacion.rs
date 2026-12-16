@@ -5,7 +5,7 @@
 
 use crate::error::{ErrorChat, ErrorDato};
 use crate::estados::{DestinoPase, EstadoConversacion, EstadoEntrega, MotivoCierre, Tema, TipoMensaje};
-use crate::mensajes::{MensajeDelEquipo, NuevoPase, Saliente};
+use crate::mensajes::{MensajeDelEquipo, NuevoPase, Plantilla, Saliente};
 use crate::valores::{MotivoDePase, NotaDePase, ResumenDePase};
 use kernel::{CanalId, ContactoId, ConversacionId, UsuarioId, Version};
 use time::{Duration, OffsetDateTime};
@@ -212,13 +212,15 @@ impl Conversacion {
     }
 
     /// Reenviar un mensaje que quedó `fallido`: solo quien tiene el chat, y solo si de verdad está fallido. Un texto exige la
-    /// ventana de 24 h abierta, como al responder (la plantilla vale siempre). No cambia el chat: el adaptador vuelve a poner el
-    /// mensaje en la cola de salida.
+    /// ventana de 24 h abierta, como al responder; una plantilla vale siempre, pero tiene que SEGUIR aprobada y ser del número del
+    /// chat (`plantilla`, tal como está hoy: pudo editarse o rechazarse desde que se mandó). No cambia el chat: el adaptador
+    /// vuelve a poner el mensaje en la cola de salida.
     pub fn reenviar(
         &self,
         persona: UsuarioId,
         tipo: TipoMensaje,
         entrega: Option<EstadoEntrega>,
+        plantilla: Option<&Plantilla>,
         ahora: OffsetDateTime,
     ) -> Result<(), ErrorChat> {
         self.exigir_de(persona)?;
@@ -227,6 +229,9 @@ impl Conversacion {
         }
         if tipo == TipoMensaje::Texto && !ventana_abierta(self.ultimo_mensaje_contacto_en, ahora) {
             return Err(ErrorChat::VentanaCerrada);
+        }
+        if tipo == TipoMensaje::Plantilla && !plantilla.is_some_and(|p| p.disponible_en(self.canal)) {
+            return Err(ErrorChat::PlantillaNoDisponible);
         }
         Ok(())
     }

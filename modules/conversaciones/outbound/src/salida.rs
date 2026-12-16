@@ -1,6 +1,10 @@
 //! La cola de salida en PostgreSQL (D4): el bot (o, mañana, Meta) arrienda los mensajes del equipo por enviar y confirma su
 //! entrega. Cada operación es una transacción corta (ARCH-06) fijada a su empresa, con su fila de auditoría como `sistema`.
 //! Implementa [`ColaDeSalida`] sobre la misma [`EscrituraChatsPg`].
+//!
+//! **Orden de bloqueos (evita el interbloqueo 40P01):** todo lo que toca a la vez la fila de la salida y la del mensaje las bloquea
+//! en el mismo orden, primero la SALIDA y después el MENSAJE. [`SQL_ARRENDAR`] lo hace por su forma (`vencidos` antes de
+//! `fallidos`); [`ColaDeSalida::confirmar`] y el reenvío (`escritura.rs`) empiezan con [`bloquear_salida`].
 
 use crate::auditoria::{self, ENTIDAD_MENSAJE};
 use crate::escritura::EscrituraChatsPg;
@@ -18,9 +22,7 @@ use uuid::Uuid;
 /// suyos (`FOR UPDATE SKIP LOCKED`: dos lectores a la vez no reciben el mismo), sube sus intentos y corre su arriendo. Devuelve
 /// una fila por mensaje arrendado (`clase = 'arrendado'`, con lo necesario para enviarlo) y una por cada uno que se agotó.
 const SQL_ARRENDAR: &str = "WITH propias AS (
-        SELECT m.id FROM conversaciones.mensajes m
-        JOIN conversaciones.conversaciones c ON c.empresa_id = m.empresa_id AND c.id = m.conversacion_id
-        WHERE m.empresa_id = $1 AND c.canal_id = $5),
+        SELECT m.id FROM conversaciones.mensajes m WHERE m.empresa_id = $1 AND m.canal_id = $5),
     vencidos AS (
         UPDATE conversaciones.salidas s SET estado = 'terminada', arrendada_hasta = NULL, actualizado_en = now()
         WHERE s.empresa_id = $1 AND s.estado = 'arrendada' AND s.arrendada_hasta < now() AND s.intentos >= $3
@@ -51,11 +53,31 @@ const SQL_ARRENDAR: &str = "WITH propias AS (
     SELECT 'agotado', v.mensaje_id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM vencidos v
     ORDER BY 1, 10, 2";
 
+/// La fila de la salida de un mensaje, bloqueada hasta terminar la transacción. Es SIEMPRE lo primero que se bloquea (antes que el
+/// mensaje): ver el orden de bloqueos al inicio del archivo.
+const SQL_BLOQUEAR_SALIDA: &str =
+    "SELECT 1 FROM conversaciones.salidas WHERE empresa_id = $1 AND mensaje_id = $2 FOR UPDATE";
+
 /// El mensaje del equipo de esa línea con su estado de entrega, bloqueado hasta terminar la transacción: dos confirmaciones a la vez se
-/// ordenan y cada una ve lo que dejó la otra.
-const SQL_BLOQUEAR: &str = "SELECT m.estado_entrega FROM conversaciones.mensajes m
-    JOIN conversaciones.conversaciones c ON c.empresa_id = m.empresa_id AND c.id = m.conversacion_id
-    WHERE m.empresa_id = $1 AND m.id = $2 AND m.autor_tipo = 'equipo' AND c.canal_id = $3 FOR UPDATE OF m";
+/// ordenan y cada una ve lo que dejó la otra. Va después de [`SQL_BLOQUEAR_SALIDA`].
+const SQL_BLOQUEAR: &str = "SELECT estado_entrega FROM conversaciones.mensajes
+    WHERE empresa_id = $1 AND id = $2 AND autor_tipo = 'equipo' AND canal_id = $3 FOR UPDATE";
+
+/// Bloquea la fila de la salida del mensaje (si la hay) con [`SQL_BLOQUEAR_SALIDA`], en la transacción en curso. La llaman
+/// [`ColaDeSalida::confirmar`] y el reenvío, para bloquear salida y mensaje en el mismo orden que [`SQL_ARRENDAR`].
+pub(crate) async fn bloquear_salida(
+    con: &mut sqlx::PgConnection,
+    empresa: EmpresaId,
+    mensaje: MensajeId,
+) -> Result<(), ErrorAlmacen> {
+    sqlx::query(SQL_BLOQUEAR_SALIDA)
+        .bind(empresa.valor())
+        .bind(mensaje.valor())
+        .fetch_optional(con)
+        .await
+        .map_err(error_almacen)?;
+    Ok(())
+}
 
 /// Cambia el estado del mensaje si la transición se permite (`$5`) y cierra su salida en la misma sentencia.
 const SQL_CONFIRMAR: &str = "WITH m AS (
@@ -134,7 +156,8 @@ impl ColaDeSalida for EscrituraChatsPg {
         Ok(lote)
     }
 
-    /// Bloquea el mensaje ([`SQL_BLOQUEAR`]; si no es del equipo o de la empresa, no existe), decide con
+    /// Bloquea primero su salida ([`bloquear_salida`]) y luego el mensaje ([`SQL_BLOQUEAR`]; si no es del equipo o de la
+    /// empresa, no existe), decide con
     /// [`EstadoEntrega::puede_venir_de`] si la transición avanza y corre [`SQL_CONFIRMAR`] (que siempre cierra la salida; solo
     /// cambia el mensaje si avanza). Un `id_externo` ya usado por otro mensaje es un conflicto. Anota `confirmar_entrega` solo
     /// si avanzó. Devuelve el estado en que quedó.
@@ -147,6 +170,7 @@ impl ColaDeSalida for EscrituraChatsPg {
         c: &ConfirmacionDeEntrega,
     ) -> Result<Entrega, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
+        bloquear_salida(&mut tx, empresa, mensaje).await?;
         let actual: Option<(Option<String>,)> = sqlx::query_as(SQL_BLOQUEAR)
             .bind(empresa.valor())
             .bind(mensaje.valor())

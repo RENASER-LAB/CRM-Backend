@@ -263,8 +263,11 @@ async fn el_bot_registra_sus_mensajes_sin_duplicar_y_pide_el_pase_solo_desde_bot
         "{v}"
     );
     assert_eq!(
-        m.contar("mensajes", &format!("conversacion_id = '{otro_chat}' AND autor_tipo = 'ia'"))
-            .await,
+        m.contar(
+            "mensajes",
+            &format!("conversacion_id = '{otro_chat}' AND autor_tipo = 'ia'")
+        )
+        .await,
         0
     );
     let ajeno = uuid::Uuid::new_v4();

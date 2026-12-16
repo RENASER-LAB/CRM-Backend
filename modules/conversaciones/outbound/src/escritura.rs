@@ -5,6 +5,7 @@
 
 use crate::auditoria::{self, ENTIDAD_CHAT, ENTIDAD_MENSAJE};
 use crate::filas::{FilaCarga, FilaMensaje, SQL_CARGAR, corrupto};
+use crate::salida::bloquear_salida;
 use conversaciones_application::ports::outbound::{
     CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ErrorGuardar, GuardarCambio, GuardarLectura,
     GuardarNota, GuardarReenvio, GuardarRespuesta, MensajeCargado, MensajeGuardado, NotaGuardada,
@@ -281,11 +282,19 @@ const SQL_MENSAJE: &str =
     "SELECT id, conversacion_id, autor_id, tipo, contenido, plantilla_id, estado_entrega, enviado_en
     FROM conversaciones.mensajes WHERE empresa_id = $1 AND id = $2 AND autor_tipo = 'equipo'";
 
-/// Deja el mensaje sin estado de entrega y su salida pendiente con los intentos en cero, solo si sigue fallido. Devuelve cuántos
-/// mensajes cambió (0 o 1).
+/// Deja el mensaje sin estado de entrega y su salida pendiente con los intentos en cero, solo si sigue fallido, su chat sigue en
+/// `equipo` con `$3` como asesor (como [`SQL_RESPUESTA`]: quien reenvía tiene que seguir siendo quien tiene el chat) y, si es una
+/// plantilla, sigue aprobada y es del número del chat. Devuelve cuántos mensajes cambió (0 o 1). Va después de bloquear la salida.
 const SQL_REENVIAR: &str = "WITH m AS (
-        UPDATE conversaciones.mensajes SET estado_entrega = NULL
-        WHERE empresa_id = $1 AND id = $2 AND autor_tipo = 'equipo' AND estado_entrega = 'fallido' RETURNING id),
+        UPDATE conversaciones.mensajes m SET estado_entrega = NULL
+        FROM conversaciones.conversaciones c
+        WHERE m.empresa_id = $1 AND m.id = $2 AND m.autor_tipo = 'equipo' AND m.estado_entrega = 'fallido'
+          AND c.empresa_id = m.empresa_id AND c.id = m.conversacion_id AND c.estado = 'equipo' AND c.asesor_id = $3::uuid
+          AND (m.plantilla_id IS NULL OR EXISTS (
+                SELECT 1 FROM conversaciones.plantillas p
+                WHERE p.empresa_id = m.empresa_id AND p.id = m.plantilla_id AND p.canal_id = m.canal_id
+                  AND p.estado_meta = 'aprobada'))
+        RETURNING m.id),
     s AS (
         UPDATE conversaciones.salidas SET estado = 'pendiente', intentos = 0, arrendada_hasta = NULL, actualizado_en = now()
         WHERE empresa_id = $1 AND mensaje_id = $2 AND EXISTS (SELECT 1 FROM m) RETURNING 1)
@@ -329,18 +338,22 @@ impl CargarMensaje for EscrituraChatsPg {
 }
 
 impl GuardarReenvio for EscrituraChatsPg {
-    /// Una sola sentencia ([`SQL_REENVIAR`]) más la fila de auditoría `reenviar` (con el estado de antes y de ahora, sin el
-    /// texto). Si ya no estaba fallido (otro lo reenvió o el bot lo confirmó), es un conflicto.
+    /// Bloquea primero la salida ([`bloquear_salida`], el mismo orden que el bot) y corre [`SQL_REENVIAR`], más la fila de
+    /// auditoría `reenviar` (con el estado de antes y de ahora, sin el texto). Si ya no estaba fallido (otro lo reenvió o el bot
+    /// lo confirmó), el chat ya no es de `persona` o la plantilla dejó de estar aprobada, es un conflicto.
     async fn guardar_reenvio(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        persona: UsuarioId,
         mensaje: MensajeId,
     ) -> Result<(), ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
+        bloquear_salida(&mut tx, empresa, mensaje).await?;
         let (cambiados,): (i64,) = sqlx::query_as(SQL_REENVIAR)
             .bind(empresa.valor())
             .bind(mensaje.valor())
+            .bind(persona.valor())
             .fetch_one(&mut *tx)
             .await
             .map_err(error_almacen)?;

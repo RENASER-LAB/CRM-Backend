@@ -1365,3 +1365,62 @@ async fn reenviar_un_mensaje_fallido_lo_deja_otra_vez_en_la_cola() {
     );
     assert!(m.auditoria().contains(&("equipo", "reenviar")));
 }
+
+#[tokio::test]
+async fn reenviar_una_plantilla_vuelve_a_comprobar_que_siga_aprobada() {
+    // Aceptación: 017-A45, 017-A41
+    let m = Mundo::nuevo();
+    let chat = m.chat(EstadoConversacion::Equipo, Some(ANA), Some(ahora()));
+    let c = comandos(&m);
+    let id = c
+        .responder(
+            &atiende(ANA),
+            EMPRESA,
+            chat,
+            ResponderChat {
+                contenido: None,
+                plantilla_id: Some(PLANTILLA),
+            },
+        )
+        .await
+        .unwrap()
+        .id;
+    bot(&m)
+        .confirmar_entrega(&cuenta(CLIENTE_A), EMPRESA, id, "fallido", None)
+        .await
+        .unwrap();
+    // Mientras la plantilla siga aprobada, se reenvía (aunque la ventana esté cerrada: la plantilla vale siempre).
+    m.mover_reloj(Duration::hours(30));
+    // Editada (vuelve a pendiente) o borrada, ya no.
+    let aprobada = |m: &Mundo, valor: bool| {
+        m.con(|d| {
+            for (_, p) in d.plantillas.iter_mut().filter(|(_, p)| p.id == PLANTILLA) {
+                p.aprobada = valor;
+            }
+        })
+    };
+    aprobada(&m, false);
+    assert_eq!(
+        c.reenviar(&atiende(ANA), EMPRESA, id).await.unwrap_err(),
+        ErrorChats::Chat(ErrorChat::PlantillaNoDisponible)
+    );
+    m.con(|d| assert_eq!(d.mensajes.last().unwrap().estado, Some(EstadoEntrega::Fallido)));
+    m.con(|d| d.plantillas.retain(|(_, p)| p.id != PLANTILLA));
+    assert_eq!(
+        c.reenviar(&atiende(ANA), EMPRESA, id).await.unwrap_err(),
+        ErrorChats::Chat(ErrorChat::PlantillaNoDisponible)
+    );
+    m.con(|d| {
+        d.plantillas.push((
+            EMPRESA,
+            conversaciones_domain::Plantilla {
+                id: PLANTILLA,
+                canal: LINEA,
+                cuerpo: "Hola".into(),
+                aprobada: true,
+            },
+        ))
+    });
+    let v = c.reenviar(&atiende(ANA), EMPRESA, id).await.unwrap();
+    assert_eq!((v.id, v.estado_entrega), (id, None));
+}

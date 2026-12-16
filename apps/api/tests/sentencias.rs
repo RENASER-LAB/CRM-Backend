@@ -58,9 +58,10 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// pedido suma el viaje que dice de qué número es la cuenta (`linea_del_cliente`): reconocer un mensaje entrante cuesta 4, buscar o crear el contacto por la API de contactos lo que cuesta allá (más el
 /// estado de la empresa) y guardar el chat y el mensaje 6: 19 en total; repetido, solo reconocer y el estado de la empresa: 6.
 /// El mensaje del bot y la calificación son una transacción (7); pedir el pase carga y guarda (11); arrendar (7) y confirmar
-/// (8, con el bloqueo del mensaje) también. `GET …/asesores` mide 7 (la consulta a usuarios es una transacción); `…/leido` 8
-/// (un `UPDATE` y su auditoría, sin cargar el chat); `…/reenviar` 16: cargar el mensaje (4), cargar su chat (4) y guardar el
-/// reenvío con su auditoría (5), más los 3 de identidad y empresa. La administración (`chats:administrar`) es una transacción
+/// (9, con el bloqueo de la salida y después el del mensaje, en ese orden para no interbloquearse con arrendar) también. `GET …/asesores` mide 7 (la consulta a usuarios es una transacción); `…/leido` 8
+/// (un `UPDATE` y su auditoría, sin cargar el chat); `…/reenviar` 17: cargar el mensaje (4), cargar su chat (4) y guardar el
+/// reenvío (bloqueo de la salida, la sentencia y la auditoría: 6), más los 3 de identidad y empresa; un mensaje con plantilla suma
+/// los 4 de leer la plantilla. La administración (`chats:administrar`) es una transacción
 /// con su auditoría: crear una plantilla o una respuesta rápida mide 8 y editarlas 8; crear un número 10 (la sentencia que
 /// crea el canal, la línea y sus usos, más el responsable por la API de usuarios) y editarlo 12 (el `UPDATE` con versión, el
 /// nombre y los usos).
@@ -110,7 +111,7 @@ const TOPES: [(&str, usize); 55] = [
     ("POST /v1/empresas/{id}/conversaciones/{chat}/mensajes", 12),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/notas", 12),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/leido", 8),
-    ("POST /v1/empresas/{id}/mensajes/{mensaje}/reenviar", 16),
+    ("POST /v1/empresas/{id}/mensajes/{mensaje}/reenviar", 17),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/pasar", 13),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/devolver-al-bot", 12),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/resolver", 12),
@@ -124,7 +125,7 @@ const TOPES: [(&str, usize); 55] = [
     ("POST /v1/bot/empresas/{id}/conversaciones/{chat}/pase", 11),
     ("POST /v1/bot/empresas/{id}/conversaciones/{chat}/calificacion", 7),
     ("POST /v1/bot/empresas/{id}/cola-salida/arrendar", 7),
-    ("POST /v1/bot/empresas/{id}/cola-salida/{mensaje}/confirmacion", 8),
+    ("POST /v1/bot/empresas/{id}/cola-salida/{mensaje}/confirmacion", 9),
     ("POST /v1/empresas/{id}/contactos", 9),
     ("GET /v1/empresas/{id}/contactos", 7),
     ("GET /v1/empresas/{id}/contactos?q=", 7),

@@ -233,9 +233,10 @@ where
             .await?)
     }
 
-    /// Lee el mensaje del equipo ([`CargarMensaje`]) y su chat, deja que [`Conversacion::reenviar`] decida (dueño del chat,
-    /// mensaje fallido y ventana para el texto con la hora del [`Reloj`]) y lo vuelve a poner en la cola con
-    /// [`GuardarReenvio`]. Devuelve el mensaje, ya sin estado de entrega.
+    /// Lee el mensaje del equipo ([`CargarMensaje`]), su chat y, si es una plantilla, la plantilla como está hoy
+    /// ([`CargarPlantilla`]); deja que [`Conversacion::reenviar`] decida (dueño del chat, mensaje fallido, ventana para el texto con
+    /// la hora del [`Reloj`] y plantilla todavía aprobada) y lo vuelve a poner en la cola con [`GuardarReenvio`], que comprueba
+    /// otra vez en la misma sentencia que el chat siga siendo de `persona`. Devuelve el mensaje, ya sin estado de entrega.
     async fn reenviar(
         &self,
         actor: &Actor,
@@ -249,11 +250,15 @@ where
             .await?
             .ok_or(ErrorChats::NoExiste)?;
         let cargado = self.cargar(empresa, m.conversacion).await?;
+        let plantilla = match m.plantilla {
+            Some(id) => self.almacen.plantilla(empresa, id).await?,
+            None => None,
+        };
         cargado
             .conversacion
-            .reenviar(persona, m.tipo, m.entrega, self.reloj.ahora())?;
+            .reenviar(persona, m.tipo, m.entrega, plantilla.as_ref(), self.reloj.ahora())?;
         self.almacen
-            .guardar_reenvio(&Autor::equipo(actor), empresa, mensaje)
+            .guardar_reenvio(&Autor::equipo(actor), empresa, persona, mensaje)
             .await?;
         Ok(MensajeVista {
             id: m.id,

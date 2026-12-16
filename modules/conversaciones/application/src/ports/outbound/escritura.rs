@@ -254,11 +254,13 @@ pub trait CargarMensaje: Send + Sync {
 /// Volver a poner en la cola de salida un mensaje fallido.
 pub trait GuardarReenvio: Send + Sync {
     /// En una transacción: deja el mensaje sin estado de entrega y su salida `pendiente` con los intentos en cero, solo si
-    /// sigue `fallido`; si no, [`ErrorGuardar::ConflictoVersion`]. Anota `reenviar`.
+    /// sigue `fallido`, su chat sigue en `equipo` con `persona` como asesor y, si es una plantilla, sigue aprobada y es del número
+    /// del chat; si no, [`ErrorGuardar::ConflictoVersion`]. Anota `reenviar`.
     fn guardar_reenvio(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        persona: UsuarioId,
         mensaje: MensajeId,
     ) -> impl Future<Output = Result<(), ErrorGuardar>> + Send;
 }

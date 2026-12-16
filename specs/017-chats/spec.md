@@ -145,8 +145,9 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
   línea es 404. Una cuenta con el rol `bot` que no está en ningún número no ve nada (404).
 - **[017-R22]** `POST …/conversaciones/{c}/leido` marca el chat como leído hasta ahora (comando; `chats:atender`).
 - **[017-R23]** `GET …/asesores` lista a las personas activas de la empresa con `chats:atender` (las que pueden recibir un pase).
-- **[017-R24]** `POST …/mensajes/{m}/reenviar` vuelve a poner en la cola un mensaje `fallido`, solo quien tiene el chat y, si es un
-  texto, con la ventana de 24 h abierta; un mensaje que no está `fallido` es 409.
+- **[017-R24]** `POST …/mensajes/{m}/reenviar` vuelve a poner en la cola un mensaje `fallido`, solo quien tiene el chat (se vuelve a
+  comprobar en la misma sentencia que lo reenvía) y, si es un texto, con la ventana de 24 h abierta y, si es una plantilla, mientras siga
+  aprobada y sea del número del chat; un mensaje que no está `fallido` es 409.
 
 ## Escenarios de aceptación
 1. **[017-A1]** Dado un número con responsable, cuando otra persona con `chats:atender` toma un chat suyo, entonces 403
@@ -256,6 +257,13 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
     el número de los mensajes que ya existían y deja la seguridad por fila forzada.
 47. **[017-A47]** Dado un `id_externo` que el bot ya registró en un chat, cuando lo manda otra vez para el mismo chat, entonces 200
     `duplicado`; para OTRO chat del mismo número, 409 `id_externo_repetido` (no se devuelve el mensaje del otro chat) y no se guarda nada.
+48. **[017-A48]** Dados el bot que arrienda y confirma y una persona que reenvía a la vez sobre los mismos mensajes, entonces nadie recibe un
+    interbloqueo (40P01 → 503): la salida y el mensaje se bloquean siempre en el mismo orden (primero la salida). La prueba lo
+    comprueba con un candado sostenido por la prueba (confirmar y reenviar esperan la salida sin tener el mensaje; arrendar tiene la
+    salida mientras espera el mensaje) y con arrendar, confirmar y reenviar lanzados a la vez.
+49. **[017-A49]** Dado un mensaje `fallido` de un chat de Ana, cuando el chat dejó de ser de Ana entre la lectura y el guardado, o el mensaje es una
+    plantilla que ya no está aprobada (la editaron) o no es del número del chat, entonces no se reenvía: 422 `plantilla_no_disponible` por
+    la API y, aunque el pedido llegue a la base, la misma sentencia lo rechaza (conflicto) y el mensaje sigue `fallido`.
 
 ## Topes
 - Texto de un mensaje: 1 a 4096 caracteres. Nota del equipo: 1 a 2000. Nota del pase: 1 a 500. Motivo del pase del bot: 1 a 500;
@@ -263,6 +271,8 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
 - Páginas: `limite` de 1 a 100 (50 por defecto), también para los mensajes del detalle. Notas en el detalle: las 50 más nuevas.
   Respuestas rápidas y plantillas: hasta 200.
 - Cola de salida: lote de 1 a 50 (20 por defecto), arriendo de 120 s, hasta 5 arriendos por mensaje.
+- Viajes a PostgreSQL (`sentencias.rs`): confirmar la entrega 9 (era 8) y reenviar 17 (era 16): el bloqueo de la salida es un viaje más; un
+  reenvío de plantilla suma además los 4 de leerla.
 - Cuerpo de un pedido: 64 KiB (el de toda la API).
 
 ## Terminado

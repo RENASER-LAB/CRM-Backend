@@ -284,9 +284,12 @@ fn reenviar_solo_un_mensaje_fallido_de_un_chat_propio_y_con_la_ventana_para_el_t
     use conversaciones_domain::{EstadoEntrega, TipoMensaje};
     let fallido = Some(EstadoEntrega::Fallido);
     let c = de_ana();
-    assert_eq!(c.reenviar(ANA, TipoMensaje::Texto, fallido, ahora()), Ok(()));
     assert_eq!(
-        c.reenviar(LUIS, TipoMensaje::Texto, fallido, ahora()),
+        c.reenviar(ANA, TipoMensaje::Texto, fallido, None, ahora()),
+        Ok(())
+    );
+    assert_eq!(
+        c.reenviar(LUIS, TipoMensaje::Texto, fallido, None, ahora()),
         Err(ErrorChat::NoEsSuyo)
     );
     for otro in [
@@ -296,7 +299,7 @@ fn reenviar_solo_un_mensaje_fallido_de_un_chat_propio_y_con_la_ventana_para_el_t
         Some(EstadoEntrega::Leido),
     ] {
         assert_eq!(
-            c.reenviar(ANA, TipoMensaje::Texto, otro, ahora()),
+            c.reenviar(ANA, TipoMensaje::Texto, otro, None, ahora()),
             Err(ErrorChat::NoEstaFallido),
             "{otro:?}"
         );
@@ -308,11 +311,38 @@ fn reenviar_solo_un_mensaje_fallido_de_un_chat_propio_y_con_la_ventana_para_el_t
         Some(ahora() - Duration::hours(30)),
     );
     assert_eq!(
-        viejo.reenviar(ANA, TipoMensaje::Texto, fallido, ahora()),
+        viejo.reenviar(ANA, TipoMensaje::Texto, fallido, None, ahora()),
         Err(ErrorChat::VentanaCerrada)
     );
+    // Una plantilla se reenvía solo si sigue aprobada y es del número del chat; una editada (pendiente), de otro número o que ya no
+    // existe, no.
+    let buena = Plantilla {
+        id: PlantillaId::desde(Uuid::from_u128(9)),
+        canal: viejo.canal(),
+        cuerpo: "Hola".into(),
+        aprobada: true,
+    };
+    let otro_numero = Plantilla {
+        canal: CanalId::desde(Uuid::from_u128(0x99)),
+        ..buena.clone()
+    };
+    let pendiente = Plantilla {
+        aprobada: false,
+        ..buena.clone()
+    };
     assert_eq!(
-        viejo.reenviar(ANA, TipoMensaje::Plantilla, fallido, ahora()),
+        viejo.reenviar(ANA, TipoMensaje::Plantilla, fallido, Some(&buena), ahora()),
         Ok(())
     );
+    for (que, p) in [
+        ("editada", Some(&pendiente)),
+        ("de otro número", Some(&otro_numero)),
+        ("borrada", None),
+    ] {
+        assert_eq!(
+            viejo.reenviar(ANA, TipoMensaje::Plantilla, fallido, p, ahora()),
+            Err(ErrorChat::PlantillaNoDisponible),
+            "{que}"
+        );
+    }
 }
