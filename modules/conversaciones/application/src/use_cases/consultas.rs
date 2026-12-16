@@ -1,12 +1,12 @@
-//! Las consultas de chats: comprueban el permiso `chats:ver` del actor y leen vistas por los puertos de lectura. No usan
-//! puertos ni tipos de escritura (lo vigila `architecture-tests`).
+//! Las consultas de chats: comprueban el permiso `chats:ver` del actor, leen las marcas que ve (spec 027) y leen vistas por los
+//! puertos de lectura, que filtran por ellas dentro del SQL. No usan puertos ni tipos de escritura (lo vigila `architecture-tests`).
 
-use super::acceso::estado_empresa;
+use super::acceso::{estado_empresa, marcas_del_actor};
 use super::error::ErrorChats;
 use crate::ports::inbound::{ConsultasChats, FiltroBandeja, VerChat};
 use crate::ports::outbound::{
     ConsultaAsesores, ConsultaEmpresa, EstadoEmpresa, FiltroLectura, LeerBandeja, LeerChat, LeerLineas,
-    LeerPlantillas, LeerRespuestasRapidas,
+    LeerMarcasVisibles, LeerPlantillas, LeerRespuestasRapidas,
 };
 use crate::vista::{
     AsesorVista, ChatDetalleVista, ChatResumenVista, LineaVista, PlantillaVista, RespuestaRapidaVista,
@@ -14,22 +14,24 @@ use crate::vista::{
 use conversaciones_domain::{Busqueda, CursorBandeja, CursorMensajes, Seccion};
 use kernel::{Acceso, Actor, CanalId, ConversacionId, EmpresaId, Limite, Pagina, Permiso};
 
-/// Las consultas, genéricas sobre el almacén de lectura y la consulta a empresas (DIP).
-pub struct ServicioConsultasChats<L, E, S> {
+/// Las consultas, genéricas sobre el almacén de lectura, la consulta a empresas, la de asesores y la de marcas visibles (DIP).
+pub struct ServicioConsultasChats<L, E, S, M> {
     lectura: L,
     empresas: E,
     asesores: S,
+    marcas: M,
 }
 
-impl<L, E, S> ServicioConsultasChats<L, E, S>
+impl<L, E, S, M> ServicioConsultasChats<L, E, S, M>
 where
     E: ConsultaEmpresa,
 {
-    pub fn nuevo(lectura: L, empresas: E, asesores: S) -> Self {
+    pub fn nuevo(lectura: L, empresas: E, asesores: S, marcas: M) -> Self {
         Self {
             lectura,
             empresas,
             asesores,
+            marcas,
         }
     }
 
@@ -49,16 +51,18 @@ where
     }
 }
 
-impl<L, E, S> ConsultasChats for ServicioConsultasChats<L, E, S>
+impl<L, E, S, M> ConsultasChats for ServicioConsultasChats<L, E, S, M>
 where
     L: LeerLineas + LeerBandeja + LeerChat + LeerRespuestasRapidas + LeerPlantillas,
     E: ConsultaEmpresa,
     S: ConsultaAsesores,
+    M: LeerMarcasVisibles,
 {
-    /// Los números con [`LeerLineas::lineas`], si el actor tiene `chats:ver`.
+    /// Los números con [`LeerLineas::lineas`], si el actor tiene `chats:ver`: solo los de las marcas que ve (y los sin marca).
     async fn lineas(&self, actor: &Actor, empresa: EmpresaId) -> Result<Vec<LineaVista>, ErrorChats> {
         self.para_leer(actor, empresa).await?;
-        Ok(self.lectura.lineas(empresa).await?)
+        let marcas = marcas_del_actor(&self.marcas, actor, empresa).await?;
+        Ok(self.lectura.lineas(empresa, &marcas).await?)
     }
 
     /// Interpreta el filtro (sección, búsqueda y cursor) y lee una página con [`LeerBandeja::bandeja`]; el cursor de la
@@ -71,6 +75,7 @@ where
     ) -> Result<Pagina<ChatResumenVista, CursorBandeja>, ErrorChats> {
         self.para_leer(actor, empresa).await?;
         let limite = Limite::desde(f.limite);
+        let marcas = marcas_del_actor(&self.marcas, actor, empresa).await?;
         let filtro = FiltroLectura {
             linea: f.linea,
             estado: f
@@ -86,6 +91,7 @@ where
                 .map(str::parse::<CursorBandeja>)
                 .transpose()?,
             limite,
+            marcas,
         };
         let filas = self.lectura.bandeja(empresa, &filtro).await?;
         Ok(Pagina::desde_filas(filas, limite, |c: &ChatResumenVista| {
@@ -97,7 +103,8 @@ where
         }))
     }
 
-    /// Un chat con una página de mensajes con [`LeerChat::chat`]; uno que no es de la empresa no existe (404).
+    /// Un chat con una página de mensajes con [`LeerChat::chat`]; uno que no es de la empresa, o de una marca que el actor no ve,
+    /// no existe (404).
     async fn ver(
         &self,
         actor: &Actor,
@@ -111,8 +118,15 @@ where
             .as_deref()
             .map(str::parse::<CursorMensajes>)
             .transpose()?;
+        let marcas = marcas_del_actor(&self.marcas, actor, empresa).await?;
         self.lectura
-            .chat(empresa, chat, Limite::desde(pagina.mensajes_limite), antes)
+            .chat(
+                empresa,
+                &marcas,
+                chat,
+                Limite::desde(pagina.mensajes_limite),
+                antes,
+            )
             .await?
             .ok_or(ErrorChats::NoExiste)
     }
@@ -138,7 +152,7 @@ where
         Ok(self.lectura.respuestas_rapidas(empresa).await?)
     }
 
-    /// Las plantillas con [`LeerPlantillas::plantillas`], de un número o de todos.
+    /// Las plantillas con [`LeerPlantillas::plantillas`], de un número o de todos: solo las de números de las marcas que ve.
     async fn plantillas(
         &self,
         actor: &Actor,
@@ -146,6 +160,7 @@ where
         linea: Option<CanalId>,
     ) -> Result<Vec<PlantillaVista>, ErrorChats> {
         self.para_leer(actor, empresa).await?;
-        Ok(self.lectura.plantillas(empresa, linea).await?)
+        let marcas = marcas_del_actor(&self.marcas, actor, empresa).await?;
+        Ok(self.lectura.plantillas(empresa, &marcas, linea).await?)
     }
 }

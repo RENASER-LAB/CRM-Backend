@@ -14,8 +14,8 @@ use conversaciones_domain::{
     Cambio, Conversacion, EstadoEntrega, MensajeDelEquipo, Nota, Plantilla, TipoMensaje,
 };
 use kernel::{
-    Autor, Cambios, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, MensajeId, PlantillaId,
-    RegistrarAuditoria, UsuarioId, Version,
+    Autor, Cambios, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, MarcasVisibles, MensajeId,
+    PlantillaId, RegistrarAuditoria, UsuarioId, Version,
 };
 use plataforma::bd::{error_almacen, transaccion_de};
 use serde_json::{Value, json};
@@ -378,24 +378,35 @@ impl GuardarReenvio for EscrituraChatsPg {
     }
 }
 
+/// Sube `leida_hasta` del chat `$2` de la empresa `$1`, solo si su número es de una marca que ve quien actúa o no tiene (`$3`, nulo si
+/// ve todas; spec 027). La marca se lee del número en la misma sentencia: no hay otro viaje.
+const SQL_LEIDO: &str = concat!(
+    "UPDATE conversaciones.conversaciones c SET leida_hasta = now() WHERE c.empresa_id = $1 AND c.id = $2 AND ",
+    marcas_sql!(
+        "(SELECT l.marca_id FROM conversaciones.lineas_whatsapp l WHERE l.empresa_id = c.empresa_id AND l.canal_id = c.canal_id)",
+        "$3"
+    ),
+    " RETURNING c.id"
+);
+
 impl GuardarLectura for EscrituraChatsPg {
-    /// `UPDATE` de `leida_hasta` del chat (si no es de la empresa, no toca nada y no existe) y la fila de auditoría
-    /// `marcar_leido`, en una transacción.
+    /// `UPDATE` de `leida_hasta` del chat ([`SQL_LEIDO`]; si no es de la empresa o es de una marca que no se ve, no toca nada y no
+    /// existe) y la fila de auditoría `marcar_leido`, en una transacción.
     async fn marcar_leido(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        marcas: &MarcasVisibles,
         conversacion: ConversacionId,
     ) -> Result<(), ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let id: Option<Uuid> = sqlx::query_scalar(
-            "UPDATE conversaciones.conversaciones SET leida_hasta = now() WHERE empresa_id = $1 AND id = $2 RETURNING id",
-        )
-        .bind(empresa.valor())
-        .bind(conversacion.valor())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(error_almacen)?;
+        let id: Option<Uuid> = sqlx::query_scalar(SQL_LEIDO)
+            .bind(empresa.valor())
+            .bind(conversacion.valor())
+            .bind(marcas.como_filtro())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
         let id = id.ok_or(ErrorGuardar::NoExiste)?;
         let cambios = auditoria::cambios(Value::Null, json!({"leido": true}))?;
         let evento = auditoria::evento(empresa, autor, "marcar_leido", ENTIDAD_CHAT, Some(id), cambios);

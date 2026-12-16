@@ -24,7 +24,7 @@ use conversaciones_application::{
 };
 use conversaciones_outbound::{
     AsesoresPorApi, ContactosPorApi, EmpresasPorApi as EmpresasParaChats, EscrituraChatsPg, LecturaChatsPg,
-    RelojDelSistema,
+    MarcasVisiblesPorApi as MarcasVisiblesParaChats, RelojDelSistema,
 };
 use empresas_application::{
     ServicioComandosEmpresas, ServicioComandosMarcas, ServicioConsultasEmpresas, ServicioConsultasMarcas,
@@ -84,6 +84,7 @@ type ComandosDeChats = ServicioComandosChats<
     EmpresasParaChats<ConsultasDeEmpresas>,
     AsesoresPorApi<ConsultasDeUsuarios>,
     RelojDelSistema,
+    MarcasVisiblesParaChats<PersonasConMarcas>,
 >;
 /// El alta y la edición de números, plantillas y respuestas rápidas (`chats:administrar`).
 type AdministracionDeChats = ServicioAdministracionChats<
@@ -95,6 +96,7 @@ type ConsultasDeChats = ServicioConsultasChats<
     LecturaChatsPg,
     EmpresasParaChats<ConsultasDeEmpresas>,
     AsesoresPorApi<ConsultasDeUsuarios>,
+    MarcasVisiblesParaChats<PersonasConMarcas>,
 >;
 /// Lo que usa el bot externo: el mismo almacén, y contactos por su API. Implementa también `conversaciones_api::SalidaDeMensajes`.
 type ComandosDelBot = ServicioComandosBot<
@@ -222,17 +224,21 @@ pub fn marcas_visibles_de_usuarios(
     pool: &PgPool,
     empresas: &Arc<ConsultasDeEmpresas>,
 ) -> MarcasVisiblesDeUsuarios<PersonasConMarcas> {
+    MarcasVisiblesDeUsuarios(personas_con_marcas(pool, empresas))
+}
+
+/// El servicio de consultas de usuarios que sí sabe qué marcas ve cada persona ([`PersonasConMarcas`]): lo comparten publicaciones
+/// (por [`marcas_visibles_de_usuarios`]), chats y seguimiento (spec 027), cada uno con su adaptador a `usuarios_api::ConsultaPersonas`.
+pub fn personas_con_marcas(pool: &PgPool, empresas: &Arc<ConsultasDeEmpresas>) -> PersonasConMarcas {
     let marcas = Arc::new(ServicioConsultasMarcas::nuevo(
         LecturaMarcasPg::nuevo(pool.clone()),
         LecturaEmpresasPg::nuevo(pool.clone()),
     ));
-    MarcasVisiblesDeUsuarios(
-        ServicioConsultasUsuarios::nuevo(
-            LecturaUsuariosPg::nuevo(pool.clone()),
-            EmpresasPorApi(Arc::clone(empresas)),
-        )
-        .con_marcas(MarcasPorApi(marcas)),
+    ServicioConsultasUsuarios::nuevo(
+        LecturaUsuariosPg::nuevo(pool.clone()),
+        EmpresasPorApi(Arc::clone(empresas)),
     )
+    .con_marcas(MarcasPorApi(marcas))
 }
 
 /// Los cuatro servicios de chats: comandos, consultas, bot y administración.
@@ -253,17 +259,21 @@ fn servicios_de_chats(
     usuarios: &Arc<ConsultasDeUsuarios>,
     contactos: &Arc<ComandosDeContactos>,
 ) -> ServiciosDeChats {
+    // Las marcas que ve cada persona (spec 027): un solo servicio de usuarios con las marcas, para comandos y consultas.
+    let personas = Arc::new(personas_con_marcas(pool, empresas));
     (
         Arc::new(ServicioComandosChats::nuevo(
             EscrituraChatsPg::nuevo(pool.clone()),
             EmpresasParaChats(Arc::clone(empresas)),
             AsesoresPorApi(Arc::clone(usuarios)),
             RelojDelSistema,
+            MarcasVisiblesParaChats(Arc::clone(&personas)),
         )),
         Arc::new(ServicioConsultasChats::nuevo(
             LecturaChatsPg::nuevo(pool.clone()),
             EmpresasParaChats(Arc::clone(empresas)),
             AsesoresPorApi(Arc::clone(usuarios)),
+            MarcasVisiblesParaChats(personas),
         )),
         Arc::new(ServicioComandosBot::nuevo(
             EscrituraChatsPg::nuevo(pool.clone()),

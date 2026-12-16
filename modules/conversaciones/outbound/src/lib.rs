@@ -7,7 +7,7 @@
 /// armar el SQL con `concat!` y que quede fijo al compilar (sqlx 0.9 solo acepta `&'static str`); la usan la lectura (la lista)
 /// y la escritura (para devolver cómo quedó el número que acaba de cambiar).
 macro_rules! linea_sql {
-    ($filtro:literal) => {
+    ($($filtro:expr),+) => {
         concat!(
             "SELECT l.canal_id, c.nombre, l.telefono_e164, l.responsable_id, l.marca_id, l.client_id, l.version,
                     ARRAY(SELECT u.uso FROM conversaciones.linea_usos u
@@ -17,7 +17,27 @@ macro_rules! linea_sql {
              FROM conversaciones.lineas_whatsapp l
              JOIN conversaciones.canales c ON c.empresa_id = l.empresa_id AND c.id = l.canal_id
              WHERE l.empresa_id = $1 ",
-            $filtro
+            $($filtro),+
+        )
+    };
+}
+
+/// El predicado de marcas (spec 027) sobre la columna `$marca` (la del número) con el arreglo de marcas visibles `$param`: nulo es que
+/// ve todas; si no, deja pasar lo que no tiene marca (un número sin marca lo ve todo el que ve chats) y lo que está en la lista.
+/// Es la única copia: la usan las cuatro lecturas y `marcar_leido`, cada una con su propio parámetro (`"$2"`, `"$8"`…), que se
+/// enlaza con `MarcasVisibles::como_filtro`.
+macro_rules! marcas_sql {
+    ($marca:literal, $param:literal) => {
+        concat!(
+            "(",
+            $param,
+            "::uuid[] IS NULL OR ",
+            $marca,
+            " IS NULL OR ",
+            $marca,
+            " = ANY(",
+            $param,
+            "))"
         )
     };
 }
@@ -31,6 +51,7 @@ mod entrantes;
 mod escritura;
 mod filas;
 mod lectura;
+mod marcas;
 mod reloj;
 mod salida;
 
@@ -39,6 +60,7 @@ pub use contactos::ContactosPorApi;
 pub use empresas::EmpresasPorApi;
 pub use escritura::EscrituraChatsPg;
 pub use lectura::LecturaChatsPg;
+pub use marcas::MarcasVisiblesPorApi;
 pub use reloj::RelojDelSistema;
 
 use sqlx::migrate::Migrator;

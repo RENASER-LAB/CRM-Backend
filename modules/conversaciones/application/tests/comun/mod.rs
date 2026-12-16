@@ -10,8 +10,8 @@ use conversaciones_application::ports::outbound::{
     ContactoDelChat, ContactosDelChat, CuentasDelBot, EntranteAGuardar, ErrorContacto, ErrorGuardar,
     EstadoEmpresa, FiltroLectura, GuardarCalificacion, GuardarCambio, GuardarEntrante, GuardarLectura,
     GuardarMensajeDelBot, GuardarNota, GuardarReenvio, GuardarRespuesta, LeerBandeja, LeerChat, LeerLineas,
-    LeerPlantillas, LeerRespuestasRapidas, LineaDelBot, MensajeCargado, MensajeGuardado, NotaGuardada,
-    ReconocerEntrante, Reloj,
+    LeerMarcasVisibles, LeerPlantillas, LeerRespuestasRapidas, LineaDelBot, MensajeCargado, MensajeGuardado,
+    NotaGuardada, ReconocerEntrante, Reloj,
 };
 use conversaciones_application::{
     ChatDetalleVista, ChatResumenVista, EntranteRegistrado, LineaVista, PlantillaVista, RespuestaRapidaVista,
@@ -21,8 +21,8 @@ use conversaciones_domain::{
     IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, Plantilla, Tema, TipoMensaje,
 };
 use kernel::{
-    Actor, Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, Limite, Membresia, MensajeId,
-    Permiso, PlantillaId, UsuarioId, Version,
+    Actor, Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, Limite, MarcaId,
+    MarcasVisibles, Membresia, MensajeId, Permiso, PlantillaId, UsuarioId, Version,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -41,6 +41,9 @@ pub const TELEFONO_LINEA_B: &str = "+51900000318";
 /// Las cuentas de servicio (`client_id` de Keycloak) del número A y del B.
 pub const CLIENTE_A: &str = "bot-a";
 pub const CLIENTE_B: &str = "bot-b";
+/// Dos marcas de la empresa (spec 027): la A es la del número `LINEA` y la B, la del `LINEA_B`, cuando la prueba se las pone.
+pub const MARCA_A: MarcaId = MarcaId::desde(Uuid::from_u128(0xA1));
+pub const MARCA_B: MarcaId = MarcaId::desde(Uuid::from_u128(0xB1));
 
 /// La cuenta de servicio de un cliente de Keycloak, como la deja el middleware del bot.
 pub fn cuenta(cliente: &str) -> kernel::CuentaBot {
@@ -101,6 +104,14 @@ pub struct Datos {
     pub cae: bool,
     pub filtro_pedido: Option<FiltroLectura>,
     pub siguiente: u128,
+    /// La marca de cada número (sin entrada, el número no tiene marca).
+    pub marca_de_linea: HashMap<CanalId, MarcaId>,
+    /// Las marcas que ve cada persona; sin entrada, ve todas (como quien no tiene marcas asignadas).
+    pub marcas_de_personas: HashMap<UsuarioId, MarcasVisibles>,
+    /// Cuántas veces se preguntó qué marcas ve una persona.
+    pub preguntas_de_marcas: u32,
+    /// Las marcas con que se llamó a cada lectura (`lineas`, `chat`, `plantillas`), en orden.
+    pub marcas_pedidas: Vec<(&'static str, MarcasVisibles)>,
 }
 
 /// El mundo en memoria: el almacén, las empresas, los asesores, los contactos y el reloj. Se clona para que la prueba mire lo
@@ -180,6 +191,19 @@ impl Mundo {
             });
             id
         })
+    }
+
+    /// Le pone marca a un número (sin ella, el número no tiene marca).
+    pub fn marca_de(&self, linea: CanalId, marca: MarcaId) {
+        self.con(|d| d.marca_de_linea.insert(linea, marca));
+    }
+
+    /// Esta persona ve solo estas marcas (las que le asignó el Administrador).
+    pub fn ve_solo(&self, persona: UsuarioId, marcas: &[MarcaId]) {
+        self.con(|d| {
+            d.marcas_de_personas
+                .insert(persona, MarcasVisibles::Solo(marcas.to_vec()))
+        });
     }
 
     /// El chat guardado.
@@ -312,9 +336,11 @@ impl CargarChat for Mundo {
         Ok(self.con(|d| {
             let c = fila(d, empresa, chat)?.chat.clone();
             let responsable = d.responsables.get(&c.canal()).copied();
+            let marca = d.marca_de_linea.get(&c.canal()).copied();
             Some(ChatCargado {
                 conversacion: c,
                 responsable,
+                marca,
             })
         }))
     }
@@ -740,8 +766,28 @@ impl ColaDeSalida for Mundo {
 }
 
 // Lectura: lo justo para probar cómo el servicio interpreta el filtro y decide el acceso.
+impl LeerMarcasVisibles for Mundo {
+    /// Lo que se le asignó a la persona; sin asignación, todas. Cuenta las preguntas para probar que no se hacen de más.
+    async fn marcas_visibles(
+        &self,
+        _: EmpresaId,
+        usuario: UsuarioId,
+    ) -> Result<MarcasVisibles, ErrorAlmacen> {
+        self.falla()?;
+        Ok(self.con(|d| {
+            d.preguntas_de_marcas += 1;
+            d.marcas_de_personas
+                .get(&usuario)
+                .cloned()
+                .unwrap_or(MarcasVisibles::Todas)
+        }))
+    }
+}
+
 impl LeerLineas for Mundo {
-    async fn lineas(&self, _: EmpresaId) -> Result<Vec<LineaVista>, ErrorAlmacen> {
+    /// Guarda las marcas que llegaron y devuelve la línea de siempre.
+    async fn lineas(&self, _: EmpresaId, marcas: &MarcasVisibles) -> Result<Vec<LineaVista>, ErrorAlmacen> {
+        self.con(|d| d.marcas_pedidas.push(("lineas", marcas.clone())));
         Ok(vec![LineaVista {
             id: LINEA,
             nombre: "Eventos".into(),
@@ -772,10 +818,12 @@ impl LeerChat for Mundo {
     async fn chat(
         &self,
         _: EmpresaId,
+        marcas: &MarcasVisibles,
         _: ConversacionId,
         _: Limite,
         _: Option<CursorMensajes>,
     ) -> Result<Option<ChatDetalleVista>, ErrorAlmacen> {
+        self.con(|d| d.marcas_pedidas.push(("chat", marcas.clone())));
         Ok(None)
     }
 }
@@ -790,8 +838,10 @@ impl LeerPlantillas for Mundo {
     async fn plantillas(
         &self,
         _: EmpresaId,
+        marcas: &MarcasVisibles,
         _: Option<CanalId>,
     ) -> Result<Vec<PlantillaVista>, ErrorAlmacen> {
+        self.con(|d| d.marcas_pedidas.push(("plantillas", marcas.clone())));
         Ok(Vec::new())
     }
 }
@@ -872,10 +922,20 @@ impl GuardarLectura for Mundo {
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        marcas: &MarcasVisibles,
         conversacion: ConversacionId,
     ) -> Result<(), ErrorGuardar> {
         self.con(|d| {
-            fila(d, empresa, conversacion).ok_or(ErrorGuardar::NoExiste)?;
+            let canal = fila(d, empresa, conversacion)
+                .ok_or(ErrorGuardar::NoExiste)?
+                .chat
+                .canal();
+            // Como el `UPDATE`: un chat de una marca que no se ve no existe.
+            if let Some(marca) = d.marca_de_linea.get(&canal)
+                && !marcas.permite(*marca)
+            {
+                return Err(ErrorGuardar::NoExiste);
+            }
             d.leidos.push(conversacion);
             d.auditoria.push((tipo_de(autor), "marcar_leido"));
             Ok(())

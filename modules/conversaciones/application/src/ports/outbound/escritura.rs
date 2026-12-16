@@ -10,8 +10,8 @@ use conversaciones_domain::{
     Plantilla, Tema, TipoMensaje,
 };
 use kernel::{
-    Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, MensajeId, PlantillaId, UsuarioId,
-    Version,
+    Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles, MensajeId,
+    PlantillaId, UsuarioId, Version,
 };
 use std::future::Future;
 use time::OffsetDateTime;
@@ -39,16 +39,19 @@ pub enum ErrorGuardar {
     Almacen(#[from] ErrorAlmacen),
 }
 
-/// Un chat leído para cambiarlo, con quién responde su número (lo necesita `tomar`).
+/// Un chat leído para cambiarlo, con quién responde su número (lo necesita `tomar`) y la marca de ese número (spec 027): el caso de
+/// uso oculta (404) el chat de una marca que quien actúa no ve.
 #[derive(Debug, Clone)]
 pub struct ChatCargado {
     pub conversacion: Conversacion,
     pub responsable: Option<UsuarioId>,
+    /// La marca del número del chat; `None` si el número no tiene (lo ve todo el que atiende chats) o el chat no es de un número.
+    pub marca: Option<MarcaId>,
 }
 
 /// Leer un chat para aplicarle una transición del dominio.
 pub trait CargarChat: Send + Sync {
-    /// El chat con su responsable, o `None` si no es de la empresa.
+    /// El chat con su responsable y la marca de su número, o `None` si no es de la empresa.
     fn cargar(
         &self,
         empresa: EmpresaId,
@@ -268,11 +271,12 @@ pub trait GuardarReenvio: Send + Sync {
 /// Marcar un chat como leído.
 pub trait GuardarLectura: Send + Sync {
     /// Sube `leida_hasta` del chat a ahora y anota `marcar_leido`, en una transacción. [`ErrorGuardar::NoExiste`] si el chat no
-    /// es de la empresa.
+    /// es de la empresa o es de un número de una marca que no está en `marcas` (el filtro va dentro del `UPDATE`: no carga el chat).
     fn marcar_leido(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        marcas: &MarcasVisibles,
         conversacion: ConversacionId,
     ) -> impl Future<Output = Result<(), ErrorGuardar>> + Send;
 }
