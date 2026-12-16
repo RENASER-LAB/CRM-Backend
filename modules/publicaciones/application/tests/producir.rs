@@ -108,14 +108,86 @@ async fn la_cita_que_no_esta_en_la_fuente_no_frena_pero_deja_aviso() {
 }
 
 #[tokio::test]
-async fn sin_fragmentos_en_la_biblioteca_falla_sin_gastar_el_modelo() {
+async fn sin_fuentes_en_la_biblioteca_el_carrusel_se_redacta_solo_con_tema_y_brief_y_deja_aviso() {
     let mut b = Banco::nuevo();
     b.fuentes.candidatas.clear();
+    // Solo se guionan el redactor y las láminas: llamar a research_source fallaría (el doble sin guion da error).
+    b.modelo
+        .redactar(ClavePrompt::CarruselEditorial, Ok(&json_carrusel(3)));
+    laminas_que_pasan(&b, 3);
+    let hecho = producir(&b, "carrusel").await.unwrap();
+    assert_eq!(hecho.laminas, 3);
+    assert_eq!(b.modelo.llamadas_de(ClavePrompt::FuenteDeInvestigacion), 0);
+    assert_eq!(b.escritura.publicaciones()[0].estado, Estado::PorAprobar);
+    // Un solo aviso de fuente, con su código y su mensaje; sin cita que no coincida ni fragmento sin verificar.
+    let avisos = avisos_guardados(&b);
+    let sin_fuente: Vec<_> = avisos
+        .iter()
+        .filter(|a| a.codigo == "sin_fuente_de_biblioteca")
+        .collect();
+    assert_eq!(sin_fuente.len(), 1, "{avisos:?}");
     assert_eq!(
-        producir(&b, "carrusel").await.unwrap_err(),
-        ErrorProducir::SinFuentes
+        sin_fuente[0].mensaje,
+        "Sin fuente de la biblioteca: el carrusel se redactó solo con el tema y el brief."
     );
-    assert_eq!(b.modelo.total_de_llamadas(), 0);
+    assert!(
+        avisos
+            .iter()
+            .all(|a| a.codigo != "cita_literal_no_coincide" && a.codigo != "fragmento_sin_verificar"),
+        "{avisos:?}"
+    );
+    // Ninguna fuente se marca como usada.
+    assert!(b.fuentes.usadas.lock().unwrap().is_empty());
+    // El encargo lleva tema y brief, y en lugar de la investigación, la nota de que no hay fuentes.
+    let encargo = b.modelo.encargo_de(ClavePrompt::CarruselEditorial).unwrap();
+    // El encargo va como JSON dentro de la etiqueta `<encargo>…</encargo>`.
+    let json = encargo
+        .split_once("<encargo>")
+        .and_then(|(_, resto)| resto.split_once("</encargo>"))
+        .map(|(j, _)| j)
+        .unwrap();
+    let encargo: serde_json::Value = serde_json::from_str(json).unwrap();
+    assert_eq!(encargo["tema"], entrada("carrusel").tema);
+    assert!(
+        encargo["investigacion"]["nota"]
+            .as_str()
+            .unwrap()
+            .contains("La biblioteca no tiene fuentes")
+    );
+    assert!(encargo["investigacion"].get("fragmento_literal").is_none());
+}
+
+#[tokio::test]
+async fn sin_fuentes_el_carrusel_con_plantilla_tambien_se_entrega_con_el_aviso() {
+    let mut b = Banco::nuevo();
+    b.fuentes.candidatas.clear();
+    b.marcas.marca.as_mut().unwrap().plantilla_render = Some("escuela_renaser".into());
+    b.render = RenderDoble::default().con_laminas(Ok(render_ok(3)));
+    b.modelo
+        .redactar(ClavePrompt::CarruselPlantillas, Ok(&json_plantillas(3)));
+    producir(&b, "carrusel").await.unwrap();
+    assert_eq!(b.modelo.llamadas_de(ClavePrompt::FuenteDeInvestigacion), 0);
+    let codigos: Vec<_> = avisos_guardados(&b).into_iter().map(|a| a.codigo).collect();
+    assert!(
+        codigos.contains(&"sin_fuente_de_biblioteca".to_owned()),
+        "{codigos:?}"
+    );
+    assert!(b.fuentes.usadas.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn con_fuentes_el_carrusel_no_lleva_el_aviso_de_sin_fuente_y_llama_al_investigador() {
+    let b = Banco::nuevo();
+    guion_carrusel(&b, 3);
+    producir(&b, "carrusel").await.unwrap();
+    assert_eq!(b.modelo.llamadas_de(ClavePrompt::FuenteDeInvestigacion), 1);
+    assert!(
+        avisos_guardados(&b)
+            .iter()
+            .all(|a| a.codigo != "sin_fuente_de_biblioteca")
+    );
+    let encargo = b.modelo.encargo_de(ClavePrompt::CarruselEditorial).unwrap();
+    assert!(encargo.contains("fragmento_literal"), "{encargo}");
 }
 
 #[tokio::test]

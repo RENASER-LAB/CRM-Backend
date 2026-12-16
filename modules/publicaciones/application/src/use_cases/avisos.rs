@@ -47,6 +47,7 @@ fn codigo_de(a: &Aviso) -> &'static str {
         Aviso::CarruselCorto { .. } => "carrusel_corto",
         Aviso::CitaLiteralNoCoincide => "cita_literal_no_coincide",
         Aviso::FragmentoSinVerificar => "fragmento_sin_verificar",
+        Aviso::SinFuenteDeBiblioteca => "sin_fuente_de_biblioteca",
         Aviso::DatoCriticoMuyLargo { .. } => "dato_critico_muy_largo",
         Aviso::CaptionSinDatosExactos { .. } => "caption_sin_datos_exactos",
         Aviso::TextosDelFlyerLargos => "textos_del_flyer_largos",

@@ -25,6 +25,8 @@ pub enum Aviso {
     CitaLiteralNoCoincide,
     /// El fragmento investigado no se encontró en la transcripción (`:2453`, `:2500`).
     FragmentoSinVerificar,
+    /// La biblioteca no tenía fuentes para el tema y el carrusel se redactó solo con el tema y el brief (spec 012, decisión 25).
+    SinFuenteDeBiblioteca,
     /// Un dato crítico del flyer no cabe en el diseño (`:6611`).
     DatoCriticoMuyLargo { campo: CampoCritico, largo: usize },
     /// El caption no copia exactos fecha, hora, lugar o precio del evento (`:6618-6619`).
@@ -59,6 +61,9 @@ impl Aviso {
             }
             Self::FragmentoSinVerificar => {
                 "el fragmento de la investigación no se pudo verificar en la transcripción".to_owned()
+            }
+            Self::SinFuenteDeBiblioteca => {
+                "Sin fuente de la biblioteca: el carrusel se redactó solo con el tema y el brief.".to_owned()
             }
             Self::DatoCriticoMuyLargo { campo, largo } => format!(
                 "{} muy largo para el flyer ({largo} caracteres)",
@@ -129,6 +134,10 @@ mod pruebas {
                 .starts_with("la cita literal")
         );
         assert!(Aviso::FragmentoSinVerificar.mensaje().contains("transcripción"));
+        assert_eq!(
+            Aviso::SinFuenteDeBiblioteca.mensaje(),
+            "Sin fuente de la biblioteca: el carrusel se redactó solo con el tema y el brief."
+        );
         assert_eq!(
             Aviso::DatoCriticoMuyLargo {
                 campo: CampoCritico::Inscripcion,

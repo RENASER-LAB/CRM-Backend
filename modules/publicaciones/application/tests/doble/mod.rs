@@ -76,6 +76,8 @@ struct EstadoModelo {
     juicios: HashMap<String, VecDeque<Result<String, ErrorModelo>>>,
     pinturas: VecDeque<Result<Vec<u8>, ErrorModelo>>,
     llamadas: Vec<String>,
+    /// Los encargos de texto recibidos, con el prompt al que fueron.
+    encargos: Vec<(String, String)>,
     prompts_de_imagen: Vec<String>,
     referencias_por_imagen: Vec<usize>,
     /// Las tareas para las que la empresa NO tiene ruta (por defecto, ninguna: tiene todas).
@@ -147,6 +149,18 @@ impl ModeloGuionado {
             .count()
     }
 
+    /// El encargo (JSON) de la primera llamada de texto al prompt `clave`, si la hubo.
+    pub fn encargo_de(&self, clave: ClavePrompt) -> Option<String> {
+        let n = clave.clave_del_registro();
+        self.0
+            .lock()
+            .unwrap()
+            .encargos
+            .iter()
+            .find(|(c, _)| c.as_str() == n)
+            .map(|(_, e)| e.clone())
+    }
+
     /// Los prompts de imagen que recibió, en orden.
     pub fn prompts_de_imagen(&self) -> Vec<String> {
         self.0.lock().unwrap().prompts_de_imagen.clone()
@@ -163,6 +177,8 @@ impl RedactarTexto for ModeloGuionado {
         assert_eq!(empresa, EMPRESA, "la IA se pide con la empresa del pedido");
         let mut e = self.0.lock().unwrap();
         e.llamadas.push(pedido.instrucciones.clone());
+        e.encargos
+            .push((pedido.instrucciones.clone(), pedido.encargo.clone()));
         e.redacciones
             .get_mut(&pedido.instrucciones)
             .and_then(VecDeque::pop_front)

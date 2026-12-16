@@ -39,7 +39,8 @@ pub(super) fn modo_de(entrada: &EntradaTrabajo) -> ModoCantidad {
     }
 }
 
-/// El encargo del redactor: la marca, el tema, el formato pedido, la investigación verificada y los topes de la red.
+/// El encargo del redactor: la marca, el tema, el formato pedido, la investigación verificada (o la nota de que no hay
+/// fuentes) y los topes de la red.
 pub(super) fn encargo(
     s: &Sesion<'_, impl Modelos, impl Prompts, impl Reloj>,
     p: &Pedido<'_>,
@@ -66,17 +67,30 @@ pub(super) fn encargo(
         "tope_de_hashtags": p.regla_red.max_hashtags(),
         "tope_de_caracteres_del_caption": p.regla_red.max_caracteres(),
         "fase_del_curso": inv.fase_del_curso,
-        "investigacion": {
-            "idea": inv.idea, "por_que": inv.por_que, "fragmento_literal": inv.fragmento,
-            "fragmento_verificado": inv.verificada, "fragmentos_de_apoyo_verificados": inv.literales,
-            "fuente": { "source_id": inv.fuente_id, "titulo": inv.titulo_fuente },
-            "angulos": inv.angulos, "cobertura": inv.cobertura,
-        },
+        "investigacion": investigacion_del_encargo(inv),
+    })
+}
+
+/// La investigación dentro del encargo. Sin fuentes en la biblioteca no hay nada que citar: va `null` y una nota que le
+/// dice al redactor que escriba solo con el tema y el brief, sin inventar fuente ni cita (el prompt vigente no se toca).
+fn investigacion_del_encargo(inv: &Investigacion) -> Value {
+    if inv.sin_fuentes {
+        return json!({
+            "nota": "La biblioteca no tiene fuentes para este tema: redacta solo con el tema y el brief. No cites ni \
+                     inventes fuentes, transcripciones ni fragmentos; en source deja source_id, title y fragment \
+                     vacíos y use = adaptacion.",
+        });
+    }
+    json!({
+        "idea": inv.idea, "por_que": inv.por_que, "fragmento_literal": inv.fragmento,
+        "fragmento_verificado": inv.verificada, "fragmentos_de_apoyo_verificados": inv.literales,
+        "fuente": { "source_id": inv.fuente_id, "titulo": inv.titulo_fuente },
+        "angulos": inv.angulos, "cobertura": inv.cobertura,
     })
 }
 
 /// Produce el carrusel completo como borrador. Con plantilla de `render` en la marca usa [`con_plantillas`]; si no,
-/// [`con_ia`]. Falla antes de pintar si la investigación o el texto no sirven.
+/// [`con_ia`]. Falla antes de pintar si el texto no sirve. Sin fuentes en la biblioteca sigue con la investigación vacía.
 pub(super) async fn producir<M, P, R, B, Rn>(
     s: &mut Sesion<'_, M, P, R>,
     p: &Pedido<'_>,
@@ -97,11 +111,15 @@ where
     }
 }
 
-/// Los avisos de la cita: la del redactor contra los pasajes literales, y la investigación sin verificar.
+/// Los avisos de la cita: la del redactor contra los pasajes literales, y la investigación sin verificar. Sin fuentes
+/// no hay cita que comparar: no avisa nada (el aviso de «sin fuente» lo pone [`Investigacion::aviso`]).
 pub(super) fn avisos_de_la_cita(
     fuente: Option<&super::salidas::FuenteCitada>,
     inv: &Investigacion,
 ) -> Vec<Aviso> {
+    if inv.sin_fuentes {
+        return Vec::new();
+    }
     let (literal, citado) = fuente.map_or((false, ""), |f| (f.es_cita_literal(), f.fragment.as_str()));
     avisos_de_cita(literal, citado, &inv.literales_ref(), inv.verificada)
 }

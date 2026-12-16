@@ -44,9 +44,6 @@ pub enum ErrorProducir {
     /// El cliente no configuró la regla de la red para esta marca y formato (el código no inventa topes).
     #[error("no hay regla de red configurada para esta marca, red y formato")]
     SinReglaDeRed,
-    /// La biblioteca no devolvió ningún fragmento para el tema.
-    #[error("la biblioteca no devolvió fragmentos para el tema")]
-    SinFuentes,
     /// El modelo no dio una respuesta válida ni en el reintento.
     #[error("el modelo no dio una respuesta válida en «{paso}»: {motivo}")]
     SalidaInvalida { paso: &'static str, motivo: String },
