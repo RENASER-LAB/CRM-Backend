@@ -10,15 +10,9 @@ mod comun;
 
 use axum::Router;
 use axum::http::{Method, StatusCode};
-use comun::{agregar, app_con, correo, crear_empresa, pedir, pedir_como, rol, slug};
+use comun::{agregar, app, app_con, correo, crear_empresa, pedir, pedir_como, rol, slug};
 use serde_json::{Value, json};
 use uuid::Uuid;
-
-/// La aplicación conectada a la base de prueba, ya migrada, con un Keycloak de mentira que responde.
-async fn app() -> Option<(Router, sqlx::PgPool)> {
-    let keycloak = comun::keycloak().await;
-    app_con(keycloak).await
-}
 
 /// RUC de 11 dígitos distinto en cada llamada.
 fn ruc() -> String {

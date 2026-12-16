@@ -32,8 +32,8 @@ módulos reales, los crates de apoyo, el proveedor de OIDC y los modelos de IA. 
 |---|---|---|
 | `scripts/verificar.sh --rapido` | arnés válido + formato + `cargo check --locked` + clippy sin avisos + `aceptacion.sh` + pruebas de seguridad marcadas + `cargo audit` y `cargo deny` (necesitan red) | en cada cambio |
 | `scripts/verificar.sh` | lo anterior + `cargo check --locked` + todas las pruebas, con PostgreSQL 18 de prueba en Docker | **antes de decir «terminado»**; debe salir en 0 |
-| `scripts/e2e.sh` | levanta base y servicio, le hace pedidos reales con `curl` y revisa su registro | después de verificar |
-| `docker compose -f deploy/local/compose.yaml up -d` | PostgreSQL 18 (`127.0.0.1:15450`), Keycloak (`127.0.0.1:18450`) y Mailpit (SMTP `127.0.0.1:11025`, página y API `127.0.0.1:18470`) para desarrollar | al trabajar en local |
+| `scripts/e2e.sh` | levanta base y servicio, le hace pedidos reales con `curl`, lo escanea con OWASP ZAP (`scripts/seguridad.sh`) y revisa su registro | después de verificar |
+| `docker compose -f deploy/local/compose.yaml up -d` | PostgreSQL 18 (`127.0.0.1:15450`), Keycloak (`127.0.0.1:18450`), Swagger UI (`127.0.0.1:18460`) y Mailpit (SMTP `127.0.0.1:11025`, página y API `127.0.0.1:18470`) para desarrollar | al trabajar en local |
 | `arnes correr` | corre el comando del nodo actual y avanza según su código de salida | en el nodo «verificar» del arnés |
 
 - Compilar es pesado: el perfil lo pasa por `~/.config/renaser-e2e/herramientas/pesado.sh` (un trabajo pesado a la vez
@@ -137,6 +137,7 @@ Antes de crear una función, un tipo, un trabajo en segundo plano o un script, b
 | Qué | Dónde |
 |---|---|
 | Frontend (pantallas, roles y reglas de estado ya probadas) | `../crm-prototipo` |
+| Documentación de la API: contrato OpenAPI escrito a mano, que el servicio sirve en `GET /openapi.json` y Swagger UI muestra en `http://127.0.0.1:18460` (con el compose) | `docs/api/openapi.json` |
 | Diseño de la base (propuesta por aprobar): modelo, SQL, prueba y página | `docs/bd/` (`generar.py`, `probar.sh`) |
 | Diseño de base de datos previo (noviembre) | `../crm-prototipo/docs/diseno-bd-tablas.json` |
 | Reglas detalladas (no inventar, stack, arquitectura y comentarios). Son locales: `.claude/` no se sube | `.claude/rules/` |

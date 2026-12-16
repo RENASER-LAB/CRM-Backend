@@ -21,6 +21,12 @@
       "estado": "pasa"
     },
     {
+      "id": "F05",
+      "descripcion": "Contrato OpenAPI 3.1 escrito a mano (docs/api/openapi.json), servido en GET /openapi.json y visible en Swagger UI; escaneo activo de seguridad con OWASP ZAP 2.17.1 contra el servicio local en cada E2E (falla con alertas medias o altas)",
+      "prueba": "scripts/verificar.sh en 0 (apps/api/tests/contrato.rs: contrato y rutas no se separan) y scripts/e2e.sh en 0 con scripts/seguridad.sh",
+      "estado": "pendiente"
+    },
+    {
       "id": "F04",
       "descripcion": "Cinco tipos de prueba exigidos: unitarias, integración, aceptación (cada escenario de las specs con id y una prueba que lo nombra), E2E y seguridad (pruebas marcadas y contadas, más cargo audit y cargo deny)",
       "prueba": "scripts/verificar.sh en 0 (incluye scripts/aceptacion.sh y su modo --seguridad) y scripts/e2e.sh en 0",

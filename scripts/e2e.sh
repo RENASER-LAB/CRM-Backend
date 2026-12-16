@@ -3,8 +3,9 @@
 # curl y tokens reales de Keycloak, como lo haría el frontend. Comprueba por la API de Mailpit que el correo del caso real
 # (avisar a la persona que agregan a una empresa) llegó. Prueba también el agente de publicaciones (spec 012, T10) contra el
 # servicio real con el puente de imágenes, `render` y el backend de texto de ChatGPT en falso
-# (modules/ia/outbound/examples/servicios_falsos.rs): sin red externa ni cuota. Al final revisa el registro del servicio:
-# un ERROR o un pánico hace fallar, y el token del puente no puede estar en él.
+# (modules/ia/outbound/examples/servicios_falsos.rs): sin red externa ni cuota. Después lo escanea con OWASP ZAP
+# (scripts/seguridad.sh) y al final revisa el registro del servicio, ataques incluidos: un ERROR o un pánico hace fallar,
+# y el token del puente no puede estar en él.
 # Nunca apunta a producción. Sale con 0 solo si todo pasa. Deja el registro en target/e2e/servicio.log.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -255,6 +256,26 @@ REPETIDOS=$(curl -s "$MAILPIT/api/v1/messages" | jq -r '[.messages[].To[0].Addre
 source scripts/e2e/agente.sh
 probar_agente
 
+# ZAP agrega personas a su propia empresa, con direcciones de ataque: el trabajador manda sus avisos y rechaza las que no
+# son direcciones (un ERROR «correo fallido»). Se anota hasta dónde llegaba el registro para contar los correos del E2E sin
+# los de ZAP.
+LINEAS_ANTES_DE_ZAP=$(wc -l <"$REGISTRO")
+echo "Seguridad (ZAP)"
+# ZAP ataca de verdad (crea, cambia y suspende), así que tiene su propia empresa, su persona y su rol, y los demás
+# datos del E2E no se tocan. Va con un token nuevo: el de arriba tiene pocos minutos de vida.
+pedir POST /v1/empresas "{\"nombre\":\"Objetivo de ZAP\",\"slug\":\"e2e-zap-$RANDOM$RANDOM\"}"; esperar "empresa para ZAP" 201
+ZAP_EMPRESA=$(jq -r .id <<<"$CUERPO")
+pedir GET "/v1/empresas/$ZAP_EMPRESA/roles"; ZAP_ROL=$(jq -r '.[] | select(.nombre=="Marketing") | .id' <<<"$CUERPO")
+pedir POST "/v1/empresas/$ZAP_EMPRESA/usuarios" "{\"correo\":\"zap@renaser.pe\",\"nombre\":\"Persona de ZAP\",\"rol_id\":\"$ZAP_ROL\"}"
+esperar "persona para ZAP" 201
+ZAP_USUARIO=$(jq -r .usuario_id <<<"$CUERPO")
+sesion plataforma ADMIN
+if scripts/seguridad.sh "$API" "$ADMIN" "$ZAP_EMPRESA" "$ZAP_USUARIO" "$ZAP_ROL"; then
+  echo "  ✔ ZAP: nada de riesgo medio ni alto (reporte en target/seguridad/)"
+else
+  echo "  ✘ ZAP halló algo de riesgo medio o alto, o no pudo correr (ver arriba y target/seguridad/)"; FALLAS=$((FALLAS+1))
+fi
+
 echo "Apagado ordenado y registro"
 # Aceptación: 001-R17 — el servicio se apaga ordenadamente.
 kill -TERM "$PID"; wait "$PID" 2>/dev/null || true; PID=""
@@ -266,14 +287,16 @@ if [[ $NEGADOS -ge 4 ]] && ! grep -E "eyJ|solo-desarrollo" "$REGISTRO" >/dev/nul
 else
   echo "  ✘ faltan negaciones en el registro ($NEGADOS) o hay un token o secreto"; FALLAS=$((FALLAS+1))
 fi
-ENVIADOS=$(grep -c "correo enviado" "$REGISTRO" || true)
+ENVIADOS=$(head -n "$LINEAS_ANTES_DE_ZAP" "$REGISTRO" | grep -c "correo enviado" || true)
 if [[ $ENVIADOS -eq $CORREOS_ESPERADOS ]] && ! grep -E "@renaser\.pe" "$REGISTRO" >/dev/null; then
   echo "  ✔ el registro dice que se enviaron los $ENVIADOS correos y no lleva ninguna dirección"
 else
   echo "  ✘ el registro debía decir $CORREOS_ESPERADOS correos enviados sin direcciones (dice $ENVIADOS)"; FALLAS=$((FALLAS+1))
 fi
-if grep -E "ERROR|panicked" "$REGISTRO" >/dev/null; then
-  echo "  ✘ el registro tiene errores:"; grep -E "ERROR|panicked" "$REGISTRO" | head -5; FALLAS=$((FALLAS+1))
+# Ningún ERROR ni pánico, salvo los «correo fallido: no se intenta más» de las direcciones de ataque que ZAP agregó.
+ERRORES=$({ head -n "$LINEAS_ANTES_DE_ZAP" "$REGISTRO"; tail -n +"$((LINEAS_ANTES_DE_ZAP + 1))" "$REGISTRO" | grep -v "ERROR correo fallido: no se intenta más" || true; } | grep -E "ERROR|panicked" || true)
+if [[ -n $ERRORES ]]; then
+  echo "  ✘ el registro tiene errores:"; head -5 <<<"$ERRORES"; FALLAS=$((FALLAS+1))
 else
   echo "  ✔ el registro no tiene ERROR ni pánicos"
 fi
