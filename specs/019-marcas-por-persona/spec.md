@@ -7,10 +7,10 @@ quien tiene marcas asignadas solo ve lo de esas marcas». Va en `usuarios` (013,
 Administrador y admin-plataforma).
 
 ## Requisitos
-1. El Administrador asigna o quita marcas a una persona de su empresa (solo marcas de esa empresa). La asignación queda en
+1. **[019-R1]** El Administrador asigna o quita marcas a una persona de su empresa (solo marcas de esa empresa). La asignación queda en
    la auditoría de usuarios con la forma común.
-2. Una consulta pública «marcas que ve esta persona en esta empresa» que usan los demás módulos para filtrar.
-3. Cada empresa ve solo lo suyo (RLS); otra empresa = 404.
+2. **[019-R2]** Una consulta pública «marcas que ve esta persona en esta empresa» que usan los demás módulos para filtrar.
+3. **[019-R3]** Cada empresa ve solo lo suyo (RLS); otra empresa = 404.
 
 ## Aclarado (respuestas del dueño, 2026-12-16)
 1. **Sin marcas asignadas ve todas.** Asignar sirve para restringir; nada cambia para las empresas existentes.
@@ -19,6 +19,9 @@ Administrador y admin-plataforma).
 3. **Filtra todo lo que tiene marca:** chats, seguimiento (leads y oportunidades), publicaciones y, después, eventos y
    ventas por la marca del producto. Cada módulo filtra con la consulta del requisito 2.
 4. **Orden:** el plan se aprueba ahora; el código empieza cuando el #19 (permisos) y el #22 (marcas) estén en main.
+5. **El trabajador de publicaciones no vuelve a comprobar las marcas** (decisión del agente principal, 2026-12-16): al pedir se
+   comprueba que la persona vea la marca, y el trabajador ya vuelve a comprobar el permiso de pedir. Si el Administrador le
+   quita la marca a la persona entre el pedido y la producción, la publicación se produce igual.
 
 ## Criterios de éxito
 1. `scripts/verificar.sh` en 0 (dominio, casos de uso, PostgreSQL 18 con RLS rota a propósito).

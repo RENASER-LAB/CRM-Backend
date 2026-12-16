@@ -64,10 +64,15 @@ where
     C: ComandosMarcasDePersona + 'static,
     Q: ConsultasUsuarios + 'static,
 {
-    let ruta = "/v1/empresas/{empresa_id}/usuarios/{usuario_id}/marcas";
     Router::new()
-        .route(ruta, put(comandos::asignar_marcas::<C>).with_state(comandos))
-        .route(ruta, get(consultas::ver_marcas::<Q>).with_state(consultas))
+        .route(
+            "/v1/empresas/{empresa_id}/usuarios/{usuario_id}/marcas",
+            put(comandos::asignar_marcas::<C>).with_state(comandos),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/usuarios/{usuario_id}/marcas",
+            get(consultas::ver_marcas::<Q>).with_state(consultas),
+        )
 }
 
 /// Ids de una ruta con empresa y persona. Los usan los handlers de los dos lados.

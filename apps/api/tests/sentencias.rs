@@ -52,7 +52,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// de su auditoría; editar (8) y registrar un consentimiento (8), el `INSERT` de la auditoría. La auditoría de la empresa
 /// suma el tercer módulo (`BEGIN`, `set_config`, `SELECT` y `COMMIT`): 11 → 15. Agregar una identidad (10) suma a editar el
 /// `INSERT` de la identidad; quitar la principal de su tipo (11) suma el `DELETE` y el `UPDATE` que promueve a la siguiente.
-const TOPES: [(&str, usize); 39] = [
+const TOPES: [(&str, usize); 41] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -76,6 +76,11 @@ const TOPES: [(&str, usize); 39] = [
         7,
     ),
     ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 8),
+    // Marcas de una persona (spec 019): leerlas mide 7, como las otras lecturas de usuarios. Asignarlas mide 13: reconocer a la
+    // persona (3), el estado de la empresa (1), las marcas activas de empresas (4, su propia transacción) y la transacción de
+    // escribir (5: bloquear la membresía, reemplazar el conjunto, anotar la auditoría y cerrar, con su BEGIN).
+    ("PUT /v1/empresas/{id}/usuarios/{usuario}/marcas", 13),
+    ("GET /v1/empresas/{id}/usuarios/{usuario}/marcas", 7),
     // Marcas (spec 012, T1): 3 de reconocer a la persona, 1 de leer la empresa y la marca en su transacción de empresa
     // (BEGIN, set_config, sentencia, COMMIT). Archivar y activar cargan la marca antes (otra transacción) para aplicar el
     // método del dominio y luego guardan el estado.
@@ -92,9 +97,13 @@ const TOPES: [(&str, usize); 39] = [
     // Publicaciones (spec 012, T9), medido con una persona ya enlazada: 15 al pedir (empresa, marca, encolar y auditoría, cada
     // uno en su transacción de empresa), 7 al listar (empresa y página) y 10 al ver (empresa y la publicación con sus láminas,
     // hashtags y avisos en una sola transacción).
-    ("POST /v1/empresas/{id}/publicaciones/pedidos", 15),
-    ("GET /v1/empresas/{id}/publicaciones", 7),
-    ("GET /v1/empresas/{id}/publicaciones/{publicacion}", 10),
+    //
+    // Spec 019: pedir, listar y ver suman las marcas que ve la persona (`marcas_visibles` de usuarios, una transacción de
+    // empresa de 4 viajes: BEGIN, set_config, SELECT y COMMIT): pedir 15 → 19, listar 7 → 11 y ver 10 → 14. Ver cómo va un pedido
+    // no cambia.
+    ("POST /v1/empresas/{id}/publicaciones/pedidos", 19),
+    ("GET /v1/empresas/{id}/publicaciones", 11),
+    ("GET /v1/empresas/{id}/publicaciones/{publicacion}", 14),
     // Cómo va un pedido, medido: 7 como listar (reconocer a la persona, leer la empresa y leer el trabajo de la cola de IA, cada
     // lectura en su transacción de empresa).
     ("GET /v1/empresas/{id}/publicaciones/pedidos/{trabajo}", 7),
@@ -456,6 +465,27 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         m.medir(nombre, ok, &t, Method::POST, &format!("{marca}/{accion}"), None)
             .await;
     }
+
+    // Marcas de una persona (spec 019): asignar una marca a Ana y leerlas. Ana es Gerencia: sigue viendo todas.
+    let marca_de_ana = json!({"marcas": [marca.rsplit('/').next().unwrap()]});
+    m.medir(
+        "PUT /v1/empresas/{id}/usuarios/{usuario}/marcas",
+        ok,
+        &t,
+        Method::PUT,
+        &format!("{ana}/marcas"),
+        Some(marca_de_ana),
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/usuarios/{usuario}/marcas",
+        ok,
+        &t,
+        Method::GET,
+        &format!("{ana}/marcas"),
+        None,
+    )
+    .await;
 
     publicaciones(&mut m, &t, &empresa, &marca).await;
 
