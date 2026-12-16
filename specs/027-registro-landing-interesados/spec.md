@@ -55,7 +55,7 @@ una carrera). La oportunidad puede ser una reusada aunque `nuevo` sea `true`.
 
 ## Requisitos
 - **027-R1** `registrar` valida primero todo lo que recibe y no toca nada si algo falla: `id_externo`, nombre (2 a 120), correo
-  válido, versión (1 a 40) y texto (1 a 2 000) del consentimiento, hasta 50 respuestas sin repetir pregunta y valores de 1 a 2 000 caracteres sin controles; el
+  válido, versión (1 a 40) y texto (1 a 2 000) del consentimiento, hasta 50 respuestas sin repetir pregunta, hasta 20 valores por respuesta (se cuentan antes de recorrerlos) y valores de 1 a 2 000 caracteres sin controles; el
   teléfono E.164 lo valida contactos. Falla con `DatoInvalido{campo}`.
 - **027-R2** Sin `otorgado` el registro es `SinConsentimiento`: no se crea ni el contacto.
 - **027-R3** Busca o crea el contacto por teléfono (`contactos-api`) y registra la aceptación con versión, texto, IP y la hora del

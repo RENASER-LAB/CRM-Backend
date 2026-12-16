@@ -11,6 +11,8 @@ use uuid::Uuid;
 
 /// Cuántas respuestas admite un registro.
 pub const MAX_RESPUESTAS: usize = 50;
+/// Cuántos valores admite una respuesta (una opción múltiple): se cuentan antes de recorrer ninguno.
+pub const MAX_VALORES: usize = 20;
 /// Largo máximo de una respuesta (todos sus valores juntos, uno por línea), como la tabla `lead_respuestas`.
 pub const MAX_RESPUESTA: usize = 2_000;
 const MAX_ID_EXTERNO: usize = 200;
@@ -130,7 +132,8 @@ fn correo(valor: &str) -> Result<String, ErrorDato> {
     }
 }
 
-/// Las respuestas: sin repetir pregunta, cada valor limpio y las de cero valores se omiten (una pregunta sin responder).
+/// Las respuestas: como máximo [`MAX_RESPUESTAS`], cada una con hasta [`MAX_VALORES`] valores (se cuentan antes de recorrerlos),
+/// sin repetir pregunta, cada valor limpio y las de cero valores se omiten (una pregunta sin responder).
 fn respuestas(entradas: &[(PreguntaId, Vec<&str>)]) -> Result<Vec<(PreguntaId, String)>, ErrorDato> {
     if entradas.len() > MAX_RESPUESTAS {
         return Err(error("respuestas", "son demasiadas"));
@@ -140,6 +143,9 @@ fn respuestas(entradas: &[(PreguntaId, Vec<&str>)]) -> Result<Vec<(PreguntaId, S
     for (pregunta, valores) in entradas {
         if !vistas.insert(*pregunta) {
             return Err(error("respuestas", "una pregunta viene repetida"));
+        }
+        if valores.len() > MAX_VALORES {
+            return Err(error("respuestas", "una respuesta trae demasiados valores"));
         }
         if valores.is_empty() {
             continue;
@@ -407,6 +413,47 @@ mod pruebas {
             })
             .min()
             .unwrap()
+    }
+
+    #[test]
+    fn una_respuesta_admite_hasta_veinte_valores_y_el_tope_se_mira_antes_de_recorrerlos() {
+        // Aceptación: 027-A7
+        // Seguridad: sin tope, una respuesta con millones de valores obliga a limpiar cada uno antes de rechazarla.
+        let p = PreguntaId::desde(Uuid::from_u128(11));
+        let veinte: Vec<&str> = vec!["x"; MAX_VALORES];
+        assert!(
+            NuevoLead::validar(
+                DatosDeLead {
+                    respuestas: vec![(p, veinte)],
+                    ..base()
+                },
+                ahora()
+            )
+            .is_ok()
+        );
+        let veintiuno: Vec<&str> = vec!["x"; MAX_VALORES + 1];
+        assert_eq!(
+            campo(DatosDeLead {
+                respuestas: vec![(p, veintiuno)],
+                ..base()
+            }),
+            "respuestas"
+        );
+        // Con un valor malo AL FINAL de millones de buenos, el rechazo es por la cantidad y llega al instante.
+        let muchos: Vec<&str> = vec!["x"; 5_000_000];
+        let t = std::time::Instant::now();
+        assert_eq!(
+            campo(DatosDeLead {
+                respuestas: vec![(p, muchos)],
+                ..base()
+            }),
+            "respuestas"
+        );
+        assert!(
+            t.elapsed() < std::time::Duration::from_millis(40),
+            "tardó {:?}",
+            t.elapsed()
+        );
     }
 
     #[test]
