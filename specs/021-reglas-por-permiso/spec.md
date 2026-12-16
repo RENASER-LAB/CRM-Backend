@@ -10,12 +10,12 @@ el permiso, así el Administrador las puede ajustar. El comportamiento inicial n
 permisos iniciales de los roles base (#19).
 
 ## Requisitos
-1. Crear, editar, archivar y activar marcas usan `actor.puede(empresa, Permiso::MarcasManejar, activa)`; listar y ver
+1. **[021-R1]** Crear, editar, archivar y activar marcas usan `actor.puede(empresa, Permiso::MarcasManejar, activa)`; listar y ver
    marcas usan `Permiso::MarcasVer` (los 5 roles base lo tienen de inicio).
-2. Pedir publicaciones usa `Permiso::PublicacionesPedir`, y ver o listar publicaciones y el estado de un pedido usan
+2. **[021-R2]** Pedir publicaciones usa `Permiso::PublicacionesPedir`, y ver o listar publicaciones y el estado de un pedido usan
    `Permiso::PublicacionesVer`. El trabajador vuelve a comprobar `PublicacionesPedir` de quien pidió.
-3. Se quitan `Actor::manejar_marcas` y `Actor::pedir_publicaciones` del kernel, sin dejar duplicados.
-4. Las negaciones siguen pasando por `Acceso::registrar`, y lo ajeno sigue siendo 404.
+3. Se quitan `Actor::manejar_marcas` y `Actor::pedir_publicaciones` del kernel, sin dejar duplicados (lo comprueba el compilador: no lleva id de aceptación).
+4. **[021-R4]** Las negaciones siguen pasando por `Acceso::registrar`, y lo ajeno sigue siendo 404.
 
 ## Cambio de comportamiento (anotado)
 Listar y ver marcas pasa a pedir `MarcasVer`. En los permisos iniciales los 5 roles lo tienen, así que hoy nadie pierde

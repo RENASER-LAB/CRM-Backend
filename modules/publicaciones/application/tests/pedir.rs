@@ -350,6 +350,7 @@ async fn sin_red_se_usa_instagram_y_con_red_se_respeta() {
     assert_eq!(PLATAFORMA_POR_DEFECTO, Plataforma::Instagram);
 }
 
+// Aceptación: 021-R2
 // Seguridad: sin `publicaciones:pedir` no se pide, aunque el rol ya viera publicaciones.
 #[tokio::test]
 async fn sin_el_permiso_de_pedir_no_se_pide_y_no_se_encola_nada() {

@@ -321,6 +321,7 @@ async fn la_pagina_trae_el_cursor_de_su_ultima_fila_y_con_el_se_sigue() {
     assert!(tercera.siguiente.is_none(), "la última página no trae cursor");
 }
 
+// Aceptación: 021-R2
 // Seguridad: sin `publicaciones:ver` no se lista ni se ve, aunque el rol pueda pedir.
 #[tokio::test]
 async fn sin_el_permiso_de_ver_no_se_lista_ni_se_ve() {

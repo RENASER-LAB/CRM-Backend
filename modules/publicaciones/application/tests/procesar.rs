@@ -296,6 +296,7 @@ async fn si_quien_pidio_ya_no_puede_falla_sin_producir() {
             MarcasDoble::default(),
         ),
         (
+            // Aceptación: 021-R2
             // Seguridad: el Administrador le quitó `publicaciones:pedir` a su rol después de que pidió.
             "permiso quitado al rol",
             ActoresDoble::default().con(
