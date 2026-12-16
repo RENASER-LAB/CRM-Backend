@@ -83,6 +83,12 @@ enlaces_pago, pagos y reembolsos.
 10. **Anular sin pagos:** un pedido abierto también se puede anular (abierto → anulado).
 11. **Monto distinto:** una captura validada por un monto que no es ni el total ni la separación también sale como excepción,
     no solo los pagos de pasarela.
+12. **Código de entrada (2026-12-16, al cerrar T2):** las letras salen solas de las 3 primeras letras del nombre del evento, sin
+    tildes («Taller de liderazgo» → `TAL`); Gerencia no las cambia. Dos eventos con las mismas letras siguen la numeración.
+13. **Recordatorios con la hora ya pasada:** se mandan de inmediato, no se saltan.
+14. **Oferta vencida:** la persona vuelve a entrar al **final de la cola** y se le puede ofrecer otra vez.
+15. **Cancelar sin pagar** (consecuencia de 10): una inscripción registrada también se puede cancelar, y libera su cupo.
+16. **El chatbot va aparte:** lo lleva el dueño por su lado; nada de esta fase lo construye ni depende de él.
 
 ## Escenarios (los de `escenarios.md` que ya tienen prueba)
 ### Ventas
