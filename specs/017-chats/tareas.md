@@ -17,4 +17,4 @@ verificador independiente. Un commit por cada tarea terminada.
 - [x] T10 `architecture-tests`: `conversaciones` en `MODULOS_CQRS` y en el conteo de crates.
 - [x] T11 Seguridad demostrada fallando: `apps/api/tests/chats_seguridad.rs` (A25, A27, A28, A29, A30, A33).
 - [x] T12 E2E: sección «Chats» de `scripts/e2e.sh`.
-- [ ] T13 `PROGRESO.md`, `funcionalidades.json`, rama al día con `main` y la base, `verificar.sh` y `e2e.sh` en 0.
+- [x] T13 `PROGRESO.md`, `funcionalidades.json`, rama al día con `main` y la base, `verificar.sh` y `e2e.sh` en 0.

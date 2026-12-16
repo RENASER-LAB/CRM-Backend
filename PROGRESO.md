@@ -89,6 +89,9 @@ Corto a propósito: lo viejo se borra (queda en git).
 - Los mensajes del equipo salen por una cola de salida (`conversaciones.salidas`: arriendo de 120 s, 5 arriendos, lote de 50)
   que lee y confirma el bot por la API; el contrato público es `conversaciones_api::SalidaDeMensajes`, para que Meta envíe
   directo más adelante.
+- `scripts/verificar.sh` en 0 (546 pruebas contadas con las repeticiones de concurrencia) y `scripts/e2e.sh` en 0 (135 comprobaciones,
+  con la sección «Chats» y el bot de prueba por `client_credentials`). Seguridad demostrada fallando: 7 rupturas en la base y 10 en el
+  código, cada una vista caer y restaurada. Sin revisor ni verificador independientes todavía.
 - Pendiente del dueño: las 12 preguntas y las 6 decisiones del agente al final de la spec.
 
 ## Siguiente paso
