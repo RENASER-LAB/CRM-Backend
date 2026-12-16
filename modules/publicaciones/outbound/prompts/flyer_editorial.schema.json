@@ -1,0 +1,90 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "publications"
+  ],
+  "properties": {
+    "publications": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "angle",
+          "kicker",
+          "subtitle",
+          "bullets",
+          "cta_text",
+          "visual",
+          "person_pose",
+          "hook",
+          "caption",
+          "cta",
+          "hashtags",
+          "risk_flags",
+          "trend_used"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B",
+              "C"
+            ]
+          },
+          "angle": {
+            "type": "string"
+          },
+          "kicker": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": "string"
+          },
+          "bullets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cta_text": {
+            "type": "string"
+          },
+          "visual": {
+            "type": "string"
+          },
+          "person_pose": {
+            "type": "string"
+          },
+          "hook": {
+            "type": "string"
+          },
+          "caption": {
+            "type": "string"
+          },
+          "cta": {
+            "type": "string"
+          },
+          "hashtags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "risk_flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "trend_used": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

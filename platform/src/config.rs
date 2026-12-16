@@ -1,6 +1,7 @@
 //! Configuración del servicio, leída una sola vez de las variables de entorno al arrancar.
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// Lo que el servicio necesita para arrancar. Los secretos (la URL de la base) nunca se imprimen.
@@ -16,6 +17,8 @@ pub struct Config {
     pub intervalo_roles_base: Duration,
     pub keycloak: Keycloak,
     pub smtp: Smtp,
+    /// El agente de publicaciones (spec 012). Apagado por defecto.
+    pub agente: Agente,
 }
 
 /// Cómo hablar con Keycloak para validar tokens. Las cuatro variables son obligatorias: sin login no se arranca.
@@ -60,6 +63,66 @@ impl std::fmt::Debug for Smtp {
     }
 }
 
+/// El agente de publicaciones (spec 012): el puente de ChatGPT, `render`, dónde se guardan archivos y sesiones, los topes de
+/// cada trabajo y cada cuánto mira la cola. Con `encendido = false` (por defecto) el servicio arranca sin el puente ni
+/// `render`: los pedidos se aceptan y esperan en la cola. El token del puente nunca se imprime, tampoco con `{:?}`.
+#[derive(Clone)]
+pub struct Agente {
+    /// Si el trabajador toma pedidos de la cola. Apagado, no se necesita ni el puente ni `render`.
+    pub encendido: bool,
+    /// Dirección del puente de ChatGPT (imágenes): solo `http`, red interna.
+    pub puente_url: String,
+    /// Token del puente. Obligatorio solo con el agente encendido. Nunca se imprime.
+    pub puente_token: Option<String>,
+    /// Tiempo máximo de un pedido de imagen al puente.
+    pub puente_tiempo: Duration,
+    /// Dirección del servicio `render` (plantillas de láminas).
+    pub render_url: String,
+    /// Tiempo máximo de un pedido a `render`.
+    pub render_tiempo: Duration,
+    /// Carpeta donde se guardan los bytes de las imágenes (el almacén en disco de `archivos`).
+    pub dir_archivos: PathBuf,
+    /// Tope de bytes de un archivo guardado; al menos 1.
+    pub max_bytes_archivo: u64,
+    /// Carpeta con las sesiones de ChatGPT (una subcarpeta por conexión); nunca va a la base.
+    pub dir_sesiones: PathBuf,
+    /// Tiempo máximo de cada llamada de texto o juicio a la IA.
+    pub tiempo_texto: Duration,
+    /// Dirección que reemplaza a `chatgpt.com` en las llamadas de texto (`CRM_TEXTO_CHATGPT_URL`). Solo para pruebas locales
+    /// y el E2E: debe ser `http` en esta máquina. Sin ella (lo normal) el texto va al backend de ChatGPT que usa Rig.
+    pub texto_url: Option<String>,
+    /// Topes de un trabajo: llamadas a la IA, imágenes y tiempo total. Pasos y tiempo, al menos 1.
+    pub max_pasos: u16,
+    pub max_imagenes: u16,
+    pub tiempo_trabajo: Duration,
+    /// Rango de láminas de un carrusel (mínimo desde 1; el máximo no puede ser menor).
+    pub laminas_min: u8,
+    pub laminas_max: u8,
+    /// Descanso del trabajador cuando la cola quedó sin pedidos; al menos 1 ms.
+    pub intervalo: Duration,
+    /// Cuántos pedidos toma el trabajador seguidos antes de descansar; al menos 1.
+    pub trabajos_por_vuelta: u16,
+    /// Cuánto espera un trabajo sin cupo cuando la conexión no dice cuándo se renueva.
+    pub espera_sin_cupo: Duration,
+}
+
+impl std::fmt::Debug for Agente {
+    /// Muestra la configuración sin el token del puente.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Agente")
+            .field("encendido", &self.encendido)
+            .field("puente_url", &self.puente_url)
+            .field("puente_token", &self.puente_token.as_ref().map(|_| "***"))
+            .field("render_url", &self.render_url)
+            .field("dir_archivos", &self.dir_archivos)
+            .field("dir_sesiones", &self.dir_sesiones)
+            .field("max_pasos", &self.max_pasos)
+            .field("max_imagenes", &self.max_imagenes)
+            .field("tiempo_trabajo", &self.tiempo_trabajo)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Una variable de entorno que falta o no se puede leer.
 #[derive(Debug, thiserror::Error)]
 pub enum ErrorConfig {
@@ -72,11 +135,39 @@ pub enum ErrorConfig {
 /// Dirección por defecto: solo esta máquina. Hasta que el login con Keycloak esté listo, el servicio no se expone.
 const DIRECCION_POR_DEFECTO: &str = "127.0.0.1:3700";
 
+/// Valores por defecto del agente de publicaciones: servicios propios en esta máquina, archivos y sesiones en carpetas
+/// locales y topes de un trabajo que alcanzan para un carrusel de 10 láminas con un reintento de control de calidad por
+/// lámina (1 redacción, 1 fuente, 20 pintadas y 20 revisiones caben en 60 pasos y 24 imágenes).
+const PUENTE_URL_POR_DEFECTO: &str = "http://127.0.0.1:8791";
+const RENDER_URL_POR_DEFECTO: &str = "http://127.0.0.1:8790";
+const DIR_ARCHIVOS_POR_DEFECTO: &str = "datos/archivos";
+const DIR_SESIONES_POR_DEFECTO: &str = "datos/sesiones-chatgpt";
+const MAX_BYTES_ARCHIVO_POR_DEFECTO: u64 = 20 * 1024 * 1024;
+const PUENTE_TIEMPO_S_POR_DEFECTO: u64 = 300;
+const RENDER_TIEMPO_S_POR_DEFECTO: u64 = 120;
+const TIEMPO_TEXTO_S_POR_DEFECTO: u64 = 120;
+const MAX_PASOS_POR_DEFECTO: u16 = 60;
+const MAX_IMAGENES_POR_DEFECTO: u16 = 24;
+const TIEMPO_TRABAJO_S_POR_DEFECTO: u64 = 1800;
+const LAMINAS_MIN_POR_DEFECTO: u8 = 3;
+const LAMINAS_MAX_POR_DEFECTO: u8 = 10;
+const INTERVALO_AGENTE_MS_POR_DEFECTO: u64 = 5_000;
+const TRABAJOS_POR_VUELTA_POR_DEFECTO: u16 = 3;
+const ESPERA_SIN_CUPO_S_POR_DEFECTO: u64 = 3600;
+/// Los únicos comienzos que acepta `CRM_TEXTO_CHATGPT_URL`: texto sin TLS, solo hacia esta máquina. Así la variable no
+/// puede mandar el token de la sesión de ChatGPT a un servidor ajeno.
+/// Hosts de esta máquina que acepta `CRM_TEXTO_CHATGPT_URL`, tal como los deja el parser de URL (el IPv6 entre corchetes).
+const TEXTO_URL_SOLO_ESTA_MAQUINA: [&str; 3] = ["127.0.0.1", "localhost", "[::1]"];
+
 impl Config {
     /// Lee la configuración con [`Self::leer`]: `DATABASE_URL`, las cuatro `KEYCLOAK_*` y `CRM_SMTP_MODO`, `CRM_SMTP_HOST`
     /// y `CRM_SMTP_REMITENTE` son obligatorias; `DATABASE_URL_MIGRACIONES`, `CRM_SMTP_PUERTO`, `CRM_SMTP_USUARIO` y
     /// `CRM_SMTP_CLAVE` son opcionales; `CRM_DIRECCION`, `CRM_MAX_CONEXIONES`, `CRM_TIEMPO_PEDIDO_MS` y
-    /// `CRM_ROLES_BASE_INTERVALO_MS` (60 000 por defecto, al menos 1) tienen valor por defecto.
+    /// `CRM_ROLES_BASE_INTERVALO_MS` (60 000 por defecto, al menos 1) tienen valor por defecto. El agente de publicaciones se
+    /// configura con las `CRM_AGENTE_*`, `CRM_PUENTE_CHATGPT_*`, `CRM_RENDER_*`, `CRM_ARCHIVOS_*`, `CRM_SESIONES_CHATGPT_DIR` y,
+    /// solo en pruebas locales, `CRM_TEXTO_CHATGPT_URL`
+    /// (ver [`Agente`] y [`Self::leer_agente`]); todas tienen valor por defecto salvo el token del puente, obligatorio solo
+    /// con el agente encendido.
     pub fn desde_entorno() -> Result<Self, ErrorConfig> {
         Self::leer(|clave| std::env::var(clave).ok())
     }
@@ -124,6 +215,122 @@ impl Config {
             intervalo_roles_base: Duration::from_millis(intervalo_ms),
             keycloak,
             smtp,
+            agente: Self::leer_agente(&var)?,
+        })
+    }
+
+    /// Lee el bloque del agente de publicaciones. Todas las variables son opcionales y traen un valor seguro; el agente
+    /// arranca apagado (`CRM_AGENTE_ENCENDIDO`: `true`, `false`, `1` o `0`). Con el agente encendido el token del puente
+    /// (`CRM_PUENTE_CHATGPT_TOKEN`) es obligatorio y no puede estar en blanco. Rechaza ceros donde no sirven (pasos, tiempos,
+    /// intervalo, trabajos por vuelta, bytes) y un rango de láminas al revés.
+    fn leer_agente(var: &impl Fn(&str) -> Option<String>) -> Result<Agente, ErrorConfig> {
+        let encendido = match var("CRM_AGENTE_ENCENDIDO").as_deref() {
+            None | Some("false" | "0") => false,
+            Some("true" | "1") => true,
+            Some(otro) => {
+                return Err(ErrorConfig::Invalida("CRM_AGENTE_ENCENDIDO", otro.to_owned()));
+            }
+        };
+        let puente_token = var("CRM_PUENTE_CHATGPT_TOKEN").filter(|t| !t.trim().is_empty());
+        if encendido && puente_token.is_none() {
+            return Err(ErrorConfig::Falta("CRM_PUENTE_CHATGPT_TOKEN"));
+        }
+        let segundos = |clave: &'static str, por_defecto: u64| -> Result<Duration, ErrorConfig> {
+            let s: u64 = numero_o(var, clave, por_defecto)?;
+            if s == 0 {
+                return Err(ErrorConfig::Invalida(clave, "0".into()));
+            }
+            Ok(Duration::from_secs(s))
+        };
+        let max_bytes_archivo: u64 = numero_o(var, "CRM_ARCHIVOS_MAX_BYTES", MAX_BYTES_ARCHIVO_POR_DEFECTO)?;
+        let max_pasos: u16 = numero_o(var, "CRM_AGENTE_MAX_PASOS", MAX_PASOS_POR_DEFECTO)?;
+        let intervalo_ms: u64 = numero_o(var, "CRM_AGENTE_INTERVALO_MS", INTERVALO_AGENTE_MS_POR_DEFECTO)?;
+        let trabajos_por_vuelta: u16 = numero_o(
+            var,
+            "CRM_AGENTE_TRABAJOS_POR_VUELTA",
+            TRABAJOS_POR_VUELTA_POR_DEFECTO,
+        )?;
+        let laminas_min: u8 = numero_o(var, "CRM_AGENTE_LAMINAS_MIN", LAMINAS_MIN_POR_DEFECTO)?;
+        let laminas_max: u8 = numero_o(var, "CRM_AGENTE_LAMINAS_MAX", LAMINAS_MAX_POR_DEFECTO)?;
+        for (clave, es_cero) in [
+            ("CRM_ARCHIVOS_MAX_BYTES", max_bytes_archivo == 0),
+            ("CRM_AGENTE_MAX_PASOS", max_pasos == 0),
+            ("CRM_AGENTE_INTERVALO_MS", intervalo_ms == 0),
+            ("CRM_AGENTE_TRABAJOS_POR_VUELTA", trabajos_por_vuelta == 0),
+            ("CRM_AGENTE_LAMINAS_MIN", laminas_min == 0),
+        ] {
+            if es_cero {
+                return Err(ErrorConfig::Invalida(clave, "0".into()));
+            }
+        }
+        if laminas_max < laminas_min {
+            return Err(ErrorConfig::Invalida(
+                "CRM_AGENTE_LAMINAS_MAX",
+                format!("{laminas_max} es menor que el mínimo {laminas_min}"),
+            ));
+        }
+        let tiempo_trabajo = segundos("CRM_AGENTE_TIEMPO_TRABAJO_S", TIEMPO_TRABAJO_S_POR_DEFECTO)?;
+        let pasos_de_tiempo = [
+            (
+                "CRM_PUENTE_CHATGPT_TIEMPO_S",
+                segundos("CRM_PUENTE_CHATGPT_TIEMPO_S", PUENTE_TIEMPO_S_POR_DEFECTO)?,
+            ),
+            (
+                "CRM_RENDER_TIEMPO_S",
+                segundos("CRM_RENDER_TIEMPO_S", RENDER_TIEMPO_S_POR_DEFECTO)?,
+            ),
+            (
+                "CRM_AGENTE_TIEMPO_TEXTO_S",
+                segundos("CRM_AGENTE_TIEMPO_TEXTO_S", TIEMPO_TEXTO_S_POR_DEFECTO)?,
+            ),
+        ];
+        // Un paso no puede durar más que el trabajo entero: el arriendo de la cola se calcula con el tiempo del trabajo y el
+        // paso más largo, y un paso mayor que el trabajo no tendría sentido.
+        for (clave, tiempo) in pasos_de_tiempo {
+            if tiempo > tiempo_trabajo {
+                return Err(ErrorConfig::Invalida(
+                    clave,
+                    format!(
+                        "{} s es más que el tiempo máximo de un trabajo (CRM_AGENTE_TIEMPO_TRABAJO_S = {} s)",
+                        tiempo.as_secs(),
+                        tiempo_trabajo.as_secs()
+                    ),
+                ));
+            }
+        }
+        let texto_url = var("CRM_TEXTO_CHATGPT_URL").filter(|u| !u.trim().is_empty());
+        if let Some(url) = &texto_url
+            && !es_de_esta_maquina(url)
+        {
+            return Err(ErrorConfig::Invalida(
+                "CRM_TEXTO_CHATGPT_URL",
+                "debe ser http en esta máquina (127.0.0.1, localhost o [::1])".into(),
+            ));
+        }
+        Ok(Agente {
+            encendido,
+            puente_url: numero_o(var, "CRM_PUENTE_CHATGPT_URL", PUENTE_URL_POR_DEFECTO.to_owned())?,
+            puente_token,
+            puente_tiempo: segundos("CRM_PUENTE_CHATGPT_TIEMPO_S", PUENTE_TIEMPO_S_POR_DEFECTO)?,
+            render_url: numero_o(var, "CRM_RENDER_URL", RENDER_URL_POR_DEFECTO.to_owned())?,
+            render_tiempo: segundos("CRM_RENDER_TIEMPO_S", RENDER_TIEMPO_S_POR_DEFECTO)?,
+            dir_archivos: numero_o(var, "CRM_ARCHIVOS_DIR", PathBuf::from(DIR_ARCHIVOS_POR_DEFECTO))?,
+            max_bytes_archivo,
+            dir_sesiones: numero_o(
+                var,
+                "CRM_SESIONES_CHATGPT_DIR",
+                PathBuf::from(DIR_SESIONES_POR_DEFECTO),
+            )?,
+            tiempo_texto: segundos("CRM_AGENTE_TIEMPO_TEXTO_S", TIEMPO_TEXTO_S_POR_DEFECTO)?,
+            texto_url,
+            max_pasos,
+            max_imagenes: numero_o(var, "CRM_AGENTE_MAX_IMAGENES", MAX_IMAGENES_POR_DEFECTO)?,
+            tiempo_trabajo,
+            laminas_min,
+            laminas_max,
+            intervalo: Duration::from_millis(intervalo_ms),
+            trabajos_por_vuelta,
+            espera_sin_cupo: segundos("CRM_AGENTE_ESPERA_SIN_CUPO_S", ESPERA_SIN_CUPO_S_POR_DEFECTO)?,
         })
     }
 }
@@ -138,6 +345,19 @@ fn numero_o<T: std::str::FromStr>(
         None => Ok(por_defecto),
         Some(v) => v.parse().map_err(|_| ErrorConfig::Invalida(clave, v)),
     }
+}
+
+/// Si `url` es http hacia esta máquina: la analiza con el parser de URL (no por prefijo) y exige esquema http, host de
+/// [`TEXTO_URL_SOLO_ESTA_MAQUINA`] y nada de usuario ni clave. Así el token de la sesión de ChatGPT no sale a otro
+/// servidor. La usa la lectura de `CRM_TEXTO_CHATGPT_URL`.
+fn es_de_esta_maquina(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|u| {
+        u.scheme() == "http"
+            && u.username().is_empty()
+            && u.password().is_none()
+            && u.host_str()
+                .is_some_and(|h| TEXTO_URL_SOLO_ESTA_MAQUINA.contains(&h))
+    })
 }
 
 #[cfg(test)]
@@ -254,5 +474,210 @@ mod pruebas {
     fn un_numero_mal_escrito_se_rechaza() {
         let r = Config::leer(con(&[("CRM_MAX_CONEXIONES", "diez")]));
         assert!(matches!(r, Err(ErrorConfig::Invalida("CRM_MAX_CONEXIONES", _))));
+    }
+    #[test]
+    fn el_agente_arranca_apagado_y_sin_token_con_valores_por_defecto_seguros() {
+        let a = Config::leer(con(&[])).unwrap().agente;
+        assert!(!a.encendido);
+        assert_eq!(a.puente_token, None);
+        assert_eq!(a.puente_url, "http://127.0.0.1:8791");
+        assert_eq!(a.render_url, "http://127.0.0.1:8790");
+        assert_eq!((a.max_pasos, a.max_imagenes), (60, 24));
+        assert_eq!(a.tiempo_trabajo, Duration::from_secs(1800));
+        assert_eq!((a.laminas_min, a.laminas_max), (3, 10));
+        assert_eq!(a.intervalo, Duration::from_secs(5));
+        assert_eq!(a.trabajos_por_vuelta, 3);
+        assert_eq!(a.max_bytes_archivo, 20 * 1024 * 1024);
+        assert!(a.dir_archivos.is_relative() && a.dir_sesiones.is_relative());
+    }
+
+    #[test]
+    fn un_paso_no_puede_durar_mas_que_el_trabajo_entero() {
+        // El puente por defecto tarda hasta 300 s: un trabajo de 200 s no lo cubre.
+        let r = Config::leer(con(&[("CRM_AGENTE_TIEMPO_TRABAJO_S", "200")]));
+        assert!(
+            matches!(&r, Err(ErrorConfig::Invalida("CRM_PUENTE_CHATGPT_TIEMPO_S", m)) if m.contains("200 s")),
+            "{:?}",
+            r.err()
+        );
+        for (clave, valor) in [
+            ("CRM_RENDER_TIEMPO_S", "700"),
+            ("CRM_AGENTE_TIEMPO_TEXTO_S", "700"),
+        ] {
+            let r = Config::leer(con(&[("CRM_AGENTE_TIEMPO_TRABAJO_S", "600"), (clave, valor)]));
+            assert!(
+                matches!(&r, Err(ErrorConfig::Invalida(c, _)) if *c == clave),
+                "{clave}"
+            );
+        }
+        let ok = Config::leer(con(&[
+            ("CRM_AGENTE_TIEMPO_TRABAJO_S", "300"),
+            ("CRM_PUENTE_CHATGPT_TIEMPO_S", "300"),
+        ]));
+        assert!(ok.is_ok(), "un paso igual al trabajo cabe");
+    }
+
+    #[test]
+    fn la_direccion_del_texto_no_se_engana_con_usuario_ni_barras() {
+        // Hallazgo de la revisión: con prefijos, `http://127.0.0.1:80@evil.com/` pasaba y su host real es evil.com.
+        for mala in [
+            "http://127.0.0.1:80@evil.com/",
+            "http://127.0.0.1@evil.com",
+            "http://usuario:clave@127.0.0.1:4000",
+            "http://evil.com\\@127.0.0.1",
+            "http://127.0.0.1.evil.com",
+        ] {
+            let r = Config::leer(con(&[("CRM_TEXTO_CHATGPT_URL", mala)]));
+            assert!(
+                matches!(r, Err(ErrorConfig::Invalida("CRM_TEXTO_CHATGPT_URL", _))),
+                "{mala}"
+            );
+        }
+    }
+
+    #[test]
+    fn la_direccion_del_texto_solo_acepta_http_en_esta_maquina() {
+        assert_eq!(Config::leer(con(&[])).unwrap().agente.texto_url, None);
+        for ok in [
+            "http://127.0.0.1:4000",
+            "http://localhost",
+            "http://[::1]:9/x",
+            "http://127.0.0.1",
+        ] {
+            let a = Config::leer(con(&[("CRM_TEXTO_CHATGPT_URL", ok)]))
+                .unwrap()
+                .agente;
+            assert_eq!(a.texto_url.as_deref(), Some(ok));
+        }
+        for mala in [
+            "https://127.0.0.1",
+            "http://chatgpt.com",
+            "http://127.0.0.1.ejemplo.pe",
+            "http://localhost.ejemplo.pe:80",
+            "127.0.0.1:4000",
+        ] {
+            let r = Config::leer(con(&[("CRM_TEXTO_CHATGPT_URL", mala)]));
+            assert!(
+                matches!(r, Err(ErrorConfig::Invalida("CRM_TEXTO_CHATGPT_URL", _))),
+                "{mala}"
+            );
+        }
+    }
+
+    #[test]
+    fn el_agente_encendido_exige_el_token_del_puente() {
+        for token in ["", "   "] {
+            let r = Config::leer(con(&[
+                ("CRM_AGENTE_ENCENDIDO", "true"),
+                ("CRM_PUENTE_CHATGPT_TOKEN", token),
+            ]));
+            assert!(
+                matches!(r, Err(ErrorConfig::Falta("CRM_PUENTE_CHATGPT_TOKEN"))),
+                "{token:?}"
+            );
+        }
+        let a = Config::leer(con(&[
+            ("CRM_AGENTE_ENCENDIDO", "1"),
+            ("CRM_PUENTE_CHATGPT_TOKEN", "t-secreto"),
+        ]))
+        .unwrap()
+        .agente;
+        assert!(a.encendido);
+        assert_eq!(a.puente_token.as_deref(), Some("t-secreto"));
+    }
+
+    #[test]
+    fn el_agente_apagado_no_necesita_token_y_acepta_uno_de_sobra() {
+        assert!(Config::leer(con(&[("CRM_AGENTE_ENCENDIDO", "false")])).is_ok());
+        let a = Config::leer(con(&[("CRM_PUENTE_CHATGPT_TOKEN", "t")]))
+            .unwrap()
+            .agente;
+        assert!(!a.encendido);
+    }
+
+    #[test]
+    fn el_interruptor_del_agente_solo_acepta_true_false_1_o_0() {
+        for malo in ["si", "TRUE", "encendido", "2"] {
+            let r = Config::leer(con(&[("CRM_AGENTE_ENCENDIDO", malo)]));
+            assert!(
+                matches!(r, Err(ErrorConfig::Invalida("CRM_AGENTE_ENCENDIDO", _))),
+                "{malo}"
+            );
+        }
+    }
+
+    #[test]
+    fn el_token_del_puente_nunca_sale_en_debug() {
+        let a = Config::leer(con(&[
+            ("CRM_AGENTE_ENCENDIDO", "true"),
+            ("CRM_PUENTE_CHATGPT_TOKEN", "t-secreto-123"),
+        ]))
+        .unwrap()
+        .agente;
+        let texto = format!("{a:?}");
+        assert!(!texto.contains("t-secreto-123"), "{texto}");
+        assert!(texto.contains("***"), "{texto}");
+    }
+
+    #[test]
+    fn los_topes_y_los_tiempos_del_agente_se_pueden_cambiar_pero_no_a_cero() {
+        let a = Config::leer(con(&[
+            ("CRM_AGENTE_MAX_PASOS", "10"),
+            ("CRM_AGENTE_MAX_IMAGENES", "0"),
+            ("CRM_AGENTE_TIEMPO_TRABAJO_S", "600"),
+            ("CRM_AGENTE_INTERVALO_MS", "250"),
+            ("CRM_PUENTE_CHATGPT_URL", "http://chatgpt:8791"),
+            ("CRM_ARCHIVOS_DIR", "/var/crm/archivos"),
+        ]))
+        .unwrap()
+        .agente;
+        // Cero imágenes es válido (un post de solo texto); lo demás se cambió.
+        assert_eq!((a.max_pasos, a.max_imagenes), (10, 0));
+        assert_eq!(a.tiempo_trabajo, Duration::from_secs(600));
+        assert_eq!(a.intervalo, Duration::from_millis(250));
+        assert_eq!(a.puente_url, "http://chatgpt:8791");
+        assert_eq!(a.dir_archivos, PathBuf::from("/var/crm/archivos"));
+        for clave in [
+            "CRM_AGENTE_MAX_PASOS",
+            "CRM_AGENTE_TIEMPO_TRABAJO_S",
+            "CRM_AGENTE_TIEMPO_TEXTO_S",
+            "CRM_PUENTE_CHATGPT_TIEMPO_S",
+            "CRM_RENDER_TIEMPO_S",
+            "CRM_AGENTE_ESPERA_SIN_CUPO_S",
+            "CRM_AGENTE_INTERVALO_MS",
+            "CRM_AGENTE_TRABAJOS_POR_VUELTA",
+            "CRM_ARCHIVOS_MAX_BYTES",
+            "CRM_AGENTE_LAMINAS_MIN",
+        ] {
+            let r = Config::leer(con(&[(clave, "0")]));
+            assert!(
+                matches!(&r, Err(ErrorConfig::Invalida(c, _)) if *c == clave),
+                "{clave}: {:?}",
+                r.err()
+            );
+        }
+    }
+
+    #[test]
+    fn el_rango_de_laminas_al_reves_o_mal_escrito_se_rechaza() {
+        let al_reves = Config::leer(con(&[
+            ("CRM_AGENTE_LAMINAS_MIN", "5"),
+            ("CRM_AGENTE_LAMINAS_MAX", "4"),
+        ]));
+        assert!(matches!(
+            al_reves,
+            Err(ErrorConfig::Invalida("CRM_AGENTE_LAMINAS_MAX", _))
+        ));
+        let texto = Config::leer(con(&[("CRM_AGENTE_MAX_PASOS", "muchos")]));
+        assert!(matches!(
+            texto,
+            Err(ErrorConfig::Invalida("CRM_AGENTE_MAX_PASOS", _))
+        ));
+        let ok = Config::leer(con(&[
+            ("CRM_AGENTE_LAMINAS_MIN", "5"),
+            ("CRM_AGENTE_LAMINAS_MAX", "5"),
+        ]))
+        .unwrap();
+        assert_eq!((ok.agente.laminas_min, ok.agente.laminas_max), (5, 5));
     }
 }
