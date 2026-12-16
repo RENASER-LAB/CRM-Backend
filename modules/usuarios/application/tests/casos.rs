@@ -481,7 +481,7 @@ async fn consulta_personas_da_las_personas_activas_de_la_empresa_con_un_permiso(
                 .unwrap();
         ids.push(m.usuario_id);
     }
-    // Eva está suspendida; Rosa, de otra empresa, también atiende pero no cuenta aquí.
+    // contactos:manejar lo tienen Atención y Coordinación. Eva está suspendida; Rosa, de otra empresa, no cuenta aquí.
     s.c.suspender(&admin(), A, ids[3]).await.unwrap();
     s.c.agregar(
         &admin(),
@@ -490,15 +490,18 @@ async fn consulta_personas_da_las_personas_activas_de_la_empresa_con_un_permiso(
     )
     .await
     .unwrap();
-    let con = s.q.con_permiso(A, Permiso::ChatsAtender).await.unwrap();
+    let con = s.q.con_permiso(A, Permiso::ContactosManejar).await.unwrap();
     let mut esperadas = vec![ids[0], ids[1]];
     esperadas.sort();
     let mut vistas: Vec<_> = con.iter().map(|p| p.id).collect();
     vistas.sort();
-    assert_eq!(vistas, esperadas, "solo quien atiende, activo y de esta empresa");
+    assert_eq!(
+        vistas, esperadas,
+        "solo quien maneja contactos, activo y de esta empresa"
+    );
     assert!(con.iter().all(|p| p.nombre == "Rosa Quispe"));
     assert!(
-        s.q.con_permiso(NUEVA, Permiso::ChatsAtender)
+        s.q.con_permiso(NUEVA, Permiso::ContactosManejar)
             .await
             .unwrap()
             .is_empty()
