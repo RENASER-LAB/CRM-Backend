@@ -3,7 +3,7 @@
 //! `contactos-api`.
 
 use crate::vista::ContactoVista;
-use kernel::{ContactoId, EmpresaId, ErrorAlmacen};
+use kernel::{CoberturaConsentimiento, ContactoId, EmpresaId, ErrorAlmacen};
 use std::future::Future;
 use std::net::IpAddr;
 
@@ -50,6 +50,8 @@ pub struct AceptacionParaContactos {
     pub version: String,
     pub texto: String,
     pub ip: Option<IpAddr>,
+    /// Lo que cubre esa aceptación (al menos una cobertura): contactos guarda una fila del historial por cada una.
+    pub cubre: Vec<CoberturaConsentimiento>,
 }
 
 /// Por qué contactos no pudo guardar la aceptación.

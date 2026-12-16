@@ -45,6 +45,7 @@ fn datos_de(r: &RegistroLanding) -> DatosDeLead<'_> {
         correo: r.correo.as_deref(),
         consentimiento_version: &r.consentimiento.version,
         consentimiento_texto: &r.consentimiento.texto,
+        cubre: &r.consentimiento.cubre,
         publicidad: vec![
             ("utm_source", o.utm_source.as_deref()),
             ("utm_medium", o.utm_medium.as_deref()),
@@ -121,6 +122,7 @@ where
                     version: c.version.clone(),
                     texto: c.texto.clone(),
                     ip: c.ip,
+                    cubre: c.cubre.clone(),
                 },
             )
             .await

@@ -103,6 +103,9 @@ una carrera). La oportunidad puede ser una reusada aunque `nuevo` sea `true`.
 12. **[027-A12]** Dado el puerto `EncolarInteres` con su doble, entonces un evento ya ofrecido nunca se vuelve a ofrecer.
 13. **[027-A13]** Dada una aceptación (o una baja) en curso sobre un contacto, cuando llega otra escritura de su historial de consentimientos, entonces
     espera el candado de la fila del contacto: la baja manual y la aceptación de una landing toman el mismo, y el historial queda en el orden en que se decidió.
+14. **[027-A14]** Dada una aceptación que cubre varias finalidades y canales (lo que diga el texto de esa landing), entonces contactos guarda una fila del historial por
+    cobertura, todas con la misma versión, texto e IP; las repetidas se guardan una vez, la misma prueba otra vez no repite filas y una lista vacía es
+    `DatoInvalido{campo: "cubre"}` sin guardar nada, ni el contacto.
 
 ## Preguntas abiertas para el dueño (no se inventó ninguna regla)
 1. **Interesados necesita tablas que `docs/bd/modelo.txt` no tiene.** Una fila por contacto y evento (`etapa` datos o dia, `dia`, `clave` de la

@@ -13,7 +13,9 @@ mod comun;
 use axum::Router;
 use axum::http::{Method, StatusCode};
 use comun::{app_con, crear_empresa, pedir};
-use kernel::{EmpresaId, MarcaId, PreguntaId};
+use kernel::{
+    CanalConsentimiento, CoberturaConsentimiento, EmpresaId, FinalidadConsentimiento, MarcaId, PreguntaId,
+};
 use plataforma::bd::transaccion_de;
 use seguimiento_api::{
     ConsentimientoLanding, ErrorRegistro, LeadRegistrado, OrigenLanding, RegistrarDesdeLanding,
@@ -25,6 +27,11 @@ use uuid::Uuid;
 
 const TEXTO: &str = "Autorizo a RENASER a escribirme por WhatsApp. Puedo pedir la baja respondiendo BAJA.";
 const IP: &str = "203.0.113.9";
+/// Lo que cubre el registro de prueba por defecto: promociones por WhatsApp.
+const WHATSAPP: CoberturaConsentimiento = CoberturaConsentimiento {
+    finalidad: FinalidadConsentimiento::Promociones,
+    canal: CanalConsentimiento::Whatsapp,
+};
 const PREGUNTA_CIUDAD: u128 = 0x41;
 const PREGUNTA_INTERES: u128 = 0x42;
 
@@ -78,6 +85,7 @@ fn registro(id: &str, telefono: &str) -> RegistroLanding {
             texto: TEXTO.into(),
             ip: Some(IP.parse().unwrap()),
             otorgado: true,
+            cubre: vec![WHATSAPP],
         },
         origen: OrigenLanding {
             utm_source: Some("meta".into()),
@@ -917,4 +925,79 @@ async fn una_aceptacion_de_landing_espera_el_candado_del_contacto() {
     candado.commit().await.unwrap();
     assert!(otra.await.unwrap().unwrap().nuevo);
     assert_eq!(contar(&pool, &e, "seguimiento.leads").await, 2);
+}
+
+#[tokio::test]
+async fn la_aceptacion_cubre_lo_que_dice_el_texto_con_una_fila_por_cobertura() {
+    // Aceptación: 027-A14
+    // Seguridad: lo que el texto no dice no queda aceptado, y sin cobertura no se guarda ni el contacto.
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app).await;
+    let s = servicio(&pool);
+    let correo = CoberturaConsentimiento {
+        finalidad: FinalidadConsentimiento::Promociones,
+        canal: CanalConsentimiento::Email,
+    };
+    let recordatorios = CoberturaConsentimiento {
+        finalidad: FinalidadConsentimiento::Recordatorios,
+        canal: CanalConsentimiento::Whatsapp,
+    };
+    let con = |id: &str, version: &str| {
+        let mut r = registro(id, &tel(50));
+        r.consentimiento.cubre = vec![WHATSAPP, correo, recordatorios, WHATSAPP];
+        r.consentimiento.version = version.into();
+        r
+    };
+    s.registrar(empresa_de(&e), con("reg-1", "2026-11-v1"))
+        .await
+        .unwrap();
+    let filas = |pool: PgPool, e: String| async move {
+        let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
+        let f: Vec<(String, String, bool, String, Option<String>, Option<String>, Option<String>)> =
+            sqlx::query_as(
+                "SELECT finalidad, canal, otorgado, fuente, version_texto, texto, host(ip) FROM contactos.consentimientos
+                 ORDER BY finalidad, canal, registrado_en, id",
+            )
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        tx.rollback().await.unwrap();
+        f
+    };
+    let primeras = filas(pool.clone(), e.clone()).await;
+    let pruebas: Vec<(&str, &str)> = primeras.iter().map(|f| (f.0.as_str(), f.1.as_str())).collect();
+    assert_eq!(
+        pruebas,
+        vec![
+            ("promociones", "email"),
+            ("promociones", "whatsapp"),
+            ("recordatorios", "whatsapp")
+        ],
+        "una fila por cobertura y la repetida una sola vez"
+    );
+    for f in &primeras {
+        assert_eq!(
+            (f.2, f.3.as_str(), f.4.as_deref(), f.5.as_deref(), f.6.as_deref()),
+            (true, "landing", Some("2026-11-v1"), Some(TEXTO), Some(IP)),
+            "todas con la misma versión, texto e IP"
+        );
+    }
+    // La misma prueba otra vez no repite filas; otra versión del texto sí las agrega, las tres.
+    s.registrar(empresa_de(&e), con("reg-2", "2026-11-v1"))
+        .await
+        .unwrap();
+    assert_eq!(filas(pool.clone(), e.clone()).await.len(), 3);
+    s.registrar(empresa_de(&e), con("reg-3", "2026-12-v2"))
+        .await
+        .unwrap();
+    assert_eq!(filas(pool.clone(), e.clone()).await.len(), 6);
+    // Sin cobertura no se guarda nada, ni el contacto.
+    let antes = contar(&pool, &e, "contactos.contactos").await;
+    let mut vacia = registro("reg-4", &tel(51));
+    vacia.consentimiento.cubre = vec![];
+    assert_eq!(
+        s.registrar(empresa_de(&e), vacia).await.unwrap_err(),
+        ErrorRegistro::DatoInvalido { campo: "cubre" }
+    );
+    assert_eq!(contar(&pool, &e, "contactos.contactos").await, antes);
 }

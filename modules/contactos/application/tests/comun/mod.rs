@@ -358,8 +358,8 @@ impl GuardarConsentimiento for Almacen {
 }
 
 impl GuardarAceptacionDeLanding for Almacen {
-    /// Como PostgreSQL: el contacto es de la empresa, la
-    /// aceptación se suma al historial (también a quien se había dado de baja), el nombre solo se rellena si estaba vacío y un correo repetido en la empresa se ignora.
+    /// Como PostgreSQL: el contacto es de la empresa, una fila de historial por cada cobertura
+    /// de la aceptación (también a quien se había dado de baja), el nombre solo se rellena si estaba vacío y un correo repetido en la empresa se ignora.
     async fn aceptar_desde_landing(
         &self,
         autor: &Autor,
@@ -371,14 +371,16 @@ impl GuardarAceptacionDeLanding for Almacen {
         if e.completo(empresa, contacto).is_none() {
             return Err(ErrorAceptar::NoExiste);
         }
-        let k = Consentimiento {
-            finalidad: Finalidad::Promociones,
-            canal: Canal::Whatsapp,
-            otorgado: true,
-            fuente: "landing".into(),
-            registrado_en: e.ahora(),
-        };
-        e.historial.push((empresa, contacto, k));
+        for c in &a.cubre {
+            let k = Consentimiento {
+                finalidad: c.finalidad,
+                canal: c.canal,
+                otorgado: true,
+                fuente: "landing".into(),
+                registrado_en: e.ahora(),
+            };
+            e.historial.push((empresa, contacto, k));
+        }
         let correo_libre = a
             .correo
             .as_ref()

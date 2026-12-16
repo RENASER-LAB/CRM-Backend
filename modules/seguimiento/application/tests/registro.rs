@@ -3,8 +3,8 @@
 #![allow(clippy::unwrap_used)]
 
 use kernel::{
-    ActorTipo, Autor, ContactoId, EmpresaId, ErrorAlmacen, LeadId, MarcaId, OportunidadId, PreguntaId,
-    UsuarioId,
+    ActorTipo, Autor, CanalConsentimiento, CoberturaConsentimiento, ContactoId, EmpresaId, ErrorAlmacen,
+    FinalidadConsentimiento, LeadId, MarcaId, OportunidadId, PreguntaId, UsuarioId,
 };
 use seguimiento_api::{
     ConsentimientoLanding, ErrorRegistro, OrigenLanding, RegistrarDesdeLanding, RegistroLanding,
@@ -27,6 +27,14 @@ const A: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xa));
 const B: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xb));
 const SUSPENDIDA: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xc));
 const NO_EXISTE: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xd));
+const WHATSAPP: CoberturaConsentimiento = CoberturaConsentimiento {
+    finalidad: FinalidadConsentimiento::Promociones,
+    canal: CanalConsentimiento::Whatsapp,
+};
+const CORREO: CoberturaConsentimiento = CoberturaConsentimiento {
+    finalidad: FinalidadConsentimiento::Promociones,
+    canal: CanalConsentimiento::Email,
+};
 const MARCA: MarcaId = MarcaId::desde(Uuid::from_u128(0x1));
 const OTRA_MARCA: MarcaId = MarcaId::desde(Uuid::from_u128(0x2));
 
@@ -233,6 +241,7 @@ fn registro(id: &str, telefono: &str) -> RegistroLanding {
             texto: "Autorizo a RENASER a escribirme.".into(),
             ip: Some("203.0.113.9".parse().unwrap()),
             otorgado: true,
+            cubre: vec![WHATSAPP],
         },
         origen: OrigenLanding {
             utm_source: Some("meta".into()),
@@ -395,6 +404,16 @@ async fn un_dato_malo_dice_su_campo_y_no_deja_ni_el_contacto() {
             "nombre",
         ),
         (registro("x", "987654321"), "telefono"),
+        (
+            RegistroLanding {
+                consentimiento: ConsentimientoLanding {
+                    cubre: vec![],
+                    ..registro("x", "+51987654321").consentimiento
+                },
+                ..registro("x", "+51987654321")
+            },
+            "cubre",
+        ),
     ];
     for (r, campo) in casos {
         assert_eq!(
@@ -404,4 +423,15 @@ async fn un_dato_malo_dice_su_campo_y_no_deja_ni_el_contacto() {
         );
     }
     assert_eq!((m.contactos.cuantos(), m.leads.leads()), (0, 0));
+}
+
+#[tokio::test]
+async fn lo_que_cubre_el_texto_llega_a_contactos_tal_como_vino() {
+    // Aceptación: 027-A14
+    let m = mundo();
+    let mut r = registro("reg-1", "+51987654321");
+    r.consentimiento.cubre = vec![WHATSAPP, CORREO];
+    m.s.registrar(A, r).await.unwrap();
+    let (_, aceptacion) = m.contactos.aceptaciones().remove(0);
+    assert_eq!(aceptacion.cubre, vec![WHATSAPP, CORREO]);
 }

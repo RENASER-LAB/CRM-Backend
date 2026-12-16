@@ -2,7 +2,7 @@
 //! quien llama ya decidió el permiso, igual que `AsegurarRolesBase` de usuarios. Los contactos son de una empresa: cada
 //! operación dice de cuál.
 
-use kernel::{ContactoId, EmpresaId, ErrorAlmacen};
+use kernel::{CoberturaConsentimiento, ContactoId, EmpresaId, ErrorAlmacen};
 use std::future::Future;
 use std::net::IpAddr;
 
@@ -111,12 +111,16 @@ pub struct AceptacionDeLanding {
     pub texto: String,
     /// La IP desde la que lo aceptó, si se conoce.
     pub ip: Option<IpAddr>,
+    /// Lo que cubre el texto que aceptó, según lo que diga la landing: cada cobertura (finalidad y canal) es una fila del
+    /// historial, todas con la misma versión, texto e IP. No puede estar vacía ([`ErrorAceptacion::DatoInvalido`] con `cubre`) y
+    /// las repetidas se guardan una sola vez. Los tipos son de `kernel`.
+    pub cubre: Vec<CoberturaConsentimiento>,
 }
 
 /// Por qué no se pudo registrar la aceptación de una landing.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ErrorAceptacion {
-    /// Un dato no sirve (el campo dice cuál: `nombre`, `correo`, `version` o `texto`): reintentar no lo arregla.
+    /// Un dato no sirve (el campo dice cuál: `nombre`, `correo`, `version`, `texto` o `cubre`): reintentar no lo arregla.
     #[error("dato inválido: {campo}")]
     DatoInvalido { campo: &'static str },
     #[error("el contacto no existe en la empresa")]
@@ -134,9 +138,9 @@ pub enum ErrorAceptacion {
 /// Registrar que una persona aceptó recibir mensajes al llenar una landing. La implementa el servicio de comandos de contactos y
 /// la conecta `apps/api`; la usa seguimiento al registrar a quien llega de un anuncio.
 pub trait RegistrarAceptacionDeLanding: Send + Sync {
-    /// En una sola transacción: agrega al historial «aceptó promociones por WhatsApp» con la versión, el texto y la IP (la fuente es
-    /// `landing`; quien se había dado de baja y vuelve a aceptar queda aceptado otra vez: es una fila nueva y la baja anterior no se
-    /// toca, decisión del dueño del 2026-12-16; la misma versión, texto e IP ya vigentes no se repiten), rellena
+    /// En una sola transacción: agrega al historial una fila «aceptó» por cada cobertura de `cubre`, todas con la misma versión,
+    /// texto e IP (la fuente es `landing`; quien se había dado de baja y vuelve a aceptar queda aceptado otra vez: es una fila nueva y la baja anterior no se
+    /// toca, decisión del dueño del 2026-12-16; la misma versión, texto e IP ya vigentes de una cobertura no se repiten), rellena
     /// el nombre si el contacto no tenía y suma el correo si no es de otro contacto. Un correo que ya es de otro contacto se
     /// ignora sin error, para no revelar de quién es. Deja su fila de auditoría (autor: el sistema) sin nombre, correo, IP ni
     /// texto.

@@ -272,6 +272,7 @@ where
             &a.version,
             &a.texto,
             a.ip,
+            &a.cubre,
         )
         .map_err(|e| ErrorAceptacion::DatoInvalido { campo: e.campo })?;
         match self.empresas.estado(empresa).await? {

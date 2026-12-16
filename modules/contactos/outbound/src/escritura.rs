@@ -10,8 +10,8 @@ use contactos_application::ports::outbound::{
     GuardarIdentidad,
 };
 use contactos_domain::{
-    AceptacionValida, CANAL_DE_LANDING, CambiosContacto, Consentimiento, Contacto, FINALIDAD_DE_LANDING,
-    FUENTE_DE_LANDING, IdentidadId, NuevaIdentidad, NuevoConsentimiento, NuevoContacto, Telefono,
+    AceptacionValida, CambiosContacto, Consentimiento, Contacto, FUENTE_DE_LANDING, IdentidadId,
+    NuevaIdentidad, NuevoConsentimiento, NuevoContacto, Telefono,
 };
 use kernel::{Autor, ContactoId, EmpresaId, ErrorAlmacen, EventoAuditoria, RegistrarAuditoria, Version};
 use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
@@ -449,20 +449,14 @@ impl GuardarConsentimiento for EscrituraContactosPg {
     }
 }
 
-/// El último consentimiento de un par (finalidad, canal) con su prueba, como lo lee la aceptación de una landing.
-#[derive(sqlx::FromRow)]
-struct UltimoConsentimiento {
-    otorgado: bool,
-    version_texto: Option<String>,
-    texto: Option<String>,
-    ip: Option<String>,
-}
-
 impl GuardarAceptacionDeLanding for EscrituraContactosPg {
-    /// En una transacción fijada a la empresa: bloquea la fila del contacto con [`bloquear_contacto`] (así una baja y una aceptación a la vez se ordenan), lee
-    /// el último consentimiento de `promociones` por `whatsapp` (si es una baja, la aceptación es una fila nueva y la baja no se toca), agrega la
-    /// fila con versión, texto e IP, suma el correo si es libre (`ON CONFLICT DO NOTHING`: si es de otro contacto se ignora) y
-    /// rellena el nombre solo si estaba vacío, subiendo la versión una vez si algo cambió; al final anota `aceptar_desde_landing`.
+    /// En una transacción fijada a la empresa: bloquea la fila del contacto con [`bloquear_contacto`] (así una baja y una
+    /// aceptación a la vez se ordenan), agrega al historial una fila «aceptó» por cada cobertura de la aceptación, todas con la misma
+    /// versión, texto e IP, y en una sola sentencia: una cobertura cuyo último consentimiento ya es esa misma prueba vigente no se
+    /// repite (un reintento o dos pedidos a la vez no llenan el historial de filas iguales), y si el último era una baja, la fila
+    /// nueva se agrega y la baja no se toca. Luego suma el correo si es libre (`ON CONFLICT DO NOTHING`: si es de otro contacto se
+    /// ignora) y rellena el nombre solo si estaba vacío, subiendo la versión una vez si algo cambió; al final anota
+    /// `aceptar_desde_landing`.
     async fn aceptar_desde_landing(
         &self,
         autor: &Autor,
@@ -474,45 +468,34 @@ impl GuardarAceptacionDeLanding for EscrituraContactosPg {
         let Some(nombre_actual) = bloquear_contacto(&mut tx, empresa, contacto).await? else {
             return Err(ErrorAceptar::NoExiste);
         };
-        // El último consentimiento de ese par, con su prueba: el mismo texto, versión e IP ya vigentes no se vuelven a guardar (un
-        // reintento o dos pedidos a la vez no llenan el historial de filas iguales). Si el último es una baja, la aceptación es
-        // una fila nueva: la baja no se toca.
-        let ultimo: Option<UltimoConsentimiento> = sqlx::query_as(
-            "SELECT otorgado, version_texto, texto, host(ip) AS ip FROM contactos.consentimientos
-             WHERE empresa_id = $1 AND contacto_id = $2 AND finalidad = $3 AND canal = $4
-             ORDER BY registrado_en DESC, id DESC LIMIT 1",
+        let ip = a.ip.map(|ip| ip.to_string());
+        let finalidades: Vec<&str> = a.cubre.iter().map(|c| c.finalidad.como_texto()).collect();
+        let canales: Vec<&str> = a.cubre.iter().map(|c| c.canal.como_texto()).collect();
+        let consentimientos_nuevos = sqlx::query(
+            "INSERT INTO contactos.consentimientos
+                 (empresa_id, contacto_id, finalidad, canal, otorgado, fuente, version_texto, texto, ip)
+             SELECT $1, $2, c.finalidad, c.canal, true, $5, $6, $7, $8::inet
+             FROM unnest($3::text[], $4::text[]) AS c(finalidad, canal)
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM (
+                     SELECT otorgado, version_texto, texto, ip FROM contactos.consentimientos k
+                     WHERE k.empresa_id = $1 AND k.contacto_id = $2 AND k.finalidad = c.finalidad AND k.canal = c.canal
+                     ORDER BY k.registrado_en DESC, k.id DESC LIMIT 1) ultimo
+                 WHERE ultimo.otorgado AND ultimo.version_texto = $6 AND ultimo.texto = $7
+                   AND ultimo.ip IS NOT DISTINCT FROM $8::inet)",
         )
         .bind(empresa.valor())
         .bind(contacto.valor())
-        .bind(FINALIDAD_DE_LANDING)
-        .bind(CANAL_DE_LANDING)
-        .fetch_optional(&mut *tx)
+        .bind(finalidades)
+        .bind(canales)
+        .bind(FUENTE_DE_LANDING)
+        .bind(&a.version)
+        .bind(&a.texto)
+        .bind(&ip)
+        .execute(&mut *tx)
         .await
-        .map_err(error_almacen)?;
-        let ip = a.ip.map(|ip| ip.to_string());
-        let ya_registrado = matches!(
-            &ultimo,
-            Some(UltimoConsentimiento { otorgado: true, version_texto: Some(v), texto: Some(t), ip: i })
-                if *v == a.version && *t == a.texto && *i == ip
-        );
-        if !ya_registrado {
-            sqlx::query(
-                "INSERT INTO contactos.consentimientos
-                     (empresa_id, contacto_id, finalidad, canal, otorgado, fuente, version_texto, texto, ip)
-                 VALUES ($1, $2, $3, $4, true, $5, $6, $7, $8::inet)",
-            )
-            .bind(empresa.valor())
-            .bind(contacto.valor())
-            .bind(FINALIDAD_DE_LANDING)
-            .bind(CANAL_DE_LANDING)
-            .bind(FUENTE_DE_LANDING)
-            .bind(&a.version)
-            .bind(&a.texto)
-            .bind(&ip)
-            .execute(&mut *tx)
-            .await
-            .map_err(error_almacen)?;
-        }
+        .map_err(error_almacen)?
+        .rows_affected();
         let correo_agregado = match &a.correo {
             Some(correo) => {
                 sqlx::query(
@@ -549,7 +532,8 @@ impl GuardarAceptacionDeLanding for EscrituraContactosPg {
         let hecho = auditoria::QueHizoLaAceptacion {
             nombre_completado,
             correo_agregado,
-            consentimiento_nuevo: !ya_registrado,
+            cubre: &a.cubre,
+            consentimientos_nuevos,
         };
         let evento = auditoria::al_aceptar_desde_landing(autor, empresa, contacto, &hecho)?;
         auditoria::anotar(&mut tx, &evento).await?;

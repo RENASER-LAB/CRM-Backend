@@ -15,7 +15,10 @@ use contactos_application::{
     AgregarIdentidad, ComandosContactos, ConsultasContactos, CrearContacto, EditarContacto, ErrorContactos,
     FiltroContactos, RegistrarConsentimiento, ServicioComandosContactos, ServicioConsultasContactos,
 };
-use kernel::{Actor, ActorTipo, ContactoId, EmpresaId, Limite, Membresia, Permiso, UsuarioId, Version};
+use kernel::{
+    Actor, ActorTipo, CanalConsentimiento, CoberturaConsentimiento, ContactoId, EmpresaId,
+    FinalidadConsentimiento, Limite, Membresia, Permiso, UsuarioId, Version,
+};
 use uuid::Uuid;
 
 const A: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xa));
@@ -1023,8 +1026,19 @@ fn aceptacion(nombre: Option<&str>, correo: Option<&str>) -> AceptacionDeLanding
         version: "2026-11-v1".into(),
         texto: "Autorizo a RENASER a escribirme por WhatsApp.".into(),
         ip: Some("203.0.113.9".parse().unwrap()),
+        cubre: vec![WHATSAPP],
     }
 }
+
+/// Lo que cubre la mayoría de las aceptaciones de estas pruebas: promociones por WhatsApp.
+const WHATSAPP: CoberturaConsentimiento = CoberturaConsentimiento {
+    finalidad: FinalidadConsentimiento::Promociones,
+    canal: CanalConsentimiento::Whatsapp,
+};
+const CORREO: CoberturaConsentimiento = CoberturaConsentimiento {
+    finalidad: FinalidadConsentimiento::Promociones,
+    canal: CanalConsentimiento::Email,
+};
 
 #[tokio::test]
 async fn la_aceptacion_de_landing_suma_el_consentimiento_el_nombre_y_el_correo() {
@@ -1053,6 +1067,38 @@ async fn la_aceptacion_de_landing_suma_el_consentimiento_el_nombre_y_el_correo()
         notas.last().unwrap(),
         &("aceptar_desde_landing", ActorTipo::Sistema, None)
     );
+}
+
+#[tokio::test]
+async fn la_aceptacion_guarda_una_fila_por_cobertura_y_las_repetidas_una_sola_vez() {
+    // Aceptación: 027-A14
+    let s = servicio();
+    let id = crear(&s, A, con_telefono("+51987654321")).await;
+    s.c.registrar_aceptacion_de_landing(
+        A,
+        id,
+        AceptacionDeLanding {
+            cubre: vec![WHATSAPP, CORREO, WHATSAPP],
+            ..aceptacion(None, None)
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        s.almacen.filas_de_historial(A),
+        2,
+        "una por cobertura, sin repetir"
+    );
+    let vigentes: Vec<(&str, &str, bool)> =
+        s.q.ver(&maneja(A), A, id)
+            .await
+            .unwrap()
+            .consentimientos
+            .iter()
+            .map(|k| (k.finalidad, k.canal, k.otorgado))
+            .collect();
+    assert!(vigentes.contains(&("promociones", "whatsapp", true)));
+    assert!(vigentes.contains(&("promociones", "email", true)));
 }
 
 #[tokio::test]
@@ -1149,6 +1195,13 @@ async fn la_aceptacion_rechaza_datos_malos_contactos_ajenos_y_empresas_que_no_si
                 ..aceptacion(None, None)
             },
             "texto",
+        ),
+        (
+            AceptacionDeLanding {
+                cubre: vec![],
+                ..aceptacion(None, None)
+            },
+            "cubre",
         ),
     ];
     for (a, campo) in casos {

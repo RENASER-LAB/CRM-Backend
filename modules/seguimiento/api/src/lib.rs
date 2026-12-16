@@ -3,7 +3,10 @@
 //! registró en una landing o en un formulario de Meta ([`RegistrarDesdeLanding`], spec 027). Ninguna operación recibe un actor:
 //! quien llama ya decidió el permiso, igual que `BuscarOCrearContacto` de contactos.
 
-use kernel::{CampanaId, ContactoId, EmpresaId, ErrorAlmacen, LeadId, MarcaId, OportunidadId, PreguntaId};
+use kernel::{
+    CampanaId, CoberturaConsentimiento, ContactoId, EmpresaId, ErrorAlmacen, LeadId, MarcaId, OportunidadId,
+    PreguntaId,
+};
 use std::future::Future;
 use std::net::IpAddr;
 use uuid::Uuid;
@@ -59,6 +62,11 @@ pub struct ConsentimientoLanding {
     pub ip: Option<IpAddr>,
     /// Sin `true` no hay registro: [`ErrorRegistro::SinConsentimiento`].
     pub otorgado: bool,
+    /// Lo que cubre el texto de esa landing (decisión del dueño, 2026-12-16): cada cobertura (finalidad y canal) se guarda como una
+    /// fila del historial de contactos, todas con la misma versión, texto e IP y en la misma transacción. No puede estar vacía
+    /// ([`ErrorRegistro::DatoInvalido`] con `cubre`) y las repetidas se guardan una sola vez. Los tipos son de `kernel`, los mismos
+    /// de contactos.
+    pub cubre: Vec<CoberturaConsentimiento>,
 }
 
 /// De qué publicidad llegó. Todo es opcional y de 1 a 300 caracteres si viene.

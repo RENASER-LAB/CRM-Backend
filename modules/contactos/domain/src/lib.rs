@@ -6,7 +6,7 @@ mod consentimiento;
 mod contacto;
 mod valores;
 
-pub use aceptacion::{AceptacionValida, CANAL_DE_LANDING, FINALIDAD_DE_LANDING, FUENTE_DE_LANDING};
+pub use aceptacion::{AceptacionValida, FUENTE_DE_LANDING};
 pub use consentimiento::{
     Canal, Consentimiento, Finalidad, NuevoConsentimiento, canal_desde_texto, finalidad_desde_texto,
 };

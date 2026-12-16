@@ -85,6 +85,7 @@ impl<B: RegistrarAceptacionDeLanding, Q: Send + Sync> AceptarEnContactos for Con
             version: a.version,
             texto: a.texto,
             ip: a.ip,
+            cubre: a.cubre,
         };
         match self
             .0

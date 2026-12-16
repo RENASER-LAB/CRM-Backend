@@ -4,7 +4,7 @@
 
 use crate::cadencia::{TareaNueva, cadencia_de};
 use crate::valores::{ErrorDato, Origen};
-use kernel::{CampanaId, MarcaId, PreguntaId};
+use kernel::{CampanaId, CoberturaConsentimiento, MarcaId, PreguntaId};
 use std::collections::HashSet;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -41,6 +41,8 @@ pub struct DatosDeLead<'a> {
     /// el contacto (contactos los vuelve a validar y es quien los guarda).
     pub consentimiento_version: &'a str,
     pub consentimiento_texto: &'a str,
+    /// Lo que cubre esa aceptación: no puede ir vacío (contactos guarda una fila por cobertura y quita las repetidas).
+    pub cubre: &'a [CoberturaConsentimiento],
     /// De qué publicidad llegó: nombre del dato y su valor si vino (`utm_source`, `fbclid`…).
     pub publicidad: Vec<(&'static str, Option<&'a str>)>,
     /// Cada pregunta con sus valores; una opción múltiple trae varios.
@@ -169,6 +171,9 @@ impl NuevoLead {
     pub fn validar(d: DatosDeLead<'_>, ingreso: OffsetDateTime) -> Result<Self, ErrorDato> {
         texto("version", d.consentimiento_version, 1, MAX_VERSION)?;
         texto_con("texto", d.consentimiento_texto, 1, MAX_TEXTO, true)?;
+        if d.cubre.is_empty() {
+            return Err(error("cubre", "debe cubrir al menos una finalidad y canal"));
+        }
         let publicidad = d
             .publicidad
             .into_iter()
@@ -213,6 +218,11 @@ mod pruebas {
     use super::*;
     use crate::hora_de_prueba::lima;
 
+    const WHATSAPP: CoberturaConsentimiento = CoberturaConsentimiento {
+        finalidad: kernel::FinalidadConsentimiento::Promociones,
+        canal: kernel::CanalConsentimiento::Whatsapp,
+    };
+
     fn base<'a>() -> DatosDeLead<'a> {
         DatosDeLead {
             id_externo: "reg-1",
@@ -226,6 +236,7 @@ mod pruebas {
             correo: Some("ana@correo.com"),
             consentimiento_version: "2026-11-v1",
             consentimiento_texto: "Autorizo a RENASER a escribirme.\nPuedo pedir la baja.",
+            cubre: &[WHATSAPP],
             publicidad: vec![("utm_source", Some("meta")), ("fbclid", None)],
             respuestas: vec![],
             calificado: Some(true),
@@ -288,6 +299,7 @@ mod pruebas {
             };
             assert_eq!(campo(d), esperado);
         }
+        assert_eq!(campo(DatosDeLead { cubre: &[], ..base() }), "cubre");
         assert_eq!(
             campo(DatosDeLead {
                 id_externo: "",
