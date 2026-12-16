@@ -82,7 +82,8 @@ fi
 env DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES CRM_DIRECCION=127.0.0.1:$PUERTO RUST_LOG=info \
   KEYCLOAK_EMISOR=$REALM KEYCLOAK_INTROSPECCION=$OIDC/token/introspect \
   KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend CRM_ORIGENES_CORS=http://localhost:3000 "${CORREO[@]}" "${AGENTE[@]}" \
-  ./target/debug/crm-api >"$REGISTRO" 2>&1 &
+  CRM_KEYCLOAK_INVITACIONES_CLIENTE=crm-invitaciones CRM_KEYCLOAK_INVITACIONES_SECRETO=solo-desarrollo-crm-invitaciones \
+  CRM_URL_APP=http://localhost:3000 ./target/debug/crm-api >"$REGISTRO" 2>&1 &
 PID=$!
 API=http://127.0.0.1:$PUERTO
 for _ in $(seq 1 60); do curl -sf "$API/listo" -o /dev/null && break; sleep 0.5; done
@@ -476,6 +477,12 @@ FALLAS=$((FALLAS+RESULTADO))
 # El agente de publicaciones, con los servicios falsos y el servicio real (scripts/e2e/agente.sh).
 source scripts/e2e/agente.sh
 probar_agente
+
+# Las invitaciones (spec 013, pieza B), con Keycloak y Mailpit reales (scripts/e2e/invitaciones.sh). Sus correos se suman a los
+# que el registro del servicio debe contar al final.
+source scripts/e2e/invitaciones.sh
+probar_invitaciones
+CORREOS_ESPERADOS=$((CORREOS_ESPERADOS + CORREOS_DE_INVITACIONES))
 
 # ZAP agrega personas a su propia empresa, con direcciones de ataque: el trabajador manda sus avisos y rechaza las que no
 # son direcciones (un ERROR «correo fallido»). Se anota hasta dónde llegaba el registro para contar los correos del E2E sin

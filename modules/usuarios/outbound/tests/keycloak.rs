@@ -166,7 +166,7 @@ async fn crea_la_cuenta_obligada_a_poner_contrasena_y_segundo_factor() {
     );
     assert_eq!(
         serde_json::from_str::<Value>(&ll[2].3).unwrap(),
-        json!(["UPDATE_PASSWORD", "CONFIGURE_TOTP"])
+        json!(["VERIFY_EMAIL", "UPDATE_PASSWORD", "CONFIGURE_TOTP"])
     );
 }
 

@@ -28,8 +28,10 @@ const LLAMADAS_A_LA_VEZ: usize = 8;
 const MARGEN_DEL_TOKEN: Duration = Duration::from_secs(30);
 /// Cuánto vale un token si Keycloak no dice su `expires_in`.
 const VIGENCIA_SIN_DATO: Duration = Duration::from_secs(60);
-/// Lo que la persona debe hacer al entrar por primera vez: poner su contraseña y su segundo factor (013-R8).
-const ACCIONES_REQUERIDAS: [&str; 2] = ["UPDATE_PASSWORD", "CONFIGURE_TOTP"];
+/// Lo que la persona debe hacer al abrir el enlace de su correo: verificar el correo (`VERIFY_EMAIL`: sin ella Keycloak 26.8.2
+/// deja el correo sin verificar aunque se haya abierto el enlace, y el backend solo acepta a quien lo tiene verificado, 013-R7;
+/// al venir en la misma lista no manda un segundo correo), poner su contraseña y su segundo factor (013-R8).
+const ACCIONES_REQUERIDAS: [&str; 3] = ["VERIFY_EMAIL", "UPDATE_PASSWORD", "CONFIGURE_TOTP"];
 
 /// Datos de la cuenta de servicio. El secreto llega por el entorno, nunca en el código.
 pub struct ConfigCuentas {

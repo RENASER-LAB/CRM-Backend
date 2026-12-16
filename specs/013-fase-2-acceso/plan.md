@@ -174,8 +174,8 @@ sin crates nuevos): el token de la cuenta de servicio con `client_credentials` (
 antes de que venza, y tres llamadas de la API de administración, cada una leída en la documentación oficial
 (https://www.keycloak.org/docs-api/latest/rest-api/index.html; la versión 26.8.2 no tiene página propia, solo `latest`):
 `POST /admin/realms/{realm}/users` (201 con `Location`; 409 si ya existe), `GET /admin/realms/{realm}/users?email=&exact=true` (si
-ya existía) y `PUT /admin/realms/{realm}/users/{id}/execute-actions-email?lifespan=` con `["UPDATE_PASSWORD","CONFIGURE_TOTP"]`.
-La cuenta nace con `enabled: true` y `emailVerified: false`; Keycloak la marca verificada al seguir el enlace del correo. En el realm
+ya existía) y `PUT /admin/realms/{realm}/users/{id}/execute-actions-email?lifespan=` con `["VERIFY_EMAIL","UPDATE_PASSWORD","CONFIGURE_TOTP"]`.
+La cuenta nace con `enabled: true` y `emailVerified: false`; Keycloak 26.8.2 NO la marca verificada solo por abrir el enlace (se comprobó en el E2E real), así que `VERIFY_EMAIL` va en la misma lista de acciones: verifica el correo sin mandar un segundo mensaje, y el backend solo acepta a quien lo tiene verificado. Keycloak 26.8.2 también exige que el cliente de la cuenta de servicio lleve el scope `kc-admin-api` (sin él, 401 «Expected audience not available in the token»); el realm de prueba se lo da. En el realm
 de prueba, el cliente confidencial `crm-invitaciones` (cuenta de servicio, sin flujos de navegador) tiene SOLO el rol `manage-users` de
 `realm-management`. El realm sale de `KEYCLOAK_EMISOR` (`…/realms/crm`); las credenciales, de `CRM_KEYCLOAK_INVITACIONES_CLIENTE` y
 `CRM_KEYCLOAK_INVITACIONES_SECRETO` (opcionales: sin ellas, invitar con acceso por contraseña responde 503, y con Google funciona).
