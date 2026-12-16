@@ -10,6 +10,7 @@ kernel.workspace = true
 plataforma.workspace = true
 empresas-application.workspace = true
 empresas-domain.workspace = true
+serde_json.workspace = true
 sqlx.workspace = true
 uuid.workspace = true
 time.workspace = true

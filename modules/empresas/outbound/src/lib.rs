@@ -11,6 +11,19 @@ macro_rules! columnas {
     };
 }
 
+/// Lo que devuelve un `UPDATE … RETURNING` de empresas con los valores de ANTES (`old.`, PostgreSQL 18) además de los
+/// de ahora: así se anota qué cambió sin leer la fila antes. Va con [`columnas`] y se lee como [`auditoria::Cambio`].
+macro_rules! con_antes {
+    () => {
+        concat!(
+            "old.nombre AS antes_nombre, old.ruc AS antes_ruc, old.zona_horaria AS antes_zona_horaria, \
+             old.estado AS antes_estado, ",
+            columnas!()
+        )
+    };
+}
+
+mod auditoria;
 mod escritura;
 mod filas;
 mod lectura;

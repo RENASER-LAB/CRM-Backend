@@ -4,7 +4,7 @@
 use kernel::{EmpresaId, ErrorAlmacen};
 use sqlx::migrate::Migrator;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -54,18 +54,31 @@ pub async fn migrar(
     Ok(())
 }
 
-/// Abre una transacción que solo ve la empresa dada: fija `app.empresa_id`, que leen las políticas de seguridad por
-/// fila. Al terminar la transacción, el valor se borra solo.
+/// Abre una transacción sin fijar empresa: para lo que escribe primero y recién entonces sabe de qué empresa es (crear
+/// una empresa). Después hay que llamar a [`fijar_empresa`] antes de tocar una tabla con seguridad por fila.
+pub async fn transaccion(pool: &PgPool) -> Result<Transaction<'static, Postgres>, ErrorAlmacen> {
+    pool.begin().await.map_err(error_almacen)
+}
+
+/// Fija `app.empresa_id` en la transacción en curso, que es lo que leen las políticas de seguridad por fila. Al terminar
+/// la transacción, el valor se borra solo. La usan [`transaccion_de`] y quien abrió la transacción con [`transaccion`].
+pub async fn fijar_empresa(conexion: &mut PgConnection, empresa: EmpresaId) -> Result<(), ErrorAlmacen> {
+    sqlx::query("SELECT set_config('app.empresa_id', $1, true)")
+        .bind(empresa.valor().to_string())
+        .execute(conexion)
+        .await
+        .map_err(error_almacen)?;
+    Ok(())
+}
+
+/// Abre una transacción que solo ve la empresa dada, con [`transaccion`] y [`fijar_empresa`]. Al terminar la
+/// transacción, el valor se borra solo.
 pub async fn transaccion_de(
     pool: &PgPool,
     empresa: EmpresaId,
 ) -> Result<Transaction<'static, Postgres>, ErrorAlmacen> {
-    let mut tx = pool.begin().await.map_err(error_almacen)?;
-    sqlx::query("SELECT set_config('app.empresa_id', $1, true)")
-        .bind(empresa.valor().to_string())
-        .execute(&mut *tx)
-        .await
-        .map_err(error_almacen)?;
+    let mut tx = transaccion(pool).await?;
+    fijar_empresa(&mut tx, empresa).await?;
     Ok(tx)
 }
 

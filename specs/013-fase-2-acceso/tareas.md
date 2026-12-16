@@ -15,5 +15,22 @@ modelo) y el verificador independiente.
 Pendiente de la pieza A: las rutas nuevas (`GET /v1/permisos` y `GET`/`PUT /v1/empresas/{e}/roles/{r}/permisos`) todavía no
 están en `docs/api/openapi.json`, que no existe en esta rama; se suman cuando entre el PR #9 (contrato OpenAPI y ZAP).
 
-## Pieza B · Invitaciones · Pieza C · Auditoría · Pieza D · Marcas por persona
+## Pieza C · Auditoría (rama `feature/fase-2-auditoria`, desde A1; implementador de la pieza C)
+- [x] C1 `kernel::EventoAuditoria` y compañía (`shared/kernel/src/auditoria.rs`), con sus pruebas; firma entregada al agente
+      de publicaciones antes del commit.
+- [x] C2 `plataforma`: id del pedido (variable de tarea y middleware), `bd::fijar_empresa` y las sentencias comunes de
+      auditoría (insertar y leer), con sus pruebas.
+- [x] C3 Migraciones reservadas: empresas 0004 y usuarios 0006 (`<esquema>.auditoria`, seguridad por fila, `INSERT` y
+      `SELECT`).
+- [x] C4 Empresas: puertos de escritura con `Autor`, cambio y fila en la misma transacción, `RegistrarAuditoria` y
+      `ConsultaAuditoria`, con pruebas (doble en memoria y diferencias).
+- [x] C5 Usuarios: lo mismo para agregar, cambiar rol, suspender y activar.
+- [x] C6 `apps/api`: `Unidas`, `ServicioAuditoria` y `GET /v1/empresas/{e}/auditoria` (CQRS), con pruebas.
+- [x] C7 Integración, seguridad demostrada fallando (013-R9 a R11) y topes de `sentencias.rs` con el número exacto.
+- [x] C8 E2E y cierre (`verificar.sh` y `e2e.sh` en 0).
+- [x] C9 Juntar con A: cambiar los permisos de un rol también se audita (`cambiar_permisos`, D3), la ruta de auditoría
+      usa los permisos reales (`auditoria:ver`), E2E con Rosa (Administrador por Keycloak) y topes de `sentencias.rs`
+      sumados (solo cambia el `PUT` de permisos, 7 → 8).
+
+## Pieza B · Invitaciones · Pieza D · Marcas por persona
 Se detallan al empezar cada una.

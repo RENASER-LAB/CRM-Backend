@@ -66,11 +66,11 @@ Tabla `<esquema>.auditoria` en cada módulo, con esta forma exacta:
    el rol de la invitación; un token vencido, anulado, usado o de otro correo da error sin revelar por qué.
 8. *(pendiente: pieza B, sin implementar todavía)* 013-R8: Una cuenta con contraseña invitada se crea en Keycloak con una cuenta de servicio de permiso mínimo y queda
    obligada a poner contraseña y segundo factor; la cuenta de servicio no puede nada más que manejar usuarios del realm.
-9. *(pendiente: pieza C, PR #20)* 013-R9: Cada cambio de empresas y usuarios deja su fila de auditoría en la misma transacción; si el cambio falla,
+9. **[013-R9]** Cada cambio de empresas y usuarios deja su fila de auditoría en la misma transacción; si el cambio falla,
    no queda fila, y si la fila falla, el cambio no se guarda.
-10. *(pendiente: pieza C, PR #20)* 013-R10: `GET /v1/empresas/{e}/auditoria` lista por páginas lo de esa empresa para el Administrador y
+10. **[013-R10]** `GET /v1/empresas/{e}/auditoria` lista por páginas lo de esa empresa para el Administrador y
     admin-plataforma; para los demás, 403 (o 404 si es ajena).
-11. *(pendiente: pieza C, PR #20)* 013-R11: Lo que pide la IA queda con `actor_tipo = ia`, la herramienta, la persona en cuyo nombre se pidió y si se
+11. **[013-R11]** Lo que pide la IA queda con `actor_tipo = ia`, la herramienta, la persona en cuyo nombre se pidió y si se
     hizo o se negó.
 12. *(pendiente: pieza D, spec 019)* 013-R12: El Administrador asigna marcas a una persona; quien tiene marcas asignadas solo ve lo de esas marcas.
 

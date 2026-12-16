@@ -2,6 +2,7 @@
 //! único lugar que conoce a todos los módulos (sección 3 de `arquitectura.md`).
 
 mod agente;
+pub mod auditoria;
 mod avisos;
 mod roles_base;
 mod trabajador_publicaciones;
@@ -10,6 +11,7 @@ pub use agente::{
     ConfigAgente, EntornoDelSistema, ErrorAgente, config_agente, procesar_un_pedido_ahora,
     trabajador_de_publicaciones,
 };
+use auditoria::{ServicioAuditoria, Unidas};
 use avisos::ComandosUsuariosConAviso;
 use axum::Router;
 use axum::http::header;
@@ -118,9 +120,9 @@ const ESPERA_MAXIMA_DE_CORREO: Duration = Duration::from_secs(3600);
 /// usuarios por la suya (`ConsultaPersonas`). Crear una empresa pide además sus roles base a usuarios por
 /// `AsegurarRolesBase` ([`ComandosEmpresasConRolesBase`]) y agregar a una persona encola su aviso por correo con
 /// `EncolarAviso` ([`ComandosUsuariosConAviso`]); el trabajador que manda esos correos es [`trabajador_de_correo`].
-/// Las rutas de empresas, sus marcas y usuarios exigen sesión con [`exigir_sesion`]; `salud`, `listo` y `openapi.json`
-/// ([`rutas_contrato`]), no. Todo va envuelto en las capas de resiliencia de [`http::con_capas`]. Falla si la configuración de
-/// Keycloak no sirve.
+/// La auditoría de una empresa junta la de los dos módulos por su API ([`auditoria::Unidas`]). Las rutas de empresas, sus
+/// marcas y usuarios exigen sesión con [`exigir_sesion`]; `salud`, `listo` y `openapi.json` ([`rutas_contrato`]), no.
+/// Todo va envuelto en las capas de resiliencia de [`http::con_capas`]. Falla si la configuración de Keycloak no sirve.
 pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> Result<Router, ErrorConfig> {
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
         pool.clone(),
@@ -145,6 +147,13 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
             pool.clone(),
         ))),
         Arc::clone(&comandos_usuarios),
+    ));
+    let consultas_auditoria = Arc::new(ServicioAuditoria::nuevo(
+        Arc::clone(&consultas_empresas),
+        Unidas(
+            LecturaEmpresasPg::nuevo(pool.clone()),
+            LecturaUsuariosPg::nuevo(pool.clone()),
+        ),
     ));
     // Marcas de la empresa (spec 012, T1): comandos y consultas propios; leen el estado de la empresa por los puertos del
     // mismo módulo, no por su API pública.
@@ -201,6 +210,7 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
             comandos_usuarios_con_aviso,
             consultas_usuarios,
         ))
+        .merge(auditoria::rutas(consultas_auditoria))
         .merge(identidad_inbound::rutas())
         .merge(publicaciones_inbound::rutas(
             pedir_publicaciones,

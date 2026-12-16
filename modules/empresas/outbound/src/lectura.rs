@@ -2,11 +2,12 @@
 //! dominio. Implementa [`LeerEmpresas`]; no escribe nada (lo vigila `architecture-tests`). Lo que cambia datos está en
 //! `escritura.rs`.
 
+use crate::auditoria::SQL_LEER;
 use crate::filas::{Fila, leer_fila};
 use empresas_application::EmpresaVista;
 use empresas_application::ports::outbound::LeerEmpresas;
 use empresas_domain::EstadoEmpresa;
-use kernel::{EmpresaId, ErrorAlmacen, Limite};
+use kernel::{ConsultaAuditoria, CursorAuditoria, EmpresaId, ErrorAlmacen, Limite, RegistroAuditoria};
 use plataforma::bd::error_almacen;
 use sqlx::PgPool;
 
@@ -50,5 +51,18 @@ impl LeerEmpresas for LecturaEmpresasPg {
             .await
             .map_err(error_almacen)?;
         filas.into_iter().map(Fila::a_vista).collect()
+    }
+}
+
+impl ConsultaAuditoria for LecturaEmpresasPg {
+    /// La auditoría de la empresa en `empresas.auditoria`, con [`plataforma::auditoria::leer`]: una página por cursor
+    /// `(creado_en, id)` dentro de una transacción fijada a la empresa. Solo lee.
+    async fn auditoria(
+        &self,
+        empresa: EmpresaId,
+        despues: Option<CursorAuditoria>,
+        limite: Limite,
+    ) -> Result<Vec<RegistroAuditoria>, ErrorAlmacen> {
+        plataforma::auditoria::leer(&self.pool, SQL_LEER, empresa, despues, limite).await
     }
 }

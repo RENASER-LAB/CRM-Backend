@@ -1,10 +1,15 @@
 //! Lado de los comandos del adaptador de usuarios: escribe membresías en PostgreSQL con seguridad por fila. Toda
 //! operación corre en una transacción fijada a su empresa ([`transaccion_de`]): las políticas solo dejan ver y
-//! escribir esa empresa. Implementa [`GuardarMiembro`], [`GuardarPermisosRol`] (reemplaza los permisos de un rol)
-//! y [`GuardarRolesBase`] (roles base y sus permisos iniciales); lo que solo lee está en `lectura.rs`.
+//! escribir esa empresa. Implementa [`GuardarMiembro`], [`GuardarPermisosRol`] (reemplaza los permisos de un rol),
+//! [`GuardarRolesBase`] (roles base y sus permisos iniciales) y [`RegistrarAuditoria`]; cada cambio de membresía o de
+//! permisos de un rol anota su fila de `usuarios.auditoria` en esa MISMA transacción (013-R9). Lo que solo lee está en
+//! `lectura.rs`.
 
-use crate::filas::{FilaMiembro, leer_fila};
-use kernel::{EmpresaId, ErrorAlmacen, Permiso, RolId, UsuarioId, Version};
+use crate::auditoria::{self, FilaCambio};
+use crate::filas::leer_fila;
+use kernel::{
+    Autor, EmpresaId, ErrorAlmacen, EventoAuditoria, Permiso, RegistrarAuditoria, RolId, UsuarioId, Version,
+};
 use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
 use sqlx::PgPool;
 use usuarios_application::ports::outbound::{
@@ -17,17 +22,23 @@ use usuarios_domain::{
 use uuid::Uuid;
 
 /// Escribe una membresía (`INSERT` o `UPDATE` sin `RETURNING`) y devuelve cómo quedó, en una sola sentencia: la
-/// escritura va en un `WITH` y el `SELECT` lee su `RETURNING` con la persona y el rol.
+/// escritura va en un `WITH` y el `SELECT` lee su `RETURNING` con la persona y el rol. Trae también el rol y el estado de
+/// ANTES (`old.`, PostgreSQL 18; en un `INSERT` vienen vacíos): es lo que necesita [`FilaCambio`] para anotar qué cambió.
 macro_rules! miembro_escrito_sql {
     ($escritura:literal) => {
         concat!(
             "WITH escrita AS (",
             $escritura,
-            " RETURNING empresa_id, usuario_id, rol_id, nombre, estado, version, creado_en) ",
-            miembro_sql!("escrita")
+            " RETURNING empresa_id, usuario_id, rol_id, nombre, estado, version, creado_en,
+                         old.rol_id AS rol_antes, old.estado AS estado_antes) ",
+            miembro_sql!("escrita", ", m.rol_antes, m.estado_antes")
         )
     };
 }
+
+/// Lo que devuelve la sentencia de cambiar los permisos de un rol: nombre, si es del sistema, versión nueva, y los
+/// códigos que borró y los que insertó (los que alimentan la fila de auditoría).
+type RolCambiado = (String, bool, i32, Vec<String>, Vec<String>);
 
 /// Escritura de membresías en PostgreSQL.
 #[derive(Clone)]
@@ -55,9 +66,11 @@ fn error_al_guardar(e: sqlx::Error) -> ErrorGuardar {
 impl GuardarMiembro for EscrituraUsuariosPg {
     /// En una transacción: crea la persona si su correo es nuevo (si ya existe, la reutiliza sin tocar su fila, que es
     /// compartida entre empresas) y la suma a la empresa con el nombre que esta le da (issue #3), con un solo `INSERT`
-    /// que ya devuelve la membresía armada. La base rechaza una segunda membresía y un rol de otra empresa.
+    /// que ya devuelve la membresía armada, y anota `agregar` con [`FilaCambio::al_agregar`]. La base rechaza una segunda
+    /// membresía y un rol de otra empresa.
     async fn agregar(
         &self,
+        autor: &Autor,
         empresa: EmpresaId,
         n: &NuevoMiembro,
         rol: RolId,
@@ -81,7 +94,7 @@ impl GuardarMiembro for EscrituraUsuariosPg {
                 .await
                 .map_err(error_almacen)?,
         };
-        let fila: Option<FilaMiembro> = sqlx::query_as(miembro_escrito_sql!(
+        let fila: Option<FilaCambio> = sqlx::query_as(miembro_escrito_sql!(
             "INSERT INTO usuarios.membresias (empresa_id, usuario_id, rol_id, nombre) VALUES ($1, $2, $3, $4)"
         ))
         .bind(empresa.valor())
@@ -91,23 +104,27 @@ impl GuardarMiembro for EscrituraUsuariosPg {
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_al_guardar)?;
-        tx.commit().await.map_err(error_almacen)?;
-        fila.map(FilaMiembro::a_miembro).transpose()?.ok_or_else(|| {
+        let cambio = fila.ok_or_else(|| {
             ErrorGuardar::Almacen(ErrorAlmacen::Interno("membresía recién creada no aparece".into()))
-        })
+        })?;
+        auditoria::anotar(&mut tx, &cambio.al_agregar(autor, empresa)?).await?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(cambio.fila.a_miembro()?)
     }
 
     /// Un solo `UPDATE … RETURNING` que exige la versión y ya devuelve la membresía armada. Si no toca filas, lee con
-    /// [`leer_fila`] para decir si no existe o si la versión cambió (solo en ese camino hay una segunda sentencia).
+    /// [`leer_fila`] para decir si no existe o si la versión cambió (solo en ese camino hay una segunda sentencia y no se
+    /// anota nada). Si cambió el rol, anota `cambiar_rol` con [`FilaCambio::al_cambiar_rol`]; si se pidió el mismo, sube la versión y no anota.
     async fn cambiar_rol(
         &self,
+        autor: &Autor,
         empresa: EmpresaId,
         usuario: UsuarioId,
         rol: RolId,
         version: Version,
     ) -> Result<Miembro, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let cambiada: Option<FilaMiembro> = sqlx::query_as(miembro_escrito_sql!(
+        let cambiada: Option<FilaCambio> = sqlx::query_as(miembro_escrito_sql!(
             "UPDATE usuarios.membresias SET rol_id = $3, version = version + 1, actualizado_en = now()
              WHERE empresa_id = $1 AND usuario_id = $2 AND version = $4"
         ))
@@ -119,7 +136,12 @@ impl GuardarMiembro for EscrituraUsuariosPg {
         .await
         .map_err(error_al_guardar)?;
         let resultado = match cambiada {
-            Some(f) => Ok(f.a_miembro()?),
+            Some(c) => {
+                if let Some(evento) = c.al_cambiar_rol(autor, empresa)? {
+                    auditoria::anotar(&mut tx, &evento).await?;
+                }
+                Ok(c.fila.a_miembro()?)
+            }
             None => match leer_fila(&mut tx, empresa, usuario).await? {
                 Some(_) => Err(ErrorGuardar::ConflictoVersion),
                 None => Err(ErrorGuardar::NoExiste),
@@ -132,15 +154,17 @@ impl GuardarMiembro for EscrituraUsuariosPg {
     /// Lleva la membresía al estado dado con un solo `UPDATE … RETURNING`, siempre (cambie o no). La versión y la fecha
     /// solo se tocan si el estado de verdad cambia (`CASE WHEN estado <> $3`; en un `UPDATE`, el lado derecho ve la fila
     /// de antes): dos suspensiones a la vez suben la versión una sola vez y repetirla devuelve lo mismo. Si no hay
-    /// fila, la persona no está en la empresa.
+    /// fila, la persona no está en la empresa. Solo si cambió anota `suspender` o `activar`
+    /// ([`FilaCambio::al_cambiar_estado`]).
     async fn cambiar_estado(
         &self,
+        autor: &Autor,
         empresa: EmpresaId,
         usuario: UsuarioId,
         estado: EstadoMembresia,
     ) -> Result<Miembro, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let actual: Option<FilaMiembro> = sqlx::query_as(miembro_escrito_sql!(
+        let actual: Option<FilaCambio> = sqlx::query_as(miembro_escrito_sql!(
             "UPDATE usuarios.membresias SET
                 version = CASE WHEN estado <> $3 THEN version + 1 ELSE version END,
                 actualizado_en = CASE WHEN estado <> $3 THEN now() ELSE actualizado_en END,
@@ -153,11 +177,12 @@ impl GuardarMiembro for EscrituraUsuariosPg {
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_al_guardar)?;
+        let cambio = actual.ok_or(ErrorGuardar::NoExiste)?;
+        if let Some(evento) = cambio.al_cambiar_estado(autor, empresa)? {
+            auditoria::anotar(&mut tx, &evento).await?;
+        }
         tx.commit().await.map_err(error_almacen)?;
-        actual
-            .map(FilaMiembro::a_miembro)
-            .transpose()?
-            .ok_or(ErrorGuardar::NoExiste)
+        Ok(cambio.fila.a_miembro()?)
     }
 }
 
@@ -166,10 +191,13 @@ impl GuardarPermisosRol for EscrituraUsuariosPg {
     /// no es el rol protegido, y, con lo que ese `UPDATE` devuelve, borra los permisos del catálogo que ya no van (no los
     /// códigos que este binario no conoce) y agrega los nuevos
     /// (`ON CONFLICT DO NOTHING` deja los que ya estaban). El `UPDATE` bloquea la fila del rol: dos cambios a la vez se
-    /// ordenan y el segundo ve la versión vieja. Si no toca ninguna fila, una segunda lectura dice por qué: no existe, es
-    /// el protegido o la versión cambió.
+    /// ordenan y el segundo ve la versión vieja. Lo que se borró y lo que se insertó vuelve con `RETURNING` (sin lecturas
+    /// de más) y de ahí sale la fila de `cambiar_permisos` ([`auditoria::al_cambiar_permisos`]), que se anota en la misma
+    /// transacción; si no cambió ningún permiso, no se anota. Si no toca ninguna fila, una segunda lectura dice por qué:
+    /// no existe, es el protegido o la versión cambió.
     async fn reemplazar_permisos(
         &self,
+        autor: &Autor,
         empresa: EmpresaId,
         rol: RolId,
         permisos: &[Permiso],
@@ -184,19 +212,24 @@ impl GuardarPermisosRol for EscrituraUsuariosPg {
             .map(|p| p.codigo())
             .collect();
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let cambiado: Option<(String, bool, i32)> = sqlx::query_as(
+        let cambiado: Option<RolCambiado> = sqlx::query_as(
             "WITH rol AS (
                  UPDATE usuarios.roles SET version = version + 1
                  WHERE empresa_id = $1 AND id = $2 AND version = $3 AND nombre <> $4
                  RETURNING id, nombre, es_sistema, version),
              quitados AS (
                  DELETE FROM usuarios.rol_permisos rp USING rol
-                 WHERE rp.empresa_id = $1 AND rp.rol_id = rol.id AND rp.permiso_codigo = ANY($6::text[])),
+                 WHERE rp.empresa_id = $1 AND rp.rol_id = rol.id AND rp.permiso_codigo = ANY($6::text[])
+                 RETURNING rp.permiso_codigo),
              puestos AS (
                  INSERT INTO usuarios.rol_permisos (empresa_id, rol_id, permiso_codigo)
                  SELECT $1, rol.id, codigo FROM rol, unnest($5::text[]) AS codigo
-                 ON CONFLICT DO NOTHING)
-             SELECT nombre, es_sistema, version FROM rol",
+                 ON CONFLICT DO NOTHING
+                 RETURNING permiso_codigo)
+             SELECT nombre, es_sistema, version,
+                    ARRAY(SELECT permiso_codigo FROM quitados ORDER BY 1),
+                    ARRAY(SELECT permiso_codigo FROM puestos ORDER BY 1)
+             FROM rol",
         )
         .bind(empresa.valor())
         .bind(rol.valor())
@@ -208,15 +241,22 @@ impl GuardarPermisosRol for EscrituraUsuariosPg {
         .await
         .map_err(error_almacen)?;
         let resultado = match cambiado {
-            Some((nombre, es_sistema, nueva)) => Ok(RolConPermisos {
-                rol: Rol {
-                    id: rol,
-                    nombre,
-                    es_sistema,
-                },
-                version: Version(nueva),
-                permisos: permisos.to_vec(),
-            }),
+            Some((nombre, es_sistema, nueva, quitados, agregados)) => {
+                if let Some(evento) =
+                    auditoria::al_cambiar_permisos(autor, empresa, rol, &quitados, &agregados)?
+                {
+                    auditoria::anotar(&mut tx, &evento).await?;
+                }
+                Ok(RolConPermisos {
+                    rol: Rol {
+                        id: rol,
+                        nombre,
+                        es_sistema,
+                    },
+                    version: Version(nueva),
+                    permisos: permisos.to_vec(),
+                })
+            }
             None => {
                 let nombre: Option<String> =
                     sqlx::query_scalar("SELECT nombre FROM usuarios.roles WHERE empresa_id = $1 AND id = $2")
@@ -286,5 +326,13 @@ impl GuardarRolesBase for EscrituraUsuariosPg {
         .await
         .map_err(error_almacen)?;
         tx.commit().await.map_err(error_almacen)
+    }
+}
+
+impl RegistrarAuditoria for EscrituraUsuariosPg {
+    /// Guarda un evento suelto de una empresa en `usuarios.auditoria`, en su propia transacción, con
+    /// [`plataforma::auditoria::registrar_suelto`].
+    async fn registrar(&self, evento: &EventoAuditoria) -> Result<(), ErrorAlmacen> {
+        plataforma::auditoria::registrar_suelto(&self.pool, auditoria::SQL_INSERTAR, evento).await
     }
 }

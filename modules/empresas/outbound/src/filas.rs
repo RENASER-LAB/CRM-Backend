@@ -12,12 +12,12 @@ use uuid::Uuid;
 /// Una fila de `empresas.empresas`, tal como la devuelve la base.
 #[derive(FromRow)]
 pub(crate) struct Fila {
-    id: Uuid,
-    nombre: String,
-    slug: String,
-    ruc: Option<String>,
-    zona_horaria: String,
-    estado: String,
+    pub(crate) id: Uuid,
+    pub(crate) nombre: String,
+    pub(crate) slug: String,
+    pub(crate) ruc: Option<String>,
+    pub(crate) zona_horaria: String,
+    pub(crate) estado: String,
     version: i32,
     creado_en: OffsetDateTime,
 }

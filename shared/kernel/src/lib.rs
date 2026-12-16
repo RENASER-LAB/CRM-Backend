@@ -2,9 +2,14 @@
 //! No depende de ningún módulo ni de infraestructura (`arquitectura.md`, sección 3).
 
 mod actor;
+mod auditoria;
 mod permiso;
 
 pub use actor::{Acceso, Actor, Membresia, ROL_ADMINISTRADOR};
+pub use auditoria::{
+    ActorTipo, Autor, Cambios, ConsultaAuditoria, CursorAuditoria, ErrorAuditoria, EventoAuditoria,
+    RegistrarAuditoria, RegistroAuditoria, Resultado,
+};
 pub use permiso::Permiso;
 use serde::{Deserialize, Serialize};
 use std::fmt;

@@ -118,12 +118,11 @@ fn archivos_rs(carpeta: &Path, dentro: &mut Vec<PathBuf>) {
 }
 
 /// Las operaciones de todo el código que monta rutas: todo el `src` de los adaptadores de entrada de cada módulo,
-/// `salud`/`listo` de plataforma y la raíz de composición.
+/// `salud`/`listo` de plataforma y todo el `src` de `apps/api` (su raíz de composición y las rutas que monta ella misma,
+/// como la auditoría, que junta a los módulos).
 fn operaciones_de_todo_el_codigo() -> BTreeSet<Operacion> {
-    let mut archivos = vec![
-        raiz().join("platform/src/http.rs"),
-        raiz().join("apps/api/src/lib.rs"),
-    ];
+    let mut archivos = vec![raiz().join("platform/src/http.rs")];
+    archivos_rs(&raiz().join("apps/api/src"), &mut archivos);
     for modulo in std::fs::read_dir(raiz().join("modules")).unwrap() {
         let src = modulo.unwrap().path().join("inbound/src");
         if src.exists() {

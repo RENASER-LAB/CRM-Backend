@@ -33,6 +33,10 @@
       "description": "El agente de publicaciones: se le pide una publicación (queda en cola y responde 202), se consulta cómo va el pedido y se leen las publicaciones que dejó por aprobar. Piden y ven Marketing, Coordinación de marketing, Gerencia y Administrador; Atención al cliente, no."
     },
     {
+      "name": "Auditoría",
+      "description": "Quién hizo qué en una empresa: lo que cambió el equipo, lo que pidió la IA y lo que se le negó. Solo se lee; quien la ve necesita `auditoria:ver` (o ser admin-plataforma)."
+    },
+    {
       "name": "Servicio",
       "description": "Salud del servicio y este contrato; sin token."
     }
@@ -1447,6 +1451,57 @@
         }
       }
     },
+    "/v1/empresas/{id}/auditoria": {
+      "get": {
+        "tags": [
+          "Auditoría"
+        ],
+        "operationId": "verAuditoria",
+        "summary": "Lee la auditoría de la empresa por páginas",
+        "description": "De la más nueva a la más vieja, juntando la de los módulos de la empresa. Pide `auditoria:ver` en esa empresa (el rol Administrador no basta por su nombre) o ser admin-plataforma. Una empresa de otra o suspendida es 404. Paginación por cursor: `despues` igual al `siguiente` de la página anterior.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/DespuesAuditoria"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Una página de la auditoría.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaAuditoria"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
     "/v1/yo": {
       "get": {
         "tags": [
@@ -1706,6 +1761,16 @@
           "type": "string"
         },
         "example": "2026-12-15T10:00:00Z_5d4c3b2a-1f0e-4a9b-8c7d-6e5f4a3b2c1d"
+      },
+      "DespuesAuditoria": {
+        "name": "despues",
+        "in": "query",
+        "required": false,
+        "description": "Cursor: el `siguiente` de la página anterior. Uno que no dio esta misma ruta es 400.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "1765843200123456_9b2f1c04-3a6d-4e8e-8f5b-1d2c3b4a5e6f"
       }
     },
     "responses": {
@@ -2925,6 +2990,119 @@
           "activa": {
             "type": "boolean",
             "description": "Estado de la membresía, no el de la empresa."
+          }
+        }
+      },
+      "RegistroAuditoria": {
+        "type": "object",
+        "required": [
+          "id",
+          "actor_tipo",
+          "usuario_id",
+          "accion",
+          "entidad",
+          "entidad_id",
+          "cambios",
+          "herramienta",
+          "resultado",
+          "id_pedido",
+          "creado_en"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "actor_tipo": {
+            "type": "string",
+            "enum": [
+              "equipo",
+              "ia",
+              "sistema"
+            ],
+            "description": "Quién lo hizo: una persona del equipo, la IA (por una herramienta) o el sistema."
+          },
+          "usuario_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "La persona que lo hizo o en cuyo nombre actuó la IA; `null` si fue el sistema."
+          },
+          "accion": {
+            "type": "string",
+            "description": "Qué se hizo, por ejemplo `crear` o `suspender`.",
+            "example": "crear"
+          },
+          "entidad": {
+            "type": "string",
+            "description": "Sobre qué tipo de cosa, por ejemplo `empresa` o `marca`.",
+            "example": "marca"
+          },
+          "entidad_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "cambios": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Lo que cambió, sin datos sensibles; `null` si no aplica.",
+            "additionalProperties": true
+          },
+          "herramienta": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "La herramienta de la IA que lo pidió; `null` si no fue la IA."
+          },
+          "resultado": {
+            "type": "string",
+            "enum": [
+              "hecho",
+              "negado"
+            ],
+            "description": "`negado` es un intento que no se hizo (por ejemplo, la IA sin permiso)."
+          },
+          "id_pedido": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "El `x-request-id` del pedido HTTP que lo causó; sirve para cruzarlo con las trazas."
+          },
+          "creado_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PaginaAuditoria": {
+        "type": "object",
+        "required": [
+          "datos",
+          "siguiente"
+        ],
+        "properties": {
+          "datos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegistroAuditoria"
+            }
+          },
+          "siguiente": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor de la página que sigue (`despues`); `null` si no hay más. Es opaco: pásalo tal cual.",
+            "example": "1765843200123456_9b2f1c04-3a6d-4e8e-8f5b-1d2c3b4a5e6f"
           }
         }
       }
