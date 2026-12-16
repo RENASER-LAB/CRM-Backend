@@ -82,6 +82,10 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
 - **CQRS ligero:** los comandos van por el dominio y puertos de escritura; las consultas, por puertos de lectura que devuelven vistas → sección 8 de `.claude/rules/arquitectura.md`
 - **Comentarios breves y directos** en cada función: cómo funciona y con cuáles se relaciona → `.claude/rules/comentarios.md`
 - **Primero el plan, después el código.** Nada de código del backend hasta que el dueño apruebe el plan en un artifact.
+- **El chatbot va aparte** (decisión del dueño, 2026-12-16). Lo lleva el dueño fuera de este repositorio y conectarlo es
+  una decisión a futuro. Aquí no se construye nada para él: ni bot, ni rutas, ni cuentas de servicio, ni estados, ni
+  tablas, ni permisos. Si una pieza parece necesitarlo, pregúntale al dueño antes de escribir. El agente de
+  publicaciones y los documentos para la IA no son el chatbot.
 - **Nunca probar en producción.** Toda prueba corre en local, con base de prueba y cuentas de prueba. Si algo solo se
   puede probar con un servicio real (Meta, WhatsApp, pagos), se arma en local y se le pregunta al dueño antes.
 - **Una prueba de seguridad se demuestra fallando.** Antes de darla por buena se rompe a propósito lo que protege y se
