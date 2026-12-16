@@ -1,9 +1,10 @@
 //! Puertos de salida de las consultas: leer personas, roles y membresías ya armados como vistas, sin pasar por las
 //! entidades del dominio.
 
-use crate::vista::{MiembroVista, RolVista};
-use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId};
+use crate::vista::{MiembroVista, PermisosRolVista, RolVista};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, Permiso, RolId, UsuarioId};
 use std::future::Future;
+use usuarios_api::{Destinatario, PersonaConPermiso};
 use usuarios_domain::EstadoMembresia;
 
 /// Personas en todas sus empresas, para reconocer a quien inicia sesión.
@@ -16,6 +17,19 @@ pub trait PersonasGlobales: Send + Sync {
         &self,
         usuario: UsuarioId,
     ) -> impl Future<Output = Result<Vec<Membresia>, ErrorAlmacen>> + Send;
+    /// Las personas activas de la empresa cuyo rol tiene el permiso, por nombre y hasta `TOPE_CON_PERMISO`.
+    fn personas_con_permiso(
+        &self,
+        empresa: EmpresaId,
+        permiso: Permiso,
+    ) -> impl Future<Output = Result<Vec<PersonaConPermiso>, ErrorAlmacen>> + Send;
+
+    /// Las personas activas (en la empresa y en el CRM) con ese rol, hasta `TOPE_DESTINATARIOS`.
+    fn activos_con_rol(
+        &self,
+        empresa: EmpresaId,
+        rol: &str,
+    ) -> impl Future<Output = Result<Vec<Destinatario>, ErrorAlmacen>> + Send;
 }
 
 /// Los roles de una empresa.
@@ -26,6 +40,16 @@ pub trait LeerRoles: Send + Sync {
         &self,
         empresa: EmpresaId,
     ) -> impl Future<Output = Result<Vec<RolVista>, ErrorAlmacen>> + Send;
+}
+
+/// Los permisos de un rol.
+pub trait LeerPermisosRol: Send + Sync {
+    /// El rol con sus permisos y su versión, o `None` si no es de la empresa.
+    fn permisos_de_rol(
+        &self,
+        empresa: EmpresaId,
+        rol: RolId,
+    ) -> impl Future<Output = Result<Option<PermisosRolVista>, ErrorAlmacen>> + Send;
 }
 
 /// Leer membresías.

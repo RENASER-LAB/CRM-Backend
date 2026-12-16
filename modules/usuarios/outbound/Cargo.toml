@@ -8,12 +8,15 @@ publish.workspace = true
 [dependencies]
 kernel.workspace = true
 plataforma.workspace = true
+usuarios-api.workspace = true
 usuarios-application.workspace = true
 usuarios-domain.workspace = true
 empresas-api.workspace = true
+serde_json.workspace = true
 sqlx.workspace = true
 uuid.workspace = true
 time.workspace = true
+tracing.workspace = true
 
 [lints]
 workspace = true

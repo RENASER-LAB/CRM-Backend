@@ -1,13 +1,60 @@
 //! Adaptador de entrada de identidad: el middleware de Axum que exige sesión en `/v1`. Lee el token, lo resuelve con
 //! [`ResolverActor`] y deja el [`kernel::Actor`] en el pedido, donde lo toma `plataforma::http::ActorActual`.
 
+use axum::Json;
+use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::header::AUTHORIZATION;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use axum::routing::get;
 use identidad_application::{ErrorAcceso, ResolverActor};
-use plataforma::http::ErrorHttp;
+use plataforma::http::{ActorActual, ErrorHttp};
+use serde::Serialize;
 use std::sync::Arc;
+use uuid::Uuid;
+
+/// Respuesta de `GET /v1/yo` (ARCH-03: separada de `kernel::Actor`). El frontend la usa para saber a qué espacio
+/// mandar a la persona; su nombre y correo los tiene en el token de Keycloak.
+#[derive(Serialize)]
+struct YoDto {
+    /// `null` si la cuenta no está enlazada a ninguna persona del CRM (por ejemplo, un admin-plataforma).
+    usuario_id: Option<Uuid>,
+    admin_plataforma: bool,
+    membresias: Vec<MembresiaDto>,
+}
+
+/// Una membresía en `GET /v1/yo`. `activa` es el estado de la membresía, no el de la empresa.
+#[derive(Serialize)]
+struct MembresiaDto {
+    empresa_id: Uuid,
+    rol: String,
+    activa: bool,
+}
+
+/// `GET /v1/yo`: quién hizo el pedido, con sus empresas y su rol en cada una. Sale del actor que dejó
+/// [`exigir_sesion`]: no consulta la base. Las membresías van ordenadas por empresa, para que el orden sea estable.
+async fn yo(ActorActual(actor): ActorActual) -> Json<YoDto> {
+    let mut membresias = actor.membresias;
+    membresias.sort_by_key(|m| m.empresa);
+    Json(YoDto {
+        usuario_id: actor.usuario.map(kernel::UsuarioId::valor),
+        admin_plataforma: actor.admin_plataforma,
+        membresias: membresias
+            .into_iter()
+            .map(|m| MembresiaDto {
+                empresa_id: m.empresa.valor(),
+                rol: m.rol,
+                activa: m.activa,
+            })
+            .collect(),
+    })
+}
+
+/// Rutas propias de identidad. `apps/api` las monta junto a las demás de `/v1`, detrás de [`exigir_sesion`].
+pub fn rutas() -> Router {
+    Router::new().route("/v1/yo", get(yo))
+}
 
 /// Saca el token de `Authorization: Bearer <token>`. El esquema no distingue mayúsculas (RFC 6750 y RFC 9110).
 fn token_portador(req: &Request) -> Option<&str> {
@@ -109,6 +156,8 @@ mod pruebas {
         assert_eq!(pedir(Some("bearer bueno")).await, StatusCode::OK);
     }
 
+    // Aceptación: 003-H1-E1
+    // Seguridad: sin token o con otro esquema de autorización, 401.
     #[tokio::test]
     async fn sin_token_o_con_otro_esquema_es_401() {
         assert_eq!(pedir(None).await, StatusCode::UNAUTHORIZED);
@@ -116,6 +165,7 @@ mod pruebas {
         assert_eq!(pedir(Some("Bearer ")).await, StatusCode::UNAUTHORIZED);
     }
 
+    // Seguridad: un token inválido es 401 y Keycloak caído es 503, nunca un acceso.
     #[tokio::test]
     async fn token_invalido_es_401_y_keycloak_caido_es_503() {
         assert_eq!(pedir(Some("Bearer vencido")).await, StatusCode::UNAUTHORIZED);

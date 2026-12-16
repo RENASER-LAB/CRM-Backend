@@ -8,6 +8,10 @@ publish.workspace = true
 [dependencies]
 kernel.workspace = true
 plataforma.workspace = true
+contactos-api.workspace = true
+contactos-application.workspace = true
+contactos-inbound.workspace = true
+contactos-outbound.workspace = true
 empresas-api.workspace = true
 empresas-application.workspace = true
 empresas-inbound.workspace = true
@@ -19,22 +23,40 @@ usuarios-outbound.workspace = true
 identidad-application.workspace = true
 identidad-inbound.workspace = true
 identidad-outbound.workspace = true
+seguimiento-api.workspace = true
+seguimiento-application.workspace = true
+seguimiento-inbound.workspace = true
+seguimiento-outbound.workspace = true
 notificaciones-api.workspace = true
 notificaciones-domain.workspace = true
 notificaciones-application.workspace = true
 notificaciones-inbound.workspace = true
 notificaciones-outbound.workspace = true
+# Agente de publicaciones (spec 012): archivos, IA y publicaciones.
+archivos-application.workspace = true
+archivos-outbound.workspace = true
+ia-application.workspace = true
+ia-domain.workspace = true
+ia-outbound.workspace = true
+publicaciones-application.workspace = true
+publicaciones-domain.workspace = true
+publicaciones-inbound.workspace = true
+publicaciones-outbound.workspace = true
+time.workspace = true
+uuid.workspace = true
 axum.workspace = true
 tokio.workspace = true
 sqlx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-time.workspace = true
+seguimiento-domain.workspace = true
+empresas-domain.workspace = true
+usuarios-domain.workspace = true
 tower.workspace = true
-serde_json.workspace = true
-uuid.workspace = true
 tracing-subscriber.workspace = true
 
 [lints]

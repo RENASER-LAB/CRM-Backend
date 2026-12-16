@@ -3,10 +3,13 @@
 //! el aviso a notificaciones por su API pública ([`EncolarAviso`]). Es el mismo patrón que `roles_base`.
 
 use empresas_api::ConsultaEmpresas;
-use kernel::{Actor, EmpresaId, UsuarioId};
+use kernel::{Actor, EmpresaId, RolId, UsuarioId};
 use notificaciones_api::{Aviso, EncolarAviso};
 use std::sync::Arc;
-use usuarios_application::{AgregarPersona, CambiarRol, ComandosUsuarios, ErrorUsuarios, MiembroVista};
+use usuarios_application::{
+    AgregarPersona, CambiarPermisos, CambiarRol, ComandosUsuarios, ErrorUsuarios, MiembroVista,
+    PermisosRolVista,
+};
 
 /// Los comandos de usuarios, más el aviso al agregar. `agregar` es la única que cambia; las demás pasan tal cual.
 pub struct ComandosUsuariosConAviso<C, E, N> {
@@ -107,6 +110,17 @@ where
         usuario: UsuarioId,
     ) -> Result<MiembroVista, ErrorUsuarios> {
         self.comandos.activar(actor, empresa, usuario).await
+    }
+
+    /// Pasa a [`ComandosUsuarios::cambiar_permisos`] sin cambios: cambiar los permisos de un rol no avisa a nadie.
+    async fn cambiar_permisos(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        rol: RolId,
+        datos: CambiarPermisos,
+    ) -> Result<PermisosRolVista, ErrorUsuarios> {
+        self.comandos.cambiar_permisos(actor, empresa, rol, datos).await
     }
 }
 
@@ -217,6 +231,16 @@ mod pruebas {
         ) -> Result<MiembroVista, ErrorUsuarios> {
             self.otro()
         }
+        async fn cambiar_permisos(
+            &self,
+            _: &Actor,
+            _: EmpresaId,
+            _: RolId,
+            _: CambiarPermisos,
+        ) -> Result<PermisosRolVista, ErrorUsuarios> {
+            *self.otros.lock().unwrap() += 1;
+            Err(ErrorUsuarios::RolProtegido)
+        }
     }
 
     /// La API de empresas de mentira: da un nombre, dice que no existe o falla.
@@ -231,6 +255,9 @@ mod pruebas {
         }
         async fn nombre(&self, _: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
             self.0.clone()
+        }
+        async fn zona_horaria(&self, _: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
+            Ok(Some("America/Lima".into()))
         }
     }
 
@@ -264,6 +291,7 @@ mod pruebas {
         )
     }
 
+    // Aceptación: 010-R13
     #[tokio::test]
     async fn al_agregar_a_la_persona_se_encola_su_aviso_con_los_datos_del_hecho() {
         let (c, a) = (Falsos::que_agrega(), Arc::new(Avisos::default()));
@@ -300,6 +328,7 @@ mod pruebas {
         }
     }
 
+    // Aceptación: 010-R13
     #[tokio::test]
     async fn si_el_aviso_no_se_puede_encolar_la_persona_igual_queda_agregada() {
         let (c, a) = (
@@ -344,7 +373,22 @@ mod pruebas {
         )
         .await
         .unwrap();
-        assert_eq!(*c.otros.lock().unwrap(), 3);
+        let protegido = d
+            .cambiar_permisos(
+                &admin(),
+                empresa(),
+                RolId::desde(Uuid::nil()),
+                CambiarPermisos {
+                    version: Version(1),
+                    permisos: vec![],
+                },
+            )
+            .await;
+        assert!(
+            matches!(protegido, Err(ErrorUsuarios::RolProtegido)),
+            "el error pasa tal cual"
+        );
+        assert_eq!(*c.otros.lock().unwrap(), 4);
         assert!(a.vistos.lock().unwrap().is_empty());
     }
 }

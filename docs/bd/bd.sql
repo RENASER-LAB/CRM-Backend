@@ -170,10 +170,11 @@ CREATE TABLE contactos (
   id uuid NOT NULL DEFAULT uuidv7(),
   empresa_id uuid NOT NULL,
   nombre text,
-  tipo_documento text CHECK (tipo_documento IN ('dni', 'ce', 'pasaporte')),
+  tipo_documento text CHECK (tipo_documento IN ('dni', 'ce', 'ruc', 'pasaporte')),
   numero_documento text,
-  propietario_id uuid,
+  version integer NOT NULL,
   creado_en timestamptz NOT NULL DEFAULT now(),
+  actualizado_en timestamptz NOT NULL,
   PRIMARY KEY (id),
   UNIQUE (empresa_id, id),
   UNIQUE (empresa_id, tipo_documento, numero_documento)
@@ -893,7 +894,6 @@ ALTER TABLE lineas_whatsapp ADD FOREIGN KEY (empresa_id, responsable_id) REFEREN
 ALTER TABLE linea_usos ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
 ALTER TABLE linea_usos ADD FOREIGN KEY (empresa_id, canal_id) REFERENCES lineas_whatsapp (empresa_id, canal_id);
 ALTER TABLE contactos ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
-ALTER TABLE contactos ADD FOREIGN KEY (empresa_id, propietario_id) REFERENCES membresias (empresa_id, id);
 ALTER TABLE contacto_identidades ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
 ALTER TABLE contacto_identidades ADD FOREIGN KEY (empresa_id, contacto_id) REFERENCES contactos (empresa_id, id);
 ALTER TABLE consentimientos ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
@@ -1091,7 +1091,6 @@ CREATE INDEX ON canales (empresa_id, marca_id);
 CREATE INDEX ON canales (empresa_id, integracion_id);
 CREATE INDEX ON canales (empresa_id, cuenta_anuncios_id);
 CREATE INDEX ON lineas_whatsapp (empresa_id, responsable_id);
-CREATE INDEX ON contactos (empresa_id, propietario_id);
 CREATE INDEX ON contacto_identidades (empresa_id, contacto_id);
 CREATE INDEX ON consentimientos (empresa_id, contacto_id);
 CREATE INDEX ON leads (empresa_id, campana_id);

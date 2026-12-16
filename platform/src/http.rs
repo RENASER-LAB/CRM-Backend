@@ -4,7 +4,7 @@
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Request, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{Next, from_fn};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -16,9 +16,11 @@ use sqlx::PgPool;
 use std::time::Duration;
 use tower_http::LatencyUnit;
 use tower_http::catch_panic::CatchPanicLayer;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::Level;
+use uuid::Uuid;
 
 /// Tope del cuerpo de un pedido: las rutas de la fase 1 nunca necesitan más.
 const TOPE_CUERPO: usize = 64 * 1024;
@@ -31,6 +33,7 @@ pub struct ErrorHttp {
     codigo: &'static str,
     mensaje: String,
     campo: Option<&'static str>,
+    existente: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -44,6 +47,9 @@ struct Detalle<'a> {
     mensaje: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     campo: Option<&'a str>,
+    /// El id de lo que ya existe y causó el conflicto (409), para que el cliente vaya a él.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    existente: Option<Uuid>,
 }
 
 impl ErrorHttp {
@@ -54,6 +60,19 @@ impl ErrorHttp {
             codigo: "dato_invalido",
             mensaje: mensaje.into(),
             campo: Some(campo),
+            existente: None,
+        }
+    }
+
+    /// 422: el pedido se entiende, pero una regla del negocio lo impide. `codigo` dice cuál (`rol_protegido`…); a
+    /// diferencia de [`ErrorHttp::dato_invalido`], no es un dato mal escrito.
+    pub fn regla_no_cumplida(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self {
+            estado: StatusCode::UNPROCESSABLE_ENTITY,
+            codigo,
+            mensaje: mensaje.into(),
+            campo: None,
+            existente: None,
         }
     }
 
@@ -64,6 +83,7 @@ impl ErrorHttp {
             codigo: "pedido_mal_formado",
             mensaje: mensaje.into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -74,6 +94,7 @@ impl ErrorHttp {
             codigo: "demasiado_grande",
             mensaje: "El cuerpo del pedido es demasiado grande.".into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -84,6 +105,7 @@ impl ErrorHttp {
             codigo: "sin_json",
             mensaje: "Envía el cuerpo como JSON, con la cabecera content-type: application/json.".into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -94,6 +116,7 @@ impl ErrorHttp {
             codigo: "tiempo_agotado",
             mensaje: "El pedido tardó demasiado y se cortó. Intenta de nuevo en unos segundos.".into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -104,6 +127,7 @@ impl ErrorHttp {
             codigo: "no_autenticado",
             mensaje: "Inicia sesión para continuar.".into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -114,6 +138,7 @@ impl ErrorHttp {
             codigo: "sin_permiso",
             mensaje: "Tu rol no te permite hacer esto.".into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -124,6 +149,7 @@ impl ErrorHttp {
             codigo: "no_existe",
             mensaje: mensaje.into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -134,6 +160,19 @@ impl ErrorHttp {
             codigo,
             mensaje: mensaje.into(),
             campo: None,
+            existente: None,
+        }
+    }
+
+    /// 409: choca con algo que ya existe y se dice cuál (`existente`): el cliente puede ir a ello en vez de crear otra cosa.
+    pub fn conflicto_con_existente(
+        codigo: &'static str,
+        mensaje: impl Into<String>,
+        existente: Uuid,
+    ) -> Self {
+        Self {
+            existente: Some(existente),
+            ..Self::conflicto(codigo, mensaje)
         }
     }
 
@@ -145,6 +184,7 @@ impl ErrorHttp {
             mensaje: "El servicio no está disponible en este momento. Intenta de nuevo en unos segundos."
                 .into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -155,6 +195,7 @@ impl ErrorHttp {
             codigo: "interno",
             mensaje: "Ocurrió un error inesperado. Ya quedó registrado.".into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -185,6 +226,7 @@ impl IntoResponse for ErrorHttp {
                 codigo: self.codigo,
                 mensaje: &self.mensaje,
                 campo: self.campo,
+                existente: self.existente,
             },
         };
         let mut r = (self.estado, Json(cuerpo)).into_response();
@@ -263,10 +305,11 @@ fn rechazo_ruta(e: PathRejection) -> ErrorHttp {
 }
 
 /// Envuelve el router con las capas de resiliencia, de afuera hacia adentro: id de pedido, trazas con ese id, pánicos
-/// convertidos en 500 sin detalles, tiempo máximo (503 en JSON) y tope de cuerpo (413 en JSON). [`Router::layer`]
-/// aplica la última por fuera.
+/// convertidos en 500 sin detalles, tiempo máximo (503 en JSON), tope de cuerpo (413 en JSON) y, por dentro, el id del
+/// pedido para la auditoría. [`Router::layer`] aplica la última por fuera.
 pub fn con_capas(router: Router, tiempo_pedido: Duration) -> Router {
     router
+        .layer(from_fn(con_id_para_auditar))
         .layer(DefaultBodyLimit::max(TOPE_CUERPO))
         .layer(from_fn(move |req: Request, next: Next| {
             cortar_si_tarda(req, next, tiempo_pedido)
@@ -283,6 +326,49 @@ pub fn con_capas(router: Router, tiempo_pedido: Duration) -> Router {
                 ),
         )
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
+}
+
+/// Deja el `x-request-id` del pedido a mano de la auditoría ([`crate::auditoria::id_de_pedido`]) mientras el pedido corre.
+/// Si el id no sirve ([`crate::auditoria::id_aceptable`]), el pedido sigue sin él. Es la capa más interna: ya pasó por
+/// [`SetRequestIdLayer`], así que siempre hay un id.
+async fn con_id_para_auditar(req: Request, next: Next) -> Response {
+    let id = req
+        .headers()
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(crate::auditoria::id_aceptable)
+        .map(str::to_owned);
+    match id {
+        Some(id) => crate::auditoria::con_id_de_pedido(id, next.run(req)).await,
+        None => next.run(req).await,
+    }
+}
+
+/// CORS solo para `origenes` (los de `CRM_ORIGENES_CORS`): métodos y cabeceras que usa la API, y deja leer
+/// `Location` y `x-request-id`. Va por FUERA de todo en `apps/api`, así el preflight `OPTIONS` del navegador se responde
+/// antes de exigir sesión. Sin orígenes, no se agrega: ningún navegador de otro origen puede llamar (se niega).
+pub fn con_cors(router: Router, origenes: &[HeaderValue]) -> Router {
+    if origenes.is_empty() {
+        return router;
+    }
+    // `AllowOrigin::list` entra en pánico con «*»: la configuración ya lo rechaza, y aquí se filtra por si alguien
+    // llama a esta función sin pasar por ella. Abrir a cualquier origen nunca es una opción con login.
+    let lista: Vec<HeaderValue> = origenes
+        .iter()
+        .filter(|o| o.as_bytes() != b"*")
+        .cloned()
+        .collect();
+    if lista.is_empty() {
+        return router;
+    }
+    router.layer(
+        CorsLayer::new()
+            .allow_origin(AllowOrigin::list(lista))
+            .allow_methods([Method::GET, Method::POST, Method::PATCH])
+            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+            .expose_headers([header::LOCATION, HeaderName::from_static("x-request-id")])
+            .max_age(Duration::from_secs(600)),
+    )
 }
 
 /// Corta el pedido si pasa `tope` y responde [`ErrorHttp::tiempo_agotado`]. Al cortarlo se suelta su transacción, que

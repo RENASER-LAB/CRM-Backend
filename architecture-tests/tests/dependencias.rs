@@ -42,12 +42,13 @@ fn c(nombre: &str, deps: &[&str]) -> Crate {
     }
 }
 
+// Aceptación: 001-R18
 #[test]
 fn el_workspace_cumple_la_arquitectura() {
     let grafo = grafo_real();
     assert!(
-        grafo.len() >= 23,
-        "se esperaban los 23 crates, hay {}",
+        grafo.len() >= 48,
+        "se esperaban los 48 crates, hay {}",
         grafo.len()
     );
     let errores = revisar(&grafo);
@@ -110,6 +111,7 @@ fn un_ciclo_entre_modulos_se_detecta() {
     assert_eq!(e, vec!["ciclo entre módulos: pagos -> ventas -> pagos"]);
 }
 
+// Aceptación: 010-R8
 #[test]
 fn lettre_solo_lo_usa_el_adaptador_de_correo() {
     let bien = revisar(&[c("notificaciones-outbound", &["lettre"])]);
@@ -129,6 +131,52 @@ fn lettre_solo_lo_usa_el_adaptador_de_correo() {
             e,
             vec![format!(
                 "{crate_ajeno} no puede usar lettre: solo notificaciones-outbound"
+            )],
+            "{crate_ajeno}"
+        );
+    }
+}
+
+#[test]
+fn rig_core_solo_lo_usa_el_adaptador_de_ia() {
+    let bien = revisar(&[c("ia-outbound", &["rig-core"])]);
+    assert!(bien.is_empty(), "{bien:?}");
+    // El núcleo ya lo rechaza por ARCH-01; los adaptadores, la app y `plataforma` por ser reservado.
+    for crate_ajeno in [
+        "publicaciones-outbound",
+        "ia-inbound",
+        "notificaciones-outbound",
+        "crm-api",
+        "plataforma",
+    ] {
+        let e = revisar(&[c(crate_ajeno, &["rig-core"])]);
+        assert_eq!(
+            e,
+            vec![format!("{crate_ajeno} no puede usar rig-core: solo ia-outbound")],
+            "{crate_ajeno}"
+        );
+    }
+}
+
+#[test]
+fn base64_solo_lo_usan_los_adaptadores_de_ia_y_de_render() {
+    for permitido in ["ia-outbound", "publicaciones-outbound"] {
+        let bien = revisar(&[c(permitido, &["base64"])]);
+        assert!(bien.is_empty(), "{permitido}: {bien:?}");
+    }
+    for crate_ajeno in [
+        "ia-inbound",
+        "publicaciones-inbound",
+        "archivos-outbound",
+        "notificaciones-outbound",
+        "crm-api",
+        "plataforma",
+    ] {
+        let e = revisar(&[c(crate_ajeno, &["base64"])]);
+        assert_eq!(
+            e,
+            vec![format!(
+                "{crate_ajeno} no puede usar base64: solo ia-outbound y publicaciones-outbound"
             )],
             "{crate_ajeno}"
         );

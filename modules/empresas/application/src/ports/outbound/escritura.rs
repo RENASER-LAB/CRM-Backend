@@ -1,7 +1,7 @@
 //! Puertos de salida de los comandos: escribir empresas y cargar la entidad para decidir sobre ella.
 
 use empresas_domain::{CambiosEmpresa, Empresa, EstadoEmpresa, NuevaEmpresa};
-use kernel::{EmpresaId, ErrorAlmacen, Version};
+use kernel::{Autor, EmpresaId, ErrorAlmacen, Version};
 use std::future::Future;
 
 /// Por qué no se pudo guardar.
@@ -21,21 +21,30 @@ pub enum ErrorGuardar {
     Almacen(#[from] ErrorAlmacen),
 }
 
-/// Escribir empresas.
+/// Escribir empresas. Cada método recibe el [`Autor`] del cambio y deja su fila de auditoría en la MISMA transacción: si
+/// el cambio falla no queda fila, y si la fila falla no se guarda el cambio (013-R9).
 pub trait GuardarEmpresa: Send + Sync {
-    /// Guarda una empresa nueva y la devuelve con su id, versión y fecha.
-    fn crear(&self, nueva: &NuevaEmpresa) -> impl Future<Output = Result<Empresa, ErrorGuardar>> + Send;
-    /// Aplica los cambios solo si la versión coincide; si no, [`ErrorGuardar::ConflictoVersion`].
+    /// Guarda una empresa nueva y la devuelve con su id, versión y fecha. Anota `crear`.
+    fn crear(
+        &self,
+        autor: &Autor,
+        nueva: &NuevaEmpresa,
+    ) -> impl Future<Output = Result<Empresa, ErrorGuardar>> + Send;
+    /// Aplica los cambios solo si la versión coincide; si no, [`ErrorGuardar::ConflictoVersion`]. Anota `editar` con lo
+    /// que cambió.
     fn editar(
         &self,
+        autor: &Autor,
         id: EmpresaId,
         cambios: &CambiosEmpresa,
         version: Version,
     ) -> impl Future<Output = Result<Empresa, ErrorGuardar>> + Send;
     /// Lleva la empresa a ese estado y sube la versión. Si ya está en él, la devuelve como está, sin cambiarla ni subir
-    /// la versión: repetirlo es seguro. [`ErrorGuardar::NoExiste`] si no existe.
+    /// la versión: repetirlo es seguro, y como no cambió nada, no anota nada. Si cambió, anota `suspender` o `activar`.
+    /// [`ErrorGuardar::NoExiste`] si no existe.
     fn cambiar_estado(
         &self,
+        autor: &Autor,
         id: EmpresaId,
         estado: EstadoEmpresa,
     ) -> impl Future<Output = Result<Empresa, ErrorGuardar>> + Send;
