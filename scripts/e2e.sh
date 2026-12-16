@@ -397,6 +397,9 @@ FALLAS=$((FALLAS+RESULTADO))
 source scripts/e2e/agente.sh
 probar_agente
 
+# Las marcas por persona (spec 019, scripts/e2e/marcas_por_persona.sh): usa las publicaciones que dejó el agente.
+source scripts/e2e/marcas_por_persona.sh; probar_marcas_por_persona
+
 # ZAP agrega personas a su propia empresa, con direcciones de ataque: el trabajador manda sus avisos y rechaza las que no
 # son direcciones (un ERROR «correo fallido»). Se anota hasta dónde llegaba el registro para contar los correos del E2E sin
 # los de ZAP.
