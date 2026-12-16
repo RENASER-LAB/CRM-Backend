@@ -1,0 +1,1 @@
+//! Dominio de eventos: código de entrada, check-in, cupos libres, lista de espera con oferta y recordatorios, con sus reglas. No conoce HTTP, base de datos ni runtime (ARCH-01). Vacío por ahora (spec 020, T0); las reglas llegan con T2.

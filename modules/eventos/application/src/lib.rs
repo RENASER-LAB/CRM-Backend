@@ -1,0 +1,1 @@
+//! Casos de uso de eventos (crear evento, inscribir, check-in, lista de espera y recordatorios programados), partidos en comandos y consultas. No conoce HTTP ni la base (ARCH-01). Vacío por ahora (spec 020, T0); llegan con T4.

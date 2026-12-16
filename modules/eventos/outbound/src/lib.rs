@@ -1,0 +1,1 @@
+//! Adaptadores de salida de eventos: PostgreSQL con seguridad por fila (esquema `eventos`, sus migraciones en `migrations/`), uno por lado (escritura y lectura). Vacío por ahora (spec 020, T0); llegan con T4.
