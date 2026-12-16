@@ -3,6 +3,7 @@
 //! Es el único lugar que conoce a la vez archivos, IA, empresas, usuarios y publicaciones: cada uno solo ve a los otros por su
 //! API pública. Con `CRM_AGENTE_ENCENDIDO` apagado (por defecto) no se arma nada: ni el puente ni `render` hacen falta.
 
+use crate::aviso_ia::AvisoACoordinacion;
 use crate::trabajador_publicaciones::{ConfigTrabajador, lanzar};
 use archivos_application::ServicioComandosArchivos;
 use archivos_outbound::{AlmacenEnDisco, EscrituraArchivosPg};
@@ -18,15 +19,17 @@ use ia_outbound::{
     TurnosEnMemoria,
 };
 use kernel::ErrorAlmacen;
+use notificaciones_application::ServicioComandosNotificaciones;
+use notificaciones_outbound::EnviosPg;
 use plataforma::cliente_http::{ClienteHttp, ErrorClienteHttp, TopesHttp};
 use plataforma::config::Agente;
 use publicaciones_application::ports::outbound::{NuevoId, Reloj};
 use publicaciones_application::use_cases::{Procesador, Productor, Puertos, ResultadoProcesar, Topes};
 use publicaciones_domain::{ErrorPublicacion, ReglaLaminas};
 use publicaciones_outbound::{
-    ActoresDeUsuarios, AvisoPorTraza, ColaPedidosIa, EmpresasActivas, EscrituraPublicacionesPg,
-    FuentesDeBiblioteca, IaAdaptador, ImagenesEnArchivos, MarcasDeEmpresas, PromptsEmbebidos, ReglasRedPg,
-    ReintentoRender, RenderHttp,
+    ActoresDeUsuarios, ColaPedidosIa, EmpresasActivas, EscrituraPublicacionesPg, FuentesDeBiblioteca,
+    IaAdaptador, ImagenesEnArchivos, MarcasDeEmpresas, PromptsEmbebidos, ReglasRedPg, ReintentoRender,
+    RenderHttp,
 };
 use sqlx::PgPool;
 use std::num::{NonZeroU16, NonZeroU64};
@@ -207,11 +210,17 @@ type Arnes = Productor<
     MarcasDeEmpresas<ConsultasDeMarcas>,
     EntornoDelSistema,
 >;
+type AvisoParaCoordinacion = AvisoACoordinacion<
+    ConsultasDeEmpresas,
+    ConsultasDeUsuarios,
+    ServicioComandosNotificaciones<EnviosPg>,
+    EntornoDelSistema,
+>;
 type ProcesadorDelAgente = Procesador<
     ColaPedidosIa<ServicioColaIa<EscrituraTrabajosPg, EscrituraTrabajosPg, RelojDelSistema>>,
     ActoresDeUsuarios<ConsultasDeUsuarios>,
     EmpresasActivas<ConsultasDeEmpresas>,
-    AvisoPorTraza,
+    AvisoParaCoordinacion,
     Arnes,
     EntornoDelSistema,
 >;
@@ -287,11 +296,26 @@ fn armar(pool: &PgPool, config: &ConfigAgente) -> Result<ProcesadorDelAgente, Er
         EmpresasActivas(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
             pool.clone(),
         ))),
-        AvisoPorTraza,
+        aviso_a_coordinacion(pool),
         arnes,
         EntornoDelSistema,
         a.espera_sin_cupo,
     ))
+}
+
+/// El aviso a Coordinación cuando la IA se detiene (spec 022): lee empresas y personas por sus API públicas y encola el correo
+/// con notificaciones, todo sobre el mismo `pool`. Lo usa [`armar`] como el puerto `AvisarCoordinacion` del procesador.
+fn aviso_a_coordinacion(pool: &PgPool) -> AvisoParaCoordinacion {
+    let empresas = || ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(pool.clone()));
+    AvisoACoordinacion::nuevo(
+        empresas(),
+        ServicioConsultasUsuarios::nuevo(
+            LecturaUsuariosPg::nuevo(pool.clone()),
+            EmpresasPorApi(Arc::new(empresas())),
+        ),
+        ServicioComandosNotificaciones::nuevo(EnviosPg::nuevo(pool.clone())),
+        EntornoDelSistema,
+    )
 }
 
 /// Toma un pedido de la cola y lo procesa ya, con el mismo armado que usa el trabajador. La usan las pruebas de integración y
