@@ -55,6 +55,12 @@
       "descripcion": "Chats (fase 3, pieza 2): bandeja de conversaciones sin bot. Números de WhatsApp con sus chats en espera; bandeja paginada por cursor con filtros por número, sección y búsqueda (nombre o dígitos); detalle con mensajes paginados, pase, calificación y notas; tomar (responsable del número), responder (ventana de 24 h y plantillas aprobadas), pasar con nota, devolver al bot, resolver con motivo y anotar; permisos chats:ver y chats:atender; cola de salida con arriendo que lee y confirma el bot externo; API del bot (/v1/bot) con una cuenta de servicio de Keycloak por número (mensaje entrante idempotente, pase a humano, calificación); marcar leído, reenviar un mensaje fallido y lista de asesores; el Administrador (chats:administrar) da de alta y edita números (marca, responsable y client_id), plantillas y respuestas rápidas, con versión y auditoría; seguridad por fila con FORCE, crm_app sin DELETE y auditoría en la misma transacción",
       "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con dobles, integración contra PostgreSQL 18, seguridad demostrada fallando, topes de viajes y arquitectura) y scripts/e2e.sh en 0 con la sección «Chats»",
       "estado": "pasa"
+    },
+    {
+      "id": "F12",
+      "descripcion": "Agente de publicaciones (reemplaza a n8n): pedir carrusel, post o flyer por /v1; un trabajador supervisado redacta con la suscripción de ChatGPT (Rig), genera imágenes por el puente chatgpt o plantillas de render, las juzga con otra ruta, reintenta una vez y deja la publicación por aprobar con sus avisos; topes por marca, red y formato; sin cupo espera; la IA no escribe y se revisa de nuevo el permiso de quien pidió; marcas con hashtag y plantilla; biblioteca en español; cada empresa ve solo lo suyo, también en la base",
+      "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con modelo doble, integración con PostgreSQL 18 y RLS rota a propósito) y scripts/e2e.sh en 0 con puente, render y ChatGPT falsos (6 publicaciones hasta por_aprobar)",
+      "estado": "pasa"
     }
   ]
 }

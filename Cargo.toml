@@ -32,6 +32,21 @@ members = [
     "modules/conversaciones/application",
     "modules/conversaciones/outbound",
     "modules/conversaciones/inbound",
+    "modules/archivos/api",
+    "modules/archivos/domain",
+    "modules/archivos/application",
+    "modules/archivos/inbound",
+    "modules/archivos/outbound",
+    "modules/ia/api",
+    "modules/ia/domain",
+    "modules/ia/application",
+    "modules/ia/inbound",
+    "modules/ia/outbound",
+    "modules/publicaciones/api",
+    "modules/publicaciones/domain",
+    "modules/publicaciones/application",
+    "modules/publicaciones/inbound",
+    "modules/publicaciones/outbound",
     "apps/api",
     "architecture-tests",
 ]
@@ -73,6 +88,11 @@ reqwest = { version = "=0.12.28", default-features = false }
 # (cada envío abre su conexión) y sin hostname. aws-lc-rs es el motor criptográfico de rustls (el otro, ring, está en
 # desuso) y rustls-native-certs lee las CA del sistema para validar los certificados.
 lettre = { version = "=0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "aws-lc-rs", "rustls-native-certs"] }
+# IA (2026-12-15, spec 012): Rig 0.47.2 estable. La feature `reqwest` de rig-core trae rig-reqwest (reqwest 0.13, solo
+# dentro de Rig). El resto del proyecto usa reqwest 0.12.28. rig-agent se quitó: el arnés vive en application y no usa Rig.
+rig-core = { version = "=0.47.2", features = ["reqwest"] }
+# 2026-12-15, spec 012: codificar imágenes para el puente chatgpt (la misma versión que usa rig-core).
+base64 = "=0.23.1"
 
 kernel = { path = "shared/kernel" }
 plataforma = { path = "platform" }
@@ -105,3 +125,18 @@ conversaciones-domain = { path = "modules/conversaciones/domain" }
 conversaciones-application = { path = "modules/conversaciones/application" }
 conversaciones-outbound = { path = "modules/conversaciones/outbound" }
 conversaciones-inbound = { path = "modules/conversaciones/inbound" }
+archivos-api = { path = "modules/archivos/api" }
+archivos-domain = { path = "modules/archivos/domain" }
+archivos-application = { path = "modules/archivos/application" }
+archivos-inbound = { path = "modules/archivos/inbound" }
+archivos-outbound = { path = "modules/archivos/outbound" }
+ia-api = { path = "modules/ia/api" }
+ia-domain = { path = "modules/ia/domain" }
+ia-application = { path = "modules/ia/application" }
+ia-inbound = { path = "modules/ia/inbound" }
+ia-outbound = { path = "modules/ia/outbound" }
+publicaciones-api = { path = "modules/publicaciones/api" }
+publicaciones-domain = { path = "modules/publicaciones/domain" }
+publicaciones-application = { path = "modules/publicaciones/application" }
+publicaciones-inbound = { path = "modules/publicaciones/inbound" }
+publicaciones-outbound = { path = "modules/publicaciones/outbound" }

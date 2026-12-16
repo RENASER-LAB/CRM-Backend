@@ -1,0 +1,144 @@
+//! Ver cómo va un pedido: el mismo permiso que ver publicaciones (cuatro roles sí, Atención al cliente no, lo ajeno se oculta)
+//! y el pedido que no existe en la empresa (el de otra empresa no lo ve la lectura, por la seguridad por fila). Aceptación de los requisitos 9 y 14 de la spec 012.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod doble;
+
+use doble::*;
+use kernel::{Actor, EmpresaId, ErrorAlmacen};
+use publicaciones_application::ports::inbound::{ConsultasPedidos, ErrorConsultas};
+use publicaciones_application::ports::outbound::{EstadoDePedido, LeerPedidos, PedidoVista};
+use publicaciones_application::use_cases::ServicioConsultasPedidos;
+use std::sync::{Arc, Mutex};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+const TRABAJO: Uuid = Uuid::from_u128(0xD1);
+
+/// La lectura en memoria: un pedido de `EMPRESA` y lo que se le preguntó.
+#[derive(Clone, Default)]
+struct PedidosMem {
+    pedido: Option<PedidoVista>,
+    preguntas: Arc<Mutex<Vec<(EmpresaId, Uuid)>>>,
+}
+
+impl LeerPedidos for PedidosMem {
+    async fn pedido(&self, empresa: EmpresaId, trabajo: Uuid) -> Result<Option<PedidoVista>, ErrorAlmacen> {
+        self.preguntas.lock().unwrap().push((empresa, trabajo));
+        // Como la base con seguridad por fila: solo ve lo de su empresa.
+        Ok(self
+            .pedido
+            .clone()
+            .filter(|p| empresa == EMPRESA && p.trabajo == trabajo))
+    }
+}
+
+fn pedido() -> PedidoVista {
+    PedidoVista {
+        trabajo: TRABAJO,
+        estado: EstadoDePedido::EsperaCupo,
+        vuelve_en: Some(OffsetDateTime::UNIX_EPOCH + time::Duration::hours(1)),
+        publicacion: None,
+        motivo: None,
+        creado_en: OffsetDateTime::UNIX_EPOCH,
+    }
+}
+
+fn servicio(lectura: PedidosMem, empresa_activa: bool) -> ServicioConsultasPedidos<PedidosMem, MarcasDoble> {
+    ServicioConsultasPedidos::nuevo(
+        lectura,
+        MarcasDoble {
+            empresa_activa: Some(empresa_activa),
+            ..MarcasDoble::default()
+        },
+    )
+}
+
+#[tokio::test]
+async fn cuatro_roles_ven_el_pedido_y_atencion_al_cliente_no() {
+    for rol in [
+        "Marketing",
+        "Coordinación de marketing",
+        "Gerencia",
+        "Administrador",
+    ] {
+        let s = servicio(
+            PedidosMem {
+                pedido: Some(pedido()),
+                ..PedidosMem::default()
+            },
+            true,
+        );
+        let p = s
+            .ver_pedido(&actor(rol, EMPRESA), EMPRESA, TRABAJO)
+            .await
+            .unwrap();
+        assert_eq!(p, pedido(), "{rol}");
+    }
+    let lectura = PedidosMem {
+        pedido: Some(pedido()),
+        ..PedidosMem::default()
+    };
+    let preguntas = Arc::clone(&lectura.preguntas);
+    let e = servicio(lectura, true)
+        .ver_pedido(&actor("Atención al cliente", EMPRESA), EMPRESA, TRABAJO)
+        .await
+        .unwrap_err();
+    assert_eq!(e, ErrorConsultas::SinPermiso);
+    assert!(preguntas.lock().unwrap().is_empty(), "sin permiso no se lee nada");
+}
+
+#[tokio::test]
+async fn lo_ajeno_se_oculta_y_no_se_lee_nada() {
+    let lectura = PedidosMem {
+        pedido: Some(pedido()),
+        ..PedidosMem::default()
+    };
+    let preguntas = Arc::clone(&lectura.preguntas);
+    let s = servicio(lectura, true);
+    // Una persona de otra empresa, una suspendida y una sin membresías no ven ni que existe.
+    let mut suspendida = actor("Marketing", EMPRESA);
+    suspendida.membresias[0].activa = false;
+    let sin_membresias = Actor {
+        membresias: vec![],
+        ..actor("Marketing", EMPRESA)
+    };
+    for (nombre, quien) in [
+        ("de otra empresa", actor("Gerencia", OTRA_EMPRESA)),
+        ("suspendida", suspendida),
+        ("sin membresías", sin_membresias),
+    ] {
+        let e = s.ver_pedido(&quien, EMPRESA, TRABAJO).await.unwrap_err();
+        assert_eq!(e, ErrorConsultas::Oculto, "{nombre}");
+    }
+    assert!(preguntas.lock().unwrap().is_empty());
+    // Una empresa suspendida también se oculta.
+    let e = servicio(
+        PedidosMem {
+            pedido: Some(pedido()),
+            ..PedidosMem::default()
+        },
+        false,
+    )
+    .ver_pedido(&actor("Gerencia", EMPRESA), EMPRESA, TRABAJO)
+    .await
+    .unwrap_err();
+    assert_eq!(e, ErrorConsultas::Oculto);
+}
+
+#[tokio::test]
+async fn un_pedido_que_no_existe_en_la_empresa_no_existe() {
+    let s = servicio(
+        PedidosMem {
+            pedido: Some(pedido()),
+            ..PedidosMem::default()
+        },
+        true,
+    );
+    let a = actor("Marketing", EMPRESA);
+    let otro_id = Uuid::from_u128(0x99);
+    assert_eq!(
+        s.ver_pedido(&a, EMPRESA, otro_id).await.unwrap_err(),
+        ErrorConsultas::PedidoNoExiste
+    );
+}

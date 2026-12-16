@@ -1,0 +1,228 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "brand",
+    "brand_confidence",
+    "brand_reason",
+    "content_type",
+    "needs_human_review",
+    "risk_flags",
+    "learnings_applied",
+    "options",
+    "source",
+    "music",
+    "trend_used",
+    "editor_notes"
+  ],
+  "properties": {
+    "brand": {
+      "type": "string",
+      "enum": [
+        "kellin_merma",
+        "escuela_renaser",
+        "renaser_consulting",
+        "revision_humana"
+      ]
+    },
+    "brand_confidence": {
+      "type": "integer"
+    },
+    "brand_reason": {
+      "type": "string"
+    },
+    "content_type": {
+      "type": "string",
+      "enum": [
+        "reel",
+        "carousel_upload",
+        "image",
+        "flyer",
+        "event",
+        "testimonial",
+        "educational",
+        "sales",
+        "case_study",
+        "news",
+        "other"
+      ]
+    },
+    "needs_human_review": {
+      "type": "boolean"
+    },
+    "risk_flags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "persona_real",
+          "faltan_datos",
+          "claim_comercial",
+          "tema_sensible",
+          "cita_no_verificada",
+          "derechos_de_terceros"
+        ]
+      }
+    },
+    "learnings_applied": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "options": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "approach",
+          "concept",
+          "visual_brief",
+          "rationale",
+          "variants"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B",
+              "C"
+            ]
+          },
+          "approach": {
+            "type": "string"
+          },
+          "concept": {
+            "type": "string"
+          },
+          "visual_brief": {
+            "type": "string"
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "platform",
+                "format",
+                "hook",
+                "caption",
+                "cta",
+                "hashtags",
+                "alt_text",
+                "structure"
+              ],
+              "properties": {
+                "platform": {
+                  "type": "string",
+                  "enum": [
+                    "instagram",
+                    "facebook",
+                    "tiktok"
+                  ]
+                },
+                "format": {
+                  "type": "string",
+                  "enum": [
+                    "reel",
+                    "carousel",
+                    "post",
+                    "video",
+                    "story",
+                    "photo"
+                  ]
+                },
+                "hook": {
+                  "type": "string"
+                },
+                "caption": {
+                  "type": "string"
+                },
+                "cta": {
+                  "type": "string"
+                },
+                "hashtags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "alt_text": {
+                  "type": "string"
+                },
+                "structure": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "fragment",
+        "use"
+      ],
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "fragment": {
+          "type": "string"
+        },
+        "use": {
+          "type": "string",
+          "enum": [
+            "adaptacion",
+            "cita_literal",
+            "ninguna"
+          ]
+        }
+      }
+    },
+    "music": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "style",
+        "search_hint",
+        "url",
+        "license_note"
+      ],
+      "properties": {
+        "style": {
+          "type": "string"
+        },
+        "search_hint": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "license_note": {
+          "type": "string"
+        }
+      }
+    },
+    "trend_used": {
+      "type": "string"
+    },
+    "editor_notes": {
+      "type": "string"
+    }
+  }
+}
