@@ -1617,6 +1617,48 @@
       ]
     },
     {
+      "username": "ana",
+      "email": "ana@renaser.pe",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Ana",
+      "lastName": "Salas",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "solo-pruebas",
+          "temporary": false
+        },
+        {
+          "type": "otp",
+          "userLabel": "Solo pruebas (RFC 4226, apéndice D)",
+          "secretData": "{\"value\":\"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\",\"secretEncoding\":\"BASE32\"}"
+        }
+      ]
+    },
+    {
+      "username": "beto",
+      "email": "beto@renaser.pe",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Beto",
+      "lastName": "Rojas",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "solo-pruebas",
+          "temporary": false
+        },
+        {
+          "type": "otp",
+          "userLabel": "Solo pruebas (RFC 4226, apéndice D)",
+          "secretData": "{\"value\":\"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\",\"secretEncoding\":\"BASE32\"}"
+        }
+      ]
+    },
+    {
       "username": "sinverificar",
       "email": "sinverificar@renaser.pe",
       "emailVerified": false,

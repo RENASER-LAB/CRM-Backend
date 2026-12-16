@@ -22,7 +22,7 @@ pub struct ReglasModulo {
 
 /// Los módulos con CQRS ligero y lo que sus consultas no pueden nombrar (entidades, datos de alta o de cambio y el
 /// error de guardar). Además, para todos, lo que dice [`motivo_de_nombre`].
-pub const MODULOS_CQRS: [ReglasModulo; 6] = [
+pub const MODULOS_CQRS: [ReglasModulo; 7] = [
     ReglasModulo {
         modulo: "empresas",
         prohibidos: &[
@@ -67,6 +67,25 @@ pub const MODULOS_CQRS: [ReglasModulo; 6] = [
             "CrearContacto",
             "EditarContacto",
             "RegistrarConsentimiento",
+            "ErrorGuardar",
+        ],
+    },
+    ReglasModulo {
+        modulo: "seguimiento",
+        prohibidos: &[
+            "Oportunidad",
+            "NuevaOportunidad",
+            "CambioDeEtapa",
+            "NuevaInteraccion",
+            "AutorInteraccion",
+            "CrearOportunidad",
+            "MoverDeEtapa",
+            "CambiarAsesor",
+            "RegistrarInteraccion",
+            "OportunidadGuardada",
+            "TareaGuardada",
+            "TareaHecha",
+            "InteraccionGuardada",
             "ErrorGuardar",
         ],
     },

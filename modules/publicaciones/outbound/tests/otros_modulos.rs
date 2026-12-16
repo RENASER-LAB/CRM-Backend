@@ -419,6 +419,10 @@ impl ConsultaEmpresas for EmpresasFalsas {
     async fn nombre(&self, _: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
         Ok(None)
     }
+    /// Publicaciones no cuenta «hoy»: el doble no tiene zona horaria.
+    async fn zona_horaria(&self, _: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
+        Ok(None)
+    }
 }
 
 #[tokio::test]

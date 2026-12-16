@@ -41,6 +41,10 @@
       "description": "Las personas que le escriben o a quienes escribe la empresa: una persona por empresa, con sus teléfonos (E.164), correos e id de WhatsApp y el historial de su consentimiento. Verlos pide `contactos:ver`; crearlos, cambiarlos y registrar su consentimiento, `contactos:manejar`. No se borran."
     },
     {
+      "name": "Seguimiento",
+      "description": "Las personas interesadas de una empresa y su avance: oportunidades por etapa, su cadencia de tareas, las interacciones y los indicadores del equipo. Cada persona ve las suyas (y las que no tienen asesor, si puede manejarlas); con `seguimiento:ver_todo`, las de toda la empresa. Verlas pide `seguimiento:ver`; crear, mover, reasignar, marcar tareas y registrar interacciones, `seguimiento:manejar`."
+    },
+    {
       "name": "Servicio",
       "description": "Salud del servicio y este contrato; sin token."
     }
@@ -1946,6 +1950,636 @@
         }
       }
     },
+    "/v1/empresas/{empresa_id}/seguimiento/leads": {
+      "get": {
+        "tags": [
+          "Seguimiento"
+        ],
+        "operationId": "verBandejaSeguimiento",
+        "summary": "Bandeja de las oportunidades por atender",
+        "description": "Pide `seguimiento:ver`. Quien no tiene `seguimiento:ver_todo` ve solo las suyas (y las sin asesor, si puede manejarlas). Trae el conteo de cada pestaña y las oportunidades ordenadas por estado, luego por espera (la mayor primero) y luego por vencimiento.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/MarcaFiltro"
+          },
+          {
+            "$ref": "#/components/parameters/EstadoAtencionFiltro"
+          },
+          {
+            "$ref": "#/components/parameters/SinAsignar"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La bandeja.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bandeja"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/seguimiento/kanban": {
+      "get": {
+        "tags": [
+          "Seguimiento"
+        ],
+        "operationId": "verKanbanSeguimiento",
+        "summary": "Kanban: las oportunidades agrupadas por etapa",
+        "description": "Pide `seguimiento:ver`. Quien no tiene `seguimiento:ver_todo` ve solo las suyas (y las sin asesor, si puede manejarlas). Siempre salen las seis etapas, cada una con su total.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/MarcaFiltro"
+          },
+          {
+            "$ref": "#/components/parameters/SinAsignar"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las seis columnas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Kanban"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/seguimiento/oportunidades": {
+      "post": {
+        "tags": [
+          "Seguimiento"
+        ],
+        "operationId": "crearOportunidad",
+        "summary": "Abre una oportunidad",
+        "description": "Pide `seguimiento:manejar` y la empresa activa (suspendida: 409 `empresa_suspendida`). Busca o crea el contacto por teléfono, deja la oportunidad en `nuevo` con su cadencia de cuatro tareas (día 0, 1, 3 y 7). Si ese contacto ya tiene una oportunidad abierta en esa marca: 409 `ya_existe` (con `existente` si quien pide la ve).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrearOportunidad"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Oportunidad abierta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OportunidadCreada"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/seguimiento/oportunidades/{oportunidad_id}": {
+      "get": {
+        "tags": [
+          "Seguimiento"
+        ],
+        "operationId": "verOportunidad",
+        "summary": "Ficha de una oportunidad",
+        "description": "Pide `seguimiento:ver`. Quien no tiene `seguimiento:ver_todo` ve solo las suyas (y las sin asesor, si puede manejarlas). Trae el embudo, la cadencia con el estado de cada paso y la línea de tiempo (interacciones y cambios de etapa). Una de otro asesor es 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/OportunidadId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La ficha.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FichaOportunidad"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/seguimiento/oportunidades/{oportunidad_id}/etapa": {
+      "patch": {
+        "tags": [
+          "Seguimiento"
+        ],
+        "operationId": "moverOportunidadDeEtapa",
+        "summary": "Pasa la oportunidad a otra etapa",
+        "description": "Pide `seguimiento:manejar` y la empresa activa (suspendida: 409 `empresa_suspendida`). Exige la `version` leída (409 `conflicto_version`). Se puede ir a cualquier etapa; `perdido` pide `motivo_perdida`. Al cerrarla se cancelan sus tareas pendientes; al reabrirla se arma la cadencia de nuevo (y si ya hay otra abierta de esa persona y marca, 409 `ya_existe`). Pedir la etapa que ya tiene no cambia nada.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/OportunidadId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoverDeEtapa"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "La oportunidad, con su versión nueva.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Oportunidad"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/seguimiento/oportunidades/{oportunidad_id}/asesor": {
+      "patch": {
+        "tags": [
+          "Seguimiento"
+        ],
+        "operationId": "cambiarAsesorDeOportunidad",
+        "summary": "Cambia quién atiende la oportunidad",
+        "description": "Pide `seguimiento:manejar` y la empresa activa (suspendida: 409 `empresa_suspendida`). Exige la `version` leída (409 `conflicto_version`). El asesor debe ser una persona activa de la empresa; `null` la deja sin asesor. Las tareas pendientes pasan al nuevo asesor.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/OportunidadId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CambiarAsesor"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "La oportunidad, con su versión nueva.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Oportunidad"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/seguimiento/tareas/{tarea_id}/hecha": {
+      "post": {
+        "tags": [
+          "Seguimiento"
+        ],
+        "operationId": "marcarTareaHecha",
+        "summary": "Marca una tarea como hecha",
+        "description": "Pide `seguimiento:manejar` y la empresa activa (suspendida: 409 `empresa_suspendida`). No lleva cuerpo. Repetirlo no cambia la hora. Una tarea cancelada porque la oportunidad se cerró es 409 `tarea_cancelada`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/TareaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La tarea y cuántos pasos de la cadencia van.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TareaHecha"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/seguimiento/interacciones": {
+      "post": {
+        "tags": [
+          "Seguimiento"
+        ],
+        "operationId": "registrarInteraccion",
+        "summary": "Anota una llamada, nota, correo o WhatsApp en una oportunidad",
+        "description": "Pide `seguimiento:manejar` y la empresa activa (suspendida: 409 `empresa_suspendida`). La primera llamada, correo o WhatsApp de una persona del equipo marca `atendido_en`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrarInteraccion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Lo que se anotó.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Interaccion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/seguimiento/tareas-hoy": {
+      "get": {
+        "tags": [
+          "Seguimiento"
+        ],
+        "operationId": "verTareasDeHoy",
+        "summary": "Tareas que vencen hoy o ya vencieron",
+        "description": "Pide `seguimiento:ver`. Quien no tiene `seguimiento:ver_todo` ve solo las suyas (y las sin asesor, si puede manejarlas). «Hoy» usa la zona horaria de la empresa (`America/Lima` si no tiene).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las tareas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TareaDeHoy"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/seguimiento/resumen": {
+      "get": {
+        "tags": [
+          "Seguimiento"
+        ],
+        "operationId": "verResumenDeSeguimiento",
+        "summary": "Indicadores del seguimiento",
+        "description": "Pide `seguimiento:ver`. Quien no tiene `seguimiento:ver_todo` ve solo las suyas (y las sin asesor, si puede manejarlas). Sin atender, vencidas, inscritos de la semana, minutos de primera respuesta y porcentaje de contactados.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Los indicadores.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumenSeguimiento"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/seguimiento/rendimiento": {
+      "get": {
+        "tags": [
+          "Seguimiento"
+        ],
+        "operationId": "verRendimientoDelEquipo",
+        "summary": "Rendimiento por asesor",
+        "description": "Pide `seguimiento:ver`. Quien no tiene `seguimiento:ver_todo` ve solo las suyas (y las sin asesor, si puede manejarlas). Lista a todo el equipo que puede manejar el seguimiento (aunque tenga 0 oportunidades); quien ve lo suyo recibe solo su fila.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Una fila por asesor.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RendimientoAsesor"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
     "/v1/yo": {
       "get": {
         "tags": [
@@ -2258,6 +2892,57 @@
           "format": "int32"
         },
         "example": 3
+      },
+      "OportunidadId": {
+        "name": "oportunidad_id",
+        "in": "path",
+        "required": true,
+        "description": "Id de la oportunidad.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8"
+      },
+      "TareaId": {
+        "name": "tarea_id",
+        "in": "path",
+        "required": true,
+        "description": "Id de la tarea.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "8c9d0e1f-2a3b-4c4d-8e5f-6a7b8c9d0e1f"
+      },
+      "MarcaFiltro": {
+        "name": "marca_id",
+        "in": "query",
+        "required": false,
+        "description": "Solo las de esta marca.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "EstadoAtencionFiltro": {
+        "name": "estado",
+        "in": "query",
+        "required": false,
+        "description": "Solo las que están en este estado de atención.",
+        "schema": {
+          "$ref": "#/components/schemas/EstadoAtencion"
+        }
+      },
+      "SinAsignar": {
+        "name": "sin_asignar",
+        "in": "query",
+        "required": false,
+        "description": "`true`: solo las que no tienen asesor.",
+        "schema": {
+          "type": "boolean",
+          "default": false
+        }
       }
     },
     "responses": {
@@ -2403,7 +3088,9 @@
                   "dato_invalido",
                   "interno",
                   "no_disponible",
-                  "tiempo_agotado"
+                  "tiempo_agotado",
+                  "tarea_cancelada",
+                  "ultima_identidad"
                 ],
                 "example": "dato_invalido"
               },
@@ -2416,6 +3103,11 @@
                 "type": "string",
                 "description": "Solo en `dato_invalido`: el campo que falló.",
                 "example": "nombre"
+              },
+              "existente": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Solo en 409 `ya_existe` de una oportunidad: el id de la que ya está abierta, si quien pregunta la ve."
               }
             }
           }
@@ -3928,6 +4620,944 @@
             "type": "string",
             "description": "De 1 a 60 caracteres.",
             "example": "formulario de la landing"
+          }
+        }
+      },
+      "EtapaOportunidad": {
+        "type": "string",
+        "enum": [
+          "nuevo",
+          "contactado",
+          "inscrito",
+          "asistio",
+          "cliente",
+          "perdido"
+        ],
+        "description": "`cliente` y `perdido` cierran la oportunidad (se cancelan sus tareas pendientes); de ahí se puede reabrir."
+      },
+      "OrigenOportunidad": {
+        "type": "string",
+        "enum": [
+          "landing",
+          "formulario_meta",
+          "clic_whatsapp",
+          "whatsapp",
+          "importacion"
+        ]
+      },
+      "EstadoAtencion": {
+        "type": "string",
+        "enum": [
+          "sin-atender",
+          "vencida",
+          "hoy",
+          "al-dia"
+        ],
+        "description": "Se calcula, no se guarda. `sin-atender` lleva alerta (`en_alerta`) si pasan más de 15 minutos."
+      },
+      "CanalTarea": {
+        "type": "string",
+        "enum": [
+          "whatsapp",
+          "llamada",
+          "correo"
+        ]
+      },
+      "TipoInteraccion": {
+        "type": "string",
+        "enum": [
+          "llamada",
+          "nota",
+          "correo",
+          "whatsapp"
+        ],
+        "description": "Solo una llamada, un correo o un WhatsApp de una persona del equipo marcan `atendido_en`; una nota no."
+      },
+      "ContactoSeguimiento": {
+        "type": "object",
+        "required": [
+          "id",
+          "nombre",
+          "telefono",
+          "correo"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nombre": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "telefono": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "+51987654321"
+          },
+          "correo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "TareaProxima": {
+        "type": "object",
+        "required": [
+          "id",
+          "canal",
+          "texto",
+          "vence_en"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "canal": {
+            "$ref": "#/components/schemas/CanalTarea"
+          },
+          "texto": {
+            "type": "string"
+          },
+          "vence_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Lead": {
+        "type": "object",
+        "description": "Una oportunidad en la bandeja o una tarjeta del kanban.",
+        "required": [
+          "id",
+          "contacto",
+          "marca_id",
+          "asesor_id",
+          "etapa",
+          "version",
+          "origen",
+          "ingreso",
+          "estado",
+          "minutos_espera",
+          "en_alerta",
+          "proxima_tarea"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contacto": {
+            "$ref": "#/components/schemas/ContactoSeguimiento"
+          },
+          "marca_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "asesor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "La persona que la atiende; `null` si nadie."
+          },
+          "etapa": {
+            "$ref": "#/components/schemas/EtapaOportunidad"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "origen": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OrigenOportunidad"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ingreso": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoAtencion"
+          },
+          "minutos_espera": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "en_alerta": {
+            "type": "boolean"
+          },
+          "proxima_tarea": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TareaProxima"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PestanasBandeja": {
+        "type": "object",
+        "required": [
+          "sin_atender",
+          "hoy",
+          "vencida",
+          "todos",
+          "sin_asignar"
+        ],
+        "description": "Cuántas hay en cada pestaña de la bandeja.",
+        "properties": {
+          "sin_atender": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hoy": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "vencida": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "todos": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sin_asignar": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Bandeja": {
+        "type": "object",
+        "required": [
+          "pestanas",
+          "datos",
+          "hay_mas"
+        ],
+        "properties": {
+          "pestanas": {
+            "$ref": "#/components/schemas/PestanasBandeja"
+          },
+          "datos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Lead"
+            }
+          },
+          "hay_mas": {
+            "type": "boolean",
+            "description": "Hay más que `limite`: sube el límite o filtra."
+          }
+        }
+      },
+      "ColumnaKanban": {
+        "type": "object",
+        "required": [
+          "etapa",
+          "total",
+          "oportunidades"
+        ],
+        "properties": {
+          "etapa": {
+            "$ref": "#/components/schemas/EtapaOportunidad"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cuántas hay en la etapa, aunque se muestren menos."
+          },
+          "oportunidades": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Lead"
+            }
+          }
+        }
+      },
+      "Kanban": {
+        "type": "object",
+        "required": [
+          "etapas"
+        ],
+        "properties": {
+          "etapas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ColumnaKanban"
+            },
+            "description": "Las seis etapas, en orden."
+          }
+        }
+      },
+      "Oportunidad": {
+        "type": "object",
+        "description": "Una oportunidad tal como quedó tras un comando.",
+        "required": [
+          "id",
+          "contacto_id",
+          "marca_id",
+          "asesor_id",
+          "etapa",
+          "motivo_perdida",
+          "atendido_en",
+          "version",
+          "ingreso"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contacto_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marca_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "asesor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "etapa": {
+            "$ref": "#/components/schemas/EtapaOportunidad"
+          },
+          "motivo_perdida": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Solo si la etapa es `perdido`."
+          },
+          "atendido_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "La primera atención humana; `null` hasta entonces."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "ingreso": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Tarea": {
+        "type": "object",
+        "required": [
+          "id",
+          "paso_cadencia",
+          "canal",
+          "texto",
+          "vence_en",
+          "hecha_en"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paso_cadencia": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "enum": [
+              0,
+              1,
+              3,
+              7,
+              null
+            ],
+            "description": "El día de la cadencia fija; `null` si no es de la cadencia."
+          },
+          "canal": {
+            "$ref": "#/components/schemas/CanalTarea"
+          },
+          "texto": {
+            "type": "string"
+          },
+          "vence_en": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hecha_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "OportunidadCreada": {
+        "type": "object",
+        "required": [
+          "oportunidad",
+          "contacto",
+          "tareas"
+        ],
+        "properties": {
+          "oportunidad": {
+            "$ref": "#/components/schemas/Oportunidad"
+          },
+          "contacto": {
+            "$ref": "#/components/schemas/ContactoSeguimiento"
+          },
+          "tareas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tarea"
+            },
+            "description": "Las cuatro de la cadencia (día 0, 1, 3 y 7)."
+          }
+        }
+      },
+      "TareaHecha": {
+        "type": "object",
+        "required": [
+          "tarea",
+          "oportunidad_id",
+          "intentos"
+        ],
+        "properties": {
+          "tarea": {
+            "$ref": "#/components/schemas/Tarea"
+          },
+          "oportunidad_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "intentos": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cuántos pasos de la cadencia se hicieron."
+          }
+        }
+      },
+      "Interaccion": {
+        "type": "object",
+        "required": [
+          "oportunidad_id",
+          "tipo",
+          "texto",
+          "creado_en",
+          "marco_atencion"
+        ],
+        "properties": {
+          "oportunidad_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tipo": {
+            "$ref": "#/components/schemas/TipoInteraccion"
+          },
+          "texto": {
+            "type": "string"
+          },
+          "creado_en": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "marco_atencion": {
+            "type": "boolean",
+            "description": "Esta fue la primera atención humana y marcó `atendido_en`."
+          }
+        }
+      },
+      "PasoCadencia": {
+        "type": "object",
+        "required": [
+          "tarea_id",
+          "dia",
+          "canal",
+          "texto",
+          "vence_en",
+          "hecha_en",
+          "cancelada_en",
+          "estado"
+        ],
+        "properties": {
+          "tarea_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dia": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              3,
+              7
+            ]
+          },
+          "canal": {
+            "$ref": "#/components/schemas/CanalTarea"
+          },
+          "texto": {
+            "type": "string"
+          },
+          "vence_en": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hecha_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancelada_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "hecho",
+              "vencido",
+              "pendiente",
+              "cancelado"
+            ]
+          }
+        }
+      },
+      "EntradaLineaDeTiempo": {
+        "type": "object",
+        "required": [
+          "fecha",
+          "clase",
+          "tipo",
+          "texto",
+          "etapa",
+          "autor_tipo",
+          "autor_id"
+        ],
+        "properties": {
+          "fecha": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "clase": {
+            "type": "string",
+            "enum": [
+              "interaccion",
+              "etapa"
+            ],
+            "description": "`interaccion`: una llamada, nota, correo o WhatsApp. `etapa`: un cambio de etapa."
+          },
+          "tipo": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TipoInteraccion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "texto": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "etapa": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EtapaOportunidad"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "autor_tipo": {
+            "type": "string",
+            "enum": [
+              "equipo",
+              "bot"
+            ]
+          },
+          "autor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "Embudo": {
+        "type": "object",
+        "required": [
+          "camino",
+          "etapa",
+          "perdida"
+        ],
+        "properties": {
+          "camino": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EtapaOportunidad"
+            },
+            "minItems": 5,
+            "maxItems": 5,
+            "description": "El camino de las cinco etapas abiertas."
+          },
+          "etapa": {
+            "$ref": "#/components/schemas/EtapaOportunidad"
+          },
+          "perdida": {
+            "type": "boolean"
+          }
+        }
+      },
+      "FichaOportunidad": {
+        "type": "object",
+        "required": [
+          "id",
+          "contacto",
+          "marca_id",
+          "asesor_id",
+          "etapa",
+          "motivo_perdida",
+          "origen",
+          "ingreso",
+          "atendido_en",
+          "version",
+          "intentos",
+          "estado",
+          "minutos_espera",
+          "en_alerta",
+          "embudo",
+          "cadencia",
+          "linea_de_tiempo"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contacto": {
+            "$ref": "#/components/schemas/ContactoSeguimiento"
+          },
+          "marca_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "asesor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "etapa": {
+            "$ref": "#/components/schemas/EtapaOportunidad"
+          },
+          "motivo_perdida": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "origen": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OrigenOportunidad"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ingreso": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "atendido_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "intentos": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoAtencion"
+          },
+          "minutos_espera": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "en_alerta": {
+            "type": "boolean"
+          },
+          "embudo": {
+            "$ref": "#/components/schemas/Embudo"
+          },
+          "cadencia": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PasoCadencia"
+            }
+          },
+          "linea_de_tiempo": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntradaLineaDeTiempo"
+            },
+            "description": "De lo más nuevo a lo más viejo."
+          }
+        }
+      },
+      "TareaDeHoy": {
+        "type": "object",
+        "required": [
+          "tarea_id",
+          "oportunidad_id",
+          "contacto",
+          "asesor_id",
+          "canal",
+          "texto",
+          "vence_en",
+          "vencida"
+        ],
+        "properties": {
+          "tarea_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "oportunidad_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contacto": {
+            "$ref": "#/components/schemas/ContactoSeguimiento"
+          },
+          "asesor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "canal": {
+            "$ref": "#/components/schemas/CanalTarea"
+          },
+          "texto": {
+            "type": "string"
+          },
+          "vence_en": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "vencida": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ResumenSeguimiento": {
+        "type": "object",
+        "required": [
+          "sin_atender",
+          "vencidas",
+          "inscritos_semana",
+          "minutos_primera_respuesta",
+          "porcentaje_contactados"
+        ],
+        "properties": {
+          "sin_atender": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "vencidas": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "inscritos_semana": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "minutos_primera_respuesta": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "porcentaje_contactados": {
+            "type": "integer",
+            "format": "int64",
+            "description": "De 0 a 100."
+          }
+        }
+      },
+      "RendimientoAsesor": {
+        "type": "object",
+        "required": [
+          "asesor_id",
+          "nombre",
+          "asignados",
+          "contactados",
+          "inscritos",
+          "vencidas"
+        ],
+        "properties": {
+          "asesor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nombre": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "asignados": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "contactados": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "inscritos": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "vencidas": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "CrearOportunidad": {
+        "type": "object",
+        "required": [
+          "telefono",
+          "marca_id"
+        ],
+        "additionalProperties": false,
+        "description": "Busca o crea el contacto por su teléfono y abre la oportunidad en `nuevo`, con su cadencia de cuatro tareas.",
+        "properties": {
+          "telefono": {
+            "type": "string",
+            "example": "+51987654321"
+          },
+          "marca_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "origen": {
+            "$ref": "#/components/schemas/OrigenOportunidad"
+          },
+          "asesor_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Debe ser una persona activa de la empresa."
+          }
+        }
+      },
+      "MoverDeEtapa": {
+        "type": "object",
+        "required": [
+          "version",
+          "etapa"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "La que leíste."
+          },
+          "etapa": {
+            "$ref": "#/components/schemas/EtapaOportunidad"
+          },
+          "motivo_perdida": {
+            "type": "string",
+            "description": "Obligatorio con `perdido`; con otra etapa se borra."
+          }
+        }
+      },
+      "CambiarAsesor": {
+        "type": "object",
+        "required": [
+          "version",
+          "asesor_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "La que leíste."
+          },
+          "asesor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Obligatorio aunque sea `null` (dejarla sin asesor): que falte no la deja sin asesor por descuido."
+          }
+        }
+      },
+      "RegistrarInteraccion": {
+        "type": "object",
+        "required": [
+          "oportunidad_id",
+          "tipo",
+          "texto"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "oportunidad_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tipo": {
+            "$ref": "#/components/schemas/TipoInteraccion"
+          },
+          "texto": {
+            "type": "string"
           }
         }
       }
