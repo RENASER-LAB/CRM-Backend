@@ -435,6 +435,8 @@ pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/canales/$CANAL" '{"version":2,"integ
 if [[ $ESTADO == 400 || $ESTADO == 422 ]]; then echo "  ✔ la integración no se escribe desde aquí ($ESTADO)"; else echo "  ✘ la integración se aceptó (estado $ESTADO)"; FALLAS=$((FALLAS+1)); fi
 pedir_como "$ROSA" GET "/v1/empresas/$LOG/canales?plataforma=facebook"; esperar "la lista filtra por plataforma" 200 '[.[] | .plataforma] | unique | join(",")' facebook
 pedir_como "$ROSA" GET "/v1/empresas/$LOG/canales?plataforma=whatsapp"; esperar "y trae los números de WhatsApp" 200 '[.[] | .plataforma] | unique | join(",")' whatsapp
+# La marca era solo para esto: se archiva para que no cuente entre las marcas activas de lo que sigue (los topes de Renaser).
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/marcas/$MARCA_CANAL/archivar"; esperar "la marca de los canales se archiva" 200
 echo "Seguimiento"
 SEG="/v1/empresas/$LOG/seguimiento"
 pedir_como "$ROSA" GET "/v1/empresas/$LOG/roles"; ATC=$(jq -r '.[] | select(.nombre=="Atención al cliente") | .id' <<<"$CUERPO")
