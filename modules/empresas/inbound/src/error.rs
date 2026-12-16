@@ -14,6 +14,18 @@ pub(crate) fn a_http(e: ErrorEmpresas) -> ErrorHttp {
             "conflicto_version",
             "La empresa cambió desde que la leíste. Vuelve a leerla y repite el cambio.",
         ),
+        ErrorEmpresas::EmpresaSuspendida => ErrorHttp::conflicto(
+            "empresa_suspendida",
+            "La empresa está suspendida: reactívala para hacer cambios.",
+        ),
+        ErrorEmpresas::MarcaNoExiste => ErrorHttp::no_existe("La marca no existe."),
+        ErrorEmpresas::MarcaRepetida => {
+            ErrorHttp::conflicto("ya_existe", "Ya hay una marca con ese nombre en la empresa.")
+        }
+        ErrorEmpresas::MarcaConflictoVersion => ErrorHttp::conflicto(
+            "conflicto_version",
+            "La marca cambió desde que la leíste. Vuelve a leerla y repite el cambio.",
+        ),
         ErrorEmpresas::SinPermiso => ErrorHttp::sin_permiso(),
         ErrorEmpresas::Almacen(a) => a.into(),
     }

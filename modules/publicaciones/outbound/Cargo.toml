@@ -1,0 +1,37 @@
+[package]
+name = "publicaciones-outbound"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+kernel.workspace = true
+plataforma.workspace = true
+publicaciones-api.workspace = true
+publicaciones-application.workspace = true
+publicaciones-domain.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
+time.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# 2026-12-15: aprobado para decodificar los PNG de `render` (el dueño lo aprobó para ia-outbound; ver duda en la entrega).
+base64.workspace = true
+ia-api.workspace = true
+archivos-api.workspace = true
+empresas-api.workspace = true
+usuarios-api.workspace = true
+
+[dev-dependencies]
+# Las pruebas de integración migran antes empresas (marcas) y archivos, a los que apuntan las tablas de publicaciones.
+empresas-outbound.workspace = true
+archivos-outbound.workspace = true
+tokio.workspace = true
+axum.workspace = true
+
+[lints]
+workspace = true
