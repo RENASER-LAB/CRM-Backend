@@ -1,9 +1,9 @@
 # 024 · Plan técnico: migración a Rust de campañas, landings y generador
 
-**Estado:** BORRADOR 2 por aprobar (el dueño lo aprueba en un artifact antes de escribir código). Se escribe sobre la
-recomendada de cada pregunta de `spec.md`; si el dueño elige otra opción, cambia solo la sección que se indica. Mandan
+**Estado:** aprobado por el dueño el 2026-12-16 (eligió la opción recomendada de cada pregunta de `spec.md`); el código espera a la
+fase 5 en `main`. Si una respuesta cambia, se cambia solo la sección que se indica. Mandan
 `arquitectura.md` (hexagonal, ARCH-01 a ARCH-08, §7 SOLID, §8 CQRS ligero), `no-inventar.md` y `stack-tecnologico.md`.
-**Crates nuevos: todos por aprobar** (sección 17); los únicos ya aprobados que se pasan a dependencia directa son `hmac` 0.13.0,
+**Crates nuevos: los aprobados el 2026-12-16** (sección 17); los únicos ya aprobados que se pasan a dependencia directa son `hmac` 0.13.0,
 `sha2` 0.11.3 y `hex` 0.4.3. Sin crates nuevos se usan `axum`, `tower-http`, `sqlx`, `serde`, `serde_json`, `time`, `uuid`,
 `thiserror`, `tracing`, `tokio`, `reqwest` (por `plataforma::cliente_http`), `rig-core` (solo en `ia-outbound`), `base64` y
 `schemars` (ya llega por Rig; si se necesita directo se pide).
@@ -434,10 +434,24 @@ Depende de la fase 5 en `main`. Cada bloque se aprueba y se prueba solo; hasta 3
 - **B5 Subida de Systeme.io:** detectores, revisión con IA, montaje con `lol_html`, mapeo y HTML final.
 - **Cierre:** E2E completo, registros, PR.
 
-## 17. Crates: lo ya aprobado y lo que se pide
-- **Ya aprobados:** `hmac` 0.13.0, `sha2` 0.11.3 y `hex` 0.4.3 (ya en `Cargo.lock`; pasan a dependencia directa).
-- **Por aprobar** (cada uno con su pregunta en `spec.md`: licencia, mantenedor, enlace): `minijinja` 3.1.0 (1); `scraper` 0.29.0 y `lol_html` 3.0.3 (2); `chromiumoxide`
-  0.9.1 o `headless_chrome` 1.0.22, solo si no se reutiliza `render` (3); `image` 0.25.10 (5); `zip` 9.9.0 (5). Versiones leídas con `cargo info` el 2026-12-16;
-  se vuelven a comprobar al aprobar. **Ninguno entra al `Cargo.toml` sin tu visto bueno.**
-- **No hacen falta:** otra librería de límites (la pregunta 11 recomienda no usar una), `schemars` directo, un ORM, un cliente HTTP nuevo, un cliente de modelos,
-  ni una implementación de OIDC o de criptografía a mano.
+## 17. Crates: lo ya aprobado
+- **Ya aprobados antes:** `hmac` 0.13.0, `sha2` 0.11.3 y `hex` 0.4.3 (ya en `Cargo.lock`; pasan a dependencia directa).
+- **Aprobados por el dueño el 2026-12-16** (versión leída con `cargo info` ese día; se vuelve a comprobar al agregarlos a `Cargo.toml`, que solo lo
+  hace T0 y fija la versión exacta con `=`):
+
+| Crate | Versión | Licencia | Para qué | Pregunta |
+|---|---|---|---|---|
+| `minijinja` | 3.1.0 | Apache-2.0 | plantillas del kit y de las páginas de la IA | 1 |
+| `scraper` | 0.29.0 | ISC | leer HTML (revisión, detectores) | 2 |
+| `lol_html` | 3.0.3 | BSD-3-Clause | montar una página subida sin reserializar | 2 |
+| `image` | 0.25.10 | MIT o Apache-2.0 | tamaño, recorte, bordes con transparencia y mosaico | 5 |
+| `zip` | 9.9.0 | MIT | leer, validar y escribir el paquete de la landing | 5 |
+
+- **Herramientas aprobadas que no son crates:** `ffmpeg` del sistema (videos y WebP, con `std::process::Command`); `axe-core` 4.14.1 (MPL-2.0) dentro de `render`; y la
+  **ampliación de `render`** con `POST /pagina/capturar` y `POST /pagina/sondear` en una **spec aparte**.
+- **Descartados:** `askama`, `tera`, `chromiumoxide`, `headless_chrome` y `fast_image_resize` (no entran). Al elegir `render` como navegador, no hay puerto `Navegador`
+  con adaptador propio: el generador llama a `render` por `plataforma::cliente_http`.
+- **No hacen falta:** otra librería de límites (la pregunta 11 es sin crates), `schemars` directo, un ORM, un cliente HTTP nuevo, un cliente de modelos, ni una
+  implementación de OIDC o de criptografía a mano.
+- Cada crate nuevo exige leer su documentación en la versión fijada antes de usarlo (`no-inventar.md`) y pasar `cargo audit` y `cargo deny` (la licencia de
+  cada uno debe estar en `deny.toml`; si falta, T0 lo pide).

@@ -1,8 +1,8 @@
 # 024 · Campañas, landings y leads de anuncios: migración a Rust del CRM de campañas y del generador de landings
 
-**Pedido por:** el dueño (vía la sesión «crm backend», 2026-12-16) · **Estado:** BORRADOR 2 (reescrito como migración), con
-preguntas abiertas para el dueño al final · **Rama:** `feature/spec-024-campanas-leads` · Sin código hasta que el dueño
-apruebe el plan en un artifact y conteste las preguntas marcadas como bloqueantes.
+**Pedido por:** el dueño (vía la sesión «crm backend», 2026-12-16) · **Estado:** aclarada y plan aprobado por el
+dueño el 2026-12-16 (sus 24 respuestas están en «Aclarado», al final) · **Rama:** `feature/spec-024-campanas-leads` · El código
+espera a que la fase 5 (`ventas` y `eventos`, spec 020) esté en `main`.
 
 ## Qué y por qué
 Hoy Renaser capta personas con un sistema que hizo su compañero en `~/Documentos/CRM/renaser-crm` (copia de referencia:
@@ -315,8 +315,8 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
 5. **Prueba con la suscripción real de ChatGPT:** solo después de aprobar el PR, en local, una landing, sin publicar; la autoriza
    el dueño aparte (regla del proyecto: nada solo-real sin preguntar).
 
-## Por aclarar con el dueño (no se inventó ninguna regla)
-Cada una con opciones y la recomendada primero. **Bloquean el código:** 1 a 5, 8, 11, 12 y 20. El resto puede decidirse al aprobar
+## Preguntas que se le hicieron al dueño (todas contestadas: ver «Aclarado»)
+Cada una con opciones y la recomendada primero. Se conservan para que se vea qué se eligió y qué se descartó. Antes eran bloqueantes: 1 a 5, 8, 11, 12 y 20. El resto podía decidirse al aprobar
 el plan. Los crates se piden como pide `no-inventar.md`: qué resuelven, por qué no alcanza lo aprobado, quién los mantiene,
 versión estable (con `cargo info`), licencia y enlace. **Ninguno está elegido: ninguna pieza entra al `Cargo.toml` sin tu visto
 bueno.** Ninguno de los crates de abajo está hoy en `Cargo.lock`.
@@ -456,3 +456,34 @@ bueno.** Ninguno de los crates de abajo está hoy en `Cargo.lock`.
 `respuestas` y cómo se guarda una opción múltiple en `lead_respuestas`; `PreguntaId` en `kernel`; la API de interesados para el
 registro parcial; la API de inscripción de eventos que llama el receptor; una consulta de eventos para el embudo; y la ampliación de
 `archivos` (tipos `application/zip` y `text/html`, y su tope de tamaño). Detalle en `plan.md` §11 y §13.
+
+## Aclarado (respuestas del dueño, 2026-12-16)
+El dueño aprobó el plan completo en el chat y eligió **la opción recomendada de cada pregunta**, tal como está escrita arriba. Las
+preguntas 1 a 7 aprueban crates y herramientas (versiones leídas con `cargo info`); las 8 a 24, las reglas.
+1. **Plantillas:** `minijinja` 3.1.0 (Apache-2.0).
+2. **HTML:** `scraper` 0.29.0 (ISC) y `lol_html` 3.0.3 (BSD-3-Clause).
+3. **Navegador:** se **amplía `render`** con `POST /pagina/capturar` y `POST /pagina/sondear`, en una **spec aparte** de `render`.
+4. **Accesibilidad:** `axe-core` 4.14.1 (MPL-2.0) dentro de `render`; solo avisa.
+5. **Imágenes, video y zip:** `image` 0.25.10 (MIT o Apache-2.0) y `ffmpeg` del sistema; y `zip` 9.9.0 (MIT) para leer y escribir el paquete.
+6. **JS de navegador:** archivos `.js` planos del repositorio, sin Node en el servicio; el servidor decide `calificado`.
+7. **Skill `impeccable`:** su texto (`SKILL.md` y referencias de diseño) pasa al prompt del diseñador, sin los scripts.
+8. **Versiones:** numeradas e inmutables de la misma landing (la aprobada se sirve hasta aprobar la nueva); sin variantes.
+9. **Entrega por bloques:** B1 campañas y registro, B2 generador núcleo, B3 Meta simulado, B4 QA visual y molde, B5 subida de Systeme.io.
+10. **Conversions API:** solo `Lead` y `CompleteRegistration` de un registro completo, calificado, no de prueba y con la privacidad aceptada, con datos en hash.
+11. **Tope de pedidos:** sin crates; cuerpo 16 KB, 5 pedidos a la vez por campaña y 60 registros por minuto por campaña, por configuración.
+12. **Teléfono:** solo el receptor de landings convierte 9 dígitos a `+51`; con `+` lo respeta; `contactos` no cambia.
+13. **Confirmación por WhatsApp:** campo `plantilla_confirmacion` por campaña, variables `nombre`, `evento`, `fecha` y `sede`; solo si el lead es nuevo, calificó y consintió.
+14. **Permisos:** `campanas:ver`, `campanas:manejar`, `campanas:publicar`, `landings:generar`, `anuncios:ver` y `anuncios:manejar`, con los roles base de `plan.md` §12.
+15. **Planes de entrada:** tabla propia `landing_planes`, como hoy; la pasarela real queda fuera.
+16. **Datos de marca del kit:** tablas propias en `generador`, con las fotos en `archivos`.
+17. **Cola de generación:** tabla propia `generaciones` y su trabajador; no se toca `ia`.
+18. **Contador `/r?c=`:** fuera de esta spec.
+19. **Empresa de una landing pública:** tabla global `landings_publicas` (y `cuentas_externas` para los avisos de Meta), solo con identificadores.
+20. **Módulos:** los cinco (`anuncios`, `campanas`, `generador`, `webhooks`, `captacion`).
+21. **Formulario de Meta a campaña:** tabla `campana_formularios_meta`; sin ella, el lead entra «sin atribuir».
+22. **Publicar una campaña:** lo de R11; la condición del bot queda como gancho (no se exige).
+23. **Retención:** avisos de webhooks procesados, 90 días; etapas del recorrido y pruebas recibidas, 180 días; solo copia exacta de avisos con firma válida.
+24. **Secretos de Meta:** App Secret y verify token en variables de entorno (`config::Config`); `secreto_ref` apunta a una variable o archivo local; el gestor de secretos se decide antes de desplegar.
+
+**Sigue por acordar entre sesiones (no es del dueño):** la lista del párrafo «Dependencias que NO son preguntas para ti», arriba, y la
+**spec aparte de `render`** (respuesta 3), que se abre antes de la tarea T10.
