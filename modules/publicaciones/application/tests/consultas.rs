@@ -321,7 +321,7 @@ async fn la_pagina_trae_el_cursor_de_su_ultima_fila_y_con_el_se_sigue() {
     assert!(tercera.siguiente.is_none(), "la última página no trae cursor");
 }
 
-// Aceptación: 021-R2 · Seguridad: sin `publicaciones:ver` no se lista ni se ve, aunque el rol pueda pedir.
+// Seguridad: sin `publicaciones:ver` no se lista ni se ve, aunque el rol pueda pedir.
 #[tokio::test]
 async fn sin_el_permiso_de_ver_no_se_lista_ni_se_ve() {
     let s = servicio(LecturaMem {
@@ -349,7 +349,7 @@ async fn sin_el_permiso_de_ver_no_se_lista_ni_se_ve() {
     );
 }
 
-// Aceptación: 021-R2: el Administrador le da `publicaciones:ver` a Atención al cliente y ya ve y lista.
+// Regla 021: el Administrador le da `publicaciones:ver` a Atención al cliente y ya ve y lista.
 #[tokio::test]
 async fn si_el_administrador_le_da_el_permiso_de_ver_a_atencion_al_cliente_ya_ve() {
     let s = servicio(LecturaMem {

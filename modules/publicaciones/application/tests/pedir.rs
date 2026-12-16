@@ -350,7 +350,7 @@ async fn sin_red_se_usa_instagram_y_con_red_se_respeta() {
     assert_eq!(PLATAFORMA_POR_DEFECTO, Plataforma::Instagram);
 }
 
-// Aceptación: 021-R2 · Seguridad: sin `publicaciones:pedir` no se pide, aunque el rol ya viera publicaciones.
+// Seguridad: sin `publicaciones:pedir` no se pide, aunque el rol ya viera publicaciones.
 #[tokio::test]
 async fn sin_el_permiso_de_pedir_no_se_pide_y_no_se_encola_nada() {
     let (cola, aud) = (ColaMem::default(), AuditoriaDoble::default());
@@ -371,7 +371,7 @@ async fn sin_el_permiso_de_pedir_no_se_pide_y_no_se_encola_nada() {
     assert!(cola.encolados().is_empty() && aud.0.lock().unwrap().is_empty());
 }
 
-// Aceptación: 021-R2: el Administrador le da `publicaciones:pedir` a Atención al cliente y ya puede pedir.
+// Regla 021: el Administrador le da `publicaciones:pedir` a Atención al cliente y ya puede pedir.
 #[tokio::test]
 async fn si_el_administrador_le_da_el_permiso_a_atencion_al_cliente_ya_puede_pedir() {
     let (cola, aud) = (ColaMem::default(), AuditoriaDoble::default());

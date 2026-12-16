@@ -459,7 +459,7 @@ async fn de_punta_a_punta_sin_cupo_deja_el_trabajo_esperando_sin_publicacion() {
     assert_eq!(banco.modelo.total_de_llamadas(), 3);
 }
 
-// Aceptación: 021-R2: si el Administrador le dio `publicaciones:pedir` a Atención al cliente, su pedido se produce.
+// Regla 021: si el Administrador le dio `publicaciones:pedir` a Atención al cliente, su pedido se produce.
 #[tokio::test]
 async fn si_el_rol_gano_el_permiso_de_pedir_el_trabajo_se_produce() {
     let actores = ActoresDoble::default().con(

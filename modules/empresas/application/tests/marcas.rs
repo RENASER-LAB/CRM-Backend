@@ -568,7 +568,7 @@ async fn la_plantilla_de_render_se_guarda_se_cambia_se_quita_y_vacia_es_dato_inv
     assert_eq!(m.plantilla_render, None);
 }
 
-// Aceptación: 021-R1 · Seguridad: quitarle `marcas:manejar` a un rol le cierra crear, editar, archivar y activar.
+// Seguridad: quitarle `marcas:manejar` a un rol le cierra crear, editar, archivar y activar.
 #[tokio::test]
 async fn sin_el_permiso_marcas_manejar_ningun_comando_pasa_aunque_el_rol_sea_el_del_administrador() {
     let s = Sistema::por_defecto().await;
@@ -599,7 +599,7 @@ async fn sin_el_permiso_marcas_manejar_ningun_comando_pasa_aunque_el_rol_sea_el_
     assert_eq!(s.q.ver(&sin, s.a, m.id).await.unwrap().estado, "activa");
 }
 
-// Aceptación: 021-R1 · Seguridad: la empresa ajena sigue oculta aunque el rol tenga el permiso.
+// Seguridad: la empresa ajena sigue oculta aunque el rol tenga el permiso.
 #[tokio::test]
 async fn el_permiso_marcas_manejar_vale_solo_en_su_empresa() {
     let s = Sistema::por_defecto().await;
@@ -615,7 +615,7 @@ async fn el_permiso_marcas_manejar_vale_solo_en_su_empresa() {
     assert_eq!(s.marcas.total(), 0);
 }
 
-// Aceptación: 021-R1: el Administrador le da `marcas:manejar` a Marketing y Marketing maneja las marcas.
+// Regla 021: el Administrador le da `marcas:manejar` a Marketing y Marketing maneja las marcas.
 #[tokio::test]
 async fn si_el_administrador_le_da_el_permiso_a_marketing_marketing_maneja_las_marcas() {
     let s = Sistema::por_defecto().await;
@@ -643,7 +643,7 @@ async fn si_el_administrador_le_da_el_permiso_a_marketing_marketing_maneja_las_m
     );
 }
 
-// Aceptación: 021-R1 · Seguridad: quitarle `marcas:ver` a un rol le cierra listar y ver, y se le dice «sin permiso».
+// Seguridad: quitarle `marcas:ver` a un rol le cierra listar y ver, y se le dice «sin permiso».
 #[tokio::test]
 async fn sin_el_permiso_de_ver_marcas_no_se_listan_ni_se_ven() {
     let s = Sistema::por_defecto().await;
@@ -665,7 +665,7 @@ async fn sin_el_permiso_de_ver_marcas_no_se_listan_ni_se_ven() {
     );
 }
 
-// Aceptación: 021-R1: el Administrador le da `marcas:ver` a un rol que no lo tenía y ese rol ya las ve.
+// Regla 021: el Administrador le da `marcas:ver` a un rol que no lo tenía y ese rol ya las ve.
 #[tokio::test]
 async fn si_el_administrador_le_da_marcas_ver_a_un_rol_nuevo_ese_rol_las_ve() {
     let s = Sistema::por_defecto().await;
