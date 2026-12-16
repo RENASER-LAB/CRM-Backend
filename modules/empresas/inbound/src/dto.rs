@@ -40,7 +40,9 @@ pub struct EditarDto {
 }
 
 /// Distingue «vino `null`» (`Some(None)`) de «no vino» (`None`, por `#[serde(default)]`).
-fn presente<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
+pub(crate) fn presente<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<Option<T>>, D::Error> {
     Option::<T>::deserialize(d).map(Some)
 }
 

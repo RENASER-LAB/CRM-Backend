@@ -55,6 +55,12 @@
       "descripcion": "Seguimiento (fase 4): oportunidades por etapa (nuevo, contactado, inscrito, asistio, cliente, perdido) con movimiento libre, historial y versión; cadencia fija de cuatro tareas (días 0, 1, 3 y 7); bandeja con estado calculado y alerta a los 15 minutos; kanban, ficha, tareas de hoy, resumen y rendimiento; cada persona ve lo suyo y con seguimiento:ver_todo toda la empresa; la primera interacción humana marca atendido_en y la del bot no; permisos seguimiento:ver, manejar y ver_todo; seguridad por fila con FORCE y crm_app sin DELETE; auditoría en la misma transacción",
       "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con dobles, integración contra PostgreSQL 18, topes de viajes y arquitectura) y scripts/e2e.sh en 0 con la sección «Seguimiento»",
       "estado": "pasa"
+    },
+    {
+      "id": "F12",
+      "descripcion": "Agente de publicaciones (reemplaza a n8n): pedir carrusel, post o flyer por /v1; un trabajador supervisado redacta con la suscripción de ChatGPT (Rig), genera imágenes por el puente chatgpt o plantillas de render, las juzga con otra ruta, reintenta una vez y deja la publicación por aprobar con sus avisos; topes por marca, red y formato; sin cupo espera; la IA no escribe y se revisa de nuevo el permiso de quien pidió; marcas con hashtag y plantilla; biblioteca en español; cada empresa ve solo lo suyo, también en la base",
+      "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con modelo doble, integración con PostgreSQL 18 y RLS rota a propósito) y scripts/e2e.sh en 0 con puente, render y ChatGPT falsos (6 publicaciones hasta por_aprobar)",
+      "estado": "pasa"
     }
   ]
 }

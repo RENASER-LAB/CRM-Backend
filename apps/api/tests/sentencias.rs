@@ -14,10 +14,16 @@
 #![allow(clippy::unwrap_used)]
 
 mod comun;
+mod comun_pub;
 
 use axum::Router;
 use axum::http::{Method, StatusCode};
 use comun::{agregar, app_con, correo, pedir_como, slug};
+use kernel::{EmpresaId, MarcaId};
+use publicaciones_application::ports::outbound::{
+    DejarPorAprobar, GuardarArchivoDeLamina, GuardarPublicacion,
+};
+use publicaciones_outbound::EscrituraPublicacionesPg;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use tracing::field::{Field, Visit};
@@ -57,7 +63,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// la membresía activa; registrar una interacción (9) suma el `INSERT` de `atender`, porque la primera marca la atención; crear
 /// (15) incluye buscar o crear el contacto por `contactos_api` (su propia transacción y su auditoría). La auditoría de la
 /// empresa suma el cuarto módulo: 15 → 19.
-const TOPES: [(&str, usize); 39] = [
+const TOPES: [(&str, usize); 50] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -81,6 +87,28 @@ const TOPES: [(&str, usize); 39] = [
         7,
     ),
     ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 8),
+    // Marcas (spec 012, T1): 3 de reconocer a la persona, 1 de leer la empresa y la marca en su transacción de empresa
+    // (BEGIN, set_config, sentencia, COMMIT). Archivar y activar cargan la marca antes (otra transacción) para aplicar el
+    // método del dominio y luego guardan el estado.
+    ("POST /v1/empresas/{id}/marcas", 7),
+    ("GET /v1/empresas/{id}/marcas", 7),
+    ("GET /v1/empresas/{id}/marcas/{marca}", 7),
+    ("PATCH /v1/empresas/{id}/marcas/{marca}", 7),
+    ("POST /v1/empresas/{id}/marcas/{marca}/archivar", 11),
+    (
+        "POST /v1/empresas/{id}/marcas/{marca}/archivar (ya archivada)",
+        11,
+    ),
+    ("POST /v1/empresas/{id}/marcas/{marca}/activar", 11),
+    // Publicaciones (spec 012, T9), medido con una persona ya enlazada: 15 al pedir (empresa, marca, encolar y auditoría, cada
+    // uno en su transacción de empresa), 7 al listar (empresa y página) y 10 al ver (empresa y la publicación con sus láminas,
+    // hashtags y avisos en una sola transacción).
+    ("POST /v1/empresas/{id}/publicaciones/pedidos", 15),
+    ("GET /v1/empresas/{id}/publicaciones", 7),
+    ("GET /v1/empresas/{id}/publicaciones/{publicacion}", 10),
+    // Cómo va un pedido, medido: 7 como listar (reconocer a la persona, leer la empresa y leer el trabajo de la cola de IA, cada
+    // lectura en su transacción de empresa).
+    ("GET /v1/empresas/{id}/publicaciones/pedidos/{trabajo}", 7),
     ("GET /v1/permisos", 2),
     ("GET /v1/empresas/{id}/roles/{rol}/permisos", 7),
     ("PUT /v1/empresas/{id}/roles/{rol}/permisos", 8),
@@ -238,6 +266,64 @@ fn tabla(mediciones: &[Medicion]) -> String {
     )
 }
 
+/// Las cuatro rutas de publicaciones (spec 012, T9), con Rosa (Administradora): pedir una, ver cómo va ese pedido, y ver y
+/// listar una que ya está por aprobar (se guarda por el puerto de escritura, fuera de lo medido). `marca` es la ruta de la marca de la empresa.
+async fn publicaciones(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &str) {
+    let pool = comun::pool_migrado().await.unwrap();
+    let empresa_id = EmpresaId::desde(empresa.rsplit('/').next().unwrap().parse().unwrap());
+    let marca_id = MarcaId::desde(marca.rsplit('/').next().unwrap().parse().unwrap());
+    let base = format!("{empresa}/publicaciones");
+    let aceptado = m
+        .medir(
+            "POST /v1/empresas/{id}/publicaciones/pedidos",
+            StatusCode::ACCEPTED,
+            token,
+            Method::POST,
+            &format!("{base}/pedidos"),
+            Some(json!({"marca": marca_id.valor(), "formato": "imagen", "tema": "Cómo fijar tu precio"})),
+        )
+        .await;
+    m.medir(
+        "GET /v1/empresas/{id}/publicaciones/pedidos/{trabajo}",
+        StatusCode::OK,
+        token,
+        Method::GET,
+        &format!("{base}/pedidos/{}", aceptado["trabajo"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    let nueva = comun_pub::publicacion(empresa_id, marca_id, 1, vec![]);
+    let escritura = EscrituraPublicacionesPg::nuevo(pool.clone());
+    assert!(escritura.guardar(&nueva).await.unwrap());
+    let archivo = comun_pub::archivo(&pool, empresa_id).await;
+    escritura
+        .asignar(empresa_id, nueva.id, 1, archivo, None)
+        .await
+        .unwrap();
+    escritura
+        .dejar_por_aprobar(empresa_id, nueva.id, None)
+        .await
+        .unwrap();
+    m.medir(
+        "GET /v1/empresas/{id}/publicaciones",
+        StatusCode::OK,
+        token,
+        Method::GET,
+        &format!("{base}?estado=por_aprobar&limite=5"),
+        None,
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/publicaciones/{publicacion}",
+        StatusCode::OK,
+        token,
+        Method::GET,
+        &format!("{base}/{}", nueva.id),
+        None,
+    )
+    .await;
+}
+
 /// Un pedido por ruta, en el orden que cada una necesita: primero las de usuarios, que una empresa suspendida corta, y
 /// al final las de empresas.
 async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
@@ -356,6 +442,53 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         None,
     )
     .await;
+
+    // Rosa, Administradora, maneja las marcas de su empresa.
+    let marcas = format!("{empresa}/marcas");
+    let marca = m
+        .medir(
+            "POST /v1/empresas/{id}/marcas",
+            StatusCode::CREATED,
+            &t,
+            Method::POST,
+            &marcas,
+            Some(json!({"nombre": "Escuela Renaser", "nombre_corto": "Escuela", "color": "#c8102e"})),
+        )
+        .await;
+    let marca = format!("{marcas}/{}", marca["id"].as_str().unwrap());
+    m.medir("GET /v1/empresas/{id}/marcas", ok, &t, Method::GET, &marcas, None)
+        .await;
+    m.medir(
+        "GET /v1/empresas/{id}/marcas/{marca}",
+        ok,
+        &t,
+        Method::GET,
+        &marca,
+        None,
+    )
+    .await;
+    m.medir(
+        "PATCH /v1/empresas/{id}/marcas/{marca}",
+        ok,
+        &t,
+        Method::PATCH,
+        &marca,
+        Some(json!({"version": 1, "color": "#00ff00"})),
+    )
+    .await;
+    for (nombre, accion) in [
+        ("POST /v1/empresas/{id}/marcas/{marca}/archivar", "archivar"),
+        (
+            "POST /v1/empresas/{id}/marcas/{marca}/archivar (ya archivada)",
+            "archivar",
+        ),
+        ("POST /v1/empresas/{id}/marcas/{marca}/activar", "activar"),
+    ] {
+        m.medir(nombre, ok, &t, Method::POST, &format!("{marca}/{accion}"), None)
+            .await;
+    }
+
+    publicaciones(&mut m, &t, &empresa, &marca).await;
 
     // Los permisos: el catálogo, los de un rol y su cambio (un comando que escribe en una sola sentencia).
     m.medir("GET /v1/permisos", ok, &t, Method::GET, "/v1/permisos", None)

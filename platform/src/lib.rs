@@ -3,6 +3,7 @@
 
 pub mod auditoria;
 pub mod bd;
+pub mod cliente_http;
 pub mod config;
 pub mod http;
 pub mod telemetria;

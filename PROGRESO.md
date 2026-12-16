@@ -132,3 +132,17 @@ Corto a propósito: lo viejo se borra (queda en git).
 - 2026-12-14 · Investigación, sin código: el stack puede reemplazar a n8n en `N8NPublicaciones` (58 flujos), pero
   faltan crates por aprobar (cliente HTTP, S3, OAuth2, fechas, imágenes y CSV) y quedan fuera de Rust el servicio de
   render y el conector de ChatGPT. Respuesta en un artifact; el dueño aún no decide.
+
+## Estado verificado — 2026-12-15 (spec 012, rama `feature/agente-publicaciones`)
+- **Agente de publicaciones** (modelo + arnés) en los módulos `ia`, `publicaciones` y `archivos`, más marcas en `empresas`.
+  `scripts/verificar.sh` en 0 y `scripts/e2e.sh` en 0 (6 publicaciones reales hasta `por_aprobar` con servicios falsos).
+  Revisado con otro modelo y verificado por un agente independiente.
+- **Lo aprendido:** `rig-core` 0.47.2 no trae el agente (está en `rig-agent`, que se quitó: el arnés vive en application) y
+  su proveedor `chatgpt` usa la suscripción solo para texto; las imágenes siguen por el puente `chatgpt/` de n8n. La
+  suscripción (Codex) no acepta esquema JSON: se pide por prompt y se valida en el código.
+- **Varios agentes en un worktree:** commits solo con `specs/012-agente-publicaciones/commit.sh` (índice propio, solo
+  archivos) y `compartido.sh` antes de tocar lo compartido (incidentes I-001, I-002 e I-003).
+- **Sin confirmar:** la prueba con la cuenta real de ChatGPT (la autoriza el dueño) y el correo a Coordinación por cupo
+  agotado (PR aparte cuando entren #17 y #21).
+- **Siguiente paso:** que el dueño revise y apruebe el PR de la spec 012.
+

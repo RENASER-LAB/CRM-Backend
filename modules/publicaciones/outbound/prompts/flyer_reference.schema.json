@@ -1,0 +1,109 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "is_flyer",
+    "layout",
+    "text_blocks",
+    "typography",
+    "palette",
+    "background",
+    "decorative_elements",
+    "has_people",
+    "person",
+    "has_logos",
+    "best_photo_index",
+    "similarity",
+    "similarity_reason"
+  ],
+  "properties": {
+    "is_flyer": {
+      "type": "boolean"
+    },
+    "layout": {
+      "type": "string"
+    },
+    "text_blocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role",
+          "position",
+          "style"
+        ],
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "position": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "typography": {
+      "type": "string"
+    },
+    "palette": {
+      "type": "string"
+    },
+    "background": {
+      "type": "string"
+    },
+    "decorative_elements": {
+      "type": "string"
+    },
+    "has_people": {
+      "type": "boolean"
+    },
+    "person": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "position",
+        "framing",
+        "pose",
+        "gaze",
+        "clothing",
+        "lighting"
+      ],
+      "properties": {
+        "position": {
+          "type": "string"
+        },
+        "framing": {
+          "type": "string"
+        },
+        "pose": {
+          "type": "string"
+        },
+        "gaze": {
+          "type": "string"
+        },
+        "clothing": {
+          "type": "string"
+        },
+        "lighting": {
+          "type": "string"
+        }
+      }
+    },
+    "has_logos": {
+      "type": "boolean"
+    },
+    "best_photo_index": {
+      "type": "integer"
+    },
+    "similarity": {
+      "type": "integer"
+    },
+    "similarity_reason": {
+      "type": "string"
+    }
+  }
+}
