@@ -6,6 +6,7 @@ mod asesores;
 mod contactos;
 mod empresa;
 mod escritura;
+mod interes;
 mod lead;
 mod lectura;
 mod reloj;
@@ -20,6 +21,7 @@ pub use escritura::{
     ErrorGuardar, GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada,
     MovimientoDeEtapa, OportunidadGuardada, TareaGuardada, TareaHecha,
 };
+pub use interes::{EncolarInteres, ErrorEncolarInteres};
 pub use lead::{GuardarLeadDeLanding, LeadGuardado};
 pub use lectura::{
     BandejaLeida, CriterioBandeja, CriterioKanban, EntradaLeida, FichaLeida, LeerBandeja, LeerFicha,

@@ -7,6 +7,7 @@ mod cadencia;
 #[cfg(test)]
 mod hora_de_prueba;
 mod interaccion;
+mod interes;
 mod oportunidad;
 mod registro;
 mod valores;
@@ -17,6 +18,10 @@ pub use atencion::{
 };
 pub use cadencia::{EstadoPaso, PASOS_DE_CADENCIA, PasoCadencia, TareaNueva, cadencia_de, estado_de_paso};
 pub use interaccion::{AutorInteraccion, NuevaInteraccion};
+pub use interes::{
+    Cierre, Decision, EstadoInteresado, EtapaInteres, HechosDeInteres, Oferta, TOPE_DE_MENSAJES, decidir,
+    nombrar_eventos, plantilla_de_interes, termino_de_llenar, tope_alcanzado,
+};
 pub use oportunidad::{CambioDeEtapa, NuevaOportunidad, Oportunidad};
 pub use registro::{DatosDeLead, MAX_RESPUESTA, MAX_RESPUESTAS, NuevoLead};
 pub use valores::{CanalTarea, ErrorDato, Etapa, MotivoPerdida, Origen, TextoInteraccion, TipoInteraccion};
