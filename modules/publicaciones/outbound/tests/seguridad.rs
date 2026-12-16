@@ -6,7 +6,7 @@
 mod comun;
 
 use comun::{archivo, carrusel, empresa, marca, pool_migrado};
-use kernel::EmpresaId;
+use kernel::{EmpresaId, MarcasVisibles};
 use plataforma::bd::transaccion_de;
 use publicaciones_application::ports::outbound::{
     ActorAuditoria, DatosAuditoria, DejarPorAprobar, ErrorGuardarPublicacion, GuardarArchivoDeLamina,
@@ -102,7 +102,10 @@ async fn la_seguridad_por_fila_aisla_cada_empresa_sin_ayuda_del_codigo() {
     }
     // Por el adaptador, la publicación de A tampoco aparece para B.
     let lectura = LecturaPublicacionesPg::nuevo(pool.clone());
-    assert_eq!(lectura.ver(b, nueva.id).await.unwrap(), None);
+    assert_eq!(
+        lectura.ver(b, nueva.id, &MarcasVisibles::Todas).await.unwrap(),
+        None
+    );
     // B no puede escribir una fila a nombre de A (WITH CHECK).
     let mut tx = transaccion_de(&pool, b).await.unwrap();
     let ajena = sqlx::query(
@@ -217,7 +220,7 @@ async fn la_auditoria_se_guarda_con_el_cambio_o_no_se_guarda_ninguno() {
     ));
     let lectura = LecturaPublicacionesPg::nuevo(pool.clone());
     assert_eq!(
-        lectura.ver(e, mala.id).await.unwrap(),
+        lectura.ver(e, mala.id, &MarcasVisibles::Todas).await.unwrap(),
         None,
         "no quedó la publicación sin su rastro"
     );

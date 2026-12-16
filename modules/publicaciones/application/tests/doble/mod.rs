@@ -3,7 +3,7 @@
 //! modelo es un guion: respuestas fijas por prompt, en orden, y un registro de cada llamada.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
-use kernel::{Actor, EmpresaId, ErrorAlmacen, MarcaId, Membresia, Permiso, UsuarioId};
+use kernel::{Actor, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles, Membresia, Permiso, UsuarioId};
 use publicaciones_application::ports::outbound::*;
 use publicaciones_domain::{Estado, Formato, Laminas, Plataforma, Publicacion, ReglaRed};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -596,6 +596,45 @@ impl LeerMarca for MarcasDoble {
 impl EstadoDeEmpresa for MarcasDoble {
     async fn esta_activa(&self, empresa: EmpresaId) -> Result<Option<bool>, ErrorAlmacen> {
         Ok(self.empresa_activa.filter(|_| empresa == EMPRESA))
+    }
+}
+
+/// Las marcas que ve cada persona (spec 019): siempre las mismas, y anota a quién se le preguntó. Sin más, ve todas.
+#[derive(Clone)]
+pub struct VisiblesDoble {
+    marcas: MarcasVisibles,
+    preguntas: Arc<Mutex<Vec<(EmpresaId, UsuarioId)>>>,
+}
+
+impl Default for VisiblesDoble {
+    fn default() -> Self {
+        Self::con(MarcasVisibles::Todas)
+    }
+}
+
+impl VisiblesDoble {
+    /// Una persona que ve justo esas marcas.
+    pub fn con(marcas: MarcasVisibles) -> Self {
+        Self {
+            marcas,
+            preguntas: Arc::default(),
+        }
+    }
+
+    /// A quién se le preguntó, en orden.
+    pub fn preguntas(&self) -> Vec<(EmpresaId, UsuarioId)> {
+        self.preguntas.lock().unwrap().clone()
+    }
+}
+
+impl LeerMarcasVisibles for VisiblesDoble {
+    async fn marcas_visibles(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> Result<MarcasVisibles, ErrorAlmacen> {
+        self.preguntas.lock().unwrap().push((empresa, usuario));
+        Ok(self.marcas.clone())
     }
 }
 

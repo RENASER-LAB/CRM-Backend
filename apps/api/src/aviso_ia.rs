@@ -137,7 +137,7 @@ where
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use kernel::{EmpresaId, Limite, Membresia, Permiso, UsuarioId};
+    use kernel::{EmpresaId, Limite, MarcasVisibles, Membresia, Permiso, UsuarioId};
     use notificaciones_api::Encolado;
     use std::sync::{Arc, Mutex};
     use time::OffsetDateTime;
@@ -217,6 +217,9 @@ mod pruebas {
             self.roles.lock().unwrap().push(rol.to_owned());
             self.da.clone()
         }
+        async fn marcas_visibles(&self, _: EmpresaId, _: UsuarioId) -> Result<MarcasVisibles, ErrorAlmacen> {
+            Ok(MarcasVisibles::Todas)
+        }
     }
 
     /// Notificaciones de mentira: anota cada aviso y falla con `falla` si se le dio uno (el texto trae un correo, para ver
@@ -260,6 +263,9 @@ mod pruebas {
         }
         async fn miembros_con_rol(&self, e: EmpresaId, r: &str) -> Result<Vec<Destinatario>, ErrorAlmacen> {
             (**self).miembros_con_rol(e, r).await
+        }
+        async fn marcas_visibles(&self, e: EmpresaId, u: UsuarioId) -> Result<MarcasVisibles, ErrorAlmacen> {
+            (**self).marcas_visibles(e, u).await
         }
     }
 

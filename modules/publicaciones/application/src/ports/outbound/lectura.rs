@@ -5,7 +5,7 @@
 use super::avisos::AvisoDePublicacion;
 use super::cola::MotivoFallo;
 use super::identidad::PublicacionId;
-use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, MarcasVisibles};
 use publicaciones_domain::{Estado, Proporcion};
 use std::future::Future;
 use time::OffsetDateTime;
@@ -64,18 +64,22 @@ pub struct CursorPublicaciones {
 
 /// Leer publicaciones como vistas. Corre con la seguridad por fila de la empresa, igual que escribir.
 pub trait LeerPublicaciones: Send + Sync {
-    /// La publicación con sus láminas y hashtags; `None` si no existe o es de otra empresa.
+    /// La publicación con sus láminas y hashtags; `None` si no existe, es de otra empresa o es de una marca que `marcas` no
+    /// incluye (spec 019: para quien no la ve, no existe).
     fn ver(
         &self,
         empresa: EmpresaId,
         id: PublicacionId,
+        marcas: &MarcasVisibles,
     ) -> impl Future<Output = Result<Option<PublicacionVista>, ErrorAlmacen>> + Send;
 
-    /// Hasta `limite + 1` filas, de la más nueva a la más vieja, con filtro opcional de estado; la fila de más le dice al
-    /// caso de uso que hay otra página ([`kernel::Pagina::desde_filas`]). `despues` es el cursor de la página anterior.
+    /// Hasta `limite + 1` filas, de la más nueva a la más vieja, solo de las marcas de `marcas` y con filtro opcional de
+    /// estado; la fila de más le dice al caso de uso que hay otra página ([`kernel::Pagina::desde_filas`]). `despues` es el
+    /// cursor de la página anterior.
     fn listar(
         &self,
         empresa: EmpresaId,
+        marcas: &MarcasVisibles,
         estado: Option<Estado>,
         despues: Option<CursorPublicaciones>,
         limite: Limite,
@@ -110,11 +114,14 @@ impl EstadoDePedido {
     }
 }
 
-/// Cómo va un pedido de publicación: lo que se le cuenta a quien lo hizo. Nunca trae la entrada del trabajo.
+/// Cómo va un pedido de publicación: lo que se le cuenta a quien lo hizo. Nunca trae la entrada del trabajo, solo la marca
+/// que salió de ella para decidir quién lo ve.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PedidoVista {
     /// El id del trabajo que devolvió el pedido.
     pub trabajo: Uuid,
+    /// La marca del pedido (spec 019): la persona que no la ve recibe «no existe». No sale por HTTP.
+    pub marca: MarcaId,
     pub estado: EstadoDePedido,
     /// Solo esperando cupo: cuándo vuelve a intentarse.
     pub vuelve_en: Option<OffsetDateTime>,

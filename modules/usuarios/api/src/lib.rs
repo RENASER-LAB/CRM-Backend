@@ -1,7 +1,7 @@
 //! Lo único del módulo de usuarios que otros módulos pueden usar. El módulo de identidad lo usa para reconocer a quien
 //! inicia sesión (spec 003).
 
-use kernel::{EmpresaId, ErrorAlmacen, Membresia, Permiso, UsuarioId};
+use kernel::{EmpresaId, ErrorAlmacen, MarcasVisibles, Membresia, Permiso, UsuarioId};
 use std::future::Future;
 
 /// Una persona del equipo de una empresa, con el nombre que esa empresa le puso.
@@ -42,6 +42,15 @@ pub trait ConsultaPersonas: Send + Sync {
         empresa: EmpresaId,
         rol: &str,
     ) -> impl Future<Output = Result<Vec<Destinatario>, ErrorAlmacen>> + Send;
+    /// Las marcas de la empresa que ve esa persona (spec 019): todas, o solo las que le asignaron. El Administrador y
+    /// Gerencia ven todas siempre; quien no tiene marcas asignadas también (asignar sirve para restringir). Si la persona no
+    /// es de la empresa devuelve [`MarcasVisibles::Solo`] vacío: se niega por defecto. No decide permisos: la usan los
+    /// módulos con algo que lleva marca (publicaciones, chats, seguimiento) para filtrar lo que ya tienen permiso de ver.
+    fn marcas_visibles(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> impl Future<Output = Result<MarcasVisibles, ErrorAlmacen>> + Send;
 }
 
 /// Cuántas personas devuelve como máximo [`ConsultaPersonas::miembros_con_rol`]: un aviso nunca sale a una lista sin tope.
