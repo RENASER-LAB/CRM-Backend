@@ -142,6 +142,18 @@ impl ErrorHttp {
         }
     }
 
+    /// 403 con un código propio: tiene sesión y permiso en general, pero esto en particular no es suyo (`no_es_suyo`,
+    /// `no_es_el_responsable`…). Para el 403 sin más, [`ErrorHttp::sin_permiso`].
+    pub fn prohibido(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self {
+            estado: StatusCode::FORBIDDEN,
+            codigo,
+            mensaje: mensaje.into(),
+            campo: None,
+            existente: None,
+        }
+    }
+
     /// 404: lo pedido no existe (o es de otra empresa, que para quien pregunta es lo mismo).
     pub fn no_existe(mensaje: impl Into<String>) -> Self {
         Self {
@@ -493,6 +505,24 @@ impl<S: Send + Sync> FromRequestParts<S> for CorreoVerificadoActual {
             .extensions
             .get::<Self>()
             .cloned()
+            .ok_or_else(ErrorHttp::no_autenticado)
+    }
+}
+
+/// La cuenta de servicio del bot del pedido, que dejó el middleware `exigir_bot` de identidad. Si no está, el pedido no pasó
+/// por él: 401.
+pub struct BotActual(pub kernel::CuentaBot);
+
+impl<S: Send + Sync> FromRequestParts<S> for BotActual {
+    type Rejection = ErrorHttp;
+
+    /// Toma la [`kernel::CuentaBot`] de las extensiones del pedido.
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        parts
+            .extensions
+            .get::<kernel::CuentaBot>()
+            .cloned()
+            .map(Self)
             .ok_or_else(ErrorHttp::no_autenticado)
     }
 }

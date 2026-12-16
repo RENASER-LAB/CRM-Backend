@@ -4,7 +4,7 @@
 pub mod ports;
 
 use identidad_domain::{ErrorSesion, Sesion, revisar_token};
-use kernel::{Actor, ErrorAlmacen, UsuarioId};
+use kernel::{Actor, CuentaBot, ErrorAlmacen, UsuarioId};
 use ports::{ErrorIntrospeccion, Identidades, IntrospeccionTokens, PersonasDelCrm};
 
 /// Por qué no se pudo saber quién hace el pedido.
@@ -19,6 +19,12 @@ pub enum ErrorAcceso {
     /// La base falló al leer o guardar el enlace.
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
+    /// Un token válido de una cuenta de servicio (rol `bot`) en una ruta de personas: 403. Nunca actúa como persona.
+    #[error("una cuenta de servicio no sirve para las rutas del equipo")]
+    CuentaDeServicio,
+    /// Un token válido de otra cuenta en una ruta del bot: 403.
+    #[error("la cuenta no es la del bot")]
+    NoEsBot,
 }
 
 /// Resuelve el actor de un pedido. Lo implementa [`ServicioIdentidad`]; el middleware depende solo de este trait.
@@ -33,6 +39,13 @@ pub trait ResolverActor: Send + Sync {
     ) -> impl Future<Output = Result<(Actor, Option<String>), ErrorAcceso>> + Send {
         async move { Ok((self.resolver(token).await?, None)) }
     }
+}
+
+/// Valida que el pedido sea de la cuenta de servicio del bot. Lo implementa [`ServicioIdentidad`]; el middleware del bot
+/// depende solo de este trait.
+pub trait ResolverBot: Send + Sync {
+    /// La cuenta del bot (su cliente de Keycloak) si el token es de una cuenta con el rol `bot`.
+    fn validar_bot(&self, token: &str) -> impl Future<Output = Result<CuentaBot, ErrorAcceso>> + Send;
 }
 
 /// Une los tres puertos: valida el token, enlaza la cuenta la primera vez y junta las membresías.
@@ -84,6 +97,9 @@ impl<T: IntrospeccionTokens, I: Identidades, P: PersonasDelCrm> ResolverActor fo
     async fn resolver_con_correo(&self, token: &str) -> Result<(Actor, Option<String>), ErrorAcceso> {
         revisar_token(token)?;
         let sesion = Sesion::desde(self.tokens.introspectar(token).await?)?;
+        if sesion.es_bot() {
+            return Err(ErrorAcceso::CuentaDeServicio);
+        }
         let usuario = self.persona(&sesion).await?;
         let membresias = match usuario {
             Some(p) => self.personas.membresias(p).await?,
@@ -96,5 +112,20 @@ impl<T: IntrospeccionTokens, I: Identidades, P: PersonasDelCrm> ResolverActor fo
             membresias,
         };
         Ok((actor, correo))
+    }
+}
+
+impl<T: IntrospeccionTokens, I: Identidades, P: PersonasDelCrm> ResolverBot for ServicioIdentidad<T, I, P> {
+    /// Tamaño con [`revisar_token`], introspección con [`IntrospeccionTokens`] y sesión con [`Sesion::desde`] (el mismo camino
+    /// que las personas: emisor y audiencia ya se comprobaron en el adaptador); después exige el rol `bot`. No toca la base.
+    async fn validar_bot(&self, token: &str) -> Result<CuentaBot, ErrorAcceso> {
+        revisar_token(token)?;
+        let sesion = Sesion::desde(self.tokens.introspectar(token).await?)?;
+        match (sesion.es_bot(), sesion.cliente()) {
+            (true, Some(cliente)) => Ok(CuentaBot {
+                cliente: cliente.to_owned(),
+            }),
+            _ => Err(ErrorAcceso::NoEsBot),
+        }
     }
 }

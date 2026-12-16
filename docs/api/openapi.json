@@ -41,12 +41,20 @@
       "description": "Las personas que le escriben o a quienes escribe la empresa: una persona por empresa, con sus teléfonos (E.164), correos e id de WhatsApp y el historial de su consentimiento. Verlos pide `contactos:ver`; crearlos, cambiarlos y registrar su consentimiento, `contactos:manejar`. No se borran."
     },
     {
-      "name": "Seguimiento",
-      "description": "Las personas interesadas de una empresa y su avance: oportunidades por etapa, su cadencia de tareas, las interacciones y los indicadores del equipo. Cada persona ve las suyas (y las que no tienen asesor, si puede manejarlas); con `seguimiento:ver_todo`, las de toda la empresa. Verlas pide `seguimiento:ver`; crear, mover, reasignar, marcar tareas y registrar interacciones, `seguimiento:manejar`."
+      "name": "Chats",
+      "description": "Las conversaciones de WhatsApp de una empresa, sus números, plantillas y respuestas rápidas. Verlos pide `chats:ver`; tomar, responder, pasar, devolver al bot, resolver, anotar y marcar leído, `chats:atender`; dar de alta y editar números, plantillas y respuestas rápidas, `chats:administrar`. Solo quien tiene el chat (`equipo` y su asesor) responde, lo pasa, lo devuelve o lo resuelve."
+    },
+    {
+      "name": "Bot externo",
+      "description": "La API del chatbot externo (Python): `/v1/bot/empresas/{empresa_id}/…`. La usa solo la cuenta de servicio del bot (rol de realm `bot`); una persona del equipo recibe 403 y la cuenta de servicio no sirve para las rutas del equipo. Cada cuenta pertenece a un solo número: solo ve los chats, los mensajes y la cola de salida de ese número y de la empresa de ese número; lo demás es 404. Todo lo que hace queda en la auditoría como `sistema`."
     },
     {
       "name": "Servicio",
       "description": "Salud del servicio y este contrato; sin token."
+    },
+    {
+      "name": "Seguimiento",
+      "description": "Las personas interesadas de una empresa y su avance: oportunidades por etapa, su cadencia de tareas, las interacciones y los indicadores del equipo. Cada persona ve las suyas (y las que no tienen asesor, si puede manejarlas); con `seguimiento:ver_todo`, las de toda la empresa. Verlas pide `seguimiento:ver`; crear, mover, reasignar, marcar tareas y registrar interacciones, `seguimiento:manejar`."
     },
     {
       "name": "Invitaciones",
@@ -1954,6 +1962,1706 @@
         }
       }
     },
+    "/v1/empresas/{empresa_id}/lineas": {
+      "get": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "listarLineasChat",
+        "summary": "Lista los números de WhatsApp de la empresa",
+        "description": "Pide `chats:ver`. Con su responsable, sus usos y cuántos chats esperan en cada uno.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Los números.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LineaWhatsapp"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "crearLineaChat",
+        "summary": "Da de alta un número de WhatsApp",
+        "description": "Pide `chats:administrar` y la empresa activa (suspendida: 409 `empresa_suspendida`). Cada cambio deja su fila de auditoría. El teléfono es E.164 y único (409 `ya_existe`); el `client_id` también y solo lo manda admin-plataforma.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrearLinea"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Número creado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineaWhatsapp"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/lineas/{linea_id}": {
+      "patch": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "editarLineaChat",
+        "summary": "Edita un número de WhatsApp",
+        "description": "Pide `chats:administrar` y la empresa activa (suspendida: 409 `empresa_suspendida`). Cada cambio deja su fila de auditoría. Exige la `version` leída (409 `conflicto_version`).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/LineaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditarLinea"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El número, con su versión nueva.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineaWhatsapp"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/asesores": {
+      "get": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "listarAsesoresChat",
+        "summary": "Lista a quienes se les puede pasar un chat",
+        "description": "Pide `chats:ver`. Las personas activas de la empresa con `chats:atender`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las personas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Asesor"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/conversaciones": {
+      "get": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "listarChats",
+        "summary": "Bandeja de chats por páginas",
+        "description": "Pide `chats:ver`. En el orden del ciclo: primero los que esperan, luego el bot, el equipo y los resueltos. Filtra por número, sección y búsqueda. Paginación por cursor.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/LineaFiltro"
+          },
+          {
+            "$ref": "#/components/parameters/SeccionFiltro"
+          },
+          {
+            "$ref": "#/components/parameters/BusquedaChats"
+          },
+          {
+            "$ref": "#/components/parameters/DespuesChats"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Una página de chats.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaChats"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}": {
+      "get": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "verChat",
+        "summary": "Ve un chat con sus mensajes",
+        "description": "Pide `chats:ver`. Trae una página de mensajes (los más nuevos primero en el cursor, cada página en orden de lectura), el pase del bot, la calificación y las notas. Un chat de otra empresa es 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ConversacionId"
+          },
+          {
+            "$ref": "#/components/parameters/MensajesLimite"
+          },
+          {
+            "$ref": "#/components/parameters/MensajesAntes"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El chat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatDetalle"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}/tomar": {
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "tomarChat",
+        "summary": "Toma un chat",
+        "description": "Pide `chats:atender` y la empresa activa (suspendida: 409 `empresa_suspendida`). No lleva cuerpo. Solo el responsable del número o, si no tiene, cualquiera con `chats:atender` (403 `no_es_el_responsable`). Pasa a `equipo` con su asesor; si dos lo toman a la vez, una gana y la otra recibe 409 `chat_ocupado`; uno resuelto es 409 `chat_resuelto`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ConversacionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El chat, tomado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatEstado"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}/mensajes": {
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "responderChat",
+        "summary": "Responde en un chat",
+        "description": "Pide `chats:atender` y la empresa activa (suspendida: 409 `empresa_suspendida`). Solo quien tiene el chat (403 `no_es_suyo`). Con la ventana de 24 h cerrada solo admite una plantilla aprobada del número del chat (422 `ventana_cerrada` o `plantilla_no_disponible`). El mensaje y su fila en la cola de salida se guardan en una sola transacción.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ConversacionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResponderChat"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Mensaje guardado, en la cola de salida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MensajeChat"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}/pasar": {
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "pasarChat",
+        "summary": "Pasa el chat a otra persona",
+        "description": "Pide `chats:atender` y la empresa activa (suspendida: 409 `empresa_suspendida`). Solo quien tiene el chat, con una nota obligatoria, a una persona activa con `chats:atender` y nunca a sí mismo (422 con `campo` `a`).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ConversacionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasarChat"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El chat, con su asesor nuevo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatEstado"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}/devolver-al-bot": {
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "devolverChatAlBot",
+        "summary": "Devuelve el chat al bot",
+        "description": "Pide `chats:atender` y la empresa activa (suspendida: 409 `empresa_suspendida`). Solo quien tiene el chat. No lleva cuerpo.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ConversacionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El chat, devuelto al bot.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatEstado"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}/resolver": {
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "resolverChat",
+        "summary": "Resuelve el chat",
+        "description": "Pide `chats:atender` y la empresa activa (suspendida: 409 `empresa_suspendida`). Solo quien tiene el chat. Pide un motivo y lo deja `cerrada`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ConversacionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolverChat"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El chat, cerrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatEstado"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}/notas": {
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "anotarChat",
+        "summary": "Guarda un apunte sobre la persona del chat",
+        "description": "Pide `chats:atender` y la empresa activa (suspendida: 409 `empresa_suspendida`). Lo puede hacer quien tiene `chats:atender`, tenga o no el chat.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ConversacionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnotarChat"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "La nota.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotaChat"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}/leido": {
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "marcarChatLeido",
+        "summary": "Marca el chat como leído",
+        "description": "Pide `chats:atender` y la empresa activa (suspendida: 409 `empresa_suspendida`). Hasta ahora. No lleva cuerpo.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ConversacionId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Marcado como leído."
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/mensajes/{mensaje_id}/reenviar": {
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "reenviarMensajeChat",
+        "summary": "Vuelve a poner en la cola un mensaje fallido",
+        "description": "Pide `chats:atender` y la empresa activa (suspendida: 409 `empresa_suspendida`). Solo quien tiene el chat. Un mensaje que no está `fallido` es 409 `no_esta_fallido`; un texto necesita la ventana de 24 h abierta y una plantilla, seguir aprobada y ser del número del chat. No lleva cuerpo.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/MensajeId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El mensaje, otra vez en la cola.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MensajeChat"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/plantillas": {
+      "get": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "listarPlantillasChat",
+        "summary": "Lista las plantillas de WhatsApp",
+        "description": "Pide `chats:ver`. De un número (`?linea=`) o de todos.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/LineaFiltro"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las plantillas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlantillaWhatsapp"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "crearPlantillaChat",
+        "summary": "Crea una plantilla de WhatsApp",
+        "description": "Pide `chats:administrar` y la empresa activa (suspendida: 409 `empresa_suspendida`). Cada cambio deja su fila de auditoría. El `estado_meta` solo lo manda admin-plataforma; por defecto nace `pendiente`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrearPlantilla"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Plantilla creada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlantillaWhatsapp"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/plantillas/{plantilla_id}": {
+      "patch": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "editarPlantillaChat",
+        "summary": "Edita una plantilla de WhatsApp",
+        "description": "Pide `chats:administrar` y la empresa activa (suspendida: 409 `empresa_suspendida`). Cada cambio deja su fila de auditoría. Exige la `version` leída. Editar su texto, nombre, idioma o categoría la devuelve a `pendiente`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PlantillaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditarPlantilla"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "La plantilla, con su versión nueva.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlantillaWhatsapp"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/respuestas-rapidas": {
+      "get": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "listarRespuestasRapidas",
+        "summary": "Lista las respuestas rápidas",
+        "description": "Pide `chats:ver`. Los textos guardados que el equipo manda con un clic.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las respuestas rápidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RespuestaRapida"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "crearRespuestaRapida",
+        "summary": "Crea una respuesta rápida",
+        "description": "Pide `chats:administrar` y la empresa activa (suspendida: 409 `empresa_suspendida`). Cada cambio deja su fila de auditoría. ",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrearRespuestaRapida"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Respuesta creada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespuestaRapida"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/respuestas-rapidas/{respuesta_id}": {
+      "patch": {
+        "tags": [
+          "Chats"
+        ],
+        "operationId": "editarRespuestaRapida",
+        "summary": "Edita una respuesta rápida",
+        "description": "Pide `chats:administrar` y la empresa activa (suspendida: 409 `empresa_suspendida`). Cada cambio deja su fila de auditoría. Exige la `version` leída.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/RespuestaRapidaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditarRespuestaRapida"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "La respuesta, con su versión nueva.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespuestaRapida"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/bot/empresas/{empresa_id}/mensajes-entrantes": {
+      "post": {
+        "tags": [
+          "Bot externo"
+        ],
+        "operationId": "botRecibirMensaje",
+        "summary": "Registra el mensaje de una persona que escribió",
+        "description": "Solo la cuenta de servicio del bot (rol `bot`) de un número de esta empresa. Responde 201 si se creó algo nuevo y 200 si el mensaje ya estaba (idempotencia por `id_externo`). Un `id_externo` que ya es de otro mensaje es 409 `id_externo_repetido`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntranteDelBot"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ya estaba registrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntranteRegistrado"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Registrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntranteRegistrado"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/bot/empresas/{empresa_id}/conversaciones/{conversacion_id}/mensajes-del-bot": {
+      "post": {
+        "tags": [
+          "Bot externo"
+        ],
+        "operationId": "botRegistrarMensaje",
+        "summary": "Registra un mensaje del bot en el chat",
+        "description": "Solo la cuenta de servicio del bot (rol `bot`) de un número de esta empresa. 201 si es nuevo, 200 si ya estaba (por `id_externo`).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ConversacionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MensajeDelBot"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ya estaba registrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MensajeDelBotRegistrado"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Registrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MensajeDelBotRegistrado"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/bot/empresas/{empresa_id}/conversaciones/{conversacion_id}/pase": {
+      "post": {
+        "tags": [
+          "Bot externo"
+        ],
+        "operationId": "botPedirPase",
+        "summary": "Pide el pase del chat a una persona",
+        "description": "Solo la cuenta de servicio del bot (rol `bot`) de un número de esta empresa. El chat pasa a `esperando`, con el motivo y el resumen.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ConversacionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PedirPase"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El chat, esperando a una persona.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatEstado"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/bot/empresas/{empresa_id}/conversaciones/{conversacion_id}/calificacion": {
+      "post": {
+        "tags": [
+          "Bot externo"
+        ],
+        "operationId": "botCalificar",
+        "summary": "Guarda la calificación del contacto",
+        "description": "Solo la cuenta de servicio del bot (rol `bot`) de un número de esta empresa. Qué tan cerca está de comprar y por qué.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ConversacionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalificacionDelBot"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Calificación guardada."
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/bot/empresas/{empresa_id}/cola-salida/arrendar": {
+      "post": {
+        "tags": [
+          "Bot externo"
+        ],
+        "operationId": "botArrendarSalida",
+        "summary": "Lee la cola de salida con arriendo",
+        "description": "Solo la cuenta de servicio del bot (rol `bot`) de un número de esta empresa. Es un `POST` porque arrendar cambia la cola: un mensaje arrendado no se entrega a otro lector hasta que vence el arriendo; tras 5 arriendos sin confirmar pasa a `fallido`. No lleva cuerpo.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/LimiteLote"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Los mensajes por mandar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoteSalida"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/bot/empresas/{empresa_id}/cola-salida/{mensaje_id}/confirmacion": {
+      "post": {
+        "tags": [
+          "Bot externo"
+        ],
+        "operationId": "botConfirmarEntrega",
+        "summary": "Confirma la entrega de un mensaje",
+        "description": "Solo la cuenta de servicio del bot (rol `bot`) de un número de esta empresa. `enviado`, `entregado`, `leido` o `fallido`. Una confirmación atrasada no retrocede el estado.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/MensajeId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmacionDeEntrega"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El estado en que quedó.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntregaConfirmada"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/yo": {
+      "get": {
+        "tags": [
+          "Identidad"
+        ],
+        "operationId": "verYo",
+        "summary": "Dice quién hizo el pedido",
+        "description": "Sale del token ya validado: no consulta la base. Trae si es admin-plataforma y sus empresas con el rol en cada una (ordenadas por empresa). Su nombre y correo están en el token de Keycloak.",
+        "responses": {
+          "200": {
+            "description": "La persona de la sesión.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Yo"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/salud": {
+      "get": {
+        "tags": [
+          "Servicio"
+        ],
+        "operationId": "salud",
+        "summary": "El proceso está vivo",
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "Vivo. Sin cuerpo."
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/listo": {
+      "get": {
+        "tags": [
+          "Servicio"
+        ],
+        "operationId": "listo",
+        "summary": "El servicio puede atender (la base contesta)",
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "Listo. Sin cuerpo."
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "tags": [
+          "Servicio"
+        ],
+        "operationId": "contratoOpenApi",
+        "summary": "Este contrato",
+        "description": "El mismo archivo `docs/api/openapi.json`, embebido en el servicio. No es secreto.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "El contrato OpenAPI 3.1.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/empresas/{empresa_id}/seguimiento/leads": {
       "get": {
         "tags": [
@@ -2584,99 +4292,6 @@
         }
       }
     },
-    "/v1/yo": {
-      "get": {
-        "tags": [
-          "Identidad"
-        ],
-        "operationId": "verYo",
-        "summary": "Dice quién hizo el pedido",
-        "description": "Sale del token ya validado: no consulta la base. Trae si es admin-plataforma y sus empresas con el rol en cada una (ordenadas por empresa). Su nombre y correo están en el token de Keycloak.",
-        "responses": {
-          "200": {
-            "description": "La persona de la sesión.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Yo"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/NoAutenticado"
-          },
-          "500": {
-            "$ref": "#/components/responses/Interno"
-          },
-          "503": {
-            "$ref": "#/components/responses/NoDisponible"
-          }
-        }
-      }
-    },
-    "/salud": {
-      "get": {
-        "tags": [
-          "Servicio"
-        ],
-        "operationId": "salud",
-        "summary": "El proceso está vivo",
-        "security": [],
-        "responses": {
-          "204": {
-            "description": "Vivo. Sin cuerpo."
-          },
-          "503": {
-            "$ref": "#/components/responses/NoDisponible"
-          }
-        }
-      }
-    },
-    "/listo": {
-      "get": {
-        "tags": [
-          "Servicio"
-        ],
-        "operationId": "listo",
-        "summary": "El servicio puede atender (la base contesta)",
-        "security": [],
-        "responses": {
-          "204": {
-            "description": "Listo. Sin cuerpo."
-          },
-          "500": {
-            "$ref": "#/components/responses/Interno"
-          },
-          "503": {
-            "$ref": "#/components/responses/NoDisponible"
-          }
-        }
-      }
-    },
-    "/openapi.json": {
-      "get": {
-        "tags": [
-          "Servicio"
-        ],
-        "operationId": "contratoOpenApi",
-        "summary": "Este contrato",
-        "description": "El mismo archivo `docs/api/openapi.json`, embebido en el servicio. No es secreto.",
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "El contrato OpenAPI 3.1.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/empresas/{empresa_id}/invitaciones": {
       "post": {
         "tags": [
@@ -3171,6 +4786,130 @@
         },
         "example": 3
       },
+      "ConversacionId": {
+        "name": "conversacion_id",
+        "in": "path",
+        "required": true,
+        "description": "Id del chat.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e"
+      },
+      "MensajeId": {
+        "name": "mensaje_id",
+        "in": "path",
+        "required": true,
+        "description": "Id del mensaje.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d"
+      },
+      "LineaId": {
+        "name": "linea_id",
+        "in": "path",
+        "required": true,
+        "description": "Id del número de WhatsApp.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f"
+      },
+      "PlantillaId": {
+        "name": "plantilla_id",
+        "in": "path",
+        "required": true,
+        "description": "Id de la plantilla.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a"
+      },
+      "RespuestaRapidaId": {
+        "name": "respuesta_id",
+        "in": "path",
+        "required": true,
+        "description": "Id de la respuesta rápida.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9"
+      },
+      "LineaFiltro": {
+        "name": "linea",
+        "in": "query",
+        "required": false,
+        "description": "Solo de este número (id).",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "SeccionFiltro": {
+        "name": "seccion",
+        "in": "query",
+        "required": false,
+        "description": "Solo los chats de esta sección de la bandeja.",
+        "schema": {
+          "$ref": "#/components/schemas/SeccionChat"
+        }
+      },
+      "BusquedaChats": {
+        "name": "q",
+        "in": "query",
+        "required": false,
+        "description": "Solo dígitos: busca por teléfono. Otra cosa: por nombre, sin distinguir mayúsculas ni tildes. Los caracteres especiales valen como texto.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "rosa"
+      },
+      "DespuesChats": {
+        "name": "despues",
+        "in": "query",
+        "required": false,
+        "description": "Cursor: el `siguiente` de la página anterior. Uno que no dio esta misma ruta es 400.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "MensajesLimite": {
+        "name": "mensajes_limite",
+        "in": "query",
+        "required": false,
+        "description": "Cuántos mensajes trae la página del chat.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
+      "MensajesAntes": {
+        "name": "antes",
+        "in": "query",
+        "required": false,
+        "description": "Cursor de mensajes: el `anteriores` de la página anterior del chat.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "LimiteLote": {
+        "name": "limite",
+        "in": "query",
+        "required": false,
+        "description": "Cuántos mensajes arrienda de una vez (acotado por el servidor).",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
       "OportunidadId": {
         "name": "oportunidad_id",
         "in": "path",
@@ -3378,6 +5117,15 @@
                   "interno",
                   "no_disponible",
                   "tiempo_agotado",
+                  "no_es_suyo",
+                  "no_es_el_responsable",
+                  "chat_ocupado",
+                  "chat_resuelto",
+                  "no_esta_fallido",
+                  "estado_invalido",
+                  "ventana_cerrada",
+                  "plantilla_no_disponible",
+                  "id_externo_repetido",
                   "tarea_cancelada",
                   "ultima_identidad"
                 ],
@@ -4909,6 +6657,1150 @@
             "type": "string",
             "description": "De 1 a 60 caracteres.",
             "example": "formulario de la landing"
+          }
+        }
+      },
+      "EstadoChat": {
+        "type": "string",
+        "enum": [
+          "bot",
+          "esperando",
+          "equipo",
+          "cerrada"
+        ],
+        "description": "`bot`: lo atiende el bot. `esperando`: espera a una persona del equipo. `equipo`: lo tiene una persona. `cerrada`: resuelto."
+      },
+      "TemaChat": {
+        "type": "string",
+        "enum": [
+          "cliente",
+          "contratacion"
+        ],
+        "description": "`contratacion` lo atiende el equipo directamente: nace `esperando`; el bot no responde."
+      },
+      "MotivoCierreChat": {
+        "type": "string",
+        "enum": [
+          "inscrito",
+          "no_interesa",
+          "no_responde",
+          "bot"
+        ]
+      },
+      "SeccionChat": {
+        "type": "string",
+        "enum": [
+          "espera",
+          "atendiendo",
+          "bot",
+          "resuelto"
+        ],
+        "description": "Las cuatro secciones de la bandeja: `espera`=`esperando`, `atendiendo`=`equipo`, `bot` y `resuelto`=`cerrada`."
+      },
+      "AutorMensaje": {
+        "type": "string",
+        "enum": [
+          "contacto",
+          "equipo",
+          "ia",
+          "sistema"
+        ],
+        "description": "`ia` es el bot o la IA."
+      },
+      "TipoMensaje": {
+        "type": "string",
+        "enum": [
+          "texto",
+          "imagen",
+          "audio",
+          "video",
+          "documento",
+          "plantilla"
+        ]
+      },
+      "EstadoEntrega": {
+        "type": "string",
+        "enum": [
+          "enviado",
+          "entregado",
+          "leido",
+          "fallido"
+        ]
+      },
+      "DestinoPase": {
+        "type": "string",
+        "enum": [
+          "persona",
+          "cola",
+          "bot"
+        ]
+      },
+      "TemperaturaLead": {
+        "type": "string",
+        "enum": [
+          "caliente",
+          "tibio",
+          "frio"
+        ],
+        "description": "Qué tan cerca está de comprar, según la IA."
+      },
+      "CategoriaPlantilla": {
+        "type": "string",
+        "enum": [
+          "utilidad",
+          "marketing",
+          "autenticacion"
+        ]
+      },
+      "EstadoMeta": {
+        "type": "string",
+        "enum": [
+          "pendiente",
+          "aprobada",
+          "rechazada"
+        ],
+        "description": "Solo `aprobada` se puede usar para escribir con la ventana de 24 h cerrada."
+      },
+      "LineaWhatsapp": {
+        "type": "object",
+        "required": [
+          "id",
+          "nombre",
+          "telefono",
+          "responsable_id",
+          "marca_id",
+          "client_id",
+          "version",
+          "usos",
+          "esperando"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nombre": {
+            "type": "string",
+            "example": "Eventos"
+          },
+          "telefono": {
+            "type": "string",
+            "description": "Teléfono E.164 del número de WhatsApp.",
+            "example": "+51987654321"
+          },
+          "responsable_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "marca_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "client_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "El cliente de Keycloak de la cuenta de servicio del bot de este número; único."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "usos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Para qué sirve el número (eventos, cursos, contratación…). Hasta 10, de 1 a 120 caracteres."
+          },
+          "esperando": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cuántos chats esperan en este número."
+          }
+        }
+      },
+      "ChatResumen": {
+        "type": "object",
+        "required": [
+          "id",
+          "contacto_id",
+          "contacto_nombre",
+          "contacto_telefono",
+          "linea_id",
+          "tema",
+          "estado",
+          "asesor_id",
+          "motivo_cierre",
+          "ultimo_mensaje_en",
+          "no_leidos"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contacto_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contacto_nombre": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contacto_telefono": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "linea_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tema": {
+            "$ref": "#/components/schemas/TemaChat"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoChat"
+          },
+          "asesor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "motivo_cierre": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MotivoCierreChat"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ultimo_mensaje_en": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "no_leidos": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Mensajes del contacto que el equipo no ha leído."
+          }
+        }
+      },
+      "PaginaChats": {
+        "type": "object",
+        "required": [
+          "datos",
+          "siguiente"
+        ],
+        "properties": {
+          "datos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatResumen"
+            }
+          },
+          "siguiente": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor de la página que sigue (`despues`); `null` si no hay más. Opaco: pásalo tal cual."
+          }
+        }
+      },
+      "MensajeChat": {
+        "type": "object",
+        "required": [
+          "id",
+          "autor",
+          "autor_id",
+          "desde",
+          "tipo",
+          "contenido",
+          "plantilla_id",
+          "estado_entrega",
+          "enviado_en"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "autor": {
+            "$ref": "#/components/schemas/AutorMensaje"
+          },
+          "autor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "desde": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "app",
+              "crm",
+              null
+            ],
+            "description": "Desde dónde respondió el equipo: `app` (WhatsApp Business) o `crm`."
+          },
+          "tipo": {
+            "$ref": "#/components/schemas/TipoMensaje"
+          },
+          "contenido": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plantilla_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "estado_entrega": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EstadoEntrega"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enviado_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PaseChat": {
+        "type": "object",
+        "required": [
+          "de",
+          "a",
+          "destino",
+          "motivo",
+          "resumen",
+          "creado_en"
+        ],
+        "properties": {
+          "de": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "a": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "destino": {
+            "$ref": "#/components/schemas/DestinoPase"
+          },
+          "motivo": {
+            "type": "string"
+          },
+          "resumen": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "creado_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CalificacionChat": {
+        "type": "object",
+        "required": [
+          "temperatura",
+          "razon",
+          "creado_en"
+        ],
+        "properties": {
+          "temperatura": {
+            "$ref": "#/components/schemas/TemperaturaLead"
+          },
+          "razon": {
+            "type": "string"
+          },
+          "creado_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "NotaChat": {
+        "type": "object",
+        "required": [
+          "id",
+          "autor_id",
+          "texto",
+          "creado_en"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "autor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "texto": {
+            "type": "string"
+          },
+          "creado_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ChatDetalle": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ChatResumen"
+          },
+          {
+            "type": "object",
+            "required": [
+              "version",
+              "iniciada_en",
+              "cerrada_en",
+              "ultimo_mensaje_contacto_en",
+              "responsable_de_la_linea",
+              "mensajes",
+              "anteriores",
+              "pase",
+              "pase_entre_asesores",
+              "calificacion",
+              "notas"
+            ],
+            "properties": {
+              "version": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "iniciada_en": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "cerrada_en": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "ultimo_mensaje_contacto_en": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "responsable_de_la_linea": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "mensajes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MensajeChat"
+                },
+                "description": "Una página, en orden de lectura."
+              },
+              "anteriores": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Cursor `antes` de la página de mensajes anterior; `null` si no hay más."
+              },
+              "pase": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PaseChat"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "El pase del bot a una persona."
+              },
+              "pase_entre_asesores": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PaseChat"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "El último pase entre asesores, con su nota."
+              },
+              "calificacion": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CalificacionChat"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "notas": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/NotaChat"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ChatEstado": {
+        "type": "object",
+        "required": [
+          "id",
+          "estado",
+          "asesor_id",
+          "motivo_cierre",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoChat"
+          },
+          "asesor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "motivo_cierre": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MotivoCierreChat"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Cambia con cada tomar, pasar, devolver o resolver."
+          }
+        }
+      },
+      "PlantillaWhatsapp": {
+        "type": "object",
+        "required": [
+          "id",
+          "linea_id",
+          "nombre",
+          "idioma",
+          "categoria",
+          "cuerpo",
+          "estado_meta",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "linea_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "idioma": {
+            "type": "string",
+            "example": "es"
+          },
+          "categoria": {
+            "$ref": "#/components/schemas/CategoriaPlantilla"
+          },
+          "cuerpo": {
+            "type": "string"
+          },
+          "estado_meta": {
+            "$ref": "#/components/schemas/EstadoMeta"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "RespuestaRapida": {
+        "type": "object",
+        "required": [
+          "id",
+          "titulo",
+          "texto",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "titulo": {
+            "type": "string",
+            "example": "Saludo"
+          },
+          "texto": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "Asesor": {
+        "type": "object",
+        "required": [
+          "id",
+          "nombre"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nombre": {
+            "type": "string"
+          }
+        }
+      },
+      "ResponderChat": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Manda `contenido` (texto) o `plantilla_id`. Con la ventana de 24 h cerrada solo se admite una plantilla aprobada del número del chat.",
+        "properties": {
+          "contenido": {
+            "type": "string"
+          },
+          "plantilla_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PasarChat": {
+        "type": "object",
+        "required": [
+          "a",
+          "nota"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Una persona activa con `chats:atender`; no puede ser quien pasa el chat."
+          },
+          "nota": {
+            "type": "string",
+            "description": "Obligatoria."
+          }
+        }
+      },
+      "ResolverChat": {
+        "type": "object",
+        "required": [
+          "motivo"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "motivo": {
+            "$ref": "#/components/schemas/MotivoCierreChat"
+          }
+        }
+      },
+      "AnotarChat": {
+        "type": "object",
+        "required": [
+          "texto"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "texto": {
+            "type": "string"
+          }
+        }
+      },
+      "CrearLinea": {
+        "type": "object",
+        "required": [
+          "nombre",
+          "telefono"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "nombre": {
+            "type": "string"
+          },
+          "telefono": {
+            "type": "string",
+            "description": "E.164; único en toda la plataforma.",
+            "example": "+51987654321"
+          },
+          "marca_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "responsable_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Una persona activa de la empresa con `chats:atender`."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "El cliente de Keycloak de la cuenta de servicio del bot; único. Solo lo manda admin-plataforma."
+          },
+          "usos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10
+          }
+        }
+      },
+      "EditarLinea": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "additionalProperties": false,
+        "description": "Cambia solo lo que mandas; `null` en `marca_id`, `responsable_id` o `client_id` lo quita.",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "marca_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "responsable_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "client_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Solo admin-plataforma."
+          },
+          "usos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10
+          }
+        }
+      },
+      "CrearPlantilla": {
+        "type": "object",
+        "required": [
+          "linea_id",
+          "nombre",
+          "idioma",
+          "categoria",
+          "cuerpo"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "linea_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "idioma": {
+            "type": "string",
+            "example": "es"
+          },
+          "categoria": {
+            "$ref": "#/components/schemas/CategoriaPlantilla"
+          },
+          "cuerpo": {
+            "type": "string"
+          },
+          "estado_meta": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EstadoMeta"
+              }
+            ],
+            "description": "Solo lo manda admin-plataforma; por defecto `pendiente`."
+          }
+        }
+      },
+      "EditarPlantilla": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "additionalProperties": false,
+        "description": "Editar el nombre, el idioma, la categoría o el cuerpo la devuelve a `pendiente`.",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "idioma": {
+            "type": "string"
+          },
+          "categoria": {
+            "$ref": "#/components/schemas/CategoriaPlantilla"
+          },
+          "cuerpo": {
+            "type": "string"
+          },
+          "estado_meta": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EstadoMeta"
+              }
+            ],
+            "description": "Solo admin-plataforma."
+          }
+        }
+      },
+      "CrearRespuestaRapida": {
+        "type": "object",
+        "required": [
+          "titulo",
+          "texto"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "titulo": {
+            "type": "string",
+            "description": "De 1 a 80 caracteres."
+          },
+          "texto": {
+            "type": "string",
+            "description": "De 1 a 4096 caracteres."
+          }
+        }
+      },
+      "EditarRespuestaRapida": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "titulo": {
+            "type": "string"
+          },
+          "texto": {
+            "type": "string"
+          }
+        }
+      },
+      "EntranteDelBot": {
+        "type": "object",
+        "required": [
+          "telefono_contacto",
+          "id_externo"
+        ],
+        "additionalProperties": false,
+        "description": "El mensaje de una persona que escribió al número. Busca o crea el contacto por teléfono, abre el chat si no hay uno abierto y guarda el mensaje. Idempotente por `id_externo`.",
+        "properties": {
+          "telefono_contacto": {
+            "type": "string",
+            "example": "+51912345678"
+          },
+          "tema": {
+            "$ref": "#/components/schemas/TemaChat"
+          },
+          "tipo": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TipoMensaje"
+              }
+            ],
+            "default": "texto"
+          },
+          "contenido": {
+            "type": "string"
+          },
+          "id_externo": {
+            "type": "string",
+            "description": "El id del mensaje en WhatsApp; repetirlo no duplica nada."
+          },
+          "enviado_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EntranteRegistrado": {
+        "type": "object",
+        "required": [
+          "conversacion_id",
+          "mensaje_id",
+          "duplicado",
+          "chat_nuevo"
+        ],
+        "properties": {
+          "conversacion_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mensaje_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "duplicado": {
+            "type": "boolean",
+            "description": "`true` si ese `id_externo` ya estaba (responde 200 y no se crea nada)."
+          },
+          "chat_nuevo": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MensajeDelBot": {
+        "type": "object",
+        "required": [
+          "id_externo"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "tipo": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TipoMensaje"
+              }
+            ],
+            "default": "texto"
+          },
+          "contenido": {
+            "type": "string"
+          },
+          "id_externo": {
+            "type": "string"
+          },
+          "enviado_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "MensajeDelBotRegistrado": {
+        "type": "object",
+        "required": [
+          "mensaje_id",
+          "duplicado"
+        ],
+        "properties": {
+          "mensaje_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "duplicado": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PedirPase": {
+        "type": "object",
+        "required": [
+          "motivo"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "motivo": {
+            "type": "string"
+          },
+          "resumen": {
+            "type": "string",
+            "description": "Lo que el equipo debe saber de la conversación."
+          }
+        }
+      },
+      "CalificacionDelBot": {
+        "type": "object",
+        "required": [
+          "temperatura",
+          "razon"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "temperatura": {
+            "$ref": "#/components/schemas/TemperaturaLead"
+          },
+          "razon": {
+            "type": "string"
+          }
+        }
+      },
+      "SalidaDelBot": {
+        "type": "object",
+        "required": [
+          "mensaje_id",
+          "conversacion_id",
+          "desde_linea",
+          "para_telefono",
+          "tipo",
+          "contenido",
+          "plantilla"
+        ],
+        "properties": {
+          "mensaje_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "conversacion_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "desde_linea": {
+            "type": "string",
+            "description": "El teléfono del número desde el que sale."
+          },
+          "para_telefono": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tipo": {
+            "type": "string"
+          },
+          "contenido": {
+            "type": "string"
+          },
+          "plantilla": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "nombre",
+                  "idioma"
+                ],
+                "properties": {
+                  "nombre": {
+                    "type": "string"
+                  },
+                  "idioma": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "LoteSalida": {
+        "type": "object",
+        "required": [
+          "datos"
+        ],
+        "properties": {
+          "datos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalidaDelBot"
+            }
+          }
+        }
+      },
+      "ConfirmacionDeEntrega": {
+        "type": "object",
+        "required": [
+          "estado"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "estado": {
+            "$ref": "#/components/schemas/EstadoEntrega"
+          },
+          "id_externo": {
+            "type": "string",
+            "description": "El id que le puso WhatsApp al mensaje."
+          }
+        }
+      },
+      "EntregaConfirmada": {
+        "type": "object",
+        "required": [
+          "estado"
+        ],
+        "properties": {
+          "estado": {
+            "$ref": "#/components/schemas/EstadoEntrega"
           }
         }
       },
