@@ -84,6 +84,9 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
 - **Primero el plan, después el código.** Nada de código del backend hasta que el dueño apruebe el plan en un artifact.
 - **Nunca probar en producción.** Toda prueba corre en local, con base de prueba y cuentas de prueba. Si algo solo se
   puede probar con un servicio real (Meta, WhatsApp, pagos), se arma en local y se le pregunta al dueño antes.
+- **Una prueba de seguridad se demuestra fallando.** Antes de darla por buena se rompe a propósito lo que protege y se
+  ve que falla; esa evidencia (qué se rompió y la salida) va en la entrega. Una prueba que no puede fallar no prueba
+  nada (incidente I-001 de la spec 011).
 - **No declares victoria.** «Terminado» es `scripts/verificar.sh` en 0 y el E2E pasado, no «compila».
 - **Cada funcionalidad nueva es una feature**, con su rama y su PR.
 - **Un commit por cada función terminada**, a nombre del dueño. El mensaje dice qué hace, a qué afecta y por qué se
@@ -96,6 +99,12 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
   primero. No la inventes.
 - Si algo salió mal, mejora el arnés, no solo el código: `arnes incidente "<qué pasó>"` y ciérralo con una mejora concreta.
 - Todo lo del backend vive dentro de esta carpeta; nada suelto en `~/Documentos`.
+
+## Probar en local
+`docker compose -f deploy/local/compose.yaml up -d bd keycloak mailpit`, arrancar `crm-api` con las variables de
+`scripts/e2e.sh` (base en `127.0.0.1:15450`, Keycloak en `127.0.0.1:18450`, `CRM_ORIGENES_CORS=http://localhost:3000`) y
+`scripts/datos-demo.sh` (empresa Renaser con rosa de Administrador y juan de Gerencia). Las cuentas de prueba usan la
+clave `solo-pruebas` y el código de `scripts/codigo-otp.sh`. Mailpit muestra los correos en `127.0.0.1:18470`.
 
 ## Conexión con el frontend
 - `../crm-prototipo` (Next.js, `oidc-client-ts`) entra por Keycloak con el cliente público `crm-frontend` (Authorization

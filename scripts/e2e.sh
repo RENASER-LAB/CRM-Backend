@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# E2E: levanta PostgreSQL 18, Keycloak y Mailpit de prueba, arranca el servicio de verdad y le hace pedidos HTTP reales con
+# E2E: levanta PostgreSQL 18, dos Keycloak de prueba (uno sin variables de Google y otro con variables de mentira) con
+# su Mailpit, y otro Mailpit para el correo del CRM; arranca el servicio de verdad y le hace pedidos HTTP reales con
 # curl y tokens reales de Keycloak, como lo haría el frontend. Comprueba por la API de Mailpit que el correo del caso real
 # (avisar a la persona que agregan a una empresa) llegó. Prueba también el agente de publicaciones (spec 012, T10) contra el
 # servicio real con el puente de imágenes, `render` y el backend de texto de ChatGPT en falso
@@ -13,6 +14,7 @@ command -v jq >/dev/null || { echo "falta jq" >&2; exit 1; }
 
 BD="crm-bd-e2e-$$"
 KC="crm-kc-e2e-$$"
+KCG="crm-kcg-e2e-$$"   # el mismo realm, con «Continuar con Google» activo (variables de mentira)
 MP="crm-mp-e2e-$$"
 REGISTRO=target/e2e/servicio.log
 mkdir -p target/e2e
@@ -24,13 +26,17 @@ limpiar() {
   [[ -n $PID_FALSOS ]] && { kill "$PID_FALSOS" 2>/dev/null; wait "$PID_FALSOS" 2>/dev/null; } || true
   scripts/bd-prueba.sh borrar "$BD"
   scripts/keycloak-prueba.sh borrar "$KC"
+  scripts/keycloak-prueba.sh borrar "$KCG"
   scripts/mailpit-prueba.sh borrar "$MP"
 }
 trap limpiar EXIT
 
 { read -r URL_BD; read -r URL_MIGRACIONES; } < <(scripts/bd-prueba.sh levantar "$BD")
 { read -r SMTP_PUERTO; read -r MAILPIT; } < <(scripts/mailpit-prueba.sh levantar "$MP")
-REALM=$(scripts/keycloak-prueba.sh levantar "$KC")
+SALIDA_KC=$(scripts/keycloak-prueba.sh levantar "$KC")
+REALM=${SALIDA_KC%%$'\n'*}; BUZON=${SALIDA_KC##*$'\n'}
+SALIDA_KCG=$(scripts/keycloak-prueba.sh levantar "$KCG" CRM_GOOGLE_ACTIVADO=true CRM_GOOGLE_CLIENT_ID=id-de-mentira.apps.googleusercontent.com CRM_GOOGLE_CLIENT_SECRET=secreto-de-mentira)
+REALM_GOOGLE=${SALIDA_KCG%%$'\n'*}
 OIDC=$REALM/protocol/openid-connect
 PUERTO=$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 cargo build -q --locked -p crm-api
@@ -82,10 +88,14 @@ API=http://127.0.0.1:$PUERTO
 for _ in $(seq 1 60); do curl -sf "$API/listo" -o /dev/null && break; sleep 0.5; done
 
 FALLAS=0
-# sesion USUARIO VARIABLE → pide un token real a Keycloak (cliente de pruebas «crm-pruebas») y lo deja en VARIABLE;
-# el refresh queda en VARIABLE_REFRESCO, para cerrar la sesión.
+# Segundo factor de las cuentas de prueba del realm (RFC 4226, apéndice D). Keycloak no deja usar dos veces el mismo código
+# de la ventana de 30 s: scripts/e2e-ingreso.py usa la ventana siguiente (+1) con la cuenta «juan».
+# codigo_otp [DESFASE] → código TOTP de las cuentas de prueba (lo calcula scripts/codigo-otp.sh)
+codigo_otp() { scripts/codigo-otp.sh "${1:-0}"; }
+# sesion USUARIO VARIABLE → pide un token real a Keycloak (cliente de pruebas «crm-pruebas», con la clave y el código
+# OTP de la cuenta, que es obligatorio) y lo deja en VARIABLE; el refresh queda en VARIABLE_REFRESCO, para cerrar la sesión.
 sesion() {
-  local r; r=$(curl -s -d grant_type=password -d client_id=crm-pruebas -d "username=$1" -d password=solo-pruebas "$OIDC/token")
+  local r; r=$(curl -s -d grant_type=password -d client_id=crm-pruebas -d "username=$1" -d password=solo-pruebas -d "totp=$(codigo_otp)" "$OIDC/token")
   printf -v "$2" '%s' "$(jq -r .access_token <<<"$r")"
   printf -v "${2}_REFRESCO" '%s' "$(jq -r .refresh_token <<<"$r")"
 }
@@ -281,6 +291,26 @@ LOGO=${CSS%css/crm.css}img/logo-renaser.png
 # Seguridad: el tema no carga nada de fuera (privacidad y funcionar sin internet).
 ! grep -rqE 'https?://|@import|<script' deploy/local/keycloak/themes/crm \
   && echo "  ✔ el tema no pide recursos externos" || { echo "  ✘ el tema pide recursos externos"; FALLAS=$((FALLAS+1)); }
+
+echo "Opciones de ingreso (spec 011)"
+# Aceptación: 011-R1, 011-R1b, 011-R2, 011-R3, 011-R4, 011-R5, 011-R6 — scripts/e2e-ingreso.py recorre Keycloak real como un
+# navegador (sin registro, Google, primer ingreso externo sin enlazar solo, OTP obligatorio, recuperar contraseña, password
+# grant con OTP y fuerza bruta, tuteo) y lo de arriba revisa el JSON del realm.
+# Aceptación: 011-R7 — keycloak-prueba.sh levanta Keycloak con su Mailpit y el E2E lee el correo por su API (el compose
+# no se levanta aquí).
+# Estáticas: nada secreto en el JSON del realm y los valores por defecto son los seguros.
+REALM_JSON=deploy/local/keycloak/crm-realm.json
+[[ $(jq -r '.registrationAllowed' $REALM_JSON) == false ]] && echo "  ✔ el realm no permite registrarse" || { echo "  ✘ el realm permite registrarse"; FALLAS=$((FALLAS+1)); }
+# SMTP: por defecto STARTTLS obligatorio (Keycloak 26.8.2 pone mail.smtp.starttls.required) y la clave sale del entorno.
+[[ $(jq -r '.smtpServer.starttls' $REALM_JSON) == '${CRM_SMTP_STARTTLS:true}' && $(jq -r '.smtpServer.ssl' $REALM_JSON) == '${CRM_SMTP_SSL:false}' && $(jq -r '.smtpServer.password' $REALM_JSON) == '${CRM_SMTP_CLAVE:}' ]] \
+  && echo "  ✔ el SMTP del realm exige TLS por defecto (STARTTLS) y su clave sale del entorno" || { echo "  ✘ el SMTP del realm no exige TLS por defecto o trae su clave escrita"; FALLAS=$((FALLAS+1)); }
+[[ $(jq -r '.identityProviders[0].enabled' $REALM_JSON) == '${CRM_GOOGLE_ACTIVADO:false}' && $(jq -r '.identityProviders[0].config.clientSecret' $REALM_JSON) == '${CRM_GOOGLE_CLIENT_SECRET:sin-configurar}' ]] \
+  && echo "  ✔ Google viene apagado y su secreto sale del entorno" || { echo "  ✘ Google no viene apagado o trae su secreto escrito"; FALLAS=$((FALLAS+1)); }
+[[ $(jq -r '.bruteForceProtected' $REALM_JSON) == true && $(jq -r '.directGrantFlow' $REALM_JSON) == 'direct grant crm' ]] \
+  && echo "  ✔ el realm trae la fuerza bruta activa y el password grant propio (siempre con OTP)" || { echo "  ✘ el realm no trae la fuerza bruta activa o el password grant propio"; FALLAS=$((FALLAS+1)); }
+# Reales: contra Keycloak 26.8.2 y Mailpit, recorriendo las páginas como un navegador.
+RESULTADO=0; python3 -I scripts/e2e-ingreso.py "$REALM" "$BUZON" "$REALM_GOOGLE" || RESULTADO=$?
+FALLAS=$((FALLAS+RESULTADO))
 
 # El agente de publicaciones, con los servicios falsos y el servicio real (scripts/e2e/agente.sh).
 source scripts/e2e/agente.sh
