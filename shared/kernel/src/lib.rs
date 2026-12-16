@@ -3,6 +3,7 @@
 
 mod actor;
 mod auditoria;
+mod consentimiento;
 mod marcas_visibles;
 mod permiso;
 
@@ -11,6 +12,7 @@ pub use auditoria::{
     ActorTipo, Autor, Cambios, ConsultaAuditoria, CursorAuditoria, ErrorAuditoria, EventoAuditoria,
     RegistrarAuditoria, RegistroAuditoria, Resultado,
 };
+pub use consentimiento::{CanalConsentimiento, CoberturaConsentimiento, FinalidadConsentimiento};
 pub use marcas_visibles::MarcasVisibles;
 pub use permiso::Permiso;
 use serde::{Deserialize, Serialize};
