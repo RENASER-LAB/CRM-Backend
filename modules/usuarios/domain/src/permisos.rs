@@ -50,11 +50,21 @@ const DE_TODO_ROL_BASE_EN_SEGUIMIENTO: [Permiso; 2] = [Permiso::SeguimientoVer, 
 /// Los roles base que además ven el seguimiento de toda la empresa, no solo lo propio (spec 018, D6).
 const ROLES_QUE_VEN_TODO_EL_SEGUIMIENTO: [&str; 2] = ["Gerencia", "Coordinación de marketing"];
 
+/// Los roles base que manejan productos y eventos y aprueban reembolsos (spec 020, plan §5, decisión del dueño): Gerencia.
+/// El Administrador ya recibe todos.
+const ROLES_QUE_MANEJAN_VENTAS_Y_EVENTOS: [&str; 1] = ["Gerencia"];
+
+/// Los roles base que cobran, inscriben y hacen check-in (spec 020, plan §5): Atención al cliente. Registran reembolsos
+/// pero no los aprueban.
+const ROLES_QUE_ATIENDEN_INSCRIPCIONES: [&str; 1] = ["Atención al cliente"];
+
 /// Los permisos iniciales del rol base con ese nombre; vacío si no es uno de los [`ROLES_BASE`]. El Administrador tiene
 /// todos (y nadie se los cambia); Gerencia, Marketing y Coordinación de marketing ven personas, roles, marcas, contactos y
 /// chats y piden y ven publicaciones; Atención al cliente ve lo mismo, sin publicaciones. Coordinación de marketing y
 /// Atención al cliente también manejan contactos y atienden chats. Todos ven y manejan el seguimiento y Gerencia y
-/// Coordinación de marketing lo ven de toda la empresa (`seguimiento:ver_todo`). La usa el adaptador de salida al crear
+/// Coordinación de marketing lo ven de toda la empresa (`seguimiento:ver_todo`). Todos ven los eventos; Gerencia maneja
+/// productos y eventos y aprueba reembolsos; Atención al cliente inscribe, valida pagos, hace check-in y registra reembolsos
+/// (spec 020, plan §5). La usa el adaptador de salida al crear
 /// los roles ([`crate::roles_base_que_faltan`]
 /// dice cuáles faltan).
 pub fn permisos_iniciales(rol: &str) -> Vec<Permiso> {
@@ -77,6 +87,22 @@ pub fn permisos_iniciales(rol: &str) -> Vec<Permiso> {
     permisos.extend(DE_TODO_ROL_BASE_EN_SEGUIMIENTO);
     if ROLES_QUE_VEN_TODO_EL_SEGUIMIENTO.contains(&rol) {
         permisos.push(Permiso::SeguimientoVerTodo);
+    }
+    permisos.push(Permiso::EventosVer);
+    if ROLES_QUE_MANEJAN_VENTAS_Y_EVENTOS.contains(&rol) {
+        permisos.extend([
+            Permiso::ProductosManejar,
+            Permiso::EventosManejar,
+            Permiso::ReembolsosAprobar,
+        ]);
+    }
+    if ROLES_QUE_ATIENDEN_INSCRIPCIONES.contains(&rol) {
+        permisos.extend([
+            Permiso::InscripcionesManejar,
+            Permiso::PagosValidar,
+            Permiso::CheckinRegistrar,
+            Permiso::ReembolsosRegistrar,
+        ]);
     }
     permisos
 }
@@ -107,6 +133,14 @@ mod pruebas {
             if rol == "Gerencia" {
                 esperados.push(Permiso::SeguimientoVerTodo);
             }
+            esperados.push(Permiso::EventosVer);
+            if rol == "Gerencia" {
+                esperados.extend([
+                    Permiso::ProductosManejar,
+                    Permiso::EventosManejar,
+                    Permiso::ReembolsosAprobar,
+                ]);
+            }
             assert_eq!(permisos_iniciales(rol), esperados, "{rol}");
         }
     }
@@ -128,7 +162,8 @@ mod pruebas {
                 Permiso::PublicacionesVer,
                 Permiso::SeguimientoVer,
                 Permiso::SeguimientoManejar,
-                Permiso::SeguimientoVerTodo
+                Permiso::SeguimientoVerTodo,
+                Permiso::EventosVer
             ]
         );
         assert_eq!(
@@ -142,7 +177,12 @@ mod pruebas {
                 Permiso::ContactosManejar,
                 Permiso::ChatsAtender,
                 Permiso::SeguimientoVer,
-                Permiso::SeguimientoManejar
+                Permiso::SeguimientoManejar,
+                Permiso::EventosVer,
+                Permiso::InscripcionesManejar,
+                Permiso::PagosValidar,
+                Permiso::CheckinRegistrar,
+                Permiso::ReembolsosRegistrar
             ]
         );
         for rol in ROLES_BASE {
@@ -197,13 +237,53 @@ mod pruebas {
     }
 
     #[test]
+    fn los_permisos_de_ventas_y_eventos_nacen_como_decidio_el_dueno() {
+        // Aceptación: 020-R5
+        let quien = |p: Permiso| -> Vec<&str> {
+            ROLES_BASE
+                .into_iter()
+                .filter(|r| permisos_iniciales(r).contains(&p))
+                .collect()
+        };
+        let gerencia_y_admin = vec!["Gerencia", "Administrador"];
+        let atencion_y_admin = vec!["Atención al cliente", "Administrador"];
+        let ordenado = |mut v: Vec<&'static str>| {
+            v.sort();
+            v
+        };
+        for p in [
+            Permiso::ProductosManejar,
+            Permiso::EventosManejar,
+            Permiso::ReembolsosAprobar,
+        ] {
+            assert_eq!(ordenado(quien(p)), ordenado(gerencia_y_admin.clone()), "{p}");
+        }
+        for p in [
+            Permiso::InscripcionesManejar,
+            Permiso::PagosValidar,
+            Permiso::CheckinRegistrar,
+            Permiso::ReembolsosRegistrar,
+        ] {
+            assert_eq!(ordenado(quien(p)), ordenado(atencion_y_admin.clone()), "{p}");
+        }
+        assert_eq!(quien(Permiso::EventosVer).len(), ROLES_BASE.len());
+    }
+
+    #[test]
     fn solo_el_administrador_maneja_algo_al_nacer() {
         for rol in ROLES_BASE.into_iter().filter(|r| *r != ROL_ADMINISTRADOR) {
-            // Salvo los contactos y el seguimiento (decisiones del dueño, 015-R2 y 018-R2), ningún rol que no sea el
-            // Administrador nace manejando algo.
+            // Salvo los contactos, el seguimiento, los productos, los eventos y las inscripciones (decisiones del dueño,
+            // 015-R2, 018-R2 y spec 020), ningún rol que no sea el Administrador nace manejando algo.
             let maneja = permisos_iniciales(rol).iter().any(|p| {
                 (p.codigo().ends_with(":manejar")
-                    && !matches!(p, Permiso::ContactosManejar | Permiso::SeguimientoManejar))
+                    && !matches!(
+                        p,
+                        Permiso::ContactosManejar
+                            | Permiso::SeguimientoManejar
+                            | Permiso::ProductosManejar
+                            | Permiso::EventosManejar
+                            | Permiso::InscripcionesManejar
+                    ))
                     || *p == Permiso::AuditoriaVer
             });
             assert!(!maneja, "{rol} no debería nacer manejando nada");
