@@ -256,6 +256,9 @@ mod pruebas {
         async fn nombre(&self, _: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
             self.0.clone()
         }
+        async fn zona_horaria(&self, _: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
+            Ok(Some("America/Lima".into()))
+        }
     }
 
     /// Notificaciones de mentira: anota cada aviso y falla si se le dice.

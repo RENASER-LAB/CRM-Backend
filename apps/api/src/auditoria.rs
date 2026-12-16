@@ -333,6 +333,9 @@ mod pruebas {
         async fn nombre(&self, _: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
             Ok(None)
         }
+        async fn zona_horaria(&self, _: EmpresaId) -> Result<Option<String>, ErrorAlmacen> {
+            Ok(Some("America/Lima".into()))
+        }
     }
 
     fn servicio<C: ConsultaAuditoria>(
