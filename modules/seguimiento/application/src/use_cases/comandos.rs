@@ -25,6 +25,7 @@ impl From<ErrorGuardar> for ErrorSeguimiento {
         match e {
             ErrorGuardar::NoExiste => Self::NoExiste,
             ErrorGuardar::ConflictoVersion => Self::ConflictoVersion,
+            ErrorGuardar::YaHayUnaAbierta(id) => Self::YaHayUnaAbierta(id),
             ErrorGuardar::AsesorNoExiste => Self::DatoInvalido(ErrorDato {
                 campo: "asesor_id",
                 motivo: "esa persona no es de la empresa".into(),

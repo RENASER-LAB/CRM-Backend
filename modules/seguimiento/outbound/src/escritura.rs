@@ -10,7 +10,7 @@ use kernel::{
     Autor, EmpresaId, ErrorAlmacen, EventoAuditoria, OportunidadId, RegistrarAuditoria, TareaId, UsuarioId,
     Version,
 };
-use plataforma::bd::{error_almacen, transaccion_de, viola_foranea};
+use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
 use seguimiento_application::Alcance;
 use seguimiento_application::ports::outbound::{
     ErrorGuardar, GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada,
@@ -40,6 +40,18 @@ fn error_al_guardar(e: sqlx::Error) -> ErrorGuardar {
     } else {
         ErrorGuardar::Almacen(error_almacen(e))
     }
+}
+
+/// Cuántas veces se intenta crear cuando otro pedido a la vez cerró la oportunidad abierta que chocó: la siguiente ya puede.
+/// El tercero es solo margen.
+const INTENTOS_DE_CREAR: usize = 3;
+
+/// El índice único parcial que impide dos oportunidades abiertas del mismo contacto en la misma marca (0004).
+const UNA_ABIERTA_POR_MARCA: &str = "oportunidades_una_abierta_por_marca";
+
+/// ¿El error es que ya hay una oportunidad abierta de ese contacto en esa marca?
+fn es_abierta_repetida(e: &sqlx::Error) -> bool {
+    viola_unica(e, UNA_ABIERTA_POR_MARCA)
 }
 
 /// Lo que devuelve la sentencia de crear: la oportunidad y los ids de sus tareas, por orden de paso.
@@ -87,22 +99,49 @@ macro_rules! columnas_de_oportunidad {
     };
 }
 
-impl GuardarOportunidad for EscrituraSeguimientoPg {
-    /// En una transacción fijada a la empresa, un solo `WITH` encadenado: el lead (si trae origen), la oportunidad en `nuevo`
-    /// con su ingreso, su primera fila de historial y sus tareas de cadencia (con el responsable igual al asesor). Después anota
-    /// `crear`. Una clave foránea rota (el asesor no es de la empresa) deshace todo.
-    async fn crear(
+impl EscrituraSeguimientoPg {
+    /// El error que explica un choque con el índice de la 0004 al reabrir `oportunidad`: la otra abierta del mismo contacto y
+    /// marca. Si mientras tanto se cerró, es una falla pasajera (no disponible: se puede repetir).
+    async fn otra_abierta(
+        &self,
+        empresa: EmpresaId,
+        oportunidad: OportunidadId,
+    ) -> Result<ErrorGuardar, ErrorGuardar> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let otra: Option<Uuid> = sqlx::query_scalar(
+            "SELECT o2.id FROM seguimiento.oportunidades o
+             JOIN seguimiento.oportunidades o2
+               ON o2.empresa_id = o.empresa_id AND o2.contacto_id = o.contacto_id AND o2.marca_id = o.marca_id
+              AND o2.id <> o.id AND o2.etapa NOT IN ('cliente', 'perdido')
+             WHERE o.empresa_id = $1 AND o.id = $2",
+        )
+        .bind(empresa.valor())
+        .bind(oportunidad.valor())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        Ok(match otra {
+            Some(id) => ErrorGuardar::YaHayUnaAbierta(OportunidadId::desde(id)),
+            None => ErrorGuardar::Almacen(ErrorAlmacen::NoDisponible),
+        })
+    }
+
+    /// Un intento de crear: en una transacción fijada a la empresa, un solo `WITH` encadenado con el lead (si trae origen), la
+    /// oportunidad en `nuevo` con su ingreso, su primera fila de historial y sus tareas de cadencia (con el responsable igual al
+    /// asesor); después anota `crear`. Devuelve `None` si el índice único parcial de la 0004 dice que ese contacto ya tiene una
+    /// abierta en esa marca (no deja nada); una clave foránea rota (el asesor no es de la empresa) también deshace todo.
+    async fn crear_una_vez(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
         nueva: &NuevaOportunidad,
-    ) -> Result<OportunidadGuardada, ErrorGuardar> {
+    ) -> Result<Option<OportunidadGuardada>, ErrorGuardar> {
         let canales: Vec<&str> = nueva.tareas.iter().map(|t| t.paso.canal.como_texto()).collect();
         let pasos: Vec<i16> = nueva.tareas.iter().map(|t| i16::from(t.paso.dia)).collect();
         let textos: Vec<&str> = nueva.tareas.iter().map(|t| t.paso.texto).collect();
         let vencen: Vec<OffsetDateTime> = nueva.tareas.iter().map(|t| t.vence_en).collect();
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let creada: FilaCreada = sqlx::query_as(concat!(
+        let creada: Result<FilaCreada, sqlx::Error> = sqlx::query_as(concat!(
             "WITH lead AS (
                  INSERT INTO seguimiento.leads (empresa_id, contacto_id, origen, recibido_en)
                  SELECT $1, $2, $3, $7 WHERE $3::text IS NOT NULL
@@ -137,8 +176,13 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
         .bind(textos)
         .bind(vencen)
         .fetch_one(&mut *tx)
-        .await
-        .map_err(error_al_guardar)?;
+        .await;
+        let creada = match creada {
+            Ok(c) => c,
+            // Ya hay una abierta de ese contacto en esa marca: la transacción se deshace al soltarla.
+            Err(e) if es_abierta_repetida(&e) => return Ok(None),
+            Err(e) => return Err(error_al_guardar(e)),
+        };
         if creada.tarea_ids.len() != nueva.tareas.len() {
             return Err(ErrorGuardar::Almacen(ErrorAlmacen::Interno(
                 "seguimiento: la cadencia no quedó completa".into(),
@@ -160,7 +204,41 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
                 hecha_en: None,
             })
             .collect();
-        Ok(OportunidadGuardada { oportunidad, tareas })
+        Ok(Some(OportunidadGuardada { oportunidad, tareas }))
+    }
+}
+
+impl GuardarOportunidad for EscrituraSeguimientoPg {
+    /// Crea con [`EscrituraSeguimientoPg::crear_una_vez`]. Si ese contacto ya tiene una oportunidad abierta en esa marca (también
+    /// la que otro pedido a la vez acaba de crear), responde [`ErrorGuardar::YaHayUnaAbierta`] con el id de la existente.
+    async fn crear(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        nueva: &NuevaOportunidad,
+    ) -> Result<OportunidadGuardada, ErrorGuardar> {
+        for _ in 0..INTENTOS_DE_CREAR {
+            if let Some(creada) = self.crear_una_vez(autor, empresa, nueva).await? {
+                return Ok(creada);
+            }
+            // Ya había una abierta: se dice cuál. Si mientras tanto se cerró, se vuelve a intentar.
+            let existente: Option<Uuid> = sqlx::query_scalar(
+                "SELECT id FROM seguimiento.oportunidades
+                 WHERE empresa_id = $1 AND contacto_id = $2 AND marca_id = $3 AND etapa NOT IN ('cliente', 'perdido')",
+            )
+            .bind(empresa.valor())
+            .bind(nueva.contacto.valor())
+            .bind(nueva.marca.valor())
+            .fetch_optional(&mut *transaccion_de(&self.pool, empresa).await?)
+            .await
+            .map_err(error_almacen)?;
+            if let Some(id) = existente {
+                return Err(ErrorGuardar::YaHayUnaAbierta(OportunidadId::desde(id)));
+            }
+        }
+        Err(ErrorGuardar::Almacen(ErrorAlmacen::Interno(
+            "seguimiento: crear no se resolvió tras varios intentos".into(),
+        )))
     }
 
     /// Un solo `UPDATE … RETURNING` que exige la versión y el alcance, y escribe la fila de historial en el mismo `WITH`. La
@@ -178,7 +256,7 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
     ) -> Result<Oportunidad, ErrorGuardar> {
         let persona = alcance.persona().map(UsuarioId::valor);
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let cambiada: Option<FilaCambioDeEtapa> = sqlx::query_as(concat!(
+        let cambiada: Result<Option<FilaCambioDeEtapa>, sqlx::Error> = sqlx::query_as(concat!(
             "WITH cambiada AS (
                  UPDATE seguimiento.oportunidades SET
                      etapa = $3,
@@ -202,8 +280,16 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
         .bind(persona)
         .bind(autor.usuario().map(UsuarioId::valor))
         .fetch_optional(&mut *tx)
-        .await
-        .map_err(error_al_guardar)?;
+        .await;
+        let cambiada = match cambiada {
+            Ok(c) => c,
+            // Reabrir una cerrada choca si ya hay otra abierta de ese contacto en esa marca (0004).
+            Err(e) if es_abierta_repetida(&e) => {
+                drop(tx);
+                return Err(self.otra_abierta(empresa, oportunidad).await?);
+            }
+            Err(e) => return Err(error_al_guardar(e)),
+        };
         let Some(c) = cambiada else {
             let existe = existe_visible(&mut tx, empresa, oportunidad, persona).await?;
             tx.commit().await.map_err(error_almacen)?;

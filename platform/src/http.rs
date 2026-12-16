@@ -19,6 +19,7 @@ use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::Level;
+use uuid::Uuid;
 
 /// Tope del cuerpo de un pedido: las rutas de la fase 1 nunca necesitan más.
 const TOPE_CUERPO: usize = 64 * 1024;
@@ -31,6 +32,7 @@ pub struct ErrorHttp {
     codigo: &'static str,
     mensaje: String,
     campo: Option<&'static str>,
+    existente: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -44,6 +46,9 @@ struct Detalle<'a> {
     mensaje: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     campo: Option<&'a str>,
+    /// El id de lo que ya existe y causó el conflicto (409), para que el cliente vaya a él.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    existente: Option<Uuid>,
 }
 
 impl ErrorHttp {
@@ -54,6 +59,7 @@ impl ErrorHttp {
             codigo: "dato_invalido",
             mensaje: mensaje.into(),
             campo: Some(campo),
+            existente: None,
         }
     }
 
@@ -65,6 +71,7 @@ impl ErrorHttp {
             codigo,
             mensaje: mensaje.into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -75,6 +82,7 @@ impl ErrorHttp {
             codigo: "pedido_mal_formado",
             mensaje: mensaje.into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -85,6 +93,7 @@ impl ErrorHttp {
             codigo: "demasiado_grande",
             mensaje: "El cuerpo del pedido es demasiado grande.".into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -95,6 +104,7 @@ impl ErrorHttp {
             codigo: "sin_json",
             mensaje: "Envía el cuerpo como JSON, con la cabecera content-type: application/json.".into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -105,6 +115,7 @@ impl ErrorHttp {
             codigo: "tiempo_agotado",
             mensaje: "El pedido tardó demasiado y se cortó. Intenta de nuevo en unos segundos.".into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -115,6 +126,7 @@ impl ErrorHttp {
             codigo: "no_autenticado",
             mensaje: "Inicia sesión para continuar.".into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -125,6 +137,7 @@ impl ErrorHttp {
             codigo: "sin_permiso",
             mensaje: "Tu rol no te permite hacer esto.".into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -135,6 +148,7 @@ impl ErrorHttp {
             codigo: "no_existe",
             mensaje: mensaje.into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -145,6 +159,15 @@ impl ErrorHttp {
             codigo,
             mensaje: mensaje.into(),
             campo: None,
+            existente: None,
+        }
+    }
+
+    /// 409: choca con algo que ya existe y se dice cuál (`existente`): el cliente puede ir a ello en vez de crear otra cosa.
+    pub fn conflicto_con_existente(codigo: &'static str, mensaje: impl Into<String>, existente: Uuid) -> Self {
+        Self {
+            existente: Some(existente),
+            ..Self::conflicto(codigo, mensaje)
         }
     }
 
@@ -156,6 +179,7 @@ impl ErrorHttp {
             mensaje: "El servicio no está disponible en este momento. Intenta de nuevo en unos segundos."
                 .into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -166,6 +190,7 @@ impl ErrorHttp {
             codigo: "interno",
             mensaje: "Ocurrió un error inesperado. Ya quedó registrado.".into(),
             campo: None,
+            existente: None,
         }
     }
 
@@ -196,6 +221,7 @@ impl IntoResponse for ErrorHttp {
                 codigo: self.codigo,
                 mensaje: &self.mensaje,
                 campo: self.campo,
+                existente: self.existente,
             },
         };
         let mut r = (self.estado, Json(cuerpo)).into_response();

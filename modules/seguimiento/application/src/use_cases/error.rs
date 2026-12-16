@@ -1,6 +1,6 @@
 //! El error que comparten los dos lados.
 
-use kernel::ErrorAlmacen;
+use kernel::{ErrorAlmacen, OportunidadId};
 use seguimiento_domain::ErrorDato;
 
 /// Por qué falló un caso de uso de seguimiento.
@@ -17,6 +17,9 @@ pub enum ErrorSeguimiento {
     NoExiste,
     #[error("la oportunidad cambió desde que se leyó")]
     ConflictoVersion,
+    /// El contacto ya tiene una oportunidad abierta en esa marca; lleva el id de la que ya existe.
+    #[error("ya hay una oportunidad abierta de ese contacto en esa marca")]
+    YaHayUnaAbierta(OportunidadId),
     #[error("el actor no tiene permiso")]
     SinPermiso,
     #[error(transparent)]

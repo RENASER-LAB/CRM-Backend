@@ -19,6 +19,9 @@ pub enum ErrorGuardar {
     /// El asesor no es una persona de la empresa (lo dice la clave foránea).
     #[error("el asesor no es de la empresa")]
     AsesorNoExiste,
+    /// El contacto ya tiene una oportunidad abierta en esa marca: esta es (018, D8).
+    #[error("ya hay una oportunidad abierta de ese contacto en esa marca")]
+    YaHayUnaAbierta(OportunidadId),
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }

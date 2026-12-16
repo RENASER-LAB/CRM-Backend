@@ -2128,3 +2128,172 @@ async fn una_nota_no_marca_la_atencion_pero_un_whatsapp_o_un_correo_si() {
         .count();
     assert_eq!(atender, 3);
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Una sola oportunidad abierta por contacto y marca (decisión del 2026-12-16).
+
+/// Pide abrir una oportunidad y devuelve el estado y el cuerpo, sin exigir que salga bien.
+async fn intentar_abrir(
+    app: &Router,
+    token: &str,
+    empresa: &str,
+    tel: &str,
+    marca: Uuid,
+) -> (StatusCode, Value) {
+    let ruta = format!("{}/oportunidades", base(empresa));
+    mandar(
+        app,
+        token,
+        Method::POST,
+        &ruta,
+        json!({"telefono": tel, "marca_id": marca}),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn un_contacto_no_tiene_dos_oportunidades_abiertas_en_la_misma_marca() {
+    // Aceptación: 018-A26
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let primera = id_de(&abrir(&app, &e.ana, &e, &telefono(1)).await);
+    // La misma persona y la misma marca: 409 con el id de la que ya existe, aunque la pida otro asesor o escriba otro formato.
+    for (token, tel) in [
+        (&e.ana, telefono(1)),
+        (&e.beto, telefono(1)),
+        (&e.gerencia, "+51 97 0000001".replace(' ', "")),
+    ] {
+        let (s, v) = intentar_abrir(&app, token, &e.empresa, &tel, e.marca).await;
+        assert_eq!(
+            (s, v["error"]["codigo"].clone(), v["error"]["existente"].clone()),
+            (StatusCode::CONFLICT, json!("ya_existe"), json!(primera)),
+            "{v}"
+        );
+    }
+    assert_eq!(contar(&pool, &e.empresa, "seguimiento.oportunidades").await, 1);
+    assert_eq!(
+        contar(&pool, &e.empresa, "seguimiento.tareas").await,
+        4,
+        "el 409 no deja ni una cadencia"
+    );
+    // Otra marca y otra persona sí.
+    assert_eq!(
+        intentar_abrir(&app, &e.ana, &e.empresa, &telefono(1), Uuid::new_v4())
+            .await
+            .0,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        intentar_abrir(&app, &e.ana, &e.empresa, &telefono(2), e.marca)
+            .await
+            .0,
+        StatusCode::CREATED
+    );
+    // Cerrada (cliente o perdido) libera el lugar.
+    let etapa = format!("{}/oportunidades/{primera}/etapa", base(&e.empresa));
+    let (s, _) = mandar(
+        &app,
+        &e.ana,
+        Method::PATCH,
+        &etapa,
+        json!({"version": 1, "etapa": "cliente"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, segunda) = intentar_abrir(&app, &e.ana, &e.empresa, &telefono(1), e.marca).await;
+    assert_eq!(s, StatusCode::CREATED, "{segunda}");
+    let segunda = id_de(&segunda);
+    // Reabrir la cerrada choca con la que ya está abierta, y dice cuál.
+    let (s, v) = mandar(
+        &app,
+        &e.ana,
+        Method::PATCH,
+        &etapa,
+        json!({"version": 2, "etapa": "contactado"}),
+    )
+    .await;
+    assert_eq!(
+        (s, v["error"]["codigo"].clone(), v["error"]["existente"].clone()),
+        (StatusCode::CONFLICT, json!("ya_existe"), json!(segunda)),
+        "{v}"
+    );
+    // Cuando la otra se cierra, ya se puede reabrir; y entonces la que se cerró ya no deja abrir otra.
+    let otra = format!("{}/oportunidades/{segunda}/etapa", base(&e.empresa));
+    let (s, _) = mandar(
+        &app,
+        &e.ana,
+        Method::PATCH,
+        &otra,
+        json!({"version": 1, "etapa": "perdido", "motivo_perdida": "No contestó"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, v) = mandar(
+        &app,
+        &e.ana,
+        Method::PATCH,
+        &etapa,
+        json!({"version": 2, "etapa": "contactado"}),
+    )
+    .await;
+    assert_eq!((s, v["version"].clone()), (StatusCode::OK, json!(3)), "{v}");
+    assert_eq!(
+        intentar_abrir(&app, &e.ana, &e.empresa, &telefono(1), e.marca)
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    // La base lo exige sola: una segunda abierta escrita directo también se rechaza (23505).
+    let mut tx = transaccion_de(&pool, EmpresaId::desde(uuid(&e.empresa)))
+        .await
+        .unwrap();
+    let r = sqlx::query(
+        "INSERT INTO seguimiento.oportunidades (empresa_id, contacto_id, marca_id)
+         SELECT empresa_id, contacto_id, marca_id FROM seguimiento.oportunidades WHERE id = $1",
+    )
+    .bind(uuid(&primera))
+    .execute(&mut *tx)
+    .await;
+    assert_eq!(codigo(r), Some("23505".into()));
+}
+
+#[tokio::test]
+async fn cinco_pedidos_a_la_vez_para_la_misma_persona_y_marca_dejan_una_sola_oportunidad() {
+    // Aceptación: 018-A26
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let pedidos = (0..5).map(|_| {
+        let (app, token, empresa) = (app.clone(), e.ana.clone(), e.empresa.clone());
+        async move { intentar_abrir(&app, &token, &empresa, &telefono(7), e.marca).await }
+    });
+    let resultados = futures_util_join(pedidos).await;
+    let creadas: Vec<_> = resultados.iter().filter(|r| r.0 == StatusCode::CREATED).collect();
+    assert_eq!(creadas.len(), 1, "{resultados:?}");
+    let id = id_de(&creadas[0].1);
+    for (s, v) in resultados.iter().filter(|r| r.0 != StatusCode::CREATED) {
+        assert_eq!(
+            (*s, v["error"]["existente"].clone()),
+            (StatusCode::CONFLICT, json!(id)),
+            "{v}"
+        );
+    }
+    assert_eq!(contar(&pool, &e.empresa, "seguimiento.oportunidades").await, 1);
+    assert_eq!(contar(&pool, &e.empresa, "seguimiento.tareas").await, 4);
+    assert_eq!(
+        contar(&pool, &e.empresa, "seguimiento.oportunidad_etapas").await,
+        1
+    );
+}
+
+/// Espera a todos los pedidos a la vez (sin sumar una dependencia: `tokio::spawn` de cada uno).
+async fn futures_util_join<F>(pedidos: impl IntoIterator<Item = F>) -> Vec<(StatusCode, Value)>
+where
+    F: std::future::Future<Output = (StatusCode, Value)> + Send + 'static,
+{
+    let tareas: Vec<_> = pedidos.into_iter().map(tokio::spawn).collect();
+    let mut salidas = Vec::new();
+    for t in tareas {
+        salidas.push(t.await.unwrap());
+    }
+    salidas
+}
