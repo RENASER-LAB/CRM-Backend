@@ -1,17 +1,17 @@
 //! Raíz de composición (`apps/api`): crea los adaptadores, los inyecta en los casos de uso y monta las rutas. Es el
 //! único lugar que conoce a todos los módulos (sección 3 de `arquitectura.md`).
 
-pub mod auditoria;
 mod agente;
+pub mod auditoria;
 mod avisos;
 mod roles_base;
 mod trabajador_publicaciones;
 
-use auditoria::{ServicioAuditoria, Unidas};
 pub use agente::{
     ConfigAgente, EntornoDelSistema, ErrorAgente, config_agente, procesar_un_pedido_ahora,
     trabajador_de_publicaciones,
 };
+use auditoria::{ServicioAuditoria, Unidas};
 use avisos::ComandosUsuariosConAviso;
 use axum::Router;
 use axum::middleware::from_fn_with_state;
