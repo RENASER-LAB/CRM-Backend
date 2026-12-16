@@ -238,7 +238,7 @@ mod pruebas {
 
     #[test]
     fn los_permisos_de_ventas_y_eventos_nacen_como_decidio_el_dueno() {
-        // Aceptación: 020-R5
+        // Decisión del dueño, plan §5 de la spec 020 (la spec aún no define ids de aceptación).
         let quien = |p: Permiso| -> Vec<&str> {
             ROLES_BASE
                 .into_iter()
