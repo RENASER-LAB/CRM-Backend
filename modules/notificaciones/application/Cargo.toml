@@ -10,6 +10,7 @@ kernel.workspace = true
 notificaciones-api.workspace = true
 notificaciones-domain.workspace = true
 thiserror.workspace = true
+time.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

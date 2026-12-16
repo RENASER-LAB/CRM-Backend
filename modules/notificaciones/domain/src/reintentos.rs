@@ -86,6 +86,7 @@ pub enum Decision {
 mod pruebas {
     use super::*;
 
+    // Aceptación: 010-R5
     #[test]
     fn la_espera_se_duplica_y_no_pasa_del_maximo() {
         let p = PoliticaReintentos::nueva(8, Duration::from_secs(30), Duration::from_secs(300));
@@ -107,6 +108,7 @@ mod pruebas {
         assert_eq!(p.espera_tras(1), Duration::from_secs(10));
     }
 
+    // Aceptación: 010-R14
     #[test]
     fn el_motivo_queda_en_una_linea_y_corto() {
         let m = Motivo::nuevo(&format!("a\r\nb{}", "x".repeat(500)));

@@ -267,6 +267,7 @@ mod pruebas {
         assert_eq!(envio(1).decidir(Ok(()), &politica()), Decision::Enviado);
     }
 
+    // Aceptación: 010-R5
     #[test]
     fn un_fallo_permanente_no_se_reintenta_aunque_queden_intentos() {
         let d = envio(1).decidir(
@@ -281,6 +282,7 @@ mod pruebas {
         );
     }
 
+    // Aceptación: 010-R5
     #[test]
     fn un_fallo_transitorio_reintenta_con_espera_creciente() {
         let t = || Err(FalloEnvio::Transitorio(Motivo::nuevo("smtp 451")));
@@ -300,6 +302,7 @@ mod pruebas {
         );
     }
 
+    // Aceptación: 010-R5
     #[test]
     fn al_llegar_al_tope_de_intentos_el_transitorio_pasa_a_fallido() {
         let d = envio(3).decidir(

@@ -1231,6 +1231,7 @@ version = "0.1.0"
 dependencies = [
  "kernel",
  "thiserror 2.0.21",
+ "time",
 ]
 
 [[package]]
@@ -1241,6 +1242,7 @@ dependencies = [
  "notificaciones-api",
  "notificaciones-domain",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tracing",
  "uuid",

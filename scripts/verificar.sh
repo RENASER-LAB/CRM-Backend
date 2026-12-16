@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Verificación del backend: es la parada medible del bucle «verificar» del arnés. Sale con 0 solo si TODO pasa.
 #
-#   scripts/verificar.sh            arnés + formato + check + clippy + todas las pruebas (con PostgreSQL 18 de prueba)
-#   scripts/verificar.sh --rapido   arnés + formato + check + clippy + audit + deny (sin pruebas ni base)
+#   scripts/verificar.sh            arnés + aceptación + seguridad marcada + formato + check + clippy + todas las pruebas
+#                                   (con PostgreSQL 18 de prueba)
+#   scripts/verificar.sh --rapido   arnés + aceptación + seguridad marcada + formato + check + clippy + audit + deny
+#                                   (sin pruebas ni base)
 #
 # Necesita red para audit y deny. En el CI el núcleo del arnés no existe: el flujo pone ARNES_OMITIR=1 y entonces solo
 # se comprueba que el perfil y los scripts que nombra existan. Nunca depende de la variable CI.
@@ -54,6 +56,11 @@ if [[ ${ARNES_OMITIR:-} != 1 ]] && git rev-parse --verify -q origin/main >/dev/n
   fi
   printf '\n▶ la rama está al día con origin/main\n'
 fi
+
+# 1c. Las pruebas de aceptación y de seguridad (specs/004-cinco-tipos-de-prueba): cada escenario de las specs tiene su
+#     prueba con su id, y hay pruebas marcadas «Seguridad:». Solo leen archivos, por eso también corren en --rapido.
+paso scripts/aceptacion.sh
+paso scripts/aceptacion.sh --seguridad
 
 # 2. El código Rust (sección 6 de arquitectura.md). --locked: si Cargo.lock no coincide, falla en vez de cambiarlo.
 if [[ ! -f Cargo.toml ]]; then
