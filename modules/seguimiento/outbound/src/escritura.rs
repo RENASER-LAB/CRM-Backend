@@ -104,27 +104,33 @@ macro_rules! columnas_de_oportunidad {
 
 impl EscrituraSeguimientoPg {
     /// El error que explica un choque con el índice de la 0004 al reabrir `oportunidad`: la otra abierta del mismo contacto y
-    /// marca. Si mientras tanto se cerró, es una falla pasajera (no disponible: se puede repetir).
+    /// marca. Su id solo se da si cae dentro del `alcance` (018-R19). Si mientras tanto se cerró, es una falla pasajera (no
+    /// disponible: se puede repetir).
     async fn otra_abierta(
         &self,
         empresa: EmpresaId,
+        alcance: Alcance,
         oportunidad: OportunidadId,
     ) -> Result<ErrorGuardar, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let otra: Option<Uuid> = sqlx::query_scalar(
-            "SELECT o2.id FROM seguimiento.oportunidades o
+        let otra: Option<(Uuid, bool)> = sqlx::query_as(concat!(
+            "SELECT o2.id, ",
+            "($3::uuid IS NULL OR o2.asesor_id = $3 OR ($4::boolean AND o2.asesor_id IS NULL))",
+            " FROM seguimiento.oportunidades o
              JOIN seguimiento.oportunidades o2
                ON o2.empresa_id = o.empresa_id AND o2.contacto_id = o.contacto_id AND o2.marca_id = o.marca_id
               AND o2.id <> o.id AND o2.etapa NOT IN ('cliente', 'perdido')
-             WHERE o.empresa_id = $1 AND o.id = $2",
-        )
+             WHERE o.empresa_id = $1 AND o.id = $2"
+        ))
         .bind(empresa.valor())
         .bind(oportunidad.valor())
+        .bind(alcance.persona().map(UsuarioId::valor))
+        .bind(alcance.incluye_libres())
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_almacen)?;
         Ok(match otra {
-            Some(id) => ErrorGuardar::YaHayUnaAbierta(OportunidadId::desde(id)),
+            Some((id, visible)) => ErrorGuardar::YaHayUnaAbierta(visible.then(|| OportunidadId::desde(id))),
             None => ErrorGuardar::Almacen(ErrorAlmacen::NoDisponible),
         })
     }
@@ -213,11 +219,13 @@ impl EscrituraSeguimientoPg {
 
 impl GuardarOportunidad for EscrituraSeguimientoPg {
     /// Crea con [`EscrituraSeguimientoPg::crear_una_vez`]. Si ese contacto ya tiene una oportunidad abierta en esa marca (también
-    /// la que otro pedido a la vez acaba de crear), responde [`ErrorGuardar::YaHayUnaAbierta`] con el id de la existente.
+    /// la que otro pedido a la vez acaba de crear), responde [`ErrorGuardar::YaHayUnaAbierta`] con el id de la existente solo
+    /// si cae dentro del `alcance` de quien pide (018-R19): la de otro asesor existe, pero no se dice cuál es.
     async fn crear(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        alcance: Alcance,
         nueva: &NuevaOportunidad,
     ) -> Result<OportunidadGuardada, ErrorGuardar> {
         for _ in 0..INTENTOS_DE_CREAR {
@@ -225,18 +233,24 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
                 return Ok(creada);
             }
             // Ya había una abierta: se dice cuál. Si mientras tanto se cerró, se vuelve a intentar.
-            let existente: Option<Uuid> = sqlx::query_scalar(
-                "SELECT id FROM seguimiento.oportunidades
-                 WHERE empresa_id = $1 AND contacto_id = $2 AND marca_id = $3 AND etapa NOT IN ('cliente', 'perdido')",
-            )
+            let existente: Option<(Uuid, bool)> = sqlx::query_as(concat!(
+                "SELECT id, ",
+                "($4::uuid IS NULL OR asesor_id = $4 OR ($5::boolean AND asesor_id IS NULL))",
+                " FROM seguimiento.oportunidades
+                 WHERE empresa_id = $1 AND contacto_id = $2 AND marca_id = $3 AND etapa NOT IN ('cliente', 'perdido')"
+            ))
             .bind(empresa.valor())
             .bind(nueva.contacto.valor())
             .bind(nueva.marca.valor())
+            .bind(alcance.persona().map(UsuarioId::valor))
+            .bind(alcance.incluye_libres())
             .fetch_optional(&mut *transaccion_de(&self.pool, empresa).await?)
             .await
             .map_err(error_almacen)?;
-            if let Some(id) = existente {
-                return Err(ErrorGuardar::YaHayUnaAbierta(OportunidadId::desde(id)));
+            if let Some((id, visible)) = existente {
+                return Err(ErrorGuardar::YaHayUnaAbierta(
+                    visible.then(|| OportunidadId::desde(id)),
+                ));
             }
         }
         Err(ErrorGuardar::Almacen(ErrorAlmacen::Interno(
@@ -322,7 +336,7 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
             // Reabrir una cerrada choca si ya hay otra abierta de ese contacto en esa marca (0004).
             Err(e) if es_abierta_repetida(&e) => {
                 drop(tx);
-                return Err(self.otra_abierta(empresa, oportunidad).await?);
+                return Err(self.otra_abierta(empresa, alcance, oportunidad).await?);
             }
             Err(e) => return Err(error_al_guardar(e)),
         };
@@ -373,7 +387,7 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
                      version = CASE WHEN asesor_id IS DISTINCT FROM $3 THEN version + 1 ELSE version END,
                      actualizado_en = CASE WHEN asesor_id IS DISTINCT FROM $3 THEN now() ELSE actualizado_en END
                  WHERE empresa_id = $1 AND id = $2 AND version = $4
-                   AND ($5::uuid IS NULL OR asesor_id = $5 OR ($6 AND asesor_id IS NULL))
+                   AND ", "($5::uuid IS NULL OR asesor_id = $5 OR ($6::boolean AND asesor_id IS NULL))", "
                  RETURNING ",
             columnas_de_oportunidad!(),
             ", old.asesor_id AS asesor_antes),
@@ -423,11 +437,12 @@ async fn existe_visible(
     persona: Option<Uuid>,
     incluye_libres: bool,
 ) -> Result<bool, ErrorAlmacen> {
-    sqlx::query_scalar(
+    sqlx::query_scalar(concat!(
         "SELECT EXISTS (SELECT 1 FROM seguimiento.oportunidades
-                        WHERE empresa_id = $1 AND id = $2
-                          AND ($3::uuid IS NULL OR asesor_id = $3 OR ($4 AND asesor_id IS NULL)))",
-    )
+                        WHERE empresa_id = $1 AND id = $2 AND ",
+        "($3::uuid IS NULL OR asesor_id = $3 OR ($4::boolean AND asesor_id IS NULL))",
+        ")"
+    ))
     .bind(empresa.valor())
     .bind(oportunidad.valor())
     .bind(persona)

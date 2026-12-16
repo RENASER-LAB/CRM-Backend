@@ -32,7 +32,7 @@ frontend es esa oportunidad con el nombre del contacto.
 
 ## Decisiones del dueño (2026-12-16)
 - **D8 · Sin duplicados:** mientras un contacto tenga una oportunidad abierta (que no sea `cliente` ni `perdido`) en una marca, no
-  se crea otra: 409 `ya_existe` con el id de la existente. Lo hace cumplir la base con un índice único parcial, también con dos
+  se crea otra: 409 `ya_existe` (con el id de la existente si quien pide la ve, 018-R19). Lo hace cumplir la base con un índice único parcial, también con dos
   pedidos a la vez. Reabrir una oportunidad cerrada choca igual si ya hay otra abierta de esa persona y marca.
 - **D9 · Cerrar cancela:** al pasar a `cliente` o `perdido`, sus tareas pendientes se cancelan (quedan con `cancelada_en`, con su
   fila de auditoría). Si la reabren (de cerrada a una etapa abierta), se arma la cadencia de nuevo desde ese día.
@@ -109,8 +109,10 @@ frontend es esa oportunidad con el nombre del contacto.
 18. **[018-R18]** Las entradas hostiles (texto con comillas, `%`, `_`, caracteres de control, valores larguísimos, ids ajenos) se
     rechazan o se tratan como texto; nunca llegan al SQL sin parametrizar.
 19. **[018-R19]** Un contacto no tiene dos oportunidades abiertas (que no sean `cliente` ni `perdido`) en la misma marca: crear otra o
-    reabrir una cerrada cuando ya hay una abierta es 409 `ya_existe` con el id de la existente (`error.existente`). La base lo
-    hace cumplir con un índice único parcial, también con pedidos a la vez.
+    reabrir una cerrada cuando ya hay una abierta es 409 `ya_existe`. El id de la existente (`error.existente`) va solo si esa
+    oportunidad está dentro del alcance de quien pregunta (`ver_todo`, o es suya); si es de otro asesor, el 409 sale sin
+    `existente`, para no revelar oportunidades ajenas. La base lo hace cumplir con un índice único parcial, también con pedidos a
+    la vez.
 20. **[018-R20]** Al cerrar una oportunidad (`cliente` o `perdido`) sus tareas pendientes se cancelan, con su fila de auditoría; al
     reabrirla (de cerrada a una etapa abierta) se arma la cadencia de nuevo desde ese día.
 
@@ -170,8 +172,9 @@ frontend es esa oportunidad con el nombre del contacto.
     guardan como texto, sin tocar otras tablas.
 
 26. **[018-A26]** Dado un contacto con una oportunidad abierta en una marca, cuando se pide otra para la misma marca (o se reabre una cerrada
-    con otra abierta), entonces 409 `ya_existe` con el id de la existente y no queda ninguna fila nueva; con otra marca, otra persona o
-    la anterior cerrada, se crea; cinco pedidos a la vez dejan una sola oportunidad.
+    con otra abierta), entonces 409 `ya_existe` y no queda ninguna fila nueva, con el id de la existente solo si quien pide la ve (con `ver_todo` o
+    siendo suya; un asesor distinto recibe el 409 sin el id); con otra marca, otra persona o la anterior cerrada, se crea; cinco
+    pedidos a la vez dejan una sola oportunidad.
 27. **[018-A27]** Dada una oportunidad con tareas pendientes, cuando se cierra, entonces sus pendientes quedan canceladas (no salen en
     tareas de hoy ni se pueden marcar), con su fila de auditoría; cuando se reabre, nace una cadencia nueva de cuatro tareas desde ese día.
 28. **[018-A28]** Dada una oportunidad sin asesor, cuando quien tiene `seguimiento:manejar` se la asigna a sí mismo, entonces la toma; asignársela

@@ -292,6 +292,7 @@ impl GuardarOportunidad for Almacen {
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        _alcance: Alcance,
         nueva: &NuevaOportunidad,
     ) -> Result<OportunidadGuardada, ErrorGuardar> {
         let mut e = self.estado.lock().unwrap();

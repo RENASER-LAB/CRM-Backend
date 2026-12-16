@@ -68,7 +68,7 @@ notificaciones, contactos, seguimiento (apunta a `empresas`, `usuarios` y `conta
   abierta sube el `ciclo` e inserta la cadencia nueva desde la hora del reloj. Estado de un paso: `hecho`, `cancelado`, `vencido` o
   `pendiente`.
 - **Una abierta por contacto y marca (D8):** lo cumple el índice de la 0004; crear o reabrir que choca responde
-  `ErrorGuardar::YaHayUnaAbierta(id)` → 409 `ya_existe` con `error.existente`.
+  `ErrorGuardar::YaHayUnaAbierta(Option<id>)` → 409 `ya_existe`, con `error.existente` solo si la oportunidad está en el alcance de quien pide (018-R19).
 - **Asesor:** `ConsultaAsesores` (por `usuarios-api`) comprueba la membresía activa; `Alcance::PropioOLibre` deja a quien maneja
   asignarse a sí mismo una oportunidad sin asesor.
 - **Atención:** solo una llamada, un correo o un WhatsApp de una persona del equipo marcan `atendido_en` (la primera vez); una nota y

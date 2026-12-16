@@ -17,9 +17,9 @@ pub enum ErrorSeguimiento {
     NoExiste,
     #[error("la oportunidad cambió desde que se leyó")]
     ConflictoVersion,
-    /// El contacto ya tiene una oportunidad abierta en esa marca; lleva el id de la que ya existe.
+    /// El contacto ya tiene una oportunidad abierta en esa marca; lleva el id de la que ya existe solo si quien pregunta la ve.
     #[error("ya hay una oportunidad abierta de ese contacto en esa marca")]
-    YaHayUnaAbierta(OportunidadId),
+    YaHayUnaAbierta(Option<OportunidadId>),
     /// La tarea se canceló al cerrar su oportunidad.
     #[error("la tarea está cancelada")]
     TareaCancelada,

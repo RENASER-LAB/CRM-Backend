@@ -22,9 +22,10 @@ pub enum ErrorGuardar {
     /// El asesor no es una persona de la empresa (lo dice la clave foránea).
     #[error("el asesor no es de la empresa")]
     AsesorNoExiste,
-    /// El contacto ya tiene una oportunidad abierta en esa marca: esta es (018, D8).
+    /// El contacto ya tiene una oportunidad abierta en esa marca (018, D8). Lleva su id solo si cae dentro del alcance de quien
+    /// pregunta (018-R19): si es de otro asesor, `None`, para no revelar que existe.
     #[error("ya hay una oportunidad abierta de ese contacto en esa marca")]
-    YaHayUnaAbierta(OportunidadId),
+    YaHayUnaAbierta(Option<OportunidadId>),
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }
@@ -77,18 +78,20 @@ pub struct MovimientoDeEtapa<'a> {
 pub trait GuardarOportunidad: Send + Sync {
     /// En una transacción: el lead (si trae origen), la oportunidad en `nuevo` con su primera fila de historial, sus tareas de
     /// cadencia y la fila `crear`. Si algo falla, no queda nada. [`ErrorGuardar::AsesorNoExiste`] si el asesor no es de la
-    /// empresa.
+    /// empresa. Si ese contacto ya tiene una abierta en esa marca, [`ErrorGuardar::YaHayUnaAbierta`], con su id solo si cae
+    /// dentro de `alcance`.
     fn crear(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        alcance: Alcance,
         nueva: &NuevaOportunidad,
     ) -> impl Future<Output = Result<OportunidadGuardada, ErrorGuardar>> + Send;
     /// Pasa la oportunidad a la etapa del cambio solo si `version` coincide. Si de verdad cambia de etapa, sube la versión y anota
     /// el historial y `cambiar_etapa`; si pide la misma que ya tiene, la devuelve como está, sin tocar nada. Si pasa de abierta a
     /// cerrada (`cliente` o `perdido`), cancela sus tareas pendientes (`cancelar_tareas`); si pasa de cerrada a abierta, arma su
     /// cadencia de nuevo desde `ahora` (`armar_cadencia`). Si ya hay otra abierta de ese contacto en esa marca,
-    /// [`ErrorGuardar::YaHayUnaAbierta`].
+    /// [`ErrorGuardar::YaHayUnaAbierta`], con su id solo si cae dentro de `alcance`.
     fn mover_de_etapa(
         &self,
         autor: &Autor,

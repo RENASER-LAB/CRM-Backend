@@ -17,11 +17,14 @@ pub(crate) fn a_http(e: ErrorSeguimiento) -> ErrorHttp {
             "conflicto_version",
             "Lo que quieres cambiar ya cambió desde que lo leíste. Vuelve a leerlo y repite el cambio.",
         ),
-        ErrorSeguimiento::YaHayUnaAbierta(id) => ErrorHttp::conflicto_con_existente(
-            "ya_existe",
-            "Ese contacto ya tiene una oportunidad abierta en esa marca: sigue con ella, o ciérrala antes de abrir otra.",
-            id.valor(),
-        ),
+        ErrorSeguimiento::YaHayUnaAbierta(id) => {
+            let mensaje = "Ese contacto ya tiene una oportunidad abierta en esa marca: sigue con ella, o ciérrala antes de abrir otra.";
+            match id {
+                Some(id) => ErrorHttp::conflicto_con_existente("ya_existe", mensaje, id.valor()),
+                // Es de otro asesor y quien pregunta no la ve: se dice que choca, no cuál es (018-R19).
+                None => ErrorHttp::conflicto("ya_existe", mensaje),
+            }
+        }
         ErrorSeguimiento::TareaCancelada => ErrorHttp::conflicto(
             "tarea_cancelada",
             "Esa tarea se canceló porque la oportunidad se cerró: ya no hay que hacerla.",

@@ -152,7 +152,7 @@ where
         empresa: EmpresaId,
         d: CrearOportunidad,
     ) -> Result<OportunidadCreadaVista, ErrorSeguimiento> {
-        self.exigir(actor, empresa).await?;
+        let alcance = self.exigir(actor, empresa).await?;
         let origen = d.origen.as_deref().map(Origen::desde_texto).transpose()?;
         if let Some(asesor) = d.asesor_id {
             self.exigir_asesor_activo(actor, empresa, asesor).await?;
@@ -166,7 +166,10 @@ where
         let es_de_la_empresa = actor.membresias.iter().any(|m| m.empresa == empresa && m.activa);
         let asesor = d.asesor_id.or(actor.usuario.filter(|_| es_de_la_empresa));
         let nueva = NuevaOportunidad::nueva(contacto.id, d.marca_id, asesor, origen, self.reloj.ahora());
-        let g = self.almacen.crear(&Autor::equipo(actor), empresa, &nueva).await?;
+        let g = self
+            .almacen
+            .crear(&Autor::equipo(actor), empresa, alcance, &nueva)
+            .await?;
         Ok(OportunidadCreadaVista {
             oportunidad: OportunidadVista::from(&g.oportunidad),
             contacto,

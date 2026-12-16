@@ -2192,16 +2192,17 @@ async fn un_contacto_no_tiene_dos_oportunidades_abiertas_en_la_misma_marca() {
     let Some((app, pool)) = app().await else { return };
     let e = equipo(&app).await;
     let primera = id_de(&abrir(&app, &e.ana, &e, &telefono(1)).await);
-    // La misma persona y la misma marca: 409 con el id de la que ya existe, aunque la pida otro asesor o escriba otro formato.
-    for (token, tel) in [
-        (&e.ana, telefono(1)),
-        (&e.beto, telefono(1)),
-        (&e.gerencia, "+51 97 0000001".replace(' ', "")),
+    // La misma persona y la misma marca: 409 con el id de la que ya existe si quien pide la ve (su asesor, o quien ve todo; aunque
+    // escriba otro formato). Beto no ve la de Ana: el 409 sale sin el id (018-R19).
+    for (token, tel, existente) in [
+        (&e.ana, telefono(1), json!(primera)),
+        (&e.beto, telefono(1), Value::Null),
+        (&e.gerencia, "+51 97 0000001".replace(' ', ""), json!(primera)),
     ] {
         let (s, v) = intentar_abrir(&app, token, &e.empresa, &tel, e.marca).await;
         assert_eq!(
             (s, v["error"]["codigo"].clone(), v["error"]["existente"].clone()),
-            (StatusCode::CONFLICT, json!("ya_existe"), json!(primera)),
+            (StatusCode::CONFLICT, json!("ya_existe"), existente),
             "{v}"
         );
     }
