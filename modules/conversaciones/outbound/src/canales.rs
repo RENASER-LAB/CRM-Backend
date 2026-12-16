@@ -38,7 +38,7 @@ const SQL_EDITAR: &str = concat!(
        old.requiere_autorizacion AS antes_requiere_autorizacion"
 );
 
-/// Cómo quedó un canal editado y lo que valía antes lo que se puede cambiar.
+/// Cómo quedó un canal editado y lo que valía antes de lo que se puede cambiar.
 #[derive(FromRow)]
 struct FilaEditada {
     #[sqlx(flatten)]

@@ -1,7 +1,8 @@
 //! Lado de las consultas del adaptador de chats: SQL directo que arma las vistas, sin pasar por las entidades del dominio.
 //! Cada lectura corre en una transacción fijada a su empresa ([`transaccion_de`]), con la misma seguridad por fila que la
-//! escritura. Implementa [`LeerLineas`], [`LeerCanales`] y la API pública [`ConsultaCanales`], [`LeerBandeja`], [`LeerChat`], [`LeerRespuestasRapidas`], [`LeerPlantillas`] y la
-//! consulta de la auditoría. No escribe nada (lo vigila `architecture-tests`); lo que cambia datos está en `escritura.rs`.
+//! escritura. Implementa [`LeerLineas`], [`LeerCanales`] y la API pública [`ConsultaCanales`], [`LeerBandeja`], [`LeerChat`],
+//! [`LeerRespuestasRapidas`], [`LeerPlantillas`] y la consulta de la auditoría. No escribe nada (lo vigila
+//! `architecture-tests`); lo que cambia datos está en `escritura.rs`.
 
 use crate::auditoria::SQL_LEER;
 use crate::filas::{FilaCanal, FilaLinea, FilaPlantilla, corrupto};

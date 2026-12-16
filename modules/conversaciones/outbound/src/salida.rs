@@ -59,8 +59,8 @@ const SQL_ARRENDAR: &str = "WITH propias AS (
 const SQL_BLOQUEAR_SALIDA: &str =
     "SELECT 1 FROM conversaciones.salidas WHERE empresa_id = $1 AND mensaje_id = $2 FOR UPDATE";
 
-/// El mensaje del equipo (o del sistema, una plantilla encolada) de esa línea con su estado de entrega, bloqueado hasta terminar la transacción: dos confirmaciones a la vez se
-/// ordenan y cada una ve lo que dejó la otra. Va después de [`SQL_BLOQUEAR_SALIDA`].
+/// El mensaje del equipo (o del sistema, una plantilla encolada) de esa línea con su estado de entrega, bloqueado hasta terminar
+/// la transacción: dos confirmaciones a la vez se ordenan y cada una ve lo que dejó la otra. Va después de [`SQL_BLOQUEAR_SALIDA`].
 const SQL_BLOQUEAR: &str = "SELECT estado_entrega FROM conversaciones.mensajes
     WHERE empresa_id = $1 AND id = $2 AND autor_tipo IN ('equipo', 'sistema') AND canal_id = $3 FOR UPDATE";
 
