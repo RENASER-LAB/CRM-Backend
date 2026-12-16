@@ -7,7 +7,7 @@
 --     (documento, orden).
 --   * Sin `creado_por` ni `archivo_id`: apuntan a membresías y archivos, que son de otros módulos (ARCH-04); si hacen falta
 --     se guardan como uuid sin FK. Sin `documento_roles`: es del chatbot (qué roles reciben cada documento).
---   * `origen` identifica el item de donde vino el documento (por ejemplo `n8n:<id>`): sirve para importar sin duplicar
+--   * `origen` identifica el item de donde vino el documento (por ejemplo `n8n:<id>`): sirve para cargar sin duplicar
 --     (UNIQUE por empresa). `tema` y `enlace` son el tema y el enlace al video o audio de la fuente.
 --   * `documento_usos` es la marca de «fuente ya usada» (como known_published_source de n8n, 033): una fila por (marca,
 --     documento). Desde que una marca usa un documento, la búsqueda no se lo devuelve MÁS a esa marca; para las demás marcas
