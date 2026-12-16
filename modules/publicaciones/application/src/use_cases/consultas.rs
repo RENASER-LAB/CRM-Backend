@@ -1,5 +1,5 @@
-//! Las consultas de publicaciones: comprueban el permiso del actor ([`kernel::Actor::pedir_publicaciones`], el mismo que
-//! para pedir) y leen vistas por el puerto de lectura, sin pasar por el dominio de escritura (CQRS ligero, §8 de
+//! Las consultas de publicaciones: comprueban el permiso `publicaciones:ver` del actor ([`Permiso::PublicacionesVer`], con
+//! [`kernel::Actor::puede`]) y leen vistas por el puerto de lectura, sin pasar por el dominio de escritura (CQRS ligero, §8 de
 //! `arquitectura.md`). No usan puertos ni tipos de escritura (lo vigila `architecture-tests`). Implementan
 //! [`ConsultasPublicaciones`] y [`ConsultasPedidos`] (cómo va el trabajo que produce una publicación), que usa el adaptador HTTP.
 
@@ -8,12 +8,12 @@ use crate::ports::outbound::{
     CursorPublicaciones, EstadoDeEmpresa, LeerPedidos, LeerPublicaciones, PedidoVista, PublicacionId,
     PublicacionVista, ResumenPublicacion,
 };
-use kernel::{Acceso, Actor, EmpresaId, Pagina};
+use kernel::{Acceso, Actor, EmpresaId, Pagina, Permiso};
 use publicaciones_domain::{ErrorPublicacion, Estado};
 use uuid::Uuid;
 
-/// Para leer: la empresa existe y el actor puede pedir publicaciones en ella. Quien no es de la empresa la ve como
-/// inexistente; quien lo es pero tiene otro rol, sin permiso. Anota las negaciones con [`Acceso::registrar`]. Lo usan las
+/// Para leer: la empresa existe y el actor tiene `publicaciones:ver` en ella. Quien no es de la empresa la ve como
+/// inexistente; quien lo es pero su rol no tiene el permiso, sin permiso. Anota las negaciones con [`Acceso::registrar`]. Lo usan las
 /// consultas de publicaciones y las de pedidos: ver cómo va un pedido es lo mismo que ver publicaciones.
 async fn para_leer<E: EstadoDeEmpresa>(
     empresas: &E,
@@ -25,7 +25,7 @@ async fn para_leer<E: EstadoDeEmpresa>(
         .await?
         .ok_or(ErrorConsultas::Oculto)?;
     match actor
-        .pedir_publicaciones(empresa, activa)
+        .puede(empresa, Permiso::PublicacionesVer, activa)
         .registrar(actor, Some(empresa))
     {
         Acceso::Permitido => Ok(()),

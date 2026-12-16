@@ -5,7 +5,7 @@
 mod doble;
 
 use doble::*;
-use kernel::{Actor, UsuarioId};
+use kernel::{Actor, Permiso, UsuarioId};
 use publicaciones_application::ports::outbound::ActorAuditoria;
 use publicaciones_application::use_cases::{
     DatosEvento, EntradaTrabajo, ErrorPedido, PLATAFORMA_POR_DEFECTO, PedidoPublicacion, PedirPublicacion,
@@ -348,4 +348,42 @@ async fn sin_red_se_usa_instagram_y_con_red_se_respeta() {
         .collect();
     assert_eq!(redes, ["instagram", "tiktok"]);
     assert_eq!(PLATAFORMA_POR_DEFECTO, Plataforma::Instagram);
+}
+
+// Aceptación: 021-R2
+// Seguridad: sin `publicaciones:pedir` no se pide, aunque el rol ya viera publicaciones.
+#[tokio::test]
+async fn sin_el_permiso_de_pedir_no_se_pide_y_no_se_encola_nada() {
+    let (cola, aud) = (ColaMem::default(), AuditoriaDoble::default());
+    let sin = actor_con(
+        "Marketing",
+        EMPRESA,
+        permisos_sin("Marketing", Permiso::PublicacionesPedir),
+    );
+    // Solo con `publicaciones:ver` tampoco: ver no es pedir.
+    let solo_ver = actor_con("Marketing", EMPRESA, vec![Permiso::PublicacionesVer]);
+    for quien in [&sin, &solo_ver] {
+        let e = caso(&cola, &aud, MarcasDoble::default())
+            .pedir(quien, EMPRESA, pedido(Formato::Imagen))
+            .await
+            .unwrap_err();
+        assert_eq!(e, ErrorPedido::SinPermiso);
+    }
+    assert!(cola.encolados().is_empty() && aud.0.lock().unwrap().is_empty());
+}
+
+// Regla 021: el Administrador le da `publicaciones:pedir` a Atención al cliente y ya puede pedir.
+#[tokio::test]
+async fn si_el_administrador_le_da_el_permiso_a_atencion_al_cliente_ya_puede_pedir() {
+    let (cola, aud) = (ColaMem::default(), AuditoriaDoble::default());
+    let atencion = actor_con(
+        "Atención al cliente",
+        EMPRESA,
+        permisos_con("Atención al cliente", Permiso::PublicacionesPedir),
+    );
+    caso(&cola, &aud, MarcasDoble::default())
+        .pedir(&atencion, EMPRESA, pedido(Formato::Imagen))
+        .await
+        .unwrap();
+    assert_eq!(cola.encolados().len(), 1);
 }

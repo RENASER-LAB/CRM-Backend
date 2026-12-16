@@ -11,7 +11,7 @@ use crate::ports::outbound::{
     AvisarCoordinacion, ColaPedidos, EstadoDeEmpresa, MotivoAviso, MotivoFallo, Reloj, ResolverActor,
     TrabajoPedido,
 };
-use kernel::{Acceso, ErrorAlmacen};
+use kernel::{Acceso, ErrorAlmacen, Permiso};
 use serde_json::json;
 use std::time::Duration;
 use time::OffsetDateTime;
@@ -90,7 +90,7 @@ where
         self
     }
 
-    /// Toma un trabajo, comprueba otra vez el permiso de quien pidió (con [`kernel::Actor::pedir_publicaciones`]; si ya no
+    /// Toma un trabajo, comprueba otra vez el permiso de quien pidió (con [`kernel::Actor::puede`] y `publicaciones:pedir`; si ya no
     /// puede, falla el trabajo y la negación queda en las trazas), lo produce y lo cierra. Si el almacén no está
     /// disponible no cierra el trabajo: se devuelve el error para que su arriendo venza y la cola lo reintente; un error
     /// interno sí lo cierra como fallido ([`Self::ante_error_del_almacen`]).
@@ -150,7 +150,7 @@ where
             return Ok(false);
         };
         Ok(actor
-            .pedir_publicaciones(trabajo.empresa, activa)
+            .puede(trabajo.empresa, Permiso::PublicacionesPedir, activa)
             .registrar(&actor, Some(trabajo.empresa))
             == Acceso::Permitido)
     }
