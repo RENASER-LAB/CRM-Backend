@@ -119,8 +119,10 @@ CREATE POLICY por_empresa ON contactos.auditoria
     WITH CHECK (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid);
 
 -- Mínimo privilegio: crm_app no es dueño de las tablas, así que no puede apagar la seguridad por fila, ni borrar, ni cambiar
--- la estructura. Solo `contactos` se actualiza (nombre, documento y versión). Las identidades, los consentimientos y la
--- auditoría solo se agregan y se leen: nada se corrige a escondidas ni se borra. Las migraciones las corre crm_migraciones.
+-- la estructura. De `contactos` solo puede actualizar lo que de verdad se edita (nombre, documento, versión y fecha de
+-- cambio): ni su id, ni su empresa, ni su fecha de creación. Las identidades, los consentimientos y la auditoría solo se
+-- agregan y se leen: nada se corrige a escondidas ni se borra. Las migraciones las corre crm_migraciones.
 GRANT USAGE ON SCHEMA contactos TO crm_app;
-GRANT SELECT, INSERT, UPDATE ON contactos.contactos TO crm_app;
+GRANT SELECT, INSERT ON contactos.contactos TO crm_app;
+GRANT UPDATE (nombre, tipo_documento, numero_documento, version, actualizado_en) ON contactos.contactos TO crm_app;
 GRANT SELECT, INSERT ON contactos.contacto_identidades, contactos.consentimientos, contactos.auditoria TO crm_app;

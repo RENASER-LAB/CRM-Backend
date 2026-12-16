@@ -16,7 +16,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 /// Cuántas veces se intenta buscar o crear por teléfono cuando otro pedido a la vez creó el mismo: la segunda ya lo
-/// encuentra. El tercero es solo margen.
+/// encuentra. El tercero es solo margen; si se agotan, el error es «no disponible» (se puede reintentar).
 const INTENTOS_DE_BUSCAR_O_CREAR: usize = 3;
 
 /// Escribe un contacto (`UPDATE` con `RETURNING`) y devuelve cómo quedó, con los valores de antes, en una sola sentencia: la
@@ -44,6 +44,7 @@ pub struct EscrituraContactosPg {
 }
 
 impl EscrituraContactosPg {
+    /// Arma el adaptador de escritura sobre el pool de `apps/api`; lo usa `ServicioComandosContactos` como su almacén.
     pub fn nuevo(pool: PgPool) -> Self {
         Self { pool }
     }
@@ -231,9 +232,9 @@ impl GuardarContacto for EscrituraContactosPg {
             tx.commit().await.map_err(error_almacen)?;
             return Ok((contacto, creado));
         }
-        Err(ErrorGuardar::Almacen(ErrorAlmacen::Interno(
-            "buscar o crear por teléfono no se resolvió tras varios intentos".into(),
-        )))
+        // Perder la carrera tres veces seguidas no es una falla interna: el contacto del que ganó existe, pero no se pudo
+        // leer a tiempo. Se responde «no disponible» (503) y quien llama puede reintentar.
+        Err(ErrorGuardar::Almacen(ErrorAlmacen::NoDisponible))
     }
 }
 
