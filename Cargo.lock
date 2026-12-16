@@ -3594,7 +3594,6 @@ dependencies = [
  "serde",
  "time",
  "usuarios-application",
- "usuarios-domain",
  "uuid",
 ]
 

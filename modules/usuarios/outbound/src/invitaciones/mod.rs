@@ -32,4 +32,4 @@ pub use correo::InvitacionesPorCorreo;
 pub use escritura::EscrituraInvitacionesPg;
 pub use keycloak::{ConfigCuentas, CuentasKeycloak, ErrorConfigCuentas};
 pub use lectura::LecturaInvitacionesPg;
-pub use sistema::{RelojDelSistema, TokensAleatorios};
+pub use sistema::{RelojDeInvitaciones, TokensAleatorios};

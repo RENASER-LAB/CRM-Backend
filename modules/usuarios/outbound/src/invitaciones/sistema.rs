@@ -7,9 +7,9 @@ use uuid::Uuid;
 
 /// [`Reloj`] con la hora del sistema.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct RelojDelSistema;
+pub struct RelojDeInvitaciones;
 
-impl Reloj for RelojDelSistema {
+impl Reloj for RelojDeInvitaciones {
     /// La hora de ahora, en UTC.
     fn ahora(&self) -> OffsetDateTime {
         OffsetDateTime::now_utc()
@@ -49,6 +49,6 @@ mod pruebas {
     #[test]
     fn el_reloj_da_la_hora_de_ahora() {
         let antes = OffsetDateTime::now_utc();
-        assert!(RelojDelSistema.ahora() >= antes);
+        assert!(RelojDeInvitaciones.ahora() >= antes);
     }
 }

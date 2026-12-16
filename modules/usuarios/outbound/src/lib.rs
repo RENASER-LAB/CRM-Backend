@@ -34,7 +34,7 @@ pub use empresas::EmpresasPorApi;
 pub use escritura::EscrituraUsuariosPg;
 pub use invitaciones::{
     ConfigCuentas, CuentasKeycloak, ErrorConfigCuentas, EscrituraInvitacionesPg, InvitacionesPorCorreo,
-    LecturaInvitacionesPg, RelojDelSistema, TokensAleatorios,
+    LecturaInvitacionesPg, RelojDeInvitaciones, TokensAleatorios,
 };
 pub use lectura::LecturaUsuariosPg;
 
