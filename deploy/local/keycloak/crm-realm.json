@@ -9,7 +9,7 @@
       },
       {
         "name": "bot",
-        "description": "La cuenta de servicio del chatbot externo: solo usa /v1/bot y nunca actúa como persona"
+        "description": "Cuenta de servicio de un chatbot externo: solo usa /v1/bot, con los chats de su número, y nunca actúa como persona"
       }
     ]
   },
@@ -47,12 +47,37 @@
       ]
     },
     {
-      "clientId": "bot-whatsapp",
-      "description": "El chatbot externo (Python): pide su token con client_credentials y usa solo /v1/bot. Secreto solo de desarrollo.",
+      "clientId": "bot-whatsapp-a",
+      "description": "El chatbot externo (Python) de el primer número de prueba: pide su token con client_credentials y solo ve los chats de su número en /v1/bot. Secreto solo de desarrollo.",
       "enabled": true,
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
-      "secret": "solo-desarrollo-bot-whatsapp",
+      "secret": "solo-desarrollo-bot-whatsapp-a",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "audiencia-crm-backend",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "crm-backend",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "bot-whatsapp-b",
+      "description": "El chatbot externo (Python) de el segundo número de prueba: pide su token con client_credentials y solo ve los chats de su número en /v1/bot. Secreto solo de desarrollo.",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "solo-desarrollo-bot-whatsapp-b",
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "implicitFlowEnabled": false,
@@ -137,9 +162,17 @@
       ]
     },
     {
-      "username": "service-account-bot-whatsapp",
+      "username": "service-account-bot-whatsapp-a",
       "enabled": true,
-      "serviceAccountClientId": "bot-whatsapp",
+      "serviceAccountClientId": "bot-whatsapp-a",
+      "realmRoles": [
+        "bot"
+      ]
+    },
+    {
+      "username": "service-account-bot-whatsapp-b",
+      "enabled": true,
+      "serviceAccountClientId": "bot-whatsapp-b",
       "realmRoles": [
         "bot"
       ]

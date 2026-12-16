@@ -5,7 +5,7 @@
 use identidad_application::ports::{ErrorIntrospeccion, Identidades, IntrospeccionTokens, PersonasDelCrm};
 use identidad_application::{ErrorAcceso, ResolverActor, ResolverBot, ServicioIdentidad};
 use identidad_domain::{DatosToken, ErrorSesion, ROL_ADMIN_PLATAFORMA, ROL_BOT};
-use kernel::{EmpresaId, ErrorAlmacen, Membresia, UsuarioId};
+use kernel::{CuentaBot, EmpresaId, ErrorAlmacen, Membresia, UsuarioId};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use uuid::Uuid;
@@ -93,6 +93,7 @@ fn datos(sujeto: &str, correo: &str, verificado: bool, roles: &[&str]) -> DatosT
         correo: Some(correo.into()),
         correo_verificado: verificado,
         roles: roles.iter().map(|r| r.to_string()).collect(),
+        cliente: Some(format!("cliente-{sujeto}")),
     }
 }
 
@@ -208,12 +209,20 @@ async fn la_cuenta_del_bot_valida_como_bot_y_no_como_persona() {
             datos("kc-admin", "admin@x.pe", true, &[ROL_ADMIN_PLATAFORMA]),
         ),
     ]);
-    assert_eq!(s.validar_bot("bot").await, Ok(()));
+    assert_eq!(s.validar_bot("bot").await, Ok(CuentaBot { cliente: "cliente-kc-bot".into() }));
     // Una persona (con o sin admin-plataforma) no es el bot.
     assert_eq!(s.validar_bot("rosa").await, Err(ErrorAcceso::NoEsBot));
     assert_eq!(s.validar_bot("admin").await, Err(ErrorAcceso::NoEsBot));
     // La cuenta del bot nunca actúa como persona, aunque el token sea válido.
     assert_eq!(s.resolver("bot").await, Err(ErrorAcceso::CuentaDeServicio));
+}
+
+#[tokio::test]
+async fn una_cuenta_con_el_rol_bot_pero_sin_cliente_no_es_una_cuenta_de_numero() {
+    // Aceptación: 017-A38
+    let sin_cliente = DatosToken { cliente: None, ..datos("kc-bot", "", false, &[ROL_BOT]) };
+    let s = servicio(&[("bot", sin_cliente)]);
+    assert_eq!(s.validar_bot("bot").await, Err(ErrorAcceso::NoEsBot));
 }
 
 #[tokio::test]

@@ -4,7 +4,8 @@
 //! - `persona:<correo>`: esa persona, con el correo verificado.
 //! - `sinverificar:<correo>`: esa persona, con el correo sin verificar.
 //! - `otracuenta:<correo>`: otra cuenta de Keycloak con el mismo correo (verificado).
-//! - `bot`: la cuenta de servicio del bot (rol de realm `bot`, sin correo).
+//! - `bot:<cliente>`: la cuenta de servicio de un número (rol de realm `bot`, sin correo, con ese `client_id`).
+//! - `bot-sin-cliente`: una cuenta con el rol `bot` pero sin `client_id`.
 //! - `roto`: Keycloak responde 500.
 //! - cualquier otro: token vencido o revocado.
 #![allow(dead_code)]
@@ -23,8 +24,6 @@ use uuid::Uuid;
 
 pub const EMISOR: &str = "http://keycloak.prueba/realms/crm";
 pub const ADMIN: &str = "admin";
-/// El token de la cuenta de servicio del bot en el Keycloak de mentira.
-pub const BOT: &str = "bot";
 
 /// Responde lo que diría Keycloak para cada token (ver el comentario del módulo).
 async fn introspeccion(Form(form): Form<HashMap<String, String>>) -> (StatusCode, Json<Value>) {
@@ -41,9 +40,17 @@ async fn introspeccion(Form(form): Form<HashMap<String, String>>) -> (StatusCode
             Json(persona("admin@plataforma.pe", true, &["admin-plataforma"])),
         );
     }
-    if token == "bot" {
+    if let Some(cliente) = token.strip_prefix("bot:") {
         let v = json!({
-            "active": true, "iss": EMISOR, "sub": "kc-service-account-bot", "token_type": "Bearer", "aud": "crm-backend",
+            "active": true, "iss": EMISOR, "sub": format!("kc-service-account-{cliente}"), "client_id": cliente,
+            "token_type": "Bearer", "aud": "crm-backend", "realm_access": {"roles": ["bot"]}
+        });
+        return (StatusCode::OK, Json(v));
+    }
+    // Una cuenta con el rol `bot` pero sin cliente en el token.
+    if token == "bot-sin-cliente" {
+        let v = json!({
+            "active": true, "iss": EMISOR, "sub": "kc-sin-cliente", "token_type": "Bearer", "aud": "crm-backend",
             "realm_access": {"roles": ["bot"]}
         });
         return (StatusCode::OK, Json(v));

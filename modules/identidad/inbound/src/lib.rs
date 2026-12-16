@@ -70,10 +70,11 @@ pub async fn exigir_sesion<R: ResolverActor + 'static>(
 
 /// Middleware para `axum::middleware::from_fn_with_state` de las rutas del bot (`/v1/bot`): sin token responde 401; con el
 /// token de una cuenta que no es la del bot (una persona), 403; con la cuenta del bot, sigue con el pedido. Hermano de
-/// [`exigir_sesion`]: no deja ningún actor en el pedido, porque el bot no es una persona.
+/// [`exigir_sesion`]: no deja un actor en el pedido (el bot no es una persona) sino su [`kernel::CuentaBot`], de la que sale
+/// el número con el que trabaja.
 pub async fn exigir_bot<R: ResolverBot + 'static>(
     State(resolver): State<Arc<R>>,
-    req: Request,
+    mut req: Request,
     next: Next,
 ) -> Response {
     let Some(token) = token_portador(&req) else {
@@ -81,7 +82,10 @@ pub async fn exigir_bot<R: ResolverBot + 'static>(
         return ErrorHttp::no_autenticado().into_response();
     };
     match resolver.validar_bot(token).await {
-        Ok(()) => next.run(req).await,
+        Ok(cuenta) => {
+            req.extensions_mut().insert(cuenta);
+            next.run(req).await
+        }
         Err(e) => a_http(e).into_response(),
     }
 }
@@ -95,7 +99,7 @@ mod pruebas {
     use axum::routing::get;
     use identidad_application::ports::ErrorIntrospeccion;
     use identidad_domain::ErrorSesion;
-    use kernel::Actor;
+    use kernel::{Actor, CuentaBot};
     use plataforma::http::ActorActual;
     use tower::ServiceExt;
 
@@ -153,9 +157,9 @@ mod pruebas {
     struct FalsoBot;
 
     impl ResolverBot for FalsoBot {
-        async fn validar_bot(&self, token: &str) -> Result<(), ErrorAcceso> {
+        async fn validar_bot(&self, token: &str) -> Result<CuentaBot, ErrorAcceso> {
             match token {
-                "bot" => Ok(()),
+                "bot" => Ok(CuentaBot { cliente: "bot-prueba".into() }),
                 "persona" => Err(ErrorAcceso::NoEsBot),
                 "caido" => Err(ErrorIntrospeccion("sin respuesta".into()).into()),
                 _ => Err(ErrorSesion::Inactivo.into()),

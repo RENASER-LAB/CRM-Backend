@@ -4,7 +4,7 @@
 pub mod ports;
 
 use identidad_domain::{ErrorSesion, Sesion, revisar_token};
-use kernel::{Actor, ErrorAlmacen, UsuarioId};
+use kernel::{Actor, CuentaBot, ErrorAlmacen, UsuarioId};
 use ports::{ErrorIntrospeccion, Identidades, IntrospeccionTokens, PersonasDelCrm};
 
 /// Por qué no se pudo saber quién hace el pedido.
@@ -35,7 +35,8 @@ pub trait ResolverActor: Send + Sync {
 /// Valida que el pedido sea de la cuenta de servicio del bot. Lo implementa [`ServicioIdentidad`]; el middleware del bot
 /// depende solo de este trait.
 pub trait ResolverBot: Send + Sync {
-    fn validar_bot(&self, token: &str) -> impl Future<Output = Result<(), ErrorAcceso>> + Send;
+    /// La cuenta del bot (su cliente de Keycloak) si el token es de una cuenta con el rol `bot`.
+    fn validar_bot(&self, token: &str) -> impl Future<Output = Result<CuentaBot, ErrorAcceso>> + Send;
 }
 
 /// Une los tres puertos: valida el token, enlaza la cuenta la primera vez y junta las membresías.
@@ -101,13 +102,14 @@ impl<T: IntrospeccionTokens, I: Identidades, P: PersonasDelCrm> ResolverActor fo
 impl<T: IntrospeccionTokens, I: Identidades, P: PersonasDelCrm> ResolverBot for ServicioIdentidad<T, I, P> {
     /// Tamaño con [`revisar_token`], introspección con [`IntrospeccionTokens`] y sesión con [`Sesion::desde`] (el mismo camino
     /// que las personas: emisor y audiencia ya se comprobaron en el adaptador); después exige el rol `bot`. No toca la base.
-    async fn validar_bot(&self, token: &str) -> Result<(), ErrorAcceso> {
+    async fn validar_bot(&self, token: &str) -> Result<CuentaBot, ErrorAcceso> {
         revisar_token(token)?;
         let sesion = Sesion::desde(self.tokens.introspectar(token).await?)?;
-        if sesion.es_bot() {
-            Ok(())
-        } else {
-            Err(ErrorAcceso::NoEsBot)
+        match (sesion.es_bot(), sesion.cliente()) {
+            (true, Some(cliente)) => Ok(CuentaBot {
+                cliente: cliente.to_owned(),
+            }),
+            _ => Err(ErrorAcceso::NoEsBot),
         }
     }
 }

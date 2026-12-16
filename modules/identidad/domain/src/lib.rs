@@ -29,6 +29,8 @@ pub struct DatosToken {
     pub correo: Option<String>,
     pub correo_verificado: bool,
     pub roles: Vec<String>,
+    /// El cliente de Keycloak al que se emitió el token (`client_id`, RFC 7662): en una cuenta de servicio, el cliente mismo.
+    pub cliente: Option<String>,
 }
 
 /// Por qué un token no da una sesión.
@@ -53,6 +55,7 @@ pub struct Sesion {
     correo_verificado: Option<String>,
     admin_plataforma: bool,
     bot: bool,
+    cliente: Option<String>,
 }
 
 impl Sesion {
@@ -78,6 +81,7 @@ impl Sesion {
             correo_verificado,
             admin_plataforma: d.roles.iter().any(|r| r == ROL_ADMIN_PLATAFORMA),
             bot: d.roles.iter().any(|r| r == ROL_BOT),
+            cliente: d.cliente.filter(|c| !c.trim().is_empty()),
         })
     }
 
@@ -101,6 +105,11 @@ impl Sesion {
         self.bot
     }
 
+    /// El cliente de Keycloak del token, si lo dijo: con él se sabe de qué número es la cuenta del bot.
+    pub fn cliente(&self) -> Option<&str> {
+        self.cliente.as_deref()
+    }
+
     /// ¿Tiene el rol de realm [`ROL_ADMIN_PLATAFORMA`]?
     pub fn admin_plataforma(&self) -> bool {
         self.admin_plataforma
@@ -119,6 +128,7 @@ mod pruebas {
             correo: Some(" Rosa@Renaser.pe ".into()),
             correo_verificado: true,
             roles: vec!["offline_access".into()],
+            cliente: None,
         }
     }
 
@@ -170,6 +180,19 @@ mod pruebas {
             Err(ErrorSesion::TokenFueraDeTamano)
         );
         assert_eq!(revisar_token(&"a".repeat(TOPE_TOKEN)), Ok(()));
+    }
+
+    #[test]
+    fn el_cliente_del_token_se_guarda_si_trae_algo() {
+        let con = DatosToken {
+            cliente: Some("bot-linea-a".into()),
+            ..activo()
+        };
+        assert_eq!(Sesion::desde(con).unwrap().cliente(), Some("bot-linea-a"));
+        for vacio in [None, Some(String::new()), Some("  ".into())] {
+            let d = DatosToken { cliente: vacio, ..activo() };
+            assert_eq!(Sesion::desde(d).unwrap().cliente(), None);
+        }
     }
 
     #[test]
