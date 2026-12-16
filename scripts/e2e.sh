@@ -277,7 +277,8 @@ esperar "la ficha trae su cadencia (un paso hecho) y su línea de tiempo (2 inte
 esperar "y su embudo con las cinco etapas" 200 '.embudo.camino | join(",")' "nuevo,contactado,inscrito,asistio,cliente"
 echo "  (indicadores)"
 pedir_como "$JUAN" GET "$SEG/resumen"; esperar "Gerencia ve el resumen: 1 sin atender y 50 % contactados" 200 '"\(.sin_atender) \(.porcentaje_contactados)"' "1 50"
-pedir_como "$JUAN" GET "$SEG/rendimiento"; esperar "y el rendimiento de los dos asesores" 200 'length' 2
+pedir_como "$JUAN" GET "$SEG/rendimiento"
+esperar "y el rendimiento de todo el equipo con seguimiento:manejar (7 personas), con ceros y nombre para quien no tiene oportunidades" 200 '"\(length) \([.[] | select(.asignados == 0)] | length) \([.[] | select(.nombre == null)] | length)"' "7 5 0"
 pedir_como "$ANA" GET "$SEG/rendimiento"; esperar "Ana ve el suyo, no el de Beto" 200 '"\(length) \(.[0].asesor_id == "'"$ANA_ID"'")"' "1 true"
 pedir_como "$ANA" GET "$SEG/tareas-hoy"; esperar "las tareas de hoy salen con su estado" 200 'type' array
 pedir_como "" GET "$SEG/kanban"; esperar "sin token es 401" 401 .error.codigo no_autenticado
@@ -305,6 +306,9 @@ pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP1/etapa" '{"version":4,"etapa":"c
 pedir_como "$ANA" GET "$SEG/oportunidades/$OP1"
 esperar "y su cadencia se arma de nuevo (cuatro pasos nuevos, sin intentos)" 200 '"\([.cadencia[].dia] | join(",")) \(.intentos) \([.cadencia[] | select(.cancelada_en != null)] | length)"' "0,1,3,7 0 0"
 pedir_como "$JUAN" PATCH "$SEG/oportunidades/$OP2/asesor" '{"version":1,"asesor_id":null}'; esperar "Gerencia deja la de Beto sin asesor" 200 .asesor_id null
+pedir_como "$ANA" GET "$SEG/leads?sin_asignar=true"; esperar "Ana, que maneja, ve la oportunidad sin asesor en su filtro «sin asignar»" 200 '"\(.datos | length) \(.datos[0].id == "'"$OP2"'") \(.pestanas.sin_asignar)"' "1 true 1"
+pedir_como "$ANA" GET "$SEG/kanban?sin_asignar=true"; esperar "y en el kanban" 200 '[.etapas[].oportunidades[].id] | join(",")' "$OP2"
+pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP2/etapa" '{"version":2,"etapa":"contactado"}'; esperar "pero no la mueve hasta tomarla (404)" 404
 pedir_como "$BETO" PATCH "$SEG/oportunidades/$OP2/asesor" "{\"version\":2,\"asesor_id\":\"$ANA_ID\"}"; esperar "Beto no se la puede dar a Ana (404)" 404
 pedir_como "$ANA" PATCH "$SEG/oportunidades/$OP2/asesor" "{\"version\":2,\"asesor_id\":\"$ANA_ID\"}"; esperar "Ana, que maneja, la toma para ella" 200 '.asesor_id == "'"$ANA_ID"'"' true
 pedir_como "$ANA" POST "$SEG/interacciones" "{\"oportunidad_id\":\"$OP2\",\"tipo\":\"nota\",\"texto\":\"Pidió fechas\"}"; esperar "una nota no marca la atención" 201 .marco_atencion false
