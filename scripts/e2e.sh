@@ -181,6 +181,24 @@ pedir_como "$JUAN" GET "/v1/empresas/$LOG/usuarios"; esperar "Gerencia ve a las 
 # Seguridad: solo el Administrador agrega personas.
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
 esperar "Gerencia no agrega personas (403)" 403 .error.codigo sin_permiso
+echo "Permisos por rol"
+pedir_como "$ROSA" GET /v1/permisos; esperar "el catálogo de permisos (10) lo lee quien tiene sesión" 200 'length' 10
+pedir_como "" GET /v1/permisos; esperar "el catálogo sin token es 401" 401 .error.codigo no_autenticado
+pedir_como "$JUAN" GET "/v1/empresas/$LOG/roles/$GER/permisos"; esperar "Gerencia lee los permisos de su rol (versión 1)" 200 .version 1
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$ADM/permisos" '{"version":1,"permisos":[]}'
+esperar "los permisos del Administrador no se cambian (422 rol_protegido)" 422 .error.codigo rol_protegido
+pedir_como "$JUAN" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:manejar"]}'
+esperar "Gerencia no cambia permisos de roles (403)" 403 .error.codigo sin_permiso
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:ver","personas:manejar","roles:ver","marcas:ver"]}'
+esperar "el Administrador le da personas:manejar a Gerencia (versión 2)" 200 .version 2
+pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
+esperar "Juan ya puede agregar personas" 201
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":2,"permisos":["personas:ver","roles:ver","marcas:ver"]}'
+esperar "el Administrador se lo quita (versión 3)" 200 .version 3
+pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"iris@renaser.pe\",\"nombre\":\"Iris Soto\",\"rol_id\":\"$GER\"}"
+esperar "y Juan vuelve al 403 en el siguiente pedido" 403 .error.codigo sin_permiso
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":2,"permisos":[]}'
+esperar "una versión vieja es conflicto (409)" 409 .error.codigo conflicto_version
 # Seguridad: sin correo verificado no se enlaza a nadie.
 # Aceptación: 003-H4-E2
 pedir_como "$SINV" GET "/v1/empresas/$LOG"; esperar "sin correo verificado no se enlaza (404)" 404
@@ -192,8 +210,10 @@ pedir_como "$ROSA" GET "/v1/empresas/$LOG"; esperar "sesión cerrada en Keycloak
 
 echo "Correo: sin duplicados"
 sleep 7  # dos vueltas del trabajador: si hubiera un envío de más, ya habría llegado
+# Un correo por cada persona agregada con 201 en todo el E2E; el sexto es el de Eva, que agrega Juan con personas:manejar.
+CORREOS_ESPERADOS=6
 TOTAL=$(curl -s "$MAILPIT/api/v1/messages" | jq -r .messages_count)
-[[ $TOTAL -eq 5 ]] && echo "  ✔ cinco personas agregadas, cinco correos (los 409 y los 403 no mandaron nada)" || { echo "  ✘ se esperaban 5 correos y hay $TOTAL"; FALLAS=$((FALLAS+1)); }
+[[ $TOTAL -eq $CORREOS_ESPERADOS ]] && echo "  ✔ $CORREOS_ESPERADOS personas agregadas, $CORREOS_ESPERADOS correos (los 409 y los 403 no mandaron nada)" || { echo "  ✘ se esperaban $CORREOS_ESPERADOS correos y hay $TOTAL"; FALLAS=$((FALLAS+1)); }
 REPETIDOS=$(curl -s "$MAILPIT/api/v1/messages" | jq -r '[.messages[].To[0].Address] | group_by(.) | map(select(length > 1)) | length')
 [[ $REPETIDOS -eq 0 ]] && echo "  ✔ ninguna persona recibió el aviso dos veces" || { echo "  ✘ hay personas con el aviso repetido"; FALLAS=$((FALLAS+1)); }
 
@@ -209,10 +229,10 @@ else
   echo "  ✘ faltan negaciones en el registro ($NEGADOS) o hay un token o secreto"; FALLAS=$((FALLAS+1))
 fi
 ENVIADOS=$(grep -c "correo enviado" "$REGISTRO" || true)
-if [[ $ENVIADOS -eq 5 ]] && ! grep -E "@renaser\.pe" "$REGISTRO" >/dev/null; then
+if [[ $ENVIADOS -eq $CORREOS_ESPERADOS ]] && ! grep -E "@renaser\.pe" "$REGISTRO" >/dev/null; then
   echo "  ✔ el registro dice que se enviaron los $ENVIADOS correos y no lleva ninguna dirección"
 else
-  echo "  ✘ el registro debía decir 5 correos enviados sin direcciones (dice $ENVIADOS)"; FALLAS=$((FALLAS+1))
+  echo "  ✘ el registro debía decir $CORREOS_ESPERADOS correos enviados sin direcciones (dice $ENVIADOS)"; FALLAS=$((FALLAS+1))
 fi
 if grep -E "ERROR|panicked" "$REGISTRO" >/dev/null; then
   echo "  ✘ el registro tiene errores:"; grep -E "ERROR|panicked" "$REGISTRO" | head -5; FALLAS=$((FALLAS+1))

@@ -76,6 +76,7 @@ impl PersonasDelCrm for Personas {
             vec![Membresia {
                 empresa: A,
                 rol: "Gerencia".into(),
+                permisos: vec![],
                 activa: true,
             }]
         } else {

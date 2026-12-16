@@ -34,6 +34,7 @@ fn miembro_de(empresa: EmpresaId, rol: &str) -> Actor {
         membresias: vec![Membresia {
             empresa,
             rol: rol.into(),
+            permisos: vec![],
             activa: true,
         }],
     }

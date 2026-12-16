@@ -46,7 +46,18 @@ else
 fi
 paso node -e 'JSON.parse(require("node:fs").readFileSync("funcionalidades.json", "utf8"))'
 
-# 1b. Las pruebas de aceptación y de seguridad (specs/004-cinco-tipos-de-prueba): cada escenario de las specs tiene su
+# 1b. La rama está al día con main. Se verifica lo que se va a fusionar, no una rama vieja (incidente de la pieza A
+#     de la spec 013: el verificador aprobó una rama sin main y, al juntarlas, dejó de compilar). Usa la copia local de
+#     origin/main, sin red: haz `git fetch` antes. En el CI se omite, porque ya verifica la rama junto con main.
+if [[ ${ARNES_OMITIR:-} != 1 ]] && git rev-parse --verify -q origin/main >/dev/null; then
+  if ! git merge-base --is-ancestor origin/main HEAD; then
+    printf '✘ la rama no tiene lo último de origin/main: haz git fetch y git merge origin/main, y vuelve a verificar\n' >&2
+    exit 1
+  fi
+  printf '\n▶ la rama está al día con origin/main\n'
+fi
+
+# 1c. Las pruebas de aceptación y de seguridad (specs/004-cinco-tipos-de-prueba): cada escenario de las specs tiene su
 #     prueba con su id, y hay pruebas marcadas «Seguridad:». Solo leen archivos, por eso también corren en --rapido.
 paso scripts/aceptacion.sh
 paso scripts/aceptacion.sh --seguridad

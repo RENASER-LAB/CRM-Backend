@@ -7,5 +7,5 @@ mod escritura;
 mod lectura;
 
 pub use empresa::{ConsultaEmpresa, EstadoEmpresa};
-pub use escritura::{ErrorGuardar, GuardarMiembro, GuardarRolesBase};
-pub use lectura::{LeerMiembros, LeerRoles, PersonasGlobales};
+pub use escritura::{ErrorGuardar, GuardarMiembro, GuardarPermisosRol, GuardarRolesBase};
+pub use lectura::{LeerMiembros, LeerPermisosRol, LeerRoles, PersonasGlobales};

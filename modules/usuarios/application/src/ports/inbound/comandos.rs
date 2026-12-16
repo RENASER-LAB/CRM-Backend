@@ -2,7 +2,7 @@
 //! (ARCH-03).
 
 use crate::use_cases::ErrorUsuarios;
-use crate::vista::MiembroVista;
+use crate::vista::{MiembroVista, PermisosRolVista};
 use kernel::{Actor, EmpresaId, RolId, UsuarioId, Version};
 use std::future::Future;
 
@@ -19,6 +19,13 @@ pub struct AgregarPersona {
 pub struct CambiarRol {
     pub version: Version,
     pub rol_id: RolId,
+}
+
+/// Dejar a un rol con exactamente estos permisos (por su código); exige la versión que se leyó.
+#[derive(Debug, Clone)]
+pub struct CambiarPermisos {
+    pub version: Version,
+    pub permisos: Vec<String>,
 }
 
 /// Todo lo que cambia a las personas de una empresa, siempre en nombre de un [`Actor`] cuyo permiso decide el caso de
@@ -49,4 +56,12 @@ pub trait ComandosUsuarios: Send + Sync {
         empresa: EmpresaId,
         usuario: UsuarioId,
     ) -> impl Future<Output = Result<MiembroVista, ErrorUsuarios>> + Send;
+    /// Cambia los permisos de un rol de la empresa (`PUT …/roles/{rol}/permisos`).
+    fn cambiar_permisos(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        rol: RolId,
+        datos: CambiarPermisos,
+    ) -> impl Future<Output = Result<PermisosRolVista, ErrorUsuarios>> + Send;
 }
