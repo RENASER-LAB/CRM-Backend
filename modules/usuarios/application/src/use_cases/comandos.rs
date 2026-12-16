@@ -1,14 +1,14 @@
 //! Los comandos de usuarios: validan con el dominio y guardan por el puerto de escritura. Toda escritura exige que la
 //! empresa exista y esté activa.
 
-use super::acceso::estado_empresa;
+use super::acceso::exigir_manejar;
 use super::error::ErrorUsuarios;
 use crate::ports::inbound::{AgregarPersona, CambiarPermisos, CambiarRol, ComandosUsuarios};
 use crate::ports::outbound::{
-    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, GuardarPermisosRol, GuardarRolesBase,
+    ConsultaEmpresa, ErrorGuardar, GuardarMiembro, GuardarPermisosRol, GuardarRolesBase,
 };
 use crate::vista::{MiembroVista, PermisosRolVista, RolVista};
-use kernel::{Acceso, Actor, Autor, EmpresaId, ErrorAlmacen, Permiso, RolId, UsuarioId};
+use kernel::{Actor, Autor, EmpresaId, ErrorAlmacen, Permiso, RolId, UsuarioId};
 use std::collections::BTreeSet;
 use usuarios_api::AsegurarRolesBase;
 use usuarios_domain::{ErrorDato, EstadoMembresia, Miembro, NuevoMiembro, RolConPermisos};
@@ -23,6 +23,7 @@ impl From<ErrorGuardar> for ErrorUsuarios {
             ErrorGuardar::RolNoEncontrado => Self::RolNoEncontrado,
             ErrorGuardar::RolProtegido => Self::RolProtegido,
             ErrorGuardar::ConflictoVersion => Self::ConflictoVersion,
+            ErrorGuardar::MarcaNoExiste => Self::DatoInvalido(super::marcas::marca_no_valida()),
             ErrorGuardar::Almacen(a) => Self::Almacen(a),
         }
     }
@@ -89,20 +90,9 @@ where
         Self { almacen, empresas }
     }
 
-    /// Para cambiar algo: el actor tiene el `permiso` ([`Actor::puede`]) y la empresa está activa. Otro miembro recibe
-    /// «sin permiso»; quien no la ve, «no existe»; una empresa suspendida no admite cambios. Cada negación queda en las
-    /// trazas con [`Acceso::registrar`].
+    /// Para cambiar algo: el actor tiene el `permiso` y la empresa está activa, con [`exigir_manejar`].
     async fn exigir(&self, actor: &Actor, empresa: EmpresaId, permiso: Permiso) -> Result<(), ErrorUsuarios> {
-        let estado = estado_empresa(&self.empresas, empresa).await?;
-        match actor
-            .puede(empresa, permiso, estado == EstadoEmpresa::Activa)
-            .registrar(actor, Some(empresa))
-        {
-            Acceso::Oculto => Err(ErrorUsuarios::EmpresaNoExiste),
-            Acceso::SinPermiso => Err(ErrorUsuarios::SinPermiso),
-            Acceso::Permitido if estado == EstadoEmpresa::Suspendida => Err(ErrorUsuarios::EmpresaSuspendida),
-            Acceso::Permitido => Ok(()),
-        }
+        exigir_manejar(&self.empresas, actor, empresa, permiso).await
     }
 
     /// Lleva la membresía al estado pedido con [`GuardarMiembro::cambiar_estado`], que ya es idempotente: si está en ese

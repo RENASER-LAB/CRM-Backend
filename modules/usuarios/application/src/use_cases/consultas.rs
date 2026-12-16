@@ -5,12 +5,16 @@ use super::acceso::estado_empresa;
 use super::error::ErrorUsuarios;
 use crate::ports::inbound::{ConsultasUsuarios, FiltroMiembros};
 use crate::ports::outbound::{
-    ConsultaEmpresa, EstadoEmpresa, LeerMiembros, LeerPermisosRol, LeerRoles, PersonasGlobales,
+    ConsultaEmpresa, EstadoEmpresa, LeerMarcasDePersona, LeerMiembros, LeerPermisosRol, LeerRoles,
+    PersonasGlobales,
 };
 use crate::vista::{MiembroVista, PermisoVista, PermisosRolVista, RolVista};
-use kernel::{Acceso, Actor, EmpresaId, ErrorAlmacen, Membresia, Pagina, Permiso, RolId, UsuarioId};
+use kernel::{
+    Acceso, Actor, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles, Membresia, Pagina, Permiso, RolId,
+    UsuarioId,
+};
 use usuarios_api::{ConsultaPersonas, Destinatario};
-use usuarios_domain::EstadoMembresia;
+use usuarios_domain::{EstadoMembresia, marcas_visibles};
 
 /// Las consultas, genéricas sobre el almacén de lectura y la consulta a empresas (DIP).
 pub struct ServicioConsultasUsuarios<L, E> {
@@ -49,7 +53,7 @@ where
 
 impl<L, E> ConsultasUsuarios for ServicioConsultasUsuarios<L, E>
 where
-    L: LeerRoles + LeerMiembros + LeerPermisosRol,
+    L: LeerRoles + LeerMiembros + LeerPermisosRol + LeerMarcasDePersona,
     E: ConsultaEmpresa,
 {
     /// Los roles de la empresa, si el actor tiene `roles:ver` ([`Self::para_leer`]). Es el único caso de uso que pide los roles
@@ -111,6 +115,22 @@ where
             .ok_or(ErrorUsuarios::RolNoEncontrado)
     }
 
+    /// Las marcas asignadas a la persona con [`LeerMarcasDePersona::marcas_de`], si el actor tiene `marcas:manejar`
+    /// ([`Self::para_leer`]). Quien no es de la empresa no existe (404).
+    async fn ver_marcas(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> Result<Vec<MarcaId>, ErrorUsuarios> {
+        self.para_leer(actor, empresa, Permiso::MarcasManejar).await?;
+        self.lectura
+            .marcas_de(empresa, usuario)
+            .await?
+            .map(|p| p.marcas)
+            .ok_or(ErrorUsuarios::NoExiste)
+    }
+
     /// Todos los permisos de `kernel::Permiso::TODOS`, sin tocar la base: el catálogo es global y fijo.
     fn catalogo_de_permisos(&self) -> Vec<PermisoVista> {
         Permiso::TODOS.iter().copied().map(PermisoVista::from).collect()
@@ -119,7 +139,7 @@ where
 
 impl<L, E> ConsultaPersonas for ServicioConsultasUsuarios<L, E>
 where
-    L: PersonasGlobales,
+    L: PersonasGlobales + LeerMarcasDePersona,
     E: ConsultaEmpresa,
 {
     /// La persona de ese correo, con [`PersonasGlobales::persona_por_correo`].
@@ -139,5 +159,18 @@ where
         rol: &str,
     ) -> Result<Vec<Destinatario>, ErrorAlmacen> {
         self.lectura.activos_con_rol(empresa, rol).await
+    }
+
+    /// Las marcas que ve la persona: su rol y sus marcas asignadas ([`LeerMarcasDePersona::marcas_de`]) pasan por la regla
+    /// del dominio ([`marcas_visibles`]). Quien no es de la empresa no ve ninguna: se niega por defecto.
+    async fn marcas_visibles(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> Result<MarcasVisibles, ErrorAlmacen> {
+        Ok(match self.lectura.marcas_de(empresa, usuario).await? {
+            Some(p) => marcas_visibles(&p.rol, p.marcas),
+            None => MarcasVisibles::Solo(Vec::new()),
+        })
     }
 }

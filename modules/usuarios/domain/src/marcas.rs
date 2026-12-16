@@ -2,7 +2,6 @@
 //! conjunto que se le asigna. Son reglas puras: no leen la base ni preguntan si la marca existe (eso lo hace el caso de
 //! uso con la API de empresas).
 
-use crate::miembro::ROLES_BASE;
 use crate::valores::ErrorDato;
 use kernel::{MarcaId, MarcasVisibles, ROL_ADMINISTRADOR};
 use std::collections::BTreeSet;
@@ -41,6 +40,7 @@ pub fn marcas_pedidas(pedidas: &[MarcaId]) -> Result<Vec<MarcaId>, ErrorDato> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use crate::miembro::ROLES_BASE;
     use uuid::Uuid;
 
     const A: MarcaId = MarcaId::desde(Uuid::from_u128(1));

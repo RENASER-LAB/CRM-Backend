@@ -2,7 +2,7 @@
 //! entidades del dominio.
 
 use crate::vista::{MiembroVista, PermisosRolVista, RolVista};
-use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, RolId, UsuarioId};
 use std::future::Future;
 use usuarios_api::Destinatario;
 use usuarios_domain::EstadoMembresia;
@@ -61,4 +61,22 @@ pub trait LeerMiembros: Send + Sync {
         despues: Option<UsuarioId>,
         limite: Limite,
     ) -> impl Future<Output = Result<Vec<MiembroVista>, ErrorAlmacen>> + Send;
+}
+
+/// El rol (por nombre) de una persona en una empresa y las marcas que le asignaron.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersonaConMarcas {
+    pub rol: String,
+    /// Las marcas asignadas, ordenadas por id; vacío si no tiene ninguna.
+    pub marcas: Vec<MarcaId>,
+}
+
+/// Leer las marcas asignadas a una persona (spec 019).
+pub trait LeerMarcasDePersona: Send + Sync {
+    /// Su rol y sus marcas asignadas en esa empresa, o `None` si no es de ella (la de otra empresa no se ve).
+    fn marcas_de(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> impl Future<Output = Result<Option<PersonaConMarcas>, ErrorAlmacen>> + Send;
 }
