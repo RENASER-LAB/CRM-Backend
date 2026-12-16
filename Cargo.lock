@@ -1389,9 +1389,11 @@ dependencies = [
  "identidad-domain",
  "kernel",
  "plataforma",
+ "serde",
  "tokio",
  "tower",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

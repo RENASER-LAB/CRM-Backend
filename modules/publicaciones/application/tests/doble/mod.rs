@@ -3,7 +3,7 @@
 //! modelo es un guion: respuestas fijas por prompt, en orden, y un registro de cada llamada.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
-use kernel::{Actor, EmpresaId, ErrorAlmacen, MarcaId, Membresia, UsuarioId};
+use kernel::{Actor, EmpresaId, ErrorAlmacen, MarcaId, Membresia, Permiso, UsuarioId};
 use publicaciones_application::ports::outbound::*;
 use publicaciones_domain::{Estado, Formato, Laminas, Plataforma, Publicacion, ReglaRed};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -16,18 +16,48 @@ pub const OTRA_EMPRESA: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xE2));
 pub const MARCA: MarcaId = MarcaId::desde(Uuid::from_u128(0xA1));
 pub const PERSONA: Uuid = Uuid::from_u128(0xC1);
 
-/// Un actor con un rol activo en `empresa`.
+/// Los permisos de publicaciones con los que nace cada rol base, y solo esos: los casos de uso miran `actor.puede`, y el
+/// reparto inicial completo ya lo prueba `usuarios`. Los cuatro roles de marketing y gerencia piden y ven; Atención al
+/// cliente, ninguno.
+pub fn permisos_de(rol: &str) -> Vec<Permiso> {
+    match rol {
+        "Marketing" | "Coordinación de marketing" | "Gerencia" | "Administrador" => {
+            vec![Permiso::PublicacionesPedir, Permiso::PublicacionesVer]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Un actor con el rol base `rol` activo en `empresa`, con los permisos con los que nace ese rol ([`permisos_de`]).
 pub fn actor(rol: &str, empresa: EmpresaId) -> Actor {
+    actor_con(rol, empresa, permisos_de(rol))
+}
+
+/// Un actor con un rol activo en `empresa` y justo los permisos dados: así se prueba lo que el Administrador le quita o le
+/// suma a un rol.
+pub fn actor_con(rol: &str, empresa: EmpresaId, permisos: Vec<Permiso>) -> Actor {
     Actor {
         usuario: Some(UsuarioId::desde(PERSONA)),
         admin_plataforma: false,
         membresias: vec![Membresia {
             empresa,
             rol: rol.into(),
-            permisos: Vec::new(),
+            permisos,
             activa: true,
         }],
     }
+}
+
+/// Los permisos iniciales del rol base `rol` sin `quitado`: lo que queda cuando el Administrador se lo quita al rol.
+pub fn permisos_sin(rol: &str, quitado: Permiso) -> Vec<Permiso> {
+    permisos_de(rol).into_iter().filter(|p| *p != quitado).collect()
+}
+
+/// Los permisos iniciales del rol base `rol` más `dado`: lo que queda cuando el Administrador se lo suma al rol.
+pub fn permisos_con(rol: &str, dado: Permiso) -> Vec<Permiso> {
+    let mut permisos = permisos_de(rol);
+    permisos.push(dado);
+    permisos
 }
 
 /// La marca de ejemplo: activa, con hashtag y sin plantilla de `render`.

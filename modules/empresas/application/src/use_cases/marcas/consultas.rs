@@ -1,5 +1,4 @@
-//! Las consultas de marcas: comprueban el permiso del actor y leen vistas por el puerto de lectura. Leer se puede siempre
-//! que el actor vea la empresa. No usan puertos ni tipos de escritura (lo vigila `architecture-tests`).
+//! Las consultas de marcas: comprueban el permiso `marcas:ver` del actor y leen vistas por el puerto de lectura. No usan puertos ni tipos de escritura (lo vigila `architecture-tests`).
 
 use crate::ports::inbound::{ConsultasMarcas, FiltroMarcas};
 use crate::ports::outbound::{LeerEmpresas, LeerMarcas};
@@ -8,7 +7,7 @@ use crate::use_cases::error::exigir;
 use crate::vista::MarcaVista;
 use empresas_api::{ConsultaMarcas, EstadoMarcaPublico, MarcaPublica};
 use empresas_domain::EstadoMarca;
-use kernel::{Actor, EmpresaId, ErrorAlmacen, Limite, MarcaId, Pagina};
+use kernel::{Actor, EmpresaId, ErrorAlmacen, Limite, MarcaId, Pagina, Permiso};
 
 /// Las consultas, genéricas sobre el almacén de lectura de marcas y la lectura de empresas (DIP): en producción
 /// PostgreSQL; en pruebas, dobles en memoria.
@@ -26,11 +25,16 @@ where
         Self { lectura, empresas }
     }
 
-    /// Para leer: la empresa existe y el actor la puede ver ([`Actor::ver_empresa`]); a quien no la ve, como si no
-    /// existiera. Lee la empresa con [`LeerEmpresas::ver`].
+    /// Para leer: la empresa existe y el actor tiene `marcas:ver` ([`Permiso::MarcasVer`], con [`Actor::puede`]); a quien
+    /// no es de la empresa, como si no existiera; a un miembro sin el permiso, «sin permiso». Lee la empresa con
+    /// [`LeerEmpresas::ver`].
     async fn para_leer(&self, actor: &Actor, empresa: EmpresaId) -> Result<(), ErrorEmpresas> {
         let e = self.empresas.ver(empresa).await?.ok_or(ErrorEmpresas::NoExiste)?;
-        exigir(actor.ver_empresa(empresa, e.activa()), actor, Some(empresa))
+        exigir(
+            actor.puede(empresa, Permiso::MarcasVer, e.activa()),
+            actor,
+            Some(empresa),
+        )
     }
 }
 
@@ -39,7 +43,7 @@ where
     L: LeerMarcas,
     E: LeerEmpresas,
 {
-    /// Una página con [`LeerMarcas::listar`] y su cursor, si el actor ve la empresa. Filtra por estado si se pide.
+    /// Una página con [`LeerMarcas::listar`] y su cursor, si el actor tiene `marcas:ver`. Filtra por estado si se pide.
     async fn listar(
         &self,
         actor: &Actor,
@@ -52,7 +56,7 @@ where
         Ok(Pagina::desde_filas(vistas, f.limite, |v: &MarcaVista| v.id))
     }
 
-    /// Una marca con [`LeerMarcas::ver`], si el actor ve la empresa.
+    /// Una marca con [`LeerMarcas::ver`], si el actor tiene `marcas:ver`.
     async fn ver(&self, actor: &Actor, empresa: EmpresaId, id: MarcaId) -> Result<MarcaVista, ErrorEmpresas> {
         self.para_leer(actor, empresa).await?;
         self.lectura

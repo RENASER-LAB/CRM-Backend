@@ -95,10 +95,25 @@ SQL
     "$(sql_empresa "$LOG" <<<"SELECT (SELECT count(*) FROM ia.conexiones_ia) || ' ' || (SELECT count(*) FROM ia.ia_rutas) || ' ' || (SELECT count(*) FROM ia.documentos);")"
 }
 
+# dar_publicaciones_a_gerencia → el Administrador le suma a Gerencia `publicaciones:pedir` y `publicaciones:ver` sobre lo
+# que ya tenga (el bloque de permisos de e2e.sh se los deja recortados) leyendo antes la versión de su rol. Desde la spec
+# 021 pedir y ver dependen del permiso, no del nombre del rol: así el E2E también prueba un permiso dado por el
+# Administrador. La usa pedir_publicaciones.
+dar_publicaciones_a_gerencia() {
+  pedir_como "$ROSA2" GET "/v1/empresas/$LOG/roles/$GER/permisos"
+  esperar "el Administrador lee los permisos de Gerencia" 200
+  local version permisos
+  version=$(jq -r '.version' <<<"$CUERPO")
+  permisos=$(jq -c '[.permisos[]?, "publicaciones:pedir", "publicaciones:ver"] | unique' <<<"$CUERPO")
+  pedir_como "$ROSA2" PUT "/v1/empresas/$LOG/roles/$GER/permisos" "{\"version\":$version,\"permisos\":$permisos}"
+  esperar "el Administrador le da a Gerencia pedir y ver publicaciones" 200
+}
+
 # pedir_publicaciones → los seis pedidos reales; deja los ids de trabajo en T_CARRUSEL, T_RECHAZO, T_POST, T_FLYER_IA,
 # T_CARRUSEL_PLANTILLA y T_FLYER_RENDER.
 pedir_publicaciones() {
   echo "Agente de publicaciones: los pedidos"
+  dar_publicaciones_a_gerencia
   local tema='Cómo fijar tu precio de consultoría'
   local evento='{"titulo":"Taller de precios","fecha":"20 de enero","hora":"7 pm","lugar":"Lima","precio":"S/ 150","inscripcion":"renaser.pe/taller","tipo":"taller"}'
   pedir_id "$JUAN2" e2e-carrusel "/v1/empresas/$LOG/publicaciones/pedidos" \

@@ -5,9 +5,22 @@
 use empresas_application::EmpresaVista;
 use empresas_application::ports::outbound::{CargarEmpresa, ErrorGuardar, GuardarEmpresa, LeerEmpresas};
 use empresas_domain::{CambiosEmpresa, Empresa, EstadoEmpresa, NuevaEmpresa};
-use kernel::{Autor, EmpresaId, ErrorAlmacen, Limite, Version};
+use kernel::{Autor, EmpresaId, ErrorAlmacen, Limite, Permiso, ROL_ADMINISTRADOR, Version};
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
+
+/// Los permisos de marcas con los que nace cada rol base, y solo esos: los casos de uso miran `actor.puede`, y el reparto
+/// inicial completo ya lo prueba `usuarios`. El Administrador ve y maneja; los otros roles solo ven; un rol que no es base
+/// no tiene ninguno.
+pub fn permisos_de(rol: &str) -> Vec<Permiso> {
+    match rol {
+        ROL_ADMINISTRADOR => vec![Permiso::MarcasVer, Permiso::MarcasManejar],
+        "Gerencia" | "Marketing" | "Coordinación de marketing" | "Atención al cliente" => {
+            vec![Permiso::MarcasVer]
+        }
+        _ => Vec::new(),
+    }
+}
 
 /// Un solo almacén que cumple los puertos de los dos lados. Se clona para dar el mismo estado a los comandos y a las
 /// consultas, como lo hace la misma base en producción.

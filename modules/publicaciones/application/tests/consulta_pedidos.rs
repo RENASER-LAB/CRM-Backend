@@ -5,7 +5,7 @@
 mod doble;
 
 use doble::*;
-use kernel::{Actor, EmpresaId, ErrorAlmacen};
+use kernel::{Actor, EmpresaId, ErrorAlmacen, Permiso};
 use publicaciones_application::ports::inbound::{ConsultasPedidos, ErrorConsultas};
 use publicaciones_application::ports::outbound::{EstadoDePedido, LeerPedidos, PedidoVista};
 use publicaciones_application::use_cases::ServicioConsultasPedidos;
@@ -141,4 +141,31 @@ async fn un_pedido_que_no_existe_en_la_empresa_no_existe() {
         s.ver_pedido(&a, EMPRESA, otro_id).await.unwrap_err(),
         ErrorConsultas::PedidoNoExiste
     );
+}
+
+// Aceptación: 021-R2
+// Seguridad: sin `publicaciones:ver` no se ve el estado de un pedido y no se lee nada.
+#[tokio::test]
+async fn sin_el_permiso_de_ver_no_se_ve_el_pedido_y_con_el_permiso_dado_si() {
+    let lectura = PedidosMem {
+        pedido: Some(pedido()),
+        ..PedidosMem::default()
+    };
+    let preguntas = Arc::clone(&lectura.preguntas);
+    let s = servicio(lectura, true);
+    let sin = actor_con(
+        "Marketing",
+        EMPRESA,
+        permisos_sin("Marketing", Permiso::PublicacionesVer),
+    );
+    let e = s.ver_pedido(&sin, EMPRESA, TRABAJO).await.unwrap_err();
+    assert_eq!(e, ErrorConsultas::SinPermiso);
+    assert!(preguntas.lock().unwrap().is_empty());
+    // El Administrador le da el permiso a Atención al cliente y lo ve.
+    let atencion = actor_con(
+        "Atención al cliente",
+        EMPRESA,
+        permisos_con("Atención al cliente", Permiso::PublicacionesVer),
+    );
+    assert_eq!(s.ver_pedido(&atencion, EMPRESA, TRABAJO).await.unwrap(), pedido());
 }
