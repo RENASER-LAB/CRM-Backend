@@ -43,6 +43,7 @@ where
     R: Reloj,
     C: LeerContactos,
 {
+    /// Arma el servicio con sus puertos de salida (la lectura, `empresas`, el reloj, `contactos` y el equipo); lo compone `apps/api` y lo llaman los handlers por [`ConsultasSeguimiento`].
     pub fn nuevo(lectura: L, empresas: E, reloj: R, contactos: C, equipo: P) -> Self {
         Self {
             lectura,

@@ -12,6 +12,7 @@ pub enum EstadoEmpresa {
 
 /// Preguntar por una empresa sin depender de su módulo (DIP). Es una lectura de otro módulo: la usan comandos y consultas.
 pub trait ConsultaEmpresa: Send + Sync {
+    /// Si la empresa está activa o suspendida, o `None` si no existe; los comandos exigen que esté activa.
     fn estado(
         &self,
         empresa: EmpresaId,

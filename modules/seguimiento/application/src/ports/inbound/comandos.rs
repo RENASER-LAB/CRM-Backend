@@ -44,12 +44,14 @@ pub struct RegistrarInteraccion {
 /// Todo lo que cambia el seguimiento de una empresa, siempre en nombre de un [`Actor`] cuyo permiso decide el caso de uso
 /// (ARCH-02). Lo implementa [`crate::ServicioComandosSeguimiento`] y lo llaman los `POST` y `PATCH` del adaptador HTTP.
 pub trait ComandosSeguimiento: Send + Sync {
+    /// Abre una oportunidad para un contacto en una marca (018-R1, R19): busca o crea el contacto y arma la cadencia.
     fn crear(
         &self,
         actor: &Actor,
         empresa: EmpresaId,
         datos: CrearOportunidad,
     ) -> impl Future<Output = Result<OportunidadCreadaVista, ErrorSeguimiento>> + Send;
+    /// Pasa la oportunidad a otra etapa si la versión coincide; cerrar cancela sus tareas y reabrir arma la cadencia (018-R20).
     fn mover_de_etapa(
         &self,
         actor: &Actor,
@@ -57,6 +59,7 @@ pub trait ComandosSeguimiento: Send + Sync {
         oportunidad: OportunidadId,
         datos: MoverDeEtapa,
     ) -> impl Future<Output = Result<OportunidadVista, ErrorSeguimiento>> + Send;
+    /// Cambia el asesor si la versión coincide; sus tareas pendientes pasan al nuevo asesor.
     fn cambiar_asesor(
         &self,
         actor: &Actor,
@@ -64,12 +67,14 @@ pub trait ComandosSeguimiento: Send + Sync {
         oportunidad: OportunidadId,
         datos: CambiarAsesor,
     ) -> impl Future<Output = Result<OportunidadVista, ErrorSeguimiento>> + Send;
+    /// Marca una tarea pendiente como hecha; una cancelada ya no se puede marcar.
     fn marcar_tarea_hecha(
         &self,
         actor: &Actor,
         empresa: EmpresaId,
         tarea: TareaId,
     ) -> impl Future<Output = Result<TareaHechaVista, ErrorSeguimiento>> + Send;
+    /// Anota una llamada, nota o correo en la oportunidad; solo las de atención marcan `atendido_en`.
     fn registrar_interaccion(
         &self,
         actor: &Actor,

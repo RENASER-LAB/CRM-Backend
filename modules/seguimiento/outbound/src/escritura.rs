@@ -28,6 +28,7 @@ pub struct EscrituraSeguimientoPg {
 }
 
 impl EscrituraSeguimientoPg {
+    /// Arma el adaptador de escritura sobre el pool de `crm_app`; lo crea `apps/api` y lo recibe `ServicioComandosSeguimiento` como almacén.
     pub fn nuevo(pool: PgPool) -> Self {
         Self { pool }
     }

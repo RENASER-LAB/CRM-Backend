@@ -5,5 +5,6 @@ use time::OffsetDateTime;
 
 /// La hora actual. En producción es la del sistema; en las pruebas, una fija.
 pub trait Reloj: Send + Sync {
+    /// La hora de ahora; los casos de uso se la pasan al dominio como dato.
     fn ahora(&self) -> OffsetDateTime;
 }

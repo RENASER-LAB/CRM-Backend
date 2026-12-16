@@ -35,6 +35,7 @@ pub struct LecturaSeguimientoPg {
 }
 
 impl LecturaSeguimientoPg {
+    /// Arma el adaptador de lectura sobre el mismo pool de `crm_app`; lo crea `apps/api` y lo recibe `ServicioConsultasSeguimiento` como lectura.
     pub fn nuevo(pool: PgPool) -> Self {
         Self { pool }
     }

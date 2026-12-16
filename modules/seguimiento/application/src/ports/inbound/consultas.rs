@@ -29,34 +29,40 @@ pub struct FiltroKanban {
 /// persona ve lo suyo; con `seguimiento:ver_todo`, lo de toda la empresa. Lo implementa [`crate::ServicioConsultasSeguimiento`]
 /// y lo llaman los `GET` del adaptador HTTP.
 pub trait ConsultasSeguimiento: Send + Sync {
+    /// La bandeja: las oportunidades que ve quien pide, con sus pestañas; filtra por marca, pestaña y «sin asignar».
     fn bandeja(
         &self,
         actor: &Actor,
         empresa: EmpresaId,
         filtro: FiltroBandeja,
     ) -> impl Future<Output = Result<BandejaVista, ErrorSeguimiento>> + Send;
+    /// El tablero: una columna por etapa con las oportunidades que ve quien pide (hasta `limite` por columna).
     fn kanban(
         &self,
         actor: &Actor,
         empresa: EmpresaId,
         filtro: FiltroKanban,
     ) -> impl Future<Output = Result<Vec<ColumnaVista>, ErrorSeguimiento>> + Send;
+    /// La ficha de una oportunidad: contacto, cadencia, embudo y línea de tiempo; si no la ve quien pide, `NoExiste`.
     fn ficha(
         &self,
         actor: &Actor,
         empresa: EmpresaId,
         oportunidad: OportunidadId,
     ) -> impl Future<Output = Result<FichaVista, ErrorSeguimiento>> + Send;
+    /// Las tareas pendientes de oportunidades abiertas que vencen hoy (zona de la empresa) o ya vencieron, de lo que ve quien pide.
     fn tareas_de_hoy(
         &self,
         actor: &Actor,
         empresa: EmpresaId,
     ) -> impl Future<Output = Result<Vec<TareaDeHoyVista>, ErrorSeguimiento>> + Send;
+    /// Las cifras del encabezado: sin atender, vencidas, inscritos de la semana, minutos a la primera respuesta y porcentaje de contactados.
     fn resumen(
         &self,
         actor: &Actor,
         empresa: EmpresaId,
     ) -> impl Future<Output = Result<ResumenVista, ErrorSeguimiento>> + Send;
+    /// El rendimiento por asesor: quien ve todo recibe al equipo entero; quien ve lo suyo, solo su fila.
     fn rendimiento(
         &self,
         actor: &Actor,

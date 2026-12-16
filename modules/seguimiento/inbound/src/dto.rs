@@ -23,6 +23,7 @@ pub struct CrearOportunidadDto {
 }
 
 impl From<CrearOportunidadDto> for CrearOportunidad {
+    /// Pasa [`CrearOportunidadDto`] a [`CrearOportunidad`], la orden del caso de uso, que valida su contenido; la usa el handler `crear`.
     fn from(d: CrearOportunidadDto) -> Self {
         Self {
             telefono: d.telefono,
@@ -43,6 +44,7 @@ pub struct MoverDeEtapaDto {
 }
 
 impl From<MoverDeEtapaDto> for MoverDeEtapa {
+    /// Pasa [`MoverDeEtapaDto`] a [`MoverDeEtapa`], la orden del caso de uso, que valida su contenido; la usa el handler `mover_de_etapa`.
     fn from(d: MoverDeEtapaDto) -> Self {
         Self {
             version: Version(d.version),
@@ -63,6 +65,7 @@ pub struct CambiarAsesorDto {
 }
 
 impl From<CambiarAsesorDto> for CambiarAsesor {
+    /// Pasa [`CambiarAsesorDto`] a [`CambiarAsesor`], la orden del caso de uso, que valida su contenido; la usa el handler `cambiar_asesor`.
     fn from(d: CambiarAsesorDto) -> Self {
         Self {
             version: Version(d.version),
@@ -81,6 +84,7 @@ pub struct RegistrarInteraccionDto {
 }
 
 impl From<RegistrarInteraccionDto> for RegistrarInteraccion {
+    /// Pasa [`RegistrarInteraccionDto`] a [`RegistrarInteraccion`], la orden del caso de uso, que valida su contenido; la usa el handler `registrar_interaccion`.
     fn from(d: RegistrarInteraccionDto) -> Self {
         Self {
             oportunidad_id: OportunidadId::desde(d.oportunidad_id),
@@ -102,6 +106,7 @@ pub struct FiltroBandejaDto {
 }
 
 impl From<FiltroBandejaDto> for FiltroBandeja {
+    /// Pasa [`FiltroBandejaDto`] a [`FiltroBandeja`], el filtro del caso de uso, que valida su contenido; la usa el handler `bandeja`.
     fn from(f: FiltroBandejaDto) -> Self {
         Self {
             marca: f.marca_id.map(MarcaId::desde),
@@ -123,6 +128,7 @@ pub struct FiltroKanbanDto {
 }
 
 impl From<FiltroKanbanDto> for FiltroKanban {
+    /// Pasa [`FiltroKanbanDto`] a [`FiltroKanban`], el filtro del caso de uso, que valida su contenido; la usa el handler `kanban`.
     fn from(f: FiltroKanbanDto) -> Self {
         Self {
             marca: f.marca_id.map(MarcaId::desde),
@@ -142,6 +148,7 @@ pub struct ContactoDto {
 }
 
 impl From<ContactoVista> for ContactoDto {
+    /// Pasa [`ContactoVista`] a [`ContactoDto`]; la usan los DTO que la contienen (la ficha, la bandeja, el kanban y las tareas de hoy).
     fn from(c: ContactoVista) -> Self {
         Self {
             id: c.id.valor(),
@@ -163,6 +170,7 @@ pub struct TareaProximaDto {
 }
 
 impl From<TareaProximaVista> for TareaProximaDto {
+    /// Pasa [`TareaProximaVista`] a [`TareaProximaDto`]; la usan los DTO que la contienen (cada lead).
     fn from(t: TareaProximaVista) -> Self {
         Self {
             id: t.id.valor(),
@@ -192,6 +200,7 @@ pub struct LeadDto {
 }
 
 impl From<LeadVista> for LeadDto {
+    /// Pasa [`LeadVista`] a [`LeadDto`]; la usan los DTO que la contienen (la bandeja y el kanban).
     fn from(l: LeadVista) -> Self {
         Self {
             id: l.id.valor(),
@@ -221,6 +230,7 @@ pub struct PestanasDto {
 }
 
 impl From<PestanasVista> for PestanasDto {
+    /// Pasa [`PestanasVista`] a [`PestanasDto`]; la usan los DTO que la contienen (la bandeja).
     fn from(p: PestanasVista) -> Self {
         Self {
             sin_atender: p.sin_atender,
@@ -241,6 +251,7 @@ pub struct BandejaDto {
 }
 
 impl From<BandejaVista> for BandejaDto {
+    /// Pasa [`BandejaVista`] a [`BandejaDto`], el cuerpo de la respuesta; la arma el handler con `.into()`.
     fn from(b: BandejaVista) -> Self {
         Self {
             pestanas: b.pestanas.into(),
@@ -259,6 +270,7 @@ pub struct ColumnaDto {
 }
 
 impl From<ColumnaVista> for ColumnaDto {
+    /// Pasa [`ColumnaVista`] a [`ColumnaDto`]; la usan los DTO que la contienen (el kanban).
     fn from(c: ColumnaVista) -> Self {
         Self {
             etapa: c.etapa,
@@ -291,6 +303,7 @@ pub struct OportunidadDto {
 }
 
 impl From<OportunidadVista> for OportunidadDto {
+    /// Pasa [`OportunidadVista`] a [`OportunidadDto`], el cuerpo de la respuesta; la arma el handler con `.into()`.
     fn from(o: OportunidadVista) -> Self {
         Self {
             id: o.id.valor(),
@@ -320,6 +333,7 @@ pub struct TareaDto {
 }
 
 impl From<TareaVista> for TareaDto {
+    /// Pasa [`TareaVista`] a [`TareaDto`]; la usan los DTO que la contienen (la creación y la tarea hecha).
     fn from(t: TareaVista) -> Self {
         Self {
             id: t.id.valor(),
@@ -341,6 +355,7 @@ pub struct OportunidadCreadaDto {
 }
 
 impl From<OportunidadCreadaVista> for OportunidadCreadaDto {
+    /// Pasa [`OportunidadCreadaVista`] a [`OportunidadCreadaDto`], el cuerpo de la respuesta; la arma el handler con `.into()`.
     fn from(c: OportunidadCreadaVista) -> Self {
         Self {
             oportunidad: c.oportunidad.into(),
@@ -359,6 +374,7 @@ pub struct TareaHechaDto {
 }
 
 impl From<TareaHechaVista> for TareaHechaDto {
+    /// Pasa [`TareaHechaVista`] a [`TareaHechaDto`], el cuerpo de la respuesta; la arma el handler con `.into()`.
     fn from(t: TareaHechaVista) -> Self {
         Self {
             tarea: t.tarea.into(),
@@ -380,6 +396,7 @@ pub struct InteraccionDto {
 }
 
 impl From<InteraccionVista> for InteraccionDto {
+    /// Pasa [`InteraccionVista`] a [`InteraccionDto`], el cuerpo de la respuesta; la arma el handler con `.into()`.
     fn from(i: InteraccionVista) -> Self {
         Self {
             oportunidad_id: i.oportunidad_id.valor(),
@@ -408,6 +425,7 @@ pub struct PasoDto {
 }
 
 impl From<PasoVista> for PasoDto {
+    /// Pasa [`PasoVista`] a [`PasoDto`]; la usan los DTO que la contienen (la ficha).
     fn from(p: PasoVista) -> Self {
         Self {
             tarea_id: p.tarea_id.valor(),
@@ -436,6 +454,7 @@ pub struct EntradaDto {
 }
 
 impl From<EntradaVista> for EntradaDto {
+    /// Pasa [`EntradaVista`] a [`EntradaDto`]; la usan los DTO que la contienen (la ficha).
     fn from(e: EntradaVista) -> Self {
         Self {
             fecha: e.fecha,
@@ -482,6 +501,7 @@ pub struct FichaDto {
 }
 
 impl From<FichaVista> for FichaDto {
+    /// Pasa [`FichaVista`] a [`FichaDto`], el cuerpo de la respuesta; la arma el handler con `.into()`.
     fn from(f: FichaVista) -> Self {
         Self {
             id: f.id.valor(),
@@ -524,6 +544,7 @@ pub struct TareaDeHoyDto {
 }
 
 impl From<TareaDeHoyVista> for TareaDeHoyDto {
+    /// Pasa [`TareaDeHoyVista`] a [`TareaDeHoyDto`], el cuerpo de la respuesta; la arma el handler con `.into()`.
     fn from(t: TareaDeHoyVista) -> Self {
         Self {
             tarea_id: t.tarea_id.valor(),
@@ -549,6 +570,7 @@ pub struct ResumenDto {
 }
 
 impl From<ResumenVista> for ResumenDto {
+    /// Pasa [`ResumenVista`] a [`ResumenDto`], el cuerpo de la respuesta; la arma el handler con `.into()`.
     fn from(r: ResumenVista) -> Self {
         Self {
             sin_atender: r.sin_atender,
@@ -572,6 +594,7 @@ pub struct RendimientoDto {
 }
 
 impl From<RendimientoVista> for RendimientoDto {
+    /// Pasa [`RendimientoVista`] a [`RendimientoDto`], el cuerpo de la respuesta; la arma el handler con `.into()`.
     fn from(r: RendimientoVista) -> Self {
         Self {
             asesor_id: r.asesor_id.valor(),

@@ -97,6 +97,7 @@ where
     E: ConsultaEmpresa,
     P: ConsultaAsesores,
 {
+    /// Arma el servicio con sus puertos de salida (el almacén de escritura, `empresas`, el reloj, `contactos` y `usuarios`); lo compone `apps/api` y lo llaman los handlers por [`ComandosSeguimiento`].
     pub fn nuevo(almacen: A, empresas: E, reloj: R, contactos: C, personas: P) -> Self {
         Self {
             almacen,
