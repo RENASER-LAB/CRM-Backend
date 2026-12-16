@@ -24,12 +24,15 @@ macro_rules! miembro_sql {
 
 mod auditoria;
 mod empresas;
+#[macro_use]
 mod escritura;
 mod filas;
+mod invitaciones;
 mod lectura;
 
 pub use empresas::EmpresasPorApi;
 pub use escritura::EscrituraUsuariosPg;
+pub use invitaciones::{EscrituraInvitacionesPg, LecturaInvitacionesPg, RelojDelSistema, TokensAleatorios};
 pub use lectura::LecturaUsuariosPg;
 
 use sqlx::migrate::Migrator;

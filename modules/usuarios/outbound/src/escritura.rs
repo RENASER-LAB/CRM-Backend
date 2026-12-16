@@ -40,6 +40,33 @@ macro_rules! miembro_escrito_sql {
 /// códigos que borró y los que insertó (los que alimentan la fila de auditoría).
 type RolCambiado = (String, bool, i32, Vec<String>, Vec<String>);
 
+/// La persona de ese correo dentro de la transacción en curso: la crea si es nueva y, si ya existe, la reutiliza sin tocar su
+/// fila, que es compartida entre empresas. Es lo primero que hacen `agregar` y aceptar una invitación.
+pub(crate) async fn persona_de_correo(
+    tx: &mut sqlx::PgConnection,
+    correo: &str,
+    nombre: &str,
+) -> Result<Uuid, ErrorAlmacen> {
+    let nuevo: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO usuarios.usuarios (email, nombre) VALUES ($1, $2)
+         ON CONFLICT ON CONSTRAINT usuarios_email_unico DO NOTHING
+         RETURNING id",
+    )
+    .bind(correo)
+    .bind(nombre)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(error_almacen)?;
+    match nuevo {
+        Some(id) => Ok(id),
+        None => sqlx::query_scalar("SELECT id FROM usuarios.usuarios WHERE email = $1")
+            .bind(correo)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(error_almacen),
+    }
+}
+
 /// Escritura de membresías en PostgreSQL.
 #[derive(Clone)]
 pub struct EscrituraUsuariosPg {
@@ -53,7 +80,7 @@ impl EscrituraUsuariosPg {
 }
 
 /// Traduce el error de escribir una membresía por el nombre de su restricción.
-fn error_al_guardar(e: sqlx::Error) -> ErrorGuardar {
+pub(crate) fn error_al_guardar(e: sqlx::Error) -> ErrorGuardar {
     if viola_unica(&e, "membresias_unica") {
         ErrorGuardar::YaEsMiembro
     } else if viola_foranea(&e, "membresias_rol") {
@@ -76,24 +103,7 @@ impl GuardarMiembro for EscrituraUsuariosPg {
         rol: RolId,
     ) -> Result<Miembro, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let nuevo: Option<Uuid> = sqlx::query_scalar(
-            "INSERT INTO usuarios.usuarios (email, nombre) VALUES ($1, $2)
-             ON CONFLICT ON CONSTRAINT usuarios_email_unico DO NOTHING
-             RETURNING id",
-        )
-        .bind(n.correo.como_texto())
-        .bind(n.nombre.como_texto())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(error_almacen)?;
-        let usuario: Uuid = match nuevo {
-            Some(id) => id,
-            None => sqlx::query_scalar("SELECT id FROM usuarios.usuarios WHERE email = $1")
-                .bind(n.correo.como_texto())
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(error_almacen)?,
-        };
+        let usuario = persona_de_correo(&mut tx, n.correo.como_texto(), n.nombre.como_texto()).await?;
         let fila: Option<FilaCambio> = sqlx::query_as(miembro_escrito_sql!(
             "INSERT INTO usuarios.membresias (empresa_id, usuario_id, rol_id, nombre) VALUES ($1, $2, $3, $4)"
         ))
