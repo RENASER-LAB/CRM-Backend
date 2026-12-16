@@ -138,6 +138,10 @@ async fn el_telefono_y_las_variables_malas_se_rechazan() {
     for malas in [
         vec!["".to_owned()],
         vec!["a".repeat(1025)],
+        // Meta rechaza el salto de línea, la tabulación y más de 4 espacios seguidos en un parámetro (D15).
+        vec!["uno\ndos".to_owned()],
+        vec!["uno\tdos".to_owned()],
+        vec!["uno     dos".to_owned()],
         (0..21).map(|n| n.to_string()).collect(),
     ] {
         let e = s

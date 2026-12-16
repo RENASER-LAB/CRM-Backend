@@ -92,6 +92,17 @@ Lo pide la fase 5 (recordatorios y confirmación del QR, spec de la otra sesión
 - **D14:** errores: `SinNumero`, `PlantillaNoDisponible`, `TelefonoInvalido`, `Almacen` y, además, `EmpresaNoExiste`,
   `EmpresaSuspendida` (no se encola en una empresa suspendida) y `VariablesInvalidas`.
 
+- **D15:** una variable no lleva salto de línea, tabulación ni más de 4 espacios seguidos (si no, `VariablesInvalidas`): Meta rechaza al
+  enviar un parámetro así con el error `(#100) Invalid parameter … Param text cannot have new-line/tab characters or more than 4
+  consecutive spaces` (o `132018`, «Template validation error»). La regla vive solo en `VariableDePlantilla`; el resto de los textos
+  del módulo sí aceptan el salto de línea y la tabulación. **Fuente:** la documentación oficial de Meta lista el `132018` («There's an
+  issue with the parameters in your template») pero **no escribe esta regla** de forma expresa
+  (<https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes>); el texto exacto sale del error
+  que devuelve la propia API de Meta, reportado en foros y soporte de proveedores
+  (<https://help.datacrazy.io/en/articles/10670783-error-132018-invalid-parameters-in-template-whats-app-api>,
+  <https://community.n8n.io/t/400-bad-request-using-whatsapp-templates-values-seems-to-not-be-valid/168096>). Pendiente: que el dueño
+  la confirme con una plantilla real de Meta; mientras tanto la regla es conservadora (rechazar de más es mejor que un envío fallido).
+
 ### Escenarios de aceptación
 18. **[026-A18]** Dada una marca con dos números de WhatsApp, cuando se encola «recordatorio» con dos variables, entonces el mensaje
     del sistema queda en la cola del primer número (el más antiguo), con sus variables y su auditoría `encolar_plantilla` como

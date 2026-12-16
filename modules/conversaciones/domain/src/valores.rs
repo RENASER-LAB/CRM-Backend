@@ -103,13 +103,41 @@ texto_validado!(
     1,
     120
 );
-texto_validado!(
-    /// Un valor con que se llena una plantilla (`{{1}}`, `{{2}}`…).
-    VariableDePlantilla,
-    "variables",
-    1,
-    1024
-);
+/// Un valor con que se llena una plantilla (`{{1}}`, `{{2}}`…). Además de lo de [`texto_libre`], Meta rechaza al enviar un
+/// parámetro con salto de línea, tabulación o más de 4 espacios seguidos (spec 026, D15): aquí se frena al encolar. Solo esta
+/// variable lleva la regla; el resto de los textos aceptan el salto de línea y la tabulación.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VariableDePlantilla(String);
+
+impl VariableDePlantilla {
+    /// El largo mínimo y el máximo, en caracteres.
+    pub const MIN: usize = 1;
+    pub const MAX: usize = 1024;
+    /// Cuántos espacios seguidos admite Meta en un parámetro.
+    const ESPACIOS_SEGUIDOS_MAXIMOS: usize = 4;
+
+    /// Valida con [`texto_libre`] y rechaza saltos de línea, tabulaciones y más de [`Self::ESPACIOS_SEGUIDOS_MAXIMOS`] espacios
+    /// seguidos. Lo usa [`crate::PlantillaAEnviar::nuevo`].
+    pub fn nuevo(texto: &str) -> Result<Self, ErrorDato> {
+        let limpio = texto_libre("variables", texto, Self::MIN, Self::MAX)?;
+        let sin_espacios_de_mas = " ".repeat(Self::ESPACIOS_SEGUIDOS_MAXIMOS + 1);
+        if limpio.contains(['\n', '\t']) || limpio.contains(&sin_espacios_de_mas) {
+            return Err(ErrorDato::nuevo(
+                "variables",
+                format!(
+                    "no puede llevar saltos de línea, tabulaciones ni más de {} espacios seguidos",
+                    Self::ESPACIOS_SEGUIDOS_MAXIMOS
+                ),
+            ));
+        }
+        Ok(Self(limpio))
+    }
+
+    /// El texto ya validado.
+    pub fn como_texto(&self) -> &str {
+        &self.0
+    }
+}
 texto_validado!(
     /// Para qué sirve un número: eventos, cursos, contratación…
     UsoDeLinea,
@@ -291,6 +319,22 @@ mod pruebas {
         ] {
             assert_eq!(TextoMensaje::nuevo(raro).unwrap().como_texto(), raro);
         }
+    }
+
+    #[test]
+    fn la_variable_de_plantilla_no_lleva_saltos_tabulaciones_ni_mas_de_cuatro_espacios() {
+        // Meta rechaza esos valores al enviar (spec 026, D15): se frenan al encolar.
+        for malo in ["uno\ndos", "uno\tdos", "uno     dos", "a\n\nb", "uno      dos"] {
+            let e = VariableDePlantilla::nuevo(malo).unwrap_err();
+            assert_eq!(e.campo, "variables", "{malo:?}");
+        }
+        // Hasta cuatro espacios seguidos está bien, y los de los bordes se recortan.
+        assert_eq!(
+            VariableDePlantilla::nuevo("  uno    dos \n").unwrap().como_texto(),
+            "uno    dos"
+        );
+        // El resto de los textos sí aceptan el salto de línea y la tabulación.
+        assert!(TextoMensaje::nuevo("uno\ndos     tres\tcuatro").is_ok());
     }
 
     #[test]
