@@ -120,6 +120,7 @@ mod pruebas {
         }
     }
 
+    // Seguridad: solo admin-plataforma administra la plataforma.
     #[test]
     fn solo_admin_plataforma_administra_la_plataforma() {
         assert_eq!(admin_plataforma().administrar_plataforma(), Acceso::Permitido);
@@ -129,6 +130,7 @@ mod pruebas {
         );
     }
 
+    // Seguridad: un miembro no ve las empresas ajenas.
     #[test]
     fn un_miembro_activo_ve_su_empresa_y_no_ve_las_ajenas() {
         let p = persona("Marketing", true);
@@ -136,6 +138,8 @@ mod pruebas {
         assert_eq!(p.ver_empresa(B, true), Acceso::Oculto);
     }
 
+    // Aceptación: 003-H3-E4
+    // Seguridad: empresa o membresía suspendida niegan todo, menos a admin-plataforma.
     #[test]
     fn empresa_suspendida_o_membresia_suspendida_niegan_todo_menos_a_admin_plataforma() {
         assert_eq!(persona("Marketing", true).ver_empresa(A, false), Acceso::Oculto);
@@ -147,6 +151,7 @@ mod pruebas {
         assert_eq!(admin_plataforma().ver_empresa(A, false), Acceso::Permitido);
     }
 
+    // Seguridad: solo el Administrador maneja personas; los demás, sin permiso.
     #[test]
     fn solo_el_administrador_maneja_personas_y_los_demas_reciben_sin_permiso() {
         assert_eq!(

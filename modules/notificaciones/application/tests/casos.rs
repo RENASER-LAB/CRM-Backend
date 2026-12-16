@@ -61,6 +61,7 @@ async fn encolar_un_aviso_guarda_un_correo_pendiente_bien_redactado() {
     assert_eq!(f.empresa, EmpresaId::desde(Uuid::from_u128(EMPRESA)));
 }
 
+// Aceptación: 010-R2
 #[tokio::test]
 async fn el_mismo_hecho_dos_veces_deja_un_solo_envio_y_otra_persona_otro() {
     let cola = ColaEnMemoria::default();
@@ -103,6 +104,7 @@ async fn un_correo_invalido_no_se_encola_y_se_dice_por_que() {
     assert!(cola.filas().is_empty());
 }
 
+// Aceptación: 010-R14
 #[tokio::test]
 async fn los_caracteres_de_control_de_los_nombres_no_llegan_al_asunto() {
     let cola = ColaEnMemoria::default();
@@ -150,6 +152,7 @@ async fn encolar_n(cola: &ColaEnMemoria, n: u128) {
     }
 }
 
+// Aceptación: 010-R4
 #[tokio::test]
 async fn un_correo_aceptado_queda_enviado_y_no_se_manda_otra_vez() {
     let cola = ColaEnMemoria::default();
@@ -165,6 +168,7 @@ async fn un_correo_aceptado_queda_enviado_y_no_se_manda_otra_vez() {
     assert_eq!(correo.pedidos().len(), 1);
 }
 
+// Aceptación: 010-R5
 #[tokio::test]
 async fn un_fallo_pasajero_reintenta_con_espera_creciente_hasta_el_tope_y_queda_fallido() {
     let cola = ColaEnMemoria::default();
@@ -223,6 +227,7 @@ async fn un_fallo_pasajero_que_luego_se_arregla_termina_enviado() {
     );
 }
 
+// Aceptación: 010-R5
 #[tokio::test]
 async fn un_fallo_permanente_queda_fallido_al_primer_intento() {
     let cola = ColaEnMemoria::default();
@@ -235,6 +240,7 @@ async fn un_fallo_permanente_queda_fallido_al_primer_intento() {
     assert_eq!(f.ultimo_error.as_deref(), Some("smtp 550"));
 }
 
+// Aceptación: 010-R5
 #[tokio::test]
 async fn un_envio_que_agoto_sus_intentos_por_caidas_no_se_manda_y_pasa_a_fallido() {
     let cola = ColaEnMemoria::default();
@@ -264,6 +270,7 @@ async fn un_envio_que_agoto_sus_intentos_por_caidas_no_se_manda_y_pasa_a_fallido
     assert!(correo.pedidos().is_empty(), "no se manda un envío sin intentos");
 }
 
+// Aceptación: 010-R3
 #[tokio::test]
 async fn el_lote_respeta_su_tamano_y_avisa_si_hay_mas() {
     let cola = ColaEnMemoria::default();
@@ -279,6 +286,7 @@ async fn el_lote_respeta_su_tamano_y_avisa_si_hay_mas() {
     assert_eq!(correo.pedidos().len(), 5);
 }
 
+// Aceptación: 010-R6
 #[tokio::test]
 async fn un_resultado_tardio_no_pisa_a_quien_retomo_el_envio() {
     let cola = ColaEnMemoria::default();
@@ -341,6 +349,7 @@ fn politica() -> PoliticaReintentos {
     PoliticaReintentos::nueva(3, Duration::from_secs(10), Duration::from_secs(60))
 }
 
+// Aceptación: 010-R16
 #[test]
 fn el_arriendo_tiene_que_cubrir_el_lote_entero_mas_el_margen() {
     let por_envio = Duration::from_secs(30);
@@ -357,6 +366,7 @@ fn el_arriendo_tiene_que_cubrir_el_lote_entero_mas_el_margen() {
     );
 }
 
+// Aceptación: 010-R16
 #[test]
 fn un_lote_mas_grande_o_un_envio_mas_lento_piden_mas_arriendo() {
     let arriendo = Duration::from_secs(120);
@@ -372,6 +382,7 @@ fn un_lote_mas_grande_o_un_envio_mas_lento_piden_mas_arriendo() {
     ));
 }
 
+// Aceptación: 010-R16
 #[test]
 fn un_lote_vacio_o_un_tiempo_desmedido_no_pasan() {
     assert_eq!(
