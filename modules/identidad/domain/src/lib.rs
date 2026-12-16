@@ -4,6 +4,10 @@
 /// Rol de realm de Keycloak que administra la plataforma completa (FR-004 y FR-011).
 pub const ROL_ADMIN_PLATAFORMA: &str = "admin-plataforma";
 
+/// Rol de realm de Keycloak de la cuenta de servicio del bot externo (spec 017, D5): solo ella usa `/v1/bot`, y ella no sirve
+/// para las rutas de las personas.
+pub const ROL_BOT: &str = "bot";
+
 /// Tamaño máximo de un token, en bytes. Los de Keycloak miden 1 a 2 KB; uno más grande se rechaza sin preguntar a
 /// Keycloak, así nadie infla la memoria ni las llamadas con tokens enormes.
 pub const TOPE_TOKEN: usize = 4096;
@@ -25,6 +29,8 @@ pub struct DatosToken {
     pub correo: Option<String>,
     pub correo_verificado: bool,
     pub roles: Vec<String>,
+    /// El cliente de Keycloak al que se emitió el token (`client_id`, RFC 7662): en una cuenta de servicio, el cliente mismo.
+    pub cliente: Option<String>,
 }
 
 /// Por qué un token no da una sesión.
@@ -48,6 +54,8 @@ pub struct Sesion {
     sujeto: String,
     correo_verificado: Option<String>,
     admin_plataforma: bool,
+    bot: bool,
+    cliente: Option<String>,
 }
 
 impl Sesion {
@@ -72,6 +80,8 @@ impl Sesion {
             sujeto,
             correo_verificado,
             admin_plataforma: d.roles.iter().any(|r| r == ROL_ADMIN_PLATAFORMA),
+            bot: d.roles.iter().any(|r| r == ROL_BOT),
+            cliente: d.cliente.filter(|c| !c.trim().is_empty()),
         })
     }
 
@@ -88,6 +98,16 @@ impl Sesion {
     /// El correo con el que se puede enlazar la cuenta a una persona; `None` si Keycloak no lo dio verificado.
     pub fn correo_para_enlazar(&self) -> Option<&str> {
         self.correo_verificado.as_deref()
+    }
+
+    /// ¿Es la cuenta de servicio del bot (rol de realm [`ROL_BOT`])?
+    pub fn es_bot(&self) -> bool {
+        self.bot
+    }
+
+    /// El cliente de Keycloak del token, si lo dijo: con él se sabe de qué número es la cuenta del bot.
+    pub fn cliente(&self) -> Option<&str> {
+        self.cliente.as_deref()
     }
 
     /// ¿Tiene el rol de realm [`ROL_ADMIN_PLATAFORMA`]?
@@ -108,6 +128,7 @@ mod pruebas {
             correo: Some(" Rosa@Renaser.pe ".into()),
             correo_verificado: true,
             roles: vec!["offline_access".into()],
+            cliente: None,
         }
     }
 
@@ -159,6 +180,39 @@ mod pruebas {
             Err(ErrorSesion::TokenFueraDeTamano)
         );
         assert_eq!(revisar_token(&"a".repeat(TOPE_TOKEN)), Ok(()));
+    }
+
+    #[test]
+    fn el_cliente_del_token_se_guarda_si_trae_algo() {
+        let con = DatosToken {
+            cliente: Some("bot-linea-a".into()),
+            ..activo()
+        };
+        assert_eq!(Sesion::desde(con).unwrap().cliente(), Some("bot-linea-a"));
+        for vacio in [None, Some(String::new()), Some("  ".into())] {
+            let d = DatosToken {
+                cliente: vacio,
+                ..activo()
+            };
+            assert_eq!(Sesion::desde(d).unwrap().cliente(), None);
+        }
+    }
+
+    #[test]
+    fn el_rol_bot_se_reconoce_y_no_se_confunde_con_otro() {
+        let con_bot = DatosToken {
+            roles: vec![ROL_BOT.into()],
+            ..activo()
+        };
+        assert!(Sesion::desde(con_bot).unwrap().es_bot());
+        for otro in ["Bot", "bot ", "admin-plataforma", "robot"] {
+            let d = DatosToken {
+                roles: vec![otro.into()],
+                ..activo()
+            };
+            assert!(!Sesion::desde(d).unwrap().es_bot(), "{otro}");
+        }
+        assert!(!Sesion::desde(activo()).unwrap().es_bot());
     }
 
     #[test]

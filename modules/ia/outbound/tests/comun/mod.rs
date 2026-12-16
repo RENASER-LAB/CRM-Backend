@@ -29,7 +29,7 @@ pub async fn pool_migrado() -> Option<PgPool> {
     };
     MIGRADO
         .get_or_init(|| async {
-            let dueno = bd::conectar(&url_dueno, 2).await.unwrap();
+            let dueno = bd::conectar_para_migrar(&url_dueno).await.unwrap();
             bd::migrar(
                 &dueno,
                 empresas_outbound::migraciones(),

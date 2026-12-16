@@ -21,6 +21,14 @@ pub struct Membresia {
     pub activa: bool,
 }
 
+/// La cuenta de servicio del bot que hace el pedido: el `client_id` de su cliente de Keycloak. Cada número de WhatsApp tiene la
+/// suya (spec 017, D9); de ella salen la empresa y la línea con las que el bot puede trabajar. Lo deja el middleware del bot
+/// de identidad y lo toman los handlers de `/v1/bot` con `plataforma::http::BotActual`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CuentaBot {
+    pub cliente: String,
+}
+
 /// La persona que hace el pedido. `usuario` es `None` si su cuenta de Keycloak no está enlazada a ninguna persona del
 /// CRM (por ejemplo, un admin-plataforma que no trabaja en ninguna empresa).
 #[derive(Debug, Clone, PartialEq, Eq)]

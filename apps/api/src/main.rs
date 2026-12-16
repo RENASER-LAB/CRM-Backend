@@ -32,7 +32,7 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let agente = crm_api::config_agente(&config.agente)?;
     match &config.url_migraciones {
         Some(url) => {
-            let dueno = bd::conectar(url, 2).await?;
+            let dueno = bd::conectar_para_migrar(url).await?;
             crm_api::migrar(&dueno).await?;
             dueno.close().await;
         }
