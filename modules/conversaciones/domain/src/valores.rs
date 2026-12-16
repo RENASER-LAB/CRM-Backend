@@ -160,6 +160,14 @@ texto_validado!(
     4096
 );
 texto_validado!(
+    /// La clave con que quien encola una plantilla reconoce su pedido (p. ej. «recordatorio:cita-123»): la misma clave en la misma
+    /// empresa es el mismo mensaje (spec 026, D13). Es el límite de la columna `mensajes.clave_sistema`.
+    ClaveDeEncolado,
+    "clave",
+    1,
+    200
+);
+texto_validado!(
     /// El nombre de una plantilla de WhatsApp.
     NombreDePlantilla,
     "nombre",
@@ -330,7 +338,9 @@ mod pruebas {
         }
         // Hasta cuatro espacios seguidos está bien, y los de los bordes se recortan.
         assert_eq!(
-            VariableDePlantilla::nuevo("  uno    dos \n").unwrap().como_texto(),
+            VariableDePlantilla::nuevo("  uno    dos \n")
+                .unwrap()
+                .como_texto(),
             "uno    dos"
         );
         // El resto de los textos sí aceptan el salto de línea y la tabulación.

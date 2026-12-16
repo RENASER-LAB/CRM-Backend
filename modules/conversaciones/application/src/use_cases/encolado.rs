@@ -41,7 +41,8 @@ where
     /// Comprueba que la empresa exista y esté activa, valida la plantilla ([`PlantillaAEnviar::nuevo`]: un nombre inválido no
     /// puede existir, así que es «no disponible»), elige el número con [`ColaDePlantillas::destino`] (antes de tocar contactos: un
     /// pedido que va a fallar no crea nada), busca o crea el contacto con [`ContactosDelChat`] y lo encola con
-    /// [`ColaDePlantillas::encolar`] como `sistema`.
+    /// [`ColaDePlantillas::encolar`] como `sistema`. Con clave, antes de todo eso mira si ya hay un mensaje con ella
+    /// ([`ColaDePlantillas::ya_encolado`]) y lo devuelve; si dos pedidos con la misma clave llegan a la vez, lo resuelve `encolar`.
     async fn encolar(
         &self,
         empresa: EmpresaId,
@@ -49,12 +50,19 @@ where
         telefono: &str,
         plantilla: &str,
         variables: Vec<String>,
+        clave: Option<&str>,
     ) -> Result<MensajeId, ErrorEncolarPlantilla> {
         self.empresa_activa(empresa).await.map_err(de_empresa)?;
-        let plantilla = PlantillaAEnviar::nuevo(plantilla, &variables).map_err(|e| match e.campo {
+        let plantilla = PlantillaAEnviar::nuevo(plantilla, &variables, clave).map_err(|e| match e.campo {
             "variables" => ErrorEncolarPlantilla::VariablesInvalidas(e.motivo),
+            "clave" => ErrorEncolarPlantilla::ClaveInvalida(e.motivo),
             _ => ErrorEncolarPlantilla::PlantillaNoDisponible,
         })?;
+        if let Some(clave) = &plantilla.clave
+            && let Some(ya) = self.almacen.ya_encolado(empresa, clave).await?
+        {
+            return Ok(ya);
+        }
         let destino = self.almacen.destino(empresa, marca, &plantilla).await?;
         let contacto = self
             .contactos

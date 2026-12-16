@@ -23,10 +23,10 @@ use conversaciones_application::{
     RespuestaRapidaVista,
 };
 use conversaciones_domain::{
-    AutorMensaje, Cambio, CambiosCanal, CambiosLinea, CambiosPlantilla, CambiosRespuesta, Conversacion,
-    CursorMensajes, DatosConversacion, EstadoConversacion, EstadoDeCanal, EstadoEntrega, IdExterno,
-    MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, NuevaLinea, NuevaPlantilla, NuevaRespuesta,
-    NuevoCanal, Plantilla, PlantillaAEnviar, Tema, TipoMensaje,
+    AutorMensaje, Cambio, CambiosCanal, CambiosLinea, CambiosPlantilla, CambiosRespuesta, ClaveDeEncolado,
+    Conversacion, CursorMensajes, DatosConversacion, EstadoConversacion, EstadoDeCanal, EstadoEntrega,
+    IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, NuevaLinea, NuevaPlantilla,
+    NuevaRespuesta, NuevoCanal, Plantilla, PlantillaAEnviar, Tema, TipoMensaje,
 };
 use kernel::{
     Actor, Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia,
@@ -116,6 +116,8 @@ pub struct Datos {
     pub catalogo: Vec<(EmpresaId, CanalId, String, bool, PlantillaId)>,
     /// Lo que se encoló como mensaje del sistema: mensaje, número, contacto, plantilla y variables.
     pub encolados: Vec<(MensajeId, CanalId, ContactoId, PlantillaId, Vec<String>)>,
+    /// Las claves de idempotencia de lo encolado: (empresa, clave) -> mensaje.
+    pub claves: HashMap<(EmpresaId, String), MensajeId>,
 }
 
 /// El mundo en memoria: el almacén, las empresas, los asesores, los contactos y el reloj. Se clona para que la prueba mire lo
@@ -1097,10 +1099,19 @@ impl ColaDePlantillas for Mundo {
         })
     }
 
+    async fn ya_encolado(
+        &self,
+        empresa: EmpresaId,
+        clave: &ClaveDeEncolado,
+    ) -> Result<Option<MensajeId>, ErrorEncolarPlantilla> {
+        self.falla()?;
+        Ok(self.con(|d| d.claves.get(&(empresa, clave.como_texto().to_owned())).copied()))
+    }
+
     async fn encolar(
         &self,
         autor: &Autor,
-        _: EmpresaId,
+        empresa: EmpresaId,
         destino: &DestinoDePlantilla,
         contacto: &ContactoDelChat,
         p: &PlantillaAEnviar,
@@ -1113,6 +1124,9 @@ impl ColaDePlantillas for Mundo {
             d.encolados
                 .push((id, destino.canal, contacto.id, destino.plantilla, variables));
             d.auditoria.push((tipo_de(autor), "encolar_plantilla"));
+            if let Some(c) = &p.clave {
+                d.claves.insert((empresa, c.como_texto().to_owned()), id);
+            }
             id
         }))
     }

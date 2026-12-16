@@ -206,6 +206,9 @@ pub enum ErrorEncolarPlantilla {
     /// Las variables no cumplen su regla (hasta 20, de 1 a 1024 caracteres cada una).
     #[error("variables: {0}")]
     VariablesInvalidas(String),
+    /// La clave de idempotencia no cumple su regla (de 1 a 200 caracteres, sin caracteres de control).
+    #[error("clave: {0}")]
+    ClaveInvalida(String),
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }
@@ -219,7 +222,11 @@ pub trait EncolarPlantilla: Send + Sync {
     /// ese número ([`ErrorEncolarPlantilla::PlantillaNoDisponible`]); si hay varios idiomas aprobados, va el primero por idioma. Deja
     /// su fila de auditoría como `sistema`, con el chat y la plantilla, sin el teléfono ni las variables. Devuelve el id del mensaje.
     ///
-    /// **No es idempotente:** llamarla dos veces deja dos mensajes. Quien reintenta debe guardar el [`MensajeId`] devuelto.
+    /// **Idempotencia (`clave`):** con `Some(clave)`, el mismo par (empresa, clave) devuelve siempre el mismo [`MensajeId`] y no
+    /// encola otro, aunque los pedidos lleguen a la vez (lo decide un índice único parcial en la base); la clave identifica el pedido,
+    /// así que un reintento con otro teléfono o variables devuelve el mensaje original. Una clave inválida es
+    /// [`ErrorEncolarPlantilla::ClaveInvalida`]. Con `None` no es idempotente: dos llamadas dejan dos mensajes y quien reintenta debe
+    /// guardar el [`MensajeId`] devuelto.
     fn encolar(
         &self,
         empresa: EmpresaId,
@@ -227,5 +234,6 @@ pub trait EncolarPlantilla: Send + Sync {
         telefono: &str,
         plantilla: &str,
         variables: Vec<String>,
+        clave: Option<&str>,
     ) -> impl Future<Output = Result<MensajeId, ErrorEncolarPlantilla>> + Send;
 }

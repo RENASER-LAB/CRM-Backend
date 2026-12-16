@@ -67,7 +67,7 @@ por esta API.
 16. **[026-A16]** Seguridad: el Administrador de otra empresa recibe 404 en las rutas de esta, y un canal de otra empresa por el
     `PATCH` de la suya es 404; la lista y la API pública no muestran canales ajenos, ni con la seguridad por fila sola.
 17. **[026-A17]** Seguridad: `integracion_id`, `cuenta_anuncios_id` o `version` en el cuerpo del `POST` no se aceptan (422/400) y
-    `crm_app` no puede escribir esas columnas.
+    `crm_app` no puede escribir esas columnas, ni con `UPDATE` ni al insertar un canal (`42501`; migración `0005`).
 
 ## Encolar una plantilla para otro módulo (`EncolarPlantilla`)
 Lo pide la fase 5 (recordatorios y confirmación del QR, spec de la otra sesión). Va en el mismo módulo y la misma rama, en
@@ -87,8 +87,17 @@ Lo pide la fase 5 (recordatorios y confirmación del QR, spec de la otra sesión
 - **D12:** auditoría `encolar_plantilla` como `sistema`, en la misma transacción, con ids y cantidad de variables; nunca el teléfono
   ni los valores. Primero se elige el número y la plantilla y, solo si existen, se busca o crea el contacto: un pedido que va a fallar
   no crea contactos.
-- **D13:** **no es idempotente**: la firma no trae `id_externo`; llamarla dos veces deja dos mensajes. Quien reintenta debe guardar el
-  `MensajeId` devuelto. Si más adelante hace falta, se suma una clave de idempotencia sin romper la firma.
+- **D13:** idempotencia **opcional por clave**. La firma queda
+  `encolar(empresa, marca, telefono, plantilla, variables, clave: Option<&str>)` (la clave va al final: es lo opcional y así no
+  mueve a los demás). Con `Some(clave)`, el mismo par (empresa, clave) devuelve siempre el mismo `MensajeId` y no encola otro; la
+  clave identifica el pedido, así que un reintento con otro teléfono o variables devuelve el mensaje original (y sin volver a
+  buscar contacto, número ni plantilla, así que responde igual aunque el número ya se haya desconectado). Con `None` **no es
+  idempotente**, como antes: dos llamadas dejan dos mensajes y quien reintenta debe guardar el `MensajeId`. La clave tiene de 1 a 200
+  caracteres, sin caracteres de control (`ClaveInvalida`). Se guarda en la columna nueva `mensajes.clave_sistema` (migración `0005`),
+  **no** en `id_externo`: esa es de los `wamid` de Meta y del bot, y mezclarlas haría chocar una clave con un id de WhatsApp. Solo un
+  mensaje del `sistema` la lleva (CHECK) y es única por empresa (índice único parcial `mensajes_clave_sistema_unica`). Dos pedidos a la
+  vez con la misma clave los resuelve ese índice, no una lectura previa: el que llega segundo no inserta (`ON CONFLICT … DO NOTHING`),
+  deshace su transacción (también el chat que había tocado) y devuelve el id del que ganó. El reintento no audita otra vez.
 - **D14:** errores: `SinNumero`, `PlantillaNoDisponible`, `TelefonoInvalido`, `Almacen` y, además, `EmpresaNoExiste`,
   `EmpresaSuspendida` (no se encola en una empresa suspendida) y `VariablesInvalidas`.
 
@@ -119,6 +128,10 @@ Lo pide la fase 5 (recordatorios y confirmación del QR, spec de la otra sesión
     chat resuelto abre uno nuevo; en los dos casos no cambia `ultimo_mensaje_contacto_en` (no se abre la ventana de 24 h).
 24. **[026-A24]** Seguridad: la auditoría de lo encolado no guarda el teléfono ni las variables, y `crm_app` no puede cambiar las
     variables ni el cuerpo de un mensaje ya guardado (solo el estado de entrega y el id externo).
+25. **[026-A25]** Dada una clave, cuando se encola dos veces con ella (o doce a la vez), entonces el mismo `MensajeId`, un solo mensaje,
+    una sola salida, un solo chat y una sola auditoría; otra clave, ninguna, u otra empresa dan otro mensaje; una clave de más de 200
+    caracteres o vacía es `ClaveInvalida`. Seguridad: la base solo admite la clave en un mensaje del `sistema` y no la repite en la
+    empresa.
 
 ## Fuera de alcance
 La conexión real con Meta o TikTok, la clave foránea de `integracion_id` y `cuenta_anuncios_id`, los permisos por marca de cada

@@ -65,6 +65,7 @@ async fn encolar(
         telefono,
         plantilla,
         vec!["Ana".into(), "20 de diciembre".into()],
+        None,
     )
     .await
 }
@@ -145,7 +146,7 @@ async fn el_telefono_y_las_variables_malas_se_rechazan() {
         (0..21).map(|n| n.to_string()).collect(),
     ] {
         let e = s
-            .encolar(EMPRESA, MARCA, "+51987654321", "recordatorio", malas)
+            .encolar(EMPRESA, MARCA, "+51987654321", "recordatorio", malas, None)
             .await
             .unwrap_err();
         assert!(matches!(e, ErrorEncolarPlantilla::VariablesInvalidas(_)), "{e:?}");
@@ -159,7 +160,7 @@ async fn una_empresa_suspendida_o_ajena_no_encola_y_una_caida_se_informa() {
     // Seguridad: la marca de otra empresa no encuentra número (no se cruzan empresas) y una empresa suspendida no encola.
     let (m, s) = mundo();
     assert_eq!(
-        s.encolar(OTRA_EMPRESA, MARCA, "+51987654321", "recordatorio", vec![])
+        s.encolar(OTRA_EMPRESA, MARCA, "+51987654321", "recordatorio", vec![], None)
             .await
             .unwrap_err(),
         ErrorEncolarPlantilla::SinNumero
@@ -170,7 +171,8 @@ async fn una_empresa_suspendida_o_ajena_no_encola_y_una_caida_se_informa() {
             MARCA,
             "+51987654321",
             "recordatorio",
-            vec![]
+            vec![],
+            None,
         )
         .await
         .unwrap_err(),
@@ -192,4 +194,48 @@ async fn una_empresa_suspendida_o_ajena_no_encola_y_una_caida_se_informa() {
         ErrorEncolarPlantilla::Almacen(ErrorAlmacen::NoDisponible)
     );
     assert!(m.con(|d| d.encolados.is_empty()));
+}
+
+#[tokio::test]
+async fn con_clave_el_mismo_pedido_devuelve_el_mismo_mensaje_y_no_encola_otro() {
+    // Aceptación: 026-A25
+    let (m, s) = mundo();
+    let pedir = |clave: Option<&'static str>, telefono: &'static str| {
+        s.encolar(
+            EMPRESA,
+            MARCA,
+            telefono,
+            "recordatorio",
+            vec!["Ana".into()],
+            clave,
+        )
+    };
+    let primero = pedir(Some("cita-1"), "+51987654321").await.unwrap();
+    // El reintento, aunque llegue con otro teléfono, devuelve el original: la clave identifica el pedido.
+    assert_eq!(pedir(Some("cita-1"), "+51987654321").await.unwrap(), primero);
+    assert_eq!(pedir(Some(" cita-1 "), "+51911111111").await.unwrap(), primero);
+    assert_eq!(m.con(|d| d.encolados.len()), 1);
+    assert_eq!(
+        m.con(|d| d.llamadas_a_contactos),
+        1,
+        "el reintento no buscó contacto"
+    );
+    assert_eq!(m.auditoria(), vec![("sistema", "encolar_plantilla")]);
+    // Otra clave es otro mensaje; sin clave no es idempotente.
+    assert_ne!(pedir(Some("cita-2"), "+51987654321").await.unwrap(), primero);
+    assert_ne!(pedir(None, "+51987654321").await.unwrap(), primero);
+    assert_ne!(pedir(None, "+51987654321").await.unwrap(), primero);
+    assert_eq!(m.con(|d| d.encolados.len()), 4);
+    // La clave mala se rechaza y no deja nada.
+    for mala in ["", "   ", "con\0nulo", &"a".repeat(201)] {
+        let e = s
+            .encolar(EMPRESA, MARCA, "+51987654321", "recordatorio", vec![], Some(mala))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(e, ErrorEncolarPlantilla::ClaveInvalida(_)),
+            "{mala:?}: {e:?}"
+        );
+    }
+    assert_eq!(m.con(|d| d.encolados.len()), 4);
 }

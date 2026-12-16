@@ -46,6 +46,7 @@ async fn encolar(m: &Mundo, s: &ComandosDelBot, tel: &str) -> Result<MensajeId, 
         tel,
         "seguimiento",
         vec!["Ana".into(), "20 de diciembre".into()],
+        None,
     )
     .await
 }
@@ -150,7 +151,7 @@ async fn elige_el_primer_numero_de_la_marca_y_exige_la_plantilla_aprobada() {
     let marca = MarcaId::desde(m.marca);
     for nombre in ["borrador", "no_existe"] {
         let e = s
-            .encolar(empresa(&m), marca, &tel, nombre, vec![])
+            .encolar(empresa(&m), marca, &tel, nombre, vec![], None)
             .await
             .unwrap_err();
         assert_eq!(e, ErrorEncolarPlantilla::PlantillaNoDisponible, "{nombre}");
@@ -161,7 +162,7 @@ async fn elige_el_primer_numero_de_la_marca_y_exige_la_plantilla_aprobada() {
         ErrorEncolarPlantilla::TelefonoInvalido
     );
     let e = s
-        .encolar(empresa(&m), marca, &tel, "seguimiento", vec!["".into()])
+        .encolar(empresa(&m), marca, &tel, "seguimiento", vec!["".into()], None)
         .await
         .unwrap_err();
     assert!(matches!(e, ErrorEncolarPlantilla::VariablesInvalidas(_)), "{e:?}");
@@ -174,6 +175,7 @@ async fn elige_el_primer_numero_de_la_marca_y_exige_la_plantilla_aprobada() {
             &telefono(),
             "seguimiento",
             vec![],
+            None,
         )
         .await
         .unwrap_err();
@@ -292,6 +294,7 @@ async fn una_empresa_suspendida_o_ajena_no_encola() {
             &telefono(),
             "seguimiento",
             vec![],
+            None,
         )
         .await
         .unwrap_err();
@@ -304,6 +307,7 @@ async fn una_empresa_suspendida_o_ajena_no_encola() {
             &telefono(),
             "seguimiento",
             vec![],
+            None,
         )
         .await
         .unwrap_err();
@@ -340,4 +344,130 @@ async fn el_contrato_de_la_cola_trae_las_variables_vacias_en_un_mensaje_del_equi
     let lote = arrendar(&m, &m.bot).await;
     assert_eq!(lote.len(), 1);
     assert_eq!(lote[0]["variables"], json!([]));
+}
+
+/// Encola «seguimiento» con una clave de idempotencia.
+async fn encolar_con_clave(
+    m: &Mundo,
+    s: &ComandosDelBot,
+    tel: &str,
+    clave: &str,
+) -> Result<MensajeId, ErrorEncolarPlantilla> {
+    s.encolar(
+        empresa(m),
+        MarcaId::desde(m.marca),
+        tel,
+        "seguimiento",
+        vec!["Ana".into(), "20 de diciembre".into()],
+        Some(clave),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn con_clave_el_mismo_pedido_deja_un_solo_mensaje_aunque_se_repita() {
+    // Aceptación: 026-A25
+    let Some((m, s)) = montar().await else { return };
+    let tel = telefono();
+    let primero = encolar_con_clave(&m, &s, &tel, "cita-1").await.unwrap();
+    assert_eq!(encolar_con_clave(&m, &s, &tel, "cita-1").await.unwrap(), primero);
+    assert_eq!(m.contar("mensajes", "autor_tipo = 'sistema'").await, 1);
+    assert_eq!(m.contar("salidas", "true").await, 1);
+    assert_eq!(
+        m.contar("auditoria", "accion = 'encolar_plantilla'").await,
+        1,
+        "el reintento no audita otra vez"
+    );
+    // Otra clave, o sin clave, es otro mensaje; la misma clave en otra empresa también.
+    assert_ne!(encolar_con_clave(&m, &s, &tel, "cita-2").await.unwrap(), primero);
+    assert_ne!(encolar(&m, &s, &tel).await.unwrap(), primero);
+    assert_eq!(m.contar("mensajes", "autor_tipo = 'sistema'").await, 3);
+    let Some((otra, s_otra)) = montar().await else {
+        return;
+    };
+    let de_otra = encolar_con_clave(&otra, &s_otra, &tel, "cita-1").await.unwrap();
+    assert_ne!(de_otra, primero);
+    // La clave mala se rechaza.
+    let e = encolar_con_clave(&m, &s, &tel, "").await.unwrap_err();
+    assert!(matches!(e, ErrorEncolarPlantilla::ClaveInvalida(_)), "{e:?}");
+    // El reintento responde con el original aunque el número ya no esté: el pedido ya se hizo.
+    m.sql(&format!(
+        "UPDATE conversaciones.canales SET estado = 'desconectado' WHERE id = '{}'",
+        m.linea
+    ))
+    .await;
+    assert_eq!(encolar_con_clave(&m, &s, &tel, "cita-1").await.unwrap(), primero);
+}
+
+#[tokio::test]
+async fn varios_pedidos_a_la_vez_con_la_misma_clave_dejan_un_solo_mensaje() {
+    // Aceptación: 026-A25
+    // Seguridad: la carrera la decide el índice único de la base, no una lectura previa.
+    let Some((m, s)) = montar().await else { return };
+    let m = Arc::new(m);
+    let tel = telefono();
+    let tareas: Vec<_> = (0..12)
+        .map(|_| {
+            let (m, s, tel) = (m.clone(), s.clone(), tel.clone());
+            tokio::spawn(async move { encolar_con_clave(&m, &s, &tel, "carrera-1").await })
+        })
+        .collect();
+    let mut ids = Vec::new();
+    for t in tareas {
+        ids.push(t.await.unwrap().unwrap());
+    }
+    assert!(
+        ids.iter().all(|i| *i == ids[0]),
+        "todos devuelven el mismo id: {ids:?}"
+    );
+    assert_eq!(m.contar("mensajes", "autor_tipo = 'sistema'").await, 1);
+    assert_eq!(m.contar("salidas", "true").await, 1);
+    assert_eq!(m.contar("conversaciones", "true").await, 1, "y un solo chat");
+    assert_eq!(m.contar("auditoria", "accion = 'encolar_plantilla'").await, 1);
+}
+
+/// Lo que dice PostgreSQL al ejecutar `sentencia` como dueño de las tablas, fijado a la empresa del mundo: su código SQLSTATE y el
+/// nombre de la restricción que falló.
+async fn fallo_de(m: &Mundo, sentencia: &str) -> Option<(String, Option<String>)> {
+    let mut tx = plataforma::bd::transaccion_de(&m.dueno, empresa(m))
+        .await
+        .unwrap();
+    match sqlx::query(sqlx::AssertSqlSafe(sentencia.to_owned()))
+        .execute(&mut *tx)
+        .await
+    {
+        Err(sqlx::Error::Database(d)) => Some((
+            d.code().map(|c| c.into_owned()).unwrap_or_default(),
+            d.constraint().map(str::to_owned),
+        )),
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn la_clave_solo_la_lleva_un_mensaje_del_sistema_y_no_se_repite() {
+    // Aceptación: 026-A25
+    // Seguridad: la base rechaza una clave en un mensaje de otro autor (CHECK) y dos iguales en la misma empresa (índice único).
+    let Some((m, s)) = montar().await else { return };
+    let tel = telefono();
+    encolar_con_clave(&m, &s, &tel, "unica").await.unwrap();
+    let chat = m.chat_de(&m.ana.0).await;
+    for (autor, codigo, restriccion) in [
+        ("ia", "23514", "mensajes_clave_sistema"),
+        ("sistema", "23505", "mensajes_clave_sistema_unica"),
+    ] {
+        let r = fallo_de(
+            &m,
+            &format!(
+                "INSERT INTO conversaciones.mensajes (empresa_id, conversacion_id, canal_id, autor_tipo, tipo, contenido, clave_sistema)
+                 SELECT empresa_id, id, canal_id, '{autor}', 'texto', 'x', 'unica' FROM conversaciones.conversaciones WHERE id = '{chat}'"
+            ),
+        )
+        .await;
+        assert_eq!(
+            r,
+            Some((codigo.to_owned(), Some(restriccion.to_owned()))),
+            "{autor}"
+        );
+    }
 }

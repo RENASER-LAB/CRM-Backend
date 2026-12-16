@@ -31,7 +31,7 @@ pub use mensajes::{
     ADELANTO_TOLERADO, MensajeDelEquipo, MensajeNuevo, NuevaCalificacion, NuevoPase, Plantilla, Saliente,
 };
 pub use valores::{
-    ClienteDeBot, CuerpoDePlantilla, IdExterno, IdiomaDePlantilla, MotivoDePase, NombreDeCanal,
-    NombreDeLinea, NombreDePlantilla, Nota, NotaDePase, RazonDeCalificacion, ResumenDePase, TelefonoDeLinea,
-    TextoDeRespuesta, TextoMensaje, TituloDeRespuesta, UsoDeLinea, VariableDePlantilla,
+    ClaveDeEncolado, ClienteDeBot, CuerpoDePlantilla, IdExterno, IdiomaDePlantilla, MotivoDePase,
+    NombreDeCanal, NombreDeLinea, NombreDePlantilla, Nota, NotaDePase, RazonDeCalificacion, ResumenDePase,
+    TelefonoDeLinea, TextoDeRespuesta, TextoMensaje, TituloDeRespuesta, UsoDeLinea, VariableDePlantilla,
 };

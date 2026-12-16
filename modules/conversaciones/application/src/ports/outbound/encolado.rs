@@ -3,7 +3,7 @@
 
 use super::externos::ContactoDelChat;
 use conversaciones_api::ErrorEncolarPlantilla;
-use conversaciones_domain::PlantillaAEnviar;
+use conversaciones_domain::{ClaveDeEncolado, PlantillaAEnviar};
 use kernel::{Autor, CanalId, EmpresaId, MarcaId, MensajeId, PlantillaId};
 use std::future::Future;
 
@@ -26,9 +26,18 @@ pub trait ColaDePlantillas: Send + Sync {
         plantilla: &PlantillaAEnviar,
     ) -> impl Future<Output = Result<DestinoDePlantilla, ErrorEncolarPlantilla>> + Send;
 
+    /// El mensaje que ya se encoló con esa clave en la empresa, si lo hay. Una lectura: el reintento de un pedido responde con el
+    /// mismo id aunque el número o la plantilla ya no estén disponibles.
+    fn ya_encolado(
+        &self,
+        empresa: EmpresaId,
+        clave: &ClaveDeEncolado,
+    ) -> impl Future<Output = Result<Option<MensajeId>, ErrorEncolarPlantilla>> + Send;
+
     /// En UNA transacción: abre o reutiliza el chat del contacto en ese número, guarda el mensaje del `sistema` (con el cuerpo de la
     /// plantilla y sus variables), lo deja en la cola de salida y anota `encolar_plantilla`. Si la plantilla ya no está aprobada,
-    /// [`ErrorEncolarPlantilla::PlantillaNoDisponible`] y no queda nada.
+    /// [`ErrorEncolarPlantilla::PlantillaNoDisponible`] y no queda nada. Con clave ([`PlantillaAEnviar::clave`]): si otro pedido con
+    /// la misma clave se adelantó (también a la vez), no deja nada y devuelve el id de ese.
     fn encolar(
         &self,
         autor: &Autor,
