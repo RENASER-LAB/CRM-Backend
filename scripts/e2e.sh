@@ -94,8 +94,17 @@ FALLAS=0
 codigo_otp() { scripts/codigo-otp.sh "${1:-0}"; }
 # sesion USUARIO VARIABLE → pide un token real a Keycloak (cliente de pruebas «crm-pruebas», con la clave y el código
 # OTP de la cuenta, que es obligatorio) y lo deja en VARIABLE; el refresh queda en VARIABLE_REFRESCO, para cerrar la sesión.
+# Keycloak no acepta dos veces el mismo código OTP de una cuenta: si scripts/e2e-ingreso.py ya usó la ventana de 30 s que
+# toca ahora (usa la siguiente, +1, con «plataforma»), el pedido falla y no da token. Entonces se espera a la ventana que
+# sigue y se repite, hasta 3 veces; así el E2E no depende de cuánto tardó cada sección (falló en el CI del PR #20).
 sesion() {
-  local r; r=$(curl -s -d grant_type=password -d client_id=crm-pruebas -d "username=$1" -d password=solo-pruebas -d "totp=$(codigo_otp)" "$OIDC/token")
+  local r intento
+  for intento in 1 2 3; do
+    r=$(curl -s -d grant_type=password -d client_id=crm-pruebas -d "username=$1" -d password=solo-pruebas -d "totp=$(codigo_otp)" "$OIDC/token")
+    [[ $(jq -r '.access_token // empty' <<<"$r") != "" ]] && break
+    echo "  (sesión de $1 rechazada: $(jq -r '.error_description // .error // "sin respuesta"' <<<"$r"); se espera la ventana OTP que sigue)" >&2
+    sleep $((31 - $(date +%s) % 30))
+  done
   printf -v "$2" '%s' "$(jq -r .access_token <<<"$r")"
   printf -v "${2}_REFRESCO" '%s' "$(jq -r .refresh_token <<<"$r")"
 }
