@@ -7,6 +7,7 @@ use kernel::{Autor, EmpresaId, ErrorAlmacen, Limite, Membresia, Permiso, RolId, 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
+use usuarios_api::Destinatario;
 use usuarios_application::ports::outbound::{
     ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarMiembro, GuardarPermisosRol, GuardarRolesBase,
     LeerMiembros, LeerPermisosRol, LeerRoles, PersonasGlobales,
@@ -349,6 +350,29 @@ impl PersonasGlobales for Almacen {
                 activa: m.estado == EstadoMembresia::Activa,
             })
             .collect())
+    }
+
+    /// Las personas activas de la empresa con ese rol, como la consulta de PostgreSQL (en el doble no hay cuentas
+    /// bloqueadas).
+    async fn activos_con_rol(
+        &self,
+        empresa: EmpresaId,
+        rol: &str,
+    ) -> Result<Vec<Destinatario>, ErrorAlmacen> {
+        let mut v: Vec<Destinatario> = self
+            .miembros
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(e, m)| *e == empresa && m.rol.nombre == rol && m.estado == EstadoMembresia::Activa)
+            .map(|(_, m)| Destinatario {
+                usuario: m.usuario_id,
+                correo: m.correo.como_texto().to_owned(),
+                nombre: m.nombre.como_texto().to_owned(),
+            })
+            .collect();
+        v.sort_by_key(|d| d.usuario);
+        Ok(v)
     }
 }
 

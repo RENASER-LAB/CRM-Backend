@@ -4,6 +4,7 @@
 use crate::vista::{MiembroVista, PermisosRolVista, RolVista};
 use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, RolId, UsuarioId};
 use std::future::Future;
+use usuarios_api::Destinatario;
 use usuarios_domain::EstadoMembresia;
 
 /// Personas en todas sus empresas, para reconocer a quien inicia sesión.
@@ -16,6 +17,12 @@ pub trait PersonasGlobales: Send + Sync {
         &self,
         usuario: UsuarioId,
     ) -> impl Future<Output = Result<Vec<Membresia>, ErrorAlmacen>> + Send;
+    /// Las personas activas (en la empresa y en el CRM) con ese rol, hasta `TOPE_DESTINATARIOS`.
+    fn activos_con_rol(
+        &self,
+        empresa: EmpresaId,
+        rol: &str,
+    ) -> impl Future<Output = Result<Vec<Destinatario>, ErrorAlmacen>> + Send;
 }
 
 /// Los roles de una empresa.

@@ -14,6 +14,7 @@ use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgConnection, PgPool};
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
+use usuarios_api::{Destinatario, TOPE_DESTINATARIOS};
 use usuarios_application::ports::outbound::{LeerMiembros, LeerPermisosRol, LeerRoles, PersonasGlobales};
 use usuarios_application::{MiembroVista, PermisosRolVista, RolVista};
 use usuarios_domain::EstadoMembresia;
@@ -231,6 +232,40 @@ impl PersonasGlobales for LecturaUsuariosPg {
                 .await
                 .map_err(error_almacen)?;
         Ok(filas.into_iter().map(Membresia::from).collect())
+    }
+
+    /// Las personas con la membresía activa y la cuenta activa, con ese rol (por nombre), en una transacción fijada a la
+    /// empresa ([`transaccion_de`]): la seguridad por fila no deja ver otra. Correo y nombre salen igual que en
+    /// `miembro_sql!` (el nombre es el que le puso esa empresa).
+    async fn activos_con_rol(
+        &self,
+        empresa: EmpresaId,
+        rol: &str,
+    ) -> Result<Vec<Destinatario>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas: Vec<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT u.id, u.email, m.nombre
+             FROM usuarios.membresias m
+             JOIN usuarios.usuarios u ON u.id = m.usuario_id
+             JOIN usuarios.roles r ON r.empresa_id = m.empresa_id AND r.id = m.rol_id
+             WHERE m.empresa_id = $1 AND r.nombre = $2 AND m.estado = 'activa' AND u.estado = 'activo'
+             ORDER BY u.id LIMIT $3",
+        )
+        .bind(empresa.valor())
+        .bind(rol)
+        .bind(i64::from(TOPE_DESTINATARIOS))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(filas
+            .into_iter()
+            .map(|(id, correo, nombre)| Destinatario {
+                usuario: UsuarioId::desde(id),
+                correo,
+                nombre,
+            })
+            .collect())
     }
 }
 

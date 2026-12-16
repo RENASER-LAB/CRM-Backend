@@ -9,7 +9,7 @@ use crate::ports::outbound::{
 };
 use crate::vista::{MiembroVista, PermisoVista, PermisosRolVista, RolVista};
 use kernel::{Acceso, Actor, EmpresaId, ErrorAlmacen, Membresia, Pagina, Permiso, RolId, UsuarioId};
-use usuarios_api::ConsultaPersonas;
+use usuarios_api::{ConsultaPersonas, Destinatario};
 use usuarios_domain::EstadoMembresia;
 
 /// Las consultas, genéricas sobre el almacén de lectura y la consulta a empresas (DIP).
@@ -130,5 +130,14 @@ where
     /// Sus membresías en todas sus empresas, con [`PersonasGlobales::membresias_de`].
     async fn membresias(&self, usuario: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
         self.lectura.membresias_de(usuario).await
+    }
+
+    /// Las personas activas con ese rol, con [`PersonasGlobales::activos_con_rol`].
+    async fn miembros_con_rol(
+        &self,
+        empresa: EmpresaId,
+        rol: &str,
+    ) -> Result<Vec<Destinatario>, ErrorAlmacen> {
+        self.lectura.activos_con_rol(empresa, rol).await
     }
 }

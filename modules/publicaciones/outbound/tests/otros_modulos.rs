@@ -23,7 +23,7 @@ use publicaciones_outbound::{
 };
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
-use usuarios_api::ConsultaPersonas;
+use usuarios_api::{ConsultaPersonas, Destinatario};
 use uuid::Uuid;
 
 const EMPRESA: EmpresaId = EmpresaId::desde(Uuid::from_u128(1));
@@ -448,6 +448,10 @@ impl ConsultaPersonas for PersonasFalsas {
     }
     async fn membresias(&self, _: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
         Ok(self.0.clone())
+    }
+    /// Publicaciones no avisa por rol: el doble no devuelve a nadie.
+    async fn miembros_con_rol(&self, _: EmpresaId, _: &str) -> Result<Vec<Destinatario>, ErrorAlmacen> {
+        Ok(Vec::new())
     }
 }
 
