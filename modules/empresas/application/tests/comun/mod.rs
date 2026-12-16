@@ -1,6 +1,6 @@
 //! Almacén en memoria con el mismo contrato que el de PostgreSQL (LSP): slug y RUC únicos, versión que sube y
 //! conflicto si la versión no coincide. Solo para pruebas: si el candado se envenena, la prueba debe caerse.
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, dead_code)]
 
 use empresas_application::EmpresaVista;
 use empresas_application::ports::outbound::{CargarEmpresa, ErrorGuardar, GuardarEmpresa, LeerEmpresas};

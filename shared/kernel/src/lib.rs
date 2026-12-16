@@ -51,6 +51,7 @@ id!(
     ContactoId,
     "un contacto: la persona interesada, una sola vez por empresa"
 );
+id!(MarcaId, "una marca de una empresa");
 
 /// Versión de un registro para que dos ediciones simultáneas no se pisen: se edita solo si coincide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
