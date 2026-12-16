@@ -14,7 +14,7 @@ pub use contactos::{ErrorContacto, LeerContactos, ResolverContacto};
 pub use empresa::{ConsultaEmpresa, EstadoEmpresa};
 pub use escritura::{
     ErrorGuardar, GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada,
-    OportunidadGuardada, TareaGuardada, TareaHecha,
+    MovimientoDeEtapa, OportunidadGuardada, TareaGuardada, TareaHecha,
 };
 pub use lectura::{
     BandejaLeida, CriterioBandeja, EntradaLeida, FichaLeida, LeerBandeja, LeerFicha, LeerIndicadores,

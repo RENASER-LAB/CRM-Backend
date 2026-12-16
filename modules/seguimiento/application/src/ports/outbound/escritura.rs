@@ -64,6 +64,15 @@ pub struct InteraccionGuardada {
     pub marco_atencion: bool,
 }
 
+/// Lo que pide mover una oportunidad de etapa: a dónde, con qué versión se leyó y a qué hora se pide (de ella cuelga la
+/// cadencia nueva si se reabre).
+#[derive(Debug, Clone, Copy)]
+pub struct MovimientoDeEtapa<'a> {
+    pub cambio: &'a CambioDeEtapa,
+    pub version: Version,
+    pub ahora: OffsetDateTime,
+}
+
 /// Escribir oportunidades.
 pub trait GuardarOportunidad: Send + Sync {
     /// En una transacción: el lead (si trae origen), la oportunidad en `nuevo` con su primera fila de historial, sus tareas de
@@ -86,9 +95,7 @@ pub trait GuardarOportunidad: Send + Sync {
         empresa: EmpresaId,
         alcance: Alcance,
         oportunidad: OportunidadId,
-        cambio: &CambioDeEtapa,
-        version: Version,
-        ahora: OffsetDateTime,
+        movimiento: MovimientoDeEtapa<'_>,
     ) -> impl Future<Output = Result<Oportunidad, ErrorGuardar>> + Send;
     /// Cambia el asesor solo si `version` coincide; pasa también las tareas pendientes al nuevo asesor y anota
     /// `cambiar_asesor`. Pedir el mismo asesor no cambia nada.

@@ -9,7 +9,7 @@ use crate::ports::inbound::{
 };
 use crate::ports::outbound::{
     ConsultaAsesores, ConsultaEmpresa, ErrorContacto, ErrorGuardar, EstadoEmpresa, GuardarInteraccion,
-    GuardarOportunidad, GuardarTarea, Reloj, ResolverContacto, TareaGuardada, TareaHecha,
+    GuardarOportunidad, GuardarTarea, MovimientoDeEtapa, Reloj, ResolverContacto, TareaGuardada, TareaHecha,
 };
 use crate::vista::{InteraccionVista, OportunidadCreadaVista, OportunidadVista, TareaHechaVista, TareaVista};
 use kernel::{Actor, Autor, EmpresaId, ErrorAlmacen, OportunidadId, Permiso, TareaId, UsuarioId};
@@ -192,9 +192,11 @@ where
                 empresa,
                 alcance,
                 oportunidad,
-                &cambio,
-                d.version,
-                self.reloj.ahora(),
+                MovimientoDeEtapa {
+                    cambio: &cambio,
+                    version: d.version,
+                    ahora: self.reloj.ahora(),
+                },
             )
             .await?;
         Ok(OportunidadVista::from(&o))

@@ -14,9 +14,9 @@ use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
 use seguimiento_application::Alcance;
 use seguimiento_application::ports::outbound::{
     ErrorGuardar, GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada,
-    OportunidadGuardada, TareaGuardada, TareaHecha,
+    MovimientoDeEtapa, OportunidadGuardada, TareaGuardada, TareaHecha,
 };
-use seguimiento_domain::{CambioDeEtapa, NuevaInteraccion, NuevaOportunidad, Oportunidad, cadencia_de};
+use seguimiento_domain::{NuevaInteraccion, NuevaOportunidad, Oportunidad, cadencia_de};
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -256,10 +256,13 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
         empresa: EmpresaId,
         alcance: Alcance,
         oportunidad: OportunidadId,
-        cambio: &CambioDeEtapa,
-        version: Version,
-        ahora: OffsetDateTime,
+        movimiento: MovimientoDeEtapa<'_>,
     ) -> Result<Oportunidad, ErrorGuardar> {
+        let MovimientoDeEtapa {
+            cambio,
+            version,
+            ahora,
+        } = movimiento;
         let persona = alcance.persona().map(UsuarioId::valor);
         let cadencia = cadencia_de(ahora);
         let canales: Vec<&str> = cadencia.iter().map(|t| t.paso.canal.como_texto()).collect();

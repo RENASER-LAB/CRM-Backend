@@ -11,13 +11,13 @@ use kernel::{
 use seguimiento_application::ports::outbound::{
     BandejaLeida, ConsultaAsesores, ConsultaEmpresa, CriterioBandeja, ErrorContacto, ErrorGuardar,
     EstadoEmpresa, FichaLeida, GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada,
-    LeerBandeja, LeerContactos, LeerFicha, LeerIndicadores, LeerKanban, LeerTareasDeHoy, OportunidadGuardada,
-    Reloj, ResolverContacto, TareaGuardada, TareaHecha,
+    LeerBandeja, LeerContactos, LeerFicha, LeerIndicadores, LeerKanban, LeerTareasDeHoy, MovimientoDeEtapa,
+    OportunidadGuardada, Reloj, ResolverContacto, TareaGuardada, TareaHecha,
 };
 use seguimiento_application::{
     Alcance, ColumnaVista, ContactoVista, RendimientoVista, ResumenVista, TareaDeHoyVista,
 };
-use seguimiento_domain::{CambioDeEtapa, Etapa, NuevaInteraccion, NuevaOportunidad, Oportunidad};
+use seguimiento_domain::{Etapa, NuevaInteraccion, NuevaOportunidad, Oportunidad};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
@@ -304,10 +304,9 @@ impl GuardarOportunidad for Almacen {
         empresa: EmpresaId,
         alcance: Alcance,
         oportunidad: OportunidadId,
-        cambio: &CambioDeEtapa,
-        version: Version,
-        _ahora: OffsetDateTime,
+        movimiento: MovimientoDeEtapa<'_>,
     ) -> Result<Oportunidad, ErrorGuardar> {
+        let MovimientoDeEtapa { cambio, version, .. } = movimiento;
         let mut e = self.estado.lock().unwrap();
         let o = e
             .buscar(empresa, alcance, oportunidad)
