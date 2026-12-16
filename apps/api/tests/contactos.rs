@@ -2660,7 +2660,7 @@ async fn aplicar_la_0007_a_empresas_viejas(url_dueno: &str) -> (Vec<Vec<(String,
     use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
     use std::str::FromStr;
     let nombre = format!("crm_mig0007_{}", &Uuid::new_v4().simple().to_string()[..12]);
-    let general = plataforma::bd::conectar(url_dueno, 1).await.unwrap();
+    let general = plataforma::bd::conectar_para_migrar(url_dueno).await.unwrap();
     // El dueño de las tablas puede crear bases (scripts/bd-prueba.sh); sigue sin ser superusuario.
     // El nombre lo genera la prueba (letras y dígitos), no viene de fuera.
     sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {nombre}")))
