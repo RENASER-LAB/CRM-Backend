@@ -5,22 +5,33 @@
 mod doble;
 
 use doble::*;
-use kernel::{Actor, Permiso, UsuarioId};
+use kernel::{Actor, MarcaId, MarcasVisibles, Permiso, UsuarioId};
 use publicaciones_application::ports::outbound::ActorAuditoria;
 use publicaciones_application::use_cases::{
     DatosEvento, EntradaTrabajo, ErrorPedido, PLATAFORMA_POR_DEFECTO, PedidoPublicacion, PedirPublicacion,
 };
 use publicaciones_domain::{Formato, Plataforma};
 
-type Caso = PedirPublicacion<MarcasDoble, MarcasDoble, ColaMem, AuditoriaDoble, EntornoDoble>;
+type Caso = PedirPublicacion<MarcasDoble, MarcasDoble, ColaMem, AuditoriaDoble, EntornoDoble, VisiblesDoble>;
 
 fn caso(cola: &ColaMem, auditoria: &AuditoriaDoble, marcas: MarcasDoble) -> Caso {
+    caso_con(cola, auditoria, marcas, VisiblesDoble::default())
+}
+
+/// El caso con las marcas que ve la persona (spec 019).
+fn caso_con(
+    cola: &ColaMem,
+    auditoria: &AuditoriaDoble,
+    marcas: MarcasDoble,
+    visibles: VisiblesDoble,
+) -> Caso {
     PedirPublicacion::nuevo(
         marcas.clone(),
         marcas,
         cola.clone(),
         auditoria.clone(),
         EntornoDoble::nuevo(1),
+        visibles,
     )
 }
 
@@ -386,4 +397,57 @@ async fn si_el_administrador_le_da_el_permiso_a_atencion_al_cliente_ya_puede_ped
         .await
         .unwrap();
     assert_eq!(cola.encolados().len(), 1);
+}
+
+// Aceptación: 019-R2
+#[tokio::test]
+async fn quien_tiene_marcas_asignadas_solo_pide_para_ellas_y_las_otras_no_existen() {
+    let otra_marca = MarcaId::desde(uuid::Uuid::from_u128(0xA2));
+    let a = actor("Marketing", EMPRESA);
+    // Solo ve la marca de otro: pedir para MARCA es como si no existiera, y no se encola ni se audita nada.
+    let (cola, aud) = (ColaMem::default(), AuditoriaDoble::default());
+    let visibles = VisiblesDoble::con(MarcasVisibles::Solo(vec![otra_marca]));
+    let e = caso_con(&cola, &aud, MarcasDoble::default(), visibles)
+        .pedir(&a, EMPRESA, pedido(Formato::Imagen))
+        .await
+        .unwrap_err();
+    assert_eq!(e, ErrorPedido::Oculto);
+    assert!(cola.encolados().is_empty() && aud.0.lock().unwrap().is_empty());
+    // Con su marca en la lista, o con todas, sí se encola.
+    for visibles in [
+        MarcasVisibles::Solo(vec![MARCA, otra_marca]),
+        MarcasVisibles::Todas,
+    ] {
+        let (cola, aud) = (ColaMem::default(), AuditoriaDoble::default());
+        caso_con(&cola, &aud, MarcasDoble::default(), VisiblesDoble::con(visibles))
+            .pedir(&a, EMPRESA, pedido(Formato::Imagen))
+            .await
+            .unwrap();
+        assert_eq!(cola.encolados().len(), 1);
+    }
+}
+
+// Seguridad: sin ninguna marca visible no se pide nada, y primero va el permiso (sin él no se consulta a usuarios).
+// Aceptación: 019-R2
+#[tokio::test]
+async fn sin_marcas_visibles_no_se_pide_y_sin_permiso_ni_se_pregunta_por_ellas() {
+    let (cola, aud) = (ColaMem::default(), AuditoriaDoble::default());
+    let ninguna = VisiblesDoble::con(MarcasVisibles::Solo(vec![]));
+    let e = caso_con(&cola, &aud, MarcasDoble::default(), ninguna)
+        .pedir(&actor("Gerencia", EMPRESA), EMPRESA, pedido(Formato::Imagen))
+        .await
+        .unwrap_err();
+    assert_eq!(e, ErrorPedido::Oculto);
+    let visibles = VisiblesDoble::default();
+    let e = caso_con(&cola, &aud, MarcasDoble::default(), visibles.clone())
+        .pedir(
+            &actor("Atención al cliente", EMPRESA),
+            EMPRESA,
+            pedido(Formato::Imagen),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e, ErrorPedido::SinPermiso);
+    assert!(visibles.preguntas().is_empty());
+    assert!(cola.encolados().is_empty());
 }

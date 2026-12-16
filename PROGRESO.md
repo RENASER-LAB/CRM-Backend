@@ -81,6 +81,30 @@ Corto a propósito: lo viejo se borra (queda en git).
 - Las pruebas de seguridad se demostraron fallando (13 roturas, evidencia en el commit «las pruebas de seguridad se demostraron
   fallando»). Decisiones del agente por confirmar con el dueño: al final de la spec.
 
+## Estado verificado — 2026-12-16 (chats, rama `feature/fase-3-chats`, sobre `feature/fase-3-contactos` y `feature/usuarios-con-permiso`)
+- Decisiones del dueño del 2026-12-16 hechas: una cuenta de servicio del bot por número (`client_id` en la línea; la empresa y la
+  línea salen del token), permiso `chats:administrar` (solo el Administrador), marcar leído, reenviar un mensaje fallido, `GET
+  …/asesores` con `usuarios_api::ConsultaPersonas::con_permiso`, y las rutas `POST`/`PATCH` de `lineas`, `plantillas` y
+  `respuestas-rapidas` (con `version` y auditoría). Pruebas: `apps/api/tests/chats_administracion.rs` (017-A34 a A37).
+- Topes de viajes nuevos (`sentencias.rs`): crear número 10, editarlo 12, crear o editar plantilla o respuesta rápida 8.
+- Seguridad nueva demostrada fallando (cada ruptura se vio caer y se restauró): sin `chats:administrar` en el caso de uso, 404 de otra
+  empresa vuelto 403, responsable que no atiende aceptado y un `GRANT UPDATE (telefono_e164)` a la app.
+- `scripts/verificar.sh` y `scripts/e2e.sh` en 0 (161 comprobaciones; el E2E usa `bot-whatsapp-a` y `-b`). Sin revisor ni verificador
+  independientes todavía. Siguen pendientes del dueño las preguntas abiertas de la spec 017.
+
+## Estado verificado — 2026-12-15 (chats, rama `feature/fase-3-chats`, sobre `feature/fase-3-contactos`)
+- Spec 017 (`specs/017-chats/`): módulo `conversaciones` de cinco crates, esquema propio con 12 tablas (seguridad por fila con
+  FORCE, claves foráneas compuestas con `empresa_id`, `crm_app` sin `DELETE` ni corrección de lo que no se corrige), permisos
+  `chats:ver` y `chats:atender` (usuarios 0008), rutas del equipo en `/v1/empresas/{e}/…` y API del bot en
+  `/v1/bot/empresas/{e}/…` con su cuenta de servicio de Keycloak (`bot-whatsapp`, rol `bot`; `exigir_bot` en identidad).
+- Los mensajes del equipo salen por una cola de salida (`conversaciones.salidas`: arriendo de 120 s, 5 arriendos, lote de 50)
+  que lee y confirma el bot por la API; el contrato público es `conversaciones_api::SalidaDeMensajes`, para que Meta envíe
+  directo más adelante.
+- `scripts/verificar.sh` en 0 (546 pruebas contadas con las repeticiones de concurrencia) y `scripts/e2e.sh` en 0 (135 comprobaciones,
+  con la sección «Chats» y el bot de prueba por `client_credentials`). Seguridad demostrada fallando: 7 rupturas en la base y 10 en el
+  código, cada una vista caer y restaurada. Sin revisor ni verificador independientes todavía.
+- Pendiente del dueño: las 12 preguntas y las 6 decisiones del agente al final de la spec.
+
 ## Estado verificado — 2026-12-15 (seguimiento, rama `feature/fase-4-seguimiento`, sobre `feature/fase-3-contactos`)
 - Spec 018 (`specs/018-seguimiento/`): módulo `seguimiento` de cinco crates, esquema propio con su registro de migraciones y
   seguridad por fila con `FORCE`; 11 rutas bajo `/v1/empresas/{e}/seguimiento` (bandeja con estado calculado y alerta a los 15 min,

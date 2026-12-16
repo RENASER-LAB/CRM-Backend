@@ -1,5 +1,5 @@
 //! Un binario nuevo no debe borrar ni mostrar los permisos de una fase más nueva (spec 013, pieza A): si la base ya tiene
-//! un permiso que este código no conoce (`chats:ver`), el PUT de un rol no lo quita y las lecturas lo ignoran.
+//! un permiso que este código no conoce (`reportes:exportar`), el PUT de un rol no lo quita y las lecturas lo ignoran.
 //!
 //! Va en su propio binario porque agrega una fila al catálogo global `usuarios.permisos`, y la prueba que compara el
 //! catálogo con el enum (`permisos.rs`) no debe verla; cargo corre un binario de pruebas a la vez.
@@ -18,13 +18,13 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 /// El permiso «de una fase más nueva», que este código no conoce.
-const FUTURO: &str = "chats:ver";
+const FUTURO: &str = "reportes:exportar";
 
 /// Agrega el permiso futuro al catálogo, como lo haría la migración de esa fase (el dueño de las tablas). Si una corrida
 /// anterior lo dejó, no pasa nada.
 async fn poner_en_el_catalogo(dueno: &PgPool) {
     sqlx::query(
-        "INSERT INTO usuarios.permisos (codigo, descripcion) VALUES ($1, 'Ver los chats') ON CONFLICT DO NOTHING",
+        "INSERT INTO usuarios.permisos (codigo, descripcion) VALUES ($1, 'Exportar reportes') ON CONFLICT DO NOTHING",
     )
     .bind(FUTURO)
     .execute(dueno)
@@ -67,7 +67,7 @@ async fn un_put_no_borra_un_permiso_de_una_fase_mas_nueva_y_las_lecturas_lo_igno
     let (rosa, juan) = (format!("persona:{rosa}"), format!("persona:{juan}"));
     let gerencia = rol(&app, &a, "Gerencia").await;
     let ruta = format!("/v1/empresas/{a}/roles/{gerencia}/permisos");
-    // La fase nueva le dio `chats:ver` a Gerencia.
+    // La fase nueva le dio `reportes:exportar` a Gerencia.
     let mut tx = plataforma::bd::transaccion_de(&dueno, EmpresaId::desde(Uuid::parse_str(&a).unwrap()))
         .await
         .unwrap();
@@ -94,7 +94,7 @@ async fn un_put_no_borra_un_permiso_de_una_fase_mas_nueva_y_las_lecturas_lo_igno
     .await;
     assert_eq!(s, StatusCode::OK);
 
-    // Rosa deja a Gerencia sin permisos conocidos: el PUT no se lleva `chats:ver`.
+    // Rosa deja a Gerencia sin permisos conocidos: el PUT no se lleva `reportes:exportar`.
     let (s, r, _) = pedir_como(
         &app,
         Some(&rosa),

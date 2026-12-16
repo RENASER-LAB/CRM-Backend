@@ -7,7 +7,7 @@
 use crate::auditoria::SQL_LEER;
 use crate::filas::{FilaMiembro, leer_fila};
 use kernel::{
-    ConsultaAuditoria, CursorAuditoria, EmpresaId, ErrorAlmacen, Limite, Membresia, Permiso,
+    ConsultaAuditoria, CursorAuditoria, EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, Permiso,
     RegistroAuditoria, RolId, UsuarioId, Version,
 };
 use plataforma::bd::{error_almacen, transaccion_de};
@@ -15,7 +15,9 @@ use sqlx::{FromRow, PgConnection, PgPool};
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 use usuarios_api::{Destinatario, PersonaConPermiso, TOPE_CON_PERMISO, TOPE_DESTINATARIOS};
-use usuarios_application::ports::outbound::{LeerMiembros, LeerPermisosRol, LeerRoles, PersonasGlobales};
+use usuarios_application::ports::outbound::{
+    LeerMarcasDePersona, LeerMiembros, LeerPermisosRol, LeerRoles, PersonaConMarcas, PersonasGlobales,
+};
 use usuarios_application::{MiembroVista, PermisosRolVista, RolVista};
 use usuarios_domain::EstadoMembresia;
 use uuid::Uuid;
@@ -297,6 +299,36 @@ impl PersonasGlobales for LecturaUsuariosPg {
                 nombre,
             })
             .collect())
+    }
+}
+
+impl LeerMarcasDePersona for LecturaUsuariosPg {
+    /// Una sola sentencia, en una transacción fijada a la empresa: el nombre del rol y los ids de sus marcas asignadas,
+    /// ordenados. Si la persona no es de la empresa, la seguridad por fila no la deja ver y devuelve `None`.
+    async fn marcas_de(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> Result<Option<PersonaConMarcas>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let fila: Option<(String, Vec<Uuid>)> = sqlx::query_as(
+            "SELECT r.nombre,
+                    ARRAY(SELECT mm.marca_id FROM usuarios.membresia_marcas mm
+                          WHERE mm.empresa_id = m.empresa_id AND mm.membresia_id = m.id ORDER BY mm.marca_id)
+             FROM usuarios.membresias m
+             JOIN usuarios.roles r ON r.empresa_id = m.empresa_id AND r.id = m.rol_id
+             WHERE m.empresa_id = $1 AND m.usuario_id = $2",
+        )
+        .bind(empresa.valor())
+        .bind(usuario.valor())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(fila.map(|(rol, marcas)| PersonaConMarcas {
+            rol,
+            marcas: marcas.into_iter().map(MarcaId::desde).collect(),
+        }))
     }
 }
 
