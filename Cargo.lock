@@ -546,6 +546,7 @@ dependencies = [
  "axum",
  "contactos-api",
  "contactos-application",
+ "contactos-domain",
  "contactos-inbound",
  "contactos-outbound",
  "conversaciones-api",
