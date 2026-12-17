@@ -400,7 +400,7 @@ async fn publicaciones(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &
         None,
     )
     .await;
-    let nueva = comun_pub::publicacion(empresa_id, marca_id, 1, vec![]);
+    let nueva = comun_pub::publicacion(&pool, empresa_id, marca_id, 1, vec![]).await;
     let escritura = EscrituraPublicacionesPg::nuevo(pool.clone());
     assert!(escritura.guardar(&nueva).await.unwrap());
     let archivo = comun_pub::archivo(&pool, empresa_id).await;

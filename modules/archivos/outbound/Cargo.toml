@@ -18,8 +18,10 @@ tracing.workspace = true
 tokio = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
-# Las pruebas de integración migran antes las empresas, porque la tabla de archivos apunta a `empresas.empresas`.
+# Las pruebas de integración migran antes empresas y usuarios: la tabla de archivos apunta a `empresas.empresas` y a
+# `usuarios.usuarios` (`subido_por`).
 empresas-outbound.workspace = true
+usuarios-outbound.workspace = true
 
 [lints]
 workspace = true

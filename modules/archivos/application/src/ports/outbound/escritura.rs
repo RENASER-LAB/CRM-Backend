@@ -9,6 +9,9 @@ use std::future::Future;
 pub enum ErrorGuardar {
     #[error("la empresa no existe")]
     EmpresaNoExiste,
+    /// `subido_por` no es una persona que exista (issue #46).
+    #[error("la persona que sube el archivo no existe")]
+    PersonaNoExiste,
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }
@@ -39,6 +42,14 @@ pub trait GuardarRegistro: Send + Sync {
         huella: &Huella,
         ruta: &str,
     ) -> impl Future<Output = Result<Registrado, ErrorGuardar>> + Send;
+
+    /// ¿Hay un registro de esa empresa con esa huella? Una consulta corta; con una empresa que no existe responde que no. La
+    /// usa el caso de uso para decidir si los bytes de un guardado fallido quedaron sin dueño.
+    fn hay_registro(
+        &self,
+        empresa: EmpresaId,
+        huella: &Huella,
+    ) -> impl Future<Output = Result<bool, ErrorAlmacen>> + Send;
 }
 
 /// Guardar los bytes en el almacén (disco local hoy, S3 o R2 mañana).
@@ -51,4 +62,11 @@ pub trait GuardarBytes: Send + Sync {
         huella: &Huella,
         bytes: &[u8],
     ) -> impl Future<Output = Result<String, ErrorAlmacen>> + Send;
+
+    /// Quita los bytes de esa empresa y huella. Que no existan no es un error. Solo se llama con bytes que ningún registro usa.
+    fn quitar(
+        &self,
+        empresa: EmpresaId,
+        huella: &Huella,
+    ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
 }
