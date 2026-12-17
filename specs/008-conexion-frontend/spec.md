@@ -11,7 +11,8 @@ llama directo a la API.
 
 ## Requisitos
 1. **[008-R1]** El preflight `OPTIONS` desde un origen de `CRM_ORIGENES_CORS` se responde con permiso, antes de exigir
-   sesión; los métodos son GET, POST y PATCH y las cabeceras `authorization` y `content-type`.
+   sesión; los métodos son los del contrato `docs/api/openapi.json` (GET, POST, PUT, PATCH y DELETE; issue #57) y las
+   cabeceras `authorization` y `content-type`.
 2. **[008-R2]** Un origen que no está en la lista no recibe permiso; sin la variable, ninguno (se niega por defecto).
 3. **[008-R3]** El navegador puede leer `Location` y `x-request-id`.
 4. **[008-R4]** `CRM_ORIGENES_CORS` rechaza `*`, comodines, barras finales y lo que no sea `http(s)://` al arrancar.
