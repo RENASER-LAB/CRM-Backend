@@ -185,7 +185,7 @@ frontend es esa oportunidad con el nombre del contacto.
 31. **[018-A31]** Dada una oportunidad sin asesor y otra de otro asesor, cuando un asesor que maneja pide la bandeja y el kanban, entonces ve la suya y la
     libre (no la del otro), con la cuenta y el filtro «sin asignar»; quien solo ve (sin manejar) no ve la libre.
 32. **[018-A32]** (nuevo, 2026-12-17) Seguridad: dada una base migrada hasta la 0005 de seguimiento con interacciones del equipo y del `bot` (una con un texto de 2 000
-    caracteres), cuando se aplica la 0008, entonces las del `bot` pasan a `equipo` sin persona con el texto precedido de «(chatbot) » (recortado para caber en
+    caracteres), cuando se aplica la 0008, entonces las del `bot` pasan a `equipo` sin persona con el texto precedido de «(mensaje automático) » (recortado para caber en
     2 000), no cambia ningún `atendido_en`, la base rechaza de nuevo el autor `bot` (23514), la seguridad por fila sigue forzada y `crm_app` conserva los mismos privilegios.
 
 ## Terminado

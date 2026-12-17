@@ -9,7 +9,7 @@ El dueño decidió (2026-12-16, regla en `AGENTS.md`) que el chatbot lo lleva é
 futuro; aquí no se construye nada para él. Por eso se retiró de esta spec (lo tachado o marcado «Retirado» abajo se conserva como historia):
 - **Rutas:** todo `/v1/bot/empresas/{e}/…` (mensajes entrantes, mensajes del bot, pase, calificación, `cola-salida/arrendar` y
   `confirmacion`) y `POST …/conversaciones/{c}/devolver-al-bot`. La identidad del bot (rol de realm `bot`, `exigir_bot`,
-  `ResolverBot`, los clientes `bot-whatsapp-a` y `-b` del realm de prueba) y la API pública `SalidaDeMensajes` de `conversaciones-api`.
+  `ResolverBot`, los clientes `bot-whatsapp-a` y `-b` del realm de prueba).
 - **Datos:** el estado `bot` (un chat nuevo nace `esperando`, también el de tema `contratacion`), la sección `bot` de la bandeja,
   el motivo de cierre `bot` (los que había pasan a `no_responde`), el destino `bot` de un pase (pasan a `cola`), el autor `ia` de un
   mensaje (pasan a `sistema`), la tabla `calificaciones`, la columna `lineas_whatsapp.client_id` con su política y su función
@@ -17,13 +17,13 @@ futuro; aquí no se construye nada para él. Por eso se retiró de esta spec (lo
   canal). Migración `0006_sin_chatbot.sql`.
 - **Se queda:** la bandeja del equipo (tomar, responder, pasar, resolver, notas, leído, reenviar, asesores), los números, las
   plantillas, las respuestas rápidas, los canales y la **cola de salida** (`salidas`: la llenan responder, reenviar y
-  `EncolarPlantilla`; quien la vacíe se escribirá al conectar WhatsApp). La **recepción** de un mensaje de un contacto sigue como
+  `EncolarPlantilla`; quien la vacíe es `SalidaDeMensajes`: arrendar con tope y vencimiento, y confirmar la entrega, como caso de uso interno sin ruta HTTP, con la empresa y el número que trae quien llama; el envío real se escribirá al conectar WhatsApp). La **recepción** de un mensaje de un contacto sigue como
   caso de uso interno `RecibirMensajes` (sin ruta HTTP): lo usará la conexión con WhatsApp; el E2E y la demo la corren con el
   ejemplo `apps/api/examples/recibir_mensaje.rs`.
-- **Decisiones retiradas:** D4 (el bot lee la cola), D5 (API y cuenta del bot), D7 (el chat nuevo entra con el bot: ahora entra
+- **Decisiones retiradas:** D5 (API y cuenta del bot), D7 (el chat nuevo entra con el bot: ahora entra
   `esperando`), D9 y D11 (cuenta por número y su alta), y de D13 solo queda que el `id_externo` es único por número.
-- **Requisitos retirados:** 017-R12 a R15 y R21 (R12 sigue como caso de uso interno); R9 sin `devolver-al-bot` ni el motivo `bot`.
-- **Escenarios retirados:** A7, A21, A22, A23, A24, A38, A42 y A47; cambian A2, A12, A17, A19, A20, A25, A26, A34, A37, A43 y A48.
+- **Requisitos retirados:** 017-R13, R15 y R21; R12 y R14 siguen como casos de uso internos sin ruta HTTP; R9 sin `devolver-al-bot` ni el motivo `bot`.
+- **Escenarios retirados:** A7, A21, A22, A38, A42 y A47; cambian A2, A12, A17, A19, A20, A23, A24, A25, A26, A34, A37 y A43; nuevo, A51.
 
 ## Qué y por qué
 Atención al cliente atiende hoy chats de prueba (`../crm-prototipo/src/modulos/conversaciones/`). Este módulo es la
@@ -45,7 +45,7 @@ detrás de un puerto de salida, para que más adelante Meta envíe directo sin t
   Administrador: los dos. Atención al cliente y Coordinación de marketing: los dos. Gerencia y Marketing: solo ver.
   Su migración (catálogo y permisos de los roles, también del Administrador de las empresas que ya existen) es
   `usuarios` **0008** (la 0007 es de contactos).
-- **D4 (retirada el 2026-12-17, ver arriba):** los mensajes del equipo salen por una **cola de salida** que el bot externo lee por la API, envía y confirma.
+- **D4 (cambia el 2026-12-17):** los mensajes del equipo salen por una **cola de salida**; la lee quien envíe (hoy nadie) con `SalidaDeMensajes`, la envía y confirma. Sin ruta HTTP.
 - **D5 (retirada el 2026-12-17, ver arriba):** la API del bot vive en `/v1/bot/empresas/{e}/…` y se autentica con una cuenta de servicio de Keycloak (cliente
   confidencial `bot-whatsapp`, rol de realm `bot`), validada por introspección como las sesiones de las personas.
 - **D6:** el contacto lo pone el módulo `contactos` (spec 015) por su API pública `contactos-api`; aquí no se duplica nada
@@ -145,9 +145,11 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
   anotar. Sin token, 401; una empresa o un chat que no son de quien pregunta, 404; una empresa suspendida se lee pero no admite
   cambios (409 `empresa_suspendida`). Cada negación queda en las trazas.
 - **017-R12** (cambia el 2026-12-17: ya no es una ruta HTTP, sino el caso de uso interno `RecibirMensajes`) Se registra el mensaje entrante del contacto: busca o crea el contacto por teléfono con `contactos-api`, abre
-  el chat si no hay uno abierto y guarda el mensaje. Es idempotente por `id_externo`: repetirlo no duplica nada.
+  el chat si no hay uno abierto y guarda el mensaje. Es idempotente por `id_externo`: repetirlo no duplica nada. Antes de tocar contactos
+  comprueba que el número sea una línea de WhatsApp de esa empresa: si no existe, es de otra empresa o es un canal de otra red
+  (Facebook, Instagram), responde `LineaNoExiste` y no se crea nada, ni el contacto (2026-12-17, pedido por la revisión).
 - ~~017-R13~~ **Retirado (2026-12-17, el chatbot va aparte).** El bot registra sus mensajes, pide el pase a humano (con motivo y resumen) y guarda la calificación.
-- ~~017-R14~~ **Retirado (2026-12-17, el chatbot va aparte).** El bot lee la cola de salida con arriendo y tope (un mensaje arrendado no se entrega a otro lector hasta que
+- **017-R14** (cambia el 2026-12-17: sin ruta HTTP ni bot; la lee quien envíe por WhatsApp con `SalidaDeMensajes`, que trae la empresa y el número) Se lee la cola de salida con arriendo y tope (un mensaje arrendado no se entrega a otro lector hasta que
   vence el arriendo; tras 5 arriendos sin confirmar pasa a `fallido`) y confirma la entrega (`enviado`, `entregado`, `leido` o
   `fallido`). Una confirmación atrasada no retrocede el estado.
 - ~~017-R15~~ **Retirado (2026-12-17, el chatbot va aparte).** La API del bot solo la usa la cuenta de servicio (rol de realm `bot`): una persona del equipo recibe 403 y la
@@ -216,19 +218,20 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
     notas de la persona en todos sus chats.
 19. **[017-A19]** Dado un mensaje entrante con `id_externo` nuevo y un teléfono nuevo, cuando se registra con el caso de uso `RecibirMensajes` (sin ruta HTTP), entonces se crea el
     contacto (una vez), se abre un chat `esperando` y queda el mensaje; con el mismo `id_externo`, otra vez, responde lo mismo
-    (`duplicado = true`) y hay un solo mensaje, un solo chat y un solo contacto; con 8 pedidos iguales a la vez, también.
+    (`duplicado = true`) y hay un solo mensaje, un solo chat y un solo contacto; con 8 pedidos iguales a la vez, también. Seguridad: a un
+    número que no existe, a uno de otra empresa y a un canal de Facebook no les llega nada, y no se crea el contacto.
 20. **[017-A20]** Dado un chat `cerrada`, cuando el contacto escribe, entonces se abre un chat nuevo y el cerrado no cambia; todo chat
     nuevo, también el de tema `contratacion`, nace `esperando`.
 21. ~~017-A21~~ **Retirado (2026-12-17, el chatbot va aparte):** Dado un chat en `bot`, cuando el bot pide el pase con motivo y resumen, entonces pasa a `esperando` y deja un pase
     `cola`; fuera de `bot`, 409 `estado_invalido`; sin motivo, 422.
 22. ~~017-A22~~ **Retirado (2026-12-17, el chatbot va aparte):** Dado un chat, cuando el bot guarda su calificación, entonces el detalle trae la última; con una temperatura fuera de
     la lista, 422.
-23. ~~017-A23~~ **Retirado (2026-12-17, el chatbot va aparte):** Dados dos mensajes en la cola de salida, cuando el bot arrienda con tope 1, entonces recibe el más antiguo; cuando
+23. **[017-A23]** (cambia el 2026-12-17: sin ruta HTTP, lo lee `SalidaDeMensajes`) Dados dos mensajes en la cola de salida, cuando quien envía arrienda con tope 1, entonces recibe el más antiguo; cuando
     arrienda otra vez antes de que venza el arriendo, recibe el otro; vencido el arriendo, recibe el primero de nuevo; tras 5
     arriendos sin confirmar queda `fallido`.
-24. ~~017-A24~~ **Retirado (2026-12-17, el chatbot va aparte):** Dado un mensaje arrendado, cuando el bot confirma `enviado`, luego `entregado` y luego `leido`, entonces el mensaje
+24. **[017-A24]** (cambia el 2026-12-17: sin ruta HTTP, lo lee `SalidaDeMensajes`) Dado un mensaje arrendado, cuando quien envía confirma `enviado`, luego `entregado` y luego `leido`, entonces el mensaje
     avanza; una confirmación atrasada (`entregado` después de `leido`) responde 200 sin retroceder; `fallido` deja el mensaje
-    fallido y fuera de la cola; un estado fuera de la lista, 422; un mensaje que no es del equipo o de otra empresa, 404.
+    fallido y fuera de la cola; un id externo roto, 422; uno repetido de otro mensaje, 409; un mensaje que no es del equipo, de otro número o de otra empresa, 404.
 25. **[017-A25]** (cambia el 2026-12-17) Dada cualquiera de las rutas que tuvo el chatbot (`/v1/bot/…` y `…/devolver-al-bot`), cuando la llama una persona
     del equipo, admin-plataforma, una cuenta de servicio sin persona o nadie, entonces 404 (ya no existen); la cuenta de servicio sin persona
     no ve nada de la empresa en las rutas del equipo (404).
@@ -282,9 +285,10 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
     el número de los mensajes que ya existían y deja la seguridad por fila forzada.
 47. ~~017-A47~~ **Retirado (2026-12-17, el chatbot va aparte):** Dado un `id_externo` que el bot ya registró en un chat, cuando lo manda otra vez para el mismo chat, entonces 200
     `duplicado`; para OTRO chat del mismo número, 409 `id_externo_repetido` (no se devuelve el mensaje del otro chat) y no se guarda nada.
-48. **[017-A48]** Dados un mensaje `fallido` y una persona que lo reenvía, entonces el reenvío bloquea siempre primero la salida y después el mensaje
-    (así quien envíe los mensajes, cuando exista, no provoca un interbloqueo 40P01 → 503). La prueba lo comprueba con un candado
-    sostenido por la prueba sobre la salida. (Antes también lo hacían `arrendar` y `confirmar`, retirados el 2026-12-17.)
+48. **[017-A48]** Dados quien envía (que arrienda y confirma) y una persona que reenvía a la vez sobre los mismos mensajes, entonces nadie recibe un
+    interbloqueo (40P01 → 503): la salida y el mensaje se bloquean siempre en el mismo orden (primero la salida). La prueba lo
+    comprueba con un candado sostenido por la prueba (confirmar y reenviar esperan la salida sin tener el mensaje; arrendar tiene la
+    salida mientras espera el mensaje) y con arrendar, confirmar y reenviar lanzados a la vez.
 49. **[017-A49]** Dado un mensaje `fallido` de un chat de Ana, cuando el chat dejó de ser de Ana entre la lectura y el guardado, o el mensaje es una
     plantilla que ya no está aprobada (la editaron) o no es del número del chat, entonces no se reenvía: 422 `plantilla_no_disponible` por
     la API y, aunque el pedido llegue a la base, la misma sentencia lo rechaza (conflicto) y el mensaje sigue `fallido`.
@@ -302,7 +306,7 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
 - Texto de un mensaje: 1 a 4096 caracteres. Nota del equipo: 1 a 2000. Nota del pase: 1 a 500. `id_externo`: 1 a 200. Búsqueda `q`: hasta 100 caracteres.
 - Páginas: `limite` de 1 a 100 (50 por defecto), también para los mensajes del detalle. Notas en el detalle: las 50 más nuevas.
   Respuestas rápidas y plantillas: hasta 200.
-- Cola de salida: lote de 1 a 50, arriendo de 120 s y hasta 5 arriendos por mensaje eran del bot; se retiraron con él (2026-12-17).
+- Cola de salida: lote de 1 a 50 (20 por defecto), arriendo de 120 s, hasta 5 arriendos por mensaje.
 - Viajes a PostgreSQL (`sentencias.rs`): reenviar 17: el bloqueo de la salida es un viaje más; un reenvío de plantilla suma además los 4
   de leerla. El detalle de un chat bajó de 15 a 14 sin la calificación.
 - Cuerpo de un pedido: 64 KiB (el de toda la API).
@@ -323,7 +327,7 @@ de otro modelo y verificador independiente.
    `feature/usuarios-con-permiso` y de ahí se junta.
 
 ## Decisiones del agente por confirmar con el dueño
-Las D-a, D-b, D-c y D-f hablaban del bot y de su cola: retiradas el 2026-12-17 (D-b queda como regla del caso de uso de recepción: se registra lo que ya ocurrió, en cualquier estado del chat).
+Las D-a, D-b y D-c hablaban del bot y de su API HTTP: retiradas el 2026-12-17 (D-b queda como regla del caso de uso de recepción: se registra lo que ya ocurrió, en cualquier estado del chat).
 - **D-a.** `POST …/cola-salida/arrendar` es un `POST` (arrendar cambia la cola) con `?limite=`; la confirmación es
   `POST …/cola-salida/{mensaje}/confirmacion`.
 - **D-b.** El bot registra siempre lo que ya ocurrió (un mensaje suyo o del contacto), en cualquier estado del chat: rechazarlo
