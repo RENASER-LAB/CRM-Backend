@@ -1,4 +1,4 @@
-//! Lo que comparten los handlers de los tres lados (comandos, consultas y bot): la traducción del error del caso de uso a HTTP.
+//! Lo que comparten los handlers de los tres lados (comandos, consultas y administración): la traducción del error del caso de uso a HTTP.
 
 use conversaciones_application::ErrorChats;
 use plataforma::http::ErrorHttp;

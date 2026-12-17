@@ -15,9 +15,12 @@ mod comun;
 mod base_aparte;
 
 use base_aparte::{aplicadas, en_base_aparte, todas_forzadas};
-use comun::{canal, contacto, empresa, lead, marca, migrar_todo, oportunidad, persona, publicacion};
+use comun::{
+    canal, contacto, empresa, lead, marca, migrar_seguimiento_hasta, migrar_todo, oportunidad, persona,
+    publicacion,
+};
 use kernel::EmpresaId;
-use plataforma::bd::{self, transaccion_de};
+use plataforma::bd::transaccion_de;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -25,6 +28,8 @@ use uuid::Uuid;
 const PREFIJO: &str = "crm_fk51";
 /// La última migración de seguimiento de antes de las claves.
 const ANTES: i64 = 6;
+/// La migración que se prueba.
+const LA_0007: i64 = 7;
 /// Las tablas que la 0007 toca un momento: todas tienen que seguir con la seguridad por fila FORZADA.
 const TABLAS_TOCADAS: [&str; 7] = [
     "seguimiento.oportunidades",
@@ -49,14 +54,9 @@ async fn base_de_antes(pool: &PgPool) {
     migrar_todo(pool, Some(ANTES)).await;
 }
 
-/// Aplica la 0007 (y lo que falte) de seguimiento.
+/// Aplica la 0007 de seguimiento y nada más, con [`migrar_seguimiento_hasta`]: las migraciones posteriores no entran en lo que se mide.
 async fn aplicar_la_0007(pool: &PgPool) -> Result<(), sqlx::Error> {
-    bd::migrar(
-        pool,
-        seguimiento_outbound::migraciones(),
-        seguimiento_outbound::ESQUEMA,
-    )
-    .await
+    migrar_seguimiento_hasta(pool, LA_0007).await
 }
 
 /// Lo cargado: la empresa con filas en cada tabla que gana una clave, y lo de otra empresa que sirve para armar huérfanas.
@@ -159,7 +159,7 @@ async fn con_datos_buenos_las_claves_entran_validadas_y_no_se_pierde_nada() {
             (5, 5),
             "las cinco claves, todas validadas"
         );
-        assert_eq!(aplicadas(&pool, "seguimiento").await, 7);
+        assert_eq!(aplicadas(&pool, "seguimiento").await, LA_0007);
         assert_eq!(conteos(&pool, cargado.empresa).await, antes);
         assert!(
             todas_forzadas(&pool, &TABLAS_TOCADAS).await,

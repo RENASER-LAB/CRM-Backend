@@ -38,9 +38,7 @@ macro_rules! lista_cerrada {
 lista_cerrada! {
     /// En qué parte del ciclo está un chat.
     EstadoConversacion, "estado", {
-        /// Lo atiende el bot.
-        Bot => "bot",
-        /// Espera a una persona del equipo.
+        /// Espera a una persona del equipo. Todo chat nuevo nace aquí.
         Esperando => "esperando",
         /// Lo tiene una persona del equipo.
         Equipo => "equipo",
@@ -50,32 +48,21 @@ lista_cerrada! {
 }
 
 impl EstadoConversacion {
-    /// El puesto en el orden de la bandeja: primero los que esperan, luego el bot, el equipo y los resueltos.
+    /// El puesto en el orden de la bandeja: primero los que esperan, luego el equipo y los resueltos.
     pub const fn rango(self) -> u8 {
         match self {
             Self::Esperando => 0,
-            Self::Bot => 1,
-            Self::Equipo => 2,
-            Self::Cerrada => 3,
+            Self::Equipo => 1,
+            Self::Cerrada => 2,
         }
     }
 }
 
 lista_cerrada! {
-    /// De qué trata el chat. Contratación de personal la atiende el equipo directamente: el bot no responde.
+    /// De qué trata el chat.
     Tema, "tema", {
         Cliente => "cliente",
         Contratacion => "contratacion",
-    }
-}
-
-impl Tema {
-    /// El estado con que nace un chat de este tema: el de contratación espera a una persona; los demás, al bot.
-    pub const fn estado_inicial(self) -> EstadoConversacion {
-        match self {
-            Self::Cliente => EstadoConversacion::Bot,
-            Self::Contratacion => EstadoConversacion::Esperando,
-        }
     }
 }
 
@@ -85,16 +72,14 @@ lista_cerrada! {
         Inscrito => "inscrito",
         NoInteresa => "no_interesa",
         NoResponde => "no_responde",
-        Bot => "bot",
     }
 }
 
 lista_cerrada! {
-    /// Las cuatro secciones de la bandeja (como `seccionDe` del frontend).
+    /// Las tres secciones de la bandeja.
     Seccion, "seccion", {
         Espera => "espera",
         Atendiendo => "atendiendo",
-        Bot => "bot",
         Resuelto => "resuelto",
     }
 }
@@ -105,18 +90,8 @@ impl Seccion {
         match self {
             Self::Espera => EstadoConversacion::Esperando,
             Self::Atendiendo => EstadoConversacion::Equipo,
-            Self::Bot => EstadoConversacion::Bot,
             Self::Resuelto => EstadoConversacion::Cerrada,
         }
-    }
-}
-
-lista_cerrada! {
-    /// Qué tan cerca está de comprar, según la IA.
-    Temperatura, "temperatura", {
-        Caliente => "caliente",
-        Tibio => "tibio",
-        Frio => "frio",
     }
 }
 
@@ -125,8 +100,6 @@ lista_cerrada! {
     AutorMensaje, "autor", {
         Contacto => "contacto",
         Equipo => "equipo",
-        /// El bot o la IA.
-        Ia => "ia",
         Sistema => "sistema",
     }
 }
@@ -148,10 +121,8 @@ lista_cerrada! {
     DestinoPase, "destino", {
         /// A una persona del equipo.
         Persona => "persona",
-        /// A la cola de espera.
+        /// A la cola de espera (solo se lee: lo que ya estaba guardado).
         Cola => "cola",
-        /// De vuelta al bot.
-        Bot => "bot",
     }
 }
 
@@ -223,7 +194,7 @@ mod pruebas {
         for e in EstadoConversacion::TODOS {
             assert_eq!(EstadoConversacion::desde_texto(e.codigo()), Ok(*e));
         }
-        for malo in ["", "BOT", "bot ", "cerrado", "resuelto"] {
+        for malo in ["", "ESPERANDO", "cerrado", "resuelto"] {
             let e = EstadoConversacion::desde_texto(malo).unwrap_err();
             assert_eq!(e.campo, "estado", "{malo}");
         }
@@ -235,18 +206,16 @@ mod pruebas {
             MotivoCierre::desde_texto("no-interesa").unwrap_err().campo,
             "motivo"
         );
-        assert!(Temperatura::desde_texto("hirviendo").is_err());
     }
 
     #[test]
-    fn el_orden_de_la_bandeja_es_esperando_bot_equipo_cerrada() {
+    fn el_orden_de_la_bandeja_es_esperando_equipo_cerrada() {
         let mut estados = EstadoConversacion::TODOS.to_vec();
         estados.sort_by_key(|e| e.rango());
         assert_eq!(
             estados,
             [
                 EstadoConversacion::Esperando,
-                EstadoConversacion::Bot,
                 EstadoConversacion::Equipo,
                 EstadoConversacion::Cerrada
             ]
@@ -254,13 +223,10 @@ mod pruebas {
     }
 
     #[test]
-    fn cada_seccion_apunta_a_su_estado_y_el_tema_de_contratacion_espera_a_una_persona() {
+    fn cada_seccion_apunta_a_su_estado() {
         assert_eq!(Seccion::Espera.estado(), EstadoConversacion::Esperando);
         assert_eq!(Seccion::Atendiendo.estado(), EstadoConversacion::Equipo);
-        assert_eq!(Seccion::Bot.estado(), EstadoConversacion::Bot);
         assert_eq!(Seccion::Resuelto.estado(), EstadoConversacion::Cerrada);
-        assert_eq!(Tema::Cliente.estado_inicial(), EstadoConversacion::Bot);
-        assert_eq!(Tema::Contratacion.estado_inicial(), EstadoConversacion::Esperando);
     }
 
     #[test]

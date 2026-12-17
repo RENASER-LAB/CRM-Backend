@@ -1,17 +1,17 @@
-//! Lo que entra y sale de un chat como dato: el mensaje nuevo (del contacto o del bot), el mensaje del equipo, la plantilla,
-//! el pase y la calificación. Son valores ya validados: el caso de uso los arma en la frontera y el adaptador de salida los
+//! Lo que entra y sale de un chat como dato: el mensaje nuevo del contacto, el mensaje del equipo, la plantilla y el pase.
+//! Son valores ya validados: el caso de uso los arma en la frontera y el adaptador de salida los
 //! guarda sin volver a decidir nada.
 
 use crate::error::ErrorDato;
-use crate::estados::{DestinoPase, Temperatura, TipoMensaje};
-use crate::valores::{IdExterno, MotivoDePase, RazonDeCalificacion, ResumenDePase, TextoMensaje};
+use crate::estados::{DestinoPase, TipoMensaje};
+use crate::valores::{IdExterno, TextoMensaje};
 use kernel::{CanalId, PlantillaId, UsuarioId};
 use time::{Duration, OffsetDateTime};
 
 /// Cuánto se tolera que la hora de un mensaje esté adelantada respecto de la del servidor (relojes distintos).
 pub const ADELANTO_TOLERADO: Duration = Duration::minutes(5);
 
-/// Un mensaje que llegó de afuera y se registra tal cual: el del contacto (lo manda el bot) o el que dijo el propio bot.
+/// Un mensaje que llegó de afuera y se registra tal cual: el que escribió el contacto.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MensajeNuevo {
     pub tipo: TipoMensaje,
@@ -24,7 +24,7 @@ pub struct MensajeNuevo {
 impl MensajeNuevo {
     /// Valida un mensaje que llegó de afuera. El texto exige contenido; una imagen, un audio, un video o un documento lo
     /// llevan como pie o sin él. Una plantilla no llega de afuera (la manda el equipo). La hora no puede estar en el
-    /// futuro más allá de [`ADELANTO_TOLERADO`]: la ventana de 24 h sale de ella. La usan los casos de uso del bot.
+    /// futuro más allá de [`ADELANTO_TOLERADO`]: la ventana de 24 h sale de ella. Lo usa la recepción de mensajes.
     pub fn nuevo(
         tipo: &str,
         contenido: Option<&str>,
@@ -97,44 +97,13 @@ pub struct MensajeDelEquipo {
     pub plantilla: Option<PlantillaId>,
 }
 
-/// Un pase: el chat cambia de manos con su motivo (y su resumen, si lo da la IA).
+/// Un pase: el chat cambia de manos con su motivo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NuevoPase {
     pub de: Option<UsuarioId>,
     pub a: Option<UsuarioId>,
     pub destino: DestinoPase,
     pub motivo: String,
-    pub resumen: Option<String>,
-}
-
-impl NuevoPase {
-    /// El pase que pide el bot: del bot a la cola, con lo que entendió la IA.
-    pub fn a_la_cola(motivo: MotivoDePase, resumen: Option<ResumenDePase>) -> Self {
-        Self {
-            de: None,
-            a: None,
-            destino: DestinoPase::Cola,
-            motivo: motivo.como_texto().to_owned(),
-            resumen: resumen.map(|r| r.como_texto().to_owned()),
-        }
-    }
-}
-
-/// Qué tan cerca está de comprar y por qué, según la IA.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NuevaCalificacion {
-    pub temperatura: Temperatura,
-    pub razon: RazonDeCalificacion,
-}
-
-impl NuevaCalificacion {
-    /// Valida lo que manda el bot: la temperatura de la lista y la razón de 1 a 1000 caracteres.
-    pub fn nuevo(temperatura: &str, razon: &str) -> Result<Self, ErrorDato> {
-        Ok(Self {
-            temperatura: Temperatura::desde_texto(temperatura)?,
-            razon: RazonDeCalificacion::nuevo(razon)?,
-        })
-    }
 }
 
 #[cfg(test)]
@@ -229,15 +198,5 @@ mod pruebas {
         assert!(p.disponible_en(canal));
         assert!(!p.disponible_en(otro));
         assert!(!Plantilla { aprobada: false, ..p }.disponible_en(canal));
-    }
-
-    #[test]
-    fn la_calificacion_valida_su_temperatura_y_su_razon() {
-        assert!(NuevaCalificacion::nuevo("caliente", "pidió el enlace de pago").is_ok());
-        assert_eq!(
-            NuevaCalificacion::nuevo("hirviendo", "x").unwrap_err().campo,
-            "temperatura"
-        );
-        assert_eq!(NuevaCalificacion::nuevo("tibio", "").unwrap_err().campo, "razon");
     }
 }

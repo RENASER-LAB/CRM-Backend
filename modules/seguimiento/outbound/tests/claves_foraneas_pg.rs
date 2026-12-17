@@ -157,7 +157,7 @@ async fn quien_cambio_la_etapa_es_una_persona_que_existe_aunque_no_sea_de_la_emp
 }
 
 /// `interacciones.autor_id` rechaza una persona que no existe (`interacciones_autor`); acepta una que existe aunque no sea miembro
-/// de la empresa (un admin de plataforma) y acepta vacío (el bot).
+/// de la empresa (un admin de plataforma) y acepta vacío (una nota del sistema, como las de la landing).
 // Aceptación: 018-A32
 // Aceptación: 018-A34
 #[tokio::test]
@@ -182,7 +182,7 @@ async fn quien_anoto_una_interaccion_es_una_persona_que_existe_aunque_no_sea_de_
     .await
     .unwrap();
     insertar(&pool, e, sql, |q| {
-        q.bind(contacto).bind(op).bind(None::<Uuid>).bind("bot")
+        q.bind(contacto).bind(op).bind(None::<Uuid>).bind("equipo")
     })
     .await
     .unwrap();

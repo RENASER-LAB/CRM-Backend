@@ -58,7 +58,7 @@ Conversación|1|cambia de manos en|N|Pase
 Conversación|1|recibe|N|Calificación
 Canal|1|tiene|N|Plantilla
 @ia
-Marca|1|habla con|1|Voz del bot
+Marca|1|habla con|1|Voz del bot (chatbot: aparte, a futuro)
 Campaña|1|tiene|N|Versión del flujo
 Versión del flujo|1|guía|N|Conversación en curso
 Marca|1|responde|N|Pregunta frecuente

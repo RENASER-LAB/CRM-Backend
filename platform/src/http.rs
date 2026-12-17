@@ -343,7 +343,7 @@ fn rechazo_ruta(e: PathRejection) -> ErrorHttp {
 
 /// La capa que pone `X-Content-Type-Options: nosniff` en toda respuesta, para que un navegador no adivine el tipo del contenido
 /// (issue #8). No pisa la cabecera si ya viene. La usan [`con_capas`] (por fuera de todo lo demás, así también la llevan el 404, el
-/// 405, los errores de las capas y `/v1/bot`) y [`con_cors`] (el preflight `OPTIONS` se responde antes de llegar a las rutas).
+/// 405 y los errores de las capas) y [`con_cors`] (el preflight `OPTIONS` se responde antes de llegar a las rutas).
 fn sin_adivinar_tipo() -> SetResponseHeaderLayer<HeaderValue> {
     SetResponseHeaderLayer::if_not_present(
         header::X_CONTENT_TYPE_OPTIONS,
@@ -538,24 +538,6 @@ impl<S: Send + Sync> FromRequestParts<S> for CorreoVerificadoActual {
             .extensions
             .get::<Self>()
             .cloned()
-            .ok_or_else(ErrorHttp::no_autenticado)
-    }
-}
-
-/// La cuenta de servicio del bot del pedido, que dejó el middleware `exigir_bot` de identidad. Si no está, el pedido no pasó
-/// por él: 401.
-pub struct BotActual(pub kernel::CuentaBot);
-
-impl<S: Send + Sync> FromRequestParts<S> for BotActual {
-    type Rejection = ErrorHttp;
-
-    /// Toma la [`kernel::CuentaBot`] de las extensiones del pedido.
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
-        parts
-            .extensions
-            .get::<kernel::CuentaBot>()
-            .cloned()
-            .map(Self)
             .ok_or_else(ErrorHttp::no_autenticado)
     }
 }

@@ -14,7 +14,7 @@ pub(crate) const SQL_LEER: &str = plataforma::sql_leer_auditoria!("conversacione
 
 /// Lo que cambia es un chat: su `entidad_id` es el id del chat, como lo nombra la API (`…/conversaciones/{c}`).
 pub(crate) const ENTIDAD_CHAT: &str = "conversacion";
-/// Un mensaje (entrante, del bot, del equipo o su entrega).
+/// Un mensaje (entrante, del equipo o del sistema, o su entrega).
 pub(crate) const ENTIDAD_MENSAJE: &str = "mensaje";
 
 /// Un error de armar el evento es una falla nuestra, no del dato: interno.

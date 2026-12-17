@@ -1,6 +1,6 @@
 //! La conversión entre el estado de entrega de la API pública ([`Entrega`]) y el del dominio ([`EstadoEntrega`]). Vive aquí, en
-//! el único crate que ve a los dos (la API y el dominio no se conocen), y la usan el caso de uso del bot, el adaptador de la cola
-//! de salida y el handler HTTP de la confirmación: así no hay tres copias.
+//! el único crate que ve a los dos (la API y el dominio no se conocen), y la usan el servicio de la cola de salida, el adaptador de la cola
+//! de salida y quien convierta el texto de una confirmación: así no hay tres copias.
 
 use conversaciones_api::Entrega;
 use conversaciones_domain::EstadoEntrega;

@@ -6,8 +6,8 @@ use crate::vista::{CanalVista, EntranteRegistrado, LineaVista, PlantillaVista, R
 use conversaciones_api::{ConfirmacionDeEntrega, Entrega, MensajeParaEnviar};
 use conversaciones_domain::{
     Cambio, CambiosCanal, CambiosLinea, CambiosPlantilla, CambiosRespuesta, Conversacion, EstadoEntrega,
-    IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, NuevaLinea, NuevaPlantilla,
-    NuevaRespuesta, NuevoCanal, Plantilla, Tema, TipoMensaje,
+    IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaLinea, NuevaPlantilla, NuevaRespuesta, NuevoCanal,
+    Plantilla, Tema, TipoMensaje,
 };
 use kernel::{
     Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles, MensajeId,
@@ -26,13 +26,13 @@ pub enum ErrorGuardar {
     /// El chat o el mensaje no existe en la empresa.
     #[error("no existe en la empresa")]
     NoExiste,
-    /// La empresa no tiene un número de WhatsApp con ese teléfono.
+    /// La empresa no tiene ese número de WhatsApp.
     #[error("la empresa no tiene esa línea")]
     LineaNoExiste,
     /// El `id_externo` ya es de otro mensaje.
     #[error("el id externo ya es de otro mensaje")]
     IdExternoRepetido,
-    /// Ya hay otro con ese valor: el teléfono o el `client_id` de un número, o el nombre de una plantilla en su número.
+    /// Ya hay otro con ese valor: el teléfono de un número o el nombre de una plantilla en su número.
     #[error("ya existe otro con ese {0}")]
     YaExiste(&'static str),
     /// El valor repetido (el teléfono de un número o la cuenta de un canal) ya es de OTRA empresa. El almacén
@@ -79,7 +79,7 @@ pub trait CargarPlantilla: Send + Sync {
     ) -> impl Future<Output = Result<Option<Plantilla>, ErrorAlmacen>> + Send;
 }
 
-/// Guardar una transición del chat (tomar, pasar, devolver, resolver, pedir el pase).
+/// Guardar una transición del chat (tomar, pasar o resolver).
 pub trait GuardarCambio: Send + Sync {
     /// Guarda cómo quedó el chat (estado, asesor, motivo de cierre) solo si su versión sigue siendo la que se leyó, sube la
     /// versión, anota el pase si lo hay y deja la fila de auditoría de `cambio.accion`, todo en una transacción. Devuelve
@@ -136,22 +136,15 @@ pub trait GuardarNota: Send + Sync {
     ) -> impl Future<Output = Result<NotaGuardada, ErrorGuardar>> + Send;
 }
 
-/// El número con el que trabaja una cuenta de servicio del bot: de qué empresa es, cuál es su línea y su teléfono.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LineaDelBot {
-    pub empresa: EmpresaId,
-    pub linea: CanalId,
-    pub telefono: String,
-}
-
-/// Saber de qué número es una cuenta de servicio del bot.
-pub trait CuentasDelBot: Send + Sync {
-    /// El número cuyo `client_id` es ese, o `None` si ningún número tiene esa cuenta. No decide permisos: lee lo que el
-    /// Administrador dio de alta.
-    fn de_cliente(
+/// Saber si un canal es un número de WhatsApp de la empresa, sin escribir nada.
+pub trait ExisteLinea: Send + Sync {
+    /// ¿La empresa tiene un número de WhatsApp con ese canal? Un canal inexistente, de otra empresa o de otra red (Facebook,
+    /// Instagram, TikTok) no es un número. Lo pregunta la recepción de mensajes antes de crear el contacto.
+    fn existe_linea(
         &self,
-        cliente: &str,
-    ) -> impl Future<Output = Result<Option<LineaDelBot>, ErrorAlmacen>> + Send;
+        empresa: EmpresaId,
+        linea: CanalId,
+    ) -> impl Future<Output = Result<bool, ErrorAlmacen>> + Send;
 }
 
 /// Reconocer un mensaje entrante sin escribir nada.
@@ -189,35 +182,7 @@ pub trait GuardarEntrante: Send + Sync {
     ) -> impl Future<Output = Result<EntranteRegistrado, ErrorGuardar>> + Send;
 }
 
-/// Guardar un mensaje que dijo el bot.
-pub trait GuardarMensajeDelBot: Send + Sync {
-    /// Guarda el mensaje (`ia`) en el chat, idempotente por `id_externo`, y sube la fecha del último mensaje. Devuelve su id
-    /// y si ya estaba. [`ErrorGuardar::NoExiste`] si el chat no es de la empresa y de esa línea.
-    fn guardar_mensaje_del_bot(
-        &self,
-        autor: &Autor,
-        empresa: EmpresaId,
-        linea: CanalId,
-        conversacion: ConversacionId,
-        mensaje: &MensajeNuevo,
-    ) -> impl Future<Output = Result<(MensajeId, bool), ErrorGuardar>> + Send;
-}
-
-/// Guardar la calificación de la IA.
-pub trait GuardarCalificacion: Send + Sync {
-    /// Agrega una fila a las calificaciones del chat (la vigente es la última) y su auditoría.
-    /// [`ErrorGuardar::NoExiste`] si el chat no es de la empresa y de esa línea.
-    fn guardar_calificacion(
-        &self,
-        autor: &Autor,
-        empresa: EmpresaId,
-        linea: CanalId,
-        conversacion: ConversacionId,
-        calificacion: &NuevaCalificacion,
-    ) -> impl Future<Output = Result<(), ErrorGuardar>> + Send;
-}
-
-/// La cola de salida de la empresa (la parte de escritura de [`conversaciones_api::SalidaDeMensajes`]).
+/// La cola de salida de la empresa (la parte de escritura de [`conversaciones_api::SalidaDeMensajes`], que implementa [`crate::ServicioMensajeria`]).
 pub trait ColaDeSalida: Send + Sync {
     /// Arrienda hasta `limite` mensajes y pasa a fallidos los que ya agotaron sus arriendos, en una sola sentencia; anota
     /// `arrendar` solo si arrendó algo.
@@ -294,7 +259,7 @@ pub trait GuardarLectura: Send + Sync {
 /// Dar de alta y editar números de WhatsApp. Cada método deja su fila de auditoría en la MISMA transacción.
 pub trait GuardarLinea: Send + Sync {
     /// Crea el número (canal, línea y usos) y devuelve cómo quedó. [`ErrorGuardar::YaExiste`] si el teléfono ya es de otro
-    /// número de la empresa y [`ErrorGuardar::EnOtraEmpresa`] si es de una ajena (el `client_id` repetido sigue siendo `YaExiste`).
+    /// número de la empresa y [`ErrorGuardar::EnOtraEmpresa`] si es de una ajena.
     fn crear_linea(
         &self,
         autor: &Autor,

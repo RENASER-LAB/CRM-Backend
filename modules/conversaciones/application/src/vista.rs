@@ -4,7 +4,7 @@
 use conversaciones_api::{CanalPublico, EstadoCanal, Plataforma};
 use conversaciones_domain::{
     AutorMensaje, CursorMensajes, DestinoPase, EstadoConversacion, EstadoEntrega, MotivoCierre, Tema,
-    Temperatura, TipoMensaje,
+    TipoMensaje,
 };
 use kernel::{CanalId, ContactoId, ConversacionId, MarcaId, MensajeId, PlantillaId, UsuarioId, Version};
 use time::OffsetDateTime;
@@ -19,8 +19,6 @@ pub struct LineaVista {
     pub responsable: Option<UsuarioId>,
     /// La marca de la empresa a la que pertenece el número; de ella sale la marca de sus chats.
     pub marca_id: Option<Uuid>,
-    /// El `client_id` de Keycloak de la cuenta de servicio del bot de este número.
-    pub client_id: Option<String>,
     pub version: Version,
     pub usos: Vec<String>,
     /// Cuántos chats están en `esperando` en este número.
@@ -102,14 +100,6 @@ pub struct PaseVista {
     pub creado_en: OffsetDateTime,
 }
 
-/// La calificación vigente de la IA: la última guardada.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CalificacionVista {
-    pub temperatura: Temperatura,
-    pub razon: String,
-    pub creado_en: OffsetDateTime,
-}
-
 /// Un apunte del equipo sobre la persona.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotaVista {
@@ -119,7 +109,7 @@ pub struct NotaVista {
     pub creado_en: OffsetDateTime,
 }
 
-/// Un chat completo: lo de la bandeja, sus mensajes por página, sus pases, su calificación y las notas de la persona.
+/// Un chat completo: lo de la bandeja, sus mensajes por página, sus pases y las notas de la persona.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatDetalleVista {
     pub resumen: ChatResumenVista,
@@ -133,11 +123,10 @@ pub struct ChatDetalleVista {
     pub mensajes: Vec<MensajeVista>,
     /// Desde dónde pedir la página anterior; `None` si ya no hay más.
     pub anteriores: Option<CursorMensajes>,
-    /// El último pase del bot a la cola, con su motivo y su resumen.
+    /// El último pase a la cola de espera, con su motivo y su resumen (lo que ya estaba guardado: hoy nada crea pases así).
     pub pase: Option<PaseVista>,
     /// El último pase entre personas del equipo, con su nota.
     pub pase_entre_asesores: Option<PaseVista>,
-    pub calificacion: Option<CalificacionVista>,
     pub notas: Vec<NotaVista>,
 }
 
@@ -180,7 +169,7 @@ pub struct RespuestaRapidaVista {
     pub version: Version,
 }
 
-/// Lo que se le dice al bot tras registrar un mensaje entrante.
+/// Lo que se responde tras registrar un mensaje entrante.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EntranteRegistrado {
     pub conversacion: ConversacionId,
