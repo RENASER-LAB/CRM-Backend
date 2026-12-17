@@ -2,7 +2,9 @@
 //! contactos (contactos), las marcas que ve una persona (usuarios) y la plantilla de cada recordatorio (conversaciones, todavía
 //! sin asignación: el recordatorio se guarda sin plantilla, aclarado 18 de la spec 020).
 
-use contactos_api::{ConsultaContactos, ErrorResumenes, MAX_RESUMENES};
+use contactos_api::{
+    ConsultaContactos, ContactoResumen, ErrorBuscarContactos, ErrorResumenes, MAX_BUSQUEDA, MAX_RESUMENES,
+};
 use eventos_api::{PagoId, PedidoItemId, ProductoId};
 use eventos_application::{
     CobroLeido, CompraPosterior, ContactoLeido, ExcepcionLeida, LeerCobros, LeerCompras, LeerContactos,
@@ -203,6 +205,16 @@ impl<V: ConsultaVentas> LeerCompras for VentasPorApi<V> {
     }
 }
 
+/// Un contacto como lo muestra eventos: el documento solo si es un DNI.
+fn contacto(r: ContactoResumen) -> ContactoLeido {
+    ContactoLeido {
+        id: r.id,
+        nombre: r.nombre.unwrap_or_default(),
+        dni: r.documento.filter(|d| d.tipo == "dni").map(|d| d.numero),
+        telefono: r.telefono,
+    }
+}
+
 /// Los contactos de eventos con la API de contactos ([`ConsultaContactos`]).
 #[derive(Clone)]
 pub struct ContactosPorApi<C>(pub C);
@@ -222,20 +234,24 @@ impl<C: ConsultaContactos> LeerContactos for ContactosPorApi<C> {
                     ErrorAlmacen::Interno("contactos: tanda demasiado grande".into())
                 }
             })?;
-            leidos.extend(resumenes.into_iter().map(|r| ContactoLeido {
-                id: r.id,
-                nombre: r.nombre.unwrap_or_default(),
-                dni: None,
-                telefono: r.telefono,
-            }));
+            leidos.extend(resumenes.into_iter().map(contacto));
         }
         Ok(leidos)
     }
 
-    /// Todavía sin búsqueda por persona: contactos la está sumando a su API (`ConsultaContactos::buscar`). Mientras tanto la
-    /// puerta encuentra solo por código de entrada.
-    async fn buscar(&self, _: EmpresaId, _: &str, _: u16) -> Result<Vec<ContactoId>, ErrorAlmacen> {
-        Ok(Vec::new())
+    /// Llama a [`ConsultaContactos::buscar`] (nombre, DNI o últimos dígitos del teléfono, en una sentencia), con el límite
+    /// acotado a [`MAX_BUSQUEDA`]. Un texto que no sirve (más de 100 caracteres o con controles) no encuentra a nadie.
+    async fn buscar(
+        &self,
+        empresa: EmpresaId,
+        texto: &str,
+        limite: u16,
+    ) -> Result<Vec<ContactoId>, ErrorAlmacen> {
+        match self.0.buscar(empresa, texto, limite.min(MAX_BUSQUEDA)).await {
+            Ok(encontrados) => Ok(encontrados.into_iter().map(|c| c.id).collect()),
+            Err(ErrorBuscarContactos::TextoInvalido) => Ok(Vec::new()),
+            Err(ErrorBuscarContactos::Almacen(a)) => Err(a),
+        }
     }
 }
 

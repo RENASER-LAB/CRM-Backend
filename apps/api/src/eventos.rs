@@ -4,7 +4,7 @@
 //! conocen (architecture-tests lo prohíbe): solo aquí se juntan.
 
 use crate::{ConsultasDeContactos, ConsultasDeEmpresas, PersonasConMarcas, personas_con_marcas};
-use contactos_api::{ConsultaContactos, ContactoResumen, ErrorResumenes};
+use contactos_api::{ConsultaContactos, ContactoResumen, ErrorBuscarContactos, ErrorResumenes};
 use eventos_application::{
     ComandosDeEspera, ComandosDeEventos, ComandosDeInscripciones, ComandosDePuerta, ComandosDeRecordatorios,
     ConsultasDeEventos, Entorno,
@@ -133,6 +133,16 @@ impl ConsultaContactos for ContactosCompartidos {
         contactos: &[ContactoId],
     ) -> Result<Vec<ContactoResumen>, ErrorResumenes> {
         self.0.resumenes(empresa, contactos).await
+    }
+
+    /// Llama a [`ConsultaContactos::buscar`] del servicio compartido.
+    async fn buscar(
+        &self,
+        empresa: EmpresaId,
+        texto: &str,
+        limite: u16,
+    ) -> Result<Vec<ContactoResumen>, ErrorBuscarContactos> {
+        self.0.buscar(empresa, texto, limite).await
     }
 }
 

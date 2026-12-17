@@ -215,6 +215,21 @@ async fn crear_inscribir_pagar_validar_y_la_puerta_con_deuda() {
     .await;
     assert_eq!(s, StatusCode::NO_CONTENT);
 
+    // En la puerta se encuentra a la persona por su nombre, sin tildes ni mayúsculas.
+    let (s, puerta, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::GET,
+        &format!("{base}/eventos/{producto}/puerta?buscar=ana"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{puerta}");
+    assert_eq!(
+        puerta["inscripciones"][0]["contacto"]["nombre"], "Ana Paredes",
+        "{puerta}"
+    );
+    assert_eq!(puerta["esperados"], 2, "Ana y su acompañante");
     // Las vistas de pagos.
     let (s, conf, _) = pedir_como(
         &app,
