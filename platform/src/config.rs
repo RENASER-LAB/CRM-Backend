@@ -48,7 +48,7 @@ pub struct Invitaciones {
     pub cliente: Option<String>,
     /// Su secreto. Nunca se imprime.
     pub secreto: Option<String>,
-    /// La dirección del frontend, sin barra final: el enlace del correo es `<url_app>/aceptar-invitacion?token=…`.
+    /// La dirección del frontend, sin barra final: el enlace del correo es `<url_app>/aceptar-invitacion#token=…`.
     pub url_app: String,
 }
 

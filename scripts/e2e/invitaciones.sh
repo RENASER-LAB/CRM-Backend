@@ -55,7 +55,7 @@ probar_invitaciones() {
   local ANA_TOKEN=$TOKEN_INVITACION
   [[ $(jq -r '.messages_count' <<<"$CORREOS") -ge 1 ]] && echo "  ✔ la invitación llega a Mailpit" || { echo "  ✘ no llegó el correo de la invitación"; FALLAS=$((FALLAS+1)); }
   [[ ${#ANA_TOKEN} -eq 64 ]] && echo "  ✔ el correo trae el enlace con un token de 64 caracteres" || { echo "  ✘ el correo no trae el token (${#ANA_TOKEN})"; FALLAS=$((FALLAS+1)); }
-  curl -s "$MAILPIT/api/v1/message/$(jq -r '.messages[0].ID // empty' <<<"$CORREOS")" | jq -r .Text | grep -q "http://localhost:3000/aceptar-invitacion?token=" \
+  curl -s "$MAILPIT/api/v1/message/$(jq -r '.messages[0].ID // empty' <<<"$CORREOS")" | jq -r .Text | grep -q "http://localhost:3000/aceptar-invitacion#token=" \
     && echo "  ✔ el enlace apunta al frontend" || { echo "  ✘ el enlace no apunta al frontend"; FALLAS=$((FALLAS+1)); }
   pedir_como "$ROSA_INV" GET "$URL"; esperar "Rosa ve la pendiente" 200 '.[0].correo' ana@renaser.pe
   # Con Google no se crea cuenta: la de Ana es la del realm, y solo hay una con ese correo.

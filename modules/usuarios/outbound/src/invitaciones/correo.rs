@@ -19,6 +19,8 @@ pub struct InvitacionesPorCorreo<N, E> {
 }
 
 impl<N, E> InvitacionesPorCorreo<N, E> {
+    /// Arma el adaptador con la cola de avisos y la consulta a empresas (las API públicas de otros módulos) y la dirección del
+    /// frontend, a la que le quita la barra final. Lo compone `apps/api` como el [`EnviarInvitacion`] de los casos de uso.
     pub fn nuevo(avisos: Arc<N>, empresas: Arc<E>, url_app: &str) -> Self {
         Self {
             avisos,
@@ -27,9 +29,11 @@ impl<N, E> InvitacionesPorCorreo<N, E> {
         }
     }
 
-    /// El enlace que la persona abre: la ruta del frontend con el token. El token es hexadecimal, no necesita escape.
+    /// El enlace que la persona abre: la ruta del frontend con el token en el FRAGMENTO (`#token=…`), no en la query: el
+    /// navegador no manda el fragmento al servidor, así que el token no sale en el `Referer` ni en los registros de un proxy. El
+    /// token es hexadecimal, no necesita escape.
     fn enlace(&self, token: &str) -> String {
-        format!("{}{RUTA_ACEPTAR}?token={token}", self.url_app)
+        format!("{}{RUTA_ACEPTAR}#token={token}", self.url_app)
     }
 }
 
@@ -117,6 +121,9 @@ mod pruebas {
         }
     }
 
+    // Aceptación: 013-R5
+    // Seguridad: el token del enlace va en el fragmento (`#token=`) y no en la query, para que no salga en el `Referer` ni en
+    // los registros de un proxy.
     #[tokio::test]
     async fn encola_el_aviso_con_el_enlace_del_frontend_y_el_nombre_de_la_empresa() {
         let cola = Arc::new(Cola::default());
@@ -139,7 +146,8 @@ mod pruebas {
         };
         assert_eq!(empresa_nombre, "Renaser");
         assert_eq!(*envio, 2);
-        assert_eq!(enlace, "http://localhost:3000/aceptar-invitacion?token=abc");
+        assert_eq!(enlace, "http://localhost:3000/aceptar-invitacion#token=abc");
+        assert!(!enlace.contains('?'), "el token no va en la query");
         assert_eq!(correo, "rosa@renaser.pe");
     }
 

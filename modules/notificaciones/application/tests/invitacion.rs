@@ -30,7 +30,7 @@ fn invitacion(envio: u32, enlace: &str) -> Aviso {
     }
 }
 
-const ENLACE: &str = "http://localhost:3000/aceptar-invitacion?token=abc123";
+const ENLACE: &str = "http://localhost:3000/aceptar-invitacion#token=abc123";
 
 // Aceptación: 013-R5
 #[tokio::test]
