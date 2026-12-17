@@ -8,7 +8,6 @@ publish.workspace = true
 [dependencies]
 kernel.workspace = true
 plataforma.workspace = true
-conversaciones-api.workspace = true
 conversaciones-application.workspace = true
 axum.workspace = true
 serde.workspace = true

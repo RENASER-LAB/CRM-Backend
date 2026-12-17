@@ -105,7 +105,6 @@ impl ColaDePlantillas for EscrituraChatsPg {
             .bind(contacto.id.valor())
             .bind(destino.canal.valor())
             .bind(Tema::Cliente.codigo())
-            .bind(Tema::Cliente.estado_inicial().codigo())
             .bind(contacto.nombre.as_deref())
             .bind(contacto.telefono.as_deref())
             .bind(None::<OffsetDateTime>) // fecha del mensaje: ahora

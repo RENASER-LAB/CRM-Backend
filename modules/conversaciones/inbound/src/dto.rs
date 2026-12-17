@@ -1,13 +1,11 @@
 //! Lo que entra y sale por HTTP, separado de los tipos del caso de uso (ARCH-03). Las fechas viajan en RFC 3339 y los textos
 //! de las listas cerradas, con su código estable.
 
-use conversaciones_api::MensajeParaEnviar;
 use conversaciones_application::{
-    Anotar, AsesorVista, CalificacionVista, CambiarCanal, CambiarLinea, CambiarPlantilla, CambiarRespuesta,
-    CanalVista, ChatDetalleVista, ChatEstadoVista, ChatResumenVista, DatosCanal, DatosLinea, DatosPlantilla,
-    DatosRespuesta, EntranteDelBot, EntranteRegistrado, FiltroBandeja, FiltroDeCanales, LineaVista,
-    MensajeDelBot, MensajeVista, NotaVista, PasarChat, PaseVista, PedirPaseDelBot, PlantillaVista,
-    ResolverChat, ResponderChat, RespuestaRapidaVista, VerChat,
+    Anotar, AsesorVista, CambiarCanal, CambiarLinea, CambiarPlantilla, CambiarRespuesta, CanalVista,
+    ChatDetalleVista, ChatEstadoVista, ChatResumenVista, DatosCanal, DatosLinea, DatosPlantilla,
+    DatosRespuesta, FiltroBandeja, FiltroDeCanales, LineaVista, MensajeVista, NotaVista, PasarChat,
+    PaseVista, PlantillaVista, ResolverChat, ResponderChat, RespuestaRapidaVista, VerChat,
 };
 use kernel::{CanalId, MarcaId, Pagina, PlantillaId, UsuarioId, Version};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -140,94 +138,6 @@ impl From<NotaEntradaDto> for Anotar {
     }
 }
 
-/// Cuerpo de `POST /v1/bot/empresas/{e}/mensajes-entrantes`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EntranteDto {
-    telefono_contacto: String,
-    tema: Option<String>,
-    tipo: Option<String>,
-    contenido: Option<String>,
-    id_externo: String,
-    #[serde(default, with = "time::serde::rfc3339::option")]
-    enviado_en: Option<OffsetDateTime>,
-}
-
-impl From<EntranteDto> for EntranteDelBot {
-    fn from(d: EntranteDto) -> Self {
-        Self {
-            telefono_contacto: d.telefono_contacto,
-            tema: d.tema,
-            tipo: d.tipo.unwrap_or_else(|| "texto".to_owned()),
-            contenido: d.contenido,
-            id_externo: d.id_externo,
-            enviado_en: d.enviado_en,
-        }
-    }
-}
-
-/// Cuerpo de `POST …/conversaciones/{c}/mensajes-del-bot`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MensajeDelBotDto {
-    tipo: Option<String>,
-    contenido: Option<String>,
-    id_externo: String,
-    #[serde(default, with = "time::serde::rfc3339::option")]
-    enviado_en: Option<OffsetDateTime>,
-}
-
-impl From<MensajeDelBotDto> for MensajeDelBot {
-    fn from(d: MensajeDelBotDto) -> Self {
-        Self {
-            tipo: d.tipo.unwrap_or_else(|| "texto".to_owned()),
-            contenido: d.contenido,
-            id_externo: d.id_externo,
-            enviado_en: d.enviado_en,
-        }
-    }
-}
-
-/// Cuerpo de `POST …/conversaciones/{c}/pase`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PedirPaseDto {
-    motivo: String,
-    resumen: Option<String>,
-}
-
-impl From<PedirPaseDto> for PedirPaseDelBot {
-    fn from(d: PedirPaseDto) -> Self {
-        Self {
-            motivo: d.motivo,
-            resumen: d.resumen,
-        }
-    }
-}
-
-/// Cuerpo de `POST …/conversaciones/{c}/calificacion`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CalificacionEntradaDto {
-    pub temperatura: String,
-    pub razon: String,
-}
-
-/// Parámetros de `POST …/cola-salida/arrendar`: cuántos mensajes quiere el bot.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LoteDto {
-    pub limite: Option<u16>,
-}
-
-/// Cuerpo de `POST …/cola-salida/{mensaje}/confirmacion`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConfirmacionDto {
-    pub estado: String,
-    pub id_externo: Option<String>,
-}
-
 // ------------------------------------------------------------------------------------------------------------------ salidas
 
 /// Un número de WhatsApp y cuántos chats esperan en él.
@@ -238,7 +148,6 @@ pub struct LineaSalidaDto {
     telefono: String,
     responsable_id: Option<Uuid>,
     marca_id: Option<Uuid>,
-    client_id: Option<String>,
     version: i32,
     usos: Vec<String>,
     esperando: i64,
@@ -252,7 +161,6 @@ impl From<LineaVista> for LineaSalidaDto {
             telefono: l.telefono,
             responsable_id: l.responsable.map(UsuarioId::valor),
             marca_id: l.marca_id,
-            client_id: l.client_id,
             version: l.version.0,
             usos: l.usos,
             esperando: l.esperando,
@@ -399,25 +307,6 @@ impl From<PaseVista> for PaseDto {
     }
 }
 
-/// La calificación vigente de la IA.
-#[derive(Serialize)]
-pub struct CalificacionDto {
-    temperatura: &'static str,
-    razon: String,
-    #[serde(with = "time::serde::rfc3339")]
-    creado_en: OffsetDateTime,
-}
-
-impl From<CalificacionVista> for CalificacionDto {
-    fn from(c: CalificacionVista) -> Self {
-        Self {
-            temperatura: c.temperatura.codigo(),
-            razon: c.razon,
-            creado_en: c.creado_en,
-        }
-    }
-}
-
 /// Un apunte del equipo sobre la persona.
 #[derive(Serialize)]
 pub struct NotaDto {
@@ -456,7 +345,6 @@ pub struct ChatDetalleDto {
     anteriores: Option<String>,
     pase: Option<PaseDto>,
     pase_entre_asesores: Option<PaseDto>,
-    calificacion: Option<CalificacionDto>,
     notas: Vec<NotaDto>,
 }
 
@@ -473,7 +361,6 @@ impl From<ChatDetalleVista> for ChatDetalleDto {
             anteriores: c.anteriores.map(|a| a.to_string()),
             pase: c.pase.map(Into::into),
             pase_entre_asesores: c.pase_entre_asesores.map(Into::into),
-            calificacion: c.calificacion.map(Into::into),
             notas: c.notas.into_iter().map(Into::into).collect(),
         }
     }
@@ -565,76 +452,6 @@ impl From<RespuestaRapidaVista> for RespuestaRapidaDto {
     }
 }
 
-/// Lo que se le responde al bot al registrar un mensaje entrante.
-#[derive(Serialize)]
-pub struct EntranteRegistradoDto {
-    conversacion_id: Uuid,
-    mensaje_id: Uuid,
-    duplicado: bool,
-    chat_nuevo: bool,
-}
-
-impl From<EntranteRegistrado> for EntranteRegistradoDto {
-    fn from(e: EntranteRegistrado) -> Self {
-        Self {
-            conversacion_id: e.conversacion.valor(),
-            mensaje_id: e.mensaje.valor(),
-            duplicado: e.duplicado,
-            chat_nuevo: e.chat_nuevo,
-        }
-    }
-}
-
-/// Lo que se le responde al bot al registrar un mensaje suyo.
-#[derive(Serialize)]
-pub struct MensajeDelBotRegistradoDto {
-    pub mensaje_id: Uuid,
-    pub duplicado: bool,
-}
-
-/// Un mensaje del equipo (o una plantilla del sistema) por enviar, tal como lo lee el bot de la cola de salida.
-#[derive(Serialize)]
-pub struct SalidaDto {
-    mensaje_id: Uuid,
-    conversacion_id: Uuid,
-    desde_linea: String,
-    para_telefono: Option<String>,
-    tipo: &'static str,
-    contenido: String,
-    plantilla: Option<PlantillaDeSalidaDto>,
-    variables: Vec<String>,
-}
-
-/// El nombre y el idioma de la plantilla que hay que enviar.
-#[derive(Serialize)]
-struct PlantillaDeSalidaDto {
-    nombre: String,
-    idioma: String,
-}
-
-impl From<MensajeParaEnviar> for SalidaDto {
-    fn from(m: MensajeParaEnviar) -> Self {
-        Self {
-            mensaje_id: m.id.valor(),
-            conversacion_id: m.conversacion.valor(),
-            desde_linea: m.desde_linea,
-            para_telefono: m.para_telefono,
-            tipo: m.tipo,
-            contenido: m.contenido,
-            plantilla: m
-                .plantilla
-                .map(|(nombre, idioma)| PlantillaDeSalidaDto { nombre, idioma }),
-            variables: m.variables,
-        }
-    }
-}
-
-/// El estado en que quedó un mensaje tras confirmarlo.
-#[derive(Serialize)]
-pub struct EntregaDto {
-    pub estado: &'static str,
-}
-
 // ------------------------------------------------------------------------------------------- administración
 
 /// Distingue «vino `null`» (`Some(None)`) de «no vino» (`None`, por `#[serde(default)]`).
@@ -650,7 +467,6 @@ pub struct CrearLineaDto {
     telefono: String,
     marca_id: Option<Uuid>,
     responsable_id: Option<Uuid>,
-    client_id: Option<String>,
     #[serde(default)]
     usos: Vec<String>,
 }
@@ -662,14 +478,12 @@ impl From<CrearLineaDto> for DatosLinea {
             telefono: d.telefono,
             marca_id: d.marca_id,
             responsable_id: d.responsable_id.map(UsuarioId::desde),
-            client_id: d.client_id,
             usos: d.usos,
         }
     }
 }
 
-/// Cuerpo de `PATCH …/lineas/{l}`: `"marca_id": null` quita la marca; no mandarlo la deja igual (igual con el responsable y
-/// el `client_id`).
+/// Cuerpo de `PATCH …/lineas/{l}`: `"marca_id": null` quita la marca; no mandarlo la deja igual (igual con el responsable).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EditarLineaDto {
@@ -679,8 +493,6 @@ pub struct EditarLineaDto {
     marca_id: Option<Option<Uuid>>,
     #[serde(default, deserialize_with = "presente")]
     responsable_id: Option<Option<Uuid>>,
-    #[serde(default, deserialize_with = "presente")]
-    client_id: Option<Option<String>>,
     usos: Option<Vec<String>>,
 }
 
@@ -691,7 +503,6 @@ impl From<EditarLineaDto> for CambiarLinea {
             nombre: d.nombre,
             marca_id: d.marca_id,
             responsable_id: d.responsable_id.map(|r| r.map(UsuarioId::desde)),
-            client_id: d.client_id,
             usos: d.usos,
         }
     }

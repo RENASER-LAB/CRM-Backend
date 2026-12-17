@@ -8,12 +8,11 @@
 mod comun;
 
 use axum::http::{Method, StatusCode};
-use comun::chats::{Mundo, externo, telefono, token_del_bot};
+use comun::chats::{Mundo, externo, telefono};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-/// El cuerpo de un número nuevo, con su teléfono y a Ana como responsable. La cuenta de servicio no va: la enlaza solo
-/// admin-plataforma (017-A43).
+/// El cuerpo de un número nuevo, con su teléfono y a Ana como responsable.
 fn linea_nueva(m: &Mundo, telefono: &str) -> Value {
     json!({
         "nombre": "Escuela", "telefono": telefono, "marca_id": m.marca, "responsable_id": m.ana.1,
@@ -21,18 +20,11 @@ fn linea_nueva(m: &Mundo, telefono: &str) -> Value {
     })
 }
 
-/// Lo mismo, con la cuenta de servicio `cliente`: solo la manda admin-plataforma.
-fn linea_con_cuenta(m: &Mundo, telefono: &str, cliente: &str) -> Value {
-    let mut c = linea_nueva(m, telefono);
-    c["client_id"] = json!(cliente);
-    c
-}
-
 #[tokio::test]
-async fn el_administrador_crea_y_edita_un_numero_y_admin_plataforma_enlaza_su_cuenta_de_servicio() {
-    // Aceptación: 017-A34, 017-A37, 017-A43
+async fn el_administrador_crea_y_edita_un_numero() {
+    // Aceptación: 017-A34, 017-A37
     let Some(m) = Mundo::montar().await else { return };
-    let (tel, cliente) = (telefono(), comun::chats::cliente());
+    let tel = telefono();
     let (s, v) = m
         .como(&m.admin.0, Method::POST, "lineas", Some(linea_nueva(&m, &tel)))
         .await;
@@ -42,24 +34,15 @@ async fn el_administrador_crea_y_edita_un_numero_y_admin_plataforma_enlaza_su_cu
     assert_eq!(v["telefono"], tel.as_str());
     assert_eq!(v["responsable_id"], m.ana.1.to_string());
     assert!(
-        v["client_id"].is_null(),
-        "el Administrador no fija la cuenta del bot"
+        v.get("client_id").is_none(),
+        "el número ya no lleva cuenta de servicio: {v}"
     );
-    // Admin-plataforma, que crea la cuenta en Keycloak, es quien la enlaza.
-    let ruta = format!("lineas/{linea}");
-    let (s, v) = m
-        .como(
-            comun::ADMIN,
-            Method::PATCH,
-            &ruta,
-            Some(json!({"version": 1, "client_id": cliente})),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(
-        (v["version"].as_i64(), v["client_id"].as_str()),
-        (Some(2), Some(cliente.as_str()))
+        v["marca_id"],
+        m.marca.to_string(),
+        "la marca del número es la de su canal"
     );
+    let ruta = format!("lineas/{linea}");
     let (_, lista) = m.como(&m.gerencia.0, Method::GET, "lineas", None).await;
     assert!(
         lista
@@ -74,24 +57,15 @@ async fn el_administrador_crea_y_edita_un_numero_y_admin_plataforma_enlaza_su_cu
             .await,
         1
     );
-    // La cuenta de servicio del número nuevo abre sus chats en SU número, no en el de la empresa.
-    let token = token_del_bot(&cliente);
-    let (s, v) = m
-        .del_bot_con(
-            &token,
-            Method::POST,
-            "mensajes-entrantes",
-            Some(json!({"telefono_contacto": telefono(), "contenido": "Hola", "id_externo": externo()})),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
+    // Un contacto que escribe al número nuevo abre su chat en ESE número, no en el de la empresa.
+    let r = m
+        .recibir_en(linea.parse().unwrap(), &telefono(), &externo(), None)
+        .await
+        .unwrap();
     assert_eq!(
         m.contar(
             "conversaciones",
-            &format!(
-                "id = '{}' AND canal_id = '{linea}'",
-                v["conversacion_id"].as_str().unwrap()
-            )
+            &format!("id = '{}' AND canal_id = '{linea}'", r.conversacion.valor())
         )
         .await,
         1
@@ -102,28 +76,35 @@ async fn el_administrador_crea_y_edita_un_numero_y_admin_plataforma_enlaza_su_cu
             &m.admin.0,
             Method::PATCH,
             &ruta,
-            Some(json!({"version": 2, "nombre": "Escuela 2", "marca_id": null, "responsable_id": m.luis.1, "usos": ["cobranza"]})),
+            Some(json!({"version": 1, "nombre": "Escuela 2", "marca_id": null, "responsable_id": m.luis.1, "usos": ["cobranza"]})),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(v["version"], 3);
+    assert_eq!(v["version"], 2);
     assert_eq!(v["nombre"], "Escuela 2");
     assert!(v["marca_id"].is_null());
+    let marca_del_canal: Option<Uuid> = m
+        .escalar(&format!(
+            "SELECT marca_id FROM conversaciones.canales WHERE id = '{linea}'"
+        ))
+        .await;
+    assert_eq!(
+        marca_del_canal, None,
+        "la marca se quitó del canal, que es donde vive"
+    );
     assert_eq!(v["responsable_id"], m.luis.1.to_string());
     assert_eq!(v["usos"], json!(["cobranza"]));
-    assert_eq!(v["client_id"], cliente.as_str(), "lo que no vino no cambia");
     assert_eq!(
         m.contar("auditoria", "accion = 'editar' AND entidad = 'linea'")
             .await,
-        2,
-        "enlazar la cuenta y editar el número"
+        1
     );
     let (s, v) = m
         .como(
             &m.admin.0,
             Method::PATCH,
             &ruta,
-            Some(json!({"version": 2, "nombre": "Otra"})),
+            Some(json!({"version": 1, "nombre": "Otra"})),
         )
         .await;
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
@@ -138,7 +119,7 @@ async fn el_administrador_crea_y_edita_un_numero_y_admin_plataforma_enlaza_su_cu
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     let (s, _) = m
-        .como(&m.admin.0, Method::PATCH, &ruta, Some(json!({"version": 3})))
+        .como(&m.admin.0, Method::PATCH, &ruta, Some(json!({"version": 2})))
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "sin ningún cambio");
 }
@@ -210,55 +191,40 @@ async fn un_numero_de_otra_empresa_no_se_cuenta_al_administrador_pero_si_a_admin
 async fn un_numero_no_admite_repetidos_ni_datos_malos() {
     // Aceptación: 017-A34
     let Some(m) = Mundo::montar().await else { return };
-    // Como admin-plataforma, que es quien puede mandar el `client_id` (017-A43).
-    let (tel, cliente) = (telefono(), comun::chats::cliente());
+    let tel = telefono();
     let (s, _) = m
-        .como(
-            comun::ADMIN,
-            Method::POST,
-            "lineas",
-            Some(linea_con_cuenta(&m, &tel, &cliente)),
-        )
+        .como(comun::ADMIN, Method::POST, "lineas", Some(linea_nueva(&m, &tel)))
         .await;
     assert_eq!(s, StatusCode::CREATED);
     let antes = m.contar("lineas_whatsapp", "true").await;
     let mut casos = vec![
-        (
-            "teléfono repetido",
-            linea_con_cuenta(&m, &tel, &comun::chats::cliente()),
-            StatusCode::CONFLICT,
-        ),
-        (
-            "client_id repetido",
-            linea_con_cuenta(&m, &telefono(), &cliente),
-            StatusCode::CONFLICT,
-        ),
+        ("teléfono repetido", linea_nueva(&m, &tel), StatusCode::CONFLICT),
         (
             "teléfono de la línea de la empresa",
-            linea_con_cuenta(&m, &m.telefono_linea, &comun::chats::cliente()),
+            linea_nueva(&m, &m.telefono_linea),
             StatusCode::CONFLICT,
         ),
         (
             "teléfono sin +",
-            linea_con_cuenta(&m, "51912345678", &comun::chats::cliente()),
+            linea_nueva(&m, "51912345678"),
             StatusCode::UNPROCESSABLE_ENTITY,
         ),
     ];
-    let mut sin_atender = linea_con_cuenta(&m, &telefono(), &comun::chats::cliente());
+    let mut sin_atender = linea_nueva(&m, &telefono());
     sin_atender["responsable_id"] = json!(m.gerencia.1);
     casos.push((
         "responsable que no atiende",
         sin_atender,
         StatusCode::UNPROCESSABLE_ENTITY,
     ));
-    let mut ajeno = linea_con_cuenta(&m, &telefono(), &comun::chats::cliente());
+    let mut ajeno = linea_nueva(&m, &telefono());
     ajeno["responsable_id"] = json!(Mundo::montar().await.unwrap().ana.1);
     casos.push((
         "responsable de otra empresa",
         ajeno,
         StatusCode::UNPROCESSABLE_ENTITY,
     ));
-    let mut sin_nombre = linea_con_cuenta(&m, &telefono(), &comun::chats::cliente());
+    let mut sin_nombre = linea_nueva(&m, &telefono());
     sin_nombre["nombre"] = json!("  ");
     casos.push(("nombre vacío", sin_nombre, StatusCode::UNPROCESSABLE_ENTITY));
     for (que, cuerpo, esperado) in casos {
@@ -450,11 +416,7 @@ async fn solo_el_administrador_administra_y_lo_ajeno_no_existe() {
     let otra = Mundo::montar().await.unwrap();
     let id = Uuid::new_v4();
     let pedidos = [
-        (
-            Method::POST,
-            "lineas".to_owned(),
-            linea_con_cuenta(&m, &telefono(), &comun::chats::cliente()),
-        ),
+        (Method::POST, "lineas".to_owned(), linea_nueva(&m, &telefono())),
         (
             Method::PATCH,
             format!("lineas/{}", m.linea),
@@ -495,7 +457,7 @@ async fn solo_el_administrador_administra_y_lo_ajeno_no_existe() {
         let (s, _, _) =
             comun::pedir_como(&m.app, None, metodo.clone(), &m.ruta(ruta), Some(cuerpo.clone())).await;
         assert_eq!(s, StatusCode::UNAUTHORIZED, "sin token {ruta}");
-        // El Administrador de otra empresa no ve esta: 404, y la cuenta de servicio del bot no es una persona.
+        // El Administrador de otra empresa no ve esta: 404.
         let (s, _, _) = comun::pedir_como(
             &m.app,
             Some(&otra.admin.0),
@@ -505,18 +467,6 @@ async fn solo_el_administrador_administra_y_lo_ajeno_no_existe() {
         )
         .await;
         assert_eq!(s, StatusCode::NOT_FOUND, "otra empresa {ruta}");
-        let (s, _, _) = comun::pedir_como(
-            &m.app,
-            Some(&m.bot),
-            metodo.clone(),
-            &m.ruta(ruta),
-            Some(cuerpo.clone()),
-        )
-        .await;
-        assert!(
-            s == StatusCode::FORBIDDEN || s == StatusCode::UNAUTHORIZED,
-            "bot {ruta}: {s}"
-        );
     }
     assert_eq!(filas(&m).await, antes, "nada cambió");
     // Y con el Administrador sí se puede (lo mismo, para que la prueba no pase por rutas que no existen).
@@ -531,20 +481,11 @@ async fn solo_el_administrador_administra_y_lo_ajeno_no_existe() {
     assert_eq!(s, StatusCode::CREATED, "{v}");
 }
 
-/// La cuenta de servicio (`client_id`) que tiene hoy un número en la base, vista como dueño.
-async fn cuenta_de(m: &Mundo, linea: &str) -> Option<String> {
-    m.escalar(&format!(
-        "SELECT client_id FROM conversaciones.lineas_whatsapp WHERE canal_id = '{linea}'"
-    ))
-    .await
-}
-
 #[tokio::test]
-async fn solo_admin_plataforma_enlaza_la_cuenta_del_bot_y_el_administrador_no_puede_apropiarse_de_la_de_otra_empresa()
- {
-    // Aceptación: 017-A43
+async fn el_client_id_ya_no_existe_ni_al_crear_ni_al_editar_un_numero_ni_en_su_lectura() {
+    // Aceptación: 017-A43 (retirada: ya no hay cuentas de servicio por número)
+    // Seguridad: ni admin-plataforma ni el Administrador pueden fijar algo que ya no existe; el campo se rechaza y nada cambia.
     let Some(x) = Mundo::montar().await else { return };
-    let y = Mundo::montar().await.unwrap();
     let (s, v) = x
         .como(
             &x.admin.0,
@@ -556,103 +497,43 @@ async fn solo_admin_plataforma_enlaza_la_cuenta_del_bot_y_el_administrador_no_pu
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let nueva = v["id"].as_str().unwrap().to_owned();
     let antes = x.contar("lineas_whatsapp", "true").await;
-    // El Administrador de X manda la cuenta del bot de Y (o la suya): 403 en las dos rutas, también para quitarla, y no cambia nada.
-    // Con la cuenta de Y que ya existe, la respuesta es la misma 403 (no un 409 que cuente que está tomada).
-    for cuenta in [y.cliente.clone(), comun::chats::cliente()] {
-        let (s, v) = x
+    for token in [x.admin.0.as_str(), comun::ADMIN] {
+        let mut con_cuenta = linea_nueva(&x, &telefono());
+        con_cuenta["client_id"] = json!("cuenta-cualquiera");
+        let (s, _) = x.como(token, Method::POST, "lineas", Some(con_cuenta)).await;
+        assert!(s.is_client_error(), "crear con client_id: {s}");
+        let (s, _) = x
             .como(
-                &x.admin.0,
-                Method::POST,
-                "lineas",
-                Some(linea_con_cuenta(&x, &telefono(), &cuenta)),
-            )
-            .await;
-        assert_eq!(
-            (s, v["error"]["codigo"].as_str()),
-            (StatusCode::FORBIDDEN, Some("sin_permiso")),
-            "crear con {cuenta}: {v}"
-        );
-        let (s, v) = x
-            .como(
-                &x.admin.0,
+                token,
                 Method::PATCH,
                 &format!("lineas/{nueva}"),
-                Some(json!({"version": 1, "client_id": cuenta})),
+                Some(json!({"version": 1, "client_id": "cuenta-cualquiera"})),
             )
             .await;
-        assert_eq!(s, StatusCode::FORBIDDEN, "editar con {cuenta}: {v}");
+        assert!(s.is_client_error(), "editar con client_id: {s}");
     }
-    let (s, v) = x
-        .como(
-            &x.admin.0,
-            Method::PATCH,
-            &format!("lineas/{}", x.linea),
-            Some(json!({"version": 1, "client_id": null})),
-        )
-        .await;
-    assert_eq!(s, StatusCode::FORBIDDEN, "ni quitar la propia: {v}");
     assert_eq!(
         x.contar("lineas_whatsapp", "true").await,
         antes,
         "no se creó ninguna"
     );
-    assert_eq!(cuenta_de(&x, &nueva).await, None, "la nueva sigue sin cuenta");
     assert_eq!(
-        cuenta_de(&x, &x.linea.to_string()).await.as_deref(),
-        Some(x.cliente.as_str())
-    );
-    assert_eq!(
-        cuenta_de(&y, &y.linea.to_string()).await.as_deref(),
-        Some(y.cliente.as_str())
-    );
-    // La cuenta de Y sigue siendo de Y: arrienda lo suyo, y lo de X no existe para ella.
-    let (s, _) = y.del_bot(Method::POST, "cola-salida/arrendar", None).await;
-    assert_eq!(s, StatusCode::OK);
-    let (s, _) = x
-        .del_bot_con(&y.bot, Method::POST, "cola-salida/arrendar", None)
-        .await;
-    assert_eq!(s, StatusCode::NOT_FOUND, "la cuenta de Y no lee lo de X");
-    // Los demás roles tampoco (403 por falta de chats:administrar).
-    let (s, _) = x
-        .como(
-            &x.ana.0,
-            Method::PATCH,
-            &format!("lineas/{nueva}"),
-            Some(json!({"version": 1, "client_id": comun::chats::cliente()})),
+        x.contar(
+            "lineas_whatsapp",
+            &format!("canal_id = '{nueva}' AND version = 1")
         )
-        .await;
-    assert_eq!(s, StatusCode::FORBIDDEN);
-    // Admin-plataforma sí la enlaza; y si repite una cuenta que ya es de otro número, es a él a quien se le dice (409).
-    let cuenta = comun::chats::cliente();
-    let (s, v) = x
-        .como(
-            comun::ADMIN,
-            Method::PATCH,
-            &format!("lineas/{nueva}"),
-            Some(json!({"version": 1, "client_id": cuenta})),
-        )
-        .await;
-    assert_eq!(
-        (s, v["client_id"].as_str()),
-        (StatusCode::OK, Some(cuenta.as_str())),
-        "{v}"
+        .await,
+        1,
+        "la nueva no cambió"
     );
-    let (s, v) = x
-        .como(
-            comun::ADMIN,
-            Method::PATCH,
-            &format!("lineas/{nueva}"),
-            Some(json!({"version": 2, "client_id": y.cliente})),
-        )
-        .await;
-    assert_eq!(
-        (s, v["error"]["codigo"].as_str()),
-        (StatusCode::CONFLICT, Some("ya_existe")),
-        "{v}"
-    );
-    assert_eq!(
-        cuenta_de(&y, &y.linea.to_string()).await.as_deref(),
-        Some(y.cliente.as_str())
+    let (_, lineas) = x.como(&x.gerencia.0, Method::GET, "lineas", None).await;
+    assert!(
+        lineas
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|l| l.get("client_id").is_none()),
+        "{lineas}"
     );
 }
 

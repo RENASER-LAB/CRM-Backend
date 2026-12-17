@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 use uuid::Uuid;
 
 /// Las tablas del módulo con empresa.
-const TABLAS: [&str; 12] = [
+const TABLAS: [&str; 11] = [
     "canales",
     "lineas_whatsapp",
     "linea_usos",
@@ -28,7 +28,6 @@ const TABLAS: [&str; 12] = [
     "mensajes",
     "salidas",
     "conversacion_pases",
-    "calificaciones",
     "notas",
     "auditoria",
 ];
@@ -59,50 +58,74 @@ async fn como_app(pool: &PgPool, empresa: Option<&str>, sentencia: &str) -> Opti
 }
 
 #[tokio::test]
-async fn la_cuenta_del_bot_y_las_personas_no_se_cruzan() {
+async fn ya_no_existen_las_rutas_de_la_cuenta_de_servicio_y_una_cuenta_sin_persona_no_ve_nada() {
     // Aceptación: 017-A25
+    // Seguridad: las rutas que tuvo la cuenta de servicio de cada número ya no existen para nadie (404); una cuenta de servicio sin
+    // persona enlazada ve como inexistente la empresa.
     let Some(m) = Mundo::montar().await else { return };
     let chat = m.chat_de(&m.ana.0).await;
-    let rutas_bot = [
-        (Method::POST, m.ruta_bot("mensajes-entrantes")),
-        (Method::POST, m.ruta_bot("cola-salida/arrendar")),
-        (Method::POST, m.ruta_bot(&format!("conversaciones/{chat}/pase"))),
+    let rutas_retiradas = [
+        (
+            Method::POST,
+            format!("/v1/bot/empresas/{}/mensajes-entrantes", m.empresa),
+        ),
+        (
+            Method::POST,
+            format!("/v1/bot/empresas/{}/cola-salida/arrendar", m.empresa),
+        ),
+        (
+            Method::POST,
+            format!(
+                "/v1/bot/empresas/{}/cola-salida/{}/confirmacion",
+                m.empresa,
+                Uuid::new_v4()
+            ),
+        ),
+        (
+            Method::POST,
+            format!("/v1/bot/empresas/{}/conversaciones/{chat}/pase", m.empresa),
+        ),
+        (
+            Method::POST,
+            format!(
+                "/v1/bot/empresas/{}/conversaciones/{chat}/calificacion",
+                m.empresa
+            ),
+        ),
+        (
+            Method::POST,
+            format!(
+                "/v1/bot/empresas/{}/conversaciones/{chat}/mensajes-del-bot",
+                m.empresa
+            ),
+        ),
+        (
+            Method::POST,
+            m.ruta(&format!("conversaciones/{chat}/devolver-al-bot")),
+        ),
     ];
     let cuerpo = json!({"telefono_contacto": telefono(), "contenido": "x", "id_externo": externo()});
-    for (metodo, ruta) in &rutas_bot {
-        // Una persona del equipo (con todos los permisos de chats), el admin-plataforma y un token falso: ninguno es el bot.
-        for persona in [&m.ana.0, &m.admin.0, "admin"] {
-            let (s, v, _) =
-                comun::pedir_como(&m.app, Some(persona), metodo.clone(), ruta, Some(cuerpo.clone())).await;
-            assert_eq!(
-                (s, v["error"]["codigo"].as_str()),
-                (StatusCode::FORBIDDEN, Some("sin_permiso")),
-                "{persona} {ruta}"
-            );
+    // Una persona con todos los permisos de chats, el admin-plataforma, una cuenta de servicio sin persona y sin token.
+    for (metodo, ruta) in &rutas_retiradas {
+        for token in [
+            Some(m.ana.0.as_str()),
+            Some(m.admin.0.as_str()),
+            Some("admin"),
+            Some("persona:servicio@x.pe"),
+            None,
+        ] {
+            let (s, _, _) =
+                comun::pedir_como(&m.app, token, metodo.clone(), ruta, Some(cuerpo.clone())).await;
+            assert_eq!(s, StatusCode::NOT_FOUND, "{token:?} {ruta}");
         }
-        let (s, v, _) = comun::pedir_como(&m.app, None, metodo.clone(), ruta, Some(cuerpo.clone())).await;
-        assert_eq!(
-            (s, v["error"]["codigo"].as_str()),
-            (StatusCode::UNAUTHORIZED, Some("no_autenticado")),
-            "{ruta}"
-        );
-        let (s, _, _) = comun::pedir_como(
-            &m.app,
-            Some("vencido"),
-            metodo.clone(),
-            ruta,
-            Some(cuerpo.clone()),
-        )
-        .await;
-        assert_eq!(s, StatusCode::UNAUTHORIZED, "{ruta}");
     }
     assert_eq!(
         m.contar("mensajes", "autor_tipo = 'contacto' AND contenido = 'x'")
             .await,
         0,
-        "lo que mandó una persona al bot no se guardó"
+        "nada de lo que se mandó a esas rutas se guardó"
     );
-    // La cuenta del bot no sirve para las rutas del equipo, ni las de chats ni las de las demás.
+    // Una cuenta de servicio (sin correo, sin persona enlazada) no ve ni toca nada de la empresa.
     for (metodo, ruta, cuerpo) in [
         (Method::GET, m.ruta("lineas"), None),
         (Method::GET, m.ruta("conversaciones"), None),
@@ -117,300 +140,12 @@ async fn la_cuenta_del_bot_y_las_personas_no_se_cruzan() {
             m.ruta(&format!("conversaciones/{chat}/mensajes")),
             Some(json!({"contenido": "x"})),
         ),
-        (Method::GET, m.ruta("usuarios"), None),
-        (Method::GET, "/v1/empresas".to_owned(), None),
         (Method::GET, m.ruta("auditoria"), None),
     ] {
-        let (s, v, _) = comun::pedir_como(&m.app, Some(&m.bot), metodo, &ruta, cuerpo).await;
-        assert_eq!(
-            (s, v["error"]["codigo"].as_str()),
-            (StatusCode::FORBIDDEN, Some("sin_permiso")),
-            "{ruta}"
-        );
+        let (s, _, _) = comun::pedir_como(&m.app, Some("persona:servicio@x.pe"), metodo, &ruta, cuerpo).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{ruta}");
     }
     assert_eq!(m.contar("mensajes", "autor_tipo = 'equipo'").await, 0);
-}
-
-#[tokio::test]
-async fn la_cuenta_de_un_numero_no_ve_ni_escribe_los_chats_del_otro() {
-    // Aceptación: 017-A37, 017-A38
-    let Some(m) = Mundo::montar().await else { return };
-    let otra_empresa = Mundo::montar().await.unwrap();
-    let b = m.segundo_numero().await;
-    let entrante =
-        |id: String| json!({"telefono_contacto": telefono(), "contenido": "Hola", "id_externo": id});
-    // Cada cuenta abre sus chats en SU número: la línea sale de la cuenta, no de lo que mande el pedido.
-    let (s, va) = m
-        .del_bot(Method::POST, "mensajes-entrantes", Some(entrante(externo())))
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{va}");
-    let id_de_b = externo();
-    let (s, vb) = m
-        .del_bot_con(
-            &b.token,
-            Method::POST,
-            "mensajes-entrantes",
-            Some(entrante(id_de_b.clone())),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{vb}");
-    let (chat_a, chat_b) = (
-        va["conversacion_id"].as_str().unwrap(),
-        vb["conversacion_id"].as_str().unwrap(),
-    );
-    assert_eq!(
-        m.contar(
-            "conversaciones",
-            &format!("id = '{chat_a}' AND canal_id = '{}'", m.linea)
-        )
-        .await,
-        1
-    );
-    assert_eq!(
-        m.contar(
-            "conversaciones",
-            &format!("id = '{chat_b}' AND canal_id = '{}'", b.linea)
-        )
-        .await,
-        1
-    );
-    // La cuenta de A no toca nada del chat de B: pase, calificación y mensaje del bot dan 404 y no cambian nada.
-    for (ruta, cuerpo) in [
-        (format!("conversaciones/{chat_b}/pase"), json!({"motivo": "x"})),
-        (
-            format!("conversaciones/{chat_b}/calificacion"),
-            json!({"temperatura": "tibio", "razon": "x"}),
-        ),
-        (
-            format!("conversaciones/{chat_b}/mensajes-del-bot"),
-            json!({"contenido": "x", "id_externo": externo()}),
-        ),
-    ] {
-        let (s, v) = m.del_bot(Method::POST, &ruta, Some(cuerpo)).await;
-        assert_eq!(
-            (s, v["error"]["codigo"].as_str()),
-            (StatusCode::NOT_FOUND, Some("no_existe")),
-            "{ruta}"
-        );
-    }
-    assert_eq!(
-        m.contar("conversaciones", &format!("id = '{chat_b}' AND estado = 'bot'"))
-            .await,
-        1
-    );
-    assert_eq!(
-        m.contar("calificaciones", "true").await + m.contar("conversacion_pases", "true").await,
-        0
-    );
-    assert_eq!(m.contar("mensajes", "autor_tipo = 'ia'").await, 0);
-    // El id externo es único por número (017-A46): A no puede ocupar ni sondear los ids de B. Registrar el mismo id en su número es
-    // un mensaje nuevo de A (201), no un 409 que cuente que B ya lo usó; y B conserva el suyo.
-    let (s, v) = m
-        .del_bot(
-            Method::POST,
-            "mensajes-entrantes",
-            Some(entrante(id_de_b.clone())),
-        )
-        .await;
-    assert_eq!(
-        (s, v["duplicado"].as_bool()),
-        (StatusCode::CREATED, Some(false)),
-        "{v}"
-    );
-    let chat_nuevo = v["conversacion_id"].as_str().unwrap().to_owned();
-    assert_eq!(
-        m.contar(
-            "mensajes",
-            &format!("id_externo = '{id_de_b}' AND canal_id = '{}'", b.linea)
-        )
-        .await,
-        1,
-        "B sigue con el suyo"
-    );
-    assert_eq!(
-        m.contar(
-            "mensajes",
-            &format!(
-                "id_externo = '{id_de_b}' AND canal_id = '{}' AND conversacion_id = '{chat_nuevo}'",
-                m.linea
-            )
-        )
-        .await,
-        1,
-        "y A tiene el suyo, en un chat suyo"
-    );
-    // Dentro del mismo número sí es idempotente (200, duplicado).
-    let (s, v) = m
-        .del_bot(
-            Method::POST,
-            "mensajes-entrantes",
-            Some(entrante(id_de_b.clone())),
-        )
-        .await;
-    assert_eq!(StatusCode::OK, s, "{v}");
-    assert_eq!(v["duplicado"], true);
-    // Directo en la base: el mismo id en el mismo número lo rechaza la clave única (23505), y un mensaje cuyo número no es el de su
-    // chat, la clave foránea compuesta (23503).
-    let e = Some(m.empresa.as_str());
-    assert_eq!(
-        como_app(
-            &m.pool,
-            e,
-            &format!(
-                "INSERT INTO conversaciones.mensajes (empresa_id, conversacion_id, canal_id, autor_tipo, tipo, contenido, id_externo)
-                 VALUES ('{}', '{chat_nuevo}', '{}', 'contacto', 'texto', 'x', '{id_de_b}')",
-                m.empresa, m.linea
-            )
-        )
-        .await
-        .as_deref(),
-        Some("23505")
-    );
-    assert_eq!(
-        como_app(
-            &m.pool,
-            e,
-            &format!(
-                "INSERT INTO conversaciones.mensajes (empresa_id, conversacion_id, canal_id, autor_tipo, tipo, contenido)
-                 VALUES ('{}', '{chat_a}', '{}', 'contacto', 'texto', 'x')",
-                m.empresa, b.linea
-            )
-        )
-        .await
-        .as_deref(),
-        Some("23503")
-    );
-    // Lo que el equipo responde sale por la cola del número de ese chat y de ningún otro.
-    m.del_bot_con(
-        &b.token,
-        Method::POST,
-        &format!("conversaciones/{chat_b}/pase"),
-        Some(json!({"motivo": "x"})),
-    )
-    .await;
-    m.como(
-        &m.ana.0,
-        Method::POST,
-        &format!("conversaciones/{chat_b}/tomar"),
-        None,
-    )
-    .await;
-    let (_, de_b) = m
-        .como(
-            &m.ana.0,
-            Method::POST,
-            &format!("conversaciones/{chat_b}/mensajes"),
-            Some(json!({"contenido": "para B"})),
-        )
-        .await;
-    let mensaje_b = de_b["id"].as_str().unwrap().to_owned();
-    let (s, v) = m.del_bot(Method::POST, "cola-salida/arrendar", None).await;
-    assert_eq!(
-        (s, v["datos"].as_array().unwrap().len()),
-        (StatusCode::OK, 0),
-        "A no recibe lo de B: {v}"
-    );
-    let (s, _) = m
-        .del_bot(
-            Method::POST,
-            &format!("cola-salida/{mensaje_b}/confirmacion"),
-            Some(json!({"estado": "enviado"})),
-        )
-        .await;
-    assert_eq!(s, StatusCode::NOT_FOUND, "A no confirma lo de B");
-    let (_, v) = m
-        .del_bot_con(&b.token, Method::POST, "cola-salida/arrendar", None)
-        .await;
-    assert_eq!(v["datos"][0]["desde_linea"], b.telefono.as_str());
-    assert_eq!(v["datos"].as_array().unwrap().len(), 1, "B recibe lo suyo");
-    // Y al revés: B no lee ni confirma lo de A.
-    let chat_a_tomado = m.chat_de(&m.ana.0).await;
-    let (_, de_a) = m
-        .como(
-            &m.ana.0,
-            Method::POST,
-            &format!("conversaciones/{chat_a_tomado}/mensajes"),
-            Some(json!({"contenido": "para A"})),
-        )
-        .await;
-    let (_, v) = m
-        .del_bot_con(&b.token, Method::POST, "cola-salida/arrendar", None)
-        .await;
-    assert_eq!(v["datos"].as_array().unwrap().len(), 0, "B no recibe lo de A");
-    let (s, _) = m
-        .del_bot_con(
-            &b.token,
-            Method::POST,
-            &format!("cola-salida/{}/confirmacion", de_a["id"].as_str().unwrap()),
-            Some(json!({"estado": "enviado"})),
-        )
-        .await;
-    assert_eq!(s, StatusCode::NOT_FOUND, "B no confirma lo de A");
-    assert_eq!(
-        m.contar(
-            "mensajes",
-            &format!(
-                "id = '{}' AND estado_entrega IS NULL",
-                de_a["id"].as_str().unwrap()
-            )
-        )
-        .await,
-        1
-    );
-    // Otra empresa en la ruta, una cuenta que no es de ningún número y una sin cliente: nada.
-    let (s, _, _) = comun::pedir_como(
-        &m.app,
-        Some(&m.bot),
-        Method::POST,
-        &otra_empresa.ruta_bot("mensajes-entrantes"),
-        Some(entrante(externo())),
-    )
-    .await;
-    assert_eq!(
-        s,
-        StatusCode::NOT_FOUND,
-        "la empresa sale de la cuenta, no de la ruta"
-    );
-    let (s, _, _) = comun::pedir_como(
-        &m.app,
-        Some(&m.bot),
-        Method::POST,
-        &otra_empresa.ruta_bot("cola-salida/arrendar"),
-        None,
-    )
-    .await;
-    assert_eq!(s, StatusCode::NOT_FOUND);
-    let (s, _) = m
-        .del_bot_con("bot:inexistente", Method::POST, "cola-salida/arrendar", None)
-        .await;
-    assert_eq!(s, StatusCode::NOT_FOUND);
-    let (s, _) = m
-        .del_bot_con("bot-sin-cliente", Method::POST, "cola-salida/arrendar", None)
-        .await;
-    assert_eq!(s, StatusCode::FORBIDDEN);
-    assert_eq!(otra_empresa.contar("conversaciones", "true").await, 0);
-    // La base: sin fijar empresa, la app solo ve el número que dice la cuenta que pregunta.
-    let ve = |cliente: &str| {
-        let (pool, cliente) = (m.pool.clone(), cliente.to_owned());
-        async move {
-            sqlx::query_as::<_, (Uuid, String)>(
-                "SELECT canal_id, telefono_e164 FROM conversaciones.linea_del_cliente($1)",
-            )
-            .bind(cliente)
-            .fetch_all(&pool)
-            .await
-            .unwrap()
-        }
-    };
-    assert_eq!(ve(&b.cliente).await, vec![(b.linea, b.telefono.clone())]);
-    assert_eq!(ve(&m.cliente).await, vec![(m.linea, m.telefono_linea.clone())]);
-    assert!(ve("bot-que-no-existe").await.is_empty());
-    assert!(ve("").await.is_empty());
-    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM conversaciones.lineas_whatsapp")
-        .fetch_one(&m.pool)
-        .await
-        .unwrap();
-    assert_eq!(n, 0, "sin cuenta ni empresa fijada, la app no ve ningún número");
 }
 
 #[tokio::test]
@@ -428,26 +163,20 @@ async fn una_empresa_no_ve_ni_escribe_las_filas_de_otra_directo_en_la_base() {
                 Some(json!({"contenido": "hola"})),
             )
             .await;
-        mundo
-            .del_bot(
-                Method::POST,
-                &format!("conversaciones/{chat}/calificacion"),
-                Some(json!({"temperatura": "tibio", "razon": "x"})),
-            )
-            .await;
     }
     a.como(
         &a.ana.0,
         Method::POST,
-        &format!("conversaciones/{}/notas", a.chat_en_bot().await),
+        &format!("conversaciones/{}/notas", a.chat_esperando().await),
         Some(json!({"texto": "x"})),
     )
     .await;
     let chat_de_a = a.chat_de(&a.ana.0).await;
-    a.del_bot(
+    a.como(
+        &a.ana.0,
         Method::POST,
-        &format!("conversaciones/{chat_de_a}/pase"),
-        Some(json!({"motivo": "x"})),
+        &format!("conversaciones/{chat_de_a}/pasar"),
+        Some(json!({"a": a.luis.1, "nota": "x"})),
     )
     .await;
     for tabla in TABLAS {
@@ -502,10 +231,6 @@ async fn una_empresa_no_ve_ni_escribe_las_filas_de_otra_directo_en_la_base() {
             "INSERT INTO conversaciones.auditoria (empresa_id, actor_tipo, accion, entidad, resultado) VALUES ('{}', 'sistema', 'x', 'y', 'hecho')",
             b.empresa
         ),
-        format!(
-            "INSERT INTO conversaciones.calificaciones (empresa_id, conversacion_id, temperatura, razon) VALUES ('{}', gen_random_uuid(), 'tibio', 'x')",
-            b.empresa
-        ),
     ] {
         let c = como_app(&a.pool, Some(&a.empresa), &sentencia).await;
         assert_eq!(c.as_deref(), Some("42501"), "{sentencia}");
@@ -540,12 +265,6 @@ async fn la_app_no_borra_no_corrige_lo_que_no_se_corrige_y_no_apaga_la_seguridad
         Some(json!({"texto": "x"})),
     )
     .await;
-    m.del_bot(
-        Method::POST,
-        &format!("conversaciones/{chat}/calificacion"),
-        Some(json!({"temperatura": "tibio", "razon": "x"})),
-    )
-    .await;
     let e = Some(m.empresa.as_str());
     for tabla in TABLAS {
         // Los usos de un número se reemplazan enteros al editarlo: de esa tabla la app sí borra (solo con `chats:administrar`).
@@ -572,11 +291,10 @@ async fn la_app_no_borra_no_corrige_lo_que_no_se_corrige_y_no_apaga_la_seguridad
             );
         }
     }
-    // Lo que nunca se corrige: la auditoría, las notas, las calificaciones, los pases y el contenido de un mensaje.
+    // Lo que nunca se corrige: la auditoría, las notas, los pases y el contenido de un mensaje.
     for corregir in [
         "UPDATE conversaciones.auditoria SET accion = 'otra'",
         "UPDATE conversaciones.notas SET texto = 'otro'",
-        "UPDATE conversaciones.calificaciones SET razon = 'otra'",
         "UPDATE conversaciones.conversacion_pases SET motivo = 'otro'",
         "UPDATE conversaciones.mensajes SET contenido = 'otro'",
         "UPDATE conversaciones.mensajes SET autor_tipo = 'equipo'",
@@ -603,7 +321,7 @@ async fn la_app_no_borra_no_corrige_lo_que_no_se_corrige_y_no_apaga_la_seguridad
     // Los números, las plantillas y las respuestas rápidas los administra el Administrador por la app (D8): crear y cambiar lo
     // editable se puede; lo que identifica a la fila (empresa, teléfono, canal, id externo) nunca se corrige.
     for permitido in [
-        "UPDATE conversaciones.lineas_whatsapp SET responsable_id = NULL, marca_id = NULL, client_id = NULL, version = version WHERE false",
+        "UPDATE conversaciones.lineas_whatsapp SET responsable_id = NULL, version = version WHERE false",
         "UPDATE conversaciones.canales SET nombre = 'x' WHERE false",
         "UPDATE conversaciones.plantillas SET estado_meta = 'aprobada', cuerpo = 'x' WHERE false",
         "UPDATE conversaciones.respuestas_rapidas SET titulo = 'x', texto = 'y' WHERE false",
@@ -817,7 +535,7 @@ async fn una_clave_foranea_compuesta_rechaza_mezclar_empresas_directo_en_la_base
     let Some(a) = Mundo::montar().await else { return };
     let b = Mundo::montar().await.unwrap();
     let chat_a = a.chat_de(&a.ana.0).await;
-    let chat_b = b.chat_en_bot().await;
+    let chat_b = b.chat_esperando().await;
     let contacto_b: Uuid = b
         .escalar(&format!(
             "SELECT contacto_id FROM conversaciones.conversaciones WHERE id = '{chat_b}'"
@@ -891,30 +609,7 @@ async fn una_clave_foranea_compuesta_rechaza_mezclar_empresas_directo_en_la_base
         )
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    let (s, _) = a
-        .del_bot(
-            Method::POST,
-            &format!("conversaciones/{chat_b}/calificacion"),
-            Some(json!({"temperatura": "tibio", "razon": "x"})),
-        )
-        .await;
-    assert_eq!(
-        s,
-        StatusCode::NOT_FOUND,
-        "el bot de la empresa A no califica chats de la B"
-    );
-    let (s, _) = a
-        .del_bot(
-            Method::POST,
-            &format!("conversaciones/{chat_b}/mensajes-del-bot"),
-            Some(json!({"contenido": "x", "id_externo": externo()})),
-        )
-        .await;
-    assert_eq!(s, StatusCode::NOT_FOUND);
-    assert_eq!(
-        b.contar("calificaciones", "true").await + b.contar("notas", "true").await,
-        0
-    );
+    assert_eq!(b.contar("notas", "true").await, 0);
     assert_eq!(a.contar("conversacion_pases", "destino = 'persona'").await, 0);
 }
 
@@ -997,7 +692,7 @@ async fn las_entradas_hostiles_se_rechazan_o_son_solo_texto() {
         .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(p["datos"].as_array().unwrap().len(), 1, "el límite se acota a 1");
-    // El bot, con teléfonos, ids y cuerpos hostiles.
+    // Un contacto con teléfonos e ids hostiles: se rechazan y no se guarda nada.
     for (tel, id) in [
         ("'; DROP TABLE x; --", externo()),
         ("5198765", externo()),
@@ -1005,22 +700,9 @@ async fn las_entradas_hostiles_se_rechazan_o_son_solo_texto() {
         ("+51987654321", "con espacio".to_owned()),
         ("+51987654321", "ñ".repeat(10)),
     ] {
-        let cuerpo = json!({"telefono_contacto": tel, "contenido": "x", "id_externo": id});
-        let (s, v) = m.del_bot(Method::POST, "mensajes-entrantes", Some(cuerpo)).await;
+        let (s, v) = m.entrante(tel, &id, None).await;
         assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{tel} {id}: {v}");
     }
-    let enorme =
-        json!({"telefono_contacto": telefono(), "contenido": "a".repeat(70_000), "id_externo": externo()});
-    let (s, _) = m.del_bot(Method::POST, "mensajes-entrantes", Some(enorme)).await;
-    assert_eq!(s, StatusCode::PAYLOAD_TOO_LARGE);
-    let (s, _) = m
-        .del_bot(
-            Method::POST,
-            "mensajes-entrantes",
-            Some(json!({"contenido": "x"})),
-        )
-        .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST);
     assert_eq!(
         m.contar("mensajes", "autor_tipo = 'contacto'").await,
         1,

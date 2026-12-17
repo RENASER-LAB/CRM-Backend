@@ -25,7 +25,7 @@ use axum::routing::get;
 use contactos_application::{ServicioComandosContactos, ServicioConsultasContactos};
 use contactos_outbound::{EmpresasPorApi as EmpresasParaContactos, EscrituraContactosPg, LecturaContactosPg};
 use conversaciones_application::{
-    ServicioAdministracionChats, ServicioComandosBot, ServicioComandosChats, ServicioConsultasChats,
+    ServicioAdministracionChats, ServicioComandosChats, ServicioConsultasChats, ServicioMensajeria,
 };
 use conversaciones_outbound::{
     AsesoresPorApi, ContactosPorApi, EmpresasPorApi as EmpresasParaChats, EscrituraChatsPg, LecturaChatsPg,
@@ -38,7 +38,7 @@ use empresas_outbound::{EscrituraEmpresasPg, EscrituraMarcasPg, LecturaEmpresasP
 use ia_application::ServicioConsultasTrabajos;
 use ia_outbound::LecturaIaPg;
 use identidad_application::ServicioIdentidad;
-use identidad_inbound::{exigir_bot, exigir_sesion};
+use identidad_inbound::exigir_sesion;
 use identidad_outbound::{
     ConfigKeycloak, ErrorConfig, IntrospeccionKeycloak, PersonasPorApi, RepoIdentidadesPg,
 };
@@ -110,9 +110,10 @@ type ConsultasDeChats = ServicioConsultasChats<
     AsesoresPorApi<ConsultasDeUsuarios>,
     MarcasVisiblesParaChats<PersonasConMarcas>,
 >;
-/// Lo que usa el bot externo: el mismo almacén, y contactos por su API. Implementa también `conversaciones_api::SalidaDeMensajes` y
+/// La mensajería de chats: el almacén de chats, la consulta a empresas y los contactos por su API. Implementa
+/// `conversaciones_application::RecibirMensajes` (lo que escribe un contacto; sin ruta HTTP, lo usará la conexión con WhatsApp) y
 /// `conversaciones_api::EncolarPlantilla`.
-pub type ComandosDelBot = ServicioComandosBot<
+pub type MensajeriaDeChats = ServicioMensajeria<
     EscrituraChatsPg,
     EmpresasParaChats<ConsultasDeEmpresas>,
     ContactosPorApi<ComandosDeContactos>,
@@ -267,23 +268,22 @@ pub fn personas_con_marcas(pool: &PgPool, empresas: &Arc<ConsultasDeEmpresas>) -
     .con_marcas(MarcasPorApi(marcas))
 }
 
-/// Los cuatro servicios de chats: comandos, consultas, bot y administración.
+/// Los tres servicios de chats: comandos, consultas y administración.
 type ServiciosDeChats = (
     Arc<ComandosDeChats>,
     Arc<ConsultasDeChats>,
-    Arc<ComandosDelBot>,
     Arc<AdministracionDeChats>,
 );
 
-/// El servicio que usan los otros módulos para encolar plantillas (`conversaciones_api::EncolarPlantilla`, recordatorios y
-/// confirmaciones) y para leer la cola de salida (`conversaciones_api::SalidaDeMensajes`): es el mismo del bot, sobre el pool, la API
-/// de empresas y la de contactos.
+/// El servicio de mensajería: los otros módulos lo usan para encolar plantillas (`conversaciones_api::EncolarPlantilla`,
+/// recordatorios y confirmaciones) y recibe lo que escribe un contacto (`RecibirMensajes`). Va sobre el pool, la API de empresas y
+/// la de contactos.
 pub fn encolador_de_plantillas(
     pool: &PgPool,
     empresas: &Arc<ConsultasDeEmpresas>,
     contactos: &Arc<ComandosDeContactos>,
-) -> Arc<ComandosDelBot> {
-    Arc::new(ServicioComandosBot::nuevo(
+) -> Arc<MensajeriaDeChats> {
+    Arc::new(ServicioMensajeria::nuevo(
         EscrituraChatsPg::nuevo(pool.clone()),
         EmpresasParaChats(Arc::clone(empresas)),
         ContactosPorApi(Arc::clone(contactos)),
@@ -300,15 +300,13 @@ pub fn consulta_de_canales(pool: &PgPool) -> ConsultaDeCanales {
     LecturaChatsPg::nuevo(pool.clone())
 }
 
-/// Arma los cuatro servicios de chats sobre el pool y las API de los otros módulos: los comandos y las consultas del equipo (lo
-/// que [`aplicacion`] monta en `/v1/empresas/{e}/…`) y el del bot externo (`/v1/bot/…`), que también es la cola de salida
-/// pública (`conversaciones_api::SalidaDeMensajes`) que usará Meta, y el de administración (números, plantillas y respuestas
-/// rápidas, con `chats:administrar`).
+/// Arma los tres servicios de chats sobre el pool y las API de los otros módulos: los comandos y las consultas del equipo (lo
+/// que [`aplicacion`] monta en `/v1/empresas/{e}/…`) y el de administración (números, plantillas y respuestas rápidas, con
+/// `chats:administrar`).
 fn servicios_de_chats(
     pool: &PgPool,
     empresas: &Arc<ConsultasDeEmpresas>,
     usuarios: &Arc<ConsultasDeUsuarios>,
-    contactos: &Arc<ComandosDeContactos>,
 ) -> ServiciosDeChats {
     // Las marcas que ve cada persona (spec 028): un solo servicio de usuarios con las marcas, para comandos y consultas.
     let personas = Arc::new(personas_con_marcas(pool, empresas));
@@ -325,12 +323,6 @@ fn servicios_de_chats(
             EmpresasParaChats(Arc::clone(empresas)),
             AsesoresPorApi(Arc::clone(usuarios)),
             MarcasVisiblesParaChats(personas),
-        )),
-        Arc::new(ServicioComandosBot::nuevo(
-            EscrituraChatsPg::nuevo(pool.clone()),
-            EmpresasParaChats(Arc::clone(empresas)),
-            ContactosPorApi(Arc::clone(contactos)),
-            RelojDelSistema,
         )),
         Arc::new(ServicioAdministracionChats::nuevo(
             EscrituraChatsPg::nuevo(pool.clone()),
@@ -522,12 +514,8 @@ pub fn aplicacion_entera(
         ),
     ));
     let (comandos_contactos, consultas_contactos) = servicios_de_contactos(&pool, &consultas_empresas);
-    let (comandos_chats, consultas_chats, bot, administracion_chats) = servicios_de_chats(
-        &pool,
-        &consultas_empresas,
-        &consultas_usuarios,
-        &comandos_contactos,
-    );
+    let (comandos_chats, consultas_chats, administracion_chats) =
+        servicios_de_chats(&pool, &consultas_empresas, &consultas_usuarios);
     let (comandos_seguimiento, consultas_seguimiento) = servicios_de_seguimiento(
         &pool,
         &consultas_empresas,
@@ -637,17 +625,8 @@ pub fn aplicacion_entera(
             consultas_publicaciones,
             consultas_pedidos,
         ))
-        .route_layer(from_fn_with_state(
-            Arc::clone(&identidad),
-            exigir_sesion::<Identidad>,
-        ));
-    // La API del bot externo no usa la sesión de una persona: exige su cuenta de servicio (rol `bot`, spec 017, D5).
-    let del_bot = conversaciones_inbound::rutas_bot(bot)
-        .route_layer(from_fn_with_state(identidad, exigir_bot::<Identidad>));
-    let rutas = protegidas
-        .merge(del_bot)
-        .merge(http::rutas_salud(pool))
-        .merge(rutas_contrato());
+        .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
+    let rutas = protegidas.merge(http::rutas_salud(pool)).merge(rutas_contrato());
     Ok(http::con_capas(rutas, tiempo_pedido))
 }
 

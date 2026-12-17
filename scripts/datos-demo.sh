@@ -73,28 +73,23 @@ if [[ -n $ANA ]]; then
 else
   echo "  · no se pudo entrar como ana (¿el realm se importó antes de que existiera? ver scripts/demo.sh): sin oportunidades" >&2
 fi
-# Chats: un número de WhatsApp de la Escuela con Ana de responsable, enlazado a la cuenta del bot de prueba (solo
-# admin-plataforma enlaza la cuenta: D11), una plantilla aprobada (D12) y un chat que el bot abre y pasa a una persona.
+# Chats: un número de WhatsApp de la Escuela con Ana de responsable, una plantilla aprobada (D12) y un chat de un contacto que
+# espera a una persona. No hay ruta HTTP para que un contacto escriba (lo hará la conexión con WhatsApp): el chat se abre con el
+# ejecutable de ejemplo `recibir_mensaje`, que corre el mismo caso de uso contra la base local (solo 127.0.0.1).
+BD_DEMO=${DATABASE_URL:-postgres://crm_app:solo-desarrollo@127.0.0.1:15450/crm}
+[[ $BD_DEMO =~ @(127\.0\.0\.1|localhost)[:/] ]] || { echo "solo contra la base local" >&2; exit 1; }
 ANA_ID=$(api "$API/v1/empresas/$EMP/usuarios?limite=100" | jq -r '(if type=="array" then . else .datos end)[] | select(.correo=="ana@renaser.pe") | .usuario_id')
 LINEA=$(crear "/v1/empresas/$EMP/lineas" "{\"nombre\":\"Escuela\",\"telefono\":\"+51900000900\",\"marca_id\":\"$ESCUELA\",\"responsable_id\":\"$ANA_ID\",\"usos\":[\"ventas\"]}" id)
 [[ -n $LINEA ]] || LINEA=$(api "$API/v1/empresas/$EMP/lineas" | jq -r '(if type=="array" then . else .datos end)[] | select(.telefono=="+51900000900") | .id')
 if [[ -n $LINEA ]]; then
-  VER=$(api "$API/v1/empresas/$EMP/lineas" | jq -r --arg l "$LINEA" '(if type=="array" then . else .datos end)[] | select(.id==$l) | .version')
-  api -o /dev/null -X PATCH "$API/v1/empresas/$EMP/lineas/$LINEA" -d "{\"version\":$VER,\"client_id\":\"bot-whatsapp-a\"}"
   PLANT=$(crear "/v1/empresas/$EMP/plantillas" "{\"linea_id\":\"$LINEA\",\"nombre\":\"seguimiento\",\"idioma\":\"es\",\"categoria\":\"utilidad\",\"cuerpo\":\"Hola, ¿sigues interesada en el curso?\"}" id)
   [[ -n $PLANT ]] && api -o /dev/null -X PATCH "$API/v1/empresas/$EMP/plantillas/$PLANT" -d '{"version":1,"estado_meta":"aprobada"}'
   crear "/v1/empresas/$EMP/respuestas-rapidas" '{"titulo":"Gracias","texto":"¡Gracias por escribirnos! En un momento te atiendo."}' id >/dev/null
-  BOT=$(curl -s -d grant_type=client_credentials -d client_id=bot-whatsapp-a -d client_secret=solo-desarrollo-bot-whatsapp-a \
-    "$REALM/protocol/openid-connect/token" | jq -r '.access_token // empty')
-  if [[ -n $BOT ]]; then
-    como_bot() { curl -s -H "authorization: Bearer $BOT" -H 'content-type: application/json' "$@"; }
-    CHAT=$(como_bot -X POST "$API/v1/bot/empresas/$EMP/mensajes-entrantes" \
-      -d '{"telefono_contacto":"+51900000103","contenido":"Hola, quiero informes del curso de marzo","id_externo":"wamid.demo.1"}' | jq -r '.conversacion_id // empty')
-    [[ -n $CHAT ]] && como_bot -o /dev/null -X POST "$API/v1/bot/empresas/$EMP/conversaciones/$CHAT/pase" \
-      -d '{"motivo":"Pide hablar con una persona","resumen":"Quiere informes del curso de marzo"}'
-    echo "  ✔ chats: número Escuela (Ana responsable, bot-whatsapp-a), plantilla aprobada y un chat esperando persona"
+  if env DATABASE_URL="$BD_DEMO" cargo run -q --locked -p crm-api --example recibir_mensaje -- \
+      "$EMP" "$LINEA" +51900000103 wamid.demo.1 "Hola, quiero informes del curso de marzo" >/dev/null; then
+    echo "  ✔ chats: número Escuela (Ana responsable), plantilla aprobada y un chat esperando persona"
   else
-    echo "  · no se pudo entrar como bot-whatsapp-a: el número quedó sin chat de ejemplo" >&2
+    echo "  · no se pudo abrir el chat de ejemplo (¿la base local está en $BD_DEMO?)" >&2
   fi
 else
   echo "  · no se pudo crear el número de WhatsApp de ejemplo" >&2
