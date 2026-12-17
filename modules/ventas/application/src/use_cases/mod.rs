@@ -1,0 +1,16 @@
+//! Casos de uso de ventas, partidos en comandos (cambian datos, pasan por el dominio) y consultas (solo leen).
+
+mod acceso;
+mod api;
+mod comandos;
+mod consultas;
+mod error;
+mod pagos;
+mod pedidos;
+mod productos;
+mod reembolsos;
+
+pub use api::ServicioApiVentas;
+pub use comandos::ServicioComandosVentas;
+pub use consultas::ServicioConsultasVentas;
+pub use error::ErrorServicioVentas;

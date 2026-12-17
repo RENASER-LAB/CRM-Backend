@@ -160,3 +160,7 @@ publicaciones-domain = { path = "modules/publicaciones/domain" }
 publicaciones-application = { path = "modules/publicaciones/application" }
 publicaciones-inbound = { path = "modules/publicaciones/inbound" }
 publicaciones-outbound = { path = "modules/publicaciones/outbound" }
+ventas-api = { path = "modules/ventas/api" }
+ventas-domain = { path = "modules/ventas/domain" }
+ventas-application = { path = "modules/ventas/application" }
+ventas-outbound = { path = "modules/ventas/outbound" }

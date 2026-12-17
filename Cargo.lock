@@ -594,6 +594,7 @@ dependencies = [
  "usuarios-inbound",
  "usuarios-outbound",
  "uuid",
+ "ventas-outbound",
 ]
 
 [[package]]
@@ -841,10 +842,22 @@ dependencies = [
 [[package]]
 name = "eventos-api"
 version = "0.1.0"
+dependencies = [
+ "uuid",
+]
 
 [[package]]
 name = "eventos-application"
 version = "0.1.0"
+dependencies = [
+ "eventos-api",
+ "eventos-domain",
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "uuid",
+]
 
 [[package]]
 name = "eventos-domain"
@@ -3749,10 +3762,25 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "ventas-api"
 version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "uuid",
+]
 
 [[package]]
 name = "ventas-application"
 version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "uuid",
+ "ventas-api",
+ "ventas-domain",
+]
 
 [[package]]
 name = "ventas-domain"
@@ -3771,6 +3799,24 @@ version = "0.1.0"
 [[package]]
 name = "ventas-outbound"
 version = "0.1.0"
+dependencies = [
+ "archivos-outbound",
+ "contactos-outbound",
+ "empresas-api",
+ "empresas-outbound",
+ "kernel",
+ "plataforma",
+ "seguimiento-outbound",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tokio",
+ "usuarios-outbound",
+ "uuid",
+ "ventas-api",
+ "ventas-application",
+ "ventas-domain",
+]
 
 [[package]]
 name = "version_check"

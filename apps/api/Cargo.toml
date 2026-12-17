@@ -31,6 +31,7 @@ seguimiento-api.workspace = true
 seguimiento-application.workspace = true
 seguimiento-inbound.workspace = true
 seguimiento-outbound.workspace = true
+ventas-outbound.workspace = true
 notificaciones-api.workspace = true
 notificaciones-domain.workspace = true
 notificaciones-application.workspace = true
