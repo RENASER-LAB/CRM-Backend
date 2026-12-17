@@ -2,7 +2,7 @@
 //! su API pública. Crear el producto o el pedido NO está aquí: va dentro de un solo método de escritura (`crear_evento` e
 //! `inscribir`) para que sea todo o nada en la misma transacción.
 
-use eventos_api::{PedidoItemId, ProductoId};
+use eventos_api::{PagoId, PedidoItemId, ProductoId};
 use kernel::{ContactoId, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles};
 use std::future::Future;
 use time::OffsetDateTime;
@@ -30,13 +30,44 @@ pub struct ProductoLeido {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CobroLeido {
     pub item: PedidoItemId,
+    pub moneda: Moneda,
     pub total_centavos: i64,
     pub pagado_centavos: i64,
     pub saldo_centavos: i64,
     /// `pagado`, `parcial`, `vencido` o `pendiente`.
     pub estado: String,
-    /// `por-enviar`, `enlace`, `parcial`, `vencido` o `cobrado`.
+    /// `por_enviar`, `enlace_enviado`, `parcial`, `vencido` o `cobrado`.
     pub etapa: String,
+    /// Si ya se envió algún enlace de pago.
+    pub enlace_enviado: bool,
+    /// La excepción que ventas detecta, si hay.
+    pub excepcion: Option<ExcepcionLeida>,
+    /// Todos los pagos del pedido, del más viejo al más nuevo.
+    pub pagos: Vec<PagoLeido>,
+}
+
+/// Una excepción de pago que calcula ventas (no se guarda).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExcepcionLeida {
+    /// Dos pagos iguales que juntos pasan el total: se devuelve el repetido con un reembolso.
+    Duplicado { pago: PagoId, monto_centavos: i64 },
+    /// Lo pagado no es ni el total ni la separación: se pide la diferencia con un enlace.
+    MontoDistinto {
+        pagado_centavos: i64,
+        total_centavos: i64,
+    },
+}
+
+/// Un pago de un pedido tal como lo cuenta ventas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PagoLeido {
+    pub id: PagoId,
+    /// `niubiz`, `hotmart`, `yape` o `transferencia`.
+    pub via: String,
+    pub monto_centavos: i64,
+    /// `por_revisar`, `aprobado` o `rechazado`.
+    pub estado: String,
+    pub recibido_en: OffsetDateTime,
 }
 
 /// Leer productos de ventas (por su API pública).

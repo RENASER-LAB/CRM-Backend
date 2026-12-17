@@ -4,6 +4,9 @@
 mod acceso;
 mod cargada;
 mod consultas;
+mod consultas_pagos;
+mod entrada_comandos;
+mod entrada_consultas;
 mod error;
 mod espera;
 mod evento;
@@ -13,6 +16,7 @@ mod recordatorios;
 
 pub use acceso::Entorno;
 pub use consultas::ConsultasDeEventos;
+pub use consultas_pagos::TOPE_DE_INSCRIPCIONES_REVISADAS;
 pub use error::ErrorDeEventos;
 pub use espera::{ComandosDeEspera, MAX_OFERTAS_POR_PASADA};
 pub use evento::{ComandosDeEventos, DatosDeEvento};

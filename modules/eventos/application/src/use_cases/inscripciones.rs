@@ -135,7 +135,7 @@ where
             .decidir(actor, empresa, Permiso::InscripcionesManejar, true)
             .await?;
         let cargada = cargar_visible(&self.cargar, &self.productos, &marcas, empresa, id).await?;
-        let deuda = deuda_de(&self.cobros, empresa, cargada.pedido_item, self.entorno.ahora()).await?;
+        let (deuda, _) = deuda_de(&self.cobros, empresa, cargada.pedido_item, self.entorno.ahora()).await?;
         let mut despues = cargada.inscripcion.clone();
         despues.agregar_al_grupo(self.entorno.ahora(), deuda)?;
         if despues == cargada.inscripcion {

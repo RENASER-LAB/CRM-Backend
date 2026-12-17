@@ -2,7 +2,7 @@
 //! lo leído de eventos más lo de contactos y ventas; nada de esto se guarda (el embudo, el cobro y la posición se calculan).
 
 use crate::ports::outbound::Moneda;
-use eventos_api::{EsperaId, FechaEventoId, InscripcionId, ProductoId, RecordatorioId};
+use eventos_api::{EsperaId, FechaEventoId, InscripcionId, PagoId, ProductoId, RecordatorioId};
 use kernel::{ContactoId, MarcaId};
 use time::OffsetDateTime;
 
@@ -84,6 +84,7 @@ pub struct CobroVista {
     pub saldo_centavos: i64,
     pub estado: String,
     pub etapa: String,
+    pub enlace_enviado: bool,
 }
 
 /// Una inscripción con su persona y su cobro.
@@ -123,4 +124,43 @@ pub struct PuertaVista {
     pub llegaron: u32,
     pub esperados: u32,
     pub inscritos: Vec<InscritoVista>,
+}
+
+/// El evento de una fila de las vistas de pagos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventoResumidoVista {
+    pub producto: ProductoId,
+    pub nombre: String,
+}
+
+/// Una excepción de pago: de qué inscripción y de qué evento, y qué pasó.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExcepcionVista {
+    /// `duplicado` o `monto`.
+    pub tipo: &'static str,
+    pub detalle: String,
+    pub pago: Option<PagoId>,
+    pub monto_centavos: Option<i64>,
+    pub pagado_centavos: Option<i64>,
+    pub total_centavos: Option<i64>,
+    pub inscripcion: InscritoVista,
+    pub evento: EventoResumidoVista,
+}
+
+/// Un pago aprobado de una inscripción.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PagoConfirmadoVista {
+    pub pago: PagoId,
+    pub via: String,
+    pub monto_centavos: i64,
+    pub recibido_en: OffsetDateTime,
+    pub inscripcion: InscritoVista,
+    pub evento: EventoResumidoVista,
+}
+
+/// Una inscripción de pago con su etapa de cobranza.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CobranzaVista {
+    pub inscripcion: InscritoVista,
+    pub evento: EventoResumidoVista,
 }

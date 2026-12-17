@@ -30,7 +30,7 @@ pub(super) async fn cargar_visible(
     Ok(cargada)
 }
 
-/// ¿Debe algo? Sin pedido (la inscripción gratuita) no; con pedido, si ventas dice que el saldo es mayor que 0 (el saldo no depende
+/// ¿Debe algo y cuánto? Devuelve la deuda y el saldo en céntimos. Sin pedido (la inscripción gratuita) no; con pedido, si ventas dice que el saldo es mayor que 0 (el saldo no depende
 /// de la separación ni del límite de pago, así que aquí van sin valor). Un ítem que ventas no devuelve se trata como deuda: ante
 /// la duda en la puerta se cobra, no se regala. Un solo viaje a ventas.
 pub(super) async fn deuda_de(
@@ -38,9 +38,9 @@ pub(super) async fn deuda_de(
     empresa: EmpresaId,
     item: Option<PedidoItemId>,
     ahora: OffsetDateTime,
-) -> Result<Deuda, ErrorDeEventos> {
+) -> Result<(Deuda, i64), ErrorDeEventos> {
     let Some(item) = item else {
-        return Ok(Deuda::Saldada);
+        return Ok((Deuda::Saldada, 0));
     };
     let cobro = cobros
         .de_items(
@@ -56,8 +56,9 @@ pub(super) async fn deuda_de(
         .into_iter()
         .find(|c| c.item == item);
     Ok(match cobro {
-        Some(c) if c.saldo_centavos <= 0 => Deuda::Saldada,
-        _ => Deuda::Pendiente,
+        Some(c) if c.saldo_centavos <= 0 => (Deuda::Saldada, 0),
+        Some(c) => (Deuda::Pendiente, c.saldo_centavos),
+        None => (Deuda::Pendiente, 0),
     })
 }
 

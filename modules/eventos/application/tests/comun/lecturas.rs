@@ -4,8 +4,8 @@
 use super::{Estado, Memoria};
 use eventos_api::ProductoId;
 use eventos_application::{
-    AsistenteLeido, ContadorLeido, EmbudoLeido, EsperaLeida, EventoLeido, FechaLeida, InscritoLeido,
-    LeerEspera, LeerEventos, LeerInscritos, Periodo, RecordatorioLeido, ResumenLeido,
+    AsistenteLeido, ContadorLeido, EmbudoLeido, EsperaLeida, EventoLeido, FechaLeida, InscritoDeProducto,
+    InscritoLeido, LeerEspera, LeerEventos, LeerInscritos, Periodo, RecordatorioLeido, ResumenLeido,
 };
 use eventos_domain::EstadoInscripcion;
 use kernel::{ContactoId, EmpresaId, ErrorAlmacen, Limite};
@@ -147,6 +147,19 @@ impl LeerEventos for Memoria {
             .map(fecha_leida))
     }
 
+    async fn separaciones(
+        &self,
+        _empresa: EmpresaId,
+        productos: &[ProductoId],
+    ) -> Result<Vec<(ProductoId, u8)>, ErrorAlmacen> {
+        let e = self.estado();
+        Ok(e.eventos
+            .iter()
+            .filter(|f| productos.contains(&f.producto))
+            .map(|f| (f.producto, f.porcentaje))
+            .collect())
+    }
+
     async fn resumen(
         &self,
         _empresa: EmpresaId,
@@ -180,6 +193,33 @@ impl LeerInscritos for Memoria {
             .filter(|f| f.producto == producto)
             .map(inscrito)
             .take(usize::from(limite.valor()))
+            .collect())
+    }
+
+    async fn de_pago_de_eventos(
+        &self,
+        _empresa: EmpresaId,
+        productos: &[ProductoId],
+        tope: u32,
+    ) -> Result<Vec<InscritoDeProducto>, ErrorAlmacen> {
+        let e = self.estado();
+        let mut filas: Vec<_> = e
+            .inscripciones
+            .iter()
+            .filter(|f| {
+                productos.contains(&f.producto)
+                    && f.pedido_item.is_some()
+                    && f.inscripcion.estado() != EstadoInscripcion::Cancelada
+            })
+            .collect();
+        filas.sort_by_key(|f| std::cmp::Reverse(f.inscripcion.registrada_en()));
+        Ok(filas
+            .into_iter()
+            .take(tope as usize)
+            .map(|f| InscritoDeProducto {
+                producto: f.producto,
+                inscrito: inscrito(f),
+            })
             .collect())
     }
 

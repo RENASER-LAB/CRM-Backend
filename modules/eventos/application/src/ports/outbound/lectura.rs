@@ -96,6 +96,13 @@ pub trait LeerEventos: Send + Sync {
         fecha: FechaEventoId,
     ) -> impl Future<Output = Result<Option<FechaLeida>, ErrorAlmacen>> + Send;
 
+    /// El porcentaje de separación de cada uno de esos eventos, en un solo viaje.
+    fn separaciones(
+        &self,
+        empresa: EmpresaId,
+        productos: &[ProductoId],
+    ) -> impl Future<Output = Result<Vec<(ProductoId, u8)>, ErrorAlmacen>> + Send;
+
     /// Los totales de esos productos.
     fn resumen(
         &self,
@@ -136,8 +143,24 @@ pub struct AsistenteLeido {
     pub llegada_en: OffsetDateTime,
 }
 
+/// Una inscripción con el evento al que pertenece.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InscritoDeProducto {
+    pub producto: ProductoId,
+    pub inscrito: InscritoLeido,
+}
+
 /// Leer inscritos.
 pub trait LeerInscritos: Send + Sync {
+    /// Las inscripciones no canceladas con pedido (las de pago) de todos esos eventos, de la más nueva a la más vieja, hasta
+    /// `tope`: de ahí salen las vistas de excepciones, pagos confirmados y cobranza, en un solo viaje.
+    fn de_pago_de_eventos(
+        &self,
+        empresa: EmpresaId,
+        productos: &[ProductoId],
+        tope: u32,
+    ) -> impl Future<Output = Result<Vec<InscritoDeProducto>, ErrorAlmacen>> + Send;
+
     /// Quiénes llegaron a esos eventos, en un solo viaje (las inscripciones no canceladas con `llegada_en`).
     fn asistentes_de(
         &self,

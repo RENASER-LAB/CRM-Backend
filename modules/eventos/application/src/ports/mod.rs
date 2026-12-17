@@ -1,4 +1,5 @@
-//! Puertos de eventos. Solo hay de salida (lo que el caso de uso necesita); los casos de uso son tipos concretos que el
-//! adaptador de entrada recibe ya armados por `apps/api`.
+//! Puertos de eventos: de salida (lo que el caso de uso necesita) y de entrada (lo que el adaptador HTTP puede pedir, sin nombrar
+//! los puertos de salida; los implementan los servicios de `use_cases`).
 
+pub mod inbound;
 pub mod outbound;

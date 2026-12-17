@@ -22,6 +22,23 @@ impl<E: ConsultaEmpresa, M: LeerMarcasVisibles, R: Reloj> Entorno<E, M, R> {
         self.reloj.ahora()
     }
 
+    /// Como [`Entorno::decidir`] pero basta con tener UNO de los permisos (las vistas de pagos las ven quien valida pagos o quien
+    /// maneja eventos). Si no tiene ninguno, la negación que se anota es la del primero.
+    pub async fn decidir_alguno(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        permisos: &[Permiso],
+    ) -> Result<MarcasVisibles, ErrorDeEventos> {
+        for permiso in permisos.iter().skip(1) {
+            if actor.puede(empresa, *permiso, true) == Acceso::Permitido {
+                return self.decidir(actor, empresa, *permiso, false).await;
+            }
+        }
+        let primero = permisos.first().copied().ok_or(ErrorDeEventos::SinPermiso)?;
+        self.decidir(actor, empresa, primero, false).await
+    }
+
     /// Decide si el actor puede hacer lo que pide `permiso` en la empresa y devuelve las marcas que ve. Quien no ve la
     /// empresa (ajena, o empresa o membresía suspendida) recibe «no existe»; un miembro sin el permiso, «sin permiso». Cada
     /// negación queda en las trazas con [`Acceso::registrar`]. `escribe` es `true` en los comandos: una empresa suspendida se

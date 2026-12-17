@@ -19,11 +19,11 @@ pub use escritura::{
     RecordatorioAProgramar, RecordatorioCargado, RecordatorioReprogramado,
 };
 pub use lectura::{
-    AsistenteLeido, ContadorLeido, EmbudoLeido, EsperaLeida, EventoLeido, FechaLeida, InscritoLeido,
-    LeerEspera, LeerEventos, LeerInscritos, Periodo, RecordatorioLeido, ResumenLeido,
+    AsistenteLeido, ContadorLeido, EmbudoLeido, EsperaLeida, EventoLeido, FechaLeida, InscritoDeProducto,
+    InscritoLeido, LeerEspera, LeerEventos, LeerInscritos, Periodo, RecordatorioLeido, ResumenLeido,
 };
 pub use plantillas::ResolverPlantillas;
 pub use ventas::{
-    CobroLeido, CompraPosterior, LeerCobros, LeerCompras, LeerProductos, Moneda, PreguntaDeCobro,
-    ProductoLeido,
+    CobroLeido, CompraPosterior, ExcepcionLeida, LeerCobros, LeerCompras, LeerProductos, Moneda, PagoLeido,
+    PreguntaDeCobro, ProductoLeido,
 };

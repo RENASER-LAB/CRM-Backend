@@ -67,6 +67,10 @@ async fn el_que_debe_pasa_y_se_le_cobra_ahi() {
         .await
         .unwrap();
     assert_eq!(hecho.resultado, ResultadoCheckin::Debe);
+    assert_eq!(
+        hecho.deuda_centavos, 14_000,
+        "lo que debe al llegar, para cobrarlo ahí"
+    );
     assert!(m.estado().inscripciones[0].inscripcion.llegada_en().is_some());
 }
 

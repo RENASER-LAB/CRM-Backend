@@ -1,8 +1,10 @@
 //! Arma las vistas de las consultas: une lo leído de eventos con el producto, el contacto y el cobro que traen los otros
 //! módulos, y calcula el porcentaje de asistencia. Son funciones puras; las usan las consultas de eventos.
 
-use crate::ports::outbound::{CobroLeido, ContactoLeido, EventoLeido, ProductoLeido};
-use crate::vista::{CobroVista, ContactoVista, EmbudoVista, EventoVista, FechaVista, RecordatorioVista};
+use crate::ports::outbound::{CobroLeido, ContactoLeido, EventoLeido, InscritoLeido, Moneda, ProductoLeido};
+use crate::vista::{
+    CobroVista, ContactoVista, EmbudoVista, EventoVista, FechaVista, InscritoVista, RecordatorioVista,
+};
 
 /// Une un evento leído con su producto.
 pub(crate) fn evento_vista(e: EventoLeido, p: &ProductoLeido, compraron: u32) -> EventoVista {
@@ -69,6 +71,7 @@ pub(crate) fn cobro_vista(c: &CobroLeido) -> CobroVista {
         saldo_centavos: c.saldo_centavos,
         estado: c.estado.clone(),
         etapa: c.etapa.clone(),
+        enlace_enviado: c.enlace_enviado,
     }
 }
 
@@ -77,4 +80,36 @@ pub(crate) fn porcentaje(asistieron: u32, registrados: u32) -> u8 {
     let base = u64::from(registrados.max(1));
     let redondeado = (u64::from(asistieron) * 200 + base) / (base * 2);
     u8::try_from(redondeado.min(100)).unwrap_or(100)
+}
+
+/// Arma la vista de una inscripción con su persona y su cobro (los que ya se pidieron en un solo viaje cada uno).
+pub(crate) fn inscrito_vista(
+    f: InscritoLeido,
+    contacto: Option<ContactoVista>,
+    cobro: Option<CobroVista>,
+) -> InscritoVista {
+    InscritoVista {
+        id: f.id,
+        fecha: f.fecha,
+        codigo: f.codigo,
+        estado: f.estado,
+        acompanantes: f.acompanantes,
+        limite_pago: f.limite_pago,
+        registrada_en: f.registrada_en,
+        llegada_en: f.llegada_en,
+        en_grupo_en: f.en_grupo_en,
+        contacto,
+        cobro,
+    }
+}
+
+/// Un monto en céntimos como texto con su moneda (`280.00 PEN`).
+pub(crate) fn monto_texto(centavos: i64, moneda: Moneda) -> String {
+    let signo = if centavos < 0 { "-" } else { "" };
+    let abs = centavos.unsigned_abs();
+    let codigo = match moneda {
+        Moneda::Pen => "PEN",
+        Moneda::Usd => "USD",
+    };
+    format!("{signo}{}.{:02} {codigo}", abs / 100, abs % 100)
 }

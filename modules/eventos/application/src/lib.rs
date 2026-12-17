@@ -8,6 +8,8 @@ pub mod ports;
 pub mod use_cases;
 pub mod vista;
 
+pub use eventos_domain::{Cupos, ErrorEventos, Modalidad, NuevaFecha};
+pub use ports::inbound::*;
 pub use ports::outbound::*;
 pub use use_cases::*;
 pub use vista::*;

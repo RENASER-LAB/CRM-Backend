@@ -229,13 +229,24 @@ impl Memoria {
             item,
             CobroLeido {
                 item,
+                moneda: Moneda::Pen,
                 total_centavos: total,
                 pagado_centavos: pagado,
                 saldo_centavos: saldo,
                 estado: estado.into(),
-                etapa: if saldo == 0 { "cobrado" } else { "por-enviar" }.into(),
+                etapa: if saldo == 0 { "cobrado" } else { "por_enviar" }.into(),
+                enlace_enviado: false,
+                excepcion: None,
+                pagos: Vec::new(),
             },
         );
+    }
+
+    /// Cambia lo que ventas diría de un cobro (la excepción, los pagos…) sin tocar el resto.
+    pub fn con_cobro(&self, item: PedidoItemId, cambio: impl FnOnce(&mut CobroLeido)) {
+        if let Some(c) = self.estado().cobros.get_mut(&item) {
+            cambio(c);
+        }
     }
 
     /// Cuántas filas de auditoría se anotaron con ese texto al comienzo.

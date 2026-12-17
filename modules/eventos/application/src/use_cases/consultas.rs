@@ -5,7 +5,7 @@
 
 use super::acceso::{Entorno, producto_visible};
 use super::error::ErrorDeEventos;
-use crate::armar::{cobro_vista, contacto_vista, evento_vista, porcentaje};
+use crate::armar::{cobro_vista, contacto_vista, evento_vista, inscrito_vista, porcentaje};
 use crate::cola::ordenar_cola;
 use crate::ports::outbound::{
     CompraPosterior, ConsultaEmpresa, InscritoLeido, LeerCobros, LeerCompras, LeerContactos, LeerEspera,
@@ -218,18 +218,12 @@ where
         let cobros: HashMap<_, _> = cobros.iter().map(|c| (c.item, cobro_vista(c))).collect();
         Ok(filas
             .into_iter()
-            .map(|f| InscritoVista {
-                id: f.id,
-                fecha: f.fecha,
-                codigo: f.codigo,
-                estado: f.estado,
-                acompanantes: f.acompanantes,
-                limite_pago: f.limite_pago,
-                registrada_en: f.registrada_en,
-                llegada_en: f.llegada_en,
-                en_grupo_en: f.en_grupo_en,
-                contacto: personas.get(&f.contacto).cloned(),
-                cobro: f.pedido_item.and_then(|i| cobros.get(&i).cloned()),
+            .map(|f| {
+                let (contacto, cobro) = (
+                    personas.get(&f.contacto).cloned(),
+                    f.pedido_item.and_then(|i| cobros.get(&i).cloned()),
+                );
+                inscrito_vista(f, contacto, cobro)
             })
             .collect())
     }
