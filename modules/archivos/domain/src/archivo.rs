@@ -63,7 +63,7 @@ impl NuevoArchivo {
         self.bytes
     }
 
-    /// El id de la membresía que lo sube, si se sabe.
+    /// El id de la persona (`usuarios.usuarios`) que lo sube, si se sabe.
     pub const fn subido_por(&self) -> Option<Uuid> {
         self.subido_por
     }
@@ -144,7 +144,7 @@ impl Archivo {
         &self.huella
     }
 
-    /// El id de la membresía que lo subió, si se sabe.
+    /// El id de la persona (`usuarios.usuarios`) que lo subió, si se sabe.
     pub const fn subido_por(&self) -> Option<Uuid> {
         self.subido_por
     }
