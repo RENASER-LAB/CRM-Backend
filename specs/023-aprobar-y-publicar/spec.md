@@ -1,8 +1,9 @@
 # 023 · Aprobar y publicar (la parte final de publicaciones)
 
 **Pedido por:** el dueño (continúa la spec 012: «Aprobar es de Coordinación (otra spec)» y «publicar en Meta y TikTok, en specs
-siguientes») · **Fecha:** 2026-12-16 · **Estado:** BORRADOR, con preguntas abiertas (sección «Por aclarar con el dueño»). Sin
-código: esta spec, su plan y sus tareas se aprueban antes de escribir nada.
+siguientes») · **Fecha:** 2026-12-16 · **Estado:** APROBADA. Decisiones del dueño (2026-12-17): se aprueban las 17 recomendadas (sección «Por aclarar con el
+dueño»: en cada pregunta vale la opción A). P13 se aprueba en su versión corregida del plan: los canales son los del módulo de chats
+(`conversaciones_api::ConsultaCanales`, spec 026) y esta spec crea solo el módulo `integraciones`.
 
 ## Qué y por qué
 Hoy el agente (spec 012) deja cada publicación `por_aprobar` y ahí se detiene: nadie la puede aprobar, programar ni sacar. Esta spec
@@ -165,7 +166,12 @@ P14).
 4. Prueba de arquitectura: ninguna dirección de Meta ni de TikTok en el código y ningún cliente HTTP en el adaptador de publicar.
 5. `revisor` (otro modelo) y `verificador` independiente en «ok».
 
-## Por aclarar con el dueño
+## Decisiones del dueño (2026-12-17): se aprueban las 17 recomendadas
+Vale la opción A de P1 a P17. P13 cambió antes de aprobarse (artifact «Planes 023, 024 y 025»): en vez de un módulo `canales`
+nuevo, publicaciones lee los canales del módulo de chats por `conversaciones_api::ConsultaCanales` (spec 026), sin permisos
+`canales:*`, y esta spec crea solo el módulo `integraciones` (la tabla del diseño, con el token por referencia en `secreto_ref`).
+
+## Por aclarar con el dueño (respondido: ver arriba)
 Cada pregunta trae su opción recomendada primero y por qué. Mientras no se respondan, el plan las marca «(depende de P#)» y las tareas
 afectadas quedan bloqueadas. Nada de esto está escrito en la spec 012, el diseño ni el frontend, salvo lo que se cita.
 
