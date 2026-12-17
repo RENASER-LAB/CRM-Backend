@@ -1,12 +1,14 @@
 //! Dominio de usuarios: la persona (una sola aunque trabaje en varias empresas), sus roles en cada empresa y su
 //! membresía. No conoce HTTP, base de datos ni runtime (ARCH-01).
 
+mod administrador;
 mod invitacion;
 mod marcas;
 mod miembro;
 mod permisos;
 mod valores;
 
+pub use administrador::{Facultad, es_rol_administrador};
 pub use invitacion::{
     AccesoInvitado, EstadoInvitacion, EstadoVisible, Invitacion, InvitacionId, MotivoNoValida,
     NuevaInvitacion, VIGENCIA_INVITACION,

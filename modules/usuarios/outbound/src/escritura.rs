@@ -16,14 +16,15 @@ use usuarios_application::ports::outbound::{
     ErrorGuardar, GuardarMiembro, GuardarPermisosRol, GuardarRolesBase,
 };
 use usuarios_domain::{
-    EstadoMembresia, Miembro, NuevoMiembro, ROL_PROTEGIDO, ROLES_BASE, Rol, RolConPermisos, es_rol_protegido,
-    permisos_iniciales,
+    EstadoMembresia, Facultad, Miembro, NuevoMiembro, ROL_PROTEGIDO, ROLES_BASE, Rol, RolConPermisos,
+    es_rol_protegido, permisos_iniciales,
 };
 use uuid::Uuid;
 
 /// Escribe una membresía (`INSERT` o `UPDATE` sin `RETURNING`) y devuelve cómo quedó, en una sola sentencia: la
 /// escritura va en un `WITH` y el `SELECT` lee su `RETURNING` con la persona y el rol. Trae también el rol y el estado de
-/// ANTES (`old.`, PostgreSQL 18; en un `INSERT` vienen vacíos): es lo que necesita [`FilaCambio`] para anotar qué cambió.
+/// ANTES (`old.`, PostgreSQL 18; en un `INSERT` vienen vacíos), con el nombre y el tipo del rol de antes: es lo que necesita
+/// [`FilaCambio`] para anotar qué cambió y para aplicar la regla del Administrador con el rol vigente de esta misma escritura.
 macro_rules! miembro_escrito_sql {
     ($escritura:literal) => {
         concat!(
@@ -31,7 +32,14 @@ macro_rules! miembro_escrito_sql {
             $escritura,
             " RETURNING empresa_id, usuario_id, rol_id, nombre, estado, version, creado_en,
                          old.rol_id AS rol_antes, old.estado AS estado_antes) ",
-            miembro_sql!("escrita", ", m.rol_antes, m.estado_antes")
+            miembro_sql!(
+                "escrita",
+                ", m.rol_antes, m.estado_antes,
+                    (SELECT ra.nombre FROM usuarios.roles ra
+                     WHERE ra.empresa_id = m.empresa_id AND ra.id = m.rol_antes) AS rol_antes_nombre,
+                    (SELECT ra.es_sistema FROM usuarios.roles ra
+                     WHERE ra.empresa_id = m.empresa_id AND ra.id = m.rol_antes) AS rol_antes_es_sistema"
+            )
         )
     };
 }
@@ -94,13 +102,15 @@ impl GuardarMiembro for EscrituraUsuariosPg {
     /// En una transacción: crea la persona si su correo es nuevo (si ya existe, la reutiliza sin tocar su fila, que es
     /// compartida entre empresas) y la suma a la empresa con el nombre que esta le da (issue #3), con un solo `INSERT`
     /// que ya devuelve la membresía armada, y anota `agregar` con [`FilaCambio::al_agregar`]. La base rechaza una segunda
-    /// membresía y un rol de otra empresa.
+    /// membresía y un rol de otra empresa. Con la fila ya escrita, [`FilaCambio::exigir_administrador`] aplica la regla de
+    /// la `facultad` al rol que la base acaba de dar; si no la cumple, sale sin confirmar y la transacción se deshace.
     async fn agregar(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
         n: &NuevoMiembro,
         rol: RolId,
+        facultad: Facultad,
     ) -> Result<Miembro, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let usuario = persona_de_correo(&mut tx, n.correo.como_texto(), n.nombre.como_texto()).await?;
@@ -117,6 +127,7 @@ impl GuardarMiembro for EscrituraUsuariosPg {
         let cambio = fila.ok_or_else(|| {
             ErrorGuardar::Almacen(ErrorAlmacen::Interno("membresía recién creada no aparece".into()))
         })?;
+        cambio.exigir_administrador(facultad)?;
         auditoria::anotar(&mut tx, &cambio.al_agregar(autor, empresa)?).await?;
         tx.commit().await.map_err(error_almacen)?;
         Ok(cambio.fila.a_miembro()?)
@@ -124,7 +135,10 @@ impl GuardarMiembro for EscrituraUsuariosPg {
 
     /// Un solo `UPDATE … RETURNING` que exige la versión y ya devuelve la membresía armada. Si no toca filas, lee con
     /// [`leer_fila`] para decir si no existe o si la versión cambió (solo en ese camino hay una segunda sentencia y no se
-    /// anota nada). Si cambió el rol, anota `cambiar_rol` con [`FilaCambio::al_cambiar_rol`]; si se pidió el mismo, sube la versión y no anota.
+    /// anota nada). Con la fila ya escrita, [`FilaCambio::exigir_administrador`] aplica la regla de la `facultad` al rol de
+    /// antes (el que tenía la fila bloqueada por este `UPDATE`) y al de ahora: si no la cumple sale sin confirmar y se
+    /// deshace todo, sin carrera posible. Si cambió el rol, anota `cambiar_rol` con [`FilaCambio::al_cambiar_rol`]; si se
+    /// pidió el mismo, sube la versión y no anota.
     async fn cambiar_rol(
         &self,
         autor: &Autor,
@@ -132,6 +146,7 @@ impl GuardarMiembro for EscrituraUsuariosPg {
         usuario: UsuarioId,
         rol: RolId,
         version: Version,
+        facultad: Facultad,
     ) -> Result<Miembro, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let cambiada: Option<FilaCambio> = sqlx::query_as(miembro_escrito_sql!(
@@ -147,6 +162,7 @@ impl GuardarMiembro for EscrituraUsuariosPg {
         .map_err(error_al_guardar)?;
         let resultado = match cambiada {
             Some(c) => {
+                c.exigir_administrador(facultad)?;
                 if let Some(evento) = c.al_cambiar_rol(autor, empresa)? {
                     auditoria::anotar(&mut tx, &evento).await?;
                 }
@@ -165,13 +181,16 @@ impl GuardarMiembro for EscrituraUsuariosPg {
     /// solo se tocan si el estado de verdad cambia (`CASE WHEN estado <> $3`; en un `UPDATE`, el lado derecho ve la fila
     /// de antes): dos suspensiones a la vez suben la versión una sola vez y repetirla devuelve lo mismo. Si no hay
     /// fila, la persona no está en la empresa. Solo si cambió anota `suspender` o `activar`
-    /// ([`FilaCambio::al_cambiar_estado`]).
+    /// ([`FilaCambio::al_cambiar_estado`]). Con la fila ya escrita, [`FilaCambio::exigir_administrador_en_estado`] aplica la
+    /// regla del Administrador al rol vigente de esa fila (el `UPDATE` la bloqueó): si la persona es Administrador y la
+    /// `facultad` no lo permite, sale sin confirmar y se deshace todo.
     async fn cambiar_estado(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
         usuario: UsuarioId,
         estado: EstadoMembresia,
+        facultad: Facultad,
     ) -> Result<Miembro, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let actual: Option<FilaCambio> = sqlx::query_as(miembro_escrito_sql!(
@@ -188,6 +207,7 @@ impl GuardarMiembro for EscrituraUsuariosPg {
         .await
         .map_err(error_al_guardar)?;
         let cambio = actual.ok_or(ErrorGuardar::NoExiste)?;
+        cambio.exigir_administrador_en_estado(facultad)?;
         if let Some(evento) = cambio.al_cambiar_estado(autor, empresa)? {
             auditoria::anotar(&mut tx, &evento).await?;
         }

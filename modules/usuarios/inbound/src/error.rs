@@ -3,6 +3,15 @@
 use plataforma::http::ErrorHttp;
 use usuarios_application::ErrorUsuarios;
 
+/// 403 de la regla del Administrador (issue #45): lo comparten las tres acciones que dan o quitan el rol, que son de usuarios
+/// (agregar y cambiar de rol) y de invitaciones (invitar).
+pub(crate) fn solo_administrador() -> ErrorHttp {
+    ErrorHttp::prohibido(
+        "solo_administrador",
+        "Solo un Administrador de la empresa puede dar o quitar el rol de Administrador.",
+    )
+}
+
 /// Traduce el error del caso de uso a su código HTTP y a un mensaje en español.
 pub(crate) fn a_http(e: ErrorUsuarios) -> ErrorHttp {
     match e {
@@ -25,6 +34,7 @@ pub(crate) fn a_http(e: ErrorUsuarios) -> ErrorHttp {
             "Lo que quieres cambiar ya cambió desde que lo leíste. Vuelve a leerlo y repite el cambio.",
         ),
         ErrorUsuarios::SinPermiso => ErrorHttp::sin_permiso(),
+        ErrorUsuarios::SoloAdministrador => solo_administrador(),
         ErrorUsuarios::Almacen(a) => a.into(),
     }
 }

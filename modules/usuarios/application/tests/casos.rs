@@ -984,3 +984,150 @@ fn administrador_de_gerencia() -> Actor {
         ..de(A, "Gerencia")
     }
 }
+
+/// Alguien de Gerencia a quien el Administrador le dio `personas:manejar` (issue #45): maneja personas, pero no es
+/// Administrador.
+fn gerencia_que_maneja_personas() -> Actor {
+    let mut a = de(A, "Gerencia");
+    a.membresias[0].permisos.push(Permiso::PersonasManejar);
+    a
+}
+
+// Aceptación: 013-R13
+// Seguridad: quien solo tiene personas:manejar no puede nombrar Administradores al agregar (issue #45).
+#[tokio::test]
+async fn quien_solo_maneja_personas_no_agrega_a_nadie_como_administrador() {
+    let s = servicio().await;
+    let administrador = rol(&s, A, ROL_ADMINISTRADOR).await;
+    let marketing = rol(&s, A, "Marketing").await;
+    let gerente = gerencia_que_maneja_personas();
+    // Los demás roles sí los maneja.
+    assert!(
+        s.c.agregar(&gerente, A, persona("ana@renaser.pe", marketing))
+            .await
+            .is_ok()
+    );
+    // El camino que falla: dar el Administrador no guarda ni anota nada.
+    let anotadas = s.almacen.anotadas().len();
+    assert_eq!(
+        s.c.agregar(&gerente, A, persona("luis@renaser.pe", administrador))
+            .await,
+        Err(ErrorUsuarios::SoloAdministrador)
+    );
+    assert_eq!(s.almacen.anotadas().len(), anotadas);
+    // El Administrador de la empresa y admin-plataforma sí pueden darlo.
+    for quien in [de(A, ROL_ADMINISTRADOR), admin()] {
+        let correo = format!("a{}@renaser.pe", s.almacen.anotadas().len());
+        let m =
+            s.c.agregar(&quien, A, persona(&correo, administrador))
+                .await
+                .unwrap();
+        assert_eq!(m.rol.nombre, ROL_ADMINISTRADOR);
+    }
+    // Un Administrador suspendido ya no es Administrador activo: no puede darlo.
+    let mut suspendido = de(A, ROL_ADMINISTRADOR);
+    suspendido.membresias[0].activa = false;
+    assert!(
+        s.c.agregar(&suspendido, A, persona("zoe@renaser.pe", administrador))
+            .await
+            .is_err()
+    );
+}
+
+// Aceptación: 013-R13
+// Seguridad: quien solo tiene personas:manejar no se asciende ni ascende a otro a Administrador, ni degrada a uno (issue #45).
+#[tokio::test]
+async fn quien_solo_maneja_personas_no_da_ni_quita_el_rol_de_administrador() {
+    let s = servicio().await;
+    let administrador = rol(&s, A, ROL_ADMINISTRADOR).await;
+    let marketing = rol(&s, A, "Marketing").await;
+    let atencion = rol(&s, A, "Atención al cliente").await;
+    let colega =
+        s.c.agregar(&admin(), A, persona("ana@renaser.pe", marketing))
+            .await
+            .unwrap();
+    let jefa =
+        s.c.agregar(&admin(), A, persona("jefa@renaser.pe", administrador))
+            .await
+            .unwrap();
+    let gerente = gerencia_que_maneja_personas();
+    let cambio = |rol_id, version| CambiarRol {
+        version: Version(version),
+        rol_id,
+    };
+    // Los demás roles sí los cambia.
+    let c =
+        s.c.cambiar_rol(&gerente, A, colega.usuario_id, cambio(atencion, 1))
+            .await
+            .unwrap();
+    assert_eq!(c.rol.nombre, "Atención al cliente");
+    // Dar el Administrador (ascender a otra persona) y quitarlo (degradar a la jefa) dan SoloAdministrador y no guardan nada.
+    let anotadas = s.almacen.anotadas().len();
+    assert_eq!(
+        s.c.cambiar_rol(&gerente, A, colega.usuario_id, cambio(administrador, 2))
+            .await,
+        Err(ErrorUsuarios::SoloAdministrador)
+    );
+    assert_eq!(
+        s.c.cambiar_rol(&gerente, A, jefa.usuario_id, cambio(marketing, 1))
+            .await,
+        Err(ErrorUsuarios::SoloAdministrador)
+    );
+    assert_eq!(s.almacen.anotadas().len(), anotadas);
+    // La versión no subió: el mismo pedido de un Administrador sí entra.
+    let admin_de_a = de(A, ROL_ADMINISTRADOR);
+    let ascendida =
+        s.c.cambiar_rol(&admin_de_a, A, colega.usuario_id, cambio(administrador, 2))
+            .await
+            .unwrap();
+    assert_eq!(ascendida.rol.nombre, ROL_ADMINISTRADOR);
+    let degradada =
+        s.c.cambiar_rol(&admin(), A, jefa.usuario_id, cambio(marketing, 1))
+            .await
+            .unwrap();
+    assert_eq!(degradada.rol.nombre, "Marketing");
+}
+
+// Aceptación: 013-R13
+// Seguridad: quien solo tiene personas:manejar no suspende ni reactiva a un Administrador, pero sí a los demás (decisión del 2026-12-17).
+#[tokio::test]
+async fn quien_solo_maneja_personas_no_suspende_ni_reactiva_a_un_administrador() {
+    let s = servicio().await;
+    let jefa =
+        s.c.agregar(
+            &admin(),
+            A,
+            persona("jefa@renaser.pe", rol(&s, A, ROL_ADMINISTRADOR).await),
+        )
+        .await
+        .unwrap();
+    let colega =
+        s.c.agregar(
+            &admin(),
+            A,
+            persona("ana@renaser.pe", rol(&s, A, "Marketing").await),
+        )
+        .await
+        .unwrap();
+    let gerente = gerencia_que_maneja_personas();
+    // A las demás personas sí las suspende y reactiva.
+    assert!(s.c.suspender(&gerente, A, colega.usuario_id).await.is_ok());
+    assert!(s.c.activar(&gerente, A, colega.usuario_id).await.is_ok());
+    // El camino que falla: al Administrador no, y no cambia nada ni se anota.
+    let anotadas = s.almacen.anotadas().len();
+    assert_eq!(
+        s.c.suspender(&gerente, A, jefa.usuario_id).await,
+        Err(ErrorUsuarios::SoloAdministrador)
+    );
+    assert_eq!(s.almacen.anotadas().len(), anotadas);
+    // Un Administrador suspendido por quien sí puede tampoco lo reactiva el gerente.
+    s.c.suspender(&de(A, ROL_ADMINISTRADOR), A, jefa.usuario_id)
+        .await
+        .unwrap();
+    assert_eq!(
+        s.c.activar(&gerente, A, jefa.usuario_id).await,
+        Err(ErrorUsuarios::SoloAdministrador)
+    );
+    let v = s.c.activar(&admin(), A, jefa.usuario_id).await.unwrap();
+    assert_eq!(v.estado, "activa");
+}
