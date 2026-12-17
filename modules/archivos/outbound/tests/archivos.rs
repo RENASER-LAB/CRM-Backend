@@ -265,6 +265,10 @@ async fn una_empresa_que_no_existe_se_dice() {
         .await
         .unwrap_err();
     assert_eq!(e, ErrorGuardarArchivo::EmpresaNoExiste);
+    assert!(
+        en_disco(&carpeta, fantasma).is_empty(),
+        "los bytes del intento se quitaron del disco"
+    );
 }
 
 #[tokio::test]
@@ -411,11 +415,16 @@ async fn quien_sube_tiene_que_ser_una_persona_que_existe() {
         "{e:?}"
     );
     let (comandos, _) = servicios(&pool, &carpeta, TOPE);
-    assert!(
+    assert_eq!(
         comandos
             .guardar(empresa, b"x".to_vec(), PNG, Some(fantasma))
             .await
-            .is_err()
+            .unwrap_err(),
+        ErrorGuardarArchivo::PersonaNoExiste
+    );
+    assert!(
+        en_disco(&carpeta, empresa).is_empty(),
+        "los bytes del intento se quitaron del disco"
     );
     assert_eq!(registros_vistos_por(&pool, empresa).await, 0);
 

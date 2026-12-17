@@ -339,6 +339,10 @@ async fn guardar_imagen_devuelve_el_id_y_traduce_los_errores() {
             ErrorGuardarImagen::EmpresaNoExiste,
         ),
         (
+            ErrorGuardarArchivo::PersonaNoExiste,
+            ErrorGuardarImagen::PersonaNoExiste,
+        ),
+        (
             ErrorGuardarArchivo::Almacen(ErrorAlmacen::NoDisponible),
             ErrorGuardarImagen::Almacen(ErrorAlmacen::NoDisponible),
         ),
