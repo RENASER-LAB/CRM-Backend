@@ -249,6 +249,15 @@ mod pruebas {
             puntaje: Some(8),
             completo: true,
         }
+
+    /// La nota que queda en el historial cuando la persona ya tenía una oportunidad abierta de esa marca y se registra otra vez
+    /// (decisión del dueño, 2026-12-17). La guarda el almacén en la misma transacción que el lead.
+    pub const fn nota_de_regreso(&self) -> &'static str {
+        match self.origen {
+            Origen::FormularioMeta => "Se volvió a registrar desde un formulario de Meta.",
+            _ => "Se volvió a registrar desde una landing.",
+        }
+    }
     }
 
     fn ahora() -> OffsetDateTime {
