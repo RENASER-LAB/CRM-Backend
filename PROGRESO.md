@@ -119,6 +119,40 @@ Corto a propósito: lo viejo se borra (queda en git).
   membresía activa, solo llamada, correo o WhatsApp marcan la atención, y contactos por lotes (hecho). Pendientes de otras APIs: la
   zona horaria de la empresa (`empresas-api`) y el equipo con `seguimiento:manejar` para el rendimiento (`usuarios-api`).
 
+## Estado verificado — 2026-12-16 (invitaciones, rama `feature/invitaciones`, spec 013 pieza B)
+- Escenarios 013-R5 a R8 (repuestos como escenarios numerados): invitar por correo con un rol y por contraseña o Google, reenviar,
+  anular, aceptar y listar las pendientes, en el módulo `usuarios` (tabla `usuarios.invitaciones`, migración **0015**). El token solo
+  se guarda como hash (SHA-256 que calcula PostgreSQL, sin crates nuevos); todo enlace que no sirve (vencido, usado, anulado, de otro
+  correo, sin correo verificado) da el mismo 404. Con contraseña, el backend crea la cuenta en Keycloak con la cuenta de servicio
+  `crm-invitaciones` (solo `manage-users`) y Keycloak manda el correo para poner contraseña y segundo factor; el correo de la invitación
+  sale por `notificaciones` (`Aviso::InvitacionAEmpresa`). Cada cambio deja su fila de auditoría en la misma transacción.
+- **Lo que solo mostró el Keycloak real (26.8.2):** una cuenta de servicio sin el scope `kc-admin-api` recibe 401 en la API de
+  administración (el cliente del realm de prueba lo trae), y abrir el enlace de `execute-actions-email` NO verifica el correo: por eso
+  `VERIFY_EMAIL` va entre las acciones.
+- `scripts/verificar.sh` en 0 y `scripts/e2e.sh` en 0 (sección «Invitaciones», Keycloak y Mailpit reales). Seguridad demostrada fallando:
+  se rompió a propósito cada regla (permiso, empresa ajena, vencido, usado, otro correo, hash, auditoría, RLS y permisos de la tabla,
+  cuenta de servicio con un rol de más) y cada prueba falló; después se restauró.
+- Decisiones del agente por confirmar con el dueño: `specs/013-fase-2-acceso/plan.md`, «Decisiones por confirmar» (vigencia de 7 días,
+  `acceso` obligatorio, no borrar la cuenta de Keycloak al anular, enlace `/aceptar-invitacion` y `CRM_URL_APP`, token en el cuerpo del correo).
+
+## Revisión de la pieza B — 2026-12-17 (rama `feature/invitaciones`)
+- Issue #45 (013-R13): una sola regla (`Facultad::puede_cambiar_rol`) para cinco acciones: invitar, agregar, cambiar de rol, suspender y
+  reactivar; el adaptador la aplica dentro de la transacción que escribe, con el rol vigente. Topes de correo (013-R14): 5 envíos por
+  invitación, 1 minuto entre envíos y 50 invitaciones por empresa y día, en la base y a prueba de pedidos simultáneos (429).
+  El token del enlace va en el fragmento (`#token=`). Issue #58: notificaciones guarda el enlace en claro.
+- Local: aceptación, seguridad, `verificar.sh --rapido` y las pruebas de lo tocado en 0; la verificación completa y el E2E los corre el CI.
+  Seguridad vista fallando: reglas rotas (4 de usuarios y 6 de invitaciones fallaron), candado quitado (52 altas en vez de 50).
+- Segunda revisión (B10, 2026-12-17): reenviar una invitación de Administrador exige la `Facultad` (seis acciones en 013-R13); aceptar
+  exige el hash del token en el mismo `UPDATE`; una sola manera de reconocer al Administrador (`es_rol_administrador`); 013-R15: nadie
+  se cambia el rol ni se suspende a sí mismo (403 `no_sobre_si_mismo`) y la empresa no se queda sin Administrador activo (409
+  `ultimo_administrador`, con candado por empresa); 013-R16: quien deja de ser Administrador pierde sus invitaciones de Administrador
+  pendientes. Límites conscientes en `plan.md` (envío fallido cuenta para el tope, la cuenta de Keycloak queda, facultad leída al inicio).
+- Local: pruebas de usuarios, arquitectura y crm-api (invitaciones, administrador, http, auditoria, permisos, sentencias, contrato) en
+  0, aceptación y seguridad en 0. Seis reglas rotas a propósito, cada una vista fallando y restaurada: Facultad al reenviar, hash al
+  aceptar, sobre sí mismo (integración y casos de uso), último Administrador, candado (sin él pasaron las dos suspensiones en la
+  vuelta 1) y anulación de invitaciones. La verificación completa y el E2E los corre el CI.
+- Por decidir con el dueño: la vigencia de 7 días sigue siendo la decisión 1 de `plan.md` sin respuesta.
+
 ## Siguiente paso
 - Login: 2.ª ronda del revisor, verificador, PR (base `fix/3-nombre-por-empresa`) y aprobación del dueño.
 - En paralelo, tres features desde el login, cada una en su worktree: los cinco tipos de prueba (004), OpenAPI con

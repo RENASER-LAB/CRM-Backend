@@ -52,6 +52,21 @@ struct Equipo {
     beto_id: String,
 }
 
+/// Crea una marca de la empresa como el Administrador y devuelve su id: «crear oportunidad» y la base exigen una marca real de la
+/// empresa (issue #51).
+async fn crear_marca(app: &Router, admin: &str, empresa: &str) -> Uuid {
+    let (s, v, _) = pedir_como(
+        app,
+        Some(admin),
+        Method::POST,
+        &format!("/v1/empresas/{empresa}/marcas"),
+        Some(json!({"nombre": format!("Marca {}", Uuid::new_v4().simple()), "nombre_corto": "M", "color": "#112233"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    uuid(v["id"].as_str().unwrap())
+}
+
 async fn equipo(app: &Router) -> Equipo {
     let empresa = crear_empresa(app).await["id"].as_str().unwrap().to_owned();
     let mut tokens = Vec::new();
@@ -85,9 +100,10 @@ async fn equipo(app: &Router) -> Equipo {
         i.next().unwrap(),
         i.next().unwrap(),
     );
+    let marca = crear_marca(app, &admin, &empresa).await;
     Equipo {
         empresa,
-        marca: Uuid::new_v4(),
+        marca,
         admin,
         gerencia,
         marketing,
@@ -287,7 +303,8 @@ async fn el_origen_guarda_su_lead_y_dos_marcas_de_la_misma_persona_comparten_el_
     let e = equipo(&app).await;
     let ruta = format!("{}/oportunidades", base(&e.empresa));
     let primera = abrir(&app, &e.ana, &e, &telefono(1)).await;
-    let cuerpo = json!({"telefono": "+51 970 000 001", "marca_id": Uuid::new_v4(), "origen": "landing", "asesor_id": e.beto_id});
+    let otra_marca = crear_marca(&app, &e.admin, &e.empresa).await;
+    let cuerpo = json!({"telefono": "+51 970 000 001", "marca_id": otra_marca, "origen": "landing", "asesor_id": e.beto_id});
     let (s, segunda) = mandar(&app, &e.gerencia, Method::POST, &ruta, cuerpo).await;
     assert_eq!(s, StatusCode::CREATED, "{segunda}");
     assert_eq!(
@@ -2140,8 +2157,9 @@ async fn un_contacto_no_tiene_dos_oportunidades_abiertas_en_la_misma_marca() {
         "el 409 no deja ni una cadencia"
     );
     // Otra marca y otra persona sí.
+    let otra_marca = crear_marca(&app, &e.admin, &e.empresa).await;
     assert_eq!(
-        intentar_abrir(&app, &e.ana, &e.empresa, &telefono(1), Uuid::new_v4())
+        intentar_abrir(&app, &e.ana, &e.empresa, &telefono(1), otra_marca)
             .await
             .0,
         StatusCode::CREATED
@@ -2634,7 +2652,7 @@ async fn hoy_se_cuenta_en_la_zona_horaria_de_la_empresa() {
     let ana = correo("ana");
     agregar(&app, &auckland_id, &ana, "Atención al cliente").await;
     let ana_nz = format!("persona:{ana}");
-    let marca = Uuid::new_v4();
+    let marca = crear_marca(&app, comun::ADMIN, &auckland_id).await;
     let en_nz = {
         let ruta = format!("{}/oportunidades", base(&auckland_id));
         let (s, r) = mandar(
@@ -2797,4 +2815,152 @@ async fn quien_maneja_ve_en_la_bandeja_y_el_kanban_las_oportunidades_sin_asesor_
         leer(&app, &e.ana, &format!("{b}/oportunidades/{libre}")).await.0,
         StatusCode::NOT_FOUND
     );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Issue #51: la marca de una oportunidad y quién actúa.
+
+/// Un `POST …/oportunidades` con la marca dada, como el token dado.
+async fn abrir_con_marca(app: &Router, token: &str, empresa: &str, marca: Uuid) -> (StatusCode, Value) {
+    let cuerpo = json!({"telefono": telefono(5), "marca_id": marca});
+    mandar(
+        app,
+        token,
+        Method::POST,
+        &format!("{}/oportunidades", base(empresa)),
+        cuerpo,
+    )
+    .await
+}
+
+/// Una marca de la empresa que no es de la otra, o que no existe, es 422 `marca_id` con la misma respuesta (no dice cuál es cuál) y
+/// no deja ni contacto ni oportunidad. Una marca archivada se acepta, como antes. Quien solo ve algunas marcas recibe 404 con
+/// cualquiera que no tenga asignada, sea de otra empresa o inexistente: igual.
+#[tokio::test]
+async fn crear_con_una_marca_que_no_es_de_la_empresa_es_422_marca_id_y_no_dice_si_existe_en_otra() {
+    // Aceptación: 018-A36
+    // Aceptación: 018-A37
+    // Seguridad: «crear oportunidad» no deja usar ni descubrir la marca de otra empresa
+    let Some((app, pool)) = app().await else { return };
+    let (e, otra) = (equipo(&app).await, equipo(&app).await);
+    let inexistente = Uuid::new_v4();
+    let (s1, ajena) = abrir_con_marca(&app, &e.gerencia, &e.empresa, otra.marca).await;
+    let (s2, nada) = abrir_con_marca(&app, &e.gerencia, &e.empresa, inexistente).await;
+    assert_eq!(
+        (s1, s2, ajena["error"]["campo"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("marca_id")
+        ),
+        "{ajena} {nada}"
+    );
+    assert_eq!(
+        ajena, nada,
+        "una marca de otra empresa se responde igual que una que no existe"
+    );
+    assert_eq!(contar(&pool, &e.empresa, "seguimiento.oportunidades").await, 0);
+    assert_eq!(
+        contar(&pool, &e.empresa, "contactos.contactos").await,
+        0,
+        "ni el contacto"
+    );
+    assert_eq!(auditoria(&pool, &e.empresa).await.len(), 0);
+
+    // Ana ve solo su marca: con cualquier otra, 404, sea de otra empresa o inexistente.
+    let (s, v, _) = pedir_como(
+        &app,
+        Some(&e.admin),
+        Method::PUT,
+        &format!("/v1/empresas/{}/usuarios/{}/marcas", e.empresa, e.ana_id),
+        Some(json!({"marcas": [e.marca]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s1, ajena) = abrir_con_marca(&app, &e.ana, &e.empresa, otra.marca).await;
+    let (s2, nada) = abrir_con_marca(&app, &e.ana, &e.empresa, inexistente).await;
+    assert_eq!(
+        (s1, s2),
+        (StatusCode::NOT_FOUND, StatusCode::NOT_FOUND),
+        "{ajena} {nada}"
+    );
+    assert_eq!(ajena, nada);
+    assert_eq!(
+        abrir_con_marca(&app, &e.ana, &e.empresa, e.marca).await.0,
+        StatusCode::CREATED
+    );
+
+    // Una marca archivada sigue admitiendo oportunidades (la comprobación solo mira que sea de la empresa).
+    let archivada = crear_marca(&app, &e.admin, &e.empresa).await;
+    let (s, v, _) = pedir_como(
+        &app,
+        Some(&e.admin),
+        Method::POST,
+        &format!("/v1/empresas/{}/marcas/{archivada}/archivar", e.empresa),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = abrir_con_marca(&app, &e.gerencia, &e.empresa, archivada).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+}
+
+/// Un admin de plataforma con persona pero sin membresía en la empresa mueve de etapa y anota: su id queda en `cambiado_por` y en
+/// `autor_id` (las claves van a `usuarios.usuarios`, no a la membresía).
+#[tokio::test]
+async fn un_admin_de_plataforma_que_no_es_miembro_mueve_de_etapa_y_anota() {
+    // Aceptación: 018-A34
+    use kernel::{Actor, OportunidadId, UsuarioId, Version};
+    use seguimiento_application::{ComandosSeguimiento, MoverDeEtapa, RegistrarInteraccion};
+    let Some((app, pool)) = app().await else { return };
+    let (e, id, _, _) = con_una_oportunidad(&app).await;
+    let (comandos, _) = servicios(&pool);
+    let empresa = EmpresaId::desde(uuid(&e.empresa));
+    let persona: Uuid = sqlx::query_scalar(
+        "INSERT INTO usuarios.usuarios (email, nombre) VALUES ($1, 'Admin sin membresía') RETURNING id",
+    )
+    .bind(correo("admin-sin-membresia"))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let admin = Actor {
+        usuario: Some(UsuarioId::desde(persona)),
+        admin_plataforma: true,
+        membresias: vec![],
+    };
+    let oportunidad = OportunidadId::desde(uuid(&id));
+    comandos
+        .mover_de_etapa(
+            &admin,
+            empresa,
+            oportunidad,
+            MoverDeEtapa {
+                version: Version(1),
+                etapa: "inscrito".into(),
+                motivo_perdida: None,
+            },
+        )
+        .await
+        .unwrap();
+    comandos
+        .registrar_interaccion(
+            &admin,
+            empresa,
+            RegistrarInteraccion {
+                oportunidad_id: oportunidad,
+                tipo: "nota".into(),
+                texto: "la anota el admin".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let mut tx = transaccion_de(&pool, empresa).await.unwrap();
+    let (cambio, nota): (Option<Uuid>, Option<Uuid>) = sqlx::query_as(
+        "SELECT (SELECT cambiado_por FROM seguimiento.oportunidad_etapas WHERE etapa = 'inscrito'),
+                (SELECT autor_id FROM seguimiento.interacciones WHERE texto = 'la anota el admin')",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!((cambio, nota), (Some(persona), Some(persona)));
 }

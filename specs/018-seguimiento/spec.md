@@ -184,7 +184,21 @@ frontend es esa oportunidad con el nombre del contacto.
     que no tienen oportunidades, en cero y con nombre); cuando un asesor lo pide, solo su fila.
 31. **[018-A31]** Dada una oportunidad sin asesor y otra de otro asesor, cuando un asesor que maneja pide la bandeja y el kanban, entonces ve la suya y la
     libre (no la del otro), con la cuenta y el filtro «sin asignar»; quien solo ve (sin manejar) no ve la libre.
-32. **[018-A32]** (nuevo, 2026-12-17) Seguridad: dada una base migrada hasta la 0005 de seguimiento con interacciones del equipo y del `bot` (una con un texto de 2 000
+32. **[018-A32]** Dadas las claves foráneas del diseño de seguimiento (issue #51), cuando se guarda una oportunidad con una `marca_id` que no existe, un lead con un
+    `canal_id` o una `publicacion_id` que no existen, un cambio de etapa con un `cambiado_por` que no existe o una interacción con un `autor_id` que no existe,
+    entonces la base lo rechaza con la clave que corresponde; y ninguna clave del diseño con destino existente falta en `seguimiento`.
+33. **[018-A33]** Dadas la marca, el canal y la publicación de OTRA empresa, cuando se guardan en una oportunidad o en un lead de esta, entonces la base los rechaza
+    (las tres claves llevan `empresa_id`).
+34. **[018-A34]** Dado un admin de plataforma con persona pero sin membresía en la empresa, cuando mueve una oportunidad de etapa y anota una nota, entonces se acepta y su
+    id queda en `cambiado_por` y en `autor_id` (esas dos claves van a `usuarios.usuarios`, no a la membresía).
+35. **[018-A35]** Dada una base con datos de antes de la 0007, cuando se migra, entonces las filas buenas se conservan, las cinco claves quedan validadas y todo sigue con
+    FORCE ROW LEVEL SECURITY; y con una fila huérfana (un id que no existe o uno de otra empresa) la migración falla nombrando la clave, no deja nada a medias, no
+    cambia ni borra ningún dato y deja todo con FORCE (sin quitarle FORCE mientras agrega las claves, la huérfana pasaría sin verse).
+36. **[018-A36]** Dada una `marca_id` que no es de la empresa (inexistente o de otra), cuando se crea una oportunidad, entonces 422 con `campo` `marca_id` antes de crear
+    el contacto, la oportunidad o la auditoría; una marca archivada se acepta, como antes.
+37. **[018-A37]** Dada una persona que solo ve algunas marcas, cuando crea una oportunidad con una marca que no tiene asignada, sea de otra empresa, de la suya o
+    inexistente, entonces 404 con la misma respuesta en los tres casos: no se revela si la marca existe en otra empresa.
+38. **[018-A38]** (nuevo, 2026-12-17) Seguridad: dada una base migrada hasta la 0007 de seguimiento con interacciones del equipo y del `bot` (una con un texto de 2 000
     caracteres), cuando se aplica la 0008, entonces las del `bot` pasan a `equipo` sin persona con el texto precedido de «(mensaje automático) » (recortado para caber en
     2 000), no cambia ningún `atendido_en`, la base rechaza de nuevo el autor `bot` (23514), la seguridad por fila sigue forzada y `crm_app` conserva los mismos privilegios.
 
@@ -198,7 +212,7 @@ membresía activa, qué interacciones marcan la atención, zona horaria, nombres
 Quedan:
 1. **Bandeja sin cursor:** trae hasta `limite` (100 como máximo) en el orden de urgencia y dice si hay más; no hay páginas.
 2. **Origen y campaña:** el lead guarda el origen; el nombre de la campaña vive en el módulo de campañas, que no existe todavía.
-3. **Producto y marca sin clave foránea:** `productos` y `marcas` no existen en esta base (las marcas están en la rama del agente de
-   publicaciones). `marca_id` y `producto_id` son columnas sin clave foránea hasta que lleguen; la migración que las agrega
-   queda anotada en el plan.
-4. **Bot:** (retirado el 2026-12-17) el puerto `RegistrarInteraccionDelBot` de `seguimiento-api` y el autor `bot` se quitaron; el crate `seguimiento-api` queda sin contratos públicos por ahora.
+3. **Claves foráneas pendientes:** `oportunidades.producto_id` (`productos`), `leads.campana_id` (campañas) y `lead_respuestas.pregunta_id`
+   (`formulario_preguntas`) siguen sin clave foránea porque esas tablas no existen en esta base. `marca_id` (oportunidades y leads), `canal_id`, `publicacion_id`,
+   `cambiado_por` y `autor_id` ya la tienen (migraciones 0006 y 0007, issue #51); la 0001 decía que iban sin clave y no se edita.
+4. **Bot:** (retirado el 2026-12-17) el puerto `RegistrarInteraccionDelBot` de `seguimiento-api` y el autor `bot` se quitaron (0008); `seguimiento-api` expone solo `RegistrarDesdeLanding`.

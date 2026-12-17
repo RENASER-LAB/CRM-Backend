@@ -11,7 +11,9 @@ use crate::vista::{MiembroVista, PermisosRolVista, RolVista};
 use kernel::{Actor, Autor, EmpresaId, ErrorAlmacen, Permiso, RolId, UsuarioId};
 use std::collections::BTreeSet;
 use usuarios_api::AsegurarRolesBase;
-use usuarios_domain::{ErrorDato, EstadoMembresia, Miembro, NuevoMiembro, RolConPermisos};
+use usuarios_domain::{
+    ErrorDato, EstadoMembresia, Facultad, Miembro, NuevoMiembro, RolConPermisos, actua_sobre_si_mismo,
+};
 
 impl From<ErrorGuardar> for ErrorUsuarios {
     /// Pasa el error del almacén a uno del caso de uso.
@@ -22,6 +24,8 @@ impl From<ErrorGuardar> for ErrorUsuarios {
             ErrorGuardar::NoExiste => Self::NoExiste,
             ErrorGuardar::RolNoEncontrado => Self::RolNoEncontrado,
             ErrorGuardar::RolProtegido => Self::RolProtegido,
+            ErrorGuardar::SoloAdministrador => Self::SoloAdministrador,
+            ErrorGuardar::UltimoAdministrador => Self::UltimoAdministrador,
             ErrorGuardar::ConflictoVersion => Self::ConflictoVersion,
             ErrorGuardar::MarcaNoExiste => Self::DatoInvalido(super::marcas::marca_no_valida()),
             ErrorGuardar::Almacen(a) => Self::Almacen(a),
@@ -96,7 +100,8 @@ where
     }
 
     /// Lleva la membresía al estado pedido con [`GuardarMiembro::cambiar_estado`], que ya es idempotente: si está en ese
-    /// estado, la devuelve sin tocarla ni subir la versión. Por eso no se lee antes (una lectura de más).
+    /// estado, la devuelve sin tocarla ni subir la versión. Por eso no se lee antes (una lectura de más). Le pasa la
+    /// [`Facultad`] del actor: el almacén niega suspender o reactivar a un Administrador a quien no administra.
     async fn llevar_a(
         &self,
         actor: &Actor,
@@ -105,9 +110,19 @@ where
         objetivo: EstadoMembresia,
     ) -> Result<MiembroVista, ErrorUsuarios> {
         self.exigir(actor, empresa, Permiso::PersonasManejar).await?;
+        // Nadie se suspende a sí mismo (013-R15); reactivarse no hace falta pedirlo: quien está suspendido no actúa.
+        if objetivo == EstadoMembresia::Suspendida && actua_sobre_si_mismo(actor, usuario) {
+            return Err(ErrorUsuarios::SobreSiMismo);
+        }
         let m = self
             .almacen
-            .cambiar_estado(&Autor::equipo(actor), empresa, usuario, objetivo)
+            .cambiar_estado(
+                &Autor::equipo(actor),
+                empresa,
+                usuario,
+                objetivo,
+                Facultad::de(actor, empresa),
+            )
             .await?;
         Ok(MiembroVista::from(&m))
     }
@@ -119,7 +134,8 @@ where
     E: ConsultaEmpresa,
 {
     /// Primero el permiso ([`Self::exigir`]), después los datos ([`NuevoMiembro::validar`]) y al final
-    /// [`GuardarMiembro::agregar`]: a quien no tiene permiso no se le dice nada de los datos.
+    /// [`GuardarMiembro::agregar`]: a quien no tiene permiso no se le dice nada de los datos. Le pasa la [`Facultad`] del
+    /// actor: el almacén niega el rol de Administrador a quien no administra (issue #45).
     async fn agregar(
         &self,
         actor: &Actor,
@@ -131,12 +147,20 @@ where
         Ok(MiembroVista::from(
             &self
                 .almacen
-                .agregar(&Autor::equipo(actor), empresa, &nuevo, d.rol_id)
+                .agregar(
+                    &Autor::equipo(actor),
+                    empresa,
+                    &nuevo,
+                    d.rol_id,
+                    Facultad::de(actor, empresa),
+                )
                 .await?,
         ))
     }
 
-    /// Cambia el rol con [`GuardarMiembro::cambiar_rol`], que exige la versión; antes, [`Self::exigir`].
+    /// Cambia el rol con [`GuardarMiembro::cambiar_rol`], que exige la versión; antes, [`Self::exigir`] y que no sea sobre
+    /// uno mismo ([`actua_sobre_si_mismo`]: nadie se cambia el rol, 013-R15). Le pasa la [`Facultad`] del actor: el almacén
+    /// niega dar o quitar el rol de Administrador a quien no administra (issue #45) y que la empresa se quede sin uno.
     async fn cambiar_rol(
         &self,
         actor: &Actor,
@@ -145,9 +169,19 @@ where
         d: CambiarRol,
     ) -> Result<MiembroVista, ErrorUsuarios> {
         self.exigir(actor, empresa, Permiso::PersonasManejar).await?;
+        if actua_sobre_si_mismo(actor, usuario) {
+            return Err(ErrorUsuarios::SobreSiMismo);
+        }
         let m = self
             .almacen
-            .cambiar_rol(&Autor::equipo(actor), empresa, usuario, d.rol_id, d.version)
+            .cambiar_rol(
+                &Autor::equipo(actor),
+                empresa,
+                usuario,
+                d.rol_id,
+                d.version,
+                Facultad::de(actor, empresa),
+            )
             .await?;
         Ok(MiembroVista::from(&m))
     }

@@ -91,6 +91,8 @@ fi
 ENTORNO_API=(DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES RUST_LOG=info
   KEYCLOAK_EMISOR=$REALM KEYCLOAK_INTROSPECCION=$OIDC/token/introspect
   KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend CRM_ORIGENES_CORS=http://localhost:3000
+  CRM_KEYCLOAK_INVITACIONES_CLIENTE=crm-invitaciones CRM_KEYCLOAK_INVITACIONES_SECRETO=solo-desarrollo-crm-invitaciones
+  CRM_URL_APP=http://localhost:3000
   "${CORREO[@]}" "${AGENTE[@]}")
 env "${ENTORNO_API[@]}" CRM_DIRECCION=127.0.0.1:$PUERTO ./target/debug/crm-api >"$REGISTRO" 2>&1 &
 PID=$!
@@ -450,7 +452,10 @@ pedir_como "$ROSA" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"ana@renaser.
 ANA_ID=$(jq -r .usuario_id <<<"$CUERPO")
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"beto@renaser.pe\",\"nombre\":\"Beto Rojas\",\"rol_id\":\"$ATC\"}"; esperar "y a Beto (Atención al cliente)" 201
 sesion ana ANA; sesion beto BETO
-MARCA=$(cat /proc/sys/kernel/random/uuid)
+# La marca tiene que ser de la empresa (issue #51): una inventada es 422.
+pedir_como "$ANA" POST "$SEG/oportunidades" "{\"telefono\":\"+51 987 111 000\",\"marca_id\":\"$(cat /proc/sys/kernel/random/uuid)\"}"; esperar "una marca que no es de la empresa es 422" 422 .error.campo marca_id
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/marcas" '{"nombre":"Escuela Seguimiento","nombre_corto":"ES","color":"#1d4ed8"}'; esperar "el Administrador crea la marca de seguimiento" 201
+MARCA=$(jq -r .id <<<"$CUERPO")
 pedir_como "$ANA" POST "$SEG/oportunidades" "{\"telefono\":\"+51 987 111 222\",\"marca_id\":\"$MARCA\",\"origen\":\"landing\"}"
 esperar "Ana crea una oportunidad (nuevo, versión 1, ella de asesora)" 201 '"\(.oportunidad.etapa) \(.oportunidad.version) \(.oportunidad.asesor_id == "'"$ANA_ID"'")"' "nuevo 1 true"
 esperar "con su cadencia de cuatro tareas (días 0, 1, 3 y 7)" 201 '[.tareas[].paso_cadencia] | join(",")' "0,1,3,7"
@@ -525,6 +530,8 @@ pedir_como "$ROSA" PATCH "$SEG/oportunidades/$OP2/asesor" "{\"version\":4,\"ases
 # Seguridad: sin correo verificado no se enlaza a nadie.
 # Aceptación: 003-H4-E2
 pedir_como "$SINV" GET "/v1/empresas/$LOG"; esperar "sin correo verificado no se enlaza (404)" 404
+# La marca de seguimiento se archiva: las secciones que siguen cuentan las marcas activas de la empresa.
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/marcas/$MARCA/archivar"; esperar "la marca de seguimiento se archiva" 200
 # Seguridad: una sesión cerrada en Keycloak deja de servir en menos de 30 s.
 # Aceptación: 003-H1-E3
 curl -s -o /dev/null -d client_id=crm-pruebas -d "refresh_token=$ROSA_REFRESCO" "$OIDC/logout"
@@ -597,6 +604,11 @@ probar_agente
 source scripts/e2e/aviso_ia.sh
 probar_aviso_ia
 
+# Las invitaciones (spec 013, pieza B), con Keycloak y Mailpit reales (scripts/e2e/invitaciones.sh). Sus correos se suman a los
+# que el registro del servicio debe contar al final.
+source scripts/e2e/invitaciones.sh
+probar_invitaciones
+CORREOS_ESPERADOS=$((CORREOS_ESPERADOS + CORREOS_DE_INVITACIONES))
 # Las marcas por persona (spec 019, scripts/e2e/marcas_por_persona.sh): usa las publicaciones que dejó el agente.
 source scripts/e2e/marcas_por_persona.sh; probar_marcas_por_persona
 

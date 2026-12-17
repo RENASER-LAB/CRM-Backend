@@ -25,19 +25,18 @@ nombra a las membresías así (`…/usuarios/{usuario}`); la clave foránea `(em
 
 | Tabla | Columnas y claves |
 |---|---|
-| `leads` | `id`, `empresa_id`, `contacto_id` (FK `(empresa_id, contacto_id)` → `contactos.contactos`), `campana_id`, `publicacion_id`, `canal_id` (sin FK: no existen), `origen` (5 valores), `id_externo`, `datos_originales jsonb`, `recibido_en`. Únicas `(empresa_id, origen, id_externo)` y `(empresa_id, contacto_id, id)` |
+| `leads` | `id`, `empresa_id`, `contacto_id` (FK `(empresa_id, contacto_id)` → `contactos.contactos`), `campana_id` (sin FK: no existe la tabla), `publicacion_id` y `canal_id` (FK compuestas a `publicaciones.publicaciones` y `conversaciones.canales`, 0007), `origen` (5 valores), `id_externo`, `datos_originales jsonb`, `recibido_en`. Únicas `(empresa_id, origen, id_externo)` y `(empresa_id, contacto_id, id)` |
 | `lead_respuestas` | `empresa_id`, `lead_id`, `pregunta_id` (sin FK: `formulario_preguntas` no existe), `respuesta`. Clave `(empresa_id, lead_id, pregunta_id)`. Sin ruta todavía |
-| `oportunidades` | `id`, `empresa_id`, `contacto_id`, `marca_id` (sin FK: `marcas` no existe en esta base), `producto_id` (nulo, sin FK), `lead_id` (nulo, FK compuesta con `contacto_id`), `asesor_id` (nulo, FK a la membresía), `etapa`, `motivo_perdida`, `atendido_en`, `ciclo` (la cadencia que corre hoy), `version`, `creado_en`, `actualizado_en`. Únicas `(empresa_id, id)` y `(empresa_id, contacto_id, id)`; `CHECK ((etapa = 'perdido') = (motivo_perdida IS NOT NULL))`; índice único parcial `(empresa_id, contacto_id, marca_id)` donde `etapa NOT IN ('cliente','perdido')` (0004: una abierta por contacto y marca) |
-| `oportunidad_etapas` | `id`, `empresa_id`, `oportunidad_id` (FK compuesta), `etapa`, `cambiado_por` (nulo; FK a la membresía), `cambiado_en` |
+| `oportunidades` | `id`, `empresa_id`, `contacto_id`, `marca_id` (FK compuesta a `empresas.marcas`, 0007), `producto_id` (nulo, sin FK), `lead_id` (nulo, FK compuesta con `contacto_id`), `asesor_id` (nulo, FK a la membresía), `etapa`, `motivo_perdida`, `atendido_en`, `ciclo` (la cadencia que corre hoy), `version`, `creado_en`, `actualizado_en`. Únicas `(empresa_id, id)` y `(empresa_id, contacto_id, id)`; `CHECK ((etapa = 'perdido') = (motivo_perdida IS NOT NULL))`; índice único parcial `(empresa_id, contacto_id, marca_id)` donde `etapa NOT IN ('cliente','perdido')` (0004: una abierta por contacto y marca) |
+| `oportunidad_etapas` | `id`, `empresa_id`, `oportunidad_id` (FK compuesta), `etapa`, `cambiado_por` (nulo; FK a `usuarios.usuarios`, 0007: un admin de plataforma puede no ser miembro), `cambiado_en` |
 | `tareas` | `id`, `empresa_id`, `oportunidad_id` (FK compuesta), `responsable_id` (nulo; FK), `canal`, `paso_cadencia` (0, 1, 3, 7 o nulo), `texto`, `vence_en`, `hecha_en`, `cancelada_en` (0005: se cancela al cerrar; no puede estar hecha y cancelada) y `ciclo`. Única parcial `(empresa_id, oportunidad_id, ciclo, paso_cadencia)` donde el paso no es nulo |
-| `interacciones` | `id`, `empresa_id`, `contacto_id`, `oportunidad_id` (FK compuesta), `autor_tipo` (`equipo`; `bot` se retiró el 2026-12-17), `autor_id` (sin FK; solo si es `equipo`), `tipo` (`llamada`, `nota`, `correo`, `whatsapp`: 0003), `texto`, `creado_en` |
+| `interacciones` | `id`, `empresa_id`, `contacto_id`, `oportunidad_id` (FK compuesta), `autor_tipo` (`equipo`; `bot` se retiró el 2026-12-17, 0008), `autor_id` (nulo; FK a `usuarios.usuarios`, 0007; solo si es `equipo`), `tipo` (`llamada`, `nota`, `correo`, `whatsapp`: 0003), `texto`, `creado_en` |
 | `auditoria` | la forma común de la spec 013 (en `0002_auditoria.sql`) |
 
 Diferencias con `modelo.txt`, todas por una razón concreta: `atendido_en` (la regla D7 la necesita en la oportunidad);
-`interacciones.oportunidad_id` y `autor_tipo` (el `POST` llega con una oportunidad y el bot no es una persona; retirado);
-`tareas.hecha_en` no lleva «quién» (lo dice la auditoría). `marca_id` y `producto_id` quedan sin clave foránea hasta que existan
-`empresas.marcas` y `productos`; entonces una migración nueva agrega `FOREIGN KEY (empresa_id, marca_id)` y
-`(empresa_id, marca_id, producto_id)`.
+`interacciones.oportunidad_id` y `autor_tipo` (el `POST` llega con una oportunidad);
+`tareas.hecha_en` no lleva «quién» (lo dice la auditoría). `marca_id` tiene su clave foránea desde la 0007 (issue #51); `producto_id` queda sin ella hasta que exista `productos`, y entonces una
+migración nueva agrega `FOREIGN KEY (empresa_id, producto_id)` y `(empresa_id, marca_id, producto_id)`.
 
 `GRANT`: `SELECT, INSERT, UPDATE` en `oportunidades` y `tareas`; `SELECT, INSERT` en `leads`, `lead_respuestas`,
 `oportunidad_etapas`, `interacciones` y `auditoria`. Nadie borra. Índices para las lecturas: `oportunidades (empresa_id, etapa,

@@ -1,7 +1,7 @@
 //! Puertos de salida de las consultas: leer personas, roles y membresías ya armados como vistas, sin pasar por las
 //! entidades del dominio.
 
-use crate::vista::{MiembroVista, PermisosRolVista, RolVista};
+use crate::vista::{InvitacionVista, MiembroVista, PermisosRolVista, RolVista};
 use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, Permiso, RolId, UsuarioId};
 use std::future::Future;
 use usuarios_api::{Destinatario, PersonaConPermiso};
@@ -86,4 +86,17 @@ pub trait LeerMarcasDePersona: Send + Sync {
         empresa: EmpresaId,
         usuario: UsuarioId,
     ) -> impl Future<Output = Result<Option<PersonaConMarcas>, ErrorAlmacen>> + Send;
+}
+
+/// Cuántas invitaciones devuelve [`LeerInvitaciones::pendientes`] como máximo.
+pub const TOPE_PENDIENTES: u16 = 200;
+
+/// Leer invitaciones.
+pub trait LeerInvitaciones: Send + Sync {
+    /// Las invitaciones sin resolver de la empresa (pendientes y vencidas), de la más nueva a la más vieja, hasta
+    /// [`TOPE_PENDIENTES`].
+    fn pendientes(
+        &self,
+        empresa: EmpresaId,
+    ) -> impl Future<Output = Result<Vec<InvitacionVista>, ErrorAlmacen>> + Send;
 }

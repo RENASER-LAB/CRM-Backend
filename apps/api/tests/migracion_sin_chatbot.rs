@@ -336,7 +336,7 @@ async fn aplicar_la_0008_de_seguimiento(
         plataforma::bd::migrar(&pool, empresas_outbound::migraciones(), empresas_outbound::ESQUEMA).await.unwrap();
         plataforma::bd::migrar(&pool, usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA).await.unwrap();
         plataforma::bd::migrar(&pool, contactos_outbound::migraciones(), contactos_outbound::ESQUEMA).await.unwrap();
-        // Hasta la anterior a la 0008 (la 0006 de la landing y, cuando entre, la 0007): así `antes` ya cuenta sus privilegios y la
+        // Hasta la anterior a la 0008 (la 0006 de la landing y la 0007 de las claves foráneas): así `antes` ya cuenta sus privilegios y la
         // comparación solo ve lo que cambia la 0008.
         let mut antes_de_la_0008 = seguimiento_outbound::migraciones();
         antes_de_la_0008.create_schema(seguimiento_outbound::ESQUEMA);
@@ -415,7 +415,7 @@ async fn aplicar_la_0008_de_seguimiento(
 
 #[tokio::test]
 async fn la_migracion_0008_de_seguimiento_convierte_las_interacciones_del_bot_sin_dar_mas_privilegios() {
-    // Aceptación: 018-A32
+    // Aceptación: 018-A38
     // Seguridad: la base rechaza de nuevo el autor retirado y `crm_app` no gana privilegios.
     let Ok(url_dueno) = std::env::var("TEST_DATABASE_URL_MIGRACIONES") else {
         assert!(
