@@ -24,3 +24,6 @@ piezas a la vez, se las trata en orden, una tanda por worktree.
 **Regla de tablas (dueño, 2026-12-16):** mandan las tablas del diseño (`docs/bd`), todo conectado con claves foráneas reales, sin
 huecos y bien normalizado; no se crean más. Esta fase usa solo sus 12 tablas y las dos auditorías. Antes del PR se comparan las
 dos bases (la del diseño y la de las migraciones) tabla por tabla, columna por columna y relación por relación.
+
+**Commits seguidos (apagón del 2026-12-16):** el corte dejó 44 archivos de esta fase sin commitear. No se perdió ninguno, pero pudo
+pasar. Cada agente comitea una pieza apenas compila y pasa sus pruebas, y lo que se rompe a propósito se restaura antes de seguir.
