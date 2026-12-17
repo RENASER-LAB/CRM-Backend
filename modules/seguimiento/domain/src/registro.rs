@@ -139,10 +139,10 @@ fn correo(valor: &str) -> Result<String, ErrorDato> {
     }
 }
 
-/// Las respuestas: como máximo [`MAX_RESPUESTAS`], cada una con hasta [`MAX_VALORES`] valores (se cuentan antes de recorrerlos),
-/// sin repetir pregunta, cada valor limpio y las de cero valores se omiten (una pregunta sin responder).
-fn respuestas(entradas: &[(PreguntaId, Vec<&str>)]) -> Result<Vec<(PreguntaId, String)>, ErrorDato> {
-    if entradas.len() > MAX_RESPUESTAS {
+/// ¿Caben las respuestas? Como máximo [`MAX_RESPUESTAS`], cada una con hasta [`MAX_VALORES`] valores. Recibe solo cantidades y mira
+/// cuántas son antes de pedir la primera de `valores`: la usan el caso de uso, antes de copiar nada, y [`NuevoLead::validar`].
+pub fn respuestas_caben(cuantas: usize, mut valores: impl Iterator<Item = usize>) -> Result<(), ErrorDato> {
+    if cuantas > MAX_RESPUESTAS {
         return Err(error("respuestas", "son demasiadas"));
     }
     let mut vistas = HashSet::new();
@@ -150,9 +150,6 @@ fn respuestas(entradas: &[(PreguntaId, Vec<&str>)]) -> Result<Vec<(PreguntaId, S
     for (pregunta, valores) in entradas {
         if !vistas.insert(*pregunta) {
             return Err(error("respuestas", "una pregunta viene repetida"));
-        }
-        if valores.len() > MAX_VALORES {
-            return Err(error("respuestas", "una respuesta trae demasiados valores"));
         }
         if valores.is_empty() {
             continue;
@@ -170,6 +167,16 @@ fn respuestas(entradas: &[(PreguntaId, Vec<&str>)]) -> Result<Vec<(PreguntaId, S
     Ok(salida)
 }
 
+    if valores.any(|n| n > MAX_VALORES) {
+        return Err(error("respuestas", "una respuesta trae demasiados valores"));
+    }
+    Ok(())
+}
+
+/// Las respuestas: primero si caben ([`respuestas_caben`]),
+/// sin repetir pregunta, cada valor limpio y las de cero valores se omiten (una pregunta sin responder).
+fn respuestas(entradas: &[(PreguntaId, Vec<&str>)]) -> Result<Vec<(PreguntaId, String)>, ErrorDato> {
+    respuestas_caben(entradas.len(), entradas.iter().map(|(_, v)| v.len()))?;
 impl NuevoLead {
     /// Valida y limpia todo (el primer error dice su campo) y arma la cadencia desde `ingreso`. El teléfono NO se valida aquí: lo
     /// hace contactos (E.164) y es lo primero que toca, así que un teléfono malo no deja nada.
