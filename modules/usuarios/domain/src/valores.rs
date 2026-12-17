@@ -15,11 +15,13 @@ pub struct Correo(String);
 impl Correo {
     pub const MAX: usize = 254;
 
-    /// Normaliza (minúsculas, sin espacios al borde) y revisa la forma `nombre@dominio.algo`.
+    /// Normaliza (minúsculas, sin espacios al borde) y revisa la forma `nombre@dominio.algo`, sin espacios ni caracteres de control
+    /// (un salto de línea o un nulo en un correo podría colarse en una cabecera). Lo mismo exigen `Correo` de notificaciones y de
+    /// contactos; `apps/api/tests/correo_comun.rs` comprueba que los tres decidan igual.
     pub fn nuevo(texto: &str) -> Result<Self, ErrorDato> {
         let c = texto.trim().to_lowercase();
         let forma_valida = c.len() <= Self::MAX
-            && !c.chars().any(char::is_whitespace)
+            && !c.chars().any(|ch| ch.is_whitespace() || ch.is_control())
             && c.split_once('@').is_some_and(|(local, dominio)| {
                 !local.is_empty()
                     && !dominio.contains('@')
@@ -87,8 +89,13 @@ mod pruebas {
             "ro sa@renaser.pe",
             "a@b@c.pe",
             "rosa@.pe",
+            "rosa\u{0}@renaser.pe",
+            "rosa@renaser.pe\u{0}",
+            "ro\u{1b}sa@renaser.pe",
+            "rosa\u{7f}@renaser.pe",
+            "rosa@renaser.pe\r\nBcc: otro@x.pe",
         ] {
-            assert!(Correo::nuevo(malo).is_err(), "{malo} debería fallar");
+            assert!(Correo::nuevo(malo).is_err(), "{malo:?} debería fallar");
         }
     }
 
