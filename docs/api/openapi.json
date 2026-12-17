@@ -6787,7 +6787,7 @@
           "version": {
             "type": "integer",
             "format": "int32",
-            "description": "Cambia con cada tomar, pasar, devolver o resolver."
+            "description": "Cambia con cada tomar, pasar o resolver."
           }
         }
       },

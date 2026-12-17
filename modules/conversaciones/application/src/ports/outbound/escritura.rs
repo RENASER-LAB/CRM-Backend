@@ -259,7 +259,7 @@ pub trait GuardarLectura: Send + Sync {
 /// Dar de alta y editar números de WhatsApp. Cada método deja su fila de auditoría en la MISMA transacción.
 pub trait GuardarLinea: Send + Sync {
     /// Crea el número (canal, línea y usos) y devuelve cómo quedó. [`ErrorGuardar::YaExiste`] si el teléfono ya es de otro
-    /// número de la empresa y [`ErrorGuardar::EnOtraEmpresa`] si es de una ajena (el `client_id` repetido sigue siendo `YaExiste`).
+    /// número de la empresa y [`ErrorGuardar::EnOtraEmpresa`] si es de una ajena.
     fn crear_linea(
         &self,
         autor: &Autor,

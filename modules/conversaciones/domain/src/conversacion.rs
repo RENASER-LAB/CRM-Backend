@@ -136,7 +136,7 @@ impl Conversacion {
         self.estado == EstadoConversacion::Equipo && self.asesor == Some(persona)
     }
 
-    /// Falla con [`ErrorChat::NoEsSuyo`] si el chat no lo tiene esta persona: base de pasar, devolver, resolver y responder.
+    /// Falla con [`ErrorChat::NoEsSuyo`] si el chat no lo tiene esta persona: base de pasar, resolver y responder.
     fn exigir_de(&self, persona: UsuarioId) -> Result<(), ErrorChat> {
         if self.es_de(persona) {
             Ok(())

@@ -392,7 +392,7 @@ async fn responder_pide_contenido_o_plantilla_pero_no_ambos_ni_ninguno_ni_texto_
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Pasar, devolver, resolver, anotar
+// Pasar, resolver, anotar
 
 #[tokio::test]
 async fn pasar_el_chat_deja_el_pase_con_su_nota() {
