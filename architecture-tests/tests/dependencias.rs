@@ -161,7 +161,12 @@ fn rig_core_solo_lo_usa_el_adaptador_de_ia() {
 #[test]
 fn pgvector_solo_lo_usa_el_adaptador_de_salida_de_ia() {
     assert!(revisar(&[c("ia-outbound", &["pgvector"])]).is_empty());
-    for crate_ajeno in ["publicaciones-outbound", "usuarios-outbound", "crm-api", "plataforma"] {
+    for crate_ajeno in [
+        "publicaciones-outbound",
+        "usuarios-outbound",
+        "crm-api",
+        "plataforma",
+    ] {
         let e = revisar(&[c(crate_ajeno, &["pgvector"])]);
         assert_eq!(
             e,
@@ -172,7 +177,10 @@ fn pgvector_solo_lo_usa_el_adaptador_de_salida_de_ia() {
     // En el núcleo es infraestructura (ARCH-01), aunque sea del mismo módulo.
     for nucleo in ["ia-domain", "ia-application", "ia-api"] {
         let e = revisar(&[c(nucleo, &["pgvector"])]);
-        assert_eq!(e, vec![format!("{nucleo} no puede usar pgvector (ARCH-01 y ARCH-02)")]);
+        assert_eq!(
+            e,
+            vec![format!("{nucleo} no puede usar pgvector (ARCH-01 y ARCH-02)")]
+        );
     }
 }
 
