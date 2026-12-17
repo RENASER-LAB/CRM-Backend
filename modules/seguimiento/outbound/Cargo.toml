@@ -18,5 +18,16 @@ sqlx.workspace = true
 time.workspace = true
 uuid.workspace = true
 
+[dev-dependencies]
+# Las pruebas de integración migran antes lo que seguimiento referencia (issue #51): empresas y marcas, usuarios (quien actúa y
+# las membresías), contactos, publicaciones (y por ellas archivos) y conversaciones (los canales).
+empresas-outbound.workspace = true
+usuarios-outbound.workspace = true
+contactos-outbound.workspace = true
+archivos-outbound.workspace = true
+publicaciones-outbound.workspace = true
+conversaciones-outbound.workspace = true
+tokio.workspace = true
+
 [lints]
 workspace = true
