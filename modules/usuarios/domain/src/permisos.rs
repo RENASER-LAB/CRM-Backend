@@ -42,11 +42,17 @@ const DE_TODO_ROL_BASE_EN_SEGUIMIENTO: [Permiso; 2] = [Permiso::SeguimientoVer, 
 /// Los roles base que además ven el seguimiento de toda la empresa, no solo lo propio (spec 018, D6).
 const ROLES_QUE_VEN_TODO_EL_SEGUIMIENTO: [&str; 2] = ["Gerencia", "Coordinación de marketing"];
 
+/// Los roles base que ven los documentos de la IA (spec 025, Q7): Coordinación de marketing también los maneja; Gerencia
+/// solo los ve. Marketing y Atención al cliente, ninguno de los dos.
+const ROLES_QUE_VEN_DOCUMENTOS: [&str; 2] = ["Gerencia", "Coordinación de marketing"];
+const ROLES_QUE_MANEJAN_DOCUMENTOS: [&str; 1] = ["Coordinación de marketing"];
+
 /// Los permisos iniciales del rol base con ese nombre; vacío si no es uno de los [`ROLES_BASE`]. El Administrador tiene
 /// todos (y nadie se los cambia); Gerencia, Marketing y Coordinación de marketing ven personas, roles, marcas, contactos y
 /// chats y piden y ven publicaciones; Atención al cliente ve lo mismo, sin publicaciones. Coordinación de marketing y
 /// Atención al cliente también manejan contactos y atienden chats. Todos ven y manejan el seguimiento y Gerencia y
-/// Coordinación de marketing lo ven de toda la empresa (`seguimiento:ver_todo`). La usa el adaptador de salida al crear
+/// Coordinación de marketing lo ven de toda la empresa (`seguimiento:ver_todo`). Gerencia y Coordinación ven los documentos
+/// de la IA y Coordinación también los maneja (spec 025). La usa el adaptador de salida al crear
 /// los roles ([`crate::roles_base_que_faltan`]
 /// dice cuáles faltan).
 pub fn permisos_iniciales(rol: &str) -> Vec<Permiso> {
@@ -69,6 +75,12 @@ pub fn permisos_iniciales(rol: &str) -> Vec<Permiso> {
     permisos.extend(DE_TODO_ROL_BASE_EN_SEGUIMIENTO);
     if ROLES_QUE_VEN_TODO_EL_SEGUIMIENTO.contains(&rol) {
         permisos.push(Permiso::SeguimientoVerTodo);
+    }
+    if ROLES_QUE_VEN_DOCUMENTOS.contains(&rol) {
+        permisos.push(Permiso::DocumentosVer);
+    }
+    if ROLES_QUE_MANEJAN_DOCUMENTOS.contains(&rol) {
+        permisos.push(Permiso::DocumentosManejar);
     }
     permisos
 }
@@ -98,7 +110,7 @@ mod pruebas {
                 Permiso::SeguimientoManejar,
             ];
             if rol == "Gerencia" {
-                esperados.push(Permiso::SeguimientoVerTodo);
+                esperados.extend([Permiso::SeguimientoVerTodo, Permiso::DocumentosVer]);
             }
             assert_eq!(permisos_iniciales(rol), esperados, "{rol}");
         }
@@ -121,7 +133,9 @@ mod pruebas {
                 Permiso::PublicacionesVer,
                 Permiso::SeguimientoVer,
                 Permiso::SeguimientoManejar,
-                Permiso::SeguimientoVerTodo
+                Permiso::SeguimientoVerTodo,
+                Permiso::DocumentosVer,
+                Permiso::DocumentosManejar
             ]
         );
         assert_eq!(
@@ -192,14 +206,27 @@ mod pruebas {
     #[test]
     fn solo_el_administrador_maneja_algo_al_nacer() {
         for rol in ROLES_BASE.into_iter().filter(|r| *r != ROL_ADMINISTRADOR) {
-            // Salvo los contactos y el seguimiento (decisiones del dueño, 015-R2 y 018-R2), ningún rol que no sea el
-            // Administrador nace manejando algo.
+            // Salvo los contactos y el seguimiento (decisiones del dueño, 015-R2 y 018-R2) y los documentos de la IA en
+            // Coordinación de marketing (spec 025, Q7), ningún rol que no sea el Administrador nace manejando algo.
             let maneja = permisos_iniciales(rol).iter().any(|p| {
                 (p.codigo().ends_with(":manejar")
-                    && !matches!(p, Permiso::ContactosManejar | Permiso::SeguimientoManejar))
+                    && !matches!(p, Permiso::ContactosManejar | Permiso::SeguimientoManejar)
+                    && !(*p == Permiso::DocumentosManejar && rol == "Coordinación de marketing"))
                     || *p == Permiso::AuditoriaVer
             });
             assert!(!maneja, "{rol} no debería nacer manejando nada");
+        }
+    }
+
+    #[test]
+    fn ven_los_documentos_de_la_ia_tres_roles_y_los_manejan_dos() {
+        // Aceptación: 025-R11
+        for rol in ROLES_BASE {
+            let p = permisos_iniciales(rol);
+            let ve = ["Administrador", "Gerencia", "Coordinación de marketing"].contains(&rol);
+            let maneja = ["Administrador", "Coordinación de marketing"].contains(&rol);
+            assert_eq!(p.contains(&Permiso::DocumentosVer), ve, "{rol}");
+            assert_eq!(p.contains(&Permiso::DocumentosManejar), maneja, "{rol}");
         }
     }
 

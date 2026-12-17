@@ -1277,6 +1277,7 @@ async fn el_administrador_real_ve_la_auditoria_y_cada_cambio_de_permisos_de_un_r
         hechas[0].cambios,
         Some(json!({
             "antes": {"permisos_quitados": [
+                "documentos:ver",
                 "publicaciones:pedir",
                 "publicaciones:ver",
                 "seguimiento:manejar",
@@ -1326,7 +1327,7 @@ async fn si_la_fila_de_auditoria_falla_el_cambio_de_permisos_de_un_rol_no_se_gua
     )
     .await;
     assert!(r.is_err(), "si la fila falla, el cambio falla");
-    // Nada se guardó: el rol sigue en la versión 1 y con sus 10 permisos iniciales.
+    // Nada se guardó: el rol sigue en la versión 1 y con sus 11 permisos iniciales (con documentos:ver, spec 025).
     let (s, leido, _) = pedir_como(
         &app,
         Some(&format!("persona:{rosa}")),
@@ -1341,7 +1342,7 @@ async fn si_la_fila_de_auditoria_falla_el_cambio_de_permisos_de_un_rol_no_se_gua
             leido["version"].as_i64(),
             leido["permisos"].as_array().unwrap().len()
         ),
-        (Some(1), 10),
+        (Some(1), 11),
         "no se guardó"
     );
     assert!(

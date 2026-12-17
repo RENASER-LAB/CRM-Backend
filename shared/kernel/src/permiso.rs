@@ -58,6 +58,8 @@ catalogo! {
     SeguimientoVer => ("seguimiento:ver", "Ver el seguimiento de las personas interesadas: bandeja, kanban, tareas e indicadores"),
     SeguimientoManejar => ("seguimiento:manejar", "Crear oportunidades, moverlas de etapa, cambiar su asesor, marcar tareas y registrar interacciones"),
     SeguimientoVerTodo => ("seguimiento:ver_todo", "Ver el seguimiento de toda la empresa, no solo lo propio"),
+    DocumentosVer => ("documentos:ver", "Ver los documentos que consulta la IA, su estado y a qué roles se entregan"),
+    DocumentosManejar => ("documentos:manejar", "Subir documentos para la IA, elegir a qué roles se entregan, retirarlos y reintentarlos"),
 }
 
 impl Permiso {
@@ -96,7 +98,7 @@ mod pruebas {
     use std::collections::HashSet;
 
     #[test]
-    fn el_catalogo_trae_los_dieciocho_permisos_de_la_fase() {
+    fn el_catalogo_trae_los_veinte_permisos_de_la_fase() {
         let codigos: Vec<&str> = Permiso::TODOS.iter().map(|p| p.codigo()).collect();
         assert_eq!(
             codigos,
@@ -119,6 +121,8 @@ mod pruebas {
                 "seguimiento:ver",
                 "seguimiento:manejar",
                 "seguimiento:ver_todo",
+                "documentos:ver",
+                "documentos:manejar",
             ]
         );
     }
