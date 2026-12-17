@@ -7,6 +7,7 @@ use std::future::IntoFuture;
 use std::process::ExitCode;
 use std::sync::Arc;
 use tokio::sync::watch;
+use tokio::task::JoinHandle;
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -40,17 +41,25 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     }
     let pool = bd::conectar(&config.url_bd, config.max_conexiones).await?;
     let app = http::con_cors(
-        crm_api::aplicacion(pool.clone(), config.tiempo_pedido, config.keycloak.clone())?,
+        crm_api::aplicacion_entera(
+            pool.clone(),
+            config.tiempo_pedido,
+            config.keycloak.clone(),
+            Some(config.agente.dir_archivos.clone()),
+            config.invitaciones.clone(),
+        )?,
         &config.origenes_cors,
     );
     let escucha = tokio::net::TcpListener::bind(config.direccion).await?;
-    tracing::info!(direccion = %config.direccion, modo_correo = ?correo.modo(), agente_encendido = agente.encendido(), "crm-backend escuchando");
+    tracing::info!(direccion = %config.direccion, modo_correo = ?correo.modo(), agente_encendido = agente.encendido(), ofertas_encendido = config.ofertas.encendido, "crm-backend escuchando");
 
     let (avisar, aviso) = watch::channel(false);
     let avisar = Arc::new(avisar);
     let trabajador = crm_api::trabajador_de_correo(pool.clone(), &correo, aviso.clone())?;
     // Tercera tarea en segundo plano: el trabajador del agente de publicaciones, solo si está encendido (spec 012, T9).
     let publicaciones = crm_api::trabajador_de_publicaciones(&pool, &agente, aviso.clone())?;
+    // Cuarta: el trabajo que vence las ofertas de la lista de espera y ofrece al siguiente (spec 020), si está encendido.
+    let ofertas = crm_api::trabajador_de_ofertas(&pool, config.ofertas, aviso.clone());
     let al_recibir_la_senal = Arc::clone(&avisar);
     tokio::spawn(async move {
         http::senal_de_apagado().await;
@@ -81,14 +90,22 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     // Las tres tareas se esperan a la vez. Un fallo de una de las dos tareas en segundo plano (pánico o cancelación) se deja
     // en las trazas, no se ignora (ARCH-07).
     let servicio = async {
-        let publicaciones = async {
-            match publicaciones {
+        let opcional = |tarea: Option<JoinHandle<()>>| async move {
+            match tarea {
                 Some(tarea) => tarea.await,
                 None => Ok(()),
             }
         };
-        let (servidor, roles, trabajador, publicaciones) =
-            tokio::join!(servidor, roles, trabajador, publicaciones);
+        let (servidor, roles, trabajador, publicaciones, ofertas) = tokio::join!(
+            servidor,
+            roles,
+            trabajador,
+            opcional(publicaciones),
+            opcional(ofertas)
+        );
+        if let Err(e) = ofertas {
+            tracing::error!(error = %e, "el trabajador de ofertas terminó con error o pánico");
+        }
         if let Err(e) = publicaciones {
             tracing::error!(error = %e, "el trabajador de publicaciones terminó con error o pánico");
         }

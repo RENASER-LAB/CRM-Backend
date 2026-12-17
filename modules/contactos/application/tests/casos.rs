@@ -7,14 +7,18 @@ mod comun;
 
 use comun::{Almacen, Empresas};
 use contactos_api::{
-    BuscarOCrearContacto, ConsultaContactos, ErrorBuscarOCrear, ErrorResumenes, MAX_RESUMENES,
+    AceptacionDeLanding, BuscarOCrearContacto, ConsultaContactos, ErrorAceptacion, ErrorBuscarOCrear,
+    ErrorResumenes, MAX_RESUMENES, RegistrarAceptacionDeLanding,
 };
 use contactos_application::ports::outbound::EstadoEmpresa;
 use contactos_application::{
     AgregarIdentidad, ComandosContactos, ConsultasContactos, CrearContacto, EditarContacto, ErrorContactos,
     FiltroContactos, RegistrarConsentimiento, ServicioComandosContactos, ServicioConsultasContactos,
 };
-use kernel::{Actor, ActorTipo, ContactoId, EmpresaId, Limite, Membresia, Permiso, UsuarioId, Version};
+use kernel::{
+    Actor, ActorTipo, CanalConsentimiento, CoberturaConsentimiento, ContactoId, EmpresaId,
+    FinalidadConsentimiento, Limite, Membresia, Permiso, UsuarioId, Version,
+};
 use uuid::Uuid;
 
 const A: EmpresaId = EmpresaId::desde(Uuid::from_u128(0xa));
@@ -1012,5 +1016,289 @@ async fn los_resumenes_por_lotes_traen_solo_los_de_la_empresa_sin_repetir_y_con_
     assert_eq!(
         s.q.resumenes(A, &pasado).await.unwrap_err(),
         ErrorResumenes::Demasiados
+    );
+}
+
+fn aceptacion(nombre: Option<&str>, correo: Option<&str>) -> AceptacionDeLanding {
+    AceptacionDeLanding {
+        nombre: nombre.map(Into::into),
+        correo: correo.map(Into::into),
+        version: "2026-11-v1".into(),
+        texto: "Autorizo a RENASER a escribirme por WhatsApp.".into(),
+        ip: Some("203.0.113.9".parse().unwrap()),
+        cubre: vec![WHATSAPP],
+        contacto_esperado: None,
+    }
+}
+
+/// Lo que cubre la mayoría de las aceptaciones de estas pruebas: promociones por WhatsApp.
+const WHATSAPP: CoberturaConsentimiento = CoberturaConsentimiento {
+    finalidad: FinalidadConsentimiento::Promociones,
+    canal: CanalConsentimiento::Whatsapp,
+};
+const CORREO: CoberturaConsentimiento = CoberturaConsentimiento {
+    finalidad: FinalidadConsentimiento::Promociones,
+    canal: CanalConsentimiento::Email,
+};
+
+#[tokio::test]
+async fn la_aceptacion_de_landing_suma_el_consentimiento_el_nombre_y_el_correo() {
+    // Aceptación: 027-A1
+    let s = servicio();
+    let id = crear(&s, A, con_telefono("+51987654321")).await;
+    let devuelto =
+        s.c.registrar_aceptacion_de_landing(
+            A,
+            "+51987654321",
+            aceptacion(Some("Ana  Pérez"), Some("ANA@correo.com")),
+        )
+        .await
+        .unwrap();
+    assert_eq!(devuelto, id, "devuelve el contacto que ya tenía ese teléfono");
+    assert_eq!(s.almacen.filas_de_historial(A), 1);
+    let ficha = s.q.ver(&maneja(A), A, id).await.unwrap();
+    assert_eq!(ficha.nombre.as_deref(), Some("Ana Pérez"));
+    assert!(
+        ficha
+            .identidades
+            .iter()
+            .any(|i| i.tipo == "email" && i.valor == "ana@correo.com")
+    );
+    let k = &ficha.consentimientos[0];
+    assert_eq!(
+        (k.finalidad, k.canal, k.otorgado, k.fuente.as_str()),
+        ("promociones", "whatsapp", true, "landing")
+    );
+    let notas = s.almacen.anotaciones();
+    assert_eq!(
+        notas.last().unwrap(),
+        &("aceptar_desde_landing", ActorTipo::Sistema, None)
+    );
+}
+
+#[tokio::test]
+async fn un_telefono_nuevo_crea_el_contacto_con_su_aceptacion_en_una_operacion() {
+    // Aceptación: 027-A15
+    let s = servicio();
+    let id =
+        s.c.registrar_aceptacion_de_landing(A, "+51955550000", aceptacion(Some("Rosa Díaz"), None))
+            .await
+            .unwrap();
+    assert_eq!(
+        (s.almacen.contactos_de(A), s.almacen.filas_de_historial(A)),
+        (1, 1)
+    );
+    let ficha = s.q.ver(&maneja(A), A, id).await.unwrap();
+    assert_eq!(ficha.nombre.as_deref(), Some("Rosa Díaz"));
+    // Otra empresa con el mismo teléfono es otro contacto.
+    let otro =
+        s.c.registrar_aceptacion_de_landing(B, "+51955550000", aceptacion(None, None))
+            .await
+            .unwrap();
+    assert_ne!(otro, id);
+    assert_eq!(s.almacen.contactos_de(A), 1, "lo de A no se tocó");
+}
+
+#[tokio::test]
+async fn con_contacto_esperado_otro_telefono_no_deja_nada_ni_el_contacto_nuevo() {
+    // Aceptación: 027-A18
+    // Seguridad: completar el lead de un contacto con el teléfono de otro no suma consentimiento ni crea contactos.
+    let s = servicio();
+    let id = crear(&s, A, con_telefono("+51987654321")).await;
+    let esperado = |telefono: &'static str| {
+        s.c.registrar_aceptacion_de_landing(
+            A,
+            telefono,
+            AceptacionDeLanding {
+                contacto_esperado: Some(id),
+                ..aceptacion(Some("Ana"), None)
+            },
+        )
+    };
+    assert_eq!(esperado("+51987654321").await.unwrap(), id);
+    let (contactos, filas) = (s.almacen.contactos_de(A), s.almacen.filas_de_historial(A));
+    assert_eq!(
+        esperado("+51922222222").await.unwrap_err(),
+        ErrorAceptacion::ContactoDistinto
+    );
+    assert_eq!(
+        (s.almacen.contactos_de(A), s.almacen.filas_de_historial(A)),
+        (contactos, filas)
+    );
+}
+
+#[tokio::test]
+async fn la_aceptacion_guarda_una_fila_por_cobertura_y_las_repetidas_una_sola_vez() {
+    // Aceptación: 027-A14
+    let s = servicio();
+    let id = crear(&s, A, con_telefono("+51987654321")).await;
+    s.c.registrar_aceptacion_de_landing(
+        A,
+        "+51987654321",
+        AceptacionDeLanding {
+            cubre: vec![WHATSAPP, CORREO, WHATSAPP],
+            ..aceptacion(None, None)
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        s.almacen.filas_de_historial(A),
+        2,
+        "una por cobertura, sin repetir"
+    );
+    let vigentes: Vec<(&str, &str, bool)> =
+        s.q.ver(&maneja(A), A, id)
+            .await
+            .unwrap()
+            .consentimientos
+            .iter()
+            .map(|k| (k.finalidad, k.canal, k.otorgado))
+            .collect();
+    assert!(vigentes.contains(&("promociones", "whatsapp", true)));
+    assert!(vigentes.contains(&("promociones", "email", true)));
+}
+
+#[tokio::test]
+async fn quien_se_dio_de_baja_y_vuelve_a_aceptar_por_la_landing_queda_aceptado_con_una_fila_nueva() {
+    // Aceptación: 027-A3
+    // Seguridad: la baja anterior queda en el historial, intacta: la aceptación nueva es una fila más, nunca una corrección.
+    let s = servicio();
+    let id = crear(&s, A, con_telefono("+51987654321")).await;
+    s.c.registrar_consentimiento(
+        &maneja(A),
+        A,
+        id,
+        consentimiento("promociones", "whatsapp", false),
+    )
+    .await
+    .unwrap();
+    let antes = s.almacen.filas_de_historial(A);
+    s.c.registrar_aceptacion_de_landing(A, "+51987654321", aceptacion(Some("Ana"), None))
+        .await
+        .unwrap();
+    assert_eq!(s.almacen.filas_de_historial(A), antes + 1);
+    let ficha = s.q.ver(&maneja(A), A, id).await.unwrap();
+    let k = &ficha.consentimientos[0];
+    assert_eq!(
+        (k.finalidad, k.canal, k.otorgado, k.fuente.as_str()),
+        ("promociones", "whatsapp", true, "landing"),
+        "lo vigente es la aceptación"
+    );
+}
+
+#[tokio::test]
+async fn la_aceptacion_no_pisa_el_nombre_y_un_correo_ajeno_se_ignora_sin_error() {
+    // Aceptación: 027-A9
+    let s = servicio();
+    let con_nombre = crear(
+        &s,
+        A,
+        CrearContacto {
+            nombre: Some("Beto Ruiz".into()),
+            telefono: Some("+51987654321".into()),
+            correo: Some("beto@correo.com".into()),
+            ..CrearContacto::default()
+        },
+    )
+    .await;
+    let otro = crear(&s, A, con_telefono("+51911111111")).await;
+    // El nombre que ya había no se pisa.
+    s.c.registrar_aceptacion_de_landing(A, "+51987654321", aceptacion(Some("Otro Nombre"), None))
+        .await
+        .unwrap();
+    assert_eq!(
+        s.q.ver(&maneja(A), A, con_nombre)
+            .await
+            .unwrap()
+            .nombre
+            .as_deref(),
+        Some("Beto Ruiz")
+    );
+    // Un correo que es de otro contacto de la empresa se ignora: sin error y sin revelar de quién es.
+    s.c.registrar_aceptacion_de_landing(
+        A,
+        "+51911111111",
+        aceptacion(Some("Cami"), Some("beto@correo.com")),
+    )
+    .await
+    .unwrap();
+    let ficha = s.q.ver(&maneja(A), A, otro).await.unwrap();
+    assert!(ficha.identidades.iter().all(|i| i.tipo != "email"));
+    assert_eq!(ficha.nombre.as_deref(), Some("Cami"));
+}
+
+#[tokio::test]
+async fn la_aceptacion_rechaza_datos_malos_telefonos_malos_y_empresas_que_no_sirven() {
+    // Aceptación: 027-A7
+    // Seguridad: nada se guarda con datos hostiles ni cruzando empresas.
+    let s = servicio();
+    crear(&s, A, con_telefono("+51987654321")).await;
+    let casos = [
+        (aceptacion(Some("A"), None), "nombre"),
+        (aceptacion(None, Some("sin-arroba")), "correo"),
+        (
+            AceptacionDeLanding {
+                version: String::new(),
+                ..aceptacion(None, None)
+            },
+            "version",
+        ),
+        (
+            AceptacionDeLanding {
+                texto: "x\u{0}y".into(),
+                ..aceptacion(None, None)
+            },
+            "texto",
+        ),
+        (
+            AceptacionDeLanding {
+                texto: "x".repeat(2_001),
+                ..aceptacion(None, None)
+            },
+            "texto",
+        ),
+        (
+            AceptacionDeLanding {
+                cubre: vec![],
+                ..aceptacion(None, None)
+            },
+            "cubre",
+        ),
+    ];
+    for (a, campo) in casos {
+        assert_eq!(
+            s.c.registrar_aceptacion_de_landing(A, "+51987654321", a)
+                .await
+                .unwrap_err(),
+            ErrorAceptacion::DatoInvalido { campo },
+            "{campo}"
+        );
+    }
+    assert_eq!(s.almacen.filas_de_historial(A), 0);
+    // Un teléfono que no es E.164 no deja nada, ni el contacto.
+    let contactos = s.almacen.contactos_de(A);
+    assert_eq!(
+        s.c.registrar_aceptacion_de_landing(A, "987654321", aceptacion(None, None))
+            .await
+            .unwrap_err(),
+        ErrorAceptacion::TelefonoInvalido
+    );
+    assert_eq!(s.almacen.contactos_de(A), contactos);
+    assert_eq!(
+        s.c.registrar_aceptacion_de_landing(SUSPENDIDA, "+51987654321", aceptacion(None, None))
+            .await
+            .unwrap_err(),
+        ErrorAceptacion::EmpresaSuspendida
+    );
+    assert_eq!(
+        s.c.registrar_aceptacion_de_landing(NO_EXISTE, "+51987654321", aceptacion(None, None))
+            .await
+            .unwrap_err(),
+        ErrorAceptacion::EmpresaNoExiste
+    );
+    assert_eq!(
+        s.almacen.filas_de_historial(B) + s.almacen.filas_de_historial(SUSPENDIDA),
+        0
     );
 }

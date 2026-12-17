@@ -234,3 +234,20 @@ pub async fn agregar(app: &Router, empresa: &str, correo: &str, nombre_rol: &str
     assert_eq!(s, StatusCode::CREATED);
     m["usuario_id"].as_str().unwrap().into()
 }
+
+/// Hace como si el último envío de esa invitación hubiera sido hace diez minutos, para que el reenvío no choque con la espera
+/// mínima de un minuto entre envíos (013-R14). Usa el pool de `crm_app` con la empresa fijada, que puede cambiar esa columna.
+pub async fn envejecer_el_envio(pool: &sqlx::PgPool, empresa: &str, invitacion: &str) {
+    let e = kernel::EmpresaId::desde(Uuid::parse_str(empresa).unwrap());
+    let mut tx = plataforma::bd::transaccion_de(pool, e).await.unwrap();
+    sqlx::query(
+        "UPDATE usuarios.invitaciones SET ultimo_envio_en = ultimo_envio_en - interval '10 minutes'
+         WHERE empresa_id = $1 AND id = $2",
+    )
+    .bind(e.valor())
+    .bind(Uuid::parse_str(invitacion).unwrap())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}

@@ -101,6 +101,12 @@ fn mundo() -> Mundo {
         .into(),
         // La empresa A trabaja en la hora de Bogotá; las demás, en la de por defecto.
         zonas: [(A, "America/Bogota".to_owned())].into(),
+        // Las marcas que usan las pruebas: las tres de la empresa A y, en la B, solo la primera.
+        marcas: [
+            (A, [MARCA, MarcaId::desde(Uuid::from_u128(0x78)), MARCA_B].into()),
+            (B, [MARCA].into()),
+        ]
+        .into(),
     };
     let (almacen, contactos) = (Almacen::default(), Contactos::default());
     // Las personas 1 a 9 trabajan en A con la membresía activa; las demás no.
@@ -268,6 +274,86 @@ async fn crear_con_datos_malos_no_crea_ni_contacto_ni_oportunidad() {
     assert_eq!(m.contactos.cuantos(A), 0, "un origen malo no deja ni el contacto");
     assert!(m.almacen.oportunidades(A).is_empty());
     assert!(m.almacen.anotaciones().is_empty());
+}
+
+/// Una marca que no es de la empresa (inexistente, o de otra empresa) es 422 `marca_id`, y no queda ni el contacto, ni la oportunidad,
+/// ni la auditoría.
+#[tokio::test]
+async fn crear_con_una_marca_que_no_es_de_la_empresa_es_422_y_no_deja_nada() {
+    // Aceptación: 018-A36
+    // Seguridad: una oportunidad no se crea con la marca de otra empresa
+    let m = mundo();
+    let inexistente = MarcaId::desde(Uuid::from_u128(0x99));
+    // La empresa B no tiene MARCA_B: es de la A.
+    for marca in [inexistente, MARCA_B] {
+        let e =
+            m.c.crear(
+                &admin_plataforma(),
+                B,
+                CrearOportunidad {
+                    marca_id: marca,
+                    ..crear(TELEFONO)
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(e, ErrorSeguimiento::DatoInvalido(ref d) if d.campo == "marca_id"),
+            "{e:?}"
+        );
+    }
+    assert_eq!(m.contactos.cuantos(B), 0, "una marca mala no deja ni el contacto");
+    assert!(m.almacen.oportunidades(B).is_empty());
+    assert!(m.almacen.anotaciones().is_empty());
+    // La misma marca en su empresa sí se acepta.
+    m.c.crear(
+        &gerencia(),
+        A,
+        CrearOportunidad {
+            marca_id: MARCA_B,
+            ..crear(TELEFONO)
+        },
+    )
+    .await
+    .unwrap();
+}
+
+/// Quien no ve todas las marcas recibe 404 con una marca que no tiene asignada, exista en su empresa, en otra o en ninguna: la
+/// respuesta no dice dónde está. Con su marca asignada se crea.
+#[tokio::test]
+async fn crear_con_una_marca_que_la_persona_no_ve_es_404_exista_o_no() {
+    // Aceptación: 018-A37
+    // Seguridad: crear una oportunidad no revela si una marca existe en otra empresa
+    let m = mundo();
+    m.marcas.ve_solo(persona(1), &[MARCA]);
+    // Una de la empresa que no le asignaron, una que no existe en ninguna y una que existe solo en otra empresa (0x78 y MARCA_B
+    // existen solo en A): todas dan lo mismo.
+    let inexistente = MarcaId::desde(Uuid::from_u128(0x99));
+    for marca in [MARCA_B, inexistente, MarcaId::desde(Uuid::from_u128(0x78))] {
+        let e =
+            m.c.crear(
+                &asesor(1),
+                A,
+                CrearOportunidad {
+                    marca_id: marca,
+                    ..crear(TELEFONO)
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(e, ErrorSeguimiento::NoExiste, "{marca:?}");
+    }
+    assert_eq!(m.contactos.cuantos(A), 0);
+    m.c.crear(
+        &asesor(1),
+        A,
+        CrearOportunidad {
+            marca_id: MARCA,
+            ..crear(TELEFONO)
+        },
+    )
+    .await
+    .unwrap();
 }
 
 #[tokio::test]

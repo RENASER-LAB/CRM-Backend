@@ -57,11 +57,13 @@ contacto_identidades E|Sus teléfonos, correos e id de WhatsApp. WhatsApp a vece
  contacto_id:uuid>contactos;tipo:text=telefono,whatsapp_id,email;valor:text;es_principal:boolean;creado_en:timestamptz
  u empresa_id,tipo,valor
 consentimientos E|Si aceptó o dejó de aceptar mensajes, con su historial.
- contacto_id:uuid>contactos;finalidad:text=promociones,recordatorios,reclutamiento;canal:text=whatsapp,email,llamada;otorgado:boolean#Falso = baja;fuente:text;registrado_en:timestamptz
+ contacto_id:uuid>contactos;finalidad:text=promociones,recordatorios,reclutamiento;canal:text=whatsapp,email,llamada;otorgado:boolean#Falso = baja;fuente:text;version_texto:text?#Versión del texto que vio quien aceptó desde una landing;texto:text?#El texto completo que aceptó (la prueba);ip:inet?#IP desde la que aceptó;registrado_en:timestamptz
+ x version_texto y texto van juntos o ninguno. Una aceptación de landing deja una fila por cada finalidad y canal que cubra su texto, todas con la misma prueba. La IP es un dato personal: no va a la auditoría.
 leads E|Cada vez que alguien deja sus datos o escribe desde un anuncio.
- contacto_id:uuid>contactos;campana_id:uuid?>campanas;publicacion_id:uuid?>publicaciones#Publicación de la que llegó;canal_id:uuid?>canales;origen:text=landing,formulario_meta,clic_whatsapp,whatsapp,importacion;id_externo:text?#Para avisarle a Meta si compró;datos_originales:jsonb?#El formulario tal como llegó;recibido_en:timestamptz
+ contacto_id:uuid>contactos;campana_id:uuid?>campanas;publicacion_id:uuid?>publicaciones#Publicación de la que llegó;canal_id:uuid?>canales;origen:text=landing,formulario_meta,clic_whatsapp,whatsapp,importacion;id_externo:text?#Para avisarle a Meta si compró;datos_originales:jsonb?#El formulario tal como llegó;marca_id:uuid?>marcas#Para qué marca se registró;calificado:boolean?#Lo que calculó el servidor con el cuestionario;puntaje:integer?;recibido_en:timestamptz;completado_en:timestamptz?#Nula = incompleto: dejó sus datos y no terminó el formulario
  u empresa_id,origen,id_externo;u empresa_id,contacto_id,id
  x datos_originales es la foto del formulario, para poder revisar un reclamo.
+ x Un lead incompleto se completa después con el mismo id_externo: solo cambian completado_en, calificado, puntaje y las respuestas. Los demás leads (formulario de Meta, manuales) nacen completos.
 lead_respuestas E|Lo que respondió en el cuestionario de la landing.
  lead_id:uuid>leads;pregunta_id:uuid>formulario_preguntas;respuesta:text
  p empresa_id,lead_id,pregunta_id

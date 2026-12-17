@@ -39,7 +39,7 @@ fn hora_lima(momento: OffsetDateTime) -> String {
 }
 
 /// Redacta el correo del aviso y dice a qué empresa pertenece: elige la redacción de cada tipo de aviso
-/// ([`persona_agregada`] o [`ia_sin_cupo`]). La clave se arma con los ids del hecho: el mismo hecho siempre da la misma
+/// ([`persona_agregada`], [`ia_sin_cupo`] o [`invitacion_a_empresa`]). La clave se arma con los ids del hecho: el mismo hecho siempre da la misma
 /// clave, y por eso encolarlo dos veces no manda dos correos. Lo usa [`super::ServicioComandosNotificaciones`].
 pub(super) fn redactar(aviso: &Aviso) -> Result<(EmpresaId, NuevoEnvio), ErrorDato> {
     let (empresa, correo, correo_listo) = match aviso {
@@ -75,6 +75,30 @@ pub(super) fn redactar(aviso: &Aviso) -> Result<(EmpresaId, NuevoEnvio), ErrorDa
                 *motivo,
                 *desde,
                 *vuelve_en,
+            ),
+        ),
+        Aviso::InvitacionAEmpresa {
+            empresa,
+            empresa_nombre,
+            invitacion,
+            envio,
+            correo,
+            nombre,
+            rol,
+            enlace,
+            vence_en,
+        } => (
+            empresa,
+            correo,
+            invitacion_a_empresa(
+                *empresa,
+                empresa_nombre,
+                invitacion,
+                *envio,
+                nombre,
+                rol,
+                enlace,
+                *vence_en,
             ),
         ),
     };
@@ -151,6 +175,40 @@ fn ia_sin_cupo(
             hora_lima(desde)
         ),
         asunto,
+        nombre,
+    }
+}
+
+/// Redacta la invitación a una empresa (spec 013, pieza B): quién la manda, con qué rol y el enlace de un solo uso, que vence a
+/// la hora de Lima de `vence_en`. La clave lleva el id de la invitación y el número de envío: encolar el mismo envío dos veces
+/// no manda dos correos y un reenvío sí. Los nombres pasan por [`limpio`]; el enlace también (sin espacios ni controles).
+#[allow(clippy::too_many_arguments)]
+fn invitacion_a_empresa(
+    empresa: EmpresaId,
+    empresa_nombre: &str,
+    invitacion: &str,
+    envio: u32,
+    nombre: &str,
+    rol: &str,
+    enlace: &str,
+    vence_en: OffsetDateTime,
+) -> Redactado {
+    let (empresa_nombre, nombre, rol) = (limpio(empresa_nombre), limpio(nombre), limpio(rol));
+    let enlace: String = enlace
+        .chars()
+        .filter(|c| !c.is_whitespace() && !c.is_control())
+        .collect();
+    Redactado {
+        clave: format!("invitacion:{empresa}:{}:{envio}", limpio(invitacion)),
+        asunto: format!("Te invitaron a {empresa_nombre} en el CRM de Renaser"),
+        cuerpo: format!(
+            "Hola {nombre}:\n\nTe invitaron a la empresa {empresa_nombre} en el CRM de Renaser con el rol {rol}.\n\n\
+             Para aceptar la invitación, abre este enlace con el mismo correo en el que recibiste este mensaje:\n\n{enlace}\n\n\
+             El enlace sirve una sola vez y vence el {}. Si entras con contraseña, Keycloak también te manda un correo \
+             para que pongas tu contraseña y tu segundo factor.\n\n\
+             Si no esperabas esta invitación, ignora este correo.\n",
+            hora_lima(vence_en)
+        ),
         nombre,
     }
 }

@@ -59,13 +59,18 @@ Tabla `<esquema>.auditoria` en cada módulo, con esta forma exacta:
    cliente con `PUT …/roles/{r}/permisos` y control de versión; nunca los del rol Administrador (403 o 422).
 4. **[013-R4]** Toda regla de acceso pregunta por un permiso, no por el nombre del rol, y deja la negación en las trazas
    con `Acceso::registrar`; lo ajeno sigue siendo 404.
-5. *(pendiente: pieza B, sin implementar todavía)* 013-R5: El Administrador invita por correo con un rol; la persona recibe el correo (Mailpit en local) con un enlace
-   de un solo uso que vence; el token se guarda como hash.
-6. *(pendiente: pieza B, sin implementar todavía)* 013-R6: Reenviar crea un token nuevo y anula el anterior; anular deja la invitación anulada sin borrarla.
-7. *(pendiente: pieza B, sin implementar todavía)* 013-R7: Aceptar con el token, ya con sesión de Keycloak y el MISMO correo verificado, crea la membresía activa con
-   el rol de la invitación; un token vencido, anulado, usado o de otro correo da error sin revelar por qué.
-8. *(pendiente: pieza B, sin implementar todavía)* 013-R8: Una cuenta con contraseña invitada se crea en Keycloak con una cuenta de servicio de permiso mínimo y queda
-   obligada a poner contraseña y segundo factor; la cuenta de servicio no puede nada más que manejar usuarios del realm.
+5. **[013-R5]** El Administrador (permiso `invitaciones:manejar`) invita por correo con un rol y dice si la persona entrará con
+   contraseña o con Google; la persona recibe el correo (Mailpit en local) con un enlace de un solo uso que vence a los 7 días
+   (decisión del dueño, 2026-12-16); el token se guarda solo como hash y la invitación queda en `usuarios.invitaciones`, con su fila de
+   auditoría en la misma transacción. Quien no tiene el permiso recibe 403, y una empresa ajena, 404. `GET …/invitaciones` lista las
+   pendientes.
+6. **[013-R6]** Reenviar crea un token nuevo, deja sin efecto el anterior y vuelve a mandar el correo; anular deja la invitación
+   anulada sin borrarla, y un enlace anulado ya no sirve. Las dos acciones dejan su fila de auditoría.
+7. **[013-R7]** Aceptar con el token, ya con sesión de Keycloak y el MISMO correo verificado, crea la membresía activa con
+   el rol de la invitación; un token vencido, anulado, usado o de otro correo da el mismo error, sin revelar por qué.
+8. **[013-R8]** Una cuenta con contraseña invitada se crea en Keycloak con una cuenta de servicio de permiso mínimo y queda
+   obligada a poner contraseña y segundo factor (Keycloak le manda el correo); la cuenta de servicio no puede nada más que
+   manejar usuarios del realm. Quien entra con Google no recibe cuenta: solo acepta la invitación.
 9. **[013-R9]** Cada cambio de empresas y usuarios deja su fila de auditoría en la misma transacción; si el cambio falla,
    no queda fila, y si la fila falla, el cambio no se guarda.
 10. **[013-R10]** `GET /v1/empresas/{e}/auditoria` lista por páginas lo de esa empresa para el Administrador y
@@ -73,6 +78,26 @@ Tabla `<esquema>.auditoria` en cada módulo, con esta forma exacta:
 11. **[013-R11]** Lo que pide la IA queda con `actor_tipo = ia`, la herramienta, la persona en cuyo nombre se pidió y si se
     hizo o se negó.
 12. *(pendiente: pieza D, spec 019)* 013-R12: El Administrador asigna marcas a una persona; quien tiene marcas asignadas solo ve lo de esas marcas.
+13. **[013-R13]** Solo un Administrador activo de la empresa, o admin-plataforma, puede DAR o QUITAR el rol de Administrador, en cuatro
+    acciones: invitar, reenviar una invitación con ese rol, agregar una persona y cambiarle el rol (hacia Administrador y desde
+    Administrador); y solo ellos pueden SUSPENDER o REACTIVAR a un Administrador (decisión del dueño del 2026-12-17): seis acciones,
+    una sola regla. Quien solo tiene
+    `personas:manejar` o `invitaciones:manejar` maneja los demás roles y a las demás personas; si toca el de Administrador (o a
+    uno), 403 `solo_administrador` y no se guarda nada (ni correo ni cuenta de Keycloak). La regla es una sola (`Facultad::puede_cambiar_rol`, en `usuarios-domain`) y se comprueba contra
+    el rol vigente en la misma transacción que escribe (issue #45, decisión del dueño del 2026-12-16).
+14. **[013-R14]** Topes contra el abuso del correo (decisión del dueño, 2026-12-16): una invitación se manda como máximo 5 veces (el
+    primer envío cuenta), con al menos 1 minuto entre dos envíos, y una empresa crea como máximo 50 invitaciones en 24 horas. Se
+    hacen cumplir en la base, dentro de la misma transacción, y aguantan pedidos simultáneos. Al pasarse, 429 con un código propio
+    (`demasiados_envios`, `envio_muy_reciente`, `demasiadas_invitaciones`) y no se manda correo ni se llama a Keycloak. La hora sale
+    del `Reloj` del caso de uso, no del dominio.
+
+15. **[013-R15]** Nadie se cambia el rol ni se suspende a sí mismo, tampoco el Administrador: 403 `no_sobre_si_mismo` (admin-plataforma
+    no es miembro y actúa siempre sobre otros). Y la empresa nunca se queda sin un Administrador activo: degradar o suspender al
+    último da 409 `ultimo_administrador` y no cambia nada. Se cuenta dentro de la transacción que escribe, detrás de un candado por
+    empresa, así que dos Administradores que se suspenden entre ellos a la vez no dejan la empresa sin ninguno.
+16. **[013-R16]** Cuando un Administrador activo deja de serlo (lo degradan o lo suspenden), sus invitaciones PENDIENTES con rol de
+    Administrador se anulan en la misma transacción, cada una con su fila de auditoría (`anular`); las de otros roles y las de otros
+    Administradores siguen como estaban.
 
 ## Terminado
 Por pieza: `scripts/verificar.sh` en 0 (aceptación con estos ids, pruebas de seguridad demostradas fallando, `cargo audit`

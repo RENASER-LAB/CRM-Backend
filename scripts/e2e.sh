@@ -87,10 +87,14 @@ else
   ARRANQUE_MALO=1
 fi
 # El entorno del servicio, sin su dirección: scripts/e2e/aviso_ia.sh arranca un segundo servicio con el mismo y otro puente.
+# El trabajo de ofertas de la lista de espera (spec 020) mira cada medio segundo, para que el E2E no espere un minuto.
 ENTORNO_API=(DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES RUST_LOG=info
   KEYCLOAK_EMISOR=$REALM KEYCLOAK_INTROSPECCION=$OIDC/token/introspect
   KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend CRM_ORIGENES_CORS=http://localhost:3000
-  "${CORREO[@]}" "${AGENTE[@]}")
+  CRM_KEYCLOAK_INVITACIONES_CLIENTE=crm-invitaciones CRM_KEYCLOAK_INVITACIONES_SECRETO=solo-desarrollo-crm-invitaciones
+  CRM_URL_APP=http://localhost:3000
+  "${CORREO[@]}" "${AGENTE[@]}"
+  CRM_OFERTAS_INTERVALO_MS=500)
 env "${ENTORNO_API[@]}" CRM_DIRECCION=127.0.0.1:$PUERTO ./target/debug/crm-api >"$REGISTRO" 2>&1 &
 PID=$!
 API=http://127.0.0.1:$PUERTO
@@ -247,18 +251,18 @@ pedir_como "$JUAN" GET "/v1/empresas/$LOG/usuarios"; esperar "Gerencia ve a las 
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
 esperar "Gerencia no agrega personas (403)" 403 .error.codigo sin_permiso
 echo "Permisos por rol"
-pedir_como "$ROSA" GET /v1/permisos; esperar "el catálogo de permisos (18) lo lee quien tiene sesión" 200 'length' 18
+pedir_como "$ROSA" GET /v1/permisos; esperar "el catálogo de permisos (26) lo lee quien tiene sesión" 200 'length' 26
 pedir_como "" GET /v1/permisos; esperar "el catálogo sin token es 401" 401 .error.codigo no_autenticado
 pedir_como "$JUAN" GET "/v1/empresas/$LOG/roles/$GER/permisos"; esperar "Gerencia lee los permisos de su rol (versión 1)" 200 .version 1
 pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$ADM/permisos" '{"version":1,"permisos":[]}'
 esperar "los permisos del Administrador no se cambian (422 rol_protegido)" 422 .error.codigo rol_protegido
 pedir_como "$JUAN" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:manejar"]}'
 esperar "Gerencia no cambia permisos de roles (403)" 403 .error.codigo sin_permiso
-pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:ver","personas:manejar","roles:ver","marcas:ver","contactos:ver","chats:ver","seguimiento:ver","seguimiento:manejar","seguimiento:ver_todo"]}'
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":1,"permisos":["personas:ver","personas:manejar","roles:ver","marcas:ver","contactos:ver","chats:ver","seguimiento:ver","seguimiento:manejar","seguimiento:ver_todo","eventos:ver","productos:manejar","eventos:manejar","reembolsos:aprobar"]}'
 esperar "el Administrador le da personas:manejar a Gerencia (versión 2)" 200 .version 2
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
 esperar "Juan ya puede agregar personas" 201
-pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":2,"permisos":["personas:ver","roles:ver","marcas:ver","contactos:ver","chats:ver","seguimiento:ver","seguimiento:manejar","seguimiento:ver_todo"]}'
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":2,"permisos":["personas:ver","roles:ver","marcas:ver","contactos:ver","chats:ver","seguimiento:ver","seguimiento:manejar","seguimiento:ver_todo","eventos:ver","productos:manejar","eventos:manejar","reembolsos:aprobar"]}'
 esperar "el Administrador se lo quita (versión 3)" 200 .version 3
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"iris@renaser.pe\",\"nombre\":\"Iris Soto\",\"rol_id\":\"$GER\"}"
 esperar "y Juan vuelve al 403 en el siguiente pedido" 403 .error.codigo sin_permiso
@@ -383,7 +387,7 @@ pedir_como "$BOT" POST "$BOTR/cola-salida/arrendar?limite=10"; esperar "arrendad
 pedir_como "$BOT" POST "$BOTR/cola-salida/$MSG/confirmacion" '{"estado":"enviado","id_externo":"wamid.e2e.o1"}'; esperar "el bot confirma que lo envió" 200 .estado enviado
 pedir_como "$BOT" POST "$BOTR/cola-salida/$MSG/confirmacion" '{"estado":"leido"}'; esperar "y luego que lo leyeron" 200 .estado leido
 pedir_como "$BOT" POST "$BOTR/cola-salida/$MSG/confirmacion" '{"estado":"entregado"}'; esperar "una confirmación atrasada no retrocede el estado" 200 .estado leido
-pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":3,"permisos":["personas:ver","roles:ver","marcas:ver","contactos:ver","chats:ver","chats:atender","seguimiento:ver","seguimiento:manejar","seguimiento:ver_todo"]}'; esperar "el Administrador le da chats:atender a Gerencia" 200 .version 4
+pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$GER/permisos" '{"version":3,"permisos":["personas:ver","roles:ver","marcas:ver","contactos:ver","chats:ver","chats:atender","seguimiento:ver","seguimiento:manejar","seguimiento:ver_todo","eventos:ver","productos:manejar","eventos:manejar","reembolsos:aprobar"]}'; esperar "el Administrador le da chats:atender a Gerencia" 200 .version 4
 JUAN_ID=$(curl -s -H "authorization: Bearer $ROSA" "$API/v1/empresas/$LOG/usuarios?limite=100" | jq -r '.datos[] | select(.correo=="juan@renaser.pe") | .usuario_id')
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/conversaciones/$CHAT/pasar" "{\"a\":\"$JUAN_ID\",\"nota\":\"\"}"; esperar "pasar exige una nota (422)" 422 .error.campo nota
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/conversaciones/$CHAT/pasar" "{\"a\":\"$ROSA_ID\",\"nota\":\"x\"}"; esperar "no se pasa a sí misma (422)" 422 .error.campo a
@@ -453,7 +457,10 @@ pedir_como "$ROSA" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"ana@renaser.
 ANA_ID=$(jq -r .usuario_id <<<"$CUERPO")
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"beto@renaser.pe\",\"nombre\":\"Beto Rojas\",\"rol_id\":\"$ATC\"}"; esperar "y a Beto (Atención al cliente)" 201
 sesion ana ANA; sesion beto BETO
-MARCA=$(cat /proc/sys/kernel/random/uuid)
+# La marca tiene que ser de la empresa (issue #51): una inventada es 422.
+pedir_como "$ANA" POST "$SEG/oportunidades" "{\"telefono\":\"+51 987 111 000\",\"marca_id\":\"$(cat /proc/sys/kernel/random/uuid)\"}"; esperar "una marca que no es de la empresa es 422" 422 .error.campo marca_id
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/marcas" '{"nombre":"Escuela Seguimiento","nombre_corto":"ES","color":"#1d4ed8"}'; esperar "el Administrador crea la marca de seguimiento" 201
+MARCA=$(jq -r .id <<<"$CUERPO")
 pedir_como "$ANA" POST "$SEG/oportunidades" "{\"telefono\":\"+51 987 111 222\",\"marca_id\":\"$MARCA\",\"origen\":\"landing\"}"
 esperar "Ana crea una oportunidad (nuevo, versión 1, ella de asesora)" 201 '"\(.oportunidad.etapa) \(.oportunidad.version) \(.oportunidad.asesor_id == "'"$ANA_ID"'")"' "nuevo 1 true"
 esperar "con su cadencia de cuatro tareas (días 0, 1, 3 y 7)" 201 '[.tareas[].paso_cadencia] | join(",")' "0,1,3,7"
@@ -528,6 +535,8 @@ pedir_como "$ROSA" PATCH "$SEG/oportunidades/$OP2/asesor" "{\"version\":4,\"ases
 # Seguridad: sin correo verificado no se enlaza a nadie.
 # Aceptación: 003-H4-E2
 pedir_como "$SINV" GET "/v1/empresas/$LOG"; esperar "sin correo verificado no se enlaza (404)" 404
+# La marca de seguimiento se archiva: las secciones que siguen cuentan las marcas activas de la empresa.
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/marcas/$MARCA/archivar"; esperar "la marca de seguimiento se archiva" 200
 # Seguridad: una sesión cerrada en Keycloak deja de servir en menos de 30 s.
 # Aceptación: 003-H1-E3
 curl -s -o /dev/null -d client_id=crm-pruebas -d "refresh_token=$ROSA_REFRESCO" "$OIDC/logout"
@@ -600,11 +609,21 @@ probar_agente
 source scripts/e2e/aviso_ia.sh
 probar_aviso_ia
 
+# Las invitaciones (spec 013, pieza B), con Keycloak y Mailpit reales (scripts/e2e/invitaciones.sh). Sus correos se suman a los
+# que el registro del servicio debe contar al final.
+source scripts/e2e/invitaciones.sh
+probar_invitaciones
+CORREOS_ESPERADOS=$((CORREOS_ESPERADOS + CORREOS_DE_INVITACIONES))
 # Las marcas por persona (spec 019, scripts/e2e/marcas_por_persona.sh): usa las publicaciones que dejó el agente.
 source scripts/e2e/marcas_por_persona.sh; probar_marcas_por_persona
 
 # El filtro por marca en chats y seguimiento (spec 028, scripts/e2e/filtro_marca.sh): usa los números, las marcas y las personas de arriba.
 source scripts/e2e/filtro_marca.sh; probar_filtro_marca
+
+# Ventas y eventos (spec 020, scripts/e2e/fase5.sh): crear evento, inscribir, captura validada, check-in con deuda y deshacer,
+# pago duplicado con devolución aprobada por Gerencia, y una oferta de la lista de espera que vence y pasa sola al siguiente.
+# Aceptación: 020-H3, 020-H4
+source scripts/e2e/fase5.sh; probar_fase5
 
 # ZAP agrega personas a su propia empresa, con direcciones de ataque: el trabajador manda sus avisos y rechaza las que no
 # son direcciones (un ERROR «correo fallido»). Se anota hasta dónde llegaba el registro para contar los correos del E2E sin

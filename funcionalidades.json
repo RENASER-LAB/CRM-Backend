@@ -79,6 +79,18 @@
       "descripcion": "Agente de publicaciones (reemplaza a n8n): pedir carrusel, post o flyer por /v1; un trabajador supervisado redacta con la suscripción de ChatGPT (Rig), genera imágenes por el puente chatgpt o plantillas de render, las juzga con otra ruta, reintenta una vez y deja la publicación por aprobar con sus avisos; topes por marca, red y formato; sin cupo espera; la IA no escribe y se revisa de nuevo el permiso de quien pidió; marcas con hashtag y plantilla; biblioteca en español; cada empresa ve solo lo suyo, también en la base",
       "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con modelo doble, integración con PostgreSQL 18 y RLS rota a propósito) y scripts/e2e.sh en 0 con puente, render y ChatGPT falsos (6 publicaciones hasta por_aprobar)",
       "estado": "pasa"
+    },
+    {
+      "id": "F13",
+      "descripcion": "Invitaciones (spec 013, pieza B): el Administrador (invitaciones:manejar) invita por correo con un rol y dice si la persona entra con contraseña o con Google; el token de un solo uso (vence a los 7 días, decisión del dueño) se guarda solo como hash y llega por el correo de notificaciones; con contraseña, el backend crea la cuenta en Keycloak con una cuenta de servicio de permiso mínimo (solo manage-users) y Keycloak manda el correo para poner contraseña y segundo factor; reenviar cambia el token, anular no borra; aceptar con la sesión real y el MISMO correo verificado crea la membresía con el rol, y todo enlace que no sirve da el mismo 404; cada cambio deja su fila de auditoría en la misma transacción",
+      "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con dobles, integración contra PostgreSQL 18, cliente de Keycloak contra un servidor de mentira, topes de viajes y seguridad demostrada fallando) y scripts/e2e.sh en 0 (sección «Invitaciones», contra Keycloak 26.8.2 y Mailpit reales)",
+      "estado": "pendiente"
+    },
+    {
+      "id": "F27",
+      "descripcion": "Registro desde la landing (spec 027, sin ruta HTTP): quien llena una landing o un formulario de Meta queda como contacto con la prueba de su consentimiento, lead con sus respuestas y oportunidad con su cadencia; un lead incompleto se completa después; repetir no duplica; si ya tenía una oportunidad abierta de esa marca queda una nota en su historial; cada empresa ve solo lo suyo y nada personal sale en trazas ni auditoría",
+      "prueba": "scripts/verificar.sh en 0 (apps/api/tests/registro_landing.rs: escenarios 027-A1 a 027-A22 con PostgreSQL 18, concurrencia y reglas rotas a propósito) y scripts/e2e.sh en 0",
+      "estado": "pendiente"
     }
   ]
 }

@@ -55,6 +55,18 @@
     {
       "name": "Seguimiento",
       "description": "Las personas interesadas de una empresa y su avance: oportunidades por etapa, su cadencia de tareas, las interacciones y los indicadores del equipo. Cada persona ve las suyas (y las que no tienen asesor, si puede manejarlas); con `seguimiento:ver_todo`, las de toda la empresa. Verlas pide `seguimiento:ver`; crear, mover, reasignar, marcar tareas y registrar interacciones, `seguimiento:manejar`."
+    },
+    {
+      "name": "Invitaciones",
+      "description": "Invitar a una persona por correo con un rol, reenviar, anular y aceptar (spec 013, pieza B). Invitar, reenviar, anular y listar piden `invitaciones:manejar`. Quien entra con contraseña recibe además un correo de Keycloak para poner su contraseña y su segundo factor; quien entra con Google solo acepta. El token de un solo uso viaja únicamente en el correo y nunca en una respuesta."
+    },
+    {
+      "name": "Ventas",
+      "description": "Productos, enlaces de pago, pagos con su captura y reembolsos. Los montos van en céntimos (enteros) con su moneda (`PEN` o `USD`). Lo de una marca que la persona no ve responde 404, como lo de otra empresa."
+    },
+    {
+      "name": "Eventos",
+      "description": "Eventos con sus fechas, recordatorios, inscripciones, lista de espera, grupo de WhatsApp y puerta (check-in), y las vistas de pagos de los eventos (excepciones, confirmados y cobranza). Los montos van en céntimos (enteros). Lo de una marca que la persona no ve responde 404, como lo de otra empresa."
     }
   ],
   "security": [
@@ -425,7 +437,7 @@
         ],
         "operationId": "agregarUsuario",
         "summary": "Agrega una persona a la empresa",
-        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Si el correo ya existe en otra empresa se reutiliza la persona (una sola por correo); dos veces en la misma empresa es 409 `ya_existe`. Un `rol_id` que no es de la empresa es 422 con `campo` = `rol_id`.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Si el correo ya existe en otra empresa se reutiliza la persona (una sola por correo); dos veces en la misma empresa es 409 `ya_existe`. Un `rol_id` que no es de la empresa es 422 con `campo` = `rol_id`. Dar el rol de Administrador solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -594,7 +606,7 @@
         ],
         "operationId": "cambiarRolUsuario",
         "summary": "Cambia el rol de una persona",
-        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Exige la `version` leída: si otra edición se adelantó responde 409 `conflicto_version`.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Exige la `version` leída: si otra edición se adelantó responde 409 `conflicto_version`. Dar o quitar el rol de Administrador (cambiar HACIA él o DESDE él) solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y el rol no cambia. Nadie se cambia el rol a sí mismo: 403 `no_sobre_si_mismo`. Quitarle el rol al último Administrador activo de la empresa es 409 `ultimo_administrador`; al quitárselo a un Administrador, sus invitaciones pendientes con rol de Administrador quedan anuladas.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -664,7 +676,7 @@
         ],
         "operationId": "suspenderUsuario",
         "summary": "Suspende la membresía de una persona",
-        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. No se borra. Repetirlo no cambia nada.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. No se borra. Repetirlo no cambia nada. Suspender o reactivar a un Administrador solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y el estado no cambia. Nadie se suspende a sí mismo: 403 `no_sobre_si_mismo`. Suspender al último Administrador activo de la empresa es 409 `ultimo_administrador`; al suspender a un Administrador, sus invitaciones pendientes con rol de Administrador quedan anuladas.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -715,7 +727,7 @@
         ],
         "operationId": "activarUsuario",
         "summary": "Reactiva la membresía de una persona",
-        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Repetirlo no cambia nada.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Repetirlo no cambia nada. Suspender o reactivar a un Administrador solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y el estado no cambia.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -4595,6 +4607,2504 @@
           }
         }
       }
+    },
+    "/v1/empresas/{empresa_id}/invitaciones": {
+      "post": {
+        "tags": [
+          "Invitaciones"
+        ],
+        "operationId": "invitarPersona",
+        "summary": "Invita a una persona por correo con un rol",
+        "description": "Solo quien tiene el permiso `invitaciones:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Guarda la invitación (con el token solo como hash), le crea la cuenta en Keycloak si `acceso` es `contrasena` y manda el correo con el enlace de un solo uso. Una segunda invitación pendiente al mismo correo es 409 `invitacion_pendiente`; una persona que ya está en la empresa, 409 `ya_existe`; un `rol_id` que no es de la empresa, 422 con `campo` = `rol_id`. Si Keycloak o el correo fallan, la invitación queda pendiente y responde 503 `envio_fallido` (se repite con «reenviar»); con `contrasena` y sin cuenta de servicio configurada, 503 `cuentas_no_configuradas`. Dar el rol de Administrador solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y no se guarda ni se manda nada. Tope contra el abuso del correo: una empresa crea como máximo 50 invitaciones en 24 horas; si se pasa, 429 `demasiadas_invitaciones`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitarPersona"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Invitación creada y mandada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invitacion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "429": {
+            "$ref": "#/components/responses/DemasiadasSolicitudes"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Invitaciones"
+        ],
+        "operationId": "listarInvitacionesPendientes",
+        "summary": "Lista las invitaciones sin resolver de la empresa",
+        "description": "Las pendientes y las vencidas (las aceptadas y las anuladas no salen), de la más nueva a la más vieja, hasta 200. Pide `invitaciones:manejar`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las invitaciones sin resolver.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Invitacion"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/invitaciones/{invitacion_id}/reenviar": {
+      "post": {
+        "tags": [
+          "Invitaciones"
+        ],
+        "operationId": "reenviarInvitacion",
+        "summary": "Reenvía una invitación con un token nuevo",
+        "description": "Solo `invitaciones:manejar`. Cambia el token (el enlace anterior deja de servir), renueva el plazo a 7 días y vuelve a mandar el correo y, si entra con contraseña, el de Keycloak. Sirve también para completar una invitación que quedó guardada pero no salió. Una ya aceptada o anulada es 409 `invitacion_cerrada`; una de otra empresa, 404. Tope contra el abuso del correo: una invitación se manda como máximo 5 veces (el primer envío cuenta) y con al menos un minuto entre dos envíos; si se pasa, 429 `demasiados_envios` o `envio_muy_reciente`, sin correo ni llamada a Keycloak. Reenviar una invitación con el rol de Administrador solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y no cambia ni se manda nada.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/InvitacionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La invitación, con su envío sumado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invitacion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "429": {
+            "$ref": "#/components/responses/DemasiadasSolicitudes"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/invitaciones/{invitacion_id}/anular": {
+      "post": {
+        "tags": [
+          "Invitaciones"
+        ],
+        "operationId": "anularInvitacion",
+        "summary": "Anula una invitación sin borrarla",
+        "description": "Solo `invitaciones:manejar`. Su enlace ya no sirve. No borra la invitación ni toca la cuenta de Keycloak que se haya creado. Una ya aceptada o anulada es 409 `invitacion_cerrada`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/InvitacionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La invitación, anulada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invitacion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/invitaciones/aceptar": {
+      "post": {
+        "tags": [
+          "Invitaciones"
+        ],
+        "operationId": "aceptarInvitacion",
+        "summary": "Acepta una invitación con el token del correo",
+        "description": "Pide una sesión de Keycloak cuyo correo esté VERIFICADO y sea el mismo al que se invitó; no necesita ser miembro de ninguna empresa. Crea la membresía activa con el rol de la invitación (y a la persona, si es nueva). Un token vencido, anulado, ya usado, de otro correo o inexistente da el MISMO 404, sin decir por qué. Si la persona ya está en la empresa, 409 `ya_existe`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AceptarInvitacion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "La persona ya es de la empresa.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitacionAceptada"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/productos": {
+      "get": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "listarProductos",
+        "summary": "Lista los productos",
+        "description": "Pide `productos:manejar`. Trae solo los de las marcas que ve la persona (Administrador y Gerencia ven todas; quien no tiene marcas asignadas, también).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Los productos, del más nuevo al más viejo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaProductosVentas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "crearProducto",
+        "summary": "Crea un producto",
+        "description": "Pide `productos:manejar` y que la marca se vea. Nace en `borrador`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrearProducto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Producto creado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductoVentas"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/productos/{producto_id}": {
+      "patch": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "cambiarProducto",
+        "summary": "Cambia un producto o su estado",
+        "description": "Pide `productos:manejar` y que la marca del producto se vea. Cambia primero los datos y luego el estado; el estado avanza en un solo sentido.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProductoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CambiarProducto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El producto como quedó.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductoVentas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/pedidos/{pedido_id}/enlaces": {
+      "post": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "registrarEnlacePago",
+        "summary": "Anota un enlace de pago hecho a mano",
+        "description": "Pide `inscripciones:manejar`. `saldo` es lo que falta según lo pagado; el enlace por la diferencia se manda como `otro` con su monto.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PedidoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrarEnlace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Enlace anotado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnlaceVentas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/pedidos/{pedido_id}/anulacion": {
+      "post": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "anularPedido",
+        "summary": "Anula un pedido",
+        "description": "Pide `inscripciones:manejar`. Un pedido abierto o confirmado se anula; uno ya anulado, 409 `transicion_invalida`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PedidoId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Pedido anulado."
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/pedidos/{pedido_id}/pagos": {
+      "post": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "registrarPagoConCaptura",
+        "summary": "Registra un pago con la imagen de su captura",
+        "description": "Pide `pagos:validar`. El CUERPO es la imagen (PNG, JPEG o WEBP, hasta 5 MiB) con su `Content-Type`; el tipo se comprueba por los bytes y tiene que coincidir (422 si no). Solo yape o transferencia: las pasarelas registran sus pagos solas. El pago nace `por_revisar`. La misma operación (`via` + `operacion`) no se registra dos veces (409 `operacion_repetida`). Sin carpeta de archivos configurada: 503 `capturas_no_disponibles`. Si el pago no se guarda, la captura se descarta.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PedidoId"
+          },
+          {
+            "name": "via",
+            "in": "query",
+            "required": true,
+            "description": "`yape` o `transferencia`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "yape",
+                "transferencia"
+              ]
+            }
+          },
+          {
+            "name": "monto_centimos",
+            "in": "query",
+            "required": true,
+            "description": "Cuánto pagó, en céntimos.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "operacion",
+            "in": "query",
+            "required": false,
+            "description": "Número de operación, de hasta 200 caracteres.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Pago registrado, por revisar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagoVentas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/pagos/{pago_id}/revision": {
+      "post": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "revisarPago",
+        "summary": "Valida o rechaza un pago por revisar",
+        "description": "Pide `pagos:validar`. Si al aprobar se llega a la separación, el pedido queda confirmado en la misma transacción. Revisar un pago ya revisado: 409 `transicion_invalida`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PagoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevisarPago"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El pago revisado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagoVentas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/pagos/{pago_id}/captura": {
+      "get": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "verCapturaDePago",
+        "summary": "Entrega la imagen de la captura de un pago",
+        "description": "Pide `pagos:validar` y que las marcas del pedido se vean. La respuesta lleva el `Content-Type` real de la imagen, `X-Content-Type-Options: nosniff` y `Cache-Control: private, no-store`. Un pago sin captura o de otra empresa es 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PagoId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La imagen.",
+            "headers": {
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/pagos/{pago_id}/reembolsos": {
+      "post": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "registrarReembolso",
+        "summary": "Pide la devolución de un pago aprobado",
+        "description": "Pide `reembolsos:registrar`. Registrarla apaga la alerta de pago duplicado; lo pagado baja recién cuando se aprueba.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PagoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrarReembolso"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Reembolso registrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReembolsoVentas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/reembolsos/{reembolso_id}/aprobacion": {
+      "post": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "aprobarReembolso",
+        "summary": "Aprueba una devolución",
+        "description": "Pide `reembolsos:aprobar`. Se aprueba una sola vez y NUNCA la aprueba quien la pidió, tampoco un Administrador (403 `aprobador_es_solicitante`).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ReembolsoId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El reembolso aprobado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReembolsoVentas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/reembolsos/{reembolso_id}/rechazo": {
+      "post": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "rechazarReembolso",
+        "summary": "Rechaza una devolución pendiente",
+        "description": "Pide `reembolsos:aprobar`. Solo una devolución pendiente (ni aprobada ni rechazada: 409 `reembolso_ya_aprobado` o `reembolso_ya_rechazado`), con su motivo, y NUNCA la rechaza quien la pidió, tampoco un Administrador (403 `aprobador_es_solicitante`). Su monto queda libre para otra devolución y el rechazo queda auditado (aclarado 24).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ReembolsoId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El reembolso rechazado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReembolsoVentas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RechazarReembolso"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/eventos": {
+      "get": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "listarEventos",
+        "summary": "Lista los eventos",
+        "description": "Pide `eventos:ver`. Trae solo los de las marcas que ve la persona. Con embudo y recordatorios.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PeriodoEventos"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Los eventos del periodo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaEventos"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "crearEvento",
+        "summary": "Crea un evento",
+        "description": "Pide `eventos:manejar` y que la marca se vea. Crea el producto (a la venta), el evento, su primera fecha y sus 3 recordatorios (confirmación, 24 h antes con el QR y 2 h antes) en una sola transacción. Un recordatorio sin plantilla se guarda igual y la lista dice que falta.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrearEvento"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Evento creado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Evento"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/eventos/resumen": {
+      "get": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "resumenEventos",
+        "summary": "Totales de la pantalla de eventos",
+        "description": "Pide `eventos:ver`. Solo de las marcas que ve la persona.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Los totales.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumenEventos"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/eventos/{producto_id}": {
+      "get": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "verEvento",
+        "summary": "Ve un evento",
+        "description": "Pide `eventos:ver`. De una marca que no se ve: 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProductoId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El evento.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Evento"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "editarEvento",
+        "summary": "Edita un evento",
+        "description": "Pide `eventos:manejar`. Cambia el nombre o el precio del producto y lo propio del evento. Compara con lo que había: si otro cambio llegó antes, 409 `conflicto_version`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProductoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditarEvento"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El evento editado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Evento"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/eventos/{producto_id}/fechas": {
+      "post": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "agregarFechaDeEvento",
+        "summary": "Agrega una fecha a un evento",
+        "description": "Pide `eventos:manejar`. Nace con sus 3 recordatorios.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProductoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NuevaFechaDeEvento"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "El evento con su fecha nueva.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Evento"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/eventos/{producto_id}/fechas/{fecha_id}": {
+      "patch": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "editarFechaDeEvento",
+        "summary": "Edita una fecha",
+        "description": "Pide `eventos:manejar`. Reprograma los recordatorios no enviados de 24 h y 2 h según la hora nueva (la confirmación no se mueve; si la hora nueva ya pasó, salen de inmediato). Compara con lo que había: 409 `conflicto_version` si cambió.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProductoId"
+          },
+          {
+            "$ref": "#/components/parameters/FechaEventoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NuevaFechaDeEvento"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El evento con su fecha editada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Evento"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/eventos/{producto_id}/inscripciones": {
+      "get": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "listarInscritosDeEvento",
+        "summary": "Lista los inscritos de un evento",
+        "description": "Pide `eventos:ver`. Con su persona y su cobro (saldo, estado y etapa), pedido a ventas en un solo viaje.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProductoId"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Los inscritos, por orden de registro.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaInscritos"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/eventos/{producto_id}/lista-espera": {
+      "get": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "verListaDeEspera",
+        "summary": "Ve la lista de espera de un evento",
+        "description": "Pide `eventos:ver`. No incluye a quien ya se inscribió (su oferta quedó cumplida).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProductoId"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La cola con la posición de cada uno.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaEspera"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "anotarEnListaDeEspera",
+        "summary": "Anota a alguien en la lista de espera",
+        "description": "Pide `inscripciones:manejar`. Entra al final de la cola. 409 `ya_en_espera` o `ya_inscrito`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProductoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnotarEnEspera"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Anotado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsperaCreada"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/eventos/{producto_id}/lista-espera/ofrecer": {
+      "post": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "ofrecerCupo",
+        "summary": "Ofrece un cupo a quien toca",
+        "description": "Pide `inscripciones:manejar`. Solo si la fecha tiene cupo libre; la oferta dura 12 horas. Dos pedidos a la vez no ofrecen el mismo cupo.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProductoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfrecerCupo"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "La oferta, o `null` si no había cupo o nadie a quien ofrecer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoOferta"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/eventos/{producto_id}/grupo": {
+      "post": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "agregarAlGrupo",
+        "summary": "Marca a quienes ya están en el grupo de WhatsApp",
+        "description": "Pide `inscripciones:manejar`. Solo entra quien pagó todo; las que deben vuelven en `con_deuda`. Repetirlo conserva la primera hora.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProductoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgregarAlGrupo"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cuántas se marcaron.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoGrupo"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/eventos/{producto_id}/check-in": {
+      "post": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "checkInDeEvento",
+        "summary": "Lee una entrada en la puerta",
+        "description": "Pide `checkin:registrar`. El código se normaliza. Registra la llegada una sola vez: `pasa`, `debe` (pasa y se le cobra ahí) o `ya-ingreso` (no cambia la hora). Una inscripción cancelada: 409 `inscripcion_cancelada`. Un código que no existe en el evento: 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProductoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckInEvento"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Qué pasó con la entrada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoCheckIn"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/eventos/{producto_id}/puerta": {
+      "get": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "verPuertaDeEvento",
+        "summary": "Busca en la puerta",
+        "description": "Pide `checkin:registrar`. Busca por código, nombre, DNI o últimos dígitos del teléfono y trae el contador de todo el evento.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProductoId"
+          },
+          {
+            "$ref": "#/components/parameters/BuscarPuerta"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El contador y lo que coincide.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PuertaDeEvento"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/inscripciones": {
+      "post": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "inscribirPersona",
+        "summary": "Inscribe a una persona",
+        "description": "Pide `inscripciones:manejar`. Solo si el producto está a la venta (409 `no_a_la_venta`). La gratuita nace confirmada y sin pedido; la de pago, registrada y con su pedido (cada persona paga: 1 + acompañantes) en la misma transacción. Sin cupo: 409 `sin_cupo`; ya inscrita en esa fecha: 409 `ya_inscrito`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InscribirPersona"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Inscripción creada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InscripcionCreada"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/inscripciones/{inscripcion_id}/cancelacion": {
+      "post": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "cancelarInscripcion",
+        "summary": "Cancela una inscripción",
+        "description": "Pide `inscripciones:manejar`. Desde `registrada` o `confirmada`; libera su cupo. Otro estado: 409 `estado_invalido`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/InscripcionId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Cancelada."
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/inscripciones/{inscripcion_id}/llegada": {
+      "post": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "marcarLlegada",
+        "summary": "Marca la llegada de una inscripción",
+        "description": "Pide `checkin:registrar`. Igual que el check-in, sin escanear: idempotente.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/InscripcionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Qué pasó.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoCheckIn"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "deshacerLlegada",
+        "summary": "Deshace una llegada",
+        "description": "Pide `checkin:registrar`. Si no había llegado, no pasa nada.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/InscripcionId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deshecha."
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/pagos/excepciones": {
+      "get": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "listarExcepcionesDePago",
+        "summary": "Lista las excepciones de pago de los eventos",
+        "description": "Pide `pagos:validar` o `eventos:manejar`. Duplicado y monto distinto, de las marcas que ve la persona.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las excepciones.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaExcepciones"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/pagos/confirmados": {
+      "get": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "listarPagosConfirmados",
+        "summary": "Lista los pagos confirmados de los eventos",
+        "description": "Pide `pagos:validar` o `eventos:manejar`. Los pagos aprobados.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Los pagos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaPagosConfirmados"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/pagos/por-revisar": {
+      "get": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "listarPagosPorRevisar",
+        "summary": "Lista las capturas por revisar de los eventos",
+        "description": "Pide `pagos:validar` o `eventos:manejar`. Los pagos con estado `por_revisar` de los eventos de las marcas que ve la persona, del más nuevo al más viejo; la misma forma que los confirmados.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Los pagos por revisar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaPagosConfirmados"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/cobranza": {
+      "get": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "listarCobranza",
+        "summary": "Lista la cobranza de los eventos",
+        "description": "Pide `pagos:validar` o `eventos:manejar`. Cada inscripción de pago con su etapa de cobranza.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/EtapaCobranza"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La cobranza.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaCobranza"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5016,6 +7526,123 @@
             "whatsapp"
           ]
         }
+      },
+      "InvitacionId": {
+        "name": "invitacion_id",
+        "in": "path",
+        "required": true,
+        "description": "Id de la invitación.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "3f2b8a10-5c4d-4e6f-9a7b-8c9d0e1f2a3b"
+      },
+      "ProductoId": {
+        "name": "producto_id",
+        "in": "path",
+        "required": true,
+        "description": "Id del producto.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+      },
+      "PedidoId": {
+        "name": "pedido_id",
+        "in": "path",
+        "required": true,
+        "description": "Id del pedido.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c"
+      },
+      "PagoId": {
+        "name": "pago_id",
+        "in": "path",
+        "required": true,
+        "description": "Id del pago.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5d"
+      },
+      "ReembolsoId": {
+        "name": "reembolso_id",
+        "in": "path",
+        "required": true,
+        "description": "Id del reembolso.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e"
+      },
+      "FechaEventoId": {
+        "name": "fecha_id",
+        "in": "path",
+        "required": true,
+        "description": "Id de la fecha del evento.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c"
+      },
+      "InscripcionId": {
+        "name": "inscripcion_id",
+        "in": "path",
+        "required": true,
+        "description": "Id de la inscripción.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5d"
+      },
+      "PeriodoEventos": {
+        "name": "periodo",
+        "in": "query",
+        "required": false,
+        "description": "`proximos` (por defecto) o `realizados`.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "proximos",
+            "realizados"
+          ],
+          "default": "proximos"
+        }
+      },
+      "BuscarPuerta": {
+        "name": "buscar",
+        "in": "query",
+        "required": false,
+        "description": "Código de entrada («tal 1»), nombre, DNI o últimos dígitos del teléfono. Sin texto, todos.",
+        "schema": {
+          "type": "string",
+          "maxLength": 100
+        }
+      },
+      "EtapaCobranza": {
+        "name": "etapa",
+        "in": "query",
+        "required": false,
+        "description": "Solo las inscripciones en esta etapa de cobranza.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "por_enviar",
+            "enlace_enviado",
+            "parcial",
+            "vencido",
+            "cobrado"
+          ]
+        }
       }
     },
     "responses": {
@@ -5051,7 +7678,7 @@
         }
       },
       "SinPermiso": {
-        "description": "403 `sin_permiso`: tienes sesión, pero tu rol no te permite hacer esto.",
+        "description": "403 `sin_permiso`: tienes sesión, pero tu rol no te permite hacer esto. También 403 `solo_administrador`: tienes el permiso, pero dar o quitar el rol de Administrador (al invitar, reenviar una invitación, agregar una persona o cambiarle el rol), y suspender o reactivar a un Administrador, es solo de un Administrador de la empresa o de admin-plataforma. Y 403 `no_sobre_si_mismo`: nadie se cambia el rol ni se suspende a sí mismo.",
         "content": {
           "application/json": {
             "schema": {
@@ -5071,7 +7698,7 @@
         }
       },
       "Conflicto": {
-        "description": "409: choca con lo que ya hay. `codigo` dice cuál: `ya_existe` (slug, RUC o persona repetidos), `conflicto_version` (otra edición se adelantó: vuelve a leer y repite) o `empresa_suspendida` (reactívala para hacer cambios). Un número o una cuenta de chats que ya es de otra empresa es `alta_no_disponible` para el Administrador (no dice de quién es) y `ya_existe_en_otra_empresa` para admin-plataforma.",
+        "description": "409: choca con lo que ya hay. `codigo` dice cuál: `ya_existe` (slug, RUC o persona repetidos), `conflicto_version` (otra edición se adelantó: vuelve a leer y repite) o `empresa_suspendida` (reactívala para hacer cambios). `ultimo_administrador`: la empresa no puede quedarse sin un Administrador activo (nombra a otro antes de degradar o suspender a este). Un número o una cuenta de chats que ya es de otra empresa es `alta_no_disponible` para el Administrador (no dice de quién es) y `ya_existe_en_otra_empresa` para admin-plataforma.",
         "content": {
           "application/json": {
             "schema": {
@@ -5129,6 +7756,16 @@
             }
           }
         }
+      },
+      "DemasiadasSolicitudes": {
+        "description": "429 con un código propio: se pasó un tope contra el abuso del correo. No se guardó ni se mandó nada (ni correo ni cuenta de Keycloak). Los códigos son `demasiados_envios` (la invitación ya se mandó 5 veces), `envio_muy_reciente` (hay que esperar un minuto entre dos envíos de la misma invitación) y `demasiadas_invitaciones` (la empresa ya creó 50 en las últimas 24 horas).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
       }
     },
     "schemas": {
@@ -5174,7 +7811,13 @@
                   "plantilla_no_disponible",
                   "id_externo_repetido",
                   "tarea_cancelada",
-                  "ultima_identidad"
+                  "ultima_identidad",
+                  "sin_cupo",
+                  "ya_inscrito",
+                  "ya_en_espera",
+                  "no_a_la_venta",
+                  "inscripcion_cancelada",
+                  "con_deuda"
                 ],
                 "example": "dato_invalido"
               },
@@ -8963,6 +11606,1630 @@
           },
           "requiere_autorizacion": {
             "type": "boolean"
+          }
+        }
+      },
+      "AccesoInvitado": {
+        "type": "string",
+        "enum": [
+          "contrasena",
+          "google"
+        ],
+        "description": "Cómo entrará la persona: con contraseña (el backend le crea la cuenta en Keycloak, que le manda el correo para poner contraseña y segundo factor) o con Google (solo acepta la invitación)."
+      },
+      "EstadoInvitacion": {
+        "type": "string",
+        "enum": [
+          "pendiente",
+          "vencida",
+          "aceptada",
+          "anulada"
+        ],
+        "description": "`vencida` se calcula con `expira_en`: una pendiente cuyo plazo pasó. Se reenvía para renovarla."
+      },
+      "InvitarPersona": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "correo",
+          "nombre",
+          "rol_id",
+          "acceso"
+        ],
+        "properties": {
+          "correo": {
+            "type": "string",
+            "maxLength": 254,
+            "example": "ana.torres@renaser.pe"
+          },
+          "nombre": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120,
+            "example": "Ana Torres"
+          },
+          "rol_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Un rol de esta empresa (de `GET …/roles`).",
+            "example": "0b8c7a52-6f1d-4c9e-a3b4-5d6e7f809a1b"
+          },
+          "acceso": {
+            "$ref": "#/components/schemas/AccesoInvitado"
+          }
+        }
+      },
+      "Invitacion": {
+        "type": "object",
+        "required": [
+          "id",
+          "correo",
+          "nombre",
+          "rol",
+          "acceso",
+          "estado",
+          "envios",
+          "invitado_por",
+          "expira_en",
+          "creado_en"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "correo": {
+            "type": "string",
+            "description": "En minúsculas.",
+            "example": "ana.torres@renaser.pe"
+          },
+          "nombre": {
+            "type": "string",
+            "example": "Ana Torres"
+          },
+          "rol": {
+            "type": "object",
+            "required": [
+              "id",
+              "nombre"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "nombre": {
+                "type": "string",
+                "example": "Marketing"
+              }
+            }
+          },
+          "acceso": {
+            "$ref": "#/components/schemas/AccesoInvitado"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoInvitacion"
+          },
+          "envios": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Cuántas veces se mandó: 1 al invitar, más uno por cada reenvío.",
+            "example": 1
+          },
+          "invitado_por": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Quién invitó; nulo si lo hizo admin-plataforma sin membresía."
+          },
+          "expira_en": {
+            "type": "string",
+            "format": "date-time",
+            "description": "A los 7 días de mandarla o reenviarla (decisión del dueño, 2026-12-16)."
+          },
+          "creado_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AceptarInvitacion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "El token del enlace del correo: va en el fragmento del enlace (`…/aceptar-invitacion#token=<token>`), no en la query, así no sale en el `Referer` ni en los registros de un proxy.",
+            "example": "6f1d4c9ea3b45d6e7f809a1b0b8c7a526f1d4c9ea3b45d6e7f809a1b0b8c7a52"
+          }
+        }
+      },
+      "InvitacionAceptada": {
+        "type": "object",
+        "required": [
+          "empresa_id",
+          "miembro"
+        ],
+        "properties": {
+          "empresa_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "miembro": {
+            "$ref": "#/components/schemas/Miembro"
+          }
+        }
+      },
+      "ProductoVentas": {
+        "type": "object",
+        "required": [
+          "id",
+          "marca_id",
+          "nombre",
+          "tipo",
+          "precio_centimos",
+          "moneda",
+          "estado"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marca_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "responsable_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": false,
+            "description": "Quién lo maneja; puede venir `null`."
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "evento",
+              "curso",
+              "servicio",
+              "contenido_digital"
+            ]
+          },
+          "precio_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Precio de lista en céntimos (28000 = 280,00)."
+          },
+          "moneda": {
+            "type": "string",
+            "enum": [
+              "PEN",
+              "USD"
+            ]
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "borrador",
+              "a_la_venta",
+              "cerrado"
+            ]
+          }
+        }
+      },
+      "ListaProductosVentas": {
+        "type": "object",
+        "required": [
+          "productos"
+        ],
+        "properties": {
+          "productos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductoVentas"
+            }
+          }
+        }
+      },
+      "CrearProducto": {
+        "type": "object",
+        "required": [
+          "marca_id",
+          "nombre",
+          "tipo",
+          "precio_centimos",
+          "moneda"
+        ],
+        "additionalProperties": false,
+        "description": "Crea el producto en `borrador`.",
+        "properties": {
+          "marca_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "responsable_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nombre": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "evento",
+              "curso",
+              "servicio",
+              "contenido_digital"
+            ]
+          },
+          "precio_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "moneda": {
+            "type": "string",
+            "enum": [
+              "PEN",
+              "USD"
+            ]
+          }
+        }
+      },
+      "CambiarProducto": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Solo lo que viene cambia. `responsable_id: null` lo deja sin responsable. `estado` avanza borrador → a_la_venta → cerrado; otro paso es 409 `transicion_invalida`. Hace falta al menos un campo.",
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "precio_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "responsable_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Puede ser `null`."
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "a_la_venta",
+              "cerrado"
+            ]
+          }
+        }
+      },
+      "RegistrarEnlace": {
+        "type": "object",
+        "required": [
+          "tipo",
+          "url"
+        ],
+        "additionalProperties": false,
+        "description": "El enlace se crea fuera y aquí solo se anota. `total` y `saldo` no llevan monto; `otro` (por ejemplo, la diferencia) lleva `monto_centimos`, mayor que 0 y sin pasar del total.",
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "total",
+              "saldo",
+              "otro"
+            ]
+          },
+          "monto_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Dirección `http` o `https`, sin espacios."
+          },
+          "enviado": {
+            "type": "boolean",
+            "default": false,
+            "description": "Si ya se le mandó a la persona: guarda la hora de ahora."
+          },
+          "vence_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EnlaceVentas": {
+        "type": "object",
+        "required": [
+          "id",
+          "monto_centimos",
+          "url"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "monto_centimos": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "PagoVentas": {
+        "type": "object",
+        "required": [
+          "id",
+          "via",
+          "monto_centimos",
+          "estado",
+          "pedido_confirmado",
+          "recibido_en"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "niubiz",
+              "hotmart",
+              "yape",
+              "transferencia"
+            ]
+          },
+          "monto_centimos": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "por_revisar",
+              "aprobado",
+              "rechazado"
+            ]
+          },
+          "pedido_confirmado": {
+            "type": "boolean",
+            "description": "`true` si esta revisión llevó el cobro a la separación y el pedido pasó a confirmado."
+          },
+          "recibido_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RevisarPago": {
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "aprobar",
+              "rechazar"
+            ]
+          }
+        }
+      },
+      "RegistrarReembolso": {
+        "type": "object",
+        "required": [
+          "monto_centimos",
+          "motivo"
+        ],
+        "additionalProperties": false,
+        "description": "Pide devolver todo o parte de un pago aprobado. La suma de los reembolsos de un pago no pasa del pago (409 `reembolso_excedido`).",
+        "properties": {
+          "monto_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "motivo": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      },
+      "ReembolsoVentas": {
+        "type": "object",
+        "required": [
+          "id",
+          "pago_id",
+          "monto_centimos",
+          "aprobado",
+          "rechazado"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pago_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "monto_centimos": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "aprobado": {
+            "type": "boolean"
+          },
+          "rechazado": {
+            "type": "boolean",
+            "description": "Si se rechazó (aclarado 24): su monto quedó libre."
+          }
+        }
+      },
+      "FechaDeEvento": {
+        "type": "object",
+        "required": [
+          "id",
+          "inicia_en",
+          "modalidad"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "inicia_en": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "termina_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "modalidad": {
+            "type": "string",
+            "enum": [
+              "presencial",
+              "virtual",
+              "mixta"
+            ]
+          },
+          "lugar": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enlace": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Enlace de la sesión virtual."
+          },
+          "cupos": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0,
+            "description": "`null` = sin límite."
+          }
+        }
+      },
+      "NuevaFechaDeEvento": {
+        "type": "object",
+        "required": [
+          "inicia_en",
+          "modalidad"
+        ],
+        "properties": {
+          "inicia_en": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "termina_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Debe ser posterior a `inicia_en`."
+          },
+          "modalidad": {
+            "type": "string",
+            "enum": [
+              "presencial",
+              "virtual",
+              "mixta"
+            ]
+          },
+          "lugar": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
+          },
+          "enlace": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "pattern": "^https?://",
+            "description": "Dirección `http` o `https`, sin espacios; otra cosa es 422."
+          },
+          "cupos": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0,
+            "description": "Vacío = sin límite; 0 o más."
+          }
+        }
+      },
+      "EmbudoDeEvento": {
+        "type": "object",
+        "required": [
+          "registrados",
+          "confirmados",
+          "asistieron",
+          "compraron"
+        ],
+        "properties": {
+          "registrados": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Inscripciones no canceladas."
+          },
+          "confirmados": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "asistieron": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Con llegada registrada."
+          },
+          "compraron": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Asistentes que compraron otro producto después de llegar."
+          }
+        },
+        "description": "Se cuenta, no se guarda."
+      },
+      "RecordatorioDeEvento": {
+        "type": "object",
+        "required": [
+          "id",
+          "fecha_id",
+          "momento",
+          "programado_para",
+          "estado",
+          "sin_plantilla",
+          "alcance"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fecha_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "momento": {
+            "type": "string",
+            "enum": [
+              "confirmacion",
+              "24h-antes-con-qr",
+              "2h-antes"
+            ],
+            "description": "`confirmacion`, `24h-antes-con-qr` o `2h-antes`."
+          },
+          "programado_para": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "programado",
+              "enviado",
+              "cancelado"
+            ]
+          },
+          "sin_plantilla": {
+            "type": "boolean",
+            "description": "`true` si la empresa aún no tiene la plantilla de WhatsApp de este aviso."
+          },
+          "alcance": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "A cuántas inscripciones se les mandó."
+          }
+        }
+      },
+      "Evento": {
+        "type": "object",
+        "required": [
+          "producto_id",
+          "marca_id",
+          "nombre",
+          "precio_centimos",
+          "moneda",
+          "estado",
+          "porcentaje_separacion",
+          "fechas",
+          "embudo",
+          "recordatorios"
+        ],
+        "properties": {
+          "producto_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "El evento usa el id de su producto."
+          },
+          "marca_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "precio_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Precio de lista en céntimos (28000 = 280,00); 0 = gratis."
+          },
+          "moneda": {
+            "type": "string",
+            "enum": [
+              "PEN",
+              "USD"
+            ]
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "borrador",
+              "a_la_venta",
+              "cerrado"
+            ],
+            "description": "Estado del producto."
+          },
+          "dirige": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "porcentaje_separacion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "De 0 a 100: 50 = se separa con la mitad."
+          },
+          "enlace_grupo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Grupo de WhatsApp del evento."
+          },
+          "fechas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FechaDeEvento"
+            }
+          },
+          "embudo": {
+            "$ref": "#/components/schemas/EmbudoDeEvento"
+          },
+          "recordatorios": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordatorioDeEvento"
+            }
+          }
+        }
+      },
+      "ListaEventos": {
+        "type": "object",
+        "required": [
+          "eventos"
+        ],
+        "properties": {
+          "eventos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Evento"
+            }
+          }
+        },
+        "description": "Los eventos pedidos: los próximos del más cercano al más lejano y los realizados del más reciente."
+      },
+      "ResumenEventos": {
+        "type": "object",
+        "required": [
+          "registrados_proximos",
+          "porcentaje_asistencia",
+          "compraron_despues"
+        ],
+        "properties": {
+          "registrados_proximos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "porcentaje_asistencia": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "De 0 a 100, de los eventos realizados."
+          },
+          "compraron_despues": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Asistentes que compraron otro producto después."
+          }
+        }
+      },
+      "CrearEvento": {
+        "type": "object",
+        "required": [
+          "marca_id",
+          "nombre",
+          "precio_centimos",
+          "moneda",
+          "porcentaje_separacion",
+          "fecha"
+        ],
+        "properties": {
+          "marca_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Debe ser una marca que la persona ve."
+          },
+          "nombre": {
+            "type": "string",
+            "description": "De 1 a 200 caracteres; de él salen las 3 letras del código de entrada."
+          },
+          "precio_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "moneda": {
+            "type": "string",
+            "enum": [
+              "PEN",
+              "USD"
+            ]
+          },
+          "dirige": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
+          },
+          "porcentaje_separacion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "De 0 a 100."
+          },
+          "enlace_grupo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "pattern": "^https?://",
+            "description": "Dirección `http` o `https`, sin espacios; otra cosa es 422."
+          },
+          "fecha": {
+            "$ref": "#/components/schemas/NuevaFechaDeEvento"
+          }
+        }
+      },
+      "EditarEvento": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "nombre": {
+            "type": "string"
+          },
+          "precio_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "dirige": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` lo vacía.",
+            "maxLength": 200
+          },
+          "porcentaje_separacion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "enlace_grupo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` lo vacía. Dirección `http` o `https`, sin espacios; otra cosa es 422.",
+            "maxLength": 2000,
+            "pattern": "^https?://"
+          }
+        },
+        "description": "Solo cambia lo que se manda; un campo ausente queda igual y `null` vacía `dirige` y `enlace_grupo`."
+      },
+      "PersonaDeInscrito": {
+        "type": "object",
+        "required": [
+          "id",
+          "nombre"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "dni": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "telefono": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CobroDeInscrito": {
+        "type": "object",
+        "required": [
+          "moneda",
+          "total_centimos",
+          "pagado_centimos",
+          "saldo_centimos",
+          "estado",
+          "etapa",
+          "enlace_enviado"
+        ],
+        "properties": {
+          "moneda": {
+            "type": "string",
+            "enum": [
+              "PEN",
+              "USD"
+            ],
+            "description": "La moneda del pedido."
+          },
+          "total_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "pagado_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "saldo_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "pendiente",
+              "parcial",
+              "vencido",
+              "pagado"
+            ]
+          },
+          "etapa": {
+            "type": "string",
+            "enum": [
+              "por_enviar",
+              "enlace_enviado",
+              "parcial",
+              "vencido",
+              "cobrado"
+            ]
+          },
+          "enlace_enviado": {
+            "type": "boolean"
+          }
+        },
+        "description": "Lo calcula ventas; no se guarda."
+      },
+      "InscritoDeEvento": {
+        "type": "object",
+        "required": [
+          "id",
+          "fecha_id",
+          "codigo",
+          "estado",
+          "acompanantes",
+          "registrada_en"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fecha_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "codigo": {
+            "type": "string",
+            "description": "`PREFIJO-0001`, el del QR."
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "registrada",
+              "confirmada",
+              "cancelada"
+            ]
+          },
+          "acompanantes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "limite_pago": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "registrada_en": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "llegada_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Con valor, asistió."
+          },
+          "en_grupo_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "contacto": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PersonaDeInscrito"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pedido_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "El pedido de ventas de la inscripción (para `…/pedidos/{id}/enlaces` y `…/pedidos/{id}/pagos`); `null` si es gratis."
+          },
+          "cobro": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CobroDeInscrito"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` si es gratis (no hay pedido)."
+          }
+        }
+      },
+      "ListaInscritos": {
+        "type": "object",
+        "required": [
+          "inscripciones"
+        ],
+        "properties": {
+          "inscripciones": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InscritoDeEvento"
+            }
+          }
+        }
+      },
+      "InscribirPersona": {
+        "type": "object",
+        "required": [
+          "fecha_id",
+          "contacto_id",
+          "acompanantes"
+        ],
+        "properties": {
+          "fecha_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contacto_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lead_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Lead de seguimiento del mismo contacto."
+          },
+          "acompanantes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "0 o más; cada persona paga."
+          },
+          "limite_pago": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Hasta cuándo tiene para pagar."
+          }
+        }
+      },
+      "InscripcionCreada": {
+        "type": "object",
+        "required": [
+          "id",
+          "codigo",
+          "estado"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "codigo": {
+            "type": "string"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "registrada",
+              "confirmada",
+              "cancelada"
+            ]
+          },
+          "pedido_item_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Vacío si es gratis."
+          }
+        }
+      },
+      "EsperaDeEvento": {
+        "type": "object",
+        "required": [
+          "id",
+          "fecha_id",
+          "desde"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fecha_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contacto": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PersonaDeInscrito"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "desde": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "posicion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 1,
+            "description": "1 es el siguiente en la cola; vacío si tiene una oferta vigente."
+          },
+          "oferta_hasta": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Hasta cuándo vale su oferta de cupo."
+          }
+        }
+      },
+      "ListaEspera": {
+        "type": "object",
+        "required": [
+          "espera"
+        ],
+        "properties": {
+          "espera": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsperaDeEvento"
+            }
+          }
+        },
+        "description": "La cola: primero quienes nunca tuvieron oferta, por llegada; luego quienes dejaron vencer la suya; al final, quienes tienen una vigente."
+      },
+      "AnotarEnEspera": {
+        "type": "object",
+        "required": [
+          "fecha_id",
+          "contacto_id"
+        ],
+        "properties": {
+          "fecha_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contacto_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "EsperaCreada": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OfrecerCupo": {
+        "type": "object",
+        "required": [
+          "fecha_id"
+        ],
+        "properties": {
+          "fecha_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OfertaDeCupo": {
+        "type": "object",
+        "required": [
+          "espera_id",
+          "contacto_id",
+          "ofrecida_en",
+          "hasta"
+        ],
+        "properties": {
+          "espera_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contacto_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ofrecida_en": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hasta": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Dura 12 horas; a la hora justa ya venció."
+          }
+        }
+      },
+      "ResultadoOferta": {
+        "type": "object",
+        "required": [
+          "oferta"
+        ],
+        "properties": {
+          "oferta": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OfertaDeCupo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` si no hay cupo libre o nadie a quien ofrecer."
+          }
+        }
+      },
+      "AgregarAlGrupo": {
+        "type": "object",
+        "required": [
+          "inscripciones"
+        ],
+        "properties": {
+          "inscripciones": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "ResultadoGrupo": {
+        "type": "object",
+        "required": [
+          "agregadas",
+          "con_deuda"
+        ],
+        "properties": {
+          "agregadas": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "con_deuda": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Las que no entraron porque aún deben."
+          }
+        }
+      },
+      "CheckInEvento": {
+        "type": "object",
+        "required": [
+          "codigo"
+        ],
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "description": "Como se lea: `tal 1` y `TAL-0001` son el mismo."
+          }
+        }
+      },
+      "ResultadoCheckIn": {
+        "type": "object",
+        "required": [
+          "resultado",
+          "deuda_centimos",
+          "inscripcion"
+        ],
+        "properties": {
+          "resultado": {
+            "type": "string",
+            "enum": [
+              "pasa",
+              "debe",
+              "ya-ingreso"
+            ],
+            "description": "`pasa`, `debe` (pasa y se le cobra ahí) o `ya-ingreso`."
+          },
+          "deuda_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Lo que debe al llegar; 0 si no debe."
+          },
+          "inscripcion": {
+            "$ref": "#/components/schemas/InscritoDeEvento"
+          }
+        }
+      },
+      "PuertaDeEvento": {
+        "type": "object",
+        "required": [
+          "llegaron",
+          "esperados",
+          "inscripciones"
+        ],
+        "properties": {
+          "llegaron": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Personas (con acompañantes) que ya llegaron, de todo el evento."
+          },
+          "esperados": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Personas esperadas, de todo el evento."
+          },
+          "inscripciones": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InscritoDeEvento"
+            }
+          }
+        }
+      },
+      "EventoResumido": {
+        "type": "object",
+        "required": [
+          "producto_id",
+          "nombre"
+        ],
+        "properties": {
+          "producto_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nombre": {
+            "type": "string"
+          }
+        }
+      },
+      "ExcepcionDePago": {
+        "type": "object",
+        "required": [
+          "tipo",
+          "detalle",
+          "inscripcion",
+          "evento"
+        ],
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "duplicado",
+              "monto",
+              "anulado"
+            ],
+            "description": "`duplicado`: dos pagos iguales que juntos pasan el total (se devuelve uno con un reembolso). `monto`: lo pagado no es ni el total ni la separación (se pide la diferencia con un enlace). `anulado`: la inscripción se canceló y su pedido se anuló con dinero cobrado (se devuelve con un reembolso)."
+          },
+          "detalle": {
+            "type": "string"
+          },
+          "pago_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "El pago repetido, si es un duplicado."
+          },
+          "monto_centimos": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "El monto repetido, si es un duplicado."
+          },
+          "pagado_centimos": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "total_centimos": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "inscripcion": {
+            "$ref": "#/components/schemas/InscritoDeEvento"
+          },
+          "evento": {
+            "$ref": "#/components/schemas/EventoResumido"
+          }
+        }
+      },
+      "ListaExcepciones": {
+        "type": "object",
+        "required": [
+          "excepciones"
+        ],
+        "properties": {
+          "excepciones": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExcepcionDePago"
+            }
+          }
+        }
+      },
+      "PagoConfirmado": {
+        "type": "object",
+        "required": [
+          "pago_id",
+          "via",
+          "monto_centimos",
+          "moneda",
+          "recibido_en",
+          "inscripcion",
+          "evento"
+        ],
+        "properties": {
+          "pago_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "niubiz",
+              "hotmart",
+              "yape",
+              "transferencia"
+            ]
+          },
+          "monto_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "moneda": {
+            "type": "string",
+            "enum": [
+              "PEN",
+              "USD"
+            ],
+            "description": "La moneda del pedido."
+          },
+          "recibido_en": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "inscripcion": {
+            "$ref": "#/components/schemas/InscritoDeEvento"
+          },
+          "evento": {
+            "$ref": "#/components/schemas/EventoResumido"
+          }
+        },
+        "description": "Lo usan los pagos confirmados y los por revisar."
+      },
+      "ListaPagosConfirmados": {
+        "type": "object",
+        "required": [
+          "pagos"
+        ],
+        "properties": {
+          "pagos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PagoConfirmado"
+            }
+          }
+        },
+        "description": "Los pagos aprobados de las inscripciones, del más nuevo al más viejo."
+      },
+      "FilaDeCobranza": {
+        "type": "object",
+        "required": [
+          "inscripcion",
+          "evento"
+        ],
+        "properties": {
+          "inscripcion": {
+            "$ref": "#/components/schemas/InscritoDeEvento"
+          },
+          "evento": {
+            "$ref": "#/components/schemas/EventoResumido"
+          }
+        }
+      },
+      "ListaCobranza": {
+        "type": "object",
+        "required": [
+          "cobranza"
+        ],
+        "properties": {
+          "cobranza": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilaDeCobranza"
+            }
+          }
+        },
+        "description": "Inscripciones con su etapa de cobranza (las de pago, ya sin las canceladas)."
+      },
+      "RechazarReembolso": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "motivo"
+        ],
+        "properties": {
+          "motivo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Por qué se rechaza. Se guarda y queda en la auditoría."
           }
         }
       }

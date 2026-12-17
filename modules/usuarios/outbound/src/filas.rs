@@ -7,7 +7,9 @@ use sqlx::{FromRow, PgConnection};
 use time::OffsetDateTime;
 use usuarios_application::MiembroVista;
 use usuarios_application::RolVista;
-use usuarios_domain::{Correo, ErrorDato, EstadoMembresia, Miembro, NombrePersona, Rol};
+use usuarios_domain::{
+    Correo, ErrorDato, EstadoMembresia, Miembro, NombrePersona, Rol, es_rol_administrador,
+};
 use uuid::Uuid;
 
 /// Una membresía con su persona y su rol, tal como la devuelve `miembro_sql!`.
@@ -25,6 +27,11 @@ pub(crate) struct FilaMiembro {
 }
 
 impl FilaMiembro {
+    /// ¿El rol que tiene esta fila es el de Administrador? ([`es_rol_administrador`], con los datos de la base).
+    pub(crate) fn es_administrador(&self) -> bool {
+        es_rol_administrador(&self.rol_nombre, self.es_sistema)
+    }
+
     /// El estado, comprobado: si no es uno de los conocidos, es un error interno y no un dato válido.
     fn estado(&self) -> Result<EstadoMembresia, ErrorAlmacen> {
         EstadoMembresia::desde_texto(&self.estado).map_err(corrupto)

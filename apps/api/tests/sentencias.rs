@@ -88,12 +88,13 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// publicaciones): +4 en todas. En chats, los comandos que cargan el chat solo la hacen si el número tiene marca (el de esta
 /// prueba la tiene: el tope es el peor caso); `…/leido`, que no carga el chat, la hace siempre, porque el filtro va dentro de su
 /// `UPDATE`. Lo que no lee chats ni seguimiento (`asesores`, `respuestas-rapidas`, el bot y la administración) no cambia.
-const TOPES: [(&str, usize); 82] = [
+const TOPES: [(&str, usize); 120] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
     ("GET /v1/empresas/{id}", 3),
-    ("GET /v1/empresas/{id}/auditoria", 23),
+    // Ventas y eventos suman su auditoría (spec 020): una transacción de 4 viajes cada una, 23 → 31.
+    ("GET /v1/empresas/{id}/auditoria", 31),
     ("PATCH /v1/empresas/{id}", 7),
     ("POST /v1/empresas/{id}/suspender", 7),
     ("POST /v1/empresas/{id}/suspender (ya suspendida)", 6),
@@ -105,11 +106,14 @@ const TOPES: [(&str, usize); 82] = [
     ("POST /v1/empresas/{id}/usuarios", 14),
     ("GET /v1/empresas/{id}/usuarios", 7),
     ("GET /v1/empresas/{id}/usuarios/{usuario}", 7),
-    ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 8),
-    ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 8),
+    // Cambiar el rol y suspender toman antes el candado de los Administradores de la empresa (013-R15): una sentencia más,
+    // 8 → 9 (y 7 → 8 lo ya suspendido). Medido sobre Ana, que no es Administrador: el conteo de los que quedan y la anulación de
+    // sus invitaciones (013-R16) solo corren cuando un Administrador activo deja de serlo. Reactivar no toma el candado.
+    ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 9),
+    ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 9),
     (
         "POST /v1/empresas/{id}/usuarios/{usuario}/suspender (ya suspendida)",
-        7,
+        8,
     ),
     ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 8),
     // Marcas de una persona (spec 019): leerlas mide 7, como las otras lecturas de usuarios. Asignarlas mide 13: reconocer a la
@@ -145,6 +149,19 @@ const TOPES: [(&str, usize); 82] = [
     ("GET /v1/permisos", 2),
     ("GET /v1/empresas/{id}/roles/{rol}/permisos", 7),
     ("PUT /v1/empresas/{id}/roles/{rol}/permisos", 8),
+    // Invitaciones (spec 013, pieza B), medido con una invitación por Google (sin Keycloak): CUPO_INVITAR, CUPO_LISTAR y
+    // CUPO_CAMBIAR se explican en `recorrer`.
+    ("POST /v1/empresas/{id}/invitaciones", CUPO_INVITAR),
+    ("GET /v1/empresas/{id}/invitaciones", CUPO_LISTAR),
+    (
+        "POST /v1/empresas/{id}/invitaciones/{invitacion}/reenviar",
+        CUPO_REENVIAR,
+    ),
+    (
+        "POST /v1/empresas/{id}/invitaciones/{invitacion}/anular",
+        CUPO_CAMBIAR,
+    ),
+    ("POST /v1/invitaciones/aceptar", CUPO_ACEPTAR),
     // Chats: lectura del equipo.
     ("GET /v1/empresas/{id}/lineas", 11),
     ("GET /v1/empresas/{id}/conversaciones", 11),
@@ -194,7 +211,9 @@ const TOPES: [(&str, usize); 82] = [
         "DELETE /v1/empresas/{id}/contactos/{contacto}/identidades/{identidad}",
         11,
     ),
-    ("POST /v1/empresas/{id}/seguimiento/oportunidades", 19),
+    // Issue #51: crear comprueba que la marca sea de la empresa con la API de empresas, en su propia transacción
+    // (BEGIN, set_config, sentencia, COMMIT): +4.
+    ("POST /v1/empresas/{id}/seguimiento/oportunidades", 23),
     ("GET /v1/empresas/{id}/seguimiento/leads", 17),
     ("GET /v1/empresas/{id}/seguimiento/kanban", 16),
     (
@@ -214,7 +233,69 @@ const TOPES: [(&str, usize); 82] = [
         13,
     ),
     ("POST /v1/empresas/{id}/seguimiento/tareas/{tarea}/hecha", 12),
+    // Ventas (spec 020, T6), medidos: cada comando suma el permiso, el pedido bloqueado, sus marcas y su auditoría; la captura
+    // suma el guardado del archivo (hash, registro y bytes) antes del pago.
+    ("POST /v1/empresas/{id}/productos", 12),
+    ("PATCH /v1/empresas/{id}/productos/{producto}", 16),
+    ("GET /v1/empresas/{id}/productos", 19),
+    ("POST /v1/empresas/{id}/pedidos/{pedido}/enlaces", 22),
+    ("POST /v1/empresas/{id}/pedidos/{pedido}/pagos", 27),
+    ("GET /v1/empresas/{id}/pagos/{pago}/captura", 14),
+    // La revisión pregunta además la separación al evento (spec 020, T5): los ítems del pedido y el porcentaje, dos
+    // transacciones cortas de 4 viajes; el enganche que confirma la inscripción corre dentro de la del pago.
+    ("POST /v1/empresas/{id}/pagos/{pago}/revision", 35),
+    ("POST /v1/empresas/{id}/pagos/{pago}/reembolsos", 22),
+    ("POST /v1/empresas/{id}/reembolsos/{reembolso}/aprobacion", 25),
+    // Rechazar una devolución (aclarado 24), medido: como aprobarla, sin el aviso al enganche.
+    ("POST /v1/empresas/{id}/reembolsos/{reembolso}/rechazo", 22),
+    // Anular suma el enganche de eventos (spec 020, T5): busca y bloquea las inscripciones del pedido en la misma transacción.
+    ("POST /v1/empresas/{id}/pedidos/{pedido}/anulacion", 23),
+    // Eventos (spec 020, T6), medidos: cada comando suma el permiso, las marcas, el producto (por la API de ventas) y su
+    // auditoría; inscribir crea además el pedido en la misma transacción, y cancelar lo anula (aclarado 22). Las vistas de pagos
+    // leen por lotes (un lote aquí) con el cobro de ventas y los contactos en un viaje cada uno. Las que reciben una fecha o una
+    // inscripción del evento la leen antes para comprobar que es de ese evento.
+    ("POST /v1/empresas/{id}/eventos", 35),
+    ("GET /v1/empresas/{id}/eventos", 20),
+    ("GET /v1/empresas/{id}/eventos/resumen", 16),
+    ("GET /v1/empresas/{id}/eventos/{producto}", 19),
+    ("PATCH /v1/empresas/{id}/eventos/{producto}", 38),
+    ("POST /v1/empresas/{id}/eventos/{producto}/fechas", 35),
+    ("PATCH /v1/empresas/{id}/eventos/{producto}/fechas/{fecha}", 45),
+    ("POST /v1/empresas/{id}/inscripciones", 28),
+    ("GET /v1/empresas/{id}/eventos/{producto}/inscripciones", 27),
+    ("GET /v1/empresas/{id}/pagos/excepciones", 24),
+    ("GET /v1/empresas/{id}/pagos/confirmados", 24),
+    ("GET /v1/empresas/{id}/cobranza", 24),
+    ("GET /v1/empresas/{id}/pagos/por-revisar", 24),
+    ("POST /v1/empresas/{id}/eventos/{producto}/check-in", 22),
+    ("GET /v1/empresas/{id}/eventos/{producto}/puerta", 34),
+    ("DELETE /v1/empresas/{id}/inscripciones/{inscripcion}/llegada", 18),
+    ("POST /v1/empresas/{id}/inscripciones/{inscripcion}/llegada", 22),
+    ("POST /v1/empresas/{id}/eventos/{producto}/grupo", 20),
+    ("POST /v1/empresas/{id}/eventos/{producto}/lista-espera", 24),
+    ("GET /v1/empresas/{id}/eventos/{producto}/lista-espera", 17),
+    (
+        "POST /v1/empresas/{id}/eventos/{producto}/lista-espera/ofrecer",
+        24,
+    ),
+    (
+        "POST /v1/empresas/{id}/inscripciones/{inscripcion}/cancelacion",
+        26,
+    ),
 ];
+
+// Los topes de las invitaciones (013, pieza B), medidos con una persona ya enlazada: 2 viajes de identidad y 1 para el estado de
+// la empresa en las de la empresa. Listar es una transacción con una sentencia (7: BEGIN, set_config, SELECT y COMMIT). Anular es una
+// transacción con el `UPDATE` y el `INSERT` de su auditoría (8). Invitar suma la pregunta de si ya es miembro, el `INSERT` de la
+// invitación y el de su auditoría, más el aviso por correo: el nombre de la empresa y encolar en su transacción (14). Reenviar es el
+// `UPDATE`, el `INSERT` de la auditoría y el aviso (13). Aceptar no tiene empresa: 2 de identidad, 4 de buscar la invitación por su
+// token (BEGIN, set_config, SELECT y COMMIT), 1 del estado de la empresa y 8 de la transacción de aceptar (BEGIN, set_config, el
+// `UPDATE` de la invitación, la persona, la membresía y las dos filas de auditoría, y COMMIT): 15.
+const CUPO_INVITAR: usize = 14;
+const CUPO_LISTAR: usize = 7;
+const CUPO_REENVIAR: usize = 13;
+const CUPO_CAMBIAR: usize = 8;
+const CUPO_ACEPTAR: usize = 15;
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
 #[derive(Default)]
@@ -275,6 +356,373 @@ fn viajes(sentencias: &[String]) -> usize {
             .count()
 }
 
+/// Ventas (spec 020, T6): productos, enlaces, pagos con captura, revisión, reembolsos y anulación. El pedido se siembra con SQL
+/// (crearlo es de eventos). Los dos pedidos con cuerpo binario (la captura y su lectura) se miden aparte de `medir`, que habla JSON.
+async fn ventas(m: &mut Medidor<'_>, admin: &str, gerencia: &str, empresa: &str, marca: &str) {
+    let pool = comun::pool_migrado().await.unwrap();
+    let empresa_id = EmpresaId::desde(empresa.rsplit('/').next().unwrap().parse().unwrap());
+    let marca_id = MarcaId::desde(marca.rsplit('/').next().unwrap().parse().unwrap());
+    let ok = StatusCode::OK;
+    let producto = m
+        .medir(
+            "POST /v1/empresas/{id}/productos",
+            StatusCode::CREATED,
+            admin,
+            Method::POST,
+            &format!("{empresa}/productos"),
+            Some(json!({"marca_id": marca_id.valor(), "nombre": "Retiro", "tipo": "evento", "precio_centimos": 28000, "moneda": "PEN"})),
+        )
+        .await;
+    let producto_id = producto["id"].as_str().unwrap().to_owned();
+    m.medir(
+        "PATCH /v1/empresas/{id}/productos/{producto}",
+        ok,
+        admin,
+        Method::PATCH,
+        &format!("{empresa}/productos/{producto_id}"),
+        Some(json!({"estado": "a_la_venta"})),
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/productos",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{empresa}/productos"),
+        None,
+    )
+    .await;
+    let mut tx = plataforma::bd::transaccion_de(&pool, empresa_id).await.unwrap();
+    let contacto: uuid::Uuid =
+        sqlx::query_scalar("INSERT INTO contactos.contactos (empresa_id) VALUES ($1) RETURNING id")
+            .bind(empresa_id.valor())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    let pedido: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO ventas.pedidos (empresa_id, contacto_id, estado, moneda) VALUES ($1, $2, 'abierto', 'PEN') RETURNING id",
+    )
+    .bind(empresa_id.valor())
+    .bind(contacto)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ventas.pedido_items (empresa_id, pedido_id, producto_id, cantidad, precio_unitario, descuento) VALUES ($1, $2, $3, 1, 280, 0)",
+    )
+    .bind(empresa_id.valor())
+    .bind(pedido)
+    .bind(producto_id.parse::<uuid::Uuid>().unwrap())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    m.medir(
+        "POST /v1/empresas/{id}/pedidos/{pedido}/enlaces",
+        StatusCode::CREATED,
+        admin,
+        Method::POST,
+        &format!("{empresa}/pedidos/{pedido}/enlaces"),
+        Some(json!({"tipo": "total", "url": "https://pago.example/abc", "enviado": true})),
+    )
+    .await;
+    // La captura: cuerpo binario, medido a mano.
+    let png: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
+    let ruta = format!("{empresa}/pedidos/{pedido}/pagos?via=yape&monto_centimos=28000&operacion=OP-1");
+    let pago = m
+        .medir_crudo(
+            "POST /v1/empresas/{id}/pedidos/{pedido}/pagos",
+            StatusCode::CREATED,
+            admin,
+            Method::POST,
+            &ruta,
+            Some("image/png"),
+            png,
+        )
+        .await;
+    let pago_id = serde_json::from_slice::<Value>(&pago).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    m.medir_crudo(
+        "GET /v1/empresas/{id}/pagos/{pago}/captura",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{empresa}/pagos/{pago_id}/captura"),
+        None,
+        vec![],
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/pagos/{pago}/revision",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{empresa}/pagos/{pago_id}/revision"),
+        Some(json!({"decision": "aprobar"})),
+    )
+    .await;
+    let reembolso = m
+        .medir(
+            "POST /v1/empresas/{id}/pagos/{pago}/reembolsos",
+            StatusCode::CREATED,
+            admin,
+            Method::POST,
+            &format!("{empresa}/pagos/{pago_id}/reembolsos"),
+            Some(json!({"monto_centimos": 1000, "motivo": "Pagó dos veces"})),
+        )
+        .await;
+    m.medir(
+        "POST /v1/empresas/{id}/reembolsos/{reembolso}/aprobacion",
+        ok,
+        gerencia,
+        Method::POST,
+        &format!(
+            "{empresa}/reembolsos/{}/aprobacion",
+            reembolso["id"].as_str().unwrap()
+        ),
+        None,
+    )
+    .await;
+    // Otra devolución (sin medir: su ruta ya se midió), que Gerencia rechaza con su motivo (aclarado 24).
+    let (s, otro, _) = pedir_como(
+        m.app,
+        Some(admin),
+        Method::POST,
+        &format!("{empresa}/pagos/{pago_id}/reembolsos"),
+        Some(json!({"monto_centimos": 1000, "motivo": "Pagó dos veces"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{otro}");
+    m.medir(
+        "POST /v1/empresas/{id}/reembolsos/{reembolso}/rechazo",
+        ok,
+        gerencia,
+        Method::POST,
+        &format!("{empresa}/reembolsos/{}/rechazo", otro["id"].as_str().unwrap()),
+        Some(json!({"motivo": "No pagó dos veces"})),
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/pedidos/{pedido}/anulacion",
+        StatusCode::NO_CONTENT,
+        admin,
+        Method::POST,
+        &format!("{empresa}/pedidos/{pedido}/anulacion"),
+        None,
+    )
+    .await;
+}
+
+/// Eventos (spec 020, T6): las 21 rutas, en el orden de un evento real (crear, inscribir, puerta, grupo, lista de espera,
+/// cancelar y cambiar la fecha). Los contactos se siembran con SQL (son de otro módulo).
+async fn eventos(m: &mut Medidor<'_>, admin: &str, empresa: &str, marca: &str) {
+    let pool = comun::pool_migrado().await.unwrap();
+    let empresa_id = EmpresaId::desde(empresa.rsplit('/').next().unwrap().parse().unwrap());
+    let (ok, creado, vacio) = (StatusCode::OK, StatusCode::CREATED, StatusCode::NO_CONTENT);
+    let fecha =
+        json!({"inicia_en": "2031-03-01T15:00:00Z", "modalidad": "presencial", "lugar": "Lima", "cupos": 1});
+    let cuerpo = json!({
+        "marca_id": marca.rsplit('/').next().unwrap(), "nombre": "Taller medido", "precio_centimos": 28000, "moneda": "PEN",
+        "porcentaje_separacion": 50, "fecha": fecha
+    });
+    let ev = m
+        .medir(
+            "POST /v1/empresas/{id}/eventos",
+            creado,
+            admin,
+            Method::POST,
+            &format!("{empresa}/eventos"),
+            Some(cuerpo),
+        )
+        .await;
+    let producto = ev["producto_id"].as_str().unwrap().to_owned();
+    let f = ev["fechas"][0]["id"].as_str().unwrap().to_owned();
+    let evento = format!("{empresa}/eventos/{producto}");
+    m.medir(
+        "GET /v1/empresas/{id}/eventos",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{empresa}/eventos"),
+        None,
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/eventos/resumen",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{empresa}/eventos/resumen"),
+        None,
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/eventos/{producto}",
+        ok,
+        admin,
+        Method::GET,
+        &evento,
+        None,
+    )
+    .await;
+    m.medir(
+        "PATCH /v1/empresas/{id}/eventos/{producto}",
+        ok,
+        admin,
+        Method::PATCH,
+        &evento,
+        Some(json!({"dirige": "Ana"})),
+    )
+    .await;
+    let otra = json!({"inicia_en": "2031-04-01T15:00:00Z", "modalidad": "virtual", "enlace": "https://meet.example/x"});
+    m.medir(
+        "POST /v1/empresas/{id}/eventos/{producto}/fechas",
+        creado,
+        admin,
+        Method::POST,
+        &format!("{evento}/fechas"),
+        Some(otra),
+    )
+    .await;
+    let mut tx = plataforma::bd::transaccion_de(&pool, empresa_id).await.unwrap();
+    let mut contactos = vec![];
+    for _ in 0..2 {
+        let c: uuid::Uuid = sqlx::query_scalar(
+            "INSERT INTO contactos.contactos (empresa_id, nombre) VALUES ($1, 'Medida') RETURNING id",
+        )
+        .bind(empresa_id.valor())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        contactos.push(c);
+    }
+    tx.commit().await.unwrap();
+    let ins = m
+        .medir(
+            "POST /v1/empresas/{id}/inscripciones",
+            creado,
+            admin,
+            Method::POST,
+            &format!("{empresa}/inscripciones"),
+            Some(json!({"fecha_id": f, "contacto_id": contactos[0], "acompanantes": 0})),
+        )
+        .await;
+    let i = ins["id"].as_str().unwrap().to_owned();
+    let inscripcion = format!("{empresa}/inscripciones/{i}");
+    m.medir(
+        "GET /v1/empresas/{id}/eventos/{producto}/inscripciones",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{evento}/inscripciones"),
+        None,
+    )
+    .await;
+    for (nombre, ruta) in [
+        ("GET /v1/empresas/{id}/pagos/excepciones", "pagos/excepciones"),
+        ("GET /v1/empresas/{id}/pagos/confirmados", "pagos/confirmados"),
+        ("GET /v1/empresas/{id}/pagos/por-revisar", "pagos/por-revisar"),
+        ("GET /v1/empresas/{id}/cobranza", "cobranza"),
+    ] {
+        m.medir(nombre, ok, admin, Method::GET, &format!("{empresa}/{ruta}"), None)
+            .await;
+    }
+    m.medir(
+        "POST /v1/empresas/{id}/eventos/{producto}/check-in",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{evento}/check-in"),
+        Some(json!({"codigo": ins["codigo"]})),
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/eventos/{producto}/puerta",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{evento}/puerta?buscar=medida"),
+        None,
+    )
+    .await;
+    m.medir(
+        "DELETE /v1/empresas/{id}/inscripciones/{inscripcion}/llegada",
+        vacio,
+        admin,
+        Method::DELETE,
+        &format!("{inscripcion}/llegada"),
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/inscripciones/{inscripcion}/llegada",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{inscripcion}/llegada"),
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/eventos/{producto}/grupo",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{evento}/grupo"),
+        Some(json!({"inscripciones": [i]})),
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/eventos/{producto}/lista-espera",
+        creado,
+        admin,
+        Method::POST,
+        &format!("{evento}/lista-espera"),
+        Some(json!({"fecha_id": f, "contacto_id": contactos[1]})),
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/eventos/{producto}/lista-espera",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{evento}/lista-espera"),
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/eventos/{producto}/lista-espera/ofrecer",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{evento}/lista-espera/ofrecer"),
+        Some(json!({"fecha_id": f})),
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/inscripciones/{inscripcion}/cancelacion",
+        vacio,
+        admin,
+        Method::POST,
+        &format!("{inscripcion}/cancelacion"),
+        None,
+    )
+    .await;
+    let nueva =
+        json!({"inicia_en": "2031-03-02T15:00:00Z", "modalidad": "presencial", "lugar": "Cusco", "cupos": 1});
+    m.medir(
+        "PATCH /v1/empresas/{id}/eventos/{producto}/fechas/{fecha}",
+        ok,
+        admin,
+        Method::PATCH,
+        &format!("{evento}/fechas/{f}"),
+        Some(nueva),
+    )
+    .await;
+}
+
 /// Una ruta medida: su nombre y las sentencias que mandó.
 struct Medicion {
     nombre: &'static str,
@@ -306,6 +754,45 @@ impl Medidor<'_> {
         assert_eq!(estado, esperado, "{nombre}: {cuerpo}");
         self.mediciones.push(Medicion { nombre, sentencias });
         cuerpo
+    }
+
+    /// Como [`Medidor::medir`] pero con cuerpo binario (la captura de un pago): devuelve los bytes de la respuesta. Lleva los
+    /// mismos datos que `medir` más el tipo y los bytes del cuerpo.
+    #[allow(clippy::too_many_arguments)]
+    async fn medir_crudo(
+        &mut self,
+        nombre: &'static str,
+        esperado: StatusCode,
+        token: &str,
+        metodo: Method,
+        ruta: &str,
+        tipo: Option<&str>,
+        cuerpo: Vec<u8>,
+    ) -> Vec<u8> {
+        use tower::ServiceExt;
+        let mut req = axum::http::Request::builder()
+            .method(metodo)
+            .uri(ruta)
+            .header("authorization", format!("Bearer {token}"));
+        if let Some(t) = tipo {
+            req = req.header("content-type", t);
+        }
+        self.registro.tomar();
+        let r = self
+            .app
+            .clone()
+            .oneshot(req.body(axum::body::Body::from(cuerpo)).unwrap())
+            .await
+            .unwrap();
+        let estado = r.status();
+        let bytes = axum::body::to_bytes(r.into_body(), 1 << 20)
+            .await
+            .unwrap()
+            .to_vec();
+        let sentencias = self.registro.tomar();
+        assert_eq!(estado, esperado, "{nombre}: {}", String::from_utf8_lossy(&bytes));
+        self.mediciones.push(Medicion { nombre, sentencias });
+        bytes
     }
 }
 
@@ -359,6 +846,22 @@ fn id_de_rol(roles: &Value, nombre: &str) -> String {
         .to_owned()
 }
 
+/// El token del último correo de invitación que la empresa le mandó a esa persona (64 hexadecimales después de `token=`), leído
+/// de la cola de notificaciones. Solo sirve para que la medición de aceptar tenga con qué aceptar.
+async fn token_de_invitacion(pool: &sqlx::PgPool, empresa: &str, destinatario: &str) -> String {
+    let id = EmpresaId::desde(uuid::Uuid::parse_str(empresa).unwrap());
+    let mut tx = plataforma::bd::transaccion_de(pool, id).await.unwrap();
+    let cuerpo: String = sqlx::query_scalar(
+        "SELECT cuerpo FROM notificaciones.envios WHERE destinatario_correo = $1 AND clave LIKE 'invitacion:%' ORDER BY creado_en DESC LIMIT 1",
+    )
+    .bind(destinatario)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let i = cuerpo.find("token=").unwrap() + "token=".len();
+    cuerpo[i..].chars().take_while(char::is_ascii_hexdigit).collect()
+}
+
 /// La tabla de Markdown de las mediciones, para pegarla en la spec.
 fn tabla(mediciones: &[Medicion]) -> String {
     mediciones.iter().fold(
@@ -400,7 +903,7 @@ async fn publicaciones(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &
         None,
     )
     .await;
-    let nueva = comun_pub::publicacion(empresa_id, marca_id, 1, vec![]);
+    let nueva = comun_pub::publicacion(&pool, empresa_id, marca_id, 1, vec![]).await;
     let escritura = EscrituraPublicacionesPg::nuevo(pool.clone());
     assert!(escritura.guardar(&nueva).await.unwrap());
     let archivo = comun_pub::archivo(&pool, empresa_id).await;
@@ -434,7 +937,7 @@ async fn publicaciones(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &
 
 /// Un pedido por ruta, en el orden que cada una necesita: primero las de usuarios, que una empresa suspendida corta, y
 /// al final las de empresas.
-async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
+async fn recorrer(app: &Router, registro: &Registro, pool: &sqlx::PgPool) -> Vec<Medicion> {
     let mut m = Medidor {
         app,
         registro,
@@ -482,6 +985,68 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
             None,
         )
         .await;
+    // Invitaciones: invitar (Google, sin Keycloak), listar, reenviar, anular y aceptar con la sesión de quien se invitó.
+    let invitaciones = format!("{empresa}/invitaciones");
+    let marketing = id_de_rol(&roles, "Marketing");
+    let invitada = m
+        .medir(
+            "POST /v1/empresas/{id}/invitaciones",
+            StatusCode::CREATED,
+            &t,
+            Method::POST,
+            &invitaciones,
+            Some(json!({"correo": correo("inv"), "nombre": "Invitada Uno", "rol_id": marketing, "acceso": "google"})),
+        )
+        .await;
+    m.medir(
+        "GET /v1/empresas/{id}/invitaciones",
+        ok,
+        &t,
+        Method::GET,
+        &invitaciones,
+        None,
+    )
+    .await;
+    let id_invitada = invitada["id"].as_str().unwrap().to_owned();
+    // Pasa el minuto de espera entre dos envíos (013-R14) para medir el reenvío bueno, no el 429.
+    comun::envejecer_el_envio(pool, &a, &id_invitada).await;
+    m.medir(
+        "POST /v1/empresas/{id}/invitaciones/{invitacion}/reenviar",
+        ok,
+        &t,
+        Method::POST,
+        &format!("{invitaciones}/{id_invitada}/reenviar"),
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/invitaciones/{invitacion}/anular",
+        ok,
+        &t,
+        Method::POST,
+        &format!("{invitaciones}/{id_invitada}/anular"),
+        None,
+    )
+    .await;
+    let (aceptante, _) = (correo("acepta"), ());
+    pedir_como(
+        app,
+        Some(&t),
+        Method::POST,
+        &invitaciones,
+        Some(json!({"correo": aceptante, "nombre": "Acepta Dos", "rol_id": marketing, "acceso": "google"})),
+    )
+    .await;
+    let token = token_de_invitacion(pool, &a, &aceptante).await;
+    m.medir(
+        "POST /v1/invitaciones/aceptar",
+        ok,
+        &format!("persona:{aceptante}"),
+        Method::POST,
+        "/v1/invitaciones/aceptar",
+        Some(json!({"token": token})),
+    )
+    .await;
     let usuarios = format!("{empresa}/usuarios");
     let nueva = json!({"correo": correo("ana"), "nombre": "Ana", "rol_id": id_de_rol(&roles, "Marketing")});
     let ana = m
@@ -618,6 +1183,8 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     .await;
 
     publicaciones(&mut m, &t, &empresa, &marca).await;
+    ventas(&mut m, &t, &format!("persona:{juan}"), &empresa, &marca).await;
+    eventos(&mut m, &t, &empresa, &marca).await;
 
     // Los permisos: el catálogo, los de un rol y su cambio (un comando que escribe en una sola sentencia).
     m.medir("GET /v1/permisos", ok, &t, Method::GET, "/v1/permisos", None)
@@ -1058,6 +1625,8 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     // Seguimiento: crear una oportunidad, leerla de todas las formas, y moverla, asignarla, marcar una tarea y anotar una
     // interacción.
     let seg = format!("{empresa}/seguimiento");
+    // La marca tiene que ser de la empresa (issue #51): se usa la que se creó arriba.
+    let id_marca = marca.rsplit('/').next().unwrap();
     let abierta = m
         .medir(
             "POST /v1/empresas/{id}/seguimiento/oportunidades",
@@ -1065,12 +1634,12 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
             &t,
             Method::POST,
             &format!("{seg}/oportunidades"),
-            Some(json!({"telefono": "+51911222333", "marca_id": uuid::Uuid::new_v4(), "origen": "landing"})),
+            Some(json!({"telefono": "+51911222333", "marca_id": id_marca, "origen": "landing"})),
         )
         .await;
     // Dos más, sin medir: la bandeja y el kanban leen los contactos de las tres con UNA lectura por lotes, no una por contacto.
     for tel in ["+51911222444", "+51911222555"] {
-        let cuerpo = json!({"telefono": tel, "marca_id": uuid::Uuid::new_v4()});
+        let cuerpo = json!({"telefono": tel, "marca_id": id_marca});
         let ruta = format!("{seg}/oportunidades");
         let (s, _, _) = pedir_como(app, Some(&t), Method::POST, &ruta, Some(cuerpo)).await;
         assert_eq!(s, StatusCode::CREATED);
@@ -1198,14 +1767,23 @@ async fn cada_ruta_manda_como_maximo_sus_viajes_a_la_base() {
     // Aceptación: 018-A24
     // Aceptación: 015-A19
     let keycloak = comun::keycloak().await;
-    let Some((app, _)) = app_con(keycloak).await else {
+    let Some(pool) = comun::pool_migrado().await else {
         return;
     };
+    // Con carpeta de archivos propia: las capturas de pago de ventas se guardan de verdad y se miden.
+    let dir = std::env::temp_dir().join(format!("sentencias-capturas-{}", uuid::Uuid::new_v4()));
+    let app = crm_api::aplicacion_con_archivos(
+        pool.clone(),
+        std::time::Duration::from_secs(10),
+        keycloak,
+        Some(dir),
+    )
+    .unwrap();
     let registro = Registro::default();
     let _guardia = tracing::subscriber::set_default(tracing_subscriber::registry().with(registro.clone()));
     tracing::callsite::rebuild_interest_cache();
 
-    let mediciones = recorrer(&app, &registro).await;
+    let mediciones = recorrer(&app, &registro, &pool).await;
     eprintln!("\n{}", tabla(&mediciones));
 
     let nombres: Vec<_> = mediciones.iter().map(|m| m.nombre).collect();

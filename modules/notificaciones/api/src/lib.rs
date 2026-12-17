@@ -31,6 +31,22 @@ pub enum Aviso {
         desde: OffsetDateTime,
         vuelve_en: Option<OffsetDateTime>,
     },
+    /// Alguien con permiso invitó a una persona a una empresa (spec 013, pieza B). El correo lleva el enlace con el token de
+    /// un solo uso. `envio` cuenta las veces que se mandó (1 al invitar, +1 por cada reenvío): el mismo envío de la misma
+    /// invitación no se encola dos veces, y un reenvío sí (lleva un token nuevo).
+    InvitacionAEmpresa {
+        empresa: EmpresaId,
+        empresa_nombre: String,
+        /// El id de la invitación, como texto: solo sirve para armar la clave idempotente.
+        invitacion: String,
+        envio: u32,
+        correo: String,
+        nombre: String,
+        rol: String,
+        /// La dirección completa que la persona abre para aceptar, con el token.
+        enlace: String,
+        vence_en: OffsetDateTime,
+    },
 }
 
 /// Por qué se detuvo la IA de una empresa. Lo usa [`Aviso::IaSinCupo`].

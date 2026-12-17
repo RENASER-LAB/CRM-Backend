@@ -18,3 +18,5 @@ verificador independiente. Un commit por cada tarea terminada.
 - [x] T10 Topes de viajes en `sentencias.rs` con el número medido.
 - [x] T11 E2E: sección «Seguimiento» de `scripts/e2e.sh`.
 - [x] T12 `PROGRESO.md`, `funcionalidades.json`, rama al día con `main` y la base, `verificar.sh` y `e2e.sh` en 0.
+- [x] T13 Issue #51: migración `0007_claves_foraneas.sql` (marca, canal, publicación, `cambiado_por` y `autor_id`), «crear oportunidad» responde 422
+      `marca_id`, pruebas 018-A32 a 018-A37 (`modules/seguimiento/outbound/tests/` y `apps/api/tests/seguimiento.rs`).

@@ -155,6 +155,18 @@ impl ErrorHttp {
         }
     }
 
+    /// 429 con su propio código y mensaje: se pasó un tope de uso (por ejemplo, de correos que se pueden mandar). Nada se
+    /// guardó ni se mandó; el mensaje dice cuándo se puede volver a intentar.
+    pub fn demasiadas_solicitudes(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self {
+            estado: StatusCode::TOO_MANY_REQUESTS,
+            codigo,
+            mensaje: mensaje.into(),
+            campo: None,
+            existente: None,
+        }
+    }
+
     /// 404: lo pedido no existe (o es de otra empresa, que para quien pregunta es lo mismo).
     pub fn no_existe(mensaje: impl Into<String>) -> Self {
         Self {
@@ -186,6 +198,19 @@ impl ErrorHttp {
         Self {
             existente: Some(existente),
             ..Self::conflicto(codigo, mensaje)
+        }
+    }
+
+    /// 503 con su propio código y mensaje: algo de afuera (Keycloak, el correo) no respondió y lo pedido quedó a medias de
+    /// forma que se puede repetir, o una función del servicio no está disponible porque falta configurarla (por ejemplo, dónde
+    /// guardar las capturas de pago). El mensaje dice qué hacer. Distinto de [`ErrorHttp::no_disponible`], la base caída.
+    pub fn no_disponible_con(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self {
+            estado: StatusCode::SERVICE_UNAVAILABLE,
+            codigo,
+            mensaje: mensaje.into(),
+            campo: None,
+            existente: None,
         }
     }
 
@@ -369,7 +394,7 @@ async fn con_id_para_auditar(req: Request, next: Next) -> Response {
 }
 
 /// CORS solo para `origenes` (los de `CRM_ORIGENES_CORS`): métodos y cabeceras que usa la API, y deja leer
-/// `Location` y `x-request-id`. Va por FUERA de todo en `apps/api`, así el preflight `OPTIONS` del navegador se responde
+/// `Location` y `x-request-id`. Los métodos son los del contrato (`docs/api/openapi.json`): `apps/api/tests/contrato.rs` lo comprueba. Va por FUERA de todo en `apps/api`, así el preflight `OPTIONS` del navegador se responde
 /// antes de exigir sesión. Sin orígenes, no se agrega: ningún navegador de otro origen puede llamar (se niega).
 pub fn con_cors(router: Router, origenes: &[HeaderValue]) -> Router {
     if origenes.is_empty() {
@@ -389,7 +414,13 @@ pub fn con_cors(router: Router, origenes: &[HeaderValue]) -> Router {
         .layer(
             CorsLayer::new()
                 .allow_origin(AllowOrigin::list(lista))
-                .allow_methods([Method::GET, Method::POST, Method::PATCH])
+                .allow_methods([
+                    Method::GET,
+                    Method::POST,
+                    Method::PUT,
+                    Method::PATCH,
+                    Method::DELETE,
+                ])
                 .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
                 .expose_headers([header::LOCATION, HeaderName::from_static("x-request-id")])
                 .max_age(Duration::from_secs(600)),
@@ -489,6 +520,25 @@ impl<S: Send + Sync> FromRequestParts<S> for ActorActual {
             .get::<kernel::Actor>()
             .cloned()
             .map(Self)
+            .ok_or_else(ErrorHttp::no_autenticado)
+    }
+}
+
+/// El correo VERIFICADO de la sesión de Keycloak, que dejó el middleware de identidad junto al actor. `None` si la cuenta no tiene
+/// el correo verificado. Lo usa aceptar una invitación (spec 013, 013-R7), que exige el mismo correo al que se invitó. Se guarda
+/// en las extensiones del pedido y se saca con este mismo tipo como extractor; si no está, el pedido no pasó por el login: 401.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CorreoVerificadoActual(pub Option<String>);
+
+impl<S: Send + Sync> FromRequestParts<S> for CorreoVerificadoActual {
+    type Rejection = ErrorHttp;
+
+    /// Toma el correo de las extensiones del pedido.
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        parts
+            .extensions
+            .get::<Self>()
+            .cloned()
             .ok_or_else(ErrorHttp::no_autenticado)
     }
 }

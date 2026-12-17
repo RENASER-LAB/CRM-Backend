@@ -3,6 +3,8 @@
 
 mod actor;
 mod auditoria;
+mod consentimiento;
+mod enlace;
 mod marcas_visibles;
 mod permiso;
 
@@ -11,6 +13,8 @@ pub use auditoria::{
     ActorTipo, Autor, Cambios, ConsultaAuditoria, CursorAuditoria, ErrorAuditoria, EventoAuditoria,
     RegistrarAuditoria, RegistroAuditoria, Resultado,
 };
+pub use consentimiento::{CanalConsentimiento, CoberturaConsentimiento, FinalidadConsentimiento};
+pub use enlace::{MAX_ENLACE, es_enlace_web};
 pub use marcas_visibles::MarcasVisibles;
 pub use permiso::Permiso;
 use serde::{Deserialize, Serialize};
@@ -66,6 +70,15 @@ id!(
     "una oportunidad: el interés de un contacto en una marca"
 );
 id!(TareaId, "una tarea de seguimiento de una oportunidad");
+id!(CampanaId, "una campaña de anuncios de una marca");
+id!(
+    LeadId,
+    "un lead: un registro de interés llegado por una landing o un formulario de Meta"
+);
+id!(
+    PreguntaId,
+    "una pregunta de un formulario o cuestionario de captación"
+);
 
 /// Versión de un registro para que dos ediciones simultáneas no se pisen: se edita solo si coincide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

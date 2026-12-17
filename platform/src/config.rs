@@ -23,6 +23,19 @@ pub struct Config {
     pub smtp: Smtp,
     /// El agente de publicaciones (spec 012). Apagado por defecto.
     pub agente: Agente,
+    /// El trabajo que vence las ofertas de la lista de espera (spec 020). Encendido por defecto.
+    pub ofertas: Ofertas,
+    /// Las invitaciones (spec 013, pieza B): la cuenta de servicio de Keycloak y la dirección del frontend.
+    pub invitaciones: Invitaciones,
+}
+
+/// El trabajo que vence las ofertas de la lista de espera y ofrece el cupo al siguiente (spec 020, 020-E12). Encendido por
+/// defecto (`CRM_OFERTAS_ENCENDIDO`) porque la oferta de 12 horas es una regla del negocio; mira las colas cada `intervalo`
+/// (`CRM_OFERTAS_INTERVALO_MS`, 60 000 por defecto, al menos 1).
+#[derive(Clone, Copy, Debug)]
+pub struct Ofertas {
+    pub encendido: bool,
+    pub intervalo: Duration,
 }
 
 /// Cómo hablar con Keycloak para validar tokens. Las cuatro variables son obligatorias: sin login no se arranca.
@@ -36,6 +49,43 @@ pub struct Keycloak {
     pub cliente: String,
     /// Su secreto. Nunca se imprime.
     pub secreto: String,
+}
+
+/// Lo que necesitan las invitaciones (spec 013, pieza B). La cuenta de servicio es opcional: sin ella se invita solo a quien entra
+/// con Google; con acceso por contraseña, invitar responde 503 y lo dice. El secreto nunca se imprime, tampoco con `{:?}`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Invitaciones {
+    /// El cliente confidencial de la cuenta de servicio (`crm-invitaciones`); va con su secreto o ninguno de los dos.
+    pub cliente: Option<String>,
+    /// Su secreto. Nunca se imprime.
+    pub secreto: Option<String>,
+    /// La dirección del frontend, sin barra final: el enlace del correo es `<url_app>/aceptar-invitacion#token=…`.
+    pub url_app: String,
+}
+
+/// Dirección del frontend por defecto: la de desarrollo local. Decisión por confirmar con el dueño y el frontend.
+const URL_APP_POR_DEFECTO: &str = "http://localhost:3000";
+
+impl Default for Invitaciones {
+    /// Sin cuenta de servicio y con la dirección local del frontend.
+    fn default() -> Self {
+        Self {
+            cliente: None,
+            secreto: None,
+            url_app: URL_APP_POR_DEFECTO.to_owned(),
+        }
+    }
+}
+
+impl std::fmt::Debug for Invitaciones {
+    /// Muestra la configuración sin el secreto.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Invitaciones")
+            .field("cliente", &self.cliente)
+            .field("secreto", &self.secreto.as_ref().map(|_| "***"))
+            .field("url_app", &self.url_app)
+            .finish()
+    }
 }
 
 /// Cómo mandar correo (spec 010). Son textos tal como vienen del entorno: los valida el módulo de notificaciones al
@@ -158,6 +208,8 @@ const LAMINAS_MAX_POR_DEFECTO: u8 = 10;
 const INTERVALO_AGENTE_MS_POR_DEFECTO: u64 = 5_000;
 const TRABAJOS_POR_VUELTA_POR_DEFECTO: u16 = 3;
 const ESPERA_SIN_CUPO_S_POR_DEFECTO: u64 = 3600;
+/// Cada cuánto mira las colas el trabajo de ofertas: un minuto, poco al lado de una oferta de 12 horas.
+const INTERVALO_OFERTAS_MS_POR_DEFECTO: u64 = 60_000;
 /// Los únicos comienzos que acepta `CRM_TEXTO_CHATGPT_URL`: texto sin TLS, solo hacia esta máquina. Así la variable no
 /// puede mandar el token de la sesión de ChatGPT a un servidor ajeno.
 /// Hosts de esta máquina que acepta `CRM_TEXTO_CHATGPT_URL`, tal como los deja el parser de URL (el IPv6 entre corchetes).
@@ -171,7 +223,7 @@ impl Config {
     /// configura con las `CRM_AGENTE_*`, `CRM_PUENTE_CHATGPT_*`, `CRM_RENDER_*`, `CRM_ARCHIVOS_*`, `CRM_SESIONES_CHATGPT_DIR` y,
     /// solo en pruebas locales, `CRM_TEXTO_CHATGPT_URL`
     /// (ver [`Agente`] y [`Self::leer_agente`]); todas tienen valor por defecto salvo el token del puente, obligatorio solo
-    /// con el agente encendido.
+    /// con el agente encendido. El trabajo de ofertas, con `CRM_OFERTAS_ENCENDIDO` y `CRM_OFERTAS_INTERVALO_MS` (ver [`Ofertas`]).
     pub fn desde_entorno() -> Result<Self, ErrorConfig> {
         Self::leer(|clave| std::env::var(clave).ok())
     }
@@ -221,6 +273,52 @@ impl Config {
             origenes_cors: origenes_cors(var("CRM_ORIGENES_CORS"))?,
             smtp,
             agente: Self::leer_agente(&var)?,
+            ofertas: Self::leer_ofertas(&var)?,
+            invitaciones: Self::leer_invitaciones(&var)?,
+        })
+    }
+
+    /// Lee las invitaciones: `CRM_KEYCLOAK_INVITACIONES_CLIENTE` y `CRM_KEYCLOAK_INVITACIONES_SECRETO` (las dos o ninguna; sin
+    /// ellas no hay cuenta de servicio) y `CRM_URL_APP` (`http://` o `https://`, sin ruta; por defecto
+    /// `http://localhost:3000`). Una variable en blanco cuenta como ausente.
+    fn leer_invitaciones(var: &impl Fn(&str) -> Option<String>) -> Result<Invitaciones, ErrorConfig> {
+        let no_vacia = |c: &str| var(c).filter(|v| !v.trim().is_empty());
+        let (cliente, secreto) = (
+            no_vacia("CRM_KEYCLOAK_INVITACIONES_CLIENTE"),
+            no_vacia("CRM_KEYCLOAK_INVITACIONES_SECRETO"),
+        );
+        match (&cliente, &secreto) {
+            (Some(_), None) => return Err(ErrorConfig::Falta("CRM_KEYCLOAK_INVITACIONES_SECRETO")),
+            (None, Some(_)) => return Err(ErrorConfig::Falta("CRM_KEYCLOAK_INVITACIONES_CLIENTE")),
+            _ => {}
+        }
+        let url = no_vacia("CRM_URL_APP").unwrap_or_else(|| URL_APP_POR_DEFECTO.to_owned());
+        let url = url.trim_end_matches('/').to_owned();
+        let invalida = || ErrorConfig::Invalida("CRM_URL_APP", url.clone());
+        let resto = url
+            .strip_prefix("https://")
+            .or_else(|| url.strip_prefix("http://"))
+            .ok_or_else(invalida)?;
+        if resto.is_empty() || resto.contains(['/', '?', '#']) || resto.chars().any(char::is_whitespace) {
+            return Err(invalida());
+        }
+        Ok(Invitaciones {
+            cliente,
+            secreto,
+            url_app: url,
+        })
+    }
+
+    /// Lee el bloque del trabajo de ofertas con [`bandera`] y [`numero_o`]: un intervalo de 0 no se acepta.
+    fn leer_ofertas(var: &impl Fn(&str) -> Option<String>) -> Result<Ofertas, ErrorConfig> {
+        let encendido = bandera(var, "CRM_OFERTAS_ENCENDIDO", true)?;
+        let intervalo_ms: u64 = numero_o(var, "CRM_OFERTAS_INTERVALO_MS", INTERVALO_OFERTAS_MS_POR_DEFECTO)?;
+        if intervalo_ms == 0 {
+            return Err(ErrorConfig::Invalida("CRM_OFERTAS_INTERVALO_MS", "0".into()));
+        }
+        Ok(Ofertas {
+            encendido,
+            intervalo: Duration::from_millis(intervalo_ms),
         })
     }
 
@@ -229,13 +327,7 @@ impl Config {
     /// (`CRM_PUENTE_CHATGPT_TOKEN`) es obligatorio y no puede estar en blanco. Rechaza ceros donde no sirven (pasos, tiempos,
     /// intervalo, trabajos por vuelta, bytes) y un rango de láminas al revés.
     fn leer_agente(var: &impl Fn(&str) -> Option<String>) -> Result<Agente, ErrorConfig> {
-        let encendido = match var("CRM_AGENTE_ENCENDIDO").as_deref() {
-            None | Some("false" | "0") => false,
-            Some("true" | "1") => true,
-            Some(otro) => {
-                return Err(ErrorConfig::Invalida("CRM_AGENTE_ENCENDIDO", otro.to_owned()));
-            }
-        };
+        let encendido = bandera(var, "CRM_AGENTE_ENCENDIDO", false)?;
         let puente_token = var("CRM_PUENTE_CHATGPT_TOKEN").filter(|t| !t.trim().is_empty());
         if encendido && puente_token.is_none() {
             return Err(ErrorConfig::Falta("CRM_PUENTE_CHATGPT_TOKEN"));
@@ -362,6 +454,21 @@ fn origenes_cors(valor: Option<String>) -> Result<Vec<HeaderValue>, ErrorConfig>
         .collect()
 }
 
+/// Lee una variable de sí o no (`true`, `false`, `1` o `0`); si no está, devuelve `por_defecto`. La usan el agente y el
+/// trabajo de ofertas para encenderse o apagarse.
+fn bandera(
+    var: &impl Fn(&str) -> Option<String>,
+    clave: &'static str,
+    por_defecto: bool,
+) -> Result<bool, ErrorConfig> {
+    match var(clave).as_deref() {
+        None => Ok(por_defecto),
+        Some("false" | "0") => Ok(false),
+        Some("true" | "1") => Ok(true),
+        Some(otro) => Err(ErrorConfig::Invalida(clave, otro.to_owned())),
+    }
+}
+
 /// Lee `clave` y la convierte con `FromStr`; si no está, devuelve `por_defecto`.
 fn numero_o<T: std::str::FromStr>(
     var: &impl Fn(&str) -> Option<String>,
@@ -417,6 +524,73 @@ mod pruebas {
             }
         }
         move |k| vars.get(k).cloned()
+    }
+
+    // Aceptación: 013-R8
+    #[test]
+    fn la_cuenta_de_servicio_de_invitaciones_va_completa_o_no_va() {
+        let c = Config::leer(con(&[])).unwrap();
+        assert_eq!(c.invitaciones, Invitaciones::default());
+        let c = Config::leer(con(&[
+            ("CRM_KEYCLOAK_INVITACIONES_CLIENTE", "crm-invitaciones"),
+            ("CRM_KEYCLOAK_INVITACIONES_SECRETO", "clave-secreta"),
+            ("CRM_URL_APP", "https://crm.renaser.pe/"),
+        ]))
+        .unwrap();
+        assert_eq!(c.invitaciones.cliente.as_deref(), Some("crm-invitaciones"));
+        assert_eq!(c.invitaciones.url_app, "https://crm.renaser.pe");
+        // El secreto nunca se imprime.
+        assert!(!format!("{:?}", c.invitaciones).contains("clave-secreta"));
+        // El camino que falla: el cliente sin su secreto, o al revés.
+        assert!(matches!(
+            Config::leer(con(&[("CRM_KEYCLOAK_INVITACIONES_CLIENTE", "x")])),
+            Err(ErrorConfig::Falta("CRM_KEYCLOAK_INVITACIONES_SECRETO"))
+        ));
+        assert!(matches!(
+            Config::leer(con(&[("CRM_KEYCLOAK_INVITACIONES_SECRETO", "x")])),
+            Err(ErrorConfig::Falta("CRM_KEYCLOAK_INVITACIONES_CLIENTE"))
+        ));
+    }
+
+    #[test]
+    fn la_direccion_del_frontend_tiene_que_ser_http_sin_ruta() {
+        for mala in [
+            "localhost:3000",
+            "ftp://x.pe",
+            "http://",
+            "http://x.pe/ruta",
+            "http://x.pe?a=1",
+            "http://x .pe",
+        ] {
+            assert!(
+                matches!(
+                    Config::leer(con(&[("CRM_URL_APP", mala)])),
+                    Err(ErrorConfig::Invalida("CRM_URL_APP", _))
+                ),
+                "{mala}"
+            );
+        }
+    }
+
+    #[test]
+    fn el_trabajo_de_ofertas_nace_encendido_y_se_apaga_o_ajusta_por_entorno() {
+        let por_defecto = Config::leer(con(&[])).unwrap().ofertas;
+        assert!(por_defecto.encendido);
+        assert_eq!(por_defecto.intervalo, Duration::from_secs(60));
+        let ajustado = Config::leer(con(&[
+            ("CRM_OFERTAS_ENCENDIDO", "0"),
+            ("CRM_OFERTAS_INTERVALO_MS", "500"),
+        ]))
+        .unwrap()
+        .ofertas;
+        assert!(!ajustado.encendido);
+        assert_eq!(ajustado.intervalo, Duration::from_millis(500));
+        for (clave, valor) in [("CRM_OFERTAS_ENCENDIDO", "si"), ("CRM_OFERTAS_INTERVALO_MS", "0")] {
+            assert!(matches!(
+                Config::leer(con(&[(clave, valor)])),
+                Err(ErrorConfig::Invalida(c, _)) if c == clave
+            ));
+        }
     }
 
     #[test]
