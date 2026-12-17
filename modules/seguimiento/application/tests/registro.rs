@@ -113,10 +113,11 @@ impl AceptarEnContactos for Contactos {
         }
         let mut s = self.0.lock().unwrap();
         // Como contactos: con un contacto esperado, un teléfono de otro (o nuevo) no deja nada, ni el contacto.
-        if let Some(esperado) = a.contacto_esperado {
-            if s.contactos.get(&(e, tel.to_owned())) != Some(&esperado) {
-                return Err(ErrorAceptarContacto::ContactoDistinto);
-            }
+        let es_el_esperado = |esperado: ContactoId| s.contactos.get(&(e, tel.to_owned())) == Some(&esperado);
+        if a.contacto_esperado
+            .is_some_and(|esperado| !es_el_esperado(esperado))
+        {
+            return Err(ErrorAceptarContacto::ContactoDistinto);
         }
         let n = s.contactos.len() as u128 + 1;
         let id = *s
