@@ -4,7 +4,7 @@
 //! cambió con etiquetas y con ids.
 
 use kernel::{Autor, Cambios, EmpresaId, ErrorAlmacen, ErrorAuditoria, EventoAuditoria, UsuarioId};
-use seguimiento_domain::{Etapa, Oportunidad, TipoInteraccion};
+use seguimiento_domain::{Etapa, NuevoLead, Oportunidad, TipoInteraccion};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -18,6 +18,7 @@ pub(crate) const SQL_LEER: &str = plataforma::sql_leer_auditoria!("seguimiento")
 const OPORTUNIDAD: &str = "oportunidad";
 const TAREA: &str = "tarea";
 const INTERACCION: &str = "interaccion";
+const LEAD: &str = "lead";
 
 /// Un error de armar el evento es una falla nuestra, no del dato: interno.
 fn interno(e: ErrorAuditoria) -> ErrorAlmacen {
@@ -39,6 +40,56 @@ pub(crate) fn al_crear(
     Ok(
         EventoAuditoria::nuevo(empresa, autor.clone(), "crear", OPORTUNIDAD)
             .sobre(oportunidad.id.valor())
+            .con_cambios(cambios),
+    )
+}
+
+/// Registrar un lead que llegó de una landing o de Meta: antes no había nada; después, por qué vía, si trae campaña, cuántas
+/// respuestas, lo que calculó el servidor y si creó la oportunidad o reusó la abierta. Nunca el nombre, el teléfono, el correo,
+/// las respuestas, el id externo ni el origen de la publicidad.
+pub(crate) fn al_registrar_lead(
+    autor: &Autor,
+    empresa: EmpresaId,
+    lead: Uuid,
+    nuevo: &NuevoLead,
+    oportunidad_nueva: bool,
+) -> Result<EventoAuditoria, ErrorAlmacen> {
+    let despues = json!({
+        "via": nuevo.origen.como_texto(),
+        "con_campana": nuevo.campana.is_some(),
+        "respuestas": nuevo.respuestas.len(),
+        "calificado": nuevo.calificado,
+        "puntaje": nuevo.puntaje,
+        "completo": nuevo.completo,
+        "oportunidad_nueva": oportunidad_nueva,
+    });
+    let cambios = Cambios::nuevo(Value::Null, despues).map_err(interno)?;
+    Ok(
+        EventoAuditoria::nuevo(empresa, autor.clone(), "registrar_desde_landing", LEAD)
+            .sobre(lead)
+            .con_cambios(cambios),
+    )
+}
+
+/// Completar un lead que había llegado incompleto: antes, que no estaba completo; después, que sí, cuántas respuestas traía este
+/// envío y lo calculado por el servidor. Nunca el nombre, el teléfono, el correo, las respuestas ni el id externo.
+pub(crate) fn al_completar_lead(
+    autor: &Autor,
+    empresa: EmpresaId,
+    lead: Uuid,
+    nuevo: &NuevoLead,
+) -> Result<EventoAuditoria, ErrorAlmacen> {
+    let antes = json!({ "completo": false });
+    let despues = json!({
+        "completo": true,
+        "respuestas": nuevo.respuestas.len(),
+        "calificado": nuevo.calificado,
+        "puntaje": nuevo.puntaje,
+    });
+    let cambios = Cambios::nuevo(antes, despues).map_err(interno)?;
+    Ok(
+        EventoAuditoria::nuevo(empresa, autor.clone(), "completar_desde_landing", LEAD)
+            .sobre(lead)
             .con_cambios(cambios),
     )
 }
