@@ -133,7 +133,7 @@ o se actualiza por partes. Las definiciones exactas se leyeron en `bd.sql` (lín
 | `campanas` | `version integer NOT NULL` | editar sin pisar (arquitectura §7: se compite por versión) |
 | `campanas` | `plantilla_confirmacion text` | la confirmación por WhatsApp de la pregunta 13 (aprobada) |
 | `campanas` | `CHECK` del `codigo` (`^[0-9a-hjkmnp-tv-z]{8}$`), de fechas y de `frase` | validar en la base (no es columna) |
-| `cuentas_anuncios` | `pixel_id text CHECK (~ '^\d{10,20}$')` | el Pixel de Meta que usan el kit y la Conversions API; sustituye la lista de Pixeles de la marca: **un Pixel por cuenta** |
+| `cuentas_anuncios` | `pixel_id text CHECK (~ '^\d{10,20}$')` | el **Pixel por defecto** de la cuenta que usan el kit y la Conversions API |
 | `landings` | `origen text (generador o subida)` | los pasos y la revisión cambian según venga la página; no se puede deducir con certeza del archivo |
 | `landings` | `archivo_id`, `archivo_aprobado_id` (FK a `archivos`) | la página en edición y la última aprobada (zip o HTML): reemplazan las versiones numeradas (excepción X1, resuelta sin tabla) |
 | `landings` | `dominio_url`, `ruta_url` (par único) y `direccion` | el link propio (dominio con ruta) y la dirección de una página en otra web (paso 4) |
@@ -141,7 +141,8 @@ o se actualiza por partes. Las definiciones exactas se leyeron en `bd.sql` (lín
 | `landings` | `filtro boolean` y `puntaje_minimo smallint` | las reglas de calificación del cuestionario |
 | `landings` | `consentimiento jsonb` (`{version, texto, cubre: [{finalidad, canal}]}`) | qué cubre la casilla (finalidad `promociones` o `recordatorios`, canal `whatsapp` o `email`); sin al menos una, no se publica |
 | `landings` | `revision_estado text` (`en_curso`, `sin_hallazgos`, `con_hallazgos`, `no_disponible`), `revision_huella text`, `revisada_en timestamptz` | la revisión vigente de la página vigente es **un solo dato por landing**: su estado, la huella de los datos del evento y del cuestionario contra los que se hizo (si cambian, está vieja) y cuándo; los hallazgos van en `landing_hallazgos` |
-| `landings` | `abrio_en`, `meta_visto_en`, `meta_visto_por`, `prueba_en` | las tres comprobaciones del paso 6 (reemplazan `landing_comprobaciones`) |
+| `landings` | `abrio_en`, `meta_visto_en`, `meta_visto_por` (nulo = lo marcó el CRM al leer a Meta) y `prueba_en` | las tres comprobaciones del paso 6 (reemplazan `landing_comprobaciones`) |
+| `landings` | `pixel_id text` (nulo = el de la cuenta) | el Pixel que usa esta landing, **elegido entre los de la marca** (hoy un evento elige uno de los de `marca.pixels`); el servidor comprueba que sea el de la cuenta o uno de los `recursos` `pixel_meta` de la marca |
 | `landings` | `ajustes jsonb` | los ajustes del editor visual: se leen y se escriben enteros |
 | `landings` | `link_pago text` | el checkout de la única entrada de la landing (excepción X3, resuelta sin tabla) |
 | `formulario_preguntas` | `paso smallint` | en qué paso del cuestionario va cada pregunta |
@@ -174,7 +175,7 @@ Los problemas que encuentra la revisión de una página: una lista que cambia de
 ### 4.4 Las 34 tablas de la versión anterior: dónde vive ahora cada una
 | # | Tabla que se sumaba | Dónde vive ahora | Clase |
 |---|---|---|---|
-| 1 | `pixeles` | `cuentas_anuncios.pixel_id` | columna del diseño |
+| 1 | `pixeles` | el por defecto: `cuentas_anuncios.pixel_id`; los demás de la marca: `recursos` tipo `texto` con nombre `pixel_meta` (`texto` = el id, `detalle` = su nombre); el elegido por landing: `landings.pixel_id` | columna y tabla del diseño |
 | 2 | `pixel_conteos` | se piden a la Graph API simulada al comprobar el paso 6, sin guardarlos | se calcula |
 | 3 | `pixel_lecturas` | el «un solo lector por Pixel» pasa a un semáforo en memoria | se calcula |
 | 4 | `conversiones_meta` | `eventos_salida` (`tipo` `meta_lead` o `meta_registro_completo`, `entidad_id` = el lead, `contenido` = el cuerpo, `enviado_en`) | tabla del diseño |
@@ -185,7 +186,7 @@ Los problemas que encuentra la revisión de una página: una lista que cambia de
 | 9 | `landing_hallazgos` | **la tabla `landing_hallazgos`** (descrita arriba) | **X2 resuelta: la única fuera del diseño** |
 | 10 | `formulario_opciones` | `formulario_preguntas.opciones jsonb` | columna del diseño |
 | 11 | `landing_planes` | una sola entrada: el `producto` de la campaña (precio y moneda) y `landings.link_pago`; otro nivel (VIP) es otro producto con su campaña | **X3 resuelta: sin tabla** |
-| 12 | `landing_medicion` | `cuentas_anuncios.pixel_id`, `landings.prefijo_eventos` y `landings.etapas` | columna del diseño |
+| 12 | `landing_medicion` | `landings.pixel_id` (o el de la cuenta), `landings.prefijo_eventos` y `landings.etapas` | columna del diseño |
 | 13 | `landing_visitas` | `landings.abrio_en` (llega la etapa «entró» desde el dominio de la página) | columna del diseño |
 | 14 | `landing_etapas` | no se guarda: el Pixel de Meta las cuenta | **X4 resuelta: sin tabla** |
 | 15 | `marcas_prueba` | una marca firmada con HMAC (`hmac`, `sha2`, `hex`) con la campaña y 24 horas de vida; no se guarda | se calcula |
@@ -196,24 +197,29 @@ Los problemas que encuentra la revisión de una página: una lista que cambia de
 | 20 | `landings_publicas` | ubicar la empresa de un `codigo` público: política de lectura sobre `campanas` (4.8), con un puerto que devuelve solo los ids | **X5 resuelta: política** |
 | 21 | `registros_recibidos` | `leads (empresa_id, origen, id_externo)` ya es único y `id_externo` = `registro_id`; las diferencias de calificación van a las trazas | sale de seguimiento |
 | 22 | `topes_de_registro` | contador en memoria por campaña y minuto (se reinicia al reiniciar y no se comparte entre instancias) | se calcula |
-| 23 | `marcas_kit` | `recursos` tipo `texto` con nombre fijo, y `url` | tabla del diseño |
-| 24 | `ponentes` | `recursos` tipo `ponente` (`nombre`, `texto` = bio, `detalle` = cargo, `tiene_permiso` = autoriza IA) | tabla del diseño |
+| 23 | `marcas_kit` | `recursos` tipo `texto` con nombre fijo, y `url`: WhatsApp de consultas, redes, dominios propios, privacidad (`tiene_permiso = false` = «borrador», que el kit avisa como hoy) y **`embudo_por_defecto` de la marca** (el JSON de sus etapas, que se lee y se escribe entero; si no hay, la constante del código) | tabla del diseño |
+| 24 | `ponentes` | `recursos` tipo `ponente` (`nombre`, `texto` = bio, `detalle` = cargo, `tiene_permiso` = autoriza IA y, con `permiso_vence_el`, hasta cuándo); **cuáles salen en cada landing y en qué orden lo lleva el brief** (`ia_trabajos.entrada`: lista ordenada de `recurso_id`), no la tabla | tabla del diseño |
 | 25 | `ponente_fotos` | `recursos` tipo `foto` con `padre_id` = el ponente y `archivo_id` | tabla del diseño |
 | 26 | `cifras` | `recursos` tipo `cifra` (`nombre` = etiqueta, `texto` = valor, `tiene_permiso` = aprobada) | tabla del diseño |
 | 27 | `testimonios` | `recursos` tipo `testimonio` (`nombre` = autor, `texto`, `url` = Vimeo, `tiene_permiso` = aprobado) | tabla del diseño |
 | 28 | `plantillas_cuestionario` | las dos de hoy como datos del código; «guardar como plantilla» = **copiar el cuestionario de otra campaña** | sale del código |
 | 29 | `referencias_marca` | `recursos` tipo `referencia` con `archivo_id` (captura PNG) | tabla del diseño |
-| 30 | `medios_evento` | `recursos` tipo `foto` o `video` de la marca (`url` para Vimeo); sin selección por campaña | tabla del diseño |
+| 30 | `medios_evento` | `recursos` tipo `foto` o `video` de la marca (`url` para Vimeo); **cuáles usa cada landing lo lleva el brief** (`ia_trabajos.entrada`: listas de `recurso_id` de fotos del ponente, del público, videos y fotos con IA), como hoy `medios` del brief | tabla del diseño |
 | 31 | `generaciones` | `ia_trabajos` (+ `campana_id`): `estado`, `entrada` = el brief, `resultado` = el informe (etapa, controles, avisos, rondas, tokens, causa) | tabla del diseño |
 | 32 | `diseno_archivos` | dentro del zip guardado en `archivos`, en `_fuentes/` (no se sirve; se usa para pedir cambios, retomar y comparar) | tabla del diseño |
 | 33 | `ajustes` | `landings.ajustes jsonb` | columna del diseño |
 | 34 | `fotos_ia` | una foto propuesta es un `archivo` ligado en `ia_trabajos.resultado`; al aprobarla una persona nace su `recursos` tipo `foto` con `tiene_permiso = true` | tabla del diseño |
 
-**Pérdidas honestas de este mapa** (no son excepciones; el dueño las ve aquí): un Pixel por cuenta de anuncios y no varios por marca; el embudo por defecto de la
-marca es una constante del código (cada landing puede cambiar el suyo); no se elige qué ponentes salen en cada evento (salen los de la marca con permiso, el
-`eventos.dirige` primero); los medios de la biblioteca de la marca valen para todas sus landings; una marca de prueba no se puede invalidar antes de sus 24 horas
-(es una marca firmada, no una fila); el tope de registros se reinicia con el servicio; el conteo de lecturas de Meta no se guarda; el cuestionario **no se versiona**:
-una pregunta con respuestas no se edita en su sitio, se retira y se crea otra (4.8), y por eso la historia de las preguntas queda en las filas retiradas.
+**Pérdidas que quedan (lista final).** Se revisó cada función que existe hoy en el proyecto de origen; lo que cabe en las tablas del diseño se **conservó** (ponentes y medios elegidos por landing en el brief; varios Pixels por marca con
+uno elegido por landing; embudo por defecto de la marca en `recursos`; aviso de privacidad en borrador con `tiene_permiso`; el marcado automático de la comprobación 2 con un trabajo que lee a Meta). Solo quedan estas:
+1. **El historial del conteo de Meta por hora** (`meta_pixel_conteo` y `meta_pixel_lectura`): no cabe en ninguna tabla del diseño. Se conserva lo que se ve (al comprobar el paso 6 y al pedirlo, se lee a Meta al momento) y
+   se pierde la historia guardada más allá de lo que Meta guarda y la lectura periódica sin que nadie mire.
+2. **La historia numerada de la página** (X1, resuelta por el dueño): queda la página en edición y la última aprobada.
+3. **El recorrido propio de las visitas** (X4, resuelta por el dueño): basta el Pixel de Meta.
+4. **Varias entradas por evento** (X3, resuelta por el dueño): una sola por landing.
+5. **Varias versiones del cuestionario:** no hay; una pregunta se retira y se crea otra (4.8). Lo que se perdía, el sentido de respuestas ya guardadas, no se pierde.
+Dejaron de ser pérdidas: elegir los ponentes de cada landing, los medios por landing, los varios Pixels, el embudo de la marca, el aviso de privacidad en borrador, la marca de prueba (hoy tampoco se invalida antes de su plazo) y el
+tope de registros (hoy no existe; es una mejora nueva).
 
 ### 4.5 Las cinco excepciones: lo que decidió el dueño (2026-12-16)
 | # | Qué era | Decisión del dueño |
@@ -428,7 +434,7 @@ de Meta** (webhooks, Lead Ads Retrieval, Conversions API, estadísticas de Pixel
    `contenido` se reduce a lo que no es personal; los enviados se purgan a los 90 días.
 8. **Lectura del Pixel:** al comprobar el paso 6 (y al pedirlo la persona), `anuncios` pide a la Graph API simulada los conteos de las etapas del Pixel de la cuenta (hasta los 7 días que
    Meta permite) **sin guardarlos**; un semáforo en memoria deja un solo lector por Pixel y no repite una lectura hecha hace menos de 60 s. Si ya cuenta «Entró» después de aprobar, se marca sola la
-   comprobación 2.
+   comprobación 2: **un trabajo periódico** lee a Meta solo las landings «aprobadas, falta comprobar» y pone `meta_visto_en` (con `meta_visto_por` nulo), como hoy, sin guardar conteos.
 9. **Sin chatbot:** la 024 **no depende** de `/v1/bot`, de `client_id`, del estado «bot» de una conversación ni de las calificaciones (la otra sesión los está quitando de `main`). La confirmación por
     WhatsApp es solo `EncolarPlantilla::encolar`: el mensaje **queda en cola y no sale** hasta que se conecte WhatsApp; el E2E comprueba únicamente que se encoló, una vez.
 10. **Purga:** la hace el mismo trabajador: avisos procesados y eventos de salida enviados a los 90 días (el número lo confirma el dueño: pregunta 23).
@@ -523,8 +529,7 @@ Depende de la fase 5 en `main`. Cada bloque se aprueba y se prueba solo; hasta 3
   generador y su editor visual, que se hacen en el frontend con la API de esta spec: **fuera del backend**, pero con la misma regla).
 - **Prueba de paridad (aceptación visual, A65 y A66):** el navegador (`render` ampliado) captura la landing de ejemplo portada y su original compilada, a 390 y 1440 px; se comparan con `image` (aprobado) y un umbral configurable. Las diferencias
   aprobadas por el dueño se declaran en la prueba; cualquier otra la hace fallar.
-- **Cambios visibles ya conocidos, a mostrarle al dueño antes de darlos por hechos** (cada uno es un paso de aprobación en su tarea): (1) casilla de consentimiento en el primer paso, con su texto desde la landing (T8); (2) una sola entrada por landing (T3 y T8);
-  (3) los ponentes de la marca con permiso en vez de elegirlos por evento (T7 y T8).
+- **Cambios visibles ya conocidos, a mostrarle al dueño antes de darlos por hechos** (cada uno es un paso de aprobación en su tarea): (1) casilla de consentimiento en el primer paso, con su texto desde la landing (T8); (2) una sola entrada por landing (T3 y T8). Elegir los ponentes de cada landing **no cambia** (se conserva).
 - **Riesgos de este plan contra la regla:** quitar Tailwind y reemplazar Astro por el renderizador propio podrían mover píxeles; las imágenes pasan por `image` y `ffmpeg` (mismo lado máximo y calidad 82 que `sharp`); si la paridad falla,
   se corrige el renderizador, no el diseño.
 

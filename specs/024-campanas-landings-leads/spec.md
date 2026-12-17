@@ -122,14 +122,14 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
     hasta aprobarla; volver a subir los mismos bytes no cambia nada. Las versiones numeradas no entran (decisión del dueño sobre X1: basta la página en edición y la última aprobada).
 **Generador con IA (lo que hoy hace `landing-service`)**
 13. **[024-R13]** Pedir una landing con IA desde la campaña: el servidor arma el brief con lo que ya sabe (evento, sesiones,
-    ponentes, planes, registro, gracias, seguimiento, medios y referencias) y lo valida como hoy (`erroresBrief`): una sesión que
+    ponentes elegidos, planes, registro, gracias, seguimiento, medios y referencias) y lo valida como hoy (`erroresBrief`): una sesión que
     ya pasó, un cuestionario faltante o una primera variante que no sea la landing bloquean; las secciones sin datos (cifras,
     testimonios, entradas, galería, video, ponentes) **se quitan con un aviso**. El pedido es idempotente y corre en segundo
     plano; cualquiera con permiso sigue su avance por etapas (`validando`, `medios`, `referencias`, `disenando`, `revisando`,
     `exportando`, `listo`, `fallo`) y puede cancelarlo.
 14. **[024-R14]** Datos de marca del kit (hoy `marca/marca.json`), todos en `recursos`: ponentes con sus fotos y si autorizan fotos con IA, cifras y testimonios **solo si están aprobados**
     (`tiene_permiso`), WhatsApp de consultas, redes, dominios propios y la política de privacidad (texto o URL); el Pixel es el de la cuenta que anuncia y el embudo por defecto es una constante
-    del código. La IA **nunca inventa** fechas, precios, cifras, testimonios ni nombres: salen del brief o de estos datos; si falta un dato, la sección no sale.
+    del código. **Los ponentes de cada landing se eligen, en orden, como hoy** (al menos uno; sin ninguno, 422 «Elige al menos un ponente», que es lo que hace el proyecto de origen), y lo mismo las fotos y los videos que usa: el brief (`ia_trabajos.entrada`, que se escribe y se lee entero) lleva las listas ordenadas de `recurso_id`. El servidor comprueba, **al pedir la generación y otra vez al armarla**, que cada ponente sea un `recursos` de tipo `ponente`, de esa empresa y esa marca y con permiso vigente (`tiene_permiso` y `permiso_vence_el` no vencido); si uno ya no lo está, la generación se detiene con un motivo claro. El Pixel de la landing se elige entre los de la marca. La IA **nunca inventa** fechas, precios, cifras, testimonios ni nombres: salen del brief o de estos datos; si falta un dato, la sección no sale.
 15. **[024-R15]** El **kit pasa a plantillas** con los mismos 21 componentes y su contrato (`KIT.md`): `Base`, `Seguimiento`
     (Pixel y `window.rn`), `Pie`, `Dato`, `Sesiones`, `Precio`, `BotonPlan`, `Pago`, `BotonRegistro`, `BotonWhatsApp`, `Cifras`,
     `Testimonios`, `Ponente`, `Imagen`, `VideoExterno`, `VideoLigero`, `CuentaRegresiva`, `AgregarCalendario`, `Registro`,
@@ -248,7 +248,7 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
 40. **[024-R40]** **Se respeta el diseño visual que ya existe** (regla del dueño, 2026-12-17): no se aplica otro. El kit de 21 componentes, sus estilos (`marca.css`, `tema.css` y los de cada componente) y las pantallas del proyecto de
     origen se **portan tal como se ven hoy**, y una prueba compara la página portada con la original (capturas a 390 y 1440 px, con un umbral de diferencia configurable). **Todo cambio visible se le muestra al dueño antes de darlo por
     hecho.** Los cambios visibles ya conocidos, que pasan por esa aprobación antes de su tarea: (1) la **casilla de consentimiento en el primer paso** (R38, y su texto, que ahora viene de la landing); (2) **una sola entrada por
-    landing** (X3); (3) los ponentes de una landing son **los de la marca con permiso**, no los que se elijan por evento. Los tres se decidieron antes de esta regla y se muestran de todos modos.
+    landing** (X3). Ambos se decidieron antes de esta regla y se muestran de todos modos. **Elegir los ponentes de cada landing no cambia:** se conserva.
 
 ## Escenarios de aceptación (cada uno lleva `// Aceptación: 024-A#` en su prueba)
 **Campañas y pasos**
@@ -330,8 +330,12 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
 - **A62** **Carrera entre publicar y editar:** con dos pedidos a la vez, o la edición ocurre en `borrador` (en su sitio) antes de publicar, o ocurre ya publicada (retira y crea); nunca queda una pregunta editada en su sitio con una respuesta debajo.
 - **A63** Un aviso de Meta con firma ausente o mala no llama a `empresa_del_canal`; con firma válida, el puerto devuelve solo `(EmpresaId, CanalId)`.
 - **A64** El control `casilla_paso_1` de la revisión bloquea una página cuya casilla no esté en el primer paso, junto al contacto, o que envíe sin ella.
-- **A65** **Paridad visual:** la página de ejemplo portada (`sitio/src/eventos/ejemplo` de renaser-crm) y su original, capturadas a 390 y 1440 px, difieren menos que el umbral configurado; las únicas diferencias admitidas son las **aprobadas por el dueño** (casilla en el primer paso, una sola entrada, ponentes de la marca), y sin ellas la prueba falla.
+- **A65** **Paridad visual:** la página de ejemplo portada (`sitio/src/eventos/ejemplo` de renaser-crm) y su original, capturadas a 390 y 1440 px, difieren menos que el umbral configurado; las únicas diferencias admitidas son las **aprobadas por el dueño** (casilla en el primer paso y una sola entrada), y sin ellas la prueba falla.
 - **A66** Un cambio visible que el dueño no aprobó (otro color, fuente, espaciado o componente) hace fallar la prueba de paridad; cada cambio visible queda anotado en la tarea con la fecha de su aprobación.
+- **A67** Pedir la generación con una lista ordenada de ponentes guarda esa lista en el brief; el primero es el ponente por defecto del kit (`Ponente` sin id) y las fotos y videos del brief son los elegidos.
+- **A68** Pedir la generación **sin ningún ponente** da 422 «Elige al menos un ponente».
+- **A69** Un ponente que ya no es de tipo `ponente`, es de otra empresa o marca, o tiene el permiso vencido (`permiso_vence_el` pasado o `tiene_permiso` falso) detiene la generación, **al pedirla y otra vez al armarla**, con un motivo claro.
+- **A70** Una landing con un Pixel que no es el de su cuenta ni uno de los `pixel_meta` de su marca da 422.
 
 ## Criterios de éxito («terminado» se acuerda aquí, antes del código)
 1. `scripts/verificar.sh` en 0 (dominio, casos de uso con dobles, integración con PostgreSQL 18 con RLS rota a propósito,
