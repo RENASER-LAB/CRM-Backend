@@ -456,7 +456,8 @@ fn un_modulo_sin_entrada_http_no_necesita_consultas_en_inbound_pero_si_en_las_ot
 }
 
 #[test]
-fn solo_archivos_e_ia_estan_exentos_de_inbound_y_publicaciones_si_lo_tiene() {
-    assert_eq!(SIN_ENTRADA_HTTP, ["archivos", "ia"]);
+fn solo_archivos_ia_y_eventos_estan_exentos_de_inbound_y_publicaciones_si_lo_tiene() {
+    // `eventos` sale de la lista cuando T6 le dé sus rutas HTTP y su archivo de consultas en inbound.
+    assert_eq!(SIN_ENTRADA_HTTP, ["archivos", "ia", "eventos"]);
     assert!(modulos().join("publicaciones/inbound/src/consultas.rs").is_file());
 }
