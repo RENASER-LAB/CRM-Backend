@@ -118,7 +118,11 @@ enlaces_pago, pagos y reembolsos.
 3. **[020-E3]** Cupos libres = cupos − Σ(1 + acompañantes) de las no canceladas − ofertas vigentes; sin cupos definidos no hay límite; nunca es negativo.
 4. **[020-E4]** Lista de espera: se ofrece al más antiguo sin oferta y solo con cupo libre; la oferta dura 12 horas y, vencida (justo a las 12 horas ya venció), la persona vuelve al final de la cola, después de los que nunca tuvieron oferta, y se le puede ofrecer otra vez; nadie con una oferta vigente recibe otra.
 5. **[020-E5]** Inscripción registrada → confirmada; se cancela desde registrada o confirmada (y libera su cupo); la gratuita nace confirmada; cualquier otra transición falla.
-6. **[020-E6]** Un evento nuevo nace con 3 recordatorios (confirmación, 24 h antes con el QR y 2 h antes), con su hora según la fecha; uno con la hora ya pasada se manda de inmediato.
+6. **[020-E6]** Un evento nuevo nace con 3 recordatorios (confirmación, 24 h antes con el QR y 2 h antes), con su hora según la fecha; uno con la hora ya pasada se manda de inmediato, y al cambiar la fecha se reprograman los no enviados de 24 h y 2 h (la confirmación no se mueve).
 7. **[020-E7]** Una fecha que termina antes de empezar o unos acompañantes negativos no se construyen.
+8. **[020-E8]** Crear un evento guarda producto, evento, fecha y 3 recordatorios; si algo falla, no queda nada a medias.
+9. **[020-E9]** Dos inscripciones a la vez no pasan de los cupos y nunca repiten código; dos ofertas a la vez no ofrecen el mismo cupo.
+10. **[020-E10]** Cada recordatorio programado registra su envío una sola vez por inscripción.
+11. **[020-E11]** Seguridad: ninguna tabla de eventos deja ver ni escribir lo de otra empresa (RLS rota a propósito).
 
 ### HTTP y E2E

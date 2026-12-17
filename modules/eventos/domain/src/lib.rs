@@ -13,7 +13,7 @@ mod inscripcion;
 mod recordatorios;
 
 pub use codigo::{CodigoEntrada, PREFIJO_SIN_LETRAS, PrefijoCodigo};
-pub use cupos::{Cupos, alcanza_para, cupos_libres};
+pub use cupos::{Cupos, alcanza_para, cupos_libres, cupos_libres_de_cifras};
 pub use error::ErrorEventos;
 pub use espera::{
     DURACION_OFERTA, EsperaDeCupo, Oferta, ofertas_vencidas, ofrecer_cupo, orden_de_cola, siguiente_a_ofrecer,
@@ -32,3 +32,5 @@ pub use recordatorios::{
 mod pruebas_espera;
 #[cfg(test)]
 mod pruebas_inscripcion;
+#[cfg(test)]
+mod pruebas_recordatorios;

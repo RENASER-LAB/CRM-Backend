@@ -32,22 +32,34 @@ impl Cupos {
 }
 
 /// Cupos libres = cupos − Σ(1 + acompañantes) de las no canceladas − ofertas vigentes en `ahora`. `None` si no hay límite;
-/// nunca es negativo. Un desborde de la suma es [`ErrorEventos::Desborde`].
+/// nunca es negativo. Un desborde de la suma es [`ErrorEventos::Desborde`]. Suma lo que ocupa cada inscripción y cuenta las
+/// ofertas vigentes; el resto lo resuelve [`cupos_libres_de_cifras`]. La lista de espera que recibe ya excluye a quienes
+/// cumplieron su oferta (los que tienen una inscripción no cancelada en la fecha).
 pub fn cupos_libres(
     cupos: Cupos,
     inscripciones: &[Inscripcion],
     espera: &[EsperaDeCupo],
     ahora: OffsetDateTime,
 ) -> Result<Option<u32>, ErrorEventos> {
-    let Some(total) = cupos.0 else { return Ok(None) };
     let de_inscritos = inscripciones
         .iter()
         .try_fold(0u32, |suma, i| suma.checked_add(i.ocupa()))
         .ok_or(ErrorEventos::Desborde)?;
     let ofertas = espera.iter().filter(|e| e.tiene_oferta_vigente(ahora)).count();
-    let ocupados = u32::try_from(ofertas)
-        .ok()
-        .and_then(|o| de_inscritos.checked_add(o))
+    let ofertas = u32::try_from(ofertas).map_err(|_| ErrorEventos::Desborde)?;
+    cupos_libres_de_cifras(cupos, de_inscritos, ofertas)
+}
+
+/// Lo mismo con las cifras ya contadas: `ocupados` (personas de las inscripciones no canceladas) y `ofertas_vigentes`. Es la que
+/// usa el adaptador de PostgreSQL, que suma las personas con `SUM` en la base. Sin límite devuelve `None`.
+pub fn cupos_libres_de_cifras(
+    cupos: Cupos,
+    ocupados: u32,
+    ofertas_vigentes: u32,
+) -> Result<Option<u32>, ErrorEventos> {
+    let Some(total) = cupos.0 else { return Ok(None) };
+    let ocupados = ocupados
+        .checked_add(ofertas_vigentes)
         .ok_or(ErrorEventos::Desborde)?;
     Ok(Some(total.saturating_sub(ocupados)))
 }
@@ -170,6 +182,22 @@ mod pruebas {
         let c = Cupos::limitados(i32::MAX).unwrap();
         assert_eq!(
             cupos_libres(c, &grandes, &[], lima(2026, 11, 23, 9, 0)),
+            Err(ErrorEventos::Desborde)
+        );
+    }
+
+    #[test]
+    fn con_las_cifras_ya_contadas_da_lo_mismo() {
+        // Aceptación: 020-E3
+        let c = Cupos::limitados(10).unwrap();
+        assert_eq!(cupos_libres_de_cifras(c, 6, 1), Ok(Some(3)));
+        assert_eq!(cupos_libres_de_cifras(c, 10, 5), Ok(Some(0)), "nunca negativo");
+        assert_eq!(
+            cupos_libres_de_cifras(Cupos::ILIMITADOS, u32::MAX, u32::MAX),
+            Ok(None)
+        );
+        assert_eq!(
+            cupos_libres_de_cifras(c, u32::MAX, 1),
             Err(ErrorEventos::Desborde)
         );
     }
