@@ -15,7 +15,7 @@ pub use escritura::{
 pub use invitaciones::{
     AltaInvitacion, BuscarInvitacion, CuentasDeAcceso, DatosDelCorreo, EnviarInvitacion,
     ErrorCorreoInvitacion, ErrorCuentas, ErrorGuardarInvitacion, GeneradorDeTokens, GuardarInvitacion,
-    InvitacionGuardada, Reloj,
+    InvitacionGuardada, Reenvio, Reloj,
 };
 pub use lectura::{
     LeerInvitaciones, LeerMarcasDePersona, LeerMiembros, LeerPermisosRol, LeerRoles, PersonaConMarcas,

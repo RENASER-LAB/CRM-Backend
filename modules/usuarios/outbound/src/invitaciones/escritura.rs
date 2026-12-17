@@ -13,7 +13,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use usuarios_application::ports::outbound::{
     AltaInvitacion, BuscarInvitacion, ErrorGuardar, ErrorGuardarInvitacion, GuardarInvitacion,
-    InvitacionGuardada,
+    InvitacionGuardada, Reenvio,
 };
 use usuarios_domain::{
     ESPERA_ENTRE_ENVIOS, Invitacion, InvitacionId, MAX_ENVIOS_POR_INVITACION, MAX_INVITACIONES_POR_VENTANA,
@@ -179,16 +179,22 @@ impl GuardarInvitacion for EscrituraInvitacionesPg {
     /// renueva el plazo, solo si sigue pendiente, se mandó menos de [`MAX_ENVIOS_POR_INVITACION`] veces y pasó
     /// [`ESPERA_ENTRE_ENVIOS`] desde el último envío (todo en el `WHERE`, así que dos reenvíos a la vez no pasan los dos: el
     /// segundo espera la fila y vuelve a mirar). Si no toca filas, [`por_que_no_reenviar`] dice si no existe, si ya no está
-    /// pendiente o qué tope se pasó. Anota `reenviar`.
+    /// pendiente o qué tope se pasó. Con la fila que devolvió el `UPDATE`, aplica la regla del Administrador (la de
+    /// [`GuardarInvitacion::crear`]) antes de anotar: si no se cumple sale sin confirmar y se deshace el cambio de token. Anota
+    /// `reenviar`.
     async fn reenviar(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
         id: InvitacionId,
-        token: &str,
-        expira_en: OffsetDateTime,
-        ahora: OffsetDateTime,
+        reenvio: &Reenvio<'_>,
     ) -> Result<InvitacionGuardada, ErrorGuardarInvitacion> {
+        let Reenvio {
+            token,
+            expira_en,
+            ahora,
+            facultad,
+        } = *reenvio;
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let fila: Option<FilaInvitacion> = sqlx::query_as(invitacion_escrita_sql!(concat!(
             "UPDATE usuarios.invitaciones SET token_hash = ",
@@ -209,6 +215,10 @@ impl GuardarInvitacion for EscrituraInvitacionesPg {
         let Some(fila) = fila else {
             return Err(por_que_no_reenviar(&mut tx, empresa, id, ahora).await?);
         };
+        // La misma regla que al crear, con el rol que devolvió este mismo UPDATE; si no se cumple, se deshace el cambio de token.
+        if !facultad.puede_cambiar_rol(None, fila.es_administrador()) {
+            return Err(ErrorGuardarInvitacion::SoloAdministrador);
+        }
         anotar(&mut tx, &fila.al_reenviar(autor)?).await?;
         tx.commit().await.map_err(error_almacen)?;
         Ok(fila.a_guardada()?)
@@ -241,23 +251,27 @@ impl GuardarInvitacion for EscrituraInvitacionesPg {
     }
 
     /// En una transacción fijada a la empresa de la invitación: la pasa a aceptada con un `UPDATE` que exige que SIGA
-    /// pendiente y vigente en `ahora` (si dos pedidos compiten, uno solo toca la fila), crea la persona si es nueva
+    /// pendiente y vigente en `ahora` y que su hash sea el del `token` con que se acepta (un reenvío simultáneo cambia el hash e
+    /// invalida de verdad al token anterior; si dos pedidos compiten, uno solo toca la fila), crea la persona si es nueva
     /// ([`persona_de_correo`]) y su membresía con el rol y el nombre de la invitación, y anota `aceptar` y `agregar` con la
     /// persona como autora. Si la persona ya era miembro, deshace todo.
     async fn aceptar(
         &self,
         invitacion: &Invitacion,
+        token: &str,
         ahora: OffsetDateTime,
     ) -> Result<Miembro, ErrorGuardarInvitacion> {
         let empresa = invitacion.empresa;
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let fila: Option<FilaInvitacion> = sqlx::query_as(invitacion_escrita_sql!(
+        let fila: Option<FilaInvitacion> = sqlx::query_as(invitacion_escrita_sql!(concat!(
             "UPDATE usuarios.invitaciones SET estado = 'aceptada', aceptada_en = $3, actualizado_en = $3
-             WHERE empresa_id = $1 AND id = $2 AND estado = 'pendiente' AND expira_en > $3"
-        ))
+             WHERE empresa_id = $1 AND id = $2 AND estado = 'pendiente' AND expira_en > $3 AND token_hash = ",
+            hash_sql!("$4")
+        )))
         .bind(empresa.valor())
         .bind(invitacion.id.valor())
         .bind(ahora)
+        .bind(token)
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_almacen)?;

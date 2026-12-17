@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use time::OffsetDateTime;
-use usuarios_application::ports::outbound::{AltaInvitacion, ErrorGuardarInvitacion, GuardarInvitacion};
+use usuarios_application::ports::outbound::{AltaInvitacion, ErrorGuardarInvitacion, GuardarInvitacion, Reenvio};
 use usuarios_domain::{
     Facultad, MAX_ENVIOS_POR_INVITACION, MAX_INVITACIONES_POR_VENTANA, NuevaInvitacion, TopeDeCorreo,
 };
@@ -816,11 +816,12 @@ async fn si_la_fila_de_auditoria_falla_la_invitacion_no_se_guarda_ni_se_acepta()
         admin_plataforma: true,
         membresias: vec![],
     });
+    let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let alta = AltaInvitacion {
         nueva: &nueva,
         rol: rol_id,
         invitado_por: None,
-        token: &format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()),
+        token: &token,
         expira_en: OffsetDateTime::now_utc() + time::Duration::days(7),
         ahora: OffsetDateTime::now_utc(),
         facultad: Facultad::ConAdministrador,
@@ -835,7 +836,7 @@ async fn si_la_fila_de_auditoria_falla_la_invitacion_no_se_guarda_ni_se_acepta()
     let g = escritura.crear(&autor, eid, &alta).await.unwrap();
     let r = plataforma::auditoria::con_id_de_pedido(
         malo,
-        escritura.aceptar(&g.invitacion, OffsetDateTime::now_utc()),
+        escritura.aceptar(&g.invitacion, &token, OffsetDateTime::now_utc()),
     )
     .await;
     assert!(r.is_err());
@@ -1038,6 +1039,97 @@ async fn quien_solo_maneja_invitaciones_no_invita_administradores_pero_si_los_de
         assert_eq!(s, StatusCode::CREATED, "{v}");
         assert_eq!(v["rol"]["nombre"], "Administrador");
     }
+}
+
+// Aceptación: 013-R13
+// Seguridad: quien solo tiene invitaciones:manejar no reenvía una invitación de Administrador: 403, y ni cambia el token, ni sale
+// correo, ni queda auditoría. Las de los demás roles sí las reenvía.
+#[tokio::test]
+async fn quien_solo_maneja_invitaciones_no_reenvia_las_de_administrador() {
+    let Some(m) = mundo(false).await else { return };
+    let e = escenario(&m.app).await;
+    dar_invitaciones_a_gerencia(&m, &e).await;
+    let (jefa, ana) = (correo("jefa"), correo("ana"));
+    let (_, de_admin) = invitar(&m, &e, &jefa, "Administrador", "google").await;
+    let (_, de_marketing) = invitar(&m, &e, &ana, "Marketing", "google").await;
+    let (de_admin, de_marketing) = (
+        de_admin["id"].as_str().unwrap().to_owned(),
+        de_marketing["id"].as_str().unwrap().to_owned(),
+    );
+    for id in [&de_admin, &de_marketing] {
+        envejecer_el_envio(&m.pool, &e.empresa, id).await;
+    }
+    let reenviar = |sesion: String, id: String| {
+        let (app, ruta) = (m.app.clone(), format!("{}/{id}/reenviar", e.url()));
+        async move {
+            let (s, v, _) = pedir_como(&app, Some(&sesion), Method::POST, &ruta, None).await;
+            (s, v["error"]["codigo"].as_str().map(str::to_owned))
+        }
+    };
+    let hash_antes = de_la_invitacion(&m.pool, &e.empresa, &de_admin, "token_hash").await;
+    // El camino que falla: 403 `solo_administrador` y nada cambia.
+    assert_eq!(
+        reenviar(e.como_gerencia(), de_admin.clone()).await,
+        (StatusCode::FORBIDDEN, Some("solo_administrador".into()))
+    );
+    assert_eq!(de_la_invitacion(&m.pool, &e.empresa, &de_admin, "token_hash").await, hash_antes);
+    assert_eq!(de_la_invitacion(&m.pool, &e.empresa, &de_admin, "envios").await, "1");
+    assert_eq!(correos_a(&m.pool, &e.empresa, &jefa).await.len(), 1, "no salió otro correo");
+    assert_eq!(auditorias(&m.pool, &e.empresa, "reenviar", "invitacion").await, 0);
+    // La de Marketing sí la reenvía Gerencia; la de Administrador, el Administrador de la empresa.
+    assert_eq!(reenviar(e.como_gerencia(), de_marketing).await, (StatusCode::OK, None));
+    assert_eq!(reenviar(e.como_admin(), de_admin.clone()).await, (StatusCode::OK, None));
+    assert_eq!(correos_a(&m.pool, &e.empresa, &jefa).await.len(), 2);
+}
+
+// Aceptación: 013-R6
+// Seguridad: aceptar exige, en el mismo `UPDATE`, que el hash guardado sea el del token con que se acepta: si un reenvío cambió el
+// token entre buscar la invitación y aceptarla, el token anterior ya no sirve (la búsqueda sola no lo cubre).
+#[tokio::test]
+async fn tras_un_reenvio_el_token_anterior_no_acepta_aunque_ya_se_hubiera_buscado() {
+    let Some(m) = mundo(false).await else { return };
+    let e = escenario(&m.app).await;
+    let escritura = EscrituraInvitacionesPg::nuevo(m.pool.clone());
+    let eid = EmpresaId::desde(Uuid::parse_str(&e.empresa).unwrap());
+    let rol_id = RolId::desde(Uuid::parse_str(&rol(&m.app, &e.empresa, "Marketing").await).unwrap());
+    let rosa = correo("rosa");
+    let nueva = NuevaInvitacion::validar(&rosa, "Rosa Quispe", "google").unwrap();
+    let autor = Autor::equipo(&Actor {
+        usuario: None,
+        admin_plataforma: true,
+        membresias: vec![],
+    });
+    let nuevo_token = || format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    let (viejo, nuevo) = (nuevo_token(), nuevo_token());
+    let ahora = OffsetDateTime::now_utc();
+    let alta = AltaInvitacion {
+        nueva: &nueva,
+        rol: rol_id,
+        invitado_por: None,
+        token: &viejo,
+        expira_en: ahora + time::Duration::days(7),
+        ahora,
+        facultad: Facultad::ConAdministrador,
+    };
+    // La invitación ya buscada con el token viejo (lo que hace el caso de uso antes de aceptar) y, mientras, un reenvío.
+    let buscada = escritura.crear(&autor, eid, &alta).await.unwrap().invitacion;
+    let despues = ahora + time::Duration::minutes(2);
+    let reenvio = Reenvio {
+        token: &nuevo,
+        expira_en: despues + time::Duration::days(7),
+        ahora: despues,
+        facultad: Facultad::ConAdministrador,
+    };
+    escritura.reenviar(&autor, eid, buscada.id, &reenvio).await.unwrap();
+    // El camino que falla: con el token viejo no acepta, y la invitación sigue pendiente y sin membresía.
+    let r = escritura.aceptar(&buscada, &viejo, despues).await;
+    assert_eq!(r.unwrap_err(), ErrorGuardarInvitacion::NoPendiente);
+    let id = buscada.id.to_string();
+    assert_eq!(de_la_invitacion(&m.pool, &e.empresa, &id, "estado").await, "pendiente");
+    assert!(!es_miembro(&m, &e.empresa, &rosa).await);
+    // Con el nuevo, sí.
+    escritura.aceptar(&buscada, &nuevo, despues).await.unwrap();
+    assert_eq!(de_la_invitacion(&m.pool, &e.empresa, &id, "estado").await, "aceptada");
 }
 
 // Aceptación: 013-R14

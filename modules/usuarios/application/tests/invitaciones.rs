@@ -11,7 +11,7 @@ use time::{Duration, OffsetDateTime};
 use usuarios_application::ports::outbound::{
     AltaInvitacion, BuscarInvitacion, ConsultaEmpresa, CuentasDeAcceso, DatosDelCorreo, EnviarInvitacion,
     ErrorCorreoInvitacion, ErrorCuentas, ErrorGuardarInvitacion, EstadoEmpresa, GeneradorDeTokens,
-    GuardarInvitacion, InvitacionGuardada, LeerInvitaciones, Reloj,
+    GuardarInvitacion, InvitacionGuardada, LeerInvitaciones, Reenvio, Reloj,
 };
 use usuarios_application::{
     ComandosInvitaciones, ConsultasInvitaciones, ErrorInvitaciones, InvitacionVista, InvitarPersona,
@@ -227,16 +227,20 @@ impl GuardarInvitacion for Mundo {
         _autor: &Autor,
         empresa: EmpresaId,
         id: InvitacionId,
-        token: &str,
-        expira_en: OffsetDateTime,
-        ahora: OffsetDateTime,
+        r: &Reenvio<'_>,
     ) -> Result<InvitacionGuardada, ErrorGuardarInvitacion> {
+        let (token, expira_en, ahora) = (r.token, r.expira_en, r.ahora);
         let i = self.tomar(empresa, id)?;
         let mut v = self.invitaciones.lock().unwrap();
         if !v[i].invitacion.se_puede_cambiar() {
             return Err(ErrorGuardarInvitacion::NoPendiente);
         }
         Invitacion::comprobar_reenvio(v[i].invitacion.envios, v[i].ultimo_envio, ahora)?;
+        // Como el adaptador: la regla del Administrador con el rol de la invitación.
+        let es_admin = usuarios_domain::es_rol_administrador(&v[i].rol_nombre, v[i].rol_es_sistema);
+        if !r.facultad.puede_cambiar_rol(None, es_admin) {
+            return Err(ErrorGuardarInvitacion::SoloAdministrador);
+        }
         v[i].token = token.to_owned();
         v[i].invitacion.envios += 1;
         v[i].invitacion.expira_en = expira_en;
@@ -270,12 +274,13 @@ impl GuardarInvitacion for Mundo {
     async fn aceptar(
         &self,
         invitacion: &Invitacion,
+        token: &str,
         ahora: OffsetDateTime,
     ) -> Result<Miembro, ErrorGuardarInvitacion> {
         let i = self.tomar(invitacion.empresa, invitacion.id)?;
         let mut v = self.invitaciones.lock().unwrap();
-        // Como el UPDATE condicionado de PostgreSQL: solo si sigue pendiente y vigente.
-        if !v[i].invitacion.se_puede_cambiar() || v[i].invitacion.vencida_en(ahora) {
+        // Como el UPDATE condicionado de PostgreSQL: solo si sigue pendiente, vigente y con ese mismo token.
+        if !v[i].invitacion.se_puede_cambiar() || v[i].invitacion.vencida_en(ahora) || v[i].token != token {
             return Err(ErrorGuardarInvitacion::NoPendiente);
         }
         v[i].invitacion.estado = EstadoInvitacion::Aceptada;
@@ -715,11 +720,9 @@ async fn si_dos_aceptan_a_la_vez_y_pierde_la_carrera_tambien_es_no_valida() {
             a: &Autor,
             e: EmpresaId,
             i: InvitacionId,
-            t: &str,
-            x: OffsetDateTime,
-            h: OffsetDateTime,
+            r: &Reenvio<'_>,
         ) -> Result<InvitacionGuardada, ErrorGuardarInvitacion> {
-            self.0.reenviar(a, e, i, t, x, h).await
+            self.0.reenviar(a, e, i, r).await
         }
         async fn anular(
             &self,
@@ -732,6 +735,7 @@ async fn si_dos_aceptan_a_la_vez_y_pierde_la_carrera_tambien_es_no_valida() {
         async fn aceptar(
             &self,
             _: &Invitacion,
+            _: &str,
             _: OffsetDateTime,
         ) -> Result<Miembro, ErrorGuardarInvitacion> {
             Err(ErrorGuardarInvitacion::NoPendiente)

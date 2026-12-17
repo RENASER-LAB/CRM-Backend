@@ -44,6 +44,17 @@ pub struct AltaInvitacion<'a> {
     pub facultad: Facultad,
 }
 
+/// Lo que hace falta para reenviar una invitación. El token va en claro solo hasta el almacén, que guarda su hash.
+#[derive(Debug)]
+pub struct Reenvio<'a> {
+    pub token: &'a str,
+    pub expira_en: OffsetDateTime,
+    /// La hora del [`Reloj`] del caso de uso: la del envío y el extremo de la espera mínima.
+    pub ahora: OffsetDateTime,
+    /// Lo que puede hacer quien reenvía con el rol de Administrador ([`Facultad::de`]).
+    pub facultad: Facultad,
+}
+
 /// Una invitación guardada, con el nombre del rol y si es del sistema (lo necesita el correo y la vista).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvitacionGuardada {
@@ -71,14 +82,14 @@ pub trait GuardarInvitacion: Send + Sync {
     /// servir. Anota `reenviar`. Solo si ya pasó [`usuarios_domain::ESPERA_ENTRE_ENVIOS`] desde el último envío
     /// ([`TopeDeCorreo::EnvioMuyReciente`]) y no se llegó a [`usuarios_domain::MAX_ENVIOS_POR_INVITACION`]
     /// ([`TopeDeCorreo::DemasiadosEnvios`]), contados a la hora `ahora` del [`Reloj`]; dos reenvíos a la vez no pasan los dos.
+    /// Si el rol de la invitación es el de Administrador y la facultad no lo permite ([`Facultad::puede_cambiar_rol`]), con el
+    /// rol que devuelve el mismo `UPDATE`: [`ErrorGuardarInvitacion::SoloAdministrador`] y no cambia nada.
     fn reenviar(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
         id: InvitacionId,
-        token: &str,
-        expira_en: OffsetDateTime,
-        ahora: OffsetDateTime,
+        reenvio: &Reenvio<'_>,
     ) -> impl Future<Output = Result<InvitacionGuardada, ErrorGuardarInvitacion>> + Send;
     /// Deja la pendiente anulada, sin borrarla. Anota `anular`.
     fn anular(
@@ -89,10 +100,13 @@ pub trait GuardarInvitacion: Send + Sync {
     ) -> impl Future<Output = Result<InvitacionGuardada, ErrorGuardarInvitacion>> + Send;
     /// En una transacción: pasa la invitación a aceptada solo si SIGUE pendiente y vigente en `ahora` (si dos pedidos
     /// compiten gana uno), crea la persona si es nueva (o reutiliza la existente) y su membresía con el rol de la
-    /// invitación, y anota `aceptar` y `agregar`. [`ErrorGuardarInvitacion::NoPendiente`] si ya no lo está.
+    /// invitación, y anota `aceptar` y `agregar`. El mismo `UPDATE` exige además que el hash guardado sea el del `token` con el
+    /// que se acepta: si un reenvío cambió el token mientras tanto, el anterior ya no sirve de verdad.
+    /// [`ErrorGuardarInvitacion::NoPendiente`] si ya no lo está.
     fn aceptar(
         &self,
         invitacion: &Invitacion,
+        token: &str,
         ahora: OffsetDateTime,
     ) -> impl Future<Output = Result<Miembro, ErrorGuardarInvitacion>> + Send;
 }

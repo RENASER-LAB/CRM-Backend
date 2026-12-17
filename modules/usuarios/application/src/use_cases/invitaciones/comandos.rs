@@ -6,7 +6,7 @@ use super::error::ErrorInvitaciones;
 use crate::ports::inbound::{ComandosInvitaciones, InvitarPersona};
 use crate::ports::outbound::{
     AltaInvitacion, BuscarInvitacion, ConsultaEmpresa, CuentasDeAcceso, DatosDelCorreo, EnviarInvitacion,
-    ErrorCuentas, EstadoEmpresa, GeneradorDeTokens, GuardarInvitacion, InvitacionGuardada, Reloj,
+    ErrorCuentas, EstadoEmpresa, GeneradorDeTokens, GuardarInvitacion, InvitacionGuardada, Reenvio, Reloj,
 };
 use crate::vista::{AceptadaVista, InvitacionVista, MiembroVista, RolVista};
 use kernel::{Acceso, Actor, Autor, EmpresaId, Permiso};
@@ -176,8 +176,9 @@ where
     }
 
     /// Con [`GuardarInvitacion::reenviar`] cambia el token (el anterior deja de servir) y renueva el plazo, si no se pasó el
-    /// tope de envíos ni la espera mínima (con la hora de [`Reloj`]); después lo manda otra vez con [`Self::mandar`], que
-    /// repite la cuenta (idempotente) y el correo con el nuevo número de envío.
+    /// tope de envíos ni la espera mínima (con la hora de [`Reloj`]) y si, siendo de Administrador, la [`Facultad`] del actor
+    /// lo permite; después lo manda otra vez con [`Self::mandar`], que repite la cuenta (idempotente) y el correo con el nuevo
+    /// número de envío.
     async fn reenviar(
         &self,
         actor: &Actor,
@@ -193,9 +194,12 @@ where
                 &Autor::equipo(actor),
                 empresa,
                 id,
-                &token,
-                Invitacion::vence_desde(ahora),
-                ahora,
+                &Reenvio {
+                    token: &token,
+                    expira_en: Invitacion::vence_desde(ahora),
+                    ahora,
+                    facultad: Facultad::de(actor, empresa),
+                },
             )
             .await?;
         self.mandar(&guardada, &token).await?;
@@ -245,7 +249,7 @@ where
         }
         let miembro = self
             .almacen
-            .aceptar(&invitacion, ahora)
+            .aceptar(&invitacion, token, ahora)
             .await
             .map_err(|e| match e {
                 crate::ports::outbound::ErrorGuardarInvitacion::NoPendiente => {
