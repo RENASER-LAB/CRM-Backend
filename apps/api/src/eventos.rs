@@ -5,14 +5,17 @@
 
 use crate::{ConsultasDeContactos, ConsultasDeEmpresas, PersonasConMarcas, personas_con_marcas};
 use contactos_api::{ConsultaContactos, ContactoResumen, ErrorBuscarContactos, ErrorResumenes};
+use empresas_application::ServicioConsultasEmpresas;
+use empresas_outbound::LecturaEmpresasPg;
 use eventos_application::{
-    ComandosDeEspera, ComandosDeEventos, ComandosDeInscripciones, ComandosDePuerta, ComandosDeRecordatorios,
-    ConsultasDeEventos, Entorno,
+    ComandosDeEspera, ComandosDeEventos, ComandosDeInscripciones, ComandosDePuerta, ConsultasDeEventos,
+    Entorno, TrabajoDeOfertas,
 };
 use eventos_outbound::{
     CambioDeProducto, ContactosPorApi, EmpresasPorApi, EscrituraEventosPg, LecturaEventosPg,
-    MarcasVisiblesDeUsuarios, RelojDelSistema, SinPlantillasAsignadas, VentasEnTransaccion, VentasPorApi,
-    cancelar_inscripciones_de_items, confirmar_inscripciones_de_items, separacion_de_items,
+    MarcasVisiblesDeUsuarios, OfertasVencidasPg, RelojDelSistema, SinPlantillasAsignadas,
+    VentasEnTransaccion, VentasPorApi, cancelar_inscripciones_de_items, confirmar_inscripciones_de_items,
+    separacion_de_items,
 };
 use kernel::{Autor, ContactoId, EmpresaId, ErrorAlmacen};
 use sqlx::{PgConnection, PgPool};
@@ -66,6 +69,17 @@ impl VentasEnTransaccion for VentasDeEventos {
         pedido: PedidoNuevo,
     ) -> Result<PedidoCreado, ErrorVentasApi> {
         ventas_outbound::crear_pedido_en(transaccion, autor, empresa, &pedido).await
+    }
+
+    /// Llama a [`ventas_outbound::anular_pedido_del_item_en`].
+    async fn anular_pedido_del_item(
+        &self,
+        transaccion: &mut PgConnection,
+        empresa: EmpresaId,
+        autor: &Autor,
+        item: ItemPedidoId,
+    ) -> Result<(), ErrorVentasApi> {
+        ventas_outbound::anular_pedido_del_item_en(transaccion, autor, empresa, item).await
     }
 }
 
@@ -194,15 +208,6 @@ pub type ComandosDeEsperaArmados = ComandosDeEspera<
     LecturaEventosPg,
     Escritura,
 >;
-pub type ComandosDeRecordatoriosArmados = ComandosDeRecordatorios<
-    EmpresasPorApi<ConsultasDeEmpresas>,
-    MarcasVisiblesDeUsuarios<PersonasConMarcas>,
-    RelojDelSistema,
-    Ventas,
-    Escritura,
-    Escritura,
-    Escritura,
->;
 pub type ConsultasDeEventosArmadas = ConsultasDeEventos<
     EmpresasPorApi<ConsultasDeEmpresas>,
     MarcasVisiblesDeUsuarios<PersonasConMarcas>,
@@ -222,7 +227,6 @@ pub struct ServiciosDeEventos {
     pub inscripciones: Arc<ComandosDeInscripcionesArmados>,
     pub puerta: Arc<ComandosDePuertaArmados>,
     pub espera: Arc<ComandosDeEsperaArmados>,
-    pub recordatorios: Arc<ComandosDeRecordatoriosArmados>,
     pub consultas: Arc<ConsultasDeEventosArmadas>,
 }
 
@@ -269,19 +273,7 @@ pub fn servicios_de_eventos(
             cargar: escritura(),
             guardar: escritura(),
         }),
-        espera: Arc::new(ComandosDeEspera {
-            entorno: entorno(),
-            productos: ventas(),
-            eventos: lectura(),
-            guardar: escritura(),
-        }),
-        recordatorios: Arc::new(ComandosDeRecordatorios {
-            entorno: entorno(),
-            productos: ventas(),
-            recordatorios: escritura(),
-            inscripciones: escritura(),
-            guardar: escritura(),
-        }),
+        espera: Arc::new(comandos_de_espera(pool, empresas)),
         consultas: Arc::new(ConsultasDeEventos {
             entorno: entorno(),
             productos: ventas(),
@@ -292,5 +284,45 @@ pub fn servicios_de_eventos(
             cobros: ventas(),
             compras: ventas(),
         }),
+    }
+}
+
+/// Los comandos de la lista de espera sobre el pool y la API de empresas. Los usan las rutas ([`servicios_de_eventos`]) y el
+/// trabajo que vence ofertas ([`trabajo_de_ofertas`]).
+fn comandos_de_espera(pool: &PgPool, empresas: &Arc<ConsultasDeEmpresas>) -> ComandosDeEsperaArmados {
+    ComandosDeEspera {
+        entorno: EntornoDeEventos {
+            empresas: EmpresasPorApi(Arc::clone(empresas)),
+            marcas: MarcasVisiblesDeUsuarios(personas_con_marcas(pool, empresas)),
+            reloj: RelojDelSistema,
+        },
+        productos: VentasPorApi(ServicioConsultasVentas::nuevo(LecturaVentasPg::nuevo(
+            pool.clone(),
+        ))),
+        eventos: LecturaEventosPg::nuevo(pool.clone()),
+        guardar: EscrituraEventosPg::nuevo(pool.clone(), VentasDeEventos),
+    }
+}
+
+/// El trabajo que vence ofertas armado: el buscador de todas las empresas ([`OfertasVencidasPg`]) y los comandos de espera.
+pub type TrabajoDeOfertasArmado = TrabajoDeOfertas<
+    OfertasVencidasPg,
+    EmpresasPorApi<ConsultasDeEmpresas>,
+    MarcasVisiblesDeUsuarios<PersonasConMarcas>,
+    RelojDelSistema,
+    Ventas,
+    LecturaEventosPg,
+    Escritura,
+>;
+
+/// Arma el trabajo que vence ofertas sobre el pool, con su propia consulta de empresas (por su API pública). Lo mueve
+/// [`crate::trabajador_de_ofertas`].
+pub fn trabajo_de_ofertas(pool: &PgPool) -> TrabajoDeOfertasArmado {
+    let empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
+        pool.clone(),
+    )));
+    TrabajoDeOfertas {
+        buscar: OfertasVencidasPg::nuevo(pool.clone()),
+        espera: Arc::new(comandos_de_espera(pool, &empresas)),
     }
 }

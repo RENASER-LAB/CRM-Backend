@@ -1,11 +1,13 @@
 //! Comandos de la lista de espera: anotar a alguien al final de la cola, ofrecerle el cupo a quien toca y vencer las ofertas
-//! (ofrecer a los siguientes mientras haya cupo libre). El permiso es `inscripciones:manejar`. El orden de la cola y las 12
-//! horas son del dominio (`ofrecer_cupo`), que aplica el adaptador dentro de su transacción con la fecha bloqueada.
+//! (ofrecer a los siguientes mientras haya cupo libre), a pedido de una persona o del trabajo que vence ofertas. El permiso de
+//! las personas es `inscripciones:manejar`. El orden de la cola y las 12 horas son del dominio (`ofrecer_cupo`), que aplica el
+//! adaptador dentro de su transacción con la fecha bloqueada.
 
 use super::acceso::{Entorno, producto_visible};
 use super::error::ErrorDeEventos;
 use crate::ports::outbound::{
-    ConsultaEmpresa, GuardarEspera, LeerEventos, LeerMarcasVisibles, LeerProductos, OfertaHecha, Reloj,
+    ConsultaEmpresa, EstadoEmpresa, GuardarEspera, LeerEventos, LeerMarcasVisibles, LeerProductos,
+    OfertaHecha, Reloj,
 };
 use eventos_api::{EsperaId, FechaEventoId};
 use kernel::{Actor, Autor, ContactoId, EmpresaId, MarcasVisibles, Permiso};
@@ -86,8 +88,8 @@ where
             .await?)
     }
 
-    /// Vence las ofertas: las vencidas ya no reservan cupo y esas personas vuelven al final de la cola, así que se ofrece a los
-    /// que siguen mientras quede cupo libre (hasta [`MAX_OFERTAS_POR_PASADA`]). Devuelve las ofertas que hizo.
+    /// Vence las ofertas de una fecha a pedido de una persona: decide el acceso y ofrece con [`Self::ofrecer_mientras_haya`]
+    /// a su nombre. Devuelve las ofertas que hizo.
     pub async fn vencer_ofertas(
         &self,
         actor: &Actor,
@@ -99,13 +101,46 @@ where
             .decidir(actor, empresa, Permiso::InscripcionesManejar, true)
             .await?;
         self.fecha_visible(&marcas, empresa, fecha).await?;
-        let autor = Autor::equipo(actor);
+        self.ofrecer_mientras_haya(empresa, &Autor::equipo(actor), fecha)
+            .await
+    }
+
+    /// Lo mismo que [`Self::vencer_ofertas`] pero sin persona: lo pide el trabajo que vence ofertas
+    /// ([`super::TrabajoDeOfertas`]) y la auditoría dice «sistema». No hay actor que autorizar, pero la empresa tiene que
+    /// existir y estar activa (una suspendida no cambia) y la fecha, existir.
+    pub async fn vencer_ofertas_como_sistema(
+        &self,
+        empresa: EmpresaId,
+        fecha: FechaEventoId,
+    ) -> Result<Vec<OfertaHecha>, ErrorDeEventos> {
+        match self.entorno.empresas.estado(empresa).await? {
+            None => return Err(ErrorDeEventos::EmpresaNoExiste),
+            Some(EstadoEmpresa::Suspendida) => return Err(ErrorDeEventos::EmpresaSuspendida),
+            Some(EstadoEmpresa::Activa) => {}
+        }
+        self.eventos
+            .fecha(empresa, fecha)
+            .await?
+            .ok_or(ErrorDeEventos::NoExiste)?;
+        self.ofrecer_mientras_haya(empresa, &Autor::sistema(), fecha)
+            .await
+    }
+
+    /// Las vencidas ya no reservan cupo y esas personas vuelven al final de la cola, así que ofrece a los que siguen mientras
+    /// quede cupo libre (hasta [`MAX_OFERTAS_POR_PASADA`]), cada una con `ofrecer_siguiente` y la fecha bloqueada. La usan
+    /// [`Self::vencer_ofertas`] y [`Self::vencer_ofertas_como_sistema`].
+    async fn ofrecer_mientras_haya(
+        &self,
+        empresa: EmpresaId,
+        autor: &Autor,
+        fecha: FechaEventoId,
+    ) -> Result<Vec<OfertaHecha>, ErrorDeEventos> {
         let mut hechas = Vec::new();
         while hechas.len() < MAX_OFERTAS_POR_PASADA {
             let ahora = self.entorno.ahora();
             match self
                 .guardar
-                .ofrecer_siguiente(empresa, &autor, fecha, ahora)
+                .ofrecer_siguiente(empresa, autor, fecha, ahora)
                 .await?
             {
                 Some(oferta) => hechas.push(oferta),

@@ -3,7 +3,10 @@
 //! con SQL del dueño de la prueba (producción lo hace `apps/api` con las funciones de ventas; eventos nunca escribe en ventas).
 #![allow(dead_code, clippy::unwrap_used, clippy::panic)]
 
-use eventos_application::{EventoCreado, GuardarEvento, NuevoEvento, NuevoProducto, RecordatorioAProgramar};
+use eventos_application::{
+    CargarInscripcion, EventoCreado, GuardarEspera, GuardarEvento, GuardarInscripcion, NuevoEvento,
+    NuevoProducto, RecordatorioAProgramar,
+};
 use eventos_domain::{Cupos, FechaEvento, Modalidad, NuevaFecha, recordatorios_iniciales};
 use eventos_outbound::{CambioDeProducto, EscrituraEventosPg, LecturaEventosPg, VentasEnTransaccion};
 use kernel::{Autor, ContactoId, EmpresaId, MarcaId, PlantillaId, UsuarioId};
@@ -250,6 +253,16 @@ impl VentasEnTransaccion for VentasDePrueba {
     ) -> Result<PedidoCreado, ErrorVentasApi> {
         ventas_outbound::crear_pedido_en(t, autor, empresa, &p).await
     }
+
+    async fn anular_pedido_del_item(
+        &self,
+        t: &mut PgConnection,
+        empresa: EmpresaId,
+        autor: &Autor,
+        item: ventas_api::ItemPedidoId,
+    ) -> Result<(), ErrorVentasApi> {
+        ventas_outbound::anular_pedido_del_item_en(t, autor, empresa, item).await
+    }
 }
 
 pub type Escritura = EscrituraEventosPg<VentasDePrueba>;
@@ -345,6 +358,7 @@ pub fn pedida(
         gratuita,
         moneda: eventos_application::Moneda::Pen,
         ahora: hora(0),
+        creado_por: None,
     }
 }
 
@@ -357,4 +371,30 @@ pub async fn contar(b: &Bases, empresa: EmpresaId, tabla: &str) -> i64 {
         .fetch_one(&mut *tx)
         .await
         .unwrap()
+}
+
+/// Un evento de 1 cupo ocupado por el contacto 0, que luego se cancela: queda 1 cupo libre y los demás esperan.
+pub async fn con_un_cupo_libre(b: &Bases, e: &Entorno) -> eventos_application::EventoCreado {
+    let ev = crear_evento(b, e, "Taller", 0, Some(1)).await;
+    let w = escritura(b);
+    let h = w
+        .inscribir(e.empresa, &autor(), &pedida(&ev, e.contactos[0], 0, true))
+        .await
+        .unwrap();
+    let antes = CargarInscripcion::por_id(&w, e.empresa, h.id)
+        .await
+        .unwrap()
+        .unwrap()
+        .inscripcion;
+    let mut cancelada = antes.clone();
+    cancelada.cancelar().unwrap();
+    GuardarInscripcion::guardar_cambio(&w, e.empresa, &autor(), h.id, &antes, &cancelada)
+        .await
+        .unwrap();
+    for (i, c) in e.contactos.iter().enumerate().skip(1) {
+        w.anotar(e.empresa, &autor(), ev.fecha, *c, hora(i64::try_from(i).unwrap()))
+            .await
+            .unwrap();
+    }
+    ev
 }
