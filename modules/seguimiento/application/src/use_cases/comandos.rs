@@ -88,10 +88,10 @@ impl From<&TareaGuardada> for TareaVista {
 /// Los comandos, genéricos sobre el almacén de escritura, la consulta a empresas, el reloj, el módulo de contactos, el de personas y
 /// las marcas visibles (DIP).
 pub struct ServicioComandosSeguimiento<A, E, R, C, P, M> {
-    almacen: A,
-    empresas: E,
-    reloj: R,
-    contactos: C,
+    pub(super) almacen: A,
+    pub(super) empresas: E,
+    pub(super) reloj: R,
+    pub(super) contactos: C,
     personas: P,
     marcas: M,
 }

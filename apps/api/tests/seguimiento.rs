@@ -1642,12 +1642,13 @@ async fn crm_app_no_borra_nada_y_solo_actualiza_oportunidades_y_tareas() {
             .await;
         assert_eq!(codigo(r), Some("42501".into()), "TRUNCATE en {tabla}");
     }
-    // El historial, las interacciones, los leads, sus respuestas y la auditoría no se corrigen.
+    // El historial, las interacciones, los leads, sus respuestas y la auditoría no se corrigen (de un lead solo se completan
+    // `completado_en`, `calificado` y `puntaje`, y de sus respuestas la `respuesta`: spec 027, lo prueba registro_landing).
     for (tabla, columna) in [
         ("seguimiento.oportunidad_etapas", "etapa"),
         ("seguimiento.interacciones", "texto"),
         ("seguimiento.leads", "origen"),
-        ("seguimiento.lead_respuestas", "respuesta"),
+        ("seguimiento.lead_respuestas", "pregunta_id"),
         ("seguimiento.auditoria", "accion"),
     ] {
         let mut tx = transaccion_de(&pool, fijada).await.unwrap();
