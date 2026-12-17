@@ -453,7 +453,10 @@ pedir_como "$ROSA" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"ana@renaser.
 ANA_ID=$(jq -r .usuario_id <<<"$CUERPO")
 pedir_como "$ROSA" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"beto@renaser.pe\",\"nombre\":\"Beto Rojas\",\"rol_id\":\"$ATC\"}"; esperar "y a Beto (Atención al cliente)" 201
 sesion ana ANA; sesion beto BETO
-MARCA=$(cat /proc/sys/kernel/random/uuid)
+# La marca tiene que ser de la empresa (issue #51): una inventada es 422.
+pedir_como "$ANA" POST "$SEG/oportunidades" "{\"telefono\":\"+51 987 111 000\",\"marca_id\":\"$(cat /proc/sys/kernel/random/uuid)\"}"; esperar "una marca que no es de la empresa es 422" 422 .error.campo marca_id
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/marcas" '{"nombre":"Escuela Seguimiento","nombre_corto":"ES","color":"#1d4ed8"}'; esperar "el Administrador crea la marca de seguimiento" 201
+MARCA=$(jq -r .id <<<"$CUERPO")
 pedir_como "$ANA" POST "$SEG/oportunidades" "{\"telefono\":\"+51 987 111 222\",\"marca_id\":\"$MARCA\",\"origen\":\"landing\"}"
 esperar "Ana crea una oportunidad (nuevo, versión 1, ella de asesora)" 201 '"\(.oportunidad.etapa) \(.oportunidad.version) \(.oportunidad.asesor_id == "'"$ANA_ID"'")"' "nuevo 1 true"
 esperar "con su cadencia de cuatro tareas (días 0, 1, 3 y 7)" 201 '[.tareas[].paso_cadencia] | join(",")' "0,1,3,7"
