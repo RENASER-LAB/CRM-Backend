@@ -142,7 +142,16 @@ Corto a propósito: lo viejo se borra (queda en git).
   El token del enlace va en el fragmento (`#token=`). Issue #58: notificaciones guarda el enlace en claro.
 - Local: aceptación, seguridad, `verificar.sh --rapido` y las pruebas de lo tocado en 0; la verificación completa y el E2E los corre el CI.
   Seguridad vista fallando: reglas rotas (4 de usuarios y 6 de invitaciones fallaron), candado quitado (52 altas en vez de 50).
-- Sin proteger todavía (no inventado): suspenderse a uno mismo y dejar a la empresa sin Administrador.
+- Segunda revisión (B10, 2026-12-17): reenviar una invitación de Administrador exige la `Facultad` (seis acciones en 013-R13); aceptar
+  exige el hash del token en el mismo `UPDATE`; una sola manera de reconocer al Administrador (`es_rol_administrador`); 013-R15: nadie
+  se cambia el rol ni se suspende a sí mismo (403 `no_sobre_si_mismo`) y la empresa no se queda sin Administrador activo (409
+  `ultimo_administrador`, con candado por empresa); 013-R16: quien deja de ser Administrador pierde sus invitaciones de Administrador
+  pendientes. Límites conscientes en `plan.md` (envío fallido cuenta para el tope, la cuenta de Keycloak queda, facultad leída al inicio).
+- Local: pruebas de usuarios, arquitectura y crm-api (invitaciones, administrador, http, auditoria, permisos, sentencias, contrato) en
+  0, aceptación y seguridad en 0. Seis reglas rotas a propósito, cada una vista fallando y restaurada: Facultad al reenviar, hash al
+  aceptar, sobre sí mismo (integración y casos de uso), último Administrador, candado (sin él pasaron las dos suspensiones en la
+  vuelta 1) y anulación de invitaciones. La verificación completa y el E2E los corre el CI.
+- Por decidir con el dueño: la vigencia de 7 días sigue siendo la decisión 1 de `plan.md` sin respuesta.
 
 ## Siguiente paso
 - Login: 2.ª ronda del revisor, verificador, PR (base `fix/3-nombre-por-empresa`) y aprobación del dueño.
