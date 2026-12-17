@@ -6,13 +6,13 @@
 use contactos_api::ContactoResumen;
 use contactos_application::BusquedaContactos;
 use contactos_application::ports::outbound::{
-    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarConsentimiento, GuardarContacto, GuardarIdentidad,
-    LeerContactos, LeerResumenContacto,
+    ConsultaEmpresa, ErrorAceptar, ErrorGuardar, EstadoEmpresa, GuardarAceptacionDeLanding,
+    GuardarConsentimiento, GuardarContacto, GuardarIdentidad, LeerContactos, LeerResumenContacto,
 };
 use contactos_application::{ConsentimientoVista, ContactoItem, ContactoVista, IdentidadVista, resumen_de};
 use contactos_domain::{
-    CambiosContacto, Consentimiento, Contacto, Identidad, IdentidadId, NuevaIdentidad, NuevoConsentimiento,
-    NuevoContacto, Telefono, TipoIdentidad,
+    AceptacionValida, CambiosContacto, Consentimiento, Contacto, Identidad, IdentidadId, NuevaIdentidad,
+    NuevoConsentimiento, NuevoContacto, Telefono, TipoIdentidad,
 };
 use kernel::{ActorTipo, Autor, ContactoId, EmpresaId, ErrorAlmacen, Limite, UsuarioId, Version};
 use std::collections::HashMap;
@@ -353,6 +353,81 @@ impl GuardarConsentimiento for Almacen {
         e.historial.push((empresa, contacto, k.clone()));
         e.anotar("registrar_consentimiento", autor);
         Ok(k)
+    }
+}
+
+impl GuardarAceptacionDeLanding for Almacen {
+    /// Como PostgreSQL: busca o crea el contacto por teléfono con la misma lógica de [`GuardarContacto::buscar_o_crear_por_telefono`],
+    /// suma una fila de historial por cada cobertura de la aceptación (también a quien se había dado de baja), rellena el nombre solo
+    /// si estaba vacío y se salta un correo repetido en la empresa.
+    async fn aceptar_desde_landing(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        telefono: &Telefono,
+        esperado: Option<ContactoId>,
+        a: &AceptacionValida,
+    ) -> Result<ContactoId, ErrorAceptar> {
+        // Como PostgreSQL, en una transacción: si el contacto no es el esperado no queda nada, ni el contacto nuevo. El doble mira
+        // antes de crear, para no dejar el contacto.
+        let existente = self.estado.lock().unwrap().contactos.iter().find_map(|(x, c)| {
+            (*x == empresa && c.principal(TipoIdentidad::Telefono) == Some(telefono.como_texto()))
+                .then_some(c.id)
+        });
+        if esperado.is_some_and(|e| existente != Some(e)) {
+            return Err(ErrorAceptar::ContactoDistinto);
+        }
+        let contacto = self
+            .buscar_o_crear_por_telefono(autor, empresa, telefono)
+            .await
+            .unwrap()
+            .0
+            .id;
+        let mut e = self.estado.lock().unwrap();
+        for c in &a.cubre {
+            let k = Consentimiento {
+                finalidad: c.finalidad,
+                canal: c.canal,
+                otorgado: true,
+                fuente: "landing".into(),
+                registrado_en: e.ahora(),
+            };
+            e.historial.push((empresa, contacto, k));
+        }
+        let correo_libre = a
+            .correo
+            .as_ref()
+            .is_some_and(|c| !e.identidad_repetida(empresa, &[(TipoIdentidad::Email, c.como_texto())]));
+        let nuevo_id = e.nuevo_id_de_identidad();
+        let c = e
+            .contactos
+            .iter_mut()
+            .find(|(x, c)| *x == empresa && c.id == contacto)
+            .map(|(_, c)| c)
+            .unwrap();
+        let mut cambio = false;
+        if let (None, Some(n)) = (&c.nombre, &a.nombre) {
+            c.nombre = Some(n.clone());
+            cambio = true;
+        }
+        if let (true, Some(correo)) = (correo_libre, &a.correo) {
+            let es_principal = !c
+                .identidades
+                .iter()
+                .any(|i| i.tipo == TipoIdentidad::Email && i.es_principal);
+            c.identidades.push(Identidad {
+                id: nuevo_id,
+                tipo: TipoIdentidad::Email,
+                valor: correo.como_texto().to_owned(),
+                es_principal,
+            });
+            cambio = true;
+        }
+        if cambio {
+            c.version = Version(c.version.0 + 1);
+        }
+        e.anotar("aceptar_desde_landing", autor);
+        Ok(contacto)
     }
 }
 

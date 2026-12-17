@@ -1,6 +1,6 @@
 //! Puerto de salida compartido por los dos lados: preguntar por una empresa a otro módulo, sin depender de él (DIP).
 
-use kernel::{EmpresaId, ErrorAlmacen};
+use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
 use std::future::Future;
 
 /// Estado de una empresa visto desde seguimiento. Lo trae un adaptador que le pregunta al módulo de empresas por su API.
@@ -19,6 +19,18 @@ pub trait ConsultaEmpresa: Send + Sync {
     ) -> impl Future<Output = Result<Option<EstadoEmpresa>, ErrorAlmacen>> + Send;
     /// La zona horaria de la empresa con que se cuenta «hoy»; si la empresa no existe o no tiene, [`ZONA_POR_DEFECTO`].
     fn zona_horaria(&self, empresa: EmpresaId) -> impl Future<Output = Result<String, ErrorAlmacen>> + Send;
+}
+
+/// Preguntar si una marca es de una empresa, sin depender del módulo de empresas (DIP). Es una lectura de otro módulo: la usa el registro
+/// desde una landing para no guardar una oportunidad en la marca de otra empresa (la tabla de oportunidades no tiene clave foránea a
+/// las marcas, ARCH-04).
+pub trait ConsultaMarca: Send + Sync {
+    /// `true` si la marca existe en esa empresa (activa o archivada); una marca de otra empresa o inexistente es `false`.
+    fn existe(
+        &self,
+        empresa: EmpresaId,
+        marca: MarcaId,
+    ) -> impl Future<Output = Result<bool, ErrorAlmacen>> + Send;
 }
 
 /// La zona con que se cuenta «hoy» cuando la empresa no dice otra (la del diseño: `empresas.zona_horaria` nace así).

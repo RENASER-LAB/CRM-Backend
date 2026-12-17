@@ -8,13 +8,17 @@ use crate::ports::inbound::{
     AgregarIdentidad, ComandosContactos, CrearContacto, EditarContacto, RegistrarConsentimiento,
 };
 use crate::ports::outbound::{
-    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarConsentimiento, GuardarContacto, GuardarIdentidad,
+    ConsultaEmpresa, ErrorAceptar, ErrorGuardar, EstadoEmpresa, GuardarAceptacionDeLanding,
+    GuardarConsentimiento, GuardarContacto, GuardarIdentidad,
 };
 use crate::vista::{ConsentimientoVista, ContactoVista, IdentidadVista, resumen_de};
-use contactos_api::{BuscarOCrearContacto, ContactoBuscado, ErrorBuscarOCrear};
+use contactos_api::{
+    AceptacionDeLanding, BuscarOCrearContacto, ContactoBuscado, ErrorAceptacion, ErrorBuscarOCrear,
+    RegistrarAceptacionDeLanding,
+};
 use contactos_domain::{
-    CambiosContacto, Consentimiento, Contacto, DatosCambio, DatosContacto, IdentidadId, NuevaIdentidad,
-    NuevoConsentimiento, NuevoContacto, Telefono,
+    AceptacionValida, CambiosContacto, Consentimiento, Contacto, DatosCambio, DatosContacto, IdentidadId,
+    NuevaIdentidad, NuevoConsentimiento, NuevoContacto, Telefono,
 };
 use kernel::{Acceso, Actor, Autor, ContactoId, EmpresaId, ErrorAlmacen, Permiso, Version};
 
@@ -244,5 +248,51 @@ where
             contacto: resumen_de(&contacto),
             creado,
         })
+    }
+}
+
+impl<A, E> RegistrarAceptacionDeLanding for ServicioComandosContactos<A, E>
+where
+    A: GuardarAceptacionDeLanding,
+    E: ConsultaEmpresa,
+{
+    /// Lo que seguimiento pide por la API de contactos al registrar a quien llega de una landing. Primero valida el teléfono
+    /// ([`Telefono::nuevo`]) y los textos ([`AceptacionValida::validar`]), luego exige que la empresa exista y esté activa y al final
+    /// [`GuardarAceptacionDeLanding::aceptar_desde_landing`], que busca o crea el contacto y guarda la aceptación en una sola
+    /// transacción. Sin actor: quien llama ya decidió; el autor del cambio es el sistema.
+    async fn registrar_aceptacion_de_landing(
+        &self,
+        empresa: EmpresaId,
+        telefono: &str,
+        a: AceptacionDeLanding,
+    ) -> Result<ContactoId, ErrorAceptacion> {
+        let telefono = Telefono::nuevo(telefono).map_err(|_| ErrorAceptacion::TelefonoInvalido)?;
+        let valida = AceptacionValida::validar(
+            a.nombre.as_deref(),
+            a.correo.as_deref(),
+            &a.version,
+            &a.texto,
+            a.ip,
+            &a.cubre,
+        )
+        .map_err(|e| ErrorAceptacion::DatoInvalido { campo: e.campo })?;
+        match self.empresas.estado(empresa).await? {
+            None => return Err(ErrorAceptacion::EmpresaNoExiste),
+            Some(EstadoEmpresa::Suspendida) => return Err(ErrorAceptacion::EmpresaSuspendida),
+            Some(EstadoEmpresa::Activa) => {}
+        }
+        self.almacen
+            .aceptar_desde_landing(
+                &Autor::sistema(),
+                empresa,
+                &telefono,
+                a.contacto_esperado,
+                &valida,
+            )
+            .await
+            .map_err(|e| match e {
+                ErrorAceptar::ContactoDistinto => ErrorAceptacion::ContactoDistinto,
+                ErrorAceptar::Almacen(a) => ErrorAceptacion::Almacen(a),
+            })
     }
 }

@@ -59,8 +59,9 @@ pub use roles_base::{completar_roles_ahora, completar_roles_cada};
 use seguimiento_application::{ServicioComandosSeguimiento, ServicioConsultasSeguimiento};
 use seguimiento_outbound::{
     AsesoresPorApi as AsesoresParaSeguimiento, ContactosPorApi as ContactosParaSeguimiento,
-    EmpresasPorApi as EmpresasParaSeguimiento, EscrituraSeguimientoPg, LecturaSeguimientoPg,
-    MarcasVisiblesPorApi as MarcasVisiblesParaSeguimiento, RelojDelSistema as RelojParaSeguimiento,
+    EmpresasPorApi as EmpresasParaSeguimiento, EmpresasYMarcasPorApi as EmpresasYMarcasParaSeguimiento,
+    EscrituraSeguimientoPg, LecturaSeguimientoPg, MarcasVisiblesPorApi as MarcasVisiblesParaSeguimiento,
+    RelojDelSistema as RelojParaSeguimiento,
 };
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -113,11 +114,14 @@ pub type ComandosDelBot = ServicioComandosBot<
 /// Los dos servicios de contactos juntos, como los ve seguimiento: busca o crea por teléfono con los comandos y lee los
 /// resúmenes con las consultas, siempre por `contactos_api`.
 pub type ContactosDeSeguimiento = ContactosParaSeguimiento<ComandosDeContactos, ConsultasDeContactos>;
-/// Los comandos de seguimiento con su adaptador de PostgreSQL, la consulta a empresas por su API, el reloj del sistema y los
+/// Las consultas de marcas de empresas, por su API pública (`ConsultaMarcas`): seguimiento comprueba con ellas que la marca de un
+/// registro desde una landing sea de la empresa.
+pub type ConsultasDeMarcas = ServicioConsultasMarcas<LecturaMarcasPg, LecturaEmpresasPg>;
+/// Los comandos de seguimiento con su adaptador de PostgreSQL, la consulta a empresas y a sus marcas por su API, el reloj del sistema y los
 /// contactos por su API.
 pub type ComandosDeSeguimiento = ServicioComandosSeguimiento<
     EscrituraSeguimientoPg,
-    EmpresasParaSeguimiento<ConsultasDeEmpresas>,
+    EmpresasYMarcasParaSeguimiento<ConsultasDeEmpresas, ConsultasDeMarcas>,
     RelojParaSeguimiento,
     ContactosDeSeguimiento,
     AsesoresParaSeguimiento<ConsultasDeUsuarios>,
@@ -340,12 +344,17 @@ pub fn servicios_de_seguimiento(
 ) -> (Arc<ComandosDeSeguimiento>, Arc<ConsultasDeSeguimiento>) {
     let contactos =
         || ContactosParaSeguimiento(Arc::clone(comandos_contactos), Arc::clone(consultas_contactos));
-    // Las marcas que ve cada persona (spec 028): un solo servicio de usuarios con las marcas, para comandos y consultas.
+    // Las marcas de la empresa (para comprobar la de un registro de landing) y las que ve cada persona (spec 028): un solo servicio de
+    // usuarios con las marcas, para comandos y consultas.
+    let marcas = Arc::new(ServicioConsultasMarcas::nuevo(
+        LecturaMarcasPg::nuevo(pool.clone()),
+        LecturaEmpresasPg::nuevo(pool.clone()),
+    ));
     let personas = Arc::new(personas_con_marcas(pool, empresas));
     (
         Arc::new(ServicioComandosSeguimiento::nuevo(
             EscrituraSeguimientoPg::nuevo(pool.clone()),
-            EmpresasParaSeguimiento(Arc::clone(empresas)),
+            EmpresasYMarcasParaSeguimiento(Arc::clone(empresas), marcas),
             RelojParaSeguimiento,
             contactos(),
             AsesoresParaSeguimiento(Arc::clone(consultas_usuarios)),

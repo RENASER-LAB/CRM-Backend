@@ -5,7 +5,10 @@
 
 use crate::filas::FilaContacto;
 use contactos_domain::{Consentimiento, Contacto, TipoIdentidad};
-use kernel::{Autor, Cambios, ContactoId, EmpresaId, ErrorAlmacen, ErrorAuditoria, EventoAuditoria};
+use kernel::{
+    Autor, Cambios, CoberturaConsentimiento, ContactoId, EmpresaId, ErrorAlmacen, ErrorAuditoria,
+    EventoAuditoria,
+};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 
@@ -124,6 +127,45 @@ pub(crate) fn al_registrar_consentimiento(
     Ok(
         EventoAuditoria::nuevo(empresa, autor.clone(), "registrar_consentimiento", ENTIDAD)
             .sobre(contacto)
+            .con_cambios(cambios),
+    )
+}
+
+/// Qué hizo una aceptación de landing: qué coberturas aceptó, cuántas filas nuevas dejó, y si completó el nombre o sumó el correo
+/// (solo sí o no, nunca el dato).
+pub(crate) struct QueHizoLaAceptacion<'a> {
+    pub(crate) nombre_completado: bool,
+    pub(crate) correo_agregado: bool,
+    pub(crate) cubre: &'a [CoberturaConsentimiento],
+    /// Cuántas de esas coberturas eran nuevas (el resto ya estaba vigente con la misma prueba).
+    pub(crate) consentimientos_nuevos: u64,
+}
+
+/// Aceptar desde una landing: antes no había nada de esa fila; después, las coberturas que aceptó (`finalidad/canal`), cuántas
+/// filas eran nuevas y si se completó el nombre o se sumó el correo (solo sí o no). Nunca el nombre, el correo, la IP ni el texto: son
+/// datos personales o prueba del consentimiento.
+pub(crate) fn al_aceptar_desde_landing(
+    autor: &Autor,
+    empresa: EmpresaId,
+    contacto: ContactoId,
+    hecho: &QueHizoLaAceptacion<'_>,
+) -> Result<EventoAuditoria, ErrorAlmacen> {
+    let cubre: Vec<String> = hecho
+        .cubre
+        .iter()
+        .map(|c| format!("{}/{}", c.finalidad.como_texto(), c.canal.como_texto()))
+        .collect();
+    let despues = json!({
+        "otorgado": true,
+        "cubre": cubre,
+        "consentimientos_nuevos": hecho.consentimientos_nuevos,
+        "nombre_completado": hecho.nombre_completado,
+        "correo_agregado": hecho.correo_agregado,
+    });
+    let cambios = Cambios::nuevo(Value::Null, despues).map_err(interno)?;
+    Ok(
+        EventoAuditoria::nuevo(empresa, autor.clone(), "aceptar_desde_landing", ENTIDAD)
+            .sobre(contacto.valor())
             .con_cambios(cambios),
     )
 }

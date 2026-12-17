@@ -381,7 +381,7 @@ async fn con_id_para_auditar(req: Request, next: Next) -> Response {
 }
 
 /// CORS solo para `origenes` (los de `CRM_ORIGENES_CORS`): métodos y cabeceras que usa la API, y deja leer
-/// `Location` y `x-request-id`. Va por FUERA de todo en `apps/api`, así el preflight `OPTIONS` del navegador se responde
+/// `Location` y `x-request-id`. Los métodos son los del contrato (`docs/api/openapi.json`): `apps/api/tests/contrato.rs` lo comprueba. Va por FUERA de todo en `apps/api`, así el preflight `OPTIONS` del navegador se responde
 /// antes de exigir sesión. Sin orígenes, no se agrega: ningún navegador de otro origen puede llamar (se niega).
 pub fn con_cors(router: Router, origenes: &[HeaderValue]) -> Router {
     if origenes.is_empty() {
@@ -401,7 +401,13 @@ pub fn con_cors(router: Router, origenes: &[HeaderValue]) -> Router {
         .layer(
             CorsLayer::new()
                 .allow_origin(AllowOrigin::list(lista))
-                .allow_methods([Method::GET, Method::POST, Method::PATCH])
+                .allow_methods([
+                    Method::GET,
+                    Method::POST,
+                    Method::PUT,
+                    Method::PATCH,
+                    Method::DELETE,
+                ])
                 .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
                 .expose_headers([header::LOCATION, HeaderName::from_static("x-request-id")])
                 .max_age(Duration::from_secs(600)),
