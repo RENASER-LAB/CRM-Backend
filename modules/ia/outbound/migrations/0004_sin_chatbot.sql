@@ -36,11 +36,3 @@ COMMENT ON COLUMN ia.ia_rutas.proveedor IS
     'Se repite de la conexión: la clave foránea ia_rutas_conexion amarra la ruta a su conexión con proveedor y método.';
 COMMENT ON COLUMN ia.ia_rutas.metodo IS
     'Se repite de la conexión: la base solo acepta los vectores (embeddings) con clave de API (ia_rutas_embeddings_con_clave).';
-
--- PENDIENTE de la respuesta del dueño: ia_ejecuciones.conversacion_id (y su clave ia_ejecuciones_conversacion y su índice
--- ia_ejecuciones_por_conversacion, de la 0003) era «si fue el chatbot». Si el dueño dice que se quita, se descomenta esto (borrar
--- la columna borra también su clave y su índice) y se quita la clave de `NUEVAS` en ia/outbound/tests/catalogo_claves_pg.rs:
---
---   ALTER TABLE ia.ia_ejecuciones DROP COLUMN conversacion_id;
---
--- Hasta entonces no se toca.

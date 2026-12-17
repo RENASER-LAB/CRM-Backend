@@ -258,7 +258,7 @@ async fn todas_forzadas(pool: &PgPool) -> bool {
         "SELECT bool_and(relforcerowsecurity) FROM pg_class WHERE oid IN (
             'archivos.archivos'::regclass, 'publicaciones.publicaciones'::regclass, 'publicaciones.publicacion_revisiones'::regclass,
             'publicaciones.publicacion_laminas'::regclass, 'conversaciones.conversaciones'::regclass, 'ia.conexiones_ia'::regclass,
-            'ia.ia_trabajos'::regclass, 'ia.ia_ejecuciones'::regclass, 'ia.ia_llamadas'::regclass)",
+            'ia.ia_trabajos'::regclass, 'ia.ia_ejecuciones'::regclass, 'ia.ia_llamadas'::regclass, 'ia.ia_rutas'::regclass)",
     )
     .fetch_one(pool)
     .await

@@ -27,21 +27,31 @@ async fn la_base_rechaza_lo_que_el_diseno_prohibe() {
     let (a, b) = (empresa(&pool).await, empresa(&pool).await);
     let m_de_b = marca(&pool, b).await;
     let siwc = conexion(&pool, a, "siwc", "activa", None).await;
-    let clave = conexion(&pool, a, "clave_api", "activa", None).await;
     ruta(&pool, a, "texto", None, 1, siwc, "m").await;
     let ea = a.valor();
 
-    // El chatbot ya no es una tarea (el dueño lo lleva aparte), ni siquiera con DeepSeek y clave; los embeddings solo con clave.
+    // El chatbot ya no es una tarea (el dueño lo lleva aparte), ni siquiera con DeepSeek y clave, que era lo único que la regla
+    // vieja aceptaba: lo rechaza el CHECK de `tarea` (ia_rutas_tarea_valida). Los embeddings, solo con clave.
+    let mut tx = transaccion_de(&pool, a).await.unwrap();
+    let deepseek: Uuid = sqlx::query_scalar(
+        "INSERT INTO ia.conexiones_ia (empresa_id, nombre, proveedor, metodo, estado, secreto_ref)
+         VALUES ($1, 'ds-clave', 'deepseek', 'clave_api', 'activa', 'x') RETURNING id",
+    )
+    .bind(ea)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     let e = falla(
         &pool,
         a,
         &format!(
             "INSERT INTO ia.ia_rutas (empresa_id, tarea, orden, conexion_id, proveedor, metodo, modelo)
-             VALUES ('{ea}', 'chatbot', 1, '{clave}', 'openai', 'clave_api', 'm')"
+             VALUES ('{ea}', 'chatbot', 1, '{deepseek}', 'deepseek', 'clave_api', 'm')"
         ),
     )
     .await;
-    assert!(es_codigo(&e, "23514"), "chatbot: {e}");
+    assert!(es_restriccion(&e, "ia_rutas_tarea_valida"), "chatbot: {e}");
     let e = falla(
         &pool,
         a,
