@@ -54,6 +54,9 @@ impl<G: GuardarArchivo, L: LeerArchivo> AlmacenDeCapturas for CapturasEnArchivos
                 ErrorGuardarArchivo::Almacen(a) => ErrorCaptura::Almacen(a),
                 ErrorGuardarArchivo::Invalido(m) => ErrorCaptura::Invalida(m),
                 ErrorGuardarArchivo::EmpresaNoExiste => ErrorCaptura::Invalida("la empresa no existe".into()),
+                ErrorGuardarArchivo::PersonaNoExiste => {
+                    ErrorCaptura::Invalida("la persona que sube la captura no existe".into())
+                }
             })?;
         Ok(id.valor())
     }

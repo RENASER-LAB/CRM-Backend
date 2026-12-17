@@ -62,10 +62,9 @@ where
     ) -> Result<Vec<ProductoVista>, ErrorServicioVentas> {
         decidir(&self.empresas, actor, empresa, Permiso::ProductosManejar, false).await?;
         let visibles = marcas_del_actor(&self.marcas, actor, empresa).await?;
-        let filtro = match visibles.como_filtro() {
-            None => None,
-            Some(ids) => Some(ids.into_iter().map(kernel::MarcaId::desde).collect::<Vec<_>>()),
-        };
+        let filtro: Option<Vec<kernel::MarcaId>> = visibles
+            .como_filtro()
+            .map(|ids| ids.into_iter().map(kernel::MarcaId::desde).collect());
         let mut lista = vec![];
         for tipo in [
             TipoProducto::Evento,

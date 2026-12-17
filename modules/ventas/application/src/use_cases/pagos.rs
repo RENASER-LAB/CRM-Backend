@@ -171,7 +171,8 @@ where
             .de_pago(empresa, pago)
             .await?
             .ok_or(ErrorServicioVentas::NoExiste("el pago"))?;
-        let separacion = self.separacion.porcentaje(empresa, pedido).await?.unwrap_or(100);
+        let items = self.almacen.items_de(empresa, pedido).await?;
+        let separacion = self.separacion.porcentaje(empresa, &items).await?.unwrap_or(100);
         let ahora = self.reloj.ahora();
         let cambio = self
             .almacen

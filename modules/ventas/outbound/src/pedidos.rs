@@ -91,6 +91,24 @@ impl<H: AlCambiarPedido> ResolverPedido for EscrituraVentasPg<H> {
         Ok(id.map(PedidoId::desde))
     }
 
+    /// Los ítems del pedido por orden de creación, con la seguridad por fila de la empresa (los de otra empresa no vienen).
+    async fn items_de(
+        &self,
+        empresa: EmpresaId,
+        pedido: PedidoId,
+    ) -> Result<Vec<ItemPedidoId>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ventas.pedido_items WHERE empresa_id = $1 AND pedido_id = $2 ORDER BY id",
+        )
+        .bind(empresa.valor())
+        .bind(pedido.valor())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        Ok(ids.into_iter().map(ItemPedidoId::desde).collect())
+    }
+
     /// Las marcas de los productos del pedido del objetivo (el mismo, el de un pago o el de un reembolso), con la seguridad por
     /// fila de la empresa; `None` si el objetivo no es de ella. No bloquea nada: es para ocultar antes de decidir.
     async fn marcas_de(

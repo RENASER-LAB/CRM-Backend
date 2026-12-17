@@ -24,7 +24,7 @@ mod pedidos;
 mod reloj;
 
 pub use empresas::EmpresasPorApi;
-pub use en_transaccion::{crear_pedido_en, crear_producto_de_evento_en};
+pub use en_transaccion::{cambiar_producto_en, crear_pedido_en, crear_producto_de_evento_en};
 pub use enganche::{AlCambiarPedido, CambioDePedido, ItemDelPedido, SinEnganche, TipoDeCambio};
 pub use escritura::EscrituraVentasPg;
 pub use lectura::LecturaVentasPg;

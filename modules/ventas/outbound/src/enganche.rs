@@ -5,7 +5,7 @@
 //! pone la implementación real con `eventos-outbound` (T5). El tipo de SQLx no sale de este crate: lo implementan solo
 //! adaptadores de salida.
 
-use kernel::{EmpresaId, ErrorAlmacen};
+use kernel::{Autor, EmpresaId, ErrorAlmacen};
 use sqlx::PgConnection;
 use std::future::Future;
 use ventas_api::{ItemPedidoId, PagoId, PedidoId, ProductoId};
@@ -39,6 +39,8 @@ pub struct CambioDePedido {
     pub pedido: PedidoId,
     pub items: Vec<ItemDelPedido>,
     pub tipo: TipoDeCambio,
+    /// Quién originó el cambio (la persona que aprobó el pago, por ejemplo): lo que el enganche escriba a su vez queda a su nombre.
+    pub autor: Autor,
     /// El pago involucrado, si el cambio es de un pago.
     pub pago: Option<PagoId>,
 }

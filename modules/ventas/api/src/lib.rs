@@ -47,6 +47,9 @@ pub enum ErrorVentasApi {
     /// Un dato no cumple su regla (monto, moneda, cantidad, nombre): reintentar no lo arregla.
     #[error("{campo}: {motivo}")]
     DatoInvalido { campo: String, motivo: String },
+    /// Lo que se quiere cambiar ya cambió desde que se leyó (por ejemplo, el nombre del producto ya no es el de «antes»).
+    #[error("{0} cambió desde que se leyó")]
+    Conflicto(&'static str),
     /// El producto, la marca, el contacto o la oportunidad no existe en la empresa (uno de otra empresa tampoco existe aquí).
     #[error("{0} no existe")]
     NoExiste(&'static str),
@@ -63,6 +66,16 @@ pub struct NuevoProductoDeEvento {
     pub nombre: String,
     pub precio_centimos: i64,
     pub moneda: String,
+}
+
+/// Cambiar el nombre y el precio de un producto: con lo que se leyó (`antes`) y lo que se quiere (`despues`). Si el producto ya no
+/// está como `antes`, el cambio es un conflicto y no se aplica.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EdicionDeProducto {
+    pub nombre_antes: String,
+    pub nombre_despues: String,
+    pub precio_antes_centimos: i64,
+    pub precio_despues_centimos: i64,
 }
 
 /// Una línea de un pedido por crear. Sin precio, se cobra el precio de lista del producto de ese día.

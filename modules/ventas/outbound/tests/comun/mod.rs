@@ -221,7 +221,11 @@ pub struct SeparacionFija(pub Option<u8>);
 
 impl SeparacionDelPedido for SeparacionFija {
     /// El porcentaje fijo de la prueba.
-    async fn porcentaje(&self, _: EmpresaId, _: ventas_api::PedidoId) -> Result<Option<u8>, ErrorAlmacen> {
+    async fn porcentaje(
+        &self,
+        _: EmpresaId,
+        _: &[ventas_api::ItemPedidoId],
+    ) -> Result<Option<u8>, ErrorAlmacen> {
         Ok(self.0)
     }
 }

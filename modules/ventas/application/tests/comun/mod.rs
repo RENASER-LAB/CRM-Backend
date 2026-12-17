@@ -76,7 +76,7 @@ pub struct SeparacionDoble(pub Option<u8>);
 
 impl SeparacionDelPedido for SeparacionDoble {
     /// El porcentaje fijo de la prueba.
-    async fn porcentaje(&self, _: EmpresaId, _: PedidoId) -> Result<Option<u8>, ErrorAlmacen> {
+    async fn porcentaje(&self, _: EmpresaId, _: &[ItemPedidoId]) -> Result<Option<u8>, ErrorAlmacen> {
         Ok(self.0)
     }
 }
@@ -212,6 +212,18 @@ impl CrearPedido for Memoria {
 }
 
 impl ResolverPedido for Memoria {
+    /// Los ítems del pedido.
+    async fn items_de(&self, _: EmpresaId, pedido: PedidoId) -> Result<Vec<ItemPedidoId>, ErrorAlmacen> {
+        Ok(self
+            .estado
+            .lock()
+            .unwrap()
+            .pedidos
+            .get(&pedido)
+            .map(|p| p.items.clone())
+            .unwrap_or_default())
+    }
+
     /// Las marcas de los productos del pedido del objetivo, o `None` si no está.
     async fn marcas_de(
         &self,

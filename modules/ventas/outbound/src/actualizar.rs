@@ -374,6 +374,7 @@ impl<H: AlCambiarPedido> ActualizarPedido for EscrituraVentasPg<H> {
                 pedido,
                 items: leido.items.clone(),
                 tipo,
+                autor: autor.clone(),
                 pago,
             };
             self.enganche.al_cambiar(&mut tx, &aviso).await?;

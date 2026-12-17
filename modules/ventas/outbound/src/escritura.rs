@@ -126,6 +126,54 @@ pub(crate) async fn cargar_productos(
         .collect()
 }
 
+/// Bloquea la fila del producto (`FOR UPDATE`), aplica `cambiar` con el dominio, guarda solo lo que cambió y anota su auditoría, con
+/// la conexión de una transacción ya abierta y fijada a la empresa; no la confirma. La usan [`GuardarProducto::actualizar`] y
+/// `en_transaccion`. `NoExiste` si el producto no es de la empresa.
+pub(crate) async fn actualizar_producto<F>(
+    c: &mut PgConnection,
+    autor: &Autor,
+    empresa: EmpresaId,
+    producto: ProductoId,
+    cambiar: F,
+) -> Result<Producto, ErrorGuardar>
+where
+    F: FnOnce(&mut Producto) -> Result<(), ErrorVentas> + Send,
+{
+    let sql = concat!(
+        "SELECT ",
+        columnas_de_producto!(),
+        " FROM ventas.productos WHERE empresa_id = $1 AND id = $2 FOR UPDATE"
+    );
+    let fila: FilaProducto = sqlx::query_as(sql)
+        .bind(empresa.valor())
+        .bind(producto.valor())
+        .fetch_optional(&mut *c)
+        .await
+        .map_err(error_almacen)?
+        .ok_or(ErrorGuardar::NoExiste("el producto"))?;
+    let antes = fila.a_dominio()?;
+    let mut despues = antes.clone();
+    cambiar(&mut despues)?;
+    sqlx::query(
+        "UPDATE ventas.productos SET nombre = $3, precio = $4::bigint::numeric / 100, responsable_id = $5, estado = $6
+         WHERE empresa_id = $1 AND id = $2",
+    )
+    .bind(empresa.valor())
+    .bind(producto.valor())
+    .bind(despues.nombre())
+    .bind(despues.precio().centimos())
+    .bind(despues.responsable().map(kernel::UsuarioId::valor))
+    .bind(despues.estado().como_texto())
+    .execute(&mut *c)
+    .await
+    .map_err(error_al_guardar)?;
+    if let Some(evento) = auditoria::al_cambiar_producto(autor, empresa, producto.valor(), &antes, &despues)?
+    {
+        auditoria::anotar(c, &evento).await?;
+    }
+    Ok(despues)
+}
+
 impl<H: AlCambiarPedido> GuardarProducto for EscrituraVentasPg<H> {
     /// Guarda el producto y anota «crear» en una transacción. Una marca o un responsable de otra empresa es una referencia inválida.
     async fn crear(
@@ -153,39 +201,7 @@ impl<H: AlCambiarPedido> GuardarProducto for EscrituraVentasPg<H> {
         F: FnOnce(&mut Producto) -> Result<(), ErrorVentas> + Send,
     {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let sql = concat!(
-            "SELECT ",
-            columnas_de_producto!(),
-            " FROM ventas.productos WHERE empresa_id = $1 AND id = $2 FOR UPDATE"
-        );
-        let fila: FilaProducto = sqlx::query_as(sql)
-            .bind(empresa.valor())
-            .bind(producto.valor())
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(error_almacen)?
-            .ok_or(ErrorGuardar::NoExiste("el producto"))?;
-        let antes = fila.a_dominio()?;
-        let mut despues = antes.clone();
-        cambiar(&mut despues)?;
-        sqlx::query(
-            "UPDATE ventas.productos SET nombre = $3, precio = $4::bigint::numeric / 100, responsable_id = $5, estado = $6
-             WHERE empresa_id = $1 AND id = $2",
-        )
-        .bind(empresa.valor())
-        .bind(producto.valor())
-        .bind(despues.nombre())
-        .bind(despues.precio().centimos())
-        .bind(despues.responsable().map(kernel::UsuarioId::valor))
-        .bind(despues.estado().como_texto())
-        .execute(&mut *tx)
-        .await
-        .map_err(error_al_guardar)?;
-        if let Some(evento) =
-            auditoria::al_cambiar_producto(autor, empresa, producto.valor(), &antes, &despues)?
-        {
-            auditoria::anotar(&mut tx, &evento).await?;
-        }
+        let despues = actualizar_producto(&mut tx, autor, empresa, producto, cambiar).await?;
         tx.commit().await.map_err(error_almacen)?;
         Ok(despues)
     }

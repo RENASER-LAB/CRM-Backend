@@ -3,15 +3,16 @@
 
 use kernel::{EmpresaId, ErrorAlmacen};
 use std::future::Future;
-use ventas_api::PedidoId;
+use ventas_api::ItemPedidoId;
 
-/// El porcentaje de separación de un pedido, de 0 a 100. Sin evento detrás (un pedido de un curso, por ejemplo) no hay
-/// separación aparte: `None`, y el pedido se confirma al pagarse completo.
+/// El porcentaje de separación de un pedido, de 0 a 100, dado por los ítems del pedido (eventos solo conoce ítems: cada
+/// inscripción cita el suyo). Sin evento detrás (un pedido de un curso, por ejemplo) no hay separación aparte: `None`, y el pedido
+/// se confirma al pagarse completo.
 pub trait SeparacionDelPedido: Send + Sync {
-    /// El porcentaje del evento del pedido, o `None` si el pedido no es de un evento.
+    /// El porcentaje del evento al que pertenecen esos ítems, o `None` si no son de un evento.
     fn porcentaje(
         &self,
         empresa: EmpresaId,
-        pedido: PedidoId,
+        items: &[ItemPedidoId],
     ) -> impl Future<Output = Result<Option<u8>, ErrorAlmacen>> + Send;
 }

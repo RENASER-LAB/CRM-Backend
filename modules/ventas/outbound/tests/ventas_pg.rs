@@ -237,6 +237,8 @@ async fn un_pedido_con_un_producto_de_otra_empresa_no_deja_nada_a_medias() {
 
 /// Un enganche que cuenta cuántas veces lo llamaron y falla cuando se le pide.
 struct Enganche {
+    /// La persona que debe figurar como autora del cambio.
+    esperado: kernel::UsuarioId,
     fallar: bool,
     llamadas: AtomicUsize,
 }
@@ -246,6 +248,11 @@ impl AlCambiarPedido for Enganche {
     async fn al_cambiar(&self, _: &mut PgConnection, c: &CambioDePedido) -> Result<(), ErrorAlmacen> {
         if c.tipo == TipoDeCambio::PagoAprobado {
             assert_eq!(c.items.len(), 1, "el enganche recibe los ítems del pedido");
+            assert_eq!(
+                c.autor.usuario(),
+                Some(self.esperado),
+                "el enganche recibe quién aprobó el pago"
+            );
             self.llamadas.fetch_add(1, Ordering::SeqCst);
             if self.fallar {
                 return Err(ErrorAlmacen::NoDisponible);
@@ -271,6 +278,7 @@ async fn el_enganche_corre_dentro_de_la_transaccion_y_si_falla_se_deshace_todo()
     let roto = servicio_con(
         &b,
         Enganche {
+            esperado: e.personas[2],
             fallar: true,
             llamadas: AtomicUsize::new(0),
         },
@@ -305,6 +313,7 @@ async fn el_enganche_corre_dentro_de_la_transaccion_y_si_falla_se_deshace_todo()
     let bueno = servicio_con(
         &b,
         Enganche {
+            esperado: e.personas[2],
             fallar: false,
             llamadas: AtomicUsize::new(0),
         },

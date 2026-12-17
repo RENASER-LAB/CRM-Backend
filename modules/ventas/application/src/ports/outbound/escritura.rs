@@ -165,6 +165,12 @@ pub trait ActualizarPedido: Send + Sync {
 /// Buscar a qué pedido pertenece un pago, y de qué marcas son los productos de un pedido, pago o reembolso (para ocultar lo
 /// que la persona no ve) antes de decidir un cambio.
 pub trait ResolverPedido: Send + Sync {
+    /// Los ítems del pedido, en el orden en que se crearon (eventos solo conoce ítems, para preguntar por la separación).
+    fn items_de(
+        &self,
+        empresa: EmpresaId,
+        pedido: PedidoId,
+    ) -> impl Future<Output = Result<Vec<ItemPedidoId>, ErrorAlmacen>> + Send;
     /// Las marcas de los productos del pedido del objetivo, o `None` si el objetivo no es de la empresa.
     fn marcas_de(
         &self,

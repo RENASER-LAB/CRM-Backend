@@ -8,7 +8,7 @@ use comun::*;
 use kernel::OportunidadId;
 use plataforma::bd;
 use ventas_api::{ErrorVentasApi, ItemNuevo, NuevoProductoDeEvento, PedidoNuevo};
-use ventas_outbound::{crear_pedido_en, crear_producto_de_evento_en};
+use ventas_outbound::{cambiar_producto_en, crear_pedido_en, crear_producto_de_evento_en};
 
 /// La persona del equipo que pide el cambio.
 fn autor(e: &Entorno) -> kernel::Autor {
@@ -202,4 +202,81 @@ async fn las_reglas_del_dominio_se_aplican_y_lo_ajeno_no_existe() {
     let mut tx = bd::transaccion_de(&b.app, e.empresa).await.unwrap();
     let r = crear_pedido_en(&mut tx, &autor(&e), e.empresa, &pedido_de(&e, ajeno, None)).await;
     assert_eq!(r.unwrap_err(), ErrorVentasApi::NoExiste("el producto"));
+}
+
+#[tokio::test]
+async fn cambiar_el_producto_compara_con_lo_leido_y_lo_audita() {
+    // Aceptación: 020-V8
+    let Some(b) = bases().await else { return };
+    let e = entorno(&b).await;
+    let mut tx = bd::transaccion_de(&b.app, e.empresa).await.unwrap();
+    let producto = crear_producto_de_evento_en(&mut tx, &autor(&e), e.empresa, &evento(&e))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let edicion = ventas_api::EdicionDeProducto {
+        nombre_antes: "Retiro de diciembre".into(),
+        nombre_despues: "Retiro de enero".into(),
+        precio_antes_centimos: 28_000,
+        precio_despues_centimos: 30_000,
+    };
+    let mut tx = bd::transaccion_de(&b.app, e.empresa).await.unwrap();
+    cambiar_producto_en(&mut tx, &autor(&e), e.empresa, producto, &edicion)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let fila = contar_texto(
+        &b,
+        &e,
+        &format!(
+            "SELECT nombre || ':' || precio::text FROM ventas.productos WHERE id = '{}'",
+            producto.valor()
+        ),
+    )
+    .await;
+    assert_eq!(fila, "Retiro de enero:300.00");
+    assert_eq!(
+        contar(
+            &b,
+            e.empresa,
+            "SELECT count(*) FROM ventas.auditoria WHERE accion = 'cambiar' AND entidad = 'producto'"
+        )
+        .await,
+        1
+    );
+    // Con el mismo «antes» otra vez: ya no está así, es un conflicto y no cambia nada ni audita.
+    let mut tx = bd::transaccion_de(&b.app, e.empresa).await.unwrap();
+    let r = cambiar_producto_en(&mut tx, &autor(&e), e.empresa, producto, &edicion).await;
+    assert_eq!(r.unwrap_err(), ErrorVentasApi::Conflicto("el producto"));
+    tx.commit().await.unwrap();
+    assert_eq!(
+        contar(
+            &b,
+            e.empresa,
+            "SELECT count(*) FROM ventas.auditoria WHERE accion = 'cambiar' AND entidad = 'producto'"
+        )
+        .await,
+        1
+    );
+    // Un nombre vacío lo rechaza el dominio; uno que no existe no existe.
+    let vacio = ventas_api::EdicionDeProducto {
+        nombre_antes: "Retiro de enero".into(),
+        nombre_despues: " ".into(),
+        precio_antes_centimos: 30_000,
+        precio_despues_centimos: 30_000,
+    };
+    let mut tx = bd::transaccion_de(&b.app, e.empresa).await.unwrap();
+    assert!(matches!(
+        cambiar_producto_en(&mut tx, &autor(&e), e.empresa, producto, &vacio).await,
+        Err(ErrorVentasApi::DatoInvalido { .. })
+    ));
+    drop(tx);
+    let mut tx = bd::transaccion_de(&b.app, e.empresa).await.unwrap();
+    let ninguno = ventas_api::ProductoId::desde(uuid::Uuid::from_u128(404));
+    assert_eq!(
+        cambiar_producto_en(&mut tx, &autor(&e), e.empresa, ninguno, &edicion)
+            .await
+            .unwrap_err(),
+        ErrorVentasApi::NoExiste("el producto")
+    );
 }

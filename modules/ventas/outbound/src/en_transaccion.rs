@@ -5,11 +5,13 @@
 //! Eventos define su propio puerto y `apps/api` lo une con estas funciones (eventos-outbound no depende de este crate). El
 //! autor de la auditoría lo pone quien llama: la persona que pidió el cambio, o el sistema solo si de verdad no hay nadie detrás.
 
-use crate::escritura::{cargar_productos, insertar_producto};
+use crate::escritura::{actualizar_producto, cargar_productos, insertar_producto};
 use crate::pedidos::insertar_pedido;
 use kernel::{Autor, EmpresaId};
 use sqlx::PgConnection;
-use ventas_api::{ErrorVentasApi, NuevoProductoDeEvento, PedidoCreado, PedidoNuevo, ProductoId};
+use ventas_api::{
+    EdicionDeProducto, ErrorVentasApi, NuevoProductoDeEvento, PedidoCreado, PedidoNuevo, ProductoId,
+};
 use ventas_application::ports::outbound::PedidoPorGuardar;
 use ventas_application::{ErrorServicioVentas, armar_pedido, armar_producto_de_evento};
 
@@ -59,4 +61,34 @@ pub async fn crear_pedido_en(
         items: guardado.items,
         total_centimos: pedido.total().centimos(),
     })
+}
+
+/// Cambia el nombre y el precio de un producto en la transacción de `conexion`, con su auditoría a nombre de `autor`. Bloquea la fila
+/// (`FOR UPDATE`) y compara con lo que se leyó: si el producto ya no está como `antes` (otra persona lo cambió), responde
+/// [`ErrorVentasApi::Conflicto`] y no cambia nada. Las reglas (nombre válido, moneda que no cambia, producto cerrado que no se edita)
+/// son las del dominio. No confirma. La usa eventos al editar un evento.
+pub async fn cambiar_producto_en(
+    conexion: &mut PgConnection,
+    autor: &Autor,
+    empresa: EmpresaId,
+    producto: ProductoId,
+    edicion: &EdicionDeProducto,
+) -> Result<(), ErrorVentasApi> {
+    let mut conflicto = false;
+    let cambiar = |p: &mut ventas_domain::Producto| -> Result<(), ventas_domain::ErrorVentas> {
+        if p.nombre() != edicion.nombre_antes || p.precio().centimos() != edicion.precio_antes_centimos {
+            conflicto = true;
+            return Ok(());
+        }
+        p.renombrar(&edicion.nombre_despues)?;
+        let precio = ventas_domain::Monto::nuevo(edicion.precio_despues_centimos, p.precio().moneda())?;
+        p.cambiar_precio(precio)
+    };
+    actualizar_producto(conexion, autor, empresa, producto, cambiar)
+        .await
+        .map_err(ErrorServicioVentas::from)?;
+    if conflicto {
+        return Err(ErrorVentasApi::Conflicto("el producto"));
+    }
+    Ok(())
 }

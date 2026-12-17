@@ -10,7 +10,7 @@ use sqlx::PgPool;
 use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::sync::Arc;
-use ventas_api::PedidoId;
+use ventas_api::ItemPedidoId;
 use ventas_application::ports::outbound::SeparacionDelPedido;
 use ventas_application::{MAX_BYTES_CAPTURA, ServicioComandosVentas, ServicioListasVentas};
 use ventas_outbound::{
@@ -33,7 +33,7 @@ pub struct SeparacionSoloCompleto;
 
 impl SeparacionDelPedido for SeparacionSoloCompleto {
     /// Sin evento detrás: `None`.
-    async fn porcentaje(&self, _: EmpresaId, _: PedidoId) -> Result<Option<u8>, ErrorAlmacen> {
+    async fn porcentaje(&self, _: EmpresaId, _: &[ItemPedidoId]) -> Result<Option<u8>, ErrorAlmacen> {
         Ok(None)
     }
 }
