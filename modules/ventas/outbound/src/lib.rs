@@ -1,1 +1,40 @@
-//! Adaptadores de salida de ventas: PostgreSQL con seguridad por fila (esquema `ventas`, sus migraciones en `migrations/`), uno por lado (escritura y lectura). Vacío por ahora (spec 020, T0); llegan con T3.
+//! Adaptadores de salida de ventas: PostgreSQL con seguridad por fila (esquema `ventas`), uno por lado (`escritura` para los
+//! comandos y `lectura` para las consultas, sobre el mismo `PgPool`), el reloj del sistema y la consulta al módulo de empresas
+//! por su API pública. El enganche [`AlCambiarPedido`] deja que otro módulo (eventos) reaccione DENTRO de la transacción de
+//! un cambio sin que ventas dependa de él.
+
+/// Las columnas de un producto, con su precio en céntimos, como las lee [`filas::FilaProducto`]. Es una macro (y no una
+/// constante con `format!`) para que cada sentencia siga siendo un literal: SQLx no acepta SQL armado en tiempo de ejecución.
+macro_rules! columnas_de_producto {
+    () => {
+        "nombre, tipo, (precio * 100)::bigint AS precio, moneda::text AS moneda, estado, marca_id, responsable_id"
+    };
+}
+
+mod actualizar;
+mod auditoria;
+mod empresas;
+mod enganche;
+mod escritura;
+mod filas;
+mod lectura;
+mod pedidos;
+mod reloj;
+
+pub use empresas::EmpresasPorApi;
+pub use enganche::{AlCambiarPedido, CambioDePedido, ItemDelPedido, SinEnganche, TipoDeCambio};
+pub use escritura::EscrituraVentasPg;
+pub use lectura::LecturaVentasPg;
+pub use reloj::RelojDelSistema;
+
+use sqlx::migrate::Migrator;
+
+/// Las migraciones del módulo. Corren después de las de empresas, usuarios, contactos, archivos y seguimiento, porque sus tablas
+/// apuntan a `empresas.empresas`, `empresas.marcas`, `usuarios.membresias`, `contactos.contactos`, `archivos.archivos` y
+/// `seguimiento.oportunidades`.
+pub fn migraciones() -> Migrator {
+    sqlx::migrate!("./migrations")
+}
+
+/// Esquema propio del módulo (ARCH-04).
+pub const ESQUEMA: &str = "ventas";

@@ -97,8 +97,12 @@ enlaces_pago, pagos y reembolsos.
 3. **[020-V3]** Estado del cobro: pagado, parcial (llegó a la separación y por eso no vence), vencido o pendiente, con los casos del frontend y sus bordes (justo en la separación, justo en la fecha límite).
 4. **[020-V4]** Etapa de cobranza: por enviar, enlace enviado, parcial, vencido o cobrado.
 5. **[020-V5]** Excepciones: duplicado y monto distinto, con los casos del frontend (también una captura validada); un pago normal no es excepción, y registrar la devolución del pago repetido apaga la alerta sin esperar su aprobación ni dejar un falso «monto distinto».
-6. **[020-V6]** Transiciones: pedido abierto → confirmado → anulado, y también abierto → anulado; pago por revisar → aprobado | rechazado; cualquier otra falla.
+6. **[020-V6]** Transiciones: pedido abierto → confirmado → anulado, y también abierto → anulado; pago por revisar → aprobado | rechazado; producto borrador → a la venta → cerrado; cualquier otra falla.
 7. **[020-V7]** Un reembolso es mayor que 0, la suma de los reembolsos no pasa del pago y solo se reembolsa un pago aprobado; se aprueba una sola vez y nunca por quien lo registró, tampoco un Administrador.
+8. **[020-V8]** Crear un pedido, registrar un pago con captura y validarlo o rechazarlo queda guardado y auditado en la misma transacción.
+9. **[020-V9]** La misma operación externa no se registra dos veces, tampoco con dos pedidos a la vez.
+10. **[020-V10]** El reembolso lo registra una persona y lo aprueba otra con permiso; dos reembolsos a la vez no pasan del pago.
+11. **[020-V11]** Seguridad: ninguna tabla de ventas deja ver ni escribir lo de otra empresa (RLS rota a propósito).
 
 ### Eventos
 1. **[020-E1]** El código de entrada es `PREFIJO-0001`: las letras salen solas de las 3 primeras del nombre del evento, sin tildes («Taller de liderazgo» → `TAL`; sin letras, `EVE`), y lo escrito a mano se normaliza («tal 1» → «TAL-0001»); uno mal formado no se construye.

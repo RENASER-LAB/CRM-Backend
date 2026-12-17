@@ -12,7 +12,7 @@ pruebas** (forma `1. **[020-V1]** …`). Al cerrar T7 no debe quedar ninguno sol
   frontend y sus bordes (justo en la separación, justo en la fecha límite).
 - **020-V4** Etapa de cobranza: por enviar, enlace enviado, parcial, vencido o cobrado.
 - **020-V5** Excepciones: duplicado y monto distinto, con los casos del frontend (también una captura validada); un pago normal no es excepción, y registrar la devolución del pago repetido apaga la alerta sin esperar su aprobación ni dejar un falso «monto distinto».
-- **020-V6** Transiciones: pedido abierto → confirmado → anulado, y también abierto → anulado; pago por revisar → aprobado | rechazado; cualquier otra falla.
+- **020-V6** Transiciones: pedido abierto → confirmado → anulado, y también abierto → anulado; pago por revisar → aprobado | rechazado; producto borrador → a la venta → cerrado; cualquier otra falla.
 - **020-V7** Un reembolso es mayor que 0, la suma de los reembolsos no pasa del pago y solo se reembolsa un pago aprobado; se
   aprueba una sola vez y nunca por quien lo registró, tampoco un Administrador.
 

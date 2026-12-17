@@ -22,7 +22,7 @@ pub struct ReglasModulo {
 
 /// Los módulos con CQRS ligero y lo que sus consultas no pueden nombrar (entidades, datos de alta o de cambio y el
 /// error de guardar). Además, para todos, lo que dice [`motivo_de_nombre`].
-pub const MODULOS_CQRS: [ReglasModulo; 8] = [
+pub const MODULOS_CQRS: [ReglasModulo; 9] = [
     ReglasModulo {
         modulo: "empresas",
         prohibidos: &[
@@ -109,6 +109,32 @@ pub const MODULOS_CQRS: [ReglasModulo; 8] = [
             "TareaGuardada",
             "TareaHecha",
             "InteraccionGuardada",
+            "ErrorGuardar",
+        ],
+    },
+    // Spec 020 (fase 5, ventas): sus consultas leen cifras y no cargan pedidos, pagos ni reembolsos del dominio.
+    ReglasModulo {
+        modulo: "ventas",
+        prohibidos: &[
+            "Producto",
+            "Pedido",
+            "ItemPedido",
+            "Pago",
+            "Reembolso",
+            "EnlacePago",
+            "Cambio",
+            "PedidoCargado",
+            "ProductoCargado",
+            "ReembolsoCargado",
+            "PedidoGuardado",
+            "PedidoPorGuardar",
+            "DatosProducto",
+            "DatosPedido",
+            "DatosEnlace",
+            "DatosPago",
+            "DatosReembolso",
+            "CambiosProducto",
+            "ServicioComandosVentas",
             "ErrorGuardar",
         ],
     },

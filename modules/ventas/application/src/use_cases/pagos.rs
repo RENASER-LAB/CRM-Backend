@@ -6,8 +6,7 @@ use super::comandos::ServicioComandosVentas;
 use super::error::ErrorServicioVentas;
 use crate::ports::inbound::{DatosPago, Revision};
 use crate::ports::outbound::{
-    AlmacenVentas, Cambio, ConsultaEmpresa, Objetivo, PedidoCargado, Reloj, ResolverPedido,
-    SeparacionDelPedido,
+    AlmacenVentas, Cambio, ConsultaEmpresa, Objetivo, PedidoCargado, Reloj, SeparacionDelPedido,
 };
 use crate::vista::PagoVista;
 use kernel::{Actor, Autor, EmpresaId, Permiso};

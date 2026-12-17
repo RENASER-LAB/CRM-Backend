@@ -179,13 +179,15 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         conversaciones_outbound::ESQUEMA,
     )
     .await?;
-    // Seguimiento apunta a empresas, usuarios y contactos: va al final.
+    // Seguimiento apunta a empresas, usuarios y contactos.
     bd::migrar(
         pool,
         seguimiento_outbound::migraciones(),
         seguimiento_outbound::ESQUEMA,
     )
-    .await
+    .await?;
+    // Ventas apunta a empresas (marcas), usuarios, contactos, archivos y seguimiento (oportunidades): va al final.
+    bd::migrar(pool, ventas_outbound::migraciones(), ventas_outbound::ESQUEMA).await
 }
 
 /// Arma los dos lados de contactos sobre el pool y la API de empresas: lo que [`aplicacion`] monta en sus rutas y lo que
