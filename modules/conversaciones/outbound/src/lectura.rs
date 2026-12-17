@@ -21,7 +21,7 @@ use conversaciones_domain::{
 };
 use kernel::{
     CanalId, ConsultaAuditoria, ContactoId, ConversacionId, CursorAuditoria, EmpresaId, ErrorAlmacen, Limite,
-    MarcaId, MensajeId, PlantillaId, RegistroAuditoria, UsuarioId, Version,
+    MarcaId, MarcasVisibles, MensajeId, PlantillaId, RegistroAuditoria, UsuarioId, Version,
 };
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgPool};
@@ -56,12 +56,18 @@ const SQL_CANAL: &str = concat!(
 );
 
 /// Los números de la empresa, cada uno con sus usos y cuántos chats esperan en él, por nombre.
-const SQL_LINEAS: &str = linea_sql!("ORDER BY c.nombre, l.canal_id");
+/// Solo los sin marca y los de las marcas que ve quien pregunta (`$2`, nulo si ve todas).
+const SQL_LINEAS: &str = linea_sql!(
+    "AND ",
+    marcas_sql!("c.marca_id", "$2"),
+    " ORDER BY c.nombre, l.canal_id"
+);
 
 /// La bandeja: filtra por número, estado y búsqueda (los dígitos solo miran el teléfono; el texto, el nombre sin mayúsculas ni
 /// tildes, con `strpos`: nada de comodines), pone el puesto de cada estado, pagina por cursor y, solo para la página, cuenta lo
-/// que no se ha leído.
-const SQL_BANDEJA: &str = "SELECT b.id, b.contacto_id, b.contacto_nombre, b.contacto_telefono, b.canal_id, b.tema, b.estado,
+/// que no se ha leído. Solo trae chats de canales sin marca o de las marcas que ve quien pregunta (`$12`, nulo si ve todas).
+const SQL_BANDEJA: &str = concat!(
+    "SELECT b.id, b.contacto_id, b.contacto_nombre, b.contacto_telefono, b.canal_id, b.tema, b.estado,
         b.asesor_id, b.motivo_cierre, b.ultimo_mensaje_en,
         (SELECT count(*) FROM conversaciones.mensajes m
          WHERE m.empresa_id = b.empresa_id AND m.conversacion_id = b.id AND m.autor_tipo = 'contacto'
@@ -69,19 +75,25 @@ const SQL_BANDEJA: &str = "SELECT b.id, b.contacto_id, b.contacto_nombre, b.cont
     FROM (
         SELECT c.*, CASE c.estado WHEN 'esperando' THEN 0 WHEN 'bot' THEN 1 WHEN 'equipo' THEN 2 ELSE 3 END AS rango
         FROM conversaciones.conversaciones c
+        LEFT JOIN conversaciones.canales ca ON ca.empresa_id = c.empresa_id AND ca.id = c.canal_id
         WHERE c.empresa_id = $1
           AND ($2::uuid IS NULL OR c.canal_id = $2)
           AND ($3::text IS NULL OR c.estado = $3)
           AND ($4::text IS NULL OR strpos(regexp_replace(COALESCE(c.contacto_telefono, ''), '\\D', '', 'g'), $4) > 0)
           AND ($5::text IS NULL OR strpos(translate(lower(COALESCE(c.contacto_nombre, '')), $6, $7), $5) > 0)
+          AND ",
+    marcas_sql!("ca.marca_id", "$12"),
+    "
     ) b
     WHERE ($8::integer IS NULL OR b.rango > $8
            OR (b.rango = $8 AND (b.ultimo_mensaje_en, b.id) < ($9::timestamptz, $10::uuid)))
     ORDER BY b.rango, b.ultimo_mensaje_en DESC, b.id DESC
-    LIMIT $11";
+    LIMIT $11"
+);
 
-/// La cabecera de un chat, con el responsable de su número y lo que no se ha leído.
-const SQL_CHAT: &str =
+/// La cabecera de un chat, con el responsable de su número y lo que no se ha leído. Si el número es de una marca que no ve quien
+/// pregunta (`$3`, nulo si ve todas), no devuelve nada: el chat no existe para esa persona.
+const SQL_CHAT: &str = concat!(
     "SELECT c.id, c.contacto_id, c.contacto_nombre, c.contacto_telefono, c.canal_id, c.tema, c.estado,
         c.asesor_id, c.motivo_cierre, c.ultimo_mensaje_en, c.version, c.iniciada_en, c.cerrada_en,
         c.ultimo_mensaje_contacto_en, l.responsable_id,
@@ -90,7 +102,10 @@ const SQL_CHAT: &str =
            AND m.enviado_en > COALESCE(c.leida_hasta, '-infinity'::timestamptz)) AS no_leidos
     FROM conversaciones.conversaciones c
     LEFT JOIN conversaciones.lineas_whatsapp l ON l.empresa_id = c.empresa_id AND l.canal_id = c.canal_id
-    WHERE c.empresa_id = $1 AND c.id = $2";
+    LEFT JOIN conversaciones.canales ca ON ca.empresa_id = c.empresa_id AND ca.id = c.canal_id
+    WHERE c.empresa_id = $1 AND c.id = $2 AND ",
+    marcas_sql!("ca.marca_id", "$3")
+);
 
 /// Una página de mensajes de un chat: los más nuevos anteriores al cursor, con uno de más para saber si hay otra página.
 const SQL_MENSAJES: &str =
@@ -111,6 +126,18 @@ const SQL_CALIFICACION: &str = "SELECT temperatura, razon, creado_en FROM conver
 
 const SQL_NOTAS: &str = "SELECT id, autor_id, texto, creado_en FROM conversaciones.notas
     WHERE empresa_id = $1 AND contacto_id = $2 ORDER BY creado_en DESC, id DESC LIMIT $3";
+
+/// Las plantillas de la empresa, de un número o de todos (`$2`), hasta `$3`, solo de números sin marca o de las marcas que ve quien
+/// pregunta (`$4`, nulo si ve todas).
+const SQL_PLANTILLAS: &str = concat!(
+    "SELECT p.id, p.canal_id, p.nombre, p.idioma, p.categoria, p.cuerpo, p.estado_meta, p.version
+     FROM conversaciones.plantillas p
+     LEFT JOIN conversaciones.canales ca ON ca.empresa_id = p.empresa_id AND ca.id = p.canal_id
+     WHERE p.empresa_id = $1 AND ($2::uuid IS NULL OR p.canal_id = $2) AND ",
+    marcas_sql!("ca.marca_id", "$4"),
+    "
+     ORDER BY p.nombre, p.idioma, p.id LIMIT $3"
+);
 
 /// Lectura de chats en PostgreSQL.
 #[derive(Clone)]
@@ -285,11 +312,16 @@ impl ConsultaCanales for LecturaChatsPg {
 }
 
 impl LeerLineas for LecturaChatsPg {
-    /// Los números con [`SQL_LINEAS`], en una transacción fijada a la empresa.
-    async fn lineas(&self, empresa: EmpresaId) -> Result<Vec<LineaVista>, ErrorAlmacen> {
+    /// Los números con [`SQL_LINEAS`], en una transacción fijada a la empresa, solo los de las marcas que ve quien pregunta.
+    async fn lineas(
+        &self,
+        empresa: EmpresaId,
+        marcas: &MarcasVisibles,
+    ) -> Result<Vec<LineaVista>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let filas: Vec<FilaLinea> = sqlx::query_as(SQL_LINEAS)
             .bind(empresa.valor())
+            .bind(marcas.como_filtro())
             .fetch_all(&mut *tx)
             .await
             .map_err(error_almacen)?;
@@ -324,6 +356,7 @@ impl LeerBandeja for LecturaChatsPg {
             .bind(f.despues.map(|c| c.ultimo_mensaje_en))
             .bind(f.despues.map(|c| c.id.valor()))
             .bind(i64::from(f.limite.valor()) + 1)
+            .bind(f.marcas.como_filtro())
             .fetch_all(&mut *tx)
             .await
             .map_err(error_almacen)?;
@@ -333,12 +366,13 @@ impl LeerBandeja for LecturaChatsPg {
 }
 
 impl LeerChat for LecturaChatsPg {
-    /// En una transacción fijada a la empresa: la cabecera ([`SQL_CHAT`]) y, si el chat existe, una página de mensajes, sus
+    /// En una transacción fijada a la empresa: la cabecera ([`SQL_CHAT`], que no devuelve el chat de una marca que no se ve) y, si existe, una página de mensajes, sus
     /// pases, su calificación vigente y las notas de la persona. Los mensajes salen en orden de lectura (el más antiguo
     /// primero); si había uno de más, `anteriores` apunta al más antiguo que se devuelve.
     async fn chat(
         &self,
         empresa: EmpresaId,
+        marcas: &MarcasVisibles,
         chat: ConversacionId,
         mensajes: Limite,
         antes: Option<CursorMensajes>,
@@ -347,6 +381,7 @@ impl LeerChat for LecturaChatsPg {
         let cabecera: Option<FilaCabecera> = sqlx::query_as(SQL_CHAT)
             .bind(empresa.valor())
             .bind(chat.valor())
+            .bind(marcas.como_filtro())
             .fetch_optional(&mut *tx)
             .await
             .map_err(error_almacen)?;
@@ -474,24 +509,23 @@ impl LeerRespuestasRapidas for LecturaChatsPg {
 }
 
 impl LeerPlantillas for LecturaChatsPg {
-    /// Hasta [`TOPE_DE_LISTAS`] plantillas de la empresa, de un número o de todos, por nombre.
+    /// Hasta [`TOPE_DE_LISTAS`] plantillas de la empresa, de un número o de todos, por nombre; solo de números sin marca o de las
+    /// marcas que ve quien pregunta.
     async fn plantillas(
         &self,
         empresa: EmpresaId,
+        marcas: &MarcasVisibles,
         linea: Option<CanalId>,
     ) -> Result<Vec<PlantillaVista>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let filas: Vec<FilaPlantilla> = sqlx::query_as(
-            "SELECT id, canal_id, nombre, idioma, categoria, cuerpo, estado_meta, version FROM conversaciones.plantillas
-             WHERE empresa_id = $1 AND ($2::uuid IS NULL OR canal_id = $2)
-             ORDER BY nombre, idioma, id LIMIT $3",
-        )
-        .bind(empresa.valor())
-        .bind(linea.map(CanalId::valor))
-        .bind(TOPE_DE_LISTAS)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(error_almacen)?;
+        let filas: Vec<FilaPlantilla> = sqlx::query_as(SQL_PLANTILLAS)
+            .bind(empresa.valor())
+            .bind(linea.map(CanalId::valor))
+            .bind(TOPE_DE_LISTAS)
+            .bind(marcas.como_filtro())
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
         tx.commit().await.map_err(error_almacen)?;
         Ok(filas
             .into_iter()

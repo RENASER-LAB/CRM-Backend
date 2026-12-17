@@ -26,7 +26,7 @@ use conversaciones_application::{
 };
 use conversaciones_outbound::{
     AsesoresPorApi, ContactosPorApi, EmpresasPorApi as EmpresasParaChats, EscrituraChatsPg, LecturaChatsPg,
-    RelojDelSistema,
+    MarcasVisiblesPorApi as MarcasVisiblesParaChats, RelojDelSistema,
 };
 use empresas_application::{
     ServicioComandosEmpresas, ServicioComandosMarcas, ServicioConsultasEmpresas, ServicioConsultasMarcas,
@@ -58,7 +58,7 @@ use seguimiento_application::{ServicioComandosSeguimiento, ServicioConsultasSegu
 use seguimiento_outbound::{
     AsesoresPorApi as AsesoresParaSeguimiento, ContactosPorApi as ContactosParaSeguimiento,
     EmpresasPorApi as EmpresasParaSeguimiento, EscrituraSeguimientoPg, LecturaSeguimientoPg,
-    RelojDelSistema as RelojParaSeguimiento,
+    MarcasVisiblesPorApi as MarcasVisiblesParaSeguimiento, RelojDelSistema as RelojParaSeguimiento,
 };
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -86,6 +86,7 @@ type ComandosDeChats = ServicioComandosChats<
     EmpresasParaChats<ConsultasDeEmpresas>,
     AsesoresPorApi<ConsultasDeUsuarios>,
     RelojDelSistema,
+    MarcasVisiblesParaChats<PersonasConMarcas>,
 >;
 /// El alta y la edición de números, plantillas y respuestas rápidas (`chats:administrar`).
 type AdministracionDeChats = ServicioAdministracionChats<
@@ -97,6 +98,7 @@ type ConsultasDeChats = ServicioConsultasChats<
     LecturaChatsPg,
     EmpresasParaChats<ConsultasDeEmpresas>,
     AsesoresPorApi<ConsultasDeUsuarios>,
+    MarcasVisiblesParaChats<PersonasConMarcas>,
 >;
 /// Lo que usa el bot externo: el mismo almacén, y contactos por su API. Implementa también `conversaciones_api::SalidaDeMensajes` y
 /// `conversaciones_api::EncolarPlantilla`.
@@ -117,6 +119,7 @@ pub type ComandosDeSeguimiento = ServicioComandosSeguimiento<
     RelojParaSeguimiento,
     ContactosDeSeguimiento,
     AsesoresParaSeguimiento<ConsultasDeUsuarios>,
+    MarcasVisiblesParaSeguimiento<PersonasConMarcas>,
 >;
 /// Las consultas de seguimiento, con las mismas piezas que los comandos.
 pub type ConsultasDeSeguimiento = ServicioConsultasSeguimiento<
@@ -125,6 +128,7 @@ pub type ConsultasDeSeguimiento = ServicioConsultasSeguimiento<
     RelojParaSeguimiento,
     ContactosDeSeguimiento,
     AsesoresParaSeguimiento<ConsultasDeUsuarios>,
+    MarcasVisiblesParaSeguimiento<PersonasConMarcas>,
 >;
 type Identidad =
     ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<ConsultasDeUsuarios>>;
@@ -225,17 +229,21 @@ pub fn marcas_visibles_de_usuarios(
     pool: &PgPool,
     empresas: &Arc<ConsultasDeEmpresas>,
 ) -> MarcasVisiblesDeUsuarios<PersonasConMarcas> {
+    MarcasVisiblesDeUsuarios(personas_con_marcas(pool, empresas))
+}
+
+/// El servicio de consultas de usuarios que sí sabe qué marcas ve cada persona ([`PersonasConMarcas`]): lo comparten publicaciones
+/// (por [`marcas_visibles_de_usuarios`]), chats y seguimiento (spec 028), cada uno con su adaptador a `usuarios_api::ConsultaPersonas`.
+pub fn personas_con_marcas(pool: &PgPool, empresas: &Arc<ConsultasDeEmpresas>) -> PersonasConMarcas {
     let marcas = Arc::new(ServicioConsultasMarcas::nuevo(
         LecturaMarcasPg::nuevo(pool.clone()),
         LecturaEmpresasPg::nuevo(pool.clone()),
     ));
-    MarcasVisiblesDeUsuarios(
-        ServicioConsultasUsuarios::nuevo(
-            LecturaUsuariosPg::nuevo(pool.clone()),
-            EmpresasPorApi(Arc::clone(empresas)),
-        )
-        .con_marcas(MarcasPorApi(marcas)),
+    ServicioConsultasUsuarios::nuevo(
+        LecturaUsuariosPg::nuevo(pool.clone()),
+        EmpresasPorApi(Arc::clone(empresas)),
     )
+    .con_marcas(MarcasPorApi(marcas))
 }
 
 /// Los cuatro servicios de chats: comandos, consultas, bot y administración.
@@ -281,17 +289,21 @@ fn servicios_de_chats(
     usuarios: &Arc<ConsultasDeUsuarios>,
     contactos: &Arc<ComandosDeContactos>,
 ) -> ServiciosDeChats {
+    // Las marcas que ve cada persona (spec 028): un solo servicio de usuarios con las marcas, para comandos y consultas.
+    let personas = Arc::new(personas_con_marcas(pool, empresas));
     (
         Arc::new(ServicioComandosChats::nuevo(
             EscrituraChatsPg::nuevo(pool.clone()),
             EmpresasParaChats(Arc::clone(empresas)),
             AsesoresPorApi(Arc::clone(usuarios)),
             RelojDelSistema,
+            MarcasVisiblesParaChats(Arc::clone(&personas)),
         )),
         Arc::new(ServicioConsultasChats::nuevo(
             LecturaChatsPg::nuevo(pool.clone()),
             EmpresasParaChats(Arc::clone(empresas)),
             AsesoresPorApi(Arc::clone(usuarios)),
+            MarcasVisiblesParaChats(personas),
         )),
         Arc::new(ServicioComandosBot::nuevo(
             EscrituraChatsPg::nuevo(pool.clone()),
@@ -318,6 +330,8 @@ pub fn servicios_de_seguimiento(
 ) -> (Arc<ComandosDeSeguimiento>, Arc<ConsultasDeSeguimiento>) {
     let contactos =
         || ContactosParaSeguimiento(Arc::clone(comandos_contactos), Arc::clone(consultas_contactos));
+    // Las marcas que ve cada persona (spec 028): un solo servicio de usuarios con las marcas, para comandos y consultas.
+    let personas = Arc::new(personas_con_marcas(pool, empresas));
     (
         Arc::new(ServicioComandosSeguimiento::nuevo(
             EscrituraSeguimientoPg::nuevo(pool.clone()),
@@ -325,6 +339,7 @@ pub fn servicios_de_seguimiento(
             RelojParaSeguimiento,
             contactos(),
             AsesoresParaSeguimiento(Arc::clone(consultas_usuarios)),
+            MarcasVisiblesParaSeguimiento(Arc::clone(&personas)),
         )),
         Arc::new(ServicioConsultasSeguimiento::nuevo(
             LecturaSeguimientoPg::nuevo(pool.clone()),
@@ -332,6 +347,7 @@ pub fn servicios_de_seguimiento(
             RelojParaSeguimiento,
             contactos(),
             AsesoresParaSeguimiento(Arc::clone(consultas_usuarios)),
+            MarcasVisiblesParaSeguimiento(personas),
         )),
     )
 }

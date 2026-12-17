@@ -45,14 +45,17 @@ pub(crate) struct FilaCarga {
     ultimo_mensaje_contacto_en: Option<OffsetDateTime>,
     version: i32,
     responsable_id: Option<Uuid>,
+    marca_id: Option<Uuid>,
 }
 
-/// Lee un chat y el responsable de su número (si el número tiene): lo que necesitan las transiciones del dominio.
+/// Lee un chat, el responsable de su número (si el número tiene) y la marca de su canal (spec 026 y 028): lo que necesitan las transiciones del
+/// dominio y el filtro por marca de los comandos (spec 028), sin otro viaje.
 pub(crate) const SQL_CARGAR: &str =
     "SELECT c.id, c.contacto_id, c.canal_id, c.tema, c.estado, c.asesor_id, c.motivo_cierre,
-        c.ultimo_mensaje_contacto_en, c.version, l.responsable_id
+        c.ultimo_mensaje_contacto_en, c.version, l.responsable_id, ca.marca_id
     FROM conversaciones.conversaciones c
     LEFT JOIN conversaciones.lineas_whatsapp l ON l.empresa_id = c.empresa_id AND l.canal_id = c.canal_id
+    LEFT JOIN conversaciones.canales ca ON ca.empresa_id = c.empresa_id AND ca.id = c.canal_id
     WHERE c.empresa_id = $1 AND c.id = $2";
 
 impl FilaCarga {
@@ -78,6 +81,7 @@ impl FilaCarga {
         Ok(ChatCargado {
             conversacion,
             responsable: self.responsable_id.map(UsuarioId::desde),
+            marca: self.marca_id.map(MarcaId::desde),
         })
     }
 }

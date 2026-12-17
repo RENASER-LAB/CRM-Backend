@@ -240,7 +240,7 @@ async fn solo_chats_administrar_crea_edita_y_lista_canales() {
     // Seguridad: quien atiende o ve chats pero no administra recibe «sin permiso», y no se guarda nada.
     let m = Mundo::nuevo();
     let s = servicio(&m);
-    let q = ServicioConsultasChats::nuevo(m.clone(), m.clone(), m.clone());
+    let q = ServicioConsultasChats::nuevo(m.clone(), m.clone(), m.clone(), m.clone());
     let c = s
         .crear_canal(&administrador(), EMPRESA, datos("1"))
         .await
@@ -293,7 +293,7 @@ async fn lo_de_otra_empresa_y_una_empresa_suspendida_no_se_administran() {
     // Seguridad: quien no es de la empresa recibe «no existe»; una empresa suspendida no admite cambios.
     let m = Mundo::nuevo();
     let s = servicio(&m);
-    let q = ServicioConsultasChats::nuevo(m.clone(), m.clone(), m.clone());
+    let q = ServicioConsultasChats::nuevo(m.clone(), m.clone(), m.clone(), m.clone());
     let a = administrador();
     let c = s.crear_canal(&a, EMPRESA, datos("1")).await.unwrap();
     // El administrador de EMPRESA no ve ni toca la otra empresa: su membresía no es de ella.
