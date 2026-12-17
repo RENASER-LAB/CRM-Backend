@@ -22,7 +22,7 @@ pub struct ReglasModulo {
 
 /// Los módulos con CQRS ligero y lo que sus consultas no pueden nombrar (entidades, datos de alta o de cambio y el
 /// error de guardar). Además, para todos, lo que dice [`motivo_de_nombre`].
-pub const MODULOS_CQRS: [ReglasModulo; 9] = [
+pub const MODULOS_CQRS: [ReglasModulo; 10] = [
     ReglasModulo {
         modulo: "empresas",
         prohibidos: &[
@@ -173,11 +173,37 @@ pub const MODULOS_CQRS: [ReglasModulo; 9] = [
             "ErrorGuardarPublicacion",
         ],
     },
+    // Spec 020 (fase 5, eventos): sus consultas leen vistas y cifras y no cargan inscripciones, esperas ni recordatorios del dominio.
+    ReglasModulo {
+        modulo: "eventos",
+        prohibidos: &[
+            "Inscripcion",
+            "EsperaDeCupo",
+            "FechaEvento",
+            "Recordatorio",
+            "NuevaFecha",
+            "NuevaInscripcion",
+            "NuevoEvento",
+            "NuevoProducto",
+            "NuevaInscripcionPedida",
+            "InscripcionHecha",
+            "InscripcionCargada",
+            "RecordatorioCargado",
+            "RecordatorioAProgramar",
+            "RecordatorioReprogramado",
+            "EventoCreado",
+            "EventoAntes",
+            "CambioEvento",
+            "OfertaHecha",
+            "ErrorGuardar",
+            "VentasEnTransaccion",
+        ],
+    },
 ];
 
 /// Los módulos que no tienen adaptador de entrada HTTP: sus consultas viven en `application` y `outbound`, y nadie les pide
 /// un archivo de consultas en `inbound`. Quitar un módulo de esta lista cuando gane rutas hace que la regla vuelva a exigirlo.
-pub const SIN_ENTRADA_HTTP: [&str; 2] = ["archivos", "ia"];
+pub const SIN_ENTRADA_HTTP: [&str; 3] = ["archivos", "ia", "eventos"];
 
 /// Todo nombre que empiece así es de escritura o de comandos: puertos `Guardar…`, servicios y puertos `Comandos…` y
 /// adaptadores `Escritura…`.
