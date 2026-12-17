@@ -1,7 +1,7 @@
 # 020 · Plan técnico de la fase 5
 
 **Estado:** aprobado por el dueño el 2026-12-16 (artifact https://claude.ai/artifact/DnWVCUAuegBKpNk21aJGDR). Sin código
-hasta que contactos y seguimiento estén en main (decisión 8). Permisos: al final de `kernel::Permiso`; su catálogo en usuarios 0011.
+hasta que contactos y seguimiento estén en main (decisión 8). Permisos: al final de `kernel::Permiso`; su catálogo en usuarios 0017.
 
 ## 1. Fuentes
 - Diseño aprobado: `docs/bd/modelo.txt` y `bd.sql`:
