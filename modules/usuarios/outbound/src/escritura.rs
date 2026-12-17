@@ -5,10 +5,12 @@
 //! permisos de un rol anota su fila de `usuarios.auditoria` en esa MISMA transacción (013-R9). Lo que solo lee está en
 //! `lectura.rs`.
 
+use crate::administradores;
 use crate::auditoria::{self, FilaCambio};
 use crate::filas::leer_fila;
 use kernel::{
-    Autor, EmpresaId, ErrorAlmacen, EventoAuditoria, Permiso, RegistrarAuditoria, RolId, UsuarioId, Version,
+    Autor, EmpresaId, ErrorAlmacen, EventoAuditoria, Permiso, ROL_ADMINISTRADOR, RegistrarAuditoria, RolId,
+    UsuarioId, Version,
 };
 use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
 use sqlx::PgPool;
@@ -16,8 +18,8 @@ use usuarios_application::ports::outbound::{
     ErrorGuardar, GuardarMiembro, GuardarPermisosRol, GuardarRolesBase,
 };
 use usuarios_domain::{
-    EstadoMembresia, Facultad, Miembro, NuevoMiembro, ROL_PROTEGIDO, ROLES_BASE, Rol, RolConPermisos,
-    es_rol_protegido, permisos_iniciales,
+    EstadoMembresia, Facultad, Miembro, NuevoMiembro, ROLES_BASE, Rol, RolConPermisos, es_rol_administrador,
+    permisos_iniciales,
 };
 use uuid::Uuid;
 
@@ -138,7 +140,10 @@ impl GuardarMiembro for EscrituraUsuariosPg {
     /// anota nada). Con la fila ya escrita, [`FilaCambio::exigir_administrador`] aplica la regla de la `facultad` al rol de
     /// antes (el que tenía la fila bloqueada por este `UPDATE`) y al de ahora: si no la cumple sale sin confirmar y se
     /// deshace todo, sin carrera posible. Si cambió el rol, anota `cambiar_rol` con [`FilaCambio::al_cambiar_rol`]; si se
-    /// pidió el mismo, sube la versión y no anota.
+    /// pidió el mismo, sube la versión y no anota. Toma antes el candado de los Administradores de la empresa
+    /// ([`administradores::bloquear`]); si la persona era un Administrador activo y deja de serlo,
+    /// [`administradores::al_dejar_de_administrar`] cuida que quede otro (013-R15) y anula sus invitaciones de Administrador
+    /// pendientes (013-R16), todo en esta transacción.
     async fn cambiar_rol(
         &self,
         autor: &Autor,
@@ -149,6 +154,7 @@ impl GuardarMiembro for EscrituraUsuariosPg {
         facultad: Facultad,
     ) -> Result<Miembro, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
+        administradores::bloquear(&mut tx, empresa).await?;
         let cambiada: Option<FilaCambio> = sqlx::query_as(miembro_escrito_sql!(
             "UPDATE usuarios.membresias SET rol_id = $3, version = version + 1, actualizado_en = now()
              WHERE empresa_id = $1 AND usuario_id = $2 AND version = $4"
@@ -163,6 +169,9 @@ impl GuardarMiembro for EscrituraUsuariosPg {
         let resultado = match cambiada {
             Some(c) => {
                 c.exigir_administrador(facultad)?;
+                if c.dejo_de_administrar() {
+                    administradores::al_dejar_de_administrar(&mut tx, autor, empresa, usuario).await?;
+                }
                 if let Some(evento) = c.al_cambiar_rol(autor, empresa)? {
                     auditoria::anotar(&mut tx, &evento).await?;
                 }
@@ -183,7 +192,9 @@ impl GuardarMiembro for EscrituraUsuariosPg {
     /// fila, la persona no está en la empresa. Solo si cambió anota `suspender` o `activar`
     /// ([`FilaCambio::al_cambiar_estado`]). Con la fila ya escrita, [`FilaCambio::exigir_administrador_en_estado`] aplica la
     /// regla del Administrador al rol vigente de esa fila (el `UPDATE` la bloqueó): si la persona es Administrador y la
-    /// `facultad` no lo permite, sale sin confirmar y se deshace todo.
+    /// `facultad` no lo permite, sale sin confirmar y se deshace todo. Suspender toma antes el candado de los Administradores y,
+    /// si la persona era un Administrador activo, cuida que quede otro y anula sus invitaciones de Administrador pendientes
+    /// ([`administradores::al_dejar_de_administrar`]); reactivar no.
     async fn cambiar_estado(
         &self,
         autor: &Autor,
@@ -193,6 +204,10 @@ impl GuardarMiembro for EscrituraUsuariosPg {
         facultad: Facultad,
     ) -> Result<Miembro, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
+        // Solo suspender puede quitarle un Administrador a la empresa: reactivar no toma el candado.
+        if estado == EstadoMembresia::Suspendida {
+            administradores::bloquear(&mut tx, empresa).await?;
+        }
         let actual: Option<FilaCambio> = sqlx::query_as(miembro_escrito_sql!(
             "UPDATE usuarios.membresias SET
                 version = CASE WHEN estado <> $3 THEN version + 1 ELSE version END,
@@ -208,6 +223,9 @@ impl GuardarMiembro for EscrituraUsuariosPg {
         .map_err(error_al_guardar)?;
         let cambio = actual.ok_or(ErrorGuardar::NoExiste)?;
         cambio.exigir_administrador_en_estado(facultad)?;
+        if cambio.dejo_de_administrar() {
+            administradores::al_dejar_de_administrar(&mut tx, autor, empresa, usuario).await?;
+        }
         if let Some(evento) = cambio.al_cambiar_estado(autor, empresa)? {
             auditoria::anotar(&mut tx, &evento).await?;
         }
@@ -245,7 +263,7 @@ impl GuardarPermisosRol for EscrituraUsuariosPg {
         let cambiado: Option<RolCambiado> = sqlx::query_as(
             "WITH rol AS (
                  UPDATE usuarios.roles SET version = version + 1
-                 WHERE empresa_id = $1 AND id = $2 AND version = $3 AND nombre <> $4
+                 WHERE empresa_id = $1 AND id = $2 AND version = $3 AND NOT (es_sistema AND nombre = $4)
                  RETURNING id, nombre, es_sistema, version),
              quitados AS (
                  DELETE FROM usuarios.rol_permisos rp USING rol
@@ -264,7 +282,7 @@ impl GuardarPermisosRol for EscrituraUsuariosPg {
         .bind(empresa.valor())
         .bind(rol.valor())
         .bind(version.0)
-        .bind(ROL_PROTEGIDO)
+        .bind(ROL_ADMINISTRADOR)
         .bind(puestos)
         .bind(quitados)
         .fetch_optional(&mut *tx)
@@ -288,16 +306,17 @@ impl GuardarPermisosRol for EscrituraUsuariosPg {
                 })
             }
             None => {
-                let nombre: Option<String> =
-                    sqlx::query_scalar("SELECT nombre FROM usuarios.roles WHERE empresa_id = $1 AND id = $2")
-                        .bind(empresa.valor())
-                        .bind(rol.valor())
-                        .fetch_optional(&mut *tx)
-                        .await
-                        .map_err(error_almacen)?;
+                let nombre: Option<(String, bool)> = sqlx::query_as(
+                    "SELECT nombre, es_sistema FROM usuarios.roles WHERE empresa_id = $1 AND id = $2",
+                )
+                .bind(empresa.valor())
+                .bind(rol.valor())
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(error_almacen)?;
                 Err(match nombre {
                     None => ErrorGuardar::RolNoEncontrado,
-                    Some(n) if es_rol_protegido(&n) => ErrorGuardar::RolProtegido,
+                    Some((n, sistema)) if es_rol_administrador(&n, sistema) => ErrorGuardar::RolProtegido,
                     Some(_) => ErrorGuardar::ConflictoVersion,
                 })
             }
@@ -314,7 +333,7 @@ impl GuardarRolesBase for EscrituraUsuariosPg {
     /// devuelve un permiso que el Administrador ya le quitó a un rol. Dos pedidos a la vez: el que pierde la carrera no
     /// recibe filas del rol y no agrega permisos.
     ///
-    /// Además repara una sola cosa: si el rol protegido ([`ROL_PROTEGIDO`], el Administrador) existe con cero permisos
+    /// Además repara una sola cosa: si el rol protegido (el Administrador, [`es_rol_administrador`]) existe con cero permisos
     /// (lo creó un binario anterior a la 0005), se le dan todos los del catálogo. Es seguro porque nadie puede cambiar sus
     /// permisos, así que cero solo puede ser un rol a medio crear; a ningún otro rol se le devuelve nada, porque un rol
     /// vacío puede ser lo que el Administrador quiso.
@@ -342,7 +361,7 @@ impl GuardarRolesBase for EscrituraUsuariosPg {
              INSERT INTO usuarios.rol_permisos (empresa_id, rol_id, permiso_codigo)
              SELECT $1, r.id, p.codigo
              FROM usuarios.roles r CROSS JOIN usuarios.permisos p
-             WHERE r.empresa_id = $1 AND r.nombre = $5
+             WHERE r.empresa_id = $1 AND r.es_sistema AND r.nombre = $5
                AND NOT EXISTS (SELECT 1 FROM usuarios.rol_permisos rp
                                WHERE rp.empresa_id = r.empresa_id AND rp.rol_id = r.id)
              ON CONFLICT DO NOTHING",
@@ -351,7 +370,7 @@ impl GuardarRolesBase for EscrituraUsuariosPg {
         .bind(ROLES_BASE.as_slice())
         .bind(roles)
         .bind(permisos)
-        .bind(ROL_PROTEGIDO)
+        .bind(ROL_ADMINISTRADOR)
         .execute(&mut *tx)
         .await
         .map_err(error_almacen)?;

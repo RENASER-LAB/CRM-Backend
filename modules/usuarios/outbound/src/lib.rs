@@ -22,6 +22,7 @@ macro_rules! miembro_sql {
     };
 }
 
+mod administradores;
 mod auditoria;
 mod empresas;
 #[macro_use]

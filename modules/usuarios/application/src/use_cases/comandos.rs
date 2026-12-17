@@ -11,7 +11,9 @@ use crate::vista::{MiembroVista, PermisosRolVista, RolVista};
 use kernel::{Actor, Autor, EmpresaId, ErrorAlmacen, Permiso, RolId, UsuarioId};
 use std::collections::BTreeSet;
 use usuarios_api::AsegurarRolesBase;
-use usuarios_domain::{ErrorDato, EstadoMembresia, Facultad, Miembro, NuevoMiembro, RolConPermisos};
+use usuarios_domain::{
+    ErrorDato, EstadoMembresia, Facultad, Miembro, NuevoMiembro, RolConPermisos, actua_sobre_si_mismo,
+};
 
 impl From<ErrorGuardar> for ErrorUsuarios {
     /// Pasa el error del almacén a uno del caso de uso.
@@ -23,6 +25,7 @@ impl From<ErrorGuardar> for ErrorUsuarios {
             ErrorGuardar::RolNoEncontrado => Self::RolNoEncontrado,
             ErrorGuardar::RolProtegido => Self::RolProtegido,
             ErrorGuardar::SoloAdministrador => Self::SoloAdministrador,
+            ErrorGuardar::UltimoAdministrador => Self::UltimoAdministrador,
             ErrorGuardar::ConflictoVersion => Self::ConflictoVersion,
             ErrorGuardar::MarcaNoExiste => Self::DatoInvalido(super::marcas::marca_no_valida()),
             ErrorGuardar::Almacen(a) => Self::Almacen(a),
@@ -107,6 +110,10 @@ where
         objetivo: EstadoMembresia,
     ) -> Result<MiembroVista, ErrorUsuarios> {
         self.exigir(actor, empresa, Permiso::PersonasManejar).await?;
+        // Nadie se suspende a sí mismo (013-R15); reactivarse no hace falta pedirlo: quien está suspendido no actúa.
+        if objetivo == EstadoMembresia::Suspendida && actua_sobre_si_mismo(actor, usuario) {
+            return Err(ErrorUsuarios::SobreSiMismo);
+        }
         let m = self
             .almacen
             .cambiar_estado(
@@ -151,8 +158,9 @@ where
         ))
     }
 
-    /// Cambia el rol con [`GuardarMiembro::cambiar_rol`], que exige la versión; antes, [`Self::exigir`]. Le pasa la
-    /// [`Facultad`] del actor: el almacén niega dar o quitar el rol de Administrador a quien no administra (issue #45).
+    /// Cambia el rol con [`GuardarMiembro::cambiar_rol`], que exige la versión; antes, [`Self::exigir`] y que no sea sobre
+    /// uno mismo ([`actua_sobre_si_mismo`]: nadie se cambia el rol, 013-R15). Le pasa la [`Facultad`] del actor: el almacén
+    /// niega dar o quitar el rol de Administrador a quien no administra (issue #45) y que la empresa se quede sin uno.
     async fn cambiar_rol(
         &self,
         actor: &Actor,
@@ -161,6 +169,9 @@ where
         d: CambiarRol,
     ) -> Result<MiembroVista, ErrorUsuarios> {
         self.exigir(actor, empresa, Permiso::PersonasManejar).await?;
+        if actua_sobre_si_mismo(actor, usuario) {
+            return Err(ErrorUsuarios::SobreSiMismo);
+        }
         let m = self
             .almacen
             .cambiar_rol(

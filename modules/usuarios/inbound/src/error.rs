@@ -3,12 +3,12 @@
 use plataforma::http::ErrorHttp;
 use usuarios_application::ErrorUsuarios;
 
-/// 403 de la regla del Administrador (issue #45): lo comparten las tres acciones que dan o quitan el rol, que son de usuarios
-/// (agregar y cambiar de rol) y de invitaciones (invitar).
+/// 403 de la regla del Administrador (issue #45): lo comparten las seis acciones que dan o quitan el rol de Administrador o
+/// manejan a uno, que son de usuarios (agregar, cambiar de rol, suspender y reactivar) y de invitaciones (invitar y reenviar).
 pub(crate) fn solo_administrador() -> ErrorHttp {
     ErrorHttp::prohibido(
         "solo_administrador",
-        "Solo un Administrador de la empresa puede dar o quitar el rol de Administrador.",
+        "Solo un Administrador de la empresa puede manejar el rol de Administrador: darlo o quitarlo, o suspender y reactivar a uno.",
     )
 }
 
@@ -35,6 +35,14 @@ pub(crate) fn a_http(e: ErrorUsuarios) -> ErrorHttp {
         ),
         ErrorUsuarios::SinPermiso => ErrorHttp::sin_permiso(),
         ErrorUsuarios::SoloAdministrador => solo_administrador(),
+        ErrorUsuarios::SobreSiMismo => ErrorHttp::prohibido(
+            "no_sobre_si_mismo",
+            "No puedes cambiarte el rol ni suspenderte a ti mismo: pídeselo a otro Administrador.",
+        ),
+        ErrorUsuarios::UltimoAdministrador => ErrorHttp::conflicto(
+            "ultimo_administrador",
+            "La empresa no puede quedarse sin un Administrador activo: nombra a otro antes de cambiar o suspender a este.",
+        ),
         ErrorUsuarios::Almacen(a) => a.into(),
     }
 }

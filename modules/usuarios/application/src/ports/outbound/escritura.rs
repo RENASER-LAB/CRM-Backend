@@ -20,6 +20,9 @@ pub enum ErrorGuardar {
     /// Dar o quitar el rol de Administrador sin ser Administrador de la empresa ni admin-plataforma (issue #45).
     #[error("solo un Administrador da o quita el rol de Administrador")]
     SoloAdministrador,
+    /// Quitar o suspender al último Administrador activo de la empresa.
+    #[error("la empresa no puede quedarse sin un Administrador activo")]
+    UltimoAdministrador,
     #[error("la membresía cambió desde que se leyó")]
     ConflictoVersion,
     #[error("hay una marca que no es de la empresa")]
@@ -44,7 +47,10 @@ pub trait GuardarMiembro: Send + Sync {
     ) -> impl Future<Output = Result<Miembro, ErrorGuardar>> + Send;
     /// Cambia el rol solo si la versión coincide. Anota `cambiar_rol` con el rol de antes y el de ahora. Si el rol de antes o
     /// el de ahora es el de Administrador y la `facultad` no lo permite (la misma regla, con los roles vigentes de esa
-    /// transacción), no guarda nada: [`ErrorGuardar::SoloAdministrador`].
+    /// transacción), no guarda nada: [`ErrorGuardar::SoloAdministrador`]. Si la persona era un Administrador activo y deja de serlo
+    /// (cambia de rol), en la misma transacción: no puede quedar la empresa sin un Administrador activo
+    /// ([`ErrorGuardar::UltimoAdministrador`], con un candado por empresa que aguanta dos cambios a la vez) y se anulan, con su
+    /// auditoría, sus invitaciones pendientes con rol de Administrador.
     fn cambiar_rol(
         &self,
         autor: &Autor,
@@ -58,7 +64,9 @@ pub trait GuardarMiembro: Send + Sync {
     /// subir la versión: repetirlo es seguro, y como no cambió nada, no anota nada. Si cambió, anota `suspender` o
     /// `activar`. [`ErrorGuardar::NoExiste`] si la persona no está en la empresa. Si la persona es Administrador (con el rol
     /// que la base tiene en esa misma transacción) y la `facultad` no lo permite ([`Facultad::puede_cambiar_rol`]), no guarda
-    /// nada: [`ErrorGuardar::SoloAdministrador`].
+    /// nada: [`ErrorGuardar::SoloAdministrador`]. Si suspende a un Administrador activo, en la misma transacción y con el mismo
+    /// candado por empresa que [`Self::cambiar_rol`]: [`ErrorGuardar::UltimoAdministrador`] si era el último, y si no, se anulan
+    /// con su auditoría sus invitaciones pendientes con rol de Administrador.
     fn cambiar_estado(
         &self,
         autor: &Autor,
@@ -74,7 +82,7 @@ pub trait GuardarMiembro: Send + Sync {
 pub trait GuardarPermisosRol: Send + Sync {
     /// Deja al rol con exactamente `permisos` (sin repetir) y sube su versión, solo si `version` coincide. Todo en una
     /// transacción. [`ErrorGuardar::RolNoEncontrado`] si el rol no es de la empresa, [`ErrorGuardar::RolProtegido`] si es
-    /// el protegido (`usuarios_domain::es_rol_protegido`) y [`ErrorGuardar::ConflictoVersion`] si cambió desde que se
+    /// el protegido (el Administrador, `usuarios_domain::es_rol_administrador`) y [`ErrorGuardar::ConflictoVersion`] si cambió desde que se
     /// leyó. Si de verdad cambió algún permiso, anota `cambiar_permisos` sobre el rol con los quitados y los agregados;
     /// si pidió los mismos que ya tenía, sube la versión y no anota nada.
     fn reemplazar_permisos(

@@ -105,11 +105,14 @@ const TOPES: [(&str, usize); 87] = [
     ("POST /v1/empresas/{id}/usuarios", 14),
     ("GET /v1/empresas/{id}/usuarios", 7),
     ("GET /v1/empresas/{id}/usuarios/{usuario}", 7),
-    ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 8),
-    ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 8),
+    // Cambiar el rol y suspender toman antes el candado de los Administradores de la empresa (013-R15): una sentencia más,
+    // 8 → 9 (y 7 → 8 lo ya suspendido). Medido sobre Ana, que no es Administrador: el conteo de los que quedan y la anulación de
+    // sus invitaciones (013-R16) solo corren cuando un Administrador activo deja de serlo. Reactivar no toma el candado.
+    ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 9),
+    ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 9),
     (
         "POST /v1/empresas/{id}/usuarios/{usuario}/suspender (ya suspendida)",
-        7,
+        8,
     ),
     ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 8),
     // Marcas de una persona (spec 019): leerlas mide 7, como las otras lecturas de usuarios. Asignarlas mide 13: reconocer a la

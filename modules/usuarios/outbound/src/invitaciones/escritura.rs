@@ -7,7 +7,7 @@ use super::filas::FilaInvitacion;
 use crate::auditoria::anotar;
 use crate::escritura::{error_al_guardar, persona_de_correo};
 use crate::filas::FilaMiembro;
-use kernel::{Actor, Autor, EmpresaId, ErrorAlmacen, UsuarioId};
+use kernel::{Actor, Autor, EmpresaId, ErrorAlmacen, ROL_ADMINISTRADOR, UsuarioId};
 use plataforma::bd::{error_almacen, transaccion, transaccion_de, viola_foranea, viola_unica};
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -60,6 +60,33 @@ fn desde_guardar(e: ErrorGuardar) -> ErrorGuardarInvitacion {
         ErrorGuardar::Almacen(a) => ErrorGuardarInvitacion::Almacen(a),
         otro => ErrorGuardarInvitacion::Almacen(ErrorAlmacen::Interno(otro.to_string())),
     }
+}
+
+/// Anula, con su auditoría, las invitaciones PENDIENTES de `invito` (la persona que dejó de ser Administrador activo) cuyo rol es el
+/// de Administrador, dentro de la transacción en curso. Solo esas: las demás siguen. El rol se reconoce con los mismos datos que
+/// [`usuarios_domain::es_rol_administrador`] (rol del sistema con el nombre del Administrador). La llama `usuarios::escritura` al degradar o
+/// suspender a un Administrador; `autor` es quien hizo ese cambio.
+pub(crate) async fn anular_las_de_administrador(
+    tx: &mut sqlx::PgConnection,
+    autor: &Autor,
+    empresa: EmpresaId,
+    invito: UsuarioId,
+) -> Result<(), ErrorAlmacen> {
+    let filas: Vec<FilaInvitacion> = sqlx::query_as(invitacion_escrita_sql!(
+        "UPDATE usuarios.invitaciones SET estado = 'anulada', anulada_en = now(), actualizado_en = now()
+         WHERE empresa_id = $1 AND invitado_por = $2 AND estado = 'pendiente'
+           AND rol_id IN (SELECT id FROM usuarios.roles WHERE empresa_id = $1 AND es_sistema AND nombre = $3)"
+    ))
+    .bind(empresa.valor())
+    .bind(invito.valor())
+    .bind(ROL_ADMINISTRADOR)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(error_almacen)?;
+    for fila in filas {
+        anotar(tx, &fila.al_cambiar_estado(autor, "anular")?).await?;
+    }
+    Ok(())
 }
 
 /// Cómo está una invitación ahora: su estado, cuántas veces se mandó y cuándo fue la última.

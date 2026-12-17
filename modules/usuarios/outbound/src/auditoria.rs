@@ -59,6 +59,18 @@ impl FilaCambio {
         }
     }
 
+    /// ¿Esta escritura dejó a la persona sin ser un Administrador ACTIVO, habiéndolo sido antes? Es lo que obliga a cuidar que la
+    /// empresa conserve uno y a anular las invitaciones de Administrador que esa persona dejó pendientes. Un cambio de rol de
+    /// alguien ya suspendido no cuenta (ya había dejado de serlo).
+    pub(crate) fn dejo_de_administrar(&self) -> bool {
+        let era = self.estado_antes.as_deref() == Some("activa")
+            && self
+                .rol_antes_nombre
+                .as_deref()
+                .is_some_and(|n| es_rol_administrador(n, self.rol_antes_es_sistema.unwrap_or(false)));
+        era && !(self.fila.es_administrador() && self.fila.estado == "activa")
+    }
+
     /// La misma regla del Administrador ([`Facultad::puede_cambiar_rol`]) para suspender o reactivar: el rol no cambia, así que
     /// el de antes y el de ahora son el que tiene la fila. Quien llama sale con el error y sin confirmar.
     pub(crate) fn exigir_administrador_en_estado(&self, facultad: Facultad) -> Result<(), ErrorGuardar> {

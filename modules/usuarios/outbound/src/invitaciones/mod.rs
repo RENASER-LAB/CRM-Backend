@@ -31,6 +31,7 @@ mod sistema;
 
 pub use correo::InvitacionesPorCorreo;
 pub use escritura::EscrituraInvitacionesPg;
+pub(crate) use escritura::anular_las_de_administrador;
 pub use keycloak::{ConfigCuentas, CuentasKeycloak, ErrorConfigCuentas};
 pub use lectura::LecturaInvitacionesPg;
 pub use sistema::{RelojDeInvitaciones, TokensAleatorios};

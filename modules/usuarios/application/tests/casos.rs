@@ -1131,3 +1131,50 @@ async fn quien_solo_maneja_personas_no_suspende_ni_reactiva_a_un_administrador()
     let v = s.c.activar(&admin(), A, jefa.usuario_id).await.unwrap();
     assert_eq!(v.estado, "activa");
 }
+
+// Aceptación: 013-R15
+// Seguridad: nadie se cambia el rol ni se suspende a sí mismo (SobreSiMismo, sin llegar al almacén), y la empresa no se queda sin
+// un Administrador activo (UltimoAdministrador).
+#[tokio::test]
+async fn nadie_actua_sobre_si_mismo_y_no_se_quita_el_ultimo_administrador() {
+    let s = servicio().await;
+    let administrador = rol(&s, A, ROL_ADMINISTRADOR).await;
+    let marketing = rol(&s, A, "Marketing").await;
+    let jefa =
+        s.c.agregar(&admin(), A, persona("jefa@renaser.pe", administrador))
+            .await
+            .unwrap();
+    let a_marketing = CambiarRol {
+        version: Version(1),
+        rol_id: marketing,
+    };
+    // La jefa sobre sí misma: SobreSiMismo, y no se anota nada.
+    let yo = Actor {
+        usuario: Some(jefa.usuario_id),
+        ..de(A, ROL_ADMINISTRADOR)
+    };
+    let anotadas = s.almacen.anotadas().len();
+    assert_eq!(
+        s.c.cambiar_rol(&yo, A, jefa.usuario_id, a_marketing.clone()).await,
+        Err(ErrorUsuarios::SobreSiMismo)
+    );
+    assert_eq!(
+        s.c.suspender(&yo, A, jefa.usuario_id).await,
+        Err(ErrorUsuarios::SobreSiMismo)
+    );
+    assert_eq!(s.almacen.anotadas().len(), anotadas);
+    // Es la única Administrador: ni admin-plataforma la degrada ni la suspende.
+    assert_eq!(
+        s.c.cambiar_rol(&admin(), A, jefa.usuario_id, a_marketing.clone()).await,
+        Err(ErrorUsuarios::UltimoAdministrador)
+    );
+    assert_eq!(
+        s.c.suspender(&admin(), A, jefa.usuario_id).await,
+        Err(ErrorUsuarios::UltimoAdministrador)
+    );
+    // Con otra Administrador, sí.
+    s.c.agregar(&admin(), A, persona("otra@renaser.pe", administrador))
+        .await
+        .unwrap();
+    assert!(s.c.suspender(&admin(), A, jefa.usuario_id).await.is_ok());
+}
