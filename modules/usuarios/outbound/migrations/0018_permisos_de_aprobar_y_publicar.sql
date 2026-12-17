@@ -1,7 +1,7 @@
 -- Spec 023 (aprobar y publicar): los permisos `publicaciones:aprobar`, `publicaciones:programar` y `publicaciones:reglas`. Esta
 -- migración los suma al catálogo (`kernel::Permiso` tiene los mismos códigos, con las mismas descripciones, y una prueba de
 -- integración los compara) y los da a los roles base de las empresas que ya existen, igual que la 0007 y la 0009. Los números
--- 0011 a 0014 son de otras piezas; se acepta el salto.
+-- 0011 a 0014 y 0017 son de otras piezas (la 0017, de la fase 5); se acepta el salto.
 --
 -- Permisos iniciales, los mismos de `usuarios_domain::permisos_iniciales` (decisión del dueño, 2026-12-17, P4-A): el Administrador
 -- y Coordinación de marketing, los tres; Gerencia y Marketing, solo `publicaciones:programar`; Atención al cliente, ninguno. Los
