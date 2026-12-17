@@ -52,6 +52,7 @@ members = [
     "modules/publicaciones/application",
     "modules/publicaciones/inbound",
     "modules/publicaciones/outbound",
+    "modules/integraciones/outbound",
     "apps/api",
     "architecture-tests",
 ]
@@ -150,3 +151,4 @@ publicaciones-domain = { path = "modules/publicaciones/domain" }
 publicaciones-application = { path = "modules/publicaciones/application" }
 publicaciones-inbound = { path = "modules/publicaciones/inbound" }
 publicaciones-outbound = { path = "modules/publicaciones/outbound" }
+integraciones-outbound = { path = "modules/integraciones/outbound" }

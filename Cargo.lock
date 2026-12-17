@@ -565,6 +565,7 @@ dependencies = [
  "identidad-application",
  "identidad-inbound",
  "identidad-outbound",
+ "integraciones-outbound",
  "kernel",
  "notificaciones-api",
  "notificaciones-application",
@@ -1523,6 +1524,19 @@ dependencies = [
  "hashbrown 0.17.2",
  "serde",
  "serde_core",
+]
+
+[[package]]
+name = "integraciones-outbound"
+version = "0.1.0"
+dependencies = [
+ "empresas-outbound",
+ "kernel",
+ "plataforma",
+ "sqlx",
+ "tokio",
+ "usuarios-outbound",
+ "uuid",
 ]
 
 [[package]]

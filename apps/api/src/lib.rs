@@ -169,6 +169,13 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         identidad_outbound::ESQUEMA,
     )
     .await?;
+    // Integraciones (spec 023) apunta a empresas y a las membresías de usuarios.
+    bd::migrar(
+        pool,
+        integraciones_outbound::migraciones(),
+        integraciones_outbound::ESQUEMA,
+    )
+    .await?;
     bd::migrar(
         pool,
         notificaciones_outbound::migraciones(),

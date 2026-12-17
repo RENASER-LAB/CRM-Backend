@@ -46,6 +46,8 @@ publicaciones-application.workspace = true
 publicaciones-domain.workspace = true
 publicaciones-inbound.workspace = true
 publicaciones-outbound.workspace = true
+# Aprobar y publicar (spec 023): la tabla de integraciones (solo migra en esta fase).
+integraciones-outbound.workspace = true
 time.workspace = true
 uuid.workspace = true
 axum.workspace = true
