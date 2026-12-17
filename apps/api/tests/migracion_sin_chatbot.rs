@@ -430,17 +430,20 @@ async fn la_migracion_0008_de_seguimiento_convierte_las_interacciones_del_bot_si
         (
             "equipo".to_owned(),
             None,
-            "(chatbot) Le envió fechas y precio".to_owned(),
+            "(mensaje automático) Le envió fechas y precio".to_owned(),
         ),
         (
             "equipo".to_owned(),
             None,
-            format!("(chatbot) {}", "x".repeat(1990)),
+            format!(
+                "(mensaje automático) {}",
+                "x".repeat(2000 - "(mensaje automático) ".chars().count())
+            ),
         ),
     ];
     assert_eq!(
         filas, esperadas,
-        "el autor pasa a equipo sin persona; el texto dice que fue del chatbot y cabe en 2 000; las que ya eran de equipo no se tocan"
+        "el autor pasa a equipo sin persona; el texto dice que fue automático y cabe en 2 000; las que ya eran de equipo no se tocan"
     );
     assert_eq!(rechazo.as_deref(), Some("23514"), "el autor retirado ya no entra");
     assert!(

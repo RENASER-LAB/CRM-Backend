@@ -2,7 +2,7 @@
 -- migración quita de `seguimiento` el autor `bot` de las interacciones, que solo existía para que el bot anotara lo que le dijo a la persona
 -- (el puerto `RegistrarInteraccionDelBot` de `seguimiento-api`, retirado en la misma pieza).
 --  1. Solo las interacciones que ya estaban guardadas con autor `bot` pasan a `equipo` (el único autor que queda), sin persona (`autor_id` nulo,
---     como estaban) y con el texto precedido de «(chatbot) »: así el historial sigue diciendo que no lo escribió una persona del equipo y nadie
+--     como estaban) y con el texto precedido de «(mensaje automático) »: así el historial sigue diciendo que no lo escribió una persona del equipo y nadie
 --     lee un texto del bot como si fuera de alguien. Si con el prefijo pasara de 2 000 caracteres, se recorta el final del texto. Ninguna de
 --     ellas marcó nunca la atención de su oportunidad, y esta migración tampoco toca `atendido_en`. Las filas que ya eran de `equipo`
 --     (con o sin `autor_id`, como las notas del sistema que escribe la landing) no se convierten ni se borran, y no se exige `autor_id`.
@@ -14,7 +14,7 @@
 ALTER TABLE seguimiento.interacciones NO FORCE ROW LEVEL SECURITY;
 
 UPDATE seguimiento.interacciones
-SET autor_tipo = 'equipo', texto = left('(chatbot) ' || texto, 2000)
+SET autor_tipo = 'equipo', texto = left('(mensaje automático) ' || texto, 2000)
 WHERE autor_tipo = 'bot';
 
 ALTER TABLE seguimiento.interacciones DROP CONSTRAINT interacciones_bot_sin_persona;
