@@ -168,4 +168,15 @@ where
     ) -> Result<ReembolsoVista, ErrorServicioVentas> {
         self.hacer_aprobar_reembolso(a, e, r).await
     }
+
+    /// Ver `hacer_rechazar_reembolso`.
+    async fn rechazar_reembolso(
+        &self,
+        a: &Actor,
+        e: EmpresaId,
+        r: ReembolsoId,
+        motivo: String,
+    ) -> Result<ReembolsoVista, ErrorServicioVentas> {
+        self.hacer_rechazar_reembolso(a, e, r, motivo).await
+    }
 }

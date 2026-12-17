@@ -95,7 +95,7 @@ impl LeerCobros for LecturaVentasPg {
         let pagos: Vec<FilaPagoDeCifras> = sqlx::query_as(
             "SELECT g.pedido_id, g.id, g.via, (g.monto * 100)::bigint AS monto, g.estado, g.recibido_en, g.comprobante_id,
                     (COALESCE((SELECT SUM(r.monto) FROM ventas.reembolsos r
-                                WHERE r.empresa_id = g.empresa_id AND r.pago_id = g.id), 0) * 100)::bigint AS reembolsado
+                                WHERE r.empresa_id = g.empresa_id AND r.pago_id = g.id AND r.rechazado_por IS NULL), 0) * 100)::bigint AS reembolsado
              FROM ventas.pagos g WHERE g.empresa_id = $1 AND g.pedido_id = ANY($2) ORDER BY g.recibido_en, g.id",
         )
         .bind(empresa.valor())

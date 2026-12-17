@@ -45,9 +45,10 @@ fn del_dominio(e: ErrorVentas) -> ErrorHttp {
         ErrorVentas::PagoNoAprobado => ErrorHttp::conflicto("pago_no_aprobado", e.to_string()),
         ErrorVentas::ReembolsoExcedido => ErrorHttp::conflicto("reembolso_excedido", e.to_string()),
         ErrorVentas::ReembolsoYaAprobado => ErrorHttp::conflicto("reembolso_ya_aprobado", e.to_string()),
+        ErrorVentas::ReembolsoYaRechazado => ErrorHttp::conflicto("reembolso_ya_rechazado", e.to_string()),
         ErrorVentas::AprobadorEsSolicitante => ErrorHttp::prohibido(
             "aprobador_es_solicitante",
-            "Quien pidió la devolución no puede aprobarla: que la apruebe otra persona.",
+            "Quien pidió la devolución no puede aprobarla ni rechazarla: que lo haga otra persona.",
         ),
     }
 }

@@ -46,6 +46,9 @@ pruebas** (forma `1. **[020-V1]** …`). Al cerrar T7 no debe quedar ninguno sol
 
 - **020-V13** Cancelar una inscripción con pedido anula el pedido en la misma transacción (aclarado 22): ningún pago suyo se
   aprueba y lo cobrado sale como excepción «anulado» hasta registrar su devolución.
+- **020-V14** Una devolución pendiente se rechaza una vez, con motivo, por quien puede aprobarla y nunca por quien la registró;
+  libera su monto y queda auditada (aclarado 24).
+- **020-E13** Desde que la fecha empieza, el trabajo de ofertas no ofrece más cupos (aclarado 25).
 
 ## T6 · HTTP
 - **020-H1** Cada ruta responde 401 sin sesión, 403 sin el permiso y 404 para lo de otra empresa.

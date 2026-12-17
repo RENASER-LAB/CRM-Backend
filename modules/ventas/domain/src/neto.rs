@@ -35,7 +35,7 @@ pub(crate) fn neto(moneda: Moneda, pagos: &[Pago], reembolsos: &[Reembolso]) -> 
         netos: vec![],
     };
     for pago in pagos.iter().filter(|p| p.cuenta()) {
-        let suyos = || reembolsos.iter().filter(|r| r.pago() == pago.id());
+        let suyos = || reembolsos.iter().filter(|r| r.pago() == pago.id() && r.vigente());
         let registrado = suma(suyos().map(Reembolso::monto), moneda)?;
         let devuelto = suma(
             suyos().filter(|r| r.aprobado().is_some()).map(Reembolso::monto),

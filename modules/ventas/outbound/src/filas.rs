@@ -9,7 +9,7 @@ use ventas_api::{ProductoId, ReembolsoId};
 use ventas_application::ports::outbound::{ProductoDeLista, ReembolsoCargado};
 use ventas_domain::{
     EstadoPago, EstadoPedido, EstadoProducto, ItemPedido, Moneda, Monto, Pago, PagoGuardado, Pedido,
-    Producto, Reembolso, TipoProducto, Via,
+    Producto, Rechazo, Reembolso, TipoProducto, Via,
 };
 
 /// Un dato guardado que ya no cumple su regla es una falla nuestra: interno, nunca un error de quien pidió.
@@ -103,6 +103,9 @@ pub(crate) struct FilaReembolso {
     solicitado_por: Uuid,
     aprobado_por: Option<Uuid>,
     aprobado_en: Option<OffsetDateTime>,
+    rechazado_por: Option<Uuid>,
+    rechazado_en: Option<OffsetDateTime>,
+    motivo_rechazo: Option<String>,
 }
 
 /// Arma el pedido del dominio con su estado, su moneda y sus líneas.
@@ -159,6 +162,15 @@ pub(crate) fn reembolsos_de(
                 .aprobado_por
                 .zip(f.aprobado_en)
                 .map(|(por, en)| (UsuarioId::desde(por), en));
+            let rechazado = match (f.rechazado_por, f.rechazado_en, f.motivo_rechazo) {
+                (Some(por), Some(en), Some(motivo)) => Some(Rechazo {
+                    por: UsuarioId::desde(por),
+                    en,
+                    motivo,
+                }),
+                (None, None, None) => None,
+                _ => return Err(corrupto("un rechazo de reembolso a medias")),
+            };
             Ok(ReembolsoCargado {
                 id: ReembolsoId::desde(f.id),
                 reembolso: Reembolso::desde_guardado(
@@ -167,6 +179,7 @@ pub(crate) fn reembolsos_de(
                     f.motivo,
                     UsuarioId::desde(f.solicitado_por),
                     aprobado,
+                    rechazado,
                 ),
             })
         })

@@ -116,6 +116,11 @@ async fn cada_ruta_pide_sesion_permiso_y_empresa() {
             Some(json!({"monto_centimos": 1, "motivo": "x"})),
         ),
         (Method::POST, format!("{base}/reembolsos/{nada}/aprobacion"), None),
+        (
+            Method::POST,
+            format!("{base}/reembolsos/{nada}/rechazo"),
+            Some(json!({"motivo": "No corresponde"})),
+        ),
     ];
     for (metodo, ruta, cuerpo) in &rutas {
         let (s, ..) = pedir_como(&app, None, metodo.clone(), ruta, cuerpo.clone()).await;

@@ -53,6 +53,10 @@ where
             "/v1/empresas/{empresa_id}/reembolsos/{reembolso_id}/aprobacion",
             post(comandos::aprobar_reembolso::<C>),
         )
+        .route(
+            "/v1/empresas/{empresa_id}/reembolsos/{reembolso_id}/rechazo",
+            post(comandos::rechazar_reembolso::<C>),
+        )
         .with_state(comandos);
     let de_consultas = Router::new()
         .route(

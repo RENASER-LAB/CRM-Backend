@@ -2,8 +2,8 @@
 //! una empresa (`/v1/empresas/{empresa_id}/…`) y exige sesión; el permiso y las marcas que se ven los decide el caso de uso.
 
 use crate::dto::{
-    CambiarProductoDto, CrearProductoDto, EnlaceDto, PagoConCapturaQuery, PagoDto, ProductoDto, ReembolsoDto,
-    RegistrarEnlaceDto, RegistrarReembolsoDto, RevisarPagoDto,
+    CambiarProductoDto, CrearProductoDto, EnlaceDto, PagoConCapturaQuery, PagoDto, ProductoDto,
+    RechazarReembolsoDto, ReembolsoDto, RegistrarEnlaceDto, RegistrarReembolsoDto, RevisarPagoDto,
 };
 use crate::error::a_http;
 use axum::Json;
@@ -166,6 +166,26 @@ pub(crate) async fn registrar_reembolso<C: ComandosVentas>(
         .await
         .map_err(a_http)?;
     Ok((StatusCode::CREATED, Json(ReembolsoDto::from(r))))
+}
+
+/// `POST …/reembolsos/{r}/rechazo`: rechaza la devolución pendiente con su motivo, con [`ComandosVentas::rechazar_reembolso`];
+/// nunca quien la pidió. Su monto queda libre (aclarado 24).
+pub(crate) async fn rechazar_reembolso<C: ComandosVentas>(
+    State(comandos): State<Arc<C>>,
+    ActorActual(actor): ActorActual,
+    RutaValida((empresa, reembolso)): RutaValida<(Uuid, Uuid)>,
+    JsonValido(d): JsonValido<RechazarReembolsoDto>,
+) -> Result<Json<ReembolsoDto>, ErrorHttp> {
+    let r = comandos
+        .rechazar_reembolso(
+            &actor,
+            EmpresaId::desde(empresa),
+            ReembolsoId::desde(reembolso),
+            d.motivo,
+        )
+        .await
+        .map_err(a_http)?;
+    Ok(Json(r.into()))
 }
 
 /// `POST …/reembolsos/{r}/aprobacion`: aprueba la devolución con [`ComandosVentas::aprobar_reembolso`]; nunca quien la pidió.

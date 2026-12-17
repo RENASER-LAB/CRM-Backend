@@ -11,7 +11,7 @@ use kernel::{Autor, EmpresaId, ErrorAlmacen};
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::PgConnection;
 use uuid::Uuid;
-use ventas_api::{ItemPedidoId, PagoId, PedidoId, ProductoId};
+use ventas_api::{ItemPedidoId, PagoId, PedidoId, ProductoId, ReembolsoId};
 use ventas_application::ports::outbound::{ActualizarPedido, Cambio, ErrorGuardar, Objetivo, PedidoCargado};
 use ventas_domain::{ErrorVentas, EstadoPago, EstadoPedido, Pago};
 
@@ -90,7 +90,8 @@ async fn cargar(c: &mut PgConnection, empresa: EmpresaId, pedido: PedidoId) -> R
     .await
     .map_err(error_almacen)?;
     let reembolsos: Vec<FilaReembolso> = sqlx::query_as(
-        "SELECT r.id, r.pago_id, (r.monto * 100)::bigint AS monto, r.motivo, r.solicitado_por, r.aprobado_por, r.aprobado_en
+        "SELECT r.id, r.pago_id, (r.monto * 100)::bigint AS monto, r.motivo, r.solicitado_por, r.aprobado_por, r.aprobado_en,
+                r.rechazado_por, r.rechazado_en, r.motivo_rechazo
          FROM ventas.reembolsos r JOIN ventas.pagos g ON g.empresa_id = r.empresa_id AND g.id = r.pago_id
          WHERE r.empresa_id = $1 AND g.pedido_id = $2 ORDER BY r.creado_en, r.id",
     )
@@ -225,6 +226,43 @@ async fn guardar_revision(
     Ok(())
 }
 
+/// Guarda el rechazo de un reembolso pendiente (quién, cuándo y por qué) con su auditoría; exige que siga sin aprobar ni rechazar
+/// (el bloqueo del pedido lo garantiza; si no, es la regla del dominio). No avisa al enganche: lo cobrado no cambia. La usa
+/// [`aplicar`].
+async fn rechazar_reembolso(
+    c: &mut PgConnection,
+    autor: &Autor,
+    empresa: EmpresaId,
+    id: ReembolsoId,
+    reembolso: &ventas_domain::Reembolso,
+) -> Result<(), ErrorGuardar> {
+    let rechazo = reembolso
+        .rechazado()
+        .ok_or_else(|| corrupto("un reembolso rechazado sin rechazo"))?;
+    let hechas = sqlx::query(
+        "UPDATE ventas.reembolsos SET rechazado_por = $3, rechazado_en = $4, motivo_rechazo = $5
+         WHERE empresa_id = $1 AND id = $2 AND aprobado_por IS NULL AND rechazado_por IS NULL",
+    )
+    .bind(empresa.valor())
+    .bind(id.valor())
+    .bind(rechazo.por.valor())
+    .bind(rechazo.en)
+    .bind(&rechazo.motivo)
+    .execute(&mut *c)
+    .await
+    .map_err(error_al_guardar)?
+    .rows_affected();
+    if hechas != 1 {
+        return Err(ErrorVentas::ReembolsoYaRechazado.into());
+    }
+    auditoria::anotar(
+        c,
+        &auditoria::al_rechazar_reembolso(autor, empresa, id.valor(), &rechazo.motivo)?,
+    )
+    .await?;
+    Ok(())
+}
+
 /// Escribe el cambio con su auditoría y devuelve qué se le cuenta al enganche (puede ser más de una cosa).
 async fn aplicar(
     c: &mut PgConnection,
@@ -341,6 +379,9 @@ async fn aplicar(
             }
             auditoria::anotar(c, &auditoria::al_aprobar_reembolso(autor, empresa, id.valor())?).await?;
             avisos.push((TipoDeCambio::ReembolsoAprobado, None));
+        }
+        Cambio::ReembolsoRechazado { id, reembolso } => {
+            rechazar_reembolso(c, autor, empresa, *id, reembolso).await?
         }
     }
     Ok(avisos)

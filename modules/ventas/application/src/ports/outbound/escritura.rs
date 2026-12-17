@@ -144,6 +144,8 @@ pub enum Cambio {
     ReembolsoRegistrado { id: ReembolsoId, reembolso: Reembolso },
     /// Un reembolso aprobado.
     ReembolsoAprobado { id: ReembolsoId, reembolso: Reembolso },
+    /// Un reembolso rechazado (con quién, cuándo y por qué en el propio reembolso).
+    ReembolsoRechazado { id: ReembolsoId, reembolso: Reembolso },
 }
 
 /// Cambiar un pedido bajo bloqueo. Es el corazón de la concurrencia: revisar pagos, reembolsar y anular se turnan.

@@ -25,4 +25,4 @@ pub use monto::{MAX_CENTIMOS, Moneda, Monto};
 pub use pago::{EstadoPago, Pago, PagoGuardado, Via};
 pub use pedido::{EstadoPedido, ItemPedido, Pedido};
 pub use producto::{EstadoProducto, MAX_NOMBRE, Producto, TipoProducto};
-pub use reembolso::{MAX_MOTIVO, Reembolso};
+pub use reembolso::{MAX_MOTIVO, Rechazo, Reembolso};

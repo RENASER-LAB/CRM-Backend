@@ -442,3 +442,90 @@ async fn las_capturas_por_revisar_salen_con_su_moneda_y_la_inscripcion_con_su_pe
         "{inscritos}"
     );
 }
+
+#[tokio::test]
+async fn una_devolucion_pendiente_se_rechaza_con_motivo_y_libera_su_monto() {
+    // Aceptación: 020-V14
+    // Seguridad: rechaza solo quien puede aprobar y nunca quien la registró
+    let Some((app, pool)) = app_con_capturas().await else {
+        return;
+    };
+    let e = equipo(&app).await;
+    let base = format!("/v1/empresas/{}", e.empresa);
+    let ev = crear(&app, &e, "Taller con devolución").await;
+    let fecha = ev["fechas"][0]["id"].as_str().unwrap().to_owned();
+    let ana = contacto(&pool, &e, "Ana Paredes").await;
+    let cuerpo = json!({"fecha_id": fecha, "contacto_id": ana, "acompanantes": 0});
+    let (_, ins, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::POST,
+        &format!("{base}/inscripciones"),
+        Some(cuerpo),
+    )
+    .await;
+    let (pedido, _) = pedido_de(&pool, &e, ins["pedido_item_id"].as_str().unwrap()).await;
+    let pago = captura(&app, &e, pedido, 14_000, "OP-D1").await;
+    assert_eq!(revisar(&app, &e, &pago, "aprobar").await, StatusCode::OK);
+    let pedir_devolucion = |token: String| {
+        let (app, ruta) = (app.clone(), format!("{base}/pagos/{pago}/reembolsos"));
+        async move {
+            let cuerpo = json!({"monto_centimos": 14_000, "motivo": "Pagó dos veces"});
+            pedir_como(&app, Some(&token), Method::POST, &ruta, Some(cuerpo)).await
+        }
+    };
+    let (s, r, _) = pedir_devolucion(e.admin.clone()).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    let reembolso = r["id"].as_str().unwrap().to_owned();
+    let (s, _, _) = pedir_devolucion(e.atencion.clone()).await;
+    assert_eq!(s, StatusCode::CONFLICT, "pendiente, reserva todo el pago");
+
+    let rechazo = format!("{base}/reembolsos/{reembolso}/rechazo");
+    let motivo = Some(json!({"motivo": "No pagó dos veces"}));
+    let (s, _, _) = pedir_como(&app, Some(&e.atencion), Method::POST, &rechazo, motivo.clone()).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "Atención no rechaza devoluciones");
+    let (s, r, _) = pedir_como(&app, Some(&e.admin), Method::POST, &rechazo, motivo.clone()).await;
+    assert_eq!(
+        (s, r["error"]["codigo"].clone()),
+        (StatusCode::FORBIDDEN, json!("aprobador_es_solicitante")),
+        "quien la registró no la rechaza, tampoco el Administrador"
+    );
+    let (s, r, _) = pedir_como(
+        &app,
+        Some(&e.gerencia),
+        Method::POST,
+        &rechazo,
+        Some(json!({"motivo": "  "})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "sin motivo: {r}");
+    let (s, r, _) = pedir_como(&app, Some(&e.gerencia), Method::POST, &rechazo, motivo.clone()).await;
+    assert_eq!(
+        (s, r["rechazado"].clone(), r["aprobado"].clone()),
+        (StatusCode::OK, json!(true), json!(false)),
+        "{r}"
+    );
+    let (s, r, _) = pedir_como(&app, Some(&e.gerencia), Method::POST, &rechazo, motivo).await;
+    assert_eq!(
+        (s, r["error"]["codigo"].clone()),
+        (StatusCode::CONFLICT, json!("reembolso_ya_rechazado"))
+    );
+    let aprobar = format!("{base}/reembolsos/{reembolso}/aprobacion");
+    let (s, _, _) = pedir_como(&app, Some(&e.gerencia), Method::POST, &aprobar, None).await;
+    assert_eq!(s, StatusCode::CONFLICT, "una rechazada no se aprueba");
+    // Su monto quedó libre.
+    let (s, r, _) = pedir_devolucion(e.atencion.clone()).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    let (_, a, _) = comun::pedir(&app, Method::GET, &format!("{base}/auditoria?limite=100"), None).await;
+    let rechazos: Vec<_> = a["datos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["entidad"] == "reembolso" && f["accion"] == "rechazar")
+        .collect();
+    assert_eq!(rechazos.len(), 1, "{a}");
+    assert_eq!(
+        rechazos[0]["cambios"]["despues"]["motivo_rechazo"],
+        "No pagó dos veces"
+    );
+}

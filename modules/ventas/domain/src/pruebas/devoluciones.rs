@@ -24,6 +24,7 @@ fn devolver(pago: &Pago, centimos: i64, aprobado: bool) -> Reembolso {
         r.motivo().to_owned(),
         r.solicitado_por(),
         por,
+        None,
     )
 }
 
@@ -126,7 +127,7 @@ fn un_reembolso_de_un_pago_ajeno_o_no_aprobado_es_un_error() {
         ))
     );
     let rechazado = yape_rechazado(5, 28_000);
-    let guardado = Reembolso::desde_guardado(rechazado.id(), pen(100), "x".into(), persona(1), None);
+    let guardado = Reembolso::desde_guardado(rechazado.id(), pen(100), "x".into(), persona(1), None, None);
     assert_eq!(
         Cobro::calcular(pen(PRECIO), &[rechazado], &[guardado], separacion, None),
         Err(ErrorVentas::PagoNoAprobado)
@@ -188,4 +189,22 @@ fn la_excepcion_sale_igual_desde_cifras_planas_que_desde_entidades() {
     );
     let excede = crate::excepcion_de(total, sep, &[neto(1, 100, 101)]);
     assert_eq!(excede, Err(ErrorVentas::ReembolsoExcedido));
+}
+
+#[test]
+fn una_devolucion_rechazada_no_reserva_monto_ni_apaga_la_alerta() {
+    // Aceptación: 020-V14
+    let pagos = dos_pagos();
+    let separacion = crate::Separacion::nueva(50).unwrap();
+    let mut rechazada =
+        Reembolso::solicitar(&pagos[1], &[], pagos[1].monto(), "Pagó dos veces", persona(1)).unwrap();
+    rechazada.rechazar(persona(2), hoy(), "No era repetido").unwrap();
+    let con_rechazo = Cobro::calcular(pen(PRECIO), &pagos, &[rechazada], separacion, None).unwrap();
+    let sin_nada = Cobro::calcular(pen(PRECIO), &pagos, &[], separacion, None).unwrap();
+    assert_eq!(
+        con_rechazo.excepcion(),
+        sin_nada.excepcion(),
+        "la alerta vuelve como si no hubiera devolución"
+    );
+    assert_eq!(con_rechazo.pagado(), sin_nada.pagado());
 }

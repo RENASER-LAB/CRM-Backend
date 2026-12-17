@@ -217,6 +217,25 @@ pub(crate) fn al_aprobar_reembolso(
     )
 }
 
+/// Rechazar un reembolso: de pendiente a rechazado, con el motivo (aclarado 24 de la spec 020).
+pub(crate) fn al_rechazar_reembolso(
+    autor: &Autor,
+    empresa: EmpresaId,
+    id: Uuid,
+    motivo: &str,
+) -> Result<EventoAuditoria, ErrorAlmacen> {
+    let cambios = Cambios::nuevo(
+        json!({"rechazado": false}),
+        json!({"rechazado": true, "motivo_rechazo": motivo}),
+    )
+    .map_err(interno)?;
+    Ok(
+        EventoAuditoria::nuevo(empresa, autor.clone(), "rechazar", REEMBOLSO)
+            .sobre(id)
+            .con_cambios(cambios),
+    )
+}
+
 /// Inserta el evento en la transacción en curso, que ya está fijada a su empresa.
 pub(crate) async fn anotar(
     transaccion: &mut PgConnection,

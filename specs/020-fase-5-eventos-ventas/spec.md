@@ -103,9 +103,12 @@ enlaces_pago, pagos y reembolsos.
     confirmados; la cobranza no la muestra.
 23. **Sin confirmación manual (2026-12-17):** se quita `POST inscripciones/{id}/confirmacion`. Una inscripción se confirma solo con
     un pago aprobado o porque es gratis.
-24. **Se puede rechazar una devolución pendiente (2026-12-17):** la rechaza quien puede aprobarla (`reembolsos:aprobar`), con motivo,
-    auditado, y el monto se libera. **Pendiente:** `ventas.reembolsos` no tiene dónde guardar «rechazada» sin una columna nueva
-    (solo `aprobado_por` y `aprobado_en`); se le pregunta al dueño antes de tocar la tabla.
+24. **Se puede rechazar una devolución pendiente (2026-12-17):** la rechaza quien puede aprobarla (`reembolsos:aprobar`), nunca quien
+    la registró, con motivo, auditado, y el monto se libera (ya no cuenta como reservado). Van 3 columnas nuevas en
+    `ventas.reembolsos` (no es una tabla nueva): `rechazado_por` (clave foránea compuesta a membresías, como `aprobado_por`),
+    `rechazado_en` y `motivo_rechazo`, con CHECK: las tres juntas, y nunca aprobada y rechazada a la vez. Es una diferencia
+    con el diseño, anotada en la migración 0003 de ventas. Ruta `POST …/reembolsos/{id}/rechazo`.
+25. **La oferta automática solo para fechas futuras (2026-12-17):** desde que la fecha empieza, el trabajo no ofrece más cupos.
 
 ## Escenarios (los de `escenarios.md` que ya tienen prueba)
 ### Ventas
@@ -122,6 +125,7 @@ enlaces_pago, pagos y reembolsos.
 11. **[020-V11]** Seguridad: ninguna tabla de ventas deja ver ni escribir lo de otra empresa (RLS rota a propósito).
 12. **[020-V12]** Aprobar el pago confirma la inscripción en la misma transacción, a nombre de quien lo aprobó; anular el pedido la cancela y libera su cupo.
 13. **[020-V13]** Cancelar una inscripción con pedido anula el pedido en la misma transacción (aclarado 22): ningún pago de un pedido anulado se aprueba (la captura por revisar sí se rechaza) y lo cobrado sale como excepción «anulado» hasta que se registra su devolución.
+14. **[020-V14]** Una devolución pendiente se rechaza una sola vez, con motivo, por quien puede aprobarla y nunca por quien la registró; rechazada no se aprueba, libera su monto (ni reserva el pago ni apaga una alerta) y queda auditada; la base exige las tres columnas juntas y que no esté aprobada y rechazada a la vez.
 
 ### Eventos
 1. **[020-E1]** El código de entrada es `PREFIJO-0001`: las letras salen solas de las 3 primeras del nombre del evento, sin tildes («Taller de liderazgo» → `TAL`; sin letras, `EVE`), y lo escrito a mano se normaliza («tal 1» → «TAL-0001»); uno mal formado no se construye.
@@ -136,6 +140,7 @@ enlaces_pago, pagos y reembolsos.
 10. **[020-E10]** Cada recordatorio programado registra su envío una sola vez por inscripción.
 11. **[020-E11]** Seguridad: ninguna tabla de eventos deja ver ni escribir lo de otra empresa (RLS rota a propósito).
 12. **[020-E12]** El trabajo supervisado encuentra en todas las empresas las ofertas vencidas y ofrece al siguiente sin que nadie lo pida, auditado como sistema; dos servicios a la vez no ofrecen dos veces el mismo cupo, solo ve la lista de espera (no la escribe) y cada cambio va por la transacción de su empresa.
+13. **[020-E13]** Desde que la fecha empieza, el trabajo de ofertas no ofrece más cupos (aclarado 25).
 
 ### HTTP y E2E
 1. **[020-H1]** Cada ruta de eventos responde 401 sin sesión, 403 sin el permiso y 404 para lo de otra empresa (las de ventas, en su propia prueba).

@@ -179,4 +179,13 @@ pub trait ComandosVentas: Send + Sync {
         empresa: EmpresaId,
         reembolso: ReembolsoId,
     ) -> impl Future<Output = Result<ReembolsoVista, ErrorServicioVentas>> + Send;
+    /// Rechaza una devolución pendiente, con su motivo; nunca la rechaza quien la pidió (`reembolsos:aprobar`). Su monto queda
+    /// libre (aclarado 24).
+    fn rechazar_reembolso(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        reembolso: ReembolsoId,
+        motivo: String,
+    ) -> impl Future<Output = Result<ReembolsoVista, ErrorServicioVentas>> + Send;
 }

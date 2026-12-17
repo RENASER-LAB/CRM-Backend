@@ -88,7 +88,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// publicaciones): +4 en todas. En chats, los comandos que cargan el chat solo la hacen si el número tiene marca (el de esta
 /// prueba la tiene: el tope es el peor caso); `…/leido`, que no carga el chat, la hace siempre, porque el filtro va dentro de su
 /// `UPDATE`. Lo que no lee chats ni seguimiento (`asesores`, `respuestas-rapidas`, el bot y la administración) no cambia.
-const TOPES: [(&str, usize); 114] = [
+const TOPES: [(&str, usize); 115] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -228,6 +228,8 @@ const TOPES: [(&str, usize); 114] = [
     ("POST /v1/empresas/{id}/pagos/{pago}/revision", 35),
     ("POST /v1/empresas/{id}/pagos/{pago}/reembolsos", 22),
     ("POST /v1/empresas/{id}/reembolsos/{reembolso}/aprobacion", 25),
+    // Rechazar una devolución (aclarado 24), medido: como aprobarla, sin el aviso al enganche.
+    ("POST /v1/empresas/{id}/reembolsos/{reembolso}/rechazo", 22),
     // Anular suma el enganche de eventos (spec 020, T5): busca y bloquea las inscripciones del pedido en la misma transacción.
     ("POST /v1/empresas/{id}/pedidos/{pedido}/anulacion", 23),
     // Eventos (spec 020, T6), medidos: cada comando suma el permiso, las marcas, el producto (por la API de ventas) y su
@@ -450,6 +452,25 @@ async fn ventas(m: &mut Medidor<'_>, admin: &str, gerencia: &str, empresa: &str,
             reembolso["id"].as_str().unwrap()
         ),
         None,
+    )
+    .await;
+    // Otra devolución (sin medir: su ruta ya se midió), que Gerencia rechaza con su motivo (aclarado 24).
+    let (s, otro, _) = pedir_como(
+        m.app,
+        Some(admin),
+        Method::POST,
+        &format!("{empresa}/pagos/{pago_id}/reembolsos"),
+        Some(json!({"monto_centimos": 1000, "motivo": "Pagó dos veces"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{otro}");
+    m.medir(
+        "POST /v1/empresas/{id}/reembolsos/{reembolso}/rechazo",
+        ok,
+        gerencia,
+        Method::POST,
+        &format!("{empresa}/reembolsos/{}/rechazo", otro["id"].as_str().unwrap()),
+        Some(json!({"motivo": "No pagó dos veces"})),
     )
     .await;
     m.medir(

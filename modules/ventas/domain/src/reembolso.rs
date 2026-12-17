@@ -1,4 +1,5 @@
-//! El reembolso: devolver todo o parte de un pago aprobado. Lo registra una persona y lo aprueba otra con permiso, una sola vez.
+//! El reembolso: devolver todo o parte de un pago aprobado. Lo registra una persona y lo aprueba o lo rechaza otra con permiso, una
+//! sola vez. Uno rechazado libera su monto: ya no cuenta como reservado (aclarado 24 de la spec 020).
 
 use crate::error::ErrorVentas;
 use crate::monto::Monto;
@@ -19,6 +20,27 @@ pub struct Reembolso {
     motivo: String,
     solicitado_por: UsuarioId,
     aprobado: Option<(UsuarioId, OffsetDateTime)>,
+    rechazado: Option<Rechazo>,
+}
+
+/// Quién rechazó un reembolso, cuándo y por qué.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rechazo {
+    pub por: UsuarioId,
+    pub en: OffsetDateTime,
+    pub motivo: String,
+}
+
+/// Limpia y valida un motivo (el de pedir la devolución o el de rechazarla): obligatorio y de hasta [`MAX_MOTIVO`] caracteres.
+fn motivo_valido(campo: &'static str, motivo: &str) -> Result<String, ErrorVentas> {
+    let motivo = motivo.trim();
+    if motivo.is_empty() || motivo.chars().count() > MAX_MOTIVO {
+        return Err(ErrorVentas::dato(
+            campo,
+            "es obligatorio y de hasta 500 caracteres",
+        ));
+    }
+    Ok(motivo.to_owned())
 }
 
 impl Reembolso {
@@ -37,13 +59,7 @@ impl Reembolso {
         if monto.es_cero() {
             return Err(ErrorVentas::dato("monto", "debe ser mayor que 0"));
         }
-        let motivo = motivo.trim();
-        if motivo.is_empty() || motivo.chars().count() > MAX_MOTIVO {
-            return Err(ErrorVentas::dato(
-                "motivo",
-                "es obligatorio y de hasta 500 caracteres",
-            ));
-        }
+        let motivo = motivo_valido("motivo", motivo)?;
         let devuelto = anteriores
             .iter()
             .try_fold(monto, |suma, anterior| suma.sumar(*anterior))?;
@@ -53,19 +69,22 @@ impl Reembolso {
         Ok(Self {
             pago: pago.id(),
             monto,
-            motivo: motivo.to_owned(),
+            motivo,
             solicitado_por,
             aprobado: None,
+            rechazado: None,
         })
     }
 
-    /// Arma el reembolso con lo que ya estaba guardado, para aprobarlo. No vuelve a validar el pago: eso se hizo al solicitarlo.
+    /// Arma el reembolso con lo que ya estaba guardado, para aprobarlo o rechazarlo. No vuelve a validar el pago: eso se hizo al
+    /// solicitarlo.
     pub fn desde_guardado(
         pago: Uuid,
         monto: Monto,
         motivo: String,
         solicitado_por: UsuarioId,
         aprobado: Option<(UsuarioId, OffsetDateTime)>,
+        rechazado: Option<Rechazo>,
     ) -> Self {
         Self {
             pago,
@@ -73,7 +92,19 @@ impl Reembolso {
             motivo,
             solicitado_por,
             aprobado,
+            rechazado,
         }
+    }
+
+    /// ¿Sigue en pie? Uno rechazado no cuenta: ni reserva monto del pago ni apaga una alerta. Lo usan el neto del cobro y el
+    /// caso de uso de registrar otro reembolso.
+    pub const fn vigente(&self) -> bool {
+        self.rechazado.is_none()
+    }
+
+    /// Quién, cuándo y por qué lo rechazó, si se rechazó.
+    pub const fn rechazado(&self) -> Option<&Rechazo> {
+        self.rechazado.as_ref()
     }
 
     /// El pago que se devuelve.
@@ -104,13 +135,42 @@ impl Reembolso {
     /// Lo aprueba una persona en `ahora`. Se aprueba una sola vez (la segunda falla y no cambia quién lo aprobó) y nunca la misma
     /// persona que lo registró, tampoco un Administrador.
     pub fn aprobar(&mut self, por: UsuarioId, ahora: OffsetDateTime) -> Result<(), ErrorVentas> {
-        if self.aprobado.is_some() {
-            return Err(ErrorVentas::ReembolsoYaAprobado);
-        }
+        self.exigir_pendiente()?;
         if por == self.solicitado_por {
             return Err(ErrorVentas::AprobadorEsSolicitante);
         }
         self.aprobado = Some((por, ahora));
+        Ok(())
+    }
+
+    /// Lo rechaza una persona en `ahora`, con su motivo (aclarado 24): solo si sigue pendiente (ni aprobado ni rechazado) y nunca
+    /// la misma persona que lo registró. Su monto queda libre para otra devolución.
+    pub fn rechazar(
+        &mut self,
+        por: UsuarioId,
+        ahora: OffsetDateTime,
+        motivo: &str,
+    ) -> Result<(), ErrorVentas> {
+        self.exigir_pendiente()?;
+        if por == self.solicitado_por {
+            return Err(ErrorVentas::AprobadorEsSolicitante);
+        }
+        self.rechazado = Some(Rechazo {
+            por,
+            en: ahora,
+            motivo: motivo_valido("motivo", motivo)?,
+        });
+        Ok(())
+    }
+
+    /// Falla si ya se aprobó o ya se rechazó: un reembolso se resuelve una sola vez. La usan [`Self::aprobar`] y [`Self::rechazar`].
+    const fn exigir_pendiente(&self) -> Result<(), ErrorVentas> {
+        if self.aprobado.is_some() {
+            return Err(ErrorVentas::ReembolsoYaAprobado);
+        }
+        if self.rechazado.is_some() {
+            return Err(ErrorVentas::ReembolsoYaRechazado);
+        }
         Ok(())
     }
 }

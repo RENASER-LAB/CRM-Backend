@@ -144,9 +144,53 @@ fn un_reembolso_guardado_ya_aprobado_no_se_aprueba_otra_vez() {
         "x".into(),
         persona(1),
         aprobado,
+        None,
     );
     assert_eq!(
         r.aprobar(persona(10), hoy()),
         Err(ErrorVentas::ReembolsoYaAprobado)
+    );
+}
+
+#[test]
+fn una_devolucion_pendiente_se_rechaza_una_vez_con_motivo_y_nunca_por_quien_la_registro() {
+    // Aceptación: 020-V14
+    let mut r = pedir(&pasarela(2, 28_000), &[], 14_000).unwrap();
+    assert_eq!(
+        r.rechazar(persona(1), hoy(), "No corresponde"),
+        Err(ErrorVentas::AprobadorEsSolicitante),
+        "quien la registró no la rechaza"
+    );
+    assert!(
+        r.rechazar(persona(9), hoy(), "   ").is_err(),
+        "sin motivo no se rechaza"
+    );
+    assert!(
+        r.rechazar(persona(9), hoy(), &"x".repeat(crate::MAX_MOTIVO + 1))
+            .is_err()
+    );
+    assert!(r.vigente());
+    r.rechazar(persona(9), hoy(), "  No pagó dos veces  ").unwrap();
+    assert!(!r.vigente(), "rechazada ya no reserva su monto");
+    let rechazo = r.rechazado().unwrap();
+    assert_eq!(
+        (rechazo.por, rechazo.motivo.as_str()),
+        (persona(9), "No pagó dos veces")
+    );
+    assert_eq!(
+        r.rechazar(persona(9), hoy(), "otra vez"),
+        Err(ErrorVentas::ReembolsoYaRechazado)
+    );
+    assert_eq!(
+        r.aprobar(persona(9), hoy()),
+        Err(ErrorVentas::ReembolsoYaRechazado),
+        "rechazada no se aprueba"
+    );
+    let mut aprobada = pedir(&pasarela(2, 28_000), &[], 14_000).unwrap();
+    aprobada.aprobar(persona(9), hoy()).unwrap();
+    assert_eq!(
+        aprobada.rechazar(persona(10), hoy(), "tarde"),
+        Err(ErrorVentas::ReembolsoYaAprobado),
+        "aprobada no se rechaza"
     );
 }

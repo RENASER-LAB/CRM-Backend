@@ -13,7 +13,7 @@ use plataforma::bd;
 use sqlx::{AssertSqlSafe, PgConnection};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use uuid::Uuid;
-use ventas_api::{ConsultaVentas, ItemNuevo, PedidoId, PreguntaDeCobro, ProductoId};
+use ventas_api::{ConsultaVentas, ItemNuevo, PedidoId, PreguntaDeCobro, ProductoId, ReembolsoId};
 use ventas_application::ports::outbound::{LeerComprobantes, Objetivo, ResolverPedido};
 use ventas_application::{
     ComandosVentas, DatosEnlace, DatosPago, DatosPedido, DatosProducto, DatosReembolso, ErrorServicioVentas,
@@ -437,6 +437,108 @@ async fn el_reembolso_lo_registra_una_persona_y_lo_aprueba_otra_con_permiso() {
             auditadas(&b, &e, "aprobar", "reembolso").await
         ),
         (1, 1)
+    );
+}
+
+#[tokio::test]
+async fn rechazar_una_devolucion_libera_su_monto_y_la_base_exige_sus_reglas() {
+    // Aceptación: 020-V14
+    let Some(b) = bases().await else { return };
+    let (e, s) = (entorno(&b).await, servicio(&b, None));
+    let (_, pago) = pago_aprobado(&s, &e).await;
+    let pide = actor(&e, 0, &[Permiso::ReembolsosRegistrar, Permiso::ReembolsosAprobar]);
+    let decide = actor(&e, 1, &[Permiso::ReembolsosAprobar]);
+    let sin_permiso = actor(&e, 2, &[Permiso::ReembolsosRegistrar]);
+    let datos = |centimos: i64| DatosReembolso {
+        monto_centimos: centimos,
+        motivo: "Pagó dos veces".into(),
+    };
+    let r1 = s
+        .registrar_reembolso(&pide, e.empresa, pago, datos(28_000))
+        .await
+        .unwrap();
+    assert_eq!(
+        s.registrar_reembolso(&pide, e.empresa, pago, datos(1))
+            .await
+            .unwrap_err(),
+        ErrorServicioVentas::Dominio(ErrorVentas::ReembolsoExcedido),
+        "pendiente, reserva todo el pago"
+    );
+    assert_eq!(
+        s.rechazar_reembolso(&sin_permiso, e.empresa, r1.id, "No".into())
+            .await
+            .unwrap_err(),
+        ErrorServicioVentas::SinPermiso
+    );
+    assert_eq!(
+        s.rechazar_reembolso(&pide, e.empresa, r1.id, "No".into())
+            .await
+            .unwrap_err(),
+        ErrorServicioVentas::Dominio(ErrorVentas::AprobadorEsSolicitante),
+        "quien la registró no la rechaza"
+    );
+    let rechazado = s
+        .rechazar_reembolso(&decide, e.empresa, r1.id, "No pagó dos veces".into())
+        .await
+        .unwrap();
+    assert!(rechazado.rechazado && !rechazado.aprobado);
+    assert_eq!(
+        s.aprobar_reembolso(&decide, e.empresa, r1.id).await.unwrap_err(),
+        ErrorServicioVentas::Dominio(ErrorVentas::ReembolsoYaRechazado)
+    );
+    assert_eq!(auditadas(&b, &e, "rechazar", "reembolso").await, 1);
+    // El monto quedó libre: se pueden pedir otras devoluciones por todo el pago.
+    let r2 = s
+        .registrar_reembolso(&pide, e.empresa, pago, datos(14_000))
+        .await
+        .unwrap();
+    s.aprobar_reembolso(&decide, e.empresa, r2.id).await.unwrap();
+    let r3 = s
+        .registrar_reembolso(&pide, e.empresa, pago, datos(14_000))
+        .await
+        .unwrap();
+    // Las reglas también están en la base.
+    let rechazo = |id: ReembolsoId, por: Uuid, completo: bool| {
+        format!(
+            "UPDATE ventas.reembolsos SET rechazado_por = '{por}'{} WHERE id = '{}'",
+            if completo {
+                ", rechazado_en = now(), motivo_rechazo = 'x'"
+            } else {
+                ""
+            },
+            id.valor()
+        )
+    };
+    let (pidio, otra) = (e.personas[0].valor(), e.personas[1].valor());
+    assert!(
+        rechaza(
+            &b,
+            &e,
+            &rechazo(r3.id, otra, false),
+            "reembolsos_rechazo_completo"
+        )
+        .await,
+        "rechazado_por sin rechazado_en ni motivo"
+    );
+    assert!(
+        rechaza(
+            &b,
+            &e,
+            &rechazo(r3.id, pidio, true),
+            "reembolsos_rechazador_distinto"
+        )
+        .await,
+        "rechazado por quien lo pidió"
+    );
+    assert!(
+        rechaza(
+            &b,
+            &e,
+            &rechazo(r2.id, otra, true),
+            "reembolsos_aprobado_o_rechazado"
+        )
+        .await,
+        "aprobado y rechazado a la vez"
     );
 }
 

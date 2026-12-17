@@ -5140,6 +5140,76 @@
         }
       }
     },
+    "/v1/empresas/{empresa_id}/reembolsos/{reembolso_id}/rechazo": {
+      "post": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "rechazarReembolso",
+        "summary": "Rechaza una devolución pendiente",
+        "description": "Pide `reembolsos:aprobar`. Solo una devolución pendiente (ni aprobada ni rechazada: 409 `reembolso_ya_aprobado` o `reembolso_ya_rechazado`), con su motivo, y NUNCA la rechaza quien la pidió, tampoco un Administrador (403 `aprobador_es_solicitante`). Su monto queda libre para otra devolución y el rechazo queda auditado (aclarado 24).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ReembolsoId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El reembolso rechazado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReembolsoVentas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RechazarReembolso"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/empresas/{empresa_id}/canales": {
       "get": {
         "tags": [
@@ -11382,7 +11452,8 @@
           "id",
           "pago_id",
           "monto_centimos",
-          "aprobado"
+          "aprobado",
+          "rechazado"
         ],
         "properties": {
           "id": {
@@ -11399,6 +11470,10 @@
           },
           "aprobado": {
             "type": "boolean"
+          },
+          "rechazado": {
+            "type": "boolean",
+            "description": "Si se rechazó (aclarado 24): su monto quedó libre."
           }
         }
       },
@@ -12680,6 +12755,21 @@
           }
         },
         "description": "Inscripciones con su etapa de cobranza (las de pago, ya sin las canceladas)."
+      },
+      "RechazarReembolso": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "motivo"
+        ],
+        "properties": {
+          "motivo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Por qué se rechaza. Se guarda y queda en la auditoría."
+          }
+        }
       }
     }
   }

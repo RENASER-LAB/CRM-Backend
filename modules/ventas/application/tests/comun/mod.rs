@@ -365,6 +365,15 @@ impl ActualizarPedido for Memoria {
                 sitio.reembolso = reembolso.clone();
                 "reembolso:aprobar"
             }
+            Cambio::ReembolsoRechazado { id, reembolso } => {
+                let sitio = m
+                    .reembolsos
+                    .iter_mut()
+                    .find(|r| r.id == *id)
+                    .ok_or(ErrorGuardar::NoExiste("el reembolso"))?;
+                sitio.reembolso = reembolso.clone();
+                "reembolso:rechazar"
+            }
         };
         e.pedidos.insert(id, m);
         e.auditoria.push(nota.into());

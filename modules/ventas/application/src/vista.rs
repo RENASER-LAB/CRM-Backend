@@ -46,13 +46,14 @@ pub struct PagoVista {
     pub recibido_en: OffsetDateTime,
 }
 
-/// Un reembolso registrado o aprobado.
+/// Un reembolso registrado, aprobado o rechazado.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReembolsoVista {
     pub id: ReembolsoId,
     pub pago_id: PagoId,
     pub monto_centimos: i64,
     pub aprobado: bool,
+    pub rechazado: bool,
 }
 
 /// La imagen de una captura de pago con su tipo, listos para devolverse.

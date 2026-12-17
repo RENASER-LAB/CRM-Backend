@@ -243,6 +243,13 @@ impl From<PagoVista> for PagoDto {
     }
 }
 
+/// Cuerpo de `POST …/reembolsos/{r}/rechazo`: por qué se rechaza (obligatorio, hasta 500 caracteres; lo valida el dominio).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RechazarReembolsoDto {
+    pub motivo: String,
+}
+
 /// Un reembolso en la respuesta.
 #[derive(Serialize)]
 pub struct ReembolsoDto {
@@ -250,6 +257,7 @@ pub struct ReembolsoDto {
     pago_id: Uuid,
     monto_centimos: i64,
     aprobado: bool,
+    rechazado: bool,
 }
 
 impl From<ReembolsoVista> for ReembolsoDto {
@@ -260,6 +268,7 @@ impl From<ReembolsoVista> for ReembolsoDto {
             pago_id: r.pago_id.valor(),
             monto_centimos: r.monto_centimos,
             aprobado: r.aprobado,
+            rechazado: r.rechazado,
         }
     }
 }

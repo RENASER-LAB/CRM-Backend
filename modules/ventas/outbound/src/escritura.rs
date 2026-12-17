@@ -42,7 +42,7 @@ impl<H> EscrituraVentasPg<H> {
 /// Traduce el error de escribir por el nombre de su restricción: lo que no es de la empresa, la operación repetida y la regla
 /// del aprobador distinto. Lo usan todos los archivos de escritura.
 pub(crate) fn error_al_guardar(e: sqlx::Error) -> ErrorGuardar {
-    const REFERENCIAS: [(&str, &str); 11] = [
+    const REFERENCIAS: [(&str, &str); 12] = [
         ("productos_marca", "la marca"),
         ("productos_responsable", "el responsable"),
         ("pedidos_contacto", "el contacto"),
@@ -54,6 +54,7 @@ pub(crate) fn error_al_guardar(e: sqlx::Error) -> ErrorGuardar {
         ("pagos_revisado_por", "la persona que lo revisó"),
         ("reembolsos_solicitado_por", "la persona que lo pidió"),
         ("reembolsos_aprobado_por", "la persona que lo aprobó"),
+        ("reembolsos_rechazado_por", "la persona que lo rechazó"),
     ];
     if plataforma::bd::viola_unica(&e, "pagos_operacion_unica") {
         return ErrorGuardar::OperacionRepetida;

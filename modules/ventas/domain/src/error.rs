@@ -27,12 +27,15 @@ pub enum ErrorVentas {
     /// Los reembolsos sumarían más que el pago.
     #[error("los reembolsos no pueden pasar del monto del pago")]
     ReembolsoExcedido,
-    /// Quien registró el reembolso no puede aprobarlo, tampoco si es Administrador (aclarado 9 de la spec 020).
-    #[error("quien registró el reembolso no puede aprobarlo")]
+    /// Quien registró el reembolso no puede aprobarlo ni rechazarlo, tampoco si es Administrador (aclarados 9 y 24 de la spec 020).
+    #[error("quien registró el reembolso no puede aprobarlo ni rechazarlo")]
     AprobadorEsSolicitante,
     /// El reembolso ya tiene quien lo aprobó.
     #[error("el reembolso ya fue aprobado")]
     ReembolsoYaAprobado,
+    /// El reembolso ya se rechazó.
+    #[error("el reembolso ya fue rechazado")]
+    ReembolsoYaRechazado,
 }
 
 impl ErrorVentas {
