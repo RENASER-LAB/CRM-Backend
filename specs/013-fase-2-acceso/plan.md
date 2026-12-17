@@ -224,6 +224,30 @@ guardado. (7) Una persona bloqueada que acepta queda con membresía pero sin acc
   identificadores de filas van en UUID v7 y los crea la base con `uuidv7()`, pero un v7 lleva la hora y es predecible en parte.
 - **Menores.** La vista de una invitación trae el `es_sistema` real del rol; el enlace lleva el token en el fragmento (`#token=`).
 
+**Segunda revisión de la pieza (B10).**
+- **Reenviar es la sexta acción de la regla del Administrador (013-R13).** El puerto recibe un `Reenvio` (token, plazo, `ahora` y
+  `Facultad`); el adaptador aplica `puede_cambiar_rol(None, es_administrador)` con el rol que devolvió el mismo `UPDATE` y, si no se
+  cumple, sale sin confirmar (el token no cambia, no se anota ni se manda nada).
+- **Aceptar exige el hash del token en el mismo `UPDATE`** (`token_hash = sha256($4)`): si un reenvío cambió el token entre buscar la
+  invitación y aceptarla, el anterior ya no sirve.
+- **Una sola manera de reconocer al Administrador:** `usuarios_domain::es_rol_administrador(nombre, es_sistema)`. Se quitó
+  `es_rol_protegido`; las sentencias que lo piden en SQL usan los mismos dos datos (`es_sistema AND nombre = 'Administrador'`).
+- **Sobre sí mismo y último Administrador (013-R15).** Los casos de uso niegan cambiarse el rol o suspenderse a uno mismo
+  (`actua_sobre_si_mismo`, 403 `no_sobre_si_mismo`). El adaptador toma un candado de aviso por empresa (`pg_advisory_xact_lock`,
+  `usuarios/outbound/src/administradores.rs`) ANTES del `UPDATE` de rol o de suspensión; si la persona era un Administrador activo y
+  deja de serlo, cuenta en esa transacción los Administradores activos que quedan y, si no queda ninguno, sale sin confirmar
+  (409 `ultimo_administrador`). Reactivar no toma el candado. Cuesta una sentencia más en cambiar rol y suspender (`sentencias.rs`).
+- **Invitaciones de Administrador de quien deja de serlo (013-R16).** En esa misma transacción se anulan, con su fila `anular`, sus
+  invitaciones pendientes con rol de Administrador; las demás siguen.
+- **Decisiones conscientes (límites conocidos, para que el dueño las vea):**
+  - Un envío fallido (Keycloak o el correo caídos) cuenta para el tope de 5 envíos y para la espera de un minuto: el contador sube
+    en la transacción que guarda, antes de llamar afuera, porque así no hay forma de saltarse el tope reintentando.
+  - Anular una invitación (a mano o por 013-R16) quita el acceso al CRM, pero la cuenta de Keycloak ya creada sigue existiendo (ver
+    la decisión 3 de arriba): sin membresía no entra a ninguna empresa.
+  - La `Facultad` del actor se lee al inicio del pedido, con sus membresías (`Facultad::de`). Si a quien actúa lo degradan o lo
+    suspenden mientras su pedido corre, ese pedido todavía decide con la facultad de antes. El rol de la persona sobre la que se
+    actúa sí es el vigente de la transacción.
+
 **Pruebas.** Dominio (estados, vigencia, correo, token), casos de uso con dobles (orden, errores, nada pasa sin permiso), integración
 contra PostgreSQL (seguridad por fila, `por_token`, carrera de dos aceptaciones, auditoría atómica, sin `DELETE`), adaptador de Keycloak
 contra un servidor de mentira (token, creación, 409, ejecución de acciones, sin filtrar el secreto), rutas (403, 404, enlaces vencidos,

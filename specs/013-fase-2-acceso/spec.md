@@ -61,7 +61,7 @@ Tabla `<esquema>.auditoria` en cada módulo, con esta forma exacta:
    con `Acceso::registrar`; lo ajeno sigue siendo 404.
 5. **[013-R5]** El Administrador (permiso `invitaciones:manejar`) invita por correo con un rol y dice si la persona entrará con
    contraseña o con Google; la persona recibe el correo (Mailpit en local) con un enlace de un solo uso que vence a los 7 días
-   (decisión por confirmar); el token se guarda solo como hash y la invitación queda en `usuarios.invitaciones`, con su fila de
+   (es la decisión 1 de `plan.md`, «Decisiones por confirmar», todavía sin respuesta del dueño); el token se guarda solo como hash y la invitación queda en `usuarios.invitaciones`, con su fila de
    auditoría en la misma transacción. Quien no tiene el permiso recibe 403, y una empresa ajena, 404. `GET …/invitaciones` lista las
    pendientes.
 6. **[013-R6]** Reenviar crea un token nuevo, deja sin efecto el anterior y vuelve a mandar el correo; anular deja la invitación
@@ -78,9 +78,10 @@ Tabla `<esquema>.auditoria` en cada módulo, con esta forma exacta:
 11. **[013-R11]** Lo que pide la IA queda con `actor_tipo = ia`, la herramienta, la persona en cuyo nombre se pidió y si se
     hizo o se negó.
 12. *(pendiente: pieza D, spec 019)* 013-R12: El Administrador asigna marcas a una persona; quien tiene marcas asignadas solo ve lo de esas marcas.
-13. **[013-R13]** Solo un Administrador activo de la empresa, o admin-plataforma, puede DAR o QUITAR el rol de Administrador, en tres
-    acciones: invitar, agregar una persona y cambiarle el rol (hacia Administrador y desde Administrador); y solo ellos pueden
-    SUSPENDER o REACTIVAR a un Administrador (decisión del dueño del 2026-12-17): cinco acciones, una sola regla. Quien solo tiene
+13. **[013-R13]** Solo un Administrador activo de la empresa, o admin-plataforma, puede DAR o QUITAR el rol de Administrador, en cuatro
+    acciones: invitar, reenviar una invitación con ese rol, agregar una persona y cambiarle el rol (hacia Administrador y desde
+    Administrador); y solo ellos pueden SUSPENDER o REACTIVAR a un Administrador (decisión del dueño del 2026-12-17): seis acciones,
+    una sola regla. Quien solo tiene
     `personas:manejar` o `invitaciones:manejar` maneja los demás roles y a las demás personas; si toca el de Administrador (o a
     uno), 403 `solo_administrador` y no se guarda nada (ni correo ni cuenta de Keycloak). La regla es una sola (`Facultad::puede_cambiar_rol`, en `usuarios-domain`) y se comprueba contra
     el rol vigente en la misma transacción que escribe (issue #45, decisión del dueño del 2026-12-16).
@@ -89,6 +90,14 @@ Tabla `<esquema>.auditoria` en cada módulo, con esta forma exacta:
     hacen cumplir en la base, dentro de la misma transacción, y aguantan pedidos simultáneos. Al pasarse, 429 con un código propio
     (`demasiados_envios`, `envio_muy_reciente`, `demasiadas_invitaciones`) y no se manda correo ni se llama a Keycloak. La hora sale
     del `Reloj` del caso de uso, no del dominio.
+
+15. **[013-R15]** Nadie se cambia el rol ni se suspende a sí mismo, tampoco el Administrador: 403 `no_sobre_si_mismo` (admin-plataforma
+    no es miembro y actúa siempre sobre otros). Y la empresa nunca se queda sin un Administrador activo: degradar o suspender al
+    último da 409 `ultimo_administrador` y no cambia nada. Se cuenta dentro de la transacción que escribe, detrás de un candado por
+    empresa, así que dos Administradores que se suspenden entre ellos a la vez no dejan la empresa sin ninguno.
+16. **[013-R16]** Cuando un Administrador activo deja de serlo (lo degradan o lo suspenden), sus invitaciones PENDIENTES con rol de
+    Administrador se anulan en la misma transacción, cada una con su fila de auditoría (`anular`); las de otros roles y las de otros
+    Administradores siguen como estaban.
 
 ## Terminado
 Por pieza: `scripts/verificar.sh` en 0 (aceptación con estos ids, pruebas de seguridad demostradas fallando, `cargo audit`

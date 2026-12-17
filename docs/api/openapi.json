@@ -598,7 +598,7 @@
         ],
         "operationId": "cambiarRolUsuario",
         "summary": "Cambia el rol de una persona",
-        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Exige la `version` leída: si otra edición se adelantó responde 409 `conflicto_version`. Dar o quitar el rol de Administrador (cambiar HACIA él o DESDE él) solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y el rol no cambia.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Exige la `version` leída: si otra edición se adelantó responde 409 `conflicto_version`. Dar o quitar el rol de Administrador (cambiar HACIA él o DESDE él) solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y el rol no cambia. Nadie se cambia el rol a sí mismo: 403 `no_sobre_si_mismo`. Quitarle el rol al último Administrador activo de la empresa es 409 `ultimo_administrador`; al quitárselo a un Administrador, sus invitaciones pendientes con rol de Administrador quedan anuladas.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -668,7 +668,7 @@
         ],
         "operationId": "suspenderUsuario",
         "summary": "Suspende la membresía de una persona",
-        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. No se borra. Repetirlo no cambia nada. Suspender o reactivar a un Administrador solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y el estado no cambia.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. No se borra. Repetirlo no cambia nada. Suspender o reactivar a un Administrador solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y el estado no cambia. Nadie se suspende a sí mismo: 403 `no_sobre_si_mismo`. Suspender al último Administrador activo de la empresa es 409 `ultimo_administrador`; al suspender a un Administrador, sus invitaciones pendientes con rol de Administrador quedan anuladas.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -4723,7 +4723,7 @@
         ],
         "operationId": "reenviarInvitacion",
         "summary": "Reenvía una invitación con un token nuevo",
-        "description": "Solo `invitaciones:manejar`. Cambia el token (el enlace anterior deja de servir), renueva el plazo a 7 días y vuelve a mandar el correo y, si entra con contraseña, el de Keycloak. Sirve también para completar una invitación que quedó guardada pero no salió. Una ya aceptada o anulada es 409 `invitacion_cerrada`; una de otra empresa, 404. Tope contra el abuso del correo: una invitación se manda como máximo 5 veces (el primer envío cuenta) y con al menos un minuto entre dos envíos; si se pasa, 429 `demasiados_envios` o `envio_muy_reciente`, sin correo ni llamada a Keycloak.",
+        "description": "Solo `invitaciones:manejar`. Cambia el token (el enlace anterior deja de servir), renueva el plazo a 7 días y vuelve a mandar el correo y, si entra con contraseña, el de Keycloak. Sirve también para completar una invitación que quedó guardada pero no salió. Una ya aceptada o anulada es 409 `invitacion_cerrada`; una de otra empresa, 404. Tope contra el abuso del correo: una invitación se manda como máximo 5 veces (el primer envío cuenta) y con al menos un minuto entre dos envíos; si se pasa, 429 `demasiados_envios` o `envio_muy_reciente`, sin correo ni llamada a Keycloak. Reenviar una invitación con el rol de Administrador solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y no cambia ni se manda nada.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -5346,7 +5346,7 @@
         }
       },
       "SinPermiso": {
-        "description": "403 `sin_permiso`: tienes sesión, pero tu rol no te permite hacer esto. También 403 `solo_administrador`: tienes el permiso, pero dar o quitar el rol de Administrador (al invitar, agregar una persona o cambiarle el rol), y suspender o reactivar a un Administrador, es solo de un Administrador de la empresa o de admin-plataforma.",
+        "description": "403 `sin_permiso`: tienes sesión, pero tu rol no te permite hacer esto. También 403 `solo_administrador`: tienes el permiso, pero dar o quitar el rol de Administrador (al invitar, reenviar una invitación, agregar una persona o cambiarle el rol), y suspender o reactivar a un Administrador, es solo de un Administrador de la empresa o de admin-plataforma. Y 403 `no_sobre_si_mismo`: nadie se cambia el rol ni se suspende a sí mismo.",
         "content": {
           "application/json": {
             "schema": {
@@ -5366,7 +5366,7 @@
         }
       },
       "Conflicto": {
-        "description": "409: choca con lo que ya hay. `codigo` dice cuál: `ya_existe` (slug, RUC o persona repetidos), `conflicto_version` (otra edición se adelantó: vuelve a leer y repite) o `empresa_suspendida` (reactívala para hacer cambios). Un número o una cuenta de chats que ya es de otra empresa es `alta_no_disponible` para el Administrador (no dice de quién es) y `ya_existe_en_otra_empresa` para admin-plataforma.",
+        "description": "409: choca con lo que ya hay. `codigo` dice cuál: `ya_existe` (slug, RUC o persona repetidos), `conflicto_version` (otra edición se adelantó: vuelve a leer y repite) o `empresa_suspendida` (reactívala para hacer cambios). `ultimo_administrador`: la empresa no puede quedarse sin un Administrador activo (nombra a otro antes de degradar o suspender a este). Un número o una cuenta de chats que ya es de otra empresa es `alta_no_disponible` para el Administrador (no dice de quién es) y `ya_existe_en_otra_empresa` para admin-plataforma.",
         "content": {
           "application/json": {
             "schema": {
@@ -9389,7 +9389,7 @@
           "expira_en": {
             "type": "string",
             "format": "date-time",
-            "description": "A los 7 días de mandarla o reenviarla (decisión por confirmar con el dueño)."
+            "description": "A los 7 días de mandarla o reenviarla (decisión 1 de la spec 013, plan.md, todavía sin respuesta del dueño)."
           },
           "creado_en": {
             "type": "string",
