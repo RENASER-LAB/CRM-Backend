@@ -346,3 +346,99 @@ async fn la_auditoria_de_la_empresa_junta_la_de_ventas_y_la_de_eventos() {
         assert!(entidades.contains(propia), "falta «{propia}» en {entidades:?}");
     }
 }
+
+#[tokio::test]
+async fn las_capturas_por_revisar_salen_con_su_moneda_y_la_inscripcion_con_su_pedido() {
+    // Aceptación: 020-H2
+    let Some((app, pool)) = app_con_capturas().await else {
+        return;
+    };
+    let e = equipo(&app).await;
+    let base = format!("/v1/empresas/{}", e.empresa);
+    let ev = crear(&app, &e, "Taller por revisar").await;
+    let producto = ev["producto_id"].as_str().unwrap().to_owned();
+    let fecha = ev["fechas"][0]["id"].as_str().unwrap().to_owned();
+    let ana = contacto(&pool, &e, "Ana Paredes").await;
+    let cuerpo = json!({"fecha_id": fecha, "contacto_id": ana, "acompanantes": 0});
+    let (_, ins, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::POST,
+        &format!("{base}/inscripciones"),
+        Some(cuerpo),
+    )
+    .await;
+    let (pedido, _) = pedido_de(&pool, &e, ins["pedido_item_id"].as_str().unwrap()).await;
+    let pago = captura(&app, &e, pedido, 14_000, "OP-R1").await;
+
+    let (s, lista, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::GET,
+        &format!("{base}/pagos/por-revisar"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{lista}");
+    let pagos = lista["pagos"].as_array().unwrap();
+    assert_eq!(pagos.len(), 1, "{lista}");
+    assert_eq!(
+        (
+            pagos[0]["pago_id"].as_str(),
+            pagos[0]["moneda"].as_str(),
+            pagos[0]["monto_centimos"].as_i64()
+        ),
+        (Some(pago.as_str()), Some("PEN"), Some(14_000))
+    );
+    assert_eq!(pagos[0]["inscripcion"]["pedido_id"], pedido.to_string());
+    assert_eq!(pagos[0]["inscripcion"]["cobro"]["moneda"], "PEN");
+    assert_eq!(pagos[0]["evento"]["producto_id"], producto);
+    let (_, conf, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::GET,
+        &format!("{base}/pagos/confirmados"),
+        None,
+    )
+    .await;
+    assert!(
+        conf["pagos"].as_array().unwrap().is_empty(),
+        "aún no se valida: {conf}"
+    );
+
+    assert_eq!(revisar(&app, &e, &pago, "aprobar").await, StatusCode::OK);
+    let (_, lista, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::GET,
+        &format!("{base}/pagos/por-revisar"),
+        None,
+    )
+    .await;
+    assert!(
+        lista["pagos"].as_array().unwrap().is_empty(),
+        "validado, ya no está por revisar: {lista}"
+    );
+    let (_, conf, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::GET,
+        &format!("{base}/pagos/confirmados"),
+        None,
+    )
+    .await;
+    assert_eq!(conf["pagos"][0]["moneda"], "PEN", "{conf}");
+    let (_, inscritos, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::GET,
+        &format!("{base}/eventos/{producto}/inscripciones"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        inscritos["inscripciones"][0]["pedido_id"],
+        pedido.to_string(),
+        "{inscritos}"
+    );
+}

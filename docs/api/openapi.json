@@ -6629,6 +6629,66 @@
         }
       }
     },
+    "/v1/empresas/{empresa_id}/pagos/por-revisar": {
+      "get": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "listarPagosPorRevisar",
+        "summary": "Lista las capturas por revisar de los eventos",
+        "description": "Pide `pagos:validar` o `eventos:manejar`. Los pagos con estado `por_revisar` de los eventos de las marcas que ve la persona, del más nuevo al más viejo; la misma forma que los confirmados.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Los pagos por revisar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaPagosConfirmados"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
     "/v1/empresas/{empresa_id}/cobranza": {
       "get": {
         "tags": [
@@ -11941,6 +12001,7 @@
       "CobroDeInscrito": {
         "type": "object",
         "required": [
+          "moneda",
           "total_centimos",
           "pagado_centimos",
           "saldo_centimos",
@@ -11949,6 +12010,14 @@
           "enlace_enviado"
         ],
         "properties": {
+          "moneda": {
+            "type": "string",
+            "enum": [
+              "PEN",
+              "USD"
+            ],
+            "description": "La moneda del pedido."
+          },
           "total_centimos": {
             "type": "integer",
             "format": "int64",
@@ -12060,6 +12129,14 @@
                 "type": "null"
               }
             ]
+          },
+          "pedido_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "El pedido de ventas de la inscripción (para `…/pedidos/{id}/enlaces` y `…/pedidos/{id}/pagos`); `null` si es gratis."
           },
           "cobro": {
             "oneOf": [
@@ -12514,6 +12591,7 @@
           "pago_id",
           "via",
           "monto_centimos",
+          "moneda",
           "recibido_en",
           "inscripcion",
           "evento"
@@ -12537,6 +12615,14 @@
             "format": "int64",
             "minimum": 0
           },
+          "moneda": {
+            "type": "string",
+            "enum": [
+              "PEN",
+              "USD"
+            ],
+            "description": "La moneda del pedido."
+          },
           "recibido_en": {
             "type": "string",
             "format": "date-time"
@@ -12547,7 +12633,8 @@
           "evento": {
             "$ref": "#/components/schemas/EventoResumido"
           }
-        }
+        },
+        "description": "Lo usan los pagos confirmados y los por revisar."
       },
       "ListaPagosConfirmados": {
         "type": "object",

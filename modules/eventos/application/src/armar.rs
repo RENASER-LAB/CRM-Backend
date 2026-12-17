@@ -66,6 +66,8 @@ pub(crate) fn contacto_vista(c: &ContactoLeido) -> ContactoVista {
 /// Lo de ventas como vista.
 pub(crate) fn cobro_vista(c: &CobroLeido) -> CobroVista {
     CobroVista {
+        pedido: c.pedido,
+        moneda: codigo_de_moneda(c.moneda),
         total_centavos: c.total_centavos,
         pagado_centavos: c.pagado_centavos,
         saldo_centavos: c.saldo_centavos,
@@ -107,9 +109,18 @@ pub(crate) fn inscrito_vista(
 pub(crate) fn monto_texto(centavos: i64, moneda: Moneda) -> String {
     let signo = if centavos < 0 { "-" } else { "" };
     let abs = centavos.unsigned_abs();
-    let codigo = match moneda {
+    format!(
+        "{signo}{}.{:02} {}",
+        abs / 100,
+        abs % 100,
+        codigo_de_moneda(moneda)
+    )
+}
+
+/// El código de una moneda (`PEN` o `USD`), como lo muestran las vistas. Lo usan [`monto_texto`] y [`cobro_vista`].
+pub(crate) const fn codigo_de_moneda(moneda: Moneda) -> &'static str {
+    match moneda {
         Moneda::Pen => "PEN",
         Moneda::Usd => "USD",
-    };
-    format!("{signo}{}.{:02} {codigo}", abs / 100, abs % 100)
+    }
 }

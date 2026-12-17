@@ -5,12 +5,14 @@
 
 use super::consultas::ConsultasDeEventos;
 use super::error::ErrorDeEventos;
-use crate::armar::{cobro_vista, contacto_vista, inscrito_vista, monto_texto};
+use crate::armar::{cobro_vista, codigo_de_moneda, contacto_vista, inscrito_vista, monto_texto};
 use crate::ports::outbound::{
     CobroLeido, ConsultaEmpresa, ExcepcionLeida, LeerCobros, LeerCompras, LeerContactos, LeerEspera,
     LeerEventos, LeerInscritos, LeerMarcasVisibles, LeerProductos, PreguntaDeCobro, Reloj,
 };
-use crate::vista::{CobranzaVista, EventoResumidoVista, ExcepcionVista, InscritoVista, PagoConfirmadoVista};
+use crate::vista::{
+    CobranzaVista, EventoResumidoVista, ExcepcionVista, InscritoVista, PagoDeInscripcionVista,
+};
 use eventos_api::{InscripcionId, ProductoId};
 use kernel::{Actor, ContactoId, EmpresaId, Limite, Permiso};
 use std::collections::HashMap;
@@ -196,41 +198,57 @@ where
         Ok(salida)
     }
 
-    /// Los pagos aprobados de las inscripciones, del más nuevo al más viejo.
+    /// Los pagos aprobados de las inscripciones, del más nuevo al más viejo, con [`Self::pagos_en_estado`].
     pub async fn pagos_confirmados(
         &self,
         actor: &Actor,
         empresa: EmpresaId,
         limite: Limite,
-    ) -> Result<Vec<PagoConfirmadoVista>, ErrorDeEventos> {
-        let mut filas = Vec::new();
+    ) -> Result<Vec<PagoDeInscripcionVista>, ErrorDeEventos> {
+        self.pagos_en_estado(actor, empresa, "aprobado", limite).await
+    }
+
+    /// Las capturas por revisar de las inscripciones (la cola de Atención al cliente), de la más nueva a la más vieja, con
+    /// [`Self::pagos_en_estado`].
+    pub async fn pagos_por_revisar(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        limite: Limite,
+    ) -> Result<Vec<PagoDeInscripcionVista>, ErrorDeEventos> {
+        self.pagos_en_estado(actor, empresa, "por_revisar", limite).await
+    }
+
+    /// Los pagos de las inscripciones con ese estado (como lo cuenta ventas), del más nuevo al más viejo, hasta `limite`. Recorre
+    /// todos los lotes ([`Self::recorrer_pagos`]): el orden es por la hora del pago, no de la inscripción, así que ninguno queda
+    /// fuera por el tamaño del lote. Solo guarda los pagos de ese estado.
+    async fn pagos_en_estado(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        estado: &str,
+        limite: Limite,
+    ) -> Result<Vec<PagoDeInscripcionVista>, ErrorDeEventos> {
+        let mut pagos = Vec::new();
         self.recorrer_pagos(actor, empresa, |f| {
-            filas.push(f);
+            if let Some(cobro) = &f.cobro {
+                let moneda = codigo_de_moneda(cobro.moneda);
+                pagos.extend(cobro.pagos.iter().filter(|p| p.estado == estado).map(|p| {
+                    PagoDeInscripcionVista {
+                        pago: p.id,
+                        via: p.via.clone(),
+                        monto_centavos: p.monto_centavos,
+                        moneda,
+                        recibido_en: p.recibido_en,
+                        inscripcion: f.vista.clone(),
+                        evento: f.evento.clone(),
+                    }
+                }));
+            }
             true
         })
         .await?;
-        let mut pagos: Vec<PagoConfirmadoVista> = filas
-            .into_iter()
-            .flat_map(|f| {
-                let cobro = f.cobro.clone();
-                cobro
-                    .into_iter()
-                    .flat_map(move |c| c.pagos)
-                    .filter(|p| p.estado == "aprobado")
-                    .map({
-                        let (vista, evento) = (f.vista.clone(), f.evento.clone());
-                        move |p| PagoConfirmadoVista {
-                            pago: p.id,
-                            via: p.via,
-                            monto_centavos: p.monto_centavos,
-                            recibido_en: p.recibido_en,
-                            inscripcion: vista.clone(),
-                            evento: evento.clone(),
-                        }
-                    })
-            })
-            .collect();
-        pagos.sort_by_key(|p| std::cmp::Reverse(p.recibido_en));
+        pagos.sort_by_key(|p| std::cmp::Reverse((p.recibido_en, p.pago.valor())));
         pagos.truncate(usize::from(limite.valor()));
         Ok(pagos)
     }

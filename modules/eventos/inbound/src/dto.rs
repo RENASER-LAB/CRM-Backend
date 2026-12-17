@@ -5,7 +5,7 @@ use eventos_api::FechaEventoId;
 use eventos_application::{
     CambioEvento, CobroVista, ContactoVista, Cupos, DatosDeEvento, DatosDeInscripcion, ErrorEventos,
     EsperaVista, EventoResumidoVista, EventoVista, ExcepcionVista, FechaVista, InscripcionCargada,
-    InscripcionHecha, InscritoVista, Modalidad, Moneda, NuevaFecha, OfertaHecha, PagoConfirmadoVista,
+    InscripcionHecha, InscritoVista, Modalidad, Moneda, NuevaFecha, OfertaHecha, PagoDeInscripcionVista,
     Periodo, RecordatorioVista, ResumenVista,
 };
 use kernel::{ContactoId, MarcaId};
@@ -457,6 +457,7 @@ impl From<ContactoVista> for PersonaRespuesta {
 /// El cobro de una inscripción.
 #[derive(Serialize)]
 pub struct CobroRespuesta {
+    moneda: &'static str,
     total_centimos: i64,
     pagado_centimos: i64,
     saldo_centimos: i64,
@@ -469,6 +470,7 @@ impl From<CobroVista> for CobroRespuesta {
     /// Pasa la vista a la respuesta.
     fn from(c: CobroVista) -> Self {
         Self {
+            moneda: c.moneda,
             total_centimos: c.total_centavos,
             pagado_centimos: c.pagado_centavos,
             saldo_centimos: c.saldo_centavos,
@@ -496,6 +498,8 @@ pub struct InscritoRespuesta {
     #[serde(with = "time::serde::rfc3339::option")]
     en_grupo_en: Option<OffsetDateTime>,
     contacto: Option<PersonaRespuesta>,
+    /// El pedido de ventas (para sus enlaces y pagos); `null` si es gratis.
+    pedido_id: Option<Uuid>,
     cobro: Option<CobroRespuesta>,
 }
 
@@ -513,6 +517,7 @@ impl From<InscritoVista> for InscritoRespuesta {
             llegada_en: i.llegada_en,
             en_grupo_en: i.en_grupo_en,
             contacto: i.contacto.map(Into::into),
+            pedido_id: i.cobro.as_ref().map(|c| c.pedido.valor()),
             cobro: i.cobro.map(Into::into),
         }
     }
@@ -533,6 +538,7 @@ impl From<&InscripcionCargada> for InscritoRespuesta {
             llegada_en: i.llegada_en(),
             en_grupo_en: i.en_grupo_en(),
             contacto: None,
+            pedido_id: None,
             cobro: None,
         }
     }
@@ -712,23 +718,25 @@ pub struct ListaExcepciones {
 
 /// Un pago confirmado.
 #[derive(Serialize)]
-pub struct PagoConfirmadoRespuesta {
+pub struct PagoDeInscripcionRespuesta {
     pago_id: Uuid,
     via: String,
     monto_centimos: i64,
+    moneda: &'static str,
     #[serde(with = "time::serde::rfc3339")]
     recibido_en: OffsetDateTime,
     inscripcion: InscritoRespuesta,
     evento: EventoResumido,
 }
 
-impl From<PagoConfirmadoVista> for PagoConfirmadoRespuesta {
+impl From<PagoDeInscripcionVista> for PagoDeInscripcionRespuesta {
     /// Pasa la vista a la respuesta.
-    fn from(p: PagoConfirmadoVista) -> Self {
+    fn from(p: PagoDeInscripcionVista) -> Self {
         Self {
             pago_id: p.pago.valor(),
             via: p.via,
             monto_centimos: p.monto_centavos,
+            moneda: p.moneda,
             recibido_en: p.recibido_en,
             inscripcion: p.inscripcion.into(),
             evento: p.evento.into(),
@@ -738,8 +746,8 @@ impl From<PagoConfirmadoVista> for PagoConfirmadoRespuesta {
 
 /// `{ pagos: [...] }`.
 #[derive(Serialize)]
-pub struct ListaPagosConfirmados {
-    pub pagos: Vec<PagoConfirmadoRespuesta>,
+pub struct ListaPagos {
+    pub pagos: Vec<PagoDeInscripcionRespuesta>,
 }
 
 /// Una fila de cobranza.

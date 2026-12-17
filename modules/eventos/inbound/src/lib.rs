@@ -115,6 +115,10 @@ where
             get(consultas::confirmados::<Q>),
         )
         .route(
+            "/v1/empresas/{empresa_id}/pagos/por-revisar",
+            get(consultas::por_revisar::<Q>),
+        )
+        .route(
             "/v1/empresas/{empresa_id}/cobranza",
             get(consultas::cobranza::<Q>),
         )

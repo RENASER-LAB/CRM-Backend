@@ -7,8 +7,8 @@ use crate::ports::outbound::{
     LeerMarcasVisibles, LeerProductos, Periodo, Reloj,
 };
 use crate::vista::{
-    CobranzaVista, EsperaVista, EventoVista, ExcepcionVista, InscritoVista, PagoConfirmadoVista, PuertaVista,
-    ResumenVista,
+    CobranzaVista, EsperaVista, EventoVista, ExcepcionVista, InscritoVista, PagoDeInscripcionVista,
+    PuertaVista, ResumenVista,
 };
 use eventos_api::ProductoId;
 use kernel::{Actor, EmpresaId, Limite};
@@ -96,8 +96,17 @@ where
         actor: &Actor,
         empresa: EmpresaId,
         limite: Limite,
-    ) -> Result<Vec<PagoConfirmadoVista>, ErrorDeEventos> {
+    ) -> Result<Vec<PagoDeInscripcionVista>, ErrorDeEventos> {
         ConsultasDeEventos::pagos_confirmados(self, actor, empresa, limite).await
+    }
+    /// Llama a [`ConsultasDeEventos::pagos_por_revisar`].
+    async fn pagos_por_revisar(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        limite: Limite,
+    ) -> Result<Vec<PagoDeInscripcionVista>, ErrorDeEventos> {
+        ConsultasDeEventos::pagos_por_revisar(self, actor, empresa, limite).await
     }
     /// Llama a [`ConsultasDeEventos::cobranza`].
     async fn cobranza(

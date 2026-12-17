@@ -229,6 +229,7 @@ impl Memoria {
             item,
             CobroLeido {
                 item,
+                pedido: eventos_api::PedidoId::desde(item.valor()),
                 moneda: Moneda::Pen,
                 total_centavos: total,
                 pagado_centavos: pagado,

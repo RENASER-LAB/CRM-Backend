@@ -3,7 +3,7 @@
 
 use crate::dto::{
     EventoRespuesta, FiltroCobranza, FiltroEventos, FiltroLimite, FiltroPuerta, ListaCobranza, ListaEspera,
-    ListaEventos, ListaExcepciones, ListaInscritos, ListaPagosConfirmados, PuertaRespuesta, ResumenRespuesta,
+    ListaEventos, ListaExcepciones, ListaInscritos, ListaPagos, PuertaRespuesta, ResumenRespuesta,
 };
 use crate::error::a_http;
 use axum::Json;
@@ -147,12 +147,29 @@ pub(crate) async fn confirmados<Q: ConsultasEventos>(
     ActorActual(actor): ActorActual,
     RutaValida(empresa): RutaValida<Uuid>,
     ConsultaValida(f): ConsultaValida<FiltroLimite>,
-) -> Result<Json<ListaPagosConfirmados>, ErrorHttp> {
+) -> Result<Json<ListaPagos>, ErrorHttp> {
     let lista = consultas
         .pagos_confirmados(&actor, EmpresaId::desde(empresa), f.limite())
         .await
         .map_err(a_http)?;
-    Ok(Json(ListaPagosConfirmados {
+    Ok(Json(ListaPagos {
+        pagos: lista.into_iter().map(Into::into).collect(),
+    }))
+}
+
+/// `GET …/pagos/por-revisar`: las capturas por revisar, de la más nueva a la más vieja, con
+/// [`ConsultasEventos::pagos_por_revisar`]; misma forma que los confirmados.
+pub(crate) async fn por_revisar<Q: ConsultasEventos>(
+    State(consultas): State<Arc<Q>>,
+    ActorActual(actor): ActorActual,
+    RutaValida(empresa): RutaValida<Uuid>,
+    ConsultaValida(f): ConsultaValida<FiltroLimite>,
+) -> Result<Json<ListaPagos>, ErrorHttp> {
+    let lista = consultas
+        .pagos_por_revisar(&actor, EmpresaId::desde(empresa), f.limite())
+        .await
+        .map_err(a_http)?;
+    Ok(Json(ListaPagos {
         pagos: lista.into_iter().map(Into::into).collect(),
     }))
 }

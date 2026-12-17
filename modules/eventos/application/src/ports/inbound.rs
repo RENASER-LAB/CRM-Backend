@@ -5,8 +5,8 @@
 use crate::ports::outbound::{CambioEvento, EventoCreado, InscripcionHecha, OfertaHecha, Periodo};
 use crate::use_cases::{CheckinHecho, DatosDeEvento, DatosDeInscripcion, ErrorDeEventos};
 use crate::vista::{
-    CobranzaVista, EsperaVista, EventoVista, ExcepcionVista, InscritoVista, PagoConfirmadoVista, PuertaVista,
-    ResumenVista,
+    CobranzaVista, EsperaVista, EventoVista, ExcepcionVista, InscritoVista, PagoDeInscripcionVista,
+    PuertaVista, ResumenVista,
 };
 use eventos_api::{EsperaId, FechaEventoId, InscripcionId, ProductoId};
 use eventos_domain::NuevaFecha;
@@ -187,7 +187,14 @@ pub trait ConsultasEventos: Send + Sync {
         actor: &Actor,
         empresa: EmpresaId,
         limite: Limite,
-    ) -> impl Future<Output = Resultado<Vec<PagoConfirmadoVista>>> + Send;
+    ) -> impl Future<Output = Resultado<Vec<PagoDeInscripcionVista>>> + Send;
+    /// Las capturas por revisar de las inscripciones, de la más nueva a la más vieja.
+    fn pagos_por_revisar(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        limite: Limite,
+    ) -> impl Future<Output = Resultado<Vec<PagoDeInscripcionVista>>> + Send;
     /// La cobranza, con un filtro de etapa opcional.
     fn cobranza(
         &self,

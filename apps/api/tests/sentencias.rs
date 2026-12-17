@@ -88,7 +88,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// publicaciones): +4 en todas. En chats, los comandos que cargan el chat solo la hacen si el número tiene marca (el de esta
 /// prueba la tiene: el tope es el peor caso); `…/leido`, que no carga el chat, la hace siempre, porque el filtro va dentro de su
 /// `UPDATE`. Lo que no lee chats ni seguimiento (`asesores`, `respuestas-rapidas`, el bot y la administración) no cambia.
-const TOPES: [(&str, usize); 113] = [
+const TOPES: [(&str, usize); 114] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -246,6 +246,7 @@ const TOPES: [(&str, usize); 113] = [
     ("GET /v1/empresas/{id}/pagos/excepciones", 24),
     ("GET /v1/empresas/{id}/pagos/confirmados", 24),
     ("GET /v1/empresas/{id}/cobranza", 24),
+    ("GET /v1/empresas/{id}/pagos/por-revisar", 24),
     ("POST /v1/empresas/{id}/eventos/{producto}/check-in", 22),
     ("GET /v1/empresas/{id}/eventos/{producto}/puerta", 34),
     ("DELETE /v1/empresas/{id}/inscripciones/{inscripcion}/llegada", 18),
@@ -570,6 +571,7 @@ async fn eventos(m: &mut Medidor<'_>, admin: &str, empresa: &str, marca: &str) {
     for (nombre, ruta) in [
         ("GET /v1/empresas/{id}/pagos/excepciones", "pagos/excepciones"),
         ("GET /v1/empresas/{id}/pagos/confirmados", "pagos/confirmados"),
+        ("GET /v1/empresas/{id}/pagos/por-revisar", "pagos/por-revisar"),
         ("GET /v1/empresas/{id}/cobranza", "cobranza"),
     ] {
         m.medir(nombre, ok, admin, Method::GET, &format!("{empresa}/{ruta}"), None)

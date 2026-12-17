@@ -38,4 +38,8 @@ id!(
     "un ítem de un pedido de ventas (lo que se cobra por una inscripción)"
 );
 id!(LeadId, "un lead de seguimiento (`seguimiento.leads`)");
+id!(
+    PedidoId,
+    "un pedido de ventas (el de una inscripción de pago); se usa para sus enlaces y pagos"
+);
 id!(PagoId, "un pago de ventas (el de una inscripción)");

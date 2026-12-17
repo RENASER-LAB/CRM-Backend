@@ -2,7 +2,7 @@
 //! su API pública. Crear el producto o el pedido NO está aquí: va dentro de un solo método de escritura (`crear_evento` e
 //! `inscribir`) para que sea todo o nada en la misma transacción.
 
-use eventos_api::{PagoId, PedidoItemId, ProductoId};
+use eventos_api::{PagoId, PedidoId, PedidoItemId, ProductoId};
 use kernel::{ContactoId, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles};
 use std::future::Future;
 use time::OffsetDateTime;
@@ -30,6 +30,8 @@ pub struct ProductoLeido {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CobroLeido {
     pub item: PedidoItemId,
+    /// El pedido del ítem: con él se piden sus enlaces y se registran sus pagos.
+    pub pedido: PedidoId,
     pub moneda: Moneda,
     pub total_centavos: i64,
     pub pagado_centavos: i64,

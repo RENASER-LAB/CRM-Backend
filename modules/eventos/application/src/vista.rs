@@ -2,7 +2,7 @@
 //! lo leído de eventos más lo de contactos y ventas; nada de esto se guarda (el embudo, el cobro y la posición se calculan).
 
 use crate::ports::outbound::Moneda;
-use eventos_api::{EsperaId, FechaEventoId, InscripcionId, PagoId, ProductoId, RecordatorioId};
+use eventos_api::{EsperaId, FechaEventoId, InscripcionId, PagoId, PedidoId, ProductoId, RecordatorioId};
 use kernel::{ContactoId, MarcaId};
 use time::OffsetDateTime;
 
@@ -79,6 +79,10 @@ pub struct ContactoVista {
 /// Lo cobrado de una inscripción, calculado por ventas.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CobroVista {
+    /// El pedido de ventas de la inscripción (para sus enlaces y pagos).
+    pub pedido: PedidoId,
+    /// `PEN` o `USD`.
+    pub moneda: &'static str,
     pub total_centavos: i64,
     pub pagado_centavos: i64,
     pub saldo_centavos: i64,
@@ -149,10 +153,12 @@ pub struct ExcepcionVista {
 
 /// Un pago aprobado de una inscripción.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PagoConfirmadoVista {
+pub struct PagoDeInscripcionVista {
     pub pago: PagoId,
     pub via: String,
     pub monto_centavos: i64,
+    /// `PEN` o `USD`.
+    pub moneda: &'static str,
     pub recibido_en: OffsetDateTime,
     pub inscripcion: InscritoVista,
     pub evento: EventoResumidoVista,

@@ -5,7 +5,7 @@
 use contactos_api::{
     ConsultaContactos, ContactoResumen, ErrorBuscarContactos, ErrorResumenes, MAX_BUSQUEDA, MAX_RESUMENES,
 };
-use eventos_api::{PagoId, PedidoItemId, ProductoId};
+use eventos_api::{PagoId, PedidoId, PedidoItemId, ProductoId};
 use eventos_application::{
     CobroLeido, CompraPosterior, ContactoLeido, ExcepcionLeida, LeerCobros, LeerCompras, LeerContactos,
     LeerMarcasVisibles, LeerProductos, Moneda, PagoLeido, PreguntaDeCobro, ProductoLeido, ResolverPlantillas,
@@ -130,6 +130,7 @@ fn cobro(c: ventas_api::CobroLeido) -> Result<CobroLeido, ErrorAlmacen> {
     });
     Ok(CobroLeido {
         item: PedidoItemId::desde(c.item.valor()),
+        pedido: PedidoId::desde(c.pedido.valor()),
         moneda: moneda(&c.moneda)?,
         total_centavos: c.total_centimos,
         pagado_centavos: c.pagado_centimos,
