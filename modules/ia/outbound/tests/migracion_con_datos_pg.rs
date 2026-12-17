@@ -4,6 +4,8 @@
 //! * filas buenas: pasan, quedan intactas y las claves quedan validadas;
 //! * una fila vieja que no cumple: la migración falla a la vista, se deshace entera y no se pierde ni cambia ningún dato.
 //!
+//! También la ia 0004, que quita el chatbot de las rutas: con una ruta `chatbot` se detiene a la vista sin borrar nada.
+//!
 //! Necesita `TEST_DATABASE_URL_MIGRACIONES`; sin ella se salta, salvo con `EXIGIR_BD=1`.
 #![allow(clippy::unwrap_used)]
 
@@ -448,4 +450,134 @@ async fn la_migracion_de_ia_se_deshace_entera_si_una_clave_no_se_puede_validar()
         })
         .await;
     }
+}
+
+/// Inserta una conexión y una ruta de la empresa con los valores dados (como dueño, en la transacción de la empresa) y devuelve el
+/// error de la base si lo hay. `proveedor`/`metodo` son los de la conexión que se crea.
+async fn ruta_de(
+    pool: &PgPool,
+    e: EmpresaId,
+    tarea: &str,
+    proveedor: &str,
+    metodo: &str,
+) -> Result<(), sqlx::Error> {
+    let mut tx = transaccion_de(pool, e).await.unwrap();
+    let conexion: Uuid = sqlx::query_scalar(
+        "INSERT INTO ia.conexiones_ia (empresa_id, nombre, proveedor, metodo) VALUES ($1, $2, $3, $4) RETURNING id",
+    )
+    .bind(e.valor())
+    .bind(format!("c-{}", Uuid::new_v4()))
+    .bind(proveedor)
+    .bind(metodo)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let r = sqlx::query(
+        "INSERT INTO ia.ia_rutas (empresa_id, tarea, orden, conexion_id, proveedor, metodo, modelo) VALUES ($1, $2, 1, $3, $4, $5, 'm')",
+    )
+    .bind(e.valor())
+    .bind(tarea)
+    .bind(conexion)
+    .bind(proveedor)
+    .bind(metodo)
+    .execute(&mut *tx)
+    .await
+    .map(|_| ());
+    if r.is_ok() {
+        tx.commit().await.unwrap();
+    }
+    r
+}
+
+/// Corre las migraciones de ia en un pool propio de una conexión y lo cierra, como un arranque que se detiene. Hace falta
+/// porque `Migrator::run` de sqlx 0.9.1 sale con `?` sin soltar su candado de sesión (`pg_advisory_lock`) cuando una
+/// migración falla: si la conexión volviera al pool compartido, la siguiente [`bd::migrar`] esperaría ese candado.
+async fn migrar_ia_y_cerrar(pool: &PgPool) -> Result<(), sqlx::Error> {
+    let base: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let url = std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap();
+    let aparte = PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with(PgConnectOptions::from_str(&url).unwrap().database(&base))
+        .await
+        .unwrap();
+    let r = bd::migrar(&aparte, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await;
+    aparte.close().await;
+    r
+}
+
+/// Cuántas rutas ve la empresa, con la tarea dada.
+async fn rutas_de(pool: &PgPool, e: EmpresaId, tarea: &str) -> i64 {
+    let mut tx = transaccion_de(pool, e).await.unwrap();
+    let n = sqlx::query_scalar("SELECT count(*) FROM ia.ia_rutas WHERE tarea = $1")
+        .bind(tarea)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    n
+}
+
+/// La ia 0004 (el chatbot sale de las rutas): con una ruta `chatbot` en la base se detiene a la vista, sin borrar ni cambiar
+/// nada y sin dejar la seguridad por fila sin FORCE; borrada esa ruta a mano, pasa, conserva las demás y ya no acepta `chatbot`
+/// ni deja de exigir clave de API a los vectores.
+#[tokio::test]
+async fn una_ruta_de_chatbot_detiene_la_0004_y_sin_ella_el_chatbot_ya_no_entra() {
+    en_base_aparte(|pool| async move {
+        base_de_antes(&pool).await;
+        let cargado = cargar(&pool, None).await;
+        let e = cargado.empresa;
+        bd::migrar(&pool, archivos_outbound::migraciones(), archivos_outbound::ESQUEMA).await.unwrap();
+        bd::migrar(&pool, publicaciones_outbound::migraciones(), publicaciones_outbound::ESQUEMA).await.unwrap();
+        migrar_hasta(&pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA, 3).await;
+        // Hasta la 0003 el chatbot existe: una ruta suya (DeepSeek con clave) y otra de texto.
+        ruta_de(&pool, e, "chatbot", "deepseek", "clave_api").await.unwrap();
+        ruta_de(&pool, e, "texto", "openai", "siwc").await.unwrap();
+
+        let error = migrar_ia_y_cerrar(&pool).await.unwrap_err();
+        assert!(error.to_string().contains("tarea chatbot"), "{error}");
+        assert_eq!(aplicadas(&pool, "ia").await, 3, "la 0004 no quedó aplicada");
+        assert_eq!((rutas_de(&pool, e, "chatbot").await, rutas_de(&pool, e, "texto").await), (1, 1), "no se borró nada");
+        assert!(todas_forzadas(&pool).await, "la migración fallida dejó una tabla sin FORCE");
+        let forzada: bool = sqlx::query_scalar("SELECT relforcerowsecurity FROM pg_class WHERE oid = 'ia.ia_rutas'::regclass")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert!(forzada, "ia_rutas quedó sin FORCE");
+
+        // Quien administra la base las borra a mano y vuelve a arrancar.
+        let mut tx = transaccion_de(&pool, e).await.unwrap();
+        sqlx::query("DELETE FROM ia.ia_rutas WHERE tarea = 'chatbot'").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        bd::migrar(&pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await.unwrap();
+        assert_eq!(aplicadas(&pool, "ia").await, 4);
+        assert_eq!(rutas_de(&pool, e, "texto").await, 1, "las demás rutas siguen");
+        let forzada: bool = sqlx::query_scalar("SELECT relforcerowsecurity FROM pg_class WHERE oid = 'ia.ia_rutas'::regclass")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert!(forzada, "ia_rutas quedó sin FORCE");
+
+        // Ya no entra `chatbot` (ni con DeepSeek y clave); lo demás sigue igual: DeepSeek con clave sirve para los vectores
+        // y los vectores con la suscripción siguen prohibidos.
+        let rechazo = ruta_de(&pool, e, "chatbot", "deepseek", "clave_api").await.unwrap_err();
+        assert!(
+            matches!(&rechazo, sqlx::Error::Database(d) if d.code().as_deref() == Some("23514") && d.constraint() == Some("ia_rutas_tarea_valida")),
+            "{rechazo:?}"
+        );
+        ruta_de(&pool, e, "embeddings", "deepseek", "clave_api").await.unwrap();
+        let sin_clave = ruta_de(&pool, e, "embeddings", "openai", "siwc").await.unwrap_err();
+        assert!(
+            matches!(&sin_clave, sqlx::Error::Database(d) if d.constraint() == Some("ia_rutas_embeddings_con_clave")),
+            "{sin_clave:?}"
+        );
+        let regla_vieja: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_constraint WHERE conname = 'ia_rutas_chatbot_deepseek'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(regla_vieja, 0);
+    })
+    .await;
 }

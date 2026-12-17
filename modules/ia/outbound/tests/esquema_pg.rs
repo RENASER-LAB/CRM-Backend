@@ -31,7 +31,7 @@ async fn la_base_rechaza_lo_que_el_diseno_prohibe() {
     ruta(&pool, a, "texto", None, 1, siwc, "m").await;
     let ea = a.valor();
 
-    // El chatbot solo con DeepSeek y clave; los embeddings solo con clave.
+    // El chatbot ya no es una tarea (el dueño lo lleva aparte), ni siquiera con DeepSeek y clave; los embeddings solo con clave.
     let e = falla(
         &pool,
         a,
@@ -41,7 +41,7 @@ async fn la_base_rechaza_lo_que_el_diseno_prohibe() {
         ),
     )
     .await;
-    assert!(es_codigo(&e, "23514"), "chatbot con openai: {e}");
+    assert!(es_codigo(&e, "23514"), "chatbot: {e}");
     let e = falla(
         &pool,
         a,

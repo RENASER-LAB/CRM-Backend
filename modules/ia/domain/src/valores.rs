@@ -94,12 +94,11 @@ texto_cerrado! {
 }
 
 texto_cerrado! {
-    /// Para qué se usa la IA. `Chatbot` y `Embeddings` existen en las rutas aunque el agente de publicaciones no los use.
+    /// Para qué se usa la IA. `Embeddings` existe en las rutas aunque el agente de publicaciones no lo use.
     TareaIa {
         Texto => "texto",
         Imagen => "imagen",
         Analisis => "analisis",
-        Chatbot => "chatbot",
         Embeddings => "embeddings",
     }
 }
@@ -156,7 +155,6 @@ mod pruebas {
             TareaIa::Texto,
             TareaIa::Imagen,
             TareaIa::Analisis,
-            TareaIa::Chatbot,
             TareaIa::Embeddings,
         ] {
             assert_eq!(TareaIa::desde_texto(t.como_texto()), Some(t));
@@ -182,7 +180,6 @@ mod pruebas {
         assert!(!Metodo::Siwc.cobra_por_uso());
         assert!(!Metodo::Codex.cobra_por_uso());
         assert!(TareaIa::Imagen.es_de_cola());
-        assert!(!TareaIa::Chatbot.es_de_cola());
         assert!(!TareaIa::Embeddings.es_de_cola());
     }
 }

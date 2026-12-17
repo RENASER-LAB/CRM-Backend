@@ -2,7 +2,7 @@
 //! la regla de cuál usar ([`elegir_ruta`]): la marca antes que la empresa, y el respaldo solo si está activo.
 
 use crate::conexion::{Conexion, Disponibilidad};
-use crate::valores::{Metodo, Orden, Proveedor, TareaIa};
+use crate::valores::{Metodo, Orden, TareaIa};
 use kernel::MarcaId;
 use time::OffsetDateTime;
 
@@ -15,9 +15,6 @@ pub enum ErrorRuta {
     /// El nombre del modelo está vacío o es demasiado largo.
     #[error("el modelo de la ruta tiene que tener entre 1 y {MAX_MODELO} caracteres")]
     ModeloInvalido,
-    /// El chatbot solo va con DeepSeek y clave de API.
-    #[error("el chatbot solo va con DeepSeek y clave de API")]
-    ChatbotSoloDeepseekConClave,
     /// Los vectores (embeddings) solo van con clave de API.
     #[error("los embeddings solo van con clave de API")]
     EmbeddingsSoloConClave,
@@ -45,22 +42,15 @@ pub struct Ruta {
 }
 
 impl Ruta {
-    /// Valida las reglas del diseño: el chatbot solo con DeepSeek y clave de API, los embeddings solo con clave, y un
-    /// modelo con nombre. Las mismas reglas las exigen los CHECK de `ia_rutas`; aquí fallan antes de llamar.
+    /// Valida las reglas del diseño: los embeddings solo con clave de API y un modelo con nombre. Las mismas reglas las exigen
+    /// los CHECK de `ia_rutas`; aquí fallan antes de llamar.
     pub fn nueva(datos: DatosRuta) -> Result<Self, ErrorRuta> {
         let modelo = datos.modelo.trim();
         if modelo.is_empty() || modelo.chars().count() > MAX_MODELO {
             return Err(ErrorRuta::ModeloInvalido);
         }
-        let (proveedor, metodo) = (datos.conexion.proveedor(), datos.conexion.metodo());
-        match datos.tarea {
-            TareaIa::Chatbot if proveedor != Proveedor::Deepseek || metodo != Metodo::ClaveApi => {
-                return Err(ErrorRuta::ChatbotSoloDeepseekConClave);
-            }
-            TareaIa::Embeddings if metodo != Metodo::ClaveApi => {
-                return Err(ErrorRuta::EmbeddingsSoloConClave);
-            }
-            _ => {}
+        if datos.tarea == TareaIa::Embeddings && datos.conexion.metodo() != Metodo::ClaveApi {
+            return Err(ErrorRuta::EmbeddingsSoloConClave);
         }
         Ok(Self {
             tarea: datos.tarea,
@@ -142,7 +132,7 @@ pub fn elegir_ruta(
 mod pruebas {
     use super::*;
     use crate::conexion::DatosConexion;
-    use crate::valores::{ConexionId, EstadoConexion};
+    use crate::valores::{ConexionId, EstadoConexion, Proveedor};
     use uuid::Uuid;
 
     const AHORA: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
@@ -302,7 +292,7 @@ mod pruebas {
     }
 
     #[test]
-    fn el_chatbot_solo_va_con_deepseek_y_clave_y_los_embeddings_solo_con_clave() {
+    fn los_embeddings_solo_van_con_clave_de_api() {
         let datos = |tarea, conexion| DatosRuta {
             tarea,
             marca: None,
@@ -321,15 +311,8 @@ mod pruebas {
             secreto_ref: Some("k".into()),
         })
         .unwrap();
-        assert_eq!(
-            Ruta::nueva(datos(TareaIa::Chatbot, suscripcion.clone())),
-            Err(ErrorRuta::ChatbotSoloDeepseekConClave)
-        );
-        assert_eq!(
-            Ruta::nueva(datos(TareaIa::Chatbot, openai_clave.clone())),
-            Err(ErrorRuta::ChatbotSoloDeepseekConClave)
-        );
-        assert!(Ruta::nueva(datos(TareaIa::Chatbot, deepseek_clave)).is_ok());
+        // DeepSeek sigue siendo un proveedor válido: con clave de API, también para los vectores.
+        assert!(Ruta::nueva(datos(TareaIa::Embeddings, deepseek_clave)).is_ok());
         assert_eq!(
             Ruta::nueva(datos(TareaIa::Embeddings, suscripcion)),
             Err(ErrorRuta::EmbeddingsSoloConClave)
