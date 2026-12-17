@@ -27,6 +27,9 @@ struct Resultado {
     /// La marca del canal del número que tenía marca en su línea.
     marca_del_canal: Option<Uuid>,
     marca_esperada: Uuid,
+    /// La marca del canal que ya tenía otra (no se pisa) y la del canal cuya línea nombraba una marca que no existe (queda vacía).
+    marcas_aparte: (Option<Uuid>, Option<Uuid>),
+    otra_marca: Uuid,
     /// Si quedó forzada la seguridad por fila de todas las tablas tocadas.
     forzadas: bool,
     /// Lo que PostgreSQL responde al intentar guardar de nuevo lo retirado (código de error de cada intento).
@@ -101,8 +104,12 @@ async fn aplicar_la_0006(url_dueno: &str) -> Resultado {
             .bind(marca).bind(empresa)
             .execute(&mut *tx).await.unwrap();
         // Dos números: el A con marca y cuenta en su línea (el canal sin marca); el B sin nada.
-        let (canal_a, canal_b) = (Uuid::new_v4(), Uuid::new_v4());
-        for canal in [canal_a, canal_b] {
+        let (canal_a, canal_b, canal_c, canal_d) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let otra_marca = Uuid::new_v4();
+        sqlx::query("INSERT INTO empresas.marcas (id, empresa_id, nombre, nombre_corto, color) VALUES ($1, $2, 'Kelin', 'K', '#445566')")
+            .bind(otra_marca).bind(empresa)
+            .execute(&mut *tx).await.unwrap();
+        for canal in [canal_a, canal_b, canal_c, canal_d] {
             sqlx::query("INSERT INTO conversaciones.canales (id, empresa_id, plataforma, nombre, id_externo) VALUES ($1, $2, 'whatsapp', 'N', $3)")
                 .bind(canal).bind(empresa).bind(format!("ext-{canal}"))
                 .execute(&mut *tx).await.unwrap();
@@ -112,6 +119,17 @@ async fn aplicar_la_0006(url_dueno: &str) -> Resultado {
             .execute(&mut *tx).await.unwrap();
         sqlx::query("INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164) VALUES ($1, $2, '+51900000602')")
             .bind(empresa).bind(canal_b)
+            .execute(&mut *tx).await.unwrap();
+        // El número C: su canal ya tenía OTRA marca (no se pisa). El D: su línea nombra una marca que no existe (el canal queda sin marca y la
+        // migración no se rompe).
+        sqlx::query("UPDATE conversaciones.canales SET marca_id = $3 WHERE empresa_id = $1 AND id = $2")
+            .bind(empresa).bind(canal_c).bind(otra_marca)
+            .execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164, marca_id) VALUES ($1, $2, '+51900000603', $3)")
+            .bind(empresa).bind(canal_c).bind(marca)
+            .execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164, marca_id) VALUES ($1, $2, '+51900000604', $3)")
+            .bind(empresa).bind(canal_d).bind(Uuid::new_v4())
             .execute(&mut *tx).await.unwrap();
         // Cuatro chats: en `bot`; en `esperando`; cerrado con motivo `bot` y cerrado con motivo `inscrito`. Cada uno con su contacto.
         let mut chats = Vec::new();
@@ -159,6 +177,13 @@ async fn aplicar_la_0006(url_dueno: &str) -> Resultado {
         let marca_del_canal: Option<Uuid> =
             sqlx::query_scalar("SELECT marca_id FROM conversaciones.canales WHERE id = $1").bind(canal_a)
                 .fetch_one(&mut *tx).await.unwrap();
+        let marca_de = |canal: Uuid| {
+            sqlx::query_scalar::<_, Option<Uuid>>("SELECT marca_id FROM conversaciones.canales WHERE id = $1").bind(canal)
+        };
+        let marcas_aparte = (
+            marca_de(canal_c).fetch_one(&mut *tx).await.unwrap(),
+            marca_de(canal_d).fetch_one(&mut *tx).await.unwrap(),
+        );
         tx.rollback().await.unwrap();
 
         // La base ya rechaza lo retirado (23514 = viola un CHECK).
@@ -204,7 +229,7 @@ async fn aplicar_la_0006(url_dueno: &str) -> Resultado {
         .fetch_one(&pool)
         .await
         .unwrap();
-        Resultado { chats: filas, pases, autores, marca_del_canal, marca_esperada: marca, forzadas, rechazos, restos, antes, despues }
+        Resultado { chats: filas, pases, autores, marca_del_canal, marca_esperada: marca, marcas_aparte, otra_marca, forzadas, rechazos, restos, antes, despues }
     }
     .await;
     pool.close().await;
@@ -254,6 +279,11 @@ async fn la_migracion_0006_convierte_lo_viejo_borra_lo_del_chatbot_y_no_da_mas_p
         r.marca_del_canal,
         Some(r.marca_esperada),
         "la marca de la línea pasó a su canal"
+    );
+    assert_eq!(
+        r.marcas_aparte,
+        (Some(r.otra_marca), None),
+        "un canal que ya tenía otra marca no la pierde y una marca que no existe no se copia ni rompe la migración"
     );
     // Borrar.
     assert_eq!(
