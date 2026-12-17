@@ -8,6 +8,7 @@ mod avisos;
 pub mod eventos;
 mod roles_base;
 mod trabajador_publicaciones;
+mod trabajo_ofertas;
 pub mod ventas;
 
 pub use agente::{
@@ -68,6 +69,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
+pub use trabajo_ofertas::trabajador_de_ofertas;
 use usuarios_application::{
     ServicioComandosMarcasDePersona, ServicioComandosUsuarios, ServicioConsultasUsuarios,
 };
@@ -440,14 +442,21 @@ pub fn aplicacion_con_archivos(
             Unidas(
                 Unidas(
                     Unidas(
-                        LecturaEmpresasPg::nuevo(pool.clone()),
-                        LecturaUsuariosPg::nuevo(pool.clone()),
+                        Unidas(
+                            Unidas(
+                                LecturaEmpresasPg::nuevo(pool.clone()),
+                                LecturaUsuariosPg::nuevo(pool.clone()),
+                            ),
+                            LecturaContactosPg::nuevo(pool.clone()),
+                        ),
+                        LecturaChatsPg::nuevo(pool.clone()),
                     ),
-                    LecturaContactosPg::nuevo(pool.clone()),
+                    LecturaSeguimientoPg::nuevo(pool.clone()),
                 ),
-                LecturaChatsPg::nuevo(pool.clone()),
+                // Ventas y eventos (spec 020): sus auditorías entran igual que las demás, por su propio esquema.
+                ventas_outbound::LecturaVentasPg::nuevo(pool.clone()),
             ),
-            LecturaSeguimientoPg::nuevo(pool.clone()),
+            eventos_outbound::LecturaEventosPg::nuevo(pool.clone()),
         ),
     ));
     let (comandos_contactos, consultas_contactos) = servicios_de_contactos(&pool, &consultas_empresas);

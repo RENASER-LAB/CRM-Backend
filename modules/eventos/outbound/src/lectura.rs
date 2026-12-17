@@ -2,11 +2,12 @@
 //! que devuelve vistas, sin entidades del dominio ni puertos de escritura (arquitectura §8). Todo se cuenta aquí (el embudo, el
 //! alcance de los recordatorios): nada calculado se guarda. Los inscritos y la lista de espera están en `lectura_inscritos.rs`.
 
+use crate::auditoria::SQL_LEER;
 use eventos_api::{FechaEventoId, ProductoId, RecordatorioId};
 use eventos_application::{
     EmbudoLeido, EventoLeido, FechaLeida, LeerEventos, Periodo, RecordatorioLeido, ResumenLeido,
 };
-use kernel::{EmpresaId, ErrorAlmacen, Limite};
+use kernel::{ConsultaAuditoria, CursorAuditoria, EmpresaId, ErrorAlmacen, Limite, RegistroAuditoria};
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{PgConnection, PgPool};
 use std::collections::HashMap;
@@ -299,5 +300,18 @@ impl LeerEventos for LecturaEventosPg {
             registrados_realizados: contado(realizados),
             asistieron_realizados: contado(asistieron),
         })
+    }
+}
+
+impl ConsultaAuditoria for LecturaEventosPg {
+    /// La auditoría de la empresa en `eventos.auditoria`, con [`plataforma::auditoria::leer`]: una página por cursor
+    /// `(creado_en, id)` dentro de una transacción fijada a la empresa. Solo lee. La junta `apps/api` con la de los demás módulos.
+    async fn auditoria(
+        &self,
+        empresa: EmpresaId,
+        despues: Option<CursorAuditoria>,
+        limite: Limite,
+    ) -> Result<Vec<RegistroAuditoria>, ErrorAlmacen> {
+        plataforma::auditoria::leer(&self.pool, SQL_LEER, empresa, despues, limite).await
     }
 }

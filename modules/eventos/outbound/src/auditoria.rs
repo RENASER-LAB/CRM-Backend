@@ -8,6 +8,8 @@ use uuid::Uuid;
 
 /// El `INSERT` en `eventos.auditoria`.
 pub(crate) const SQL_INSERTAR: &str = plataforma::sql_insertar_auditoria!("eventos");
+/// La lectura de la auditoría de una empresa, para `GET …/auditoria` (la usa la lectura de eventos).
+pub(crate) const SQL_LEER: &str = plataforma::sql_leer_auditoria!("eventos");
 
 pub(crate) const EVENTO: &str = "evento";
 pub(crate) const FECHA: &str = "fecha_evento";
