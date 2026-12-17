@@ -1278,6 +1278,7 @@ async fn el_administrador_real_ve_la_auditoria_y_cada_cambio_de_permisos_de_un_r
         Some(json!({
             "antes": {"permisos_quitados": [
                 "publicaciones:pedir",
+                "publicaciones:programar",
                 "publicaciones:ver",
                 "seguimiento:manejar",
                 "seguimiento:ver",

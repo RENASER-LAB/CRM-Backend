@@ -58,6 +58,9 @@ catalogo! {
     SeguimientoVer => ("seguimiento:ver", "Ver el seguimiento de las personas interesadas: bandeja, kanban, tareas e indicadores"),
     SeguimientoManejar => ("seguimiento:manejar", "Crear oportunidades, moverlas de etapa, cambiar su asesor, marcar tareas y registrar interacciones"),
     SeguimientoVerTodo => ("seguimiento:ver_todo", "Ver el seguimiento de toda la empresa, no solo lo propio"),
+    PublicacionesAprobar => ("publicaciones:aprobar", "Aprobar o devolver las publicaciones que esperan a Coordinación"),
+    PublicacionesProgramar => ("publicaciones:programar", "Elegir dónde y cuándo sale una publicación, cancelar y reintentar sus salidas"),
+    PublicacionesReglas => ("publicaciones:reglas", "Decidir qué formatos pasan siempre por Coordinación"),
 }
 
 impl Permiso {
@@ -96,7 +99,7 @@ mod pruebas {
     use std::collections::HashSet;
 
     #[test]
-    fn el_catalogo_trae_los_dieciocho_permisos_de_la_fase() {
+    fn el_catalogo_trae_los_veintiun_permisos_de_la_fase() {
         let codigos: Vec<&str> = Permiso::TODOS.iter().map(|p| p.codigo()).collect();
         assert_eq!(
             codigos,
@@ -119,6 +122,9 @@ mod pruebas {
                 "seguimiento:ver",
                 "seguimiento:manejar",
                 "seguimiento:ver_todo",
+                "publicaciones:aprobar",
+                "publicaciones:programar",
+                "publicaciones:reglas",
             ]
         );
     }
