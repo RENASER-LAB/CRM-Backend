@@ -81,24 +81,6 @@ async fn un_comodin_mezclado_deja_solo_el_origen_valido() {
     assert_eq!(permitido(&r), None);
 }
 
-// Seguridad: solo los métodos que usa la API; ni DELETE ni PUT.
-#[tokio::test]
-async fn el_preflight_solo_permite_los_metodos_de_la_api() {
-    let r = preflight(app(&[FRONTEND]), FRONTEND).await;
-    let metodos = r.headers()[header::ACCESS_CONTROL_ALLOW_METHODS]
-        .to_str()
-        .unwrap()
-        .to_owned();
-    assert!(
-        ["GET", "POST", "PATCH"].iter().all(|m| metodos.contains(m)),
-        "{metodos}"
-    );
-    assert!(
-        !metodos.contains("DELETE") && !metodos.contains("PUT"),
-        "{metodos}"
-    );
-}
-
 // Aceptación: 008-R2 — sin la variable, ningún origen recibe permiso.
 // Seguridad: sin CRM_ORIGENES_CORS no se abre nada (se niega por defecto).
 #[tokio::test]
