@@ -1772,8 +1772,13 @@ async fn cada_ruta_manda_como_maximo_sus_viajes_a_la_base() {
     };
     // Con carpeta de archivos propia: las capturas de pago de ventas se guardan de verdad y se miden.
     let dir = std::env::temp_dir().join(format!("sentencias-capturas-{}", uuid::Uuid::new_v4()));
-    let app = crm_api::aplicacion_con_archivos(pool, std::time::Duration::from_secs(10), keycloak, Some(dir))
-        .unwrap();
+    let app = crm_api::aplicacion_con_archivos(
+        pool.clone(),
+        std::time::Duration::from_secs(10),
+        keycloak,
+        Some(dir),
+    )
+    .unwrap();
     let registro = Registro::default();
     let _guardia = tracing::subscriber::set_default(tracing_subscriber::registry().with(registro.clone()));
     tracing::callsite::rebuild_interest_cache();
