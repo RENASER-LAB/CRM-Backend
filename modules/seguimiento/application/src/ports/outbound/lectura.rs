@@ -1,11 +1,14 @@
 //! Puertos de salida de las consultas: leer ya armado como vistas, sin pasar por las entidades del dominio. Todos reciben el
-//! [`Alcance`] (lo propio o todo) y el [`Momento`] (la hora y la zona de la empresa, con la que la base cuenta «hoy»).
+//! [`Alcance`] (lo propio o todo), las [`MarcasVisibles`] de quien pregunta (spec 028: solo cuentan las oportunidades de esas
+//! marcas, aplicado dentro del SQL) y el [`Momento`] (la hora y la zona de la empresa, con la que la base cuenta «hoy»).
 
 use crate::alcance::Alcance;
 use crate::vista::{
     ColumnaVista, ContactoVista, LeadVista, PestanasVista, RendimientoVista, ResumenVista, TareaDeHoyVista,
 };
-use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, OportunidadId, TareaId, UsuarioId, Version};
+use kernel::{
+    EmpresaId, ErrorAlmacen, Limite, MarcaId, MarcasVisibles, OportunidadId, TareaId, UsuarioId, Version,
+};
 use seguimiento_domain::{CanalTarea, EstadoAtencion, Etapa, Origen, VentanaDelDia};
 use std::future::Future;
 use time::OffsetDateTime;
@@ -67,7 +70,6 @@ pub struct EntradaLeida {
     pub tipo_o_etapa: &'static str,
     pub es_interaccion: bool,
     pub texto: Option<String>,
-    pub de_bot: bool,
     pub autor_id: Option<UsuarioId>,
 }
 
@@ -98,6 +100,7 @@ pub trait LeerBandeja: Send + Sync {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         criterio: CriterioBandeja,
         momento: Momento<'_>,
     ) -> impl Future<Output = Result<BandejaLeida, ErrorAlmacen>> + Send;
@@ -111,6 +114,7 @@ pub trait LeerKanban: Send + Sync {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         criterio: CriterioKanban,
         momento: Momento<'_>,
     ) -> impl Future<Output = Result<Vec<ColumnaVista>, ErrorAlmacen>> + Send;
@@ -123,6 +127,7 @@ pub trait LeerFicha: Send + Sync {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         oportunidad: OportunidadId,
         momento: Momento<'_>,
     ) -> impl Future<Output = Result<Option<FichaLeida>, ErrorAlmacen>> + Send;
@@ -135,6 +140,7 @@ pub trait LeerTareasDeHoy: Send + Sync {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         momento: Momento<'_>,
     ) -> impl Future<Output = Result<Vec<TareaDeHoyVista>, ErrorAlmacen>> + Send;
 }
@@ -146,6 +152,7 @@ pub trait LeerIndicadores: Send + Sync {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         momento: Momento<'_>,
     ) -> impl Future<Output = Result<ResumenVista, ErrorAlmacen>> + Send;
     /// Por asesor, lo asignado, lo contactado, lo inscrito y lo vencido de lo visible.
@@ -153,6 +160,7 @@ pub trait LeerIndicadores: Send + Sync {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         momento: Momento<'_>,
     ) -> impl Future<Output = Result<Vec<RendimientoVista>, ErrorAlmacen>> + Send;
 }

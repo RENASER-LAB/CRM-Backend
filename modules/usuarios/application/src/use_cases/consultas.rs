@@ -5,27 +5,52 @@ use super::acceso::estado_empresa;
 use super::error::ErrorUsuarios;
 use crate::ports::inbound::{ConsultasUsuarios, FiltroMiembros};
 use crate::ports::outbound::{
-    ConsultaEmpresa, EstadoEmpresa, LeerMiembros, LeerPermisosRol, LeerRoles, PersonasGlobales,
+    ConsultaEmpresa, ConsultaMarcasDeEmpresa, EstadoEmpresa, LeerMarcasDePersona, LeerMiembros,
+    LeerPermisosRol, LeerRoles, PersonasGlobales, SinMarcasActivas,
 };
 use crate::vista::{MiembroVista, PermisoVista, PermisosRolVista, RolVista};
-use kernel::{Acceso, Actor, EmpresaId, ErrorAlmacen, Membresia, Pagina, Permiso, RolId, UsuarioId};
+use kernel::{
+    Acceso, Actor, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles, Membresia, Pagina, Permiso, RolId,
+    UsuarioId,
+};
 use usuarios_api::{ConsultaPersonas, Destinatario, PersonaConPermiso};
-use usuarios_domain::EstadoMembresia;
+use usuarios_domain::{EstadoMembresia, marcas_visibles};
 
-/// Las consultas, genéricas sobre el almacén de lectura y la consulta a empresas (DIP).
-pub struct ServicioConsultasUsuarios<L, E> {
+/// Las consultas, genéricas sobre el almacén de lectura, la consulta a empresas y la consulta a sus marcas (DIP). Esta última
+/// solo la usa [`ConsultaPersonas::marcas_visibles`] (spec 019): sin darle una con [`Self::con_marcas`], ninguna marca está
+/// activa y quien tiene marcas asignadas no ve ninguna.
+pub struct ServicioConsultasUsuarios<L, E, M = SinMarcasActivas> {
     lectura: L,
     empresas: E,
+    marcas: M,
 }
 
-impl<L, E> ServicioConsultasUsuarios<L, E>
+impl<L, E> ServicioConsultasUsuarios<L, E> {
+    /// Arma las consultas con su almacén y la consulta a empresas, sin marcas activas ([`SinMarcasActivas`]).
+    pub fn nuevo(lectura: L, empresas: E) -> Self {
+        Self {
+            lectura,
+            empresas,
+            marcas: SinMarcasActivas,
+        }
+    }
+}
+
+impl<L, E, M> ServicioConsultasUsuarios<L, E, M> {
+    /// Le da la consulta a las marcas de la empresa, para que las archivadas no cuenten como visibles.
+    pub fn con_marcas<N>(self, marcas: N) -> ServicioConsultasUsuarios<L, E, N> {
+        ServicioConsultasUsuarios {
+            lectura: self.lectura,
+            empresas: self.empresas,
+            marcas,
+        }
+    }
+}
+
+impl<L, E, M> ServicioConsultasUsuarios<L, E, M>
 where
     E: ConsultaEmpresa,
 {
-    pub fn nuevo(lectura: L, empresas: E) -> Self {
-        Self { lectura, empresas }
-    }
-
     /// Para leer: la empresa existe y el actor tiene el `permiso` ([`Actor::puede`]). A quien no la ve, como si no
     /// existiera; a un miembro sin el permiso, «sin permiso». Cada negación queda en las trazas con
     /// [`Acceso::registrar`]. Es una sola lectura (el estado de la empresa, por su API) y ninguna escritura.
@@ -47,10 +72,11 @@ where
     }
 }
 
-impl<L, E> ConsultasUsuarios for ServicioConsultasUsuarios<L, E>
+impl<L, E, M> ConsultasUsuarios for ServicioConsultasUsuarios<L, E, M>
 where
-    L: LeerRoles + LeerMiembros + LeerPermisosRol,
+    L: LeerRoles + LeerMiembros + LeerPermisosRol + LeerMarcasDePersona,
     E: ConsultaEmpresa,
+    M: Send + Sync,
 {
     /// Los roles de la empresa, si el actor tiene `roles:ver` ([`Self::para_leer`]). Es el único caso de uso que pide los roles
     /// base: con [`LeerRoles::roles_de`] se crean si faltan. Los demás no los necesitan, porque nadie puede nombrar
@@ -111,16 +137,33 @@ where
             .ok_or(ErrorUsuarios::RolNoEncontrado)
     }
 
+    /// Las marcas asignadas a la persona con [`LeerMarcasDePersona::marcas_de`], si el actor tiene `marcas:manejar`
+    /// ([`Self::para_leer`]). Quien no es de la empresa no existe (404).
+    async fn ver_marcas(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> Result<Vec<MarcaId>, ErrorUsuarios> {
+        self.para_leer(actor, empresa, Permiso::MarcasManejar).await?;
+        self.lectura
+            .marcas_de(empresa, usuario)
+            .await?
+            .map(|p| p.marcas)
+            .ok_or(ErrorUsuarios::NoExiste)
+    }
+
     /// Todos los permisos de `kernel::Permiso::TODOS`, sin tocar la base: el catálogo es global y fijo.
     fn catalogo_de_permisos(&self) -> Vec<PermisoVista> {
         Permiso::TODOS.iter().copied().map(PermisoVista::from).collect()
     }
 }
 
-impl<L, E> ConsultaPersonas for ServicioConsultasUsuarios<L, E>
+impl<L, E, M> ConsultaPersonas for ServicioConsultasUsuarios<L, E, M>
 where
-    L: PersonasGlobales,
+    L: PersonasGlobales + LeerMarcasDePersona,
     E: ConsultaEmpresa,
+    M: ConsultaMarcasDeEmpresa,
 {
     /// La persona de ese correo, con [`PersonasGlobales::persona_por_correo`].
     async fn por_correo(&self, correo: &str) -> Result<Option<UsuarioId>, ErrorAlmacen> {
@@ -148,5 +191,29 @@ where
         rol: &str,
     ) -> Result<Vec<Destinatario>, ErrorAlmacen> {
         self.lectura.activos_con_rol(empresa, rol).await
+    }
+
+    /// Las marcas que ve la persona: su rol y sus marcas asignadas ([`LeerMarcasDePersona::marcas_de`]) pasan por la regla del
+    /// dominio ([`marcas_visibles`]). Si de ahí sale «solo estas», se quedan las que siguen activas
+    /// ([`ConsultaMarcasDeEmpresa::activas`], que no se llama si no hace falta): una marca archivada se ignora y, si todas lo
+    /// están, no ve ninguna hasta que le asignen otra (spec 019, «Aclarado» 6). Quien no es de la empresa no ve ninguna: se niega
+    /// por defecto.
+    async fn marcas_visibles(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> Result<MarcasVisibles, ErrorAlmacen> {
+        let Some(persona) = self.lectura.marcas_de(empresa, usuario).await? else {
+            return Ok(MarcasVisibles::Solo(Vec::new()));
+        };
+        match marcas_visibles(&persona.rol, persona.marcas) {
+            MarcasVisibles::Todas => Ok(MarcasVisibles::Todas),
+            MarcasVisibles::Solo(asignadas) => {
+                let activas = self.marcas.activas(empresa).await?;
+                Ok(MarcasVisibles::Solo(
+                    asignadas.into_iter().filter(|m| activas.contains(m)).collect(),
+                ))
+            }
+        }
     }
 }

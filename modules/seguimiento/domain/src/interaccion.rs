@@ -1,29 +1,29 @@
-//! Las interacciones: lo que la gente del equipo (o el bot) hizo con la persona. La regla de negocio es una sola: la primera
-//! interacción de una persona del equipo marca `atendido_en`; la del bot no cuenta (decisión del dueño, 018-R11).
+//! Las interacciones: lo que la gente del equipo hizo con la persona. La regla de negocio es una sola: la primera llamada, correo o
+//! WhatsApp de una persona del equipo marca `atendido_en` (decisión del dueño, 018-R11).
 
 use crate::valores::{ErrorDato, TextoInteraccion, TipoInteraccion};
 use kernel::{OportunidadId, UsuarioId};
 
-/// Quién hizo la interacción. El bot no es una persona del equipo: no tiene id y no cuenta como atención.
+/// Quién hizo la interacción: hoy solo el equipo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutorInteraccion {
     /// Una persona del equipo; `None` si es admin-plataforma sin cuenta enlazada en la empresa.
     Equipo(Option<UsuarioId>),
-    /// El asistente de IA. Lo registra Chats por `seguimiento-api`, no una ruta HTTP.
-    Bot,
 }
 
 impl AutorInteraccion {
-    /// ¿Esta interacción cuenta como el primer contacto? Solo la de una persona del equipo.
+    /// ¿Esta interacción cuenta como el primer contacto? La de una persona del equipo, sí (según su tipo, ver
+    /// [`NuevaInteraccion::marca_atencion`]).
     pub const fn marca_atencion(self) -> bool {
-        matches!(self, Self::Equipo(_))
+        match self {
+            Self::Equipo(_) => true,
+        }
     }
 
     /// El texto estable que se guarda en la base (`autor_tipo`).
     pub const fn como_texto(self) -> &'static str {
         match self {
             Self::Equipo(_) => "equipo",
-            Self::Bot => "bot",
         }
     }
 
@@ -31,7 +31,6 @@ impl AutorInteraccion {
     pub const fn persona(self) -> Option<UsuarioId> {
         match self {
             Self::Equipo(p) => p,
-            Self::Bot => None,
         }
     }
 }
@@ -47,7 +46,7 @@ pub struct NuevaInteraccion {
 
 impl NuevaInteraccion {
     /// Valida el tipo y el texto con sus tipos y devuelve el primer error. La arma el caso de uso de registrar una interacción
-    /// (con autor `Equipo`) y el de la API del bot (con autor `Bot`).
+    /// (con autor `Equipo`).
     pub fn nueva(
         oportunidad: OportunidadId,
         autor: AutorInteraccion,
@@ -78,7 +77,7 @@ mod pruebas {
     const OPORTUNIDAD: OportunidadId = OportunidadId::desde(Uuid::from_u128(1));
 
     #[test]
-    fn la_de_una_persona_del_equipo_marca_la_atencion_y_la_del_bot_no() {
+    fn la_de_una_persona_del_equipo_marca_la_atencion() {
         // Aceptación: 018-A15
         let persona = AutorInteraccion::Equipo(Some(UsuarioId::desde(Uuid::from_u128(7))));
         let sin_cuenta = AutorInteraccion::Equipo(None);
@@ -87,10 +86,6 @@ mod pruebas {
             sin_cuenta.marca_atencion(),
             "admin-plataforma también es una persona del equipo"
         );
-        assert!(!AutorInteraccion::Bot.marca_atencion());
-        let de_bot =
-            NuevaInteraccion::nueva(OPORTUNIDAD, AutorInteraccion::Bot, "nota", "Le envió fechas").unwrap();
-        assert!(!de_bot.marca_atencion());
         let de_persona = NuevaInteraccion::nueva(OPORTUNIDAD, persona, "llamada", "Contestó").unwrap();
         assert!(de_persona.marca_atencion());
     }
@@ -105,9 +100,6 @@ mod pruebas {
             let n = NuevaInteraccion::nueva(OPORTUNIDAD, persona, tipo, "Le escribí").unwrap();
             assert!(n.marca_atencion(), "{tipo}");
         }
-        let del_bot =
-            NuevaInteraccion::nueva(OPORTUNIDAD, AutorInteraccion::Bot, "whatsapp", "Hola").unwrap();
-        assert!(!del_bot.marca_atencion(), "el bot nunca cuenta");
     }
 
     #[test]
@@ -116,13 +108,6 @@ mod pruebas {
         assert_eq!(AutorInteraccion::Equipo(Some(id)).como_texto(), "equipo");
         assert_eq!(AutorInteraccion::Equipo(Some(id)).persona(), Some(id));
         assert_eq!(AutorInteraccion::Equipo(None).persona(), None);
-        assert_eq!(
-            (
-                AutorInteraccion::Bot.como_texto(),
-                AutorInteraccion::Bot.persona()
-            ),
-            ("bot", None)
-        );
     }
 
     #[test]

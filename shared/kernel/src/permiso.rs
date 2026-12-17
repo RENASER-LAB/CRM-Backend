@@ -52,6 +52,9 @@ catalogo! {
     PublicacionesVer => ("publicaciones:ver", "Ver las publicaciones y su estado"),
     ContactosVer => ("contactos:ver", "Ver los contactos de la empresa, sus datos y su consentimiento"),
     ContactosManejar => ("contactos:manejar", "Crear y cambiar contactos y registrar su consentimiento"),
+    ChatsVer => ("chats:ver", "Ver los números y los chats de la empresa"),
+    ChatsAtender => ("chats:atender", "Tomar chats, responder, pasarlos y resolverlos"),
+    ChatsAdministrar => ("chats:administrar", "Dar de alta y editar los números de WhatsApp, las plantillas y las respuestas rápidas"),
     SeguimientoVer => ("seguimiento:ver", "Ver el seguimiento de las personas interesadas: bandeja, kanban, tareas e indicadores"),
     SeguimientoManejar => ("seguimiento:manejar", "Crear oportunidades, moverlas de etapa, cambiar su asesor, marcar tareas y registrar interacciones"),
     SeguimientoVerTodo => ("seguimiento:ver_todo", "Ver el seguimiento de toda la empresa, no solo lo propio"),
@@ -93,7 +96,7 @@ mod pruebas {
     use std::collections::HashSet;
 
     #[test]
-    fn el_catalogo_trae_los_quince_permisos_de_la_fase() {
+    fn el_catalogo_trae_los_dieciocho_permisos_de_la_fase() {
         let codigos: Vec<&str> = Permiso::TODOS.iter().map(|p| p.codigo()).collect();
         assert_eq!(
             codigos,
@@ -110,6 +113,9 @@ mod pruebas {
                 "publicaciones:ver",
                 "contactos:ver",
                 "contactos:manejar",
+                "chats:ver",
+                "chats:atender",
+                "chats:administrar",
                 "seguimiento:ver",
                 "seguimiento:manejar",
                 "seguimiento:ver_todo",
@@ -136,7 +142,7 @@ mod pruebas {
             "personas",
             "PERSONAS:VER",
             " personas:ver",
-            "chats:ver",
+            "chats:ver ",
             "personas:ver\n",
         ] {
             assert_eq!(Permiso::desde_codigo(malo), None, "{malo:?}");
@@ -152,7 +158,7 @@ mod pruebas {
             Permiso::PersonasManejar
         );
         assert!(serde_json::from_str::<Permiso>("\"PersonasManejar\"").is_err());
-        assert!(serde_json::from_str::<Permiso>("\"chats:ver\"").is_err());
+        assert!(serde_json::from_str::<Permiso>("\"chats:desconocido\"").is_err());
         assert!(serde_json::from_str::<Permiso>("7").is_err());
     }
 }

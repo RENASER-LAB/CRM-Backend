@@ -1,8 +1,8 @@
 //! Puertos de salida de lo que el arnés necesita saber de otros módulos para decidir: la marca (su hashtag, su clave de
-//! plantilla y si está activa) y si la empresa está activa. Los implementa `publicaciones-outbound` con las API públicas
+//! plantilla y si está activa), qué marcas ve una persona (spec 019) y si la empresa está activa. Los implementa `publicaciones-outbound` con las API públicas
 //! de empresas; los usan `pedir_publicacion` (permiso y marca) y `producir` (hashtag y plantilla de `render`).
 
-use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
+use kernel::{EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles, UsuarioId};
 use std::future::Future;
 
 /// La marca tal como la necesita el arnés.
@@ -37,4 +37,14 @@ pub trait EstadoDeEmpresa: Send + Sync {
         &self,
         empresa: EmpresaId,
     ) -> impl Future<Output = Result<Option<bool>, ErrorAlmacen>> + Send;
+}
+
+/// Saber qué marcas de una empresa ve una persona (spec 019, ABAC). Lo implementa un adaptador con la API de usuarios.
+pub trait LeerMarcasVisibles: Send + Sync {
+    /// Las marcas que ve esa persona: todas, o solo las que le asignaron. Quien no es de la empresa no ve ninguna.
+    fn marcas_visibles(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> impl Future<Output = Result<MarcasVisibles, ErrorAlmacen>> + Send;
 }

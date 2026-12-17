@@ -42,9 +42,101 @@ impl BusquedaContactos {
     }
 }
 
+/// Las letras con tilde y sus pares sin ella, en el mismo orden: el adaptador las pasa a `translate()` de PostgreSQL y
+/// [`plegar`] hace lo mismo en Rust, así el nombre y el texto buscado se comparan igual.
+pub const CON_TILDE: &str = "áéíóúüàèìòùäëïöâêîôûñç";
+pub const SIN_TILDE: &str = "aeiouuaeiouaeioaeiounc";
+
+/// Cuántos dígitos finales del teléfono hacen falta para buscar por él en [`BusquedaPorPersona`].
+pub const MIN_DIGITOS_FINALES: usize = 4;
+
+/// En minúsculas y sin tildes ([`CON_TILDE`] → [`SIN_TILDE`]).
+pub fn plegar(texto: &str) -> String {
+    texto
+        .to_lowercase()
+        .chars()
+        .map(|c| {
+            CON_TILDE
+                .chars()
+                .position(|t| t == c)
+                .and_then(|i| SIN_TILDE.chars().nth(i))
+                .unwrap_or(c)
+        })
+        .collect()
+}
+
+/// Lo que se busca para encontrar a una persona (la puerta del check-in): el nombre plegado, el documento y los dígitos
+/// finales del teléfono. Parte de [`BusquedaContactos::desde`], que limpia y rechaza lo que no sirve.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BusquedaPorPersona {
+    /// Se busca dentro del nombre plegado ([`plegar`]).
+    pub nombre: String,
+    /// El número exacto del documento: de 4 a 20 letras o dígitos, en mayúsculas.
+    pub documento: Option<String>,
+    /// Si el texto son solo dígitos (con espacios, `+` o `-`) y hay [`MIN_DIGITOS_FINALES`] o más: el final de un teléfono.
+    pub digitos: Option<String>,
+}
+
+impl BusquedaPorPersona {
+    /// `None` si el texto limpio tiene menos de 2 caracteres (casi todo coincidiría). Un texto largo o con controles es el
+    /// mismo error de [`BusquedaContactos::desde`].
+    pub fn desde(texto: &str) -> Result<Option<Self>, ErrorDato> {
+        let Some(limpio) = BusquedaContactos::desde(Some(texto))?.texto else {
+            return Ok(None);
+        };
+        if limpio.chars().count() < 2 {
+            return Ok(None);
+        }
+        let junto: String = limpio
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .to_ascii_uppercase();
+        let documento = (junto.chars().all(|c| c.is_ascii_alphanumeric()) && (4..=20).contains(&junto.len()))
+            .then_some(junto);
+        let solo_numero = limpio
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, ' ' | '+' | '-'));
+        let digitos: String = limpio.chars().filter(char::is_ascii_digit).collect();
+        Ok(Some(Self {
+            nombre: plegar(&limpio),
+            documento,
+            digitos: (solo_numero && digitos.len() >= MIN_DIGITOS_FINALES).then_some(digitos),
+        }))
+    }
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn plegar_quita_mayusculas_y_tildes() {
+        assert_eq!(CON_TILDE.chars().count(), SIN_TILDE.chars().count());
+        assert_eq!(plegar("Rosa María PÉREZ Ñuñez"), "rosa maria perez nunez");
+    }
+
+    #[test]
+    fn la_busqueda_por_persona_separa_nombre_documento_y_telefono() {
+        // Aceptación: 015-A28
+        assert_eq!(BusquedaPorPersona::desde("  ").unwrap(), None);
+        assert_eq!(BusquedaPorPersona::desde("a").unwrap(), None);
+        let b = BusquedaPorPersona::desde("José").unwrap().unwrap();
+        assert_eq!(
+            (b.nombre.as_str(), b.documento.as_deref(), b.digitos),
+            ("jose", None, None)
+        );
+        let b = BusquedaPorPersona::desde("4567 1234").unwrap().unwrap();
+        assert_eq!(
+            (b.documento.as_deref(), b.digitos.as_deref()),
+            (Some("45671234"), Some("45671234"))
+        );
+        let b = BusquedaPorPersona::desde("98 7").unwrap().unwrap();
+        assert_eq!(b.digitos, None, "con menos de 4 dígitos no se busca por teléfono");
+        let b = BusquedaPorPersona::desde("ab12cd").unwrap().unwrap();
+        assert_eq!((b.documento.as_deref(), b.digitos), (Some("AB12CD"), None));
+        assert!(BusquedaPorPersona::desde("a\u{0}b").is_err());
+    }
 
     #[test]
     fn sin_texto_o_con_solo_espacios_no_hay_busqueda() {

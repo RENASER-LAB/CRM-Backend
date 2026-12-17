@@ -3,7 +3,7 @@
 
 use crate::use_cases::ErrorUsuarios;
 use crate::vista::{MiembroVista, PermisosRolVista};
-use kernel::{Actor, EmpresaId, RolId, UsuarioId, Version};
+use kernel::{Actor, EmpresaId, MarcaId, RolId, UsuarioId, Version};
 use std::future::Future;
 
 /// Sumar una persona a una empresa con un rol.
@@ -64,4 +64,19 @@ pub trait ComandosUsuarios: Send + Sync {
         rol: RolId,
         datos: CambiarPermisos,
     ) -> impl Future<Output = Result<PermisosRolVista, ErrorUsuarios>> + Send;
+}
+
+/// Asignar marcas a una persona (spec 019). Va aparte de [`ComandosUsuarios`] porque necesita saber qué marcas tiene la
+/// empresa, y así los servicios de personas y roles no cambian. Lo implementa [`crate::ServicioComandosMarcasDePersona`] y
+/// lo llama el `PUT` del adaptador HTTP.
+pub trait ComandosMarcasDePersona: Send + Sync {
+    /// Deja a la persona con exactamente esas marcas (`PUT …/usuarios/{usuario}/marcas`), con el permiso `marcas:manejar`.
+    /// Devuelve las que quedaron, ordenadas.
+    fn asignar_marcas(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+        marcas: Vec<MarcaId>,
+    ) -> impl Future<Output = Result<Vec<MarcaId>, ErrorUsuarios>> + Send;
 }

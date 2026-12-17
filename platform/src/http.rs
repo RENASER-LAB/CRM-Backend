@@ -18,6 +18,7 @@ use tower_http::LatencyUnit;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
+use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::Level;
 use uuid::Uuid;
@@ -142,6 +143,30 @@ impl ErrorHttp {
         }
     }
 
+    /// 403 con un código propio: tiene sesión y permiso en general, pero esto en particular no es suyo (`no_es_suyo`,
+    /// `no_es_el_responsable`…). Para el 403 sin más, [`ErrorHttp::sin_permiso`].
+    pub fn prohibido(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self {
+            estado: StatusCode::FORBIDDEN,
+            codigo,
+            mensaje: mensaje.into(),
+            campo: None,
+            existente: None,
+        }
+    }
+
+    /// 429 con su propio código y mensaje: se pasó un tope de uso (por ejemplo, de correos que se pueden mandar). Nada se
+    /// guardó ni se mandó; el mensaje dice cuándo se puede volver a intentar.
+    pub fn demasiadas_solicitudes(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self {
+            estado: StatusCode::TOO_MANY_REQUESTS,
+            codigo,
+            mensaje: mensaje.into(),
+            campo: None,
+            existente: None,
+        }
+    }
+
     /// 404: lo pedido no existe (o es de otra empresa, que para quien pregunta es lo mismo).
     pub fn no_existe(mensaje: impl Into<String>) -> Self {
         Self {
@@ -173,6 +198,18 @@ impl ErrorHttp {
         Self {
             existente: Some(existente),
             ..Self::conflicto(codigo, mensaje)
+        }
+    }
+
+    /// 503 con su propio código y mensaje: algo de afuera (Keycloak, el correo) no respondió y lo pedido quedó a medias de
+    /// forma que se puede repetir. El mensaje dice qué hacer.
+    pub fn no_disponible_con(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self {
+            estado: StatusCode::SERVICE_UNAVAILABLE,
+            codigo,
+            mensaje: mensaje.into(),
+            campo: None,
+            existente: None,
         }
     }
 
@@ -304,8 +341,18 @@ fn rechazo_ruta(e: PathRejection) -> ErrorHttp {
     ErrorHttp::pedido_mal_formado("La ruta no es válida: revisa que los ids tengan formato UUID.")
 }
 
-/// Envuelve el router con las capas de resiliencia, de afuera hacia adentro: id de pedido, trazas con ese id, pánicos
-/// convertidos en 500 sin detalles, tiempo máximo (503 en JSON), tope de cuerpo (413 en JSON) y, por dentro, el id del
+/// La capa que pone `X-Content-Type-Options: nosniff` en toda respuesta, para que un navegador no adivine el tipo del contenido
+/// (issue #8). No pisa la cabecera si ya viene. La usan [`con_capas`] (por fuera de todo lo demás, así también la llevan el 404, el
+/// 405 y los errores de las capas) y [`con_cors`] (el preflight `OPTIONS` se responde antes de llegar a las rutas).
+fn sin_adivinar_tipo() -> SetResponseHeaderLayer<HeaderValue> {
+    SetResponseHeaderLayer::if_not_present(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    )
+}
+
+/// Envuelve el router con las capas de resiliencia, de afuera hacia adentro: la cabecera `nosniff` ([`sin_adivinar_tipo`]), id de
+/// pedido, trazas con ese id, pánicos convertidos en 500 sin detalles, tiempo máximo (503 en JSON), tope de cuerpo (413 en JSON) y, por dentro, el id del
 /// pedido para la auditoría. [`Router::layer`] aplica la última por fuera.
 pub fn con_capas(router: Router, tiempo_pedido: Duration) -> Router {
     router
@@ -326,6 +373,7 @@ pub fn con_capas(router: Router, tiempo_pedido: Duration) -> Router {
                 ),
         )
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
+        .layer(sin_adivinar_tipo())
 }
 
 /// Deja el `x-request-id` del pedido a mano de la auditoría ([`crate::auditoria::id_de_pedido`]) mientras el pedido corre.
@@ -345,7 +393,7 @@ async fn con_id_para_auditar(req: Request, next: Next) -> Response {
 }
 
 /// CORS solo para `origenes` (los de `CRM_ORIGENES_CORS`): métodos y cabeceras que usa la API, y deja leer
-/// `Location` y `x-request-id`. Va por FUERA de todo en `apps/api`, así el preflight `OPTIONS` del navegador se responde
+/// `Location` y `x-request-id`. Los métodos son los del contrato (`docs/api/openapi.json`): `apps/api/tests/contrato.rs` lo comprueba. Va por FUERA de todo en `apps/api`, así el preflight `OPTIONS` del navegador se responde
 /// antes de exigir sesión. Sin orígenes, no se agrega: ningún navegador de otro origen puede llamar (se niega).
 pub fn con_cors(router: Router, origenes: &[HeaderValue]) -> Router {
     if origenes.is_empty() {
@@ -361,14 +409,23 @@ pub fn con_cors(router: Router, origenes: &[HeaderValue]) -> Router {
     if lista.is_empty() {
         return router;
     }
-    router.layer(
-        CorsLayer::new()
-            .allow_origin(AllowOrigin::list(lista))
-            .allow_methods([Method::GET, Method::POST, Method::PATCH])
-            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
-            .expose_headers([header::LOCATION, HeaderName::from_static("x-request-id")])
-            .max_age(Duration::from_secs(600)),
-    )
+    router
+        .layer(
+            CorsLayer::new()
+                .allow_origin(AllowOrigin::list(lista))
+                .allow_methods([
+                    Method::GET,
+                    Method::POST,
+                    Method::PUT,
+                    Method::PATCH,
+                    Method::DELETE,
+                ])
+                .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+                .expose_headers([header::LOCATION, HeaderName::from_static("x-request-id")])
+                .max_age(Duration::from_secs(600)),
+        )
+        // Por fuera de CORS: el preflight lo responde esa capa sin llegar a las rutas.
+        .layer(sin_adivinar_tipo())
 }
 
 /// Corta el pedido si pasa `tope` y responde [`ErrorHttp::tiempo_agotado`]. Al cortarlo se suelta su transacción, que
@@ -462,6 +519,25 @@ impl<S: Send + Sync> FromRequestParts<S> for ActorActual {
             .get::<kernel::Actor>()
             .cloned()
             .map(Self)
+            .ok_or_else(ErrorHttp::no_autenticado)
+    }
+}
+
+/// El correo VERIFICADO de la sesión de Keycloak, que dejó el middleware de identidad junto al actor. `None` si la cuenta no tiene
+/// el correo verificado. Lo usa aceptar una invitación (spec 013, 013-R7), que exige el mismo correo al que se invitó. Se guarda
+/// en las extensiones del pedido y se saca con este mismo tipo como extractor; si no está, el pedido no pasó por el login: 401.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CorreoVerificadoActual(pub Option<String>);
+
+impl<S: Send + Sync> FromRequestParts<S> for CorreoVerificadoActual {
+    type Rejection = ErrorHttp;
+
+    /// Toma el correo de las extensiones del pedido.
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        parts
+            .extensions
+            .get::<Self>()
+            .cloned()
             .ok_or_else(ErrorHttp::no_autenticado)
     }
 }

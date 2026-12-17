@@ -3,6 +3,8 @@
 
 mod actor;
 mod auditoria;
+mod consentimiento;
+mod marcas_visibles;
 mod permiso;
 
 pub use actor::{Acceso, Actor, Membresia, ROL_ADMINISTRADOR};
@@ -10,6 +12,8 @@ pub use auditoria::{
     ActorTipo, Autor, Cambios, ConsultaAuditoria, CursorAuditoria, ErrorAuditoria, EventoAuditoria,
     RegistrarAuditoria, RegistroAuditoria, Resultado,
 };
+pub use consentimiento::{CanalConsentimiento, CoberturaConsentimiento, FinalidadConsentimiento};
+pub use marcas_visibles::MarcasVisibles;
 pub use permiso::Permiso;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -51,12 +55,28 @@ id!(
     ContactoId,
     "un contacto: la persona interesada, una sola vez por empresa"
 );
+id!(
+    ConversacionId,
+    "una conversación (un chat con un contacto en un canal)"
+);
+id!(MensajeId, "un mensaje de una conversación");
+id!(CanalId, "un canal (un número de WhatsApp u otra red conectada)");
+id!(PlantillaId, "una plantilla de WhatsApp aprobada por Meta");
 id!(MarcaId, "una marca de una empresa");
 id!(
     OportunidadId,
     "una oportunidad: el interés de un contacto en una marca"
 );
 id!(TareaId, "una tarea de seguimiento de una oportunidad");
+id!(CampanaId, "una campaña de anuncios de una marca");
+id!(
+    LeadId,
+    "un lead: un registro de interés llegado por una landing o un formulario de Meta"
+);
+id!(
+    PreguntaId,
+    "una pregunta de un formulario o cuestionario de captación"
+);
 
 /// Versión de un registro para que dos ediciones simultáneas no se pisen: se edita solo si coincide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

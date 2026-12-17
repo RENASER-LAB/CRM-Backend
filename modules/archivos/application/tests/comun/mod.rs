@@ -43,6 +43,8 @@ impl CalcularHuella for HuellaDeMentira {
 struct EstadoRegistro {
     empresas: HashSet<EmpresaId>,
     archivos: Vec<Archivo>,
+    /// Si es `Some`, solo estas personas existen; con `None`, cualquiera.
+    personas: Option<HashSet<Uuid>>,
     cae: bool,
 }
 
@@ -56,6 +58,12 @@ impl RegistroEnMemoria {
         let r = Self::default();
         r.0.lock().unwrap().empresas = empresas.iter().copied().collect();
         r
+    }
+
+    /// Un registro donde solo existen estas personas (las demás darían «la persona no existe»).
+    pub fn con_personas(self, personas: &[Uuid]) -> Self {
+        self.0.lock().unwrap().personas = Some(personas.iter().copied().collect());
+        self
     }
 
     /// Hace que el registro falle, como si la base no respondiera.
@@ -99,6 +107,12 @@ impl GuardarRegistro for RegistroEnMemoria {
                 nuevo: false,
             });
         }
+        // Como la base: con la huella ya registrada no se inserta nada y la clave de la persona no se comprueba.
+        if let (Some(personas), Some(quien)) = (&e.personas, nuevo.subido_por())
+            && !personas.contains(&quien)
+        {
+            return Err(ErrorGuardar::PersonaNoExiste);
+        }
         let id = ArchivoId::desde(Uuid::from_u128(1000 + e.archivos.len() as u128));
         let archivo = Archivo::cargar(
             archivos_domain::ArchivoId::desde(id.valor()),
@@ -114,6 +128,17 @@ impl GuardarRegistro for RegistroEnMemoria {
         .unwrap();
         e.archivos.push(archivo.clone());
         Ok(Registrado { archivo, nuevo: true })
+    }
+
+    /// ¿Algún archivo registrado de la empresa tiene esa huella?
+    async fn hay_registro(&self, empresa: EmpresaId, huella: &Huella) -> Result<bool, ErrorAlmacen> {
+        let e = self.0.lock().unwrap();
+        if e.cae {
+            return Err(ErrorAlmacen::NoDisponible);
+        }
+        Ok(e.archivos
+            .iter()
+            .any(|a| a.empresa() == empresa && a.huella() == huella))
     }
 }
 
@@ -183,6 +208,16 @@ impl GuardarBytes for AlmacenEnMemoria {
         e.bytes
             .insert((empresa, huella.como_texto().to_owned()), bytes.to_vec());
         Ok(format!("{empresa}/{}", huella.como_texto()))
+    }
+
+    /// Quita los bytes de esa empresa y huella.
+    async fn quitar(&self, empresa: EmpresaId, huella: &Huella) -> Result<(), ErrorAlmacen> {
+        self.0
+            .lock()
+            .unwrap()
+            .bytes
+            .remove(&(empresa, huella.como_texto().to_owned()));
+        Ok(())
     }
 }
 

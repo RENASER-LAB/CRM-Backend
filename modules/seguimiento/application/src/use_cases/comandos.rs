@@ -1,19 +1,19 @@
 //! Los comandos de seguimiento: validan con el dominio y guardan por los puertos de escritura. Toda escritura exige el permiso
 //! `seguimiento:manejar` y que la empresa exista y esté activa. Lo ajeno (de otro asesor, para quien no ve todo) no existe.
 
-use super::acceso::{decidir, estado_empresa};
+use super::acceso::{decidir, marcas_del_actor};
 use super::error::ErrorSeguimiento;
 use crate::alcance::Alcance;
 use crate::ports::inbound::{
     CambiarAsesor, ComandosSeguimiento, CrearOportunidad, MoverDeEtapa, RegistrarInteraccion,
 };
 use crate::ports::outbound::{
-    ConsultaAsesores, ConsultaEmpresa, ErrorContacto, ErrorGuardar, EstadoEmpresa, GuardarInteraccion,
-    GuardarOportunidad, GuardarTarea, MovimientoDeEtapa, Reloj, ResolverContacto, TareaGuardada, TareaHecha,
+    CambioDeAsesor, ConsultaAsesores, ConsultaEmpresa, ConsultaMarca, ErrorContacto, ErrorGuardar,
+    GuardarInteraccion, GuardarOportunidad, GuardarTarea, LeerMarcasVisibles, MovimientoDeEtapa, Reloj,
+    ResolverContacto, TareaGuardada, TareaHecha,
 };
 use crate::vista::{InteraccionVista, OportunidadCreadaVista, OportunidadVista, TareaHechaVista, TareaVista};
-use kernel::{Actor, Autor, EmpresaId, ErrorAlmacen, OportunidadId, Permiso, TareaId, UsuarioId};
-use seguimiento_api::{ErrorInteraccionDelBot, RegistrarInteraccionDelBot};
+use kernel::{Actor, Autor, EmpresaId, OportunidadId, Permiso, TareaId, UsuarioId};
 use seguimiento_domain::{
     AutorInteraccion, CambioDeEtapa, ErrorDato, NuevaInteraccion, NuevaOportunidad, Oportunidad, Origen,
 };
@@ -82,29 +82,32 @@ impl From<&TareaGuardada> for TareaVista {
     }
 }
 
-/// Los comandos, genéricos sobre el almacén de escritura, la consulta a empresas, el reloj, el módulo de contactos y el de personas
-/// (DIP).
-pub struct ServicioComandosSeguimiento<A, E, R, C, P> {
-    almacen: A,
-    empresas: E,
-    reloj: R,
-    contactos: C,
+/// Los comandos, genéricos sobre el almacén de escritura, la consulta a empresas, el reloj, el módulo de contactos, el de personas y
+/// las marcas visibles (DIP).
+pub struct ServicioComandosSeguimiento<A, E, R, C, P, M> {
+    pub(super) almacen: A,
+    pub(super) empresas: E,
+    pub(super) reloj: R,
+    pub(super) contactos: C,
     personas: P,
+    marcas: M,
 }
 
-impl<A, E, R, C, P> ServicioComandosSeguimiento<A, E, R, C, P>
+impl<A, E, R, C, P, M> ServicioComandosSeguimiento<A, E, R, C, P, M>
 where
     E: ConsultaEmpresa,
     P: ConsultaAsesores,
 {
-    /// Arma el servicio con sus puertos de salida (el almacén de escritura, `empresas`, el reloj, `contactos` y `usuarios`); lo compone `apps/api` y lo llaman los handlers por [`ComandosSeguimiento`].
-    pub fn nuevo(almacen: A, empresas: E, reloj: R, contactos: C, personas: P) -> Self {
+    /// Arma el servicio con sus puertos de salida (el almacén de escritura, `empresas`, el reloj, `contactos`, `usuarios` y las
+    /// marcas visibles); lo compone `apps/api` y lo llaman los handlers por [`ComandosSeguimiento`].
+    pub fn nuevo(almacen: A, empresas: E, reloj: R, contactos: C, personas: P, marcas: M) -> Self {
         Self {
             almacen,
             empresas,
             reloj,
             contactos,
             personas,
+            marcas,
         }
     }
 
@@ -135,15 +138,18 @@ where
     }
 }
 
-impl<A, E, R, C, P> ComandosSeguimiento for ServicioComandosSeguimiento<A, E, R, C, P>
+impl<A, E, R, C, P, M> ComandosSeguimiento for ServicioComandosSeguimiento<A, E, R, C, P, M>
 where
     A: GuardarOportunidad + GuardarTarea + GuardarInteraccion,
-    E: ConsultaEmpresa,
+    E: ConsultaEmpresa + ConsultaMarca,
     R: Reloj,
     C: ResolverContacto,
     P: ConsultaAsesores,
+    M: LeerMarcasVisibles,
 {
-    /// Primero el permiso ([`Self::exigir`]), después el origen (así a quien manda datos malos no se le crea un contacto),
+    /// Primero el permiso ([`Self::exigir`]); luego la marca: una que la persona no ve es 404 (spec 028) y una que no es de la
+    /// empresa es 422 `marca_id` ([`ConsultaMarca::existe`], la misma pregunta del registro desde la landing), las dos antes de crear
+    /// nada. Después el origen (así a quien manda datos malos no se le crea un contacto),
     /// luego busca o crea el contacto en `contactos` por su teléfono y, al final, [`GuardarOportunidad::crear`] guarda la
     /// oportunidad con su cadencia desde la hora del reloj. El contacto es de otro módulo y tiene su propia transacción: si
     /// guardar la oportunidad falla, el contacto queda (repetir el pedido lo reutiliza).
@@ -154,6 +160,23 @@ where
         d: CrearOportunidad,
     ) -> Result<OportunidadCreadaVista, ErrorSeguimiento> {
         let alcance = self.exigir(actor, empresa).await?;
+        // Spec 028: una marca que la persona no ve no existe para ella (404), igual que al pedir una publicación; no se crea ni el
+        // contacto.
+        if !marcas_del_actor(&self.marcas, actor, empresa)
+            .await?
+            .permite(d.marca_id)
+        {
+            return Err(ErrorSeguimiento::NoExiste);
+        }
+        // Una marca inexistente o de otra empresa se dice igual (422): no revela si existe en otra. Quien no ve todas las marcas ya
+        // recibió el 404 de arriba con cualquier marca que no tenga asignada, exista o no. Una marca archivada existe: se acepta, como
+        // hasta ahora.
+        if !self.empresas.existe(empresa, d.marca_id).await? {
+            return Err(ErrorSeguimiento::DatoInvalido(ErrorDato {
+                campo: "marca_id",
+                motivo: "esa marca no es de la empresa".into(),
+            }));
+        }
         let origen = d.origen.as_deref().map(Origen::desde_texto).transpose()?;
         if let Some(asesor) = d.asesor_id {
             self.exigir_asesor_activo(actor, empresa, asesor).await?;
@@ -188,6 +211,7 @@ where
         d: MoverDeEtapa,
     ) -> Result<OportunidadVista, ErrorSeguimiento> {
         let alcance = self.exigir(actor, empresa).await?;
+        let marcas = marcas_del_actor(&self.marcas, actor, empresa).await?;
         let cambio = CambioDeEtapa::nuevo(&d.etapa, d.motivo_perdida.as_deref())?;
         let o = self
             .almacen
@@ -195,6 +219,7 @@ where
                 &Autor::equipo(actor),
                 empresa,
                 alcance,
+                &marcas,
                 oportunidad,
                 MovimientoDeEtapa {
                     cambio: &cambio,
@@ -217,6 +242,7 @@ where
         d: CambiarAsesor,
     ) -> Result<OportunidadVista, ErrorSeguimiento> {
         let alcance = self.exigir(actor, empresa).await?;
+        let marcas = marcas_del_actor(&self.marcas, actor, empresa).await?;
         if let Some(asesor) = d.asesor_id {
             self.exigir_asesor_activo(actor, empresa, asesor).await?;
         }
@@ -231,9 +257,12 @@ where
                 &Autor::equipo(actor),
                 empresa,
                 alcance,
+                &marcas,
                 oportunidad,
-                d.asesor_id,
-                d.version,
+                CambioDeAsesor {
+                    asesor: d.asesor_id,
+                    version: d.version,
+                },
             )
             .await?;
         Ok(OportunidadVista::from(&o))
@@ -248,13 +277,21 @@ where
         tarea: TareaId,
     ) -> Result<TareaHechaVista, ErrorSeguimiento> {
         let alcance = self.exigir(actor, empresa).await?;
+        let marcas = marcas_del_actor(&self.marcas, actor, empresa).await?;
         let TareaHecha {
             tarea,
             oportunidad,
             intentos,
         } = self
             .almacen
-            .marcar_hecha(&Autor::equipo(actor), empresa, alcance, tarea, self.reloj.ahora())
+            .marcar_hecha(
+                &Autor::equipo(actor),
+                empresa,
+                alcance,
+                &marcas,
+                tarea,
+                self.reloj.ahora(),
+            )
             .await?;
         Ok(TareaHechaVista {
             tarea: TareaVista::from(&tarea),
@@ -272,6 +309,7 @@ where
         d: RegistrarInteraccion,
     ) -> Result<InteraccionVista, ErrorSeguimiento> {
         let alcance = self.exigir(actor, empresa).await?;
+        let marcas = marcas_del_actor(&self.marcas, actor, empresa).await?;
         let nueva = NuevaInteraccion::nueva(
             d.oportunidad_id,
             AutorInteraccion::Equipo(actor.usuario),
@@ -284,6 +322,7 @@ where
                 &Autor::equipo(actor),
                 empresa,
                 alcance,
+                &marcas,
                 &nueva,
                 self.reloj.ahora(),
             )
@@ -295,51 +334,5 @@ where
             creado_en: g.creado_en,
             marco_atencion: g.marco_atencion,
         })
-    }
-}
-
-impl<A, E, R, C, P> RegistrarInteraccionDelBot for ServicioComandosSeguimiento<A, E, R, C, P>
-where
-    A: GuardarInteraccion,
-    E: ConsultaEmpresa,
-    R: Reloj,
-    C: Send + Sync,
-    P: Send + Sync,
-{
-    /// Lo que otros módulos piden por la API de seguimiento: anotar lo que el bot le dijo a la persona. No comprueba permisos
-    /// (no hay actor: quien llama ya los decidió), pero la empresa tiene que existir y estar activa. La interacción es del bot,
-    /// así que no marca `atendido_en` ([`AutorInteraccion::Bot`]), y su fila de auditoría es del sistema.
-    async fn registrar_interaccion_del_bot(
-        &self,
-        empresa: EmpresaId,
-        oportunidad: OportunidadId,
-        texto: &str,
-    ) -> Result<(), ErrorInteraccionDelBot> {
-        match estado_empresa(&self.empresas, empresa).await {
-            Ok(EstadoEmpresa::Activa) => {}
-            Ok(EstadoEmpresa::Suspendida) => return Err(ErrorInteraccionDelBot::EmpresaSuspendida),
-            Err(ErrorSeguimiento::Almacen(a)) => return Err(ErrorInteraccionDelBot::Almacen(a)),
-            Err(_) => return Err(ErrorInteraccionDelBot::EmpresaNoExiste),
-        }
-        let nueva = NuevaInteraccion::nueva(oportunidad, AutorInteraccion::Bot, "nota", texto)
-            .map_err(|_| ErrorInteraccionDelBot::TextoInvalido)?;
-        match self
-            .almacen
-            .registrar(
-                &Autor::sistema(),
-                empresa,
-                Alcance::Todo,
-                &nueva,
-                self.reloj.ahora(),
-            )
-            .await
-        {
-            Ok(_) => Ok(()),
-            Err(ErrorGuardar::NoExiste) => Err(ErrorInteraccionDelBot::NoExiste),
-            Err(ErrorGuardar::Almacen(a)) => Err(ErrorInteraccionDelBot::Almacen(a)),
-            Err(otro) => Err(ErrorInteraccionDelBot::Almacen(ErrorAlmacen::Interno(
-                otro.to_string(),
-            ))),
-        }
     }
 }

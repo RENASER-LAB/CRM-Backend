@@ -27,9 +27,14 @@ struct Mundo {
     consultas: ServicioConsultasArchivos<RegistroEnMemoria, AlmacenEnMemoria>,
 }
 
+/// El mundo de una prueba con el tope dado y todas las personas existentes.
 fn mundo_con_tope(tope: u64) -> Mundo {
+    mundo_con(RegistroEnMemoria::con_empresas(&[empresa(1), empresa(2)]), tope)
+}
+
+/// El mundo de una prueba sobre ese registro y con ese tope.
+fn mundo_con(registro: RegistroEnMemoria, tope: u64) -> Mundo {
     let huellas = HuellaDeMentira::default();
-    let registro = RegistroEnMemoria::con_empresas(&[empresa(1), empresa(2)]);
     let almacen = AlmacenEnMemoria::default();
     Mundo {
         comandos: ServicioComandosArchivos::nuevo(
@@ -197,6 +202,84 @@ async fn una_empresa_que_no_existe_se_dice_y_no_deja_registro() {
         .unwrap_err();
     assert_eq!(e, ErrorGuardarArchivo::EmpresaNoExiste);
     assert!(m.registro.archivos().is_empty());
+    assert_eq!(
+        m.almacen.cuantos(),
+        0,
+        "los bytes que dejó el intento se quitaron"
+    );
+}
+
+/// Issue #46: `subido_por` que no es una persona es un error tipado, no un fallo interno; no queda registro y los bytes que
+/// dejó el intento se quitan.
+#[tokio::test]
+async fn una_persona_que_no_existe_se_dice_sin_registro_ni_bytes() {
+    let real = Uuid::from_u128(7);
+    let m = mundo_con(
+        RegistroEnMemoria::con_empresas(&[empresa(1)]).con_personas(&[real]),
+        TOPE,
+    );
+    let e = m
+        .comandos
+        .guardar(empresa(1), b"x".to_vec(), PNG, Some(Uuid::from_u128(8)))
+        .await
+        .unwrap_err();
+    assert_eq!(e, ErrorGuardarArchivo::PersonaNoExiste);
+    assert_eq!((m.registro.archivos().len(), m.almacen.cuantos()), (0, 0));
+    // Con una persona real, o ninguna, se guarda.
+    assert!(
+        m.comandos
+            .guardar(empresa(1), b"x".to_vec(), PNG, Some(real))
+            .await
+            .is_ok()
+    );
+    assert!(
+        m.comandos
+            .guardar(empresa(1), b"y".to_vec(), PNG, None)
+            .await
+            .is_ok()
+    );
+}
+
+/// Los bytes que un registro ya usa no se quitan: el mismo contenido, guardado antes por una persona real, sigue completo
+/// aunque un segundo guardado con una persona inexistente falle.
+#[tokio::test]
+async fn los_bytes_que_otro_registro_usa_no_se_quitan_al_fallar_otro_guardado() {
+    let real = Uuid::from_u128(7);
+    let m = mundo_con(
+        RegistroEnMemoria::con_empresas(&[empresa(1)]).con_personas(&[real]),
+        TOPE,
+    );
+    let id = m
+        .comandos
+        .guardar(empresa(1), b"x".to_vec(), PNG, Some(real))
+        .await
+        .unwrap();
+    let r = m
+        .comandos
+        .guardar(empresa(1), b"x".to_vec(), PNG, Some(Uuid::from_u128(8)))
+        .await;
+    // El mismo contenido ya está registrado: la clave de la persona no se vuelve a comprobar y devuelve el mismo archivo.
+    assert_eq!(r.unwrap(), id);
+    assert_eq!((m.registro.archivos().len(), m.almacen.cuantos()), (1, 1));
+}
+
+/// Una base caída no quita los bytes: el reintento los reutiliza (ya lo cubre `si_el_registro_falla_el_reintento…`), y
+/// tampoco hace falta quitarlos si no se pudo saber si alguien los usa.
+#[tokio::test]
+async fn si_no_se_puede_saber_si_alguien_usa_los_bytes_no_se_quitan() {
+    let real = Uuid::from_u128(7);
+    let m = mundo_con(
+        RegistroEnMemoria::con_empresas(&[empresa(1)]).con_personas(&[real]),
+        TOPE,
+    );
+    m.registro.caer();
+    let e = m
+        .comandos
+        .guardar(empresa(1), b"x".to_vec(), PNG, Some(Uuid::from_u128(8)))
+        .await
+        .unwrap_err();
+    assert_eq!(e, ErrorGuardarArchivo::Almacen(ErrorAlmacen::NoDisponible));
+    assert_eq!(m.almacen.cuantos(), 1);
 }
 
 #[tokio::test]

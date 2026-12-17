@@ -32,6 +32,11 @@ members = [
     "modules/notificaciones/application",
     "modules/notificaciones/inbound",
     "modules/notificaciones/outbound",
+    "modules/conversaciones/api",
+    "modules/conversaciones/domain",
+    "modules/conversaciones/application",
+    "modules/conversaciones/outbound",
+    "modules/conversaciones/inbound",
     "modules/archivos/api",
     "modules/archivos/domain",
     "modules/archivos/application",
@@ -71,7 +76,7 @@ dbg_macro = "deny"
 axum = "=0.8.9"
 tokio = { version = "=1.54.2", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 tower = { version = "=0.5.3", features = ["util"] }
-tower-http = { version = "=0.7.1", features = ["trace", "request-id", "catch-panic", "cors"] }
+tower-http = { version = "=0.7.1", features = ["trace", "request-id", "catch-panic", "cors", "set-header"] }
 sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "tls-none", "postgres", "macros", "migrate", "uuid", "time"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
@@ -125,6 +130,11 @@ notificaciones-domain = { path = "modules/notificaciones/domain" }
 notificaciones-application = { path = "modules/notificaciones/application" }
 notificaciones-inbound = { path = "modules/notificaciones/inbound" }
 notificaciones-outbound = { path = "modules/notificaciones/outbound" }
+conversaciones-api = { path = "modules/conversaciones/api" }
+conversaciones-domain = { path = "modules/conversaciones/domain" }
+conversaciones-application = { path = "modules/conversaciones/application" }
+conversaciones-outbound = { path = "modules/conversaciones/outbound" }
+conversaciones-inbound = { path = "modules/conversaciones/inbound" }
 archivos-api = { path = "modules/archivos/api" }
 archivos-domain = { path = "modules/archivos/domain" }
 archivos-application = { path = "modules/archivos/application" }

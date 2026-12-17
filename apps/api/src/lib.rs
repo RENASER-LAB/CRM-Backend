@@ -3,6 +3,7 @@
 
 mod agente;
 pub mod auditoria;
+mod aviso_ia;
 mod avisos;
 mod roles_base;
 mod trabajador_publicaciones;
@@ -12,6 +13,7 @@ pub use agente::{
     trabajador_de_publicaciones,
 };
 use auditoria::{ServicioAuditoria, Unidas};
+pub use aviso_ia::AvisoACoordinacion;
 use avisos::ComandosUsuariosConAviso;
 use axum::Router;
 use axum::http::header;
@@ -19,6 +21,13 @@ use axum::middleware::from_fn_with_state;
 use axum::routing::get;
 use contactos_application::{ServicioComandosContactos, ServicioConsultasContactos};
 use contactos_outbound::{EmpresasPorApi as EmpresasParaContactos, EscrituraContactosPg, LecturaContactosPg};
+use conversaciones_application::{
+    ServicioAdministracionChats, ServicioComandosChats, ServicioConsultasChats, ServicioMensajeria,
+};
+use conversaciones_outbound::{
+    AsesoresPorApi, ContactosPorApi, EmpresasPorApi as EmpresasParaChats, EscrituraChatsPg, LecturaChatsPg,
+    MarcasVisiblesPorApi as MarcasVisiblesParaChats, RelojDelSistema,
+};
 use empresas_application::{
     ServicioComandosEmpresas, ServicioComandosMarcas, ServicioConsultasEmpresas, ServicioConsultasMarcas,
 };
@@ -34,28 +43,38 @@ use notificaciones_application::{ConfigCola, ErrorConfigCola, ServicioCola, Serv
 use notificaciones_domain::PoliticaReintentos;
 use notificaciones_inbound::ConfigTrabajador;
 use notificaciones_outbound::{ConfigSmtp, CorreoSmtp, DatosSmtp, EnviosPg, ErrorConfigSmtp};
-use plataforma::config::{Keycloak, Smtp};
+use plataforma::config::{Invitaciones, Keycloak, Smtp};
 use plataforma::{bd, http};
 use publicaciones_application::use_cases::{
     PedirPublicacion, ServicioConsultasPedidos, ServicioConsultasPublicaciones,
 };
 use publicaciones_outbound::{
-    AuditoriaPedidoPg, EmpresasActivas, LecturaPublicacionesPg, MarcasDeEmpresas, PedidosDeIa,
+    AuditoriaPedidoPg, EmpresasActivas, LecturaPublicacionesPg, MarcasDeEmpresas, MarcasVisiblesDeUsuarios,
+    PedidosDeIa,
 };
 use roles_base::ComandosEmpresasConRolesBase;
 pub use roles_base::{completar_roles_ahora, completar_roles_cada};
 use seguimiento_application::{ServicioComandosSeguimiento, ServicioConsultasSeguimiento};
 use seguimiento_outbound::{
-    AsesoresPorApi, ContactosPorApi, EmpresasPorApi as EmpresasParaSeguimiento, EscrituraSeguimientoPg,
-    LecturaSeguimientoPg, RelojDelSistema,
+    AsesoresPorApi as AsesoresParaSeguimiento, ContactosPorApi as ContactosParaSeguimiento,
+    EmpresasPorApi as EmpresasParaSeguimiento, EmpresasYMarcasPorApi as EmpresasYMarcasParaSeguimiento,
+    EscrituraSeguimientoPg, LecturaSeguimientoPg, MarcasVisiblesPorApi as MarcasVisiblesParaSeguimiento,
+    RelojDelSistema as RelojParaSeguimiento,
 };
 use sqlx::PgPool;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
-use usuarios_application::{ServicioComandosUsuarios, ServicioConsultasUsuarios};
-use usuarios_outbound::{EmpresasPorApi, EscrituraUsuariosPg, LecturaUsuariosPg};
+use usuarios_application::{
+    ServicioComandosInvitaciones, ServicioComandosMarcasDePersona, ServicioComandosUsuarios,
+    ServicioConsultasInvitaciones, ServicioConsultasUsuarios,
+};
+use usuarios_outbound::{
+    ConfigCuentas, CuentasKeycloak, EmpresasPorApi, EscrituraInvitacionesPg, EscrituraUsuariosPg,
+    InvitacionesPorCorreo, LecturaInvitacionesPg, LecturaUsuariosPg, MarcasPorApi, RelojDeInvitaciones,
+    TokensAleatorios,
+};
 
 pub type ConsultasDeEmpresas = ServicioConsultasEmpresas<LecturaEmpresasPg>;
 /// Los comandos de contactos con su adaptador de PostgreSQL y la consulta a empresas por su API. Implementan también
@@ -65,28 +84,62 @@ pub type ComandosDeContactos =
 /// Las consultas de contactos. Implementan también `contactos_api::ConsultaContactos`.
 pub type ConsultasDeContactos =
     ServicioConsultasContactos<LecturaContactosPg, EmpresasParaContactos<ConsultasDeEmpresas>>;
+pub type ConsultasDeUsuarios =
+    ServicioConsultasUsuarios<LecturaUsuariosPg, EmpresasPorApi<ConsultasDeEmpresas>>;
+/// Los comandos del equipo sobre los chats: su PostgreSQL, la consulta a empresas y a asesores por sus API y el reloj.
+type ComandosDeChats = ServicioComandosChats<
+    EscrituraChatsPg,
+    EmpresasParaChats<ConsultasDeEmpresas>,
+    AsesoresPorApi<ConsultasDeUsuarios>,
+    RelojDelSistema,
+    MarcasVisiblesParaChats<PersonasConMarcas>,
+>;
+/// El alta y la edición de números, plantillas y respuestas rápidas (`chats:administrar`).
+type AdministracionDeChats = ServicioAdministracionChats<
+    EscrituraChatsPg,
+    EmpresasParaChats<ConsultasDeEmpresas>,
+    AsesoresPorApi<ConsultasDeUsuarios>,
+>;
+type ConsultasDeChats = ServicioConsultasChats<
+    LecturaChatsPg,
+    EmpresasParaChats<ConsultasDeEmpresas>,
+    AsesoresPorApi<ConsultasDeUsuarios>,
+    MarcasVisiblesParaChats<PersonasConMarcas>,
+>;
+/// La mensajería de chats: el almacén de chats, la consulta a empresas y los contactos por su API. Implementa
+/// `conversaciones_application::RecibirMensajes` (lo que escribe un contacto; sin ruta HTTP, lo usará la conexión con WhatsApp) y
+/// `conversaciones_api::EncolarPlantilla`.
+pub type MensajeriaDeChats = ServicioMensajeria<
+    EscrituraChatsPg,
+    EmpresasParaChats<ConsultasDeEmpresas>,
+    ContactosPorApi<ComandosDeContactos>,
+    RelojDelSistema,
+>;
 /// Los dos servicios de contactos juntos, como los ve seguimiento: busca o crea por teléfono con los comandos y lee los
 /// resúmenes con las consultas, siempre por `contactos_api`.
-pub type ContactosDeSeguimiento = ContactosPorApi<ComandosDeContactos, ConsultasDeContactos>;
-/// Los comandos de seguimiento con su adaptador de PostgreSQL, la consulta a empresas por su API, el reloj del sistema y los
+pub type ContactosDeSeguimiento = ContactosParaSeguimiento<ComandosDeContactos, ConsultasDeContactos>;
+/// Las consultas de marcas de empresas, por su API pública (`ConsultaMarcas`): seguimiento comprueba con ellas que la marca de un
+/// registro desde una landing sea de la empresa.
+pub type ConsultasDeMarcas = ServicioConsultasMarcas<LecturaMarcasPg, LecturaEmpresasPg>;
+/// Los comandos de seguimiento con su adaptador de PostgreSQL, la consulta a empresas y a sus marcas por su API, el reloj del sistema y los
 /// contactos por su API.
 pub type ComandosDeSeguimiento = ServicioComandosSeguimiento<
     EscrituraSeguimientoPg,
-    EmpresasParaSeguimiento<ConsultasDeEmpresas>,
-    RelojDelSistema,
+    EmpresasYMarcasParaSeguimiento<ConsultasDeEmpresas, ConsultasDeMarcas>,
+    RelojParaSeguimiento,
     ContactosDeSeguimiento,
-    AsesoresPorApi<ConsultasDeUsuarios>,
+    AsesoresParaSeguimiento<ConsultasDeUsuarios>,
+    MarcasVisiblesParaSeguimiento<PersonasConMarcas>,
 >;
 /// Las consultas de seguimiento, con las mismas piezas que los comandos.
 pub type ConsultasDeSeguimiento = ServicioConsultasSeguimiento<
     LecturaSeguimientoPg,
     EmpresasParaSeguimiento<ConsultasDeEmpresas>,
-    RelojDelSistema,
+    RelojParaSeguimiento,
     ContactosDeSeguimiento,
-    AsesoresPorApi<ConsultasDeUsuarios>,
+    AsesoresParaSeguimiento<ConsultasDeUsuarios>,
+    MarcasVisiblesParaSeguimiento<PersonasConMarcas>,
 >;
-pub type ConsultasDeUsuarios =
-    ServicioConsultasUsuarios<LecturaUsuariosPg, EmpresasPorApi<ConsultasDeEmpresas>>;
 type Identidad =
     ServicioIdentidad<IntrospeccionKeycloak, RepoIdentidadesPg, PersonasPorApi<ConsultasDeUsuarios>>;
 
@@ -103,9 +156,10 @@ fn rutas_contrato() -> Router {
     )
 }
 
-/// Corre las migraciones de cada módulo en orden de dependencia: usuarios y notificaciones apuntan a `empresas.empresas`
-/// e identidad a `usuarios.usuarios`. Solo migra: los roles base de las empresas que no los tengan los completa
-/// [`completar_roles_cada`] por las API de los módulos, sin que ninguno lea las tablas del otro.
+/// Corre las migraciones de cada módulo en orden de dependencia: usuarios y notificaciones apuntan a `empresas.empresas`,
+/// identidad a `usuarios.usuarios` e ia a publicaciones, conversaciones y usuarios (por eso migra casi al final). Solo
+/// migra: los roles base de las empresas que no los tengan los completa [`completar_roles_cada`] por las API de los
+/// módulos, sin que ninguno lea las tablas del otro.
 pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     bd::migrar(pool, empresas_outbound::migraciones(), empresas_outbound::ESQUEMA).await?;
     bd::migrar(pool, usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA).await?;
@@ -127,15 +181,24 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         contactos_outbound::ESQUEMA,
     )
     .await?;
-    // Agente de publicaciones (spec 012): archivos y ia apuntan a `empresas`; publicaciones, a empresas y archivos.
+    // Archivos apunta a empresas y usuarios (`subido_por`); publicaciones, a empresas, usuarios y archivos.
     bd::migrar(pool, archivos_outbound::migraciones(), archivos_outbound::ESQUEMA).await?;
-    bd::migrar(pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await?;
     bd::migrar(
         pool,
         publicaciones_outbound::migraciones(),
         publicaciones_outbound::ESQUEMA,
     )
     .await?;
+    // Chats apunta a empresas, usuarios y contactos: va después de ellos.
+    bd::migrar(
+        pool,
+        conversaciones_outbound::migraciones(),
+        conversaciones_outbound::ESQUEMA,
+    )
+    .await?;
+    // IA apunta a empresas, usuarios, publicaciones (láminas) y conversaciones (issue #46): va después de todas. Ninguna de
+    // ellas apunta a ia, así que no hay ciclo.
+    bd::migrar(pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await?;
     // Seguimiento apunta a empresas, usuarios y contactos: va al final.
     bd::migrar(
         pool,
@@ -163,6 +226,103 @@ pub fn servicios_de_contactos(
     )
 }
 
+/// El servicio de consultas de usuarios con las marcas de la empresa (`marcas_visibles` ignora las archivadas, spec 019). Sin
+/// `con_marcas`, el servicio de usuarios no tiene marcas activas y quien tiene marcas asignadas no ve ninguna: los módulos que
+/// filtran por marca lo piden con [`marcas_visibles_de_usuarios`].
+pub type PersonasConMarcas = ServicioConsultasUsuarios<
+    LecturaUsuariosPg,
+    EmpresasPorApi<ConsultasDeEmpresas>,
+    MarcasPorApi<ServicioConsultasMarcas<LecturaMarcasPg, LecturaEmpresasPg>>,
+>;
+
+/// Las marcas que ve cada persona, para que publicaciones (y chats, seguimiento…) filtren (spec 019): el servicio de consultas de
+/// usuarios, por su API pública (`ConsultaPersonas::marcas_visibles`), sobre el mismo pool, con las marcas de la empresa por la
+/// API pública de empresas.
+pub fn marcas_visibles_de_usuarios(
+    pool: &PgPool,
+    empresas: &Arc<ConsultasDeEmpresas>,
+) -> MarcasVisiblesDeUsuarios<PersonasConMarcas> {
+    MarcasVisiblesDeUsuarios(personas_con_marcas(pool, empresas))
+}
+
+/// El servicio de consultas de usuarios que sí sabe qué marcas ve cada persona ([`PersonasConMarcas`]): lo comparten publicaciones
+/// (por [`marcas_visibles_de_usuarios`]), chats y seguimiento (spec 028), cada uno con su adaptador a `usuarios_api::ConsultaPersonas`.
+pub fn personas_con_marcas(pool: &PgPool, empresas: &Arc<ConsultasDeEmpresas>) -> PersonasConMarcas {
+    let marcas = Arc::new(ServicioConsultasMarcas::nuevo(
+        LecturaMarcasPg::nuevo(pool.clone()),
+        LecturaEmpresasPg::nuevo(pool.clone()),
+    ));
+    ServicioConsultasUsuarios::nuevo(
+        LecturaUsuariosPg::nuevo(pool.clone()),
+        EmpresasPorApi(Arc::clone(empresas)),
+    )
+    .con_marcas(MarcasPorApi(marcas))
+}
+
+/// Los tres servicios de chats: comandos, consultas y administración.
+type ServiciosDeChats = (
+    Arc<ComandosDeChats>,
+    Arc<ConsultasDeChats>,
+    Arc<AdministracionDeChats>,
+);
+
+/// El servicio de mensajería: los otros módulos lo usan para encolar plantillas (`conversaciones_api::EncolarPlantilla`,
+/// recordatorios y confirmaciones) y recibe lo que escribe un contacto (`RecibirMensajes`). Va sobre el pool, la API de empresas y
+/// la de contactos.
+pub fn encolador_de_plantillas(
+    pool: &PgPool,
+    empresas: &Arc<ConsultasDeEmpresas>,
+    contactos: &Arc<ComandosDeContactos>,
+) -> Arc<MensajeriaDeChats> {
+    Arc::new(ServicioMensajeria::nuevo(
+        EscrituraChatsPg::nuevo(pool.clone()),
+        EmpresasParaChats(Arc::clone(empresas)),
+        ContactosPorApi(Arc::clone(contactos)),
+        RelojDelSistema,
+    ))
+}
+
+/// La consulta pública de canales (`conversaciones_api::ConsultaCanales`): la misma lectura de PostgreSQL de chats, que cada
+/// pedido fija a la empresa. La usan los otros módulos (publicaciones) sin pasar por HTTP.
+pub type ConsultaDeCanales = LecturaChatsPg;
+
+/// Arma [`ConsultaDeCanales`] sobre el pool.
+pub fn consulta_de_canales(pool: &PgPool) -> ConsultaDeCanales {
+    LecturaChatsPg::nuevo(pool.clone())
+}
+
+/// Arma los tres servicios de chats sobre el pool y las API de los otros módulos: los comandos y las consultas del equipo (lo
+/// que [`aplicacion`] monta en `/v1/empresas/{e}/…`) y el de administración (números, plantillas y respuestas rápidas, con
+/// `chats:administrar`).
+fn servicios_de_chats(
+    pool: &PgPool,
+    empresas: &Arc<ConsultasDeEmpresas>,
+    usuarios: &Arc<ConsultasDeUsuarios>,
+) -> ServiciosDeChats {
+    // Las marcas que ve cada persona (spec 028): un solo servicio de usuarios con las marcas, para comandos y consultas.
+    let personas = Arc::new(personas_con_marcas(pool, empresas));
+    (
+        Arc::new(ServicioComandosChats::nuevo(
+            EscrituraChatsPg::nuevo(pool.clone()),
+            EmpresasParaChats(Arc::clone(empresas)),
+            AsesoresPorApi(Arc::clone(usuarios)),
+            RelojDelSistema,
+            MarcasVisiblesParaChats(Arc::clone(&personas)),
+        )),
+        Arc::new(ServicioConsultasChats::nuevo(
+            LecturaChatsPg::nuevo(pool.clone()),
+            EmpresasParaChats(Arc::clone(empresas)),
+            AsesoresPorApi(Arc::clone(usuarios)),
+            MarcasVisiblesParaChats(personas),
+        )),
+        Arc::new(ServicioAdministracionChats::nuevo(
+            EscrituraChatsPg::nuevo(pool.clone()),
+            EmpresasParaChats(Arc::clone(empresas)),
+            AsesoresPorApi(Arc::clone(usuarios)),
+        )),
+    )
+}
+
 /// Arma los dos lados de seguimiento sobre el pool, la API de empresas y los servicios de contactos (por `contactos_api`):
 /// lo que [`aplicacion`] monta en sus rutas.
 pub fn servicios_de_seguimiento(
@@ -172,21 +332,31 @@ pub fn servicios_de_seguimiento(
     consultas_contactos: &Arc<ConsultasDeContactos>,
     consultas_usuarios: &Arc<ConsultasDeUsuarios>,
 ) -> (Arc<ComandosDeSeguimiento>, Arc<ConsultasDeSeguimiento>) {
-    let contactos = || ContactosPorApi(Arc::clone(comandos_contactos), Arc::clone(consultas_contactos));
+    let contactos =
+        || ContactosParaSeguimiento(Arc::clone(comandos_contactos), Arc::clone(consultas_contactos));
+    // Las marcas de la empresa (para comprobar la de un registro de landing) y las que ve cada persona (spec 028): un solo servicio de
+    // usuarios con las marcas, para comandos y consultas.
+    let marcas = Arc::new(ServicioConsultasMarcas::nuevo(
+        LecturaMarcasPg::nuevo(pool.clone()),
+        LecturaEmpresasPg::nuevo(pool.clone()),
+    ));
+    let personas = Arc::new(personas_con_marcas(pool, empresas));
     (
         Arc::new(ServicioComandosSeguimiento::nuevo(
             EscrituraSeguimientoPg::nuevo(pool.clone()),
-            EmpresasParaSeguimiento(Arc::clone(empresas)),
-            RelojDelSistema,
+            EmpresasYMarcasParaSeguimiento(Arc::clone(empresas), marcas),
+            RelojParaSeguimiento,
             contactos(),
-            AsesoresPorApi(Arc::clone(consultas_usuarios)),
+            AsesoresParaSeguimiento(Arc::clone(consultas_usuarios)),
+            MarcasVisiblesParaSeguimiento(Arc::clone(&personas)),
         )),
         Arc::new(ServicioConsultasSeguimiento::nuevo(
             LecturaSeguimientoPg::nuevo(pool.clone()),
             EmpresasParaSeguimiento(Arc::clone(empresas)),
-            RelojDelSistema,
+            RelojParaSeguimiento,
             contactos(),
-            AsesoresPorApi(Arc::clone(consultas_usuarios)),
+            AsesoresParaSeguimiento(Arc::clone(consultas_usuarios)),
+            MarcasVisiblesParaSeguimiento(personas),
         )),
     )
 }
@@ -214,11 +384,24 @@ const ESPERA_MAXIMA_DE_CORREO: Duration = Duration::from_secs(3600);
 /// usuarios por la suya (`ConsultaPersonas`). Crear una empresa pide además sus roles base a usuarios por
 /// `AsegurarRolesBase` ([`ComandosEmpresasConRolesBase`]) y agregar a una persona encola su aviso por correo con
 /// `EncolarAviso` ([`ComandosUsuariosConAviso`]); el trabajador que manda esos correos es [`trabajador_de_correo`].
-/// La auditoría de una empresa junta la de los cuatro módulos (empresas, usuarios, contactos y seguimiento) por su API
+/// La auditoría de una empresa junta la de los cinco módulos (empresas, usuarios, contactos, chats y seguimiento) por su API
 /// ([`auditoria::Unidas`]). Las rutas de empresas, sus marcas y usuarios exigen sesión con [`exigir_sesion`]; `salud`,
 /// `listo` y `openapi.json` ([`rutas_contrato`]), no. Todo va envuelto en las capas de resiliencia de
 /// [`http::con_capas`]. Falla si la configuración de Keycloak no sirve.
 pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> Result<Router, ErrorConfig> {
+    aplicacion_con_invitaciones(pool, tiempo_pedido, keycloak, Invitaciones::default())
+}
+
+/// Igual que [`aplicacion`], con la configuración de las invitaciones (spec 013, pieza B): la cuenta de servicio de Keycloak
+/// (`CuentasKeycloak`, solo si hay cliente y secreto; el emisor es el mismo `KEYCLOAK_EMISOR`) y la dirección del frontend
+/// para el enlace del correo. Las invitaciones usan a notificaciones por `EncolarAviso` ([`InvitacionesPorCorreo`]) y a
+/// empresas por su API. `main` llama a esta; las pruebas que no invitan, a [`aplicacion`]. Falla si la configuración no sirve.
+pub fn aplicacion_con_invitaciones(
+    pool: PgPool,
+    tiempo_pedido: Duration,
+    keycloak: Keycloak,
+    invitaciones: Invitaciones,
+) -> Result<Router, ErrorConfig> {
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
         pool.clone(),
     )));
@@ -230,12 +413,37 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         LecturaUsuariosPg::nuevo(pool.clone()),
         EmpresasPorApi(Arc::clone(&consultas_empresas)),
     ));
+    let avisos = Arc::new(ServicioComandosNotificaciones::nuevo(EnviosPg::nuevo(
+        pool.clone(),
+    )));
     let comandos_usuarios_con_aviso = Arc::new(ComandosUsuariosConAviso::nuevo(
         Arc::clone(&comandos_usuarios),
         Arc::clone(&consultas_empresas),
-        Arc::new(ServicioComandosNotificaciones::nuevo(EnviosPg::nuevo(
-            pool.clone(),
-        ))),
+        Arc::clone(&avisos),
+    ));
+    // Invitaciones (spec 013, pieza B): comandos y consultas propios sobre el mismo pool; la cuenta de Keycloak y el correo son
+    // adaptadores de salida que hablan con identidad por HTTP y con notificaciones por su API pública.
+    let cuentas = match (invitaciones.cliente, invitaciones.secreto) {
+        (Some(cliente), Some(secreto)) => CuentasKeycloak::nuevo(ConfigCuentas {
+            emisor: keycloak.emisor.clone(),
+            cliente,
+            secreto,
+        })
+        .map_err(|e| ErrorConfig::Http(e.to_string()))?,
+        _ => CuentasKeycloak::sin_configurar(),
+    };
+    let comandos_invitaciones = Arc::new(ServicioComandosInvitaciones::nuevo(
+        EscrituraInvitacionesPg::nuevo(pool.clone()),
+        EscrituraInvitacionesPg::nuevo(pool.clone()),
+        EmpresasPorApi(Arc::clone(&consultas_empresas)),
+        RelojDeInvitaciones,
+        TokensAleatorios,
+        cuentas,
+        InvitacionesPorCorreo::nuevo(avisos, Arc::clone(&consultas_empresas), &invitaciones.url_app),
+    ));
+    let consultas_invitaciones = Arc::new(ServicioConsultasInvitaciones::nuevo(
+        LecturaInvitacionesPg::nuevo(pool.clone()),
+        EmpresasPorApi(Arc::clone(&consultas_empresas)),
     ));
     let comandos_empresas = Arc::new(ComandosEmpresasConRolesBase::nuevo(
         Arc::new(ServicioComandosEmpresas::nuevo(EscrituraEmpresasPg::nuevo(
@@ -248,15 +456,20 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         Unidas(
             Unidas(
                 Unidas(
-                    LecturaEmpresasPg::nuevo(pool.clone()),
-                    LecturaUsuariosPg::nuevo(pool.clone()),
+                    Unidas(
+                        LecturaEmpresasPg::nuevo(pool.clone()),
+                        LecturaUsuariosPg::nuevo(pool.clone()),
+                    ),
+                    LecturaContactosPg::nuevo(pool.clone()),
                 ),
-                LecturaContactosPg::nuevo(pool.clone()),
+                LecturaChatsPg::nuevo(pool.clone()),
             ),
             LecturaSeguimientoPg::nuevo(pool.clone()),
         ),
     ));
     let (comandos_contactos, consultas_contactos) = servicios_de_contactos(&pool, &consultas_empresas);
+    let (comandos_chats, consultas_chats, administracion_chats) =
+        servicios_de_chats(&pool, &consultas_empresas, &consultas_usuarios);
     let (comandos_seguimiento, consultas_seguimiento) = servicios_de_seguimiento(
         &pool,
         &consultas_empresas,
@@ -273,6 +486,13 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
     let consultas_marcas = Arc::new(ServicioConsultasMarcas::nuevo(
         LecturaMarcasPg::nuevo(pool.clone()),
         LecturaEmpresasPg::nuevo(pool.clone()),
+    ));
+    // Marcas por persona (spec 019): asignarlas es un servicio aparte de los comandos de usuarios porque consulta las marcas de
+    // la empresa por la API pública de empresas; la lectura (`GET`) es la de las consultas de usuarios.
+    let comandos_marcas_de_persona = Arc::new(ServicioComandosMarcasDePersona::nuevo(
+        EscrituraUsuariosPg::nuevo(pool.clone()),
+        EmpresasPorApi(Arc::clone(&consultas_empresas)),
+        MarcasPorApi(Arc::clone(&consultas_marcas)),
     ));
     let identidad: Arc<Identidad> = Arc::new(ServicioIdentidad::nuevo(
         IntrospeccionKeycloak::nuevo(ConfigKeycloak {
@@ -298,12 +518,14 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         agente::cola_de_pedidos(&pool, agente::config_para_encolar().map_err(a_error_de_config)?),
         AuditoriaPedidoPg::nuevo(pool.clone()),
         EntornoDelSistema,
+        marcas_visibles_de_usuarios(&pool, &consultas_empresas),
     ));
     let consultas_publicaciones = Arc::new(ServicioConsultasPublicaciones::nuevo(
         LecturaPublicacionesPg::nuevo(pool.clone()),
         EmpresasActivas(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
             pool.clone(),
         ))),
+        marcas_visibles_de_usuarios(&pool, &consultas_empresas),
     ));
     // Cómo va un pedido: el trabajo de la cola de IA que lo produce, visto por la consulta pública de IA.
     let consultas_pedidos = Arc::new(ServicioConsultasPedidos::nuevo(
@@ -311,15 +533,29 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         EmpresasActivas(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
             pool.clone(),
         ))),
+        marcas_visibles_de_usuarios(&pool, &consultas_empresas),
     ));
     let protegidas = Router::new()
         .merge(empresas_inbound::rutas(comandos_empresas, consultas_empresas))
         .merge(empresas_inbound::rutas_marcas(comandos_marcas, consultas_marcas))
         .merge(usuarios_inbound::rutas(
             comandos_usuarios_con_aviso,
+            Arc::clone(&consultas_usuarios),
+        ))
+        .merge(usuarios_inbound::rutas_de_marcas(
+            comandos_marcas_de_persona,
             consultas_usuarios,
         ))
+        .merge(usuarios_inbound::rutas_invitaciones(
+            comandos_invitaciones,
+            consultas_invitaciones,
+        ))
         .merge(contactos_inbound::rutas(comandos_contactos, consultas_contactos))
+        .merge(conversaciones_inbound::rutas(
+            comandos_chats,
+            consultas_chats,
+            administracion_chats,
+        ))
         .merge(seguimiento_inbound::rutas(
             comandos_seguimiento,
             consultas_seguimiento,
