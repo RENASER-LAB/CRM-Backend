@@ -6,7 +6,7 @@ use crate::filas::sin_cumplidas;
 use crate::lectura::LecturaEventosPg;
 use eventos_api::{EsperaId, FechaEventoId, InscripcionId, PedidoItemId, ProductoId};
 use eventos_application::{
-    AsistenteLeido, ContadorLeido, EsperaLeida, InscritoLeido, LeerEspera, LeerInscritos,
+    AsistenteLeido, ContadorLeido, EsperaLeida, InscritoDeProducto, InscritoLeido, LeerEspera, LeerInscritos,
 };
 use kernel::{ContactoId, EmpresaId, ErrorAlmacen, Limite};
 use plataforma::bd::{error_almacen, transaccion_de};
@@ -23,6 +23,22 @@ macro_rules! columnas_de_inscrito {
 }
 
 type FilaInscrito = (
+    Uuid,
+    Uuid,
+    Uuid,
+    Option<Uuid>,
+    String,
+    String,
+    i16,
+    Option<OffsetDateTime>,
+    OffsetDateTime,
+    Option<OffsetDateTime>,
+    Option<OffsetDateTime>,
+);
+
+/// Una inscripción con el id de su evento al frente.
+type FilaConProducto = (
+    Uuid,
     Uuid,
     Uuid,
     Uuid,
@@ -77,6 +93,39 @@ type FilaDeEspera = (
 );
 
 impl LeerInscritos for LecturaEventosPg {
+    /// Las inscripciones no canceladas con pedido de todos esos eventos, de la más nueva a la más vieja, hasta `tope`.
+    async fn de_pago_de_eventos(
+        &self,
+        empresa: EmpresaId,
+        productos: &[ProductoId],
+        tope: u32,
+    ) -> Result<Vec<InscritoDeProducto>, ErrorAlmacen> {
+        let ids: Vec<Uuid> = productos.iter().map(|p| p.valor()).collect();
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas: Vec<FilaConProducto> = sqlx::query_as(concat!(
+            "SELECT f.producto_id, ",
+            columnas_de_inscrito!(),
+            " FROM eventos.inscripciones i JOIN eventos.fechas_evento f ON f.empresa_id = i.empresa_id AND f.id = i.fecha_evento_id
+              WHERE i.empresa_id = $1 AND f.producto_id = ANY($2) AND i.pedido_item_id IS NOT NULL AND i.estado <> 'cancelada'
+              ORDER BY i.registrada_en DESC, i.id DESC LIMIT $3"
+        ))
+        .bind(empresa.valor())
+        .bind(&ids)
+        .bind(i64::from(tope))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        filas
+            .into_iter()
+            .map(|(p, a, b, c, d, e, f, g, h, i, j, k)| {
+                Ok(InscritoDeProducto {
+                    producto: ProductoId::desde(p),
+                    inscrito: inscrito((a, b, c, d, e, f, g, h, i, j, k))?,
+                })
+            })
+            .collect()
+    }
+
     /// Quiénes llegaron a esos eventos (las no canceladas con llegada), en un solo viaje.
     async fn asistentes_de(
         &self,

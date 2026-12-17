@@ -238,6 +238,33 @@ impl LeerEventos for LecturaEventosPg {
             .find(|f| f.id == fecha))
     }
 
+    /// El porcentaje de separación de cada uno de esos eventos, en una consulta.
+    async fn separaciones(
+        &self,
+        empresa: EmpresaId,
+        productos: &[ProductoId],
+    ) -> Result<Vec<(ProductoId, u8)>, ErrorAlmacen> {
+        let ids: Vec<Uuid> = productos.iter().map(|p| p.valor()).collect();
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas: Vec<(Uuid, i16)> = sqlx::query_as(
+            "SELECT producto_id, porcentaje_separacion FROM eventos.eventos WHERE empresa_id = $1 AND producto_id = ANY($2)",
+        )
+        .bind(empresa.valor())
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        filas
+            .into_iter()
+            .map(|(p, s)| {
+                Ok((
+                    ProductoId::desde(p),
+                    u8::try_from(s).map_err(|e| ErrorAlmacen::Interno(e.to_string()))?,
+                ))
+            })
+            .collect()
+    }
+
     /// Los totales de esos eventos: registrados de los próximos y, de los realizados, registrados y asistentes.
     async fn resumen(
         &self,

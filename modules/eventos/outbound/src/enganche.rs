@@ -24,6 +24,7 @@ enum Paso {
 async fn aplicar(
     c: &mut PgConnection,
     empresa: EmpresaId,
+    autor: &Autor,
     items: &[Uuid],
     paso: Paso,
 ) -> Result<u32, ErrorAlmacen> {
@@ -38,7 +39,6 @@ async fn aplicar(
     .fetch_all(&mut *c)
     .await
     .map_err(error_almacen)?;
-    let autor = Autor::sistema();
     let mut cambiadas = 0u32;
     for fila in filas {
         let cargada = fila.a_dominio()?;
@@ -53,7 +53,7 @@ async fn aplicar(
         aplicar_cambio(
             c,
             empresa,
-            &autor,
+            autor,
             cargada.id.valor(),
             &cargada.inscripcion,
             &despues,
@@ -69,22 +69,25 @@ async fn aplicar(
 }
 
 /// Confirma las inscripciones registradas de esos ítems de pedido (el primer pago aprobado, o el pedido que llegó a la
-/// separación). Se llama dentro de la transacción del pago, ya fijada a la empresa.
+/// separación). Se llama dentro de la transacción del pago, ya fijada a la empresa, con el autor de ese cambio: la inscripción
+/// confirmada queda a nombre de quien aprobó el pago.
 pub async fn confirmar_inscripciones_de_items(
     transaccion: &mut PgConnection,
     empresa: EmpresaId,
+    autor: &Autor,
     items: &[Uuid],
 ) -> Result<u32, ErrorAlmacen> {
-    aplicar(transaccion, empresa, items, Paso::Confirmar).await
+    aplicar(transaccion, empresa, autor, items, Paso::Confirmar).await
 }
 
 /// Cancela las inscripciones de esos ítems de pedido (el pedido se anuló): liberan su cupo.
 pub async fn cancelar_inscripciones_de_items(
     transaccion: &mut PgConnection,
     empresa: EmpresaId,
+    autor: &Autor,
     items: &[Uuid],
 ) -> Result<u32, ErrorAlmacen> {
-    aplicar(transaccion, empresa, items, Paso::Cancelar).await
+    aplicar(transaccion, empresa, autor, items, Paso::Cancelar).await
 }
 
 /// El porcentaje de separación del evento al que pertenecen esos ítems de pedido, o `None` si ninguno es de una inscripción (un

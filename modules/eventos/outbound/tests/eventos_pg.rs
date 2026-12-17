@@ -619,3 +619,46 @@ async fn cada_relacion_del_diseno_es_una_clave_foranea_real() {
     .unwrap();
     assert_eq!(simples, 0, "ninguna relación entre tablas sin empresa_id");
 }
+
+#[tokio::test]
+async fn las_inscripciones_de_pago_de_varios_eventos_salen_en_una_consulta_con_su_separacion() {
+    let Some(b) = bases().await else { return };
+    let e = entorno(&b, 3).await;
+    let pago = crear_evento(&b, &e, "Taller de pago", 28_000, None).await;
+    let gratis = crear_evento(&b, &e, "Webinar", 0, None).await;
+    let w = escritura(&b);
+    let a = w
+        .inscribir(e.empresa, &autor(), &pedida(&pago, e.contactos[0], 0, false))
+        .await
+        .unwrap();
+    let c = w
+        .inscribir(e.empresa, &autor(), &pedida(&pago, e.contactos[1], 0, false))
+        .await
+        .unwrap();
+    w.inscribir(e.empresa, &autor(), &pedida(&gratis, e.contactos[0], 0, true))
+        .await
+        .unwrap();
+    // Una cancelada no cuenta.
+    let antes = CargarInscripcion::por_id(&w, e.empresa, c.id)
+        .await
+        .unwrap()
+        .unwrap()
+        .inscripcion;
+    let mut cancelada = antes.clone();
+    cancelada.cancelar().unwrap();
+    GuardarInscripcion::guardar_cambio(&w, e.empresa, &autor(), c.id, &antes, &cancelada)
+        .await
+        .unwrap();
+    let l = lectura(&b);
+    let filas = LeerInscritos::de_pago_de_eventos(&l, e.empresa, &[pago.producto, gratis.producto], 500)
+        .await
+        .unwrap();
+    assert_eq!(filas.len(), 1, "sin la gratuita (no hay pedido) ni la cancelada");
+    assert_eq!((filas[0].producto, filas[0].inscrito.id), (pago.producto, a.id));
+    assert_eq!(filas[0].inscrito.pedido_item, a.pedido_item);
+    let separaciones = LeerEventos::separaciones(&l, e.empresa, &[pago.producto, gratis.producto])
+        .await
+        .unwrap();
+    assert_eq!(separaciones.len(), 2);
+    assert!(separaciones.iter().all(|(_, p)| *p == 50));
+}

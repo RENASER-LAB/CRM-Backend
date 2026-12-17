@@ -29,7 +29,7 @@ async fn aprobar_el_pago_confirma_la_inscripcion_en_la_misma_transaccion() {
     // Si la transacción del pago se deshace (la confirmación o el pago fallaron), la inscripción sigue registrada.
     let mut tx = bd::transaccion_de(&b.app, e.empresa).await.unwrap();
     assert_eq!(
-        confirmar_inscripciones_de_items(&mut tx, e.empresa, &[item])
+        confirmar_inscripciones_de_items(&mut tx, e.empresa, &autor(), &[item])
             .await
             .unwrap(),
         1
@@ -39,13 +39,13 @@ async fn aprobar_el_pago_confirma_la_inscripcion_en_la_misma_transaccion() {
     // Si se confirma, queda confirmada, con su auditoría; repetirlo no cambia nada ni falla (el segundo pago).
     let mut tx = bd::transaccion_de(&b.app, e.empresa).await.unwrap();
     assert_eq!(
-        confirmar_inscripciones_de_items(&mut tx, e.empresa, &[item])
+        confirmar_inscripciones_de_items(&mut tx, e.empresa, &autor(), &[item])
             .await
             .unwrap(),
         1
     );
     assert_eq!(
-        confirmar_inscripciones_de_items(&mut tx, e.empresa, &[item])
+        confirmar_inscripciones_de_items(&mut tx, e.empresa, &autor(), &[item])
             .await
             .unwrap(),
         0
@@ -78,7 +78,7 @@ async fn anular_el_pedido_cancela_la_inscripcion_y_libera_su_cupo() {
     assert_eq!(r.unwrap_err(), eventos_application::ErrorGuardar::SinCupo);
     let mut tx = bd::transaccion_de(&b.app, e.empresa).await.unwrap();
     assert_eq!(
-        cancelar_inscripciones_de_items(&mut tx, e.empresa, &[h.pedido_item.unwrap().valor()])
+        cancelar_inscripciones_de_items(&mut tx, e.empresa, &autor(), &[h.pedido_item.unwrap().valor()])
             .await
             .unwrap(),
         1
@@ -115,7 +115,7 @@ async fn un_item_de_otra_empresa_no_toca_la_inscripcion_y_la_separacion_sale_del
     let item = h.pedido_item.unwrap().valor();
     let mut tx = bd::transaccion_de(&b.app, otra.empresa).await.unwrap();
     assert_eq!(
-        confirmar_inscripciones_de_items(&mut tx, otra.empresa, &[item])
+        confirmar_inscripciones_de_items(&mut tx, otra.empresa, &autor(), &[item])
             .await
             .unwrap(),
         0

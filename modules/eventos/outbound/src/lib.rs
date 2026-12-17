@@ -13,6 +13,7 @@ mod filas;
 mod inscripciones;
 mod lectura;
 mod lectura_inscritos;
+mod otros_modulos;
 mod recordatorios;
 mod reloj;
 mod ventas;
@@ -21,6 +22,7 @@ pub use empresas::EmpresasPorApi;
 pub use enganche::{cancelar_inscripciones_de_items, confirmar_inscripciones_de_items, separacion_de_items};
 pub use escritura::EscrituraEventosPg;
 pub use lectura::LecturaEventosPg;
+pub use otros_modulos::{ContactosPorApi, MarcasVisiblesDeUsuarios, SinPlantillasAsignadas, VentasPorApi};
 pub use reloj::RelojDelSistema;
 pub use ventas::{CambioDeProducto, VentasEnTransaccion};
 
