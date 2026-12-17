@@ -1,6 +1,6 @@
-//! Filtro por marca (spec 027, ABAC) en chats y seguimiento contra PostgreSQL de verdad y la aplicación completa: quien tiene
+//! Filtro por marca (spec 028, ABAC) en chats y seguimiento contra PostgreSQL de verdad y la aplicación completa: quien tiene
 //! marcas asignadas solo ve y toca lo de esas marcas (404 en lo demás), quien no tiene ninguna asignada, Gerencia y el Administrador
-//! ven todo, y un número sin marca lo ve todo el que ve chats. Cada prueba lleva el id de su escenario (`027-A#` o `027-R#`); las de
+//! ven todo, y un número sin marca lo ve todo el que ve chats. Cada prueba lleva el id de su escenario (`028-A#` o `028-R#`); las de
 //! seguridad se demostraron rompiendo a propósito el filtro (la evidencia está en la entrega de la pieza).
 //!
 //! Necesitan la base de prueba (`TEST_DATABASE_URL` y `TEST_DATABASE_URL_MIGRACIONES`); sin ella se saltan, salvo con
@@ -127,7 +127,7 @@ fn ordenados(mut v: Vec<String>) -> Vec<String> {
 
 #[tokio::test]
 async fn los_numeros_solo_muestran_los_de_las_marcas_que_ve_la_persona() {
-    // Aceptación: 027-A1, 027-A5, 027-A6
+    // Aceptación: 028-A1, 028-A5, 028-A6
     let Some(x) = marcado().await else { return };
     let m = &x.m;
     let los_dos = ordenados(vec![m.linea.to_string(), x.numero_b.linea.to_string()]);
@@ -161,7 +161,7 @@ async fn los_numeros_solo_muestran_los_de_las_marcas_que_ve_la_persona() {
 
 #[tokio::test]
 async fn la_bandeja_y_el_detalle_solo_traen_los_chats_de_las_marcas_que_ve() {
-    // Aceptación: 027-A2, 027-A3, 027-A5
+    // Aceptación: 028-A2, 028-A3, 028-A5
     // Seguridad: quien tiene solo la marca A no ve en la bandeja ni abre un chat de la marca B
     let Some(x) = marcado().await else { return };
     let m = &x.m;
@@ -216,7 +216,7 @@ async fn la_bandeja_y_el_detalle_solo_traen_los_chats_de_las_marcas_que_ve() {
 
 #[tokio::test]
 async fn un_chat_de_otra_marca_no_se_toca_y_no_cambia() {
-    // Aceptación: 027-A4, 027-R2
+    // Aceptación: 028-A4, 028-R2
     // Seguridad: quien tiene solo la marca A no toma, responde, pasa, devuelve, resuelve, anota ni marca leído un chat de la B
     let Some(x) = marcado().await else { return };
     let m = &x.m;
@@ -299,7 +299,7 @@ async fn un_chat_de_otra_marca_no_se_toca_y_no_cambia() {
 
 #[tokio::test]
 async fn reenviar_un_mensaje_de_un_chat_de_otra_marca_da_404() {
-    // Aceptación: 027-R2
+    // Aceptación: 028-R2
     // Seguridad: quien tiene solo la marca A no reenvía un mensaje fallido de la B
     let Some(x) = marcado().await else { return };
     let m = &x.m;
@@ -352,7 +352,7 @@ async fn reenviar_un_mensaje_de_un_chat_de_otra_marca_da_404() {
 
 #[tokio::test]
 async fn las_plantillas_de_un_numero_de_otra_marca_no_se_ven() {
-    // Aceptación: 027-R1
+    // Aceptación: 028-R1
     // Seguridad: las plantillas de un número de una marca que no se ve no salen de la lista
     let Some(x) = marcado().await else { return };
     let m = &x.m;
@@ -380,7 +380,7 @@ async fn las_plantillas_de_un_numero_de_otra_marca_no_se_ven() {
 
 #[tokio::test]
 async fn quitar_o_cambiar_las_marcas_cambia_lo_que_se_ve_en_el_siguiente_pedido() {
-    // Aceptación: 027-A5
+    // Aceptación: 028-A5
     let Some(x) = marcado().await else { return };
     let m = &x.m;
     let los_dos = ordenados(vec![x.chat_a.clone(), x.chat_b.clone()]);
@@ -396,7 +396,7 @@ async fn quitar_o_cambiar_las_marcas_cambia_lo_que_se_ve_en_el_siguiente_pedido(
 
 #[tokio::test]
 async fn la_api_del_bot_no_cambia_con_las_marcas_de_las_personas() {
-    // Aceptación: 027-R6
+    // Aceptación: 028-R6
     let Some(x) = marcado().await else { return };
     let m = &x.m;
     // El bot de la B (marca que Ana no ve) sigue registrando mensajes y pidiendo pases, y el bot de la A también.
@@ -495,7 +495,7 @@ fn del_kanban(k: &Value) -> Vec<String> {
 
 #[tokio::test]
 async fn la_bandeja_el_kanban_las_tareas_el_resumen_y_el_rendimiento_solo_cuentan_las_marcas_que_se_ven() {
-    // Aceptación: 027-A7, 027-A10, 027-R3
+    // Aceptación: 028-A7, 028-A10, 028-R3
     // Seguridad: quien tiene solo la marca A no ve ni cuenta lo de la B en ninguna lectura de seguimiento
     let Some(x) = seguimiento_marcado().await else {
         return;
@@ -601,7 +601,7 @@ async fn la_bandeja_el_kanban_las_tareas_el_resumen_y_el_rendimiento_solo_cuenta
 
 #[tokio::test]
 async fn una_oportunidad_de_otra_marca_no_se_mueve_ni_se_reasigna_ni_se_anota_y_no_cambia() {
-    // Aceptación: 027-A8, 027-R4
+    // Aceptación: 028-A8, 028-R4
     // Seguridad: quien tiene solo la marca A no mueve, no reasigna, no marca tareas ni anota en una oportunidad de la B
     let Some(x) = seguimiento_marcado().await else {
         return;
@@ -706,7 +706,7 @@ async fn una_oportunidad_de_otra_marca_no_se_mueve_ni_se_reasigna_ni_se_anota_y_
 
 #[tokio::test]
 async fn crear_una_oportunidad_en_una_marca_que_no_se_ve_da_404_y_en_la_suya_201() {
-    // Aceptación: 027-A9, 027-R4
+    // Aceptación: 028-A9, 028-R4
     // Seguridad: quien tiene solo la marca A no abre oportunidades en la B ni deja un contacto
     let Some(x) = seguimiento_marcado().await else {
         return;

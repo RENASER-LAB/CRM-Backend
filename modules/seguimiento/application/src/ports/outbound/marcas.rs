@@ -1,5 +1,5 @@
 //! Puerto de salida hacia el módulo de usuarios, sin depender de él (DIP y ARCH-04): qué marcas de la empresa ve una persona
-//! (spec 019 y 027, ABAC). Lo implementa un adaptador sobre `usuarios-api`; lo usan las consultas y los comandos para ocultar
+//! (spec 019 y 028, ABAC). Lo implementa un adaptador sobre `usuarios-api`; lo usan las consultas y los comandos para ocultar
 //! (404) las oportunidades de una marca que la persona no ve.
 
 use kernel::{EmpresaId, ErrorAlmacen, MarcasVisibles, UsuarioId};

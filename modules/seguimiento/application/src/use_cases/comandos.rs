@@ -161,7 +161,7 @@ where
         d: CrearOportunidad,
     ) -> Result<OportunidadCreadaVista, ErrorSeguimiento> {
         let alcance = self.exigir(actor, empresa).await?;
-        // Spec 027: una marca que la persona no ve no existe para ella (404), igual que al pedir una publicación; no se crea ni el
+        // Spec 028: una marca que la persona no ve no existe para ella (404), igual que al pedir una publicación; no se crea ni el
         // contacto.
         if !marcas_del_actor(&self.marcas, actor, empresa)
             .await?

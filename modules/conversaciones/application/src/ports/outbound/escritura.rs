@@ -49,7 +49,7 @@ pub enum ErrorGuardar {
     Almacen(#[from] ErrorAlmacen),
 }
 
-/// Un chat leído para cambiarlo, con quién responde su número (lo necesita `tomar`) y la marca de ese número (spec 027): el caso de
+/// Un chat leído para cambiarlo, con quién responde su número (lo necesita `tomar`) y la marca de ese número (spec 028): el caso de
 /// uso oculta (404) el chat de una marca que quien actúa no ve.
 #[derive(Debug, Clone)]
 pub struct ChatCargado {

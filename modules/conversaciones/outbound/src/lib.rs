@@ -22,7 +22,7 @@ macro_rules! linea_sql {
     };
 }
 
-/// El predicado de marcas (spec 027) sobre la columna `$marca` (la de `canales.marca_id`, que es la del número y la de cualquier otro canal) con el arreglo de marcas visibles `$param`: nulo es que
+/// El predicado de marcas (spec 028) sobre la columna `$marca` (la de `canales.marca_id`, que es la del número y la de cualquier otro canal) con el arreglo de marcas visibles `$param`: nulo es que
 /// ve todas; si no, deja pasar lo que no tiene marca (un canal sin marca lo ve todo el que ve chats) y lo que está en la lista.
 /// Es la única copia: la usan las cuatro lecturas y `marcar_leido`, cada una con su propio parámetro (`"$2"`, `"$8"`…), que se
 /// enlaza con `MarcasVisibles::como_filtro`.

@@ -1,5 +1,5 @@
 //! Lo que comparten los lados para decidir el acceso: el estado de la empresa, que viene de la API del módulo de empresas, y las
-//! marcas que ve el actor (spec 027).
+//! marcas que ve el actor (spec 028).
 
 use super::error::ErrorChats;
 use crate::ports::outbound::{ConsultaEmpresa, EstadoEmpresa, LeerMarcasVisibles};

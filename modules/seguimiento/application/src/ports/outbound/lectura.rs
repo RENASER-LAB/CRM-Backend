@@ -1,5 +1,5 @@
 //! Puertos de salida de las consultas: leer ya armado como vistas, sin pasar por las entidades del dominio. Todos reciben el
-//! [`Alcance`] (lo propio o todo), las [`MarcasVisibles`] de quien pregunta (spec 027: solo cuentan las oportunidades de esas
+//! [`Alcance`] (lo propio o todo), las [`MarcasVisibles`] de quien pregunta (spec 028: solo cuentan las oportunidades de esas
 //! marcas, aplicado dentro del SQL) y el [`Momento`] (la hora y la zona de la empresa, con la que la base cuenta «hoy»).
 
 use crate::alcance::Alcance;

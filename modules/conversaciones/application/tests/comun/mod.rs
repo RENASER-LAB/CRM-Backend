@@ -49,7 +49,7 @@ pub const TELEFONO_LINEA_B: &str = "+51900000318";
 /// Las cuentas de servicio (`client_id` de Keycloak) del número A y del B.
 pub const CLIENTE_A: &str = "bot-a";
 pub const CLIENTE_B: &str = "bot-b";
-/// Dos marcas de la empresa (spec 027): la A es la del número `LINEA` y la B, la del `LINEA_B`, cuando la prueba se las pone.
+/// Dos marcas de la empresa (spec 028): la A es la del número `LINEA` y la B, la del `LINEA_B`, cuando la prueba se las pone.
 pub const MARCA_A: MarcaId = MarcaId::desde(Uuid::from_u128(0xA1));
 pub const MARCA_B: MarcaId = MarcaId::desde(Uuid::from_u128(0xB1));
 

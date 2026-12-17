@@ -83,7 +83,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// (15) incluye buscar o crear el contacto por `contactos_api` (su propia transacción y su auditoría). Con los dos, la auditoría de la
 /// empresa suma el quinto módulo: 19 → 23.
 ///
-/// Filtro por marca (spec 027), medido: cada lectura y cada comando de chats y de seguimiento suma la lectura de las marcas que ve
+/// Filtro por marca (spec 028), medido: cada lectura y cada comando de chats y de seguimiento suma la lectura de las marcas que ve
 /// la persona (`usuarios` por su API: una transacción de 4 viajes, `BEGIN`, `set_config`, el `SELECT` y `COMMIT`, como en
 /// publicaciones): +4 en todas. En chats, los comandos que cargan el chat solo la hacen si el número tiene marca (el de esta
 /// prueba la tiene: el tope es el peor caso); `…/leido`, que no carga el chat, la hace siempre, porque el filtro va dentro de su
@@ -310,7 +310,7 @@ impl Medidor<'_> {
 }
 
 /// Carga como dueño de las tablas un número de WhatsApp (distinto en cada corrida: el teléfono es único) en la empresa, que la
-/// app no puede escribir, y devuelve ese teléfono. El número es de esa marca (spec 027): así los comandos de chats miden también
+/// app no puede escribir, y devuelve ese teléfono. El número es de esa marca (spec 028): así los comandos de chats miden también
 /// la lectura de las marcas que ve la persona, que solo se hace si el número tiene marca.
 async fn sembrar_chats(empresa: &str, cliente: &str, marca: &str) -> String {
     let telefono = comun::chats::telefono();

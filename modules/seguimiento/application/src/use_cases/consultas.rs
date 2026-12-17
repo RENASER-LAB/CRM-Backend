@@ -1,6 +1,6 @@
 //! Las consultas de seguimiento: comprueban el permiso del actor, leen vistas por los puertos de lectura y completan el nombre
 //! del contacto con `contactos`. Leer pide `seguimiento:ver`; cada persona ve lo suyo y, con `seguimiento:ver_todo`, lo de toda
-//! la empresa, y solo de las marcas que ve (spec 027): las pasan a los puertos, que filtran dentro del SQL. No usan puertos ni
+//! la empresa, y solo de las marcas que ve (spec 028): las pasan a los puertos, que filtran dentro del SQL. No usan puertos ni
 //! tipos de escritura (lo vigila `architecture-tests`).
 
 use super::acceso::{decidir, marcas_del_actor};

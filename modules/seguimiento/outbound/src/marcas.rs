@@ -1,4 +1,4 @@
-//! Consulta al módulo de usuarios por su API pública (`usuarios-api`): qué marcas ve una persona (spec 019 y 027).
+//! Consulta al módulo de usuarios por su API pública (`usuarios-api`): qué marcas ve una persona (spec 019 y 028).
 
 use kernel::{EmpresaId, ErrorAlmacen, MarcasVisibles, UsuarioId};
 use seguimiento_application::ports::outbound::LeerMarcasVisibles;

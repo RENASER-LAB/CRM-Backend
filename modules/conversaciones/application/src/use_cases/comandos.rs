@@ -1,6 +1,6 @@
 //! Los comandos del equipo: comprueban el permiso `chats:atender`, cargan el chat, aplican la transición del dominio y la
 //! guardan por los puertos de escritura con la versión leída. Toda escritura exige que la empresa exista y esté activa.
-//! Quien actúa solo toca chats de las marcas que ve (spec 027): el de una marca que no ve no existe (404). La persona que actúa sale de su membresía activa en la empresa: un admin-plataforma sin membresía no puede tomar un chat
+//! Quien actúa solo toca chats de las marcas que ve (spec 028): el de una marca que no ve no existe (404). La persona que actúa sale de su membresía activa en la empresa: un admin-plataforma sin membresía no puede tomar un chat
 //! porque no habría un asesor al que apuntar.
 
 use super::acceso::{estado_empresa, marcas_del_actor};

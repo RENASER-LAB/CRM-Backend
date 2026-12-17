@@ -1304,7 +1304,7 @@ async fn una_ficha_que_no_existe_o_no_se_ve_es_404() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Filtro por marca (spec 027)
+// Filtro por marca (spec 028)
 
 const MARCA_B: MarcaId = MarcaId::desde(Uuid::from_u128(0x88));
 
@@ -1320,7 +1320,7 @@ async fn oportunidad_en(m: &Mundo, marca: MarcaId, telefono: &str, asesor_id: u1
 
 #[tokio::test]
 async fn las_lecturas_piden_al_almacen_solo_las_marcas_que_ve_la_persona() {
-    // Aceptación: 027-R3, 027-R5
+    // Aceptación: 028-R3, 028-R5
     let m = mundo();
     m.marcas.ve_solo(persona(1), &[MARCA]);
     m.almacen.cargar_bandeja(BandejaLeida {
@@ -1396,7 +1396,7 @@ async fn las_lecturas_piden_al_almacen_solo_las_marcas_que_ve_la_persona() {
 
 #[tokio::test]
 async fn sin_el_permiso_de_ver_o_si_fallan_las_marcas_no_se_lee_nada() {
-    // Aceptación: 027-R5
+    // Aceptación: 028-R5
     // Seguridad: si no se pueden leer las marcas no se devuelve nada (se niega por defecto, no se ve todo)
     let m = mundo();
     let filtro = FiltroBandeja {
@@ -1419,7 +1419,7 @@ async fn sin_el_permiso_de_ver_o_si_fallan_las_marcas_no_se_lee_nada() {
 
 #[tokio::test]
 async fn los_comandos_sobre_una_oportunidad_de_otra_marca_dan_404_y_no_cambian_nada() {
-    // Aceptación: 027-R4, 027-A8
+    // Aceptación: 028-R4, 028-A8
     // Seguridad: quien solo tiene la marca A no mueve, no reasigna, no marca tareas ni anota en una oportunidad de la B
     let m = mundo();
     m.marcas.ve_solo(persona(1), &[MARCA]);
@@ -1471,7 +1471,7 @@ async fn los_comandos_sobre_una_oportunidad_de_otra_marca_dan_404_y_no_cambian_n
 
 #[tokio::test]
 async fn crear_en_una_marca_que_no_se_ve_da_404_y_no_crea_ni_el_contacto() {
-    // Aceptación: 027-R4, 027-A9
+    // Aceptación: 028-R4, 028-A9
     // Seguridad: quien solo tiene la marca A no abre oportunidades en la B
     let m = mundo();
     m.marcas.ve_solo(persona(1), &[MARCA]);
@@ -1496,7 +1496,7 @@ async fn crear_en_una_marca_que_no_se_ve_da_404_y_no_crea_ni_el_contacto() {
 
 #[tokio::test]
 async fn la_interaccion_del_bot_no_depende_de_las_marcas_de_las_personas() {
-    // Aceptación: 027-R6
+    // Aceptación: 028-R6
     let m = mundo();
     m.marcas.ve_solo(persona(1), &[MARCA]);
     let de_b = oportunidad_en(&m, MARCA_B, "+51987000003", 1).await;

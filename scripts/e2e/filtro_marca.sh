@@ -1,4 +1,4 @@
-# E2E del filtro por marca en chats y seguimiento (spec 027, criterio de éxito 2). No se corre solo: `scripts/e2e.sh` lo carga con
+# E2E del filtro por marca en chats y seguimiento (spec 028, criterio de éxito 2). No se corre solo: `scripts/e2e.sh` lo carga con
 # `source` y llama a `probar_filtro_marca` después de `probar_marcas_por_persona`, con el servicio ya arrancado. Usa lo que define
 # e2e.sh: $LOG (la empresa con Rosa, Administradora), $CHAT_LINEA y $LINEA2 (los dos números, con sus cuentas de bot `bot-whatsapp-a` y
 # `-b`; el primero se busca por su teléfono porque `$CANAL` ya es otro canal en este punto), $MARCA_A y $MARCA_B (las dos marcas que dejó el agente), $SEG, `sesion`, `pedir_como`, `esperar`, `comprobar` y
@@ -54,7 +54,7 @@ abrir_oportunidad() {
 }
 
 probar_filtro_marca() {
-  echo "Filtro por marca en chats y seguimiento (spec 027)"
+  echo "Filtro por marca en chats y seguimiento (spec 028)"
   sesion rosa ROSA4; sesion beto BETO4; sesion juan JUAN4
   local linea_a va vb beto chat_a chat_b op_a op_b tarea_b version estado_antes
   local bot_a bot_b ambos solo_a original gerencia juan
@@ -78,7 +78,7 @@ probar_filtro_marca() {
   pedir_como "$ROSA4" PUT "/v1/empresas/$LOG/usuarios/$beto/marcas" "{\"marcas\":[\"$MARCA_A\"]}"
   esperar "Rosa le asigna a Beto solo la marca A" 200 '.marcas | join(" ")' "$MARCA_A"
 
-  # Aceptación: 027-A1, 027-A2, 027-A3 (chats, lectura)
+  # Aceptación: 028-A1, 028-A2, 028-A3 (chats, lectura)
   comprobar "Beto ve solo el número de la marca A" "$solo_a" "$(ids_de_numeros "$BETO4")"
   comprobar "Rosa, Administradora, ve los dos números" "$ambos" "$(ids_de_numeros "$ROSA4")"
   pedir_como "$BETO4" GET "/v1/empresas/$LOG/conversaciones?limite=100"
@@ -93,7 +93,7 @@ probar_filtro_marca() {
   pedir_como "$BETO4" GET "/v1/empresas/$LOG/plantillas"
   esperar "Beto no ve las plantillas del número B" 200 '[.[] | select(.linea_id == "'"$LINEA2"'")] | length' 0
 
-  # Aceptación: 027-A4 (chats, comandos) — nada cambia.
+  # Aceptación: 028-A4 (chats, comandos) — nada cambia.
   # Seguridad: quien tiene solo la marca A no toca un chat de la marca B
   estado_antes=$(sql_empresa "$LOG" <<<"SELECT estado || ' ' || version || ' ' || coalesce(leida_hasta::text, '-') FROM conversaciones.conversaciones WHERE id = '$chat_b';")
   pedir_como "$BETO4" POST "/v1/empresas/$LOG/conversaciones/$chat_b/tomar"; esperar "Beto no toma el chat de la marca B (404)" 404
@@ -106,11 +106,11 @@ probar_filtro_marca() {
   comprobar "el chat de la marca B quedó como estaba" "$estado_antes" "$(sql_empresa "$LOG" <<<"SELECT estado || ' ' || version || ' ' || coalesce(leida_hasta::text, '-') FROM conversaciones.conversaciones WHERE id = '$chat_b';")"
   pedir_como "$BETO4" POST "/v1/empresas/$LOG/conversaciones/$chat_a/tomar"; esperar "Beto sí toma el de la marca A" 200 .estado equipo
   pedir_como "$ROSA4" POST "/v1/empresas/$LOG/conversaciones/$chat_b/tomar"; esperar "y Rosa toma el de la marca B" 200 .estado equipo
-  # Aceptación: 027-R6 — la API del bot es por número y no mira las marcas de las personas.
+  # Aceptación: 028-R6 — la API del bot es por número y no mira las marcas de las personas.
   pedir_como "$bot_b" POST "$BOTR/mensajes-entrantes" "{\"telefono_contacto\":\"+51944455599\",\"contenido\":\"Otra vez\",\"id_externo\":\"wamid.marca.bot.$RANDOM\"}"
   esperar "el bot del número B sigue atendiendo aunque Beto no lo vea" 201
 
-  # Aceptación: 027-A6 — un número sin marca lo ve todo el que ve chats.
+  # Aceptación: 028-A6 — un número sin marca lo ve todo el que ve chats.
   pedir_como "$ROSA4" PATCH "/v1/empresas/$LOG/lineas/$LINEA2" '{"version":'"$(($vb + 1))"',"marca_id":null}'
   esperar "Rosa le quita la marca al número B" 200 .marca_id null
   comprobar "Beto ve el número sin marca y el de su marca" "$ambos" "$(ids_de_numeros "$BETO4")"
@@ -119,7 +119,7 @@ probar_filtro_marca() {
   esperar "Rosa vuelve a ponerle la marca B" 200 .marca_id "$MARCA_B"
 
   echo "  (seguimiento)"
-  # Aceptación: 027-A7, 027-A8, 027-A9 (seguimiento)
+  # Aceptación: 028-A7, 028-A8, 028-A9 (seguimiento)
   abrir_oportunidad "$MARCA_A" "$beto" 11; op_a=$OP_NUEVA
   abrir_oportunidad "$MARCA_B" "$beto" 22; op_b=$OP_NUEVA
   tarea_b=$(jq -r '.tareas[0].id' <<<"$CUERPO")
@@ -145,7 +145,7 @@ probar_filtro_marca() {
   pedir_como "$BETO4" POST "$SEG/oportunidades" "{\"telefono\":\"+51987777999\",\"marca_id\":\"$MARCA_B\"}"; esperar "Beto no abre una oportunidad en la marca B (404)" 404
   pedir_como "$BETO4" POST "$SEG/oportunidades" "{\"telefono\":\"+51987777999\",\"marca_id\":\"$MARCA_A\"}"; esperar "en la marca A sí (201)" 201
 
-  # Aceptación: 027-A5, 027-A10 — Gerencia y el Administrador ven todo aunque tengan marcas; quitarlas devuelve todo.
+  # Aceptación: 028-A5, 028-A10 — Gerencia y el Administrador ven todo aunque tengan marcas; quitarlas devuelve todo.
   pedir_como "$ROSA4" GET "/v1/empresas/$LOG/roles"
   gerencia=$(jq -r '.[] | select(.nombre=="Gerencia") | .id' <<<"$CUERPO")
   pedir_como "$ROSA4" GET "/v1/empresas/$LOG/usuarios?limite=100"

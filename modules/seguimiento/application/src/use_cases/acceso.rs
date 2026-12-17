@@ -1,5 +1,5 @@
 //! Lo que comparten los dos lados para decidir el acceso: el estado de la empresa (que viene de la API del módulo de
-//! empresas), el permiso del actor, su alcance y las marcas que ve (spec 027).
+//! empresas), el permiso del actor, su alcance y las marcas que ve (spec 028).
 
 use super::error::ErrorSeguimiento;
 use crate::alcance::Alcance;

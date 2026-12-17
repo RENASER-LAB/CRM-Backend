@@ -1,4 +1,4 @@
-//! Las consultas de chats: comprueban el permiso `chats:ver` del actor, leen las marcas que ve (spec 027) y leen vistas por los
+//! Las consultas de chats: comprueban el permiso `chats:ver` del actor, leen las marcas que ve (spec 028) y leen vistas por los
 //! puertos de lectura, que filtran por ellas dentro del SQL. No usan puertos ni tipos de escritura (lo vigila `architecture-tests`).
 
 use super::acceso::{estado_empresa, marcas_del_actor};

@@ -48,8 +48,8 @@ pub(crate) struct FilaCarga {
     marca_id: Option<Uuid>,
 }
 
-/// Lee un chat, el responsable de su número (si el número tiene) y la marca de su canal (spec 026 y 027): lo que necesitan las transiciones del
-/// dominio y el filtro por marca de los comandos (spec 027), sin otro viaje.
+/// Lee un chat, el responsable de su número (si el número tiene) y la marca de su canal (spec 026 y 028): lo que necesitan las transiciones del
+/// dominio y el filtro por marca de los comandos (spec 028), sin otro viaje.
 pub(crate) const SQL_CARGAR: &str =
     "SELECT c.id, c.contacto_id, c.canal_id, c.tema, c.estado, c.asesor_id, c.motivo_cierre,
         c.ultimo_mensaje_contacto_en, c.version, l.responsable_id, ca.marca_id

@@ -86,7 +86,7 @@ impl ConsultaEquipo for Personas {
     }
 }
 
-/// Las marcas que ve cada persona (spec 027): sin asignación, todas, como quien no tiene marcas asignadas. Cuenta las preguntas.
+/// Las marcas que ve cada persona (spec 028): sin asignación, todas, como quien no tiene marcas asignadas. Cuenta las preguntas.
 #[derive(Clone, Default)]
 pub struct Marcas {
     visibles: Arc<Mutex<HashMap<UsuarioId, MarcasVisibles>>>,

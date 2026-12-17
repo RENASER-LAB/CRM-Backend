@@ -37,7 +37,7 @@ pub trait ConsultaAsesores: Send + Sync {
     ) -> impl Future<Output = Result<bool, ErrorAlmacen>> + Send;
 }
 
-/// Saber qué marcas de una empresa ve una persona (spec 019 y 027, ABAC) sin depender del módulo de usuarios (DIP). La usan las
+/// Saber qué marcas de una empresa ve una persona (spec 019 y 028, ABAC) sin depender del módulo de usuarios (DIP). La usan las
 /// consultas y los comandos del equipo para ocultar (404) lo que tiene una marca que la persona no ve.
 pub trait LeerMarcasVisibles: Send + Sync {
     /// Las marcas que ve esa persona: todas, o solo las que le asignaron y siguen activas. Quien no es de la empresa no ve ninguna.

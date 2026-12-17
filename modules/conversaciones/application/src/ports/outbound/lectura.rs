@@ -1,6 +1,6 @@
 //! Puertos de salida de las consultas: leer la bandeja ya armada como vistas, sin pasar por las entidades del dominio. Los que
 //! leen algo con marca (números, chats y plantillas) reciben las [`MarcasVisibles`] de quien pregunta y las aplican dentro del SQL
-//! (spec 027): lo de una marca que no ve no existe para esa persona. Un número sin marca lo ve cualquiera.
+//! (spec 028): lo de una marca que no ve no existe para esa persona. Un número sin marca lo ve cualquiera.
 
 use crate::vista::{
     CanalVista, ChatDetalleVista, ChatResumenVista, LineaVista, PlantillaVista, RespuestaRapidaVista,

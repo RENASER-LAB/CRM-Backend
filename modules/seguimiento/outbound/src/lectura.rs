@@ -1,6 +1,6 @@
 //! Lado de las consultas del adaptador de seguimiento: SQL directo que arma las vistas, sin pasar por las entidades del
 //! dominio. Cada lectura corre en una transacción fijada a su empresa ([`transaccion_de`]), con la misma seguridad por fila que
-//! la escritura, y aplica el alcance (`asesor_id = persona`) y las marcas visibles (`marca_id = ANY(…)`, spec 027) dentro del SQL. Implementa [`LeerBandeja`], [`LeerKanban`],
+//! la escritura, y aplica el alcance (`asesor_id = persona`) y las marcas visibles (`marca_id = ANY(…)`, spec 028) dentro del SQL. Implementa [`LeerBandeja`], [`LeerKanban`],
 //! [`LeerFicha`], [`LeerTareasDeHoy`], [`LeerIndicadores`] y [`ConsultaAuditoria`]. No escribe nada (lo vigila
 //! `architecture-tests`); lo que cambia datos está en `escritura.rs`.
 

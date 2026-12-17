@@ -1426,7 +1426,7 @@ async fn reenviar_una_plantilla_vuelve_a_comprobar_que_siga_aprobada() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Filtro por marca (spec 027)
+// Filtro por marca (spec 028)
 
 /// Ana atiende solo la marca A: el número `LINEA` es de la A y el `LINEA_B`, de la B.
 fn con_marcas() -> Mundo {
@@ -1439,7 +1439,7 @@ fn con_marcas() -> Mundo {
 
 #[tokio::test]
 async fn las_lecturas_piden_al_almacen_solo_las_marcas_que_ve_la_persona() {
-    // Aceptación: 027-R1, 027-R5
+    // Aceptación: 028-R1, 028-R5
     let m = con_marcas();
     let q = consultas(&m);
     q.lineas(&solo_ve(ANA), EMPRESA).await.unwrap();
@@ -1476,7 +1476,7 @@ async fn las_lecturas_piden_al_almacen_solo_las_marcas_que_ve_la_persona() {
 
 #[tokio::test]
 async fn el_admin_de_plataforma_ve_todas_las_marcas_sin_preguntar() {
-    // Aceptación: 027-R1
+    // Aceptación: 028-R1
     let m = con_marcas();
     let admin = Actor {
         usuario: None,
@@ -1492,7 +1492,7 @@ async fn el_admin_de_plataforma_ve_todas_las_marcas_sin_preguntar() {
 
 #[tokio::test]
 async fn sin_el_permiso_de_ver_no_se_leen_las_marcas() {
-    // Aceptación: 027-R5
+    // Aceptación: 028-R5
     // Seguridad: quien no puede ver chats no provoca ni una lectura de marcas
     let m = con_marcas();
     let sin_permiso = actor(ANA, &[]);
@@ -1514,7 +1514,7 @@ async fn un_fallo_al_leer_las_marcas_niega_la_lectura() {
 
 #[tokio::test]
 async fn los_comandos_sobre_un_chat_de_otra_marca_dan_404_y_no_cambian_nada() {
-    // Aceptación: 027-R2
+    // Aceptación: 028-R2
     // Seguridad: quien solo tiene la marca A no toma, responde, pasa, devuelve, resuelve, anota ni marca leído un chat de la B
     let m = con_marcas();
     let c = comandos(&m);
@@ -1571,7 +1571,7 @@ async fn los_comandos_sobre_un_chat_de_otra_marca_dan_404_y_no_cambian_nada() {
 
 #[tokio::test]
 async fn reenviar_un_mensaje_de_un_chat_de_otra_marca_da_404() {
-    // Aceptación: 027-R2
+    // Aceptación: 028-R2
     // Seguridad: un mensaje fallido de una marca que ya no se ve no se reenvía
     let m = Mundo::nuevo();
     let chat = m.chat(EstadoConversacion::Equipo, Some(ANA), Some(ahora()));
@@ -1600,7 +1600,7 @@ async fn reenviar_un_mensaje_de_un_chat_de_otra_marca_da_404() {
 
 #[tokio::test]
 async fn lo_de_su_marca_un_numero_sin_marca_y_quien_ve_todas_siguen_funcionando() {
-    // Aceptación: 027-A5, 027-A6
+    // Aceptación: 028-A5, 028-A6
     let m = con_marcas();
     let c = comandos(&m);
     // Su marca.

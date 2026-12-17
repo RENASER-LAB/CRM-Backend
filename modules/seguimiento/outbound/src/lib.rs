@@ -24,7 +24,7 @@ macro_rules! alcance_sql {
     };
 }
 
-/// El predicado de marcas (spec 027) sobre la columna `$marca` con el arreglo de marcas visibles `$param`: nulo es que ve todas; si
+/// El predicado de marcas (spec 028) sobre la columna `$marca` con el arreglo de marcas visibles `$param`: nulo es que ve todas; si
 /// no, la marca tiene que estar en la lista. Es la única copia: la usan la lectura y la escritura, cada una con su propio
 /// parámetro (`"$7"`, `"$8"`…), que se enlaza con `MarcasVisibles::como_filtro`. Se suma al alcance (`alcance_sql!`): hacen falta
 /// las dos para ver una oportunidad.

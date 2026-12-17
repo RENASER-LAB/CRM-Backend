@@ -1,6 +1,6 @@
 //! Puertos de salida de los comandos: escribir oportunidades, tareas e interacciones y devolver cómo quedaron. Cada método
 //! recibe el [`Autor`] del cambio y deja su fila de auditoría en la MISMA transacción: si el cambio falla no queda fila, y si
-//! la fila falla no se guarda el cambio (018-R15). Los que tocan algo existente reciben el [`Alcance`] y las [`MarcasVisibles`] de quien actúa (spec 027): lo ajeno, y lo de una marca
+//! la fila falla no se guarda el cambio (018-R15). Los que tocan algo existente reciben el [`Alcance`] y las [`MarcasVisibles`] de quien actúa (spec 028): lo ajeno, y lo de una marca
 //! que no ve, no existe.
 
 use crate::alcance::Alcance;

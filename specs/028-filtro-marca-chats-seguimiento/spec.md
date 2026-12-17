@@ -1,4 +1,4 @@
-# 027 · Filtro por marca en chats y seguimiento (pieza D de la spec 013)
+# 028 · Filtro por marca en chats y seguimiento (pieza D de la spec 013)
 
 **Pedido por:** el dueño · **Fecha:** 2026-12-16 · **Estado:** implementada
 **Origen:** spec 019 (marcas por persona), «Aclarado» 3: «filtra todo lo que tiene marca: chats, seguimiento (leads y
@@ -7,20 +7,20 @@ agrega a `conversaciones` (017) y `seguimiento` (018). No cambia la regla de qu�
 Administrador y Gerencia todas; sin marcas asignadas todas; si no, solo las asignadas y activas).
 
 ## Requisitos
-1. **[027-R1]** Chats, lectura. Las líneas (números), la bandeja, el detalle de un chat y las plantillas solo traen lo cuya
+1. **[028-R1]** Chats, lectura. Las líneas (números), la bandeja, el detalle de un chat y las plantillas solo traen lo cuya
    marca (la de su canal, que es la del número) está entre las marcas visibles de la persona. El chat de una marca que no ve es 404 en el
    detalle.
-2. **[027-R2]** Chats, comandos. Tomar, responder, pasar, devolver al bot, resolver, anotar, marcar leído y reenviar sobre un chat de
+2. **[028-R2]** Chats, comandos. Tomar, responder, pasar, devolver al bot, resolver, anotar, marcar leído y reenviar sobre un chat de
    una marca que la persona no ve dan 404 y no cambian nada.
-3. **[027-R3]** Seguimiento, lectura. La bandeja (y sus conteos), el kanban (y sus totales), la ficha, las tareas de hoy, el resumen y el
+3. **[028-R3]** Seguimiento, lectura. La bandeja (y sus conteos), el kanban (y sus totales), la ficha, las tareas de hoy, el resumen y el
    rendimiento cuentan solo oportunidades de marcas visibles. La ficha de otra marca es 404.
-4. **[027-R4]** Seguimiento, comandos. Mover de etapa, cambiar el asesor, marcar una tarea hecha y registrar una interacción sobre una
+4. **[028-R4]** Seguimiento, comandos. Mover de etapa, cambiar el asesor, marcar una tarea hecha y registrar una interacción sobre una
    oportunidad de una marca que no ve dan 404. Crear una oportunidad en una marca que no ve da 404 (la marca «no existe» para
    esa persona, igual que al pedir una publicación).
-5. **[027-R5]** El filtro va dentro del SQL. Cada consulta recibe las marcas como un parámetro (`marca_id = ANY($n)`; `Todas` es
+5. **[028-R5]** El filtro va dentro del SQL. Cada consulta recibe las marcas como un parámetro (`marca_id = ANY($n)`; `Todas` es
    sin filtro): no se lee y se descarta en Rust. El único viaje extra por pedido es leer las marcas visibles (una transacción
    de 4 sentencias, como en publicaciones).
-6. **[027-R6]** La API del bot no cambia (es por número, con su cuenta de servicio).
+6. **[028-R6]** La API del bot no cambia (es por número, con su cuenta de servicio).
 
 ## Decisiones
 - **D1 · Un número sin marca lo ve todo el que ve chats.** La marca de un chat es la de su canal (`canales.marca_id`, spec 026; en un
@@ -39,16 +39,16 @@ Administrador y Gerencia todas; sin marcas asignadas todas; si no, solo las asig
   que sale por la API del bot (anotar lo que dijo el bot) usa `Todas`.
 
 ## Escenarios (aceptación)
-1. **[027-A1]** Dada Ana (Marketing) con solo la marca A y números de las marcas A y B, cuando lista los números, entonces ve solo el de A.
-2. **[027-A2]** Dados chats de A y de B, cuando Ana lista la bandeja, entonces solo ve los de A (también con `linea` de B: vacía).
-3. **[027-A3]** Cuando Ana abre el chat de B, entonces 404; el de A, 200.
-4. **[027-A4]** Cuando Ana intenta tomar, responder, pasar, resolver, anotar, marcar leído o reenviar sobre el chat de B, entonces 404 y el chat no cambia.
-5. **[027-A5]** Gerencia, y quien no tiene marcas asignadas, ven los dos números y los dos chats.
-6. **[027-A6]** Un número sin marca lo ve Ana.
-7. **[027-A7]** Dadas oportunidades de A y de B, cuando Ana abre la bandeja, el kanban, las tareas de hoy, el resumen y el rendimiento, entonces solo cuentan las de A.
-8. **[027-A8]** Cuando Ana pide la ficha, mueve la etapa, cambia el asesor, marca la tarea o registra una interacción de una oportunidad de B, entonces 404 y no cambia nada.
-9. **[027-A9]** Cuando Ana crea una oportunidad en la marca B, entonces 404; en la A, 201.
-10. **[027-A10]** Gerencia ve y mueve las dos marcas.
+1. **[028-A1]** Dada Ana (Marketing) con solo la marca A y números de las marcas A y B, cuando lista los números, entonces ve solo el de A.
+2. **[028-A2]** Dados chats de A y de B, cuando Ana lista la bandeja, entonces solo ve los de A (también con `linea` de B: vacía).
+3. **[028-A3]** Cuando Ana abre el chat de B, entonces 404; el de A, 200.
+4. **[028-A4]** Cuando Ana intenta tomar, responder, pasar, resolver, anotar, marcar leído o reenviar sobre el chat de B, entonces 404 y el chat no cambia.
+5. **[028-A5]** Gerencia, y quien no tiene marcas asignadas, ven los dos números y los dos chats.
+6. **[028-A6]** Un número sin marca lo ve Ana.
+7. **[028-A7]** Dadas oportunidades de A y de B, cuando Ana abre la bandeja, el kanban, las tareas de hoy, el resumen y el rendimiento, entonces solo cuentan las de A.
+8. **[028-A8]** Cuando Ana pide la ficha, mueve la etapa, cambia el asesor, marca la tarea o registra una interacción de una oportunidad de B, entonces 404 y no cambia nada.
+9. **[028-A9]** Cuando Ana crea una oportunidad en la marca B, entonces 404; en la A, 201.
+10. **[028-A10]** Gerencia ve y mueve las dos marcas.
 
 ## Criterios de éxito
 1. `scripts/verificar.sh` en 0, con las pruebas de seguridad que fallan a propósito si se quita el filtro.

@@ -233,7 +233,7 @@ pub fn marcas_visibles_de_usuarios(
 }
 
 /// El servicio de consultas de usuarios que sí sabe qué marcas ve cada persona ([`PersonasConMarcas`]): lo comparten publicaciones
-/// (por [`marcas_visibles_de_usuarios`]), chats y seguimiento (spec 027), cada uno con su adaptador a `usuarios_api::ConsultaPersonas`.
+/// (por [`marcas_visibles_de_usuarios`]), chats y seguimiento (spec 028), cada uno con su adaptador a `usuarios_api::ConsultaPersonas`.
 pub fn personas_con_marcas(pool: &PgPool, empresas: &Arc<ConsultasDeEmpresas>) -> PersonasConMarcas {
     let marcas = Arc::new(ServicioConsultasMarcas::nuevo(
         LecturaMarcasPg::nuevo(pool.clone()),
@@ -289,7 +289,7 @@ fn servicios_de_chats(
     usuarios: &Arc<ConsultasDeUsuarios>,
     contactos: &Arc<ComandosDeContactos>,
 ) -> ServiciosDeChats {
-    // Las marcas que ve cada persona (spec 027): un solo servicio de usuarios con las marcas, para comandos y consultas.
+    // Las marcas que ve cada persona (spec 028): un solo servicio de usuarios con las marcas, para comandos y consultas.
     let personas = Arc::new(personas_con_marcas(pool, empresas));
     (
         Arc::new(ServicioComandosChats::nuevo(
@@ -330,7 +330,7 @@ pub fn servicios_de_seguimiento(
 ) -> (Arc<ComandosDeSeguimiento>, Arc<ConsultasDeSeguimiento>) {
     let contactos =
         || ContactosParaSeguimiento(Arc::clone(comandos_contactos), Arc::clone(consultas_contactos));
-    // Las marcas que ve cada persona (spec 027): un solo servicio de usuarios con las marcas, para comandos y consultas.
+    // Las marcas que ve cada persona (spec 028): un solo servicio de usuarios con las marcas, para comandos y consultas.
     let personas = Arc::new(personas_con_marcas(pool, empresas));
     (
         Arc::new(ServicioComandosSeguimiento::nuevo(
