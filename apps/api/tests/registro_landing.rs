@@ -1510,3 +1510,49 @@ async fn la_auditoria_de_crear_y_completar_no_lleva_datos_personales_y_la_app_so
     assert_eq!(puntaje, Some(9));
     assert!(respuestas.iter().all(|(_, t)| t == "otra"));
 }
+
+#[tokio::test]
+async fn la_base_rechaza_un_lead_con_una_marca_que_no_existe_o_de_otra_empresa() {
+    // Aceptación: 027-A16
+    // Seguridad: la clave foránea compuesta `leads_marca` es la última defensa: aunque el servicio fallara, la base no deja un lead
+    // con la marca de otra empresa ni con una inexistente.
+    let Some((app, pool)) = app().await else { return };
+    let (a, b) = (nueva_empresa(&app, &pool).await, nueva_empresa(&app, &pool).await);
+    let contacto = servicio(&pool)
+        .registrar(empresa_de(&a), registro(&a, "reg-1", &tel(75)))
+        .await
+        .unwrap()
+        .contacto;
+    for (nombre, marca_id) in [
+        ("de otra empresa", marca(&b, 1).valor()),
+        ("inexistente", Uuid::from_u128(0xdead)),
+    ] {
+        let mut tx = transaccion_de(&pool, empresa_de(&a)).await.unwrap();
+        let r = sqlx::query(
+            "INSERT INTO seguimiento.leads (empresa_id, contacto_id, origen, id_externo, marca_id)
+             VALUES ($1, $2, 'landing', 'directo', $3)",
+        )
+        .bind(uuid(&a))
+        .bind(contacto.valor())
+        .bind(marca_id)
+        .execute(&mut *tx)
+        .await;
+        assert_eq!(codigo(r).as_deref(), Some("23503"), "marca {nombre}");
+    }
+    // La propia sí, y sin marca (como los leads de «crear oportunidad») también.
+    let mut tx = transaccion_de(&pool, empresa_de(&a)).await.unwrap();
+    for (id, marca_id) in [("propia", Some(marca(&a, 2).valor())), ("sin-marca", None)] {
+        sqlx::query(
+            "INSERT INTO seguimiento.leads (empresa_id, contacto_id, origen, id_externo, marca_id)
+             VALUES ($1, $2, 'landing', $3, $4)",
+        )
+        .bind(uuid(&a))
+        .bind(contacto.valor())
+        .bind(id)
+        .bind(marca_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.rollback().await.unwrap();
+}
