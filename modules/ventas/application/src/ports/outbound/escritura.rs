@@ -3,7 +3,7 @@
 //! caso de uso en un cierre puro que el adaptador corre DENTRO de la transacción, con el pedido ya bloqueado (`FOR UPDATE`):
 //! así dos operaciones a la vez sobre el mismo pedido se turnan.
 
-use kernel::{Autor, ContactoId, EmpresaId, ErrorAlmacen, OportunidadId, UsuarioId};
+use kernel::{Autor, ContactoId, EmpresaId, ErrorAlmacen, MarcaId, OportunidadId, UsuarioId};
 use std::future::Future;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -162,8 +162,15 @@ pub trait ActualizarPedido: Send + Sync {
         F: FnOnce(&PedidoCargado, Uuid) -> Result<Cambio, ErrorVentas> + Send;
 }
 
-/// Buscar a qué pedido pertenece un pago o un reembolso, antes de preguntarle a otro módulo por su separación.
+/// Buscar a qué pedido pertenece un pago, y de qué marcas son los productos de un pedido, pago o reembolso (para ocultar lo
+/// que la persona no ve) antes de decidir un cambio.
 pub trait ResolverPedido: Send + Sync {
+    /// Las marcas de los productos del pedido del objetivo, o `None` si el objetivo no es de la empresa.
+    fn marcas_de(
+        &self,
+        empresa: EmpresaId,
+        objetivo: Objetivo,
+    ) -> impl Future<Output = Result<Option<Vec<MarcaId>>, ErrorAlmacen>> + Send;
     /// El pedido del pago, o `None` si el pago no es de la empresa.
     fn de_pago(
         &self,

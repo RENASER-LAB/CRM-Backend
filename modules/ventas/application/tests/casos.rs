@@ -16,7 +16,8 @@ use ventas_application::{
 };
 use ventas_domain::{ErrorVentas, EstadoProducto, Moneda, Monto, Producto, TipoProducto};
 
-type Servicio = ServicioComandosVentas<Memoria, EmpresaDoble, RelojFijo, SeparacionDoble>;
+type Servicio =
+    ServicioComandosVentas<Memoria, EmpresaDoble, RelojFijo, SeparacionDoble, MarcasDoble, CapturasMem>;
 
 fn servicio(separacion: Option<u8>) -> Servicio {
     ServicioComandosVentas::nuevo(
@@ -24,6 +25,8 @@ fn servicio(separacion: Option<u8>) -> Servicio {
         EmpresaDoble(Some(EstadoEmpresa::Activa)),
         RelojFijo,
         SeparacionDoble(separacion),
+        MarcasDoble(kernel::MarcasVisibles::Todas),
+        CapturasMem::default(),
     )
 }
 
@@ -112,6 +115,8 @@ async fn sin_permiso_o_de_otra_empresa_o_suspendida_no_se_escribe() {
         EmpresaDoble(Some(EstadoEmpresa::Suspendida)),
         RelojFijo,
         SeparacionDoble(None),
+        MarcasDoble(kernel::MarcasVisibles::Todas),
+        CapturasMem::default(),
     );
     let gestor = actor(1, &PERMISOS_VENTAS);
     let admin = kernel::Actor {
@@ -140,6 +145,8 @@ async fn sin_permiso_o_de_otra_empresa_o_suspendida_no_se_escribe() {
         EmpresaDoble(None),
         RelojFijo,
         SeparacionDoble(None),
+        MarcasDoble(kernel::MarcasVisibles::Todas),
+        CapturasMem::default(),
     );
     assert_eq!(
         sin_empresa
@@ -656,7 +663,7 @@ async fn el_reembolso_necesita_un_pago_aprobado_y_una_persona_del_equipo() {
         s.registrar_reembolso(&g, empresa(), ninguno, datos)
             .await
             .unwrap_err(),
-        ErrorServicioVentas::NoExiste("el pedido")
+        ErrorServicioVentas::NoExiste("el pago")
     );
 }
 

@@ -2,20 +2,21 @@
 //! pedido, escriben el cambio y anotan una «auditoría» en una lista. Más los actores y las horas de las pruebas.
 #![allow(dead_code)]
 
-use kernel::{Actor, Autor, EmpresaId, ErrorAlmacen, MarcaId, Membresia, Permiso, UsuarioId};
+use kernel::{Actor, Autor, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles, Membresia, Permiso, UsuarioId};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 use uuid::Uuid;
 use ventas_api::{ItemPedidoId, PagoId, PedidoId, ProductoId, ReembolsoId};
 use ventas_application::ports::outbound::{
-    ActualizarPedido, Cambio, CargarProductos, CifrasDeCobro, ConsultaEmpresa, CrearPedido, ErrorGuardar,
-    EstadoEmpresa, GuardarProducto, LeerCobros, LeerCompras, LeerProductos, Objetivo, PagoDeCifras,
-    PedidoCargado, PedidoGuardado, PedidoPorGuardar, PreguntaDeCompra, ProductoCargado, ProductoDeLista,
-    ReembolsoCargado, Reloj, ResolverPedido, SeparacionDelPedido,
+    ActualizarPedido, AlmacenDeCapturas, Cambio, CapturaLeida, CargarProductos, CifrasDeCobro,
+    ComprobanteDePago, ConsultaEmpresa, CrearPedido, ErrorCaptura, ErrorGuardar, EstadoEmpresa,
+    GuardarProducto, LeerCobros, LeerCompras, LeerComprobantes, LeerMarcasVisibles, LeerProductos, Objetivo,
+    PagoDeCifras, PedidoCargado, PedidoGuardado, PedidoPorGuardar, PreguntaDeCompra, ProductoCargado,
+    ProductoDeLista, ReembolsoCargado, Reloj, ResolverPedido, SeparacionDelPedido,
 };
 use ventas_domain::{
-    ErrorVentas, EstadoPago, EstadoPedido, Moneda, Monto, Pago, Pedido, Producto, TipoProducto,
+    Captura, ErrorVentas, EstadoPago, EstadoPedido, Moneda, Monto, Pago, Pedido, Producto, TipoProducto,
 };
 
 /// La hora fija de las pruebas: 2026-12-16 10:00 en Lima.
@@ -102,6 +103,8 @@ pub struct Estado {
 #[derive(Default)]
 pub struct Memoria {
     pub estado: Mutex<Estado>,
+    /// El comprobante de cada pago, anotado al registrarlo.
+    pub comprobantes: Mutex<HashMap<Uuid, Uuid>>,
 }
 
 impl Memoria {
@@ -209,6 +212,40 @@ impl CrearPedido for Memoria {
 }
 
 impl ResolverPedido for Memoria {
+    /// Las marcas de los productos del pedido del objetivo, o `None` si no está.
+    async fn marcas_de(
+        &self,
+        _: EmpresaId,
+        objetivo: Objetivo,
+    ) -> Result<Option<Vec<MarcaId>>, ErrorAlmacen> {
+        let e = self.estado.lock().unwrap();
+        let pedido = match objetivo {
+            Objetivo::Pedido(p) => e.pedidos.get(&p),
+            Objetivo::Pago(g) => e
+                .pedidos
+                .values()
+                .find(|p| p.pagos.iter().any(|x| x.id() == g.valor())),
+            Objetivo::Reembolso(r) => e
+                .pedidos
+                .values()
+                .find(|p| p.reembolsos.iter().any(|x| x.id == r)),
+        };
+        Ok(pedido.map(|p| {
+            let mut marcas: Vec<MarcaId> = p
+                .pedido
+                .items()
+                .iter()
+                .filter_map(|i| {
+                    e.productos
+                        .get(&ProductoId::desde(i.producto()))
+                        .map(|pr| pr.marca())
+                })
+                .collect();
+            marcas.dedup();
+            marcas
+        }))
+    }
+
     /// El pedido que tiene ese pago.
     async fn de_pago(&self, _: EmpresaId, pago: PagoId) -> Result<Option<PedidoId>, ErrorAlmacen> {
         let e = self.estado.lock().unwrap();
@@ -262,7 +299,12 @@ impl ActualizarPedido for Memoria {
                 "pedido:anular"
             }
             Cambio::EnlaceRegistrado { .. } => "enlace:crear",
-            Cambio::PagoRegistrado { pago, id_externo, .. } => {
+            Cambio::PagoRegistrado {
+                pago,
+                id_externo,
+                comprobante,
+                ..
+            } => {
                 if let Some(x) = id_externo {
                     let clave = (pago.via().como_texto().to_owned(), x.clone());
                     if e.operaciones.contains(&clave) {
@@ -271,6 +313,9 @@ impl ActualizarPedido for Memoria {
                     e.operaciones.push(clave);
                 }
                 m.pagos.push(*pago);
+                if let Some(archivo) = comprobante {
+                    self.comprobantes.lock().unwrap().insert(pago.id(), *archivo);
+                }
                 "pago:crear"
             }
             Cambio::PagoRevisado {
@@ -486,5 +531,98 @@ impl LeerCobros for &Memoria {
         items: &[ItemPedidoId],
     ) -> Result<Vec<CifrasDeCobro>, ErrorAlmacen> {
         (**self).cifras_de_items(e, items).await
+    }
+}
+
+/// Las marcas que ve el actor, fijas para la prueba.
+pub struct MarcasDoble(pub MarcasVisibles);
+
+impl LeerMarcasVisibles for MarcasDoble {
+    /// Lo mismo para cualquier persona.
+    async fn marcas_visibles(&self, _: EmpresaId, _: UsuarioId) -> Result<MarcasVisibles, ErrorAlmacen> {
+        Ok(self.0.clone())
+    }
+}
+
+/// El almacén de capturas en memoria: guarda los bytes con un id nuevo y los devuelve.
+#[derive(Default)]
+pub struct CapturasMem {
+    pub guardadas: Mutex<HashMap<Uuid, (Vec<u8>, ventas_domain::TipoCaptura)>>,
+    pub descartadas: Mutex<Vec<Uuid>>,
+}
+
+impl AlmacenDeCapturas for CapturasMem {
+    /// Guarda con un id nuevo.
+    async fn guardar(&self, _: EmpresaId, c: &Captura, _: Option<UsuarioId>) -> Result<Uuid, ErrorCaptura> {
+        let mut g = self.guardadas.lock().unwrap();
+        let id = Uuid::from_u128(5000 + g.len() as u128);
+        g.insert(id, (c.bytes().to_vec(), c.tipo()));
+        Ok(id)
+    }
+
+    /// Devuelve lo guardado.
+    async fn leer(&self, _: EmpresaId, id: Uuid) -> Result<Option<CapturaLeida>, ErrorCaptura> {
+        Ok(self
+            .guardadas
+            .lock()
+            .unwrap()
+            .get(&id)
+            .map(|(b, t)| CapturaLeida {
+                bytes: b.clone(),
+                tipo: *t,
+            }))
+    }
+
+    /// Quita lo guardado y lo anota.
+    async fn descartar(&self, _: EmpresaId, id: Uuid) -> Result<(), ErrorCaptura> {
+        self.guardadas.lock().unwrap().remove(&id);
+        self.descartadas.lock().unwrap().push(id);
+        Ok(())
+    }
+}
+
+impl LeerComprobantes for Memoria {
+    /// El comprobante del pago (el doble no los guarda: siempre `None`) y las marcas de su pedido.
+    async fn del_pago(
+        &self,
+        e: EmpresaId,
+        pago: ventas_api::PagoId,
+    ) -> Result<Option<ComprobanteDePago>, ErrorAlmacen> {
+        let marcas = self.marcas_de(e, Objetivo::Pago(pago)).await?;
+        Ok(marcas.map(|marcas| ComprobanteDePago {
+            comprobante: self.comprobantes.lock().unwrap().get(&pago.valor()).copied(),
+            marcas,
+        }))
+    }
+}
+
+impl LeerComprobantes for &Memoria {
+    /// Lo mismo que [`Memoria`].
+    async fn del_pago(
+        &self,
+        e: EmpresaId,
+        pago: ventas_api::PagoId,
+    ) -> Result<Option<ComprobanteDePago>, ErrorAlmacen> {
+        (**self).del_pago(e, pago).await
+    }
+}
+
+/// El almacén de capturas prestado, para pasarlo a las consultas sin perder el que mira la prueba.
+pub struct CapturasEnMemoria<'a>(pub &'a CapturasMem);
+
+impl AlmacenDeCapturas for CapturasEnMemoria<'_> {
+    /// Lo mismo que [`CapturasMem`].
+    async fn guardar(&self, e: EmpresaId, c: &Captura, por: Option<UsuarioId>) -> Result<Uuid, ErrorCaptura> {
+        self.0.guardar(e, c, por).await
+    }
+
+    /// Lo mismo que [`CapturasMem`].
+    async fn leer(&self, e: EmpresaId, id: Uuid) -> Result<Option<CapturaLeida>, ErrorCaptura> {
+        self.0.leer(e, id).await
+    }
+
+    /// Lo mismo que [`CapturasMem`].
+    async fn descartar(&self, e: EmpresaId, id: Uuid) -> Result<(), ErrorCaptura> {
+        self.0.descartar(e, id).await
     }
 }

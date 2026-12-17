@@ -66,6 +66,17 @@ pub struct DatosPago {
     pub enlace_pago_id: Option<EnlacePagoId>,
 }
 
+/// Registrar un pago con la imagen de su captura (la sube una persona): el tipo se saca de los bytes y tiene que coincidir con el
+/// `Content-Type` declarado.
+#[derive(Debug, Clone)]
+pub struct DatosPagoConCaptura {
+    pub via: String,
+    pub monto_centimos: i64,
+    pub id_externo: Option<String>,
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+}
+
 /// Qué se decide de un pago por revisar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Revision {
@@ -135,6 +146,15 @@ pub trait ComandosVentas: Send + Sync {
         empresa: EmpresaId,
         pedido: PedidoId,
         datos: DatosPago,
+    ) -> impl Future<Output = Result<PagoVista, ErrorServicioVentas>> + Send;
+    /// Registra un pago por revisar con su captura (`pagos:validar`): comprueba permiso, marcas y pedido ANTES de guardar los
+    /// bytes, y si el pago no se guarda no deja la captura suelta.
+    fn registrar_pago_con_captura(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        pedido: PedidoId,
+        datos: DatosPagoConCaptura,
     ) -> impl Future<Output = Result<PagoVista, ErrorServicioVentas>> + Send;
     /// Valida o rechaza un pago por revisar; al llegar a la separación, el pedido queda confirmado (`pagos:validar`).
     fn revisar_pago(

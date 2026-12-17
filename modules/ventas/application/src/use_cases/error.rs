@@ -1,6 +1,6 @@
 //! El error que comparten los casos de uso de ventas.
 
-use crate::ports::outbound::ErrorGuardar;
+use crate::ports::outbound::{ErrorCaptura, ErrorGuardar};
 use kernel::ErrorAlmacen;
 use ventas_api::ErrorVentasApi;
 use ventas_domain::ErrorVentas;
@@ -29,6 +29,9 @@ pub enum ErrorServicioVentas {
     /// Quien pide no es una persona del equipo de la empresa y la acción necesita dejar quién la hizo.
     #[error("hace falta una persona del equipo de la empresa")]
     SinPersona,
+    /// El servicio arrancó sin dónde guardar archivos: las capturas de pago no se pueden subir ni ver (503).
+    #[error("las capturas de pago no están disponibles")]
+    CapturasNoDisponibles,
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }
@@ -68,6 +71,20 @@ impl From<ErrorServicioVentas> for ErrorVentasApi {
                 campo: "ventas".into(),
                 motivo: otro.to_string(),
             },
+        }
+    }
+}
+
+impl From<ErrorCaptura> for ErrorServicioVentas {
+    /// Pasa el error del almacén de capturas al del caso de uso: sin almacén es «no disponible»; un archivo que el almacén
+    /// rechaza es un dato inválido de la captura.
+    fn from(e: ErrorCaptura) -> Self {
+        match e {
+            ErrorCaptura::SinAlmacen => Self::CapturasNoDisponibles,
+            ErrorCaptura::Invalida(_) => {
+                Self::Dominio(ErrorVentas::dato("captura", "el archivo no es válido"))
+            }
+            ErrorCaptura::Almacen(a) => Self::Almacen(a),
         }
     }
 }

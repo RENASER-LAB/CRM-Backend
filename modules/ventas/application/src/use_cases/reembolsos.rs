@@ -5,7 +5,10 @@ use super::acceso::{decidir, persona_del_equipo};
 use super::comandos::ServicioComandosVentas;
 use super::error::ErrorServicioVentas;
 use crate::ports::inbound::DatosReembolso;
-use crate::ports::outbound::{AlmacenVentas, Cambio, ConsultaEmpresa, Objetivo, Reloj, SeparacionDelPedido};
+use crate::ports::outbound::{
+    AlmacenDeCapturas, AlmacenVentas, Cambio, ConsultaEmpresa, LeerMarcasVisibles, Objetivo, Reloj,
+    SeparacionDelPedido,
+};
 use crate::vista::ReembolsoVista;
 use kernel::{Actor, Autor, EmpresaId, Permiso};
 use ventas_api::{PagoId, ReembolsoId};
@@ -21,8 +24,14 @@ fn vista(id: ReembolsoId, r: &Reembolso) -> ReembolsoVista {
     }
 }
 
-impl<A: AlmacenVentas, E: ConsultaEmpresa, R: Reloj, S: SeparacionDelPedido>
-    ServicioComandosVentas<A, E, R, S>
+impl<A, E, R, S, V, K> ServicioComandosVentas<A, E, R, S, V, K>
+where
+    A: AlmacenVentas,
+    E: ConsultaEmpresa,
+    R: Reloj,
+    S: SeparacionDelPedido,
+    V: LeerMarcasVisibles,
+    K: AlmacenDeCapturas,
 {
     /// Registra la devolución con [`Reembolso::solicitar`], contando los reembolsos que el pago ya tiene (aprobados o no).
     pub(super) async fn hacer_registrar_reembolso(
@@ -32,7 +41,9 @@ impl<A: AlmacenVentas, E: ConsultaEmpresa, R: Reloj, S: SeparacionDelPedido>
         pago: PagoId,
         d: DatosReembolso,
     ) -> Result<ReembolsoVista, ErrorServicioVentas> {
-        decidir(&self.empresas, actor, empresa, Permiso::ReembolsosRegistrar).await?;
+        decidir(&self.empresas, actor, empresa, Permiso::ReembolsosRegistrar, true).await?;
+        self.exigir_objetivo(actor, empresa, Objetivo::Pago(pago), "el pago")
+            .await?;
         let solicitante = persona_del_equipo(actor, empresa).ok_or(ErrorServicioVentas::SinPersona)?;
         let cambio = self
             .almacen
@@ -74,7 +85,9 @@ impl<A: AlmacenVentas, E: ConsultaEmpresa, R: Reloj, S: SeparacionDelPedido>
         empresa: EmpresaId,
         reembolso: ReembolsoId,
     ) -> Result<ReembolsoVista, ErrorServicioVentas> {
-        decidir(&self.empresas, actor, empresa, Permiso::ReembolsosAprobar).await?;
+        decidir(&self.empresas, actor, empresa, Permiso::ReembolsosAprobar, true).await?;
+        self.exigir_objetivo(actor, empresa, Objetivo::Reembolso(reembolso), "el reembolso")
+            .await?;
         let aprobador = persona_del_equipo(actor, empresa).ok_or(ErrorServicioVentas::SinPersona)?;
         let ahora = self.reloj.ahora();
         let cambio = self

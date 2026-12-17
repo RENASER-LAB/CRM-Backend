@@ -6,7 +6,8 @@ use super::comandos::ServicioComandosVentas;
 use super::error::ErrorServicioVentas;
 use crate::ports::inbound::{DatosPago, Revision};
 use crate::ports::outbound::{
-    AlmacenVentas, Cambio, ConsultaEmpresa, Objetivo, PedidoCargado, Reloj, SeparacionDelPedido,
+    AlmacenDeCapturas, AlmacenVentas, Cambio, ConsultaEmpresa, LeerMarcasVisibles, Objetivo, PedidoCargado,
+    Reloj, SeparacionDelPedido,
 };
 use crate::vista::PagoVista;
 use kernel::{Actor, Autor, EmpresaId, Permiso};
@@ -86,8 +87,14 @@ fn decidir_revision(
     })
 }
 
-impl<A: AlmacenVentas, E: ConsultaEmpresa, R: Reloj, S: SeparacionDelPedido>
-    ServicioComandosVentas<A, E, R, S>
+impl<A, E, R, S, V, K> ServicioComandosVentas<A, E, R, S, V, K>
+where
+    A: AlmacenVentas,
+    E: ConsultaEmpresa,
+    R: Reloj,
+    S: SeparacionDelPedido,
+    V: LeerMarcasVisibles,
+    K: AlmacenDeCapturas,
 {
     /// Registra una captura por revisar. Las pasarelas no pasan por aquí: registran sus pagos solas y nacen aprobados.
     pub(super) async fn hacer_registrar_pago(
@@ -97,7 +104,21 @@ impl<A: AlmacenVentas, E: ConsultaEmpresa, R: Reloj, S: SeparacionDelPedido>
         pedido: PedidoId,
         d: DatosPago,
     ) -> Result<PagoVista, ErrorServicioVentas> {
-        decidir(&self.empresas, actor, empresa, Permiso::PagosValidar).await?;
+        decidir(&self.empresas, actor, empresa, Permiso::PagosValidar, true).await?;
+        self.exigir_objetivo(actor, empresa, Objetivo::Pedido(pedido), "el pedido")
+            .await?;
+        self.guardar_pago(actor, empresa, pedido, d).await
+    }
+
+    /// Valida y guarda el pago bajo bloqueo del pedido, SIN volver a comprobar permiso ni marcas: quien lo llama ya lo hizo
+    /// ([`Self::hacer_registrar_pago`] y el registro con captura), así no se repiten esos viajes a la base.
+    pub(super) async fn guardar_pago(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        pedido: PedidoId,
+        d: DatosPago,
+    ) -> Result<PagoVista, ErrorServicioVentas> {
         let via = Via::desde_texto(&d.via)?;
         if via.es_pasarela() {
             return Err(ErrorVentas::dato("via", "las pasarelas registran sus pagos solas").into());
@@ -141,7 +162,9 @@ impl<A: AlmacenVentas, E: ConsultaEmpresa, R: Reloj, S: SeparacionDelPedido>
         pago: PagoId,
         revision: Revision,
     ) -> Result<PagoVista, ErrorServicioVentas> {
-        decidir(&self.empresas, actor, empresa, Permiso::PagosValidar).await?;
+        decidir(&self.empresas, actor, empresa, Permiso::PagosValidar, true).await?;
+        self.exigir_objetivo(actor, empresa, Objetivo::Pago(pago), "el pago")
+            .await?;
         let por = persona_del_equipo(actor, empresa).ok_or(ErrorServicioVentas::SinPersona)?;
         let pedido = self
             .almacen

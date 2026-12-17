@@ -7,11 +7,12 @@ pub mod use_cases;
 pub mod vista;
 
 pub use ports::inbound::{
-    CambiosProducto, ComandosVentas, DatosEnlace, DatosPago, DatosPedido, DatosProducto, DatosReembolso,
-    MontoDelEnlace, Revision,
+    CambiosProducto, ComandosVentas, ConsultasVentas, DatosEnlace, DatosPago, DatosPagoConCaptura,
+    DatosPedido, DatosProducto, DatosReembolso, MontoDelEnlace, Revision,
 };
 pub use use_cases::{
-    ErrorServicioVentas, ServicioComandosVentas, ServicioConsultasVentas, armar_pedido,
+    ErrorServicioVentas, ServicioComandosVentas, ServicioConsultasVentas, ServicioListasVentas, armar_pedido,
     armar_producto_de_evento,
 };
-pub use vista::{EnlaceVista, PagoVista, PedidoVista, ProductoVista, ReembolsoVista};
+pub use ventas_domain::{ErrorVentas, MAX_BYTES_CAPTURA};
+pub use vista::{CapturaVista, EnlaceVista, PagoVista, PedidoVista, ProductoVista, ReembolsoVista};

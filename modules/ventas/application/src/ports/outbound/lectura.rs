@@ -4,7 +4,7 @@ use kernel::{EmpresaId, ErrorAlmacen, MarcaId, UsuarioId};
 use std::future::Future;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use ventas_api::{CompraPosterior, ItemPedidoId, PedidoId, ProductoId};
+use ventas_api::{CompraPosterior, ItemPedidoId, PagoId, PedidoId, ProductoId};
 use ventas_domain::{EstadoPago, EstadoProducto, Monto, TipoProducto, Via};
 
 /// Un pago del pedido tal como lo lee la base, con lo que ya se pidió devolver de él. No es la entidad del dominio: es una
@@ -91,4 +91,21 @@ pub trait LeerCompras: Send + Sync {
         empresa: EmpresaId,
         preguntas: &[PreguntaDeCompra],
     ) -> impl Future<Output = Result<Vec<PreguntaDeCompra>, ErrorAlmacen>> + Send;
+}
+
+/// El archivo de la captura de un pago y las marcas de los productos de su pedido (para decidir si quien pregunta lo ve).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComprobanteDePago {
+    pub comprobante: Option<Uuid>,
+    pub marcas: Vec<MarcaId>,
+}
+
+/// Leer a qué captura corresponde un pago.
+pub trait LeerComprobantes: Send + Sync {
+    /// El comprobante del pago y las marcas de su pedido, o `None` si el pago no es de la empresa.
+    fn del_pago(
+        &self,
+        empresa: EmpresaId,
+        pago: PagoId,
+    ) -> impl Future<Output = Result<Option<ComprobanteDePago>, ErrorAlmacen>> + Send;
 }

@@ -54,3 +54,10 @@ pub struct ReembolsoVista {
     pub monto_centimos: i64,
     pub aprobado: bool,
 }
+
+/// La imagen de una captura de pago con su tipo, listos para devolverse.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapturaVista {
+    pub bytes: Vec<u8>,
+    pub mime: &'static str,
+}

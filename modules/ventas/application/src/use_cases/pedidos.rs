@@ -7,15 +7,13 @@ use super::comandos::ServicioComandosVentas;
 use super::error::ErrorServicioVentas;
 use crate::ports::inbound::{DatosEnlace, DatosPedido, MontoDelEnlace};
 use crate::ports::outbound::{
-    AlmacenVentas, Cambio, CargarProductos, ConsultaEmpresa, CrearPedido, Objetivo, PedidoPorGuardar, Reloj,
-    SeparacionDelPedido,
+    AlmacenDeCapturas, AlmacenVentas, Cambio, CargarProductos, ConsultaEmpresa, CrearPedido,
+    LeerMarcasVisibles, Objetivo, PedidoPorGuardar, Reloj, SeparacionDelPedido,
 };
 use crate::vista::{EnlaceVista, PedidoVista};
 use kernel::{Actor, Autor, ContactoId, EmpresaId, OportunidadId, Permiso, UsuarioId};
 use ventas_api::{EnlacePagoId, ItemNuevo, PedidoId};
-use ventas_domain::{
-    Cobro, EnlacePago, ErrorVentas, EstadoProducto, ItemPedido, Moneda, Monto, Pedido, Separacion,
-};
+use ventas_domain::{Cobro, EnlacePago, Monto, Separacion};
 
 /// Todo lo que hace falta para crear un pedido de una persona del equipo.
 pub(super) struct PedidoPorCrear {
@@ -57,8 +55,14 @@ pub(super) async fn crear_pedido_validado<A: CargarProductos + CrearPedido>(
     })
 }
 
-impl<A: AlmacenVentas, E: ConsultaEmpresa, R: Reloj, S: SeparacionDelPedido>
-    ServicioComandosVentas<A, E, R, S>
+impl<A, E, R, S, V, K> ServicioComandosVentas<A, E, R, S, V, K>
+where
+    A: AlmacenVentas,
+    E: ConsultaEmpresa,
+    R: Reloj,
+    S: SeparacionDelPedido,
+    V: LeerMarcasVisibles,
+    K: AlmacenDeCapturas,
 {
     /// Crea el pedido de una persona con [`crear_pedido_validado`]; quien lo creó queda en `creado_por` si es del equipo.
     pub(super) async fn hacer_crear_pedido(
@@ -67,7 +71,14 @@ impl<A: AlmacenVentas, E: ConsultaEmpresa, R: Reloj, S: SeparacionDelPedido>
         empresa: EmpresaId,
         d: DatosPedido,
     ) -> Result<PedidoVista, ErrorServicioVentas> {
-        decidir(&self.empresas, actor, empresa, Permiso::InscripcionesManejar).await?;
+        decidir(
+            &self.empresas,
+            actor,
+            empresa,
+            Permiso::InscripcionesManejar,
+            true,
+        )
+        .await?;
         let datos = PedidoPorCrear {
             contacto: d.contacto_id,
             oportunidad: d.oportunidad_id,
@@ -85,7 +96,16 @@ impl<A: AlmacenVentas, E: ConsultaEmpresa, R: Reloj, S: SeparacionDelPedido>
         empresa: EmpresaId,
         pedido: PedidoId,
     ) -> Result<(), ErrorServicioVentas> {
-        decidir(&self.empresas, actor, empresa, Permiso::InscripcionesManejar).await?;
+        decidir(
+            &self.empresas,
+            actor,
+            empresa,
+            Permiso::InscripcionesManejar,
+            true,
+        )
+        .await?;
+        self.exigir_objetivo(actor, empresa, Objetivo::Pedido(pedido), "el pedido")
+            .await?;
         self.almacen
             .sobre_pedido(
                 &Autor::equipo(actor),
@@ -109,7 +129,16 @@ impl<A: AlmacenVentas, E: ConsultaEmpresa, R: Reloj, S: SeparacionDelPedido>
         pedido: PedidoId,
         d: DatosEnlace,
     ) -> Result<EnlaceVista, ErrorServicioVentas> {
-        decidir(&self.empresas, actor, empresa, Permiso::InscripcionesManejar).await?;
+        decidir(
+            &self.empresas,
+            actor,
+            empresa,
+            Permiso::InscripcionesManejar,
+            true,
+        )
+        .await?;
+        self.exigir_objetivo(actor, empresa, Objetivo::Pedido(pedido), "el pedido")
+            .await?;
         let enviado_en = d.enviado.then(|| self.reloj.ahora());
         let cambio = self
             .almacen

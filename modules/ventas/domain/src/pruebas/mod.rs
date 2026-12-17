@@ -1,6 +1,7 @@
 //! Ayudas de las pruebas del dominio de ventas y la lista de sus archivos. Los casos de cobro son los de
 //! `crm-prototipo/scripts/probar-pagos.mjs`: precio S/ 280, hoy 2026-12-07 y límites 2026-12-12 (pendiente) y 2026-12-01 (vencido).
 
+mod captura;
 mod cobro;
 mod devoluciones;
 mod estado;

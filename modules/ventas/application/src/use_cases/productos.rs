@@ -4,7 +4,9 @@ use super::acceso::decidir;
 use super::comandos::ServicioComandosVentas;
 use super::error::ErrorServicioVentas;
 use crate::ports::inbound::{CambiosProducto, DatosProducto};
-use crate::ports::outbound::{AlmacenVentas, ConsultaEmpresa, Reloj, SeparacionDelPedido};
+use crate::ports::outbound::{
+    AlmacenDeCapturas, AlmacenVentas, ConsultaEmpresa, LeerMarcasVisibles, Reloj, SeparacionDelPedido,
+};
 use crate::vista::ProductoVista;
 use kernel::{Actor, Autor, EmpresaId, Permiso};
 use ventas_api::ProductoId;
@@ -26,8 +28,14 @@ impl From<(ProductoId, &Producto)> for ProductoVista {
     }
 }
 
-impl<A: AlmacenVentas, E: ConsultaEmpresa, R: Reloj, S: SeparacionDelPedido>
-    ServicioComandosVentas<A, E, R, S>
+impl<A, E, R, S, V, K> ServicioComandosVentas<A, E, R, S, V, K>
+where
+    A: AlmacenVentas,
+    E: ConsultaEmpresa,
+    R: Reloj,
+    S: SeparacionDelPedido,
+    V: LeerMarcasVisibles,
+    K: AlmacenDeCapturas,
 {
     /// Arma un producto en borrador con el dominio y lo guarda con [`crate::ports::outbound::GuardarProducto::crear`].
     pub(super) async fn hacer_crear_producto(
@@ -36,7 +44,8 @@ impl<A: AlmacenVentas, E: ConsultaEmpresa, R: Reloj, S: SeparacionDelPedido>
         empresa: EmpresaId,
         d: DatosProducto,
     ) -> Result<ProductoVista, ErrorServicioVentas> {
-        decidir(&self.empresas, actor, empresa, Permiso::ProductosManejar).await?;
+        decidir(&self.empresas, actor, empresa, Permiso::ProductosManejar, true).await?;
+        self.exigir_marca(actor, empresa, d.marca_id).await?;
         let precio = Monto::nuevo(d.precio_centimos, Moneda::desde_texto(&d.moneda)?)?;
         let tipo = TipoProducto::desde_texto(&d.tipo)?;
         let producto = Producto::nuevo(&d.nombre, tipo, precio, d.marca_id, d.responsable_id)?;
@@ -55,7 +64,8 @@ impl<A: AlmacenVentas, E: ConsultaEmpresa, R: Reloj, S: SeparacionDelPedido>
         id: ProductoId,
         c: CambiosProducto,
     ) -> Result<ProductoVista, ErrorServicioVentas> {
-        decidir(&self.empresas, actor, empresa, Permiso::ProductosManejar).await?;
+        decidir(&self.empresas, actor, empresa, Permiso::ProductosManejar, true).await?;
+        self.exigir_producto(actor, empresa, id).await?;
         let producto = self
             .almacen
             .actualizar(&Autor::equipo(actor), empresa, id, move |p| {
@@ -82,7 +92,8 @@ impl<A: AlmacenVentas, E: ConsultaEmpresa, R: Reloj, S: SeparacionDelPedido>
         id: ProductoId,
         estado: &str,
     ) -> Result<ProductoVista, ErrorServicioVentas> {
-        decidir(&self.empresas, actor, empresa, Permiso::ProductosManejar).await?;
+        decidir(&self.empresas, actor, empresa, Permiso::ProductosManejar, true).await?;
+        self.exigir_producto(actor, empresa, id).await?;
         let nuevo = EstadoProducto::desde_texto(estado)?;
         let producto = self
             .almacen

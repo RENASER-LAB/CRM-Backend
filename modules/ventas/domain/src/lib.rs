@@ -2,6 +2,7 @@
 //! etapa y excepción) y el reembolso, con sus transiciones. No conoce HTTP, base de datos ni runtime (ARCH-01) y no lee la
 //! hora: la recibe como dato (ARCH-05). Porta las reglas de cobro de `src/modulos/pagos/reglas.ts` del frontend (spec 020, T1).
 
+mod captura;
 mod cobro;
 mod enlace;
 mod error;
@@ -15,6 +16,7 @@ mod producto;
 mod pruebas;
 mod reembolso;
 
+pub use captura::{Captura, MAX_BYTES_CAPTURA, TipoCaptura};
 pub use cobro::{Cobro, EstadoCobro, EtapaCobranza, Separacion};
 pub use enlace::{EnlacePago, MAX_URL};
 pub use error::ErrorVentas;

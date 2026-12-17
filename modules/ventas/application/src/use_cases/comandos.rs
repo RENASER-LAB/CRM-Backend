@@ -4,41 +4,58 @@
 
 use super::error::ErrorServicioVentas;
 use crate::ports::inbound::{
-    CambiosProducto, ComandosVentas, DatosEnlace, DatosPago, DatosPedido, DatosProducto, DatosReembolso,
-    Revision,
+    CambiosProducto, ComandosVentas, DatosEnlace, DatosPago, DatosPagoConCaptura, DatosPedido, DatosProducto,
+    DatosReembolso, Revision,
 };
-use crate::ports::outbound::{AlmacenVentas, ConsultaEmpresa, Reloj, SeparacionDelPedido};
+use crate::ports::outbound::{
+    AlmacenDeCapturas, AlmacenVentas, ConsultaEmpresa, LeerMarcasVisibles, Reloj, SeparacionDelPedido,
+};
 use crate::vista::{EnlaceVista, PagoVista, PedidoVista, ProductoVista, ReembolsoVista};
 use kernel::{Actor, EmpresaId};
 use ventas_api::{PagoId, PedidoId, ProductoId, ReembolsoId};
 
 /// Los comandos, genéricos sobre el almacén de escritura, la consulta a empresas, el reloj y la separación del evento (DIP).
-pub struct ServicioComandosVentas<A, E, R, S> {
+pub struct ServicioComandosVentas<A, E, R, S, V, K> {
     pub(super) almacen: A,
     pub(super) empresas: E,
     pub(super) reloj: R,
     pub(super) separacion: S,
+    pub(super) marcas: V,
+    pub(super) capturas: K,
 }
 
-impl<A, E, R, S> ServicioComandosVentas<A, E, R, S> {
+impl<A, E, R, S, V, K> ServicioComandosVentas<A, E, R, S, V, K> {
     /// El almacén de escritura: las pruebas lo usan para mirar lo que quedó guardado.
     pub fn almacen(&self) -> &A {
         &self.almacen
     }
 
+    /// El almacén de capturas: las pruebas lo usan para mirar lo que se guardó y se descartó.
+    pub fn capturas(&self) -> &K {
+        &self.capturas
+    }
+
     /// Arma el servicio con sus puertos de salida; lo compone `apps/api` y lo llaman los handlers por [`ComandosVentas`].
-    pub fn nuevo(almacen: A, empresas: E, reloj: R, separacion: S) -> Self {
+    pub fn nuevo(almacen: A, empresas: E, reloj: R, separacion: S, marcas: V, capturas: K) -> Self {
         Self {
             almacen,
             empresas,
             reloj,
             separacion,
+            marcas,
+            capturas,
         }
     }
 }
 
-impl<A: AlmacenVentas, E: ConsultaEmpresa, R: Reloj, S: SeparacionDelPedido> ComandosVentas
-    for ServicioComandosVentas<A, E, R, S>
+impl<A, E, R, S, V, K> ComandosVentas for ServicioComandosVentas<A, E, R, S, V, K>
+where
+    A: AlmacenVentas,
+    E: ConsultaEmpresa,
+    R: Reloj,
+    S: SeparacionDelPedido,
+    V: LeerMarcasVisibles,
+    K: AlmacenDeCapturas,
 {
     /// Ver `hacer_crear_producto`.
     async fn crear_producto(
@@ -107,6 +124,17 @@ impl<A: AlmacenVentas, E: ConsultaEmpresa, R: Reloj, S: SeparacionDelPedido> Com
         d: DatosPago,
     ) -> Result<PagoVista, ErrorServicioVentas> {
         self.hacer_registrar_pago(a, e, p, d).await
+    }
+
+    /// Ver `hacer_registrar_pago_con_captura`.
+    async fn registrar_pago_con_captura(
+        &self,
+        a: &Actor,
+        e: EmpresaId,
+        p: PedidoId,
+        d: DatosPagoConCaptura,
+    ) -> Result<PagoVista, ErrorServicioVentas> {
+        self.hacer_registrar_pago_con_captura(a, e, p, d).await
     }
 
     /// Ver `hacer_revisar_pago`.
