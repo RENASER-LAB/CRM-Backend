@@ -292,6 +292,11 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
     teléfono de Y, entonces el Administrador recibe 409 `alta_no_disponible`, que no dice que
     existe en otra empresa, y no se crea nada; con un teléfono de su propia empresa, 409 `ya_existe`; admin-plataforma recibe 409
     `ya_existe_en_otra_empresa`. El teléfono de Y sigue siendo de Y y la auditoría de Y no cambia.
+51. **[017-A51]** (nuevo, 2026-12-17) Seguridad: dada una base migrada hasta la 0005 con chats en `bot`, un chat cerrado con motivo `bot`, pases al `bot`,
+    mensajes de `ia`, una calificación y números con `client_id` y marca en su línea, cuando se aplica la 0006, entonces los chats en `bot` pasan a `esperando`
+    (con la versión subida), el motivo `bot` a `no_responde`, el pase al `bot` a `cola`, los mensajes de `ia` a `sistema` y la marca de la línea a su canal;
+    la tabla `calificaciones`, `client_id`, la marca de la línea, la política `del_cliente_bot` y la función `linea_del_cliente` ya no existen; la base rechaza
+    de nuevo lo retirado (23514); un chat nuevo nace `esperando`; la seguridad por fila queda forzada y `crm_app` no puede más que antes.
 
 ## Topes
 - Texto de un mensaje: 1 a 4096 caracteres. Nota del equipo: 1 a 2000. Nota del pase: 1 a 500. `id_externo`: 1 a 200. Búsqueda `q`: hasta 100 caracteres.
