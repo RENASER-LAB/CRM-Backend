@@ -336,7 +336,7 @@ async fn sembrar(pool: &sqlx::PgPool, e: &Escenario, borradores: usize) -> (Vec<
     let escritura = EscrituraPublicacionesPg::nuevo(pool.clone());
     let mut ids = Vec::new();
     for _ in 0..borradores {
-        let nueva = publicacion(e.empresa_id(), e.marca_id(), 2, vec![]);
+        let nueva = publicacion(pool, e.empresa_id(), e.marca_id(), 2, vec![]).await;
         assert!(escritura.guardar(&nueva).await.unwrap());
         ids.push(nueva.id.valor());
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
@@ -346,7 +346,7 @@ async fn sembrar(pool: &sqlx::PgPool, e: &Escenario, borradores: usize) -> (Vec<
         mensaje: "La lámina 1 no pasó el control de calidad".into(),
         lamina: Some(1),
     };
-    let lista = publicacion(e.empresa_id(), e.marca_id(), 1, vec![aviso]);
+    let lista = publicacion(pool, e.empresa_id(), e.marca_id(), 1, vec![aviso]).await;
     assert!(escritura.guardar(&lista).await.unwrap());
     let a = archivo(pool, e.empresa_id()).await;
     escritura

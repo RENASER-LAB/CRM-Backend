@@ -4,7 +4,7 @@
 
 use crate::ports::outbound::{CalcularHuella, ErrorGuardar, GuardarBytes, GuardarRegistro};
 use archivos_api::{ArchivoId, ErrorGuardarArchivo, GuardarArchivo};
-use archivos_domain::NuevoArchivo;
+use archivos_domain::{Huella, NuevoArchivo};
 use kernel::EmpresaId;
 use std::num::NonZeroU64;
 use uuid::Uuid;
@@ -55,18 +55,39 @@ where
             .map_err(|e| ErrorGuardarArchivo::Invalido(e.to_string()))?;
         let huella = self.huellas.huella_de(bytes).await?;
         let ruta = self.almacen.guardar(empresa, &huella, bytes).await?;
-        let registrado = self
-            .registro
-            .registrar(empresa, &nuevo, &huella, &ruta)
-            .await
-            .map_err(|e| match e {
-                ErrorGuardar::EmpresaNoExiste => ErrorGuardarArchivo::EmpresaNoExiste,
-                ErrorGuardar::Almacen(a) => ErrorGuardarArchivo::Almacen(a),
-            })?;
+        let registrado = self.registro.registrar(empresa, &nuevo, &huella, &ruta).await;
+        let registrado = match registrado {
+            Ok(r) => r,
+            Err(e) => {
+                let error = match e {
+                    ErrorGuardar::EmpresaNoExiste => ErrorGuardarArchivo::EmpresaNoExiste,
+                    ErrorGuardar::PersonaNoExiste => ErrorGuardarArchivo::PersonaNoExiste,
+                    // Una base caída se reintenta y el reintento reutiliza los bytes: no se quitan.
+                    ErrorGuardar::Almacen(a) => return Err(ErrorGuardarArchivo::Almacen(a)),
+                };
+                self.quitar_si_quedaron_sin_dueno(empresa, &huella).await;
+                return Err(error);
+            }
+        };
         Ok(Guardado {
             id: ArchivoId::desde(registrado.archivo.id().valor()),
             nuevo: registrado.nuevo,
         })
+    }
+}
+
+impl<H, R, B> ServicioComandosArchivos<H, R, B>
+where
+    R: GuardarRegistro,
+    B: GuardarBytes,
+{
+    /// Tras un guardado que la base rechazó para siempre (empresa o persona inexistente): quita los bytes que acaba de dejar
+    /// el almacén, salvo que otro registro de la empresa ya use esa huella (el mismo contenido guardado antes o a la vez). Si
+    /// no se puede saber o quitar, los bytes quedan: es basura sin registro y el próximo guardado válido los reutiliza.
+    async fn quitar_si_quedaron_sin_dueno(&self, empresa: EmpresaId, huella: &Huella) {
+        if matches!(self.registro.hay_registro(empresa, huella).await, Ok(false)) {
+            let _ = self.almacen.quitar(empresa, huella).await;
+        }
     }
 }
 
