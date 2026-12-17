@@ -5,9 +5,10 @@
 
 use crate::auditoria::SQL_LEER;
 use crate::filas::{FilaContacto, leer_fila};
-use contactos_api::ContactoResumen;
+use contactos_api::{ContactoResumen, DocumentoContacto};
+use contactos_application::busqueda::{CON_TILDE, SIN_TILDE};
 use contactos_application::ports::outbound::{LeerContactos, LeerResumenContacto};
-use contactos_application::{BusquedaContactos, ContactoItem, ContactoVista};
+use contactos_application::{BusquedaContactos, BusquedaPorPersona, ContactoItem, ContactoVista};
 use kernel::{
     ConsultaAuditoria, ContactoId, CursorAuditoria, EmpresaId, ErrorAlmacen, Limite, RegistroAuditoria,
 };
@@ -142,6 +143,7 @@ impl LeerResumenContacto for LecturaContactosPg {
                 correo: principal("email"),
                 whatsapp_id: principal("whatsapp_id"),
                 nombre: v.nombre,
+                documento: documento(v.tipo_documento.map(str::to_owned), v.numero_documento),
             }
         }))
     }
@@ -156,18 +158,14 @@ impl LeerResumenContacto for LecturaContactosPg {
     ) -> Result<Vec<ContactoResumen>, ErrorAlmacen> {
         let ids: Vec<Uuid> = contactos.iter().map(|c| c.valor()).collect();
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let filas: Vec<FilaResumen> = sqlx::query_as(
-            "SELECT c.id, c.nombre,
-                    (SELECT i.valor FROM contactos.contacto_identidades i
-                     WHERE i.empresa_id = c.empresa_id AND i.contacto_id = c.id AND i.tipo = 'telefono' AND i.es_principal) AS telefono,
-                    (SELECT i.valor FROM contactos.contacto_identidades i
-                     WHERE i.empresa_id = c.empresa_id AND i.contacto_id = c.id AND i.tipo = 'email' AND i.es_principal) AS correo,
-                    (SELECT i.valor FROM contactos.contacto_identidades i
-                     WHERE i.empresa_id = c.empresa_id AND i.contacto_id = c.id AND i.tipo = 'whatsapp_id' AND i.es_principal) AS whatsapp_id
+        let filas: Vec<FilaResumen> = sqlx::query_as(concat!(
+            "SELECT ",
+            columnas_resumen!(),
+            "
              FROM contactos.contactos c
              WHERE c.empresa_id = $1 AND c.id = ANY($2::uuid[])
-             ORDER BY c.id",
-        )
+             ORDER BY c.id"
+        ))
         .bind(empresa.valor())
         .bind(ids)
         .fetch_all(&mut *tx)
@@ -176,7 +174,69 @@ impl LeerResumenContacto for LecturaContactosPg {
         tx.commit().await.map_err(error_almacen)?;
         Ok(filas.into_iter().map(ContactoResumen::from).collect())
     }
+
+    /// La búsqueda en UNA sentencia de una transacción fijada a la empresa. Todo va como parámetros (sin `LIKE`): el nombre con
+    /// `translate` y `lower` contra el texto ya plegado, el documento por igualdad y el teléfono por sus últimos dígitos sobre
+    /// el valor sin el `+`. Primero los que tienen nombre, por nombre y luego por id.
+    async fn buscar(
+        &self,
+        empresa: EmpresaId,
+        b: &BusquedaPorPersona,
+        limite: u16,
+    ) -> Result<Vec<ContactoResumen>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas: Vec<FilaResumen> = sqlx::query_as(concat!(
+            "SELECT ",
+            columnas_resumen!(),
+            "
+             FROM contactos.contactos c
+             WHERE c.empresa_id = $1
+               AND (strpos(translate(lower(c.nombre), $5, $6), $2) > 0
+                    OR ($3::text IS NOT NULL AND c.numero_documento = $3)
+                    OR ($4::text IS NOT NULL AND EXISTS (
+                        SELECT 1 FROM contactos.contacto_identidades t
+                        WHERE t.empresa_id = c.empresa_id AND t.contacto_id = c.id AND t.tipo = 'telefono'
+                          AND right(t.valor, char_length($4)) = $4)))
+             ORDER BY c.nombre NULLS LAST, c.id
+             LIMIT $7"
+        ))
+        .bind(empresa.valor())
+        .bind(&b.nombre)
+        .bind(b.documento.as_deref())
+        .bind(b.digitos.as_deref())
+        .bind(CON_TILDE)
+        .bind(SIN_TILDE)
+        .bind(i64::from(limite))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(filas.into_iter().map(ContactoResumen::from).collect())
+    }
 }
+
+/// El documento del resumen, solo si están el tipo y el número (la base exige los dos o ninguno).
+fn documento(tipo: Option<String>, numero: Option<String>) -> Option<DocumentoContacto> {
+    Some(DocumentoContacto {
+        tipo: tipo?,
+        numero: numero?,
+    })
+}
+
+/// Las columnas de un [`FilaResumen`] sobre `contactos.contactos c`: el nombre, el documento y las identidades principales. Las
+/// comparten [`LeerResumenContacto::resumenes`] y [`LeerResumenContacto::buscar`].
+macro_rules! columnas_resumen {
+    () => {
+        "c.id, c.nombre, c.tipo_documento, c.numero_documento,
+                    (SELECT i.valor FROM contactos.contacto_identidades i
+                     WHERE i.empresa_id = c.empresa_id AND i.contacto_id = c.id AND i.tipo = 'telefono' AND i.es_principal) AS telefono,
+                    (SELECT i.valor FROM contactos.contacto_identidades i
+                     WHERE i.empresa_id = c.empresa_id AND i.contacto_id = c.id AND i.tipo = 'email' AND i.es_principal) AS correo,
+                    (SELECT i.valor FROM contactos.contacto_identidades i
+                     WHERE i.empresa_id = c.empresa_id AND i.contacto_id = c.id AND i.tipo = 'whatsapp_id' AND i.es_principal) AS whatsapp_id"
+    };
+}
+use columnas_resumen;
 
 /// Un resumen tal como lo devuelve la consulta por lotes.
 #[derive(FromRow)]
@@ -186,6 +246,8 @@ struct FilaResumen {
     telefono: Option<String>,
     correo: Option<String>,
     whatsapp_id: Option<String>,
+    tipo_documento: Option<String>,
+    numero_documento: Option<String>,
 }
 
 impl From<FilaResumen> for ContactoResumen {
@@ -197,6 +259,7 @@ impl From<FilaResumen> for ContactoResumen {
             telefono: f.telefono,
             correo: f.correo,
             whatsapp_id: f.whatsapp_id,
+            documento: documento(f.tipo_documento, f.numero_documento),
         }
     }
 }

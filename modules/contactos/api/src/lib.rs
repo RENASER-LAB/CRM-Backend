@@ -16,6 +16,31 @@ pub struct ContactoResumen {
     pub correo: Option<String>,
     /// El id de WhatsApp principal (a veces WhatsApp no manda el número).
     pub whatsapp_id: Option<String>,
+    /// Su documento de identidad, si se registró.
+    pub documento: Option<DocumentoContacto>,
+}
+
+/// El documento de identidad de un contacto, tal como lo guarda contactos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentoContacto {
+    /// `dni`, `ce`, `ruc` o `pasaporte`.
+    pub tipo: String,
+    /// El número en mayúsculas, sin espacios.
+    pub numero: String,
+}
+
+/// Cuántos contactos devuelve como máximo [`ConsultaContactos::buscar`]: es una búsqueda para elegir a alguien, no una lista.
+pub const MAX_BUSQUEDA: u16 = 20;
+
+/// Por qué no se pudo buscar contactos.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ErrorBuscarContactos {
+    /// El texto pasa de 100 caracteres o trae caracteres de control: reintentar no lo arregla.
+    #[error("el texto de la búsqueda no sirve")]
+    TextoInvalido,
+    /// La base no respondió: se puede reintentar.
+    #[error(transparent)]
+    Almacen(#[from] ErrorAlmacen),
 }
 
 /// Lo que devuelve [`BuscarOCrearContacto::buscar_o_crear_por_telefono`]: el contacto y si se creó en esta llamada.
@@ -94,4 +119,18 @@ pub trait ConsultaContactos: Send + Sync {
         empresa: EmpresaId,
         contactos: &[ContactoId],
     ) -> impl Future<Output = Result<Vec<ContactoResumen>, ErrorResumenes>> + Send;
+
+    /// Hasta `limite` contactos de la empresa (nunca más de [`MAX_BUSQUEDA`]) que coinciden con `texto`, en UNA sentencia:
+    /// - el nombre lo contiene, sin distinguir mayúsculas ni tildes;
+    /// - el documento es exactamente ese número (sin distinguir mayúsculas ni espacios);
+    /// - si el texto son solo dígitos (con espacios, `+` o `-`), un teléfono termina en ellos: hacen falta 4 o más.
+    ///
+    /// Primero los que tienen nombre, en orden alfabético. Un texto de menos de 2 caracteres o un `limite` de 0 devuelven vacío
+    /// sin tocar la base. Lo usa la puerta del check-in para encontrar a una persona.
+    fn buscar(
+        &self,
+        empresa: EmpresaId,
+        texto: &str,
+        limite: u16,
+    ) -> impl Future<Output = Result<Vec<ContactoResumen>, ErrorBuscarContactos>> + Send;
 }

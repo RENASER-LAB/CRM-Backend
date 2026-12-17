@@ -1,6 +1,6 @@
 //! Puertos de salida de las consultas: leer contactos ya armados como vistas, sin pasar por las entidades del dominio.
 
-use crate::busqueda::BusquedaContactos;
+use crate::busqueda::{BusquedaContactos, BusquedaPorPersona};
 use crate::vista::{ContactoItem, ContactoVista};
 use contactos_api::ContactoResumen;
 use kernel::{ContactoId, EmpresaId, ErrorAlmacen, Limite};
@@ -38,5 +38,12 @@ pub trait LeerResumenContacto: Send + Sync {
         &self,
         empresa: EmpresaId,
         contactos: &[ContactoId],
+    ) -> impl Future<Output = Result<Vec<ContactoResumen>, ErrorAlmacen>> + Send;
+    /// Hasta `limite` resúmenes de la empresa que cumplen la búsqueda, en una sola sentencia. El llamador ya acotó el límite.
+    fn buscar(
+        &self,
+        empresa: EmpresaId,
+        busqueda: &BusquedaPorPersona,
+        limite: u16,
     ) -> impl Future<Output = Result<Vec<ContactoResumen>, ErrorAlmacen>> + Send;
 }

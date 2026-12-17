@@ -13,7 +13,8 @@ use axum::Router;
 use axum::http::{Method, StatusCode};
 use comun::{agregar, app_con, correo, crear_empresa, pedir, pedir_como};
 use contactos_api::{
-    BuscarOCrearContacto, ConsultaContactos, ErrorBuscarOCrear, ErrorResumenes, MAX_RESUMENES,
+    BuscarOCrearContacto, ConsultaContactos, DocumentoContacto, ErrorBuscarContactos, ErrorBuscarOCrear,
+    ErrorResumenes, MAX_RESUMENES,
 };
 use empresas_application::ServicioConsultasEmpresas;
 use empresas_outbound::LecturaEmpresasPg;
@@ -2777,5 +2778,115 @@ async fn la_migracion_0007_da_los_permisos_de_contactos_a_las_empresas_que_ya_ex
     assert!(
         forzadas,
         "la 0007 dejó sin FORCE la seguridad por fila de alguna tabla"
+    );
+}
+
+#[tokio::test]
+async fn buscar_encuentra_por_nombre_sin_tildes_por_documento_y_por_los_ultimos_digitos() {
+    // Aceptación: 015-A28
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let otra = equipo(&app).await;
+    let (_, consultas) = servicios(&pool);
+    let empresa = EmpresaId::desde(uuid(&e.empresa));
+    let rosa = crear(
+        &app,
+        &e.admin,
+        &e.empresa,
+        json!({"nombre": "Rosa María Quispe", "telefono": telefono(4321), "tipo_documento": "dni", "numero_documento": "45671234"}),
+    )
+    .await;
+    let ana = crear(
+        &app,
+        &e.admin,
+        &e.empresa,
+        json!({"nombre": "Ana Ríos", "telefono": telefono(8765)}),
+    )
+    .await;
+    crear(
+        &app,
+        &otra.admin,
+        &otra.empresa,
+        json!({"nombre": "Rosa María Ajena", "telefono": telefono(4321)}),
+    )
+    .await;
+    let ids = |r: Vec<contactos_api::ContactoResumen>| {
+        r.into_iter()
+            .map(|x| x.id.valor().to_string())
+            .collect::<Vec<_>>()
+    };
+    let id = |c: &Value| c["id"].as_str().unwrap().to_owned();
+    for (texto, esperado) in [
+        ("rosa maria", vec![id(&rosa)]),
+        ("  QUISPE ", vec![id(&rosa)]),
+        ("ríos", vec![id(&ana)]),
+        ("4567 1234", vec![id(&rosa)]),
+        ("4321", vec![id(&rosa)]),
+        ("8765", vec![id(&ana)]),
+        ("+51 98 000 4321", vec![id(&rosa)]),
+        ("98 7", vec![]),
+        ("%", vec![]),
+        ("' OR 1=1 --", vec![]),
+    ] {
+        assert_eq!(
+            ids(consultas.buscar(empresa, texto, 10).await.unwrap()),
+            esperado,
+            "{texto}"
+        );
+    }
+    let r = consultas.buscar(empresa, "45671234", 10).await.unwrap();
+    assert_eq!(
+        r[0].documento,
+        Some(DocumentoContacto {
+            tipo: "dni".into(),
+            numero: "45671234".into()
+        }),
+        "el resumen trae el documento"
+    );
+    assert_eq!(
+        consultas.resumenes(empresa, &[r[0].id]).await.unwrap()[0].documento,
+        r[0].documento
+    );
+}
+
+#[tokio::test]
+async fn buscar_respeta_su_tope_su_orden_y_rechaza_un_texto_que_no_sirve() {
+    // Aceptación: 015-A29
+    // Seguridad: la búsqueda no trae más de su tope ni acepta caracteres de control.
+    let Some((app, pool)) = app().await else { return };
+    let e = equipo(&app).await;
+    let (_, consultas) = servicios(&pool);
+    let empresa = EmpresaId::desde(uuid(&e.empresa));
+    for (n, nombre) in ["Carla Vega", "Beto Vega", "Ana Vega"].into_iter().enumerate() {
+        crear(
+            &app,
+            &e.admin,
+            &e.empresa,
+            json!({"nombre": nombre, "telefono": telefono(100 + n as u32)}),
+        )
+        .await;
+    }
+    let nombres =
+        |r: Vec<contactos_api::ContactoResumen>| r.into_iter().filter_map(|x| x.nombre).collect::<Vec<_>>();
+    assert_eq!(
+        nombres(consultas.buscar(empresa, "vega", 2).await.unwrap()),
+        vec!["Ana Vega", "Beto Vega"]
+    );
+    assert_eq!(
+        consultas.buscar(empresa, "vega", u16::MAX).await.unwrap().len(),
+        3
+    );
+    assert!(consultas.buscar(empresa, "vega", 0).await.unwrap().is_empty());
+    assert!(
+        consultas.buscar(empresa, "v", 10).await.unwrap().is_empty(),
+        "una sola letra no busca"
+    );
+    assert_eq!(
+        consultas.buscar(empresa, "ve\u{0}ga", 10).await.unwrap_err(),
+        ErrorBuscarContactos::TextoInvalido
+    );
+    assert_eq!(
+        consultas.buscar(empresa, &"a".repeat(101), 10).await.unwrap_err(),
+        ErrorBuscarContactos::TextoInvalido
     );
 }

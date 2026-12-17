@@ -4,11 +4,12 @@
 #![allow(clippy::unwrap_used)]
 
 use contactos_api::ContactoResumen;
-use contactos_application::BusquedaContactos;
+use contactos_application::busqueda::plegar;
 use contactos_application::ports::outbound::{
     ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarConsentimiento, GuardarContacto, GuardarIdentidad,
     LeerContactos, LeerResumenContacto,
 };
+use contactos_application::{BusquedaContactos, BusquedaPorPersona};
 use contactos_application::{ConsentimientoVista, ContactoItem, ContactoVista, IdentidadVista, resumen_de};
 use contactos_domain::{
     CambiosContacto, Consentimiento, Contacto, Identidad, IdentidadId, NuevaIdentidad, NuevoConsentimiento,
@@ -478,6 +479,35 @@ impl LeerResumenContacto for Almacen {
             .map(|(_, c)| resumen_de(c))
             .collect();
         v.sort_by_key(|r| r.id);
+        Ok(v)
+    }
+
+    /// Como la consulta SQL: nombre plegado que contiene, documento exacto o teléfono que termina en los dígitos; con nombre
+    /// primero, por nombre y luego por id, y hasta `limite`.
+    async fn buscar(
+        &self,
+        empresa: EmpresaId,
+        b: &BusquedaPorPersona,
+        limite: u16,
+    ) -> Result<Vec<ContactoResumen>, ErrorAlmacen> {
+        let e = self.estado.lock().unwrap();
+        let mut v: Vec<ContactoResumen> = e
+            .contactos
+            .iter()
+            .filter(|(x, _)| *x == empresa)
+            .map(|(_, c)| resumen_de(c))
+            .filter(|r| {
+                r.nombre.as_deref().is_some_and(|n| plegar(n).contains(&b.nombre))
+                    || b.documento
+                        .as_ref()
+                        .is_some_and(|d| r.documento.as_ref().is_some_and(|x| &x.numero == d))
+                    || b.digitos
+                        .as_ref()
+                        .is_some_and(|d| r.telefono.as_ref().is_some_and(|t| t.ends_with(d.as_str())))
+            })
+            .collect();
+        v.sort_by(|a, z| (a.nombre.is_none(), &a.nombre, a.id).cmp(&(z.nombre.is_none(), &z.nombre, z.id)));
+        v.truncate(usize::from(limite));
         Ok(v)
     }
 }
