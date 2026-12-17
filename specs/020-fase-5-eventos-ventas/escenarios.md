@@ -32,6 +32,8 @@ pruebas** (forma `1. **[020-V1]** …`). Al cerrar T7 no debe quedar ninguno sol
 - **020-V9** La misma operación externa no se registra dos veces, tampoco con dos pedidos a la vez.
 - **020-V10** El reembolso lo registra una persona y lo aprueba otra con permiso; dos reembolsos a la vez no pasan del pago.
 - **020-V11** Seguridad: ninguna tabla de ventas deja ver ni escribir lo de otra empresa (RLS rota a propósito).
+- **020-V15** Una oportunidad solo apunta a un producto de su empresa y de su marca (migración 0004 de ventas, aclarado 26); una
+  oportunidad vieja con un producto huérfano detiene la migración a la vista, sin perder datos ni dejar tablas sin FORCE.
 
 ## T4 · eventos con PostgreSQL
 - **020-E8** Crear un evento guarda producto, evento, fecha y 3 recordatorios; si algo falla, no queda nada a medias.

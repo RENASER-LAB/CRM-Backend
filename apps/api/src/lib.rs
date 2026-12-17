@@ -211,7 +211,8 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         seguimiento_outbound::ESQUEMA,
     )
     .await?;
-    // Ventas apunta a empresas (marcas), usuarios, contactos, archivos y seguimiento (oportunidades).
+    // Ventas apunta a empresas (marcas), usuarios, contactos, archivos y seguimiento (oportunidades), y su 0004 pone la clave de
+    // seguimiento.oportunidades a ventas.productos (excepción a ARCH-04, spec 020): por eso va DESPUÉS de seguimiento, nunca antes.
     bd::migrar(pool, ventas_outbound::migraciones(), ventas_outbound::ESQUEMA).await?;
     // Eventos apunta a empresas, contactos, seguimiento (leads), ventas (productos y pedidos) y conversaciones (plantillas y
     // mensajes): va al final.

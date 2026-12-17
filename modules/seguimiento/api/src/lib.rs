@@ -106,8 +106,9 @@ pub struct RegistroLanding {
     /// tabla de campañas en esta base, así que seguimiento no lo puede comprobar; el receptor de captación (spec 024) la resuelve
     /// por su código público y es quien responde por ella.
     pub campana_id: Option<CampanaId>,
-    /// El producto de la oportunidad. **Precondición de quien llama:** debe ser un producto de la misma empresa y marca. Todavía no
-    /// hay tabla de productos, así que seguimiento no lo comprueba.
+    /// El producto de la oportunidad. **Precondición de quien llama:** debe ser un producto de la misma empresa y marca. Seguimiento
+    /// no lo comprueba antes: lo exige la base con la clave `oportunidades_producto` (migración 0004 de ventas), y uno de otra marca,
+    /// de otra empresa o inexistente hace fallar el registro entero como error del almacén, sin guardar nada.
     pub producto_id: Option<Uuid>,
     /// El código público de la campaña, tal como llegó (hasta 60 caracteres).
     pub codigo_campana: Option<String>,

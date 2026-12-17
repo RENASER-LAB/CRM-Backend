@@ -109,6 +109,12 @@ enlaces_pago, pagos y reembolsos.
     `rechazado_en` y `motivo_rechazo`, con CHECK: las tres juntas, y nunca aprobada y rechazada a la vez. Es una diferencia
     con el diseño, anotada en la migración 0003 de ventas. Ruta `POST …/reembolsos/{id}/rechazo`.
 25. **La oferta automática solo para fechas futuras (2026-12-17):** desde que la fecha empieza, el trabajo no ofrece más cupos.
+26. **La clave de oportunidades a productos la pone ventas (dueño, 2026-12-17):** la del diseño
+    `seguimiento.oportunidades (empresa_id, marca_id, producto_id) → ventas.productos (empresa_id, marca_id, id)` la agrega la
+    migración 0004 de ventas, que corre DESPUÉS de seguimiento. Es una **excepción a ARCH-04** (una migración de ventas toca una
+    tabla de seguimiento): al revés no se puede, porque `ventas.pedidos` y `eventos.inscripciones` apuntan a seguimiento y se
+    formaría un círculo. La migración quita FORCE solo mientras agrega la clave (patrón de seguimiento 0007), así una oportunidad
+    vieja con un producto huérfano detiene el arranque a la vista en vez de pasar sin verse.
 
 ## Escenarios (los de `escenarios.md` que ya tienen prueba)
 ### Ventas
@@ -126,6 +132,7 @@ enlaces_pago, pagos y reembolsos.
 12. **[020-V12]** Aprobar el pago confirma la inscripción en la misma transacción, a nombre de quien lo aprobó; anular el pedido la cancela y libera su cupo.
 13. **[020-V13]** Cancelar una inscripción con pedido anula el pedido en la misma transacción (aclarado 22): ningún pago de un pedido anulado se aprueba (la captura por revisar sí se rechaza) y lo cobrado sale como excepción «anulado» hasta que se registra su devolución.
 14. **[020-V14]** Una devolución pendiente se rechaza una sola vez, con motivo, por quien puede aprobarla y nunca por quien la registró; rechazada no se aprueba, libera su monto (ni reserva el pago ni apaga una alerta) y queda auditada; la base exige las tres columnas juntas y que no esté aprobada y rechazada a la vez.
+15. **[020-V15]** Una oportunidad solo apunta a un producto de su empresa y de su marca (clave de la migración 0004 de ventas, aclarado 26); una oportunidad vieja con un producto que no existe, de otra marca o de otra empresa detiene la migración sin perder datos y sin dejar tablas sin FORCE.
 
 ### Eventos
 1. **[020-E1]** El código de entrada es `PREFIJO-0001`: las letras salen solas de las 3 primeras del nombre del evento, sin tildes («Taller de liderazgo» → `TAL`; sin letras, `EVE`), y lo escrito a mano se normaliza («tal 1» → «TAL-0001»); uno mal formado no se construye.
