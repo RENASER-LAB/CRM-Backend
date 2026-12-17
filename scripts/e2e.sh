@@ -87,10 +87,12 @@ else
   ARRANQUE_MALO=1
 fi
 # El entorno del servicio, sin su dirección: scripts/e2e/aviso_ia.sh arranca un segundo servicio con el mismo y otro puente.
+# El trabajo de ofertas de la lista de espera (spec 020) mira cada medio segundo, para que el E2E no espere un minuto.
 ENTORNO_API=(DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES RUST_LOG=info
   KEYCLOAK_EMISOR=$REALM KEYCLOAK_INTROSPECCION=$OIDC/token/introspect
   KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend CRM_ORIGENES_CORS=http://localhost:3000
-  "${CORREO[@]}" "${AGENTE[@]}")
+  "${CORREO[@]}" "${AGENTE[@]}"
+  CRM_OFERTAS_INTERVALO_MS=500)
 env "${ENTORNO_API[@]}" CRM_DIRECCION=127.0.0.1:$PUERTO ./target/debug/crm-api >"$REGISTRO" 2>&1 &
 PID=$!
 API=http://127.0.0.1:$PUERTO
@@ -605,6 +607,11 @@ source scripts/e2e/marcas_por_persona.sh; probar_marcas_por_persona
 
 # El filtro por marca en chats y seguimiento (spec 028, scripts/e2e/filtro_marca.sh): usa los números, las marcas y las personas de arriba.
 source scripts/e2e/filtro_marca.sh; probar_filtro_marca
+
+# Ventas y eventos (spec 020, scripts/e2e/fase5.sh): crear evento, inscribir, captura validada, check-in con deuda y deshacer,
+# pago duplicado con devolución aprobada por Gerencia, y una oferta de la lista de espera que vence y pasa sola al siguiente.
+# Aceptación: 020-H3, 020-H4
+source scripts/e2e/fase5.sh; probar_fase5
 
 # ZAP agrega personas a su propia empresa, con direcciones de ataque: el trabajador manda sus avisos y rechaza las que no
 # son direcciones (un ERROR «correo fallido»). Se anota hasta dónde llegaba el registro para contar los correos del E2E sin

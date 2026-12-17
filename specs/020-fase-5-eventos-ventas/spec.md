@@ -97,6 +97,15 @@ enlaces_pago, pagos y reembolsos.
 20. **Código de entrada:** único dentro de cada empresa, `UNIQUE (empresa_id, codigo)` (diferencia con el diseño, que lo pedía
     global). Cada empresa empieza en 0001.
 21. **Identificadores:** UUID v7 siempre: `uuidv7()` en la base y nada de v4 en el código que no es de prueba.
+22. **Cancelar una inscripción con pedido anula el pedido (2026-12-17)**, en la misma transacción. Lo pagado aparece como excepción
+    («anulado») para devolverlo con un reembolso, y ningún pago de un pedido anulado se puede aprobar (la captura que quedó por
+    revisar sí se rechaza). Las vistas de pagos siguen mostrando lo pagado de una inscripción cancelada, como excepción y en
+    confirmados; la cobranza no la muestra.
+23. **Sin confirmación manual (2026-12-17):** se quita `POST inscripciones/{id}/confirmacion`. Una inscripción se confirma solo con
+    un pago aprobado o porque es gratis.
+24. **Se puede rechazar una devolución pendiente (2026-12-17):** la rechaza quien puede aprobarla (`reembolsos:aprobar`), con motivo,
+    auditado, y el monto se libera. **Pendiente:** `ventas.reembolsos` no tiene dónde guardar «rechazada» sin una columna nueva
+    (solo `aprobado_por` y `aprobado_en`); se le pregunta al dueño antes de tocar la tabla.
 
 ## Escenarios (los de `escenarios.md` que ya tienen prueba)
 ### Ventas
@@ -112,6 +121,7 @@ enlaces_pago, pagos y reembolsos.
 10. **[020-V10]** El reembolso lo registra una persona y lo aprueba otra con permiso; dos reembolsos a la vez no pasan del pago.
 11. **[020-V11]** Seguridad: ninguna tabla de ventas deja ver ni escribir lo de otra empresa (RLS rota a propósito).
 12. **[020-V12]** Aprobar el pago confirma la inscripción en la misma transacción, a nombre de quien lo aprobó; anular el pedido la cancela y libera su cupo.
+13. **[020-V13]** Cancelar una inscripción con pedido anula el pedido en la misma transacción (aclarado 22): ningún pago de un pedido anulado se aprueba (la captura por revisar sí se rechaza) y lo cobrado sale como excepción «anulado» hasta que se registra su devolución.
 
 ### Eventos
 1. **[020-E1]** El código de entrada es `PREFIJO-0001`: las letras salen solas de las 3 primeras del nombre del evento, sin tildes («Taller de liderazgo» → `TAL`; sin letras, `EVE`), y lo escrito a mano se normaliza («tal 1» → «TAL-0001»); uno mal formado no se construye.
@@ -125,5 +135,10 @@ enlaces_pago, pagos y reembolsos.
 9. **[020-E9]** Dos inscripciones a la vez no pasan de los cupos y nunca repiten código; dos ofertas a la vez no ofrecen el mismo cupo.
 10. **[020-E10]** Cada recordatorio programado registra su envío una sola vez por inscripción.
 11. **[020-E11]** Seguridad: ninguna tabla de eventos deja ver ni escribir lo de otra empresa (RLS rota a propósito).
+12. **[020-E12]** El trabajo supervisado encuentra en todas las empresas las ofertas vencidas y ofrece al siguiente sin que nadie lo pida, auditado como sistema; dos servicios a la vez no ofrecen dos veces el mismo cupo, solo ve la lista de espera (no la escribe) y cada cambio va por la transacción de su empresa.
 
 ### HTTP y E2E
+1. **[020-H1]** Cada ruta de eventos responde 401 sin sesión, 403 sin el permiso y 404 para lo de otra empresa (las de ventas, en su propia prueba).
+2. **[020-H2]** Las tres pantallas del frontend reciben lo que hoy muestran: eventos con embudo y recordatorios, pagos por evento, excepciones, confirmados, cobranza y puerta.
+3. **[020-H3]** E2E: crear evento, inscribir, subir captura, validar (confirma la inscripción), hacer check-in con deuda y deshacerlo.
+4. **[020-H4]** E2E: pago duplicado con su devolución registrada por Atención y aprobada por Gerencia, y una oferta vencida de la lista de espera que pasa sola al siguiente.

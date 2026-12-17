@@ -44,6 +44,9 @@ pruebas** (forma `1. **[020-V1]** …`). Al cerrar T7 no debe quedar ninguno sol
 - **020-E12** El trabajo supervisado vence las ofertas de más de 12 horas y ofrece al siguiente; con dos servicios a la vez no
   ofrece dos veces el mismo cupo.
 
+- **020-V13** Cancelar una inscripción con pedido anula el pedido en la misma transacción (aclarado 22): ningún pago suyo se
+  aprueba y lo cobrado sale como excepción «anulado» hasta registrar su devolución.
+
 ## T6 · HTTP
 - **020-H1** Cada ruta responde 401 sin sesión, 403 sin el permiso y 404 para lo de otra empresa.
 - **020-H2** Las tres pantallas del frontend reciben lo que hoy muestran: eventos con embudo, pagos por evento, excepciones,
