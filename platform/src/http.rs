@@ -319,7 +319,7 @@ fn rechazo_ruta(e: PathRejection) -> ErrorHttp {
 
 /// La capa que pone `X-Content-Type-Options: nosniff` en toda respuesta, para que un navegador no adivine el tipo del contenido
 /// (issue #8). No pisa la cabecera si ya viene. La usan [`con_capas`] (por fuera de todo lo demás, así también la llevan el 404, el
-/// 405, los errores de las capas y `/v1/bot`) y [`con_cors`] (el preflight `OPTIONS` se responde antes de llegar a las rutas).
+/// 405 y los errores de las capas) y [`con_cors`] (el preflight `OPTIONS` se responde antes de llegar a las rutas).
 fn sin_adivinar_tipo() -> SetResponseHeaderLayer<HeaderValue> {
     SetResponseHeaderLayer::if_not_present(
         header::X_CONTENT_TYPE_OPTIONS,

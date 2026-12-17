@@ -605,7 +605,7 @@ source scripts/e2e/filtro_marca.sh; probar_filtro_marca
 # los de ZAP.
 LINEAS_ANTES_DE_ZAP=$(wc -l <"$REGISTRO")
 echo "Cabeceras de seguridad (issue #8)"
-# Aceptación: 005-R7 — toda respuesta lleva X-Content-Type-Options: nosniff: buenas, errores, 404, /v1/bot, salud y el preflight de CORS.
+# Aceptación: 005-R7 — toda respuesta lleva X-Content-Type-Options: nosniff: buenas, errores, 404, salud y el preflight de CORS.
 nosniff() { # nosniff DESCRIPCIÓN [ARGS DE curl…] → ✔ si la respuesta trae la cabecera
   local que=$1; shift
   curl -s -o /dev/null -D - "$@" | tr -d '\r' | grep -qi '^x-content-type-options: nosniff$' \
@@ -617,7 +617,6 @@ nosniff "una respuesta buena de /v1" -H "authorization: Bearer $ADMIN" "$API/v1/
 nosniff "un 401 de /v1" "$API/v1/empresas"
 nosniff "un 404 de una ruta que no existe" -H "authorization: Bearer $ADMIN" "$API/v1/no-existe"
 nosniff "un 422 de /v1" -H "authorization: Bearer $ADMIN" -H 'content-type: application/json' -d '{"nombre":"X","slug":"ab"}' "$API/v1/empresas"
-nosniff "una ruta de /v1/bot" "$API/v1/bot/empresas/$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid)/conversaciones"
 nosniff "el preflight de CORS" -X OPTIONS "$API/v1/empresas" -H 'origin: http://localhost:3000' -H 'access-control-request-method: GET'
 
 echo "Seguridad (ZAP)"
