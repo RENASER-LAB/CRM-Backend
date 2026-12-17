@@ -160,7 +160,6 @@ impl IntrospeccionKeycloak {
             correo: extra.email.clone(),
             correo_verificado: extra.email_verified.unwrap_or(false),
             roles: extra.realm_access.clone().map(|a| a.roles).unwrap_or_default(),
-            cliente: r.client_id().map(|c| c.as_str().to_owned()),
         }
     }
 }

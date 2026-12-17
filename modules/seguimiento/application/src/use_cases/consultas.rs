@@ -380,7 +380,7 @@ fn armar_ficha(f: FichaLeida, contacto: ContactoVista, ahora: OffsetDateTime) ->
                 tipo: e.es_interaccion.then_some(e.tipo_o_etapa),
                 texto: e.texto,
                 etapa: (!e.es_interaccion).then_some(e.tipo_o_etapa),
-                autor_tipo: if e.de_bot { "bot" } else { "equipo" },
+                autor_tipo: "equipo",
                 autor_id: e.autor_id,
             })
             .collect(),

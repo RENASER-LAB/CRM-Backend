@@ -82,26 +82,26 @@ Corto a propósito: lo viejo se borra (queda en git).
   fallando»). Decisiones del agente por confirmar con el dueño: al final de la spec.
 
 ## Estado verificado — 2026-12-16 (chats, rama `feature/fase-3-chats`, sobre `feature/fase-3-contactos` y `feature/usuarios-con-permiso`)
-- Decisiones del dueño del 2026-12-16 hechas: una cuenta de servicio del bot por número (`client_id` en la línea; la empresa y la
+- Decisiones del dueño del 2026-12-16 hechas: una cuenta de servicio por número (`client_id` en la línea, retirada el 2026-12-17; la empresa y la
   línea salen del token), permiso `chats:administrar` (solo el Administrador), marcar leído, reenviar un mensaje fallido, `GET
   …/asesores` con `usuarios_api::ConsultaPersonas::con_permiso`, y las rutas `POST`/`PATCH` de `lineas`, `plantillas` y
   `respuestas-rapidas` (con `version` y auditoría). Pruebas: `apps/api/tests/chats_administracion.rs` (017-A34 a A37).
 - Topes de viajes nuevos (`sentencias.rs`): crear número 10, editarlo 12, crear o editar plantilla o respuesta rápida 8.
 - Seguridad nueva demostrada fallando (cada ruptura se vio caer y se restauró): sin `chats:administrar` en el caso de uso, 404 de otra
   empresa vuelto 403, responsable que no atiende aceptado y un `GRANT UPDATE (telefono_e164)` a la app.
-- `scripts/verificar.sh` y `scripts/e2e.sh` en 0 (161 comprobaciones; el E2E usa `bot-whatsapp-a` y `-b`). Sin revisor ni verificador
+- `scripts/verificar.sh` y `scripts/e2e.sh` en 0 (161 comprobaciones; el E2E usaba las cuentas de servicio por número, retiradas el 2026-12-17). Sin revisor ni verificador
   independientes todavía. Siguen pendientes del dueño las preguntas abiertas de la spec 017.
 
 ## Estado verificado — 2026-12-15 (chats, rama `feature/fase-3-chats`, sobre `feature/fase-3-contactos`)
 - Spec 017 (`specs/017-chats/`): módulo `conversaciones` de cinco crates, esquema propio con 12 tablas (seguridad por fila con
   FORCE, claves foráneas compuestas con `empresa_id`, `crm_app` sin `DELETE` ni corrección de lo que no se corrige), permisos
-  `chats:ver` y `chats:atender` (usuarios 0008), rutas del equipo en `/v1/empresas/{e}/…` y API del bot en
-  `/v1/bot/empresas/{e}/…` con su cuenta de servicio de Keycloak (`bot-whatsapp`, rol `bot`; `exigir_bot` en identidad).
+  `chats:ver` y `chats:atender` (usuarios 0008), rutas del equipo en `/v1/empresas/{e}/…` (la API de cuenta de
+  servicio por número, que tuvo esta pieza, se retiró el 2026-12-17).
 - Los mensajes del equipo salen por una cola de salida (`conversaciones.salidas`: arriendo de 120 s, 5 arriendos, lote de 50)
-  que lee y confirma el bot por la API; el contrato público es `conversaciones_api::SalidaDeMensajes`, para que Meta envíe
+  que leía y confirmaba una cuenta de servicio (retirado el 2026-12-17); el contrato público era `SalidaDeMensajes`, para que Meta envíe
   directo más adelante.
 - `scripts/verificar.sh` en 0 (546 pruebas contadas con las repeticiones de concurrencia) y `scripts/e2e.sh` en 0 (135 comprobaciones,
-  con la sección «Chats» y el bot de prueba por `client_credentials`). Seguridad demostrada fallando: 7 rupturas en la base y 10 en el
+  con la sección «Chats» y las cuentas de prueba por `client_credentials`, retiradas el 2026-12-17). Seguridad demostrada fallando: 7 rupturas en la base y 10 en el
   código, cada una vista caer y restaurada. Sin revisor ni verificador independientes todavía.
 - Pendiente del dueño: las 12 preguntas y las 6 decisiones del agente al final de la spec.
 
@@ -110,7 +110,7 @@ Corto a propósito: lo viejo se borra (queda en git).
   seguridad por fila con `FORCE`; 11 rutas bajo `/v1/empresas/{e}/seguimiento` (bandeja con estado calculado y alerta a los 15 min,
   kanban, ficha, crear, mover de etapa con versión, asesor, tarea hecha, interacción, tareas de hoy, resumen y rendimiento).
   Cada persona ve lo suyo; con `seguimiento:ver_todo`, toda la empresa. Permisos nuevos en la migración 0009 de usuarios. Crea el
-  contacto por `contactos-api`. La primera interacción humana marca `atendido_en`; la del bot (`seguimiento-api`) no.
+  contacto por `contactos-api`. La primera interacción humana marca `atendido_en`; la automática (retirada el 2026-12-17) no.
 - Pruebas: 22 de casos de uso, 25 de integración y 11 topes de viajes nuevos; las de seguridad se demostraron rompiendo a propósito
   (RLS apagada, `DELETE` y `UPDATE` dados a `crm_app`, alcance siempre «todo», permiso sin comprobar, versión sin exigir, auditoría
   sin escribir): cada una hizo fallar su prueba y se restauró. `scripts/verificar.sh` en 0 y `scripts/e2e.sh` en 0 (128 comprobaciones,
@@ -204,6 +204,20 @@ Corto a propósito: lo viejo se borra (queda en git).
   agotado (PR aparte cuando entren #17 y #21).
 - **Siguiente paso:** que el dueño revise y apruebe el PR de la spec 012.
 
+
+## Estado — 2026-12-17 (sin chatbot, rama `feature/sin-chatbot`, sobre la spec 028)
+- **El chatbot va aparte** (decisión del dueño, 2026-12-16, regla en `AGENTS.md`). Se quitó del servicio todo lo que existía para él:
+  las rutas `/v1/bot/*` y `…/devolver-al-bot`, la identidad (rol de realm `bot`, `exigir_bot`, `ResolverBot`, `CuentaBot`, los clientes
+  `bot-whatsapp-a` y `-b` del realm de prueba), `client_id` y la marca repetida de `lineas_whatsapp`, la política y la función por cuenta,
+  la tabla `calificaciones`, el estado, la sección, el motivo, el destino de pase y el autor `bot`/`ia` y el puerto
+  `RegistrarInteraccionDelBot` de `seguimiento-api` (queda `RegistrarDesdeLanding`). Migraciones nuevas: `conversaciones/0006_sin_chatbot.sql` y
+  `seguimiento/0008_sin_chatbot.sql` y `usuarios/0016_descripcion_de_chats_atender.sql`, que convierten lo guardado antes de apretar los CHECK (ver los mensajes de commit).
+- **Se queda:** la bandeja del equipo, números, plantillas, respuestas rápidas, canales y la cola de salida (`salidas`), que se lee con `SalidaDeMensajes` (arrendar y confirmar) como caso de uso interno sin ruta HTTP; el envío real
+  la usará. La recepción de un mensaje de un contacto es el caso de uso interno `RecibirMensajes` (`ServicioMensajeria`), sin ruta HTTP; el
+  E2E y la demo abren sus chats con `apps/api/examples/recibir_mensaje.rs`. Un chat nuevo nace `esperando`.
+- Las tablas del chatbot del diseño (`docs/bd/modelo.txt`) no se borraron: quedan marcadas «chatbot: aparte, a futuro».
+- Aviso: `sqlx::migrate!` no recompila al agregar un archivo de migración; tras sumar una, `touch` al `lib.rs` del crate `outbound` (o
+  `cargo clean -p <crate>`) o la prueba no la ve.
 
 ## Estado verificado — 2026-12-16 (spec 027, rama `feature/registro-landing`)
 - **Registro desde la landing** (parte de seguimiento y contactos del plan 024): `seguimiento_api::RegistrarDesdeLanding` y

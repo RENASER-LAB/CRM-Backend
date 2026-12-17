@@ -1,9 +1,9 @@
 //! Encolar una plantilla de WhatsApp para otro módulo (`conversaciones_api::EncolarPlantilla`, spec 026). Vive sobre el mismo
-//! [`ServicioComandosBot`] porque lo que deja en la cola de salida lo lee el bot (o, mañana, Meta). No hay actor: quien llama ya
+//! [`ServicioMensajeria`] porque lo que deja en la cola de salida lo enviará la conexión con WhatsApp (todavía no existe). No hay actor: quien llama ya
 //! decidió el permiso, y todo queda en la auditoría como `sistema`.
 
-use super::bot::ServicioComandosBot;
 use super::error::ErrorChats;
+use super::recepcion::ServicioMensajeria;
 use crate::ports::outbound::{ColaDePlantillas, ConsultaEmpresa, ContactosDelChat, ErrorContacto};
 use conversaciones_api::{EncolarPlantilla, ErrorEncolarPlantilla};
 use conversaciones_domain::PlantillaAEnviar;
@@ -31,7 +31,7 @@ fn de_contacto(e: ErrorContacto) -> ErrorEncolarPlantilla {
     }
 }
 
-impl<A, E, C, R> EncolarPlantilla for ServicioComandosBot<A, E, C, R>
+impl<A, E, C, R> EncolarPlantilla for ServicioMensajeria<A, E, C, R>
 where
     A: ColaDePlantillas,
     E: ConsultaEmpresa,

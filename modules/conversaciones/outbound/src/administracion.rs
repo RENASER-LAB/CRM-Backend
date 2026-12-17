@@ -21,36 +21,29 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 /// Crea el canal, la línea y sus usos en UNA sentencia. Hasta conectar Meta, el `id_externo` del canal es el teléfono. La marca
-/// (`$5`) va en la línea y en su canal, que es donde la lee la API pública de canales (spec 026).
+/// (`$5`) es la de su canal: la API pública de canales y la bandeja la leen de ahí (spec 026).
 const SQL_CREAR_LINEA: &str = "WITH c AS (
         INSERT INTO conversaciones.canales (empresa_id, plataforma, nombre, id_externo, marca_id)
         VALUES ($1, 'whatsapp', $2, $3, $5) RETURNING id),
     l AS (
-        INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164, responsable_id, marca_id, client_id)
-        SELECT $1, c.id, $3, $4, $5, $6 FROM c RETURNING canal_id),
+        INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164, responsable_id)
+        SELECT $1, c.id, $3, $4 FROM c RETURNING canal_id),
     u AS (
         INSERT INTO conversaciones.linea_usos (empresa_id, canal_id, uso)
-        SELECT $1, l.canal_id, uso FROM l, unnest($7::text[]) AS uso)
+        SELECT $1, l.canal_id, uso FROM l, unnest($6::text[]) AS uso)
     SELECT canal_id FROM l";
 
-/// Cambia el número solo si su versión es la que se leyó. Las banderas (`$4`, `$6`, `$8`) dicen qué campos cambian: así se
-/// distingue «no vino» de «vino vacío». Devuelve lo de antes y lo de ahora, para la auditoría.
-const SQL_EDITAR_LINEA: &str = "UPDATE conversaciones.lineas_whatsapp SET
-        responsable_id = CASE WHEN $4::boolean THEN $5::uuid ELSE responsable_id END,
-        marca_id = CASE WHEN $6::boolean THEN $7::uuid ELSE marca_id END,
-        client_id = CASE WHEN $8::boolean THEN $9::text ELSE client_id END,
-        version = version + 1
-    WHERE empresa_id = $1 AND canal_id = $2 AND version = $3
-    RETURNING old.responsable_id, responsable_id, old.marca_id, marca_id, old.client_id, client_id";
+/// Cambia el número solo si su versión es la que se leyó (siempre sube la versión: la marca vive en su canal, no aquí). La bandera
+/// (`$4`) dice si cambia el responsable: así se distingue «no vino» de «vino vacío». Devuelve el responsable de antes y de ahora y
+/// la marca de antes (la del canal), para la auditoría.
+const SQL_EDITAR_LINEA: &str = "UPDATE conversaciones.lineas_whatsapp l SET
+        responsable_id = CASE WHEN $4::boolean THEN $5::uuid ELSE l.responsable_id END,
+        version = l.version + 1
+    WHERE l.empresa_id = $1 AND l.canal_id = $2 AND l.version = $3
+    RETURNING old.responsable_id, l.responsable_id,
+        (SELECT c.marca_id FROM conversaciones.canales c WHERE c.empresa_id = l.empresa_id AND c.id = l.canal_id)";
 
-type CambiosDeLinea = (
-    Option<Uuid>,
-    Option<Uuid>,
-    Option<Uuid>,
-    Option<Uuid>,
-    Option<String>,
-    Option<String>,
-);
+type CambiosDeLinea = (Option<Uuid>, Option<Uuid>, Option<Uuid>);
 
 const SQL_PLANTILLA: &str = "id, canal_id, nombre, idioma, categoria, cuerpo, estado_meta, version";
 /// La fila de editar una plantilla: los ocho campos de [`FilaPlantilla`] seguidos de lo que valían antes el nombre, el idioma,
@@ -70,15 +63,13 @@ type FilaEditada = (
     String,
 );
 
-/// Traduce el error de escribir un número por el nombre de su restricción: el teléfono (también el del canal) o el `client_id`
-/// repetidos son «ya existe» y una marca que no es de la empresa (la clave foránea del canal) es «marca no existe».
+/// Traduce el error de escribir un número por el nombre de su restricción: el teléfono (también el del canal) repetido es
+/// «ya existe» y una marca que no es de la empresa (la clave foránea del canal) es «marca no existe».
 fn error_de_linea(e: sqlx::Error) -> ErrorGuardar {
     if viola_foranea(&e, "canales_marca") {
         ErrorGuardar::MarcaNoExiste
     } else if viola_unica(&e, "lineas_telefono_unico") || viola_unica(&e, "canales_externo_unico") {
         ErrorGuardar::YaExiste("teléfono")
-    } else if viola_unica(&e, "lineas_cliente_unico") {
-        ErrorGuardar::YaExiste("client_id")
     } else {
         ErrorGuardar::Almacen(error_almacen(e))
     }
@@ -133,7 +124,6 @@ impl GuardarLinea for EscrituraChatsPg {
             .bind(n.telefono.como_texto())
             .bind(n.responsable.map(UsuarioId::valor))
             .bind(n.marca)
-            .bind(n.cliente.as_ref().map(|c| c.como_texto()))
             .bind(&usos)
             .fetch_one(&mut *tx)
             .await;
@@ -148,7 +138,7 @@ impl GuardarLinea for EscrituraChatsPg {
         };
         let despues = json!({
             "nombre": n.nombre.como_texto(), "marca_id": n.marca, "responsable_id": n.responsable.map(UsuarioId::valor),
-            "client_id": n.cliente.as_ref().map(|c| c.como_texto()), "usos": usos,
+            "usos": usos,
         });
         let evento = auditoria::evento(
             empresa,
@@ -175,21 +165,16 @@ impl GuardarLinea for EscrituraChatsPg {
         c: &CambiosLinea,
     ) -> Result<LineaVista, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let cliente = c.cliente.as_ref().map(|x| x.as_ref().map(|c| c.como_texto()));
         let fila: Option<CambiosDeLinea> = sqlx::query_as(SQL_EDITAR_LINEA)
             .bind(empresa.valor())
             .bind(linea.valor())
             .bind(version.0)
             .bind(c.responsable.is_some())
             .bind(c.responsable.flatten().map(UsuarioId::valor))
-            .bind(c.marca.is_some())
-            .bind(c.marca.flatten())
-            .bind(cliente.is_some())
-            .bind(cliente.flatten())
             .fetch_optional(&mut *tx)
             .await
             .map_err(error_de_linea)?;
-        let Some((r_antes, r_ahora, m_antes, m_ahora, c_antes, c_ahora)) = fila else {
+        let Some((r_antes, r_ahora, m_antes)) = fila else {
             let existe: Option<i32> = sqlx::query_scalar(
                 "SELECT version FROM conversaciones.lineas_whatsapp WHERE empresa_id = $1 AND canal_id = $2",
             )
@@ -204,13 +189,13 @@ impl GuardarLinea for EscrituraChatsPg {
                 ErrorGuardar::NoExiste
             });
         };
+        // La marca de un número es la de su canal: se cambia ahí, en la misma transacción.
+        let m_ahora = c.marca.unwrap_or(m_antes);
         let mut campos = vec![
             ("responsable_id", json!(r_antes), json!(r_ahora)),
             ("marca_id", json!(m_antes), json!(m_ahora)),
-            ("client_id", json!(c_antes), json!(c_ahora)),
         ];
         if c.marca.is_some() {
-            // La marca vive también en el canal (la lee la API pública de canales): se cambia en la misma transacción.
             sqlx::query("UPDATE conversaciones.canales SET marca_id = $3 WHERE empresa_id = $1 AND id = $2")
                 .bind(empresa.valor())
                 .bind(linea.valor())

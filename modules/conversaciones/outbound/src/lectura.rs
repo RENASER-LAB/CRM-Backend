@@ -12,12 +12,12 @@ use conversaciones_application::ports::outbound::{
     LeerRespuestasRapidas,
 };
 use conversaciones_application::{
-    CalificacionVista, CanalVista, ChatDetalleVista, ChatResumenVista, LineaVista, MensajeVista, NotaVista,
-    PaseVista, PlantillaVista, RespuestaRapidaVista,
+    CanalVista, ChatDetalleVista, ChatResumenVista, LineaVista, MensajeVista, NotaVista, PaseVista,
+    PlantillaVista, RespuestaRapidaVista,
 };
 use conversaciones_domain::{
     AutorMensaje, Busqueda, CON_TILDE, CursorMensajes, DestinoPase, EstadoConversacion, EstadoEntrega,
-    MotivoCierre, SIN_TILDE, Tema, Temperatura, TipoMensaje,
+    MotivoCierre, SIN_TILDE, Tema, TipoMensaje,
 };
 use kernel::{
     CanalId, ConsultaAuditoria, ContactoId, ConversacionId, CursorAuditoria, EmpresaId, ErrorAlmacen, Limite,
@@ -73,7 +73,7 @@ const SQL_BANDEJA: &str = concat!(
          WHERE m.empresa_id = b.empresa_id AND m.conversacion_id = b.id AND m.autor_tipo = 'contacto'
            AND m.enviado_en > COALESCE(b.leida_hasta, '-infinity'::timestamptz)) AS no_leidos
     FROM (
-        SELECT c.*, CASE c.estado WHEN 'esperando' THEN 0 WHEN 'bot' THEN 1 WHEN 'equipo' THEN 2 ELSE 3 END AS rango
+        SELECT c.*, CASE c.estado WHEN 'esperando' THEN 0 WHEN 'equipo' THEN 1 ELSE 2 END AS rango
         FROM conversaciones.conversaciones c
         LEFT JOIN conversaciones.canales ca ON ca.empresa_id = c.empresa_id AND ca.id = c.canal_id
         WHERE c.empresa_id = $1
@@ -115,14 +115,11 @@ const SQL_MENSAJES: &str =
       AND ($3::timestamptz IS NULL OR (enviado_en, id) < ($3::timestamptz, $4::uuid))
     ORDER BY enviado_en DESC, id DESC LIMIT $5";
 
-/// El último pase a la cola (el del bot) y el último entre personas del equipo.
+/// El último pase a la cola de espera (lo que ya estaba guardado: hoy nada crea pases así) y el último entre personas del equipo.
 const SQL_PASES: &str = "SELECT DISTINCT ON (destino) destino, de_id, a_id, motivo, resumen, creado_en
     FROM conversaciones.conversacion_pases
     WHERE empresa_id = $1 AND conversacion_id = $2 AND destino IN ('cola', 'persona')
     ORDER BY destino, creado_en DESC, id DESC";
-
-const SQL_CALIFICACION: &str = "SELECT temperatura, razon, creado_en FROM conversaciones.calificaciones
-    WHERE empresa_id = $1 AND conversacion_id = $2 ORDER BY creado_en DESC, id DESC LIMIT 1";
 
 const SQL_NOTAS: &str = "SELECT id, autor_id, texto, creado_en FROM conversaciones.notas
     WHERE empresa_id = $1 AND contacto_id = $2 ORDER BY creado_en DESC, id DESC LIMIT $3";
@@ -367,7 +364,7 @@ impl LeerBandeja for LecturaChatsPg {
 
 impl LeerChat for LecturaChatsPg {
     /// En una transacción fijada a la empresa: la cabecera ([`SQL_CHAT`], que no devuelve el chat de una marca que no se ve) y, si existe, una página de mensajes, sus
-    /// pases, su calificación vigente y las notas de la persona. Los mensajes salen en orden de lectura (el más antiguo
+    /// pases y las notas de la persona. Los mensajes salen en orden de lectura (el más antiguo
     /// primero); si había uno de más, `anteriores` apunta al más antiguo que se devuelve.
     async fn chat(
         &self,
@@ -405,12 +402,6 @@ impl LeerChat for LecturaChatsPg {
             .fetch_all(&mut *tx)
             .await
             .map_err(error_almacen)?;
-        let calificacion: Option<(String, String, OffsetDateTime)> = sqlx::query_as(SQL_CALIFICACION)
-            .bind(empresa.valor())
-            .bind(chat.valor())
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(error_almacen)?;
         let notas: Vec<(Uuid, Uuid, String, OffsetDateTime)> = sqlx::query_as(SQL_NOTAS)
             .bind(empresa.valor())
             .bind(contacto)
@@ -444,15 +435,6 @@ impl LeerChat for LecturaChatsPg {
                 _ => pase_entre_asesores = Some(vista),
             }
         }
-        let calificacion = calificacion
-            .map(|(t, razon, creado_en)| {
-                Ok::<_, ErrorAlmacen>(CalificacionVista {
-                    temperatura: Temperatura::desde_texto(&t).map_err(corrupto)?,
-                    razon,
-                    creado_en,
-                })
-            })
-            .transpose()?;
         let resumen = cabecera.resumen.a_vista()?;
         Ok(Some(ChatDetalleVista {
             resumen,
@@ -465,7 +447,6 @@ impl LeerChat for LecturaChatsPg {
             anteriores,
             pase,
             pase_entre_asesores,
-            calificacion,
             notas: notas
                 .into_iter()
                 .map(|(id, autor, texto, creado_en)| NotaVista {

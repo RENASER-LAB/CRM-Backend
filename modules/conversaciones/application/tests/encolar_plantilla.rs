@@ -8,7 +8,7 @@ mod comun;
 use comun::{EMPRESA, LINEA, LINEA_B, Mundo, OTRA_EMPRESA};
 use conversaciones_api::{EncolarPlantilla, ErrorEncolarPlantilla, EstadoCanal, Plataforma};
 use conversaciones_application::ports::outbound::EstadoEmpresa;
-use conversaciones_application::{CanalVista, ServicioComandosBot};
+use conversaciones_application::{CanalVista, ServicioMensajeria};
 use kernel::{CanalId, EmpresaId, ErrorAlmacen, MarcaId, PlantillaId, Version};
 use uuid::Uuid;
 
@@ -17,7 +17,7 @@ const OTRA_MARCA: MarcaId = MarcaId::desde(Uuid::from_u128(0xA2));
 const PLANTILLA_A: PlantillaId = PlantillaId::desde(Uuid::from_u128(0x61));
 const PLANTILLA_B: PlantillaId = PlantillaId::desde(Uuid::from_u128(0x62));
 
-type Servicio = ServicioComandosBot<Mundo, Mundo, Mundo, Mundo>;
+type Servicio = ServicioMensajeria<Mundo, Mundo, Mundo, Mundo>;
 
 fn whatsapp(id: CanalId, marca: Option<MarcaId>, estado: EstadoCanal) -> CanalVista {
     CanalVista {
@@ -49,7 +49,7 @@ fn mundo() -> (Mundo, Servicio) {
         d.catalogo
             .push((EMPRESA, LINEA_B, "solo_b".into(), true, PLANTILLA_B));
     });
-    let s = ServicioComandosBot::nuevo(m.clone(), m.clone(), m.clone(), m.clone());
+    let s = ServicioMensajeria::nuevo(m.clone(), m.clone(), m.clone(), m.clone());
     (m, s)
 }
 
