@@ -63,12 +63,12 @@ ol{margin:0;padding-left:22px;display:grid;gap:12px;max-width:80ch}
 <tr><td>TikTok</td><td>Uno por cada cuenta de TikTok</td><td>2 horas; se renueva solo con otro que dura 180 días</td></tr></tbody></table></div>
 <p>Con 100 empresas son unos 100 tokens de Meta, más uno por cada cuenta de TikTok. Ni Meta ni TikTok ofrecen publicar sin guardar uno. La tabla <code>integraciones</code> guarda de quién es cada uno, su estado y dónde está; el token se guarda cifrado (pestaña «Secretos»).</p>
 <p>Fuentes: <a href="https://developers.facebook.com/docs/facebook-login/facebook-login-for-business">Facebook Login for Business</a>, <a href="https://developers.facebook.com/docs/facebook-login/security">seguridad</a> y <a href="https://developers.tiktok.com/doc/oauth-user-access-token-management">tokens de TikTok</a>.</p></div>
-<div class="box" id="ia"><h2>La IA de cada empresa: ChatGPT para el contenido, DeepSeek para el chatbot</h2>
+<div class="box" id="ia"><h2>La IA de cada empresa: su suscripción de ChatGPT o una clave de API</h2>
 <div class="scroll"><table class="den"><thead><tr><th>Tarea</th><th>Con qué trabaja</th><th>Cómo lo controla la base</th></tr></thead><tbody>
 <tr><td>Imágenes</td><td>Suscripción de ChatGPT de la empresa</td><td>Va en cola, un trabajo a la vez por cuenta</td></tr>
 <tr><td>Carruseles</td><td>La misma suscripción</td><td>Un trabajo por lámina: si falla una, se repite solo esa</td></tr>
 <tr><td>Análisis y textos</td><td>La misma suscripción</td><td>En la misma cola; si se acaba el cupo, espera</td></tr>
-<tr><td>Chatbot</td><td>DeepSeek con clave de API, siempre</td><td>Rechaza cualquier otro proveedor y la suscripción</td></tr></tbody></table></div>
+<tr><td>Vectores (embeddings)</td><td>Clave de API, de OpenAI o de DeepSeek</td><td>Rechaza la suscripción</td></tr></tbody></table></div>
 <p>Cada empresa tiene sus propias conexiones y no puede usar las de otra. La base guarda el estado de cada una y dónde está su llave, nunca la llave.</p>
 <p><b>Por confirmar con OpenAI:</b> su vía oficial para usar el plan en otras apps («Sign in with ChatGPT») hoy es para socios seleccionados, con lista de espera, y todavía no genera imágenes. Sus términos no dejan compartir una cuenta entre personas.</p>
 <p>Fuentes: <a href="https://developers.openai.com/siwc/request-client-id">acceso</a>, <a href="https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations">límites</a> y <a href="https://openai.com/policies/services-agreement/">acuerdo de servicios</a>.</p></div>
@@ -126,7 +126,7 @@ const T=[
 $('den').innerHTML=[['{{EMPRESA}} tablas','empresa_id','Proteger','La base filtra cada fila por empresa sin tener que seguir relaciones.'],
 ['oportunidades','marca_id','Proteger','Hace falta cuando aún no hay producto. Cuando lo hay, la base obliga a que coincidan.'],
 ['oportunidades, inscripciones, pedidos','contacto_id','Proteger','Impide unir el lead de una persona con la compra de otra.'],
-['ia_rutas','proveedor y metodo','Proteger','La base solo acepta el chatbot con DeepSeek y clave de API.'],
+['ia_rutas','proveedor y metodo','Proteger','Amarran la ruta a su conexión, y la base solo acepta los vectores con clave de API.'],
 ['pedido_items','precio_unitario','Recordar','Es el precio cobrado ese día, aunque mañana suba.'],
 ['leads, auditoria, webhooks_recibidos, eventos_salida','copia en JSON','Recordar','Queda tal como llegó, para revisar un reclamo.'],
 ['ia_trabajos','pedido y respuesta en JSON','Recordar','Queda lo que se pidió y lo que respondió la IA.'],

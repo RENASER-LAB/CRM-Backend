@@ -8,9 +8,7 @@
 
 mod comun;
 
-use comun::{
-    conexion, conversacion, empresa, marca, persona, pool_migrado, publicacion_con_lamina, rompe_la_clave,
-};
+use comun::{conexion, empresa, marca, persona, pool_migrado, publicacion_con_lamina, rompe_la_clave};
 use kernel::EmpresaId;
 use plataforma::bd::transaccion_de;
 use sqlx::PgPool;
@@ -122,53 +120,31 @@ async fn la_lamina_de_un_trabajo_existe_y_es_de_su_empresa() {
     assert!(rompe_la_clave(&ajena, "ia_trabajos_lamina"), "{ajena:?}");
 }
 
-const EJECUCION: &str = "INSERT INTO ia.ia_ejecuciones (empresa_id, conexion_id, solicitado_por, conversacion_id, agente, modelo, estado, iniciada_en)
-    VALUES ($1, $2, $3, $4, 'agente', 'modelo', 'en_curso', now())";
+const EJECUCION: &str = "INSERT INTO ia.ia_ejecuciones (empresa_id, conexion_id, solicitado_por, agente, modelo, estado, iniciada_en)
+    VALUES ($1, $2, $3, 'agente', 'modelo', 'en_curso', now())";
 
-/// En una ejecución, `solicitado_por` y `conversacion_id` deben existir, y la conversación debe ser de la misma empresa.
+/// En una ejecución, `solicitado_por` debe existir (`ia_ejecuciones_solicitado_por`); sin solicitante (la IA a solas) también
+/// pasa. `conversacion_id` ya no existe: era del chatbot y salió con la ia 0005.
 #[tokio::test]
-async fn una_ejecucion_tiene_solicitante_y_conversacion_reales_y_de_su_empresa() {
+async fn una_ejecucion_tiene_un_solicitante_real() {
     let Some(pool) = pool_migrado().await else { return };
-    let (a, b) = (empresa(&pool).await, empresa(&pool).await);
+    let a = empresa(&pool).await;
     let con_a = conexion(&pool, a, "clave_api", "por_vincular", None).await;
     let real = persona(&pool).await;
-    let chat_de_a = conversacion(&pool, a).await;
 
-    let sin_persona = probar(&pool, a, EJECUCION, |q| {
-        q.bind(con_a).bind(Uuid::new_v4()).bind(None::<Uuid>)
-    })
-    .await
-    .unwrap_err();
+    let sin_persona = probar(&pool, a, EJECUCION, |q| q.bind(con_a).bind(Uuid::new_v4()))
+        .await
+        .unwrap_err();
     assert!(
         rompe_la_clave(&sin_persona, "ia_ejecuciones_solicitado_por"),
         "{sin_persona:?}"
     );
-    let sin_chat = probar(&pool, a, EJECUCION, |q| {
-        q.bind(con_a).bind(None::<Uuid>).bind(Uuid::new_v4())
-    })
-    .await
-    .unwrap_err();
-    assert!(
-        rompe_la_clave(&sin_chat, "ia_ejecuciones_conversacion"),
-        "{sin_chat:?}"
-    );
-    // La conversación de A, pedida por una ejecución de B (con una conexión de B).
-    let con_b = conexion(&pool, b, "clave_api", "por_vincular", None).await;
-    let ajena = probar(&pool, b, EJECUCION, |q| {
-        q.bind(con_b).bind(None::<Uuid>).bind(chat_de_a)
-    })
-    .await
-    .unwrap_err();
-    assert!(rompe_la_clave(&ajena, "ia_ejecuciones_conversacion"), "{ajena:?}");
-    // Todo real: pasa. Y sin solicitante ni conversación (la IA a solas) también.
-    probar(&pool, a, EJECUCION, |q| q.bind(con_a).bind(real).bind(chat_de_a))
+    probar(&pool, a, EJECUCION, |q| q.bind(con_a).bind(real))
         .await
         .unwrap();
-    probar(&pool, a, EJECUCION, |q| {
-        q.bind(con_a).bind(None::<Uuid>).bind(None::<Uuid>)
-    })
-    .await
-    .unwrap();
+    probar(&pool, a, EJECUCION, |q| q.bind(con_a).bind(None::<Uuid>))
+        .await
+        .unwrap();
 }
 
 /// `aprobada_por` de una llamada rechaza una persona inventada (`ia_llamadas_aprobada_por`) y acepta una real.
