@@ -531,6 +531,8 @@ pedir_como "$ROSA" PATCH "$SEG/oportunidades/$OP2/asesor" "{\"version\":4,\"ases
 # Seguridad: sin correo verificado no se enlaza a nadie.
 # Aceptación: 003-H4-E2
 pedir_como "$SINV" GET "/v1/empresas/$LOG"; esperar "sin correo verificado no se enlaza (404)" 404
+# La marca de seguimiento se archiva: las secciones que siguen cuentan las marcas activas de la empresa.
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/marcas/$MARCA/archivar"; esperar "la marca de seguimiento se archiva" 200
 # Seguridad: una sesión cerrada en Keycloak deja de servir en menos de 30 s.
 # Aceptación: 003-H1-E3
 curl -s -o /dev/null -d client_id=crm-pruebas -d "refresh_token=$ROSA_REFRESCO" "$OIDC/logout"
