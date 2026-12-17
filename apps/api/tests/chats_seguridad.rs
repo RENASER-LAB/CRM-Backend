@@ -65,24 +65,63 @@ async fn ya_no_existen_las_rutas_de_la_cuenta_de_servicio_y_una_cuenta_sin_perso
     let Some(m) = Mundo::montar().await else { return };
     let chat = m.chat_de(&m.ana.0).await;
     let rutas_retiradas = [
-        (Method::POST, format!("/v1/bot/empresas/{}/mensajes-entrantes", m.empresa)),
-        (Method::POST, format!("/v1/bot/empresas/{}/cola-salida/arrendar", m.empresa)),
-        (Method::POST, format!("/v1/bot/empresas/{}/cola-salida/{}/confirmacion", m.empresa, Uuid::new_v4())),
-        (Method::POST, format!("/v1/bot/empresas/{}/conversaciones/{chat}/pase", m.empresa)),
-        (Method::POST, format!("/v1/bot/empresas/{}/conversaciones/{chat}/calificacion", m.empresa)),
-        (Method::POST, format!("/v1/bot/empresas/{}/conversaciones/{chat}/mensajes-del-bot", m.empresa)),
-        (Method::POST, m.ruta(&format!("conversaciones/{chat}/devolver-al-bot"))),
+        (
+            Method::POST,
+            format!("/v1/bot/empresas/{}/mensajes-entrantes", m.empresa),
+        ),
+        (
+            Method::POST,
+            format!("/v1/bot/empresas/{}/cola-salida/arrendar", m.empresa),
+        ),
+        (
+            Method::POST,
+            format!(
+                "/v1/bot/empresas/{}/cola-salida/{}/confirmacion",
+                m.empresa,
+                Uuid::new_v4()
+            ),
+        ),
+        (
+            Method::POST,
+            format!("/v1/bot/empresas/{}/conversaciones/{chat}/pase", m.empresa),
+        ),
+        (
+            Method::POST,
+            format!(
+                "/v1/bot/empresas/{}/conversaciones/{chat}/calificacion",
+                m.empresa
+            ),
+        ),
+        (
+            Method::POST,
+            format!(
+                "/v1/bot/empresas/{}/conversaciones/{chat}/mensajes-del-bot",
+                m.empresa
+            ),
+        ),
+        (
+            Method::POST,
+            m.ruta(&format!("conversaciones/{chat}/devolver-al-bot")),
+        ),
     ];
     let cuerpo = json!({"telefono_contacto": telefono(), "contenido": "x", "id_externo": externo()});
     // Una persona con todos los permisos de chats, el admin-plataforma, una cuenta de servicio sin persona y sin token.
     for (metodo, ruta) in &rutas_retiradas {
-        for token in [Some(m.ana.0.as_str()), Some(m.admin.0.as_str()), Some("admin"), Some("persona:servicio@x.pe"), None] {
-            let (s, _, _) = comun::pedir_como(&m.app, token, metodo.clone(), ruta, Some(cuerpo.clone())).await;
+        for token in [
+            Some(m.ana.0.as_str()),
+            Some(m.admin.0.as_str()),
+            Some("admin"),
+            Some("persona:servicio@x.pe"),
+            None,
+        ] {
+            let (s, _, _) =
+                comun::pedir_como(&m.app, token, metodo.clone(), ruta, Some(cuerpo.clone())).await;
             assert_eq!(s, StatusCode::NOT_FOUND, "{token:?} {ruta}");
         }
     }
     assert_eq!(
-        m.contar("mensajes", "autor_tipo = 'contacto' AND contenido = 'x'").await,
+        m.contar("mensajes", "autor_tipo = 'contacto' AND contenido = 'x'")
+            .await,
         0,
         "nada de lo que se mandó a esas rutas se guardó"
     );
@@ -91,8 +130,16 @@ async fn ya_no_existen_las_rutas_de_la_cuenta_de_servicio_y_una_cuenta_sin_perso
         (Method::GET, m.ruta("lineas"), None),
         (Method::GET, m.ruta("conversaciones"), None),
         (Method::GET, m.ruta(&format!("conversaciones/{chat}")), None),
-        (Method::POST, m.ruta(&format!("conversaciones/{chat}/tomar")), None),
-        (Method::POST, m.ruta(&format!("conversaciones/{chat}/mensajes")), Some(json!({"contenido": "x"}))),
+        (
+            Method::POST,
+            m.ruta(&format!("conversaciones/{chat}/tomar")),
+            None,
+        ),
+        (
+            Method::POST,
+            m.ruta(&format!("conversaciones/{chat}/mensajes")),
+            Some(json!({"contenido": "x"})),
+        ),
         (Method::GET, m.ruta("auditoria"), None),
     ] {
         let (s, _, _) = comun::pedir_como(&m.app, Some("persona:servicio@x.pe"), metodo, &ruta, cuerpo).await;

@@ -17,9 +17,7 @@ pub use administracion::{
 };
 pub use busqueda::{Busqueda, CON_TILDE, MAXIMO_BUSQUEDA, SIN_TILDE, normalizar};
 pub use canales::{CambiosCanal, NuevoCanal};
-pub use conversacion::{
-    Accion, Cambio, Conversacion, DatosConversacion, VENTANA, ventana_abierta,
-};
+pub use conversacion::{Accion, Cambio, Conversacion, DatosConversacion, VENTANA, ventana_abierta};
 pub use cursor::{CursorBandeja, CursorInvalido, CursorMensajes};
 pub use encolado::{MAXIMO_VARIABLES, PlantillaAEnviar};
 pub use error::{ErrorChat, ErrorDato};
@@ -27,11 +25,9 @@ pub use estados::{
     AutorMensaje, CategoriaDePlantilla, DestinoPase, EstadoConversacion, EstadoDeCanal, EstadoEntrega,
     EstadoMeta, MotivoCierre, RedSocial, Seccion, Tema, TipoMensaje,
 };
-pub use mensajes::{
-    ADELANTO_TOLERADO, MensajeDelEquipo, MensajeNuevo, NuevoPase, Plantilla, Saliente,
-};
+pub use mensajes::{ADELANTO_TOLERADO, MensajeDelEquipo, MensajeNuevo, NuevoPase, Plantilla, Saliente};
 pub use valores::{
-    ClaveDeEncolado, CuerpoDePlantilla, IdExterno, IdiomaDePlantilla,
-    NombreDeCanal, NombreDeLinea, NombreDePlantilla, Nota, NotaDePase,
-    TelefonoDeLinea, TextoDeRespuesta, TextoMensaje, TituloDeRespuesta, UsoDeLinea, VariableDePlantilla,
+    ClaveDeEncolado, CuerpoDePlantilla, IdExterno, IdiomaDePlantilla, NombreDeCanal, NombreDeLinea,
+    NombreDePlantilla, Nota, NotaDePase, TelefonoDeLinea, TextoDeRespuesta, TextoMensaje, TituloDeRespuesta,
+    UsoDeLinea, VariableDePlantilla,
 };

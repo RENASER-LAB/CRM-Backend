@@ -7,7 +7,8 @@ use super::acceso::estado_empresa;
 use super::error::ErrorChats;
 use crate::ports::inbound::{EntranteDeContacto, RecibirMensajes};
 use crate::ports::outbound::{
-    ConsultaEmpresa, ContactosDelChat, EntranteAGuardar, EstadoEmpresa, GuardarEntrante, ReconocerEntrante, Reloj,
+    ConsultaEmpresa, ContactosDelChat, EntranteAGuardar, EstadoEmpresa, GuardarEntrante, ReconocerEntrante,
+    Reloj,
 };
 use crate::vista::EntranteRegistrado;
 use conversaciones_domain::{MensajeNuevo, Tema};

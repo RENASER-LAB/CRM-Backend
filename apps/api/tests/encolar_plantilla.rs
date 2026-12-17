@@ -66,10 +66,17 @@ async fn encolar_deja_el_mensaje_del_sistema_en_la_cola_con_sus_variables() {
         .await;
     assert_eq!(
         fila,
-        format!("sistema|plantilla|{}|Hola, ¿sigues interesada?|[\"Ana\", \"20 de diciembre\"]", m.linea)
+        format!(
+            "sistema|plantilla|{}|Hola, ¿sigues interesada?|[\"Ana\", \"20 de diciembre\"]",
+            m.linea
+        )
     );
     assert_eq!(
-        m.contar("salidas", &format!("mensaje_id = '{id}' AND estado = 'pendiente' AND intentos = 0")).await,
+        m.contar(
+            "salidas",
+            &format!("mensaje_id = '{id}' AND estado = 'pendiente' AND intentos = 0")
+        )
+        .await,
         1,
         "esperando a quien lo envíe"
     );
@@ -77,17 +84,27 @@ async fn encolar_deja_el_mensaje_del_sistema_en_la_cola_con_sus_variables() {
     assert_eq!(
         m.contar(
             "conversaciones",
-            &format!("contacto_telefono = '{tel}' AND estado = 'esperando' AND ultimo_mensaje_contacto_en IS NULL")
+            &format!(
+                "contacto_telefono = '{tel}' AND estado = 'esperando' AND ultimo_mensaje_contacto_en IS NULL"
+            )
         )
         .await,
         1
     );
     // Su auditoría: `encolar_plantilla` como sistema, sin el teléfono.
     assert_eq!(
-        m.contar("auditoria", "accion = 'encolar_plantilla' AND actor_tipo = 'sistema'").await,
+        m.contar(
+            "auditoria",
+            "accion = 'encolar_plantilla' AND actor_tipo = 'sistema'"
+        )
+        .await,
         1
     );
-    assert_eq!(m.contar("auditoria", &format!("cambios::text LIKE '%{tel}%'")).await, 0);
+    assert_eq!(
+        m.contar("auditoria", &format!("cambios::text LIKE '%{tel}%'"))
+            .await,
+        0
+    );
 }
 
 #[tokio::test]
@@ -308,7 +325,11 @@ async fn un_mensaje_del_equipo_entra_a_la_cola_sin_variables() {
         )
         .await;
     assert_eq!(st, StatusCode::CREATED, "{v}");
-    assert_eq!(m.contar("mensajes", "autor_tipo = 'equipo' AND variables IS NULL").await, 1);
+    assert_eq!(
+        m.contar("mensajes", "autor_tipo = 'equipo' AND variables IS NULL")
+            .await,
+        1
+    );
     assert_eq!(m.contar("salidas", "estado = 'pendiente'").await, 1);
 }
 

@@ -8,13 +8,14 @@ pub mod vista;
 pub use conversaciones_domain::ErrorChat;
 pub use ports::inbound::{
     AdministrarChats, Anotar, CambiarCanal, CambiarLinea, CambiarPlantilla, CambiarRespuesta, ComandosChats,
-    ConsultasChats, DatosCanal, DatosLinea, DatosPlantilla, DatosRespuesta, EntranteDeContacto, FiltroBandeja,
-    FiltroDeCanales, PasarChat, RecibirMensajes, ResolverChat, ResponderChat, VerChat,
+    ConsultasChats, DatosCanal, DatosLinea, DatosPlantilla, DatosRespuesta, EntranteDeContacto,
+    FiltroBandeja, FiltroDeCanales, PasarChat, RecibirMensajes, ResolverChat, ResponderChat, VerChat,
 };
 pub use use_cases::{
-    ErrorChats, ServicioAdministracionChats, ServicioComandosChats, ServicioConsultasChats, ServicioMensajeria,
+    ErrorChats, ServicioAdministracionChats, ServicioComandosChats, ServicioConsultasChats,
+    ServicioMensajeria,
 };
 pub use vista::{
-    AsesorVista, CanalVista, ChatDetalleVista, ChatEstadoVista, ChatResumenVista,
-    EntranteRegistrado, LineaVista, MensajeVista, NotaVista, PaseVista, PlantillaVista, RespuestaRapidaVista,
+    AsesorVista, CanalVista, ChatDetalleVista, ChatEstadoVista, ChatResumenVista, EntranteRegistrado,
+    LineaVista, MensajeVista, NotaVista, PaseVista, PlantillaVista, RespuestaRapidaVista,
 };

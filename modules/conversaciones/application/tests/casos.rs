@@ -536,7 +536,11 @@ async fn un_mensaje_entrante_crea_el_contacto_el_chat_y_el_mensaje_una_sola_vez(
             (d.chats.len(), d.mensajes.len(), d.llamadas_a_contactos),
             (1, 1, 1)
         );
-        assert_eq!(d.chats[0].chat.estado(), EstadoConversacion::Esperando, "todo chat nuevo espera a una persona");
+        assert_eq!(
+            d.chats[0].chat.estado(),
+            EstadoConversacion::Esperando,
+            "todo chat nuevo espera a una persona"
+        );
     });
     // El mismo mensaje otra vez: lo mismo, sin tocar nada ni llamar a contactos.
     let otra = r
@@ -600,12 +604,18 @@ async fn un_mensaje_a_un_chat_resuelto_abre_uno_nuevo_y_todo_chat_nuevo_espera()
     assert_ne!(segundo.conversacion, primero.conversacion);
     assert!(segundo.chat_nuevo);
     assert_eq!(m.leer(primero.conversacion).estado(), EstadoConversacion::Cerrada);
-    assert_eq!(m.leer(segundo.conversacion).estado(), EstadoConversacion::Esperando);
+    assert_eq!(
+        m.leer(segundo.conversacion).estado(),
+        EstadoConversacion::Esperando
+    );
 
     let mut c = entrante("c", "+51911111111");
     c.tema = Some("contratacion".into());
     let contratacion = r.recibir_mensaje(EMPRESA, LINEA, c).await.unwrap();
-    assert_eq!(m.leer(contratacion.conversacion).estado(), EstadoConversacion::Esperando);
+    assert_eq!(
+        m.leer(contratacion.conversacion).estado(),
+        EstadoConversacion::Esperando
+    );
 }
 
 #[tokio::test]
@@ -662,7 +672,12 @@ async fn un_entrante_roto_no_crea_nada_ni_siquiera_el_contacto() {
             .unwrap_err(),
         ErrorChats::EmpresaNoExiste
     );
-    m.con(|d| assert_eq!((d.chats.len(), d.mensajes.len(), d.llamadas_a_contactos), (0, 0, 0)));
+    m.con(|d| {
+        assert_eq!(
+            (d.chats.len(), d.mensajes.len(), d.llamadas_a_contactos),
+            (0, 0, 0)
+        )
+    });
 }
 
 #[tokio::test]

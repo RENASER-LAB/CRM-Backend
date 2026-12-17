@@ -33,8 +33,15 @@ async fn el_administrador_crea_y_edita_un_numero() {
     assert_eq!(v["version"], 1);
     assert_eq!(v["telefono"], tel.as_str());
     assert_eq!(v["responsable_id"], m.ana.1.to_string());
-    assert!(v.get("client_id").is_none(), "el número ya no lleva cuenta de servicio: {v}");
-    assert_eq!(v["marca_id"], m.marca.to_string(), "la marca del número es la de su canal");
+    assert!(
+        v.get("client_id").is_none(),
+        "el número ya no lleva cuenta de servicio: {v}"
+    );
+    assert_eq!(
+        v["marca_id"],
+        m.marca.to_string(),
+        "la marca del número es la de su canal"
+    );
     let ruta = format!("lineas/{linea}");
     let (_, lista) = m.como(&m.gerencia.0, Method::GET, "lineas", None).await;
     assert!(
@@ -51,7 +58,10 @@ async fn el_administrador_crea_y_edita_un_numero() {
         1
     );
     // Un contacto que escribe al número nuevo abre su chat en ESE número, no en el de la empresa.
-    let r = m.recibir_en(linea.parse().unwrap(), &telefono(), &externo(), None).await.unwrap();
+    let r = m
+        .recibir_en(linea.parse().unwrap(), &telefono(), &externo(), None)
+        .await
+        .unwrap();
     assert_eq!(
         m.contar(
             "conversaciones",
@@ -74,9 +84,14 @@ async fn el_administrador_crea_y_edita_un_numero() {
     assert_eq!(v["nombre"], "Escuela 2");
     assert!(v["marca_id"].is_null());
     let marca_del_canal: Option<Uuid> = m
-        .escalar(&format!("SELECT marca_id FROM conversaciones.canales WHERE id = '{linea}'"))
+        .escalar(&format!(
+            "SELECT marca_id FROM conversaciones.canales WHERE id = '{linea}'"
+        ))
         .await;
-    assert_eq!(marca_del_canal, None, "la marca se quitó del canal, que es donde vive");
+    assert_eq!(
+        marca_del_canal, None,
+        "la marca se quitó del canal, que es donde vive"
+    );
     assert_eq!(v["responsable_id"], m.luis.1.to_string());
     assert_eq!(v["usos"], json!(["cobranza"]));
     assert_eq!(
@@ -401,11 +416,7 @@ async fn solo_el_administrador_administra_y_lo_ajeno_no_existe() {
     let otra = Mundo::montar().await.unwrap();
     let id = Uuid::new_v4();
     let pedidos = [
-        (
-            Method::POST,
-            "lineas".to_owned(),
-            linea_nueva(&m, &telefono()),
-        ),
+        (Method::POST, "lineas".to_owned(), linea_nueva(&m, &telefono())),
         (
             Method::PATCH,
             format!("lineas/{}", m.linea),
@@ -476,7 +487,12 @@ async fn el_client_id_ya_no_existe_ni_al_crear_ni_al_editar_un_numero_ni_en_su_l
     // Seguridad: ni admin-plataforma ni el Administrador pueden fijar algo que ya no existe; el campo se rechaza y nada cambia.
     let Some(x) = Mundo::montar().await else { return };
     let (s, v) = x
-        .como(&x.admin.0, Method::POST, "lineas", Some(linea_nueva(&x, &telefono())))
+        .como(
+            &x.admin.0,
+            Method::POST,
+            "lineas",
+            Some(linea_nueva(&x, &telefono())),
+        )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let nueva = v["id"].as_str().unwrap().to_owned();
@@ -496,15 +512,27 @@ async fn el_client_id_ya_no_existe_ni_al_crear_ni_al_editar_un_numero_ni_en_su_l
             .await;
         assert!(s.is_client_error(), "editar con client_id: {s}");
     }
-    assert_eq!(x.contar("lineas_whatsapp", "true").await, antes, "no se creó ninguna");
     assert_eq!(
-        x.contar("lineas_whatsapp", &format!("canal_id = '{nueva}' AND version = 1")).await,
+        x.contar("lineas_whatsapp", "true").await,
+        antes,
+        "no se creó ninguna"
+    );
+    assert_eq!(
+        x.contar(
+            "lineas_whatsapp",
+            &format!("canal_id = '{nueva}' AND version = 1")
+        )
+        .await,
         1,
         "la nueva no cambió"
     );
     let (_, lineas) = x.como(&x.gerencia.0, Method::GET, "lineas", None).await;
     assert!(
-        lineas.as_array().unwrap().iter().all(|l| l.get("client_id").is_none()),
+        lineas
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|l| l.get("client_id").is_none()),
         "{lineas}"
     );
 }

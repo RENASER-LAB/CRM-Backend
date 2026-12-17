@@ -208,10 +208,12 @@ async fn aplicar_la_0006(url_dueno: &str) -> Resultado {
     }
     .await;
     pool.close().await;
-    sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {nombre} WITH (FORCE)")))
-        .execute(&general)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {nombre} WITH (FORCE)"
+    )))
+    .execute(&general)
+    .await
+    .unwrap();
     general.close().await;
     resultado
 }
@@ -221,7 +223,10 @@ async fn la_migracion_0006_convierte_lo_viejo_borra_lo_del_chatbot_y_no_da_mas_p
     // Aceptación: 017-A51
     // Seguridad: la base rechaza de nuevo lo retirado y `crm_app` no puede más que antes de migrar.
     let Ok(url_dueno) = std::env::var("TEST_DATABASE_URL_MIGRACIONES") else {
-        assert!(std::env::var("EXIGIR_BD").is_err(), "EXIGIR_BD=1 exige la base de prueba");
+        assert!(
+            std::env::var("EXIGIR_BD").is_err(),
+            "EXIGIR_BD=1 exige la base de prueba"
+        );
         return;
     };
     let r = aplicar_la_0006(&url_dueno).await;
@@ -235,17 +240,39 @@ async fn la_migracion_0006_convierte_lo_viejo_borra_lo_del_chatbot_y_no_da_mas_p
             ("cerrada".to_owned(), Some("inscrito".to_owned()), 1),
         ]
     );
-    assert_eq!(r.pases, vec!["cola", "cola"], "el pase al bot pasa a la cola; el que ya era de la cola no cambia");
-    assert_eq!(r.autores, vec!["contacto", "sistema", "sistema"], "los mensajes de la IA pasan a sistema");
-    assert_eq!(r.marca_del_canal, Some(r.marca_esperada), "la marca de la línea pasó a su canal");
+    assert_eq!(
+        r.pases,
+        vec!["cola", "cola"],
+        "el pase al bot pasa a la cola; el que ya era de la cola no cambia"
+    );
+    assert_eq!(
+        r.autores,
+        vec!["contacto", "sistema", "sistema"],
+        "los mensajes de la IA pasan a sistema"
+    );
+    assert_eq!(
+        r.marca_del_canal,
+        Some(r.marca_esperada),
+        "la marca de la línea pasó a su canal"
+    );
     // Borrar.
-    assert_eq!(r.restos, 0, "no quedó ni la tabla de calificaciones, ni client_id, ni la marca de la línea, ni la política ni la función");
+    assert_eq!(
+        r.restos, 0,
+        "no quedó ni la tabla de calificaciones, ni client_id, ni la marca de la línea, ni la política ni la función"
+    );
     // Rechazar de nuevo lo retirado, y el estado de un chat nuevo.
     for (que, codigo) in &r.rechazos[..4] {
         assert_eq!(codigo.as_deref(), Some("23514"), "{que}");
     }
-    assert_eq!(r.rechazos[4].1.as_deref(), Some("esperando"), "un chat nuevo nace esperando");
-    assert!(r.forzadas, "la 0006 dejó sin FORCE la seguridad por fila de alguna tabla");
+    assert_eq!(
+        r.rechazos[4].1.as_deref(),
+        Some("esperando"),
+        "un chat nuevo nace esperando"
+    );
+    assert!(
+        r.forzadas,
+        "la 0006 dejó sin FORCE la seguridad por fila de alguna tabla"
+    );
     // crm_app no puede más que antes.
     let de_mas: Vec<_> = r.despues.difference(&r.antes).collect();
     assert!(de_mas.is_empty(), "privilegios nuevos de crm_app: {de_mas:?}");
@@ -256,7 +283,14 @@ async fn la_migracion_0006_convierte_lo_viejo_borra_lo_del_chatbot_y_no_da_mas_p
 /// el autor retirado, si siguió forzada la seguridad por fila y los privilegios de `crm_app` antes y después.
 async fn aplicar_la_0008_de_seguimiento(
     url_dueno: &str,
-) -> (Vec<(String, Option<Uuid>, String)>, Option<String>, bool, BTreeSet<String>, BTreeSet<String>, Option<time::OffsetDateTime>) {
+) -> (
+    Vec<(String, Option<Uuid>, String)>,
+    Option<String>,
+    bool,
+    BTreeSet<String>,
+    BTreeSet<String>,
+    Option<time::OffsetDateTime>,
+) {
     let nombre = format!("crm_seg0008_{}", &Uuid::new_v4().simple().to_string()[..12]);
     let general = plataforma::bd::conectar(url_dueno, 1).await.unwrap();
     sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {nombre}")))
@@ -337,10 +371,12 @@ async fn aplicar_la_0008_de_seguimiento(
     }
     .await;
     pool.close().await;
-    sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {nombre} WITH (FORCE)")))
-        .execute(&general)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {nombre} WITH (FORCE)"
+    )))
+    .execute(&general)
+    .await
+    .unwrap();
     general.close().await;
     resultado
 }
@@ -350,19 +386,37 @@ async fn la_migracion_0008_de_seguimiento_convierte_las_interacciones_del_bot_si
     // Aceptación: 018-A32
     // Seguridad: la base rechaza de nuevo el autor retirado y `crm_app` no gana privilegios.
     let Ok(url_dueno) = std::env::var("TEST_DATABASE_URL_MIGRACIONES") else {
-        assert!(std::env::var("EXIGIR_BD").is_err(), "EXIGIR_BD=1 exige la base de prueba");
+        assert!(
+            std::env::var("EXIGIR_BD").is_err(),
+            "EXIGIR_BD=1 exige la base de prueba"
+        );
         return;
     };
-    let (filas, rechazo, forzada, antes, despues, atendido) = aplicar_la_0008_de_seguimiento(&url_dueno).await;
+    let (filas, rechazo, forzada, antes, despues, atendido) =
+        aplicar_la_0008_de_seguimiento(&url_dueno).await;
     let esperadas = vec![
         ("equipo".to_owned(), None, "Llamé".to_owned()),
         ("equipo".to_owned(), None, "Se volvió a registrar".to_owned()),
-        ("equipo".to_owned(), None, "(chatbot) Le envió fechas y precio".to_owned()),
-        ("equipo".to_owned(), None, format!("(chatbot) {}", "x".repeat(1990))),
+        (
+            "equipo".to_owned(),
+            None,
+            "(chatbot) Le envió fechas y precio".to_owned(),
+        ),
+        (
+            "equipo".to_owned(),
+            None,
+            format!("(chatbot) {}", "x".repeat(1990)),
+        ),
     ];
-    assert_eq!(filas, esperadas, "el autor pasa a equipo sin persona; el texto dice que fue del chatbot y cabe en 2 000; las que ya eran de equipo no se tocan");
+    assert_eq!(
+        filas, esperadas,
+        "el autor pasa a equipo sin persona; el texto dice que fue del chatbot y cabe en 2 000; las que ya eran de equipo no se tocan"
+    );
     assert_eq!(rechazo.as_deref(), Some("23514"), "el autor retirado ya no entra");
-    assert!(forzada, "la 0008 dejó sin FORCE la seguridad por fila de interacciones");
+    assert!(
+        forzada,
+        "la 0008 dejó sin FORCE la seguridad por fila de interacciones"
+    );
     assert_eq!(atendido, None, "convertir no marca la atención de nadie");
     assert_eq!(despues, antes, "crm_app queda con los mismos privilegios");
 }

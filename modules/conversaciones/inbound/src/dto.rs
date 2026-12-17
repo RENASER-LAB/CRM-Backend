@@ -3,9 +3,9 @@
 
 use conversaciones_application::{
     Anotar, AsesorVista, CambiarCanal, CambiarLinea, CambiarPlantilla, CambiarRespuesta, CanalVista,
-    ChatDetalleVista, ChatEstadoVista, ChatResumenVista, DatosCanal, DatosLinea, DatosPlantilla, DatosRespuesta,
-    FiltroBandeja, FiltroDeCanales, LineaVista, MensajeVista, NotaVista, PasarChat, PaseVista, PlantillaVista,
-    ResolverChat, ResponderChat, RespuestaRapidaVista, VerChat,
+    ChatDetalleVista, ChatEstadoVista, ChatResumenVista, DatosCanal, DatosLinea, DatosPlantilla,
+    DatosRespuesta, FiltroBandeja, FiltroDeCanales, LineaVista, MensajeVista, NotaVista, PasarChat,
+    PaseVista, PlantillaVista, ResolverChat, ResponderChat, RespuestaRapidaVista, VerChat,
 };
 use kernel::{CanalId, MarcaId, Pagina, PlantillaId, UsuarioId, Version};
 use serde::{Deserialize, Deserializer, Serialize};

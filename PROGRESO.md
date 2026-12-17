@@ -170,3 +170,17 @@ Corto a propósito: lo viejo se borra (queda en git).
   agotado (PR aparte cuando entren #17 y #21).
 - **Siguiente paso:** que el dueño revise y apruebe el PR de la spec 012.
 
+
+## Estado — 2026-12-17 (sin chatbot, rama `feature/sin-chatbot`, sobre la spec 028)
+- **El chatbot va aparte** (decisión del dueño, 2026-12-16, regla en `AGENTS.md`). Se quitó del servicio todo lo que existía para él:
+  las rutas `/v1/bot/*` y `…/devolver-al-bot`, la identidad (rol de realm `bot`, `exigir_bot`, `ResolverBot`, `CuentaBot`, los clientes
+  `bot-whatsapp-a` y `-b` del realm de prueba), `client_id` y la marca repetida de `lineas_whatsapp`, la política y la función por cuenta,
+  la tabla `calificaciones`, el estado, la sección, el motivo, el destino de pase y el autor `bot`/`ia`, `SalidaDeMensajes` y el puerto
+  `RegistrarInteraccionDelBot` de `seguimiento-api` (que queda sin contratos). Migraciones nuevas: `conversaciones/0006_sin_chatbot.sql` y
+  `seguimiento/0008_sin_chatbot.sql`, que convierten lo guardado antes de apretar los CHECK (ver los mensajes de commit).
+- **Se queda:** la bandeja del equipo, números, plantillas, respuestas rápidas, canales y la cola de salida (`salidas`; nadie la vacía
+  todavía). La recepción de un mensaje de un contacto es el caso de uso interno `RecibirMensajes` (`ServicioMensajeria`), sin ruta HTTP; el
+  E2E y la demo abren sus chats con `apps/api/examples/recibir_mensaje.rs`. Un chat nuevo nace `esperando`.
+- Las tablas del chatbot del diseño (`docs/bd/modelo.txt`) no se borraron: quedan marcadas «chatbot: aparte, a futuro».
+- Aviso: `sqlx::migrate!` no recompila al agregar un archivo de migración; tras sumar una, `touch` al `lib.rs` del crate `outbound` (o
+  `cargo clean -p <crate>`) o la prueba no la ve.

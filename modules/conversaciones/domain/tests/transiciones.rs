@@ -5,8 +5,7 @@
 
 use conversaciones_domain::{
     Accion, Conversacion, DatosConversacion, DestinoPase, ErrorChat, EstadoConversacion, MotivoCierre,
-    NotaDePase, Plantilla, Saliente, Tema, TextoMensaje, VENTANA,
-    ventana_abierta,
+    NotaDePase, Plantilla, Saliente, Tema, TextoMensaje, VENTANA, ventana_abierta,
 };
 use kernel::{CanalId, ContactoId, ConversacionId, PlantillaId, UsuarioId, Version};
 use time::{Duration, OffsetDateTime};
@@ -227,12 +226,20 @@ fn un_chat_guardado_incoherente_no_se_reconstruye() {
     assert!(Conversacion::reconstruir(datos(EstadoConversacion::Esperando, Some(ANA), None)).is_err());
     assert!(Conversacion::reconstruir(datos(EstadoConversacion::Cerrada, None, None)).is_err());
     assert!(
-        Conversacion::reconstruir(datos(EstadoConversacion::Esperando, None, Some(MotivoCierre::NoResponde)))
-            .is_err()
+        Conversacion::reconstruir(datos(
+            EstadoConversacion::Esperando,
+            None,
+            Some(MotivoCierre::NoResponde)
+        ))
+        .is_err()
     );
     assert!(
-        Conversacion::reconstruir(datos(EstadoConversacion::Cerrada, None, Some(MotivoCierre::NoResponde)))
-            .is_ok()
+        Conversacion::reconstruir(datos(
+            EstadoConversacion::Cerrada,
+            None,
+            Some(MotivoCierre::NoResponde)
+        ))
+        .is_ok()
     );
 }
 

@@ -35,13 +35,17 @@ async fn main() -> ExitCode {
 async fn registrar() -> Result<String, Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 4 {
-        return Err("uso: recibir_mensaje <empresa> <numero> <telefono_contacto> <id_externo> [texto] [tema]".into());
+        return Err(
+            "uso: recibir_mensaje <empresa> <numero> <telefono_contacto> <id_externo> [texto] [tema]".into(),
+        );
     }
     let empresa = EmpresaId::desde(Uuid::parse_str(&args[0])?);
     let numero = CanalId::desde(Uuid::parse_str(&args[1])?);
     let url = std::env::var("DATABASE_URL")?;
     let pool = plataforma::bd::conectar(&url, 2).await?;
-    let empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(pool.clone())));
+    let empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
+        pool.clone(),
+    )));
     let (contactos, _) = crm_api::servicios_de_contactos(&pool, &empresas);
     let servicio = crm_api::encolador_de_plantillas(&pool, &empresas, &contactos);
     let r = servicio

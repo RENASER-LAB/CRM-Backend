@@ -83,7 +83,10 @@ async fn marcado() -> Option<Marcado> {
 
 /// Un contacto escribe a ese número: abre un chat y queda `esperando`.
 async fn chat_esperando_en(m: &Mundo, n: &Numero) -> String {
-    let r = m.recibir_en(n.linea, &telefono(), &externo(), None).await.unwrap();
+    let r = m
+        .recibir_en(n.linea, &telefono(), &externo(), None)
+        .await
+        .unwrap();
     assert!(r.chat_nuevo);
     r.conversacion.valor().to_string()
 }
@@ -374,7 +377,10 @@ async fn la_recepcion_de_mensajes_no_cambia_con_las_marcas_de_las_personas() {
     let Some(x) = marcado().await else { return };
     let m = &x.m;
     // Un contacto escribe al número de la B (marca que Ana no ve) y al de la A: los dos se registran.
-    let r = m.recibir_en(x.numero_b.linea, &telefono(), &externo(), None).await.unwrap();
+    let r = m
+        .recibir_en(x.numero_b.linea, &telefono(), &externo(), None)
+        .await
+        .unwrap();
     assert!(r.chat_nuevo);
     let (s, _) = m.entrante(&telefono(), &externo(), None).await;
     assert_eq!(s, StatusCode::CREATED);

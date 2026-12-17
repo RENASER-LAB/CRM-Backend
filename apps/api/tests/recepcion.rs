@@ -51,7 +51,10 @@ async fn un_mensaje_entrante_crea_el_contacto_el_chat_y_el_mensaje_una_sola_vez(
         (Some(chat.as_str()), Some(mensaje.as_str()))
     );
     assert_eq!(
-        (m.contar("mensajes", "true").await, m.contar("conversaciones", "true").await),
+        (
+            m.contar("mensajes", "true").await,
+            m.contar("conversaciones", "true").await
+        ),
         (1, 1)
     );
     // Otro mensaje de la misma persona va al mismo chat.
@@ -63,7 +66,10 @@ async fn un_mensaje_entrante_crea_el_contacto_el_chat_y_el_mensaje_una_sola_vez(
     // Seguridad: un número que no existe, o que es de OTRA empresa, no recibe nada.
     let otra = Mundo::montar().await.unwrap();
     for linea in [Uuid::new_v4(), otra.linea] {
-        let e = m.recibir_en(linea, &telefono(), &externo(), None).await.unwrap_err();
+        let e = m
+            .recibir_en(linea, &telefono(), &externo(), None)
+            .await
+            .unwrap_err();
         assert_eq!(e, ErrorChats::LineaNoExiste, "{linea}");
     }
     assert_eq!(m.contar("mensajes", "true").await, 2, "no se guardó nada más");
@@ -79,10 +85,17 @@ async fn el_id_externo_es_por_numero_y_el_mismo_contacto_en_dos_numeros_son_dos_
     // El id de WhatsApp es único por número: el mismo id en el B es otro mensaje (y otro chat); en el A, un duplicado.
     let en_b = m.recibir_en(b.linea, &tel, &id, None).await.unwrap();
     assert_eq!((en_b.duplicado, en_b.chat_nuevo), (false, true));
-    assert_ne!((en_a.conversacion, en_a.mensaje), (en_b.conversacion, en_b.mensaje));
+    assert_ne!(
+        (en_a.conversacion, en_a.mensaje),
+        (en_b.conversacion, en_b.mensaje)
+    );
     let otra_vez = m.recibir_en(m.linea, &tel, &id, None).await.unwrap();
     assert_eq!((otra_vez.duplicado, otra_vez.mensaje), (true, en_a.mensaje));
-    assert_eq!(m.contar("conversaciones", &format!("contacto_telefono = '{tel}'")).await, 2);
+    assert_eq!(
+        m.contar("conversaciones", &format!("contacto_telefono = '{tel}'"))
+            .await,
+        2
+    );
 }
 
 #[tokio::test]
@@ -105,7 +118,10 @@ async fn ocho_pedidos_iguales_a_la_vez_dejan_un_solo_mensaje_chat_y_contacto() {
     }
     assert_eq!(creados, 1, "uno solo lo creó");
     assert_eq!(
-        (m.contar("mensajes", "true").await, m.contar("conversaciones", "true").await),
+        (
+            m.contar("mensajes", "true").await,
+            m.contar("conversaciones", "true").await
+        ),
         (1, 1)
     );
     let contactos: i64 = m
@@ -130,7 +146,8 @@ async fn ocho_pedidos_iguales_a_la_vez_dejan_un_solo_mensaje_chat_y_contacto() {
     }
     assert_eq!(nuevos, 1);
     assert_eq!(
-        m.contar("conversaciones", &format!("contacto_telefono = '{tel}'")).await,
+        m.contar("conversaciones", &format!("contacto_telefono = '{tel}'"))
+            .await,
         1
     );
     assert_eq!(m.contar("mensajes", "autor_tipo = 'contacto'").await, 9);
@@ -157,12 +174,17 @@ async fn un_mensaje_a_un_chat_resuelto_abre_uno_nuevo_y_contratacion_tambien_esp
     assert_eq!(v["chat_nuevo"], true);
     assert_ne!(v["conversacion_id"].as_str(), Some(chat.as_str()));
     assert_eq!(
-        m.contar("conversaciones", &format!("id = '{chat}' AND estado = 'cerrada'")).await,
+        m.contar("conversaciones", &format!("id = '{chat}' AND estado = 'cerrada'"))
+            .await,
         1,
         "el cerrado no cambia"
     );
     assert_eq!(
-        m.contar("conversaciones", &format!("contacto_telefono = '{tel}' AND estado = 'esperando'")).await,
+        m.contar(
+            "conversaciones",
+            &format!("contacto_telefono = '{tel}' AND estado = 'esperando'")
+        )
+        .await,
         1
     );
     let r = m
@@ -182,9 +204,17 @@ async fn un_mensaje_a_un_chat_resuelto_abre_uno_nuevo_y_contratacion_tambien_esp
         .await
         .unwrap();
     let (_, d) = m
-        .como(&m.ana.0, Method::GET, &format!("conversaciones/{}", r.conversacion.valor()), None)
+        .como(
+            &m.ana.0,
+            Method::GET,
+            &format!("conversaciones/{}", r.conversacion.valor()),
+            None,
+        )
         .await;
-    assert_eq!((d["estado"].as_str(), d["tema"].as_str()), (Some("esperando"), Some("contratacion")));
+    assert_eq!(
+        (d["estado"].as_str(), d["tema"].as_str()),
+        (Some("esperando"), Some("contratacion"))
+    );
 }
 
 #[tokio::test]
@@ -194,7 +224,13 @@ async fn cada_cambio_deja_su_fila_con_quien_y_que_y_nunca_el_texto() {
     let (tel, secreto) = (telefono(), "mi tarjeta termina en 4242");
     let (_, v) = m.entrante(&tel, &externo(), None).await;
     let chat = v["conversacion_id"].as_str().unwrap().to_owned();
-    m.como(&m.ana.0, Method::POST, &format!("conversaciones/{chat}/tomar"), None).await;
+    m.como(
+        &m.ana.0,
+        Method::POST,
+        &format!("conversaciones/{chat}/tomar"),
+        None,
+    )
+    .await;
     m.como(
         &m.ana.0,
         Method::POST,
@@ -219,7 +255,13 @@ async fn cada_cambio_deja_su_fila_con_quien_y_que_y_nunca_el_texto() {
         .await;
     assert_eq!(p["estado"], "cerrada");
     // Lo que NO cambió nada no deja fila: un permiso negado.
-    m.como(&m.gerencia.0, Method::POST, &format!("conversaciones/{chat}/tomar"), None).await;
+    m.como(
+        &m.gerencia.0,
+        Method::POST,
+        &format!("conversaciones/{chat}/tomar"),
+        None,
+    )
+    .await;
     let (s, v, _) = comun::pedir(&m.app, Method::GET, &m.ruta("auditoria?limite=100"), None).await;
     assert_eq!(s, StatusCode::OK);
     let mut acciones: Vec<String> = v["datos"]
@@ -227,17 +269,41 @@ async fn cada_cambio_deja_su_fila_con_quien_y_que_y_nunca_el_texto() {
         .unwrap()
         .iter()
         .filter(|f| ["conversacion", "mensaje", "nota"].contains(&f["entidad"].as_str().unwrap()))
-        .map(|f| format!("{}:{}", f["actor_tipo"].as_str().unwrap(), f["accion"].as_str().unwrap()))
+        .map(|f| {
+            format!(
+                "{}:{}",
+                f["actor_tipo"].as_str().unwrap(),
+                f["accion"].as_str().unwrap()
+            )
+        })
         .collect();
     acciones.sort();
     assert_eq!(
         acciones,
-        ["equipo:anotar", "equipo:resolver", "equipo:responder", "equipo:tomar", "sistema:recibir_mensaje"]
+        [
+            "equipo:anotar",
+            "equipo:resolver",
+            "equipo:responder",
+            "equipo:tomar",
+            "sistema:recibir_mensaje"
+        ]
     );
     // Quién y el id del pedido; y ni el texto ni el teléfono en lo que cambió.
-    assert_eq!(m.contar("auditoria", "actor_tipo = 'equipo' AND usuario_id IS NULL").await, 0);
-    assert_eq!(m.contar("auditoria", "actor_tipo = 'sistema' AND usuario_id IS NOT NULL").await, 0);
-    assert_eq!(m.contar("auditoria", "actor_tipo = 'equipo' AND id_pedido IS NULL").await, 0);
+    assert_eq!(
+        m.contar("auditoria", "actor_tipo = 'equipo' AND usuario_id IS NULL")
+            .await,
+        0
+    );
+    assert_eq!(
+        m.contar("auditoria", "actor_tipo = 'sistema' AND usuario_id IS NOT NULL")
+            .await,
+        0
+    );
+    assert_eq!(
+        m.contar("auditoria", "actor_tipo = 'equipo' AND id_pedido IS NULL")
+            .await,
+        0
+    );
     assert_eq!(
         m.contar(
             "auditoria",
@@ -246,7 +312,11 @@ async fn cada_cambio_deja_su_fila_con_quien_y_que_y_nunca_el_texto() {
         .await,
         0
     );
-    assert_eq!(m.contar("auditoria", "accion = 'tomar'").await, 1, "el tomar negado a Gerencia no dejó fila");
+    assert_eq!(
+        m.contar("auditoria", "accion = 'tomar'").await,
+        1,
+        "el tomar negado a Gerencia no dejó fila"
+    );
 }
 
 #[tokio::test]
@@ -265,7 +335,12 @@ async fn si_la_fila_de_auditoria_falla_el_cambio_no_se_guarda() {
     .await;
     async {
         let (s, _) = m
-            .como(&m.ana.0, Method::POST, &format!("conversaciones/{chat}/tomar"), None)
+            .como(
+                &m.ana.0,
+                Method::POST,
+                &format!("conversaciones/{chat}/tomar"),
+                None,
+            )
             .await;
         assert_eq!(s, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(
@@ -276,13 +351,22 @@ async fn si_la_fila_de_auditoria_falla_el_cambio_no_se_guarda() {
             .await,
             1
         );
-        let e = m.recibir_en(m.linea, &telefono(), &externo(), None).await.unwrap_err();
+        let e = m
+            .recibir_en(m.linea, &telefono(), &externo(), None)
+            .await
+            .unwrap_err();
         assert!(matches!(e, ErrorChats::Almacen(_)), "{e:?}");
-        assert_eq!(m.contar("conversaciones", "true").await, 1, "ni el chat ni el mensaje nuevos se guardaron");
+        assert_eq!(
+            m.contar("conversaciones", "true").await,
+            1,
+            "ni el chat ni el mensaje nuevos se guardaron"
+        );
         assert_eq!(m.contar("mensajes", "autor_tipo = 'contacto'").await, 1);
     }
     .await;
     // Se restaura (el trigger es de esta empresa de prueba pero la tabla es compartida: no puede quedar).
-    m.sql_una(&format!("DROP TRIGGER {nombre} ON conversaciones.auditoria")).await;
-    m.sql_una(&format!("DROP FUNCTION conversaciones.{nombre}()")).await;
+    m.sql_una(&format!("DROP TRIGGER {nombre} ON conversaciones.auditoria"))
+        .await;
+    m.sql_una(&format!("DROP FUNCTION conversaciones.{nombre}()"))
+        .await;
 }

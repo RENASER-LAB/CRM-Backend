@@ -512,9 +512,7 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
             consultas_pedidos,
         ))
         .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
-    let rutas = protegidas
-        .merge(http::rutas_salud(pool))
-        .merge(rutas_contrato());
+    let rutas = protegidas.merge(http::rutas_salud(pool)).merge(rutas_contrato());
     Ok(http::con_capas(rutas, tiempo_pedido))
 }
 

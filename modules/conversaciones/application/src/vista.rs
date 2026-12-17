@@ -3,7 +3,8 @@
 
 use conversaciones_api::{CanalPublico, EstadoCanal, Plataforma};
 use conversaciones_domain::{
-    AutorMensaje, CursorMensajes, DestinoPase, EstadoConversacion, EstadoEntrega, MotivoCierre, Tema, TipoMensaje,
+    AutorMensaje, CursorMensajes, DestinoPase, EstadoConversacion, EstadoEntrega, MotivoCierre, Tema,
+    TipoMensaje,
 };
 use kernel::{CanalId, ContactoId, ConversacionId, MarcaId, MensajeId, PlantillaId, UsuarioId, Version};
 use time::OffsetDateTime;

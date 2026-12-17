@@ -506,8 +506,11 @@ async fn sin_token_es_401_y_lo_ajeno_es_404() {
         assert_eq!(s, StatusCode::NOT_FOUND, "{accion}");
     }
     assert_eq!(
-        otra.contar("conversaciones", &format!("id = '{ajeno}' AND estado = 'esperando'"))
-            .await,
+        otra.contar(
+            "conversaciones",
+            &format!("id = '{ajeno}' AND estado = 'esperando'")
+        )
+        .await,
         1
     );
     // La empresa B sin ser su miembro: 404, no 403.
@@ -555,7 +558,10 @@ async fn una_empresa_suspendida_se_oculta_a_su_equipo_y_no_recibe_mensajes_nuevo
         "{v}"
     );
     // Tampoco se registra un mensaje nuevo en una empresa suspendida.
-    let e = m.recibir_en(m.linea, &telefono(), &externo(), None).await.unwrap_err();
+    let e = m
+        .recibir_en(m.linea, &telefono(), &externo(), None)
+        .await
+        .unwrap_err();
     assert_eq!(e, conversaciones_application::ErrorChats::EmpresaSuspendida);
 }
 
@@ -770,7 +776,9 @@ async fn las_lineas_dicen_su_responsable_y_cuantos_chats_esperan_y_se_filtra_por
     let primero = m.chat_esperando().await;
     m.chat_esperando().await;
     // Un chat en el otro número.
-    m.recibir_en(otro.linea, &telefono(), &externo(), None).await.unwrap();
+    m.recibir_en(otro.linea, &telefono(), &externo(), None)
+        .await
+        .unwrap();
     let (s, lineas) = m.como(&m.gerencia.0, Method::GET, "lineas", None).await;
     assert_eq!(s, StatusCode::OK, "{lineas}");
     let lineas = lineas.as_array().unwrap();
@@ -956,7 +964,10 @@ async fn el_detalle_trae_el_pase_guardado_las_notas_y_lo_no_leido_y_ya_no_la_cal
         (d["pase"]["motivo"].as_str(), d["pase"]["resumen"].as_str()),
         (Some("Pide cuotas"), Some("Quiere dividir el pago"))
     );
-    assert!(d.get("calificacion").is_none(), "la calificación ya no existe: {d}");
+    assert!(
+        d.get("calificacion").is_none(),
+        "la calificación ya no existe: {d}"
+    );
     assert_eq!(d["notas"][0]["texto"], "Prefiere llamadas");
     assert_eq!(d["no_leidos"], 1);
     assert_eq!(d["estado"], "esperando");

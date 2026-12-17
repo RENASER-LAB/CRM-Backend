@@ -12,8 +12,8 @@ use conversaciones_application::ports::outbound::{
     LeerRespuestasRapidas,
 };
 use conversaciones_application::{
-    CanalVista, ChatDetalleVista, ChatResumenVista, LineaVista, MensajeVista, NotaVista,
-    PaseVista, PlantillaVista, RespuestaRapidaVista,
+    CanalVista, ChatDetalleVista, ChatResumenVista, LineaVista, MensajeVista, NotaVista, PaseVista,
+    PlantillaVista, RespuestaRapidaVista,
 };
 use conversaciones_domain::{
     AutorMensaje, Busqueda, CON_TILDE, CursorMensajes, DestinoPase, EstadoConversacion, EstadoEntrega,

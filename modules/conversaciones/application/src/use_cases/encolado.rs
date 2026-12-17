@@ -2,8 +2,8 @@
 //! [`ServicioMensajeria`] porque lo que deja en la cola de salida lo enviará la conexión con WhatsApp (todavía no existe). No hay actor: quien llama ya
 //! decidió el permiso, y todo queda en la auditoría como `sistema`.
 
-use super::recepcion::ServicioMensajeria;
 use super::error::ErrorChats;
+use super::recepcion::ServicioMensajeria;
 use crate::ports::outbound::{ColaDePlantillas, ConsultaEmpresa, ContactosDelChat, ErrorContacto};
 use conversaciones_api::{EncolarPlantilla, ErrorEncolarPlantilla};
 use conversaciones_domain::PlantillaAEnviar;

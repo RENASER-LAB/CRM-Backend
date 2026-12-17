@@ -225,9 +225,7 @@ mod pruebas {
         );
         for (nombre, tel, campo) in [("", "+51987654321", "nombre"), ("Eventos", "987654321", "linea")] {
             assert_eq!(
-                NuevaLinea::nuevo(nombre, tel, None, None, &[])
-                    .unwrap_err()
-                    .campo,
+                NuevaLinea::nuevo(nombre, tel, None, None, &[]).unwrap_err().campo,
                 campo
             );
         }
@@ -249,18 +247,14 @@ mod pruebas {
     #[test]
     fn editar_exige_algo_y_distingue_no_vino_de_vino_vacio() {
         assert_eq!(
-            CambiosLinea::nuevo(None, None, None, None)
-                .unwrap_err()
-                .campo,
+            CambiosLinea::nuevo(None, None, None, None).unwrap_err().campo,
             "cambios"
         );
         let c = CambiosLinea::nuevo(None, Some(None), None, None).unwrap();
         assert_eq!(c.marca, Some(None));
         assert!(c.responsable.is_none(), "lo que no vino no cambia");
         assert_eq!(
-            CambiosLinea::nuevo(Some(""), None, None, None)
-                .unwrap_err()
-                .campo,
+            CambiosLinea::nuevo(Some(""), None, None, None).unwrap_err().campo,
             "nombre"
         );
     }

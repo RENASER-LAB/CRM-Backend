@@ -6,14 +6,13 @@
 
 use conversaciones_api::{ErrorEncolarPlantilla, EstadoCanal, Plataforma};
 use conversaciones_application::ports::outbound::{
-    CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ColaDePlantillas,
-    ConsultaAsesores, ConsultaEmpresa, ContactoDelChat, ContactosDelChat, DestinoDePlantilla,
-    EntranteAGuardar, ErrorContacto, ErrorGuardar, EstadoEmpresa, FiltroCanales, FiltroLectura,
-    GuardarCambio, GuardarCanal, GuardarEntrante, GuardarLectura, GuardarLinea,
-    GuardarNota, GuardarPlantilla, GuardarReenvio, GuardarRespuesta,
+    CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ColaDePlantillas, ConsultaAsesores,
+    ConsultaEmpresa, ContactoDelChat, ContactosDelChat, DestinoDePlantilla, EntranteAGuardar, ErrorContacto,
+    ErrorGuardar, EstadoEmpresa, FiltroCanales, FiltroLectura, GuardarCambio, GuardarCanal, GuardarEntrante,
+    GuardarLectura, GuardarLinea, GuardarNota, GuardarPlantilla, GuardarReenvio, GuardarRespuesta,
     GuardarRespuestaRapida, LeerBandeja, LeerCanales, LeerChat, LeerLineas, LeerMarcasVisibles,
-    LeerPlantillas, LeerRespuestasRapidas, MensajeCargado, MensajeGuardado, NotaGuardada,
-    ReconocerEntrante, Reloj,
+    LeerPlantillas, LeerRespuestasRapidas, MensajeCargado, MensajeGuardado, NotaGuardada, ReconocerEntrante,
+    Reloj,
 };
 use conversaciones_application::{
     CanalVista, ChatDetalleVista, ChatResumenVista, EntranteRegistrado, LineaVista, PlantillaVista,
@@ -22,8 +21,8 @@ use conversaciones_application::{
 use conversaciones_domain::{
     AutorMensaje, Cambio, CambiosCanal, CambiosLinea, CambiosPlantilla, CambiosRespuesta, ClaveDeEncolado,
     Conversacion, CursorMensajes, DatosConversacion, EstadoConversacion, EstadoDeCanal, EstadoEntrega,
-    IdExterno, MensajeDelEquipo, Nota, NuevaLinea, NuevaPlantilla,
-    NuevaRespuesta, NuevoCanal, Plantilla, PlantillaAEnviar, Tema, TipoMensaje,
+    IdExterno, MensajeDelEquipo, Nota, NuevaLinea, NuevaPlantilla, NuevaRespuesta, NuevoCanal, Plantilla,
+    PlantillaAEnviar, Tema, TipoMensaje,
 };
 use kernel::{
     Actor, Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, Limite, MarcaId,

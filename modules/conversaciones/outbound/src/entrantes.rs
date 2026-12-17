@@ -5,7 +5,9 @@
 use crate::auditoria::{self, ENTIDAD_MENSAJE};
 use crate::escritura::EscrituraChatsPg;
 use conversaciones_application::EntranteRegistrado;
-use conversaciones_application::ports::outbound::{EntranteAGuardar, ErrorGuardar, GuardarEntrante, ReconocerEntrante};
+use conversaciones_application::ports::outbound::{
+    EntranteAGuardar, ErrorGuardar, GuardarEntrante, ReconocerEntrante,
+};
 use conversaciones_domain::{IdExterno, MensajeNuevo};
 use kernel::{Autor, CanalId, ConversacionId, EmpresaId, ErrorAlmacen, MensajeId};
 use plataforma::bd::{error_almacen, transaccion_de, viola_foranea};

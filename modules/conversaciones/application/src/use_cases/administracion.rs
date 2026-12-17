@@ -149,13 +149,7 @@ where
         d: DatosLinea,
     ) -> Result<LineaVista, ErrorChats> {
         self.exigir(actor, empresa).await?;
-        let nueva = NuevaLinea::nuevo(
-            &d.nombre,
-            &d.telefono,
-            d.marca_id,
-            d.responsable_id,
-            &d.usos,
-        )?;
+        let nueva = NuevaLinea::nuevo(&d.nombre, &d.telefono, d.marca_id, d.responsable_id, &d.usos)?;
         self.responsable_valido(empresa, nueva.responsable).await?;
         self.almacen
             .crear_linea(&Autor::equipo(actor), empresa, &nueva)

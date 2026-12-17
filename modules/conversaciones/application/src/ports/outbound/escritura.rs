@@ -5,8 +5,8 @@
 use crate::vista::{CanalVista, EntranteRegistrado, LineaVista, PlantillaVista, RespuestaRapidaVista};
 use conversaciones_domain::{
     Cambio, CambiosCanal, CambiosLinea, CambiosPlantilla, CambiosRespuesta, Conversacion, EstadoEntrega,
-    IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaLinea, NuevaPlantilla,
-    NuevaRespuesta, NuevoCanal, Plantilla, Tema, TipoMensaje,
+    IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaLinea, NuevaPlantilla, NuevaRespuesta, NuevoCanal,
+    Plantilla, Tema, TipoMensaje,
 };
 use kernel::{
     Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles, MensajeId,

@@ -364,7 +364,10 @@ async fn dejar_fallido(empresa: &str, mensaje: &str) {
         format!("UPDATE conversaciones.mensajes SET estado_entrega = 'fallido' WHERE id = '{mensaje}'"),
         format!("UPDATE conversaciones.salidas SET estado = 'terminada' WHERE mensaje_id = '{mensaje}'"),
     ] {
-        sqlx::query(sqlx::AssertSqlSafe(sentencia)).execute(&mut *tx).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sentencia))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
     }
     tx.commit().await.unwrap();
     dueno.close().await;

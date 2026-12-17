@@ -94,7 +94,9 @@ impl Mundo {
         )
         .await;
         assert_eq!(estado, StatusCode::CREATED, "{marca}");
-        let empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(pool.clone())));
+        let empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
+            pool.clone(),
+        )));
         let (contactos, _) = crm_api::servicios_de_contactos(&pool, &empresas);
         let mensajeria = crm_api::encolador_de_plantillas(&pool, &empresas, &contactos);
         let m = Self {
@@ -266,9 +268,16 @@ impl Mundo {
         id_externo: &str,
         enviado_en: Option<OffsetDateTime>,
     ) -> (StatusCode, Value) {
-        match self.recibir_en(self.linea, telefono, id_externo, enviado_en).await {
+        match self
+            .recibir_en(self.linea, telefono, id_externo, enviado_en)
+            .await
+        {
             Ok(r) => (
-                if r.duplicado { StatusCode::OK } else { StatusCode::CREATED },
+                if r.duplicado {
+                    StatusCode::OK
+                } else {
+                    StatusCode::CREATED
+                },
                 json!({
                     "conversacion_id": r.conversacion.valor(), "mensaje_id": r.mensaje.valor(),
                     "duplicado": r.duplicado, "chat_nuevo": r.chat_nuevo,
