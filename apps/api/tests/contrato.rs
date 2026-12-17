@@ -345,3 +345,35 @@ async fn openapi_json_se_sirve_sin_token_y_es_el_mismo_archivo() {
     assert_eq!(tipo.as_deref(), Some("application/json"));
     assert_eq!(String::from_utf8(cuerpo).unwrap(), texto_del_contrato());
 }
+
+/// Los métodos que el preflight de CORS permite a un origen de la lista, con un router vacío (no hace falta la base).
+async fn metodos_permitidos_por_cors() -> BTreeSet<String> {
+    let origen = "http://localhost:3000";
+    let app = plataforma::http::con_cors(axum::Router::new(), &[origen.parse().unwrap()]);
+    let pedido = Request::builder()
+        .method(Method::OPTIONS)
+        .uri("/v1/yo")
+        .header(header::ORIGIN, origen)
+        .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
+        .body(Body::empty())
+        .unwrap();
+    let r = app.oneshot(pedido).await.unwrap();
+    r.headers()[header::ACCESS_CONTROL_ALLOW_METHODS]
+        .to_str()
+        .unwrap()
+        .split(',')
+        .map(|m| m.trim().to_owned())
+        .collect()
+}
+
+// Aceptación: 008-R1 — el navegador puede usar todos los métodos del contrato (issue #57).
+// Seguridad: y ninguno más: CORS no abre un método que la API no tiene.
+#[tokio::test]
+async fn cors_permite_justo_los_metodos_del_contrato() {
+    let doc: Value = serde_json::from_str(&texto_del_contrato()).unwrap();
+    let del_contrato: BTreeSet<String> = operaciones_del_contrato(&doc)
+        .into_iter()
+        .map(|(m, _)| m)
+        .collect();
+    assert_eq!(metodos_permitidos_por_cors().await, del_contrato);
+}
