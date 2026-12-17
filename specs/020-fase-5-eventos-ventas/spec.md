@@ -89,6 +89,14 @@ enlaces_pago, pagos y reembolsos.
 14. **Oferta vencida:** la persona vuelve a entrar al **final de la cola** y se le puede ofrecer otra vez.
 15. **Cancelar sin pagar** (consecuencia de 10): una inscripción registrada también se puede cancelar, y libera su cupo.
 16. **El chatbot va aparte:** lo lleva el dueño por su lado; nada de esta fase lo construye ni depende de él.
+17. **Acompañantes (2026-12-17):** cada persona paga. El ítem del pedido lleva cantidad = 1 + acompañantes; en el prototipo solo
+    pagaba el inscrito.
+18. **Recordatorio sin plantilla:** el evento se crea igual. `recordatorios.plantilla_id` pasa a ser opcional (diferencia con el
+    diseño) y la vista dice que falta la plantilla.
+19. **A la venta:** un evento recién creado ya admite inscripciones. Un producto cerrado o en borrador no.
+20. **Código de entrada:** único dentro de cada empresa, `UNIQUE (empresa_id, codigo)` (diferencia con el diseño, que lo pedía
+    global). Cada empresa empieza en 0001.
+21. **Identificadores:** UUID v7 siempre: `uuidv7()` en la base y nada de v4 en el código que no es de prueba.
 
 ## Escenarios (los de `escenarios.md` que ya tienen prueba)
 ### Ventas
