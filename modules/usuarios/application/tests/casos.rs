@@ -450,6 +450,14 @@ async fn consulta_personas_da_la_persona_del_correo_y_todas_sus_membresias() {
     )
     .await
     .unwrap();
+    // Otra Administrador en B, para que suspender a Rosa no deje a B sin ninguno (013-R15).
+    s.c.agregar(
+        &admin(),
+        B,
+        persona("otra@renaser.pe", rol(&s, B, ROL_ADMINISTRADOR).await),
+    )
+    .await
+    .unwrap();
     s.c.suspender(&admin(), B, m.usuario_id).await.unwrap();
 
     assert_eq!(
@@ -1120,7 +1128,14 @@ async fn quien_solo_maneja_personas_no_suspende_ni_reactiva_a_un_administrador()
         Err(ErrorUsuarios::SoloAdministrador)
     );
     assert_eq!(s.almacen.anotadas().len(), anotadas);
-    // Un Administrador suspendido por quien sí puede tampoco lo reactiva el gerente.
+    // Un Administrador suspendido por quien sí puede (con otra Administrador activa, 013-R15) tampoco lo reactiva el gerente.
+    s.c.agregar(
+        &admin(),
+        A,
+        persona("otra@renaser.pe", rol(&s, A, ROL_ADMINISTRADOR).await),
+    )
+    .await
+    .unwrap();
     s.c.suspender(&de(A, ROL_ADMINISTRADOR), A, jefa.usuario_id)
         .await
         .unwrap();
@@ -1155,7 +1170,8 @@ async fn nadie_actua_sobre_si_mismo_y_no_se_quita_el_ultimo_administrador() {
     };
     let anotadas = s.almacen.anotadas().len();
     assert_eq!(
-        s.c.cambiar_rol(&yo, A, jefa.usuario_id, a_marketing.clone()).await,
+        s.c.cambiar_rol(&yo, A, jefa.usuario_id, a_marketing.clone())
+            .await,
         Err(ErrorUsuarios::SobreSiMismo)
     );
     assert_eq!(
@@ -1165,7 +1181,8 @@ async fn nadie_actua_sobre_si_mismo_y_no_se_quita_el_ultimo_administrador() {
     assert_eq!(s.almacen.anotadas().len(), anotadas);
     // Es la única Administrador: ni admin-plataforma la degrada ni la suspende.
     assert_eq!(
-        s.c.cambiar_rol(&admin(), A, jefa.usuario_id, a_marketing.clone()).await,
+        s.c.cambiar_rol(&admin(), A, jefa.usuario_id, a_marketing.clone())
+            .await,
         Err(ErrorUsuarios::UltimoAdministrador)
     );
     assert_eq!(

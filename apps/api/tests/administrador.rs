@@ -15,7 +15,9 @@ use plataforma::bd::transaccion_de;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::OffsetDateTime;
-use usuarios_application::ports::outbound::{AltaInvitacion, ErrorGuardar, GuardarInvitacion, GuardarMiembro};
+use usuarios_application::ports::outbound::{
+    AltaInvitacion, ErrorGuardar, GuardarInvitacion, GuardarMiembro,
+};
 use usuarios_domain::{EstadoMembresia, Facultad, NuevaInvitacion};
 use usuarios_outbound::{EscrituraInvitacionesPg, EscrituraUsuariosPg};
 use uuid::Uuid;
@@ -192,7 +194,10 @@ async fn quien_solo_maneja_personas_no_da_ni_quita_el_rol_de_administrador_al_ca
     let cambios_antes = auditorias(&pool, &e.empresa, "cambiar_rol").await;
 
     // Ascender a otra persona y ascenderse a sí mismo: 403 (a sí mismo, ya por 013-R15), y nada cambia (ni rol, ni versión).
-    for (objetivo, codigo) in [(marta_id, "solo_administrador"), (luis_id.as_str(), "no_sobre_si_mismo")] {
+    for (objetivo, codigo) in [
+        (marta_id, "solo_administrador"),
+        (luis_id.as_str(), "no_sobre_si_mismo"),
+    ] {
         let (rol_antes, version) = rol_y_version(&app, &e, objetivo).await;
         let (s, v, _) = pedir_como(
             &app,
@@ -549,7 +554,10 @@ async fn nadie_se_cambia_el_rol_ni_se_suspende_a_si_mismo() {
     );
     // Sobre otra persona, sí: Rosa le cambia el rol a Luis y lo suspende.
     for que in [e.marketing.as_str(), "suspender"] {
-        assert_eq!(intentar(&app, &e, &e.rosa, &luis_id, que).await, (StatusCode::OK, None));
+        assert_eq!(
+            intentar(&app, &e, &e.rosa, &luis_id, que).await,
+            (StatusCode::OK, None)
+        );
     }
 }
 
@@ -631,12 +639,21 @@ async fn dos_suspensiones_a_la_vez_no_dejan_la_empresa_sin_administrador() {
     let id = |t: &str| UsuarioId::desde(Uuid::parse_str(t).unwrap());
     let (rosa, marta) = (id(&id_de(&app, &e, &e.rosa).await), id(&e.marta.1));
     let suspender = |u: UsuarioId| {
-        escritura.cambiar_estado(&autor, eid, u, EstadoMembresia::Suspendida, Facultad::ConAdministrador)
+        escritura.cambiar_estado(
+            &autor,
+            eid,
+            u,
+            EstadoMembresia::Suspendida,
+            Facultad::ConAdministrador,
+        )
     };
     // Varias vueltas para que la carrera de verdad ocurra: en cada una, una sola suspensión pasa y la otra es la última.
     for vuelta in 0..10 {
         let (a, b) = tokio::join!(suspender(rosa), suspender(marta));
-        let errores: Vec<_> = [&a, &b].iter().filter_map(|r| r.as_ref().err().cloned()).collect();
+        let errores: Vec<_> = [&a, &b]
+            .iter()
+            .filter_map(|r| r.as_ref().err().cloned())
+            .collect();
         assert_eq!(
             errores,
             vec![ErrorGuardar::UltimoAdministrador],
@@ -645,7 +662,13 @@ async fn dos_suspensiones_a_la_vez_no_dejan_la_empresa_sin_administrador() {
         assert_eq!(administradores_activos(&pool, eid).await, 1, "vuelta {vuelta}");
         let suspendida = if a.is_ok() { rosa } else { marta };
         escritura
-            .cambiar_estado(&autor, eid, suspendida, EstadoMembresia::Activa, Facultad::ConAdministrador)
+            .cambiar_estado(
+                &autor,
+                eid,
+                suspendida,
+                EstadoMembresia::Activa,
+                Facultad::ConAdministrador,
+            )
             .await
             .unwrap();
     }

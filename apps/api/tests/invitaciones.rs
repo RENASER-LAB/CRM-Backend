@@ -21,7 +21,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use time::OffsetDateTime;
-use usuarios_application::ports::outbound::{AltaInvitacion, ErrorGuardarInvitacion, GuardarInvitacion, Reenvio};
+use usuarios_application::ports::outbound::{
+    AltaInvitacion, ErrorGuardarInvitacion, GuardarInvitacion, Reenvio,
+};
 use usuarios_domain::{
     Facultad, MAX_ENVIOS_POR_INVITACION, MAX_INVITACIONES_POR_VENTANA, NuevaInvitacion, TopeDeCorreo,
 };
@@ -1072,13 +1074,29 @@ async fn quien_solo_maneja_invitaciones_no_reenvia_las_de_administrador() {
         reenviar(e.como_gerencia(), de_admin.clone()).await,
         (StatusCode::FORBIDDEN, Some("solo_administrador".into()))
     );
-    assert_eq!(de_la_invitacion(&m.pool, &e.empresa, &de_admin, "token_hash").await, hash_antes);
-    assert_eq!(de_la_invitacion(&m.pool, &e.empresa, &de_admin, "envios").await, "1");
-    assert_eq!(correos_a(&m.pool, &e.empresa, &jefa).await.len(), 1, "no salió otro correo");
+    assert_eq!(
+        de_la_invitacion(&m.pool, &e.empresa, &de_admin, "token_hash").await,
+        hash_antes
+    );
+    assert_eq!(
+        de_la_invitacion(&m.pool, &e.empresa, &de_admin, "envios").await,
+        "1"
+    );
+    assert_eq!(
+        correos_a(&m.pool, &e.empresa, &jefa).await.len(),
+        1,
+        "no salió otro correo"
+    );
     assert_eq!(auditorias(&m.pool, &e.empresa, "reenviar", "invitacion").await, 0);
     // La de Marketing sí la reenvía Gerencia; la de Administrador, el Administrador de la empresa.
-    assert_eq!(reenviar(e.como_gerencia(), de_marketing).await, (StatusCode::OK, None));
-    assert_eq!(reenviar(e.como_admin(), de_admin.clone()).await, (StatusCode::OK, None));
+    assert_eq!(
+        reenviar(e.como_gerencia(), de_marketing).await,
+        (StatusCode::OK, None)
+    );
+    assert_eq!(
+        reenviar(e.como_admin(), de_admin.clone()).await,
+        (StatusCode::OK, None)
+    );
     assert_eq!(correos_a(&m.pool, &e.empresa, &jefa).await.len(), 2);
 }
 
@@ -1120,16 +1138,25 @@ async fn tras_un_reenvio_el_token_anterior_no_acepta_aunque_ya_se_hubiera_buscad
         ahora: despues,
         facultad: Facultad::ConAdministrador,
     };
-    escritura.reenviar(&autor, eid, buscada.id, &reenvio).await.unwrap();
+    escritura
+        .reenviar(&autor, eid, buscada.id, &reenvio)
+        .await
+        .unwrap();
     // El camino que falla: con el token viejo no acepta, y la invitación sigue pendiente y sin membresía.
     let r = escritura.aceptar(&buscada, &viejo, despues).await;
     assert_eq!(r.unwrap_err(), ErrorGuardarInvitacion::NoPendiente);
     let id = buscada.id.to_string();
-    assert_eq!(de_la_invitacion(&m.pool, &e.empresa, &id, "estado").await, "pendiente");
+    assert_eq!(
+        de_la_invitacion(&m.pool, &e.empresa, &id, "estado").await,
+        "pendiente"
+    );
     assert!(!es_miembro(&m, &e.empresa, &rosa).await);
     // Con el nuevo, sí.
     escritura.aceptar(&buscada, &nuevo, despues).await.unwrap();
-    assert_eq!(de_la_invitacion(&m.pool, &e.empresa, &id, "estado").await, "aceptada");
+    assert_eq!(
+        de_la_invitacion(&m.pool, &e.empresa, &id, "estado").await,
+        "aceptada"
+    );
 }
 
 // Aceptación: 013-R14
