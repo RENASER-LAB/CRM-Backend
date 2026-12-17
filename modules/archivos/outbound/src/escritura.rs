@@ -10,6 +10,8 @@ use sqlx::PgPool;
 
 /// Nombre de la FK a `empresas.empresas`: si se viola, la empresa no existe.
 const FK_EMPRESA: &str = "archivos_empresa";
+/// Nombre de la FK a `usuarios.usuarios` (0002): si se viola, `subido_por` no es una persona que exista.
+const FK_SUBIDO_POR: &str = "archivos_subido_por";
 
 /// La huella SHA-256 en hexadecimal, calculada por PostgreSQL (`sha256` de `bytea`, funciones binarias de PostgreSQL 18).
 /// No hay un crate de hash aprobado y la criptografía no se escribe a mano; la función ya viene con la base que se usa.
@@ -21,6 +23,10 @@ const SQL_REGISTRAR: &str =
     VALUES ($1, $2, $3, $4, $5, $6)
     ON CONFLICT ON CONSTRAINT archivos_huella_unica DO NOTHING
     RETURNING id, empresa_id, ruta, tipo_mime, bytes, huella, subido_por";
+
+/// ¿Hay un registro con esa huella en la empresa?
+const SQL_HAY_REGISTRO: &str =
+    "SELECT EXISTS (SELECT 1 FROM archivos.archivos WHERE empresa_id = $1 AND huella = $2)";
 
 /// El archivo que ya tenía esa huella en la empresa.
 const SQL_EXISTENTE: &str = "SELECT id, empresa_id, ruta, tipo_mime, bytes, huella, subido_por
@@ -55,7 +61,7 @@ impl CalcularHuella for EscrituraArchivosPg {
 impl GuardarRegistro for EscrituraArchivosPg {
     /// En la transacción de su empresa: [`SQL_REGISTRAR`] y, si la huella ya estaba (cero filas), un `SELECT` del archivo
     /// que hay. Con dos pedidos a la vez, la restricción única deja pasar a uno y el otro ve su fila al terminar.
-    /// Una empresa que no existe rompe la FK y se dice [`ErrorGuardar::EmpresaNoExiste`].
+    /// Una empresa que no existe rompe la FK y se dice [`ErrorGuardar::EmpresaNoExiste`]; una persona que no existe, [`ErrorGuardar::PersonaNoExiste`].
     async fn registrar(
         &self,
         empresa: EmpresaId,
@@ -78,6 +84,8 @@ impl GuardarRegistro for EscrituraArchivosPg {
             .map_err(|e| {
                 if viola_foranea(&e, FK_EMPRESA) {
                     ErrorGuardar::EmpresaNoExiste
+                } else if viola_foranea(&e, FK_SUBIDO_POR) {
+                    ErrorGuardar::PersonaNoExiste
                 } else {
                     ErrorGuardar::Almacen(error_almacen(e))
                 }
@@ -99,5 +107,19 @@ impl GuardarRegistro for EscrituraArchivosPg {
             archivo: fila.a_archivo()?,
             nuevo: es_nuevo,
         })
+    }
+
+    /// Consulta corta con [`SQL_HAY_REGISTRO`] en la transacción de la empresa. La usa el caso de uso tras un guardado
+    /// rechazado, para no quitar bytes que otro registro ya usa.
+    async fn hay_registro(&self, empresa: EmpresaId, huella: &Huella) -> Result<bool, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let hay: bool = sqlx::query_scalar(SQL_HAY_REGISTRO)
+            .bind(empresa.valor())
+            .bind(huella.como_texto())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+        tx.rollback().await.map_err(error_almacen)?;
+        Ok(hay)
     }
 }

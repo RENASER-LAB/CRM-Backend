@@ -46,6 +46,9 @@ pub enum ErrorGuardarArchivo {
     /// La empresa no existe.
     #[error("la empresa no existe")]
     EmpresaNoExiste,
+    /// `subido_por` no es una persona que exista: no se guarda nada.
+    #[error("la persona que sube el archivo no existe")]
+    PersonaNoExiste,
     /// El almacén (base o disco) no respondió: se puede reintentar.
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
@@ -54,7 +57,7 @@ pub enum ErrorGuardarArchivo {
 /// Guarda archivos. La implementa el caso de uso de archivos y la conecta `apps/api`.
 pub trait GuardarArchivo: Send + Sync {
     /// Guarda `bytes` como archivo de `empresa`, con su `tipo_mime` (solo `image/png`, `image/jpeg`, `image/webp` y
-    /// `video/mp4`) y, si se sabe, el id de la membresía que lo sube. Es idempotente: el mismo contenido en la misma
+    /// `video/mp4`) y, si se sabe, el id de la persona (`usuarios.usuarios`) que lo sube. Es idempotente: el mismo contenido en la misma
     /// empresa devuelve el id del archivo que ya existe (con el tipo con que se guardó la primera vez), sin duplicar ni
     /// el registro ni los bytes. No decide permisos: quien lo llama ya los comprobó.
     fn guardar(
