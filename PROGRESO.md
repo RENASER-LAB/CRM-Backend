@@ -176,7 +176,7 @@ Corto a propósito: lo viejo se borra (queda en git).
   las rutas `/v1/bot/*` y `…/devolver-al-bot`, la identidad (rol de realm `bot`, `exigir_bot`, `ResolverBot`, `CuentaBot`, los clientes
   `bot-whatsapp-a` y `-b` del realm de prueba), `client_id` y la marca repetida de `lineas_whatsapp`, la política y la función por cuenta,
   la tabla `calificaciones`, el estado, la sección, el motivo, el destino de pase y el autor `bot`/`ia` y el puerto
-  `RegistrarInteraccionDelBot` de `seguimiento-api` (que queda sin contratos). Migraciones nuevas: `conversaciones/0006_sin_chatbot.sql` y
+  `RegistrarInteraccionDelBot` de `seguimiento-api` (queda `RegistrarDesdeLanding`). Migraciones nuevas: `conversaciones/0006_sin_chatbot.sql` y
   `seguimiento/0008_sin_chatbot.sql` y `usuarios/0016_descripcion_de_chats_atender.sql`, que convierten lo guardado antes de apretar los CHECK (ver los mensajes de commit).
 - **Se queda:** la bandeja del equipo, números, plantillas, respuestas rápidas, canales y la cola de salida (`salidas`), que se lee con `SalidaDeMensajes` (arrendar y confirmar) como caso de uso interno sin ruta HTTP; el envío real
   la usará. La recepción de un mensaje de un contacto es el caso de uso interno `RecibirMensajes` (`ServicioMensajeria`), sin ruta HTTP; el
@@ -184,3 +184,15 @@ Corto a propósito: lo viejo se borra (queda en git).
 - Las tablas del chatbot del diseño (`docs/bd/modelo.txt`) no se borraron: quedan marcadas «chatbot: aparte, a futuro».
 - Aviso: `sqlx::migrate!` no recompila al agregar un archivo de migración; tras sumar una, `touch` al `lib.rs` del crate `outbound` (o
   `cargo clean -p <crate>`) o la prueba no la ve.
+
+## Estado verificado — 2026-12-16 (spec 027, rama `feature/registro-landing`)
+- **Registro desde la landing** (parte de seguimiento y contactos del plan 024): `seguimiento_api::RegistrarDesdeLanding` y
+  `contactos_api::RegistrarAceptacionDeLanding`. Contacto por teléfono y consentimiento (una fila por cobertura, con versión, texto e IP) en
+  UNA transacción de contactos; lead con respuestas, oportunidad (reusa la abierta, decisión D8) y cadencia; idempotente por
+  `(empresa, vía, id_externo)`, también a la vez; marca comprobada contra empresas y con clave foránea; auditoría `sistema` sin datos
+  personales. El lead puede llegar incompleto y completarse con el mismo `id_externo` (`ResultadoRegistro`: quien llama avisa una sola vez,
+  cuando `quedo_completo()`). Quien se dio de baja y vuelve a aceptar queda aceptado otra vez. Sin ruta HTTP: el receptor es de la spec 024.
+  Cada prueba de seguridad se demostró fallando (evidencia en el informe de la pieza).
+- **Interesados:** va SIN tablas nuevas, en otra pieza (mapa en la spec 027); aquí quedó resuelto por el lead incompleto.
+- **Pendiente:** la ficha y la bandeja de seguimiento no dicen si el lead está incompleto (cambia DTO y OpenAPI).
+- **Respondido por el dueño (2026-12-17):** con la marca archivada el lead se guarda igual, y quien se vuelve a registrar deja una nota en su historial.

@@ -199,6 +199,9 @@ CREATE TABLE consentimientos (
   canal text NOT NULL CHECK (canal IN ('whatsapp', 'email', 'llamada')),
   otorgado boolean NOT NULL,
   fuente text NOT NULL,
+  version_texto text,
+  texto text,
+  ip inet,
   registrado_en timestamptz NOT NULL,
   PRIMARY KEY (id),
   UNIQUE (empresa_id, id)
@@ -213,7 +216,11 @@ CREATE TABLE leads (
   origen text NOT NULL CHECK (origen IN ('landing', 'formulario_meta', 'clic_whatsapp', 'whatsapp', 'importacion')),
   id_externo text,
   datos_originales jsonb,
+  marca_id uuid,
+  calificado boolean,
+  puntaje integer,
   recibido_en timestamptz NOT NULL,
+  completado_en timestamptz,
   PRIMARY KEY (id),
   UNIQUE (empresa_id, id),
   UNIQUE (empresa_id, origen, id_externo),
@@ -903,6 +910,7 @@ ALTER TABLE leads ADD FOREIGN KEY (empresa_id, contacto_id) REFERENCES contactos
 ALTER TABLE leads ADD FOREIGN KEY (empresa_id, campana_id) REFERENCES campanas (empresa_id, id);
 ALTER TABLE leads ADD FOREIGN KEY (empresa_id, publicacion_id) REFERENCES publicaciones (empresa_id, id);
 ALTER TABLE leads ADD FOREIGN KEY (empresa_id, canal_id) REFERENCES canales (empresa_id, id);
+ALTER TABLE leads ADD FOREIGN KEY (empresa_id, marca_id) REFERENCES marcas (empresa_id, id);
 ALTER TABLE lead_respuestas ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
 ALTER TABLE lead_respuestas ADD FOREIGN KEY (empresa_id, lead_id) REFERENCES leads (empresa_id, id);
 ALTER TABLE lead_respuestas ADD FOREIGN KEY (empresa_id, pregunta_id) REFERENCES formulario_preguntas (empresa_id, id);
@@ -1096,6 +1104,7 @@ CREATE INDEX ON consentimientos (empresa_id, contacto_id);
 CREATE INDEX ON leads (empresa_id, campana_id);
 CREATE INDEX ON leads (empresa_id, publicacion_id);
 CREATE INDEX ON leads (empresa_id, canal_id);
+CREATE INDEX ON leads (empresa_id, marca_id);
 CREATE INDEX ON lead_respuestas (empresa_id, pregunta_id);
 CREATE INDEX ON oportunidades (empresa_id, marca_id);
 CREATE INDEX ON oportunidades (empresa_id, producto_id);

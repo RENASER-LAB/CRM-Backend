@@ -24,7 +24,7 @@ use uuid::Uuid;
 /// Escritura de seguimiento en PostgreSQL.
 #[derive(Clone)]
 pub struct EscrituraSeguimientoPg {
-    pool: PgPool,
+    pub(crate) pool: PgPool,
 }
 
 impl EscrituraSeguimientoPg {
