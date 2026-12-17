@@ -62,6 +62,13 @@ async fn pool_migrado() -> Option<PgPool> {
     .unwrap();
     bd::migrar(
         &dueno,
+        usuarios_outbound::migraciones(),
+        usuarios_outbound::ESQUEMA,
+    )
+    .await
+    .unwrap();
+    bd::migrar(
+        &dueno,
         archivos_outbound::migraciones(),
         archivos_outbound::ESQUEMA,
     )
@@ -124,7 +131,14 @@ async fn guarda_con_la_huella_sha256_de_postgresql_y_lo_lee_de_vuelta() {
     let carpeta = Carpeta::nueva();
     let empresa = empresa(&pool).await;
     let (comandos, consultas) = servicios(&pool, &carpeta, TOPE);
-    let quien = Uuid::new_v4();
+    // Quien sube es una persona que existe: `subido_por` es una clave foránea a `usuarios.usuarios`.
+    let quien: Uuid = sqlx::query_scalar(
+        "INSERT INTO usuarios.usuarios (email, nombre) VALUES ($1, 'Persona de prueba') RETURNING id",
+    )
+    .bind(format!("sube-{}@prueba.test", Uuid::new_v4().simple()))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     let id = comandos
         .guardar(empresa, b"abc".to_vec(), PNG, Some(quien))
         .await
@@ -352,4 +366,67 @@ async fn la_base_rechaza_tipos_huellas_y_tamanos_invalidos() {
         };
         assert_eq!(d.constraint(), Some(restriccion), "{e}");
     }
+}
+
+/// Inserta una fila de archivo como `crm_app` con el `subido_por` dado y devuelve el error de la base, si lo hay. Va directo
+/// al SQL: la restricción la hace la base, no el código (issue #46).
+async fn insertar_archivo_de(
+    pool: &PgPool,
+    empresa: EmpresaId,
+    subido_por: Option<Uuid>,
+) -> Result<(), sqlx::Error> {
+    let mut tx = transaccion_de(pool, empresa).await.unwrap();
+    let r = sqlx::query(
+        "INSERT INTO archivos.archivos (empresa_id, ruta, tipo_mime, bytes, huella, subido_por)
+         VALUES ($1, $2, 'image/png', 1, $3, $4)",
+    )
+    .bind(empresa.valor())
+    .bind(format!("{}/{}", empresa.valor(), Uuid::new_v4().simple()))
+    .bind(format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()))
+    .bind(subido_por)
+    .execute(&mut *tx)
+    .await
+    .map(|_| ());
+    if r.is_ok() {
+        tx.commit().await.unwrap();
+    }
+    r
+}
+
+/// Issue #46: `subido_por` es una clave foránea a `usuarios.usuarios`. Una persona inventada no entra, ni por SQL directo ni
+/// por el puerto (y no queda ningún registro); una real o ninguna sí.
+#[tokio::test]
+async fn quien_sube_tiene_que_ser_una_persona_que_existe() {
+    let Some(pool) = pool_migrado().await else { return };
+    let carpeta = Carpeta::nueva();
+    let empresa = empresa(&pool).await;
+    let fantasma = Uuid::new_v4();
+
+    let e = insertar_archivo_de(&pool, empresa, Some(fantasma))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&e, sqlx::Error::Database(d) if d.code().as_deref() == Some("23503")
+            && d.constraint() == Some("archivos_subido_por")),
+        "{e:?}"
+    );
+    let (comandos, _) = servicios(&pool, &carpeta, TOPE);
+    assert!(
+        comandos
+            .guardar(empresa, b"x".to_vec(), PNG, Some(fantasma))
+            .await
+            .is_err()
+    );
+    assert_eq!(registros_vistos_por(&pool, empresa).await, 0);
+
+    let persona: Uuid = sqlx::query_scalar(
+        "INSERT INTO usuarios.usuarios (email, nombre) VALUES ($1, 'Persona real') RETURNING id",
+    )
+    .bind(format!("real-{}@prueba.test", Uuid::new_v4().simple()))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    insertar_archivo_de(&pool, empresa, Some(persona)).await.unwrap();
+    insertar_archivo_de(&pool, empresa, None).await.unwrap();
+    assert_eq!(registros_vistos_por(&pool, empresa).await, 2);
 }

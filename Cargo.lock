@@ -91,6 +91,7 @@ dependencies = [
  "sqlx",
  "tokio",
  "tracing",
+ "usuarios-outbound",
  "uuid",
 ]
 

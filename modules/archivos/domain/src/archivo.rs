@@ -31,7 +31,7 @@ pub struct NuevoArchivo {
 impl NuevoArchivo {
     /// Valida el tipo con [`TipoMime::desde_texto`] y que `bytes` (el tamaño del contenido) esté entre 1 y `max_bytes`.
     /// El tope no está en el dominio: lo decide quien configura el servicio y llega por parámetro. `subido_por` es el id
-    /// de la membresía que sube el archivo, si se sabe.
+    /// de la persona (`usuarios.usuarios`) que sube el archivo, si se sabe; la base exige que exista (issue #46).
     pub fn validar(
         tipo_mime: &str,
         bytes: usize,
