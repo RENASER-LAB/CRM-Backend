@@ -575,7 +575,6 @@ dependencies = [
  "publicaciones-domain",
  "publicaciones-inbound",
  "publicaciones-outbound",
- "seguimiento-api",
  "seguimiento-application",
  "seguimiento-domain",
  "seguimiento-inbound",
@@ -2661,17 +2660,12 @@ dependencies = [
 [[package]]
 name = "seguimiento-api"
 version = "0.1.0"
-dependencies = [
- "kernel",
- "thiserror 2.0.21",
-]
 
 [[package]]
 name = "seguimiento-application"
 version = "0.1.0"
 dependencies = [
  "kernel",
- "seguimiento-api",
  "seguimiento-domain",
  "thiserror 2.0.21",
  "time",

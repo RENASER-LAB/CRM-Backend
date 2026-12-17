@@ -222,7 +222,6 @@ struct FilaEntrada {
     es_interaccion: bool,
     tipo_o_etapa: String,
     texto: Option<String>,
-    de_bot: bool,
     autor_id: Option<Uuid>,
 }
 
@@ -241,7 +240,6 @@ impl FilaEntrada {
             tipo_o_etapa,
             es_interaccion: self.es_interaccion,
             texto: self.texto,
-            de_bot: self.de_bot,
             autor_id: self.autor_id.map(UsuarioId::desde),
         })
     }
@@ -338,12 +336,11 @@ impl LeerFicha for LecturaSeguimientoPg {
             return Ok(None);
         };
         let entradas: Vec<FilaEntrada> = sqlx::query_as(
-            "SELECT fecha, es_interaccion, tipo_o_etapa, texto, de_bot, autor_id FROM (
-                 SELECT i.creado_en AS fecha, i.id, true AS es_interaccion, i.tipo AS tipo_o_etapa, i.texto,
-                        (i.autor_tipo = 'bot') AS de_bot, i.autor_id
+            "SELECT fecha, es_interaccion, tipo_o_etapa, texto, autor_id FROM (
+                 SELECT i.creado_en AS fecha, i.id, true AS es_interaccion, i.tipo AS tipo_o_etapa, i.texto, i.autor_id
                  FROM seguimiento.interacciones i WHERE i.empresa_id = $1 AND i.oportunidad_id = $2
                  UNION ALL
-                 SELECT e.cambiado_en, e.id, false, e.etapa, NULL, false, e.cambiado_por
+                 SELECT e.cambiado_en, e.id, false, e.etapa, NULL, e.cambiado_por
                  FROM seguimiento.oportunidad_etapas e WHERE e.empresa_id = $1 AND e.oportunidad_id = $2) t
              ORDER BY fecha DESC, id DESC LIMIT $3",
         )

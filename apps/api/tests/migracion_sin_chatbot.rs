@@ -1,4 +1,4 @@
-//! La migración `0006_sin_chatbot.sql` de chats (el chatbot va aparte, 2026-12-17) contra PostgreSQL de verdad. Una base aparte (la crea y
+//! Las migraciones `0006_sin_chatbot.sql` de chats y `0008_sin_chatbot.sql` de seguimiento (el chatbot va aparte, 2026-12-17) contra PostgreSQL de verdad. Una base aparte (la crea y
 //! la borra la prueba) se migra hasta la 0005 y se llena con datos «viejos»: chats en `bot`, uno cerrado con motivo `bot`, pases a `bot`,
 //! mensajes de `ia`, calificaciones y números con su `client_id` y su marca. Después se aplica la 0006 y se comprueba qué se convirtió, qué
 //! se borró, que la base ya rechaza lo retirado y que `crm_app` no puede más que antes. Cada prueba lleva el id de su escenario (`017-A#`).
@@ -250,4 +250,119 @@ async fn la_migracion_0006_convierte_lo_viejo_borra_lo_del_chatbot_y_no_da_mas_p
     let de_mas: Vec<_> = r.despues.difference(&r.antes).collect();
     assert!(de_mas.is_empty(), "privilegios nuevos de crm_app: {de_mas:?}");
     assert!(r.despues.len() < r.antes.len(), "y pierde los de lo que se borró");
+}
+
+/// Convierte las interacciones viejas de seguimiento: devuelve (autor, persona, texto) de cada una, el código de error de guardar de nuevo
+/// el autor retirado, si siguió forzada la seguridad por fila y los privilegios de `crm_app` antes y después.
+async fn aplicar_la_0008_de_seguimiento(
+    url_dueno: &str,
+) -> (Vec<(String, Option<Uuid>, String)>, Option<String>, bool, BTreeSet<String>, BTreeSet<String>, Option<time::OffsetDateTime>) {
+    let nombre = format!("crm_seg0008_{}", &Uuid::new_v4().simple().to_string()[..12]);
+    let general = plataforma::bd::conectar(url_dueno, 1).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {nombre}")))
+        .execute(&general)
+        .await
+        .unwrap();
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect_with(PgConnectOptions::from_str(url_dueno).unwrap().database(&nombre))
+        .await
+        .unwrap();
+    let resultado = async {
+        plataforma::bd::migrar(&pool, empresas_outbound::migraciones(), empresas_outbound::ESQUEMA).await.unwrap();
+        plataforma::bd::migrar(&pool, usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA).await.unwrap();
+        plataforma::bd::migrar(&pool, contactos_outbound::migraciones(), contactos_outbound::ESQUEMA).await.unwrap();
+        let mut hasta_la_0005 = seguimiento_outbound::migraciones();
+        hasta_la_0005.create_schema(seguimiento_outbound::ESQUEMA);
+        hasta_la_0005.dangerous_set_table_name(format!("{}._sqlx_migrations", seguimiento_outbound::ESQUEMA));
+        hasta_la_0005.run_to(5, &pool).await.unwrap();
+        let empresa: Uuid = sqlx::query_scalar("INSERT INTO empresas.empresas (nombre, slug) VALUES ('Vieja', 'vieja-seg-sin-chatbot') RETURNING id")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let marca = Uuid::new_v4();
+        let mut tx = transaccion_de(&pool, EmpresaId::desde(empresa)).await.unwrap();
+        sqlx::query("INSERT INTO empresas.marcas (id, empresa_id, nombre, nombre_corto, color) VALUES ($1, $2, 'Escuela', 'E', '#112233')")
+            .bind(marca).bind(empresa)
+            .execute(&mut *tx).await.unwrap();
+        let contacto: Uuid = sqlx::query_scalar("INSERT INTO contactos.contactos (empresa_id) VALUES ($1) RETURNING id")
+            .bind(empresa).fetch_one(&mut *tx).await.unwrap();
+        let oportunidad: Uuid = sqlx::query_scalar(
+            "INSERT INTO seguimiento.oportunidades (empresa_id, contacto_id, marca_id) VALUES ($1, $2, $3) RETURNING id",
+        )
+        .bind(empresa).bind(contacto).bind(marca)
+        .fetch_one(&mut *tx).await.unwrap();
+        // Dos interacciones del equipo sin persona (una es como la nota del sistema que escribirá la landing) y dos del bot, una de ellas con un texto de 2 000 caracteres.
+        for (autor, texto) in [("equipo", "Llamé".to_owned()), ("equipo", "Se volvió a registrar".to_owned()), ("bot", "Le envió fechas y precio".to_owned()), ("bot", "x".repeat(2000))] {
+            sqlx::query("INSERT INTO seguimiento.interacciones (empresa_id, contacto_id, oportunidad_id, autor_tipo, tipo, texto) VALUES ($1, $2, $3, $4, 'nota', $5)")
+                .bind(empresa).bind(contacto).bind(oportunidad).bind(autor).bind(texto)
+                .execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+        let privilegios = |pool: PgPool| async move {
+            let v: Vec<String> = sqlx::query_scalar(
+                "SELECT c.table_name || '.' || c.column_name || ':' || p
+                 FROM information_schema.columns c, unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'REFERENCES']) AS p
+                 WHERE c.table_schema = 'seguimiento'
+                   AND has_column_privilege('crm_app', format('seguimiento.%I', c.table_name), c.column_name, p)",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            v.into_iter().collect::<BTreeSet<_>>()
+        };
+        let antes = privilegios(pool.clone()).await;
+        plataforma::bd::migrar(&pool, seguimiento_outbound::migraciones(), seguimiento_outbound::ESQUEMA).await.unwrap();
+        let despues = privilegios(pool.clone()).await;
+        let mut tx = transaccion_de(&pool, EmpresaId::desde(empresa)).await.unwrap();
+        let filas: Vec<(String, Option<Uuid>, String)> = sqlx::query_as(
+            "SELECT autor_tipo, autor_id, texto FROM seguimiento.interacciones ORDER BY length(texto), texto",
+        )
+        .fetch_all(&mut *tx).await.unwrap();
+        let atendido: Option<time::OffsetDateTime> =
+            sqlx::query_scalar("SELECT atendido_en FROM seguimiento.oportunidades WHERE id = $1").bind(oportunidad)
+                .fetch_one(&mut *tx).await.unwrap();
+        tx.rollback().await.unwrap();
+        let mut tx = transaccion_de(&pool, EmpresaId::desde(empresa)).await.unwrap();
+        let r = sqlx::query("INSERT INTO seguimiento.interacciones (empresa_id, contacto_id, oportunidad_id, autor_tipo, tipo, texto) VALUES ($1, $2, $3, 'bot', 'nota', 'x')")
+            .bind(empresa).bind(contacto).bind(oportunidad)
+            .execute(&mut *tx).await;
+        let rechazo = codigo(r);
+        tx.rollback().await.unwrap();
+        let forzada: bool = sqlx::query_scalar("SELECT relforcerowsecurity FROM pg_class WHERE oid = 'seguimiento.interacciones'::regclass")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        (filas, rechazo, forzada, antes, despues, atendido)
+    }
+    .await;
+    pool.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {nombre} WITH (FORCE)")))
+        .execute(&general)
+        .await
+        .unwrap();
+    general.close().await;
+    resultado
+}
+
+#[tokio::test]
+async fn la_migracion_0008_de_seguimiento_convierte_las_interacciones_del_bot_sin_dar_mas_privilegios() {
+    // Aceptación: 018-A32
+    // Seguridad: la base rechaza de nuevo el autor retirado y `crm_app` no gana privilegios.
+    let Ok(url_dueno) = std::env::var("TEST_DATABASE_URL_MIGRACIONES") else {
+        assert!(std::env::var("EXIGIR_BD").is_err(), "EXIGIR_BD=1 exige la base de prueba");
+        return;
+    };
+    let (filas, rechazo, forzada, antes, despues, atendido) = aplicar_la_0008_de_seguimiento(&url_dueno).await;
+    let esperadas = vec![
+        ("equipo".to_owned(), None, "Llamé".to_owned()),
+        ("equipo".to_owned(), None, "Se volvió a registrar".to_owned()),
+        ("equipo".to_owned(), None, "(chatbot) Le envió fechas y precio".to_owned()),
+        ("equipo".to_owned(), None, format!("(chatbot) {}", "x".repeat(1990))),
+    ];
+    assert_eq!(filas, esperadas, "el autor pasa a equipo sin persona; el texto dice que fue del chatbot y cabe en 2 000; las que ya eran de equipo no se tocan");
+    assert_eq!(rechazo.as_deref(), Some("23514"), "el autor retirado ya no entra");
+    assert!(forzada, "la 0008 dejó sin FORCE la seguridad por fila de interacciones");
+    assert_eq!(atendido, None, "convertir no marca la atención de nadie");
+    assert_eq!(despues, antes, "crm_app queda con los mismos privilegios");
 }

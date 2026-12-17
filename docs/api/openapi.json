@@ -7697,8 +7697,7 @@
           "autor_tipo": {
             "type": "string",
             "enum": [
-              "equipo",
-              "bot"
+              "equipo"
             ]
           },
           "autor_id": {

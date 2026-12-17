@@ -363,9 +363,9 @@ contacto_escribe "$LOG" "$CANAL" +51944433322 wamid.e2e.1 "Hola, quiero informes
 CHAT=$(jq -r .conversacion_id <<<"$CUERPO")
 contacto_escribe "$LOG" "$CANAL" +51944433322 wamid.e2e.1 "Hola, quiero informes"; esperar "el mismo mensaje otra vez no duplica" 200 .duplicado true
 contacto_escribe "$LOG" "$(cat /proc/sys/kernel/random/uuid)" +51944433322 wamid.e2e.x "x"; esperar "un número que no es de la empresa se rechaza" 422
-# Aceptación: 017-A25 (retirada: aquí no hay API para el chatbot)
-pedir_como "$ROSA" POST "/v1/bot/empresas/$LOG/mensajes-entrantes" '{"telefono_contacto":"+51944433322","contenido":"x","id_externo":"wamid.e2e.y"}'; esperar "ya no existe ninguna API para un chatbot (404)" 404
-pedir_como "$ROSA" POST "/v1/empresas/$LOG/conversaciones/$CHAT/devolver-al-bot"; esperar "ni devolver un chat a un chatbot (404)" 404
+# Aceptación: 017-A25
+pedir_como "$ROSA" POST "/v1/bot/empresas/$LOG/mensajes-entrantes" '{"telefono_contacto":"+51944433322","contenido":"x","id_externo":"wamid.e2e.y"}'; esperar "ya no existe la API de la cuenta de servicio de un número (404)" 404
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/conversaciones/$CHAT/devolver-al-bot"; esperar "ni devolver un chat a ella (404)" 404
 pedir_como "$JUAN" GET "/v1/empresas/$LOG/lineas"; esperar "Gerencia ve los números y cuántos chats esperan" 200 '"\(.[0].telefono == "'$CHAT_LINEA'") \(.[0].esperando)"' "true 1"
 pedir_como "$JUAN" GET "/v1/empresas/$LOG/conversaciones?seccion=espera"; esperar "Gerencia ve la bandeja (1 chat esperando)" 200 '.datos | length' 1
 pedir_como "$JUAN" GET "/v1/empresas/$LOG/conversaciones/$CHAT"; esperar "y el chat esperando, con su mensaje y sin calificación" 200 '"\(.estado) \(.mensajes | length) \(has("calificacion"))"' "esperando 1 false"

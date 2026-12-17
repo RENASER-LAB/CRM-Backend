@@ -58,10 +58,10 @@ async fn como_app(pool: &PgPool, empresa: Option<&str>, sentencia: &str) -> Opti
 }
 
 #[tokio::test]
-async fn ya_no_existe_ninguna_ruta_del_chatbot_y_una_cuenta_de_servicio_no_ve_nada() {
-    // Aceptación: 017-A25 (retirada: el chatbot lo lleva el dueño aparte y aquí no hay rutas ni cuentas para él)
-    // Seguridad: lo que estaba abierto para la cuenta del chatbot ya no existe para nadie; una cuenta de servicio sin persona
-    // enlazada ve como inexistente la empresa.
+async fn ya_no_existen_las_rutas_de_la_cuenta_de_servicio_y_una_cuenta_sin_persona_no_ve_nada() {
+    // Aceptación: 017-A25
+    // Seguridad: las rutas que tuvo la cuenta de servicio de cada número ya no existen para nadie (404); una cuenta de servicio sin
+    // persona enlazada ve como inexistente la empresa.
     let Some(m) = Mundo::montar().await else { return };
     let chat = m.chat_de(&m.ana.0).await;
     let rutas_retiradas = [
@@ -184,10 +184,6 @@ async fn una_empresa_no_ve_ni_escribe_las_filas_de_otra_directo_en_la_base() {
             "INSERT INTO conversaciones.auditoria (empresa_id, actor_tipo, accion, entidad, resultado) VALUES ('{}', 'sistema', 'x', 'y', 'hecho')",
             b.empresa
         ),
-        format!(
-            "INSERT INTO conversaciones.calificaciones (empresa_id, conversacion_id, temperatura, razon) VALUES ('{}', gen_random_uuid(), 'tibio', 'x')",
-            b.empresa
-        ),
     ] {
         let c = como_app(&a.pool, Some(&a.empresa), &sentencia).await;
         assert_eq!(c.as_deref(), Some("42501"), "{sentencia}");
@@ -248,11 +244,10 @@ async fn la_app_no_borra_no_corrige_lo_que_no_se_corrige_y_no_apaga_la_seguridad
             );
         }
     }
-    // Lo que nunca se corrige: la auditoría, las notas, las calificaciones, los pases y el contenido de un mensaje.
+    // Lo que nunca se corrige: la auditoría, las notas, los pases y el contenido de un mensaje.
     for corregir in [
         "UPDATE conversaciones.auditoria SET accion = 'otra'",
         "UPDATE conversaciones.notas SET texto = 'otro'",
-        "UPDATE conversaciones.calificaciones SET razon = 'otra'",
         "UPDATE conversaciones.conversacion_pases SET motivo = 'otro'",
         "UPDATE conversaciones.mensajes SET contenido = 'otro'",
         "UPDATE conversaciones.mensajes SET autor_tipo = 'equipo'",

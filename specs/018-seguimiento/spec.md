@@ -28,7 +28,7 @@ frontend es esa oportunidad con el nombre del contacto.
   `seguimiento:manejar` y `seguimiento:ver_todo`. Administrador, Gerencia y Coordinación de marketing: los tres. Marketing y
   Atención al cliente: ver y manejar. La migración 0009 de `usuarios` los da también al Administrador de las empresas que
   ya existen.
-- **D7:** la primera interacción humana marca `atendido_en`. (La interacción del bot, que no contaba, se retiró el 2026-12-17: el chatbot va aparte; el autor `bot` desaparece, migración `0006_sin_chatbot.sql`.)
+- **D7:** la primera interacción humana marca `atendido_en`. (La interacción del bot, que no contaba, se retiró el 2026-12-17: el chatbot va aparte; el autor `bot` desaparece, migración `0008_sin_chatbot.sql`.)
 
 ## Decisiones del dueño (2026-12-16)
 - **D8 · Sin duplicados:** mientras un contacto tenga una oportunidad abierta (que no sea `cliente` ni `perdido`) en una marca, no
@@ -184,6 +184,9 @@ frontend es esa oportunidad con el nombre del contacto.
     que no tienen oportunidades, en cero y con nombre); cuando un asesor lo pide, solo su fila.
 31. **[018-A31]** Dada una oportunidad sin asesor y otra de otro asesor, cuando un asesor que maneja pide la bandeja y el kanban, entonces ve la suya y la
     libre (no la del otro), con la cuenta y el filtro «sin asignar»; quien solo ve (sin manejar) no ve la libre.
+32. **[018-A32]** (nuevo, 2026-12-17) Seguridad: dada una base migrada hasta la 0005 de seguimiento con interacciones del equipo y del `bot` (una con un texto de 2 000
+    caracteres), cuando se aplica la 0008, entonces las del `bot` pasan a `equipo` sin persona con el texto precedido de «(chatbot) » (recortado para caber en
+    2 000), no cambia ningún `atendido_en`, la base rechaza de nuevo el autor `bot` (23514), la seguridad por fila sigue forzada y `crm_app` conserva los mismos privilegios.
 
 ## Terminado
 `scripts/verificar.sh` en 0 (aceptación con estos ids, pruebas de seguridad demostradas fallando, `cargo audit` y `cargo deny`) y

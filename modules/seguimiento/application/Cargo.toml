@@ -7,7 +7,6 @@ publish.workspace = true
 
 [dependencies]
 kernel.workspace = true
-seguimiento-api.workspace = true
 seguimiento-domain.workspace = true
 time.workspace = true
 thiserror.workspace = true

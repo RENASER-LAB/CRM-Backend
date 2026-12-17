@@ -9,7 +9,6 @@ use kernel::{
     Actor, ActorTipo, ContactoId, EmpresaId, Limite, MarcaId, MarcasVisibles, Membresia, OportunidadId,
     Permiso, TareaId, UsuarioId, Version,
 };
-use seguimiento_api::{ErrorInteraccionDelBot, RegistrarInteraccionDelBot};
 use seguimiento_application::ports::outbound::{
     BandejaLeida, EntradaLeida, EstadoEmpresa, FichaLeida, TareaLeida,
 };
@@ -654,66 +653,6 @@ async fn una_interaccion_con_tipo_o_texto_malo_no_llega_al_almacen() {
 }
 
 #[tokio::test]
-async fn la_interaccion_del_bot_queda_en_la_linea_de_tiempo_pero_no_marca_la_atencion() {
-    // Aceptación: 018-A15
-    let m = mundo();
-    let o = oportunidad_de(&m, &asesor(1), TELEFONO).await;
-    m.c.registrar_interaccion_del_bot(A, o, "Le envió fechas y precio")
-        .await
-        .unwrap();
-    assert_eq!(
-        m.almacen.oportunidades(A)[0].atendido_en,
-        None,
-        "el bot no cuenta"
-    );
-    assert_eq!(
-        m.almacen.interacciones(),
-        vec![(o, "bot", "Le envió fechas y precio".to_owned(), false)]
-    );
-    assert_eq!(
-        m.almacen.anotaciones().last(),
-        Some(&("registrar", ActorTipo::Sistema, None))
-    );
-    // Después una persona sí la marca.
-    let escrita = RegistrarInteraccion {
-        oportunidad_id: o,
-        tipo: "whatsapp".into(),
-        texto: "Le escribí".into(),
-    };
-    let p = m.c.registrar_interaccion(&asesor(1), A, escrita).await.unwrap();
-    assert!(p.marco_atencion);
-}
-
-#[tokio::test]
-async fn la_api_del_bot_rechaza_texto_malo_oportunidades_ajenas_y_empresas_suspendidas() {
-    let m = mundo();
-    let o = oportunidad_de(&m, &asesor(1), TELEFONO).await;
-    assert_eq!(
-        m.c.registrar_interaccion_del_bot(A, o, "  ").await,
-        Err(ErrorInteraccionDelBot::TextoInvalido)
-    );
-    let otra = OportunidadId::desde(Uuid::from_u128(404));
-    assert_eq!(
-        m.c.registrar_interaccion_del_bot(A, otra, "hola").await,
-        Err(ErrorInteraccionDelBot::NoExiste)
-    );
-    assert_eq!(
-        m.c.registrar_interaccion_del_bot(B, o, "hola").await,
-        Err(ErrorInteraccionDelBot::NoExiste),
-        "es de A"
-    );
-    assert_eq!(
-        m.c.registrar_interaccion_del_bot(NO_EXISTE, o, "hola").await,
-        Err(ErrorInteraccionDelBot::EmpresaNoExiste)
-    );
-    assert_eq!(
-        m.c.registrar_interaccion_del_bot(SUSPENDIDA, o, "hola").await,
-        Err(ErrorInteraccionDelBot::EmpresaSuspendida)
-    );
-    assert!(m.almacen.interacciones().is_empty());
-}
-
-#[tokio::test]
 async fn solo_se_asigna_un_asesor_con_la_membresia_activa() {
     // Aceptación: 018-A28
     let m = mundo();
@@ -1205,7 +1144,6 @@ fn ficha_leida(etapa: Etapa, atendido: bool, tareas: Vec<TareaLeida>) -> FichaLe
                 tipo_o_etapa: "contactado",
                 es_interaccion: false,
                 texto: None,
-                de_bot: false,
                 autor_id: Some(persona(1)),
             },
             EntradaLeida {
@@ -1213,7 +1151,6 @@ fn ficha_leida(etapa: Etapa, atendido: bool, tareas: Vec<TareaLeida>) -> FichaLe
                 tipo_o_etapa: "nota",
                 es_interaccion: true,
                 texto: Some("Pidió fechas".into()),
-                de_bot: true,
                 autor_id: None,
             },
         ],
@@ -1263,7 +1200,7 @@ async fn la_ficha_arma_la_atencion_el_embudo_la_cadencia_y_la_linea_de_tiempo() 
         entradas,
         vec![
             ("etapa", None, Some("contactado"), "equipo"),
-            ("interaccion", Some("nota"), None, "bot")
+            ("interaccion", Some("nota"), None, "equipo")
         ]
     );
 }
@@ -1492,18 +1429,4 @@ async fn crear_en_una_marca_que_no_se_ve_da_404_y_no_crea_ni_el_contacto() {
         ..crear("+51987000009")
     };
     assert!(m.c.crear(&gerencia(), A, en_b).await.is_ok());
-}
-
-#[tokio::test]
-async fn la_interaccion_del_bot_no_depende_de_las_marcas_de_las_personas() {
-    // Aceptación: 028-R6
-    let m = mundo();
-    m.marcas.ve_solo(persona(1), &[MARCA]);
-    let de_b = oportunidad_en(&m, MARCA_B, "+51987000003", 1).await;
-    let antes = m.marcas.preguntas();
-    m.c.registrar_interaccion_del_bot(A, de_b, "El bot habló con ella")
-        .await
-        .unwrap();
-    assert_eq!(m.almacen.interacciones().len(), 1);
-    assert_eq!(m.marcas.preguntas(), antes, "el bot no pregunta por marcas");
 }

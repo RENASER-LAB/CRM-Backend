@@ -552,8 +552,8 @@ impl GuardarTarea for EscrituraSeguimientoPg {
 }
 
 impl GuardarInteraccion for EscrituraSeguimientoPg {
-    /// Un solo `WITH`: lee la oportunidad visible, marca `atendido_en` solo si es de una persona, todavía no lo tiene y no es
-    /// del bot (`atendido_en IS NULL`: dos primeras a la vez dejan una sola ganadora, la otra espera el candado de la fila y ya
+    /// Un solo `WITH`: lee la oportunidad visible, marca `atendido_en` solo si es de una persona y todavía no lo tiene
+    /// (`atendido_en IS NULL`: dos primeras a la vez dejan una sola ganadora, la otra espera el candado de la fila y ya
     /// no lo encuentra vacío) e inserta la interacción. Si no hay oportunidad visible, no devuelve filas. Anota `registrar` y,
     /// si marcó la atención, `atender`.
     async fn registrar(
