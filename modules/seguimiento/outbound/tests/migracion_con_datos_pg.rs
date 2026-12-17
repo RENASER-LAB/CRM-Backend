@@ -261,7 +261,7 @@ async fn una_fila_vieja_que_no_cumple_detiene_la_migracion_sin_perder_datos() {
             assert!(e.to_string().contains(clave), "{clave}: {e}");
             assert_eq!(
                 aplicadas(&pool, "seguimiento").await,
-                i64::from(ANTES),
+                ANTES,
                 "{clave}: la 0007 no quedó aplicada"
             );
             assert_eq!(

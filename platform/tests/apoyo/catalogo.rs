@@ -187,14 +187,13 @@ fn destino_de(
     cat: &Catalogo,
     reglas: &Reglas,
 ) -> Result<Option<(String, String)>, String> {
-    if c.columnas.len() == 1 {
-        if let Some((_, _, _, de, d)) = reglas
+    if c.columnas.len() == 1
+        && let Some((_, _, _, de, d)) = reglas
             .por_columna
             .iter()
             .find(|(e, t, col, _, _)| *e == esquema && *t == c.tabla && c.columnas.contains(*col))
-        {
-            return Ok(Some(((*de).into(), (*d).into())));
-        }
+    {
+        return Ok(Some(((*de).into(), (*d).into())));
     }
     destino_real(&c.destino, esquema, cat, reglas)
 }
