@@ -12,3 +12,4 @@ Responsable de toda la pieza: el implementador «canales-api» (un solo agente).
 - [x] T8 Integración, aceptación y seguridad demostrada fallando (026-A15 a A17), topes de `sentencias.rs`.
 - [x] T9 Sección del E2E; rama al día con `main`; `verificar.sh` y `e2e.sh` en 0; subida.
 - [x] T10 `EncolarPlantilla` (D8 a D14): API, dominio, aplicación, migración `0004`, adaptador, contrato y pruebas (026-A18 a A24).
+- [x] T11 Issue #28: un teléfono, `client_id` o cuenta que ya es de otra empresa no se le cuenta al Administrador (`alta_no_disponible`); admin-plataforma recibe `ya_existe_en_otra_empresa`; la misma empresa sigue en `ya_existe` (026-A26).

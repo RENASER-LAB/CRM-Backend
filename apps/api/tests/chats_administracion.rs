@@ -144,6 +144,69 @@ async fn el_administrador_crea_y_edita_un_numero_y_admin_plataforma_enlaza_su_cu
 }
 
 #[tokio::test]
+async fn un_numero_de_otra_empresa_no_se_cuenta_al_administrador_pero_si_a_admin_plataforma() {
+    // Aceptación: 017-A50
+    // Seguridad: el 409 de un teléfono repetido no revela que el número existe en otra empresa (issue #28).
+    let Some(x) = Mundo::montar().await else { return };
+    let y = Mundo::montar().await.unwrap();
+    // Un número de Y y, en X, otro propio.
+    let (s, v) = x
+        .como(
+            &x.admin.0,
+            Method::POST,
+            "lineas",
+            Some(linea_nueva(&x, &telefono())),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let propio = v["telefono"].as_str().unwrap().to_owned();
+    let antes_x = x.contar("lineas_whatsapp", "true").await;
+    let antes_y = y.contar("lineas_whatsapp", "true").await;
+    let auditoria_y = y.contar("auditoria", "true").await;
+    // Con el teléfono de Y, el Administrador de X recibe el genérico; con el suyo, `ya_existe`; admin-plataforma, el motivo real.
+    for (token, tel, esperado) in [
+        (&x.admin.0, y.telefono_linea.clone(), "alta_no_disponible"),
+        (&x.admin.0, propio.clone(), "ya_existe"),
+        (&x.admin.0, x.telefono_linea.clone(), "ya_existe"),
+        (
+            &comun::ADMIN.to_owned(),
+            y.telefono_linea.clone(),
+            "ya_existe_en_otra_empresa",
+        ),
+        (&comun::ADMIN.to_owned(), propio.clone(), "ya_existe"),
+    ] {
+        let (s, v) = x
+            .como(token, Method::POST, "lineas", Some(linea_nueva(&x, &tel)))
+            .await;
+        assert_eq!(
+            (s, v["error"]["codigo"].as_str()),
+            (StatusCode::CONFLICT, Some(esperado)),
+            "{tel}: {v}"
+        );
+        // Ni el código ni el mensaje cuentan de quién es ni repiten el teléfono.
+        let texto = v.to_string();
+        if esperado == "alta_no_disponible" {
+            assert!(!texto.contains("otra empresa") && !texto.contains(&tel), "{v}");
+        }
+    }
+    assert_eq!(
+        x.contar("lineas_whatsapp", "true").await,
+        antes_x,
+        "nada se creó en X"
+    );
+    assert_eq!(
+        y.contar("lineas_whatsapp", "true").await,
+        antes_y,
+        "nada cambió en Y"
+    );
+    assert_eq!(
+        y.contar("auditoria", "true").await,
+        auditoria_y,
+        "la auditoría de Y no cambió"
+    );
+}
+
+#[tokio::test]
 async fn un_numero_no_admite_repetidos_ni_datos_malos() {
     // Aceptación: 017-A34
     let Some(m) = Mundo::montar().await else { return };

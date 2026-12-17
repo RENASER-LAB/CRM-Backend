@@ -4,6 +4,7 @@
 //! En lo auditado van el nombre, la marca, el estado y la autorización; nunca un secreto (el canal no guarda ninguno).
 
 use crate::auditoria;
+use crate::duplicados::{self, Repetido};
 use crate::escritura::EscrituraChatsPg;
 use crate::filas::FilaCanal;
 use conversaciones_application::CanalVista;
@@ -78,7 +79,7 @@ impl GuardarCanal for EscrituraChatsPg {
         n: &NuevoCanal,
     ) -> Result<CanalVista, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let fila: FilaCanal = sqlx::query_as(SQL_CREAR)
+        let creado = sqlx::query_as(SQL_CREAR)
             .bind(empresa.valor())
             .bind(n.red.codigo())
             .bind(n.nombre.como_texto())
@@ -86,8 +87,19 @@ impl GuardarCanal for EscrituraChatsPg {
             .bind(n.marca.map(MarcaId::valor))
             .bind(n.requiere_autorizacion)
             .fetch_one(&mut *tx)
-            .await
-            .map_err(error_de_canal)?;
+            .await;
+        let fila: FilaCanal = match creado {
+            Ok(fila) => fila,
+            Err(e) => {
+                let cuenta = Repetido::Cuenta {
+                    plataforma: n.red.codigo(),
+                    id_externo: n.id_externo.como_texto(),
+                };
+                return Err(
+                    duplicados::resolver(&self.pool, empresa, tx, error_de_canal(e), &[cuenta]).await,
+                );
+            }
+        };
         let vista = fila.a_vista()?;
         let despues = json!({
             "plataforma": n.red.codigo(), "nombre": n.nombre.como_texto(), "id_externo": n.id_externo.como_texto(),

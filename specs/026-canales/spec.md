@@ -27,7 +27,9 @@ por esta API.
 - **D6:** un canal de WhatsApp no se edita por `PATCH …/canales`: su nombre y su marca viven también en la línea y se editan por
   `…/lineas/{l}` (422 con campo `canal`). Así no hay dos puertas para lo mismo.
 - **D7:** `(plataforma, id_externo)` es único en toda la base, como en el diseño (una cuenta de Meta o TikTok es de una sola
-  empresa): repetirlo es 409 `ya_existe`, el mismo trato que el teléfono de una línea.
+  empresa): repetirlo en la misma empresa es 409 `ya_existe`, el mismo trato que el teléfono de una línea. Si la cuenta ya es de OTRA
+  empresa, el Administrador recibe 409 `alta_no_disponible` (no se le cuenta que existe en otra) y admin-plataforma, 409
+  `ya_existe_en_otra_empresa` (017, D16; issue #28).
 
 ## Requisitos
 - **026-R1** La migración 0003 deja `canales` con las columnas de D1 y copia la marca de las líneas existentes (las que apuntan a una
@@ -139,6 +141,9 @@ Lo pide la fase 5 (recordatorios y confirmación del QR, spec de la otra sesión
     una sola salida, un solo chat y una sola auditoría; otra clave, ninguna, u otra empresa dan otro mensaje; una clave de más de 200
     caracteres o vacía es `ClaveInvalida`. Seguridad: la base solo admite la clave en un mensaje del `sistema` y no la repite en la
     empresa.
+26. **[026-A26]** Seguridad: dada una cuenta (plataforma e `id_externo`) de la empresa Y, cuando el Administrador de X la da de alta,
+    entonces 409 `alta_no_disponible` (sin decir que existe en otra empresa) y no se crea nada; admin-plataforma recibe 409
+    `ya_existe_en_otra_empresa`; repetir una cuenta de su propia empresa sigue siendo 409 `ya_existe` (A5).
 
 ## Fuera de alcance
 La conexión real con Meta o TikTok, la clave foránea de `integracion_id` y `cuenta_anuncios_id`, los permisos por marca de cada

@@ -4,6 +4,7 @@
 //! lo que cambió; nunca el texto de una plantilla o respuesta ni el teléfono.
 
 use crate::auditoria::{self};
+use crate::duplicados::{self, Repetido};
 use crate::escritura::EscrituraChatsPg;
 use crate::filas::{FilaLinea, FilaPlantilla};
 use conversaciones_application::ports::outbound::{
@@ -126,7 +127,7 @@ impl GuardarLinea for EscrituraChatsPg {
     ) -> Result<LineaVista, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let usos: Vec<&str> = n.usos.iter().map(|u| u.como_texto()).collect();
-        let canal: Uuid = sqlx::query_scalar(SQL_CREAR_LINEA)
+        let creada = sqlx::query_scalar(SQL_CREAR_LINEA)
             .bind(empresa.valor())
             .bind(n.nombre.como_texto())
             .bind(n.telefono.como_texto())
@@ -135,8 +136,16 @@ impl GuardarLinea for EscrituraChatsPg {
             .bind(n.cliente.as_ref().map(|c| c.como_texto()))
             .bind(&usos)
             .fetch_one(&mut *tx)
-            .await
-            .map_err(error_de_linea)?;
+            .await;
+        let canal: Uuid = match creada {
+            Ok(canal) => canal,
+            Err(e) => {
+                let telefono = Repetido::Telefono(n.telefono.como_texto());
+                return Err(
+                    duplicados::resolver(&self.pool, empresa, tx, error_de_linea(e), &[telefono]).await,
+                );
+            }
+        };
         let despues = json!({
             "nombre": n.nombre.como_texto(), "marca_id": n.marca, "responsable_id": n.responsable.map(UsuarioId::valor),
             "client_id": n.cliente.as_ref().map(|c| c.como_texto()), "usos": usos,
