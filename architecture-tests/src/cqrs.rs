@@ -203,7 +203,7 @@ pub const MODULOS_CQRS: [ReglasModulo; 10] = [
 
 /// Los módulos que no tienen adaptador de entrada HTTP: sus consultas viven en `application` y `outbound`, y nadie les pide
 /// un archivo de consultas en `inbound`. Quitar un módulo de esta lista cuando gane rutas hace que la regla vuelva a exigirlo.
-pub const SIN_ENTRADA_HTTP: [&str; 3] = ["archivos", "ia", "eventos"];
+pub const SIN_ENTRADA_HTTP: [&str; 2] = ["archivos", "ia"];
 
 /// Todo nombre que empiece así es de escritura o de comandos: puertos `Guardar…`, servicios y puertos `Comandos…` y
 /// adaptadores `Escritura…`.
