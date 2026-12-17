@@ -255,7 +255,8 @@ impl NuevoLead {
     pub const fn nota_de_regreso(&self) -> &'static str {
         match self.origen {
             Origen::FormularioMeta => "Se volvió a registrar desde un formulario de Meta.",
-            _ => "Se volvió a registrar desde una landing.",
+            Origen::Landing => "Se volvió a registrar desde una landing.",
+            Origen::ClicWhatsapp | Origen::Whatsapp | Origen::Importacion => "Se volvió a registrar.",
         }
     }
 }

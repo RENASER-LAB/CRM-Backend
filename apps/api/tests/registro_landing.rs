@@ -107,6 +107,7 @@ fn registro(empresa: &str, id: &str, telefono: &str) -> RegistroLanding {
         },
         origen: OrigenLanding {
             utm_source: Some("meta".into()),
+            utm_term: Some("crecimiento personal".into()),
             fbclid: Some("IwAR-abc".into()),
             ..OrigenLanding::default()
         },
@@ -266,6 +267,7 @@ async fn un_registro_completo_deja_contacto_prueba_de_consentimiento_lead_y_opor
     );
     let datos: serde_json::Value = serde_json::from_str(&l.6).unwrap();
     assert_eq!(datos["origen"]["utm_source"], "meta");
+    assert_eq!(datos["origen"]["utm_term"], "crecimiento personal");
     assert_eq!(datos["codigo_campana"], "abc12345");
     assert!(
         !l.6.contains("Ana") && !l.6.contains("correo.com"),
@@ -926,8 +928,6 @@ async fn sigue_esperando<T>(tarea: &mut tokio::task::JoinHandle<T>) -> bool {
 }
 
 #[tokio::test]
-async fn una_baja_manual_espera_el_candado_del_contacto_y_queda_despues_de_la_aceptacion() {
-#[tokio::test]
 async fn si_la_oportunidad_se_cierra_mientras_llega_el_registro_se_crea_otra() {
     // Aceptación: 027-A5
     // Quien cierra ya tiene el candado de la oportunidad y todavía no la cambió (`FOR NO KEY UPDATE`, como un `UPDATE` en curso). El
@@ -990,6 +990,8 @@ async fn una_marca_archivada_todavia_recibe_registros() {
     assert_eq!(r.resultado, ResultadoRegistro::Creado { completo: true });
 }
 
+#[tokio::test]
+async fn una_baja_manual_espera_el_candado_del_contacto_y_queda_despues_de_la_aceptacion() {
     // Aceptación: 027-A13
     // Seguridad: la baja manual toma el mismo candado que la aceptación de la landing; sin él, la baja se colaría en medio de una
     // aceptación en curso y el historial quedaría en un orden que nadie decidió.
