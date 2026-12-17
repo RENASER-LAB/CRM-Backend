@@ -137,7 +137,7 @@ async fn cada_empresa_ve_solo_sus_integraciones() {
 async fn no_se_escribe_en_otra_empresa_ni_con_la_membresia_de_otra() {
     // Seguridad: 023-R21 — WITH CHECK de la política y clave foránea compuesta a la membresía.
     let Some(pool) = pool_migrado().await else { return };
-    let (a, membresia_a) = empresa_con_membresia(&pool).await;
+    let (a, _) = empresa_con_membresia(&pool).await;
     let (b, membresia_b) = empresa_con_membresia(&pool).await;
     let ajena = insertar(&pool, a, b, membresia_b).await.unwrap_err();
     assert_eq!(
