@@ -89,6 +89,7 @@ pub struct RespuestaLanding {
     pub valores: Vec<String>,
 }
 
+    pub utm_term: Option<String>,
 /// Todo lo que seguimiento necesita de quien se registró. El teléfono va en E.164 (`+51987654321`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegistroLanding {

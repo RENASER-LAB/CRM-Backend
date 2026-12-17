@@ -60,6 +60,7 @@ fn datos_de(r: &RegistroLanding) -> DatosDeLead<'_> {
             ("utm_content", o.utm_content.as_deref()),
             ("ctwa_clid", o.ctwa_clid.as_deref()),
             ("fbclid", o.fbclid.as_deref()),
+            ("utm_term", o.utm_term.as_deref()),
             ("fbp", o.fbp.as_deref()),
             ("fbc", o.fbc.as_deref()),
         ],
