@@ -136,6 +136,12 @@ aceptar que le escriban. Reemplaza los contactos de prueba del frontend (`../crm
     fila; cuando intenta `UPDATE` de `valor`, 42501; el `DELETE` solo existe en `contacto_identidades`.
 27. **[015-A27]** Dados tres ids (uno de otra empresa y uno que no existe), cuando se piden sus resúmenes, entonces vuelve solo el
     propio, con una sola sentencia, y más ids que el tope es un error.
+28. **[015-A28]** Dado un texto, cuando otro módulo busca contactos (`ConsultaContactos::buscar`, la puerta del check-in de la fase 5),
+    entonces encuentra por nombre que lo contiene sin distinguir mayúsculas ni tildes, por el número exacto del documento y, si el
+    texto es un número de 4 o más dígitos, por el final del teléfono; nunca trae contactos de otra empresa, y `%` o comillas valen
+    como texto. El resumen trae el documento.
+29. **[015-A29]** Dada una búsqueda, entonces trae como mucho su límite (nunca más de 20), primero los que tienen nombre y en orden
+    alfabético; con una sola letra o límite 0 no busca, y un texto de más de 100 caracteres o con controles es `TextoInvalido`.
 
 ## Terminado
 `scripts/verificar.sh` en 0 (aceptación con estos ids, pruebas de seguridad demostradas fallando, `cargo audit` y `cargo
