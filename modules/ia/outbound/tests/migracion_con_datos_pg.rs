@@ -7,24 +7,14 @@
 //! Necesita `TEST_DATABASE_URL_MIGRACIONES`; sin ella se salta, salvo con `EXIGIR_BD=1`.
 #![allow(clippy::unwrap_used)]
 
+#[path = "../../../../platform/tests/apoyo/base_aparte.rs"]
+mod base_aparte;
+
+use base_aparte::{aplicadas, en_base_aparte, migrar_hasta, todas_forzadas};
 use kernel::EmpresaId;
 use plataforma::bd::{self, transaccion_de};
 use sqlx::PgPool;
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use std::str::FromStr;
 use uuid::Uuid;
-
-/// Migra un módulo solo hasta la migración `hasta` (la última de antes del cambio que se prueba).
-async fn migrar_hasta(
-    pool: &PgPool,
-    mut migraciones: sqlx::migrate::Migrator,
-    esquema: &'static str,
-    hasta: i64,
-) {
-    migraciones.create_schema(esquema);
-    migraciones.dangerous_set_table_name(format!("{esquema}._sqlx_migrations"));
-    migraciones.run_to(hasta, pool).await.unwrap();
-}
 
 /// La base de antes de #46: todo migrado hasta lo que había (archivos 0001, publicaciones 0004, ia 0002).
 async fn base_de_antes(pool: &PgPool) {
@@ -249,71 +239,25 @@ async fn claves_nuevas(pool: &PgPool) -> (i64, i64) {
     .unwrap()
 }
 
-/// ¿Todas las tablas que las migraciones tocan siguen con la seguridad por fila FORZADA? Las migraciones se la quitan un
-/// momento para poder comprobar las filas viejas: nunca puede quedar sin ella.
-async fn todas_forzadas(pool: &PgPool) -> bool {
-    sqlx::query_scalar(
-        "SELECT bool_and(relforcerowsecurity) FROM pg_class WHERE oid IN (
-            'archivos.archivos'::regclass, 'publicaciones.publicaciones'::regclass, 'publicaciones.publicacion_revisiones'::regclass,
-            'publicaciones.publicacion_laminas'::regclass, 'conversaciones.conversaciones'::regclass, 'ia.conexiones_ia'::regclass,
-            'ia.ia_trabajos'::regclass, 'ia.ia_ejecuciones'::regclass, 'ia.ia_llamadas'::regclass)",
-    )
-    .fetch_one(pool)
-    .await
-    .unwrap()
-}
-
-/// Cuántas migraciones de `esquema` quedaron aplicadas con éxito.
-async fn aplicadas(pool: &PgPool, esquema: &str) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT count(*) FROM {esquema}._sqlx_migrations WHERE success"
-    )))
-    .fetch_one(pool)
-    .await
-    .unwrap()
-}
-
-/// Crea una base aparte, corre `prueba` con su pool de dueño y la borra (también si la prueba falla). `None` si no hay base.
-async fn en_base_aparte<F, Fut>(prueba: F)
-where
-    F: FnOnce(PgPool) -> Fut,
-    Fut: std::future::Future<Output = ()> + Send + 'static,
-{
-    let Ok(url) = std::env::var("TEST_DATABASE_URL_MIGRACIONES") else {
-        assert!(
-            std::env::var("EXIGIR_BD").is_err(),
-            "EXIGIR_BD=1 exige la base de prueba"
-        );
-        return;
-    };
-    // El nombre lo genera la prueba (letras y dígitos), no viene de fuera.
-    let nombre = format!("crm_fk46_{}", &Uuid::new_v4().simple().to_string()[..12]);
-    let general = bd::conectar_para_migrar(&url).await.unwrap();
-    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {nombre}")))
-        .execute(&general)
-        .await
-        .unwrap();
-    let pool = PgPoolOptions::new()
-        .max_connections(2)
-        .connect_with(PgConnectOptions::from_str(&url).unwrap().database(&nombre))
-        .await
-        .unwrap();
-    let resultado = tokio::spawn(prueba(pool.clone())).await;
-    pool.close().await;
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DROP DATABASE {nombre} WITH (FORCE)"
-    )))
-    .execute(&general)
-    .await
-    .unwrap();
-    general.close().await;
-    resultado.unwrap();
-}
+/// Nombre de las bases aparte que crea cada prueba.
+const PREFIJO: &str = "crm_fk46";
+/// Las tablas que las migraciones tocan: todas tienen que seguir con la seguridad por fila FORZADA (se la quitan un momento).
+const TABLAS_TOCADAS: [&str; 9] = [
+    "archivos.archivos",
+    "publicaciones.publicaciones",
+    "publicaciones.publicacion_revisiones",
+    "publicaciones.publicacion_laminas",
+    "conversaciones.conversaciones",
+    "ia.conexiones_ia",
+    "ia.ia_trabajos",
+    "ia.ia_ejecuciones",
+    "ia.ia_llamadas",
+];
 
 /// Con filas buenas en cada tabla: las nueve claves entran validadas, no se pierde ninguna fila y todo queda con FORCE.
 #[tokio::test]
 async fn con_datos_buenos_las_claves_entran_validadas_y_no_se_pierde_nada() {
-    en_base_aparte(|pool| async move {
+    en_base_aparte(PREFIJO, |pool| async move {
         base_de_antes(&pool).await;
         assert_eq!(
             claves_nuevas(&pool).await,
@@ -333,7 +277,7 @@ async fn con_datos_buenos_las_claves_entran_validadas_y_no_se_pierde_nada() {
         );
         assert_eq!(conteos(&pool, cargado.empresa).await, antes);
         assert!(
-            todas_forzadas(&pool).await,
+            todas_forzadas(&pool, &TABLAS_TOCADAS).await,
             "alguna tabla quedó sin FORCE ROW LEVEL SECURITY"
         );
         // Volver a arrancar no cambia nada.
@@ -346,7 +290,7 @@ async fn con_datos_buenos_las_claves_entran_validadas_y_no_se_pierde_nada() {
 /// Una fila vieja con un actor que no existe: arrancar falla a la vista y la migración se deshace entera.
 #[tokio::test]
 async fn una_fila_vieja_que_no_cumple_detiene_la_migracion_sin_perder_datos() {
-    en_base_aparte(|pool| async move {
+    en_base_aparte(PREFIJO, |pool| async move {
         base_de_antes(&pool).await;
         let fantasma = Uuid::new_v4();
         let cargado = cargar(&pool, Some(fantasma)).await;
@@ -358,7 +302,7 @@ async fn una_fila_vieja_que_no_cumple_detiene_la_migracion_sin_perder_datos() {
         assert_eq!(aplicadas(&pool, "archivos").await, 1, "la 0002 no quedó aplicada");
         assert_eq!(claves_nuevas(&pool).await, (0, 0), "ni una clave a medias");
         assert!(
-            todas_forzadas(&pool).await,
+            todas_forzadas(&pool, &TABLAS_TOCADAS).await,
             "la migración fallida dejó una tabla sin FORCE"
         );
         assert_eq!(
@@ -410,7 +354,7 @@ async fn la_migracion_de_ia_se_deshace_entera_si_una_clave_no_se_puede_validar()
             "ia_llamadas_aprobada_por",
         ),
     ] {
-        en_base_aparte(move |pool| async move {
+        en_base_aparte(PREFIJO, move |pool| async move {
             base_de_antes(&pool).await;
             let cargado = cargar(&pool, None).await;
             let mut tx = transaccion_de(&pool, cargado.empresa).await.unwrap();
@@ -443,7 +387,10 @@ async fn la_migracion_de_ia_se_deshace_entera_si_una_clave_no_se_puede_validar()
             );
             // Las tres de archivos y publicaciones sí entraron; las de ia, ninguna.
             assert_eq!(claves_nuevas(&pool).await, (3, 3), "{clave}");
-            assert!(todas_forzadas(&pool).await, "{clave}: quedó una tabla sin FORCE");
+            assert!(
+                todas_forzadas(&pool, &TABLAS_TOCADAS).await,
+                "{clave}: quedó una tabla sin FORCE"
+            );
             assert_eq!(conteos(&pool, cargado.empresa).await, antes, "{clave}");
         })
         .await;
