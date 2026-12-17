@@ -7,13 +7,13 @@
 use crate::auditoria;
 use crate::filas::{FilaOportunidad, canal_de, etapa_de};
 use kernel::{
-    Autor, EmpresaId, ErrorAlmacen, EventoAuditoria, OportunidadId, RegistrarAuditoria, TareaId, UsuarioId,
-    Version,
+    Autor, EmpresaId, ErrorAlmacen, EventoAuditoria, MarcasVisibles, OportunidadId, RegistrarAuditoria,
+    TareaId, UsuarioId,
 };
 use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
 use seguimiento_application::Alcance;
 use seguimiento_application::ports::outbound::{
-    ErrorGuardar, GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada,
+    CambioDeAsesor, ErrorGuardar, GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada,
     MovimientoDeEtapa, OportunidadGuardada, TareaGuardada, TareaHecha,
 };
 use seguimiento_domain::{NuevaInteraccion, NuevaOportunidad, Oportunidad, cadencia_de};
@@ -270,6 +270,7 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
         autor: &Autor,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         oportunidad: OportunidadId,
         movimiento: MovimientoDeEtapa<'_>,
     ) -> Result<Oportunidad, ErrorGuardar> {
@@ -295,6 +296,7 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
                                   THEN ciclo + 1 ELSE ciclo END,
                      actualizado_en = CASE WHEN etapa <> $3 THEN now() ELSE actualizado_en END
                  WHERE empresa_id = $1 AND id = $2 AND version = $5 AND ($6::uuid IS NULL OR asesor_id = $6)
+                   AND ", marcas_sql!("marca_id", "$13"), "
                  RETURNING ",
             columnas_de_oportunidad!(),
             ", ciclo, old.etapa AS etapa_antes),
@@ -330,6 +332,7 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
         .bind(textos)
         .bind(vencen)
         .bind(ahora)
+        .bind(marcas.como_filtro())
         .fetch_optional(&mut *tx)
         .await;
         let cambiada = match cambiada {
@@ -342,7 +345,7 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
             Err(e) => return Err(error_al_guardar(e)),
         };
         let Some(c) = cambiada else {
-            let existe = existe_visible(&mut tx, empresa, oportunidad, persona, false).await?;
+            let existe = existe_visible(&mut tx, empresa, oportunidad, persona, false, marcas).await?;
             tx.commit().await.map_err(error_almacen)?;
             return Err(if existe {
                 ErrorGuardar::ConflictoVersion
@@ -375,10 +378,11 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
         autor: &Autor,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         oportunidad: OportunidadId,
-        asesor: Option<UsuarioId>,
-        version: Version,
+        cambio: CambioDeAsesor,
     ) -> Result<Oportunidad, ErrorGuardar> {
+        let CambioDeAsesor { asesor, version } = cambio;
         let persona = alcance.persona().map(UsuarioId::valor);
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let cambiada: Option<FilaCambioDeAsesor> = sqlx::query_as(concat!(
@@ -389,6 +393,7 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
                      actualizado_en = CASE WHEN asesor_id IS DISTINCT FROM $3 THEN now() ELSE actualizado_en END
                  WHERE empresa_id = $1 AND id = $2 AND version = $4
                    AND ", alcance_sql!("asesor_id", "$5", "$6"), "
+                   AND ", marcas_sql!("marca_id", "$7"), "
                  RETURNING ",
             columnas_de_oportunidad!(),
             ", old.asesor_id AS asesor_antes),
@@ -405,12 +410,20 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
         .bind(version.0)
         .bind(persona)
         .bind(alcance.incluye_libres())
+        .bind(marcas.como_filtro())
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_al_guardar)?;
         let Some(c) = cambiada else {
-            let existe =
-                existe_visible(&mut tx, empresa, oportunidad, persona, alcance.incluye_libres()).await?;
+            let existe = existe_visible(
+                &mut tx,
+                empresa,
+                oportunidad,
+                persona,
+                alcance.incluye_libres(),
+                marcas,
+            )
+            .await?;
             tx.commit().await.map_err(error_almacen)?;
             return Err(if existe {
                 ErrorGuardar::ConflictoVersion
@@ -429,25 +442,29 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
     }
 }
 
-/// ¿La oportunidad existe en la empresa y la ve ese alcance? Se usa solo cuando un `UPDATE` no tocó filas, para decir si fue
-/// porque no existe (404) o porque la versión cambió (409).
+/// ¿La oportunidad existe en la empresa y la ven ese alcance y esas marcas? Se usa solo cuando un `UPDATE` no tocó filas, para
+/// decir si fue porque no existe, o es de otra marca (404), o porque la versión cambió (409).
 async fn existe_visible(
     tx: &mut sqlx::PgConnection,
     empresa: EmpresaId,
     oportunidad: OportunidadId,
     persona: Option<Uuid>,
     incluye_libres: bool,
+    marcas: &MarcasVisibles,
 ) -> Result<bool, ErrorAlmacen> {
     sqlx::query_scalar(concat!(
         "SELECT EXISTS (SELECT 1 FROM seguimiento.oportunidades
                         WHERE empresa_id = $1 AND id = $2 AND ",
         alcance_sql!("asesor_id", "$3", "$4"),
+        " AND ",
+        marcas_sql!("marca_id", "$5"),
         ")"
     ))
     .bind(empresa.valor())
     .bind(oportunidad.valor())
     .bind(persona)
     .bind(incluye_libres)
+    .bind(marcas.como_filtro())
     .fetch_one(tx)
     .await
     .map_err(error_almacen)
@@ -462,43 +479,49 @@ impl GuardarTarea for EscrituraSeguimientoPg {
         autor: &Autor,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         tarea: TareaId,
         ahora: OffsetDateTime,
     ) -> Result<TareaHecha, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let hecha: Option<FilaTareaHecha> = sqlx::query_as(
+        let hecha: Option<FilaTareaHecha> = sqlx::query_as(concat!(
             "WITH hecha AS (
                  UPDATE seguimiento.tareas t SET hecha_en = COALESCE(t.hecha_en, $3)
                  FROM seguimiento.oportunidades o
                  WHERE t.empresa_id = $1 AND t.id = $2 AND o.empresa_id = t.empresa_id AND o.id = t.oportunidad_id
                    AND ($4::uuid IS NULL OR o.asesor_id = $4) AND t.cancelada_en IS NULL
+                   AND ", marcas_sql!("o.marca_id", "$5"), "
                  RETURNING t.id, t.oportunidad_id, t.ciclo, t.paso_cadencia, t.canal, t.texto, t.vence_en, t.hecha_en,
                            old.hecha_en AS hecha_antes)
              SELECT h.*,
                     (SELECT count(*) FROM seguimiento.tareas x
                      WHERE x.empresa_id = $1 AND x.oportunidad_id = h.oportunidad_id AND x.paso_cadencia IS NOT NULL
                        AND x.ciclo = h.ciclo AND (x.hecha_en IS NOT NULL OR x.id = h.id)) AS intentos
-             FROM hecha h",
-        )
+             FROM hecha h"
+        ))
         .bind(empresa.valor())
         .bind(tarea.valor())
         .bind(ahora)
         .bind(alcance.persona().map(UsuarioId::valor))
+        .bind(marcas.como_filtro())
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_al_guardar)?;
         let Some(h) = hecha else {
             // No hay fila: o no existe (o es ajena), o está cancelada porque se cerró su oportunidad.
-            let cancelada: bool = sqlx::query_scalar(
+            let cancelada: bool = sqlx::query_scalar(concat!(
                 "SELECT EXISTS (
                      SELECT 1 FROM seguimiento.tareas t
                      JOIN seguimiento.oportunidades o ON o.empresa_id = t.empresa_id AND o.id = t.oportunidad_id
                      WHERE t.empresa_id = $1 AND t.id = $2 AND t.cancelada_en IS NOT NULL
-                       AND ($3::uuid IS NULL OR o.asesor_id = $3))",
-            )
+                       AND ($3::uuid IS NULL OR o.asesor_id = $3) AND ",
+                marcas_sql!("o.marca_id", "$4"),
+                ")"
+            ))
             .bind(empresa.valor())
             .bind(tarea.valor())
             .bind(alcance.persona().map(UsuarioId::valor))
+            .bind(marcas.como_filtro())
             .fetch_one(&mut *tx)
             .await
             .map_err(error_almacen)?;
@@ -538,14 +561,16 @@ impl GuardarInteraccion for EscrituraSeguimientoPg {
         autor: &Autor,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         nueva: &NuevaInteraccion,
         ahora: OffsetDateTime,
     ) -> Result<InteraccionGuardada, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let escrita: Option<(Uuid, OffsetDateTime, bool)> = sqlx::query_as(
+        let escrita: Option<(Uuid, OffsetDateTime, bool)> = sqlx::query_as(concat!(
             "WITH op AS (
                  SELECT id, contacto_id FROM seguimiento.oportunidades
-                 WHERE empresa_id = $1 AND id = $2 AND ($3::uuid IS NULL OR asesor_id = $3)),
+                 WHERE empresa_id = $1 AND id = $2 AND ($3::uuid IS NULL OR asesor_id = $3)
+                   AND ", marcas_sql!("marca_id", "$10"), "),
              atendida AS (
                  UPDATE seguimiento.oportunidades SET atendido_en = $9, actualizado_en = $9
                  WHERE empresa_id = $1 AND id = $2 AND atendido_en IS NULL AND $8 AND EXISTS (SELECT 1 FROM op)
@@ -555,8 +580,8 @@ impl GuardarInteraccion for EscrituraSeguimientoPg {
                      (empresa_id, contacto_id, oportunidad_id, autor_tipo, autor_id, tipo, texto, creado_en)
                  SELECT $1, op.contacto_id, op.id, $4, $5, $6, $7, $9 FROM op
                  RETURNING id, creado_en)
-             SELECT nueva.id, nueva.creado_en, EXISTS (SELECT 1 FROM atendida) AS marco FROM nueva",
-        )
+             SELECT nueva.id, nueva.creado_en, EXISTS (SELECT 1 FROM atendida) AS marco FROM nueva"
+        ))
         .bind(empresa.valor())
         .bind(nueva.oportunidad.valor())
         .bind(alcance.persona().map(UsuarioId::valor))
@@ -566,6 +591,7 @@ impl GuardarInteraccion for EscrituraSeguimientoPg {
         .bind(nueva.texto.como_texto())
         .bind(nueva.marca_atencion())
         .bind(ahora)
+        .bind(marcas.como_filtro())
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_al_guardar)?;

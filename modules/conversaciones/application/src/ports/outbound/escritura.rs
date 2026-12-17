@@ -2,16 +2,16 @@
 //! algo recibe el [`Autor`] y deja su fila de auditoría en la MISMA transacción: si el cambio falla no queda fila, y si la
 //! fila falla no se guarda el cambio (017-R16).
 
-use crate::vista::{EntranteRegistrado, LineaVista, PlantillaVista, RespuestaRapidaVista};
+use crate::vista::{CanalVista, EntranteRegistrado, LineaVista, PlantillaVista, RespuestaRapidaVista};
 use conversaciones_api::{ConfirmacionDeEntrega, Entrega, MensajeParaEnviar};
 use conversaciones_domain::{
-    Cambio, CambiosLinea, CambiosPlantilla, CambiosRespuesta, Conversacion, EstadoEntrega, IdExterno,
-    MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, NuevaLinea, NuevaPlantilla, NuevaRespuesta,
-    Plantilla, Tema, TipoMensaje,
+    Cambio, CambiosCanal, CambiosLinea, CambiosPlantilla, CambiosRespuesta, Conversacion, EstadoEntrega,
+    IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, NuevaLinea, NuevaPlantilla,
+    NuevaRespuesta, NuevoCanal, Plantilla, Tema, TipoMensaje,
 };
 use kernel::{
-    Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, MensajeId, PlantillaId, UsuarioId,
-    Version,
+    Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles, MensajeId,
+    PlantillaId, UsuarioId, Version,
 };
 use std::future::Future;
 use time::OffsetDateTime;
@@ -35,20 +35,33 @@ pub enum ErrorGuardar {
     /// Ya hay otro con ese valor: el teléfono o el `client_id` de un número, o el nombre de una plantilla en su número.
     #[error("ya existe otro con ese {0}")]
     YaExiste(&'static str),
+    /// El valor repetido (el teléfono de un número o la cuenta de un canal) ya es de OTRA empresa. El almacén
+    /// lo distingue de [`Self::YaExiste`] con la seguridad por fila puesta; el caso de uso decide a quién se le dice (issue #28).
+    #[error("ese {0} ya es de otra empresa")]
+    EnOtraEmpresa(&'static str),
+    /// La marca no existe en la empresa (la clave foránea de `canales.marca_id` la rechazó).
+    #[error("la marca no existe en la empresa")]
+    MarcaNoExiste,
+    /// El canal es de WhatsApp: su nombre y su marca se editan por la línea (spec 026, D6).
+    #[error("el canal es de WhatsApp")]
+    CanalDeWhatsapp,
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }
 
-/// Un chat leído para cambiarlo, con quién responde su número (lo necesita `tomar`).
+/// Un chat leído para cambiarlo, con quién responde su número (lo necesita `tomar`) y la marca de ese número (spec 028): el caso de
+/// uso oculta (404) el chat de una marca que quien actúa no ve.
 #[derive(Debug, Clone)]
 pub struct ChatCargado {
     pub conversacion: Conversacion,
     pub responsable: Option<UsuarioId>,
+    /// La marca del número del chat; `None` si el número no tiene (lo ve todo el que atiende chats) o el chat no es de un número.
+    pub marca: Option<MarcaId>,
 }
 
 /// Leer un chat para aplicarle una transición del dominio.
 pub trait CargarChat: Send + Sync {
-    /// El chat con su responsable, o `None` si no es de la empresa.
+    /// El chat con su responsable y la marca de su número, o `None` si no es de la empresa.
     fn cargar(
         &self,
         empresa: EmpresaId,
@@ -268,19 +281,20 @@ pub trait GuardarReenvio: Send + Sync {
 /// Marcar un chat como leído.
 pub trait GuardarLectura: Send + Sync {
     /// Sube `leida_hasta` del chat a ahora y anota `marcar_leido`, en una transacción. [`ErrorGuardar::NoExiste`] si el chat no
-    /// es de la empresa.
+    /// es de la empresa o es de un número de una marca que no está en `marcas` (el filtro va dentro del `UPDATE`: no carga el chat).
     fn marcar_leido(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        marcas: &MarcasVisibles,
         conversacion: ConversacionId,
     ) -> impl Future<Output = Result<(), ErrorGuardar>> + Send;
 }
 
 /// Dar de alta y editar números de WhatsApp. Cada método deja su fila de auditoría en la MISMA transacción.
 pub trait GuardarLinea: Send + Sync {
-    /// Crea el número (canal, línea y usos) y devuelve cómo quedó. [`ErrorGuardar::YaExiste`] si el teléfono o el `client_id`
-    /// ya son de otro número.
+    /// Crea el número (canal, línea y usos) y devuelve cómo quedó. [`ErrorGuardar::YaExiste`] si el teléfono ya es de otro
+    /// número de la empresa y [`ErrorGuardar::EnOtraEmpresa`] si es de una ajena (el `client_id` repetido sigue siendo `YaExiste`).
     fn crear_linea(
         &self,
         autor: &Autor,
@@ -297,6 +311,29 @@ pub trait GuardarLinea: Send + Sync {
         version: Version,
         cambios: &CambiosLinea,
     ) -> impl Future<Output = Result<LineaVista, ErrorGuardar>> + Send;
+}
+
+/// Dar de alta y editar los canales de redes sociales (spec 026). Cada método deja su fila de auditoría en la MISMA transacción.
+pub trait GuardarCanal: Send + Sync {
+    /// Crea el canal (nace `conectado`) y devuelve cómo quedó. [`ErrorGuardar::YaExiste`] si la plataforma y el `id_externo` ya
+    /// son de otro canal de la empresa, [`ErrorGuardar::EnOtraEmpresa`] si son de una ajena y [`ErrorGuardar::MarcaNoExiste`] si la marca no es de la empresa.
+    fn crear_canal(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        nuevo: &NuevoCanal,
+    ) -> impl Future<Output = Result<CanalVista, ErrorGuardar>> + Send;
+    /// Cambia el canal solo si su versión es la que se leyó. [`ErrorGuardar::NoExiste`] si no es de la empresa,
+    /// [`ErrorGuardar::CanalDeWhatsapp`] si es de WhatsApp, [`ErrorGuardar::ConflictoVersion`] si cambió desde que se leyó y
+    /// [`ErrorGuardar::MarcaNoExiste`] si la marca no es de la empresa.
+    fn editar_canal(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        canal: CanalId,
+        version: Version,
+        cambios: &CambiosCanal,
+    ) -> impl Future<Output = Result<CanalVista, ErrorGuardar>> + Send;
 }
 
 /// Dar de alta y editar plantillas de WhatsApp.

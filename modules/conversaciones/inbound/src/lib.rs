@@ -60,6 +60,7 @@ where
         .with_state(comandos);
     let de_consultas = Router::new()
         .route("/v1/empresas/{empresa_id}/lineas", get(consultas::lineas::<Q>))
+        .route("/v1/empresas/{empresa_id}/canales", get(consultas::canales::<Q>))
         .route(
             "/v1/empresas/{empresa_id}/asesores",
             get(consultas::asesores::<Q>),
@@ -89,6 +90,14 @@ where
         .route(
             "/v1/empresas/{empresa_id}/lineas/{linea_id}",
             patch(administracion::editar_linea::<A>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/canales",
+            post(administracion::crear_canal::<A>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/canales/{canal_id}",
+            patch(administracion::editar_canal::<A>),
         )
         .route(
             "/v1/empresas/{empresa_id}/plantillas",

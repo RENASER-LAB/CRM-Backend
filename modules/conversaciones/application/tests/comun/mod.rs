@@ -4,25 +4,33 @@
 //! (quién y qué) en la misma lista. Solo para pruebas.
 #![allow(clippy::unwrap_used, dead_code)]
 
-use conversaciones_api::{ARRIENDOS_MAXIMOS, ConfirmacionDeEntrega, Entrega, MensajeParaEnviar};
+use conversaciones_api::{
+    ARRIENDOS_MAXIMOS, ConfirmacionDeEntrega, Entrega, ErrorEncolarPlantilla, EstadoCanal, MensajeParaEnviar,
+    Plataforma,
+};
 use conversaciones_application::ports::outbound::{
-    CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ColaDeSalida, ConsultaAsesores, ConsultaEmpresa,
-    ContactoDelChat, ContactosDelChat, CuentasDelBot, EntranteAGuardar, ErrorContacto, ErrorGuardar,
-    EstadoEmpresa, FiltroLectura, GuardarCalificacion, GuardarCambio, GuardarEntrante, GuardarLectura,
-    GuardarMensajeDelBot, GuardarNota, GuardarReenvio, GuardarRespuesta, LeerBandeja, LeerChat, LeerLineas,
+    CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ColaDePlantillas, ColaDeSalida,
+    ConsultaAsesores, ConsultaEmpresa, ContactoDelChat, ContactosDelChat, CuentasDelBot, DestinoDePlantilla,
+    EntranteAGuardar, ErrorContacto, ErrorGuardar, EstadoEmpresa, FiltroCanales, FiltroLectura,
+    GuardarCalificacion, GuardarCambio, GuardarCanal, GuardarEntrante, GuardarLectura, GuardarLinea,
+    GuardarMensajeDelBot, GuardarNota, GuardarPlantilla, GuardarReenvio, GuardarRespuesta,
+    GuardarRespuestaRapida, LeerBandeja, LeerCanales, LeerChat, LeerLineas, LeerMarcasVisibles,
     LeerPlantillas, LeerRespuestasRapidas, LineaDelBot, MensajeCargado, MensajeGuardado, NotaGuardada,
     ReconocerEntrante, Reloj,
 };
 use conversaciones_application::{
-    ChatDetalleVista, ChatResumenVista, EntranteRegistrado, LineaVista, PlantillaVista, RespuestaRapidaVista,
+    CanalVista, ChatDetalleVista, ChatResumenVista, EntranteRegistrado, LineaVista, PlantillaVista,
+    RespuestaRapidaVista,
 };
 use conversaciones_domain::{
-    AutorMensaje, Cambio, Conversacion, CursorMensajes, DatosConversacion, EstadoConversacion, EstadoEntrega,
-    IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, Plantilla, Tema, TipoMensaje,
+    AutorMensaje, Cambio, CambiosCanal, CambiosLinea, CambiosPlantilla, CambiosRespuesta, ClaveDeEncolado,
+    Conversacion, CursorMensajes, DatosConversacion, EstadoConversacion, EstadoDeCanal, EstadoEntrega,
+    IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, NuevaLinea, NuevaPlantilla,
+    NuevaRespuesta, NuevoCanal, Plantilla, PlantillaAEnviar, Tema, TipoMensaje,
 };
 use kernel::{
-    Actor, Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, Limite, Membresia, MensajeId,
-    Permiso, PlantillaId, UsuarioId, Version,
+    Actor, Autor, CanalId, ContactoId, ConversacionId, EmpresaId, ErrorAlmacen, Limite, MarcaId,
+    MarcasVisibles, Membresia, MensajeId, Permiso, PlantillaId, UsuarioId, Version,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -41,6 +49,9 @@ pub const TELEFONO_LINEA_B: &str = "+51900000318";
 /// Las cuentas de servicio (`client_id` de Keycloak) del número A y del B.
 pub const CLIENTE_A: &str = "bot-a";
 pub const CLIENTE_B: &str = "bot-b";
+/// Dos marcas de la empresa (spec 028): la A es la del número `LINEA` y la B, la del `LINEA_B`, cuando la prueba se las pone.
+pub const MARCA_A: MarcaId = MarcaId::desde(Uuid::from_u128(0xA1));
+pub const MARCA_B: MarcaId = MarcaId::desde(Uuid::from_u128(0xB1));
 
 /// La cuenta de servicio de un cliente de Keycloak, como la deja el middleware del bot.
 pub fn cuenta(cliente: &str) -> kernel::CuentaBot {
@@ -101,6 +112,23 @@ pub struct Datos {
     pub cae: bool,
     pub filtro_pedido: Option<FiltroLectura>,
     pub siguiente: u128,
+    /// La marca de cada número (sin entrada, el número no tiene marca).
+    pub marca_de_linea: HashMap<CanalId, MarcaId>,
+    /// Las marcas que ve cada persona; sin entrada, ve todas (como quien no tiene marcas asignadas).
+    pub marcas_de_personas: HashMap<UsuarioId, MarcasVisibles>,
+    /// Cuántas veces se preguntó qué marcas ve una persona.
+    pub preguntas_de_marcas: u32,
+    /// Las marcas con que se llamó a cada lectura (`lineas`, `chat`, `plantillas`), en orden.
+    pub marcas_pedidas: Vec<(&'static str, MarcasVisibles)>,
+    /// Los canales de redes de cada empresa y las marcas que existen (la clave foránea de PostgreSQL).
+    pub canales: Vec<(EmpresaId, CanalVista)>,
+    pub marcas: Vec<(EmpresaId, MarcaId)>,
+    /// Las plantillas por nombre: empresa, número, nombre, si Meta la aprobó e id.
+    pub catalogo: Vec<(EmpresaId, CanalId, String, bool, PlantillaId)>,
+    /// Lo que se encoló como mensaje del sistema: mensaje, número, contacto, plantilla y variables.
+    pub encolados: Vec<(MensajeId, CanalId, ContactoId, PlantillaId, Vec<String>)>,
+    /// Las claves de idempotencia de lo encolado: (empresa, clave) -> mensaje.
+    pub claves: HashMap<(EmpresaId, String), MensajeId>,
 }
 
 /// El mundo en memoria: el almacén, las empresas, los asesores, los contactos y el reloj. Se clona para que la prueba mire lo
@@ -180,6 +208,19 @@ impl Mundo {
             });
             id
         })
+    }
+
+    /// Le pone marca a un número (sin ella, el número no tiene marca).
+    pub fn marca_de(&self, linea: CanalId, marca: MarcaId) {
+        self.con(|d| d.marca_de_linea.insert(linea, marca));
+    }
+
+    /// Esta persona ve solo estas marcas (las que le asignó el Administrador).
+    pub fn ve_solo(&self, persona: UsuarioId, marcas: &[MarcaId]) {
+        self.con(|d| {
+            d.marcas_de_personas
+                .insert(persona, MarcasVisibles::Solo(marcas.to_vec()))
+        });
     }
 
     /// El chat guardado.
@@ -312,9 +353,11 @@ impl CargarChat for Mundo {
         Ok(self.con(|d| {
             let c = fila(d, empresa, chat)?.chat.clone();
             let responsable = d.responsables.get(&c.canal()).copied();
+            let marca = d.marca_de_linea.get(&c.canal()).copied();
             Some(ChatCargado {
                 conversacion: c,
                 responsable,
+                marca,
             })
         }))
     }
@@ -681,6 +724,7 @@ impl ColaDeSalida for Mundo {
                     tipo: "texto",
                     contenido: m.contenido.unwrap_or_default(),
                     plantilla: None,
+                    variables: vec![],
                 });
             }
             if !dados.is_empty() {
@@ -740,8 +784,28 @@ impl ColaDeSalida for Mundo {
 }
 
 // Lectura: lo justo para probar cómo el servicio interpreta el filtro y decide el acceso.
+impl LeerMarcasVisibles for Mundo {
+    /// Lo que se le asignó a la persona; sin asignación, todas. Cuenta las preguntas para probar que no se hacen de más.
+    async fn marcas_visibles(
+        &self,
+        _: EmpresaId,
+        usuario: UsuarioId,
+    ) -> Result<MarcasVisibles, ErrorAlmacen> {
+        self.falla()?;
+        Ok(self.con(|d| {
+            d.preguntas_de_marcas += 1;
+            d.marcas_de_personas
+                .get(&usuario)
+                .cloned()
+                .unwrap_or(MarcasVisibles::Todas)
+        }))
+    }
+}
+
 impl LeerLineas for Mundo {
-    async fn lineas(&self, _: EmpresaId) -> Result<Vec<LineaVista>, ErrorAlmacen> {
+    /// Guarda las marcas que llegaron y devuelve la línea de siempre.
+    async fn lineas(&self, _: EmpresaId, marcas: &MarcasVisibles) -> Result<Vec<LineaVista>, ErrorAlmacen> {
+        self.con(|d| d.marcas_pedidas.push(("lineas", marcas.clone())));
         Ok(vec![LineaVista {
             id: LINEA,
             nombre: "Eventos".into(),
@@ -772,10 +836,12 @@ impl LeerChat for Mundo {
     async fn chat(
         &self,
         _: EmpresaId,
+        marcas: &MarcasVisibles,
         _: ConversacionId,
         _: Limite,
         _: Option<CursorMensajes>,
     ) -> Result<Option<ChatDetalleVista>, ErrorAlmacen> {
+        self.con(|d| d.marcas_pedidas.push(("chat", marcas.clone())));
         Ok(None)
     }
 }
@@ -790,8 +856,10 @@ impl LeerPlantillas for Mundo {
     async fn plantillas(
         &self,
         _: EmpresaId,
+        marcas: &MarcasVisibles,
         _: Option<CanalId>,
     ) -> Result<Vec<PlantillaVista>, ErrorAlmacen> {
+        self.con(|d| d.marcas_pedidas.push(("plantillas", marcas.clone())));
         Ok(Vec::new())
     }
 }
@@ -872,13 +940,261 @@ impl GuardarLectura for Mundo {
         &self,
         autor: &Autor,
         empresa: EmpresaId,
+        marcas: &MarcasVisibles,
         conversacion: ConversacionId,
     ) -> Result<(), ErrorGuardar> {
         self.con(|d| {
-            fila(d, empresa, conversacion).ok_or(ErrorGuardar::NoExiste)?;
+            let canal = fila(d, empresa, conversacion)
+                .ok_or(ErrorGuardar::NoExiste)?
+                .chat
+                .canal();
+            // Como el `UPDATE`: un chat de una marca que no se ve no existe.
+            if let Some(marca) = d.marca_de_linea.get(&canal)
+                && !marcas.permite(*marca)
+            {
+                return Err(ErrorGuardar::NoExiste);
+            }
             d.leidos.push(conversacion);
             d.auditoria.push((tipo_de(autor), "marcar_leido"));
             Ok(())
         })
+    }
+}
+
+// Canales (spec 026): las mismas reglas que PostgreSQL: la cuenta (plataforma e `id_externo`) es única, la marca es de la empresa, la
+// versión manda y uno de WhatsApp no se edita aquí. Cada cambio anota su fila de auditoría.
+impl GuardarCanal for Mundo {
+    async fn crear_canal(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        n: &NuevoCanal,
+    ) -> Result<CanalVista, ErrorGuardar> {
+        self.con(|d| {
+            if n.marca.is_some_and(|m| !d.marcas.contains(&(empresa, m))) {
+                return Err(ErrorGuardar::MarcaNoExiste);
+            }
+            let plataforma = Plataforma::desde_codigo(n.red.codigo()).unwrap();
+            // La cuenta es única en todo el sistema (plataforma e `id_externo`); el doble distingue, como PostgreSQL con la seguridad
+            // por fila, la de MI empresa de la de otra (issue #28).
+            if let Some((dueña, _)) = d
+                .canales
+                .iter()
+                .find(|(_, c)| c.plataforma == plataforma && c.id_externo == n.id_externo.como_texto())
+            {
+                return Err(if *dueña == empresa {
+                    ErrorGuardar::YaExiste("id_externo")
+                } else {
+                    ErrorGuardar::EnOtraEmpresa("id_externo")
+                });
+            }
+            d.siguiente += 1;
+            let vista = CanalVista {
+                id: CanalId::desde(Uuid::from_u128(d.siguiente)),
+                marca_id: n.marca,
+                plataforma,
+                nombre: n.nombre.como_texto().to_owned(),
+                id_externo: n.id_externo.como_texto().to_owned(),
+                estado: EstadoCanal::Conectado,
+                requiere_autorizacion: n.requiere_autorizacion,
+                integracion_id: None,
+                cuenta_anuncios_id: None,
+                version: Version(1),
+            };
+            d.canales.push((empresa, vista.clone()));
+            d.auditoria.push((tipo_de(autor), "crear"));
+            Ok(vista)
+        })
+    }
+
+    async fn editar_canal(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        canal: CanalId,
+        version: Version,
+        c: &CambiosCanal,
+    ) -> Result<CanalVista, ErrorGuardar> {
+        self.con(|d| {
+            if c.marca
+                .flatten()
+                .is_some_and(|m| !d.marcas.contains(&(empresa, m)))
+            {
+                return Err(ErrorGuardar::MarcaNoExiste);
+            }
+            let (_, v) = d
+                .canales
+                .iter_mut()
+                .find(|(e, v)| *e == empresa && v.id == canal)
+                .ok_or(ErrorGuardar::NoExiste)?;
+            if v.plataforma == Plataforma::Whatsapp {
+                return Err(ErrorGuardar::CanalDeWhatsapp);
+            }
+            if v.version != version {
+                return Err(ErrorGuardar::ConflictoVersion);
+            }
+            if let Some(n) = &c.nombre {
+                v.nombre = n.como_texto().to_owned();
+            }
+            if let Some(m) = c.marca {
+                v.marca_id = m;
+            }
+            if let Some(e) = c.estado {
+                v.estado = match e {
+                    EstadoDeCanal::Conectado => EstadoCanal::Conectado,
+                    EstadoDeCanal::Desconectado => EstadoCanal::Desconectado,
+                };
+            }
+            if let Some(r) = c.requiere_autorizacion {
+                v.requiere_autorizacion = r;
+            }
+            v.version = Version(v.version.0 + 1);
+            let vista = v.clone();
+            d.auditoria.push((tipo_de(autor), "editar"));
+            Ok(vista)
+        })
+    }
+}
+
+impl LeerCanales for Mundo {
+    async fn canales(&self, empresa: EmpresaId, f: FiltroCanales) -> Result<Vec<CanalVista>, ErrorAlmacen> {
+        Ok(self.con(|d| {
+            d.canales
+                .iter()
+                .filter(|(e, c)| {
+                    *e == empresa
+                        && f.plataforma.is_none_or(|p| p == c.plataforma)
+                        && f.marca.is_none_or(|m| c.marca_id == Some(m))
+                })
+                .map(|(_, c)| c.clone())
+                .collect()
+        }))
+    }
+}
+
+// Lo demás de la administración no se prueba con estos dobles (lo cubren las pruebas de PostgreSQL): solo existe para armar el servicio.
+impl GuardarLinea for Mundo {
+    async fn crear_linea(&self, _: &Autor, _: EmpresaId, _: &NuevaLinea) -> Result<LineaVista, ErrorGuardar> {
+        Err(ErrorGuardar::NoExiste)
+    }
+    async fn editar_linea(
+        &self,
+        _: &Autor,
+        _: EmpresaId,
+        _: CanalId,
+        _: Version,
+        _: &CambiosLinea,
+    ) -> Result<LineaVista, ErrorGuardar> {
+        Err(ErrorGuardar::NoExiste)
+    }
+}
+
+impl GuardarPlantilla for Mundo {
+    async fn crear_plantilla(
+        &self,
+        _: &Autor,
+        _: EmpresaId,
+        _: &NuevaPlantilla,
+    ) -> Result<PlantillaVista, ErrorGuardar> {
+        Err(ErrorGuardar::NoExiste)
+    }
+    async fn editar_plantilla(
+        &self,
+        _: &Autor,
+        _: EmpresaId,
+        _: PlantillaId,
+        _: Version,
+        _: &CambiosPlantilla,
+    ) -> Result<PlantillaVista, ErrorGuardar> {
+        Err(ErrorGuardar::NoExiste)
+    }
+}
+
+impl GuardarRespuestaRapida for Mundo {
+    async fn crear_respuesta_rapida(
+        &self,
+        _: &Autor,
+        _: EmpresaId,
+        _: &NuevaRespuesta,
+    ) -> Result<RespuestaRapidaVista, ErrorGuardar> {
+        Err(ErrorGuardar::NoExiste)
+    }
+    async fn editar_respuesta_rapida(
+        &self,
+        _: &Autor,
+        _: EmpresaId,
+        _: Uuid,
+        _: Version,
+        _: &CambiosRespuesta,
+    ) -> Result<RespuestaRapidaVista, ErrorGuardar> {
+        Err(ErrorGuardar::NoExiste)
+    }
+}
+
+// Cola de plantillas (spec 026): el primer canal de WhatsApp conectado de la marca (el más antiguo es el primero que se cargó) y, en él,
+// la plantilla aprobada con ese nombre.
+impl ColaDePlantillas for Mundo {
+    async fn destino(
+        &self,
+        empresa: EmpresaId,
+        marca: MarcaId,
+        p: &PlantillaAEnviar,
+    ) -> Result<DestinoDePlantilla, ErrorEncolarPlantilla> {
+        self.falla()?;
+        self.con(|d| {
+            let canal = d
+                .canales
+                .iter()
+                .find(|(e, c)| {
+                    *e == empresa
+                        && c.marca_id == Some(marca)
+                        && c.plataforma == Plataforma::Whatsapp
+                        && c.estado == EstadoCanal::Conectado
+                })
+                .map(|(_, c)| c.id)
+                .ok_or(ErrorEncolarPlantilla::SinNumero)?;
+            d.catalogo
+                .iter()
+                .find(|(e, c, n, aprobada, _)| {
+                    *e == empresa && *c == canal && n == p.nombre.como_texto() && *aprobada
+                })
+                .map(|(_, _, _, _, id)| DestinoDePlantilla {
+                    canal,
+                    plantilla: *id,
+                })
+                .ok_or(ErrorEncolarPlantilla::PlantillaNoDisponible)
+        })
+    }
+
+    async fn ya_encolado(
+        &self,
+        empresa: EmpresaId,
+        clave: &ClaveDeEncolado,
+    ) -> Result<Option<MensajeId>, ErrorEncolarPlantilla> {
+        self.falla()?;
+        Ok(self.con(|d| d.claves.get(&(empresa, clave.como_texto().to_owned())).copied()))
+    }
+
+    async fn encolar(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        destino: &DestinoDePlantilla,
+        contacto: &ContactoDelChat,
+        p: &PlantillaAEnviar,
+    ) -> Result<MensajeId, ErrorEncolarPlantilla> {
+        self.falla()?;
+        Ok(self.con(|d| {
+            d.siguiente += 1;
+            let id = MensajeId::desde(Uuid::from_u128(d.siguiente));
+            let variables = p.variables_como_texto().into_iter().map(str::to_owned).collect();
+            d.encolados
+                .push((id, destino.canal, contacto.id, destino.plantilla, variables));
+            d.auditoria.push((tipo_de(autor), "encolar_plantilla"));
+            if let Some(c) = &p.clave {
+                d.claves.insert((empresa, c.como_texto().to_owned()), id);
+            }
+            id
+        }))
     }
 }
