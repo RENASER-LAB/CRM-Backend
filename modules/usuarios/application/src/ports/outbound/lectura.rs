@@ -1,8 +1,8 @@
 //! Puertos de salida de las consultas: leer personas, roles y membresías ya armados como vistas, sin pasar por las
 //! entidades del dominio.
 
-use crate::vista::{MiembroVista, PermisosRolVista, RolVista};
-use kernel::{EmpresaId, ErrorAlmacen, Limite, Membresia, Permiso, RolId, UsuarioId};
+use crate::vista::{InvitacionVista, MiembroVista, PermisosRolVista, RolVista};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, Permiso, RolId, UsuarioId};
 use std::future::Future;
 use usuarios_api::{Destinatario, PersonaConPermiso};
 use usuarios_domain::EstadoMembresia;
@@ -68,4 +68,35 @@ pub trait LeerMiembros: Send + Sync {
         despues: Option<UsuarioId>,
         limite: Limite,
     ) -> impl Future<Output = Result<Vec<MiembroVista>, ErrorAlmacen>> + Send;
+}
+
+/// El rol (por nombre) de una persona en una empresa y las marcas que le asignaron.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersonaConMarcas {
+    pub rol: String,
+    /// Las marcas asignadas, ordenadas por id; vacío si no tiene ninguna.
+    pub marcas: Vec<MarcaId>,
+}
+
+/// Leer las marcas asignadas a una persona (spec 019).
+pub trait LeerMarcasDePersona: Send + Sync {
+    /// Su rol y sus marcas asignadas en esa empresa, o `None` si no es de ella (la de otra empresa no se ve).
+    fn marcas_de(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> impl Future<Output = Result<Option<PersonaConMarcas>, ErrorAlmacen>> + Send;
+}
+
+/// Cuántas invitaciones devuelve [`LeerInvitaciones::pendientes`] como máximo.
+pub const TOPE_PENDIENTES: u16 = 200;
+
+/// Leer invitaciones.
+pub trait LeerInvitaciones: Send + Sync {
+    /// Las invitaciones sin resolver de la empresa (pendientes y vencidas), de la más nueva a la más vieja, hasta
+    /// [`TOPE_PENDIENTES`].
+    fn pendientes(
+        &self,
+        empresa: EmpresaId,
+    ) -> impl Future<Output = Result<Vec<InvitacionVista>, ErrorAlmacen>> + Send;
 }

@@ -2,13 +2,14 @@
 //! imágenes de ChatGPT, `render` y el backend de texto de ChatGPT/Codex que usa Rig. Escuchan en `127.0.0.1` y en puertos libres
 //! al azar; **no hay red externa ni cuota**. Solo para pruebas locales: nunca se despliegan.
 //!
-//! Uso: `FALSO_PUENTE_TOKEN=<token> servicios_falsos`. Imprime tres líneas (`puente=http://…`, `render=http://…` y
+//! Uso: `FALSO_PUENTE_TOKEN=<token> [FALSO_PUENTE_MODO=SIN-CUPO] servicios_falsos`. Imprime tres líneas (`puente=http://…`, `render=http://…` y
 //! `texto=http://…`) y atiende hasta que lo detengan. Cada servicio cuenta lo que recibe y lo entrega en `GET /_resumen`
 //! (un JSON `{clave: cuántas}`), para que el E2E compruebe qué llamó el servicio de verdad.
 //!
 //! - **Puente** (`POST /v1/images/responses`): exige la cabecera `x-renaser-token`, revisa que el pedido tenga la forma
 //!   que el puente real exige (una herramienta `image_generation`, `gpt-image-2`, `size` `NNNxNNNN`) y devuelve un PNG
-//!   válido distinto cada vez (contrato en `src/puente.rs`).
+//!   válido distinto cada vez (contrato en `src/puente.rs`). Con `FALSO_PUENTE_MODO=SIN-CUPO` (spec 022) responde, a todo pedido
+//!   bien formado, `429 {"error":{"code":"image_plan_limit"}}`, el cupo agotado del puente real (`server.cjs:154`).
 //! - **Render** (`POST /render` y `POST /cards`, `GET /health`): una lámina por lámina pedida, del tamaño de su aspecto.
 //! - **Texto** (cualquier ruta, SSE con `response.completed` como Codex): reconoce el prompt por el esquema JSON que Rig
 //!   le agrega a las instrucciones y responde un JSON que lo cumple, armado con lo que trae el encargo (el fragmento de la
@@ -42,21 +43,25 @@ const MEDIDAS: [(&str, u32, u32); 2] = [("4:5", 1080, 1350), ("9:16", 1080, 1920
 const TEMA_DE_RECHAZO: &str = "QA-RECHAZO";
 /// La palabra que lleva el titular de la lámina que el juez rechaza.
 const PALABRA_DE_RECHAZO: &str = "RECHAZAR";
+/// El valor de `FALSO_PUENTE_MODO` que hace que el puente responda siempre «sin cupo».
+const MODO_SIN_CUPO: &str = "SIN-CUPO";
 /// El texto que cierra las instrucciones de Rig antes del esquema (`prompted_augmentation`, rig-core 0.47.2
 /// `src/structured_output.rs:33`).
 const ANTES_DEL_ESQUEMA: &str = "fences.\n";
 
-/// Lo que cuentan los tres servicios y el token que exige el puente.
+/// Lo que cuentan los tres servicios, el token que exige el puente y si el puente está sin cupo.
 struct Registro {
     token: String,
+    sin_cupo: bool,
     cuentas: Mutex<BTreeMap<String, u64>>,
 }
 
 impl Registro {
-    /// Un registro vacío que exige `token` en el puente.
-    fn nuevo(token: String) -> Self {
+    /// Un registro vacío que exige `token` en el puente; con `sin_cupo` el puente niega toda imagen por cupo agotado.
+    fn nuevo(token: String, sin_cupo: bool) -> Self {
         Self {
             token,
+            sin_cupo,
             cuentas: Mutex::new(BTreeMap::new()),
         }
     }
@@ -142,7 +147,9 @@ async fn resumen(State(registro): State<Arc<Registro>>) -> Response {
     json_con_estado(StatusCode::OK, &registro.resumen())
 }
 
-/// El puente de imágenes: comprueba el token y la forma del pedido y devuelve un PNG en `image_generation_call`.
+/// El puente de imágenes: comprueba el token y la forma del pedido y devuelve un PNG en `image_generation_call`. En modo
+/// `SIN-CUPO` ([`MODO_SIN_CUPO`]) un pedido válido recibe `429 image_plan_limit` (el cliente de `src/puente.rs` lo traduce a
+/// «sin cupo») y no se pinta nada; el token y la forma se revisan igual, como en el puente real.
 async fn imagen_del_puente(
     State(registro): State<Arc<Registro>>,
     cabeceras: HeaderMap,
@@ -173,6 +180,10 @@ async fn imagen_del_puente(
     if !forma_ok {
         registro.contar("puente.mal_pedido");
         return error_del_puente(StatusCode::BAD_REQUEST, "invalid_request");
+    }
+    if registro.sin_cupo {
+        registro.contar("puente.sin_cupo");
+        return error_del_puente(StatusCode::TOO_MANY_REQUESTS, "image_plan_limit");
     }
     registro.contar("puente.imagenes");
     registro.contar(&format!("puente.tamano.{tamano}"));
@@ -576,14 +587,19 @@ async fn puerto() -> Result<tokio::net::TcpListener, std::io::Error> {
 }
 
 /// Levanta los tres servicios, imprime sus direcciones y atiende hasta que el proceso termine. El token del puente viene de
-/// `FALSO_PUENTE_TOKEN`: el E2E lo genera y es el mismo que le da al servicio real.
+/// `FALSO_PUENTE_TOKEN`: el E2E lo genera y es el mismo que le da al servicio real. `FALSO_PUENTE_MODO` es opcional: vacío es
+/// el puente normal, `SIN-CUPO` lo deja sin cupo (ver [`imagen_del_puente`]) y cualquier otro valor es un error.
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let token = std::env::var("FALSO_PUENTE_TOKEN").unwrap_or_default();
     if token.trim().is_empty() {
         return Err("falta FALSO_PUENTE_TOKEN".into());
     }
-    let registro = Arc::new(Registro::nuevo(token));
+    let modo = std::env::var("FALSO_PUENTE_MODO").unwrap_or_default();
+    if !modo.is_empty() && modo != MODO_SIN_CUPO {
+        return Err(format!("FALSO_PUENTE_MODO desconocido: «{modo}» (solo vale {MODO_SIN_CUPO})").into());
+    }
+    let registro = Arc::new(Registro::nuevo(token, modo == MODO_SIN_CUPO));
     let puente = con_resumen(
         Router::new().route("/v1/images/responses", post(imagen_del_puente)),
         &registro,

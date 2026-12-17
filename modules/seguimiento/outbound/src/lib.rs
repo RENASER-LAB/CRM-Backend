@@ -24,6 +24,24 @@ macro_rules! alcance_sql {
     };
 }
 
+/// El predicado de marcas (spec 028) sobre la columna `$marca` con el arreglo de marcas visibles `$param`: nulo es que ve todas; si
+/// no, la marca tiene que estar en la lista. Es la única copia: la usan la lectura y la escritura, cada una con su propio
+/// parámetro (`"$7"`, `"$8"`…), que se enlaza con `MarcasVisibles::como_filtro`. Se suma al alcance (`alcance_sql!`): hacen falta
+/// las dos para ver una oportunidad.
+macro_rules! marcas_sql {
+    ($marca:literal, $param:literal) => {
+        concat!(
+            "(",
+            $param,
+            "::uuid[] IS NULL OR ",
+            $marca,
+            " = ANY(",
+            $param,
+            "))"
+        )
+    };
+}
+
 /// El día de hoy como un intervalo `[desde, hasta)` en la zona de la empresa, a partir de la hora `$3` y de la zona `$5` (la de
 /// la empresa, de `empresas-api`). Es el primer trozo de toda sentencia que cuenta «hoy».
 macro_rules! hoy_sql {
@@ -39,7 +57,7 @@ macro_rules! hoy_sql {
 /// Las oportunidades visibles con su próxima tarea pendiente, su estado de atención y su espera, calculados en la base. Repite
 /// la regla de `seguimiento_domain::calcular_atencion` (una prueba de integración cruza las dos). Parámetros: `$1` la empresa,
 /// `$2` la persona a la que se limita (o nulo si ve todo), `$3` la hora, `$4` la marca (o nulo), `$5` la zona de la empresa, `$6` si
-/// además ve las que no tienen asesor y `$7` si solo quiere esas. Define los trozos `hoy` y
+/// además ve las que no tienen asesor, `$7` si solo quiere esas y `$8` las marcas que ve quien pregunta (o nulo si ve todas). Define los trozos `hoy` y
 /// `espera`; la sentencia que la usa sigue con `, …` o con el `SELECT`.
 macro_rules! espera_sql {
     () => {
@@ -68,7 +86,8 @@ macro_rules! espera_sql {
                     ORDER BY t.vence_en, t.id LIMIT 1) p ON true
                 WHERE o.empresa_id = $1
                   AND ", alcance_sql!("o.asesor_id", "$2", "$6"), "
-                  AND ($4::uuid IS NULL OR o.marca_id = $4) AND (NOT $7::boolean OR o.asesor_id IS NULL)),
+                  AND ($4::uuid IS NULL OR o.marca_id = $4) AND (NOT $7::boolean OR o.asesor_id IS NULL)
+                  AND ", marcas_sql!("o.marca_id", "$8"), "),
              espera AS (
                 SELECT b.*,
                        CASE b.estado
@@ -96,13 +115,16 @@ mod empresas;
 mod escritura;
 mod filas;
 mod lectura;
+mod marcas;
+mod registro;
 mod reloj;
 
 pub use asesores::AsesoresPorApi;
 pub use contactos::ContactosPorApi;
-pub use empresas::EmpresasPorApi;
+pub use empresas::{EmpresasPorApi, EmpresasYMarcasPorApi};
 pub use escritura::EscrituraSeguimientoPg;
 pub use lectura::LecturaSeguimientoPg;
+pub use marcas::MarcasVisiblesPorApi;
 pub use reloj::RelojDelSistema;
 
 use sqlx::migrate::Migrator;

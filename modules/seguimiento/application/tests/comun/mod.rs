@@ -5,14 +5,16 @@
 #![allow(clippy::unwrap_used, dead_code)]
 
 use kernel::{
-    ActorTipo, Autor, ContactoId, EmpresaId, ErrorAlmacen, OportunidadId, TareaId, UsuarioId, Version,
+    ActorTipo, Autor, ContactoId, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles, OportunidadId, TareaId,
+    UsuarioId, Version,
 };
 use seguimiento_application::ports::outbound::{
-    BandejaLeida, ConsultaAsesores, ConsultaEmpresa, ConsultaEquipo, CriterioBandeja, CriterioKanban,
-    ErrorContacto, ErrorGuardar, EstadoEmpresa, FichaLeida, GuardarInteraccion, GuardarOportunidad,
-    GuardarTarea, InteraccionGuardada, LeerBandeja, LeerContactos, LeerFicha, LeerIndicadores, LeerKanban,
-    LeerTareasDeHoy, MiembroDelEquipo, Momento, MovimientoDeEtapa, OportunidadGuardada, Reloj,
-    ResolverContacto, TareaGuardada, TareaHecha, ZONA_POR_DEFECTO,
+    BandejaLeida, CambioDeAsesor, ConsultaAsesores, ConsultaEmpresa, ConsultaEquipo, ConsultaMarca,
+    CriterioBandeja, CriterioKanban, ErrorContacto, ErrorGuardar, EstadoEmpresa, FichaLeida,
+    GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada, LeerBandeja, LeerContactos,
+    LeerFicha, LeerIndicadores, LeerKanban, LeerMarcasVisibles, LeerTareasDeHoy, MiembroDelEquipo, Momento,
+    MovimientoDeEtapa, OportunidadGuardada, Reloj, ResolverContacto, TareaGuardada, TareaHecha,
+    ZONA_POR_DEFECTO,
 };
 use seguimiento_application::{
     Alcance, ColumnaVista, ContactoVista, RendimientoVista, ResumenVista, TareaDeHoyVista,
@@ -42,6 +44,15 @@ pub struct Empresas {
     pub estados: HashMap<EmpresaId, EstadoEmpresa>,
     /// La zona horaria de las que tienen una distinta de la de por defecto.
     pub zonas: HashMap<EmpresaId, String>,
+    /// Las marcas que tiene cada empresa (activas o archivadas); una empresa que no está aquí no tiene ninguna.
+    pub marcas: HashMap<EmpresaId, std::collections::HashSet<MarcaId>>,
+}
+
+impl ConsultaMarca for Empresas {
+    /// Como `empresas`: solo las marcas de ESA empresa; la de otra empresa o inexistente no existe.
+    async fn existe(&self, empresa: EmpresaId, marca: MarcaId) -> Result<bool, ErrorAlmacen> {
+        Ok(self.marcas.get(&empresa).is_some_and(|m| m.contains(&marca)))
+    }
 }
 
 impl ConsultaEmpresa for Empresas {
@@ -81,6 +92,54 @@ impl ConsultaEquipo for Personas {
             .collect();
         equipo.sort_by_key(|m| m.id);
         Ok(equipo)
+    }
+}
+
+/// Las marcas que ve cada persona (spec 028): sin asignación, todas, como quien no tiene marcas asignadas. Cuenta las preguntas.
+#[derive(Clone, Default)]
+pub struct Marcas {
+    visibles: Arc<Mutex<HashMap<UsuarioId, MarcasVisibles>>>,
+    preguntas: Arc<Mutex<u32>>,
+    cae: Arc<Mutex<bool>>,
+}
+
+impl Marcas {
+    /// Esta persona ve solo estas marcas (las que le asignó el Administrador).
+    pub fn ve_solo(&self, persona: UsuarioId, marcas: &[MarcaId]) {
+        self.visibles
+            .lock()
+            .unwrap()
+            .insert(persona, MarcasVisibles::Solo(marcas.to_vec()));
+    }
+
+    /// Cuántas veces se preguntó qué marcas ve alguien.
+    pub fn preguntas(&self) -> u32 {
+        *self.preguntas.lock().unwrap()
+    }
+
+    /// Desde ahora, preguntar por las marcas falla.
+    pub fn caer(&self) {
+        *self.cae.lock().unwrap() = true;
+    }
+}
+
+impl LeerMarcasVisibles for Marcas {
+    async fn marcas_visibles(
+        &self,
+        _: EmpresaId,
+        usuario: UsuarioId,
+    ) -> Result<MarcasVisibles, ErrorAlmacen> {
+        if *self.cae.lock().unwrap() {
+            return Err(ErrorAlmacen::NoDisponible);
+        }
+        *self.preguntas.lock().unwrap() += 1;
+        Ok(self
+            .visibles
+            .lock()
+            .unwrap()
+            .get(&usuario)
+            .cloned()
+            .unwrap_or(MarcasVisibles::Todas))
     }
 }
 
@@ -169,6 +228,8 @@ impl LeerContactos for Contactos {
 pub struct Lectura {
     pub que: &'static str,
     pub alcance: Alcance,
+    /// Las marcas que veía quien pidió.
+    pub marcas: MarcasVisibles,
     /// La zona horaria con que se pidió contar «hoy».
     pub zona: String,
 }
@@ -267,11 +328,12 @@ impl EstadoAlmacen {
         self.anotaciones.push((accion, autor.tipo(), autor.usuario()));
     }
 
-    /// La oportunidad de la empresa si existe y la ve ese alcance: lo ajeno no existe.
+    /// La oportunidad de la empresa si existe y la ven ese alcance y esas marcas: lo ajeno y lo de otra marca no existe.
     fn buscar(
         &mut self,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         id: OportunidadId,
     ) -> Option<&mut Oportunidad> {
         self.oportunidades
@@ -280,6 +342,7 @@ impl EstadoAlmacen {
             .map(|(_, o)| o)
             .find(|o| {
                 o.id == id
+                    && marcas.permite(o.marca)
                     && alcance.persona().is_none_or(|p| {
                         o.asesor == Some(p) || (alcance.incluye_libres() && o.asesor.is_none())
                     })
@@ -334,13 +397,14 @@ impl GuardarOportunidad for Almacen {
         autor: &Autor,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         oportunidad: OportunidadId,
         movimiento: MovimientoDeEtapa<'_>,
     ) -> Result<Oportunidad, ErrorGuardar> {
         let MovimientoDeEtapa { cambio, version, .. } = movimiento;
         let mut e = self.estado.lock().unwrap();
         let o = e
-            .buscar(empresa, alcance, oportunidad)
+            .buscar(empresa, alcance, marcas, oportunidad)
             .ok_or(ErrorGuardar::NoExiste)?;
         if o.version != version {
             return Err(ErrorGuardar::ConflictoVersion);
@@ -364,13 +428,14 @@ impl GuardarOportunidad for Almacen {
         autor: &Autor,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         oportunidad: OportunidadId,
-        asesor: Option<UsuarioId>,
-        version: Version,
+        cambio: CambioDeAsesor,
     ) -> Result<Oportunidad, ErrorGuardar> {
+        let CambioDeAsesor { asesor, version } = cambio;
         let mut e = self.estado.lock().unwrap();
         let o = e
-            .buscar(empresa, alcance, oportunidad)
+            .buscar(empresa, alcance, marcas, oportunidad)
             .ok_or(ErrorGuardar::NoExiste)?;
         if o.version != version {
             return Err(ErrorGuardar::ConflictoVersion);
@@ -394,6 +459,7 @@ impl GuardarTarea for Almacen {
         autor: &Autor,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         tarea: TareaId,
         ahora: OffsetDateTime,
     ) -> Result<TareaHecha, ErrorGuardar> {
@@ -404,7 +470,7 @@ impl GuardarTarea for Almacen {
             .find(|(_, t)| t.id == tarea)
             .map(|(o, t)| (*o, t.clone()))
             .ok_or(ErrorGuardar::NoExiste)?;
-        e.buscar(empresa, alcance, oportunidad)
+        e.buscar(empresa, alcance, marcas, oportunidad)
             .ok_or(ErrorGuardar::NoExiste)?;
         let mut cambio = false;
         for (o, t) in &mut e.tareas {
@@ -441,12 +507,13 @@ impl GuardarInteraccion for Almacen {
         autor: &Autor,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         nueva: &NuevaInteraccion,
         ahora: OffsetDateTime,
     ) -> Result<InteraccionGuardada, ErrorGuardar> {
         let mut e = self.estado.lock().unwrap();
         let o = e
-            .buscar(empresa, alcance, nueva.oportunidad)
+            .buscar(empresa, alcance, marcas, nueva.oportunidad)
             .ok_or(ErrorGuardar::NoExiste)?;
         let marca = nueva.marca_atencion() && o.atendido_en.is_none();
         if marca {
@@ -474,6 +541,7 @@ impl LeerBandeja for Almacen {
         &self,
         _: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         criterio: CriterioBandeja,
         momento: Momento<'_>,
     ) -> Result<BandejaLeida, ErrorAlmacen> {
@@ -481,6 +549,7 @@ impl LeerBandeja for Almacen {
         e.lecturas.push(Lectura {
             que: "bandeja",
             alcance,
+            marcas: marcas.clone(),
             zona: momento.zona.to_owned(),
         });
         e.criterios.push(criterio);
@@ -493,6 +562,7 @@ impl LeerKanban for Almacen {
         &self,
         _: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         _: CriterioKanban,
         momento: Momento<'_>,
     ) -> Result<Vec<ColumnaVista>, ErrorAlmacen> {
@@ -500,6 +570,7 @@ impl LeerKanban for Almacen {
         e.lecturas.push(Lectura {
             que: "kanban",
             alcance,
+            marcas: marcas.clone(),
             zona: momento.zona.to_owned(),
         });
         Ok(e.columnas.clone())
@@ -511,6 +582,7 @@ impl LeerFicha for Almacen {
         &self,
         _: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         oportunidad: OportunidadId,
         momento: Momento<'_>,
     ) -> Result<Option<FichaLeida>, ErrorAlmacen> {
@@ -518,6 +590,7 @@ impl LeerFicha for Almacen {
         e.lecturas.push(Lectura {
             que: "ficha",
             alcance,
+            marcas: marcas.clone(),
             zona: momento.zona.to_owned(),
         });
         Ok(e.ficha.clone().filter(|f| f.id == oportunidad))
@@ -529,12 +602,14 @@ impl LeerTareasDeHoy for Almacen {
         &self,
         _: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         momento: Momento<'_>,
     ) -> Result<Vec<TareaDeHoyVista>, ErrorAlmacen> {
         let mut e = self.estado.lock().unwrap();
         e.lecturas.push(Lectura {
             que: "tareas_de_hoy",
             alcance,
+            marcas: marcas.clone(),
             zona: momento.zona.to_owned(),
         });
         Ok(e.tareas_de_hoy.clone())
@@ -546,12 +621,14 @@ impl LeerIndicadores for Almacen {
         &self,
         _: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         momento: Momento<'_>,
     ) -> Result<ResumenVista, ErrorAlmacen> {
         let mut e = self.estado.lock().unwrap();
         e.lecturas.push(Lectura {
             que: "resumen",
             alcance,
+            marcas: marcas.clone(),
             zona: momento.zona.to_owned(),
         });
         Ok(e.resumen.unwrap())
@@ -561,12 +638,14 @@ impl LeerIndicadores for Almacen {
         &self,
         _: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         momento: Momento<'_>,
     ) -> Result<Vec<RendimientoVista>, ErrorAlmacen> {
         let mut e = self.estado.lock().unwrap();
         e.lecturas.push(Lectura {
             que: "rendimiento",
             alcance,
+            marcas: marcas.clone(),
             zona: momento.zona.to_owned(),
         });
         Ok(e.rendimiento.clone())

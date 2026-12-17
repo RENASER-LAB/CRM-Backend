@@ -22,14 +22,22 @@ macro_rules! miembro_sql {
     };
 }
 
+mod administradores;
 mod auditoria;
 mod empresas;
+#[macro_use]
 mod escritura;
 mod filas;
+mod invitaciones;
 mod lectura;
+mod marcas_persona;
 
-pub use empresas::EmpresasPorApi;
+pub use empresas::{EmpresasPorApi, MarcasPorApi};
 pub use escritura::EscrituraUsuariosPg;
+pub use invitaciones::{
+    ConfigCuentas, CuentasKeycloak, ErrorConfigCuentas, EscrituraInvitacionesPg, InvitacionesPorCorreo,
+    LecturaInvitacionesPg, RelojDeInvitaciones, TokensAleatorios,
+};
 pub use lectura::LecturaUsuariosPg;
 
 use sqlx::migrate::Migrator;

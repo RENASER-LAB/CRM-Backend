@@ -434,7 +434,13 @@ async fn si_la_fila_de_auditoria_falla_el_cambio_de_usuarios_no_se_guarda() {
     );
     let r = plataforma::auditoria::con_id_de_pedido(
         id_que_rompe_la_auditoria(),
-        escritura.cambiar_estado(&autor, e, juan_id, EstadoMembresia::Suspendida),
+        escritura.cambiar_estado(
+            &autor,
+            e,
+            juan_id,
+            EstadoMembresia::Suspendida,
+            usuarios_domain::Facultad::ConAdministrador,
+        ),
     )
     .await;
     assert!(r.is_err(), "si la fila falla, el cambio falla");
@@ -455,7 +461,13 @@ async fn si_la_fila_de_auditoria_falla_el_cambio_de_usuarios_no_se_guarda() {
     let marketing = kernel::RolId::desde(uuid(&rol(&app, &empresa, "Marketing").await));
     let r = plataforma::auditoria::con_id_de_pedido(
         id_que_rompe_la_auditoria(),
-        escritura.agregar(&autor, e, &nuevo, marketing),
+        escritura.agregar(
+            &autor,
+            e,
+            &nuevo,
+            marketing,
+            usuarios_domain::Facultad::ConAdministrador,
+        ),
     )
     .await;
     assert!(r.is_err());
@@ -689,7 +701,13 @@ async fn lo_que_pide_la_ia_queda_con_su_herramienta_la_persona_y_si_se_hizo_o_se
     .await
     .unwrap();
     EscrituraUsuariosPg::nuevo(pool.clone())
-        .cambiar_estado(&suspender, e, juan, EstadoMembresia::Suspendida)
+        .cambiar_estado(
+            &suspender,
+            e,
+            juan,
+            EstadoMembresia::Suspendida,
+            usuarios_domain::Facultad::ConAdministrador,
+        )
         .await
         .unwrap();
     // Negado: lo que la IA pidió y no se le dejó hacer también queda, sin cambios.
@@ -1199,6 +1217,7 @@ async fn el_administrador_real_ve_la_auditoria_y_cada_cambio_de_permisos_de_un_r
         "roles:ver",
         "marcas:ver",
         "contactos:ver",
+        "chats:ver",
     ];
     assert_eq!(
         poner_permisos(&app, &como_rosa, &empresa, &gerencia, 1, &nuevos).await,
@@ -1210,7 +1229,13 @@ async fn el_administrador_real_ve_la_auditoria_y_cada_cambio_de_permisos_de_un_r
         StatusCode::OK
     );
     // Quitarle personas:manejar: solo se quita, no se agrega nada.
-    let sin_manejar = ["personas:ver", "roles:ver", "marcas:ver", "contactos:ver"];
+    let sin_manejar = [
+        "personas:ver",
+        "roles:ver",
+        "marcas:ver",
+        "contactos:ver",
+        "chats:ver",
+    ];
     assert_eq!(
         poner_permisos(&app, &como_rosa, &empresa, &gerencia, 3, &sin_manejar).await,
         StatusCode::OK
@@ -1301,7 +1326,7 @@ async fn si_la_fila_de_auditoria_falla_el_cambio_de_permisos_de_un_rol_no_se_gua
     )
     .await;
     assert!(r.is_err(), "si la fila falla, el cambio falla");
-    // Nada se guardó: el rol sigue en la versión 1 y con sus 9 permisos iniciales.
+    // Nada se guardó: el rol sigue en la versión 1 y con sus 10 permisos iniciales.
     let (s, leido, _) = pedir_como(
         &app,
         Some(&format!("persona:{rosa}")),
@@ -1316,7 +1341,7 @@ async fn si_la_fila_de_auditoria_falla_el_cambio_de_permisos_de_un_rol_no_se_gua
             leido["version"].as_i64(),
             leido["permisos"].as_array().unwrap().len()
         ),
-        (Some(1), 9),
+        (Some(1), 10),
         "no se guardó"
     );
     assert!(

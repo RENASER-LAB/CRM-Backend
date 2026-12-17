@@ -186,7 +186,7 @@ pub struct EntradaVista {
     pub texto: Option<String>,
     /// La etapa a la que pasó, si es un cambio de etapa.
     pub etapa: Option<&'static str>,
-    /// `equipo` o `bot`.
+    /// Siempre `equipo`: hoy no hay otro autor.
     pub autor_tipo: &'static str,
     pub autor_id: Option<UsuarioId>,
 }

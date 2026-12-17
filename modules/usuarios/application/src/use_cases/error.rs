@@ -26,6 +26,15 @@ pub enum ErrorUsuarios {
     ConflictoVersion,
     #[error("el actor no tiene permiso")]
     SinPermiso,
+    /// Dar o quitar el rol de Administrador sin ser Administrador de la empresa ni admin-plataforma (issue #45).
+    #[error("solo un Administrador da o quita el rol de Administrador")]
+    SoloAdministrador,
+    /// Cambiarse el rol o suspenderse a sí mismo (013-R15).
+    #[error("nadie se cambia el rol ni se suspende a sí mismo")]
+    SobreSiMismo,
+    /// Quitar o suspender al último Administrador activo de la empresa (013-R15).
+    #[error("la empresa no puede quedarse sin un Administrador activo")]
+    UltimoAdministrador,
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }

@@ -27,8 +27,10 @@ empresas-api.workspace = true
 usuarios-api.workspace = true
 
 [dev-dependencies]
-# Las pruebas de integración migran antes empresas (marcas) y archivos, a los que apuntan las tablas de publicaciones.
+# Las pruebas de integración migran antes empresas (marcas), usuarios (autor y revisor) y archivos, a los que apuntan las
+# tablas de publicaciones.
 empresas-outbound.workspace = true
+usuarios-outbound.workspace = true
 archivos-outbound.workspace = true
 tokio.workspace = true
 axum.workspace = true

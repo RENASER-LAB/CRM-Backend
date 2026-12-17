@@ -9,7 +9,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use identidad_application::{ErrorAcceso, ResolverActor};
-use plataforma::http::{ActorActual, ErrorHttp};
+use plataforma::http::{ActorActual, CorreoVerificadoActual, ErrorHttp};
 use serde::Serialize;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -91,9 +91,10 @@ pub async fn exigir_sesion<R: ResolverActor + 'static>(
         tracing::info!(motivo = "sin token", "sesión rechazada");
         return ErrorHttp::no_autenticado().into_response();
     };
-    match resolver.resolver(token).await {
-        Ok(actor) => {
+    match resolver.resolver_con_correo(token).await {
+        Ok((actor, correo)) => {
             req.extensions_mut().insert(actor);
+            req.extensions_mut().insert(CorreoVerificadoActual(correo));
             next.run(req).await
         }
         Err(e) => a_http(e).into_response(),
@@ -128,6 +129,30 @@ mod pruebas {
                 _ => Err(ErrorSesion::Inactivo.into()),
             }
         }
+    }
+
+    /// Con la implementación por defecto, el middleware deja un correo vacío: nunca uno inventado.
+    #[tokio::test]
+    async fn el_middleware_deja_el_correo_verificado_de_la_sesion() {
+        use plataforma::http::CorreoVerificadoActual;
+        let app = Router::new()
+            .route(
+                "/",
+                get(|CorreoVerificadoActual(c): CorreoVerificadoActual| async move { format!("{c:?}") }),
+            )
+            .route_layer(axum::middleware::from_fn_with_state(
+                Arc::new(Falso),
+                exigir_sesion::<Falso>,
+            ));
+        let req = Request::builder()
+            .uri("/")
+            .header(AUTHORIZATION, "Bearer bueno")
+            .body(Body::empty())
+            .unwrap();
+        let r = app.oneshot(req).await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        let cuerpo = axum::body::to_bytes(r.into_body(), 1024).await.unwrap();
+        assert_eq!(&cuerpo[..], b"None");
     }
 
     async fn pedir(autorizacion: Option<&str>) -> StatusCode {

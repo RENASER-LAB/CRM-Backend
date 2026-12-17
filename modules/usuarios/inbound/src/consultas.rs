@@ -1,7 +1,7 @@
 //! Handlers de las consultas de usuarios (`GET`): cada uno llama a un caso de uso de [`ConsultasUsuarios`]. Incluyen el
 //! catálogo de permisos y los permisos de un rol.
 
-use crate::dto::{FiltroDto, MiembroDto, PaginaDto, PermisoDto, PermisosRolDto, RolDto};
+use crate::dto::{FiltroDto, MarcasDto, MiembroDto, PaginaDto, PermisoDto, PermisosRolDto, RolDto};
 use crate::error::a_http;
 use crate::ids;
 use axum::Json;
@@ -77,4 +77,16 @@ pub(crate) async fn ver<Q: ConsultasUsuarios>(
 ) -> Result<Json<MiembroDto>, ErrorHttp> {
     let (e, u) = ids(r);
     Ok(Json(consultas.ver(&actor, e, u).await.map_err(a_http)?.into()))
+}
+
+/// `GET …/usuarios/{usuario_id}/marcas`: las marcas asignadas a la persona con [`ConsultasUsuarios::ver_marcas`].
+pub(crate) async fn ver_marcas<Q: ConsultasUsuarios>(
+    State(consultas): State<Arc<Q>>,
+    ActorActual(actor): ActorActual,
+    RutaValida(r): RutaValida<(Uuid, Uuid)>,
+) -> Result<Json<MarcasDto>, ErrorHttp> {
+    let (e, u) = ids(r);
+    Ok(Json(
+        consultas.ver_marcas(&actor, e, u).await.map_err(a_http)?.into(),
+    ))
 }

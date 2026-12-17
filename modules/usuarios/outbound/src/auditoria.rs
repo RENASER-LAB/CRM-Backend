@@ -4,9 +4,13 @@
 //! con el id de la persona.
 
 use crate::filas::FilaMiembro;
-use kernel::{Autor, Cambios, EmpresaId, ErrorAlmacen, ErrorAuditoria, EventoAuditoria, RolId};
+use kernel::{
+    Autor, Cambios, EmpresaId, ErrorAlmacen, ErrorAuditoria, EventoAuditoria, MarcaId, RolId, UsuarioId,
+};
 use serde_json::{Value, json};
 use sqlx::{FromRow, PgConnection};
+use usuarios_application::ports::outbound::ErrorGuardar;
+use usuarios_domain::{Facultad, es_rol_administrador};
 use uuid::Uuid;
 
 /// El `INSERT` en `usuarios.auditoria`.
@@ -30,6 +34,8 @@ pub(crate) struct FilaCambio {
     pub(crate) fila: FilaMiembro,
     rol_antes: Option<Uuid>,
     estado_antes: Option<String>,
+    rol_antes_nombre: Option<String>,
+    rol_antes_es_sistema: Option<bool>,
 }
 
 /// Un error de armar el evento es una falla nuestra, no del dato: interno.
@@ -38,6 +44,44 @@ fn interno(e: ErrorAuditoria) -> ErrorAlmacen {
 }
 
 impl FilaCambio {
+    /// Aplica la regla del Administrador ([`Facultad::puede_cambiar_rol`]) a esta escritura, con el rol de antes (vacío si se
+    /// acaba de crear) y el de ahora que trae la propia fila: son los de la misma transacción que escribió. Quien llama sale
+    /// con el error y sin confirmar, así que la escritura se deshace.
+    pub(crate) fn exigir_administrador(&self, facultad: Facultad) -> Result<(), ErrorGuardar> {
+        let antes = self
+            .rol_antes_nombre
+            .as_deref()
+            .map(|n| es_rol_administrador(n, self.rol_antes_es_sistema.unwrap_or(false)));
+        if facultad.puede_cambiar_rol(antes, self.fila.es_administrador()) {
+            Ok(())
+        } else {
+            Err(ErrorGuardar::SoloAdministrador)
+        }
+    }
+
+    /// ¿Esta escritura dejó a la persona sin ser un Administrador ACTIVO, habiéndolo sido antes? Es lo que obliga a cuidar que la
+    /// empresa conserve uno y a anular las invitaciones de Administrador que esa persona dejó pendientes. Un cambio de rol de
+    /// alguien ya suspendido no cuenta (ya había dejado de serlo).
+    pub(crate) fn dejo_de_administrar(&self) -> bool {
+        let era = self.estado_antes.as_deref() == Some("activa")
+            && self
+                .rol_antes_nombre
+                .as_deref()
+                .is_some_and(|n| es_rol_administrador(n, self.rol_antes_es_sistema.unwrap_or(false)));
+        era && !(self.fila.es_administrador() && self.fila.estado == "activa")
+    }
+
+    /// La misma regla del Administrador ([`Facultad::puede_cambiar_rol`]) para suspender o reactivar: el rol no cambia, así que
+    /// el de antes y el de ahora son el que tiene la fila. Quien llama sale con el error y sin confirmar.
+    pub(crate) fn exigir_administrador_en_estado(&self, facultad: Facultad) -> Result<(), ErrorGuardar> {
+        let es_administrador = self.fila.es_administrador();
+        if facultad.puede_cambiar_rol(Some(es_administrador), es_administrador) {
+            Ok(())
+        } else {
+            Err(ErrorGuardar::SoloAdministrador)
+        }
+    }
+
     /// El evento de esta membresía: `entidad_id` es la persona.
     fn evento(
         &self,
@@ -124,6 +168,27 @@ pub(crate) fn al_cambiar_permisos(
     Ok(Some(
         EventoAuditoria::nuevo(empresa, autor.clone(), "cambiar_permisos", ENTIDAD_ROL)
             .sobre(rol.valor())
+            .con_cambios(cambios),
+    ))
+}
+
+/// El evento de asignar marcas a una persona: las marcas que tenía y las que tiene ahora (ordenadas), en el campo `marcas`.
+/// Es sobre la membresía, como los otros cambios de la persona: su `entidad_id` es el id de la persona. `None` si el
+/// conjunto no cambió (repetir el mismo `PUT`): no hay nada que anotar.
+pub(crate) fn al_asignar_marcas(
+    autor: &Autor,
+    empresa: EmpresaId,
+    usuario: UsuarioId,
+    antes: &[MarcaId],
+    despues: &[MarcaId],
+) -> Result<Option<EventoAuditoria>, ErrorAlmacen> {
+    let cambios = Cambios::diferencias([("marcas", json!(antes), json!(despues))]).map_err(interno)?;
+    if cambios.es_vacio() {
+        return Ok(None);
+    }
+    Ok(Some(
+        EventoAuditoria::nuevo(empresa, autor.clone(), "asignar_marcas", ENTIDAD)
+            .sobre(usuario.valor())
             .con_cambios(cambios),
     ))
 }

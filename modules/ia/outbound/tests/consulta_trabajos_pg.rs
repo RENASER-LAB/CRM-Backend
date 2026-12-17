@@ -1,5 +1,5 @@
 //! Mirar un trabajo de la cola con PostgreSQL 18 de prueba: cada estado con lo que le toca (hora de vuelta si espera cupo,
-//! motivo si falló), sin la entrada ni el resultado, y la seguridad por fila (un trabajo de otra empresa no se ve). Spec 012.
+//! motivo si falló), con su entrada (solo para quien encoló) y sin su resultado, y la seguridad por fila (un trabajo de otra empresa no se ve). Spec 012.
 //!
 //! Necesita `TEST_DATABASE_URL` y `TEST_DATABASE_URL_MIGRACIONES`; sin ellas se salta, salvo con `EXIGIR_BD=1`. Toma el mismo
 //! candado que las pruebas de la cola: `tomar_siguiente` ve los trabajos de todas las empresas.
@@ -40,7 +40,7 @@ async fn vaciar_cola(pool: &PgPool) {
 }
 
 #[tokio::test]
-async fn un_trabajo_se_ve_en_cada_estado_con_lo_que_le_toca_y_sin_su_entrada() {
+async fn un_trabajo_se_ve_en_cada_estado_con_lo_que_le_toca_y_con_su_entrada_para_quien_encolo() {
     let Some(pool) = pool_migrado().await else { return };
     let _c = CANDADO.lock().await;
     vaciar_cola(&pool).await;
@@ -70,8 +70,8 @@ async fn un_trabajo_se_ve_en_cada_estado_con_lo_que_le_toca_y_sin_su_entrada() {
         (v.id, v.tarea, v.referencia, v.estado, v.vuelve_en, v.motivo),
         (id, Tarea::Texto, publicacion, EstadoDeTrabajo::EnCola, None, None)
     );
-    // La vista no trae la entrada: ni en el Debug.
-    assert!(!format!("{v:?}").contains("Juana"));
+    // Spec 019: la vista trae la entrada tal como se encoló, para que quien encoló lea de ahí lo suyo (la marca del pedido).
+    assert!(v.entrada.contains("datos privados de Juana"));
 
     let tomado = servicio.tomar_siguiente().await.unwrap().unwrap();
     assert_eq!(ver().await.estado, EstadoDeTrabajo::EnCurso);

@@ -13,6 +13,8 @@ pub enum ErrorGuardarImagen {
     Invalida(String),
     #[error("la empresa no existe")]
     EmpresaNoExiste,
+    #[error("la persona que sube la imagen no existe")]
+    PersonaNoExiste,
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }

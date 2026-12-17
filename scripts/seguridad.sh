@@ -53,9 +53,12 @@ ESTADO=$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $TOKEN
 CODIGO=0
 # Con nombre propio y tope de memoria: si este script se corta, la limpieza lo borra y no queda un ZAP huérfano.
 ZAP_NOMBRE="crm-zap-$$"
+# Puerto del proxy de ZAP: uno libre de esta máquina (con --network host, el 8080 por defecto choca con cualquier otro
+# programa que lo use).
+ZAP_PUERTO=$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 trap 'docker rm -f "$ZAP_NOMBRE" >/dev/null 2>&1 || true' EXIT
 docker run --rm --name "$ZAP_NOMBRE" --memory 2g --network host -v "$PWD/$SALIDA:/zap/wrk:rw" "$ZAP_IMAGEN" \
-  zap-api-scan.py -t openapi.json -f openapi -O "$BASE" -I -r informe.html -J informe.json \
+  zap-api-scan.py -P "$ZAP_PUERTO" -t openapi.json -f openapi -O "$BASE" -I -r informe.html -J informe.json \
   -z "-silent -config replacer.full_list(0).description=autorizacion -config replacer.full_list(0).enabled=true -config replacer.full_list(0).matchtype=REQ_HEADER -config replacer.full_list(0).matchstr=Authorization -config replacer.full_list(0).regex=false -config 'replacer.full_list(0).replacement=Bearer $TOKEN'" \
   >"$SALIDA/zap.log" 2>&1 || CODIGO=$?
 # Códigos de zap-api-scan.py (https://www.zaproxy.org/docs/docker/api-scan/): 0 bien, 1 hay FAIL, 2 hay WARN, 3 otro fallo.

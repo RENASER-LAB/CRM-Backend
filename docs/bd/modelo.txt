@@ -57,11 +57,13 @@ contacto_identidades E|Sus teléfonos, correos e id de WhatsApp. WhatsApp a vece
  contacto_id:uuid>contactos;tipo:text=telefono,whatsapp_id,email;valor:text;es_principal:boolean;creado_en:timestamptz
  u empresa_id,tipo,valor
 consentimientos E|Si aceptó o dejó de aceptar mensajes, con su historial.
- contacto_id:uuid>contactos;finalidad:text=promociones,recordatorios,reclutamiento;canal:text=whatsapp,email,llamada;otorgado:boolean#Falso = baja;fuente:text;registrado_en:timestamptz
+ contacto_id:uuid>contactos;finalidad:text=promociones,recordatorios,reclutamiento;canal:text=whatsapp,email,llamada;otorgado:boolean#Falso = baja;fuente:text;version_texto:text?#Versión del texto que vio quien aceptó desde una landing;texto:text?#El texto completo que aceptó (la prueba);ip:inet?#IP desde la que aceptó;registrado_en:timestamptz
+ x version_texto y texto van juntos o ninguno. Una aceptación de landing deja una fila por cada finalidad y canal que cubra su texto, todas con la misma prueba. La IP es un dato personal: no va a la auditoría.
 leads E|Cada vez que alguien deja sus datos o escribe desde un anuncio.
- contacto_id:uuid>contactos;campana_id:uuid?>campanas;publicacion_id:uuid?>publicaciones#Publicación de la que llegó;canal_id:uuid?>canales;origen:text=landing,formulario_meta,clic_whatsapp,whatsapp,importacion;id_externo:text?#Para avisarle a Meta si compró;datos_originales:jsonb?#El formulario tal como llegó;recibido_en:timestamptz
+ contacto_id:uuid>contactos;campana_id:uuid?>campanas;publicacion_id:uuid?>publicaciones#Publicación de la que llegó;canal_id:uuid?>canales;origen:text=landing,formulario_meta,clic_whatsapp,whatsapp,importacion;id_externo:text?#Para avisarle a Meta si compró;datos_originales:jsonb?#El formulario tal como llegó;marca_id:uuid?>marcas#Para qué marca se registró;calificado:boolean?#Lo que calculó el servidor con el cuestionario;puntaje:integer?;recibido_en:timestamptz;completado_en:timestamptz?#Nula = incompleto: dejó sus datos y no terminó el formulario
  u empresa_id,origen,id_externo;u empresa_id,contacto_id,id
  x datos_originales es la foto del formulario, para poder revisar un reclamo.
+ x Un lead incompleto se completa después con el mismo id_externo: solo cambian completado_en, calificado, puntaje y las respuestas. Los demás leads (formulario de Meta, manuales) nacen completos.
 lead_respuestas E|Lo que respondió en el cuestionario de la landing.
  lead_id:uuid>leads;pregunta_id:uuid>formulario_preguntas;respuesta:text
  p empresa_id,lead_id,pregunta_id
@@ -153,35 +155,35 @@ recursos E|Biblioteca: fotos, logos y textos, con su permiso de uso.
  marca_id:uuid?>marcas#Vacío = sirve para todas;tipo:text=foto,logo,texto;nombre:text;archivo_id:uuid?>archivos;texto:text?;tiene_permiso:boolean;permiso_vence_el:date?
 @conversaciones|Conversaciones|Los chats de WhatsApp y redes
 conversaciones E|Cada chat con un contacto en un canal.
- contacto_id:uuid>contactos;canal_id:uuid>canales;tema:text=cliente,contratacion;estado:text=bot,esperando,equipo,cerrada;asesor_id:uuid?>membresias;motivo_cierre:text?=inscrito,no_interesa,no_responde,bot;leida_hasta:timestamptz?;ultimo_mensaje_contacto_en:timestamptz?;iniciada_en:timestamptz;cerrada_en:timestamptz?
+ contacto_id:uuid>contactos;canal_id:uuid>canales;tema:text=cliente,contratacion;estado:text=esperando,equipo,cerrada#Todo chat nace esperando. El estado «bot» (lo atendía el chatbot) es aparte, a futuro;asesor_id:uuid?>membresias;motivo_cierre:text?=inscrito,no_interesa,no_responde;leida_hasta:timestamptz?;ultimo_mensaje_contacto_en:timestamptz?;iniciada_en:timestamptz;cerrada_en:timestamptz?
  x ultimo_mensaje_contacto_en se podría buscar en mensajes, pero la bandeja lo pide en cada fila. De ahí sale la ventana de 24 h.
-mensajes E|Cada mensaje: de la persona, del equipo, de la IA o del sistema.
- conversacion_id:uuid>conversaciones;autor_tipo:text=contacto,equipo,ia,sistema;autor_id:uuid?>membresias#Solo si es del equipo;desde:text?=app,crm;plantilla_id:uuid?>plantillas;tipo:text=texto,imagen,audio,video,documento,plantilla;contenido:text?;id_externo:text?#Id de WhatsApp: evita duplicados;estado_entrega:text?=enviado,entregado,leido,fallido;enviado_en:timestamptz
+mensajes E|Cada mensaje: de la persona, del equipo o del sistema. Los de la IA del chatbot (autor «ia») son aparte, a futuro.
+ conversacion_id:uuid>conversaciones;autor_tipo:text=contacto,equipo,sistema;autor_id:uuid?>membresias#Solo si es del equipo;desde:text?=app,crm;plantilla_id:uuid?>plantillas;tipo:text=texto,imagen,audio,video,documento,plantilla;contenido:text?;id_externo:text?#Id de WhatsApp: evita duplicados;estado_entrega:text?=enviado,entregado,leido,fallido;enviado_en:timestamptz
  u empresa_id,id_externo
 mensaje_archivos E|Fotos, audios o documentos de un mensaje.
  mensaje_id:uuid>mensajes;archivo_id:uuid>archivos
  p empresa_id,mensaje_id,archivo_id
-conversacion_pases E|Cada vez que el chat cambia de manos, con motivo y resumen.
- conversacion_id:uuid>conversaciones;de_id:uuid?>membresias#Vacío = venía del bot;a_id:uuid?>membresias#Vacío = a la cola o al bot;destino:text=persona,cola,bot;motivo:text;resumen:text?;creado_en:timestamptz
-calificaciones E|Qué tan cerca está de comprar y por qué, según la IA.
+conversacion_pases E|Cada vez que el chat cambia de manos, con motivo y resumen. Los pases desde y hacia el chatbot son aparte, a futuro.
+ conversacion_id:uuid>conversaciones;de_id:uuid?>membresias#Vacío = venía de la cola;a_id:uuid?>membresias#Vacío = a la cola;destino:text=persona,cola;motivo:text;resumen:text?;creado_en:timestamptz
+calificaciones E|Chatbot: aparte, a futuro. Qué tan cerca está de comprar y por qué, según la IA.
  conversacion_id:uuid>conversaciones;temperatura:text=caliente,tibio,frio;razon:text;creado_en:timestamptz
 plantillas E|Plantillas de WhatsApp aprobadas por Meta.
  canal_id:uuid>canales;nombre:text;idioma:text;categoria:text=utilidad,marketing,autenticacion;cuerpo:text;estado_meta:text=pendiente,aprobada,rechazada
  u empresa_id,canal_id,nombre,idioma
 respuestas_rapidas E|Textos listos para que el asesor responda.
  marca_id:uuid?>marcas;titulo:text;texto:text
-@ia|Bot e inteligencia artificial|Lo que el bot dice, sabe y hace
-bot_voces E|Cómo habla el bot en cada marca.
+@ia|Chatbot (aparte, a futuro) e inteligencia artificial|Lo que el chatbot dice, sabe y hace; el chatbot lo lleva el dueño aparte
+bot_voces E|Chatbot: aparte, a futuro. Cómo habla el bot en cada marca.
  marca_id:uuid>marcas;asistente:text#Nombre con que firma;voz:text;instrucciones:text
  p empresa_id,marca_id
-bot_textos_fijos E|Respuestas fijas: «soy un asistente», «te paso con el equipo»…
+bot_textos_fijos E|Chatbot: aparte, a futuro. Respuestas fijas: «soy un asistente», «te paso con el equipo»…
  marca_id:uuid>bot_voces;clave:text=persona,equipo,sin_dato,archivo,no_puede;texto:text
  p empresa_id,marca_id,clave
-flujo_versiones E|El flujo del bot de una campaña, versión por versión.
+flujo_versiones E|Chatbot: aparte, a futuro. El flujo del bot de una campaña, versión por versión.
  campana_id:uuid>campanas;version:integer;definicion:jsonb#Bloques, botones y tiempos;creado_por:uuid>membresias;publicada_en:timestamptz?;creado_en:timestamptz
  u empresa_id,campana_id,version
  x definicion guarda el lienzo entero en JSON. Siempre se lee y se guarda completo; partirlo daría tres tablas más sin ganar nada.
-flujo_ejecuciones E|En qué punto del flujo va cada chat.
+flujo_ejecuciones E|Chatbot: aparte, a futuro. En qué punto del flujo va cada chat.
  conversacion_id:uuid>conversaciones;flujo_version_id:uuid>flujo_versiones;nodo_actual:text;estado:text=activa,esperando,terminada;proximo_paso_en:timestamptz?;iniciada_en:timestamptz
 preguntas_frecuentes E|Preguntas y respuestas de cada marca.
  marca_id:uuid>marcas;pregunta:text;respuesta:text;activa:boolean

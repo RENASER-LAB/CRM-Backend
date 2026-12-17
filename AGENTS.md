@@ -82,6 +82,10 @@ Orden: implementar → revisar → verificar. Si algo falla, vuelve a implementa
 - **CQRS ligero:** los comandos van por el dominio y puertos de escritura; las consultas, por puertos de lectura que devuelven vistas → sección 8 de `.claude/rules/arquitectura.md`
 - **Comentarios breves y directos** en cada función: cómo funciona y con cuáles se relaciona → `.claude/rules/comentarios.md`
 - **Primero el plan, después el código.** Nada de código del backend hasta que el dueño apruebe el plan en un artifact.
+- **El chatbot va aparte** (decisión del dueño, 2026-12-16). Lo lleva el dueño fuera de este repositorio y conectarlo es
+  una decisión a futuro. Aquí no se construye nada para él: ni bot, ni rutas, ni cuentas de servicio, ni estados, ni
+  tablas, ni permisos. Si una pieza parece necesitarlo, pregúntale al dueño antes de escribir. El agente de
+  publicaciones y los documentos para la IA no son el chatbot.
 - **Nunca probar en producción.** Toda prueba corre en local, con base de prueba y cuentas de prueba. Si algo solo se
   puede probar con un servicio real (Meta, WhatsApp, pagos), se arma en local y se le pregunta al dueño antes.
 - **Una prueba de seguridad se demuestra fallando.** Antes de darla por buena se rompe a propósito lo que protege y se
@@ -142,6 +146,7 @@ Antes de crear una función, un tipo, un trabajo en segundo plano o un script, b
 | Sesión de Keycloak en cada pedido | `identidad_inbound::exigir_sesion`, `GET /v1/yo` | `modules/identidad` |
 | Datos de una empresa o sus ids (por su API, nunca su tabla) | `empresas_api::ConsultaEmpresas` | `modules/empresas/api` |
 | Personas y sus membresías; roles base | `usuarios_api::ConsultaPersonas`, `AsegurarRolesBase` | `modules/usuarios/api` |
+| Qué marcas ve una persona (Administrador y Gerencia todas; sin marcas asignadas todas; si no, solo las asignadas activas) | `usuarios_api::ConsultaPersonas::marcas_visibles` (se arma con `crm_api::marcas_visibles_de_usuarios`) y `kernel::MarcasVisibles` (`de_actor`, `permite`, `como_filtro`) | `modules/usuarios/api`, `shared/kernel/src/marcas_visibles.rs` |
 | Avisar por correo (cola persistente, reintentos, sin duplicar) | `notificaciones_api::EncolarAviso` | `modules/notificaciones` |
 | Llamar por HTTP a un servicio propio (puente chatgpt, `render`) con tiempo máximo, tope a la vez y de bytes | `cliente_http::ClienteHttp::post_json` | `platform/src/cliente_http.rs` |
 | Trabajo en segundo plano supervisado, acotado y con apagado | el trabajador de `notificaciones-inbound` y `roles_base.rs` | `modules/notificaciones/inbound`, `apps/api/src` |

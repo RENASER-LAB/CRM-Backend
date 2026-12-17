@@ -1,14 +1,14 @@
 //! Lado de las consultas del adaptador de seguimiento: SQL directo que arma las vistas, sin pasar por las entidades del
 //! dominio. Cada lectura corre en una transacción fijada a su empresa ([`transaccion_de`]), con la misma seguridad por fila que
-//! la escritura, y aplica el alcance dentro del SQL (`asesor_id = persona`). Implementa [`LeerBandeja`], [`LeerKanban`],
+//! la escritura, y aplica el alcance (`asesor_id = persona`) y las marcas visibles (`marca_id = ANY(…)`, spec 028) dentro del SQL. Implementa [`LeerBandeja`], [`LeerKanban`],
 //! [`LeerFicha`], [`LeerTareasDeHoy`], [`LeerIndicadores`] y [`ConsultaAuditoria`]. No escribe nada (lo vigila
 //! `architecture-tests`); lo que cambia datos está en `escritura.rs`.
 
 use crate::auditoria::SQL_LEER;
 use crate::filas::{FilaLead, FilaOportunidad, canal_de, corrupto, etapa_de};
 use kernel::{
-    ConsultaAuditoria, ContactoId, CursorAuditoria, EmpresaId, ErrorAlmacen, Limite, MarcaId, OportunidadId,
-    RegistroAuditoria, TareaId, UsuarioId, Version,
+    ConsultaAuditoria, ContactoId, CursorAuditoria, EmpresaId, ErrorAlmacen, Limite, MarcaId, MarcasVisibles,
+    OportunidadId, RegistroAuditoria, TareaId, UsuarioId, Version,
 };
 use plataforma::bd::{error_almacen, transaccion_de};
 use seguimiento_application::ports::outbound::{
@@ -54,6 +54,7 @@ impl LeerBandeja for LecturaSeguimientoPg {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         criterio: CriterioBandeja,
         momento: Momento<'_>,
     ) -> Result<BandejaLeida, ErrorAlmacen> {
@@ -72,6 +73,7 @@ impl LeerBandeja for LecturaSeguimientoPg {
         .bind(momento.zona)
         .bind(alcance.incluye_libres())
         .bind(false)
+        .bind(marcas.como_filtro())
         .fetch_one(&mut *tx)
         .await
         .map_err(error_almacen)?;
@@ -80,10 +82,10 @@ impl LeerBandeja for LecturaSeguimientoPg {
             " SELECT ",
             columnas_de_lead!(),
             " FROM espera
-              WHERE ($8::text IS NULL OR estado = $8)
+              WHERE ($9::text IS NULL OR estado = $9)
               ORDER BY CASE estado WHEN 'sin-atender' THEN 0 WHEN 'vencida' THEN 1 WHEN 'hoy' THEN 2 ELSE 3 END,
                        minutos_espera DESC, tarea_vence ASC NULLS LAST, id
-              LIMIT $9"
+              LIMIT $10"
         ))
         .bind(empresa.valor())
         .bind(persona(alcance))
@@ -92,6 +94,7 @@ impl LeerBandeja for LecturaSeguimientoPg {
         .bind(momento.zona)
         .bind(alcance.incluye_libres())
         .bind(criterio.sin_asignar)
+        .bind(marcas.como_filtro())
         .bind(criterio.estado.map(|e| e.como_texto()))
         .bind(i64::from(criterio.limite.valor()) + 1)
         .fetch_all(&mut *tx)
@@ -133,6 +136,7 @@ impl LeerKanban for LecturaSeguimientoPg {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         criterio: CriterioKanban,
         momento: Momento<'_>,
     ) -> Result<Vec<ColumnaVista>, ErrorAlmacen> {
@@ -145,7 +149,7 @@ impl LeerKanban for LecturaSeguimientoPg {
                  FROM espera e)
               SELECT ",
             columnas_de_lead!(),
-            ", total FROM numeradas WHERE n <= $8 ORDER BY etapa, n"
+            ", total FROM numeradas WHERE n <= $9 ORDER BY etapa, n"
         ))
         .bind(empresa.valor())
         .bind(persona(alcance))
@@ -154,6 +158,7 @@ impl LeerKanban for LecturaSeguimientoPg {
         .bind(momento.zona)
         .bind(alcance.incluye_libres())
         .bind(criterio.sin_asignar)
+        .bind(marcas.como_filtro())
         .bind(i64::from(criterio.limite.valor()))
         .fetch_all(&mut *tx)
         .await
@@ -217,7 +222,6 @@ struct FilaEntrada {
     es_interaccion: bool,
     tipo_o_etapa: String,
     texto: Option<String>,
-    de_bot: bool,
     autor_id: Option<Uuid>,
 }
 
@@ -236,7 +240,6 @@ impl FilaEntrada {
             tipo_o_etapa,
             es_interaccion: self.es_interaccion,
             texto: self.texto,
-            de_bot: self.de_bot,
             autor_id: self.autor_id.map(UsuarioId::desde),
         })
     }
@@ -285,6 +288,7 @@ impl LeerFicha for LecturaSeguimientoPg {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         oportunidad: OportunidadId,
         momento: Momento<'_>,
     ) -> Result<Option<FichaLeida>, ErrorAlmacen> {
@@ -313,7 +317,9 @@ impl LeerFicha for LecturaSeguimientoPg {
               LEFT JOIN seguimiento.leads l ON l.empresa_id = o.empresa_id AND l.id = o.lead_id
               WHERE o.empresa_id = $1 AND o.id = $4
                 AND ",
-            alcance_sql!("o.asesor_id", "$2", "$6")
+            alcance_sql!("o.asesor_id", "$2", "$6"),
+            " AND ",
+            marcas_sql!("o.marca_id", "$7")
         ))
         .bind(empresa.valor())
         .bind(persona(alcance))
@@ -321,6 +327,7 @@ impl LeerFicha for LecturaSeguimientoPg {
         .bind(oportunidad.valor())
         .bind(momento.zona)
         .bind(alcance.incluye_libres())
+        .bind(marcas.como_filtro())
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_almacen)?;
@@ -329,12 +336,11 @@ impl LeerFicha for LecturaSeguimientoPg {
             return Ok(None);
         };
         let entradas: Vec<FilaEntrada> = sqlx::query_as(
-            "SELECT fecha, es_interaccion, tipo_o_etapa, texto, de_bot, autor_id FROM (
-                 SELECT i.creado_en AS fecha, i.id, true AS es_interaccion, i.tipo AS tipo_o_etapa, i.texto,
-                        (i.autor_tipo = 'bot') AS de_bot, i.autor_id
+            "SELECT fecha, es_interaccion, tipo_o_etapa, texto, autor_id FROM (
+                 SELECT i.creado_en AS fecha, i.id, true AS es_interaccion, i.tipo AS tipo_o_etapa, i.texto, i.autor_id
                  FROM seguimiento.interacciones i WHERE i.empresa_id = $1 AND i.oportunidad_id = $2
                  UNION ALL
-                 SELECT e.cambiado_en, e.id, false, e.etapa, NULL, false, e.cambiado_por
+                 SELECT e.cambiado_en, e.id, false, e.etapa, NULL, e.cambiado_por
                  FROM seguimiento.oportunidad_etapas e WHERE e.empresa_id = $1 AND e.oportunidad_id = $2) t
              ORDER BY fecha DESC, id DESC LIMIT $3",
         )
@@ -398,6 +404,7 @@ impl LeerTareasDeHoy for LecturaSeguimientoPg {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         momento: Momento<'_>,
     ) -> Result<Vec<TareaDeHoyVista>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
@@ -406,7 +413,7 @@ impl LeerTareasDeHoy for LecturaSeguimientoPg {
             " SELECT tarea_id, id, contacto_id, asesor_id, tarea_canal, tarea_texto, tarea_vence,
                      (estado = 'vencida') AS vencida
               FROM espera WHERE estado IN ('vencida', 'hoy') AND tarea_id IS NOT NULL
-              ORDER BY tarea_vence, id LIMIT $8"
+              ORDER BY tarea_vence, id LIMIT $9"
         ))
         .bind(empresa.valor())
         .bind(persona(alcance))
@@ -415,6 +422,7 @@ impl LeerTareasDeHoy for LecturaSeguimientoPg {
         .bind(momento.zona)
         .bind(alcance.incluye_libres())
         .bind(false)
+        .bind(marcas.como_filtro())
         .bind(TOPE_DE_TAREAS_DE_HOY)
         .fetch_all(&mut *tx)
         .await
@@ -445,6 +453,7 @@ impl LeerIndicadores for LecturaSeguimientoPg {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         momento: Momento<'_>,
     ) -> Result<ResumenVista, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
@@ -467,6 +476,7 @@ impl LeerIndicadores for LecturaSeguimientoPg {
             .bind(momento.zona)
             .bind(alcance.incluye_libres())
             .bind(false)
+            .bind(marcas.como_filtro())
             .fetch_one(&mut *tx)
             .await
             .map_err(error_almacen)?;
@@ -486,6 +496,7 @@ impl LeerIndicadores for LecturaSeguimientoPg {
         &self,
         empresa: EmpresaId,
         alcance: Alcance,
+        marcas: &MarcasVisibles,
         momento: Momento<'_>,
     ) -> Result<Vec<RendimientoVista>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
@@ -504,6 +515,7 @@ impl LeerIndicadores for LecturaSeguimientoPg {
         .bind(momento.zona)
         .bind(alcance.incluye_libres())
         .bind(false)
+        .bind(marcas.como_filtro())
         .fetch_all(&mut *tx)
         .await
         .map_err(error_almacen)?;
