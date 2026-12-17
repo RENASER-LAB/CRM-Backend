@@ -986,7 +986,7 @@ async fn la_aceptacion_cubre_lo_que_dice_el_texto_con_una_fila_por_cobertura() {
         .unwrap();
     let filas = |pool: PgPool, e: String| async move {
         let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
-        let f: Vec<(String, String, bool, String, Option<String>, Option<String>, Option<String>)> =
+        let f: Vec<FilaConsentimiento> =
             sqlx::query_as(
                 "SELECT finalidad, canal, otorgado, fuente, version_texto, texto, host(ip) FROM contactos.consentimientos
                  ORDER BY finalidad, canal, registrado_en, id",
@@ -1242,12 +1242,11 @@ fn incompleto(e: &str, id: &str, telefono: &str) -> RegistroLanding {
     }
 }
 
-/// `completado_en` del lead (nulo = incompleto) y sus respuestas, de la empresa.
-async fn estado_del_lead(
-    pool: &PgPool,
-    e: &str,
-    lead: Uuid,
-) -> (bool, Option<bool>, Option<i32>, Vec<(Uuid, String)>) {
+/// Un lead tal como está: si está completo (`completado_en` no nulo), lo calculado y sus respuestas por pregunta.
+type EstadoDelLead = (bool, Option<bool>, Option<i32>, Vec<(Uuid, String)>);
+
+/// El estado del lead de la empresa.
+async fn estado_del_lead(pool: &PgPool, e: &str, lead: Uuid) -> EstadoDelLead {
     let mut tx = transaccion_de(pool, empresa_de(e)).await.unwrap();
     let (completo, calificado, puntaje): (bool, Option<bool>, Option<i32>) = sqlx::query_as(
         "SELECT completado_en IS NOT NULL, calificado, puntaje FROM seguimiento.leads WHERE id = $1",
