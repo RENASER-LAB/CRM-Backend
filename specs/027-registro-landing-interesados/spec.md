@@ -99,6 +99,9 @@ una carrera). La oportunidad puede ser una reusada aunque `nuevo` sea `true`.
 14. **[027-A14]** Dada una aceptación que cubre varias finalidades y canales (lo que diga el texto de esa landing), entonces contactos guarda una fila del historial por
     cobertura, todas con la misma versión, texto e IP; las repetidas se guardan una vez, la misma prueba otra vez no repite filas y una lista vacía es
     `DatoInvalido{campo: "cubre"}` sin guardar nada, ni el contacto.
+15. **[027-A15]** Dado un registro nuevo, entonces contactos busca o crea el contacto y guarda la aceptación en UNA sola transacción: si la aceptación falla no queda ni el
+    contacto nuevo; y si contactos termina pero falla el guardado del lead, repetir con el mismo `id_externo` completa el registro sin duplicar contacto,
+    aceptación, lead ni oportunidad.
 
 ## Preguntas abiertas para el dueño (no se inventó ninguna regla)
 1. **Interesados necesita tablas que `docs/bd/modelo.txt` no tiene.** Una fila por contacto y evento (`etapa` datos o dia, `dia`, `clave` de la

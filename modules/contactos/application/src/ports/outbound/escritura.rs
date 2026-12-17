@@ -100,26 +100,19 @@ pub trait GuardarConsentimiento: Send + Sync {
     ) -> impl Future<Output = Result<Consentimiento, ErrorGuardar>> + Send;
 }
 
-/// Por qué no se pudo guardar la aceptación de una landing.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum ErrorAceptar {
-    #[error("el contacto no existe en la empresa")]
-    NoExiste,
-    #[error(transparent)]
-    Almacen(#[from] ErrorAlmacen),
-}
-
 /// Escribir la aceptación que una persona da al llenar una landing.
 pub trait GuardarAceptacionDeLanding: Send + Sync {
-    /// En una transacción fijada a la empresa y con el contacto bloqueado: agrega la fila del historial con versión, texto e IP
-    /// (también a quien se había dado de baja: es una fila nueva y la baja anterior no se toca; la misma prueba ya vigente no se
-    /// repite), rellena el nombre solo si estaba vacío, suma el correo si es libre y anota `aceptar_desde_landing` (sin datos
-    /// personales). [`ErrorAceptar::NoExiste`] si el contacto no es de la empresa.
+    /// En UNA transacción fijada a la empresa: busca o crea el contacto con ese teléfono (la misma lógica de
+    /// [`GuardarContacto::buscar_o_crear_por_telefono`], idempotente y segura con pedidos a la vez) y, con el contacto bloqueado,
+    /// agrega al historial una fila por cada cobertura de la aceptación con versión, texto e IP (también a quien se había dado de
+    /// baja: es una fila nueva y la baja anterior no se toca; la misma prueba ya vigente no se repite), rellena el nombre solo si
+    /// estaba vacío, suma el correo si es libre y anota `aceptar_desde_landing` (sin datos personales). Si algo falla no queda
+    /// nada, ni el contacto nuevo. Devuelve el id del contacto.
     fn aceptar_desde_landing(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
-        contacto: ContactoId,
+        telefono: &Telefono,
         aceptacion: &AceptacionValida,
-    ) -> impl Future<Output = Result<(), ErrorAceptar>> + Send;
+    ) -> impl Future<Output = Result<ContactoId, ErrorAlmacen>> + Send;
 }

@@ -8,8 +8,8 @@ use crate::ports::inbound::{
     AgregarIdentidad, ComandosContactos, CrearContacto, EditarContacto, RegistrarConsentimiento,
 };
 use crate::ports::outbound::{
-    ConsultaEmpresa, ErrorAceptar, ErrorGuardar, EstadoEmpresa, GuardarAceptacionDeLanding,
-    GuardarConsentimiento, GuardarContacto, GuardarIdentidad,
+    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarAceptacionDeLanding, GuardarConsentimiento,
+    GuardarContacto, GuardarIdentidad,
 };
 use crate::vista::{ConsentimientoVista, ContactoVista, IdentidadVista, resumen_de};
 use contactos_api::{
@@ -256,16 +256,17 @@ where
     A: GuardarAceptacionDeLanding,
     E: ConsultaEmpresa,
 {
-    /// Lo que seguimiento pide por la API de contactos al registrar a quien llega de una landing. Primero valida los textos
-    /// ([`AceptacionValida::validar`]), luego exige que la empresa exista y esté activa y al final
-    /// [`GuardarAceptacionDeLanding::aceptar_desde_landing`], que comprueba la baja y guarda todo en una transacción. Sin actor:
-    /// quien llama ya decidió; el autor del cambio es el sistema.
+    /// Lo que seguimiento pide por la API de contactos al registrar a quien llega de una landing. Primero valida el teléfono
+    /// ([`Telefono::nuevo`]) y los textos ([`AceptacionValida::validar`]), luego exige que la empresa exista y esté activa y al final
+    /// [`GuardarAceptacionDeLanding::aceptar_desde_landing`], que busca o crea el contacto y guarda la aceptación en una sola
+    /// transacción. Sin actor: quien llama ya decidió; el autor del cambio es el sistema.
     async fn registrar_aceptacion_de_landing(
         &self,
         empresa: EmpresaId,
-        contacto: ContactoId,
+        telefono: &str,
         a: AceptacionDeLanding,
-    ) -> Result<(), ErrorAceptacion> {
+    ) -> Result<ContactoId, ErrorAceptacion> {
+        let telefono = Telefono::nuevo(telefono).map_err(|_| ErrorAceptacion::TelefonoInvalido)?;
         let valida = AceptacionValida::validar(
             a.nombre.as_deref(),
             a.correo.as_deref(),
@@ -280,12 +281,9 @@ where
             Some(EstadoEmpresa::Suspendida) => return Err(ErrorAceptacion::EmpresaSuspendida),
             Some(EstadoEmpresa::Activa) => {}
         }
-        self.almacen
-            .aceptar_desde_landing(&Autor::sistema(), empresa, contacto, &valida)
-            .await
-            .map_err(|e| match e {
-                ErrorAceptar::NoExiste => ErrorAceptacion::ContactoNoExiste,
-                ErrorAceptar::Almacen(a) => ErrorAceptacion::Almacen(a),
-            })
+        Ok(self
+            .almacen
+            .aceptar_desde_landing(&Autor::sistema(), empresa, &telefono, &valida)
+            .await?)
     }
 }

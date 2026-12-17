@@ -1001,3 +1001,143 @@ async fn la_aceptacion_cubre_lo_que_dice_el_texto_con_una_fila_por_cobertura() {
     );
     assert_eq!(contar(&pool, &e, "contactos.contactos").await, antes);
 }
+
+/// El almacén real de seguimiento, pero que falla UNA vez al guardar el lead (como una base que no responde justo ahí): sirve para
+/// ver qué pasa cuando contactos ya terminó y seguimiento no.
+struct LeadQueFallaUnaVez {
+    real: seguimiento_outbound::EscrituraSeguimientoPg,
+    falla: std::sync::atomic::AtomicBool,
+}
+
+use seguimiento_application::ports::outbound::GuardarLeadDeLanding;
+
+impl GuardarLeadDeLanding for LeadQueFallaUnaVez {
+    async fn buscar_registrado(
+        &self,
+        empresa: EmpresaId,
+        origen: seguimiento_domain::Origen,
+        id_externo: &str,
+    ) -> Result<Option<seguimiento_application::ports::outbound::LeadGuardado>, kernel::ErrorAlmacen> {
+        self.real.buscar_registrado(empresa, origen, id_externo).await
+    }
+
+    async fn registrar(
+        &self,
+        autor: &kernel::Autor,
+        empresa: EmpresaId,
+        contacto: kernel::ContactoId,
+        nuevo: &seguimiento_domain::NuevoLead,
+    ) -> Result<seguimiento_application::ports::outbound::LeadGuardado, kernel::ErrorAlmacen> {
+        if self.falla.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            return Err(kernel::ErrorAlmacen::NoDisponible);
+        }
+        self.real.registrar(autor, empresa, contacto, nuevo).await
+    }
+}
+
+#[tokio::test]
+async fn si_contactos_termina_y_falla_el_lead_un_reintento_completa_sin_duplicar_nada() {
+    // Aceptación: 027-A15
+    // Seguridad: un fallo a medias no deja datos huérfanos ni duplicados al reintentar con el mismo id_externo.
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app).await;
+    let empresas = Arc::new(empresas_application::ServicioConsultasEmpresas::nuevo(
+        empresas_outbound::LecturaEmpresasPg::nuevo(pool.clone()),
+    ));
+    let (cc, cq) = crm_api::servicios_de_contactos(&pool, &empresas);
+    let usuarios = Arc::new(usuarios_application::ServicioConsultasUsuarios::nuevo(
+        usuarios_outbound::LecturaUsuariosPg::nuevo(pool.clone()),
+        usuarios_outbound::EmpresasPorApi(Arc::clone(&empresas)),
+    ));
+    let s = seguimiento_application::ServicioComandosSeguimiento::nuevo(
+        LeadQueFallaUnaVez {
+            real: seguimiento_outbound::EscrituraSeguimientoPg::nuevo(pool.clone()),
+            falla: std::sync::atomic::AtomicBool::new(true),
+        },
+        seguimiento_outbound::EmpresasPorApi(Arc::clone(&empresas)),
+        seguimiento_outbound::RelojDelSistema,
+        seguimiento_outbound::ContactosPorApi(cc, cq),
+        seguimiento_outbound::AsesoresPorApi(usuarios),
+    );
+    let primero = s.registrar(empresa_de(&e), registro("reg-1", &tel(60))).await;
+    assert!(matches!(primero, Err(ErrorRegistro::Almacen(_))), "{primero:?}");
+    // Contactos terminó completo (contacto y aceptación); seguimiento no dejó nada.
+    assert_eq!(contar(&pool, &e, "contactos.contactos").await, 1);
+    assert_eq!(contar(&pool, &e, "contactos.consentimientos").await, 1);
+    assert_eq!(contar(&pool, &e, "seguimiento.leads").await, 0);
+    let ok = s
+        .registrar(empresa_de(&e), registro("reg-1", &tel(60)))
+        .await
+        .unwrap();
+    assert!(ok.nuevo);
+    for (tabla, cuantos) in [
+        ("contactos.contactos", 1),
+        ("contactos.consentimientos", 1),
+        ("seguimiento.leads", 1),
+        ("seguimiento.oportunidades", 1),
+        ("seguimiento.tareas", 4),
+    ] {
+        assert_eq!(contar(&pool, &e, tabla).await, cuantos, "{tabla}");
+    }
+}
+
+#[tokio::test]
+async fn si_falla_la_aceptacion_no_queda_ni_el_contacto_nuevo() {
+    // Aceptación: 027-A15
+    // Seguridad: nunca hay un contacto sin su aceptación: el contacto y la aceptación son una sola transacción.
+    use contactos_api::{AceptacionDeLanding, ErrorAceptacion, RegistrarAceptacionDeLanding};
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app).await;
+    let empresas = Arc::new(empresas_application::ServicioConsultasEmpresas::nuevo(
+        empresas_outbound::LecturaEmpresasPg::nuevo(pool.clone()),
+    ));
+    let (cc, _) = crm_api::servicios_de_contactos(&pool, &empresas);
+    // Una restricción puesta a propósito por el dueño de las tablas: rechaza el consentimiento con ese texto, y solo ese.
+    let dueno = plataforma::bd::conectar(&std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap(), 1)
+        .await
+        .unwrap();
+    sqlx::query(
+        "CREATE OR REPLACE FUNCTION contactos.falla_a_proposito() RETURNS trigger LANGUAGE plpgsql AS
+         $$ BEGIN RAISE EXCEPTION 'falla a proposito'; END $$",
+    )
+    .execute(&dueno)
+    .await
+    .unwrap();
+    sqlx::query("DROP TRIGGER IF EXISTS falla_a_proposito ON contactos.consentimientos")
+        .execute(&dueno)
+        .await
+        .unwrap();
+    sqlx::query(
+        "CREATE TRIGGER falla_a_proposito BEFORE INSERT ON contactos.consentimientos FOR EACH ROW
+         WHEN (NEW.texto = 'FALLA-A-PROPOSITO') EXECUTE FUNCTION contactos.falla_a_proposito()",
+    )
+    .execute(&dueno)
+    .await
+    .unwrap();
+    let r = cc
+        .registrar_aceptacion_de_landing(
+            empresa_de(&e),
+            &tel(61),
+            AceptacionDeLanding {
+                nombre: Some("Ana Pérez".into()),
+                correo: None,
+                version: "v1".into(),
+                texto: "FALLA-A-PROPOSITO".into(),
+                ip: None,
+                cubre: vec![WHATSAPP],
+            },
+        )
+        .await;
+    sqlx::query("DROP TRIGGER IF EXISTS falla_a_proposito ON contactos.consentimientos")
+        .execute(&dueno)
+        .await
+        .unwrap();
+    assert!(matches!(r, Err(ErrorAceptacion::Almacen(_))), "{r:?}");
+    assert_eq!(
+        contar(&pool, &e, "contactos.contactos").await,
+        0,
+        "ni el contacto nuevo"
+    );
+    assert_eq!(contar(&pool, &e, "contactos.contacto_identidades").await, 0);
+    assert_eq!(contar(&pool, &e, "contactos.auditoria").await, 0);
+}

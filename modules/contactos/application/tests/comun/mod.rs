@@ -6,15 +6,14 @@
 use contactos_api::ContactoResumen;
 use contactos_application::BusquedaContactos;
 use contactos_application::ports::outbound::{
-    ConsultaEmpresa, ErrorAceptar, ErrorGuardar, EstadoEmpresa, GuardarAceptacionDeLanding,
-    GuardarConsentimiento, GuardarContacto, GuardarIdentidad, LeerContactos, LeerResumenContacto,
+    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarAceptacionDeLanding, GuardarConsentimiento,
+    GuardarContacto, GuardarIdentidad, LeerContactos, LeerResumenContacto,
 };
 use contactos_application::{ConsentimientoVista, ContactoItem, ContactoVista, IdentidadVista, resumen_de};
 use contactos_domain::{
     AceptacionValida, CambiosContacto, Consentimiento, Contacto, Identidad, IdentidadId, NuevaIdentidad,
     NuevoConsentimiento, NuevoContacto, Telefono, TipoIdentidad,
 };
-use contactos_domain::{Canal, Finalidad};
 use kernel::{ActorTipo, Autor, ContactoId, EmpresaId, ErrorAlmacen, Limite, UsuarioId, Version};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -358,19 +357,23 @@ impl GuardarConsentimiento for Almacen {
 }
 
 impl GuardarAceptacionDeLanding for Almacen {
-    /// Como PostgreSQL: el contacto es de la empresa, una fila de historial por cada cobertura
-    /// de la aceptación (también a quien se había dado de baja), el nombre solo se rellena si estaba vacío y un correo repetido en la empresa se ignora.
+    /// Como PostgreSQL: busca o crea el contacto por teléfono con la misma lógica de [`GuardarContacto::buscar_o_crear_por_telefono`],
+    /// suma una fila de historial por cada cobertura de la aceptación (también a quien se había dado de baja), rellena el nombre solo
+    /// si estaba vacío y se salta un correo repetido en la empresa.
     async fn aceptar_desde_landing(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
-        contacto: ContactoId,
+        telefono: &Telefono,
         a: &AceptacionValida,
-    ) -> Result<(), ErrorAceptar> {
+    ) -> Result<ContactoId, ErrorAlmacen> {
+        let contacto = self
+            .buscar_o_crear_por_telefono(autor, empresa, telefono)
+            .await
+            .unwrap()
+            .0
+            .id;
         let mut e = self.estado.lock().unwrap();
-        if e.completo(empresa, contacto).is_none() {
-            return Err(ErrorAceptar::NoExiste);
-        }
         for c in &a.cubre {
             let k = Consentimiento {
                 finalidad: c.finalidad,
@@ -414,7 +417,7 @@ impl GuardarAceptacionDeLanding for Almacen {
             c.version = Version(c.version.0 + 1);
         }
         e.anotar("aceptar_desde_landing", autor);
-        Ok(())
+        Ok(contacto)
     }
 }
 

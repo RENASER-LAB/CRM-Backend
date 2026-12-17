@@ -71,14 +71,15 @@ impl<B: BuscarOCrearContacto, Q: ConsultaContactos> LeerContactos for ContactosP
 }
 
 impl<B: RegistrarAceptacionDeLanding, Q: Send + Sync> AceptarEnContactos for ContactosPorApi<B, Q> {
-    /// Pide con [`RegistrarAceptacionDeLanding::registrar_aceptacion_de_landing`], que guarda la prueba del consentimiento, rellena
-    /// el nombre y suma el correo en una sola transacción de contactos, y traduce sus errores a los de seguimiento.
+    /// Pide con [`RegistrarAceptacionDeLanding::registrar_aceptacion_de_landing`], que busca o crea el contacto y guarda la prueba
+    /// del consentimiento, rellena el nombre y suma el correo en una sola transacción de contactos, y traduce sus errores a los
+    /// de seguimiento.
     async fn aceptar_desde_landing(
         &self,
         empresa: EmpresaId,
-        contacto: ContactoId,
+        telefono: &str,
         a: AceptacionParaContactos,
-    ) -> Result<(), ErrorAceptarContacto> {
+    ) -> Result<ContactoId, ErrorAceptarContacto> {
         let aceptacion = AceptacionDeLanding {
             nombre: Some(a.nombre),
             correo: a.correo,
@@ -89,12 +90,12 @@ impl<B: RegistrarAceptacionDeLanding, Q: Send + Sync> AceptarEnContactos for Con
         };
         match self
             .0
-            .registrar_aceptacion_de_landing(empresa, contacto, aceptacion)
+            .registrar_aceptacion_de_landing(empresa, telefono, aceptacion)
             .await
         {
-            Ok(()) => Ok(()),
+            Ok(contacto) => Ok(contacto),
             Err(ErrorAceptacion::DatoInvalido { campo }) => Err(ErrorAceptarContacto::DatoInvalido(campo)),
-            Err(ErrorAceptacion::ContactoNoExiste) => Err(ErrorAceptarContacto::NoExiste),
+            Err(ErrorAceptacion::TelefonoInvalido) => Err(ErrorAceptarContacto::TelefonoInvalido),
             Err(ErrorAceptacion::EmpresaNoExiste) => Err(ErrorAceptarContacto::EmpresaNoExiste),
             Err(ErrorAceptacion::EmpresaSuspendida) => Err(ErrorAceptarContacto::EmpresaSuspendida),
             Err(ErrorAceptacion::Almacen(a)) => Err(ErrorAceptarContacto::Almacen(a)),

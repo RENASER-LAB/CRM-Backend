@@ -10,12 +10,10 @@ use seguimiento_api::{
     ConsentimientoLanding, ErrorRegistro, OrigenLanding, RegistrarDesdeLanding, RegistroLanding,
     RespuestaLanding, ViaLead,
 };
-use seguimiento_application::ContactoVista;
 use seguimiento_application::ServicioComandosSeguimiento;
 use seguimiento_application::ports::outbound::{
     AceptacionParaContactos, AceptarEnContactos, ConsultaAsesores, ConsultaEmpresa, ErrorAceptarContacto,
-    ErrorContacto, EstadoEmpresa, GuardarLeadDeLanding, LeadGuardado, Reloj, ResolverContacto,
-    ZONA_POR_DEFECTO,
+    EstadoEmpresa, GuardarLeadDeLanding, LeadGuardado, Reloj, ZONA_POR_DEFECTO,
 };
 use seguimiento_domain::{NuevoLead, Origen};
 use std::collections::HashMap;
@@ -94,15 +92,17 @@ impl Contactos {
     }
 }
 
-impl ResolverContacto for Contactos {
-    /// Como contactos: el teléfono es E.164 (empieza con `+`) y el mismo teléfono en la misma empresa es el mismo contacto.
-    async fn buscar_o_crear_por_telefono(
+impl AceptarEnContactos for Contactos {
+    /// Como contactos: el teléfono es E.164 (empieza con `+`), el mismo teléfono en la misma empresa es el mismo contacto y se
+    /// agrega la aceptación (también a quien se había dado de baja), todo en una sola operación.
+    async fn aceptar_desde_landing(
         &self,
         e: EmpresaId,
         tel: &str,
-    ) -> Result<ContactoVista, ErrorContacto> {
+        a: AceptacionParaContactos,
+    ) -> Result<ContactoId, ErrorAceptarContacto> {
         if !tel.starts_with('+') {
-            return Err(ErrorContacto::TelefonoInvalido);
+            return Err(ErrorAceptarContacto::TelefonoInvalido);
         }
         let mut s = self.0.lock().unwrap();
         let n = s.contactos.len() as u128 + 1;
@@ -110,26 +110,8 @@ impl ResolverContacto for Contactos {
             .contactos
             .entry((e, tel.to_owned()))
             .or_insert_with(|| ContactoId::desde(Uuid::from_u128(0x100 + n)));
-        Ok(ContactoVista {
-            id,
-            nombre: None,
-            telefono: Some(tel.into()),
-            correo: None,
-        })
-    }
-}
-
-impl AceptarEnContactos for Contactos {
-    /// Como contactos: agrega la aceptación (también a quien se había dado de baja).
-    async fn aceptar_desde_landing(
-        &self,
-        _: EmpresaId,
-        c: ContactoId,
-        a: AceptacionParaContactos,
-    ) -> Result<(), ErrorAceptarContacto> {
-        let mut s = self.0.lock().unwrap();
-        s.aceptaciones.push((c, a));
-        Ok(())
+        s.aceptaciones.push((id, a));
+        Ok(id)
     }
 }
 

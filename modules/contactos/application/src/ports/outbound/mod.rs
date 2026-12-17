@@ -8,7 +8,6 @@ mod lectura;
 
 pub use empresa::{ConsultaEmpresa, EstadoEmpresa};
 pub use escritura::{
-    ErrorAceptar, ErrorGuardar, GuardarAceptacionDeLanding, GuardarConsentimiento, GuardarContacto,
-    GuardarIdentidad,
+    ErrorGuardar, GuardarAceptacionDeLanding, GuardarConsentimiento, GuardarContacto, GuardarIdentidad,
 };
 pub use lectura::{LeerContactos, LeerResumenContacto};

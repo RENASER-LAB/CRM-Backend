@@ -59,8 +59,9 @@ pub struct AceptacionParaContactos {
 pub enum ErrorAceptarContacto {
     #[error("dato inválido: {0}")]
     DatoInvalido(&'static str),
-    #[error("el contacto no existe en la empresa")]
-    NoExiste,
+    /// El teléfono no es un E.164: el cliente tiene que corregirlo.
+    #[error("el teléfono no es un número E.164")]
+    TelefonoInvalido,
     #[error("la empresa no existe")]
     EmpresaNoExiste,
     #[error("la empresa está suspendida")]
@@ -71,12 +72,13 @@ pub enum ErrorAceptarContacto {
 
 /// Registrar en contactos que la persona aceptó recibir mensajes (un comando de otro módulo).
 pub trait AceptarEnContactos: Send + Sync {
-    /// Guarda la aceptación con su prueba (versión, texto, IP), rellena el nombre si estaba vacío y suma el correo si es libre;. Quien se había dado de baja queda
-    /// aceptado otra vez.
+    /// En UNA sola operación de contactos (una transacción): busca o crea el contacto por su teléfono y guarda la aceptación con su
+    /// prueba (versión, texto, IP, una fila por cobertura), rellena el nombre si estaba vacío y suma el correo si es libre. Quien se
+    /// había dado de baja queda aceptado otra vez. Si algo falla no queda nada, ni el contacto nuevo. Devuelve el id del contacto.
     fn aceptar_desde_landing(
         &self,
         empresa: EmpresaId,
-        contacto: ContactoId,
+        telefono: &str,
         aceptacion: AceptacionParaContactos,
-    ) -> impl Future<Output = Result<(), ErrorAceptarContacto>> + Send;
+    ) -> impl Future<Output = Result<ContactoId, ErrorAceptarContacto>> + Send;
 }

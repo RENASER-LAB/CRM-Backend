@@ -1045,9 +1045,15 @@ async fn la_aceptacion_de_landing_suma_el_consentimiento_el_nombre_y_el_correo()
     // Aceptación: 027-A1
     let s = servicio();
     let id = crear(&s, A, con_telefono("+51987654321")).await;
-    s.c.registrar_aceptacion_de_landing(A, id, aceptacion(Some("Ana  Pérez"), Some("ANA@correo.com")))
+    let devuelto =
+        s.c.registrar_aceptacion_de_landing(
+            A,
+            "+51987654321",
+            aceptacion(Some("Ana  Pérez"), Some("ANA@correo.com")),
+        )
         .await
         .unwrap();
+    assert_eq!(devuelto, id, "devuelve el contacto que ya tenía ese teléfono");
     assert_eq!(s.almacen.filas_de_historial(A), 1);
     let ficha = s.q.ver(&maneja(A), A, id).await.unwrap();
     assert_eq!(ficha.nombre.as_deref(), Some("Ana Pérez"));
@@ -1070,13 +1076,36 @@ async fn la_aceptacion_de_landing_suma_el_consentimiento_el_nombre_y_el_correo()
 }
 
 #[tokio::test]
+async fn un_telefono_nuevo_crea_el_contacto_con_su_aceptacion_en_una_operacion() {
+    // Aceptación: 027-A15
+    let s = servicio();
+    let id =
+        s.c.registrar_aceptacion_de_landing(A, "+51955550000", aceptacion(Some("Rosa Díaz"), None))
+            .await
+            .unwrap();
+    assert_eq!(
+        (s.almacen.contactos_de(A), s.almacen.filas_de_historial(A)),
+        (1, 1)
+    );
+    let ficha = s.q.ver(&maneja(A), A, id).await.unwrap();
+    assert_eq!(ficha.nombre.as_deref(), Some("Rosa Díaz"));
+    // Otra empresa con el mismo teléfono es otro contacto.
+    let otro =
+        s.c.registrar_aceptacion_de_landing(B, "+51955550000", aceptacion(None, None))
+            .await
+            .unwrap();
+    assert_ne!(otro, id);
+    assert_eq!(s.almacen.contactos_de(A), 1, "lo de A no se tocó");
+}
+
+#[tokio::test]
 async fn la_aceptacion_guarda_una_fila_por_cobertura_y_las_repetidas_una_sola_vez() {
     // Aceptación: 027-A14
     let s = servicio();
     let id = crear(&s, A, con_telefono("+51987654321")).await;
     s.c.registrar_aceptacion_de_landing(
         A,
-        id,
+        "+51987654321",
         AceptacionDeLanding {
             cubre: vec![WHATSAPP, CORREO, WHATSAPP],
             ..aceptacion(None, None)
@@ -1116,7 +1145,7 @@ async fn quien_se_dio_de_baja_y_vuelve_a_aceptar_por_la_landing_queda_aceptado_c
     .await
     .unwrap();
     let antes = s.almacen.filas_de_historial(A);
-    s.c.registrar_aceptacion_de_landing(A, id, aceptacion(Some("Ana"), None))
+    s.c.registrar_aceptacion_de_landing(A, "+51987654321", aceptacion(Some("Ana"), None))
         .await
         .unwrap();
     assert_eq!(s.almacen.filas_de_historial(A), antes + 1);
@@ -1146,7 +1175,7 @@ async fn la_aceptacion_no_pisa_el_nombre_y_un_correo_ajeno_se_ignora_sin_error()
     .await;
     let otro = crear(&s, A, con_telefono("+51911111111")).await;
     // El nombre que ya había no se pisa.
-    s.c.registrar_aceptacion_de_landing(A, con_nombre, aceptacion(Some("Otro Nombre"), None))
+    s.c.registrar_aceptacion_de_landing(A, "+51987654321", aceptacion(Some("Otro Nombre"), None))
         .await
         .unwrap();
     assert_eq!(
@@ -1158,20 +1187,24 @@ async fn la_aceptacion_no_pisa_el_nombre_y_un_correo_ajeno_se_ignora_sin_error()
         Some("Beto Ruiz")
     );
     // Un correo que es de otro contacto de la empresa se ignora: sin error y sin revelar de quién es.
-    s.c.registrar_aceptacion_de_landing(A, otro, aceptacion(Some("Cami"), Some("beto@correo.com")))
-        .await
-        .unwrap();
+    s.c.registrar_aceptacion_de_landing(
+        A,
+        "+51911111111",
+        aceptacion(Some("Cami"), Some("beto@correo.com")),
+    )
+    .await
+    .unwrap();
     let ficha = s.q.ver(&maneja(A), A, otro).await.unwrap();
     assert!(ficha.identidades.iter().all(|i| i.tipo != "email"));
     assert_eq!(ficha.nombre.as_deref(), Some("Cami"));
 }
 
 #[tokio::test]
-async fn la_aceptacion_rechaza_datos_malos_contactos_ajenos_y_empresas_que_no_sirven() {
+async fn la_aceptacion_rechaza_datos_malos_telefonos_malos_y_empresas_que_no_sirven() {
     // Aceptación: 027-A7
     // Seguridad: nada se guarda con datos hostiles ni cruzando empresas.
     let s = servicio();
-    let id = crear(&s, A, con_telefono("+51987654321")).await;
+    crear(&s, A, con_telefono("+51987654321")).await;
     let casos = [
         (aceptacion(Some("A"), None), "nombre"),
         (aceptacion(None, Some("sin-arroba")), "correo"),
@@ -1206,26 +1239,31 @@ async fn la_aceptacion_rechaza_datos_malos_contactos_ajenos_y_empresas_que_no_si
     ];
     for (a, campo) in casos {
         assert_eq!(
-            s.c.registrar_aceptacion_de_landing(A, id, a).await.unwrap_err(),
+            s.c.registrar_aceptacion_de_landing(A, "+51987654321", a)
+                .await
+                .unwrap_err(),
             ErrorAceptacion::DatoInvalido { campo },
             "{campo}"
         );
     }
     assert_eq!(s.almacen.filas_de_historial(A), 0);
+    // Un teléfono que no es E.164 no deja nada, ni el contacto.
+    let contactos = s.almacen.contactos_de(A);
     assert_eq!(
-        s.c.registrar_aceptacion_de_landing(B, id, aceptacion(None, None))
+        s.c.registrar_aceptacion_de_landing(A, "987654321", aceptacion(None, None))
             .await
             .unwrap_err(),
-        ErrorAceptacion::ContactoNoExiste
+        ErrorAceptacion::TelefonoInvalido
     );
+    assert_eq!(s.almacen.contactos_de(A), contactos);
     assert_eq!(
-        s.c.registrar_aceptacion_de_landing(SUSPENDIDA, id, aceptacion(None, None))
+        s.c.registrar_aceptacion_de_landing(SUSPENDIDA, "+51987654321", aceptacion(None, None))
             .await
             .unwrap_err(),
         ErrorAceptacion::EmpresaSuspendida
     );
     assert_eq!(
-        s.c.registrar_aceptacion_de_landing(NO_EXISTE, id, aceptacion(None, None))
+        s.c.registrar_aceptacion_de_landing(NO_EXISTE, "+51987654321", aceptacion(None, None))
             .await
             .unwrap_err(),
         ErrorAceptacion::EmpresaNoExiste

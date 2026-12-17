@@ -5,10 +5,10 @@
 
 use super::comandos::ServicioComandosSeguimiento;
 use crate::ports::outbound::{
-    AceptacionParaContactos, AceptarEnContactos, ConsultaEmpresa, ErrorAceptarContacto, ErrorContacto,
-    EstadoEmpresa, GuardarLeadDeLanding, LeadGuardado, Reloj, ResolverContacto,
+    AceptacionParaContactos, AceptarEnContactos, ConsultaEmpresa, ErrorAceptarContacto, EstadoEmpresa,
+    GuardarLeadDeLanding, LeadGuardado, Reloj,
 };
-use kernel::{Autor, EmpresaId, ErrorAlmacen};
+use kernel::{Autor, EmpresaId};
 use seguimiento_api::{ErrorRegistro, LeadRegistrado, RegistrarDesdeLanding, RegistroLanding, ViaLead};
 use seguimiento_domain::{DatosDeLead, NuevoLead, Origen};
 
@@ -71,14 +71,16 @@ where
     A: GuardarLeadDeLanding,
     E: ConsultaEmpresa,
     R: Reloj,
-    C: ResolverContacto + AceptarEnContactos,
+    C: AceptarEnContactos,
     P: Send + Sync,
 {
     /// En este orden, para no guardar nada si algo falla: sin `otorgado`, [`ErrorRegistro::SinConsentimiento`]; luego los datos
     /// ([`NuevoLead::validar`]); la empresa activa; si ese `id_externo` ya está registrado, devuelve lo mismo con `nuevo = false`;
-    /// busca o crea el contacto (contactos valida el teléfono); registra la aceptación (quien se dio de baja queda aceptado otra vez) y al final
-    /// [`GuardarLeadDeLanding::registrar`] guarda lead, respuestas, oportunidad y auditoría en una transacción. El contacto y la
-    /// aceptación son de contactos, con su propia transacción: si guardar el lead falla, quedan y reintentar los reutiliza.
+    /// contactos busca o crea el contacto por su teléfono y registra la aceptación (quien se dio de baja queda aceptado otra vez)
+    /// en UNA sola transacción ([`AceptarEnContactos::aceptar_desde_landing`]; contactos valida el teléfono), así nunca queda un
+    /// contacto sin su aceptación; y al final [`GuardarLeadDeLanding::registrar`] guarda lead, respuestas, oportunidad y auditoría
+    /// en otra transacción, de seguimiento. Si guardar el lead falla, el contacto y su aceptación quedan completos y reintentar con
+    /// el mismo `id_externo` los reutiliza sin duplicar nada.
     async fn registrar(
         &self,
         empresa: EmpresaId,
@@ -100,22 +102,12 @@ where
         {
             return Ok(registrado(ya));
         }
+        let c = &registro.consentimiento;
         let contacto = self
             .contactos
-            .buscar_o_crear_por_telefono(empresa, &nuevo.telefono)
-            .await
-            .map_err(|e| match e {
-                ErrorContacto::TelefonoInvalido => ErrorRegistro::DatoInvalido { campo: "telefono" },
-                ErrorContacto::EmpresaNoExiste | ErrorContacto::EmpresaSuspendida => {
-                    ErrorRegistro::EmpresaNoDisponible
-                }
-                ErrorContacto::Almacen(a) => ErrorRegistro::Almacen(a),
-            })?;
-        let c = &registro.consentimiento;
-        self.contactos
             .aceptar_desde_landing(
                 empresa,
-                contacto.id,
+                &nuevo.telefono,
                 AceptacionParaContactos {
                     nombre: nuevo.nombre.clone(),
                     correo: nuevo.correo.clone(),
@@ -127,19 +119,16 @@ where
             )
             .await
             .map_err(|e| match e {
+                ErrorAceptarContacto::TelefonoInvalido => ErrorRegistro::DatoInvalido { campo: "telefono" },
                 ErrorAceptarContacto::DatoInvalido(campo) => ErrorRegistro::DatoInvalido { campo },
                 ErrorAceptarContacto::EmpresaNoExiste | ErrorAceptarContacto::EmpresaSuspendida => {
                     ErrorRegistro::EmpresaNoDisponible
                 }
-                // El contacto se acaba de buscar o crear en esta misma empresa: que no exista es una falla nuestra.
-                ErrorAceptarContacto::NoExiste => ErrorRegistro::Almacen(ErrorAlmacen::Interno(
-                    "seguimiento: el contacto recién creado no existe".into(),
-                )),
                 ErrorAceptarContacto::Almacen(a) => ErrorRegistro::Almacen(a),
             })?;
         let guardado = self
             .almacen
-            .registrar(&Autor::sistema(), empresa, contacto.id, &nuevo)
+            .registrar(&Autor::sistema(), empresa, contacto, &nuevo)
             .await?;
         Ok(registrado(guardado))
     }

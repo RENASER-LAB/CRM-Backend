@@ -123,8 +123,9 @@ pub enum ErrorAceptacion {
     /// Un dato no sirve (el campo dice cuál: `nombre`, `correo`, `version`, `texto` o `cubre`): reintentar no lo arregla.
     #[error("dato inválido: {campo}")]
     DatoInvalido { campo: &'static str },
-    #[error("el contacto no existe en la empresa")]
-    ContactoNoExiste,
+    /// El teléfono no es un E.164 (`+` y de 8 a 15 dígitos): reintentar no lo arregla.
+    #[error("el teléfono no es un número E.164")]
+    TelefonoInvalido,
     #[error("la empresa no existe")]
     EmpresaNoExiste,
     /// Una empresa suspendida no admite cambios.
@@ -138,16 +139,20 @@ pub enum ErrorAceptacion {
 /// Registrar que una persona aceptó recibir mensajes al llenar una landing. La implementa el servicio de comandos de contactos y
 /// la conecta `apps/api`; la usa seguimiento al registrar a quien llega de un anuncio.
 pub trait RegistrarAceptacionDeLanding: Send + Sync {
-    /// En una sola transacción: agrega al historial una fila «aceptó» por cada cobertura de `cubre`, todas con la misma versión,
-    /// texto e IP (la fuente es `landing`; quien se había dado de baja y vuelve a aceptar queda aceptado otra vez: es una fila nueva y la baja anterior no se
-    /// toca, decisión del dueño del 2026-12-16; la misma versión, texto e IP ya vigentes de una cobertura no se repiten), rellena
-    /// el nombre si el contacto no tenía y suma el correo si no es de otro contacto. Un correo que ya es de otro contacto se
-    /// ignora sin error, para no revelar de quién es. Deja su fila de auditoría (autor: el sistema) sin nombre, correo, IP ni
-    /// texto.
+    /// En UNA sola transacción: busca o crea el contacto con ese teléfono (como [`BuscarOCrearContacto`], idempotente, también a la
+    /// vez) y registra su aceptación: agrega al historial una fila «aceptó» por cada cobertura de `cubre`, todas con la misma
+    /// versión, texto e IP (la fuente es `landing`; quien se había dado de baja y vuelve a aceptar queda aceptado otra vez: es una
+    /// fila nueva y la baja anterior no se toca, decisión del dueño del 2026-12-16; la misma versión, texto e IP ya vigentes de una
+    /// cobertura no se repiten), rellena el nombre si el contacto no tenía y suma el correo si no es de otro contacto. Un correo que
+    /// ya es de otro contacto se ignora sin error, para no revelar de quién es. Deja su fila de auditoría (autor: el sistema) sin
+    /// nombre, correo, IP ni texto. Si algo falla no queda nada, ni el contacto nuevo: nunca hay un contacto sin su aceptación.
+    /// Devuelve el id del contacto.
+    ///
+    /// **El teléfono va en E.164**, igual que en [`BuscarOCrearContacto::buscar_o_crear_por_telefono`].
     fn registrar_aceptacion_de_landing(
         &self,
         empresa: EmpresaId,
-        contacto: ContactoId,
+        telefono: &str,
         aceptacion: AceptacionDeLanding,
-    ) -> impl Future<Output = Result<(), ErrorAceptacion>> + Send;
+    ) -> impl Future<Output = Result<ContactoId, ErrorAceptacion>> + Send;
 }

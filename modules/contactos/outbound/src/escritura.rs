@@ -6,8 +6,7 @@
 use crate::auditoria::{self, FilaCambio};
 use crate::filas::leer_fila;
 use contactos_application::ports::outbound::{
-    ErrorAceptar, ErrorGuardar, GuardarAceptacionDeLanding, GuardarConsentimiento, GuardarContacto,
-    GuardarIdentidad,
+    ErrorGuardar, GuardarAceptacionDeLanding, GuardarConsentimiento, GuardarContacto, GuardarIdentidad,
 };
 use contactos_domain::{
     AceptacionValida, CambiosContacto, Consentimiento, Contacto, FUENTE_DE_LANDING, IdentidadId,
@@ -192,10 +191,10 @@ impl GuardarContacto for EscrituraContactosPg {
         Ok(nuevo)
     }
 
-    /// Un solo `WITH` en una transacción: devuelve el contacto que ya tiene ese teléfono o lo crea con él como identidad
-    /// principal. Si otro pedido a la vez creó el mismo teléfono, la base rechaza el `INSERT` de la identidad por
-    /// `identidades_unicas`, esta transacción se deshace entera (no queda un contacto huérfano) y se vuelve a buscar:
-    /// ahora el contacto del otro ya está confirmado. Anota `crear` solo cuando crea.
+    /// Un solo `WITH` en una transacción ([`buscar_o_crear_en`]): devuelve el contacto que ya tiene ese teléfono o lo crea con él
+    /// como identidad principal. Si otro pedido a la vez creó el mismo teléfono, la base rechaza el `INSERT` de la identidad por
+    /// `identidades_unicas`, esta transacción se deshace entera (no queda un contacto huérfano) y se vuelve a buscar: ahora el
+    /// contacto del otro ya está confirmado. Anota `crear` solo cuando crea.
     async fn buscar_o_crear_por_telefono(
         &self,
         autor: &Autor,
@@ -204,36 +203,10 @@ impl GuardarContacto for EscrituraContactosPg {
     ) -> Result<(Contacto, bool), ErrorGuardar> {
         for _ in 0..INTENTOS_DE_BUSCAR_O_CREAR {
             let mut tx = transaccion_de(&self.pool, empresa).await?;
-            let resultado: Result<(Uuid, bool), sqlx::Error> = sqlx::query_as(
-                "WITH existente AS (
-                     SELECT contacto_id AS id FROM contactos.contacto_identidades
-                     WHERE empresa_id = $1 AND tipo = 'telefono' AND valor = $2),
-                 nuevo AS (
-                     INSERT INTO contactos.contactos (empresa_id)
-                     SELECT $1 WHERE NOT EXISTS (SELECT 1 FROM existente)
-                     RETURNING id),
-                 identidad AS (
-                     INSERT INTO contactos.contacto_identidades (empresa_id, contacto_id, tipo, valor, es_principal)
-                     SELECT $1, id, 'telefono', $2, true FROM nuevo)
-                 SELECT id, true FROM nuevo UNION ALL SELECT id, false FROM existente",
-            )
-            .bind(empresa.valor())
-            .bind(telefono.como_texto())
-            .fetch_one(&mut *tx)
-            .await;
-            let (id, creado) = match resultado {
-                Ok(r) => r,
-                // Perdió la carrera: la transacción se deshace al soltarla y el siguiente intento encuentra al ganador.
-                Err(e) if viola_unica(&e, "identidades_unicas") => continue,
-                Err(e) => return Err(error_al_guardar(e)),
+            // Perdió la carrera: la transacción se deshace al soltarla y el siguiente intento encuentra al ganador.
+            let Some((contacto, creado)) = buscar_o_crear_en(&mut tx, autor, empresa, telefono).await? else {
+                continue;
             };
-            let fila = leer_fila(&mut tx, empresa, ContactoId::desde(id))
-                .await?
-                .ok_or_else(no_aparece)?;
-            let contacto = fila.a_contacto()?;
-            if creado {
-                auditoria::anotar(&mut tx, &auditoria::al_crear(autor, empresa, &contacto)?).await?;
-            }
             tx.commit().await.map_err(error_almacen)?;
             return Ok((contacto, creado));
         }
@@ -241,6 +214,49 @@ impl GuardarContacto for EscrituraContactosPg {
         // leer a tiempo. Se responde «no disponible» (503) y quien llama puede reintentar.
         Err(ErrorGuardar::Almacen(ErrorAlmacen::NoDisponible))
     }
+}
+
+/// Busca o crea el contacto con ese teléfono dentro de la transacción ya abierta: devuelve el contacto y si lo creó esta llamada, y
+/// anota `crear` solo cuando crea. `None` si otro pedido a la vez creó el mismo teléfono (la base rechaza la identidad por
+/// `identidades_unicas` y la transacción queda inservible: quien llama la suelta y vuelve a intentar con otra). La usan
+/// [`GuardarContacto::buscar_o_crear_por_telefono`] (que confirma enseguida) y
+/// [`GuardarAceptacionDeLanding::aceptar_desde_landing`] (que sigue con la aceptación en la MISMA transacción).
+async fn buscar_o_crear_en(
+    tx: &mut PgConnection,
+    autor: &Autor,
+    empresa: EmpresaId,
+    telefono: &Telefono,
+) -> Result<Option<(Contacto, bool)>, ErrorGuardar> {
+    let resultado: Result<(Uuid, bool), sqlx::Error> = sqlx::query_as(
+        "WITH existente AS (
+             SELECT contacto_id AS id FROM contactos.contacto_identidades
+             WHERE empresa_id = $1 AND tipo = 'telefono' AND valor = $2),
+         nuevo AS (
+             INSERT INTO contactos.contactos (empresa_id)
+             SELECT $1 WHERE NOT EXISTS (SELECT 1 FROM existente)
+             RETURNING id),
+         identidad AS (
+             INSERT INTO contactos.contacto_identidades (empresa_id, contacto_id, tipo, valor, es_principal)
+             SELECT $1, id, 'telefono', $2, true FROM nuevo)
+         SELECT id, true FROM nuevo UNION ALL SELECT id, false FROM existente",
+    )
+    .bind(empresa.valor())
+    .bind(telefono.como_texto())
+    .fetch_one(&mut *tx)
+    .await;
+    let (id, creado) = match resultado {
+        Ok(r) => r,
+        Err(e) if viola_unica(&e, "identidades_unicas") => return Ok(None),
+        Err(e) => return Err(error_al_guardar(e)),
+    };
+    let fila = leer_fila(tx, empresa, ContactoId::desde(id))
+        .await?
+        .ok_or_else(no_aparece)?;
+    let contacto = fila.a_contacto()?;
+    if creado {
+        auditoria::anotar(tx, &auditoria::al_crear(autor, empresa, &contacto)?).await?;
+    }
+    Ok(Some((contacto, creado)))
 }
 
 /// Sube la versión del contacto solo si coincide con `version`, dentro de la transacción ya abierta. Es lo primero que hacen
@@ -450,28 +466,59 @@ impl GuardarConsentimiento for EscrituraContactosPg {
 }
 
 impl GuardarAceptacionDeLanding for EscrituraContactosPg {
-    /// En una transacción fijada a la empresa: bloquea la fila del contacto con [`bloquear_contacto`] (así una baja y una
-    /// aceptación a la vez se ordenan), agrega al historial una fila «aceptó» por cada cobertura de la aceptación, todas con la misma
-    /// versión, texto e IP, y en una sola sentencia: una cobertura cuyo último consentimiento ya es esa misma prueba vigente no se
-    /// repite (un reintento o dos pedidos a la vez no llenan el historial de filas iguales), y si el último era una baja, la fila
-    /// nueva se agrega y la baja no se toca. Luego suma el correo si es libre (`ON CONFLICT DO NOTHING`: si es de otro contacto se
-    /// ignora) y rellena el nombre solo si estaba vacío, subiendo la versión una vez si algo cambió; al final anota
-    /// `aceptar_desde_landing`.
+    /// Busca o crea el contacto por su teléfono y registra su aceptación en UNA sola transacción fijada a la empresa: o queda todo
+    /// (el contacto si era nuevo, su historial, su nombre y su correo) o no queda nada, nunca un contacto sin su aceptación. Reusa
+    /// [`buscar_o_crear_en`], la misma lógica de [`GuardarContacto::buscar_o_crear_por_telefono`], y sigue con [`aceptar_en`]. Si
+    /// otro pedido a la vez creó el mismo teléfono, suelta la transacción y reintenta (el segundo intento ya lo encuentra); si se
+    /// agotan los intentos, [`ErrorAlmacen::NoDisponible`] y quien llama puede reintentar.
     async fn aceptar_desde_landing(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
-        contacto: ContactoId,
+        telefono: &Telefono,
         a: &AceptacionValida,
-    ) -> Result<(), ErrorAceptar> {
-        let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let Some(nombre_actual) = bloquear_contacto(&mut tx, empresa, contacto).await? else {
-            return Err(ErrorAceptar::NoExiste);
-        };
-        let ip = a.ip.map(|ip| ip.to_string());
-        let finalidades: Vec<&str> = a.cubre.iter().map(|c| c.finalidad.como_texto()).collect();
-        let canales: Vec<&str> = a.cubre.iter().map(|c| c.canal.como_texto()).collect();
-        let consentimientos_nuevos = sqlx::query(
+    ) -> Result<ContactoId, ErrorAlmacen> {
+        for _ in 0..INTENTOS_DE_BUSCAR_O_CREAR {
+            let mut tx = transaccion_de(&self.pool, empresa).await?;
+            let found = buscar_o_crear_en(&mut tx, autor, empresa, telefono).await;
+            let contacto = match found {
+                Ok(Some((contacto, _))) => contacto.id,
+                Ok(None) => continue,
+                Err(ErrorGuardar::Almacen(e)) => return Err(e),
+                Err(otro) => return Err(ErrorAlmacen::Interno(format!("contactos: {otro}"))),
+            };
+            aceptar_en(&mut tx, autor, empresa, contacto, a).await?;
+            tx.commit().await.map_err(error_almacen)?;
+            return Ok(contacto);
+        }
+        Err(ErrorAlmacen::NoDisponible)
+    }
+}
+
+/// La aceptación de una landing sobre un contacto ya buscado o creado, dentro de la transacción de quien llama: bloquea la fila del
+/// contacto con [`bloquear_contacto`] (así una baja y una aceptación a la vez se ordenan), agrega al historial una fila «aceptó»
+/// por cada cobertura, todas con la misma versión, texto e IP y en una sola sentencia: una cobertura cuyo último consentimiento ya
+/// es esa misma prueba vigente no se repite (un reintento o dos pedidos a la vez no llenan el historial de filas iguales), y si el
+/// último era una baja, la fila nueva se agrega y la baja no se toca. Luego suma el correo si es libre (`ON CONFLICT DO NOTHING`:
+/// si es de otro contacto se ignora) y rellena el nombre solo si estaba vacío, subiendo la versión una vez si algo cambió; al final
+/// anota `aceptar_desde_landing`.
+async fn aceptar_en(
+    tx: &mut PgConnection,
+    autor: &Autor,
+    empresa: EmpresaId,
+    contacto: ContactoId,
+    a: &AceptacionValida,
+) -> Result<(), ErrorAlmacen> {
+    let Some(nombre_actual) = bloquear_contacto(tx, empresa, contacto).await? else {
+        // El contacto se acaba de buscar o crear en esta misma transacción: que no exista es una falla nuestra.
+        return Err(ErrorAlmacen::Interno(
+            "contactos: el contacto recién buscado no existe".into(),
+        ));
+    };
+    let ip = a.ip.map(|ip| ip.to_string());
+    let finalidades: Vec<&str> = a.cubre.iter().map(|c| c.finalidad.como_texto()).collect();
+    let canales: Vec<&str> = a.cubre.iter().map(|c| c.canal.como_texto()).collect();
+    let consentimientos_nuevos = sqlx::query(
             "INSERT INTO contactos.consentimientos
                  (empresa_id, contacto_id, finalidad, canal, otorgado, fuente, version_texto, texto, ip)
              SELECT $1, $2, c.finalidad, c.canal, true, $5, $6, $7, $8::inet
@@ -496,29 +543,27 @@ impl GuardarAceptacionDeLanding for EscrituraContactosPg {
         .await
         .map_err(error_almacen)?
         .rows_affected();
-        let correo_agregado = match &a.correo {
-            Some(correo) => {
-                sqlx::query(
-                    "INSERT INTO contactos.contacto_identidades (empresa_id, contacto_id, tipo, valor, es_principal)
+    let correo_agregado = match &a.correo {
+        Some(correo) => sqlx::query(
+            "INSERT INTO contactos.contacto_identidades (empresa_id, contacto_id, tipo, valor, es_principal)
                      SELECT $1, $2, 'email', $3, NOT EXISTS (
                          SELECT 1 FROM contactos.contacto_identidades
                          WHERE empresa_id = $1 AND contacto_id = $2 AND tipo = 'email' AND es_principal)
                      ON CONFLICT ON CONSTRAINT identidades_unicas DO NOTHING",
-                )
-                .bind(empresa.valor())
-                .bind(contacto.valor())
-                .bind(correo.como_texto())
-                .execute(&mut *tx)
-                .await
-                .map_err(error_almacen)?
-                .rows_affected()
-                    == 1
-            }
-            None => false,
-        };
-        let nombre_completado = nombre_actual.is_none() && a.nombre.is_some();
-        if nombre_completado || correo_agregado {
-            sqlx::query(
+        )
+        .bind(empresa.valor())
+        .bind(contacto.valor())
+        .bind(correo.como_texto())
+        .execute(&mut *tx)
+        .await
+        .map_err(error_almacen)?
+        .rows_affected()
+            == 1,
+        None => false,
+    };
+    let nombre_completado = nombre_actual.is_none() && a.nombre.is_some();
+    if nombre_completado || correo_agregado {
+        sqlx::query(
                 "UPDATE contactos.contactos SET nombre = COALESCE(nombre, $3), version = version + 1, actualizado_en = now()
                  WHERE empresa_id = $1 AND id = $2",
             )
@@ -528,18 +573,16 @@ impl GuardarAceptacionDeLanding for EscrituraContactosPg {
             .execute(&mut *tx)
             .await
             .map_err(error_almacen)?;
-        }
-        let hecho = auditoria::QueHizoLaAceptacion {
-            nombre_completado,
-            correo_agregado,
-            cubre: &a.cubre,
-            consentimientos_nuevos,
-        };
-        let evento = auditoria::al_aceptar_desde_landing(autor, empresa, contacto, &hecho)?;
-        auditoria::anotar(&mut tx, &evento).await?;
-        tx.commit().await.map_err(error_almacen)?;
-        Ok(())
     }
+    let hecho = auditoria::QueHizoLaAceptacion {
+        nombre_completado,
+        correo_agregado,
+        cubre: &a.cubre,
+        consentimientos_nuevos,
+    };
+    let evento = auditoria::al_aceptar_desde_landing(autor, empresa, contacto, &hecho)?;
+    auditoria::anotar(tx, &evento).await?;
+    Ok(())
 }
 
 impl RegistrarAuditoria for EscrituraContactosPg {
