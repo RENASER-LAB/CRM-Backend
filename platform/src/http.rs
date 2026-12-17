@@ -18,6 +18,7 @@ use tower_http::LatencyUnit;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
+use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::Level;
 use uuid::Uuid;
@@ -316,8 +317,18 @@ fn rechazo_ruta(e: PathRejection) -> ErrorHttp {
     ErrorHttp::pedido_mal_formado("La ruta no es válida: revisa que los ids tengan formato UUID.")
 }
 
-/// Envuelve el router con las capas de resiliencia, de afuera hacia adentro: id de pedido, trazas con ese id, pánicos
-/// convertidos en 500 sin detalles, tiempo máximo (503 en JSON), tope de cuerpo (413 en JSON) y, por dentro, el id del
+/// La capa que pone `X-Content-Type-Options: nosniff` en toda respuesta, para que un navegador no adivine el tipo del contenido
+/// (issue #8). No pisa la cabecera si ya viene. La usan [`con_capas`] (por fuera de todo lo demás, así también la llevan el 404, el
+/// 405, los errores de las capas y `/v1/bot`) y [`con_cors`] (el preflight `OPTIONS` se responde antes de llegar a las rutas).
+fn sin_adivinar_tipo() -> SetResponseHeaderLayer<HeaderValue> {
+    SetResponseHeaderLayer::if_not_present(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    )
+}
+
+/// Envuelve el router con las capas de resiliencia, de afuera hacia adentro: la cabecera `nosniff` ([`sin_adivinar_tipo`]), id de
+/// pedido, trazas con ese id, pánicos convertidos en 500 sin detalles, tiempo máximo (503 en JSON), tope de cuerpo (413 en JSON) y, por dentro, el id del
 /// pedido para la auditoría. [`Router::layer`] aplica la última por fuera.
 pub fn con_capas(router: Router, tiempo_pedido: Duration) -> Router {
     router
@@ -338,6 +349,7 @@ pub fn con_capas(router: Router, tiempo_pedido: Duration) -> Router {
                 ),
         )
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
+        .layer(sin_adivinar_tipo())
 }
 
 /// Deja el `x-request-id` del pedido a mano de la auditoría ([`crate::auditoria::id_de_pedido`]) mientras el pedido corre.
@@ -373,14 +385,17 @@ pub fn con_cors(router: Router, origenes: &[HeaderValue]) -> Router {
     if lista.is_empty() {
         return router;
     }
-    router.layer(
-        CorsLayer::new()
-            .allow_origin(AllowOrigin::list(lista))
-            .allow_methods([Method::GET, Method::POST, Method::PATCH])
-            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
-            .expose_headers([header::LOCATION, HeaderName::from_static("x-request-id")])
-            .max_age(Duration::from_secs(600)),
-    )
+    router
+        .layer(
+            CorsLayer::new()
+                .allow_origin(AllowOrigin::list(lista))
+                .allow_methods([Method::GET, Method::POST, Method::PATCH])
+                .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+                .expose_headers([header::LOCATION, HeaderName::from_static("x-request-id")])
+                .max_age(Duration::from_secs(600)),
+        )
+        // Por fuera de CORS: el preflight lo responde esa capa sin llegar a las rutas.
+        .layer(sin_adivinar_tipo())
 }
 
 /// Corta el pedido si pasa `tope` y responde [`ErrorHttp::tiempo_agotado`]. Al cortarlo se suelta su transacción, que

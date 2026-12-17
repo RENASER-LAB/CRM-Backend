@@ -604,6 +604,22 @@ source scripts/e2e/filtro_marca.sh; probar_filtro_marca
 # son direcciones (un ERROR «correo fallido»). Se anota hasta dónde llegaba el registro para contar los correos del E2E sin
 # los de ZAP.
 LINEAS_ANTES_DE_ZAP=$(wc -l <"$REGISTRO")
+echo "Cabeceras de seguridad (issue #8)"
+# Aceptación: 005-R7 — toda respuesta lleva X-Content-Type-Options: nosniff: buenas, errores, 404, /v1/bot, salud y el preflight de CORS.
+nosniff() { # nosniff DESCRIPCIÓN [ARGS DE curl…] → ✔ si la respuesta trae la cabecera
+  local que=$1; shift
+  curl -s -o /dev/null -D - "$@" | tr -d '\r' | grep -qi '^x-content-type-options: nosniff$' \
+    && echo "  ✔ $que lleva nosniff" || { echo "  ✘ $que no lleva X-Content-Type-Options: nosniff"; FALLAS=$((FALLAS+1)); }
+}
+nosniff "GET /salud" "$API/salud"
+nosniff "GET /openapi.json" "$API/openapi.json"
+nosniff "una respuesta buena de /v1" -H "authorization: Bearer $ADMIN" "$API/v1/empresas?limite=1"
+nosniff "un 401 de /v1" "$API/v1/empresas"
+nosniff "un 404 de una ruta que no existe" -H "authorization: Bearer $ADMIN" "$API/v1/no-existe"
+nosniff "un 422 de /v1" -H "authorization: Bearer $ADMIN" -H 'content-type: application/json' -d '{"nombre":"X","slug":"ab"}' "$API/v1/empresas"
+nosniff "una ruta de /v1/bot" "$API/v1/bot/empresas/$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid)/conversaciones"
+nosniff "el preflight de CORS" -X OPTIONS "$API/v1/empresas" -H 'origin: http://localhost:3000' -H 'access-control-request-method: GET'
+
 echo "Seguridad (ZAP)"
 # ZAP ataca de verdad (crea, cambia y suspende), así que tiene su propia empresa, su persona y su rol, y los demás
 # datos del E2E no se tocan. Va con un token nuevo: el de arriba tiene pocos minutos de vida.
@@ -618,6 +634,12 @@ if scripts/seguridad.sh "$API" "$ADMIN" "$ZAP_EMPRESA" "$ZAP_USUARIO" "$ZAP_ROL"
   echo "  ✔ ZAP: nada de riesgo medio ni alto (reporte en target/seguridad/)"
 else
   echo "  ✘ ZAP halló algo de riesgo medio o alto, o no pudo correr (ver arriba y target/seguridad/)"; FALLAS=$((FALLAS+1))
+fi
+# Aceptación: 005-R7 — ZAP deja de dar la alerta baja «X-Content-Type-Options Header Missing».
+if [[ -s target/seguridad/informe.json ]]; then
+  FALTAN=$(jq '[.site[].alerts[] | select(.name | test("X-Content-Type-Options"))] | length' target/seguridad/informe.json)
+  [[ $FALTAN -eq 0 ]] && echo "  ✔ ZAP ya no da la alerta «X-Content-Type-Options Header Missing»" \
+    || { echo "  ✘ ZAP todavía da la alerta de X-Content-Type-Options ($FALTAN)"; FALLAS=$((FALLAS+1)); }
 fi
 
 echo "Apagado ordenado y registro"
