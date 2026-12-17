@@ -111,6 +111,7 @@ enlaces_pago, pagos y reembolsos.
 9. **[020-V9]** La misma operación externa no se registra dos veces, tampoco con dos pedidos a la vez.
 10. **[020-V10]** El reembolso lo registra una persona y lo aprueba otra con permiso; dos reembolsos a la vez no pasan del pago.
 11. **[020-V11]** Seguridad: ninguna tabla de ventas deja ver ni escribir lo de otra empresa (RLS rota a propósito).
+12. **[020-V12]** Aprobar el pago confirma la inscripción en la misma transacción, a nombre de quien lo aprobó; anular el pedido la cancela y libera su cupo.
 
 ### Eventos
 1. **[020-E1]** El código de entrada es `PREFIJO-0001`: las letras salen solas de las 3 primeras del nombre del evento, sin tildes («Taller de liderazgo» → `TAL`; sin letras, `EVE`), y lo escrito a mano se normaliza («tal 1» → «TAL-0001»); uno mal formado no se construye.

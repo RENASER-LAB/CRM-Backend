@@ -8,107 +8,17 @@
 #![allow(clippy::unwrap_used)]
 
 mod comun;
+mod comun_fase5;
 
 use axum::Router;
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
-use comun::{agregar, correo, crear_empresa, pedir, pedir_como};
+use axum::http::{Method, StatusCode};
+use comun::pedir_como;
+use comun_fase5::{Equipo, PNG, app_con_capturas, app_sin_capturas, crudo, equipo};
 use kernel::EmpresaId;
 use plataforma::bd::transaccion_de;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use std::time::Duration;
-use tower::ServiceExt;
 use uuid::Uuid;
-
-/// Una imagen PNG mínima válida para el tipo (solo su firma y unos bytes).
-const PNG: [u8; 12] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 9, 8, 7, 6];
-
-/// La app con carpeta de archivos (para las capturas) en una carpeta temporal propia de la prueba.
-async fn app_con_capturas() -> Option<(Router, PgPool)> {
-    let pool = comun::pool_migrado().await?;
-    let dir = std::env::temp_dir().join(format!("ventas-capturas-{}", Uuid::new_v4()));
-    let app = crm_api::aplicacion_con_archivos(
-        pool.clone(),
-        Duration::from_secs(10),
-        comun::keycloak().await,
-        Some(dir),
-    )
-    .unwrap();
-    Some((app, pool))
-}
-
-/// La app sin carpeta de archivos: las rutas de captura deben decir que no están disponibles.
-async fn app_sin_capturas() -> Option<(Router, PgPool)> {
-    comun::app().await
-}
-
-/// Un pedido crudo con cuerpo binario: devuelve estado, cabeceras y bytes.
-async fn crudo(
-    app: &Router,
-    token: Option<&str>,
-    metodo: Method,
-    ruta: &str,
-    tipo: Option<&str>,
-    cuerpo: Vec<u8>,
-) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
-    let mut req = Request::builder().method(metodo).uri(ruta);
-    if let Some(t) = token {
-        req = req.header("authorization", format!("Bearer {t}"));
-    }
-    if let Some(t) = tipo {
-        req = req.header("content-type", t);
-    }
-    let r = app
-        .clone()
-        .oneshot(req.body(Body::from(cuerpo)).unwrap())
-        .await
-        .unwrap();
-    let (estado, cabeceras) = (r.status(), r.headers().clone());
-    let bytes = axum::body::to_bytes(r.into_body(), 1 << 24)
-        .await
-        .unwrap()
-        .to_vec();
-    (estado, cabeceras, bytes)
-}
-
-/// Una empresa con su marca y una persona de cada rol que usa ventas. Los tokens son `persona:<correo>`.
-struct Equipo {
-    empresa: String,
-    marca: String,
-    admin: String,
-    gerencia: String,
-    atencion: String,
-    marketing: String,
-}
-
-async fn equipo(app: &Router) -> Equipo {
-    let empresa = crear_empresa(app).await["id"].as_str().unwrap().to_owned();
-    let mut tokens = vec![];
-    for rol in ["Administrador", "Gerencia", "Atención al cliente", "Marketing"] {
-        let c = correo("ventas");
-        agregar(app, &empresa, &c, rol).await;
-        tokens.push(format!("persona:{c}"));
-    }
-    let cuerpo = json!({"nombre": "Escuela", "nombre_corto": "ESC", "color": "#C8102E"});
-    let (s, m, _) = pedir(
-        app,
-        Method::POST,
-        &format!("/v1/empresas/{empresa}/marcas"),
-        Some(cuerpo),
-    )
-    .await;
-    assert_eq!(s, StatusCode::CREATED, "{m}");
-    let mut t = tokens.into_iter();
-    Equipo {
-        empresa,
-        marca: m["id"].as_str().unwrap().to_owned(),
-        admin: t.next().unwrap(),
-        gerencia: t.next().unwrap(),
-        atencion: t.next().unwrap(),
-        marketing: t.next().unwrap(),
-    }
-}
 
 /// Un producto de S/ 280 a la venta (lo crea y lo pasa a la venta Gerencia) y un pedido suyo de un ítem, sembrados con SQL (crear
 /// el pedido es de eventos). Devuelve (producto, pedido).
