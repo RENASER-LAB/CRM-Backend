@@ -50,12 +50,24 @@ const ROLES_QUE_MANEJAN_VENTAS_Y_EVENTOS: [&str; 1] = ["Gerencia"];
 /// pero no los aprueban.
 const ROLES_QUE_ATIENDEN_INSCRIPCIONES: [&str; 1] = ["Atención al cliente"];
 
+/// Los roles base que ven las campañas (spec 024, plan §12): Gerencia, Marketing y Coordinación de marketing.
+const ROLES_QUE_VEN_CAMPANAS: [&str; 3] = ["Gerencia", "Marketing", "Coordinación de marketing"];
+
+/// Los roles base que arman, publican y piden landings con IA (spec 024, plan §12): Coordinación de marketing.
+const ROLES_QUE_ARMAN_CAMPANAS: [&str; 1] = ["Coordinación de marketing"];
+
+/// Los roles base que ven las cuentas que anuncian y sus Pixeles (spec 024, plan §12): Gerencia y Coordinación de marketing.
+/// Solo el Administrador las maneja.
+const ROLES_QUE_VEN_ANUNCIOS: [&str; 2] = ["Gerencia", "Coordinación de marketing"];
+
 /// Los permisos iniciales del rol base con ese nombre; vacío si no es uno de los [`ROLES_BASE`]. El Administrador tiene
 /// todos (y nadie se los cambia); Gerencia, Marketing y Coordinación de marketing ven personas, roles, marcas, contactos y
 /// chats y piden y ven publicaciones; Atención al cliente ve lo mismo, sin publicaciones. Coordinación de marketing y
 /// Atención al cliente también manejan contactos y atienden chats. Todos ven y manejan el seguimiento y Gerencia y
 /// Coordinación de marketing lo ven de toda la empresa (`seguimiento:ver_todo`). Todos ven los eventos; Gerencia maneja
-/// productos y eventos y aprueba reembolsos; Atención al cliente inscribe, valida pagos, hace check-in y registra reembolsos
+/// productos y eventos y aprueba reembolsos; Atención al cliente inscribe, valida pagos, hace check-in y registra reembolsos.
+/// Gerencia, Marketing y Coordinación ven las campañas; Coordinación las arma, las publica y pide landings con IA; Gerencia y
+/// Coordinación ven las cuentas que anuncian (spec 024)
 /// (spec 020, plan §5). La usa el adaptador de salida al crear
 /// los roles ([`crate::roles_base_que_faltan`]
 /// dice cuáles faltan).
@@ -96,6 +108,19 @@ pub fn permisos_iniciales(rol: &str) -> Vec<Permiso> {
             Permiso::ReembolsosRegistrar,
         ]);
     }
+    if ROLES_QUE_VEN_CAMPANAS.contains(&rol) {
+        permisos.push(Permiso::CampanasVer);
+    }
+    if ROLES_QUE_ARMAN_CAMPANAS.contains(&rol) {
+        permisos.extend([
+            Permiso::CampanasManejar,
+            Permiso::CampanasPublicar,
+            Permiso::LandingsGenerar,
+        ]);
+    }
+    if ROLES_QUE_VEN_ANUNCIOS.contains(&rol) {
+        permisos.push(Permiso::AnunciosVer);
+    }
     permisos
 }
 
@@ -134,6 +159,10 @@ mod pruebas {
                     Permiso::ReembolsosAprobar,
                 ]);
             }
+            esperados.push(Permiso::CampanasVer);
+            if rol == "Gerencia" {
+                esperados.push(Permiso::AnunciosVer);
+            }
             assert_eq!(permisos_iniciales(rol), esperados, "{rol}");
         }
     }
@@ -156,7 +185,12 @@ mod pruebas {
                 Permiso::SeguimientoVer,
                 Permiso::SeguimientoManejar,
                 Permiso::SeguimientoVerTodo,
-                Permiso::EventosVer
+                Permiso::EventosVer,
+                Permiso::CampanasVer,
+                Permiso::CampanasManejar,
+                Permiso::CampanasPublicar,
+                Permiso::LandingsGenerar,
+                Permiso::AnunciosVer
             ]
         );
         assert_eq!(
@@ -230,6 +264,43 @@ mod pruebas {
     }
 
     #[test]
+    fn los_permisos_de_campanas_y_anuncios_nacen_como_dice_el_plan() {
+        // Aceptación: 024-A42 (plan §12 de la spec 024: los roles base nacen con ellos).
+        let quien = |p: Permiso| -> Vec<&str> {
+            let mut v: Vec<&str> = ROLES_BASE
+                .into_iter()
+                .filter(|r| permisos_iniciales(r).contains(&p))
+                .collect();
+            v.sort();
+            v
+        };
+        let ordenar = |mut v: Vec<&'static str>| {
+            v.sort();
+            v
+        };
+        assert_eq!(
+            quien(Permiso::CampanasVer),
+            ordenar(vec!["Gerencia", "Marketing", "Coordinación de marketing", "Administrador"])
+        );
+        for p in [
+            Permiso::CampanasManejar,
+            Permiso::CampanasPublicar,
+            Permiso::LandingsGenerar,
+        ] {
+            assert_eq!(
+                quien(p),
+                ordenar(vec!["Coordinación de marketing", "Administrador"]),
+                "{p}"
+            );
+        }
+        assert_eq!(
+            quien(Permiso::AnunciosVer),
+            ordenar(vec!["Gerencia", "Coordinación de marketing", "Administrador"])
+        );
+        assert_eq!(quien(Permiso::AnunciosManejar), vec!["Administrador"]);
+    }
+
+    #[test]
     fn los_permisos_de_ventas_y_eventos_nacen_como_decidio_el_dueno() {
         // Decisión del dueño, plan §5 de la spec 020 (la spec aún no define ids de aceptación).
         let quien = |p: Permiso| -> Vec<&str> {
@@ -266,7 +337,7 @@ mod pruebas {
     fn solo_el_administrador_maneja_algo_al_nacer() {
         for rol in ROLES_BASE.into_iter().filter(|r| *r != ROL_ADMINISTRADOR) {
             // Salvo los contactos, el seguimiento, los productos, los eventos y las inscripciones (decisiones del dueño,
-            // 015-R2, 018-R2 y spec 020), ningún rol que no sea el Administrador nace manejando algo.
+            // 015-R2, 018-R2, spec 020 y las campañas de la spec 024), ningún rol que no sea el Administrador nace manejando algo.
             let maneja = permisos_iniciales(rol).iter().any(|p| {
                 (p.codigo().ends_with(":manejar")
                     && !matches!(
@@ -276,6 +347,7 @@ mod pruebas {
                             | Permiso::ProductosManejar
                             | Permiso::EventosManejar
                             | Permiso::InscripcionesManejar
+                            | Permiso::CampanasManejar
                     ))
                     || *p == Permiso::AuditoriaVer
             });

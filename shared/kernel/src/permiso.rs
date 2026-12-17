@@ -66,6 +66,12 @@ catalogo! {
     CheckinRegistrar => ("checkin:registrar", "Registrar la asistencia de los inscritos en un evento y deshacerla"),
     ReembolsosRegistrar => ("reembolsos:registrar", "Pedir un reembolso de un pago"),
     ReembolsosAprobar => ("reembolsos:aprobar", "Aprobar o rechazar los reembolsos pedidos"),
+    CampanasVer => ("campanas:ver", "Ver las campañas, sus landings, pasos y revisiones"),
+    CampanasManejar => ("campanas:manejar", "Crear y editar campañas, landings, cuestionarios y pasos; subir y aprobar páginas"),
+    CampanasPublicar => ("campanas:publicar", "Publicar y terminar campañas"),
+    LandingsGenerar => ("landings:generar", "Pedir, cambiar y cancelar landings con IA (gasta el cupo del plan)"),
+    AnunciosVer => ("anuncios:ver", "Ver las cuentas que anuncian, los Pixeles y su estado"),
+    AnunciosManejar => ("anuncios:manejar", "Registrar y cambiar cuentas que anuncian y Pixeles"),
 }
 
 impl Permiso {
@@ -135,6 +141,12 @@ mod pruebas {
                 "checkin:registrar",
                 "reembolsos:registrar",
                 "reembolsos:aprobar",
+                "campanas:ver",
+                "campanas:manejar",
+                "campanas:publicar",
+                "landings:generar",
+                "anuncios:ver",
+                "anuncios:manejar",
             ]
         );
     }

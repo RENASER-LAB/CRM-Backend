@@ -305,11 +305,26 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
         "checkin:registrar",
         "reembolsos:registrar",
     ];
+    // Campañas (spec 024, plan §12): Gerencia, Marketing y Coordinación las ven; Coordinación las arma, publica y pide landings
+    // con IA; Gerencia y Coordinación ven las cuentas que anuncian.
+    let de_gerencia_en_campanas = ["campanas:ver", "anuncios:ver"];
+    let de_coordinacion_en_campanas = [
+        "campanas:ver",
+        "campanas:manejar",
+        "campanas:publicar",
+        "landings:generar",
+        "anuncios:ver",
+    ];
     fn con<'a>(base: &[&'a str], mas: &[&'a str]) -> Vec<&'a str> {
         [base, mas].concat()
     }
     let todos = [
+        "anuncios:manejar",
+        "anuncios:ver",
         "auditoria:ver",
+        "campanas:manejar",
+        "campanas:publicar",
+        "campanas:ver",
         "chats:administrar",
         "chats:atender",
         "chats:ver",
@@ -320,6 +335,7 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
         "eventos:ver",
         "inscripciones:manejar",
         "invitaciones:manejar",
+        "landings:generar",
         "marcas:manejar",
         "marcas:ver",
         "pagos:validar",
@@ -349,18 +365,24 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
         ),
         (
             "Coordinación de marketing".to_owned(),
-            de(&con(&coordinacion, &con_todo_el_seguimiento)),
+            de(&con(
+                &con(&coordinacion, &con_todo_el_seguimiento),
+                &de_coordinacion_en_campanas,
+            )),
         ),
         (
             "Gerencia".to_owned(),
             de(&con(
-                &con(&con_publicaciones, &con_todo_el_seguimiento),
-                &de_gerencia_en_ventas,
+                &con(
+                    &con(&con_publicaciones, &con_todo_el_seguimiento),
+                    &de_gerencia_en_ventas,
+                ),
+                &de_gerencia_en_campanas,
             )),
         ),
         (
             "Marketing".to_owned(),
-            de(&con(&con_publicaciones, &en_seguimiento)),
+            de(&con(&con(&con_publicaciones, &en_seguimiento), &["campanas:ver"])),
         ),
     ])
 }

@@ -1277,6 +1277,8 @@ async fn el_administrador_real_ve_la_auditoria_y_cada_cambio_de_permisos_de_un_r
         hechas[0].cambios,
         Some(json!({
             "antes": {"permisos_quitados": [
+                "anuncios:ver",
+                "campanas:ver",
                 "eventos:manejar",
                 "eventos:ver",
                 "productos:manejar",
