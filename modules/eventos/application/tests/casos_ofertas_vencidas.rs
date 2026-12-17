@@ -165,3 +165,24 @@ async fn si_la_base_no_responde_la_pasada_corta_con_el_error() {
     };
     assert_eq!(t.pasada().await.unwrap_err(), ErrorAlmacen::NoDisponible);
 }
+
+#[tokio::test]
+async fn desde_que_la_fecha_empieza_el_trabajo_no_ofrece_mas_cupos() {
+    // Aceptación: 020-E13
+    // La fecha de prueba empieza el 20/12 a las 18:00; la oferta a 1 venció el 2/12 a las 20:00 y hay un cupo libre.
+    let (m, fecha) = con_oferta_a_1().await;
+    let t = trabajo(
+        &m,
+        vec![FechaConOfertaVencida {
+            empresa: EMPRESA,
+            fecha,
+        }],
+    );
+    m.poner_hora(lima(2026, 12, 20, 18, 0));
+    let pasada = t.pasada().await.unwrap();
+    assert_eq!((pasada.fechas, pasada.ofertas), (1, 0), "ya empezó: no se ofrece");
+    assert!(pasada.fallidas.is_empty(), "no es una falla");
+    assert!(con_oferta_vigente(&m, fecha).is_empty());
+    m.poner_hora(lima(2026, 12, 20, 17, 59));
+    assert_eq!(t.pasada().await.unwrap().ofertas, 1, "un minuto antes sí");
+}

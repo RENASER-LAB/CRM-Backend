@@ -107,7 +107,8 @@ where
 
     /// Lo mismo que [`Self::vencer_ofertas`] pero sin persona: lo pide el trabajo que vence ofertas
     /// ([`super::TrabajoDeOfertas`]) y la auditoría dice «sistema». No hay actor que autorizar, pero la empresa tiene que
-    /// existir y estar activa (una suspendida no cambia) y la fecha, existir.
+    /// existir y estar activa (una suspendida no cambia) y la fecha, existir. Una fecha que ya empezó no recibe ofertas
+    /// (aclarado 25): devuelve ninguna.
     pub async fn vencer_ofertas_como_sistema(
         &self,
         empresa: EmpresaId,
@@ -118,10 +119,15 @@ where
             Some(EstadoEmpresa::Suspendida) => return Err(ErrorDeEventos::EmpresaSuspendida),
             Some(EstadoEmpresa::Activa) => {}
         }
-        self.eventos
+        let leida = self
+            .eventos
             .fecha(empresa, fecha)
             .await?
             .ok_or(ErrorDeEventos::NoExiste)?;
+        // Solo fechas futuras (aclarado 25): desde que la fecha empieza no se ofrecen más cupos solos.
+        if leida.inicia_en <= self.entorno.ahora() {
+            return Ok(Vec::new());
+        }
         self.ofrecer_mientras_haya(empresa, &Autor::sistema(), fecha)
             .await
     }
