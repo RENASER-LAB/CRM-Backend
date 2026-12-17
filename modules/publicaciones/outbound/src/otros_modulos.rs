@@ -29,6 +29,7 @@ impl<G: GuardarArchivo> GuardarImagen for ImagenesEnArchivos<G> {
             Ok(id) => Ok(id.valor()),
             Err(ErrorGuardarArchivo::Invalido(m)) => Err(ErrorGuardarImagen::Invalida(m)),
             Err(ErrorGuardarArchivo::EmpresaNoExiste) => Err(ErrorGuardarImagen::EmpresaNoExiste),
+            Err(ErrorGuardarArchivo::PersonaNoExiste) => Err(ErrorGuardarImagen::PersonaNoExiste),
             Err(ErrorGuardarArchivo::Almacen(a)) => Err(ErrorGuardarImagen::Almacen(a)),
         }
     }

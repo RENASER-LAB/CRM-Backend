@@ -112,8 +112,20 @@ pub fn pedido_imagen(e: &Escenario) -> Value {
     json!({"marca": e.marca, "formato": "imagen", "tema": "Cómo fijar tu precio"})
 }
 
-/// Una publicación en borrador de `n` láminas, con tres hashtags y los avisos dados.
-pub fn publicacion(
+/// Una persona nueva en `usuarios.usuarios`: `autor_id` es una clave foránea a ella (issue #46).
+pub async fn persona(pool: &PgPool) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO usuarios.usuarios (email, nombre) VALUES ($1, 'Autor de prueba') RETURNING id",
+    )
+    .bind(format!("autor-{}@prueba.test", Uuid::new_v4().simple()))
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// Una publicación en borrador de `n` láminas, con tres hashtags y los avisos dados, de un autor que existe (se crea).
+pub async fn publicacion(
+    pool: &PgPool,
     empresa: EmpresaId,
     marca: MarcaId,
     n: u16,
@@ -142,7 +154,7 @@ pub fn publicacion(
         id: PublicacionId::desde(Uuid::new_v4()),
         empresa,
         marca,
-        autor: Uuid::new_v4(),
+        autor: persona(pool).await,
         campana: None,
         publicacion,
         auditoria: None,

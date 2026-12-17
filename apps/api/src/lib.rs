@@ -150,9 +150,10 @@ fn rutas_contrato() -> Router {
     )
 }
 
-/// Corre las migraciones de cada módulo en orden de dependencia: usuarios y notificaciones apuntan a `empresas.empresas`
-/// e identidad a `usuarios.usuarios`. Solo migra: los roles base de las empresas que no los tengan los completa
-/// [`completar_roles_cada`] por las API de los módulos, sin que ninguno lea las tablas del otro.
+/// Corre las migraciones de cada módulo en orden de dependencia: usuarios y notificaciones apuntan a `empresas.empresas`,
+/// identidad a `usuarios.usuarios` e ia a publicaciones, conversaciones y usuarios (por eso migra casi al final). Solo
+/// migra: los roles base de las empresas que no los tengan los completa [`completar_roles_cada`] por las API de los
+/// módulos, sin que ninguno lea las tablas del otro.
 pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     bd::migrar(pool, empresas_outbound::migraciones(), empresas_outbound::ESQUEMA).await?;
     bd::migrar(pool, usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA).await?;
@@ -174,9 +175,8 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         contactos_outbound::ESQUEMA,
     )
     .await?;
-    // Agente de publicaciones (spec 012): archivos y ia apuntan a `empresas`; publicaciones, a empresas y archivos.
+    // Archivos apunta a empresas y usuarios (`subido_por`); publicaciones, a empresas, usuarios y archivos.
     bd::migrar(pool, archivos_outbound::migraciones(), archivos_outbound::ESQUEMA).await?;
-    bd::migrar(pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await?;
     bd::migrar(
         pool,
         publicaciones_outbound::migraciones(),
@@ -190,6 +190,9 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         conversaciones_outbound::ESQUEMA,
     )
     .await?;
+    // IA apunta a empresas, usuarios, publicaciones (láminas) y conversaciones (issue #46): va después de todas. Ninguna de
+    // ellas apunta a ia, así que no hay ciclo.
+    bd::migrar(pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await?;
     // Seguimiento apunta a empresas, usuarios y contactos: va al final.
     bd::migrar(
         pool,

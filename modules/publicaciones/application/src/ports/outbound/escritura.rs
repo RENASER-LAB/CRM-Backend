@@ -24,7 +24,7 @@ pub struct PublicacionNueva {
     pub id: PublicacionId,
     pub empresa: EmpresaId,
     pub marca: MarcaId,
-    /// Id de la membresía que pidió la publicación (otro módulo: se guarda sin llave foránea, ARCH-04).
+    /// Id de la persona (`usuarios.usuarios`) que pidió la publicación: la base lo exige con una clave foránea (issue #46).
     pub autor: Uuid,
     /// Campaña a la que pertenece, si la hay (las campañas todavía no existen como tabla).
     pub campana: Option<Uuid>,
