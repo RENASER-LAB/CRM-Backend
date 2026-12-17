@@ -25,8 +25,8 @@ const MAX_TEXTO: usize = 2_000;
 const TOPE_DE_ENTRADA: usize = 8_000;
 
 /// Lo que llega, todavía sin validar. Es un préstamo de los textos de `RegistroLanding` (seguimiento-api): el dominio no depende
-/// de la API.
-#[derive(Debug, Clone)]
+/// de la API. Su `Debug` no imprime datos personales.
+#[derive(Clone)]
 pub struct DatosDeLead<'a> {
     pub id_externo: &'a str,
     pub origen: Origen,
@@ -53,8 +53,20 @@ pub struct DatosDeLead<'a> {
     pub completo: bool,
 }
 
-/// El registro validado y con su cadencia: lo único que el almacén sabe guardar.
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl std::fmt::Debug for DatosDeLead<'_> {
+    /// De dónde llegó y cuántas respuestas trae; nunca los datos de la persona.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DatosDeLead")
+            .field("origen", &self.origen)
+            .field("marca", &self.marca)
+            .field("respuestas", &self.respuestas.len())
+            .field("completo", &self.completo)
+            .finish_non_exhaustive()
+    }
+}
+
+/// El registro validado y con su cadencia: lo único que el almacén sabe guardar. Su `Debug` no imprime datos personales.
+#[derive(Clone, PartialEq, Eq)]
 pub struct NuevoLead {
     pub id_externo: String,
     pub origen: Origen,
@@ -77,6 +89,19 @@ pub struct NuevoLead {
     pub ingreso: OffsetDateTime,
     /// La cadencia fija de cuatro tareas, para la oportunidad si hay que crearla (no se arma de nuevo al reusar una abierta).
     pub tareas: Vec<TareaNueva>,
+}
+
+impl std::fmt::Debug for NuevoLead {
+    /// De dónde llegó, cuántas respuestas trae y cuándo; nunca los datos de la persona.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NuevoLead")
+            .field("origen", &self.origen)
+            .field("marca", &self.marca)
+            .field("respuestas", &self.respuestas.len())
+            .field("completo", &self.completo)
+            .field("ingreso", &self.ingreso)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Un error del campo con su motivo.
@@ -139,20 +164,27 @@ fn correo(valor: &str) -> Result<String, ErrorDato> {
     }
 }
 
-/// Las respuestas: como máximo [`MAX_RESPUESTAS`], cada una con hasta [`MAX_VALORES`] valores (se cuentan antes de recorrerlos),
-/// sin repetir pregunta, cada valor limpio y las de cero valores se omiten (una pregunta sin responder).
-fn respuestas(entradas: &[(PreguntaId, Vec<&str>)]) -> Result<Vec<(PreguntaId, String)>, ErrorDato> {
-    if entradas.len() > MAX_RESPUESTAS {
+/// ¿Caben las respuestas? Como máximo [`MAX_RESPUESTAS`], cada una con hasta [`MAX_VALORES`] valores. Recibe solo cantidades y mira
+/// cuántas son antes de pedir la primera de `valores`: la usan el caso de uso, antes de copiar nada, y [`NuevoLead::validar`].
+pub fn respuestas_caben(cuantas: usize, mut valores: impl Iterator<Item = usize>) -> Result<(), ErrorDato> {
+    if cuantas > MAX_RESPUESTAS {
         return Err(error("respuestas", "son demasiadas"));
     }
+    if valores.any(|n| n > MAX_VALORES) {
+        return Err(error("respuestas", "una respuesta trae demasiados valores"));
+    }
+    Ok(())
+}
+
+/// Las respuestas: primero si caben ([`respuestas_caben`]),
+/// sin repetir pregunta, cada valor limpio y las de cero valores se omiten (una pregunta sin responder).
+fn respuestas(entradas: &[(PreguntaId, Vec<&str>)]) -> Result<Vec<(PreguntaId, String)>, ErrorDato> {
+    respuestas_caben(entradas.len(), entradas.iter().map(|(_, v)| v.len()))?;
     let mut vistas = HashSet::new();
     let mut salida = Vec::new();
     for (pregunta, valores) in entradas {
         if !vistas.insert(*pregunta) {
             return Err(error("respuestas", "una pregunta viene repetida"));
-        }
-        if valores.len() > MAX_VALORES {
-            return Err(error("respuestas", "una respuesta trae demasiados valores"));
         }
         if valores.is_empty() {
             continue;
@@ -216,6 +248,15 @@ impl NuevoLead {
             ingreso,
             tareas: cadencia_de(ingreso),
         })
+    }
+
+    /// La nota que queda en el historial cuando la persona ya tenía una oportunidad abierta de esa marca y se registra otra vez
+    /// (decisión del dueño, 2026-12-17). La guarda el almacén en la misma transacción que el lead.
+    pub const fn nota_de_regreso(&self) -> &'static str {
+        match self.origen {
+            Origen::FormularioMeta => "Se volvió a registrar desde un formulario de Meta.",
+            _ => "Se volvió a registrar desde una landing.",
+        }
     }
 }
 

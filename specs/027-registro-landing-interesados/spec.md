@@ -25,6 +25,8 @@ implementa aquí: queda diseñado, sin tablas nuevas, en «Decisiones del dueño
   comprueba contra la API de empresas.
 - **Quien se dio de baja y vuelve a aceptar en una landing queda aceptado otra vez** (dueño, 2026-12-16): fila nueva en el historial; la baja
   anterior no se toca. No existe `Suprimido` ni `Retirado`.
+- **Marca archivada (dueño, 2026-12-17):** el registro se acepta y el lead se guarda; solo se rechaza una marca inexistente o de otra empresa.
+- **Persona que vuelve a registrarse (dueño, 2026-12-17):** si ya tenía una oportunidad abierta de esa marca, queda una nota del sistema en su historial.
 - Lo que estaba en `docs/bd/modelo.txt` se usa tal cual; **no se inventan tablas**: lo que no cabe se anota como pregunta.
 
 ## Firmas (API pública)
@@ -43,7 +45,7 @@ pub struct RegistroLanding {
     pub codigo_campana: Option<String>,
     pub nombre: String, pub telefono: String, pub correo: Option<String>,
     pub consentimiento: ConsentimientoLanding, // { version, texto, ip: Option<IpAddr>, otorgado, cubre: Vec<CoberturaConsentimiento> }
-    pub origen: OrigenLanding,              // utm_source/medium/campaign/content, ctwa_clid, fbclid, fbp, fbc
+    pub origen: OrigenLanding,              // utm_source/medium/campaign/content/term, ctwa_clid, fbclid, fbp, fbc
     pub respuestas: Vec<RespuestaLanding>,  // { pregunta_id: PreguntaId, valores: Vec<String> }
     pub calificado: Option<bool>, pub puntaje: Option<i32>,
     pub completo: bool,                     // false = dejó sus datos y no terminó el formulario (FormularioMeta siempre es completo)
@@ -98,10 +100,14 @@ resultado sea `Creado`. Repetir un `id_externo` ya registrado devuelve el lead a
   cambió), sin otro lead, otra oportunidad ni otra cadencia: `Completado`. Un completo repetido, o un incompleto que llega tarde, es `SinCambios`. Los leads ya
   existentes y los de `FormularioMeta` nacen completos. Auditoría: una fila al crear y otra al completar, sin datos personales.
 - **027-R11** Si el segundo envío trae OTRO teléfono u otra marca que el primero, no se completa ese lead (ya es de otro contacto o marca): `IdExternoDeOtroRegistro`,
-  sin guardar nada, ni un contacto nuevo; el receptor lo reintenta con un id nuevo. Con un completo repetido (`SinCambios`) solo se compara la marca, porque no se
+  sin guardar nada, ni un contacto nuevo; el receptor responde el conflicto y la página genera otro id. Con un completo repetido (`SinCambios`) solo se compara la marca, porque no se
   toca nada. Con pedidos a la vez (incompleto y completo, o varios completos) queda un lead, una oportunidad y exactamente UN resultado «quedó completo».
+  **Límite conocido:** si los dos envíos con el mismo `id_externo` y distinto teléfono o marca llegan en el mismo instante, el segundo ya pudo guardar su contacto y su
+  aceptación (contactos confirma antes que seguimiento, ARCH-06): es un dato cierto de quien aceptó, y no deja lead ni oportunidad. Un lead completo ya no cambia ni
+  se reabre: lo asegura la base (política `solo_completar`).
 - **027-R5** Crea la oportunidad en `nuevo`, sin asesor y con su cadencia de cuatro tareas, o **reusa la abierta** de ese contacto
-  y esa marca (sin duplicar su cadencia). Con otra marca, o con la anterior cerrada, crea otra.
+  y esa marca (sin duplicar su cadencia) y le deja una nota del sistema: «Se volvió a registrar desde una landing» (o «desde un formulario de Meta»). La nota no
+  cuenta como atención, y repetir el mismo `id_externo` no deja otra. Con otra marca, o con la anterior cerrada, crea otra.
 - **027-R6** Idempotente por `(empresa, vía, id_externo)`: repetir devuelve el lead anterior con `SinCambios` y no crea contacto,
   consentimiento, lead, respuestas ni tareas de más, también con pedidos a la vez.
 - **027-R7** Una empresa que no existe o está suspendida es `EmpresaNoDisponible`. Una empresa no ve ni toca lo de otra (seguridad
@@ -118,7 +124,7 @@ resultado sea `Creado`. Repetir un `id_externo` ya registrado devuelve el lead a
 4. **[027-A4]** Dado el mismo `id_externo` dos veces, entonces la segunda devuelve el lead anterior con `SinCambios` y hay una sola fila de cada
    cosa; con ocho pedidos a la vez, también.
 5. **[027-A5]** Dado un contacto con una oportunidad abierta en la marca, cuando se registra con otro `id_externo`, entonces se reusa la
-   oportunidad (dos leads, 4 tareas); con otra marca o con la anterior cerrada, se crea otra; ocho a la vez dejan una sola abierta.
+   oportunidad (dos leads, 4 tareas) y queda una nota del sistema por cada registro nuevo, sin marcarla como atendida; con otra marca o con la anterior cerrada, se crea otra; ocho a la vez dejan una sola abierta.
 6. **[027-A6]** Dadas dos empresas, entonces el mismo teléfono son dos contactos, `crm_app` de una no ve ni escribe el lead de la otra y una
    empresa inexistente o suspendida es `EmpresaNoDisponible`.
 7. **[027-A7]** Dados datos inválidos (teléfono sin `+`, nombre de una letra, correo roto, `id_externo` vacío o larguísimo, pregunta repetida,
@@ -146,22 +152,23 @@ resultado sea `Creado`. Repetir un `id_externo` ya registrado devuelve el lead a
 19. **[027-A19]** Dados un incompleto y un completo a la vez, o varios completos a la vez, entonces hay un lead, una oportunidad y exactamente un resultado que dice
     «quedó completo».
 20. **[027-A20]** Dada la auditoría de un lead que nació incompleto y se completó, entonces hay una fila al crear y otra al completar, con actor `sistema` y sin datos
-    personales; y `crm_app` solo puede cambiar `completado_en`, `calificado`, `puntaje` de `leads` y `respuesta` de `lead_respuestas`.
+    personales; y `crm_app` solo puede cambiar `completado_en`, `calificado`, `puntaje` de un lead incompleto, y solo para completarlo, y `respuesta` de
+    `lead_respuestas`.
+21. **[027-A21]** Dado un registro, una aceptación o un lead impresos con `{:?}` (una traza o un error), entonces no aparecen el nombre, el teléfono, el correo, la IP, el
+    texto del consentimiento, las respuestas, el id externo ni los identificadores de clic.
+22. **[027-A22]** Dada una base con leads anteriores a la migración 0006, entonces quedan completos con la hora en que llegaron, no con la de la migración.
 
 ## Pendiente
 - La ficha y la bandeja de seguimiento todavía no dicen si el lead de una oportunidad está incompleto: mostrarlo cambia sus DTO y el contrato OpenAPI, y no es solo aditivo
   y barato en esta pieza. Queda para una pieza aparte.
-- `POST …/seguimiento/oportunidades` (crear a mano) acepta un `marca_id` sin comprobar que sea de la empresa, igual que lo hacía el registro antes de B2; se reporta aparte
-  para su propio issue.
+- `POST …/seguimiento/oportunidades` (crear a mano) acepta un `marca_id` sin comprobar que sea de la empresa: issue #51.
 
 ## Preguntas abiertas para el dueño (no se inventó ninguna regla)
 1. **`calificado`, `puntaje`, `marca_id` y `completado_en`** no tenían columna en `leads` (migración 0006; `marca_id` es para que repetir un registro encuentre la oportunidad que
    alimentó). Ya están en `docs/bd/modelo.txt`, igual que `version_texto`, `texto` e `ip` de `consentimientos` (0004).
 2. **Opción múltiple:** `lead_respuestas` tiene una fila por pregunta. Se guarda una opción por línea (los valores no pueden traer saltos de
    línea, así que no hay ambigüedad). Alternativa: cambiar la clave primaria para una fila por opción.
-3. **Oportunidad reusada:** hoy no deja una nota en su línea de tiempo cuando una persona se vuelve a registrar. ¿Se quiere?
-4. La idempotencia es por `(empresa, vía, id_externo)`, que es la restricción que ya tiene `leads`; no por `(empresa, id_externo)` a secas.
-5. **Marca archivada:** un registro con una marca archivada (que existe) se acepta; solo la ajena o inexistente se rechaza. ¿Debe rechazarse también?
+3. La idempotencia es por `(empresa, vía, id_externo)`, que es la restricción que ya tiene `leads`; no por `(empresa, id_externo)` a secas.
 
 ## Terminado
 `scripts/verificar.sh` en 0, `scripts/e2e.sh` en 0, `aceptacion.sh` y `aceptacion.sh --seguridad` en 0; pruebas de los cinco tipos; las de

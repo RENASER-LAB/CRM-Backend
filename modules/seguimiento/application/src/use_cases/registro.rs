@@ -13,7 +13,7 @@ use kernel::{Autor, EmpresaId};
 use seguimiento_api::{
     ErrorRegistro, LeadRegistrado, RegistrarDesdeLanding, RegistroLanding, ResultadoRegistro, ViaLead,
 };
-use seguimiento_domain::{DatosDeLead, NuevoLead, Origen};
+use seguimiento_domain::{DatosDeLead, ErrorDato, NuevoLead, Origen, respuestas_caben};
 
 /// De la vía que dice la API al origen de la tabla `leads`.
 fn origen_de(via: ViaLead) -> Origen {
@@ -37,10 +37,12 @@ fn registrado(g: LeadGuardado, resultado: ResultadoRegistro) -> LeadRegistrado {
 /// El tercero es solo margen.
 const VUELTAS: usize = 3;
 
-/// Los datos sin validar, prestados del registro, en la forma del dominio.
-fn datos_de(r: &RegistroLanding) -> DatosDeLead<'_> {
+/// Los datos sin validar, prestados del registro, en la forma del dominio. Antes de copiar las respuestas mira si caben
+/// ([`respuestas_caben`]): un envío hostil con millones de valores se rechaza sin recorrerlos.
+fn datos_de(r: &RegistroLanding) -> Result<DatosDeLead<'_>, ErrorDato> {
+    respuestas_caben(r.respuestas.len(), r.respuestas.iter().map(|x| x.valores.len()))?;
     let o = &r.origen;
-    DatosDeLead {
+    Ok(DatosDeLead {
         id_externo: &r.id_externo,
         origen: origen_de(r.via),
         marca: r.marca_id,
@@ -58,6 +60,7 @@ fn datos_de(r: &RegistroLanding) -> DatosDeLead<'_> {
             ("utm_medium", o.utm_medium.as_deref()),
             ("utm_campaign", o.utm_campaign.as_deref()),
             ("utm_content", o.utm_content.as_deref()),
+            ("utm_term", o.utm_term.as_deref()),
             ("ctwa_clid", o.ctwa_clid.as_deref()),
             ("fbclid", o.fbclid.as_deref()),
             ("fbp", o.fbp.as_deref()),
@@ -71,7 +74,7 @@ fn datos_de(r: &RegistroLanding) -> DatosDeLead<'_> {
         calificado: r.calificado,
         puntaje: r.puntaje,
         completo: r.completo,
-    }
+    })
 }
 
 impl<A, E, R, C, P, M> ServicioComandosSeguimiento<A, E, R, C, P, M>
@@ -174,7 +177,8 @@ where
         if !registro.consentimiento.otorgado {
             return Err(ErrorRegistro::SinConsentimiento);
         }
-        let nuevo = NuevoLead::validar(datos_de(&registro), self.reloj.ahora())
+        let nuevo = datos_de(&registro)
+            .and_then(|d| NuevoLead::validar(d, self.reloj.ahora()))
             .map_err(|e| ErrorRegistro::DatoInvalido { campo: e.campo })?;
         match self.empresas.estado(empresa).await? {
             Some(EstadoEmpresa::Activa) => {}

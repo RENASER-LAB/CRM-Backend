@@ -18,5 +18,5 @@ pub use atencion::{
 pub use cadencia::{EstadoPaso, PASOS_DE_CADENCIA, PasoCadencia, TareaNueva, cadencia_de, estado_de_paso};
 pub use interaccion::{AutorInteraccion, NuevaInteraccion};
 pub use oportunidad::{CambioDeEtapa, NuevaOportunidad, Oportunidad};
-pub use registro::{DatosDeLead, MAX_RESPUESTA, MAX_RESPUESTAS, NuevoLead};
+pub use registro::{DatosDeLead, MAX_RESPUESTA, MAX_RESPUESTAS, NuevoLead, respuestas_caben};
 pub use valores::{CanalTarea, ErrorDato, Etapa, MotivoPerdida, Origen, TextoInteraccion, TipoInteraccion};

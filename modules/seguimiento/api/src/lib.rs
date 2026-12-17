@@ -52,8 +52,9 @@ pub enum ViaLead {
     FormularioMeta,
 }
 
-/// Lo que la persona aceptó al registrarse: la versión y el texto que vio, desde qué IP y si lo aceptó.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Lo que la persona aceptó al registrarse: la versión y el texto que vio, desde qué IP y si lo aceptó. Su `Debug` no imprime el
+/// texto ni la IP.
+#[derive(Clone, PartialEq, Eq)]
 pub struct ConsentimientoLanding {
     /// La versión del texto (de 1 a 40 caracteres).
     pub version: String,
@@ -69,28 +70,63 @@ pub struct ConsentimientoLanding {
     pub cubre: Vec<CoberturaConsentimiento>,
 }
 
-/// De qué publicidad llegó. Todo es opcional y de 1 a 300 caracteres si viene.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+impl std::fmt::Debug for ConsentimientoLanding {
+    /// Solo la versión, si aceptó y lo que cubre; nunca el texto ni la IP.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConsentimientoLanding")
+            .field("version", &self.version)
+            .field("otorgado", &self.otorgado)
+            .field("cubre", &self.cubre)
+            .finish_non_exhaustive()
+    }
+}
+
+/// De qué publicidad llegó. Todo es opcional y de 1 a 300 caracteres si viene. Su `Debug` no imprime los identificadores de clic ni
+/// de navegador, que señalan a una persona.
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct OrigenLanding {
     pub utm_source: Option<String>,
     pub utm_medium: Option<String>,
     pub utm_campaign: Option<String>,
     pub utm_content: Option<String>,
+    pub utm_term: Option<String>,
     pub ctwa_clid: Option<String>,
     pub fbclid: Option<String>,
     pub fbp: Option<String>,
     pub fbc: Option<String>,
 }
 
-/// Lo que respondió a una pregunta del cuestionario. Una opción múltiple trae varios valores; sin valores, no se guarda.
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl std::fmt::Debug for OrigenLanding {
+    /// Solo la fuente y la campaña; nunca `ctwa_clid`, `fbclid`, `fbp` ni `fbc`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OrigenLanding")
+            .field("utm_source", &self.utm_source)
+            .field("utm_campaign", &self.utm_campaign)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Lo que respondió a una pregunta del cuestionario. Una opción múltiple trae varios valores; sin valores, no se guarda. Su `Debug`
+/// dice cuántos valores trae, no cuáles.
+#[derive(Clone, PartialEq, Eq)]
 pub struct RespuestaLanding {
     pub pregunta_id: PreguntaId,
     pub valores: Vec<String>,
 }
 
-/// Todo lo que seguimiento necesita de quien se registró. El teléfono va en E.164 (`+51987654321`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl std::fmt::Debug for RespuestaLanding {
+    /// La pregunta y cuántos valores; nunca lo que respondió.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RespuestaLanding")
+            .field("pregunta_id", &self.pregunta_id)
+            .field("valores", &self.valores.len())
+            .finish()
+    }
+}
+
+/// Todo lo que seguimiento necesita de quien se registró. El teléfono va en E.164 (`+51987654321`). Su `Debug` no imprime datos
+/// personales: un registro que cae en una traza o en un error no los filtra.
+#[derive(Clone, PartialEq, Eq)]
 pub struct RegistroLanding {
     /// La clave de idempotencia (de 1 a 200 caracteres): el id del registro de la landing o el `leadgen_id` de Meta. Repetirla
     /// con la misma vía devuelve el mismo resultado.
@@ -122,6 +158,20 @@ pub struct RegistroLanding {
     /// Un registro de [`ViaLead::FormularioMeta`] siempre es completo (Meta entrega el formulario entero), diga lo que diga este
     /// campo.
     pub completo: bool,
+}
+
+impl std::fmt::Debug for RegistroLanding {
+    /// De dónde llegó y cuánto trae; nunca el id externo, el nombre, el teléfono, el correo, el texto, la IP ni las respuestas.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RegistroLanding")
+            .field("via", &self.via)
+            .field("marca_id", &self.marca_id)
+            .field("campana_id", &self.campana_id)
+            .field("origen", &self.origen)
+            .field("respuestas", &self.respuestas.len())
+            .field("completo", &self.completo)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Qué hizo un registro. **Quien llama (captación) manda la inscripción, el aviso a Meta y la confirmación UNA sola vez, cuando
@@ -173,7 +223,8 @@ pub enum ErrorRegistro {
     #[error("la empresa no está disponible")]
     EmpresaNoDisponible,
     /// Ese `id_externo` ya es de otro registro: el segundo envío trae OTRO teléfono u otra marca que el primero, y el lead ya es de
-    /// otro contacto o de otra marca, así que no se completa. No se guarda nada; el receptor lo reintenta con un `id_externo` nuevo.
+    /// otro contacto o de otra marca, así que no se completa. El receptor responde el conflicto y la página genera otro `id_externo`:
+    /// reintentar con el mismo no lo arregla. Con los dos envíos a la vez puede quedar guardada la aceptación del segundo (027, límites).
     #[error("el id_externo ya es de otro registro")]
     IdExternoDeOtroRegistro,
     /// La base no respondió: se puede reintentar con el mismo `id_externo`.

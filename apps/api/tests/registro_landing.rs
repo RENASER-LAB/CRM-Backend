@@ -453,6 +453,16 @@ async fn repetir_el_id_externo_no_duplica_nada_tampoco_con_ocho_pedidos_a_la_vez
     }
 }
 
+/// El historial de la oportunidad de `r`: tipo, texto y autor de cada interacción.
+async fn notas(pool: &PgPool, e: &str, r: &LeadRegistrado) -> Vec<(String, String, Option<Uuid>)> {
+    let mut tx = transaccion_de(pool, empresa_de(e)).await.unwrap();
+    sqlx::query_as("SELECT tipo, texto, autor_id FROM seguimiento.interacciones WHERE oportunidad_id = $1")
+        .bind(r.oportunidad.valor())
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap()
+}
+
 #[tokio::test]
 async fn otro_registro_reusa_la_oportunidad_abierta_y_ocho_a_la_vez_dejan_una() {
     // Aceptación: 027-A5
@@ -469,6 +479,16 @@ async fn otro_registro_reusa_la_oportunidad_abierta_y_ocho_a_la_vez_dejan_una() 
         .unwrap();
     assert_eq!(dos.resultado, ResultadoRegistro::Creado { completo: true });
     assert_eq!(dos.oportunidad, uno.oportunidad, "se reusa la abierta");
+    let nota = (
+        "nota".to_owned(),
+        "Se volvió a registrar desde una landing.".to_owned(),
+        None,
+    );
+    assert_eq!(
+        notas(&pool, &e, &uno).await,
+        vec![nota.clone()],
+        "una nota del sistema por registro nuevo"
+    );
     assert_ne!(dos.lead, uno.lead);
     assert_eq!(
         contar(&pool, &e, "seguimiento.tareas").await,
@@ -484,6 +504,16 @@ async fn otro_registro_reusa_la_oportunidad_abierta_y_ocho_a_la_vez_dejan_una() 
         (repetido.lead, repetido.oportunidad, repetido.resultado),
         (dos.lead, uno.oportunidad, ResultadoRegistro::SinCambios)
     );
+    assert_eq!(notas(&pool, &e, &uno).await.len(), 1, "repetir no deja otra nota");
+    let atendido: bool = {
+        let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
+        sqlx::query_scalar("SELECT atendido_en IS NOT NULL FROM seguimiento.oportunidades WHERE id = $1")
+            .bind(uno.oportunidad.valor())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap()
+    };
+    assert!(!atendido, "la nota del sistema no cuenta como atención");
     // Otra marca: otra oportunidad.
     let mut otra = registro(&e, "reg-3", &tel(6));
     otra.marca_id = marca(&e, 2);
@@ -515,10 +545,17 @@ async fn otro_registro_reusa_la_oportunidad_abierta_y_ocho_a_la_vez_dejan_una() 
         })
         .collect();
     let mut oportunidades = std::collections::HashSet::new();
+    let mut ultimo = uno;
     for t in tareas {
-        oportunidades.insert(t.await.unwrap().unwrap().oportunidad);
+        ultimo = t.await.unwrap().unwrap();
+        oportunidades.insert(ultimo.oportunidad);
     }
     assert_eq!(oportunidades.len(), 1);
+    assert_eq!(
+        notas(&pool, &e, &ultimo).await,
+        vec![nota; 7],
+        "la primera crea; las otras siete dejan nota"
+    );
     let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
     let (leads, abiertas): (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM seguimiento.leads WHERE id_externo LIKE 'vivo-%'),
@@ -1497,18 +1534,48 @@ async fn la_auditoria_de_crear_y_completar_no_lleva_datos_personales_y_la_app_so
             assert!(!f.4.contains(dato), "{dato} salió en la auditoría: {}", f.4);
         }
     }
-    // Lo único que la app puede cambiar de un lead: completarlo. Lo demás, no.
-    let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
-    for sql in [
-        "UPDATE seguimiento.leads SET puntaje = 9, calificado = false, completado_en = now()",
-        "UPDATE seguimiento.lead_respuestas SET respuesta = 'otra'",
-    ] {
-        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+    // Lo único que la app puede cambiar de un lead: completar uno incompleto. Uno completo no se toca ni se reabre.
+    let otro = s
+        .registrar(empresa_de(&e), incompleto(&e, "reg-2", &tel(84)))
+        .await
+        .unwrap();
+    let tocar = |sql: &'static str, lead: Uuid| {
+        let (pool, e) = (pool.clone(), e.clone());
+        async move {
+            let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
+            let filas = sqlx::query(sql)
+                .bind(lead)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+            tx.commit().await?;
+            Ok::<u64, sqlx::Error>(filas)
+        }
+    };
+    let reabrir = "UPDATE seguimiento.leads SET completado_en = NULL WHERE id = $1";
+    let cambiar = "UPDATE seguimiento.leads SET puntaje = 9, calificado = false WHERE id = $1";
+    let completar = "UPDATE seguimiento.leads SET puntaje = 9, completado_en = now() WHERE id = $1";
+    for sql in [reabrir, cambiar, completar] {
+        assert_eq!(
+            tocar(sql, r.lead.valor()).await.unwrap(),
+            0,
+            "un lead completo no cambia: {sql}"
+        );
     }
-    tx.commit().await.unwrap();
-    let (_, _, puntaje, respuestas) = estado_del_lead(&pool, &e, r.lead.valor()).await;
-    assert_eq!(puntaje, Some(9));
-    assert!(respuestas.iter().all(|(_, t)| t == "otra"));
+    let (completo, _, puntaje, _) = estado_del_lead(&pool, &e, r.lead.valor()).await;
+    assert_eq!((completo, puntaje), (true, Some(8)));
+    assert_eq!(
+        codigo(tocar(cambiar, otro.lead.valor()).await).as_deref(),
+        Some("42501"),
+        "solo para completarlo"
+    );
+    assert_eq!(tocar(completar, otro.lead.valor()).await.unwrap(), 1);
+    let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
+    sqlx::query("UPDATE seguimiento.lead_respuestas SET respuesta = 'otra'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
@@ -1555,4 +1622,151 @@ async fn la_base_rechaza_un_lead_con_una_marca_que_no_existe_o_de_otra_empresa()
         .unwrap();
     }
     tx.rollback().await.unwrap();
+}
+
+#[test]
+fn un_registro_en_una_traza_no_muestra_datos_personales() {
+    // Aceptación: 027-A21
+    // Seguridad: los tipos públicos y los del dominio se pueden imprimir con `{:?}` (una traza, un error) sin filtrar a la persona.
+    let e = Uuid::from_u128(7).to_string();
+    let mut r = registro(&e, "reg-secreto", &tel(90));
+    r.origen.utm_term = Some("termino-buscado".into());
+    r.origen.fbp = Some("fb.1.navegador".into());
+    let c = &r.consentimiento;
+    let aceptacion = contactos_api::AceptacionDeLanding {
+        nombre: Some(r.nombre.clone()),
+        correo: r.correo.clone(),
+        version: c.version.clone(),
+        texto: c.texto.clone(),
+        ip: c.ip,
+        cubre: c.cubre.clone(),
+        contacto_esperado: None,
+    };
+    let valida = contactos_domain::AceptacionValida::validar(
+        Some(&r.nombre),
+        r.correo.as_deref(),
+        &c.version,
+        &c.texto,
+        c.ip,
+        &c.cubre,
+    )
+    .unwrap();
+    let datos = seguimiento_domain::DatosDeLead {
+        id_externo: &r.id_externo,
+        origen: seguimiento_domain::Origen::Landing,
+        marca: r.marca_id,
+        campana: None,
+        producto: None,
+        codigo_campana: None,
+        nombre: &r.nombre,
+        telefono: &r.telefono,
+        correo: r.correo.as_deref(),
+        consentimiento_version: &c.version,
+        consentimiento_texto: &c.texto,
+        cubre: &c.cubre,
+        publicidad: vec![("fbp", r.origen.fbp.as_deref())],
+        respuestas: vec![(r.respuestas[0].pregunta_id, vec!["Lima"])],
+        calificado: None,
+        puntaje: None,
+        completo: true,
+    };
+    let nuevo =
+        seguimiento_domain::NuevoLead::validar(datos.clone(), time::OffsetDateTime::UNIX_EPOCH).unwrap();
+    for impreso in [
+        format!("{r:?}"),
+        format!("{:?}", r.respuestas),
+        format!("{:?}", r.origen),
+        format!("{c:?}"),
+        format!("{aceptacion:?}"),
+        format!("{valida:?}"),
+        format!("{datos:?}"),
+        format!("{nuevo:?}"),
+    ] {
+        for dato in [
+            "Ana",
+            &tel(90),
+            "ana.perez",
+            "Lima",
+            "Ventas",
+            IP,
+            "Autorizo",
+            "reg-secreto",
+            "IwAR",
+            "fb.1",
+        ] {
+            assert!(!impreso.contains(dato), "{dato} salió en {impreso}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn los_leads_que_ya_existian_quedan_completos_con_la_hora_en_que_llegaron() {
+    // Aceptación: 027-A22
+    // La 0006 sobre una base con un lead viejo: su `completado_en` es su `recibido_en`, no la hora de la migración, y la tabla
+    // sigue con la seguridad por fila forzada. Solo corre hasta la 0006: las siguientes apuntan a otros módulos.
+    let Ok(url_dueno) = std::env::var("TEST_DATABASE_URL_MIGRACIONES") else {
+        assert!(
+            std::env::var("EXIGIR_BD").is_err(),
+            "EXIGIR_BD=1 exige la base de prueba"
+        );
+        return;
+    };
+    let opciones: sqlx::postgres::PgConnectOptions = url_dueno.parse().unwrap();
+    let nombre = format!("landing_vieja_{}", Uuid::new_v4().simple());
+    let admin = PgPool::connect_with(opciones.clone()).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {nombre}")))
+        .execute(&admin)
+        .await
+        .unwrap();
+    let pool = PgPool::connect_with(opciones.database(&nombre)).await.unwrap();
+    for (migraciones, esquema) in [
+        (empresas_outbound::migraciones(), empresas_outbound::ESQUEMA),
+        (usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA),
+        (contactos_outbound::migraciones(), contactos_outbound::ESQUEMA),
+    ] {
+        plataforma::bd::migrar(&pool, migraciones, esquema).await.unwrap();
+    }
+    let mut seguimiento = seguimiento_outbound::migraciones();
+    seguimiento.create_schema(seguimiento_outbound::ESQUEMA);
+    seguimiento.dangerous_set_table_name(format!("{}._sqlx_migrations", seguimiento_outbound::ESQUEMA));
+    seguimiento.run_to(5, &pool).await.unwrap();
+    let empresa: Uuid = sqlx::query_scalar(
+        "INSERT INTO empresas.empresas (nombre, slug) VALUES ('Vieja', 'vieja-landing') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let mut tx = transaccion_de(&pool, EmpresaId::desde(empresa)).await.unwrap();
+    sqlx::query(
+        "WITH c AS (INSERT INTO contactos.contactos (empresa_id) VALUES ($1) RETURNING id)
+         INSERT INTO seguimiento.leads (empresa_id, contacto_id, origen, id_externo, recibido_en)
+         SELECT $1, id, 'landing', 'viejo', '2026-11-01T10:00:00-05' FROM c",
+    )
+    .bind(empresa)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    seguimiento.run_to(6, &pool).await.unwrap();
+    let mut tx = transaccion_de(&pool, EmpresaId::desde(empresa)).await.unwrap();
+    let iguales: Vec<bool> = sqlx::query_scalar("SELECT completado_en = recibido_en FROM seguimiento.leads")
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    let forzada: bool = sqlx::query_scalar(
+        "SELECT relforcerowsecurity FROM pg_class WHERE oid = 'seguimiento.leads'::regclass",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    pool.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {nombre} WITH (FORCE)"
+    )))
+    .execute(&admin)
+    .await
+    .unwrap();
+    assert_eq!(iguales, vec![true]);
+    assert!(forzada, "la seguridad por fila sigue forzada");
 }

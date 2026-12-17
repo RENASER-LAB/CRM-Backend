@@ -81,7 +81,8 @@ fn datos_originales(n: &NuevoLead) -> Option<String> {
 impl EscrituraSeguimientoPg {
     /// Un intento de registrar, en una sola transacción: el lead con `ON CONFLICT DO NOTHING` (si no inserta, otro pedido ya
     /// lo guardó), sus respuestas, la oportunidad con `ON CONFLICT` sobre el índice parcial (si no inserta, se toma la abierta
-    /// que ya había; si esa se cerró entremedio, hay que reintentar) y, si la creó, su historial y su cadencia. Anota
+    /// que ya había y se le deja una nota de que la persona volvió a registrarse; si esa se cerró entremedio, hay que reintentar) y, si
+    /// la creó, su historial y su cadencia. Anota
     /// `registrar_desde_landing` y, si creó la oportunidad, `crear`.
     async fn registrar_una_vez(
         &self,
@@ -152,13 +153,21 @@ impl EscrituraSeguimientoPg {
                 id
             }
             None => {
+                // En la misma sentencia deja la nota en su historial: sin `autor_id`, porque la escribe el sistema.
                 let abierta: Option<Uuid> = sqlx::query_scalar(
-                    "SELECT id FROM seguimiento.oportunidades
-                     WHERE empresa_id = $1 AND contacto_id = $2 AND marca_id = $3 AND etapa NOT IN ('cliente', 'perdido')",
+                    "WITH abierta AS (
+                         SELECT id FROM seguimiento.oportunidades
+                         WHERE empresa_id = $1 AND contacto_id = $2 AND marca_id = $3 AND etapa NOT IN ('cliente', 'perdido')),
+                     nota AS (
+                         INSERT INTO seguimiento.interacciones (empresa_id, contacto_id, oportunidad_id, tipo, texto, creado_en)
+                         SELECT $1, $2, id, 'nota', $4, $5 FROM abierta)
+                     SELECT id FROM abierta",
                 )
                 .bind(empresa.valor())
                 .bind(contacto.valor())
                 .bind(n.marca.valor())
+                .bind(n.nota_de_regreso())
+                .bind(n.ingreso)
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(error_almacen)?;
