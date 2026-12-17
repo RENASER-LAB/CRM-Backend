@@ -35,3 +35,4 @@ verificador independiente. Un commit por cada tarea terminada.
   (017-A47); salida y mensaje se bloquean en el mismo orden contra el 40P01 (017-A48); reenviar vuelve a comprobar el chat y la plantilla
   (017-A49); la conversión `EstadoEntrega` ↔ `Entrega` en un solo lugar (`application/src/entrega.rs`).
 - [x] T20 Rama al día (`main`, `feature/fase-3-contactos`, `feature/usuarios-con-permiso`), `verificar.sh` y `e2e.sh` en 0, y subida.
+- [x] T23 Issue #28 (D16): el teléfono repetido de otra empresa es 409 `alta_no_disponible` para el Administrador y `ya_existe_en_otra_empresa` para admin-plataforma, sin lecturas que salten la seguridad por fila (017-A50).

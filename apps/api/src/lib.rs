@@ -3,6 +3,7 @@
 
 mod agente;
 pub mod auditoria;
+mod aviso_ia;
 mod avisos;
 mod roles_base;
 mod trabajador_publicaciones;
@@ -12,6 +13,7 @@ pub use agente::{
     trabajador_de_publicaciones,
 };
 use auditoria::{ServicioAuditoria, Unidas};
+pub use aviso_ia::AvisoACoordinacion;
 use avisos::ComandosUsuariosConAviso;
 use axum::Router;
 use axum::http::header;

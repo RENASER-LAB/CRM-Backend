@@ -3,7 +3,7 @@
 use crate::ports::outbound::{ErrorContacto, ErrorGuardar};
 use conversaciones_api::ErrorSalida;
 use conversaciones_domain::{CursorInvalido, ErrorChat, ErrorDato};
-use kernel::ErrorAlmacen;
+use kernel::{Acceso, Actor, ErrorAlmacen};
 
 /// Por qué falló un caso de uso de chats.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -33,8 +33,29 @@ pub enum ErrorChats {
     /// Ya hay otro con ese valor (el teléfono o el `client_id` de un número, el nombre de una plantilla en su número).
     #[error("ya existe otro con ese {0}")]
     YaExiste(&'static str),
+    /// Lo que se quiere dar de alta ya es de OTRA empresa. Solo lo recibe admin-plataforma; el Administrador de una empresa recibe
+    /// [`Self::AltaNoDisponible`], que no dice de quién es (issue #28).
+    #[error("ese {0} ya es de otra empresa")]
+    EnOtraEmpresa(&'static str),
+    /// El alta no se pudo hacer y no se dice por qué: el valor puede ser de otra empresa, y eso no se cuenta.
+    #[error("no se pudo dar de alta")]
+    AltaNoDisponible,
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
+}
+
+impl ErrorChats {
+    /// Pasa el error del almacén al de quien lo pidió: admin-plataforma sí recibe el motivo real de un valor que ya es de otra
+    /// empresa ([`Self::EnOtraEmpresa`]) y los demás, el genérico ([`Self::AltaNoDisponible`]). Lo usan las altas de números y de
+    /// canales de [`crate::use_cases`].
+    pub(crate) fn para(actor: &Actor, e: ErrorGuardar) -> Self {
+        match e {
+            ErrorGuardar::EnOtraEmpresa(campo) if actor.administrar_plataforma() == Acceso::Permitido => {
+                Self::EnOtraEmpresa(campo)
+            }
+            otro => otro.into(),
+        }
+    }
 }
 
 impl From<CursorInvalido> for ErrorChats {
@@ -53,6 +74,8 @@ impl From<ErrorGuardar> for ErrorChats {
             ErrorGuardar::LineaNoExiste => Self::LineaNoExiste,
             ErrorGuardar::IdExternoRepetido => Self::IdExternoRepetido,
             ErrorGuardar::YaExiste(campo) => Self::YaExiste(campo),
+            // Sin saber quién pregunta, lo ajeno no se cuenta; el caso de uso lo cambia para admin-plataforma ([`Self::para`]).
+            ErrorGuardar::EnOtraEmpresa(_) => Self::AltaNoDisponible,
             ErrorGuardar::CanalDeWhatsapp => Self::DatoInvalido(ErrorDato::nuevo(
                 "canal",
                 "es un número de WhatsApp: su nombre y su marca se editan en las líneas",
