@@ -42,5 +42,8 @@ están en `docs/api/openapi.json`, que no existe en esta rama; se suman cuando e
 - [x] B7 Composición en `apps/api`, configuración, contrato OpenAPI y topes de `sentencias.rs`.
 - [x] B8 Realm de prueba (`crm-invitaciones`), E2E con Keycloak y Mailpit, pruebas de seguridad demostradas fallando.
 
+- [x] B9 Revisión: la regla del Administrador (013-R13, issue #45) con una sola función de regla, los topes de correo (013-R14), la
+      vista con el `es_sistema` real, el token del enlace en el fragmento (`#token=`) y los comentarios que faltaban.
+
 ## Pieza D · Marcas por persona
 Se detalla al empezar.

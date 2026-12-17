@@ -78,6 +78,17 @@ Tabla `<esquema>.auditoria` en cada módulo, con esta forma exacta:
 11. **[013-R11]** Lo que pide la IA queda con `actor_tipo = ia`, la herramienta, la persona en cuyo nombre se pidió y si se
     hizo o se negó.
 12. *(pendiente: pieza D, spec 019)* 013-R12: El Administrador asigna marcas a una persona; quien tiene marcas asignadas solo ve lo de esas marcas.
+13. **[013-R13]** Solo un Administrador activo de la empresa, o admin-plataforma, puede DAR o QUITAR el rol de Administrador, en tres
+    acciones: invitar, agregar una persona y cambiarle el rol (hacia Administrador y desde Administrador); y solo ellos pueden
+    SUSPENDER o REACTIVAR a un Administrador (decisión del dueño del 2026-12-17): cinco acciones, una sola regla. Quien solo tiene
+    `personas:manejar` o `invitaciones:manejar` maneja los demás roles y a las demás personas; si toca el de Administrador (o a
+    uno), 403 `solo_administrador` y no se guarda nada (ni correo ni cuenta de Keycloak). La regla es una sola (`Facultad::puede_cambiar_rol`, en `usuarios-domain`) y se comprueba contra
+    el rol vigente en la misma transacción que escribe (issue #45, decisión del dueño del 2026-12-16).
+14. **[013-R14]** Topes contra el abuso del correo (decisión del dueño, 2026-12-16): una invitación se manda como máximo 5 veces (el
+    primer envío cuenta), con al menos 1 minuto entre dos envíos, y una empresa crea como máximo 50 invitaciones en 24 horas. Se
+    hacen cumplir en la base, dentro de la misma transacción, y aguantan pedidos simultáneos. Al pasarse, 429 con un código propio
+    (`demasiados_envios`, `envio_muy_reciente`, `demasiadas_invitaciones`) y no se manda correo ni se llama a Keycloak. La hora sale
+    del `Reloj` del caso de uso, no del dominio.
 
 ## Terminado
 Por pieza: `scripts/verificar.sh` en 0 (aceptación con estos ids, pruebas de seguridad demostradas fallando, `cargo audit`

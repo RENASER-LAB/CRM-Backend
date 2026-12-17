@@ -147,8 +147,9 @@ sabe, como `propias` en la 0003): el cliente fija `app.token_hash` en la transac
 
 **Token.** 64 caracteres hexadecimales de dos `Uuid::new_v4` (el generador del sistema operativo; `uuid` ya está aprobado), detrás de
 un puerto de generación (ARCH-05). El hash lo calcula PostgreSQL (`sha256`, función de serie desde la 11), así no entra ningún
-crate de criptografía (`no-inventar.md`). El enlace del correo es `{CRM_URL_APP}/aceptar-invitacion?token=…` (ruta del frontend por
-confirmar).
+crate de criptografía (`no-inventar.md`). El enlace del correo es `{CRM_URL_APP}/aceptar-invitacion#token=…` (ruta del frontend por
+confirmar): el token va en el FRAGMENTO, no en la query, porque el navegador no manda el fragmento al servidor y así no sale en el
+`Referer` ni en los registros de un proxy; el frontend lo lee de `location.hash`.
 
 **Rutas** (CQRS: los `GET` son consultas y el resto, comandos):
 | Ruta | Permiso | Qué hace |
@@ -190,9 +191,38 @@ transacción. Sin el correo ni el nombre (datos personales) ni el token: `cambio
 
 **Decisiones por confirmar con el dueño.** (1) Vigencia de 7 días. (2) `acceso` obligatorio en el cuerpo (el frontend de hoy no lo manda).
 (3) Al anular, la cuenta de Keycloak ya creada NO se borra (sin credenciales no entra; el realm no tiene registro abierto). (4) El
-enlace `…/aceptar-invitacion?token=` y `CRM_URL_APP`. (5) El token viaja en el cuerpo del correo en claro y queda en
-`notificaciones.envios` hasta que ese módulo limpie sus cuerpos. (6) Con el rol de la invitación borrado o cambiado, se usa el rol
+enlace `…/aceptar-invitacion#token=` y `CRM_URL_APP`. (5) El token viaja en el cuerpo del correo en claro y queda en
+`notificaciones.envios` hasta que ese módulo limpie sus cuerpos (issue #58). (6) Con el rol de la invitación borrado o cambiado, se usa el rol
 guardado. (7) Una persona bloqueada que acepta queda con membresía pero sin acceso.
+
+**Revisión de la pieza (B9).**
+- **Rol de Administrador (013-R13, issue #45).** UNA función de regla, `Facultad::puede_cambiar_rol(antes, despues)` en
+  `usuarios-domain/src/administrador.rs`, para invitar, agregar y cambiar de rol (en los dos sentidos). El caso de uso saca la
+  `Facultad` del actor (`Facultad::de`: admin-plataforma o membresía ACTIVA de la empresa con el rol Administrador) y se la pasa al
+  puerto de escritura; el adaptador aplica la regla DENTRO de la transacción que escribe y con la fila que esa misma sentencia
+  devolvió (`RETURNING` con el rol de antes, `old.rol_id`, y el de ahora), así que no hay carrera: si no se cumple sale sin confirmar
+  y se deshace todo. El rol de Administrador se reconoce por el dato de la base (`es_sistema` y el nombre del rol base; los dos los
+  escribe el sistema, nadie crea ni renombra roles y el nombre es único por empresa), nunca por un texto de la petición. Sin
+  sentencias de más: el rol viene en las mismas sentencias que ya escribían. Respuesta: 403 `solo_administrador`. **Ampliación
+  (decisión del dueño, 2026-12-17):** suspender y reactivar a un Administrador pasa por la MISMA función (cinco acciones en total):
+  el rol que se mira es el vigente de la fila que el `UPDATE` de estado acaba de escribir, y la regla es
+  `puede_cambiar_rol(Some(es_administrador), es_administrador)`. Quien solo maneja personas suspende y reactiva a los demás roles
+  como siempre.
+- **Topes contra el abuso del correo (013-R14).** Máximo 5 envíos por invitación (el primero cuenta), 1 minuto entre envíos y 50
+  invitaciones por empresa en 24 horas (constantes en `usuarios-domain`). La hora sale del `Reloj` del caso de uso y viaja al
+  almacén (`ahora`). Nueva columna `ultimo_envio_en` en la 0015 (sin tabla nueva). Reenviar es un solo `UPDATE` con los dos topes en
+  su `WHERE` (el segundo de dos reenvíos simultáneos espera la fila y vuelve a mirar). Crear toma un candado de aviso de PostgreSQL
+  por empresa (`pg_advisory_xact_lock`, hasta el fin de la transacción) y cuenta e inserta en UNA sentencia que arranca después del
+  candado: contar sin candado deja pasar a las simultáneas. Al pasarse, el almacén devuelve el tope ANTES de que el caso de uso
+  llame a Keycloak o al correo. HTTP: 429 `demasiados_envios`, `envio_muy_reciente` o `demasiadas_invitaciones` (`ErrorHttp::
+  demasiadas_solicitudes`).
+- **Decisión consciente: cuenta de Keycloak que ya existe.** Si la cuenta ya existe y está SIN verificar, se le piden por correo la
+  verificación, la contraseña y el segundo factor (`VERIFY_EMAIL`, `UPDATE_PASSWORD`, `CONFIGURE_TOTP`); si ya está VERIFICADA (la
+  persona ya entró alguna vez), no se le pide nada, para que quien invita no pueda obligar a una cuenta ajena a rehacer su
+  contraseña ni su segundo factor.
+- **El token no es un identificador.** Sigue con dos `Uuid::new_v4` (es un secreto de 244 bits al azar, no un id de fila): los
+  identificadores de filas van en UUID v7 y los crea la base con `uuidv7()`, pero un v7 lleva la hora y es predecible en parte.
+- **Menores.** La vista de una invitación trae el `es_sistema` real del rol; el enlace lleva el token en el fragmento (`#token=`).
 
 **Pruebas.** Dominio (estados, vigencia, correo, token), casos de uso con dobles (orden, errores, nada pasa sin permiso), integración
 contra PostgreSQL (seguridad por fila, `por_token`, carrera de dos aceptaciones, auditoría atómica, sin `DELETE`), adaptador de Keycloak

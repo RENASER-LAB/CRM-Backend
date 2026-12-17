@@ -429,7 +429,7 @@
         ],
         "operationId": "agregarUsuario",
         "summary": "Agrega una persona a la empresa",
-        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Si el correo ya existe en otra empresa se reutiliza la persona (una sola por correo); dos veces en la misma empresa es 409 `ya_existe`. Un `rol_id` que no es de la empresa es 422 con `campo` = `rol_id`.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Si el correo ya existe en otra empresa se reutiliza la persona (una sola por correo); dos veces en la misma empresa es 409 `ya_existe`. Un `rol_id` que no es de la empresa es 422 con `campo` = `rol_id`. Dar el rol de Administrador solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -598,7 +598,7 @@
         ],
         "operationId": "cambiarRolUsuario",
         "summary": "Cambia el rol de una persona",
-        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Exige la `version` leída: si otra edición se adelantó responde 409 `conflicto_version`.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Exige la `version` leída: si otra edición se adelantó responde 409 `conflicto_version`. Dar o quitar el rol de Administrador (cambiar HACIA él o DESDE él) solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y el rol no cambia.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -668,7 +668,7 @@
         ],
         "operationId": "suspenderUsuario",
         "summary": "Suspende la membresía de una persona",
-        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. No se borra. Repetirlo no cambia nada.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. No se borra. Repetirlo no cambia nada. Suspender o reactivar a un Administrador solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y el estado no cambia.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -719,7 +719,7 @@
         ],
         "operationId": "activarUsuario",
         "summary": "Reactiva la membresía de una persona",
-        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Repetirlo no cambia nada.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Repetirlo no cambia nada. Suspender o reactivar a un Administrador solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y el estado no cambia.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -4607,7 +4607,7 @@
         ],
         "operationId": "invitarPersona",
         "summary": "Invita a una persona por correo con un rol",
-        "description": "Solo quien tiene el permiso `invitaciones:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Guarda la invitación (con el token solo como hash), le crea la cuenta en Keycloak si `acceso` es `contrasena` y manda el correo con el enlace de un solo uso. Una segunda invitación pendiente al mismo correo es 409 `invitacion_pendiente`; una persona que ya está en la empresa, 409 `ya_existe`; un `rol_id` que no es de la empresa, 422 con `campo` = `rol_id`. Si Keycloak o el correo fallan, la invitación queda pendiente y responde 503 `envio_fallido` (se repite con «reenviar»); con `contrasena` y sin cuenta de servicio configurada, 503 `cuentas_no_configuradas`.",
+        "description": "Solo quien tiene el permiso `invitaciones:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Guarda la invitación (con el token solo como hash), le crea la cuenta en Keycloak si `acceso` es `contrasena` y manda el correo con el enlace de un solo uso. Una segunda invitación pendiente al mismo correo es 409 `invitacion_pendiente`; una persona que ya está en la empresa, 409 `ya_existe`; un `rol_id` que no es de la empresa, 422 con `campo` = `rol_id`. Si Keycloak o el correo fallan, la invitación queda pendiente y responde 503 `envio_fallido` (se repite con «reenviar»); con `contrasena` y sin cuenta de servicio configurada, 503 `cuentas_no_configuradas`. Dar el rol de Administrador solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y no se guarda ni se manda nada. Tope contra el abuso del correo: una empresa crea como máximo 50 invitaciones en 24 horas; si se pasa, 429 `demasiadas_invitaciones`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -4657,6 +4657,9 @@
           },
           "422": {
             "$ref": "#/components/responses/DatoInvalido"
+          },
+          "429": {
+            "$ref": "#/components/responses/DemasiadasSolicitudes"
           },
           "500": {
             "$ref": "#/components/responses/Interno"
@@ -4720,7 +4723,7 @@
         ],
         "operationId": "reenviarInvitacion",
         "summary": "Reenvía una invitación con un token nuevo",
-        "description": "Solo `invitaciones:manejar`. Cambia el token (el enlace anterior deja de servir), renueva el plazo a 7 días y vuelve a mandar el correo y, si entra con contraseña, el de Keycloak. Sirve también para completar una invitación que quedó guardada pero no salió. Una ya aceptada o anulada es 409 `invitacion_cerrada`; una de otra empresa, 404.",
+        "description": "Solo `invitaciones:manejar`. Cambia el token (el enlace anterior deja de servir), renueva el plazo a 7 días y vuelve a mandar el correo y, si entra con contraseña, el de Keycloak. Sirve también para completar una invitación que quedó guardada pero no salió. Una ya aceptada o anulada es 409 `invitacion_cerrada`; una de otra empresa, 404. Tope contra el abuso del correo: una invitación se manda como máximo 5 veces (el primer envío cuenta) y con al menos un minuto entre dos envíos; si se pasa, 429 `demasiados_envios` o `envio_muy_reciente`, sin correo ni llamada a Keycloak.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -4754,6 +4757,9 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflicto"
+          },
+          "429": {
+            "$ref": "#/components/responses/DemasiadasSolicitudes"
           },
           "500": {
             "$ref": "#/components/responses/Interno"
@@ -5340,7 +5346,7 @@
         }
       },
       "SinPermiso": {
-        "description": "403 `sin_permiso`: tienes sesión, pero tu rol no te permite hacer esto.",
+        "description": "403 `sin_permiso`: tienes sesión, pero tu rol no te permite hacer esto. También 403 `solo_administrador`: tienes el permiso, pero dar o quitar el rol de Administrador (al invitar, agregar una persona o cambiarle el rol), y suspender o reactivar a un Administrador, es solo de un Administrador de la empresa o de admin-plataforma.",
         "content": {
           "application/json": {
             "schema": {
@@ -5411,6 +5417,16 @@
       },
       "NoDisponible": {
         "description": "503: `no_disponible` (la base o Keycloak no responden) o `tiempo_agotado` (el pedido pasó el tiempo máximo y se cortó). Se puede reintentar.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "DemasiadasSolicitudes": {
+        "description": "429 con un código propio: se pasó un tope contra el abuso del correo. No se guardó ni se mandó nada (ni correo ni cuenta de Keycloak). Los códigos son `demasiados_envios` (la invitación ya se mandó 5 veces), `envio_muy_reciente` (hay que esperar un minuto entre dos envíos de la misma invitación) y `demasiadas_invitaciones` (la empresa ya creó 50 en las últimas 24 horas).",
         "content": {
           "application/json": {
             "schema": {
@@ -9391,7 +9407,7 @@
           "token": {
             "type": "string",
             "maxLength": 128,
-            "description": "El token del enlace del correo.",
+            "description": "El token del enlace del correo: va en el fragmento del enlace (`…/aceptar-invitacion#token=<token>`), no en la query, así no sale en el `Referer` ni en los registros de un proxy.",
             "example": "6f1d4c9ea3b45d6e7f809a1b0b8c7a526f1d4c9ea3b45d6e7f809a1b0b8c7a52"
           }
         }
