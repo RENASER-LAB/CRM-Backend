@@ -1,12 +1,15 @@
 //! Consulta y comando al módulo de contactos por su API pública (`contactos-api`), nunca por sus tablas (ARCH-04).
 
 use contactos_api::{
-    BuscarOCrearContacto, ConsultaContactos, ContactoResumen, ErrorBuscarOCrear, ErrorResumenes,
-    MAX_RESUMENES,
+    AceptacionDeLanding, BuscarOCrearContacto, ConsultaContactos, ContactoResumen, ErrorAceptacion,
+    ErrorBuscarOCrear, ErrorResumenes, MAX_RESUMENES, RegistrarAceptacionDeLanding,
 };
 use kernel::{ContactoId, EmpresaId, ErrorAlmacen};
 use seguimiento_application::ContactoVista;
-use seguimiento_application::ports::outbound::{ErrorContacto, LeerContactos, ResolverContacto};
+use seguimiento_application::ports::outbound::{
+    AceptacionParaContactos, AceptarEnContactos, ErrorAceptarContacto, ErrorContacto, LeerContactos,
+    ResolverContacto,
+};
 use std::sync::Arc;
 
 /// Implementa los dos puertos de contactos de seguimiento con la API de contactos: el servicio de comandos (`B`) busca o crea
@@ -64,5 +67,40 @@ impl<B: BuscarOCrearContacto, Q: ConsultaContactos> LeerContactos for ContactosP
             }
         }
         Ok(vistas)
+    }
+}
+
+impl<B: RegistrarAceptacionDeLanding, Q: Send + Sync> AceptarEnContactos for ContactosPorApi<B, Q> {
+    /// Pide con [`RegistrarAceptacionDeLanding::registrar_aceptacion_de_landing`], que busca o crea el contacto y guarda la prueba
+    /// del consentimiento, rellena el nombre y suma el correo en una sola transacción de contactos, y traduce sus errores a los
+    /// de seguimiento.
+    async fn aceptar_desde_landing(
+        &self,
+        empresa: EmpresaId,
+        telefono: &str,
+        a: AceptacionParaContactos,
+    ) -> Result<ContactoId, ErrorAceptarContacto> {
+        let aceptacion = AceptacionDeLanding {
+            nombre: Some(a.nombre),
+            correo: a.correo,
+            version: a.version,
+            texto: a.texto,
+            ip: a.ip,
+            cubre: a.cubre,
+            contacto_esperado: a.contacto_esperado,
+        };
+        match self
+            .0
+            .registrar_aceptacion_de_landing(empresa, telefono, aceptacion)
+            .await
+        {
+            Ok(contacto) => Ok(contacto),
+            Err(ErrorAceptacion::DatoInvalido { campo }) => Err(ErrorAceptarContacto::DatoInvalido(campo)),
+            Err(ErrorAceptacion::TelefonoInvalido) => Err(ErrorAceptarContacto::TelefonoInvalido),
+            Err(ErrorAceptacion::ContactoDistinto) => Err(ErrorAceptarContacto::ContactoDistinto),
+            Err(ErrorAceptacion::EmpresaNoExiste) => Err(ErrorAceptarContacto::EmpresaNoExiste),
+            Err(ErrorAceptacion::EmpresaSuspendida) => Err(ErrorAceptarContacto::EmpresaSuspendida),
+            Err(ErrorAceptacion::Almacen(a)) => Err(ErrorAceptarContacto::Almacen(a)),
+        }
     }
 }

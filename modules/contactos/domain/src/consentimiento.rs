@@ -4,65 +4,21 @@
 use crate::valores::ErrorDato;
 use time::OffsetDateTime;
 
-/// Para qué se le escribe.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Finalidad {
-    Promociones,
-    Recordatorios,
-    Reclutamiento,
+/// Por dónde se le escribe: el tipo es de `kernel`, aquí con su nombre corto.
+pub use kernel::CanalConsentimiento as Canal;
+/// Para qué se le escribe: el tipo es de `kernel` (lo comparten contactos y seguimiento), aquí con su nombre corto.
+pub use kernel::FinalidadConsentimiento as Finalidad;
+
+/// Lee la finalidad desde su texto exacto; otro es un dato inválido del campo `finalidad`. La usan [`NuevoConsentimiento::validar`] y
+/// el adaptador que lee el historial.
+pub fn finalidad_desde_texto(texto: &str) -> Result<Finalidad, ErrorDato> {
+    Finalidad::desde_texto(texto)
+        .ok_or_else(|| ErrorDato::de("finalidad", "usa promociones, recordatorios o reclutamiento"))
 }
 
-impl Finalidad {
-    /// El texto que se guarda en la base y viaja por la API.
-    pub const fn como_texto(self) -> &'static str {
-        match self {
-            Self::Promociones => "promociones",
-            Self::Recordatorios => "recordatorios",
-            Self::Reclutamiento => "reclutamiento",
-        }
-    }
-
-    /// Lee la finalidad desde su texto exacto; otro es un dato inválido.
-    pub fn desde_texto(texto: &str) -> Result<Self, ErrorDato> {
-        match texto {
-            "promociones" => Ok(Self::Promociones),
-            "recordatorios" => Ok(Self::Recordatorios),
-            "reclutamiento" => Ok(Self::Reclutamiento),
-            _ => Err(ErrorDato::de(
-                "finalidad",
-                "usa promociones, recordatorios o reclutamiento",
-            )),
-        }
-    }
-}
-
-/// Por dónde se le escribe.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Canal {
-    Whatsapp,
-    Email,
-    Llamada,
-}
-
-impl Canal {
-    /// El texto que se guarda en la base y viaja por la API.
-    pub const fn como_texto(self) -> &'static str {
-        match self {
-            Self::Whatsapp => "whatsapp",
-            Self::Email => "email",
-            Self::Llamada => "llamada",
-        }
-    }
-
-    /// Lee el canal desde su texto exacto; otro es un dato inválido.
-    pub fn desde_texto(texto: &str) -> Result<Self, ErrorDato> {
-        match texto {
-            "whatsapp" => Ok(Self::Whatsapp),
-            "email" => Ok(Self::Email),
-            "llamada" => Ok(Self::Llamada),
-            _ => Err(ErrorDato::de("canal", "usa whatsapp, email o llamada")),
-        }
-    }
+/// Lee el canal desde su texto exacto; otro es un dato inválido del campo `canal`.
+pub fn canal_desde_texto(texto: &str) -> Result<Canal, ErrorDato> {
+    Canal::desde_texto(texto).ok_or_else(|| ErrorDato::de("canal", "usa whatsapp, email o llamada"))
 }
 
 /// De dónde salió el consentimiento (`manual`, `formulario`, `whatsapp`…): de 1 a 60 caracteres, sin controles.
@@ -90,8 +46,8 @@ impl NuevoConsentimiento {
     /// Valida cada texto con su tipo y devuelve el primer error.
     pub fn validar(finalidad: &str, canal: &str, otorgado: bool, fuente: &str) -> Result<Self, ErrorDato> {
         Ok(Self {
-            finalidad: Finalidad::desde_texto(finalidad)?,
-            canal: Canal::desde_texto(canal)?,
+            finalidad: finalidad_desde_texto(finalidad)?,
+            canal: canal_desde_texto(canal)?,
             otorgado,
             fuente: fuente_valida(fuente)?,
         })
@@ -149,19 +105,5 @@ mod pruebas {
             "fuente"
         );
         assert!(NuevoConsentimiento::validar("promociones", "email", false, &"x".repeat(60)).is_ok());
-    }
-
-    #[test]
-    fn las_listas_vuelven_a_su_texto() {
-        for f in [
-            Finalidad::Promociones,
-            Finalidad::Recordatorios,
-            Finalidad::Reclutamiento,
-        ] {
-            assert_eq!(Finalidad::desde_texto(f.como_texto()).unwrap(), f);
-        }
-        for c in [Canal::Whatsapp, Canal::Email, Canal::Llamada] {
-            assert_eq!(Canal::desde_texto(c.como_texto()).unwrap(), c);
-        }
     }
 }

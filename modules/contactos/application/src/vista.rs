@@ -1,7 +1,7 @@
 //! Lo que el módulo devuelve hacia afuera: datos simples, independientes del dominio (ARCH-03). Las consultas las arman
 //! directo desde la base; los comandos, desde la entidad (los `From` viven en `use_cases/comandos.rs`).
 
-use contactos_api::ContactoResumen;
+use contactos_api::{ContactoResumen, DocumentoContacto};
 use contactos_domain::{Contacto, IdentidadId, TipoIdentidad};
 use kernel::{ContactoId, Version};
 use time::OffsetDateTime;
@@ -59,5 +59,9 @@ pub fn resumen_de(c: &Contacto) -> ContactoResumen {
         telefono: principal(TipoIdentidad::Telefono),
         correo: principal(TipoIdentidad::Email),
         whatsapp_id: principal(TipoIdentidad::WhatsappId),
+        documento: c.documento.as_ref().map(|d| DocumentoContacto {
+            tipo: d.tipo.como_texto().to_owned(),
+            numero: d.numero.como_texto().to_owned(),
+        }),
     }
 }

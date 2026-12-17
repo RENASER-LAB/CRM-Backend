@@ -3,8 +3,8 @@
 //! falla no queda fila, y si la fila falla no se guarda el cambio (015-R12).
 
 use contactos_domain::{
-    CambiosContacto, Consentimiento, Contacto, IdentidadId, NuevaIdentidad, NuevoConsentimiento,
-    NuevoContacto, Telefono,
+    AceptacionValida, CambiosContacto, Consentimiento, Contacto, IdentidadId, NuevaIdentidad,
+    NuevoConsentimiento, NuevoContacto, Telefono,
 };
 use kernel::{Autor, ContactoId, EmpresaId, ErrorAlmacen, Version};
 use std::future::Future;
@@ -88,7 +88,8 @@ pub trait GuardarIdentidad: Send + Sync {
 
 /// Escribir consentimientos.
 pub trait GuardarConsentimiento: Send + Sync {
-    /// Agrega una fila al historial del contacto con la hora del servidor; nunca cambia las anteriores.
+    /// Agrega una fila al historial del contacto con la hora del servidor; nunca cambia las anteriores. Antes bloquea la fila del
+    /// contacto, igual que la aceptación de una landing, para que dos altas o bajas a la vez queden en orden.
     /// [`ErrorGuardar::NoExiste`] si el contacto no es de la empresa. Anota `registrar_consentimiento`.
     fn registrar(
         &self,
@@ -97,4 +98,33 @@ pub trait GuardarConsentimiento: Send + Sync {
         contacto: ContactoId,
         nuevo: &NuevoConsentimiento,
     ) -> impl Future<Output = Result<Consentimiento, ErrorGuardar>> + Send;
+}
+
+/// Por qué no se pudo guardar la aceptación de una landing.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ErrorAceptar {
+    /// El teléfono es de otro contacto que el esperado: no se guardó nada, ni un contacto nuevo.
+    #[error("el teléfono es de otro contacto")]
+    ContactoDistinto,
+    #[error(transparent)]
+    Almacen(#[from] ErrorAlmacen),
+}
+
+/// Escribir la aceptación que una persona da al llenar una landing.
+pub trait GuardarAceptacionDeLanding: Send + Sync {
+    /// En UNA transacción fijada a la empresa: busca o crea el contacto con ese teléfono (la misma lógica de
+    /// [`GuardarContacto::buscar_o_crear_por_telefono`], idempotente y segura con pedidos a la vez) y, si `esperado` es `Some` y el
+    /// contacto es otro, [`ErrorAceptar::ContactoDistinto`] sin dejar nada. Con el contacto bloqueado, agrega al historial una fila
+    /// por cada cobertura de la aceptación con versión, texto e IP (también a quien se había dado de baja: es una fila nueva y la
+    /// baja anterior no se toca; la misma prueba ya vigente no se repite), rellena el nombre solo si estaba vacío, suma el correo si
+    /// es libre y anota `aceptar_desde_landing` (sin datos personales). Si algo falla no queda nada, ni el contacto nuevo.
+    /// Devuelve el id del contacto.
+    fn aceptar_desde_landing(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        telefono: &Telefono,
+        esperado: Option<ContactoId>,
+        aceptacion: &AceptacionValida,
+    ) -> impl Future<Output = Result<ContactoId, ErrorAceptar>> + Send;
 }

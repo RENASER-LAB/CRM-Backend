@@ -3,8 +3,8 @@
 
 use contactos_application::{ConsentimientoVista, ContactoVista, IdentidadVista};
 use contactos_domain::{
-    Canal, Consentimiento, Contacto, Documento, ErrorDato, Finalidad, Identidad, IdentidadId, NombreContacto,
-    TipoDocumento, TipoIdentidad,
+    Consentimiento, Contacto, Documento, ErrorDato, Identidad, IdentidadId, NombreContacto, TipoDocumento,
+    TipoIdentidad, canal_desde_texto, finalidad_desde_texto,
 };
 use kernel::{ContactoId, EmpresaId, ErrorAlmacen, Version};
 use plataforma::bd::error_almacen;
@@ -86,8 +86,8 @@ impl FilaContacto {
         (0..n)
             .map(|i| {
                 Ok(Consentimiento {
-                    finalidad: Finalidad::desde_texto(&self.consent_finalidades[i]).map_err(corrupto)?,
-                    canal: Canal::desde_texto(&self.consent_canales[i]).map_err(corrupto)?,
+                    finalidad: finalidad_desde_texto(&self.consent_finalidades[i]).map_err(corrupto)?,
+                    canal: canal_desde_texto(&self.consent_canales[i]).map_err(corrupto)?,
                     otorgado: self.consent_otorgados[i],
                     fuente: self.consent_fuentes[i].clone(),
                     registrado_en: self.consent_registrados[i],
