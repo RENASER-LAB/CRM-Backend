@@ -434,7 +434,13 @@ async fn si_la_fila_de_auditoria_falla_el_cambio_de_usuarios_no_se_guarda() {
     );
     let r = plataforma::auditoria::con_id_de_pedido(
         id_que_rompe_la_auditoria(),
-        escritura.cambiar_estado(&autor, e, juan_id, EstadoMembresia::Suspendida),
+        escritura.cambiar_estado(
+            &autor,
+            e,
+            juan_id,
+            EstadoMembresia::Suspendida,
+            usuarios_domain::Facultad::ConAdministrador,
+        ),
     )
     .await;
     assert!(r.is_err(), "si la fila falla, el cambio falla");
@@ -455,7 +461,13 @@ async fn si_la_fila_de_auditoria_falla_el_cambio_de_usuarios_no_se_guarda() {
     let marketing = kernel::RolId::desde(uuid(&rol(&app, &empresa, "Marketing").await));
     let r = plataforma::auditoria::con_id_de_pedido(
         id_que_rompe_la_auditoria(),
-        escritura.agregar(&autor, e, &nuevo, marketing),
+        escritura.agregar(
+            &autor,
+            e,
+            &nuevo,
+            marketing,
+            usuarios_domain::Facultad::ConAdministrador,
+        ),
     )
     .await;
     assert!(r.is_err());
@@ -689,7 +701,13 @@ async fn lo_que_pide_la_ia_queda_con_su_herramienta_la_persona_y_si_se_hizo_o_se
     .await
     .unwrap();
     EscrituraUsuariosPg::nuevo(pool.clone())
-        .cambiar_estado(&suspender, e, juan, EstadoMembresia::Suspendida)
+        .cambiar_estado(
+            &suspender,
+            e,
+            juan,
+            EstadoMembresia::Suspendida,
+            usuarios_domain::Facultad::ConAdministrador,
+        )
         .await
         .unwrap();
     // Negado: lo que la IA pidió y no se le dejó hacer también queda, sin cambios.

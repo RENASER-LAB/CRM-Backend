@@ -1491,6 +1491,24 @@
       "serviceAccountsEnabled": false
     },
     {
+      "clientId": "crm-invitaciones",
+      "description": "Cuenta de servicio de las invitaciones (spec 013, D2): solo manage-users del realm crm; con el scope kc-admin-api que exige Keycloak 26.8.2. Secreto solo de desarrollo.",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "solo-desarrollo-crm-invitaciones",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": [
+        "kc-admin-api",
+        "basic",
+        "roles"
+      ],
+      "optionalClientScopes": []
+    },
+    {
       "clientId": "crm-pruebas",
       "description": "Solo para el E2E y pruebas en local: pide tokens con usuario y clave. Nunca en producción.",
       "enabled": true,
@@ -1790,6 +1808,16 @@
           "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\",\"secretEncoding\":\"BASE32\"}"
         }
       ]
+    },
+    {
+      "username": "service-account-crm-invitaciones",
+      "enabled": true,
+      "serviceAccountClientId": "crm-invitaciones",
+      "clientRoles": {
+        "realm-management": [
+          "manage-users"
+        ]
+      }
     }
   ],
   "directGrantFlow": "direct grant crm",

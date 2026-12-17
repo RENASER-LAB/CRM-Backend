@@ -41,11 +41,12 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     }
     let pool = bd::conectar(&config.url_bd, config.max_conexiones).await?;
     let app = http::con_cors(
-        crm_api::aplicacion_con_archivos(
+        crm_api::aplicacion_entera(
             pool.clone(),
             config.tiempo_pedido,
             config.keycloak.clone(),
             Some(config.agente.dir_archivos.clone()),
+            config.invitaciones.clone(),
         )?,
         &config.origenes_cors,
     );

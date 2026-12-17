@@ -12,11 +12,20 @@ usuarios-api.workspace = true
 usuarios-application.workspace = true
 usuarios-domain.workspace = true
 empresas-api.workspace = true
+notificaciones-api.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 uuid.workspace = true
 time.workspace = true
 tracing.workspace = true
+oauth2.workspace = true
+reqwest.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true
