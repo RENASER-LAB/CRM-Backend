@@ -2,10 +2,11 @@
 //! `ia` o `publicaciones`, cuyo destino ya existe en la base, tiene su clave foránea real. Compara el diseño con `pg_constraint`
 //! de una base migrada por completo (en el orden de `crm_api::migrar`).
 //!
-//! Dos reglas de comparación, escritas aquí porque el diseño y las migraciones difieren a propósito:
-//! * `empresa_id` no cuenta: las hijas llevan la empresa en una clave compuesta, y quien actúa (`titular_id`, `autor_id`…)
-//!   apunta a `usuarios.usuarios (id)` sin ella, porque un admin de plataforma actúa sin ser miembro de la empresa.
-//! * El diseño apunta a `membresias` y las migraciones a `usuarios` en esas columnas ([`EQUIVALENTES`]).
+//! Dos reglas de comparación, escritas aquí porque el diseño y las migraciones difieren a propósito. Primera: `empresa_id` no
+//! cuenta, porque las hijas llevan la empresa en una clave compuesta y quien actúa (`titular_id`, `autor_id`…) apunta a
+//! `usuarios.usuarios (id)` sin ella (un admin de plataforma actúa sin ser miembro de la empresa). Segunda: el diseño apunta
+//! a `membresias` y las migraciones a `usuarios` en esas columnas ([`EQUIVALENTES`]).
+//!
 //! Lo que el diseño tiene y todavía no se puede poner va en [`EXCEPCIONES`], con su razón: no hay otra forma de saltarse la
 //! comparación. Si bd.sql cambia de formato, el análisis falla en vez de dejar de comparar.
 //!
@@ -37,33 +38,37 @@ struct Clave {
     con_empresa: bool,
 }
 
-/// Lee de `bd.sql` las líneas `ALTER TABLE t ADD FOREIGN KEY (a, b) REFERENCES d (x, y);`. Falla si alguna línea con
-/// `FOREIGN KEY` no tiene esa forma: así un cambio de formato no deja la prueba vacía.
+/// Una línea `ALTER TABLE t ADD FOREIGN KEY (a, b) REFERENCES d (x, y);` de `bd.sql`; `None` si tiene otra forma.
+fn clave_de_la_linea(linea: &str) -> Option<Clave> {
+    let (tabla, resto) = linea
+        .strip_prefix("ALTER TABLE ")?
+        .split_once(" ADD FOREIGN KEY (")?;
+    let (columnas, resto) = resto.split_once(") REFERENCES ")?;
+    let (destino, _) = resto.split_once(" (")?;
+    Some(Clave {
+        tabla: tabla.into(),
+        columnas: columnas
+            .split(", ")
+            .filter(|c| *c != "empresa_id")
+            .map(str::to_owned)
+            .collect(),
+        destino: destino.into(),
+        con_empresa: columnas.split(", ").any(|c| c == "empresa_id"),
+    })
+}
+
+/// Lee de `bd.sql` todas las claves foráneas con [`clave_de_la_linea`]. Falla si una línea con `FOREIGN KEY` tiene otra forma:
+/// así un cambio de formato no deja la prueba vacía.
 fn claves_del_diseno(sql: &str) -> Vec<Clave> {
-    let mut claves = Vec::new();
-    for linea in sql.lines().filter(|l| l.contains("FOREIGN KEY")) {
-        let forma = || format!("línea de bd.sql con otra forma: {linea}");
-        let tabla = linea
-            .strip_prefix("ALTER TABLE ")
-            .unwrap_or_else(|| panic!("{}", forma()));
-        let (tabla, resto) = tabla
-            .split_once(" ADD FOREIGN KEY (")
-            .unwrap_or_else(|| panic!("{}", forma()));
-        let (columnas, resto) = resto
-            .split_once(") REFERENCES ")
-            .unwrap_or_else(|| panic!("{}", forma()));
-        let (destino, _) = resto.split_once(" (").unwrap_or_else(|| panic!("{}", forma()));
-        claves.push(Clave {
-            tabla: tabla.into(),
-            columnas: columnas
-                .split(", ")
-                .filter(|c| *c != "empresa_id")
-                .map(str::to_owned)
-                .collect(),
-            destino: destino.into(),
-            con_empresa: columnas.split(", ").any(|c| c == "empresa_id"),
-        });
-    }
+    let claves: Vec<Clave> = sql
+        .lines()
+        .filter(|l| l.contains("FOREIGN KEY"))
+        .map(|l| {
+            clave_de_la_linea(l)
+                .ok_or_else(|| format!("línea de bd.sql con otra forma: {l}"))
+                .unwrap()
+        })
+        .collect();
     assert!(
         claves.len() > 50,
         "bd.sql debería traer decenas de claves foráneas, leí {}",
