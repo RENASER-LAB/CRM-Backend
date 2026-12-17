@@ -250,12 +250,12 @@ async fn lo_encolado_no_guarda_datos_personales_en_la_auditoria_y_no_se_reescrib
         };
         assert_eq!(codigo.as_deref(), Some("42501"), "{columna}");
     }
-    // Un mensaje del contacto o de la IA sigue sin estado de entrega (la 0004 solo lo permite al sistema).
+    // Un mensaje del contacto sigue sin estado de entrega (la 0004 solo lo permite al sistema).
     let mut tx = plataforma::bd::transaccion_de(&m.dueno, empresa(&m))
         .await
         .unwrap();
     let r = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE conversaciones.mensajes SET autor_tipo = 'ia', estado_entrega = 'enviado' WHERE id = '{id}'"
+        "UPDATE conversaciones.mensajes SET autor_tipo = 'contacto', estado_entrega = 'enviado' WHERE id = '{id}'"
     )))
     .execute(&mut *tx)
     .await;
@@ -440,7 +440,7 @@ async fn la_clave_solo_la_lleva_un_mensaje_del_sistema_y_no_se_repite() {
     encolar_con_clave(&m, &s, &tel, "unica").await.unwrap();
     let chat = m.chat_de(&m.ana.0).await;
     for (autor, codigo, restriccion) in [
-        ("ia", "23514", "mensajes_clave_sistema"),
+        ("contacto", "23514", "mensajes_clave_sistema"),
         ("sistema", "23505", "mensajes_clave_sistema_unica"),
     ] {
         let r = fallo_de(
