@@ -63,7 +63,7 @@ pub async fn crear_pedido_en(
     })
 }
 
-/// Cambia el nombre y el precio de un producto en la transacción de `conexion`, con su auditoría a nombre de `autor`. Bloquea la fila
+/// Cambia el nombre, el precio o los dos de un producto en la transacción de `conexion`, con su auditoría a nombre de `autor`. Bloquea la fila
 /// (`FOR UPDATE`) y compara con lo que se leyó: si el producto ya no está como `antes` (otra persona lo cambió), responde
 /// [`ErrorVentasApi::Conflicto`] y no cambia nada. Las reglas (nombre válido, moneda que no cambia, producto cerrado que no se edita)
 /// son las del dominio. No confirma. La usa eventos al editar un evento.
@@ -76,13 +76,19 @@ pub async fn cambiar_producto_en(
 ) -> Result<(), ErrorVentasApi> {
     let mut conflicto = false;
     let cambiar = |p: &mut ventas_domain::Producto| -> Result<(), ventas_domain::ErrorVentas> {
-        if p.nombre() != edicion.nombre_antes || p.precio().centimos() != edicion.precio_antes_centimos {
+        let nombre_cambio = edicion.nombre.as_ref().is_some_and(|(antes, _)| p.nombre() != antes);
+        let precio_cambio = edicion.precio_centimos.is_some_and(|(antes, _)| p.precio().centimos() != antes);
+        if nombre_cambio || precio_cambio {
             conflicto = true;
             return Ok(());
         }
-        p.renombrar(&edicion.nombre_despues)?;
-        let precio = ventas_domain::Monto::nuevo(edicion.precio_despues_centimos, p.precio().moneda())?;
-        p.cambiar_precio(precio)
+        if let Some((_, nuevo)) = &edicion.nombre {
+            p.renombrar(nuevo)?;
+        }
+        if let Some((_, nuevo)) = edicion.precio_centimos {
+            p.cambiar_precio(ventas_domain::Monto::nuevo(nuevo, p.precio().moneda())?)?;
+        }
+        Ok(())
     };
     actualizar_producto(conexion, autor, empresa, producto, cambiar)
         .await

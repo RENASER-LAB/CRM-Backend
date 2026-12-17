@@ -215,10 +215,8 @@ async fn cambiar_el_producto_compara_con_lo_leido_y_lo_audita() {
         .unwrap();
     tx.commit().await.unwrap();
     let edicion = ventas_api::EdicionDeProducto {
-        nombre_antes: "Retiro de diciembre".into(),
-        nombre_despues: "Retiro de enero".into(),
-        precio_antes_centimos: 28_000,
-        precio_despues_centimos: 30_000,
+        nombre: Some(("Retiro de diciembre".into(), "Retiro de enero".into())),
+        precio_centimos: Some((28_000, 30_000)),
     };
     let mut tx = bd::transaccion_de(&b.app, e.empresa).await.unwrap();
     cambiar_producto_en(&mut tx, &autor(&e), e.empresa, producto, &edicion)
@@ -260,10 +258,8 @@ async fn cambiar_el_producto_compara_con_lo_leido_y_lo_audita() {
     );
     // Un nombre vacío lo rechaza el dominio; uno que no existe no existe.
     let vacio = ventas_api::EdicionDeProducto {
-        nombre_antes: "Retiro de enero".into(),
-        nombre_despues: " ".into(),
-        precio_antes_centimos: 30_000,
-        precio_despues_centimos: 30_000,
+        nombre: Some(("Retiro de enero".into(), " ".into())),
+        precio_centimos: None,
     };
     let mut tx = bd::transaccion_de(&b.app, e.empresa).await.unwrap();
     assert!(matches!(

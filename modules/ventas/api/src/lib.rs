@@ -68,14 +68,12 @@ pub struct NuevoProductoDeEvento {
     pub moneda: String,
 }
 
-/// Cambiar el nombre y el precio de un producto: con lo que se leyó (`antes`) y lo que se quiere (`despues`). Si el producto ya no
-/// está como `antes`, el cambio es un conflicto y no se aplica.
+/// Cambiar el nombre, el precio o los dos de un producto, cada uno como (antes, después): solo se compara y se cambia lo que viene.
+/// Si el producto ya no está como `antes`, el cambio es un conflicto y no se aplica.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EdicionDeProducto {
-    pub nombre_antes: String,
-    pub nombre_despues: String,
-    pub precio_antes_centimos: i64,
-    pub precio_despues_centimos: i64,
+    pub nombre: Option<(String, String)>,
+    pub precio_centimos: Option<(i64, i64)>,
 }
 
 /// Una línea de un pedido por crear. Sin precio, se cobra el precio de lista del producto de ese día.
