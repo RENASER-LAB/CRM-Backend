@@ -98,8 +98,8 @@ pub trait ConsultaContactos: Send + Sync {
 }
 
 /// Lo que la persona aceptó al llenar una landing o un formulario: el texto y la versión que vio, desde qué IP y los datos que
-/// dejó. Es la prueba del consentimiento, y se guarda con la hora del servidor.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// dejó. Es la prueba del consentimiento, y se guarda con la hora del servidor. Su `Debug` no imprime datos personales.
+#[derive(Clone, PartialEq, Eq)]
 pub struct AceptacionDeLanding {
     /// Su nombre, solo se usa si el contacto todavía no tiene uno (nunca pisa el que ya hay).
     pub nombre: Option<String>,
@@ -119,6 +119,16 @@ pub struct AceptacionDeLanding {
     /// [`ErrorAceptacion::ContactoDistinto`]. Lo usa seguimiento al completar un lead que ya es de un contacto, para no sumar el
     /// consentimiento ni crear un contacto nuevo con otro teléfono.
     pub contacto_esperado: Option<ContactoId>,
+}
+
+impl std::fmt::Debug for AceptacionDeLanding {
+    /// Solo la versión del texto y lo que cubre; nunca el nombre, el correo, el texto ni la IP.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AceptacionDeLanding")
+            .field("version", &self.version)
+            .field("cubre", &self.cubre)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Por qué no se pudo registrar la aceptación de una landing.

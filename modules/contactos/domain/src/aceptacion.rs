@@ -13,8 +13,8 @@ const MAX_VERSION: usize = 40;
 const MAX_TEXTO: usize = 2_000;
 
 /// La aceptación ya validada: nombre y correo limpios (si vinieron), versión y texto sin caracteres de control, la IP y lo que cubre
-/// (al menos una cobertura, sin repetir y en el orden en que llegaron).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// (al menos una cobertura, sin repetir y en el orden en que llegaron). Su `Debug` no imprime datos personales.
+#[derive(Clone, PartialEq, Eq)]
 pub struct AceptacionValida {
     pub nombre: Option<NombreContacto>,
     pub correo: Option<Correo>,
@@ -24,20 +24,31 @@ pub struct AceptacionValida {
     pub cubre: Vec<CoberturaConsentimiento>,
 }
 
-/// Un texto de 1 a `max` caracteres sin controles (el texto permite saltos de línea), o el error del campo.
+impl std::fmt::Debug for AceptacionValida {
+    /// Solo la versión del texto y lo que cubre; nunca el nombre, el correo, el texto ni la IP.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AceptacionValida")
+            .field("version", &self.version)
+            .field("cubre", &self.cubre)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Un texto de 1 a `max` caracteres sin controles (el texto permite saltos de línea), o el error del campo. Mide los bytes antes
+/// de recorrerlo, para rechazar uno gigante sin leerlo.
 fn texto_valido(campo: &'static str, valor: &str, max: usize, con_saltos: bool) -> Result<String, ErrorDato> {
+    let malo = || ErrorDato::de(campo, "texto vacío, muy largo o con caracteres de control");
+    if valor.len() > max * 4 {
+        return Err(malo());
+    }
     let limpio = valor.trim();
-    let largo = limpio.chars().count();
     let control = limpio
         .chars()
         .any(|c| c.is_control() && !(con_saltos && (c == '\n' || c == '\r')));
-    if (1..=max).contains(&largo) && !control && valor.len() <= max * 4 {
+    if (1..=max).contains(&limpio.chars().count()) && !control {
         Ok(limpio.to_owned())
     } else {
-        Err(ErrorDato::de(
-            campo,
-            "texto vacío, muy largo o con caracteres de control",
-        ))
+        Err(malo())
     }
 }
 
