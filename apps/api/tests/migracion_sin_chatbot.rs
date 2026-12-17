@@ -336,6 +336,10 @@ async fn aplicar_la_0008_de_seguimiento(
         plataforma::bd::migrar(&pool, empresas_outbound::migraciones(), empresas_outbound::ESQUEMA).await.unwrap();
         plataforma::bd::migrar(&pool, usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA).await.unwrap();
         plataforma::bd::migrar(&pool, contactos_outbound::migraciones(), contactos_outbound::ESQUEMA).await.unwrap();
+        // La 0007 de seguimiento pone claves foráneas a publicaciones y a canales: van antes, en el orden de `crm_api::migrar`.
+        plataforma::bd::migrar(&pool, archivos_outbound::migraciones(), archivos_outbound::ESQUEMA).await.unwrap();
+        plataforma::bd::migrar(&pool, publicaciones_outbound::migraciones(), publicaciones_outbound::ESQUEMA).await.unwrap();
+        plataforma::bd::migrar(&pool, conversaciones_outbound::migraciones(), conversaciones_outbound::ESQUEMA).await.unwrap();
         // Hasta la anterior a la 0008 (la 0006 de la landing y la 0007 de las claves foráneas): así `antes` ya cuenta sus privilegios y la
         // comparación solo ve lo que cambia la 0008.
         let mut antes_de_la_0008 = seguimiento_outbound::migraciones();
