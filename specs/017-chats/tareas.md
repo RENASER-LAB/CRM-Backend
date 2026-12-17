@@ -1,5 +1,7 @@
 # Spec 017 · Tareas
 
+> **Retirado el 2026-12-17 (el chatbot va aparte, decisión del dueño del 2026-12-16):** todo lo que este documento dice de las tareas T5 (parte del bot), T7, T8 (rutas del bot) y T14 (cuenta del bot por número). Ya no existe; ver «Retirado el 2026-12-17» en `spec.md`. Se conserva como historia. Los nombres que quedan: `RecibirMensajes`/`ServicioMensajeria` (recepción interna, sin ruta HTTP) y la migración `0006_sin_chatbot.sql`.
+
 Responsable de toda la pieza: el implementador de la fase 3, pieza 2 (un solo agente). La revisan el revisor (otro modelo) y el
 verificador independiente. Un commit por cada tarea terminada.
 
