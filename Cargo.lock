@@ -2793,16 +2793,23 @@ dependencies = [
 name = "seguimiento-outbound"
 version = "0.1.0"
 dependencies = [
+ "archivos-outbound",
  "contactos-api",
+ "contactos-outbound",
+ "conversaciones-outbound",
  "empresas-api",
+ "empresas-outbound",
  "kernel",
  "plataforma",
+ "publicaciones-outbound",
  "seguimiento-application",
  "seguimiento-domain",
  "serde_json",
  "sqlx",
  "time",
+ "tokio",
  "usuarios-api",
+ "usuarios-outbound",
  "uuid",
 ]
 
