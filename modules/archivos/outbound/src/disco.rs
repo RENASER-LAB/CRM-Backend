@@ -84,6 +84,22 @@ impl GuardarBytes for AlmacenEnDisco {
         }
         Ok(clave(empresa, huella))
     }
+
+    /// Borra el archivo con [`AlmacenEnDisco::quitar_archivo`].
+    async fn quitar(&self, empresa: EmpresaId, huella: &Huella) -> Result<(), ErrorAlmacen> {
+        self.quitar_archivo(empresa, huella).await
+    }
+}
+
+impl AlmacenEnDisco {
+    /// Quita el archivo de la empresa y la huella; que no esté no es un error. Lo usa [`GuardarBytes::quitar`].
+    async fn quitar_archivo(&self, empresa: EmpresaId, huella: &Huella) -> Result<(), ErrorAlmacen> {
+        match fs::remove_file(self.carpeta(empresa).join(huella.como_texto())).await {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(error_disco(&e)),
+        }
+    }
 }
 
 impl LeerBytes for AlmacenEnDisco {

@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-/// Migra una sola vez por proceso de prueba (empresas y luego ia), como dueño de las tablas.
+/// Migra una sola vez por proceso de prueba (en el orden de `crm_api::migrar`: lo que ia referencia y luego ia), como dueño
+/// de las tablas.
 static MIGRADO: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
 
 /// El pool de `crm_app` ya migrado; `None` si no hay base y no se exige.
@@ -34,6 +35,41 @@ pub async fn pool_migrado() -> Option<PgPool> {
                 &dueno,
                 empresas_outbound::migraciones(),
                 empresas_outbound::ESQUEMA,
+            )
+            .await
+            .unwrap();
+            bd::migrar(
+                &dueno,
+                usuarios_outbound::migraciones(),
+                usuarios_outbound::ESQUEMA,
+            )
+            .await
+            .unwrap();
+            bd::migrar(
+                &dueno,
+                contactos_outbound::migraciones(),
+                contactos_outbound::ESQUEMA,
+            )
+            .await
+            .unwrap();
+            bd::migrar(
+                &dueno,
+                archivos_outbound::migraciones(),
+                archivos_outbound::ESQUEMA,
+            )
+            .await
+            .unwrap();
+            bd::migrar(
+                &dueno,
+                publicaciones_outbound::migraciones(),
+                publicaciones_outbound::ESQUEMA,
+            )
+            .await
+            .unwrap();
+            bd::migrar(
+                &dueno,
+                conversaciones_outbound::migraciones(),
+                conversaciones_outbound::ESQUEMA,
             )
             .await
             .unwrap();
@@ -167,4 +203,75 @@ pub async fn filas_vistas_por(pool: &PgPool, empresa: EmpresaId, tabla: &str) ->
         .unwrap();
     tx.commit().await.unwrap();
     n
+}
+
+/// Una persona nueva (`usuarios.usuarios`): a quien apuntan `titular_id`, `solicitado_por` y `aprobada_por` (issue #46).
+pub async fn persona(pool: &PgPool) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO usuarios.usuarios (email, nombre) VALUES ($1, 'Persona de prueba') RETURNING id",
+    )
+    .bind(format!("ia-{}@prueba.test", Uuid::new_v4().simple()))
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// Una publicación en borrador con una lámina (orden 1) de la marca, escrita por `autor`; devuelve su id.
+pub async fn publicacion_con_lamina(pool: &PgPool, empresa: EmpresaId, marca: MarcaId, autor: Uuid) -> Uuid {
+    let mut tx = transaccion_de(pool, empresa).await.unwrap();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO publicaciones.publicaciones (empresa_id, marca_id, autor_id, formato, origen, proporcion, titulo, texto, destino, estado)
+         VALUES ($1, $2, $3, 'imagen', 'ia', 'cuadrada', 't', 't', 'ninguno', 'borrador') RETURNING id",
+    )
+    .bind(empresa.valor())
+    .bind(marca.valor())
+    .bind(autor)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO publicaciones.publicacion_laminas (empresa_id, publicacion_id, orden) VALUES ($1, $2, 1)")
+        .bind(empresa.valor())
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+/// Una conversación abierta de la empresa (con su contacto y su canal); devuelve su id.
+pub async fn conversacion(pool: &PgPool, empresa: EmpresaId) -> Uuid {
+    let mut tx = transaccion_de(pool, empresa).await.unwrap();
+    let contacto: Uuid = sqlx::query_scalar(
+        "INSERT INTO contactos.contactos (empresa_id, nombre) VALUES ($1, 'Contacto de prueba') RETURNING id",
+    )
+    .bind(empresa.valor())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let canal: Uuid = sqlx::query_scalar(
+        "INSERT INTO conversaciones.canales (empresa_id, plataforma, nombre, id_externo)
+         VALUES ($1, 'instagram', 'Canal de prueba', $2) RETURNING id",
+    )
+    .bind(empresa.valor())
+    .bind(Uuid::new_v4().simple().to_string())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO conversaciones.conversaciones (empresa_id, contacto_id, canal_id) VALUES ($1, $2, $3) RETURNING id",
+    )
+    .bind(empresa.valor())
+    .bind(contacto)
+    .bind(canal)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+/// ¿El error es una clave foránea rota (23503) de la restricción `nombre`? Así una prueba dice cuál clave la rechazó.
+pub fn rompe_la_clave(e: &sqlx::Error, nombre: &str) -> bool {
+    matches!(e, sqlx::Error::Database(d) if d.code().as_deref() == Some("23503") && d.constraint() == Some(nombre))
 }
