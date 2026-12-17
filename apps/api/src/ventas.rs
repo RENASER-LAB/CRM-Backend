@@ -1,17 +1,16 @@
-//! Compone ventas: arma sus comandos y consultas sobre el pool, la API de empresas, la de usuarios (las marcas que se ven) y la de
-//! archivos (las capturas de pago). Sin carpeta de archivos, las rutas de captura responden 503 con un mensaje claro: el resto de
+//! Compone ventas: arma sus comandos y consultas sobre el pool, la API de empresas, la de usuarios (las marcas que se ven) y la
+//! de archivos (las capturas de pago), con el enganche que confirma o cancela inscripciones en la misma transacción y la
+//! separación que da el evento ([`crate::eventos`]). Sin carpeta de archivos, las rutas de captura responden 503 con un mensaje claro: el resto de
 //! ventas funciona igual.
 
+use crate::eventos::{EngancheDeEventos, SeparacionDeEventos};
 use crate::{ConsultasDeEmpresas, PersonasConMarcas, personas_con_marcas};
 use archivos_application::{ServicioComandosArchivos, ServicioConsultasArchivos};
 use archivos_outbound::{AlmacenEnDisco, EscrituraArchivosPg, LecturaArchivosPg};
-use kernel::{EmpresaId, ErrorAlmacen};
 use sqlx::PgPool;
 use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::sync::Arc;
-use ventas_api::ItemPedidoId;
-use ventas_application::ports::outbound::SeparacionDelPedido;
 use ventas_application::{MAX_BYTES_CAPTURA, ServicioComandosVentas, ServicioListasVentas};
 use ventas_outbound::{
     CapturasEnArchivos, EmpresasPorApi, EscrituraVentasPg, LecturaVentasPg, MarcasVisiblesDeUsuarios,
@@ -26,24 +25,12 @@ pub type CapturasDeVentas = Option<
     >,
 >;
 
-/// La separación de un pedido mientras eventos no la dé: ninguna, así que el pedido se confirma al pagarse completo. T5 la
-/// reemplaza con la de `eventos.porcentaje_separacion` por la API de eventos.
-#[derive(Clone, Copy, Default)]
-pub struct SeparacionSoloCompleto;
-
-impl SeparacionDelPedido for SeparacionSoloCompleto {
-    /// Sin evento detrás: `None`.
-    async fn porcentaje(&self, _: EmpresaId, _: &[ItemPedidoId]) -> Result<Option<u8>, ErrorAlmacen> {
-        Ok(None)
-    }
-}
-
 /// Los comandos de ventas con sus adaptadores de PostgreSQL y de otros módulos.
 pub type ComandosDeVentas = ServicioComandosVentas<
-    EscrituraVentasPg,
+    EscrituraVentasPg<EngancheDeEventos>,
     EmpresasPorApi<ConsultasDeEmpresas>,
     RelojDelSistema,
-    SeparacionSoloCompleto,
+    SeparacionDeEventos,
     MarcasVisiblesDeUsuarios<PersonasConMarcas>,
     CapturasDeVentas,
 >;
@@ -87,10 +74,10 @@ pub fn servicios_de_ventas(
     let marcas = || MarcasVisiblesDeUsuarios(personas_con_marcas(pool, empresas));
     (
         Arc::new(ServicioComandosVentas::nuevo(
-            EscrituraVentasPg::nuevo(pool.clone()),
+            EscrituraVentasPg::con_enganche(pool.clone(), EngancheDeEventos),
             EmpresasPorApi(Arc::clone(empresas)),
             RelojDelSistema,
-            SeparacionSoloCompleto,
+            SeparacionDeEventos(pool.clone()),
             marcas(),
             capturas(pool, dir_archivos.clone()),
         )),

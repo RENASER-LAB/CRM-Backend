@@ -222,10 +222,13 @@ const TOPES: [(&str, usize); 92] = [
     ("POST /v1/empresas/{id}/pedidos/{pedido}/enlaces", 22),
     ("POST /v1/empresas/{id}/pedidos/{pedido}/pagos", 27),
     ("GET /v1/empresas/{id}/pagos/{pago}/captura", 14),
-    ("POST /v1/empresas/{id}/pagos/{pago}/revision", 27),
+    // La revisión pregunta además la separación al evento (spec 020, T5): los ítems del pedido y el porcentaje, dos
+    // transacciones cortas de 4 viajes; el enganche que confirma la inscripción corre dentro de la del pago.
+    ("POST /v1/empresas/{id}/pagos/{pago}/revision", 35),
     ("POST /v1/empresas/{id}/pagos/{pago}/reembolsos", 22),
     ("POST /v1/empresas/{id}/reembolsos/{reembolso}/aprobacion", 25),
-    ("POST /v1/empresas/{id}/pedidos/{pedido}/anulacion", 22),
+    // Anular suma el enganche de eventos (spec 020, T5): busca y bloquea las inscripciones del pedido en la misma transacción.
+    ("POST /v1/empresas/{id}/pedidos/{pedido}/anulacion", 23),
 ];
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
@@ -460,7 +463,9 @@ impl Medidor<'_> {
         cuerpo
     }
 
-    /// Como [`Medidor::medir`] pero con cuerpo binario (la captura de un pago): devuelve los bytes de la respuesta.
+    /// Como [`Medidor::medir`] pero con cuerpo binario (la captura de un pago): devuelve los bytes de la respuesta. Lleva los
+    /// mismos datos que `medir` más el tipo y los bytes del cuerpo.
+    #[allow(clippy::too_many_arguments)]
     async fn medir_crudo(
         &mut self,
         nombre: &'static str,

@@ -167,5 +167,6 @@ ventas-inbound = { path = "modules/ventas/inbound" }
 ventas-outbound = { path = "modules/ventas/outbound" }
 eventos-api = { path = "modules/eventos/api" }
 eventos-domain = { path = "modules/eventos/domain" }
+eventos-inbound = { path = "modules/eventos/inbound" }
 eventos-application = { path = "modules/eventos/application" }
 eventos-outbound = { path = "modules/eventos/outbound" }

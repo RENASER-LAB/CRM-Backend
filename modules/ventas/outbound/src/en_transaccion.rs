@@ -76,8 +76,13 @@ pub async fn cambiar_producto_en(
 ) -> Result<(), ErrorVentasApi> {
     let mut conflicto = false;
     let cambiar = |p: &mut ventas_domain::Producto| -> Result<(), ventas_domain::ErrorVentas> {
-        let nombre_cambio = edicion.nombre.as_ref().is_some_and(|(antes, _)| p.nombre() != antes);
-        let precio_cambio = edicion.precio_centimos.is_some_and(|(antes, _)| p.precio().centimos() != antes);
+        let nombre_cambio = edicion
+            .nombre
+            .as_ref()
+            .is_some_and(|(antes, _)| p.nombre() != antes);
+        let precio_cambio = edicion
+            .precio_centimos
+            .is_some_and(|(antes, _)| p.precio().centimos() != antes);
         if nombre_cambio || precio_cambio {
             conflicto = true;
             return Ok(());

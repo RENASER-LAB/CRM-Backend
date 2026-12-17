@@ -560,6 +560,8 @@ dependencies = [
  "empresas-domain",
  "empresas-inbound",
  "empresas-outbound",
+ "eventos-application",
+ "eventos-inbound",
  "eventos-outbound",
  "ia-application",
  "ia-domain",
@@ -879,12 +881,23 @@ dependencies = [
 [[package]]
 name = "eventos-inbound"
 version = "0.1.0"
+dependencies = [
+ "axum",
+ "eventos-api",
+ "eventos-application",
+ "kernel",
+ "plataforma",
+ "serde",
+ "time",
+ "uuid",
+]
 
 [[package]]
 name = "eventos-outbound"
 version = "0.1.0"
 dependencies = [
  "archivos-outbound",
+ "contactos-api",
  "contactos-outbound",
  "conversaciones-outbound",
  "empresas-api",
@@ -899,6 +912,7 @@ dependencies = [
  "sqlx",
  "time",
  "tokio",
+ "usuarios-api",
  "usuarios-outbound",
  "uuid",
  "ventas-api",

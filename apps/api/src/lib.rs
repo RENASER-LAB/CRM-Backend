@@ -5,6 +5,7 @@ mod agente;
 pub mod auditoria;
 mod aviso_ia;
 mod avisos;
+pub mod eventos;
 mod roles_base;
 mod trabajador_publicaciones;
 pub mod ventas;
@@ -457,6 +458,7 @@ pub fn aplicacion_con_archivos(
     // Ventas (spec 020): productos, pedidos, enlaces, pagos con captura y reembolsos.
     let (comandos_ventas, consultas_ventas) =
         ventas::servicios_de_ventas(&pool, &consultas_empresas, dir_archivos);
+    let eventos = eventos::servicios_de_eventos(&pool, &consultas_empresas, &consultas_contactos);
     // Marcas de la empresa (spec 012, T1): comandos y consultas propios; leen el estado de la empresa por los puertos del
     // mismo módulo, no por su API pública.
     let comandos_marcas = Arc::new(ServicioComandosMarcas::nuevo(
@@ -537,6 +539,13 @@ pub fn aplicacion_con_archivos(
             consultas_seguimiento,
         ))
         .merge(ventas_inbound::rutas(comandos_ventas, consultas_ventas))
+        .merge(eventos_inbound::rutas(eventos_inbound::Servicios {
+            eventos: eventos.eventos,
+            inscripciones: eventos.inscripciones,
+            puerta: eventos.puerta,
+            espera: eventos.espera,
+            consultas: eventos.consultas,
+        }))
         .merge(auditoria::rutas(consultas_auditoria))
         .merge(identidad_inbound::rutas())
         .merge(publicaciones_inbound::rutas(
