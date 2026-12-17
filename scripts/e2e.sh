@@ -138,14 +138,17 @@ esperar() { # esperar DESCRIPCIÓN ESTADO_ESPERADO [FILTRO_JQ VALOR_ESPERADO]
 
 # contacto_escribe EMPRESA NÚMERO TELÉFONO ID_EXTERNO [TEXTO] → un contacto escribe a un número. No hay ruta HTTP para eso (lo hará la
 # conexión con WhatsApp): se corre el caso de uso `RecibirMensajes` con el ejecutable de ejemplo `recibir_mensaje`, contra la misma
-# base de prueba. Deja en $CUERPO lo que contesta y en $ESTADO 201 si registró algo nuevo, 200 si ya estaba o 422 si lo rechazó,
-# para usar con `esperar`.
+# base de prueba. Deja en $CUERPO lo que contesta y en $ESTADO 201 si registró algo nuevo, 200 si ya estaba, 422 si el caso de uso lo
+# rechazó y «falla-N» si falló otra cosa (por ejemplo, la conexión): así un error de infraestructura no se confunde con un rechazo.
 contacto_escribe() {
-  if CUERPO=$(env DATABASE_URL=$URL_BD ./target/debug/examples/recibir_mensaje "$@" 2>target/e2e/recibir_mensaje.err); then
-    [[ $(jq -r .duplicado <<<"$CUERPO") == true ]] && ESTADO=200 || ESTADO=201
-  else
-    ESTADO=422; CUERPO=$(jq -Rn --arg e "$(cat target/e2e/recibir_mensaje.err)" '{error: $e}')
-  fi
+  local codigo=0
+  CUERPO=$(env DATABASE_URL=$URL_BD ./target/debug/examples/recibir_mensaje "$@" 2>target/e2e/recibir_mensaje.err) || codigo=$?
+  case $codigo in
+    0) [[ $(jq -r .duplicado <<<"$CUERPO") == true ]] && ESTADO=200 || ESTADO=201 ;;
+    # 1: el caso de uso lo rechazó. Cualquier otra salida (la base no responde, argumentos mal) es una falla de la prueba, no un 422.
+    1) ESTADO=422; CUERPO=$(jq -Rn --arg e "$(cat target/e2e/recibir_mensaje.err)" '{error: $e}') ;;
+    *) ESTADO="falla-$codigo"; CUERPO=$(jq -Rn --arg e "$(cat target/e2e/recibir_mensaje.err)" '{error: $e}') ;;
+  esac
 }
 
 # correos_para DIRECCIÓN [ESPERA_S] → deja en $CORREOS el JSON de los correos que Mailpit recibió para esa dirección. Espera
