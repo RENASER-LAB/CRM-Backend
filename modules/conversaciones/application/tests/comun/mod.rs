@@ -975,11 +975,18 @@ impl GuardarCanal for Mundo {
                 return Err(ErrorGuardar::MarcaNoExiste);
             }
             let plataforma = Plataforma::desde_codigo(n.red.codigo()).unwrap();
-            if d.canales
+            // La cuenta es única en todo el sistema (plataforma e `id_externo`); el doble distingue, como PostgreSQL con la seguridad
+            // por fila, la de MI empresa de la de otra (issue #28).
+            if let Some((dueña, _)) = d
+                .canales
                 .iter()
-                .any(|(_, c)| c.plataforma == plataforma && c.id_externo == n.id_externo.como_texto())
+                .find(|(_, c)| c.plataforma == plataforma && c.id_externo == n.id_externo.como_texto())
             {
-                return Err(ErrorGuardar::YaExiste("id_externo"));
+                return Err(if *dueña == empresa {
+                    ErrorGuardar::YaExiste("id_externo")
+                } else {
+                    ErrorGuardar::EnOtraEmpresa("id_externo")
+                });
             }
             d.siguiente += 1;
             let vista = CanalVista {

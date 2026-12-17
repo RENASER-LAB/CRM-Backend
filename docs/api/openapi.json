@@ -2127,7 +2127,7 @@
         ],
         "operationId": "crearLineaChat",
         "summary": "Da de alta un número de WhatsApp",
-        "description": "Pide `chats:administrar` y la empresa activa (suspendida: 409 `empresa_suspendida`). Cada cambio deja su fila de auditoría. El teléfono es E.164 y único (409 `ya_existe`); el `client_id` también y solo lo manda admin-plataforma.",
+        "description": "Pide `chats:administrar` y la empresa activa (suspendida: 409 `empresa_suspendida`). Cada cambio deja su fila de auditoría. El teléfono es E.164 y único en todo el sistema: repetido en la empresa es 409 `ya_existe`; si ya es de OTRA empresa, el Administrador recibe 409 `alta_no_disponible` (no se le dice de quién es) y admin-plataforma, 409 `ya_existe_en_otra_empresa`. El `client_id` también es único y solo lo manda admin-plataforma.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -2319,7 +2319,7 @@
         ],
         "operationId": "crearCanal",
         "summary": "Da de alta un canal de Facebook, Instagram o TikTok",
-        "description": "Pide `chats:administrar` y la empresa activa (suspendida: 409 `empresa_suspendida`). Cada cambio deja su fila de auditoría. WhatsApp se da de alta por `…/lineas` (422 con campo `plataforma`). La plataforma y el `id_externo` son únicos (409 `ya_existe`); la marca tiene que ser de la empresa (422 con campo `marca_id`). Nace `conectado`.",
+        "description": "Pide `chats:administrar` y la empresa activa (suspendida: 409 `empresa_suspendida`). Cada cambio deja su fila de auditoría. WhatsApp se da de alta por `…/lineas` (422 con campo `plataforma`). La plataforma y el `id_externo` son únicos en todo el sistema: repetidos en la empresa es 409 `ya_existe`; si ya son de OTRA empresa, el Administrador recibe 409 `alta_no_disponible` (no se le dice de quién son) y admin-plataforma, 409 `ya_existe_en_otra_empresa`; la marca tiene que ser de la empresa (422 con campo `marca_id`). Nace `conectado`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -5071,7 +5071,7 @@
         }
       },
       "Conflicto": {
-        "description": "409: choca con lo que ya hay. `codigo` dice cuál: `ya_existe` (slug, RUC o persona repetidos), `conflicto_version` (otra edición se adelantó: vuelve a leer y repite) o `empresa_suspendida` (reactívala para hacer cambios).",
+        "description": "409: choca con lo que ya hay. `codigo` dice cuál: `ya_existe` (slug, RUC o persona repetidos), `conflicto_version` (otra edición se adelantó: vuelve a leer y repite) o `empresa_suspendida` (reactívala para hacer cambios). Un número o una cuenta de chats que ya es de otra empresa es `alta_no_disponible` para el Administrador (no dice de quién es) y `ya_existe_en_otra_empresa` para admin-plataforma.",
         "content": {
           "application/json": {
             "schema": {
@@ -5154,6 +5154,8 @@
                   "sin_permiso",
                   "no_existe",
                   "ya_existe",
+                  "ya_existe_en_otra_empresa",
+                  "alta_no_disponible",
                   "conflicto_version",
                   "empresa_suspendida",
                   "demasiado_grande",

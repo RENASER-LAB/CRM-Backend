@@ -57,6 +57,65 @@ fn campo(e: ErrorChats) -> &'static str {
     }
 }
 
+/// Un actor de la plataforma: ve y administra cualquier empresa.
+fn admin_plataforma() -> Actor {
+    Actor {
+        usuario: None,
+        admin_plataforma: true,
+        membresias: vec![],
+    }
+}
+
+#[tokio::test]
+async fn una_cuenta_de_otra_empresa_no_le_cuenta_nada_al_administrador_y_si_a_admin_plataforma() {
+    // Aceptación: 026-A26
+    // Seguridad: lo ajeno no se cuenta al Administrador (issue #28).
+    let m = Mundo::nuevo();
+    let s = servicio(&m);
+    // La cuenta ya es de la otra empresa.
+    m.con(|d| {
+        d.canales.push((
+            OTRA_EMPRESA,
+            CanalVista {
+                id: CanalId::desde(Uuid::from_u128(0x99)),
+                marca_id: None,
+                plataforma: Plataforma::Facebook,
+                nombre: "Ajena".into(),
+                id_externo: "ajena".into(),
+                estado: EstadoCanal::Conectado,
+                requiere_autorizacion: false,
+                integracion_id: None,
+                cuenta_anuncios_id: None,
+                version: Version(1),
+            },
+        ));
+    });
+    // El Administrador recibe el genérico: nada dice que existe en otra empresa.
+    assert_eq!(
+        s.crear_canal(&administrador(), EMPRESA, datos("ajena"))
+            .await
+            .unwrap_err(),
+        ErrorChats::AltaNoDisponible
+    );
+    // Admin-plataforma sí recibe el motivo real.
+    assert_eq!(
+        s.crear_canal(&admin_plataforma(), EMPRESA, datos("ajena"))
+            .await
+            .unwrap_err(),
+        ErrorChats::EnOtraEmpresa("id_externo")
+    );
+    // La de SU empresa sigue siendo «ya existe», para los dos.
+    s.crear_canal(&administrador(), EMPRESA, datos("mia"))
+        .await
+        .unwrap();
+    for quien in [administrador(), admin_plataforma()] {
+        assert_eq!(
+            s.crear_canal(&quien, EMPRESA, datos("mia")).await.unwrap_err(),
+            ErrorChats::YaExiste("id_externo")
+        );
+    }
+}
+
 #[tokio::test]
 async fn crear_un_canal_valida_la_marca_la_plataforma_y_la_cuenta() {
     // Aceptación: 026-A2, 026-A4, 026-A5, 026-A6
