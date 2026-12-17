@@ -23,10 +23,16 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// (ruta desde la raíz, motivo): archivos que pueden usar un UUID que no es v7. El motivo no puede estar vacío.
-const EXCEPCIONES: [(&str, &str); 1] = [(
-    "modules/archivos/outbound/src/disco.rs",
-    "solo da nombre a un archivo temporal, no es un identificador",
-)];
+const EXCEPCIONES: [(&str, &str); 2] = [
+    (
+        "modules/archivos/outbound/src/disco.rs",
+        "solo da nombre a un archivo temporal, no es un identificador",
+    ),
+    (
+        "modules/usuarios/outbound/src/invitaciones/sistema.rs",
+        "secreto, no es un id: el token de una invitación necesita todo el azar de v4; v7 lleva la hora",
+    ),
+];
 
 /// Los directorios que no se recorren.
 const IGNORADOS: [&str; 9] = [
