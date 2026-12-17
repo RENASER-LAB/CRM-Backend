@@ -1,10 +1,11 @@
 //! Lado de los comandos del equipo del adaptador de chats: cargar un chat, guardar sus transiciones, la respuesta (con su
 //! salida) y las notas, todo en PostgreSQL con seguridad por fila. Toda operación corre en una transacción fijada a su
 //! empresa ([`transaccion_de`]) y anota su fila de `conversaciones.auditoria` en esa MISMA transacción (017-R16). La recepción de
-//! mensajes está en `entrantes.rs`; lo que solo lee, en `lectura.rs`.
+//! mensajes está en `entrantes.rs`, la cola de salida en `salida.rs`; lo que solo lee, en `lectura.rs`.
 
 use crate::auditoria::{self, ENTIDAD_CHAT, ENTIDAD_MENSAJE};
 use crate::filas::{FilaCarga, FilaMensaje, SQL_CARGAR, corrupto};
+use crate::salida::bloquear_salida;
 use conversaciones_application::ports::outbound::{
     CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ErrorGuardar, GuardarCambio, GuardarLectura,
     GuardarNota, GuardarReenvio, GuardarRespuesta, MensajeCargado, MensajeGuardado, NotaGuardada,
@@ -275,26 +276,6 @@ impl RegistrarAuditoria for EscrituraChatsPg {
     }
 }
 
-/// La fila de la salida de un mensaje, bloqueada hasta terminar la transacción. Es SIEMPRE lo primero que se bloquea (antes que el
-/// mensaje): así el reenvío y quien envíe y confirme los mensajes los toman en el mismo orden y no se interbloquean (40P01).
-const SQL_BLOQUEAR_SALIDA: &str =
-    "SELECT 1 FROM conversaciones.salidas WHERE empresa_id = $1 AND mensaje_id = $2 FOR UPDATE";
-
-/// Bloquea la fila de la salida del mensaje (si la hay) con [`SQL_BLOQUEAR_SALIDA`], en la transacción en curso. La llama el reenvío.
-async fn bloquear_salida(
-    con: &mut sqlx::PgConnection,
-    empresa: EmpresaId,
-    mensaje: MensajeId,
-) -> Result<(), ErrorAlmacen> {
-    sqlx::query(SQL_BLOQUEAR_SALIDA)
-        .bind(empresa.valor())
-        .bind(mensaje.valor())
-        .fetch_optional(con)
-        .await
-        .map_err(error_almacen)?;
-    Ok(())
-}
-
 /// Un mensaje del equipo, para reenviarlo.
 const SQL_MENSAJE: &str =
     "SELECT id, conversacion_id, autor_id, tipo, contenido, plantilla_id, estado_entrega, enviado_en
@@ -356,7 +337,7 @@ impl CargarMensaje for EscrituraChatsPg {
 }
 
 impl GuardarReenvio for EscrituraChatsPg {
-    /// Bloquea primero la salida ([`bloquear_salida`]: siempre antes que el mensaje, para que quien la vacíe algún día no se interbloquee con el reenvío) y corre [`SQL_REENVIAR`], más la fila de
+    /// Bloquea primero la salida ([`bloquear_salida`], el mismo orden que la cola de salida) y corre [`SQL_REENVIAR`], más la fila de
     /// auditoría `reenviar` (con el estado de antes y de ahora, sin el texto). Si ya no estaba fallido (otro lo reenvió o
     /// quien envía lo confirmó), el chat ya no es de `persona` o la plantilla dejó de estar aprobada, es un conflicto.
     async fn guardar_reenvio(

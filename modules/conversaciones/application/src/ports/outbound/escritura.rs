@@ -3,6 +3,7 @@
 //! fila falla no se guarda el cambio (017-R16).
 
 use crate::vista::{CanalVista, EntranteRegistrado, LineaVista, PlantillaVista, RespuestaRapidaVista};
+use conversaciones_api::{ConfirmacionDeEntrega, Entrega, MensajeParaEnviar};
 use conversaciones_domain::{
     Cambio, CambiosCanal, CambiosLinea, CambiosPlantilla, CambiosRespuesta, Conversacion, EstadoEntrega,
     IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaLinea, NuevaPlantilla, NuevaRespuesta, NuevoCanal,
@@ -168,6 +169,30 @@ pub trait GuardarEntrante: Send + Sync {
         empresa: EmpresaId,
         entrante: &EntranteAGuardar,
     ) -> impl Future<Output = Result<EntranteRegistrado, ErrorGuardar>> + Send;
+}
+
+/// La cola de salida de la empresa (la parte de escritura de [`conversaciones_api::SalidaDeMensajes`], que implementa [`crate::ServicioMensajeria`]).
+pub trait ColaDeSalida: Send + Sync {
+    /// Arrienda hasta `limite` mensajes y pasa a fallidos los que ya agotaron sus arriendos, en una sola sentencia; anota
+    /// `arrendar` solo si arrendó algo.
+    fn arrendar(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        linea: CanalId,
+        limite: u16,
+    ) -> impl Future<Output = Result<Vec<MensajeParaEnviar>, ErrorAlmacen>> + Send;
+
+    /// Confirma la entrega: cambia el estado del mensaje solo hacia adelante, cierra su salida y guarda el `id_externo` si
+    /// viene. Devuelve el estado en que quedó. [`ErrorGuardar::NoExiste`] si el mensaje no es del equipo o de la empresa.
+    fn confirmar(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        linea: CanalId,
+        mensaje: MensajeId,
+        confirmacion: &ConfirmacionDeEntrega,
+    ) -> impl Future<Output = Result<Entrega, ErrorGuardar>> + Send;
 }
 
 /// Un mensaje del equipo leído para reenviarlo.

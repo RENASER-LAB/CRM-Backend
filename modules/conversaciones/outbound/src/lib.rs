@@ -1,5 +1,5 @@
 //! Adaptadores de salida de chats: PostgreSQL con seguridad por fila (esquema `conversaciones`), uno por lado (`escritura`
-//! y `lectura`, sobre el mismo `PgPool`), y los puentes a los otros módulos por su API pública (empresas,
+//! y `lectura`, sobre el mismo `PgPool`), la cola de salida, y los puentes a los otros módulos por su API pública (empresas,
 //! usuarios y contactos), nunca por sus tablas (ARCH-04).
 
 /// Lo que se lee de un número: su nombre, su teléfono, su responsable, su marca (la de su canal), sus usos y cuántos chats
@@ -64,6 +64,7 @@ mod filas;
 mod lectura;
 mod marcas;
 mod reloj;
+mod salida;
 
 pub use asesores::AsesoresPorApi;
 pub use contactos::ContactosPorApi;

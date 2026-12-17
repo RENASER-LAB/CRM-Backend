@@ -4,15 +4,18 @@
 //! (quién y qué) en la misma lista. Solo para pruebas.
 #![allow(clippy::unwrap_used, dead_code)]
 
-use conversaciones_api::{ErrorEncolarPlantilla, EstadoCanal, Plataforma};
+use conversaciones_api::{
+    ARRIENDOS_MAXIMOS, ConfirmacionDeEntrega, Entrega, ErrorEncolarPlantilla, EstadoCanal, MensajeParaEnviar,
+    Plataforma,
+};
 use conversaciones_application::ports::outbound::{
-    CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ColaDePlantillas, ConsultaAsesores,
-    ConsultaEmpresa, ContactoDelChat, ContactosDelChat, DestinoDePlantilla, EntranteAGuardar, ErrorContacto,
-    ErrorGuardar, EstadoEmpresa, FiltroCanales, FiltroLectura, GuardarCambio, GuardarCanal, GuardarEntrante,
-    GuardarLectura, GuardarLinea, GuardarNota, GuardarPlantilla, GuardarReenvio, GuardarRespuesta,
-    GuardarRespuestaRapida, LeerBandeja, LeerCanales, LeerChat, LeerLineas, LeerMarcasVisibles,
-    LeerPlantillas, LeerRespuestasRapidas, MensajeCargado, MensajeGuardado, NotaGuardada, ReconocerEntrante,
-    Reloj,
+    CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ColaDePlantillas, ColaDeSalida,
+    ConsultaAsesores, ConsultaEmpresa, ContactoDelChat, ContactosDelChat, DestinoDePlantilla,
+    EntranteAGuardar, ErrorContacto, ErrorGuardar, EstadoEmpresa, FiltroCanales, FiltroLectura,
+    GuardarCambio, GuardarCanal, GuardarEntrante, GuardarLectura, GuardarLinea, GuardarNota,
+    GuardarPlantilla, GuardarReenvio, GuardarRespuesta, GuardarRespuestaRapida, LeerBandeja, LeerCanales,
+    LeerChat, LeerLineas, LeerMarcasVisibles, LeerPlantillas, LeerRespuestasRapidas, MensajeCargado,
+    MensajeGuardado, NotaGuardada, ReconocerEntrante, Reloj,
 };
 use conversaciones_application::{
     CanalVista, ChatDetalleVista, ChatResumenVista, EntranteRegistrado, LineaVista, PlantillaVista,
@@ -219,6 +222,15 @@ impl Mundo {
 
     pub fn auditoria(&self) -> Vec<(&'static str, &'static str)> {
         self.con(|d| d.auditoria.clone())
+    }
+
+    /// Vence el arriendo de todo lo arrendado: vuelve a estar disponible.
+    pub fn vencer_arriendos(&self) {
+        self.con(|d| {
+            for s in d.salidas.iter_mut().filter(|s| s.estado == "arrendada") {
+                s.estado = "vencida";
+            }
+        });
     }
 
     /// Deja un mensaje como `fallido`, como lo dejaría quien envía cuando no pudo (el envío real aún no existe).
@@ -563,6 +575,119 @@ impl GuardarEntrante for Mundo {
                 duplicado: false,
                 chat_nuevo,
             })
+        })
+    }
+}
+
+impl ColaDeSalida for Mundo {
+    /// Arrienda las pendientes y las de arriendo vencido, las más antiguas primero; al llegar a los arriendos máximos pasa a
+    /// fallido en vez de arrendar.
+    async fn arrendar(
+        &self,
+        autor: &Autor,
+        _: EmpresaId,
+        linea: CanalId,
+        limite: u16,
+    ) -> Result<Vec<MensajeParaEnviar>, ErrorAlmacen> {
+        self.con(|d| {
+            let mut dados = Vec::new();
+            let ids: Vec<usize> = (0..d.salidas.len())
+                .filter(|i| matches!(d.salidas[*i].estado, "pendiente" | "vencida"))
+                .filter(|i| {
+                    let mensaje = d.salidas[*i].mensaje;
+                    d.mensajes
+                        .iter()
+                        .find(|m| m.id == mensaje)
+                        .and_then(|m| canal_de_chat(d, m.chat))
+                        == Some(linea)
+                })
+                .collect();
+            for i in ids {
+                if dados.len() >= usize::from(limite) {
+                    break;
+                }
+                if d.salidas[i].intentos >= ARRIENDOS_MAXIMOS {
+                    d.salidas[i].estado = "terminada";
+                    let m = d.salidas[i].mensaje;
+                    d.mensajes.iter_mut().find(|x| x.id == m).unwrap().estado = Some(EstadoEntrega::Fallido);
+                    continue;
+                }
+                d.salidas[i].estado = "arrendada";
+                d.salidas[i].intentos += 1;
+                let m = d
+                    .mensajes
+                    .iter()
+                    .find(|x| x.id == d.salidas[i].mensaje)
+                    .unwrap()
+                    .clone();
+                dados.push(MensajeParaEnviar {
+                    id: m.id,
+                    conversacion: m.chat,
+                    desde_linea: if linea == LINEA_B {
+                        TELEFONO_LINEA_B
+                    } else {
+                        TELEFONO_LINEA
+                    }
+                    .into(),
+                    para_telefono: Some("+51987654321".into()),
+                    tipo: "texto",
+                    contenido: m.contenido.unwrap_or_default(),
+                    plantilla: None,
+                    variables: vec![],
+                });
+            }
+            if !dados.is_empty() {
+                d.auditoria.push((tipo_de(autor), "arrendar"));
+            }
+            Ok(dados)
+        })
+    }
+
+    /// Solo hacia adelante; una confirmación atrasada devuelve el estado en que ya estaba.
+    async fn confirmar(
+        &self,
+        autor: &Autor,
+        _: EmpresaId,
+        linea: CanalId,
+        mensaje: MensajeId,
+        c: &ConfirmacionDeEntrega,
+    ) -> Result<Entrega, ErrorGuardar> {
+        self.con(|d| {
+            let pos = d.mensajes.iter().position(|m| {
+                m.id == mensaje && m.autor == AutorMensaje::Equipo && canal_de_chat(d, m.chat) == Some(linea)
+            });
+            let m = &mut d.mensajes[pos.ok_or(ErrorGuardar::NoExiste)?];
+            let nuevo = match c.estado {
+                Entrega::Enviado => EstadoEntrega::Enviado,
+                Entrega::Entregado => EstadoEntrega::Entregado,
+                Entrega::Leido => EstadoEntrega::Leido,
+                Entrega::Fallido => EstadoEntrega::Fallido,
+            };
+            if nuevo.puede_venir_de(m.estado) {
+                m.estado = Some(nuevo);
+                if let Some(x) = &c.id_externo {
+                    m.id_externo = Some(x.clone());
+                }
+                d.auditoria.push((tipo_de(autor), "confirmar_entrega"));
+            }
+            for s in d.salidas.iter_mut().filter(|s| s.mensaje == mensaje) {
+                s.estado = "terminada";
+            }
+            Ok(
+                match d
+                    .mensajes
+                    .iter()
+                    .find(|m| m.id == mensaje)
+                    .unwrap()
+                    .estado
+                    .unwrap()
+                {
+                    EstadoEntrega::Enviado => Entrega::Enviado,
+                    EstadoEntrega::Entregado => Entrega::Entregado,
+                    EstadoEntrega::Leido => Entrega::Leido,
+                    EstadoEntrega::Fallido => Entrega::Fallido,
+                },
+            )
         })
     }
 }

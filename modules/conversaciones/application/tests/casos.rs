@@ -8,6 +8,7 @@ mod comun;
 use comun::{
     ANA, EMPRESA, LINEA, LINEA_B, LUIS, MARCA_A, MARCA_B, Mundo, OTRA_EMPRESA, actor, ahora, atiende, solo_ve,
 };
+use conversaciones_api::{ConfirmacionDeEntrega, Entrega, ErrorSalida, SalidaDeMensajes};
 use conversaciones_application::ports::outbound::EstadoEmpresa;
 use conversaciones_application::{
     Anotar, ComandosChats, ConsultasChats, EntranteDeContacto, ErrorChats, FiltroBandeja, PasarChat,
@@ -707,6 +708,191 @@ async fn el_mismo_contacto_en_dos_numeros_son_dos_chats_y_el_id_externo_es_por_n
         .await
         .unwrap();
     assert_eq!((repetido.duplicado, repetido.mensaje), (true, otro.mensaje));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// La cola de salida (sin ruta HTTP: la leerá quien envíe por WhatsApp)
+
+#[tokio::test]
+async fn la_cola_arrienda_con_tope_y_agota_los_arriendos() {
+    // Aceptación: 017-A23
+    let m = Mundo::nuevo();
+    let chat = m.chat(EstadoConversacion::Equipo, Some(ANA), Some(ahora()));
+    let c = comandos(&m);
+    for t in ["uno", "dos"] {
+        c.responder(&atiende(ANA), EMPRESA, chat, texto(t)).await.unwrap();
+    }
+    let s = mensajeria(&m);
+    let primero = s.arrendar(EMPRESA, LINEA, 1).await.unwrap();
+    assert_eq!(
+        primero.iter().map(|x| x.contenido.as_str()).collect::<Vec<_>>(),
+        ["uno"]
+    );
+    // Antes de que venza el arriendo, el siguiente es el otro.
+    let segundo = s.arrendar(EMPRESA, LINEA, 5).await.unwrap();
+    assert_eq!(
+        segundo.iter().map(|x| x.contenido.as_str()).collect::<Vec<_>>(),
+        ["dos"]
+    );
+    assert!(s.arrendar(EMPRESA, LINEA, 20).await.unwrap().is_empty());
+    // Vencido el arriendo, vuelve a salir; tras 5 arriendos sin confirmar, queda fallido.
+    for _ in 0..4 {
+        m.vencer_arriendos();
+        assert_eq!(s.arrendar(EMPRESA, LINEA, 10).await.unwrap().len(), 2);
+    }
+    m.vencer_arriendos();
+    assert!(s.arrendar(EMPRESA, LINEA, 10).await.unwrap().is_empty());
+    m.con(|d| {
+        assert!(
+            d.mensajes
+                .iter()
+                .all(|x| x.estado == Some(EstadoEntrega::Fallido))
+        )
+    });
+}
+
+#[tokio::test]
+async fn el_tope_de_la_cola_se_acota_y_la_empresa_suspendida_no_entrega() {
+    // Aceptación: 017-A23
+    let m = Mundo::nuevo();
+    let chat = m.chat(EstadoConversacion::Equipo, Some(ANA), Some(ahora()));
+    for i in 0..60 {
+        comandos(&m)
+            .responder(&atiende(ANA), EMPRESA, chat, texto(&format!("m{i}")))
+            .await
+            .unwrap();
+    }
+    let s = mensajeria(&m);
+    assert_eq!(
+        s.arrendar(EMPRESA, LINEA, 500).await.unwrap().len(),
+        50,
+        "el lote máximo es 50"
+    );
+    assert_eq!(
+        s.arrendar(EMPRESA, LINEA, 0).await.unwrap().len(),
+        1,
+        "cero se lleva a uno"
+    );
+    assert_eq!(s.arrendar(EMPRESA, LINEA, 20).await.unwrap().len(), 9, "el resto");
+    m.con(|d| d.empresas.insert(EMPRESA, EstadoEmpresa::Suspendida));
+    assert_eq!(
+        s.arrendar(EMPRESA, LINEA, 20).await.unwrap_err(),
+        ErrorSalida::EmpresaSuspendida
+    );
+}
+
+#[tokio::test]
+async fn confirmar_la_entrega_solo_avanza_y_lo_atrasado_no_retrocede() {
+    // Aceptación: 017-A24
+    let m = Mundo::nuevo();
+    let chat = m.chat(EstadoConversacion::Equipo, Some(ANA), Some(ahora()));
+    let enviado = comandos(&m)
+        .responder(&atiende(ANA), EMPRESA, chat, texto("hola"))
+        .await
+        .unwrap()
+        .id;
+    let s = mensajeria(&m);
+    let confirmar = |estado: Entrega, id: Option<&str>| ConfirmacionDeEntrega {
+        estado,
+        id_externo: id.map(str::to_owned),
+    };
+    assert_eq!(
+        s.confirmar(
+            EMPRESA,
+            LINEA,
+            enviado,
+            confirmar(Entrega::Enviado, Some("wamid.out1"))
+        )
+        .await
+        .unwrap(),
+        Entrega::Enviado
+    );
+    assert_eq!(
+        s.confirmar(EMPRESA, LINEA, enviado, confirmar(Entrega::Leido, None))
+            .await
+            .unwrap(),
+        Entrega::Leido
+    );
+    // Una confirmación atrasada responde lo que ya había.
+    assert_eq!(
+        s.confirmar(EMPRESA, LINEA, enviado, confirmar(Entrega::Entregado, None))
+            .await
+            .unwrap(),
+        Entrega::Leido
+    );
+    assert_eq!(
+        s.confirmar(EMPRESA, LINEA, enviado, confirmar(Entrega::Fallido, None))
+            .await
+            .unwrap(),
+        Entrega::Leido
+    );
+    m.con(|d| assert!(d.salidas.iter().all(|s| s.estado == "terminada")));
+    // Un id externo roto, un mensaje que no existe y el de otro número.
+    let e = s
+        .confirmar(
+            EMPRESA,
+            LINEA,
+            enviado,
+            confirmar(Entrega::Enviado, Some("con espacio")),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            e,
+            ErrorSalida::DatoInvalido {
+                campo: "id_externo",
+                ..
+            }
+        ),
+        "{e:?}"
+    );
+    let ajeno = kernel::MensajeId::desde(Uuid::from_u128(12345));
+    assert_eq!(
+        s.confirmar(EMPRESA, LINEA, ajeno, confirmar(Entrega::Enviado, None))
+            .await
+            .unwrap_err(),
+        ErrorSalida::MensajeNoExiste
+    );
+    assert_eq!(
+        s.confirmar(EMPRESA, LINEA_B, enviado, confirmar(Entrega::Enviado, None))
+            .await
+            .unwrap_err(),
+        ErrorSalida::MensajeNoExiste,
+        "el número B no confirma lo del A"
+    );
+}
+
+#[tokio::test]
+async fn cada_numero_lee_solo_su_cola_y_la_empresa_inexistente_no_entrega() {
+    // Aceptación: 017-A23
+    let m = Mundo::nuevo();
+    let c = comandos(&m);
+    let chat_a = m.chat_en(LINEA, EstadoConversacion::Equipo, Some(ANA), Some(ahora()));
+    let chat_b = m.chat_en(LINEA_B, EstadoConversacion::Equipo, Some(LUIS), Some(ahora()));
+    c.responder(&atiende(ANA), EMPRESA, chat_a, texto("de A"))
+        .await
+        .unwrap();
+    c.responder(&atiende(LUIS), EMPRESA, chat_b, texto("de B"))
+        .await
+        .unwrap();
+    let s = mensajeria(&m);
+    let de_a = s.arrendar(EMPRESA, LINEA, 10).await.unwrap();
+    assert_eq!(
+        de_a.iter().map(|x| x.contenido.as_str()).collect::<Vec<_>>(),
+        ["de A"]
+    );
+    assert_eq!(de_a[0].desde_linea, comun::TELEFONO_LINEA);
+    let de_b = s.arrendar(EMPRESA, LINEA_B, 10).await.unwrap();
+    assert_eq!(
+        de_b.iter().map(|x| x.contenido.as_str()).collect::<Vec<_>>(),
+        ["de B"]
+    );
+    let sin = kernel::EmpresaId::desde(Uuid::from_u128(999));
+    assert_eq!(
+        s.arrendar(sin, LINEA, 10).await.unwrap_err(),
+        ErrorSalida::EmpresaNoExiste
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

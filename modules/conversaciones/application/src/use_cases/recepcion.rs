@@ -1,18 +1,24 @@
-//! Los casos de uso de mensajería sobre el almacén de chats: recibir lo que escribe un contacto ([`RecibirMensajes`]) y, en
-//! `encolado.rs`, dejar en la cola de salida una plantilla de otro módulo. Los dos comparten el servicio [`ServicioMensajeria`] y
+//! Los casos de uso de mensajería sobre el almacén de chats: recibir lo que escribe un contacto ([`RecibirMensajes`]), leer y
+//! confirmar la cola de salida ([`SalidaDeMensajes`], para quien envíe por WhatsApp) y, en `encolado.rs`, dejar en la cola de salida
+//! una plantilla de otro módulo. Los dos comparten el servicio [`ServicioMensajeria`] y
 //! la comprobación de que la empresa exista y esté activa. No hay actor: quien llama ya decidió el permiso y todo queda en la
 //! auditoría como `sistema`.
 
 use super::acceso::estado_empresa;
 use super::error::ErrorChats;
+use crate::entrega::{a_la_api, al_dominio};
 use crate::ports::inbound::{EntranteDeContacto, RecibirMensajes};
 use crate::ports::outbound::{
-    ConsultaEmpresa, ContactosDelChat, EntranteAGuardar, EstadoEmpresa, GuardarEntrante, ReconocerEntrante,
-    Reloj,
+    ColaDeSalida, ConsultaEmpresa, ContactosDelChat, EntranteAGuardar, EstadoEmpresa,
+    GuardarEntrante, ReconocerEntrante, Reloj,
 };
 use crate::vista::EntranteRegistrado;
-use conversaciones_domain::{MensajeNuevo, Tema};
-use kernel::{Autor, CanalId, EmpresaId};
+use conversaciones_api::{
+    ConfirmacionDeEntrega, Entrega, ErrorSalida, LOTE_MAXIMO, LOTE_POR_DEFECTO, MensajeParaEnviar,
+    SalidaDeMensajes,
+};
+use conversaciones_domain::{ErrorDato, EstadoEntrega, IdExterno, MensajeNuevo, Tema};
+use kernel::{Autor, CanalId, EmpresaId, MensajeId};
 
 /// Los casos de uso de mensajería, genéricos sobre el almacén, la consulta a empresas, los contactos y el reloj (DIP).
 pub struct ServicioMensajeria<A, E, C, R> {
@@ -102,6 +108,89 @@ where
         Ok(self
             .almacen
             .guardar_entrante(&Autor::sistema(), empresa, &a_guardar)
+            .await?)
+    }
+}
+
+impl<A, E, C, R> ServicioMensajeria<A, E, C, R>
+where
+    A: ColaDeSalida,
+    E: ConsultaEmpresa,
+{
+    /// Arrienda de la línea hasta `limite` mensajes (acotado entre 1 y [`LOTE_MAXIMO`]; sin valor, [`LOTE_POR_DEFECTO`]) con
+    /// [`ColaDeSalida::arrendar`], sin comprobar la empresa (quien llama ya lo hizo). Lo usa [`SalidaDeMensajes`].
+    async fn arrendar_de(
+        &self,
+        empresa: EmpresaId,
+        linea: CanalId,
+        limite: Option<u16>,
+    ) -> Result<Vec<MensajeParaEnviar>, ErrorChats> {
+        let limite = limite.unwrap_or(LOTE_POR_DEFECTO).clamp(1, LOTE_MAXIMO);
+        Ok(self
+            .almacen
+            .arrendar(&Autor::sistema(), empresa, linea, limite)
+            .await?)
+    }
+
+    /// Valida el estado y el `id_externo` y confirma con [`ColaDeSalida::confirmar`] (solo de esa línea), que solo avanza el
+    /// estado. Lo usa [`SalidaDeMensajes`].
+    async fn confirmar_de(
+        &self,
+        empresa: EmpresaId,
+        linea: CanalId,
+        mensaje: MensajeId,
+        estado: &str,
+        id_externo: Option<&str>,
+    ) -> Result<Entrega, ErrorChats> {
+        let estado = EstadoEntrega::desde_texto(estado).map_err(|e| ErrorDato::nuevo("estado", e.motivo))?;
+        let id_externo = id_externo.map(IdExterno::nuevo).transpose()?;
+        let confirmacion = ConfirmacionDeEntrega {
+            estado: a_la_api(estado),
+            id_externo: id_externo.map(|i| i.como_texto().to_owned()),
+        };
+        Ok(self
+            .almacen
+            .confirmar(&Autor::sistema(), empresa, linea, mensaje, &confirmacion)
+            .await?)
+    }
+}
+
+impl<A, E, C, R> SalidaDeMensajes for ServicioMensajeria<A, E, C, R>
+where
+    A: ColaDeSalida,
+    E: ConsultaEmpresa,
+    C: Send + Sync,
+    R: Send + Sync,
+{
+    /// Comprueba la empresa y es [`Self::arrendar_de`] con el error de la API pública. Quien llama (la pieza de Meta) ya sabe de qué línea es.
+    async fn arrendar(
+        &self,
+        empresa: EmpresaId,
+        linea: CanalId,
+        limite: u16,
+    ) -> Result<Vec<MensajeParaEnviar>, ErrorSalida> {
+        self.empresa_activa(empresa).await?;
+        Ok(self.arrendar_de(empresa, linea, Some(limite)).await?)
+    }
+
+    /// Es [`Self::confirmar_de`] con el estado de la API pública y el error de la API pública.
+    async fn confirmar(
+        &self,
+        empresa: EmpresaId,
+        linea: CanalId,
+        mensaje: MensajeId,
+        confirmacion: ConfirmacionDeEntrega,
+    ) -> Result<Entrega, ErrorSalida> {
+        self.empresa_activa(empresa).await?;
+        let estado = al_dominio(confirmacion.estado).codigo();
+        Ok(self
+            .confirmar_de(
+                empresa,
+                linea,
+                mensaje,
+                estado,
+                confirmacion.id_externo.as_deref(),
+            )
             .await?)
     }
 }

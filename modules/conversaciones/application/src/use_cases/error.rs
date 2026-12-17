@@ -1,6 +1,7 @@
 //! El error que comparten todos los casos de uso de chats, con su traducción desde los errores del dominio y de los puertos.
 
 use crate::ports::outbound::{ErrorContacto, ErrorGuardar};
+use conversaciones_api::ErrorSalida;
 use conversaciones_domain::{CursorInvalido, ErrorChat, ErrorDato};
 use kernel::{Acceso, Actor, ErrorAlmacen};
 
@@ -98,6 +99,26 @@ impl From<ErrorContacto> for ErrorChats {
             ErrorContacto::EmpresaNoExiste => Self::EmpresaNoExiste,
             ErrorContacto::EmpresaSuspendida => Self::EmpresaSuspendida,
             ErrorContacto::Almacen(a) => Self::Almacen(a),
+        }
+    }
+}
+
+impl From<ErrorChats> for ErrorSalida {
+    /// Pasa el error del caso de uso al de la API pública de la cola de salida (lo que otro módulo, como Meta, ve).
+    fn from(e: ErrorChats) -> Self {
+        match e {
+            ErrorChats::EmpresaNoExiste => Self::EmpresaNoExiste,
+            ErrorChats::EmpresaSuspendida => Self::EmpresaSuspendida,
+            ErrorChats::NoExiste => Self::MensajeNoExiste,
+            ErrorChats::IdExternoRepetido => Self::IdExternoRepetido,
+            ErrorChats::DatoInvalido(d) => Self::DatoInvalido {
+                campo: d.campo,
+                motivo: d.motivo,
+            },
+            ErrorChats::Almacen(a) => Self::Almacen(a),
+            otro => Self::Almacen(ErrorAlmacen::Interno(format!(
+                "error inesperado en la cola de salida: {otro}"
+            ))),
         }
     }
 }
