@@ -173,65 +173,87 @@ async fn con_datos_buenos_las_claves_entran_validadas_y_no_se_pierde_nada() {
 }
 
 /// Una fila vieja que no cumple, cada vez en una sola columna (un id que no existe, o uno de otra empresa): arrancar falla a la
-/// vista nombrando la clave y la migración se deshace entera, también el FORCE; los datos quedan como estaban.
+/// vista nombrando la clave y la migración se deshace entera, también el FORCE; los datos quedan como estaban. La huérfana de un lead
+/// entra como un lead más (un lead completo ya no se puede actualizar: política `solo_completar` de la 0006).
 // Aceptación: 018-A35
 // Seguridad: una base con datos viejos de otra empresa no migra a medias ni queda sin seguridad por fila
 #[tokio::test]
 async fn una_fila_vieja_que_no_cumple_detiene_la_migracion_sin_perder_datos() {
     type Dato = fn(&Cargado) -> Uuid;
-    let casos: [(&str, Dato, &str); 8] = [
+    const LEAD: &str = "INSERT INTO seguimiento.leads (empresa_id, contacto_id, origen, COLUMNA)
+         SELECT empresa_id, contacto_id, 'landing', $1 FROM seguimiento.leads LIMIT 1";
+    // (cómo se deja la fila huérfana con `$1`, de dónde sale su id, la clave que debe nombrar la falla, su tabla y su columna)
+    let casos: [(String, Dato, &str, &str, &str); 8] = [
         (
-            "UPDATE seguimiento.oportunidades SET marca_id = $1",
+            "UPDATE seguimiento.oportunidades SET marca_id = $1".into(),
             |_| Uuid::new_v4(),
             "oportunidades_marca",
+            "seguimiento.oportunidades",
+            "marca_id",
         ),
         (
-            "UPDATE seguimiento.oportunidades SET marca_id = $1",
+            "UPDATE seguimiento.oportunidades SET marca_id = $1".into(),
             |c| c.marca_ajena,
             "oportunidades_marca",
+            "seguimiento.oportunidades",
+            "marca_id",
         ),
         (
-            "UPDATE seguimiento.leads SET canal_id = $1",
+            LEAD.replace("COLUMNA", "canal_id"),
             |_| Uuid::new_v4(),
             "leads_canal",
+            "seguimiento.leads",
+            "canal_id",
         ),
         (
-            "UPDATE seguimiento.leads SET canal_id = $1",
+            LEAD.replace("COLUMNA", "canal_id"),
             |c| c.canal_ajeno,
             "leads_canal",
+            "seguimiento.leads",
+            "canal_id",
         ),
         (
-            "UPDATE seguimiento.leads SET publicacion_id = $1",
+            LEAD.replace("COLUMNA", "publicacion_id"),
             |_| Uuid::new_v4(),
             "leads_publicacion",
+            "seguimiento.leads",
+            "publicacion_id",
         ),
         (
-            "UPDATE seguimiento.leads SET publicacion_id = $1",
+            LEAD.replace("COLUMNA", "publicacion_id"),
             |c| c.publicacion_ajena,
             "leads_publicacion",
+            "seguimiento.leads",
+            "publicacion_id",
         ),
         (
-            "UPDATE seguimiento.oportunidad_etapas SET cambiado_por = $1",
+            "UPDATE seguimiento.oportunidad_etapas SET cambiado_por = $1".into(),
             |_| Uuid::new_v4(),
             "etapas_cambiado_por",
+            "seguimiento.oportunidad_etapas",
+            "cambiado_por",
         ),
         (
-            "UPDATE seguimiento.interacciones SET autor_id = $1",
+            "UPDATE seguimiento.interacciones SET autor_id = $1".into(),
             |_| Uuid::new_v4(),
             "interacciones_autor",
+            "seguimiento.interacciones",
+            "autor_id",
         ),
     ];
-    for (arreglo, dato, clave) in casos {
+    for (arreglo, dato, clave, tabla, columna) in casos {
         en_base_aparte(PREFIJO, move |pool| async move {
             base_de_antes(&pool).await;
             let cargado = cargar(&pool).await;
             let huerfano = dato(&cargado);
             let mut tx = transaccion_de(&pool, cargado.empresa).await.unwrap();
-            sqlx::query(arreglo)
+            let tocadas = sqlx::query(sqlx::AssertSqlSafe(arreglo))
                 .bind(huerfano)
                 .execute(&mut *tx)
                 .await
-                .unwrap();
+                .unwrap()
+                .rows_affected();
+            assert_eq!(tocadas, 1, "{clave}: la fila huérfana no quedó");
             tx.commit().await.unwrap();
             let antes = conteos(&pool, cargado.empresa).await;
 
@@ -257,18 +279,15 @@ async fn una_fila_vieja_que_no_cumple_detiene_la_migracion_sin_perder_datos() {
                 "{clave}: se perdió una fila"
             );
             // El dato viejo sigue como estaba: la migración no lo corrigió ni lo borró.
-            let (tabla, columna) = arreglo
-                .strip_prefix("UPDATE ")
-                .and_then(|r| r.split_once(" SET "))
-                .and_then(|(t, r)| r.split_once(" = ").map(|(c, _)| (t, c)))
-                .unwrap();
             let mut tx = transaccion_de(&pool, cargado.empresa).await.unwrap();
-            let guardado: Uuid =
-                sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT {columna} FROM {tabla}")))
-                    .fetch_one(&mut *tx)
-                    .await
-                    .unwrap();
-            assert_eq!(guardado, huerfano, "{clave}: el dato viejo cambió");
+            let sigue: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "SELECT count(*) FROM {tabla} WHERE {columna} = $1"
+            )))
+            .bind(huerfano)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            assert_eq!(sigue, 1, "{clave}: el dato viejo cambió");
         })
         .await;
     }
