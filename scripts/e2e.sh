@@ -603,6 +603,9 @@ probar_aviso_ia
 # Las marcas por persona (spec 019, scripts/e2e/marcas_por_persona.sh): usa las publicaciones que dejó el agente.
 source scripts/e2e/marcas_por_persona.sh; probar_marcas_por_persona
 
+# El filtro por marca en chats y seguimiento (spec 028, scripts/e2e/filtro_marca.sh): usa los números, las marcas y las personas de arriba.
+source scripts/e2e/filtro_marca.sh; probar_filtro_marca
+
 # ZAP agrega personas a su propia empresa, con direcciones de ataque: el trabajador manda sus avisos y rechaza las que no
 # son direcciones (un ERROR «correo fallido»). Se anota hasta dónde llegaba el registro para contar los correos del E2E sin
 # los de ZAP.

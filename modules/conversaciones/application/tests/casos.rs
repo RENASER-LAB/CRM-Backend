@@ -6,8 +6,8 @@
 mod comun;
 
 use comun::{
-    ANA, CLIENTE_A, CLIENTE_B, EMPRESA, LINEA, LINEA_B, LUIS, Mundo, OTRA_EMPRESA, actor, ahora, atiende,
-    cuenta, solo_ve,
+    ANA, CLIENTE_A, CLIENTE_B, EMPRESA, LINEA, LINEA_B, LUIS, MARCA_A, MARCA_B, Mundo, OTRA_EMPRESA, actor,
+    ahora, atiende, cuenta, solo_ve,
 };
 use conversaciones_api::{Entrega, SalidaDeMensajes};
 use conversaciones_application::ports::outbound::EstadoEmpresa;
@@ -19,16 +19,16 @@ use conversaciones_application::{
 use conversaciones_domain::{
     Busqueda, ErrorChat, EstadoConversacion, EstadoEntrega, MotivoCierre, Temperatura,
 };
-use kernel::{Actor, ConversacionId, Membresia, Permiso, PlantillaId};
+use kernel::{Actor, CanalId, ConversacionId, MarcasVisibles, Membresia, Permiso, PlantillaId};
 use time::Duration;
 use uuid::Uuid;
 
-type Comandos = ServicioComandosChats<Mundo, Mundo, Mundo, Mundo>;
+type Comandos = ServicioComandosChats<Mundo, Mundo, Mundo, Mundo, Mundo>;
 type Bot = ServicioComandosBot<Mundo, Mundo, Mundo, Mundo>;
-type Consultas = ServicioConsultasChats<Mundo, Mundo, Mundo>;
+type Consultas = ServicioConsultasChats<Mundo, Mundo, Mundo, Mundo>;
 
 fn comandos(m: &Mundo) -> Comandos {
-    ServicioComandosChats::nuevo(m.clone(), m.clone(), m.clone(), m.clone())
+    ServicioComandosChats::nuevo(m.clone(), m.clone(), m.clone(), m.clone(), m.clone())
 }
 
 fn bot(m: &Mundo) -> Bot {
@@ -36,7 +36,7 @@ fn bot(m: &Mundo) -> Bot {
 }
 
 fn consultas(m: &Mundo) -> Consultas {
-    ServicioConsultasChats::nuevo(m.clone(), m.clone(), m.clone())
+    ServicioConsultasChats::nuevo(m.clone(), m.clone(), m.clone(), m.clone())
 }
 
 const PLANTILLA: PlantillaId = PlantillaId::desde(Uuid::from_u128(0x50));
@@ -1423,4 +1423,200 @@ async fn reenviar_una_plantilla_vuelve_a_comprobar_que_siga_aprobada() {
     });
     let v = c.reenviar(&atiende(ANA), EMPRESA, id).await.unwrap();
     assert_eq!((v.id, v.estado_entrega), (id, None));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Filtro por marca (spec 028)
+
+/// Ana atiende solo la marca A: el número `LINEA` es de la A y el `LINEA_B`, de la B.
+fn con_marcas() -> Mundo {
+    let m = Mundo::nuevo();
+    m.marca_de(LINEA, MARCA_A);
+    m.marca_de(LINEA_B, MARCA_B);
+    m.ve_solo(ANA, &[MARCA_A]);
+    m
+}
+
+#[tokio::test]
+async fn las_lecturas_piden_al_almacen_solo_las_marcas_que_ve_la_persona() {
+    // Aceptación: 028-R1, 028-R5
+    let m = con_marcas();
+    let q = consultas(&m);
+    q.lineas(&solo_ve(ANA), EMPRESA).await.unwrap();
+    q.listar(&solo_ve(ANA), EMPRESA, FiltroBandeja::default())
+        .await
+        .unwrap();
+    q.ver(
+        &solo_ve(ANA),
+        EMPRESA,
+        ConversacionId::desde(Uuid::from_u128(5)),
+        VerChat::default(),
+    )
+    .await
+    .unwrap_err();
+    q.plantillas(&solo_ve(ANA), EMPRESA, None).await.unwrap();
+    let solo_a = MarcasVisibles::Solo(vec![MARCA_A]);
+    assert_eq!(m.con(|d| d.filtro_pedido.clone().unwrap().marcas), solo_a);
+    let pedidas = m.con(|d| d.marcas_pedidas.clone());
+    assert_eq!(
+        pedidas,
+        vec![
+            ("lineas", solo_a.clone()),
+            ("chat", solo_a.clone()),
+            ("plantillas", solo_a)
+        ]
+    );
+    // Quien no tiene marcas asignadas (Luis) ve todas: sin filtro.
+    q.lineas(&solo_ve(LUIS), EMPRESA).await.unwrap();
+    assert_eq!(
+        m.con(|d| d.marcas_pedidas.last().unwrap().1.clone()),
+        MarcasVisibles::Todas
+    );
+}
+
+#[tokio::test]
+async fn el_admin_de_plataforma_ve_todas_las_marcas_sin_preguntar() {
+    // Aceptación: 028-R1
+    let m = con_marcas();
+    let admin = Actor {
+        usuario: None,
+        admin_plataforma: true,
+        membresias: vec![],
+    };
+    consultas(&m).lineas(&admin, EMPRESA).await.unwrap();
+    assert_eq!(
+        m.con(|d| (d.marcas_pedidas.clone(), d.preguntas_de_marcas)),
+        (vec![("lineas", MarcasVisibles::Todas)], 0)
+    );
+}
+
+#[tokio::test]
+async fn sin_el_permiso_de_ver_no_se_leen_las_marcas() {
+    // Aceptación: 028-R5
+    // Seguridad: quien no puede ver chats no provoca ni una lectura de marcas
+    let m = con_marcas();
+    let sin_permiso = actor(ANA, &[]);
+    assert_eq!(
+        consultas(&m).lineas(&sin_permiso, EMPRESA).await.unwrap_err(),
+        ErrorChats::SinPermiso
+    );
+    assert_eq!(m.con(|d| d.preguntas_de_marcas), 0);
+}
+
+#[tokio::test]
+async fn un_fallo_al_leer_las_marcas_niega_la_lectura() {
+    // Seguridad: si no se pueden leer las marcas, no se devuelve nada (se niega por defecto, no se ve todo)
+    let m = con_marcas();
+    m.con(|d| d.cae = true);
+    let e = consultas(&m).lineas(&solo_ve(ANA), EMPRESA).await.unwrap_err();
+    assert!(matches!(e, ErrorChats::Almacen(_)), "{e:?}");
+}
+
+#[tokio::test]
+async fn los_comandos_sobre_un_chat_de_otra_marca_dan_404_y_no_cambian_nada() {
+    // Aceptación: 028-R2
+    // Seguridad: quien solo tiene la marca A no toma, responde, pasa, devuelve, resuelve, anota ni marca leído un chat de la B
+    let m = con_marcas();
+    let c = comandos(&m);
+    let ana = atiende(ANA);
+    let b = m.chat_en(LINEA_B, EstadoConversacion::Esperando, None, None);
+    let b_de_ana = m.chat_en(LINEA_B, EstadoConversacion::Equipo, Some(ANA), Some(ahora()));
+    let no_existe = ErrorChats::NoExiste;
+    assert_eq!(c.tomar(&ana, EMPRESA, b).await.unwrap_err(), no_existe);
+    assert_eq!(
+        c.responder(&ana, EMPRESA, b_de_ana, texto("hola"))
+            .await
+            .unwrap_err(),
+        no_existe
+    );
+    let pasar = PasarChat {
+        a: LUIS,
+        nota: "te lo paso".into(),
+    };
+    assert_eq!(
+        c.pasar(&ana, EMPRESA, b_de_ana, pasar).await.unwrap_err(),
+        no_existe
+    );
+    assert_eq!(
+        c.devolver_al_bot(&ana, EMPRESA, b_de_ana).await.unwrap_err(),
+        no_existe
+    );
+    let resolver = ResolverChat {
+        motivo: "inscrito".into(),
+    };
+    assert_eq!(
+        c.resolver(&ana, EMPRESA, b_de_ana, resolver).await.unwrap_err(),
+        no_existe
+    );
+    let nota = Anotar {
+        texto: "una nota".into(),
+    };
+    assert_eq!(
+        c.anotar(&ana, EMPRESA, b_de_ana, nota).await.unwrap_err(),
+        no_existe
+    );
+    assert_eq!(
+        c.marcar_leido(&ana, EMPRESA, b_de_ana).await.unwrap_err(),
+        no_existe
+    );
+    // Nada cambió: ni el estado, ni el asesor, ni mensajes, notas, lecturas o auditoría.
+    assert_eq!(m.leer(b).estado(), EstadoConversacion::Esperando);
+    assert_eq!(m.leer(b_de_ana).estado(), EstadoConversacion::Equipo);
+    assert_eq!(m.leer(b_de_ana).asesor(), Some(ANA));
+    m.con(|d| {
+        assert!(d.mensajes.is_empty() && d.notas.is_empty() && d.leidos.is_empty() && d.pases.is_empty());
+        assert!(d.auditoria.is_empty(), "{:?}", d.auditoria);
+    });
+}
+
+#[tokio::test]
+async fn reenviar_un_mensaje_de_un_chat_de_otra_marca_da_404() {
+    // Aceptación: 028-R2
+    // Seguridad: un mensaje fallido de una marca que ya no se ve no se reenvía
+    let m = Mundo::nuevo();
+    let chat = m.chat(EstadoConversacion::Equipo, Some(ANA), Some(ahora()));
+    let c = comandos(&m);
+    let enviado = c
+        .responder(&atiende(ANA), EMPRESA, chat, texto("hola"))
+        .await
+        .unwrap()
+        .id;
+    bot(&m)
+        .confirmar_entrega(&cuenta(CLIENTE_A), EMPRESA, enviado, "fallido", None)
+        .await
+        .unwrap();
+    // El Administrador le quita a Ana la marca del número después del envío.
+    m.marca_de(LINEA, MARCA_B);
+    m.ve_solo(ANA, &[MARCA_A]);
+    assert_eq!(
+        c.reenviar(&atiende(ANA), EMPRESA, enviado).await.unwrap_err(),
+        ErrorChats::NoExiste
+    );
+    m.con(|d| assert!(d.salidas.iter().all(|s| s.estado == "terminada")));
+    // Con su marca, sí.
+    m.ve_solo(ANA, &[MARCA_B]);
+    assert!(c.reenviar(&atiende(ANA), EMPRESA, enviado).await.is_ok());
+}
+
+#[tokio::test]
+async fn lo_de_su_marca_un_numero_sin_marca_y_quien_ve_todas_siguen_funcionando() {
+    // Aceptación: 028-A5, 028-A6
+    let m = con_marcas();
+    let c = comandos(&m);
+    // Su marca.
+    let a = m.chat(EstadoConversacion::Esperando, None, None);
+    assert!(c.tomar(&atiende(ANA), EMPRESA, a).await.is_ok());
+    // Un número sin marca: se atiende sin preguntar qué marcas ve.
+    let sin_marca = CanalId::desde(Uuid::from_u128(0x99));
+    let preguntas = m.con(|d| d.preguntas_de_marcas);
+    let libre = m.chat_en(sin_marca, EstadoConversacion::Esperando, None, None);
+    assert!(c.tomar(&atiende(ANA), EMPRESA, libre).await.is_ok());
+    assert_eq!(
+        m.con(|d| d.preguntas_de_marcas),
+        preguntas,
+        "un número sin marca no pregunta"
+    );
+    // Quien ve todas (Luis, sin marcas asignadas) toma el de la B.
+    let b = m.chat_en(LINEA_B, EstadoConversacion::Esperando, None, None);
+    assert!(c.tomar(&atiende(LUIS), EMPRESA, b).await.is_ok());
 }
