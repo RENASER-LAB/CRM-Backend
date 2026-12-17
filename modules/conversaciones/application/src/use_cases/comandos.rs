@@ -1,14 +1,15 @@
 //! Los comandos del equipo: comprueban el permiso `chats:atender`, cargan el chat, aplican la transición del dominio y la
 //! guardan por los puertos de escritura con la versión leída. Toda escritura exige que la empresa exista y esté activa.
-//! La persona que actúa sale de su membresía activa en la empresa: un admin-plataforma sin membresía no puede tomar un chat
+//! Quien actúa solo toca chats de las marcas que ve (spec 028): el de una marca que no ve no existe (404). La persona que actúa sale de su membresía activa en la empresa: un admin-plataforma sin membresía no puede tomar un chat
 //! porque no habría un asesor al que apuntar.
 
-use super::acceso::estado_empresa;
+use super::acceso::{estado_empresa, marcas_del_actor};
 use super::error::ErrorChats;
 use crate::ports::inbound::{Anotar, ComandosChats, PasarChat, ResolverChat, ResponderChat};
 use crate::ports::outbound::{
     CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ConsultaAsesores, ConsultaEmpresa,
-    EstadoEmpresa, GuardarCambio, GuardarLectura, GuardarNota, GuardarReenvio, GuardarRespuesta, Reloj,
+    EstadoEmpresa, GuardarCambio, GuardarLectura, GuardarNota, GuardarReenvio, GuardarRespuesta,
+    LeerMarcasVisibles, Reloj,
 };
 use crate::vista::{ChatEstadoVista, MensajeVista, NotaVista};
 use conversaciones_domain::{
@@ -17,25 +18,29 @@ use conversaciones_domain::{
 };
 use kernel::{Acceso, Actor, Autor, ConversacionId, EmpresaId, MensajeId, Permiso, UsuarioId};
 
-/// Los comandos del equipo, genéricos sobre el almacén, la consulta a empresas, la consulta a asesores y el reloj (DIP).
-pub struct ServicioComandosChats<A, E, S, R> {
+/// Los comandos del equipo, genéricos sobre el almacén, la consulta a empresas, la consulta a asesores, el reloj y la consulta de
+/// marcas visibles (DIP).
+pub struct ServicioComandosChats<A, E, S, R, M> {
     almacen: A,
     empresas: E,
     asesores: S,
     reloj: R,
+    marcas: M,
 }
 
-impl<A, E, S, R> ServicioComandosChats<A, E, S, R>
+impl<A, E, S, R, M> ServicioComandosChats<A, E, S, R, M>
 where
     A: CargarChat + GuardarCambio,
     E: ConsultaEmpresa,
+    M: LeerMarcasVisibles,
 {
-    pub fn nuevo(almacen: A, empresas: E, asesores: S, reloj: R) -> Self {
+    pub fn nuevo(almacen: A, empresas: E, asesores: S, reloj: R, marcas: M) -> Self {
         Self {
             almacen,
             empresas,
             asesores,
             reloj,
+            marcas,
         }
     }
 
@@ -66,12 +71,28 @@ where
         }
     }
 
-    /// Carga el chat con [`CargarChat::cargar`]; si no es de la empresa, no existe (404).
-    async fn cargar(&self, empresa: EmpresaId, chat: ConversacionId) -> Result<ChatCargado, ErrorChats> {
-        self.almacen
+    /// Carga el chat con [`CargarChat::cargar`]; si no es de la empresa, no existe (404). Si el número del chat tiene marca, lee
+    /// las marcas que ve el actor ([`marcas_del_actor`]) y, si no la ve, tampoco existe (404): lo de otra marca no se revela y
+    /// nada cambia. Un número sin marca no pregunta nada más.
+    async fn cargar(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        chat: ConversacionId,
+    ) -> Result<ChatCargado, ErrorChats> {
+        let cargado = self
+            .almacen
             .cargar(empresa, chat)
             .await?
-            .ok_or(ErrorChats::NoExiste)
+            .ok_or(ErrorChats::NoExiste)?;
+        if let Some(marca) = cargado.marca
+            && !marcas_del_actor(&self.marcas, actor, empresa)
+                .await?
+                .permite(marca)
+        {
+            return Err(ErrorChats::NoExiste);
+        }
+        Ok(cargado)
     }
 
     /// Guarda la transición con [`GuardarCambio::guardar_cambio`] y devuelve cómo quedó el chat con su versión nueva.
@@ -96,7 +117,7 @@ where
     }
 }
 
-impl<A, E, S, R> ComandosChats for ServicioComandosChats<A, E, S, R>
+impl<A, E, S, R, M> ComandosChats for ServicioComandosChats<A, E, S, R, M>
 where
     A: CargarChat
         + CargarMensaje
@@ -109,6 +130,7 @@ where
     E: ConsultaEmpresa,
     S: ConsultaAsesores,
     R: Reloj,
+    M: LeerMarcasVisibles,
 {
     /// Primero el permiso ([`Self::exigir`]), después [`Conversacion::tomar`] con el responsable del número y al final
     /// [`Self::guardar`]: si otra persona lo tomó entre la lectura y el guardado, la versión no coincide (409).
@@ -119,7 +141,7 @@ where
         chat: ConversacionId,
     ) -> Result<ChatEstadoVista, ErrorChats> {
         let persona = self.exigir(actor, empresa).await?;
-        let mut cargado = self.cargar(empresa, chat).await?;
+        let mut cargado = self.cargar(actor, empresa, chat).await?;
         let cambio = cargado.conversacion.tomar(persona, cargado.responsable)?;
         self.guardar(actor, empresa, &cargado.conversacion, &cambio).await
     }
@@ -134,7 +156,7 @@ where
         datos: ResponderChat,
     ) -> Result<MensajeVista, ErrorChats> {
         let persona = self.exigir(actor, empresa).await?;
-        let cargado = self.cargar(empresa, chat).await?;
+        let cargado = self.cargar(actor, empresa, chat).await?;
         let saliente = match (datos.contenido, datos.plantilla_id) {
             (Some(texto), None) => Saliente::Texto(TextoMensaje::nuevo(&texto)?),
             (None, Some(id)) => match self.almacen.plantilla(empresa, id).await? {
@@ -180,7 +202,7 @@ where
     ) -> Result<ChatEstadoVista, ErrorChats> {
         let persona = self.exigir(actor, empresa).await?;
         let nota = NotaDePase::nuevo(&datos.nota)?;
-        let mut cargado = self.cargar(empresa, chat).await?;
+        let mut cargado = self.cargar(actor, empresa, chat).await?;
         let cambio = cargado.conversacion.pasar(persona, datos.a, nota)?;
         if !self.asesores.es_asesor(empresa, datos.a).await? {
             return Err(
@@ -198,7 +220,7 @@ where
         chat: ConversacionId,
     ) -> Result<ChatEstadoVista, ErrorChats> {
         let persona = self.exigir(actor, empresa).await?;
-        let mut cargado = self.cargar(empresa, chat).await?;
+        let mut cargado = self.cargar(actor, empresa, chat).await?;
         let cambio = cargado.conversacion.devolver_al_bot(persona)?;
         self.guardar(actor, empresa, &cargado.conversacion, &cambio).await
     }
@@ -213,13 +235,14 @@ where
     ) -> Result<ChatEstadoVista, ErrorChats> {
         let persona = self.exigir(actor, empresa).await?;
         let motivo = MotivoCierre::desde_texto(&datos.motivo)?;
-        let mut cargado = self.cargar(empresa, chat).await?;
+        let mut cargado = self.cargar(actor, empresa, chat).await?;
         let cambio = cargado.conversacion.resolver(persona, motivo)?;
         self.guardar(actor, empresa, &cargado.conversacion, &cambio).await
     }
 
     /// Marca el chat como leído con [`GuardarLectura::marcar_leido`]: lo puede hacer quien tiene `chats:atender`, tenga o no
-    /// el chat (como anotar).
+    /// el chat (como anotar). No carga el chat: le pasa al almacén las marcas que ve el actor y el filtro va dentro del `UPDATE`
+    /// (un chat de una marca que no ve es 404).
     async fn marcar_leido(
         &self,
         actor: &Actor,
@@ -227,9 +250,10 @@ where
         chat: ConversacionId,
     ) -> Result<(), ErrorChats> {
         self.exigir(actor, empresa).await?;
+        let marcas = marcas_del_actor(&self.marcas, actor, empresa).await?;
         Ok(self
             .almacen
-            .marcar_leido(&Autor::equipo(actor), empresa, chat)
+            .marcar_leido(&Autor::equipo(actor), empresa, &marcas, chat)
             .await?)
     }
 
@@ -249,7 +273,7 @@ where
             .mensaje(empresa, mensaje)
             .await?
             .ok_or(ErrorChats::NoExiste)?;
-        let cargado = self.cargar(empresa, m.conversacion).await?;
+        let cargado = self.cargar(actor, empresa, m.conversacion).await?;
         let plantilla = match m.plantilla {
             Some(id) => self.almacen.plantilla(empresa, id).await?,
             None => None,
@@ -284,7 +308,7 @@ where
     ) -> Result<NotaVista, ErrorChats> {
         let persona = self.exigir(actor, empresa).await?;
         let nota = Nota::nuevo(&datos.texto)?;
-        let cargado = self.cargar(empresa, chat).await?;
+        let cargado = self.cargar(actor, empresa, chat).await?;
         let guardada = self
             .almacen
             .guardar_nota(

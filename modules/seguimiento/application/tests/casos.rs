@@ -4,10 +4,10 @@
 
 mod comun;
 
-use comun::{Almacen, Contactos, Empresas, Lectura, Personas, RelojFijo};
+use comun::{Almacen, Contactos, Empresas, Lectura, Marcas, Personas, RelojFijo};
 use kernel::{
-    Actor, ActorTipo, ContactoId, EmpresaId, Limite, MarcaId, Membresia, OportunidadId, Permiso, TareaId,
-    UsuarioId, Version,
+    Actor, ActorTipo, ContactoId, EmpresaId, Limite, MarcaId, MarcasVisibles, Membresia, OportunidadId,
+    Permiso, TareaId, UsuarioId, Version,
 };
 use seguimiento_api::{ErrorInteraccionDelBot, RegistrarInteraccionDelBot};
 use seguimiento_application::ports::outbound::{
@@ -79,13 +79,14 @@ fn admin_plataforma() -> Actor {
     }
 }
 
-type Comandos = ServicioComandosSeguimiento<Almacen, Empresas, RelojFijo, Contactos, Personas>;
-type Consultas = ServicioConsultasSeguimiento<Almacen, Empresas, RelojFijo, Contactos, Personas>;
+type Comandos = ServicioComandosSeguimiento<Almacen, Empresas, RelojFijo, Contactos, Personas, Marcas>;
+type Consultas = ServicioConsultasSeguimiento<Almacen, Empresas, RelojFijo, Contactos, Personas, Marcas>;
 
 /// Los dos lados sobre el mismo almacén, los mismos contactos y la misma hora.
 struct Mundo {
     almacen: Almacen,
     contactos: Contactos,
+    marcas: Marcas,
     c: Comandos,
     q: Consultas,
 }
@@ -104,6 +105,7 @@ fn mundo() -> Mundo {
     let (almacen, contactos) = (Almacen::default(), Contactos::default());
     // Las personas 1 a 9 trabajan en A con la membresía activa; las demás no.
     let personas = Personas((1..=9).map(|n| (A, persona(n))).collect());
+    let marcas = Marcas::default();
     Mundo {
         c: ServicioComandosSeguimiento::nuevo(
             almacen.clone(),
@@ -111,6 +113,7 @@ fn mundo() -> Mundo {
             RelojFijo(ahora()),
             contactos.clone(),
             personas.clone(),
+            marcas.clone(),
         ),
         q: ServicioConsultasSeguimiento::nuevo(
             almacen.clone(),
@@ -118,9 +121,11 @@ fn mundo() -> Mundo {
             RelojFijo(ahora()),
             contactos.clone(),
             personas.clone(),
+            marcas.clone(),
         ),
         almacen,
         contactos,
+        marcas,
     }
 }
 
@@ -1163,6 +1168,7 @@ async fn el_kanban_completa_los_contactos_de_todas_las_columnas() {
         vec![Lectura {
             que: "kanban",
             alcance: Alcance::PropioOLibre(persona(1)),
+            marcas: MarcasVisibles::Todas,
             zona: "America/Bogota".to_owned()
         }]
     );
@@ -1295,4 +1301,209 @@ async fn una_ficha_que_no_existe_o_no_se_ve_es_404() {
         m.q.ficha(&asesor(1), A, otra).await.unwrap_err(),
         ErrorSeguimiento::NoExiste
     );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Filtro por marca (spec 028)
+
+const MARCA_B: MarcaId = MarcaId::desde(Uuid::from_u128(0x88));
+
+/// Crea, como Gerencia (ve todas), una oportunidad de esa marca para ese asesor y devuelve su id.
+async fn oportunidad_en(m: &Mundo, marca: MarcaId, telefono: &str, asesor_id: u128) -> OportunidadId {
+    let d = CrearOportunidad {
+        marca_id: marca,
+        asesor_id: Some(persona(asesor_id)),
+        ..crear(telefono)
+    };
+    m.c.crear(&gerencia(), A, d).await.unwrap().oportunidad.id
+}
+
+#[tokio::test]
+async fn las_lecturas_piden_al_almacen_solo_las_marcas_que_ve_la_persona() {
+    // Aceptación: 028-R3, 028-R5
+    let m = mundo();
+    m.marcas.ve_solo(persona(1), &[MARCA]);
+    m.almacen.cargar_bandeja(BandejaLeida {
+        pestanas: PestanasVista::default(),
+        filas: vec![],
+        hay_mas: false,
+    });
+    m.almacen.cargar_indicadores(
+        seguimiento_application::ResumenVista {
+            sin_atender: 0,
+            vencidas: 0,
+            inscritos_semana: 0,
+            minutos_primera_respuesta: 0,
+            porcentaje_contactados: 0,
+        },
+        vec![],
+    );
+    let filtro = FiltroBandeja {
+        sin_asignar: false,
+        marca: None,
+        estado: None,
+        limite: Limite::desde(None),
+    };
+    let kanban = FiltroKanban {
+        sin_asignar: false,
+        marca: None,
+        limite: Limite::desde(None),
+    };
+    let yo = asesor(1);
+    m.q.bandeja(&yo, A, filtro.clone()).await.unwrap();
+    m.q.kanban(&yo, A, kanban).await.unwrap();
+    m.q.ficha(&yo, A, OportunidadId::desde(Uuid::from_u128(1)))
+        .await
+        .unwrap_err();
+    m.q.tareas_de_hoy(&yo, A).await.unwrap();
+    m.q.resumen(&yo, A).await.unwrap();
+    m.q.rendimiento(&yo, A).await.unwrap();
+    let pedidas: Vec<_> = m
+        .almacen
+        .lecturas()
+        .into_iter()
+        .map(|l| (l.que, l.marcas))
+        .collect();
+    let solo = MarcasVisibles::Solo(vec![MARCA]);
+    assert_eq!(
+        pedidas,
+        [
+            "bandeja",
+            "kanban",
+            "ficha",
+            "tareas_de_hoy",
+            "resumen",
+            "rendimiento"
+        ]
+        .map(|q| (q, solo.clone()))
+        .to_vec()
+    );
+    // Quien no tiene marcas asignadas (Gerencia) las ve todas, y el admin-plataforma también, sin preguntar.
+    let antes = m.marcas.preguntas();
+    m.q.bandeja(&gerencia(), A, filtro.clone()).await.unwrap();
+    m.q.bandeja(&admin_plataforma(), A, filtro).await.unwrap();
+    let ultimas: Vec<_> = m
+        .almacen
+        .lecturas()
+        .into_iter()
+        .rev()
+        .take(2)
+        .map(|l| l.marcas)
+        .collect();
+    assert_eq!(ultimas, vec![MarcasVisibles::Todas, MarcasVisibles::Todas]);
+    assert_eq!(m.marcas.preguntas(), antes + 1, "solo la persona se pregunta");
+}
+
+#[tokio::test]
+async fn sin_el_permiso_de_ver_o_si_fallan_las_marcas_no_se_lee_nada() {
+    // Aceptación: 028-R5
+    // Seguridad: si no se pueden leer las marcas no se devuelve nada (se niega por defecto, no se ve todo)
+    let m = mundo();
+    let filtro = FiltroBandeja {
+        sin_asignar: false,
+        marca: None,
+        estado: None,
+        limite: Limite::desde(None),
+    };
+    let sin_ver = actor(2, &[Permiso::SeguimientoManejar]);
+    assert_eq!(
+        m.q.bandeja(&sin_ver, A, filtro.clone()).await.unwrap_err(),
+        ErrorSeguimiento::SinPermiso
+    );
+    assert_eq!(m.marcas.preguntas(), 0);
+    m.marcas.caer();
+    let e = m.q.bandeja(&asesor(1), A, filtro).await.unwrap_err();
+    assert!(matches!(e, ErrorSeguimiento::Almacen(_)), "{e:?}");
+    assert!(m.almacen.lecturas().is_empty());
+}
+
+#[tokio::test]
+async fn los_comandos_sobre_una_oportunidad_de_otra_marca_dan_404_y_no_cambian_nada() {
+    // Aceptación: 028-R4, 028-A8
+    // Seguridad: quien solo tiene la marca A no mueve, no reasigna, no marca tareas ni anota en una oportunidad de la B
+    let m = mundo();
+    m.marcas.ve_solo(persona(1), &[MARCA]);
+    let de_a = oportunidad_en(&m, MARCA, "+51987000001", 1).await;
+    let de_b = oportunidad_en(&m, MARCA_B, "+51987000002", 1).await;
+    let tarea_b = m.almacen.tareas_de(de_b)[0].id;
+    let antes = (m.almacen.oportunidades(A), m.almacen.anotaciones().len());
+    let yo = asesor(1);
+    let no_existe = ErrorSeguimiento::NoExiste;
+    assert_eq!(
+        m.c.mover_de_etapa(&yo, A, de_b, mover(1, "contactado", None))
+            .await
+            .unwrap_err(),
+        no_existe
+    );
+    let asesor_nuevo = CambiarAsesor {
+        version: Version(1),
+        asesor_id: Some(persona(2)),
+    };
+    assert_eq!(
+        m.c.cambiar_asesor(&yo, A, de_b, asesor_nuevo).await.unwrap_err(),
+        no_existe
+    );
+    assert_eq!(
+        m.c.marcar_tarea_hecha(&yo, A, tarea_b).await.unwrap_err(),
+        no_existe
+    );
+    assert_eq!(
+        m.c.registrar_interaccion(&yo, A, nota(de_b, "hola"))
+            .await
+            .unwrap_err(),
+        no_existe
+    );
+    assert_eq!((m.almacen.oportunidades(A), m.almacen.anotaciones().len()), antes);
+    assert!(m.almacen.interacciones().is_empty());
+    assert!(m.almacen.tareas_de(de_b).iter().all(|t| t.hecha_en.is_none()));
+    // Con su marca, sí; y Gerencia (todas) toca la de la B.
+    assert!(
+        m.c.mover_de_etapa(&yo, A, de_a, mover(1, "contactado", None))
+            .await
+            .is_ok()
+    );
+    assert!(
+        m.c.mover_de_etapa(&gerencia(), A, de_b, mover(1, "contactado", None))
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn crear_en_una_marca_que_no_se_ve_da_404_y_no_crea_ni_el_contacto() {
+    // Aceptación: 028-R4, 028-A9
+    // Seguridad: quien solo tiene la marca A no abre oportunidades en la B
+    let m = mundo();
+    m.marcas.ve_solo(persona(1), &[MARCA]);
+    let en_b = CrearOportunidad {
+        marca_id: MARCA_B,
+        ..crear(TELEFONO)
+    };
+    assert_eq!(
+        m.c.crear(&asesor(1), A, en_b).await.unwrap_err(),
+        ErrorSeguimiento::NoExiste
+    );
+    assert_eq!(m.contactos.cuantos(A), 0, "ni el contacto");
+    assert!(m.almacen.oportunidades(A).is_empty() && m.almacen.anotaciones().is_empty());
+    // En su marca, sí; y quien ve todas, en cualquiera.
+    assert!(m.c.crear(&asesor(1), A, crear(TELEFONO)).await.is_ok());
+    let en_b = CrearOportunidad {
+        marca_id: MARCA_B,
+        ..crear("+51987000009")
+    };
+    assert!(m.c.crear(&gerencia(), A, en_b).await.is_ok());
+}
+
+#[tokio::test]
+async fn la_interaccion_del_bot_no_depende_de_las_marcas_de_las_personas() {
+    // Aceptación: 028-R6
+    let m = mundo();
+    m.marcas.ve_solo(persona(1), &[MARCA]);
+    let de_b = oportunidad_en(&m, MARCA_B, "+51987000003", 1).await;
+    let antes = m.marcas.preguntas();
+    m.c.registrar_interaccion_del_bot(A, de_b, "El bot habló con ella")
+        .await
+        .unwrap();
+    assert_eq!(m.almacen.interacciones().len(), 1);
+    assert_eq!(m.marcas.preguntas(), antes, "el bot no pregunta por marcas");
 }

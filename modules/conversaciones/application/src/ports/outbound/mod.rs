@@ -13,7 +13,8 @@ pub use escritura::{
     GuardarRespuestaRapida, LineaDelBot, MensajeCargado, MensajeGuardado, NotaGuardada, ReconocerEntrante,
 };
 pub use externos::{
-    ConsultaAsesores, ConsultaEmpresa, ContactoDelChat, ContactosDelChat, ErrorContacto, EstadoEmpresa, Reloj,
+    ConsultaAsesores, ConsultaEmpresa, ContactoDelChat, ContactosDelChat, ErrorContacto, EstadoEmpresa,
+    LeerMarcasVisibles, Reloj,
 };
 pub use lectura::FiltroLectura;
 pub use lectura::{
