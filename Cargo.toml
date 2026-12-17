@@ -98,6 +98,9 @@ lettre = { version = "=0.11.26", default-features = false, features = ["builder"
 rig-core = { version = "=0.47.2", features = ["reqwest"] }
 # 2026-12-15, spec 012: codificar imágenes para el puente chatgpt (la misma versión que usa rig-core).
 base64 = "=0.23.1"
+# 2026-12-17, spec 025 (aprobado por el dueño): el tipo `Vector` de pgvector para enlazar y leer columnas `vector` con SQLx.
+# Solo la feature `sqlx` (https://docs.rs/pgvector/0.4.2); sin `halfvec`.
+pgvector = { version = "=0.4.2", features = ["sqlx"] }
 
 kernel = { path = "shared/kernel" }
 plataforma = { path = "platform" }

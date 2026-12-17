@@ -159,6 +159,24 @@ fn rig_core_solo_lo_usa_el_adaptador_de_ia() {
 }
 
 #[test]
+fn pgvector_solo_lo_usa_el_adaptador_de_salida_de_ia() {
+    assert!(revisar(&[c("ia-outbound", &["pgvector"])]).is_empty());
+    for crate_ajeno in ["publicaciones-outbound", "usuarios-outbound", "crm-api", "plataforma"] {
+        let e = revisar(&[c(crate_ajeno, &["pgvector"])]);
+        assert_eq!(
+            e,
+            vec![format!("{crate_ajeno} no puede usar pgvector: solo ia-outbound")],
+            "{crate_ajeno}"
+        );
+    }
+    // En el núcleo es infraestructura (ARCH-01), aunque sea del mismo módulo.
+    for nucleo in ["ia-domain", "ia-application", "ia-api"] {
+        let e = revisar(&[c(nucleo, &["pgvector"])]);
+        assert_eq!(e, vec![format!("{nucleo} no puede usar pgvector (ARCH-01 y ARCH-02)")]);
+    }
+}
+
+#[test]
 fn base64_solo_lo_usan_los_adaptadores_de_ia_y_de_render() {
     for permitido in ["ia-outbound", "publicaciones-outbound"] {
         let bien = revisar(&[c(permitido, &["base64"])]);
