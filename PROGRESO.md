@@ -181,4 +181,4 @@ Corto a propósito: lo viejo se borra (queda en git).
   Cada prueba de seguridad se demostró fallando (evidencia en el informe de la pieza).
 - **Interesados:** va SIN tablas nuevas, en otra pieza (mapa en la spec 027); aquí quedó resuelto por el lead incompleto.
 - **Pendiente:** la ficha y la bandeja de seguimiento no dicen si el lead está incompleto (cambia DTO y OpenAPI).
-- **Sin confirmar:** las respuestas del dueño a las preguntas abiertas de `specs/027-registro-landing-interesados/spec.md`.
+- **Respondido por el dueño (2026-12-17):** con la marca archivada el lead se guarda igual, y quien se vuelve a registrar deja una nota en su historial.
