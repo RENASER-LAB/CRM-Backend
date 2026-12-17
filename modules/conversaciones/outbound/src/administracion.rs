@@ -4,6 +4,7 @@
 //! lo que cambió; nunca el texto de una plantilla o respuesta ni el teléfono.
 
 use crate::auditoria::{self};
+use crate::duplicados::{self, Repetido};
 use crate::escritura::EscrituraChatsPg;
 use crate::filas::{FilaLinea, FilaPlantilla};
 use conversaciones_application::ports::outbound::{
@@ -19,10 +20,11 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-/// Crea el canal, la línea y sus usos en UNA sentencia. Hasta conectar Meta, el `id_externo` del canal es el teléfono.
+/// Crea el canal, la línea y sus usos en UNA sentencia. Hasta conectar Meta, el `id_externo` del canal es el teléfono. La marca
+/// (`$5`) va en la línea y en su canal, que es donde la lee la API pública de canales (spec 026).
 const SQL_CREAR_LINEA: &str = "WITH c AS (
-        INSERT INTO conversaciones.canales (empresa_id, plataforma, nombre, id_externo)
-        VALUES ($1, 'whatsapp', $2, $3) RETURNING id),
+        INSERT INTO conversaciones.canales (empresa_id, plataforma, nombre, id_externo, marca_id)
+        VALUES ($1, 'whatsapp', $2, $3, $5) RETURNING id),
     l AS (
         INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164, responsable_id, marca_id, client_id)
         SELECT $1, c.id, $3, $4, $5, $6 FROM c RETURNING canal_id),
@@ -69,9 +71,11 @@ type FilaEditada = (
 );
 
 /// Traduce el error de escribir un número por el nombre de su restricción: el teléfono (también el del canal) o el `client_id`
-/// repetidos son «ya existe».
+/// repetidos son «ya existe» y una marca que no es de la empresa (la clave foránea del canal) es «marca no existe».
 fn error_de_linea(e: sqlx::Error) -> ErrorGuardar {
-    if viola_unica(&e, "lineas_telefono_unico") || viola_unica(&e, "canales_externo_unico") {
+    if viola_foranea(&e, "canales_marca") {
+        ErrorGuardar::MarcaNoExiste
+    } else if viola_unica(&e, "lineas_telefono_unico") || viola_unica(&e, "canales_externo_unico") {
         ErrorGuardar::YaExiste("teléfono")
     } else if viola_unica(&e, "lineas_cliente_unico") {
         ErrorGuardar::YaExiste("client_id")
@@ -123,7 +127,7 @@ impl GuardarLinea for EscrituraChatsPg {
     ) -> Result<LineaVista, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let usos: Vec<&str> = n.usos.iter().map(|u| u.como_texto()).collect();
-        let canal: Uuid = sqlx::query_scalar(SQL_CREAR_LINEA)
+        let creada = sqlx::query_scalar(SQL_CREAR_LINEA)
             .bind(empresa.valor())
             .bind(n.nombre.como_texto())
             .bind(n.telefono.como_texto())
@@ -132,8 +136,16 @@ impl GuardarLinea for EscrituraChatsPg {
             .bind(n.cliente.as_ref().map(|c| c.como_texto()))
             .bind(&usos)
             .fetch_one(&mut *tx)
-            .await
-            .map_err(error_de_linea)?;
+            .await;
+        let canal: Uuid = match creada {
+            Ok(canal) => canal,
+            Err(e) => {
+                let telefono = Repetido::Telefono(n.telefono.como_texto());
+                return Err(
+                    duplicados::resolver(&self.pool, empresa, tx, error_de_linea(e), &[telefono]).await,
+                );
+            }
+        };
         let despues = json!({
             "nombre": n.nombre.como_texto(), "marca_id": n.marca, "responsable_id": n.responsable.map(UsuarioId::valor),
             "client_id": n.cliente.as_ref().map(|c| c.como_texto()), "usos": usos,
@@ -197,6 +209,16 @@ impl GuardarLinea for EscrituraChatsPg {
             ("marca_id", json!(m_antes), json!(m_ahora)),
             ("client_id", json!(c_antes), json!(c_ahora)),
         ];
+        if c.marca.is_some() {
+            // La marca vive también en el canal (la lee la API pública de canales): se cambia en la misma transacción.
+            sqlx::query("UPDATE conversaciones.canales SET marca_id = $3 WHERE empresa_id = $1 AND id = $2")
+                .bind(empresa.valor())
+                .bind(linea.valor())
+                .bind(c.marca.flatten())
+                .execute(&mut *tx)
+                .await
+                .map_err(error_de_linea)?;
+        }
         if let Some(nombre) = &c.nombre {
             let antes: Option<String> = sqlx::query_scalar(
                 "UPDATE conversaciones.canales SET nombre = $3 WHERE empresa_id = $1 AND id = $2 RETURNING old.nombre",

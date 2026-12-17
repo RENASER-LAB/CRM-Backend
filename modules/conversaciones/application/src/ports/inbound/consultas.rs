@@ -2,10 +2,11 @@
 
 use crate::use_cases::ErrorChats;
 use crate::vista::{
-    AsesorVista, ChatDetalleVista, ChatResumenVista, LineaVista, PlantillaVista, RespuestaRapidaVista,
+    AsesorVista, CanalVista, ChatDetalleVista, ChatResumenVista, LineaVista, PlantillaVista,
+    RespuestaRapidaVista,
 };
 use conversaciones_domain::CursorBandeja;
-use kernel::{Actor, CanalId, ConversacionId, EmpresaId, Pagina};
+use kernel::{Actor, CanalId, ConversacionId, EmpresaId, MarcaId, Pagina};
 use std::future::Future;
 
 /// Cómo filtrar y paginar la bandeja. Los textos llegan tal cual los mandó el cliente: el caso de uso los interpreta.
@@ -16,6 +17,13 @@ pub struct FiltroBandeja {
     pub q: Option<String>,
     pub despues: Option<String>,
     pub limite: Option<u16>,
+}
+
+/// Qué canales listar. La plataforma llega como texto: el caso de uso la valida.
+#[derive(Debug, Clone, Default)]
+pub struct FiltroDeCanales {
+    pub plataforma: Option<String>,
+    pub marca_id: Option<MarcaId>,
 }
 
 /// Qué página de mensajes de un chat pedir: cuántos y desde dónde (el cursor `anteriores` de la página anterior).
@@ -34,6 +42,13 @@ pub trait ConsultasChats: Send + Sync {
         actor: &Actor,
         empresa: EmpresaId,
     ) -> impl Future<Output = Result<Vec<LineaVista>, ErrorChats>> + Send;
+    /// Los canales de la empresa, de cualquier plataforma. Es de quien administra: pide `chats:administrar`, no `chats:ver`.
+    fn canales(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        filtro: FiltroDeCanales,
+    ) -> impl Future<Output = Result<Vec<CanalVista>, ErrorChats>> + Send;
     /// Una página de la bandeja.
     fn listar(
         &self,

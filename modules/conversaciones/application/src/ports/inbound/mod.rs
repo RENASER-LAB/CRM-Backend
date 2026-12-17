@@ -6,9 +6,9 @@ mod comandos;
 mod consultas;
 
 pub use administracion::{
-    AdministrarChats, CambiarLinea, CambiarPlantilla, CambiarRespuesta, DatosLinea, DatosPlantilla,
-    DatosRespuesta,
+    AdministrarChats, CambiarCanal, CambiarLinea, CambiarPlantilla, CambiarRespuesta, DatosCanal, DatosLinea,
+    DatosPlantilla, DatosRespuesta,
 };
 pub use bot::{ComandosBot, EntranteDelBot, MensajeDelBot, PedirPaseDelBot};
 pub use comandos::{Anotar, ComandosChats, PasarChat, ResolverChat, ResponderChat};
-pub use consultas::{ConsultasChats, FiltroBandeja, VerChat};
+pub use consultas::{ConsultasChats, FiltroBandeja, FiltroDeCanales, VerChat};

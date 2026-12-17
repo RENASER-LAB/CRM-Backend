@@ -1,7 +1,7 @@
 //! Puertos de salida hacia afuera del módulo: otros módulos por su API pública (empresas, usuarios y contactos) y el reloj.
 //! Los comparten los dos lados.
 
-use kernel::{ContactoId, EmpresaId, ErrorAlmacen, UsuarioId};
+use kernel::{ContactoId, EmpresaId, ErrorAlmacen, MarcasVisibles, UsuarioId};
 use std::future::Future;
 use time::OffsetDateTime;
 
@@ -35,6 +35,17 @@ pub trait ConsultaAsesores: Send + Sync {
         empresa: EmpresaId,
         persona: UsuarioId,
     ) -> impl Future<Output = Result<bool, ErrorAlmacen>> + Send;
+}
+
+/// Saber qué marcas de una empresa ve una persona (spec 019 y 028, ABAC) sin depender del módulo de usuarios (DIP). La usan las
+/// consultas y los comandos del equipo para ocultar (404) lo que tiene una marca que la persona no ve.
+pub trait LeerMarcasVisibles: Send + Sync {
+    /// Las marcas que ve esa persona: todas, o solo las que le asignaron y siguen activas. Quien no es de la empresa no ve ninguna.
+    fn marcas_visibles(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> impl Future<Output = Result<MarcasVisibles, ErrorAlmacen>> + Send;
 }
 
 /// El contacto de un chat, como lo ve este módulo.

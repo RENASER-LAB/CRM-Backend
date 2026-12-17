@@ -43,14 +43,15 @@ const SQL_ARRENDAR: &str = "WITH propias AS (
             arrendada_hasta = now() + make_interval(secs => $4), actualizado_en = now()
         FROM tomados t WHERE s.empresa_id = $1 AND s.mensaje_id = t.mensaje_id RETURNING s.mensaje_id)
     SELECT 'arrendado' AS clase, m.id, m.conversacion_id, l.telefono_e164 AS desde_linea, c.contacto_telefono AS para,
-           m.tipo, m.contenido, p.nombre AS plantilla_nombre, p.idioma AS plantilla_idioma, m.enviado_en
+           m.tipo, m.contenido, p.nombre AS plantilla_nombre, p.idioma AS plantilla_idioma, m.enviado_en,
+           m.variables::text AS variables
     FROM arrendados a
     JOIN conversaciones.mensajes m ON m.empresa_id = $1 AND m.id = a.mensaje_id
     JOIN conversaciones.conversaciones c ON c.empresa_id = m.empresa_id AND c.id = m.conversacion_id
     LEFT JOIN conversaciones.lineas_whatsapp l ON l.empresa_id = c.empresa_id AND l.canal_id = c.canal_id
     LEFT JOIN conversaciones.plantillas p ON p.empresa_id = m.empresa_id AND p.id = m.plantilla_id
     UNION ALL
-    SELECT 'agotado', v.mensaje_id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM vencidos v
+    SELECT 'agotado', v.mensaje_id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM vencidos v
     ORDER BY 1, 10, 2";
 
 /// La fila de la salida de un mensaje, bloqueada hasta terminar la transacción. Es SIEMPRE lo primero que se bloquea (antes que el
@@ -58,10 +59,10 @@ const SQL_ARRENDAR: &str = "WITH propias AS (
 const SQL_BLOQUEAR_SALIDA: &str =
     "SELECT 1 FROM conversaciones.salidas WHERE empresa_id = $1 AND mensaje_id = $2 FOR UPDATE";
 
-/// El mensaje del equipo de esa línea con su estado de entrega, bloqueado hasta terminar la transacción: dos confirmaciones a la vez se
-/// ordenan y cada una ve lo que dejó la otra. Va después de [`SQL_BLOQUEAR_SALIDA`].
+/// El mensaje del equipo (o del sistema, una plantilla encolada) de esa línea con su estado de entrega, bloqueado hasta terminar
+/// la transacción: dos confirmaciones a la vez se ordenan y cada una ve lo que dejó la otra. Va después de [`SQL_BLOQUEAR_SALIDA`].
 const SQL_BLOQUEAR: &str = "SELECT estado_entrega FROM conversaciones.mensajes
-    WHERE empresa_id = $1 AND id = $2 AND autor_tipo = 'equipo' AND canal_id = $3 FOR UPDATE";
+    WHERE empresa_id = $1 AND id = $2 AND autor_tipo IN ('equipo', 'sistema') AND canal_id = $3 FOR UPDATE";
 
 /// Bloquea la fila de la salida del mensaje (si la hay) con [`SQL_BLOQUEAR_SALIDA`], en la transacción en curso. La llaman
 /// [`ColaDeSalida::confirmar`] y el reenvío, para bloquear salida y mensaje en el mismo orden que [`SQL_ARRENDAR`].
@@ -98,6 +99,8 @@ struct FilaSalida {
     contenido: Option<String>,
     plantilla_nombre: Option<String>,
     plantilla_idioma: Option<String>,
+    /// Las variables de la plantilla como texto JSON (`["Ana","20 de diciembre"]`).
+    variables: Option<String>,
 }
 
 impl ColaDeSalida for EscrituraChatsPg {
@@ -125,6 +128,14 @@ impl ColaDeSalida for EscrituraChatsPg {
         for f in filas.into_iter().filter(|f| f.clase == "arrendado") {
             match (f.conversacion_id, f.desde_linea, f.tipo.as_deref(), f.contenido) {
                 (Some(conversacion), Some(linea), Some(tipo @ ("texto" | "plantilla")), Some(contenido)) => {
+                    let Ok(variables) = f
+                        .variables
+                        .as_deref()
+                        .map_or(Ok(Vec::new()), serde_json::from_str::<Vec<String>>)
+                    else {
+                        tracing::error!(mensaje = %f.id, "mensaje de la cola con variables inválidas: no se entrega");
+                        continue;
+                    };
                     lote.push(MensajeParaEnviar {
                         id: MensajeId::desde(f.id),
                         conversacion: ConversacionId::desde(conversacion),
@@ -133,6 +144,7 @@ impl ColaDeSalida for EscrituraChatsPg {
                         tipo: if tipo == "texto" { "texto" } else { "plantilla" },
                         contenido,
                         plantilla: f.plantilla_nombre.zip(f.plantilla_idioma),
+                        variables,
                     });
                 }
                 _ => {

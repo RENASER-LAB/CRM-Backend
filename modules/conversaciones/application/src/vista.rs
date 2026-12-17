@@ -1,11 +1,12 @@
 //! Lo que devuelven los casos de uso: vistas de texto plano, sin entidades del dominio. Las consultas las arman con SQL
 //! directo (CQRS ligero) y los comandos las arman desde lo que acaban de guardar.
 
+use conversaciones_api::{CanalPublico, EstadoCanal, Plataforma};
 use conversaciones_domain::{
     AutorMensaje, CursorMensajes, DestinoPase, EstadoConversacion, EstadoEntrega, MotivoCierre, Tema,
     Temperatura, TipoMensaje,
 };
-use kernel::{CanalId, ContactoId, ConversacionId, MensajeId, PlantillaId, UsuarioId, Version};
+use kernel::{CanalId, ContactoId, ConversacionId, MarcaId, MensajeId, PlantillaId, UsuarioId, Version};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -24,6 +25,38 @@ pub struct LineaVista {
     pub usos: Vec<String>,
     /// Cuántos chats están en `esperando` en este número.
     pub esperando: i64,
+}
+
+/// Un canal de la empresa (spec 026), de cualquier plataforma, tal como lo ve el Administrador.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanalVista {
+    pub id: CanalId,
+    pub marca_id: Option<MarcaId>,
+    pub plataforma: Plataforma,
+    pub nombre: String,
+    pub id_externo: String,
+    pub estado: EstadoCanal,
+    pub requiere_autorizacion: bool,
+    /// Con qué autorización de Meta o TikTok se publica; lo enlaza la pieza de Meta, no estas rutas.
+    pub integracion_id: Option<Uuid>,
+    pub cuenta_anuncios_id: Option<Uuid>,
+    pub version: Version,
+}
+
+impl CanalVista {
+    /// Lo que ven los otros módulos de este canal: sin la versión ni la cuenta de anuncios.
+    pub fn a_publico(self) -> CanalPublico {
+        CanalPublico {
+            id: self.id,
+            marca_id: self.marca_id,
+            plataforma: self.plataforma,
+            nombre: self.nombre,
+            id_externo: self.id_externo,
+            estado: self.estado,
+            requiere_autorizacion: self.requiere_autorizacion,
+            integracion_id: self.integracion_id,
+        }
+    }
 }
 
 /// Una fila de la bandeja.

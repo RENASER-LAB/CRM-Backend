@@ -91,6 +91,7 @@ dependencies = [
  "sqlx",
  "tokio",
  "tracing",
+ "usuarios-outbound",
  "uuid",
 ]
 
@@ -415,6 +416,7 @@ version = "0.1.0"
 dependencies = [
  "kernel",
  "thiserror 2.0.21",
+ "uuid",
 ]
 
 [[package]]
@@ -546,6 +548,7 @@ dependencies = [
  "axum",
  "contactos-api",
  "contactos-application",
+ "contactos-domain",
  "contactos-inbound",
  "contactos-outbound",
  "conversaciones-api",
@@ -1368,14 +1371,18 @@ dependencies = [
 name = "ia-outbound"
 version = "0.1.0"
 dependencies = [
+ "archivos-outbound",
  "axum",
  "base64 0.23.1",
+ "contactos-outbound",
+ "conversaciones-outbound",
  "empresas-outbound",
  "ia-api",
  "ia-application",
  "ia-domain",
  "kernel",
  "plataforma",
+ "publicaciones-outbound",
  "rig-core",
  "serde",
  "serde_json",
@@ -1384,6 +1391,7 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
+ "usuarios-outbound",
  "uuid",
 ]
 
@@ -2156,6 +2164,7 @@ dependencies = [
  "tokio",
  "tracing",
  "usuarios-api",
+ "usuarios-outbound",
  "uuid",
 ]
 

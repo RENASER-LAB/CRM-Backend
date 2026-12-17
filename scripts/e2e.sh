@@ -4,7 +4,8 @@
 # curl y tokens reales de Keycloak, como lo haría el frontend. Comprueba por la API de Mailpit que el correo del caso real
 # (avisar a la persona que agregan a una empresa) llegó. Prueba también los contactos (spec 015) y su auditoría, y el
 # agente de publicaciones (spec 012, T10) contra el servicio real con el puente de imágenes, `render` y el backend de texto
-# de ChatGPT en falso (modules/ia/outbound/examples/servicios_falsos.rs): sin red externa ni cuota. Después lo escanea con
+# de ChatGPT en falso (modules/ia/outbound/examples/servicios_falsos.rs): sin red externa ni cuota. Prueba también que, si la IA
+# se queda sin cupo, a Coordinación le llega el aviso por correo, una sola vez (spec 022). Después lo escanea con
 # OWASP ZAP (scripts/seguridad.sh) y al final revisa el registro del servicio, ataques incluidos: un ERROR o un pánico
 # hace fallar, y el token del puente no puede estar en él.
 # Nunca apunta a producción. Sale con 0 solo si todo pasa. Deja el registro en target/e2e/servicio.log.
@@ -21,6 +22,8 @@ mkdir -p target/e2e
 PID=""
 PID_FALSOS=""
 limpiar() {
+  # Si la corrida se corta con el servicio congelado (scripts/e2e/aviso_ia.sh), se descongela y se apaga lo que esa sección levantó.
+  ! declare -F limpiar_aviso_ia >/dev/null || limpiar_aviso_ia
   [[ -n $PID ]] && kill "$PID" 2>/dev/null && wait "$PID" 2>/dev/null
   # `wait` devuelve el 143 del proceso que se mató: sin el `|| true`, el errexit del trap cambiaría el código de salida.
   [[ -n $PID_FALSOS ]] && { kill "$PID_FALSOS" 2>/dev/null; wait "$PID_FALSOS" 2>/dev/null; } || true
@@ -30,6 +33,10 @@ limpiar() {
   scripts/mailpit-prueba.sh borrar "$MP"
 }
 trap limpiar EXIT
+# Un Ctrl+C o un SIGTERM salen por el mismo `limpiar` del EXIT (una sola vez): así no queda el servicio congelado ni el
+# E2E colgado. Un kill -9 no se puede atrapar.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 { read -r URL_BD; read -r URL_MIGRACIONES; } < <(scripts/bd-prueba.sh levantar "$BD")
 { read -r SMTP_PUERTO; read -r MAILPIT; } < <(scripts/mailpit-prueba.sh levantar "$MP")
@@ -79,10 +86,12 @@ if env DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES CRM_DIRECC
 else
   ARRANQUE_MALO=1
 fi
-env DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES CRM_DIRECCION=127.0.0.1:$PUERTO RUST_LOG=info \
-  KEYCLOAK_EMISOR=$REALM KEYCLOAK_INTROSPECCION=$OIDC/token/introspect \
-  KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend CRM_ORIGENES_CORS=http://localhost:3000 "${CORREO[@]}" "${AGENTE[@]}" \
-  ./target/debug/crm-api >"$REGISTRO" 2>&1 &
+# El entorno del servicio, sin su dirección: scripts/e2e/aviso_ia.sh arranca un segundo servicio con el mismo y otro puente.
+ENTORNO_API=(DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES RUST_LOG=info
+  KEYCLOAK_EMISOR=$REALM KEYCLOAK_INTROSPECCION=$OIDC/token/introspect
+  KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend CRM_ORIGENES_CORS=http://localhost:3000
+  "${CORREO[@]}" "${AGENTE[@]}")
+env "${ENTORNO_API[@]}" CRM_DIRECCION=127.0.0.1:$PUERTO ./target/debug/crm-api >"$REGISTRO" 2>&1 &
 PID=$!
 API=http://127.0.0.1:$PUERTO
 for _ in $(seq 1 60); do curl -sf "$API/listo" -o /dev/null && break; sleep 0.5; done
@@ -418,6 +427,25 @@ pedir_como "$ROSA" POST "/v1/empresas/$LOG/respuestas-rapidas" '{"titulo":"Salud
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/respuestas-rapidas" '{"titulo":"Saludo 2","texto":"Hola"}'; esperar "otro rol no crea respuestas rápidas (403)" 403 .error.codigo sin_permiso
 pedir_como "$ROSA" GET "/v1/empresas/$LOG/auditoria?limite=100"
 esperar "la auditoría de chats anota el alta del número, de la plantilla y de la respuesta rápida" 200 '[.datos[] | select(.accion == "crear" and (.entidad == "linea" or .entidad == "plantilla" or .entidad == "respuesta_rapida")) | .entidad] | sort | join(",")' "linea,plantilla,respuesta_rapida"
+echo "Canales de redes"
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/marcas" '{"nombre":"Escuela Canales","nombre_corto":"EC","color":"#c8102e"}'; esperar "el Administrador crea una marca para sus canales" 201
+MARCA_CANAL=$(jq -r .id <<<"$CUERPO")
+# Seguridad: quien no administra chats no ve, no crea y no edita canales (403) y el Administrador no escribe la integración de Meta.
+pedir_como "$JUAN" GET "/v1/empresas/$LOG/canales"; esperar "quien no administra chats no ve los canales (403)" 403 .error.codigo sin_permiso
+pedir_como "$JUAN" POST "/v1/empresas/$LOG/canales" '{"plataforma":"facebook","nombre":"Escuela","id_externo":"e2e-canal-1"}'; esperar "ni crea uno (403)" 403 .error.codigo sin_permiso
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/canales" '{"plataforma":"whatsapp","nombre":"Escuela","id_externo":"e2e-canal-1"}'; esperar "WhatsApp no se da de alta aquí, sino por las líneas (422)" 422 .error.campo plataforma
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/canales" "{\"plataforma\":\"facebook\",\"nombre\":\"Escuela en Facebook\",\"id_externo\":\"e2e-canal-$$\",\"marca_id\":\"$MARCA_CANAL\",\"requiere_autorizacion\":true}"; esperar "el Administrador crea un canal de Facebook de su marca" 201 '"\(.estado) \(.version) \(.requiere_autorizacion) \(.marca_id == "'"$MARCA_CANAL"'")"' "conectado 1 true true"
+CANAL=$(jq -r .id <<<"$CUERPO")
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/canales" "{\"plataforma\":\"facebook\",\"nombre\":\"Otra\",\"id_externo\":\"e2e-canal-$$\"}"; esperar "la misma cuenta otra vez es 409" 409 .error.codigo ya_existe
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/canales" "{\"plataforma\":\"tiktok\",\"nombre\":\"TikTok\",\"id_externo\":\"e2e-tt-$$\",\"marca_id\":\"$(cat /proc/sys/kernel/random/uuid)\"}"; esperar "una marca que no es de la empresa es 422" 422 .error.campo marca_id
+pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/canales/$CANAL" '{"version":1,"nombre":"Escuela FB","estado":"desconectado","marca_id":null}'; esperar "lo edita con su versión" 200 '"\(.version) \(.nombre) \(.estado) \(.marca_id)"' "2 Escuela FB desconectado null"
+pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/canales/$CANAL" '{"version":1,"nombre":"Vieja"}'; esperar "con una versión vieja es 409" 409 .error.codigo conflicto_version
+pedir_como "$ROSA" PATCH "/v1/empresas/$LOG/canales/$CANAL" '{"version":2,"integracion_id":"'"$(cat /proc/sys/kernel/random/uuid)"'"}'
+if [[ $ESTADO == 400 || $ESTADO == 422 ]]; then echo "  ✔ la integración no se escribe desde aquí ($ESTADO)"; else echo "  ✘ la integración se aceptó (estado $ESTADO)"; FALLAS=$((FALLAS+1)); fi
+pedir_como "$ROSA" GET "/v1/empresas/$LOG/canales?plataforma=facebook"; esperar "la lista filtra por plataforma" 200 '[.[] | .plataforma] | unique | join(",")' facebook
+pedir_como "$ROSA" GET "/v1/empresas/$LOG/canales?plataforma=whatsapp"; esperar "y trae los números de WhatsApp" 200 '[.[] | .plataforma] | unique | join(",")' whatsapp
+# La marca era solo para esto: se archiva para que no cuente entre las marcas activas de lo que sigue (los topes de Renaser).
+pedir_como "$ROSA" POST "/v1/empresas/$LOG/marcas/$MARCA_CANAL/archivar"; esperar "la marca de los canales se archiva" 200
 echo "Seguimiento"
 SEG="/v1/empresas/$LOG/seguimiento"
 pedir_como "$ROSA" GET "/v1/empresas/$LOG/roles"; ATC=$(jq -r '.[] | select(.nombre=="Atención al cliente") | .id' <<<"$CUERPO")
@@ -568,14 +596,36 @@ FALLAS=$((FALLAS+RESULTADO))
 # El agente de publicaciones, con los servicios falsos y el servicio real (scripts/e2e/agente.sh).
 source scripts/e2e/agente.sh
 probar_agente
+# El aviso a Coordinación cuando la IA se detiene (spec 022), con el puente de imágenes sin cupo (scripts/e2e/aviso_ia.sh).
+source scripts/e2e/aviso_ia.sh
+probar_aviso_ia
 
 # Las marcas por persona (spec 019, scripts/e2e/marcas_por_persona.sh): usa las publicaciones que dejó el agente.
 source scripts/e2e/marcas_por_persona.sh; probar_marcas_por_persona
+
+# El filtro por marca en chats y seguimiento (spec 028, scripts/e2e/filtro_marca.sh): usa los números, las marcas y las personas de arriba.
+source scripts/e2e/filtro_marca.sh; probar_filtro_marca
 
 # ZAP agrega personas a su propia empresa, con direcciones de ataque: el trabajador manda sus avisos y rechaza las que no
 # son direcciones (un ERROR «correo fallido»). Se anota hasta dónde llegaba el registro para contar los correos del E2E sin
 # los de ZAP.
 LINEAS_ANTES_DE_ZAP=$(wc -l <"$REGISTRO")
+echo "Cabeceras de seguridad (issue #8)"
+# Aceptación: 005-R7 — toda respuesta lleva X-Content-Type-Options: nosniff: buenas, errores, 404, /v1/bot, salud y el preflight de CORS.
+nosniff() { # nosniff DESCRIPCIÓN [ARGS DE curl…] → ✔ si la respuesta trae la cabecera
+  local que=$1; shift
+  curl -s -o /dev/null -D - "$@" | tr -d '\r' | grep -qi '^x-content-type-options: nosniff$' \
+    && echo "  ✔ $que lleva nosniff" || { echo "  ✘ $que no lleva X-Content-Type-Options: nosniff"; FALLAS=$((FALLAS+1)); }
+}
+nosniff "GET /salud" "$API/salud"
+nosniff "GET /openapi.json" "$API/openapi.json"
+nosniff "una respuesta buena de /v1" -H "authorization: Bearer $ADMIN" "$API/v1/empresas?limite=1"
+nosniff "un 401 de /v1" "$API/v1/empresas"
+nosniff "un 404 de una ruta que no existe" -H "authorization: Bearer $ADMIN" "$API/v1/no-existe"
+nosniff "un 422 de /v1" -H "authorization: Bearer $ADMIN" -H 'content-type: application/json' -d '{"nombre":"X","slug":"ab"}' "$API/v1/empresas"
+nosniff "una ruta de /v1/bot" "$API/v1/bot/empresas/$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid)/conversaciones"
+nosniff "el preflight de CORS" -X OPTIONS "$API/v1/empresas" -H 'origin: http://localhost:3000' -H 'access-control-request-method: GET'
+
 echo "Seguridad (ZAP)"
 # ZAP ataca de verdad (crea, cambia y suspende), así que tiene su propia empresa, su persona y su rol, y los demás
 # datos del E2E no se tocan. Va con un token nuevo: el de arriba tiene pocos minutos de vida.
@@ -590,6 +640,12 @@ if scripts/seguridad.sh "$API" "$ADMIN" "$ZAP_EMPRESA" "$ZAP_USUARIO" "$ZAP_ROL"
   echo "  ✔ ZAP: nada de riesgo medio ni alto (reporte en target/seguridad/)"
 else
   echo "  ✘ ZAP halló algo de riesgo medio o alto, o no pudo correr (ver arriba y target/seguridad/)"; FALLAS=$((FALLAS+1))
+fi
+# Aceptación: 005-R7 — ZAP deja de dar la alerta baja «X-Content-Type-Options Header Missing».
+if [[ -s target/seguridad/informe.json ]]; then
+  FALTAN=$(jq '[.site[].alerts[] | select(.name | test("X-Content-Type-Options"))] | length' target/seguridad/informe.json)
+  [[ $FALTAN -eq 0 ]] && echo "  ✔ ZAP ya no da la alerta «X-Content-Type-Options Header Missing»" \
+    || { echo "  ✘ ZAP todavía da la alerta de X-Content-Type-Options ($FALTAN)"; FALLAS=$((FALLAS+1)); }
 fi
 
 echo "Apagado ordenado y registro"
