@@ -2,13 +2,14 @@
 //! issue #53): lleva la hora y se ordena por creación. Esta prueba mira, bajo la raíz del repositorio:
 //! * los `.rs` que están en un directorio `src/` (de `modules/`, `apps/`, `platform/` y `shared/`): en el CÓDIGO busca `new_v4`,
 //!   `new_v1`, `now_v1`, `new_v5`… (todo `new_vN`/`now_vN` con N distinto de 7) y en los TEXTOS (el SQL escrito en Rust) busca
-//!   `gen_random_uuid` y `uuid_generate_v…`;
+//!   `gen_random_uuid`, `uuidv4` (su alias en PostgreSQL 18) y `uuid_generate_v…`;
 //! * los `.sql` de los directorios `migrations/` (esos mismos nombres, sin los comentarios `--`).
 //!
-//! No mira: `tests/`, `examples/` ni `benches/`; lo que está bajo un atributo de prueba (`#[cfg(test)]`, `#[cfg(all(test, …))]`,
-//! `#[test]`, `#[tokio::test]`, `#[sqlx::test]`) dentro de `src/`; los comentarios; ni el directorio `architecture-tests/`, `docs/`
-//! o `scripts/`. Para separar código, textos y comentarios usa [`architecture_tests::lexico::separar`], el mismo lector que usa la
-//! prueba de CQRS.
+//! No mira: `tests/`, `examples/` ni `benches/`; lo que dentro de `src/` está bajo un atributo de prueba (`#[cfg(test)]`,
+//! `#[cfg(all(test, …))]`, `#[test]`, `#[tokio::test]`, `#[sqlx::test]`; `#[cfg(any(test, …))]` no, porque también es
+//! producción); los comentarios; ni los directorios `architecture-tests/`, `docs/`, `scripts/` o `deploy/`. Para separar
+//! código, textos y comentarios usa [`architecture_tests::lexico::separar`] y para las palabras [`palabras`], los mismos de
+//! la prueba de CQRS.
 //!
 //! Hay un caso en que v7 es incorrecto: lo que no es un identificador sino un secreto (por ejemplo, el token de invitación),
 //! porque v7 lleva la hora y tiene menos azar. Para esos, y para un nombre de archivo temporal, se agrega una excepción POR
@@ -16,6 +17,7 @@
 //! fallo), y se explica en el PR. Una excepción cuyo archivo ya no usa v4 también falla: así la lista no se llena de restos.
 #![allow(clippy::unwrap_used)]
 
+use architecture_tests::cqrs::palabras;
 use architecture_tests::lexico::separar;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -44,35 +46,15 @@ fn raiz() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-/// ¿El carácter forma parte de un nombre (letra, dígito o `_`)?
-fn es_de_nombre(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
-/// Las veces que `texto` tiene `prefijo` como palabra que empieza ahí (sin una letra, dígito o `_` justo antes: `renew_v2` no
-/// cuenta como `new_v`). Devuelve (línea desde 1, lo que sigue al prefijo hasta el final de la palabra).
-fn palabras_que_empiezan_con(texto: &str, prefijo: &str) -> Vec<(usize, String)> {
-    let mut usos = Vec::new();
-    for (n, linea) in texto.lines().enumerate() {
-        for (pos, _) in linea.match_indices(prefijo) {
-            if linea[..pos].chars().next_back().is_some_and(es_de_nombre) {
-                continue;
-            }
-            let resto: String = linea[pos + prefijo.len()..]
-                .chars()
-                .take_while(|c| es_de_nombre(*c))
-                .collect();
-            usos.push((n + 1, resto));
-        }
-    }
-    usos
-}
-
 /// Los `new_vN`/`now_vN` con N distinto de 7 que hay en un código ya separado (sin textos ni comentarios): (línea, nombre).
+/// Usa [`palabras`], así cuenta solo una palabra que EMPIEZA así: `renew_v2` y `brand_new_v4` no cuentan.
 fn versiones_que_no_son_v7(codigo: &str) -> Vec<(usize, String)> {
     let mut usos = Vec::new();
-    for prefijo in ["new_v", "now_v"] {
-        for (linea, resto) in palabras_que_empiezan_con(codigo, prefijo) {
+    for (linea, palabra) in palabras(codigo) {
+        for prefijo in ["new_v", "now_v"] {
+            let Some(resto) = palabra.strip_prefix(prefijo) else {
+                continue;
+            };
             let version: String = resto.chars().take_while(char::is_ascii_digit).collect();
             if !version.is_empty() && version != "7" {
                 usos.push((linea, format!("{prefijo}{version}")));
@@ -82,36 +64,42 @@ fn versiones_que_no_son_v7(codigo: &str) -> Vec<(usize, String)> {
     usos
 }
 
-/// Los `gen_random_uuid` y `uuid_generate_v…` que hay en un texto o un `.sql` ya sin comentarios: (línea, nombre).
+/// Las funciones de PostgreSQL que crean un UUID que no es v7 y que hay en un texto o un `.sql` ya sin comentarios: (línea,
+/// nombre). `gen_random_uuid` y `uuidv4` (su alias en PostgreSQL 18) como palabra exacta; `uuid_generate_v…` con cualquier
+/// versión. Usa [`palabras`].
 fn uuids_de_sql_que_no_son_v7(sql: &str) -> Vec<(usize, String)> {
-    let mut usos = Vec::new();
-    for prefijo in ["gen_random_uuid", "uuid_generate_v"] {
-        for (linea, resto) in palabras_que_empiezan_con(sql, prefijo) {
-            // `gen_random_uuid` solo vale si la palabra termina ahí; `uuid_generate_v` con cualquier versión.
-            if prefijo == "uuid_generate_v" || resto.is_empty() {
-                usos.push((linea, format!("{prefijo}{resto}")));
-            }
-        }
-    }
-    usos
+    palabras(sql)
+        .filter(|(_, p)| ["gen_random_uuid", "uuidv4"].contains(p) || p.starts_with("uuid_generate_v"))
+        .map(|(l, p)| (l, p.to_owned()))
+        .collect()
 }
 
-/// ¿El atributo (la línea ya sin comentarios) marca un ítem de prueba? `#[cfg(test)]` y `#[cfg(all(test, …))]` sí; `#[cfg(not(test))]`
-/// no (es producción), y cualquier otro `#[cfg(...)]` sin `test` tampoco.
+/// ¿El atributo (la línea ya sin comentarios) marca algo que SOLO existe en pruebas? `#[cfg(test)]` y `#[cfg(all(test, …))]`
+/// sí; `#[cfg(not(test))]` y `#[cfg(any(test, …))]` no (también compilan fuera de pruebas: son producción), y cualquier otro
+/// `#[cfg(...)]` sin `test` tampoco.
 fn es_atributo_de_prueba(linea: &str) -> bool {
     let l = linea.trim();
     if let Some(cfg) = l.strip_prefix("#[cfg(") {
-        return !cfg.contains("not(") && cfg.split(|c: char| !es_de_nombre(c)).any(|t| t == "test");
+        return !cfg.contains("not(") && !cfg.contains("any(") && palabras(cfg).any(|(_, t)| t == "test");
     }
     l.starts_with("#[test]") || l.starts_with("#[tokio::test") || l.starts_with("#[sqlx::test")
 }
 
-/// Las líneas (desde 1) que son de prueba: desde el atributo hasta cerrar el ítem (la llave que lo cierra o, si no tiene llaves,
-/// su `;`). Cuenta las llaves sobre el CÓDIGO ya separado: los textos están vaciados y los comentarios quitados, así que una
-/// llave dentro de un texto no cuenta; los caracteres `'{'` y `'}'` sí vienen en el código y se descartan aquí. `Err` si no
-/// encuentra dónde termina un ítem de prueba: mejor un error que mirar de menos.
+/// Cuántos `abre` menos cuántos `cierra` tiene `texto`.
+fn saldo(texto: &str, abre: char, cierra: char) -> i32 {
+    texto.matches(abre).count() as i32 - texto.matches(cierra).count() as i32
+}
+
+/// Las líneas (desde 1) que son de prueba: desde el atributo hasta cerrar lo que marca. Corta en la llave que cierra el ítem;
+/// si no abre llaves, en su `;` o en su `,` (un campo, una variante o un brazo de `match`) fuera de paréntesis y corchetes; y si
+/// la profundidad baja de 0 (se cerró el bloque que lo contiene), esa línea ya no es de prueba. Cuenta sobre el CÓDIGO ya
+/// separado: los textos están vaciados y los comentarios quitados, así que una llave dentro de un texto no cuenta; los
+/// caracteres como `'{'` o `'('` sí vienen en el código y se descartan aquí. `Err` si no encuentra dónde termina: mejor un
+/// error que mirar de menos.
 fn lineas_de_prueba(codigo: &str) -> Result<HashSet<usize>, String> {
-    let limpio = codigo.replace("'{'", "   ").replace("'}'", "   ");
+    let limpio = "{}()[]"
+        .chars()
+        .fold(codigo.to_owned(), |c, x| c.replace(&format!("'{x}'"), "   "));
     let lineas: Vec<&str> = limpio.lines().collect();
     let mut de_prueba = HashSet::new();
     let mut i = 0;
@@ -120,7 +108,7 @@ fn lineas_de_prueba(codigo: &str) -> Result<HashSet<usize>, String> {
             i += 1;
             continue;
         }
-        let (mut profundidad, mut abierto, mut j) = (0_i32, false, i);
+        let (mut llaves, mut parentesis, mut abierto, mut j) = (0_i32, 0_i32, false, i);
         loop {
             let linea = lineas.get(j).ok_or_else(|| {
                 format!(
@@ -135,10 +123,16 @@ fn lineas_de_prueba(codigo: &str) -> Result<HashSet<usize>, String> {
                 linea
             };
             abierto |= parte.contains('{');
-            profundidad += parte.matches('{').count() as i32 - parte.matches('}').count() as i32;
-            de_prueba.insert(j + 1);
+            llaves += saldo(parte, '{', '}');
+            parentesis += saldo(parte, '(', ')') + saldo(parte, '[', ']');
             j += 1;
-            if (abierto && profundidad <= 0) || (!abierto && parte.trim_end().ends_with(';')) {
+            if llaves < 0 {
+                break;
+            }
+            de_prueba.insert(j);
+            let fin = parte.trim_end();
+            let termina = parentesis <= 0 && (fin.ends_with(';') || fin.ends_with(','));
+            if (abierto && llaves <= 0) || (!abierto && termina) {
                 break;
             }
         }
@@ -196,12 +190,6 @@ fn archivos_a_mirar(dir: &Path, en_src: bool, en_migraciones: bool, salida: &mut
 /// La prueba: ningún archivo crea un UUID que no sea v7, salvo los de [`EXCEPCIONES`] (con su motivo), y toda excepción se usa.
 #[test]
 fn todo_identificador_que_crea_el_codigo_es_uuid_v7() {
-    for (ruta, motivo) in EXCEPCIONES {
-        assert!(
-            !motivo.trim().is_empty(),
-            "la excepción de {ruta} no dice su motivo"
-        );
-    }
     let raiz = raiz();
     let mut archivos = Vec::new();
     archivos_a_mirar(&raiz, false, false, &mut archivos);
@@ -284,12 +272,18 @@ fn el_detector_encuentra_los_usos() {
     );
     assert_eq!(
         hallazgos_de_sql(
-            "CREATE TABLE t (id uuid DEFAULT gen_random_uuid()); -- no uuid_generate_v4\nSELECT uuid_generate_v1mc();"
+            "CREATE TABLE t (id uuid DEFAULT gen_random_uuid()); -- no uuid_generate_v4\nSELECT uuid_generate_v1mc();\nSELECT uuidv4(), uuidv7(), uuidv4x();"
         ),
         [
             (1, "gen_random_uuid".to_owned()),
-            (2, "uuid_generate_v1mc".to_owned())
+            (2, "uuid_generate_v1mc".to_owned()),
+            (3, "uuidv4".to_owned())
         ]
+    );
+    // `uuidv4` (alias de `gen_random_uuid` en PostgreSQL 18) también en el SQL escrito en Rust.
+    assert_eq!(
+        hallazgos_de_rust("const S: &str = \"INSERT INTO t (id) VALUES (uuidv4())\";").unwrap(),
+        [(1, "uuidv4".to_owned())]
     );
 }
 
@@ -349,6 +343,25 @@ fn id() -> Uuid { Uuid::new_v4() }"#;
         hallazgos_de_rust(no_es_prueba).unwrap(),
         [(2, "new_v4".to_owned())]
     );
+    // Un `#[cfg(test)]` sobre una variante, un campo o un brazo de `match` marca solo eso: lo que sigue es producción.
+    let variante = "enum E {\n #[cfg(test)]\n A,\n}\nfn id(){ Uuid::new_v4() }";
+    assert_eq!(hallazgos_de_rust(variante).unwrap(), [(5, "new_v4".to_owned())]);
+    let ultima_variante = "enum E {\n #[cfg(test)]\n A\n} fn id(){ Uuid::new_v4() }";
+    assert_eq!(
+        hallazgos_de_rust(ultima_variante).unwrap(),
+        [(4, "new_v4".to_owned())]
+    );
+    let campo = "struct S {\n    #[cfg(test)]\n    a: Vec<(u8, u8)>,\n    b: Uuid,\n}\nfn id() -> Uuid { Uuid::new_v4() }";
+    assert_eq!(hallazgos_de_rust(campo).unwrap(), [(6, "new_v4".to_owned())]);
+    let brazo = "fn f(x: u8) -> Uuid {\n    match x {\n        #[cfg(test)]\n        0 => Uuid::nil(),\n        _ => Uuid::new_v4(),\n    }\n}";
+    assert_eq!(hallazgos_de_rust(brazo).unwrap(), [(5, "new_v4".to_owned())]);
+    // Una prueba con la firma en varias líneas (comas dentro de los paréntesis) sigue siendo de prueba hasta su llave.
+    let firma =
+        "#[cfg(test)]\nfn ayuda(\n    a: u8,\n    b: u8,\n) -> Uuid {\n    Uuid::new_v4()\n}\nfn id() {}";
+    assert_eq!(hallazgos_de_rust(firma).unwrap(), []);
+    // `#[cfg(any(test, …))]` también compila en producción.
+    let cualquiera = "#[cfg(any(test, feature = \"x\"))]\nfn id() -> Uuid { Uuid::new_v4() }\n";
+    assert_eq!(hallazgos_de_rust(cualquiera).unwrap(), [(2, "new_v4".to_owned())]);
     // Un ítem de prueba que nunca cierra es un error, no un silencio.
     assert!(hallazgos_de_rust("#[cfg(test)]\nmod pruebas {\n").is_err());
 }

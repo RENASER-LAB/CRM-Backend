@@ -171,8 +171,9 @@ const NOMBRES_DE_CONSULTAS: [&str; 2] = ["consultas", "lectura"];
 /// Las capas de un módulo donde viven consultas.
 const CAPAS_CON_CONSULTAS: [&str; 3] = ["application", "inbound", "outbound"];
 
-/// Las palabras de un fuente (letras, dígitos y `_`) con su número de línea.
-fn palabras(fuente: &str) -> impl Iterator<Item = (usize, &str)> {
+/// Las palabras de un fuente (letras, dígitos y `_`) con su número de línea. La usan esta prueba de CQRS y la de UUID v7
+/// (`tests/uuid_v7.rs`).
+pub fn palabras(fuente: &str) -> impl Iterator<Item = (usize, &str)> {
     fuente.lines().enumerate().flat_map(|(n, linea)| {
         linea
             .split(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
