@@ -65,6 +65,14 @@ pub async fn bases() -> Option<Bases> {
     )
     .await
     .unwrap();
+    // Seguimiento 0007 apunta a publicaciones y conversaciones: en una base nueva van antes, como en `migrar` (apps/api).
+    bd::migrar(
+        &dueno,
+        publicaciones_outbound::migraciones(),
+        publicaciones_outbound::ESQUEMA,
+    )
+    .await
+    .unwrap();
     bd::migrar(
         &dueno,
         conversaciones_outbound::migraciones(),
