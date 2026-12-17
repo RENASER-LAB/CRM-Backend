@@ -42,15 +42,15 @@ pub async fn migrar_todo(dueno: &PgPool, hasta: Option<i64>) {
     .unwrap();
     bd::migrar(
         dueno,
-        publicaciones_outbound::migraciones(),
-        publicaciones_outbound::ESQUEMA,
+        conversaciones_outbound::migraciones(),
+        conversaciones_outbound::ESQUEMA,
     )
     .await
     .unwrap();
     bd::migrar(
         dueno,
-        conversaciones_outbound::migraciones(),
-        conversaciones_outbound::ESQUEMA,
+        publicaciones_outbound::migraciones(),
+        publicaciones_outbound::ESQUEMA,
     )
     .await
     .unwrap();
