@@ -94,7 +94,7 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
 5. **[024-R5]** Crear, listar, ver y editar una campaña: nombre, producto, fecha del evento (opcional), cuenta que anuncia,
    frase de WhatsApp, inicio y fin. El servidor genera su `codigo` único global (8 caracteres, alfabeto `0-9a-hjkmnp-tv-z` de
    `CodigoPublico`); la marca sale del producto; editar exige `version` (409 si es vieja); los datos de la campaña solo se editan en `borrador` (el cuestionario sigue la regla de R7, también en una campaña publicada).
-6. **[024-R6]** Una landing por campaña: titular, descripción, modo de registro (`formulario` corto o `cuestionario`), su plan de entrada (el producto de la campaña con su link de pago opcional; **una sola entrada por landing**: si un evento necesita VIP, es otro producto con su campaña), su Pixel (el de la cuenta que anuncia) y sus etapas del embudo (hasta 7), y su dirección (el link del CRM `/l/<código>/` o un dominio propio
+6. **[024-R6]** Una landing por campaña: titular, descripción, modo de registro (`formulario` corto o `cuestionario`), su plan de entrada (el producto de la campaña con su link de pago opcional; **una sola entrada por landing**: si un evento necesita VIP, es otro producto con su campaña), su Pixel (el de la cuenta que anuncia, o uno de los de su marca) y sus etapas del embudo (hasta 7), y su dirección (el link del CRM `/l/<código>/` o un dominio propio
    con una ruta; el par es único). **Sin variantes.**
 7. **[024-R7]** Cuestionario con las reglas de hoy (`contratos/src/cuestionario.ts`): pasos con preguntas de diez tipos (`nombre`, `email`, `whatsapp`, `texto_corto`, `texto_largo`,
    `opcion_unica`, `opcion_multiple`, `sesion`, `consentimiento`, `palabra_clave`); el paso 1 pide nombre y WhatsApp (y la casilla de consentimiento, R38); una opción puede **descalificar** y sumar **puntos**; hay un
@@ -128,7 +128,7 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
     plano; cualquiera con permiso sigue su avance por etapas (`validando`, `medios`, `referencias`, `disenando`, `revisando`,
     `exportando`, `listo`, `fallo`) y puede cancelarlo.
 14. **[024-R14]** Datos de marca del kit (hoy `marca/marca.json`), todos en `recursos`: ponentes con sus fotos y si autorizan fotos con IA, cifras y testimonios **solo si están aprobados**
-    (`tiene_permiso`), WhatsApp de consultas, redes, dominios propios y la política de privacidad (texto o URL); el Pixel es el de la cuenta que anuncia y el embudo por defecto es una constante
+    (`tiene_permiso`), WhatsApp de consultas, redes, dominios propios y la política de privacidad (texto o URL); los Pixels de la marca (`pixel_meta`) y el embudo por defecto es una constante
     del código. **Los ponentes de cada landing se eligen, en orden, como hoy** (al menos uno; sin ninguno, 422 «Elige al menos un ponente», que es lo que hace el proyecto de origen), y lo mismo las fotos y los videos que usa: el brief (`ia_trabajos.entrada`, que se escribe y se lee entero) lleva las listas ordenadas de `recurso_id`. El servidor comprueba, **al pedir la generación y otra vez al armarla**, que cada ponente sea un `recursos` de tipo `ponente`, de esa empresa y esa marca y con permiso vigente (`tiene_permiso` y `permiso_vence_el` no vencido); si uno ya no lo está, la generación se detiene con un motivo claro. El Pixel de la landing se elige entre los de la marca. La IA **nunca inventa** fechas, precios, cifras, testimonios ni nombres: salen del brief o de estos datos; si falta un dato, la sección no sale.
 15. **[024-R15]** El **kit pasa a plantillas** con los mismos 21 componentes y su contrato (`KIT.md`): `Base`, `Seguimiento`
     (Pixel y `window.rn`), `Pie`, `Dato`, `Sesiones`, `Precio`, `BotonPlan`, `Pago`, `BotonRegistro`, `BotonWhatsApp`, `Cifras`,
@@ -173,7 +173,7 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
 **Subida desde afuera (Systeme.io)**
 22. **[024-R22]** Subir una página hecha afuera (HTML de hasta 5 MB o un zip): se guarda sin reserializar, se revisa con los
     detectores de hoy (fechas contra el evento, formulario con nombre y teléfono, campos, día de la campaña) más la IA (solo
-    entra lo que cita un fragmento que existe de verdad), y deja **hallazgos** (en `landing_hallazgos`, la única tabla fuera del diseño) bloqueantes o de aviso que una persona puede
+    entra lo que cita un fragmento que existe de verdad), y deja **hallazgos** (en `landing_hallazgos`, una de las dos tablas fuera del diseño) bloqueantes o de aviso que una persona puede
     descartar con quién, cuándo y motivo (el del formulario no se descarta). Aprobar exige revisión al día, sin bloqueantes abiertos y con el
     mapeo de la opción del selector a la fecha del evento completo. Se entrega el HTML final (o su fragmento) con el receptor
     único, la medición y el mapeo ya montados.
@@ -207,8 +207,10 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
 28. **[024-R28]** Medición de cada landing: el Pixel de su cuenta, el prefijo de eventos y las etapas del embudo (cada una con su disparador: `entro`, `seccion:<id>`, `bajo:25|50|75|100`,
     `clic:registro|whatsapp|pago`, `formulario`, `paso:<n>`, `registro`, `califico`; el nombre va al Pixel como `Etapa_<prefijo>_<Nombre>` y no pasa de 50 caracteres). Las etapas van al Pixel de Meta; el
     recorrido propio no se cuenta (decisión del dueño sobre X4: basta el Pixel de Meta) y no hay `POST /l/<código>/etapas`. Para una página subida, `medicion.js` lleva esa configuración (nunca el token de Meta).
-29. **[024-R29]** Lectura de Meta (simulada en local): al comprobar el paso 6, se pide a Meta cuántas veces llegó cada etapa al Pixel de la cuenta, **sin guardar** el conteo; un solo lector por
-    Pixel a la vez y sin repetir una lectura hecha hace menos de 60 s. Alimenta la comprobación 2.
+29. **[024-R29]** **Lectura de Meta del Pixel, con su historial** (simulada en local; dueño, 2026-12-17): cada 30 minutos (configurable; se apaga) un trabajo lee de Meta cuántas veces llegó cada etapa a cada Pixel, **por hora**, y lo
+    guarda en **`pixel_conteos`** (solo `Etapa_*`, `PageView` y `Lead`; una hora releída con otro conteo se actualiza). La primera lectura llega hasta **7 días** atrás (el tope de Meta) y las siguientes empiezan en la
+    **última hora leída menos 3 horas**. «Actualizar ahora» lee los Pixels de una campaña y **no relee uno leído hace menos de 60 s**. **Dos lecturas a la vez del mismo Pixel, con varios servicios levantados, no ocurren:**
+    la lectura toma un cerrojo en el propio Pixel (`recursos.leyendo_hasta`, 5 minutos, vence solo) y la que no lo logra se descarta. Alimenta la comprobación 2, que se marca sola. No guarda datos de personas.
 30. **[024-R30]** Atribución: **no hay tabla propia**; la campaña de cada persona es `leads.campana_id` (con `origen` y los datos de UTM, `fbclid`, `fbp` y `fbc` en `datos_originales`) y un contacto
     cuenta **una sola vez** por campaña aunque haya llegado por dos canales. El embudo de la campaña cuenta registros, inscritos, confirmados y asistentes (lectura por lotes a seguimiento y a eventos)
     y los clics a WhatsApp que registra chats como `leads`.
@@ -236,9 +238,10 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
 36. **[024-R36]** Cada ruta nueva tiene su tope de viajes a PostgreSQL en `apps/api/tests/sentencias.rs` y entra al contrato
     OpenAPI (`docs/api/openapi.json`, con su prueba de contrato).
 37. **[024-R37]** **Solo las tablas del diseño** (regla del dueño, 2026-12-16): `docs/bd/modelo.txt` y `bd.sql` mandan; todo dato nuevo vive en una tabla y columna del diseño, se calcula o sale de otra
-    fase. La 024 crea **13 tablas: 9 del diseño** (`integraciones`, `cuentas_anuncios`, `campanas`, `landings`, `landing_pasos`, `formulario_preguntas`, `webhooks_recibidos`, `eventos_salida`, `recursos`),
-    **1 fuera del diseño aprobada por el dueño** (`landing_hallazgos`) y **3 de auditoría**. Cada columna nueva en una tabla del diseño tiene su porqué (`plan.md` §4.3), cada relación con otra tabla es una
-    clave foránea real y quien actúa apunta a `usuarios.usuarios (id)`. Una prueba compara las migraciones con esa lista.
+    fase. La 024 crea **14 tablas: 9 del diseño** (`integraciones`, `cuentas_anuncios`, `recursos`, `campanas`, `landings`, `landing_pasos`, `formulario_preguntas`, `webhooks_recibidos`, `eventos_salida`),
+    **2 fuera del diseño aprobadas por el dueño** (`landing_hallazgos`, 2026-12-16; `pixel_conteos`, 2026-12-17) y **3 de auditoría**. **El Pixel vive en un solo lugar: `recursos` tipo `pixel_meta`**; la cuenta, la landing y
+    `pixel_conteos` apuntan ahí con clave foránea. Cada columna nueva en una tabla del diseño tiene su porqué (`plan.md` §4.3), cada relación con otra tabla es una clave foránea real y quien actúa apunta a
+    `usuarios.usuarios (id)`. Una prueba compara las migraciones con esa lista.
 38. **[024-R38]** **La casilla de consentimiento va en el primer paso** (cambio en el kit y su JS, pregunta 30): con los datos de contacto, desmarcada por defecto, con el texto y la versión de la landing; sin ella el
     motor no deja avanzar y **no manda ni guarda nada**. Al terminar el paso 1 manda `completo = false` y al terminar todo `completo = true` con el **mismo `registro_id`**; si cambia el teléfono genera uno nuevo; ante el 409
     `registro_nuevo` genera otro y reenvía una sola vez. El Pixel manda `Lead` y `CompleteRegistration` solo al completar. En el formulario corto (un paso) la casilla va en ese paso. La revisión suma el control que bloquea
@@ -293,7 +296,7 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
 
 **Medición y atribución**
 - **A31** No existe `POST /l/<código>/etapas` (basta el Pixel de Meta): pedirla da 404; la landing manda sus etapas solo al Pixel.
-- **A32** La lectura de Meta simulada deja la comprobación 2 en verde sola; dos lecturas a la vez del mismo Pixel descartan la segunda.
+- **A32** La lectura periódica y «Actualizar ahora» guardan en `pixel_conteos` los conteos por hora de `Etapa_*`, `PageView` y `Lead`; una hora releída con otro conteo se actualiza; con «Entró» después de aprobar, la comprobación 2 se marca sola.
 - **A33** Un contacto que llegó a una campaña por dos canales (`leads` con dos `origen`) cuenta una vez en el total; la campaña se lee de `leads.campana_id`.
 
 **Meta simulado**
@@ -310,7 +313,7 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
 - **A42** Los permisos nuevos están en el catálogo y los roles base nacen con ellos; una prueba compara el enum con `usuarios.permisos`.
 - **A43** Las pruebas de arquitectura prueban que los cinco módulos no forman ciclos y que `seguimiento` no depende de `captacion`.
 - **A44** Publicar una campaña cuya casilla de consentimiento no cubre ninguna finalidad y canal da 409 `falta_para_publicar`; con `promociones` por `whatsapp`, se publica.
-- **A45** Las migraciones de la 024 crean exactamente las 13 tablas de R37 (9 del diseño, `landing_hallazgos` y 3 de auditoría; una prueba las compara); ninguna otra, y cada relación con otra tabla tiene su clave foránea.
+- **A45** Las migraciones de la 024 crean exactamente las 14 tablas de R37 (9 del diseño, `landing_hallazgos`, `pixel_conteos` y 3 de auditoría; una prueba las compara); ninguna otra, y cada relación con otra tabla tiene su clave foránea.
 - **A46** Una campaña con landing publicada tiene la vigente y la aprobada: regenerar no cambia lo que sirve `/l/<código>/` hasta aprobar; con la misma huella no hay cambio.
 - **A47** En `borrador`, editar una pregunta la cambia en su sitio; desde que la campaña se publicó por primera vez, editarla la **retira** (`retirada_en`) y crea otra fila, **siempre**, aunque no tenga respuestas; las respuestas guardadas conservan su pregunta y su sentido.
 - **A48** Una pregunta retirada no sale en la página nueva ni se exige; su `orden` queda libre para la fila nueva.
@@ -335,7 +338,12 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
 - **A67** Pedir la generación con una lista ordenada de ponentes guarda esa lista en el brief; el primero es el ponente por defecto del kit (`Ponente` sin id) y las fotos y videos del brief son los elegidos.
 - **A68** Pedir la generación **sin ningún ponente** da 422 «Elige al menos un ponente».
 - **A69** Un ponente que ya no es de tipo `ponente`, es de otra empresa o marca, o tiene el permiso vencido (`permiso_vence_el` pasado o `tiene_permiso` falso) detiene la generación, **al pedirla y otra vez al armarla**, con un motivo claro.
-- **A70** Una landing con un Pixel que no es el de su cuenta ni uno de los `pixel_meta` de su marca da 422.
+- **A70** Una landing con un Pixel que no es un `recurso` de tipo `pixel_meta` de su empresa y marca da 422; una cuenta o landing sin Pixel propio usa el de su cuenta.
+- **A71** La **primera lectura** de un Pixel empieza 7 días atrás y las siguientes en la última hora leída menos 3 horas, sin pasar nunca de los 7 días.
+- **A72** **Dos servicios a la vez** no leen el mismo Pixel: el segundo no obtiene el cerrojo y descarta su lectura; si el primero se cae, el cerrojo vence a los 5 minutos y otro lo toma.
+- **A73** «Actualizar ahora» no relee un Pixel leído hace menos de 60 segundos; la lectura periódica salta uno leído hace menos de 15 minutos por otro servicio.
+- **A74** `pixel_conteos` es único por `(empresa, Pixel, evento, hora)`, tiene clave foránea al recurso y seguridad por fila (una empresa no ve los conteos de otra, demostrado fallando) y **no guarda datos de personas**.
+- **A75** Si Meta falla, la lectura no deja conteos nuevos, libera el cerrojo y deja el motivo resumido en la auditoría de `anuncios` **solo cuando el resultado cambia**, sin token ni respuesta de Meta.
 
 ## Criterios de éxito («terminado» se acuerda aquí, antes del código)
 1. `scripts/verificar.sh` en 0 (dominio, casos de uso con dobles, integración con PostgreSQL 18 con RLS rota a propósito,
@@ -529,7 +537,7 @@ tablas nuevas y sin API todavía**; y la firma final de `RegistrarDesdeLanding` 
 
 ## Respuestas del dueño a las excepciones (2026-12-16)
 25. **X1 · Versiones numeradas de la landing:** **sin tabla.** Basta la página en edición y la última aprobada (`landings.archivo_id` y `archivo_aprobado_id`).
-26. **X2 · Hallazgos de la revisión:** **sí, se crea `landing_hallazgos`: la única tabla fuera del diseño.** Clave foránea a su landing, quién descartó → `usuarios.usuarios (id)` y `CHECK` de que descartar lleva quién,
+26. **X2 · Hallazgos de la revisión:** **sí, se crea `landing_hallazgos`: una de las dos tablas fuera del diseño.** Clave foránea a su landing, quién descartó → `usuarios.usuarios (id)` y `CHECK` de que descartar lleva quién,
     cuándo y motivo. La revisión misma (estado, huella, cuándo) va en columnas de `landings`, no en `jsonb` ni en otra tabla.
 27. **X3 · Varios planes de entrada:** **sin tabla.** Una sola entrada por landing; si un evento necesita VIP, es otro producto con su campaña.
 28. **X4 · Recorrido propio de la landing:** **sin tabla.** Basta el Pixel de Meta; se quita `POST /l/<código>/etapas`.
@@ -552,3 +560,7 @@ no cambia nada. Escenarios A25 y A54 a A61; cambio en el kit y su JS en R38 y `p
 - **`page_id`:** chats da `conversaciones_api::empresa_del_canal(plataforma, id_externo)`, que se llama solo después de comprobar la firma; no hay política sobre `canales`. La política por código queda solo en `campanas`
   y su puerto devuelve solo ids (X5, A52 y A63).
 - **`archivos` es nuestro (del dueño):** sus tipos nuevos (`application/zip`, `text/html`) y su tope entran en la T0, como `ia`.
+
+## Historial del Pixel (dueño, 2026-12-17)
+El dueño aprobó **guardar el historial por hora del Pixel**: la **segunda y última tabla fuera del diseño** de la 024, **una sola** (`pixel_conteos`); el estado de la lectura sale de ella, de un cerrojo en el Pixel y de la auditoría. Los Pixels viven en un solo
+lugar (`recursos` tipo `pixel_meta`, que ahora crea el módulo `anuncios`, para que no haya ciclos). La lectura periódica vuelve como hoy (R29, A71 a A75). La cuenta final es de **14 tablas**: 9 del diseño, 2 fuera del diseño y 3 de auditoría.

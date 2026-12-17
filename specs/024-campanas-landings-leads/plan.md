@@ -63,8 +63,8 @@ Del lado CRM (Java):
 | `campana_revision`, `campana_hallazgo`, detectores, `RevisorIa` | `landings.revision_*` y `landing_hallazgos`; detectores de dominio puros; juez con `ServicioIa` | `campanas-domain`, `campanas-application` |
 | `MontadorLanding`, `GuionRegistro` | Montaje con `lol_html` (pregunta 2) y el guion único de registro (JS plano) | `campanas-outbound` |
 | `PasosDeLanding`, `campana_paso`, `campana_marca_prueba`, `campana_prueba_recibida` | `landing_pasos` y las columnas de comprobación de `landings`; la marca de prueba es una marca firmada | `campanas` |
-| `campana_etapa`, `campana_medicion`, `campana_publicada`, `GuionMedicion` | `landings.prefijo_eventos` y `etapas`, `cuentas_anuncios.pixel_id`; `medicion.js`; sin recorrido propio (X4: basta el Pixel) | `campanas` |
-| `LecturasMeta`, `meta_pixel_conteo`, `meta_pixel_lectura` | Se piden a la Graph API **simulada** al comprobar, sin guardarlos | `anuncios` |
+| `campana_etapa`, `campana_medicion`, `campana_publicada`, `GuionMedicion` | `landings.prefijo_eventos` y `etapas`, `cuentas_anuncios.pixel_recurso_id`; `medicion.js`; sin recorrido propio (X4: basta el Pixel) | `campanas` |
+| `LecturasMeta`, `meta_pixel_conteo`, `meta_pixel_lectura` | `pixel_conteos` y el cerrojo en `recursos`, con la lectura periódica y manual contra la Graph API **simulada** (§10, punto 8) | `anuncios` |
 | `campana_atribucion`, `EmbudoCampanas` | Se calcula desde `leads` (por la API de seguimiento) y las inscripciones | `campanas` |
 | `POST /api/intake` y `registro.ts` (Systeme.io) | **Un solo** `POST /l/{codigo}/registro` | `captacion` |
 | `Sitios.java`, `LandingPublicaController`, `AlmacenLandings` | Servir desde el zip de `archivos`, con caché | `campanas-inbound` |
@@ -74,9 +74,9 @@ Cada uno con la forma de `contactos` y `seguimiento`; el que no tiene consultas 
 
 | Módulo (esquema) | Responsabilidad | Depende de (solo por su `api`) |
 |---|---|---|
-| `anuncios` (`anuncios`) | cuentas que anuncian, integraciones, Pixel de la cuenta, lectura del Pixel y envío a la Conversions API | `empresas-api`, `webhooks-api` (registra el procesador de Lead Ads en `captacion`, no aquí) |
+| `anuncios` (`anuncios`) | cuentas que anuncian, integraciones, **la biblioteca de `recursos`** (Pixels, ponentes, fotos, testimonios, cifras y textos de marca: es la hoja de la que depende todo lo demás, así que no hay ciclos), **el historial por hora del Pixel (`pixel_conteos`) y su lectura periódica** y el envío a la Conversions API | `empresas-api`, `archivos-api`, `webhooks-api` (registra el procesador de Lead Ads en `captacion`, no aquí) |
 | `campanas` (`campanas`) | campañas, landing, cuestionario, pasos y comprobaciones, página vigente y aprobada, revisión y hallazgos, subida y montaje, medición, embudo, servir `/l/…` | `empresas-api` (marca), `anuncios-api` (cuenta conectada y Pixel), `archivos-api`, `ia-api` (juez), `ventas-api` y `eventos-api` (producto y fechas) |
-| `generador` (`generador`) | datos de marca del kit, medios, referencias, diseño con IA, revisión con navegador, QA visual, fotos con IA, empaquetado, ajustes del editor, `recursos` y generaciones | `campanas-api` (publicar una versión), `ia-api`, `archivos-api`, `empresas-api` |
+| `generador` (`generador`; solo su auditoría) | datos de marca del kit (por `anuncios-api`), medios, referencias, diseño con IA, revisión con navegador, QA visual, fotos con IA, empaquetado, ajustes del editor y generaciones (`ia_trabajos`) | `campanas-api` (publicar una versión), `anuncios-api` (recursos), `ia-api`, `archivos-api`, `empresas-api` |
 | `webhooks` (`webhooks`) | receptor común de proveedores y cola de salida: verificar, guardar una vez, despachar, enviar, purgar (`webhooks_recibidos`, `eventos_salida`) | `kernel`, `plataforma` |
 | `captacion` (sin esquema) | receptor único de registro, tope de pedidos (en memoria), procesador de Lead Ads y cola de la Conversions API (escribe en `eventos_salida` por `webhooks-api`) | `campanas-api`, `anuncios-api`, `seguimiento-api`, `eventos-api`, `conversaciones-api`, `webhooks-api` |
 
@@ -105,13 +105,13 @@ o se actualiza por partes. Las definiciones exactas se leyeron en `bd.sql` (lín
 ### 4.1 Qué tablas crea la 024
 | Módulo (esquema) | Tablas del diseño que crea | Fuera del diseño (aprobada) | Auditoría |
 |---|---|---|---|
-| `anuncios` | `integraciones` (`bd.sql:112`) y `cuentas_anuncios` (`:128`) | — | `anuncios.auditoria` |
+| `anuncios` | `integraciones` (`bd.sql:112`), `cuentas_anuncios` (`:128`) y **`recursos`** (`:561`, la biblioteca de fotos, logos y textos; nadie la ha creado todavía) | **`pixel_conteos`** (4.3) | `anuncios.auditoria` |
 | `campanas` | `campanas` (`:430`), `landings` (`:449`), `landing_pasos` (`:458`) y `formulario_preguntas` (`:466`) | **`landing_hallazgos`** (4.3) | `campanas.auditoria` |
 | `webhooks` | `webhooks_recibidos` (`:829`) y `eventos_salida` (`:841`, la cola de salida; la fase 5 puede necesitarla: la crea quien llegue primero) | — | — (cada tabla es su propio registro) |
-| `generador` | `recursos` (`:561`, la biblioteca de fotos, logos y textos; nadie la ha creado todavía) | — | `generador.auditoria` |
+| `generador` | **ninguna** (usa `recursos` por `anuncios-api`) | — | `generador.auditoria` |
 | `captacion` | **ninguna** (no tiene esquema ni migraciones; sus crates sí) | — | — |
 
-**La cuenta final de la 024: 13 tablas = 9 del diseño + 1 fuera del diseño (`landing_hallazgos`) + 3 de auditoría.** Ya existen y **no se tocan** (solo se usan por su API): `leads`, `lead_respuestas`,
+**La cuenta final de la 024: 14 tablas = 9 del diseño + 2 fuera del diseño (`landing_hallazgos` y `pixel_conteos`) + 3 de auditoría.** Ya existen y **no se tocan** (solo se usan por su API): `leads`, `lead_respuestas`,
 `consentimientos`, `oportunidades` (seguimiento y contactos), `archivos`, `ia_ejecuciones` e `ia_llamadas` (`ia`), `canales` (chats), `productos`, `fechas_evento` y `eventos` (fase 5). `ia_trabajos`
 (del módulo `ia`, que es del dueño) recibe `campana_id`, y `publicacion_id` admite nulo, en la T0 de esta spec (4.3).
 
@@ -123,6 +123,7 @@ o se actualiza por partes. Las definiciones exactas se leyeron en `bd.sql` (lín
 - `formulario_preguntas (empresa_id, campana_id)` → `landings`; `lead_respuestas.pregunta_id` → `formulario_preguntas` (ya está en el diseño).
 - `cuentas_anuncios.integracion_id` → `integraciones`; `integraciones.conectada_por` → `usuarios.usuarios`; `canales.integracion_id` y `cuenta_anuncios_id`
   (de chats) se enlazan con una migración de chats cuando existan estas tablas (spec 026, D-«pieza de Meta»).
+- **El Pixel vive en un solo lugar: `recursos` tipo `pixel_meta`.** `cuentas_anuncios.pixel_recurso_id` (el por defecto de la cuenta), `landings.pixel_recurso_id` (el elegido por la landing) y `pixel_conteos.pixel_recurso_id` son claves foráneas compuestas `(empresa_id, …)` a `recursos (empresa_id, id)`; el `id` de Meta es `recursos.texto`.
 - `recursos.marca_id` → `marcas`; `recursos.archivo_id` → `archivos`; `recursos.padre_id` → `recursos` (la foto de un ponente apunta a su ponente).
 - `ia_trabajos.campana_id` → `campanas`; `landing_hallazgos (empresa_id, campana_id)` → `landings`, `archivo_id` → `archivos` y `descartado_por` → `usuarios.usuarios (id)`. `eventos_salida.entidad_id` es el id de un `leads` (sin clave foránea: el diseño lo deja genérico por `tipo`).
 - Leads, contactos, consentimientos y oportunidades los escribe **seguimiento** por `RegistrarDesdeLanding`; la campaña llega en `leads.campana_id`.
@@ -133,7 +134,7 @@ o se actualiza por partes. Las definiciones exactas se leyeron en `bd.sql` (lín
 | `campanas` | `version integer NOT NULL` | editar sin pisar (arquitectura §7: se compite por versión) |
 | `campanas` | `plantilla_confirmacion text` | la confirmación por WhatsApp de la pregunta 13 (aprobada) |
 | `campanas` | `CHECK` del `codigo` (`^[0-9a-hjkmnp-tv-z]{8}$`), de fechas y de `frase` | validar en la base (no es columna) |
-| `cuentas_anuncios` | `pixel_id text CHECK (~ '^\d{10,20}$')` | el **Pixel por defecto** de la cuenta que usan el kit y la Conversions API |
+| `cuentas_anuncios` | `pixel_recurso_id uuid` (FK a `recursos`) | el **Pixel por defecto** de la cuenta (su `recurso` `pixel_meta`), que usan el kit y la Conversions API |
 | `landings` | `origen text (generador o subida)` | los pasos y la revisión cambian según venga la página; no se puede deducir con certeza del archivo |
 | `landings` | `archivo_id`, `archivo_aprobado_id` (FK a `archivos`) | la página en edición y la última aprobada (zip o HTML): reemplazan las versiones numeradas (excepción X1, resuelta sin tabla) |
 | `landings` | `dominio_url`, `ruta_url` (par único) y `direccion` | el link propio (dominio con ruta) y la dirección de una página en otra web (paso 4) |
@@ -142,7 +143,7 @@ o se actualiza por partes. Las definiciones exactas se leyeron en `bd.sql` (lín
 | `landings` | `consentimiento jsonb` (`{version, texto, cubre: [{finalidad, canal}]}`) | qué cubre la casilla (finalidad `promociones` o `recordatorios`, canal `whatsapp` o `email`); sin al menos una, no se publica |
 | `landings` | `revision_estado text` (`en_curso`, `sin_hallazgos`, `con_hallazgos`, `no_disponible`), `revision_huella text`, `revisada_en timestamptz` | la revisión vigente de la página vigente es **un solo dato por landing**: su estado, la huella de los datos del evento y del cuestionario contra los que se hizo (si cambian, está vieja) y cuándo; los hallazgos van en `landing_hallazgos` |
 | `landings` | `abrio_en`, `meta_visto_en`, `meta_visto_por` (nulo = lo marcó el CRM al leer a Meta) y `prueba_en` | las tres comprobaciones del paso 6 (reemplazan `landing_comprobaciones`) |
-| `landings` | `pixel_id text` (nulo = el de la cuenta) | el Pixel que usa esta landing, **elegido entre los de la marca** (hoy un evento elige uno de los de `marca.pixels`); el servidor comprueba que sea el de la cuenta o uno de los `recursos` `pixel_meta` de la marca |
+| `landings` | `pixel_recurso_id uuid` (FK a `recursos`; nulo = el de la cuenta) | el Pixel que usa esta landing, **elegido entre los Pixels de la marca** (hoy un evento elige uno de los de `marca.pixels`); el servidor comprueba que el recurso sea de tipo `pixel_meta`, de esa empresa y marca |
 | `landings` | `ajustes jsonb` | los ajustes del editor visual: se leen y se escriben enteros |
 | `landings` | `link_pago text` | el checkout de la única entrada de la landing (excepción X3, resuelta sin tabla) |
 | `formulario_preguntas` | `paso smallint` | en qué paso del cuestionario va cada pregunta |
@@ -150,7 +151,8 @@ o se actualiza por partes. Las definiciones exactas se leyeron en `bd.sql` (lín
 | `formulario_preguntas` | `opciones jsonb` | las opciones con `texto`, `descalifica` y `puntos`: se escriben junto con la pregunta y no se consultan por separado (`CHECK`: solo `opcion_unica` y `opcion_multiple`, con 2 o más) |
 | `formulario_preguntas` | `tipo` (valores) | **[CAMBIO]** el `CHECK` pasa de `texto, opcion, numero` a los diez tipos del cuestionario de hoy; nadie usa aún los tres anteriores |
 | `formulario_preguntas` | `retirada_en timestamptz` y el `UNIQUE (empresa_id, campana_id, orden)` del diseño pasa a **índice único parcial** (`WHERE retirada_en IS NULL`) | desde que la campaña se publica por primera vez, toda edición de una pregunta la **retira** y crea otra fila (4.8); la retirada deja libre su `orden` **[CAMBIO]** |
-| `recursos` | `tipo` (valores) | **[CAMBIO]** el `CHECK` suma `ponente`, `testimonio`, `cifra`, `video` y `referencia` a `foto`, `logo` y `texto` |
+| `recursos` | `tipo` (valores) | **[CAMBIO]** el `CHECK` suma `ponente`, `testimonio`, `cifra`, `video`, `referencia` y `pixel_meta` a `foto`, `logo` y `texto`; y un índice único parcial `(empresa_id, texto) WHERE tipo = 'pixel_meta'` (un Pixel no se registra dos veces) |
+| `recursos` | `leyendo_hasta timestamptz` | el **cerrojo** de la lectura de un Pixel entre varios servicios (hasta cuándo es de quien lo tomó, 5 minutos; vence solo si se cae); solo lo usa `pixel_meta` (hoy es `meta_pixel_lectura.leyendo_hasta`) |
 | `recursos` | `padre_id uuid` (FK a `recursos`) | la foto de un ponente apunta a su ponente |
 | `recursos` | `detalle text` | cargo del ponente o rol de quien da el testimonio |
 | `recursos` | `url text` | video de Vimeo, enlace de privacidad y redes |
@@ -162,7 +164,7 @@ o se actualiza por partes. Las definiciones exactas se leyeron en `bd.sql` (lín
 `false` hasta que una persona la aprueba. Los textos de marca (privacidad, WhatsApp de consultas, dominios propios, redes) son `recursos` de tipo `texto`
 con un `nombre` fijo (`politica_de_privacidad`, `whatsapp_consultas`, `whatsapp_mensaje`, `dominio_propio`, `red_instagram`…) documentado en el código.
 
-#### La única tabla fuera del diseño: `landing_hallazgos` (aprobada por el dueño, 2026-12-16)
+#### Primera tabla fuera del diseño: `landing_hallazgos` (aprobada por el dueño, 2026-12-16)
 Los problemas que encuentra la revisión de una página: una lista que cambia de a uno (cada descarte lleva quién, cuándo y por qué), por eso no va en un `jsonb`.
 - Columnas: `id uuid` (`uuidv7()`), `empresa_id`, `campana_id`, `archivo_id` (la página revisada), `tipo`, `severidad` (`bloqueante` o `aviso`), `origen` (`determinista` o `ia`), `fragmento`, `esperado`,
   `sugerencia`, `estado` (`abierto`, `descartado` o `resuelto`), `motivo_descarte`, `descartado_por`, `descartado_en`, `creado_en`.
@@ -172,21 +174,30 @@ Los problemas que encuentra la revisión de una página: una lista que cambia de
 - Seguridad por fila `por_empresa`; `crm_app`: `SELECT, INSERT` y `UPDATE (estado, motivo_descarte, descartado_por, descartado_en)`; nadie borra. Los hallazgos vigentes son los de `archivo_id = landings.archivo_id`;
   una revisión nueva inserta filas nuevas y las viejas quedan como historia.
 
+#### La segunda tabla fuera del diseño: `pixel_conteos` (aprobada por el dueño, 2026-12-17)
+El historial por hora de lo que Meta contó en cada Pixel (hoy `meta_pixel_conteo`). Un dato de series que ninguna tabla del diseño puede guardar.
+- Columnas: `empresa_id`, `pixel_recurso_id`, `evento text` (solo `Etapa_*`, `PageView` y `Lead`), `hora timestamptz` (truncada a la hora), `conteo bigint CHECK (conteo >= 0)` y `leido_en timestamptz`.
+- **Clave primaria `(empresa_id, pixel_recurso_id, evento, hora)`**: único por empresa, Pixel, evento y hora. **Clave foránea** `(empresa_id, pixel_recurso_id) → recursos (empresa_id, id)`. **Ningún dato de personas.**
+- Seguridad por fila `por_empresa`; `crm_app`: `SELECT`, `INSERT` y `UPDATE (conteo, leido_en)` (Meta corrige las horas recientes); nadie borra. Sin purga: son pocas filas por Pixel y hora; si crece, se decide aparte.
+- **`meta_pixel_lectura` no se suma: sale de aquí.** `leido_hasta` = la mayor `hora`; `primera_lectura` = el menor `leido_en`; `ultima_ok` = el mayor `leido_en`; `nombre` = `recursos.detalle`; `leyendo_hasta` = la columna del cerrojo en `recursos` (4.3).
+  Lo que no cabe en una fila: `ultima_lectura`, `resultado` y `motivo` de una lectura **fallida**. Quedan en la **auditoría de `anuncios`** (acción `lectura_pixel`, con el motivo resumido, sin token ni respuesta de Meta) **solo cuando
+  el resultado cambia** (de bien a mal y de mal a bien), así que la pantalla muestra «OK» o el último motivo sin una fila por lectura. Diferencia con hoy: el motivo de un fallo se ve desde que cambió, no en cada intento.
+
 ### 4.4 Las 34 tablas de la versión anterior: dónde vive ahora cada una
 | # | Tabla que se sumaba | Dónde vive ahora | Clase |
 |---|---|---|---|
-| 1 | `pixeles` | el por defecto: `cuentas_anuncios.pixel_id`; los demás de la marca: `recursos` tipo `texto` con nombre `pixel_meta` (`texto` = el id, `detalle` = su nombre); el elegido por landing: `landings.pixel_id` | columna y tabla del diseño |
-| 2 | `pixel_conteos` | se piden a la Graph API simulada al comprobar el paso 6, sin guardarlos | se calcula |
-| 3 | `pixel_lecturas` | el «un solo lector por Pixel» pasa a un semáforo en memoria | se calcula |
+| 1 | `pixeles` | **un solo lugar:** `recursos` tipo `pixel_meta` (`texto` = el id, `detalle` = su nombre, `marca_id`); el por defecto de la cuenta: `cuentas_anuncios.pixel_recurso_id`; el elegido por landing: `landings.pixel_recurso_id` | tabla del diseño |
+| 2 | `pixel_conteos` | **la tabla `pixel_conteos`** (descrita arriba) | **aprobada: la segunda fuera del diseño** |
+| 3 | `pixel_lecturas` | sale de `pixel_conteos` (última hora leída, `leido_en`), de `recursos.leyendo_hasta` (cerrojo) y de la auditoría de `anuncios` (el motivo de un fallo) | columna y tabla del diseño |
 | 4 | `conversiones_meta` | `eventos_salida` (`tipo` `meta_lead` o `meta_registro_completo`, `entidad_id` = el lead, `contenido` = el cuerpo, `enviado_en`) | tabla del diseño |
 | 5 | `cuentas_externas` | `conversaciones_api::empresa_del_canal(plataforma, id_externo)` de chats, que devuelve solo `(EmpresaId, CanalId)` y se llama **después** de comprobar la firma | **X5: lo da chats** |
 | 6 | `landing_comprobaciones` | `landings.abrio_en`, `meta_visto_en`, `meta_visto_por` y `prueba_en` | columna del diseño |
 | 7 | `landing_versiones` | `landings.archivo_id` y `archivo_aprobado_id` (la historia queda en `archivos`, sin numerar) | **X1 resuelta: sin tabla** |
 | 8 | `landing_revisiones` | `landings.revision_estado`, `revision_huella` y `revisada_en` (un solo dato vigente por landing) | columna del diseño |
-| 9 | `landing_hallazgos` | **la tabla `landing_hallazgos`** (descrita arriba) | **X2 resuelta: la única fuera del diseño** |
+| 9 | `landing_hallazgos` | **la tabla `landing_hallazgos`** (descrita arriba) | **X2 resuelta: fuera del diseño** |
 | 10 | `formulario_opciones` | `formulario_preguntas.opciones jsonb` | columna del diseño |
 | 11 | `landing_planes` | una sola entrada: el `producto` de la campaña (precio y moneda) y `landings.link_pago`; otro nivel (VIP) es otro producto con su campaña | **X3 resuelta: sin tabla** |
-| 12 | `landing_medicion` | `landings.pixel_id` (o el de la cuenta), `landings.prefijo_eventos` y `landings.etapas` | columna del diseño |
+| 12 | `landing_medicion` | `landings.pixel_recurso_id` (o el de la cuenta), `landings.prefijo_eventos` y `landings.etapas` | columna del diseño |
 | 13 | `landing_visitas` | `landings.abrio_en` (llega la etapa «entró» desde el dominio de la página) | columna del diseño |
 | 14 | `landing_etapas` | no se guarda: el Pixel de Meta las cuenta | **X4 resuelta: sin tabla** |
 | 15 | `marcas_prueba` | una marca firmada con HMAC (`hmac`, `sha2`, `hex`) con la campaña y 24 horas de vida; no se guarda | se calcula |
@@ -211,9 +222,8 @@ Los problemas que encuentra la revisión de una página: una lista que cambia de
 | 34 | `fotos_ia` | una foto propuesta es un `archivo` ligado en `ia_trabajos.resultado`; al aprobarla una persona nace su `recursos` tipo `foto` con `tiene_permiso = true` | tabla del diseño |
 
 **Pérdidas que quedan (lista final).** Se revisó cada función que existe hoy en el proyecto de origen; lo que cabe en las tablas del diseño se **conservó** (ponentes y medios elegidos por landing en el brief; varios Pixels por marca con
-uno elegido por landing; embudo por defecto de la marca en `recursos`; aviso de privacidad en borrador con `tiene_permiso`; el marcado automático de la comprobación 2 con un trabajo que lee a Meta). Solo quedan estas:
-1. **El historial del conteo de Meta por hora** (`meta_pixel_conteo` y `meta_pixel_lectura`): no cabe en ninguna tabla del diseño. Se conserva lo que se ve (al comprobar el paso 6 y al pedirlo, se lee a Meta al momento) y
-   se pierde la historia guardada más allá de lo que Meta guarda y la lectura periódica sin que nadie mire.
+uno elegido por landing; embudo por defecto de la marca en `recursos`; aviso de privacidad en borrador con `tiene_permiso`; el marcado automático de la comprobación 2 con un trabajo que lee a Meta). Solo quedan estas (la última función que parecía perderse, el historial por hora del Pixel, se conservó con `pixel_conteos`):
+1. **El motivo de cada lectura fallida de Meta** (hoy `meta_pixel_lectura.resultado` y `motivo` en cada intento): solo se guarda cuando cambia el resultado (auditoría de `anuncios`). El historial por hora **ya no se pierde**: es `pixel_conteos`.
 2. **La historia numerada de la página** (X1, resuelta por el dueño): queda la página en edición y la última aprobada.
 3. **El recorrido propio de las visitas** (X4, resuelta por el dueño): basta el Pixel de Meta.
 4. **Varias entradas por evento** (X3, resuelta por el dueño): una sola por landing.
@@ -221,14 +231,15 @@ uno elegido por landing; embudo por defecto de la marca en `recursos`; aviso de 
 Dejaron de ser pérdidas: elegir los ponentes de cada landing, los medios por landing, los varios Pixels, el embudo de la marca, el aviso de privacidad en borrador, la marca de prueba (hoy tampoco se invalida antes de su plazo) y el
 tope de registros (hoy no existe; es una mejora nueva).
 
-### 4.5 Las cinco excepciones: lo que decidió el dueño (2026-12-16)
+### 4.5 Las excepciones: lo que decidió el dueño (2026-12-16 y 2026-12-17)
 | # | Qué era | Decisión del dueño |
 |---|---|---|
 | X1 | `landing_versiones` (historia numerada de la página) | **Sin tabla.** Basta la página en edición y la última aprobada (`landings.archivo_id` y `archivo_aprobado_id`); el link inmutable usa los primeros 12 caracteres de la huella |
-| X2 | `landing_hallazgos` | **Sí, se crea.** Es la **única tabla fuera del diseño** de la 024: clave foránea a su landing, `descartado_por` → `usuarios.usuarios (id)` y `CHECK` de que descartar lleva quién, cuándo y motivo. La revisión misma (estado, huella, cuándo) va en columnas de `landings` |
+| X2 | `landing_hallazgos` | **Sí, se crea.** Es **una de las dos tablas fuera del diseño** de la 024 (la otra es `pixel_conteos`): clave foránea a su landing, `descartado_por` → `usuarios.usuarios (id)` y `CHECK` de que descartar lleva quién, cuándo y motivo. La revisión misma (estado, huella, cuándo) va en columnas de `landings` |
 | X3 | `landing_planes` (varias entradas) | **Sin tabla.** Una sola entrada por landing; si un evento necesita VIP, es otro producto con su campaña |
 | X4 | `landing_etapas` (recorrido propio) | **Sin tabla.** Basta el Pixel de Meta; se quita `POST /l/{codigo}/etapas` |
 | X5 | ubicar la empresa de un código público o un `page_id` sin sesión | **Política de lectura** (decisión técnica del coordinador, con el precedente de `conversaciones.linea_del_cliente`): solo deja ver la fila cuyo código o `page_id` se fijó en la transacción; ver 4.8 |
+| X6 | `pixel_conteos` (el historial por hora del Pixel) | **Sí, se guarda** (2026-12-17): **una sola tabla**, no dos; el estado de la lectura sale de ella, de un cerrojo en `recursos` y de la auditoría |
 
 ### 4.6 Seguridad por fila y privilegios
 Todas las tablas nuevas con `ENABLE` y `FORCE ROW LEVEL SECURITY` y la política `por_empresa` (como `usuarios`, `contactos` y `seguimiento`), salvo `webhooks_recibidos`
@@ -428,13 +439,20 @@ de Meta** (webhooks, Lead Ads Retrieval, Conversions API, estadísticas de Pixel
    `get_json` con el mismo tiempo máximo, tope a la vez y tope de bytes; y entrega a seguimiento con origen `formulario_meta` (la vía en
    `RegistroLanding` se acuerda con la otra sesión). Sin campaña: «sin atribuir».
 7. **Conversions API (cola):** al completarse un registro (sección 9) el receptor escribe en `eventos_salida` (`tipo` `meta_lead` y `meta_registro_completo`, `entidad_id` = el id del lead, `UNIQUE (empresa_id, tipo,
-   entidad_id)`) por `webhooks-api`; el `event_id` es el del Pixel del navegador (si no lo mandó, se genera uno) y el `Pixel` sale de `cuentas_anuncios.pixel_id`. El trabajador toma
+   entidad_id)`) por `webhooks-api`; el `event_id` es el del Pixel del navegador (si no lo mandó, se genera uno) y el `Pixel` sale de `landings.pixel_recurso_id` o, si es nulo, de `cuentas_anuncios.pixel_recurso_id`. El trabajador toma
    las no enviadas cuyo `proximo_intento_en` ya pasó con `SKIP LOCKED`, arma el cuerpo (contacto en hash SHA-256 con `sha2`, normalizado como pide Meta; `fbp`, `fbc`,
    IP y agente de usuario), llama al servicio simulado y pone `enviado_en`; con error suma `intentos`, guarda `error` y reintenta con espera creciente hasta un tope. Al enviar, el
    `contenido` se reduce a lo que no es personal; los enviados se purgan a los 90 días.
-8. **Lectura del Pixel:** al comprobar el paso 6 (y al pedirlo la persona), `anuncios` pide a la Graph API simulada los conteos de las etapas del Pixel de la cuenta (hasta los 7 días que
-   Meta permite) **sin guardarlos**; un semáforo en memoria deja un solo lector por Pixel y no repite una lectura hecha hace menos de 60 s. Si ya cuenta «Entró» después de aprobar, se marca sola la
-   comprobación 2: **un trabajo periódico** lee a Meta solo las landings «aprobadas, falta comprobar» y pone `meta_visto_en` (con `meta_visto_por` nulo), como hoy, sin guardar conteos.
+8. **Lectura del Pixel (periódica y manual, como hoy en `LecturasMeta` y `TareaLecturaMeta`):**
+   - **Quién y cuándo:** un trabajo supervisado y acotado (ARCH-07) en cada servicio, **cada 30 minutos** (configurable; `-` lo apaga), lee los Pixels `pixel_meta` en uso por landings **aprobadas** (aprobada falta comprobar o publicada) de campañas no terminadas, con el token de
+     su integración (`secreto_ref`). Una persona puede pedir «Actualizar ahora» sobre los Pixels de su campaña. Tiempos de espera a Meta: 3 s para conectar y 15 s por respuesta (`cliente_http`).
+   - **Sin dos lecturas a la vez del mismo Pixel con varios servicios levantados:** cada lectura **toma el cerrojo con una sola sentencia** (`UPDATE recursos SET leyendo_hasta = now() + 5 min WHERE id = … AND (leyendo_hasta IS NULL OR leyendo_hasta < now()) RETURNING`);
+     quien no obtiene la fila **descarta** su lectura; al terminar, bien o mal, libera el cerrojo; si el servicio se cae, vence solo a los 5 minutos. No se mantiene ninguna conexión ni transacción abierta mientras se espera a Meta (ARCH-06). Además, la lectura **periódica** salta un Pixel
+     leído hace menos de la mitad del intervalo (15 minutos), para que dos servicios no lean el mismo Pixel uno detrás del otro, y la **manual** no relee uno leído hace menos de **60 segundos** (por el mayor `leido_en`).
+   - **Qué lee y hasta dónde:** en la primera lectura, **los 7 días** que Meta permite (el tope); después, **desde la última hora leída menos 3 horas**, porque Meta corrige las horas recientes, sin pasar nunca de los 7 días. Solo guarda los eventos `Etapa_*`, `PageView` y `Lead`; una hora releída con otro conteo se
+     **actualiza** (`INSERT … ON CONFLICT (empresa_id, pixel_recurso_id, evento, hora) DO UPDATE`). La lista de Pixels de la cuenta (para registrarlos) se pide a Meta con una caché en memoria de 5 minutos.
+   - **Comprobación 2 del paso 6:** si `pixel_conteos` ya tiene «Entró» después de aprobar, el mismo trabajo pone `meta_visto_en` (con `meta_visto_por` nulo).
+   - **Fallos:** se guarda solo el motivo resumido en la auditoría de `anuncios` cuando cambia el resultado; nunca la respuesta de Meta ni el token. Todo contra la Graph API simulada en local.
 9. **Sin chatbot:** la 024 **no depende** de `/v1/bot`, de `client_id`, del estado «bot» de una conversación ni de las calificaciones (la otra sesión los está quitando de `main`). La confirmación por
     WhatsApp es solo `EncolarPlantilla::encolar`: el mensaje **queda en cola y no sale** hasta que se conecte WhatsApp; el E2E comprueba únicamente que se encoló, una vez.
 10. **Purga:** la hace el mismo trabajador: avisos procesados y eventos de salida enviados a los 90 días (el número lo confirma el dueño: pregunta 23).
@@ -492,6 +510,7 @@ foráneas, `contactos`, chats, eventos y ventas (spec 020), `archivos` (tipos) y
 | `pedir_generacion` · `cancelar_generacion` · `aprobar_foto_ia` | campaña y trabajo; quién aprobó (en `generador.auditoria`) |
 | `prueba_recibida` · `campana` | dominio desde el que llegó (sin nombre, teléfono ni correo) |
 | `registrar` · `cambiar_estado` · `cuenta_anuncios` | plataforma y estado; **nunca** `secreto_ref` |
+| `lectura_pixel` · `recurso` (actor `sistema`) | resultado (`ok` o el motivo resumido), solo cuando cambia |
 Lo que llega por la landing o Meta deja la auditoría de seguimiento (actor `sistema`); `webhooks_recibidos` y `eventos_salida` son sus propios registros. El actor de cada comando con sesión es un `usuarios.usuarios (id)`.
 La marca de prueba inválida deja `registro_con_marca_invalida`. No se guardan nombres, teléfonos, textos de formularios ni tokens.
 
@@ -502,7 +521,7 @@ La marca de prueba inválida deja `registro_con_marca_invalida`. No se guardan n
   falso, seguimiento, eventos y chats falsos; permisos, `version`, suspendida, tope de pedidos, procesador con Meta caído).
 - **Integración** (PostgreSQL 18): RLS de cada tabla, rota a propósito; `GRANT` (42501); índices globales con solo identificadores; idempotencia de avisos y de
   registros con pedidos a la vez; orden de los pasos con dos pedidos a la vez (`SELECT … FOR UPDATE` de la landing); transacción única de la cola de
-  eventos de salida con el aviso de la landing; purga; zip en `archivos` y vuelta a leerlo; un archivo que no es un tipo permitido.
+  eventos de salida con el aviso de la landing; purga; zip en `archivos` y vuelta a leerlo; **dos servicios que leen el mismo Pixel a la vez (la segunda lectura se descarta, y el cerrojo vence si el primero se cae)**; la primera lectura de 7 días y la relectura de 3 horas; `pixel_conteos` sin datos de personas, único por su clave y con clave foránea al recurso; un archivo que no es un tipo permitido.
 - **Aceptación:** `// Aceptación: 024-A#` en cada escenario de la spec.
 - **E2E:** sección «Landing de punta a punta» de `scripts/e2e.sh` con el servicio real, Keycloak y PostgreSQL reales, y los servicios falsos locales (Meta, modelo
   de texto, puente de imágenes, navegador/`render`): crear una campaña y su cuestionario → **generar** → **revisar** → completar los **seis pasos** con la marca
