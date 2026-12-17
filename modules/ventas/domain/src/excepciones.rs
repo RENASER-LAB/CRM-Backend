@@ -1,5 +1,7 @@
 //! Las excepciones de cobro que atiende una persona: un pago repetido y un monto que no es ni el total ni la separación.
 
+use crate::cobro::Separacion;
+use crate::error::ErrorVentas;
 use crate::monto::Monto;
 use uuid::Uuid;
 
@@ -12,11 +14,43 @@ pub enum Excepcion {
     MontoDistinto { pagado: Monto, total: Monto },
 }
 
-/// Busca la excepción de un cobro con lo que queda de cada pago aprobado (sin lo devuelto ni lo por devolver): primero el
-/// duplicado (el pago que repite el monto de uno anterior, si lo pagado pasa el total) y, si no hay, el monto distinto. Una
-/// devolución registrada deja de contar el pago repetido, así que la alerta desaparece sin esperar su aprobación. Lo usa
-/// [`crate::Cobro::calcular`].
-pub(crate) fn detectar(
+/// Un pago aprobado con lo que ya se pidió devolver de él (reembolsos aprobados o no). Es un dato plano para detectar excepciones
+/// sin cargar entidades: lo arman [`crate::Cobro::calcular`] y las consultas de cobro que leen cifras de la base.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PagoNeto {
+    pub id: Uuid,
+    pub monto: Monto,
+    pub registrado: Monto,
+}
+
+/// Busca la excepción de un pedido con lo que queda de cada pago aprobado (sin lo devuelto ni lo por devolver). Una devolución
+/// registrada deja de contar el pago repetido, así que la alerta desaparece sin esperar su aprobación. Los `pagos` van en orden
+/// de llegada y solo son los aprobados; un reembolso mayor que su pago es un error. Lo usan [`crate::Cobro::calcular`] y las
+/// consultas de cobro.
+pub fn excepcion_de(
+    total: Monto,
+    separacion: Separacion,
+    pagos: &[PagoNeto],
+) -> Result<Option<Excepcion>, ErrorVentas> {
+    let mut proyectado = Monto::cero(total.moneda());
+    let mut efectivos = Vec::with_capacity(pagos.len());
+    for p in pagos {
+        let efectivo = p
+            .monto
+            .restar(p.registrado)
+            .map_err(|_| ErrorVentas::ReembolsoExcedido)?;
+        proyectado = proyectado.sumar(efectivo)?;
+        if !efectivo.es_cero() {
+            efectivos.push((p.id, efectivo));
+        }
+    }
+    let minimo = total.porcentaje_hacia_arriba(separacion.porcentaje())?;
+    Ok(detectar(total, proyectado, minimo, &efectivos))
+}
+
+/// Busca la excepción con lo ya calculado: primero el duplicado (el pago que repite el monto de uno anterior, si lo pagado pasa
+/// el total) y, si no hay, el monto distinto. Lo usa [`excepcion_de`].
+fn detectar(
     total: Monto,
     proyectado: Monto,
     separacion_minima: Monto,

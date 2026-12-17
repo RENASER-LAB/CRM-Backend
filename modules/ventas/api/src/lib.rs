@@ -1,5 +1,6 @@
-//! Lo único de ventas que otros módulos (eventos) pueden usar: crear el producto de un evento, saber si un producto existe,
-//! crear el pedido de una inscripción y leer el cobro de varios ítems de una sola vez. Ninguna operación recibe un actor: quien
+//! Lo único de ventas que otros módulos (eventos) pueden usar: los datos del producto de un evento y del pedido de una
+//! inscripción (que ventas crea con funciones de infraestructura dentro de la transacción de eventos), saber si un producto
+//! existe y leer el cobro de varios ítems de una sola vez. Ninguna operación recibe un actor: quien
 //! llama ya decidió el permiso (igual que `seguimiento-api`). No lleva tipos de infraestructura ni de dominio: los montos van en
 //! céntimos (`numeric(12,2)` × 100) y la moneda como su código («PEN» o «USD»).
 
@@ -119,35 +120,77 @@ pub enum EtapaDeCobranza {
     Cobrado,
 }
 
-/// El cobro del pedido de un ítem. El total y lo pagado son los del PEDIDO entero (los pagos son del pedido, no del ítem).
+/// Lo que una persona debe atender en un pedido (pestaña «Automáticos»). Un cobro normal no tiene.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExcepcionLeida {
+    /// Dos pagos iguales que juntos pasan el total: se devuelve el repetido (`pago`) con un reembolso.
+    Duplicado { pago: PagoId, monto_centimos: i64 },
+    /// Lo pagado no es ni el total ni la separación: se pide la diferencia con un enlace.
+    MontoDistinto {
+        pagado_centimos: i64,
+        total_centimos: i64,
+    },
+}
+
+/// Un pago del pedido, como lo muestran «Por evento» y «Automáticos»: los confirmados por pasarela son los aprobados con vía
+/// `niubiz` o `hotmart`; las capturas por revisar traen su `comprobante` (el archivo de la captura).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PagoLeido {
+    pub id: PagoId,
+    /// `niubiz`, `hotmart`, `yape` o `transferencia`.
+    pub via: String,
+    pub monto_centimos: i64,
+    /// `por_revisar`, `aprobado` o `rechazado`.
+    pub estado: String,
+    pub recibido_en: OffsetDateTime,
+    pub comprobante: Option<Uuid>,
+    /// Lo que ya se pidió devolver de este pago (reembolsos aprobados o no).
+    pub reembolsado_centimos: i64,
+}
+
+/// El cobro del pedido de un ítem. El total y lo pagado son los del PEDIDO entero (los pagos son del pedido, no del ítem).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CobroLeido {
     pub item: ItemPedidoId,
     pub pedido: PedidoId,
+    /// `PEN` o `USD`.
+    pub moneda: String,
     pub total_centimos: i64,
     pub pagado_centimos: i64,
     pub saldo_centimos: i64,
     pub estado: EstadoDeCobro,
     pub etapa: EtapaDeCobranza,
+    /// Si ya se envió algún enlace de pago, y cuántos hay registrados (con uno sin enviar, «enlace pedido»).
+    pub enlace_enviado: bool,
+    pub enlaces: u32,
+    pub excepcion: Option<ExcepcionLeida>,
+    /// Todos los pagos del pedido, del más viejo al más nuevo.
+    pub pagos: Vec<PagoLeido>,
 }
 
-/// Comandos que otros módulos pueden pedirle a ventas. La implementa el servicio de ventas y la conecta `apps/api`.
-pub trait VentasParaEventos: Send + Sync {
-    /// Crea un producto de tipo evento, a la venta, en la moneda y con el precio dados. Deja su fila de auditoría (autor: el
-    /// sistema). La marca tiene que ser de la empresa.
-    fn crear_producto_de_evento(
-        &self,
-        empresa: EmpresaId,
-        producto: NuevoProductoDeEvento,
-    ) -> impl Future<Output = Result<ProductoId, ErrorVentasApi>> + Send;
+/// Un producto tal como lo leen otros módulos y las listas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProductoLeido {
+    pub id: ProductoId,
+    pub marca: MarcaId,
+    pub responsable: Option<UsuarioId>,
+    pub nombre: String,
+    /// `evento`, `curso`, `servicio` o `contenido_digital`.
+    pub tipo: String,
+    pub precio_centimos: i64,
+    /// `PEN` o `USD`.
+    pub moneda: String,
+    /// `borrador`, `a_la_venta` o `cerrado`.
+    pub estado: String,
+}
 
-    /// Crea el pedido de una inscripción con sus ítems, en una transacción, con su auditoría. Los productos tienen que ser de
-    /// la empresa y estar a la venta; el contacto (y la oportunidad, si se dice, que debe ser de ese contacto) también.
-    fn crear_pedido(
-        &self,
-        empresa: EmpresaId,
-        pedido: PedidoNuevo,
-    ) -> impl Future<Output = Result<PedidoCreado, ErrorVentasApi>> + Send;
+/// «¿Compró este contacto, después de `despues_de`, algo distinto del `evento`?»: el contacto tiene un pedido con un pago
+/// aprobado, de un producto distinto, registrado después.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CompraPosterior {
+    pub evento: ProductoId,
+    pub contacto: ContactoId,
+    pub despues_de: OffsetDateTime,
 }
 
 /// Consultas que otros módulos pueden pedirle a ventas. Solo leen.
@@ -160,11 +203,34 @@ pub trait ConsultaVentas: Send + Sync {
     ) -> impl Future<Output = Result<bool, ErrorVentasApi>> + Send;
 
     /// El cobro de varios ítems en una sola consulta (sin N+1), a la hora `ahora`. Un ítem que no existe en la empresa no
-    /// aparece en la respuesta. No trae excepciones: esas las lista la pestaña de pagos.
+    /// aparece en la respuesta. Trae la excepción, los pagos y los enlaces, para armar las vistas de pagos sin más viajes.
     fn cobros_de_items(
         &self,
         empresa: EmpresaId,
         preguntas: &[PreguntaDeCobro],
         ahora: OffsetDateTime,
     ) -> impl Future<Output = Result<Vec<CobroLeido>, ErrorVentasApi>> + Send;
+
+    /// Productos por id, en un solo viaje. Los que no existen en la empresa no vienen.
+    fn productos_de_ids(
+        &self,
+        empresa: EmpresaId,
+        ids: &[ProductoId],
+    ) -> impl Future<Output = Result<Vec<ProductoLeido>, ErrorVentasApi>> + Send;
+
+    /// Productos de una clase (`tipo`, por ejemplo `evento`) de las marcas dadas (`None` = todas), del más nuevo al más viejo.
+    /// Con eso eventos filtra sus consultas por las marcas que ve la persona.
+    fn productos_por_marcas(
+        &self,
+        empresa: EmpresaId,
+        tipo: &str,
+        marcas: Option<&[MarcaId]>,
+    ) -> impl Future<Output = Result<Vec<ProductoLeido>, ErrorVentasApi>> + Send;
+
+    /// De esas preguntas, las que se cumplen (un solo viaje para todas).
+    fn compraron_despues(
+        &self,
+        empresa: EmpresaId,
+        preguntas: &[CompraPosterior],
+    ) -> impl Future<Output = Result<Vec<CompraPosterior>, ErrorVentasApi>> + Send;
 }

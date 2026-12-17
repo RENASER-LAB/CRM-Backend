@@ -18,7 +18,7 @@ mod reembolso;
 pub use cobro::{Cobro, EstadoCobro, EtapaCobranza, Separacion};
 pub use enlace::{EnlacePago, MAX_URL};
 pub use error::ErrorVentas;
-pub use excepciones::Excepcion;
+pub use excepciones::{Excepcion, PagoNeto, excepcion_de};
 pub use monto::{MAX_CENTIMOS, Moneda, Monto};
 pub use pago::{EstadoPago, Pago, PagoGuardado, Via};
 pub use pedido::{EstadoPedido, ItemPedido, Pedido};

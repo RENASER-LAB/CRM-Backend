@@ -148,3 +148,44 @@ fn los_reembolsos_que_suman_mas_que_el_pago_son_un_error() {
     );
     assert_eq!(r, Err(ErrorVentas::ReembolsoExcedido));
 }
+
+/// Un pago aprobado con lo ya pedido devolver, como lo leen las consultas de cobro.
+fn neto(n: u128, monto: i64, registrado: i64) -> crate::PagoNeto {
+    crate::PagoNeto {
+        id: uuid::Uuid::from_u128(n),
+        monto: pen(monto),
+        registrado: pen(registrado),
+    }
+}
+
+#[test]
+fn la_excepcion_sale_igual_desde_cifras_planas_que_desde_entidades() {
+    // Aceptación: 020-V5
+    let sep = Separacion::nueva(50).unwrap();
+    let total = pen(PRECIO);
+    let de = |pagos: &[crate::PagoNeto]| crate::excepcion_de(total, sep, pagos).unwrap();
+    assert_eq!(de(&[]), None);
+    assert_eq!(de(&[neto(1, 28_000, 0)]), None, "pago completo");
+    assert_eq!(de(&[neto(1, 14_000, 0)]), None, "separación");
+    assert_eq!(
+        de(&[neto(1, 28_000, 0), neto(2, 28_000, 0)]),
+        Some(Excepcion::Duplicado {
+            pago: uuid::Uuid::from_u128(2),
+            monto: pen(28_000)
+        })
+    );
+    assert_eq!(
+        de(&[neto(1, 28_000, 0), neto(2, 28_000, 28_000)]),
+        None,
+        "el repetido ya tiene su devolución registrada"
+    );
+    assert_eq!(
+        de(&[neto(1, 25_000, 0)]),
+        Some(Excepcion::MontoDistinto {
+            pagado: pen(25_000),
+            total
+        })
+    );
+    let excede = crate::excepcion_de(total, sep, &[neto(1, 100, 101)]);
+    assert_eq!(excede, Err(ErrorVentas::ReembolsoExcedido));
+}

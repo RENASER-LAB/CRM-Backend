@@ -2,6 +2,7 @@
 //! `inscripciones:manejar`.
 
 use super::acceso::{decidir, persona_del_equipo};
+use super::armado::armar_pedido;
 use super::comandos::ServicioComandosVentas;
 use super::error::ErrorServicioVentas;
 use crate::ports::inbound::{DatosEnlace, DatosPedido, MontoDelEnlace};
@@ -16,7 +17,7 @@ use ventas_domain::{
     Cobro, EnlacePago, ErrorVentas, EstadoProducto, ItemPedido, Moneda, Monto, Pedido, Separacion,
 };
 
-/// Todo lo que hace falta para crear un pedido, venga de una persona del equipo o de otro módulo.
+/// Todo lo que hace falta para crear un pedido de una persona del equipo.
 pub(super) struct PedidoPorCrear {
     pub contacto: ContactoId,
     pub oportunidad: Option<OportunidadId>,
@@ -25,39 +26,16 @@ pub(super) struct PedidoPorCrear {
     pub items: Vec<ItemNuevo>,
 }
 
-/// Arma el pedido con el dominio y lo guarda. Cada producto tiene que existir en la empresa y estar a la venta; un ítem sin
-/// precio cobra el de lista. La comparten [`ServicioComandosVentas::hacer_crear_pedido`] y la API para eventos.
+/// Arma el pedido con el dominio y lo guarda con [`armar_pedido`] y [`CrearPedido::crear_pedido`].
 pub(super) async fn crear_pedido_validado<A: CargarProductos + CrearPedido>(
     almacen: &A,
     autor: &Autor,
     empresa: EmpresaId,
     datos: PedidoPorCrear,
 ) -> Result<PedidoVista, ErrorServicioVentas> {
-    let moneda = Moneda::desde_texto(&datos.moneda)?;
     let ids: Vec<_> = datos.items.iter().map(|i| i.producto).collect();
     let productos = almacen.cargar(empresa, &ids).await?;
-    let mut items = Vec::with_capacity(datos.items.len());
-    for pedido in &datos.items {
-        let cargado = productos
-            .iter()
-            .find(|p| p.id == pedido.producto)
-            .ok_or(ErrorServicioVentas::NoExiste("el producto"))?;
-        if cargado.producto.estado() != EstadoProducto::ALaVenta {
-            return Err(ErrorVentas::dato("producto", "no está a la venta").into());
-        }
-        let precio = match pedido.precio_unitario_centimos {
-            Some(centimos) => Monto::nuevo(centimos, moneda)?,
-            None => cargado.producto.precio(),
-        };
-        let descuento = Monto::nuevo(pedido.descuento_centimos, moneda)?;
-        items.push(ItemPedido::nuevo(
-            pedido.producto.valor(),
-            pedido.cantidad,
-            precio,
-            descuento,
-        )?);
-    }
-    let pedido = Pedido::nuevo(moneda, items)?;
+    let pedido = armar_pedido(&datos.moneda, &datos.items, &productos)?;
     let guardado = almacen
         .crear_pedido(
             autor,
@@ -73,7 +51,7 @@ pub(super) async fn crear_pedido_validado<A: CargarProductos + CrearPedido>(
     Ok(PedidoVista {
         id: guardado.id,
         items: guardado.items,
-        moneda: moneda.como_texto(),
+        moneda: pedido.moneda().como_texto(),
         total_centimos: pedido.total().centimos(),
         estado: pedido.estado().como_texto(),
     })

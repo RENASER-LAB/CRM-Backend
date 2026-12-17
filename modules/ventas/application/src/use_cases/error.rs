@@ -2,6 +2,7 @@
 
 use crate::ports::outbound::ErrorGuardar;
 use kernel::ErrorAlmacen;
+use ventas_api::ErrorVentasApi;
 use ventas_domain::ErrorVentas;
 
 /// Por qué falló un caso de uso de ventas.
@@ -41,6 +42,32 @@ impl From<ErrorGuardar> for ErrorServicioVentas {
             ErrorGuardar::OperacionRepetida => Self::OperacionRepetida,
             ErrorGuardar::ReferenciaInvalida(que) => Self::ReferenciaInvalida(que),
             ErrorGuardar::Almacen(a) => Self::Almacen(a),
+        }
+    }
+}
+
+impl From<ErrorServicioVentas> for ErrorVentasApi {
+    /// Pasa el error del caso de uso al de la API pública: las reglas del dominio son datos inválidos.
+    fn from(e: ErrorServicioVentas) -> Self {
+        match e {
+            ErrorServicioVentas::Dominio(ErrorVentas::Dato { campo, motivo }) => Self::DatoInvalido {
+                campo: campo.into(),
+                motivo: motivo.into(),
+            },
+            ErrorServicioVentas::Dominio(d) => Self::DatoInvalido {
+                campo: "ventas".into(),
+                motivo: d.to_string(),
+            },
+            ErrorServicioVentas::EmpresaNoExiste => Self::EmpresaNoExiste,
+            ErrorServicioVentas::EmpresaSuspendida => Self::EmpresaSuspendida,
+            ErrorServicioVentas::NoExiste(que) | ErrorServicioVentas::ReferenciaInvalida(que) => {
+                Self::NoExiste(que)
+            }
+            ErrorServicioVentas::Almacen(a) => Self::Almacen(a),
+            otro => Self::DatoInvalido {
+                campo: "ventas".into(),
+                motivo: otro.to_string(),
+            },
         }
     }
 }

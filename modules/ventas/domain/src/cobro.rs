@@ -3,7 +3,7 @@
 //! del 50 % fijo.
 
 use crate::error::ErrorVentas;
-use crate::excepciones::{Excepcion, detectar};
+use crate::excepciones::{Excepcion, excepcion_de};
 use crate::monto::Monto;
 use crate::neto::neto;
 use crate::pago::Pago;
@@ -80,7 +80,7 @@ impl Cobro {
         }
         let neto = neto(total.moneda(), pagos, reembolsos)?;
         let separacion_minima = total.porcentaje_hacia_arriba(separacion.porcentaje())?;
-        let excepcion = detectar(total, neto.proyectado, separacion_minima, &neto.efectivos);
+        let excepcion = excepcion_de(total, separacion, &neto.netos)?;
         Ok(Self {
             total,
             pagado: neto.pagado,

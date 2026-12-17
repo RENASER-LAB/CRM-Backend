@@ -2,7 +2,7 @@
 //! pedido, escriben el cambio y anotan una «auditoría» en una lista. Más los actores y las horas de las pruebas.
 #![allow(dead_code)]
 
-use kernel::{Actor, Autor, EmpresaId, ErrorAlmacen, Membresia, Permiso, UsuarioId};
+use kernel::{Actor, Autor, EmpresaId, ErrorAlmacen, MarcaId, Membresia, Permiso, UsuarioId};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
@@ -10,10 +10,13 @@ use uuid::Uuid;
 use ventas_api::{ItemPedidoId, PagoId, PedidoId, ProductoId, ReembolsoId};
 use ventas_application::ports::outbound::{
     ActualizarPedido, Cambio, CargarProductos, CifrasDeCobro, ConsultaEmpresa, CrearPedido, ErrorGuardar,
-    EstadoEmpresa, GuardarProducto, LeerCobros, LeerProductos, Objetivo, PedidoCargado, PedidoGuardado,
-    PedidoPorGuardar, ProductoCargado, ReembolsoCargado, Reloj, ResolverPedido, SeparacionDelPedido,
+    EstadoEmpresa, GuardarProducto, LeerCobros, LeerCompras, LeerProductos, Objetivo, PagoDeCifras,
+    PedidoCargado, PedidoGuardado, PedidoPorGuardar, PreguntaDeCompra, ProductoCargado, ProductoDeLista,
+    ReembolsoCargado, Reloj, ResolverPedido, SeparacionDelPedido,
 };
-use ventas_domain::{ErrorVentas, EstadoPago, EstadoPedido, Moneda, Monto, Pago, Pedido, Producto};
+use ventas_domain::{
+    ErrorVentas, EstadoPago, EstadoPedido, Moneda, Monto, Pago, Pedido, Producto, TipoProducto,
+};
 
 /// La hora fija de las pruebas: 2026-12-16 10:00 en Lima.
 pub fn ahora() -> OffsetDateTime {
@@ -317,10 +320,58 @@ impl LeerProductos for Memoria {
     async fn existe(&self, _: EmpresaId, p: ProductoId) -> Result<bool, ErrorAlmacen> {
         Ok(self.estado.lock().unwrap().productos.contains_key(&p))
     }
+
+    /// Los productos pedidos que están.
+    async fn de_ids(&self, _: EmpresaId, ids: &[ProductoId]) -> Result<Vec<ProductoDeLista>, ErrorAlmacen> {
+        let e = self.estado.lock().unwrap();
+        Ok(ids
+            .iter()
+            .filter_map(|i| e.productos.get(i).map(|p| de_lista(*i, p)))
+            .collect())
+    }
+
+    /// Los productos de una clase de esas marcas.
+    async fn por_marcas(
+        &self,
+        _: EmpresaId,
+        tipo: TipoProducto,
+        marcas: Option<&[MarcaId]>,
+    ) -> Result<Vec<ProductoDeLista>, ErrorAlmacen> {
+        let e = self.estado.lock().unwrap();
+        Ok(e.productos
+            .iter()
+            .filter(|(_, p)| p.tipo() == tipo && marcas.is_none_or(|m| m.contains(&p.marca())))
+            .map(|(i, p)| de_lista(*i, p))
+            .collect())
+    }
+}
+
+/// La fila de lista de un producto.
+fn de_lista(id: ProductoId, p: &Producto) -> ProductoDeLista {
+    ProductoDeLista {
+        id,
+        marca: p.marca(),
+        responsable: p.responsable(),
+        nombre: p.nombre().to_owned(),
+        tipo: p.tipo(),
+        precio: p.precio(),
+        estado: p.estado(),
+    }
+}
+
+impl LeerCompras for Memoria {
+    /// Nadie compró nada en el doble: las pruebas de esta pregunta están en la integración con PostgreSQL.
+    async fn compraron_despues(
+        &self,
+        _: EmpresaId,
+        _: &[PreguntaDeCompra],
+    ) -> Result<Vec<PreguntaDeCompra>, ErrorAlmacen> {
+        Ok(vec![])
+    }
 }
 
 impl LeerCobros for Memoria {
-    /// Las cifras de cada ítem, sumadas como lo haría la base: aprobados menos reembolsos aprobados.
+    /// Las cifras de cada ítem, sumadas como lo haría la base: aprobados menos reembolsos aprobados, con sus pagos.
     async fn cifras_de_items(
         &self,
         _: EmpresaId,
@@ -337,18 +388,35 @@ impl LeerCobros for Memoria {
                     .filter(|x| x.cuenta())
                     .map(|x| x.monto().centimos())
                     .sum();
-                let devuelto: i64 = p
-                    .reembolsos
+                let suma = |solo_aprobados: bool, pago: Option<uuid::Uuid>| -> i64 {
+                    p.reembolsos
+                        .iter()
+                        .filter(|r| pago.is_none_or(|g| r.reembolso.pago() == g))
+                        .filter(|r| !solo_aprobados || r.reembolso.aprobado().is_some())
+                        .map(|r| r.reembolso.monto().centimos())
+                        .sum()
+                };
+                let pagos = p
+                    .pagos
                     .iter()
-                    .filter(|r| r.reembolso.aprobado().is_some())
-                    .map(|r| r.reembolso.monto().centimos())
-                    .sum();
+                    .map(|x| PagoDeCifras {
+                        id: x.id(),
+                        via: x.via(),
+                        monto: x.monto(),
+                        estado: x.estado(),
+                        recibido_en: x.recibido_en(),
+                        comprobante: None,
+                        reembolsado: Monto::nuevo(suma(false, Some(x.id())), moneda).unwrap(),
+                    })
+                    .collect();
                 salida.push(CifrasDeCobro {
                     item: *item,
                     pedido: *id,
                     total: p.pedido.total(),
-                    pagado: Monto::nuevo(aprobados - devuelto, moneda).unwrap(),
+                    pagado: Monto::nuevo(aprobados - suma(true, None), moneda).unwrap(),
                     enlace_enviado: false,
+                    enlaces: 0,
+                    pagos,
                 });
             }
         }
@@ -381,6 +449,32 @@ impl LeerProductos for &Memoria {
     /// Lo mismo que [`Memoria`], para pasarla prestada a las consultas.
     async fn existe(&self, e: EmpresaId, p: ProductoId) -> Result<bool, ErrorAlmacen> {
         (**self).existe(e, p).await
+    }
+
+    /// Lo mismo que [`Memoria`].
+    async fn de_ids(&self, e: EmpresaId, ids: &[ProductoId]) -> Result<Vec<ProductoDeLista>, ErrorAlmacen> {
+        (**self).de_ids(e, ids).await
+    }
+
+    /// Lo mismo que [`Memoria`].
+    async fn por_marcas(
+        &self,
+        e: EmpresaId,
+        t: TipoProducto,
+        m: Option<&[MarcaId]>,
+    ) -> Result<Vec<ProductoDeLista>, ErrorAlmacen> {
+        (**self).por_marcas(e, t, m).await
+    }
+}
+
+impl LeerCompras for &Memoria {
+    /// Lo mismo que [`Memoria`].
+    async fn compraron_despues(
+        &self,
+        e: EmpresaId,
+        p: &[PreguntaDeCompra],
+    ) -> Result<Vec<PreguntaDeCompra>, ErrorAlmacen> {
+        (**self).compraron_despues(e, p).await
     }
 }
 

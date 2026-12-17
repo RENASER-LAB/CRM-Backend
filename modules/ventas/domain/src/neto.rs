@@ -2,19 +2,17 @@
 //! registrada aún no lo baja, pero ya deja de contar para las excepciones (aclarado 9 de la spec 020).
 
 use crate::error::ErrorVentas;
+use crate::excepciones::PagoNeto;
 use crate::monto::{Moneda, Monto};
 use crate::pago::Pago;
 use crate::reembolso::Reembolso;
-use uuid::Uuid;
 
-/// Lo pagado de un pedido en sus dos lecturas.
+/// Lo pagado de un pedido: lo cobrado de verdad y, de cada pago aprobado, lo que ya se pidió devolver.
 pub(crate) struct Neto {
     /// Σ pagos aprobados − Σ reembolsos aprobados: lo que de verdad quedó cobrado.
     pub pagado: Monto,
-    /// Σ pagos aprobados − Σ reembolsos registrados (aprobados o no): lo que se vigila para las excepciones.
-    pub proyectado: Monto,
-    /// Los pagos aprobados con su monto ya sin lo devuelto o por devolver; los que quedan en cero no están.
-    pub efectivos: Vec<(Uuid, Monto)>,
+    /// Cada pago aprobado con lo que se pidió devolver (aprobado o no): de ahí salen las excepciones.
+    pub netos: Vec<PagoNeto>,
 }
 
 /// Calcula el neto. Cada reembolso debe ser de un pago aprobado de la lista y todos juntos no pueden pasar del pago; si no, es
@@ -34,8 +32,7 @@ pub(crate) fn neto(moneda: Moneda, pagos: &[Pago], reembolsos: &[Reembolso]) -> 
     }
     let mut neto = Neto {
         pagado: Monto::cero(moneda),
-        proyectado: Monto::cero(moneda),
-        efectivos: vec![],
+        netos: vec![],
     };
     for pago in pagos.iter().filter(|p| p.cuenta()) {
         let suyos = || reembolsos.iter().filter(|r| r.pago() == pago.id());
@@ -44,15 +41,12 @@ pub(crate) fn neto(moneda: Moneda, pagos: &[Pago], reembolsos: &[Reembolso]) -> 
             suyos().filter(|r| r.aprobado().is_some()).map(Reembolso::monto),
             moneda,
         )?;
-        let efectivo = pago
-            .monto()
-            .restar(registrado)
-            .map_err(|_| ErrorVentas::ReembolsoExcedido)?;
         neto.pagado = neto.pagado.sumar(pago.monto().restar(devuelto)?)?;
-        neto.proyectado = neto.proyectado.sumar(efectivo)?;
-        if !efectivo.es_cero() {
-            neto.efectivos.push((pago.id(), efectivo));
-        }
+        neto.netos.push(PagoNeto {
+            id: pago.id(),
+            monto: pago.monto(),
+            registrado,
+        });
     }
     Ok(neto)
 }

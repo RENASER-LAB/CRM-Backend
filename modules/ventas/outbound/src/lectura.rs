@@ -1,14 +1,18 @@
-//! Lado de las consultas del adaptador de ventas: lee en PostgreSQL con seguridad por fila y devuelve cifras, sin cargar
-//! entidades del dominio ni escribir. Implementa [`LeerCobros`] y [`LeerProductos`]. Los montos salen en céntimos.
+//! Lado de las consultas del adaptador de ventas: lee en PostgreSQL con seguridad por fila y devuelve cifras y filas de lectura,
+//! sin cargar entidades del dominio ni escribir. Implementa [`LeerCobros`], [`LeerProductos`] y [`LeerCompras`]. Los montos
+//! salen en céntimos.
 
-use crate::filas::{corrupto, monto};
-use kernel::{EmpresaId, ErrorAlmacen};
+use crate::filas::{FilaProductoConId, corrupto, monto};
+use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgPool};
+use time::OffsetDateTime;
 use uuid::Uuid;
 use ventas_api::{ItemPedidoId, PedidoId, ProductoId};
-use ventas_application::ports::outbound::{CifrasDeCobro, LeerCobros, LeerProductos};
-use ventas_domain::Moneda;
+use ventas_application::ports::outbound::{
+    CifrasDeCobro, LeerCobros, LeerCompras, LeerProductos, PagoDeCifras, PreguntaDeCompra, ProductoDeLista,
+};
+use ventas_domain::{EstadoPago, Moneda, TipoProducto, Via};
 
 /// Lectura de ventas en PostgreSQL.
 #[derive(Clone)]
@@ -32,11 +36,26 @@ struct FilaCifras {
     total: i64,
     pagado: i64,
     enlace_enviado: bool,
+    enlaces: i64,
+}
+
+/// Un pago de un pedido con lo que ya se pidió devolver de él.
+#[derive(FromRow)]
+struct FilaPagoDeCifras {
+    pedido_id: Uuid,
+    id: Uuid,
+    via: String,
+    monto: i64,
+    estado: String,
+    recibido_en: OffsetDateTime,
+    comprobante_id: Option<Uuid>,
+    reembolsado: i64,
 }
 
 impl LeerCobros for LecturaVentasPg {
-    /// Las cifras del pedido de cada ítem en UNA sola consulta (sin N+1): el total de sus ítems, lo pagado (pagos aprobados menos
-    /// reembolsos aprobados) y si algún enlace ya se envió. Los ítems de otra empresa no aparecen (seguridad por fila).
+    /// Las cifras del pedido de cada ítem en DOS consultas para todos los ítems (sin N+1): una con el total, lo pagado (pagos
+    /// aprobados menos reembolsos aprobados) y los enlaces, y otra con los pagos de esos pedidos. Los ítems de otra empresa no
+    /// aparecen (seguridad por fila).
     async fn cifras_de_items(
         &self,
         empresa: EmpresaId,
@@ -56,7 +75,9 @@ impl LeerCobros for LecturaVentasPg {
                       AS pagado,
                     EXISTS (SELECT 1 FROM ventas.enlaces_pago e
                              WHERE e.empresa_id = i.empresa_id AND e.pedido_id = i.pedido_id AND e.enviado_en IS NOT NULL)
-                      AS enlace_enviado
+                      AS enlace_enviado,
+                    (SELECT count(*) FROM ventas.enlaces_pago e
+                      WHERE e.empresa_id = i.empresa_id AND e.pedido_id = i.pedido_id) AS enlaces
              FROM ventas.pedido_items i JOIN ventas.pedidos p ON p.empresa_id = i.empresa_id AND p.id = i.pedido_id
              WHERE i.empresa_id = $1 AND i.id = ANY($2) ORDER BY i.id",
         )
@@ -65,23 +86,98 @@ impl LeerCobros for LecturaVentasPg {
         .fetch_all(&mut *tx)
         .await
         .map_err(error_almacen)?;
+        let pedidos: Vec<Uuid> = filas.iter().map(|f| f.pedido).collect();
+        let pagos: Vec<FilaPagoDeCifras> = sqlx::query_as(
+            "SELECT g.pedido_id, g.id, g.via, (g.monto * 100)::bigint AS monto, g.estado, g.recibido_en, g.comprobante_id,
+                    (COALESCE((SELECT SUM(r.monto) FROM ventas.reembolsos r
+                                WHERE r.empresa_id = g.empresa_id AND r.pago_id = g.id), 0) * 100)::bigint AS reembolsado
+             FROM ventas.pagos g WHERE g.empresa_id = $1 AND g.pedido_id = ANY($2) ORDER BY g.recibido_en, g.id",
+        )
+        .bind(empresa.valor())
+        .bind(&pedidos)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
         filas
             .into_iter()
             .map(|f| {
                 let moneda = Moneda::desde_texto(&f.moneda).map_err(corrupto)?;
+                let suyos = pagos.iter().filter(|g| g.pedido_id == f.pedido);
                 Ok(CifrasDeCobro {
                     item: ItemPedidoId::desde(f.item),
                     pedido: PedidoId::desde(f.pedido),
                     total: monto(f.total, moneda)?,
                     pagado: monto(f.pagado, moneda)?,
                     enlace_enviado: f.enlace_enviado,
+                    enlaces: u32::try_from(f.enlaces).map_err(corrupto)?,
+                    pagos: suyos.map(|g| pago_de(g, moneda)).collect::<Result<_, _>>()?,
                 })
             })
             .collect()
     }
 }
 
+/// Arma el pago de una fila de lectura con la moneda de su pedido.
+fn pago_de(g: &FilaPagoDeCifras, moneda: Moneda) -> Result<PagoDeCifras, ErrorAlmacen> {
+    Ok(PagoDeCifras {
+        id: g.id,
+        via: Via::desde_texto(&g.via).map_err(corrupto)?,
+        monto: monto(g.monto, moneda)?,
+        estado: EstadoPago::desde_texto(&g.estado).map_err(corrupto)?,
+        recibido_en: g.recibido_en,
+        comprobante: g.comprobante_id,
+        reembolsado: monto(g.reembolsado, moneda)?,
+    })
+}
+
 impl LeerProductos for LecturaVentasPg {
+    /// Los productos pedidos que existen en la empresa, en una sola consulta.
+    async fn de_ids(
+        &self,
+        empresa: EmpresaId,
+        ids: &[ProductoId],
+    ) -> Result<Vec<ProductoDeLista>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let ids: Vec<Uuid> = ids.iter().map(|i| i.valor()).collect();
+        let sql = concat!(
+            "SELECT id, ",
+            columnas_de_producto!(),
+            " FROM ventas.productos WHERE empresa_id = $1 AND id = ANY($2) ORDER BY creado_en DESC, id DESC"
+        );
+        let filas: Vec<FilaProductoConId> = sqlx::query_as(sql)
+            .bind(empresa.valor())
+            .bind(&ids)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+        filas.into_iter().map(|f| f.fila.a_lista(f.id)).collect()
+    }
+
+    /// Los productos de una clase de las marcas dadas (`None` = todas), del más nuevo al más viejo.
+    async fn por_marcas(
+        &self,
+        empresa: EmpresaId,
+        tipo: TipoProducto,
+        marcas: Option<&[MarcaId]>,
+    ) -> Result<Vec<ProductoDeLista>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let marcas: Option<Vec<Uuid>> = marcas.map(|m| m.iter().map(|x| x.valor()).collect());
+        let sql = concat!(
+            "SELECT id, ",
+            columnas_de_producto!(),
+            " FROM ventas.productos WHERE empresa_id = $1 AND tipo = $2 AND ($3::uuid[] IS NULL OR marca_id = ANY($3))
+              ORDER BY creado_en DESC, id DESC"
+        );
+        let filas: Vec<FilaProductoConId> = sqlx::query_as(sql)
+            .bind(empresa.valor())
+            .bind(tipo.como_texto())
+            .bind(marcas)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+        filas.into_iter().map(|f| f.fila.a_lista(f.id)).collect()
+    }
+
     /// ¿Existe el producto en la empresa? Con la seguridad por fila, uno de otra empresa responde `false`.
     async fn existe(&self, empresa: EmpresaId, producto: ProductoId) -> Result<bool, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
@@ -91,5 +187,45 @@ impl LeerProductos for LecturaVentasPg {
             .fetch_one(&mut *tx)
             .await
             .map_err(error_almacen)
+    }
+}
+
+impl LeerCompras for LecturaVentasPg {
+    /// De esas preguntas, las que se cumplen, en una sola consulta: el contacto tiene un pedido no anulado, hecho después de
+    /// `despues_de`, con un ítem de un producto distinto del evento y con un pago aprobado.
+    async fn compraron_despues(
+        &self,
+        empresa: EmpresaId,
+        preguntas: &[PreguntaDeCompra],
+    ) -> Result<Vec<PreguntaDeCompra>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let eventos: Vec<Uuid> = preguntas.iter().map(|p| p.evento.valor()).collect();
+        let contactos: Vec<Uuid> = preguntas.iter().map(|p| p.contacto.valor()).collect();
+        let momentos: Vec<OffsetDateTime> = preguntas.iter().map(|p| p.despues_de).collect();
+        let filas: Vec<(Uuid, Uuid, OffsetDateTime)> = sqlx::query_as(
+            "SELECT q.evento, q.contacto, q.despues_de
+             FROM unnest($2::uuid[], $3::uuid[], $4::timestamptz[]) AS q(evento, contacto, despues_de)
+             WHERE EXISTS (
+                 SELECT 1 FROM ventas.pedidos pe
+                 JOIN ventas.pedido_items i ON i.empresa_id = pe.empresa_id AND i.pedido_id = pe.id
+                 JOIN ventas.pagos g ON g.empresa_id = pe.empresa_id AND g.pedido_id = pe.id AND g.estado = 'aprobado'
+                 WHERE pe.empresa_id = $1 AND pe.contacto_id = q.contacto AND pe.estado <> 'anulado'
+                   AND i.producto_id <> q.evento AND pe.creado_en > q.despues_de)",
+        )
+        .bind(empresa.valor())
+        .bind(&eventos)
+        .bind(&contactos)
+        .bind(&momentos)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        Ok(filas
+            .into_iter()
+            .map(|(evento, contacto, despues_de)| PreguntaDeCompra {
+                evento: ProductoId::desde(evento),
+                contacto: kernel::ContactoId::desde(contacto),
+                despues_de,
+            })
+            .collect())
     }
 }

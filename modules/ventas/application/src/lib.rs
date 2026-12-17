@@ -11,6 +11,7 @@ pub use ports::inbound::{
     MontoDelEnlace, Revision,
 };
 pub use use_cases::{
-    ErrorServicioVentas, ServicioApiVentas, ServicioComandosVentas, ServicioConsultasVentas,
+    ErrorServicioVentas, ServicioComandosVentas, ServicioConsultasVentas, armar_pedido,
+    armar_producto_de_evento,
 };
 pub use vista::{EnlaceVista, PagoVista, PedidoVista, ProductoVista, ReembolsoVista};

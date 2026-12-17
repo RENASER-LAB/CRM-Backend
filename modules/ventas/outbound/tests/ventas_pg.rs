@@ -145,15 +145,6 @@ async fn crear_pedido_registrar_el_pago_con_captura_y_validarlo_queda_guardado_y
     assert_eq!(revisor, Some(e.personas[2].valor()), "queda quién revisó");
 }
 
-/// Lee un texto de una consulta de una sola fila, dentro de la empresa.
-async fn contar_texto(b: &Bases, e: &Entorno, sql: &str) -> String {
-    let mut tx = bd::transaccion_de(&b.app, e.empresa).await.unwrap();
-    sqlx::query_scalar(AssertSqlSafe(sql.to_owned()))
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap()
-}
-
 #[tokio::test]
 async fn rechazar_una_captura_no_confirma_el_pedido_y_queda_auditado() {
     // Aceptación: 020-V8
@@ -707,5 +698,186 @@ async fn la_base_rechaza_los_datos_que_rompen_las_restricciones_del_plan() {
     assert_eq!(
         r.unwrap_err(),
         ErrorServicioVentas::ReferenciaInvalida("el enlace de pago")
+    );
+}
+
+#[tokio::test]
+async fn el_cobro_trae_la_excepcion_los_pagos_y_los_enlaces_en_un_solo_viaje() {
+    // Aceptación: 020-V5
+    let Some(b) = bases().await else { return };
+    let (e, s) = (entorno(&b).await, servicio(&b, Some(50)));
+    let producto = producto(&s, &e).await;
+    let pedido = pedido(&s, &e, producto).await;
+    let todo = actor(&e, 2, &TODOS);
+    let mut pagos = vec![];
+    for operacion in ["A", "B"] {
+        let p = s
+            .registrar_pago(
+                &todo,
+                e.empresa,
+                pedido.id,
+                captura(28_000, Some(operacion), Some(e.archivo)),
+            )
+            .await
+            .unwrap();
+        s.revisar_pago(&todo, e.empresa, p.id, Revision::Aprobar)
+            .await
+            .unwrap();
+        pagos.push(p.id);
+    }
+    let pendiente = s
+        .registrar_pago(&todo, e.empresa, pedido.id, captura(5_000, None, None))
+        .await
+        .unwrap();
+    let enlace = DatosEnlace {
+        monto: MontoDelEnlace::Total,
+        url: "https://pago.example/x".into(),
+        enviado: false,
+        vence_en: None,
+    };
+    s.registrar_enlace(&todo, e.empresa, pedido.id, enlace)
+        .await
+        .unwrap();
+    let c = consultas(&b);
+    let pregunta = PreguntaDeCobro {
+        item: pedido.items[0],
+        porcentaje_separacion: 50,
+        limite_pago: None,
+    };
+    let ahora = time::OffsetDateTime::now_utc();
+    let cobro = c
+        .cobros_de_items(e.empresa, &[pregunta], ahora)
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(
+        cobro.excepcion,
+        Some(ventas_api::ExcepcionLeida::Duplicado {
+            pago: pagos[1],
+            monto_centimos: 28_000
+        })
+    );
+    assert_eq!(
+        (
+            cobro.pagos.len(),
+            cobro.enlaces,
+            cobro.enlace_enviado,
+            cobro.moneda.as_str()
+        ),
+        (3, 1, false, "PEN")
+    );
+    let por_revisar = cobro.pagos.iter().find(|p| p.id == pendiente.id).unwrap();
+    assert_eq!(
+        (
+            por_revisar.estado.as_str(),
+            por_revisar.via.as_str(),
+            por_revisar.comprobante
+        ),
+        ("por_revisar", "yape", None)
+    );
+    assert!(
+        cobro.pagos.iter().any(|p| p.comprobante == Some(e.archivo)),
+        "la captura viaja con el pago"
+    );
+    // Registrar la devolución del repetido apaga la alerta.
+    let pide = actor(&e, 0, &[Permiso::ReembolsosRegistrar]);
+    let datos = DatosReembolso {
+        monto_centimos: 28_000,
+        motivo: "Pagó dos veces".into(),
+    };
+    s.registrar_reembolso(&pide, e.empresa, pagos[1], datos)
+        .await
+        .unwrap();
+    let despues = c
+        .cobros_de_items(e.empresa, &[pregunta], ahora)
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(despues.excepcion, None);
+    assert_eq!(
+        despues.pagos.iter().map(|p| p.reembolsado_centimos).sum::<i64>(),
+        28_000
+    );
+}
+
+#[tokio::test]
+async fn los_productos_se_leen_por_id_y_por_marca_y_las_compras_posteriores_en_un_viaje() {
+    // Aceptación: 020-V8
+    let Some(b) = bases().await else { return };
+    let (e, otra, s) = (entorno(&b).await, entorno(&b).await, servicio(&b, None));
+    let a = producto(&s, &e).await;
+    let pedido_a = pedido(&s, &e, a).await;
+    let c = consultas(&b);
+    let por_id = c.productos_de_ids(e.empresa, &[a]).await.unwrap();
+    assert_eq!(
+        (
+            por_id[0].nombre.as_str(),
+            por_id[0].estado.as_str(),
+            por_id[0].precio_centimos
+        ),
+        ("Retiro de diciembre", "a_la_venta", 28_000)
+    );
+    assert!(
+        c.productos_de_ids(otra.empresa, &[a]).await.unwrap().is_empty(),
+        "de otra empresa no viene"
+    );
+    assert_eq!(
+        c.productos_por_marcas(e.empresa, "evento", None)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        c.productos_por_marcas(e.empresa, "evento", Some(&[e.marca]))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        c.productos_por_marcas(e.empresa, "evento", Some(&[otra.marca]))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        c.productos_por_marcas(e.empresa, "curso", None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // «Compró después»: otro producto, con un pago aprobado, y después de la hora de la pregunta.
+    let evento = producto(&s, &e).await;
+    let todo = actor(&e, 2, &TODOS);
+    let pago = s
+        .registrar_pago(&todo, e.empresa, pedido_a.id, captura(28_000, None, None))
+        .await
+        .unwrap();
+    let antes = time::OffsetDateTime::now_utc() - time::Duration::hours(1);
+    let pregunta = |evento, despues_de| ventas_api::CompraPosterior {
+        evento,
+        contacto: e.contacto,
+        despues_de,
+    };
+    let sin_aprobar = c
+        .compraron_despues(e.empresa, &[pregunta(evento, antes)])
+        .await
+        .unwrap();
+    assert!(sin_aprobar.is_empty(), "un pago por revisar no es una compra");
+    s.revisar_pago(&todo, e.empresa, pago.id, Revision::Aprobar)
+        .await
+        .unwrap();
+    let preguntas = [
+        pregunta(evento, antes),
+        pregunta(a, antes),
+        pregunta(evento, time::OffsetDateTime::now_utc() + time::Duration::hours(1)),
+    ];
+    let cumplen = c.compraron_despues(e.empresa, &preguntas).await.unwrap();
+    let claves: Vec<_> = cumplen.iter().map(|p| (p.evento, p.contacto)).collect();
+    assert_eq!(
+        claves,
+        vec![(evento, e.contacto)],
+        "solo la del producto distinto y anterior a la compra"
     );
 }

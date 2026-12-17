@@ -260,3 +260,12 @@ pub async fn contar(b: &Bases, empresa: EmpresaId, sql: &str) -> i64 {
         .await
         .unwrap()
 }
+
+/// Lee un texto de una consulta de una sola fila, dentro de la empresa.
+pub async fn contar_texto(b: &Bases, e: &Entorno, sql: &str) -> String {
+    let mut tx = bd::transaccion_de(&b.app, e.empresa).await.unwrap();
+    sqlx::query_scalar(AssertSqlSafe(sql.to_owned()))
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap()
+}

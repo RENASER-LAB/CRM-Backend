@@ -14,6 +14,8 @@ pub use escritura::{
     Objetivo, PedidoCargado, PedidoGuardado, PedidoPorGuardar, ProductoCargado, ReembolsoCargado,
     ResolverPedido,
 };
-pub use lectura::{CifrasDeCobro, LeerCobros, LeerProductos};
+pub use lectura::{
+    CifrasDeCobro, LeerCobros, LeerCompras, LeerProductos, PagoDeCifras, PreguntaDeCompra, ProductoDeLista,
+};
 pub use reloj::Reloj;
 pub use separacion::SeparacionDelPedido;

@@ -8,7 +8,7 @@ use crate::enganche::{AlCambiarPedido, SinEnganche};
 use crate::filas::{FilaProducto, FilaProductoConId};
 use kernel::{Autor, EmpresaId, ErrorAlmacen};
 use plataforma::bd::{error_almacen, transaccion_de, viola_foranea};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 use ventas_api::ProductoId;
 use ventas_application::ports::outbound::{CargarProductos, ErrorGuardar, GuardarProducto, ProductoCargado};
@@ -68,6 +68,64 @@ pub(crate) fn error_al_guardar(e: sqlx::Error) -> ErrorGuardar {
     ErrorGuardar::Almacen(error_almacen(e))
 }
 
+/// Inserta el producto y anota «crear» con la conexión de una transacción ya abierta y fijada a la empresa; no la confirma. La
+/// usan [`GuardarProducto::crear`] (que abre la suya) y `en_transaccion` (que usa la de eventos). Una marca o un responsable de
+/// otra empresa es una referencia inválida.
+pub(crate) async fn insertar_producto(
+    c: &mut PgConnection,
+    autor: &Autor,
+    empresa: EmpresaId,
+    p: &Producto,
+) -> Result<ProductoId, ErrorGuardar> {
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO ventas.productos (empresa_id, marca_id, responsable_id, nombre, tipo, precio, moneda, estado)
+         VALUES ($1, $2, $3, $4, $5, $6::bigint::numeric / 100, $7, $8) RETURNING id",
+    )
+    .bind(empresa.valor())
+    .bind(p.marca().valor())
+    .bind(p.responsable().map(kernel::UsuarioId::valor))
+    .bind(p.nombre())
+    .bind(p.tipo().como_texto())
+    .bind(p.precio().centimos())
+    .bind(p.precio().moneda().como_texto())
+    .bind(p.estado().como_texto())
+    .fetch_one(&mut *c)
+    .await
+    .map_err(error_al_guardar)?;
+    auditoria::anotar(c, &auditoria::al_crear_producto(autor, empresa, id, p)?).await?;
+    Ok(ProductoId::desde(id))
+}
+
+/// Lee los productos pedidos con la conexión dada (la seguridad por fila de su empresa); los que no son de ella no aparecen.
+/// La usan [`CargarProductos::cargar`] y `en_transaccion`.
+pub(crate) async fn cargar_productos(
+    c: &mut PgConnection,
+    empresa: EmpresaId,
+    ids: &[ProductoId],
+) -> Result<Vec<ProductoCargado>, ErrorAlmacen> {
+    let ids: Vec<Uuid> = ids.iter().map(|i| i.valor()).collect();
+    let sql = concat!(
+        "SELECT id, ",
+        columnas_de_producto!(),
+        " FROM ventas.productos WHERE empresa_id = $1 AND id = ANY($2)"
+    );
+    let filas: Vec<FilaProductoConId> = sqlx::query_as(sql)
+        .bind(empresa.valor())
+        .bind(&ids)
+        .fetch_all(&mut *c)
+        .await
+        .map_err(error_almacen)?;
+    filas
+        .into_iter()
+        .map(|f| {
+            Ok(ProductoCargado {
+                id: ProductoId::desde(f.id),
+                producto: f.fila.a_dominio()?,
+            })
+        })
+        .collect()
+}
+
 impl<H: AlCambiarPedido> GuardarProducto for EscrituraVentasPg<H> {
     /// Guarda el producto y anota «crear» en una transacción. Una marca o un responsable de otra empresa es una referencia inválida.
     async fn crear(
@@ -77,24 +135,9 @@ impl<H: AlCambiarPedido> GuardarProducto for EscrituraVentasPg<H> {
         p: &Producto,
     ) -> Result<ProductoId, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let id: Uuid = sqlx::query_scalar(
-            "INSERT INTO ventas.productos (empresa_id, marca_id, responsable_id, nombre, tipo, precio, moneda, estado)
-             VALUES ($1, $2, $3, $4, $5, $6::bigint::numeric / 100, $7, $8) RETURNING id",
-        )
-        .bind(empresa.valor())
-        .bind(p.marca().valor())
-        .bind(p.responsable().map(kernel::UsuarioId::valor))
-        .bind(p.nombre())
-        .bind(p.tipo().como_texto())
-        .bind(p.precio().centimos())
-        .bind(p.precio().moneda().como_texto())
-        .bind(p.estado().como_texto())
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(error_al_guardar)?;
-        auditoria::anotar(&mut tx, &auditoria::al_crear_producto(autor, empresa, id, p)?).await?;
+        let id = insertar_producto(&mut tx, autor, empresa, p).await?;
         tx.commit().await.map_err(error_almacen)?;
-        Ok(ProductoId::desde(id))
+        Ok(id)
     }
 
     /// Bloquea la fila del producto (`FOR UPDATE`), aplica el cambio con el dominio, guarda solo lo que cambió y anota la
@@ -156,26 +199,6 @@ impl<H: AlCambiarPedido> CargarProductos for EscrituraVentasPg<H> {
         ids: &[ProductoId],
     ) -> Result<Vec<ProductoCargado>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let ids: Vec<Uuid> = ids.iter().map(|i| i.valor()).collect();
-        let sql = concat!(
-            "SELECT id, ",
-            columnas_de_producto!(),
-            " FROM ventas.productos WHERE empresa_id = $1 AND id = ANY($2)"
-        );
-        let filas: Vec<FilaProductoConId> = sqlx::query_as(sql)
-            .bind(empresa.valor())
-            .bind(&ids)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(error_almacen)?;
-        filas
-            .into_iter()
-            .map(|f| {
-                Ok(ProductoCargado {
-                    id: ProductoId::desde(f.id),
-                    producto: f.fila.a_dominio()?,
-                })
-            })
-            .collect()
+        cargar_productos(&mut tx, empresa, ids).await
     }
 }

@@ -7,15 +7,12 @@ mod comun;
 use comun::*;
 use kernel::{ContactoId, MarcaId, Permiso};
 use uuid::Uuid;
-use ventas_api::{
-    ConsultaVentas, ItemNuevo, NuevoProductoDeEvento, PedidoNuevo, PreguntaDeCobro, VentasParaEventos,
-};
-use ventas_api::{EstadoDeCobro, EtapaDeCobranza};
+use ventas_api::{ConsultaVentas, ItemNuevo, NuevoProductoDeEvento, PreguntaDeCobro};
+use ventas_api::{EstadoDeCobro, EtapaDeCobranza, ExcepcionLeida};
 use ventas_application::ports::outbound::EstadoEmpresa;
 use ventas_application::{
     CambiosProducto, ComandosVentas, DatosEnlace, DatosPago, DatosPedido, DatosProducto, DatosReembolso,
-    ErrorServicioVentas, MontoDelEnlace, Revision, ServicioApiVentas, ServicioComandosVentas,
-    ServicioConsultasVentas,
+    ErrorServicioVentas, MontoDelEnlace, Revision, ServicioComandosVentas, ServicioConsultasVentas,
 };
 use ventas_domain::{ErrorVentas, EstadoProducto, Moneda, Monto, Producto, TipoProducto};
 
@@ -664,62 +661,6 @@ async fn el_reembolso_necesita_un_pago_aprobado_y_una_persona_del_equipo() {
 }
 
 #[tokio::test]
-async fn la_api_para_eventos_crea_el_producto_a_la_venta_y_el_pedido_de_la_inscripcion() {
-    // Aceptación: 020-V8
-    let api = ServicioApiVentas::nuevo(Memoria::default(), EmpresaDoble(Some(EstadoEmpresa::Activa)));
-    let nuevo = NuevoProductoDeEvento {
-        marca: marca(),
-        responsable: None,
-        nombre: "Retiro".into(),
-        precio_centimos: 28_000,
-        moneda: "PEN".into(),
-    };
-    let producto = api
-        .crear_producto_de_evento(empresa(), nuevo.clone())
-        .await
-        .unwrap();
-    let pedido = PedidoNuevo {
-        contacto: ContactoId::desde(Uuid::from_u128(5)),
-        oportunidad: None,
-        creado_por: None,
-        moneda: "PEN".into(),
-        items: vec![ItemNuevo {
-            producto,
-            cantidad: 2,
-            precio_unitario_centimos: None,
-            descuento_centimos: 0,
-        }],
-    };
-    let creado = api.crear_pedido(empresa(), pedido).await.unwrap();
-    assert_eq!(
-        (creado.total_centimos, creado.items.len()),
-        (56_000, 1),
-        "el producto nació a la venta: si no, no se podría pedir"
-    );
-    let malo = NuevoProductoDeEvento {
-        nombre: "   ".into(),
-        ..nuevo
-    };
-    assert!(api.crear_producto_de_evento(empresa(), malo).await.is_err());
-    let suspendida =
-        ServicioApiVentas::nuevo(Memoria::default(), EmpresaDoble(Some(EstadoEmpresa::Suspendida)));
-    let otro = NuevoProductoDeEvento {
-        marca: marca(),
-        responsable: None,
-        nombre: "X".into(),
-        precio_centimos: 0,
-        moneda: "PEN".into(),
-    };
-    assert_eq!(
-        suspendida
-            .crear_producto_de_evento(empresa(), otro)
-            .await
-            .unwrap_err(),
-        ventas_api::ErrorVentasApi::EmpresaSuspendida
-    );
-}
-
-#[tokio::test]
 async fn el_cobro_de_varios_items_sale_de_una_sola_consulta_y_respeta_la_separacion_y_el_limite() {
     // Aceptación: 020-V8
     let s = servicio(Some(50));
@@ -785,5 +726,187 @@ async fn el_cobro_de_varios_items_sale_de_una_sola_consulta_y_respeta_la_separac
             .existe_producto(empresa(), ventas_api::ProductoId::desde(Uuid::from_u128(404)))
             .await
             .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn el_armado_del_producto_de_evento_y_del_pedido_aplica_las_reglas_una_sola_vez() {
+    // Aceptación: 020-V8
+    let nuevo = NuevoProductoDeEvento {
+        marca: marca(),
+        responsable: None,
+        nombre: " Retiro ".into(),
+        precio_centimos: 28_000,
+        moneda: "PEN".into(),
+    };
+    let p = ventas_application::armar_producto_de_evento(&nuevo).unwrap();
+    assert_eq!(
+        (p.nombre(), p.estado(), p.tipo()),
+        ("Retiro", EstadoProducto::ALaVenta, TipoProducto::Evento)
+    );
+    let sin_nombre = NuevoProductoDeEvento {
+        nombre: "  ".into(),
+        ..nuevo.clone()
+    };
+    assert!(ventas_application::armar_producto_de_evento(&sin_nombre).is_err());
+    let euros = NuevoProductoDeEvento {
+        moneda: "EUR".into(),
+        ..nuevo
+    };
+    assert!(ventas_application::armar_producto_de_evento(&euros).is_err());
+
+    let s = servicio(None);
+    let id = producto_a_la_venta(&s);
+    let cargados =
+        ventas_application::ports::outbound::CargarProductos::cargar(s.almacen(), empresa(), &[id])
+            .await
+            .unwrap();
+    let items = [ItemNuevo {
+        producto: id,
+        cantidad: 2,
+        precio_unitario_centimos: None,
+        descuento_centimos: 1_000,
+    }];
+    let pedido = ventas_application::armar_pedido("PEN", &items, &cargados).unwrap();
+    assert_eq!(pedido.total().centimos(), 55_000, "280 × 2 − 10");
+    let sin_producto = ventas_application::armar_pedido("PEN", &items, &[]);
+    assert_eq!(
+        sin_producto.unwrap_err(),
+        ErrorServicioVentas::NoExiste("el producto")
+    );
+}
+
+#[tokio::test]
+async fn el_cobro_trae_la_excepcion_y_los_pagos_y_registrar_la_devolucion_apaga_la_alerta() {
+    // Aceptación: 020-V5
+    let s = servicio(Some(50));
+    let (pedido, segundo) = duplicado(&s).await;
+    let item = s.almacen().pedido(pedido).items[0];
+    let pregunta = PreguntaDeCobro {
+        item,
+        porcentaje_separacion: 50,
+        limite_pago: None,
+    };
+    let consultas = ServicioConsultasVentas::nuevo(s.almacen());
+    let antes = consultas
+        .cobros_de_items(empresa(), &[pregunta], ahora())
+        .await
+        .unwrap();
+    let cobro = &antes[0];
+    assert_eq!(
+        cobro.excepcion,
+        Some(ExcepcionLeida::Duplicado {
+            pago: segundo,
+            monto_centimos: 28_000
+        })
+    );
+    assert_eq!(
+        (cobro.pagos.len(), cobro.moneda.as_str(), cobro.pagado_centimos),
+        (2, "PEN", 56_000)
+    );
+    assert!(
+        cobro
+            .pagos
+            .iter()
+            .all(|p| p.estado == "aprobado" && p.via == "yape")
+    );
+    let pide = actor(11, &[Permiso::ReembolsosRegistrar]);
+    let datos = DatosReembolso {
+        monto_centimos: 28_000,
+        motivo: "Pagó dos veces".into(),
+    };
+    s.registrar_reembolso(&pide, empresa(), segundo, datos)
+        .await
+        .unwrap();
+    let despues = consultas
+        .cobros_de_items(empresa(), &[pregunta], ahora())
+        .await
+        .unwrap();
+    assert_eq!(
+        despues[0].excepcion, None,
+        "registrar la devolución apaga la alerta"
+    );
+    assert_eq!(
+        despues[0].pagado_centimos, 56_000,
+        "lo pagado baja recién al aprobarla"
+    );
+    assert_eq!(
+        despues[0]
+            .pagos
+            .iter()
+            .map(|p| p.reembolsado_centimos)
+            .sum::<i64>(),
+        28_000
+    );
+}
+
+#[tokio::test]
+async fn el_cobro_de_un_monto_distinto_y_los_productos_por_marca() {
+    // Aceptación: 020-V5
+    let s = servicio(Some(50));
+    let (g, pedido, pago) = con_pago(&s, 25_000).await;
+    s.revisar_pago(&g, empresa(), pago, Revision::Aprobar)
+        .await
+        .unwrap();
+    let item = s.almacen().pedido(pedido).items[0];
+    let consultas = ServicioConsultasVentas::nuevo(s.almacen());
+    let pregunta = PreguntaDeCobro {
+        item,
+        porcentaje_separacion: 50,
+        limite_pago: None,
+    };
+    let cobros = consultas
+        .cobros_de_items(empresa(), &[pregunta], ahora())
+        .await
+        .unwrap();
+    assert_eq!(
+        cobros[0].excepcion,
+        Some(ExcepcionLeida::MontoDistinto {
+            pagado_centimos: 25_000,
+            total_centimos: 28_000
+        })
+    );
+    let productos = consultas
+        .productos_por_marcas(empresa(), "evento", Some(&[marca()]))
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            productos.len(),
+            productos[0].estado.as_str(),
+            productos[0].precio_centimos
+        ),
+        (1, "a_la_venta", 28_000)
+    );
+    let otra_marca = MarcaId::desde(Uuid::from_u128(8));
+    assert!(
+        consultas
+            .productos_por_marcas(empresa(), "evento", Some(&[otra_marca]))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        consultas
+            .productos_por_marcas(empresa(), "evento", None)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        consultas
+            .productos_por_marcas(empresa(), "raro", None)
+            .await
+            .is_err()
+    );
+    let ids = [
+        productos[0].id,
+        ventas_api::ProductoId::desde(Uuid::from_u128(404)),
+    ];
+    assert_eq!(
+        consultas.productos_de_ids(empresa(), &ids).await.unwrap().len(),
+        1,
+        "el que no existe no viene"
     );
 }

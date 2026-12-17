@@ -5,8 +5,8 @@ use kernel::{ErrorAlmacen, MarcaId, UsuarioId};
 use sqlx::FromRow;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use ventas_api::ReembolsoId;
-use ventas_application::ports::outbound::ReembolsoCargado;
+use ventas_api::{ProductoId, ReembolsoId};
+use ventas_application::ports::outbound::{ProductoDeLista, ReembolsoCargado};
 use ventas_domain::{
     EstadoPago, EstadoPedido, EstadoProducto, ItemPedido, Moneda, Monto, Pago, PagoGuardado, Pedido,
     Producto, Reembolso, TipoProducto, Via,
@@ -35,6 +35,20 @@ pub(crate) struct FilaProducto {
 }
 
 impl FilaProducto {
+    /// Arma la fila de lista con lo guardado: lo que leen las consultas, sin pasar por el dominio.
+    pub(crate) fn a_lista(self, id: Uuid) -> Result<ProductoDeLista, ErrorAlmacen> {
+        let moneda = Moneda::desde_texto(&self.moneda).map_err(corrupto)?;
+        Ok(ProductoDeLista {
+            id: ProductoId::desde(id),
+            marca: MarcaId::desde(self.marca_id),
+            responsable: self.responsable_id.map(UsuarioId::desde),
+            nombre: self.nombre,
+            tipo: TipoProducto::desde_texto(&self.tipo).map_err(corrupto)?,
+            precio: monto(self.precio, moneda)?,
+            estado: EstadoProducto::desde_texto(&self.estado).map_err(corrupto)?,
+        })
+    }
+
     /// Arma el producto del dominio con lo guardado.
     pub(crate) fn a_dominio(self) -> Result<Producto, ErrorAlmacen> {
         let moneda = Moneda::desde_texto(&self.moneda).map_err(corrupto)?;
