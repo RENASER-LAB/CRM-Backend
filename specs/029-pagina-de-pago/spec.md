@@ -1,6 +1,6 @@
 # 029 · Página de pago del CRM con varias pasarelas
 
-**Pedido por:** el dueño (2026-12-17). **Estado:** borrador. Sin código hasta que el dueño apruebe el plan en un artifact.
+**Pedido por:** el dueño (2026-12-17). **Estado:** aclarada (2026-12-17); el plan espera la aprobación del dueño en un artifact.
 
 ## Qué y por qué
 Cuando alguien se inscribe a un evento (fase 5, spec 020) tiene que pagar. Hoy el CRM solo sabe recibir una captura de Yape o
@@ -51,5 +51,13 @@ de transferencia que Atención al cliente sube a mano y valida en «Pagos por va
    ver confirmada la inscripción. Con cada pasarela, su E2E contra un servidor falso local.
 3. Ninguna pasarela real ni dinero real sin el visto bueno del dueño.
 
-## Preguntas para el dueño
-Ver `plan.md` §7.
+## Aclarado (respuestas del dueño, 2026-12-17)
+1. **Cada empresa conecta sus propios medios de pago:** su cuenta de cada pasarela (con sus credenciales, guardadas fuera de la
+   base) o su Yape directo (el número de la empresa, con captura). Por eso el CRM admite varias pasarelas: no hay una
+   pasarela única del CRM.
+2. **Orden de las pasarelas:** Niubiz primero, después Mercado Pago y después Stripe. Cada una en su bloque y en modo de
+   pruebas hasta el visto bueno del dueño.
+3. **Los datos de cobro van en `integraciones`, por marca:** se suman a esa tabla del diseño una columna con lo público (número de
+   Yape, QR, cuentas bancarias) y la lista de medios que ofrece. No es una tabla nueva.
+4. **La página la dibuja el frontend** (`crm-prototipo`), en una ruta pública que lee la API. El enlace dura hasta el límite
+   de pago de la inscripción.
