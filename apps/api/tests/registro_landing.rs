@@ -60,20 +60,38 @@ fn servicio(pool: &PgPool) -> Arc<crm_api::ComandosDeSeguimiento> {
     crm_api::servicios_de_seguimiento(pool, &empresas, &cc, &cq, &usuarios).0
 }
 
-async fn nueva_empresa(app: &Router) -> String {
-    crear_empresa(app).await["id"].as_str().unwrap().to_owned()
+/// Una empresa nueva con dos marcas REALES (`marca(&e, 1)` y `marca(&e, 2)`), porque el registro comprueba que la marca sea de la
+/// empresa. Las crea con `crm_app` y la empresa fijada, con ids derivados del de la empresa para que cada prueba tenga las suyas.
+async fn nueva_empresa(app: &Router, pool: &PgPool) -> String {
+    let e = crear_empresa(app).await["id"].as_str().unwrap().to_owned();
+    let mut tx = transaccion_de(pool, empresa_de(&e)).await.unwrap();
+    for n in [1u128, 2] {
+        sqlx::query(
+            "INSERT INTO empresas.marcas (id, empresa_id, nombre, nombre_corto, color) VALUES ($1, $2, $3, $4, '#112233')",
+        )
+        .bind(marca(&e, n).valor())
+        .bind(uuid(&e))
+        .bind(format!("Marca {n}"))
+        .bind(format!("M{n}"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    e
 }
 
-fn marca(n: u128) -> MarcaId {
-    MarcaId::desde(Uuid::from_u128(n))
+/// La marca número `n` de la empresa `e` (la crea [`nueva_empresa`]).
+fn marca(empresa: &str, n: u128) -> MarcaId {
+    MarcaId::desde(Uuid::from_u128(uuid(empresa).as_u128() ^ n))
 }
 
 /// Un registro completo y válido: con campaña, origen de publicidad y dos respuestas (una de opción múltiple).
-fn registro(id: &str, telefono: &str) -> RegistroLanding {
+fn registro(empresa: &str, id: &str, telefono: &str) -> RegistroLanding {
     RegistroLanding {
         id_externo: id.into(),
         via: ViaLead::Landing,
-        marca_id: marca(1),
+        marca_id: marca(empresa, 1),
         campana_id: Some(kernel::CampanaId::desde(Uuid::from_u128(0xca))),
         producto_id: None,
         codigo_campana: Some("abc12345".into()),
@@ -174,10 +192,10 @@ async fn auditoria(pool: &PgPool, empresa: &str, esquema: &'static str) -> Vec<F
 async fn un_registro_completo_deja_contacto_prueba_de_consentimiento_lead_y_oportunidad() {
     // Aceptación: 027-A1
     let Some((app, pool)) = app().await else { return };
-    let e = nueva_empresa(&app).await;
+    let e = nueva_empresa(&app, &pool).await;
     let s = servicio(&pool);
     let r = s
-        .registrar(empresa_de(&e), registro("reg-1", &tel(1)))
+        .registrar(empresa_de(&e), registro(&e, "reg-1", &tel(1)))
         .await
         .unwrap();
     assert!(r.nuevo);
@@ -240,7 +258,7 @@ async fn un_registro_completo_deja_contacto_prueba_de_consentimiento_lead_y_opor
             "landing",
             "reg-1",
             Some(Uuid::from_u128(0xca)),
-            Some(Uuid::from_u128(1)),
+            Some(marca(&e, 1).valor()),
             Some(true),
             Some(8)
         )
@@ -308,8 +326,8 @@ async fn sin_consentimiento_no_se_crea_ni_el_contacto() {
     // Aceptación: 027-A2
     // Seguridad: sin la casilla no se guarda a nadie, tampoco en contactos.
     let Some((app, pool)) = app().await else { return };
-    let e = nueva_empresa(&app).await;
-    let mut r = registro("reg-1", &tel(2));
+    let e = nueva_empresa(&app, &pool).await;
+    let mut r = registro(&e, "reg-1", &tel(2));
     r.consentimiento.otorgado = false;
     let err = servicio(&pool).registrar(empresa_de(&e), r).await.unwrap_err();
     assert_eq!(err, ErrorRegistro::SinConsentimiento);
@@ -328,10 +346,10 @@ async fn quien_se_dio_de_baja_y_vuelve_a_aceptar_queda_aceptado_con_una_fila_nue
     // Aceptación: 027-A3
     // Seguridad: la baja es historia y no se toca: volver a aceptar agrega una fila, nunca corrige la baja.
     let Some((app, pool)) = app().await else { return };
-    let e = nueva_empresa(&app).await;
+    let e = nueva_empresa(&app, &pool).await;
     let s = servicio(&pool);
     let primero = s
-        .registrar(empresa_de(&e), registro("reg-1", &tel(3)))
+        .registrar(empresa_de(&e), registro(&e, "reg-1", &tel(3)))
         .await
         .unwrap();
     let baja = |finalidad: &'static str| {
@@ -354,7 +372,7 @@ async fn quien_se_dio_de_baja_y_vuelve_a_aceptar_queda_aceptado_con_una_fila_nue
     baja("recordatorios").await;
     baja("promociones").await;
     let segundo = s
-        .registrar(empresa_de(&e), registro("reg-2", &tel(3)))
+        .registrar(empresa_de(&e), registro(&e, "reg-2", &tel(3)))
         .await
         .unwrap();
     assert!(segundo.nuevo);
@@ -385,14 +403,14 @@ async fn repetir_el_id_externo_no_duplica_nada_tampoco_con_ocho_pedidos_a_la_vez
     // Aceptación: 027-A4
     // Seguridad: la idempotencia la sostiene la base (restricción única), no solo el código: ocho pedidos a la vez dejan uno.
     let Some((app, pool)) = app().await else { return };
-    let e = nueva_empresa(&app).await;
+    let e = nueva_empresa(&app, &pool).await;
     let s = servicio(&pool);
     let uno = s
-        .registrar(empresa_de(&e), registro("reg-1", &tel(4)))
+        .registrar(empresa_de(&e), registro(&e, "reg-1", &tel(4)))
         .await
         .unwrap();
     let dos = s
-        .registrar(empresa_de(&e), registro("reg-1", &tel(4)))
+        .registrar(empresa_de(&e), registro(&e, "reg-1", &tel(4)))
         .await
         .unwrap();
     assert!(uno.nuevo && !dos.nuevo);
@@ -404,7 +422,7 @@ async fn repetir_el_id_externo_no_duplica_nada_tampoco_con_ocho_pedidos_a_la_vez
     let tareas: Vec<_> = (0..8)
         .map(|_| {
             let (s, e) = (Arc::clone(&s), e.clone());
-            tokio::spawn(async move { s.registrar(empresa_de(&e), registro("reg-2", &tel(5))).await })
+            tokio::spawn(async move { s.registrar(empresa_de(&e), registro(&e, "reg-2", &tel(5))).await })
         })
         .collect();
     let mut resultados: Vec<LeadRegistrado> = Vec::new();
@@ -437,14 +455,14 @@ async fn repetir_el_id_externo_no_duplica_nada_tampoco_con_ocho_pedidos_a_la_vez
 async fn otro_registro_reusa_la_oportunidad_abierta_y_ocho_a_la_vez_dejan_una() {
     // Aceptación: 027-A5
     let Some((app, pool)) = app().await else { return };
-    let e = nueva_empresa(&app).await;
+    let e = nueva_empresa(&app, &pool).await;
     let s = servicio(&pool);
     let uno = s
-        .registrar(empresa_de(&e), registro("reg-1", &tel(6)))
+        .registrar(empresa_de(&e), registro(&e, "reg-1", &tel(6)))
         .await
         .unwrap();
     let dos = s
-        .registrar(empresa_de(&e), registro("reg-2", &tel(6)))
+        .registrar(empresa_de(&e), registro(&e, "reg-2", &tel(6)))
         .await
         .unwrap();
     assert!(dos.nuevo);
@@ -457,7 +475,7 @@ async fn otro_registro_reusa_la_oportunidad_abierta_y_ocho_a_la_vez_dejan_una() 
     );
     // Repetir el segundo (el que reusó) devuelve la misma oportunidad.
     let repetido = s
-        .registrar(empresa_de(&e), registro("reg-2", &tel(6)))
+        .registrar(empresa_de(&e), registro(&e, "reg-2", &tel(6)))
         .await
         .unwrap();
     assert_eq!(
@@ -465,8 +483,8 @@ async fn otro_registro_reusa_la_oportunidad_abierta_y_ocho_a_la_vez_dejan_una() 
         (dos.lead, uno.oportunidad, false)
     );
     // Otra marca: otra oportunidad.
-    let mut otra = registro("reg-3", &tel(6));
-    otra.marca_id = marca(2);
+    let mut otra = registro(&e, "reg-3", &tel(6));
+    otra.marca_id = marca(&e, 2);
     assert_ne!(
         s.registrar(empresa_de(&e), otra).await.unwrap().oportunidad,
         uno.oportunidad
@@ -480,7 +498,7 @@ async fn otro_registro_reusa_la_oportunidad_abierta_y_ocho_a_la_vez_dejan_una() 
         .unwrap();
     tx.commit().await.unwrap();
     let tras = s
-        .registrar(empresa_de(&e), registro("reg-4", &tel(6)))
+        .registrar(empresa_de(&e), registro(&e, "reg-4", &tel(6)))
         .await
         .unwrap();
     assert_ne!(tras.oportunidad, uno.oportunidad);
@@ -489,7 +507,7 @@ async fn otro_registro_reusa_la_oportunidad_abierta_y_ocho_a_la_vez_dejan_una() 
         .map(|n| {
             let (s, e) = (Arc::clone(&s), e.clone());
             tokio::spawn(async move {
-                s.registrar(empresa_de(&e), registro(&format!("vivo-{n}"), &tel(7)))
+                s.registrar(empresa_de(&e), registro(&e, &format!("vivo-{n}"), &tel(7)))
                     .await
             })
         })
@@ -518,14 +536,14 @@ async fn cada_empresa_ve_solo_lo_suyo_y_una_que_no_sirve_no_recibe_nada() {
     // Aceptación: 027-A6
     // Seguridad: aislamiento por empresa también directo en la base y empresas inexistentes o suspendidas.
     let Some((app, pool)) = app().await else { return };
-    let (a, b) = (nueva_empresa(&app).await, nueva_empresa(&app).await);
+    let (a, b) = (nueva_empresa(&app, &pool).await, nueva_empresa(&app, &pool).await);
     let s = servicio(&pool);
     let en_a = s
-        .registrar(empresa_de(&a), registro("reg-1", &tel(8)))
+        .registrar(empresa_de(&a), registro(&a, "reg-1", &tel(8)))
         .await
         .unwrap();
     let en_b = s
-        .registrar(empresa_de(&b), registro("reg-1", &tel(8)))
+        .registrar(empresa_de(&b), registro(&b, "reg-1", &tel(8)))
         .await
         .unwrap();
     assert!(en_b.nuevo, "el mismo id_externo en otra empresa no choca");
@@ -556,7 +574,7 @@ async fn cada_empresa_ve_solo_lo_suyo_y_una_que_no_sirve_no_recibe_nada() {
     tx.rollback().await.unwrap();
     // Empresa que no existe y empresa suspendida.
     assert_eq!(
-        s.registrar(EmpresaId::desde(Uuid::new_v4()), registro("reg-1", &tel(9)))
+        s.registrar(EmpresaId::desde(Uuid::new_v4()), registro(&a, "reg-1", &tel(9)))
             .await
             .unwrap_err(),
         ErrorRegistro::EmpresaNoDisponible
@@ -565,7 +583,7 @@ async fn cada_empresa_ve_solo_lo_suyo_y_una_que_no_sirve_no_recibe_nada() {
     assert_eq!(st, StatusCode::OK);
     let antes = contar(&pool, &b, "seguimiento.leads").await;
     assert_eq!(
-        s.registrar(empresa_de(&b), registro("reg-9", &tel(9)))
+        s.registrar(empresa_de(&b), registro(&b, "reg-9", &tel(9)))
             .await
             .unwrap_err(),
         ErrorRegistro::EmpresaNoDisponible
@@ -584,39 +602,39 @@ async fn un_dato_malo_dice_su_campo_y_no_deja_nada() {
     // Seguridad: entradas hostiles (inyección, controles, valores gigantes) se rechazan o se guardan como texto, sin llegar sin
     // parametrizar al SQL.
     let Some((app, pool)) = app().await else { return };
-    let e = nueva_empresa(&app).await;
+    let e = nueva_empresa(&app, &pool).await;
     let s = servicio(&pool);
     let pregunta = PreguntaId::desde(Uuid::from_u128(PREGUNTA_CIUDAD));
     let casos: Vec<(RegistroLanding, &str)> = vec![
-        (registro("", &tel(10)), "id_externo"),
-        (registro(&"i".repeat(201), &tel(10)), "id_externo"),
+        (registro(&e, "", &tel(10)), "id_externo"),
+        (registro(&e, &"i".repeat(201), &tel(10)), "id_externo"),
         (
             RegistroLanding {
                 nombre: "A".into(),
-                ..registro("x", &tel(10))
+                ..registro(&e, "x", &tel(10))
             },
             "nombre",
         ),
         (
             RegistroLanding {
                 nombre: "x".repeat(100_000),
-                ..registro("x", &tel(10))
+                ..registro(&e, "x", &tel(10))
             },
             "nombre",
         ),
         (
             RegistroLanding {
                 correo: Some("roto".into()),
-                ..registro("x", &tel(10))
+                ..registro(&e, "x", &tel(10))
             },
             "correo",
         ),
-        (registro("x", "987654321"), "telefono"),
-        (registro("x", "+0123"), "telefono"),
+        (registro(&e, "x", "987654321"), "telefono"),
+        (registro(&e, "x", "+0123"), "telefono"),
         (
             RegistroLanding {
                 codigo_campana: Some("a\u{0}b".into()),
-                ..registro("x", &tel(10))
+                ..registro(&e, "x", &tel(10))
             },
             "codigo_campana",
         ),
@@ -632,7 +650,7 @@ async fn un_dato_malo_dice_su_campo_y_no_deja_nada() {
                         valores: vec!["b".into()],
                     },
                 ],
-                ..registro("x", &tel(10))
+                ..registro(&e, "x", &tel(10))
             },
             "respuestas",
         ),
@@ -642,13 +660,13 @@ async fn un_dato_malo_dice_su_campo_y_no_deja_nada() {
                     pregunta_id: pregunta,
                     valores: vec!["a\nb".into()],
                 }],
-                ..registro("x", &tel(10))
+                ..registro(&e, "x", &tel(10))
             },
             "respuestas",
         ),
         (
             {
-                let mut r = registro("x", &tel(10));
+                let mut r = registro(&e, "x", &tel(10));
                 r.consentimiento.version = String::new();
                 r
             },
@@ -656,7 +674,7 @@ async fn un_dato_malo_dice_su_campo_y_no_deja_nada() {
         ),
         (
             {
-                let mut r = registro("x", &tel(10));
+                let mut r = registro(&e, "x", &tel(10));
                 r.consentimiento.texto = "x".repeat(2_001);
                 r
             },
@@ -681,7 +699,7 @@ async fn un_dato_malo_dice_su_campo_y_no_deja_nada() {
     // Un texto con comillas, `%` y `_` es solo texto: se guarda tal cual.
     let hostil = RegistroLanding {
         nombre: "Robert'); DROP TABLE seguimiento.leads;-- 100%_".into(),
-        ..registro("hostil", &tel(11))
+        ..registro(&e, "hostil", &tel(11))
     };
     s.registrar(empresa_de(&e), hostil).await.unwrap();
     let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
@@ -702,12 +720,12 @@ async fn la_auditoria_es_del_sistema_y_no_lleva_datos_personales() {
     // Seguridad: nada de nombre, teléfono, correo, IP, texto del consentimiento, respuestas, clave externa ni publicidad en la
     // auditoría de seguimiento ni en la de contactos.
     let Some((app, pool)) = app().await else { return };
-    let e = nueva_empresa(&app).await;
+    let e = nueva_empresa(&app, &pool).await;
     let s = servicio(&pool);
-    s.registrar(empresa_de(&e), registro("reg-secreto-77", &tel(12)))
+    s.registrar(empresa_de(&e), registro(&e, "reg-secreto-77", &tel(12)))
         .await
         .unwrap();
-    s.registrar(empresa_de(&e), registro("reg-secreto-78", &tel(12)))
+    s.registrar(empresa_de(&e), registro(&e, "reg-secreto-78", &tel(12)))
         .await
         .unwrap();
     let t12 = tel(12);
@@ -766,23 +784,23 @@ async fn la_landing_no_pisa_el_nombre_ni_el_correo_de_otro_contacto() {
     // Aceptación: 027-A9
     // Seguridad: quien llena una landing no puede cambiar el nombre de otra persona ni descubrir de quién es un correo.
     let Some((app, pool)) = app().await else { return };
-    let e = nueva_empresa(&app).await;
+    let e = nueva_empresa(&app, &pool).await;
     let s = servicio(&pool);
     let ana = s
-        .registrar(empresa_de(&e), registro("reg-1", &tel(13)))
+        .registrar(empresa_de(&e), registro(&e, "reg-1", &tel(13)))
         .await
         .unwrap();
     // El mismo teléfono con otro nombre y un correo nuevo (así la sentencia que completa datos sí corre): el nombre no se pisa.
     let otro_nombre = RegistroLanding {
         nombre: "Alguien Más".into(),
         correo: Some("alguien.mas@correo.com".into()),
-        ..registro("reg-2", &tel(13))
+        ..registro(&e, "reg-2", &tel(13))
     };
     s.registrar(empresa_de(&e), otro_nombre).await.unwrap();
     // Otro teléfono con el correo de Ana: se registra sin error y sin ese correo.
     let beto = RegistroLanding {
         nombre: "Beto Ruiz".into(),
-        ..registro("reg-3", &tel(14))
+        ..registro(&e, "reg-3", &tel(14))
     };
     let beto = s.registrar(empresa_de(&e), beto).await.unwrap();
     assert_ne!(beto.contacto, ana.contacto);
@@ -810,9 +828,9 @@ async fn crm_app_no_puede_corregir_ni_borrar_leads_respuestas_ni_consentimientos
     // Aceptación: 027-A10
     // Seguridad: lo que prueba un consentimiento o un registro solo se agrega: sin UPDATE ni DELETE para la app.
     let Some((app, pool)) = app().await else { return };
-    let e = nueva_empresa(&app).await;
+    let e = nueva_empresa(&app, &pool).await;
     servicio(&pool)
-        .registrar(empresa_de(&e), registro("reg-1", &tel(15)))
+        .registrar(empresa_de(&e), registro(&e, "reg-1", &tel(15)))
         .await
         .unwrap();
     let sentencias = [
@@ -864,9 +882,9 @@ async fn una_baja_manual_espera_el_candado_del_contacto_y_queda_despues_de_la_ac
     // Seguridad: la baja manual toma el mismo candado que la aceptación de la landing; sin él, la baja se colaría en medio de una
     // aceptación en curso y el historial quedaría en un orden que nadie decidió.
     let Some((app, pool)) = app().await else { return };
-    let e = nueva_empresa(&app).await;
+    let e = nueva_empresa(&app, &pool).await;
     let primero = servicio(&pool)
-        .registrar(empresa_de(&e), registro("reg-1", &tel(40)))
+        .registrar(empresa_de(&e), registro(&e, "reg-1", &tel(40)))
         .await
         .unwrap();
     let contacto = primero.contacto.valor();
@@ -906,16 +924,16 @@ async fn una_aceptacion_de_landing_espera_el_candado_del_contacto() {
     // Aceptación: 027-A13
     // Seguridad: la aceptación de la landing y la baja manual se ordenan por el mismo candado.
     let Some((app, pool)) = app().await else { return };
-    let e = nueva_empresa(&app).await;
+    let e = nueva_empresa(&app, &pool).await;
     let s = servicio(&pool);
     let primero = s
-        .registrar(empresa_de(&e), registro("reg-1", &tel(41)))
+        .registrar(empresa_de(&e), registro(&e, "reg-1", &tel(41)))
         .await
         .unwrap();
     let candado = tener_el_candado(&pool, &e, primero.contacto.valor()).await;
     let mut otra = tokio::spawn({
         let (s, e) = (Arc::clone(&s), e.clone());
-        async move { s.registrar(empresa_de(&e), registro("reg-2", &tel(41))).await }
+        async move { s.registrar(empresa_de(&e), registro(&e, "reg-2", &tel(41))).await }
     });
     assert!(
         sigue_esperando(&mut otra).await,
@@ -932,7 +950,7 @@ async fn la_aceptacion_cubre_lo_que_dice_el_texto_con_una_fila_por_cobertura() {
     // Aceptación: 027-A14
     // Seguridad: lo que el texto no dice no queda aceptado, y sin cobertura no se guarda ni el contacto.
     let Some((app, pool)) = app().await else { return };
-    let e = nueva_empresa(&app).await;
+    let e = nueva_empresa(&app, &pool).await;
     let s = servicio(&pool);
     let correo = CoberturaConsentimiento {
         finalidad: FinalidadConsentimiento::Promociones,
@@ -943,7 +961,7 @@ async fn la_aceptacion_cubre_lo_que_dice_el_texto_con_una_fila_por_cobertura() {
         canal: CanalConsentimiento::Whatsapp,
     };
     let con = |id: &str, version: &str| {
-        let mut r = registro(id, &tel(50));
+        let mut r = registro(&e, id, &tel(50));
         r.consentimiento.cubre = vec![WHATSAPP, correo, recordatorios, WHATSAPP];
         r.consentimiento.version = version.into();
         r
@@ -993,7 +1011,7 @@ async fn la_aceptacion_cubre_lo_que_dice_el_texto_con_una_fila_por_cobertura() {
     assert_eq!(filas(pool.clone(), e.clone()).await.len(), 6);
     // Sin cobertura no se guarda nada, ni el contacto.
     let antes = contar(&pool, &e, "contactos.contactos").await;
-    let mut vacia = registro("reg-4", &tel(51));
+    let mut vacia = registro(&e, "reg-4", &tel(51));
     vacia.consentimiento.cubre = vec![];
     assert_eq!(
         s.registrar(empresa_de(&e), vacia).await.unwrap_err(),
@@ -1040,7 +1058,7 @@ async fn si_contactos_termina_y_falla_el_lead_un_reintento_completa_sin_duplicar
     // Aceptación: 027-A15
     // Seguridad: un fallo a medias no deja datos huérfanos ni duplicados al reintentar con el mismo id_externo.
     let Some((app, pool)) = app().await else { return };
-    let e = nueva_empresa(&app).await;
+    let e = nueva_empresa(&app, &pool).await;
     let empresas = Arc::new(empresas_application::ServicioConsultasEmpresas::nuevo(
         empresas_outbound::LecturaEmpresasPg::nuevo(pool.clone()),
     ));
@@ -1054,19 +1072,25 @@ async fn si_contactos_termina_y_falla_el_lead_un_reintento_completa_sin_duplicar
             real: seguimiento_outbound::EscrituraSeguimientoPg::nuevo(pool.clone()),
             falla: std::sync::atomic::AtomicBool::new(true),
         },
-        seguimiento_outbound::EmpresasPorApi(Arc::clone(&empresas)),
+        seguimiento_outbound::EmpresasYMarcasPorApi(
+            Arc::clone(&empresas),
+            Arc::new(empresas_application::ServicioConsultasMarcas::nuevo(
+                empresas_outbound::LecturaMarcasPg::nuevo(pool.clone()),
+                empresas_outbound::LecturaEmpresasPg::nuevo(pool.clone()),
+            )),
+        ),
         seguimiento_outbound::RelojDelSistema,
         seguimiento_outbound::ContactosPorApi(cc, cq),
         seguimiento_outbound::AsesoresPorApi(usuarios),
     );
-    let primero = s.registrar(empresa_de(&e), registro("reg-1", &tel(60))).await;
+    let primero = s.registrar(empresa_de(&e), registro(&e, "reg-1", &tel(60))).await;
     assert!(matches!(primero, Err(ErrorRegistro::Almacen(_))), "{primero:?}");
     // Contactos terminó completo (contacto y aceptación); seguimiento no dejó nada.
     assert_eq!(contar(&pool, &e, "contactos.contactos").await, 1);
     assert_eq!(contar(&pool, &e, "contactos.consentimientos").await, 1);
     assert_eq!(contar(&pool, &e, "seguimiento.leads").await, 0);
     let ok = s
-        .registrar(empresa_de(&e), registro("reg-1", &tel(60)))
+        .registrar(empresa_de(&e), registro(&e, "reg-1", &tel(60)))
         .await
         .unwrap();
     assert!(ok.nuevo);
@@ -1087,7 +1111,7 @@ async fn si_falla_la_aceptacion_no_queda_ni_el_contacto_nuevo() {
     // Seguridad: nunca hay un contacto sin su aceptación: el contacto y la aceptación son una sola transacción.
     use contactos_api::{AceptacionDeLanding, ErrorAceptacion, RegistrarAceptacionDeLanding};
     let Some((app, pool)) = app().await else { return };
-    let e = nueva_empresa(&app).await;
+    let e = nueva_empresa(&app, &pool).await;
     let empresas = Arc::new(empresas_application::ServicioConsultasEmpresas::nuevo(
         empresas_outbound::LecturaEmpresasPg::nuevo(pool.clone()),
     ));
@@ -1140,4 +1164,38 @@ async fn si_falla_la_aceptacion_no_queda_ni_el_contacto_nuevo() {
     );
     assert_eq!(contar(&pool, &e, "contactos.contacto_identidades").await, 0);
     assert_eq!(contar(&pool, &e, "contactos.auditoria").await, 0);
+}
+
+#[tokio::test]
+async fn una_marca_de_otra_empresa_o_inexistente_no_se_acepta_y_no_deja_nada() {
+    // Aceptación: 027-A16
+    // Seguridad: un registro con la marca de otra empresa no crea la oportunidad en ella ni deja contacto, consentimiento o lead.
+    let Some((app, pool)) = app().await else { return };
+    let (a, b) = (nueva_empresa(&app, &pool).await, nueva_empresa(&app, &pool).await);
+    let s = servicio(&pool);
+    for (nombre, marca_id) in [
+        ("de otra empresa", marca(&b, 1)),
+        ("inexistente", MarcaId::desde(Uuid::from_u128(0xdead))),
+    ] {
+        let mut r = registro(&a, "reg-1", &tel(70));
+        r.marca_id = marca_id;
+        assert_eq!(
+            s.registrar(empresa_de(&a), r).await.unwrap_err(),
+            ErrorRegistro::DatoInvalido { campo: "marca_id" },
+            "{nombre}"
+        );
+    }
+    for tabla in [
+        "contactos.contactos",
+        "contactos.consentimientos",
+        "seguimiento.leads",
+        "seguimiento.oportunidades",
+    ] {
+        assert_eq!(contar(&pool, &a, tabla).await, 0, "{tabla}");
+        assert_eq!(contar(&pool, &b, tabla).await, 0, "{tabla} de la otra empresa");
+    }
+    // La de la propia empresa sí.
+    s.registrar(empresa_de(&a), registro(&a, "reg-2", &tel(70)))
+        .await
+        .unwrap();
 }

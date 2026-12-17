@@ -12,8 +12,8 @@ use seguimiento_api::{
 };
 use seguimiento_application::ServicioComandosSeguimiento;
 use seguimiento_application::ports::outbound::{
-    AceptacionParaContactos, AceptarEnContactos, ConsultaAsesores, ConsultaEmpresa, ErrorAceptarContacto,
-    EstadoEmpresa, GuardarLeadDeLanding, LeadGuardado, Reloj, ZONA_POR_DEFECTO,
+    AceptacionParaContactos, AceptarEnContactos, ConsultaAsesores, ConsultaEmpresa, ConsultaMarca,
+    ErrorAceptarContacto, EstadoEmpresa, GuardarLeadDeLanding, LeadGuardado, Reloj, ZONA_POR_DEFECTO,
 };
 use seguimiento_domain::{NuevoLead, Origen};
 use std::collections::HashMap;
@@ -69,6 +69,13 @@ impl ConsultaEmpresa for Empresas {
 
     async fn zona_horaria(&self, _: EmpresaId) -> Result<String, ErrorAlmacen> {
         Ok(ZONA_POR_DEFECTO.to_owned())
+    }
+}
+
+impl ConsultaMarca for Empresas {
+    /// Como empresas: solo existen `MARCA` y `OTRA_MARCA`, y solo en las empresas A y B (en cualquier otra, o con otra marca, no).
+    async fn existe(&self, e: EmpresaId, m: MarcaId) -> Result<bool, ErrorAlmacen> {
+        Ok((e == A || e == B) && (m == MARCA || m == OTRA_MARCA))
     }
 }
 
@@ -416,4 +423,46 @@ async fn lo_que_cubre_el_texto_llega_a_contactos_tal_como_vino() {
     m.s.registrar(A, r).await.unwrap();
     let (_, aceptacion) = m.contactos.aceptaciones().remove(0);
     assert_eq!(aceptacion.cubre, vec![WHATSAPP, CORREO]);
+}
+
+#[tokio::test]
+async fn la_aceptacion_no_imprime_datos_personales_en_su_debug() {
+    // Seguridad: un `{:?}` perdido en una traza o un error no filtra el texto aceptado, la IP, el nombre ni el correo.
+    let m = mundo();
+    let mut r = registro("reg-1", "+51987654321");
+    r.nombre = "Ana Pérez Secreta".into();
+    r.correo = Some("secreto@correo.com".into());
+    m.s.registrar(A, r).await.unwrap();
+    let (_, aceptacion) = m.contactos.aceptaciones().remove(0);
+    let impreso = format!("{aceptacion:?}");
+    for dato in [
+        "Secreta",
+        "secreto@correo.com",
+        "203.0.113.9",
+        "Autorizo a RENASER",
+    ] {
+        assert!(!impreso.contains(dato), "{dato} salió en {impreso}");
+    }
+    assert!(impreso.contains("2026-11-v1"));
+}
+
+#[tokio::test]
+async fn una_marca_que_no_es_de_la_empresa_es_dato_invalido_y_no_deja_nada() {
+    // Aceptación: 027-A16
+    // Seguridad: una marca de otra empresa (o inexistente) no recibe oportunidades de esta.
+    let m = mundo();
+    let mut r = registro("reg-1", "+51987654321");
+    r.marca_id = MarcaId::desde(Uuid::from_u128(0x99));
+    assert_eq!(
+        m.s.registrar(A, r).await.unwrap_err(),
+        ErrorRegistro::DatoInvalido { campo: "marca_id" }
+    );
+    assert_eq!(
+        (
+            m.contactos.cuantos(),
+            m.leads.leads(),
+            m.contactos.aceptaciones().len()
+        ),
+        (0, 0, 0)
+    );
 }

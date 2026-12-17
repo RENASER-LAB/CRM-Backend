@@ -15,7 +15,7 @@ pub use contactos::{
     AceptacionParaContactos, AceptarEnContactos, ErrorAceptarContacto, ErrorContacto, LeerContactos,
     ResolverContacto,
 };
-pub use empresa::{ConsultaEmpresa, EstadoEmpresa, ZONA_POR_DEFECTO};
+pub use empresa::{ConsultaEmpresa, ConsultaMarca, EstadoEmpresa, ZONA_POR_DEFECTO};
 pub use escritura::{
     ErrorGuardar, GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada,
     MovimientoDeEtapa, OportunidadGuardada, TareaGuardada, TareaHecha,

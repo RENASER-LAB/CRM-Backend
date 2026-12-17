@@ -42,8 +42,9 @@ pub trait LeerContactos: Send + Sync {
     ) -> impl Future<Output = Result<Vec<ContactoVista>, ErrorAlmacen>> + Send;
 }
 
-/// Lo que la persona aceptó y dejó al registrarse, para que contactos lo guarde como prueba de su consentimiento.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Lo que la persona aceptó y dejó al registrarse, para que contactos lo guarde como prueba de su consentimiento. Su `Debug` no
+/// imprime el nombre, el correo, el texto ni la IP (datos personales o prueba del consentimiento): solo la versión y lo que cubre.
+#[derive(Clone, PartialEq, Eq)]
 pub struct AceptacionParaContactos {
     pub nombre: String,
     pub correo: Option<String>,
@@ -52,6 +53,16 @@ pub struct AceptacionParaContactos {
     pub ip: Option<IpAddr>,
     /// Lo que cubre esa aceptación (al menos una cobertura): contactos guarda una fila del historial por cada una.
     pub cubre: Vec<CoberturaConsentimiento>,
+}
+
+impl std::fmt::Debug for AceptacionParaContactos {
+    /// Solo la versión del texto y lo que cubre; nunca el nombre, el correo, el texto ni la IP.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AceptacionParaContactos")
+            .field("version", &self.version)
+            .field("cubre", &self.cubre)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Por qué contactos no pudo guardar la aceptación.

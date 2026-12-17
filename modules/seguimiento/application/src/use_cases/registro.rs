@@ -5,8 +5,8 @@
 
 use super::comandos::ServicioComandosSeguimiento;
 use crate::ports::outbound::{
-    AceptacionParaContactos, AceptarEnContactos, ConsultaEmpresa, ErrorAceptarContacto, EstadoEmpresa,
-    GuardarLeadDeLanding, LeadGuardado, Reloj,
+    AceptacionParaContactos, AceptarEnContactos, ConsultaEmpresa, ConsultaMarca, ErrorAceptarContacto,
+    EstadoEmpresa, GuardarLeadDeLanding, LeadGuardado, Reloj,
 };
 use kernel::{Autor, EmpresaId};
 use seguimiento_api::{ErrorRegistro, LeadRegistrado, RegistrarDesdeLanding, RegistroLanding, ViaLead};
@@ -69,13 +69,14 @@ fn datos_de(r: &RegistroLanding) -> DatosDeLead<'_> {
 impl<A, E, R, C, P> RegistrarDesdeLanding for ServicioComandosSeguimiento<A, E, R, C, P>
 where
     A: GuardarLeadDeLanding,
-    E: ConsultaEmpresa,
+    E: ConsultaEmpresa + ConsultaMarca,
     R: Reloj,
     C: AceptarEnContactos,
     P: Send + Sync,
 {
     /// En este orden, para no guardar nada si algo falla: sin `otorgado`, [`ErrorRegistro::SinConsentimiento`]; luego los datos
-    /// ([`NuevoLead::validar`]); la empresa activa; si ese `id_externo` ya está registrado, devuelve lo mismo con `nuevo = false`;
+    /// ([`NuevoLead::validar`]); la empresa activa; que la marca sea de la empresa ([`ConsultaMarca::existe`]: una ajena o inexistente es
+    /// `DatoInvalido{campo: "marca_id"}`); si ese `id_externo` ya está registrado, devuelve lo mismo con `nuevo = false`;
     /// contactos busca o crea el contacto por su teléfono y registra la aceptación (quien se dio de baja queda aceptado otra vez)
     /// en UNA sola transacción ([`AceptarEnContactos::aceptar_desde_landing`]; contactos valida el teléfono), así nunca queda un
     /// contacto sin su aceptación; y al final [`GuardarLeadDeLanding::registrar`] guarda lead, respuestas, oportunidad y auditoría
@@ -94,6 +95,9 @@ where
         match self.empresas.estado(empresa).await? {
             Some(EstadoEmpresa::Activa) => {}
             _ => return Err(ErrorRegistro::EmpresaNoDisponible),
+        }
+        if !self.empresas.existe(empresa, nuevo.marca).await? {
+            return Err(ErrorRegistro::DatoInvalido { campo: "marca_id" });
         }
         if let Some(ya) = self
             .almacen

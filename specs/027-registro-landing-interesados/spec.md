@@ -13,6 +13,16 @@ implementa aquí: queda diseñado, sin tablas nuevas, en «Decisiones del dueño
 ## Decisiones del dueño que mandan (no se vuelven a preguntar)
 - **D8 (spec 018):** un contacto no tiene dos oportunidades abiertas en la misma marca. Aquí **se reusa la abierta**, no se da 409.
 - **Idempotencia** por empresa e `id_externo`; **actor `sistema`** en la auditoría; **sin datos personales** en la auditoría.
+- **Cobertura de la aceptación (dueño, 2026-12-16):** la aceptación cubre lo que diga el texto de cada landing. `ConsentimientoLanding.cubre` es una lista de
+  `CoberturaConsentimiento { finalidad, canal }` (los valores de `contactos.consentimientos`; los tipos viven en `kernel`, compartidos por contactos y seguimiento).
+  Se guarda una fila por cobertura, todas con la misma versión, texto e IP y en la misma transacción. Lista vacía: `DatoInvalido{campo: "cubre"}`; repetidas: una vez.
+- **Oportunidad sin asesor (dueño, 2026-12-16):** la oportunidad de landing nace sin asesor y la toma quien esté libre; sin reparto por turno.
+- **Interesados (dueño, 2026-12-16): sin tablas nuevas**; va en otra pieza, cuando existan campañas y eventos. El mapa sobre las tablas del diseño: nombre y
+  celular, en `contactos`; casilla, versión, texto e IP, en `consentimientos`; la visita, en `leads` (la clave de visita es su `id_externo`); el evento, en la campaña
+  del lead (`campanas` apunta al producto y el evento es un producto); el estado, en la etapa de la oportunidad o en la baja de `consentimientos`; el mensaje de
+  interés, en `mensajes`, con la `clave` de `EncolarPlantilla` para no repetirlo. Se quitó de esta rama lo que se había preparado (reglas puras y `EncolarInteres`).
+- **IDs sin tabla:** `campana_id` y `producto_id` todavía no tienen tabla: no se comprueban y son precondición de quien llama (la API lo dice). `marca_id` sí se
+  comprueba contra la API de empresas.
 - **Quien se dio de baja y vuelve a aceptar en una landing queda aceptado otra vez** (dueño, 2026-12-16): fila nueva en el historial; la baja
   anterior no se toca. No existe `Suprimido` ni `Retirado`.
 - Lo que estaba en `docs/bd/modelo.txt` se usa tal cual; **no se inventan tablas**: lo que no cabe se anota como pregunta.
@@ -102,6 +112,8 @@ una carrera). La oportunidad puede ser una reusada aunque `nuevo` sea `true`.
 15. **[027-A15]** Dado un registro nuevo, entonces contactos busca o crea el contacto y guarda la aceptación en UNA sola transacción: si la aceptación falla no queda ni el
     contacto nuevo; y si contactos termina pero falla el guardado del lead, repetir con el mismo `id_externo` completa el registro sin duplicar contacto,
     aceptación, lead ni oportunidad.
+16. **[027-A16]** Dado un registro con una marca de otra empresa o que no existe, entonces `DatoInvalido{campo: "marca_id"}` y no se guarda nada (ni el contacto);
+    la marca de la propia empresa sí se acepta.
 
 ## Preguntas abiertas para el dueño (no se inventó ninguna regla)
 1. **Interesados necesita tablas que `docs/bd/modelo.txt` no tiene.** Una fila por contacto y evento (`etapa` datos o dia, `dia`, `clave` de la

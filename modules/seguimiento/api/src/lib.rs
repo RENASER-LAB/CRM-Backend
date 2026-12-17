@@ -96,8 +96,15 @@ pub struct RegistroLanding {
     /// con la misma vía devuelve el mismo resultado.
     pub id_externo: String,
     pub via: ViaLead,
+    /// La marca de la oportunidad. **Debe ser de la empresa**: seguimiento lo comprueba con la API de empresas y una marca de otra
+    /// empresa o inexistente es [`ErrorRegistro::DatoInvalido`] con `marca_id`, sin guardar nada.
     pub marca_id: MarcaId,
+    /// La campaña de la que llegó. **Precondición de quien llama:** debe ser una campaña de la misma empresa y marca. Todavía no hay
+    /// tabla de campañas en esta base, así que seguimiento no lo puede comprobar; el receptor de captación (spec 024) la resuelve
+    /// por su código público y es quien responde por ella.
     pub campana_id: Option<CampanaId>,
+    /// El producto de la oportunidad. **Precondición de quien llama:** debe ser un producto de la misma empresa y marca. Todavía no
+    /// hay tabla de productos, así que seguimiento no lo comprueba.
     pub producto_id: Option<Uuid>,
     /// El código público de la campaña, tal como llegó (hasta 60 caracteres).
     pub codigo_campana: Option<String>,

@@ -101,7 +101,7 @@ mod reloj;
 
 pub use asesores::AsesoresPorApi;
 pub use contactos::ContactosPorApi;
-pub use empresas::EmpresasPorApi;
+pub use empresas::{EmpresasPorApi, EmpresasYMarcasPorApi};
 pub use escritura::EscrituraSeguimientoPg;
 pub use lectura::LecturaSeguimientoPg;
 pub use reloj::RelojDelSistema;
