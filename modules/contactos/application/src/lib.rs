@@ -6,7 +6,7 @@ pub mod ports;
 pub mod use_cases;
 pub mod vista;
 
-pub use busqueda::BusquedaContactos;
+pub use busqueda::{BusquedaContactos, BusquedaPorPersona};
 /// El id de una identidad: los adaptadores de entrada lo reciben de la ruta y lo pasan al caso de uso sin conocer el dominio.
 pub use contactos_domain::IdentidadId;
 pub use ports::inbound::{

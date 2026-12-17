@@ -4,11 +4,13 @@
 
 use super::acceso::estado_empresa;
 use super::error::ErrorContactos;
-use crate::busqueda::BusquedaContactos;
+use crate::busqueda::{BusquedaContactos, BusquedaPorPersona};
 use crate::ports::inbound::{ConsultasContactos, FiltroContactos};
 use crate::ports::outbound::{ConsultaEmpresa, EstadoEmpresa, LeerContactos, LeerResumenContacto};
 use crate::vista::{ContactoItem, ContactoVista};
-use contactos_api::{ConsultaContactos, ContactoResumen, ErrorResumenes, MAX_RESUMENES};
+use contactos_api::{
+    ConsultaContactos, ContactoResumen, ErrorBuscarContactos, ErrorResumenes, MAX_BUSQUEDA, MAX_RESUMENES,
+};
 use kernel::{Acceso, Actor, ContactoId, EmpresaId, ErrorAlmacen, Pagina, Permiso};
 
 /// Las consultas, genéricas sobre el almacén de lectura y la consulta a empresas (DIP).
@@ -107,5 +109,23 @@ where
             return Ok(Vec::new());
         }
         Ok(self.lectura.resumenes(empresa, contactos).await?)
+    }
+
+    /// Normaliza con [`BusquedaPorPersona::desde`] y busca con [`LeerResumenContacto::buscar`], con el límite acotado a
+    /// [`MAX_BUSQUEDA`]. Un texto corto o un límite de 0 no tocan la base. Sin actor: quien llama ya decidió el permiso.
+    async fn buscar(
+        &self,
+        empresa: EmpresaId,
+        texto: &str,
+        limite: u16,
+    ) -> Result<Vec<ContactoResumen>, ErrorBuscarContactos> {
+        let busqueda = BusquedaPorPersona::desde(texto).map_err(|_| ErrorBuscarContactos::TextoInvalido)?;
+        let (Some(busqueda), 1..) = (busqueda, limite) else {
+            return Ok(Vec::new());
+        };
+        Ok(self
+            .lectura
+            .buscar(empresa, &busqueda, limite.min(MAX_BUSQUEDA))
+            .await?)
     }
 }
