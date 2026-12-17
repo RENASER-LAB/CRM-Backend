@@ -23,3 +23,7 @@ ALTER TABLE seguimiento.interacciones
     ADD CONSTRAINT interacciones_autor_valido CHECK (autor_tipo IN ('equipo'));
 
 ALTER TABLE seguimiento.interacciones FORCE ROW LEVEL SECURITY;
+
+-- El comentario que dejó la 0007 en `autor_id` nombraba al bot: queda sin él.
+COMMENT ON COLUMN seguimiento.interacciones.autor_id IS
+    'Persona del equipo que la registró (usuarios.usuarios); nula si la escribió el sistema. La base solo exige que exista: un admin de plataforma puede no ser miembro de la empresa.';
