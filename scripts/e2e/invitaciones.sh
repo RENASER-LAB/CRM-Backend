@@ -80,6 +80,10 @@ probar_invitaciones() {
   pedir_como "$ROSA_INV" POST /v1/invitaciones/aceptar "{\"token\":\"$(printf '0%.0s' {1..64})\"}"; esperar "un token inventado es 404" 404
   [[ $CUERPO == "$MENSAJE_DE_SIEMPRE" ]] && echo "  ✔ el error es el mismo, sin revelar por qué" || { echo "  ✘ el error cambia según el motivo"; FALLAS=$((FALLAS+1)); }
 
+  # Aceptación: 013-R14 — entre dos envíos pasa al menos un minuto. Para no esperarlo, el dueño de la tabla atrasa ese envío en la base
+  # de prueba.
+  pedir_como "$ROSA_INV" POST "$URL/$ANA_INV/reenviar"; esperar "reenviar enseguida no se puede (429)" 429 .error.codigo envio_muy_reciente
+  LOG=$EMPRESA sql_dueno "UPDATE usuarios.invitaciones SET ultimo_envio_en = ultimo_envio_en - interval '2 minutes' WHERE id = '$ANA_INV'"
   # Aceptación: 013-R6 — reenviar cambia el token y el anterior deja de servir.
   pedir_como "$ROSA_INV" POST "$URL/$ANA_INV/reenviar"; esperar "Rosa reenvía la invitación de Ana" 200 .envios 2
   CORREOS_DE_INVITACIONES=$((CORREOS_DE_INVITACIONES+1))
