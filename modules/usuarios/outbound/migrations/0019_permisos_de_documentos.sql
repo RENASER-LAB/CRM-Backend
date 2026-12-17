@@ -1,7 +1,7 @@
 -- Spec 025 (RAG de documentos para la IA): los permisos `documentos:ver` y `documentos:manejar`. Esta migración los suma al
 -- catálogo (`kernel::Permiso` tiene los mismos códigos, con las mismas descripciones, y una prueba de integración los compara)
--- y los da a los roles base de las empresas que ya existen, igual que la 0009. El número 0017 lo usa otra pieza; se acepta el
--- salto.
+-- y los da a los roles base de las empresas que ya existen, igual que la 0009. Los números 0017 (fase 5) y 0018 (spec 023)
+-- son de otras piezas; se acepta el salto.
 --
 -- Permisos iniciales, los mismos de `usuarios_domain::permisos_iniciales` (decisión del dueño, 2026-12-17, Q7): el
 -- Administrador y Coordinación de marketing, los dos; Gerencia, solo `documentos:ver`; Marketing y Atención al cliente,
