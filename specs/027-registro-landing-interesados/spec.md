@@ -124,7 +124,7 @@ resultado sea `Creado`. Repetir un `id_externo` ya registrado devuelve el lead a
 4. **[027-A4]** Dado el mismo `id_externo` dos veces, entonces la segunda devuelve el lead anterior con `SinCambios` y hay una sola fila de cada
    cosa; con ocho pedidos a la vez, también.
 5. **[027-A5]** Dado un contacto con una oportunidad abierta en la marca, cuando se registra con otro `id_externo`, entonces se reusa la
-   oportunidad (dos leads, 4 tareas) y queda una nota del sistema por cada registro nuevo, sin marcarla como atendida; con otra marca o con la anterior cerrada, se crea otra; ocho a la vez dejan una sola abierta.
+   oportunidad (dos leads, 4 tareas) y queda una nota del sistema por cada registro nuevo, sin marcarla como atendida; con otra marca o con la anterior cerrada (aunque se cierre mientras llega el registro), se crea otra; ocho a la vez dejan una sola abierta.
 6. **[027-A6]** Dadas dos empresas, entonces el mismo teléfono son dos contactos, `crm_app` de una no ve ni escribe el lead de la otra y una
    empresa inexistente o suspendida es `EmpresaNoDisponible`.
 7. **[027-A7]** Dados datos inválidos (teléfono sin `+`, nombre de una letra, correo roto, `id_externo` vacío o larguísimo, pregunta repetida,
@@ -143,7 +143,7 @@ resultado sea `Creado`. Repetir un `id_externo` ya registrado devuelve el lead a
     contacto nuevo; y si contactos termina pero falla el guardado del lead, repetir con el mismo `id_externo` completa el registro sin duplicar contacto,
     aceptación, lead ni oportunidad.
 16. **[027-A16]** Dado un registro con una marca de otra empresa o que no existe, entonces `DatoInvalido{campo: "marca_id"}` y no se guarda nada (ni el contacto);
-    la marca de la propia empresa sí se acepta. Además la base misma rechaza (clave foránea `leads_marca`) un lead con una marca inexistente o de otra empresa.
+    la marca de la propia empresa sí se acepta, también si está archivada. Además la base misma rechaza (clave foránea `leads_marca`) un lead con una marca inexistente o de otra empresa.
 17. **[027-A17]** Dado un registro incompleto de una persona nueva, entonces queda su contacto, consentimiento, lead sin `completado_en`, oportunidad y cadencia
     (`Creado { completo: false }`); un formulario de Meta es siempre completo.
 18. **[027-A18]** Dado un lead incompleto y el mismo `id_externo` completo, entonces se completa el mismo lead (`Completado`): respuestas nuevas (la última vale),

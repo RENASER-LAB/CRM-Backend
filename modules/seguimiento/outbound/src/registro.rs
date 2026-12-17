@@ -153,11 +153,13 @@ impl EscrituraSeguimientoPg {
                 id
             }
             None => {
-                // En la misma sentencia deja la nota en su historial: sin `autor_id`, porque la escribe el sistema.
+                // En la misma sentencia deja la nota en su historial: sin `autor_id`, porque la escribe el sistema. Con `FOR SHARE`
+                // espera a quien la esté cerrando: sin él, el lead y la nota podrían quedar en una oportunidad recién cerrada.
                 let abierta: Option<Uuid> = sqlx::query_scalar(
                     "WITH abierta AS (
                          SELECT id FROM seguimiento.oportunidades
-                         WHERE empresa_id = $1 AND contacto_id = $2 AND marca_id = $3 AND etapa NOT IN ('cliente', 'perdido')),
+                         WHERE empresa_id = $1 AND contacto_id = $2 AND marca_id = $3 AND etapa NOT IN ('cliente', 'perdido')
+                         FOR SHARE),
                      nota AS (
                          INSERT INTO seguimiento.interacciones (empresa_id, contacto_id, oportunidad_id, tipo, texto, creado_en)
                          SELECT $1, $2, id, 'nota', $4, $5 FROM abierta)
@@ -173,7 +175,7 @@ impl EscrituraSeguimientoPg {
                 .map_err(error_almacen)?;
                 match abierta {
                     Some(id) => id,
-                    // Se cerró entre el choque y la lectura: la transacción se deshace al soltarla y se vuelve a intentar.
+                    // Se cerró entre el choque y la lectura (también mientras esperaba): la transacción se deshace al soltarla y se vuelve a intentar.
                     None => return Ok(Intento::Reintentar),
                 }
             }

@@ -107,6 +107,7 @@ fn registro(empresa: &str, id: &str, telefono: &str) -> RegistroLanding {
         },
         origen: OrigenLanding {
             utm_source: Some("meta".into()),
+            utm_term: Some("crecimiento personal".into()),
             fbclid: Some("IwAR-abc".into()),
             ..OrigenLanding::default()
         },
@@ -266,6 +267,7 @@ async fn un_registro_completo_deja_contacto_prueba_de_consentimiento_lead_y_opor
     );
     let datos: serde_json::Value = serde_json::from_str(&l.6).unwrap();
     assert_eq!(datos["origen"]["utm_source"], "meta");
+    assert_eq!(datos["origen"]["utm_term"], "crecimiento personal");
     assert_eq!(datos["codigo_campana"], "abc12345");
     assert!(
         !l.6.contains("Ana") && !l.6.contains("correo.com"),
@@ -923,6 +925,69 @@ async fn sigue_esperando<T>(tarea: &mut tokio::task::JoinHandle<T>) -> bool {
     tokio::time::timeout(std::time::Duration::from_millis(500), tarea)
         .await
         .is_err()
+}
+
+#[tokio::test]
+async fn si_la_oportunidad_se_cierra_mientras_llega_el_registro_se_crea_otra() {
+    // Aceptación: 027-A5
+    // Quien cierra ya tiene el candado de la oportunidad y todavía no la cambió (`FOR NO KEY UPDATE`, como un `UPDATE` en curso). El
+    // registro la encuentra abierta y tiene que esperar: sin su `FOR SHARE`, el lead y la nota quedarían en una ya cerrada.
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app, &pool).await;
+    let s = servicio(&pool);
+    let uno = s
+        .registrar(empresa_de(&e), registro(&e, "reg-1", &tel(86)))
+        .await
+        .unwrap();
+    let mut cierre = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
+    sqlx::query("SELECT 1 FROM seguimiento.oportunidades WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(uno.oportunidad.valor())
+        .fetch_one(&mut *cierre)
+        .await
+        .unwrap();
+    let mut tarea = tokio::spawn({
+        let (s, e) = (Arc::clone(&s), e.clone());
+        async move { s.registrar(empresa_de(&e), registro(&e, "reg-2", &tel(86))).await }
+    });
+    assert!(
+        sigue_esperando(&mut tarea).await,
+        "el registro espera a quien cierra"
+    );
+    sqlx::query("UPDATE seguimiento.oportunidades SET etapa = 'perdido', motivo_perdida = 'No contesta' WHERE id = $1")
+        .bind(uno.oportunidad.valor())
+        .execute(&mut *cierre)
+        .await
+        .unwrap();
+    cierre.commit().await.unwrap();
+    let dos = tarea.await.unwrap().unwrap();
+    assert_ne!(dos.oportunidad, uno.oportunidad, "cerrada la anterior, crea otra");
+    assert!(
+        notas(&pool, &e, &uno).await.is_empty(),
+        "la cerrada no recibe la nota"
+    );
+    assert_eq!(contar(&pool, &e, "seguimiento.leads").await, 2);
+}
+
+#[tokio::test]
+async fn una_marca_archivada_todavia_recibe_registros() {
+    // Aceptación: 027-A16
+    // Decisión del dueño (2026-12-17): si una landing vieja sigue publicada, la persona no se pierde.
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app, &pool).await;
+    let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
+    let archivadas = sqlx::query("UPDATE empresas.marcas SET estado = 'archivada' WHERE id = $1")
+        .bind(marca(&e, 1).valor())
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .rows_affected();
+    tx.commit().await.unwrap();
+    assert_eq!(archivadas, 1);
+    let r = servicio(&pool)
+        .registrar(empresa_de(&e), registro(&e, "reg-1", &tel(87)))
+        .await
+        .unwrap();
+    assert_eq!(r.resultado, ResultadoRegistro::Creado { completo: true });
 }
 
 #[tokio::test]
