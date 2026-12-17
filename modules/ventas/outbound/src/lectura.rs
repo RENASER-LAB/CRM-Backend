@@ -8,9 +8,10 @@ use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
-use ventas_api::{ItemPedidoId, PedidoId, ProductoId};
+use ventas_api::{ItemPedidoId, PagoId, PedidoId, ProductoId};
 use ventas_application::ports::outbound::{
-    CifrasDeCobro, LeerCobros, LeerCompras, LeerProductos, PagoDeCifras, PreguntaDeCompra, ProductoDeLista,
+    CifrasDeCobro, ComprobanteDePago, LeerCobros, LeerCompras, LeerComprobantes, LeerProductos, PagoDeCifras,
+    PreguntaDeCompra, ProductoDeLista,
 };
 use ventas_domain::{EstadoPago, Moneda, TipoProducto, Via};
 
@@ -227,5 +228,32 @@ impl LeerCompras for LecturaVentasPg {
                 despues_de,
             })
             .collect())
+    }
+}
+
+impl LeerComprobantes for LecturaVentasPg {
+    /// El comprobante del pago y las marcas de los productos de su pedido, en una consulta; `None` si el pago no es de la empresa.
+    async fn del_pago(
+        &self,
+        empresa: EmpresaId,
+        pago: PagoId,
+    ) -> Result<Option<ComprobanteDePago>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let fila: Option<(Option<Uuid>, Vec<Uuid>)> = sqlx::query_as(
+            "SELECT g.comprobante_id,
+                    COALESCE((SELECT array_agg(DISTINCT pr.marca_id) FROM ventas.pedido_items i
+                               JOIN ventas.productos pr ON pr.empresa_id = i.empresa_id AND pr.id = i.producto_id
+                              WHERE i.empresa_id = g.empresa_id AND i.pedido_id = g.pedido_id), '{}') AS marcas
+             FROM ventas.pagos g WHERE g.empresa_id = $1 AND g.id = $2",
+        )
+        .bind(empresa.valor())
+        .bind(pago.valor())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        Ok(fila.map(|(comprobante, marcas)| ComprobanteDePago {
+            comprobante,
+            marcas: marcas.into_iter().map(MarcaId::desde).collect(),
+        }))
     }
 }

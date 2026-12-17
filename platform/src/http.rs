@@ -200,6 +200,18 @@ impl ErrorHttp {
         }
     }
 
+    /// 503 con un código y un mensaje propios: una función del servicio no está disponible porque falta configurarla (por
+    /// ejemplo, dónde guardar archivos). Distinto de [`ErrorHttp::no_disponible`], que es la base caída y se reintenta.
+    pub fn no_disponible_con(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self {
+            estado: StatusCode::SERVICE_UNAVAILABLE,
+            codigo,
+            mensaje: mensaje.into(),
+            campo: None,
+            existente: None,
+        }
+    }
+
     /// 500: algo falló adentro. El detalle ya se registró en las trazas.
     pub fn interno() -> Self {
         Self {

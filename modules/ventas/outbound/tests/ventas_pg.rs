@@ -14,12 +14,13 @@ use sqlx::{AssertSqlSafe, PgConnection};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use uuid::Uuid;
 use ventas_api::{ConsultaVentas, ItemNuevo, PedidoId, PreguntaDeCobro, ProductoId};
+use ventas_application::ports::outbound::{LeerComprobantes, Objetivo, ResolverPedido};
 use ventas_application::{
     ComandosVentas, DatosEnlace, DatosPago, DatosPedido, DatosProducto, DatosReembolso, ErrorServicioVentas,
     MontoDelEnlace, Revision,
 };
 use ventas_domain::ErrorVentas;
-use ventas_outbound::{AlCambiarPedido, CambioDePedido, TipoDeCambio};
+use ventas_outbound::{AlCambiarPedido, CambioDePedido, EscrituraVentasPg, LecturaVentasPg, TipoDeCambio};
 
 /// Crea un producto de S/ 280 a la venta con el servicio.
 async fn producto(s: &impl ComandosVentas, e: &Entorno) -> ProductoId {
@@ -880,4 +881,52 @@ async fn los_productos_se_leen_por_id_y_por_marca_y_las_compras_posteriores_en_u
         vec![(evento, e.contacto)],
         "solo la del producto distinto y anterior a la compra"
     );
+}
+
+#[tokio::test]
+async fn las_marcas_y_la_captura_de_un_pago_se_leen_para_ocultar_lo_que_no_se_ve() {
+    // Seguridad: marca y comprobante de un pago
+    let Some(b) = bases().await else { return };
+    let (e, otra, s) = (entorno(&b).await, entorno(&b).await, servicio(&b, None));
+    let pedido = pedido(&s, &e, producto(&s, &e).await).await;
+    let todo = actor(&e, 2, &TODOS);
+    let pago = s
+        .registrar_pago(
+            &todo,
+            e.empresa,
+            pedido.id,
+            captura(14_000, None, Some(e.archivo)),
+        )
+        .await
+        .unwrap();
+    s.revisar_pago(&todo, e.empresa, pago.id, Revision::Aprobar)
+        .await
+        .unwrap();
+    let pide = actor(&e, 0, &[Permiso::ReembolsosRegistrar]);
+    let datos = DatosReembolso {
+        monto_centimos: 100,
+        motivo: "x".into(),
+    };
+    let reembolso = s
+        .registrar_reembolso(&pide, e.empresa, pago.id, datos)
+        .await
+        .unwrap();
+    let escritura = EscrituraVentasPg::nuevo(b.app.clone());
+    for objetivo in [
+        Objetivo::Pedido(pedido.id),
+        Objetivo::Pago(pago.id),
+        Objetivo::Reembolso(reembolso.id),
+    ] {
+        let marcas = escritura.marcas_de(e.empresa, objetivo).await.unwrap();
+        assert_eq!(marcas, Some(vec![e.marca]), "{objetivo:?}");
+        assert_eq!(
+            escritura.marcas_de(otra.empresa, objetivo).await.unwrap(),
+            None,
+            "de otra empresa no existe: {objetivo:?}"
+        );
+    }
+    let lectura = LecturaVentasPg::nuevo(b.app.clone());
+    let c = lectura.del_pago(e.empresa, pago.id).await.unwrap().unwrap();
+    assert_eq!((c.comprobante, c.marcas), (Some(e.archivo), vec![e.marca]));
+    assert!(lectura.del_pago(otra.empresa, pago.id).await.unwrap().is_none());
 }

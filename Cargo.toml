@@ -163,4 +163,9 @@ publicaciones-outbound = { path = "modules/publicaciones/outbound" }
 ventas-api = { path = "modules/ventas/api" }
 ventas-domain = { path = "modules/ventas/domain" }
 ventas-application = { path = "modules/ventas/application" }
+ventas-inbound = { path = "modules/ventas/inbound" }
 ventas-outbound = { path = "modules/ventas/outbound" }
+eventos-api = { path = "modules/eventos/api" }
+eventos-domain = { path = "modules/eventos/domain" }
+eventos-application = { path = "modules/eventos/application" }
+eventos-outbound = { path = "modules/eventos/outbound" }

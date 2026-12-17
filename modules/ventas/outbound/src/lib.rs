@@ -19,6 +19,7 @@ mod enganche;
 mod escritura;
 mod filas;
 mod lectura;
+mod otros_modulos;
 mod pedidos;
 mod reloj;
 
@@ -27,6 +28,7 @@ pub use en_transaccion::{crear_pedido_en, crear_producto_de_evento_en};
 pub use enganche::{AlCambiarPedido, CambioDePedido, ItemDelPedido, SinEnganche, TipoDeCambio};
 pub use escritura::EscrituraVentasPg;
 pub use lectura::LecturaVentasPg;
+pub use otros_modulos::{CapturasEnArchivos, MarcasVisiblesDeUsuarios};
 pub use reloj::RelojDelSistema;
 
 use sqlx::migrate::Migrator;

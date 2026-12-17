@@ -6,7 +6,9 @@ use kernel::{Actor, ContactoId, EmpresaId, ErrorAlmacen, MarcaId, Membresia, Per
 use plataforma::bd;
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
-use ventas_application::ports::outbound::{ConsultaEmpresa, EstadoEmpresa, SeparacionDelPedido};
+use ventas_application::ports::outbound::{
+    ConsultaEmpresa, EstadoEmpresa, LeerMarcasVisibles, SeparacionDelPedido, SinAlmacenDeCapturas,
+};
 use ventas_application::{ServicioComandosVentas, ServicioConsultasVentas};
 use ventas_outbound::{AlCambiarPedido, EscrituraVentasPg, LecturaVentasPg, RelojDelSistema, SinEnganche};
 
@@ -224,8 +226,27 @@ impl SeparacionDelPedido for SeparacionFija {
     }
 }
 
-pub type Servicio<H = SinEnganche> =
-    ServicioComandosVentas<EscrituraVentasPg<H>, EmpresaActiva, RelojDelSistema, SeparacionFija>;
+pub struct MarcasTodas;
+
+impl LeerMarcasVisibles for MarcasTodas {
+    /// Todas las marcas, para cualquier persona.
+    async fn marcas_visibles(
+        &self,
+        _: EmpresaId,
+        _: UsuarioId,
+    ) -> Result<kernel::MarcasVisibles, ErrorAlmacen> {
+        Ok(kernel::MarcasVisibles::Todas)
+    }
+}
+
+pub type Servicio<H = SinEnganche> = ServicioComandosVentas<
+    EscrituraVentasPg<H>,
+    EmpresaActiva,
+    RelojDelSistema,
+    SeparacionFija,
+    MarcasTodas,
+    SinAlmacenDeCapturas,
+>;
 
 /// El servicio de comandos con la escritura real y la separación dada (50 % en las pruebas de eventos).
 pub fn servicio(b: &Bases, separacion: Option<u8>) -> Servicio {
@@ -234,6 +255,8 @@ pub fn servicio(b: &Bases, separacion: Option<u8>) -> Servicio {
         EmpresaActiva,
         RelojDelSistema,
         SeparacionFija(separacion),
+        MarcasTodas,
+        SinAlmacenDeCapturas,
     )
 }
 
@@ -244,6 +267,8 @@ pub fn servicio_con<H: AlCambiarPedido>(b: &Bases, enganche: H, separacion: Opti
         EmpresaActiva,
         RelojDelSistema,
         SeparacionFija(separacion),
+        MarcasTodas,
+        SinAlmacenDeCapturas,
     )
 }
 

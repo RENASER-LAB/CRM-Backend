@@ -3,13 +3,14 @@
 use crate::auditoria;
 use crate::enganche::AlCambiarPedido;
 use crate::escritura::{EscrituraVentasPg, error_al_guardar};
+use kernel::MarcaId;
 use kernel::{Autor, EmpresaId, ErrorAlmacen};
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::PgConnection;
 use uuid::Uuid;
 use ventas_api::{ItemPedidoId, PagoId, PedidoId};
 use ventas_application::ports::outbound::{
-    CrearPedido, ErrorGuardar, PedidoGuardado, PedidoPorGuardar, ResolverPedido,
+    CrearPedido, ErrorGuardar, Objetivo, PedidoGuardado, PedidoPorGuardar, ResolverPedido,
 };
 
 /// Inserta el pedido, sus ítems y su auditoría con la conexión de una transacción ya abierta y fijada a la empresa; no la
@@ -88,5 +89,45 @@ impl<H: AlCambiarPedido> ResolverPedido for EscrituraVentasPg<H> {
                 .await
                 .map_err(error_almacen)?;
         Ok(id.map(PedidoId::desde))
+    }
+
+    /// Las marcas de los productos del pedido del objetivo (el mismo, el de un pago o el de un reembolso), con la seguridad por
+    /// fila de la empresa; `None` si el objetivo no es de ella. No bloquea nada: es para ocultar antes de decidir.
+    async fn marcas_de(
+        &self,
+        empresa: EmpresaId,
+        objetivo: Objetivo,
+    ) -> Result<Option<Vec<MarcaId>>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let (sql, id) = match objetivo {
+            Objetivo::Pedido(p) => ("SELECT id FROM ventas.pedidos WHERE empresa_id = $1 AND id = $2", p.valor()),
+            Objetivo::Pago(g) => (
+                "SELECT pedido_id FROM ventas.pagos WHERE empresa_id = $1 AND id = $2",
+                g.valor(),
+            ),
+            Objetivo::Reembolso(r) => (
+                "SELECT g.pedido_id FROM ventas.reembolsos r JOIN ventas.pagos g ON g.empresa_id = r.empresa_id AND g.id = r.pago_id
+                 WHERE r.empresa_id = $1 AND r.id = $2",
+                r.valor(),
+            ),
+        };
+        let pedido: Option<Uuid> = sqlx::query_scalar(sql)
+            .bind(empresa.valor())
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+        let Some(pedido) = pedido else { return Ok(None) };
+        let marcas: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT pr.marca_id FROM ventas.pedido_items i
+             JOIN ventas.productos pr ON pr.empresa_id = i.empresa_id AND pr.id = i.producto_id
+             WHERE i.empresa_id = $1 AND i.pedido_id = $2",
+        )
+        .bind(empresa.valor())
+        .bind(pedido)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        Ok(Some(marcas.into_iter().map(MarcaId::desde).collect()))
     }
 }
