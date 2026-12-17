@@ -199,15 +199,15 @@ conexiones_ia E|Con qué cuenta de IA trabaja cada empresa: su suscripción de C
  nombre:text;proveedor:text=openai,deepseek;metodo:text=siwc,codex,clave_api#siwc y codex usan la suscripción de ChatGPT;titular_id:uuid?>membresias#Dueño de la cuenta de ChatGPT;cuenta:text?#Correo con que se vinculó;secreto_ref:text?#Dónde está guardada la llave. La llave nunca va en la base;estado:text=por_vincular,activa,sin_cupo,vencida,revocada;cupo_vuelve_en:timestamptz?;vinculada_en:timestamptz?;creado_en:timestamptz
  u empresa_id,nombre;u empresa_id,id,proveedor,metodo
 ia_rutas E|Qué conexión y qué modelo usa cada tarea, por empresa o por marca.
- tarea:text=texto,imagen,analisis,chatbot,embeddings;marca_id:uuid?>marcas#Vacío = toda la empresa;orden:smallint#1 es la principal, 2 el respaldo;conexion_id:uuid>conexiones_ia;proveedor:text=openai,deepseek;metodo:text=siwc,codex,clave_api;modelo:text
+ tarea:text=texto,imagen,analisis,embeddings;marca_id:uuid?>marcas#Vacío = toda la empresa;orden:smallint#1 es la principal, 2 el respaldo;conexion_id:uuid>conexiones_ia;proveedor:text=openai,deepseek;metodo:text=siwc,codex,clave_api;modelo:text
  k empresa_id,conexion_id,proveedor,metodo>conexiones_ia(empresa_id,id,proveedor,metodo)
- x proveedor y metodo también están en la conexión. Se repiten para que la base solo acepte el chatbot con DeepSeek y clave de API.
+ x proveedor y metodo también están en la conexión. Se repiten para amarrar la ruta a su conexión en la clave foránea y para que la base solo acepte los vectores (embeddings) con clave de API.
 ia_trabajos E|La cola de contenido y análisis. Con la suscripción va uno a la vez por conexión.
  tarea:text=texto,imagen,analisis;publicacion_id:uuid?>publicaciones;lamina_orden:smallint?#Qué lámina del carrusel: si falla, se repite solo esa;conexion_id:uuid?>conexiones_ia#Vacío hasta que empieza;solicitado_por:uuid?>membresias;estado:text=en_cola,en_curso,espera_cupo,terminado,fallido,cancelado;entrada:jsonb;resultado:jsonb?;intentos:smallint;siguiente_intento_en:timestamptz?;creado_en:timestamptz;terminado_en:timestamptz?
  k empresa_id,publicacion_id,lamina_orden>publicacion_laminas(empresa_id,publicacion_id,orden)
  x entrada y resultado guardan la foto de lo que se pidió y lo que respondió la IA.
 ia_ejecuciones E|Cada vez que trabaja un agente: modelo, costo y resultado.
- conversacion_id:uuid?>conversaciones#Si fue el chatbot;trabajo_id:uuid?>ia_trabajos#Si fue contenido o análisis;conexion_id:uuid>conexiones_ia;solicitado_por:uuid?>membresias;agente:text;modelo:text;estado:text=en_curso,terminada,fallida,cancelada;tokens_entrada:integer;tokens_salida:integer;costo_usd:numeric(12,6)?#Vacío con la suscripción: no se cobra por uso;motivo_fallo:text?=sin_sesion,sesion_vencida,limite_plan,modelo_no_disponible,tiempo,otro;iniciada_en:timestamptz;terminada_en:timestamptz?
+ trabajo_id:uuid?>ia_trabajos#Si fue contenido o análisis;conexion_id:uuid>conexiones_ia;solicitado_por:uuid?>membresias;agente:text;modelo:text;estado:text=en_curso,terminada,fallida,cancelada;tokens_entrada:integer;tokens_salida:integer;costo_usd:numeric(12,6)?#Vacío con la suscripción: no se cobra por uso;motivo_fallo:text?=sin_sesion,sesion_vencida,limite_plan,modelo_no_disponible,tiempo,otro;iniciada_en:timestamptz;terminada_en:timestamptz?
 ia_llamadas E|Cada herramienta que usó y si tenía permiso.
  ejecucion_id:uuid>ia_ejecuciones;orden:integer;herramienta:text;autorizada:boolean;aprobada_por:uuid?>membresias#Para acciones críticas;resultado:text=ok,error,denegada
  p empresa_id,ejecucion_id,orden
