@@ -1,32 +1,29 @@
-//! Lado del bot del adaptador de chats: reconocer un mensaje entrante, guardarlo (con su chat), guardar lo que dijo el bot y
-//! la calificación. Cada operación corre en una transacción fijada a su empresa y anota su fila de auditoría (como
-//! `sistema`) en esa MISMA transacción. Ningún `cambios` lleva el texto del mensaje ni el teléfono.
+//! Lado de la recepción del adaptador de chats: reconocer un mensaje entrante y guardarlo (con su chat). Cada operación corre en
+//! una transacción fijada a su empresa y anota su fila de auditoría (como `sistema`) en esa MISMA transacción. Ningún `cambios`
+//! lleva el texto del mensaje ni el teléfono.
 
 use crate::auditoria::{self, ENTIDAD_MENSAJE};
 use crate::escritura::EscrituraChatsPg;
 use conversaciones_application::EntranteRegistrado;
-use conversaciones_application::ports::outbound::{
-    CuentasDelBot, EntranteAGuardar, ErrorGuardar, GuardarCalificacion, GuardarEntrante,
-    GuardarMensajeDelBot, LineaDelBot, ReconocerEntrante,
-};
-use conversaciones_domain::{IdExterno, MensajeNuevo, NuevaCalificacion};
+use conversaciones_application::ports::outbound::{EntranteAGuardar, ErrorGuardar, GuardarEntrante, ReconocerEntrante};
+use conversaciones_domain::{IdExterno, MensajeNuevo};
 use kernel::{Autor, CanalId, ConversacionId, EmpresaId, ErrorAlmacen, MensajeId};
-use plataforma::bd::{error_almacen, transaccion_de};
+use plataforma::bd::{error_almacen, transaccion_de, viola_foranea};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 /// Abre el chat del contacto en ese número o, si ya hay uno abierto (el índice único parcial), le sube la fecha de su último
-/// mensaje y le refresca la copia del nombre y el teléfono. `xmax = 0` dice si la fila se acaba de crear. La comparten el bot
-/// (este archivo) y la cola de plantillas (`encolado.rs`). `$8` es la fecha del mensaje (nula: ahora) y `$9` dice si el mensaje
-/// viene del contacto: con `true` abre o renueva la ventana de 24 h (`ultimo_mensaje_contacto_en`); con `false` (lo que manda el
+/// mensaje y le refresca la copia del nombre y el teléfono. Todo chat nuevo nace `esperando`. `xmax = 0` dice si la fila se acaba
+/// de crear. La comparten la recepción (este archivo) y la cola de plantillas (`encolado.rs`). `$7` es la fecha del mensaje (nula:
+/// ahora) y `$8` dice si el mensaje viene del contacto: con `true` abre o renueva la ventana de 24 h (`ultimo_mensaje_contacto_en`); con `false` (lo que manda el
 /// sistema) la deja como estaba, y nula si el chat es nuevo (`GREATEST` ignora los nulos).
 pub(crate) const SQL_CHAT: &str = "INSERT INTO conversaciones.conversaciones AS c
         (empresa_id, contacto_id, canal_id, tema, estado, contacto_nombre, contacto_telefono,
          ultimo_mensaje_en, ultimo_mensaje_contacto_en)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::timestamptz, now()),
-            CASE WHEN $9 THEN COALESCE($8::timestamptz, now()) END)
+    VALUES ($1, $2, $3, $4, 'esperando', $5, $6, COALESCE($7::timestamptz, now()),
+            CASE WHEN $8 THEN COALESCE($7::timestamptz, now()) END)
     ON CONFLICT (empresa_id, contacto_id, canal_id) WHERE estado <> 'cerrada'
     DO UPDATE SET
         ultimo_mensaje_en = GREATEST(c.ultimo_mensaje_en, EXCLUDED.ultimo_mensaje_en),
@@ -48,26 +45,6 @@ const SQL_MENSAJE_ENTRANTE: &str = "INSERT INTO conversaciones.mensajes
 /// se entera de lo de otro.
 const SQL_EXISTENTE: &str = "SELECT conversacion_id, id FROM conversaciones.mensajes
     WHERE empresa_id = $1 AND canal_id = $2 AND id_externo = $3";
-
-/// Guarda el mensaje del bot en el chat, solo si el chat es de la empresa y de ese número (`$7`), y le sube la fecha del último
-/// mensaje. Devuelve el id nuevo (si no estaba), si el chat existe y el id y el chat del mensaje que ya tenía ese `id_externo`
-/// en ese número (para que el caso de uso distinga un reintento del mismo chat de un id que es de otro chat).
-const SQL_MENSAJE_DEL_BOT: &str = "WITH chat AS (
-        SELECT id, canal_id FROM conversaciones.conversaciones WHERE empresa_id = $1 AND id = $2 AND canal_id = $7),
-    nuevo AS (
-        INSERT INTO conversaciones.mensajes
-            (empresa_id, conversacion_id, canal_id, autor_tipo, tipo, contenido, id_externo, enviado_en)
-        SELECT $1, chat.id, chat.canal_id, 'ia', $3, $4, $5, COALESCE($6::timestamptz, now()) FROM chat
-        ON CONFLICT (empresa_id, canal_id, id_externo) DO NOTHING
-        RETURNING id, enviado_en),
-    subir AS (
-        UPDATE conversaciones.conversaciones c SET ultimo_mensaje_en = GREATEST(c.ultimo_mensaje_en, n.enviado_en)
-        FROM nuevo n WHERE c.empresa_id = $1 AND c.id = $2 RETURNING c.id)
-    SELECT (SELECT id FROM nuevo), EXISTS (SELECT 1 FROM chat),
-           (SELECT m.id FROM conversaciones.mensajes m
-            WHERE m.empresa_id = $1 AND m.canal_id = $7 AND m.id_externo = $5),
-           (SELECT m.conversacion_id FROM conversaciones.mensajes m
-            WHERE m.empresa_id = $1 AND m.canal_id = $7 AND m.id_externo = $5)";
 
 /// El texto de un mensaje, a lo que guarda la base (`NULL` si no trae).
 fn contenido(m: &MensajeNuevo) -> Option<&str> {
@@ -106,29 +83,10 @@ impl ReconocerEntrante for EscrituraChatsPg {
     }
 }
 
-impl CuentasDelBot for EscrituraChatsPg {
-    /// Una sola sentencia: la función `conversaciones.linea_del_cliente` (migración 0001) fija `app.cliente_bot` y lee el
-    /// número cuyo `client_id` es ese; la política `del_cliente_bot` deja ver solo ese. Sin empresa fijada: de aquí sale.
-    async fn de_cliente(&self, cliente: &str) -> Result<Option<LineaDelBot>, ErrorAlmacen> {
-        let fila: Option<(Uuid, Uuid, String)> = sqlx::query_as(
-            "SELECT empresa_id, canal_id, telefono_e164 FROM conversaciones.linea_del_cliente($1)",
-        )
-        .bind(cliente)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(error_almacen)?;
-        Ok(fila.map(|(empresa, linea, telefono)| LineaDelBot {
-            empresa: EmpresaId::desde(empresa),
-            linea: CanalId::desde(linea),
-            telefono,
-        }))
-    }
-}
-
 impl GuardarEntrante for EscrituraChatsPg {
     /// En una transacción: abre o reutiliza el chat ([`SQL_CHAT`]) y guarda el mensaje ([`SQL_MENSAJE_ENTRANTE`]). Si otro
     /// pedido igual lo guardó antes (mismo `id_externo`), deshace todo —también un chat recién abierto— y responde con lo que
-    /// ya había. Anota `recibir_mensaje` con el id del chat y si fue nuevo.
+    /// ya había; un número que no es de la empresa es [`ErrorGuardar::LineaNoExiste`]. Anota `recibir_mensaje` con el id del chat y si fue nuevo.
     async fn guardar_entrante(
         &self,
         autor: &Autor,
@@ -142,14 +100,20 @@ impl GuardarEntrante for EscrituraChatsPg {
             .bind(e.contacto.valor())
             .bind(e.linea.valor())
             .bind(e.tema.codigo())
-            .bind(e.tema.estado_inicial().codigo())
             .bind(e.contacto_nombre.as_deref())
             .bind(e.contacto_telefono.as_deref())
             .bind(enviado_en)
             .bind(true)
             .fetch_one(&mut *tx)
             .await
-            .map_err(error_almacen)?;
+            .map_err(|fallo| {
+                // Un número que no es de la empresa rompe la clave foránea del chat.
+                if viola_foranea(&fallo, "conversaciones_canal") {
+                    ErrorGuardar::LineaNoExiste
+                } else {
+                    ErrorGuardar::Almacen(error_almacen(fallo))
+                }
+            })?;
         let mensaje: Option<Uuid> = sqlx::query_scalar(SQL_MENSAJE_ENTRANTE)
             .bind(empresa.valor())
             .bind(chat)
@@ -194,101 +158,5 @@ impl GuardarEntrante for EscrituraChatsPg {
             duplicado: false,
             chat_nuevo: nuevo,
         })
-    }
-}
-
-impl GuardarMensajeDelBot for EscrituraChatsPg {
-    /// Una sola sentencia ([`SQL_MENSAJE_DEL_BOT`]). Si el chat no es de la empresa, no existe; si el `id_externo` ya estaba en
-    /// ese chat, devuelve ese mensaje y no anota nada; si era de otro chat del número, es un conflicto (no un duplicado); si dos
-    /// pedidos iguales compiten, el que pierde lo busca con otra lectura.
-    async fn guardar_mensaje_del_bot(
-        &self,
-        autor: &Autor,
-        empresa: EmpresaId,
-        linea: CanalId,
-        conversacion: ConversacionId,
-        m: &MensajeNuevo,
-    ) -> Result<(MensajeId, bool), ErrorGuardar> {
-        let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let (nuevo, hay_chat, ya, ya_en): (Option<Uuid>, bool, Option<Uuid>, Option<Uuid>) =
-            sqlx::query_as(SQL_MENSAJE_DEL_BOT)
-                .bind(empresa.valor())
-                .bind(conversacion.valor())
-                .bind(m.tipo.codigo())
-                .bind(contenido(m))
-                .bind(m.id_externo.como_texto())
-                .bind(m.enviado_en)
-                .bind(linea.valor())
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(error_almacen)?;
-        if !hay_chat {
-            return Err(ErrorGuardar::NoExiste);
-        }
-        if let Some(id) = nuevo {
-            let despues = json!({"conversacion_id": conversacion.valor(), "tipo": m.tipo.codigo()});
-            let cambios = auditoria::cambios(Value::Null, despues)?;
-            let evento = auditoria::evento(
-                empresa,
-                autor,
-                "registrar_mensaje_del_bot",
-                ENTIDAD_MENSAJE,
-                Some(id),
-                cambios,
-            );
-            auditoria::anotar(&mut tx, &evento).await?;
-            tx.commit().await.map_err(error_almacen)?;
-            return Ok((MensajeId::desde(id), false));
-        }
-        // Ya estaba: es un reintento solo si es de ESTE chat. Si otro pedido igual lo guardó entre la lectura y el insert, se
-        // busca con otra lectura. Un id que es de otro chat del número no es un duplicado de este: conflicto.
-        let (en_chat, id) = match (ya_en, ya) {
-            (Some(chat), Some(id)) => (chat, id),
-            _ => existente(&mut tx, empresa, linea, m.id_externo.como_texto())
-                .await?
-                .map(|(c, m)| (c.valor(), m.valor()))
-                .ok_or(ErrorGuardar::IdExternoRepetido)?,
-        };
-        if en_chat != conversacion.valor() {
-            return Err(ErrorGuardar::IdExternoRepetido);
-        }
-        tx.commit().await.map_err(error_almacen)?;
-        Ok((MensajeId::desde(id), true))
-    }
-}
-
-impl GuardarCalificacion for EscrituraChatsPg {
-    /// Agrega la fila solo si el chat es de la empresa y de esa línea (`INSERT … SELECT` del chat); si no, no existe. Anota
-    /// `calificar` con la temperatura, sin la razón (puede nombrar a la persona).
-    async fn guardar_calificacion(
-        &self,
-        autor: &Autor,
-        empresa: EmpresaId,
-        linea: CanalId,
-        conversacion: ConversacionId,
-        c: &NuevaCalificacion,
-    ) -> Result<(), ErrorGuardar> {
-        let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let id: Option<Uuid> = sqlx::query_scalar(
-            "INSERT INTO conversaciones.calificaciones (empresa_id, conversacion_id, temperatura, razon)
-             SELECT c.empresa_id, c.id, $4, $5 FROM conversaciones.conversaciones c
-             WHERE c.empresa_id = $1 AND c.id = $2 AND c.canal_id = $3
-             RETURNING id",
-        )
-        .bind(empresa.valor())
-        .bind(conversacion.valor())
-        .bind(linea.valor())
-        .bind(c.temperatura.codigo())
-        .bind(c.razon.como_texto())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(error_almacen)?;
-        let id = id.ok_or(ErrorGuardar::NoExiste)?;
-        let despues = json!({"conversacion_id": conversacion.valor(), "temperatura": c.temperatura.codigo()});
-        let cambios = auditoria::cambios(Value::Null, despues)?;
-        let evento = auditoria::evento(empresa, autor, "calificar", "calificacion", Some(id), cambios);
-        auditoria::anotar(&mut tx, &evento).await?;
-        tx.commit().await.map_err(error_almacen)?;
-        Ok(())
     }
 }

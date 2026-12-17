@@ -1,6 +1,7 @@
-//! La cola de salida y el reenvío contra PostgreSQL de verdad (spec 017): el orden en que se bloquean la salida y el mensaje (para
-//! que el bot y el equipo a la vez no se interbloqueen, 40P01) y lo que el reenvío vuelve a comprobar. Cada prueba lleva el id de
-//! su escenario (`017-A#`).
+//! El reenvío de un mensaje fallido contra PostgreSQL de verdad (spec 017): el orden en que se bloquean la salida y el mensaje (para
+//! que quien envíe los mensajes, cuando exista, y el equipo a la vez no se interbloqueen, 40P01) y lo que el reenvío vuelve a
+//! comprobar en la base. Todavía nadie envía: el mensaje queda `fallido` por SQL, como lo dejaría quien envía. Cada prueba lleva el id
+//! de su escenario (`017-A#`).
 //!
 //! Necesitan la base de prueba (`TEST_DATABASE_URL` y `TEST_DATABASE_URL_MIGRACIONES`); sin ella se saltan, salvo con
 //! `EXIGIR_BD=1` (lo pone `scripts/verificar.sh`).
@@ -38,16 +39,13 @@ async fn enviar(m: &Mundo, chat: &str) -> String {
     v["id"].as_str().unwrap().to_owned()
 }
 
-/// El bot arrienda la cola y confirma ese mensaje con ese estado.
-async fn confirmar(m: &Mundo, id: &str, estado: &str) {
-    let (s, v) = m
-        .del_bot(
-            Method::POST,
-            &format!("cola-salida/{id}/confirmacion"),
-            Some(json!({"estado": estado})),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+/// Deja el mensaje `fallido` y su salida `terminada`, como lo dejaría quien envía (todavía no existe): lo escribe el dueño de las tablas.
+async fn dejar_fallido(m: &Mundo, id: &str) {
+    m.sql(&format!(
+        "UPDATE conversaciones.mensajes SET estado_entrega = 'fallido' WHERE id = '{id}';
+         UPDATE conversaciones.salidas SET estado = 'terminada' WHERE mensaje_id = '{id}'"
+    ))
+    .await;
 }
 
 /// Una transacción del dueño de las tablas fijada a la empresa, que la prueba usa para sostener un candado o para mirar si otro lo
@@ -86,50 +84,12 @@ fn lanzar(
 }
 
 #[tokio::test]
-async fn confirmar_bloquea_primero_la_salida_y_despues_el_mensaje() {
-    // Aceptación: 017-A48
-    let Some(m) = Mundo::montar().await else { return };
-    let chat = m.chat_de(&m.ana.0).await;
-    let id = enviar(&m, &chat).await;
-    m.del_bot(Method::POST, "cola-salida/arrendar", None).await;
-    // Alguien tiene la salida de ese mensaje. La confirmación del bot se queda esperándola...
-    let mut tx = tx_dueno(&m).await;
-    sqlx::query("SELECT 1 FROM conversaciones.salidas WHERE mensaje_id = $1 FOR UPDATE")
-        .bind(Uuid::parse_str(&id).unwrap())
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
-    let tarea = lanzar(
-        &m,
-        &m.bot,
-        Method::POST,
-        m.ruta_bot(&format!("cola-salida/{id}/confirmacion")),
-        Some(json!({"estado": "enviado"})),
-    );
-    tokio::time::sleep(ESPERA).await;
-    assert!(!tarea.is_finished(), "la confirmación espera la salida");
-    // ...y mientras espera NO tiene el mensaje: si lo tuviera, quien tiene la salida y quiere el mensaje se interbloquearía con ella.
-    assert!(
-        !esta_bloqueada(&m, "mensajes", "id", &id).await,
-        "confirmar bloqueó el mensaje antes que la salida"
-    );
-    tx.rollback().await.unwrap();
-    let (s, v, _) = tarea.await.unwrap();
-    assert_eq!(
-        (s, v["estado"].as_str()),
-        (StatusCode::OK, Some("enviado")),
-        "{v}"
-    );
-}
-
-#[tokio::test]
 async fn reenviar_bloquea_primero_la_salida_y_despues_el_mensaje() {
     // Aceptación: 017-A48
     let Some(m) = Mundo::montar().await else { return };
     let chat = m.chat_de(&m.ana.0).await;
     let id = enviar(&m, &chat).await;
-    m.del_bot(Method::POST, "cola-salida/arrendar", None).await;
-    confirmar(&m, &id, "fallido").await;
+    dejar_fallido(&m, &id).await;
     let mut tx = tx_dueno(&m).await;
     sqlx::query("SELECT 1 FROM conversaciones.salidas WHERE mensaje_id = $1 FOR UPDATE")
         .bind(Uuid::parse_str(&id).unwrap())
@@ -152,96 +112,6 @@ async fn reenviar_bloquea_primero_la_salida_y_despues_el_mensaje() {
     tx.rollback().await.unwrap();
     let (s, v, _) = tarea.await.unwrap();
     assert_eq!(s, StatusCode::OK, "{v}");
-}
-
-#[tokio::test]
-async fn arrendar_tiene_la_salida_cuando_espera_el_mensaje() {
-    // Aceptación: 017-A48
-    let Some(m) = Mundo::montar().await else { return };
-    let chat = m.chat_de(&m.ana.0).await;
-    let id = enviar(&m, &chat).await;
-    // Un arriendo vencido que agotó sus intentos: arrendar lo da por fallido (toca la salida y después el mensaje).
-    m.sql(&format!(
-        "UPDATE conversaciones.salidas SET estado = 'arrendada', intentos = 5, arrendada_hasta = now() - interval '1 minute' WHERE mensaje_id = '{id}'"
-    ))
-    .await;
-    let mut tx = tx_dueno(&m).await;
-    sqlx::query("SELECT 1 FROM conversaciones.mensajes WHERE id = $1 FOR UPDATE")
-        .bind(Uuid::parse_str(&id).unwrap())
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
-    let tarea = lanzar(&m, &m.bot, Method::POST, m.ruta_bot("cola-salida/arrendar"), None);
-    tokio::time::sleep(ESPERA).await;
-    assert!(!tarea.is_finished(), "arrendar espera el mensaje");
-    // Quien la espera ya tiene la salida: el orden es salida y después mensaje, el mismo de confirmar y reenviar.
-    assert!(
-        esta_bloqueada(&m, "salidas", "mensaje_id", &id).await,
-        "arrendar no había bloqueado la salida antes de esperar el mensaje"
-    );
-    tx.rollback().await.unwrap();
-    let (s, v, _) = tarea.await.unwrap();
-    assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(
-        m.contar("mensajes", &format!("id = '{id}' AND estado_entrega = 'fallido'"))
-            .await,
-        1
-    );
-}
-
-#[tokio::test]
-async fn arrendar_confirmar_y_reenviar_a_la_vez_no_se_interbloquean() {
-    // Aceptación: 017-A48
-    let Some(m) = Mundo::montar().await else { return };
-    let chat = m.chat_de(&m.ana.0).await;
-    let mut ids = Vec::new();
-    for _ in 0..6 {
-        let id = enviar(&m, &chat).await;
-        m.sql(&format!(
-            "UPDATE conversaciones.salidas SET estado = 'arrendada', intentos = 5, arrendada_hasta = now() - interval '1 minute' WHERE mensaje_id = '{id}'"
-        ))
-        .await;
-        ids.push(id);
-    }
-    for _ in 0..4 {
-        let mut tareas = Vec::new();
-        for id in &ids {
-            tareas.push(lanzar(
-                &m,
-                &m.bot,
-                Method::POST,
-                m.ruta_bot("cola-salida/arrendar"),
-                None,
-            ));
-            tareas.push(lanzar(
-                &m,
-                &m.bot,
-                Method::POST,
-                m.ruta_bot(&format!("cola-salida/{id}/confirmacion")),
-                Some(json!({"estado": "fallido"})),
-            ));
-            tareas.push(lanzar(
-                &m,
-                &m.ana.0,
-                Method::POST,
-                m.ruta(&format!("mensajes/{id}/reenviar")),
-                None,
-            ));
-        }
-        for t in tareas {
-            let (s, v, _) = t.await.unwrap();
-            assert!(
-                s == StatusCode::OK || s == StatusCode::CONFLICT,
-                "ni un 500 por interbloqueo: {s} {v}"
-            );
-        }
-        for id in &ids {
-            m.sql(&format!(
-                "UPDATE conversaciones.salidas SET estado = 'arrendada', intentos = 5, arrendada_hasta = now() - interval '1 minute' WHERE mensaje_id = '{id}'"
-            ))
-            .await;
-        }
-    }
 }
 
 #[tokio::test]
@@ -269,23 +139,22 @@ async fn reenviar_vuelve_a_comprobar_en_la_base_el_chat_y_la_plantilla() {
                 .await
         }
     };
-    // Un texto fallido de Ana: Luis no lo reenvía aunque el pedido llegue a la base; Ana sí.
+    // Un texto fallido de Ana: Luis no lo reenvía aunque el pedido llegue a la base.
     let chat = m.chat_de(&m.ana.0).await;
     let texto = enviar(&m, &chat).await;
-    m.del_bot(Method::POST, "cola-salida/arrendar", None).await;
-    confirmar(&m, &texto, "fallido").await;
+    dejar_fallido(&m, &texto).await;
     assert_eq!(
         reenviar(m.luis.1, &texto).await,
         Err(ErrorGuardar::ConflictoVersion)
     );
     assert_eq!(estado(texto.clone()).await, 1, "sigue fallido: nadie lo reenvió");
-    // El chat dejó de ser de Ana (lo devolvió al bot entre la lectura y el guardado): tampoco.
+    // El chat dejó de ser de Ana (se lo pasó a Luis entre la lectura y el guardado): ella tampoco.
     let (s, v) = m
         .como(
             &m.ana.0,
             Method::POST,
-            &format!("conversaciones/{chat}/devolver-al-bot"),
-            None,
+            &format!("conversaciones/{chat}/pasar"),
+            Some(json!({"a": m.luis.1, "nota": "te lo paso"})),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
@@ -294,14 +163,6 @@ async fn reenviar_vuelve_a_comprobar_en_la_base_el_chat_y_la_plantilla() {
         Err(ErrorGuardar::ConflictoVersion)
     );
     assert_eq!(estado(texto.clone()).await, 1);
-    assert_eq!(
-        m.contar(
-            "salidas",
-            &format!("mensaje_id = '{texto}' AND estado = 'terminada'")
-        )
-        .await,
-        1
-    );
     // Una plantilla fallida en otro chat de Ana: si la editan (vuelve a pendiente), ya no se reenvía, ni por la API (422) ni en la base.
     let chat = m.chat_de(&m.ana.0).await;
     let (s, v) = m
@@ -314,8 +175,7 @@ async fn reenviar_vuelve_a_comprobar_en_la_base_el_chat_y_la_plantilla() {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let con_plantilla = v["id"].as_str().unwrap().to_owned();
-    m.del_bot(Method::POST, "cola-salida/arrendar", None).await;
-    confirmar(&m, &con_plantilla, "fallido").await;
+    dejar_fallido(&m, &con_plantilla).await;
     m.sql(&format!(
         "UPDATE conversaciones.plantillas SET estado_meta = 'pendiente' WHERE id = '{}'",
         m.plantilla

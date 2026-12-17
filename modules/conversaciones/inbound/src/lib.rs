@@ -1,10 +1,8 @@
-//! Adaptador HTTP de chats: lee el pedido, llama a un caso de uso y arma la respuesta (ARCH-02). Dos grupos de rutas:
-//! las del equipo, que cuelgan de una empresa (`/v1/empresas/{empresa_id}/…`) y exigen la sesión de una persona, y las del bot
-//! externo (`/v1/bot/empresas/{empresa_id}/…`), que exigen su cuenta de servicio. Los `POST` están en `comandos` y `bot`, los
-//! `GET` en `consultas`.
+//! Adaptador HTTP de chats: lee el pedido, llama a un caso de uso y arma la respuesta (ARCH-02). Todas las rutas son del equipo:
+//! cuelgan de una empresa (`/v1/empresas/{empresa_id}/…`) y exigen la sesión de una persona. Los `POST` están en `comandos` y
+//! `administracion`, los `GET` en `consultas`.
 
 mod administracion;
-mod bot;
 mod comandos;
 mod consultas;
 mod dto;
@@ -12,7 +10,7 @@ mod error;
 
 use axum::Router;
 use axum::routing::{get, patch, post};
-use conversaciones_application::{AdministrarChats, ComandosBot, ComandosChats, ConsultasChats};
+use conversaciones_application::{AdministrarChats, ComandosChats, ConsultasChats};
 use std::sync::Arc;
 
 /// Las rutas del equipo: los comandos y las consultas que les pasa `apps/api`. Cada lado tiene su propio estado y las rutas de
@@ -36,10 +34,6 @@ where
         .route(
             "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}/pasar",
             post(comandos::pasar::<C>),
-        )
-        .route(
-            "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}/devolver-al-bot",
-            post(comandos::devolver_al_bot::<C>),
         )
         .route(
             "/v1/empresas/{empresa_id}/conversaciones/{conversacion_id}/resolver",
@@ -117,35 +111,4 @@ where
         )
         .with_state(administracion);
     de_comandos.merge(de_consultas).merge(de_administracion)
-}
-
-/// Las rutas del bot externo. `apps/api` las protege con el middleware de la cuenta de servicio, no con el de las personas.
-/// Van escritas completas, como las del equipo, para que la prueba de contrato las lea.
-pub fn rutas_bot<B: ComandosBot + 'static>(bot: Arc<B>) -> Router {
-    Router::new()
-        .route(
-            "/v1/bot/empresas/{empresa_id}/mensajes-entrantes",
-            post(bot::recibir::<B>),
-        )
-        .route(
-            "/v1/bot/empresas/{empresa_id}/conversaciones/{conversacion_id}/mensajes-del-bot",
-            post(bot::mensaje_del_bot::<B>),
-        )
-        .route(
-            "/v1/bot/empresas/{empresa_id}/conversaciones/{conversacion_id}/pase",
-            post(bot::pedir_pase::<B>),
-        )
-        .route(
-            "/v1/bot/empresas/{empresa_id}/conversaciones/{conversacion_id}/calificacion",
-            post(bot::calificar::<B>),
-        )
-        .route(
-            "/v1/bot/empresas/{empresa_id}/cola-salida/arrendar",
-            post(bot::arrendar::<B>),
-        )
-        .route(
-            "/v1/bot/empresas/{empresa_id}/cola-salida/{mensaje_id}/confirmacion",
-            post(bot::confirmar::<B>),
-        )
-        .with_state(bot)
 }

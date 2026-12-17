@@ -60,10 +60,9 @@ where
         }
     }
 
-    /// Lo que solo decide la plataforma: enlazar la cuenta de servicio del bot de un número (`client_id`) y aprobar o rechazar una
-    /// plantilla (`estado_meta`). Solo admin-plataforma ([`Actor::administrar_plataforma`]); el Administrador de la empresa
-    /// recibe «sin permiso» aunque tenga `chats:administrar`, así no puede apropiarse de la cuenta de otra empresa ni dar por
-    /// aprobado lo que Meta no aprobó. Se llama solo cuando el pedido trae el campo; la negación queda en las trazas.
+    /// Lo que solo decide la plataforma: aprobar o rechazar una plantilla (`estado_meta`). Solo admin-plataforma
+    /// ([`Actor::administrar_plataforma`]); el Administrador de la empresa recibe «sin permiso» aunque tenga `chats:administrar`,
+    /// así no puede dar por aprobado lo que Meta no aprobó. Se llama solo cuando el pedido trae el campo; la negación queda en las trazas.
     fn exigir_plataforma(actor: &Actor, empresa: EmpresaId) -> Result<(), ErrorChats> {
         match actor.administrar_plataforma().registrar(actor, Some(empresa)) {
             Acceso::Permitido => Ok(()),
@@ -142,8 +141,7 @@ where
             .await?)
     }
 
-    /// Primero el permiso (y, si trae `client_id`, que sea admin-plataforma), después los datos ([`NuevaLinea::nuevo`]) y el
-    /// responsable, y al final [`GuardarLinea::crear_linea`].
+    /// Primero el permiso, después los datos ([`NuevaLinea::nuevo`]) y el responsable, y al final [`GuardarLinea::crear_linea`].
     async fn crear_linea(
         &self,
         actor: &Actor,
@@ -151,15 +149,11 @@ where
         d: DatosLinea,
     ) -> Result<LineaVista, ErrorChats> {
         self.exigir(actor, empresa).await?;
-        if d.client_id.is_some() {
-            Self::exigir_plataforma(actor, empresa)?;
-        }
         let nueva = NuevaLinea::nuevo(
             &d.nombre,
             &d.telefono,
             d.marca_id,
             d.responsable_id,
-            d.client_id.as_deref(),
             &d.usos,
         )?;
         self.responsable_valido(empresa, nueva.responsable).await?;
@@ -169,8 +163,7 @@ where
             .map_err(|e| ErrorChats::para(actor, e))
     }
 
-    /// Lo mismo al editar: [`CambiosLinea::nuevo`], el responsable si cambia y [`GuardarLinea::editar_linea`] con la versión. El
-    /// `client_id` (también para quitarlo) es solo de admin-plataforma.
+    /// Lo mismo al editar: [`CambiosLinea::nuevo`], el responsable si cambia y [`GuardarLinea::editar_linea`] con la versión.
     async fn editar_linea(
         &self,
         actor: &Actor,
@@ -179,14 +172,10 @@ where
         d: CambiarLinea,
     ) -> Result<LineaVista, ErrorChats> {
         self.exigir(actor, empresa).await?;
-        if d.client_id.is_some() {
-            Self::exigir_plataforma(actor, empresa)?;
-        }
         let cambios = CambiosLinea::nuevo(
             d.nombre.as_deref(),
             d.marca_id,
             d.responsable_id,
-            d.client_id.as_ref().map(|c| c.as_deref()),
             d.usos.as_deref(),
         )?;
         self.responsable_valido(empresa, cambios.responsable.flatten())

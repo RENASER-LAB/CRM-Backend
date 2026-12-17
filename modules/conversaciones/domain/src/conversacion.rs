@@ -6,15 +6,12 @@
 use crate::error::{ErrorChat, ErrorDato};
 use crate::estados::{DestinoPase, EstadoConversacion, EstadoEntrega, MotivoCierre, Tema, TipoMensaje};
 use crate::mensajes::{MensajeDelEquipo, NuevoPase, Plantilla, Saliente};
-use crate::valores::{MotivoDePase, NotaDePase, ResumenDePase};
+use crate::valores::NotaDePase;
 use kernel::{CanalId, ContactoId, ConversacionId, UsuarioId, Version};
 use time::{Duration, OffsetDateTime};
 
 /// Hasta cuándo el equipo escribe texto libre: 24 h después del último mensaje del contacto (regla de WhatsApp).
 pub const VENTANA: Duration = Duration::hours(24);
-
-/// El motivo fijo del pase cuando una persona devuelve el chat al bot.
-pub const MOTIVO_DEVUELTO_AL_BOT: &str = "El equipo devolvió el chat al bot";
 
 /// ¿Sigue abierta la ventana de 24 h? Solo si el contacto escribió alguna vez y no pasaron más de 24 h desde su último mensaje.
 pub fn ventana_abierta(ultimo_mensaje_contacto: Option<OffsetDateTime>, ahora: OffsetDateTime) -> bool {
@@ -26,9 +23,7 @@ pub fn ventana_abierta(ultimo_mensaje_contacto: Option<OffsetDateTime>, ahora: O
 pub enum Accion {
     Tomar,
     Pasar,
-    DevolverAlBot,
     Resolver,
-    PedirPase,
 }
 
 impl Accion {
@@ -37,9 +32,7 @@ impl Accion {
         match self {
             Self::Tomar => "tomar",
             Self::Pasar => "pasar",
-            Self::DevolverAlBot => "devolver_al_bot",
             Self::Resolver => "resolver",
-            Self::PedirPase => "pedir_pase",
         }
     }
 }
@@ -81,14 +74,12 @@ pub struct Conversacion {
 }
 
 impl Conversacion {
-    /// Reconstruye el chat desde lo guardado. Revisa lo que la base también exige: un chat `equipo` tiene asesor, uno `bot`
-    /// o `esperando` no, y solo uno `cerrada` lleva motivo de cierre. Si no se cumple, el dato guardado está roto.
+    /// Reconstruye el chat desde lo guardado. Revisa lo que la base también exige: un chat `equipo` tiene asesor, uno
+    /// `esperando` no, y solo uno `cerrada` lleva motivo de cierre. Si no se cumple, el dato guardado está roto.
     pub fn reconstruir(d: DatosConversacion) -> Result<Self, ErrorDato> {
         let coherente = match d.estado {
             EstadoConversacion::Equipo => d.asesor.is_some() && d.motivo_cierre.is_none(),
-            EstadoConversacion::Bot | EstadoConversacion::Esperando => {
-                d.asesor.is_none() && d.motivo_cierre.is_none()
-            }
+            EstadoConversacion::Esperando => d.asesor.is_none() && d.motivo_cierre.is_none(),
             EstadoConversacion::Cerrada => d.motivo_cierre.is_some(),
         };
         if !coherente {
@@ -251,24 +242,6 @@ impl Conversacion {
                 a: Some(a),
                 destino: DestinoPase::Persona,
                 motivo: nota.como_texto().to_owned(),
-                resumen: None,
-            }),
-        })
-    }
-
-    /// Devolver al bot: solo quien lo tiene. El bot vuelve a responder y el chat queda libre (`bot`, sin asesor).
-    pub fn devolver_al_bot(&mut self, persona: UsuarioId) -> Result<Cambio, ErrorChat> {
-        self.exigir_de(persona)?;
-        self.estado = EstadoConversacion::Bot;
-        self.asesor = None;
-        Ok(Cambio {
-            accion: Accion::DevolverAlBot,
-            pase: Some(NuevoPase {
-                de: Some(persona),
-                a: None,
-                destino: DestinoPase::Bot,
-                motivo: MOTIVO_DEVUELTO_AL_BOT.to_owned(),
-                resumen: None,
             }),
         })
     }
@@ -281,22 +254,6 @@ impl Conversacion {
         Ok(Cambio {
             accion: Accion::Resolver,
             pase: None,
-        })
-    }
-
-    /// Pedir el pase a una persona: lo hace el bot y solo desde `bot`. Pasa a `esperando`, con su motivo y su resumen.
-    pub fn pedir_pase(
-        &mut self,
-        motivo: MotivoDePase,
-        resumen: Option<ResumenDePase>,
-    ) -> Result<Cambio, ErrorChat> {
-        if self.estado != EstadoConversacion::Bot {
-            return Err(ErrorChat::EstadoInvalido);
-        }
-        self.estado = EstadoConversacion::Esperando;
-        Ok(Cambio {
-            accion: Accion::PedirPase,
-            pase: Some(NuevoPase::a_la_cola(motivo, resumen)),
         })
     }
 }

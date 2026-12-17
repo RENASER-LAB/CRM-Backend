@@ -12,7 +12,7 @@ pub enum EstadoEmpresa {
     Suspendida,
 }
 
-/// Preguntar por una empresa sin depender de su módulo (DIP). La usan comandos, consultas y el bot.
+/// Preguntar por una empresa sin depender de su módulo (DIP). La usan comandos, consultas y la recepción.
 pub trait ConsultaEmpresa: Send + Sync {
     fn estado(
         &self,

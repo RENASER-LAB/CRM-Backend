@@ -20,7 +20,7 @@ pub struct PasarChat {
     pub nota: String,
 }
 
-/// Resolver el chat, con su motivo (`inscrito`, `no_interesa`, `no_responde` o `bot`).
+/// Resolver el chat, con su motivo (`inscrito`, `no_interesa` o `no_responde`).
 #[derive(Debug, Clone)]
 pub struct ResolverChat {
     pub motivo: String,
@@ -57,13 +57,6 @@ pub trait ComandosChats: Send + Sync {
         empresa: EmpresaId,
         chat: ConversacionId,
         datos: PasarChat,
-    ) -> impl Future<Output = Result<ChatEstadoVista, ErrorChats>> + Send;
-    /// Devuelve el chat al bot.
-    fn devolver_al_bot(
-        &self,
-        actor: &Actor,
-        empresa: EmpresaId,
-        chat: ConversacionId,
     ) -> impl Future<Output = Result<ChatEstadoVista, ErrorChats>> + Send;
     /// Resuelve el chat con su motivo.
     fn resolver(

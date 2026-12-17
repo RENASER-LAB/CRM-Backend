@@ -58,18 +58,6 @@ pub(crate) async fn pasar<C: ComandosChats>(
     ))
 }
 
-/// `POST …/conversaciones/{c}/devolver-al-bot`: con [`ComandosChats::devolver_al_bot`].
-pub(crate) async fn devolver_al_bot<C: ComandosChats>(
-    State(c): State<Arc<C>>,
-    ActorActual(actor): ActorActual,
-    RutaValida(r): RutaValida<(Uuid, Uuid)>,
-) -> Result<Json<ChatEstadoDto>, ErrorHttp> {
-    let (e, chat) = ids(r);
-    Ok(Json(
-        c.devolver_al_bot(&actor, e, chat).await.map_err(a_http)?.into(),
-    ))
-}
-
 /// `POST …/conversaciones/{c}/resolver`: con [`ComandosChats::resolver`]; exige `motivo`.
 pub(crate) async fn resolver<C: ComandosChats>(
     State(c): State<Arc<C>>,

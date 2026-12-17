@@ -1,11 +1,10 @@
 //! Lado de los comandos del equipo del adaptador de chats: cargar un chat, guardar sus transiciones, la respuesta (con su
 //! salida) y las notas, todo en PostgreSQL con seguridad por fila. Toda operación corre en una transacción fijada a su
-//! empresa ([`transaccion_de`]) y anota su fila de `conversaciones.auditoria` en esa MISMA transacción (017-R16). Lo del bot
-//! está en `entrantes.rs` y la cola de salida en `salida.rs`; lo que solo lee, en `lectura.rs`.
+//! empresa ([`transaccion_de`]) y anota su fila de `conversaciones.auditoria` en esa MISMA transacción (017-R16). La recepción de
+//! mensajes está en `entrantes.rs`; lo que solo lee, en `lectura.rs`.
 
 use crate::auditoria::{self, ENTIDAD_CHAT, ENTIDAD_MENSAJE};
 use crate::filas::{FilaCarga, FilaMensaje, SQL_CARGAR, corrupto};
-use crate::salida::bloquear_salida;
 use conversaciones_application::ports::outbound::{
     CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ErrorGuardar, GuardarCambio, GuardarLectura,
     GuardarNota, GuardarReenvio, GuardarRespuesta, MensajeCargado, MensajeGuardado, NotaGuardada,
@@ -30,13 +29,13 @@ const SQL_CAMBIO: &str = "WITH cambiada AS (
         UPDATE conversaciones.conversaciones SET
             estado = $4::text, asesor_id = $5::uuid, motivo_cierre = $6::text,
             cerrada_en = CASE WHEN $4::text = 'cerrada' THEN now() ELSE NULL END,
-            leida_hasta = CASE WHEN $12::boolean THEN now() ELSE leida_hasta END,
+            leida_hasta = CASE WHEN $11::boolean THEN now() ELSE leida_hasta END,
             version = version + 1
         WHERE empresa_id = $1 AND id = $2 AND version = $3
         RETURNING version, old.estado AS estado_antes, old.asesor_id AS asesor_antes),
     pase AS (
-        INSERT INTO conversaciones.conversacion_pases (empresa_id, conversacion_id, de_id, a_id, destino, motivo, resumen)
-        SELECT $1, $2, $7::uuid, $8::uuid, $9::text, $10::text, $11::text FROM cambiada WHERE $9::text IS NOT NULL
+        INSERT INTO conversaciones.conversacion_pases (empresa_id, conversacion_id, de_id, a_id, destino, motivo)
+        SELECT $1, $2, $7::uuid, $8::uuid, $9::text, $10::text FROM cambiada WHERE $9::text IS NOT NULL
         RETURNING id)
     SELECT version, estado_antes, asesor_antes FROM cambiada";
 
@@ -57,7 +56,7 @@ const SQL_RESPUESTA: &str = "WITH mensaje AS (
         FROM mensaje m WHERE c.empresa_id = $1 AND c.id = $2 RETURNING c.id)
     SELECT id, enviado_en FROM mensaje";
 
-/// Escritura de chats en PostgreSQL. También es la cola de salida (`salida.rs`) y el lado del bot (`entrantes.rs`).
+/// Escritura de chats en PostgreSQL. También recibe los mensajes de los contactos (`entrantes.rs`) y encola plantillas (`encolado.rs`).
 #[derive(Clone)]
 pub struct EscrituraChatsPg {
     pub(crate) pool: PgPool,
@@ -161,7 +160,6 @@ impl GuardarCambio for EscrituraChatsPg {
             .bind(pase.and_then(|p| p.a).map(UsuarioId::valor))
             .bind(pase.map(|p| p.destino.codigo()))
             .bind(pase.map(|p| p.motivo.as_str()))
-            .bind(pase.and_then(|p| p.resumen.as_deref()))
             .bind(cambio.accion == conversaciones_domain::Accion::Tomar)
             .fetch_optional(&mut *tx)
             .await
@@ -277,6 +275,26 @@ impl RegistrarAuditoria for EscrituraChatsPg {
     }
 }
 
+/// La fila de la salida de un mensaje, bloqueada hasta terminar la transacción. Es SIEMPRE lo primero que se bloquea (antes que el
+/// mensaje): así el reenvío y quien envíe y confirme los mensajes los toman en el mismo orden y no se interbloquean (40P01).
+const SQL_BLOQUEAR_SALIDA: &str =
+    "SELECT 1 FROM conversaciones.salidas WHERE empresa_id = $1 AND mensaje_id = $2 FOR UPDATE";
+
+/// Bloquea la fila de la salida del mensaje (si la hay) con [`SQL_BLOQUEAR_SALIDA`], en la transacción en curso. La llama el reenvío.
+async fn bloquear_salida(
+    con: &mut sqlx::PgConnection,
+    empresa: EmpresaId,
+    mensaje: MensajeId,
+) -> Result<(), ErrorAlmacen> {
+    sqlx::query(SQL_BLOQUEAR_SALIDA)
+        .bind(empresa.valor())
+        .bind(mensaje.valor())
+        .fetch_optional(con)
+        .await
+        .map_err(error_almacen)?;
+    Ok(())
+}
+
 /// Un mensaje del equipo, para reenviarlo.
 const SQL_MENSAJE: &str =
     "SELECT id, conversacion_id, autor_id, tipo, contenido, plantilla_id, estado_entrega, enviado_en
@@ -338,9 +356,9 @@ impl CargarMensaje for EscrituraChatsPg {
 }
 
 impl GuardarReenvio for EscrituraChatsPg {
-    /// Bloquea primero la salida ([`bloquear_salida`], el mismo orden que el bot) y corre [`SQL_REENVIAR`], más la fila de
-    /// auditoría `reenviar` (con el estado de antes y de ahora, sin el texto). Si ya no estaba fallido (otro lo reenvió o el bot
-    /// lo confirmó), el chat ya no es de `persona` o la plantilla dejó de estar aprobada, es un conflicto.
+    /// Bloquea primero la salida ([`bloquear_salida`]: siempre antes que el mensaje, para que quien la vacíe algún día no se interbloquee con el reenvío) y corre [`SQL_REENVIAR`], más la fila de
+    /// auditoría `reenviar` (con el estado de antes y de ahora, sin el texto). Si ya no estaba fallido (otro lo reenvió o
+    /// quien envía lo confirmó), el chat ya no es de `persona` o la plantilla dejó de estar aprobada, es un conflicto.
     async fn guardar_reenvio(
         &self,
         autor: &Autor,

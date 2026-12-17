@@ -15,7 +15,6 @@ pub struct DatosLinea {
     pub telefono: String,
     pub marca_id: Option<Uuid>,
     pub responsable_id: Option<UsuarioId>,
-    pub client_id: Option<String>,
     pub usos: Vec<String>,
 }
 
@@ -26,7 +25,6 @@ pub struct CambiarLinea {
     pub nombre: Option<String>,
     pub marca_id: Option<Option<Uuid>>,
     pub responsable_id: Option<Option<UsuarioId>>,
-    pub client_id: Option<Option<String>>,
     pub usos: Option<Vec<String>>,
 }
 

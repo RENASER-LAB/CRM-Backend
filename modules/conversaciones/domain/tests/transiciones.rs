@@ -1,11 +1,11 @@
-//! Las reglas del ciclo de un chat (spec 017): quién puede tomar, responder, pasar, devolver y resolver, y la ventana de
+//! Las reglas del ciclo de un chat (spec 017): quién puede tomar, responder, pasar y resolver, y la ventana de
 //! 24 h. Cada regla tiene también su camino que falla.
 
 #![allow(clippy::unwrap_used)]
 
 use conversaciones_domain::{
     Accion, Conversacion, DatosConversacion, DestinoPase, ErrorChat, EstadoConversacion, MotivoCierre,
-    MotivoDePase, NotaDePase, Plantilla, ResumenDePase, Saliente, Tema, TextoMensaje, VENTANA,
+    NotaDePase, Plantilla, Saliente, Tema, TextoMensaje, VENTANA,
     ventana_abierta,
 };
 use kernel::{CanalId, ContactoId, ConversacionId, PlantillaId, UsuarioId, Version};
@@ -63,16 +63,10 @@ fn plantilla(canal: CanalId, aprobada: bool) -> Saliente {
 
 #[test]
 fn tomar_un_chat_libre_lo_deja_con_el_equipo_y_a_nombre_de_quien_lo_toma() {
-    for libre in [EstadoConversacion::Esperando, EstadoConversacion::Bot] {
-        let mut c = chat(libre, None, None);
-        let cambio = c.tomar(ANA, None).unwrap();
-        assert_eq!(cambio.accion, Accion::Tomar);
-        assert_eq!(
-            (c.estado(), c.asesor()),
-            (EstadoConversacion::Equipo, Some(ANA)),
-            "{libre:?}"
-        );
-    }
+    let mut c = chat(EstadoConversacion::Esperando, None, None);
+    let cambio = c.tomar(ANA, None).unwrap();
+    assert_eq!(cambio.accion, Accion::Tomar);
+    assert_eq!((c.estado(), c.asesor()), (EstadoConversacion::Equipo, Some(ANA)));
 }
 
 #[test]
@@ -197,16 +191,6 @@ fn pasar_lo_que_no_es_tuyo_o_a_ti_mismo_no_se_puede() {
 }
 
 #[test]
-fn devolver_al_bot_lo_deja_libre_y_solo_lo_hace_quien_lo_tiene() {
-    let mut c = de_ana();
-    assert_eq!(c.devolver_al_bot(LUIS), Err(ErrorChat::NoEsSuyo));
-    assert_eq!(c.estado(), EstadoConversacion::Equipo);
-    let cambio = c.devolver_al_bot(ANA).unwrap();
-    assert_eq!((c.estado(), c.asesor()), (EstadoConversacion::Bot, None));
-    assert_eq!(cambio.pase.unwrap().destino, DestinoPase::Bot);
-}
-
-#[test]
 fn resolver_cierra_con_su_motivo_y_solo_lo_hace_quien_lo_tiene() {
     let mut c = de_ana();
     assert_eq!(c.resolver(LUIS, MotivoCierre::Inscrito), Err(ErrorChat::NoEsSuyo));
@@ -227,34 +211,6 @@ fn resolver_cierra_con_su_motivo_y_solo_lo_hace_quien_lo_tiene() {
 }
 
 #[test]
-fn el_bot_pide_el_pase_solo_desde_bot() {
-    let motivo = || MotivoDePase::nuevo("Quiere pagar en cuotas").unwrap();
-    let mut c = chat(EstadoConversacion::Bot, None, None);
-    let cambio = c
-        .pedir_pase(motivo(), Some(ResumenDePase::nuevo("Pidió cuotas").unwrap()))
-        .unwrap();
-    assert_eq!((c.estado(), c.asesor()), (EstadoConversacion::Esperando, None));
-    let pase = cambio.pase.unwrap();
-    assert_eq!(
-        (pase.destino, pase.de, pase.resumen.as_deref()),
-        (DestinoPase::Cola, None, Some("Pidió cuotas"))
-    );
-    for otro in [
-        EstadoConversacion::Esperando,
-        EstadoConversacion::Equipo,
-        EstadoConversacion::Cerrada,
-    ] {
-        let asesor = (otro == EstadoConversacion::Equipo).then_some(ANA);
-        let mut c = chat(otro, asesor, None);
-        assert_eq!(
-            c.pedir_pase(motivo(), None),
-            Err(ErrorChat::EstadoInvalido),
-            "{otro:?}"
-        );
-    }
-}
-
-#[test]
 fn un_chat_guardado_incoherente_no_se_reconstruye() {
     let datos = |estado, asesor, motivo| DatosConversacion {
         id: ConversacionId::desde(Uuid::from_u128(1)),
@@ -268,13 +224,15 @@ fn un_chat_guardado_incoherente_no_se_reconstruye() {
         version: Version(1),
     };
     assert!(Conversacion::reconstruir(datos(EstadoConversacion::Equipo, None, None)).is_err());
-    assert!(Conversacion::reconstruir(datos(EstadoConversacion::Bot, Some(ANA), None)).is_err());
+    assert!(Conversacion::reconstruir(datos(EstadoConversacion::Esperando, Some(ANA), None)).is_err());
     assert!(Conversacion::reconstruir(datos(EstadoConversacion::Cerrada, None, None)).is_err());
     assert!(
-        Conversacion::reconstruir(datos(EstadoConversacion::Bot, None, Some(MotivoCierre::Bot))).is_err()
+        Conversacion::reconstruir(datos(EstadoConversacion::Esperando, None, Some(MotivoCierre::NoResponde)))
+            .is_err()
     );
     assert!(
-        Conversacion::reconstruir(datos(EstadoConversacion::Cerrada, None, Some(MotivoCierre::Bot))).is_ok()
+        Conversacion::reconstruir(datos(EstadoConversacion::Cerrada, None, Some(MotivoCierre::NoResponde)))
+            .is_ok()
     );
 }
 

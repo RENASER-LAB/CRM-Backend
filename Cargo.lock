@@ -446,7 +446,6 @@ name = "conversaciones-inbound"
 version = "0.1.0"
 dependencies = [
  "axum",
- "conversaciones-api",
  "conversaciones-application",
  "kernel",
  "plataforma",

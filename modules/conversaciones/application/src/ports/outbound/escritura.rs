@@ -3,10 +3,9 @@
 //! fila falla no se guarda el cambio (017-R16).
 
 use crate::vista::{CanalVista, EntranteRegistrado, LineaVista, PlantillaVista, RespuestaRapidaVista};
-use conversaciones_api::{ConfirmacionDeEntrega, Entrega, MensajeParaEnviar};
 use conversaciones_domain::{
     Cambio, CambiosCanal, CambiosLinea, CambiosPlantilla, CambiosRespuesta, Conversacion, EstadoEntrega,
-    IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, NuevaLinea, NuevaPlantilla,
+    IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaLinea, NuevaPlantilla,
     NuevaRespuesta, NuevoCanal, Plantilla, Tema, TipoMensaje,
 };
 use kernel::{
@@ -26,13 +25,13 @@ pub enum ErrorGuardar {
     /// El chat o el mensaje no existe en la empresa.
     #[error("no existe en la empresa")]
     NoExiste,
-    /// La empresa no tiene un número de WhatsApp con ese teléfono.
+    /// La empresa no tiene ese número de WhatsApp.
     #[error("la empresa no tiene esa línea")]
     LineaNoExiste,
     /// El `id_externo` ya es de otro mensaje.
     #[error("el id externo ya es de otro mensaje")]
     IdExternoRepetido,
-    /// Ya hay otro con ese valor: el teléfono o el `client_id` de un número, o el nombre de una plantilla en su número.
+    /// Ya hay otro con ese valor: el teléfono de un número o el nombre de una plantilla en su número.
     #[error("ya existe otro con ese {0}")]
     YaExiste(&'static str),
     /// El valor repetido (el teléfono de un número o la cuenta de un canal) ya es de OTRA empresa. El almacén
@@ -79,7 +78,7 @@ pub trait CargarPlantilla: Send + Sync {
     ) -> impl Future<Output = Result<Option<Plantilla>, ErrorAlmacen>> + Send;
 }
 
-/// Guardar una transición del chat (tomar, pasar, devolver, resolver, pedir el pase).
+/// Guardar una transición del chat (tomar, pasar o resolver).
 pub trait GuardarCambio: Send + Sync {
     /// Guarda cómo quedó el chat (estado, asesor, motivo de cierre) solo si su versión sigue siendo la que se leyó, sube la
     /// versión, anota el pase si lo hay y deja la fila de auditoría de `cambio.accion`, todo en una transacción. Devuelve
@@ -136,24 +135,6 @@ pub trait GuardarNota: Send + Sync {
     ) -> impl Future<Output = Result<NotaGuardada, ErrorGuardar>> + Send;
 }
 
-/// El número con el que trabaja una cuenta de servicio del bot: de qué empresa es, cuál es su línea y su teléfono.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LineaDelBot {
-    pub empresa: EmpresaId,
-    pub linea: CanalId,
-    pub telefono: String,
-}
-
-/// Saber de qué número es una cuenta de servicio del bot.
-pub trait CuentasDelBot: Send + Sync {
-    /// El número cuyo `client_id` es ese, o `None` si ningún número tiene esa cuenta. No decide permisos: lee lo que el
-    /// Administrador dio de alta.
-    fn de_cliente(
-        &self,
-        cliente: &str,
-    ) -> impl Future<Output = Result<Option<LineaDelBot>, ErrorAlmacen>> + Send;
-}
-
 /// Reconocer un mensaje entrante sin escribir nada.
 pub trait ReconocerEntrante: Send + Sync {
     /// Busca, entre los mensajes de esa línea, el que tiene ese `id_externo`: su chat y su id.
@@ -187,58 +168,6 @@ pub trait GuardarEntrante: Send + Sync {
         empresa: EmpresaId,
         entrante: &EntranteAGuardar,
     ) -> impl Future<Output = Result<EntranteRegistrado, ErrorGuardar>> + Send;
-}
-
-/// Guardar un mensaje que dijo el bot.
-pub trait GuardarMensajeDelBot: Send + Sync {
-    /// Guarda el mensaje (`ia`) en el chat, idempotente por `id_externo`, y sube la fecha del último mensaje. Devuelve su id
-    /// y si ya estaba. [`ErrorGuardar::NoExiste`] si el chat no es de la empresa y de esa línea.
-    fn guardar_mensaje_del_bot(
-        &self,
-        autor: &Autor,
-        empresa: EmpresaId,
-        linea: CanalId,
-        conversacion: ConversacionId,
-        mensaje: &MensajeNuevo,
-    ) -> impl Future<Output = Result<(MensajeId, bool), ErrorGuardar>> + Send;
-}
-
-/// Guardar la calificación de la IA.
-pub trait GuardarCalificacion: Send + Sync {
-    /// Agrega una fila a las calificaciones del chat (la vigente es la última) y su auditoría.
-    /// [`ErrorGuardar::NoExiste`] si el chat no es de la empresa y de esa línea.
-    fn guardar_calificacion(
-        &self,
-        autor: &Autor,
-        empresa: EmpresaId,
-        linea: CanalId,
-        conversacion: ConversacionId,
-        calificacion: &NuevaCalificacion,
-    ) -> impl Future<Output = Result<(), ErrorGuardar>> + Send;
-}
-
-/// La cola de salida de la empresa (la parte de escritura de [`conversaciones_api::SalidaDeMensajes`]).
-pub trait ColaDeSalida: Send + Sync {
-    /// Arrienda hasta `limite` mensajes y pasa a fallidos los que ya agotaron sus arriendos, en una sola sentencia; anota
-    /// `arrendar` solo si arrendó algo.
-    fn arrendar(
-        &self,
-        autor: &Autor,
-        empresa: EmpresaId,
-        linea: CanalId,
-        limite: u16,
-    ) -> impl Future<Output = Result<Vec<MensajeParaEnviar>, ErrorAlmacen>> + Send;
-
-    /// Confirma la entrega: cambia el estado del mensaje solo hacia adelante, cierra su salida y guarda el `id_externo` si
-    /// viene. Devuelve el estado en que quedó. [`ErrorGuardar::NoExiste`] si el mensaje no es del equipo o de la empresa.
-    fn confirmar(
-        &self,
-        autor: &Autor,
-        empresa: EmpresaId,
-        linea: CanalId,
-        mensaje: MensajeId,
-        confirmacion: &ConfirmacionDeEntrega,
-    ) -> impl Future<Output = Result<Entrega, ErrorGuardar>> + Send;
 }
 
 /// Un mensaje del equipo leído para reenviarlo.

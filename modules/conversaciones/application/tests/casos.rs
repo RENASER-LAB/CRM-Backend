@@ -1,38 +1,34 @@
 //! Los casos de uso de chats con dobles en memoria (spec 017): el permiso, la empresa, las transiciones del chat, la ventana de
-//! 24 h, la cola de salida y el bot. Cada regla tiene también su camino que falla. Las pruebas de PostgreSQL y de HTTP están
+//! 24 h, la cola de salida y la recepción de mensajes. Cada regla tiene también su camino que falla. Las pruebas de PostgreSQL y de HTTP están
 //! en `apps/api/tests`.
 #![allow(clippy::unwrap_used)]
 
 mod comun;
 
 use comun::{
-    ANA, CLIENTE_A, CLIENTE_B, EMPRESA, LINEA, LINEA_B, LUIS, MARCA_A, MARCA_B, Mundo, OTRA_EMPRESA, actor,
-    ahora, atiende, cuenta, solo_ve,
+    ANA, EMPRESA, LINEA, LINEA_B, LUIS, MARCA_A, MARCA_B, Mundo, OTRA_EMPRESA, actor, ahora, atiende, solo_ve,
 };
-use conversaciones_api::{Entrega, SalidaDeMensajes};
 use conversaciones_application::ports::outbound::EstadoEmpresa;
 use conversaciones_application::{
-    Anotar, ComandosBot, ComandosChats, ConsultasChats, EntranteDelBot, ErrorChats, FiltroBandeja,
-    MensajeDelBot, PasarChat, PedirPaseDelBot, ResolverChat, ResponderChat, ServicioComandosBot,
-    ServicioComandosChats, ServicioConsultasChats, VerChat,
+    Anotar, ComandosChats, ConsultasChats, EntranteDeContacto, ErrorChats, FiltroBandeja, PasarChat,
+    RecibirMensajes, ResolverChat, ResponderChat, ServicioComandosChats, ServicioConsultasChats,
+    ServicioMensajeria, VerChat,
 };
-use conversaciones_domain::{
-    Busqueda, ErrorChat, EstadoConversacion, EstadoEntrega, MotivoCierre, Temperatura,
-};
+use conversaciones_domain::{Busqueda, ErrorChat, EstadoConversacion, EstadoEntrega, MotivoCierre};
 use kernel::{Actor, CanalId, ConversacionId, MarcasVisibles, Membresia, Permiso, PlantillaId};
 use time::Duration;
 use uuid::Uuid;
 
 type Comandos = ServicioComandosChats<Mundo, Mundo, Mundo, Mundo, Mundo>;
-type Bot = ServicioComandosBot<Mundo, Mundo, Mundo, Mundo>;
+type Mensajeria = ServicioMensajeria<Mundo, Mundo, Mundo, Mundo>;
 type Consultas = ServicioConsultasChats<Mundo, Mundo, Mundo, Mundo>;
 
 fn comandos(m: &Mundo) -> Comandos {
     ServicioComandosChats::nuevo(m.clone(), m.clone(), m.clone(), m.clone(), m.clone())
 }
 
-fn bot(m: &Mundo) -> Bot {
-    ServicioComandosBot::nuevo(m.clone(), m.clone(), m.clone(), m.clone())
+fn mensajeria(m: &Mundo) -> Mensajeria {
+    ServicioMensajeria::nuevo(m.clone(), m.clone(), m.clone(), m.clone())
 }
 
 fn consultas(m: &Mundo) -> Consultas {
@@ -48,8 +44,8 @@ fn texto(t: &str) -> ResponderChat {
     }
 }
 
-fn entrante(id: &str, telefono: &str) -> EntranteDelBot {
-    EntranteDelBot {
+fn entrante(id: &str, telefono: &str) -> EntranteDeContacto {
+    EntranteDeContacto {
         telefono_contacto: telefono.into(),
         tema: None,
         tipo: "texto".into(),
@@ -136,10 +132,6 @@ async fn quien_solo_ve_no_cambia_nada_y_lo_ajeno_no_existe() {
     };
     assert_eq!(
         c.pasar(&gerencia, EMPRESA, chat, pasar).await.unwrap_err(),
-        ErrorChats::SinPermiso
-    );
-    assert_eq!(
-        c.devolver_al_bot(&gerencia, EMPRESA, chat).await.unwrap_err(),
         ErrorChats::SinPermiso
     );
     let resolver = ResolverChat {
@@ -464,21 +456,10 @@ async fn pasar_sin_nota_a_si_mismo_a_quien_no_atiende_o_sin_tenerlo_no_se_puede(
 }
 
 #[tokio::test]
-async fn devolver_al_bot_y_resolver_solo_los_hace_quien_tiene_el_chat() {
-    // Aceptación: 017-A7, 017-A8
+async fn resolver_solo_lo_hace_quien_tiene_el_chat_y_con_un_motivo_de_la_lista() {
+    // Aceptación: 017-A8
     let m = Mundo::nuevo();
     let c = comandos(&m);
-    let chat = m.chat(EstadoConversacion::Equipo, Some(ANA), None);
-    assert_eq!(
-        c.devolver_al_bot(&atiende(LUIS), EMPRESA, chat)
-            .await
-            .unwrap_err(),
-        ErrorChats::Chat(ErrorChat::NoEsSuyo)
-    );
-    let v = c.devolver_al_bot(&atiende(ANA), EMPRESA, chat).await.unwrap();
-    assert_eq!((v.estado, v.asesor), (EstadoConversacion::Bot, None));
-    m.con(|d| assert_eq!(d.pases, vec![(chat, "bot")]));
-
     let otro = m.chat(EstadoConversacion::Equipo, Some(ANA), None);
     let resolver = |motivo: &str| ResolverChat {
         motivo: motivo.into(),
@@ -505,10 +486,7 @@ async fn devolver_al_bot_y_resolver_solo_los_hace_quien_tiene_el_chat() {
         (v.estado, v.motivo_cierre),
         (EstadoConversacion::Cerrada, Some(MotivoCierre::Inscrito))
     );
-    assert_eq!(
-        m.auditoria(),
-        vec![("equipo", "devolver_al_bot"), ("equipo", "resolver")]
-    );
+    assert_eq!(m.auditoria(), vec![("equipo", "resolver")]);
 }
 
 #[tokio::test]
@@ -541,33 +519,33 @@ async fn anotar_lo_puede_quien_atiende_tenga_o_no_el_chat_y_el_texto_se_valida()
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// El bot
+// Recepción de mensajes (sin ruta HTTP: la usará la conexión con WhatsApp)
 
 #[tokio::test]
 async fn un_mensaje_entrante_crea_el_contacto_el_chat_y_el_mensaje_una_sola_vez() {
     // Aceptación: 017-A19
     let m = Mundo::nuevo();
-    let b = bot(&m);
-    let r = b
-        .recibir_mensaje(&cuenta(CLIENTE_A), EMPRESA, entrante("wamid.1", "+51987654321"))
+    let r = mensajeria(&m);
+    let primero = r
+        .recibir_mensaje(EMPRESA, LINEA, entrante("wamid.1", "+51987654321"))
         .await
         .unwrap();
-    assert_eq!((r.duplicado, r.chat_nuevo), (false, true));
+    assert_eq!((primero.duplicado, primero.chat_nuevo), (false, true));
     m.con(|d| {
         assert_eq!(
             (d.chats.len(), d.mensajes.len(), d.llamadas_a_contactos),
             (1, 1, 1)
         );
-        assert_eq!(d.chats[0].chat.estado(), EstadoConversacion::Bot);
+        assert_eq!(d.chats[0].chat.estado(), EstadoConversacion::Esperando, "todo chat nuevo espera a una persona");
     });
     // El mismo mensaje otra vez: lo mismo, sin tocar nada ni llamar a contactos.
-    let otra = b
-        .recibir_mensaje(&cuenta(CLIENTE_A), EMPRESA, entrante("wamid.1", "+51987654321"))
+    let otra = r
+        .recibir_mensaje(EMPRESA, LINEA, entrante("wamid.1", "+51987654321"))
         .await
         .unwrap();
     assert_eq!(
         (otra.conversacion, otra.mensaje, otra.duplicado),
-        (r.conversacion, r.mensaje, true)
+        (primero.conversacion, primero.mensaje, true)
     );
     m.con(|d| {
         assert_eq!(
@@ -576,13 +554,13 @@ async fn un_mensaje_entrante_crea_el_contacto_el_chat_y_el_mensaje_una_sola_vez(
         )
     });
     // Otro mensaje de la misma persona va al mismo chat.
-    let siguiente = b
-        .recibir_mensaje(&cuenta(CLIENTE_A), EMPRESA, entrante("wamid.2", "+51987654321"))
+    let siguiente = r
+        .recibir_mensaje(EMPRESA, LINEA, entrante("wamid.2", "+51987654321"))
         .await
         .unwrap();
     assert_eq!(
         (siguiente.conversacion, siguiente.chat_nuevo),
-        (r.conversacion, false)
+        (primero.conversacion, false)
     );
     assert_eq!(
         m.auditoria(),
@@ -591,12 +569,12 @@ async fn un_mensaje_entrante_crea_el_contacto_el_chat_y_el_mensaje_una_sola_vez(
 }
 
 #[tokio::test]
-async fn un_mensaje_a_un_chat_resuelto_abre_uno_nuevo_y_contratacion_nace_esperando() {
+async fn un_mensaje_a_un_chat_resuelto_abre_uno_nuevo_y_todo_chat_nuevo_espera() {
     // Aceptación: 017-A20
     let m = Mundo::nuevo();
-    let b = bot(&m);
-    let primero = b
-        .recibir_mensaje(&cuenta(CLIENTE_A), EMPRESA, entrante("a", "+51987654321"))
+    let r = mensajeria(&m);
+    let primero = r
+        .recibir_mensaje(EMPRESA, LINEA, entrante("a", "+51987654321"))
         .await
         .unwrap();
     m.con(|d| {
@@ -609,72 +587,57 @@ async fn un_mensaje_a_un_chat_resuelto_abre_uno_nuevo_y_contratacion_nace_espera
                 tema: anterior.tema(),
                 estado: EstadoConversacion::Cerrada,
                 asesor: None,
-                motivo_cierre: Some(MotivoCierre::Bot),
+                motivo_cierre: Some(MotivoCierre::NoResponde),
                 ultimo_mensaje_contacto_en: None,
                 version: anterior.version(),
             })
             .unwrap();
     });
-    let segundo = b
-        .recibir_mensaje(&cuenta(CLIENTE_A), EMPRESA, entrante("b", "+51987654321"))
+    let segundo = r
+        .recibir_mensaje(EMPRESA, LINEA, entrante("b", "+51987654321"))
         .await
         .unwrap();
     assert_ne!(segundo.conversacion, primero.conversacion);
     assert!(segundo.chat_nuevo);
     assert_eq!(m.leer(primero.conversacion).estado(), EstadoConversacion::Cerrada);
+    assert_eq!(m.leer(segundo.conversacion).estado(), EstadoConversacion::Esperando);
 
     let mut c = entrante("c", "+51911111111");
     c.tema = Some("contratacion".into());
-    let r = b.recibir_mensaje(&cuenta(CLIENTE_A), EMPRESA, c).await.unwrap();
-    assert_eq!(m.leer(r.conversacion).estado(), EstadoConversacion::Esperando);
+    let contratacion = r.recibir_mensaje(EMPRESA, LINEA, c).await.unwrap();
+    assert_eq!(m.leer(contratacion.conversacion).estado(), EstadoConversacion::Esperando);
 }
 
 #[tokio::test]
-async fn un_entrante_roto_o_sin_linea_no_crea_nada_ni_siquiera_el_contacto() {
+async fn un_entrante_roto_no_crea_nada_ni_siquiera_el_contacto() {
     // Aceptación: 017-A19
     let m = Mundo::nuevo();
-    let b = bot(&m);
-    // Una cuenta que no está en ningún número, o que pide otra empresa, no ve nada (404).
-    assert_eq!(
-        b.recibir_mensaje(&cuenta("bot-desconocido"), EMPRESA, entrante("a", "+51987654321"))
-            .await
-            .unwrap_err(),
-        ErrorChats::NoExiste
-    );
-    assert_eq!(
-        b.recibir_mensaje(&cuenta(CLIENTE_A), OTRA_EMPRESA, entrante("a", "+51987654321"))
-            .await
-            .unwrap_err(),
-        ErrorChats::NoExiste
-    );
-    let malos: Vec<EntranteDelBot> = vec![
-        EntranteDelBot {
+    let r = mensajeria(&m);
+    let malos: Vec<EntranteDeContacto> = vec![
+        EntranteDeContacto {
             tipo: "plantilla".into(),
             ..entrante("b", "+51987654321")
         },
-        EntranteDelBot {
+        EntranteDeContacto {
             contenido: None,
             ..entrante("c", "+51987654321")
         },
-        EntranteDelBot {
+        EntranteDeContacto {
             id_externo: "con espacio".into(),
             ..entrante("d", "+51987654321")
         },
-        EntranteDelBot {
+        EntranteDeContacto {
             tema: Some("otro".into()),
             ..entrante("f", "+51987654321")
         },
-        EntranteDelBot {
+        EntranteDeContacto {
             enviado_en: Some(ahora() + Duration::hours(1)),
             ..entrante("g", "+51987654321")
         },
         entrante("h", "987654321"),
     ];
     for malo in malos {
-        let e = b
-            .recibir_mensaje(&cuenta(CLIENTE_A), EMPRESA, malo)
-            .await
-            .unwrap_err();
+        let e = r.recibir_mensaje(EMPRESA, LINEA, malo).await.unwrap_err();
         assert!(matches!(e, ErrorChats::DatoInvalido(_)), "{e:?}");
     }
     m.con(|d| assert_eq!((d.chats.len(), d.mensajes.len()), (0, 0)));
@@ -687,464 +650,48 @@ async fn un_entrante_roto_o_sin_linea_no_crea_nada_ni_siquiera_el_contacto() {
     // Empresa suspendida o inexistente.
     m.con(|d| d.empresas.insert(EMPRESA, EstadoEmpresa::Suspendida));
     assert_eq!(
-        b.recibir_mensaje(&cuenta(CLIENTE_A), EMPRESA, entrante("i", "+51987654321"))
+        r.recibir_mensaje(EMPRESA, LINEA, entrante("i", "+51987654321"))
             .await
             .unwrap_err(),
         ErrorChats::EmpresaSuspendida
     );
     let sin = kernel::EmpresaId::desde(Uuid::from_u128(999));
     assert_eq!(
-        b.recibir_mensaje(&cuenta(CLIENTE_A), sin, entrante("j", "+51987654321"))
+        r.recibir_mensaje(sin, LINEA, entrante("j", "+51987654321"))
             .await
             .unwrap_err(),
-        ErrorChats::NoExiste,
-        "la empresa sale de la cuenta: otra empresa en la ruta no existe para ella"
+        ErrorChats::EmpresaNoExiste
     );
+    m.con(|d| assert_eq!((d.chats.len(), d.mensajes.len(), d.llamadas_a_contactos), (0, 0, 0)));
 }
 
 #[tokio::test]
-async fn la_cuenta_de_un_numero_no_ve_ni_escribe_lo_del_otro() {
-    // Aceptación: 017-A37, 017-A38
+async fn el_mismo_contacto_en_dos_numeros_son_dos_chats_y_el_id_externo_es_por_numero() {
+    // Aceptación: 017-A37
     let m = Mundo::nuevo();
-    let (a, b_) = (bot(&m), bot(&m));
-    let (ca, cb) = (cuenta(CLIENTE_A), cuenta(CLIENTE_B));
-    // Cada cuenta registra en SU número.
-    let ra = a
-        .recibir_mensaje(&ca, EMPRESA, entrante("wa", "+51987654321"))
+    let r = mensajeria(&m);
+    let en_a = r
+        .recibir_mensaje(EMPRESA, LINEA, entrante("wa", "+51987654321"))
         .await
         .unwrap();
-    let rb = b_
-        .recibir_mensaje(&cb, EMPRESA, entrante("wb", "+51987654321"))
+    let en_b = r
+        .recibir_mensaje(EMPRESA, LINEA_B, entrante("wb", "+51987654321"))
         .await
         .unwrap();
-    assert_ne!(
-        ra.conversacion, rb.conversacion,
-        "el mismo contacto en dos números son dos chats"
-    );
-    assert_eq!(m.leer(ra.conversacion).canal(), LINEA);
-    assert_eq!(m.leer(rb.conversacion).canal(), LINEA_B);
-    // La cuenta de A no toca nada del chat de B: 404 y sin cambios.
-    let dato = |id: &str| MensajeDelBot {
-        tipo: "texto".into(),
-        contenido: Some("x".into()),
-        id_externo: id.into(),
-        enviado_en: None,
-    };
-    assert_eq!(
-        a.registrar_mensaje_del_bot(&ca, EMPRESA, rb.conversacion, dato("x1"))
-            .await
-            .unwrap_err(),
-        ErrorChats::NoExiste
-    );
-    let pase = PedirPaseDelBot {
-        motivo: "x".into(),
-        resumen: None,
-    };
-    assert_eq!(
-        a.pedir_pase(&ca, EMPRESA, rb.conversacion, pase)
-            .await
-            .unwrap_err(),
-        ErrorChats::NoExiste
-    );
-    assert_eq!(
-        a.calificar(&ca, EMPRESA, rb.conversacion, "tibio", "x")
-            .await
-            .unwrap_err(),
-        ErrorChats::NoExiste
-    );
-    assert_eq!(
-        m.leer(rb.conversacion).estado(),
-        EstadoConversacion::Bot,
-        "no cambió"
-    );
-    m.con(|d| {
-        assert_eq!(d.calificaciones.len(), 0);
-        assert_eq!(
-            d.mensajes.iter().filter(|x| x.chat == rb.conversacion).count(),
-            1,
-            "solo el suyo"
-        );
-    });
-    // Un id externo de B no es un duplicado para A: choca (409) sin decir de quién es.
-    assert_eq!(
-        a.recibir_mensaje(&ca, EMPRESA, entrante("wb", "+51911111111"))
-            .await
-            .unwrap_err(),
-        ErrorChats::IdExternoRepetido
-    );
-    // La cola: cada una lee y confirma solo lo de su número.
-    let chat_a = m.chat_en(LINEA, EstadoConversacion::Equipo, Some(ANA), Some(ahora()));
-    let chat_b = m.chat_en(LINEA_B, EstadoConversacion::Equipo, Some(LUIS), Some(ahora()));
-    let c = comandos(&m);
-    let de_a = c
-        .responder(&atiende(ANA), EMPRESA, chat_a, texto("de A"))
+    assert_ne!(en_a.conversacion, en_b.conversacion);
+    assert_eq!(m.leer(en_a.conversacion).canal(), LINEA);
+    assert_eq!(m.leer(en_b.conversacion).canal(), LINEA_B);
+    // El id externo es por número: el del B, en el A, es otro mensaje (no un duplicado); repetido en el mismo número, sí.
+    let otro = r
+        .recibir_mensaje(EMPRESA, LINEA, entrante("wb", "+51911111111"))
         .await
         .unwrap();
-    let de_b = c
-        .responder(&atiende(LUIS), EMPRESA, chat_b, texto("de B"))
+    assert_eq!((otro.duplicado, otro.chat_nuevo), (false, true));
+    let repetido = r
+        .recibir_mensaje(EMPRESA, LINEA, entrante("wb", "+51911111111"))
         .await
         .unwrap();
-    let leidos_a = a.arrendar_salida(&ca, EMPRESA, None).await.unwrap();
-    assert_eq!(
-        leidos_a.iter().map(|x| x.contenido.as_str()).collect::<Vec<_>>(),
-        ["de A"]
-    );
-    assert_eq!(leidos_a[0].desde_linea, comun::TELEFONO_LINEA);
-    assert_eq!(
-        a.confirmar_entrega(&ca, EMPRESA, de_b.id, "enviado", None)
-            .await
-            .unwrap_err(),
-        ErrorChats::NoExiste
-    );
-    assert_eq!(
-        b_.confirmar_entrega(&cb, EMPRESA, de_a.id, "enviado", None)
-            .await
-            .unwrap_err(),
-        ErrorChats::NoExiste
-    );
-    let leidos_b = b_.arrendar_salida(&cb, EMPRESA, None).await.unwrap();
-    assert_eq!(
-        leidos_b.iter().map(|x| x.contenido.as_str()).collect::<Vec<_>>(),
-        ["de B"]
-    );
-    assert_eq!(
-        a.confirmar_entrega(&ca, EMPRESA, de_a.id, "enviado", None)
-            .await
-            .unwrap(),
-        Entrega::Enviado
-    );
-    // Una cuenta que no es de ningún número, o la empresa de otra: nada.
-    let intrusa = cuenta("bot-intruso");
-    assert_eq!(
-        a.arrendar_salida(&intrusa, EMPRESA, None).await.unwrap_err(),
-        ErrorChats::NoExiste
-    );
-    assert_eq!(
-        a.arrendar_salida(&ca, OTRA_EMPRESA, None).await.unwrap_err(),
-        ErrorChats::NoExiste
-    );
-}
-
-#[tokio::test]
-async fn el_mensaje_del_bot_es_idempotente_y_exige_que_el_chat_exista() {
-    // Aceptación: 017-A21
-    let m = Mundo::nuevo();
-    let chat = m.chat(EstadoConversacion::Bot, None, None);
-    let b = bot(&m);
-    let dato = |id: &str| MensajeDelBot {
-        tipo: "texto".into(),
-        contenido: Some("Hola, soy el asistente".into()),
-        id_externo: id.into(),
-        enviado_en: None,
-    };
-    let (id, dup) = b
-        .registrar_mensaje_del_bot(&cuenta(CLIENTE_A), EMPRESA, chat, dato("wamid.b1"))
-        .await
-        .unwrap();
-    assert!(!dup);
-    let (otra, dup) = b
-        .registrar_mensaje_del_bot(&cuenta(CLIENTE_A), EMPRESA, chat, dato("wamid.b1"))
-        .await
-        .unwrap();
-    assert_eq!((otra, dup), (id, true));
-    m.con(|d| assert_eq!(d.mensajes.len(), 1));
-    let sin_chat = ConversacionId::desde(Uuid::from_u128(5));
-    assert_eq!(
-        b.registrar_mensaje_del_bot(&cuenta(CLIENTE_A), EMPRESA, sin_chat, dato("wamid.b2"))
-            .await
-            .unwrap_err(),
-        ErrorChats::NoExiste
-    );
-    // Se registra aunque el chat ya lo tenga una persona: es un hecho que ocurrió.
-    let con_equipo = m.chat(EstadoConversacion::Equipo, Some(ANA), None);
-    assert!(
-        b.registrar_mensaje_del_bot(&cuenta(CLIENTE_A), EMPRESA, con_equipo, dato("wamid.b3"))
-            .await
-            .is_ok()
-    );
-}
-
-#[tokio::test]
-async fn el_bot_pide_el_pase_con_motivo_y_resumen_solo_desde_bot() {
-    // Aceptación: 017-A21
-    let m = Mundo::nuevo();
-    let chat = m.chat(EstadoConversacion::Bot, None, None);
-    let b = bot(&m);
-    let pedir = |motivo: &str| PedirPaseDelBot {
-        motivo: motivo.into(),
-        resumen: Some("Quiere pagar en cuotas".into()),
-    };
-    let e = b
-        .pedir_pase(&cuenta(CLIENTE_A), EMPRESA, chat, pedir(""))
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(e, ErrorChats::DatoInvalido(ref d) if d.campo == "motivo"),
-        "{e:?}"
-    );
-    let v = b
-        .pedir_pase(&cuenta(CLIENTE_A), EMPRESA, chat, pedir("Pregunta por cuotas"))
-        .await
-        .unwrap();
-    assert_eq!(v.estado, EstadoConversacion::Esperando);
-    m.con(|d| assert_eq!(d.pases, vec![(chat, "cola")]));
-    assert_eq!(m.auditoria(), vec![("sistema", "pedir_pase")]);
-    // Ya espera a una persona: no se vuelve a pedir.
-    assert_eq!(
-        b.pedir_pase(&cuenta(CLIENTE_A), EMPRESA, chat, pedir("otra vez"))
-            .await
-            .unwrap_err(),
-        ErrorChats::Chat(ErrorChat::EstadoInvalido)
-    );
-    let sin_chat = ConversacionId::desde(Uuid::from_u128(5));
-    assert_eq!(
-        b.pedir_pase(&cuenta(CLIENTE_A), EMPRESA, sin_chat, pedir("x"))
-            .await
-            .unwrap_err(),
-        ErrorChats::NoExiste
-    );
-}
-
-#[tokio::test]
-async fn la_calificacion_valida_su_temperatura_y_su_chat() {
-    // Aceptación: 017-A22
-    let m = Mundo::nuevo();
-    let chat = m.chat(EstadoConversacion::Bot, None, None);
-    let b = bot(&m);
-    b.calificar(
-        &cuenta(CLIENTE_A),
-        EMPRESA,
-        chat,
-        Temperatura::Caliente.codigo(),
-        "Pidió el enlace de pago",
-    )
-    .await
-    .unwrap();
-    m.con(|d| assert_eq!(d.calificaciones, vec![(chat, "caliente")]));
-    let e = b
-        .calificar(&cuenta(CLIENTE_A), EMPRESA, chat, "hirviendo", "x")
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(e, ErrorChats::DatoInvalido(ref d) if d.campo == "temperatura"),
-        "{e:?}"
-    );
-    let sin_chat = ConversacionId::desde(Uuid::from_u128(5));
-    assert_eq!(
-        b.calificar(&cuenta(CLIENTE_A), EMPRESA, sin_chat, "tibio", "x")
-            .await
-            .unwrap_err(),
-        ErrorChats::NoExiste
-    );
-}
-
-#[tokio::test]
-async fn la_cola_arrienda_con_tope_y_agota_los_arriendos() {
-    // Aceptación: 017-A23
-    let m = Mundo::nuevo();
-    let chat = m.chat(EstadoConversacion::Equipo, Some(ANA), Some(ahora()));
-    let c = comandos(&m);
-    for t in ["uno", "dos"] {
-        c.responder(&atiende(ANA), EMPRESA, chat, texto(t)).await.unwrap();
-    }
-    let b = bot(&m);
-    let primero = b
-        .arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, Some(1))
-        .await
-        .unwrap();
-    assert_eq!(
-        primero.iter().map(|x| x.contenido.as_str()).collect::<Vec<_>>(),
-        ["uno"]
-    );
-    // Antes de que venza el arriendo, el siguiente es el otro.
-    let segundo = b
-        .arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, Some(5))
-        .await
-        .unwrap();
-    assert_eq!(
-        segundo.iter().map(|x| x.contenido.as_str()).collect::<Vec<_>>(),
-        ["dos"]
-    );
-    assert!(
-        b.arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, None)
-            .await
-            .unwrap()
-            .is_empty()
-    );
-    // Vencido el arriendo, vuelve a salir; tras 5 arriendos sin confirmar, queda fallido.
-    for _ in 0..4 {
-        m.vencer_arriendos();
-        assert_eq!(
-            b.arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, Some(10))
-                .await
-                .unwrap()
-                .len(),
-            2
-        );
-    }
-    m.vencer_arriendos();
-    assert!(
-        b.arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, Some(10))
-            .await
-            .unwrap()
-            .is_empty()
-    );
-    m.con(|d| {
-        assert!(
-            d.mensajes
-                .iter()
-                .all(|x| x.estado == Some(EstadoEntrega::Fallido))
-        )
-    });
-}
-
-#[tokio::test]
-async fn el_tope_de_la_cola_se_acota_y_la_empresa_suspendida_no_entrega() {
-    // Aceptación: 017-A23
-    let m = Mundo::nuevo();
-    let chat = m.chat(EstadoConversacion::Equipo, Some(ANA), Some(ahora()));
-    for i in 0..60 {
-        comandos(&m)
-            .responder(&atiende(ANA), EMPRESA, chat, texto(&format!("m{i}")))
-            .await
-            .unwrap();
-    }
-    let b = bot(&m);
-    assert_eq!(
-        b.arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, Some(500))
-            .await
-            .unwrap()
-            .len(),
-        50,
-        "el lote máximo es 50"
-    );
-    assert_eq!(
-        b.arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, Some(0))
-            .await
-            .unwrap()
-            .len(),
-        1,
-        "cero se lleva a uno"
-    );
-    assert_eq!(
-        b.arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, None)
-            .await
-            .unwrap()
-            .len(),
-        9,
-        "el resto"
-    );
-    m.con(|d| d.empresas.insert(EMPRESA, EstadoEmpresa::Suspendida));
-    assert_eq!(
-        b.arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, None)
-            .await
-            .unwrap_err(),
-        ErrorChats::EmpresaSuspendida
-    );
-}
-
-#[tokio::test]
-async fn confirmar_la_entrega_solo_avanza_y_lo_atrasado_no_retrocede() {
-    // Aceptación: 017-A24
-    let m = Mundo::nuevo();
-    let chat = m.chat(EstadoConversacion::Equipo, Some(ANA), Some(ahora()));
-    let enviado = comandos(&m)
-        .responder(&atiende(ANA), EMPRESA, chat, texto("hola"))
-        .await
-        .unwrap()
-        .id;
-    let b = bot(&m);
-    assert_eq!(
-        b.confirmar_entrega(
-            &cuenta(CLIENTE_A),
-            EMPRESA,
-            enviado,
-            "enviado",
-            Some("wamid.out1")
-        )
-        .await
-        .unwrap(),
-        Entrega::Enviado
-    );
-    assert_eq!(
-        b.confirmar_entrega(&cuenta(CLIENTE_A), EMPRESA, enviado, "leido", None)
-            .await
-            .unwrap(),
-        Entrega::Leido
-    );
-    // Una confirmación atrasada responde lo que ya había.
-    assert_eq!(
-        b.confirmar_entrega(&cuenta(CLIENTE_A), EMPRESA, enviado, "entregado", None)
-            .await
-            .unwrap(),
-        Entrega::Leido
-    );
-    assert_eq!(
-        b.confirmar_entrega(&cuenta(CLIENTE_A), EMPRESA, enviado, "fallido", None)
-            .await
-            .unwrap(),
-        Entrega::Leido
-    );
-    m.con(|d| assert!(d.salidas.iter().all(|s| s.estado == "terminada")));
-    // Datos rotos y mensajes que no existen.
-    let e = b
-        .confirmar_entrega(&cuenta(CLIENTE_A), EMPRESA, enviado, "visto", None)
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(e, ErrorChats::DatoInvalido(ref d) if d.campo == "estado"),
-        "{e:?}"
-    );
-    let e = b
-        .confirmar_entrega(
-            &cuenta(CLIENTE_A),
-            EMPRESA,
-            enviado,
-            "enviado",
-            Some("con espacio"),
-        )
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(e, ErrorChats::DatoInvalido(ref d) if d.campo == "id_externo"),
-        "{e:?}"
-    );
-    let ajeno = kernel::MensajeId::desde(Uuid::from_u128(12345));
-    assert_eq!(
-        b.confirmar_entrega(&cuenta(CLIENTE_A), EMPRESA, ajeno, "enviado", None)
-            .await
-            .unwrap_err(),
-        ErrorChats::NoExiste
-    );
-}
-
-#[tokio::test]
-async fn la_api_publica_de_la_cola_es_la_misma_que_usa_el_bot() {
-    // Aceptación: 017-A23
-    let m = Mundo::nuevo();
-    let chat = m.chat(EstadoConversacion::Equipo, Some(ANA), Some(ahora()));
-    comandos(&m)
-        .responder(&atiende(ANA), EMPRESA, chat, texto("hola"))
-        .await
-        .unwrap();
-    let b = bot(&m);
-    let lote = SalidaDeMensajes::arrendar(&b, EMPRESA, LINEA, 10).await.unwrap();
-    assert_eq!(lote.len(), 1);
-    let confirmacion = conversaciones_api::ConfirmacionDeEntrega {
-        estado: Entrega::Entregado,
-        id_externo: None,
-    };
-    assert_eq!(
-        SalidaDeMensajes::confirmar(&b, EMPRESA, LINEA, lote[0].id, confirmacion)
-            .await
-            .unwrap(),
-        Entrega::Entregado
-    );
-    let sin = kernel::EmpresaId::desde(Uuid::from_u128(999));
-    assert_eq!(
-        SalidaDeMensajes::arrendar(&b, sin, LINEA, 10).await.unwrap_err(),
-        conversaciones_api::ErrorSalida::EmpresaNoExiste
-    );
+    assert_eq!((repetido.duplicado, repetido.mensaje), (true, otro.mensaje));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1310,16 +857,12 @@ async fn reenviar_un_mensaje_fallido_lo_deja_otra_vez_en_la_cola() {
         .await
         .unwrap()
         .id;
-    let b = bot(&m);
     // Sin estar fallido no se reenvía.
     assert_eq!(
         c.reenviar(&atiende(ANA), EMPRESA, enviado).await.unwrap_err(),
         ErrorChats::Chat(ErrorChat::NoEstaFallido)
     );
-    b.confirmar_entrega(&cuenta(CLIENTE_A), EMPRESA, enviado, "fallido", None)
-        .await
-        .unwrap();
-    m.con(|d| assert!(d.salidas.iter().all(|s| s.estado == "terminada")));
+    m.marcar_fallido(enviado);
     // Otra persona no lo reenvía; quien solo ve, tampoco; uno que no existe, no.
     assert_eq!(
         c.reenviar(&atiende(LUIS), EMPRESA, enviado).await.unwrap_err(),
@@ -1355,14 +898,6 @@ async fn reenviar_un_mensaje_fallido_lo_deja_otra_vez_en_la_cola() {
                 .all(|s| s.estado == "pendiente" && s.intentos == 0)
         )
     });
-    assert_eq!(
-        b.arrendar_salida(&cuenta(CLIENTE_A), EMPRESA, None)
-            .await
-            .unwrap()
-            .len(),
-        1,
-        "otra vez en la cola"
-    );
     assert!(m.auditoria().contains(&("equipo", "reenviar")));
 }
 
@@ -1385,10 +920,7 @@ async fn reenviar_una_plantilla_vuelve_a_comprobar_que_siga_aprobada() {
         .await
         .unwrap()
         .id;
-    bot(&m)
-        .confirmar_entrega(&cuenta(CLIENTE_A), EMPRESA, id, "fallido", None)
-        .await
-        .unwrap();
+    m.marcar_fallido(id);
     // Mientras la plantilla siga aprobada, se reenvía (aunque la ventana esté cerrada: la plantilla vale siempre).
     m.mover_reloj(Duration::hours(30));
     // Editada (vuelve a pendiente) o borrada, ya no.
@@ -1515,7 +1047,7 @@ async fn un_fallo_al_leer_las_marcas_niega_la_lectura() {
 #[tokio::test]
 async fn los_comandos_sobre_un_chat_de_otra_marca_dan_404_y_no_cambian_nada() {
     // Aceptación: 028-R2
-    // Seguridad: quien solo tiene la marca A no toma, responde, pasa, devuelve, resuelve, anota ni marca leído un chat de la B
+    // Seguridad: quien solo tiene la marca A no toma, responde, pasa, resuelve, anota ni marca leído un chat de la B
     let m = con_marcas();
     let c = comandos(&m);
     let ana = atiende(ANA);
@@ -1535,10 +1067,6 @@ async fn los_comandos_sobre_un_chat_de_otra_marca_dan_404_y_no_cambian_nada() {
     };
     assert_eq!(
         c.pasar(&ana, EMPRESA, b_de_ana, pasar).await.unwrap_err(),
-        no_existe
-    );
-    assert_eq!(
-        c.devolver_al_bot(&ana, EMPRESA, b_de_ana).await.unwrap_err(),
         no_existe
     );
     let resolver = ResolverChat {
@@ -1581,10 +1109,7 @@ async fn reenviar_un_mensaje_de_un_chat_de_otra_marca_da_404() {
         .await
         .unwrap()
         .id;
-    bot(&m)
-        .confirmar_entrega(&cuenta(CLIENTE_A), EMPRESA, enviado, "fallido", None)
-        .await
-        .unwrap();
+    m.marcar_fallido(enviado);
     // El Administrador le quita a Ana la marca del número después del envío.
     m.marca_de(LINEA, MARCA_B);
     m.ve_solo(ANA, &[MARCA_A]);
@@ -1592,7 +1117,7 @@ async fn reenviar_un_mensaje_de_un_chat_de_otra_marca_da_404() {
         c.reenviar(&atiende(ANA), EMPRESA, enviado).await.unwrap_err(),
         ErrorChats::NoExiste
     );
-    m.con(|d| assert!(d.salidas.iter().all(|s| s.estado == "terminada")));
+    m.con(|d| assert_eq!(d.mensajes.last().unwrap().estado, Some(EstadoEntrega::Fallido)));
     // Con su marca, sí.
     m.ve_solo(ANA, &[MARCA_B]);
     assert!(c.reenviar(&atiende(ANA), EMPRESA, enviado).await.is_ok());

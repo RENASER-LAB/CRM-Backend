@@ -1,21 +1,18 @@
 //! Dobles en memoria de los puertos de chats, con las mismas reglas que PostgreSQL (LSP): el chat se guarda solo si su versión
 //! coincide, el `id_externo` es único por empresa, un chat abierto por contacto y línea, el estado de la entrega solo avanza y
-//! la cola arrienda y se agota. La hora es un reloj de mentira que la prueba mueve. Cada cambio anota su fila de auditoría
+//! la cola de salida guarda lo que el equipo responde. La hora es un reloj de mentira que la prueba mueve. Cada cambio anota su fila de auditoría
 //! (quién y qué) en la misma lista. Solo para pruebas.
 #![allow(clippy::unwrap_used, dead_code)]
 
-use conversaciones_api::{
-    ARRIENDOS_MAXIMOS, ConfirmacionDeEntrega, Entrega, ErrorEncolarPlantilla, EstadoCanal, MensajeParaEnviar,
-    Plataforma,
-};
+use conversaciones_api::{ErrorEncolarPlantilla, EstadoCanal, Plataforma};
 use conversaciones_application::ports::outbound::{
-    CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ColaDePlantillas, ColaDeSalida,
-    ConsultaAsesores, ConsultaEmpresa, ContactoDelChat, ContactosDelChat, CuentasDelBot, DestinoDePlantilla,
+    CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ColaDePlantillas,
+    ConsultaAsesores, ConsultaEmpresa, ContactoDelChat, ContactosDelChat, DestinoDePlantilla,
     EntranteAGuardar, ErrorContacto, ErrorGuardar, EstadoEmpresa, FiltroCanales, FiltroLectura,
-    GuardarCalificacion, GuardarCambio, GuardarCanal, GuardarEntrante, GuardarLectura, GuardarLinea,
-    GuardarMensajeDelBot, GuardarNota, GuardarPlantilla, GuardarReenvio, GuardarRespuesta,
+    GuardarCambio, GuardarCanal, GuardarEntrante, GuardarLectura, GuardarLinea,
+    GuardarNota, GuardarPlantilla, GuardarReenvio, GuardarRespuesta,
     GuardarRespuestaRapida, LeerBandeja, LeerCanales, LeerChat, LeerLineas, LeerMarcasVisibles,
-    LeerPlantillas, LeerRespuestasRapidas, LineaDelBot, MensajeCargado, MensajeGuardado, NotaGuardada,
+    LeerPlantillas, LeerRespuestasRapidas, MensajeCargado, MensajeGuardado, NotaGuardada,
     ReconocerEntrante, Reloj,
 };
 use conversaciones_application::{
@@ -25,7 +22,7 @@ use conversaciones_application::{
 use conversaciones_domain::{
     AutorMensaje, Cambio, CambiosCanal, CambiosLinea, CambiosPlantilla, CambiosRespuesta, ClaveDeEncolado,
     Conversacion, CursorMensajes, DatosConversacion, EstadoConversacion, EstadoDeCanal, EstadoEntrega,
-    IdExterno, MensajeDelEquipo, MensajeNuevo, Nota, NuevaCalificacion, NuevaLinea, NuevaPlantilla,
+    IdExterno, MensajeDelEquipo, Nota, NuevaLinea, NuevaPlantilla,
     NuevaRespuesta, NuevoCanal, Plantilla, PlantillaAEnviar, Tema, TipoMensaje,
 };
 use kernel::{
@@ -43,22 +40,12 @@ pub const ANA: UsuarioId = UsuarioId::desde(Uuid::from_u128(1));
 pub const LUIS: UsuarioId = UsuarioId::desde(Uuid::from_u128(2));
 pub const LINEA: CanalId = CanalId::desde(Uuid::from_u128(0x10));
 pub const TELEFONO_LINEA: &str = "+51900000930";
-/// Un segundo número de la misma empresa, con su propia cuenta de servicio.
+/// Un segundo número de la misma empresa.
 pub const LINEA_B: CanalId = CanalId::desde(Uuid::from_u128(0x11));
 pub const TELEFONO_LINEA_B: &str = "+51900000318";
-/// Las cuentas de servicio (`client_id` de Keycloak) del número A y del B.
-pub const CLIENTE_A: &str = "bot-a";
-pub const CLIENTE_B: &str = "bot-b";
 /// Dos marcas de la empresa (spec 028): la A es la del número `LINEA` y la B, la del `LINEA_B`, cuando la prueba se las pone.
 pub const MARCA_A: MarcaId = MarcaId::desde(Uuid::from_u128(0xA1));
 pub const MARCA_B: MarcaId = MarcaId::desde(Uuid::from_u128(0xB1));
-
-/// La cuenta de servicio de un cliente de Keycloak, como la deja el middleware del bot.
-pub fn cuenta(cliente: &str) -> kernel::CuentaBot {
-    kernel::CuentaBot {
-        cliente: cliente.to_owned(),
-    }
-}
 
 /// Una conversación guardada, con su empresa.
 #[derive(Clone)]
@@ -96,7 +83,6 @@ pub struct Datos {
     pub salidas: Vec<FilaSalida>,
     pub notas: Vec<(ConversacionId, UsuarioId, String)>,
     pub pases: Vec<(ConversacionId, &'static str)>,
-    pub calificaciones: Vec<(ConversacionId, &'static str)>,
     /// Lo que se anotó en la auditoría: (tipo de autor, acción).
     pub auditoria: Vec<(&'static str, &'static str)>,
     pub plantillas: Vec<(EmpresaId, Plantilla)>,
@@ -236,12 +222,10 @@ impl Mundo {
         self.con(|d| d.auditoria.clone())
     }
 
-    /// Vence el arriendo de todo lo arrendado: vuelve a estar disponible.
-    pub fn vencer_arriendos(&self) {
+    /// Deja un mensaje como `fallido`, como lo dejaría quien envía cuando no pudo (el envío real aún no existe).
+    pub fn marcar_fallido(&self, mensaje: MensajeId) {
         self.con(|d| {
-            for s in d.salidas.iter_mut().filter(|s| s.estado == "arrendada") {
-                s.estado = "vencida";
-            }
+            d.mensajes.iter_mut().find(|m| m.id == mensaje).unwrap().estado = Some(EstadoEntrega::Fallido);
         });
     }
 
@@ -497,27 +481,8 @@ impl ReconocerEntrante for Mundo {
     }
 }
 
-impl CuentasDelBot for Mundo {
-    /// Cada cuenta es de un número: `bot-a` del A y `bot-b` del B; otra no es de ninguno.
-    async fn de_cliente(&self, cliente: &str) -> Result<Option<LineaDelBot>, ErrorAlmacen> {
-        Ok(match cliente {
-            CLIENTE_A => Some(LineaDelBot {
-                empresa: EMPRESA,
-                linea: LINEA,
-                telefono: TELEFONO_LINEA.into(),
-            }),
-            CLIENTE_B => Some(LineaDelBot {
-                empresa: EMPRESA,
-                linea: LINEA_B,
-                telefono: TELEFONO_LINEA_B.into(),
-            }),
-            _ => None,
-        })
-    }
-}
-
 impl GuardarEntrante for Mundo {
-    /// Un chat abierto por contacto y línea: usa el abierto o crea uno nuevo (en `bot`, o `esperando` si es de contratación).
+    /// Un chat abierto por contacto y línea: usa el abierto o crea uno nuevo (en `esperando`).
     async fn guardar_entrante(
         &self,
         autor: &Autor,
@@ -525,15 +490,11 @@ impl GuardarEntrante for Mundo {
         e: &EntranteAGuardar,
     ) -> Result<EntranteRegistrado, ErrorGuardar> {
         self.con(|d| {
-            if let Some(m) = d
-                .mensajes
-                .iter()
-                .find(|m| m.id_externo.as_deref() == Some(e.mensaje.id_externo.como_texto()))
-            {
-                // Como en la base: un id ya usado en OTRO número no es un duplicado de este; choca sin decir de quién es.
-                if canal_de_chat(d, m.chat) != Some(e.linea) {
-                    return Err(ErrorGuardar::IdExternoRepetido);
-                }
+            // Como en la base, el id es único por número: uno ya usado en OTRO número no es un duplicado de este.
+            if let Some(m) = d.mensajes.iter().find(|m| {
+                m.id_externo.as_deref() == Some(e.mensaje.id_externo.como_texto())
+                    && canal_de_chat(d, m.chat) == Some(e.linea)
+            }) {
                 return Ok(EntranteRegistrado {
                     conversacion: m.chat,
                     mensaje: m.id,
@@ -559,7 +520,7 @@ impl GuardarEntrante for Mundo {
                         contacto: e.contacto,
                         canal: e.linea,
                         tema: e.tema,
-                        estado: e.tema.estado_inicial(),
+                        estado: EstadoConversacion::Esperando,
                         asesor: None,
                         motivo_cierre: None,
                         ultimo_mensaje_contacto_en: None,
@@ -607,182 +568,6 @@ impl GuardarEntrante for Mundo {
     }
 }
 
-impl GuardarMensajeDelBot for Mundo {
-    async fn guardar_mensaje_del_bot(
-        &self,
-        autor: &Autor,
-        empresa: EmpresaId,
-        linea: CanalId,
-        conversacion: ConversacionId,
-        m: &MensajeNuevo,
-    ) -> Result<(MensajeId, bool), ErrorGuardar> {
-        self.con(|d| {
-            if canal_de_chat(d, conversacion) != Some(linea) {
-                return Err(ErrorGuardar::NoExiste);
-            }
-            if let Some(x) = d
-                .mensajes
-                .iter()
-                .find(|x| x.id_externo.as_deref() == Some(m.id_externo.como_texto()))
-            {
-                return if canal_de_chat(d, x.chat) == Some(linea) {
-                    Ok((x.id, true))
-                } else {
-                    Err(ErrorGuardar::IdExternoRepetido)
-                };
-            }
-            fila(d, empresa, conversacion).ok_or(ErrorGuardar::NoExiste)?;
-            d.siguiente += 1;
-            let id = MensajeId::desde(Uuid::from_u128(d.siguiente));
-            d.mensajes.push(FilaMensaje {
-                id,
-                chat: conversacion,
-                autor: AutorMensaje::Ia,
-                contenido: m.contenido.as_ref().map(|c| c.como_texto().to_owned()),
-                id_externo: Some(m.id_externo.como_texto().to_owned()),
-                estado: None,
-                plantilla: None,
-            });
-            d.auditoria.push((tipo_de(autor), "registrar_mensaje_del_bot"));
-            Ok((id, false))
-        })
-    }
-}
-
-impl GuardarCalificacion for Mundo {
-    async fn guardar_calificacion(
-        &self,
-        autor: &Autor,
-        empresa: EmpresaId,
-        linea: CanalId,
-        conversacion: ConversacionId,
-        c: &NuevaCalificacion,
-    ) -> Result<(), ErrorGuardar> {
-        self.con(|d| {
-            fila(d, empresa, conversacion).ok_or(ErrorGuardar::NoExiste)?;
-            if canal_de_chat(d, conversacion) != Some(linea) {
-                return Err(ErrorGuardar::NoExiste);
-            }
-            d.calificaciones.push((conversacion, c.temperatura.codigo()));
-            d.auditoria.push((tipo_de(autor), "calificar"));
-            Ok(())
-        })
-    }
-}
-
-impl ColaDeSalida for Mundo {
-    /// Arrienda las pendientes y las de arriendo vencido, las más antiguas primero; al llegar a los arriendos máximos pasa a
-    /// fallido en vez de arrendar.
-    async fn arrendar(
-        &self,
-        autor: &Autor,
-        _: EmpresaId,
-        linea: CanalId,
-        limite: u16,
-    ) -> Result<Vec<MensajeParaEnviar>, ErrorAlmacen> {
-        self.con(|d| {
-            let mut dados = Vec::new();
-            let ids: Vec<usize> = (0..d.salidas.len())
-                .filter(|i| matches!(d.salidas[*i].estado, "pendiente" | "vencida"))
-                .filter(|i| {
-                    let mensaje = d.salidas[*i].mensaje;
-                    d.mensajes
-                        .iter()
-                        .find(|m| m.id == mensaje)
-                        .and_then(|m| canal_de_chat(d, m.chat))
-                        == Some(linea)
-                })
-                .collect();
-            for i in ids {
-                if dados.len() >= usize::from(limite) {
-                    break;
-                }
-                if d.salidas[i].intentos >= ARRIENDOS_MAXIMOS {
-                    d.salidas[i].estado = "terminada";
-                    let m = d.salidas[i].mensaje;
-                    d.mensajes.iter_mut().find(|x| x.id == m).unwrap().estado = Some(EstadoEntrega::Fallido);
-                    continue;
-                }
-                d.salidas[i].estado = "arrendada";
-                d.salidas[i].intentos += 1;
-                let m = d
-                    .mensajes
-                    .iter()
-                    .find(|x| x.id == d.salidas[i].mensaje)
-                    .unwrap()
-                    .clone();
-                dados.push(MensajeParaEnviar {
-                    id: m.id,
-                    conversacion: m.chat,
-                    desde_linea: if linea == LINEA_B {
-                        TELEFONO_LINEA_B
-                    } else {
-                        TELEFONO_LINEA
-                    }
-                    .into(),
-                    para_telefono: Some("+51987654321".into()),
-                    tipo: "texto",
-                    contenido: m.contenido.unwrap_or_default(),
-                    plantilla: None,
-                    variables: vec![],
-                });
-            }
-            if !dados.is_empty() {
-                d.auditoria.push((tipo_de(autor), "arrendar"));
-            }
-            Ok(dados)
-        })
-    }
-
-    /// Solo hacia adelante; una confirmación atrasada devuelve el estado en que ya estaba.
-    async fn confirmar(
-        &self,
-        autor: &Autor,
-        _: EmpresaId,
-        linea: CanalId,
-        mensaje: MensajeId,
-        c: &ConfirmacionDeEntrega,
-    ) -> Result<Entrega, ErrorGuardar> {
-        self.con(|d| {
-            let pos = d.mensajes.iter().position(|m| {
-                m.id == mensaje && m.autor == AutorMensaje::Equipo && canal_de_chat(d, m.chat) == Some(linea)
-            });
-            let m = &mut d.mensajes[pos.ok_or(ErrorGuardar::NoExiste)?];
-            let nuevo = match c.estado {
-                Entrega::Enviado => EstadoEntrega::Enviado,
-                Entrega::Entregado => EstadoEntrega::Entregado,
-                Entrega::Leido => EstadoEntrega::Leido,
-                Entrega::Fallido => EstadoEntrega::Fallido,
-            };
-            if nuevo.puede_venir_de(m.estado) {
-                m.estado = Some(nuevo);
-                if let Some(x) = &c.id_externo {
-                    m.id_externo = Some(x.clone());
-                }
-                d.auditoria.push((tipo_de(autor), "confirmar_entrega"));
-            }
-            for s in d.salidas.iter_mut().filter(|s| s.mensaje == mensaje) {
-                s.estado = "terminada";
-            }
-            Ok(
-                match d
-                    .mensajes
-                    .iter()
-                    .find(|m| m.id == mensaje)
-                    .unwrap()
-                    .estado
-                    .unwrap()
-                {
-                    EstadoEntrega::Enviado => Entrega::Enviado,
-                    EstadoEntrega::Entregado => Entrega::Entregado,
-                    EstadoEntrega::Leido => Entrega::Leido,
-                    EstadoEntrega::Fallido => Entrega::Fallido,
-                },
-            )
-        })
-    }
-}
-
 // Lectura: lo justo para probar cómo el servicio interpreta el filtro y decide el acceso.
 impl LeerMarcasVisibles for Mundo {
     /// Lo que se le asignó a la persona; sin asignación, todas. Cuenta las preguntas para probar que no se hacen de más.
@@ -812,7 +597,6 @@ impl LeerLineas for Mundo {
             telefono: TELEFONO_LINEA.into(),
             responsable: None,
             marca_id: None,
-            client_id: None,
             version: kernel::Version(1),
             usos: vec![],
             esperando: 0,

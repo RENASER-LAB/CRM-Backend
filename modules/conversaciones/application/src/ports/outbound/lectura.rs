@@ -52,7 +52,7 @@ pub trait LeerLineas: Send + Sync {
 
 /// La bandeja de chats.
 pub trait LeerBandeja: Send + Sync {
-    /// Hasta `limite + 1` chats en el orden de la bandeja (esperando, bot, equipo, resueltos; dentro de cada uno, el de
+    /// Hasta `limite + 1` chats en el orden de la bandeja (esperando, equipo, resueltos; dentro de cada uno, el de
     /// mensaje más reciente primero), después del cursor.
     fn bandeja(
         &self,
@@ -63,7 +63,7 @@ pub trait LeerBandeja: Send + Sync {
 
 /// Un chat completo.
 pub trait LeerChat: Send + Sync {
-    /// El chat con una página de sus mensajes (los `limite` más nuevos anteriores a `antes`), sus pases, su calificación y
+    /// El chat con una página de sus mensajes (los `limite` más nuevos anteriores a `antes`), sus pases y
     /// las notas de la persona; `None` si no es de la empresa o si es de un número de una marca que no están en `marcas`.
     fn chat(
         &self,
