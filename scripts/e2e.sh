@@ -4,7 +4,8 @@
 # curl y tokens reales de Keycloak, como lo haría el frontend. Comprueba por la API de Mailpit que el correo del caso real
 # (avisar a la persona que agregan a una empresa) llegó. Prueba también los contactos (spec 015) y su auditoría, y el
 # agente de publicaciones (spec 012, T10) contra el servicio real con el puente de imágenes, `render` y el backend de texto
-# de ChatGPT en falso (modules/ia/outbound/examples/servicios_falsos.rs): sin red externa ni cuota. Después lo escanea con
+# de ChatGPT en falso (modules/ia/outbound/examples/servicios_falsos.rs): sin red externa ni cuota. Prueba también que, si la IA
+# se queda sin cupo, a Coordinación le llega el aviso por correo, una sola vez (spec 022). Después lo escanea con
 # OWASP ZAP (scripts/seguridad.sh) y al final revisa el registro del servicio, ataques incluidos: un ERROR o un pánico
 # hace fallar, y el token del puente no puede estar en él.
 # Nunca apunta a producción. Sale con 0 solo si todo pasa. Deja el registro en target/e2e/servicio.log.
@@ -21,6 +22,8 @@ mkdir -p target/e2e
 PID=""
 PID_FALSOS=""
 limpiar() {
+  # Si la corrida se corta con el servicio congelado (scripts/e2e/aviso_ia.sh), se descongela y se apaga lo que esa sección levantó.
+  ! declare -F limpiar_aviso_ia >/dev/null || limpiar_aviso_ia
   [[ -n $PID ]] && kill "$PID" 2>/dev/null && wait "$PID" 2>/dev/null
   # `wait` devuelve el 143 del proceso que se mató: sin el `|| true`, el errexit del trap cambiaría el código de salida.
   [[ -n $PID_FALSOS ]] && { kill "$PID_FALSOS" 2>/dev/null; wait "$PID_FALSOS" 2>/dev/null; } || true
@@ -30,6 +33,10 @@ limpiar() {
   scripts/mailpit-prueba.sh borrar "$MP"
 }
 trap limpiar EXIT
+# Un Ctrl+C o un SIGTERM salen por el mismo `limpiar` del EXIT (una sola vez): así no queda el servicio congelado ni el
+# E2E colgado. Un kill -9 no se puede atrapar.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 { read -r URL_BD; read -r URL_MIGRACIONES; } < <(scripts/bd-prueba.sh levantar "$BD")
 { read -r SMTP_PUERTO; read -r MAILPIT; } < <(scripts/mailpit-prueba.sh levantar "$MP")
@@ -79,10 +86,12 @@ if env DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES CRM_DIRECC
 else
   ARRANQUE_MALO=1
 fi
-env DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES CRM_DIRECCION=127.0.0.1:$PUERTO RUST_LOG=info \
-  KEYCLOAK_EMISOR=$REALM KEYCLOAK_INTROSPECCION=$OIDC/token/introspect \
-  KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend CRM_ORIGENES_CORS=http://localhost:3000 "${CORREO[@]}" "${AGENTE[@]}" \
-  ./target/debug/crm-api >"$REGISTRO" 2>&1 &
+# El entorno del servicio, sin su dirección: scripts/e2e/aviso_ia.sh arranca un segundo servicio con el mismo y otro puente.
+ENTORNO_API=(DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES RUST_LOG=info
+  KEYCLOAK_EMISOR=$REALM KEYCLOAK_INTROSPECCION=$OIDC/token/introspect
+  KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend CRM_ORIGENES_CORS=http://localhost:3000
+  "${CORREO[@]}" "${AGENTE[@]}")
+env "${ENTORNO_API[@]}" CRM_DIRECCION=127.0.0.1:$PUERTO ./target/debug/crm-api >"$REGISTRO" 2>&1 &
 PID=$!
 API=http://127.0.0.1:$PUERTO
 for _ in $(seq 1 60); do curl -sf "$API/listo" -o /dev/null && break; sleep 0.5; done
@@ -587,6 +596,9 @@ FALLAS=$((FALLAS+RESULTADO))
 # El agente de publicaciones, con los servicios falsos y el servicio real (scripts/e2e/agente.sh).
 source scripts/e2e/agente.sh
 probar_agente
+# El aviso a Coordinación cuando la IA se detiene (spec 022), con el puente de imágenes sin cupo (scripts/e2e/aviso_ia.sh).
+source scripts/e2e/aviso_ia.sh
+probar_aviso_ia
 
 # Las marcas por persona (spec 019, scripts/e2e/marcas_por_persona.sh): usa las publicaciones que dejó el agente.
 source scripts/e2e/marcas_por_persona.sh; probar_marcas_por_persona

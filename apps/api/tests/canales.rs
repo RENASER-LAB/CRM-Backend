@@ -152,6 +152,46 @@ async fn una_cuenta_no_se_da_de_alta_dos_veces() {
 }
 
 #[tokio::test]
+async fn una_cuenta_de_otra_empresa_no_se_cuenta_al_administrador_pero_si_a_admin_plataforma() {
+    // Aceptación: 026-A26
+    // Seguridad: el 409 de una cuenta repetida no revela que existe en otra empresa (issue #28).
+    let Some(m) = Mundo::montar().await else { return };
+    let y = Mundo::montar().await.unwrap();
+    let ajena = canal_nuevo(&y);
+    crear(&y, ajena.clone()).await;
+    let propia = canal_nuevo(&m);
+    crear(&m, propia.clone()).await;
+    let antes = m.contar("canales", "true").await;
+    let auditoria_y = y.contar("auditoria", "true").await;
+    for (token, cuerpo, esperado) in [
+        (&m.admin.0, ajena.clone(), "alta_no_disponible"),
+        (&m.admin.0, propia.clone(), "ya_existe"),
+        (
+            &comun::ADMIN.to_owned(),
+            ajena.clone(),
+            "ya_existe_en_otra_empresa",
+        ),
+        (&comun::ADMIN.to_owned(), propia, "ya_existe"),
+    ] {
+        let (s, v) = m.como(token, Method::POST, "canales", Some(cuerpo.clone())).await;
+        assert_eq!((s, error(&v).0), (StatusCode::CONFLICT, Some(esperado)), "{v}");
+        if esperado == "alta_no_disponible" {
+            let id = cuerpo["id_externo"].as_str().unwrap();
+            assert!(
+                !v.to_string().contains("otra empresa") && !v.to_string().contains(id),
+                "{v}"
+            );
+        }
+    }
+    assert_eq!(m.contar("canales", "true").await, antes, "nada se creó");
+    assert_eq!(
+        y.contar("auditoria", "true").await,
+        auditoria_y,
+        "la auditoría de Y no cambió"
+    );
+}
+
+#[tokio::test]
 async fn la_marca_de_un_canal_es_de_la_empresa() {
     // Aceptación: 026-A6
     let Some(m) = Mundo::montar().await else { return };
