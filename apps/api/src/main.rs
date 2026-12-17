@@ -40,7 +40,12 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     }
     let pool = bd::conectar(&config.url_bd, config.max_conexiones).await?;
     let app = http::con_cors(
-        crm_api::aplicacion(pool.clone(), config.tiempo_pedido, config.keycloak.clone())?,
+        crm_api::aplicacion_con_archivos(
+            pool.clone(),
+            config.tiempo_pedido,
+            config.keycloak.clone(),
+            Some(config.agente.dir_archivos.clone()),
+        )?,
         &config.origenes_cors,
     );
     let escucha = tokio::net::TcpListener::bind(config.direccion).await?;

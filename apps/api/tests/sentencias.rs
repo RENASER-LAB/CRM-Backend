@@ -82,7 +82,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// la membresía activa; registrar una interacción (9) suma el `INSERT` de `atender`, porque la primera marca la atención; crear
 /// (15) incluye buscar o crear el contacto por `contactos_api` (su propia transacción y su auditoría). Con los dos, la auditoría de la
 /// empresa suma el quinto módulo: 19 → 23.
-const TOPES: [(&str, usize); 79] = [
+const TOPES: [(&str, usize); 89] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -204,6 +204,18 @@ const TOPES: [(&str, usize); 79] = [
         9,
     ),
     ("POST /v1/empresas/{id}/seguimiento/tareas/{tarea}/hecha", 8),
+    // Ventas (spec 020, T6), medidos: cada comando suma el permiso, el pedido bloqueado, sus marcas y su auditoría; la captura
+    // suma el guardado del archivo (hash, registro y bytes) antes del pago.
+    ("POST /v1/empresas/{id}/productos", 12),
+    ("PATCH /v1/empresas/{id}/productos/{producto}", 16),
+    ("GET /v1/empresas/{id}/productos", 19),
+    ("POST /v1/empresas/{id}/pedidos/{pedido}/enlaces", 22),
+    ("POST /v1/empresas/{id}/pedidos/{pedido}/pagos", 27),
+    ("GET /v1/empresas/{id}/pagos/{pago}/captura", 14),
+    ("POST /v1/empresas/{id}/pagos/{pago}/revision", 27),
+    ("POST /v1/empresas/{id}/pagos/{pago}/reembolsos", 22),
+    ("POST /v1/empresas/{id}/reembolsos/{reembolso}/aprobacion", 25),
+    ("POST /v1/empresas/{id}/pedidos/{pedido}/anulacion", 22),
 ];
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
@@ -265,6 +277,146 @@ fn viajes(sentencias: &[String]) -> usize {
             .count()
 }
 
+/// Ventas (spec 020, T6): productos, enlaces, pagos con captura, revisión, reembolsos y anulación. El pedido se siembra con SQL
+/// (crearlo es de eventos). Los dos pedidos con cuerpo binario (la captura y su lectura) se miden aparte de `medir`, que habla JSON.
+async fn ventas(m: &mut Medidor<'_>, admin: &str, gerencia: &str, empresa: &str, marca: &str) {
+    let pool = comun::pool_migrado().await.unwrap();
+    let empresa_id = EmpresaId::desde(empresa.rsplit('/').next().unwrap().parse().unwrap());
+    let marca_id = MarcaId::desde(marca.rsplit('/').next().unwrap().parse().unwrap());
+    let ok = StatusCode::OK;
+    let producto = m
+        .medir(
+            "POST /v1/empresas/{id}/productos",
+            StatusCode::CREATED,
+            admin,
+            Method::POST,
+            &format!("{empresa}/productos"),
+            Some(json!({"marca_id": marca_id.valor(), "nombre": "Retiro", "tipo": "evento", "precio_centimos": 28000, "moneda": "PEN"})),
+        )
+        .await;
+    let producto_id = producto["id"].as_str().unwrap().to_owned();
+    m.medir(
+        "PATCH /v1/empresas/{id}/productos/{producto}",
+        ok,
+        admin,
+        Method::PATCH,
+        &format!("{empresa}/productos/{producto_id}"),
+        Some(json!({"estado": "a_la_venta"})),
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/productos",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{empresa}/productos"),
+        None,
+    )
+    .await;
+    let mut tx = plataforma::bd::transaccion_de(&pool, empresa_id).await.unwrap();
+    let contacto: uuid::Uuid =
+        sqlx::query_scalar("INSERT INTO contactos.contactos (empresa_id) VALUES ($1) RETURNING id")
+            .bind(empresa_id.valor())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    let pedido: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO ventas.pedidos (empresa_id, contacto_id, estado, moneda) VALUES ($1, $2, 'abierto', 'PEN') RETURNING id",
+    )
+    .bind(empresa_id.valor())
+    .bind(contacto)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ventas.pedido_items (empresa_id, pedido_id, producto_id, cantidad, precio_unitario, descuento) VALUES ($1, $2, $3, 1, 280, 0)",
+    )
+    .bind(empresa_id.valor())
+    .bind(pedido)
+    .bind(producto_id.parse::<uuid::Uuid>().unwrap())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    m.medir(
+        "POST /v1/empresas/{id}/pedidos/{pedido}/enlaces",
+        StatusCode::CREATED,
+        admin,
+        Method::POST,
+        &format!("{empresa}/pedidos/{pedido}/enlaces"),
+        Some(json!({"tipo": "total", "url": "https://pago.example/abc", "enviado": true})),
+    )
+    .await;
+    // La captura: cuerpo binario, medido a mano.
+    let png: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
+    let ruta = format!("{empresa}/pedidos/{pedido}/pagos?via=yape&monto_centimos=28000&operacion=OP-1");
+    let pago = m
+        .medir_crudo(
+            "POST /v1/empresas/{id}/pedidos/{pedido}/pagos",
+            StatusCode::CREATED,
+            admin,
+            Method::POST,
+            &ruta,
+            Some("image/png"),
+            png,
+        )
+        .await;
+    let pago_id = serde_json::from_slice::<Value>(&pago).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    m.medir_crudo(
+        "GET /v1/empresas/{id}/pagos/{pago}/captura",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{empresa}/pagos/{pago_id}/captura"),
+        None,
+        vec![],
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/pagos/{pago}/revision",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{empresa}/pagos/{pago_id}/revision"),
+        Some(json!({"decision": "aprobar"})),
+    )
+    .await;
+    let reembolso = m
+        .medir(
+            "POST /v1/empresas/{id}/pagos/{pago}/reembolsos",
+            StatusCode::CREATED,
+            admin,
+            Method::POST,
+            &format!("{empresa}/pagos/{pago_id}/reembolsos"),
+            Some(json!({"monto_centimos": 1000, "motivo": "Pagó dos veces"})),
+        )
+        .await;
+    m.medir(
+        "POST /v1/empresas/{id}/reembolsos/{reembolso}/aprobacion",
+        ok,
+        gerencia,
+        Method::POST,
+        &format!(
+            "{empresa}/reembolsos/{}/aprobacion",
+            reembolso["id"].as_str().unwrap()
+        ),
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/pedidos/{pedido}/anulacion",
+        StatusCode::NO_CONTENT,
+        admin,
+        Method::POST,
+        &format!("{empresa}/pedidos/{pedido}/anulacion"),
+        None,
+    )
+    .await;
+}
+
 /// Una ruta medida: su nombre y las sentencias que mandó.
 struct Medicion {
     nombre: &'static str,
@@ -296,6 +448,43 @@ impl Medidor<'_> {
         assert_eq!(estado, esperado, "{nombre}: {cuerpo}");
         self.mediciones.push(Medicion { nombre, sentencias });
         cuerpo
+    }
+
+    /// Como [`Medidor::medir`] pero con cuerpo binario (la captura de un pago): devuelve los bytes de la respuesta.
+    async fn medir_crudo(
+        &mut self,
+        nombre: &'static str,
+        esperado: StatusCode,
+        token: &str,
+        metodo: Method,
+        ruta: &str,
+        tipo: Option<&str>,
+        cuerpo: Vec<u8>,
+    ) -> Vec<u8> {
+        use tower::ServiceExt;
+        let mut req = axum::http::Request::builder()
+            .method(metodo)
+            .uri(ruta)
+            .header("authorization", format!("Bearer {token}"));
+        if let Some(t) = tipo {
+            req = req.header("content-type", t);
+        }
+        self.registro.tomar();
+        let r = self
+            .app
+            .clone()
+            .oneshot(req.body(axum::body::Body::from(cuerpo)).unwrap())
+            .await
+            .unwrap();
+        let estado = r.status();
+        let bytes = axum::body::to_bytes(r.into_body(), 1 << 20)
+            .await
+            .unwrap()
+            .to_vec();
+        let sentencias = self.registro.tomar();
+        assert_eq!(estado, esperado, "{nombre}: {}", String::from_utf8_lossy(&bytes));
+        self.mediciones.push(Medicion { nombre, sentencias });
+        bytes
     }
 }
 
@@ -591,6 +780,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     .await;
 
     publicaciones(&mut m, &t, &empresa, &marca).await;
+    ventas(&mut m, &t, &format!("persona:{juan}"), &empresa, &marca).await;
 
     // Los permisos: el catálogo, los de un rol y su cambio (un comando que escribe en una sola sentencia).
     m.medir("GET /v1/permisos", ok, &t, Method::GET, "/v1/permisos", None)
@@ -1148,9 +1338,13 @@ async fn cada_ruta_manda_como_maximo_sus_viajes_a_la_base() {
     // Aceptación: 018-A24
     // Aceptación: 015-A19
     let keycloak = comun::keycloak().await;
-    let Some((app, _)) = app_con(keycloak).await else {
+    let Some(pool) = comun::pool_migrado().await else {
         return;
     };
+    // Con carpeta de archivos propia: las capturas de pago de ventas se guardan de verdad y se miden.
+    let dir = std::env::temp_dir().join(format!("sentencias-capturas-{}", uuid::Uuid::new_v4()));
+    let app = crm_api::aplicacion_con_archivos(pool, std::time::Duration::from_secs(10), keycloak, Some(dir))
+        .unwrap();
     let registro = Registro::default();
     let _guardia = tracing::subscriber::set_default(tracing_subscriber::registry().with(registro.clone()));
     tracing::callsite::rebuild_interest_cache();

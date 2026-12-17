@@ -6,6 +6,7 @@ pub mod auditoria;
 mod avisos;
 mod roles_base;
 mod trabajador_publicaciones;
+pub mod ventas;
 
 pub use agente::{
     ConfigAgente, EntornoDelSistema, ErrorAgente, config_agente, procesar_un_pedido_ahora,
@@ -186,8 +187,11 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         seguimiento_outbound::ESQUEMA,
     )
     .await?;
-    // Ventas apunta a empresas (marcas), usuarios, contactos, archivos y seguimiento (oportunidades): va al final.
-    bd::migrar(pool, ventas_outbound::migraciones(), ventas_outbound::ESQUEMA).await
+    // Ventas apunta a empresas (marcas), usuarios, contactos, archivos y seguimiento (oportunidades).
+    bd::migrar(pool, ventas_outbound::migraciones(), ventas_outbound::ESQUEMA).await?;
+    // Eventos apunta a empresas, contactos, seguimiento (leads), ventas (productos y pedidos) y conversaciones (plantillas y
+    // mensajes): va al final.
+    bd::migrar(pool, eventos_outbound::migraciones(), eventos_outbound::ESQUEMA).await
 }
 
 /// Arma los dos lados de contactos sobre el pool y la API de empresas: lo que [`aplicacion`] monta en sus rutas y lo que
@@ -224,17 +228,21 @@ pub fn marcas_visibles_de_usuarios(
     pool: &PgPool,
     empresas: &Arc<ConsultasDeEmpresas>,
 ) -> MarcasVisiblesDeUsuarios<PersonasConMarcas> {
+    MarcasVisiblesDeUsuarios(personas_con_marcas(pool, empresas))
+}
+
+/// El servicio de consultas de usuarios con las marcas de la empresa, listo para que un módulo (publicaciones, ventas…) responda qué
+/// marcas ve una persona con su propio adaptador de [`ConsultaPersonas::marcas_visibles`].
+pub fn personas_con_marcas(pool: &PgPool, empresas: &Arc<ConsultasDeEmpresas>) -> PersonasConMarcas {
     let marcas = Arc::new(ServicioConsultasMarcas::nuevo(
         LecturaMarcasPg::nuevo(pool.clone()),
         LecturaEmpresasPg::nuevo(pool.clone()),
     ));
-    MarcasVisiblesDeUsuarios(
-        ServicioConsultasUsuarios::nuevo(
-            LecturaUsuariosPg::nuevo(pool.clone()),
-            EmpresasPorApi(Arc::clone(empresas)),
-        )
-        .con_marcas(MarcasPorApi(marcas)),
+    ServicioConsultasUsuarios::nuevo(
+        LecturaUsuariosPg::nuevo(pool.clone()),
+        EmpresasPorApi(Arc::clone(empresas)),
     )
+    .con_marcas(MarcasPorApi(marcas))
 }
 
 /// Los cuatro servicios de chats: comandos, consultas, bot y administración.
@@ -338,6 +346,17 @@ const ESPERA_MAXIMA_DE_CORREO: Duration = Duration::from_secs(3600);
 /// `listo` y `openapi.json` ([`rutas_contrato`]), no. Todo va envuelto en las capas de resiliencia de
 /// [`http::con_capas`]. Falla si la configuración de Keycloak no sirve.
 pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> Result<Router, ErrorConfig> {
+    aplicacion_con_archivos(pool, tiempo_pedido, keycloak, None)
+}
+
+/// Lo mismo que [`aplicacion`] con la carpeta donde se guardan los archivos (`CRM_DIR_ARCHIVOS`): ventas la usa para las capturas
+/// de pago. Sin carpeta (`None`), las rutas de captura responden 503 y todo lo demás funciona igual.
+pub fn aplicacion_con_archivos(
+    pool: PgPool,
+    tiempo_pedido: Duration,
+    keycloak: Keycloak,
+    dir_archivos: Option<std::path::PathBuf>,
+) -> Result<Router, ErrorConfig> {
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
         pool.clone(),
     )));
@@ -392,6 +411,9 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         &consultas_contactos,
         &consultas_usuarios,
     );
+    // Ventas (spec 020): productos, pedidos, enlaces, pagos con captura y reembolsos.
+    let (comandos_ventas, consultas_ventas) =
+        ventas::servicios_de_ventas(&pool, &consultas_empresas, dir_archivos);
     // Marcas de la empresa (spec 012, T1): comandos y consultas propios; leen el estado de la empresa por los puertos del
     // mismo módulo, no por su API pública.
     let comandos_marcas = Arc::new(ServicioComandosMarcas::nuevo(
@@ -471,6 +493,7 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
             comandos_seguimiento,
             consultas_seguimiento,
         ))
+        .merge(ventas_inbound::rutas(comandos_ventas, consultas_ventas))
         .merge(auditoria::rutas(consultas_auditoria))
         .merge(identidad_inbound::rutas())
         .merge(publicaciones_inbound::rutas(
