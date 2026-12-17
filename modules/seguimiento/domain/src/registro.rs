@@ -49,6 +49,8 @@ pub struct DatosDeLead<'a> {
     pub respuestas: Vec<(PreguntaId, Vec<&'a str>)>,
     pub calificado: Option<bool>,
     pub puntaje: Option<i32>,
+    /// `false` si la persona no terminó el formulario. Un registro de `FormularioMeta` es siempre completo.
+    pub completo: bool,
 }
 
 /// El registro validado y con su cadencia: lo único que el almacén sabe guardar.
@@ -69,6 +71,9 @@ pub struct NuevoLead {
     pub respuestas: Vec<(PreguntaId, String)>,
     pub calificado: Option<bool>,
     pub puntaje: Option<i32>,
+    /// Si el lead nace (o se completa) terminado: lo que dijo quien llama, y siempre `true` para un formulario de Meta, que llega
+    /// entero.
+    pub completo: bool,
     pub ingreso: OffsetDateTime,
     /// La cadencia fija de cuatro tareas, para la oportunidad si hay que crearla (no se arma de nuevo al reusar una abierta).
     pub tareas: Vec<TareaNueva>,
@@ -207,6 +212,7 @@ impl NuevoLead {
             respuestas: respuestas(&d.respuestas)?,
             calificado: d.calificado,
             puntaje: d.puntaje,
+            completo: d.completo || d.origen == Origen::FormularioMeta,
             ingreso,
             tareas: cadencia_de(ingreso),
         })
@@ -241,6 +247,7 @@ mod pruebas {
             respuestas: vec![],
             calificado: Some(true),
             puntaje: Some(8),
+            completo: true,
         }
     }
 
@@ -260,6 +267,26 @@ mod pruebas {
         assert_eq!(l.publicidad, vec![("utm_source", "meta".to_owned())]);
         assert_eq!(l.tareas.len(), 4);
         assert_eq!(l.tareas[0].vence_en, ahora());
+    }
+
+    #[test]
+    fn un_formulario_de_meta_siempre_es_completo_y_una_landing_dice_lo_suyo() {
+        // Aceptación: 027-A17
+        let landing = |completo| NuevoLead::validar(DatosDeLead { completo, ..base() }, ahora()).unwrap();
+        assert!(landing(true).completo);
+        assert!(!landing(false).completo);
+        let meta = |completo| {
+            NuevoLead::validar(
+                DatosDeLead {
+                    origen: Origen::FormularioMeta,
+                    completo,
+                    ..base()
+                },
+                ahora(),
+            )
+            .unwrap()
+        };
+        assert!(meta(false).completo, "Meta entrega el formulario entero");
     }
 
     #[test]

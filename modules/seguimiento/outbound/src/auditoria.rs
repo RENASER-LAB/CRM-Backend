@@ -60,11 +60,35 @@ pub(crate) fn al_registrar_lead(
         "respuestas": nuevo.respuestas.len(),
         "calificado": nuevo.calificado,
         "puntaje": nuevo.puntaje,
+        "completo": nuevo.completo,
         "oportunidad_nueva": oportunidad_nueva,
     });
     let cambios = Cambios::nuevo(Value::Null, despues).map_err(interno)?;
     Ok(
         EventoAuditoria::nuevo(empresa, autor.clone(), "registrar_desde_landing", LEAD)
+            .sobre(lead)
+            .con_cambios(cambios),
+    )
+}
+
+/// Completar un lead que había llegado incompleto: antes, que no estaba completo; después, que sí, cuántas respuestas traía este
+/// envío y lo calculado por el servidor. Nunca el nombre, el teléfono, el correo, las respuestas ni el id externo.
+pub(crate) fn al_completar_lead(
+    autor: &Autor,
+    empresa: EmpresaId,
+    lead: Uuid,
+    nuevo: &NuevoLead,
+) -> Result<EventoAuditoria, ErrorAlmacen> {
+    let antes = json!({ "completo": false });
+    let despues = json!({
+        "completo": true,
+        "respuestas": nuevo.respuestas.len(),
+        "calificado": nuevo.calificado,
+        "puntaje": nuevo.puntaje,
+    });
+    let cambios = Cambios::nuevo(antes, despues).map_err(interno)?;
+    Ok(
+        EventoAuditoria::nuevo(empresa, autor.clone(), "completar_desde_landing", LEAD)
             .sobre(lead)
             .con_cambios(cambios),
     )

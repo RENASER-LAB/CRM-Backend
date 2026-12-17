@@ -1,15 +1,18 @@
 //! El registro desde una landing o un formulario de Meta (spec 027): implementa la API pública `RegistrarDesdeLanding` sobre los
 //! puertos de salida. No lleva actor ni permisos (quien llama ya decidió); su autor es el sistema. Comparte el servicio de comandos
-//! con `comandos.rs` y se apoya en contactos (`ResolverContacto`, `AceptarEnContactos`) y en el almacén de leads
-//! (`GuardarLeadDeLanding`).
+//! con `comandos.rs` y se apoya en contactos (`AceptarEnContactos`) y en el almacén de leads (`GuardarLeadDeLanding`). Un lead puede
+//! llegar incompleto y completarse después con el mismo `id_externo` (`ResultadoRegistro`).
 
 use super::comandos::ServicioComandosSeguimiento;
 use crate::ports::outbound::{
     AceptacionParaContactos, AceptarEnContactos, ConsultaEmpresa, ConsultaMarca, ErrorAceptarContacto,
     EstadoEmpresa, GuardarLeadDeLanding, LeadGuardado, Reloj,
 };
+use kernel::ContactoId;
 use kernel::{Autor, EmpresaId};
-use seguimiento_api::{ErrorRegistro, LeadRegistrado, RegistrarDesdeLanding, RegistroLanding, ViaLead};
+use seguimiento_api::{
+    ErrorRegistro, LeadRegistrado, RegistrarDesdeLanding, RegistroLanding, ResultadoRegistro, ViaLead,
+};
 use seguimiento_domain::{DatosDeLead, NuevoLead, Origen};
 
 /// De la vía que dice la API al origen de la tabla `leads`.
@@ -20,15 +23,19 @@ fn origen_de(via: ViaLead) -> Origen {
     }
 }
 
-/// El resultado público a partir de lo guardado.
-fn registrado(g: LeadGuardado) -> LeadRegistrado {
+/// El resultado público a partir de lo guardado y de lo que hizo esta llamada.
+fn registrado(g: LeadGuardado, resultado: ResultadoRegistro) -> LeadRegistrado {
     LeadRegistrado {
         contacto: g.contacto,
         lead: g.lead,
         oportunidad: g.oportunidad,
-        nuevo: g.nuevo,
+        resultado,
     }
 }
+
+/// Cuántas veces se vuelve a mirar cuando otro pedido a la vez guardó el mismo `id_externo` justo antes: la segunda ya lo encuentra.
+/// El tercero es solo margen.
+const VUELTAS: usize = 3;
 
 /// Los datos sin validar, prestados del registro, en la forma del dominio.
 fn datos_de(r: &RegistroLanding) -> DatosDeLead<'_> {
@@ -63,6 +70,81 @@ fn datos_de(r: &RegistroLanding) -> DatosDeLead<'_> {
             .collect(),
         calificado: r.calificado,
         puntaje: r.puntaje,
+        completo: r.completo,
+    }
+}
+
+impl<A, E, R, C, P> ServicioComandosSeguimiento<A, E, R, C, P>
+where
+    A: GuardarLeadDeLanding,
+    C: AceptarEnContactos,
+{
+    /// Le pide a contactos, en UNA operación, buscar o crear el contacto por teléfono y registrar la aceptación
+    /// ([`AceptarEnContactos::aceptar_desde_landing`]). Con `esperado`, el teléfono tiene que ser de ese contacto: otro es
+    /// [`ErrorRegistro::IdExternoDeOtroRegistro`] y contactos no guarda nada.
+    async fn aceptar(
+        &self,
+        empresa: EmpresaId,
+        registro: &RegistroLanding,
+        nuevo: &NuevoLead,
+        esperado: Option<ContactoId>,
+    ) -> Result<ContactoId, ErrorRegistro> {
+        let c = &registro.consentimiento;
+        self.contactos
+            .aceptar_desde_landing(
+                empresa,
+                &nuevo.telefono,
+                AceptacionParaContactos {
+                    nombre: nuevo.nombre.clone(),
+                    correo: nuevo.correo.clone(),
+                    version: c.version.clone(),
+                    texto: c.texto.clone(),
+                    ip: c.ip,
+                    cubre: c.cubre.clone(),
+                    contacto_esperado: esperado,
+                },
+            )
+            .await
+            .map_err(|e| match e {
+                ErrorAceptarContacto::TelefonoInvalido => ErrorRegistro::DatoInvalido { campo: "telefono" },
+                ErrorAceptarContacto::DatoInvalido(campo) => ErrorRegistro::DatoInvalido { campo },
+                ErrorAceptarContacto::ContactoDistinto => ErrorRegistro::IdExternoDeOtroRegistro,
+                ErrorAceptarContacto::EmpresaNoExiste | ErrorAceptarContacto::EmpresaSuspendida => {
+                    ErrorRegistro::EmpresaNoDisponible
+                }
+                ErrorAceptarContacto::Almacen(a) => ErrorRegistro::Almacen(a),
+            })
+    }
+
+    /// Ya hay un lead con ese `id_externo` (`ya`): si es de otra marca, [`ErrorRegistro::IdExternoDeOtroRegistro`]; si ya está
+    /// completo o este registro es incompleto, [`ResultadoRegistro::SinCambios`]; si estaba incompleto y este registro es completo,
+    /// lo completa: contactos suma el nombre, el correo y la cobertura con el contacto esperado (otro teléfono es
+    /// `IdExternoDeOtroRegistro`) y [`GuardarLeadDeLanding::completar`] agrega las respuestas y lo calculado. Si otro pedido a la
+    /// vez lo completó primero, también `SinCambios`: solo uno dice «quedó completo».
+    async fn sobre_un_lead_existente(
+        &self,
+        empresa: EmpresaId,
+        registro: &RegistroLanding,
+        nuevo: &NuevoLead,
+        ya: LeadGuardado,
+    ) -> Result<LeadRegistrado, ErrorRegistro> {
+        if ya.marca != Some(nuevo.marca) {
+            return Err(ErrorRegistro::IdExternoDeOtroRegistro);
+        }
+        if ya.completo || !nuevo.completo {
+            return Ok(registrado(ya, ResultadoRegistro::SinCambios));
+        }
+        self.aceptar(empresa, registro, nuevo, Some(ya.contacto)).await?;
+        Ok(
+            match self
+                .almacen
+                .completar(&Autor::sistema(), empresa, ya.lead, nuevo)
+                .await?
+            {
+                Some(g) => registrado(g, ResultadoRegistro::Completado),
+                None => registrado(ya, ResultadoRegistro::SinCambios),
+            },
+        )
     }
 }
 
@@ -75,13 +157,14 @@ where
     P: Send + Sync,
 {
     /// En este orden, para no guardar nada si algo falla: sin `otorgado`, [`ErrorRegistro::SinConsentimiento`]; luego los datos
-    /// ([`NuevoLead::validar`]); la empresa activa; que la marca sea de la empresa ([`ConsultaMarca::existe`]: una ajena o inexistente es
-    /// `DatoInvalido{campo: "marca_id"}`); si ese `id_externo` ya está registrado, devuelve lo mismo con `nuevo = false`;
-    /// contactos busca o crea el contacto por su teléfono y registra la aceptación (quien se dio de baja queda aceptado otra vez)
-    /// en UNA sola transacción ([`AceptarEnContactos::aceptar_desde_landing`]; contactos valida el teléfono), así nunca queda un
-    /// contacto sin su aceptación; y al final [`GuardarLeadDeLanding::registrar`] guarda lead, respuestas, oportunidad y auditoría
-    /// en otra transacción, de seguimiento. Si guardar el lead falla, el contacto y su aceptación quedan completos y reintentar con
-    /// el mismo `id_externo` los reutiliza sin duplicar nada.
+    /// ([`NuevoLead::validar`]); la empresa activa; que la marca sea de la empresa ([`ConsultaMarca::existe`]: una ajena o
+    /// inexistente es `DatoInvalido{campo: "marca_id"}`). Después mira si ese `id_externo` ya está registrado
+    /// ([`GuardarLeadDeLanding::buscar_registrado`]): si lo está, [`Self::sobre_un_lead_existente`] (completar, no cambiar nada o
+    /// `IdExternoDeOtroRegistro`). Si no, contactos busca o crea el contacto por su teléfono y registra la aceptación en UNA sola
+    /// transacción ([`Self::aceptar`]), así nunca queda un contacto sin su aceptación, y al final [`GuardarLeadDeLanding::registrar`]
+    /// guarda lead, respuestas, oportunidad y auditoría en otra transacción, de seguimiento. Si otro pedido a la vez guardó el mismo
+    /// `id_externo` primero, vuelve a mirar (hasta [`VUELTAS`] veces). Si guardar el lead falla, el contacto y su aceptación quedan
+    /// completos y reintentar con el mismo `id_externo` los reutiliza sin duplicar nada.
     async fn registrar(
         &self,
         empresa: EmpresaId,
@@ -99,41 +182,26 @@ where
         if !self.empresas.existe(empresa, nuevo.marca).await? {
             return Err(ErrorRegistro::DatoInvalido { campo: "marca_id" });
         }
-        if let Some(ya) = self
-            .almacen
-            .buscar_registrado(empresa, nuevo.origen, &nuevo.id_externo)
-            .await?
-        {
-            return Ok(registrado(ya));
+        for _ in 0..VUELTAS {
+            if let Some(ya) = self
+                .almacen
+                .buscar_registrado(empresa, nuevo.origen, &nuevo.id_externo)
+                .await?
+            {
+                return self.sobre_un_lead_existente(empresa, &registro, &nuevo, ya).await;
+            }
+            let contacto = self.aceptar(empresa, &registro, &nuevo, None).await?;
+            if let Some(g) = self
+                .almacen
+                .registrar(&Autor::sistema(), empresa, contacto, &nuevo)
+                .await?
+            {
+                let resultado = ResultadoRegistro::Creado {
+                    completo: nuevo.completo,
+                };
+                return Ok(registrado(g, resultado));
+            }
         }
-        let c = &registro.consentimiento;
-        let contacto = self
-            .contactos
-            .aceptar_desde_landing(
-                empresa,
-                &nuevo.telefono,
-                AceptacionParaContactos {
-                    nombre: nuevo.nombre.clone(),
-                    correo: nuevo.correo.clone(),
-                    version: c.version.clone(),
-                    texto: c.texto.clone(),
-                    ip: c.ip,
-                    cubre: c.cubre.clone(),
-                },
-            )
-            .await
-            .map_err(|e| match e {
-                ErrorAceptarContacto::TelefonoInvalido => ErrorRegistro::DatoInvalido { campo: "telefono" },
-                ErrorAceptarContacto::DatoInvalido(campo) => ErrorRegistro::DatoInvalido { campo },
-                ErrorAceptarContacto::EmpresaNoExiste | ErrorAceptarContacto::EmpresaSuspendida => {
-                    ErrorRegistro::EmpresaNoDisponible
-                }
-                ErrorAceptarContacto::Almacen(a) => ErrorRegistro::Almacen(a),
-            })?;
-        let guardado = self
-            .almacen
-            .registrar(&Autor::sistema(), empresa, contacto, &nuevo)
-            .await?;
-        Ok(registrado(guardado))
+        Err(ErrorRegistro::Almacen(kernel::ErrorAlmacen::NoDisponible))
     }
 }

@@ -87,6 +87,7 @@ impl<B: RegistrarAceptacionDeLanding, Q: Send + Sync> AceptarEnContactos for Con
             texto: a.texto,
             ip: a.ip,
             cubre: a.cubre,
+            contacto_esperado: a.contacto_esperado,
         };
         match self
             .0
@@ -96,6 +97,7 @@ impl<B: RegistrarAceptacionDeLanding, Q: Send + Sync> AceptarEnContactos for Con
             Ok(contacto) => Ok(contacto),
             Err(ErrorAceptacion::DatoInvalido { campo }) => Err(ErrorAceptarContacto::DatoInvalido(campo)),
             Err(ErrorAceptacion::TelefonoInvalido) => Err(ErrorAceptarContacto::TelefonoInvalido),
+            Err(ErrorAceptacion::ContactoDistinto) => Err(ErrorAceptarContacto::ContactoDistinto),
             Err(ErrorAceptacion::EmpresaNoExiste) => Err(ErrorAceptarContacto::EmpresaNoExiste),
             Err(ErrorAceptacion::EmpresaSuspendida) => Err(ErrorAceptarContacto::EmpresaSuspendida),
             Err(ErrorAceptacion::Almacen(a)) => Err(ErrorAceptarContacto::Almacen(a)),

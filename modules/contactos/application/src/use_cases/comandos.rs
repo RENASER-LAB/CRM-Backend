@@ -8,8 +8,8 @@ use crate::ports::inbound::{
     AgregarIdentidad, ComandosContactos, CrearContacto, EditarContacto, RegistrarConsentimiento,
 };
 use crate::ports::outbound::{
-    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarAceptacionDeLanding, GuardarConsentimiento,
-    GuardarContacto, GuardarIdentidad,
+    ConsultaEmpresa, ErrorAceptar, ErrorGuardar, EstadoEmpresa, GuardarAceptacionDeLanding,
+    GuardarConsentimiento, GuardarContacto, GuardarIdentidad,
 };
 use crate::vista::{ConsentimientoVista, ContactoVista, IdentidadVista, resumen_de};
 use contactos_api::{
@@ -281,9 +281,18 @@ where
             Some(EstadoEmpresa::Suspendida) => return Err(ErrorAceptacion::EmpresaSuspendida),
             Some(EstadoEmpresa::Activa) => {}
         }
-        Ok(self
-            .almacen
-            .aceptar_desde_landing(&Autor::sistema(), empresa, &telefono, &valida)
-            .await?)
+        self.almacen
+            .aceptar_desde_landing(
+                &Autor::sistema(),
+                empresa,
+                &telefono,
+                a.contacto_esperado,
+                &valida,
+            )
+            .await
+            .map_err(|e| match e {
+                ErrorAceptar::ContactoDistinto => ErrorAceptacion::ContactoDistinto,
+                ErrorAceptar::Almacen(a) => ErrorAceptacion::Almacen(a),
+            })
     }
 }

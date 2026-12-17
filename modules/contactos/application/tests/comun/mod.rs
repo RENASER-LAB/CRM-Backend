@@ -6,8 +6,8 @@
 use contactos_api::ContactoResumen;
 use contactos_application::BusquedaContactos;
 use contactos_application::ports::outbound::{
-    ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarAceptacionDeLanding, GuardarConsentimiento,
-    GuardarContacto, GuardarIdentidad, LeerContactos, LeerResumenContacto,
+    ConsultaEmpresa, ErrorAceptar, ErrorGuardar, EstadoEmpresa, GuardarAceptacionDeLanding,
+    GuardarConsentimiento, GuardarContacto, GuardarIdentidad, LeerContactos, LeerResumenContacto,
 };
 use contactos_application::{ConsentimientoVista, ContactoItem, ContactoVista, IdentidadVista, resumen_de};
 use contactos_domain::{
@@ -365,8 +365,18 @@ impl GuardarAceptacionDeLanding for Almacen {
         autor: &Autor,
         empresa: EmpresaId,
         telefono: &Telefono,
+        esperado: Option<ContactoId>,
         a: &AceptacionValida,
-    ) -> Result<ContactoId, ErrorAlmacen> {
+    ) -> Result<ContactoId, ErrorAceptar> {
+        // Como PostgreSQL, en una transacción: si el contacto no es el esperado no queda nada, ni el contacto nuevo. El doble mira
+        // antes de crear, para no dejar el contacto.
+        let existente = self.estado.lock().unwrap().contactos.iter().find_map(|(x, c)| {
+            (*x == empresa && c.principal(TipoIdentidad::Telefono) == Some(telefono.como_texto()))
+                .then_some(c.id)
+        });
+        if esperado.is_some_and(|e| existente != Some(e)) {
+            return Err(ErrorAceptar::ContactoDistinto);
+        }
         let contacto = self
             .buscar_o_crear_por_telefono(autor, empresa, telefono)
             .await

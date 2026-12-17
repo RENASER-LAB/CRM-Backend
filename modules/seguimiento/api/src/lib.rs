@@ -117,17 +117,47 @@ pub struct RegistroLanding {
     /// Lo que calculó el servidor con el cuestionario; seguimiento solo lo guarda.
     pub calificado: Option<bool>,
     pub puntaje: Option<i32>,
+    /// `false` si la persona dejó sus datos y no terminó el formulario (se guarda ya como lead incompleto); `true` si lo terminó.
+    /// El mismo `id_externo` puede llegar dos veces: primero incompleto y después completo; el segundo completa el MISMO lead.
+    /// Un registro de [`ViaLead::FormularioMeta`] siempre es completo (Meta entrega el formulario entero), diga lo que diga este
+    /// campo.
+    pub completo: bool,
 }
 
-/// Cómo quedó el registro.
+/// Qué hizo un registro. **Quien llama (captación) manda la inscripción, el aviso a Meta y la confirmación UNA sola vez, cuando
+/// el lead queda completo**: es decir, con [`ResultadoRegistro::Creado`] con `completo: true` o con
+/// [`ResultadoRegistro::Completado`] (lo dice [`ResultadoRegistro::quedo_completo`]). Con cualquier otro resultado no hay nada que
+/// avisar. Aun con pedidos a la vez, de todos los que traen el mismo `id_externo` exactamente uno devuelve «quedó completo».
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResultadoRegistro {
+    /// Esta llamada creó el lead (con su contacto, su consentimiento, su oportunidad y su cadencia). `completo` dice si nació
+    /// terminado o incompleto.
+    Creado { completo: bool },
+    /// Esta llamada completó el lead que había llegado incompleto con el mismo `id_externo`: agregó sus respuestas, lo calculado
+    /// por el servidor y la hora en que se completó, sin crear otro lead, otra oportunidad ni otra cadencia.
+    Completado,
+    /// No cambió nada: es la repetición de un registro ya completo, o un registro incompleto que llegó tarde (cuando ya había
+    /// lead, completo o no). Devuelve los ids del lead que ya existía.
+    SinCambios,
+}
+
+impl ResultadoRegistro {
+    /// `true` si esta llamada dejó el lead completo (creado completo, o completado): el único momento de avisar a Meta, inscribir
+    /// y confirmar.
+    pub const fn quedo_completo(self) -> bool {
+        matches!(self, Self::Creado { completo: true } | Self::Completado)
+    }
+}
+
+/// Cómo quedó el registro: siempre trae el contacto, el lead y la oportunidad, también con [`ResultadoRegistro::SinCambios`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LeadRegistrado {
     pub contacto: ContactoId,
     pub lead: LeadId,
     /// La oportunidad nueva o la que ya estaba abierta de ese contacto en esa marca (decisión D8 del dueño).
     pub oportunidad: OportunidadId,
-    /// `true` si esta llamada creó el lead; `false` si es la repetición de un `id_externo` ya registrado.
-    pub nuevo: bool,
+    /// Qué hizo esta llamada; dice cuándo avisar ([`ResultadoRegistro::quedo_completo`]).
+    pub resultado: ResultadoRegistro,
 }
 
 /// Por qué no se pudo registrar.
@@ -142,6 +172,10 @@ pub enum ErrorRegistro {
     /// La empresa no existe o está suspendida.
     #[error("la empresa no está disponible")]
     EmpresaNoDisponible,
+    /// Ese `id_externo` ya es de otro registro: el segundo envío trae OTRO teléfono u otra marca que el primero, y el lead ya es de
+    /// otro contacto o de otra marca, así que no se completa. No se guarda nada; el receptor lo reintenta con un `id_externo` nuevo.
+    #[error("el id_externo ya es de otro registro")]
+    IdExternoDeOtroRegistro,
     /// La base no respondió: se puede reintentar con el mismo `id_externo`.
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
@@ -150,11 +184,17 @@ pub enum ErrorRegistro {
 /// Registrar a quien llegó por una landing o un formulario de Meta. La implementa el servicio de comandos de seguimiento y la
 /// conecta `apps/api`; la usa el receptor único de captación.
 pub trait RegistrarDesdeLanding: Send + Sync {
-    /// Busca o crea el contacto por teléfono, registra su consentimiento (versión, texto e IP), crea el lead con sus respuestas y
-    /// la oportunidad con su cadencia (o reusa la abierta de esa marca) y deja su auditoría con autor `sistema`, sin datos
-    /// personales. Es idempotente por `(empresa, vía, id_externo)`, también con pedidos a la vez: el segundo devuelve lo mismo con
-    /// `nuevo = false`. Quien se había dado de baja y vuelve a registrarse queda aceptado otra vez (fila nueva en su
-    /// historial; la baja anterior no se toca).
+    /// Busca o crea el contacto por teléfono, registra su consentimiento (versión, texto, IP y lo que cubre), crea el lead con sus
+    /// respuestas y la oportunidad con su cadencia (o reusa la abierta de esa marca) y deja su auditoría con autor `sistema`, sin
+    /// datos personales. Quien se había dado de baja y vuelve a registrarse queda aceptado otra vez (fila nueva en su historial; la
+    /// baja anterior no se toca).
+    ///
+    /// **Idempotente por `(empresa, vía, id_externo)`, también con pedidos a la vez.** El lead puede nacer incompleto
+    /// ([`RegistroLanding::completo`]) y completarse después con el mismo `id_externo`: ver [`ResultadoRegistro`], que dice qué hizo
+    /// esta llamada (creó, completó o no cambió nada). Repetir un `id_externo` ya registrado devuelve los ids del lead anterior con
+    /// [`ResultadoRegistro::SinCambios`]. Si el segundo envío trae otro teléfono u otra marca,
+    /// [`ErrorRegistro::IdExternoDeOtroRegistro`]. Sumar un correo nuevo al contacto sube la versión del contacto (la de su edición
+    /// con control de versión).
     fn registrar(
         &self,
         empresa: EmpresaId,

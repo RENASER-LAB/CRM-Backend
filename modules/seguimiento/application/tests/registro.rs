@@ -8,7 +8,7 @@ use kernel::{
 };
 use seguimiento_api::{
     ConsentimientoLanding, ErrorRegistro, OrigenLanding, RegistrarDesdeLanding, RegistroLanding,
-    RespuestaLanding, ViaLead,
+    RespuestaLanding, ResultadoRegistro, ViaLead,
 };
 use seguimiento_application::ServicioComandosSeguimiento;
 use seguimiento_application::ports::outbound::{
@@ -112,6 +112,12 @@ impl AceptarEnContactos for Contactos {
             return Err(ErrorAceptarContacto::TelefonoInvalido);
         }
         let mut s = self.0.lock().unwrap();
+        // Como contactos: con un contacto esperado, un teléfono de otro (o nuevo) no deja nada, ni el contacto.
+        if let Some(esperado) = a.contacto_esperado {
+            if s.contactos.get(&(e, tel.to_owned())) != Some(&esperado) {
+                return Err(ErrorAceptarContacto::ContactoDistinto);
+            }
+        }
         let n = s.contactos.len() as u128 + 1;
         let id = *s
             .contactos
@@ -157,23 +163,21 @@ impl GuardarLeadDeLanding for Leads {
         id: &str,
     ) -> Result<Option<LeadGuardado>, ErrorAlmacen> {
         let s = self.0.lock().unwrap();
-        Ok(s.leads
-            .get(&(e, o.como_texto(), id.to_owned()))
-            .map(|g| LeadGuardado { nuevo: false, ..*g }))
+        Ok(s.leads.get(&(e, o.como_texto(), id.to_owned())).copied())
     }
 
-    /// Como PostgreSQL: el `id_externo` repetido devuelve el que ya estaba y una sola abierta por contacto y marca se reusa.
+    /// Como PostgreSQL: un `id_externo` repetido no guarda nada (`None`) y una sola abierta por contacto y marca se reusa.
     async fn registrar(
         &self,
         autor: &Autor,
         e: EmpresaId,
         contacto: ContactoId,
         n: &NuevoLead,
-    ) -> Result<LeadGuardado, ErrorAlmacen> {
+    ) -> Result<Option<LeadGuardado>, ErrorAlmacen> {
         let mut s = self.0.lock().unwrap();
         let clave = (e, n.origen.como_texto(), n.id_externo.clone());
-        if let Some(g) = s.leads.get(&clave) {
-            return Ok(LeadGuardado { nuevo: false, ..*g });
+        if s.leads.contains_key(&clave) {
+            return Ok(None);
         }
         s.contador += 1;
         let lead = LeadId::desde(Uuid::from_u128(0x200 + s.contador));
@@ -189,11 +193,36 @@ impl GuardarLeadDeLanding for Leads {
             contacto,
             lead,
             oportunidad,
-            nuevo: true,
+            marca: Some(n.marca),
+            completo: n.completo,
         };
         s.leads.insert(clave, g);
         s.anotaciones.push((autor.tipo(), autor.usuario()));
-        Ok(g)
+        Ok(Some(g))
+    }
+
+    /// Como PostgreSQL: completa solo si sigue incompleto (`None` si ya estaba completo), y una respuesta que ya estaba vale la última.
+    async fn completar(
+        &self,
+        autor: &Autor,
+        _: EmpresaId,
+        lead: LeadId,
+        n: &NuevoLead,
+    ) -> Result<Option<LeadGuardado>, ErrorAlmacen> {
+        let mut s = self.0.lock().unwrap();
+        let Some(g) = s.leads.values_mut().find(|g| g.lead == lead && !g.completo) else {
+            return Ok(None);
+        };
+        g.completo = true;
+        let g = *g;
+        for (p, r) in &n.respuestas {
+            match s.respuestas.iter_mut().find(|(l, q, _)| *l == lead && q == p) {
+                Some(fila) => fila.2.clone_from(r),
+                None => s.respuestas.push((lead, *p, r.clone())),
+            }
+        }
+        s.anotaciones.push((autor.tipo(), autor.usuario()));
+        Ok(Some(g))
     }
 }
 
@@ -242,6 +271,7 @@ fn registro(id: &str, telefono: &str) -> RegistroLanding {
         }],
         calificado: Some(true),
         puntaje: Some(7),
+        completo: true,
     }
 }
 
@@ -250,7 +280,7 @@ async fn un_registro_completo_crea_contacto_consentimiento_lead_y_oportunidad() 
     // Aceptación: 027-A1
     let m = mundo();
     let r = m.s.registrar(A, registro("reg-1", "+51987654321")).await.unwrap();
-    assert!(r.nuevo);
+    assert_eq!(r.resultado, ResultadoRegistro::Creado { completo: true });
     assert_eq!((m.contactos.cuantos(), m.leads.leads()), (1, 1));
     let acept = m.contactos.aceptaciones();
     assert_eq!(acept.len(), 1);
@@ -302,7 +332,8 @@ async fn repetir_el_id_externo_devuelve_lo_mismo_sin_crear_nada_mas() {
     let m = mundo();
     let uno = m.s.registrar(A, registro("reg-1", "+51987654321")).await.unwrap();
     let dos = m.s.registrar(A, registro("reg-1", "+51987654321")).await.unwrap();
-    assert!(uno.nuevo && !dos.nuevo);
+    assert_eq!(uno.resultado, ResultadoRegistro::Creado { completo: true });
+    assert_eq!(dos.resultado, ResultadoRegistro::SinCambios);
     assert_eq!(
         (uno.contacto, uno.lead, uno.oportunidad),
         (dos.contacto, dos.lead, dos.oportunidad)
@@ -318,7 +349,10 @@ async fn repetir_el_id_externo_devuelve_lo_mismo_sin_crear_nada_mas() {
     // Con otra vía, el mismo id_externo es otro lead: la restricción de la base es (empresa, origen, id_externo).
     let mut meta = registro("reg-1", "+51987654321");
     meta.via = ViaLead::FormularioMeta;
-    assert!(m.s.registrar(A, meta).await.unwrap().nuevo);
+    assert_eq!(
+        m.s.registrar(A, meta).await.unwrap().resultado,
+        ResultadoRegistro::Creado { completo: true }
+    );
 }
 
 #[tokio::test]
@@ -327,7 +361,11 @@ async fn otro_registro_de_la_misma_persona_reusa_la_oportunidad_abierta_de_esa_m
     let m = mundo();
     let uno = m.s.registrar(A, registro("reg-1", "+51987654321")).await.unwrap();
     let dos = m.s.registrar(A, registro("reg-2", "+51987654321")).await.unwrap();
-    assert!(dos.nuevo, "es un lead nuevo");
+    assert_eq!(
+        dos.resultado,
+        ResultadoRegistro::Creado { completo: true },
+        "es un lead nuevo"
+    );
     assert_eq!(dos.oportunidad, uno.oportunidad, "se reusa la abierta");
     assert_ne!(dos.lead, uno.lead);
     assert_eq!(m.leads.oportunidades().len(), 1);
@@ -353,7 +391,11 @@ async fn una_empresa_que_no_existe_o_esta_suspendida_no_guarda_nada() {
     assert_eq!((m.contactos.cuantos(), m.leads.leads()), (0, 0));
     let en_a = m.s.registrar(A, registro("reg-1", "+51987654321")).await.unwrap();
     let en_b = m.s.registrar(B, registro("reg-1", "+51987654321")).await.unwrap();
-    assert!(en_b.nuevo, "el mismo id_externo en otra empresa no choca");
+    assert_eq!(
+        en_b.resultado,
+        ResultadoRegistro::Creado { completo: true },
+        "el mismo id_externo en otra empresa no choca"
+    );
     assert_ne!(en_a.contacto, en_b.contacto);
     assert_ne!(en_a.lead, en_b.lead);
 }
@@ -464,5 +506,107 @@ async fn una_marca_que_no_es_de_la_empresa_es_dato_invalido_y_no_deja_nada() {
             m.contactos.aceptaciones().len()
         ),
         (0, 0, 0)
+    );
+}
+
+/// Un registro incompleto: solo lo que alcanzó a dejar (sin respuestas ni lo calculado).
+fn incompleto(id: &str, telefono: &str) -> RegistroLanding {
+    RegistroLanding {
+        completo: false,
+        respuestas: vec![],
+        calificado: None,
+        puntaje: None,
+        ..registro(id, telefono)
+    }
+}
+
+#[tokio::test]
+async fn un_lead_incompleto_se_guarda_y_el_mismo_id_externo_completo_lo_completa() {
+    // Aceptación: 027-A17
+    // Aceptación: 027-A18
+    let m = mundo();
+    let primero =
+        m.s.registrar(A, incompleto("reg-1", "+51987654321"))
+            .await
+            .unwrap();
+    assert_eq!(primero.resultado, ResultadoRegistro::Creado { completo: false });
+    assert!(!primero.resultado.quedo_completo());
+    assert_eq!(
+        (
+            m.contactos.cuantos(),
+            m.leads.leads(),
+            m.leads.oportunidades().len()
+        ),
+        (1, 1, 1)
+    );
+    let completo = m.s.registrar(A, registro("reg-1", "+51987654321")).await.unwrap();
+    assert_eq!(completo.resultado, ResultadoRegistro::Completado);
+    assert!(completo.resultado.quedo_completo());
+    assert_eq!(
+        (completo.contacto, completo.lead, completo.oportunidad),
+        (primero.contacto, primero.lead, primero.oportunidad),
+        "el MISMO lead y la misma oportunidad"
+    );
+    assert_eq!(
+        (
+            m.contactos.cuantos(),
+            m.leads.leads(),
+            m.leads.oportunidades().len()
+        ),
+        (1, 1, 1)
+    );
+    // Un completo repetido y un incompleto tardío no cambian nada.
+    for r in [
+        registro("reg-1", "+51987654321"),
+        incompleto("reg-1", "+51987654321"),
+    ] {
+        let otra = m.s.registrar(A, r).await.unwrap();
+        assert_eq!(otra.resultado, ResultadoRegistro::SinCambios);
+        assert_eq!(
+            (otra.contacto, otra.lead, otra.oportunidad),
+            (primero.contacto, primero.lead, primero.oportunidad)
+        );
+        assert!(!otra.resultado.quedo_completo());
+    }
+    // Un formulario de Meta nace completo aunque diga lo contrario.
+    let mut meta = incompleto("meta-1", "+51911112222");
+    meta.via = ViaLead::FormularioMeta;
+    assert_eq!(
+        m.s.registrar(A, meta).await.unwrap().resultado,
+        ResultadoRegistro::Creado { completo: true }
+    );
+}
+
+#[tokio::test]
+async fn completar_con_otro_telefono_u_otra_marca_es_de_otro_registro_y_no_guarda_nada() {
+    // Aceptación: 027-A18
+    // Seguridad: un id_externo no se puede usar para tocar el lead de otra persona o de otra marca.
+    let m = mundo();
+    m.s.registrar(A, incompleto("reg-1", "+51987654321"))
+        .await
+        .unwrap();
+    let antes = (
+        m.contactos.cuantos(),
+        m.leads.leads(),
+        m.contactos.aceptaciones().len(),
+    );
+    let otro_telefono = registro("reg-1", "+51922223333");
+    assert_eq!(
+        m.s.registrar(A, otro_telefono).await.unwrap_err(),
+        ErrorRegistro::IdExternoDeOtroRegistro
+    );
+    let mut otra_marca = registro("reg-1", "+51987654321");
+    otra_marca.marca_id = OTRA_MARCA;
+    assert_eq!(
+        m.s.registrar(A, otra_marca).await.unwrap_err(),
+        ErrorRegistro::IdExternoDeOtroRegistro
+    );
+    assert_eq!(
+        (
+            m.contactos.cuantos(),
+            m.leads.leads(),
+            m.contactos.aceptaciones().len()
+        ),
+        antes
     );
 }

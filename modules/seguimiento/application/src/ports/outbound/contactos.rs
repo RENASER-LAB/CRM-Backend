@@ -53,6 +53,9 @@ pub struct AceptacionParaContactos {
     pub ip: Option<IpAddr>,
     /// Lo que cubre esa aceptación (al menos una cobertura): contactos guarda una fila del historial por cada una.
     pub cubre: Vec<CoberturaConsentimiento>,
+    /// Si se da, el teléfono tiene que ser de ESE contacto (el del lead que se completa): si no, [`ErrorAceptarContacto::ContactoDistinto`]
+    /// y contactos no guarda nada.
+    pub contacto_esperado: Option<ContactoId>,
 }
 
 impl std::fmt::Debug for AceptacionParaContactos {
@@ -70,6 +73,9 @@ impl std::fmt::Debug for AceptacionParaContactos {
 pub enum ErrorAceptarContacto {
     #[error("dato inválido: {0}")]
     DatoInvalido(&'static str),
+    /// El teléfono es de otro contacto que el esperado.
+    #[error("el teléfono es de otro contacto")]
+    ContactoDistinto,
     /// El teléfono no es un E.164: el cliente tiene que corregirlo.
     #[error("el teléfono no es un número E.164")]
     TelefonoInvalido,

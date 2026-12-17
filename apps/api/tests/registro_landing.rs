@@ -19,7 +19,7 @@ use kernel::{
 use plataforma::bd::transaccion_de;
 use seguimiento_api::{
     ConsentimientoLanding, ErrorRegistro, LeadRegistrado, OrigenLanding, RegistrarDesdeLanding,
-    RegistroLanding, RespuestaLanding, ViaLead,
+    RegistroLanding, RespuestaLanding, ResultadoRegistro, ViaLead,
 };
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -122,6 +122,7 @@ fn registro(empresa: &str, id: &str, telefono: &str) -> RegistroLanding {
         ],
         calificado: Some(true),
         puntaje: Some(8),
+        completo: true,
     }
 }
 
@@ -198,7 +199,7 @@ async fn un_registro_completo_deja_contacto_prueba_de_consentimiento_lead_y_opor
         .registrar(empresa_de(&e), registro(&e, "reg-1", &tel(1)))
         .await
         .unwrap();
-    assert!(r.nuevo);
+    assert_eq!(r.resultado, ResultadoRegistro::Creado { completo: true });
     let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
     // El contacto: su nombre, su teléfono y su correo.
     let (nombre, version): (Option<String>, i32) =
@@ -375,7 +376,7 @@ async fn quien_se_dio_de_baja_y_vuelve_a_aceptar_queda_aceptado_con_una_fila_nue
         .registrar(empresa_de(&e), registro(&e, "reg-2", &tel(3)))
         .await
         .unwrap();
-    assert!(segundo.nuevo);
+    assert_eq!(segundo.resultado, ResultadoRegistro::Creado { completo: true });
     assert_eq!(segundo.contacto, primero.contacto);
     let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
     let historial: Vec<(String, bool, String)> = sqlx::query_as(
@@ -413,7 +414,8 @@ async fn repetir_el_id_externo_no_duplica_nada_tampoco_con_ocho_pedidos_a_la_vez
         .registrar(empresa_de(&e), registro(&e, "reg-1", &tel(4)))
         .await
         .unwrap();
-    assert!(uno.nuevo && !dos.nuevo);
+    assert_eq!(uno.resultado, ResultadoRegistro::Creado { completo: true });
+    assert_eq!(dos.resultado, ResultadoRegistro::SinCambios);
     assert_eq!(
         (uno.contacto, uno.lead, uno.oportunidad),
         (dos.contacto, dos.lead, dos.oportunidad)
@@ -430,7 +432,7 @@ async fn repetir_el_id_externo_no_duplica_nada_tampoco_con_ocho_pedidos_a_la_vez
         resultados.push(t.await.unwrap().unwrap());
     }
     assert_eq!(
-        resultados.iter().filter(|r| r.nuevo).count(),
+        resultados.iter().filter(|r| r.resultado.quedo_completo()).count(),
         1,
         "solo uno lo creó"
     );
@@ -465,7 +467,7 @@ async fn otro_registro_reusa_la_oportunidad_abierta_y_ocho_a_la_vez_dejan_una() 
         .registrar(empresa_de(&e), registro(&e, "reg-2", &tel(6)))
         .await
         .unwrap();
-    assert!(dos.nuevo);
+    assert_eq!(dos.resultado, ResultadoRegistro::Creado { completo: true });
     assert_eq!(dos.oportunidad, uno.oportunidad, "se reusa la abierta");
     assert_ne!(dos.lead, uno.lead);
     assert_eq!(
@@ -479,8 +481,8 @@ async fn otro_registro_reusa_la_oportunidad_abierta_y_ocho_a_la_vez_dejan_una() 
         .await
         .unwrap();
     assert_eq!(
-        (repetido.lead, repetido.oportunidad, repetido.nuevo),
-        (dos.lead, uno.oportunidad, false)
+        (repetido.lead, repetido.oportunidad, repetido.resultado),
+        (dos.lead, uno.oportunidad, ResultadoRegistro::SinCambios)
     );
     // Otra marca: otra oportunidad.
     let mut otra = registro(&e, "reg-3", &tel(6));
@@ -546,7 +548,11 @@ async fn cada_empresa_ve_solo_lo_suyo_y_una_que_no_sirve_no_recibe_nada() {
         .registrar(empresa_de(&b), registro(&b, "reg-1", &tel(8)))
         .await
         .unwrap();
-    assert!(en_b.nuevo, "el mismo id_externo en otra empresa no choca");
+    assert_eq!(
+        en_b.resultado,
+        ResultadoRegistro::Creado { completo: true },
+        "el mismo id_externo en otra empresa no choca"
+    );
     assert_ne!(
         (en_a.contacto, en_a.lead, en_a.oportunidad),
         (en_b.contacto, en_b.lead, en_b.oportunidad)
@@ -835,9 +841,15 @@ async fn crm_app_no_puede_corregir_ni_borrar_leads_respuestas_ni_consentimientos
         .unwrap();
     let sentencias = [
         "DELETE FROM seguimiento.leads",
-        "UPDATE seguimiento.leads SET puntaje = 0",
+        "UPDATE seguimiento.leads SET id_externo = 'otro'",
+        "UPDATE seguimiento.leads SET contacto_id = gen_random_uuid()",
+        "UPDATE seguimiento.leads SET marca_id = gen_random_uuid()",
+        "UPDATE seguimiento.leads SET datos_originales = '{}'::jsonb",
+        "UPDATE seguimiento.leads SET recibido_en = now()",
+        "UPDATE seguimiento.leads SET origen = 'whatsapp'",
         "DELETE FROM seguimiento.lead_respuestas",
-        "UPDATE seguimiento.lead_respuestas SET respuesta = 'x'",
+        "UPDATE seguimiento.lead_respuestas SET pregunta_id = gen_random_uuid()",
+        "UPDATE seguimiento.lead_respuestas SET lead_id = gen_random_uuid()",
         "DELETE FROM contactos.consentimientos",
         "UPDATE contactos.consentimientos SET otorgado = false",
         "UPDATE contactos.consentimientos SET texto = 'otro texto'",
@@ -941,7 +953,10 @@ async fn una_aceptacion_de_landing_espera_el_candado_del_contacto() {
     );
     assert_eq!(contar(&pool, &e, "seguimiento.leads").await, 1);
     candado.commit().await.unwrap();
-    assert!(otra.await.unwrap().unwrap().nuevo);
+    assert_eq!(
+        otra.await.unwrap().unwrap().resultado,
+        ResultadoRegistro::Creado { completo: true }
+    );
     assert_eq!(contar(&pool, &e, "seguimiento.leads").await, 2);
 }
 
@@ -1045,11 +1060,21 @@ impl GuardarLeadDeLanding for LeadQueFallaUnaVez {
         empresa: EmpresaId,
         contacto: kernel::ContactoId,
         nuevo: &seguimiento_domain::NuevoLead,
-    ) -> Result<seguimiento_application::ports::outbound::LeadGuardado, kernel::ErrorAlmacen> {
+    ) -> Result<Option<seguimiento_application::ports::outbound::LeadGuardado>, kernel::ErrorAlmacen> {
         if self.falla.swap(false, std::sync::atomic::Ordering::SeqCst) {
             return Err(kernel::ErrorAlmacen::NoDisponible);
         }
         self.real.registrar(autor, empresa, contacto, nuevo).await
+    }
+
+    async fn completar(
+        &self,
+        autor: &kernel::Autor,
+        empresa: EmpresaId,
+        lead: kernel::LeadId,
+        nuevo: &seguimiento_domain::NuevoLead,
+    ) -> Result<Option<seguimiento_application::ports::outbound::LeadGuardado>, kernel::ErrorAlmacen> {
+        self.real.completar(autor, empresa, lead, nuevo).await
     }
 }
 
@@ -1093,7 +1118,7 @@ async fn si_contactos_termina_y_falla_el_lead_un_reintento_completa_sin_duplicar
         .registrar(empresa_de(&e), registro(&e, "reg-1", &tel(60)))
         .await
         .unwrap();
-    assert!(ok.nuevo);
+    assert_eq!(ok.resultado, ResultadoRegistro::Creado { completo: true });
     for (tabla, cuantos) in [
         ("contactos.contactos", 1),
         ("contactos.consentimientos", 1),
@@ -1149,6 +1174,7 @@ async fn si_falla_la_aceptacion_no_queda_ni_el_contacto_nuevo() {
                 texto: "FALLA-A-PROPOSITO".into(),
                 ip: None,
                 cubre: vec![WHATSAPP],
+                contacto_esperado: None,
             },
         )
         .await;
@@ -1198,4 +1224,289 @@ async fn una_marca_de_otra_empresa_o_inexistente_no_se_acepta_y_no_deja_nada() {
     s.registrar(empresa_de(&a), registro(&a, "reg-2", &tel(70)))
         .await
         .unwrap();
+}
+
+/// El mismo registro, pero de quien dejó sus datos y no terminó: sin respuestas ni lo calculado, y sin correo.
+fn incompleto(e: &str, id: &str, telefono: &str) -> RegistroLanding {
+    RegistroLanding {
+        completo: false,
+        respuestas: vec![RespuestaLanding {
+            pregunta_id: PreguntaId::desde(Uuid::from_u128(PREGUNTA_CIUDAD)),
+            valores: vec!["Cusco".into()],
+        }],
+        correo: None,
+        calificado: None,
+        puntaje: None,
+        ..registro(e, id, telefono)
+    }
+}
+
+/// `completado_en` del lead (nulo = incompleto) y sus respuestas, de la empresa.
+async fn estado_del_lead(
+    pool: &PgPool,
+    e: &str,
+    lead: Uuid,
+) -> (bool, Option<bool>, Option<i32>, Vec<(Uuid, String)>) {
+    let mut tx = transaccion_de(pool, empresa_de(e)).await.unwrap();
+    let (completo, calificado, puntaje): (bool, Option<bool>, Option<i32>) = sqlx::query_as(
+        "SELECT completado_en IS NOT NULL, calificado, puntaje FROM seguimiento.leads WHERE id = $1",
+    )
+    .bind(lead)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let respuestas: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT pregunta_id, respuesta FROM seguimiento.lead_respuestas WHERE lead_id = $1 ORDER BY pregunta_id",
+    )
+    .bind(lead)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    (completo, calificado, puntaje, respuestas)
+}
+
+#[tokio::test]
+async fn un_lead_incompleto_se_completa_con_el_mismo_id_externo_sin_duplicar_nada() {
+    // Aceptación: 027-A17
+    // Aceptación: 027-A18
+    // Seguridad: completar no abre otro lead, otra oportunidad ni otra cadencia, y la última respuesta vale.
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app, &pool).await;
+    let s = servicio(&pool);
+    let primero = s
+        .registrar(empresa_de(&e), incompleto(&e, "reg-1", &tel(80)))
+        .await
+        .unwrap();
+    assert_eq!(primero.resultado, ResultadoRegistro::Creado { completo: false });
+    let (completo, calificado, puntaje, respuestas) = estado_del_lead(&pool, &e, primero.lead.valor()).await;
+    assert_eq!((completo, calificado, puntaje), (false, None, None));
+    assert_eq!(respuestas.len(), 1, "las respuestas que alcanzó a dejar");
+    assert_eq!(contar(&pool, &e, "seguimiento.tareas").await, 4);
+    // Llega completo: más correo, otra cobertura, una respuesta repetida (vale la última) y otra nueva.
+    let email = CoberturaConsentimiento {
+        finalidad: FinalidadConsentimiento::Promociones,
+        canal: CanalConsentimiento::Email,
+    };
+    let mut r = registro(&e, "reg-1", &tel(80));
+    r.consentimiento.cubre = vec![WHATSAPP, email];
+    let segundo = s.registrar(empresa_de(&e), r).await.unwrap();
+    assert_eq!(segundo.resultado, ResultadoRegistro::Completado);
+    assert_eq!(
+        (segundo.contacto, segundo.lead, segundo.oportunidad),
+        (primero.contacto, primero.lead, primero.oportunidad)
+    );
+    let (completo, calificado, puntaje, respuestas) = estado_del_lead(&pool, &e, primero.lead.valor()).await;
+    assert_eq!((completo, calificado, puntaje), (true, Some(true), Some(8)));
+    let por_pregunta: std::collections::HashMap<Uuid, String> = respuestas.into_iter().collect();
+    assert_eq!(
+        por_pregunta[&Uuid::from_u128(PREGUNTA_CIUDAD)],
+        "Lima",
+        "la última respuesta vale"
+    );
+    assert_eq!(
+        por_pregunta[&Uuid::from_u128(PREGUNTA_INTERES)],
+        "Ventas\nMarketing"
+    );
+    for (tabla, cuantos) in [
+        ("seguimiento.leads", 1),
+        ("seguimiento.oportunidades", 1),
+        ("seguimiento.tareas", 4),
+        ("contactos.contactos", 1),
+        ("contactos.consentimientos", 2),
+    ] {
+        assert_eq!(contar(&pool, &e, tabla).await, cuantos, "{tabla}");
+    }
+    // El correo se sumó al contacto con las reglas de siempre.
+    let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
+    let correos: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM contactos.contacto_identidades WHERE tipo = 'email'")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(correos, 1);
+    // Un completo repetido y un incompleto tardío no cambian nada.
+    for r in [registro(&e, "reg-1", &tel(80)), incompleto(&e, "reg-1", &tel(80))] {
+        let otra = s.registrar(empresa_de(&e), r).await.unwrap();
+        assert_eq!(otra.resultado, ResultadoRegistro::SinCambios);
+        assert_eq!(otra.lead, primero.lead);
+    }
+    assert_eq!(contar(&pool, &e, "contactos.consentimientos").await, 2);
+}
+
+#[tokio::test]
+async fn completar_con_otro_telefono_u_otra_marca_es_de_otro_registro_y_no_guarda_nada() {
+    // Aceptación: 027-A18
+    // Seguridad: un id_externo no sirve para tocar el lead de otra persona ni de otra marca; y no deja contacto ni consentimiento.
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app, &pool).await;
+    let s = servicio(&pool);
+    let primero = s
+        .registrar(empresa_de(&e), incompleto(&e, "reg-1", &tel(81)))
+        .await
+        .unwrap();
+    let tablas = [
+        "contactos.contactos",
+        "contactos.consentimientos",
+        "contactos.contacto_identidades",
+        "contactos.auditoria",
+        "seguimiento.leads",
+        "seguimiento.oportunidades",
+        "seguimiento.auditoria",
+    ];
+    let mut antes = Vec::new();
+    for t in tablas {
+        antes.push(contar(&pool, &e, t).await);
+    }
+    let otro_telefono = registro(&e, "reg-1", &tel(82));
+    assert_eq!(
+        s.registrar(empresa_de(&e), otro_telefono).await.unwrap_err(),
+        ErrorRegistro::IdExternoDeOtroRegistro
+    );
+    let mut otra_marca = registro(&e, "reg-1", &tel(81));
+    otra_marca.marca_id = marca(&e, 2);
+    assert_eq!(
+        s.registrar(empresa_de(&e), otra_marca).await.unwrap_err(),
+        ErrorRegistro::IdExternoDeOtroRegistro
+    );
+    let mut despues = Vec::new();
+    for t in tablas {
+        despues.push(contar(&pool, &e, t).await);
+    }
+    assert_eq!(
+        antes, despues,
+        "no se guardó nada, ni un contacto nuevo para el otro teléfono"
+    );
+    let (completo, ..) = estado_del_lead(&pool, &e, primero.lead.valor()).await;
+    assert!(!completo, "el lead sigue incompleto");
+}
+
+#[tokio::test]
+async fn con_pedidos_a_la_vez_queda_un_lead_una_oportunidad_y_un_solo_quedo_completo() {
+    // Aceptación: 027-A19
+    // Seguridad: el aviso a Meta y la inscripción salen una sola vez: de todos los pedidos con el mismo id_externo, uno solo dice
+    // «quedó completo»; la base lo sostiene con el UPDATE ... WHERE completado_en IS NULL.
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app, &pool).await;
+    let s = servicio(&pool);
+    let correr = |s: Arc<crm_api::ComandosDeSeguimiento>,
+                  e: String,
+                  id: String,
+                  incompletos: usize,
+                  completos: usize| async move {
+        let mut tareas = Vec::new();
+        for n in 0..(incompletos + completos) {
+            let (s, e, id) = (Arc::clone(&s), e.clone(), id.clone());
+            let r = if n < incompletos {
+                incompleto(&e, &id, &tel(90))
+            } else {
+                registro(&e, &id, &tel(90))
+            };
+            tareas.push(tokio::spawn(async move { s.registrar(empresa_de(&e), r).await }));
+        }
+        let mut resultados = Vec::new();
+        for t in tareas {
+            resultados.push(t.await.unwrap().unwrap());
+        }
+        resultados
+    };
+    // Varios completos a la vez sobre un id nuevo.
+    let rs = correr(Arc::clone(&s), e.clone(), "solo-completos".into(), 0, 8).await;
+    assert_eq!(
+        rs.iter().filter(|r| r.resultado.quedo_completo()).count(),
+        1,
+        "{rs:?}"
+    );
+    assert!(
+        rs.windows(2)
+            .all(|p| p[0].lead == p[1].lead && p[0].oportunidad == p[1].oportunidad)
+    );
+    // Un incompleto y completos a la vez, varias veces (el que gana la carrera cambia).
+    for ronda in 0..6 {
+        let rs = correr(Arc::clone(&s), e.clone(), format!("mezcla-{ronda}"), 2, 6).await;
+        assert_eq!(
+            rs.iter().filter(|r| r.resultado.quedo_completo()).count(),
+            1,
+            "ronda {ronda}: {rs:?}"
+        );
+        assert!(
+            rs.windows(2)
+                .all(|p| p[0].lead == p[1].lead && p[0].oportunidad == p[1].oportunidad)
+        );
+        let (completo, ..) = estado_del_lead(&pool, &e, rs[0].lead.valor()).await;
+        assert!(completo, "ronda {ronda}");
+    }
+    // Varios completos a la vez sobre un lead que ya estaba incompleto: solo uno lo completa.
+    let primero = s
+        .registrar(empresa_de(&e), incompleto(&e, "ya-incompleto", &tel(90)))
+        .await
+        .unwrap();
+    let rs = correr(Arc::clone(&s), e.clone(), "ya-incompleto".into(), 0, 8).await;
+    assert_eq!(
+        rs.iter()
+            .filter(|r| r.resultado == ResultadoRegistro::Completado)
+            .count(),
+        1,
+        "{rs:?}"
+    );
+    assert!(rs.iter().all(|r| r.lead == primero.lead));
+    // Un lead por id_externo y una sola oportunidad abierta para la persona y la marca.
+    assert_eq!(contar(&pool, &e, "seguimiento.leads").await, 8);
+    assert_eq!(contar(&pool, &e, "seguimiento.oportunidades").await, 1);
+    assert_eq!(contar(&pool, &e, "seguimiento.tareas").await, 4);
+}
+
+#[tokio::test]
+async fn la_auditoria_de_crear_y_completar_no_lleva_datos_personales_y_la_app_solo_completa() {
+    // Aceptación: 027-A20
+    // Seguridad: dos filas de auditoría del sistema sin datos personales; crm_app solo puede cambiar lo que completa un lead.
+    let Some((app, pool)) = app().await else { return };
+    let e = nueva_empresa(&app, &pool).await;
+    let s = servicio(&pool);
+    let r = s
+        .registrar(empresa_de(&e), incompleto(&e, "reg-1", &tel(83)))
+        .await
+        .unwrap();
+    s.registrar(empresa_de(&e), registro(&e, "reg-1", &tel(83)))
+        .await
+        .unwrap();
+    let filas: Vec<FilaAuditoria> = auditoria(&pool, &e, "seguimiento")
+        .await
+        .into_iter()
+        .filter(|f| f.1 == "lead")
+        .collect();
+    let acciones: Vec<&str> = filas.iter().map(|f| f.0.as_str()).collect();
+    assert_eq!(
+        acciones,
+        vec!["registrar_desde_landing", "completar_desde_landing"]
+    );
+    for f in &filas {
+        assert_eq!((f.2.as_str(), f.3), ("sistema", None));
+        for dato in [
+            "Ana",
+            &tel(83),
+            "reg-1",
+            "ana.perez",
+            "Lima",
+            "Cusco",
+            "Ventas",
+            IP,
+            "Autorizo",
+        ] {
+            assert!(!f.4.contains(dato), "{dato} salió en la auditoría: {}", f.4);
+        }
+    }
+    // Lo único que la app puede cambiar de un lead: completarlo. Lo demás, no.
+    let mut tx = transaccion_de(&pool, empresa_de(&e)).await.unwrap();
+    for sql in [
+        "UPDATE seguimiento.leads SET puntaje = 9, calificado = false, completado_en = now()",
+        "UPDATE seguimiento.lead_respuestas SET respuesta = 'otra'",
+    ] {
+        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let (_, _, puntaje, respuestas) = estado_del_lead(&pool, &e, r.lead.valor()).await;
+    assert_eq!(puntaje, Some(9));
+    assert!(respuestas.iter().all(|(_, t)| t == "otra"));
 }

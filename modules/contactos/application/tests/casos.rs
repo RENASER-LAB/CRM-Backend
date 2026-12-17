@@ -1027,6 +1027,7 @@ fn aceptacion(nombre: Option<&str>, correo: Option<&str>) -> AceptacionDeLanding
         texto: "Autorizo a RENASER a escribirme por WhatsApp.".into(),
         ip: Some("203.0.113.9".parse().unwrap()),
         cubre: vec![WHATSAPP],
+        contacto_esperado: None,
     }
 }
 
@@ -1096,6 +1097,34 @@ async fn un_telefono_nuevo_crea_el_contacto_con_su_aceptacion_en_una_operacion()
             .unwrap();
     assert_ne!(otro, id);
     assert_eq!(s.almacen.contactos_de(A), 1, "lo de A no se tocó");
+}
+
+#[tokio::test]
+async fn con_contacto_esperado_otro_telefono_no_deja_nada_ni_el_contacto_nuevo() {
+    // Aceptación: 027-A18
+    // Seguridad: completar el lead de un contacto con el teléfono de otro no suma consentimiento ni crea contactos.
+    let s = servicio();
+    let id = crear(&s, A, con_telefono("+51987654321")).await;
+    let esperado = |telefono: &'static str| {
+        s.c.registrar_aceptacion_de_landing(
+            A,
+            telefono,
+            AceptacionDeLanding {
+                contacto_esperado: Some(id),
+                ..aceptacion(Some("Ana"), None)
+            },
+        )
+    };
+    assert_eq!(esperado("+51987654321").await.unwrap(), id);
+    let (contactos, filas) = (s.almacen.contactos_de(A), s.almacen.filas_de_historial(A));
+    assert_eq!(
+        esperado("+51922222222").await.unwrap_err(),
+        ErrorAceptacion::ContactoDistinto
+    );
+    assert_eq!(
+        (s.almacen.contactos_de(A), s.almacen.filas_de_historial(A)),
+        (contactos, filas)
+    );
 }
 
 #[tokio::test]

@@ -115,6 +115,10 @@ pub struct AceptacionDeLanding {
     /// historial, todas con la misma versión, texto e IP. No puede estar vacía ([`ErrorAceptacion::DatoInvalido`] con `cubre`) y
     /// las repetidas se guardan una sola vez. Los tipos son de `kernel`.
     pub cubre: Vec<CoberturaConsentimiento>,
+    /// Si se da, el teléfono tiene que ser de ESE contacto: si resuelve a otro (o a uno nuevo), no se guarda nada y es
+    /// [`ErrorAceptacion::ContactoDistinto`]. Lo usa seguimiento al completar un lead que ya es de un contacto, para no sumar el
+    /// consentimiento ni crear un contacto nuevo con otro teléfono.
+    pub contacto_esperado: Option<ContactoId>,
 }
 
 /// Por qué no se pudo registrar la aceptación de una landing.
@@ -126,6 +130,9 @@ pub enum ErrorAceptacion {
     /// El teléfono no es un E.164 (`+` y de 8 a 15 dígitos): reintentar no lo arregla.
     #[error("el teléfono no es un número E.164")]
     TelefonoInvalido,
+    /// El teléfono es de otro contacto que el que se esperaba (`contacto_esperado`): no se guarda nada, ni un contacto nuevo.
+    #[error("el teléfono es de otro contacto")]
+    ContactoDistinto,
     #[error("la empresa no existe")]
     EmpresaNoExiste,
     /// Una empresa suspendida no admite cambios.

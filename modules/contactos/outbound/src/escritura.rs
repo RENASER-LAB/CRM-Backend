@@ -6,7 +6,8 @@
 use crate::auditoria::{self, FilaCambio};
 use crate::filas::leer_fila;
 use contactos_application::ports::outbound::{
-    ErrorGuardar, GuardarAceptacionDeLanding, GuardarConsentimiento, GuardarContacto, GuardarIdentidad,
+    ErrorAceptar, ErrorGuardar, GuardarAceptacionDeLanding, GuardarConsentimiento, GuardarContacto,
+    GuardarIdentidad,
 };
 use contactos_domain::{
     AceptacionValida, CambiosContacto, Consentimiento, Contacto, FUENTE_DE_LANDING, IdentidadId,
@@ -470,28 +471,35 @@ impl GuardarAceptacionDeLanding for EscrituraContactosPg {
     /// (el contacto si era nuevo, su historial, su nombre y su correo) o no queda nada, nunca un contacto sin su aceptación. Reusa
     /// [`buscar_o_crear_en`], la misma lógica de [`GuardarContacto::buscar_o_crear_por_telefono`], y sigue con [`aceptar_en`]. Si
     /// otro pedido a la vez creó el mismo teléfono, suelta la transacción y reintenta (el segundo intento ya lo encuentra); si se
-    /// agotan los intentos, [`ErrorAlmacen::NoDisponible`] y quien llama puede reintentar.
+    /// agotan los intentos, [`ErrorAlmacen::NoDisponible`] y quien llama puede reintentar. Si `esperado` es `Some` y el teléfono
+    /// resuelve a otro contacto (también uno recién creado), [`ErrorAceptar::ContactoDistinto`] y la transacción se suelta: no
+    /// queda nada.
     async fn aceptar_desde_landing(
         &self,
         autor: &Autor,
         empresa: EmpresaId,
         telefono: &Telefono,
+        esperado: Option<ContactoId>,
         a: &AceptacionValida,
-    ) -> Result<ContactoId, ErrorAlmacen> {
+    ) -> Result<ContactoId, ErrorAceptar> {
         for _ in 0..INTENTOS_DE_BUSCAR_O_CREAR {
             let mut tx = transaccion_de(&self.pool, empresa).await?;
             let found = buscar_o_crear_en(&mut tx, autor, empresa, telefono).await;
             let contacto = match found {
                 Ok(Some((contacto, _))) => contacto.id,
                 Ok(None) => continue,
-                Err(ErrorGuardar::Almacen(e)) => return Err(e),
-                Err(otro) => return Err(ErrorAlmacen::Interno(format!("contactos: {otro}"))),
+                Err(ErrorGuardar::Almacen(e)) => return Err(e.into()),
+                Err(otro) => return Err(ErrorAlmacen::Interno(format!("contactos: {otro}")).into()),
             };
+            // Otro contacto que el esperado: la transacción se suelta sin confirmar y no queda ni el contacto nuevo.
+            if esperado.is_some_and(|e| e != contacto) {
+                return Err(ErrorAceptar::ContactoDistinto);
+            }
             aceptar_en(&mut tx, autor, empresa, contacto, a).await?;
             tx.commit().await.map_err(error_almacen)?;
             return Ok(contacto);
         }
-        Err(ErrorAlmacen::NoDisponible)
+        Err(ErrorAlmacen::NoDisponible.into())
     }
 }
 
