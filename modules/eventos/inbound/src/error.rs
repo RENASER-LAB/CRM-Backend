@@ -30,6 +30,7 @@ pub(crate) fn a_http(e: ErrorDeEventos) -> ErrorHttp {
             "no_a_la_venta",
             "El evento no está a la venta: no admite inscripciones.",
         ),
+        ErrorDeEventos::DatoInvalido(m) => ErrorHttp::dato_invalido("dato", m),
         ErrorDeEventos::Almacen(a) => a.into(),
     }
 }

@@ -2,6 +2,7 @@
 //! se puede construir una que termine antes (ni a la vez) de empezar (el CHECK `termina_en > inicia_en` del plan §2). Porta
 //! `yaPaso` del frontend para separar próximos y realizados. La hora entra como dato (ARCH-05).
 
+use crate::textos::{enlace_web, texto_corto};
 use crate::{cupos::Cupos, error::ErrorEventos};
 use time::OffsetDateTime;
 
@@ -54,13 +55,9 @@ pub struct FechaEvento {
     cupos: Cupos,
 }
 
-/// Quita espacios al borde; un texto vacío es «sin dato».
-fn limpiar(texto: Option<String>) -> Option<String> {
-    texto.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty())
-}
-
 impl FechaEvento {
-    /// Valida y construye: si hay hora de fin, debe ser posterior al inicio. Lugar y enlace se limpian.
+    /// Valida y construye: si hay hora de fin, debe ser posterior al inicio. El lugar se limpia y tiene tope
+    /// ([`crate::texto_corto`]); el enlace, además, tiene que ser `http` o `https` ([`crate::enlace_web`]).
     pub fn nueva(datos: NuevaFecha) -> Result<Self, ErrorEventos> {
         if datos.termina_en.is_some_and(|fin| fin <= datos.inicia_en) {
             return Err(ErrorEventos::dato("termina_en", "debe ser posterior a inicia_en"));
@@ -69,8 +66,8 @@ impl FechaEvento {
             inicia_en: datos.inicia_en,
             termina_en: datos.termina_en,
             modalidad: datos.modalidad,
-            lugar: limpiar(datos.lugar),
-            enlace: limpiar(datos.enlace),
+            lugar: texto_corto("lugar", datos.lugar)?,
+            enlace: enlace_web("enlace", datos.enlace)?,
             cupos: datos.cupos,
         })
     }

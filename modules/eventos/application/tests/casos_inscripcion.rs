@@ -132,7 +132,7 @@ async fn el_mismo_contacto_no_se_inscribe_dos_veces_y_los_acompanantes_no_son_ne
 }
 
 #[tokio::test]
-async fn confirmar_y_cancelar_siguen_las_transiciones_y_cancelar_libera_el_cupo() {
+async fn cancelar_libera_el_cupo_y_no_se_repite() {
     let m = base();
     let (_, fecha) = m.evento(MARCA, "Retiro", 100, Some(1));
     let c = inscripciones_cmd(&m);
@@ -141,11 +141,6 @@ async fn confirmar_y_cancelar_siguen_las_transiciones_y_cancelar_libera_el_cupo(
         .await
         .unwrap()
         .id;
-    c.confirmar(&atencion(), EMPRESA, primera).await.unwrap();
-    assert!(matches!(
-        c.confirmar(&atencion(), EMPRESA, primera).await,
-        Err(ErrorDeEventos::Regla(ErrorEventos::Transicion { .. }))
-    ));
     assert_eq!(
         c.inscribir(&atencion(), EMPRESA, pide(fecha, 101, 0))
             .await
@@ -161,11 +156,7 @@ async fn confirmar_y_cancelar_siguen_las_transiciones_y_cancelar_libera_el_cupo(
     );
     assert!(matches!(
         c.cancelar(&atencion(), EMPRESA, primera).await,
-        Err(ErrorDeEventos::Regla(_))
-    ));
-    assert!(matches!(
-        c.confirmar(&atencion(), EMPRESA, primera).await,
-        Err(ErrorDeEventos::Regla(_))
+        Err(ErrorDeEventos::Regla(ErrorEventos::Transicion { .. }))
     ));
 }
 

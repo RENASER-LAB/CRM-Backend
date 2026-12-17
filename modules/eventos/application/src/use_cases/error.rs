@@ -31,6 +31,9 @@ pub enum ErrorDeEventos {
     /// El producto del evento no está a la venta (borrador o cerrado): no admite inscripciones (aclarado 19 de la spec 020).
     #[error("el evento no está a la venta")]
     NoALaVenta,
+    /// Otro módulo (ventas) rechazó un dato: `campo: motivo`. Reintentar no lo arregla.
+    #[error("{0}")]
+    DatoInvalido(String),
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }
@@ -44,6 +47,7 @@ impl From<ErrorGuardar> for ErrorDeEventos {
             ErrorGuardar::YaInscrito => Self::YaInscrito,
             ErrorGuardar::YaEnEspera => Self::YaEnEspera,
             ErrorGuardar::Conflicto => Self::Conflicto,
+            ErrorGuardar::DatoInvalido(m) => Self::DatoInvalido(m),
             ErrorGuardar::Almacen(a) => Self::Almacen(a),
         }
     }

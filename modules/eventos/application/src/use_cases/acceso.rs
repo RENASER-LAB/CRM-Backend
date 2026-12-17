@@ -6,7 +6,7 @@ use crate::ports::outbound::{
     ConsultaEmpresa, EstadoEmpresa, LeerMarcasVisibles, LeerProductos, ProductoLeido, Reloj,
 };
 use eventos_api::ProductoId;
-use kernel::{Acceso, Actor, EmpresaId, MarcasVisibles, Permiso};
+use kernel::{Acceso, Actor, EmpresaId, MarcasVisibles, Permiso, UsuarioId};
 use time::OffsetDateTime;
 
 /// Lo que todo caso de uso necesita para decidir: la empresa, las marcas y la hora.
@@ -70,6 +70,14 @@ impl<E: ConsultaEmpresa, M: LeerMarcasVisibles, R: Reloj> Entorno<E, M, R> {
             Err(usuario) => Ok(self.marcas.marcas_visibles(empresa, usuario).await?),
         }
     }
+}
+
+/// La persona del actor si es miembro activo de la empresa; `None` si no lo es (un admin de plataforma sin membresía). Se usa
+/// como responsable del producto y creador del pedido, que apuntan a una membresía: así nunca apuntan a una que no existe. Igual
+/// que `persona_del_equipo` de ventas.
+pub(super) fn persona_del_equipo(actor: &Actor, empresa: EmpresaId) -> Option<UsuarioId> {
+    let es_miembro = actor.membresias.iter().any(|m| m.empresa == empresa && m.activa);
+    actor.usuario.filter(|_| es_miembro)
 }
 
 /// El producto de un evento, que tiene que existir y ser de una marca que la persona ve (si no, «no existe»: no se revela que

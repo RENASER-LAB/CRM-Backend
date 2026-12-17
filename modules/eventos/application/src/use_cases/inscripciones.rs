@@ -1,8 +1,9 @@
-//! Comandos de la inscripción: inscribir (con su pedido si no es gratis y su cupo, todo o nada), confirmar, cancelar y marcar a
-//! quien ya está en el grupo de WhatsApp. El permiso es `inscripciones:manejar`. La regla de cada paso es del dominio
+//! Comandos de la inscripción: inscribir (con su pedido si no es gratis y su cupo, todo o nada), cancelar y marcar a quien ya
+//! está en el grupo de WhatsApp. No hay confirmación a mano: se confirma con el primer pago aprobado (enganche de ventas) o al
+//! nacer si es gratis (aclarado 23). El permiso es `inscripciones:manejar`. La regla de cada paso es del dominio
 //! (`Inscripcion`); aquí solo se carga, se aplica y se guarda con el estado de antes por [`GuardarInscripcion`].
 
-use super::acceso::{Entorno, producto_visible};
+use super::acceso::{Entorno, persona_del_equipo, producto_visible};
 use super::cargada::{cargar_visible, deuda_de, guardar_cambio};
 use super::error::ErrorDeEventos;
 use crate::ports::outbound::{
@@ -82,28 +83,12 @@ where
             gratuita: producto.precio_centavos == 0,
             moneda: producto.moneda,
             ahora: self.entorno.ahora(),
+            creado_por: persona_del_equipo(actor, empresa),
         };
         Ok(self
             .guardar
             .inscribir(empresa, &Autor::equipo(actor), &pedida)
             .await?)
-    }
-
-    /// Confirma la inscripción (el primer pago aprobado, o a mano): solo desde «registrada».
-    pub async fn confirmar(
-        &self,
-        actor: &Actor,
-        empresa: EmpresaId,
-        id: InscripcionId,
-    ) -> Result<(), ErrorDeEventos> {
-        let marcas = self
-            .entorno
-            .decidir(actor, empresa, Permiso::InscripcionesManejar, true)
-            .await?;
-        let cargada = cargar_visible(&self.cargar, &self.productos, &marcas, empresa, id).await?;
-        let mut despues = cargada.inscripcion.clone();
-        despues.confirmar()?;
-        guardar_cambio(&self.guardar, actor, empresa, id, &cargada.inscripcion, &despues).await
     }
 
     /// Cancela la inscripción (registrada o confirmada) y libera su cupo.

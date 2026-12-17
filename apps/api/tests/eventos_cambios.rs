@@ -1,0 +1,348 @@
+//! Arreglos de la revisión de la fase 5 (spec 020) con la app completa y PostgreSQL de verdad: cancelar una inscripción con pagos
+//! anula su pedido y lo cobrado sale para devolver (aclarado 22, 020-V13); una fecha o inscripción de otro evento es 404; los
+//! enlaces que no son `http`/`https` y los textos largos se rechazan; un precio por encima del máximo de ventas es 422, no 500.
+//!
+//! Necesitan la base de prueba (`TEST_DATABASE_URL` y `TEST_DATABASE_URL_MIGRACIONES`); sin ella se saltan, salvo con
+//! `EXIGIR_BD=1` (lo pone `scripts/verificar.sh`).
+#![allow(clippy::unwrap_used)]
+
+mod comun;
+mod comun_fase5;
+
+use axum::Router;
+use axum::http::{Method, StatusCode};
+use comun::pedir_como;
+use comun_fase5::{Equipo, PNG, app_con_capturas, crudo, equipo};
+use kernel::EmpresaId;
+use plataforma::bd::transaccion_de;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+/// Un contacto nuevo de la empresa, sembrado con SQL (los contactos son de otro módulo).
+async fn contacto(pool: &PgPool, e: &Equipo, nombre: &str) -> Uuid {
+    let empresa = EmpresaId::desde(e.empresa.parse().unwrap());
+    let mut tx = transaccion_de(pool, empresa).await.unwrap();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO contactos.contactos (empresa_id, nombre) VALUES ($1, $2) RETURNING id",
+    )
+    .bind(empresa.valor())
+    .bind(nombre)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+/// El cuerpo de un evento de S/ 280 con 50 % de separación y 2 cupos, dentro de 30 días, con lo que se cambie.
+fn cuerpo_de_evento(e: &Equipo, nombre: &str, cambios: &[(&str, Value)]) -> Value {
+    let inicia = time::OffsetDateTime::now_utc() + time::Duration::days(30);
+    let mut cuerpo = json!({
+        "marca_id": e.marca, "nombre": nombre, "precio_centimos": 28000, "moneda": "PEN", "porcentaje_separacion": 50,
+        "fecha": {"inicia_en": inicia.format(&time::format_description::well_known::Rfc3339).unwrap(),
+                  "modalidad": "presencial", "lugar": "Lima", "cupos": 2}
+    });
+    for (k, v) in cambios {
+        cuerpo[*k] = v.clone();
+    }
+    cuerpo
+}
+
+/// Gerencia crea el evento; devuelve su respuesta.
+async fn crear(app: &Router, e: &Equipo, nombre: &str) -> Value {
+    let ruta = format!("/v1/empresas/{}/eventos", e.empresa);
+    let (s, ev, _) = pedir_como(
+        app,
+        Some(&e.gerencia),
+        Method::POST,
+        &ruta,
+        Some(cuerpo_de_evento(e, nombre, &[])),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{ev}");
+    ev
+}
+
+/// El pedido de un ítem, leído con SQL (la API lo crea dentro de la inscripción y no lo devuelve).
+async fn pedido_de(pool: &PgPool, e: &Equipo, item: &str) -> (Uuid, String) {
+    let empresa = EmpresaId::desde(e.empresa.parse().unwrap());
+    let mut tx = transaccion_de(pool, empresa).await.unwrap();
+    let fila: (Uuid, String) = sqlx::query_as(
+        "SELECT p.id, p.estado FROM ventas.pedidos p JOIN ventas.pedido_items i ON i.empresa_id = p.empresa_id AND i.pedido_id = p.id
+         WHERE i.empresa_id = $1 AND i.id = $2",
+    )
+    .bind(empresa.valor())
+    .bind(item.parse::<Uuid>().unwrap())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    fila
+}
+
+/// Sube una captura de Yape por ese monto al pedido; devuelve el id del pago (por revisar).
+async fn captura(app: &Router, e: &Equipo, pedido: Uuid, monto: i64, operacion: &str) -> String {
+    let ruta = format!(
+        "/v1/empresas/{}/pedidos/{pedido}/pagos?via=yape&monto_centimos={monto}&operacion={operacion}",
+        e.empresa
+    );
+    let (s, _, bytes) = crudo(
+        app,
+        Some(&e.atencion),
+        Method::POST,
+        &ruta,
+        Some("image/png"),
+        PNG.to_vec(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{}", String::from_utf8_lossy(&bytes));
+    let pago: Value = serde_json::from_slice(&bytes).unwrap();
+    pago["id"].as_str().unwrap().to_owned()
+}
+
+/// Atención decide sobre un pago; devuelve el estado HTTP.
+async fn revisar(app: &Router, e: &Equipo, pago: &str, decision: &str) -> StatusCode {
+    let ruta = format!("/v1/empresas/{}/pagos/{pago}/revision", e.empresa);
+    let (s, _, _) = pedir_como(
+        app,
+        Some(&e.atencion),
+        Method::POST,
+        &ruta,
+        Some(json!({"decision": decision})),
+    )
+    .await;
+    s
+}
+
+#[tokio::test]
+async fn cancelar_una_inscripcion_pagada_anula_el_pedido_y_lo_cobrado_sale_para_devolver() {
+    // Aceptación: 020-V13
+    let Some((app, pool)) = app_con_capturas().await else {
+        return;
+    };
+    let e = equipo(&app).await;
+    let base = format!("/v1/empresas/{}", e.empresa);
+    let ev = crear(&app, &e, "Taller de liderazgo").await;
+    let fecha = ev["fechas"][0]["id"].as_str().unwrap().to_owned();
+    let ana = contacto(&pool, &e, "Ana Paredes").await;
+    let cuerpo = json!({"fecha_id": fecha, "contacto_id": ana, "acompanantes": 0});
+    let (_, ins, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::POST,
+        &format!("{base}/inscripciones"),
+        Some(cuerpo),
+    )
+    .await;
+    let (pedido, _) = pedido_de(&pool, &e, ins["pedido_item_id"].as_str().unwrap()).await;
+    let aprobado = captura(&app, &e, pedido, 14_000, "OP-C1").await;
+    assert_eq!(revisar(&app, &e, &aprobado, "aprobar").await, StatusCode::OK);
+    let pendiente = captura(&app, &e, pedido, 14_000, "OP-C2").await;
+
+    let cancelar = format!("{base}/inscripciones/{}/cancelacion", ins["id"].as_str().unwrap());
+    let (s, r, _) = pedir_como(&app, Some(&e.atencion), Method::POST, &cancelar, None).await;
+    assert!(s.is_success(), "{s} {r}");
+    assert_eq!(
+        pedido_de(&pool, &e, ins["pedido_item_id"].as_str().unwrap())
+            .await
+            .1,
+        "anulado",
+        "cancelar anula el pedido en la misma transacción"
+    );
+    assert_eq!(
+        revisar(&app, &e, &pendiente, "aprobar").await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "un pago de un pedido anulado no se aprueba"
+    );
+    assert_eq!(revisar(&app, &e, &pendiente, "rechazar").await, StatusCode::OK);
+
+    let (_, ex, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::GET,
+        &format!("{base}/pagos/excepciones"),
+        None,
+    )
+    .await;
+    let anuladas: Vec<_> = ex["excepciones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|x| x["tipo"] == "anulado")
+        .collect();
+    assert_eq!(anuladas.len(), 1, "{ex}");
+    assert_eq!(anuladas[0]["pagado_centimos"], 14_000);
+    let (_, conf, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::GET,
+        &format!("{base}/pagos/confirmados"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        conf["pagos"].as_array().unwrap().len(),
+        1,
+        "lo pagado sigue a la vista: {conf}"
+    );
+    let (_, cob, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::GET,
+        &format!("{base}/cobranza"),
+        None,
+    )
+    .await;
+    assert!(
+        cob["cobranza"].as_array().unwrap().is_empty(),
+        "una cancelada no se cobra: {cob}"
+    );
+
+    // Registrar la devolución de todo lo cobrado apaga la alerta.
+    let ruta = format!("{base}/pagos/{aprobado}/reembolsos");
+    let cuerpo = json!({"monto_centimos": 14_000, "motivo": "Se canceló la inscripción"});
+    let (s, r, _) = pedir_como(&app, Some(&e.atencion), Method::POST, &ruta, Some(cuerpo)).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    let (_, ex, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::GET,
+        &format!("{base}/pagos/excepciones"),
+        None,
+    )
+    .await;
+    assert!(ex["excepciones"].as_array().unwrap().is_empty(), "{ex}");
+}
+
+#[tokio::test]
+async fn una_fecha_o_inscripcion_de_otro_evento_no_existe_en_esta_ruta() {
+    // Seguridad: el evento de la ruta tiene que ser el de la fecha o la inscripción
+    let Some((app, pool)) = app_con_capturas().await else {
+        return;
+    };
+    let e = equipo(&app).await;
+    let base = format!("/v1/empresas/{}", e.empresa);
+    let uno = crear(&app, &e, "Taller uno").await;
+    let dos = crear(&app, &e, "Taller dos").await;
+    let p_uno = uno["producto_id"].as_str().unwrap().to_owned();
+    let f_dos = dos["fechas"][0]["id"].as_str().unwrap().to_owned();
+    let ana = contacto(&pool, &e, "Ana Paredes").await;
+    let (_, ins, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::POST,
+        &format!("{base}/inscripciones"),
+        Some(json!({"fecha_id": f_dos, "contacto_id": ana, "acompanantes": 0})),
+    )
+    .await;
+    let fecha = json!({"inicia_en": "2030-01-10T15:00:00Z", "modalidad": "presencial", "cupos": 5});
+    let casos = [
+        (
+            &e.gerencia,
+            Method::PATCH,
+            format!("{base}/eventos/{p_uno}/fechas/{f_dos}"),
+            fecha,
+        ),
+        (
+            &e.atencion,
+            Method::POST,
+            format!("{base}/eventos/{p_uno}/lista-espera"),
+            json!({"fecha_id": f_dos, "contacto_id": ana}),
+        ),
+        (
+            &e.atencion,
+            Method::POST,
+            format!("{base}/eventos/{p_uno}/lista-espera/ofrecer"),
+            json!({"fecha_id": f_dos}),
+        ),
+    ];
+    for (token, metodo, ruta, cuerpo) in casos {
+        let (s, r, _) = pedir_como(&app, Some(token), metodo.clone(), &ruta, Some(cuerpo)).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{metodo} {ruta}: {r}");
+    }
+    let (s, r, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::POST,
+        &format!("{base}/eventos/{p_uno}/grupo"),
+        Some(json!({"inscripciones": [ins["id"]]})),
+    )
+    .await;
+    assert!(
+        s == StatusCode::NOT_FOUND || r["agregadas"] == 0,
+        "una inscripción de otro evento no entra a este grupo: {s} {r}"
+    );
+}
+
+#[tokio::test]
+async fn enlaces_que_no_son_web_textos_largos_y_precios_fuera_de_rango_se_rechazan() {
+    // Seguridad: entradas no confiables de eventos (enlaces, textos y montos)
+    let Some((app, _)) = app_con_capturas().await else {
+        return;
+    };
+    let e = equipo(&app).await;
+    let ruta = format!("/v1/empresas/{}/eventos", e.empresa);
+    let largo = "a".repeat(201);
+    let malos: Vec<Value> = vec![
+        cuerpo_de_evento(&e, "X", &[("enlace_grupo", json!("javascript:alert(1)"))]),
+        cuerpo_de_evento(&e, "X", &[("dirige", json!(largo))]),
+        cuerpo_de_evento(&e, "X", &[("precio_centimos", json!(1_000_000_000_000_i64))]),
+        cuerpo_de_evento(&e, "X", &[("precio_centimos", json!(i64::MAX))]),
+        {
+            let mut c = cuerpo_de_evento(&e, "X", &[]);
+            c["fecha"]["enlace"] = json!("data:text/html,hola");
+            c
+        },
+        {
+            let mut c = cuerpo_de_evento(&e, "X", &[]);
+            c["fecha"]["lugar"] = json!(largo);
+            c
+        },
+    ];
+    for cuerpo in malos {
+        let (s, r, _) = pedir_como(&app, Some(&e.gerencia), Method::POST, &ruta, Some(cuerpo.clone())).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{cuerpo} → {r}");
+    }
+    let bueno = cuerpo_de_evento(
+        &e,
+        "Bien",
+        &[("enlace_grupo", json!("https://chat.whatsapp.com/abc"))],
+    );
+    let (s, r, _) = pedir_como(&app, Some(&e.gerencia), Method::POST, &ruta, Some(bueno)).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+}
+
+#[tokio::test]
+async fn la_auditoria_de_la_empresa_junta_la_de_ventas_y_la_de_eventos() {
+    // Aceptación: 013-R10
+    let Some((app, pool)) = app_con_capturas().await else {
+        return;
+    };
+    let e = equipo(&app).await;
+    let base = format!("/v1/empresas/{}", e.empresa);
+    let ev = crear(&app, &e, "Taller auditado").await;
+    let fecha = ev["fechas"][0]["id"].as_str().unwrap().to_owned();
+    let ana = contacto(&pool, &e, "Ana Paredes").await;
+    let cuerpo = json!({"fecha_id": fecha, "contacto_id": ana, "acompanantes": 0});
+    let (s, _, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::POST,
+        &format!("{base}/inscripciones"),
+        Some(cuerpo),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (s, a, _) = comun::pedir(&app, Method::GET, &format!("{base}/auditoria?limite=100"), None).await;
+    assert_eq!(s, StatusCode::OK, "{a}");
+    let entidades: std::collections::BTreeSet<_> = a["datos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["entidad"].as_str().unwrap())
+        .collect();
+    for propia in ["producto", "pedido", "evento", "inscripcion"] {
+        assert!(entidades.contains(propia), "falta «{propia}» en {entidades:?}");
+    }
+}

@@ -56,10 +56,6 @@ where
             post(comandos::inscribir::<I>),
         )
         .route(
-            "/v1/empresas/{empresa_id}/inscripciones/{inscripcion_id}/confirmacion",
-            post(comandos::confirmar::<I>),
-        )
-        .route(
             "/v1/empresas/{empresa_id}/inscripciones/{inscripcion_id}/cancelacion",
             post(comandos::cancelar::<I>),
         )

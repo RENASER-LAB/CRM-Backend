@@ -2,7 +2,7 @@
 //! editar una fecha. Valida con el dominio y guarda por [`GuardarEvento`]; el permiso es `eventos:manejar` y la marca del
 //! evento tiene que ser una que la persona ve. Los recordatorios salen de `eventos_domain::recordatorios_iniciales`.
 
-use super::acceso::{Entorno, producto_visible};
+use super::acceso::{Entorno, persona_del_equipo, producto_visible};
 use super::error::ErrorDeEventos;
 use crate::ports::outbound::{
     CambioEvento, CargarRecordatorio, ConsultaEmpresa, EventoAntes, EventoCreado, GuardarEvento, LeerEventos,
@@ -10,7 +10,10 @@ use crate::ports::outbound::{
     RecordatorioReprogramado, Reloj, ResolverPlantillas,
 };
 use eventos_api::{FechaEventoId, ProductoId};
-use eventos_domain::{ErrorEventos, FechaEvento, MomentoRecordatorio, NuevaFecha, recordatorios_iniciales};
+use eventos_domain::{
+    ErrorEventos, FechaEvento, MomentoRecordatorio, NuevaFecha, enlace_web, recordatorios_iniciales,
+    texto_corto,
+};
 use kernel::{Actor, Autor, EmpresaId, MarcaId, Permiso};
 use time::OffsetDateTime;
 
@@ -58,11 +61,6 @@ fn dinero_valido(precio_centavos: Option<i64>, porcentaje: Option<u8>) -> Result
         });
     }
     Ok(())
-}
-
-/// Un texto opcional sin espacios al borde; vacío es «sin dato».
-fn texto_opcional(texto: Option<String>) -> Option<String> {
-    texto.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty())
 }
 
 /// Los comandos del evento. Se arma en `apps/api` con los adaptadores de `eventos-outbound`.
@@ -126,14 +124,14 @@ where
         let nuevo = NuevoEvento {
             producto: NuevoProducto {
                 marca: datos.marca,
-                responsable: actor.usuario,
+                responsable: persona_del_equipo(actor, empresa),
                 nombre,
                 precio_centavos: datos.precio_centavos,
                 moneda: datos.moneda,
             },
-            dirige: texto_opcional(datos.dirige),
+            dirige: texto_corto("dirige", datos.dirige)?,
             porcentaje_separacion: datos.porcentaje_separacion,
-            enlace_grupo: texto_opcional(datos.enlace_grupo),
+            enlace_grupo: enlace_web("enlace_grupo", datos.enlace_grupo)?,
             fecha,
             recordatorios,
         };
@@ -170,8 +168,11 @@ where
         };
         cambio.nombre = cambio.nombre.as_deref().map(nombre_valido).transpose()?;
         dinero_valido(cambio.precio_centavos, cambio.porcentaje_separacion)?;
-        cambio.dirige = cambio.dirige.map(texto_opcional);
-        cambio.enlace_grupo = cambio.enlace_grupo.map(texto_opcional);
+        cambio.dirige = cambio.dirige.map(|t| texto_corto("dirige", t)).transpose()?;
+        cambio.enlace_grupo = cambio
+            .enlace_grupo
+            .map(|t| enlace_web("enlace_grupo", t))
+            .transpose()?;
         Ok(self
             .guardar
             .editar_evento(empresa, &Autor::equipo(actor), producto, &antes, &cambio)

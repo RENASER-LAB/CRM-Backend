@@ -6345,59 +6345,6 @@
         }
       }
     },
-    "/v1/empresas/{empresa_id}/inscripciones/{inscripcion_id}/confirmacion": {
-      "post": {
-        "tags": [
-          "Eventos"
-        ],
-        "operationId": "confirmarInscripcion",
-        "summary": "Confirma una inscripción",
-        "description": "Pide `inscripciones:manejar`. Solo desde `registrada` (aprobar un pago también la confirma, en la misma transacción). Otro estado: 409 `estado_invalido`.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/EmpresaId"
-          },
-          {
-            "$ref": "#/components/parameters/InscripcionId"
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Confirmada."
-          },
-          "400": {
-            "$ref": "#/components/responses/PedidoMalFormado"
-          },
-          "401": {
-            "$ref": "#/components/responses/NoAutenticado"
-          },
-          "403": {
-            "$ref": "#/components/responses/SinPermiso"
-          },
-          "404": {
-            "$ref": "#/components/responses/NoExiste"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflicto"
-          },
-          "413": {
-            "$ref": "#/components/responses/DemasiadoGrande"
-          },
-          "415": {
-            "$ref": "#/components/responses/SinJson"
-          },
-          "422": {
-            "$ref": "#/components/responses/DatoInvalido"
-          },
-          "500": {
-            "$ref": "#/components/responses/Interno"
-          },
-          "503": {
-            "$ref": "#/components/responses/NoDisponible"
-          }
-        }
-      }
-    },
     "/v1/empresas/{empresa_id}/inscripciones/{inscripcion_id}/cancelacion": {
       "post": {
         "tags": [
@@ -11629,13 +11576,17 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "maxLength": 200
           },
           "enlace": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "maxLength": 2000,
+            "pattern": "^https?://",
+            "description": "Dirección `http` o `https`, sin espacios; otra cosa es 422."
           },
           "cupos": {
             "type": [
@@ -11899,7 +11850,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "maxLength": 200
           },
           "porcentaje_separacion": {
             "type": "integer",
@@ -11911,7 +11863,10 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "maxLength": 2000,
+            "pattern": "^https?://",
+            "description": "Dirección `http` o `https`, sin espacios; otra cosa es 422."
           },
           "fecha": {
             "$ref": "#/components/schemas/NuevaFechaDeEvento"
@@ -11935,7 +11890,8 @@
               "string",
               "null"
             ],
-            "description": "`null` lo vacía."
+            "description": "`null` lo vacía.",
+            "maxLength": 200
           },
           "porcentaje_separacion": {
             "type": "integer",
@@ -11947,7 +11903,9 @@
               "string",
               "null"
             ],
-            "description": "`null` lo vacía."
+            "description": "`null` lo vacía. Dirección `http` o `https`, sin espacios; otra cosa es 422.",
+            "maxLength": 2000,
+            "pattern": "^https?://"
           }
         },
         "description": "Solo cambia lo que se manda; un campo ausente queda igual y `null` vacía `dirige` y `enlace_grupo`."
@@ -12490,9 +12448,10 @@
             "type": "string",
             "enum": [
               "duplicado",
-              "monto"
+              "monto",
+              "anulado"
             ],
-            "description": "`duplicado`: dos pagos iguales que juntos pasan el total (se devuelve uno con un reembolso). `monto`: lo pagado no es ni el total ni la separación (se pide la diferencia con un enlace)."
+            "description": "`duplicado`: dos pagos iguales que juntos pasan el total (se devuelve uno con un reembolso). `monto`: lo pagado no es ni el total ni la separación (se pide la diferencia con un enlace). `anulado`: la inscripción se canceló y su pedido se anuló con dinero cobrado (se devuelve con un reembolso)."
           },
           "detalle": {
             "type": "string"

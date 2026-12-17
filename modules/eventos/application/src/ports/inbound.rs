@@ -41,11 +41,13 @@ pub trait GestionDeEventos: Send + Sync {
         producto: ProductoId,
         datos: NuevaFecha,
     ) -> impl Future<Output = Resultado<FechaEventoId>> + Send;
-    /// Reemplaza los datos de una fecha y reprograma sus recordatorios no enviados.
+    /// Reemplaza los datos de una fecha del evento `producto` y reprograma sus recordatorios no enviados. Una fecha de otro
+    /// evento es «no existe».
     fn editar_fecha(
         &self,
         actor: &Actor,
         empresa: EmpresaId,
+        producto: ProductoId,
         fecha: FechaEventoId,
         datos: NuevaFecha,
     ) -> impl Future<Output = Resultado<()>> + Send;
@@ -60,13 +62,6 @@ pub trait GestionDeInscripciones: Send + Sync {
         empresa: EmpresaId,
         datos: DatosDeInscripcion,
     ) -> impl Future<Output = Resultado<InscripcionHecha>> + Send;
-    /// Confirma una inscripción registrada.
-    fn confirmar(
-        &self,
-        actor: &Actor,
-        empresa: EmpresaId,
-        id: InscripcionId,
-    ) -> impl Future<Output = Resultado<()>> + Send;
     /// Cancela una inscripción registrada o confirmada.
     fn cancelar(
         &self,
@@ -74,11 +69,12 @@ pub trait GestionDeInscripciones: Send + Sync {
         empresa: EmpresaId,
         id: InscripcionId,
     ) -> impl Future<Output = Resultado<()>> + Send;
-    /// Anota que ya está en el grupo de WhatsApp (solo si pagó todo).
+    /// Anota que ya está en el grupo de WhatsApp (solo si pagó todo). Una inscripción de otro evento es «no existe».
     fn marcar_en_grupo(
         &self,
         actor: &Actor,
         empresa: EmpresaId,
+        producto: ProductoId,
         id: InscripcionId,
     ) -> impl Future<Output = Resultado<()>> + Send;
 }
@@ -111,19 +107,21 @@ pub trait GestionDePuerta: Send + Sync {
 
 /// La lista de espera.
 pub trait GestionDeEspera: Send + Sync {
-    /// Anota a un contacto al final de la cola.
+    /// Anota a un contacto al final de la cola de una fecha del evento `producto` (de otro evento, «no existe»).
     fn anotar(
         &self,
         actor: &Actor,
         empresa: EmpresaId,
+        producto: ProductoId,
         fecha: FechaEventoId,
         contacto: ContactoId,
     ) -> impl Future<Output = Resultado<EsperaId>> + Send;
-    /// Ofrece el cupo a quien toca.
+    /// Ofrece el cupo a quien toca en una fecha del evento `producto` (de otro evento, «no existe»).
     fn ofrecer_siguiente(
         &self,
         actor: &Actor,
         empresa: EmpresaId,
+        producto: ProductoId,
         fecha: FechaEventoId,
     ) -> impl Future<Output = Resultado<Option<OfertaHecha>>> + Send;
 }

@@ -69,6 +69,7 @@ async fn taller(app: &Router, e: &Equipo) -> Value {
 #[tokio::test]
 async fn crear_inscribir_pagar_validar_y_la_puerta_con_deuda() {
     // Aceptación: 020-V12
+    // Aceptación: 020-H2
     // Seguridad: lo ajeno es 404 y sin el permiso es 403
     let Some((app, pool)) = app_con_capturas().await else {
         return;
@@ -230,6 +231,31 @@ async fn crear_inscribir_pagar_validar_y_la_puerta_con_deuda() {
         "{puerta}"
     );
     assert_eq!(puerta["esperados"], 2, "Ana y su acompañante");
+    // La pantalla de Eventos: los próximos, con su embudo (calculado) y sus 3 recordatorios.
+    let (s, lista, _) = pedir_como(
+        &app,
+        Some(&e.gerencia),
+        Method::GET,
+        &format!("{base}/eventos?periodo=proximos"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{lista}");
+    let este = lista["eventos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["producto_id"] == producto.as_str())
+        .unwrap();
+    assert_eq!(
+        (
+            este["embudo"]["registrados"].clone(),
+            este["embudo"]["confirmados"].clone()
+        ),
+        (json!(1), json!(1)),
+        "{este}"
+    );
+    assert_eq!(este["recordatorios"].as_array().unwrap().len(), 3);
     // Las vistas de pagos.
     let (s, conf, _) = pedir_como(
         &app,

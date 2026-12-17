@@ -12,7 +12,7 @@ use eventos_application::{
     RecordatorioAProgramar, RecordatorioReprogramado,
 };
 use eventos_domain::FechaEvento;
-use kernel::{Autor, EmpresaId, ErrorAlmacen};
+use kernel::{Autor, EmpresaId};
 use plataforma::bd::{error_almacen, transaccion_de};
 use serde_json::json;
 use sqlx::{PgConnection, PgPool};
@@ -33,15 +33,17 @@ impl<V> EscrituraEventosPg<V> {
     }
 }
 
-/// Traduce el error de ventas al de este puerto: lo que no existe es «no existe»; una falla de la base se conserva; el resto
-/// (datos que la aplicación ya validó) es una falla interna.
+/// Traduce el error de ventas al de este puerto: lo que no existe es «no existe» (404), un dato que ventas rechaza es «dato
+/// inválido» (422), lo que cambió desde que se leyó o una empresa suspendida es «conflicto» (409) y una falla de la base se
+/// conserva (500 o 503).
 pub(crate) fn error_de_ventas(e: ErrorVentasApi) -> ErrorGuardar {
     match e {
         ErrorVentasApi::EmpresaNoExiste | ErrorVentasApi::NoExiste(_) => ErrorGuardar::NoExiste,
+        ErrorVentasApi::DatoInvalido { campo, motivo } => {
+            ErrorGuardar::DatoInvalido(format!("{campo}: {motivo}"))
+        }
+        ErrorVentasApi::Conflicto(_) | ErrorVentasApi::EmpresaSuspendida => ErrorGuardar::Conflicto,
         ErrorVentasApi::Almacen(a) => ErrorGuardar::Almacen(a),
-        otro => ErrorGuardar::Almacen(ErrorAlmacen::Interno(format!(
-            "ventas rechazó la operación: {otro}"
-        ))),
     }
 }
 

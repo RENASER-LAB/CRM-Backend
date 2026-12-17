@@ -108,6 +108,7 @@ pub(crate) async fn editar_fecha<G: GestionDeEventos, Q: ConsultasEventos>(
         .editar_fecha(
             &actor,
             empresa,
+            producto,
             FechaEventoId::desde(fecha),
             d.a_nueva().map_err(regla)?,
         )
@@ -133,19 +134,6 @@ pub(crate) async fn inscribir<I: GestionDeInscripciones>(
     Ok((StatusCode::CREATED, Json(InscripcionCreada::from(hecha))))
 }
 
-/// `POST …/inscripciones/{i}/confirmacion`: confirma una inscripción registrada con [`GestionDeInscripciones::confirmar`].
-pub(crate) async fn confirmar<I: GestionDeInscripciones>(
-    State(comandos): State<Arc<I>>,
-    ActorActual(actor): ActorActual,
-    RutaValida((empresa, id)): RutaValida<(Uuid, Uuid)>,
-) -> Result<StatusCode, ErrorHttp> {
-    comandos
-        .confirmar(&actor, EmpresaId::desde(empresa), InscripcionId::desde(id))
-        .await
-        .map_err(a_http)?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
 /// `POST …/inscripciones/{i}/cancelacion`: cancela una inscripción y libera su cupo con [`GestionDeInscripciones::cancelar`].
 pub(crate) async fn cancelar<I: GestionDeInscripciones>(
     State(comandos): State<Arc<I>>,
@@ -164,7 +152,7 @@ pub(crate) async fn cancelar<I: GestionDeInscripciones>(
 pub(crate) async fn agregar_al_grupo<I: GestionDeInscripciones>(
     State(comandos): State<Arc<I>>,
     ActorActual(actor): ActorActual,
-    RutaValida((empresa, _producto)): RutaValida<(Uuid, Uuid)>,
+    RutaValida((empresa, producto)): RutaValida<(Uuid, Uuid)>,
     JsonValido(d): JsonValido<GrupoDto>,
 ) -> Result<Json<ResultadoGrupo>, ErrorHttp> {
     if d.inscripciones.is_empty() || d.inscripciones.len() > MAX_GRUPO {
@@ -180,7 +168,12 @@ pub(crate) async fn agregar_al_grupo<I: GestionDeInscripciones>(
     };
     for id in d.inscripciones {
         match comandos
-            .marcar_en_grupo(&actor, empresa, InscripcionId::desde(id))
+            .marcar_en_grupo(
+                &actor,
+                empresa,
+                ProductoId::desde(producto),
+                InscripcionId::desde(id),
+            )
             .await
         {
             Ok(()) => resultado.agregadas += 1,
@@ -249,13 +242,14 @@ pub(crate) async fn deshacer_llegada<P: GestionDePuerta>(
 pub(crate) async fn anotar<E: GestionDeEspera>(
     State(comandos): State<Arc<E>>,
     ActorActual(actor): ActorActual,
-    RutaValida((empresa, _producto)): RutaValida<(Uuid, Uuid)>,
+    RutaValida((empresa, producto)): RutaValida<(Uuid, Uuid)>,
     JsonValido(d): JsonValido<AnotarDto>,
 ) -> Result<impl IntoResponse, ErrorHttp> {
     let id = comandos
         .anotar(
             &actor,
             EmpresaId::desde(empresa),
+            ProductoId::desde(producto),
             FechaEventoId::desde(d.fecha_id),
             ContactoId::desde(d.contacto_id),
         )
@@ -268,13 +262,14 @@ pub(crate) async fn anotar<E: GestionDeEspera>(
 pub(crate) async fn ofrecer<E: GestionDeEspera>(
     State(comandos): State<Arc<E>>,
     ActorActual(actor): ActorActual,
-    RutaValida((empresa, _producto)): RutaValida<(Uuid, Uuid)>,
+    RutaValida((empresa, producto)): RutaValida<(Uuid, Uuid)>,
     JsonValido(d): JsonValido<OfrecerDto>,
 ) -> Result<Json<ResultadoOferta>, ErrorHttp> {
     let oferta = comandos
         .ofrecer_siguiente(
             &actor,
             EmpresaId::desde(empresa),
+            ProductoId::desde(producto),
             FechaEventoId::desde(d.fecha_id),
         )
         .await

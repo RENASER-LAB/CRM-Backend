@@ -11,6 +11,7 @@ mod fecha;
 mod hora_de_prueba;
 mod inscripcion;
 mod recordatorios;
+mod textos;
 
 pub use codigo::{CodigoEntrada, PREFIJO_SIN_LETRAS, PrefijoCodigo};
 pub use cupos::{Cupos, alcanza_para, cupos_libres, cupos_libres_de_cifras};
@@ -27,6 +28,7 @@ pub use recordatorios::{
     EstadoRecordatorio, HORAS_ANTES_CON_QR, HORAS_ANTES_RECORDATORIO, MomentoRecordatorio, Recordatorio,
     recordatorios_iniciales,
 };
+pub use textos::{MAX_TEXTO, enlace_web, texto_corto};
 
 #[cfg(test)]
 mod pruebas_espera;

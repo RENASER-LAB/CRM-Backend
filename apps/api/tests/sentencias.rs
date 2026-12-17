@@ -88,12 +88,13 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// publicaciones): +4 en todas. En chats, los comandos que cargan el chat solo la hacen si el número tiene marca (el de esta
 /// prueba la tiene: el tope es el peor caso); `…/leido`, que no carga el chat, la hace siempre, porque el filtro va dentro de su
 /// `UPDATE`. Lo que no lee chats ni seguimiento (`asesores`, `respuestas-rapidas`, el bot y la administración) no cambia.
-const TOPES: [(&str, usize); 92] = [
+const TOPES: [(&str, usize); 113] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
     ("GET /v1/empresas/{id}", 3),
-    ("GET /v1/empresas/{id}/auditoria", 23),
+    // Ventas y eventos suman su auditoría (spec 020): una transacción de 4 viajes cada una, 23 → 31.
+    ("GET /v1/empresas/{id}/auditoria", 31),
     ("PATCH /v1/empresas/{id}", 7),
     ("POST /v1/empresas/{id}/suspender", 7),
     ("POST /v1/empresas/{id}/suspender (ya suspendida)", 6),
@@ -229,6 +230,37 @@ const TOPES: [(&str, usize); 92] = [
     ("POST /v1/empresas/{id}/reembolsos/{reembolso}/aprobacion", 25),
     // Anular suma el enganche de eventos (spec 020, T5): busca y bloquea las inscripciones del pedido en la misma transacción.
     ("POST /v1/empresas/{id}/pedidos/{pedido}/anulacion", 23),
+    // Eventos (spec 020, T6), medidos: cada comando suma el permiso, las marcas, el producto (por la API de ventas) y su
+    // auditoría; inscribir crea además el pedido en la misma transacción, y cancelar lo anula (aclarado 22). Las vistas de pagos
+    // leen por lotes (un lote aquí) con el cobro de ventas y los contactos en un viaje cada uno. Las que reciben una fecha o una
+    // inscripción del evento la leen antes para comprobar que es de ese evento.
+    ("POST /v1/empresas/{id}/eventos", 35),
+    ("GET /v1/empresas/{id}/eventos", 20),
+    ("GET /v1/empresas/{id}/eventos/resumen", 16),
+    ("GET /v1/empresas/{id}/eventos/{producto}", 19),
+    ("PATCH /v1/empresas/{id}/eventos/{producto}", 38),
+    ("POST /v1/empresas/{id}/eventos/{producto}/fechas", 35),
+    ("PATCH /v1/empresas/{id}/eventos/{producto}/fechas/{fecha}", 45),
+    ("POST /v1/empresas/{id}/inscripciones", 28),
+    ("GET /v1/empresas/{id}/eventos/{producto}/inscripciones", 27),
+    ("GET /v1/empresas/{id}/pagos/excepciones", 24),
+    ("GET /v1/empresas/{id}/pagos/confirmados", 24),
+    ("GET /v1/empresas/{id}/cobranza", 24),
+    ("POST /v1/empresas/{id}/eventos/{producto}/check-in", 22),
+    ("GET /v1/empresas/{id}/eventos/{producto}/puerta", 34),
+    ("DELETE /v1/empresas/{id}/inscripciones/{inscripcion}/llegada", 18),
+    ("POST /v1/empresas/{id}/inscripciones/{inscripcion}/llegada", 22),
+    ("POST /v1/empresas/{id}/eventos/{producto}/grupo", 20),
+    ("POST /v1/empresas/{id}/eventos/{producto}/lista-espera", 24),
+    ("GET /v1/empresas/{id}/eventos/{producto}/lista-espera", 17),
+    (
+        "POST /v1/empresas/{id}/eventos/{producto}/lista-espera/ofrecer",
+        24,
+    ),
+    (
+        "POST /v1/empresas/{id}/inscripciones/{inscripcion}/cancelacion",
+        26,
+    ),
 ];
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
@@ -426,6 +458,213 @@ async fn ventas(m: &mut Medidor<'_>, admin: &str, gerencia: &str, empresa: &str,
         Method::POST,
         &format!("{empresa}/pedidos/{pedido}/anulacion"),
         None,
+    )
+    .await;
+}
+
+/// Eventos (spec 020, T6): las 21 rutas, en el orden de un evento real (crear, inscribir, puerta, grupo, lista de espera,
+/// cancelar y cambiar la fecha). Los contactos se siembran con SQL (son de otro módulo).
+async fn eventos(m: &mut Medidor<'_>, admin: &str, empresa: &str, marca: &str) {
+    let pool = comun::pool_migrado().await.unwrap();
+    let empresa_id = EmpresaId::desde(empresa.rsplit('/').next().unwrap().parse().unwrap());
+    let (ok, creado, vacio) = (StatusCode::OK, StatusCode::CREATED, StatusCode::NO_CONTENT);
+    let fecha =
+        json!({"inicia_en": "2031-03-01T15:00:00Z", "modalidad": "presencial", "lugar": "Lima", "cupos": 1});
+    let cuerpo = json!({
+        "marca_id": marca.rsplit('/').next().unwrap(), "nombre": "Taller medido", "precio_centimos": 28000, "moneda": "PEN",
+        "porcentaje_separacion": 50, "fecha": fecha
+    });
+    let ev = m
+        .medir(
+            "POST /v1/empresas/{id}/eventos",
+            creado,
+            admin,
+            Method::POST,
+            &format!("{empresa}/eventos"),
+            Some(cuerpo),
+        )
+        .await;
+    let producto = ev["producto_id"].as_str().unwrap().to_owned();
+    let f = ev["fechas"][0]["id"].as_str().unwrap().to_owned();
+    let evento = format!("{empresa}/eventos/{producto}");
+    m.medir(
+        "GET /v1/empresas/{id}/eventos",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{empresa}/eventos"),
+        None,
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/eventos/resumen",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{empresa}/eventos/resumen"),
+        None,
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/eventos/{producto}",
+        ok,
+        admin,
+        Method::GET,
+        &evento,
+        None,
+    )
+    .await;
+    m.medir(
+        "PATCH /v1/empresas/{id}/eventos/{producto}",
+        ok,
+        admin,
+        Method::PATCH,
+        &evento,
+        Some(json!({"dirige": "Ana"})),
+    )
+    .await;
+    let otra = json!({"inicia_en": "2031-04-01T15:00:00Z", "modalidad": "virtual", "enlace": "https://meet.example/x"});
+    m.medir(
+        "POST /v1/empresas/{id}/eventos/{producto}/fechas",
+        creado,
+        admin,
+        Method::POST,
+        &format!("{evento}/fechas"),
+        Some(otra),
+    )
+    .await;
+    let mut tx = plataforma::bd::transaccion_de(&pool, empresa_id).await.unwrap();
+    let mut contactos = vec![];
+    for _ in 0..2 {
+        let c: uuid::Uuid = sqlx::query_scalar(
+            "INSERT INTO contactos.contactos (empresa_id, nombre) VALUES ($1, 'Medida') RETURNING id",
+        )
+        .bind(empresa_id.valor())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        contactos.push(c);
+    }
+    tx.commit().await.unwrap();
+    let ins = m
+        .medir(
+            "POST /v1/empresas/{id}/inscripciones",
+            creado,
+            admin,
+            Method::POST,
+            &format!("{empresa}/inscripciones"),
+            Some(json!({"fecha_id": f, "contacto_id": contactos[0], "acompanantes": 0})),
+        )
+        .await;
+    let i = ins["id"].as_str().unwrap().to_owned();
+    let inscripcion = format!("{empresa}/inscripciones/{i}");
+    m.medir(
+        "GET /v1/empresas/{id}/eventos/{producto}/inscripciones",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{evento}/inscripciones"),
+        None,
+    )
+    .await;
+    for (nombre, ruta) in [
+        ("GET /v1/empresas/{id}/pagos/excepciones", "pagos/excepciones"),
+        ("GET /v1/empresas/{id}/pagos/confirmados", "pagos/confirmados"),
+        ("GET /v1/empresas/{id}/cobranza", "cobranza"),
+    ] {
+        m.medir(nombre, ok, admin, Method::GET, &format!("{empresa}/{ruta}"), None)
+            .await;
+    }
+    m.medir(
+        "POST /v1/empresas/{id}/eventos/{producto}/check-in",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{evento}/check-in"),
+        Some(json!({"codigo": ins["codigo"]})),
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/eventos/{producto}/puerta",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{evento}/puerta?buscar=medida"),
+        None,
+    )
+    .await;
+    m.medir(
+        "DELETE /v1/empresas/{id}/inscripciones/{inscripcion}/llegada",
+        vacio,
+        admin,
+        Method::DELETE,
+        &format!("{inscripcion}/llegada"),
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/inscripciones/{inscripcion}/llegada",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{inscripcion}/llegada"),
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/eventos/{producto}/grupo",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{evento}/grupo"),
+        Some(json!({"inscripciones": [i]})),
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/eventos/{producto}/lista-espera",
+        creado,
+        admin,
+        Method::POST,
+        &format!("{evento}/lista-espera"),
+        Some(json!({"fecha_id": f, "contacto_id": contactos[1]})),
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/eventos/{producto}/lista-espera",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{evento}/lista-espera"),
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/eventos/{producto}/lista-espera/ofrecer",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{evento}/lista-espera/ofrecer"),
+        Some(json!({"fecha_id": f})),
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/inscripciones/{inscripcion}/cancelacion",
+        vacio,
+        admin,
+        Method::POST,
+        &format!("{inscripcion}/cancelacion"),
+        None,
+    )
+    .await;
+    let nueva =
+        json!({"inicia_en": "2031-03-02T15:00:00Z", "modalidad": "presencial", "lugar": "Cusco", "cupos": 1});
+    m.medir(
+        "PATCH /v1/empresas/{id}/eventos/{producto}/fechas/{fecha}",
+        ok,
+        admin,
+        Method::PATCH,
+        &format!("{evento}/fechas/{f}"),
+        Some(nueva),
     )
     .await;
 }
@@ -813,6 +1052,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
 
     publicaciones(&mut m, &t, &empresa, &marca).await;
     ventas(&mut m, &t, &format!("persona:{juan}"), &empresa, &marca).await;
+    eventos(&mut m, &t, &empresa, &marca).await;
 
     // Los permisos: el catálogo, los de un rol y su cambio (un comando que escribe en una sola sentencia).
     m.medir("GET /v1/permisos", ok, &t, Method::GET, "/v1/permisos", None)

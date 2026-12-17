@@ -4,8 +4,8 @@
 use crate::error::ErrorVentas;
 use crate::monto::Monto;
 
-/// La dirección más larga que se acepta, en caracteres.
-pub const MAX_URL: usize = 2000;
+/// La dirección más larga que se acepta, en caracteres: la de [`kernel::MAX_ENLACE`].
+pub const MAX_URL: usize = kernel::MAX_ENLACE;
 
 /// Un enlace de pago por un monto mayor que 0. Su dirección es `http://` o `https://`, sin espacios ni caracteres de control.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,10 +25,7 @@ impl EnlacePago {
             return Err(ErrorVentas::dato("monto", "no puede pasar del total del pedido"));
         }
         let url = url.trim();
-        let sirve = (url.starts_with("https://") || url.starts_with("http://"))
-            && url.chars().count() <= MAX_URL
-            && !url.chars().any(|c| c.is_whitespace() || c.is_control());
-        if !sirve {
+        if !kernel::es_enlace_web(url) {
             return Err(ErrorVentas::dato(
                 "url",
                 "debe ser una dirección http o https sin espacios, de hasta 2000 caracteres",
