@@ -21,3 +21,15 @@ ALTER TABLE seguimiento.leads
 -- sigue igual.
 GRANT UPDATE (completado_en, calificado, puntaje) ON seguimiento.leads TO crm_app;
 GRANT UPDATE (respuesta) ON seguimiento.lead_respuestas TO crm_app;
+
+-- Los leads que ya existían nacieron completos: su hora es la de cuando llegaron, no la de esta migración. Con FORCE y sin empresa
+-- fijada el dueño no vería ninguna fila y el UPDATE no haría nada: se quita solo aquí, dentro de la transacción, y se vuelve a poner.
+ALTER TABLE seguimiento.leads NO FORCE ROW LEVEL SECURITY;
+UPDATE seguimiento.leads SET completado_en = recibido_en;
+ALTER TABLE seguimiento.leads FORCE ROW LEVEL SECURITY;
+
+-- Un lead completo ya no se cambia ni se reabre: solo se puede tocar uno incompleto, y solo para completarlo. Así la base asegura
+-- que «quedó completo» pase una sola vez (de eso dependen la inscripción y el aviso a Meta). Se suma a la política por empresa.
+CREATE POLICY solo_completar ON seguimiento.leads AS RESTRICTIVE FOR UPDATE
+    USING (completado_en IS NULL)
+    WITH CHECK (completado_en IS NOT NULL);
