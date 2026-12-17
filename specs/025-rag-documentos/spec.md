@@ -1,6 +1,6 @@
 # 025 · RAG: documentos y búsqueda por significado para los agentes de IA
 
-**Pedido por:** el dueño · **Fecha:** 2026-12-16 · **Estado:** BORRADOR (por aclarar con el dueño; sin código)
+**Pedido por:** el dueño · **Fecha:** 2026-12-16 · **Estado:** APROBADA (2026-12-17: el dueño aprobó las 13 recomendaciones)
 
 ## Qué y por qué
 Los agentes de IA del CRM (hoy el de publicaciones; mañana el que atienda chats) necesitan **consultar documentos de la
@@ -154,7 +154,23 @@ documentos, y reordenar resultados con otro modelo (rerank).
 4. La prueba de R7 demostrada fallando: sin el filtro en la consulta, el documento prohibido llega al doble del modelo.
 5. `revisor` y `verificador` en «ok».
 
-## Por aclarar con el dueño
+## Decisiones del dueño (2026-12-17)
+El dueño aprobó la **opción recomendada (A) de las 13 preguntas** de abajo, que quedan como historia. En concreto:
+- **Q1:** OpenAI con **clave de API** (`proveedor = openai`, `metodo = clave_api`). El texto de los documentos de conocimiento sale a
+  OpenAI para calcular el vector; nunca datos de contactos.
+- **Q2 y Q3:** `text-embedding-3-small`, de **1536** dimensiones, en `vector(1536)` con índice HNSW de distancia coseno.
+- **Q4:** la clave vive **fuera de la base**, en un archivo de secretos que nombra `conexiones_ia.secreto_ref`, dentro de una carpeta
+  propia que el servicio recibe por variable de entorno (`CRM_IA_CLAVES`); nunca en la base ni en las trazas.
+- **Q5:** el crate **`pgvector` 0.4.2 con la feature `sqlx`** (ya está en el stack aprobado, `.claude/rules/stack-tecnologico.md`) y la
+  imagen **`pgvector/pgvector:0.8.7-pg18`** para la base (local, base de prueba, E2E y CI; en el CI, por `mirror.gcr.io`). Ni
+  `rig-postgres`, ni la feature `pdf`, ni `halfvec`.
+- **Q6:** texto plano y markdown. **Q7:** `documentos:ver` (Administrador, Coordinación de marketing y Gerencia) y `documentos:manejar`
+  (Administrador y Coordinación de marketing). **Q8:** recibe el rol de la persona en cuyo nombre trabaja el agente; sin persona,
+  nada. **Q9:** el chatbot externo queda fuera. **Q10:** retirar es el estado `archivado`. **Q11:** los topes propuestos. **Q12:** se
+  conserva el texto completo y se suma la similitud; las dos filtran por rol. **Q13:** no se guarda el archivo original.
+- Ninguna prueba, E2E ni demo llama a OpenAI: todas usan un servidor falso de `POST /embeddings` (nunca probar en producción).
+
+## Por aclarar con el dueño (respondido el 2026-12-17: ver «Decisiones del dueño»)
 Cada decisión es una pregunta con la **opción recomendada primero**. Nada de esto está decidido; el plan y las tareas se
 escribieron con la recomendada y cambian si el dueño elige otra.
 

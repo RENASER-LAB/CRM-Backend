@@ -1,8 +1,7 @@
 # 025 · Plan técnico del RAG de documentos
 
-**Estado:** BORRADOR, por aprobar. Está escrito con la **opción recomendada** de cada pregunta de `spec.md` («Por aclarar»); si
-el dueño elige otra, se cambia aquí antes de escribir código. Nada de código del backend hasta que el dueño apruebe este plan
-(AGENTS.md, «Primero el plan»).
+**Estado:** APROBADO (2026-12-17). Está escrito con la **opción recomendada** de cada pregunta de `spec.md`, que el dueño aprobó
+(ver «Decisiones del dueño» en la spec).
 Base: lectura de la fuente instalada (rig-core 0.47.2, pgvector 0.4.2, rig-postgres 0.47.2, lopdf 0.44.0 en
 `~/.cargo/registry/src/`), una prueba local con `pgvector/pgvector:0.8.7-pg17`, y el código de `modules/ia` en esta rama.
 
