@@ -32,7 +32,7 @@ borrador anterior, que solo recibía leads y no generaba ni revisaba la página.
 ## Reparto con la otra sesión («crm backend»; acordado, no se duplica)
 - **Seguimiento** (la hace ella; **firma real** en la rama `feature/registro-landing`, commit `bb19809`, spec 027, todavía en revisión): `seguimiento_api::RegistrarDesdeLanding::registrar(empresa, RegistroLanding) ->
   Result<LeadRegistrado, ErrorRegistro>`. `RegistroLanding { id_externo, via: ViaLead { Landing, FormularioMeta }, marca_id, campana_id: Option, producto_id: Option<Uuid>, codigo_campana: Option, nombre, telefono (E.164), correo,
-  consentimiento: ConsentimientoLanding { version (1 a 40), texto (1 a 2 000), ip: Option<IpAddr>, otorgado, cubre: Vec<CoberturaConsentimiento> }, origen: OrigenLanding { utm_source, utm_medium, utm_campaign, utm_content,
+  consentimiento: ConsentimientoLanding { version (1 a 40), texto (1 a 2 000), ip: Option<IpAddr>, otorgado, cubre: Vec<CoberturaConsentimiento> }, origen: OrigenLanding { utm_source, utm_medium, utm_campaign, utm_content, utm_term,
   ctwa_clid, fbclid, fbp, fbc }, respuestas: Vec<RespuestaLanding { pregunta_id, valores: Vec<String> }>, calificado: Option<bool>, puntaje: Option<i32>, completo: bool }`. `LeadRegistrado { contacto, lead, oportunidad, resultado:
   ResultadoRegistro { Creado { completo }, Completado, SinCambios } }` (con `quedo_completo()`). `ErrorRegistro`: `SinConsentimiento`, `DatoInvalido { campo }`, `EmpresaNoDisponible`, `IdExternoDeOtroRegistro` y `Almacen`
   (**ya no existen `Suprimido` ni `Retirado`**). La cobertura del consentimiento usa los tipos de `kernel` (`FinalidadConsentimiento`, `CanalConsentimiento`, `CoberturaConsentimiento`). Ella hace el contacto, el consentimiento, el lead,
@@ -222,9 +222,10 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
     en tiempo constante); sin firma o con firma mala, 401 y nada se guarda. Cada aviso se guarda una sola vez por
     `(proveedor, id_externo)`, se responde 200 sin esperar y un trabajador supervisado lo procesa con reintentos y tope. Es
     común: Chats registra el suyo para los mensajes.
-32. **[024-R32]** Lead Ads: con el `leadgen_id` el procesador pide los datos de la persona a la Graph API (simulada en local con
-    el token de la integración), los entrega a seguimiento con origen `formulario_meta` y la campaña que corresponda al formulario;
-    sin campaña, el lead entra **sin atribuir** y queda anotado.
+32. **[024-R32]** Lead Ads: con el `leadgen_id` el procesador pide los datos de la persona a la Graph API (simulada en local con el token de la integración) y los entrega a seguimiento con `via = FormularioMeta`, `id_externo = leadgen_id` y la campaña que
+    corresponda al formulario; sin campaña, el lead entra **sin atribuir** y queda anotado. **El consentimiento lo declara la campaña** (dueño, 2026-12-17): al crear una campaña con formulario de Meta, el equipo copia el texto que puso en Meta
+    y marca qué cubre, en su fila de `landings` (sin página); **sin eso la campaña no recibe leads de Meta**. Un aviso que llega de una campaña que todavía no lo declaró **no se pierde en silencio**: queda con su motivo visible
+    (`sin_consentimiento_declarado`) y **se reprocesa cuando se declare**, dentro de la retención de 90 días.
 33. **[024-R33]** Conversions API (simulada): al **completarse** un registro calificado (y no ser de prueba), el receptor escribe en `eventos_salida` `Lead` y `CompleteRegistration` con **los mismos `event_ids` que usó el
     Pixel del navegador**, con los datos de contacto en hash SHA-256; un trabajador los envía con reintentos y tope, sin duplicar. Un parcial no escribe nada. El consentimiento ya está garantizado: sin casilla no hay registro. El
     contenido personal se quita cuando se envía.
@@ -349,6 +350,13 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
 - **A76** El receptor toma la campaña, el producto y la marca **de la campaña publicada que ubicó por su código**, nunca del cuerpo; un `campana_id` o `producto_id` de otra empresa o marca no llega a seguimiento (y cuando existan las claves foráneas, tampoco entra a la base).
 - **A77** La cobertura del consentimiento que el receptor manda sale de `landings.consentimiento` con los tipos de `kernel` (finalidad y canal), con versión de 1 a 40 y texto de 1 a 2 000 caracteres y al menos una cobertura; una landing con otra cosa no se publica.
 - **A78** Con un envío completo que devuelve `SinCambios` (el lead ya estaba completo), el receptor igual intenta inscripción, filas de `eventos_salida` y confirmación, y no se duplica ninguna.
+- **A79** Un aviso `leadgen` de una campaña **sin consentimiento declarado** no crea lead: queda en `webhooks_recibidos` con `error = 'sin_consentimiento_declarado'`, sin reintentos, y aparece en la lista de avisos con error de la empresa.
+- **A80** Al declarar el consentimiento de esa campaña, los avisos con ese error se **reprocesan** (`intentos` en cero) y crean su lead una sola vez (idempotente por `leadgen_id`); los que siguen sin campaña declarada vuelven a quedar con el mismo error.
+- **A81** Un aviso con error que pasa de los **90 días** se purga; antes de eso no se pierde.
+- **A82** La lista de avisos con error muestra solo los de la empresa de quien la pide (id, fecha, motivo e intentos; nunca el contenido), demostrado fallando con otra empresa.
+- **A83** Una campaña con formulario de Meta y su fila `landings` sin página (sin archivo) no se sirve en `/l/<código>/` (404) y no exige los seis pasos de página.
+- **A84** Un registro de una marca **archivada** se acepta y el lead se guarda; una marca inexistente o de otra empresa da `DatoInvalido` y no se guarda nada.
+- **A85** Quien ya tenía una oportunidad abierta de esa marca y vuelve a registrarse: seguimiento deja una nota en su historial y el receptor no crea ni duplica nada por su cuenta (una sola oportunidad, una sola nota).
 
 ## Criterios de éxito («terminado» se acuerda aquí, antes del código)
 1. `scripts/verificar.sh` en 0 (dominio, casos de uso con dobles, integración con PostgreSQL 18 con RLS rota a propósito,
@@ -570,9 +578,12 @@ no cambia nada. Escenarios A25 y A54 a A61; cambio en el kit y su JS en R38 y `p
 El dueño aprobó **guardar el historial por hora del Pixel**: la **segunda y última tabla fuera del diseño** de la 024, **una sola** (`pixel_conteos`); el estado de la lectura sale de ella, de un cerrojo en el Pixel y de la auditoría. Los Pixels viven en un solo
 lugar (`recursos` tipo `pixel_meta`, que ahora crea el módulo `anuncios`, para que no haya ciclos). La lectura periódica vuelve como hoy (R29, A71 a A75). La cuenta final es de **14 tablas**: 9 del diseño, 2 fuera del diseño y 3 de auditoría.
 
-## Pregunta nueva para el dueño (de leer la firma real)
-31. **¿De dónde sale el consentimiento de un lead de un formulario de Meta (Lead Ads)?** `RegistrarDesdeLanding` exige `consentimiento { version, texto, otorgado, cubre }` también con `via = FormularioMeta`, pero el texto que ve la persona en Meta
-    no está en nuestras tablas, y una campaña solo por Meta puede no tener landing.
-    - **(a) Recomendada:** toda campaña con Lead Ads tiene su fila `landings` (sin página) con su `consentimiento` declarado, que debe decir lo mismo que el formulario de Meta; el procesador manda ese texto y cobertura. Sin él, el lead entra «sin atribuir» y sin registro.
-    - (b) El texto y la versión del formulario de Meta los escribe una persona en la campaña (otra columna): más campos.
-    - (c) No registrar leads de Meta hasta decidirlo.
+## Pregunta 31 contestada (dueño, 2026-12-17): el consentimiento de un lead de Meta lo declara la campaña
+La opción recomendada: al crear una campaña con formulario de Meta, el equipo copia el texto que puso en Meta y marca qué cubre; va en la fila de `landings` sin página (con su titular y descripción de campaña, `registro = formulario` y sin archivo),
+sin tabla nueva. Sin esa declaración, la campaña no recibe leads de Meta. Un aviso de una campaña que no lo declaró queda con su motivo visible y se reprocesa cuando se declare, dentro de los 90 días (R32, A79 a A83).
+
+## Ajustes con la sesión «crm backend» sobre la firma `bb19809` (2026-12-17)
+- **`utm_term: Option<String>` entra a `OrigenLanding`:** ya no se pierde; se manda con el resto del origen.
+- **El comentario de `IdExternoDeOtroRegistro`** lo corrige seguimiento de su lado (lo reintenta la página, no el receptor).
+- **Marca archivada:** el registro se acepta y el lead se guarda; solo se rechaza una marca inexistente o de otra empresa (`DatoInvalido { campo: marca_id }`). Nada de la 024 lo contradice: el receptor toma la marca de la campaña y no la compara con su estado.
+- **Quien ya tenía una oportunidad abierta de esa marca y vuelve a registrarse:** seguimiento deja una nota en su historial dentro de `registrar()`; el receptor no hace nada ni la duplica.
