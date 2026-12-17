@@ -19,12 +19,13 @@ pub fn entorno(m: &Memoria) -> Ent {
 
 pub fn eventos_cmd(
     m: &Memoria,
-) -> ComandosDeEventos<Memoria, Memoria, Memoria, Memoria, Memoria, Memoria, Memoria> {
+) -> ComandosDeEventos<Memoria, Memoria, Memoria, Memoria, Memoria, Memoria, Memoria, Memoria> {
     ComandosDeEventos {
         entorno: entorno(m),
         productos: m.clone(),
         plantillas: m.clone(),
         eventos: m.clone(),
+        recordatorios: m.clone(),
         guardar: m.clone(),
     }
 }
@@ -77,7 +78,18 @@ pub fn recordatorios_cmd(
 
 pub fn consultas(
     m: &Memoria,
-) -> ConsultasDeEventos<Memoria, Memoria, Memoria, Memoria, Memoria, Memoria, Memoria, Memoria, Memoria> {
+) -> ConsultasDeEventos<
+    Memoria,
+    Memoria,
+    Memoria,
+    Memoria,
+    Memoria,
+    Memoria,
+    Memoria,
+    Memoria,
+    Memoria,
+    Memoria,
+> {
     ConsultasDeEventos {
         entorno: entorno(m),
         productos: m.clone(),
@@ -86,5 +98,6 @@ pub fn consultas(
         espera: m.clone(),
         contactos: m.clone(),
         cobros: m.clone(),
+        compras: m.clone(),
     }
 }

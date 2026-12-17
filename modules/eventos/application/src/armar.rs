@@ -2,10 +2,10 @@
 //! módulos, y calcula el porcentaje de asistencia. Son funciones puras; las usan las consultas de eventos.
 
 use crate::ports::outbound::{CobroLeido, ContactoLeido, EventoLeido, ProductoLeido};
-use crate::vista::{CobroVista, ContactoVista, EventoVista, FechaVista, RecordatorioVista};
+use crate::vista::{CobroVista, ContactoVista, EmbudoVista, EventoVista, FechaVista, RecordatorioVista};
 
 /// Une un evento leído con su producto.
-pub(crate) fn evento_vista(e: EventoLeido, p: &ProductoLeido) -> EventoVista {
+pub(crate) fn evento_vista(e: EventoLeido, p: &ProductoLeido, compraron: u32) -> EventoVista {
     EventoVista {
         producto: e.producto,
         marca: p.marca,
@@ -29,7 +29,12 @@ pub(crate) fn evento_vista(e: EventoLeido, p: &ProductoLeido) -> EventoVista {
                 cupos: f.cupos,
             })
             .collect(),
-        embudo: e.embudo,
+        embudo: EmbudoVista {
+            registrados: e.embudo.registrados,
+            confirmados: e.embudo.confirmados,
+            asistieron: e.embudo.asistieron,
+            compraron,
+        },
         recordatorios: e
             .recordatorios
             .into_iter()
@@ -39,6 +44,7 @@ pub(crate) fn evento_vista(e: EventoLeido, p: &ProductoLeido) -> EventoVista {
                 momento: r.momento,
                 programado_para: r.programado_para,
                 estado: r.estado,
+                sin_plantilla: r.sin_plantilla,
                 alcance: r.alcance,
             })
             .collect(),

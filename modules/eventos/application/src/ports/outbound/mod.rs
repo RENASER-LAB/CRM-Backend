@@ -13,14 +13,17 @@ mod ventas;
 pub use comunes::{ConsultaEmpresa, EstadoEmpresa, LeerMarcasVisibles, Reloj};
 pub use contactos::{ContactoLeido, LeerContactos};
 pub use escritura::{
-    CambioEvento, CargarInscripcion, CargarRecordatorio, ErrorGuardar, EventoCreado, GuardarEspera,
-    GuardarEvento, GuardarInscripcion, GuardarRecordatorio, InscripcionCargada, InscripcionHecha,
-    NuevaInscripcionPedida, NuevoEvento, NuevoProducto, OfertaHecha, RecordatorioAProgramar,
-    RecordatorioCargado,
+    CambioEvento, CargarInscripcion, CargarRecordatorio, ErrorGuardar, EventoAntes, EventoCreado,
+    GuardarEspera, GuardarEvento, GuardarInscripcion, GuardarRecordatorio, InscripcionCargada,
+    InscripcionHecha, NuevaInscripcionPedida, NuevoEvento, NuevoProducto, OfertaHecha,
+    RecordatorioAProgramar, RecordatorioCargado, RecordatorioReprogramado,
 };
 pub use lectura::{
-    ContadorLeido, EmbudoLeido, EsperaLeida, EventoLeido, FechaLeida, InscritoLeido, LeerEspera, LeerEventos,
-    LeerInscritos, Periodo, RecordatorioLeido, ResumenLeido,
+    AsistenteLeido, ContadorLeido, EmbudoLeido, EsperaLeida, EventoLeido, FechaLeida, InscritoLeido,
+    LeerEspera, LeerEventos, LeerInscritos, Periodo, RecordatorioLeido, ResumenLeido,
 };
 pub use plantillas::ResolverPlantillas;
-pub use ventas::{CobroLeido, LeerCobros, LeerProductos, Moneda, ProductoLeido};
+pub use ventas::{
+    CobroLeido, CompraPosterior, LeerCobros, LeerCompras, LeerProductos, Moneda, PreguntaDeCobro,
+    ProductoLeido,
+};

@@ -5,8 +5,9 @@
 use super::acceso::{Entorno, producto_visible};
 use super::error::ErrorDeEventos;
 use crate::ports::outbound::{
-    CambioEvento, ConsultaEmpresa, EventoCreado, GuardarEvento, LeerEventos, LeerMarcasVisibles,
-    LeerProductos, Moneda, NuevoEvento, NuevoProducto, RecordatorioAProgramar, Reloj, ResolverPlantillas,
+    CambioEvento, CargarRecordatorio, ConsultaEmpresa, EventoAntes, EventoCreado, GuardarEvento, LeerEventos,
+    LeerMarcasVisibles, LeerProductos, Moneda, NuevoEvento, NuevoProducto, RecordatorioAProgramar,
+    RecordatorioReprogramado, Reloj, ResolverPlantillas,
 };
 use eventos_api::{FechaEventoId, ProductoId};
 use eventos_domain::{ErrorEventos, FechaEvento, MomentoRecordatorio, NuevaFecha, recordatorios_iniciales};
@@ -65,15 +66,16 @@ fn texto_opcional(texto: Option<String>) -> Option<String> {
 }
 
 /// Los comandos del evento. Se arma en `apps/api` con los adaptadores de `eventos-outbound`.
-pub struct ComandosDeEventos<E, M, R, P, PL, L, G> {
+pub struct ComandosDeEventos<E, M, R, P, PL, L, CR, G> {
     pub entorno: Entorno<E, M, R>,
     pub productos: P,
     pub plantillas: PL,
     pub eventos: L,
+    pub recordatorios: CR,
     pub guardar: G,
 }
 
-impl<E, M, R, P, PL, L, G> ComandosDeEventos<E, M, R, P, PL, L, G>
+impl<E, M, R, P, PL, L, CR, G> ComandosDeEventos<E, M, R, P, PL, L, CR, G>
 where
     E: ConsultaEmpresa,
     M: LeerMarcasVisibles,
@@ -81,10 +83,11 @@ where
     P: LeerProductos,
     PL: ResolverPlantillas,
     L: LeerEventos,
+    CR: CargarRecordatorio,
     G: GuardarEvento,
 {
     /// Los recordatorios de una fecha que empieza en `inicia_en`, cada uno con la plantilla de su momento; si la empresa no
-    /// tiene alguna, `SinPlantilla` y no se crea nada. Usa `recordatorios_iniciales` del dominio.
+    /// tiene alguna, el recordatorio queda sin plantilla y la vista lo dice (aclarado 18). Usa `recordatorios_iniciales` del dominio.
     async fn recordatorios_de(
         &self,
         empresa: EmpresaId,
@@ -93,11 +96,7 @@ where
         let mut lista = Vec::new();
         for recordatorio in recordatorios_iniciales(inicia_en, self.entorno.ahora())? {
             let momento: MomentoRecordatorio = recordatorio.momento();
-            let plantilla = self
-                .plantillas
-                .de_momento(empresa, momento)
-                .await?
-                .ok_or(ErrorDeEventos::SinPlantilla(momento))?;
+            let plantilla = self.plantillas.de_momento(empresa, momento).await?;
             lista.push(RecordatorioAProgramar {
                 plantilla,
                 recordatorio,
@@ -156,14 +155,26 @@ where
             .entorno
             .decidir(actor, empresa, Permiso::EventosManejar, true)
             .await?;
-        producto_visible(&self.productos, &marcas, empresa, producto).await?;
+        let actual = producto_visible(&self.productos, &marcas, empresa, producto).await?;
+        let leido = self
+            .eventos
+            .evento(empresa, producto)
+            .await?
+            .ok_or(ErrorDeEventos::NoExiste)?;
+        let antes = EventoAntes {
+            nombre: actual.nombre,
+            precio_centavos: actual.precio_centavos,
+            dirige: leido.dirige,
+            porcentaje_separacion: leido.porcentaje_separacion,
+            enlace_grupo: leido.enlace_grupo,
+        };
         cambio.nombre = cambio.nombre.as_deref().map(nombre_valido).transpose()?;
         dinero_valido(cambio.precio_centavos, cambio.porcentaje_separacion)?;
         cambio.dirige = cambio.dirige.map(texto_opcional);
         cambio.enlace_grupo = cambio.enlace_grupo.map(texto_opcional);
         Ok(self
             .guardar
-            .editar_evento(empresa, &Autor::equipo(actor), producto, &cambio)
+            .editar_evento(empresa, &Autor::equipo(actor), producto, &antes, &cambio)
             .await?)
     }
 
@@ -188,7 +199,9 @@ where
             .await?)
     }
 
-    /// Reemplaza los datos de una fecha. Sus recordatorios no se mueven (pregunta abierta al dueño).
+    /// Reemplaza los datos de una fecha y reprograma sus recordatorios no enviados según la hora nueva (aclarado 20: la
+    /// confirmación no se mueve; si la hora nueva de uno ya pasó, sale de inmediato). Todo o nada, y solo si la fecha y sus
+    /// recordatorios siguen como se leyeron. Usa `Recordatorio::reprogramar` del dominio.
     pub async fn editar_fecha(
         &self,
         actor: &Actor,
@@ -207,9 +220,27 @@ where
             .ok_or(ErrorDeEventos::NoExiste)?;
         producto_visible(&self.productos, &marcas, empresa, actual.producto).await?;
         let nueva = FechaEvento::nueva(datos)?;
+        let mut reprogramados = Vec::new();
+        for cargado in self.recordatorios.de_fecha(empresa, fecha).await? {
+            let mut despues = cargado.recordatorio;
+            if despues.reprogramar(nueva.inicia_en())? {
+                reprogramados.push(RecordatorioReprogramado {
+                    id: cargado.id,
+                    antes: cargado.recordatorio,
+                    despues,
+                });
+            }
+        }
         Ok(self
             .guardar
-            .editar_fecha(empresa, &Autor::equipo(actor), fecha, &nueva)
+            .editar_fecha(
+                empresa,
+                &Autor::equipo(actor),
+                fecha,
+                &actual,
+                &nueva,
+                &reprogramados,
+            )
             .await?)
     }
 }

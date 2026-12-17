@@ -56,7 +56,7 @@ pub struct FilaRecordatorio {
     pub id: RecordatorioId,
     pub fecha: FechaEventoId,
     pub producto: ProductoId,
-    pub plantilla: PlantillaId,
+    pub plantilla: Option<PlantillaId>,
     pub recordatorio: Recordatorio,
 }
 
@@ -89,6 +89,26 @@ pub struct Estado {
     pub viajes_cobros: usize,
     pub viajes_contactos: usize,
     pub fallar_al_guardar_evento: bool,
+    /// Las compras posteriores que ventas diría que existen: (evento, contacto).
+    pub compras_posteriores: HashSet<(ProductoId, ContactoId)>,
+}
+
+impl Estado {
+    /// Los índices de quienes de verdad esperan en una fecha: sin los que ya tienen una inscripción no cancelada en ella, cuya
+    /// oferta quedó cumplida (aclarado 8 del dueño). Es lo mismo que filtrará el SQL de eventos-outbound.
+    pub fn espera_viva(&self, fecha: FechaEventoId) -> Vec<usize> {
+        (0..self.espera.len())
+            .filter(|&i| {
+                let f = &self.espera[i];
+                f.fecha == fecha
+                    && !self.inscripciones.iter().any(|x| {
+                        x.fecha == fecha
+                            && x.contacto == f.contacto
+                            && x.inscripcion.estado() != eventos_domain::EstadoInscripcion::Cancelada
+                    })
+            })
+            .collect()
+    }
 }
 
 /// La base de mentira: se clona para dársela a cada servicio.

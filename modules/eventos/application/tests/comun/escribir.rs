@@ -4,9 +4,9 @@
 use super::{FilaEvento, FilaInscripcion, FilaRecordatorio, Memoria};
 use eventos_api::{FechaEventoId, InscripcionId, PedidoItemId, ProductoId, RecordatorioId};
 use eventos_application::{
-    CambioEvento, CargarInscripcion, ErrorGuardar, EventoCreado, GuardarEvento, GuardarInscripcion,
-    InscripcionCargada, InscripcionHecha, NuevaInscripcionPedida, NuevoEvento, ProductoLeido,
-    RecordatorioAProgramar,
+    CambioEvento, CargarInscripcion, ErrorGuardar, EventoAntes, EventoCreado, FechaLeida, GuardarEvento,
+    GuardarInscripcion, InscripcionCargada, InscripcionHecha, NuevaInscripcionPedida, NuevoEvento,
+    ProductoLeido, RecordatorioAProgramar, RecordatorioReprogramado,
 };
 use eventos_domain::{CodigoEntrada, EsperaDeCupo, FechaEvento, Inscripcion, alcanza_para, cupos_libres};
 use kernel::{Autor, EmpresaId, ErrorAlmacen};
@@ -59,7 +59,7 @@ impl GuardarEvento for Memoria {
             nombre: nuevo.producto.nombre.clone(),
             precio_centavos: nuevo.producto.precio_centavos,
             moneda: nuevo.producto.moneda,
-            estado: "borrador".into(),
+            estado: "a_la_venta".into(),
         });
         self.estado().eventos.push(FilaEvento {
             producto,
@@ -78,10 +78,31 @@ impl GuardarEvento for Memoria {
         _empresa: EmpresaId,
         autor: &Autor,
         producto: ProductoId,
+        antes: &EventoAntes,
         cambio: &CambioEvento,
     ) -> Result<(), ErrorGuardar> {
         {
             let mut e = self.estado();
+            let actual = e
+                .productos
+                .iter()
+                .find(|p| p.id == producto)
+                .ok_or(ErrorGuardar::NoExiste)?;
+            let fila = e
+                .eventos
+                .iter()
+                .find(|f| f.producto == producto)
+                .ok_or(ErrorGuardar::NoExiste)?;
+            let ahora = EventoAntes {
+                nombre: actual.nombre.clone(),
+                precio_centavos: actual.precio_centavos,
+                dirige: fila.dirige.clone(),
+                porcentaje_separacion: fila.porcentaje,
+                enlace_grupo: fila.enlace_grupo.clone(),
+            };
+            if ahora != *antes {
+                return Err(ErrorGuardar::Conflicto);
+            }
             let p = e
                 .productos
                 .iter_mut()
@@ -135,16 +156,38 @@ impl GuardarEvento for Memoria {
         _empresa: EmpresaId,
         autor: &Autor,
         fecha: FechaEventoId,
+        antes: &FechaLeida,
         nueva: &FechaEvento,
+        reprogramados: &[RecordatorioReprogramado],
     ) -> Result<(), ErrorGuardar> {
         {
             let mut e = self.estado();
             let f = e
                 .fechas
-                .iter_mut()
+                .iter()
                 .find(|f| f.0 == fecha)
                 .ok_or(ErrorGuardar::NoExiste)?;
-            f.2 = nueva.clone();
+            if super::lecturas::fecha_leida(f) != *antes {
+                return Err(ErrorGuardar::Conflicto);
+            }
+            for r in reprogramados {
+                let fila = e
+                    .recordatorios
+                    .iter()
+                    .find(|x| x.id == r.id)
+                    .ok_or(ErrorGuardar::NoExiste)?;
+                if fila.recordatorio != r.antes {
+                    return Err(ErrorGuardar::Conflicto);
+                }
+            }
+            for r in reprogramados {
+                if let Some(fila) = e.recordatorios.iter_mut().find(|x| x.id == r.id) {
+                    fila.recordatorio = r.despues;
+                }
+            }
+            if let Some(f) = e.fechas.iter_mut().find(|f| f.0 == fecha) {
+                f.2 = nueva.clone();
+            }
         }
         auditar(self, "fecha.editar", autor);
         Ok(())
@@ -219,17 +262,16 @@ impl GuardarInscripcion for Memoria {
                 .map(|f| f.inscripcion.clone())
                 .collect();
             let esperando: Vec<EsperaDeCupo> = e
-                .espera
-                .iter()
-                .filter(|f| f.fecha == p.fecha && f.contacto != p.contacto)
+                .espera_viva(p.fecha)
+                .into_iter()
+                .map(|i| &e.espera[i])
+                .filter(|f| f.contacto != p.contacto)
                 .map(|f| f.espera.clone())
                 .collect();
             let libres = cupos_libres(cupos, &ocupantes, &esperando, p.ahora).map_err(interno)?;
             if !alcanza_para(libres, p.acompanantes.personas()) {
                 return Err(ErrorGuardar::SinCupo);
             }
-            e.espera
-                .retain(|f| !(f.fecha == p.fecha && f.contacto == p.contacto));
             let numero = e
                 .inscripciones
                 .iter()

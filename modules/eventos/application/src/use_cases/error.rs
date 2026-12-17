@@ -1,7 +1,7 @@
 //! El error que comparten los comandos y las consultas de eventos.
 
 use crate::ports::outbound::ErrorGuardar;
-use eventos_domain::{ErrorEventos, MomentoRecordatorio};
+use eventos_domain::ErrorEventos;
 use kernel::ErrorAlmacen;
 
 /// Por qué falló un caso de uso de eventos. El adaptador de entrada lo traduce a HTTP sin exponer detalles internos; `NoExiste`
@@ -28,9 +28,9 @@ pub enum ErrorDeEventos {
     /// Otro cambio llegó antes: hay que volver a leer.
     #[error("cambió desde que se leyó")]
     Conflicto,
-    /// La empresa no tiene plantilla de WhatsApp para ese recordatorio, y sin ella no se puede programar.
-    #[error("falta la plantilla del recordatorio {0:?}")]
-    SinPlantilla(MomentoRecordatorio),
+    /// El producto del evento no está a la venta (borrador o cerrado): no admite inscripciones (aclarado 19 de la spec 020).
+    #[error("el evento no está a la venta")]
+    NoALaVenta,
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }

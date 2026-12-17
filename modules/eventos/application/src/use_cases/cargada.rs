@@ -4,11 +4,15 @@
 use super::acceso::producto_visible;
 use super::error::ErrorDeEventos;
 use crate::ports::outbound::{
-    CargarInscripcion, GuardarInscripcion, InscripcionCargada, LeerCobros, LeerProductos,
+    CargarInscripcion, GuardarInscripcion, InscripcionCargada, LeerCobros, LeerProductos, PreguntaDeCobro,
 };
 use eventos_api::{InscripcionId, PedidoItemId};
 use eventos_domain::{Deuda, Inscripcion};
 use kernel::{Actor, Autor, EmpresaId, MarcasVisibles};
+use time::OffsetDateTime;
+
+/// La separación que se manda cuando solo importa el saldo (no cambia el total ni lo pagado).
+const PORCENTAJE_SIN_EFECTO: u8 = 100;
 
 /// Carga la inscripción para cambiarla. Si no existe, o su evento es de una marca que la persona no ve, es «no existe» (404).
 pub(super) async fn cargar_visible(
@@ -26,18 +30,28 @@ pub(super) async fn cargar_visible(
     Ok(cargada)
 }
 
-/// ¿Debe algo? Sin pedido (la inscripción gratuita) no; con pedido, si ventas dice que el saldo es mayor que 0. Un ítem que
-/// ventas no devuelve se trata como deuda: ante la duda en la puerta se cobra, no se regala. Un solo viaje a ventas.
+/// ¿Debe algo? Sin pedido (la inscripción gratuita) no; con pedido, si ventas dice que el saldo es mayor que 0 (el saldo no depende
+/// de la separación ni del límite de pago, así que aquí van sin valor). Un ítem que ventas no devuelve se trata como deuda: ante
+/// la duda en la puerta se cobra, no se regala. Un solo viaje a ventas.
 pub(super) async fn deuda_de(
     cobros: &impl LeerCobros,
     empresa: EmpresaId,
     item: Option<PedidoItemId>,
+    ahora: OffsetDateTime,
 ) -> Result<Deuda, ErrorDeEventos> {
     let Some(item) = item else {
         return Ok(Deuda::Saldada);
     };
     let cobro = cobros
-        .de_items(empresa, &[item])
+        .de_items(
+            empresa,
+            &[PreguntaDeCobro {
+                item,
+                porcentaje_separacion: PORCENTAJE_SIN_EFECTO,
+                limite_pago: None,
+            }],
+            ahora,
+        )
         .await?
         .into_iter()
         .find(|c| c.item == item);

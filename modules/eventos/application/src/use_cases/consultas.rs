@@ -8,8 +8,9 @@ use super::error::ErrorDeEventos;
 use crate::armar::{cobro_vista, contacto_vista, evento_vista, porcentaje};
 use crate::cola::ordenar_cola;
 use crate::ports::outbound::{
-    ConsultaEmpresa, InscritoLeido, LeerCobros, LeerContactos, LeerEspera, LeerEventos, LeerInscritos,
-    LeerMarcasVisibles, LeerProductos, Periodo, ProductoLeido, Reloj,
+    CompraPosterior, ConsultaEmpresa, InscritoLeido, LeerCobros, LeerCompras, LeerContactos, LeerEspera,
+    LeerEventos, LeerInscritos, LeerMarcasVisibles, LeerProductos, Periodo, PreguntaDeCobro, ProductoLeido,
+    Reloj,
 };
 use crate::vista::{EsperaVista, EventoVista, InscritoVista, PuertaVista, ResumenVista};
 use eventos_api::ProductoId;
@@ -21,7 +22,7 @@ use std::collections::HashMap;
 const MAX_CONTACTOS_BUSCADOS: u16 = 50;
 
 /// Las consultas de eventos.
-pub struct ConsultasDeEventos<E, M, R, P, L, LI, LE, CT, C> {
+pub struct ConsultasDeEventos<E, M, R, P, L, LI, LE, CT, C, CP> {
     pub entorno: Entorno<E, M, R>,
     pub productos: P,
     pub eventos: L,
@@ -29,9 +30,10 @@ pub struct ConsultasDeEventos<E, M, R, P, L, LI, LE, CT, C> {
     pub espera: LE,
     pub contactos: CT,
     pub cobros: C,
+    pub compras: CP,
 }
 
-impl<E, M, R, P, L, LI, LE, CT, C> ConsultasDeEventos<E, M, R, P, L, LI, LE, CT, C>
+impl<E, M, R, P, L, LI, LE, CT, C, CP> ConsultasDeEventos<E, M, R, P, L, LI, LE, CT, C, CP>
 where
     E: ConsultaEmpresa,
     M: LeerMarcasVisibles,
@@ -42,7 +44,40 @@ where
     LE: LeerEspera,
     CT: LeerContactos,
     C: LeerCobros,
+    CP: LeerCompras,
 {
+    /// Cuántos asistentes de cada evento compraron algo después de llegar. Dos viajes para todos los eventos: los asistentes de
+    /// eventos y las compras posteriores de ventas (sin N+1). Sin asistentes no se le pregunta a ventas.
+    async fn compraron_por_evento(
+        &self,
+        empresa: EmpresaId,
+        productos: &[ProductoId],
+    ) -> Result<HashMap<ProductoId, u32>, ErrorDeEventos> {
+        if productos.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let preguntas: Vec<CompraPosterior> = self
+            .inscritos
+            .asistentes_de(empresa, productos)
+            .await?
+            .into_iter()
+            .map(|a| CompraPosterior {
+                evento: a.producto,
+                contacto: a.contacto,
+                despues_de: a.llegada_en,
+            })
+            .collect();
+        let mut cuenta: HashMap<ProductoId, u32> = HashMap::new();
+        if preguntas.is_empty() {
+            return Ok(cuenta);
+        }
+        for c in self.compras.compraron_despues(empresa, &preguntas).await? {
+            let n = cuenta.entry(c.evento).or_insert(0);
+            *n = n.saturating_add(1);
+        }
+        Ok(cuenta)
+    }
+
     /// Los eventos del periodo (próximos o realizados) de las marcas que ve la persona, con embudo y recordatorios.
     pub async fn eventos(
         &self,
@@ -65,9 +100,14 @@ where
             .de_productos(empresa, &ids, periodo, self.entorno.ahora(), limite)
             .await?;
         let por_id: HashMap<ProductoId, &ProductoLeido> = productos.iter().map(|p| (p.id, p)).collect();
+        let leidos_ids: Vec<ProductoId> = leidos.iter().map(|e| e.producto).collect();
+        let compraron = self.compraron_por_evento(empresa, &leidos_ids).await?;
         Ok(leidos
             .into_iter()
-            .filter_map(|e| por_id.get(&e.producto).map(|p| evento_vista(e, p)))
+            .filter_map(|e| {
+                let n = compraron.get(&e.producto).copied().unwrap_or(0);
+                por_id.get(&e.producto).map(|p| evento_vista(e, p, n))
+            })
             .collect())
     }
 
@@ -88,7 +128,12 @@ where
             .evento(empresa, producto)
             .await?
             .ok_or(ErrorDeEventos::NoExiste)?;
-        Ok(evento_vista(e, &p))
+        let compraron = self.compraron_por_evento(empresa, &[producto]).await?;
+        Ok(evento_vista(
+            e,
+            &p,
+            compraron.get(&producto).copied().unwrap_or(0),
+        ))
     }
 
     /// Los totales de la pantalla: registrados en los próximos y porcentaje de asistencia de los realizados.
@@ -108,32 +153,66 @@ where
             return Ok(ResumenVista {
                 registrados_proximos: 0,
                 porcentaje_asistencia: 0,
+                compraron_despues: 0,
             });
         }
         let r = self.eventos.resumen(empresa, &ids, self.entorno.ahora()).await?;
         Ok(ResumenVista {
             registrados_proximos: r.registrados_proximos,
             porcentaje_asistencia: porcentaje(r.asistieron_realizados, r.registrados_realizados),
+            compraron_despues: self.compraron_por_evento(empresa, &ids).await?.values().sum(),
         })
+    }
+
+    /// Lo que ventas necesita para calcular el cobro de cada inscripción con pedido: su ítem, la separación del evento (que se
+    /// lee una vez) y el límite de pago de la inscripción.
+    async fn preguntas_de_cobro(
+        &self,
+        empresa: EmpresaId,
+        producto: ProductoId,
+        filas: &[InscritoLeido],
+    ) -> Result<Vec<PreguntaDeCobro>, ErrorDeEventos> {
+        if filas.iter().all(|f| f.pedido_item.is_none()) {
+            return Ok(Vec::new());
+        }
+        let separacion = self
+            .eventos
+            .evento(empresa, producto)
+            .await?
+            .ok_or(ErrorDeEventos::NoExiste)?
+            .porcentaje_separacion;
+        Ok(filas
+            .iter()
+            .filter_map(|f| {
+                f.pedido_item.map(|item| PreguntaDeCobro {
+                    item,
+                    porcentaje_separacion: separacion,
+                    limite_pago: f.limite_pago,
+                })
+            })
+            .collect())
     }
 
     /// Une las inscripciones leídas con sus contactos y sus cobros: dos viajes para todas, no uno por inscripción.
     async fn con_contacto_y_cobro(
         &self,
         empresa: EmpresaId,
+        producto: ProductoId,
         filas: Vec<InscritoLeido>,
     ) -> Result<Vec<InscritoVista>, ErrorDeEventos> {
         let contactos: Vec<ContactoId> = filas.iter().map(|f| f.contacto).collect();
-        let items: Vec<_> = filas.iter().filter_map(|f| f.pedido_item).collect();
+        let preguntas = self.preguntas_de_cobro(empresa, producto, &filas).await?;
         let personas = if contactos.is_empty() {
             Vec::new()
         } else {
             self.contactos.de_ids(empresa, &contactos).await?
         };
-        let cobros = if items.is_empty() {
+        let cobros = if preguntas.is_empty() {
             Vec::new()
         } else {
-            self.cobros.de_items(empresa, &items).await?
+            self.cobros
+                .de_items(empresa, &preguntas, self.entorno.ahora())
+                .await?
         };
         let personas: HashMap<_, _> = personas.iter().map(|c| (c.id, contacto_vista(c))).collect();
         let cobros: HashMap<_, _> = cobros.iter().map(|c| (c.item, cobro_vista(c))).collect();
@@ -169,7 +248,7 @@ where
             .await?;
         producto_visible(&self.productos, &marcas, empresa, producto).await?;
         let filas = self.inscritos.de_evento(empresa, producto, limite).await?;
-        self.con_contacto_y_cobro(empresa, filas).await
+        self.con_contacto_y_cobro(empresa, producto, filas).await
     }
 
     /// La lista de espera de un evento con la posición de cada uno en la cola.
@@ -232,7 +311,7 @@ where
                 .de_puerta(empresa, producto, codigo.as_deref(), &personas, limite)
                 .await?
         };
-        let inscritos = self.con_contacto_y_cobro(empresa, filas).await?;
+        let inscritos = self.con_contacto_y_cobro(empresa, producto, filas).await?;
         Ok(PuertaVista {
             llegaron: contador.llegaron,
             esperados: contador.esperados,

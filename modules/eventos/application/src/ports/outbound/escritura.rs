@@ -4,8 +4,9 @@
 //! columna de versión: un cambio lleva el estado de antes y el adaptador lo aplica solo si la fila aún lo tiene (`UPDATE … WHERE`
 //! con los valores de antes), así dos cambios a la vez no se pisan.
 
+use super::lectura::FechaLeida;
 use super::ventas::Moneda;
-use eventos_api::{EsperaId, FechaEventoId, InscripcionId, PedidoItemId, ProductoId, RecordatorioId};
+use eventos_api::{EsperaId, FechaEventoId, InscripcionId, LeadId, PedidoItemId, ProductoId, RecordatorioId};
 use eventos_domain::{
     Acompanantes, CodigoEntrada, FechaEvento, Inscripcion, Oferta, PrefijoCodigo, Recordatorio,
 };
@@ -45,10 +46,10 @@ pub struct NuevoProducto {
     pub moneda: Moneda,
 }
 
-/// Un recordatorio con su plantilla, listo para guardar.
+/// Un recordatorio con su plantilla (si la empresa ya tiene una para ese momento), listo para guardar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordatorioAProgramar {
-    pub plantilla: PlantillaId,
+    pub plantilla: Option<PlantillaId>,
     pub recordatorio: Recordatorio,
 }
 
@@ -80,6 +81,24 @@ pub struct CambioEvento {
     pub enlace_grupo: Option<Option<String>>,
 }
 
+/// Cómo está un evento antes de editarlo: el adaptador solo cambia la fila si aún tiene estos valores (nada de «gana el último»).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventoAntes {
+    pub nombre: String,
+    pub precio_centavos: i64,
+    pub dirige: Option<String>,
+    pub porcentaje_separacion: u8,
+    pub enlace_grupo: Option<String>,
+}
+
+/// Un recordatorio que cambia de hora al editar su fecha: cómo estaba y cómo queda.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordatorioReprogramado {
+    pub id: RecordatorioId,
+    pub antes: Recordatorio,
+    pub despues: Recordatorio,
+}
+
 /// Comandos del evento y sus fechas.
 pub trait GuardarEvento: Send + Sync {
     /// Crea producto, evento, primera fecha y recordatorios, todo o nada.
@@ -96,6 +115,7 @@ pub trait GuardarEvento: Send + Sync {
         empresa: EmpresaId,
         autor: &Autor,
         producto: ProductoId,
+        antes: &EventoAntes,
         cambio: &CambioEvento,
     ) -> impl Future<Output = Result<(), ErrorGuardar>> + Send;
 
@@ -109,29 +129,37 @@ pub trait GuardarEvento: Send + Sync {
         recordatorios: &[RecordatorioAProgramar],
     ) -> impl Future<Output = Result<FechaEventoId, ErrorGuardar>> + Send;
 
-    /// Reemplaza los datos de una fecha existente.
+    /// Reemplaza los datos de una fecha existente y reprograma sus recordatorios no enviados, todo o nada. Solo si la fecha y
+    /// cada recordatorio siguen como `antes`; si no, `Conflicto`.
     fn editar_fecha(
         &self,
         empresa: EmpresaId,
         autor: &Autor,
         fecha: FechaEventoId,
+        antes: &FechaLeida,
         nueva: &FechaEvento,
+        reprogramados: &[RecordatorioReprogramado],
     ) -> impl Future<Output = Result<(), ErrorGuardar>> + Send;
 }
 
 /// Lo que pide inscribir. El adaptador, dentro de UNA transacción: bloquea la fecha, comprueba los cupos libres con
-/// `eventos_domain::cupos_libres` (la oferta vigente del propio contacto no cuenta y se retira de la lista), asigna el código
-/// (siguiente número del prefijo), crea el pedido de ventas si no es gratis, arma la inscripción con `Inscripcion::registrar`
-/// y la guarda.
+/// `eventos_domain::cupos_libres` (la oferta vigente del propio contacto no cuenta), asigna el código (siguiente número del
+/// prefijo dentro de la empresa), crea el pedido de ventas si no es gratis (un ítem de cantidad `1 + acompañantes`: cada persona
+/// paga, aclarado 17), arma la inscripción con `Inscripcion::registrar` y la guarda. La fila de la lista de espera no se toca: su
+/// oferta queda cumplida porque el contacto ya tiene una inscripción no cancelada en esa fecha (aclarado 8 del dueño).
+/// `ofrecer_siguiente`, los cupos y la cola ignoran a esas personas.
 #[derive(Debug, Clone)]
 pub struct NuevaInscripcionPedida {
     pub fecha: FechaEventoId,
     pub producto: ProductoId,
     pub contacto: ContactoId,
+    pub lead: Option<LeadId>,
     pub prefijo: PrefijoCodigo,
     pub acompanantes: Acompanantes,
     pub limite_pago: Option<OffsetDateTime>,
     pub gratuita: bool,
+    /// La moneda del producto: el pedido se crea en ella.
+    pub moneda: Moneda,
     pub ahora: OffsetDateTime,
 }
 
@@ -242,6 +270,13 @@ pub trait CargarRecordatorio: Send + Sync {
         empresa: EmpresaId,
         id: RecordatorioId,
     ) -> impl Future<Output = Result<Option<RecordatorioCargado>, ErrorAlmacen>> + Send;
+
+    /// Todos los de una fecha (para reprogramarlos al cambiarla).
+    fn de_fecha(
+        &self,
+        empresa: EmpresaId,
+        fecha: FechaEventoId,
+    ) -> impl Future<Output = Result<Vec<RecordatorioCargado>, ErrorAlmacen>> + Send;
 }
 
 /// Comandos de los recordatorios.

@@ -37,3 +37,4 @@ id!(
     PedidoItemId,
     "un ítem de un pedido de ventas (lo que se cobra por una inscripción)"
 );
+id!(LeadId, "un lead de seguimiento (`seguimiento.leads`)");

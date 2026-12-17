@@ -7,8 +7,8 @@ publish.workspace = true
 
 [dependencies]
 kernel.workspace = true
-eventos-api = { path = "../api" }
-eventos-domain = { path = "../domain" }
+eventos-api.workspace = true
+eventos-domain.workspace = true
 time.workspace = true
 thiserror.workspace = true
 

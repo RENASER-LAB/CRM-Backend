@@ -31,6 +31,7 @@ async fn con_inscrita(pagado: i64) -> (Memoria, ProductoId, FechaEventoId, Inscr
             DatosDeInscripcion {
                 fecha,
                 contacto: ContactoId::desde(uuid(100)),
+                lead: None,
                 acompanantes: 0,
                 limite_pago: None,
             },
@@ -146,6 +147,7 @@ async fn una_gratuita_no_pide_cobro_ni_debe() {
             DatosDeInscripcion {
                 fecha,
                 contacto: ContactoId::desde(uuid(100)),
+                lead: None,
                 acompanantes: 2,
                 limite_pago: None,
             },

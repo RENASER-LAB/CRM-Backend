@@ -2,10 +2,11 @@
 //! escritura. Cada método de escritura aplica las reglas del dominio bajo un solo candado, así que es todo o nada.
 
 use super::Memoria;
-use eventos_api::{PedidoItemId, ProductoId};
+use eventos_api::ProductoId;
 use eventos_application::{
-    CobroLeido, ConsultaEmpresa, ContactoLeido, EstadoEmpresa, LeerCobros, LeerContactos, LeerMarcasVisibles,
-    LeerProductos, ProductoLeido, Reloj, ResolverPlantillas,
+    CobroLeido, CompraPosterior, ConsultaEmpresa, ContactoLeido, EstadoEmpresa, LeerCobros, LeerCompras,
+    LeerContactos, LeerMarcasVisibles, LeerProductos, PreguntaDeCobro, ProductoLeido, Reloj,
+    ResolverPlantillas,
 };
 use eventos_domain::MomentoRecordatorio;
 use kernel::{ContactoId, EmpresaId, ErrorAlmacen, MarcasVisibles, PlantillaId, UsuarioId};
@@ -130,10 +131,29 @@ impl LeerCobros for Memoria {
     async fn de_items(
         &self,
         _empresa: EmpresaId,
-        items: &[PedidoItemId],
+        preguntas: &[PreguntaDeCobro],
+        _ahora: OffsetDateTime,
     ) -> Result<Vec<CobroLeido>, ErrorAlmacen> {
         let mut e = self.estado();
         e.viajes_cobros += 1;
-        Ok(items.iter().filter_map(|i| e.cobros.get(i).cloned()).collect())
+        Ok(preguntas
+            .iter()
+            .filter_map(|p| e.cobros.get(&p.item).cloned())
+            .collect())
+    }
+}
+
+impl LeerCompras for Memoria {
+    async fn compraron_despues(
+        &self,
+        _empresa: EmpresaId,
+        preguntas: &[CompraPosterior],
+    ) -> Result<Vec<CompraPosterior>, ErrorAlmacen> {
+        let e = self.estado();
+        Ok(preguntas
+            .iter()
+            .filter(|p| e.compras_posteriores.contains(&(p.evento, p.contacto)))
+            .copied()
+            .collect())
     }
 }

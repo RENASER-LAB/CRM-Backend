@@ -60,7 +60,7 @@ where
             .por_codigo(empresa, producto, &codigo)
             .await?
             .ok_or(ErrorDeEventos::NoExiste)?;
-        let deuda = deuda_de(&self.cobros, empresa, cargada.pedido_item).await?;
+        let deuda = deuda_de(&self.cobros, empresa, cargada.pedido_item, self.entorno.ahora()).await?;
         let antes = cargada.inscripcion.clone();
         let resultado = cargada
             .inscripcion
@@ -94,7 +94,7 @@ where
             .decidir(actor, empresa, Permiso::CheckinRegistrar, true)
             .await?;
         let mut cargada = cargar_visible(&self.cargar, &self.productos, &marcas, empresa, id).await?;
-        let deuda = deuda_de(&self.cobros, empresa, cargada.pedido_item).await?;
+        let deuda = deuda_de(&self.cobros, empresa, cargada.pedido_item, self.entorno.ahora()).await?;
         let antes = cargada.inscripcion.clone();
         let resultado = cargada
             .inscripcion

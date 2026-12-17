@@ -42,6 +42,7 @@ async fn inscribe(
     let d = DatosDeInscripcion {
         fecha,
         contacto: contacto(n),
+        lead: None,
         acompanantes,
         limite_pago: None,
     };

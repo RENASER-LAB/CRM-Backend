@@ -1,7 +1,7 @@
 //! Las vistas que devuelven las consultas: lo que las pantallas de Eventos, Pagos por evento y Check-in muestran. Se arman con
 //! lo leído de eventos más lo de contactos y ventas; nada de esto se guarda (el embudo, el cobro y la posición se calculan).
 
-use crate::ports::outbound::{EmbudoLeido, Moneda};
+use crate::ports::outbound::Moneda;
 use eventos_api::{EsperaId, FechaEventoId, InscripcionId, ProductoId, RecordatorioId};
 use kernel::{ContactoId, MarcaId};
 use time::OffsetDateTime;
@@ -26,7 +26,18 @@ pub struct RecordatorioVista {
     pub momento: String,
     pub programado_para: OffsetDateTime,
     pub estado: String,
+    /// `true` si falta la plantilla de WhatsApp: el aviso no podrá salir hasta que la empresa tenga una.
+    pub sin_plantilla: bool,
     pub alcance: u32,
+}
+
+/// Cuántas inscripciones hay en cada paso y cuántos asistentes compraron algo después (se cuentan, no se guardan).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EmbudoVista {
+    pub registrados: u32,
+    pub confirmados: u32,
+    pub asistieron: u32,
+    pub compraron: u32,
 }
 
 /// Un evento con su producto, fechas, embudo y recordatorios.
@@ -42,7 +53,7 @@ pub struct EventoVista {
     pub porcentaje_separacion: u8,
     pub enlace_grupo: Option<String>,
     pub fechas: Vec<FechaVista>,
-    pub embudo: EmbudoLeido,
+    pub embudo: EmbudoVista,
     pub recordatorios: Vec<RecordatorioVista>,
 }
 
@@ -52,6 +63,8 @@ pub struct ResumenVista {
     pub registrados_proximos: u32,
     /// Asistentes de los realizados sobre sus registrados, de 0 a 100 y redondeado.
     pub porcentaje_asistencia: u8,
+    /// Asistentes de los realizados que compraron otro producto después.
+    pub compraron_despues: u32,
 }
 
 /// Quién es la persona.

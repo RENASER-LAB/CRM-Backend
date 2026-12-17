@@ -44,6 +44,8 @@ pub struct RecordatorioLeido {
     pub momento: String,
     pub programado_para: OffsetDateTime,
     pub estado: String,
+    /// `true` si el recordatorio no tiene plantilla de WhatsApp (la vista avisa que falta).
+    pub sin_plantilla: bool,
     pub alcance: u32,
 }
 
@@ -126,8 +128,23 @@ pub struct ContadorLeido {
     pub esperados: u32,
 }
 
+/// Quién llegó a un evento y cuándo: con eso se cuenta quién compró después.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AsistenteLeido {
+    pub producto: ProductoId,
+    pub contacto: ContactoId,
+    pub llegada_en: OffsetDateTime,
+}
+
 /// Leer inscritos.
 pub trait LeerInscritos: Send + Sync {
+    /// Quiénes llegaron a esos eventos, en un solo viaje (las inscripciones no canceladas con `llegada_en`).
+    fn asistentes_de(
+        &self,
+        empresa: EmpresaId,
+        productos: &[ProductoId],
+    ) -> impl Future<Output = Result<Vec<AsistenteLeido>, ErrorAlmacen>> + Send;
+
     /// Todos los inscritos de un evento, por orden de registro.
     fn de_evento(
         &self,

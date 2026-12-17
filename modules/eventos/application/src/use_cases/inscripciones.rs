@@ -9,16 +9,21 @@ use crate::ports::outbound::{
     CargarInscripcion, ConsultaEmpresa, GuardarInscripcion, InscripcionHecha, LeerCobros, LeerEventos,
     LeerMarcasVisibles, LeerProductos, NuevaInscripcionPedida, Reloj,
 };
-use eventos_api::{FechaEventoId, InscripcionId};
+use eventos_api::{FechaEventoId, InscripcionId, LeadId};
 use eventos_domain::{Acompanantes, PrefijoCodigo};
 use kernel::{Actor, Autor, ContactoId, EmpresaId, Permiso};
 use time::OffsetDateTime;
+
+/// El estado que admite inscripciones: un evento recién creado ya nace así (aclarado 19 de la spec 020).
+const ESTADO_A_LA_VENTA: &str = "a_la_venta";
 
 /// Lo que se llena para inscribir a alguien. El pedido y el cobro los decide el precio del producto.
 #[derive(Debug, Clone)]
 pub struct DatosDeInscripcion {
     pub fecha: FechaEventoId,
     pub contacto: ContactoId,
+    /// El lead de seguimiento del que viene (lo manda el receptor de landings); la base exige que sea del mismo contacto.
+    pub lead: Option<LeadId>,
     pub acompanantes: i16,
     pub limite_pago: Option<OffsetDateTime>,
 }
@@ -63,14 +68,19 @@ where
             .await?
             .ok_or(ErrorDeEventos::NoExiste)?;
         let producto = producto_visible(&self.productos, &marcas, empresa, fecha.producto).await?;
+        if producto.estado != ESTADO_A_LA_VENTA {
+            return Err(ErrorDeEventos::NoALaVenta);
+        }
         let pedida = NuevaInscripcionPedida {
             fecha: fecha.id,
             producto: producto.id,
             contacto: datos.contacto,
+            lead: datos.lead,
             prefijo: PrefijoCodigo::del_nombre(&producto.nombre),
             acompanantes: Acompanantes::nuevo(datos.acompanantes)?,
             limite_pago: datos.limite_pago,
             gratuita: producto.precio_centavos == 0,
+            moneda: producto.moneda,
             ahora: self.entorno.ahora(),
         };
         Ok(self
@@ -125,7 +135,7 @@ where
             .decidir(actor, empresa, Permiso::InscripcionesManejar, true)
             .await?;
         let cargada = cargar_visible(&self.cargar, &self.productos, &marcas, empresa, id).await?;
-        let deuda = deuda_de(&self.cobros, empresa, cargada.pedido_item).await?;
+        let deuda = deuda_de(&self.cobros, empresa, cargada.pedido_item, self.entorno.ahora()).await?;
         let mut despues = cargada.inscripcion.clone();
         despues.agregar_al_grupo(self.entorno.ahora(), deuda)?;
         if despues == cargada.inscripcion {

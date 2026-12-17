@@ -4,14 +4,14 @@
 use super::{Estado, Memoria};
 use eventos_api::ProductoId;
 use eventos_application::{
-    ContadorLeido, EmbudoLeido, EsperaLeida, EventoLeido, FechaLeida, InscritoLeido, LeerEspera, LeerEventos,
-    LeerInscritos, Periodo, RecordatorioLeido, ResumenLeido,
+    AsistenteLeido, ContadorLeido, EmbudoLeido, EsperaLeida, EventoLeido, FechaLeida, InscritoLeido,
+    LeerEspera, LeerEventos, LeerInscritos, Periodo, RecordatorioLeido, ResumenLeido,
 };
 use eventos_domain::EstadoInscripcion;
 use kernel::{ContactoId, EmpresaId, ErrorAlmacen, Limite};
 use time::OffsetDateTime;
 
-fn fecha_leida(
+pub(super) fn fecha_leida(
     f: &(
         eventos_api::FechaEventoId,
         ProductoId,
@@ -77,6 +77,7 @@ fn evento(e: &Estado, producto: ProductoId) -> Option<EventoLeido> {
             momento: r.recordatorio.momento().como_texto().into(),
             programado_para: r.recordatorio.programado_para(),
             estado: r.recordatorio.estado().como_texto().into(),
+            sin_plantilla: r.plantilla.is_none(),
             alcance: u32::try_from(e.envios.iter().filter(|(rid, _)| *rid == r.id).count()).unwrap_or(0),
         })
         .collect();
@@ -182,6 +183,27 @@ impl LeerInscritos for Memoria {
             .collect())
     }
 
+    async fn asistentes_de(
+        &self,
+        _empresa: EmpresaId,
+        productos: &[ProductoId],
+    ) -> Result<Vec<AsistenteLeido>, ErrorAlmacen> {
+        let e = self.estado();
+        Ok(e.inscripciones
+            .iter()
+            .filter(|f| {
+                productos.contains(&f.producto) && f.inscripcion.estado() != EstadoInscripcion::Cancelada
+            })
+            .filter_map(|f| {
+                f.inscripcion.llegada_en().map(|llegada_en| AsistenteLeido {
+                    producto: f.producto,
+                    contacto: f.contacto,
+                    llegada_en,
+                })
+            })
+            .collect())
+    }
+
     async fn contador(
         &self,
         _empresa: EmpresaId,
@@ -233,9 +255,15 @@ impl LeerEspera for Memoria {
         limite: Limite,
     ) -> Result<Vec<EsperaLeida>, ErrorAlmacen> {
         let e = self.estado();
-        Ok(e.espera
+        let vivas: Vec<usize> = e
+            .fechas
             .iter()
-            .filter(|f| e.fechas.iter().any(|x| x.0 == f.fecha && x.1 == producto))
+            .filter(|x| x.1 == producto)
+            .flat_map(|x| e.espera_viva(x.0))
+            .collect();
+        Ok(vivas
+            .into_iter()
+            .map(|i| &e.espera[i])
             .map(|f| EsperaLeida {
                 id: f.id,
                 fecha: f.fecha,

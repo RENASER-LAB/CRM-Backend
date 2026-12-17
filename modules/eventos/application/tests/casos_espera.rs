@@ -7,7 +7,6 @@ mod comun;
 use comun::*;
 use eventos_api::{FechaEventoId, InscripcionId, ProductoId};
 use eventos_application::{DatosDeInscripcion, ErrorDeEventos};
-use eventos_domain::{ErrorEventos, EstadoRecordatorio};
 use kernel::{ContactoId, EmpresaId, MarcaId, Permiso};
 
 const EMPRESA: EmpresaId = EmpresaId::desde(uuid::Uuid::from_u128(1));
@@ -17,7 +16,11 @@ fn atencion() -> kernel::Actor {
     actor(
         EMPRESA,
         7,
-        &[Permiso::InscripcionesManejar, Permiso::EventosManejar],
+        &[
+            Permiso::InscripcionesManejar,
+            Permiso::EventosManejar,
+            Permiso::EventosVer,
+        ],
     )
 }
 
@@ -32,6 +35,7 @@ async fn lleno() -> (Memoria, ProductoId, FechaEventoId, InscripcionId) {
     let d = DatosDeInscripcion {
         fecha,
         contacto: contacto(100),
+        lead: None,
         acompanantes: 0,
         limite_pago: None,
     };
@@ -147,6 +151,7 @@ async fn la_persona_con_oferta_vigente_se_inscribe_con_su_propio_cupo() {
     let ajena = DatosDeInscripcion {
         fecha,
         contacto: contacto(2),
+        lead: None,
         acompanantes: 0,
         limite_pago: None,
     };
@@ -161,6 +166,7 @@ async fn la_persona_con_oferta_vigente_se_inscribe_con_su_propio_cupo() {
     let propia = DatosDeInscripcion {
         fecha,
         contacto: contacto(1),
+        lead: None,
         acompanantes: 0,
         limite_pago: None,
     };
@@ -168,90 +174,60 @@ async fn la_persona_con_oferta_vigente_se_inscribe_con_su_propio_cupo() {
         .inscribir(&atencion(), EMPRESA, propia)
         .await
         .unwrap();
-    assert!(m.estado().espera.is_empty(), "al aceptar sale de la lista");
+    assert_eq!(
+        m.estado().espera.len(),
+        1,
+        "la fila no se borra (crm_app no borra)"
+    );
+    assert!(
+        m.estado().espera_viva(fecha).is_empty(),
+        "pero su oferta quedó cumplida y ya no cuenta"
+    );
 }
 
 #[tokio::test]
-async fn registrar_el_envio_de_un_recordatorio_una_sola_vez_por_inscripcion() {
-    let (m, producto, _, inscrita) = lleno().await;
-    let recordatorio = {
-        let ahora = lima(2026, 12, 1, 9, 0);
-        let fecha = m.estado().fechas[0].0;
-        let mut lista = Vec::new();
-        for (i, r) in eventos_domain::recordatorios_iniciales(lima(2026, 12, 20, 18, 0), ahora)
-            .unwrap()
-            .into_iter()
-            .enumerate()
-        {
-            let id = eventos_api::RecordatorioId::desde(uuid(500 + i as u128));
-            m.estado().recordatorios.push(FilaRecordatorio {
-                id,
-                fecha,
-                producto,
-                plantilla: kernel::PlantillaId::desde(uuid(9)),
-                recordatorio: r,
-            });
-            lista.push(id);
-        }
-        lista[1]
+async fn una_oferta_cumplida_no_se_cuenta_dos_veces_ni_entra_en_la_cola() {
+    // Aclarado 8 del dueño: cumplida = el contacto tiene una inscripción no cancelada en esa fecha.
+    let m = Memoria::nueva(EMPRESA, lima(2026, 12, 1, 9, 0));
+    let (producto, fecha) = m.evento(MARCA, "Taller", 100, Some(3));
+    let d = |n| DatosDeInscripcion {
+        fecha,
+        contacto: contacto(n),
+        lead: None,
+        acompanantes: 0,
+        limite_pago: None,
     };
-    let c = recordatorios_cmd(&m);
+    let c = inscripciones_cmd(&m);
+    c.inscribir(&atencion(), EMPRESA, d(100)).await.unwrap();
+    let e = espera_cmd(&m);
+    e.anotar(&atencion(), EMPRESA, fecha, contacto(1)).await.unwrap();
+    e.ofrecer_siguiente(&atencion(), EMPRESA, fecha)
+        .await
+        .unwrap()
+        .unwrap();
+    // 3 cupos: 1 inscrita + 1 reservada = 1 libre. Al aceptar, la oferta cumplida no cuenta de nuevo.
+    c.inscribir(&atencion(), EMPRESA, d(1)).await.unwrap();
+    c.inscribir(&atencion(), EMPRESA, d(2)).await.unwrap();
+    assert_eq!(
+        c.inscribir(&atencion(), EMPRESA, d(3)).await.unwrap_err(),
+        ErrorDeEventos::SinCupo
+    );
     assert!(
-        c.registrar_envio(&atencion(), EMPRESA, recordatorio, inscrita, Some(mensaje(7)))
+        e.ofrecer_siguiente(&atencion(), EMPRESA, fecha)
             .await
             .unwrap()
+            .is_none()
     );
-    assert!(
-        !c.registrar_envio(&atencion(), EMPRESA, recordatorio, inscrita, None)
-            .await
-            .unwrap(),
-        "no se duplica"
-    );
-    assert_eq!(m.estado().envios.len(), 1);
-    assert_eq!(m.auditoria_con("recordatorio.envio"), 1);
-    c.marcar_enviado(&atencion(), EMPRESA, recordatorio)
+    let vista = consultas(&m)
+        .lista_de_espera(&atencion(), EMPRESA, producto, kernel::Limite::desde(None))
         .await
         .unwrap();
+    assert!(vista.is_empty(), "quien ya se inscribió no aparece en la cola");
+    // Y quien ya está inscrito no puede anotarse a la lista.
     assert_eq!(
-        m.estado().recordatorios[1].recordatorio.estado(),
-        EstadoRecordatorio::Enviado
-    );
-    assert!(matches!(
-        c.marcar_enviado(&atencion(), EMPRESA, recordatorio).await,
-        Err(ErrorDeEventos::Regla(ErrorEventos::Transicion { .. }))
-    ));
-}
-
-#[tokio::test]
-async fn un_recordatorio_o_una_inscripcion_de_otra_fecha_no_existe() {
-    // Seguridad: el envío solo se registra entre un recordatorio y una inscripción de la misma fecha, con eventos:manejar
-    let (m, producto, _, inscrita) = lleno().await;
-    let otra_fecha = eventos_api::FechaEventoId::desde(uuid(777));
-    let id = eventos_api::RecordatorioId::desde(uuid(600));
-    m.estado().recordatorios.push(FilaRecordatorio {
-        id,
-        fecha: otra_fecha,
-        producto,
-        plantilla: kernel::PlantillaId::desde(uuid(9)),
-        recordatorio: eventos_domain::recordatorios_iniciales(
-            lima(2026, 12, 20, 18, 0),
-            lima(2026, 12, 1, 9, 0),
-        )
-        .unwrap()[0],
-    });
-    let c = recordatorios_cmd(&m);
-    assert_eq!(
-        c.registrar_envio(&atencion(), EMPRESA, id, inscrita, None)
+        e.anotar(&atencion(), EMPRESA, fecha, contacto(2))
             .await
             .unwrap_err(),
-        ErrorDeEventos::NoExiste
+        ErrorDeEventos::YaInscrito
     );
-    let sin_permiso = actor(EMPRESA, 9, &[Permiso::EventosVer]);
-    assert_eq!(
-        c.registrar_envio(&sin_permiso, EMPRESA, id, inscrita, None)
-            .await
-            .unwrap_err(),
-        ErrorDeEventos::SinPermiso
-    );
-    assert!(m.estado().envios.is_empty());
 }

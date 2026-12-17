@@ -42,6 +42,7 @@ async fn inscribe(
     let d = DatosDeInscripcion {
         fecha,
         contacto: contacto(n),
+        lead: None,
         acompanantes,
         limite_pago: None,
     };
@@ -278,4 +279,34 @@ async fn la_puerta_busca_por_codigo_nombre_dni_y_telefono_y_cuenta_todo_el_event
     );
     assert!(buscar("zzz").await.inscritos.is_empty());
     assert_eq!(buscar("").await.inscritos.len(), 3, "sin texto, todos");
+}
+
+#[tokio::test]
+async fn el_embudo_y_el_resumen_cuentan_a_los_asistentes_que_compraron_despues() {
+    // «Compraron» sale de ventas en un solo viaje para todos los asistentes; sin asistentes no se le pregunta.
+    let (m, producto, _) = taller().await;
+    let c = consultas(&m);
+    let antes = c.evento(&todo(), EMPRESA, producto).await.unwrap();
+    assert_eq!((antes.embudo.asistieron, antes.embudo.compraron), (0, 0));
+    puerta_cmd(&m)
+        .check_in(&todo(), EMPRESA, producto, "TAL-0001")
+        .await
+        .unwrap();
+    puerta_cmd(&m)
+        .check_in(&todo(), EMPRESA, producto, "TAL-0002")
+        .await
+        .unwrap();
+    m.estado().compras_posteriores.insert((producto, contacto(1)));
+    m.estado().compras_posteriores.insert((producto, contacto(3))); // no asistió: no cuenta
+    let e = c.evento(&todo(), EMPRESA, producto).await.unwrap();
+    assert_eq!(
+        (e.embudo.registrados, e.embudo.asistieron, e.embudo.compraron),
+        (3, 2, 1)
+    );
+    let lista = c
+        .eventos(&todo(), EMPRESA, Periodo::Proximos, limite())
+        .await
+        .unwrap();
+    assert_eq!(lista[0].embudo.compraron, 1);
+    assert_eq!(c.resumen(&todo(), EMPRESA).await.unwrap().compraron_despues, 1);
 }

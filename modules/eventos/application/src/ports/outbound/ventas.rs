@@ -3,8 +3,9 @@
 //! `inscribir`) para que sea todo o nada en la misma transacción.
 
 use eventos_api::{PedidoItemId, ProductoId};
-use kernel::{EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles};
+use kernel::{ContactoId, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles};
 use std::future::Future;
+use time::OffsetDateTime;
 
 /// La moneda de un producto: la base admite `PEN` o `USD`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,12 +57,42 @@ pub trait LeerProductos: Send + Sync {
     ) -> impl Future<Output = Result<Vec<ProductoLeido>, ErrorAlmacen>> + Send;
 }
 
+/// De qué ítem se pide el cobro y con qué reglas de eventos: la separación (`eventos.porcentaje_separacion`) y el límite de pago
+/// (`inscripciones.limite_pago`) viven aquí, así que los trae quien pregunta (ventas no los conoce).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PreguntaDeCobro {
+    pub item: PedidoItemId,
+    pub porcentaje_separacion: u8,
+    pub limite_pago: Option<OffsetDateTime>,
+}
+
 /// Leer lo cobrado de las inscripciones.
 pub trait LeerCobros: Send + Sync {
-    /// El cobro de varios ítems en un solo viaje (sin N+1). Un ítem sin pagos viene con pagado 0.
+    /// El cobro de varios ítems en un solo viaje (sin N+1), a la hora `ahora`. Un ítem sin pagos viene con pagado 0.
     fn de_items(
         &self,
         empresa: EmpresaId,
-        items: &[PedidoItemId],
+        preguntas: &[PreguntaDeCobro],
+        ahora: OffsetDateTime,
     ) -> impl Future<Output = Result<Vec<CobroLeido>, ErrorAlmacen>> + Send;
+}
+
+/// Una pregunta de «compró después»: ¿este contacto, que asistió a un evento, tiene una compra pagada de OTRO producto posterior
+/// a su llegada?
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CompraPosterior {
+    pub evento: ProductoId,
+    pub contacto: ContactoId,
+    pub despues_de: OffsetDateTime,
+}
+
+/// Leer compras posteriores (por la API pública de ventas), para la columna «compraron» del embudo.
+pub trait LeerCompras: Send + Sync {
+    /// De esas preguntas, las que se cumplen: el contacto tiene un pedido con un pago aprobado, de un producto distinto del
+    /// evento, registrado después de `despues_de`. Un solo viaje para todas.
+    fn compraron_despues(
+        &self,
+        empresa: EmpresaId,
+        preguntas: &[CompraPosterior],
+    ) -> impl Future<Output = Result<Vec<CompraPosterior>, ErrorAlmacen>> + Send;
 }

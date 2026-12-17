@@ -30,6 +30,13 @@ impl GuardarEspera for Memoria {
             {
                 return Err(ErrorGuardar::YaEnEspera);
             }
+            if e.inscripciones.iter().any(|x| {
+                x.fecha == fecha
+                    && x.contacto == contacto
+                    && x.inscripcion.estado() != eventos_domain::EstadoInscripcion::Cancelada
+            }) {
+                return Err(ErrorGuardar::YaInscrito);
+            }
             e.siguiente += 1;
             let id = EsperaId::desde(super::uuid(e.siguiente));
             e.espera.push(FilaEspera {
@@ -65,9 +72,7 @@ impl GuardarEspera for Memoria {
                 .filter(|f| f.fecha == fecha)
                 .map(|f| f.inscripcion.clone())
                 .collect();
-            let indices: Vec<usize> = (0..e.espera.len())
-                .filter(|&i| e.espera[i].fecha == fecha)
-                .collect();
+            let indices: Vec<usize> = e.espera_viva(fecha);
             let mut cola: Vec<EsperaDeCupo> = indices.iter().map(|&i| e.espera[i].espera.clone()).collect();
             let Some(libres) = cupos_libres(cupos, &ocupantes, &cola, ahora).map_err(interno)? else {
                 return Ok(None);
@@ -108,6 +113,25 @@ impl CargarRecordatorio for Memoria {
                 producto: r.producto,
                 recordatorio: r.recordatorio,
             }))
+    }
+
+    async fn de_fecha(
+        &self,
+        _empresa: EmpresaId,
+        fecha: FechaEventoId,
+    ) -> Result<Vec<RecordatorioCargado>, ErrorAlmacen> {
+        Ok(self
+            .estado()
+            .recordatorios
+            .iter()
+            .filter(|r| r.fecha == fecha)
+            .map(|r| RecordatorioCargado {
+                id: r.id,
+                fecha: r.fecha,
+                producto: r.producto,
+                recordatorio: r.recordatorio,
+            })
+            .collect())
     }
 }
 

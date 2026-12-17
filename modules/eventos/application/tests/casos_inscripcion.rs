@@ -23,6 +23,7 @@ fn pide(fecha: eventos_api::FechaEventoId, contacto: u128, acompanantes: i16) ->
     DatosDeInscripcion {
         fecha,
         contacto: ContactoId::desde(uuid(contacto)),
+        lead: None,
         acompanantes,
         limite_pago: Some(lima(2026, 12, 12, 23, 59)),
     }
@@ -278,4 +279,34 @@ async fn sin_permiso_o_en_otra_empresa_o_de_otra_marca_no_se_inscribe() {
         ErrorDeEventos::NoExiste
     );
     assert!(m.estado().inscripciones.is_empty());
+}
+
+#[tokio::test]
+async fn un_evento_en_borrador_o_cerrado_no_admite_inscripciones() {
+    // Aclarado 19 del dueño: solo el producto a la venta admite inscripciones.
+    let m = base();
+    let (producto, fecha) = m.evento(MARCA, "Retiro", 100, None);
+    let c = inscripciones_cmd(&m);
+    for estado in ["borrador", "cerrado"] {
+        m.estado()
+            .productos
+            .iter_mut()
+            .find(|p| p.id == producto)
+            .unwrap()
+            .estado = estado.into();
+        let r = c.inscribir(&atencion(), EMPRESA, pide(fecha, 100, 0)).await;
+        assert_eq!(r.unwrap_err(), ErrorDeEventos::NoALaVenta, "{estado}");
+    }
+    assert!(m.estado().inscripciones.is_empty());
+    m.estado()
+        .productos
+        .iter_mut()
+        .find(|p| p.id == producto)
+        .unwrap()
+        .estado = "a_la_venta".into();
+    assert!(
+        c.inscribir(&atencion(), EMPRESA, pide(fecha, 100, 0))
+            .await
+            .is_ok()
+    );
 }
