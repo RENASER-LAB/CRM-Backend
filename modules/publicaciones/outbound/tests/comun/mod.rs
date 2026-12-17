@@ -36,6 +36,13 @@ pub async fn pool_migrado() -> Option<PgPool> {
     .unwrap();
     bd::migrar(
         &dueno,
+        usuarios_outbound::migraciones(),
+        usuarios_outbound::ESQUEMA,
+    )
+    .await
+    .unwrap();
+    bd::migrar(
+        &dueno,
         archivos_outbound::migraciones(),
         archivos_outbound::ESQUEMA,
     )
@@ -46,6 +53,15 @@ pub async fn pool_migrado() -> Option<PgPool> {
         publicaciones_outbound::migraciones(),
         publicaciones_outbound::ESQUEMA,
     )
+    .await
+    .unwrap();
+    // La persona que firma como autor las publicaciones de las pruebas: `autor_id` es una clave foránea a `usuarios.usuarios`.
+    sqlx::query(
+        "INSERT INTO usuarios.usuarios (id, email, nombre) VALUES ($1, 'autor-publicaciones@prueba.test', 'Autor de prueba')
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(AUTOR_DE_PRUEBA)
+    .execute(&dueno)
     .await
     .unwrap();
     dueno.close().await;
@@ -96,6 +112,9 @@ pub async fn archivo(pool: &PgPool, empresa: EmpresaId) -> Uuid {
     id
 }
 
+/// La persona de prueba que `pool_migrado` crea y que firma como autor lo que arma [`carrusel`].
+pub const AUTOR_DE_PRUEBA: Uuid = Uuid::from_u128(0xA0_70_12);
+
 /// Un carrusel de `n` láminas con tres hashtags (el de la marca primero), listo para guardar en borrador.
 pub fn carrusel(empresa: EmpresaId, marca: MarcaId, n: u16) -> PublicacionNueva {
     let laminas: Vec<Lamina> = (1..=n)
@@ -117,7 +136,7 @@ pub fn carrusel(empresa: EmpresaId, marca: MarcaId, n: u16) -> PublicacionNueva 
         id: PublicacionId::desde(Uuid::new_v4()),
         empresa,
         marca,
-        autor: Uuid::new_v4(),
+        autor: AUTOR_DE_PRUEBA,
         campana: None,
         publicacion,
         auditoria: None,

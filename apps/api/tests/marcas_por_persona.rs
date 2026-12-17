@@ -392,7 +392,7 @@ async fn crm_app_solo_lee_asigna_y_quita() {
 
 /// Guarda una publicación por aprobar de esa marca, por el puerto de escritura, y devuelve su id.
 async fn por_aprobar(pool: &PgPool, empresa: EmpresaId, marca: MarcaId) -> String {
-    let nueva = publicacion(empresa, marca, 1, vec![]);
+    let nueva = publicacion(pool, empresa, marca, 1, vec![]).await;
     let escritura = EscrituraPublicacionesPg::nuevo(pool.clone());
     assert!(escritura.guardar(&nueva).await.unwrap());
     let archivo = archivo(pool, empresa).await;
