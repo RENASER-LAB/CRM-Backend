@@ -93,9 +93,9 @@ impl Reloj for EntornoDelSistema {
 }
 
 impl NuevoId for EntornoDelSistema {
-    /// Un id aleatorio nuevo (UUID v4).
+    /// Un id nuevo UUID v7, como los que crea la base con `uuidv7()`: lleva la hora y se ordena por creación.
     fn nuevo(&self) -> Uuid {
-        Uuid::new_v4()
+        Uuid::now_v7()
     }
 }
 

@@ -15,6 +15,7 @@ use comun_pub::{
     Escenario, archivo, cuantos_trabajos, escenario, pedido_imagen, pedir_con_id, publicacion,
     trabajos_con_clave,
 };
+use plataforma::bd::transaccion_de;
 use publicaciones_application::ports::outbound::{
     AvisoDePublicacion, DejarPorAprobar, GuardarArchivoDeLamina, GuardarPublicacion,
 };
@@ -92,6 +93,37 @@ async fn pedir_responde_202_con_el_id_del_trabajo_y_lo_deja_en_la_cola_con_insta
     assert_eq!(entrada["plataforma"], "instagram");
     assert_eq!(entrada["formato"], "imagen");
     assert_eq!(entrada["marca"], e.marca);
+}
+
+/// Issue #53: el id de la publicación que se pide es UUID v7, como los que crea la base con `uuidv7()`: ni el que guarda la cola
+/// (`ia_trabajos.publicacion_id`) ni el de la entrada del trabajo son v4. La versión la lee la propia base.
+#[tokio::test]
+async fn el_id_de_la_publicacion_pedida_es_uuid_v7() {
+    let Some((app, pool)) = app().await else { return };
+    let e = escenario(&app).await;
+    let id = id_de_pedido("v7");
+    let (s, cuerpo) = pedir_con_id(
+        &app,
+        Some(&e.marketing),
+        Method::POST,
+        &e.ruta("/pedidos"),
+        Some(pedido_imagen(&e)),
+        Some(&id),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{cuerpo}");
+    let mut tx = transaccion_de(&pool, e.empresa_id()).await.unwrap();
+    let versiones: (i16, i16) = sqlx::query_as(
+        "SELECT uuid_extract_version(publicacion_id), uuid_extract_version((entrada->>'publicacion')::uuid)
+         FROM ia.ia_trabajos WHERE empresa_id = $1 AND clave = $2",
+    )
+    .bind(e.empresa_id().valor())
+    .bind(format!("publicacion:{id}"))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(versiones, (7, 7));
 }
 
 #[tokio::test]
