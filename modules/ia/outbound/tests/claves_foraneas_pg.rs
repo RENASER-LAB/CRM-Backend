@@ -57,6 +57,7 @@ async fn trabajo(
     .await
 }
 
+/// `titular_id` rechaza una persona inventada (clave `conexiones_ia_titular`) y acepta una real. Usa [`probar`] y [`persona`].
 #[tokio::test]
 async fn el_titular_de_una_conexion_es_una_persona_que_existe() {
     let Some(pool) = pool_migrado().await else { return };
@@ -77,6 +78,7 @@ async fn el_titular_de_una_conexion_es_una_persona_que_existe() {
     .unwrap();
 }
 
+/// `solicitado_por` de un trabajo rechaza una persona inventada (`ia_trabajos_solicitado_por`) y acepta una real.
 #[tokio::test]
 async fn quien_solicita_un_trabajo_es_una_persona_que_existe() {
     let Some(pool) = pool_migrado().await else { return };
@@ -123,6 +125,7 @@ async fn la_lamina_de_un_trabajo_existe_y_es_de_su_empresa() {
 const EJECUCION: &str = "INSERT INTO ia.ia_ejecuciones (empresa_id, conexion_id, solicitado_por, conversacion_id, agente, modelo, estado, iniciada_en)
     VALUES ($1, $2, $3, $4, 'agente', 'modelo', 'en_curso', now())";
 
+/// En una ejecución, `solicitado_por` y `conversacion_id` deben existir, y la conversación debe ser de la misma empresa.
 #[tokio::test]
 async fn una_ejecucion_tiene_solicitante_y_conversacion_reales_y_de_su_empresa() {
     let Some(pool) = pool_migrado().await else { return };
@@ -168,6 +171,7 @@ async fn una_ejecucion_tiene_solicitante_y_conversacion_reales_y_de_su_empresa()
     .unwrap();
 }
 
+/// `aprobada_por` de una llamada rechaza una persona inventada (`ia_llamadas_aprobada_por`) y acepta una real.
 #[tokio::test]
 async fn quien_aprueba_una_llamada_es_una_persona_que_existe() {
     let Some(pool) = pool_migrado().await else { return };

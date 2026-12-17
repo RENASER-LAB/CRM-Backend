@@ -310,6 +310,7 @@ where
     resultado.unwrap();
 }
 
+/// Con filas buenas en cada tabla: las nueve claves entran validadas, no se pierde ninguna fila y todo queda con FORCE.
 #[tokio::test]
 async fn con_datos_buenos_las_claves_entran_validadas_y_no_se_pierde_nada() {
     en_base_aparte(|pool| async move {

@@ -16,5 +16,10 @@ ALTER TABLE publicaciones.publicacion_revisiones
     ADD CONSTRAINT publicacion_revisiones_revisor FOREIGN KEY (revisor_id) REFERENCES usuarios.usuarios (id);
 ALTER TABLE publicaciones.publicaciones FORCE ROW LEVEL SECURITY;
 ALTER TABLE publicaciones.publicacion_revisiones FORCE ROW LEVEL SECURITY;
+-- La clave garantiza que la persona EXISTE, no que sea de la empresa de la fila. Quien llene `revisor_id` (la spec de aprobación)
+-- tiene que comprobar antes que la persona tiene una membresía activa con permiso de aprobar en esa empresa. El autor ya lo
+-- comprueba el pedido (`Actor::puede` en pedido.rs).
+COMMENT ON COLUMN publicaciones.publicacion_revisiones.revisor_id IS
+    'Persona que revisó (usuarios.usuarios). La base solo exige que exista: quien la llene valida su membresía y su permiso en la empresa.';
 CREATE INDEX publicaciones_por_autor ON publicaciones.publicaciones (autor_id);
 CREATE INDEX publicacion_revisiones_por_revisor ON publicaciones.publicacion_revisiones (revisor_id);

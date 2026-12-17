@@ -28,6 +28,7 @@ async fn persona(pool: &PgPool) -> Uuid {
     .unwrap()
 }
 
+/// `autor_id` rechaza una persona inventada por el puerto de escritura y por SQL (`publicaciones_autor`) y acepta la real.
 #[tokio::test]
 async fn el_autor_de_una_publicacion_tiene_que_ser_una_persona_que_existe() {
     let Some(pool) = pool_migrado().await else { return };
@@ -62,6 +63,7 @@ async fn el_autor_de_una_publicacion_tiene_que_ser_una_persona_que_existe() {
     assert!(escritura.guardar(&buena).await.unwrap());
 }
 
+/// `revisor_id` rechaza una persona inventada (`publicacion_revisiones_revisor`) y acepta una real.
 #[tokio::test]
 async fn el_revisor_de_una_revision_tiene_que_ser_una_persona_que_existe() {
     let Some(pool) = pool_migrado().await else { return };

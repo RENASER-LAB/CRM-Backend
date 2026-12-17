@@ -49,6 +49,13 @@ ALTER TABLE ia.ia_llamadas FORCE ROW LEVEL SECURITY;
 ALTER TABLE publicaciones.publicacion_laminas FORCE ROW LEVEL SECURITY;
 ALTER TABLE conversaciones.conversaciones FORCE ROW LEVEL SECURITY;
 
+-- La clave garantiza que la persona EXISTE, no que sea de la empresa de la fila (apunta a usuarios, no a membresías). Quien llene
+-- estas columnas tiene que comprobar antes que la persona tiene una membresía activa en esa empresa.
+COMMENT ON COLUMN ia.conexiones_ia.titular_id IS
+    'Persona titular de la cuenta (usuarios.usuarios). La base solo exige que exista: quien la llene valida su membresía en la empresa.';
+COMMENT ON COLUMN ia.ia_llamadas.aprobada_por IS
+    'Persona que aprobó la llamada (usuarios.usuarios). La base solo exige que exista: quien la llene valida su membresía en la empresa.';
+
 -- Un índice por clave, parcial donde la columna casi siempre va vacía. Los que ya sirven no se repiten: la clave de la lámina
 -- empieza igual que ia_trabajos_por_publicacion (empresa_id, publicacion_id).
 CREATE INDEX conexiones_ia_por_titular_persona ON ia.conexiones_ia (titular_id) WHERE titular_id IS NOT NULL;
