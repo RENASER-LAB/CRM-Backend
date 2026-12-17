@@ -9,10 +9,10 @@ use kernel::{
     UsuarioId, Version,
 };
 use seguimiento_application::ports::outbound::{
-    BandejaLeida, CambioDeAsesor, ConsultaAsesores, ConsultaEmpresa, ConsultaEquipo, CriterioBandeja,
-    CriterioKanban, ErrorContacto, ErrorGuardar, EstadoEmpresa, FichaLeida, GuardarInteraccion,
-    GuardarOportunidad, GuardarTarea, InteraccionGuardada, LeerBandeja, LeerContactos, LeerFicha,
-    LeerIndicadores, LeerKanban, LeerMarcasVisibles, LeerTareasDeHoy, MiembroDelEquipo, Momento,
+    BandejaLeida, CambioDeAsesor, ConsultaAsesores, ConsultaEmpresa, ConsultaEquipo, ConsultaMarca,
+    CriterioBandeja, CriterioKanban, ErrorContacto, ErrorGuardar, EstadoEmpresa, FichaLeida,
+    GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada, LeerBandeja, LeerContactos,
+    LeerFicha, LeerIndicadores, LeerKanban, LeerMarcasVisibles, LeerTareasDeHoy, MiembroDelEquipo, Momento,
     MovimientoDeEtapa, OportunidadGuardada, Reloj, ResolverContacto, TareaGuardada, TareaHecha,
     ZONA_POR_DEFECTO,
 };
@@ -44,6 +44,15 @@ pub struct Empresas {
     pub estados: HashMap<EmpresaId, EstadoEmpresa>,
     /// La zona horaria de las que tienen una distinta de la de por defecto.
     pub zonas: HashMap<EmpresaId, String>,
+    /// Las marcas que tiene cada empresa (activas o archivadas); una empresa que no está aquí no tiene ninguna.
+    pub marcas: HashMap<EmpresaId, std::collections::HashSet<MarcaId>>,
+}
+
+impl ConsultaMarca for Empresas {
+    /// Como `empresas`: solo las marcas de ESA empresa; la de otra empresa o inexistente no existe.
+    async fn existe(&self, empresa: EmpresaId, marca: MarcaId) -> Result<bool, ErrorAlmacen> {
+        Ok(self.marcas.get(&empresa).is_some_and(|m| m.contains(&marca)))
+    }
 }
 
 impl ConsultaEmpresa for Empresas {

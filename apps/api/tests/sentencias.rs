@@ -210,7 +210,9 @@ const TOPES: [(&str, usize); 87] = [
         "DELETE /v1/empresas/{id}/contactos/{contacto}/identidades/{identidad}",
         11,
     ),
-    ("POST /v1/empresas/{id}/seguimiento/oportunidades", 19),
+    // Issue #51: crear comprueba que la marca sea de la empresa con la API de empresas, en su propia transacción
+    // (BEGIN, set_config, sentencia, COMMIT): +4.
+    ("POST /v1/empresas/{id}/seguimiento/oportunidades", 23),
     ("GET /v1/empresas/{id}/seguimiento/leads", 17),
     ("GET /v1/empresas/{id}/seguimiento/kanban", 16),
     (
@@ -1165,6 +1167,8 @@ async fn recorrer(app: &Router, registro: &Registro, pool: &sqlx::PgPool) -> Vec
     // Seguimiento: crear una oportunidad, leerla de todas las formas, y moverla, asignarla, marcar una tarea y anotar una
     // interacción.
     let seg = format!("{empresa}/seguimiento");
+    // La marca tiene que ser de la empresa (issue #51): se usa la que se creó arriba.
+    let id_marca = marca.rsplit('/').next().unwrap();
     let abierta = m
         .medir(
             "POST /v1/empresas/{id}/seguimiento/oportunidades",
@@ -1172,12 +1176,12 @@ async fn recorrer(app: &Router, registro: &Registro, pool: &sqlx::PgPool) -> Vec
             &t,
             Method::POST,
             &format!("{seg}/oportunidades"),
-            Some(json!({"telefono": "+51911222333", "marca_id": uuid::Uuid::new_v4(), "origen": "landing"})),
+            Some(json!({"telefono": "+51911222333", "marca_id": id_marca, "origen": "landing"})),
         )
         .await;
     // Dos más, sin medir: la bandeja y el kanban leen los contactos de las tres con UNA lectura por lotes, no una por contacto.
     for tel in ["+51911222444", "+51911222555"] {
-        let cuerpo = json!({"telefono": tel, "marca_id": uuid::Uuid::new_v4()});
+        let cuerpo = json!({"telefono": tel, "marca_id": id_marca});
         let ruta = format!("{seg}/oportunidades");
         let (s, _, _) = pedir_como(app, Some(&t), Method::POST, &ruta, Some(cuerpo)).await;
         assert_eq!(s, StatusCode::CREATED);

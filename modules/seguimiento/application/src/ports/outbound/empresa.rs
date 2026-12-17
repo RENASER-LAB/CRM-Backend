@@ -21,9 +21,9 @@ pub trait ConsultaEmpresa: Send + Sync {
     fn zona_horaria(&self, empresa: EmpresaId) -> impl Future<Output = Result<String, ErrorAlmacen>> + Send;
 }
 
-/// Preguntar si una marca es de una empresa, sin depender del módulo de empresas (DIP). Es una lectura de otro módulo: la usa el registro
-/// desde una landing para no guardar una oportunidad en la marca de otra empresa (la tabla de oportunidades no tiene clave foránea a
-/// las marcas, ARCH-04).
+/// Preguntar si una marca es de una empresa, sin depender del módulo de empresas (DIP). Es una lectura de otro módulo: la usan «crear
+/// oportunidad» y el registro desde una landing para responder 422 `marca_id` con un mensaje claro y antes de guardar nada, en vez de
+/// esperar a la clave foránea de la base (`oportunidades_marca`, `leads_marca`), que queda como última defensa.
 pub trait ConsultaMarca: Send + Sync {
     /// `true` si la marca existe en esa empresa (activa o archivada); una marca de otra empresa o inexistente es `false`.
     fn existe(
