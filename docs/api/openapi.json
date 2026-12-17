@@ -55,6 +55,10 @@
     {
       "name": "Seguimiento",
       "description": "Las personas interesadas de una empresa y su avance: oportunidades por etapa, su cadencia de tareas, las interacciones y los indicadores del equipo. Cada persona ve las suyas (y las que no tienen asesor, si puede manejarlas); con `seguimiento:ver_todo`, las de toda la empresa. Verlas pide `seguimiento:ver`; crear, mover, reasignar, marcar tareas y registrar interacciones, `seguimiento:manejar`."
+    },
+    {
+      "name": "Ventas",
+      "description": "Productos, enlaces de pago, pagos con su captura y reembolsos. Los montos van en céntimos (enteros) con su moneda (`PEN` o `USD`). Lo de una marca que la persona no ve responde 404, como lo de otra empresa."
     }
   ],
   "security": [
@@ -4403,6 +4407,734 @@
           }
         }
       }
+    },
+    "/v1/empresas/{empresa_id}/productos": {
+      "get": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "listarProductos",
+        "summary": "Lista los productos",
+        "description": "Pide `productos:manejar`. Trae solo los de las marcas que ve la persona (Administrador y Gerencia ven todas; quien no tiene marcas asignadas, también).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Los productos, del más nuevo al más viejo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaProductosVentas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "crearProducto",
+        "summary": "Crea un producto",
+        "description": "Pide `productos:manejar` y que la marca se vea. Nace en `borrador`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrearProducto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Producto creado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductoVentas"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/productos/{producto_id}": {
+      "patch": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "cambiarProducto",
+        "summary": "Cambia un producto o su estado",
+        "description": "Pide `productos:manejar` y que la marca del producto se vea. Cambia primero los datos y luego el estado; el estado avanza en un solo sentido.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProductoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CambiarProducto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El producto como quedó.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductoVentas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/pedidos/{pedido_id}/enlaces": {
+      "post": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "registrarEnlacePago",
+        "summary": "Anota un enlace de pago hecho a mano",
+        "description": "Pide `inscripciones:manejar`. `saldo` es lo que falta según lo pagado; el enlace por la diferencia se manda como `otro` con su monto.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PedidoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrarEnlace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Enlace anotado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnlaceVentas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/pedidos/{pedido_id}/anulacion": {
+      "post": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "anularPedido",
+        "summary": "Anula un pedido",
+        "description": "Pide `inscripciones:manejar`. Un pedido abierto o confirmado se anula; uno ya anulado, 409 `transicion_invalida`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PedidoId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Pedido anulado."
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/pedidos/{pedido_id}/pagos": {
+      "post": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "registrarPagoConCaptura",
+        "summary": "Registra un pago con la imagen de su captura",
+        "description": "Pide `pagos:validar`. El CUERPO es la imagen (PNG, JPEG o WEBP, hasta 5 MiB) con su `Content-Type`; el tipo se comprueba por los bytes y tiene que coincidir (422 si no). Solo yape o transferencia: las pasarelas registran sus pagos solas. El pago nace `por_revisar`. La misma operación (`via` + `operacion`) no se registra dos veces (409 `operacion_repetida`). Sin carpeta de archivos configurada: 503 `capturas_no_disponibles`. Si el pago no se guarda, la captura se descarta.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PedidoId"
+          },
+          {
+            "name": "via",
+            "in": "query",
+            "required": true,
+            "description": "`yape` o `transferencia`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "yape",
+                "transferencia"
+              ]
+            }
+          },
+          {
+            "name": "monto_centimos",
+            "in": "query",
+            "required": true,
+            "description": "Cuánto pagó, en céntimos.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "operacion",
+            "in": "query",
+            "required": false,
+            "description": "Número de operación, de hasta 200 caracteres.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Pago registrado, por revisar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagoVentas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/pagos/{pago_id}/revision": {
+      "post": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "revisarPago",
+        "summary": "Valida o rechaza un pago por revisar",
+        "description": "Pide `pagos:validar`. Si al aprobar se llega a la separación, el pedido queda confirmado en la misma transacción. Revisar un pago ya revisado: 409 `transicion_invalida`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PagoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevisarPago"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El pago revisado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagoVentas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/pagos/{pago_id}/captura": {
+      "get": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "verCapturaDePago",
+        "summary": "Entrega la imagen de la captura de un pago",
+        "description": "Pide `pagos:validar` y que las marcas del pedido se vean. La respuesta lleva el `Content-Type` real de la imagen, `X-Content-Type-Options: nosniff` y `Cache-Control: private, no-store`. Un pago sin captura o de otra empresa es 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PagoId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La imagen.",
+            "headers": {
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/pagos/{pago_id}/reembolsos": {
+      "post": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "registrarReembolso",
+        "summary": "Pide la devolución de un pago aprobado",
+        "description": "Pide `reembolsos:registrar`. Registrarla apaga la alerta de pago duplicado; lo pagado baja recién cuando se aprueba.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PagoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrarReembolso"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Reembolso registrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReembolsoVentas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/reembolsos/{reembolso_id}/aprobacion": {
+      "post": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "aprobarReembolso",
+        "summary": "Aprueba una devolución",
+        "description": "Pide `reembolsos:aprobar`. Se aprueba una sola vez y NUNCA la aprueba quien la pidió, tampoco un Administrador (403 `aprobador_es_solicitante`).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ReembolsoId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El reembolso aprobado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReembolsoVentas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4798,6 +5530,50 @@
           "type": "boolean",
           "default": false
         }
+      },
+      "ProductoId": {
+        "name": "producto_id",
+        "in": "path",
+        "required": true,
+        "description": "Id del producto.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+      },
+      "PedidoId": {
+        "name": "pedido_id",
+        "in": "path",
+        "required": true,
+        "description": "Id del pedido.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c"
+      },
+      "PagoId": {
+        "name": "pago_id",
+        "in": "path",
+        "required": true,
+        "description": "Id del pago.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5d"
+      },
+      "ReembolsoId": {
+        "name": "reembolso_id",
+        "in": "path",
+        "required": true,
+        "description": "Id del reembolso.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e"
       }
     },
     "responses": {
@@ -8587,6 +9363,322 @@
           },
           "texto": {
             "type": "string"
+          }
+        }
+      },
+      "ProductoVentas": {
+        "type": "object",
+        "required": [
+          "id",
+          "marca_id",
+          "nombre",
+          "tipo",
+          "precio_centimos",
+          "moneda",
+          "estado"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marca_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "responsable_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": false,
+            "description": "Quién lo maneja; puede venir `null`."
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "evento",
+              "curso",
+              "servicio",
+              "contenido_digital"
+            ]
+          },
+          "precio_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Precio de lista en céntimos (28000 = 280,00)."
+          },
+          "moneda": {
+            "type": "string",
+            "enum": [
+              "PEN",
+              "USD"
+            ]
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "borrador",
+              "a_la_venta",
+              "cerrado"
+            ]
+          }
+        }
+      },
+      "ListaProductosVentas": {
+        "type": "object",
+        "required": [
+          "productos"
+        ],
+        "properties": {
+          "productos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductoVentas"
+            }
+          }
+        }
+      },
+      "CrearProducto": {
+        "type": "object",
+        "required": [
+          "marca_id",
+          "nombre",
+          "tipo",
+          "precio_centimos",
+          "moneda"
+        ],
+        "additionalProperties": false,
+        "description": "Crea el producto en `borrador`.",
+        "properties": {
+          "marca_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "responsable_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nombre": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "evento",
+              "curso",
+              "servicio",
+              "contenido_digital"
+            ]
+          },
+          "precio_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "moneda": {
+            "type": "string",
+            "enum": [
+              "PEN",
+              "USD"
+            ]
+          }
+        }
+      },
+      "CambiarProducto": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Solo lo que viene cambia. `responsable_id: null` lo deja sin responsable. `estado` avanza borrador → a_la_venta → cerrado; otro paso es 409 `transicion_invalida`. Hace falta al menos un campo.",
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "precio_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "responsable_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Puede ser `null`."
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "a_la_venta",
+              "cerrado"
+            ]
+          }
+        }
+      },
+      "RegistrarEnlace": {
+        "type": "object",
+        "required": [
+          "tipo",
+          "url"
+        ],
+        "additionalProperties": false,
+        "description": "El enlace se crea fuera y aquí solo se anota. `total` y `saldo` no llevan monto; `otro` (por ejemplo, la diferencia) lleva `monto_centimos`, mayor que 0 y sin pasar del total.",
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "total",
+              "saldo",
+              "otro"
+            ]
+          },
+          "monto_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Dirección `http` o `https`, sin espacios."
+          },
+          "enviado": {
+            "type": "boolean",
+            "default": false,
+            "description": "Si ya se le mandó a la persona: guarda la hora de ahora."
+          },
+          "vence_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EnlaceVentas": {
+        "type": "object",
+        "required": [
+          "id",
+          "monto_centimos",
+          "url"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "monto_centimos": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "PagoVentas": {
+        "type": "object",
+        "required": [
+          "id",
+          "via",
+          "monto_centimos",
+          "estado",
+          "pedido_confirmado",
+          "recibido_en"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "niubiz",
+              "hotmart",
+              "yape",
+              "transferencia"
+            ]
+          },
+          "monto_centimos": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "por_revisar",
+              "aprobado",
+              "rechazado"
+            ]
+          },
+          "pedido_confirmado": {
+            "type": "boolean",
+            "description": "`true` si esta revisión llevó el cobro a la separación y el pedido pasó a confirmado."
+          },
+          "recibido_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RevisarPago": {
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "aprobar",
+              "rechazar"
+            ]
+          }
+        }
+      },
+      "RegistrarReembolso": {
+        "type": "object",
+        "required": [
+          "monto_centimos",
+          "motivo"
+        ],
+        "additionalProperties": false,
+        "description": "Pide devolver todo o parte de un pago aprobado. La suma de los reembolsos de un pago no pasa del pago (409 `reembolso_excedido`).",
+        "properties": {
+          "monto_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "motivo": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      },
+      "ReembolsoVentas": {
+        "type": "object",
+        "required": [
+          "id",
+          "pago_id",
+          "monto_centimos",
+          "aprobado"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pago_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "monto_centimos": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "aprobado": {
+            "type": "boolean"
           }
         }
       }
