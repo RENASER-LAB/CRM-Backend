@@ -336,10 +336,12 @@ async fn aplicar_la_0008_de_seguimiento(
         plataforma::bd::migrar(&pool, empresas_outbound::migraciones(), empresas_outbound::ESQUEMA).await.unwrap();
         plataforma::bd::migrar(&pool, usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA).await.unwrap();
         plataforma::bd::migrar(&pool, contactos_outbound::migraciones(), contactos_outbound::ESQUEMA).await.unwrap();
-        let mut hasta_la_0005 = seguimiento_outbound::migraciones();
-        hasta_la_0005.create_schema(seguimiento_outbound::ESQUEMA);
-        hasta_la_0005.dangerous_set_table_name(format!("{}._sqlx_migrations", seguimiento_outbound::ESQUEMA));
-        hasta_la_0005.run_to(5, &pool).await.unwrap();
+        // Hasta la anterior a la 0008 (la 0006 de la landing y, cuando entre, la 0007): así `antes` ya cuenta sus privilegios y la
+        // comparación solo ve lo que cambia la 0008.
+        let mut antes_de_la_0008 = seguimiento_outbound::migraciones();
+        antes_de_la_0008.create_schema(seguimiento_outbound::ESQUEMA);
+        antes_de_la_0008.dangerous_set_table_name(format!("{}._sqlx_migrations", seguimiento_outbound::ESQUEMA));
+        antes_de_la_0008.run_to(7, &pool).await.unwrap();
         let empresa: Uuid = sqlx::query_scalar("INSERT INTO empresas.empresas (nombre, slug) VALUES ('Vieja', 'vieja-seg-sin-chatbot') RETURNING id")
             .fetch_one(&pool)
             .await
