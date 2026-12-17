@@ -346,6 +346,36 @@ async fn aplicar(
     Ok(avisos)
 }
 
+/// Anula el pedido de un ítem dentro de una transacción ya abierta (la de cancelar una inscripción, aclarado 22 de la spec 020):
+/// bloquea el pedido, lo carga, aplica [`ventas_domain::Pedido::anular`] y lo guarda con su auditoría con [`pasar_pedido`]. Si ya
+/// estaba anulado no hace nada. No avisa al enganche: quien llama es el propio cambio de la inscripción. La usa
+/// [`crate::anular_pedido_del_item_en`].
+pub(crate) async fn anular_pedido_del_item(
+    c: &mut PgConnection,
+    autor: &Autor,
+    empresa: EmpresaId,
+    item: ItemPedidoId,
+) -> Result<(), ErrorGuardar> {
+    let pedido: Option<Uuid> = sqlx::query_scalar(
+        "SELECT p.id FROM ventas.pedidos p JOIN ventas.pedido_items i ON i.empresa_id = p.empresa_id AND i.pedido_id = p.id
+         WHERE i.empresa_id = $1 AND i.id = $2 FOR UPDATE OF p",
+    )
+    .bind(empresa.valor())
+    .bind(item.valor())
+    .fetch_optional(&mut *c)
+    .await
+    .map_err(error_almacen)?;
+    let pedido = PedidoId::desde(pedido.ok_or(ErrorGuardar::NoExiste("el pedido"))?);
+    let leido = cargar(c, empresa, pedido).await?;
+    let antes = leido.cargado.pedido.estado();
+    if antes == EstadoPedido::Anulado {
+        return Ok(());
+    }
+    let mut anulado = leido.cargado.pedido.clone();
+    anulado.anular()?;
+    pasar_pedido(c, autor, empresa, pedido, antes, anulado.estado()).await
+}
+
 impl<H: AlCambiarPedido> ActualizarPedido for EscrituraVentasPg<H> {
     /// Hace lo que dice el módulo: bloquea, carga, decide con el cierre, escribe, avisa al enganche y confirma. Cualquier error
     /// antes de confirmar deshace todo (la transacción se descarta).

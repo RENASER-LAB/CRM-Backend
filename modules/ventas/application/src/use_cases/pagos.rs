@@ -65,8 +65,13 @@ fn decidir_revision(
     ahora: OffsetDateTime,
     separacion: u8,
 ) -> Result<Cambio, ErrorVentas> {
-    if c.pedido.estado() == EstadoPedido::Anulado {
-        return Err(ErrorVentas::dato("pedido", "está anulado"));
+    // Un pedido anulado (por ejemplo, su inscripción se canceló) no aprueba ningún pago; sí se puede rechazar la captura que
+    // quedó por revisar, para que no espere para siempre (aclarado 22 de la spec 020).
+    if c.pedido.estado() == EstadoPedido::Anulado && revision == Revision::Aprobar {
+        return Err(ErrorVentas::dato(
+            "pedido",
+            "está anulado: sus pagos no se aprueban",
+        ));
     }
     let mut pagos = c.pagos.clone();
     let pago = pagos

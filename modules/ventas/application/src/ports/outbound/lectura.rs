@@ -32,6 +32,8 @@ pub struct CifrasDeCobro {
     pub enlace_enviado: bool,
     pub enlaces: u32,
     pub pagos: Vec<PagoDeCifras>,
+    /// Si el pedido está anulado: lo cobrado es para devolver, no para cobrar.
+    pub anulado: bool,
 }
 
 /// Leer el cobro de varios ítems en una sola consulta (sin N+1).

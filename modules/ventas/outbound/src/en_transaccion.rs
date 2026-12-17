@@ -5,12 +5,14 @@
 //! Eventos define su propio puerto y `apps/api` lo une con estas funciones (eventos-outbound no depende de este crate). El
 //! autor de la auditoría lo pone quien llama: la persona que pidió el cambio, o el sistema solo si de verdad no hay nadie detrás.
 
+use crate::actualizar::anular_pedido_del_item;
 use crate::escritura::{actualizar_producto, cargar_productos, insertar_producto};
 use crate::pedidos::insertar_pedido;
 use kernel::{Autor, EmpresaId};
 use sqlx::PgConnection;
 use ventas_api::{
-    EdicionDeProducto, ErrorVentasApi, NuevoProductoDeEvento, PedidoCreado, PedidoNuevo, ProductoId,
+    EdicionDeProducto, ErrorVentasApi, ItemPedidoId, NuevoProductoDeEvento, PedidoCreado, PedidoNuevo,
+    ProductoId,
 };
 use ventas_application::ports::outbound::PedidoPorGuardar;
 use ventas_application::{ErrorServicioVentas, armar_pedido, armar_producto_de_evento};
@@ -101,5 +103,20 @@ pub async fn cambiar_producto_en(
     if conflicto {
         return Err(ErrorVentasApi::Conflicto("el producto"));
     }
+    Ok(())
+}
+
+/// Anula el pedido de un ítem en la transacción de `conexion`, con su auditoría a nombre de `autor` (con
+/// [`crate::actualizar::anular_pedido_del_item`]). Ya anulado, no hace nada. No confirma. La usa eventos al cancelar una inscripción
+/// con pedido (aclarado 22 de la spec 020): lo cobrado queda como excepción para devolverlo y ningún pago suyo se puede aprobar.
+pub async fn anular_pedido_del_item_en(
+    conexion: &mut PgConnection,
+    autor: &Autor,
+    empresa: EmpresaId,
+    item: ItemPedidoId,
+) -> Result<(), ErrorVentasApi> {
+    anular_pedido_del_item(conexion, autor, empresa, item)
+        .await
+        .map_err(ErrorServicioVentas::from)?;
     Ok(())
 }

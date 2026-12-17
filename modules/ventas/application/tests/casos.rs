@@ -917,3 +917,50 @@ async fn el_cobro_de_un_monto_distinto_y_los_productos_por_marca() {
         "el que no existe no viene"
     );
 }
+
+#[tokio::test]
+async fn un_pedido_anulado_no_aprueba_pagos_y_lo_cobrado_sale_para_devolver() {
+    // Aceptación: 020-V13
+    let s = servicio(Some(50));
+    let (g, pedido, aprobado) = con_pago(&s, 14_000).await;
+    s.revisar_pago(&g, empresa(), aprobado, Revision::Aprobar)
+        .await
+        .unwrap();
+    let por_revisar = s
+        .registrar_pago(&g, empresa(), pedido, yape(14_000, None))
+        .await
+        .unwrap()
+        .id;
+    s.anular_pedido(&g, empresa(), pedido).await.unwrap();
+    assert!(
+        s.revisar_pago(&g, empresa(), por_revisar, Revision::Aprobar)
+            .await
+            .is_err(),
+        "un pedido anulado no aprueba pagos"
+    );
+    let v = s
+        .revisar_pago(&g, empresa(), por_revisar, Revision::Rechazar)
+        .await
+        .unwrap();
+    assert_eq!(
+        v.estado, "rechazado",
+        "la captura que quedó por revisar sí se rechaza"
+    );
+    let item = s.almacen().pedido(pedido).items[0];
+    let pregunta = PreguntaDeCobro {
+        item,
+        porcentaje_separacion: 50,
+        limite_pago: None,
+    };
+    let cobros = ServicioConsultasVentas::nuevo(s.almacen())
+        .cobros_de_items(empresa(), &[pregunta], ahora())
+        .await
+        .unwrap();
+    assert_eq!(
+        cobros[0].excepcion,
+        Some(ExcepcionLeida::PedidoAnulado {
+            pagado_centimos: 14_000
+        }),
+        "lo aprobado del pedido anulado se devuelve"
+    );
+}

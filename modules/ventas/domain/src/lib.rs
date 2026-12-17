@@ -20,7 +20,7 @@ pub use captura::{Captura, MAX_BYTES_CAPTURA, TipoCaptura};
 pub use cobro::{Cobro, EstadoCobro, EtapaCobranza, Separacion};
 pub use enlace::{EnlacePago, MAX_URL};
 pub use error::ErrorVentas;
-pub use excepciones::{Excepcion, PagoNeto, excepcion_de};
+pub use excepciones::{Excepcion, PagoNeto, excepcion_de, excepcion_de_anulado};
 pub use monto::{MAX_CENTIMOS, Moneda, Monto};
 pub use pago::{EstadoPago, Pago, PagoGuardado, Via};
 pub use pedido::{EstadoPedido, ItemPedido, Pedido};

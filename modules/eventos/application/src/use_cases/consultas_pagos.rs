@@ -1,4 +1,5 @@
-//! Las tres vistas de pagos de los eventos (plan §4): excepciones (duplicado y monto distinto), pagos confirmados y cobranza. Eventos
+//! Las tres vistas de pagos de los eventos (plan §4): excepciones (duplicado, monto distinto y anulado con dinero), pagos
+//! confirmados y cobranza, leídas por lotes. Eventos
 //! sirve estas vistas porque conoce la separación, el límite de pago y la persona; los pagos, los enlaces y la excepción los calcula
 //! ventas y llegan con el cobro, en un solo viaje para todas las inscripciones. Solo leen. Basta `pagos:validar` o `eventos:manejar`.
 
@@ -10,11 +11,13 @@ use crate::ports::outbound::{
     LeerEventos, LeerInscritos, LeerMarcasVisibles, LeerProductos, PreguntaDeCobro, Reloj,
 };
 use crate::vista::{CobranzaVista, EventoResumidoVista, ExcepcionVista, InscritoVista, PagoConfirmadoVista};
-use eventos_api::ProductoId;
+use eventos_api::{InscripcionId, ProductoId};
 use kernel::{Actor, ContactoId, EmpresaId, Limite, Permiso};
 use std::collections::HashMap;
+use time::OffsetDateTime;
 
-/// Cuántas inscripciones de pago como máximo se revisan en una vista (las más nuevas): acota el trabajo (ARCH-07).
+/// Cuántas inscripciones de pago se leen por lote (ARCH-07). Las vistas recorren los lotes que hagan falta, así que ninguna
+/// excepción queda fuera por el tamaño del lote.
 pub const TOPE_DE_INSCRIPCIONES_REVISADAS: u32 = 500;
 
 /// Quién puede ver estas vistas: quien valida pagos (Atención al cliente) o quien maneja eventos (Gerencia).
@@ -26,6 +29,16 @@ struct FilaDePago {
     evento: EventoResumidoVista,
     cobro: Option<CobroLeido>,
 }
+
+/// Lo que sirve para todos los lotes: los eventos visibles, sus nombres y su separación.
+struct ContextoDePago {
+    ids: Vec<ProductoId>,
+    nombres: HashMap<ProductoId, String>,
+    separaciones: HashMap<ProductoId, u8>,
+}
+
+/// Dónde sigue el lote siguiente: la hora de registro y el id de la última inscripción leída.
+type Cursor = Option<(OffsetDateTime, InscripcionId)>;
 
 impl<E, M, R, P, L, LI, LE, CT, C, CP> ConsultasDeEventos<E, M, R, P, L, LI, LE, CT, C, CP>
 where
@@ -40,13 +53,12 @@ where
     C: LeerCobros,
     CP: LeerCompras,
 {
-    /// Las inscripciones de pago de los eventos de las marcas que ve la persona, con su persona y su cobro: cuatro viajes en total
-    /// (productos, inscripciones, separaciones y contactos) más uno a ventas para todos los cobros, sin N+1.
-    async fn filas_de_pago(
+    /// Decide el acceso y lee una sola vez los eventos de las marcas que ve la persona con su separación. `None` si no ve ninguno.
+    async fn contexto_de_pago(
         &self,
         actor: &Actor,
         empresa: EmpresaId,
-    ) -> Result<Vec<FilaDePago>, ErrorDeEventos> {
+    ) -> Result<Option<ContextoDePago>, ErrorDeEventos> {
         let marcas = self
             .entorno
             .decidir_alguno(actor, empresa, &PERMISOS_DE_PAGOS)
@@ -54,24 +66,43 @@ where
         let productos = self.productos.de_eventos_visibles(empresa, &marcas).await?;
         let ids: Vec<ProductoId> = productos.iter().map(|p| p.id).collect();
         if ids.is_empty() {
-            return Ok(Vec::new());
+            return Ok(None);
         }
-        let filas = self
-            .inscritos
-            .de_pago_de_eventos(empresa, &ids, TOPE_DE_INSCRIPCIONES_REVISADAS)
-            .await?;
-        let separaciones: HashMap<ProductoId, u8> = self
+        let separaciones = self
             .eventos
             .separaciones(empresa, &ids)
             .await?
             .into_iter()
             .collect();
+        let nombres = productos.into_iter().map(|p| (p.id, p.nombre)).collect();
+        Ok(Some(ContextoDePago {
+            ids,
+            nombres,
+            separaciones,
+        }))
+    }
+
+    /// Un lote de inscripciones de pago con su persona y su cobro: tres viajes (inscripciones, cobros de ventas y contactos), sin
+    /// N+1. Devuelve también el cursor del lote siguiente (`None` si fue el último).
+    async fn lote_de_pago(
+        &self,
+        empresa: EmpresaId,
+        ctx: &ContextoDePago,
+        despues: Cursor,
+    ) -> Result<(Vec<FilaDePago>, Cursor), ErrorDeEventos> {
+        let filas = self
+            .inscritos
+            .de_pago_de_eventos(empresa, &ctx.ids, TOPE_DE_INSCRIPCIONES_REVISADAS, despues)
+            .await?;
+        let siguiente = (filas.len() >= TOPE_DE_INSCRIPCIONES_REVISADAS as usize)
+            .then(|| filas.last().map(|f| (f.inscrito.registrada_en, f.inscrito.id)))
+            .flatten();
         let preguntas: Vec<PreguntaDeCobro> = filas
             .iter()
             .filter_map(|f| {
                 f.inscrito.pedido_item.map(|item| PreguntaDeCobro {
                     item,
-                    porcentaje_separacion: separaciones.get(&f.producto).copied().unwrap_or(0),
+                    porcentaje_separacion: ctx.separaciones.get(&f.producto).copied().unwrap_or(0),
                     limite_pago: f.inscrito.limite_pago,
                 })
             })
@@ -97,9 +128,7 @@ where
                 .map(|c| (c.id, contacto_vista(c)))
                 .collect()
         };
-        let nombres: HashMap<ProductoId, &str> =
-            productos.iter().map(|p| (p.id, p.nombre.as_str())).collect();
-        Ok(filas
+        let filas = filas
             .into_iter()
             .map(|f| {
                 let cobro = f.inscrito.pedido_item.and_then(|i| cobros.get(&i)).cloned();
@@ -108,65 +137,63 @@ where
                     personas.get(&f.inscrito.contacto).cloned(),
                     cobro.as_ref().map(cobro_vista),
                 );
-                let nombre = nombres.get(&f.producto).copied().unwrap_or_default().to_owned();
                 FilaDePago {
                     vista,
                     evento: EventoResumidoVista {
                         producto: f.producto,
-                        nombre,
+                        nombre: ctx.nombres.get(&f.producto).cloned().unwrap_or_default(),
                     },
                     cobro,
                 }
             })
-            .collect())
+            .collect();
+        Ok((filas, siguiente))
     }
 
-    /// Las excepciones de pago: duplicado (se devuelve el repetido con un reembolso) y monto distinto (se pide la diferencia con
-    /// un enlace). Las calcula ventas; aquí se les suma la persona y el evento.
+    /// Recorre las inscripciones de pago lote por lote, de la más nueva a la más vieja, y le pasa cada una a `tomar` hasta que
+    /// devuelva `false` o no queden más. Lo usan las tres vistas con [`Self::contexto_de_pago`] y [`Self::lote_de_pago`].
+    async fn recorrer_pagos(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        mut tomar: impl FnMut(FilaDePago) -> bool + Send,
+    ) -> Result<(), ErrorDeEventos> {
+        let Some(ctx) = self.contexto_de_pago(actor, empresa).await? else {
+            return Ok(());
+        };
+        let mut despues = None;
+        loop {
+            let (filas, siguiente) = self.lote_de_pago(empresa, &ctx, despues).await?;
+            for fila in filas {
+                if !tomar(fila) {
+                    return Ok(());
+                }
+            }
+            match siguiente {
+                Some(cursor) => despues = Some(cursor),
+                None => return Ok(()),
+            }
+        }
+    }
+
+    /// Las excepciones de pago: duplicado (se devuelve el repetido con un reembolso), monto distinto (se pide la diferencia con
+    /// un enlace) y pedido anulado con dinero cobrado (se devuelve). Las calcula ventas; aquí se les suma la persona y el evento.
     pub async fn excepciones_de_pago(
         &self,
         actor: &Actor,
         empresa: EmpresaId,
         limite: Limite,
     ) -> Result<Vec<ExcepcionVista>, ErrorDeEventos> {
-        let filas = self.filas_de_pago(actor, empresa).await?;
-        Ok(filas
-            .into_iter()
-            .filter_map(|f| {
-                let cobro = f.cobro?;
-                let moneda = cobro.moneda;
-                Some(match cobro.excepcion? {
-                    ExcepcionLeida::Duplicado { pago, monto_centavos } => ExcepcionVista {
-                        tipo: "duplicado",
-                        detalle: format!("Pagó dos veces {}", monto_texto(monto_centavos, moneda)),
-                        pago: Some(pago),
-                        monto_centavos: Some(monto_centavos),
-                        pagado_centavos: None,
-                        total_centavos: None,
-                        inscripcion: f.vista,
-                        evento: f.evento,
-                    },
-                    ExcepcionLeida::MontoDistinto {
-                        pagado_centavos,
-                        total_centavos,
-                    } => ExcepcionVista {
-                        tipo: "monto",
-                        detalle: format!(
-                            "Pagó {} de {}",
-                            monto_texto(pagado_centavos, moneda),
-                            monto_texto(total_centavos, moneda)
-                        ),
-                        pago: None,
-                        monto_centavos: None,
-                        pagado_centavos: Some(pagado_centavos),
-                        total_centavos: Some(total_centavos),
-                        inscripcion: f.vista,
-                        evento: f.evento,
-                    },
-                })
-            })
-            .take(usize::from(limite.valor()))
-            .collect())
+        let tope = usize::from(limite.valor());
+        let mut salida = Vec::new();
+        self.recorrer_pagos(actor, empresa, |f| {
+            if let Some(e) = excepcion_vista(f) {
+                salida.push(e);
+            }
+            salida.len() < tope
+        })
+        .await?;
+        Ok(salida)
     }
 
     /// Los pagos aprobados de las inscripciones, del más nuevo al más viejo.
@@ -176,7 +203,12 @@ where
         empresa: EmpresaId,
         limite: Limite,
     ) -> Result<Vec<PagoConfirmadoVista>, ErrorDeEventos> {
-        let filas = self.filas_de_pago(actor, empresa).await?;
+        let mut filas = Vec::new();
+        self.recorrer_pagos(actor, empresa, |f| {
+            filas.push(f);
+            true
+        })
+        .await?;
         let mut pagos: Vec<PagoConfirmadoVista> = filas
             .into_iter()
             .flat_map(|f| {
@@ -203,7 +235,8 @@ where
         Ok(pagos)
     }
 
-    /// La cobranza: cada inscripción de pago con su etapa, su saldo y su límite; con `etapa` solo las de esa etapa.
+    /// La cobranza: cada inscripción de pago no cancelada con su etapa, su saldo y su límite; con `etapa` solo las de esa etapa.
+    /// Lo cobrado de una cancelada no se cobra: sale en las excepciones para devolverlo.
     pub async fn cobranza(
         &self,
         actor: &Actor,
@@ -211,19 +244,73 @@ where
         etapa: Option<&str>,
         limite: Limite,
     ) -> Result<Vec<CobranzaVista>, ErrorDeEventos> {
-        let filas = self.filas_de_pago(actor, empresa).await?;
-        Ok(filas
-            .into_iter()
-            .filter(|f| match (etapa, &f.vista.cobro) {
-                (Some(e), Some(c)) => c.etapa == e,
-                (Some(_), None) => false,
-                (None, c) => c.is_some(),
-            })
-            .map(|f| CobranzaVista {
-                inscripcion: f.vista,
-                evento: f.evento,
-            })
-            .take(usize::from(limite.valor()))
-            .collect())
+        let tope = usize::from(limite.valor());
+        let mut salida = Vec::new();
+        self.recorrer_pagos(actor, empresa, |f| {
+            let entra = f.vista.estado != "cancelada"
+                && match (etapa, &f.vista.cobro) {
+                    (Some(e), Some(c)) => c.etapa == e,
+                    (Some(_), None) => false,
+                    (None, c) => c.is_some(),
+                };
+            if entra {
+                salida.push(CobranzaVista {
+                    inscripcion: f.vista,
+                    evento: f.evento,
+                });
+            }
+            salida.len() < tope
+        })
+        .await?;
+        Ok(salida)
     }
+}
+
+/// La excepción de una inscripción de pago, si su cobro trae una, con la persona y el evento. La usa
+/// [`ConsultasDeEventos::excepciones_de_pago`].
+fn excepcion_vista(f: FilaDePago) -> Option<ExcepcionVista> {
+    let cobro = f.cobro?;
+    let moneda = cobro.moneda;
+    Some(match cobro.excepcion? {
+        ExcepcionLeida::Duplicado { pago, monto_centavos } => ExcepcionVista {
+            tipo: "duplicado",
+            detalle: format!("Pagó dos veces {}", monto_texto(monto_centavos, moneda)),
+            pago: Some(pago),
+            monto_centavos: Some(monto_centavos),
+            pagado_centavos: None,
+            total_centavos: None,
+            inscripcion: f.vista,
+            evento: f.evento,
+        },
+        ExcepcionLeida::MontoDistinto {
+            pagado_centavos,
+            total_centavos,
+        } => ExcepcionVista {
+            tipo: "monto",
+            detalle: format!(
+                "Pagó {} de {}",
+                monto_texto(pagado_centavos, moneda),
+                monto_texto(total_centavos, moneda)
+            ),
+            pago: None,
+            monto_centavos: None,
+            pagado_centavos: Some(pagado_centavos),
+            total_centavos: Some(total_centavos),
+            inscripcion: f.vista,
+            evento: f.evento,
+        },
+        ExcepcionLeida::PedidoAnulado { pagado_centavos } => ExcepcionVista {
+            tipo: "anulado",
+            detalle: format!(
+                "Se canceló con {} pagado: hay que devolverlo",
+                monto_texto(pagado_centavos, moneda)
+            ),
+            pago: None,
+            monto_centavos: None,
+            pagado_centavos: Some(pagado_centavos),
+            total_centavos: None,
+            inscripcion: f.vista,
+            evento: f.evento,
+        },
+    })
 }

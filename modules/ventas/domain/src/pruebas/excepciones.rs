@@ -150,3 +150,33 @@ fn un_yape_validado_cuenta_como_cualquier_pago_aprobado() {
         Some(Excepcion::Duplicado { .. })
     ));
 }
+
+#[test]
+fn un_pedido_anulado_con_dinero_cobrado_es_excepcion_hasta_que_se_pide_devolverlo() {
+    // Aceptación: 020-V13
+    use crate::{Moneda, PagoNeto, excepcion_de_anulado};
+    let neto = |id: u128, monto: i64, registrado: i64| PagoNeto {
+        id: uuid::Uuid::from_u128(id),
+        monto: pen(monto),
+        registrado: pen(registrado),
+    };
+    assert_eq!(
+        excepcion_de_anulado(Moneda::Pen, &[]).unwrap(),
+        None,
+        "sin pagos no hay nada que devolver"
+    );
+    assert_eq!(
+        excepcion_de_anulado(Moneda::Pen, &[neto(1, 14_000, 0), neto(2, 5_000, 0)]).unwrap(),
+        Some(Excepcion::PedidoAnulado { pagado: pen(19_000) })
+    );
+    assert_eq!(
+        excepcion_de_anulado(Moneda::Pen, &[neto(1, 14_000, 4_000)]).unwrap(),
+        Some(Excepcion::PedidoAnulado { pagado: pen(10_000) }),
+        "lo ya pedido devolver no cuenta"
+    );
+    assert_eq!(
+        excepcion_de_anulado(Moneda::Pen, &[neto(1, 14_000, 14_000)]).unwrap(),
+        None,
+        "devolución registrada por todo: la alerta se apaga"
+    );
+}

@@ -7,6 +7,7 @@
 use crate::filas::{FilaInscripcion, columnas_de_inscripcion, corrupto};
 use crate::inscripciones::aplicar_cambio;
 use eventos_application::ErrorGuardar;
+use eventos_domain::EstadoInscripcion;
 use kernel::{Autor, EmpresaId, ErrorAlmacen};
 use plataforma::bd::error_almacen;
 use sqlx::{PgConnection, PgPool};
@@ -19,8 +20,9 @@ enum Paso {
     Cancelar,
 }
 
-/// Aplica un paso a las inscripciones de esos ítems que aún pueden darlo. Devuelve cuántas cambiaron. Una inscripción que ya
-/// estaba confirmada (o cancelada) no cambia ni falla: el segundo pago de un pedido no repite la confirmación.
+/// Aplica un paso a las inscripciones de esos ítems. Devuelve cuántas cambiaron. Una inscripción que ya estaba confirmada (o
+/// cancelada) no cambia ni falla: el segundo pago de un pedido no repite la confirmación. Confirmar una cancelada falla y deshace
+/// el cambio de ventas (aclarado 22).
 async fn aplicar(
     c: &mut PgConnection,
     empresa: EmpresaId,
@@ -43,12 +45,21 @@ async fn aplicar(
     for fila in filas {
         let cargada = fila.a_dominio()?;
         let mut despues = cargada.inscripcion.clone();
-        let resultado = match paso {
-            Paso::Confirmar => despues.confirmar(),
-            Paso::Cancelar => despues.cancelar(),
-        };
-        if resultado.is_err() {
-            continue;
+        let estado = cargada.inscripcion.estado();
+        match (paso, estado) {
+            // Ya estaba como se pide: el segundo pago no repite la confirmación, ni un segundo anulado la cancelación.
+            (Paso::Confirmar, EstadoInscripcion::Confirmada)
+            | (Paso::Cancelar, EstadoInscripcion::Cancelada) => continue,
+            // Un pago aprobado sobre una inscripción cancelada no se salta en silencio: se deshace todo el cambio de ventas. No
+            // debería llegar aquí (cancelar anula el pedido y un pedido anulado no aprueba pagos), así que es una falla.
+            (Paso::Confirmar, EstadoInscripcion::Cancelada) => {
+                return Err(ErrorAlmacen::Interno(format!(
+                    "se aprobó un pago de la inscripción cancelada {}",
+                    cargada.id.valor()
+                )));
+            }
+            (Paso::Confirmar, _) => despues.confirmar().map_err(corrupto)?,
+            (Paso::Cancelar, _) => despues.cancelar().map_err(corrupto)?,
         }
         aplicar_cambio(
             c,

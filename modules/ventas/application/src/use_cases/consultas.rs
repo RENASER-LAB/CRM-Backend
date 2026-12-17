@@ -12,7 +12,7 @@ use ventas_api::{
 };
 use ventas_domain::{
     Cobro, EstadoCobro, EstadoPago, EtapaCobranza, Excepcion, PagoNeto, Separacion, TipoProducto,
-    excepcion_de,
+    excepcion_de, excepcion_de_anulado,
 };
 
 /// Las consultas, genéricas sobre los puertos de lectura (DIP).
@@ -80,6 +80,9 @@ fn excepcion_api(e: Excepcion) -> ExcepcionLeida {
             pagado_centimos: pagado.centimos(),
             total_centimos: total.centimos(),
         },
+        Excepcion::PedidoAnulado { pagado } => ExcepcionLeida::PedidoAnulado {
+            pagado_centimos: pagado.centimos(),
+        },
     }
 }
 
@@ -98,7 +101,7 @@ fn producto_api(p: ProductoDeLista) -> ProductoLeido {
 }
 
 /// Arma el cobro de un ítem con la regla del dominio: [`Cobro::de_cifras`] para el estado y la etapa, y [`excepcion_de`] con sus
-/// pagos aprobados para la excepción.
+/// pagos aprobados para la excepción ([`excepcion_de_anulado`] si el pedido está anulado: lo cobrado se devuelve).
 fn cobro_de_cifras(
     c: &CifrasDeCobro,
     p: &PreguntaDeCobro,
@@ -116,7 +119,12 @@ fn cobro_de_cifras(
             registrado: g.reembolsado,
         })
         .collect();
-    let excepcion = excepcion_de(c.total, separacion, &netos).map_err(dato)?;
+    let excepcion = if c.anulado {
+        excepcion_de_anulado(c.total.moneda(), &netos)
+    } else {
+        excepcion_de(c.total, separacion, &netos)
+    }
+    .map_err(dato)?;
     Ok(CobroLeido {
         item: c.item,
         pedido: c.pedido,

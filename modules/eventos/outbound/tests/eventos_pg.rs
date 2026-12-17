@@ -284,32 +284,6 @@ async fn un_cambio_sobre_una_inscripcion_que_ya_cambio_es_conflicto() {
     );
 }
 
-/// Un evento de 1 cupo ocupado por el contacto 0, que luego se cancela: queda 1 cupo libre y los demás esperan.
-async fn con_un_cupo_libre(b: &Bases, e: &Entorno) -> eventos_application::EventoCreado {
-    let ev = crear_evento(b, e, "Taller", 0, Some(1)).await;
-    let w = escritura(b);
-    let h = w
-        .inscribir(e.empresa, &autor(), &pedida(&ev, e.contactos[0], 0, true))
-        .await
-        .unwrap();
-    let antes = CargarInscripcion::por_id(&w, e.empresa, h.id)
-        .await
-        .unwrap()
-        .unwrap()
-        .inscripcion;
-    let mut cancelada = antes.clone();
-    cancelada.cancelar().unwrap();
-    GuardarInscripcion::guardar_cambio(&w, e.empresa, &autor(), h.id, &antes, &cancelada)
-        .await
-        .unwrap();
-    for (i, c) in e.contactos.iter().enumerate().skip(1) {
-        w.anotar(e.empresa, &autor(), ev.fecha, *c, hora(i64::try_from(i).unwrap()))
-            .await
-            .unwrap();
-    }
-    ev
-}
-
 #[tokio::test]
 async fn dos_ofertas_a_la_vez_no_ofrecen_el_mismo_cupo() {
     // Aceptación: 020-E9
@@ -638,7 +612,7 @@ async fn las_inscripciones_de_pago_de_varios_eventos_salen_en_una_consulta_con_s
     w.inscribir(e.empresa, &autor(), &pedida(&gratis, e.contactos[0], 0, true))
         .await
         .unwrap();
-    // Una cancelada no cuenta.
+    // Se cancela la segunda (su pedido se anula en la misma transacción).
     let antes = CargarInscripcion::por_id(&w, e.empresa, c.id)
         .await
         .unwrap()
@@ -650,12 +624,23 @@ async fn las_inscripciones_de_pago_de_varios_eventos_salen_en_una_consulta_con_s
         .await
         .unwrap();
     let l = lectura(&b);
-    let filas = LeerInscritos::de_pago_de_eventos(&l, e.empresa, &[pago.producto, gratis.producto], 500)
+    let filas =
+        LeerInscritos::de_pago_de_eventos(&l, e.empresa, &[pago.producto, gratis.producto], 500, None)
+            .await
+            .unwrap();
+    // Sin la gratuita (no hay pedido); la cancelada sí viene (lo cobrado se devuelve, aclarado 22), primero por ser la más nueva.
+    let ids: Vec<_> = filas.iter().map(|f| f.inscrito.id).collect();
+    assert_eq!(ids, vec![c.id, a.id]);
+    assert_eq!(filas[1].inscrito.pedido_item, a.pedido_item);
+    // Por lotes: uno de 1 y el siguiente después del cursor, sin repetir ni saltar.
+    let primero = LeerInscritos::de_pago_de_eventos(&l, e.empresa, &[pago.producto], 1, None)
         .await
         .unwrap();
-    assert_eq!(filas.len(), 1, "sin la gratuita (no hay pedido) ni la cancelada");
-    assert_eq!((filas[0].producto, filas[0].inscrito.id), (pago.producto, a.id));
-    assert_eq!(filas[0].inscrito.pedido_item, a.pedido_item);
+    let cursor = (primero[0].inscrito.registrada_en, primero[0].inscrito.id);
+    let segundo = LeerInscritos::de_pago_de_eventos(&l, e.empresa, &[pago.producto], 1, Some(cursor))
+        .await
+        .unwrap();
+    assert_eq!((primero[0].inscrito.id, segundo[0].inscrito.id), (c.id, a.id));
     let separaciones = LeerEventos::separaciones(&l, e.empresa, &[pago.producto, gratis.producto])
         .await
         .unwrap();

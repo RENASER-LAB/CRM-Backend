@@ -2,7 +2,7 @@
 
 use crate::cobro::Separacion;
 use crate::error::ErrorVentas;
-use crate::monto::Monto;
+use crate::monto::{Moneda, Monto};
 use uuid::Uuid;
 
 /// Lo que el asesor debe resolver en un pedido. Un cobro normal no tiene excepción.
@@ -12,6 +12,9 @@ pub enum Excepcion {
     Duplicado { pago: Uuid, monto: Monto },
     /// Lo pagado no es ni el total ni la separación: se pide la diferencia con un enlace de pago.
     MontoDistinto { pagado: Monto, total: Monto },
+    /// El pedido se anuló (se canceló su inscripción) con dinero cobrado que aún no se pidió devolver: se devuelve con un
+    /// reembolso (aclarado 22 de la spec 020).
+    PedidoAnulado { pagado: Monto },
 }
 
 /// Un pago aprobado con lo que ya se pidió devolver de él (reembolsos aprobados o no). Es un dato plano para detectar excepciones
@@ -46,6 +49,21 @@ pub fn excepcion_de(
     }
     let minimo = total.porcentaje_hacia_arriba(separacion.porcentaje())?;
     Ok(detectar(total, proyectado, minimo, &efectivos))
+}
+
+/// La excepción de un pedido anulado: lo que queda de sus pagos aprobados sin lo devuelto ni lo por devolver. Si queda algo, es
+/// [`Excepcion::PedidoAnulado`]; si ya se pidió devolver todo, no hay excepción. Los `pagos` son solo los aprobados. Lo usan
+/// las consultas de cobro en lugar de [`excepcion_de`] cuando el pedido está anulado.
+pub fn excepcion_de_anulado(moneda: Moneda, pagos: &[PagoNeto]) -> Result<Option<Excepcion>, ErrorVentas> {
+    let mut queda = Monto::cero(moneda);
+    for p in pagos {
+        let efectivo = p
+            .monto
+            .restar(p.registrado)
+            .map_err(|_| ErrorVentas::ReembolsoExcedido)?;
+        queda = queda.sumar(efectivo)?;
+    }
+    Ok((!queda.es_cero()).then_some(Excepcion::PedidoAnulado { pagado: queda }))
 }
 
 /// Busca la excepción con lo ya calculado: primero el duplicado (el pago que repite el monto de uno anterior, si lo pagado pasa

@@ -11,8 +11,7 @@ use ventas_domain::{EstadoPago, EstadoPedido, Pago, Producto};
 
 /// El `INSERT` en `ventas.auditoria`.
 pub(crate) const SQL_INSERTAR: &str = plataforma::sql_insertar_auditoria!("ventas");
-/// El `SELECT` de una página de `ventas.auditoria`.
-#[allow(dead_code)]
+/// El `SELECT` de una página de `ventas.auditoria`, para `GET …/auditoria` (lo usa la lectura de ventas).
 pub(crate) const SQL_LEER: &str = plataforma::sql_leer_auditoria!("ventas");
 
 const PRODUCTO: &str = "producto";

@@ -2,7 +2,7 @@
 //! dará el SQL (embudo contado, alcance contado, sin guardar nada calculado).
 
 use super::{Estado, Memoria};
-use eventos_api::ProductoId;
+use eventos_api::{InscripcionId, ProductoId};
 use eventos_application::{
     AsistenteLeido, ContadorLeido, EmbudoLeido, EsperaLeida, EventoLeido, FechaLeida, InscritoDeProducto,
     InscritoLeido, LeerEspera, LeerEventos, LeerInscritos, Periodo, RecordatorioLeido, ResumenLeido,
@@ -201,6 +201,7 @@ impl LeerInscritos for Memoria {
         _empresa: EmpresaId,
         productos: &[ProductoId],
         tope: u32,
+        despues: Option<(OffsetDateTime, InscripcionId)>,
     ) -> Result<Vec<InscritoDeProducto>, ErrorAlmacen> {
         let e = self.estado();
         let mut filas: Vec<_> = e
@@ -209,10 +210,11 @@ impl LeerInscritos for Memoria {
             .filter(|f| {
                 productos.contains(&f.producto)
                     && f.pedido_item.is_some()
-                    && f.inscripcion.estado() != EstadoInscripcion::Cancelada
+                    && despues
+                        .is_none_or(|d| (f.inscripcion.registrada_en(), f.id.valor()) < (d.0, d.1.valor()))
             })
             .collect();
-        filas.sort_by_key(|f| std::cmp::Reverse(f.inscripcion.registrada_en()));
+        filas.sort_by_key(|f| std::cmp::Reverse((f.inscripcion.registrada_en(), f.id.valor())));
         Ok(filas
             .into_iter()
             .take(tope as usize)

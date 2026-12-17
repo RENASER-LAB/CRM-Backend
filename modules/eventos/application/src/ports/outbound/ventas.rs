@@ -56,6 +56,8 @@ pub enum ExcepcionLeida {
         pagado_centavos: i64,
         total_centavos: i64,
     },
+    /// La inscripción se canceló y su pedido se anuló con dinero cobrado: se devuelve con un reembolso (aclarado 22).
+    PedidoAnulado { pagado_centavos: i64 },
 }
 
 /// Un pago de un pedido tal como lo cuenta ventas.

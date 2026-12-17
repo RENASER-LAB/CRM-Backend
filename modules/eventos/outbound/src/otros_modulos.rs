@@ -124,6 +124,9 @@ fn cobro(c: ventas_api::CobroLeido) -> Result<CobroLeido, ErrorAlmacen> {
             pagado_centavos: pagado_centimos,
             total_centavos: total_centimos,
         },
+        ventas_api::ExcepcionLeida::PedidoAnulado { pagado_centimos } => ExcepcionLeida::PedidoAnulado {
+            pagado_centavos: pagado_centimos,
+        },
     });
     Ok(CobroLeido {
         item: PedidoItemId::desde(c.item.valor()),

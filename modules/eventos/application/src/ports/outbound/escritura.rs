@@ -32,6 +32,9 @@ pub enum ErrorGuardar {
     /// Otro cambio llegó antes: la fila ya no está como se leyó.
     #[error("cambió desde que se leyó")]
     Conflicto,
+    /// Ventas rechazó un dato (por ejemplo, un precio por encima de su máximo): `campo: motivo`.
+    #[error("{0}")]
+    DatoInvalido(String),
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }
@@ -161,6 +164,9 @@ pub struct NuevaInscripcionPedida {
     /// La moneda del producto: el pedido se crea en ella.
     pub moneda: Moneda,
     pub ahora: OffsetDateTime,
+    /// Quién crea el pedido: la persona del equipo de la empresa, o nadie si quien inscribe no es miembro (un admin de
+    /// plataforma); así no apunta a una membresía que no existe.
+    pub creado_por: Option<UsuarioId>,
 }
 
 /// Cómo quedó la inscripción creada.

@@ -93,12 +93,14 @@ type FilaDeEspera = (
 );
 
 impl LeerInscritos for LecturaEventosPg {
-    /// Las inscripciones no canceladas con pedido de todos esos eventos, de la más nueva a la más vieja, hasta `tope`.
+    /// Un lote de las inscripciones con pedido de todos esos eventos (canceladas incluidas), de la más nueva a la más vieja,
+    /// hasta `tope`, después de `despues` por (hora de registro, id).
     async fn de_pago_de_eventos(
         &self,
         empresa: EmpresaId,
         productos: &[ProductoId],
         tope: u32,
+        despues: Option<(OffsetDateTime, InscripcionId)>,
     ) -> Result<Vec<InscritoDeProducto>, ErrorAlmacen> {
         let ids: Vec<Uuid> = productos.iter().map(|p| p.valor()).collect();
         let mut tx = transaccion_de(&self.pool, empresa).await?;
@@ -106,12 +108,15 @@ impl LeerInscritos for LecturaEventosPg {
             "SELECT f.producto_id, ",
             columnas_de_inscrito!(),
             " FROM eventos.inscripciones i JOIN eventos.fechas_evento f ON f.empresa_id = i.empresa_id AND f.id = i.fecha_evento_id
-              WHERE i.empresa_id = $1 AND f.producto_id = ANY($2) AND i.pedido_item_id IS NOT NULL AND i.estado <> 'cancelada'
+              WHERE i.empresa_id = $1 AND f.producto_id = ANY($2) AND i.pedido_item_id IS NOT NULL
+                AND ($4::timestamptz IS NULL OR (i.registrada_en, i.id) < ($4, $5))
               ORDER BY i.registrada_en DESC, i.id DESC LIMIT $3"
         ))
         .bind(empresa.valor())
         .bind(&ids)
         .bind(i64::from(tope))
+        .bind(despues.map(|d| d.0))
+        .bind(despues.map(|d| d.1.valor()))
         .fetch_all(&mut *tx)
         .await
         .map_err(error_almacen)?;

@@ -152,13 +152,15 @@ pub struct InscritoDeProducto {
 
 /// Leer inscritos.
 pub trait LeerInscritos: Send + Sync {
-    /// Las inscripciones no canceladas con pedido (las de pago) de todos esos eventos, de la más nueva a la más vieja, hasta
-    /// `tope`: de ahí salen las vistas de excepciones, pagos confirmados y cobranza, en un solo viaje.
+    /// Un lote de las inscripciones con pedido (las de pago, también las canceladas: su dinero se devuelve) de todos esos
+    /// eventos, de la más nueva a la más vieja, hasta `tope`, empezando después de `despues` (la última del lote anterior, por
+    /// hora de registro e id). De ahí salen las vistas de excepciones, pagos confirmados y cobranza, lote por lote.
     fn de_pago_de_eventos(
         &self,
         empresa: EmpresaId,
         productos: &[ProductoId],
         tope: u32,
+        despues: Option<(OffsetDateTime, InscripcionId)>,
     ) -> impl Future<Output = Result<Vec<InscritoDeProducto>, ErrorAlmacen>> + Send;
 
     /// Quiénes llegaron a esos eventos, en un solo viaje (las inscripciones no canceladas con `llegada_en`).

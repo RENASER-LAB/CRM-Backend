@@ -12,8 +12,8 @@ use eventos_application::{
     NuevaInscripcionPedida,
 };
 use eventos_domain::{
-    CodigoEntrada, Cupos, EsperaDeCupo, Inscripcion, NuevaInscripcion, Oferta, alcanza_para,
-    cupos_libres_de_cifras,
+    CodigoEntrada, Cupos, EsperaDeCupo, EstadoInscripcion, Inscripcion, NuevaInscripcion, Oferta,
+    alcanza_para, cupos_libres_de_cifras,
 };
 use kernel::{Autor, EmpresaId, ErrorAlmacen};
 use plataforma::bd::{error_almacen, transaccion_de, viola_unica};
@@ -21,7 +21,7 @@ use serde_json::json;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use ventas_api::{ItemNuevo, PedidoNuevo};
+use ventas_api::{ItemNuevo, ItemPedidoId, PedidoNuevo};
 
 /// Lo que dicen las ofertas de la lista de una fecha, para contar las vigentes con el dominio.
 pub(crate) async fn ofertas_vigentes(
@@ -211,7 +211,7 @@ impl<V: VentasEnTransaccion> GuardarInscripcion for EscrituraEventosPg<V> {
             let pedido = PedidoNuevo {
                 contacto: p.contacto,
                 oportunidad: None,
-                creado_por: autor.usuario(),
+                creado_por: p.creado_por,
                 moneda: crate::escritura::codigo_de_moneda(p.moneda).into(),
                 items: vec![ItemNuevo {
                     producto: ventas_api::ProductoId::desde(p.producto.valor()),
@@ -284,9 +284,40 @@ impl<V: VentasEnTransaccion> GuardarInscripcion for EscrituraEventosPg<V> {
     ) -> Result<(), ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         aplicar_cambio(&mut tx, empresa, autor, id.valor(), antes, despues).await?;
+        let se_cancela = despues.estado() == EstadoInscripcion::Cancelada
+            && antes.estado() != EstadoInscripcion::Cancelada;
+        if se_cancela {
+            anular_su_pedido(&mut tx, &self.ventas, empresa, autor, id).await?;
+        }
         tx.commit().await.map_err(error_almacen)?;
         Ok(())
     }
+}
+
+/// Al cancelar una inscripción con pedido, anula ese pedido en la MISMA transacción (aclarado 22): lo cobrado queda como excepción
+/// para devolverlo y ningún pago suyo se puede aprobar. Una gratuita no tiene pedido. Lo usa `guardar_cambio`.
+async fn anular_su_pedido<V: VentasEnTransaccion>(
+    tx: &mut PgConnection,
+    ventas: &V,
+    empresa: EmpresaId,
+    autor: &Autor,
+    id: InscripcionId,
+) -> Result<(), ErrorGuardar> {
+    let item: Option<Uuid> = sqlx::query_scalar(
+        "SELECT pedido_item_id FROM eventos.inscripciones WHERE empresa_id = $1 AND id = $2",
+    )
+    .bind(empresa.valor())
+    .bind(id.valor())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(error_almacen)?;
+    if let Some(item) = item {
+        ventas
+            .anular_pedido_del_item(tx, empresa, autor, ItemPedidoId::desde(item))
+            .await
+            .map_err(error_de_ventas)?;
+    }
+    Ok(())
 }
 
 /// El `UPDATE` de un cambio de inscripción con la comparación con el estado de antes, y su auditoría. Lo usan `guardar_cambio` y

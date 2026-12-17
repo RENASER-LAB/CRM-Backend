@@ -2,8 +2,11 @@
 //! sin cargar entidades del dominio ni escribir. Implementa [`LeerCobros`], [`LeerProductos`] y [`LeerCompras`]. Los montos
 //! salen en céntimos.
 
+use crate::auditoria::SQL_LEER;
 use crate::filas::{FilaProductoConId, corrupto, monto};
-use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
+use kernel::{
+    ConsultaAuditoria, CursorAuditoria, EmpresaId, ErrorAlmacen, Limite, MarcaId, RegistroAuditoria,
+};
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
@@ -38,6 +41,7 @@ struct FilaCifras {
     pagado: i64,
     enlace_enviado: bool,
     enlaces: i64,
+    anulado: bool,
 }
 
 /// Un pago de un pedido con lo que ya se pidió devolver de él.
@@ -65,7 +69,7 @@ impl LeerCobros for LecturaVentasPg {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let ids: Vec<Uuid> = items.iter().map(|i| i.valor()).collect();
         let filas: Vec<FilaCifras> = sqlx::query_as(
-            "SELECT i.id AS item, i.pedido_id AS pedido, p.moneda::text AS moneda,
+            "SELECT i.id AS item, i.pedido_id AS pedido, p.moneda::text AS moneda, p.estado = 'anulado' AS anulado,
                     (SELECT COALESCE(SUM((x.precio_unitario * x.cantidad - x.descuento) * 100), 0)::bigint
                        FROM ventas.pedido_items x WHERE x.empresa_id = i.empresa_id AND x.pedido_id = i.pedido_id) AS total,
                     (SELECT COALESCE(SUM(g.monto) FILTER (WHERE g.estado = 'aprobado'), 0) * 100
@@ -112,6 +116,7 @@ impl LeerCobros for LecturaVentasPg {
                     enlace_enviado: f.enlace_enviado,
                     enlaces: u32::try_from(f.enlaces).map_err(corrupto)?,
                     pagos: suyos.map(|g| pago_de(g, moneda)).collect::<Result<_, _>>()?,
+                    anulado: f.anulado,
                 })
             })
             .collect()
@@ -255,5 +260,18 @@ impl LeerComprobantes for LecturaVentasPg {
             comprobante,
             marcas: marcas.into_iter().map(MarcaId::desde).collect(),
         }))
+    }
+}
+
+impl ConsultaAuditoria for LecturaVentasPg {
+    /// La auditoría de la empresa en `ventas.auditoria`, con [`plataforma::auditoria::leer`]: una página por cursor
+    /// `(creado_en, id)` dentro de una transacción fijada a la empresa. Solo lee. La junta `apps/api` con la de los demás módulos.
+    async fn auditoria(
+        &self,
+        empresa: EmpresaId,
+        despues: Option<CursorAuditoria>,
+        limite: Limite,
+    ) -> Result<Vec<RegistroAuditoria>, ErrorAlmacen> {
+        plataforma::auditoria::leer(&self.pool, SQL_LEER, empresa, despues, limite).await
     }
 }

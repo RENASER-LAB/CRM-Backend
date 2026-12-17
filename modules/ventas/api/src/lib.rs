@@ -141,6 +141,8 @@ pub enum ExcepcionLeida {
         pagado_centimos: i64,
         total_centimos: i64,
     },
+    /// El pedido se anuló con dinero cobrado que aún no se pidió devolver: se devuelve con un reembolso.
+    PedidoAnulado { pagado_centimos: i64 },
 }
 
 /// Un pago del pedido, como lo muestran «Por evento» y «Automáticos»: los confirmados por pasarela son los aprobados con vía

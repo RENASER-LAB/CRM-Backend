@@ -474,6 +474,7 @@ impl LeerCobros for Memoria {
                     enlace_enviado: false,
                     enlaces: 0,
                     pagos,
+                    anulado: p.pedido.estado() == ventas_domain::EstadoPedido::Anulado,
                 });
             }
         }
