@@ -135,6 +135,15 @@ Corto a propósito: lo viejo se borra (queda en git).
 - Decisiones del agente por confirmar con el dueño: `specs/013-fase-2-acceso/plan.md`, «Decisiones por confirmar» (vigencia de 7 días,
   `acceso` obligatorio, no borrar la cuenta de Keycloak al anular, enlace `/aceptar-invitacion` y `CRM_URL_APP`, token en el cuerpo del correo).
 
+## Revisión de la pieza B — 2026-12-17 (rama `feature/invitaciones`)
+- Issue #45 (013-R13): una sola regla (`Facultad::puede_cambiar_rol`) para cinco acciones: invitar, agregar, cambiar de rol, suspender y
+  reactivar; el adaptador la aplica dentro de la transacción que escribe, con el rol vigente. Topes de correo (013-R14): 5 envíos por
+  invitación, 1 minuto entre envíos y 50 invitaciones por empresa y día, en la base y a prueba de pedidos simultáneos (429).
+  El token del enlace va en el fragmento (`#token=`). Issue #58: notificaciones guarda el enlace en claro.
+- Local: aceptación, seguridad, `verificar.sh --rapido` y las pruebas de lo tocado en 0; la verificación completa y el E2E los corre el CI.
+  Seguridad vista fallando: reglas rotas (4 de usuarios y 6 de invitaciones fallaron), candado quitado (52 altas en vez de 50).
+- Sin proteger todavía (no inventado): suspenderse a uno mismo y dejar a la empresa sin Administrador.
+
 ## Siguiente paso
 - Login: 2.ª ronda del revisor, verificador, PR (base `fix/3-nombre-por-empresa`) y aprobación del dueño.
 - En paralelo, tres features desde el login, cada una en su worktree: los cinco tipos de prueba (004), OpenAPI con
