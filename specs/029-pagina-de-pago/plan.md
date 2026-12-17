@@ -1,4 +1,6 @@
-# 029 · Plan técnico (borrador, por aprobar)
+# 029 · Plan técnico
+
+**Estado:** aprobado por el dueño el 2026-12-17 (artifact https://claude.ai/artifact/LBXYn7D7qScMHxWnzVic1G), con sus respuestas de spec.md «Aclarado» 1 a 4. Va montado sobre la fase 5.
 
 ## 1. Dónde vive
 En el módulo `ventas` (spec 020), que ya tiene pedidos, enlaces de pago, pagos y capturas. Sin módulo nuevo. Va después de la
