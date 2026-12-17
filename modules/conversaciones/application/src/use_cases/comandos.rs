@@ -212,19 +212,6 @@ where
         self.guardar(actor, empresa, &cargado.conversacion, &cambio).await
     }
 
-    /// [`Conversacion::devolver_al_bot`] y [`Self::guardar`], con su pase hacia el bot.
-    async fn devolver_al_bot(
-        &self,
-        actor: &Actor,
-        empresa: EmpresaId,
-        chat: ConversacionId,
-    ) -> Result<ChatEstadoVista, ErrorChats> {
-        let persona = self.exigir(actor, empresa).await?;
-        let mut cargado = self.cargar(actor, empresa, chat).await?;
-        let cambio = cargado.conversacion.devolver_al_bot(persona)?;
-        self.guardar(actor, empresa, &cargado.conversacion, &cambio).await
-    }
-
     /// El motivo se valida con [`MotivoCierre::desde_texto`]; después [`Conversacion::resolver`] y [`Self::guardar`].
     async fn resolver(
         &self,

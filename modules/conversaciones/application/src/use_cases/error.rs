@@ -30,7 +30,7 @@ pub enum ErrorChats {
     LineaNoExiste,
     #[error("el id externo ya es de otro mensaje")]
     IdExternoRepetido,
-    /// Ya hay otro con ese valor (el teléfono o el `client_id` de un número, el nombre de una plantilla en su número).
+    /// Ya hay otro con ese valor (el teléfono de un número, el nombre de una plantilla en su número).
     #[error("ya existe otro con ese {0}")]
     YaExiste(&'static str),
     /// Lo que se quiere dar de alta ya es de OTRA empresa. Solo lo recibe admin-plataforma; el Administrador de una empresa recibe

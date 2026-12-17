@@ -70,7 +70,6 @@ pub struct EntradaLeida {
     pub tipo_o_etapa: &'static str,
     pub es_interaccion: bool,
     pub texto: Option<String>,
-    pub de_bot: bool,
     pub autor_id: Option<UsuarioId>,
 }
 

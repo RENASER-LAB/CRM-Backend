@@ -58,13 +58,13 @@
     },
     {
       "id": "F17",
-      "descripcion": "Chats (fase 3, pieza 2): bandeja de conversaciones sin bot. Números de WhatsApp con sus chats en espera; bandeja paginada por cursor con filtros por número, sección y búsqueda (nombre o dígitos); detalle con mensajes paginados, pase, calificación y notas; tomar (responsable del número), responder (ventana de 24 h y plantillas aprobadas), pasar con nota, devolver al bot, resolver con motivo y anotar; permisos chats:ver y chats:atender; cola de salida con arriendo que lee y confirma el bot externo; API del bot (/v1/bot) con una cuenta de servicio de Keycloak por número (mensaje entrante idempotente, pase a humano, calificación); marcar leído, reenviar un mensaje fallido y lista de asesores; el Administrador (chats:administrar) da de alta y edita números (marca, responsable y client_id), plantillas y respuestas rápidas, con versión y auditoría; seguridad por fila con FORCE, crm_app sin DELETE y auditoría en la misma transacción",
+      "descripcion": "Chats (fase 3, pieza 2): bandeja de conversaciones del equipo. Números de WhatsApp con sus chats en espera; bandeja paginada por cursor con filtros por número, sección y búsqueda (nombre o dígitos); detalle con mensajes paginados, pase y notas; tomar (responsable del número), responder (ventana de 24 h y plantillas aprobadas), pasar con nota, resolver con motivo y anotar; permisos chats:ver y chats:atender; cola de salida (los mensajes del equipo y las plantillas esperan a quien los envíe cuando se conecte WhatsApp); recepción de mensajes de un contacto como caso de uso interno sin ruta HTTP (chat nuevo siempre esperando); marcar leído, reenviar un mensaje fallido y lista de asesores; el Administrador (chats:administrar) da de alta y edita números (marca y responsable), plantillas y respuestas rápidas, con versión y auditoría; seguridad por fila con FORCE, crm_app sin DELETE y auditoría en la misma transacción",
       "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con dobles, integración contra PostgreSQL 18, seguridad demostrada fallando, topes de viajes y arquitectura) y scripts/e2e.sh en 0 con la sección «Chats»",
       "estado": "pasa"
     },
     {
       "id": "F18",
-      "descripcion": "Seguimiento (fase 4): oportunidades por etapa (nuevo, contactado, inscrito, asistio, cliente, perdido) con movimiento libre, historial y versión; cadencia fija de cuatro tareas (días 0, 1, 3 y 7); bandeja con estado calculado y alerta a los 15 minutos; kanban, ficha, tareas de hoy, resumen y rendimiento; cada persona ve lo suyo y con seguimiento:ver_todo toda la empresa; la primera interacción humana marca atendido_en y la del bot no; permisos seguimiento:ver, manejar y ver_todo; seguridad por fila con FORCE y crm_app sin DELETE; auditoría en la misma transacción",
+      "descripcion": "Seguimiento (fase 4): oportunidades por etapa (nuevo, contactado, inscrito, asistio, cliente, perdido) con movimiento libre, historial y versión; cadencia fija de cuatro tareas (días 0, 1, 3 y 7); bandeja con estado calculado y alerta a los 15 minutos; kanban, ficha, tareas de hoy, resumen y rendimiento; cada persona ve lo suyo y con seguimiento:ver_todo toda la empresa; la primera interacción humana marca atendido_en; permisos seguimiento:ver, manejar y ver_todo; seguridad por fila con FORCE y crm_app sin DELETE; auditoría en la misma transacción",
       "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con dobles, integración contra PostgreSQL 18, topes de viajes y arquitectura) y scripts/e2e.sh en 0 con la sección «Seguimiento»",
       "estado": "pasa"
     },
@@ -79,6 +79,12 @@
       "descripcion": "Agente de publicaciones (reemplaza a n8n): pedir carrusel, post o flyer por /v1; un trabajador supervisado redacta con la suscripción de ChatGPT (Rig), genera imágenes por el puente chatgpt o plantillas de render, las juzga con otra ruta, reintenta una vez y deja la publicación por aprobar con sus avisos; topes por marca, red y formato; sin cupo espera; la IA no escribe y se revisa de nuevo el permiso de quien pidió; marcas con hashtag y plantilla; biblioteca en español; cada empresa ve solo lo suyo, también en la base",
       "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con modelo doble, integración con PostgreSQL 18 y RLS rota a propósito) y scripts/e2e.sh en 0 con puente, render y ChatGPT falsos (6 publicaciones hasta por_aprobar)",
       "estado": "pasa"
+    },
+    {
+      "id": "F13",
+      "descripcion": "Invitaciones (spec 013, pieza B): el Administrador (invitaciones:manejar) invita por correo con un rol y dice si la persona entra con contraseña o con Google; el token de un solo uso (vence a los 7 días, decisión del dueño) se guarda solo como hash y llega por el correo de notificaciones; con contraseña, el backend crea la cuenta en Keycloak con una cuenta de servicio de permiso mínimo (solo manage-users) y Keycloak manda el correo para poner contraseña y segundo factor; reenviar cambia el token, anular no borra; aceptar con la sesión real y el MISMO correo verificado crea la membresía con el rol, y todo enlace que no sirve da el mismo 404; cada cambio deja su fila de auditoría en la misma transacción",
+      "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con dobles, integración contra PostgreSQL 18, cliente de Keycloak contra un servidor de mentira, topes de viajes y seguridad demostrada fallando) y scripts/e2e.sh en 0 (sección «Invitaciones», contra Keycloak 26.8.2 y Mailpit reales)",
+      "estado": "pendiente"
     },
     {
       "id": "F27",

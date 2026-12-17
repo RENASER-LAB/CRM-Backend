@@ -56,15 +56,11 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 ///
 /// Chats (spec 017), medido: la auditoría suma el cuarto módulo (15 → 19; con seguimiento, el quinto, 23). Una lectura del equipo es una transacción (4:
 /// `BEGIN`, `set_config`, el `SELECT` y `COMMIT`) más los dos viajes de identidad y el estado de la empresa: líneas, bandeja
-/// (UNA sentencia), respuestas rápidas y plantillas miden 7; el detalle de un chat corre cinco sentencias (cabecera, mensajes,
-/// pases, calificación y notas): 11. Una transición (`tomar`, `devolver-al-bot`, `resolver`) carga el chat (4 viajes) y lo
+/// (UNA sentencia), respuestas rápidas y plantillas miden 7; el detalle de un chat corre cuatro sentencias (cabecera, mensajes,
+/// pases y notas): 10. Una transición (`tomar`, `resolver`) carga el chat (4 viajes) y lo
 /// guarda con su fila de auditoría (`BEGIN`, `set_config`, `UPDATE`, `INSERT` y `COMMIT`): 12; `pasar` suma la lectura de las
 /// membresías del destino (1): 13. Responder y anotar: 12 (cargar y guardar mensaje, salida y último mensaje en UNA
-/// sentencia). La API del bot no tiene identidad de persona (la cuenta de servicio se valida por introspección, sin base), pero cada
-/// pedido suma el viaje que dice de qué número es la cuenta (`linea_del_cliente`): reconocer un mensaje entrante cuesta 4, buscar o crear el contacto por la API de contactos lo que cuesta allá (más el
-/// estado de la empresa) y guardar el chat y el mensaje 6: 19 en total; repetido, solo reconocer y el estado de la empresa: 6.
-/// El mensaje del bot y la calificación son una transacción (7); pedir el pase carga y guarda (11); arrendar (7) y confirmar
-/// (9, con el bloqueo de la salida y después el del mensaje, en ese orden para no interbloquearse con arrendar) también. `GET …/asesores` mide 7 (la consulta a usuarios es una transacción); `…/leido` 8
+/// sentencia). `GET …/asesores` mide 7 (la consulta a usuarios es una transacción); `…/leido` 8
 /// (un `UPDATE` y su auditoría, sin cargar el chat); `…/reenviar` 17: cargar el mensaje (4), cargar su chat (4) y guardar el
 /// reenvío (bloqueo de la salida, la sentencia y la auditoría: 6), más los 3 de identidad y empresa; un mensaje con plantilla suma
 /// los 4 de leer la plantilla. La administración (`chats:administrar`) es una transacción
@@ -87,8 +83,8 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// la persona (`usuarios` por su API: una transacción de 4 viajes, `BEGIN`, `set_config`, el `SELECT` y `COMMIT`, como en
 /// publicaciones): +4 en todas. En chats, los comandos que cargan el chat solo la hacen si el número tiene marca (el de esta
 /// prueba la tiene: el tope es el peor caso); `…/leido`, que no carga el chat, la hace siempre, porque el filtro va dentro de su
-/// `UPDATE`. Lo que no lee chats ni seguimiento (`asesores`, `respuestas-rapidas`, el bot y la administración) no cambia.
-const TOPES: [(&str, usize); 82] = [
+/// `UPDATE`. Lo que no lee chats ni seguimiento (`asesores`, `respuestas-rapidas` y la administración) no cambia.
+const TOPES: [(&str, usize); 79] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -105,11 +101,14 @@ const TOPES: [(&str, usize); 82] = [
     ("POST /v1/empresas/{id}/usuarios", 14),
     ("GET /v1/empresas/{id}/usuarios", 7),
     ("GET /v1/empresas/{id}/usuarios/{usuario}", 7),
-    ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 8),
-    ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 8),
+    // Cambiar el rol y suspender toman antes el candado de los Administradores de la empresa (013-R15): una sentencia más,
+    // 8 → 9 (y 7 → 8 lo ya suspendido). Medido sobre Ana, que no es Administrador: el conteo de los que quedan y la anulación de
+    // sus invitaciones (013-R16) solo corren cuando un Administrador activo deja de serlo. Reactivar no toma el candado.
+    ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 9),
+    ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 9),
     (
         "POST /v1/empresas/{id}/usuarios/{usuario}/suspender (ya suspendida)",
-        7,
+        8,
     ),
     ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 8),
     // Marcas de una persona (spec 019): leerlas mide 7, como las otras lecturas de usuarios. Asignarlas mide 13: reconocer a la
@@ -145,10 +144,23 @@ const TOPES: [(&str, usize); 82] = [
     ("GET /v1/permisos", 2),
     ("GET /v1/empresas/{id}/roles/{rol}/permisos", 7),
     ("PUT /v1/empresas/{id}/roles/{rol}/permisos", 8),
+    // Invitaciones (spec 013, pieza B), medido con una invitación por Google (sin Keycloak): CUPO_INVITAR, CUPO_LISTAR y
+    // CUPO_CAMBIAR se explican en `recorrer`.
+    ("POST /v1/empresas/{id}/invitaciones", CUPO_INVITAR),
+    ("GET /v1/empresas/{id}/invitaciones", CUPO_LISTAR),
+    (
+        "POST /v1/empresas/{id}/invitaciones/{invitacion}/reenviar",
+        CUPO_REENVIAR,
+    ),
+    (
+        "POST /v1/empresas/{id}/invitaciones/{invitacion}/anular",
+        CUPO_CAMBIAR,
+    ),
+    ("POST /v1/invitaciones/aceptar", CUPO_ACEPTAR),
     // Chats: lectura del equipo.
     ("GET /v1/empresas/{id}/lineas", 11),
     ("GET /v1/empresas/{id}/conversaciones", 11),
-    ("GET /v1/empresas/{id}/conversaciones/{chat}", 15),
+    ("GET /v1/empresas/{id}/conversaciones/{chat}", 14),
     ("GET /v1/empresas/{id}/respuestas-rapidas", 7),
     ("GET /v1/empresas/{id}/plantillas", 11),
     ("GET /v1/empresas/{id}/asesores", 7),
@@ -170,19 +182,7 @@ const TOPES: [(&str, usize); 82] = [
     ("POST /v1/empresas/{id}/conversaciones/{chat}/leido", 12),
     ("POST /v1/empresas/{id}/mensajes/{mensaje}/reenviar", 21),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/pasar", 17),
-    ("POST /v1/empresas/{id}/conversaciones/{chat}/devolver-al-bot", 16),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/resolver", 16),
-    // Chats: la API del bot.
-    ("POST /v1/bot/empresas/{id}/mensajes-entrantes", 19),
-    ("POST /v1/bot/empresas/{id}/mensajes-entrantes (repetido)", 6),
-    (
-        "POST /v1/bot/empresas/{id}/conversaciones/{chat}/mensajes-del-bot",
-        7,
-    ),
-    ("POST /v1/bot/empresas/{id}/conversaciones/{chat}/pase", 11),
-    ("POST /v1/bot/empresas/{id}/conversaciones/{chat}/calificacion", 7),
-    ("POST /v1/bot/empresas/{id}/cola-salida/arrendar", 7),
-    ("POST /v1/bot/empresas/{id}/cola-salida/{mensaje}/confirmacion", 9),
     ("POST /v1/empresas/{id}/contactos", 9),
     ("GET /v1/empresas/{id}/contactos", 7),
     ("GET /v1/empresas/{id}/contactos?q=", 7),
@@ -194,7 +194,9 @@ const TOPES: [(&str, usize); 82] = [
         "DELETE /v1/empresas/{id}/contactos/{contacto}/identidades/{identidad}",
         11,
     ),
-    ("POST /v1/empresas/{id}/seguimiento/oportunidades", 19),
+    // Issue #51: crear comprueba que la marca sea de la empresa con la API de empresas, en su propia transacción
+    // (BEGIN, set_config, sentencia, COMMIT): +4.
+    ("POST /v1/empresas/{id}/seguimiento/oportunidades", 23),
     ("GET /v1/empresas/{id}/seguimiento/leads", 17),
     ("GET /v1/empresas/{id}/seguimiento/kanban", 16),
     (
@@ -215,6 +217,19 @@ const TOPES: [(&str, usize); 82] = [
     ),
     ("POST /v1/empresas/{id}/seguimiento/tareas/{tarea}/hecha", 12),
 ];
+
+// Los topes de las invitaciones (013, pieza B), medidos con una persona ya enlazada: 2 viajes de identidad y 1 para el estado de
+// la empresa en las de la empresa. Listar es una transacción con una sentencia (7: BEGIN, set_config, SELECT y COMMIT). Anular es una
+// transacción con el `UPDATE` y el `INSERT` de su auditoría (8). Invitar suma la pregunta de si ya es miembro, el `INSERT` de la
+// invitación y el de su auditoría, más el aviso por correo: el nombre de la empresa y encolar en su transacción (14). Reenviar es el
+// `UPDATE`, el `INSERT` de la auditoría y el aviso (13). Aceptar no tiene empresa: 2 de identidad, 4 de buscar la invitación por su
+// token (BEGIN, set_config, SELECT y COMMIT), 1 del estado de la empresa y 8 de la transacción de aceptar (BEGIN, set_config, el
+// `UPDATE` de la invitación, la persona, la membresía y las dos filas de auditoría, y COMMIT): 15.
+const CUPO_INVITAR: usize = 14;
+const CUPO_LISTAR: usize = 7;
+const CUPO_REENVIAR: usize = 13;
+const CUPO_CAMBIAR: usize = 8;
+const CUPO_ACEPTAR: usize = 15;
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
 #[derive(Default)]
@@ -312,16 +327,16 @@ impl Medidor<'_> {
 /// Carga como dueño de las tablas un número de WhatsApp (distinto en cada corrida: el teléfono es único) en la empresa, que la
 /// app no puede escribir, y devuelve ese teléfono. El número es de esa marca (spec 028): así los comandos de chats miden también
 /// la lectura de las marcas que ve la persona, que solo se hace si el número tiene marca.
-async fn sembrar_chats(empresa: &str, cliente: &str, marca: &str) -> String {
+async fn sembrar_chats(empresa: &str, marca: &str) -> (String, uuid::Uuid) {
     let telefono = comun::chats::telefono();
+    let linea = uuid::Uuid::new_v4();
     let url = std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap();
     let dueno = plataforma::bd::conectar(&url, 1).await.unwrap();
     comun::chats::sembrar_numero(
         &dueno,
         empresa,
-        uuid::Uuid::new_v4(),
+        linea,
         &telefono,
-        cliente,
         uuid::Uuid::new_v4(),
         uuid::Uuid::new_v4(),
     )
@@ -330,12 +345,6 @@ async fn sembrar_chats(empresa: &str, cliente: &str, marca: &str) -> String {
         .await
         .unwrap();
     sqlx::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE conversaciones.lineas_whatsapp SET marca_id = '{marca}' WHERE empresa_id = '{empresa}'"
-    )))
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE conversaciones.canales SET marca_id = '{marca}' WHERE empresa_id = '{empresa}' AND plataforma = 'whatsapp'"
     )))
     .execute(&mut *tx)
@@ -343,7 +352,56 @@ async fn sembrar_chats(empresa: &str, cliente: &str, marca: &str) -> String {
     .unwrap();
     tx.commit().await.unwrap();
     dueno.close().await;
-    telefono
+    (telefono, linea)
+}
+
+/// Un contacto escribe al número: abre su chat con la recepción de mensajes (no tiene ruta HTTP, así que no se mide) y devuelve
+/// el id del chat.
+async fn contacto_escribe(empresa: &str, linea: uuid::Uuid, tel: &str, id: &str) -> String {
+    use conversaciones_application::{EntranteDeContacto, RecibirMensajes};
+    let pool = comun::pool_migrado().await.unwrap();
+    let empresas = std::sync::Arc::new(empresas_application::ServicioConsultasEmpresas::nuevo(
+        empresas_outbound::LecturaEmpresasPg::nuevo(pool.clone()),
+    ));
+    let (contactos, _) = crm_api::servicios_de_contactos(&pool, &empresas);
+    let servicio = crm_api::encolador_de_plantillas(&pool, &empresas, &contactos);
+    let r = servicio
+        .recibir_mensaje(
+            EmpresaId::desde(empresa.parse().unwrap()),
+            kernel::CanalId::desde(linea),
+            EntranteDeContacto {
+                telefono_contacto: tel.to_owned(),
+                tema: None,
+                tipo: "texto".into(),
+                contenido: Some("Hola".into()),
+                id_externo: id.to_owned(),
+                enviado_en: None,
+            },
+        )
+        .await
+        .unwrap();
+    r.conversacion.valor().to_string()
+}
+
+/// Deja un mensaje del equipo como fallido y su salida terminada, como lo haría quien envía (no existe todavía): el dueño de las
+/// tablas lo escribe directo. No se mide.
+async fn dejar_fallido(empresa: &str, mensaje: &str) {
+    let url = std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap();
+    let dueno = plataforma::bd::conectar(&url, 1).await.unwrap();
+    let mut tx = plataforma::bd::transaccion_de(&dueno, EmpresaId::desde(empresa.parse().unwrap()))
+        .await
+        .unwrap();
+    for sentencia in [
+        format!("UPDATE conversaciones.mensajes SET estado_entrega = 'fallido' WHERE id = '{mensaje}'"),
+        format!("UPDATE conversaciones.salidas SET estado = 'terminada' WHERE mensaje_id = '{mensaje}'"),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(sentencia))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    dueno.close().await;
 }
 
 /// El id de un rol, de la lista que devolvió `GET …/roles`.
@@ -357,6 +415,22 @@ fn id_de_rol(roles: &Value, nombre: &str) -> String {
         .as_str()
         .unwrap()
         .to_owned()
+}
+
+/// El token del último correo de invitación que la empresa le mandó a esa persona (64 hexadecimales después de `token=`), leído
+/// de la cola de notificaciones. Solo sirve para que la medición de aceptar tenga con qué aceptar.
+async fn token_de_invitacion(pool: &sqlx::PgPool, empresa: &str, destinatario: &str) -> String {
+    let id = EmpresaId::desde(uuid::Uuid::parse_str(empresa).unwrap());
+    let mut tx = plataforma::bd::transaccion_de(pool, id).await.unwrap();
+    let cuerpo: String = sqlx::query_scalar(
+        "SELECT cuerpo FROM notificaciones.envios WHERE destinatario_correo = $1 AND clave LIKE 'invitacion:%' ORDER BY creado_en DESC LIMIT 1",
+    )
+    .bind(destinatario)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let i = cuerpo.find("token=").unwrap() + "token=".len();
+    cuerpo[i..].chars().take_while(char::is_ascii_hexdigit).collect()
 }
 
 /// La tabla de Markdown de las mediciones, para pegarla en la spec.
@@ -434,7 +508,7 @@ async fn publicaciones(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &
 
 /// Un pedido por ruta, en el orden que cada una necesita: primero las de usuarios, que una empresa suspendida corta, y
 /// al final las de empresas.
-async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
+async fn recorrer(app: &Router, registro: &Registro, pool: &sqlx::PgPool) -> Vec<Medicion> {
     let mut m = Medidor {
         app,
         registro,
@@ -482,6 +556,68 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
             None,
         )
         .await;
+    // Invitaciones: invitar (Google, sin Keycloak), listar, reenviar, anular y aceptar con la sesión de quien se invitó.
+    let invitaciones = format!("{empresa}/invitaciones");
+    let marketing = id_de_rol(&roles, "Marketing");
+    let invitada = m
+        .medir(
+            "POST /v1/empresas/{id}/invitaciones",
+            StatusCode::CREATED,
+            &t,
+            Method::POST,
+            &invitaciones,
+            Some(json!({"correo": correo("inv"), "nombre": "Invitada Uno", "rol_id": marketing, "acceso": "google"})),
+        )
+        .await;
+    m.medir(
+        "GET /v1/empresas/{id}/invitaciones",
+        ok,
+        &t,
+        Method::GET,
+        &invitaciones,
+        None,
+    )
+    .await;
+    let id_invitada = invitada["id"].as_str().unwrap().to_owned();
+    // Pasa el minuto de espera entre dos envíos (013-R14) para medir el reenvío bueno, no el 429.
+    comun::envejecer_el_envio(pool, &a, &id_invitada).await;
+    m.medir(
+        "POST /v1/empresas/{id}/invitaciones/{invitacion}/reenviar",
+        ok,
+        &t,
+        Method::POST,
+        &format!("{invitaciones}/{id_invitada}/reenviar"),
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/invitaciones/{invitacion}/anular",
+        ok,
+        &t,
+        Method::POST,
+        &format!("{invitaciones}/{id_invitada}/anular"),
+        None,
+    )
+    .await;
+    let (aceptante, _) = (correo("acepta"), ());
+    pedir_como(
+        app,
+        Some(&t),
+        Method::POST,
+        &invitaciones,
+        Some(json!({"correo": aceptante, "nombre": "Acepta Dos", "rol_id": marketing, "acceso": "google"})),
+    )
+    .await;
+    let token = token_de_invitacion(pool, &a, &aceptante).await;
+    m.medir(
+        "POST /v1/invitaciones/aceptar",
+        ok,
+        &format!("persona:{aceptante}"),
+        Method::POST,
+        "/v1/invitaciones/aceptar",
+        Some(json!({"token": token})),
+    )
+    .await;
     let usuarios = format!("{empresa}/usuarios");
     let nueva = json!({"correo": correo("ana"), "nombre": "Ana", "rol_id": id_de_rol(&roles, "Marketing")});
     let ana = m
@@ -734,65 +870,12 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     )
     .await;
 
-    // Chats (spec 017): un número y dos personas que atienden, y el bot. La siembra no se mide.
+    // Chats (spec 017): un número y dos personas que atienden. La siembra no se mide.
     let luis = correo("luis");
     let luis_id = agregar(app, &a, &luis, "Atención al cliente").await;
-    let cliente = comun::chats::cliente();
-    let bot = comun::chats::token_del_bot(&cliente);
-    sembrar_chats(&a, &cliente, marca.rsplit('/').next().unwrap()).await;
-    let del_bot = |resto: &str| format!("/v1/bot/empresas/{a}/{resto}");
-    let tel = "+51955500001";
-    let entrante =
-        |id: &str, tel: &str| json!({"telefono_contacto": tel, "contenido": "Hola", "id_externo": id});
+    let (_, numero_de_chats) = sembrar_chats(&a, marca.rsplit('/').next().unwrap()).await;
     let creado = StatusCode::CREATED;
-    let primero = m
-        .medir(
-            "POST /v1/bot/empresas/{id}/mensajes-entrantes",
-            creado,
-            &bot,
-            Method::POST,
-            &del_bot("mensajes-entrantes"),
-            Some(entrante("wamid.m1", tel)),
-        )
-        .await;
-    let chat = primero["conversacion_id"].as_str().unwrap().to_owned();
-    m.medir(
-        "POST /v1/bot/empresas/{id}/mensajes-entrantes (repetido)",
-        ok,
-        &bot,
-        Method::POST,
-        &del_bot("mensajes-entrantes"),
-        Some(entrante("wamid.m1", tel)),
-    )
-    .await;
-    let del_chat = |resto: &str| del_bot(&format!("conversaciones/{chat}/{resto}"));
-    m.medir(
-        "POST /v1/bot/empresas/{id}/conversaciones/{chat}/mensajes-del-bot",
-        creado,
-        &bot,
-        Method::POST,
-        &del_chat("mensajes-del-bot"),
-        Some(json!({"contenido": "Soy el asistente", "id_externo": "wamid.b1"})),
-    )
-    .await;
-    m.medir(
-        "POST /v1/bot/empresas/{id}/conversaciones/{chat}/calificacion",
-        StatusCode::NO_CONTENT,
-        &bot,
-        Method::POST,
-        &del_chat("calificacion"),
-        Some(json!({"temperatura": "caliente", "razon": "Pidió el enlace de pago"})),
-    )
-    .await;
-    m.medir(
-        "POST /v1/bot/empresas/{id}/conversaciones/{chat}/pase",
-        ok,
-        &bot,
-        Method::POST,
-        &del_chat("pase"),
-        Some(json!({"motivo": "Pide cuotas", "resumen": "Quiere pagar en dos partes"})),
-    )
-    .await;
+    let chat = contacto_escribe(&a, numero_de_chats, "+51955500001", "wamid.m1").await;
     let equipo = |resto: &str| format!("{empresa}/{resto}");
     for (nombre, ruta) in [
         ("GET /v1/empresas/{id}/lineas", "lineas"),
@@ -840,26 +923,6 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         None,
     )
     .await;
-    let salida = m
-        .medir(
-            "POST /v1/bot/empresas/{id}/cola-salida/arrendar",
-            ok,
-            &bot,
-            Method::POST,
-            &del_bot("cola-salida/arrendar?limite=5"),
-            None,
-        )
-        .await;
-    let mensaje = salida["datos"][0]["mensaje_id"].as_str().unwrap().to_owned();
-    m.medir(
-        "POST /v1/bot/empresas/{id}/cola-salida/{mensaje}/confirmacion",
-        ok,
-        &bot,
-        Method::POST,
-        &del_bot(&format!("cola-salida/{mensaje}/confirmacion")),
-        Some(json!({"estado": "enviado", "id_externo": "wamid.o1"})),
-    )
-    .await;
     m.medir(
         "GET /v1/empresas/{id}/asesores",
         ok,
@@ -878,7 +941,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         None,
     )
     .await;
-    // Un mensaje que el bot da por fallido, para reenviarlo.
+    // Un mensaje que quien envía (todavía no existe) da por fallido, para reenviarlo.
     let otro = pedir_como(
         app,
         Some(&t),
@@ -889,22 +952,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     .await
     .1;
     let fallido = otro["id"].as_str().unwrap().to_owned();
-    pedir_como(
-        app,
-        Some(&bot),
-        Method::POST,
-        &del_bot("cola-salida/arrendar?limite=5"),
-        None,
-    )
-    .await;
-    pedir_como(
-        app,
-        Some(&bot),
-        Method::POST,
-        &del_bot(&format!("cola-salida/{fallido}/confirmacion")),
-        Some(json!({"estado": "fallido"})),
-    )
-    .await;
+    dejar_fallido(&a, &fallido).await;
     m.medir(
         "POST /v1/empresas/{id}/mensajes/{mensaje}/reenviar",
         ok,
@@ -1010,33 +1058,15 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         Some(json!({"version": 1, "texto": "Hola de nuevo"})),
     )
     .await;
-    // Otros dos chats, que Rosa toma sin medir, para devolver el uno al bot y resolver el otro.
-    for (id, tel, nombre, accion, cuerpo) in [
-        (
-            "wamid.m2",
-            "+51955500002",
-            "POST /v1/empresas/{id}/conversaciones/{chat}/devolver-al-bot",
-            "devolver-al-bot",
-            None,
-        ),
-        (
-            "wamid.m3",
-            "+51955500003",
-            "POST /v1/empresas/{id}/conversaciones/{chat}/resolver",
-            "resolver",
-            Some(json!({"motivo": "inscrito"})),
-        ),
-    ] {
-        let nuevo = pedir_como(
-            app,
-            Some(&bot),
-            Method::POST,
-            &del_bot("mensajes-entrantes"),
-            Some(entrante(id, tel)),
-        )
-        .await
-        .1;
-        let otro = nuevo["conversacion_id"].as_str().unwrap().to_owned();
+    // Otro chat, que Rosa toma sin medir, para resolverlo.
+    for (id, tel, nombre, accion, cuerpo) in [(
+        "wamid.m3",
+        "+51955500003",
+        "POST /v1/empresas/{id}/conversaciones/{chat}/resolver",
+        "resolver",
+        Some(json!({"motivo": "inscrito"})),
+    )] {
+        let otro = contacto_escribe(&a, numero_de_chats, tel, id).await;
         pedir_como(
             app,
             Some(&t),
@@ -1058,6 +1088,8 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     // Seguimiento: crear una oportunidad, leerla de todas las formas, y moverla, asignarla, marcar una tarea y anotar una
     // interacción.
     let seg = format!("{empresa}/seguimiento");
+    // La marca tiene que ser de la empresa (issue #51): se usa la que se creó arriba.
+    let id_marca = marca.rsplit('/').next().unwrap();
     let abierta = m
         .medir(
             "POST /v1/empresas/{id}/seguimiento/oportunidades",
@@ -1065,12 +1097,12 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
             &t,
             Method::POST,
             &format!("{seg}/oportunidades"),
-            Some(json!({"telefono": "+51911222333", "marca_id": uuid::Uuid::new_v4(), "origen": "landing"})),
+            Some(json!({"telefono": "+51911222333", "marca_id": id_marca, "origen": "landing"})),
         )
         .await;
     // Dos más, sin medir: la bandeja y el kanban leen los contactos de las tres con UNA lectura por lotes, no una por contacto.
     for tel in ["+51911222444", "+51911222555"] {
-        let cuerpo = json!({"telefono": tel, "marca_id": uuid::Uuid::new_v4()});
+        let cuerpo = json!({"telefono": tel, "marca_id": id_marca});
         let ruta = format!("{seg}/oportunidades");
         let (s, _, _) = pedir_como(app, Some(&t), Method::POST, &ruta, Some(cuerpo)).await;
         assert_eq!(s, StatusCode::CREATED);
@@ -1198,14 +1230,14 @@ async fn cada_ruta_manda_como_maximo_sus_viajes_a_la_base() {
     // Aceptación: 018-A24
     // Aceptación: 015-A19
     let keycloak = comun::keycloak().await;
-    let Some((app, _)) = app_con(keycloak).await else {
+    let Some((app, pool)) = app_con(keycloak).await else {
         return;
     };
     let registro = Registro::default();
     let _guardia = tracing::subscriber::set_default(tracing_subscriber::registry().with(registro.clone()));
     tracing::callsite::rebuild_interest_cache();
 
-    let mediciones = recorrer(&app, &registro).await;
+    let mediciones = recorrer(&app, &registro, &pool).await;
     eprintln!("\n{}", tabla(&mediciones));
 
     let nombres: Vec<_> = mediciones.iter().map(|m| m.nombre).collect();

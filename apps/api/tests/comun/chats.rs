@@ -1,30 +1,25 @@
 //! Lo que comparten las pruebas de chats (spec 017): una empresa con su número de WhatsApp, sus plantillas y una persona de
-//! cada rol que importa, y atajos para pedir como el equipo o como el bot. El número, las plantillas y las respuestas rápidas se
+//! cada rol que importa, y atajos para pedir como el equipo y para que un contacto escriba. El número, las plantillas y las respuestas rápidas se
 //! cargan directo en la base como dueño de las tablas (la app no puede escribirlas: las administra otra pieza).
 
 use super::{agregar, app_con, correo, crear_empresa, keycloak, pedir_como};
 use axum::Router;
 use axum::http::{Method, StatusCode};
+use conversaciones_application::{EntranteDeContacto, ErrorChats, RecibirMensajes};
+use crm_api::MensajeriaDeChats;
+use empresas_application::ServicioConsultasEmpresas;
+use empresas_outbound::LecturaEmpresasPg;
+use kernel::{CanalId, EmpresaId};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use std::sync::Arc;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
-/// Un `client_id` de Keycloak distinto en cada llamada: la cuenta de servicio de un número.
-pub fn cliente() -> String {
-    format!("bot-{}", &Uuid::new_v4().simple().to_string()[..12])
-}
-
-/// El token de la cuenta de servicio de ese cliente en el Keycloak de mentira.
-pub fn token_del_bot(cliente: &str) -> String {
-    format!("bot:{cliente}")
-}
-
-/// Otro número de la misma empresa, con su propia cuenta de servicio.
+/// Otro número de la misma empresa.
 pub struct Numero {
     pub linea: Uuid,
     pub telefono: String,
-    pub cliente: String,
-    pub token: String,
 }
 
 /// Una empresa lista para probar chats.
@@ -37,9 +32,8 @@ pub struct Mundo {
     pub empresa: String,
     pub linea: Uuid,
     pub telefono_linea: String,
-    /// El `client_id` de la cuenta de servicio de este número y su token en el Keycloak de mentira.
-    pub cliente: String,
-    pub bot: String,
+    /// La recepción de mensajes de los contactos (sin ruta HTTP): el mismo servicio de mensajería de la app, sobre el mismo pool.
+    pub mensajeria: Arc<MensajeriaDeChats>,
     pub plantilla: Uuid,
     pub plantilla_pendiente: Uuid,
     /// Una marca activa de la empresa (spec 026: la marca de un canal es de la empresa, la clave foránea no admite otra).
@@ -91,7 +85,6 @@ impl Mundo {
             p.next().unwrap(),
             p.next().unwrap(),
         );
-        let cliente = cliente();
         let (estado, marca, _) = pedir_como(
             &app,
             Some(&admin.0),
@@ -101,6 +94,11 @@ impl Mundo {
         )
         .await;
         assert_eq!(estado, StatusCode::CREATED, "{marca}");
+        let empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
+            pool.clone(),
+        )));
+        let (contactos, _) = crm_api::servicios_de_contactos(&pool, &empresas);
+        let mensajeria = crm_api::encolador_de_plantillas(&pool, &empresas, &contactos);
         let m = Self {
             app,
             pool,
@@ -108,8 +106,7 @@ impl Mundo {
             empresa,
             linea: Uuid::new_v4(),
             telefono_linea: telefono(),
-            cliente: cliente.clone(),
-            bot: token_del_bot(&cliente),
+            mensajeria,
             plantilla: Uuid::new_v4(),
             plantilla_pendiente: Uuid::new_v4(),
             marca: Uuid::parse_str(marca["id"].as_str().unwrap()).unwrap(),
@@ -130,7 +127,6 @@ impl Mundo {
             &self.empresa,
             self.linea,
             &self.telefono_linea,
-            &self.cliente,
             self.plantilla,
             self.plantilla_pendiente,
         )
@@ -198,11 +194,6 @@ impl Mundo {
         format!("/v1/empresas/{}/{resto}", self.empresa)
     }
 
-    /// Ruta del bot de esta empresa: `/v1/bot/empresas/{e}/{resto}`.
-    pub fn ruta_bot(&self, resto: &str) -> String {
-        format!("/v1/bot/empresas/{}/{resto}", self.empresa)
-    }
-
     /// Un pedido de una persona del equipo.
     pub async fn como(
         &self,
@@ -228,82 +219,79 @@ impl Mundo {
         (s, v)
     }
 
-    /// Un pedido de la cuenta de servicio de otro número (o de cualquier token).
-    pub async fn del_bot_con(
-        &self,
-        token: &str,
-        metodo: Method,
-        resto: &str,
-        cuerpo: Option<Value>,
-    ) -> (StatusCode, Value) {
-        let (s, v, _) = pedir_como(&self.app, Some(token), metodo, &self.ruta_bot(resto), cuerpo).await;
-        (s, v)
-    }
-
-    /// Da de alta, como dueño, un segundo número de esta empresa con su propia cuenta de servicio.
+    /// Da de alta, como dueño, un segundo número de esta empresa.
     pub async fn segundo_numero(&self) -> Numero {
         let n = Numero {
             linea: Uuid::new_v4(),
             telefono: telefono(),
-            cliente: cliente(),
-            token: String::new(),
-        };
-        let n = Numero {
-            token: token_del_bot(&n.cliente),
-            ..n
         };
         let e = &self.empresa;
         self.sql(&format!(
             "INSERT INTO conversaciones.canales (id, empresa_id, plataforma, nombre, id_externo) VALUES ('{l}', '{e}', 'whatsapp', 'Escuela', 'ext-{l}');
-             INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164, client_id) VALUES ('{e}', '{l}', '{t}', '{c}')",
-            l = n.linea, t = n.telefono, c = n.cliente
+             INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164) VALUES ('{e}', '{l}', '{t}')",
+            l = n.linea, t = n.telefono
         ))
         .await;
         n
     }
 
-    /// Un pedido del bot.
-    pub async fn del_bot(&self, metodo: Method, resto: &str, cuerpo: Option<Value>) -> (StatusCode, Value) {
-        let (s, v, _) = pedir_como(&self.app, Some(&self.bot), metodo, &self.ruta_bot(resto), cuerpo).await;
-        (s, v)
+    /// Un contacto escribe a un número de esta empresa: lo registra [`RecibirMensajes`], como lo hará la conexión con WhatsApp.
+    /// Devuelve el error del caso de uso tal cual.
+    pub async fn recibir_en(
+        &self,
+        linea: Uuid,
+        telefono: &str,
+        id_externo: &str,
+        enviado_en: Option<OffsetDateTime>,
+    ) -> Result<conversaciones_application::EntranteRegistrado, ErrorChats> {
+        self.mensajeria
+            .recibir_mensaje(
+                EmpresaId::desde(Uuid::parse_str(&self.empresa).unwrap()),
+                CanalId::desde(linea),
+                EntranteDeContacto {
+                    telefono_contacto: telefono.to_owned(),
+                    tema: None,
+                    tipo: "texto".into(),
+                    contenido: Some("Hola".into()),
+                    id_externo: id_externo.to_owned(),
+                    enviado_en,
+                },
+            )
+            .await
     }
 
-    /// El bot registra un mensaje entrante de ese teléfono (texto «Hola», con la hora que se diga o la de ahora).
+    /// El contacto escribe al número de siempre (texto «Hola», con la hora que se diga o la de ahora): estado y cuerpo
+    /// con la forma que daba la API vieja (`conversacion_id`, `mensaje_id`, `duplicado`, `chat_nuevo`).
     pub async fn entrante(
         &self,
         telefono: &str,
         id_externo: &str,
-        enviado_en: Option<&str>,
+        enviado_en: Option<OffsetDateTime>,
     ) -> (StatusCode, Value) {
-        let mut cuerpo = json!({
-            "telefono_contacto": telefono, "contenido": "Hola", "id_externo": id_externo,
-        });
-        if let Some(h) = enviado_en {
-            cuerpo["enviado_en"] = json!(h);
-        }
-        self.del_bot(Method::POST, "mensajes-entrantes", Some(cuerpo))
+        match self
+            .recibir_en(self.linea, telefono, id_externo, enviado_en)
             .await
+        {
+            Ok(r) => (
+                if r.duplicado {
+                    StatusCode::OK
+                } else {
+                    StatusCode::CREATED
+                },
+                json!({
+                    "conversacion_id": r.conversacion.valor(), "mensaje_id": r.mensaje.valor(),
+                    "duplicado": r.duplicado, "chat_nuevo": r.chat_nuevo,
+                }),
+            ),
+            Err(e) => (StatusCode::UNPROCESSABLE_ENTITY, json!({"error": e.to_string()})),
+        }
     }
 
-    /// Abre un chat en `bot` con un contacto nuevo y devuelve su id.
-    pub async fn chat_en_bot(&self) -> String {
+    /// Abre un chat nuevo con un contacto nuevo y devuelve su id. Todo chat nuevo nace `esperando` a una persona.
+    pub async fn chat_esperando(&self) -> String {
         let (s, v) = self.entrante(&telefono(), &externo(), None).await;
         assert_eq!(s, StatusCode::CREATED, "{v}");
         v["conversacion_id"].as_str().unwrap().to_owned()
-    }
-
-    /// Abre un chat y el bot pide el pase: queda `esperando` a una persona.
-    pub async fn chat_esperando(&self) -> String {
-        let c = self.chat_en_bot().await;
-        let (s, v) = self
-            .del_bot(
-                Method::POST,
-                &format!("conversaciones/{c}/pase"),
-                Some(json!({"motivo": "Quiere pagar en cuotas", "resumen": "Pidió cuotas para el retiro"})),
-            )
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        c
     }
 
     /// Abre un chat esperando y lo toma la persona dada (su token); devuelve el id del chat.
@@ -332,7 +320,6 @@ pub async fn sembrar_numero(
     empresa: &str,
     linea: Uuid,
     telefono: &str,
-    cliente: &str,
     plantilla: Uuid,
     pendiente: Uuid,
 ) {
@@ -344,11 +331,10 @@ pub async fn sembrar_numero(
                 l = linea
             ),
             format!(
-                "INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164, client_id)
-                 VALUES ('{e}', '{l}', '{t}', '{c}')",
+                "INSERT INTO conversaciones.lineas_whatsapp (empresa_id, canal_id, telefono_e164)
+                 VALUES ('{e}', '{l}', '{t}')",
                 l = linea,
-                t = telefono,
-                c = cliente
+                t = telefono
             ),
             format!("INSERT INTO conversaciones.linea_usos VALUES ('{e}', '{}', 'Eventos')", linea),
             format!(

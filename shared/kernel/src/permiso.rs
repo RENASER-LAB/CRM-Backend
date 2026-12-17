@@ -53,7 +53,7 @@ catalogo! {
     ContactosVer => ("contactos:ver", "Ver los contactos de la empresa, sus datos y su consentimiento"),
     ContactosManejar => ("contactos:manejar", "Crear y cambiar contactos y registrar su consentimiento"),
     ChatsVer => ("chats:ver", "Ver los números y los chats de la empresa"),
-    ChatsAtender => ("chats:atender", "Tomar chats, responder, pasarlos, devolverlos al bot y resolverlos"),
+    ChatsAtender => ("chats:atender", "Tomar chats, responder, pasarlos y resolverlos"),
     ChatsAdministrar => ("chats:administrar", "Dar de alta y editar los números de WhatsApp, las plantillas y las respuestas rápidas"),
     SeguimientoVer => ("seguimiento:ver", "Ver el seguimiento de las personas interesadas: bandeja, kanban, tareas e indicadores"),
     SeguimientoManejar => ("seguimiento:manejar", "Crear oportunidades, moverlas de etapa, cambiar su asesor, marcar tareas y registrar interacciones"),

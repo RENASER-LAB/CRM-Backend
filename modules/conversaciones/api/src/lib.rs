@@ -1,8 +1,8 @@
-//! Lo único del módulo de conversaciones que otros módulos pueden usar: la cola de salida de mensajes del equipo y la consulta
-//! de canales. La cola la lee hoy el bot externo por la API HTTP; la pieza de Meta la usará directo, sin pasar por HTTP. Ninguna
-//! operación recibe un actor: quien llama ya se autenticó (el bot con la cuenta de servicio de su número) o ya decidió el permiso.
-//! Cada operación de la cola es de UNA línea (un número de WhatsApp): quien lee la cola de una línea no ve ni confirma los mensajes
-//! de otra. Los canales los lee, por ejemplo, publicaciones. La conecta `apps/api`.
+//! Lo único del módulo de conversaciones que otros módulos pueden usar: la cola de salida de mensajes del equipo, encolar una plantilla
+//! de WhatsApp y la consulta de canales. La cola la usará quien envíe por WhatsApp (todavía no existe), directo y sin pasar por HTTP.
+//! Ninguna operación recibe un actor: quien llama ya decidió el permiso. Cada operación de la cola es de UNA línea (un número de
+//! WhatsApp): quien lee la cola de una línea no ve ni confirma los mensajes de otra. Los canales los lee, por ejemplo, publicaciones. La
+//! conecta `apps/api`.
 
 use kernel::{CanalId, ConversacionId, EmpresaId, ErrorAlmacen, MarcaId, MensajeId};
 use std::future::Future;
@@ -164,7 +164,7 @@ pub enum ErrorSalida {
     Almacen(#[from] ErrorAlmacen),
 }
 
-/// La cola de salida de la empresa. La implementa el servicio de comandos del bot y la conecta `apps/api`.
+/// La cola de salida de la empresa. La implementa el servicio de mensajería (`ServicioMensajeria`) y la conecta `apps/api`.
 pub trait SalidaDeMensajes: Send + Sync {
     /// Arrienda hasta `limite` mensajes pendientes (o con el arriendo vencido) de esa línea, los más antiguos primero. Un mensaje
     /// arrendado no lo recibe otro lector hasta que venza el arriendo ([`ARRIENDO`]); al arrendarse [`ARRIENDOS_MAXIMOS`]

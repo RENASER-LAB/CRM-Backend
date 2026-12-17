@@ -1,4 +1,4 @@
-//! La cola de salida en PostgreSQL (D4): el bot (o, mañana, Meta) arrienda los mensajes del equipo por enviar y confirma su
+//! La cola de salida en PostgreSQL (D4): quien envíe por WhatsApp (todavía no existe) arrienda los mensajes del equipo por enviar y confirma su
 //! entrega. Cada operación es una transacción corta (ARCH-06) fijada a su empresa, con su fila de auditoría como `sistema`.
 //! Implementa [`ColaDeSalida`] sobre la misma [`EscrituraChatsPg`].
 //!

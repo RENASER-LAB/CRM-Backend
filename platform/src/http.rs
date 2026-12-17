@@ -155,6 +155,18 @@ impl ErrorHttp {
         }
     }
 
+    /// 429 con su propio código y mensaje: se pasó un tope de uso (por ejemplo, de correos que se pueden mandar). Nada se
+    /// guardó ni se mandó; el mensaje dice cuándo se puede volver a intentar.
+    pub fn demasiadas_solicitudes(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self {
+            estado: StatusCode::TOO_MANY_REQUESTS,
+            codigo,
+            mensaje: mensaje.into(),
+            campo: None,
+            existente: None,
+        }
+    }
+
     /// 404: lo pedido no existe (o es de otra empresa, que para quien pregunta es lo mismo).
     pub fn no_existe(mensaje: impl Into<String>) -> Self {
         Self {
@@ -186,6 +198,18 @@ impl ErrorHttp {
         Self {
             existente: Some(existente),
             ..Self::conflicto(codigo, mensaje)
+        }
+    }
+
+    /// 503 con su propio código y mensaje: algo de afuera (Keycloak, el correo) no respondió y lo pedido quedó a medias de
+    /// forma que se puede repetir. El mensaje dice qué hacer.
+    pub fn no_disponible_con(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self {
+            estado: StatusCode::SERVICE_UNAVAILABLE,
+            codigo,
+            mensaje: mensaje.into(),
+            campo: None,
+            existente: None,
         }
     }
 
@@ -319,7 +343,7 @@ fn rechazo_ruta(e: PathRejection) -> ErrorHttp {
 
 /// La capa que pone `X-Content-Type-Options: nosniff` en toda respuesta, para que un navegador no adivine el tipo del contenido
 /// (issue #8). No pisa la cabecera si ya viene. La usan [`con_capas`] (por fuera de todo lo demás, así también la llevan el 404, el
-/// 405, los errores de las capas y `/v1/bot`) y [`con_cors`] (el preflight `OPTIONS` se responde antes de llegar a las rutas).
+/// 405 y los errores de las capas) y [`con_cors`] (el preflight `OPTIONS` se responde antes de llegar a las rutas).
 fn sin_adivinar_tipo() -> SetResponseHeaderLayer<HeaderValue> {
     SetResponseHeaderLayer::if_not_present(
         header::X_CONTENT_TYPE_OPTIONS,
@@ -499,20 +523,21 @@ impl<S: Send + Sync> FromRequestParts<S> for ActorActual {
     }
 }
 
-/// La cuenta de servicio del bot del pedido, que dejó el middleware `exigir_bot` de identidad. Si no está, el pedido no pasó
-/// por él: 401.
-pub struct BotActual(pub kernel::CuentaBot);
+/// El correo VERIFICADO de la sesión de Keycloak, que dejó el middleware de identidad junto al actor. `None` si la cuenta no tiene
+/// el correo verificado. Lo usa aceptar una invitación (spec 013, 013-R7), que exige el mismo correo al que se invitó. Se guarda
+/// en las extensiones del pedido y se saca con este mismo tipo como extractor; si no está, el pedido no pasó por el login: 401.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CorreoVerificadoActual(pub Option<String>);
 
-impl<S: Send + Sync> FromRequestParts<S> for BotActual {
+impl<S: Send + Sync> FromRequestParts<S> for CorreoVerificadoActual {
     type Rejection = ErrorHttp;
 
-    /// Toma la [`kernel::CuentaBot`] de las extensiones del pedido.
+    /// Toma el correo de las extensiones del pedido.
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
         parts
             .extensions
-            .get::<kernel::CuentaBot>()
+            .get::<Self>()
             .cloned()
-            .map(Self)
             .ok_or_else(ErrorHttp::no_autenticado)
     }
 }

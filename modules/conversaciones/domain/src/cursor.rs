@@ -48,7 +48,7 @@ impl FromStr for CursorBandeja {
             return Err(CursorInvalido);
         };
         let rango: u8 = rango.parse().map_err(|_| CursorInvalido)?;
-        if rango > 3 {
+        if rango > 2 {
             return Err(CursorInvalido);
         }
         let m: i128 = m.parse().map_err(|_| CursorInvalido)?;
@@ -120,6 +120,8 @@ mod pruebas {
             "x",
             "1_2",
             "9_5_x",
+            // Los rangos son 0 (esperando), 1 (equipo) y 2 (cerrada): el 3 era del bot, retirado.
+            &format!("3_5_{id}"),
             &format!("4_5_{id}"),
             &format!("0_abc_{id}"),
             &format!("0__{id}"),

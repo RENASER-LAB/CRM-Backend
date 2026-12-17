@@ -22,7 +22,7 @@ use axum::routing::get;
 use contactos_application::{ServicioComandosContactos, ServicioConsultasContactos};
 use contactos_outbound::{EmpresasPorApi as EmpresasParaContactos, EscrituraContactosPg, LecturaContactosPg};
 use conversaciones_application::{
-    ServicioAdministracionChats, ServicioComandosBot, ServicioComandosChats, ServicioConsultasChats,
+    ServicioAdministracionChats, ServicioComandosChats, ServicioConsultasChats, ServicioMensajeria,
 };
 use conversaciones_outbound::{
     AsesoresPorApi, ContactosPorApi, EmpresasPorApi as EmpresasParaChats, EscrituraChatsPg, LecturaChatsPg,
@@ -35,7 +35,7 @@ use empresas_outbound::{EscrituraEmpresasPg, EscrituraMarcasPg, LecturaEmpresasP
 use ia_application::ServicioConsultasTrabajos;
 use ia_outbound::LecturaIaPg;
 use identidad_application::ServicioIdentidad;
-use identidad_inbound::{exigir_bot, exigir_sesion};
+use identidad_inbound::exigir_sesion;
 use identidad_outbound::{
     ConfigKeycloak, ErrorConfig, IntrospeccionKeycloak, PersonasPorApi, RepoIdentidadesPg,
 };
@@ -43,7 +43,7 @@ use notificaciones_application::{ConfigCola, ErrorConfigCola, ServicioCola, Serv
 use notificaciones_domain::PoliticaReintentos;
 use notificaciones_inbound::ConfigTrabajador;
 use notificaciones_outbound::{ConfigSmtp, CorreoSmtp, DatosSmtp, EnviosPg, ErrorConfigSmtp};
-use plataforma::config::{Keycloak, Smtp};
+use plataforma::config::{Invitaciones, Keycloak, Smtp};
 use plataforma::{bd, http};
 use publicaciones_application::use_cases::{
     PedirPublicacion, ServicioConsultasPedidos, ServicioConsultasPublicaciones,
@@ -67,9 +67,14 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use usuarios_application::{
-    ServicioComandosMarcasDePersona, ServicioComandosUsuarios, ServicioConsultasUsuarios,
+    ServicioComandosInvitaciones, ServicioComandosMarcasDePersona, ServicioComandosUsuarios,
+    ServicioConsultasInvitaciones, ServicioConsultasUsuarios,
 };
-use usuarios_outbound::{EmpresasPorApi, EscrituraUsuariosPg, LecturaUsuariosPg, MarcasPorApi};
+use usuarios_outbound::{
+    ConfigCuentas, CuentasKeycloak, EmpresasPorApi, EscrituraInvitacionesPg, EscrituraUsuariosPg,
+    InvitacionesPorCorreo, LecturaInvitacionesPg, LecturaUsuariosPg, MarcasPorApi, RelojDeInvitaciones,
+    TokensAleatorios,
+};
 
 pub type ConsultasDeEmpresas = ServicioConsultasEmpresas<LecturaEmpresasPg>;
 /// Los comandos de contactos con su adaptador de PostgreSQL y la consulta a empresas por su API. Implementan también
@@ -101,9 +106,10 @@ type ConsultasDeChats = ServicioConsultasChats<
     AsesoresPorApi<ConsultasDeUsuarios>,
     MarcasVisiblesParaChats<PersonasConMarcas>,
 >;
-/// Lo que usa el bot externo: el mismo almacén, y contactos por su API. Implementa también `conversaciones_api::SalidaDeMensajes` y
+/// La mensajería de chats: el almacén de chats, la consulta a empresas y los contactos por su API. Implementa
+/// `conversaciones_application::RecibirMensajes` (lo que escribe un contacto; sin ruta HTTP, lo usará la conexión con WhatsApp) y
 /// `conversaciones_api::EncolarPlantilla`.
-pub type ComandosDelBot = ServicioComandosBot<
+pub type MensajeriaDeChats = ServicioMensajeria<
     EscrituraChatsPg,
     EmpresasParaChats<ConsultasDeEmpresas>,
     ContactosPorApi<ComandosDeContactos>,
@@ -253,23 +259,22 @@ pub fn personas_con_marcas(pool: &PgPool, empresas: &Arc<ConsultasDeEmpresas>) -
     .con_marcas(MarcasPorApi(marcas))
 }
 
-/// Los cuatro servicios de chats: comandos, consultas, bot y administración.
+/// Los tres servicios de chats: comandos, consultas y administración.
 type ServiciosDeChats = (
     Arc<ComandosDeChats>,
     Arc<ConsultasDeChats>,
-    Arc<ComandosDelBot>,
     Arc<AdministracionDeChats>,
 );
 
-/// El servicio que usan los otros módulos para encolar plantillas (`conversaciones_api::EncolarPlantilla`, recordatorios y
-/// confirmaciones) y para leer la cola de salida (`conversaciones_api::SalidaDeMensajes`): es el mismo del bot, sobre el pool, la API
-/// de empresas y la de contactos.
+/// El servicio de mensajería: los otros módulos lo usan para encolar plantillas (`conversaciones_api::EncolarPlantilla`,
+/// recordatorios y confirmaciones) y recibe lo que escribe un contacto (`RecibirMensajes`). Va sobre el pool, la API de empresas y
+/// la de contactos.
 pub fn encolador_de_plantillas(
     pool: &PgPool,
     empresas: &Arc<ConsultasDeEmpresas>,
     contactos: &Arc<ComandosDeContactos>,
-) -> Arc<ComandosDelBot> {
-    Arc::new(ServicioComandosBot::nuevo(
+) -> Arc<MensajeriaDeChats> {
+    Arc::new(ServicioMensajeria::nuevo(
         EscrituraChatsPg::nuevo(pool.clone()),
         EmpresasParaChats(Arc::clone(empresas)),
         ContactosPorApi(Arc::clone(contactos)),
@@ -286,15 +291,13 @@ pub fn consulta_de_canales(pool: &PgPool) -> ConsultaDeCanales {
     LecturaChatsPg::nuevo(pool.clone())
 }
 
-/// Arma los cuatro servicios de chats sobre el pool y las API de los otros módulos: los comandos y las consultas del equipo (lo
-/// que [`aplicacion`] monta en `/v1/empresas/{e}/…`) y el del bot externo (`/v1/bot/…`), que también es la cola de salida
-/// pública (`conversaciones_api::SalidaDeMensajes`) que usará Meta, y el de administración (números, plantillas y respuestas
-/// rápidas, con `chats:administrar`).
+/// Arma los tres servicios de chats sobre el pool y las API de los otros módulos: los comandos y las consultas del equipo (lo
+/// que [`aplicacion`] monta en `/v1/empresas/{e}/…`) y el de administración (números, plantillas y respuestas rápidas, con
+/// `chats:administrar`).
 fn servicios_de_chats(
     pool: &PgPool,
     empresas: &Arc<ConsultasDeEmpresas>,
     usuarios: &Arc<ConsultasDeUsuarios>,
-    contactos: &Arc<ComandosDeContactos>,
 ) -> ServiciosDeChats {
     // Las marcas que ve cada persona (spec 028): un solo servicio de usuarios con las marcas, para comandos y consultas.
     let personas = Arc::new(personas_con_marcas(pool, empresas));
@@ -311,12 +314,6 @@ fn servicios_de_chats(
             EmpresasParaChats(Arc::clone(empresas)),
             AsesoresPorApi(Arc::clone(usuarios)),
             MarcasVisiblesParaChats(personas),
-        )),
-        Arc::new(ServicioComandosBot::nuevo(
-            EscrituraChatsPg::nuevo(pool.clone()),
-            EmpresasParaChats(Arc::clone(empresas)),
-            ContactosPorApi(Arc::clone(contactos)),
-            RelojDelSistema,
         )),
         Arc::new(ServicioAdministracionChats::nuevo(
             EscrituraChatsPg::nuevo(pool.clone()),
@@ -392,6 +389,19 @@ const ESPERA_MAXIMA_DE_CORREO: Duration = Duration::from_secs(3600);
 /// `listo` y `openapi.json` ([`rutas_contrato`]), no. Todo va envuelto en las capas de resiliencia de
 /// [`http::con_capas`]. Falla si la configuración de Keycloak no sirve.
 pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> Result<Router, ErrorConfig> {
+    aplicacion_con_invitaciones(pool, tiempo_pedido, keycloak, Invitaciones::default())
+}
+
+/// Igual que [`aplicacion`], con la configuración de las invitaciones (spec 013, pieza B): la cuenta de servicio de Keycloak
+/// (`CuentasKeycloak`, solo si hay cliente y secreto; el emisor es el mismo `KEYCLOAK_EMISOR`) y la dirección del frontend
+/// para el enlace del correo. Las invitaciones usan a notificaciones por `EncolarAviso` ([`InvitacionesPorCorreo`]) y a
+/// empresas por su API. `main` llama a esta; las pruebas que no invitan, a [`aplicacion`]. Falla si la configuración no sirve.
+pub fn aplicacion_con_invitaciones(
+    pool: PgPool,
+    tiempo_pedido: Duration,
+    keycloak: Keycloak,
+    invitaciones: Invitaciones,
+) -> Result<Router, ErrorConfig> {
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
         pool.clone(),
     )));
@@ -403,12 +413,37 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         LecturaUsuariosPg::nuevo(pool.clone()),
         EmpresasPorApi(Arc::clone(&consultas_empresas)),
     ));
+    let avisos = Arc::new(ServicioComandosNotificaciones::nuevo(EnviosPg::nuevo(
+        pool.clone(),
+    )));
     let comandos_usuarios_con_aviso = Arc::new(ComandosUsuariosConAviso::nuevo(
         Arc::clone(&comandos_usuarios),
         Arc::clone(&consultas_empresas),
-        Arc::new(ServicioComandosNotificaciones::nuevo(EnviosPg::nuevo(
-            pool.clone(),
-        ))),
+        Arc::clone(&avisos),
+    ));
+    // Invitaciones (spec 013, pieza B): comandos y consultas propios sobre el mismo pool; la cuenta de Keycloak y el correo son
+    // adaptadores de salida que hablan con identidad por HTTP y con notificaciones por su API pública.
+    let cuentas = match (invitaciones.cliente, invitaciones.secreto) {
+        (Some(cliente), Some(secreto)) => CuentasKeycloak::nuevo(ConfigCuentas {
+            emisor: keycloak.emisor.clone(),
+            cliente,
+            secreto,
+        })
+        .map_err(|e| ErrorConfig::Http(e.to_string()))?,
+        _ => CuentasKeycloak::sin_configurar(),
+    };
+    let comandos_invitaciones = Arc::new(ServicioComandosInvitaciones::nuevo(
+        EscrituraInvitacionesPg::nuevo(pool.clone()),
+        EscrituraInvitacionesPg::nuevo(pool.clone()),
+        EmpresasPorApi(Arc::clone(&consultas_empresas)),
+        RelojDeInvitaciones,
+        TokensAleatorios,
+        cuentas,
+        InvitacionesPorCorreo::nuevo(avisos, Arc::clone(&consultas_empresas), &invitaciones.url_app),
+    ));
+    let consultas_invitaciones = Arc::new(ServicioConsultasInvitaciones::nuevo(
+        LecturaInvitacionesPg::nuevo(pool.clone()),
+        EmpresasPorApi(Arc::clone(&consultas_empresas)),
     ));
     let comandos_empresas = Arc::new(ComandosEmpresasConRolesBase::nuevo(
         Arc::new(ServicioComandosEmpresas::nuevo(EscrituraEmpresasPg::nuevo(
@@ -433,12 +468,8 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         ),
     ));
     let (comandos_contactos, consultas_contactos) = servicios_de_contactos(&pool, &consultas_empresas);
-    let (comandos_chats, consultas_chats, bot, administracion_chats) = servicios_de_chats(
-        &pool,
-        &consultas_empresas,
-        &consultas_usuarios,
-        &comandos_contactos,
-    );
+    let (comandos_chats, consultas_chats, administracion_chats) =
+        servicios_de_chats(&pool, &consultas_empresas, &consultas_usuarios);
     let (comandos_seguimiento, consultas_seguimiento) = servicios_de_seguimiento(
         &pool,
         &consultas_empresas,
@@ -515,6 +546,10 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
             comandos_marcas_de_persona,
             consultas_usuarios,
         ))
+        .merge(usuarios_inbound::rutas_invitaciones(
+            comandos_invitaciones,
+            consultas_invitaciones,
+        ))
         .merge(contactos_inbound::rutas(comandos_contactos, consultas_contactos))
         .merge(conversaciones_inbound::rutas(
             comandos_chats,
@@ -532,17 +567,8 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
             consultas_publicaciones,
             consultas_pedidos,
         ))
-        .route_layer(from_fn_with_state(
-            Arc::clone(&identidad),
-            exigir_sesion::<Identidad>,
-        ));
-    // La API del bot externo no usa la sesión de una persona: exige su cuenta de servicio (rol `bot`, spec 017, D5).
-    let del_bot = conversaciones_inbound::rutas_bot(bot)
-        .route_layer(from_fn_with_state(identidad, exigir_bot::<Identidad>));
-    let rutas = protegidas
-        .merge(del_bot)
-        .merge(http::rutas_salud(pool))
-        .merge(rutas_contrato());
+        .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
+    let rutas = protegidas.merge(http::rutas_salud(pool)).merge(rutas_contrato());
     Ok(http::con_capas(rutas, tiempo_pedido))
 }
 

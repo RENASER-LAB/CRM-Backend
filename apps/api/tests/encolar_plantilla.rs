@@ -1,5 +1,5 @@
-//! `EncolarPlantilla` (spec 026) contra PostgreSQL de verdad: otro módulo encola una plantilla aprobada como mensaje del sistema y el
-//! bot del número la lee de la cola de salida, con sus variables, y la confirma. Cada prueba lleva el id de su escenario (`026-A#`).
+//! `EncolarPlantilla` (spec 026) contra PostgreSQL de verdad: otro módulo encola una plantilla aprobada como mensaje del sistema y queda
+//! en la cola de salida con sus variables (el envío real se escribirá al conectar WhatsApp). Cada prueba lleva el id de su escenario (`026-A#`).
 //!
 //! Necesitan la base de prueba (`TEST_DATABASE_URL` y `TEST_DATABASE_URL_MIGRACIONES`); sin ella se saltan, salvo con
 //! `EXIGIR_BD=1` (lo pone `scripts/verificar.sh`).
@@ -10,16 +10,16 @@ mod comun;
 use axum::http::{Method, StatusCode};
 use comun::chats::{Mundo, telefono};
 use conversaciones_api::{EncolarPlantilla, ErrorEncolarPlantilla};
-use crm_api::ComandosDelBot;
+use crm_api::MensajeriaDeChats;
 use empresas_application::ServicioConsultasEmpresas;
 use empresas_outbound::LecturaEmpresasPg;
 use kernel::{EmpresaId, MarcaId, MensajeId};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::sync::Arc;
 use uuid::Uuid;
 
 /// El mundo de chats con la marca puesta al número de WhatsApp sembrado, y el servicio que encola plantillas.
-async fn montar() -> Option<(Mundo, Arc<ComandosDelBot>)> {
+async fn montar() -> Option<(Mundo, Arc<MensajeriaDeChats>)> {
     let m = Mundo::montar().await?;
     m.sql(&format!(
         "UPDATE conversaciones.canales SET marca_id = '{}' WHERE id = '{}'",
@@ -39,7 +39,7 @@ fn empresa(m: &Mundo) -> EmpresaId {
 }
 
 /// Encola «seguimiento» (aprobada en el número sembrado) con dos variables.
-async fn encolar(m: &Mundo, s: &ComandosDelBot, tel: &str) -> Result<MensajeId, ErrorEncolarPlantilla> {
+async fn encolar(m: &Mundo, s: &MensajeriaDeChats, tel: &str) -> Result<MensajeId, ErrorEncolarPlantilla> {
     s.encolar(
         empresa(m),
         MarcaId::desde(m.marca),
@@ -51,68 +51,47 @@ async fn encolar(m: &Mundo, s: &ComandosDelBot, tel: &str) -> Result<MensajeId, 
     .await
 }
 
-/// Lo que el bot de un número lee de su cola.
-async fn arrendar(m: &Mundo, token: &str) -> Vec<Value> {
-    let (s, v) = m
-        .del_bot_con(token, Method::POST, "cola-salida/arrendar", None)
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v["datos"].as_array().unwrap().clone()
-}
-
 #[tokio::test]
-async fn el_bot_del_numero_lee_la_plantilla_con_sus_variables_y_la_confirma() {
+async fn encolar_deja_el_mensaje_del_sistema_en_la_cola_con_sus_variables() {
     // Aceptación: 026-A22
     let Some((m, s)) = montar().await else { return };
-    let otro = m.segundo_numero().await;
     let tel = telefono();
     let id = encolar(&m, &s, &tel).await.unwrap();
-    // El bot de otro número no ve nada ni puede confirmarlo.
-    assert!(arrendar(&m, &otro.token).await.is_empty());
-    let (st, _) = m
-        .del_bot_con(
-            &otro.token,
-            Method::POST,
-            &format!("cola-salida/{id}/confirmacion"),
-            Some(json!({"estado": "enviado"})),
-        )
-        .await;
-    assert_eq!(st, StatusCode::NOT_FOUND);
-    // El bot del número recibe la plantilla con sus variables y el teléfono de la persona.
-    let lote = arrendar(&m, &m.bot).await;
-    assert_eq!(lote.len(), 1, "{lote:?}");
-    let msg = &lote[0];
-    assert_eq!(msg["mensaje_id"], id.to_string());
-    assert_eq!(msg["tipo"], "plantilla");
-    assert_eq!(msg["para_telefono"], tel.as_str());
-    assert_eq!(msg["desde_linea"], m.telefono_linea.as_str());
-    assert_eq!(msg["plantilla"], json!({"nombre": "seguimiento", "idioma": "es"}));
-    assert_eq!(msg["variables"], json!(["Ana", "20 de diciembre"]));
-    assert_eq!(msg["contenido"], "Hola, ¿sigues interesada?");
-    let (st, v) = m
-        .del_bot(
-            Method::POST,
-            &format!("cola-salida/{id}/confirmacion"),
-            Some(json!({"estado": "enviado", "id_externo": "wamid.sistema1"})),
-        )
-        .await;
-    assert_eq!(
-        (st, v["estado"].as_str()),
-        (StatusCode::OK, Some("enviado")),
-        "{v}"
-    );
-    assert_eq!(
-        m.escalar::<String>(&format!(
-            "SELECT autor_tipo || ' ' || estado_entrega FROM conversaciones.mensajes WHERE id = '{id}'"
+    // El mensaje queda en el número de la marca, con la plantilla, sus variables y el cuerpo.
+    let fila: String = m
+        .escalar(&format!(
+            "SELECT m.autor_tipo || '|' || m.tipo || '|' || m.canal_id || '|' || m.contenido || '|' || m.variables::text
+             FROM conversaciones.mensajes m WHERE m.id = '{id}'"
         ))
+        .await;
+    assert_eq!(
+        fila,
+        format!(
+            "sistema|plantilla|{}|Hola, ¿sigues interesada?|[\"Ana\", \"20 de diciembre\"]",
+            m.linea
+        )
+    );
+    assert_eq!(
+        m.contar(
+            "salidas",
+            &format!("mensaje_id = '{id}' AND estado = 'pendiente' AND intentos = 0")
+        )
         .await,
-        "sistema enviado"
+        1,
+        "esperando a quien lo envíe"
     );
-    assert!(
-        arrendar(&m, &m.bot).await.is_empty(),
-        "lo confirmado sale de la cola"
+    // El chat del contacto nace `esperando` y sin abrir la ventana de 24 h.
+    assert_eq!(
+        m.contar(
+            "conversaciones",
+            &format!(
+                "contacto_telefono = '{tel}' AND estado = 'esperando' AND ultimo_mensaje_contacto_en IS NULL"
+            )
+        )
+        .await,
+        1
     );
-    // Su auditoría: `encolar_plantilla` como sistema, y la confirmación del bot.
+    // Su auditoría: `encolar_plantilla` como sistema, sin el teléfono.
     assert_eq!(
         m.contar(
             "auditoria",
@@ -120,6 +99,11 @@ async fn el_bot_del_numero_lee_la_plantilla_con_sus_variables_y_la_confirma() {
         )
         .await,
         1
+    );
+    assert_eq!(
+        m.contar("auditoria", &format!("cambios::text LIKE '%{tel}%'"))
+            .await,
+        0
     );
 }
 
@@ -218,7 +202,7 @@ async fn reutiliza_el_chat_abierto_y_no_abre_la_ventana_de_24_horas() {
     m.sql("UPDATE conversaciones.conversaciones SET estado = 'cerrada', motivo_cierre = 'inscrito', cerrada_en = now()").await;
     encolar(&m, &s, &tel).await.unwrap();
     assert_eq!(m.contar("conversaciones", "true").await, 2);
-    assert_eq!(m.contar("conversaciones", "estado = 'bot'").await, 1);
+    assert_eq!(m.contar("conversaciones", "estado = 'esperando'").await, 1);
     assert_eq!(
         m.contar("conversaciones", "ultimo_mensaje_contacto_en IS NOT NULL")
             .await,
@@ -266,12 +250,12 @@ async fn lo_encolado_no_guarda_datos_personales_en_la_auditoria_y_no_se_reescrib
         };
         assert_eq!(codigo.as_deref(), Some("42501"), "{columna}");
     }
-    // Un mensaje del contacto o de la IA sigue sin estado de entrega (la 0004 solo lo permite al sistema).
+    // Un mensaje del contacto sigue sin estado de entrega (la 0004 solo lo permite al sistema).
     let mut tx = plataforma::bd::transaccion_de(&m.dueno, empresa(&m))
         .await
         .unwrap();
     let r = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE conversaciones.mensajes SET autor_tipo = 'ia', estado_entrega = 'enviado' WHERE id = '{id}'"
+        "UPDATE conversaciones.mensajes SET autor_tipo = 'contacto', estado_entrega = 'enviado' WHERE id = '{id}'"
     )))
     .execute(&mut *tx)
     .await;
@@ -328,7 +312,7 @@ async fn una_empresa_suspendida_o_ajena_no_encola() {
 }
 
 #[tokio::test]
-async fn el_contrato_de_la_cola_trae_las_variables_vacias_en_un_mensaje_del_equipo() {
+async fn un_mensaje_del_equipo_entra_a_la_cola_sin_variables() {
     // Aceptación: 026-A22
     let Some((m, _)) = montar().await else { return };
     let chat = m.chat_de(&m.ana.0).await;
@@ -341,15 +325,18 @@ async fn el_contrato_de_la_cola_trae_las_variables_vacias_en_un_mensaje_del_equi
         )
         .await;
     assert_eq!(st, StatusCode::CREATED, "{v}");
-    let lote = arrendar(&m, &m.bot).await;
-    assert_eq!(lote.len(), 1);
-    assert_eq!(lote[0]["variables"], json!([]));
+    assert_eq!(
+        m.contar("mensajes", "autor_tipo = 'equipo' AND variables IS NULL")
+            .await,
+        1
+    );
+    assert_eq!(m.contar("salidas", "estado = 'pendiente'").await, 1);
 }
 
 /// Encola «seguimiento» con una clave de idempotencia.
 async fn encolar_con_clave(
     m: &Mundo,
-    s: &ComandosDelBot,
+    s: &MensajeriaDeChats,
     tel: &str,
     clave: &str,
 ) -> Result<MensajeId, ErrorEncolarPlantilla> {
@@ -453,7 +440,7 @@ async fn la_clave_solo_la_lleva_un_mensaje_del_sistema_y_no_se_repite() {
     encolar_con_clave(&m, &s, &tel, "unica").await.unwrap();
     let chat = m.chat_de(&m.ana.0).await;
     for (autor, codigo, restriccion) in [
-        ("ia", "23514", "mensajes_clave_sistema"),
+        ("contacto", "23514", "mensajes_clave_sistema"),
         ("sistema", "23505", "mensajes_clave_sistema_unica"),
     ] {
         let r = fallo_de(

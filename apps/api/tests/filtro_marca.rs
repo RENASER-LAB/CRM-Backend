@@ -42,13 +42,11 @@ async fn asignar(m: &Mundo, persona: Uuid, marcas: &[Uuid]) {
     assert_eq!(s, StatusCode::OK, "{v}");
 }
 
-/// Le pone marca a un número, como dueño de las tablas: en su línea y en su canal, como lo hace la app (spec 026, D2). El filtro
-/// lee la marca del canal.
+/// Le pone marca a un número, como dueño de las tablas: la marca de un número es la de su canal, que es donde la lee el filtro.
 async fn marcar_numero(m: &Mundo, linea: Uuid, marca: Option<Uuid>) {
     let valor = marca.map_or("NULL".to_owned(), |u| format!("'{u}'"));
     m.sql(&format!(
-        "UPDATE conversaciones.lineas_whatsapp SET marca_id = {valor} WHERE canal_id = '{linea}';
-         UPDATE conversaciones.canales SET marca_id = {valor} WHERE id = '{linea}'"
+        "UPDATE conversaciones.canales SET marca_id = {valor} WHERE id = '{linea}'"
     ))
     .await;
 }
@@ -83,28 +81,14 @@ async fn marcado() -> Option<Marcado> {
     })
 }
 
-/// Abre un chat en ese número, con la cuenta de servicio del número, y el bot pide el pase: queda `esperando`.
+/// Un contacto escribe a ese número: abre un chat y queda `esperando`.
 async fn chat_esperando_en(m: &Mundo, n: &Numero) -> String {
-    let (s, v) = m
-        .del_bot_con(
-            &n.token,
-            Method::POST,
-            "mensajes-entrantes",
-            Some(json!({"telefono_contacto": telefono(), "contenido": "Hola", "id_externo": externo()})),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let chat = v["conversacion_id"].as_str().unwrap().to_owned();
-    let (s, v) = m
-        .del_bot_con(
-            &n.token,
-            Method::POST,
-            &format!("conversaciones/{chat}/pase"),
-            Some(json!({"motivo": "Quiere pagar en cuotas", "resumen": "Pidió cuotas"})),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    chat
+    let r = m
+        .recibir_en(n.linea, &telefono(), &externo(), None)
+        .await
+        .unwrap();
+    assert!(r.chat_nuevo);
+    r.conversacion.valor().to_string()
 }
 
 /// Los ids de una lista (`datos`) o de un arreglo, para comparar sin depender del orden.
@@ -250,7 +234,6 @@ async fn un_chat_de_otra_marca_no_se_toca_y_no_cambia() {
             format!("conversaciones/{b}/pasar"),
             Some(json!({"a": m.luis.1, "nota": "te lo paso"})),
         ),
-        (format!("conversaciones/{b}/devolver-al-bot"), None),
         (
             format!("conversaciones/{b}/resolver"),
             Some(json!({"motivo": "inscrito"})),
@@ -322,18 +305,12 @@ async fn reenviar_un_mensaje_de_un_chat_de_otra_marca_da_404() {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{enviado}");
     let id = enviado["id"].as_str().unwrap().to_owned();
-    // El bot de la B confirma que falló.
-    m.del_bot_con(&x.numero_b.token, Method::POST, "cola-salida/arrendar", None)
-        .await;
-    let (s, v) = m
-        .del_bot_con(
-            &x.numero_b.token,
-            Method::POST,
-            &format!("cola-salida/{id}/confirmacion"),
-            Some(json!({"estado": "fallido"})),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    // Quien envía (todavía no existe) lo dejaría fallido: aquí lo hace el dueño de las tablas.
+    m.sql(&format!(
+        "UPDATE conversaciones.mensajes SET estado_entrega = 'fallido' WHERE id = '{id}';
+         UPDATE conversaciones.salidas SET estado = 'terminada' WHERE mensaje_id = '{id}'"
+    ))
+    .await;
     let ruta = format!("mensajes/{id}/reenviar");
     let (s, v) = m.como(&m.ana.0, Method::POST, &ruta, None).await;
     assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
@@ -395,20 +372,16 @@ async fn quitar_o_cambiar_las_marcas_cambia_lo_que_se_ve_en_el_siguiente_pedido(
 }
 
 #[tokio::test]
-async fn la_api_del_bot_no_cambia_con_las_marcas_de_las_personas() {
+async fn la_recepcion_de_mensajes_no_cambia_con_las_marcas_de_las_personas() {
     // Aceptación: 028-R6
     let Some(x) = marcado().await else { return };
     let m = &x.m;
-    // El bot de la B (marca que Ana no ve) sigue registrando mensajes y pidiendo pases, y el bot de la A también.
-    let (s, v) = m
-        .del_bot_con(
-            &x.numero_b.token,
-            Method::POST,
-            "mensajes-entrantes",
-            Some(json!({"telefono_contacto": telefono(), "contenido": "Hola", "id_externo": externo()})),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
+    // Un contacto escribe al número de la B (marca que Ana no ve) y al de la A: los dos se registran.
+    let r = m
+        .recibir_en(x.numero_b.linea, &telefono(), &externo(), None)
+        .await
+        .unwrap();
+    assert!(r.chat_nuevo);
     let (s, _) = m.entrante(&telefono(), &externo(), None).await;
     assert_eq!(s, StatusCode::CREATED);
 }

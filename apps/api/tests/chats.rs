@@ -1,6 +1,5 @@
-//! Chats (spec 017) contra PostgreSQL de verdad: las rutas del equipo y del bot con la app completa, la cola de salida y la
-//! auditoría. Cada prueba lleva el id de su escenario (`017-A#`). Las de seguridad (RLS, privilegios, la cuenta de servicio
-//! cruzada, entradas hostiles y la migración 0008) están en `chats_seguridad.rs`.
+//! Chats (spec 017) contra PostgreSQL de verdad: las rutas del equipo con la app completa, la cola de salida y la
+//! auditoría. La recepción de mensajes de los contactos está en `recepcion.rs`. Cada prueba lleva el id de su escenario (`017-A#`). Las de seguridad (RLS, privilegios, entradas hostiles y la migración 0008) están en `chats_seguridad.rs`.
 //!
 //! Necesitan la base de prueba (`TEST_DATABASE_URL` y `TEST_DATABASE_URL_MIGRACIONES`); sin ella se saltan, salvo con
 //! `EXIGIR_BD=1` (lo pone `scripts/verificar.sh`).
@@ -61,12 +60,12 @@ async fn solo_el_responsable_toma_los_chats_de_su_numero() {
 async fn en_un_numero_sin_responsable_cualquiera_que_atienda_toma_y_dos_a_la_vez_dejan_una_ganadora() {
     // Aceptación: 017-A2
     let Some(m) = Mundo::montar().await else { return };
-    let bot = m.chat_en_bot().await;
+    let primero = m.chat_esperando().await;
     let (s, v) = m
         .como(
             &m.luis.0,
             Method::POST,
-            &format!("conversaciones/{bot}/tomar"),
+            &format!("conversaciones/{primero}/tomar"),
             None,
         )
         .await;
@@ -88,7 +87,7 @@ async fn en_un_numero_sin_responsable_cualquiera_que_atienda_toma_y_dos_a_la_vez
     assert_eq!(
         m.contar(
             "conversaciones",
-            &format!("id = '{chat}' AND estado = 'equipo' AND version = 3")
+            &format!("id = '{chat}' AND estado = 'equipo' AND version = 2")
         )
         .await,
         1
@@ -337,15 +336,12 @@ async fn pasar_un_chat_deja_el_pase_con_su_nota_y_valida_a_quien_se_lo_pasa() {
 }
 
 #[tokio::test]
-async fn devolver_al_bot_y_resolver_solo_los_hace_quien_tiene_el_chat() {
-    // Aceptación: 017-A7, 017-A8
+async fn resolver_solo_lo_hace_quien_tiene_el_chat() {
+    // Aceptación: 017-A8
     let Some(m) = Mundo::montar().await else { return };
     let chat = m.chat_de(&m.ana.0).await;
-    let devolver = format!("conversaciones/{chat}/devolver-al-bot");
     let resolver = format!("conversaciones/{chat}/resolver");
     for ajeno in [&m.luis.0, &m.gerencia.0] {
-        let (s, _) = m.como(ajeno, Method::POST, &devolver, None).await;
-        assert_eq!(s, StatusCode::FORBIDDEN);
         let (s, _) = m
             .como(
                 ajeno,
@@ -373,21 +369,6 @@ async fn devolver_al_bot_y_resolver_solo_los_hace_quien_tiene_el_chat() {
             .await,
         1
     );
-    let (s, v) = m.como(&m.ana.0, Method::POST, &devolver, None).await;
-    assert_eq!(
-        (s, v["estado"].as_str(), v["asesor_id"].is_null()),
-        (StatusCode::OK, Some("bot"), true),
-        "{v}"
-    );
-    assert_eq!(
-        m.contar(
-            "conversacion_pases",
-            &format!("conversacion_id = '{chat}' AND destino = 'bot'")
-        )
-        .await,
-        1
-    );
-
     let otro = m.chat_de(&m.ana.0).await;
     let (s, v) = m
         .como(
@@ -416,7 +397,7 @@ async fn devolver_al_bot_y_resolver_solo_los_hace_quien_tiene_el_chat() {
             &m.ana.0,
             Method::POST,
             &format!("conversaciones/{otro}/resolver"),
-            Some(json!({"motivo": "bot"})),
+            Some(json!({"motivo": "no_responde"})),
         )
         .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
@@ -452,7 +433,6 @@ async fn gerencia_y_marketing_leen_todo_y_no_cambian_nada() {
             ("tomar", None),
             ("mensajes", Some(json!({"contenido": "hola"}))),
             ("pasar", Some(json!({"a": m.luis.1, "nota": "x"}))),
-            ("devolver-al-bot", None),
             ("resolver", Some(json!({"motivo": "inscrito"}))),
             ("notas", Some(json!({"texto": "x"}))),
         ] {
@@ -474,7 +454,7 @@ async fn gerencia_y_marketing_leen_todo_y_no_cambian_nada() {
     assert_eq!(
         m.contar(
             "conversaciones",
-            &format!("id = '{chat}' AND estado = 'equipo' AND version = 3")
+            &format!("id = '{chat}' AND estado = 'equipo' AND version = 2")
         )
         .await,
         1
@@ -489,7 +469,7 @@ async fn sin_token_es_401_y_lo_ajeno_es_404() {
     let Some(m) = Mundo::montar().await else { return };
     let otra = Mundo::montar().await.unwrap();
     let chat = m.chat_de(&m.ana.0).await;
-    let ajeno = otra.chat_en_bot().await;
+    let ajeno = otra.chat_esperando().await;
     let rutas = [
         (Method::GET, "lineas".to_owned()),
         (Method::GET, "conversaciones".to_owned()),
@@ -514,20 +494,23 @@ async fn sin_token_es_401_y_lo_ajeno_es_404() {
         .como(&m.ana.0, Method::GET, &format!("conversaciones/{ajeno}"), None)
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    for accion in ["tomar", "devolver-al-bot"] {
+    for accion in ["tomar", "resolver"] {
         let (s, _) = m
             .como(
                 &m.ana.0,
                 Method::POST,
                 &format!("conversaciones/{ajeno}/{accion}"),
-                None,
+                (accion == "resolver").then(|| json!({"motivo": "inscrito"})),
             )
             .await;
         assert_eq!(s, StatusCode::NOT_FOUND, "{accion}");
     }
     assert_eq!(
-        otra.contar("conversaciones", &format!("id = '{ajeno}' AND estado = 'bot'"))
-            .await,
+        otra.contar(
+            "conversaciones",
+            &format!("id = '{ajeno}' AND estado = 'esperando'")
+        )
+        .await,
         1
     );
     // La empresa B sin ser su miembro: 404, no 403.
@@ -545,7 +528,7 @@ async fn sin_token_es_401_y_lo_ajeno_es_404() {
 }
 
 #[tokio::test]
-async fn una_empresa_suspendida_se_oculta_a_su_equipo_y_no_admite_cambios_del_bot() {
+async fn una_empresa_suspendida_se_oculta_a_su_equipo_y_no_recibe_mensajes_nuevos() {
     // Aceptación: 017-A11
     let Some(m) = Mundo::montar().await else { return };
     let chat = m.chat_esperando().await;
@@ -574,41 +557,31 @@ async fn una_empresa_suspendida_se_oculta_a_su_equipo_y_no_admite_cambios_del_bo
         (StatusCode::CONFLICT, Some("empresa_suspendida")),
         "{v}"
     );
-    // El bot tampoco registra nada en una empresa suspendida.
-    let (s, v) = m.entrante(&telefono(), &externo(), None).await;
-    assert_eq!(
-        (s, v["error"]["codigo"].as_str()),
-        (StatusCode::CONFLICT, Some("empresa_suspendida")),
-        "{v}"
-    );
-    let (s, v) = m.del_bot(Method::POST, "cola-salida/arrendar", None).await;
-    assert_eq!(
-        (s, v["error"]["codigo"].as_str()),
-        (StatusCode::CONFLICT, Some("empresa_suspendida"))
-    );
+    // Tampoco se registra un mensaje nuevo en una empresa suspendida.
+    let e = m
+        .recibir_en(m.linea, &telefono(), &externo(), None)
+        .await
+        .unwrap_err();
+    assert_eq!(e, conversaciones_application::ErrorChats::EmpresaSuspendida);
 }
 
 #[tokio::test]
-async fn la_bandeja_va_esperando_bot_equipo_y_resueltos_con_lo_mas_reciente_primero() {
+async fn la_bandeja_va_esperando_equipo_y_resueltos_con_lo_mas_reciente_primero() {
     // Aceptación: 017-A12
     let Some(m) = Mundo::montar().await else { return };
     // Cada chat con un contacto distinto y una hora distinta para el primer mensaje: el más nuevo, el último.
     let mut hecho = Vec::new();
     for i in 0..8 {
-        let hora = format!("2026-12-14T0{i}:00:00Z");
-        let (s, v) = m.entrante(&telefono(), &externo(), Some(&hora)).await;
+        let hora = time::OffsetDateTime::parse(
+            &format!("2026-12-14T0{i}:00:00Z"),
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap();
+        let (s, v) = m.entrante(&telefono(), &externo(), Some(hora)).await;
         assert_eq!(s, StatusCode::CREATED, "{v}");
         hecho.push(v["conversacion_id"].as_str().unwrap().to_owned());
     }
-    // 0,1 → esperando; 2,3 → equipo (de Ana); 4 → resuelto; 5,6,7 → siguen con el bot.
-    for c in &hecho[0..2] {
-        m.del_bot(
-            Method::POST,
-            &format!("conversaciones/{c}/pase"),
-            Some(json!({"motivo": "x"})),
-        )
-        .await;
-    }
+    // 0,1,5,6,7 → siguen esperando; 2,3 → equipo (de Ana); 4 → resuelto.
     for c in &hecho[2..5] {
         m.como(&m.ana.0, Method::POST, &format!("conversaciones/{c}/tomar"), None)
             .await;
@@ -629,9 +602,9 @@ async fn la_bandeja_va_esperando_bot_equipo_y_resueltos_con_lo_mas_reciente_prim
         [
             "esperando",
             "esperando",
-            "bot",
-            "bot",
-            "bot",
+            "esperando",
+            "esperando",
+            "esperando",
             "equipo",
             "equipo",
             "cerrada"
@@ -645,8 +618,8 @@ async fn la_bandeja_va_esperando_bot_equipo_y_resueltos_con_lo_mas_reciente_prim
         .collect();
     // Dentro de cada grupo, el de mensaje más reciente primero: los índices más altos (más tardíos) van antes.
     let pos = |i: usize| orden.iter().position(|id| *id == hecho[i]).unwrap();
-    assert!(pos(1) < pos(0) && pos(7) < pos(6) && pos(6) < pos(5) && pos(3) < pos(2));
-    for (seccion, esperado) in [("espera", 2), ("bot", 3), ("atendiendo", 2), ("resuelto", 1)] {
+    assert!(pos(1) < pos(0) && pos(7) < pos(6) && pos(6) < pos(5) && pos(5) < pos(1) && pos(3) < pos(2));
+    for (seccion, esperado) in [("espera", 5), ("atendiendo", 2), ("resuelto", 1)] {
         let (_, l) = m
             .como(
                 &m.ana.0,
@@ -672,7 +645,7 @@ async fn la_bandeja_se_pagina_por_cursor_sin_repetir_ni_saltar() {
     let Some(m) = Mundo::montar().await else { return };
     let mut ids = Vec::new();
     for _ in 0..5 {
-        ids.push(m.chat_en_bot().await);
+        ids.push(m.chat_esperando().await);
     }
     let mut vistos = Vec::new();
     let mut ruta = "conversaciones?limite=2".to_owned();
@@ -802,19 +775,10 @@ async fn las_lineas_dicen_su_responsable_y_cuantos_chats_esperan_y_se_filtra_por
     .await;
     let primero = m.chat_esperando().await;
     m.chat_esperando().await;
-    // Un chat en el otro número, con la cuenta de servicio de ese número.
-    let cuerpo = json!({"telefono_contacto": telefono(), "contenido": "Hola", "id_externo": externo()});
-    let (s, v) = m
-        .del_bot_con(&otro.token, Method::POST, "mensajes-entrantes", Some(cuerpo))
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    m.del_bot_con(
-        &otro.token,
-        Method::POST,
-        &format!("conversaciones/{}/pase", v["conversacion_id"].as_str().unwrap()),
-        Some(json!({"motivo": "x"})),
-    )
-    .await;
+    // Un chat en el otro número.
+    m.recibir_en(otro.linea, &telefono(), &externo(), None)
+        .await
+        .unwrap();
     let (s, lineas) = m.como(&m.gerencia.0, Method::GET, "lineas", None).await;
     assert_eq!(s, StatusCode::OK, "{lineas}");
     let lineas = lineas.as_array().unwrap();
@@ -890,7 +854,7 @@ async fn las_lineas_dicen_su_responsable_y_cuantos_chats_esperan_y_se_filtra_por
 async fn el_detalle_pagina_los_mensajes_hacia_atras_sin_repetir_ni_saltar() {
     // Aceptación: 017-A16
     let Some(m) = Mundo::montar().await else { return };
-    let chat = m.chat_en_bot().await;
+    let chat = m.chat_esperando().await;
     m.sql(&format!(
         "INSERT INTO conversaciones.mensajes (empresa_id, conversacion_id, canal_id, autor_tipo, tipo, contenido, enviado_en)
          SELECT '{e}', '{chat}', '{l}', 'contacto', 'texto', 'm' || n, now() - make_interval(mins => 200 - n) FROM generate_series(1, 119) n",
@@ -968,26 +932,17 @@ async fn el_detalle_pagina_los_mensajes_hacia_atras_sin_repetir_ni_saltar() {
 }
 
 #[tokio::test]
-async fn el_detalle_trae_el_pase_del_bot_la_calificacion_las_notas_y_lo_no_leido() {
+async fn el_detalle_trae_el_pase_guardado_las_notas_y_lo_no_leido_y_ya_no_la_calificacion() {
     // Aceptación: 017-A17
     let Some(m) = Mundo::montar().await else { return };
     let (_, v) = m.entrante(&telefono(), &externo(), None).await;
     let chat = v["conversacion_id"].as_str().unwrap().to_owned();
-    for t in ["caliente", "tibio"] {
-        let (s, _) = m
-            .del_bot(
-                Method::POST,
-                &format!("conversaciones/{chat}/calificacion"),
-                Some(json!({"temperatura": t, "razon": format!("razón {t}")})),
-            )
-            .await;
-        assert_eq!(s, StatusCode::NO_CONTENT);
-    }
-    m.del_bot(
-        Method::POST,
-        &format!("conversaciones/{chat}/pase"),
-        Some(json!({"motivo": "Pide cuotas", "resumen": "Quiere dividir el pago"})),
-    )
+    // Un pase a la cola que ya estaba guardado (hoy nada los crea): el detalle lo sigue mostrando.
+    m.sql(&format!(
+        "INSERT INTO conversaciones.conversacion_pases (empresa_id, conversacion_id, destino, motivo, resumen)
+         VALUES ('{}', '{chat}', 'cola', 'Pide cuotas', 'Quiere dividir el pago')",
+        m.empresa
+    ))
     .await;
     m.como(
         &m.ana.0,
@@ -1009,13 +964,9 @@ async fn el_detalle_trae_el_pase_del_bot_la_calificacion_las_notas_y_lo_no_leido
         (d["pase"]["motivo"].as_str(), d["pase"]["resumen"].as_str()),
         (Some("Pide cuotas"), Some("Quiere dividir el pago"))
     );
-    assert_eq!(
-        (
-            d["calificacion"]["temperatura"].as_str(),
-            d["calificacion"]["razon"].as_str()
-        ),
-        (Some("tibio"), Some("razón tibio")),
-        "la vigente es la última"
+    assert!(
+        d.get("calificacion").is_none(),
+        "la calificación ya no existe: {d}"
     );
     assert_eq!(d["notas"][0]["texto"], "Prefiere llamadas");
     assert_eq!(d["no_leidos"], 1);
@@ -1209,16 +1160,12 @@ async fn un_mensaje_fallido_se_reenvia_y_vuelve_a_la_cola() {
         (StatusCode::CONFLICT, Some("no_esta_fallido")),
         "{v}"
     );
-    // El bot confirma que falló.
-    m.del_bot(Method::POST, "cola-salida/arrendar", None).await;
-    let (s, _) = m
-        .del_bot(
-            Method::POST,
-            &format!("cola-salida/{id}/confirmacion"),
-            Some(json!({"estado": "fallido"})),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK);
+    // Quien envía (todavía no existe) dejaría el mensaje fallido y su salida terminada: aquí lo hace el dueño de las tablas.
+    m.sql(&format!(
+        "UPDATE conversaciones.mensajes SET estado_entrega = 'fallido' WHERE id = '{id}';
+         UPDATE conversaciones.salidas SET estado = 'terminada' WHERE mensaje_id = '{id}'"
+    ))
+    .await;
     assert_eq!(
         m.contar(
             "salidas",
@@ -1273,8 +1220,6 @@ async fn un_mensaje_fallido_se_reenvia_y_vuelve_a_la_cola() {
         .await,
         1
     );
-    let (_, lote) = m.del_bot(Method::POST, "cola-salida/arrendar", None).await;
-    assert_eq!(lote["datos"][0]["mensaje_id"], id.as_str(), "otra vez en la cola");
     // Ya reenviado, no está fallido: no se repite.
     let (s, _) = m.como(&m.ana.0, Method::POST, &ruta, None).await;
     assert_eq!(s, StatusCode::CONFLICT);

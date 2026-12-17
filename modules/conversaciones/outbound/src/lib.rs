@@ -2,14 +2,14 @@
 //! y `lectura`, sobre el mismo `PgPool`), la cola de salida, y los puentes a los otros módulos por su API pública (empresas,
 //! usuarios y contactos), nunca por sus tablas (ARCH-04).
 
-/// Lo que se lee de un número: su nombre, su teléfono, su responsable, su marca, su cuenta de servicio, sus usos y cuántos chats
+/// Lo que se lee de un número: su nombre, su teléfono, su responsable, su marca (la de su canal), sus usos y cuántos chats
 /// esperan en él, de la empresa `$1`, más el `$filtro` que se diga (`AND l.canal_id = $2`, un `ORDER BY`…). Es una macro para
 /// armar el SQL con `concat!` y que quede fijo al compilar (sqlx 0.9 solo acepta `&'static str`); la usan la lectura (la lista)
 /// y la escritura (para devolver cómo quedó el número que acaba de cambiar).
 macro_rules! linea_sql {
     ($($filtro:expr),+) => {
         concat!(
-            "SELECT l.canal_id, c.nombre, l.telefono_e164, l.responsable_id, l.marca_id, l.client_id, l.version,
+            "SELECT l.canal_id, c.nombre, l.telefono_e164, l.responsable_id, c.marca_id, l.version,
                     ARRAY(SELECT u.uso FROM conversaciones.linea_usos u
                           WHERE u.empresa_id = l.empresa_id AND u.canal_id = l.canal_id ORDER BY u.uso) AS usos,
                     (SELECT count(*) FROM conversaciones.conversaciones v

@@ -9,7 +9,6 @@ use kernel::{
     Actor, ActorTipo, ContactoId, EmpresaId, Limite, MarcaId, MarcasVisibles, Membresia, OportunidadId,
     Permiso, TareaId, UsuarioId, Version,
 };
-use seguimiento_api::{ErrorInteraccionDelBot, RegistrarInteraccionDelBot};
 use seguimiento_application::ports::outbound::{
     BandejaLeida, EntradaLeida, EstadoEmpresa, FichaLeida, TareaLeida,
 };
@@ -101,6 +100,12 @@ fn mundo() -> Mundo {
         .into(),
         // La empresa A trabaja en la hora de Bogotá; las demás, en la de por defecto.
         zonas: [(A, "America/Bogota".to_owned())].into(),
+        // Las marcas que usan las pruebas: las tres de la empresa A y, en la B, solo la primera.
+        marcas: [
+            (A, [MARCA, MarcaId::desde(Uuid::from_u128(0x78)), MARCA_B].into()),
+            (B, [MARCA].into()),
+        ]
+        .into(),
     };
     let (almacen, contactos) = (Almacen::default(), Contactos::default());
     // Las personas 1 a 9 trabajan en A con la membresía activa; las demás no.
@@ -268,6 +273,86 @@ async fn crear_con_datos_malos_no_crea_ni_contacto_ni_oportunidad() {
     assert_eq!(m.contactos.cuantos(A), 0, "un origen malo no deja ni el contacto");
     assert!(m.almacen.oportunidades(A).is_empty());
     assert!(m.almacen.anotaciones().is_empty());
+}
+
+/// Una marca que no es de la empresa (inexistente, o de otra empresa) es 422 `marca_id`, y no queda ni el contacto, ni la oportunidad,
+/// ni la auditoría.
+#[tokio::test]
+async fn crear_con_una_marca_que_no_es_de_la_empresa_es_422_y_no_deja_nada() {
+    // Aceptación: 018-A36
+    // Seguridad: una oportunidad no se crea con la marca de otra empresa
+    let m = mundo();
+    let inexistente = MarcaId::desde(Uuid::from_u128(0x99));
+    // La empresa B no tiene MARCA_B: es de la A.
+    for marca in [inexistente, MARCA_B] {
+        let e =
+            m.c.crear(
+                &admin_plataforma(),
+                B,
+                CrearOportunidad {
+                    marca_id: marca,
+                    ..crear(TELEFONO)
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(e, ErrorSeguimiento::DatoInvalido(ref d) if d.campo == "marca_id"),
+            "{e:?}"
+        );
+    }
+    assert_eq!(m.contactos.cuantos(B), 0, "una marca mala no deja ni el contacto");
+    assert!(m.almacen.oportunidades(B).is_empty());
+    assert!(m.almacen.anotaciones().is_empty());
+    // La misma marca en su empresa sí se acepta.
+    m.c.crear(
+        &gerencia(),
+        A,
+        CrearOportunidad {
+            marca_id: MARCA_B,
+            ..crear(TELEFONO)
+        },
+    )
+    .await
+    .unwrap();
+}
+
+/// Quien no ve todas las marcas recibe 404 con una marca que no tiene asignada, exista en su empresa, en otra o en ninguna: la
+/// respuesta no dice dónde está. Con su marca asignada se crea.
+#[tokio::test]
+async fn crear_con_una_marca_que_la_persona_no_ve_es_404_exista_o_no() {
+    // Aceptación: 018-A37
+    // Seguridad: crear una oportunidad no revela si una marca existe en otra empresa
+    let m = mundo();
+    m.marcas.ve_solo(persona(1), &[MARCA]);
+    // Una de la empresa que no le asignaron, una que no existe en ninguna y una que existe solo en otra empresa (0x78 y MARCA_B
+    // existen solo en A): todas dan lo mismo.
+    let inexistente = MarcaId::desde(Uuid::from_u128(0x99));
+    for marca in [MARCA_B, inexistente, MarcaId::desde(Uuid::from_u128(0x78))] {
+        let e =
+            m.c.crear(
+                &asesor(1),
+                A,
+                CrearOportunidad {
+                    marca_id: marca,
+                    ..crear(TELEFONO)
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(e, ErrorSeguimiento::NoExiste, "{marca:?}");
+    }
+    assert_eq!(m.contactos.cuantos(A), 0);
+    m.c.crear(
+        &asesor(1),
+        A,
+        CrearOportunidad {
+            marca_id: MARCA,
+            ..crear(TELEFONO)
+        },
+    )
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -651,66 +736,6 @@ async fn una_interaccion_con_tipo_o_texto_malo_no_llega_al_almacen() {
     }
     assert!(m.almacen.interacciones().is_empty());
     assert_eq!(m.almacen.oportunidades(A)[0].atendido_en, None);
-}
-
-#[tokio::test]
-async fn la_interaccion_del_bot_queda_en_la_linea_de_tiempo_pero_no_marca_la_atencion() {
-    // Aceptación: 018-A15
-    let m = mundo();
-    let o = oportunidad_de(&m, &asesor(1), TELEFONO).await;
-    m.c.registrar_interaccion_del_bot(A, o, "Le envió fechas y precio")
-        .await
-        .unwrap();
-    assert_eq!(
-        m.almacen.oportunidades(A)[0].atendido_en,
-        None,
-        "el bot no cuenta"
-    );
-    assert_eq!(
-        m.almacen.interacciones(),
-        vec![(o, "bot", "Le envió fechas y precio".to_owned(), false)]
-    );
-    assert_eq!(
-        m.almacen.anotaciones().last(),
-        Some(&("registrar", ActorTipo::Sistema, None))
-    );
-    // Después una persona sí la marca.
-    let escrita = RegistrarInteraccion {
-        oportunidad_id: o,
-        tipo: "whatsapp".into(),
-        texto: "Le escribí".into(),
-    };
-    let p = m.c.registrar_interaccion(&asesor(1), A, escrita).await.unwrap();
-    assert!(p.marco_atencion);
-}
-
-#[tokio::test]
-async fn la_api_del_bot_rechaza_texto_malo_oportunidades_ajenas_y_empresas_suspendidas() {
-    let m = mundo();
-    let o = oportunidad_de(&m, &asesor(1), TELEFONO).await;
-    assert_eq!(
-        m.c.registrar_interaccion_del_bot(A, o, "  ").await,
-        Err(ErrorInteraccionDelBot::TextoInvalido)
-    );
-    let otra = OportunidadId::desde(Uuid::from_u128(404));
-    assert_eq!(
-        m.c.registrar_interaccion_del_bot(A, otra, "hola").await,
-        Err(ErrorInteraccionDelBot::NoExiste)
-    );
-    assert_eq!(
-        m.c.registrar_interaccion_del_bot(B, o, "hola").await,
-        Err(ErrorInteraccionDelBot::NoExiste),
-        "es de A"
-    );
-    assert_eq!(
-        m.c.registrar_interaccion_del_bot(NO_EXISTE, o, "hola").await,
-        Err(ErrorInteraccionDelBot::EmpresaNoExiste)
-    );
-    assert_eq!(
-        m.c.registrar_interaccion_del_bot(SUSPENDIDA, o, "hola").await,
-        Err(ErrorInteraccionDelBot::EmpresaSuspendida)
-    );
-    assert!(m.almacen.interacciones().is_empty());
 }
 
 #[tokio::test]
@@ -1205,7 +1230,6 @@ fn ficha_leida(etapa: Etapa, atendido: bool, tareas: Vec<TareaLeida>) -> FichaLe
                 tipo_o_etapa: "contactado",
                 es_interaccion: false,
                 texto: None,
-                de_bot: false,
                 autor_id: Some(persona(1)),
             },
             EntradaLeida {
@@ -1213,7 +1237,6 @@ fn ficha_leida(etapa: Etapa, atendido: bool, tareas: Vec<TareaLeida>) -> FichaLe
                 tipo_o_etapa: "nota",
                 es_interaccion: true,
                 texto: Some("Pidió fechas".into()),
-                de_bot: true,
                 autor_id: None,
             },
         ],
@@ -1263,7 +1286,7 @@ async fn la_ficha_arma_la_atencion_el_embudo_la_cadencia_y_la_linea_de_tiempo() 
         entradas,
         vec![
             ("etapa", None, Some("contactado"), "equipo"),
-            ("interaccion", Some("nota"), None, "bot")
+            ("interaccion", Some("nota"), None, "equipo")
         ]
     );
 }
@@ -1492,18 +1515,4 @@ async fn crear_en_una_marca_que_no_se_ve_da_404_y_no_crea_ni_el_contacto() {
         ..crear("+51987000009")
     };
     assert!(m.c.crear(&gerencia(), A, en_b).await.is_ok());
-}
-
-#[tokio::test]
-async fn la_interaccion_del_bot_no_depende_de_las_marcas_de_las_personas() {
-    // Aceptación: 028-R6
-    let m = mundo();
-    m.marcas.ve_solo(persona(1), &[MARCA]);
-    let de_b = oportunidad_en(&m, MARCA_B, "+51987000003", 1).await;
-    let antes = m.marcas.preguntas();
-    m.c.registrar_interaccion_del_bot(A, de_b, "El bot habló con ella")
-        .await
-        .unwrap();
-    assert_eq!(m.almacen.interacciones().len(), 1);
-    assert_eq!(m.marcas.preguntas(), antes, "el bot no pregunta por marcas");
 }
