@@ -3,20 +3,24 @@
 //! hora: la recibe como dato (ARCH-05). Porta las reglas de cobro de `src/modulos/pagos/reglas.ts` del frontend (spec 020, T1).
 
 mod cobro;
+mod enlace;
 mod error;
 mod excepciones;
 mod monto;
 mod neto;
 mod pago;
 mod pedido;
+mod producto;
 #[cfg(test)]
 mod pruebas;
 mod reembolso;
 
 pub use cobro::{Cobro, EstadoCobro, EtapaCobranza, Separacion};
+pub use enlace::{EnlacePago, MAX_URL};
 pub use error::ErrorVentas;
 pub use excepciones::Excepcion;
 pub use monto::{MAX_CENTIMOS, Moneda, Monto};
 pub use pago::{EstadoPago, Pago, PagoGuardado, Via};
 pub use pedido::{EstadoPedido, ItemPedido, Pedido};
+pub use producto::{EstadoProducto, MAX_NOMBRE, Producto, TipoProducto};
 pub use reembolso::{MAX_MOTIVO, Reembolso};

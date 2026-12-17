@@ -36,8 +36,8 @@ pub enum ErrorVentas {
 }
 
 impl ErrorVentas {
-    /// Un dato inválido de `campo`, con su motivo. La usan los constructores de este módulo.
-    pub(crate) const fn dato(campo: &'static str, motivo: &'static str) -> Self {
+    /// Un dato inválido de `campo`, con su motivo. La usan los constructores de este módulo y los casos de uso.
+    pub const fn dato(campo: &'static str, motivo: &'static str) -> Self {
         Self::Dato { campo, motivo }
     }
 }

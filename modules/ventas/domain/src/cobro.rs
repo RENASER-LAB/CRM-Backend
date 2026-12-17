@@ -91,6 +91,25 @@ impl Cobro {
         })
     }
 
+    /// El cobro armado con cifras ya sumadas por la base (total y pagado neto de devoluciones aprobadas), para las listas que no
+    /// cargan cada pago. No detecta excepciones: eso lo hace [`Cobro::calcular`]. Lo usan las consultas de cobro.
+    pub fn de_cifras(
+        total: Monto,
+        pagado: Monto,
+        separacion: Separacion,
+        limite_pago: Option<OffsetDateTime>,
+    ) -> Result<Self, ErrorVentas> {
+        total.misma_moneda(pagado)?;
+        Ok(Self {
+            total,
+            pagado,
+            saldo: total.restar_hasta_cero(pagado)?,
+            separacion_minima: total.porcentaje_hacia_arriba(separacion.porcentaje())?,
+            limite_pago,
+            excepcion: None,
+        })
+    }
+
     /// Lo que se debe cobrar: el total del pedido.
     pub const fn total(&self) -> Monto {
         self.total

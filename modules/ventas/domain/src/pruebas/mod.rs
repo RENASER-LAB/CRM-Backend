@@ -7,6 +7,7 @@ mod estado;
 mod excepciones;
 mod monto;
 mod pedido;
+mod producto;
 mod reembolso;
 mod transiciones;
 
