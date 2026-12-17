@@ -6,10 +6,12 @@ pub mod use_cases;
 pub mod vista;
 
 pub use ports::inbound::{
-    AgregarPersona, CambiarPermisos, CambiarRol, ComandosMarcasDePersona, ComandosUsuarios,
-    ConsultasUsuarios, FiltroMiembros,
+    AgregarPersona, CambiarPermisos, CambiarRol, ComandosInvitaciones, ComandosMarcasDePersona,
+    ComandosUsuarios, ConsultasInvitaciones, ConsultasUsuarios, FiltroMiembros, InvitarPersona,
 };
 pub use use_cases::{
-    ErrorUsuarios, ServicioComandosMarcasDePersona, ServicioComandosUsuarios, ServicioConsultasUsuarios,
+    ErrorInvitaciones, ErrorUsuarios, ServicioComandosInvitaciones, ServicioComandosMarcasDePersona,
+    ServicioComandosUsuarios, ServicioConsultasInvitaciones, ServicioConsultasUsuarios,
 };
-pub use vista::{MiembroVista, PermisoVista, PermisosRolVista, RolVista};
+pub use usuarios_domain::{InvitacionId, TopeDeCorreo};
+pub use vista::{AceptadaVista, InvitacionVista, MiembroVista, PermisoVista, PermisosRolVista, RolVista};

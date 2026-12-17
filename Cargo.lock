@@ -2715,16 +2715,23 @@ dependencies = [
 name = "seguimiento-outbound"
 version = "0.1.0"
 dependencies = [
+ "archivos-outbound",
  "contactos-api",
+ "contactos-outbound",
+ "conversaciones-outbound",
  "empresas-api",
+ "empresas-outbound",
  "kernel",
  "plataforma",
+ "publicaciones-outbound",
  "seguimiento-application",
  "seguimiento-domain",
  "serde_json",
  "sqlx",
  "time",
+ "tokio",
  "usuarios-api",
+ "usuarios-outbound",
  "uuid",
 ]
 
@@ -3646,6 +3653,7 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "tokio",
+ "tracing",
  "usuarios-api",
  "usuarios-domain",
  "uuid",
@@ -3678,12 +3686,18 @@ dependencies = [
 name = "usuarios-outbound"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "empresas-api",
  "kernel",
+ "notificaciones-api",
+ "oauth2",
  "plataforma",
+ "reqwest 0.12.28",
  "serde_json",
  "sqlx",
+ "thiserror 2.0.21",
  "time",
+ "tokio",
  "tracing",
  "usuarios-api",
  "usuarios-application",

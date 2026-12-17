@@ -6,6 +6,9 @@ mod comandos;
 mod consultas;
 mod dto;
 mod error;
+mod invitaciones;
+
+pub use invitaciones::rutas_invitaciones;
 
 use axum::Router;
 use axum::routing::{get, patch, post, put};

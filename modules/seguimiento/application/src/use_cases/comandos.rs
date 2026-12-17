@@ -8,9 +8,9 @@ use crate::ports::inbound::{
     CambiarAsesor, ComandosSeguimiento, CrearOportunidad, MoverDeEtapa, RegistrarInteraccion,
 };
 use crate::ports::outbound::{
-    CambioDeAsesor, ConsultaAsesores, ConsultaEmpresa, ErrorContacto, ErrorGuardar, EstadoEmpresa,
-    GuardarInteraccion, GuardarOportunidad, GuardarTarea, LeerMarcasVisibles, MovimientoDeEtapa, Reloj,
-    ResolverContacto, TareaGuardada, TareaHecha,
+    CambioDeAsesor, ConsultaAsesores, ConsultaEmpresa, ConsultaMarca, ErrorContacto, ErrorGuardar,
+    EstadoEmpresa, GuardarInteraccion, GuardarOportunidad, GuardarTarea, LeerMarcasVisibles,
+    MovimientoDeEtapa, Reloj, ResolverContacto, TareaGuardada, TareaHecha,
 };
 use crate::vista::{InteraccionVista, OportunidadCreadaVista, OportunidadVista, TareaHechaVista, TareaVista};
 use kernel::{
@@ -144,13 +144,15 @@ where
 impl<A, E, R, C, P, M> ComandosSeguimiento for ServicioComandosSeguimiento<A, E, R, C, P, M>
 where
     A: GuardarOportunidad + GuardarTarea + GuardarInteraccion,
-    E: ConsultaEmpresa,
+    E: ConsultaEmpresa + ConsultaMarca,
     R: Reloj,
     C: ResolverContacto,
     P: ConsultaAsesores,
     M: LeerMarcasVisibles,
 {
-    /// Primero el permiso ([`Self::exigir`]), después el origen (así a quien manda datos malos no se le crea un contacto),
+    /// Primero el permiso ([`Self::exigir`]); luego la marca: una que la persona no ve es 404 (spec 028) y una que no es de la
+    /// empresa es 422 `marca_id` ([`ConsultaMarca::existe`], la misma pregunta del registro desde la landing), las dos antes de crear
+    /// nada. Después el origen (así a quien manda datos malos no se le crea un contacto),
     /// luego busca o crea el contacto en `contactos` por su teléfono y, al final, [`GuardarOportunidad::crear`] guarda la
     /// oportunidad con su cadencia desde la hora del reloj. El contacto es de otro módulo y tiene su propia transacción: si
     /// guardar la oportunidad falla, el contacto queda (repetir el pedido lo reutiliza).
@@ -168,6 +170,15 @@ where
             .permite(d.marca_id)
         {
             return Err(ErrorSeguimiento::NoExiste);
+        }
+        // Una marca inexistente o de otra empresa se dice igual (422): no revela si existe en otra. Quien no ve todas las marcas ya
+        // recibió el 404 de arriba con cualquier marca que no tenga asignada, exista o no. Una marca archivada existe: se acepta, como
+        // hasta ahora.
+        if !self.empresas.existe(empresa, d.marca_id).await? {
+            return Err(ErrorSeguimiento::DatoInvalido(ErrorDato {
+                campo: "marca_id",
+                motivo: "esa marca no es de la empresa".into(),
+            }));
         }
         let origen = d.origen.as_deref().map(Origen::desde_texto).transpose()?;
         if let Some(asesor) = d.asesor_id {

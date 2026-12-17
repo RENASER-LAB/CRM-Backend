@@ -43,7 +43,7 @@ use notificaciones_application::{ConfigCola, ErrorConfigCola, ServicioCola, Serv
 use notificaciones_domain::PoliticaReintentos;
 use notificaciones_inbound::ConfigTrabajador;
 use notificaciones_outbound::{ConfigSmtp, CorreoSmtp, DatosSmtp, EnviosPg, ErrorConfigSmtp};
-use plataforma::config::{Keycloak, Smtp};
+use plataforma::config::{Invitaciones, Keycloak, Smtp};
 use plataforma::{bd, http};
 use publicaciones_application::use_cases::{
     PedirPublicacion, ServicioConsultasPedidos, ServicioConsultasPublicaciones,
@@ -67,9 +67,14 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use usuarios_application::{
-    ServicioComandosMarcasDePersona, ServicioComandosUsuarios, ServicioConsultasUsuarios,
+    ServicioComandosInvitaciones, ServicioComandosMarcasDePersona, ServicioComandosUsuarios,
+    ServicioConsultasInvitaciones, ServicioConsultasUsuarios,
 };
-use usuarios_outbound::{EmpresasPorApi, EscrituraUsuariosPg, LecturaUsuariosPg, MarcasPorApi};
+use usuarios_outbound::{
+    ConfigCuentas, CuentasKeycloak, EmpresasPorApi, EscrituraInvitacionesPg, EscrituraUsuariosPg,
+    InvitacionesPorCorreo, LecturaInvitacionesPg, LecturaUsuariosPg, MarcasPorApi, RelojDeInvitaciones,
+    TokensAleatorios,
+};
 
 pub type ConsultasDeEmpresas = ServicioConsultasEmpresas<LecturaEmpresasPg>;
 /// Los comandos de contactos con su adaptador de PostgreSQL y la consulta a empresas por su API. Implementan también
@@ -392,6 +397,19 @@ const ESPERA_MAXIMA_DE_CORREO: Duration = Duration::from_secs(3600);
 /// `listo` y `openapi.json` ([`rutas_contrato`]), no. Todo va envuelto en las capas de resiliencia de
 /// [`http::con_capas`]. Falla si la configuración de Keycloak no sirve.
 pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> Result<Router, ErrorConfig> {
+    aplicacion_con_invitaciones(pool, tiempo_pedido, keycloak, Invitaciones::default())
+}
+
+/// Igual que [`aplicacion`], con la configuración de las invitaciones (spec 013, pieza B): la cuenta de servicio de Keycloak
+/// (`CuentasKeycloak`, solo si hay cliente y secreto; el emisor es el mismo `KEYCLOAK_EMISOR`) y la dirección del frontend
+/// para el enlace del correo. Las invitaciones usan a notificaciones por `EncolarAviso` ([`InvitacionesPorCorreo`]) y a
+/// empresas por su API. `main` llama a esta; las pruebas que no invitan, a [`aplicacion`]. Falla si la configuración no sirve.
+pub fn aplicacion_con_invitaciones(
+    pool: PgPool,
+    tiempo_pedido: Duration,
+    keycloak: Keycloak,
+    invitaciones: Invitaciones,
+) -> Result<Router, ErrorConfig> {
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
         pool.clone(),
     )));
@@ -403,12 +421,37 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         LecturaUsuariosPg::nuevo(pool.clone()),
         EmpresasPorApi(Arc::clone(&consultas_empresas)),
     ));
+    let avisos = Arc::new(ServicioComandosNotificaciones::nuevo(EnviosPg::nuevo(
+        pool.clone(),
+    )));
     let comandos_usuarios_con_aviso = Arc::new(ComandosUsuariosConAviso::nuevo(
         Arc::clone(&comandos_usuarios),
         Arc::clone(&consultas_empresas),
-        Arc::new(ServicioComandosNotificaciones::nuevo(EnviosPg::nuevo(
-            pool.clone(),
-        ))),
+        Arc::clone(&avisos),
+    ));
+    // Invitaciones (spec 013, pieza B): comandos y consultas propios sobre el mismo pool; la cuenta de Keycloak y el correo son
+    // adaptadores de salida que hablan con identidad por HTTP y con notificaciones por su API pública.
+    let cuentas = match (invitaciones.cliente, invitaciones.secreto) {
+        (Some(cliente), Some(secreto)) => CuentasKeycloak::nuevo(ConfigCuentas {
+            emisor: keycloak.emisor.clone(),
+            cliente,
+            secreto,
+        })
+        .map_err(|e| ErrorConfig::Http(e.to_string()))?,
+        _ => CuentasKeycloak::sin_configurar(),
+    };
+    let comandos_invitaciones = Arc::new(ServicioComandosInvitaciones::nuevo(
+        EscrituraInvitacionesPg::nuevo(pool.clone()),
+        EscrituraInvitacionesPg::nuevo(pool.clone()),
+        EmpresasPorApi(Arc::clone(&consultas_empresas)),
+        RelojDeInvitaciones,
+        TokensAleatorios,
+        cuentas,
+        InvitacionesPorCorreo::nuevo(avisos, Arc::clone(&consultas_empresas), &invitaciones.url_app),
+    ));
+    let consultas_invitaciones = Arc::new(ServicioConsultasInvitaciones::nuevo(
+        LecturaInvitacionesPg::nuevo(pool.clone()),
+        EmpresasPorApi(Arc::clone(&consultas_empresas)),
     ));
     let comandos_empresas = Arc::new(ComandosEmpresasConRolesBase::nuevo(
         Arc::new(ServicioComandosEmpresas::nuevo(EscrituraEmpresasPg::nuevo(
@@ -514,6 +557,10 @@ pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> 
         .merge(usuarios_inbound::rutas_de_marcas(
             comandos_marcas_de_persona,
             consultas_usuarios,
+        ))
+        .merge(usuarios_inbound::rutas_invitaciones(
+            comandos_invitaciones,
+            consultas_invitaciones,
         ))
         .merge(contactos_inbound::rutas(comandos_contactos, consultas_contactos))
         .merge(conversaciones_inbound::rutas(

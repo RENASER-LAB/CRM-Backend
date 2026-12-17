@@ -11,6 +11,7 @@ usuarios-api.workspace = true
 usuarios-domain.workspace = true
 time.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true

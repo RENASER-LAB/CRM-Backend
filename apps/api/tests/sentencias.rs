@@ -88,7 +88,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// publicaciones): +4 en todas. En chats, los comandos que cargan el chat solo la hacen si el número tiene marca (el de esta
 /// prueba la tiene: el tope es el peor caso); `…/leido`, que no carga el chat, la hace siempre, porque el filtro va dentro de su
 /// `UPDATE`. Lo que no lee chats ni seguimiento (`asesores`, `respuestas-rapidas`, el bot y la administración) no cambia.
-const TOPES: [(&str, usize); 82] = [
+const TOPES: [(&str, usize); 87] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -105,11 +105,14 @@ const TOPES: [(&str, usize); 82] = [
     ("POST /v1/empresas/{id}/usuarios", 14),
     ("GET /v1/empresas/{id}/usuarios", 7),
     ("GET /v1/empresas/{id}/usuarios/{usuario}", 7),
-    ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 8),
-    ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 8),
+    // Cambiar el rol y suspender toman antes el candado de los Administradores de la empresa (013-R15): una sentencia más,
+    // 8 → 9 (y 7 → 8 lo ya suspendido). Medido sobre Ana, que no es Administrador: el conteo de los que quedan y la anulación de
+    // sus invitaciones (013-R16) solo corren cuando un Administrador activo deja de serlo. Reactivar no toma el candado.
+    ("PATCH /v1/empresas/{id}/usuarios/{usuario}", 9),
+    ("POST /v1/empresas/{id}/usuarios/{usuario}/suspender", 9),
     (
         "POST /v1/empresas/{id}/usuarios/{usuario}/suspender (ya suspendida)",
-        7,
+        8,
     ),
     ("POST /v1/empresas/{id}/usuarios/{usuario}/activar", 8),
     // Marcas de una persona (spec 019): leerlas mide 7, como las otras lecturas de usuarios. Asignarlas mide 13: reconocer a la
@@ -145,6 +148,19 @@ const TOPES: [(&str, usize); 82] = [
     ("GET /v1/permisos", 2),
     ("GET /v1/empresas/{id}/roles/{rol}/permisos", 7),
     ("PUT /v1/empresas/{id}/roles/{rol}/permisos", 8),
+    // Invitaciones (spec 013, pieza B), medido con una invitación por Google (sin Keycloak): CUPO_INVITAR, CUPO_LISTAR y
+    // CUPO_CAMBIAR se explican en `recorrer`.
+    ("POST /v1/empresas/{id}/invitaciones", CUPO_INVITAR),
+    ("GET /v1/empresas/{id}/invitaciones", CUPO_LISTAR),
+    (
+        "POST /v1/empresas/{id}/invitaciones/{invitacion}/reenviar",
+        CUPO_REENVIAR,
+    ),
+    (
+        "POST /v1/empresas/{id}/invitaciones/{invitacion}/anular",
+        CUPO_CAMBIAR,
+    ),
+    ("POST /v1/invitaciones/aceptar", CUPO_ACEPTAR),
     // Chats: lectura del equipo.
     ("GET /v1/empresas/{id}/lineas", 11),
     ("GET /v1/empresas/{id}/conversaciones", 11),
@@ -194,7 +210,9 @@ const TOPES: [(&str, usize); 82] = [
         "DELETE /v1/empresas/{id}/contactos/{contacto}/identidades/{identidad}",
         11,
     ),
-    ("POST /v1/empresas/{id}/seguimiento/oportunidades", 19),
+    // Issue #51: crear comprueba que la marca sea de la empresa con la API de empresas, en su propia transacción
+    // (BEGIN, set_config, sentencia, COMMIT): +4.
+    ("POST /v1/empresas/{id}/seguimiento/oportunidades", 23),
     ("GET /v1/empresas/{id}/seguimiento/leads", 17),
     ("GET /v1/empresas/{id}/seguimiento/kanban", 16),
     (
@@ -215,6 +233,19 @@ const TOPES: [(&str, usize); 82] = [
     ),
     ("POST /v1/empresas/{id}/seguimiento/tareas/{tarea}/hecha", 12),
 ];
+
+// Los topes de las invitaciones (013, pieza B), medidos con una persona ya enlazada: 2 viajes de identidad y 1 para el estado de
+// la empresa en las de la empresa. Listar es una transacción con una sentencia (7: BEGIN, set_config, SELECT y COMMIT). Anular es una
+// transacción con el `UPDATE` y el `INSERT` de su auditoría (8). Invitar suma la pregunta de si ya es miembro, el `INSERT` de la
+// invitación y el de su auditoría, más el aviso por correo: el nombre de la empresa y encolar en su transacción (14). Reenviar es el
+// `UPDATE`, el `INSERT` de la auditoría y el aviso (13). Aceptar no tiene empresa: 2 de identidad, 4 de buscar la invitación por su
+// token (BEGIN, set_config, SELECT y COMMIT), 1 del estado de la empresa y 8 de la transacción de aceptar (BEGIN, set_config, el
+// `UPDATE` de la invitación, la persona, la membresía y las dos filas de auditoría, y COMMIT): 15.
+const CUPO_INVITAR: usize = 14;
+const CUPO_LISTAR: usize = 7;
+const CUPO_REENVIAR: usize = 13;
+const CUPO_CAMBIAR: usize = 8;
+const CUPO_ACEPTAR: usize = 15;
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
 #[derive(Default)]
@@ -359,6 +390,22 @@ fn id_de_rol(roles: &Value, nombre: &str) -> String {
         .to_owned()
 }
 
+/// El token del último correo de invitación que la empresa le mandó a esa persona (64 hexadecimales después de `token=`), leído
+/// de la cola de notificaciones. Solo sirve para que la medición de aceptar tenga con qué aceptar.
+async fn token_de_invitacion(pool: &sqlx::PgPool, empresa: &str, destinatario: &str) -> String {
+    let id = EmpresaId::desde(uuid::Uuid::parse_str(empresa).unwrap());
+    let mut tx = plataforma::bd::transaccion_de(pool, id).await.unwrap();
+    let cuerpo: String = sqlx::query_scalar(
+        "SELECT cuerpo FROM notificaciones.envios WHERE destinatario_correo = $1 AND clave LIKE 'invitacion:%' ORDER BY creado_en DESC LIMIT 1",
+    )
+    .bind(destinatario)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let i = cuerpo.find("token=").unwrap() + "token=".len();
+    cuerpo[i..].chars().take_while(char::is_ascii_hexdigit).collect()
+}
+
 /// La tabla de Markdown de las mediciones, para pegarla en la spec.
 fn tabla(mediciones: &[Medicion]) -> String {
     mediciones.iter().fold(
@@ -434,7 +481,7 @@ async fn publicaciones(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &
 
 /// Un pedido por ruta, en el orden que cada una necesita: primero las de usuarios, que una empresa suspendida corta, y
 /// al final las de empresas.
-async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
+async fn recorrer(app: &Router, registro: &Registro, pool: &sqlx::PgPool) -> Vec<Medicion> {
     let mut m = Medidor {
         app,
         registro,
@@ -482,6 +529,68 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
             None,
         )
         .await;
+    // Invitaciones: invitar (Google, sin Keycloak), listar, reenviar, anular y aceptar con la sesión de quien se invitó.
+    let invitaciones = format!("{empresa}/invitaciones");
+    let marketing = id_de_rol(&roles, "Marketing");
+    let invitada = m
+        .medir(
+            "POST /v1/empresas/{id}/invitaciones",
+            StatusCode::CREATED,
+            &t,
+            Method::POST,
+            &invitaciones,
+            Some(json!({"correo": correo("inv"), "nombre": "Invitada Uno", "rol_id": marketing, "acceso": "google"})),
+        )
+        .await;
+    m.medir(
+        "GET /v1/empresas/{id}/invitaciones",
+        ok,
+        &t,
+        Method::GET,
+        &invitaciones,
+        None,
+    )
+    .await;
+    let id_invitada = invitada["id"].as_str().unwrap().to_owned();
+    // Pasa el minuto de espera entre dos envíos (013-R14) para medir el reenvío bueno, no el 429.
+    comun::envejecer_el_envio(pool, &a, &id_invitada).await;
+    m.medir(
+        "POST /v1/empresas/{id}/invitaciones/{invitacion}/reenviar",
+        ok,
+        &t,
+        Method::POST,
+        &format!("{invitaciones}/{id_invitada}/reenviar"),
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/invitaciones/{invitacion}/anular",
+        ok,
+        &t,
+        Method::POST,
+        &format!("{invitaciones}/{id_invitada}/anular"),
+        None,
+    )
+    .await;
+    let (aceptante, _) = (correo("acepta"), ());
+    pedir_como(
+        app,
+        Some(&t),
+        Method::POST,
+        &invitaciones,
+        Some(json!({"correo": aceptante, "nombre": "Acepta Dos", "rol_id": marketing, "acceso": "google"})),
+    )
+    .await;
+    let token = token_de_invitacion(pool, &a, &aceptante).await;
+    m.medir(
+        "POST /v1/invitaciones/aceptar",
+        ok,
+        &format!("persona:{aceptante}"),
+        Method::POST,
+        "/v1/invitaciones/aceptar",
+        Some(json!({"token": token})),
+    )
+    .await;
     let usuarios = format!("{empresa}/usuarios");
     let nueva = json!({"correo": correo("ana"), "nombre": "Ana", "rol_id": id_de_rol(&roles, "Marketing")});
     let ana = m
@@ -1058,6 +1167,8 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     // Seguimiento: crear una oportunidad, leerla de todas las formas, y moverla, asignarla, marcar una tarea y anotar una
     // interacción.
     let seg = format!("{empresa}/seguimiento");
+    // La marca tiene que ser de la empresa (issue #51): se usa la que se creó arriba.
+    let id_marca = marca.rsplit('/').next().unwrap();
     let abierta = m
         .medir(
             "POST /v1/empresas/{id}/seguimiento/oportunidades",
@@ -1065,12 +1176,12 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
             &t,
             Method::POST,
             &format!("{seg}/oportunidades"),
-            Some(json!({"telefono": "+51911222333", "marca_id": uuid::Uuid::new_v4(), "origen": "landing"})),
+            Some(json!({"telefono": "+51911222333", "marca_id": id_marca, "origen": "landing"})),
         )
         .await;
     // Dos más, sin medir: la bandeja y el kanban leen los contactos de las tres con UNA lectura por lotes, no una por contacto.
     for tel in ["+51911222444", "+51911222555"] {
-        let cuerpo = json!({"telefono": tel, "marca_id": uuid::Uuid::new_v4()});
+        let cuerpo = json!({"telefono": tel, "marca_id": id_marca});
         let ruta = format!("{seg}/oportunidades");
         let (s, _, _) = pedir_como(app, Some(&t), Method::POST, &ruta, Some(cuerpo)).await;
         assert_eq!(s, StatusCode::CREATED);
@@ -1198,14 +1309,14 @@ async fn cada_ruta_manda_como_maximo_sus_viajes_a_la_base() {
     // Aceptación: 018-A24
     // Aceptación: 015-A19
     let keycloak = comun::keycloak().await;
-    let Some((app, _)) = app_con(keycloak).await else {
+    let Some((app, pool)) = app_con(keycloak).await else {
         return;
     };
     let registro = Registro::default();
     let _guardia = tracing::subscriber::set_default(tracing_subscriber::registry().with(registro.clone()));
     tracing::callsite::rebuild_interest_cache();
 
-    let mediciones = recorrer(&app, &registro).await;
+    let mediciones = recorrer(&app, &registro, &pool).await;
     eprintln!("\n{}", tabla(&mediciones));
 
     let nombres: Vec<_> = mediciones.iter().map(|m| m.nombre).collect();
