@@ -173,10 +173,12 @@ Corto a propósito: lo viejo se borra (queda en git).
 
 ## Estado verificado — 2026-12-16 (spec 027, rama `feature/registro-landing`)
 - **Registro desde la landing** (parte de seguimiento y contactos del plan 024): `seguimiento_api::RegistrarDesdeLanding` y
-  `contactos_api::RegistrarAceptacionDeLanding`. Contacto por teléfono, consentimiento con versión, texto e IP, lead con respuestas,
-  oportunidad (reusa la abierta, decisión D8) y cadencia; idempotente por `(empresa, vía, id_externo)`, también a la vez; auditoría
-  `sistema` sin datos personales. Sin ruta HTTP: el receptor es de la spec 024. Seguridad demostrada fallando (8 cambios en el código y
-  2 en la base, todos detectados).
-- **Interesados:** solo las reglas puras y el puerto `EncolarInteres`; faltan sus tablas, que `docs/bd/modelo.txt` no trae (preguntas en
-  la spec 027).
-- **Sin confirmar:** las respuestas del dueño a las 8 preguntas de `specs/027-registro-landing-interesados/spec.md`.
+  `contactos_api::RegistrarAceptacionDeLanding`. Contacto por teléfono y consentimiento (una fila por cobertura, con versión, texto e IP) en
+  UNA transacción de contactos; lead con respuestas, oportunidad (reusa la abierta, decisión D8) y cadencia; idempotente por
+  `(empresa, vía, id_externo)`, también a la vez; marca comprobada contra empresas y con clave foránea; auditoría `sistema` sin datos
+  personales. El lead puede llegar incompleto y completarse con el mismo `id_externo` (`ResultadoRegistro`: quien llama avisa una sola vez,
+  cuando `quedo_completo()`). Quien se dio de baja y vuelve a aceptar queda aceptado otra vez. Sin ruta HTTP: el receptor es de la spec 024.
+  Cada prueba de seguridad se demostró fallando (evidencia en el informe de la pieza).
+- **Interesados:** va SIN tablas nuevas, en otra pieza (mapa en la spec 027); aquí quedó resuelto por el lead incompleto.
+- **Pendiente:** la ficha y la bandeja de seguimiento no dicen si el lead está incompleto (cambia DTO y OpenAPI).
+- **Sin confirmar:** las respuestas del dueño a las preguntas abiertas de `specs/027-registro-landing-interesados/spec.md`.

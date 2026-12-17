@@ -6,6 +6,7 @@ mod administracion;
 mod bot;
 mod comandos;
 mod consultas;
+mod encolado;
 mod error;
 
 pub use administracion::ServicioAdministracionChats;

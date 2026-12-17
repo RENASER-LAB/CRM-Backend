@@ -82,7 +82,13 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// la membresía activa; registrar una interacción (9) suma el `INSERT` de `atender`, porque la primera marca la atención; crear
 /// (15) incluye buscar o crear el contacto por `contactos_api` (su propia transacción y su auditoría). Con los dos, la auditoría de la
 /// empresa suma el quinto módulo: 19 → 23.
-const TOPES: [(&str, usize); 79] = [
+///
+/// Filtro por marca (spec 028), medido: cada lectura y cada comando de chats y de seguimiento suma la lectura de las marcas que ve
+/// la persona (`usuarios` por su API: una transacción de 4 viajes, `BEGIN`, `set_config`, el `SELECT` y `COMMIT`, como en
+/// publicaciones): +4 en todas. En chats, los comandos que cargan el chat solo la hacen si el número tiene marca (el de esta
+/// prueba la tiene: el tope es el peor caso); `…/leido`, que no carga el chat, la hace siempre, porque el filtro va dentro de su
+/// `UPDATE`. Lo que no lee chats ni seguimiento (`asesores`, `respuestas-rapidas`, el bot y la administración) no cambia.
+const TOPES: [(&str, usize); 82] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -140,28 +146,32 @@ const TOPES: [(&str, usize); 79] = [
     ("GET /v1/empresas/{id}/roles/{rol}/permisos", 7),
     ("PUT /v1/empresas/{id}/roles/{rol}/permisos", 8),
     // Chats: lectura del equipo.
-    ("GET /v1/empresas/{id}/lineas", 7),
-    ("GET /v1/empresas/{id}/conversaciones", 7),
-    ("GET /v1/empresas/{id}/conversaciones/{chat}", 11),
+    ("GET /v1/empresas/{id}/lineas", 11),
+    ("GET /v1/empresas/{id}/conversaciones", 11),
+    ("GET /v1/empresas/{id}/conversaciones/{chat}", 15),
     ("GET /v1/empresas/{id}/respuestas-rapidas", 7),
-    ("GET /v1/empresas/{id}/plantillas", 7),
+    ("GET /v1/empresas/{id}/plantillas", 11),
     ("GET /v1/empresas/{id}/asesores", 7),
     // Chats: administración (`chats:administrar`).
     ("POST /v1/empresas/{id}/lineas", 10),
     ("PATCH /v1/empresas/{id}/lineas/{linea}", 12),
+    // Canales de redes (spec 026): una lectura del Administrador (7) y una transacción con su auditoría cada escritura.
+    ("GET /v1/empresas/{id}/canales", 7),
+    ("POST /v1/empresas/{id}/canales", 8),
+    ("PATCH /v1/empresas/{id}/canales/{canal}", 8),
     ("POST /v1/empresas/{id}/plantillas", 8),
     ("PATCH /v1/empresas/{id}/plantillas/{plantilla}", 8),
     ("POST /v1/empresas/{id}/respuestas-rapidas", 8),
     ("PATCH /v1/empresas/{id}/respuestas-rapidas/{respuesta}", 8),
     // Chats: comandos del equipo.
-    ("POST /v1/empresas/{id}/conversaciones/{chat}/tomar", 12),
-    ("POST /v1/empresas/{id}/conversaciones/{chat}/mensajes", 12),
-    ("POST /v1/empresas/{id}/conversaciones/{chat}/notas", 12),
-    ("POST /v1/empresas/{id}/conversaciones/{chat}/leido", 8),
-    ("POST /v1/empresas/{id}/mensajes/{mensaje}/reenviar", 17),
-    ("POST /v1/empresas/{id}/conversaciones/{chat}/pasar", 13),
-    ("POST /v1/empresas/{id}/conversaciones/{chat}/devolver-al-bot", 12),
-    ("POST /v1/empresas/{id}/conversaciones/{chat}/resolver", 12),
+    ("POST /v1/empresas/{id}/conversaciones/{chat}/tomar", 16),
+    ("POST /v1/empresas/{id}/conversaciones/{chat}/mensajes", 16),
+    ("POST /v1/empresas/{id}/conversaciones/{chat}/notas", 16),
+    ("POST /v1/empresas/{id}/conversaciones/{chat}/leido", 12),
+    ("POST /v1/empresas/{id}/mensajes/{mensaje}/reenviar", 21),
+    ("POST /v1/empresas/{id}/conversaciones/{chat}/pasar", 17),
+    ("POST /v1/empresas/{id}/conversaciones/{chat}/devolver-al-bot", 16),
+    ("POST /v1/empresas/{id}/conversaciones/{chat}/resolver", 16),
     // Chats: la API del bot.
     ("POST /v1/bot/empresas/{id}/mensajes-entrantes", 19),
     ("POST /v1/bot/empresas/{id}/mensajes-entrantes (repetido)", 6),
@@ -184,26 +194,26 @@ const TOPES: [(&str, usize); 79] = [
         "DELETE /v1/empresas/{id}/contactos/{contacto}/identidades/{identidad}",
         11,
     ),
-    ("POST /v1/empresas/{id}/seguimiento/oportunidades", 15),
-    ("GET /v1/empresas/{id}/seguimiento/leads", 13),
-    ("GET /v1/empresas/{id}/seguimiento/kanban", 12),
+    ("POST /v1/empresas/{id}/seguimiento/oportunidades", 19),
+    ("GET /v1/empresas/{id}/seguimiento/leads", 17),
+    ("GET /v1/empresas/{id}/seguimiento/kanban", 16),
     (
         "GET /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}",
-        13,
+        17,
     ),
-    ("GET /v1/empresas/{id}/seguimiento/tareas-hoy", 8),
-    ("GET /v1/empresas/{id}/seguimiento/resumen", 8),
-    ("GET /v1/empresas/{id}/seguimiento/rendimiento", 12),
-    ("POST /v1/empresas/{id}/seguimiento/interacciones", 9),
+    ("GET /v1/empresas/{id}/seguimiento/tareas-hoy", 12),
+    ("GET /v1/empresas/{id}/seguimiento/resumen", 12),
+    ("GET /v1/empresas/{id}/seguimiento/rendimiento", 16),
+    ("POST /v1/empresas/{id}/seguimiento/interacciones", 13),
     (
         "PATCH /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}/etapa",
-        8,
+        12,
     ),
     (
         "PATCH /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}/asesor",
-        9,
+        13,
     ),
-    ("POST /v1/empresas/{id}/seguimiento/tareas/{tarea}/hecha", 8),
+    ("POST /v1/empresas/{id}/seguimiento/tareas/{tarea}/hecha", 12),
 ];
 
 /// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
@@ -300,8 +310,9 @@ impl Medidor<'_> {
 }
 
 /// Carga como dueño de las tablas un número de WhatsApp (distinto en cada corrida: el teléfono es único) en la empresa, que la
-/// app no puede escribir, y devuelve ese teléfono.
-async fn sembrar_chats(empresa: &str, cliente: &str) -> String {
+/// app no puede escribir, y devuelve ese teléfono. El número es de esa marca (spec 028): así los comandos de chats miden también
+/// la lectura de las marcas que ve la persona, que solo se hace si el número tiene marca.
+async fn sembrar_chats(empresa: &str, cliente: &str, marca: &str) -> String {
     let telefono = comun::chats::telefono();
     let url = std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap();
     let dueno = plataforma::bd::conectar(&url, 1).await.unwrap();
@@ -315,6 +326,22 @@ async fn sembrar_chats(empresa: &str, cliente: &str) -> String {
         uuid::Uuid::new_v4(),
     )
     .await;
+    let mut tx = plataforma::bd::transaccion_de(&dueno, EmpresaId::desde(empresa.parse().unwrap()))
+        .await
+        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE conversaciones.lineas_whatsapp SET marca_id = '{marca}' WHERE empresa_id = '{empresa}'"
+    )))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE conversaciones.canales SET marca_id = '{marca}' WHERE empresa_id = '{empresa}' AND plataforma = 'whatsapp'"
+    )))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     dueno.close().await;
     telefono
 }
@@ -712,7 +739,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     let luis_id = agregar(app, &a, &luis, "Atención al cliente").await;
     let cliente = comun::chats::cliente();
     let bot = comun::chats::token_del_bot(&cliente);
-    sembrar_chats(&a, &cliente).await;
+    sembrar_chats(&a, &cliente, marca.rsplit('/').next().unwrap()).await;
     let del_bot = |resto: &str| format!("/v1/bot/empresas/{a}/{resto}");
     let tel = "+51955500001";
     let entrante =
@@ -769,6 +796,7 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
     let equipo = |resto: &str| format!("{empresa}/{resto}");
     for (nombre, ruta) in [
         ("GET /v1/empresas/{id}/lineas", "lineas"),
+        ("GET /v1/empresas/{id}/canales", "canales"),
         ("GET /v1/empresas/{id}/conversaciones", "conversaciones?limite=5"),
         ("GET /v1/empresas/{id}/respuestas-rapidas", "respuestas-rapidas"),
         ("GET /v1/empresas/{id}/plantillas", "plantillas"),
@@ -917,6 +945,28 @@ async fn recorrer(app: &Router, registro: &Registro) -> Vec<Medicion> {
         Method::PATCH,
         &equipo(&format!("lineas/{linea}")),
         Some(json!({"version": 1, "nombre": "Escuela 2", "usos": ["soporte"]})),
+    )
+    .await;
+    let canal = m
+        .medir(
+            "POST /v1/empresas/{id}/canales",
+            creado,
+            &t,
+            Method::POST,
+            &equipo("canales"),
+            Some(
+                json!({"plataforma": "facebook", "nombre": "Escuela", "id_externo": comun::chats::externo()}),
+            ),
+        )
+        .await;
+    let canal = canal["id"].as_str().unwrap().to_owned();
+    m.medir(
+        "PATCH /v1/empresas/{id}/canales/{canal}",
+        ok,
+        &t,
+        Method::PATCH,
+        &equipo(&format!("canales/{canal}")),
+        Some(json!({"version": 1, "nombre": "Escuela 2", "requiere_autorizacion": true})),
     )
     .await;
     let plantilla = m
@@ -1286,4 +1336,84 @@ async fn los_resumenes_por_lotes_son_una_sola_sentencia() {
     registro.tomar();
     assert!(consultas.resumenes(empresa, &[]).await.unwrap().is_empty());
     assert!(registro.tomar().is_empty(), "una lista vacía no toca la base");
+}
+
+/// La consulta pública de canales (`conversaciones-api`) es UNA sentencia de lectura por llamada: una transacción de la empresa
+/// (`BEGIN`, `set_config` y `COMMIT`) y un solo `SELECT`, y `de_marca` trae a lo más 200 aunque la marca tenga más (026-A14).
+#[tokio::test(flavor = "current_thread")]
+async fn la_consulta_publica_de_canales_es_una_sola_sentencia_y_tiene_tope() {
+    // Aceptación: 026-A14
+    use conversaciones_api::{ConsultaCanales, TOPE_DE_CANALES};
+    use kernel::CanalId;
+    let Some((app, pool)) = app_con(comun::keycloak().await).await else {
+        return;
+    };
+    let Some(url) = std::env::var("TEST_DATABASE_URL_MIGRACIONES").ok() else {
+        return;
+    };
+    let registro = Registro::default();
+    let _guardia = tracing::subscriber::set_default(tracing_subscriber::registry().with(registro.clone()));
+    tracing::callsite::rebuild_interest_cache();
+    let empresa = comun::crear_empresa(&app).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (s, marca, _) = pedir_como(
+        &app,
+        Some(comun::ADMIN),
+        Method::POST,
+        &format!("/v1/empresas/{empresa}/marcas"),
+        Some(json!({"nombre": "Escuela", "nombre_corto": "ER", "color": "#c8102e"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{marca}");
+    let marca = marca["id"].as_str().unwrap().to_owned();
+    // 250 canales de la marca, cargados como dueño de las tablas en una sola sentencia.
+    let dueno = plataforma::bd::conectar(&url, 2).await.unwrap();
+    let mut tx = plataforma::bd::transaccion_de(&dueno, EmpresaId::desde(empresa.parse().unwrap()))
+        .await
+        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO conversaciones.canales (empresa_id, plataforma, nombre, id_externo, marca_id)
+         SELECT '{empresa}', 'facebook', 'Canal ' || n, 'masa-{empresa}-' || n, '{marca}' FROM generate_series(1, 250) n"
+    )))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let consulta = crm_api::consulta_de_canales(&pool);
+    let (e, m) = (
+        EmpresaId::desde(empresa.parse().unwrap()),
+        MarcaId::desde(marca.parse().unwrap()),
+    );
+    registro.tomar();
+    let r = consulta.de_marca(e, m).await.unwrap();
+    let sentencias = registro.tomar();
+    assert_eq!(r.len(), TOPE_DE_CANALES);
+    let lecturas = sentencias
+        .iter()
+        .filter(|s| s.to_uppercase().starts_with("SELECT ID"))
+        .count();
+    assert_eq!(lecturas, 1, "una sola lectura:\n{}", sentencias.join("\n"));
+    assert!(
+        viajes(&sentencias) <= 4,
+        "{} viajes:\n{}",
+        viajes(&sentencias),
+        sentencias.join("\n")
+    );
+    let id = CanalId::desde(r[0].id.valor());
+    registro.tomar();
+    assert!(consulta.canal(e, id).await.unwrap().is_some());
+    let sentencias = registro.tomar();
+    let lecturas = sentencias
+        .iter()
+        .filter(|s| s.to_uppercase().starts_with("SELECT ID"))
+        .count();
+    assert_eq!(lecturas, 1, "una sola lectura:\n{}", sentencias.join("\n"));
+    assert!(
+        viajes(&sentencias) <= 4,
+        "{} viajes:\n{}",
+        viajes(&sentencias),
+        sentencias.join("\n")
+    );
 }

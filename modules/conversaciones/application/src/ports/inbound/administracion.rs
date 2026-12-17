@@ -3,8 +3,8 @@
 //! quedar vacío, `Some(None)` lo vacía.
 
 use crate::use_cases::ErrorChats;
-use crate::vista::{LineaVista, PlantillaVista, RespuestaRapidaVista};
-use kernel::{Actor, CanalId, EmpresaId, PlantillaId, UsuarioId, Version};
+use crate::vista::{CanalVista, LineaVista, PlantillaVista, RespuestaRapidaVista};
+use kernel::{Actor, CanalId, EmpresaId, MarcaId, PlantillaId, UsuarioId, Version};
 use std::future::Future;
 use uuid::Uuid;
 
@@ -28,6 +28,26 @@ pub struct CambiarLinea {
     pub responsable_id: Option<Option<UsuarioId>>,
     pub client_id: Option<Option<String>>,
     pub usos: Option<Vec<String>>,
+}
+
+/// Un canal de una red social nuevo. La plataforma llega como texto: el dominio la valida.
+#[derive(Debug, Clone)]
+pub struct DatosCanal {
+    pub plataforma: String,
+    pub nombre: String,
+    pub id_externo: String,
+    pub marca_id: Option<MarcaId>,
+    pub requiere_autorizacion: bool,
+}
+
+/// Lo que cambia de un canal.
+#[derive(Debug, Clone)]
+pub struct CambiarCanal {
+    pub version: Version,
+    pub nombre: Option<String>,
+    pub marca_id: Option<Option<MarcaId>>,
+    pub estado: Option<String>,
+    pub requiere_autorizacion: Option<bool>,
 }
 
 /// Una plantilla nueva.
@@ -83,6 +103,19 @@ pub trait AdministrarChats: Send + Sync {
         linea: CanalId,
         datos: CambiarLinea,
     ) -> impl Future<Output = Result<LineaVista, ErrorChats>> + Send;
+    fn crear_canal(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        datos: DatosCanal,
+    ) -> impl Future<Output = Result<CanalVista, ErrorChats>> + Send;
+    fn editar_canal(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        canal: CanalId,
+        datos: CambiarCanal,
+    ) -> impl Future<Output = Result<CanalVista, ErrorChats>> + Send;
     fn crear_plantilla(
         &self,
         actor: &Actor,

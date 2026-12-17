@@ -2748,6 +2748,7 @@ async fn hoy_se_cuenta_en_la_zona_horaria_de_la_empresa() {
                 usuarios_outbound::EmpresasPorApi(Arc::clone(&empresas)),
             ),
         )),
+        seguimiento_outbound::MarcasVisiblesPorApi(Arc::new(crm_api::personas_con_marcas(&pool, &empresas))),
     );
     let admin = Actor {
         usuario: None,

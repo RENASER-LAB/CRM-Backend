@@ -1107,6 +1107,7 @@ async fn si_contactos_termina_y_falla_el_lead_un_reintento_completa_sin_duplicar
         seguimiento_outbound::RelojDelSistema,
         seguimiento_outbound::ContactosPorApi(cc, cq),
         seguimiento_outbound::AsesoresPorApi(usuarios),
+        (),
     );
     let primero = s.registrar(empresa_de(&e), registro(&e, "reg-1", &tel(60))).await;
     assert!(matches!(primero, Err(ErrorRegistro::Almacen(_))), "{primero:?}");

@@ -226,7 +226,7 @@ impl GuardarLeadDeLanding for Leads {
     }
 }
 
-type Servicio = ServicioComandosSeguimiento<Leads, Empresas, RelojFijo, Contactos, Nadie>;
+type Servicio = ServicioComandosSeguimiento<Leads, Empresas, RelojFijo, Contactos, Nadie, ()>;
 
 struct Mundo {
     s: Servicio,
@@ -237,7 +237,14 @@ struct Mundo {
 fn mundo() -> Mundo {
     let (leads, contactos) = (Leads::default(), Contactos::default());
     Mundo {
-        s: ServicioComandosSeguimiento::nuevo(leads.clone(), Empresas, RelojFijo, contactos.clone(), Nadie),
+        s: ServicioComandosSeguimiento::nuevo(
+            leads.clone(),
+            Empresas,
+            RelojFijo,
+            contactos.clone(),
+            Nadie,
+            (),
+        ),
         leads,
         contactos,
     }

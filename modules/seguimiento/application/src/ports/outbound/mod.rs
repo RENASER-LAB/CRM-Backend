@@ -8,6 +8,7 @@ mod empresa;
 mod escritura;
 mod lead;
 mod lectura;
+mod marcas;
 mod reloj;
 
 pub use asesores::{ConsultaAsesores, ConsultaEquipo, MiembroDelEquipo};
@@ -17,7 +18,7 @@ pub use contactos::{
 };
 pub use empresa::{ConsultaEmpresa, ConsultaMarca, EstadoEmpresa, ZONA_POR_DEFECTO};
 pub use escritura::{
-    ErrorGuardar, GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada,
+    CambioDeAsesor, ErrorGuardar, GuardarInteraccion, GuardarOportunidad, GuardarTarea, InteraccionGuardada,
     MovimientoDeEtapa, OportunidadGuardada, TareaGuardada, TareaHecha,
 };
 pub use lead::{GuardarLeadDeLanding, LeadGuardado};
@@ -25,4 +26,5 @@ pub use lectura::{
     BandejaLeida, CriterioBandeja, CriterioKanban, EntradaLeida, FichaLeida, LeerBandeja, LeerFicha,
     LeerIndicadores, LeerKanban, LeerTareasDeHoy, Momento, TareaLeida,
 };
+pub use marcas::LeerMarcasVisibles;
 pub use reloj::Reloj;

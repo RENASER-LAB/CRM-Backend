@@ -50,6 +50,14 @@ detrás de un puerto de salida, para que más adelante Meta envíe directo sin t
   Así una empresa no puede apropiarse de la cuenta de otra, y el 409 `ya_existe` por un `client_id` repetido solo lo recibe
   admin-plataforma: a una empresa nunca le cuenta que una cuenta ya está tomada. No hay ruta nueva: es el mismo campo `client_id` de
   `POST …/lineas` y `PATCH …/lineas/{l}`, solo para admin-plataforma.
+- **D16 (decidida, issue #28):** el teléfono de un número sigue siendo único en todo el sistema (Meta lo asocia a una sola cuenta),
+  pero **no se le dice a una empresa que está en otra**. Si el teléfono del alta ya es de OTRA empresa, el Administrador recibe 409
+  `alta_no_disponible` («No se pudo dar de alta este número o cuenta. Escríbele a soporte.»); si es de SU empresa, sigue el 409
+  `ya_existe`; admin-plataforma recibe 409 `ya_existe_en_otra_empresa`, el motivo real. Para distinguirlos no se agrega ninguna lectura
+  que salte la seguridad por fila: tras el choque se pregunta, con la transacción fijada a la empresa, si el valor es suyo (lo
+  ajeno no aparece). La causa real queda en las trazas (`alta rechazada: el valor ya es de otra empresa`) con el id de la empresa y el
+  campo, sin el teléfono. El mismo código lo usan los canales de redes (spec 026, D7). El `client_id` y la cuenta del bot no entran aquí: el chatbot se
+  maneja aparte.
 - **D12 (decidida):** una plantilla nace `pendiente`. Si al editarla cambia el nombre, el idioma, la categoría o el cuerpo, vuelve a
   `pendiente` (el texto nuevo necesita aprobación). Marcarla `aprobada` o `rechazada` (mandar `estado_meta`, al crear o al editar) lo
   hace solo admin-plataforma, y más adelante Meta; el Administrador recibe 403. Un `estado_meta` explícito de admin-plataforma gana
@@ -264,6 +272,10 @@ si el contacto nunca escribió, solo puede mandar una plantilla aprobada del nú
 49. **[017-A49]** Dado un mensaje `fallido` de un chat de Ana, cuando el chat dejó de ser de Ana entre la lectura y el guardado, o el mensaje es una
     plantilla que ya no está aprobada (la editaron) o no es del número del chat, entonces no se reenvía: 422 `plantilla_no_disponible` por
     la API y, aunque el pedido llegue a la base, la misma sentencia lo rechaza (conflicto) y el mensaje sigue `fallido`.
+50. **[017-A50]** Seguridad: dados el número de la empresa Y y el Administrador de la empresa X, cuando X da de alta un número con el
+    teléfono de Y, entonces el Administrador recibe 409 `alta_no_disponible`, que no dice que
+    existe en otra empresa, y no se crea nada; con un teléfono de su propia empresa, 409 `ya_existe`; admin-plataforma recibe 409
+    `ya_existe_en_otra_empresa`. El teléfono de Y sigue siendo de Y y la auditoría de Y no cambia.
 
 ## Topes
 - Texto de un mensaje: 1 a 4096 caracteres. Nota del equipo: 1 a 2000. Nota del pase: 1 a 500. Motivo del pase del bot: 1 a 500;

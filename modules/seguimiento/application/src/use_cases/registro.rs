@@ -74,7 +74,7 @@ fn datos_de(r: &RegistroLanding) -> DatosDeLead<'_> {
     }
 }
 
-impl<A, E, R, C, P> ServicioComandosSeguimiento<A, E, R, C, P>
+impl<A, E, R, C, P, M> ServicioComandosSeguimiento<A, E, R, C, P, M>
 where
     A: GuardarLeadDeLanding,
     C: AceptarEnContactos,
@@ -148,13 +148,14 @@ where
     }
 }
 
-impl<A, E, R, C, P> RegistrarDesdeLanding for ServicioComandosSeguimiento<A, E, R, C, P>
+impl<A, E, R, C, P, M> RegistrarDesdeLanding for ServicioComandosSeguimiento<A, E, R, C, P, M>
 where
     A: GuardarLeadDeLanding,
     E: ConsultaEmpresa + ConsultaMarca,
     R: Reloj,
     C: AceptarEnContactos,
     P: Send + Sync,
+    M: Send + Sync,
 {
     /// En este orden, para no guardar nada si algo falla: sin `otorgado`, [`ErrorRegistro::SinConsentimiento`]; luego los datos
     /// ([`NuevoLead::validar`]); la empresa activa; que la marca sea de la empresa ([`ConsultaMarca::existe`]: una ajena o
