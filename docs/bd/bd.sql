@@ -794,7 +794,6 @@ CREATE TABLE ia_trabajos (
 CREATE TABLE ia_ejecuciones (
   id uuid NOT NULL DEFAULT uuidv7(),
   empresa_id uuid NOT NULL,
-  conversacion_id uuid,
   trabajo_id uuid,
   conexion_id uuid NOT NULL,
   solicitado_por uuid,
@@ -1061,7 +1060,6 @@ ALTER TABLE ia_trabajos ADD FOREIGN KEY (empresa_id, conexion_id) REFERENCES con
 ALTER TABLE ia_trabajos ADD FOREIGN KEY (empresa_id, solicitado_por) REFERENCES membresias (empresa_id, id);
 ALTER TABLE ia_trabajos ADD FOREIGN KEY (empresa_id, publicacion_id, lamina_orden) REFERENCES publicacion_laminas (empresa_id, publicacion_id, orden);
 ALTER TABLE ia_ejecuciones ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
-ALTER TABLE ia_ejecuciones ADD FOREIGN KEY (empresa_id, conversacion_id) REFERENCES conversaciones (empresa_id, id);
 ALTER TABLE ia_ejecuciones ADD FOREIGN KEY (empresa_id, trabajo_id) REFERENCES ia_trabajos (empresa_id, id);
 ALTER TABLE ia_ejecuciones ADD FOREIGN KEY (empresa_id, conexion_id) REFERENCES conexiones_ia (empresa_id, id);
 ALTER TABLE ia_ejecuciones ADD FOREIGN KEY (empresa_id, solicitado_por) REFERENCES membresias (empresa_id, id);
@@ -1181,7 +1179,6 @@ CREATE INDEX ON ia_trabajos (empresa_id, publicacion_id);
 CREATE INDEX ON ia_trabajos (empresa_id, conexion_id);
 CREATE INDEX ON ia_trabajos (empresa_id, solicitado_por);
 CREATE INDEX ON ia_trabajos (empresa_id, publicacion_id, lamina_orden);
-CREATE INDEX ON ia_ejecuciones (empresa_id, conversacion_id);
 CREATE INDEX ON ia_ejecuciones (empresa_id, trabajo_id);
 CREATE INDEX ON ia_ejecuciones (empresa_id, conexion_id);
 CREATE INDEX ON ia_ejecuciones (empresa_id, solicitado_por);

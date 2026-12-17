@@ -207,7 +207,7 @@ ia_trabajos E|La cola de contenido y análisis. Con la suscripción va uno a la 
  k empresa_id,publicacion_id,lamina_orden>publicacion_laminas(empresa_id,publicacion_id,orden)
  x entrada y resultado guardan la foto de lo que se pidió y lo que respondió la IA.
 ia_ejecuciones E|Cada vez que trabaja un agente: modelo, costo y resultado.
- conversacion_id:uuid?>conversaciones#Si fue el chatbot;trabajo_id:uuid?>ia_trabajos#Si fue contenido o análisis;conexion_id:uuid>conexiones_ia;solicitado_por:uuid?>membresias;agente:text;modelo:text;estado:text=en_curso,terminada,fallida,cancelada;tokens_entrada:integer;tokens_salida:integer;costo_usd:numeric(12,6)?#Vacío con la suscripción: no se cobra por uso;motivo_fallo:text?=sin_sesion,sesion_vencida,limite_plan,modelo_no_disponible,tiempo,otro;iniciada_en:timestamptz;terminada_en:timestamptz?
+ trabajo_id:uuid?>ia_trabajos#Si fue contenido o análisis;conexion_id:uuid>conexiones_ia;solicitado_por:uuid?>membresias;agente:text;modelo:text;estado:text=en_curso,terminada,fallida,cancelada;tokens_entrada:integer;tokens_salida:integer;costo_usd:numeric(12,6)?#Vacío con la suscripción: no se cobra por uso;motivo_fallo:text?=sin_sesion,sesion_vencida,limite_plan,modelo_no_disponible,tiempo,otro;iniciada_en:timestamptz;terminada_en:timestamptz?
 ia_llamadas E|Cada herramienta que usó y si tenía permiso.
  ejecucion_id:uuid>ia_ejecuciones;orden:integer;herramienta:text;autorizada:boolean;aprobada_por:uuid?>membresias#Para acciones críticas;resultado:text=ok,error,denegada
  p empresa_id,ejecucion_id,orden

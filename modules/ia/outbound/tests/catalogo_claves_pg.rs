@@ -30,15 +30,15 @@ const EXCEPCIONES: [(&str, &str, &str, &str); 1] = [(
     "publicacion_id",
     "la publicación se crea después de encolar el trabajo (pedido.rs → entrega.rs); issue #54 y 0003_claves_foraneas.sql",
 )];
-/// (esquema, tabla, columna): las nueve claves que agrega el issue #46. Si alguna no aparece entre las comprobadas, la prueba
+/// (esquema, tabla, columna): las ocho claves del issue #46 que siguen (eran nueve: `ia_ejecuciones.conversacion_id` era del
+/// chatbot y salió con la ia 0005). Si alguna no aparece entre las comprobadas, la prueba
 /// falla aunque el resto esté bien: así un cambio en el análisis no las deja sin mirar.
-const NUEVAS: [(&str, &str, &str); 9] = [
+const NUEVAS: [(&str, &str, &str); 8] = [
     ("archivos", "archivos", "subido_por"),
     ("ia", "conexiones_ia", "titular_id"),
     ("ia", "ia_trabajos", "solicitado_por"),
     ("ia", "ia_trabajos", "lamina_orden"),
     ("ia", "ia_ejecuciones", "solicitado_por"),
-    ("ia", "ia_ejecuciones", "conversacion_id"),
     ("ia", "ia_llamadas", "aprobada_por"),
     ("publicaciones", "publicaciones", "autor_id"),
     ("publicaciones", "publicacion_revisiones", "revisor_id"),
@@ -266,7 +266,7 @@ fn diseno() -> Vec<Clave> {
     claves_del_diseno(include_str!("../../../../docs/bd/bd.sql"))
 }
 
-/// La prueba que importa: en la base migrada no falta ninguna clave del diseño que ya se pueda poner, y las nueve de #46
+/// La prueba que importa: en la base migrada no falta ninguna clave del diseño que ya se pueda poner, y las ocho de #46
 /// están entre las comprobadas.
 #[tokio::test]
 async fn ninguna_clave_del_diseno_con_destino_existente_falta_en_la_base() {
@@ -294,7 +294,7 @@ async fn ninguna_clave_del_diseno_con_destino_existente_falta_en_la_base() {
     );
 }
 
-/// Un catálogo de mentira con las nueve claves de #46 (más una de otro esquema con el mismo nombre de tabla) y las tablas que
+/// Un catálogo de mentira con las ocho claves de #46 (más una de otro esquema con el mismo nombre de tabla) y las tablas que
 /// ellas necesitan, para probar la comparación sin base.
 fn catalogo_de_mentira() -> Catalogo {
     let clave = |e: &str, t: &str, c: &str, de: &str, d: &str| Clave {
@@ -312,7 +312,6 @@ fn catalogo_de_mentira() -> Catalogo {
                 columnas: ["publicacion_id".to_owned(), "lamina_orden".to_owned()].into(),
                 ..clave(e, t, c, "publicaciones", "publicacion_laminas")
             },
-            "conversacion_id" => clave(e, t, c, "conversaciones", "conversaciones"),
             _ => clave(e, t, c, "usuarios", "usuarios"),
         })
         .collect();
@@ -327,7 +326,6 @@ fn catalogo_de_mentira() -> Catalogo {
     let esquemas_de = [
         ("membresias", "usuarios"),
         ("publicacion_laminas", "publicaciones"),
-        ("conversaciones", "conversaciones"),
     ]
     .into_iter()
     .map(|(t, e)| (t.to_owned(), vec![e.to_owned()]))
@@ -339,11 +337,10 @@ fn catalogo_de_mentira() -> Catalogo {
     }
 }
 
-/// El diseño de las nueve claves de #46, en la forma de `bd.sql` (con `empresa_id` en cada una).
+/// El diseño de las ocho claves de #46, en la forma de `bd.sql` (con `empresa_id` en cada una).
 fn diseno_de_las_nuevas() -> Vec<Clave> {
     claves_del_diseno_de(&NUEVAS.map(|(_, t, c)| match c {
         "lamina_orden" => format!("ALTER TABLE {t} ADD FOREIGN KEY (empresa_id, publicacion_id, lamina_orden) REFERENCES publicacion_laminas (empresa_id, publicacion_id, orden);"),
-        "conversacion_id" => format!("ALTER TABLE {t} ADD FOREIGN KEY (empresa_id, conversacion_id) REFERENCES conversaciones (empresa_id, id);"),
         _ => format!("ALTER TABLE {t} ADD FOREIGN KEY (empresa_id, {c}) REFERENCES membresias (empresa_id, id);"),
     }))
 }
@@ -353,10 +350,10 @@ fn claves_del_diseno_de(lineas: &[String]) -> Vec<Clave> {
     lineas.iter().map(|l| clave_de_la_linea(l).unwrap()).collect()
 }
 
-/// La comparación sabe fallar: con cualquiera de las nueve claves quitada de la base, la reporta; con todas, no dice nada
+/// La comparación sabe fallar: con cualquiera de las ocho claves quitada de la base, la reporta; con todas, no dice nada
 /// (regla I-001). Sin base.
 #[test]
-fn la_comparacion_detecta_la_falta_de_cualquiera_de_las_nueve() {
+fn la_comparacion_detecta_la_falta_de_cualquiera_de_las_nuevas() {
     let diseno = diseno_de_las_nuevas();
     let completo = catalogo_de_mentira();
     let res = comparar(&diseno, &completo);
@@ -393,7 +390,7 @@ fn una_clave_de_otro_esquema_o_de_otro_destino_no_cubre_la_del_diseno() {
     assert_eq!(comparar(&diseno, &otro_destino).faltan.len(), 1);
     // Con el destino sin crear todavía no se exige.
     let mut sin_destino = catalogo_de_mentira();
-    sin_destino.esquemas_de.remove("conversaciones");
+    sin_destino.esquemas_de.remove("publicacion_laminas");
     assert!(comparar(&diseno, &sin_destino).faltan.is_empty());
 }
 

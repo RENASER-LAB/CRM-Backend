@@ -4,7 +4,8 @@
 //! * filas buenas: pasan, quedan intactas y las claves quedan validadas;
 //! * una fila vieja que no cumple: la migración falla a la vista, se deshace entera y no se pierde ni cambia ningún dato.
 //!
-//! También la ia 0004, que quita el chatbot de las rutas: con una ruta `chatbot` se detiene a la vista sin borrar nada.
+//! También las que quitan el chatbot: la ia 0004 (rutas) se detiene a la vista con una ruta `chatbot` y la ia 0005
+//! (`ia_ejecuciones.conversacion_id`) con una ejecución que la tenga; ninguna borra nada.
 //!
 //! Necesita `TEST_DATABASE_URL_MIGRACIONES`; sin ella se salta, salvo con `EXIGIR_BD=1`.
 #![allow(clippy::unwrap_used)]
@@ -16,16 +17,17 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use std::str::FromStr;
 use uuid::Uuid;
 
-/// Migra un módulo solo hasta la migración `hasta` (la última de antes del cambio que se prueba).
+/// Migra un módulo solo hasta la migración `hasta` (la última de antes del cambio que se prueba, o la del cambio).
 async fn migrar_hasta(
     pool: &PgPool,
     mut migraciones: sqlx::migrate::Migrator,
     esquema: &'static str,
     hasta: i64,
-) {
+) -> Result<(), sqlx::Error> {
     migraciones.create_schema(esquema);
     migraciones.dangerous_set_table_name(format!("{esquema}._sqlx_migrations"));
-    migraciones.run_to(hasta, pool).await.unwrap();
+    migraciones.run_to(hasta, pool).await?;
+    Ok(())
 }
 
 /// La base de antes de #46: todo migrado hasta lo que había (archivos 0001, publicaciones 0004, ia 0002).
@@ -49,14 +51,16 @@ async fn base_de_antes(pool: &PgPool) {
         archivos_outbound::ESQUEMA,
         1,
     )
-    .await;
+    .await
+    .unwrap();
     migrar_hasta(
         pool,
         publicaciones_outbound::migraciones(),
         publicaciones_outbound::ESQUEMA,
         4,
     )
-    .await;
+    .await
+    .unwrap();
     bd::migrar(
         pool,
         conversaciones_outbound::migraciones(),
@@ -64,10 +68,13 @@ async fn base_de_antes(pool: &PgPool) {
     )
     .await
     .unwrap();
-    migrar_hasta(pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA, 2).await;
+    migrar_hasta(pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA, 2)
+        .await
+        .unwrap();
 }
 
-/// Las migraciones de #46, en el orden de `crm_api::migrar`.
+/// Las migraciones de #46, en el orden de `crm_api::migrar`. Las de ia, solo hasta la 0003: la 0005 se detiene con el
+/// `conversacion_id` que carga [`cargar`] (se prueba aparte).
 async fn aplicar_las_de_el_issue(pool: &PgPool) -> Result<(), sqlx::Error> {
     bd::migrar(pool, archivos_outbound::migraciones(), archivos_outbound::ESQUEMA).await?;
     bd::migrar(
@@ -76,7 +83,7 @@ async fn aplicar_las_de_el_issue(pool: &PgPool) -> Result<(), sqlx::Error> {
         publicaciones_outbound::ESQUEMA,
     )
     .await?;
-    bd::migrar(pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await
+    migrar_hasta(pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA, 3).await
 }
 
 /// Ids de lo cargado: la persona buena y la que se usa como `subido_por`/`autor`/… (la buena o una que no existe).
@@ -531,7 +538,7 @@ async fn una_ruta_de_chatbot_detiene_la_0004_y_sin_ella_el_chatbot_ya_no_entra()
         let e = cargado.empresa;
         bd::migrar(&pool, archivos_outbound::migraciones(), archivos_outbound::ESQUEMA).await.unwrap();
         bd::migrar(&pool, publicaciones_outbound::migraciones(), publicaciones_outbound::ESQUEMA).await.unwrap();
-        migrar_hasta(&pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA, 3).await;
+        migrar_hasta(&pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA, 3).await.unwrap();
         // Hasta la 0003 el chatbot existe: una ruta suya (DeepSeek con clave) y otra de texto.
         ruta_de(&pool, e, "chatbot", "deepseek", "clave_api").await.unwrap();
         ruta_de(&pool, e, "texto", "openai", "siwc").await.unwrap();
@@ -551,7 +558,8 @@ async fn una_ruta_de_chatbot_detiene_la_0004_y_sin_ella_el_chatbot_ya_no_entra()
         let mut tx = transaccion_de(&pool, e).await.unwrap();
         sqlx::query("DELETE FROM ia.ia_rutas WHERE tarea = 'chatbot'").execute(&mut *tx).await.unwrap();
         tx.commit().await.unwrap();
-        bd::migrar(&pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await.unwrap();
+        // Hasta la 0004: la 0005 se detendría con el `conversacion_id` que carga [`cargar`].
+        migrar_hasta(&pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA, 4).await.unwrap();
         assert_eq!(aplicadas(&pool, "ia").await, 4);
         assert_eq!(rutas_de(&pool, e, "texto").await, 1, "las demás rutas siguen");
         let forzada: bool = sqlx::query_scalar("SELECT relforcerowsecurity FROM pg_class WHERE oid = 'ia.ia_rutas'::regclass")
@@ -578,6 +586,102 @@ async fn una_ruta_de_chatbot_detiene_la_0004_y_sin_ella_el_chatbot_ya_no_entra()
             .await
             .unwrap();
         assert_eq!(regla_vieja, 0);
+    })
+    .await;
+}
+
+/// ¿Siguen en la base `ia.ia_ejecuciones.conversacion_id`, su clave y su índice? Devuelve (columna, clave, índice).
+async fn rastro_de_conversacion(pool: &PgPool) -> (bool, bool, bool) {
+    sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                         WHERE table_schema = 'ia' AND table_name = 'ia_ejecuciones' AND column_name = 'conversacion_id'),
+                EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ia_ejecuciones_conversacion'),
+                to_regclass('ia.ia_ejecuciones_por_conversacion') IS NOT NULL",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// La ia 0005 (`conversacion_id` era del chatbot): con una ejecución que la tiene se detiene a la vista sin cambiar nada y sin
+/// dejar la tabla sin FORCE; vaciada a mano, pasa, quita la columna con su clave y su índice, y no se pierde ninguna fila.
+#[tokio::test]
+async fn una_ejecucion_con_conversacion_detiene_la_0005_y_vaciada_la_columna_sale() {
+    en_base_aparte(|pool| async move {
+        base_de_antes(&pool).await;
+        let cargado = cargar(&pool, None).await;
+        let e = cargado.empresa;
+        bd::migrar(
+            &pool,
+            archivos_outbound::migraciones(),
+            archivos_outbound::ESQUEMA,
+        )
+        .await
+        .unwrap();
+        bd::migrar(
+            &pool,
+            publicaciones_outbound::migraciones(),
+            publicaciones_outbound::ESQUEMA,
+        )
+        .await
+        .unwrap();
+        migrar_hasta(&pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA, 4)
+            .await
+            .unwrap();
+        let antes = conteos(&pool, e).await;
+        let con_conversacion = |pool: PgPool| async move {
+            let mut tx = transaccion_de(&pool, e).await.unwrap();
+            let n: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM ia.ia_ejecuciones WHERE conversacion_id IS NOT NULL",
+            )
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            tx.rollback().await.unwrap();
+            n
+        };
+        assert_eq!(
+            con_conversacion(pool.clone()).await,
+            1,
+            "cargar deja una ejecución con conversación"
+        );
+
+        let error = migrar_ia_y_cerrar(&pool).await.unwrap_err();
+        assert!(error.to_string().contains("con conversacion_id"), "{error}");
+        assert_eq!(aplicadas(&pool, "ia").await, 4, "la 0005 no quedó aplicada");
+        assert_eq!(
+            rastro_de_conversacion(&pool).await,
+            (true, true, true),
+            "la columna sigue con su clave y su índice"
+        );
+        assert_eq!(
+            con_conversacion(pool.clone()).await,
+            1,
+            "el dato sigue como estaba"
+        );
+        assert!(
+            todas_forzadas(&pool).await,
+            "la migración fallida dejó una tabla sin FORCE"
+        );
+
+        // Quien administra la base guarda el dato si sirve, lo vacía a mano y vuelve a arrancar.
+        let mut tx = transaccion_de(&pool, e).await.unwrap();
+        sqlx::query("UPDATE ia.ia_ejecuciones SET conversacion_id = NULL WHERE conversacion_id IS NOT NULL")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        bd::migrar(&pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA)
+            .await
+            .unwrap();
+        assert_eq!(aplicadas(&pool, "ia").await, 5);
+        assert_eq!(
+            rastro_de_conversacion(&pool).await,
+            (false, false, false),
+            "sin columna, clave ni índice"
+        );
+        assert_eq!(conteos(&pool, e).await, antes, "no se perdió ninguna fila");
+        assert!(todas_forzadas(&pool).await, "la 0005 dejó una tabla sin FORCE");
     })
     .await;
 }
