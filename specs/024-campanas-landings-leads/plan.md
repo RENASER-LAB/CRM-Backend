@@ -34,7 +34,7 @@ opciones, versión, licencia y alternativa de `render`).
 | Contratos con `zod` (brief, evento, marca, cuestionario, embudo, registro, ajustes) | Tipos de dominio con constructor validado (`Slug`, `Sesion`, `Plan`, `Embudo`, `Cuestionario`, `EnvioRegistro`, `Ajuste`), `serde` | `campanas-domain`, `generador-domain`, `captacion-domain` | Sí (`serde`, `serde_json`, `thiserror`) |
 | Kit de 21 componentes Astro + `Base`, `Pie`, `Privacidad` | **Plantillas**: una macro por componente, con las mismas variables `--rn-*` y los mismos `data-kit`/`data-seccion` | `generador-outbound/kit/` (texto embebido con `include_str!`) | **No:** motor de plantillas, **pregunta 1** |
 | Contexto `Astro.locals.rn` (evento, marca, cuestionario, página, base, `medio()`) | Estructura `ContextoDePagina` que se pasa a la plantilla | `generador-application` | Sí |
-| Astro build (rutas, `base`, optimización de imágenes, Tailwind 4, nombres con hash) | Un **renderizador propio**: recorre las páginas, pone la `base`, copia los recursos con nombre por contenido (SHA-256) y deja CSS plano (el diseño de la IA es CSS propio, sin Tailwind) | `generador-application::exportar` | Parcial: SHA-256 con `sha2` sí; plantillas y zip, preguntas 1 y 5 |
+| Astro build (rutas, `base`, optimización de imágenes, Tailwind 4, nombres con hash) | Un **renderizador propio**: recorre las páginas, pone la `base`, copia los recursos con nombre por contenido (SHA-256) y deja CSS plano (el diseño de la IA es CSS propio; **sin Tailwind solo si la página se ve igual**: la prueba de paridad de R40 lo decide) | `generador-application::exportar` | Parcial: SHA-256 con `sha2` sí; plantillas y zip, preguntas 1 y 5 |
 | JS de navegador del kit (motor del cuestionario, Pixel y etapas, cuenta regresiva, `.ics`, fachada de video, calificar) | **Archivos `.js` planos** copiados al kit; no es Rust | `generador-outbound/kit/js/` | **No:** **pregunta 6** |
 | Agente de diseño (Codex SDK, `gpt-6.1-sol`, sandbox, 120 pasos, skill `impeccable`) | **Arnés por rondas** sobre `ServicioIa::texto` (`Tarea::Texto`): el modelo devuelve archivos; el código valida, guarda y revisa (sección 5) | `generador-application::disenar` | Sí (`ia-api`); la skill, **pregunta 7** |
 | `permisos.ts` y `guardia.ts` (qué puede escribir el agente; deshacer lo prohibido) | Lista de rutas permitidas **antes** de guardar; no hay disco ni comandos que deshacer | `generador-domain::RutasPermitidas` | Sí |
@@ -398,7 +398,7 @@ página subida) mandan este mismo cuerpo; el guion de Systeme.io detecta nombre,
   tampoco manda `Lead` ni «Se registró» en una prueba (lo hace el guion de medición).
 - **Respuesta fija:** 202 con el mismo cuerpo exista o no la persona; los errores de seguimiento se traducen sin revelar nada. **Única excepción:** el 409 `registro_nuevo` (quien lo recibe ya tiene el `registro_id`, que no se adivina).
 - **Qué NO hace:** no usa cookies de sesión, no identifica por IP salvo para el consentimiento, y no registra teléfonos ni nombres en trazas.
-- **Números iniciales** (por configuración; pregunta 11): cuerpo 16 KB, 5 pedidos a la vez por campaña, 60 registros por minuto por campaña.
+- **Números iniciales** (por configuración; pregunta 11): cuerpo 16 KB, 5 pedidos a la vez por campaña y **60 personas por minuto por campaña**; el parcial y el completo cuentan cada uno, así que el tope configurado es de **120 pedidos por minuto** por campaña (dueño, 2026-12-17).
 - **Etapas del recorrido:** no hay `POST /l/{codigo}/etapas` (X4: basta el Pixel de Meta); la página manda sus etapas al Pixel y nada más.
 
 ## 10. Meta, simulado en local: webhooks, Lead Ads y Conversions API
@@ -517,6 +517,16 @@ Depende de la fase 5 en `main`. Cada bloque se aprueba y se prueba solo; hasta 3
 - **B4 Lo grande del generador:** QA visual, referencias y molde, fotos con IA, ajustes del editor y cuestionario propuesto por IA.
 - **B5 Subida de Systeme.io:** detectores, revisión con IA, montaje con `lol_html`, mapeo y HTML final.
 - **Cierre:** E2E completo, registros, PR.
+
+## 16b. Diseño visual: se porta tal como está (R40; dueño, 2026-12-17)
+- **Qué se porta sin cambiar cómo se ve:** los 21 componentes del kit, `marca.css`, el `tema.css` de cada evento, las fuentes, el espaciado, los colores, los estados de cada control y las pantallas de origen (la consola del CRM, el panel del
+  generador y su editor visual, que se hacen en el frontend con la API de esta spec: **fuera del backend**, pero con la misma regla).
+- **Prueba de paridad (aceptación visual, A65 y A66):** el navegador (`render` ampliado) captura la landing de ejemplo portada y su original compilada, a 390 y 1440 px; se comparan con `image` (aprobado) y un umbral configurable. Las diferencias
+  aprobadas por el dueño se declaran en la prueba; cualquier otra la hace fallar.
+- **Cambios visibles ya conocidos, a mostrarle al dueño antes de darlos por hechos** (cada uno es un paso de aprobación en su tarea): (1) casilla de consentimiento en el primer paso, con su texto desde la landing (T8); (2) una sola entrada por landing (T3 y T8);
+  (3) los ponentes de la marca con permiso en vez de elegirlos por evento (T7 y T8).
+- **Riesgos de este plan contra la regla:** quitar Tailwind y reemplazar Astro por el renderizador propio podrían mover píxeles; las imágenes pasan por `image` y `ffmpeg` (mismo lado máximo y calidad 82 que `sharp`); si la paridad falla,
+  se corrige el renderizador, no el diseño.
 
 ## 17. Crates: lo ya aprobado
 - **Ya aprobados antes:** `hmac` 0.13.0, `sha2` 0.11.3 y `hex` 0.4.3 (ya en `Cargo.lock`; pasan a dependencia directa).

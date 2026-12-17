@@ -201,7 +201,7 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
     responde 409 `registro_nuevo` para que la página genere otro y reenvíe **una sola vez**; el lead incompleto del teléfono viejo se queda. **La oportunidad nace sin asesor.** El contrato con seguimiento (acordado
     el 2026-12-16): `RegistroLanding.completo` y `LeadRegistrado.resultado: ResultadoRegistro { Creado { completo }, Completado, SinCambios }` en lugar de `nuevo`; la **firma final todavía no llega** y se usa un doble.
 27. **[024-R27]** Tope de pedidos en lo público (pregunta 11): tamaño máximo del cuerpo, pedidos a la vez, campo trampa
-    (`sitio_web`) y registros por campaña y por minuto; nada de esto bloquea a una persona real que se registra una vez.
+    (`sitio_web`) y pedidos por campaña y por minuto: **60 personas por minuto por campaña**; como el parcial y el completo cuentan cada uno, el tope configurado es de **120 pedidos por minuto** por campaña. Nada de esto bloquea a una persona real que se registra una vez.
 
 **Medición y atribución**
 28. **[024-R28]** Medición de cada landing: el Pixel de su cuenta, el prefijo de eventos y las etapas del embudo (cada una con su disparador: `entro`, `seccion:<id>`, `bajo:25|50|75|100`,
@@ -245,6 +245,10 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
     `casilla_paso_1`.
 39. **[024-R39]** **Recuperación sin reintento:** un envío completo deja una fila `registro_completo` en `eventos_salida` (`entidad_id = registro_id`, con lo necesario para repetir los pasos) antes de llamar a seguimiento;
     si el pedido se cae a medias y la persona no vuelve, un trabajador supervisado repite los pasos (idempotentes) con espera creciente y tope; al terminar se borran los datos personales de la fila. Sin tabla nueva.
+40. **[024-R40]** **Se respeta el diseño visual que ya existe** (regla del dueño, 2026-12-17): no se aplica otro. El kit de 21 componentes, sus estilos (`marca.css`, `tema.css` y los de cada componente) y las pantallas del proyecto de
+    origen se **portan tal como se ven hoy**, y una prueba compara la página portada con la original (capturas a 390 y 1440 px, con un umbral de diferencia configurable). **Todo cambio visible se le muestra al dueño antes de darlo por
+    hecho.** Los cambios visibles ya conocidos, que pasan por esa aprobación antes de su tarea: (1) la **casilla de consentimiento en el primer paso** (R38, y su texto, que ahora viene de la landing); (2) **una sola entrada por
+    landing** (X3); (3) los ponentes de una landing son **los de la marca con permiso**, no los que se elijan por evento. Los tres se decidieron antes de esta regla y se muestran de todos modos.
 
 ## Escenarios de aceptación (cada uno lleva `// Aceptación: 024-A#` en su prueba)
 **Campañas y pasos**
@@ -326,6 +330,8 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
 - **A62** **Carrera entre publicar y editar:** con dos pedidos a la vez, o la edición ocurre en `borrador` (en su sitio) antes de publicar, o ocurre ya publicada (retira y crea); nunca queda una pregunta editada en su sitio con una respuesta debajo.
 - **A63** Un aviso de Meta con firma ausente o mala no llama a `empresa_del_canal`; con firma válida, el puerto devuelve solo `(EmpresaId, CanalId)`.
 - **A64** El control `casilla_paso_1` de la revisión bloquea una página cuya casilla no esté en el primer paso, junto al contacto, o que envíe sin ella.
+- **A65** **Paridad visual:** la página de ejemplo portada (`sitio/src/eventos/ejemplo` de renaser-crm) y su original, capturadas a 390 y 1440 px, difieren menos que el umbral configurado; las únicas diferencias admitidas son las **aprobadas por el dueño** (casilla en el primer paso, una sola entrada, ponentes de la marca), y sin ellas la prueba falla.
+- **A66** Un cambio visible que el dueño no aprobó (otro color, fuente, espaciado o componente) hace fallar la prueba de paridad; cada cambio visible queda anotado en la tarea con la fecha de su aprobación.
 
 ## Criterios de éxito («terminado» se acuerda aquí, antes del código)
 1. `scripts/verificar.sh` en 0 (dominio, casos de uso con dobles, integración con PostgreSQL 18 con RLS rota a propósito,
@@ -409,7 +415,7 @@ bueno.** Ninguno de los crates de abajo está hoy en `Cargo.lock`.
 9. **Entrega por bloques dentro de esta spec** (el generador completo es muy grande).
    - **(a) Recomendada:** B1 campañas, pasos, receptor único y servir; B2 generador núcleo (marca, kit, medios, diseño,
      revisión, empaquetado); B3 Meta simulado (webhooks, Lead Ads, Conversions API); B4 QA visual, molde y fotos al estilo del
-     molde; B5 subida de Systeme.io. Cada bloque se aprueba y se prueba solo.
+     molde; B5 subida de Systeme.io. Cada bloque se aprueba y se prueba solo; lo visible se muestra al dueño antes (R40).
    - (b) Todo junto en una sola entrega.
    - (c) Sacar el molde y la subida de Systeme.io a otra spec.
 10. **Conversions API: ¿qué se envía y con qué permiso?**
@@ -417,7 +423,7 @@ bueno.** Ninguno de los crates de abajo está hoy en `Cargo.lock`.
       privacidad aceptada**; con teléfono y correo en hash; mismos `event_ids` que el Pixel.
     - (b) También los que no califican (otro evento): cambia lo que Meta aprende; hoy el Pixel no lo hace.
 11. **Tope de pedidos en lo público** (cuerpo, a la vez, trampa, por minuto).
-    - **(a) Recomendada:** sin crates; cuerpo 16 KB, 5 pedidos a la vez por campaña, 60 registros por minuto por campaña,
+    - **(a) Recomendada:** sin crates; cuerpo 16 KB, 5 pedidos a la vez por campaña, 60 personas por minuto por campaña (120 pedidos por minuto, 2026-12-17: el parcial y el completo cuentan cada uno),
       ajustables por configuración. **Confirma los números.**
     - (b) Además, límite por IP (pide un crate de límites, p. ej. `tower_governor`, y saber la IP real detrás del proxy).
     - (c) Además, CAPTCHA de un tercero (servicio externo con sus políticas de datos).
@@ -491,7 +497,7 @@ preguntas 1 a 7 aprueban crates y herramientas (versiones leídas con `cargo inf
 8. **Versiones:** numeradas e inmutables de la misma landing (la aprobada se sirve hasta aprobar la nueva); sin variantes.
 9. **Entrega por bloques:** B1 campañas y registro, B2 generador núcleo, B3 Meta simulado, B4 QA visual y molde, B5 subida de Systeme.io.
 10. **Conversions API:** solo `Lead` y `CompleteRegistration` de un registro completo, calificado, no de prueba y con la privacidad aceptada, con datos en hash.
-11. **Tope de pedidos:** sin crates; cuerpo 16 KB, 5 pedidos a la vez por campaña y 60 registros por minuto por campaña, por configuración.
+11. **Tope de pedidos:** sin crates; cuerpo 16 KB, 5 pedidos a la vez por campaña y **60 personas por minuto por campaña** (el dueño, 2026-12-17); como el parcial y el completo cuentan cada uno, el tope configurado es de **120 pedidos por minuto**.
 12. **Teléfono:** solo el receptor de landings convierte 9 dígitos a `+51`; con `+` lo respeta; `contactos` no cambia.
 13. **Confirmación por WhatsApp:** campo `plantilla_confirmacion` por campaña, variables `nombre`, `evento`, `fecha` y `sede`; solo si el lead es nuevo, calificó y consintió.
 14. **Permisos:** `campanas:ver`, `campanas:manejar`, `campanas:publicar`, `landings:generar`, `anuncios:ver` y `anuncios:manejar`, con los roles base de `plan.md` §12.
