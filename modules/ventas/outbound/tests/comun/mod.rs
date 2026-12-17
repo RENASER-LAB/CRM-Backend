@@ -17,7 +17,47 @@ pub struct Bases {
     pub dueno: PgPool,
 }
 
-/// Las dos bases (crm_app y el dueño) con todas las migraciones ya corridas; `None` si no hay base y no se exige.
+/// Migra, como dueño, lo que ventas necesita en el orden de `migrar` (apps/api): empresas, usuarios, contactos, archivos,
+/// publicaciones y conversaciones (a las que apunta seguimiento 0007), seguimiento y ventas. Con `ventas_hasta`, ventas solo llega
+/// hasta esa migración ([`migrar_ventas_hasta`]): la base «de antes» de una migración que se prueba sobre datos.
+pub async fn migrar_todo(dueno: &PgPool, ventas_hasta: Option<i64>) {
+    let modulos = [
+        (empresas_outbound::migraciones(), empresas_outbound::ESQUEMA),
+        (usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA),
+        (contactos_outbound::migraciones(), contactos_outbound::ESQUEMA),
+        (archivos_outbound::migraciones(), archivos_outbound::ESQUEMA),
+        (
+            publicaciones_outbound::migraciones(),
+            publicaciones_outbound::ESQUEMA,
+        ),
+        (
+            conversaciones_outbound::migraciones(),
+            conversaciones_outbound::ESQUEMA,
+        ),
+        (seguimiento_outbound::migraciones(), seguimiento_outbound::ESQUEMA),
+    ];
+    for (migraciones, esquema) in modulos {
+        bd::migrar(dueno, migraciones, esquema).await.unwrap();
+    }
+    match ventas_hasta {
+        None => bd::migrar(dueno, ventas_outbound::migraciones(), ventas_outbound::ESQUEMA)
+            .await
+            .unwrap(),
+        Some(n) => migrar_ventas_hasta(dueno, n).await.unwrap(),
+    }
+}
+
+/// Migra ventas solo hasta la migración `n`, con su propio registro (`ventas._sqlx_migrations`) como `bd::migrar`. La usan
+/// [`migrar_todo`] y las pruebas que aplican una sola migración sobre datos.
+pub async fn migrar_ventas_hasta(dueno: &PgPool, n: i64) -> Result<(), sqlx::Error> {
+    let mut m = ventas_outbound::migraciones();
+    m.create_schema(ventas_outbound::ESQUEMA);
+    m.dangerous_set_table_name(format!("{}._sqlx_migrations", ventas_outbound::ESQUEMA));
+    m.run_to(n, dueno).await?;
+    Ok(())
+}
+
+/// Las dos bases (crm_app y el dueño) con todas las migraciones ya corridas ([`migrar_todo`]); `None` si no hay base y no se exige.
 pub async fn bases() -> Option<Bases> {
     let (Ok(url), Ok(url_dueno)) = (
         std::env::var("TEST_DATABASE_URL"),
@@ -31,44 +71,7 @@ pub async fn bases() -> Option<Bases> {
         return None;
     };
     let dueno = bd::conectar_para_migrar(&url_dueno).await.unwrap();
-    bd::migrar(
-        &dueno,
-        empresas_outbound::migraciones(),
-        empresas_outbound::ESQUEMA,
-    )
-    .await
-    .unwrap();
-    bd::migrar(
-        &dueno,
-        usuarios_outbound::migraciones(),
-        usuarios_outbound::ESQUEMA,
-    )
-    .await
-    .unwrap();
-    bd::migrar(
-        &dueno,
-        contactos_outbound::migraciones(),
-        contactos_outbound::ESQUEMA,
-    )
-    .await
-    .unwrap();
-    bd::migrar(
-        &dueno,
-        archivos_outbound::migraciones(),
-        archivos_outbound::ESQUEMA,
-    )
-    .await
-    .unwrap();
-    bd::migrar(
-        &dueno,
-        seguimiento_outbound::migraciones(),
-        seguimiento_outbound::ESQUEMA,
-    )
-    .await
-    .unwrap();
-    bd::migrar(&dueno, ventas_outbound::migraciones(), ventas_outbound::ESQUEMA)
-        .await
-        .unwrap();
+    migrar_todo(&dueno, None).await;
     Some(Bases {
         app: bd::conectar(&url, 10).await.unwrap(),
         dueno,

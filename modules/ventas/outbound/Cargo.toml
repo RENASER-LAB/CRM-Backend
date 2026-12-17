@@ -21,11 +21,14 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-# Las pruebas de integración migran antes los módulos a los que apuntan las tablas de ventas.
+# Las pruebas de integración migran antes los módulos a los que apuntan las tablas de ventas, y publicaciones y conversaciones,
+# a las que apunta seguimiento (0007): en una base nueva, seguimiento no migra sin ellas.
 empresas-outbound.workspace = true
 usuarios-outbound.workspace = true
 contactos-outbound.workspace = true
 archivos-outbound.workspace = true
+publicaciones-outbound.workspace = true
+conversaciones-outbound.workspace = true
 seguimiento-outbound.workspace = true
 tokio.workspace = true
 
