@@ -12,7 +12,8 @@ macro_rules! invitacion_escrita_sql {
             $($escritura)+,
             " RETURNING empresa_id, id, email, nombre, rol_id, acceso, estado, invitado_por, envios, expira_en, creado_en,
                          old.envios AS envios_antes, old.expira_en AS expira_antes, old.estado AS estado_antes)
-             SELECT e.id, e.empresa_id, e.email, e.nombre, e.rol_id, r.nombre AS rol_nombre, e.acceso, e.estado,
+             SELECT e.id, e.empresa_id, e.email, e.nombre, e.rol_id, r.nombre AS rol_nombre, r.es_sistema AS rol_es_sistema,
+                    e.acceso, e.estado,
                     e.invitado_por, e.envios, e.expira_en, e.creado_en, e.envios_antes, e.expira_antes, e.estado_antes
              FROM escrita e
              JOIN usuarios.roles r ON r.empresa_id = e.empresa_id AND r.id = e.rol_id"

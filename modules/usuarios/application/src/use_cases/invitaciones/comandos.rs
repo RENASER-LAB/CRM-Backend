@@ -10,7 +10,9 @@ use crate::ports::outbound::{
 };
 use crate::vista::{AceptadaVista, InvitacionVista, MiembroVista, RolVista};
 use kernel::{Acceso, Actor, Autor, EmpresaId, Permiso};
-use usuarios_domain::{AccesoInvitado, Invitacion, InvitacionId, NuevaInvitacion, VIGENCIA_INVITACION};
+use usuarios_domain::{
+    AccesoInvitado, Facultad, Invitacion, InvitacionId, NuevaInvitacion, VIGENCIA_INVITACION,
+};
 
 /// El largo máximo de un token que se acepta mirar: el que genera el sistema mide 64; uno más largo no puede ser de nadie.
 const TOPE_TOKEN: usize = 128;
@@ -28,6 +30,8 @@ pub struct ServicioComandosInvitaciones<A, B, E, R, G, C, N> {
 }
 
 impl<A, B, E, R, G, C, N> ServicioComandosInvitaciones<A, B, E, R, G, C, N> {
+    /// Arma el servicio con sus siete dependencias, en el orden de los parámetros del tipo; las compone `apps/api` con los
+    /// adaptadores de `usuarios-outbound` (en las pruebas, con dobles) y las usan [`ComandosInvitaciones`] y sus casos de uso.
     pub fn nuevo(almacen: A, busqueda: B, empresas: E, reloj: R, tokens: G, cuentas: C, correo: N) -> Self {
         Self {
             almacen,
@@ -51,7 +55,7 @@ fn vista(g: &InvitacionGuardada, ahora: time::OffsetDateTime) -> InvitacionVista
         rol: RolVista {
             id: i.rol,
             nombre: g.rol_nombre.clone(),
-            es_sistema: false,
+            es_sistema: g.rol_es_sistema,
         },
         acceso: i.acceso.como_texto(),
         estado: i.estado_en(ahora).como_texto(),
@@ -138,8 +142,9 @@ where
     N: EnviarInvitacion,
 {
     /// Primero el permiso ([`Self::exigir`]), después los datos ([`NuevaInvitacion::validar`]): a quien no tiene permiso no
-    /// se le dice nada de los datos. Guarda con [`GuardarInvitacion::crear`] (con su auditoría) y recién entonces manda con
-    /// [`Self::mandar`].
+    /// se le dice nada de los datos. Guarda con [`GuardarInvitacion::crear`] (con su auditoría), que además aplica la
+    /// [`Facultad`] del actor (el rol de Administrador, issue #45) y los topes de correo, y recién entonces manda con
+    /// [`Self::mandar`]: si el almacén negó algo, no sale ni correo ni cuenta de Keycloak.
     async fn invitar(
         &self,
         actor: &Actor,
@@ -161,6 +166,8 @@ where
                     invitado_por: actor.usuario,
                     token: &token,
                     expira_en: Invitacion::vence_desde(ahora),
+                    ahora,
+                    facultad: Facultad::de(actor, empresa),
                 },
             )
             .await?;
@@ -168,8 +175,9 @@ where
         Ok(vista(&guardada, ahora))
     }
 
-    /// Con [`GuardarInvitacion::reenviar`] cambia el token (el anterior deja de servir) y renueva el plazo; después lo manda
-    /// otra vez con [`Self::mandar`], que repite la cuenta (idempotente) y el correo con el nuevo número de envío.
+    /// Con [`GuardarInvitacion::reenviar`] cambia el token (el anterior deja de servir) y renueva el plazo, si no se pasó el
+    /// tope de envíos ni la espera mínima (con la hora de [`Reloj`]); después lo manda otra vez con [`Self::mandar`], que
+    /// repite la cuenta (idempotente) y el correo con el nuevo número de envío.
     async fn reenviar(
         &self,
         actor: &Actor,
@@ -187,6 +195,7 @@ where
                 id,
                 &token,
                 Invitacion::vence_desde(ahora),
+                ahora,
             )
             .await?;
         self.mandar(&guardada, &token).await?;

@@ -17,6 +17,9 @@ CREATE TABLE usuarios.invitaciones (
     invitado_por   uuid        CONSTRAINT invitaciones_invitado_por REFERENCES usuarios.usuarios (id),
     -- Cuántas veces se mandó: 1 al invitar, más uno por cada reenvío. Identifica el correo (clave idempotente del aviso).
     envios         integer     NOT NULL DEFAULT 1 CHECK (envios >= 1),
+    -- Cuándo se mandó por última vez (la hora del Reloj del caso de uso): con `envios` y `creado_en`, los topes contra el abuso
+    -- del correo (máximo de envíos por invitación, espera entre dos envíos y máximo de invitaciones por empresa y día).
+    ultimo_envio_en timestamptz NOT NULL DEFAULT now(),
     expira_en      timestamptz NOT NULL,
     aceptada_en    timestamptz,
     anulada_en     timestamptz,
@@ -48,5 +51,5 @@ CREATE POLICY por_token ON usuarios.invitaciones FOR SELECT
 
 -- Mínimo privilegio: sin DELETE (anular no borra) y UPDATE solo de las columnas que cambian al reenviar, anular y aceptar.
 GRANT SELECT, INSERT ON usuarios.invitaciones TO crm_app;
-GRANT UPDATE (token_hash, estado, envios, expira_en, aceptada_en, anulada_en, actualizado_en)
+GRANT UPDATE (token_hash, estado, envios, ultimo_envio_en, expira_en, aceptada_en, anulada_en, actualizado_en)
     ON usuarios.invitaciones TO crm_app;

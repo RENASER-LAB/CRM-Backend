@@ -15,7 +15,10 @@ use usuarios_application::ports::outbound::{
     AltaInvitacion, BuscarInvitacion, ErrorGuardar, ErrorGuardarInvitacion, GuardarInvitacion,
     InvitacionGuardada,
 };
-use usuarios_domain::{Invitacion, InvitacionId, Miembro};
+use usuarios_domain::{
+    ESPERA_ENTRE_ENVIOS, Invitacion, InvitacionId, MAX_ENVIOS_POR_INVITACION, MAX_INVITACIONES_POR_VENTANA,
+    Miembro, TopeDeCorreo, VENTANA_DE_INVITACIONES,
+};
 
 /// El hash del token, calculado por PostgreSQL: SHA-256 en hexadecimal, en minúsculas. `$n` es el token en claro.
 macro_rules! hash_sql {
@@ -31,6 +34,8 @@ pub struct EscrituraInvitacionesPg {
 }
 
 impl EscrituraInvitacionesPg {
+    /// Arma el adaptador con el pool de conexiones de la aplicación (`crm_app`, sin superusuario: rige la seguridad por fila).
+    /// Lo compone `apps/api` como el [`GuardarInvitacion`] y el [`BuscarInvitacion`] de los casos de uso de invitaciones.
     pub fn nuevo(pool: PgPool) -> Self {
         Self { pool }
     }
@@ -57,32 +62,67 @@ fn desde_guardar(e: ErrorGuardar) -> ErrorGuardarInvitacion {
     }
 }
 
-/// Cuando un `UPDATE` condicionado no toca ninguna fila: si la invitación no existe en la empresa, es `NoExiste`; si existe
-/// pero ya no está pendiente, `NoPendiente`. Es el único camino con una sentencia de más.
-async fn por_que_no(
+/// Cómo está una invitación ahora: su estado, cuántas veces se mandó y cuándo fue la última.
+type EstadoActual = (String, i32, OffsetDateTime);
+
+/// Lee cómo está la invitación en la transacción en curso; `None` si no existe en la empresa. Solo la usan los caminos en que
+/// un `UPDATE` condicionado no tocó ninguna fila, para decir por qué: es la única sentencia de más de esos caminos.
+async fn estado_actual(
+    tx: &mut sqlx::PgConnection,
+    empresa: EmpresaId,
+    id: InvitacionId,
+) -> Result<Option<EstadoActual>, ErrorAlmacen> {
+    sqlx::query_as(
+        "SELECT estado, envios, ultimo_envio_en FROM usuarios.invitaciones WHERE empresa_id = $1 AND id = $2",
+    )
+    .bind(empresa.valor())
+    .bind(id.valor())
+    .fetch_optional(tx)
+    .await
+    .map_err(error_almacen)
+}
+
+/// Por qué no se pudo anular: si no existe en la empresa, `NoExiste`; si existe pero ya no está pendiente, `NoPendiente`.
+async fn por_que_no_anular(
     tx: &mut sqlx::PgConnection,
     empresa: EmpresaId,
     id: InvitacionId,
 ) -> Result<ErrorGuardarInvitacion, ErrorAlmacen> {
-    let hay: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM usuarios.invitaciones WHERE empresa_id = $1 AND id = $2)",
-    )
-    .bind(empresa.valor())
-    .bind(id.valor())
-    .fetch_one(tx)
-    .await
-    .map_err(error_almacen)?;
-    Ok(if hay {
-        ErrorGuardarInvitacion::NoPendiente
-    } else {
-        ErrorGuardarInvitacion::NoExiste
+    Ok(match estado_actual(tx, empresa, id).await? {
+        Some(_) => ErrorGuardarInvitacion::NoPendiente,
+        None => ErrorGuardarInvitacion::NoExiste,
+    })
+}
+
+/// Por qué no se pudo reenviar: `NoExiste`; `NoPendiente` si ya no lo está; y si lo está, el tope que se pasó según
+/// [`Invitacion::comprobar_reenvio`], la misma regla que el `UPDATE` tiene en su `WHERE`.
+async fn por_que_no_reenviar(
+    tx: &mut sqlx::PgConnection,
+    empresa: EmpresaId,
+    id: InvitacionId,
+    ahora: OffsetDateTime,
+) -> Result<ErrorGuardarInvitacion, ErrorAlmacen> {
+    Ok(match estado_actual(tx, empresa, id).await? {
+        None => ErrorGuardarInvitacion::NoExiste,
+        Some((estado, envios, ultimo)) if estado == "pendiente" => {
+            match Invitacion::comprobar_reenvio(envios, ultimo, ahora) {
+                Err(tope) => ErrorGuardarInvitacion::Tope(tope),
+                Ok(()) => ErrorGuardarInvitacion::NoPendiente,
+            }
+        }
+        Some(_) => ErrorGuardarInvitacion::NoPendiente,
     })
 }
 
 impl GuardarInvitacion for EscrituraInvitacionesPg {
-    /// En una transacción fijada a la empresa: mira que la persona no sea ya miembro, inserta la invitación con el hash del
-    /// token y anota `invitar` con [`FilaInvitacion::al_invitar`]. La base rechaza una segunda pendiente del mismo correo y
-    /// un rol de otra empresa.
+    /// En una transacción fijada a la empresa: primero toma un candado de la empresa para las altas (se suelta al confirmar), de
+    /// modo que dos altas a la vez se ordenan; mira que la persona no sea ya miembro; e inserta la invitación con el hash del
+    /// token SOLO si la empresa creó menos de [`MAX_INVITACIONES_POR_VENTANA`] en [`VENTANA_DE_INVITACIONES`] (el conteo va en la
+    /// misma sentencia, que arranca después del candado y por eso ve las altas ya confirmadas; contar sin candado dejaría pasar
+    /// a las simultáneas). Sin fila es [`TopeDeCorreo::DemasiadasInvitaciones`]. Con la fila ya escrita aplica la regla del
+    /// Administrador con el rol que la base acaba de dar ([`Facultad::puede_cambiar_rol`]): si no la cumple sale sin confirmar y
+    /// todo se deshace. Anota `invitar` con [`FilaInvitacion::al_invitar`]. La base rechaza una segunda pendiente del mismo
+    /// correo y un rol de otra empresa.
     async fn crear(
         &self,
         autor: &Autor,
@@ -92,10 +132,12 @@ impl GuardarInvitacion for EscrituraInvitacionesPg {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let es_miembro: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM usuarios.membresias m JOIN usuarios.usuarios u ON u.id = m.usuario_id
-                            WHERE m.empresa_id = $1 AND u.email = $2)",
+                            WHERE m.empresa_id = $1 AND u.email = $2)
+             FROM (SELECT pg_advisory_xact_lock(hashtextextended($3, 0))) AS candado",
         )
         .bind(empresa.valor())
         .bind(alta.nueva.correo.como_texto())
+        .bind(format!("usuarios.invitaciones:{}", empresa.valor()))
         .fetch_one(&mut *tx)
         .await
         .map_err(error_almacen)?;
@@ -103,10 +145,12 @@ impl GuardarInvitacion for EscrituraInvitacionesPg {
             return Err(ErrorGuardarInvitacion::YaEsMiembro);
         }
         let fila: Option<FilaInvitacion> = sqlx::query_as(invitacion_escrita_sql!(concat!(
-            "INSERT INTO usuarios.invitaciones (empresa_id, email, nombre, rol_id, acceso, token_hash, invitado_por, expira_en)
-             VALUES ($1, $2, $3, $4, $5, ",
+            "INSERT INTO usuarios.invitaciones
+                 (empresa_id, email, nombre, rol_id, acceso, token_hash, invitado_por, expira_en, creado_en, ultimo_envio_en)
+             SELECT $1::uuid, $2::text, $3::text, $4::uuid, $5::text, ",
             hash_sql!("$6"),
-            ", $7, $8)"
+            ", $7::uuid, $8::timestamptz, $9::timestamptz, $9::timestamptz
+             WHERE (SELECT count(*) FROM usuarios.invitaciones WHERE empresa_id = $1 AND creado_en > $10) < $11"
         )))
         .bind(empresa.valor())
         .bind(alta.nueva.correo.como_texto())
@@ -116,17 +160,26 @@ impl GuardarInvitacion for EscrituraInvitacionesPg {
         .bind(alta.token)
         .bind(alta.invitado_por.map(UsuarioId::valor))
         .bind(alta.expira_en)
+        .bind(alta.ahora)
+        .bind(alta.ahora - VENTANA_DE_INVITACIONES)
+        .bind(MAX_INVITACIONES_POR_VENTANA)
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_al_crear)?;
-        let fila = fila.ok_or_else(|| ErrorAlmacen::Interno("invitación recién creada no aparece".into()))?;
+        let fila = fila.ok_or(ErrorGuardarInvitacion::Tope(TopeDeCorreo::DemasiadasInvitaciones))?;
+        if !alta.facultad.puede_cambiar_rol(None, fila.es_administrador()) {
+            return Err(ErrorGuardarInvitacion::SoloAdministrador);
+        }
         anotar(&mut tx, &fila.al_invitar(autor)?).await?;
         tx.commit().await.map_err(error_almacen)?;
         Ok(fila.a_guardada()?)
     }
 
-    /// Un solo `UPDATE … RETURNING` que cambia el hash (el token anterior deja de servir), suma un envío y renueva el plazo,
-    /// solo si sigue pendiente. Si no toca filas, [`por_que_no`] dice si no existe o si ya no está pendiente. Anota `reenviar`.
+    /// Un solo `UPDATE … RETURNING` que cambia el hash (el token anterior deja de servir), suma un envío, anota su hora y
+    /// renueva el plazo, solo si sigue pendiente, se mandó menos de [`MAX_ENVIOS_POR_INVITACION`] veces y pasó
+    /// [`ESPERA_ENTRE_ENVIOS`] desde el último envío (todo en el `WHERE`, así que dos reenvíos a la vez no pasan los dos: el
+    /// segundo espera la fila y vuelve a mirar). Si no toca filas, [`por_que_no_reenviar`] dice si no existe, si ya no está
+    /// pendiente o qué tope se pasó. Anota `reenviar`.
     async fn reenviar(
         &self,
         autor: &Autor,
@@ -134,30 +187,34 @@ impl GuardarInvitacion for EscrituraInvitacionesPg {
         id: InvitacionId,
         token: &str,
         expira_en: OffsetDateTime,
+        ahora: OffsetDateTime,
     ) -> Result<InvitacionGuardada, ErrorGuardarInvitacion> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let fila: Option<FilaInvitacion> = sqlx::query_as(invitacion_escrita_sql!(concat!(
             "UPDATE usuarios.invitaciones SET token_hash = ",
             hash_sql!("$3"),
-            ", envios = envios + 1, expira_en = $4, actualizado_en = now()
-             WHERE empresa_id = $1 AND id = $2 AND estado = 'pendiente'"
+            ", envios = envios + 1, expira_en = $4, ultimo_envio_en = $5, actualizado_en = now()
+             WHERE empresa_id = $1 AND id = $2 AND estado = 'pendiente' AND envios < $6 AND ultimo_envio_en <= $7"
         )))
         .bind(empresa.valor())
         .bind(id.valor())
         .bind(token)
         .bind(expira_en)
+        .bind(ahora)
+        .bind(MAX_ENVIOS_POR_INVITACION)
+        .bind(ahora - ESPERA_ENTRE_ENVIOS)
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_almacen)?;
         let Some(fila) = fila else {
-            return Err(por_que_no(&mut tx, empresa, id).await?);
+            return Err(por_que_no_reenviar(&mut tx, empresa, id, ahora).await?);
         };
         anotar(&mut tx, &fila.al_reenviar(autor)?).await?;
         tx.commit().await.map_err(error_almacen)?;
         Ok(fila.a_guardada()?)
     }
 
-    /// Un solo `UPDATE … RETURNING` que deja la pendiente anulada (no borra nada); si no toca filas, [`por_que_no`]. Anota
+    /// Un solo `UPDATE … RETURNING` que deja la pendiente anulada (no borra nada); si no toca filas, [`por_que_no_anular`]. Anota
     /// `anular` con el estado de antes y el de ahora.
     async fn anular(
         &self,
@@ -176,7 +233,7 @@ impl GuardarInvitacion for EscrituraInvitacionesPg {
         .await
         .map_err(error_almacen)?;
         let Some(fila) = fila else {
-            return Err(por_que_no(&mut tx, empresa, id).await?);
+            return Err(por_que_no_anular(&mut tx, empresa, id).await?);
         };
         anotar(&mut tx, &fila.al_cambiar_estado(autor, "anular")?).await?;
         tx.commit().await.map_err(error_almacen)?;

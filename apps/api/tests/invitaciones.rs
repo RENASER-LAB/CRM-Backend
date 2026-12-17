@@ -9,7 +9,9 @@ use axum::extract::State;
 use axum::http::{Method, StatusCode};
 use axum::routing::{any, post};
 use axum::{Form, Json, Router};
-use comun::{ADMIN, agregar, correo, crear_empresa, pedir, pedir_como, pool_migrado, rol};
+use comun::{
+    ADMIN, agregar, correo, crear_empresa, envejecer_el_envio, pedir, pedir_como, pool_migrado, rol,
+};
 use kernel::{Actor, Autor, EmpresaId, RolId};
 use plataforma::bd::transaccion_de;
 use plataforma::config::{Invitaciones, Keycloak};
@@ -19,8 +21,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use time::OffsetDateTime;
-use usuarios_application::ports::outbound::{AltaInvitacion, GuardarInvitacion};
-use usuarios_domain::NuevaInvitacion;
+use usuarios_application::ports::outbound::{AltaInvitacion, ErrorGuardarInvitacion, GuardarInvitacion};
+use usuarios_domain::{
+    Facultad, MAX_ENVIOS_POR_INVITACION, MAX_INVITACIONES_POR_VENTANA, NuevaInvitacion, TopeDeCorreo,
+};
 use usuarios_outbound::EscrituraInvitacionesPg;
 use uuid::Uuid;
 
@@ -275,7 +279,7 @@ async fn el_administrador_invita_y_la_persona_recibe_el_correo_con_un_token_que_
     let correos = correos_a(&m.pool, &e.empresa, &rosa).await;
     assert_eq!(correos.len(), 1);
     assert!(
-        correos[0].contains("http://localhost:3000/aceptar-invitacion?token="),
+        correos[0].contains("http://localhost:3000/aceptar-invitacion#token="),
         "{}",
         correos[0]
     );
@@ -588,6 +592,7 @@ async fn un_enlace_vencido_usado_anulado_o_de_otro_correo_no_sirve_y_todos_dan_e
     errores.push(aceptar(&m, Some(&sesion), &t1).await);
     assert!(!es_miembro(&m, &e.empresa, &rosa).await);
     // La vencida se reenvía y sirve el token nuevo; el viejo sigue sin servir.
+    envejecer_el_envio(&m.pool, &e.empresa, &id).await;
     let (s, re, _) = pedir_como(
         &m.app,
         Some(&e.como_admin()),
@@ -642,6 +647,7 @@ async fn reenviar_cambia_el_token_anula_el_anterior_renueva_el_plazo_y_deja_audi
     let (_, inv) = invitar(&m, &e, &rosa, "Marketing", "contrasena").await;
     let id = inv["id"].as_str().unwrap().to_owned();
     let viejo = ultimo_token(&m, &e.empresa, &rosa).await;
+    envejecer_el_envio(&m.pool, &e.empresa, &id).await;
     let (s, re, _) = pedir_como(
         &m.app,
         Some(&e.como_admin()),
@@ -816,6 +822,8 @@ async fn si_la_fila_de_auditoria_falla_la_invitacion_no_se_guarda_ni_se_acepta()
         invitado_por: None,
         token: &format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()),
         expira_en: OffsetDateTime::now_utc() + time::Duration::days(7),
+        ahora: OffsetDateTime::now_utc(),
+        facultad: Facultad::ConAdministrador,
     };
     // Un id de pedido que la tabla de auditoría rechaza: el INSERT de la fila falla y la invitación también.
     let malo = "x".repeat(plataforma::auditoria::MAXIMO_ID_PEDIDO + 1);
@@ -955,6 +963,7 @@ async fn el_backend_solo_pide_usuarios_del_realm_a_keycloak() {
     invitar(&m, &e, &correo("rosa"), "Marketing", "contrasena").await;
     let (_, re, _) = pedir_como(&m.app, Some(&e.como_admin()), Method::GET, &e.url(), None).await;
     let id = re[0]["id"].as_str().unwrap().to_owned();
+    envejecer_el_envio(&m.pool, &e.empresa, &id).await;
     pedir_como(
         &m.app,
         Some(&e.como_admin()),
@@ -968,4 +977,244 @@ async fn el_backend_solo_pide_usuarios_del_realm_a_keycloak() {
         assert!(ok, "llamada fuera de los usuarios del realm: {l}");
         assert!(!l.starts_with("DELETE"), "{l}");
     }
+}
+
+/// Le da a Gerencia (que no tiene ninguno de los dos) `invitaciones:manejar`, con el `PUT …/permisos` del Administrador de la
+/// empresa que conserva los permisos que ya tenía.
+async fn dar_invitaciones_a_gerencia(m: &Mundo, e: &Escenario) {
+    let gerencia = rol(&m.app, &e.empresa, "Gerencia").await;
+    let ruta = format!("/v1/empresas/{}/roles/{gerencia}/permisos", e.empresa);
+    let (_, actual, _) = pedir(&m.app, Method::GET, &ruta, None).await;
+    let mut permisos = actual["permisos"].as_array().unwrap().clone();
+    permisos.push(json!("invitaciones:manejar"));
+    let (s, r, _) = pedir_como(
+        &m.app,
+        Some(&e.como_admin()),
+        Method::PUT,
+        &ruta,
+        Some(json!({"version": actual["version"], "permisos": permisos})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+}
+
+// Aceptación: 013-R13
+// Seguridad: quien solo tiene invitaciones:manejar no invita a nadie como Administrador (issue #45).
+#[tokio::test]
+async fn quien_solo_maneja_invitaciones_no_invita_administradores_pero_si_los_demas_roles() {
+    let Some(m) = mundo(true).await else { return };
+    let e = escenario(&m.app).await;
+    dar_invitaciones_a_gerencia(&m, &e).await;
+    let invitar_como = |token: String, correo: String, rol_id: String| {
+        let (app, url) = (m.app.clone(), e.url());
+        async move {
+            let cuerpo =
+                json!({"correo": correo, "nombre": "Rosa Quispe", "rol_id": rol_id, "acceso": "contrasena"});
+            let (s, v, _) = pedir_como(&app, Some(&token), Method::POST, &url, Some(cuerpo)).await;
+            (s, v)
+        }
+    };
+    let administrador = rol(&m.app, &e.empresa, "Administrador").await;
+    let marketing = rol(&m.app, &e.empresa, "Marketing").await;
+    // El camino que falla: 403 `solo_administrador`, y no se guarda, ni se manda correo, ni se llama a Keycloak.
+    let kc_antes = m.kc.lock().unwrap().len();
+    let luis = correo("luis");
+    let (s, v) = invitar_como(e.como_gerencia(), luis.clone(), administrador.clone()).await;
+    assert_eq!(
+        (s, v["error"]["codigo"].as_str()),
+        (StatusCode::FORBIDDEN, Some("solo_administrador")),
+        "{v}"
+    );
+    assert!(correos_a(&m.pool, &e.empresa, &luis).await.is_empty());
+    assert_eq!(m.kc.lock().unwrap().len(), kc_antes, "no se llamó a Keycloak");
+    let (_, lista, _) = pedir_como(&m.app, Some(&e.como_admin()), Method::GET, &e.url(), None).await;
+    assert!(lista.as_array().unwrap().is_empty(), "no quedó la invitación");
+    assert_eq!(auditorias(&m.pool, &e.empresa, "invitar", "invitacion").await, 0);
+    // Los demás roles sí los invita Gerencia; el Administrador de la empresa y admin-plataforma, también el Administrador.
+    let (s, v) = invitar_como(e.como_gerencia(), correo("ana"), marketing).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    for (token, quien) in [(e.como_admin(), "jefa"), (ADMIN.to_owned(), "jefe")] {
+        let (s, v) = invitar_como(token, correo(quien), administrador.clone()).await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        assert_eq!(v["rol"]["nombre"], "Administrador");
+    }
+}
+
+// Aceptación: 013-R14
+// Seguridad: reenviar tiene tope de 5 envíos y un minuto entre envíos, y al pasarse no sale correo ni llamada a Keycloak.
+#[tokio::test]
+async fn reenviar_tiene_tope_de_cinco_envios_y_un_minuto_y_al_pasarse_no_sale_nada() {
+    let Some(m) = mundo(true).await else { return };
+    let e = escenario(&m.app).await;
+    let rosa = correo("rosa");
+    let (_, inv) = invitar(&m, &e, &rosa, "Marketing", "contrasena").await;
+    let id = inv["id"].as_str().unwrap().to_owned();
+    let ruta = format!("{}/{id}/reenviar", e.url());
+    let reenviar = || async {
+        let (s, v, _) = pedir_como(&m.app, Some(&e.como_admin()), Method::POST, &ruta, None).await;
+        (
+            s,
+            v["error"]["codigo"].as_str().map(str::to_owned),
+            v["envios"].as_i64(),
+        )
+    };
+    let salidas = || async {
+        (
+            correos_a(&m.pool, &e.empresa, &rosa).await.len(),
+            m.kc.lock().unwrap().len(),
+        )
+    };
+    assert_eq!(salidas().await.0, 1);
+    // Al instante: 429 `envio_muy_reciente` y no sale nada.
+    let antes = salidas().await;
+    assert_eq!(
+        reenviar().await,
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            Some("envio_muy_reciente".into()),
+            None
+        )
+    );
+    assert_eq!(salidas().await, antes);
+    // Pasado el minuto, los envíos 2 a 5 salen.
+    for esperado in 2..=i64::from(MAX_ENVIOS_POR_INVITACION) {
+        envejecer_el_envio(&m.pool, &e.empresa, &id).await;
+        assert_eq!(reenviar().await, (StatusCode::OK, None, Some(esperado)));
+    }
+    assert_eq!(correos_a(&m.pool, &e.empresa, &rosa).await.len(), 5);
+    // El sexto no sale, por mucho que se espere: 429 `demasiados_envios`.
+    let antes = salidas().await;
+    envejecer_el_envio(&m.pool, &e.empresa, &id).await;
+    assert_eq!(
+        reenviar().await,
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            Some("demasiados_envios".into()),
+            None
+        )
+    );
+    assert_eq!(salidas().await, antes);
+    assert_eq!(de_la_invitacion(&m.pool, &e.empresa, &id, "envios").await, "5");
+}
+
+// Aceptación: 013-R14
+// Seguridad: seis reenvíos a la vez dejan pasar uno solo: el tope de un minuto aguanta pedidos simultáneos.
+#[tokio::test]
+async fn seis_reenvios_a_la_vez_dejan_pasar_uno_solo() {
+    let Some(m) = mundo(false).await else { return };
+    let e = escenario(&m.app).await;
+    let rosa = correo("rosa");
+    let (_, inv) = invitar(&m, &e, &rosa, "Marketing", "google").await;
+    let id = inv["id"].as_str().unwrap().to_owned();
+    envejecer_el_envio(&m.pool, &e.empresa, &id).await;
+    let tareas: Vec<_> = (0..6)
+        .map(|_| {
+            let (app, token, ruta) = (
+                m.app.clone(),
+                e.como_admin(),
+                format!("{}/{id}/reenviar", e.url()),
+            );
+            tokio::spawn(async move {
+                let (s, v, _) = pedir_como(&app, Some(&token), Method::POST, &ruta, None).await;
+                (s, v["error"]["codigo"].as_str().map(str::to_owned))
+            })
+        })
+        .collect();
+    let mut resultados = Vec::new();
+    for t in tareas {
+        resultados.push(t.await.unwrap());
+    }
+    let buenos = resultados.iter().filter(|(s, _)| *s == StatusCode::OK).count();
+    assert_eq!(buenos, 1, "{resultados:?}");
+    assert!(
+        resultados
+            .iter()
+            .filter(|(s, _)| *s != StatusCode::OK)
+            .all(|r| *r == (StatusCode::TOO_MANY_REQUESTS, Some("envio_muy_reciente".into()))),
+        "{resultados:?}"
+    );
+    assert_eq!(de_la_invitacion(&m.pool, &e.empresa, &id, "envios").await, "2");
+    assert_eq!(
+        correos_a(&m.pool, &e.empresa, &rosa).await.len(),
+        2,
+        "el primero y un solo reenvío"
+    );
+}
+
+// Aceptación: 013-R14
+// Seguridad: una empresa crea como máximo 50 invitaciones por día, y al pasarse no sale correo ni llamada a Keycloak.
+#[tokio::test]
+async fn la_invitacion_cincuenta_y_una_del_dia_da_429_y_no_manda_nada() {
+    let Some(m) = mundo(true).await else { return };
+    let e = escenario(&m.app).await;
+    for n in 0..MAX_INVITACIONES_POR_VENTANA {
+        let (s, v) = invitar(&m, &e, &correo(&format!("p{n}")), "Marketing", "google").await;
+        assert_eq!(s, StatusCode::CREATED, "{n}: {v}");
+    }
+    let una_mas = correo("una-mas");
+    let kc_antes = m.kc.lock().unwrap().len();
+    let (s, v) = invitar(&m, &e, &una_mas, "Marketing", "contrasena").await;
+    assert_eq!(
+        (s, v["error"]["codigo"].as_str()),
+        (StatusCode::TOO_MANY_REQUESTS, Some("demasiadas_invitaciones")),
+        "{v}"
+    );
+    assert!(correos_a(&m.pool, &e.empresa, &una_mas).await.is_empty());
+    assert_eq!(m.kc.lock().unwrap().len(), kc_antes, "no se llamó a Keycloak");
+    // Otra empresa no se ve afectada.
+    let otra = escenario(&m.app).await;
+    assert_eq!(
+        invitar(&m, &otra, &correo("x"), "Marketing", "google").await.0,
+        StatusCode::CREATED
+    );
+}
+
+// Aceptación: 013-R14
+// Seguridad: 60 altas a la vez de una misma empresa dejan exactamente 50: contar sin candado dejaría pasar de más.
+#[tokio::test]
+async fn sesenta_altas_a_la_vez_dejan_exactamente_cincuenta() {
+    let Some(m) = mundo(false).await else { return };
+    let e = escenario(&m.app).await;
+    let escritura = EscrituraInvitacionesPg::nuevo(m.pool.clone());
+    let eid = EmpresaId::desde(Uuid::parse_str(&e.empresa).unwrap());
+    let rol_id = RolId::desde(Uuid::parse_str(&rol(&m.app, &e.empresa, "Marketing").await).unwrap());
+    let ahora = OffsetDateTime::now_utc();
+    let tareas: Vec<_> = (0..60)
+        .map(|n| {
+            let escritura = escritura.clone();
+            let correo = correo(&format!("c{n}"));
+            tokio::spawn(async move {
+                let nueva = NuevaInvitacion::validar(&correo, "Rosa Quispe", "google").unwrap();
+                let autor = Autor::equipo(&Actor {
+                    usuario: None,
+                    admin_plataforma: true,
+                    membresias: vec![],
+                });
+                let alta = AltaInvitacion {
+                    nueva: &nueva,
+                    rol: rol_id,
+                    invitado_por: None,
+                    token: &format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()),
+                    expira_en: ahora + time::Duration::days(7),
+                    ahora,
+                    facultad: Facultad::ConAdministrador,
+                };
+                escritura.crear(&autor, eid, &alta).await.map(|_| ())
+            })
+        })
+        .collect();
+    let mut buenas = 0;
+    for t in tareas {
+        match t.await.unwrap() {
+            Ok(()) => buenas += 1,
+            Err(r) => assert_eq!(
+                r,
+                ErrorGuardarInvitacion::Tope(TopeDeCorreo::DemasiadasInvitaciones),
+                "solo el tope puede rechazarlas"
+            ),
+        }
+    }
+    assert_eq!(buenas, 50);
+    let (_, lista, _) = pedir_como(&m.app, Some(&e.como_admin()), Method::GET, &e.url(), None).await;
+    assert_eq!(lista.as_array().unwrap().len(), 50);
 }

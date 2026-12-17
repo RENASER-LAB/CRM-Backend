@@ -154,6 +154,18 @@ impl ErrorHttp {
         }
     }
 
+    /// 429 con su propio código y mensaje: se pasó un tope de uso (por ejemplo, de correos que se pueden mandar). Nada se
+    /// guardó ni se mandó; el mensaje dice cuándo se puede volver a intentar.
+    pub fn demasiadas_solicitudes(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self {
+            estado: StatusCode::TOO_MANY_REQUESTS,
+            codigo,
+            mensaje: mensaje.into(),
+            campo: None,
+            existente: None,
+        }
+    }
+
     /// 404: lo pedido no existe (o es de otra empresa, que para quien pregunta es lo mismo).
     pub fn no_existe(mensaje: impl Into<String>) -> Self {
         Self {

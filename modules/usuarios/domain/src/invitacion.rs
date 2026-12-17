@@ -11,6 +11,31 @@ use uuid::Uuid;
 /// Cuánto vale una invitación desde que se manda o se reenvía. Decisión por confirmar con el dueño (spec 013, pieza B).
 pub const VIGENCIA_INVITACION: Duration = Duration::days(7);
 
+/// Cuántas veces se puede mandar una misma invitación: el primer envío (al invitar) cuenta. Tope contra el abuso del correo
+/// (decisión del dueño, 2026-12-16).
+pub const MAX_ENVIOS_POR_INVITACION: i32 = 5;
+
+/// Lo mínimo que tiene que pasar entre dos envíos de la misma invitación.
+pub const ESPERA_ENTRE_ENVIOS: Duration = Duration::minutes(1);
+
+/// Cuántas invitaciones puede crear una empresa dentro de la ventana [`VENTANA_DE_INVITACIONES`] (cuentan las creadas, aunque
+/// luego se hayan anulado o aceptado).
+pub const MAX_INVITACIONES_POR_VENTANA: i64 = 50;
+
+/// La ventana en la que se cuentan las invitaciones creadas por empresa.
+pub const VENTANA_DE_INVITACIONES: Duration = Duration::hours(24);
+
+/// Qué tope contra el abuso del correo se pasó. Hacia afuera, 429 con un código propio por cada uno.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum TopeDeCorreo {
+    #[error("la invitación ya se mandó el máximo de veces")]
+    DemasiadosEnvios,
+    #[error("hay que esperar antes de volver a mandar la invitación")]
+    EnvioMuyReciente,
+    #[error("la empresa ya creó el máximo de invitaciones por día")]
+    DemasiadasInvitaciones,
+}
+
 /// Id de una invitación. Lo genera la base con `uuidv7()`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct InvitacionId(Uuid);
@@ -205,6 +230,32 @@ impl Invitacion {
         Ok(())
     }
 
+    /// ¿Se puede mandar otra vez una invitación que se mandó `envios` veces, la última a `ultimo_envio`? No si ya se mandó
+    /// [`MAX_ENVIOS_POR_INVITACION`] veces ni si pasó menos de [`ESPERA_ENTRE_ENVIOS`]. La hora llega de afuera (ARCH-05). Es
+    /// la regla que PostgreSQL hace cumplir en la misma sentencia que reenvía, y la que cumplen los dobles de las pruebas.
+    pub fn comprobar_reenvio(
+        envios: i32,
+        ultimo_envio: OffsetDateTime,
+        ahora: OffsetDateTime,
+    ) -> Result<(), TopeDeCorreo> {
+        if envios >= MAX_ENVIOS_POR_INVITACION {
+            return Err(TopeDeCorreo::DemasiadosEnvios);
+        }
+        if ahora - ultimo_envio < ESPERA_ENTRE_ENVIOS {
+            return Err(TopeDeCorreo::EnvioMuyReciente);
+        }
+        Ok(())
+    }
+
+    /// ¿Puede la empresa crear otra invitación, si ya creó `creadas_en_la_ventana` en las últimas
+    /// [`VENTANA_DE_INVITACIONES`]? No si llegó a [`MAX_INVITACIONES_POR_VENTANA`].
+    pub fn comprobar_alta(creadas_en_la_ventana: i64) -> Result<(), TopeDeCorreo> {
+        if creadas_en_la_ventana >= MAX_INVITACIONES_POR_VENTANA {
+            return Err(TopeDeCorreo::DemasiadasInvitaciones);
+        }
+        Ok(())
+    }
+
     /// ¿Se puede reenviar o anular? Solo una pendiente (vencida o no): lo aceptado y lo anulado ya no cambia.
     pub fn se_puede_cambiar(&self) -> bool {
         self.estado == EstadoInvitacion::Pendiente
@@ -296,6 +347,42 @@ mod pruebas {
                 Err(MotivoNoValida::NoPendiente)
             );
         }
+    }
+
+    // Aceptación: 013-R14
+    // Seguridad: el reenvío tiene tope de envíos y espera mínima (abuso del correo).
+    #[test]
+    fn el_reenvio_tiene_tope_de_cinco_envios_y_un_minuto_de_espera() {
+        let un_minuto = AHORA + ESPERA_ENTRE_ENVIOS;
+        assert_eq!(Invitacion::comprobar_reenvio(1, AHORA, un_minuto), Ok(()));
+        assert_eq!(Invitacion::comprobar_reenvio(4, AHORA, un_minuto), Ok(()));
+        // Los caminos que fallan: el quinto envío ya es el último y un segundo antes del minuto aún es pronto.
+        assert_eq!(
+            Invitacion::comprobar_reenvio(5, AHORA, un_minuto),
+            Err(TopeDeCorreo::DemasiadosEnvios)
+        );
+        assert_eq!(
+            Invitacion::comprobar_reenvio(2, AHORA, un_minuto - Duration::seconds(1)),
+            Err(TopeDeCorreo::EnvioMuyReciente)
+        );
+        // Si fallan las dos, manda el tope de envíos (el que no se arregla esperando).
+        assert_eq!(
+            Invitacion::comprobar_reenvio(5, AHORA, AHORA),
+            Err(TopeDeCorreo::DemasiadosEnvios)
+        );
+    }
+
+    // Aceptación: 013-R14
+    // Seguridad: una empresa crea como máximo 50 invitaciones por día (abuso del correo).
+    #[test]
+    fn una_empresa_crea_como_maximo_cincuenta_invitaciones_por_dia() {
+        assert_eq!(Invitacion::comprobar_alta(0), Ok(()));
+        assert_eq!(Invitacion::comprobar_alta(49), Ok(()));
+        assert_eq!(
+            Invitacion::comprobar_alta(50),
+            Err(TopeDeCorreo::DemasiadasInvitaciones)
+        );
+        assert_eq!(VENTANA_DE_INVITACIONES, Duration::hours(24));
     }
 
     #[test]

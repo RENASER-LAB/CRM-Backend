@@ -5,7 +5,7 @@
 use kernel::{Autor, EmpresaId, ErrorAlmacen, RolId, UsuarioId};
 use std::future::Future;
 use time::{Duration, OffsetDateTime};
-use usuarios_domain::{Invitacion, InvitacionId, Miembro, NuevaInvitacion};
+use usuarios_domain::{Facultad, Invitacion, InvitacionId, Miembro, NuevaInvitacion, TopeDeCorreo};
 
 /// Por qué no se pudo guardar un cambio de invitaciones.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -20,6 +20,12 @@ pub enum ErrorGuardarInvitacion {
     NoExiste,
     #[error("la invitación ya no está pendiente")]
     NoPendiente,
+    /// Dar el rol de Administrador sin ser Administrador de la empresa ni admin-plataforma (issue #45).
+    #[error("solo un Administrador da el rol de Administrador")]
+    SoloAdministrador,
+    /// Se pasó un tope contra el abuso del correo: no se guardó nada y no hay que mandar nada.
+    #[error(transparent)]
+    Tope(#[from] TopeDeCorreo),
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }
@@ -32,13 +38,18 @@ pub struct AltaInvitacion<'a> {
     pub invitado_por: Option<UsuarioId>,
     pub token: &'a str,
     pub expira_en: OffsetDateTime,
+    /// La hora del [`Reloj`] del caso de uso: la de creación y el extremo de la ventana de los topes de correo.
+    pub ahora: OffsetDateTime,
+    /// Lo que puede hacer quien invita con el rol de Administrador ([`Facultad::de`]).
+    pub facultad: Facultad,
 }
 
-/// Una invitación guardada y el nombre de su rol (lo necesita el correo).
+/// Una invitación guardada, con el nombre del rol y si es del sistema (lo necesita el correo y la vista).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvitacionGuardada {
     pub invitacion: Invitacion,
     pub rol_nombre: String,
+    pub rol_es_sistema: bool,
 }
 
 /// Escribir invitaciones. Cada método deja su fila de `usuarios.auditoria` en la MISMA transacción (013-R9). Ninguno
@@ -46,7 +57,10 @@ pub struct InvitacionGuardada {
 pub trait GuardarInvitacion: Send + Sync {
     /// Crea la invitación pendiente y anota `invitar`. [`ErrorGuardarInvitacion::YaEsMiembro`] si ya es miembro,
     /// [`ErrorGuardarInvitacion::YaHayPendiente`] si ya hay una pendiente para ese correo en la empresa y
-    /// [`ErrorGuardarInvitacion::RolNoExiste`] si el rol no es de la empresa.
+    /// [`ErrorGuardarInvitacion::RolNoExiste`] si el rol no es de la empresa. Dentro de la misma transacción: la regla del
+    /// Administrador ([`Facultad::puede_cambiar_rol`], [`ErrorGuardarInvitacion::SoloAdministrador`]) y el tope de
+    /// [`usuarios_domain::MAX_INVITACIONES_POR_VENTANA`] por empresa en [`usuarios_domain::VENTANA_DE_INVITACIONES`]
+    /// ([`TopeDeCorreo::DemasiadasInvitaciones`]), que aguanta pedidos simultáneos.
     fn crear(
         &self,
         autor: &Autor,
@@ -54,7 +68,9 @@ pub trait GuardarInvitacion: Send + Sync {
         alta: &AltaInvitacion<'_>,
     ) -> impl Future<Output = Result<InvitacionGuardada, ErrorGuardarInvitacion>> + Send;
     /// Cambia el token de una pendiente (vencida o no), le suma un envío y le renueva el plazo; el token anterior deja de
-    /// servir. Anota `reenviar`.
+    /// servir. Anota `reenviar`. Solo si ya pasó [`usuarios_domain::ESPERA_ENTRE_ENVIOS`] desde el último envío
+    /// ([`TopeDeCorreo::EnvioMuyReciente`]) y no se llegó a [`usuarios_domain::MAX_ENVIOS_POR_INVITACION`]
+    /// ([`TopeDeCorreo::DemasiadosEnvios`]), contados a la hora `ahora` del [`Reloj`]; dos reenvíos a la vez no pasan los dos.
     fn reenviar(
         &self,
         autor: &Autor,
@@ -62,6 +78,7 @@ pub trait GuardarInvitacion: Send + Sync {
         id: InvitacionId,
         token: &str,
         expira_en: OffsetDateTime,
+        ahora: OffsetDateTime,
     ) -> impl Future<Output = Result<InvitacionGuardada, ErrorGuardarInvitacion>> + Send;
     /// Deja la pendiente anulada, sin borrarla. Anota `anular`.
     fn anular(

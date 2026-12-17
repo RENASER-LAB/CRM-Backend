@@ -2,7 +2,9 @@
 //! datos, guardar, mandar), que nada pasa sin permiso, y que aceptar da SIEMPRE el mismo error sin revelar por qué.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use kernel::{Actor, Autor, EmpresaId, ErrorAlmacen, Membresia, Permiso, RolId, UsuarioId, Version};
+use kernel::{
+    Actor, Autor, EmpresaId, ErrorAlmacen, Membresia, Permiso, ROL_ADMINISTRADOR, RolId, UsuarioId, Version,
+};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use time::{Duration, OffsetDateTime};
@@ -16,8 +18,9 @@ use usuarios_application::{
     ServicioComandosInvitaciones, ServicioConsultasInvitaciones,
 };
 use usuarios_domain::{
-    AccesoInvitado, Correo, EstadoInvitacion, EstadoMembresia, Invitacion, InvitacionId, Miembro,
-    NombrePersona, Rol, VIGENCIA_INVITACION,
+    AccesoInvitado, Correo, ESPERA_ENTRE_ENVIOS, EstadoInvitacion, EstadoMembresia, Invitacion, InvitacionId,
+    MAX_ENVIOS_POR_INVITACION, MAX_INVITACIONES_POR_VENTANA, Miembro, NombrePersona, Rol, TopeDeCorreo,
+    VENTANA_DE_INVITACIONES, VIGENCIA_INVITACION, es_rol_administrador,
 };
 use uuid::Uuid;
 
@@ -30,6 +33,9 @@ struct Registro {
     invitacion: Invitacion,
     token: String,
     rol_nombre: String,
+    rol_es_sistema: bool,
+    /// La hora del último envío, que alimenta los topes de correo como `ultimo_envio_en` en PostgreSQL.
+    ultimo_envio: OffsetDateTime,
 }
 
 /// Un mundo en memoria que cumple todos los puertos con el contrato de PostgreSQL: una pendiente por correo y empresa, un
@@ -45,6 +51,8 @@ struct Mundo {
     ahora: Arc<Mutex<Option<OffsetDateTime>>>,
     falla_cuentas: Arc<Mutex<Option<ErrorCuentas>>>,
     falla_correo: Arc<Mutex<bool>>,
+    /// Los roles que no son «Marketing» (el de siempre): el nombre y si es del sistema, por id.
+    roles: Arc<Mutex<HashMap<RolId, (String, bool)>>>,
     contador: Arc<Mutex<u128>>,
 }
 
@@ -52,6 +60,23 @@ impl Mundo {
     fn con_empresa(self, e: EmpresaId, estado: EstadoEmpresa) -> Self {
         self.empresas.lock().unwrap().insert(e, estado);
         self
+    }
+    /// Declara un rol de la empresa con ese nombre, del sistema o no.
+    fn con_rol(self, id: RolId, nombre: &str, es_sistema: bool) -> Self {
+        self.roles
+            .lock()
+            .unwrap()
+            .insert(id, (nombre.to_owned(), es_sistema));
+        self
+    }
+    /// El nombre y el tipo del rol, como los leería PostgreSQL con el `JOIN` de la sentencia que escribe.
+    fn rol(&self, id: RolId) -> (String, bool) {
+        self.roles
+            .lock()
+            .unwrap()
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| ("Marketing".into(), true))
     }
     fn avanzar(&self, d: Duration) {
         let mut a = self.ahora.lock().unwrap();
@@ -153,6 +178,20 @@ impl GuardarInvitacion for Mundo {
         }) {
             return Err(ErrorGuardarInvitacion::YaHayPendiente);
         }
+        // Los topes de correo y la regla del Administrador, como PostgreSQL en la misma transacción (LSP).
+        let ventana = alta.ahora - VENTANA_DE_INVITACIONES;
+        let creadas = v
+            .iter()
+            .filter(|r| r.invitacion.empresa == empresa && r.invitacion.creado_en > ventana)
+            .count();
+        Invitacion::comprobar_alta(i64::try_from(creadas).unwrap())?;
+        let (rol_nombre, rol_es_sistema) = self.rol(alta.rol);
+        if !alta
+            .facultad
+            .puede_cambiar_rol(None, es_rol_administrador(&rol_nombre, rol_es_sistema))
+        {
+            return Err(ErrorGuardarInvitacion::SoloAdministrador);
+        }
         let invitacion = Invitacion {
             id: InvitacionId::desde(self.id()),
             empresa,
@@ -164,7 +203,7 @@ impl GuardarInvitacion for Mundo {
             invitado_por: alta.invitado_por,
             envios: 1,
             expira_en: alta.expira_en,
-            creado_en: self.ahora(),
+            creado_en: alta.ahora,
         };
         self.anotadas
             .lock()
@@ -173,11 +212,14 @@ impl GuardarInvitacion for Mundo {
         v.push(Registro {
             invitacion: invitacion.clone(),
             token: alta.token.to_owned(),
-            rol_nombre: "Marketing".into(),
+            rol_nombre: rol_nombre.clone(),
+            rol_es_sistema,
+            ultimo_envio: alta.ahora,
         });
         Ok(InvitacionGuardada {
             invitacion,
-            rol_nombre: "Marketing".into(),
+            rol_nombre,
+            rol_es_sistema,
         })
     }
     async fn reenviar(
@@ -187,19 +229,23 @@ impl GuardarInvitacion for Mundo {
         id: InvitacionId,
         token: &str,
         expira_en: OffsetDateTime,
+        ahora: OffsetDateTime,
     ) -> Result<InvitacionGuardada, ErrorGuardarInvitacion> {
         let i = self.tomar(empresa, id)?;
         let mut v = self.invitaciones.lock().unwrap();
         if !v[i].invitacion.se_puede_cambiar() {
             return Err(ErrorGuardarInvitacion::NoPendiente);
         }
+        Invitacion::comprobar_reenvio(v[i].invitacion.envios, v[i].ultimo_envio, ahora)?;
         v[i].token = token.to_owned();
         v[i].invitacion.envios += 1;
         v[i].invitacion.expira_en = expira_en;
+        v[i].ultimo_envio = ahora;
         self.anotadas.lock().unwrap().push(("reenviar", id.valor()));
         Ok(InvitacionGuardada {
             invitacion: v[i].invitacion.clone(),
             rol_nombre: v[i].rol_nombre.clone(),
+            rol_es_sistema: v[i].rol_es_sistema,
         })
     }
     async fn anular(
@@ -218,6 +264,7 @@ impl GuardarInvitacion for Mundo {
         Ok(InvitacionGuardada {
             invitacion: v[i].invitacion.clone(),
             rol_nombre: v[i].rol_nombre.clone(),
+            rol_es_sistema: v[i].rol_es_sistema,
         })
     }
     async fn aceptar(
@@ -271,7 +318,7 @@ impl LeerInvitaciones for Mundo {
                 rol: usuarios_application::RolVista {
                     id: r.invitacion.rol,
                     nombre: r.rol_nombre.clone(),
-                    es_sistema: true,
+                    es_sistema: r.rol_es_sistema,
                 },
                 acceso: r.invitacion.acceso.como_texto(),
                 estado: r.invitacion.estado_en(ahora).como_texto(),
@@ -483,6 +530,7 @@ async fn si_keycloak_falla_la_invitacion_queda_pendiente_y_reenviar_la_completa(
     );
     let id = m.invitaciones.lock().unwrap()[0].invitacion.id;
     *m.falla_cuentas.lock().unwrap() = None;
+    m.avanzar(ESPERA_ENTRE_ENVIOS);
     let v = c.reenviar(&administrador(), E1, id).await.unwrap();
     assert_eq!((v.estado, v.envios), ("pendiente", 2));
     assert_eq!(m.cuentas.lock().unwrap().len(), 1);
@@ -669,8 +717,9 @@ async fn si_dos_aceptan_a_la_vez_y_pierde_la_carrera_tambien_es_no_valida() {
             i: InvitacionId,
             t: &str,
             x: OffsetDateTime,
+            h: OffsetDateTime,
         ) -> Result<InvitacionGuardada, ErrorGuardarInvitacion> {
-            self.0.reenviar(a, e, i, t, x).await
+            self.0.reenviar(a, e, i, t, x, h).await
         }
         async fn anular(
             &self,
@@ -768,4 +817,175 @@ fn los_dobles_cumplen_el_mismo_contrato_de_correo_y_nombre() {
         AccesoInvitado::desde_texto("google").unwrap(),
         AccesoInvitado::Google
     );
+}
+
+/// El rol de Administrador de las pruebas de #45 y de 013-R14.
+const ROL_ADMIN: RolId = RolId::desde(Uuid::from_u128(60));
+
+/// Un mundo donde el rol 60 es el Administrador (del sistema) y el 61, un rol que se llama igual pero NO es del sistema.
+fn mundo_con_administrador() -> Mundo {
+    mundo().con_rol(ROL_ADMIN, ROL_ADMINISTRADOR, true).con_rol(
+        RolId::desde(Uuid::from_u128(61)),
+        ROL_ADMINISTRADOR,
+        false,
+    )
+}
+
+fn con_rol(rol_id: RolId, correo: &str) -> InvitarPersona {
+    InvitarPersona {
+        rol_id,
+        ..datos(correo, "google")
+    }
+}
+
+/// Alguien con `invitaciones:manejar` que es el Administrador activo de E1.
+fn administrador_de_la_empresa() -> Actor {
+    let mut a = administrador();
+    a.membresias[0].rol = ROL_ADMINISTRADOR.into();
+    a
+}
+
+// Aceptación: 013-R13
+// Seguridad: quien solo tiene invitaciones:manejar no invita a nadie como Administrador (issue #45).
+#[tokio::test]
+async fn quien_solo_maneja_invitaciones_no_invita_como_administrador() {
+    let m = mundo_con_administrador();
+    let c = comandos(&m);
+    // Los demás roles sí los invita.
+    c.invitar(&administrador(), E1, datos("ana@renaser.pe", "google"))
+        .await
+        .unwrap();
+    // El camino que falla: no guarda, no prepara cuenta de Keycloak ni manda correo.
+    let (guardadas, cuentas, correos) = (
+        m.anotadas().len(),
+        m.cuentas.lock().unwrap().len(),
+        m.correos.lock().unwrap().len(),
+    );
+    let r = c
+        .invitar(&administrador(), E1, con_rol(ROL_ADMIN, "luis@renaser.pe"))
+        .await;
+    assert_eq!(r.unwrap_err(), ErrorInvitaciones::SoloAdministrador);
+    assert_eq!(
+        (
+            m.anotadas().len(),
+            m.cuentas.lock().unwrap().len(),
+            m.correos.lock().unwrap().len()
+        ),
+        (guardadas, cuentas, correos)
+    );
+    // El Administrador de la empresa y admin-plataforma sí lo invitan, y la vista trae el dato real del rol.
+    let plataforma = Actor {
+        usuario: None,
+        admin_plataforma: true,
+        membresias: vec![],
+    };
+    for (quien, correo) in [
+        (administrador_de_la_empresa(), "jefa@renaser.pe"),
+        (plataforma, "jefe@renaser.pe"),
+    ] {
+        let v = c.invitar(&quien, E1, con_rol(ROL_ADMIN, correo)).await.unwrap();
+        assert_eq!(v.rol.nombre, ROL_ADMINISTRADOR);
+        assert!(v.rol.es_sistema);
+    }
+    // Un Administrador suspendido ya no lo es: no puede.
+    let mut suspendido = administrador_de_la_empresa();
+    suspendido.membresias[0].activa = false;
+    assert!(
+        c.invitar(&suspendido, E1, con_rol(ROL_ADMIN, "zoe@renaser.pe"))
+            .await
+            .is_err()
+    );
+    // Un rol que se llama «Administrador» pero no es del sistema no pasa por el Administrador (ni lo bloquea).
+    let falso = c
+        .invitar(
+            &administrador(),
+            E1,
+            con_rol(RolId::desde(Uuid::from_u128(61)), "eva@renaser.pe"),
+        )
+        .await
+        .unwrap();
+    assert!(
+        !falso.rol.es_sistema,
+        "la vista trae el dato real del rol, no un false fijo"
+    );
+}
+
+// Aceptación: 013-R14
+// Seguridad: el reenvío tiene tope de 5 envíos y un minuto de espera, y al pasarse no sale correo ni cuenta de Keycloak.
+#[tokio::test]
+async fn reenviar_tiene_tope_de_cinco_envios_y_un_minuto_entre_envios() {
+    let m = mundo();
+    let c = comandos(&m);
+    let v = c
+        .invitar(&administrador(), E1, datos("rosa@renaser.pe", "contrasena"))
+        .await
+        .unwrap();
+    // Al instante, no: el primer envío fue hace menos de un minuto.
+    let sin_salir = |m: &Mundo| (m.correos.lock().unwrap().len(), m.cuentas.lock().unwrap().len());
+    assert_eq!(sin_salir(&m), (1, 1));
+    let r = c.reenviar(&administrador(), E1, v.id).await;
+    assert_eq!(
+        r.unwrap_err(),
+        ErrorInvitaciones::Tope(TopeDeCorreo::EnvioMuyReciente)
+    );
+    assert_eq!(sin_salir(&m), (1, 1));
+    // Con un minuto de espera, el segundo, el tercero, el cuarto y el quinto envío pasan…
+    for esperado in 2..=MAX_ENVIOS_POR_INVITACION {
+        m.avanzar(ESPERA_ENTRE_ENVIOS);
+        assert_eq!(
+            c.reenviar(&administrador(), E1, v.id).await.unwrap().envios,
+            esperado
+        );
+    }
+    let al_tope = sin_salir(&m);
+    assert_eq!(al_tope, (5, 5));
+    // …y el sexto no, por mucho que se espere: no sale nada.
+    m.avanzar(Duration::days(1));
+    let r = c.reenviar(&administrador(), E1, v.id).await;
+    assert_eq!(
+        r.unwrap_err(),
+        ErrorInvitaciones::Tope(TopeDeCorreo::DemasiadosEnvios)
+    );
+    assert_eq!(sin_salir(&m), al_tope);
+}
+
+// Aceptación: 013-R14
+// Seguridad: una empresa crea como máximo 50 invitaciones por día, y al pasarse no sale correo ni cuenta de Keycloak.
+#[tokio::test]
+async fn una_empresa_crea_como_maximo_cincuenta_invitaciones_por_dia() {
+    let m = mundo();
+    let c = comandos(&m);
+    for n in 0..MAX_INVITACIONES_POR_VENTANA {
+        c.invitar(
+            &administrador(),
+            E1,
+            datos(&format!("p{n}@renaser.pe"), "contrasena"),
+        )
+        .await
+        .unwrap();
+    }
+    let salidas = (m.correos.lock().unwrap().len(), m.cuentas.lock().unwrap().len());
+    let r = c
+        .invitar(&administrador(), E1, datos("una-mas@renaser.pe", "contrasena"))
+        .await;
+    assert_eq!(
+        r.unwrap_err(),
+        ErrorInvitaciones::Tope(TopeDeCorreo::DemasiadasInvitaciones)
+    );
+    assert_eq!(
+        (m.correos.lock().unwrap().len(), m.cuentas.lock().unwrap().len()),
+        salidas
+    );
+    // Otra empresa no se ve afectada, y pasadas las 24 horas la primera vuelve a poder.
+    c.invitar(
+        &miembro(E2, &[Permiso::InvitacionesManejar]),
+        E2,
+        datos("otra@renaser.pe", "google"),
+    )
+    .await
+    .unwrap();
+    m.avanzar(VENTANA_DE_INVITACIONES + Duration::seconds(1));
+    c.invitar(&administrador(), E1, datos("una-mas@renaser.pe", "google"))
+        .await
+        .unwrap();
 }

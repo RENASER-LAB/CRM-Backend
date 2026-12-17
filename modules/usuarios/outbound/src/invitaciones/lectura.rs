@@ -16,6 +16,8 @@ pub struct LecturaInvitacionesPg {
 }
 
 impl LecturaInvitacionesPg {
+    /// Arma el adaptador con el pool de conexiones de la aplicación (`crm_app`, con seguridad por fila). Lo compone `apps/api`
+    /// como el [`LeerInvitaciones`] de las consultas de invitaciones.
     pub fn nuevo(pool: PgPool) -> Self {
         Self { pool }
     }

@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 use usuarios_application::ports::outbound::InvitacionGuardada;
 use usuarios_domain::{
     AccesoInvitado, Correo, ErrorDato, EstadoInvitacion, Invitacion, InvitacionId, NombrePersona,
+    es_rol_administrador,
 };
 use uuid::Uuid;
 
@@ -20,6 +21,8 @@ pub(crate) struct FilaInvitacion {
     pub(crate) rol_id: Uuid,
     #[sqlx(default)]
     pub(crate) rol_nombre: String,
+    #[sqlx(default)]
+    pub(crate) rol_es_sistema: bool,
     pub(crate) acceso: String,
     pub(crate) estado: String,
     pub(crate) invitado_por: Option<Uuid>,
@@ -62,6 +65,12 @@ impl FilaInvitacion {
         Ok(InvitacionGuardada {
             invitacion: self.a_invitacion()?,
             rol_nombre: self.rol_nombre,
+            rol_es_sistema: self.rol_es_sistema,
         })
+    }
+
+    /// ¿El rol de esta invitación es el de Administrador? ([`es_rol_administrador`], con los datos de la base.)
+    pub(crate) fn es_administrador(&self) -> bool {
+        es_rol_administrador(&self.rol_nombre, self.rol_es_sistema)
     }
 }

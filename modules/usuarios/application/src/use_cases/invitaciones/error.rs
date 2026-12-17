@@ -2,7 +2,7 @@
 
 use crate::ports::outbound::ErrorGuardarInvitacion;
 use kernel::ErrorAlmacen;
-use usuarios_domain::ErrorDato;
+use usuarios_domain::{ErrorDato, TopeDeCorreo};
 
 /// Por qué falló un caso de uso de invitaciones.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -15,6 +15,12 @@ pub enum ErrorInvitaciones {
     EmpresaSuspendida,
     #[error("el actor no tiene permiso")]
     SinPermiso,
+    /// Dar el rol de Administrador sin ser Administrador de la empresa ni admin-plataforma (issue #45).
+    #[error("solo un Administrador da el rol de Administrador")]
+    SoloAdministrador,
+    /// Se pasó un tope contra el abuso del correo: no se mandó nada (ni correo ni cuenta de Keycloak).
+    #[error(transparent)]
+    Tope(#[from] TopeDeCorreo),
     #[error("el rol no existe en la empresa")]
     RolNoExiste,
     #[error("la persona ya está en la empresa")]
@@ -48,6 +54,8 @@ impl From<ErrorGuardarInvitacion> for ErrorInvitaciones {
             ErrorGuardarInvitacion::RolNoExiste => Self::RolNoExiste,
             ErrorGuardarInvitacion::NoExiste => Self::NoExiste,
             ErrorGuardarInvitacion::NoPendiente => Self::NoPendiente,
+            ErrorGuardarInvitacion::SoloAdministrador => Self::SoloAdministrador,
+            ErrorGuardarInvitacion::Tope(t) => Self::Tope(t),
             ErrorGuardarInvitacion::Almacen(a) => Self::Almacen(a),
         }
     }

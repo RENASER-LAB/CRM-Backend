@@ -88,7 +88,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// publicaciones): +4 en todas. En chats, los comandos que cargan el chat solo la hacen si el número tiene marca (el de esta
 /// prueba la tiene: el tope es el peor caso); `…/leido`, que no carga el chat, la hace siempre, porque el filtro va dentro de su
 /// `UPDATE`. Lo que no lee chats ni seguimiento (`asesores`, `respuestas-rapidas`, el bot y la administración) no cambia.
-const TOPES: [(&str, usize); 82] = [
+const TOPES: [(&str, usize); 87] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -547,6 +547,8 @@ async fn recorrer(app: &Router, registro: &Registro, pool: &sqlx::PgPool) -> Vec
     )
     .await;
     let id_invitada = invitada["id"].as_str().unwrap().to_owned();
+    // Pasa el minuto de espera entre dos envíos (013-R14) para medir el reenvío bueno, no el 429.
+    comun::envejecer_el_envio(pool, &a, &id_invitada).await;
     m.medir(
         "POST /v1/empresas/{id}/invitaciones/{invitacion}/reenviar",
         ok,
