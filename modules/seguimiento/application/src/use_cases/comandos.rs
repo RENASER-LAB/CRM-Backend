@@ -1,21 +1,19 @@
 //! Los comandos de seguimiento: validan con el dominio y guardan por los puertos de escritura. Toda escritura exige el permiso
 //! `seguimiento:manejar` y que la empresa exista y esté activa. Lo ajeno (de otro asesor, para quien no ve todo) no existe.
 
-use super::acceso::{decidir, estado_empresa, marcas_del_actor};
+use super::acceso::{decidir, marcas_del_actor};
 use super::error::ErrorSeguimiento;
 use crate::alcance::Alcance;
 use crate::ports::inbound::{
     CambiarAsesor, ComandosSeguimiento, CrearOportunidad, MoverDeEtapa, RegistrarInteraccion,
 };
 use crate::ports::outbound::{
-    CambioDeAsesor, ConsultaAsesores, ConsultaEmpresa, ErrorContacto, ErrorGuardar, EstadoEmpresa,
-    GuardarInteraccion, GuardarOportunidad, GuardarTarea, LeerMarcasVisibles, MovimientoDeEtapa, Reloj,
-    ResolverContacto, TareaGuardada, TareaHecha,
+    CambioDeAsesor, ConsultaAsesores, ConsultaEmpresa, ErrorContacto, ErrorGuardar, GuardarInteraccion,
+    GuardarOportunidad, GuardarTarea, LeerMarcasVisibles, MovimientoDeEtapa, Reloj, ResolverContacto,
+    TareaGuardada, TareaHecha,
 };
 use crate::vista::{InteraccionVista, OportunidadCreadaVista, OportunidadVista, TareaHechaVista, TareaVista};
-use kernel::{
-    Actor, Autor, EmpresaId, ErrorAlmacen, MarcasVisibles, OportunidadId, Permiso, TareaId, UsuarioId,
-};
+use kernel::{Actor, Autor, EmpresaId, OportunidadId, Permiso, TareaId, UsuarioId};
 use seguimiento_domain::{
     AutorInteraccion, CambioDeEtapa, ErrorDato, NuevaInteraccion, NuevaOportunidad, Oportunidad, Origen,
 };
