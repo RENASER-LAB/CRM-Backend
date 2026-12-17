@@ -1,0 +1,72 @@
+//! Lo que comparten comandos y consultas para decidir el acceso: el estado de la empresa, el permiso del actor y las marcas
+//! que ve. La marca de un evento es la de su producto, que viene de ventas.
+
+use super::error::ErrorDeEventos;
+use crate::ports::outbound::{
+    ConsultaEmpresa, EstadoEmpresa, LeerMarcasVisibles, LeerProductos, ProductoLeido, Reloj,
+};
+use eventos_api::ProductoId;
+use kernel::{Acceso, Actor, EmpresaId, MarcasVisibles, Permiso};
+use time::OffsetDateTime;
+
+/// Lo que todo caso de uso necesita para decidir: la empresa, las marcas y la hora.
+pub struct Entorno<E, M, R> {
+    pub empresas: E,
+    pub marcas: M,
+    pub reloj: R,
+}
+
+impl<E: ConsultaEmpresa, M: LeerMarcasVisibles, R: Reloj> Entorno<E, M, R> {
+    /// La hora de ahora, para pasársela al dominio como dato (ARCH-05).
+    pub fn ahora(&self) -> OffsetDateTime {
+        self.reloj.ahora()
+    }
+
+    /// Decide si el actor puede hacer lo que pide `permiso` en la empresa y devuelve las marcas que ve. Quien no ve la
+    /// empresa (ajena, o empresa o membresía suspendida) recibe «no existe»; un miembro sin el permiso, «sin permiso». Cada
+    /// negación queda en las trazas con [`Acceso::registrar`]. `escribe` es `true` en los comandos: una empresa suspendida se
+    /// puede leer, pero no cambiar.
+    pub async fn decidir(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        permiso: Permiso,
+        escribe: bool,
+    ) -> Result<MarcasVisibles, ErrorDeEventos> {
+        let estado = self
+            .empresas
+            .estado(empresa)
+            .await?
+            .ok_or(ErrorDeEventos::EmpresaNoExiste)?;
+        let activa = estado == EstadoEmpresa::Activa;
+        match actor
+            .puede(empresa, permiso, activa)
+            .registrar(actor, Some(empresa))
+        {
+            Acceso::Oculto => return Err(ErrorDeEventos::EmpresaNoExiste),
+            Acceso::SinPermiso => return Err(ErrorDeEventos::SinPermiso),
+            Acceso::Permitido if escribe && !activa => return Err(ErrorDeEventos::EmpresaSuspendida),
+            Acceso::Permitido => {}
+        }
+        match MarcasVisibles::de_actor(actor) {
+            Ok(marcas) => Ok(marcas),
+            Err(usuario) => Ok(self.marcas.marcas_visibles(empresa, usuario).await?),
+        }
+    }
+}
+
+/// El producto de un evento, que tiene que existir y ser de una marca que la persona ve (si no, «no existe»: no se revela que
+/// está). Lo usan todos los casos de uso que reciben un evento.
+pub(super) async fn producto_visible(
+    productos: &impl LeerProductos,
+    marcas: &MarcasVisibles,
+    empresa: EmpresaId,
+    producto: ProductoId,
+) -> Result<ProductoLeido, ErrorDeEventos> {
+    productos
+        .de_ids(empresa, &[producto])
+        .await?
+        .into_iter()
+        .find(|p| p.id == producto && marcas.permite(p.marca))
+        .ok_or(ErrorDeEventos::NoExiste)
+}

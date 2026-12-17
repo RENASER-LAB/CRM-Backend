@@ -1,0 +1,26 @@
+//! Puertos de salida de eventos, partidos por lado y por intención (ISP). `escritura` es de los comandos y `lectura` de las
+//! consultas (una consulta nunca usa uno de `escritura`); `comunes`, `contactos`, `ventas` y `plantillas` los usan los dos
+//! lados. Los implementa `eventos-outbound`; en las pruebas, un doble en memoria con el mismo contrato (LSP). Todo se puede
+//! resolver con las 6 tablas del diseño de eventos más `auditoria`, y con la API pública de los otros módulos.
+
+mod comunes;
+mod contactos;
+mod escritura;
+mod lectura;
+mod plantillas;
+mod ventas;
+
+pub use comunes::{ConsultaEmpresa, EstadoEmpresa, LeerMarcasVisibles, Reloj};
+pub use contactos::{ContactoLeido, LeerContactos};
+pub use escritura::{
+    CambioEvento, CargarInscripcion, CargarRecordatorio, ErrorGuardar, EventoCreado, GuardarEspera,
+    GuardarEvento, GuardarInscripcion, GuardarRecordatorio, InscripcionCargada, InscripcionHecha,
+    NuevaInscripcionPedida, NuevoEvento, NuevoProducto, OfertaHecha, RecordatorioAProgramar,
+    RecordatorioCargado,
+};
+pub use lectura::{
+    ContadorLeido, EmbudoLeido, EsperaLeida, EventoLeido, FechaLeida, InscritoLeido, LeerEspera, LeerEventos,
+    LeerInscritos, Periodo, RecordatorioLeido, ResumenLeido,
+};
+pub use plantillas::ResolverPlantillas;
+pub use ventas::{CobroLeido, LeerCobros, LeerProductos, Moneda, ProductoLeido};
