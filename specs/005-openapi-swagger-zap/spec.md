@@ -41,6 +41,11 @@ Decisiones suyas, ya tomadas:
 6. **`scripts/e2e.sh`** llama a `scripts/seguridad.sh` con el servicio arriba, un token nuevo del usuario `plataforma` y
    una empresa, una persona y un rol creados solo para ZAP; así el CI lo corre solo. Falla si el token deja de servir
    durante el escaneo (los pedidos siguientes serían 401 y no probarían nada). Después de ZAP, el E2E sigue revisando que el registro del servicio no tenga `ERROR` ni pánicos.
+7. **[005-R7]** Toda respuesta del servicio lleva `X-Content-Type-Options: nosniff` (issue #8): las buenas, los errores, el 404 y el
+   405, los que ponen las capas (tiempo, tope de cuerpo, pánico, JSON roto), `/v1/bot`, `salud`, `listo`, `openapi.json` y el
+   preflight de CORS. Lo pone `plataforma::http::con_capas` (y `con_cors` por fuera de CORS) con `SetResponseHeaderLayer` de
+   `tower-http`, activando su `feature` `set-header`, que no trae dependencias nuevas (`set-header = []` en tower-http 0.7.1). El E2E
+   lo comprueba con `curl` y ZAP deja de dar la alerta «X-Content-Type-Options Header Missing».
 
 ## Fuera de alcance
 - Probar la API con «Try it out» desde Swagger UI: pedir desde otro origen necesita CORS y el servicio no lo tiene
