@@ -6,14 +6,6 @@
 use crate::miembro::{ROLES_BASE, Rol};
 use kernel::{Permiso, ROL_ADMINISTRADOR, Version};
 
-/// El rol cuyos permisos nadie cambia: el Administrador. Así la empresa nunca queda sin quien la maneje (decisión D1).
-pub const ROL_PROTEGIDO: &str = ROL_ADMINISTRADOR;
-
-/// ¿Es el rol protegido? Lo preguntan el almacén (al escribir) y las vistas (para decir si se puede editar).
-pub fn es_rol_protegido(nombre: &str) -> bool {
-    nombre == ROL_PROTEGIDO
-}
-
 /// Un rol con los permisos que tiene hoy y la versión para editarlos sin pisar a otro. Es lo que devuelve el comando de
 /// cambiar permisos. Los permisos van sin repetir y en el orden del catálogo.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +76,7 @@ pub fn permisos_iniciales(rol: &str) -> Vec<Permiso> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use crate::administrador::es_rol_administrador;
 
     #[test]
     fn el_administrador_nace_con_todos_los_permisos_del_catalogo() {
@@ -219,11 +212,11 @@ mod pruebas {
 
     #[test]
     fn solo_el_administrador_es_el_rol_protegido() {
-        assert!(es_rol_protegido("Administrador"));
+        assert!(es_rol_administrador("Administrador", true));
         for rol in ROLES_BASE.into_iter().filter(|r| *r != ROL_ADMINISTRADOR) {
-            assert!(!es_rol_protegido(rol), "{rol}");
+            assert!(!es_rol_administrador(rol, true), "{rol}");
         }
-        assert!(!es_rol_protegido("administrador"));
+        assert!(!es_rol_administrador("administrador", true));
     }
 
     #[test]

@@ -32,5 +32,23 @@ están en `docs/api/openapi.json`, que no existe en esta rama; se suman cuando e
       usa los permisos reales (`auditoria:ver`), E2E con Rosa (Administrador por Keycloak) y topes de `sentencias.rs`
       sumados (solo cambia el `PUT` de permisos, 7 → 8).
 
-## Pieza B · Invitaciones · Pieza D · Marcas por persona
-Se detallan al empezar cada una.
+## Pieza B · Invitaciones (rama `feature/invitaciones`, desde `main`; implementador de la pieza B)
+- [x] B1 Dominio: `Invitacion`, estados, acceso, vigencia (7 días) y quién puede aceptar, con sus pruebas.
+- [x] B2 Aplicación: puertos y casos de uso (invitar, reenviar, anular, aceptar, pendientes), con dobles.
+- [x] B3 Migración 0015 y adaptador de PostgreSQL (escritura y lectura), auditoría en la misma transacción.
+- [x] B4 Cliente de la API de administración de Keycloak (`oauth2` + `reqwest`), con servidor de mentira.
+- [x] B5 `Aviso::InvitacionAPersona` y su plantilla en notificaciones.
+- [x] B6 Rutas HTTP y correo verificado de la sesión (`CorreoVerificadoActual`).
+- [x] B7 Composición en `apps/api`, configuración, contrato OpenAPI y topes de `sentencias.rs`.
+- [x] B8 Realm de prueba (`crm-invitaciones`), E2E con Keycloak y Mailpit, pruebas de seguridad demostradas fallando.
+
+- [x] B9 Revisión: la regla del Administrador (013-R13, issue #45) con una sola función de regla, los topes de correo (013-R14), la
+      vista con el `es_sistema` real, el token del enlace en el fragmento (`#token=`) y los comentarios que faltaban.
+
+- [x] B10 Segunda revisión: reenviar una invitación de Administrador exige la `Facultad` (013-R13); aceptar exige el hash del token
+      en el mismo `UPDATE`; una sola manera de reconocer al Administrador (`es_rol_administrador`); nadie actúa sobre sí mismo y
+      la empresa no se queda sin Administrador activo, con candado por empresa (013-R15); al dejar de serlo se anulan sus
+      invitaciones de Administrador (013-R16). Cada regla con su prueba de integración vista fallando.
+
+## Pieza D · Marcas por persona
+Se detalla al empezar.

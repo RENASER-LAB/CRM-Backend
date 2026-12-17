@@ -55,6 +55,10 @@
     {
       "name": "Seguimiento",
       "description": "Las personas interesadas de una empresa y su avance: oportunidades por etapa, su cadencia de tareas, las interacciones y los indicadores del equipo. Cada persona ve las suyas (y las que no tienen asesor, si puede manejarlas); con `seguimiento:ver_todo`, las de toda la empresa. Verlas pide `seguimiento:ver`; crear, mover, reasignar, marcar tareas y registrar interacciones, `seguimiento:manejar`."
+    },
+    {
+      "name": "Invitaciones",
+      "description": "Invitar a una persona por correo con un rol, reenviar, anular y aceptar (spec 013, pieza B). Invitar, reenviar, anular y listar piden `invitaciones:manejar`. Quien entra con contraseña recibe además un correo de Keycloak para poner su contraseña y su segundo factor; quien entra con Google solo acepta. El token de un solo uso viaja únicamente en el correo y nunca en una respuesta."
     }
   ],
   "security": [
@@ -425,7 +429,7 @@
         ],
         "operationId": "agregarUsuario",
         "summary": "Agrega una persona a la empresa",
-        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Si el correo ya existe en otra empresa se reutiliza la persona (una sola por correo); dos veces en la misma empresa es 409 `ya_existe`. Un `rol_id` que no es de la empresa es 422 con `campo` = `rol_id`.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Si el correo ya existe en otra empresa se reutiliza la persona (una sola por correo); dos veces en la misma empresa es 409 `ya_existe`. Un `rol_id` que no es de la empresa es 422 con `campo` = `rol_id`. Dar el rol de Administrador solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -594,7 +598,7 @@
         ],
         "operationId": "cambiarRolUsuario",
         "summary": "Cambia el rol de una persona",
-        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Exige la `version` leída: si otra edición se adelantó responde 409 `conflicto_version`.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Exige la `version` leída: si otra edición se adelantó responde 409 `conflicto_version`. Dar o quitar el rol de Administrador (cambiar HACIA él o DESDE él) solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y el rol no cambia. Nadie se cambia el rol a sí mismo: 403 `no_sobre_si_mismo`. Quitarle el rol al último Administrador activo de la empresa es 409 `ultimo_administrador`; al quitárselo a un Administrador, sus invitaciones pendientes con rol de Administrador quedan anuladas.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -664,7 +668,7 @@
         ],
         "operationId": "suspenderUsuario",
         "summary": "Suspende la membresía de una persona",
-        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. No se borra. Repetirlo no cambia nada.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. No se borra. Repetirlo no cambia nada. Suspender o reactivar a un Administrador solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y el estado no cambia. Nadie se suspende a sí mismo: 403 `no_sobre_si_mismo`. Suspender al último Administrador activo de la empresa es 409 `ultimo_administrador`; al suspender a un Administrador, sus invitaciones pendientes con rol de Administrador quedan anuladas.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -715,7 +719,7 @@
         ],
         "operationId": "activarUsuario",
         "summary": "Reactiva la membresía de una persona",
-        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Repetirlo no cambia nada.",
+        "description": "Solo quien tiene el permiso `personas:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Repetirlo no cambia nada. Suspender o reactivar a un Administrador solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y el estado no cambia.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -4595,6 +4599,286 @@
           }
         }
       }
+    },
+    "/v1/empresas/{empresa_id}/invitaciones": {
+      "post": {
+        "tags": [
+          "Invitaciones"
+        ],
+        "operationId": "invitarPersona",
+        "summary": "Invita a una persona por correo con un rol",
+        "description": "Solo quien tiene el permiso `invitaciones:manejar` en la empresa (o admin-plataforma), y con la empresa activa. Guarda la invitación (con el token solo como hash), le crea la cuenta en Keycloak si `acceso` es `contrasena` y manda el correo con el enlace de un solo uso. Una segunda invitación pendiente al mismo correo es 409 `invitacion_pendiente`; una persona que ya está en la empresa, 409 `ya_existe`; un `rol_id` que no es de la empresa, 422 con `campo` = `rol_id`. Si Keycloak o el correo fallan, la invitación queda pendiente y responde 503 `envio_fallido` (se repite con «reenviar»); con `contrasena` y sin cuenta de servicio configurada, 503 `cuentas_no_configuradas`. Dar el rol de Administrador solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y no se guarda ni se manda nada. Tope contra el abuso del correo: una empresa crea como máximo 50 invitaciones en 24 horas; si se pasa, 429 `demasiadas_invitaciones`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitarPersona"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Invitación creada y mandada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invitacion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "429": {
+            "$ref": "#/components/responses/DemasiadasSolicitudes"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Invitaciones"
+        ],
+        "operationId": "listarInvitacionesPendientes",
+        "summary": "Lista las invitaciones sin resolver de la empresa",
+        "description": "Las pendientes y las vencidas (las aceptadas y las anuladas no salen), de la más nueva a la más vieja, hasta 200. Pide `invitaciones:manejar`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las invitaciones sin resolver.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Invitacion"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/invitaciones/{invitacion_id}/reenviar": {
+      "post": {
+        "tags": [
+          "Invitaciones"
+        ],
+        "operationId": "reenviarInvitacion",
+        "summary": "Reenvía una invitación con un token nuevo",
+        "description": "Solo `invitaciones:manejar`. Cambia el token (el enlace anterior deja de servir), renueva el plazo a 7 días y vuelve a mandar el correo y, si entra con contraseña, el de Keycloak. Sirve también para completar una invitación que quedó guardada pero no salió. Una ya aceptada o anulada es 409 `invitacion_cerrada`; una de otra empresa, 404. Tope contra el abuso del correo: una invitación se manda como máximo 5 veces (el primer envío cuenta) y con al menos un minuto entre dos envíos; si se pasa, 429 `demasiados_envios` o `envio_muy_reciente`, sin correo ni llamada a Keycloak. Reenviar una invitación con el rol de Administrador solo lo puede quien es Administrador de la empresa o admin-plataforma: si no, 403 `solo_administrador` y no cambia ni se manda nada.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/InvitacionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La invitación, con su envío sumado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invitacion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "429": {
+            "$ref": "#/components/responses/DemasiadasSolicitudes"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/invitaciones/{invitacion_id}/anular": {
+      "post": {
+        "tags": [
+          "Invitaciones"
+        ],
+        "operationId": "anularInvitacion",
+        "summary": "Anula una invitación sin borrarla",
+        "description": "Solo `invitaciones:manejar`. Su enlace ya no sirve. No borra la invitación ni toca la cuenta de Keycloak que se haya creado. Una ya aceptada o anulada es 409 `invitacion_cerrada`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/InvitacionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La invitación, anulada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invitacion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/invitaciones/aceptar": {
+      "post": {
+        "tags": [
+          "Invitaciones"
+        ],
+        "operationId": "aceptarInvitacion",
+        "summary": "Acepta una invitación con el token del correo",
+        "description": "Pide una sesión de Keycloak cuyo correo esté VERIFICADO y sea el mismo al que se invitó; no necesita ser miembro de ninguna empresa. Crea la membresía activa con el rol de la invitación (y a la persona, si es nueva). Un token vencido, anulado, ya usado, de otro correo o inexistente da el MISMO 404, sin decir por qué. Si la persona ya está en la empresa, 409 `ya_existe`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AceptarInvitacion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "La persona ya es de la empresa.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitacionAceptada"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5016,6 +5300,17 @@
             "whatsapp"
           ]
         }
+      },
+      "InvitacionId": {
+        "name": "invitacion_id",
+        "in": "path",
+        "required": true,
+        "description": "Id de la invitación.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "3f2b8a10-5c4d-4e6f-9a7b-8c9d0e1f2a3b"
       }
     },
     "responses": {
@@ -5051,7 +5346,7 @@
         }
       },
       "SinPermiso": {
-        "description": "403 `sin_permiso`: tienes sesión, pero tu rol no te permite hacer esto.",
+        "description": "403 `sin_permiso`: tienes sesión, pero tu rol no te permite hacer esto. También 403 `solo_administrador`: tienes el permiso, pero dar o quitar el rol de Administrador (al invitar, reenviar una invitación, agregar una persona o cambiarle el rol), y suspender o reactivar a un Administrador, es solo de un Administrador de la empresa o de admin-plataforma. Y 403 `no_sobre_si_mismo`: nadie se cambia el rol ni se suspende a sí mismo.",
         "content": {
           "application/json": {
             "schema": {
@@ -5071,7 +5366,7 @@
         }
       },
       "Conflicto": {
-        "description": "409: choca con lo que ya hay. `codigo` dice cuál: `ya_existe` (slug, RUC o persona repetidos), `conflicto_version` (otra edición se adelantó: vuelve a leer y repite) o `empresa_suspendida` (reactívala para hacer cambios). Un número o una cuenta de chats que ya es de otra empresa es `alta_no_disponible` para el Administrador (no dice de quién es) y `ya_existe_en_otra_empresa` para admin-plataforma.",
+        "description": "409: choca con lo que ya hay. `codigo` dice cuál: `ya_existe` (slug, RUC o persona repetidos), `conflicto_version` (otra edición se adelantó: vuelve a leer y repite) o `empresa_suspendida` (reactívala para hacer cambios). `ultimo_administrador`: la empresa no puede quedarse sin un Administrador activo (nombra a otro antes de degradar o suspender a este). Un número o una cuenta de chats que ya es de otra empresa es `alta_no_disponible` para el Administrador (no dice de quién es) y `ya_existe_en_otra_empresa` para admin-plataforma.",
         "content": {
           "application/json": {
             "schema": {
@@ -5122,6 +5417,16 @@
       },
       "NoDisponible": {
         "description": "503: `no_disponible` (la base o Keycloak no responden) o `tiempo_agotado` (el pedido pasó el tiempo máximo y se cortó). Se puede reintentar.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "DemasiadasSolicitudes": {
+        "description": "429 con un código propio: se pasó un tope contra el abuso del correo. No se guardó ni se mandó nada (ni correo ni cuenta de Keycloak). Los códigos son `demasiados_envios` (la invitación ya se mandó 5 veces), `envio_muy_reciente` (hay que esperar un minuto entre dos envíos de la misma invitación) y `demasiadas_invitaciones` (la empresa ya creó 50 en las últimas 24 horas).",
         "content": {
           "application/json": {
             "schema": {
@@ -8963,6 +9268,163 @@
           },
           "requiere_autorizacion": {
             "type": "boolean"
+          }
+        }
+      },
+      "AccesoInvitado": {
+        "type": "string",
+        "enum": [
+          "contrasena",
+          "google"
+        ],
+        "description": "Cómo entrará la persona: con contraseña (el backend le crea la cuenta en Keycloak, que le manda el correo para poner contraseña y segundo factor) o con Google (solo acepta la invitación)."
+      },
+      "EstadoInvitacion": {
+        "type": "string",
+        "enum": [
+          "pendiente",
+          "vencida",
+          "aceptada",
+          "anulada"
+        ],
+        "description": "`vencida` se calcula con `expira_en`: una pendiente cuyo plazo pasó. Se reenvía para renovarla."
+      },
+      "InvitarPersona": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "correo",
+          "nombre",
+          "rol_id",
+          "acceso"
+        ],
+        "properties": {
+          "correo": {
+            "type": "string",
+            "maxLength": 254,
+            "example": "ana.torres@renaser.pe"
+          },
+          "nombre": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120,
+            "example": "Ana Torres"
+          },
+          "rol_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Un rol de esta empresa (de `GET …/roles`).",
+            "example": "0b8c7a52-6f1d-4c9e-a3b4-5d6e7f809a1b"
+          },
+          "acceso": {
+            "$ref": "#/components/schemas/AccesoInvitado"
+          }
+        }
+      },
+      "Invitacion": {
+        "type": "object",
+        "required": [
+          "id",
+          "correo",
+          "nombre",
+          "rol",
+          "acceso",
+          "estado",
+          "envios",
+          "invitado_por",
+          "expira_en",
+          "creado_en"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "correo": {
+            "type": "string",
+            "description": "En minúsculas.",
+            "example": "ana.torres@renaser.pe"
+          },
+          "nombre": {
+            "type": "string",
+            "example": "Ana Torres"
+          },
+          "rol": {
+            "type": "object",
+            "required": [
+              "id",
+              "nombre"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "nombre": {
+                "type": "string",
+                "example": "Marketing"
+              }
+            }
+          },
+          "acceso": {
+            "$ref": "#/components/schemas/AccesoInvitado"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoInvitacion"
+          },
+          "envios": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Cuántas veces se mandó: 1 al invitar, más uno por cada reenvío.",
+            "example": 1
+          },
+          "invitado_por": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Quién invitó; nulo si lo hizo admin-plataforma sin membresía."
+          },
+          "expira_en": {
+            "type": "string",
+            "format": "date-time",
+            "description": "A los 7 días de mandarla o reenviarla (decisión del dueño, 2026-12-16)."
+          },
+          "creado_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AceptarInvitacion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "El token del enlace del correo: va en el fragmento del enlace (`…/aceptar-invitacion#token=<token>`), no en la query, así no sale en el `Referer` ni en los registros de un proxy.",
+            "example": "6f1d4c9ea3b45d6e7f809a1b0b8c7a526f1d4c9ea3b45d6e7f809a1b0b8c7a52"
+          }
+        }
+      },
+      "InvitacionAceptada": {
+        "type": "object",
+        "required": [
+          "empresa_id",
+          "miembro"
+        ],
+        "properties": {
+          "empresa_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "miembro": {
+            "$ref": "#/components/schemas/Miembro"
           }
         }
       }

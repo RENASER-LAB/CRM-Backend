@@ -18,8 +18,8 @@ use usuarios_application::ports::outbound::{
 };
 use usuarios_application::{MiembroVista, PermisosRolVista, RolVista};
 use usuarios_domain::{
-    Correo, EstadoMembresia, Miembro, NombrePersona, NuevoMiembro, Rol, RolConPermisos, es_rol_protegido,
-    permisos_iniciales, roles_base_que_faltan,
+    Correo, EstadoMembresia, Facultad, Miembro, NombrePersona, NuevoMiembro, Rol, RolConPermisos,
+    es_rol_administrador, permisos_iniciales, roles_base_que_faltan,
 };
 use uuid::Uuid;
 
@@ -75,6 +75,16 @@ impl Almacen {
         v.iter()
             .find(|(e, m)| *e == empresa && m.usuario_id == usuario)
             .map(|(_, m)| m.clone())
+    }
+
+    /// ¿Queda algún Administrador ACTIVO en la empresa si `usuario` deja de serlo? Como el conteo de PostgreSQL tras el `UPDATE`.
+    fn queda_otro_administrador(&self, empresa: EmpresaId, usuario: UsuarioId) -> bool {
+        self.miembros.lock().unwrap().iter().any(|(e, m)| {
+            *e == empresa
+                && m.usuario_id != usuario
+                && m.estado == EstadoMembresia::Activa
+                && es_rol_administrador(&m.rol.nombre, m.rol.es_sistema)
+        })
     }
 
     fn reemplazar(&self, empresa: EmpresaId, m: Miembro) -> Miembro {
@@ -155,7 +165,7 @@ impl GuardarPermisosRol for Almacen {
             .find(|(e, r)| *e == empresa && r.id == rol)
             .map(|(_, r)| r.clone())
             .ok_or(ErrorGuardar::RolNoEncontrado)?;
-        if es_rol_protegido(&r.nombre) {
+        if es_rol_administrador(&r.nombre, r.es_sistema) {
             return Err(ErrorGuardar::RolProtegido);
         }
         let mut todos = self.permisos.lock().unwrap();
@@ -214,6 +224,7 @@ impl GuardarMiembro for Almacen {
         empresa: EmpresaId,
         n: &NuevoMiembro,
         rol: RolId,
+        facultad: Facultad,
     ) -> Result<Miembro, ErrorGuardar> {
         let rol = self
             .roles
@@ -223,6 +234,10 @@ impl GuardarMiembro for Almacen {
             .find(|(e, r)| *e == empresa && r.id == rol)
             .map(|(_, r)| r.clone())
             .ok_or(ErrorGuardar::RolNoExiste)?;
+        // La misma regla que aplica PostgreSQL dentro de su transacción (LSP).
+        if !facultad.puede_cambiar_rol(None, es_rol_administrador(&rol.nombre, rol.es_sistema)) {
+            return Err(ErrorGuardar::SoloAdministrador);
+        }
         let nuevo_id = UsuarioId::desde(self.nuevo_id());
         let (id, _nombre_de_registro) = self
             .personas
@@ -256,12 +271,14 @@ impl GuardarMiembro for Almacen {
         usuario: UsuarioId,
         rol: RolId,
         version: Version,
+        facultad: Facultad,
     ) -> Result<Miembro, ErrorGuardar> {
         let mut m = self.buscar(empresa, usuario).ok_or(ErrorGuardar::NoExiste)?;
         if m.version != version {
             return Err(ErrorGuardar::ConflictoVersion);
         }
         let rol_antes = m.rol.id;
+        let era_administrador = es_rol_administrador(&m.rol.nombre, m.rol.es_sistema);
         m.rol = self
             .roles
             .lock()
@@ -270,6 +287,19 @@ impl GuardarMiembro for Almacen {
             .find(|(e, r)| *e == empresa && r.id == rol)
             .map(|(_, r)| r.clone())
             .ok_or(ErrorGuardar::RolNoExiste)?;
+        // La misma regla que aplica PostgreSQL dentro de su transacción (LSP): se niega sin guardar nada.
+        let sera = es_rol_administrador(&m.rol.nombre, m.rol.es_sistema);
+        if !facultad.puede_cambiar_rol(Some(era_administrador), sera) {
+            return Err(ErrorGuardar::SoloAdministrador);
+        }
+        // Como PostgreSQL: un Administrador activo que deja de serlo exige que quede otro.
+        if era_administrador
+            && !sera
+            && m.estado == EstadoMembresia::Activa
+            && !self.queda_otro_administrador(empresa, usuario)
+        {
+            return Err(ErrorGuardar::UltimoAdministrador);
+        }
         m.version = Version(version.0 + 1);
         // Pedir el mismo rol sube la versión pero no cambia nada: no se anota, como en PostgreSQL.
         if m.rol.id != rol_antes {
@@ -284,8 +314,22 @@ impl GuardarMiembro for Almacen {
         empresa: EmpresaId,
         usuario: UsuarioId,
         estado: EstadoMembresia,
+        facultad: Facultad,
     ) -> Result<Miembro, ErrorGuardar> {
         let mut m = self.buscar(empresa, usuario).ok_or(ErrorGuardar::NoExiste)?;
+        // La misma regla que aplica PostgreSQL con el rol vigente de la fila (LSP), aunque el estado ya sea ese.
+        let es_administrador = es_rol_administrador(&m.rol.nombre, m.rol.es_sistema);
+        if !facultad.puede_cambiar_rol(Some(es_administrador), es_administrador) {
+            return Err(ErrorGuardar::SoloAdministrador);
+        }
+        // Como PostgreSQL: suspender a un Administrador activo exige que quede otro.
+        if es_administrador
+            && estado == EstadoMembresia::Suspendida
+            && m.estado == EstadoMembresia::Activa
+            && !self.queda_otro_administrador(empresa, usuario)
+        {
+            return Err(ErrorGuardar::UltimoAdministrador);
+        }
         if m.estado == estado {
             return Ok(m);
         }

@@ -30,6 +30,15 @@ pub enum ErrorAcceso {
 /// Resuelve el actor de un pedido. Lo implementa [`ServicioIdentidad`]; el middleware depende solo de este trait.
 pub trait ResolverActor: Send + Sync {
     fn resolver(&self, token: &str) -> impl Future<Output = Result<Actor, ErrorAcceso>> + Send;
+
+    /// Lo mismo que [`Self::resolver`] y, además, el correo VERIFICADO de la sesión (en minúsculas), que aceptar una invitación
+    /// compara con el de la invitación. Por defecto no lo trae (`None`); [`ServicioIdentidad`] lo da de verdad.
+    fn resolver_con_correo(
+        &self,
+        token: &str,
+    ) -> impl Future<Output = Result<(Actor, Option<String>), ErrorAcceso>> + Send {
+        async move { Ok((self.resolver(token).await?, None)) }
+    }
 }
 
 /// Valida que el pedido sea de la cuenta de servicio del bot. Lo implementa [`ServicioIdentidad`]; el middleware del bot
@@ -78,9 +87,14 @@ impl<T: IntrospeccionTokens, I: Identidades, P: PersonasDelCrm> ServicioIdentida
 }
 
 impl<T: IntrospeccionTokens, I: Identidades, P: PersonasDelCrm> ResolverActor for ServicioIdentidad<T, I, P> {
+    /// Es [`Self::resolver_con_correo`] sin el correo.
+    async fn resolver(&self, token: &str) -> Result<Actor, ErrorAcceso> {
+        Ok(self.resolver_con_correo(token).await?.0)
+    }
+
     /// Tamaño con [`revisar_token`], introspección con [`IntrospeccionTokens`], sesión con [`Sesion::desde`], persona con `persona` y membresías
     /// con [`PersonasDelCrm::membresias`]. Los permisos los decide después cada caso de uso con el actor.
-    async fn resolver(&self, token: &str) -> Result<Actor, ErrorAcceso> {
+    async fn resolver_con_correo(&self, token: &str) -> Result<(Actor, Option<String>), ErrorAcceso> {
         revisar_token(token)?;
         let sesion = Sesion::desde(self.tokens.introspectar(token).await?)?;
         if sesion.es_bot() {
@@ -91,11 +105,13 @@ impl<T: IntrospeccionTokens, I: Identidades, P: PersonasDelCrm> ResolverActor fo
             Some(p) => self.personas.membresias(p).await?,
             None => Vec::new(),
         };
-        Ok(Actor {
+        let correo = sesion.correo_para_enlazar().map(str::to_owned);
+        let actor = Actor {
             usuario,
             admin_plataforma: sesion.admin_plataforma(),
             membresias,
-        })
+        };
+        Ok((actor, correo))
     }
 }
 
