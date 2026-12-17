@@ -417,7 +417,13 @@ pub fn aplicacion_con_archivos(
     keycloak: Keycloak,
     dir_archivos: Option<std::path::PathBuf>,
 ) -> Result<Router, ErrorConfig> {
-    aplicacion_entera(pool, tiempo_pedido, keycloak, dir_archivos, Invitaciones::default())
+    aplicacion_entera(
+        pool,
+        tiempo_pedido,
+        keycloak,
+        dir_archivos,
+        Invitaciones::default(),
+    )
 }
 
 /// Igual que [`aplicacion`], con la configuración de las invitaciones (spec 013, pieza B). Llama a [`aplicacion_entera`] sin
