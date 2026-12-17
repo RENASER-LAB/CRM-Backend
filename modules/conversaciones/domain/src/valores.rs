@@ -67,27 +67,6 @@ texto_validado!(
     1,
     500
 );
-texto_validado!(
-    /// El motivo por el que el bot pide el pase a una persona.
-    MotivoDePase,
-    "motivo",
-    1,
-    500
-);
-texto_validado!(
-    /// Lo que entendió la IA del chat, para quien lo atienda sin leer todo el hilo.
-    ResumenDePase,
-    "resumen",
-    1,
-    2000
-);
-texto_validado!(
-    /// Por qué la IA calificó así a la persona.
-    RazonDeCalificacion,
-    "razon",
-    1,
-    1000
-);
 
 texto_validado!(
     /// El nombre con que el equipo reconoce un número de WhatsApp.
@@ -210,30 +189,6 @@ impl IdiomaDePlantilla {
     }
 }
 
-/// El `client_id` del cliente de Keycloak de la cuenta de servicio de un número: de 1 a 100 caracteres ASCII visibles.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ClienteDeBot(String);
-
-impl ClienteDeBot {
-    pub const MAX: usize = 100;
-
-    /// Valida que sea de 1 a 100 caracteres visibles, sin espacios: así no entra nada raro a un índice ni a una traza.
-    pub fn nuevo(texto: &str) -> Result<Self, ErrorDato> {
-        if texto.is_empty() || texto.len() > Self::MAX || !texto.bytes().all(|b| b.is_ascii_graphic()) {
-            return Err(ErrorDato::nuevo(
-                "client_id",
-                "debe tener de 1 a 100 caracteres visibles, sin espacios ni acentos",
-            ));
-        }
-        Ok(Self(texto.to_owned()))
-    }
-
-    /// El `client_id` ya validado.
-    pub fn como_texto(&self) -> &str {
-        &self.0
-    }
-}
-
 /// El id que da WhatsApp a un mensaje: identifica un mensaje de la empresa y evita duplicados (de 1 a 200 caracteres
 /// visibles, sin espacios).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -262,7 +217,7 @@ impl IdExterno {
 }
 
 /// El número de una línea de WhatsApp en E.164 (`+51987654321`): el `+` y de 8 a 15 dígitos, sin ceros a la izquierda. Es
-/// lo que el bot manda para decir en qué número escribió la persona.
+/// el número en que escribió la persona.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TelefonoDeLinea(String);
 
@@ -352,9 +307,6 @@ mod pruebas {
         assert!(Nota::nuevo(&"a".repeat(2001)).is_err());
         assert!(NotaDePase::nuevo(&"a".repeat(501)).is_err());
         assert!(NotaDePase::nuevo("  ").is_err());
-        assert!(MotivoDePase::nuevo(&"a".repeat(501)).is_err());
-        assert!(ResumenDePase::nuevo(&"a".repeat(2001)).is_err());
-        assert!(RazonDeCalificacion::nuevo(&"a".repeat(1001)).is_err());
         assert_eq!(NotaDePase::nuevo("").unwrap_err().campo, "nota");
     }
 

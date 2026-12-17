@@ -1,5 +1,7 @@
 # Spec 017 · Plan técnico
 
+> **Retirado el 2026-12-17 (el chatbot va aparte, decisión del dueño del 2026-12-16):** todo lo que este documento dice de el bot (`ComandosBot`, `/v1/bot/…`, `ROL_BOT`, `exigir_bot`, la cuenta por número, la calificación, `pedir_pase`, `devolver_al_bot`) y la prueba `chats_bot.rs`. Ya no existe; ver «Retirado el 2026-12-17» en `spec.md`. Se conserva como historia. Los nombres que quedan: `RecibirMensajes`, `SalidaDeMensajes` y `ServicioMensajeria` (casos de uso internos, sin ruta HTTP) y la migración `0006_sin_chatbot.sql`.
+
 Una sola pieza (rama `feature/fase-3-chats`), sobre `feature/fase-2-auditoria` y, cuando esté en `origin`,
 `feature/fase-3-contactos` (spec 015). Las reglas de `arquitectura.md` (hexagonal, ARCH-01..08, §7 SOLID, §8 CQRS ligero) y
 las de `AGENTS.md` mandan. Documentación leída para decidir (versiones de `Cargo.lock`): Axum 0.8.9

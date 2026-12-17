@@ -28,7 +28,7 @@ frontend es esa oportunidad con el nombre del contacto.
   `seguimiento:manejar` y `seguimiento:ver_todo`. Administrador, Gerencia y Coordinación de marketing: los tres. Marketing y
   Atención al cliente: ver y manejar. La migración 0009 de `usuarios` los da también al Administrador de las empresas que
   ya existen.
-- **D7:** la primera interacción humana marca `atendido_en`; la del bot no cuenta.
+- **D7:** la primera interacción humana marca `atendido_en`. (La interacción del bot, que no contaba, se retiró el 2026-12-17: el chatbot va aparte; el autor `bot` desaparece, migración `0008_sin_chatbot.sql`.)
 
 ## Decisiones del dueño (2026-12-16)
 - **D8 · Sin duplicados:** mientras un contacto tenga una oportunidad abierta (que no sea `cliente` ni `perdido`) en una marca, no
@@ -56,7 +56,7 @@ frontend es esa oportunidad con el nombre del contacto.
 - **Historial de etapas:** una fila por cada cambio (la primera, `nuevo`, al crearla), con quién y cuándo. Solo se agregan filas.
 - **Tarea:** `canal` (`whatsapp`, `llamada`, `correo`), `paso_cadencia` (0, 1, 3 o 7; nulo si no es de la cadencia), `texto`,
   `vence_en`, `responsable_id` y `hecha_en`. Un paso de la cadencia no se repite en una oportunidad.
-- **Interacción:** `tipo` (`llamada`, `nota`, `correo`, `whatsapp`), `texto`, de quién (`equipo` o `bot`) y a qué oportunidad pertenece.
+- **Interacción:** `tipo` (`llamada`, `nota`, `correo`, `whatsapp`), `texto`, de quién (`equipo`; el autor `bot` se retiró el 2026-12-17) y a qué oportunidad pertenece.
 - **Lead:** la entrada de la persona (`origen`: `landing`, `formulario_meta`, `clic_whatsapp`, `whatsapp`, `importacion`).
 - **Estado de atención** (se calcula, no se guarda): `sin-atender`, `vencida`, `hoy` o `al-dia`, como en
   `consultas.ts` del frontend. Reglas en el plan.
@@ -89,8 +89,7 @@ frontend es esa oportunidad con el nombre del contacto.
 - **018-R10** Marcar una tarea como hecha (`POST …/tareas/{t}/hecha`) pone `hecha_en` una sola vez (repetirlo no cambia la
     hora) y, si es de la cadencia, suma un intento.
 - **018-R11** Registrar una interacción (`POST …/interacciones`: `llamada`, `nota`, `correo` o `whatsapp`) la suma a la línea de tiempo.
-    La primera llamada, correo o WhatsApp de una persona del equipo marca `atendido_en`; una nota y las siguientes no lo cambian; la
-    del bot no lo marca.
+    La primera llamada, correo o WhatsApp de una persona del equipo marca `atendido_en`; una nota y las siguientes no lo cambian. (La del bot, que no lo marcaba, se retiró.)
 - **018-R12** `GET …/tareas-hoy`, `…/resumen` y `…/rendimiento` devuelven los indicadores del frontend: las tareas que vencen
     hoy o ya vencieron; sin atender, vencidas, inscritos de la semana, minutos de primera respuesta y porcentaje de
     contactados; y, por asesor, asignados, contactados, inscritos y vencidas.
@@ -151,7 +150,7 @@ frontend es esa oportunidad con el nombre del contacto.
 14. **[018-A14]** Dada una tarea de la cadencia, cuando se marca hecha, entonces la ficha muestra ese paso `hecho`; marcarla otra vez
     devuelve 200 y no cambia la hora.
 15. **[018-A15]** Dada una oportunidad sin atender, cuando una persona registra una llamada, entonces `atendido_en` queda con esa hora;
-    con una nota después, no cambia; una interacción del bot no lo marca.
+    con una nota después, no cambia.
 16. **[018-A16]** Dado un tipo de interacción desconocido o un texto vacío o de más de 2 000 caracteres, entonces 422.
 17. **[018-A17]** Dados el resumen y el rendimiento de un conjunto conocido, entonces los números coinciden con los de `consultas.ts`.
 18. **[018-A18]** Dado un token ausente o inválido, entonces 401 en todas las rutas; un Gerencia sin el permiso `seguimiento:manejar`
@@ -199,6 +198,9 @@ frontend es esa oportunidad con el nombre del contacto.
     el contacto, la oportunidad o la auditoría; una marca archivada se acepta, como antes.
 37. **[018-A37]** Dada una persona que solo ve algunas marcas, cuando crea una oportunidad con una marca que no tiene asignada, sea de otra empresa, de la suya o
     inexistente, entonces 404 con la misma respuesta en los tres casos: no se revela si la marca existe en otra empresa.
+38. **[018-A38]** (nuevo, 2026-12-17) Seguridad: dada una base migrada hasta la 0007 de seguimiento con interacciones del equipo y del `bot` (una con un texto de 2 000
+    caracteres), cuando se aplica la 0008, entonces las del `bot` pasan a `equipo` sin persona con el texto precedido de «(mensaje automático) » (recortado para caber en
+    2 000), no cambia ningún `atendido_en`, la base rechaza de nuevo el autor `bot` (23514), la seguridad por fila sigue forzada y `crm_app` conserva los mismos privilegios.
 
 ## Terminado
 `scripts/verificar.sh` en 0 (aceptación con estos ids, pruebas de seguridad demostradas fallando, `cargo audit` y `cargo deny`) y
@@ -213,4 +215,4 @@ Quedan:
 3. **Claves foráneas pendientes:** `oportunidades.producto_id` (`productos`), `leads.campana_id` (campañas) y `lead_respuestas.pregunta_id`
    (`formulario_preguntas`) siguen sin clave foránea porque esas tablas no existen en esta base. `marca_id` (oportunidades y leads), `canal_id`, `publicacion_id`,
    `cambiado_por` y `autor_id` ya la tienen (migraciones 0006 y 0007, issue #51); la 0001 decía que iban sin clave y no se edita.
-4. **Bot:** no hay ruta HTTP para que el bot registre una interacción; `seguimiento-api` expone un puerto para que lo use Chats.
+4. **Bot:** (retirado el 2026-12-17) el puerto `RegistrarInteraccionDelBot` de `seguimiento-api` y el autor `bot` se quitaron (0008); `seguimiento-api` expone solo `RegistrarDesdeLanding`.

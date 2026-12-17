@@ -8,7 +8,7 @@ use axum::http::header::AUTHORIZATION;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use identidad_application::{ErrorAcceso, ResolverActor, ResolverBot};
+use identidad_application::{ErrorAcceso, ResolverActor};
 use plataforma::http::{ActorActual, CorreoVerificadoActual, ErrorHttp};
 use serde::Serialize;
 use std::sync::Arc;
@@ -77,21 +77,6 @@ fn a_http(e: ErrorAcceso) -> ErrorHttp {
             ErrorHttp::no_disponible()
         }
         ErrorAcceso::Almacen(e) => e.into(),
-        // La cuenta es válida pero no es para esto: 403, y queda en las trazas sin token.
-        ErrorAcceso::CuentaDeServicio => {
-            tracing::info!(
-                motivo = "cuenta de servicio en una ruta de personas",
-                "cuenta rechazada para esta ruta"
-            );
-            ErrorHttp::sin_permiso()
-        }
-        ErrorAcceso::NoEsBot => {
-            tracing::info!(
-                motivo = "cuenta que no es la del bot en una ruta del bot",
-                "cuenta rechazada para esta ruta"
-            );
-            ErrorHttp::sin_permiso()
-        }
     }
 }
 
@@ -116,28 +101,6 @@ pub async fn exigir_sesion<R: ResolverActor + 'static>(
     }
 }
 
-/// Middleware para `axum::middleware::from_fn_with_state` de las rutas del bot (`/v1/bot`): sin token responde 401; con el
-/// token de una cuenta que no es la del bot (una persona), 403; con la cuenta del bot, sigue con el pedido. Hermano de
-/// [`exigir_sesion`]: no deja un actor en el pedido (el bot no es una persona) sino su [`kernel::CuentaBot`], de la que sale
-/// el número con el que trabaja.
-pub async fn exigir_bot<R: ResolverBot + 'static>(
-    State(resolver): State<Arc<R>>,
-    mut req: Request,
-    next: Next,
-) -> Response {
-    let Some(token) = token_portador(&req) else {
-        tracing::info!(motivo = "sin token", "sesión rechazada");
-        return ErrorHttp::no_autenticado().into_response();
-    };
-    match resolver.validar_bot(token).await {
-        Ok(cuenta) => {
-            req.extensions_mut().insert(cuenta);
-            next.run(req).await
-        }
-        Err(e) => a_http(e).into_response(),
-    }
-}
-
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -147,7 +110,7 @@ mod pruebas {
     use axum::routing::get;
     use identidad_application::ports::ErrorIntrospeccion;
     use identidad_domain::ErrorSesion;
-    use kernel::{Actor, CuentaBot};
+    use kernel::Actor;
     use plataforma::http::ActorActual;
     use tower::ServiceExt;
 
@@ -225,70 +188,6 @@ mod pruebas {
         assert_eq!(pedir(None).await, StatusCode::UNAUTHORIZED);
         assert_eq!(pedir(Some("Basic bueno")).await, StatusCode::UNAUTHORIZED);
         assert_eq!(pedir(Some("Bearer ")).await, StatusCode::UNAUTHORIZED);
-    }
-
-    /// Resuelve según el token: «bot» es la cuenta del bot, «caido» simula Keycloak caído y lo demás, una persona o nada.
-    struct FalsoBot;
-
-    impl ResolverBot for FalsoBot {
-        async fn validar_bot(&self, token: &str) -> Result<CuentaBot, ErrorAcceso> {
-            match token {
-                "bot" => Ok(CuentaBot {
-                    cliente: "bot-prueba".into(),
-                }),
-                "persona" => Err(ErrorAcceso::NoEsBot),
-                "caido" => Err(ErrorIntrospeccion("sin respuesta".into()).into()),
-                _ => Err(ErrorSesion::Inactivo.into()),
-            }
-        }
-    }
-
-    async fn pedir_al_bot(autorizacion: Option<&str>) -> StatusCode {
-        let app = Router::new().route("/", get(|| async { "ok" })).route_layer(
-            axum::middleware::from_fn_with_state(Arc::new(FalsoBot), exigir_bot::<FalsoBot>),
-        );
-        let mut req = Request::builder().uri("/");
-        if let Some(v) = autorizacion {
-            req = req.header(AUTHORIZATION, v);
-        }
-        app.oneshot(req.body(Body::empty()).unwrap())
-            .await
-            .unwrap()
-            .status()
-    }
-
-    #[tokio::test]
-    async fn la_ruta_del_bot_solo_deja_pasar_a_la_cuenta_del_bot() {
-        assert_eq!(pedir_al_bot(Some("Bearer bot")).await, StatusCode::OK);
-        assert_eq!(pedir_al_bot(Some("Bearer persona")).await, StatusCode::FORBIDDEN);
-        assert_eq!(pedir_al_bot(None).await, StatusCode::UNAUTHORIZED);
-        assert_eq!(
-            pedir_al_bot(Some("Bearer vencido")).await,
-            StatusCode::UNAUTHORIZED
-        );
-        assert_eq!(
-            pedir_al_bot(Some("Bearer caido")).await,
-            StatusCode::SERVICE_UNAVAILABLE
-        );
-    }
-
-    #[tokio::test]
-    async fn una_cuenta_de_servicio_en_una_ruta_de_personas_es_403() {
-        struct ConBot;
-        impl ResolverActor for ConBot {
-            async fn resolver(&self, _: &str) -> Result<Actor, ErrorAcceso> {
-                Err(ErrorAcceso::CuentaDeServicio)
-            }
-        }
-        let app = Router::new().route("/", get(|| async { "ok" })).route_layer(
-            axum::middleware::from_fn_with_state(Arc::new(ConBot), exigir_sesion::<ConBot>),
-        );
-        let req = Request::builder()
-            .uri("/")
-            .header(AUTHORIZATION, "Bearer x")
-            .body(Body::empty())
-            .unwrap();
-        assert_eq!(app.oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
     }
 
     // Seguridad: un token inválido es 401 y Keycloak caído es 503, nunca un acceso.

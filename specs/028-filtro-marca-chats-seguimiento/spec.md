@@ -10,7 +10,7 @@ Administrador y Gerencia todas; sin marcas asignadas todas; si no, solo las asig
 1. **[028-R1]** Chats, lectura. Las líneas (números), la bandeja, el detalle de un chat y las plantillas solo traen lo cuya
    marca (la de su canal, que es la del número) está entre las marcas visibles de la persona. El chat de una marca que no ve es 404 en el
    detalle.
-2. **[028-R2]** Chats, comandos. Tomar, responder, pasar, devolver al bot, resolver, anotar, marcar leído y reenviar sobre un chat de
+2. **[028-R2]** Chats, comandos. Tomar, responder, pasar, resolver, anotar, marcar leído y reenviar sobre un chat de
    una marca que la persona no ve dan 404 y no cambian nada.
 3. **[028-R3]** Seguimiento, lectura. La bandeja (y sus conteos), el kanban (y sus totales), la ficha, las tareas de hoy, el resumen y el
    rendimiento cuentan solo oportunidades de marcas visibles. La ficha de otra marca es 404.
@@ -20,7 +20,7 @@ Administrador y Gerencia todas; sin marcas asignadas todas; si no, solo las asig
 5. **[028-R5]** El filtro va dentro del SQL. Cada consulta recibe las marcas como un parámetro (`marca_id = ANY($n)`; `Todas` es
    sin filtro): no se lee y se descarta en Rust. El único viaje extra por pedido es leer las marcas visibles (una transacción
    de 4 sentencias, como en publicaciones).
-6. **[028-R6]** La API del bot no cambia (es por número, con su cuenta de servicio).
+6. **[028-R6]** (cambia el 2026-12-17) La recepción de mensajes de un contacto no cambia: es por número y no mira las marcas de las personas.
 
 ## Decisiones
 - **D1 · Un número sin marca lo ve todo el que ve chats.** La marca de un chat es la de su canal (`canales.marca_id`, spec 026; en un
@@ -35,8 +35,7 @@ Administrador y Gerencia todas; sin marcas asignadas todas; si no, solo las asig
   `LeerMarcasVisibles` y su adaptador por la API pública de usuarios (ARCH-04): no se importan entre módulos.
 - **D5 · Comandos de chats.** `cargar` trae la marca del número junto con el chat (sin viaje extra) y el caso de uso la compara con
   `MarcasVisibles::permite`; `marcar_leido`, que no carga el chat, lleva el filtro dentro de su `UPDATE`.
-- **D6 · Seguimiento.** Cada puerto recibe `&MarcasVisibles` junto al `Alcance` y lo aplica dentro del mismo SQL (`marcas_sql!`). Lo
-  que sale por la API del bot (anotar lo que dijo el bot) usa `Todas`.
+- **D6 · Seguimiento.** Cada puerto recibe `&MarcasVisibles` junto al `Alcance` y lo aplica dentro del mismo SQL (`marcas_sql!`). (La API del bot, que usaba `Todas`, se retiró el 2026-12-17.)
 
 ## Escenarios (aceptación)
 1. **[028-A1]** Dada Ana (Marketing) con solo la marca A y números de las marcas A y B, cuando lista los números, entonces ve solo el de A.

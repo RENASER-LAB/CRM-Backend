@@ -8,7 +8,7 @@ mod enlace;
 mod marcas_visibles;
 mod permiso;
 
-pub use actor::{Acceso, Actor, CuentaBot, Membresia, ROL_ADMINISTRADOR};
+pub use actor::{Acceso, Actor, Membresia, ROL_ADMINISTRADOR};
 pub use auditoria::{
     ActorTipo, Autor, Cambios, ConsultaAuditoria, CursorAuditoria, ErrorAuditoria, EventoAuditoria,
     RegistrarAuditoria, RegistroAuditoria, Resultado,

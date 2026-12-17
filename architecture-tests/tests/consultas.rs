@@ -129,7 +129,7 @@ fn una_consulta_de_conversaciones_que_usa_una_entidad_o_un_puerto_de_escritura_s
         "consultas.rs",
         "use crate::ports::outbound::{GuardarCambio, LeerBandeja};\n\
          fn ver() {\n    let c: Conversacion = todo();\n    let p: Plantilla = todo();\n}\n\
-         let sql = \"UPDATE conversaciones.conversaciones SET estado = 'bot'\";",
+         let sql = \"UPDATE conversaciones.conversaciones SET estado = 'esperando'\";",
         chats,
     );
     assert_eq!(

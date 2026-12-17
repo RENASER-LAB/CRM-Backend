@@ -62,13 +62,18 @@ pub async fn migrar_todo(dueno: &PgPool, hasta: Option<i64>) {
         )
         .await
         .unwrap(),
-        Some(n) => {
-            let mut m = seguimiento_outbound::migraciones();
-            m.create_schema(seguimiento_outbound::ESQUEMA);
-            m.dangerous_set_table_name(format!("{}._sqlx_migrations", seguimiento_outbound::ESQUEMA));
-            m.run_to(n, dueno).await.unwrap();
-        }
+        Some(n) => migrar_seguimiento_hasta(dueno, n).await.unwrap(),
     }
+}
+
+/// Migra seguimiento solo hasta la migración `n`, sin las que vienen después: la usan [`migrar_todo`] para la base «de antes» y
+/// las pruebas que aplican una sola migración sobre datos, así no las cambia una migración más nueva.
+pub async fn migrar_seguimiento_hasta(dueno: &PgPool, n: i64) -> Result<(), sqlx::Error> {
+    let mut m = seguimiento_outbound::migraciones();
+    m.create_schema(seguimiento_outbound::ESQUEMA);
+    m.dangerous_set_table_name(format!("{}._sqlx_migrations", seguimiento_outbound::ESQUEMA));
+    m.run_to(n, dueno).await?;
+    Ok(())
 }
 
 /// Migra una sola vez por proceso de prueba, como dueño de las tablas.

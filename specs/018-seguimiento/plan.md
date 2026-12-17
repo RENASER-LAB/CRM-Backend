@@ -8,7 +8,7 @@ ligero), `no-inventar.md` y `stack-tecnologico.md`. **Sin crates nuevos**: solo 
 ## Crates (igual que `contactos` y `usuarios`)
 | Crate | Responsabilidad | Depende de |
 |---|---|---|
-| `seguimiento-api` | `RegistrarInteraccionDelBot` (para Chats); sin actor | `kernel` |
+| `seguimiento-api` | (retirado el 2026-12-17: `RegistrarInteraccionDelBot`, para el chatbot; hoy sin contratos públicos) | `kernel` |
 | `seguimiento-domain` | `Etapa`, `MotivoPerdida`, `TextoInteraccion`, `TipoInteraccion`, `Origen`, la cadencia fija, `EstadoAtencion`, `NuevaOportunidad`, `CambioDeEtapa` | `kernel`, `time`, `thiserror` |
 | `seguimiento-application` | comandos y consultas con sus puertos; vistas; `Alcance` (lo propio o todo) | `kernel`, `seguimiento-api`, `seguimiento-domain` |
 | `seguimiento-inbound` | rutas Axum, DTO y error HTTP | `kernel`, `plataforma`, `seguimiento-application`, `axum`, `serde` |
@@ -30,11 +30,11 @@ nombra a las membresías así (`…/usuarios/{usuario}`); la clave foránea `(em
 | `oportunidades` | `id`, `empresa_id`, `contacto_id`, `marca_id` (FK compuesta a `empresas.marcas`, 0007), `producto_id` (nulo, sin FK), `lead_id` (nulo, FK compuesta con `contacto_id`), `asesor_id` (nulo, FK a la membresía), `etapa`, `motivo_perdida`, `atendido_en`, `ciclo` (la cadencia que corre hoy), `version`, `creado_en`, `actualizado_en`. Únicas `(empresa_id, id)` y `(empresa_id, contacto_id, id)`; `CHECK ((etapa = 'perdido') = (motivo_perdida IS NOT NULL))`; índice único parcial `(empresa_id, contacto_id, marca_id)` donde `etapa NOT IN ('cliente','perdido')` (0004: una abierta por contacto y marca) |
 | `oportunidad_etapas` | `id`, `empresa_id`, `oportunidad_id` (FK compuesta), `etapa`, `cambiado_por` (nulo; FK a `usuarios.usuarios`, 0007: un admin de plataforma puede no ser miembro), `cambiado_en` |
 | `tareas` | `id`, `empresa_id`, `oportunidad_id` (FK compuesta), `responsable_id` (nulo; FK), `canal`, `paso_cadencia` (0, 1, 3, 7 o nulo), `texto`, `vence_en`, `hecha_en`, `cancelada_en` (0005: se cancela al cerrar; no puede estar hecha y cancelada) y `ciclo`. Única parcial `(empresa_id, oportunidad_id, ciclo, paso_cadencia)` donde el paso no es nulo |
-| `interacciones` | `id`, `empresa_id`, `contacto_id`, `oportunidad_id` (FK compuesta), `autor_tipo` (`equipo` o `bot`), `autor_id` (nulo; FK a `usuarios.usuarios`, 0007; solo si es `equipo`), `tipo` (`llamada`, `nota`, `correo`, `whatsapp`: 0003), `texto`, `creado_en` |
+| `interacciones` | `id`, `empresa_id`, `contacto_id`, `oportunidad_id` (FK compuesta), `autor_tipo` (`equipo`; `bot` se retiró el 2026-12-17, 0008), `autor_id` (nulo; FK a `usuarios.usuarios`, 0007; solo si es `equipo`), `tipo` (`llamada`, `nota`, `correo`, `whatsapp`: 0003), `texto`, `creado_en` |
 | `auditoria` | la forma común de la spec 013 (en `0002_auditoria.sql`) |
 
 Diferencias con `modelo.txt`, todas por una razón concreta: `atendido_en` (la regla D7 la necesita en la oportunidad);
-`interacciones.oportunidad_id` y `autor_tipo` (el `POST` llega con una oportunidad y el bot no es una persona);
+`interacciones.oportunidad_id` y `autor_tipo` (el `POST` llega con una oportunidad);
 `tareas.hecha_en` no lleva «quién» (lo dice la auditoría). `marca_id` tiene su clave foránea desde la 0007 (issue #51); `producto_id` queda sin ella hasta que exista `productos`, y entonces una
 migración nueva agrega `FOREIGN KEY (empresa_id, producto_id)` y `(empresa_id, marca_id, producto_id)`.
 
@@ -71,7 +71,7 @@ notificaciones, contactos, seguimiento (apunta a `empresas`, `usuarios` y `conta
 - **Asesor:** `ConsultaAsesores` (por `usuarios-api`) comprueba la membresía activa; `Alcance::PropioOLibre` deja a quien maneja
   asignarse a sí mismo una oportunidad sin asesor.
 - **Atención:** solo una llamada, un correo o un WhatsApp de una persona del equipo marcan `atendido_en` (la primera vez); una nota y
-  el bot no.
+  el bot no (retirado el 2026-12-17).
 
 ## Casos de uso y puertos (`seguimiento-application`)
 - **Permisos:** todo `GET` pide `seguimiento:ver`; todo comando pide `seguimiento:manejar` y que la empresa esté activa, con
@@ -134,7 +134,7 @@ Errores: 422 `dato_invalido` (con `campo`), 409 `conflicto_version`, 409 `empres
 Lo que no cambia nada (una etapa igual, una tarea ya hecha) no deja fila. No se guardan nombres, teléfonos ni textos.
 
 ## Pruebas (los cinco tipos)
-- **Unitarias:** dominio (cadencia y fechas, estado y alerta, orden, etapas, motivo, bot) y casos de uso con dobles en memoria
+- **Unitarias:** dominio (cadencia y fechas, estado y alerta, orden, etapas, motivo) y casos de uso con dobles en memoria
   (permisos, alcance, versión, empresa suspendida, el `Autor` que llega al puerto).
 - **Integración** contra PostgreSQL 18: cada comando y cada consulta, la transacción única (un fallo no deja nada), el
   disparador de prueba que rompe la auditoría, la carrera de dos movimientos con la misma versión.

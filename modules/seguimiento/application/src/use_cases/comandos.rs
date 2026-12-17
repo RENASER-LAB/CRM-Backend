@@ -1,7 +1,7 @@
 //! Los comandos de seguimiento: validan con el dominio y guardan por los puertos de escritura. Toda escritura exige el permiso
 //! `seguimiento:manejar` y que la empresa exista y esté activa. Lo ajeno (de otro asesor, para quien no ve todo) no existe.
 
-use super::acceso::{decidir, estado_empresa, marcas_del_actor};
+use super::acceso::{decidir, marcas_del_actor};
 use super::error::ErrorSeguimiento;
 use crate::alcance::Alcance;
 use crate::ports::inbound::{
@@ -9,14 +9,11 @@ use crate::ports::inbound::{
 };
 use crate::ports::outbound::{
     CambioDeAsesor, ConsultaAsesores, ConsultaEmpresa, ConsultaMarca, ErrorContacto, ErrorGuardar,
-    EstadoEmpresa, GuardarInteraccion, GuardarOportunidad, GuardarTarea, LeerMarcasVisibles,
-    MovimientoDeEtapa, Reloj, ResolverContacto, TareaGuardada, TareaHecha,
+    GuardarInteraccion, GuardarOportunidad, GuardarTarea, LeerMarcasVisibles, MovimientoDeEtapa, Reloj,
+    ResolverContacto, TareaGuardada, TareaHecha,
 };
 use crate::vista::{InteraccionVista, OportunidadCreadaVista, OportunidadVista, TareaHechaVista, TareaVista};
-use kernel::{
-    Actor, Autor, EmpresaId, ErrorAlmacen, MarcasVisibles, OportunidadId, Permiso, TareaId, UsuarioId,
-};
-use seguimiento_api::{ErrorInteraccionDelBot, RegistrarInteraccionDelBot};
+use kernel::{Actor, Autor, EmpresaId, OportunidadId, Permiso, TareaId, UsuarioId};
 use seguimiento_domain::{
     AutorInteraccion, CambioDeEtapa, ErrorDato, NuevaInteraccion, NuevaOportunidad, Oportunidad, Origen,
 };
@@ -337,53 +334,5 @@ where
             creado_en: g.creado_en,
             marco_atencion: g.marco_atencion,
         })
-    }
-}
-
-impl<A, E, R, C, P, M> RegistrarInteraccionDelBot for ServicioComandosSeguimiento<A, E, R, C, P, M>
-where
-    A: GuardarInteraccion,
-    E: ConsultaEmpresa,
-    R: Reloj,
-    C: Send + Sync,
-    P: Send + Sync,
-    M: Send + Sync,
-{
-    /// Lo que otros módulos piden por la API de seguimiento: anotar lo que el bot le dijo a la persona. No comprueba permisos
-    /// (no hay actor: quien llama ya los decidió), pero la empresa tiene que existir y estar activa. La interacción es del bot,
-    /// así que no marca `atendido_en` ([`AutorInteraccion::Bot`]), y su fila de auditoría es del sistema.
-    async fn registrar_interaccion_del_bot(
-        &self,
-        empresa: EmpresaId,
-        oportunidad: OportunidadId,
-        texto: &str,
-    ) -> Result<(), ErrorInteraccionDelBot> {
-        match estado_empresa(&self.empresas, empresa).await {
-            Ok(EstadoEmpresa::Activa) => {}
-            Ok(EstadoEmpresa::Suspendida) => return Err(ErrorInteraccionDelBot::EmpresaSuspendida),
-            Err(ErrorSeguimiento::Almacen(a)) => return Err(ErrorInteraccionDelBot::Almacen(a)),
-            Err(_) => return Err(ErrorInteraccionDelBot::EmpresaNoExiste),
-        }
-        let nueva = NuevaInteraccion::nueva(oportunidad, AutorInteraccion::Bot, "nota", texto)
-            .map_err(|_| ErrorInteraccionDelBot::TextoInvalido)?;
-        match self
-            .almacen
-            .registrar(
-                &Autor::sistema(),
-                empresa,
-                Alcance::Todo,
-                &MarcasVisibles::Todas,
-                &nueva,
-                self.reloj.ahora(),
-            )
-            .await
-        {
-            Ok(_) => Ok(()),
-            Err(ErrorGuardar::NoExiste) => Err(ErrorInteraccionDelBot::NoExiste),
-            Err(ErrorGuardar::Almacen(a)) => Err(ErrorInteraccionDelBot::Almacen(a)),
-            Err(otro) => Err(ErrorInteraccionDelBot::Almacen(ErrorAlmacen::Interno(
-                otro.to_string(),
-            ))),
-        }
     }
 }

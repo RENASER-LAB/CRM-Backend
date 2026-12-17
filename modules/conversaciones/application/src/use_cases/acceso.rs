@@ -6,7 +6,7 @@ use crate::ports::outbound::{ConsultaEmpresa, EstadoEmpresa, LeerMarcasVisibles}
 use kernel::{Actor, EmpresaId, MarcasVisibles};
 
 /// El estado de la empresa, que tiene que existir (si no, 404). Solo lee, con [`ConsultaEmpresa::estado`]. La usan
-/// `para_leer` (consultas), `exigir` (comandos del equipo) y `empresa_activa` (el bot).
+/// `para_leer` (consultas), `exigir` (comandos del equipo) y `empresa_activa` (la recepción).
 pub(super) async fn estado_empresa(
     empresas: &impl ConsultaEmpresa,
     empresa: EmpresaId,

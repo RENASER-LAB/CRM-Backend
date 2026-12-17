@@ -1,12 +1,12 @@
 //! Lo que el Administrador da de alta y edita (`chats:administrar`, decisión D8): los números de WhatsApp, las plantillas y las
 //! respuestas rápidas. Son datos ya validados: el caso de uso los arma en la frontera y el adaptador de salida los guarda sin
-//! volver a decidir nada. Editar es parcial: lo que no viene no cambia, y lo que puede quedar vacío (marca, responsable,
-//! `client_id`) distingue «no vino» (`None`) de «vino vacío» (`Some(None)`).
+//! volver a decidir nada. Editar es parcial: lo que no viene no cambia, y lo que puede quedar vacío (marca, responsable)
+//! distingue «no vino» (`None`) de «vino vacío» (`Some(None)`).
 
 use crate::error::ErrorDato;
 use crate::estados::{CategoriaDePlantilla, EstadoMeta};
 use crate::valores::{
-    ClienteDeBot, CuerpoDePlantilla, IdiomaDePlantilla, NombreDeLinea, NombreDePlantilla, TelefonoDeLinea,
+    CuerpoDePlantilla, IdiomaDePlantilla, NombreDeLinea, NombreDePlantilla, TelefonoDeLinea,
     TextoDeRespuesta, TituloDeRespuesta, UsoDeLinea,
 };
 use kernel::{CanalId, UsuarioId};
@@ -44,7 +44,6 @@ pub struct NuevaLinea {
     pub telefono: TelefonoDeLinea,
     pub marca: Option<Uuid>,
     pub responsable: Option<UsuarioId>,
-    pub cliente: Option<ClienteDeBot>,
     pub usos: Vec<UsoDeLinea>,
 }
 
@@ -55,7 +54,6 @@ impl NuevaLinea {
         telefono: &str,
         marca: Option<Uuid>,
         responsable: Option<UsuarioId>,
-        cliente: Option<&str>,
         usos: &[String],
     ) -> Result<Self, ErrorDato> {
         Ok(Self {
@@ -63,7 +61,6 @@ impl NuevaLinea {
             telefono: TelefonoDeLinea::nuevo(telefono)?,
             marca,
             responsable,
-            cliente: cliente.map(ClienteDeBot::nuevo).transpose()?,
             usos: usos_validos(usos)?,
         })
     }
@@ -75,7 +72,6 @@ pub struct CambiosLinea {
     pub nombre: Option<NombreDeLinea>,
     pub marca: Option<Option<Uuid>>,
     pub responsable: Option<Option<UsuarioId>>,
-    pub cliente: Option<Option<ClienteDeBot>>,
     pub usos: Option<Vec<UsoDeLinea>>,
 }
 
@@ -85,16 +81,12 @@ impl CambiosLinea {
         nombre: Option<&str>,
         marca: Option<Option<Uuid>>,
         responsable: Option<Option<UsuarioId>>,
-        cliente: Option<Option<&str>>,
         usos: Option<&[String]>,
     ) -> Result<Self, ErrorDato> {
         let c = Self {
             nombre: nombre.map(NombreDeLinea::nuevo).transpose()?,
             marca,
             responsable,
-            cliente: cliente
-                .map(|c| c.map(ClienteDeBot::nuevo).transpose())
-                .transpose()?,
             usos: usos.map(usos_validos).transpose()?,
         };
         if c == Self::default() {
@@ -220,7 +212,6 @@ mod pruebas {
             "+51987654321",
             None,
             None,
-            Some("bot-eventos"),
             &["Eventos".into(), "eventos".into(), "Cursos".into()],
         )
     }
@@ -232,28 +223,21 @@ mod pruebas {
             l.usos.iter().map(UsoDeLinea::como_texto).collect::<Vec<_>>(),
             ["Eventos", "Cursos"]
         );
-        for (nombre, tel, cliente, campo) in [
-            ("", "+51987654321", None, "nombre"),
-            ("Eventos", "987654321", None, "linea"),
-            ("Eventos", "+51987654321", Some("con espacio"), "client_id"),
-            ("Eventos", "+51987654321", Some(""), "client_id"),
-        ] {
+        for (nombre, tel, campo) in [("", "+51987654321", "nombre"), ("Eventos", "987654321", "linea")] {
             assert_eq!(
-                NuevaLinea::nuevo(nombre, tel, None, None, cliente, &[])
-                    .unwrap_err()
-                    .campo,
+                NuevaLinea::nuevo(nombre, tel, None, None, &[]).unwrap_err().campo,
                 campo
             );
         }
         let muchos: Vec<String> = (0..=MAXIMO_USOS).map(|i| format!("uso {i}")).collect();
         assert_eq!(
-            NuevaLinea::nuevo("A", "+51987654321", None, None, None, &muchos)
+            NuevaLinea::nuevo("A", "+51987654321", None, None, &muchos)
                 .unwrap_err()
                 .campo,
             "usos"
         );
         assert_eq!(
-            NuevaLinea::nuevo("A", "+51987654321", None, None, None, &["a\0b".into()])
+            NuevaLinea::nuevo("A", "+51987654321", None, None, &["a\0b".into()])
                 .unwrap_err()
                 .campo,
             "usos"
@@ -263,21 +247,14 @@ mod pruebas {
     #[test]
     fn editar_exige_algo_y_distingue_no_vino_de_vino_vacio() {
         assert_eq!(
-            CambiosLinea::nuevo(None, None, None, None, None)
-                .unwrap_err()
-                .campo,
+            CambiosLinea::nuevo(None, None, None, None).unwrap_err().campo,
             "cambios"
         );
-        let c = CambiosLinea::nuevo(None, Some(None), None, Some(None), None).unwrap();
-        assert_eq!(
-            (c.marca, c.cliente.map(|c| c.is_none())),
-            (Some(None), Some(true))
-        );
+        let c = CambiosLinea::nuevo(None, Some(None), None, None).unwrap();
+        assert_eq!(c.marca, Some(None));
         assert!(c.responsable.is_none(), "lo que no vino no cambia");
         assert_eq!(
-            CambiosLinea::nuevo(Some(""), None, None, None, None)
-                .unwrap_err()
-                .campo,
+            CambiosLinea::nuevo(Some(""), None, None, None).unwrap_err().campo,
             "nombre"
         );
     }
