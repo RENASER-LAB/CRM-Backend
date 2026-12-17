@@ -61,7 +61,7 @@ Tabla `<esquema>.auditoria` en cada módulo, con esta forma exacta:
    con `Acceso::registrar`; lo ajeno sigue siendo 404.
 5. **[013-R5]** El Administrador (permiso `invitaciones:manejar`) invita por correo con un rol y dice si la persona entrará con
    contraseña o con Google; la persona recibe el correo (Mailpit en local) con un enlace de un solo uso que vence a los 7 días
-   (es la decisión 1 de `plan.md`, «Decisiones por confirmar», todavía sin respuesta del dueño); el token se guarda solo como hash y la invitación queda en `usuarios.invitaciones`, con su fila de
+   (decisión del dueño, 2026-12-16); el token se guarda solo como hash y la invitación queda en `usuarios.invitaciones`, con su fila de
    auditoría en la misma transacción. Quien no tiene el permiso recibe 403, y una empresa ajena, 404. `GET …/invitaciones` lista las
    pendientes.
 6. **[013-R6]** Reenviar crea un token nuevo, deja sin efecto el anterior y vuelve a mandar el correo; anular deja la invitación

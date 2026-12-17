@@ -9389,7 +9389,7 @@
           "expira_en": {
             "type": "string",
             "format": "date-time",
-            "description": "A los 7 días de mandarla o reenviarla (decisión 1 de la spec 013, plan.md, todavía sin respuesta del dueño)."
+            "description": "A los 7 días de mandarla o reenviarla (decisión del dueño, 2026-12-16)."
           },
           "creado_en": {
             "type": "string",

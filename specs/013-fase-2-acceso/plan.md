@@ -189,7 +189,7 @@ los dos pasos (la creación de la cuenta es idempotente). Nunca se espera a Keyc
 **Auditoría.** `invitar`, `reenviar`, `anular` y `aceptar`, entidad `invitacion` con `entidad_id` = la invitación, en la misma
 transacción. Sin el correo ni el nombre (datos personales) ni el token: `cambios` lleva `rol_id`, `acceso`, `estado` y `expira_en`.
 
-**Decisiones por confirmar con el dueño.** (1) Vigencia de 7 días. (2) `acceso` obligatorio en el cuerpo (el frontend de hoy no lo manda).
+**Decisiones.** (1) Vigencia de 7 días: confirmada por el dueño (2026-12-16). **Por confirmar con el dueño:** (2) `acceso` obligatorio en el cuerpo (el frontend de hoy no lo manda).
 (3) Al anular, la cuenta de Keycloak ya creada NO se borra (sin credenciales no entra; el realm no tiene registro abierto). (4) El
 enlace `…/aceptar-invitacion#token=` y `CRM_URL_APP`. (5) El token viaja en el cuerpo del correo en claro y queda en
 `notificaciones.envios` hasta que ese módulo limpie sus cuerpos (issue #58). (6) Con el rol de la invitación borrado o cambiado, se usa el rol
