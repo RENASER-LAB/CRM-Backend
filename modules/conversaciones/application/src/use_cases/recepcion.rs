@@ -9,7 +9,7 @@ use super::error::ErrorChats;
 use crate::entrega::{a_la_api, al_dominio};
 use crate::ports::inbound::{EntranteDeContacto, RecibirMensajes};
 use crate::ports::outbound::{
-    ColaDeSalida, ConsultaEmpresa, ContactosDelChat, EntranteAGuardar, EstadoEmpresa,
+    ColaDeSalida, ConsultaEmpresa, ContactosDelChat, EntranteAGuardar, EstadoEmpresa, ExisteLinea,
     GuardarEntrante, ReconocerEntrante, Reloj,
 };
 use crate::vista::EntranteRegistrado;
@@ -52,15 +52,15 @@ where
 
 impl<A, E, C, R> RecibirMensajes for ServicioMensajeria<A, E, C, R>
 where
-    A: ReconocerEntrante + GuardarEntrante,
+    A: ExisteLinea + ReconocerEntrante + GuardarEntrante,
     E: ConsultaEmpresa,
     C: ContactosDelChat,
     R: Reloj,
 {
-    /// Comprueba la empresa y valida el mensaje; con [`ReconocerEntrante::reconocer`] mira si ya estaba en el número (si estaba,
-    /// responde lo mismo sin tocar nada ni llamar a contactos); busca o crea el contacto con [`ContactosDelChat`] y guarda con
-    /// [`GuardarEntrante`], que resuelve en la base el chat abierto y la carrera con otro igual. Un número que no es de la
-    /// empresa lo rechaza la base (clave foránea) y sale como [`ErrorChats::LineaNoExiste`].
+    /// Comprueba la empresa, valida el mensaje y que el número sea una línea de WhatsApp de la empresa ([`ExisteLinea`]: si no,
+    /// [`ErrorChats::LineaNoExiste`] y no se crea nada, ni el contacto); con [`ReconocerEntrante::reconocer`] mira si ya estaba en el
+    /// número (si estaba, responde lo mismo sin tocar nada ni llamar a contactos); busca o crea el contacto con [`ContactosDelChat`]
+    /// y guarda con [`GuardarEntrante`], que resuelve en la base el chat abierto y la carrera con otro igual.
     async fn recibir_mensaje(
         &self,
         empresa: EmpresaId,
@@ -81,6 +81,9 @@ where
             d.enviado_en,
             self.reloj.ahora(),
         )?;
+        if !self.almacen.existe_linea(empresa, linea).await? {
+            return Err(ErrorChats::LineaNoExiste);
+        }
         if let Some((conversacion, mensaje)) = self
             .almacen
             .reconocer(empresa, linea, &mensaje.id_externo)

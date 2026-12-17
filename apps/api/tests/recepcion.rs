@@ -63,14 +63,28 @@ async fn un_mensaje_entrante_crea_el_contacto_el_chat_y_el_mensaje_una_sola_vez(
         (v["conversacion_id"].as_str(), v["chat_nuevo"].as_bool()),
         (Some(chat.as_str()), Some(false))
     );
-    // Seguridad: un número que no existe, o que es de OTRA empresa, no recibe nada.
+    // Seguridad: un número que no existe, uno de OTRA empresa y un canal de otra red (Facebook) no reciben nada, y tampoco se crea el contacto.
     let otra = Mundo::montar().await.unwrap();
-    for linea in [Uuid::new_v4(), otra.linea] {
-        let e = m
-            .recibir_en(linea, &telefono(), &externo(), None)
-            .await
-            .unwrap_err();
-        assert_eq!(e, ErrorChats::LineaNoExiste, "{linea}");
+    let facebook = Uuid::new_v4();
+    m.sql(&format!(
+        "INSERT INTO conversaciones.canales (id, empresa_id, plataforma, nombre, id_externo) VALUES ('{facebook}', '{}', 'facebook', 'Página', 'fb-{facebook}')",
+        m.empresa
+    ))
+    .await;
+    for (caso, linea) in [
+        ("no existe", Uuid::new_v4()),
+        ("es de otra empresa", otra.linea),
+        ("es de Facebook", facebook),
+    ] {
+        let nuevo = telefono();
+        let e = m.recibir_en(linea, &nuevo, &externo(), None).await.unwrap_err();
+        assert_eq!(e, ErrorChats::LineaNoExiste, "{caso}");
+        let contactos: i64 = m
+            .escalar(&format!(
+                "SELECT count(*) FROM contactos.contacto_identidades WHERE valor = '{nuevo}'"
+            ))
+            .await;
+        assert_eq!(contactos, 0, "{caso}: no se creó el contacto");
     }
     assert_eq!(m.contar("mensajes", "true").await, 2, "no se guardó nada más");
 }

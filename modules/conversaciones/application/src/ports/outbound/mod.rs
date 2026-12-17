@@ -8,7 +8,7 @@ mod lectura;
 pub use encolado::{ColaDePlantillas, DestinoDePlantilla};
 pub use escritura::{
     CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ColaDeSalida, EntranteAGuardar, ErrorGuardar,
-    GuardarCambio, GuardarCanal, GuardarEntrante, GuardarLectura, GuardarLinea, GuardarNota,
+    ExisteLinea, GuardarCambio, GuardarCanal, GuardarEntrante, GuardarLectura, GuardarLinea, GuardarNota,
     GuardarPlantilla, GuardarReenvio, GuardarRespuesta, GuardarRespuestaRapida, MensajeCargado,
     MensajeGuardado, NotaGuardada, ReconocerEntrante,
 };

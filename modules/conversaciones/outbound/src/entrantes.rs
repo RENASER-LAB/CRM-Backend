@@ -6,7 +6,7 @@ use crate::auditoria::{self, ENTIDAD_MENSAJE};
 use crate::escritura::EscrituraChatsPg;
 use conversaciones_application::EntranteRegistrado;
 use conversaciones_application::ports::outbound::{
-    EntranteAGuardar, ErrorGuardar, GuardarEntrante, ReconocerEntrante,
+    EntranteAGuardar, ErrorGuardar, ExisteLinea, GuardarEntrante, ReconocerEntrante,
 };
 use conversaciones_domain::{IdExterno, MensajeNuevo};
 use kernel::{Autor, CanalId, ConversacionId, EmpresaId, ErrorAlmacen, MensajeId};
@@ -68,6 +68,24 @@ async fn existente(
         .await
         .map_err(error_almacen)?;
     Ok(fila.map(|(c, m)| (ConversacionId::desde(c), MensajeId::desde(m))))
+}
+
+impl ExisteLinea for EscrituraChatsPg {
+    /// Una lectura en la transacción de la empresa: hay fila en `lineas_whatsapp` con ese canal. La seguridad por fila esconde las
+    /// de otra empresa y un canal de otra red no tiene fila.
+    async fn existe_linea(&self, empresa: EmpresaId, linea: CanalId) -> Result<bool, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM conversaciones.lineas_whatsapp WHERE empresa_id = $1 AND canal_id = $2)",
+        )
+        .bind(empresa.valor())
+        .bind(linea.valor())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(existe)
+    }
 }
 
 impl ReconocerEntrante for EscrituraChatsPg {

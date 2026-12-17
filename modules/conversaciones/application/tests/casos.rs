@@ -658,6 +658,22 @@ async fn un_entrante_roto_no_crea_nada_ni_siquiera_el_contacto() {
             "el contacto solo se crea cuando todo lo demás sirve"
         )
     });
+    // Un número que no es una línea de la empresa (de otro canal, o de otra empresa) no crea nada, ni el contacto.
+    let otro_canal = CanalId::desde(Uuid::from_u128(0x99));
+    for (empresa, linea) in [(EMPRESA, otro_canal), (OTRA_EMPRESA, LINEA)] {
+        assert_eq!(
+            r.recibir_mensaje(empresa, linea, entrante("k", "+51987654321"))
+                .await
+                .unwrap_err(),
+            ErrorChats::LineaNoExiste
+        );
+    }
+    m.con(|d| {
+        assert_eq!(
+            (d.chats.len(), d.mensajes.len(), d.llamadas_a_contactos),
+            (0, 0, 0)
+        )
+    });
     // Empresa suspendida o inexistente.
     m.con(|d| d.empresas.insert(EMPRESA, EstadoEmpresa::Suspendida));
     assert_eq!(

@@ -11,7 +11,7 @@ use conversaciones_api::{
 use conversaciones_application::ports::outbound::{
     CargarChat, CargarMensaje, CargarPlantilla, ChatCargado, ColaDePlantillas, ColaDeSalida,
     ConsultaAsesores, ConsultaEmpresa, ContactoDelChat, ContactosDelChat, DestinoDePlantilla,
-    EntranteAGuardar, ErrorContacto, ErrorGuardar, EstadoEmpresa, FiltroCanales, FiltroLectura,
+    EntranteAGuardar, ErrorContacto, ErrorGuardar, EstadoEmpresa, ExisteLinea, FiltroCanales, FiltroLectura,
     GuardarCambio, GuardarCanal, GuardarEntrante, GuardarLectura, GuardarLinea, GuardarNota,
     GuardarPlantilla, GuardarReenvio, GuardarRespuesta, GuardarRespuestaRapida, LeerBandeja, LeerCanales,
     LeerChat, LeerLineas, LeerMarcasVisibles, LeerPlantillas, LeerRespuestasRapidas, MensajeCargado,
@@ -469,6 +469,13 @@ impl GuardarNota for Mundo {
                 creado_en: d.ahora.unwrap(),
             })
         })
+    }
+}
+
+impl ExisteLinea for Mundo {
+    /// Los dos números de la empresa de prueba (`LINEA` y `LINEA_B`); cualquier otro canal o empresa no es una línea.
+    async fn existe_linea(&self, empresa: EmpresaId, linea: CanalId) -> Result<bool, ErrorAlmacen> {
+        Ok(empresa == EMPRESA && (linea == LINEA || linea == LINEA_B))
     }
 }
 

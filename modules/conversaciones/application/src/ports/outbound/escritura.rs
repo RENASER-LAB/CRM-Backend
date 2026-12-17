@@ -136,6 +136,17 @@ pub trait GuardarNota: Send + Sync {
     ) -> impl Future<Output = Result<NotaGuardada, ErrorGuardar>> + Send;
 }
 
+/// Saber si un canal es un número de WhatsApp de la empresa, sin escribir nada.
+pub trait ExisteLinea: Send + Sync {
+    /// ¿La empresa tiene un número de WhatsApp con ese canal? Un canal inexistente, de otra empresa o de otra red (Facebook,
+    /// Instagram, TikTok) no es un número. Lo pregunta la recepción de mensajes antes de crear el contacto.
+    fn existe_linea(
+        &self,
+        empresa: EmpresaId,
+        linea: CanalId,
+    ) -> impl Future<Output = Result<bool, ErrorAlmacen>> + Send;
+}
+
 /// Reconocer un mensaje entrante sin escribir nada.
 pub trait ReconocerEntrante: Send + Sync {
     /// Busca, entre los mensajes de esa línea, el que tiene ese `id_externo`: su chat y su id.
