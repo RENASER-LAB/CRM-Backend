@@ -27,6 +27,18 @@ pub enum ErrorPublicacion {
     /// Una lámina sigue sin archivo: no se puede mandar a aprobar una publicación incompleta.
     #[error("la lámina {orden} todavía no tiene su imagen")]
     LaminaSinArchivo { orden: u16 },
+    /// Coordinación (o el sistema) pidió un cambio de estado de la publicación que su estado actual no admite (spec 023).
+    #[error("una publicación en «{desde}» no puede pasar a «{hacia}»")]
+    CambioDeEstado {
+        desde: &'static str,
+        hacia: &'static str,
+    },
+    /// Un destino no puede hacer ese movimiento desde su estado (máquina de estados del destino, 023-R14).
+    #[error("un destino en «{desde}» no puede pasar a «{hacia}»")]
+    TransicionDeDestino {
+        desde: &'static str,
+        hacia: &'static str,
+    },
 }
 
 impl ErrorPublicacion {

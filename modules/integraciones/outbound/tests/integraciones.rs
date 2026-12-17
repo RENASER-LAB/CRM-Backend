@@ -27,7 +27,10 @@ async fn pool_migrado() -> Option<PgPool> {
     for (migrador, esquema) in [
         (empresas_outbound::migraciones(), empresas_outbound::ESQUEMA),
         (usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA),
-        (integraciones_outbound::migraciones(), integraciones_outbound::ESQUEMA),
+        (
+            integraciones_outbound::migraciones(),
+            integraciones_outbound::ESQUEMA,
+        ),
     ] {
         bd::migrar(&dueno, migrador, esquema).await.unwrap();
     }
@@ -45,17 +48,21 @@ async fn empresa_con_membresia(pool: &PgPool) -> (EmpresaId, Uuid) {
             .await
             .unwrap();
     let empresa = EmpresaId::desde(empresa);
-    let usuario: Uuid = sqlx::query_scalar("INSERT INTO usuarios.usuarios (email, nombre) VALUES ($1, 'Persona') RETURNING id")
-        .bind(format!("int-{sufijo}@prueba.test"))
-        .fetch_one(pool)
-        .await
-        .unwrap();
+    let usuario: Uuid = sqlx::query_scalar(
+        "INSERT INTO usuarios.usuarios (email, nombre) VALUES ($1, 'Persona') RETURNING id",
+    )
+    .bind(format!("int-{sufijo}@prueba.test"))
+    .fetch_one(pool)
+    .await
+    .unwrap();
     let mut tx = transaccion_de(pool, empresa).await.unwrap();
-    let rol: Uuid = sqlx::query_scalar("INSERT INTO usuarios.roles (empresa_id, nombre) VALUES ($1, 'Propio') RETURNING id")
-        .bind(empresa.valor())
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
+    let rol: Uuid = sqlx::query_scalar(
+        "INSERT INTO usuarios.roles (empresa_id, nombre) VALUES ($1, 'Propio') RETURNING id",
+    )
+    .bind(empresa.valor())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     let membresia: Uuid = sqlx::query_scalar(
         "INSERT INTO usuarios.membresias (empresa_id, usuario_id, rol_id, nombre) VALUES ($1, $2, $3, 'Persona') RETURNING id",
     )
@@ -70,7 +77,12 @@ async fn empresa_con_membresia(pool: &PgPool) -> (EmpresaId, Uuid) {
 }
 
 /// Inserta una integración de Meta en `empresa` conectada por `membresia`, en una transacción fijada a `fijada`.
-async fn insertar(pool: &PgPool, fijada: EmpresaId, empresa: EmpresaId, membresia: Uuid) -> Result<Uuid, sqlx::Error> {
+async fn insertar(
+    pool: &PgPool,
+    fijada: EmpresaId,
+    empresa: EmpresaId,
+    membresia: Uuid,
+) -> Result<Uuid, sqlx::Error> {
     let mut tx = transaccion_de(pool, fijada).await.unwrap();
     let id = sqlx::query_scalar(
         "INSERT INTO integraciones.integraciones
@@ -128,9 +140,17 @@ async fn no_se_escribe_en_otra_empresa_ni_con_la_membresia_de_otra() {
     let (a, membresia_a) = empresa_con_membresia(&pool).await;
     let (b, membresia_b) = empresa_con_membresia(&pool).await;
     let ajena = insertar(&pool, a, b, membresia_b).await.unwrap_err();
-    assert_eq!(codigo(&ajena), "42501", "la política rechaza una fila de otra empresa: {ajena}");
+    assert_eq!(
+        codigo(&ajena),
+        "42501",
+        "la política rechaza una fila de otra empresa: {ajena}"
+    );
     let mezclada = insertar(&pool, a, a, membresia_b).await.unwrap_err();
-    assert_eq!(codigo(&mezclada), "23503", "la membresía tiene que ser de la misma empresa: {mezclada}");
+    assert_eq!(
+        codigo(&mezclada),
+        "23503",
+        "la membresía tiene que ser de la misma empresa: {mezclada}"
+    );
 }
 
 #[tokio::test]
