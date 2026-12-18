@@ -80,6 +80,8 @@ members = [
     "modules/captacion/inbound",
     "modules/captacion/outbound",
     "modules/webhooks/api",
+    "modules/webhooks/domain",
+    "modules/webhooks/inbound",
     "modules/webhooks/application",
     "modules/webhooks/outbound",
     "modules/integraciones/outbound",
@@ -214,6 +216,8 @@ captacion-application = { path = "modules/captacion/application" }
 captacion-inbound = { path = "modules/captacion/inbound" }
 captacion-outbound = { path = "modules/captacion/outbound" }
 webhooks-api = { path = "modules/webhooks/api" }
+webhooks-domain = { path = "modules/webhooks/domain" }
+webhooks-inbound = { path = "modules/webhooks/inbound" }
 webhooks-application = { path = "modules/webhooks/application" }
 webhooks-outbound = { path = "modules/webhooks/outbound" }
 integraciones-outbound = { path = "modules/integraciones/outbound" }
