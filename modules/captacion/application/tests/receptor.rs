@@ -44,6 +44,8 @@ impl Campanas for CampanasFalsas {
             marca: MarcaId::desde(Uuid::from_u128(3)),
             producto: Uuid::from_u128(4),
             fecha_evento: Some(Uuid::from_u128(5)),
+            cuenta: Some(Uuid::from_u128(6)),
+            pixel: Some(Uuid::from_u128(7)),
             codigo: CODIGO.into(),
             consentimiento: Some(ConsentimientoCampana {
                 version: "v1".into(),
@@ -81,7 +83,12 @@ impl Campanas for CampanasFalsas {
         Ok(Evaluado {
             nombre: "Ana".into(),
             telefono: format!("+51{telefono}"),
-            correo: None,
+            correo: e
+                .respuestas
+                .iter()
+                .flat_map(|(_, v)| v)
+                .find(|x| x.contains('@'))
+                .cloned(),
             respuestas: e
                 .respuestas
                 .iter()
@@ -306,6 +313,7 @@ fn pedido(registro: Uuid, completo: bool, telefono: &str) -> PedidoRegistro {
         calificado_navegador: Some(false),
         puntaje_navegador: None,
         ip: Some("203.0.113.7".into()),
+        agente: Some("Navegador de prueba".into()),
         dominio: None,
     }
 }
@@ -783,4 +791,50 @@ async fn agotar_la_recuperacion_no_pide_un_registro_nuevo() {
         Err(ErrorRecepcion::Almacen(ErrorAlmacen::NoDisponible))
     );
     assert_eq!(s.seguimiento.llamadas.load(Ordering::SeqCst), 1);
+}
+
+/// La recuperación usa los identificadores originales y conserva solamente los hashes de contacto en las conversiones.
+#[tokio::test]
+async fn conversiones_conservan_ids_y_normalizan_contacto_antes_de_encolar() {
+    // Aceptación: 024-A38
+    // Seguridad: el teléfono y el correo en claro nunca aparecen en las conversiones.
+    let s = servicio();
+    let mut p = pedido(Uuid::now_v7(), true, "987654321");
+    p.respuestas
+        .push((Uuid::from_u128(12), vec![" Ana@EXAMPLE.test  ".into()]));
+    p.origen.fbp = Some("fb.1.123.456".into());
+    p.origen.fbc = Some("fb.1.234.567".into());
+    s.recibir(p.clone()).await.unwrap();
+    p.event_ids = EventIds::default();
+    s.recibir(p).await.unwrap();
+    let filas = s.salida.filas.lock().unwrap();
+    assert_eq!(filas.len(), 3);
+    for ((tipo, _), (contenido, _, _)) in filas.iter() {
+        if tipo == "RegistroCompleto" {
+            continue;
+        }
+        assert!(!contenido.contains("987654321") && !contenido.contains('@'));
+        let evento: serde_json::Value = serde_json::from_str(contenido).unwrap();
+        let (nombre, id) = if tipo == "MetaLead" {
+            ("Lead", "ev-lead")
+        } else {
+            ("CompleteRegistration", "ev-cr")
+        };
+        assert_eq!(evento["event_name"], nombre);
+        assert_eq!(evento["event_id"], id);
+        assert_eq!(
+            evento["ph"],
+            "ca3aa181df6be91bcad829fb33c2e39355182dd55eb4c9c807785059a0e19812"
+        );
+        assert_eq!(
+            evento["em"],
+            "ffc4b5d8fdf3544b2b24dba46e76a12a1fffb6d7561509033b0ea5eef0033eab"
+        );
+        assert_eq!(evento["client_user_agent"], "Navegador de prueba");
+        assert_eq!(evento["client_ip_address"], "203.0.113.7");
+        assert_eq!(evento["fbp"], "fb.1.123.456");
+        assert_eq!(evento["fbc"], "fb.1.234.567");
+        assert_eq!(evento["cuenta"], Uuid::from_u128(6).to_string());
+        assert_eq!(evento["pixel"], Uuid::from_u128(7).to_string());
+    }
 }

@@ -60,6 +60,7 @@ pub struct PedidoRegistro {
     pub puntaje_navegador: Option<i32>,
     /// La IP de la conexión (del proxy si `config` lo dice), nunca del cuerpo.
     pub ip: Option<String>,
+    pub agente: Option<String>,
     /// El dominio desde el que llegó (cabecera `Origin`), para la prueba.
     pub dominio: Option<String>,
 }
@@ -73,6 +74,8 @@ pub struct RegistroValidado {
     pub marca: Uuid,
     pub producto: Uuid,
     pub fecha_evento: Option<Uuid>,
+    pub cuenta: Option<Uuid>,
+    pub pixel: Option<Uuid>,
     pub codigo: String,
     pub nombre: String,
     pub telefono: String,
@@ -81,6 +84,7 @@ pub struct RegistroValidado {
     pub consentimiento_texto: String,
     pub consentimiento_cubre: Vec<(String, String)>,
     pub ip: Option<String>,
+    pub agente: Option<String>,
     pub origen: OrigenPedido,
     pub respuestas: Vec<(Uuid, Vec<String>)>,
     pub calificado: Option<bool>,
@@ -340,6 +344,8 @@ where
             marca: datos.marca.valor(),
             producto: datos.producto,
             fecha_evento: datos.fecha_evento,
+            cuenta: datos.cuenta,
+            pixel: datos.pixel,
             codigo: datos.codigo,
             nombre: eval.nombre,
             telefono: eval.telefono,
@@ -357,6 +363,7 @@ where
                 })
                 .collect(),
             ip: p.ip,
+            agente: campo_de_origen(p.agente),
             origen: OrigenPedido {
                 utm_source: campo_de_origen(o.utm_source),
                 utm_medium: campo_de_origen(o.utm_medium),
@@ -504,6 +511,9 @@ where
                 "event_name": nombre,
                 "event_id": event_id.unwrap_or_else(|| Uuid::now_v7().to_string()),
                 "campana": r.campana,
+                "cuenta": r.cuenta,
+                "pixel": r.pixel,
+                "client_user_agent": r.agente,
                 "ph": hash(&telefono),
                 "em": correo,
                 "fbp": r.origen.fbp,

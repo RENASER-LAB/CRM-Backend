@@ -20,6 +20,8 @@ pub struct DatosCampana {
     pub marca: MarcaId,
     pub producto: Uuid,
     pub fecha_evento: Option<Uuid>,
+    pub cuenta: Option<Uuid>,
+    pub pixel: Option<Uuid>,
     pub codigo: String,
     pub consentimiento: Option<ConsentimientoCampana>,
     pub plantilla_confirmacion: Option<String>,

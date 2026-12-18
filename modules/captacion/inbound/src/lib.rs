@@ -185,6 +185,7 @@ async fn recibir<R: RecibirRegistros>(
         calificado_navegador: d.calificado,
         puntaje_navegador: d.puntaje,
         ip,
+        agente: cabecera(&h, &header::USER_AGENT),
         dominio,
     };
     match r.registros.recibir(pedido).await {

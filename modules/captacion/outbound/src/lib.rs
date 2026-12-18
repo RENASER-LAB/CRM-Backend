@@ -39,6 +39,8 @@ impl<R: RegistroEnCampanas> Campanas for CampanasPorApi<R> {
                 marca: d.marca,
                 producto: d.producto,
                 fecha_evento: d.fecha_evento,
+                cuenta: d.cuenta,
+                pixel: d.pixel,
                 codigo: d.codigo,
                 consentimiento: d.consentimiento.map(|c| ConsentimientoCampana {
                     version: c.version,
