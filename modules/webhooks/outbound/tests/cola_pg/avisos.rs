@@ -228,6 +228,7 @@ async fn duplicados_reservas_suspension_y_reproceso_con_retencion() {
     assert_eq!(t.una_vuelta(despues).await.unwrap(), 1);
     cola.guardar(&lote).await.unwrap();
     assert_eq!(t.una_vuelta(despues).await.unwrap(), 0);
+    cruce_con_declaracion(&cola, empresa, despues).await;
     // Aceptación: 024-A81
     retencion(&pool, &cola, empresa).await;
     cola.guardar(&[recibido(otra)]).await.unwrap();
@@ -237,4 +238,38 @@ async fn duplicados_reservas_suspension_y_reproceso_con_retencion() {
     assert_eq!(t.una_vuelta(despues + Duration::seconds(29)).await.unwrap(), 0);
     assert_eq!(t.una_vuelta(despues + Duration::seconds(30)).await.unwrap(), 1);
     assert_eq!(t.una_vuelta(despues + Duration::days(1)).await.unwrap(), 0);
+}
+
+/// La declaración puede llegar después de leer la campaña, antes de cerrar el intento.
+async fn cruce_con_declaracion(cola: &AvisosPg, empresa: EmpresaId, ahora: OffsetDateTime) {
+    // Aceptación: 024-A80
+    cola.guardar(&[recibido(empresa)]).await.unwrap();
+    let reserva = cola
+        .tomar(ahora, 1, Duration::minutes(5))
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    cola.reprocesar(empresa).await.unwrap();
+    // La reserva sigue activa. El segundo trabajador no puede duplicar la entrega en curso.
+    assert!(
+        cola.tomar(ahora, 1, Duration::minutes(5))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    cola.concluir(&reserva, ahora, Some("sin_consentimiento_declarado"), None)
+        .await
+        .unwrap();
+    let nuevas = cola.tomar(ahora, 1, Duration::minutes(5)).await.unwrap();
+    assert_eq!(nuevas.len(), 1, "la declaración concurrente no debe perderse");
+    assert_eq!(nuevas[0].intento, 1);
+    cola.reprocesar(empresa).await.unwrap();
+    cola.concluir(&nuevas[0], ahora, None, None).await.unwrap();
+    assert!(
+        cola.tomar(ahora + Duration::days(1), 1, Duration::minutes(5))
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }

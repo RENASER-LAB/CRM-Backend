@@ -11,6 +11,8 @@ pub struct ReservaAviso {
     pub id: Uuid,
     pub aviso: Aviso,
     pub intento: i16,
+    /// Versión al tomar. Permite reconocer una declaración que llegó mientras se leía la campaña.
+    pub version: i64,
     pub vence: OffsetDateTime,
 }
 

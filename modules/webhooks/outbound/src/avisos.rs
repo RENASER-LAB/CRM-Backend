@@ -64,7 +64,29 @@ const TOMAR: &str = "WITH lote AS (
     UPDATE webhooks.webhooks_recibidos a
     SET intentos = a.intentos + 1, proximo_intento_en = $1 + make_interval(secs => $3), error = NULL
     FROM lote WHERE lote.id = a.id
-    RETURNING a.id, a.empresa_id, a.id_externo, a.contenido::text AS contenido, a.intentos, a.proximo_intento_en";
+    RETURNING a.id, a.empresa_id, a.id_externo, a.contenido::text AS contenido, a.intentos,
+              a.proximo_intento_en, a.xmin::text::bigint AS version";
+
+// PostgreSQL 18 §5.6. La versión solo se compara durante el arriendo. Si la campaña se vinculó en ese lapso,
+// un resultado anterior a la declaración no debe quedar detenido. Un éxito en curso se conserva siempre.
+const CONCLUIR: &str = "UPDATE webhooks.webhooks_recibidos a
+    SET procesado_en = CASE WHEN $4::text IS NULL THEN $5::timestamptz END,
+        (intentos, error, proximo_intento_en) = (
+            SELECT CASE WHEN revisar THEN 0 ELSE a.intentos END,
+                   CASE WHEN revisar THEN NULL ELSE $4 END,
+                   CASE WHEN revisar THEN now() ELSE $6::timestamptz END
+            FROM (SELECT a.xmin::text::bigint <> $7
+                  AND $4 IN ('sin_consentimiento_declarado','sin_campana') AS revisar) AS cruce)
+    WHERE id = $1 AND intentos = $2 AND proximo_intento_en = $3 AND procesado_en IS NULL";
+
+// Si el aviso sigue reservado, actualizar la versión basta. No se adelanta su vencimiento.
+const REPROCESAR: &str = "UPDATE webhooks.webhooks_recibidos
+    SET intentos = CASE WHEN error IS NULL THEN intentos ELSE 0 END,
+        proximo_intento_en = CASE WHEN error IS NULL THEN proximo_intento_en ELSE now() END,
+        error = NULL
+    WHERE empresa_id = $1 AND procesado_en IS NULL AND recibido_en >= now() - interval '90 days'
+        AND (error IN ('sin_consentimiento_declarado','sin_campana')
+             OR (error IS NULL AND intentos > 0 AND proximo_intento_en IS NOT NULL))";
 
 #[derive(FromRow)]
 struct Tomado {
@@ -73,6 +95,7 @@ struct Tomado {
     id_externo: String,
     contenido: String,
     intentos: i16,
+    version: i64,
     proximo_intento_en: OffsetDateTime,
 }
 
@@ -143,6 +166,7 @@ impl ColaDeAvisos for AvisosPg {
             .map(|f| ReservaAviso {
                 id: f.id,
                 intento: f.intentos,
+                version: f.version,
                 vence: f.proximo_intento_en,
                 aviso: Aviso {
                     empresa: EmpresaId::desde(f.empresa_id),
@@ -161,11 +185,17 @@ impl ColaDeAvisos for AvisosPg {
         error: Option<&'static str>,
         proximo: Option<OffsetDateTime>,
     ) -> Result<(), ErrorAlmacen> {
-        sqlx::query("UPDATE webhooks.webhooks_recibidos
-            SET procesado_en = CASE WHEN $4::text IS NULL THEN $5::timestamptz END, error = $4, proximo_intento_en = $6
-            WHERE id = $1 AND intentos = $2 AND proximo_intento_en = $3 AND procesado_en IS NULL")
-            .bind(fila.id).bind(fila.intento).bind(fila.vence).bind(error).bind(ahora).bind(proximo)
-            .execute(&self.pool).await.map_err(error_almacen)?;
+        sqlx::query(CONCLUIR)
+            .bind(fila.id)
+            .bind(fila.intento)
+            .bind(fila.vence)
+            .bind(error)
+            .bind(ahora)
+            .bind(proximo)
+            .bind(fila.version)
+            .execute(&self.pool)
+            .await
+            .map_err(error_almacen)?;
         Ok(())
     }
 
@@ -192,15 +222,11 @@ impl ReprocesarAvisos for AvisosPg {
         empresa: EmpresaId,
     ) -> std::pin::Pin<Box<dyn Future<Output = Result<(), ErrorAlmacen>> + Send + '_>> {
         Box::pin(async move {
-            sqlx::query(
-            "UPDATE webhooks.webhooks_recibidos SET intentos = 0, error = NULL, proximo_intento_en = now()
-            WHERE empresa_id = $1 AND error IN ('sin_consentimiento_declarado','sin_campana') AND procesado_en IS NULL
-            AND recibido_en >= now() - interval '90 days'",
-        )
-        .bind(empresa.valor())
-        .execute(&self.pool)
-        .await
-        .map_err(error_almacen)?;
+            sqlx::query(REPROCESAR)
+                .bind(empresa.valor())
+                .execute(&self.pool)
+                .await
+                .map_err(error_almacen)?;
             Ok(())
         })
     }
