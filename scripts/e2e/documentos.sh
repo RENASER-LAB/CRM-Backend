@@ -83,9 +83,15 @@ SQL
   [[ $(jq -r '.["embeddings.pedidos"] // 0' <<<"$RESUMEN") -ge 1 && $(jq -r '.["embeddings.sin_clave"] // 0' <<<"$RESUMEN") -eq 0 ]] \
     && echo "  ✔ el falso de embeddings recibió los pedidos con la clave del archivo" \
     || { echo "  ✘ el falso de embeddings no recibió pedidos con la clave ($RESUMEN)"; FALLAS=$((FALLAS+1)); }
-  [[ $(sql_empresa "$LOG" <<<"SELECT count(*) FROM ia.ia_ejecuciones WHERE agente = 'embeddings' AND estado = 'terminada';") -ge 1 ]] \
-    && echo "  ✔ el consumo de los vectores quedó en ia_ejecuciones" \
-    || { echo "  ✘ no quedó la ejecución de los vectores"; FALLAS=$((FALLAS+1)); }
+  local llamadas
+  llamadas=$(sql_empresa "$LOG" <<'SQL'
+SELECT count(*)
+  FROM ia.ia_ejecuciones e JOIN ia.ia_llamadas l ON l.empresa_id = e.empresa_id AND l.ejecucion_id = e.id
+  WHERE e.agente = 'embeddings' AND e.estado = 'terminada' AND e.tokens_entrada > 0
+    AND l.herramienta = 'modelo_embeddings' AND l.autorizada AND l.resultado = 'ok';
+SQL
+)
+  comprobar "el consumo y la llamada de cada pedido quedaron registrados" "$(contador embeddings.pedidos)" "$llamadas"
   # Aceptación: 025-R11 — Rosa (Administradora) lista; Gerencia, a la que Rosa le recortó los permisos más arriba, no tiene
   # `documentos:ver` ni `documentos:manejar` (403); otra empresa es 404; sin token, 401.
   pedir_como "$ROSA2" GET "/v1/empresas/$LOG/documentos"; esperar "el Administrador lista los documentos" 200 '(.datos | length) > 0' true
