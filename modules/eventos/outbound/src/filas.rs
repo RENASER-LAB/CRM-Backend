@@ -27,13 +27,12 @@ macro_rules! columnas_de_inscripcion {
 pub(crate) use columnas_de_inscripcion;
 
 /// La condición de quienes de verdad esperan, para una consulta con `eventos.lista_espera l`: sin los que ya tienen una
-/// inscripción no cancelada en esa fecha, cuya oferta quedó cumplida (aclarado 8 del dueño). Es el único lugar donde se deduce
+/// inscripción en esa fecha. Cancelar libera el cupo y mantiene la oferta consumida (#71). Aquí se deduce
 /// «cumplida»; la usan inscribir, ofrecer y la lectura.
 macro_rules! sin_cumplidas {
     () => {
         "NOT EXISTS (SELECT 1 FROM eventos.inscripciones i
-           WHERE i.empresa_id = l.empresa_id AND i.fecha_evento_id = l.fecha_evento_id AND i.contacto_id = l.contacto_id
-             AND i.estado <> 'cancelada')"
+           WHERE i.empresa_id = l.empresa_id AND i.fecha_evento_id = l.fecha_evento_id AND i.contacto_id = l.contacto_id)"
     };
 }
 pub(crate) use sin_cumplidas;

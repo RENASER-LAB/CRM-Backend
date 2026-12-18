@@ -149,7 +149,7 @@ pub trait GuardarEvento: Send + Sync {
 /// `eventos_domain::cupos_libres` (la oferta vigente del propio contacto no cuenta), asigna el código (siguiente número del
 /// prefijo dentro de la empresa), crea el pedido de ventas si no es gratis (un ítem de cantidad `1 + acompañantes`: cada persona
 /// paga, aclarado 17), arma la inscripción con `Inscripcion::registrar` y la guarda. La fila de la lista de espera no se toca: su
-/// oferta queda cumplida porque el contacto ya tiene una inscripción no cancelada en esa fecha (aclarado 8 del dueño).
+/// oferta queda cumplida porque el contacto ya tiene una inscripción en esa fecha, aunque luego cancele (#71).
 /// `ofrecer_siguiente`, los cupos y la cola ignoran a esas personas.
 #[derive(Debug, Clone)]
 pub struct NuevaInscripcionPedida {
