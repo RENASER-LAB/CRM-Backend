@@ -136,7 +136,7 @@ Antes de crear una función, un tipo, un trabajo en segundo plano o un script, b
 
 | Para | Usa | Dónde |
 |---|---|---|
-| Conectar, migrar por esquema y transacción con empresa fijada (RLS) | `bd::conectar`, `bd::migrar`, `bd::transaccion_de` | `platform/src/bd.rs` |
+| Conectar, migrar por esquema y transacción con empresa fijada (RLS) | `bd::conectar`, `bd::migrar`, `bd::migrar_hasta`, `bd::transaccion_de` | `platform/src/bd.rs` |
 | Traducir errores de SQLx (no disponible, única, foránea) | `bd::error_almacen`, `viola_unica`, `viola_foranea` | `platform/src/bd.rs` |
 | Error HTTP común y extractores que validan | `ErrorHttp`, `JsonValido`, `ConsultaValida`, `RutaValida` | `platform/src/http.rs` |
 | Capas de resiliencia (tiempo máximo, id de pedido, trazas) y salud | `http::con_capas`, `rutas_salud`, `senal_de_apagado` | `platform/src/http.rs` |
