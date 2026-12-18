@@ -51,6 +51,7 @@ captacion-application.workspace = true
 captacion-inbound.workspace = true
 captacion-outbound.workspace = true
 webhooks-application.workspace = true
+webhooks-inbound.workspace = true
 webhooks-outbound.workspace = true
 notificaciones-api.workspace = true
 notificaciones-domain.workspace = true

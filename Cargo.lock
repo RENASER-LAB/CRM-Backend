@@ -421,6 +421,7 @@ dependencies = [
  "uuid",
  "ventas-api",
  "ventas-outbound",
+ "webhooks-api",
  "zip",
 ]
 
@@ -455,14 +456,25 @@ dependencies = [
 name = "captacion-outbound"
 version = "0.1.0"
 dependencies = [
+ "anuncios-api",
+ "axum",
  "campanas-api",
  "captacion-application",
  "conversaciones-api",
+ "empresas-outbound",
  "eventos-api",
  "kernel",
+ "plataforma",
  "seguimiento-api",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tokio",
  "uuid",
  "webhooks-api",
+ "webhooks-application",
+ "webhooks-outbound",
 ]
 
 [[package]]
@@ -820,6 +832,7 @@ dependencies = [
  "ventas-inbound",
  "ventas-outbound",
  "webhooks-application",
+ "webhooks-inbound",
  "webhooks-outbound",
 ]
 
@@ -4351,17 +4364,43 @@ name = "webhooks-application"
 version = "0.1.0"
 dependencies = [
  "kernel",
+ "serde_json",
  "time",
  "tokio",
  "tracing",
  "uuid",
  "webhooks-api",
+ "webhooks-domain",
+]
+
+[[package]]
+name = "webhooks-domain"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "hmac",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "webhooks-inbound"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "kernel",
+ "plataforma",
+ "serde",
+ "time",
+ "uuid",
+ "webhooks-application",
 ]
 
 [[package]]
 name = "webhooks-outbound"
 version = "0.1.0"
 dependencies = [
+ "conversaciones-api",
+ "empresas-api",
  "empresas-outbound",
  "kernel",
  "plataforma",

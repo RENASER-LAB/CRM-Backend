@@ -605,8 +605,8 @@ pub fn aplicacion_completa(
         &mensajeria,
         &eventos.inscripciones,
         dir_archivos.as_ref(),
-        captacion,
-    );
+        (captacion, apagado.as_ref()),
+    )?;
     let salida = apagado.and_then(|a| {
         let generador = campanas
             .generador
@@ -617,12 +617,18 @@ pub fn aplicacion_completa(
             captacion.intervalo_salida,
             a,
         );
-        match (salida, generador) {
-            (Some(s), Some(g)) => Some(tokio::spawn(async move {
-                let _ = tokio::join!(s, g);
-            })),
-            (s, g) => s.or(g),
-        }
+        let mut tareas = campanas.trabajos_meta;
+        tareas.extend(salida);
+        tareas.extend(generador);
+        (!tareas.is_empty()).then(|| {
+            tokio::spawn(async move {
+                for tarea in tareas {
+                    if tarea.await.is_err() {
+                        tracing::error!("un trabajador de campañas terminó de forma inesperada");
+                    }
+                }
+            })
+        })
     });
     // Ventas (spec 020): productos, pedidos, enlaces, pagos con captura y reembolsos.
     let (comandos_ventas, consultas_ventas) =

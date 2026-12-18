@@ -3,6 +3,8 @@
 //! los otros por su API pública; aquí solo se conectan. Las rutas con sesión van en [`Campanas::protegidas`] y las públicas
 //! (`/l/…`), fuera de `exigir_sesion`, en [`Campanas::publicas`].
 
+mod meta;
+
 use crate::trabajador_publicaciones::{ConfigTrabajador, Resultado, lanzar};
 use crate::{
     ComandosDeSeguimiento, ConsultasDeEmpresas, MensajeriaDeChats, PersonasConMarcas, personas_con_marcas,
@@ -169,6 +171,7 @@ type Generador = generador_application::Servicio<
 
 /// Lo que la 024 suma a la aplicación.
 pub struct Campanas {
+    pub trabajos_meta: Vec<JoinHandle<()>>,
     pub generador: Option<Arc<Generador>>,
     pub protegidas: Router,
     pub publicas: Router,
@@ -184,8 +187,8 @@ pub fn servicios_de_campanas(
     mensajeria: &Arc<MensajeriaDeChats>,
     inscripciones: &Arc<crate::eventos::ComandosDeInscripcionesArmados>,
     dir_archivos: Option<&PathBuf>,
-    config: &Captacion,
-) -> Campanas {
+    (config, apagado): (&Captacion, Option<&watch::Receiver<bool>>),
+) -> Result<Campanas, identidad_outbound::ErrorConfig> {
     let marcas_anuncios = || anuncios_outbound::MarcasVisiblesDeUsuarios(personas_con_marcas(pool, empresas));
     let consultas_anuncios = Arc::new(ServicioConsultasAnuncios::nuevo(
         LecturaAnunciosPg::nuevo(pool.clone()),
@@ -207,7 +210,8 @@ pub fn servicios_de_campanas(
     let marcas_c = || campanas_outbound::MarcasVisiblesDeUsuarios(personas_con_marcas(pool, empresas));
     let clave = clave_prueba(config);
     let comandos_campanas = Arc::new(ServicioComandosCampanas(PuertosComandos {
-        guardar: EscrituraCampanasPg::nuevo(pool.clone()),
+        guardar: EscrituraCampanasPg::nuevo(pool.clone())
+            .con_avisos(webhooks_outbound::AvisosPg::nuevo(pool.clone())),
         leer: LecturaCampanasPg::nuevo(pool.clone()),
         empresas: empresas_c(),
         marcas: marcas_c(),
@@ -262,11 +266,44 @@ pub fn servicios_de_campanas(
     }));
     let rutas_generador = generador_inbound::rutas(Arc::clone(&servicio), config.generador_local);
     let generador = config.generador_local.then_some(servicio);
+    let http = meta::cliente()?;
+    let local = config.meta.as_ref();
+    let (avisos, receptor_meta) = meta::rutas(pool, empresas, local);
+    let pixeles = Arc::new(anuncios_application::ServicioPixeles {
+        repo: LecturaAnunciosPg::nuevo(pool.clone()),
+        guardar: EscrituraAnunciosPg::nuevo(pool.clone()),
+        graph: anuncios_outbound::GraphPixel::nuevo(
+            http.clone(),
+            local.map(|m| m.base()).unwrap_or_default(),
+            local.map(|m| m.token.clone()).unwrap_or_default(),
+        ),
+        empresas: anuncios_outbound::EmpresasPorApi(Arc::clone(empresas)),
+        marcas: marcas_anuncios(),
+    });
+    let actualizar = Arc::new(campanas_application::ServicioPixel {
+        paginas: campanas_outbound::PaginasPixelPg(pool.clone()),
+        anuncios: campanas_outbound::PixelPorApi(Arc::clone(&pixeles)),
+        empresas: empresas_c(),
+        marcas: marcas_c(),
+        productos: productos(),
+    });
+    let trabajos_meta = meta::Servicios {
+        pool,
+        empresas,
+        seguimiento,
+        publico: &publico,
+        http,
+    }
+    .iniciar(config, apagado, Arc::clone(&actualizar));
     let protegidas = Router::new()
+        .merge(avisos)
+        .merge(anuncios_inbound::rutas_pixel(pixeles))
+        .merge(campanas_inbound::rutas_pixel(actualizar))
         .merge(rutas_generador)
         .merge(anuncios_inbound::rutas(comandos_anuncios, consultas_anuncios))
         .merge(campanas_inbound::rutas(comandos_campanas, consultas_campanas));
     let publicas = Router::new()
+        .merge(receptor_meta)
         .merge(campanas_inbound::rutas_publicas(publico))
         .merge(captacion_inbound::rutas(captacion_inbound::Receptor {
             registros: Arc::clone(&receptor),
@@ -275,12 +312,13 @@ pub fn servicios_de_campanas(
                 .as_deref()
                 .and_then(|c| HeaderName::from_bytes(c.as_bytes()).ok()),
         }));
-    Campanas {
+    Ok(Campanas {
+        trabajos_meta,
         generador,
         protegidas,
         publicas,
         receptor,
-    }
+    })
 }
 
 /// Cuántas filas procesó una vuelta de la cola de salida.
