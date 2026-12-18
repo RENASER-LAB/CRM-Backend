@@ -280,7 +280,12 @@ mod pruebas {
         };
         assert_eq!(
             quien(Permiso::CampanasVer),
-            ordenar(vec!["Gerencia", "Marketing", "Coordinación de marketing", "Administrador"])
+            ordenar(vec![
+                "Gerencia",
+                "Marketing",
+                "Coordinación de marketing",
+                "Administrador"
+            ])
         );
         for p in [
             Permiso::CampanasManejar,
