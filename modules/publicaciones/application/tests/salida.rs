@@ -179,7 +179,7 @@ async fn una_hora_pasada_no_se_acepta() {
             EMPRESA,
             PUB,
             DatosAprobacion {
-                programada_para: Some(ahora() - Duration::hours(1)),
+                programada_para: Some(ahora() - Duration::seconds(1)),
                 quitar: vec![],
             },
         )

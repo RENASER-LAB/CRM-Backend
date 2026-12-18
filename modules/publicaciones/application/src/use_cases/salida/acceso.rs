@@ -6,11 +6,7 @@ use crate::ports::outbound::{EstadoDeEmpresa, LeerMarcasVisibles};
 use crate::use_cases::marcas_del_actor::marcas_del_actor;
 use kernel::{Acceso, Actor, Autor, Cambios, EmpresaId, EventoAuditoria, MarcaId, Permiso};
 use serde_json::Value;
-use time::Duration;
 use uuid::Uuid;
-
-/// Cuánto antes de ahora se acepta una hora pedida como «no pasada»: lo que tarda el pedido en llegar.
-pub(crate) const TOLERANCIA_DE_HORA: Duration = Duration::minutes(1);
 
 /// Tope de caracteres de un error o un aviso de la red que se guarda o se muestra.
 pub(crate) const MAX_TEXTO_DE_RED: usize = 300;

@@ -3,7 +3,7 @@
 //! corta por [`DecidirPublicacion`], con su auditoría. Repetir el mismo pedido (`x-request-id`) devuelve cómo quedó sin repetir
 //! el efecto (023-R15). No llama a la red (ARCH-06). Los llama [`super::ServicioSalida`].
 
-use super::acceso::{TOLERANCIA_DE_HORA, evento, exigir_marca, exigir_para_cambiar};
+use super::acceso::{evento, exigir_marca, exigir_para_cambiar};
 use super::servicio::{AlmacenSalida, ServicioSalida};
 use crate::ports::inbound::salida::{DatosAprobacion, ErrorSalida, ResultadoSalida};
 use crate::ports::outbound::{
@@ -197,8 +197,7 @@ where
         }
     }
     let solo: Vec<DestinoParaSalir> = para_salir.into_iter().map(|(d, _)| d).collect();
-    validar_salida(&para_validar(&pieza), &solo, hora, ahora - TOLERANCIA_DE_HORA)
-        .map_err(ErrorSalida::NoPuedeSalir)?;
+    validar_salida(&para_validar(&pieza), &solo, hora, ahora).map_err(ErrorSalida::NoPuedeSalir)?;
     let aprobacion = Aprobacion {
         empresa,
         publicacion,

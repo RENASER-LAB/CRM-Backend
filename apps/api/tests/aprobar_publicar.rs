@@ -90,8 +90,11 @@ fn en(minutos: i64) -> String {
 }
 
 /// Fija el destino de Instagram en el feed a esa hora, como Marketing.
-async fn fijar(app: &Router, s: &Salida, p: Uuid, hora: &str) -> (StatusCode, Value) {
-    let cuerpo = json!({"destinos": [{"canal_id": s.canal, "ubicacion": "feed"}], "programada_para": hora});
+async fn fijar(app: &Router, s: &Salida, p: Uuid, hora: Option<&str>) -> (StatusCode, Value) {
+    let mut cuerpo = json!({"destinos": [{"canal_id": s.canal, "ubicacion": "feed"}]});
+    if let Some(hora) = hora {
+        cuerpo["programada_para"] = json!(hora);
+    }
     como(
         app,
         &s.e.marketing,
@@ -171,7 +174,7 @@ async fn marketing_fija_destinos_y_coordinacion_aprueba_con_su_hora_en_la_zona_d
     let Some((app, pool)) = app().await else { return };
     let s = salida(&app).await;
     let p = por_aprobar(&pool, &s.e).await;
-    let (st, v) = fijar(&app, &s, p, "2030-01-15T10:00:00-05:00").await;
+    let (st, v) = fijar(&app, &s, p, Some("2030-01-15T10:00:00-05:00")).await;
     assert_eq!(st, StatusCode::OK, "{v}");
     assert_eq!(v["destinos"][0]["estado"], "programada");
     let (st, v) = como(
@@ -219,7 +222,7 @@ async fn sin_destinos_o_con_hora_pasada_no_se_aprueba_y_se_dice_que_falta() {
             .unwrap()
             .contains("Elige al menos una cuenta.")
     );
-    let (st, v) = fijar(&app, &s, p, &en(-60)).await;
+    let (st, v) = fijar(&app, &s, p, Some(&en(-60))).await;
     assert_eq!(
         (st, v["error"]["mensaje"].as_str()),
         (
@@ -248,7 +251,7 @@ async fn dos_decisiones_a_la_vez_gana_una_y_despues_es_409() {
     let Some((app, pool)) = app().await else { return };
     let s = salida(&app).await;
     let p = por_aprobar(&pool, &s.e).await;
-    fijar(&app, &s, p, &en(30)).await;
+    fijar(&app, &s, p, Some(&en(30))).await;
     let ruta_aprobar = s.e.ruta(&format!("/{p}/aprobar"));
     let ruta_devolver = s.e.ruta(&format!("/{p}/devolver"));
     let aprobar = como(
@@ -297,7 +300,7 @@ async fn devolver_exige_una_nota_y_cancela_los_destinos() {
     let Some((app, pool)) = app().await else { return };
     let s = salida(&app).await;
     let p = por_aprobar(&pool, &s.e).await;
-    fijar(&app, &s, p, &en(30)).await;
+    fijar(&app, &s, p, Some(&en(30))).await;
     let ruta = s.e.ruta(&format!("/{p}/devolver"));
     let (st, v) = como(
         &app,
@@ -336,7 +339,7 @@ async fn repetir_el_mismo_pedido_no_repite_la_aprobacion_y_cada_comando_deja_su_
     let Some((app, pool)) = app().await else { return };
     let s = salida(&app).await;
     let p = por_aprobar(&pool, &s.e).await;
-    fijar(&app, &s, p, &en(30)).await;
+    fijar(&app, &s, p, Some(&en(30))).await;
     let id = format!("aprobar-{}", Uuid::new_v4().simple());
     let ruta = s.e.ruta(&format!("/{p}/aprobar"));
     for _ in 0..2 {
@@ -378,7 +381,7 @@ async fn solo_quien_pidio_la_pieza_puede_darle_salida_directa() {
     let Some((app, pool)) = app().await else { return };
     let s = salida(&app).await;
     let p = por_aprobar(&pool, &s.e).await;
-    assert_eq!(fijar(&app, &s, p, &en(30)).await.0, StatusCode::OK);
+    assert_eq!(fijar(&app, &s, p, Some(&en(30))).await.0, StatusCode::OK);
     let ruta = s.e.ruta(&format!("/{p}/salida-directa"));
     let (st, _) = como(&app, &s.coordinacion, Method::POST, &ruta, Some(json!({}))).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
@@ -401,7 +404,7 @@ async fn las_reglas_deciden_si_sale_directo_sin_coordinacion() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(v["formatos"][2], json!({"formato": "flyer", "requiere": true}));
     let p = por_aprobar(&pool, &s.e).await;
-    fijar(&app, &s, p, &en(30)).await;
+    fijar(&app, &s, p, Some(&en(30))).await;
     let (st, _) = como(
         &app,
         &s.coordinacion,
@@ -467,7 +470,7 @@ async fn lo_aprobado_sale_a_su_hora_en_el_simulador_y_se_mide() {
     let _turno = TURNO_DEL_PUBLICADOR.lock().await;
     let s = salida(&app).await;
     let p = por_aprobar(&pool, &s.e).await;
-    fijar(&app, &s, p, &en(0)).await;
+    fijar(&app, &s, p, None).await;
     let publicador = publicador(&pool, "");
     assert_eq!(
         publicar_hasta(&app, &s, p, &publicador).await["destinos"][0]["estado"],
@@ -530,7 +533,7 @@ async fn una_cuenta_que_falla_queda_fallida_con_su_razon_y_se_reintenta_a_mano()
     let s = salida(&app).await;
     let cuenta = s.cuenta.clone();
     let p = por_aprobar(&pool, &s.e).await;
-    fijar(&app, &s, p, &en(0)).await;
+    fijar(&app, &s, p, None).await;
     como(
         &app,
         &s.coordinacion,
@@ -593,7 +596,7 @@ async fn lo_incierto_se_verifica_y_queda_publicado_sin_duplicar() {
     let s = salida(&app).await;
     let cuenta = s.cuenta.clone();
     let p = por_aprobar(&pool, &s.e).await;
-    fijar(&app, &s, p, &en(0)).await;
+    fijar(&app, &s, p, None).await;
     como(
         &app,
         &s.coordinacion,
@@ -655,7 +658,7 @@ async fn cada_ruta_pide_su_permiso_y_lo_ajeno_es_404() {
             ..s.clone()
         },
         p,
-        &en(30),
+        Some(&en(30)),
     )
     .await;
     assert_eq!(st, StatusCode::FORBIDDEN, "Atención al cliente no programa");
@@ -697,7 +700,7 @@ async fn cada_ruta_pide_su_permiso_y_lo_ajeno_es_404() {
             ..s.clone()
         },
         p,
-        &en(30),
+        Some(&en(30)),
     )
     .await;
     assert_eq!(
@@ -713,7 +716,7 @@ async fn sin_el_permiso_de_aprobar_coordinacion_no_aprueba() {
     let Some((app, pool)) = app().await else { return };
     let s = salida(&app).await;
     let p = por_aprobar(&pool, &s.e).await;
-    fijar(&app, &s, p, &en(30)).await;
+    fijar(&app, &s, p, Some(&en(30))).await;
     let rol_id = rol(&app, &s.e.empresa, "Coordinación de marketing").await;
     let ruta = format!("/v1/empresas/{}/roles/{rol_id}/permisos", s.e.empresa);
     let (_, actual) = como(&app, &s.e.admin, Method::GET, &ruta, None).await;

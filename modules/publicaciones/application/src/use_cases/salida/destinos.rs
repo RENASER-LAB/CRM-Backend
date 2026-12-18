@@ -3,7 +3,7 @@
 //! a mano lo fallido, sin pedir aprobación otra vez. Cada cambio pasa por el dominio ([`EstadoDestino`]) y se guarda con su
 //! auditoría por [`GuardarDestinos`]. Los llama [`super::ServicioSalida`].
 
-use super::acceso::{TOLERANCIA_DE_HORA, evento, exigir_para_cambiar};
+use super::acceso::{evento, exigir_para_cambiar};
 use super::decision::{destinos_para_salir, pieza_visible, resultado, si_ya_se_hizo};
 use super::servicio::{AlmacenSalida, ServicioSalida};
 use crate::ports::inbound::salida::{DestinoDeEntrada, ErrorSalida, ResultadoSalida};
@@ -34,7 +34,7 @@ fn de_destinos(e: ErrorDestinos) -> ErrorSalida {
 /// La hora pedida (o ahora): no puede haber pasado (023-R18).
 fn hora_pedida(pedida: Option<OffsetDateTime>, ahora: OffsetDateTime) -> Result<OffsetDateTime, ErrorSalida> {
     let hora = pedida.unwrap_or(ahora);
-    if hora < ahora - TOLERANCIA_DE_HORA {
+    if hora < ahora {
         return Err(ErrorSalida::NoPuedeSalir(vec![Falta::HoraPasada]));
     }
     Ok(hora)
