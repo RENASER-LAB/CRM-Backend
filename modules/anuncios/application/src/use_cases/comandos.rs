@@ -191,11 +191,12 @@ impl<G: GuardarAnuncios, L: LeerAnuncios, E: ConsultaEmpresa, M: LeerMarcasVisib
         .await?;
         let recurso = match p.tipo.as_str() {
             "pixel_meta" => NuevoRecurso::pixel(&p.texto, p.detalle.as_deref().unwrap_or(&p.nombre))?,
+            "ponente" => NuevoRecurso::ponente(&p.nombre, &p.texto, p.aprobado)?,
             "texto" => NuevoRecurso::texto(&p.nombre, &p.texto, p.aprobado)?,
             _ => {
                 return Err(anuncios_domain::ErrorDato {
                     campo: "tipo",
-                    motivo: "en este bloque: pixel_meta o texto",
+                    motivo: "se admite pixel_meta, ponente o texto",
                 }
                 .into());
             }

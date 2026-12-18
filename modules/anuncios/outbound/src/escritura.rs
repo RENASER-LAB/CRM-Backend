@@ -146,6 +146,11 @@ impl GuardarAnuncios for EscrituraAnunciosPg {
                 Some(nombre.as_str()),
                 true,
             ),
+            NuevoRecurso::Ponente {
+                nombre,
+                texto,
+                aprobado,
+            } => ("ponente", nombre.as_str(), texto.as_str(), None, *aprobado),
             NuevoRecurso::Texto {
                 nombre,
                 texto,

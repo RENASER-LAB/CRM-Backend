@@ -15,11 +15,14 @@ const SQL_CUENTAS: &str = "SELECT id, plataforma, nombre, id_externo, estado, pi
     FROM anuncios.cuentas_anuncios WHERE empresa_id = $1 ORDER BY nombre, id";
 const SQL_CUENTA: &str = "SELECT id, plataforma, nombre, id_externo, estado, pixel_recurso_id
     FROM anuncios.cuentas_anuncios WHERE empresa_id = $1 AND id = $2";
-const SQL_RECURSOS: &str = "SELECT id, marca_id, tipo, nombre, texto, detalle, tiene_permiso
+const SQL_RECURSOS: &str = "SELECT id, marca_id, tipo, nombre, texto, detalle,
+    (tiene_permiso AND (permiso_vence_el IS NULL OR permiso_vence_el>=CURRENT_DATE)) AS tiene_permiso
     FROM anuncios.recursos WHERE empresa_id = $1 AND marca_id = $2 ORDER BY id DESC LIMIT 500";
-const SQL_RECURSO: &str = "SELECT id, marca_id, tipo, nombre, texto, detalle, tiene_permiso
+const SQL_RECURSO: &str = "SELECT id, marca_id, tipo, nombre, texto, detalle,
+    (tiene_permiso AND (permiso_vence_el IS NULL OR permiso_vence_el>=CURRENT_DATE)) AS tiene_permiso
     FROM anuncios.recursos WHERE empresa_id = $1 AND id = $2";
-const SQL_PIXEL: &str = "SELECT id, marca_id, tipo, nombre, texto, detalle, tiene_permiso
+const SQL_PIXEL: &str = "SELECT id, marca_id, tipo, nombre, texto, detalle,
+    (tiene_permiso AND (permiso_vence_el IS NULL OR permiso_vence_el>=CURRENT_DATE)) AS tiene_permiso
     FROM anuncios.recursos WHERE empresa_id = $1 AND id = $2 AND tipo = 'pixel_meta'";
 
 #[derive(FromRow)]
@@ -162,5 +165,32 @@ impl ConsultaAuditoria for LecturaAnunciosPg {
         limite: Limite,
     ) -> Result<Vec<RegistroAuditoria>, ErrorAlmacen> {
         plataforma::auditoria::leer(&self.pool, SQL_LEER, empresa, despues, limite).await
+    }
+}
+
+impl anuncios_api::LeerPonentes for LecturaAnunciosPg {
+    /// Revalida empresa, marca, tipo y vigencia al solicitar y al entregar la página.
+    async fn autorizados(
+        &self,
+        empresa: EmpresaId,
+        marca: MarcaId,
+        ids: &[Uuid],
+    ) -> Result<Vec<anuncios_api::Ponente>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas=sqlx::query_as::<_,(Uuid,String,Option<String>,Option<String>)>(
+            "SELECT id,nombre,texto,detalle FROM anuncios.recursos WHERE empresa_id=$1 AND marca_id=$2 AND tipo='ponente'
+            AND id=ANY($3) AND tiene_permiso AND (permiso_vence_el IS NULL OR permiso_vence_el>=CURRENT_DATE)
+            ORDER BY array_position($3,id)")
+            .bind(empresa.valor()).bind(marca.valor()).bind(ids).fetch_all(&mut *tx).await.map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(filas
+            .into_iter()
+            .map(|(id, nombre, texto, detalle)| anuncios_api::Ponente {
+                id,
+                nombre,
+                texto,
+                detalle,
+            })
+            .collect())
     }
 }

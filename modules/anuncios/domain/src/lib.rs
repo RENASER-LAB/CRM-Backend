@@ -78,6 +78,11 @@ pub fn nombre_de_cuenta(nombre: &str) -> Result<String, ErrorDato> {
 /// Lo que B1 registra en la biblioteca de una marca.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NuevoRecurso {
+    Ponente {
+        nombre: String,
+        texto: String,
+        aprobado: bool,
+    },
     /// Un Pixel de Meta: su id (solo dígitos) y su nombre.
     Pixel { id_meta: String, nombre: String },
     /// Un texto de marca con nombre fijo (privacidad, WhatsApp de consultas, dominio propio, redes) y `borrador` si todavía no
@@ -103,6 +108,20 @@ pub const TEXTOS_DE_MARCA: [&str; 9] = [
 ];
 
 impl NuevoRecurso {
+    /// Valida el nombre y la semblanza. Sin permiso expreso queda fuera del generador.
+    pub fn ponente(nombre: &str, semblanza: &str, aprobado: bool) -> Result<Self, ErrorDato> {
+        Ok(Self::Ponente {
+            nombre: texto("nombre", nombre, 200, "el nombre tiene de 1 a 200 caracteres")?,
+            texto: texto(
+                "texto",
+                semblanza,
+                5000,
+                "la presentación tiene de 1 a 5 000 caracteres",
+            )?,
+            aprobado,
+        })
+    }
+
     /// Un Pixel: el id de Meta de 1 a 30 dígitos y un nombre de 1 a 300 caracteres.
     pub fn pixel(id_meta: &str, nombre: &str) -> Result<Self, ErrorDato> {
         let id = id_meta.trim();

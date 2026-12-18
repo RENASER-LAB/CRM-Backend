@@ -73,3 +73,21 @@ pub trait ConsultaAnuncios: Send + Sync {
         recurso: RecursoId,
     ) -> impl Future<Output = Result<Option<PixelLeido>, ErrorAlmacen>> + Send;
 }
+
+/// Solo información con permiso vigente para mostrar en una campaña de esta marca.
+pub struct Ponente {
+    pub id: Uuid,
+    pub nombre: String,
+    pub texto: Option<String>,
+    pub detalle: Option<String>,
+}
+
+pub trait LeerPonentes: Send + Sync {
+    /// Los pedidos que no se devuelven no se pueden publicar.
+    fn autorizados(
+        &self,
+        empresa: EmpresaId,
+        marca: MarcaId,
+        ids: &[Uuid],
+    ) -> impl Future<Output = Result<Vec<Ponente>, ErrorAlmacen>> + Send;
+}

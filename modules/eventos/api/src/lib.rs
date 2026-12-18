@@ -77,3 +77,21 @@ pub trait InscribirDesdeLanding: Send + Sync {
         registro: RegistroDeEvento,
     ) -> impl Future<Output = Result<ResultadoDeInscripcion, ErrorAlmacen>> + Send;
 }
+
+/// Solo la agenda pública. Se excluye el enlace de ingreso de los inscritos.
+pub struct Sesion {
+    pub inicia_en: time::OffsetDateTime,
+    pub termina_en: Option<time::OffsetDateTime>,
+    pub modalidad: String,
+    pub lugar: Option<String>,
+}
+
+pub trait LeerSesiones: Send + Sync {
+    /// Agenda del producto, limitada a la fecha elegida cuando la campaña la tiene.
+    fn sesiones(
+        &self,
+        empresa: EmpresaId,
+        producto: Uuid,
+        fecha: Option<Uuid>,
+    ) -> impl Future<Output = Result<Vec<Sesion>, ErrorAlmacen>> + Send;
+}
