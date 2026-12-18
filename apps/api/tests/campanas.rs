@@ -1088,6 +1088,7 @@ async fn cambiar_el_html_no_hereda_la_publicacion_de_la_primera_version() {
         .unwrap();
         tx.commit().await.unwrap();
         let obsoleta = RevisionDePagina {
+            trabajo: None,
             archivo,
             estado: "sin_hallazgos",
             huella: "0".repeat(64),
@@ -1247,7 +1248,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     let coord = format!("persona:{correo}");
     let (s, trabajo, _) = pedir_como(&app, Some(&coord), Method::POST, &ruta, Some(pedido.clone())).await;
     assert_eq!(s, StatusCode::ACCEPTED, "{trabajo}");
-    let (s, otro, _) = pedir_como(&app, Some(&e.admin), Method::POST, &ruta, Some(pedido.clone())).await;
+    let (s, otro, _) = pedir_como(&app, Some(&coord), Method::POST, &ruta, Some(pedido.clone())).await;
     assert_eq!(s, StatusCode::ACCEPTED, "{otro}");
     assert_eq!(trabajo["id"], otro["id"]);
     let recuperar = format!("{ruta}?clave={}", pedido["clave"].as_str().unwrap());
@@ -1422,6 +1423,31 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     assert!(actual.contains("class=\"rn-claros "));
     let (_, vigente) = crudo(&app, Method::GET, &publico(""), None, None, vec![]).await;
     assert!(vigente == portada);
+    // Simula una caída tras confirmar el primer ZIP, antes de cerrar su reserva. La nueva edición debe seguir intacta.
+    let id_inicial = t.rsplit('/').next().unwrap().parse::<Uuid>().unwrap();
+    let mut tx = plataforma::bd::transaccion_de(&pool, empresa).await.unwrap();
+    let filas=sqlx::query("UPDATE ia.ia_trabajos SET estado='en_curso', terminado_en=NULL,
+        arrendado_hasta=now()-interval '1 second', resultado=jsonb_set(resultado,'{etapa}',to_jsonb('exportando'::text))
+        WHERE empresa_id=$1 AND id=$2 AND estado='terminado'")
+        .bind(empresa.valor()).bind(id_inicial).execute(&mut *tx).await.unwrap();
+    assert_eq!(filas.rows_affected(), 1);
+    tx.commit().await.unwrap();
+    let recuperado = esperar_generacion(&app, &e.admin, &t).await;
+    assert_eq!(recuperado["estado"], "terminado", "{recuperado}");
+    let (_, tras_recuperar) = crudo(&app, Method::GET, &vista, None, Some(&e.admin), vec![]).await;
+    assert!(actual == tras_recuperar);
+    let mut tx = plataforma::bd::transaccion_de(&pool, empresa).await.unwrap();
+    let entregas: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM campanas.auditoria WHERE empresa_id=$1 AND accion='generar_pagina'
+        AND cambios->'despues'->>'trabajo_id'=$2::uuid::text",
+    )
+    .bind(empresa.valor())
+    .bind(id_inicial)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(entregas, 1);
+    tx.commit().await.unwrap();
     comprobar_fotos(&app, &pool, &dir, &e, &ruta, &ponente).await;
     cerrar.send(true).unwrap();
     trabajador.unwrap().await.unwrap();

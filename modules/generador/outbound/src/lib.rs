@@ -274,14 +274,29 @@ impl<
             .map_err(|_| ErrorAlmacen::NoDisponible)?
     }
 
+    /// Recupera la constancia de una entrega que ya confirmó campañas.
+    async fn entregada(&self, d: Destino, trabajo: Uuid) -> Result<bool, ErrorAlmacen> {
+        self.campanas
+            .entregada(d.empresa, CampanaId::desde(d.campana), trabajo)
+            .await
+    }
+
     /// El control de versión de campañas evita sustituir ediciones concurrentes.
-    async fn entregar(&self, actor: &Actor, d: Destino, m: Material, paquete: Vec<u8>) -> Result<(), Error> {
+    async fn entregar(
+        &self,
+        actor: &Actor,
+        d: Destino,
+        trabajo: Uuid,
+        m: Material,
+        paquete: Vec<u8>,
+    ) -> Result<(), Error> {
         self.campanas
             .guardar(
                 actor,
                 d.empresa,
                 CampanaId::desde(d.campana),
                 Entrega {
+                    trabajo,
                     version: m.version,
                     anterior: m.anterior,
                     paquete,

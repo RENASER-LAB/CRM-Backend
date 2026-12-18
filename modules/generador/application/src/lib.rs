@@ -121,10 +121,14 @@ pub trait Puertos: Send + Sync {
         avisos: Vec<String>,
     ) -> impl Future<Output = Result<Vec<u8>, Error>> + Send;
     /// Solo campañas puede dejar un paquete en edición.
+    fn entregada(&self, d: Destino, trabajo: Uuid)
+    -> impl Future<Output = Result<bool, ErrorAlmacen>> + Send;
+    /// Campañas confirma el trabajo junto con la edición.
     fn entregar(
         &self,
         actor: &Actor,
         d: Destino,
+        trabajo: Uuid,
         m: Material,
         paquete: Vec<u8>,
     ) -> impl Future<Output = Result<(), Error>> + Send;
@@ -259,7 +263,7 @@ impl<P: Puertos> Servicio<P> {
             return Err(Error::Conflicto);
         }
         self.avanzar(t, "exportando").await?;
-        self.0.entregar(&actor, t.destino, m, paquete).await
+        self.0.entregar(&actor, t.destino, t.id, m, paquete).await
     }
 
     /// Un intento por turno. Los mensajes del almacenamiento nunca se copian al informe público.
@@ -267,7 +271,13 @@ impl<P: Puertos> Servicio<P> {
         let Some(mut t) = self.0.tomar().await? else {
             return Ok(false);
         };
-        let cambio = match self.generar(&mut t).await {
+        // Si la entrega se confirmó antes de una caída, solo falta completar la cola.
+        let resultado = if t.intento > 1 && self.0.entregada(t.destino, t.id).await? {
+            Ok(())
+        } else {
+            self.generar(&mut t).await
+        };
+        let cambio = match resultado {
             Ok(()) => {
                 t.informe.etapa = "listo".into();
                 Cambio::Terminado

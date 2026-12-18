@@ -22,6 +22,7 @@ pub struct Datos {
 }
 
 pub struct Entrega {
+    pub trabajo: Uuid,
     pub version: i32,
     pub anterior: Option<Uuid>,
     pub paquete: Vec<u8>,
@@ -36,6 +37,13 @@ pub trait ParaGenerar: Send + Sync {
         campana: CampanaId,
         escritura: bool,
     ) -> impl Future<Output = Result<Datos, Error>> + Send;
+    /// Una entrega ya confirmada por campañas no se repite si el trabajador cayó antes de cerrar la cola.
+    fn entregada(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        trabajo: Uuid,
+    ) -> impl Future<Output = Result<bool, ErrorAlmacen>> + Send;
     /// Sustituye la edición solo si aún corresponde a los datos consultados.
     fn guardar(
         &self,

@@ -34,7 +34,7 @@ impl ColaPaginas for EscrituraTrabajosPg {
     /// La restricción serializa solicitudes simultáneas y el segundo SELECT ve la ganadora.
     async fn pedir(&self, pedido: Pedido) -> Result<Uuid, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, pedido.empresa).await?;
-        let clave = format!("landing:{}:{}", pedido.campana, pedido.clave);
+        let clave = format!("landing:{}:{}:{}", pedido.campana, pedido.usuario, pedido.clave);
         sqlx::query("INSERT INTO ia.ia_trabajos (empresa_id, campana_id, solicitado_por, clave, tarea, entrada)
             VALUES ($1,$2,$3,$4,'texto',$5::text::jsonb) ON CONFLICT ON CONSTRAINT ia_trabajos_clave_unica DO NOTHING")
             .bind(pedido.empresa.valor()).bind(pedido.campana).bind(pedido.usuario).bind(&clave).bind(&pedido.entrada)
@@ -90,7 +90,7 @@ impl ColaPaginas for EscrituraTrabajosPg {
         .bind(empresa.valor())
         .bind(campana)
         .bind(usuario)
-        .bind(format!("landing:{campana}:{clave}"))
+        .bind(format!("landing:{campana}:{usuario}:{clave}"))
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_almacen)?;
@@ -126,7 +126,7 @@ impl ColaPaginas for EscrituraTrabajosPg {
             (estado='en_cola' OR (estado='espera_cupo' AND siguiente_intento_en<=now())
               OR (estado='en_curso' AND arrendado_hasta<=now()))
             ORDER BY creado_en,id LIMIT 1 FOR UPDATE SKIP LOCKED)
-            UPDATE ia.ia_trabajos t SET estado='en_curso', intentos=t.intentos+1, resultado=NULL,
+            UPDATE ia.ia_trabajos t SET estado='en_curso', intentos=t.intentos+1,
             abandonos=t.abandonos + CASE WHEN t.estado='en_curso' THEN 1 ELSE 0 END,
             arrendado_hasta=now()+interval '5 minutes', siguiente_intento_en=NULL, actualizado_en=now()
             FROM siguiente s WHERE t.id=s.id RETURNING t.id,t.empresa_id,t.campana_id,t.solicitado_por,

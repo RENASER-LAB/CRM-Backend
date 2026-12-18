@@ -405,7 +405,7 @@ impl GuardarCampanas for EscrituraCampanasPg {
             "generar_pagina",
             campana.valor(),
             json!({"archivo_id":anterior}),
-            json!({"archivo_id":revision.archivo,"origen":"generador"}),
+            json!({"archivo_id":revision.archivo,"origen":"generador","trabajo_id":revision.trabajo}),
         )
         .await?;
         tx.commit().await.map_err(error_almacen)?;

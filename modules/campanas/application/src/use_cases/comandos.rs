@@ -623,6 +623,7 @@ where
     async fn revisar(&self, actor: &Actor, empresa: EmpresaId, c: CampanaId) -> Result<(), ErrorDeCampanas> {
         let (campana, landing, _) = self.con_landing(actor, empresa, c, Uso::Cambio).await?;
         let revision = crate::ports::RevisionDePagina {
+            trabajo: None,
             archivo: landing.archivo.ok_or(ErrorCampanas::PasoFueraDeOrden(1))?,
             huella: huella_actual(&campana, &landing),
             estado: "sin_hallazgos",

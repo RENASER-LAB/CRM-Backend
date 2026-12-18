@@ -164,6 +164,7 @@ pub struct DatosLanding {
 
 /// El resultado pertenece al archivo leído al iniciar la revisión, aunque la página cambie antes de guardar.
 pub struct RevisionDePagina {
+    pub trabajo: Option<Uuid>,
     pub archivo: Uuid,
     pub estado: &'static str,
     pub huella: String,
@@ -350,6 +351,13 @@ pub struct FiltroCampanas {
 
 /// Lee vistas de campañas con la empresa fijada.
 pub trait LeerCampanas: Send + Sync {
+    /// Lee la confirmación de la transacción que actualizó el archivo.
+    fn entregada(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        trabajo: Uuid,
+    ) -> impl Future<Output = Result<bool, ErrorAlmacen>> + Send;
     /// Identificadores distintos para resolver las marcas en una sola consulta a ventas.
     fn productos_de_campanas(
         &self,

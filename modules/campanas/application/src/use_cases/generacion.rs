@@ -97,6 +97,16 @@ where
         })
     }
 
+    /// La comprobación interna no entrega datos del archivo ni del usuario.
+    async fn entregada(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        trabajo: Uuid,
+    ) -> Result<bool, kernel::ErrorAlmacen> {
+        self.0.leer.entregada(empresa, campana, trabajo).await
+    }
+
     /// La revisión acompaña al archivo, conservando siempre la aprobación anterior.
     async fn guardar(
         &self,
@@ -126,6 +136,7 @@ where
             .await
             .map_err(|e| traducir(e.into()))?;
         let revision = crate::ports::RevisionDePagina {
+            trabajo: Some(entrega.trabajo),
             archivo,
             huella: huella_actual(&c, &l),
             estado: "sin_hallazgos",

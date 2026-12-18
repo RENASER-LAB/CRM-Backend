@@ -142,6 +142,29 @@ impl LecturaCampanasPg {
 }
 
 impl LeerCampanas for LecturaCampanasPg {
+    /// La marca del trabajo se insertó en la misma transacción que el cambio de archivo.
+    async fn entregada(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        trabajo: Uuid,
+    ) -> Result<bool, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let existe = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM campanas.auditoria
+            WHERE empresa_id=$1 AND entidad='campana' AND entidad_id=$2 AND accion='generar_pagina'
+            AND resultado='hecho' AND cambios->'despues'->>'trabajo_id'=$3::uuid::text)",
+        )
+        .bind(empresa.valor())
+        .bind(campana.valor())
+        .bind(trabajo)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(existe)
+    }
+
     /// Solo las referencias a ventas, incluso si un producto se usa en cientos de campañas.
     async fn productos_de_campanas(&self, empresa: EmpresaId) -> Result<Vec<Uuid>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
