@@ -537,3 +537,21 @@ impl ConsultaAuditoria for LecturaChatsPg {
         plataforma::auditoria::leer(&self.pool, SQL_LEER, empresa, despues, limite).await
     }
 }
+
+impl conversaciones_api::UbicarCanal for LecturaChatsPg {
+    /// La función de la 0007 devuelve solo los ids de la cuenta exacta, sin abrir el resto de canales.
+    async fn empresa_del_canal(
+        &self,
+        plataforma: conversaciones_api::Plataforma,
+        externo: &str,
+    ) -> Result<Option<(EmpresaId, Option<MarcaId>)>, ErrorAlmacen> {
+        let ids: Option<(Uuid, Option<Uuid>)> =
+            sqlx::query_as("SELECT empresa_id, marca_id FROM conversaciones.empresa_del_canal($1, $2)")
+                .bind(plataforma.codigo())
+                .bind(externo)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(error_almacen)?;
+        Ok(ids.map(|(e, m)| (EmpresaId::desde(e), m.map(MarcaId::desde))))
+    }
+}
