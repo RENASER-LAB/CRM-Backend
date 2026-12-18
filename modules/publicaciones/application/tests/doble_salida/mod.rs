@@ -404,7 +404,14 @@ pub struct EnCola {
 
 /// La cola en memoria: un solo destino, la pieza que sale y lo registrado.
 #[derive(Clone)]
-pub struct ColaFalsa(pub Arc<Mutex<(EnCola, PiezaParaPublicar, Vec<Registro>, Vec<Metricas>)>>);
+pub struct ColaFalsa(Arc<Mutex<TrabajoEnMemoria>>);
+
+struct TrabajoEnMemoria {
+    destino: EnCola,
+    pieza: PiezaParaPublicar,
+    registros: Vec<Registro>,
+    metricas: Vec<Metricas>,
+}
 
 impl ColaFalsa {
     /// Prepara una pieza y un destino para simular el trabajo del publicador.
@@ -435,25 +442,30 @@ impl ColaFalsa {
             detalle: None,
             intentos_registrados: 0,
         };
-        Self(Arc::new(Mutex::new((en_cola, pieza, Vec::new(), Vec::new()))))
+        Self(Arc::new(Mutex::new(TrabajoEnMemoria {
+            destino: en_cola,
+            pieza,
+            registros: Vec::new(),
+            metricas: Vec::new(),
+        })))
     }
     /// Copia el destino para comprobar cómo terminó la vuelta.
     pub fn destino(&self) -> EnCola {
-        self.0.lock().unwrap().0.clone()
+        self.0.lock().unwrap().destino.clone()
     }
     /// Fija el estado inicial y los intentos antes de verificar o reclamar.
     pub fn poner(&self, estado: EstadoDestino, intentos: u16) {
         let mut g = self.0.lock().unwrap();
-        g.0.estado = estado;
-        g.0.reclamado.intentos = intentos;
+        g.destino.estado = estado;
+        g.destino.reclamado.intentos = intentos;
     }
     /// Copia las transiciones para comprobar su orden y su auditoría.
     pub fn registros(&self) -> Vec<Registro> {
-        self.0.lock().unwrap().2.clone()
+        self.0.lock().unwrap().registros.clone()
     }
     /// Obtiene las cifras que dejó el trabajador al medir.
     pub fn metricas(&self) -> Vec<Metricas> {
-        self.0.lock().unwrap().3.clone()
+        self.0.lock().unwrap().metricas.clone()
     }
 }
 
@@ -465,8 +477,8 @@ impl ColaSalidas for ColaFalsa {
         _: u16,
     ) -> Result<Vec<DestinoReclamado>, ErrorAlmacen> {
         let g = self.0.lock().unwrap();
-        Ok((g.0.estado == EstadoDestino::Publicando)
-            .then(|| g.0.reclamado.clone())
+        Ok((g.destino.estado == EstadoDestino::Publicando)
+            .then(|| g.destino.reclamado.clone())
             .into_iter()
             .collect())
     }
@@ -477,43 +489,43 @@ impl ColaSalidas for ColaFalsa {
         _: std::time::Duration,
     ) -> Result<Option<DestinoReclamado>, ErrorAlmacen> {
         let mut g = self.0.lock().unwrap();
-        match g.0.estado.reclamar() {
+        match g.destino.estado.reclamar() {
             Ok(e) => {
-                g.0.estado = e;
-                g.0.reclamado.intentos += 1;
-                Ok(Some(g.0.reclamado.clone()))
+                g.destino.estado = e;
+                g.destino.reclamado.intentos += 1;
+                Ok(Some(g.destino.reclamado.clone()))
             }
             Err(_) => Ok(None),
         }
     }
     /// Entrega la pieza asociada al único reclamo de la prueba.
     async fn pieza(&self, _: EmpresaId, _: PublicacionId) -> Result<Option<PiezaParaPublicar>, ErrorAlmacen> {
-        Ok(Some(self.0.lock().unwrap().1.clone()))
+        Ok(Some(self.0.lock().unwrap().pieza.clone()))
     }
     /// Aplica el registro si el estado todavía coincide y conserva el historial.
     async fn registrar(&self, r: Registro) -> Result<bool, ErrorAlmacen> {
         let mut g = self.0.lock().unwrap();
-        if g.0.estado != r.desde {
+        if g.destino.estado != r.desde {
             return Ok(false);
         }
-        g.0.estado = r.hacia;
-        g.0.id_externo = r.id_externo.clone().or(g.0.id_externo.take());
-        g.0.error = r.error.clone();
-        g.0.detalle = r.detalle.clone();
+        g.destino.estado = r.hacia;
+        g.destino.id_externo = r.id_externo.clone().or(g.destino.id_externo.take());
+        g.destino.error = r.error.clone();
+        g.destino.detalle = r.detalle.clone();
         if r.descontar_intento {
-            g.0.reclamado.intentos -= 1;
+            g.destino.reclamado.intentos -= 1;
         }
         if r.intento.is_some() {
-            g.0.intentos_registrados += 1;
+            g.destino.intentos_registrados += 1;
         }
-        g.2.push(r);
+        g.registros.push(r);
         Ok(true)
     }
     /// Devuelve el destino incierto para que el publicador lo compruebe.
     async fn por_verificar(&self, _: OffsetDateTime, _: u16) -> Result<Vec<DestinoReclamado>, ErrorAlmacen> {
         let g = self.0.lock().unwrap();
-        Ok((g.0.estado == EstadoDestino::SinConfirmar)
-            .then(|| g.0.reclamado.clone())
+        Ok((g.destino.estado == EstadoDestino::SinConfirmar)
+            .then(|| g.destino.reclamado.clone())
             .into_iter()
             .collect())
     }
@@ -525,19 +537,21 @@ impl ColaSalidas for ColaFalsa {
         _: u16,
     ) -> Result<Vec<DestinoPorMedir>, ErrorAlmacen> {
         let g = self.0.lock().unwrap();
-        Ok(match (&g.0.estado, &g.0.id_externo, g.3.is_empty()) {
-            (EstadoDestino::Publicada, Some(id), true) => vec![DestinoPorMedir {
-                empresa: EMPRESA,
-                destino: g.0.reclamado.destino,
-                canal: g.0.reclamado.canal,
-                id_externo: id.clone(),
-            }],
-            _ => vec![],
-        })
+        Ok(
+            match (&g.destino.estado, &g.destino.id_externo, g.metricas.is_empty()) {
+                (EstadoDestino::Publicada, Some(id), true) => vec![DestinoPorMedir {
+                    empresa: EMPRESA,
+                    destino: g.destino.reclamado.destino,
+                    canal: g.destino.reclamado.canal,
+                    id_externo: id.clone(),
+                }],
+                _ => vec![],
+            },
+        )
     }
     /// Anota la medición para excluirla de la próxima vuelta.
     async fn guardar_metricas(&self, _: &DestinoPorMedir, _: Date, m: Metricas) -> Result<(), ErrorAlmacen> {
-        self.0.lock().unwrap().3.push(m);
+        self.0.lock().unwrap().metricas.push(m);
         Ok(())
     }
 }
