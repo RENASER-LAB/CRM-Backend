@@ -34,7 +34,10 @@ impl EstadoCampana {
     pub fn publicar(self) -> Result<Self, ErrorCampanas> {
         match self {
             Self::Borrador => Ok(Self::Publicada),
-            otro => Err(ErrorCampanas::Transicion { desde: otro.como_texto(), hacia: "publicada" }),
+            otro => Err(ErrorCampanas::Transicion {
+                desde: otro.como_texto(),
+                hacia: "publicada",
+            }),
         }
     }
 
@@ -42,7 +45,10 @@ impl EstadoCampana {
     pub fn terminar(self) -> Result<Self, ErrorCampanas> {
         match self {
             Self::Publicada => Ok(Self::Terminada),
-            otro => Err(ErrorCampanas::Transicion { desde: otro.como_texto(), hacia: "terminada" }),
+            otro => Err(ErrorCampanas::Transicion {
+                desde: otro.como_texto(),
+                hacia: "terminada",
+            }),
         }
     }
 }
@@ -74,7 +80,9 @@ impl DatosCampana {
         let opcional = |campo: &'static str, v: Option<&str>| -> Result<Option<String>, ErrorCampanas> {
             match v.map(str::trim).filter(|t| !t.is_empty()) {
                 None => Ok(None),
-                Some(t) if t.chars().count() <= 300 && !t.chars().any(char::is_control) => Ok(Some(t.to_owned())),
+                Some(t) if t.chars().count() <= 300 && !t.chars().any(char::is_control) => {
+                    Ok(Some(t.to_owned()))
+                }
                 Some(_) => Err(dato(campo, "hasta 300 caracteres, sin caracteres de control")),
             }
         };
@@ -95,7 +103,11 @@ impl DatosCampana {
 
 /// Los datos de la campaña solo se editan en borrador (409 `campana_publicada`).
 pub fn puede_editar_datos(estado: EstadoCampana) -> Result<(), ErrorCampanas> {
-    if estado == EstadoCampana::Borrador { Ok(()) } else { Err(ErrorCampanas::CampanaPublicada) }
+    if estado == EstadoCampana::Borrador {
+        Ok(())
+    } else {
+        Err(ErrorCampanas::CampanaPublicada)
+    }
 }
 
 /// Lo que se mira de la landing para publicar la campaña.
@@ -134,7 +146,6 @@ pub fn falta_para_publicar(
     motivos
 }
 
-
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -153,8 +164,14 @@ mod pruebas {
     fn los_datos_de_una_campana_publicada_no_se_editan() {
         // Aceptación: 024-A2
         assert!(puede_editar_datos(EstadoCampana::Borrador).is_ok());
-        assert_eq!(puede_editar_datos(EstadoCampana::Publicada), Err(ErrorCampanas::CampanaPublicada));
-        assert_eq!(puede_editar_datos(EstadoCampana::Terminada), Err(ErrorCampanas::CampanaPublicada));
+        assert_eq!(
+            puede_editar_datos(EstadoCampana::Publicada),
+            Err(ErrorCampanas::CampanaPublicada)
+        );
+        assert_eq!(
+            puede_editar_datos(EstadoCampana::Terminada),
+            Err(ErrorCampanas::CampanaPublicada)
+        );
     }
 
     #[test]
@@ -173,14 +190,34 @@ mod pruebas {
         // Aceptación: 024-A3
         // Aceptación: 024-A44
         // Aceptación: 024-A83
-        let lista = Landing { con_pagina: true, publicada: true, consentimiento: true };
+        let lista = Landing {
+            con_pagina: true,
+            publicada: true,
+            consentimiento: true,
+        };
         assert!(falta_para_publicar(true, Some("Hola"), Some(lista)).is_empty());
-        assert!(falta_para_publicar(true, Some("Hola"), None).is_empty(), "solo por WhatsApp");
-        let sin_pasos = Landing { publicada: false, ..lista };
+        assert!(
+            falta_para_publicar(true, Some("Hola"), None).is_empty(),
+            "solo por WhatsApp"
+        );
+        let sin_pasos = Landing {
+            publicada: false,
+            ..lista
+        };
         assert_eq!(falta_para_publicar(true, Some("Hola"), Some(sin_pasos)).len(), 1);
-        let sin_casilla = Landing { consentimiento: false, ..lista };
-        assert_eq!(falta_para_publicar(true, Some("Hola"), Some(sin_casilla)).len(), 1);
-        let solo_meta = Landing { con_pagina: false, publicada: false, consentimiento: true };
+        let sin_casilla = Landing {
+            consentimiento: false,
+            ..lista
+        };
+        assert_eq!(
+            falta_para_publicar(true, Some("Hola"), Some(sin_casilla)).len(),
+            1
+        );
+        let solo_meta = Landing {
+            con_pagina: false,
+            publicada: false,
+            consentimiento: true,
+        };
         assert!(falta_para_publicar(true, Some("Hola"), Some(solo_meta)).is_empty());
         assert_eq!(falta_para_publicar(false, None, None).len(), 2);
     }

@@ -28,12 +28,18 @@ impl ConsentimientoDeLanding {
         let version = version.trim();
         let n = version.chars().count();
         if n == 0 || n > VERSION_MAX || version.chars().any(char::is_control) {
-            return Err(dato("consentimiento.version", "la versión tiene de 1 a 40 caracteres"));
+            return Err(dato(
+                "consentimiento.version",
+                "la versión tiene de 1 a 40 caracteres",
+            ));
         }
         let t = texto.trim();
         let n = t.chars().count();
         if n == 0 || n > TEXTO_MAX {
-            return Err(dato("consentimiento.texto", "el texto tiene de 1 a 2 000 caracteres"));
+            return Err(dato(
+                "consentimiento.texto",
+                "el texto tiene de 1 a 2 000 caracteres",
+            ));
         }
         cubre.sort();
         cubre.dedup();
@@ -47,7 +53,10 @@ impl ConsentimientoDeLanding {
             matches!(
                 c.finalidad,
                 FinalidadConsentimiento::Promociones | FinalidadConsentimiento::Recordatorios
-            ) && matches!(c.canal, CanalConsentimiento::Whatsapp | CanalConsentimiento::Email)
+            ) && matches!(
+                c.canal,
+                CanalConsentimiento::Whatsapp | CanalConsentimiento::Email
+            )
         };
         if !cubre.iter().all(admitida) {
             return Err(dato(
@@ -90,7 +99,10 @@ mod pruebas {
     fn promociones_por_whatsapp_se_acepta_y_sin_cobertura_no() {
         // Aceptación: 024-A44
         // Aceptación: 024-A77
-        let w = c(FinalidadConsentimiento::Promociones, CanalConsentimiento::Whatsapp);
+        let w = c(
+            FinalidadConsentimiento::Promociones,
+            CanalConsentimiento::Whatsapp,
+        );
         let ok = ConsentimientoDeLanding::nuevo("v1", "Acepto", vec![w, w]).unwrap();
         assert_eq!(ok.cubre(), &[w]);
         assert!(ConsentimientoDeLanding::nuevo("v1", "Acepto", vec![]).is_err());

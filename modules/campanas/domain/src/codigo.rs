@@ -55,7 +55,17 @@ mod pruebas {
 
     #[test]
     fn un_codigo_hostil_no_se_lee() {
-        for malo in ["", "abc", "abcdefgi", "abcdefgo", "ABCDEFGH", "abcd%fgh", "abcd_fgh", "abcdefghj", "abcdefg\u{0}"] {
+        for malo in [
+            "",
+            "abc",
+            "abcdefgi",
+            "abcdefgo",
+            "ABCDEFGH",
+            "abcd%fgh",
+            "abcd_fgh",
+            "abcdefghj",
+            "abcdefg\u{0}",
+        ] {
             assert!(CodigoPublico::leer(malo).is_err(), "{malo:?}");
         }
     }

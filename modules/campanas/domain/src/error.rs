@@ -17,7 +17,10 @@ pub enum ErrorCampanas {
     FaltaParaPublicar(Vec<String>),
     /// El cambio de estado no existe (por ejemplo, terminar una campaña en borrador).
     #[error("no se puede pasar de {desde} a {hacia}")]
-    Transicion { desde: &'static str, hacia: &'static str },
+    Transicion {
+        desde: &'static str,
+        hacia: &'static str,
+    },
 }
 
 /// Atajo para un error de dato.

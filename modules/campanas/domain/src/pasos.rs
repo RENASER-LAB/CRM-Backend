@@ -38,7 +38,10 @@ impl Clave {
 
     /// El número del paso, de 1 a 6.
     pub fn numero(self) -> u8 {
-        PASOS.iter().position(|(c, _)| *c == self).map_or(0, |i| i as u8 + 1)
+        PASOS
+            .iter()
+            .position(|(c, _)| *c == self)
+            .map_or(0, |i| i as u8 + 1)
     }
 }
 
@@ -136,7 +139,11 @@ impl Pasos {
         if !matches!(paso, Clave::Enlace | Clave::Aprobar) {
             return Err(ErrorCampanas::PasoFueraDeOrden(self.actual.min(6)));
         }
-        if n <= self.actual { Ok(()) } else { Err(ErrorCampanas::PasoFueraDeOrden(self.actual)) }
+        if n <= self.actual {
+            Ok(())
+        } else {
+            Err(ErrorCampanas::PasoFueraDeOrden(self.actual))
+        }
     }
 
     /// La etiqueta de las listas: «Paso N de 6», «Aprobada · falta comprobar» o «Publicada».
@@ -151,12 +158,24 @@ impl Pasos {
 
 /// La huella de lo que la revisión miró: el evento de la campaña (producto y fecha), el modo de registro, el filtro y el
 /// cuestionario activo. Si cambia, la revisión quedó vieja (A50). Es SHA-256 en hexadecimal.
-pub fn huella_de(evento: &str, registro: Registro, filtro: bool, minimo: Option<i32>, preguntas: &[Pregunta]) -> String {
+pub fn huella_de(
+    evento: &str,
+    registro: Registro,
+    filtro: bool,
+    minimo: Option<i32>,
+    preguntas: &[Pregunta],
+) -> String {
     let mut h = Sha256::new();
     h.update(evento.as_bytes());
     h.update(format!("|{}|{filtro}|{minimo:?}", registro.como_texto()).as_bytes());
     for q in preguntas.iter().filter(|q| !q.retirada) {
-        h.update(format!("|{:?}|{}|{}|{:?}|{}|{:?}|{:?}", q.id, q.paso, q.orden, q.tipo, q.obligatoria, q.palabra, q.opciones).as_bytes());
+        h.update(
+            format!(
+                "|{:?}|{}|{}|{:?}|{}|{:?}|{:?}",
+                q.id, q.paso, q.orden, q.tipo, q.obligatoria, q.palabra, q.opciones
+            )
+            .as_bytes(),
+        );
         h.update(q.etiqueta.as_bytes());
     }
     hex::encode(h.finalize())
@@ -173,7 +192,11 @@ mod pruebas {
             medicion: true,
             enlace: true,
             aprobada: true,
-            comprobaciones: Comprobaciones { abrio: true, meta: true, prueba: true },
+            comprobaciones: Comprobaciones {
+                abrio: true,
+                meta: true,
+                prueba: true,
+            },
         }
     }
 
@@ -186,7 +209,10 @@ mod pruebas {
         let mut dos = todo();
         dos.comprobaciones.prueba = false;
         let p = Pasos::calcular(&dos);
-        assert_eq!((p.actual, p.etiqueta().as_str()), (6, "Aprobada · falta comprobar"));
+        assert_eq!(
+            (p.actual, p.etiqueta().as_str()),
+            (6, "Aprobada · falta comprobar")
+        );
     }
 
     #[test]
@@ -206,12 +232,23 @@ mod pruebas {
     #[test]
     fn el_paso_5_antes_del_4_es_fuera_de_orden() {
         // Aceptación: 024-A4
-        let s = SituacionLanding { con_pagina: true, revisada: true, medicion: true, ..Default::default() };
+        let s = SituacionLanding {
+            con_pagina: true,
+            revisada: true,
+            medicion: true,
+            ..Default::default()
+        };
         let p = Pasos::calcular(&s);
         assert_eq!(p.actual, 4);
-        assert_eq!(p.puede_completar(Clave::Aprobar), Err(ErrorCampanas::PasoFueraDeOrden(4)));
+        assert_eq!(
+            p.puede_completar(Clave::Aprobar),
+            Err(ErrorCampanas::PasoFueraDeOrden(4))
+        );
         assert!(p.puede_completar(Clave::Enlace).is_ok());
-        assert!(p.puede_completar(Clave::Pagina).is_err(), "el paso 1 no se completa a mano");
+        assert!(
+            p.puede_completar(Clave::Pagina).is_err(),
+            "el paso 1 no se completa a mano"
+        );
     }
 
     #[test]
@@ -230,13 +267,22 @@ mod pruebas {
             opciones: vec![],
             retirada: false,
         };
-        let a = huella_de("p|f", Registro::Cuestionario, true, None, std::slice::from_ref(&q));
+        let a = huella_de(
+            "p|f",
+            Registro::Cuestionario,
+            true,
+            None,
+            std::slice::from_ref(&q),
+        );
         assert_eq!(a.len(), 64);
         let mut otra = q.clone();
         otra.etiqueta = "Tu nombre".into();
         assert_ne!(a, huella_de("p|f", Registro::Cuestionario, true, None, &[otra]));
         let mut retirada = q;
         retirada.retirada = true;
-        assert_ne!(a, huella_de("p|f", Registro::Cuestionario, true, None, &[retirada]));
+        assert_ne!(
+            a,
+            huella_de("p|f", Registro::Cuestionario, true, None, &[retirada])
+        );
     }
 }

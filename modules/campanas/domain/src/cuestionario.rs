@@ -118,7 +118,10 @@ impl Pregunta {
         }
         if self.tipo.con_opciones() {
             if self.opciones.len() < 2 {
-                return Err(dato("preguntas.opciones", format!("«{}» necesita al menos 2 opciones", self.etiqueta)));
+                return Err(dato(
+                    "preguntas.opciones",
+                    format!("«{}» necesita al menos 2 opciones", self.etiqueta),
+                ));
             }
             let mut vistas = HashSet::new();
             for o in &self.opciones {
@@ -128,7 +131,10 @@ impl Pregunta {
                 }
             }
         } else if !self.opciones.is_empty() {
-            return Err(dato("preguntas.opciones", "solo las preguntas de opción llevan opciones"));
+            return Err(dato(
+                "preguntas.opciones",
+                "solo las preguntas de opción llevan opciones",
+            ));
         }
         match (&self.palabra, self.tipo == TipoPregunta::PalabraClave) {
             (Some(p), true) => texto_valido("preguntas.palabra", p, true),
@@ -190,7 +196,11 @@ pub fn normalizar(s: &str) -> String {
             otro => otro,
         })
         .collect();
-    sin_tildes.split_whitespace().collect::<Vec<_>>().join(" ").to_uppercase()
+    sin_tildes
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_uppercase()
 }
 
 /// `"987 654 321"` → `"+51987654321"`, como `telefonoE164` de hoy (pregunta 12): solo dígitos; con `51` y 11 dígitos se deja,
@@ -210,7 +220,9 @@ fn es_correo(v: &str) -> bool {
     if v.chars().any(char::is_whitespace) {
         return false;
     }
-    let Some((local, dominio)) = v.split_once('@') else { return false };
+    let Some((local, dominio)) = v.split_once('@') else {
+        return false;
+    };
     if local.is_empty() || dominio.contains('@') {
         return false;
     }
@@ -221,12 +233,27 @@ fn es_correo(v: &str) -> bool {
 /// exacta sin tildes ni mayúsculas) más lo que pide el servidor: que las opciones existan, una sola en `opcion_unica`, y largos
 /// con tope. Devuelve el motivo en palabras simples.
 pub fn validar_respuesta(q: &Pregunta, valores: &[String]) -> Result<(), String> {
-    let llenos: Vec<&str> = valores.iter().map(|v| v.trim()).filter(|v| !v.is_empty()).collect();
+    let llenos: Vec<&str> = valores
+        .iter()
+        .map(|v| v.trim())
+        .filter(|v| !v.is_empty())
+        .collect();
     if llenos.is_empty() {
-        return if q.obligatoria { Err("Este dato es obligatorio.".into()) } else { Ok(()) };
+        return if q.obligatoria {
+            Err("Este dato es obligatorio.".into())
+        } else {
+            Ok(())
+        };
     }
-    let tope = if q.tipo == TipoPregunta::TextoLargo { LARGO_MAX } else { CORTO_MAX };
-    if llenos.iter().any(|v| v.chars().count() > tope || v.chars().any(char::is_control)) {
+    let tope = if q.tipo == TipoPregunta::TextoLargo {
+        LARGO_MAX
+    } else {
+        CORTO_MAX
+    };
+    if llenos
+        .iter()
+        .any(|v| v.chars().count() > tope || v.chars().any(char::is_control))
+    {
         return Err("La respuesta es demasiado larga.".into());
     }
     if !matches!(q.tipo, TipoPregunta::OpcionMultiple) && llenos.len() > 1 {
@@ -238,12 +265,19 @@ pub fn validar_respuesta(q: &Pregunta, valores: &[String]) -> Result<(), String>
         TipoPregunta::Whatsapp => {
             let d: String = v.chars().filter(char::is_ascii_digit).collect();
             let sin_pais = d.strip_prefix("51").filter(|r| r.len() == 9).unwrap_or(&d);
-            if sin_pais.len() == 9 { Ok(()) } else { Err("El WhatsApp debe tener 9 dígitos.".into()) }
+            if sin_pais.len() == 9 {
+                Ok(())
+            } else {
+                Err("El WhatsApp debe tener 9 dígitos.".into())
+            }
         }
         TipoPregunta::PalabraClave
             if normalizar(v) != normalizar(q.palabra.as_deref().unwrap_or_default()) =>
         {
-            Err(format!("Escribe exactamente: {}", q.palabra.as_deref().unwrap_or_default()))
+            Err(format!(
+                "Escribe exactamente: {}",
+                q.palabra.as_deref().unwrap_or_default()
+            ))
         }
         TipoPregunta::OpcionUnica | TipoPregunta::OpcionMultiple
             if !llenos.iter().all(|e| q.opciones.iter().any(|o| o.texto == *e)) =>
@@ -275,7 +309,11 @@ pub fn calificar(
     let mut descalificado_por = None;
     for q in preguntas.iter().filter(|q| q.tipo.con_opciones()) {
         let elegidas = respuestas.get(&q.id).map(Vec::as_slice).unwrap_or_default();
-        for o in q.opciones.iter().filter(|o| elegidas.iter().any(|e| e.trim() == o.texto)) {
+        for o in q
+            .opciones
+            .iter()
+            .filter(|o| elegidas.iter().any(|e| e.trim() == o.texto))
+        {
             puntaje = puntaje.saturating_add(o.puntos);
             if o.descalifica && descalificado_por.is_none() {
                 descalificado_por = Some(q.id);
@@ -283,10 +321,18 @@ pub fn calificar(
         }
     }
     if !filtro {
-        return Calificacion { calificado: true, puntaje, descalificado_por: None };
+        return Calificacion {
+            calificado: true,
+            puntaje,
+            descalificado_por: None,
+        };
     }
     let alcanza = puntaje_minimo.is_none_or(|m| puntaje >= m);
-    Calificacion { calificado: descalificado_por.is_none() && alcanza, puntaje, descalificado_por }
+    Calificacion {
+        calificado: descalificado_por.is_none() && alcanza,
+        puntaje,
+        descalificado_por,
+    }
 }
 
 #[cfg(test)]
@@ -312,7 +358,11 @@ mod pruebas {
     fn con_opciones(mut q: Pregunta, opciones: &[(&str, bool, i32)]) -> Pregunta {
         q.opciones = opciones
             .iter()
-            .map(|(t, d, pts)| Opcion { texto: (*t).into(), descalifica: *d, puntos: *pts })
+            .map(|(t, d, pts)| Opcion {
+                texto: (*t).into(),
+                descalifica: *d,
+                puntos: *pts,
+            })
             .collect();
         q
     }
@@ -342,9 +392,15 @@ mod pruebas {
         assert!(p(1, 1, TipoPregunta::OpcionUnica).validar().is_err());
         let una = con_opciones(p(1, 1, TipoPregunta::OpcionUnica), &[("Sí", false, 1)]);
         assert!(una.validar().is_err());
-        let ok = con_opciones(p(1, 1, TipoPregunta::OpcionMultiple), &[("A", false, 1), ("B", true, 0)]);
+        let ok = con_opciones(
+            p(1, 1, TipoPregunta::OpcionMultiple),
+            &[("A", false, 1), ("B", true, 0)],
+        );
         assert!(ok.validar().is_ok());
-        let mal = con_opciones(p(1, 1, TipoPregunta::TextoCorto), &[("A", false, 1), ("B", false, 0)]);
+        let mal = con_opciones(
+            p(1, 1, TipoPregunta::TextoCorto),
+            &[("A", false, 1), ("B", false, 0)],
+        );
         assert!(mal.validar().is_err());
         let mut sin = p(1, 1, TipoPregunta::PalabraClave);
         sin.palabra = None;
@@ -356,7 +412,9 @@ mod pruebas {
 
     #[test]
     fn las_respuestas_se_validan_como_hoy() {
-        let v = |q: &Pregunta, s: &[&str]| validar_respuesta(q, &s.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>());
+        let v = |q: &Pregunta, s: &[&str]| {
+            validar_respuesta(q, &s.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>())
+        };
         let email = p(1, 1, TipoPregunta::Email);
         assert!(v(&email, &["a@b.co"]).is_ok());
         assert!(v(&email, &["a@b"]).is_err());
@@ -373,7 +431,10 @@ mod pruebas {
         assert!(v(&palabra, &["  acepto "]).is_ok());
         assert!(v(&palabra, &["ACEPTÓ"]).is_ok(), "sin tildes");
         assert!(v(&palabra, &["acepta"]).is_err());
-        let op = con_opciones(p(1, 1, TipoPregunta::OpcionUnica), &[("A", false, 1), ("B", false, 2)]);
+        let op = con_opciones(
+            p(1, 1, TipoPregunta::OpcionUnica),
+            &[("A", false, 1), ("B", false, 2)],
+        );
         assert!(v(&op, &["A"]).is_ok());
         assert!(v(&op, &["C"]).is_err(), "la opción no existe");
         assert!(v(&op, &["A", "B"]).is_err(), "una sola");
@@ -386,8 +447,14 @@ mod pruebas {
 
     #[test]
     fn calificar_sigue_los_casos_de_cuestionario_ts() {
-        let q1 = con_opciones(p(2, 3, TipoPregunta::OpcionUnica), &[("Sí", false, 3), ("No", true, 0)]);
-        let q2 = con_opciones(p(2, 4, TipoPregunta::OpcionMultiple), &[("A", false, 2), ("B", false, 1)]);
+        let q1 = con_opciones(
+            p(2, 3, TipoPregunta::OpcionUnica),
+            &[("Sí", false, 3), ("No", true, 0)],
+        );
+        let q2 = con_opciones(
+            p(2, 4, TipoPregunta::OpcionMultiple),
+            &[("A", false, 2), ("B", false, 1)],
+        );
         let qs = vec![q1.clone(), q2.clone()];
         let r = |a: &[&str], b: &[&str]| {
             BTreeMap::from([
@@ -396,11 +463,21 @@ mod pruebas {
             ])
         };
         let c = calificar(&qs, &r(&["Sí"], &["A", "B"]), true, Some(5));
-        assert_eq!(c, Calificacion { calificado: true, puntaje: 6, descalificado_por: None });
+        assert_eq!(
+            c,
+            Calificacion {
+                calificado: true,
+                puntaje: 6,
+                descalificado_por: None
+            }
+        );
         let c = calificar(&qs, &r(&["No"], &["A"]), true, None);
         assert!(!c.calificado);
         assert_eq!(c.descalificado_por, Some(q1.id));
-        assert!(!calificar(&qs, &r(&["Sí"], &[]), true, Some(5)).calificado, "no alcanza el mínimo");
+        assert!(
+            !calificar(&qs, &r(&["Sí"], &[]), true, Some(5)).calificado,
+            "no alcanza el mínimo"
+        );
         let sin_filtro = calificar(&qs, &r(&["No"], &[]), false, Some(50));
         assert!(sin_filtro.calificado);
         assert_eq!(sin_filtro.descalificado_por, None);

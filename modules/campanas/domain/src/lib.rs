@@ -9,10 +9,14 @@ mod cuestionario;
 mod error;
 mod medicion;
 mod pasos;
+mod preguntas;
+mod prueba;
 
-pub use campana::{DatosCampana, EstadoCampana, LandingParaPublicar, falta_para_publicar, puede_editar_datos};
-pub use codigo::{CodigoPublico, ALFABETO};
-pub use consentimiento::{ConsentimientoDeLanding, VERSION_MAX, TEXTO_MAX};
+pub use campana::{
+    DatosCampana, EstadoCampana, LandingParaPublicar, falta_para_publicar, puede_editar_datos,
+};
+pub use codigo::{ALFABETO, CodigoPublico};
+pub use consentimiento::{ConsentimientoDeLanding, TEXTO_MAX, VERSION_MAX};
 pub use cuestionario::{
     Calificacion, Opcion, Pregunta, Registro, TipoPregunta, calificar, normalizar, telefono_e164,
     validar_cuestionario, validar_respuesta,
@@ -20,3 +24,5 @@ pub use cuestionario::{
 pub use error::ErrorCampanas;
 pub use medicion::{Etapa, MAX_ETAPAS, nombre_de_etapa, validar_etapas, validar_prefijo};
 pub use pasos::{Clave, Comprobaciones, EstadoPaso, PASOS, Pasos, SituacionLanding, huella_de};
+pub use preguntas::{Operacion, plan_de_preguntas};
+pub use prueba::{MarcaInvalida, VIDA_SEGUNDOS, firmar_marca, verificar_marca};
