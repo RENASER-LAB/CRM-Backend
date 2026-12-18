@@ -10,3 +10,11 @@
 .rn-claros .alq-boleto { background: var(--rn-superficie); }
 .rn-claros .portada__retrato figcaption { color: white; }
 .rn-claros .titulo__c { filter: none; animation: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .rn-horizonte .rn-sol { animation: rn-amanecer 2s ease-out both; }
+}
+@keyframes rn-amanecer {
+  from { transform: translateY(58px); opacity: .35; }
+  to { transform: translateY(0); opacity: 1; }
+}

@@ -142,3 +142,20 @@ fn las_fechas_del_boleto_se_muestran_en_lima() -> Result<(), String> {
     assert!(renderizar(&c, &BTreeMap::new()).is_err());
     Ok(())
 }
+
+// Aceptación: 031-R3. Una ilustración del kit no suplanta la foto de una persona.
+#[test]
+fn energia_sin_fotos_usa_el_horizonte_solo_en_portada() -> Result<(), String> {
+    let mut c = ejemplo();
+    c["estilos"] = json!(["energia"]);
+    c["precio"] = json!("PEN 50.00");
+    c["marca"] = json!("Escuela Local");
+    let sitio = renderizar(&c, &BTreeMap::new())?;
+    let portada = String::from_utf8_lossy(&sitio["index.html"]);
+    assert!(portada.contains("PEN 50.00") && portada.contains("Escuela Local"));
+    let svg = "<svg class=\"portada__foto rn-horizonte\"";
+    assert!(String::from_utf8_lossy(&sitio["index.html"]).contains(svg));
+    assert!(!String::from_utf8_lossy(&sitio["registro/index.html"]).contains(svg));
+    assert!(!String::from_utf8_lossy(&renderizar(&ejemplo(), &BTreeMap::new())?["index.html"]).contains(svg));
+    Ok(())
+}

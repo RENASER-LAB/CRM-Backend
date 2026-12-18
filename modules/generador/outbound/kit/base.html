@@ -1,3 +1,49 @@
+{# El horizonte es decorativo. Solo acompaña a Energía en ausencia de fotos autorizadas. #}
+{% macro Horizonte() %}
+<svg class="portada__foto rn-horizonte" viewBox="0 0 480 600" fill="none" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="rn-cielo" x2="0" y2="1">
+      <stop stop-color="#071434"/><stop offset=".35" stop-color="#10508a"/><stop offset=".63" stop-color="#8bd4f4"/><stop offset="1" stop-color="#0a2956"/>
+    </linearGradient>
+    <radialGradient id="rn-aurora">
+      <stop stop-color="#fff0c5"/><stop offset=".36" stop-color="#89eaff" stop-opacity=".76"/><stop offset="1" stop-color="#4899ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rn-sol" x2="0" y2="1">
+      <stop stop-color="#fffce3"/><stop offset="1" stop-color="#f7ba67"/>
+    </linearGradient>
+    <linearGradient id="rn-agua" x2="0" y2="1">
+      <stop stop-color="#082346" stop-opacity=".05"/><stop offset="1" stop-color="#01091c"/>
+    </linearGradient>
+    <path id="rn-onda" d="M-60 375 Q32 320 134 375 T323 375 T510 375 L556 620 H-60Z"/>
+  </defs>
+  <path fill="url(#rn-cielo)" d="M0 0H480V600H0Z"/>
+  <circle cx="262" cy="267" r="280" fill="url(#rn-aurora)"/>
+  <g stroke="#c1f2ff" stroke-opacity=".45" stroke-width=".8" transform="rotate(-24 262 267)">
+    <ellipse cx="262" cy="267" rx="300" ry="125"/>
+    <ellipse cx="262" cy="267" rx="297" ry="133"/>
+    <ellipse cx="262" cy="267" rx="300" ry="142"/>
+    <circle cx="262" cy="267" r="195" stroke-dasharray="1 5"/>
+    <circle cx="262" cy="267" r="158"/>
+    <circle cx="262" cy="109" r="5" fill="#fcf9ce"/>
+  </g>
+  <g fill="#fff" opacity=".82">
+    <path d="m90 90 2 12 12 2-12 2-2 12-2-12-12-2 12-2zM386 181l2 8 8 2-8 2-2 8-2-8-8-2 8-2z"/>
+    <circle cx="47" cy="226" r="2"/><circle cx="325" cy="53" r="2"/><circle cx="183" cy="81" r="2"/>
+    <circle cx="449" cy="124" r="1.5"/><circle cx="139" cy="183" r="1.5"/><circle cx="79" cy="54" r="1.5"/>
+  </g>
+  <circle class="rn-sol" cx="262" cy="267" r="104" fill="url(#rn-sol)"/>
+  <path fill="#317ca8" d="m0 300 47-36 40 19 26-5 71 47 32-11 66 25 70-37 28 1 60-45 40-12v354H0Z"/>
+  <path fill="#154c7a" d="m0 276 58 20 54 40 74 11 26 17 81-22 34-15 67-3 86-49v325H0Z"/>
+  <path fill="#0b315a" d="m0 307 75 11 44 23 81 30 33-9 68-2 36-17 74 2 69-35v290H0Z"/>
+  <path fill="url(#rn-agua)" d="M0 341H480V600H0Z"/>
+  <g stroke="#85dbf9" stroke-width="1" fill="#041735">
+    {% for n in range(26) %}
+      <use href="#rn-onda" transform="translate({{ n * 2 - 24 }} {{ n * 7 }})" opacity="{{ (30 - n) / 40 }}"/>
+    {% endfor %}
+  </g>
+</svg>
+{% endmacro %}
+
 {% macro Seguimiento() %}
 <script data-kit="seguimiento">{{ motor|safe }}</script>
 {% endmacro %}
@@ -9,7 +55,7 @@
       <a href="{{ c.base }}privacidad/">Política de privacidad</a>
       {% if 'BotonWhatsApp' in piezas %}{{ BotonWhatsApp() }}{% endif %}
     </nav>
-    <p class="rn-pie__copy">© {{ c.marca or 'Renaser' }}</p>
+    <p class="rn-pie__copy">© {{ c.marca }}</p>
   </div>
 </footer>
 {% endmacro %}
@@ -59,7 +105,13 @@
   </div>
   {% if c.ponentes and c.ponentes[0].fotos %}
     <figure class="portada__retrato">{{ Imagen(c.ponentes[0].fotos[0], true) }}<figcaption>Con {{ c.ponentes[0].nombre }}</figcaption></figure>
-  {% elif c.fotos %}<figure class="portada__retrato">{{ Imagen(c.fotos[0], true) }}</figure>{% endif %}
+  {% elif c.fotos %}<figure class="portada__retrato">{{ Imagen(c.fotos[0], true) }}</figure>
+  {% elif 'energia' in c.estilos|default([]) %}
+    <figure class="portada__retrato">
+      {{ Horizonte() }}
+      {% if c.ponentes %}<figcaption>Con {{ c.ponentes[0].nombre }}</figcaption>{% endif %}
+    </figure>
+  {% endif %}
 </section>
 <div id="experiencia">
   {% for p in piezas %}
@@ -73,7 +125,7 @@
   {% endfor %}
 </div>
 <div id="entradas">
-  {% if c.link_pago %}
+  {% if c.link_pago or c.precio %}
     <section class="rn-interior" data-seccion="entrada"><h2>Entrada</h2>{{ Precio() }}{{ BotonPlan() }}</section>
   {% endif %}
   {{ Registro() }}
@@ -98,7 +150,7 @@
 </head>
 <body><div class="alq">
 <header class="alq-barra">
-  <a class="alq-marca" href="{{ c.base }}">{{ c.marca or 'Renaser' }}</a>
+  <a class="alq-marca" href="{{ c.base }}">{{ c.marca }}</a>
   {% if pagina == 'landing' %}<a class="alq-barra-link" href="#entradas">Entradas</a>
   {% else %}<a class="alq-barra-link" href="{{ c.base }}">Volver al evento</a>{% endif %}
 </header>
