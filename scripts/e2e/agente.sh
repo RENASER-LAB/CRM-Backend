@@ -59,8 +59,8 @@ publicacion_de() { sql_empresa "$LOG" <<<"SELECT publicacion_id FROM ia.ia_traba
 # ver TRABAJO → deja en $ESTADO y $CUERPO la publicación completa que produjo ese trabajo (la pide Juan).
 ver() { pedir_como "$JUAN2" GET "/v1/empresas/$LOG/publicaciones/$(publicacion_de "$1")"; }
 
-# preparar_datos_del_agente → marcas (con hashtag y plantilla de render), topes de Renaser, conexión de IA con sus rutas y
-# una biblioteca de fuentes de mentira, todo en la empresa $LOG; deja los ids en MARCA_A y MARCA_B.
+# preparar_datos_del_agente → marcas, topes y conexión de IA de $LOG. Deja MARCA_A, MARCA_B y las sesiones
+# que usa probar_documentos para subir las fuentes de los carruseles.
 preparar_datos_del_agente() {
   echo "Agente de publicaciones: datos de la prueba"
   sesion rosa ROSA2; sesion juan JUAN2

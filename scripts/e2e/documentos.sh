@@ -53,7 +53,7 @@ subir_fuentes_del_agente() {
 # Configura los embeddings locales, comprueba las rutas y deja las fuentes para los pedidos del agente.
 probar_documentos() {
   echo "Documentos de la IA (spec 025)"
-  sesion rosa ROSA2; sesion juan JUAN2
+  # preparar_datos_del_agente acaba de abrir las dos sesiones. Repetir el OTP en la misma ventana lo invalida.
   # La conexión de OpenAI con clave de API (la clave vive en el archivo «e2e-openai» de CRM_IA_CLAVES, nunca en la base) y la
   # ruta de embeddings de la empresa.
   sql_empresa "$LOG" <<SQL
