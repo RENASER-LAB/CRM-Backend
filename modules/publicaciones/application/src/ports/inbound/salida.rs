@@ -3,11 +3,13 @@
 //! reglas y las métricas). Los handlers dependen de estos traits, nunca de los puertos de salida (ARCH-02). Los implementan
 //! `use_cases::salida::ServicioSalida` y `ServicioConsultasSalida`.
 
-use crate::ports::outbound::{
-    DestinoGuardado, DestinoId, FilaCalendario, MetricaVista, PublicacionId, SalidaVista,
-};
+use crate::ports::outbound::{DestinoGuardado, SalidaVista};
+/// Identificadores y vistas del contrato que los handlers reciben sin importar los puertos de escritura.
+pub use crate::ports::outbound::{DestinoId, FilaCalendario, MetricaVista, PublicacionId};
 use kernel::{Actor, CanalId, EmpresaId, ErrorAlmacen, Limite};
-use publicaciones_domain::{Estado, Falta, MotivoAprobacion, ReglasAprobacion};
+use publicaciones_domain::{Estado, Falta};
+/// Las reglas y el motivo de aprobación viajan tal como los da el dominio; el adaptador de entrada los nombra desde aquí.
+pub use publicaciones_domain::{MotivoAprobacion, ReglasAprobacion};
 use std::future::Future;
 use time::OffsetDateTime;
 

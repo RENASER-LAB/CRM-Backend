@@ -4416,6 +4416,799 @@
           }
         }
       }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones/{publicacion_id}/destinos": {
+      "put": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "fijarDestinos",
+        "summary": "Fija dónde y cuándo sale",
+        "description": "Pide `publicaciones:programar` (spec 023, P2-A). Solo mientras la publicación está `por_aprobar` o `con_cambios`: los destinos pedidos quedan `programada` a la hora dada (sin hora, ahora; nunca en el pasado) y los programados que no se piden, `cancelada`. Cada canal tiene que ser de la empresa, estar conectado, servir a la marca y admitir la ubicación (Instagram y Facebook: feed e historia; TikTok: feed). Lo que falta es 422 `no_puede_salir`; otro estado, 409.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PublicacionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FijarDestinos"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cómo quedó la publicación.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoSalida"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones/{publicacion_id}/aprobar": {
+      "post": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "aprobarPublicacion",
+        "summary": "Aprueba una publicación",
+        "description": "Pide `publicaciones:aprobar` (Coordinación de marketing y Administrador). Solo lo `por_aprobar` (otro estado: 409 `estado_no_lo_permite`; si otra decisión llegó antes: 409 `ya_decidida`). Puede cambiar la hora y quitar destinos, no sumar canales. Deja la revisión `aprobada` y los destinos programados; si algo falta para salir, 422 `no_puede_salir` con todo lo que falta y no cambia nada. Repetir el mismo `x-request-id` no aprueba otra vez.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PublicacionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Aprobar"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cómo quedó la publicación.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoSalida"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones/{publicacion_id}/devolver": {
+      "post": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "devolverPublicacion",
+        "summary": "Devuelve una publicación con una nota",
+        "description": "Pide `publicaciones:aprobar`. Solo lo `por_aprobar`: queda `con_cambios`, con la revisión `devuelta` y su nota (obligatoria, hasta 1000 caracteres), y los destinos que no salieron se cancelan.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PublicacionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Devolver"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cómo quedó la publicación.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoSalida"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones/{publicacion_id}/salida-directa": {
+      "post": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "salidaDirecta",
+        "summary": "Deja salir sin pasar por Coordinación",
+        "description": "Pide `publicaciones:programar` (P1-A). Solo si ni «Revisar todo», ni su formato, ni las cuentas de sus destinos piden a Coordinación; si no, 409 `requiere_aprobacion`. Queda `aprobada` sin revisión, y en la auditoría como `aprobar_sin_revision`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PublicacionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Hora"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cómo quedó la publicación.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoSalida"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones/{publicacion_id}/destinos/{destino_id}/reintentar": {
+      "post": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "reintentarDestino",
+        "summary": "Reintenta una salida fallida",
+        "description": "Pide `publicaciones:programar`. Solo un destino `fallida` de una publicación aprobada: vuelve a `programada` a la hora dada (o ahora), sin pedir aprobación otra vez.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PublicacionId"
+          },
+          {
+            "$ref": "#/components/parameters/DestinoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Hora"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cómo quedó la publicación.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoSalida"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones/{publicacion_id}/destinos/{destino_id}/cancelar": {
+      "post": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "cancelarDestino",
+        "summary": "Cancela una salida que no salió",
+        "description": "Pide `publicaciones:programar`. Solo un destino `programada` o `reintento`; queda `cancelada` (no se borra). Sin cuerpo.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PublicacionId"
+          },
+          {
+            "$ref": "#/components/parameters/DestinoId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cómo quedó la publicación.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoSalida"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones/aprobacion/formatos/{formato}": {
+      "put": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "fijarReglaDeFormato",
+        "summary": "Decide si un formato pasa por Coordinación",
+        "description": "Pide `publicaciones:reglas`. Repetir el mismo valor no cambia nada. Cambiar una regla no mueve lo ya enviado. Un formato desconocido es 422.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/Formato"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Requiere"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Las reglas como quedaron.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReglasAprobacion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones/aprobacion/revisar-todo": {
+      "put": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "fijarRevisarTodo",
+        "summary": "Enciende o apaga «Revisar todo»",
+        "description": "Pide `publicaciones:reglas` (P16-A). Al apagarlo vuelven los formatos que había.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevisarTodo"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Las reglas como quedaron.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReglasAprobacion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones/{publicacion_id}/salida": {
+      "get": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "verSalida",
+        "summary": "Ve la salida de una publicación",
+        "description": "Pide `publicaciones:ver`. Sus revisiones, sus destinos con su estado, su hora (UTC y en la zona de la empresa) y su error, y por qué pasa por Coordinación (`motivo_de_aprobacion`: `revisar_todo`, `formato`, `canal` o nada).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PublicacionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La salida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Salida"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones/calendario": {
+      "get": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "calendarioDeSalidas",
+        "summary": "Calendario de salidas",
+        "description": "Pide `publicaciones:ver`. Los destinos entre `desde` y `hasta` (RFC 3339, a lo más 7 días), por hora, con `choque` cuando otra salida va a la misma cuenta y la misma hora (solo aviso).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/Desde"
+          },
+          {
+            "$ref": "#/components/parameters/Hasta"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las salidas del rango.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaDeSalidas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones/no-salieron": {
+      "get": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "salidasQueNoSalieron",
+        "summary": "Lo que no salió",
+        "description": "Pide `publicaciones:ver`. Los destinos `fallida` o `sin_confirmar`, del más nuevo al más viejo.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las salidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaDeSalidas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones/aprobacion/reglas": {
+      "get": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "reglasDeAprobacion",
+        "summary": "Reglas de aprobación",
+        "description": "Pide `publicaciones:ver`. «Revisar todo» y, por formato, si pasa siempre por Coordinación (sin cambios: flyer, leads y reel).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las reglas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReglasAprobacion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones/destinos/{destino_id}/metricas": {
+      "get": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "metricasDeDestino",
+        "summary": "Métricas de una salida",
+        "description": "Pide `publicaciones:ver`. Una fila por día medido (cada día durante 7 días desde que salió).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/DestinoId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las cifras.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaDeMetricas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4848,6 +5641,52 @@
           "format": "uuid"
         },
         "example": "3f2b8a10-5c4d-4e6f-9a7b-8c9d0e1f2a3b"
+      },
+      "DestinoId": {
+        "name": "destino_id",
+        "in": "path",
+        "required": true,
+        "description": "Id del destino (una salida: publicación, cuenta y ubicación).",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "Formato": {
+        "name": "formato",
+        "in": "path",
+        "required": true,
+        "description": "Formato de la pieza.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "carrusel",
+            "imagen",
+            "flyer",
+            "leads",
+            "reel"
+          ]
+        }
+      },
+      "Desde": {
+        "name": "desde",
+        "in": "query",
+        "required": true,
+        "description": "Desde qué hora (RFC 3339, con su zona).",
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "Hasta": {
+        "name": "hasta",
+        "in": "query",
+        "required": true,
+        "description": "Hasta qué hora, sin incluirla (RFC 3339; a lo más 7 días después de `desde`).",
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        }
       }
     },
     "responses": {
@@ -8658,6 +9497,559 @@
           },
           "miembro": {
             "$ref": "#/components/schemas/Miembro"
+          }
+        }
+      },
+      "DestinoPedido": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "canal_id",
+          "ubicacion"
+        ],
+        "properties": {
+          "canal_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Un canal de Facebook, Instagram o TikTok de la empresa (`GET …/canales`)."
+          },
+          "ubicacion": {
+            "type": "string",
+            "enum": [
+              "feed",
+              "historia",
+              "reel"
+            ]
+          }
+        }
+      },
+      "FijarDestinos": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "destinos"
+        ],
+        "properties": {
+          "destinos": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/DestinoPedido"
+            }
+          },
+          "programada_para": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Sin ella, ahora."
+          }
+        }
+      },
+      "Aprobar": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "programada_para": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Otra hora para todos; sin ella, la que tenían (o ahora si ya pasó)."
+          },
+          "quitar": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Destinos que no saldrán."
+          }
+        }
+      },
+      "Devolver": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "nota"
+        ],
+        "properties": {
+          "nota": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "Qué hay que cambiar; no puede quedar vacía."
+          }
+        }
+      },
+      "Hora": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "programada_para": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Sin ella, ahora."
+          }
+        }
+      },
+      "Requiere": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requiere"
+        ],
+        "properties": {
+          "requiere": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RevisarTodo": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "activo"
+        ],
+        "properties": {
+          "activo": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DestinoGuardado": {
+        "type": "object",
+        "required": [
+          "id",
+          "canal_id",
+          "ubicacion",
+          "estado",
+          "programada_para"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "canal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ubicacion": {
+            "type": "string",
+            "enum": [
+              "feed",
+              "historia",
+              "reel"
+            ]
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "programada",
+              "publicando",
+              "reintento",
+              "sin_confirmar",
+              "publicada",
+              "fallida",
+              "cancelada"
+            ]
+          },
+          "programada_para": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "ResultadoSalida": {
+        "type": "object",
+        "required": [
+          "publicacion_id",
+          "estado",
+          "destinos"
+        ],
+        "properties": {
+          "publicacion_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "borrador",
+              "por_aprobar",
+              "con_cambios",
+              "aprobada",
+              "descartada"
+            ]
+          },
+          "destinos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DestinoGuardado"
+            }
+          }
+        }
+      },
+      "Revision": {
+        "type": "object",
+        "required": [
+          "decision",
+          "nota",
+          "revisor_id",
+          "enviada_en",
+          "decidida_en"
+        ],
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "aprobada",
+              "devuelta"
+            ]
+          },
+          "nota": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revisor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "enviada_en": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decidida_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DestinoVista": {
+        "type": "object",
+        "required": [
+          "id",
+          "canal_id",
+          "ubicacion",
+          "estado",
+          "programada_para",
+          "programada_local",
+          "publicada_en",
+          "id_externo",
+          "enlace",
+          "detalle",
+          "error",
+          "intentos"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "canal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ubicacion": {
+            "type": "string",
+            "enum": [
+              "feed",
+              "historia",
+              "reel"
+            ]
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "programada",
+              "publicando",
+              "reintento",
+              "sin_confirmar",
+              "publicada",
+              "fallida",
+              "cancelada"
+            ]
+          },
+          "programada_para": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "programada_local": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "La hora en la zona de la empresa (`AAAA-MM-DDTHH:MM`)."
+          },
+          "publicada_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id_externo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enlace": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detalle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Un aviso, como «enviado a la bandeja de TikTok»."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Por qué falló, legible y sin datos internos."
+          },
+          "intentos": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "Salida": {
+        "type": "object",
+        "required": [
+          "publicacion_id",
+          "estado",
+          "formato",
+          "motivo_de_aprobacion",
+          "zona_horaria",
+          "revisiones",
+          "destinos"
+        ],
+        "properties": {
+          "publicacion_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "borrador",
+              "por_aprobar",
+              "con_cambios",
+              "aprobada",
+              "descartada"
+            ]
+          },
+          "formato": {
+            "type": "string"
+          },
+          "motivo_de_aprobacion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "revisar_todo",
+              "formato",
+              "canal",
+              null
+            ]
+          },
+          "zona_horaria": {
+            "type": "string",
+            "example": "America/Lima"
+          },
+          "revisiones": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Revision"
+            }
+          },
+          "destinos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DestinoVista"
+            }
+          }
+        }
+      },
+      "FilaDeSalida": {
+        "type": "object",
+        "required": [
+          "destino_id",
+          "publicacion_id",
+          "marca_id",
+          "titulo",
+          "canal_id",
+          "ubicacion",
+          "estado",
+          "hora",
+          "hora_local",
+          "error"
+        ],
+        "properties": {
+          "destino_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "publicacion_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marca_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "titulo": {
+            "type": "string"
+          },
+          "canal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ubicacion": {
+            "type": "string",
+            "enum": [
+              "feed",
+              "historia",
+              "reel"
+            ]
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "programada",
+              "publicando",
+              "reintento",
+              "sin_confirmar",
+              "publicada",
+              "fallida",
+              "cancelada"
+            ]
+          },
+          "hora": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hora_local": {
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "choque": {
+            "type": "boolean",
+            "description": "Solo en el calendario: otra salida en la misma cuenta y la misma hora."
+          }
+        }
+      },
+      "ListaDeSalidas": {
+        "type": "object",
+        "required": [
+          "datos"
+        ],
+        "properties": {
+          "datos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilaDeSalida"
+            }
+          }
+        }
+      },
+      "ReglasAprobacion": {
+        "type": "object",
+        "required": [
+          "revisar_todo",
+          "formatos"
+        ],
+        "properties": {
+          "revisar_todo": {
+            "type": "boolean"
+          },
+          "formatos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "formato",
+                "requiere"
+              ],
+              "properties": {
+                "formato": {
+                  "type": "string",
+                  "enum": [
+                    "carrusel",
+                    "imagen",
+                    "flyer",
+                    "leads",
+                    "reel"
+                  ]
+                },
+                "requiere": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      },
+      "MetricaDiaria": {
+        "type": "object",
+        "required": [
+          "dia",
+          "alcance",
+          "visualizaciones",
+          "interacciones",
+          "clics"
+        ],
+        "properties": {
+          "dia": {
+            "type": "string",
+            "format": "date"
+          },
+          "alcance": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "visualizaciones": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "interacciones": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "clics": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "ListaDeMetricas": {
+        "type": "object",
+        "required": [
+          "datos"
+        ],
+        "properties": {
+          "datos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MetricaDiaria"
+            }
           }
         }
       }
