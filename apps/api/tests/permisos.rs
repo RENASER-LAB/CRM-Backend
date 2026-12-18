@@ -288,10 +288,28 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
         "personas:ver",
         "roles:ver",
     ];
-    let con_publicaciones = [&ver[..], &["publicaciones:pedir", "publicaciones:ver"]].concat();
+    let con_publicaciones = [
+        &ver[..],
+        &[
+            "publicaciones:pedir",
+            "publicaciones:ver",
+            "publicaciones:programar",
+        ],
+    ]
+    .concat();
     // Coordinación de marketing y Atención al cliente también manejan contactos (015-R2).
     // y atienden chats (017-R2); Gerencia y Marketing solo los ven.
-    let coordinacion = [&con_publicaciones[..], &["contactos:manejar", "chats:atender"]].concat();
+    // Coordinación de marketing además aprueba y fija las reglas; todos los que piden, programan (023-R8, P4-A).
+    let coordinacion = [
+        &con_publicaciones[..],
+        &[
+            "contactos:manejar",
+            "chats:atender",
+            "publicaciones:aprobar",
+            "publicaciones:reglas",
+        ],
+    ]
+    .concat();
     let atencion = [&ver[..], &["contactos:manejar", "chats:atender"]].concat();
     // Todos ven y manejan el seguimiento; Gerencia y Coordinación de marketing lo ven de toda la empresa (018-R2).
     let en_seguimiento = ["seguimiento:ver", "seguimiento:manejar"];
@@ -342,7 +360,10 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
         "personas:manejar",
         "personas:ver",
         "productos:manejar",
+        "publicaciones:aprobar",
         "publicaciones:pedir",
+        "publicaciones:programar",
+        "publicaciones:reglas",
         "publicaciones:ver",
         "reembolsos:aprobar",
         "reembolsos:registrar",

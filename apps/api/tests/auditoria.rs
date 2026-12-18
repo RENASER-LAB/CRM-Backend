@@ -1283,6 +1283,7 @@ async fn el_administrador_real_ve_la_auditoria_y_cada_cambio_de_permisos_de_un_r
                 "eventos:ver",
                 "productos:manejar",
                 "publicaciones:pedir",
+                "publicaciones:programar",
                 "publicaciones:ver",
                 "reembolsos:aprobar",
                 "seguimiento:manejar",

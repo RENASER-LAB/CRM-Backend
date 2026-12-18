@@ -60,6 +60,10 @@ const ROLES_QUE_ARMAN_CAMPANAS: [&str; 1] = ["Coordinación de marketing"];
 /// Solo el Administrador las maneja.
 const ROLES_QUE_VEN_ANUNCIOS: [&str; 2] = ["Gerencia", "Coordinación de marketing"];
 
+/// Los roles base que además aprueban o devuelven publicaciones y deciden qué pasa por Coordinación (spec 023, P4-A; el
+/// Administrador ya los tiene todos).
+const ROLES_QUE_APRUEBAN_PUBLICACIONES: [&str; 1] = ["Coordinación de marketing"];
+
 /// Los permisos iniciales del rol base con ese nombre; vacío si no es uno de los [`ROLES_BASE`]. El Administrador tiene
 /// todos (y nadie se los cambia); Gerencia, Marketing y Coordinación de marketing ven personas, roles, marcas, contactos y
 /// chats y piden y ven publicaciones; Atención al cliente ve lo mismo, sin publicaciones. Coordinación de marketing y
@@ -67,8 +71,8 @@ const ROLES_QUE_VEN_ANUNCIOS: [&str; 2] = ["Gerencia", "Coordinación de marketi
 /// Coordinación de marketing lo ven de toda la empresa (`seguimiento:ver_todo`). Todos ven los eventos; Gerencia maneja
 /// productos y eventos y aprueba reembolsos; Atención al cliente inscribe, valida pagos, hace check-in y registra reembolsos.
 /// Gerencia, Marketing y Coordinación ven las campañas; Coordinación las arma, las publica y pide landings con IA; Gerencia y
-/// Coordinación ven las cuentas que anuncian (spec 024)
-/// (spec 020, plan §5). La usa el adaptador de salida al crear
+/// Coordinación ven las cuentas que anuncian (specs 020 y 024). Quienes piden publicaciones pueden programarlas. Coordinación también
+/// aprueba y fija las reglas de publicación (spec 023). El adaptador de salida usa esta función al crear
 /// los roles ([`crate::roles_base_que_faltan`]
 /// dice cuáles faltan).
 pub fn permisos_iniciales(rol: &str) -> Vec<Permiso> {
@@ -121,6 +125,12 @@ pub fn permisos_iniciales(rol: &str) -> Vec<Permiso> {
     if ROLES_QUE_VEN_ANUNCIOS.contains(&rol) {
         permisos.push(Permiso::AnunciosVer);
     }
+    if rol != ROL_SIN_PUBLICACIONES {
+        permisos.push(Permiso::PublicacionesProgramar);
+    }
+    if ROLES_QUE_APRUEBAN_PUBLICACIONES.contains(&rol) {
+        permisos.extend([Permiso::PublicacionesAprobar, Permiso::PublicacionesReglas]);
+    }
     permisos
 }
 
@@ -163,6 +173,7 @@ mod pruebas {
             if rol == "Gerencia" {
                 esperados.push(Permiso::AnunciosVer);
             }
+            esperados.push(Permiso::PublicacionesProgramar);
             assert_eq!(permisos_iniciales(rol), esperados, "{rol}");
         }
     }
@@ -190,7 +201,10 @@ mod pruebas {
                 Permiso::CampanasManejar,
                 Permiso::CampanasPublicar,
                 Permiso::LandingsGenerar,
-                Permiso::AnunciosVer
+                Permiso::AnunciosVer,
+                Permiso::PublicacionesProgramar,
+                Permiso::PublicacionesAprobar,
+                Permiso::PublicacionesReglas
             ]
         );
         assert_eq!(
@@ -357,6 +371,24 @@ mod pruebas {
                     || *p == Permiso::AuditoriaVer
             });
             assert!(!maneja, "{rol} no debería nacer manejando nada");
+        }
+    }
+
+    #[test]
+    fn solo_coordinacion_aprueba_y_quienes_piden_programan() {
+        // Aceptación: 023-R8
+        // P4-A: aprobar y reglas, Coordinación de marketing y Administrador; programar, quienes piden publicaciones;
+        // Atención al cliente, ninguno.
+        for rol in ROLES_BASE {
+            let p = permisos_iniciales(rol);
+            let aprueba = ["Administrador", "Coordinación de marketing"].contains(&rol);
+            assert_eq!(p.contains(&Permiso::PublicacionesAprobar), aprueba, "{rol}");
+            assert_eq!(p.contains(&Permiso::PublicacionesReglas), aprueba, "{rol}");
+            assert_eq!(
+                p.contains(&Permiso::PublicacionesProgramar),
+                rol != "Atención al cliente",
+                "{rol}"
+            );
         }
     }
 
