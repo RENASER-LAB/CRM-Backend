@@ -110,15 +110,16 @@ pub struct ArchivosPorApi<G, L> {
 }
 
 impl<G: GuardarArchivo, L: LeerArchivo> ArchivosDePagina for ArchivosPorApi<G, L> {
-    async fn guardar_html(
+    async fn guardar_pagina(
         &self,
         empresa: EmpresaId,
         bytes: Vec<u8>,
+        tipo: &'static str,
         subido_por: Option<UsuarioId>,
     ) -> Result<Uuid, ErrorArchivo> {
         match self
             .guardar
-            .guardar(empresa, bytes, "text/html", subido_por.map(UsuarioId::valor))
+            .guardar(empresa, bytes, tipo, subido_por.map(UsuarioId::valor))
             .await
         {
             Ok(id) => Ok(id.valor()),
@@ -128,6 +129,11 @@ impl<G: GuardarArchivo, L: LeerArchivo> ArchivosDePagina for ArchivosPorApi<G, L
                 "archivos: {otro}"
             )))),
         }
+    }
+
+    /// La lista de páginas permitidas se aplica incluso cuando se ha firmado el enlace.
+    fn recurso(&self, bytes: Vec<u8>, tipo: String, ruta: &str) -> Option<(Vec<u8>, String)> {
+        crate::recurso_web(bytes, tipo, ruta)
     }
 
     async fn leer(

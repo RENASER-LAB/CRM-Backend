@@ -152,6 +152,7 @@ pub trait PaginasPublicas: Send + Sync {
     /// La página aprobada del código; `None` = el mismo 404 para todo.
     fn pagina(
         &self,
+        ruta: &str,
         codigo: &str,
         prueba: Option<&str>,
     ) -> impl std::future::Future<Output = Result<Option<PaginaPublica>, ErrorAlmacen>> + Send;
@@ -229,6 +230,7 @@ where
     /// de una en borrador (así se prueba antes de publicar). `None` en todo otro caso (el mismo 404).
     async fn pagina(
         &self,
+        ruta: &str,
         codigo: &str,
         prueba: Option<&str>,
     ) -> Result<Option<PaginaPublica>, ErrorAlmacen> {
@@ -254,6 +256,7 @@ where
             .archivos
             .leer(empresa, aprobada)
             .await?
+            .and_then(|(bytes, tipo)| self.archivos.recurso(bytes, tipo, ruta))
             .map(|(bytes, tipo)| PaginaPublica { bytes, tipo }))
     }
 }

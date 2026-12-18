@@ -74,25 +74,31 @@ type Receptor = ServicioRegistro<
     SalidaPorApi<ColaDeSalidaPg>,
 >;
 
-/// El tope de una página subida, para el servicio de archivos (el mismo de campañas: 5 MB).
+/// El paquete del generador admite 30 MB. El comando de subida manual conserva su tope de 5 MB.
 fn tope_de_pagina() -> NonZeroU64 {
-    NonZeroU64::MIN.saturating_add((campanas_application::MAX_PAGINA as u64).saturating_sub(1))
+    NonZeroU64::MIN.saturating_add(30 * 1024 * 1024 - 1)
 }
 
 /// Las páginas en `archivos`: con carpeta, el servicio de archivos; sin ella, guardar y leer responden «no disponible».
 pub struct PaginasEnArchivos(Option<ArchivosPorApi<GuardarArchivos, LeerArchivos>>);
 
 impl ArchivosDePagina for PaginasEnArchivos {
-    async fn guardar_html(
+    async fn guardar_pagina(
         &self,
         empresa: EmpresaId,
         bytes: Vec<u8>,
+        tipo: &'static str,
         subido_por: Option<UsuarioId>,
     ) -> Result<Uuid, ErrorArchivo> {
         match &self.0 {
-            Some(a) => a.guardar_html(empresa, bytes, subido_por).await,
+            Some(a) => a.guardar_pagina(empresa, bytes, tipo, subido_por).await,
             None => Err(ErrorArchivo::Almacen(ErrorAlmacen::NoDisponible)),
         }
+    }
+
+    /// La lista de páginas permitidas se aplica incluso cuando se ha firmado el enlace.
+    fn recurso(&self, bytes: Vec<u8>, tipo: String, ruta: &str) -> Option<(Vec<u8>, String)> {
+        campanas_outbound::recurso_web(bytes, tipo, ruta)
     }
 
     async fn leer(

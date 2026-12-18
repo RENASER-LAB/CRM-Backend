@@ -123,3 +123,5 @@ pub trait RegistroEnCampanas: Send + Sync {
         campana: CampanaId,
     ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
 }
+
+pub mod generacion;

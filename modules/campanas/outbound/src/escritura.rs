@@ -376,7 +376,43 @@ impl GuardarCampanas for EscrituraCampanasPg {
         Ok(())
     }
 
-    /// Conserva el HTML aprobado y reinicia la revisión y publicación de la página nueva; los mismos bytes (el mismo archivo) no cambian nada.
+    /// Conserva el archivo aprobado. Comprueba la versión y la edición al entregar el paquete revisado.
+    async fn entregar(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        version: i32,
+        anterior: Option<Uuid>,
+        revision: &campanas_application::ports::RevisionDePagina,
+    ) -> Result<(), ErrorGuardar> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let (estado, actual, _) = candado(&mut tx, empresa, campana).await?;
+        if actual != version || estado == EstadoCampana::Terminada {
+            return Err(ErrorGuardar::Version);
+        }
+        let r=sqlx::query("UPDATE campanas.landings SET archivo_id=$3, origen='generador', revision_estado=$4,
+            revision_huella=$5, revisada_en=$6 WHERE empresa_id=$1 AND campana_id=$2 AND archivo_id IS NOT DISTINCT FROM $7")
+            .bind(empresa.valor()).bind(campana.valor()).bind(revision.archivo).bind(revision.estado)
+            .bind(&revision.huella).bind(revision.ahora).bind(anterior).execute(&mut *tx).await.map_err(traducir)?;
+        if r.rows_affected() != 1 {
+            return Err(ErrorGuardar::Version);
+        }
+        anotar(
+            &mut tx,
+            autor,
+            empresa,
+            "generar_pagina",
+            campana.valor(),
+            json!({"archivo_id":anterior}),
+            json!({"archivo_id":revision.archivo,"origen":"generador"}),
+        )
+        .await?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(())
+    }
+
+    /// La subida manual reemplaza la edición y exige una nueva revisión.
     async fn subir_pagina(
         &self,
         autor: &Autor,

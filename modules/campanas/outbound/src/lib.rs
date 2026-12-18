@@ -26,3 +26,6 @@ pub fn migraciones() -> Migrator {
 
 /// Esquema propio del módulo (ARCH-04).
 pub const ESQUEMA: &str = "campanas";
+
+mod paquete;
+pub use paquete::recurso_web;

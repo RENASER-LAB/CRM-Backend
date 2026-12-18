@@ -357,6 +357,7 @@ dependencies = [
  "campanas-api",
  "campanas-domain",
  "kernel",
+ "serde_json",
  "thiserror 2.0.21",
  "time",
  "tokio",

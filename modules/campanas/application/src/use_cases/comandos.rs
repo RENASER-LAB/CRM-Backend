@@ -606,7 +606,11 @@ where
                 "la página no es texto UTF-8".into(),
             ));
         }
-        let archivo = self.0.archivos.guardar_html(empresa, html, actor.usuario).await?;
+        let archivo = self
+            .0
+            .archivos
+            .guardar_pagina(empresa, html, "text/html", actor.usuario)
+            .await?;
         self.0
             .guardar
             .subir_pagina(&Autor::equipo(actor), empresa, c, archivo)
@@ -754,3 +758,6 @@ where
             .await?)
     }
 }
+
+#[path = "generacion.rs"]
+mod generacion;

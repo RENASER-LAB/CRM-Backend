@@ -95,13 +95,17 @@ pub enum ErrorArchivo {
 
 /// Las páginas en `archivos`, por `archivos-api`.
 pub trait ArchivosDePagina: Send + Sync {
-    /// Guarda la página HTML (idempotente por contenido) y devuelve su id.
-    fn guardar_html(
+    /// Guarda el HTML o el paquete de la página (idempotente por contenido) y devuelve su id.
+    fn guardar_pagina(
         &self,
         empresa: EmpresaId,
         bytes: Vec<u8>,
+        tipo: &'static str,
         subido_por: Option<UsuarioId>,
     ) -> impl Future<Output = Result<Uuid, ErrorArchivo>> + Send;
+
+    /// Solo las páginas públicas del paquete, sin las fuentes del diseñador.
+    fn recurso(&self, bytes: Vec<u8>, tipo: String, ruta: &str) -> Option<(Vec<u8>, String)>;
 
     /// Los bytes y el tipo del archivo; `None` si no existe en la empresa.
     fn leer(
@@ -233,6 +237,16 @@ pub trait GuardarCampanas: Send + Sync {
 
     /// Deja `archivo` como la página vigente subida a mano; si es la misma, no cambia nada (`false`). Una página nueva deja la
     /// revisión vacía.
+    fn entregar(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        version: i32,
+        anterior: Option<Uuid>,
+        revision: &RevisionDePagina,
+    ) -> impl Future<Output = Result<(), ErrorGuardar>> + Send;
+
     fn subir_pagina(
         &self,
         autor: &Autor,

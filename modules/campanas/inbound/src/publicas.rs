@@ -22,8 +22,8 @@ pub(crate) fn no_existe() -> Response {
 }
 
 /// Sirve la página o el 404; si la base no responde, 503.
-async fn servir<P: PaginasPublicas>(p: &P, codigo: &str, prueba: Option<&str>) -> Response {
-    match p.pagina(codigo, prueba).await {
+async fn servir<P: PaginasPublicas>(p: &P, ruta: &str, codigo: &str, prueba: Option<&str>) -> Response {
+    match p.pagina(ruta, codigo, prueba).await {
         Ok(Some(pagina)) => {
             let tipo = HeaderValue::from_str(&format!("{}; charset=utf-8", pagina.tipo))
                 .unwrap_or(HeaderValue::from_static("text/html; charset=utf-8"));
@@ -53,19 +53,16 @@ pub(crate) async fn pagina<P: PaginasPublicas>(
     RutaValida(codigo): RutaValida<String>,
     Query(q): Query<ConPrueba>,
 ) -> Response {
-    servir(p.as_ref(), &codigo, q.prueba.as_deref()).await
+    servir(p.as_ref(), "index.html", &codigo, q.prueba.as_deref()).await
 }
 
-/// Fuera de las rutas explícitas, todo sufijo distinto de index.html recibe el mismo 404 de servir.
+/// La lista cerrada del kit rechaza el resto de rutas, incluidas las fuentes.
 pub(crate) async fn con_resto<P: PaginasPublicas>(
     State(p): State<Arc<P>>,
     RutaValida((codigo, resto)): RutaValida<(String, String)>,
     Query(q): Query<ConPrueba>,
 ) -> Response {
-    if resto != "index.html" {
-        return no_existe();
-    }
-    servir(p.as_ref(), &codigo, q.prueba.as_deref()).await
+    servir(p.as_ref(), &resto, &codigo, q.prueba.as_deref()).await
 }
 
 /// Inserta solo la configuración pública en el guion, sin la firma, datos del contacto ni credenciales.
