@@ -39,7 +39,9 @@ notificaciones-outbound.workspace = true
 # Agente de publicaciones (spec 012): archivos, IA y publicaciones.
 archivos-application.workspace = true
 archivos-outbound.workspace = true
+ia-api.workspace = true
 ia-application.workspace = true
+ia-inbound.workspace = true
 ia-domain.workspace = true
 ia-outbound.workspace = true
 publicaciones-application.workspace = true

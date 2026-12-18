@@ -546,6 +546,7 @@ impl BuscarFuentes for FuentesDoble {
     async fn buscar(
         &self,
         _: EmpresaId,
+        _: kernel::UsuarioId,
         _: MarcaId,
         _: &str,
         _: Option<&str>,

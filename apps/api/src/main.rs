@@ -56,6 +56,8 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let trabajador = crm_api::trabajador_de_correo(pool.clone(), &correo, aviso.clone())?;
     // Tercera tarea en segundo plano: el trabajador del agente de publicaciones, solo si está encendido (spec 012, T9).
     let publicaciones = crm_api::trabajador_de_publicaciones(&pool, &agente, aviso.clone())?;
+    // Cuarta: el trabajador que calcula los vectores de los documentos de la IA (spec 025), encendido por defecto.
+    let vectores = crm_api::documentos::trabajador_de_vectores(&pool, &config.embeddings, aviso.clone())?;
     let al_recibir_la_senal = Arc::clone(&avisar);
     tokio::spawn(async move {
         http::senal_de_apagado().await;
@@ -83,7 +85,7 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
         let _ = para_tope.changed().await;
         tokio::time::sleep(TOPE_APAGADO).await;
     };
-    // Las tres tareas se esperan a la vez. Un fallo de una de las dos tareas en segundo plano (pánico o cancelación) se deja
+    // Las tareas se esperan a la vez. Un fallo de una de las dos tareas en segundo plano (pánico o cancelación) se deja
     // en las trazas, no se ignora (ARCH-07).
     let servicio = async {
         let publicaciones = async {
@@ -92,8 +94,17 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
                 None => Ok(()),
             }
         };
-        let (servidor, roles, trabajador, publicaciones) =
-            tokio::join!(servidor, roles, trabajador, publicaciones);
+        let vectores = async {
+            match vectores {
+                Some(tarea) => tarea.await,
+                None => Ok(()),
+            }
+        };
+        let (servidor, roles, trabajador, publicaciones, vectores) =
+            tokio::join!(servidor, roles, trabajador, publicaciones, vectores);
+        if let Err(e) = vectores {
+            tracing::error!(error = %e, "el trabajador de vectores terminó con error o pánico");
+        }
         if let Err(e) = publicaciones {
             tracing::error!(error = %e, "el trabajador de publicaciones terminó con error o pánico");
         }

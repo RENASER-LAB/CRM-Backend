@@ -615,9 +615,8 @@ async fn una_ejecucion_con_conversacion_detiene_la_0005_y_vaciada_la_columna_sal
             .await
             .unwrap();
         tx.commit().await.unwrap();
-        bd::migrar(&pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA)
-            .await
-            .unwrap();
+        // Esta prueba comprueba la retirada de conversacion_id, antes de aplicar la 0006 de documentos.
+        migrar_hasta(&pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA, 5).await;
         assert_eq!(aplicadas(&pool, "ia").await, 5);
         assert_eq!(
             rastro_de_conversacion(&pool).await,

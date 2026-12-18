@@ -366,7 +366,11 @@ async fn el_catalogo_de_permisos_trae_los_de_chats_y_es_igual_al_enum() {
     assert!(
         enum_.contains("chats:ver") && enum_.contains("chats:atender") && enum_.contains("chats:administrar")
     );
-    assert_eq!(Permiso::TODOS.len(), 18);
+    assert_eq!(
+        Permiso::TODOS.len(),
+        20,
+        "18 de las fases anteriores y los 2 de documentos (spec 025)"
+    );
     // Y cada rol base de una empresa nueva nace con los suyos: Gerencia y Marketing leen, Atención y Coordinación atienden.
     let permisos = |token: &str| {
         let (m, token) = (&m, token.to_owned());

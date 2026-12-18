@@ -5,6 +5,7 @@ mod agente;
 pub mod auditoria;
 mod aviso_ia;
 mod avisos;
+pub mod documentos;
 mod roles_base;
 mod trabajador_publicaciones;
 
@@ -409,10 +410,7 @@ pub fn aplicacion_con_invitaciones(
         EscrituraUsuariosPg::nuevo(pool.clone()),
         EmpresasPorApi(Arc::clone(&consultas_empresas)),
     ));
-    let consultas_usuarios = Arc::new(ServicioConsultasUsuarios::nuevo(
-        LecturaUsuariosPg::nuevo(pool.clone()),
-        EmpresasPorApi(Arc::clone(&consultas_empresas)),
-    ));
+    let consultas_usuarios = Arc::new(consultas_de_usuarios(&pool, &consultas_empresas));
     let avisos = Arc::new(ServicioComandosNotificaciones::nuevo(EnviosPg::nuevo(
         pool.clone(),
     )));
@@ -535,6 +533,8 @@ pub fn aplicacion_con_invitaciones(
         ))),
         marcas_visibles_de_usuarios(&pool, &consultas_empresas),
     ));
+    // Documentos de la IA (spec 025): rutas propias; consultan empresas, marcas y roles por las API de esos módulos.
+    let rutas_documentos = documentos::rutas(&pool, &consultas_empresas, &consultas_marcas);
     let protegidas = Router::new()
         .merge(empresas_inbound::rutas(comandos_empresas, consultas_empresas))
         .merge(empresas_inbound::rutas_marcas(comandos_marcas, consultas_marcas))
@@ -567,9 +567,19 @@ pub fn aplicacion_con_invitaciones(
             consultas_publicaciones,
             consultas_pedidos,
         ))
+        .merge(rutas_documentos)
         .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
     let rutas = protegidas.merge(http::rutas_salud(pool)).merge(rutas_contrato());
     Ok(http::con_capas(rutas, tiempo_pedido))
+}
+
+/// Las consultas de usuarios sobre `pool`, que preguntan a empresas por su API. Las usan las rutas de usuarios y, por la API
+/// pública `RolesDeEmpresa`, los documentos de la IA (spec 025).
+pub fn consultas_de_usuarios(pool: &PgPool, empresas: &Arc<ConsultasDeEmpresas>) -> ConsultasDeUsuarios {
+    ServicioConsultasUsuarios::nuevo(
+        LecturaUsuariosPg::nuevo(pool.clone()),
+        EmpresasPorApi(Arc::clone(empresas)),
+    )
 }
 
 /// La configuración mínima de la cola de pedidos de publicaciones no sirvió: no debería pasar (son valores fijos y válidos),

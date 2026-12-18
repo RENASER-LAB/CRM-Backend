@@ -136,6 +136,14 @@ pub const MODULOS_CQRS: [ReglasModulo; 8] = [
             "NuevaEjecucion",
             "CierreEjecucion",
             "CambioConexion",
+            // Spec 025: los datos de alta y de escritura de los documentos.
+            "NuevoDocumento",
+            "DatosDocumento",
+            "RolesDocumento",
+            "SubirDocumento",
+            "ResultadoSubida",
+            "LotePendiente",
+            "EstadoActual",
         ],
     },
     ReglasModulo {
@@ -153,7 +161,8 @@ pub const MODULOS_CQRS: [ReglasModulo; 8] = [
 
 /// Los módulos que no tienen adaptador de entrada HTTP: sus consultas viven en `application` y `outbound`, y nadie les pide
 /// un archivo de consultas en `inbound`. Quitar un módulo de esta lista cuando gane rutas hace que la regla vuelva a exigirlo.
-pub const SIN_ENTRADA_HTTP: [&str; 2] = ["archivos", "ia"];
+/// `ia` salió de la lista con la spec 025: ganó las rutas de documentos (`ia/inbound/src/consultas.rs`).
+pub const SIN_ENTRADA_HTTP: [&str; 1] = ["archivos"];
 
 /// Todo nombre que empiece así es de escritura o de comandos: puertos `Guardar…`, servicios y puertos `Comandos…` y
 /// adaptadores `Escritura…`.

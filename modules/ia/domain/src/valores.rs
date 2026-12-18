@@ -26,6 +26,7 @@ macro_rules! id {
 
 id!(ConexionId, "una conexión de IA");
 id!(TrabajoId, "un trabajo de la cola de IA");
+id!(DocumentoId, "un documento de la biblioteca de IA");
 
 /// Declara una enumeración cerrada con su texto de la base en los dos sentidos.
 macro_rules! texto_cerrado {
@@ -133,6 +134,32 @@ impl Orden {
             2 => Some(Self::Respaldo),
             _ => None,
         }
+    }
+}
+
+texto_cerrado! {
+    /// En qué punto está un documento de la biblioteca (spec 025). Solo los `listo` salen en una búsqueda.
+    EstadoDocumento {
+        /// Recién subido o reactivado: le faltan vectores.
+        Procesando => "procesando",
+        /// Todos sus fragmentos tienen vector: se puede entregar.
+        Listo => "listo",
+        /// Se agotaron los reintentos de los vectores; una persona lo puede reintentar.
+        Fallido => "fallido",
+        /// Retirado a propósito: sale de toda búsqueda y se puede reactivar (Q10).
+        Archivado => "archivado",
+    }
+}
+
+texto_cerrado! {
+    /// Por qué no se pudieron calcular los vectores de un documento. Nunca lleva el texto del proveedor.
+    MotivoFalloDocumento {
+        SinRuta => "sin_ruta",
+        SinCupo => "sin_cupo",
+        SesionVencida => "sesion_vencida",
+        Tiempo => "tiempo",
+        Proveedor => "proveedor",
+        Otro => "otro",
     }
 }
 
