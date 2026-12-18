@@ -54,14 +54,7 @@ impl GraphPixel {
             401 | 403 => return Err(FalloPixel::SinAcceso),
             _ => return Err(FalloPixel::NoDisponible),
         }
-        let mut cuerpo: Value = serde_json::from_slice(&respuesta.cuerpo).map_err(|_| INVALIDA)?;
-        if cuerpo.get("error").is_some() || cuerpo["paging"].get("next").is_some() {
-            return Err(INVALIDA);
-        }
-        match cuerpo["data"].take() {
-            Value::Array(datos) => Ok(datos),
-            _ => Err(INVALIDA),
-        }
+        datos_de_respuesta(&respuesta.cuerpo)
     }
 
     /// Comprueba la referencia antes de usar la caché o la credencial única del laboratorio.
@@ -131,6 +124,18 @@ impl Estadisticas for GraphPixel {
     }
 }
 
+/// Exige la colección completa, incluso si la respuesta inválida es un escalar o una lista.
+fn datos_de_respuesta(bytes: &[u8]) -> Result<Vec<Value>, FalloPixel> {
+    let mut cuerpo: Value = serde_json::from_slice(bytes).map_err(|_| INVALIDA)?;
+    if cuerpo.get("error").is_some() || cuerpo["paging"].get("next").is_some() {
+        return Err(INVALIDA);
+    }
+    match cuerpo.get_mut("data").map(Value::take) {
+        Some(Value::Array(datos)) => Ok(datos),
+        _ => Err(INVALIDA),
+    }
+}
+
 /// Un lote ambiguo o inválido falla entero. Solo conserva el evento permitido y su conteo.
 fn conteos(datos: Vec<Value>, desde: i64, hasta: i64) -> Result<Vec<Conteo>, FalloPixel> {
     if datos.len() > 169 {
@@ -172,8 +177,14 @@ fn conteos(datos: Vec<Value>, desde: i64, hasta: i64) -> Result<Vec<Conteo>, Fal
 
 #[cfg(test)]
 mod pruebas {
-    use super::conteos;
+    use super::{
+        CuentaAnunciosId, CuentaMeta, EmpresaId, Estadisticas, FalloPixel, GraphPixel, PixelDisponible,
+        VIGENCIA, conteos, datos_de_respuesta,
+    };
+    use plataforma::cliente_http::{ClienteHttp, TopesHttp};
     use serde_json::json;
+    use std::time::{Duration, Instant};
+    use uuid::Uuid;
 
     /// No se persisten nombres libres, horas futuras, conteos negativos ni lotes incompletos.
     #[test]
@@ -187,5 +198,68 @@ mod pruebas {
         assert!(conteos(vec![datos.clone()], 0, 3500).is_err());
         datos["data"][0]["count"] = json!(-1);
         assert!(conteos(vec![datos], 0, 5400).is_err());
+    }
+
+    /// El conector no sigue enlaces de Graph ni acepta una colección parcial en un error.
+    #[test]
+    fn exige_una_respuesta_completa() {
+        // Seguridad: una respuesta inválida no causa pánico ni permite redirigir la petición.
+        for invalida in [
+            "[]",
+            "null",
+            "42",
+            r#"{"data":[],"error":{}}"#,
+            r#"{"data":[],"paging":{"next":"otro"}}"#,
+        ] {
+            assert!(datos_de_respuesta(invalida.as_bytes()).is_err());
+        }
+        assert_eq!(datos_de_respuesta(br#"{"data":[]}"#), Ok(vec![]));
+    }
+
+    /// Simula el paso de cinco minutos sin esperar ni contactar un proveedor.
+    #[tokio::test]
+    #[allow(clippy::unwrap_used)]
+    async fn cache_por_empresa_y_referencia_local() {
+        // Seguridad: una cuenta de otra empresa o sin referencia local no puede reutilizar la lista.
+        let cliente = ClienteHttp::local(TopesHttp {
+            tiempo: Duration::from_secs(1),
+            a_la_vez: 1,
+            max_bytes: 128,
+        })
+        .unwrap();
+        let graph = GraphPixel::nuevo(cliente, "http://192.0.2.5:9010".into(), "ficticio".into());
+        assert!(graph.origen.is_none());
+        let mut cuenta = CuentaMeta {
+            empresa: EmpresaId::desde(Uuid::now_v7()),
+            cuenta: CuentaAnunciosId::desde(Uuid::now_v7()),
+            id_externo: "act_1".into(),
+            secreto_ref: "meta_b3_local".into(),
+        };
+        let clave = (cuenta.empresa, cuenta.cuenta);
+        graph.cache.lock().unwrap().insert(
+            clave,
+            (
+                Instant::now(),
+                vec![PixelDisponible {
+                    id_meta: "2".into(),
+                    nombre: "Prueba".into(),
+                }],
+            ),
+        );
+        assert_eq!(graph.lista(&cuenta).await.unwrap()[0].id_meta, "2");
+        cuenta.empresa = EmpresaId::desde(Uuid::now_v7());
+        assert!(matches!(
+            graph.lista(&cuenta).await,
+            Err(FalloPixel::NoDisponible)
+        ));
+        cuenta.empresa = clave.0;
+        cuenta.secreto_ref = "ajena".into();
+        assert!(matches!(graph.lista(&cuenta).await, Err(FalloPixel::SinAcceso)));
+        cuenta.secreto_ref = "meta_b3_local".into();
+        graph.cache.lock().unwrap().get_mut(&clave).unwrap().0 = Instant::now() - VIGENCIA;
+        assert!(matches!(
+            graph.lista(&cuenta).await,
+            Err(FalloPixel::NoDisponible)
+        ));
     }
 }
