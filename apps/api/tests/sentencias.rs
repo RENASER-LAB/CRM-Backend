@@ -84,7 +84,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// publicaciones): +4 en todas. En chats, los comandos que cargan el chat solo la hacen si el número tiene marca (el de esta
 /// prueba la tiene: el tope es el peor caso); `…/leido`, que no carga el chat, la hace siempre, porque el filtro va dentro de su
 /// `UPDATE`. Lo que no lee chats ni seguimiento (`asesores`, `respuestas-rapidas` y la administración) no cambia.
-const TOPES: [(&str, usize); 79] = [
+const TOPES: [(&str, usize); 86] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -216,6 +216,14 @@ const TOPES: [(&str, usize); 79] = [
         13,
     ),
     ("POST /v1/empresas/{id}/seguimiento/tareas/{tarea}/hecha", 12),
+    // Documentos (spec 025). La subida comprueba una marca y un rol. Los cambios también leen la vista final.
+    ("POST /v1/empresas/{id}/documentos", 25),
+    ("GET /v1/empresas/{id}/documentos", 7),
+    ("GET /v1/empresas/{id}/documentos/{documento}", 7),
+    ("PUT /v1/empresas/{id}/documentos/{documento}/roles", 19),
+    ("POST /v1/empresas/{id}/documentos/{documento}/archivar", 16),
+    ("POST /v1/empresas/{id}/documentos/{documento}/reactivar", 16),
+    ("POST /v1/empresas/{id}/documentos/{documento}/reintentar", 16),
 ];
 
 // Los topes de las invitaciones (013, pieza B), medidos con una persona ya enlazada: 2 viajes de identidad y 1 para el estado de
@@ -1017,6 +1025,85 @@ async fn recorrer(app: &Router, registro: &Registro, pool: &sqlx::PgPool) -> Vec
         Some(json!({"version": 1, "nombre": "Escuela 2", "requiere_autorizacion": true})),
     )
     .await;
+    // Documentos de la IA (spec 025), con el Administrador: subir con un rol, verlos, cambiar sus roles, archivar y reactivar.
+    let id_marca = marca.rsplit('/').next().unwrap();
+    let documento = m
+        .medir(
+            "POST /v1/empresas/{id}/documentos",
+            StatusCode::ACCEPTED,
+            &t,
+            Method::POST,
+            &equipo("documentos"),
+            Some(json!({"titulo": "Guía", "origen": "guia-sentencias", "texto": "Delegar es confiar.", "roles": [marketing], "marca_id": id_marca})),
+        )
+        .await;
+    let documento = documento["id"].as_str().unwrap().to_owned();
+    m.medir(
+        "GET /v1/empresas/{id}/documentos",
+        ok,
+        &t,
+        Method::GET,
+        &equipo("documentos"),
+        None,
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/documentos/{documento}",
+        ok,
+        &t,
+        Method::GET,
+        &equipo(&format!("documentos/{documento}")),
+        None,
+    )
+    .await;
+    m.medir(
+        "PUT /v1/empresas/{id}/documentos/{documento}/roles",
+        ok,
+        &t,
+        Method::PUT,
+        &equipo(&format!("documentos/{documento}/roles")),
+        Some(json!({"roles": [id_de_rol(&roles, "Gerencia")]})),
+    )
+    .await;
+    for (nombre, accion) in [
+        (
+            "POST /v1/empresas/{id}/documentos/{documento}/archivar",
+            "archivar",
+        ),
+        (
+            "POST /v1/empresas/{id}/documentos/{documento}/reactivar",
+            "reactivar",
+        ),
+    ] {
+        m.medir(
+            nombre,
+            ok,
+            &t,
+            Method::POST,
+            &equipo(&format!("documentos/{documento}/{accion}")),
+            None,
+        )
+        .await;
+    }
+    // Simula el último fallo del trabajador, fuera de la medición, para probar el reintento permitido.
+    let mut tx = plataforma::bd::transaccion_de(pool, EmpresaId::desde(a.parse().unwrap()))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ia.documentos SET estado = 'fallido' WHERE id = $1")
+        .bind(documento.parse::<uuid::Uuid>().unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    m.medir(
+        "POST /v1/empresas/{id}/documentos/{documento}/reintentar",
+        ok,
+        &t,
+        Method::POST,
+        &equipo(&format!("documentos/{documento}/reintentar")),
+        None,
+    )
+    .await;
     let plantilla = m
         .medir(
             "POST /v1/empresas/{id}/plantillas",
@@ -1089,7 +1176,6 @@ async fn recorrer(app: &Router, registro: &Registro, pool: &sqlx::PgPool) -> Vec
     // interacción.
     let seg = format!("{empresa}/seguimiento");
     // La marca tiene que ser de la empresa (issue #51): se usa la que se creó arriba.
-    let id_marca = marca.rsplit('/').next().unwrap();
     let abierta = m
         .medir(
             "POST /v1/empresas/{id}/seguimiento/oportunidades",
@@ -1227,6 +1313,7 @@ async fn recorrer(app: &Router, registro: &Registro, pool: &sqlx::PgPool) -> Vec
 
 #[tokio::test(flavor = "current_thread")]
 async fn cada_ruta_manda_como_maximo_sus_viajes_a_la_base() {
+    // Aceptación: 025-R17
     // Aceptación: 018-A24
     // Aceptación: 015-A19
     let keycloak = comun::keycloak().await;

@@ -55,6 +55,10 @@
     {
       "name": "Invitaciones",
       "description": "Invitar a una persona por correo con un rol, reenviar, anular y aceptar (spec 013, pieza B). Invitar, reenviar, anular y listar piden `invitaciones:manejar`. Quien entra con contraseña recibe además un correo de Keycloak para poner su contraseña y su segundo factor; quien entra con Google solo acepta. El token de un solo uso viaja únicamente en el correo y nunca en una respuesta."
+    },
+    {
+      "name": "Documentos de IA",
+      "description": "Los documentos que consulta la IA (spec 025, RAG): texto o markdown que se trocea, se vuelve vectores (OpenAI `text-embedding-3-small`, 1536 dimensiones, con clave de API) y se entrega solo a los roles que se eligen. Sin roles, nadie lo recibe. Ver y listar piden `documentos:ver`; subir, cambiar roles, archivar, reactivar y reintentar, `documentos:manejar` y la empresa activa. La búsqueda por similitud no es una ruta: la usa el agente en nombre de una persona y filtra por empresa, marca, rol, modelo y estado dentro de la misma consulta. La respuesta nunca devuelve el texto del documento."
     }
   ],
   "security": [
@@ -4416,6 +4420,408 @@
           }
         }
       }
+    },
+    "/v1/empresas/{empresa_id}/documentos": {
+      "get": {
+        "tags": [
+          "Documentos de IA"
+        ],
+        "operationId": "listarDocumentos",
+        "summary": "Lista los documentos de la IA de la empresa por páginas",
+        "description": "Pide `documentos:ver`. Ordenados por id. Paginación por cursor: `despues` igual al `siguiente` de la página anterior.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/Despues"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Una página de documentos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaDocumentos"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Documentos de IA"
+        ],
+        "operationId": "subirDocumento",
+        "summary": "Sube un documento de texto o markdown para la IA",
+        "description": "Pide `documentos:manejar` y la empresa activa. Lo trocea y lo deja `procesando` en una sola transacción; el trabajador calcula sus vectores después. El mismo `origen` devuelve el documento que ya existe (200) sin cambiarlo. Un rol o una marca ajenos a la empresa dan 422. Si el texto pasa de 1 MiB se devuelve 413. Al llegar a 500 documentos, la siguiente alta devuelve 422 `tope_de_documentos`. El cuerpo admite hasta 2 MiB solo en esta ruta.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubirDocumento"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ya existía uno con ese `origen`: se devuelve sin cambios.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Documento"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Documento recibido, `procesando`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Documento"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/documentos/{documento_id}": {
+      "get": {
+        "tags": [
+          "Documentos de IA"
+        ],
+        "operationId": "verDocumento",
+        "summary": "Un documento con su estado y sus roles",
+        "description": "Pide `documentos:ver`. Uno de otra empresa es 404. No devuelve el texto.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/DocumentoId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El documento.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Documento"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/documentos/{documento_id}/roles": {
+      "put": {
+        "tags": [
+          "Documentos de IA"
+        ],
+        "operationId": "cambiarRolesDocumento",
+        "summary": "Reemplaza los roles que reciben el documento",
+        "description": "Pide `documentos:manejar` y la empresa activa. Cada rol tiene que ser de la empresa (si no, 422 con `campo` = `roles`). Lista vacía: nadie lo recibe. El cambio queda en la auditoría.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/DocumentoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RolesDocumento"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El documento con sus roles nuevos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Documento"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/documentos/{documento_id}/archivar": {
+      "post": {
+        "tags": [
+          "Documentos de IA"
+        ],
+        "operationId": "archivarDocumento",
+        "summary": "Retira el documento de toda búsqueda",
+        "description": "Pide `documentos:manejar` y la empresa activa. De cualquier estado menos `archivado`. Sale de la búsqueda de inmediato; sus fragmentos y vectores no se borran. Desde otro estado es 409 `estado_no_permite`. Queda en la auditoría.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/DocumentoId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El documento con su estado nuevo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Documento"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/documentos/{documento_id}/reactivar": {
+      "post": {
+        "tags": [
+          "Documentos de IA"
+        ],
+        "operationId": "reactivarDocumento",
+        "summary": "Devuelve un documento archivado",
+        "description": "Pide `documentos:manejar` y la empresa activa. Solo desde `archivado`: queda `listo` si ya tenía todos sus vectores y `procesando` si no. Desde otro estado es 409 `estado_no_permite`. Queda en la auditoría.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/DocumentoId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El documento con su estado nuevo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Documento"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/documentos/{documento_id}/reintentar": {
+      "post": {
+        "tags": [
+          "Documentos de IA"
+        ],
+        "operationId": "reintentarDocumento",
+        "summary": "Vuelve a intentar los vectores de un documento fallido",
+        "description": "Pide `documentos:manejar` y la empresa activa. Solo desde `fallido`: vuelve a `procesando` con los intentos en cero. Desde otro estado es 409 `estado_no_permite`. Queda en la auditoría.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/DocumentoId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El documento con su estado nuevo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Documento"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4848,6 +5254,17 @@
           "format": "uuid"
         },
         "example": "3f2b8a10-5c4d-4e6f-9a7b-8c9d0e1f2a3b"
+      },
+      "DocumentoId": {
+        "name": "documento_id",
+        "in": "path",
+        "required": true,
+        "description": "Id del documento.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
       }
     },
     "responses": {
@@ -8658,6 +9075,188 @@
           },
           "miembro": {
             "$ref": "#/components/schemas/Miembro"
+          }
+        }
+      },
+      "SubirDocumento": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "titulo",
+          "origen",
+          "texto"
+        ],
+        "properties": {
+          "titulo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "origen": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Identifica el documento en la empresa: subir otra vez el mismo `origen` devuelve el que ya existe (200) sin cambiarlo."
+          },
+          "tema": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
+          },
+          "marca_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Una marca activa de la empresa; sin ella el documento es común."
+          },
+          "texto": {
+            "type": "string",
+            "description": "Texto plano o markdown, hasta 1 MiB y 500 000 caracteres, sin caracteres de control (salvo salto de línea y tabulador). Se trocea en fragmentos de ~1000 caracteres (a lo sumo 600)."
+          },
+          "roles": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Roles de la empresa que reciben el documento. Vacío: nadie."
+          }
+        }
+      },
+      "RolesDocumento": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "roles"
+        ],
+        "properties": {
+          "roles": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "La lista completa: reemplaza a la anterior. Vacía: nadie recibe el documento."
+          }
+        }
+      },
+      "Documento": {
+        "type": "object",
+        "required": [
+          "id",
+          "titulo",
+          "origen",
+          "tema",
+          "marca_id",
+          "estado",
+          "motivo_fallo",
+          "intentos",
+          "fragmentos",
+          "con_vector",
+          "roles",
+          "creado_en"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "titulo": {
+            "type": "string"
+          },
+          "origen": {
+            "type": "string"
+          },
+          "tema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "marca_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "procesando",
+              "listo",
+              "fallido",
+              "archivado"
+            ],
+            "description": "`procesando` hasta que el trabajador calcula todos sus vectores; solo los `listo` se entregan."
+          },
+          "motivo_fallo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "sin_ruta",
+              "sin_cupo",
+              "sesion_vencida",
+              "tiempo",
+              "proveedor",
+              "otro",
+              null
+            ]
+          },
+          "intentos": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Intentos fallidos de calcular los vectores; al quinto queda `fallido`."
+          },
+          "fragmentos": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "con_vector": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "creado_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PaginaDocumentos": {
+        "type": "object",
+        "required": [
+          "datos",
+          "siguiente"
+        ],
+        "properties": {
+          "datos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Documento"
+            }
+          },
+          "siguiente": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Cursor de la página que sigue (`despues`); `null` si no hay más."
           }
         }
       }
