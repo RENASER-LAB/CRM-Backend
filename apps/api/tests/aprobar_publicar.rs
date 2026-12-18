@@ -902,3 +902,24 @@ async fn regresion_repetir_la_regla_inicial_respeta_la_edicion_posterior() {
     );
     assert_eq!(filas(&pool, &s.e, "auditoria").await, 4);
 }
+
+// Seguridad: 023-R21. Una nota con NUL se rechaza sin cambiar la pieza ni guardar una revisión.
+#[tokio::test]
+async fn regresion_nota_con_nul_devuelve_422_sin_guardar() {
+    let Some((app, pool)) = app().await else { return };
+    let s = salida(&app).await;
+    let p = por_aprobar(&pool, &s.e).await;
+    let (st, v) = como(
+        &app,
+        &s.coordinacion,
+        Method::POST,
+        &s.e.ruta(&format!("/{p}/devolver")),
+        Some(json!({"nota": "Cambia\0la foto"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert_eq!(v["error"]["campo"], "nota");
+    let actual = ver_salida(&app, &s, p).await;
+    assert_eq!(actual["estado"], "por_aprobar");
+    assert_eq!(actual["revisiones"], json!([]));
+}

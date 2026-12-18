@@ -4564,7 +4564,7 @@
         ],
         "operationId": "devolverPublicacion",
         "summary": "Devuelve una publicación con una nota",
-        "description": "Pide `publicaciones:aprobar`. Solo lo `por_aprobar`: queda `con_cambios`, con la revisión `devuelta` y su nota (obligatoria, hasta 1000 caracteres), y los destinos que no salieron se cancelan.",
+        "description": "Pide `publicaciones:aprobar`. Solo lo `por_aprobar`: queda `con_cambios`, con la revisión `devuelta` y su nota (obligatoria, hasta 1000 caracteres, sin NUL), y los destinos que no salieron se cancelan.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"

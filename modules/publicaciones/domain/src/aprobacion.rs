@@ -20,13 +20,19 @@ pub const FORMATOS_INICIALES: [&str; 3] = ["flyer", "leads", "reel"];
 pub struct Nota(String);
 
 impl Nota {
-    /// Valida la nota: sin espacios a los lados, no vacía y dentro del tope.
+    /// Valida la nota: sin espacios a los lados, no vacía, sin NUL y dentro del tope.
     pub fn nueva(texto: &str) -> Result<Self, ErrorPublicacion> {
         let limpia = texto.trim();
         if limpia.is_empty() {
             return Err(ErrorPublicacion::dato(
                 "nota",
                 "escribe qué hay que cambiar para devolverla",
+            ));
+        }
+        if limpia.contains('\0') {
+            return Err(ErrorPublicacion::dato(
+                "nota",
+                "quita el carácter nulo de la nota",
             ));
         }
         if limpia.chars().count() > MAX_NOTA {
@@ -171,6 +177,7 @@ mod pruebas {
         for vacia in ["", "   ", "\n\t "] {
             assert!(Nota::nueva(vacia).is_err(), "{vacia:?}");
         }
+        assert!(Nota::nueva("foto\0nueva").is_err());
         assert!(Nota::nueva(&"a".repeat(MAX_NOTA)).is_ok());
         assert!(Nota::nueva(&"a".repeat(MAX_NOTA + 1)).is_err());
     }
