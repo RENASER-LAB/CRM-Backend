@@ -239,38 +239,6 @@ pub async fn publicacion_con_lamina(pool: &PgPool, empresa: EmpresaId, marca: Ma
     id
 }
 
-/// Una conversación abierta de la empresa (con su contacto y su canal); devuelve su id.
-pub async fn conversacion(pool: &PgPool, empresa: EmpresaId) -> Uuid {
-    let mut tx = transaccion_de(pool, empresa).await.unwrap();
-    let contacto: Uuid = sqlx::query_scalar(
-        "INSERT INTO contactos.contactos (empresa_id, nombre) VALUES ($1, 'Contacto de prueba') RETURNING id",
-    )
-    .bind(empresa.valor())
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
-    let canal: Uuid = sqlx::query_scalar(
-        "INSERT INTO conversaciones.canales (empresa_id, plataforma, nombre, id_externo)
-         VALUES ($1, 'instagram', 'Canal de prueba', $2) RETURNING id",
-    )
-    .bind(empresa.valor())
-    .bind(Uuid::new_v4().simple().to_string())
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
-    let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO conversaciones.conversaciones (empresa_id, contacto_id, canal_id) VALUES ($1, $2, $3) RETURNING id",
-    )
-    .bind(empresa.valor())
-    .bind(contacto)
-    .bind(canal)
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
-    id
-}
-
 /// ¿El error es una clave foránea rota (23503) de la restricción `nombre`? Así una prueba dice cuál clave la rechazó.
 pub fn rompe_la_clave(e: &sqlx::Error, nombre: &str) -> bool {
     matches!(e, sqlx::Error::Database(d) if d.code().as_deref() == Some("23503") && d.constraint() == Some(nombre))
