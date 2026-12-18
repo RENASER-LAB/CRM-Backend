@@ -6,6 +6,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+generador-application.workspace = true
+generador-outbound.workspace = true
+generador-inbound.workspace = true
 kernel.workspace = true
 plataforma.workspace = true
 contactos-api.workspace = true

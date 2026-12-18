@@ -72,6 +72,10 @@ members = [
     "modules/campanas/application",
     "modules/campanas/inbound",
     "modules/campanas/outbound",
+    "modules/generador/domain",
+    "modules/generador/application",
+    "modules/generador/outbound",
+    "modules/generador/inbound",
     "modules/captacion/application",
     "modules/captacion/inbound",
     "modules/captacion/outbound",
@@ -130,6 +134,10 @@ base64 = "=0.23.1"
 hmac = "=0.13.0"
 sha2 = "=0.11.3"
 hex = "=0.4.3"
+
+# Generador de páginas, spec 024 §17. El paquete de este servicio usa el método Stored.
+minijinja = { version = "=3.1.0", features = ["serde"] }
+zip = { version = "=9.9.0", default-features = false }
 
 kernel = { path = "shared/kernel" }
 plataforma = { path = "platform" }
@@ -209,3 +217,7 @@ webhooks-api = { path = "modules/webhooks/api" }
 webhooks-application = { path = "modules/webhooks/application" }
 webhooks-outbound = { path = "modules/webhooks/outbound" }
 integraciones-outbound = { path = "modules/integraciones/outbound" }
+generador-domain = { path = "modules/generador/domain" }
+generador-application = { path = "modules/generador/application" }
+generador-outbound = { path = "modules/generador/outbound" }
+generador-inbound = { path = "modules/generador/inbound" }

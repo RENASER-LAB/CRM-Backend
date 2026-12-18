@@ -60,7 +60,7 @@ fn los_modulos_de_la_024_no_forman_ciclos_y_seguimiento_no_depende_de_captacion(
     // Aceptación: 024-A43-B1
     let grafo = grafo_real();
     let nombres: Vec<&str> = grafo.iter().map(|c| c.nombre.as_str()).collect();
-    for modulo in ["anuncios", "campanas", "captacion", "webhooks"] {
+    for modulo in ["anuncios", "campanas", "captacion", "webhooks", "generador"] {
         assert!(
             nombres.iter().any(|n| n.starts_with(&format!("{modulo}-"))),
             "falta el módulo {modulo}"

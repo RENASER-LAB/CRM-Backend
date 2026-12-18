@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+zip.workspace = true
 kernel.workspace = true
 plataforma.workspace = true
 campanas-application.workspace = true
