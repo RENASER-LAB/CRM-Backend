@@ -46,6 +46,7 @@ pub(crate) struct CrearCampanaDto {
     termina_en: Option<String>,
     #[serde(default)]
     plantilla_confirmacion: Option<String>,
+    id_externo: Option<String>,
 }
 
 impl CrearCampanaDto {
@@ -59,6 +60,7 @@ impl CrearCampanaDto {
             inicia_en: fecha("inicia_en", self.inicia_en.as_deref())?,
             termina_en: fecha("termina_en", self.termina_en.as_deref())?,
             plantilla_confirmacion: self.plantilla_confirmacion,
+            id_externo: self.id_externo,
         })
     }
 }
@@ -89,6 +91,7 @@ pub(crate) struct CrearCampanaFlat {
     termina_en: Option<String>,
     #[serde(default)]
     plantilla_confirmacion: Option<String>,
+    id_externo: Option<String>,
 }
 
 impl EditarCampanaDto {
@@ -105,6 +108,7 @@ impl EditarCampanaDto {
                 inicia_en: fecha("inicia_en", d.inicia_en.as_deref())?,
                 termina_en: fecha("termina_en", d.termina_en.as_deref())?,
                 plantilla_confirmacion: d.plantilla_confirmacion,
+                id_externo: d.id_externo,
             },
         })
     }
@@ -471,6 +475,7 @@ pub(crate) struct FichaRespuesta {
     inicia_en: Option<String>,
     termina_en: Option<String>,
     plantilla_confirmacion: Option<String>,
+    id_externo: Option<String>,
     version: i32,
     creado_en: Option<String>,
     landing: Option<LandingRespuesta>,
@@ -494,6 +499,7 @@ impl From<&Ficha> for FichaRespuesta {
             inicia_en: texto_de_fecha(c.inicia_en),
             termina_en: texto_de_fecha(c.termina_en),
             plantilla_confirmacion: c.plantilla_confirmacion.clone(),
+            id_externo: c.id_externo.clone(),
             version: c.version,
             creado_en: texto_de_hora(Some(c.creado_en)),
             landing: f.landing.as_ref().map(Into::into),

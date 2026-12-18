@@ -20,12 +20,12 @@ use uuid::Uuid;
 
 const SQL_CREAR: &str =
     "INSERT INTO campanas.campanas (empresa_id, producto_id, fecha_evento_id, cuenta_anuncios_id, nombre,
-        codigo, frase, estado, inicia_en, termina_en, creado_por, plantilla_confirmacion)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, 'borrador', $8, $9, $10, $11) RETURNING id";
+        codigo, frase, estado, inicia_en, termina_en, creado_por, plantilla_confirmacion, id_externo)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, 'borrador', $8, $9, $10, $11, $12) RETURNING id";
 const SQL_CANDADO: &str =
     "SELECT estado, version, frase FROM campanas.campanas WHERE empresa_id = $1 AND id = $2 FOR UPDATE";
 const SQL_EDITAR: &str = "UPDATE campanas.campanas SET producto_id = $3, fecha_evento_id = $4, cuenta_anuncios_id = $5,
-        nombre = $6, frase = $7, inicia_en = $8, termina_en = $9, plantilla_confirmacion = $10, version = version + 1
+        nombre = $6, frase = $7, inicia_en = $8, termina_en = $9, plantilla_confirmacion = $10, id_externo = $11, version = version + 1
     WHERE empresa_id = $1 AND id = $2";
 const SQL_SUBIR_VERSION: &str =
     "UPDATE campanas.campanas SET version = version + 1 WHERE empresa_id = $1 AND id = $2";
@@ -92,11 +92,26 @@ const SQL_ESTADO: &str =
 #[derive(Clone)]
 pub struct EscrituraCampanasPg {
     pool: PgPool,
+    avisos: Option<std::sync::Arc<dyn webhooks_api::ReprocesarAvisos>>,
 }
 
 impl EscrituraCampanasPg {
     pub fn nuevo(pool: PgPool) -> Self {
-        Self { pool }
+        Self { pool, avisos: None }
+    }
+
+    /// Habilita el reproceso cuando se compone el receptor de avisos de Meta.
+    pub fn con_avisos(mut self, avisos: impl webhooks_api::ReprocesarAvisos + 'static) -> Self {
+        self.avisos = Some(std::sync::Arc::new(avisos));
+        self
+    }
+
+    /// Despierta los avisos pendientes después del commit para que ya se vea la declaración.
+    async fn reprocesar(&self, empresa: EmpresaId) -> Result<(), ErrorGuardar> {
+        if let Some(avisos) = &self.avisos {
+            avisos.reprocesar(empresa).await?;
+        }
+        Ok(())
     }
 }
 
@@ -109,6 +124,12 @@ fn traducir(e: sqlx::Error) -> ErrorGuardar {
         ("campanas_creado_por", "creado_por"),
         ("landings_pixel", "pixel_recurso_id"),
     ];
+    if viola_unica(&e, "campanas_meta_unica") {
+        return ErrorGuardar::Regla(ErrorCampanas::Dato {
+            campo: "id_externo",
+            motivo: "la empresa ya vinculó esa campaña de Meta".into(),
+        });
+    }
     if viola_unica(&e, "campanas_codigo_unico") {
         return ErrorGuardar::CodigoRepetido;
     }
@@ -247,6 +268,7 @@ impl GuardarCampanas for EscrituraCampanasPg {
             .bind(d.termina_en)
             .bind(creado_por.valor())
             .bind(&d.plantilla_confirmacion)
+            .bind(&d.id_externo)
             .fetch_one(&mut *tx)
             .await
             .map_err(traducir)?;
@@ -254,6 +276,9 @@ impl GuardarCampanas for EscrituraCampanasPg {
             json!({"producto_id": n.producto, "cuenta_anuncios_id": n.cuenta, "estado": "borrador"});
         anotar(&mut tx, autor, empresa, "crear", id, Value::Null, despues).await?;
         tx.commit().await.map_err(error_almacen)?;
+        if d.id_externo.is_some() {
+            self.reprocesar(empresa).await?;
+        }
         Ok(CampanaId::desde(id))
     }
 
@@ -289,6 +314,7 @@ impl GuardarCampanas for EscrituraCampanasPg {
             .bind(d.inicia_en)
             .bind(d.termina_en)
             .bind(&d.plantilla_confirmacion)
+            .bind(&d.id_externo)
             .execute(&mut *tx)
             .await
             .map_err(traducir)?;
@@ -304,6 +330,9 @@ impl GuardarCampanas for EscrituraCampanasPg {
         )
         .await?;
         tx.commit().await.map_err(error_almacen)?;
+        if d.id_externo.is_some() {
+            self.reprocesar(empresa).await?;
+        }
         Ok(())
     }
 
@@ -373,6 +402,9 @@ impl GuardarCampanas for EscrituraCampanasPg {
         )
         .await?;
         tx.commit().await.map_err(error_almacen)?;
+        if l.consentimiento.is_some() {
+            self.reprocesar(empresa).await?;
+        }
         Ok(())
     }
 

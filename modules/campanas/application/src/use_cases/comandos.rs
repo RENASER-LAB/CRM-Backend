@@ -38,6 +38,7 @@ pub struct DatosNuevaCampana {
     pub inicia_en: Option<Date>,
     pub termina_en: Option<Date>,
     pub plantilla_confirmacion: Option<String>,
+    pub id_externo: Option<String>,
 }
 
 /// Lo que llega para editar una campaña: los mismos datos y la versión leída.
@@ -385,6 +386,7 @@ where
             d.inicia_en,
             d.termina_en,
             d.plantilla_confirmacion.as_deref(),
+            d.id_externo.as_deref(),
         )?)
     }
 

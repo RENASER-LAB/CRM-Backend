@@ -317,6 +317,7 @@ pub struct VistaCampana {
     pub inicia_en: Option<Date>,
     pub termina_en: Option<Date>,
     pub plantilla_confirmacion: Option<String>,
+    pub id_externo: Option<String>,
     pub version: i32,
     pub creado_en: OffsetDateTime,
 }
@@ -349,8 +350,22 @@ pub struct FiltroCampanas {
     pub buscar: Option<String>,
 }
 
+/// El vínculo y la declaración de un formulario en una sola lectura.
+pub struct VistaFormulario {
+    pub campana: CampanaId,
+    pub producto: Uuid,
+    pub codigo: String,
+    pub consentimiento: Option<ConsentimientoDeLanding>,
+}
+
 /// Lee vistas de campañas con la empresa fijada.
 pub trait LeerCampanas: Send + Sync {
+    /// Lee la atribución incluso sin página HTML.
+    fn por_id_meta(
+        &self,
+        empresa: EmpresaId,
+        externo: &str,
+    ) -> impl Future<Output = Result<Option<VistaFormulario>, ErrorAlmacen>> + Send;
     /// Lee la confirmación de la transacción que actualizó el archivo.
     fn entregada(
         &self,

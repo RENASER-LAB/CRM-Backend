@@ -143,3 +143,21 @@ pub trait RegistroEnCampanas: Send + Sync {
 }
 
 pub mod generacion;
+
+/// Atribución del formulario instantáneo, leída en la empresa de la página firmada.
+pub struct FormularioMeta {
+    pub campana: CampanaId,
+    pub codigo: String,
+    pub producto: Uuid,
+    pub marca: MarcaId,
+    pub consentimiento: Option<ConsentimientoPublico>,
+}
+
+pub trait RegistroMeta: Send + Sync {
+    /// Distingue una campaña sin declaración de una campaña todavía sin vincular.
+    fn formulario_meta(
+        &self,
+        empresa: EmpresaId,
+        externo: &str,
+    ) -> impl Future<Output = Result<Option<FormularioMeta>, ErrorAlmacen>> + Send;
+}

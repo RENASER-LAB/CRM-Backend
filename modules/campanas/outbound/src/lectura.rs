@@ -17,7 +17,7 @@ use uuid::Uuid;
 macro_rules! columnas_campana {
     () => {
         "id, codigo, nombre, estado, producto_id, fecha_evento_id, cuenta_anuncios_id, frase, inicia_en, termina_en, \
-         plantilla_confirmacion, version, creado_en"
+         plantilla_confirmacion, id_externo, version, creado_en"
     };
 }
 
@@ -67,6 +67,7 @@ struct FilaCampana {
     inicia_en: Option<Date>,
     termina_en: Option<Date>,
     plantilla_confirmacion: Option<String>,
+    id_externo: Option<String>,
     version: i32,
     creado_en: OffsetDateTime,
 }
@@ -86,6 +87,7 @@ impl FilaCampana {
             inicia_en: self.inicia_en,
             termina_en: self.termina_en,
             plantilla_confirmacion: self.plantilla_confirmacion,
+            id_externo: self.id_externo,
             version: self.version,
             creado_en: self.creado_en,
         })
@@ -142,6 +144,38 @@ impl LecturaCampanasPg {
 }
 
 impl LeerCampanas for LecturaCampanasPg {
+    /// La campaña vinculada existe aunque no tenga todavía una declaración ni una página.
+    async fn por_id_meta(
+        &self,
+        empresa: EmpresaId,
+        externo: &str,
+    ) -> Result<Option<campanas_application::ports::VistaFormulario>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let fila: Option<(Uuid, Uuid, String, Option<String>)> = sqlx::query_as(
+            "SELECT c.id, c.producto_id, c.codigo, l.consentimiento::text FROM campanas.campanas c
+            LEFT JOIN campanas.landings l ON l.empresa_id = c.empresa_id AND l.campana_id = c.id
+            WHERE c.empresa_id = $1 AND c.id_externo = $2",
+        )
+        .bind(empresa.valor())
+        .bind(externo)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        fila.map(|(id, producto, codigo, consentimiento)| {
+            Ok(campanas_application::ports::VistaFormulario {
+                campana: CampanaId::desde(id),
+                producto,
+                codigo,
+                consentimiento: consentimiento
+                    .as_deref()
+                    .map(consentimiento_de_json)
+                    .transpose()?,
+            })
+        })
+        .transpose()
+    }
+
     /// La marca del trabajo se insertó en la misma transacción que el cambio de archivo.
     async fn entregada(
         &self,

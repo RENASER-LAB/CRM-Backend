@@ -62,6 +62,7 @@ pub struct DatosCampana {
     pub inicia_en: Option<Date>,
     pub termina_en: Option<Date>,
     pub plantilla_confirmacion: Option<String>,
+    pub id_externo: Option<String>,
 }
 
 impl DatosCampana {
@@ -73,7 +74,16 @@ impl DatosCampana {
         inicia_en: Option<Date>,
         termina_en: Option<Date>,
         plantilla_confirmacion: Option<&str>,
+        id_externo: Option<&str>,
     ) -> Result<Self, ErrorCampanas> {
+        if id_externo
+            .is_some_and(|id| !(1..=100).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return Err(dato(
+                "id_externo",
+                "el identificador de Meta requiere de 1 a 100 dígitos",
+            ));
+        }
         let nombre = nombre.trim();
         if nombre.is_empty() || nombre.chars().count() > 200 || nombre.chars().any(char::is_control) {
             return Err(dato("nombre", "el nombre tiene de 1 a 200 caracteres"));
@@ -98,6 +108,7 @@ impl DatosCampana {
             inicia_en,
             termina_en,
             plantilla_confirmacion: opcional("plantilla_confirmacion", plantilla_confirmacion)?,
+            id_externo: id_externo.map(str::to_owned),
         })
     }
 }
@@ -180,11 +191,12 @@ mod pruebas {
     #[test]
     fn los_datos_se_validan() {
         let date = |d: u8| Date::from_calendar_date(2026, time::Month::December, d).unwrap();
-        assert!(DatosCampana::nuevos("  ", None, None, None, None).is_err());
-        assert!(DatosCampana::nuevos(&"n".repeat(201), None, None, None, None).is_err());
-        assert!(DatosCampana::nuevos("Taller", Some(&"f".repeat(301)), None, None, None).is_err());
-        assert!(DatosCampana::nuevos("Taller", None, Some(date(2)), Some(date(1)), None).is_err());
-        let d = DatosCampana::nuevos(" Taller ", Some(" "), None, None, None).unwrap();
+        assert!(DatosCampana::nuevos("  ", None, None, None, None, None).is_err());
+        assert!(DatosCampana::nuevos(&"n".repeat(201), None, None, None, None, None).is_err());
+        assert!(DatosCampana::nuevos("Taller", Some(&"f".repeat(301)), None, None, None, None).is_err());
+        assert!(DatosCampana::nuevos("Taller", None, Some(date(2)), Some(date(1)), None, None).is_err());
+        assert!(DatosCampana::nuevos("Taller", None, None, None, None, Some("1/2")).is_err());
+        let d = DatosCampana::nuevos(" Taller ", Some(" "), None, None, None, None).unwrap();
         assert_eq!((d.nombre.as_str(), d.frase), ("Taller", None));
     }
 

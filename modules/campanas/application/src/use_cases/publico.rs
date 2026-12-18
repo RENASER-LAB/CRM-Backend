@@ -443,3 +443,44 @@ where
         self.guardar.anotar_marca_invalida(empresa, campana).await
     }
 }
+
+impl<G, L, P, F, X, E, A> campanas_api::RegistroMeta for ServicioPublico<G, L, P, F, X, E, A>
+where
+    G: GuardarCampanas,
+    L: LeerCampanas,
+    P: LeerProductos,
+    F: ArchivosDePagina,
+    X: Entorno,
+    E: ConsultaEmpresa,
+    A: LeerAnuncios,
+{
+    /// Usa la vinculación externa y la declaración de una misma lectura. Ventas aporta la marca del producto.
+    async fn formulario_meta(
+        &self,
+        empresa: EmpresaId,
+        externo: &str,
+    ) -> Result<Option<campanas_api::FormularioMeta>, ErrorAlmacen> {
+        let Some(f) = self.leer.por_id_meta(empresa, externo).await? else {
+            return Ok(None);
+        };
+        let marca = self
+            .productos
+            .marcas_de(empresa, &[f.producto])
+            .await?
+            .into_iter()
+            .find(|(id, _)| *id == f.producto)
+            .map(|(_, marca)| marca)
+            .ok_or(ErrorAlmacen::NoDisponible)?;
+        Ok(Some(campanas_api::FormularioMeta {
+            campana: f.campana,
+            codigo: f.codigo,
+            producto: f.producto,
+            marca,
+            consentimiento: f.consentimiento.map(|k| ConsentimientoPublico {
+                version: k.version().to_owned(),
+                texto: k.texto().to_owned(),
+                cubre: k.cubre().to_vec(),
+            }),
+        }))
+    }
+}

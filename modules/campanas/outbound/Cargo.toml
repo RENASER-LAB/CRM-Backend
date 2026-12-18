@@ -16,6 +16,7 @@ usuarios-api.workspace = true
 ventas-api.workspace = true
 seguimiento-api.workspace = true
 anuncios-api.workspace = true
+webhooks-api.workspace = true
 archivos-api.workspace = true
 serde.workspace = true
 serde_json.workspace = true
