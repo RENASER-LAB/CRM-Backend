@@ -27,6 +27,16 @@ members = [
     "modules/seguimiento/application",
     "modules/seguimiento/inbound",
     "modules/seguimiento/outbound",
+    "modules/ventas/api",
+    "modules/ventas/domain",
+    "modules/ventas/application",
+    "modules/ventas/inbound",
+    "modules/ventas/outbound",
+    "modules/eventos/api",
+    "modules/eventos/domain",
+    "modules/eventos/application",
+    "modules/eventos/inbound",
+    "modules/eventos/outbound",
     "modules/notificaciones/api",
     "modules/notificaciones/domain",
     "modules/notificaciones/application",
@@ -150,3 +160,13 @@ publicaciones-domain = { path = "modules/publicaciones/domain" }
 publicaciones-application = { path = "modules/publicaciones/application" }
 publicaciones-inbound = { path = "modules/publicaciones/inbound" }
 publicaciones-outbound = { path = "modules/publicaciones/outbound" }
+ventas-api = { path = "modules/ventas/api" }
+ventas-domain = { path = "modules/ventas/domain" }
+ventas-application = { path = "modules/ventas/application" }
+ventas-inbound = { path = "modules/ventas/inbound" }
+ventas-outbound = { path = "modules/ventas/outbound" }
+eventos-api = { path = "modules/eventos/api" }
+eventos-domain = { path = "modules/eventos/domain" }
+eventos-inbound = { path = "modules/eventos/inbound" }
+eventos-application = { path = "modules/eventos/application" }
+eventos-outbound = { path = "modules/eventos/outbound" }

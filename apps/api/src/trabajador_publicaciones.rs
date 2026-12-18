@@ -1,22 +1,48 @@
-//! El trabajador del agente de publicaciones: una sola tarea de Tokio, supervisada, acotada y cancelable (ARCH-07). En cada
-//! vuelta toma hasta `por_vuelta` pedidos seguidos con la acción que le pasa `apps/api` (en producción,
-//! [`publicaciones_application::use_cases::Procesador::procesar_siguiente`]); si la cola quedó sin pedidos o llegó al tope de la
+//! El trabajador supervisado de `apps/api`: una sola tarea de Tokio, supervisada, acotada y cancelable (ARCH-07). Lo usan el
+//! agente de publicaciones y el trabajo que vence ofertas de la lista de espera (spec 020); `ConfigTrabajador::nombre` dice
+//! cuál es en las trazas. En cada vuelta toma hasta `por_vuelta` pedidos seguidos con la acción que le pasa `apps/api` (en
+//! producción, [`publicaciones_application::use_cases::Procesador::procesar_siguiente`] o
+//! [`eventos_application::TrabajoDeOfertas::pasada`]); si la cola quedó sin pedidos o llegó al tope de la
 //! vuelta, descansa `intervalo`. Un error de la cola lo deja en las trazas y descansa con espera creciente. Si el bucle entra en
 //! pánico, la supervisión lo registra y lo relanza tras una pausa. Al llegar el apagado corta aun el pedido en curso: su
 //! arriendo vence y la cola lo retoma (un trabajo dura minutos y el apagado no puede esperarlo). Mismo patrón que el trabajador
 //! de `notificaciones-inbound`; la diferencia es que aquí la acción es un parámetro y no un puerto propio.
 
+use eventos_application::PasadaDeOfertas;
 use kernel::ErrorAlmacen;
 use publicaciones_application::use_cases::ResultadoProcesar;
+use std::fmt::Debug;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+/// Lo que devuelve la acción del trabajador: si la cola quedó sin trabajo, descansa hasta la vuelta siguiente.
+pub trait Resultado: Debug + Send + 'static {
+    /// `true` si ya no hay nada que hacer en esta vuelta.
+    fn sin_trabajo(&self) -> bool;
+}
+
+impl Resultado for ResultadoProcesar {
+    /// La cola de publicaciones no tenía pedidos.
+    fn sin_trabajo(&self) -> bool {
+        matches!(self, Self::SinTrabajo)
+    }
+}
+
+impl Resultado for PasadaDeOfertas {
+    /// La pasada no hizo ninguna oferta ([`PasadaDeOfertas::sin_trabajo`]).
+    fn sin_trabajo(&self) -> bool {
+        Self::sin_trabajo(self)
+    }
+}
+
 /// Cada cuánto despierta el trabajador, cuántos pedidos toma por vuelta y cómo se comporta cuando algo falla.
 #[derive(Debug, Clone, Copy)]
 pub struct ConfigTrabajador {
+    /// Qué trabajador es, para las trazas («publicaciones», «ofertas»).
+    pub nombre: &'static str,
     /// Descanso entre vueltas.
     pub intervalo: Duration,
     /// Pedidos seguidos que toma antes de descansar; al menos 1.
@@ -39,19 +65,25 @@ enum Vuelta {
 
 /// Lanza el trabajador supervisado y devuelve su `JoinHandle`: quien lo lanza lo espera al apagar y deja en las trazas si
 /// terminó con error o pánico. Corre hasta que `apagado` valga `true` (o su emisor desaparezca).
-pub fn lanzar<F, Fut>(accion: F, config: ConfigTrabajador, apagado: watch::Receiver<bool>) -> JoinHandle<()>
+pub fn lanzar<F, Fut, T>(
+    accion: F,
+    config: ConfigTrabajador,
+    apagado: watch::Receiver<bool>,
+) -> JoinHandle<()>
 where
     F: Fn() -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result<ResultadoProcesar, ErrorAlmacen>> + Send + 'static,
+    Fut: Future<Output = Result<T, ErrorAlmacen>> + Send + 'static,
+    T: Resultado,
 {
     tokio::spawn(supervisar(Arc::new(accion), config, apagado))
 }
 
 /// La supervisión: corre el bucle en su propia tarea para ver si muere por un pánico y, en ese caso, lo relanza.
-async fn supervisar<F, Fut>(accion: Arc<F>, config: ConfigTrabajador, mut apagado: watch::Receiver<bool>)
+async fn supervisar<F, Fut, T>(accion: Arc<F>, config: ConfigTrabajador, mut apagado: watch::Receiver<bool>)
 where
     F: Fn() -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result<ResultadoProcesar, ErrorAlmacen>> + Send + 'static,
+    Fut: Future<Output = Result<T, ErrorAlmacen>> + Send + 'static,
+    T: Resultado,
 {
     let mut panicos: u32 = 0;
     while !*apagado.borrow() {
@@ -61,8 +93,9 @@ where
             Err(e) if e.is_panic() => {
                 panicos = panicos.saturating_add(1);
                 tracing::error!(
+                    trabajador = config.nombre,
                     panicos,
-                    "el trabajador de publicaciones entró en pánico; se relanza"
+                    "el trabajador entró en pánico; se relanza"
                 );
                 if !descansar(pausa(config, panicos), &mut apagado).await {
                     return;
@@ -97,19 +130,26 @@ async fn descansar(duracion: Duration, apagado: &mut watch::Receiver<bool>) -> b
 
 /// Una vuelta: hasta `por_vuelta` pedidos seguidos. Se corta en cuanto la cola dice «sin trabajo», falla, o llega el apagado
 /// (aun a mitad de un pedido: ese pedido queda con su arriendo y lo retoma la cola).
-async fn una_vuelta<F, Fut>(accion: &F, por_vuelta: u16, apagado: &mut watch::Receiver<bool>) -> Vuelta
+async fn una_vuelta<F, Fut, T>(
+    accion: &F,
+    config: ConfigTrabajador,
+    apagado: &mut watch::Receiver<bool>,
+) -> Vuelta
 where
     F: Fn() -> Fut,
-    Fut: Future<Output = Result<ResultadoProcesar, ErrorAlmacen>>,
+    Fut: Future<Output = Result<T, ErrorAlmacen>>,
+    T: Resultado,
 {
-    for _ in 0..por_vuelta.max(1) {
+    for _ in 0..config.por_vuelta.max(1) {
         let resultado = tokio::select! {
             _ = apagado.changed() => return Vuelta::Apagar,
             r = accion() => r,
         };
         match resultado {
-            Ok(ResultadoProcesar::SinTrabajo) => return Vuelta::Descansar,
-            Ok(otro) => tracing::debug!(resultado = ?otro, "vuelta del trabajador de publicaciones"),
+            Ok(r) if r.sin_trabajo() => return Vuelta::Descansar,
+            Ok(otro) => {
+                tracing::debug!(trabajador = config.nombre, resultado = ?otro, "vuelta del trabajador")
+            }
             Err(e) => return Vuelta::Fallo(e),
         }
     }
@@ -118,17 +158,19 @@ where
 
 /// El bucle: una vuelta tras otra hasta el apagado. Tras una vuelta normal descansa `intervalo`; si la cola falla, descansa
 /// con espera creciente y lo deja en las trazas.
-async fn bucle<F, Fut>(accion: Arc<F>, config: ConfigTrabajador, mut apagado: watch::Receiver<bool>)
+async fn bucle<F, Fut, T>(accion: Arc<F>, config: ConfigTrabajador, mut apagado: watch::Receiver<bool>)
 where
     F: Fn() -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result<ResultadoProcesar, ErrorAlmacen>> + Send + 'static,
+    Fut: Future<Output = Result<T, ErrorAlmacen>> + Send + 'static,
+    T: Resultado,
 {
     let mut errores: u32 = 0;
     while !*apagado.borrow() {
-        let espera = match una_vuelta(accion.as_ref(), config.por_vuelta, &mut apagado).await {
+        let espera = match una_vuelta(accion.as_ref(), config, &mut apagado).await {
             Vuelta::Apagar => {
                 tracing::info!(
-                    "apagado: se corta el pedido de publicación en curso; la cola lo retoma al vencer su arriendo"
+                    trabajador = config.nombre,
+                    "apagado: se corta el pedido en curso; la cola lo retoma (las publicaciones al vencer su arriendo)"
                 );
                 return;
             }
@@ -138,7 +180,7 @@ where
             }
             Vuelta::Fallo(e) => {
                 errores = errores.saturating_add(1);
-                tracing::warn!(error = %e, seguidos = errores, "la cola de publicaciones no respondió; se reintenta con espera creciente");
+                tracing::warn!(trabajador = config.nombre, error = %e, seguidos = errores, "la cola no respondió; se reintenta con espera creciente");
                 pausa(config, errores)
             }
         };
@@ -158,6 +200,7 @@ mod pruebas {
 
     fn config(intervalo_ms: u64, por_vuelta: u16) -> ConfigTrabajador {
         ConfigTrabajador {
+            nombre: "prueba",
             intervalo: Duration::from_millis(intervalo_ms),
             por_vuelta,
             espera_tras_error: Duration::from_millis(20),

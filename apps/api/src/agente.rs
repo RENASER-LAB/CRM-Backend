@@ -347,6 +347,7 @@ pub fn trabajador_de_publicaciones(
     Ok(Some(lanzar(
         accion,
         ConfigTrabajador {
+            nombre: "publicaciones",
             intervalo: config.agente.intervalo,
             por_vuelta: config.agente.trabajos_por_vuelta,
             espera_tras_error: ESPERA_TRAS_ERROR,

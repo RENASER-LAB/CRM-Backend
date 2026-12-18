@@ -22,7 +22,7 @@ pub struct ReglasModulo {
 
 /// Los módulos con CQRS ligero y lo que sus consultas no pueden nombrar (entidades, datos de alta o de cambio y el
 /// error de guardar). Además, para todos, lo que dice [`motivo_de_nombre`].
-pub const MODULOS_CQRS: [ReglasModulo; 8] = [
+pub const MODULOS_CQRS: [ReglasModulo; 10] = [
     ReglasModulo {
         modulo: "empresas",
         prohibidos: &[
@@ -114,6 +114,32 @@ pub const MODULOS_CQRS: [ReglasModulo; 8] = [
             "ErrorGuardar",
         ],
     },
+    // Spec 020 (fase 5, ventas): sus consultas leen cifras y no cargan pedidos, pagos ni reembolsos del dominio.
+    ReglasModulo {
+        modulo: "ventas",
+        prohibidos: &[
+            "Producto",
+            "Pedido",
+            "ItemPedido",
+            "Pago",
+            "Reembolso",
+            "EnlacePago",
+            "Cambio",
+            "PedidoCargado",
+            "ProductoCargado",
+            "ReembolsoCargado",
+            "PedidoGuardado",
+            "PedidoPorGuardar",
+            "DatosProducto",
+            "DatosPedido",
+            "DatosEnlace",
+            "DatosPago",
+            "DatosReembolso",
+            "CambiosProducto",
+            "ServicioComandosVentas",
+            "ErrorGuardar",
+        ],
+    },
     // Spec 012 (agente de publicaciones). Además de lo de cada lista, vale lo de [`motivo_de_nombre`]: nada que empiece con
     // `Guardar`, `Comandos` o `Escritura`.
     ReglasModulo {
@@ -147,6 +173,32 @@ pub const MODULOS_CQRS: [ReglasModulo; 8] = [
             "CargarPublicacion",
             "DejarPorAprobar",
             "ErrorGuardarPublicacion",
+        ],
+    },
+    // Spec 020 (fase 5, eventos): sus consultas leen vistas y cifras y no cargan inscripciones, esperas ni recordatorios del dominio.
+    ReglasModulo {
+        modulo: "eventos",
+        prohibidos: &[
+            "Inscripcion",
+            "EsperaDeCupo",
+            "FechaEvento",
+            "Recordatorio",
+            "NuevaFecha",
+            "NuevaInscripcion",
+            "NuevoEvento",
+            "NuevoProducto",
+            "NuevaInscripcionPedida",
+            "InscripcionHecha",
+            "InscripcionCargada",
+            "RecordatorioCargado",
+            "RecordatorioAProgramar",
+            "RecordatorioReprogramado",
+            "EventoCreado",
+            "EventoAntes",
+            "CambioEvento",
+            "OfertaHecha",
+            "ErrorGuardar",
+            "VentasEnTransaccion",
         ],
     },
 ];

@@ -202,7 +202,8 @@ impl ErrorHttp {
     }
 
     /// 503 con su propio código y mensaje: algo de afuera (Keycloak, el correo) no respondió y lo pedido quedó a medias de
-    /// forma que se puede repetir. El mensaje dice qué hacer.
+    /// forma que se puede repetir, o una función del servicio no está disponible porque falta configurarla (por ejemplo, dónde
+    /// guardar las capturas de pago). El mensaje dice qué hacer. Distinto de [`ErrorHttp::no_disponible`], la base caída.
     pub fn no_disponible_con(codigo: &'static str, mensaje: impl Into<String>) -> Self {
         Self {
             estado: StatusCode::SERVICE_UNAVAILABLE,

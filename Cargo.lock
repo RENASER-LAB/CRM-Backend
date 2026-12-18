@@ -559,6 +559,9 @@ dependencies = [
  "empresas-domain",
  "empresas-inbound",
  "empresas-outbound",
+ "eventos-application",
+ "eventos-inbound",
+ "eventos-outbound",
  "ia-application",
  "ia-domain",
  "ia-outbound",
@@ -596,6 +599,10 @@ dependencies = [
  "usuarios-inbound",
  "usuarios-outbound",
  "uuid",
+ "ventas-api",
+ "ventas-application",
+ "ventas-inbound",
+ "ventas-outbound",
 ]
 
 [[package]]
@@ -838,6 +845,78 @@ checksum = "5a23add41df1562121a9393cb065eab5146a1242410f23a644851e90cfd669d2"
 dependencies = [
  "parking",
  "pin-project-lite",
+]
+
+[[package]]
+name = "eventos-api"
+version = "0.1.0"
+dependencies = [
+ "uuid",
+]
+
+[[package]]
+name = "eventos-application"
+version = "0.1.0"
+dependencies = [
+ "eventos-api",
+ "eventos-domain",
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "eventos-domain"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "uuid",
+]
+
+[[package]]
+name = "eventos-inbound"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "eventos-api",
+ "eventos-application",
+ "kernel",
+ "plataforma",
+ "serde",
+ "time",
+ "uuid",
+]
+
+[[package]]
+name = "eventos-outbound"
+version = "0.1.0"
+dependencies = [
+ "archivos-outbound",
+ "contactos-api",
+ "contactos-outbound",
+ "conversaciones-outbound",
+ "empresas-api",
+ "empresas-outbound",
+ "eventos-api",
+ "eventos-application",
+ "eventos-domain",
+ "kernel",
+ "plataforma",
+ "publicaciones-outbound",
+ "seguimiento-outbound",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tokio",
+ "usuarios-api",
+ "usuarios-outbound",
+ "uuid",
+ "ventas-api",
+ "ventas-outbound",
 ]
 
 [[package]]
@@ -3742,6 +3821,80 @@ name = "vcpkg"
 version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
+
+[[package]]
+name = "ventas-api"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "uuid",
+]
+
+[[package]]
+name = "ventas-application"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "uuid",
+ "ventas-api",
+ "ventas-domain",
+]
+
+[[package]]
+name = "ventas-domain"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "uuid",
+]
+
+[[package]]
+name = "ventas-inbound"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "kernel",
+ "plataforma",
+ "serde",
+ "time",
+ "uuid",
+ "ventas-api",
+ "ventas-application",
+]
+
+[[package]]
+name = "ventas-outbound"
+version = "0.1.0"
+dependencies = [
+ "archivos-api",
+ "archivos-outbound",
+ "contactos-outbound",
+ "conversaciones-outbound",
+ "empresas-api",
+ "empresas-outbound",
+ "kernel",
+ "plataforma",
+ "publicaciones-outbound",
+ "seguimiento-outbound",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tokio",
+ "tracing",
+ "usuarios-api",
+ "usuarios-outbound",
+ "uuid",
+ "ventas-api",
+ "ventas-application",
+ "ventas-domain",
+]
 
 [[package]]
 name = "version_check"

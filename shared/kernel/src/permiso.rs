@@ -58,6 +58,14 @@ catalogo! {
     SeguimientoVer => ("seguimiento:ver", "Ver el seguimiento de las personas interesadas: bandeja, kanban, tareas e indicadores"),
     SeguimientoManejar => ("seguimiento:manejar", "Crear oportunidades, moverlas de etapa, cambiar su asesor, marcar tareas y registrar interacciones"),
     SeguimientoVerTodo => ("seguimiento:ver_todo", "Ver el seguimiento de toda la empresa, no solo lo propio"),
+    ProductosManejar => ("productos:manejar", "Crear y cambiar los productos y sus precios"),
+    EventosManejar => ("eventos:manejar", "Crear y cambiar los eventos, sus fechas, sus cupos y sus recordatorios"),
+    EventosVer => ("eventos:ver", "Ver los eventos, sus inscritos y su lista de espera"),
+    InscripcionesManejar => ("inscripciones:manejar", "Inscribir personas a un evento, cambiar o anular su inscripción y manejar la lista de espera"),
+    PagosValidar => ("pagos:validar", "Registrar pagos con captura y aprobarlos o rechazarlos"),
+    CheckinRegistrar => ("checkin:registrar", "Registrar la asistencia de los inscritos en un evento y deshacerla"),
+    ReembolsosRegistrar => ("reembolsos:registrar", "Pedir un reembolso de un pago"),
+    ReembolsosAprobar => ("reembolsos:aprobar", "Aprobar o rechazar los reembolsos pedidos"),
 }
 
 impl Permiso {
@@ -96,7 +104,7 @@ mod pruebas {
     use std::collections::HashSet;
 
     #[test]
-    fn el_catalogo_trae_los_dieciocho_permisos_de_la_fase() {
+    fn el_catalogo_trae_los_veintiseis_permisos_de_la_fase() {
         let codigos: Vec<&str> = Permiso::TODOS.iter().map(|p| p.codigo()).collect();
         assert_eq!(
             codigos,
@@ -119,6 +127,14 @@ mod pruebas {
                 "seguimiento:ver",
                 "seguimiento:manejar",
                 "seguimiento:ver_todo",
+                "productos:manejar",
+                "eventos:manejar",
+                "eventos:ver",
+                "inscripciones:manejar",
+                "pagos:validar",
+                "checkin:registrar",
+                "reembolsos:registrar",
+                "reembolsos:aprobar",
             ]
         );
     }

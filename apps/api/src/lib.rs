@@ -5,8 +5,11 @@ mod agente;
 pub mod auditoria;
 mod aviso_ia;
 mod avisos;
+pub mod eventos;
 mod roles_base;
 mod trabajador_publicaciones;
+mod trabajo_ofertas;
+pub mod ventas;
 
 pub use agente::{
     ConfigAgente, EntornoDelSistema, ErrorAgente, config_agente, procesar_un_pedido_ahora,
@@ -66,6 +69,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
+pub use trabajo_ofertas::trabajador_de_ofertas;
 use usuarios_application::{
     ServicioComandosInvitaciones, ServicioComandosMarcasDePersona, ServicioComandosUsuarios,
     ServicioConsultasInvitaciones, ServicioConsultasUsuarios,
@@ -199,13 +203,19 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     // IA apunta a empresas, usuarios, publicaciones (láminas) y conversaciones (issue #46): va después de todas. Ninguna de
     // ellas apunta a ia, así que no hay ciclo.
     bd::migrar(pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await?;
-    // Seguimiento apunta a empresas, usuarios y contactos: va al final.
+    // Seguimiento apunta a empresas, usuarios y contactos.
     bd::migrar(
         pool,
         seguimiento_outbound::migraciones(),
         seguimiento_outbound::ESQUEMA,
     )
-    .await
+    .await?;
+    // Ventas apunta a empresas (marcas), usuarios, contactos, archivos y seguimiento (oportunidades), y su 0004 pone la clave de
+    // seguimiento.oportunidades a ventas.productos (excepción a ARCH-04, spec 020): por eso va DESPUÉS de seguimiento, nunca antes.
+    bd::migrar(pool, ventas_outbound::migraciones(), ventas_outbound::ESQUEMA).await?;
+    // Eventos apunta a empresas, contactos, seguimiento (leads), ventas (productos y pedidos) y conversaciones (plantillas y
+    // mensajes): va al final.
+    bd::migrar(pool, eventos_outbound::migraciones(), eventos_outbound::ESQUEMA).await
 }
 
 /// Arma los dos lados de contactos sobre el pool y la API de empresas: lo que [`aplicacion`] monta en sus rutas y lo que
@@ -245,7 +255,7 @@ pub fn marcas_visibles_de_usuarios(
     MarcasVisiblesDeUsuarios(personas_con_marcas(pool, empresas))
 }
 
-/// El servicio de consultas de usuarios que sí sabe qué marcas ve cada persona ([`PersonasConMarcas`]): lo comparten publicaciones
+/// El servicio de consultas de usuarios que sí sabe qué marcas ve cada persona ([`PersonasConMarcas`]): lo comparten publicaciones y ventas
 /// (por [`marcas_visibles_de_usuarios`]), chats y seguimiento (spec 028), cada uno con su adaptador a `usuarios_api::ConsultaPersonas`.
 pub fn personas_con_marcas(pool: &PgPool, empresas: &Arc<ConsultasDeEmpresas>) -> PersonasConMarcas {
     let marcas = Arc::new(ServicioConsultasMarcas::nuevo(
@@ -389,17 +399,47 @@ const ESPERA_MAXIMA_DE_CORREO: Duration = Duration::from_secs(3600);
 /// `listo` y `openapi.json` ([`rutas_contrato`]), no. Todo va envuelto en las capas de resiliencia de
 /// [`http::con_capas`]. Falla si la configuración de Keycloak no sirve.
 pub fn aplicacion(pool: PgPool, tiempo_pedido: Duration, keycloak: Keycloak) -> Result<Router, ErrorConfig> {
-    aplicacion_con_invitaciones(pool, tiempo_pedido, keycloak, Invitaciones::default())
+    aplicacion_con_archivos(pool, tiempo_pedido, keycloak, None)
 }
 
-/// Igual que [`aplicacion`], con la configuración de las invitaciones (spec 013, pieza B): la cuenta de servicio de Keycloak
-/// (`CuentasKeycloak`, solo si hay cliente y secreto; el emisor es el mismo `KEYCLOAK_EMISOR`) y la dirección del frontend
-/// para el enlace del correo. Las invitaciones usan a notificaciones por `EncolarAviso` ([`InvitacionesPorCorreo`]) y a
-/// empresas por su API. `main` llama a esta; las pruebas que no invitan, a [`aplicacion`]. Falla si la configuración no sirve.
+/// Lo mismo que [`aplicacion`] con la carpeta donde se guardan los archivos (`CRM_DIR_ARCHIVOS`): ventas la usa para las capturas
+/// de pago. Sin carpeta (`None`), las rutas de captura responden 503 y todo lo demás funciona igual. Llama a [`aplicacion_entera`].
+pub fn aplicacion_con_archivos(
+    pool: PgPool,
+    tiempo_pedido: Duration,
+    keycloak: Keycloak,
+    dir_archivos: Option<std::path::PathBuf>,
+) -> Result<Router, ErrorConfig> {
+    aplicacion_entera(
+        pool,
+        tiempo_pedido,
+        keycloak,
+        dir_archivos,
+        Invitaciones::default(),
+    )
+}
+
+/// Igual que [`aplicacion`], con la configuración de las invitaciones (spec 013, pieza B). Llama a [`aplicacion_entera`] sin
+/// carpeta de archivos; la usan las pruebas que invitan.
 pub fn aplicacion_con_invitaciones(
     pool: PgPool,
     tiempo_pedido: Duration,
     keycloak: Keycloak,
+    invitaciones: Invitaciones,
+) -> Result<Router, ErrorConfig> {
+    aplicacion_entera(pool, tiempo_pedido, keycloak, None, invitaciones)
+}
+
+/// La aplicación con todo lo que `main` configura: la carpeta de archivos de ventas (capturas de pago; `None` = las rutas de
+/// captura responden 503) y las invitaciones (spec 013, pieza B): la cuenta de servicio de Keycloak (`CuentasKeycloak`, solo si
+/// hay cliente y secreto; el emisor es el mismo `KEYCLOAK_EMISOR`) y la dirección del frontend para el enlace del correo. Las
+/// invitaciones usan a notificaciones por `EncolarAviso` ([`InvitacionesPorCorreo`]) y a empresas por su API. Falla si la
+/// configuración no sirve.
+pub fn aplicacion_entera(
+    pool: PgPool,
+    tiempo_pedido: Duration,
+    keycloak: Keycloak,
+    dir_archivos: Option<std::path::PathBuf>,
     invitaciones: Invitaciones,
 ) -> Result<Router, ErrorConfig> {
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
@@ -457,14 +497,21 @@ pub fn aplicacion_con_invitaciones(
             Unidas(
                 Unidas(
                     Unidas(
-                        LecturaEmpresasPg::nuevo(pool.clone()),
-                        LecturaUsuariosPg::nuevo(pool.clone()),
+                        Unidas(
+                            Unidas(
+                                LecturaEmpresasPg::nuevo(pool.clone()),
+                                LecturaUsuariosPg::nuevo(pool.clone()),
+                            ),
+                            LecturaContactosPg::nuevo(pool.clone()),
+                        ),
+                        LecturaChatsPg::nuevo(pool.clone()),
                     ),
-                    LecturaContactosPg::nuevo(pool.clone()),
+                    LecturaSeguimientoPg::nuevo(pool.clone()),
                 ),
-                LecturaChatsPg::nuevo(pool.clone()),
+                // Ventas y eventos (spec 020): sus auditorías entran igual que las demás, por su propio esquema.
+                ventas_outbound::LecturaVentasPg::nuevo(pool.clone()),
             ),
-            LecturaSeguimientoPg::nuevo(pool.clone()),
+            eventos_outbound::LecturaEventosPg::nuevo(pool.clone()),
         ),
     ));
     let (comandos_contactos, consultas_contactos) = servicios_de_contactos(&pool, &consultas_empresas);
@@ -477,6 +524,10 @@ pub fn aplicacion_con_invitaciones(
         &consultas_contactos,
         &consultas_usuarios,
     );
+    // Ventas (spec 020): productos, pedidos, enlaces, pagos con captura y reembolsos.
+    let (comandos_ventas, consultas_ventas) =
+        ventas::servicios_de_ventas(&pool, &consultas_empresas, dir_archivos);
+    let eventos = eventos::servicios_de_eventos(&pool, &consultas_empresas, &consultas_contactos);
     // Marcas de la empresa (spec 012, T1): comandos y consultas propios; leen el estado de la empresa por los puertos del
     // mismo módulo, no por su API pública.
     let comandos_marcas = Arc::new(ServicioComandosMarcas::nuevo(
@@ -560,6 +611,14 @@ pub fn aplicacion_con_invitaciones(
             comandos_seguimiento,
             consultas_seguimiento,
         ))
+        .merge(ventas_inbound::rutas(comandos_ventas, consultas_ventas))
+        .merge(eventos_inbound::rutas(eventos_inbound::Servicios {
+            eventos: eventos.eventos,
+            inscripciones: eventos.inscripciones,
+            puerta: eventos.puerta,
+            espera: eventos.espera,
+            consultas: eventos.consultas,
+        }))
         .merge(auditoria::rutas(consultas_auditoria))
         .merge(identidad_inbound::rutas())
         .merge(publicaciones_inbound::rutas(
