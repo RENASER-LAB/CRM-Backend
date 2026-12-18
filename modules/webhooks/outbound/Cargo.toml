@@ -17,6 +17,9 @@ time.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+usuarios-outbound.workspace = true
+contactos-outbound.workspace = true
+conversaciones-outbound.workspace = true
 empresas-outbound.workspace = true
 tokio.workspace = true
 

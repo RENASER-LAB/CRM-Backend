@@ -193,3 +193,86 @@ impl<C: RecibirAvisos, P: Canales, E: Empresas> Avisos for ServicioAvisos<C, P, 
         Ok(Pagina::desde_filas(filas, limite, |a| a.id))
     }
 }
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[derive(Default)]
+    struct Doble(AtomicUsize);
+
+    impl Canales for Doble {
+        /// Cuenta las consultas para detectar una búsqueda anterior a la validación.
+        async fn empresa(&self, _: &str) -> Result<Option<EmpresaId>, ErrorAlmacen> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(None)
+        }
+    }
+
+    impl Empresas for Doble {
+        /// Permite que la prueba de permisos use el mismo servicio.
+        async fn activa(&self, _: EmpresaId) -> Result<Option<bool>, ErrorAlmacen> {
+            Ok(Some(true))
+        }
+    }
+
+    impl RecibirAvisos for Doble {
+        /// Cuenta escrituras y comprueba que el identificador sea el del cambio firmado.
+        async fn guardar(&self, avisos: &[Recibido]) -> Result<(), ErrorAlmacen> {
+            assert_eq!(avisos.len(), 1);
+            assert_eq!(avisos[0].externo, "42");
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+
+        /// Cuenta las lecturas de la lista autorizada.
+        async fn errores(
+            &self,
+            _: EmpresaId,
+            _: Option<Uuid>,
+            _: Limite,
+        ) -> Result<Vec<AvisoConError>, ErrorAlmacen> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(Vec::new())
+        }
+    }
+
+    /// El vector de ensayo se calculó fuera del receptor con openssl dgst -sha256 -hmac simulacion.
+    #[tokio::test]
+    async fn no_ubica_ni_guarda_antes_de_verificar_la_firma() {
+        // Aceptación: 024-A35
+        // Seguridad: antes de consultar la página se verifica el cuerpo completo, incluidos espacios.
+        let s = ServicioAvisos::nuevo(
+            Doble::default(),
+            Doble::default(),
+            Doble::default(),
+            b"simulacion".to_vec(),
+            "prueba".into(),
+        );
+        let cuerpo = br#"{"object":"page","entry":[{"id":"123","changes":[{"field":"leadgen","value":{"page_id":"123","leadgen_id":"42","form_id":"21"}}]}]}"#;
+        let firma = "sha256=b7f27cb5389fd1065e10fee01db835d913cd5950e41d743082829e224a3ed983";
+        let alterado = [cuerpo.as_slice(), b" "].concat();
+        for falsa in ["", "sha256=123", &format!("sha256={}", "00".repeat(32))] {
+            assert_eq!(s.recibir(falsa, cuerpo).await, Err(ErrorAviso::Firma));
+        }
+        assert_eq!(s.recibir(firma, &alterado).await, Err(ErrorAviso::Firma));
+        assert_eq!(s.canales.0.load(Ordering::SeqCst), 0);
+        assert_eq!(s.cola.0.load(Ordering::SeqCst), 0);
+        assert_eq!(s.recibir(firma, cuerpo).await, Ok(()));
+        assert_eq!(s.canales.0.load(Ordering::SeqCst), 1);
+        assert_eq!(s.cola.0.load(Ordering::SeqCst), 1);
+    }
+
+    /// El último cambio no puede desviar el primer aviso a la cuenta de otra empresa.
+    #[test]
+    fn lote_separa_avisos_y_rechaza_paginas_cruzadas() {
+        // Seguridad: la página de un cambio coincidirá con la de su entrada.
+        let lote = br#"{"object":"page","entry":[{"id":1,"changes":[{"field":"leadgen","value":{"page_id":1,"leadgen_id":"7"}},{"field":"otro","value":{"page_id":"1"}}]}]}"#;
+        let filas = separar(lote).unwrap_or_default();
+        assert_eq!(filas.len(), 2);
+        assert_eq!(filas[0].1.externo, "7");
+        assert!(filas[1].1.externo.starts_with("sha256:"));
+        assert!(separar(br#"{"object":"page","entry":[{"id":"1","changes":[{"field":"leadgen","value":{"page_id":"2"}}]}]}"#).is_none());
+    }
+}

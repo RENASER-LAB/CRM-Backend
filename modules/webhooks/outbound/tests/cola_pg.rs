@@ -145,3 +145,6 @@ async fn solo_registro_nuevo_libera_la_clave_para_otro_envio() {
         Some("{}")
     );
 }
+
+#[path = "cola_pg/avisos.rs"]
+mod avisos;

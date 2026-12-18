@@ -8,8 +8,6 @@ CREATE FUNCTION conversaciones.empresa_del_canal(red text, externo text)
 RETURNS TABLE (empresa_id uuid, marca_id uuid)
 LANGUAGE sql VOLATILE SECURITY DEFINER STRICT
 SET search_path = pg_catalog, pg_temp
-SET app.red_aviso = ''
-SET app.canal_aviso = ''
 AS $$
     SELECT set_config('app.red_aviso', red, true), set_config('app.canal_aviso', externo, true);
     SELECT c.empresa_id, c.marca_id FROM conversaciones.canales c
