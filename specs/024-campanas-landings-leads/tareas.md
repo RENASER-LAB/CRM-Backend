@@ -39,3 +39,10 @@ o (c) une o parte módulos en T0 y T2.
 **Pregunta 30 (registro parcial): contestada (b).** El parcial es un lead normal, la casilla va en el primer paso y los tres efectos salen solo al completarse (T5, T8 y T10); la firma real de seguimiento es `bb19809` (T4), y el receptor mantiene R39 aunque ella proponga usar `quedo_completo()`.
 
 **Regla visual (R40, 2026-12-17):** el kit, sus estilos y las pantallas se portan como se ven hoy y se comparan con la original; todo cambio visible se le muestra al dueño antes de darlo por hecho (casilla en el primer paso: T8; entrada única: T3 y T8).
+
+## Reanudación local de B1 del 18 de diciembre de 2026
+
+- El agente principal integra las piezas heredadas de campañas, anuncios y el receptor, y mantiene las migraciones del bloque en `feature/spec-024-codigo`. El trabajo local usa la base de fase 5. Su integración espera que el dueño fusione la fase 5.
+- El implementador de recuperación se ocupó de la reserva, los reintentos y la validación de la fila con sus pruebas en una carpeta aparte. La integración conserva una sola copia de la migración de webhooks.
+- La revisión de B1 la hizo otro modelo. El verificador independiente ejecuta los comandos del arnés y comprueba sus registros. La revisión visual de la entrada y el cierre de F24 corresponden al dueño.
+- El plan §16 separa la página HTML subida a mano, el empaquetado de B2 y el lector simulado del Pixel de B3. Las filas T1 y T3 también mencionan estas últimas pruebas. El recuento de B1 no las acredita. Las pruebas de las 14 tablas y de los cinco módulos se completan al añadir el generador.

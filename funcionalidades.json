@@ -91,6 +91,12 @@
       "descripcion": "Registro desde la landing (spec 027, sin ruta HTTP): quien llena una landing o un formulario de Meta queda como contacto con la prueba de su consentimiento, lead con sus respuestas y oportunidad con su cadencia; un lead incompleto se completa después; repetir no duplica; si ya tenía una oportunidad abierta de esa marca queda una nota en su historial; cada empresa ve solo lo suyo y nada personal sale en trazas ni auditoría",
       "prueba": "scripts/verificar.sh en 0 (apps/api/tests/registro_landing.rs: escenarios 027-A1 a 027-A22 con PostgreSQL 18, concurrencia y reglas rotas a propósito) y scripts/e2e.sh en 0",
       "estado": "pendiente"
+    },
+    {
+      "id": "F24",
+      "descripcion": "Campañas, landings y leads (spec 024). La campaña usa su cuenta y su Pixel. La landing se aprueba y se comprueba antes de abrir el registro. El receptor único conserva el consentimiento y completa el mismo lead sin duplicar la inscripción, los avisos ni la atribución. Los bloques siguientes incorporan el generador y las integraciones simuladas.",
+      "prueba": "scripts/verificar.sh y scripts/e2e.sh en 0. Para B1 se comprueban los pasos de la página subida a mano, el registro parcial y completo, el aislamiento, la recuperación de la cola y la medición local. Para cerrar F24 se requieren también los escenarios de B2 a B5 y las aprobaciones visuales de la spec.",
+      "estado": "pendiente"
     }
   ]
 }

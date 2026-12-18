@@ -230,3 +230,12 @@ Corto a propósito: lo viejo se borra (queda en git).
 - **Interesados:** va SIN tablas nuevas, en otra pieza (mapa en la spec 027); aquí quedó resuelto por el lead incompleto.
 - **Pendiente:** la ficha y la bandeja de seguimiento no dicen si el lead está incompleto (cambia DTO y OpenAPI).
 - **Respondido por el dueño (2026-12-17):** con la marca archivada el lead se guarda igual, y quien se vuelve a registrar deja una nota en su historial.
+
+## Campañas y registro de la 024 · B1 local · 18 de diciembre de 2026
+
+- Rama `feature/spec-024-codigo` sobre la fase 5. Se trabaja en local hasta que el dueño integre esa fase. F24 sigue pendiente.
+- Con PostgreSQL 18 se reprodujeron tres errores. Un 403 dejaba dos campañas al reintentar, se publicaba HTML sustituido sin revisar y la prueba perdía al solicitante. Las mismas pruebas pasaron al comprobar la lectura de la ficha antes de guardar, ligar la revisión al archivo y conservar el identificador firmado de quien pidió la prueba. Se comprueba también que un resultado tardío de la revisión anterior falla y que el clic de WhatsApp se conserva en el origen del lead.
+- Un registro parcial y su envío completo comparten lead. Reintentar el del último cupo no reserva dos veces. Se probaron la atribución sin duplicar contactos, la paginación con marcas ocultas y la recuperación sin que una reserva vencida pueda cerrar la siguiente. El guion de medición se probó con un Pixel local de carga tardía.
+- La verificación rápida y las pruebas seleccionadas de la ronda T10 salieron en 0. En esta carpeta, `target/continuidad-024/t10-rojo.log` conserva los tres fallos y `t10-http.log` el contraste. La comprobación posterior de la revisión tardía está en `t11-http.log`.
+- Por resolver con el dueño en #96 está qué respuesta dar al rol que puede escribir y carece de lectura. Por ahora un 403 ocurre antes de escribir. También falta la respuesta de negocio al agotar los cupos después de guardar el lead. Se conserva el error reintentable.
+- En #99 queda validar la apertura HTTP real del enlace y el dominio propio. Siguen pendientes las versiones inmutables y su caché, la integración posterior del generador y los otros bloques, la relación de IA de #54 y la aprobación visual. Los escenarios de B1 distinguen las 13 tablas actuales y los cuatro módulos de las 14 tablas y cinco módulos del alcance completo.
