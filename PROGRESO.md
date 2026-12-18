@@ -3,6 +3,15 @@
 Se lee al empezar y se actualiza al cerrar cada sesión. Solo lo comprobado; lo demás dice «sin confirmar».
 Corto a propósito: lo viejo se borra (queda en git).
 
+## Estado — 2026-12-18 (spec 025, RAG de documentos, rama `feature/spec-025`)
+- **Hecho:** documentos de la IA con vectores (pgvector 0.4.2, imagen `pgvector/pgvector:0.8.7-pg18` en local, pruebas y CI),
+  migraciones `ia/0006_rag.sql` y `usuarios/0019_permisos_de_documentos.sql`, permisos `documentos:ver` y `documentos:manejar`,
+  rutas `/v1/empresas/{e}/documentos…`, trabajador de vectores supervisado (`CRM_EMBEDDINGS_*`, clave en `CRM_IA_CLAVES`),
+  búsqueda por similitud (`ia_api::RecuperacionIa`, sin ruta) y el filtro por rol también en el texto completo del agente.
+- **Nunca se llama a OpenAI:** pruebas y E2E usan el falso de `POST /v1/embeddings` (`servicios_falsos` y las pruebas de Rust).
+- Se avisó a quien lleva `publicaciones` del cambio de `BibliotecaIa::buscar` y `BuscarFuentes::buscar`. Ambas reciben a quien pidió.
+- Quedan por verificar la integración con las migraciones 0004 y 0005 de `ia`, el conjunto de pruebas y el E2E local.
+
 ## Estado verificado — 2026-12-14
 - Carpeta enganchada al arnés (`~/Documentos/arnes`) igual que el frontend `../crm-prototipo`: perfil, `AGENTS.md` (`CLAUDE.md` lo importa),
   este archivo, `funcionalidades.json`, subagentes (verificador y explorador), skill `arnes-flujo`, comandos

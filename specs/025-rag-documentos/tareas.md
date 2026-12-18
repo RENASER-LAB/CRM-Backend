@@ -1,6 +1,7 @@
 # 025 · Tareas
 
-**BORRADOR.** Nada empieza hasta que el dueño responda las preguntas de `spec.md` y apruebe el plan. Cada tarea es una pieza
+**Aprobada el 2026-12-17.** El dueño eligió las 13 recomendaciones de `spec.md`. El 2026-12-18 el agente de documentos
+retomó T2 y T4 a T10 en `feature/spec-025`. El plan recoge los ajustes de la implementación. Cada tarea es una pieza
 completa (código y pruebas) con **un solo responsable**. Hasta 3 implementadores a la vez, cada uno en su worktree y con su base de
 prueba; lo pesado pasa por `pesado.sh`. Las migraciones de cada módulo las escribe una sola tarea (aquí T2 para `ia` y T1 para la de
 `usuarios`). Un commit por cada función terminada, a nombre del dueño. Con lo compartido: primero se avisa a la sesión «crm backend»

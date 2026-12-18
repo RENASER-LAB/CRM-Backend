@@ -5,6 +5,30 @@
 Base: lectura de la fuente instalada (rig-core 0.47.2, pgvector 0.4.2, rig-postgres 0.47.2, lopdf 0.44.0 en
 `~/.cargo/registry/src/`), una prueba local con `pgvector/pgvector:0.8.7-pg17`, y el código de `modules/ia` en esta rama.
 
+## 0. Cambios al implementar (2026-12-17, implementador)
+Lo que se hizo distinto de lo escrito abajo, y por qué:
+- **Migraciones:** la de `ia` es la **0006_rag.sql** (no 0003: las 0003 a 0005 son de otras piezas) y la de `usuarios` es la
+  **0019_permisos_de_documentos.sql** (la 0017 es de la fase 5 y la 0018 de la spec 023).
+- **El rol de quien recibe** no se suma a `kernel::Membresia` (cambiarla rompía 29 construcciones en otros módulos): `usuarios-api`
+  gana un contrato aparte, `RolesDeEmpresa` (`ids_de_roles` y `rol_activo`), que implementa el servicio de consultas de usuarios
+  con los puertos que ya tenía. `ia` lo usa por su adaptador `RolesPorApi`.
+- **El tope de cuerpo de 2 MiB** de `POST …/documentos` se pone en la misma ruta (`DefaultBodyLimit` de Axum por ruta, en
+  `ia-inbound`): `platform/src/http.rs` no cambia.
+- **Los vectores pasan por el ejecutor de IA** (`EjecutorIa::embeber`): la misma elección de ruta (marca o común), turno, respaldo
+  solo si está activo, `ia_ejecuciones` e `ia_llamadas` que el texto y la imagen. El proveedor se pasa en cada llamada, así el
+  ejecutor no cambia de forma.
+- **La clave de API** se lee del archivo que nombra `conexiones_ia.secreto_ref` dentro de la carpeta `CRM_IA_CLAVES` (Q4-A); la
+  dirección de prueba de los embeddings es `CRM_EMBEDDINGS_URL` (solo `http` en esta máquina), como `CRM_TEXTO_CHATGPT_URL`.
+  Se exige un archivo regular privado, sin enlaces simbólicos, y solo se usan rutas de OpenAI. Se revisaron
+  [symlink_metadata de Tokio](https://docs.rs/tokio/1.54.2/tokio/fs/fn.symlink_metadata.html) y
+  [PermissionsExt de Rust](https://doc.rust-lang.org/std/os/unix/fs/trait.PermissionsExt.html).
+- **Claves foráneas.** `documento_roles (empresa_id, rol_id)` apunta al rol de la misma empresa. `documentos.creado_por`
+  apunta al usuario si lo hay, como las referencias de la migración 0003.
+- **Búsqueda.** Antes de consultar los fragmentos se comprueba que la persona conserve el rol que tenía al pedir el
+  vector de su pregunta. Pedir cero resultados indica que se use el valor por defecto de Q11 (5).
+- **`hnsw.iterative_scan = strict_order`** (pgvector 0.8, «Iterative Index Scans»: sigue recorriendo el índice hasta juntar `k`
+  en orden exacto), fijado con `set_config(…, true)` solo en la transacción de la búsqueda.
+
 ## 1. Hallazgos que cambian el plan
 1. **La extensión `vector` no la puede crear `crm_migraciones`**: no es superusuario y la extensión no es «trusted» (comprobado:
    `Must be superuser to create this extension`). La crea quien tiene permiso al preparar la base; la migración solo la **exige**.

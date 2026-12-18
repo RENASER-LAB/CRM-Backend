@@ -146,6 +146,9 @@ Antes de crear una función, un tipo, un trabajo en segundo plano o un script, b
 | Sesión de Keycloak en cada pedido | `identidad_inbound::exigir_sesion`, `GET /v1/yo` | `modules/identidad` |
 | Datos de una empresa o sus ids (por su API, nunca su tabla) | `empresas_api::ConsultaEmpresas` | `modules/empresas/api` |
 | Personas y sus membresías; roles base | `usuarios_api::ConsultaPersonas`, `AsegurarRolesBase` | `modules/usuarios/api` |
+| Los roles de una empresa y el rol activo de una persona, por id | `usuarios_api::RolesDeEmpresa` | `modules/usuarios/api` |
+| Buscar documentos por significado (RAG) filtrando por empresa, marca y rol en la consulta | `ia_api::RecuperacionIa` (se arma con `crm_api::documentos::recuperacion`); el fragmento al modelo con `ia_domain::como_fuente` | `modules/ia`, `apps/api/src/documentos.rs` |
+| Volver vectores un texto con la ruta `embeddings` de la empresa | `EjecutorIa::embeber` y `VectoresDelEjecutor` | `modules/ia/application` |
 | Qué marcas ve una persona (Administrador y Gerencia todas; sin marcas asignadas todas; si no, solo las asignadas activas) | `usuarios_api::ConsultaPersonas::marcas_visibles` (se arma con `crm_api::marcas_visibles_de_usuarios`) y `kernel::MarcasVisibles` (`de_actor`, `permite`, `como_filtro`) | `modules/usuarios/api`, `shared/kernel/src/marcas_visibles.rs` |
 | Avisar por correo (cola persistente, reintentos, sin duplicar) | `notificaciones_api::EncolarAviso` | `modules/notificaciones` |
 | Llamar por HTTP a un servicio propio (puente chatgpt, `render`) con tiempo máximo, tope a la vez y de bytes | `cliente_http::ClienteHttp::post_json` | `platform/src/cliente_http.rs` |
