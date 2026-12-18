@@ -1,0 +1,117 @@
+{% macro Seguimiento() %}
+<script data-kit="seguimiento">{{ motor|safe }}</script>
+{% endmacro %}
+
+{% macro Pie() %}
+<footer data-kit="pie" class="rn-pie">
+  <div class="rn-pie__in">
+    <nav class="rn-pie__enlaces" aria-label="Información y contacto">
+      <a href="{{ c.base }}privacidad/">Política de privacidad</a>
+      {% if 'BotonWhatsApp' in piezas %}{{ BotonWhatsApp() }}{% endif %}
+    </nav>
+    <p class="rn-pie__copy">© {{ c.marca or 'Renaser' }}</p>
+  </div>
+</footer>
+{% endmacro %}
+
+{% macro GraciasBase() %}
+<section class="rn-interior" data-kit="gracias">
+  <h1 class="rn-cab-titulo">Gracias por registrarte</h1>
+  <div data-rn-gracias="ok">
+    <p>Recibimos tu registro para {{ c.titular }}.</p>
+    {{ Pago() }}
+    {% if c.sesiones %}{{ Boleto(c.sesiones[0]) }}{{ AgregarCalendario(c.sesiones[0]) }}{% endif %}
+  </div>
+  <div data-rn-gracias="nc"><p>Esta vez no podemos confirmar tu participación en {{ c.titular }}.</p></div>
+  <a href="{{ c.base }}">Volver a la página del evento</a>
+</section>
+{% endmacro %}
+
+{% macro Privacidad() %}
+<article class="rn-interior" data-kit="privacidad">
+  <h1 class="rn-cab-titulo">Política de privacidad</h1>
+  <div class="rn-cartel">
+    {% if c.privacidad %}<p>{{ c.privacidad }}</p>{% endif %}
+    <h2>Consentimiento de registro</h2><p>{{ c.consentimiento.texto }}</p>
+    <p>Versión {{ c.consentimiento.version }}</p>
+  </div>
+  <a href="{{ c.base }}">Volver a la página del evento</a>
+</article>
+{% endmacro %}
+
+{% macro Portada() %}
+<section data-seccion="portada" class="portada">
+  <div class="foco" aria-hidden="true"></div>
+  <div class="portada__texto">
+    <h1 class="titulo{% if titulo[0]|length > 9 or titulo[2]|length > 9 %} largo{% endif %}">
+      <span class="titulo__a">{{ titulo[0] }}</span>
+      {% if titulo[1] %}<span class="titulo__b">{{ titulo[1] }}</span>{% endif %}
+      {% if titulo[2] %}<span class="titulo__c">{{ titulo[2] }}</span>{% endif %}
+    </h1>
+    {% if c.descripcion %}<p class="pregunta">{{ c.descripcion }}</p>{% endif %}
+    {% if c.sesiones %}{{ Boleto(c.sesiones[0]) }}{% endif %}
+    <div class="acciones">
+      {{ BotonRegistro() }}
+      <p data-rn-si="pasado">Este encuentro ya se realizó.</p>
+      {% if c.ponentes or c.fotos %}<a class="alq-enlace" href="#experiencia">Ver la experiencia
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></a>{% endif %}
+    </div>
+  </div>
+  {% if c.ponentes and c.ponentes[0].fotos %}
+    <figure class="portada__retrato">{{ Imagen(c.ponentes[0].fotos[0], true) }}<figcaption>Con {{ c.ponentes[0].nombre }}</figcaption></figure>
+  {% elif c.fotos %}<figure class="portada__retrato">{{ Imagen(c.fotos[0], true) }}</figure>{% endif %}
+</section>
+<div id="experiencia">
+  {% for p in piezas %}
+    {% if p == 'Ponente' and c.ponentes %}{{ Carrusel('Ponentes', c.ponentes, 'ponentes') }}
+    {% elif p == 'Imagen' and c.fotos %}{{ Carrusel('Fotos del encuentro', c.fotos, 'galeria') }}
+    {% elif p == 'Sesiones' and c.sesiones|length > 1 %}{{ Sesiones() }}
+    {% elif p == 'Cifras' %}{{ Cifras() }}
+    {% elif p == 'Testimonios' %}{{ Testimonios() }}
+    {% elif p == 'VideoLigero' %}{{ VideoLigero() }}
+    {% elif p == 'VideoExterno' %}{{ VideoExterno() }}{% endif %}
+  {% endfor %}
+</div>
+<div id="entradas">
+  {% if c.link_pago %}
+    <section class="rn-interior" data-seccion="entrada"><h2>Entrada</h2>{{ Precio() }}{{ BotonPlan() }}</section>
+  {% endif %}
+  {{ Registro() }}
+</div>
+{% endmacro %}
+
+{% macro Base() -%}
+<!doctype html>
+<html lang="es" data-kit="base" data-rn-estado="activo" data-rn-pagina="{{ pagina }}" class="{% for e in c.estilos if e in ['sobrio','energia','premium','menos-texto','claros'] %}rn-{{ e }} {% endfor %}" data-base="{{ c.base }}" data-codigo="{{ c.codigo }}" data-pixel="{{ c.pixel or '' }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="same-origin">
+<link rel="icon" href="data:,">
+{% if c.descripcion %}<meta name="description" content="{{ c.descripcion }}">{% endif %}
+<title>{{ c.titular }}</title>
+<style>@layer theme, base, rn-kit, components, utilities;
+{{ estilos|safe }}
+{% if acento %}:root { --rn-acento: #{{ acento }}; }{% endif %}
+{{ variantes|safe }}
+</style>
+</head>
+<body><div class="alq">
+<header class="alq-barra">
+  <a class="alq-marca" href="{{ c.base }}">{{ c.marca or 'Renaser' }}</a>
+  {% if pagina == 'landing' %}<a class="alq-barra-link" href="#entradas">Entradas</a>
+  {% else %}<a class="alq-barra-link" href="{{ c.base }}">Volver al evento</a>{% endif %}
+</header>
+<main id="top">
+  {% if pagina == 'registro' %}{{ Registro() }}
+  {% elif pagina == 'gracias' %}{{ GraciasBase() }}
+  {% elif pagina == 'privacidad' %}{{ Privacidad() }}
+  {% else %}{{ Portada() }}{% endif %}
+</main>
+{{ Pie() }}</div>
+{% for s in c.sesiones %}<meta itemprop="endDate" content="{{ s.termina_en or s.inicia_en }}">{% endfor %}
+{{ Seguimiento() }}
+</body>
+</html>
+{%- endmacro %}
+{{ Base() }}

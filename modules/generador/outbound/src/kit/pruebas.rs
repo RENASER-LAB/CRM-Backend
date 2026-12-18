@@ -1,0 +1,144 @@
+use super::*;
+
+/// Prepara el mínimo público con el contacto y un consentimiento de ensayo.
+fn ejemplo() -> Value {
+    json!({"codigo":"ejemplo","base":"/l/ejemplo/","titular":"Alquimia para Crear Riqueza",
+        "registro":"cuestionario","consentimiento":{"texto":"Acepto el aviso","version":"v1"},
+        "preguntas":[{"id":"1","paso":1,"tipo":"nombre","etiqueta":"Tu nombre"},
+            {"id":"2","paso":1,"tipo":"whatsapp","etiqueta":"Tu WhatsApp"}],
+        "sesiones":[], "ponentes":[]})
+}
+
+// Aceptación: 031-R5. El registro conserva la casilla en el primer paso en ambas modalidades.
+#[test]
+fn la_casilla_de_contacto_esta_desmarcada() -> Result<(), String> {
+    let mut c = ejemplo();
+    for (modo, ruta) in [
+        ("cuestionario", "registro/index.html"),
+        ("formulario", "index.html"),
+    ] {
+        c["registro"] = modo.into();
+        let sitio = renderizar(&c, &BTreeMap::new())?;
+        let html = String::from_utf8_lossy(&sitio[ruta]);
+        let (_, paso) = html
+            .split_once("data-rn-paso=\"0\"")
+            .ok_or("Falta el primer paso.")?;
+        assert!(paso.contains("name=\"acepta_privacidad\" required"));
+        assert!(!paso.contains("checked>"));
+        assert!(paso.contains("Acepto el aviso"));
+        assert!(sitio.contains_key("gracias/index.html"));
+        assert_eq!(sitio.contains_key("registro/index.html"), modo == "cuestionario");
+    }
+    Ok(())
+}
+
+// Aceptación: 031-R2. El primero ocupa el cartel y el resto conserva el orden de la campaña.
+#[test]
+fn ponentes_y_entrada_unica() -> Result<(), String> {
+    let mut c = ejemplo();
+    c["ponentes"] = json!([{"id":"a","nombre":"Lucía","fotos":[{"src":"foto.webp","alt":"Lucía"}]},
+        {"id":"b","nombre":"Benito","fotos":[]}]);
+    c["link_pago"] = "https://pago.example/entrada".into();
+    let archivos = BTreeMap::from([
+        (
+            "landing/index.html".into(),
+            "{{ BotonRegistro() }}{{ Sesiones() }}{{ Ponente() }}{{ Registro() }}".into(),
+        ),
+        ("tema.css".into(), ":root { --rn-acento: #fad85d; }".into()),
+    ]);
+    let sitio = renderizar(&c, &archivos)?;
+    let html = String::from_utf8_lossy(&sitio["index.html"]);
+    assert!(html.contains("Con Lucía"));
+    assert!(html.find("Lucía").ok_or("Falta Lucía")? < html.find("Benito").ok_or("Falta Benito")?);
+    assert_eq!(html.matches("data-kit=\"plan\"").count(), 1);
+    assert!(!html.contains("pago.example"));
+    assert!(String::from_utf8_lossy(&sitio["gracias/index.html"]).contains("pago.example"));
+    assert!(html.contains("--rn-acento: #fad85d"));
+    assert!(sitio.values().all(|p| p.len() < 500_000));
+    Ok(())
+}
+
+// Seguridad: la propuesta no puede incluir HTML, un programa, una expresión o borrar el consentimiento.
+#[test]
+fn rechaza_plantillas_y_estilos_ajenos() {
+    for (ruta, valor) in [
+        ("landing/index.html", "{{ Registro() }}"),
+        (
+            "landing/index.html",
+            "{{ Registro() }}{{ BotonRegistro() }}<script>",
+        ),
+        ("landing/index.html", "{{ c.consentimiento }}"),
+        (
+            "landing/index.html",
+            "{{ Registro() }}{{ BotonRegistro() }}{{ Registro() }}",
+        ),
+        (
+            "tema.css",
+            ":root { --rn-acento: #ffffff; } .rn-casilla { display:none }",
+        ),
+        ("tema.css", ":root { --rn-acento: #000000; }"),
+        ("tema.css", ":root { --rn-acento: url('https://example.test') }"),
+    ] {
+        let archivos = BTreeMap::from([(ruta.to_owned(), valor.to_owned())]);
+        assert!(renderizar(&ejemplo(), &archivos).is_err());
+    }
+}
+
+// Seguridad: los datos se escapan y ni la base ni las fotos apuntan fuera del paquete.
+#[test]
+fn aisla_recursos_y_escapa_campos() -> Result<(), String> {
+    let mut c = ejemplo();
+    c["descripcion"] = "<script>alert(1)</script>".into();
+    let sitio = renderizar(&c, &BTreeMap::new())?;
+    assert!(!String::from_utf8_lossy(&sitio["index.html"]).contains("<script>alert"));
+    for ruta in ["../otra", "/l/otra/foto.jpg", "//otra.test", "data:,", "%2e%2e"] {
+        c["fotos"] = json!([{"src":ruta,"alt":"Foto"}]);
+        assert!(renderizar(&c, &BTreeMap::new()).is_err());
+    }
+    c["fotos"] = json!([]);
+    c["link_pago"] = "javascript:alert(1)".into();
+    assert!(renderizar(&c, &BTreeMap::new()).is_err());
+    c["link_pago"] = Value::Null;
+    c["base"] = "//otro.test/".into();
+    assert!(renderizar(&c, &BTreeMap::new()).is_err());
+    Ok(())
+}
+
+// Aceptación: 031-R5. La casilla y el campo de contacto pertenecen al paso inicial y no se repiten.
+#[test]
+fn el_paso_inicial_contiene_el_consentimiento_y_el_contacto() -> Result<(), String> {
+    let mut c = ejemplo();
+    c["preguntas"]
+        .as_array_mut()
+        .ok_or("Faltan preguntas")?
+        .push(json!({"id":"3","paso":2,"etiqueta":"Correo","tipo":"email"}));
+    let sitio = renderizar(&c, &BTreeMap::new())?;
+    let html = String::from_utf8_lossy(&sitio["registro/index.html"]);
+    let (inicio, resto) = html
+        .split_once("data-rn-paso=\"1\"")
+        .ok_or("Falta el segundo paso")?;
+    assert!(inicio.contains("data-version=\"v1\""));
+    assert!(inicio.contains("name=\"acepta_privacidad\" required"));
+    assert!(inicio.contains("data-tipo=\"whatsapp\""));
+    assert!(inicio.contains("data-tipo=\"nombre\""));
+    assert!(!resto.contains("name=\"acepta_privacidad\""));
+    assert!(resto.contains("data-tipo=\"email\""));
+    c["preguntas"][1]["paso"] = 2.into();
+    assert!(renderizar(&c, &BTreeMap::new()).is_err());
+    Ok(())
+}
+
+// Aceptación: 031-R3. La vista previa sin scripts y la portada comparten la fecha peruana del boleto.
+#[test]
+fn las_fechas_del_boleto_se_muestran_en_lima() -> Result<(), String> {
+    let mut c = ejemplo();
+    c["sesiones"] = json!([{"id":"s","inicia_en":"2026-11-15T00:00:00Z","termina_en":"2026-11-15T03:00:00Z","lugar":"Teatro"}]);
+    let sitio = renderizar(&c, &BTreeMap::new())?;
+    let html = String::from_utf8_lossy(&sitio["index.html"]);
+    assert!(html.contains("sábado 14 de noviembre"));
+    assert!(html.contains("7:00\u{a0}p.\u{a0}m."));
+    assert!(html.contains("data-kit-dato=\"lugar\">Teatro"));
+    c["sesiones"][0]["inicia_en"] = "2026-11-14 19:00".into();
+    assert!(renderizar(&c, &BTreeMap::new()).is_err());
+    Ok(())
+}

@@ -1,0 +1,48 @@
+{% macro Imagen(foto, portada=false) %}
+<img data-kit="imagen" class="{{ 'portada__foto' if portada else 'rn-foto' }}"
+     data-rn-archivo="{{ foto.src }}" alt="{{ foto.alt }}"
+     loading="{{ 'eager' if portada else 'lazy' }}" fetchpriority="{{ 'high' if portada else 'auto' }}">
+{% endmacro %}
+
+{% macro VideoExterno() %}
+{% if c.video_externo %}<a data-kit="video-externo" class="alq-enlace" href="{{ c.video_externo }}" rel="noopener noreferrer" target="_blank">Ver el video en otra pestaña</a>{% endif %}
+{% endmacro %}
+
+{% macro VideoLigero() %}
+{% if c.video %}<video data-kit="video-ligero" muted controls playsinline preload="none" data-rn-archivo="{{ c.video }}"></video>{% endif %}
+{% endmacro %}
+
+{% macro Ponente(persona) %}
+<div class="rn-ficha" data-kit="ponente" data-ponente="{{ persona.id }}">
+  {% if persona.fotos %}{{ Imagen(persona.fotos[0]) }}{% endif %}
+  <div>
+    <h2 class="alq-h2">{{ persona.nombre }}</h2>
+    {% if persona.texto %}<p class="alq-lead">{{ persona.texto }}</p>{% endif %}
+    {% if persona.detalle %}<p class="rn-cartel">{{ persona.detalle }}</p>{% endif %}
+  </div>
+</div>
+{% endmacro %}
+
+{% macro Carrusel(nombre, elementos, tipo) %}
+<section class="alq-sec" data-seccion="{{ tipo }}" aria-label="{{ nombre }}"
+         {% if elementos|length > 1 %}aria-roledescription="carrusel" data-rn-carrusel{% endif %}>
+  <div class="alq-dentro">
+    <div class="rn-tira" {% if elementos|length > 1 %}tabindex="0"{% endif %}>
+      {% for dato in elementos %}
+      <div role="group" aria-roledescription="diapositiva" aria-label="{{ loop.index }} de {{ elementos|length }}">
+        {% if tipo == 'ponentes' %}{{ Ponente(dato) }}
+        {% else %}<figure class="rn-ficha">{{ Imagen(dato) }}<figcaption class="alq-lead">{{ dato.alt }}</figcaption></figure>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% if elementos|length > 1 %}
+    <div class="rn-controles" hidden>
+      <button type="button" aria-label="Anterior"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 4-8 8 8 8" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      {% for dato in elementos %}<button type="button" aria-label="Mostrar {{ loop.index }} de {{ elementos|length }}">{{ loop.index }}</button>{% endfor %}
+      <button type="button" aria-label="Siguiente"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 4 8 8-8 8" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <span class="rn-solo-lector" role="status"></span>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endmacro %}

@@ -1,0 +1,12 @@
+/* La campaña elige estas variantes. Sin selección se mantiene el tema original. */
+.rn-sobrio .foco { display: none; }
+.rn-sobrio .titulo__c { -webkit-text-stroke: 0; color: var(--rn-texto); filter: none; animation: none; }
+.rn-sobrio .titulo { text-transform: none; }
+.rn-energia .titulo__c { -webkit-text-stroke: 0; color: var(--rn-acento); }
+.rn-premium:not(.rn-claros) { --rn-acento: #f7d483; --alq-hielo: #faead1; --rn-borde: #544937; --rn-sombra-boton: 0 10px 28px -14px #e9c57a; }
+.rn-menos-texto .portada__texto { gap: 16px; }
+.rn-menos-texto .alq-sec { padding-block: 48px; }
+.rn-claros { --rn-fondo: #f8fbff; --rn-superficie: white; --rn-borde: #66768f; --rn-texto: #03132b; --rn-texto-suave: #344664; --rn-acento: #075796; --rn-acento-texto: white; --alq-hielo: #174164; --alq-linea: #9db0c9; --rn-error: #a01821; color-scheme: light; }
+.rn-claros .alq-boleto { background: var(--rn-superficie); }
+.rn-claros .portada__retrato figcaption { color: white; }
+.rn-claros .titulo__c { filter: none; animation: none; }

@@ -1,0 +1,102 @@
+{% macro Campo(q) %}
+{% set id = 'rn-' ~ q.id %}
+{% set grupo = q.tipo in ['opcion_unica','opcion_multiple'] %}
+{% set obligatorio = q.obligatoria or q.tipo in ['nombre','whatsapp'] %}
+<fieldset class="rn-campo" data-tipo="{{ q.tipo }}" data-id="{{ q.id }}"
+          {% if obligatorio %}data-obligatoria{% endif %} {% if q.palabra %}data-palabra="{{ q.palabra }}"{% endif %}>
+  {% if grupo %}
+  <legend class="rn-etiqueta">{{ q.etiqueta }}</legend>
+  {% elif q.tipo != 'consentimiento' %}
+  <label class="rn-etiqueta" for="{{ id }}">{{ q.etiqueta }}{% if not obligatorio %} <span class="rn-opcional">(opcional)</span>{% endif %}</label>
+  {% endif %}
+  {% if q.ayuda %}<p class="rn-ayuda" id="{{ id }}-ayuda">{{ q.ayuda }}</p>{% endif %}
+  {% set descripcion = (id ~ '-ayuda ' if q.ayuda else '') ~ id ~ '-error' %}
+  {% if grupo %}
+  {% for o in q.opciones %}
+  <label class="rn-op" for="{{ id }}-{{ loop.index }}">
+    <input name="{{ q.id }}" id="{{ id }}-{{ loop.index }}" type="{{ 'radio' if q.tipo == 'opcion_unica' else 'checkbox' }}"
+           value="{{ o.texto }}" data-puntos="{{ o.puntos or 0 }}" {% if o.descalifica %}data-descalifica{% endif %}
+           aria-describedby="{{ descripcion }}"><span>{{ o.texto }}</span>
+  </label>
+  {% endfor %}
+  {% elif q.tipo == 'consentimiento' %}
+  <label class="rn-op rn-casilla" for="{{ id }}">
+    <input id="{{ id }}" name="{{ q.id }}" type="checkbox" aria-describedby="{{ descripcion }}"><span>{{ q.etiqueta }}</span>
+  </label>
+  {% elif q.tipo == 'sesion' %}
+  <select class="rn-in" name="{{ q.id }}" id="{{ id }}" aria-describedby="{{ descripcion }}">
+    <option value="">Elige la fecha</option>
+    {% for s in c.sesiones %}<option data-inicio="{{ s.inicia_en }}" data-fin="{{ s.termina_en }}" value="{{ s.id or s.inicia_en }}">{{ s.fecha }} · {{ s.hora_inicio }}</option>{% endfor %}
+  </select>
+  {% elif q.tipo == 'texto_largo' %}
+  <textarea class="rn-in rn-area" id="{{ id }}" name="{{ q.id }}" maxlength="2000" aria-describedby="{{ descripcion }}"></textarea>
+  {% elif q.tipo == 'whatsapp' %}
+  <div class="rn-tel"><span class="rn-prefijo" aria-hidden="true">+51</span>
+    <input class="rn-in" type="tel" inputmode="tel" autocomplete="tel" placeholder="9XX XXX XXX" required id="{{ id }}" name="{{ q.id }}" aria-describedby="{{ descripcion }}">
+  </div>
+  {% else %}
+  <input class="rn-in" id="{{ id }}" name="{{ q.id }}" maxlength="300" {% if obligatorio %}required{% endif %}
+         type="{{ 'email' if q.tipo == 'email' else 'text' }}" autocomplete="{{ 'name' if q.tipo == 'nombre' else 'email' if q.tipo == 'email' else 'off' }}"
+         aria-describedby="{{ descripcion }}">
+  {% endif %}
+  <p class="rn-err" id="{{ id }}-error" data-rn-error="{{ q.id }}" aria-live="polite"></p>
+</fieldset>
+{% endmacro %}
+
+{% macro Casilla() %}
+<div class="rn-campo">
+  <label class="rn-op rn-casilla" for="rn-acepta">
+    <input type="checkbox" name="acepta_privacidad" required id="rn-acepta" autocomplete="off" aria-describedby="rn-aviso">
+    <span>{{ c.consentimiento.texto }}</span>
+  </label>
+  <a class="rn-ayuda" href="{{ c.base }}privacidad/" target="_blank" rel="noopener">Leer la política de privacidad</a>
+  <p class="rn-err" id="rn-aviso" data-rn-error="acepta_privacidad" aria-live="polite"></p>
+</div>
+{% endmacro %}
+
+{% macro CabeceraBase() %}
+<header class="rn-cab" data-kit="cabecera-registro">
+  <h1 class="rn-cab-titulo">{{ c.titular }}</h1>
+  {% if pasos|length > 1 %}
+  <div class="rn-cab-prog" data-rn-progreso data-rn-si="activo">
+    <div class="rn-cab-prog-top"><span data-rn-paso-texto>Paso 1 de {{ pasos|length }}</span></div>
+    <div class="rn-cab-barra"><i data-rn-barra></i></div>
+  </div>
+  {% endif %}
+</header>
+{% endmacro %}
+
+{% macro Registro() %}
+{% set enlace = pagina == 'landing' and c.registro == 'cuestionario' %}
+<section data-kit="registro" data-seccion="registro" class="rn-reg rn-interior" {% if not enlace %}id="registro"{% endif %}
+         data-modo="{{ 'enlace' if enlace else 'pasos' if pagina == 'registro' else 'corto' }}">
+  {% if pagina == 'registro' %}{{ CabeceraBase() }}
+  {% elif not enlace %}<h2 class="alq-h2">Reserva tu lugar</h2>{% endif %}
+  <div data-rn-si="activo">
+  {% if enlace %}
+    <div class="rn-enlace">{{ BotonRegistro() }}</div>
+  {% else %}
+    <form data-rn-form class="rn-form" action="{{ c.base }}registro" method="post" novalidate
+          data-version="{{ c.consentimiento.version }}" data-minimo="{{ c.puntaje_minimo if c.puntaje_minimo is number else '' }}" {% if c.filtro and c.registro == 'cuestionario' %}data-filtro{% endif %}>
+      {% for paso in pasos %}
+      <fieldset class="rn-paso" data-rn-paso="{{ loop.index0 }}" {% if not loop.first %}disabled hidden{% endif %}>
+        <legend class="rn-sr" tabindex="-1">{{ 'Datos de contacto' if loop.first else 'Paso ' ~ loop.index ~ ' de ' ~ pasos|length }}</legend>
+        {% for q in paso %}{{ Campo(q) }}{% endfor %}
+        {% if loop.first %}{{ Casilla() }}{% endif %}
+      </fieldset>
+      {% endfor %}
+      <div class="rn-trampa" aria-hidden="true">
+        <label for="rn-web">No llenes este campo</label><input id="rn-web" name="sitio_web" tabindex="-1" autocomplete="off">
+      </div>
+      <p class="rn-err rn-err-general" data-rn-error-general role="alert" hidden></p>
+      <div class="rn-acciones">
+        <button type="button" class="rn-btn rn-btn-sec" data-rn-atras hidden>Atrás</button>
+        <button type="submit" class="rn-btn" data-rn-siguiente disabled>{{ 'Siguiente' if pasos|length > 1 else 'Reservar mi lugar' }}</button>
+      </div>
+      <noscript>Para registrarte, habilita JavaScript y vuelve a abrir esta página.</noscript>
+    </form>
+  {% endif %}
+  </div>
+  <p class="rn-pasado-txt" data-rn-si="pasado">Este encuentro ya se realizó.</p>
+</section>
+{% endmacro %}
