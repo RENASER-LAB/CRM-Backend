@@ -6,6 +6,10 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+anuncios-api.workspace = true
+plataforma.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 kernel.workspace = true
 captacion-application.workspace = true
 campanas-api.workspace = true
@@ -14,6 +18,15 @@ seguimiento-api.workspace = true
 conversaciones-api.workspace = true
 webhooks-api.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+tokio.workspace = true
+webhooks-application.workspace = true
+webhooks-outbound.workspace = true
+empresas-outbound.workspace = true
+sqlx.workspace = true
+time.workspace = true
 
 [lints]
 workspace = true

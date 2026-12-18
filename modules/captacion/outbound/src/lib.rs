@@ -2,6 +2,9 @@
 //! tablas, ARCH-04) y traducen sus tipos a los de los puertos. Captación no tiene esquema ni migraciones. También ofrece al
 //! trabajador de webhooks el procesador de las filas `registro_completo` ([`RecuperarRegistros`]).
 
+mod conversiones;
+pub use conversiones::ConversionesMeta;
+
 use campanas_api::{EnvioDeRespuestas as EnvioApi, ErrorEvaluacion, RegistroEnCampanas};
 use captacion_application::{
     Campanas, Confirmaciones, ConsentimientoCampana, DatosCampana, Entregado, EnvioDeRespuestas,
