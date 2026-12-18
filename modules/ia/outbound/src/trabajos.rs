@@ -24,21 +24,22 @@ const SQL_ENCOLAR: &str = "INSERT INTO ia.ia_trabajos
     ON CONFLICT ON CONSTRAINT ia_trabajos_clave_unica DO NOTHING
     RETURNING id";
 /// El trabajo que ya tenía esa clave.
-const SQL_YA_EXISTE: &str = "SELECT id FROM ia.ia_trabajos WHERE empresa_id = $1 AND clave = $2";
+const SQL_YA_EXISTE: &str =
+    "SELECT id FROM ia.ia_trabajos WHERE publicacion_id IS NOT NULL AND empresa_id = $1 AND clave = $2";
 
 /// Pasa a fallido el trabajo abandonado (su arriendo venció en curso) que ya se retomó `$2` veces: no se retoma otra vez.
 const SQL_FALLAR_ABANDONADOS: &str = "UPDATE ia.ia_trabajos
     SET estado = 'fallido', motivo_fallo = 'otro', arrendado_hasta = NULL, terminado_en = $1, actualizado_en = $1
-    WHERE estado = 'en_curso' AND arrendado_hasta <= $1 AND abandonos >= $2";
+    WHERE publicacion_id IS NOT NULL AND estado = 'en_curso' AND arrendado_hasta <= $1 AND abandonos >= $2";
 
 /// Toma el siguiente: el `SELECT … FOR UPDATE SKIP LOCKED` escoge un trabajo listo que ningún otro trabajador tenga
 /// bloqueado (en cola, esperando cupo cuya hora pasó, o en curso con el arriendo vencido) y el `UPDATE` lo arrienda en la
 /// misma sentencia: lo deja en curso, sube el intento (el candado) y, si estaba en curso, cuenta un abandono.
 const SQL_TOMAR: &str = "WITH siguiente AS (
         SELECT id FROM ia.ia_trabajos
-        WHERE estado = 'en_cola'
+        WHERE publicacion_id IS NOT NULL AND (estado = 'en_cola'
            OR (estado = 'espera_cupo' AND siguiente_intento_en <= $1)
-           OR (estado = 'en_curso' AND arrendado_hasta <= $1)
+           OR (estado = 'en_curso' AND arrendado_hasta <= $1))
         ORDER BY creado_en, id
         LIMIT 1
         FOR UPDATE SKIP LOCKED)
@@ -52,13 +53,13 @@ const SQL_TOMAR: &str = "WITH siguiente AS (
 /// Los tres resultados de un intento. Todos exigen que el trabajo siga en curso y con el intento con que se tomó.
 const SQL_TERMINADO: &str = "UPDATE ia.ia_trabajos
     SET estado = 'terminado', resultado = $4::text::jsonb, arrendado_hasta = NULL, terminado_en = $5, actualizado_en = $5
-    WHERE empresa_id = $1 AND id = $2 AND estado = 'en_curso' AND intentos = $3";
+    WHERE publicacion_id IS NOT NULL AND empresa_id = $1 AND id = $2 AND estado = 'en_curso' AND intentos = $3";
 const SQL_FALLIDO: &str = "UPDATE ia.ia_trabajos
     SET estado = 'fallido', motivo_fallo = $4, arrendado_hasta = NULL, terminado_en = $5, actualizado_en = $5
-    WHERE empresa_id = $1 AND id = $2 AND estado = 'en_curso' AND intentos = $3";
+    WHERE publicacion_id IS NOT NULL AND empresa_id = $1 AND id = $2 AND estado = 'en_curso' AND intentos = $3";
 const SQL_ESPERA_CUPO: &str = "UPDATE ia.ia_trabajos
     SET estado = 'espera_cupo', siguiente_intento_en = $4, arrendado_hasta = NULL, actualizado_en = $5
-    WHERE empresa_id = $1 AND id = $2 AND estado = 'en_curso' AND intentos = $3";
+    WHERE publicacion_id IS NOT NULL AND empresa_id = $1 AND id = $2 AND estado = 'en_curso' AND intentos = $3";
 
 /// El trabajo recién tomado, tal como lo devuelve el `UPDATE … RETURNING`.
 #[derive(FromRow)]
@@ -197,3 +198,6 @@ impl ColaDeTrabajos for EscrituraTrabajosPg {
         Ok(tocadas == 1)
     }
 }
+
+#[path = "landings.rs"]
+mod landings;

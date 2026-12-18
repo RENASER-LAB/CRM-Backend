@@ -216,9 +216,6 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         publicaciones_outbound::ANTES_DE_CAMPANAS,
     )
     .await?;
-    // IA apunta a empresas, usuarios, publicaciones (láminas) y conversaciones (issue #46): va después de todas. Ninguna de
-    // ellas apunta a ia, así que no hay ciclo.
-    bd::migrar(pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await?;
     // Seguimiento apunta a empresas, usuarios y contactos.
     bd::migrar_hasta(
         pool,
@@ -237,6 +234,8 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     // anuncios (cuentas y Pixels); webhooks, a empresas. Captación no tiene esquema.
     bd::migrar(pool, anuncios_outbound::migraciones(), anuncios_outbound::ESQUEMA).await?;
     bd::migrar(pool, campanas_outbound::migraciones(), campanas_outbound::ESQUEMA).await?;
+    // IA apunta también a la campaña desde la 0006.
+    bd::migrar(pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await?;
     // Ventas necesita seguimiento antes de crear las campañas. Ahora cada módulo completa sus propias claves.
     bd::migrar(
         pool,

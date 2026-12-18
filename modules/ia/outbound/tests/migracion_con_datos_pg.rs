@@ -386,9 +386,14 @@ async fn la_migracion_de_ia_se_deshace_entera_si_una_clave_no_se_puede_validar()
             .await
             .unwrap();
 
-            let e = bd::migrar(&pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA)
-                .await
-                .unwrap_err();
+            let e = bd::migrar_hasta(
+                &pool,
+                ia_outbound::migraciones(),
+                ia_outbound::ESQUEMA,
+                ia_outbound::ANTES_DE_CAMPANAS,
+            )
+            .await
+            .unwrap_err();
             assert!(e.to_string().contains(clave), "{clave}: {e}");
             assert_eq!(
                 aplicadas(&pool, "ia").await,
@@ -458,7 +463,13 @@ async fn migrar_ia_y_cerrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         .connect_with(PgConnectOptions::from_str(&url).unwrap().database(&base))
         .await
         .unwrap();
-    let r = bd::migrar(&aparte, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await;
+    let r = bd::migrar_hasta(
+        &aparte,
+        ia_outbound::migraciones(),
+        ia_outbound::ESQUEMA,
+        ia_outbound::ANTES_DE_CAMPANAS,
+    )
+    .await;
     aparte.close().await;
     r
 }
@@ -618,9 +629,14 @@ async fn una_ejecucion_con_conversacion_detiene_la_0005_y_vaciada_la_columna_sal
             .await
             .unwrap();
         tx.commit().await.unwrap();
-        bd::migrar(&pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA)
-            .await
-            .unwrap();
+        bd::migrar_hasta(
+            &pool,
+            ia_outbound::migraciones(),
+            ia_outbound::ESQUEMA,
+            ia_outbound::ANTES_DE_CAMPANAS,
+        )
+        .await
+        .unwrap();
         assert_eq!(aplicadas(&pool, "ia").await, 5);
         assert_eq!(
             rastro_de_conversacion(&pool).await,

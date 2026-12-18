@@ -74,9 +74,14 @@ pub async fn pool_migrado() -> Option<PgPool> {
             )
             .await
             .unwrap();
-            bd::migrar(&dueno, ia_outbound::migraciones(), ia_outbound::ESQUEMA)
-                .await
-                .unwrap();
+            bd::migrar_hasta(
+                &dueno,
+                ia_outbound::migraciones(),
+                ia_outbound::ESQUEMA,
+                ia_outbound::ANTES_DE_CAMPANAS,
+            )
+            .await
+            .unwrap();
             dueno.close().await;
         })
         .await;

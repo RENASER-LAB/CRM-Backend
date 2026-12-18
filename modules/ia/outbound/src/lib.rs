@@ -34,3 +34,6 @@ pub fn migraciones() -> Migrator {
 
 /// Esquema propio del módulo (ARCH-04).
 pub const ESQUEMA: &str = "ia";
+
+/// Las pruebas sin el módulo de campañas solo montan estas migraciones.
+pub const ANTES_DE_CAMPANAS: i64 = 5;
