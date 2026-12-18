@@ -301,3 +301,59 @@ async fn un_evento_en_borrador_o_cerrado_no_admite_inscripciones() {
             .is_ok()
     );
 }
+
+/// Seguridad: la fecha, producto, marca y empresa deben coincidir antes de reservar en nombre del sistema.
+#[tokio::test]
+async fn la_landing_solo_inscribe_en_la_fecha_de_su_producto_y_marca() {
+    use eventos_api::{InscribirDesdeLanding, LeadId, RegistroDeEvento, ResultadoDeInscripcion};
+    let m = base();
+    let (producto, fecha) = m.evento(MARCA, "Taller", 0, Some(1));
+    let (otro, _) = m.evento(MARCA, "Otro", 0, Some(1));
+    let r = RegistroDeEvento {
+        empresa: EMPRESA,
+        marca: MARCA,
+        producto,
+        fecha,
+        contacto: ContactoId::desde(uuid(200)),
+        lead: LeadId::desde(uuid(201)),
+    };
+    let servicio = inscripciones_cmd(&m);
+    for ajena in [
+        RegistroDeEvento { producto: otro, ..r },
+        RegistroDeEvento {
+            marca: MarcaId::desde(uuid(300)),
+            ..r
+        },
+        RegistroDeEvento {
+            empresa: EmpresaId::desde(uuid(301)),
+            ..r
+        },
+    ] {
+        assert_eq!(
+            servicio.inscribir_desde_landing(ajena).await.unwrap(),
+            ResultadoDeInscripcion::Cerrada
+        );
+    }
+    m.estado().suspendidas.insert(EMPRESA);
+    assert_eq!(
+        servicio.inscribir_desde_landing(r).await.unwrap(),
+        ResultadoDeInscripcion::Cerrada
+    );
+    m.estado().suspendidas.remove(&EMPRESA);
+    assert!(m.estado().inscripciones.is_empty());
+    let hecha = servicio.inscribir_desde_landing(r).await.unwrap();
+    assert!(
+        matches!(hecha, ResultadoDeInscripcion::Inscrita { evento, sede, .. } if evento == "Taller" && sede == "Auditorio")
+    );
+    assert_eq!(m.estado().auditoria, vec!["inscripcion.crear"]);
+    let otra = RegistroDeEvento {
+        contacto: ContactoId::desde(uuid(202)),
+        lead: LeadId::desde(uuid(203)),
+        ..r
+    };
+    assert_eq!(
+        servicio.inscribir_desde_landing(otra).await.unwrap(),
+        ResultadoDeInscripcion::SinCupo
+    );
+    assert_eq!(m.estado().inscripciones.len(), 1);
+}
