@@ -56,6 +56,36 @@ fn el_workspace_cumple_la_arquitectura() {
 }
 
 #[test]
+fn los_modulos_de_la_024_no_forman_ciclos_y_seguimiento_no_depende_de_captacion() {
+    // Aceptación: 024-A43-B1
+    let grafo = grafo_real();
+    let nombres: Vec<&str> = grafo.iter().map(|c| c.nombre.as_str()).collect();
+    for modulo in ["anuncios", "campanas", "captacion", "webhooks"] {
+        assert!(
+            nombres.iter().any(|n| n.starts_with(&format!("{modulo}-"))),
+            "falta el módulo {modulo}"
+        );
+    }
+    let de_seguimiento = grafo.iter().filter(|c| c.nombre.starts_with("seguimiento-"));
+    for c in de_seguimiento {
+        assert!(
+            !c.deps.iter().any(|d| d.starts_with("captacion-")),
+            "{} depende de captación",
+            c.nombre
+        );
+    }
+    // Un ciclo de mentira entre campañas y captación se detecta (la regla general de ciclos, aplicada a estos módulos).
+    let e = revisar(&[
+        c("kernel", &[]),
+        c("campanas-api", &["kernel"]),
+        c("captacion-api", &["kernel"]),
+        c("campanas-outbound", &["captacion-api"]),
+        c("captacion-outbound", &["campanas-api"]),
+    ]);
+    assert!(e.iter().any(|x| x.contains("ciclo")), "{e:?}");
+}
+
+#[test]
 fn el_dominio_que_usa_la_base_se_detecta() {
     let e = revisar(&[c("kernel", &[]), c("ventas-domain", &["kernel", "sqlx"])]);
     assert_eq!(e, vec!["ventas-domain no puede usar sqlx (ARCH-01 y ARCH-02)"]);

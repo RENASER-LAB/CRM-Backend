@@ -22,7 +22,7 @@ pub struct ReglasModulo {
 
 /// Los módulos con CQRS ligero y lo que sus consultas no pueden nombrar (entidades, datos de alta o de cambio y el
 /// error de guardar). Además, para todos, lo que dice [`motivo_de_nombre`].
-pub const MODULOS_CQRS: [ReglasModulo; 10] = [
+pub const MODULOS_CQRS: [ReglasModulo; 12] = [
     ReglasModulo {
         modulo: "empresas",
         prohibidos: &[
@@ -199,6 +199,34 @@ pub const MODULOS_CQRS: [ReglasModulo; 10] = [
             "OfertaHecha",
             "ErrorGuardar",
             "VentasEnTransaccion",
+        ],
+    },
+    // Spec 024 (B1): las consultas de anuncios leen vistas de cuentas y recursos; nunca sus datos de alta o de cambio.
+    ReglasModulo {
+        modulo: "anuncios",
+        prohibidos: &[
+            "NuevaCuenta",
+            "NuevoRecurso",
+            "CambioCuenta",
+            "DatosCuenta",
+            "PedidoRecurso",
+            "PedidoCambioCuenta",
+            "ErrorGuardar",
+        ],
+    },
+    // Spec 024 (B1): las consultas de campañas leen vistas; no nombran la campaña nueva, los cambios, la regla de preguntas ni
+    // las comprobaciones.
+    ReglasModulo {
+        modulo: "campanas",
+        prohibidos: &[
+            "NuevaCampana",
+            "CambioDeCampana",
+            "DatosNuevaCampana",
+            "PedidoLanding",
+            "PedidoPregunta",
+            "Operacion",
+            "Comprobacion",
+            "ErrorGuardar",
         ],
     },
 ];

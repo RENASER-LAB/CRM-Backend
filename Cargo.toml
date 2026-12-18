@@ -62,7 +62,22 @@ members = [
     "modules/publicaciones/application",
     "modules/publicaciones/inbound",
     "modules/publicaciones/outbound",
+    "modules/anuncios/api",
+    "modules/anuncios/domain",
+    "modules/anuncios/application",
+    "modules/anuncios/inbound",
+    "modules/anuncios/outbound",
+    "modules/campanas/api",
     "modules/campanas/domain",
+    "modules/campanas/application",
+    "modules/campanas/inbound",
+    "modules/campanas/outbound",
+    "modules/captacion/application",
+    "modules/captacion/inbound",
+    "modules/captacion/outbound",
+    "modules/webhooks/api",
+    "modules/webhooks/application",
+    "modules/webhooks/outbound",
     "apps/api",
     "architecture-tests",
 ]
@@ -176,4 +191,19 @@ eventos-domain = { path = "modules/eventos/domain" }
 eventos-inbound = { path = "modules/eventos/inbound" }
 eventos-application = { path = "modules/eventos/application" }
 eventos-outbound = { path = "modules/eventos/outbound" }
+anuncios-api = { path = "modules/anuncios/api" }
+anuncios-domain = { path = "modules/anuncios/domain" }
+anuncios-application = { path = "modules/anuncios/application" }
+anuncios-inbound = { path = "modules/anuncios/inbound" }
+anuncios-outbound = { path = "modules/anuncios/outbound" }
+campanas-api = { path = "modules/campanas/api" }
 campanas-domain = { path = "modules/campanas/domain" }
+campanas-application = { path = "modules/campanas/application" }
+campanas-inbound = { path = "modules/campanas/inbound" }
+campanas-outbound = { path = "modules/campanas/outbound" }
+captacion-application = { path = "modules/captacion/application" }
+captacion-inbound = { path = "modules/captacion/inbound" }
+captacion-outbound = { path = "modules/captacion/outbound" }
+webhooks-api = { path = "modules/webhooks/api" }
+webhooks-application = { path = "modules/webhooks/application" }
+webhooks-outbound = { path = "modules/webhooks/outbound" }

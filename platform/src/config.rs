@@ -27,6 +27,48 @@ pub struct Config {
     pub ofertas: Ofertas,
     /// Las invitaciones (spec 013, pieza B): la cuenta de servicio de Keycloak y la dirección del frontend.
     pub invitaciones: Invitaciones,
+    /// Campañas y el receptor de registro de las landings (spec 024).
+    pub captacion: Captacion,
+}
+
+/// Lo que configura el receptor de registro y la marca de prueba (spec 024, plan §9 y §13). Todo es opcional:
+/// `CRM_CLAVE_MARCA_PRUEBA` (la clave HMAC de la marca de prueba, de al menos 32 caracteres; sin ella cada proceso usa una al
+/// azar y las marcas no sirven entre servicios ni tras reiniciar), `CRM_CABECERA_IP` (la cabecera del proxy de donde sale la IP
+/// del consentimiento, por ejemplo `x-forwarded-for`; sin ella no se guarda IP), `CRM_REGISTROS_A_LA_VEZ` (5),
+/// `CRM_REGISTROS_POR_MINUTO` (120 pedidos: 60 personas, parcial y completo) y `CRM_SALIDA_INTERVALO_MS` (cada cuánto mira la
+/// cola de salida el trabajador: 10 000; 0 lo apaga).
+#[derive(Clone)]
+pub struct Captacion {
+    pub clave_prueba: Option<String>,
+    pub cabecera_ip: Option<String>,
+    pub registros_a_la_vez: u32,
+    pub registros_por_minuto: u32,
+    pub intervalo_salida: Option<Duration>,
+}
+
+impl std::fmt::Debug for Captacion {
+    /// Sin la clave.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Captacion")
+            .field("clave_prueba", &self.clave_prueba.as_ref().map(|_| "***"))
+            .field("cabecera_ip", &self.cabecera_ip)
+            .field("registros_a_la_vez", &self.registros_a_la_vez)
+            .field("registros_por_minuto", &self.registros_por_minuto)
+            .field("intervalo_salida", &self.intervalo_salida)
+            .finish()
+    }
+}
+
+impl Default for Captacion {
+    fn default() -> Self {
+        Self {
+            clave_prueba: None,
+            cabecera_ip: None,
+            registros_a_la_vez: 5,
+            registros_por_minuto: 120,
+            intervalo_salida: Some(Duration::from_millis(10_000)),
+        }
+    }
 }
 
 /// El trabajo que vence las ofertas de la lista de espera y ofrece el cupo al siguiente (spec 020, 020-E12). Encendido por
@@ -275,6 +317,42 @@ impl Config {
             agente: Self::leer_agente(&var)?,
             ofertas: Self::leer_ofertas(&var)?,
             invitaciones: Self::leer_invitaciones(&var)?,
+            captacion: Self::leer_captacion(&var)?,
+        })
+    }
+
+    /// Lee [`Captacion`]: la clave de la marca de prueba (al menos 32 caracteres), la cabecera de la IP (un nombre de cabecera
+    /// válido) y los topes (mayores que 0); el intervalo de la cola de salida en 0 la apaga.
+    fn leer_captacion(var: &impl Fn(&str) -> Option<String>) -> Result<Captacion, ErrorConfig> {
+        let no_vacia = |c: &str| var(c).filter(|v| !v.trim().is_empty());
+        let clave_prueba = no_vacia("CRM_CLAVE_MARCA_PRUEBA");
+        if clave_prueba.as_ref().is_some_and(|c| c.chars().count() < 32) {
+            return Err(ErrorConfig::Invalida(
+                "CRM_CLAVE_MARCA_PRUEBA",
+                "(de menos de 32 caracteres)".into(),
+            ));
+        }
+        let cabecera_ip = no_vacia("CRM_CABECERA_IP").map(|c| c.trim().to_ascii_lowercase());
+        if let Some(c) = &cabecera_ip
+            && axum::http::HeaderName::from_bytes(c.as_bytes()).is_err()
+        {
+            return Err(ErrorConfig::Invalida("CRM_CABECERA_IP", c.clone()));
+        }
+        let por_defecto = Captacion::default();
+        let registros_a_la_vez: u32 =
+            numero_o(var, "CRM_REGISTROS_A_LA_VEZ", por_defecto.registros_a_la_vez)?;
+        let registros_por_minuto: u32 =
+            numero_o(var, "CRM_REGISTROS_POR_MINUTO", por_defecto.registros_por_minuto)?;
+        if registros_a_la_vez == 0 || registros_por_minuto == 0 {
+            return Err(ErrorConfig::Invalida("CRM_REGISTROS_A_LA_VEZ", "0".into()));
+        }
+        let intervalo_ms: u64 = numero_o(var, "CRM_SALIDA_INTERVALO_MS", 10_000)?;
+        Ok(Captacion {
+            clave_prueba,
+            cabecera_ip,
+            registros_a_la_vez,
+            registros_por_minuto,
+            intervalo_salida: (intervalo_ms > 0).then(|| Duration::from_millis(intervalo_ms)),
         })
     }
 
@@ -524,6 +602,28 @@ mod pruebas {
             }
         }
         move |k| vars.get(k).cloned()
+    }
+
+    #[test]
+    fn el_receptor_de_registro_lee_su_clave_su_cabecera_y_sus_topes() {
+        let c = Config::leer(con(&[])).unwrap().captacion;
+        assert_eq!(
+            (c.clave_prueba, c.registros_a_la_vez, c.registros_por_minuto),
+            (None, 5, 120)
+        );
+        let c = Config::leer(con(&[
+            ("CRM_CLAVE_MARCA_PRUEBA", &"k".repeat(32)),
+            ("CRM_CABECERA_IP", "X-Forwarded-For"),
+            ("CRM_SALIDA_INTERVALO_MS", "0"),
+        ]))
+        .unwrap()
+        .captacion;
+        assert_eq!(c.cabecera_ip.as_deref(), Some("x-forwarded-for"));
+        assert_eq!(c.intervalo_salida, None);
+        assert!(!format!("{c:?}").contains("kkkk"), "la clave no se imprime");
+        assert!(Config::leer(con(&[("CRM_CLAVE_MARCA_PRUEBA", "corta")])).is_err());
+        assert!(Config::leer(con(&[("CRM_CABECERA_IP", "no valida")])).is_err());
+        assert!(Config::leer(con(&[("CRM_REGISTROS_POR_MINUTO", "0")])).is_err());
     }
 
     // Aceptación: 013-R8

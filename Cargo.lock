@@ -27,6 +27,67 @@ dependencies = [
 ]
 
 [[package]]
+name = "anuncios-api"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "uuid",
+]
+
+[[package]]
+name = "anuncios-application"
+version = "0.1.0"
+dependencies = [
+ "anuncios-api",
+ "anuncios-domain",
+ "kernel",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "anuncios-domain"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "anuncios-inbound"
+version = "0.1.0"
+dependencies = [
+ "anuncios-api",
+ "anuncios-application",
+ "axum",
+ "kernel",
+ "plataforma",
+ "serde",
+ "uuid",
+]
+
+[[package]]
+name = "anuncios-outbound"
+version = "0.1.0"
+dependencies = [
+ "anuncios-api",
+ "anuncios-application",
+ "anuncios-domain",
+ "archivos-outbound",
+ "empresas-api",
+ "empresas-outbound",
+ "kernel",
+ "plataforma",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "usuarios-api",
+ "usuarios-outbound",
+ "uuid",
+]
+
+[[package]]
 name = "architecture-tests"
 version = "0.1.0"
 dependencies = [
@@ -281,15 +342,125 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "campanas-api"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
+name = "campanas-application"
+version = "0.1.0"
+dependencies = [
+ "campanas-api",
+ "campanas-domain",
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "campanas-domain"
 version = "0.1.0"
 dependencies = [
  "hex",
+ "hmac",
  "kernel",
  "sha2 0.11.3",
  "thiserror 2.0.21",
  "time",
  "uuid",
+]
+
+[[package]]
+name = "campanas-inbound"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "campanas-application",
+ "kernel",
+ "plataforma",
+ "serde",
+ "serde_json",
+ "time",
+ "uuid",
+]
+
+[[package]]
+name = "campanas-outbound"
+version = "0.1.0"
+dependencies = [
+ "anuncios-api",
+ "anuncios-outbound",
+ "archivos-api",
+ "archivos-outbound",
+ "campanas-application",
+ "campanas-domain",
+ "contactos-outbound",
+ "conversaciones-outbound",
+ "empresas-api",
+ "empresas-outbound",
+ "eventos-outbound",
+ "kernel",
+ "plataforma",
+ "seguimiento-api",
+ "seguimiento-outbound",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tokio",
+ "usuarios-api",
+ "usuarios-outbound",
+ "uuid",
+ "ventas-api",
+ "ventas-outbound",
+]
+
+[[package]]
+name = "captacion-application"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "kernel",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "captacion-inbound"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "captacion-application",
+ "plataforma",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "captacion-outbound"
+version = "0.1.0"
+dependencies = [
+ "campanas-api",
+ "captacion-application",
+ "conversaciones-api",
+ "eventos-api",
+ "kernel",
+ "seguimiento-api",
+ "uuid",
+ "webhooks-api",
 ]
 
 [[package]]
@@ -554,9 +725,18 @@ checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
 name = "crm-api"
 version = "0.1.0"
 dependencies = [
+ "anuncios-application",
+ "anuncios-inbound",
+ "anuncios-outbound",
  "archivos-application",
  "archivos-outbound",
  "axum",
+ "campanas-application",
+ "campanas-inbound",
+ "campanas-outbound",
+ "captacion-application",
+ "captacion-inbound",
+ "captacion-outbound",
  "contactos-api",
  "contactos-application",
  "contactos-domain",
@@ -615,6 +795,8 @@ dependencies = [
  "ventas-application",
  "ventas-inbound",
  "ventas-outbound",
+ "webhooks-application",
+ "webhooks-outbound",
 ]
 
 [[package]]
@@ -863,6 +1045,7 @@ dependencies = [
 name = "eventos-api"
 version = "0.1.0"
 dependencies = [
+ "kernel",
  "uuid",
 ]
 
@@ -4021,6 +4204,41 @@ checksum = "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "webhooks-api"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "uuid",
+]
+
+[[package]]
+name = "webhooks-application"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "time",
+ "tokio",
+ "tracing",
+ "uuid",
+ "webhooks-api",
+]
+
+[[package]]
+name = "webhooks-outbound"
+version = "0.1.0"
+dependencies = [
+ "empresas-outbound",
+ "kernel",
+ "plataforma",
+ "sqlx",
+ "time",
+ "tokio",
+ "uuid",
+ "webhooks-api",
+ "webhooks-application",
 ]
 
 [[package]]

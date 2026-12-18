@@ -1,0 +1,281 @@
+//! La composición de la spec 024 (B1): anuncios (cuentas y biblioteca de la marca), campañas (con su landing, pasos y la página
+//! pública), el receptor único de registro (`captacion`) y la cola de salida de webhooks con su trabajador. Cada módulo habla con
+//! los otros por su API pública; aquí solo se conectan. Las rutas con sesión van en [`Campanas::protegidas`] y las públicas
+//! (`/l/…`), fuera de `exigir_sesion`, en [`Campanas::publicas`].
+
+use crate::trabajador_publicaciones::{ConfigTrabajador, Resultado, lanzar};
+use crate::{
+    ComandosDeSeguimiento, ConsultasDeEmpresas, MensajeriaDeChats, PersonasConMarcas, personas_con_marcas,
+};
+use anuncios_application::{ServicioComandosAnuncios, ServicioConsultasAnuncios};
+use anuncios_outbound::{EscrituraAnunciosPg, LecturaAnunciosPg};
+use archivos_application::{ServicioComandosArchivos, ServicioConsultasArchivos};
+use archivos_outbound::{AlmacenEnDisco, EscrituraArchivosPg, LecturaArchivosPg};
+use axum::Router;
+use axum::http::HeaderName;
+use campanas_application::{
+    ArchivosDePagina, ErrorArchivo, PuertosComandos, ServicioComandosCampanas, ServicioConsultasCampanas,
+    ServicioPublico,
+};
+use campanas_outbound::{
+    AnunciosPorApi, ArchivosPorApi, EntornoDelSistema, EscrituraCampanasPg, LecturaCampanasPg,
+    ProductosPorApi,
+};
+use captacion_application::{ConfigTope, ServicioRegistro, TopeDeRegistros};
+use captacion_outbound::{
+    CampanasPorApi, ConfirmacionesPorApi, InscripcionesPorApi, RecuperarRegistros, SalidaPorApi,
+    SeguimientoPorApi,
+};
+use kernel::{EmpresaId, ErrorAlmacen, UsuarioId};
+use plataforma::config::Captacion;
+use sqlx::PgPool;
+use std::num::NonZeroU64;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
+use uuid::Uuid;
+use ventas_application::ServicioConsultasVentas;
+use ventas_outbound::LecturaVentasPg;
+use webhooks_application::{ConfigSalida, TrabajadorDeSalida};
+use webhooks_outbound::ColaDeSalidaPg;
+
+/// Las consultas de anuncios, también su API pública (`ConsultaAnuncios`).
+type ConsultasDeAnuncios = ServicioConsultasAnuncios<
+    LecturaAnunciosPg,
+    anuncios_outbound::EmpresasPorApi<ConsultasDeEmpresas>,
+    anuncios_outbound::MarcasVisiblesDeUsuarios<PersonasConMarcas>,
+>;
+type ComandosDeAnuncios = ServicioComandosAnuncios<
+    EscrituraAnunciosPg,
+    LecturaAnunciosPg,
+    anuncios_outbound::EmpresasPorApi<ConsultasDeEmpresas>,
+    anuncios_outbound::MarcasVisiblesDeUsuarios<PersonasConMarcas>,
+>;
+type Productos = ProductosPorApi<ServicioConsultasVentas<LecturaVentasPg>>;
+type Anuncios = AnunciosPorApi<ConsultasDeAnuncios>;
+type GuardarArchivos = ServicioComandosArchivos<EscrituraArchivosPg, EscrituraArchivosPg, AlmacenEnDisco>;
+type LeerArchivos = ServicioConsultasArchivos<LecturaArchivosPg, AlmacenEnDisco>;
+type Publico = ServicioPublico<
+    EscrituraCampanasPg,
+    LecturaCampanasPg,
+    Productos,
+    PaginasEnArchivos,
+    EntornoDelSistema,
+    campanas_outbound::EmpresasPorApi<ConsultasDeEmpresas>,
+    Anuncios,
+>;
+type Receptor = ServicioRegistro<
+    CampanasPorApi<Publico>,
+    SeguimientoPorApi<ComandosDeSeguimiento>,
+    InscripcionesPorApi<crate::eventos::ComandosDeInscripcionesArmados>,
+    ConfirmacionesPorApi<MensajeriaDeChats>,
+    SalidaPorApi<ColaDeSalidaPg>,
+>;
+
+/// El tope de una página subida, para el servicio de archivos (el mismo de campañas: 5 MB).
+fn tope_de_pagina() -> NonZeroU64 {
+    NonZeroU64::MIN.saturating_add((campanas_application::MAX_PAGINA as u64).saturating_sub(1))
+}
+
+/// Las páginas en `archivos`: con carpeta, el servicio de archivos; sin ella, guardar y leer responden «no disponible».
+pub struct PaginasEnArchivos(Option<ArchivosPorApi<GuardarArchivos, LeerArchivos>>);
+
+impl ArchivosDePagina for PaginasEnArchivos {
+    async fn guardar_html(
+        &self,
+        empresa: EmpresaId,
+        bytes: Vec<u8>,
+        subido_por: Option<UsuarioId>,
+    ) -> Result<Uuid, ErrorArchivo> {
+        match &self.0 {
+            Some(a) => a.guardar_html(empresa, bytes, subido_por).await,
+            None => Err(ErrorArchivo::Almacen(ErrorAlmacen::NoDisponible)),
+        }
+    }
+
+    async fn leer(
+        &self,
+        empresa: EmpresaId,
+        archivo: Uuid,
+    ) -> Result<Option<(Vec<u8>, String)>, ErrorAlmacen> {
+        match &self.0 {
+            Some(a) => a.leer(empresa, archivo).await,
+            None => Err(ErrorAlmacen::NoDisponible),
+        }
+    }
+}
+
+/// Arma las páginas sobre la carpeta de archivos.
+fn paginas(pool: &PgPool, dir: Option<&PathBuf>) -> PaginasEnArchivos {
+    PaginasEnArchivos(dir.map(|dir| ArchivosPorApi {
+        guardar: Arc::new(ServicioComandosArchivos::nuevo(
+            EscrituraArchivosPg::nuevo(pool.clone()),
+            EscrituraArchivosPg::nuevo(pool.clone()),
+            AlmacenEnDisco::nuevo(dir.clone()),
+            tope_de_pagina(),
+        )),
+        leer: Arc::new(ServicioConsultasArchivos::nuevo(
+            LecturaArchivosPg::nuevo(pool.clone()),
+            AlmacenEnDisco::nuevo(dir.clone()),
+        )),
+    }))
+}
+
+/// La clave de la marca de prueba: la de `config` o, sin ella, una al azar por proceso (las marcas no sirven tras reiniciar).
+fn clave_prueba(c: &Captacion) -> Vec<u8> {
+    match &c.clave_prueba {
+        Some(k) => k.as_bytes().to_vec(),
+        None => {
+            tracing::warn!(
+                "sin CRM_CLAVE_MARCA_PRUEBA: la marca de prueba usa una clave al azar de este proceso"
+            );
+            let mut k = Uuid::now_v7().as_bytes().to_vec();
+            k.extend_from_slice(Uuid::now_v7().as_bytes());
+            k
+        }
+    }
+}
+
+/// Lo que la 024 suma a la aplicación.
+pub struct Campanas {
+    pub protegidas: Router,
+    pub publicas: Router,
+    /// El receptor, para el trabajador de la cola de salida.
+    pub receptor: Arc<Receptor>,
+}
+
+/// Arma anuncios, campañas y el receptor sobre el pool y las API de empresas, usuarios, ventas, seguimiento y chats.
+pub fn servicios_de_campanas(
+    pool: &PgPool,
+    empresas: &Arc<ConsultasDeEmpresas>,
+    (seguimiento, lectura): (&Arc<ComandosDeSeguimiento>, &Arc<crate::ConsultasDeSeguimiento>),
+    mensajeria: &Arc<MensajeriaDeChats>,
+    inscripciones: &Arc<crate::eventos::ComandosDeInscripcionesArmados>,
+    dir_archivos: Option<&PathBuf>,
+    config: &Captacion,
+) -> Campanas {
+    let marcas_anuncios = || anuncios_outbound::MarcasVisiblesDeUsuarios(personas_con_marcas(pool, empresas));
+    let consultas_anuncios = Arc::new(ServicioConsultasAnuncios::nuevo(
+        LecturaAnunciosPg::nuevo(pool.clone()),
+        anuncios_outbound::EmpresasPorApi(Arc::clone(empresas)),
+        marcas_anuncios(),
+    ));
+    let comandos_anuncios: Arc<ComandosDeAnuncios> = Arc::new(ServicioComandosAnuncios::nuevo(
+        EscrituraAnunciosPg::nuevo(pool.clone()),
+        LecturaAnunciosPg::nuevo(pool.clone()),
+        anuncios_outbound::EmpresasPorApi(Arc::clone(empresas)),
+        marcas_anuncios(),
+    ));
+    let ventas = Arc::new(ServicioConsultasVentas::nuevo(LecturaVentasPg::nuevo(
+        pool.clone(),
+    )));
+    let productos = || ProductosPorApi(Arc::clone(&ventas));
+    let anuncios = || -> Anuncios { AnunciosPorApi(Arc::clone(&consultas_anuncios)) };
+    let empresas_c = || campanas_outbound::EmpresasPorApi(Arc::clone(empresas));
+    let marcas_c = || campanas_outbound::MarcasVisiblesDeUsuarios(personas_con_marcas(pool, empresas));
+    let clave = clave_prueba(config);
+    let comandos_campanas = Arc::new(ServicioComandosCampanas(PuertosComandos {
+        guardar: EscrituraCampanasPg::nuevo(pool.clone()),
+        leer: LecturaCampanasPg::nuevo(pool.clone()),
+        empresas: empresas_c(),
+        marcas: marcas_c(),
+        productos: productos(),
+        anuncios: anuncios(),
+        archivos: paginas(pool, dir_archivos),
+        entorno: EntornoDelSistema,
+        clave_prueba: clave.clone(),
+    }));
+    let consultas_campanas = Arc::new(ServicioConsultasCampanas {
+        atribucion: campanas_outbound::AtribucionPorApi(Arc::clone(lectura)),
+        leer: LecturaCampanasPg::nuevo(pool.clone()),
+        empresas: empresas_c(),
+        marcas: marcas_c(),
+        productos: productos(),
+        anuncios: anuncios(),
+    });
+    let publico = Arc::new(ServicioPublico {
+        anuncios: anuncios(),
+        empresas: empresas_c(),
+        guardar: EscrituraCampanasPg::nuevo(pool.clone()),
+        leer: LecturaCampanasPg::nuevo(pool.clone()),
+        productos: productos(),
+        archivos: paginas(pool, dir_archivos),
+        entorno: EntornoDelSistema,
+        clave_prueba: clave,
+    });
+    let receptor = Arc::new(ServicioRegistro {
+        campanas: CampanasPorApi(Arc::clone(&publico)),
+        seguimiento: SeguimientoPorApi(Arc::clone(seguimiento)),
+        inscripciones: InscripcionesPorApi(Arc::clone(inscripciones)),
+        confirmaciones: ConfirmacionesPorApi(Arc::clone(mensajeria)),
+        salida: SalidaPorApi(Arc::new(ColaDeSalidaPg::nuevo(pool.clone()))),
+        tope: TopeDeRegistros::nuevo(ConfigTope {
+            a_la_vez: config.registros_a_la_vez,
+            por_minuto: config.registros_por_minuto,
+        }),
+    });
+    let protegidas = Router::new()
+        .merge(anuncios_inbound::rutas(comandos_anuncios, consultas_anuncios))
+        .merge(campanas_inbound::rutas(comandos_campanas, consultas_campanas));
+    let publicas = Router::new()
+        .merge(campanas_inbound::rutas_publicas(publico))
+        .merge(captacion_inbound::rutas(captacion_inbound::Receptor {
+            registros: Arc::clone(&receptor),
+            cabecera_ip: config
+                .cabecera_ip
+                .as_deref()
+                .and_then(|c| HeaderName::from_bytes(c.as_bytes()).ok()),
+        }));
+    Campanas {
+        protegidas,
+        publicas,
+        receptor,
+    }
+}
+
+/// Cuántas filas procesó una vuelta de la cola de salida.
+#[derive(Debug)]
+struct VueltaDeSalida(usize);
+
+impl Resultado for VueltaDeSalida {
+    fn sin_trabajo(&self) -> bool {
+        self.0 == 0
+    }
+}
+
+/// Lanza el trabajador supervisado de la cola de salida (R39): repite los registros completos que quedaron a medias y purga lo
+/// enviado hace más de 90 días. Apagado (`CRM_SALIDA_INTERVALO_MS=0`), `None`.
+pub fn trabajador_de_salida(
+    pool: &PgPool,
+    receptor: Arc<Receptor>,
+    intervalo: Option<Duration>,
+    apagado: watch::Receiver<bool>,
+) -> Option<JoinHandle<()>> {
+    let intervalo = intervalo?;
+    let trabajador = Arc::new(TrabajadorDeSalida {
+        cola: ColaDeSalidaPg::nuevo(pool.clone()),
+        procesador: RecuperarRegistros(receptor),
+        config: ConfigSalida::default(),
+    });
+    let accion = move || {
+        let t = Arc::clone(&trabajador);
+        async move {
+            t.una_vuelta(time::OffsetDateTime::now_utc())
+                .await
+                .map(VueltaDeSalida)
+        }
+    };
+    Some(lanzar(
+        accion,
+        ConfigTrabajador {
+            nombre: "salida",
+            intervalo,
+            por_vuelta: 5,
+            espera_tras_error: Duration::from_secs(5),
+            espera_maxima: Duration::from_secs(300),
+        },
+        apagado,
+    ))
+}

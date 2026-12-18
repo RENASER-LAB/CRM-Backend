@@ -5,6 +5,7 @@ mod agente;
 pub mod auditoria;
 mod aviso_ia;
 mod avisos;
+pub mod campanas;
 pub mod eventos;
 mod roles_base;
 mod trabajador_publicaciones;
@@ -214,7 +215,12 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     bd::migrar(pool, ventas_outbound::migraciones(), ventas_outbound::ESQUEMA).await?;
     // Eventos apunta a empresas, contactos, seguimiento (leads), ventas (productos y pedidos) y conversaciones (plantillas y
     // mensajes): va al final.
-    bd::migrar(pool, eventos_outbound::migraciones(), eventos_outbound::ESQUEMA).await
+    bd::migrar(pool, eventos_outbound::migraciones(), eventos_outbound::ESQUEMA).await?;
+    // Spec 024: anuncios apunta a empresas (marcas), usuarios y archivos; campañas, a ventas (productos), eventos (fechas) y
+    // anuncios (cuentas y Pixels); webhooks, a empresas. Captación no tiene esquema.
+    bd::migrar(pool, anuncios_outbound::migraciones(), anuncios_outbound::ESQUEMA).await?;
+    bd::migrar(pool, campanas_outbound::migraciones(), campanas_outbound::ESQUEMA).await?;
+    bd::migrar(pool, webhooks_outbound::migraciones(), webhooks_outbound::ESQUEMA).await
 }
 
 /// Arma los dos lados de contactos sobre el pool y la API de empresas: lo que [`aplicacion`] monta en sus rutas y lo que
@@ -441,6 +447,30 @@ pub fn aplicacion_entera(
     dir_archivos: Option<std::path::PathBuf>,
     invitaciones: Invitaciones,
 ) -> Result<Router, ErrorConfig> {
+    let captacion = plataforma::config::Captacion::default();
+    aplicacion_completa(
+        pool,
+        tiempo_pedido,
+        keycloak,
+        dir_archivos,
+        invitaciones,
+        &captacion,
+        None,
+    )
+    .map(|(r, _)| r)
+}
+
+/// Como [`aplicacion_entera`], con la configuración del receptor de registro de las landings (spec 024) y, si se da el aviso
+/// de apagado, el trabajador de la cola de salida ([`campanas::trabajador_de_salida`]) para esperarlo al apagar.
+pub fn aplicacion_completa(
+    pool: PgPool,
+    tiempo_pedido: Duration,
+    keycloak: Keycloak,
+    dir_archivos: Option<std::path::PathBuf>,
+    invitaciones: Invitaciones,
+    captacion: &plataforma::config::Captacion,
+    apagado: Option<tokio::sync::watch::Receiver<bool>>,
+) -> Result<(Router, Option<tokio::task::JoinHandle<()>>), ErrorConfig> {
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
         pool.clone(),
     )));
@@ -510,7 +540,14 @@ pub fn aplicacion_entera(
                 // Ventas y eventos (spec 020): sus auditorías entran igual que las demás, por su propio esquema.
                 ventas_outbound::LecturaVentasPg::nuevo(pool.clone()),
             ),
-            eventos_outbound::LecturaEventosPg::nuevo(pool.clone()),
+            Unidas(
+                eventos_outbound::LecturaEventosPg::nuevo(pool.clone()),
+                // Anuncios y campañas (spec 024).
+                Unidas(
+                    anuncios_outbound::LecturaAnunciosPg::nuevo(pool.clone()),
+                    campanas_outbound::LecturaCampanasPg::nuevo(pool.clone()),
+                ),
+            ),
         ),
     ));
     let (comandos_contactos, consultas_contactos) = servicios_de_contactos(&pool, &consultas_empresas);
@@ -523,10 +560,29 @@ pub fn aplicacion_entera(
         &consultas_contactos,
         &consultas_usuarios,
     );
+    let eventos = eventos::servicios_de_eventos(&pool, &consultas_empresas, &consultas_contactos);
+    // Campañas, landings y el receptor de registro (spec 024, B1): entregan a seguimiento y encolan la confirmación en chats.
+    let mensajeria = encolador_de_plantillas(&pool, &consultas_empresas, &comandos_contactos);
+    let campanas = campanas::servicios_de_campanas(
+        &pool,
+        &consultas_empresas,
+        (&comandos_seguimiento, &consultas_seguimiento),
+        &mensajeria,
+        &eventos.inscripciones,
+        dir_archivos.as_ref(),
+        captacion,
+    );
+    let salida = apagado.and_then(|a| {
+        campanas::trabajador_de_salida(
+            &pool,
+            std::sync::Arc::clone(&campanas.receptor),
+            captacion.intervalo_salida,
+            a,
+        )
+    });
     // Ventas (spec 020): productos, pedidos, enlaces, pagos con captura y reembolsos.
     let (comandos_ventas, consultas_ventas) =
         ventas::servicios_de_ventas(&pool, &consultas_empresas, dir_archivos);
-    let eventos = eventos::servicios_de_eventos(&pool, &consultas_empresas, &consultas_contactos);
     // Marcas de la empresa (spec 012, T1): comandos y consultas propios; leen el estado de la empresa por los puertos del
     // mismo módulo, no por su API pública.
     let comandos_marcas = Arc::new(ServicioComandosMarcas::nuevo(
@@ -625,9 +681,14 @@ pub fn aplicacion_entera(
             consultas_publicaciones,
             consultas_pedidos,
         ))
+        .merge(campanas.protegidas)
         .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
-    let rutas = protegidas.merge(http::rutas_salud(pool)).merge(rutas_contrato());
-    Ok(http::con_capas(rutas, tiempo_pedido))
+    // Las públicas de la 024 (`/l/…`) van fuera de la sesión: se protegen por código, firma, tope y 404 uniforme.
+    let rutas = protegidas
+        .merge(http::rutas_salud(pool))
+        .merge(rutas_contrato())
+        .merge(campanas.publicas);
+    Ok((http::con_capas(rutas, tiempo_pedido), salida))
 }
 
 /// La configuración mínima de la cola de pedidos de publicaciones no sirvió: no debería pasar (son valores fijos y válidos),

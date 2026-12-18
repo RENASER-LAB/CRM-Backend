@@ -40,20 +40,21 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
         None => tracing::warn!("sin DATABASE_URL_MIGRACIONES: no se corren las migraciones"),
     }
     let pool = bd::conectar(&config.url_bd, config.max_conexiones).await?;
-    let app = http::con_cors(
-        crm_api::aplicacion_entera(
-            pool.clone(),
-            config.tiempo_pedido,
-            config.keycloak.clone(),
-            Some(config.agente.dir_archivos.clone()),
-            config.invitaciones.clone(),
-        )?,
-        &config.origenes_cors,
-    );
+    let (avisar, aviso) = watch::channel(false);
+    // Quinta tarea: el trabajador de la cola de salida de la spec 024 (recupera registros a medias), si está encendido.
+    let (app, salida) = crm_api::aplicacion_completa(
+        pool.clone(),
+        config.tiempo_pedido,
+        config.keycloak.clone(),
+        Some(config.agente.dir_archivos.clone()),
+        config.invitaciones.clone(),
+        &config.captacion,
+        Some(aviso.clone()),
+    )?;
+    let app = http::con_cors(app, &config.origenes_cors);
     let escucha = tokio::net::TcpListener::bind(config.direccion).await?;
     tracing::info!(direccion = %config.direccion, modo_correo = ?correo.modo(), agente_encendido = agente.encendido(), ofertas_encendido = config.ofertas.encendido, "crm-backend escuchando");
 
-    let (avisar, aviso) = watch::channel(false);
     let avisar = Arc::new(avisar);
     let trabajador = crm_api::trabajador_de_correo(pool.clone(), &correo, aviso.clone())?;
     // Tercera tarea en segundo plano: el trabajador del agente de publicaciones, solo si está encendido (spec 012, T9).
@@ -69,11 +70,14 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     // que falten (spec 007). Se apaga con el mismo aviso.
     let roles = crm_api::completar_roles_cada(pool.clone(), config.intervalo_roles_base, aviso.clone());
     let mut para_servidor = aviso.clone();
-    let servidor = axum::serve(escucha, app)
-        .with_graceful_shutdown(async move {
-            let _ = para_servidor.changed().await;
-        })
-        .into_future();
+    let servidor = axum::serve(
+        escucha,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        let _ = para_servidor.changed().await;
+    })
+    .into_future();
     // Pase lo que pase con el servidor (apagado pedido o error), las demás tareas se enteran: el aviso va siempre antes de
     // devolver su resultado.
     let servidor = async move {
@@ -96,13 +100,17 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
                 None => Ok(()),
             }
         };
-        let (servidor, roles, trabajador, publicaciones, ofertas) = tokio::join!(
+        let (servidor, roles, trabajador, publicaciones, ofertas, salida) = tokio::join!(
             servidor,
             roles,
             trabajador,
             opcional(publicaciones),
-            opcional(ofertas)
+            opcional(ofertas),
+            opcional(salida)
         );
+        if let Err(e) = salida {
+            tracing::error!(error = %e, "el trabajador de la cola de salida terminó con error o pánico");
+        }
         if let Err(e) = ofertas {
             tracing::error!(error = %e, "el trabajador de ofertas terminó con error o pánico");
         }
