@@ -21,6 +21,7 @@ pub struct Trabajo {
     pub estado: String,
     pub resultado: Option<String>,
     pub intento: i16,
+    pub abandonos: i16,
 }
 
 /// El avance conserva la reserva. Los demás resultados la liberan.

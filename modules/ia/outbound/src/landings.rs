@@ -12,6 +12,7 @@ struct Fila {
     estado: String,
     resultado: Option<String>,
     intentos: i16,
+    abandonos: i16,
 }
 
 impl From<Fila> for Trabajo {
@@ -26,6 +27,7 @@ impl From<Fila> for Trabajo {
             estado: f.estado,
             resultado: f.resultado,
             intento: f.intentos,
+            abandonos: f.abandonos,
         }
     }
 }
@@ -35,16 +37,23 @@ impl ColaPaginas for EscrituraTrabajosPg {
     async fn pedir(&self, pedido: Pedido) -> Result<Uuid, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, pedido.empresa).await?;
         let clave = format!("landing:{}:{}:{}", pedido.campana, pedido.usuario, pedido.clave);
+        // El primer ensayo guardaba la clave sin el usuario. Solo se reutiliza si fue su propio pedido.
+        let previa = format!("landing:{}:{}", pedido.campana, pedido.clave);
         sqlx::query("INSERT INTO ia.ia_trabajos (empresa_id, campana_id, solicitado_por, clave, tarea, entrada)
-            VALUES ($1,$2,$3,$4,'texto',$5::text::jsonb) ON CONFLICT ON CONSTRAINT ia_trabajos_clave_unica DO NOTHING")
-            .bind(pedido.empresa.valor()).bind(pedido.campana).bind(pedido.usuario).bind(&clave).bind(&pedido.entrada)
+            SELECT $1,$2,$3,$4,'texto',$5::text::jsonb WHERE NOT EXISTS (
+                SELECT 1 FROM ia.ia_trabajos WHERE empresa_id=$1 AND campana_id=$2 AND solicitado_por=$3 AND clave=$6
+            ) ON CONFLICT ON CONSTRAINT ia_trabajos_clave_unica DO NOTHING")
+            .bind(pedido.empresa.valor()).bind(pedido.campana).bind(pedido.usuario).bind(&clave).bind(&pedido.entrada).bind(&previa)
             .execute(&mut *tx).await.map_err(error_almacen)?;
         let id = sqlx::query_scalar(
-            "SELECT id FROM ia.ia_trabajos WHERE empresa_id=$1 AND campana_id=$2 AND clave=$3",
+            "SELECT id FROM ia.ia_trabajos WHERE empresa_id=$1 AND campana_id=$2 AND solicitado_por=$3
+            AND clave IN ($4,$5) ORDER BY clave=$4 DESC LIMIT 1",
         )
         .bind(pedido.empresa.valor())
         .bind(pedido.campana)
+        .bind(pedido.usuario)
         .bind(clave)
+        .bind(previa)
         .fetch_one(&mut *tx)
         .await
         .map_err(error_almacen)?;
@@ -61,7 +70,7 @@ impl ColaPaginas for EscrituraTrabajosPg {
     ) -> Result<Option<Trabajo>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let fila = sqlx::query_as::<_, Fila>(
-            "SELECT id,empresa_id,campana_id,solicitado_por,entrada::text,estado,resultado::text,intentos
+            "SELECT id,empresa_id,campana_id,solicitado_por,entrada::text,estado,resultado::text,intentos,abandonos
             FROM ia.ia_trabajos WHERE empresa_id=$1 AND campana_id=$2 AND id=$3",
         )
         .bind(empresa.valor())
@@ -84,13 +93,15 @@ impl ColaPaginas for EscrituraTrabajosPg {
     ) -> Result<Option<Trabajo>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let fila = sqlx::query_as::<_, Fila>(
-            "SELECT id,empresa_id,campana_id,solicitado_por,entrada::text,estado,resultado::text,intentos
-             FROM ia.ia_trabajos WHERE empresa_id=$1 AND campana_id=$2 AND solicitado_por=$3 AND clave=$4",
+            "SELECT id,empresa_id,campana_id,solicitado_por,entrada::text,estado,resultado::text,intentos,abandonos
+             FROM ia.ia_trabajos WHERE empresa_id=$1 AND campana_id=$2 AND solicitado_por=$3
+             AND clave IN ($4,$5) ORDER BY clave=$4 DESC LIMIT 1",
         )
         .bind(empresa.valor())
         .bind(campana)
         .bind(usuario)
         .bind(format!("landing:{campana}:{usuario}:{clave}"))
+        .bind(format!("landing:{campana}:{clave}"))
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_almacen)?;
@@ -112,14 +123,7 @@ impl ColaPaginas for EscrituraTrabajosPg {
     /// Las reservas caducadas se retoman hasta tres veces. Nunca toca una publicación.
     async fn tomar(&self) -> Result<Option<Trabajo>, ErrorAlmacen> {
         let mut tx = self.transaccion_del_trabajador().await?;
-        sqlx::query(
-            "UPDATE ia.ia_trabajos SET estado='fallido', motivo_fallo='tiempo', resultado=NULL,
-            arrendado_hasta=NULL, terminado_en=now(), actualizado_en=now()
-            WHERE campana_id IS NOT NULL AND estado='en_curso' AND arrendado_hasta <= now() AND abandonos>=3",
-        )
-        .execute(&mut *tx)
-        .await
-        .map_err(error_almacen)?;
+        // La última reserva solo reconcilia la entrega. La aplicación comprueba el recibo antes de fallar.
         let fila = sqlx::query_as::<_, Fila>(
             "WITH siguiente AS (
             SELECT id FROM ia.ia_trabajos WHERE campana_id IS NOT NULL AND
@@ -130,7 +134,7 @@ impl ColaPaginas for EscrituraTrabajosPg {
             abandonos=t.abandonos + CASE WHEN t.estado='en_curso' THEN 1 ELSE 0 END,
             arrendado_hasta=now()+interval '5 minutes', siguiente_intento_en=NULL, actualizado_en=now()
             FROM siguiente s WHERE t.id=s.id RETURNING t.id,t.empresa_id,t.campana_id,t.solicitado_por,
-            t.entrada::text,t.estado,t.resultado::text,t.intentos",
+            t.entrada::text,t.estado,t.resultado::text,t.intentos,t.abandonos",
         )
         .fetch_optional(&mut *tx)
         .await
@@ -155,7 +159,7 @@ impl ColaPaginas for EscrituraTrabajosPg {
         let mut tx = transaccion_de(&self.pool, trabajo.empresa).await?;
         let r=sqlx::query("UPDATE ia.ia_trabajos SET estado=$5, resultado=$6::text::jsonb, actualizado_en=now(),
             arrendado_hasta=CASE WHEN $5='en_curso' THEN now()+interval '5 minutes' END,
-            siguiente_intento_en=$7, motivo_fallo=CASE WHEN $5='fallido' THEN 'otro' END,
+            siguiente_intento_en=$7, motivo_fallo=CASE WHEN $5='fallido' THEN CASE WHEN abandonos>3 THEN 'tiempo' ELSE 'otro' END END,
             terminado_en=CASE WHEN $5 IN ('terminado','fallido') THEN now() END
             WHERE empresa_id=$1 AND campana_id=$2 AND id=$3 AND intentos=$4 AND estado='en_curso' AND arrendado_hasta>now()")
             .bind(trabajo.empresa.valor()).bind(trabajo.campana).bind(trabajo.id).bind(trabajo.intento)

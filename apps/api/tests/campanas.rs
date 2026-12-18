@@ -1426,7 +1426,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     // Simula una caída tras confirmar el primer ZIP, antes de cerrar su reserva. La nueva edición debe seguir intacta.
     let id_inicial = t.rsplit('/').next().unwrap().parse::<Uuid>().unwrap();
     let mut tx = plataforma::bd::transaccion_de(&pool, empresa).await.unwrap();
-    let filas=sqlx::query("UPDATE ia.ia_trabajos SET estado='en_curso', terminado_en=NULL,
+    let filas=sqlx::query("UPDATE ia.ia_trabajos SET estado='en_curso', terminado_en=NULL, abandonos=3, intentos=4,
         arrendado_hasta=now()-interval '1 second', resultado=jsonb_set(resultado,'{etapa}',to_jsonb('exportando'::text))
         WHERE empresa_id=$1 AND id=$2 AND estado='terminado'")
         .bind(empresa.valor()).bind(id_inicial).execute(&mut *tx).await.unwrap();
@@ -1451,6 +1451,45 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     comprobar_fotos(&app, &pool, &dir, &e, &ruta, &ponente).await;
     cerrar.send(true).unwrap();
     trabajador.unwrap().await.unwrap();
+    // Un pedido de la primera versión de ensayo solo se puede recuperar y repetir con su cuenta original.
+    let vieja = Uuid::now_v7();
+    let mut tx = plataforma::bd::transaccion_de(&pool, empresa).await.unwrap();
+    let original:Uuid=sqlx::query_scalar(
+        "INSERT INTO ia.ia_trabajos(empresa_id,campana_id,solicitado_por,clave,tarea,entrada)
+         SELECT empresa_id,campana_id,solicitado_por,'landing:'||campana_id::text||':'||$3::uuid::text,tarea,entrada
+         FROM ia.ia_trabajos WHERE empresa_id=$1 AND id=$2 RETURNING id")
+        .bind(empresa.valor()).bind(id_inicial).bind(vieja).fetch_one(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let clave_previa = format!("{ruta}?clave={vieja}");
+    let pedido = json!({"clave":vieja,"ponentes":[ponente["id"]]});
+    let (s, r, _) = pedir_como(&app, Some(&e.admin), Method::GET, &clave_previa, None).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["id"], original.to_string());
+    let (s, r, _) = pedir_como(&app, Some(&e.admin), Method::POST, &ruta, Some(pedido.clone())).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{r}");
+    assert_eq!(r["id"], original.to_string());
+    let (s, r, _) = pedir_como(&app, Some(&coord), Method::POST, &ruta, Some(pedido)).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{r}");
+    assert_ne!(r["id"], original.to_string());
+    // La misma sesión deja de ser válida cuando su inicio ya pasó.
+    let mut tx = plataforma::bd::transaccion_de(&pool, empresa).await.unwrap();
+    let filas =
+        sqlx::query("UPDATE eventos.fechas_evento SET inicia_en=now()-interval '1 day' WHERE empresa_id=$1")
+            .bind(empresa.valor())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(filas.rows_affected(), 1);
+    tx.commit().await.unwrap();
+    let (s, r, _) = pedir_como(
+        &app,
+        Some(&e.admin),
+        Method::POST,
+        &ruta,
+        Some(json!({"clave":Uuid::now_v7(),"ponentes":[ponente["id"]]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{r}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 

@@ -31,6 +31,7 @@ pub(crate) fn trabajo(t: landings::Trabajo) -> Result<Trabajo, ErrorAlmacen> {
         usuario: UsuarioId::desde(t.usuario),
         seleccion: serde_json::from_str(&t.entrada).map_err(formato)?,
         intento: t.intento,
+        abandonos: t.abandonos,
         estado: t.estado,
         informe,
     })
@@ -50,6 +51,7 @@ pub(crate) async fn registrar(cola: &impl ColaPaginas, t: &Trabajo, c: Cambio) -
         campana: t.destino.campana,
         usuario: t.usuario.valor(),
         intento: t.intento,
+        abandonos: t.abandonos,
         entrada: String::new(),
         estado: t.estado.clone(),
         resultado: None,

@@ -48,6 +48,7 @@ pub struct Trabajo {
     pub usuario: UsuarioId,
     pub seleccion: Seleccion,
     pub intento: i16,
+    pub abandonos: i16,
     pub estado: String,
     pub informe: Informe,
 }
@@ -274,6 +275,11 @@ impl<P: Puertos> Servicio<P> {
         // Si la entrega se confirmó antes de una caída, solo falta completar la cola.
         let resultado = if t.intento > 1 && self.0.entregada(t.destino, t.id).await? {
             Ok(())
+        } else if t.abandonos > 3 {
+            Err(Error::Dato(
+                "reserva",
+                "El plazo de generación se agotó. Vuelve a intentarlo.",
+            ))
         } else {
             self.generar(&mut t).await
         };
