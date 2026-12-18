@@ -63,6 +63,18 @@
     {
       "name": "Eventos",
       "description": "Eventos con sus fechas, recordatorios, inscripciones, lista de espera, grupo de WhatsApp y puerta (check-in), y las vistas de pagos de los eventos (excepciones, confirmados y cobranza). Los montos van en céntimos (enteros). Lo de una marca que la persona no ve responde 404, como lo de otra empresa."
+    },
+    {
+      "name": "Anuncios",
+      "description": "Cuentas que anuncian y la biblioteca de la marca (spec 024)."
+    },
+    {
+      "name": "Campañas",
+      "description": "Campañas con su landing, cuestionario y los seis pasos (spec 024)."
+    },
+    {
+      "name": "Landing pública",
+      "description": "Sin sesión: la página aprobada y el receptor único de registro (spec 024)."
     }
   ],
   "security": [
@@ -6642,6 +6654,1487 @@
           }
         }
       }
+    },
+    "/v1/empresas/{empresa_id}/anuncios/cuentas": {
+      "get": {
+        "tags": [
+          "Anuncios"
+        ],
+        "operationId": "listarCuentasAnuncios",
+        "summary": "Lista las cuentas que anuncian",
+        "description": "Pide `anuncios:ver`. Sin `secreto_ref`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaCuentasAnuncios"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Anuncios"
+        ],
+        "operationId": "registrarCuentaAnuncios",
+        "summary": "Registra una cuenta que anuncia",
+        "description": "Pide `anuncios:manejar` (solo el Administrador). El Pixel tiene que ser un `pixel_meta` de la empresa (422). Una cuenta ya registrada: 409 `ya_existe`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrearCuentaAnuncios"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CuentaAnuncios"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/anuncios/cuentas/{cuenta_id}": {
+      "patch": {
+        "tags": [
+          "Anuncios"
+        ],
+        "operationId": "cambiarCuentaAnuncios",
+        "summary": "Cambia una cuenta que anuncia",
+        "description": "Pide `anuncios:manejar`. Nombre, estado (`conectada` o `desconectada`) o Pixel.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CuentaAnunciosId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CambiarCuentaAnuncios"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CuentaAnuncios"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/marcas/{marca_id}/recursos": {
+      "get": {
+        "tags": [
+          "Anuncios"
+        ],
+        "operationId": "listarRecursos",
+        "summary": "Lista la biblioteca de una marca",
+        "description": "Pide `marcas:ver` y ver la marca.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/MarcaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaRecursos"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Anuncios"
+        ],
+        "operationId": "registrarRecurso",
+        "summary": "Registra un Pixel o un texto de la marca",
+        "description": "Pide `marcas:manejar`. En B1: `pixel_meta` (un Pixel no se registra dos veces: 409) o `texto`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/MarcaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrearRecurso"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recurso"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas": {
+      "get": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "listarCampanas",
+        "summary": "Lista las campañas",
+        "description": "Pide `campanas:ver`. Solo las de marcas que la persona ve, de la más nueva a la más vieja, con cursor.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "name": "estado",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "borrador",
+                "publicada",
+                "terminada"
+              ]
+            }
+          },
+          {
+            "name": "marca_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cuenta_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "buscar",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "Parte del nombre o código, sin distinguir mayúsculas."
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limite",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaCampanas"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "crearCampana",
+        "summary": "Crea una campaña",
+        "description": "Pide `campanas:manejar`. Nace en `borrador` con un código público único de 8 caracteres; la marca sale del producto.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrearCampana"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campana"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}": {
+      "get": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "verCampana",
+        "summary": "Ve una campaña con su landing y sus seis pasos",
+        "description": "Pide `campanas:ver`. De una marca que no se ve o de otra empresa: 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campana"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "editarCampana",
+        "summary": "Edita una campaña",
+        "description": "Pide `campanas:manejar`. Solo en borrador (409 `campana_publicada`) y con la `version` al día (409 `conflicto_version`).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditarCampana"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campana"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing": {
+      "put": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "guardarLanding",
+        "summary": "Guarda la landing y su cuestionario",
+        "description": "Pide `campanas:manejar`. Con la `version` de la campaña. Una pregunta de una campaña ya publicada se retira y se crea otra.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardarLanding"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campana"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/pasos": {
+      "get": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "verPasos",
+        "summary": "Los seis pasos de la landing",
+        "description": "Pide `campanas:ver`. Se calculan: un paso cuenta solo si los anteriores cuentan.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pasos"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/pasos/{paso}": {
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "completarPaso",
+        "summary": "Completa el paso 4 o el 5",
+        "description": "Pide `campanas:manejar`. Si no es el que toca: 409 `paso_fuera_de_orden`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          },
+          {
+            "$ref": "#/components/parameters/PasoLanding"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campana"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/prueba": {
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "enlaceDePrueba",
+        "summary": "El enlace para abrir y probar la página",
+        "description": "Pide `campanas:manejar`. Una marca de prueba firmada de 24 horas, ligada a la campaña: con ella la página se abre antes de publicar y una inscripción no cuenta.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnlaceDePrueba"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/comprobaciones/{clave}": {
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "comprobar",
+        "summary": "Marca una comprobación del paso 6",
+        "description": "Pide `campanas:manejar`. `abrio`: el CRM comprueba que sirve la página aprobada en su link (con dominio propio, 409). `meta`: «Ya lo vi en Meta». Con las tres, la landing queda Publicada.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          },
+          {
+            "$ref": "#/components/parameters/ClaveComprobacion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campana"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/publicar": {
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "publicarCampana",
+        "summary": "Publica la campaña",
+        "description": "Pide `campanas:publicar`. Si falta algo (cuenta conectada, frase, landing Publicada, casilla que cubra algo): 409 `falta_para_publicar` con los motivos.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campana"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/terminar": {
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "terminarCampana",
+        "summary": "Termina la campaña",
+        "description": "Pide `campanas:publicar`. Cierra el registro: la página deja de servirse.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campana"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/pagina": {
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "subirPagina",
+        "summary": "Sube la página de la landing",
+        "description": "Pide `campanas:manejar`. Una página HTML de hasta 5 MB como cuerpo crudo `text/html` (sin multipart, que pediría un crate nuevo). Pasa a ser la vigente; los mismos bytes no cambian nada.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "text/html": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campana"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/revision": {
+      "get": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "verRevision",
+        "summary": "La revisión de la página vigente",
+        "description": "Pide `campanas:ver`. Si está al día con el evento y el cuestionario de hoy.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionLanding"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "revisarPagina",
+        "summary": "Revisa la página vigente",
+        "description": "Pide `campanas:manejar`. En B1 todavía sin detectores (llegan con B2 y B5): deja la revisión con la huella de hoy.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campana"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/l/{codigo}": {
+      "get": {
+        "tags": [
+          "Landing pública"
+        ],
+        "operationId": "verLanding",
+        "summary": "La página aprobada de una campaña publicada",
+        "description": "Sin sesión. Con `?prueba=<marca>` válida se abre también una campaña en borrador. Todo fallo (borrador, terminada, empresa suspendida, código inexistente) responde el mismo 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CodigoPublico"
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "La página.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/l/{codigo}/": {
+      "get": {
+        "tags": [
+          "Landing pública"
+        ],
+        "operationId": "verLandingBarra",
+        "summary": "La página aprobada de una campaña publicada",
+        "description": "Sin sesión. Con `?prueba=<marca>` válida se abre también una campaña en borrador. Todo fallo (borrador, terminada, empresa suspendida, código inexistente) responde el mismo 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CodigoPublico"
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "La página.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/l/{codigo}/medicion.js": {
+      "get": {
+        "tags": [
+          "Landing pública"
+        ],
+        "operationId": "verMedicionLanding",
+        "summary": "Guion de medición vigente de la landing",
+        "description": "Sin sesión. Si el código no está disponible o falta la medición, entrega un guion inerte.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CodigoPublico"
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Solo la configuración pública del Pixel y las etapas.",
+            "content": {
+              "text/javascript": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/l/{codigo}/registro": {
+      "post": {
+        "tags": [
+          "Landing pública"
+        ],
+        "operationId": "registrarseEnLanding",
+        "summary": "El receptor único de registro",
+        "description": "Sin sesión. 202 con el mismo cuerpo exista o no la persona. Sin la casilla marcada o con otra versión del consentimiento: 422 y nada se guarda. 404 uniforme. 413 de 16 KB. 429 con `Retry-After`. 409 `registro_nuevo` si cambió el teléfono con el mismo `registro_id`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CodigoPublico"
+          }
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistroLanding"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistroRecibido"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "429": {
+            "$ref": "#/components/responses/DemasiadasSolicitudes"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/l/{codigo}/{resto}": {
+      "get": {
+        "tags": [
+          "Landing pública"
+        ],
+        "operationId": "verLandingIndex",
+        "summary": "La página aprobada de una campaña publicada",
+        "description": "Sin sesión. Con `?prueba=<marca>` válida se abre también una campaña en borrador. Todo fallo (borrador, terminada, empresa suspendida, código inexistente) responde el mismo 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CodigoPublico"
+          },
+          {
+            "name": "resto",
+            "in": "path",
+            "required": true,
+            "description": "En este bloque solo se sirve el archivo index.html.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "index.html"
+              ]
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "La página.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7179,6 +8672,62 @@
             "vencido",
             "cobrado"
           ]
+        }
+      },
+      "CampanaId": {
+        "name": "campana_id",
+        "in": "path",
+        "required": true,
+        "description": "Id de la campaña.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "CuentaAnunciosId": {
+        "name": "cuenta_id",
+        "in": "path",
+        "required": true,
+        "description": "Id de la cuenta que anuncia.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "PasoLanding": {
+        "name": "paso",
+        "in": "path",
+        "required": true,
+        "description": "El paso que se completa a mano: `enlace` (4) o `aprobar` (5).",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "enlace",
+            "aprobar"
+          ]
+        }
+      },
+      "ClaveComprobacion": {
+        "name": "clave",
+        "in": "path",
+        "required": true,
+        "description": "La comprobación del paso 6: `abrio` (el CRM comprueba su link) o `meta` («Ya lo vi en Meta»).",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "abrio",
+            "meta"
+          ]
+        }
+      },
+      "CodigoPublico": {
+        "name": "codigo",
+        "in": "path",
+        "required": true,
+        "description": "El código público de la campaña: 8 caracteres de `0-9a-hjkmnp-tv-z`.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[0-9a-hjkmnp-tv-z]{8}$"
         }
       }
     },
@@ -12465,6 +14014,1018 @@
             "description": "Por qué se rechaza. Se guarda y queda en la auditoría."
           }
         }
+      },
+      "CuentaAnuncios": {
+        "type": "object",
+        "description": "Una cuenta que anuncia. Nunca trae la referencia del secreto.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "plataforma": {
+            "type": "string",
+            "enum": [
+              "meta",
+              "tiktok"
+            ]
+          },
+          "nombre": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "id_externo": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "conectada",
+              "desconectada"
+            ]
+          },
+          "pixel_recurso_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "plataforma",
+          "nombre",
+          "id_externo",
+          "estado"
+        ]
+      },
+      "CrearCuentaAnuncios": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "plataforma": {
+            "type": "string",
+            "enum": [
+              "meta",
+              "tiktok"
+            ]
+          },
+          "nombre": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "id_externo": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]{1,60}$"
+          },
+          "pixel_recurso_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Un recurso `pixel_meta` de la empresa: el Pixel por defecto."
+          }
+        },
+        "required": [
+          "plataforma",
+          "nombre",
+          "id_externo"
+        ]
+      },
+      "CambiarCuentaAnuncios": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "conectada",
+              "desconectada"
+            ]
+          },
+          "pixel_recurso_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` le quita el Pixel; ausente, queda igual."
+          }
+        }
+      },
+      "ListaCuentasAnuncios": {
+        "type": "object",
+        "properties": {
+          "datos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CuentaAnuncios"
+            }
+          }
+        },
+        "required": [
+          "datos"
+        ]
+      },
+      "Recurso": {
+        "type": "object",
+        "description": "Un recurso de la biblioteca de la marca. En un `pixel_meta`, `texto` es el id de Meta y `detalle`, su nombre.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marca_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "tipo": {
+            "type": "string"
+          },
+          "nombre": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "texto": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detalle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tiene_permiso": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "tipo",
+          "nombre",
+          "tiene_permiso"
+        ]
+      },
+      "CrearRecurso": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "En B1: un Pixel de Meta (`pixel_meta`) o un texto de marca (`texto`, con un nombre fijo como `politica_de_privacidad`). Los ponentes, fotos y demás llegan con el generador.",
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "pixel_meta",
+              "texto"
+            ]
+          },
+          "nombre": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "texto": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "detalle": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "tiene_permiso": {
+            "type": "boolean",
+            "description": "En un texto: `false` = borrador."
+          }
+        },
+        "required": [
+          "tipo",
+          "nombre",
+          "texto"
+        ]
+      },
+      "ListaRecursos": {
+        "type": "object",
+        "properties": {
+          "datos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Recurso"
+            }
+          }
+        },
+        "required": [
+          "datos"
+        ]
+      },
+      "CrearCampana": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "producto_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fecha_evento_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "cuenta_anuncios_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nombre": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "frase": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "inicia_en": {
+            "type": "string",
+            "format": "date"
+          },
+          "termina_en": {
+            "type": "string",
+            "format": "date"
+          },
+          "plantilla_confirmacion": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "producto_id",
+          "nombre"
+        ]
+      },
+      "EditarCampana": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "producto_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fecha_evento_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "cuenta_anuncios_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nombre": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "frase": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "inicia_en": {
+            "type": "string",
+            "format": "date"
+          },
+          "termina_en": {
+            "type": "string",
+            "format": "date"
+          },
+          "plantilla_confirmacion": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "version",
+          "producto_id",
+          "nombre"
+        ],
+        "description": "Los datos completos y la `version` leída. Solo en borrador (409 `campana_publicada`)."
+      },
+      "Opcion": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "texto": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "descalifica": {
+            "type": "boolean"
+          },
+          "puntos": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "texto"
+        ]
+      },
+      "PreguntaLanding": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Con id, una pregunta que ya existe; sin id, una nueva."
+          },
+          "paso": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "orden": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "etiqueta": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "nombre",
+              "email",
+              "whatsapp",
+              "texto_corto",
+              "texto_largo",
+              "opcion_unica",
+              "opcion_multiple",
+              "sesion",
+              "consentimiento",
+              "palabra_clave"
+            ]
+          },
+          "obligatoria": {
+            "type": "boolean",
+            "default": true
+          },
+          "ayuda": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "palabra": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "opciones": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Opcion"
+            }
+          }
+        },
+        "required": [
+          "paso",
+          "orden",
+          "etiqueta",
+          "tipo"
+        ]
+      },
+      "Cobertura": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "finalidad": {
+            "type": "string",
+            "enum": [
+              "promociones",
+              "recordatorios"
+            ]
+          },
+          "canal": {
+            "type": "string",
+            "enum": [
+              "whatsapp",
+              "email"
+            ]
+          }
+        },
+        "required": [
+          "finalidad",
+          "canal"
+        ]
+      },
+      "ConsentimientoLanding": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "texto": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "cubre": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/Cobertura"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "texto",
+          "cubre"
+        ]
+      },
+      "Etapa": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]{1,40}$"
+          },
+          "disparador": {
+            "type": "string",
+            "description": "`entro`, `seccion:<id>`, `bajo:25|50|75|100`, `clic:registro|whatsapp|pago`, `formulario`, `paso:<n>`, `registro` o `califico`."
+          }
+        },
+        "required": [
+          "nombre",
+          "disparador"
+        ]
+      },
+      "GuardarLanding": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "La landing entera y su cuestionario, con la `version` de la campaña. En borrador una pregunta se edita en su sitio; desde que la campaña se publicó, editarla la retira y crea otra.",
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "titular": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "descripcion": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "registro": {
+            "type": "string",
+            "enum": [
+              "formulario",
+              "cuestionario"
+            ]
+          },
+          "link_pago": {
+            "type": "string",
+            "description": "Un enlace `https://`."
+          },
+          "dominio_url": {
+            "type": "string",
+            "maxLength": 253
+          },
+          "ruta_url": {
+            "type": "string",
+            "maxLength": 201
+          },
+          "direccion": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "prefijo_eventos": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]{1,20}$"
+          },
+          "etapas": {
+            "type": "array",
+            "maxItems": 7,
+            "items": {
+              "$ref": "#/components/schemas/Etapa"
+            }
+          },
+          "filtro": {
+            "type": "boolean"
+          },
+          "puntaje_minimo": {
+            "type": "integer"
+          },
+          "consentimiento": {
+            "$ref": "#/components/schemas/ConsentimientoLanding"
+          },
+          "pixel_recurso_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Un `pixel_meta` de la empresa y de la marca; sin él, el de la cuenta."
+          },
+          "preguntas": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/PreguntaLanding"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "titular",
+          "descripcion",
+          "registro",
+          "preguntas"
+        ]
+      },
+      "Pasos": {
+        "type": "object",
+        "properties": {
+          "etiqueta": {
+            "type": "string"
+          },
+          "actual": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7
+          },
+          "lista": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "paso": {
+                  "type": "string"
+                },
+                "numero": {
+                  "type": "integer"
+                },
+                "estado": {
+                  "type": "string",
+                  "enum": [
+                    "hecho",
+                    "actual",
+                    "bloqueado"
+                  ]
+                }
+              }
+            }
+          },
+          "comprobaciones": {
+            "type": "object",
+            "properties": {
+              "abrio": {
+                "type": "boolean"
+              },
+              "meta": {
+                "type": "boolean"
+              },
+              "prueba": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "LandingVista": {
+        "type": "object",
+        "properties": {
+          "titular": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "descripcion": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "registro": {
+            "type": "string",
+            "enum": [
+              "formulario",
+              "cuestionario"
+            ]
+          },
+          "link_pago": {
+            "type": "string",
+            "description": "Un enlace `https://`."
+          },
+          "dominio_url": {
+            "type": "string",
+            "maxLength": 253
+          },
+          "ruta_url": {
+            "type": "string",
+            "maxLength": 201
+          },
+          "direccion": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "prefijo_eventos": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]{1,20}$"
+          },
+          "etapas": {
+            "type": "array",
+            "maxItems": 7,
+            "items": {
+              "$ref": "#/components/schemas/Etapa"
+            }
+          },
+          "filtro": {
+            "type": "boolean"
+          },
+          "puntaje_minimo": {
+            "type": "integer"
+          },
+          "consentimiento": {
+            "$ref": "#/components/schemas/ConsentimientoLanding"
+          },
+          "pixel_recurso_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Un `pixel_meta` de la empresa y de la marca; sin él, el de la cuenta."
+          },
+          "origen": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tiene_pagina": {
+            "type": "boolean"
+          },
+          "pagina_aprobada": {
+            "type": "boolean"
+          },
+          "publicada_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "revision_estado": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preguntas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreguntaLanding"
+            }
+          }
+        }
+      },
+      "Campana": {
+        "type": "object",
+        "properties": {
+          "contactos_unicos": {
+            "description": "Contactos distintos de la campaña entre todos los canales. Solo se devuelve al consultar la ficha.",
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "codigo": {
+            "type": "string",
+            "maxLength": 8
+          },
+          "nombre": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "borrador",
+              "publicada",
+              "terminada"
+            ]
+          },
+          "marca_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "producto_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fecha_evento_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "cuenta_anuncios_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "frase": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inicia_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "termina_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "plantilla_confirmacion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "integer"
+          },
+          "creado_en": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "landing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LandingVista"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pasos": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Pasos"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "codigo",
+          "nombre",
+          "estado",
+          "marca_id",
+          "producto_id",
+          "version"
+        ]
+      },
+      "ListaCampanas": {
+        "type": "object",
+        "properties": {
+          "datos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "codigo": {
+                  "type": "string",
+                  "maxLength": 8
+                },
+                "nombre": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "estado": {
+                  "type": "string"
+                },
+                "marca_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "producto_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "creado_en": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "pasos_hechos": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 6
+                },
+                "accion_pendiente": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "La clave del primer paso pendiente o null cuando ya se completaron los seis."
+                }
+              }
+            }
+          },
+          "siguiente": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "datos"
+        ]
+      },
+      "EnlaceDePrueba": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "marca_prueba": {
+            "type": "string"
+          },
+          "vence_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "url",
+          "marca_prueba"
+        ]
+      },
+      "RevisionLanding": {
+        "type": "object",
+        "properties": {
+          "estado": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "al_dia": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "al_dia"
+        ]
+      },
+      "RegistroLanding": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "El contrato único del receptor. El mismo `registro_id` llega primero con `completo = false` y después con `completo = true`.",
+        "properties": {
+          "registro_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pagina": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "paso": {
+            "type": "integer"
+          },
+          "completo": {
+            "type": "boolean"
+          },
+          "respuestas": {
+            "type": "object",
+            "description": "Por id de pregunta: texto, lista de textos o booleano.",
+            "additionalProperties": true
+          },
+          "utm": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "source": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "medium": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "campaign": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "content": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "term": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "ctwa_clid": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "fbclid": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "fbp": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "fbc": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "event_ids": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "lead": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "complete_registration": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "consentimiento_version": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "acepta_privacidad": {
+            "type": "boolean"
+          },
+          "marca_prueba": {
+            "type": "string"
+          },
+          "enviado_en": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "sitio_web": {
+            "type": "string",
+            "description": "El campo trampa: una persona lo deja vacío."
+          },
+          "calificado": {
+            "type": "boolean"
+          },
+          "puntaje": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "registro_id",
+          "paso",
+          "completo",
+          "respuestas",
+          "consentimiento_version",
+          "acepta_privacidad"
+        ]
+      },
+      "RegistroRecibido": {
+        "type": "object",
+        "properties": {
+          "estado": {
+            "type": "string",
+            "const": "recibido"
+          }
+        },
+        "required": [
+          "estado"
+        ]
       }
     }
   }
