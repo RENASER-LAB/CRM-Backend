@@ -4,7 +4,7 @@
 //! auditoría por [`GuardarDestinos`]. Los llama [`super::ServicioSalida`].
 
 use super::acceso::{evento, exigir_para_cambiar};
-use super::decision::{destinos_para_salir, pieza_visible, resultado, si_ya_se_hizo};
+use super::decision::{destinos_para_salir, pieza_visible, resultado};
 use super::servicio::{AlmacenSalida, ServicioSalida};
 use crate::ports::inbound::salida::{DestinoDeEntrada, ErrorSalida, ResultadoSalida};
 use crate::ports::outbound::{
@@ -131,43 +131,60 @@ where
     Ok(resultado(publicacion, pieza.estado, destinos))
 }
 
-/// Qué destino se mueve, con qué acción de auditoría y a qué hora (si se da).
-struct Cambio {
-    destino: DestinoId,
-    accion: &'static str,
-    hora: Option<OffsetDateTime>,
+/// Solo el reintento admite una hora nueva y requiere validar el canal.
+enum Cambio {
+    Cancelar,
+    Reintentar(Option<OffsetDateTime>),
 }
 
-/// Mueve un destino de la publicación con la transición del dominio `transicion`, según el [`Cambio`]. Lo usan cancelar y
-/// reintentar: busca el destino entre los de la pieza (ajeno: 404), aplica la transición (no admitida: 409) y guarda.
+/// Carga una sola vez la pieza visible y aplica la transición de su destino. Un pedido repetido conserva la decisión original.
 async fn mover<A, E, C, V, R>(
     s: &ServicioSalida<A, E, C, V, R>,
     actor: &Actor,
     empresa: EmpresaId,
     publicacion: PublicacionId,
+    destino: DestinoId,
     cambio: Cambio,
-    transicion: impl Fn(EstadoDestino) -> Result<EstadoDestino, publicaciones_domain::ErrorPublicacion>,
 ) -> Result<ResultadoSalida, ErrorSalida>
 where
     A: AlmacenSalida,
+    C: LeerCanales,
     V: LeerMarcasVisibles,
+    R: Reloj,
 {
-    let Cambio {
-        destino,
-        accion,
-        hora,
-    } = cambio;
-    if let Some(hecho) = si_ya_se_hizo(s, actor, empresa, publicacion, accion, destino.valor()).await? {
-        return Ok(hecho);
-    }
+    let accion = match cambio {
+        Cambio::Cancelar => "cancelar_destino",
+        Cambio::Reintentar(_) => "reintentar_destino",
+    };
     let pieza = pieza_visible(s, actor, empresa, publicacion).await?;
     let actual = pieza
         .destinos
         .iter()
         .find(|d| d.id == destino)
         .ok_or(ErrorSalida::NoExiste)?;
-    let hacia =
-        transicion(actual.estado).map_err(|_| ErrorSalida::EstadoDeDestino(actual.estado.como_texto()))?;
+    if s.almacen.ya_hecho(empresa, accion, destino.valor()).await? {
+        return Ok(resultado(publicacion, pieza.estado, pieza.destinos));
+    }
+    let (transicion, hora) = match cambio {
+        Cambio::Cancelar => (actual.estado.cancelar(), None),
+        Cambio::Reintentar(pedida) => {
+            let hora = hora_pedida(pedida, s.reloj.ahora())?;
+            if pieza.estado != Estado::Aprobada {
+                return Err(ErrorSalida::EstadoDePublicacion(pieza.estado.como_texto()));
+            }
+            let faltas: Vec<Falta> = destinos_para_salir(s, empresa, &pieza, std::slice::from_ref(actual))
+                .await?
+                .iter()
+                .filter_map(|(d, _)| validar_destino(d).err())
+                .flatten()
+                .collect();
+            if !faltas.is_empty() {
+                return Err(ErrorSalida::NoPuedeSalir(faltas));
+            }
+            (actual.estado.reintentar_a_mano(), Some(hora))
+        }
+    };
+    let hacia = transicion.map_err(|_| ErrorSalida::EstadoDeDestino(actual.estado.como_texto()))?;
     let movido = s
         .almacen
         .mover(Movimiento {
@@ -213,12 +230,7 @@ where
     R: Reloj,
 {
     exigir_para_cambiar(&s.empresas, actor, empresa, Permiso::PublicacionesProgramar).await?;
-    let cambio = Cambio {
-        destino,
-        accion: "cancelar_destino",
-        hora: None,
-    };
-    mover(s, actor, empresa, publicacion, cambio, EstadoDestino::cancelar).await
+    mover(s, actor, empresa, publicacion, destino, Cambio::Cancelar).await
 }
 
 /// Reintenta a mano una salida `fallida` de una publicación aprobada: vuelve a `programada` a la hora pedida (o ahora), con los
@@ -239,34 +251,13 @@ where
     R: Reloj,
 {
     exigir_para_cambiar(&s.empresas, actor, empresa, Permiso::PublicacionesProgramar).await?;
-    let hora = hora_pedida(programada_para, s.reloj.ahora())?;
-    let pieza = pieza_visible(s, actor, empresa, publicacion).await?;
-    if pieza.estado != Estado::Aprobada {
-        return Err(ErrorSalida::EstadoDePublicacion(pieza.estado.como_texto()));
-    }
-    if let Some(d) = pieza.destinos.iter().find(|d| d.id == destino) {
-        let faltas: Vec<Falta> = destinos_para_salir(s, empresa, &pieza, std::slice::from_ref(d))
-            .await?
-            .iter()
-            .filter_map(|(d, _)| validar_destino(d).err())
-            .flatten()
-            .collect();
-        if !faltas.is_empty() {
-            return Err(ErrorSalida::NoPuedeSalir(faltas));
-        }
-    }
-    let cambio = Cambio {
-        destino,
-        accion: "reintentar_destino",
-        hora: Some(hora),
-    };
     mover(
         s,
         actor,
         empresa,
         publicacion,
-        cambio,
-        EstadoDestino::reintentar_a_mano,
+        destino,
+        Cambio::Reintentar(programada_para),
     )
     .await
 }

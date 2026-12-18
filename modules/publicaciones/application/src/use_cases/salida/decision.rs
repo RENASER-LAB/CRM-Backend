@@ -54,26 +54,6 @@ pub(super) fn resultado(
     }
 }
 
-/// Si el comando ya se hizo en este pedido, cómo quedó (sin repetirlo); si no, `None`.
-pub(super) async fn si_ya_se_hizo<A, E, C, V, R>(
-    s: &ServicioSalida<A, E, C, V, R>,
-    actor: &Actor,
-    empresa: EmpresaId,
-    publicacion: PublicacionId,
-    accion: &'static str,
-    entidad: uuid::Uuid,
-) -> Result<Option<ResultadoSalida>, ErrorSalida>
-where
-    A: AlmacenSalida,
-    V: LeerMarcasVisibles,
-{
-    if !s.almacen.ya_hecho(empresa, accion, entidad).await? {
-        return Ok(None);
-    }
-    let pieza = pieza_visible(s, actor, empresa, publicacion).await?;
-    Ok(Some(resultado(publicacion, pieza.estado, pieza.destinos)))
-}
-
 /// Cada destino con lo que hace falta para validarlo (el canal, por la API de chats; la regla de la red de la marca) y si su canal
 /// pide la aprobación de Coordinación.
 pub(super) async fn destinos_para_salir<A, E, C, V, R>(
@@ -308,12 +288,13 @@ where
         campo: "nota",
         motivo: e.to_string().trim_start_matches("nota: ").to_owned(),
     })?;
-    if let Some(hecho) =
-        si_ya_se_hizo(s, actor, empresa, publicacion, "devolver", publicacion.valor()).await?
-    {
-        return Ok(hecho);
-    }
     let pieza = pieza_visible(s, actor, empresa, publicacion).await?;
+    if s.almacen
+        .ya_hecho(empresa, "devolver", publicacion.valor())
+        .await?
+    {
+        return Ok(resultado(publicacion, pieza.estado, pieza.destinos));
+    }
     let estado = pieza
         .estado
         .devolver()

@@ -352,6 +352,39 @@ async fn se_cancela_lo_que_no_salio_y_se_reintenta_lo_fallido() {
     assert_eq!(almacen.acciones(), vec!["reintentar_destino", "cancelar_destino"]);
 }
 
+// Aceptación: 023-R15. Repetir después de la hora original conserva el primer reintento y su auditoría.
+#[tokio::test]
+async fn repetir_un_reintento_ya_programado_no_revalida_la_hora_pasada() {
+    let mut p = pieza("carrusel");
+    p.estado = Estado::Aprobada;
+    let id = p.destinos[0].id;
+    let almacen = AlmacenFalso::con(p);
+    almacen
+        .0
+        .lock()
+        .unwrap()
+        .hechos
+        .push(("reintentar_destino", id.valor()));
+    let r = servicio(&almacen)
+        .reintentar_destino(&marketing(), EMPRESA, PUB, id, Some(ahora() - Duration::hours(1)))
+        .await
+        .unwrap();
+    assert_eq!(r.destinos, almacen.pieza_().destinos);
+    let ajeno = DestinoId::desde(Uuid::from_u128(999));
+    almacen
+        .0
+        .lock()
+        .unwrap()
+        .hechos
+        .push(("reintentar_destino", ajeno.valor()));
+    let e = servicio(&almacen)
+        .reintentar_destino(&marketing(), EMPRESA, PUB, ajeno, None)
+        .await
+        .unwrap_err();
+    assert_eq!(e, ErrorSalida::NoExiste);
+    assert!(almacen.acciones().is_empty());
+}
+
 // Aceptación: 023-R6
 #[tokio::test]
 async fn las_reglas_las_cambia_quien_tiene_el_permiso_y_un_formato_desconocido_es_invalido() {
