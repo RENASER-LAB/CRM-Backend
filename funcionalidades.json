@@ -109,6 +109,12 @@
       "descripcion": "Usar un solo servicio para eventos, pagos, campañas y publicaciones de la misma empresa.",
       "prueba": "030-R1 y 030-R2, verificar, E2E de Rust y Maestro web contra la misma API.",
       "estado": "pasa"
+    },
+    {
+      "id": "F31",
+      "descripcion": "Generar y recuperar la landing de una campaña en local con datos y recursos autorizados, sin sustituir la versión aprobada (031).",
+      "prueba": "031-R1 a R5, scripts/verificar.sh, scripts/e2e.sh y Maestro Web con el diseñador de ensayo.",
+      "estado": "pasa"
     }
   ]
 }

@@ -20,15 +20,17 @@
 
 ## 3. Probar el registro
 
-- [ ] T010 [US3] Generador. Usar el modelo de ensayo y el receptor de la 024 en `scripts/e2e.sh`. Comprobar el pedido, el paquete, el registro y la repetición sin duplicados para R5.
-- [ ] T011 [US3] Principal. Ensayar el formulario con Maestro y revisar móvil y escritorio frente al proyecto original. Conservar capturas y la decisión visual del dueño en la evidencia del arnés.
+- [x] T010 [US3] Generador. Usar el modelo de ensayo y el receptor de la 024 en `scripts/e2e.sh`. Comprobar el pedido, el paquete, el registro y la repetición sin duplicados para R5.
+- [x] T011 [US3] Principal. Ensayar el formulario con Maestro y revisar móvil y escritorio frente al proyecto original. Conservar capturas y la decisión visual del dueño en la evidencia del arnés.
 
 ## Revisión y entrega
 
-- [ ] T012 Revisor independiente. Auditar el diff, los contratos y los límites. Registrar hallazgos y evidencias.
-- [ ] T013 Verificador independiente. Ejecutar verificación y E2E del arnés con código de salida y comprobación del registro.
-- [ ] T014 Principal. Documentar entregas, límites y dependencias en `PROGRESO.md` y en el pedido local.
+- [x] T012 Revisor independiente. Auditar el diff, los contratos y los límites. Registrar hallazgos y evidencias.
+- [x] T013 Verificador independiente. Ejecutar verificación y E2E del arnés con código de salida y comprobación del registro.
+- [x] T014 Principal. Documentar entregas, límites y dependencias en `PROGRESO.md` y en el pedido local.
 
 T002 precede al código. T006 es independiente de T003 a T005 una vez definido el contrato. T007 y T008 requieren el kit. El generador tiene un solo responsable de migraciones en todos sus módulos. Se prueba en local y se coordina un turno para cada compilación pesada.
 
 La [evidencia del implementador](evidencia.md) incluye mediciones y controles de la pieza. La comprobación del servicio completo y el resultado de Maestro los registra el equipo que lleva esos turnos.
+
+Los resultados de T010 a T014 y los límites del ensayo constan en el [pedido de cambios](pedido-de-cambios.md).
