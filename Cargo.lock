@@ -4399,7 +4399,9 @@ dependencies = [
 name = "webhooks-outbound"
 version = "0.1.0"
 dependencies = [
+ "contactos-outbound",
  "conversaciones-api",
+ "conversaciones-outbound",
  "empresas-api",
  "empresas-outbound",
  "kernel",
@@ -4407,6 +4409,7 @@ dependencies = [
  "sqlx",
  "time",
  "tokio",
+ "usuarios-outbound",
  "uuid",
  "webhooks-api",
  "webhooks-application",
