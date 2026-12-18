@@ -1,0 +1,75 @@
+//! Lo único de anuncios que otros módulos pueden usar (spec 024): leer una cuenta que anuncia y un Pixel de la biblioteca
+//! (`recursos` tipo `pixel_meta`). Campañas lo usa para saber si la cuenta está conectada y qué Pixel mide su landing. Ninguna
+//! operación recibe un actor: quien llama ya decidió el permiso. Nunca devuelve `secreto_ref`.
+
+use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
+use std::future::Future;
+use uuid::Uuid;
+
+macro_rules! id {
+    ($nombre:ident, $que:literal) => {
+        #[doc = concat!("Id de ", $que, ". Lo genera la base con `uuidv7()`.")]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub struct $nombre(Uuid);
+
+        impl $nombre {
+            pub const fn desde(uuid: Uuid) -> Self {
+                Self(uuid)
+            }
+
+            pub const fn valor(self) -> Uuid {
+                self.0
+            }
+        }
+    };
+}
+
+id!(CuentaAnunciosId, "una cuenta que anuncia (Meta o TikTok)");
+id!(
+    RecursoId,
+    "un recurso de la biblioteca de una marca (Pixel, ponente, foto, texto…)"
+);
+
+/// Una cuenta que anuncia, como la ve otro módulo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CuentaLeida {
+    pub id: CuentaAnunciosId,
+    /// `estado = conectada`.
+    pub conectada: bool,
+    /// Su Pixel por defecto, si tiene.
+    pub pixel: Option<RecursoId>,
+}
+
+/// Un Pixel de Meta de la biblioteca.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PixelLeido {
+    pub id: RecursoId,
+    /// La marca a la que pertenece; `None` = de la empresa, sin marca.
+    pub marca: Option<MarcaId>,
+    /// El id del Pixel en Meta (solo dígitos).
+    pub id_meta: String,
+    pub nombre: Option<String>,
+}
+
+/// Consultas que otros módulos le piden a anuncios. Solo leen, con la empresa fijada (la seguridad por fila no deja ver lo ajeno).
+pub trait ConsultaAnuncios: Send + Sync {
+    /// Identifica las cuentas con Pixel para calcular los pasos de una página de campañas en un viaje.
+    fn cuentas_con_pixel(
+        &self,
+        empresa: EmpresaId,
+    ) -> impl Future<Output = Result<Vec<CuentaAnunciosId>, ErrorAlmacen>> + Send;
+
+    /// La cuenta de esa empresa; `None` si no existe o es de otra.
+    fn cuenta(
+        &self,
+        empresa: EmpresaId,
+        cuenta: CuentaAnunciosId,
+    ) -> impl Future<Output = Result<Option<CuentaLeida>, ErrorAlmacen>> + Send;
+
+    /// El recurso de esa empresa si es un Pixel (`pixel_meta`); `None` si no existe, es de otra empresa o es de otro tipo.
+    fn pixel(
+        &self,
+        empresa: EmpresaId,
+        recurso: RecursoId,
+    ) -> impl Future<Output = Result<Option<PixelLeido>, ErrorAlmacen>> + Send;
+}

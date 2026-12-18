@@ -1,0 +1,166 @@
+//! El lado de leer de anuncios: vistas armadas por SQL con la empresa fijada, sin cargar nada del dominio (arquitectura §8).
+//! Implementa [`LeerAnuncios`] y la auditoría de anuncios ([`ConsultaAuditoria`]).
+
+use crate::auditoria::SQL_LEER;
+use anuncios_api::{CuentaAnunciosId, PixelLeido, RecursoId};
+use anuncios_application::{LeerAnuncios, VistaCuenta, VistaRecurso};
+use kernel::{
+    ConsultaAuditoria, CursorAuditoria, EmpresaId, ErrorAlmacen, Limite, MarcaId, RegistroAuditoria,
+};
+use plataforma::bd::{error_almacen, transaccion_de};
+use sqlx::{FromRow, PgPool};
+use uuid::Uuid;
+
+const SQL_CUENTAS: &str = "SELECT id, plataforma, nombre, id_externo, estado, pixel_recurso_id
+    FROM anuncios.cuentas_anuncios WHERE empresa_id = $1 ORDER BY nombre, id";
+const SQL_CUENTA: &str = "SELECT id, plataforma, nombre, id_externo, estado, pixel_recurso_id
+    FROM anuncios.cuentas_anuncios WHERE empresa_id = $1 AND id = $2";
+const SQL_RECURSOS: &str = "SELECT id, marca_id, tipo, nombre, texto, detalle, tiene_permiso
+    FROM anuncios.recursos WHERE empresa_id = $1 AND marca_id = $2 ORDER BY id DESC LIMIT 500";
+const SQL_RECURSO: &str = "SELECT id, marca_id, tipo, nombre, texto, detalle, tiene_permiso
+    FROM anuncios.recursos WHERE empresa_id = $1 AND id = $2";
+const SQL_PIXEL: &str = "SELECT id, marca_id, tipo, nombre, texto, detalle, tiene_permiso
+    FROM anuncios.recursos WHERE empresa_id = $1 AND id = $2 AND tipo = 'pixel_meta'";
+
+#[derive(FromRow)]
+struct FilaCuenta {
+    id: Uuid,
+    plataforma: String,
+    nombre: String,
+    id_externo: String,
+    estado: String,
+    pixel_recurso_id: Option<Uuid>,
+}
+
+impl From<FilaCuenta> for VistaCuenta {
+    fn from(f: FilaCuenta) -> Self {
+        Self {
+            id: CuentaAnunciosId::desde(f.id),
+            plataforma: f.plataforma,
+            nombre: f.nombre,
+            id_externo: f.id_externo,
+            estado: f.estado,
+            pixel_recurso_id: f.pixel_recurso_id.map(RecursoId::desde),
+        }
+    }
+}
+
+#[derive(FromRow)]
+struct FilaRecurso {
+    id: Uuid,
+    marca_id: Option<Uuid>,
+    tipo: String,
+    nombre: String,
+    texto: Option<String>,
+    detalle: Option<String>,
+    tiene_permiso: bool,
+}
+
+impl From<FilaRecurso> for VistaRecurso {
+    fn from(f: FilaRecurso) -> Self {
+        Self {
+            id: RecursoId::desde(f.id),
+            marca_id: f.marca_id.map(MarcaId::desde),
+            tipo: f.tipo,
+            nombre: f.nombre,
+            texto: f.texto,
+            detalle: f.detalle,
+            tiene_permiso: f.tiene_permiso,
+        }
+    }
+}
+
+/// El adaptador de lectura sobre el pool de la app.
+#[derive(Clone)]
+pub struct LecturaAnunciosPg {
+    pool: PgPool,
+}
+
+impl LecturaAnunciosPg {
+    pub fn nuevo(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    /// Corre una consulta que devuelve varias filas con la empresa fijada.
+    async fn varias<F, T>(
+        &self,
+        empresa: EmpresaId,
+        sql: &'static str,
+        id: Option<Uuid>,
+    ) -> Result<Vec<T>, ErrorAlmacen>
+    where
+        F: for<'r> FromRow<'r, sqlx::postgres::PgRow> + Send + Unpin,
+        T: From<F>,
+    {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let mut q = sqlx::query_as::<_, F>(sql).bind(empresa.valor());
+        if let Some(id) = id {
+            q = q.bind(id);
+        }
+        let filas = q.fetch_all(&mut *tx).await.map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(filas.into_iter().map(T::from).collect())
+    }
+}
+
+impl LeerAnuncios for LecturaAnunciosPg {
+    async fn cuentas(&self, empresa: EmpresaId) -> Result<Vec<VistaCuenta>, ErrorAlmacen> {
+        self.varias::<FilaCuenta, _>(empresa, SQL_CUENTAS, None).await
+    }
+
+    async fn cuenta(
+        &self,
+        empresa: EmpresaId,
+        cuenta: CuentaAnunciosId,
+    ) -> Result<Option<VistaCuenta>, ErrorAlmacen> {
+        Ok(self
+            .varias::<FilaCuenta, VistaCuenta>(empresa, SQL_CUENTA, Some(cuenta.valor()))
+            .await?
+            .pop())
+    }
+
+    async fn recursos(&self, empresa: EmpresaId, marca: MarcaId) -> Result<Vec<VistaRecurso>, ErrorAlmacen> {
+        self.varias::<FilaRecurso, _>(empresa, SQL_RECURSOS, Some(marca.valor()))
+            .await
+    }
+
+    async fn recurso(
+        &self,
+        empresa: EmpresaId,
+        recurso: RecursoId,
+    ) -> Result<Option<VistaRecurso>, ErrorAlmacen> {
+        Ok(self
+            .varias::<FilaRecurso, VistaRecurso>(empresa, SQL_RECURSO, Some(recurso.valor()))
+            .await?
+            .pop())
+    }
+
+    async fn pixel(
+        &self,
+        empresa: EmpresaId,
+        recurso: RecursoId,
+    ) -> Result<Option<PixelLeido>, ErrorAlmacen> {
+        let fila = self
+            .varias::<FilaRecurso, VistaRecurso>(empresa, SQL_PIXEL, Some(recurso.valor()))
+            .await?
+            .pop();
+        Ok(fila.map(|r| PixelLeido {
+            id: r.id,
+            marca: r.marca_id,
+            id_meta: r.texto.unwrap_or_default(),
+            nombre: r.detalle,
+        }))
+    }
+}
+
+impl ConsultaAuditoria for LecturaAnunciosPg {
+    /// La auditoría de anuncios de la empresa, para `GET …/auditoria`.
+    async fn auditoria(
+        &self,
+        empresa: EmpresaId,
+        despues: Option<CursorAuditoria>,
+        limite: Limite,
+    ) -> Result<Vec<RegistroAuditoria>, ErrorAlmacen> {
+        plataforma::auditoria::leer(&self.pool, SQL_LEER, empresa, despues, limite).await
+    }
+}
