@@ -10,7 +10,11 @@ Corto a propósito: lo viejo se borra (queda en git).
   búsqueda por similitud (`ia_api::RecuperacionIa`, sin ruta) y el filtro por rol también en el texto completo del agente.
 - **Nunca se llama a OpenAI:** pruebas y E2E usan el falso de `POST /v1/embeddings` (`servicios_falsos` y las pruebas de Rust).
 - Se avisó a quien lleva `publicaciones` del cambio de `BibliotecaIa::buscar` y `BuscarFuentes::buscar`. Ambas reciben a quien pidió.
-- Quedan por verificar la integración con las migraciones 0004 y 0005 de `ia`, el conjunto de pruebas y el E2E local.
+- **Verificado en 4848603.** Tras corregir #74 y #75 pasaron la verificación rápida, la completa y el E2E local con
+  PostgreSQL 18, pgvector y el proveedor simulado. El arnés registró 288 escenarios con prueba y 222 marcas de seguridad.
+  La verificación independiente contó 1 633 pruebas y 40 repeticiones de concurrencia.
+- ZAP informó una alerta baja de marca de tiempo en empresas y una informativa de respuestas de cliente. Ninguna alta o
+  media. Los 11 errores de correo fueron los provocados por la prueba. Queda la revisión del dueño antes de fusionar.
 
 ## Estado verificado — 2026-12-14
 - Carpeta enganchada al arnés (`~/Documentos/arnes`) igual que el frontend `../crm-prototipo`: perfil, `AGENTS.md` (`CLAUDE.md` lo importa),
