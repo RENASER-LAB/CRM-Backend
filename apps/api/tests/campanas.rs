@@ -1250,6 +1250,12 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     let (s, otro, _) = pedir_como(&app, Some(&e.admin), Method::POST, &ruta, Some(pedido.clone())).await;
     assert_eq!(s, StatusCode::ACCEPTED, "{otro}");
     assert_eq!(trabajo["id"], otro["id"]);
+    let recuperar = format!("{ruta}?clave={}", pedido["clave"].as_str().unwrap());
+    let (s, repuesta, _) = pedir_como(&app, Some(&coord), Method::GET, &recuperar, None).await;
+    assert_eq!(s, StatusCode::OK, "{repuesta}");
+    assert_eq!(repuesta, trabajo);
+    let (s, _, _) = pedir_como(&app, Some(&e.admin), Method::GET, &recuperar, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
     let t = format!("{ruta}/{}", trabajo["id"].as_str().unwrap());
     let (s, r, _) = pedir_como(&app, Some(&e.admin), Method::POST, &format!("{t}/cancelar"), None).await;
     assert_eq!(s, StatusCode::OK, "{r}");

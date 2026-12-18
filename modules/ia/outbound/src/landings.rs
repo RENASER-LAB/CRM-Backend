@@ -74,6 +74,30 @@ impl ColaPaginas for EscrituraTrabajosPg {
         Ok(fila.map(Trabajo::from))
     }
 
+    /// La clave de idempotencia nunca basta sin la cuenta y la campaña que la originaron.
+    async fn recuperar(
+        &self,
+        empresa: EmpresaId,
+        campana: Uuid,
+        usuario: Uuid,
+        clave: Uuid,
+    ) -> Result<Option<Trabajo>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let fila = sqlx::query_as::<_, Fila>(
+            "SELECT id,empresa_id,campana_id,solicitado_por,entrada::text,estado,resultado::text,intentos
+             FROM ia.ia_trabajos WHERE empresa_id=$1 AND campana_id=$2 AND solicitado_por=$3 AND clave=$4",
+        )
+        .bind(empresa.valor())
+        .bind(campana)
+        .bind(usuario)
+        .bind(format!("landing:{campana}:{clave}"))
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(fila.map(Trabajo::from))
+    }
+
     /// Registrar la etapa de exportación y cancelar compiten por la misma fila.
     async fn cancelar(&self, empresa: EmpresaId, campana: Uuid, id: Uuid) -> Result<bool, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;

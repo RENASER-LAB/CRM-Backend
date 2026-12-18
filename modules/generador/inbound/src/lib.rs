@@ -18,7 +18,7 @@ pub fn rutas<P: Puertos + 'static>(servicio: Arc<Servicio<P>>, habilitado: bool)
     let rutas = Router::new()
         .route(
             "/v1/empresas/{empresa_id}/campanas/{campana_id}/generaciones",
-            post(pedir::<P>),
+            post(pedir::<P>).get(recuperar::<P>),
         )
         .route(
             "/v1/empresas/{empresa_id}/campanas/{campana_id}/generaciones/{trabajo_id}",
@@ -139,6 +139,18 @@ async fn pedir<P: Puertos>(
         .await
         .map_err(traducir)?;
     Ok((StatusCode::ACCEPTED, ficha(t)))
+}
+
+/// Recupera la respuesta de la solicitud sin volver a enviar indicaciones ni datos de ponentes.
+async fn recuperar<P: Puertos>(
+    State(s): State<Arc<Servicio<P>>>,
+    ActorActual(a): ActorActual,
+    RutaValida((e, c)): RutaValida<(Uuid, Uuid)>,
+    Query(p): Query<Reintento>,
+) -> Result<impl IntoResponse, ErrorHttp> {
+    Ok(ficha(
+        s.recuperar(&a, destino(e, c), p.clave).await.map_err(traducir)?,
+    ))
 }
 
 /// Devuelve la ficha sin cambiar el estado.

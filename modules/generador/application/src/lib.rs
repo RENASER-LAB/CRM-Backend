@@ -98,6 +98,13 @@ pub trait Puertos: Send + Sync {
     ) -> impl Future<Output = Result<Uuid, Error>> + Send;
     /// Consulta por destino e identificador.
     fn ver(&self, d: Destino, id: Uuid) -> impl Future<Output = Result<Trabajo, Error>> + Send;
+    /// Recupera el pedido del solicitante después de perder la primera respuesta.
+    fn recuperar(
+        &self,
+        usuario: UsuarioId,
+        d: Destino,
+        clave: Uuid,
+    ) -> impl Future<Output = Result<Trabajo, Error>> + Send;
     /// Solo se cancela antes de la entrega.
     fn cancelar(&self, actor: &Actor, d: Destino, id: Uuid)
     -> impl Future<Output = Result<(), Error>> + Send;
@@ -178,6 +185,14 @@ impl<P: Puertos> Servicio<P> {
     pub async fn ver(&self, actor: &Actor, d: Destino, id: Uuid) -> Result<Trabajo, Error> {
         self.0.material(actor, d, None, false).await?;
         self.0.ver(d, id).await
+    }
+
+    /// La recuperación por clave exige tanto la sesión original como visibilidad de la campaña.
+    pub async fn recuperar(&self, actor: &Actor, d: Destino, clave: Uuid) -> Result<Trabajo, Error> {
+        self.0.material(actor, d, None, false).await?;
+        self.0
+            .recuperar(actor.usuario.ok_or(Error::NoExiste)?, d, clave)
+            .await
     }
 
     /// Distingue trabajo ajeno de transición incompatible antes de intentar cancelar.

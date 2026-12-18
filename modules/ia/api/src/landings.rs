@@ -41,6 +41,14 @@ pub trait ColaPaginas: Send + Sync {
         campana: Uuid,
         id: Uuid,
     ) -> impl Future<Output = Result<Option<Trabajo>, ErrorAlmacen>> + Send;
+    /// Solo la persona que creó el pedido puede recuperarlo por su clave.
+    fn recuperar(
+        &self,
+        empresa: EmpresaId,
+        campana: Uuid,
+        usuario: Uuid,
+        clave: Uuid,
+    ) -> impl Future<Output = Result<Option<Trabajo>, ErrorAlmacen>> + Send;
     /// Deja de admitir cancelaciones al reservar la entrega.
     fn cancelar(
         &self,

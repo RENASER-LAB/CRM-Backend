@@ -5,6 +5,7 @@ Bajo `/v1/empresas/{empresa_id}/campanas/{campana_id}`, con la sesión del CRM.
 | Operación | Entrada | Resultado |
 |---|---|---|
 | POST `/generaciones` | `clave` (UUID), `ponentes` (lista ordenada de UUID), `indicaciones` opcionales | 202 y ficha del trabajo |
+| GET `/generaciones?clave={uuid}` | Solo la persona que inició el pedido en esa campaña | 200 y ficha o 404 |
 | GET `/generaciones/{trabajo_id}` | Sin cuerpo | 200 y ficha del trabajo |
 | POST `/generaciones/{trabajo_id}/cancelar` | Sin cuerpo | 200 y ficha del trabajo |
 | POST `/generaciones/{trabajo_id}/reintentar` | `clave` | 202 y ficha del trabajo |

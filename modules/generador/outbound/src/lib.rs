@@ -168,6 +168,16 @@ impl<C: ParaGenerar, A: LeerPonentes, E: LeerSesiones, I: ColaPaginas, U: Consul
         )?)
     }
 
+    /// La búsqueda solo devuelve el pedido iniciado por esa persona.
+    async fn recuperar(&self, usuario: UsuarioId, d: Destino, clave: Uuid) -> Result<Trabajo, Error> {
+        let fila = self
+            .cola
+            .recuperar(d.empresa, d.campana, usuario.valor(), clave)
+            .await?
+            .ok_or(Error::NoExiste)?;
+        Ok(trabajos::trabajo(fila)?)
+    }
+
     /// La cancelación queda registrada con el usuario efectivo.
     async fn cancelar(&self, actor: &Actor, d: Destino, id: Uuid) -> Result<(), Error> {
         if !self.cola.cancelar(d.empresa, d.campana, id).await? {
