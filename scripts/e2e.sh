@@ -95,7 +95,8 @@ ENTORNO_API=(DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES RUST
   CRM_KEYCLOAK_INVITACIONES_CLIENTE=crm-invitaciones CRM_KEYCLOAK_INVITACIONES_SECRETO=solo-desarrollo-crm-invitaciones
   CRM_URL_APP=http://localhost:3000
   "${CORREO[@]}" "${AGENTE[@]}"
-  CRM_OFERTAS_INTERVALO_MS=500)
+  CRM_OFERTAS_INTERVALO_MS=500
+  CRM_CLAVE_MARCA_PRUEBA=clave-de-prueba-de-la-marca-del-e2e-0123456789 CRM_SALIDA_INTERVALO_MS=500)
 env "${ENTORNO_API[@]}" CRM_DIRECCION=127.0.0.1:$PUERTO ./target/debug/crm-api >"$REGISTRO" 2>&1 &
 PID=$!
 API=http://127.0.0.1:$PUERTO
@@ -267,7 +268,7 @@ pedir_como "$JUAN" GET "/v1/empresas/$LOG/usuarios"; esperar "Gerencia ve a las 
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
 esperar "Gerencia no agrega personas (403)" 403 .error.codigo sin_permiso
 echo "Permisos por rol"
-pedir_como "$ROSA" GET /v1/permisos; esperar "el catálogo de permisos (26) lo lee quien tiene sesión" 200 'length' 26
+pedir_como "$ROSA" GET /v1/permisos; esperar "el catálogo de permisos (32) lo lee quien tiene sesión" 200 'length' 32
 pedir_como "" GET /v1/permisos; esperar "el catálogo sin token es 401" 401 .error.codigo no_autenticado
 pedir_como "$JUAN" GET "/v1/empresas/$LOG/roles/$GER/permisos"; esperar "Gerencia lee los permisos de su rol (versión 1)" 200 .version 1
 pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$ADM/permisos" '{"version":1,"permisos":[]}'
@@ -292,7 +293,7 @@ pedir GET "/v1/empresas/$LOG/auditoria?limite=100"
 esperar "admin-plataforma ve la auditoría de los dos módulos" 200 '[.datos[].entidad] | unique | join(",")' "empresa,membresia,rol"
 esperar "la creación, las 5 altas y los 2 cambios de permisos quedaron anotados" 200 '[.datos[] | .accion] | sort | join(",")' "agregar,agregar,agregar,agregar,agregar,cambiar_permisos,cambiar_permisos,crear"
 esperar "lo que hizo Rosa (1 alta y 2 cambios de permisos) lleva su id de persona" 200 "[.datos[] | select(.usuario_id == \"$ROSA_ID\")] | length" 3
-esperar "el primer cambio de permisos de Gerencia dice qué se quitó y qué se agregó" 200 "[.datos[] | select(.accion == \"cambiar_permisos\" and .cambios.despues.permisos_agregados != null) | \"\(.entidad) \(.entidad_id == \"$GER\") \(.cambios.antes.permisos_quitados | join(\"+\")) -> \(.cambios.despues.permisos_agregados | join(\"+\"))\"] | join(\";\")" "rol true publicaciones:pedir+publicaciones:ver -> personas:manejar"
+esperar "el primer cambio de permisos de Gerencia dice qué se quitó y qué se agregó" 200 "[.datos[] | select(.accion == \"cambiar_permisos\" and .cambios.despues.permisos_agregados != null) | \"\(.entidad) \(.entidad_id == \"$GER\") \(.cambios.antes.permisos_quitados | join(\"+\")) -> \(.cambios.despues.permisos_agregados | join(\"+\"))\"] | join(\";\")" "rol true anuncios:ver+campanas:ver+publicaciones:pedir+publicaciones:ver -> personas:manejar"
 esperar "el segundo, que se le quitó personas:manejar, sin nada agregado" 200 "[.datos[] | select(.accion == \"cambiar_permisos\" and .cambios.despues.permisos_agregados == null) | \"\(.cambios.antes.permisos_quitados | join(\"+\")) \(.cambios.despues | keys | length)\"] | join(\";\")" "personas:manejar 0"
 esperar "todo cambio lleva el id del pedido para cruzarlo con las trazas" 200 '[.datos[] | select(.id_pedido == null)] | length' 0
 esperar "nada de datos personales en lo que cambió" 200 '[.datos[] | tostring | select(test("@renaser"))] | length' 0
@@ -621,6 +622,10 @@ source scripts/e2e/filtro_marca.sh; probar_filtro_marca
 # pago duplicado con devolución aprobada por Gerencia, y una oferta de la lista de espera que vence y pasa sola al siguiente.
 # Aceptación: 020-H3, 020-H4
 source scripts/e2e/fase5.sh; probar_fase5
+
+# Campañas y el receptor único de registro (spec 024, B1, scripts/e2e/campanas.sh): los seis pasos con la marca de prueba,
+# publicar, servir /l/<código>/ y registrarse por la landing (parcial, completo y repetido) hasta ver el lead en seguimiento.
+source scripts/e2e/campanas.sh; probar_campanas
 
 # ZAP agrega personas a su propia empresa, con direcciones de ataque: el trabajador manda sus avisos y rechaza las que no
 # son direcciones (un ERROR «correo fallido»). Se anota hasta dónde llegaba el registro para contar los correos del E2E sin
