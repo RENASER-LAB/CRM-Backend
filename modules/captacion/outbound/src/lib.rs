@@ -320,3 +320,5 @@ where
         ServicioRegistro::<C, S, I, K, Q>::sin_datos(&fila.contenido)
     }
 }
+
+pub mod avisos;
