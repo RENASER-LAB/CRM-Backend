@@ -87,13 +87,18 @@ if env DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES CRM_DIRECC
 else
   ARRANQUE_MALO=1
 fi
+# Aprobar y publicar (spec 023): el trabajador publica en el simulador local (nunca en Meta ni TikTok), con las fallas provocadas
+# que define scripts/e2e/aprobar_publicar.sh para dos cuentas.
+source scripts/e2e/aprobar_publicar.sh
+PUBLICAR=(CRM_PUBLICAR_MODO=simulado CRM_PUBLICAR_INTERVALO_MS=500 CRM_PUBLICAR_ESPERA_VERIFICAR_S=1
+  CRM_PUBLICAR_FALLAS_SIMULADAS="$FALLAS_DE_PUBLICAR")
 # El entorno del servicio, sin su dirección: scripts/e2e/aviso_ia.sh arranca un segundo servicio con el mismo y otro puente.
 ENTORNO_API=(DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES RUST_LOG=info
   KEYCLOAK_EMISOR=$REALM KEYCLOAK_INTROSPECCION=$OIDC/token/introspect
   KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend CRM_ORIGENES_CORS=http://localhost:3000
   CRM_KEYCLOAK_INVITACIONES_CLIENTE=crm-invitaciones CRM_KEYCLOAK_INVITACIONES_SECRETO=solo-desarrollo-crm-invitaciones
   CRM_URL_APP=http://localhost:3000
-  "${CORREO[@]}" "${AGENTE[@]}")
+  "${CORREO[@]}" "${AGENTE[@]}" "${PUBLICAR[@]}")
 env "${ENTORNO_API[@]}" CRM_DIRECCION=127.0.0.1:$PUERTO ./target/debug/crm-api >"$REGISTRO" 2>&1 &
 PID=$!
 API=http://127.0.0.1:$PUERTO
@@ -614,6 +619,9 @@ source scripts/e2e/marcas_por_persona.sh; probar_marcas_por_persona
 
 # El filtro por marca en chats y seguimiento (spec 028, scripts/e2e/filtro_marca.sh): usa los números, las marcas y las personas de arriba.
 source scripts/e2e/filtro_marca.sh; probar_filtro_marca
+
+# Aprobar y publicar (spec 023, scripts/e2e/aprobar_publicar.sh): usa las publicaciones por aprobar que dejó el agente.
+probar_aprobar_publicar "$ROSA4" "$BETO4"
 
 # ZAP agrega personas a su propia empresa, con direcciones de ataque: el trabajador manda sus avisos y rechaza las que no
 # son direcciones (un ERROR «correo fallido»). Se anota hasta dónde llegaba el registro para contar los correos del E2E sin
