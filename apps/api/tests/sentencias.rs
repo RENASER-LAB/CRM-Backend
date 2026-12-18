@@ -23,11 +23,10 @@ use axum::http::{Method, StatusCode};
 use comun::{agregar, app_con, correo, pedir_como, slug};
 use kernel::{EmpresaId, MarcaId};
 use serde_json::{Value, json};
-use std::sync::{Arc, Mutex};
-use tracing::field::{Field, Visit};
-use tracing::{Event, Subscriber};
-use tracing_subscriber::Layer;
-use tracing_subscriber::layer::{Context, SubscriberExt};
+#[path = "sentencias/registro.rs"]
+mod registro;
+use registro::{Registro, viajes};
+use tracing_subscriber::layer::SubscriberExt;
 
 /// El tope de viajes de cada ruta, medido con una persona ya enlazada (salvo donde el nombre diga otra cosa). Bajarlo
 /// es bienvenido; subirlo exige explicar en el commit qué consulta nueva hace falta.
@@ -346,65 +345,6 @@ const CUPO_LISTAR: usize = 7;
 const CUPO_REENVIAR: usize = 13;
 const CUPO_CAMBIAR: usize = 8;
 const CUPO_ACEPTAR: usize = 15;
-
-/// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
-#[derive(Default)]
-struct Campos {
-    resumen: String,
-    completo: String,
-}
-
-impl Visit for Campos {
-    /// Guarda los campos de texto del evento de sqlx (la sentencia que se mandó).
-    fn record_str(&mut self, campo: &Field, valor: &str) {
-        match campo.name() {
-            "summary" => self.resumen = valor.to_owned(),
-            "db.statement" => self.completo = valor.to_owned(),
-            _ => {}
-        }
-    }
-    /// Los demás campos no sirven para contar viajes: se ignoran.
-    fn record_debug(&mut self, _: &Field, _: &dyn std::fmt::Debug) {}
-}
-
-/// Guarda cada sentencia que ejecuta SQLx, con los espacios y saltos de línea juntados en uno.
-#[derive(Clone, Default)]
-struct Registro(Arc<Mutex<Vec<String>>>);
-
-impl<S: Subscriber> Layer<S> for Registro {
-    /// Por cada evento `sqlx::query`, anota la sentencia con [`Campos`].
-    fn on_event(&self, evento: &Event<'_>, _: Context<'_, S>) {
-        if evento.metadata().target() != "sqlx::query" {
-            return;
-        }
-        let mut c = Campos::default();
-        evento.record(&mut c);
-        let sql = if c.completo.trim().is_empty() {
-            c.resumen
-        } else {
-            c.completo
-        };
-        let sql = sql.split_whitespace().collect::<Vec<_>>().join(" ");
-        self.0.lock().unwrap().push(sql);
-    }
-}
-
-impl Registro {
-    /// Lo registrado hasta ahora; deja el registro vacío para la próxima medición.
-    fn tomar(&self) -> Vec<String> {
-        std::mem::take(&mut *self.0.lock().unwrap())
-    }
-}
-
-/// Viajes a la base de una lista de sentencias: cada una, más el `BEGIN` que SQLx no registra de cada transacción (una
-/// transacción empieza siempre con `set_config`, ver [`plataforma::bd::transaccion_de`]).
-fn viajes(sentencias: &[String]) -> usize {
-    sentencias.len()
-        + sentencias
-            .iter()
-            .filter(|s| s.starts_with("SELECT set_config"))
-            .count()
-}
 
 /// Ventas (spec 020, T6): productos, enlaces, pagos con captura, revisión, reembolsos y anulación. El pedido se siembra con SQL
 /// (crearlo es de eventos). Los dos pedidos con cuerpo binario (la captura y su lectura) se miden aparte de `medir`, que habla JSON.

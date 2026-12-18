@@ -9,4 +9,4 @@ BD="crm-generador-031-$$"
 trap 'scripts/bd-prueba.sh borrar "$BD"' EXIT
 { read -r TEST_DATABASE_URL; read -r TEST_DATABASE_URL_MIGRACIONES; } < <(scripts/bd-prueba.sh levantar "$BD")
 export TEST_DATABASE_URL TEST_DATABASE_URL_MIGRACIONES EXIGIR_BD=1
-cargo test --locked -p crm-api --test campanas --test campanas_seguridad --test contrato
+cargo test --locked -p crm-api --test campanas --test campanas_seguridad --test contrato --test sentencias -- --show-output

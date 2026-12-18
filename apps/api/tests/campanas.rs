@@ -6,6 +6,8 @@
 
 mod comun;
 mod comun_fase5;
+#[path = "sentencias/registro.rs"]
+mod registro;
 
 use axum::Router;
 use axum::body::Body;
@@ -1451,6 +1453,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     comprobar_fotos(&app, &pool, &dir, &e, &ruta, &ponente).await;
     cerrar.send(true).unwrap();
     trabajador.unwrap().await.unwrap();
+    medir_generaciones(&app, &e.admin, &c, &t, &ponente).await;
     // Un pedido de la primera versión de ensayo solo se puede recuperar y repetir con su cuenta original.
     let vieja = Uuid::now_v7();
     let mut tx = plataforma::bd::transaccion_de(&pool, empresa).await.unwrap();
@@ -1577,4 +1580,92 @@ async fn comprobar_fotos(
     tx.commit().await.unwrap();
     let (s, r, _) = enviar().await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{r}");
+}
+
+/// Mide las ocho operaciones sin el trabajador activo para contar únicamente el tráfico del pedido.
+async fn medir_generaciones(app: &Router, admin: &str, c: &str, t: &str, ponente: &Value) {
+    use tracing_subscriber::layer::SubscriberExt;
+    let registro = registro::Registro::default();
+    let _guardia = tracing::subscriber::set_default(tracing_subscriber::registry().with(registro.clone()));
+    tracing::callsite::rebuild_interest_cache();
+    let medir = |nombre: &str, lectura: bool, tope: usize| {
+        let sql = registro.tomar();
+        let n = registro::viajes(&sql);
+        eprintln!("{nombre} requiere {n} viajes a PostgreSQL");
+        assert!(
+            (1..=tope).contains(&n),
+            "{nombre} envió {n} viajes, el tope medido es {tope}"
+        );
+        if lectura {
+            assert!(
+                !sql.iter()
+                    .filter(|s| !s.contains("identidad."))
+                    .any(|s| ["INSERT ", "UPDATE ", "DELETE "]
+                        .iter()
+                        .any(|verbo| s.to_uppercase().contains(verbo))),
+                "{nombre} escribió datos"
+            );
+        }
+    };
+    let ruta = format!("{c}/generaciones");
+    let clave = Uuid::now_v7();
+    let (s, r, _) = pedir_como(
+        app,
+        Some(admin),
+        Method::POST,
+        &ruta,
+        Some(json!({"clave":clave,"ponentes":[ponente["id"]]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{r}");
+    medir("POST generaciones", false, 80);
+    let id = format!("{ruta}/{}", r["id"].as_str().unwrap());
+    for (url, nombre) in [
+        (&id, "GET generación"),
+        (&format!("{ruta}?clave={clave}"), "GET generación por clave"),
+    ] {
+        let (s, r, _) = pedir_como(app, Some(admin), Method::GET, url, None).await;
+        assert_eq!(s, StatusCode::OK, "{r}");
+        medir(nombre, true, 31);
+    }
+    for (url, nombre, estado, datos, tope) in [
+        (
+            format!("{id}/cancelar"),
+            "POST cancelar",
+            StatusCode::OK,
+            None,
+            43,
+        ),
+        (
+            format!("{id}/reintentar"),
+            "POST reintentar",
+            StatusCode::ACCEPTED,
+            Some(json!({"clave":Uuid::now_v7()})),
+            84,
+        ),
+        (
+            format!("{t}/cambios"),
+            "POST cambios",
+            StatusCode::ACCEPTED,
+            Some(json!({"clave":Uuid::now_v7(),"indicaciones":"Estilos: sobrio"})),
+            84,
+        ),
+    ] {
+        let (s, r, _) = pedir_como(app, Some(admin), Method::POST, &url, datos).await;
+        assert_eq!(s, estado, "{r}");
+        medir(nombre, false, tope);
+    }
+    for pagina in ["descargar", "vista-previa"] {
+        let (s, _) = crudo(
+            app,
+            Method::GET,
+            &format!("{c}/landing/{pagina}"),
+            None,
+            Some(admin),
+            vec![],
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        medir(pagina, true, 31);
+    }
 }
