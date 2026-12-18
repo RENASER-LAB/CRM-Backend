@@ -24,7 +24,9 @@ pub fn migraciones() -> sqlx::migrate::Migrator {
     sqlx::migrate!("./migrations")
 }
 
-pub struct Servicios<C, A, E, I, U> {
+pub struct Servicios<C, A, E, I, U, V, M> {
+    pub ventas: Arc<V>,
+    pub marcas: M,
     pub campanas: Arc<C>,
     pub anuncios: A,
     pub eventos: E,
@@ -66,8 +68,15 @@ async fn anotar(
     tx.commit().await.map_err(error_almacen)
 }
 
-impl<C: ParaGenerar, A: LeerPonentes, E: LeerSesiones, I: ColaPaginas, U: ConsultaPersonas> Puertos
-    for Servicios<C, A, E, I, U>
+impl<
+    C: ParaGenerar,
+    A: LeerPonentes,
+    E: LeerSesiones,
+    I: ColaPaginas,
+    U: ConsultaPersonas,
+    V: ventas_api::ConsultaVentas,
+    M: empresas_api::ConsultaMarcas,
+> Puertos for Servicios<C, A, E, I, U, V, M>
 {
     /// Pide solo recursos vigentes de la marca en el orden exacto de selección.
     async fn material(
@@ -88,6 +97,31 @@ impl<C: ParaGenerar, A: LeerPonentes, E: LeerSesiones, I: ColaPaginas, U: Consul
             contexto: serde_json::from_str(&c.contexto).map_err(trabajos::formato)?,
         };
         let Some(s) = seleccion else { return Ok(m) };
+        let marca = self
+            .marcas
+            .marca(d.empresa, c.marca)
+            .await?
+            .ok_or(Error::NoExiste)?;
+        let producto = ventas_api::ProductoId::desde(c.producto);
+        let p = self
+            .ventas
+            .productos_de_ids(d.empresa, &[producto])
+            .await
+            .map_err(|e| match e {
+                ventas_api::ErrorVentasApi::Almacen(a) => Error::Almacen(a),
+                _ => Error::NoExiste,
+            })?
+            .into_iter()
+            .find(|v| v.id == producto && v.marca == marca.id)
+            .ok_or(Error::NoExiste)?;
+        m.contexto["marca"] = json!(marca.nombre);
+        m.contexto["producto"] = json!(p.nombre);
+        m.contexto["precio"] = json!(format!(
+            "{} {}.{:02}",
+            p.moneda,
+            p.precio_centimos / 100,
+            p.precio_centimos % 100
+        ));
         let ponentes = self.anuncios.autorizados(d.empresa, c.marca, &s.ponentes).await?;
         if ponentes.iter().map(|p| p.id).ne(s.ponentes.iter().copied()) {
             return Err(Error::Dato(

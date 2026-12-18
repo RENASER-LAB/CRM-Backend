@@ -161,6 +161,8 @@ type Generador = generador_application::Servicio<
         eventos_outbound::LecturaEventosPg,
         ia_outbound::EscrituraTrabajosPg,
         PersonasConMarcas,
+        ServicioConsultasVentas<LecturaVentasPg>,
+        crate::ConsultasDeMarcas,
     >,
 >;
 
@@ -244,6 +246,11 @@ pub fn servicios_de_campanas(
         }),
     });
     let servicio = Arc::new(generador_application::Servicio(generador_outbound::Servicios {
+        ventas: Arc::clone(&ventas),
+        marcas: crate::ServicioConsultasMarcas::nuevo(
+            crate::LecturaMarcasPg::nuevo(pool.clone()),
+            crate::LecturaEmpresasPg::nuevo(pool.clone()),
+        ),
         campanas: Arc::clone(&comandos_campanas),
         anuncios: LecturaAnunciosPg::nuevo(pool.clone()),
         eventos: eventos_outbound::LecturaEventosPg::nuevo(pool.clone()),

@@ -1337,6 +1337,7 @@ dependencies = [
  "anuncios-api",
  "archivos-api",
  "campanas-api",
+ "empresas-api",
  "eventos-api",
  "generador-application",
  "generador-domain",
@@ -1353,6 +1354,7 @@ dependencies = [
  "tokio",
  "usuarios-api",
  "uuid",
+ "ventas-api",
  "zip",
 ]
 

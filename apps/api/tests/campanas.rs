@@ -1303,6 +1303,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     .await;
     assert_eq!(s, StatusCode::OK);
     assert!(zip.starts_with("PK") && zip.contains("_fuentes/informe.json"));
+    assert!(zip.contains(r#""alcance":"estructura""#) && zip.contains(r#""navegador":"pendiente""#));
     let vista = format!("{c}/landing/vista-previa");
     let (s, portada) = crudo(&app, Method::GET, &vista, None, Some(&e.admin), vec![]).await;
     assert_eq!(s, StatusCode::OK);
@@ -1310,6 +1311,8 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
         portada.contains("Taller de prueba")
             && portada.contains("Docente del taller")
             && portada.contains("rn-energia")
+            && portada.contains("Escuela")
+            && portada.contains("PEN 50.00")
     );
     let (s, gracias) = crudo(
         &app,

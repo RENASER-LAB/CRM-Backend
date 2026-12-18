@@ -61,7 +61,8 @@ pub(super) fn armar(
         .iter()
         .map(|(ruta, bytes)| json!({"ruta":ruta,"sha256":hex::encode(Sha256::digest(bytes))}))
         .collect();
-    let informe = json!({"paginas":paginas,"avisos":avisos,"revision":"sin_hallazgos"});
+    let informe = json!({"paginas":paginas,"avisos":avisos,"revision":"sin_hallazgos",
+        "alcance":"estructura","navegador":"pendiente","controles":["rutas","peso","base","seguimiento","pie","formulario","consentimiento","preguntas"]});
     sitio.insert("_fuentes/informe.json".into(), informe.to_string().into_bytes());
     for (ruta, texto) in fuentes {
         sitio.insert(format!("_fuentes/{ruta}"), texto.into_bytes());
