@@ -807,3 +807,29 @@ async fn las_entradas_hostiles_son_datos_y_los_cuerpos_raros_se_rechazan() {
         "el extractor valida el UUID antes de consultar"
     );
 }
+
+// Aceptación: 023-R20. El límite de respuesta no oculta un choque con otra pieza de la misma hora local (#77).
+#[tokio::test]
+async fn regresion_el_calendario_conserva_el_choque_con_limite_uno() {
+    let Some((app, pool)) = app().await else { return };
+    let s = salida(&app).await;
+    let p = por_aprobar(&pool, &s.e).await;
+    let otra = por_aprobar(&pool, &s.e).await;
+    let ruta =
+        s.e.ruta("/calendario?desde=2030-01-15T15:00:00Z&hasta=2030-01-15T17:00:00Z&limite=1");
+    let (st, _) = fijar(&app, &s, p, Some("2030-01-15T10:10:00-05:00")).await;
+    assert_eq!(st, StatusCode::OK);
+    for (hora, choque) in [
+        ("2030-01-15T10:50:00-05:00", true),
+        ("2030-01-15T11:00:00-05:00", false),
+    ] {
+        let (st, _) = fijar(&app, &s, otra, Some(hora)).await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, v) = como(&app, &s.e.marketing, Method::GET, &ruta, None).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        let filas = v["datos"].as_array().unwrap();
+        assert_eq!(filas.len(), 1);
+        assert_eq!(filas[0]["publicacion_id"], p.to_string());
+        assert_eq!(filas[0]["choque"], choque, "segunda pieza a las {hora}");
+    }
+}

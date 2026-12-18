@@ -4,9 +4,7 @@
 //! puertos de escritura. Implementan [`ConsultasSalida`].
 
 use super::acceso::exigir;
-use crate::ports::inbound::salida::{
-    ConsultasSalida, DIAS_DE_CALENDARIO, ErrorSalida, FilaConChoque, SalidaConMotivo,
-};
+use crate::ports::inbound::salida::{ConsultasSalida, DIAS_DE_CALENDARIO, ErrorSalida, SalidaConMotivo};
 use crate::ports::outbound::{
     DestinoId, EstadoDeEmpresa, FilaCalendario, LeerCanales, LeerMarcasVisibles, LeerSalidas, MetricaVista,
     PublicacionId, ZonaDeEmpresa,
@@ -14,7 +12,6 @@ use crate::ports::outbound::{
 use crate::use_cases::marcas_del_actor::marcas_del_actor;
 use kernel::{Actor, EmpresaId, Limite, MarcasVisibles, Permiso};
 use publicaciones_domain::{ReglasAprobacion, motivo_de_aprobacion};
-use std::collections::HashMap;
 use time::{Duration, OffsetDateTime};
 
 /// Las consultas, genéricas sobre la lectura, el estado y la zona de la empresa, los canales y las marcas visibles (DIP).
@@ -58,22 +55,6 @@ where
             },
         )
     }
-}
-
-/// Marca los choques: otra fila en la misma cuenta y la misma hora local (`AAAA-MM-DDTHH`), como `agendaPorHoras` del prototipo.
-fn con_choques(filas: Vec<FilaCalendario>) -> Vec<FilaConChoque> {
-    let clave = |f: &FilaCalendario| (f.canal, f.hora_local.chars().take(13).collect::<String>());
-    let mut cuantas: HashMap<_, usize> = HashMap::new();
-    for f in &filas {
-        *cuantas.entry(clave(f)).or_default() += 1;
-    }
-    filas
-        .into_iter()
-        .map(|fila| FilaConChoque {
-            choque: cuantas.get(&clave(&fila)).copied().unwrap_or(0) > 1,
-            fila,
-        })
-        .collect()
 }
 
 impl<L, E, C, V> ConsultasSalida for ServicioConsultasSalida<L, E, C, V>
@@ -122,7 +103,7 @@ where
         desde: OffsetDateTime,
         hasta: OffsetDateTime,
         limite: Limite,
-    ) -> Result<Vec<FilaConChoque>, ErrorSalida> {
+    ) -> Result<Vec<FilaCalendario>, ErrorSalida> {
         if hasta <= desde || hasta - desde > Duration::days(DIAS_DE_CALENDARIO) {
             return Err(ErrorSalida::Invalido {
                 campo: "hasta",
@@ -131,11 +112,10 @@ where
         }
         let marcas = self.para_leer(actor, empresa).await?;
         let zona = self.empresas.zona_horaria(empresa).await?;
-        let filas = self
+        Ok(self
             .lectura
             .calendario(empresa, desde, hasta, &marcas, &zona, limite)
-            .await?;
-        Ok(con_choques(filas))
+            .await?)
     }
 
     /// Lo que no salió con [`LeerSalidas::no_salieron`].

@@ -60,6 +60,8 @@ pub struct FilaCalendario {
     pub hora: OffsetDateTime,
     /// `hora` en la zona de la empresa (`AAAA-MM-DDTHH:MM`).
     pub hora_local: String,
+    /// Otra salida visible de la misma cuenta en la hora local. Solo el calendario muestra el aviso.
+    pub choque: Option<bool>,
     pub error: Option<String>,
 }
 
@@ -87,7 +89,7 @@ pub trait LeerSalidas: Send + Sync {
         zona: &str,
     ) -> impl Future<Output = Result<Option<SalidaVista>, ErrorAlmacen>> + Send;
 
-    /// Los destinos con hora entre `desde` (incluida) y `hasta` (excluida), por hora, hasta `limite`. Sin los cancelados.
+    /// Los destinos con hora entre `desde` (incluida) y `hasta` (excluida), sin cancelados. Calcula los choques antes de limitar.
     fn calendario(
         &self,
         empresa: EmpresaId,

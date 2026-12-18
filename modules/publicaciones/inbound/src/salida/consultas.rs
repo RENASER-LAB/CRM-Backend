@@ -59,7 +59,7 @@ pub(crate) async fn no_salieron<Q: ConsultasSalida>(
         .await
         .map_err(a_http)?;
     Ok(Json(ListaDto {
-        datos: filas.into_iter().map(|f| FilaDto::de(f, None)).collect(),
+        datos: filas.into_iter().map(FilaDto::from).collect(),
     }))
 }
 

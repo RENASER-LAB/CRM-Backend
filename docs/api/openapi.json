@@ -5016,7 +5016,7 @@
         ],
         "operationId": "calendarioDeSalidas",
         "summary": "Calendario de salidas",
-        "description": "Pide `publicaciones:ver`. Los destinos entre `desde` y `hasta` (RFC 3339, a lo más 7 días), por hora, con `choque` cuando otra salida va a la misma cuenta y la misma hora (solo aviso).",
+        "description": "Pide `publicaciones:ver`. Los destinos entre `desde` y `hasta` (RFC 3339, a lo más 7 días), por hora, con `choque` cuando otra salida visible del rango va a la misma cuenta y hora local. El aviso incluye las filas que quedan fuera del límite de respuesta.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"

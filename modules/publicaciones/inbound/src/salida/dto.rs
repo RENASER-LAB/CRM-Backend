@@ -4,7 +4,7 @@
 
 use kernel::{CanalId, Limite};
 use publicaciones_application::ports::inbound::salida::{
-    DatosAprobacion, DestinoDeEntrada, FilaConChoque, ReglasAprobacion, ResultadoSalida, SalidaConMotivo,
+    DatosAprobacion, DestinoDeEntrada, ReglasAprobacion, ResultadoSalida, SalidaConMotivo,
 };
 use publicaciones_application::ports::inbound::salida::{DestinoId, FilaCalendario, MetricaVista};
 use serde::{Deserialize, Serialize};
@@ -262,9 +262,9 @@ pub struct FilaDto {
     pub choque: Option<bool>,
 }
 
-impl FilaDto {
+impl From<FilaCalendario> for FilaDto {
     /// Convierte la misma fila para el calendario con choques y para las salidas fallidas.
-    pub fn de(f: FilaCalendario, choque: Option<bool>) -> Self {
+    fn from(f: FilaCalendario) -> Self {
         Self {
             destino_id: f.destino.valor(),
             publicacion_id: f.publicacion.valor(),
@@ -276,15 +276,8 @@ impl FilaDto {
             hora: f.hora,
             hora_local: f.hora_local,
             error: f.error,
-            choque,
+            choque: f.choque,
         }
-    }
-}
-
-impl From<FilaConChoque> for FilaDto {
-    /// Incluye en el calendario los choques que detectó el caso de uso.
-    fn from(f: FilaConChoque) -> Self {
-        Self::de(f.fila, Some(f.choque))
     }
 }
 

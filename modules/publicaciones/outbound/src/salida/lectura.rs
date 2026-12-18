@@ -45,21 +45,22 @@ const SQL_DESTINOS: &str = concat!(
 
 /// Las columnas de una fila del calendario (destino `d` con su publicación `p`).
 macro_rules! fila_calendario {
-    () => {
+    ($choque:literal) => {
         concat!(
             "SELECT d.id, d.publicacion_id, p.marca_id, p.titulo, d.canal_id, d.ubicacion, d.estado,
                     coalesce(d.publicada_en, d.programada_para, d.actualizado_en) AS hora, ",
             local!("coalesce(d.publicada_en, d.programada_para, d.actualizado_en)", "$2"),
-            " AS hora_local, d.error
+            " AS hora_local, d.error, ", $choque, " AS choque
              FROM publicaciones.publicacion_destinos d
              JOIN publicaciones.publicaciones p ON p.empresa_id = d.empresa_id AND p.id = d.publicacion_id"
         )
     };
 }
 
-/// Los destinos con hora en el rango, sin los cancelados, por hora.
+/// Cuenta por canal y hora local tras filtrar las marcas y los cancelados, antes del LIMIT de la respuesta.
 const SQL_CALENDARIO: &str = concat!(
-    fila_calendario!(),
+    fila_calendario!("count(*) OVER (PARTITION BY d.canal_id,
+        date_trunc('hour', coalesce(d.publicada_en, d.programada_para, d.actualizado_en) AT TIME ZONE $2)) > 1"),
     " WHERE d.empresa_id = $1 AND d.estado <> 'cancelada' AND d.programada_para >= $3 AND d.programada_para < $4
         AND ($5::uuid[] IS NULL OR p.marca_id = ANY($5))
       ORDER BY d.programada_para, d.id LIMIT $6"
@@ -67,7 +68,7 @@ const SQL_CALENDARIO: &str = concat!(
 
 /// Lo que no salió, del más nuevo al más viejo.
 const SQL_NO_SALIERON: &str = concat!(
-    fila_calendario!(),
+    fila_calendario!("NULL::boolean"),
     " WHERE d.empresa_id = $1 AND d.estado IN ('fallida', 'sin_confirmar')
         AND ($3::uuid[] IS NULL OR p.marca_id = ANY($3))
       ORDER BY d.actualizado_en DESC, d.id DESC LIMIT $4"
@@ -145,6 +146,7 @@ struct FilaDeCalendario {
     estado: String,
     hora: OffsetDateTime,
     hora_local: String,
+    choque: Option<bool>,
     error: Option<String>,
 }
 
@@ -161,6 +163,7 @@ impl FilaDeCalendario {
             estado: self.estado,
             hora: self.hora,
             hora_local: self.hora_local,
+            choque: self.choque,
             error: self.error,
         }
     }

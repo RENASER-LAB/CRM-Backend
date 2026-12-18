@@ -158,13 +158,6 @@ pub struct SalidaConMotivo {
     pub zona_horaria: String,
 }
 
-/// Una fila del calendario con su choque: otra salida en la misma cuenta y la misma hora (solo aviso, P6-A).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FilaConChoque {
-    pub fila: FilaCalendario,
-    pub choque: bool,
-}
-
 /// Tope del rango del calendario: una semana (023-R20).
 pub const DIAS_DE_CALENDARIO: i64 = 7;
 
@@ -186,7 +179,7 @@ pub trait ConsultasSalida: Send + Sync {
         desde: OffsetDateTime,
         hasta: OffsetDateTime,
         limite: Limite,
-    ) -> impl Future<Output = Result<Vec<FilaConChoque>, ErrorSalida>> + Send;
+    ) -> impl Future<Output = Result<Vec<FilaCalendario>, ErrorSalida>> + Send;
 
     /// Lo que no salió (fallida o sin confirmar).
     fn no_salieron(
