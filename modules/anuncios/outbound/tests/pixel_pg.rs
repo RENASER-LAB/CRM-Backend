@@ -241,3 +241,31 @@ async fn cuenta_pagina_y_pixel_de_la_empresa() {
     assert!(leer.destino_meta(empresa, cuenta, None).await.unwrap().is_none());
     assert!(leer.integrada(empresa, cuenta).await.unwrap().is_none());
 }
+
+/// Dos servicios tampoco repiten una lectura correcta sin datos guardables.
+#[tokio::test]
+async fn una_lectura_vacia_respeta_ambas_esperas_sin_inventar_eventos() {
+    // Aceptación: 024-A73
+    let Some(pool) = base().await else { return };
+    let (empresa, _, pixel, _) = sembrar(&pool).await;
+    let a = EscrituraAnunciosPg::nuevo(pool.clone());
+    let b = EscrituraAnunciosPg::nuevo(pool.clone());
+    let reserva = a.reservar(empresa, pixel, MANUAL).await.unwrap().unwrap();
+    assert!(a.cerrar(&reserva, Ok(vec![])).await.unwrap());
+    assert!(b.reservar(empresa, pixel, MANUAL).await.unwrap().is_none());
+    assert!(b.reservar(empresa, pixel, PERIODICA).await.unwrap().is_none());
+    let mut tx = bd::transaccion_de(&pool, empresa).await.unwrap();
+    sqlx::query(
+        "UPDATE anuncios.recursos SET ultima_lectura_vacia_en=now()-interval '2 minutes' WHERE id=$1",
+    )
+    .bind(pixel.valor())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(b.reservar(empresa, pixel, PERIODICA).await.unwrap().is_none());
+    let siguiente = b.reservar(empresa, pixel, MANUAL).await.unwrap().unwrap();
+    assert!(b.cerrar(&siguiente, Ok(vec![])).await.unwrap());
+    let leer = LecturaAnunciosPg::nuevo(pool);
+    assert!(leer.historial(empresa, pixel).await.unwrap().is_empty());
+}

@@ -20,12 +20,21 @@ impl GuardarPixel for EscrituraAnunciosPg {
         espera: Duration,
     ) -> Result<Option<ReservaPixel>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let fila=sqlx::query_as::<_,(i64,i64)>(
+        let fila = sqlx::query_as::<_, (i64, i64)>(
             "UPDATE anuncios.recursos SET leyendo_hasta=now()+interval '5 minutes'
              WHERE empresa_id=$1 AND id=$2 AND tipo='pixel_meta'
                AND (leyendo_hasta IS NULL OR leyendo_hasta<=now())
-             RETURNING (extract(epoch FROM leyendo_hasta)*1000000)::bigint, floor(extract(epoch FROM now()))::bigint")
-            .bind(empresa.valor()).bind(pixel.valor()).fetch_optional(&mut *tx).await.map_err(error_almacen)?;
+               AND (ultima_lectura_vacia_en IS NULL
+                    OR ultima_lectura_vacia_en<=now()-$3::double precision*interval '1 second')
+             RETURNING (extract(epoch FROM leyendo_hasta)*1000000)::bigint,
+                       floor(extract(epoch FROM now()))::bigint",
+        )
+        .bind(empresa.valor())
+        .bind(pixel.valor())
+        .bind(espera.as_secs_f64())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
         let Some((vence_us, hasta)) = fila else {
             return Ok(None);
         };
@@ -62,13 +71,15 @@ impl GuardarPixel for EscrituraAnunciosPg {
     ) -> Result<bool, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, reserva.empresa).await?;
         let cambio = sqlx::query(
-            "UPDATE anuncios.recursos SET leyendo_hasta=NULL
+            "UPDATE anuncios.recursos SET leyendo_hasta=NULL,
+                 ultima_lectura_vacia_en=CASE WHEN $4 THEN now() ELSE ultima_lectura_vacia_en END
              WHERE empresa_id=$1 AND id=$2 AND leyendo_hasta>clock_timestamp()
                AND (extract(epoch FROM leyendo_hasta)*1000000)::bigint=$3",
         )
         .bind(reserva.empresa.valor())
         .bind(reserva.pixel.valor())
         .bind(reserva.vence_us)
+        .bind(resultado.as_ref().is_ok_and(Vec::is_empty))
         .execute(&mut *tx)
         .await
         .map_err(error_almacen)?;
@@ -76,6 +87,7 @@ impl GuardarPixel for EscrituraAnunciosPg {
             return Ok(false);
         }
         let motivo = match resultado {
+            Ok(datos) if datos.is_empty() => "ok",
             Ok(datos) => {
                 guardar_horas(&mut tx, reserva, datos).await?;
                 "ok"
