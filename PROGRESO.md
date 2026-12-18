@@ -230,3 +230,17 @@ Corto a propósito: lo viejo se borra (queda en git).
 - **Interesados:** va SIN tablas nuevas, en otra pieza (mapa en la spec 027); aquí quedó resuelto por el lead incompleto.
 - **Pendiente:** la ficha y la bandeja de seguimiento no dicen si el lead está incompleto (cambia DTO y OpenAPI).
 - **Respondido por el dueño (2026-12-17):** con la marca archivada el lead se guarda igual, y quien se vuelve a registrar deja una nota en su historial.
+
+## Spec 023 en revisión · 2026-12-18 · `feature/spec-023`
+- Coordinación aprueba o devuelve con nota. Solo quien pidió la pieza puede darle salida directa cuando las reglas lo permiten.
+  Las entregas y métricas de Instagram, Facebook y TikTok se simulan localmente. P13 usa `conversaciones_api::ConsultaCanales`.
+- La decisión conserva los destinos validados. Si cambiaron, se revierte con 409. Un pedido repetido de destinos o de reglas
+  conserva el cambio posterior de otra persona. Las horas explícitas en el pasado se rechazan y omitir la hora permite publicar ya.
+- Pruebas negativas en PostgreSQL 18 desechable. Sin comprobar el autor, `solo_quien_pidio_la_pieza_puede_darle_salida_directa`
+  obtuvo 200 cuando esperaba 403. Sin RLS en `publicacion_destinos`, `cada_empresa_ve_lo_suyo_y_nadie_borra` vio una fila ajena
+  cuando esperaba cero. Ambas pasaron con las protecciones activas.
+- `scripts/verificar.sh --rapido` salió en 0. Se comprobaron las 13 rutas nuevas con `apps/api/tests/sentencias.rs`.
+  Al evitar la segunda carga de la pieza, el reintento manual bajó de 38 a 29 viajes en la prueba con un destino.
+- **P3-A pendiente.** La devolución conserva la nota y el historial. Para regenerar la misma publicación, falta resolver cómo
+  actualizar su contenido sin debilitar los permisos que protege la spec 012. El E2E actual devuelve una pieza y aprueba otra.
+  F23 queda pendiente de ese recorrido, la revisión independiente y la verificación completa.
