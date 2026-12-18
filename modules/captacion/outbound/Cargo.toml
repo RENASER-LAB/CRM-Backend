@@ -1,0 +1,19 @@
+[package]
+name = "captacion-outbound"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+kernel.workspace = true
+captacion-application.workspace = true
+campanas-api.workspace = true
+eventos-api.workspace = true
+seguimiento-api.workspace = true
+conversaciones-api.workspace = true
+webhooks-api.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true
