@@ -262,6 +262,20 @@ async fn salida(pool: &PgPool, empresa: &str) -> Vec<(String, bool, String)> {
         .unwrap()
 }
 
+/// Comprueba por HTTP que la campaña sigue en borrador antes y después de subir la página sin aprobar.
+async fn exigir_landing_publicada(app: &Router, admin: &str, ruta: &str) {
+    let (s, r, _) = pedir_como(app, Some(admin), Method::POST, &format!("{ruta}/publicar"), None).await;
+    assert_eq!(
+        (s, r["error"]["codigo"].as_str()),
+        (StatusCode::CONFLICT, Some("falta_para_publicar")),
+        "{r}"
+    );
+    let (s, ficha, _) = pedir_como(app, Some(admin), Method::GET, ruta, None).await;
+    assert_eq!(s, StatusCode::OK, "{ficha}");
+    assert_eq!(ficha["estado"], "borrador");
+}
+
+/// Recorre la landing del cuestionario y comprueba que los reintentos conservan un solo registro.
 #[tokio::test]
 async fn la_campana_recorre_sus_seis_pasos_se_publica_y_registra_parcial_completo_y_repetido() {
     let Some((app, pool)) = app_con_capturas().await else {
@@ -303,6 +317,9 @@ async fn la_campana_recorre_sus_seis_pasos_se_publica_y_registra_parcial_complet
     );
     let (s, ficha, _) = pedir(Method::PUT, "/landing", Some(landing(1, preguntas_iniciales()))).await;
     assert_eq!(s, StatusCode::OK, "{ficha}");
+    // Aceptación: 024-A3
+    // El cuestionario necesita los seis pasos incluso antes de subir el primer archivo (#104).
+    exigir_landing_publicada(&app, &e.admin, &ruta).await;
     // Aceptación: 024-A4
     let (s, r, _) = pedir(Method::POST, "/pasos/aprobar", None).await;
     assert_eq!(
@@ -319,13 +336,7 @@ async fn la_campana_recorre_sus_seis_pasos_se_publica_y_registra_parcial_complet
     )
     .await;
     assert_eq!(s, StatusCode::OK);
-    // Aceptación: 024-A3
-    let (s, r, _) = pedir(Method::POST, "/publicar", None).await;
-    assert_eq!(
-        (s, r["error"]["codigo"].as_str()),
-        (StatusCode::CONFLICT, Some("falta_para_publicar")),
-        "{r}"
-    );
+    exigir_landing_publicada(&app, &e.admin, &ruta).await;
     let (s, ficha, _) = pedir(Method::POST, "/landing/revision", None).await;
     assert_eq!(
         (s, ficha["pasos"]["actual"].as_u64()),
@@ -834,6 +845,15 @@ async fn el_receptor_responde_404_uniforme_413_y_422_sin_revelar_nada() {
     assert_eq!(s, StatusCode::NOT_FOUND, "no existe POST /l/{{codigo}}/etapas");
 }
 
+/// Representa el formulario de Meta de A83, con sus preguntas en un paso y sin archivo de página.
+fn formulario_meta(version: i64, mut preguntas: Value) -> Value {
+    preguntas[2]["paso"] = json!(1);
+    let mut datos = landing(version, preguntas);
+    datos["registro"] = json!("formulario");
+    datos["filtro"] = json!(false);
+    datos
+}
+
 /// El bloqueo de la campaña serializa publicar y editar. Reintentar tras un conflicto ya debe retirar la pregunta.
 #[tokio::test]
 async fn publicar_y_editar_a_la_vez_conserva_la_historia_de_la_pregunta() {
@@ -854,7 +874,7 @@ async fn publicar_y_editar_a_la_vez_conserva_la_historia_de_la_pregunta() {
         Some(&e.admin),
         Method::PUT,
         &ruta_landing,
-        Some(landing(1, preguntas_iniciales())),
+        Some(formulario_meta(1, preguntas_iniciales())),
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{ficha}");
@@ -870,7 +890,7 @@ async fn publicar_y_editar_a_la_vez_conserva_la_historia_de_la_pregunta() {
             Some(&e.admin),
             Method::PUT,
             &ruta_landing,
-            Some(landing(v, preguntas.clone())),
+            Some(formulario_meta(v, preguntas.clone())),
         )
     };
     let (alta, edicion) = tokio::join!(

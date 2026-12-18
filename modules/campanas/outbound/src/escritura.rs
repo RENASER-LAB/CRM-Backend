@@ -8,8 +8,8 @@ use campanas_application::{
     CambioGuardado, Comprobacion, DatosLanding, ErrorGuardar, GuardarCampanas, NuevaCampana, PasoCompletado,
 };
 use campanas_domain::{
-    Clave, ErrorCampanas, EstadoCampana, LandingParaPublicar, Operacion, Pregunta, falta_para_publicar,
-    plan_de_preguntas, puede_editar_datos,
+    Clave, ErrorCampanas, EstadoCampana, LandingParaPublicar, Operacion, Pregunta, Registro,
+    falta_para_publicar, plan_de_preguntas, puede_editar_datos,
 };
 use kernel::{Autor, CampanaId, EmpresaId, ErrorAlmacen, PreguntaId, UsuarioId};
 use plataforma::bd::{error_almacen, transaccion_de, viola_foranea, viola_unica};
@@ -81,7 +81,7 @@ const SQL_PUBLICAR_LANDING: &str = "UPDATE campanas.landings l SET publicada_en 
     WHERE l.empresa_id = $1 AND l.campana_id = $2 AND p.empresa_id = l.empresa_id AND p.campana_id = l.campana_id
       AND p.paso = 'aprobar' AND l.archivo_aprobado_id = l.archivo_id
       AND l.abrio_en >= p.completado_en AND l.meta_visto_en >= p.completado_en AND l.prueba_en >= p.completado_en";
-const SQL_LANDING_PARA_PUBLICAR: &str = "SELECT archivo_id IS NOT NULL,
+const SQL_LANDING_PARA_PUBLICAR: &str = "SELECT registro, archivo_id IS NOT NULL,
         publicada_en IS NOT NULL AND archivo_aprobado_id IS NOT NULL AND archivo_aprobado_id = archivo_id,
         consentimiento IS NOT NULL
     FROM campanas.landings WHERE empresa_id = $1 AND campana_id = $2 FOR UPDATE";
@@ -553,7 +553,7 @@ impl GuardarCampanas for EscrituraCampanasPg {
         Ok(())
     }
 
-    /// Bajo el candado: la transición del dominio y, al publicar, lo que falta según la landing leída ahí.
+    /// Lee el registro y el archivo bajo el candado de la campaña para que el dominio decida si se puede publicar.
     async fn cambiar_estado(
         &self,
         autor: &Autor,
@@ -567,17 +567,22 @@ impl GuardarCampanas for EscrituraCampanasPg {
         let nuevo = match hacia {
             EstadoCampana::Publicada => {
                 let nuevo = estado.publicar()?;
-                let landing: Option<(bool, bool, bool)> = sqlx::query_as(SQL_LANDING_PARA_PUBLICAR)
+                let landing: Option<(String, bool, bool, bool)> = sqlx::query_as(SQL_LANDING_PARA_PUBLICAR)
                     .bind(empresa.valor())
                     .bind(campana.valor())
                     .fetch_optional(&mut *tx)
                     .await
                     .map_err(error_almacen)?;
-                let landing = landing.map(|(con_pagina, publicada, consentimiento)| LandingParaPublicar {
-                    con_pagina,
-                    publicada,
-                    consentimiento,
-                });
+                let landing = match landing {
+                    Some((registro, con_archivo, publicada, consentimiento)) => Some(LandingParaPublicar {
+                        registro: Registro::desde_texto(&registro)
+                            .ok_or_else(|| ErrorAlmacen::Interno("registro desconocido".into()))?,
+                        con_archivo,
+                        publicada,
+                        consentimiento,
+                    }),
+                    None => None,
+                };
                 let motivos = falta_para_publicar(cuenta_conectada, frase.as_deref(), landing);
                 if !motivos.is_empty() {
                     return Err(ErrorCampanas::FaltaParaPublicar(motivos).into());

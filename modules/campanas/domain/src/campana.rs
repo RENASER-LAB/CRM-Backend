@@ -1,6 +1,7 @@
 //! La campaña: sus datos, su estado (`borrador` → `publicada` → `terminada`) y lo que falta para publicarla, como
 //! `faltaParaPublicar` del frontend (R11). Los datos solo se editan en borrador (R5); el cuestionario sigue la regla de R7.
 
+use crate::cuestionario::Registro;
 use crate::error::{ErrorCampanas, dato};
 use time::Date;
 
@@ -113,16 +114,17 @@ pub fn puede_editar_datos(estado: EstadoCampana) -> Result<(), ErrorCampanas> {
 /// Lo que se mira de la landing para publicar la campaña.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LandingParaPublicar {
-    /// Tiene página (un archivo). La de una campaña solo por Meta no tiene y no exige los seis pasos (A83).
-    pub con_pagina: bool,
+    /// La forma de registro y el archivo distinguen el formulario de Meta del cuestionario aún sin página.
+    pub registro: Registro,
+    pub con_archivo: bool,
     /// La landing está Publicada (los seis pasos).
     pub publicada: bool,
     /// La casilla de consentimiento es válida y cubre al menos una finalidad por un canal.
     pub consentimiento: bool,
 }
 
-/// Los motivos que faltan para publicar (vacío = se puede): cuenta conectada, nombre, frase y, si tiene landing, su
-/// consentimiento y (si tiene página) que esté Publicada. Sin landing (solo WhatsApp) no se pide nada de la página.
+/// Exige consentimiento para toda landing. Solo el formulario de Meta sin archivo omite los seis pasos (A83).
+/// Una campaña de WhatsApp puede prescindir de la landing.
 pub fn falta_para_publicar(
     cuenta_conectada: bool,
     frase: Option<&str>,
@@ -136,7 +138,8 @@ pub fn falta_para_publicar(
         motivos.push("Escribe la frase de WhatsApp.".to_owned());
     }
     if let Some(l) = landing {
-        if l.con_pagina && !l.publicada {
+        let solo_meta = l.registro == Registro::Formulario && !l.con_archivo;
+        if !solo_meta && !l.publicada {
             motivos.push("La landing todavía no está Publicada: completa sus seis pasos.".to_owned());
         }
         if !l.consentimiento {
@@ -185,13 +188,15 @@ mod pruebas {
         assert_eq!((d.nombre.as_str(), d.frase), ("Taller", None));
     }
 
+    /// Contrasta los dos modos de registro con y sin archivo al llamar a `falta_para_publicar`.
     #[test]
     fn falta_para_publicar_da_los_motivos() {
         // Aceptación: 024-A3
         // Aceptación: 024-A44
         // Aceptación: 024-A83
         let lista = Landing {
-            con_pagina: true,
+            registro: Registro::Cuestionario,
+            con_archivo: true,
             publicada: true,
             consentimiento: true,
         };
@@ -213,10 +218,22 @@ mod pruebas {
             falta_para_publicar(true, Some("Hola"), Some(sin_casilla)).len(),
             1
         );
+        let sin_archivo = Landing {
+            con_archivo: false,
+            ..sin_pasos
+        };
+        assert_eq!(
+            falta_para_publicar(true, Some("Hola"), Some(sin_archivo)).len(),
+            1
+        );
+        let formulario = Landing {
+            registro: Registro::Formulario,
+            ..sin_pasos
+        };
+        assert_eq!(falta_para_publicar(true, Some("Hola"), Some(formulario)).len(), 1);
         let solo_meta = Landing {
-            con_pagina: false,
-            publicada: false,
-            consentimiento: true,
+            con_archivo: false,
+            ..formulario
         };
         assert!(falta_para_publicar(true, Some("Hola"), Some(solo_meta)).is_empty());
         assert_eq!(falta_para_publicar(false, None, None).len(), 2);
