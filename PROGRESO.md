@@ -249,4 +249,11 @@ Corto a propósito: lo viejo se borra (queda en git).
   destinos antes de aprobar y las operaciones de cancelar o reintentar.
 - **P3-A pendiente.** La devolución conserva la nota y el historial. Para regenerar la misma publicación, falta resolver cómo
   actualizar su contenido sin debilitar los permisos que protege la spec 012. El E2E actual devuelve una pieza y aprueba otra.
-  F23 queda pendiente de ese recorrido, la revisión independiente y la verificación completa.
+  F23 queda pendiente de ese recorrido y de la decisión de reprogramación.
+- En `ff7c2f5`, el 18 de diciembre, la verificación rápida, la completa y el E2E local salieron en 0. Se ejecutaron
+  1.663 pruebas y 40 repeticiones de concurrencia. El arnés registró 293 escenarios con prueba y 214 marcas de seguridad.
+  Se revisaron los cambios con otro modelo y un verificador independiente comprobó la ejecución.
+- La prueba de auditoría compara el rol antes y después de un fallo (#93). El E2E exige un 422 para el flyer que supera
+  el tope de Facebook, una sola aprobación de la imagen válida y una sola entrega por red en el simulador (#100).
+- ZAP solo informó respuestas 4xx. Las 20.055 líneas del registro incluyen los 11 fallos de correo esperados y ningún
+  pánico. La revisión de concurrencia dejó #91 pendiente de reproducir. Ninguna entrega salió a una red real.
