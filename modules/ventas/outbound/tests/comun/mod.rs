@@ -30,18 +30,18 @@ pub async fn migrar_todo(dueno: &PgPool, ventas_hasta: Option<i64>) {
     for (migraciones, esquema) in modulos {
         bd::migrar(dueno, migraciones, esquema).await.unwrap();
     }
+    bd::migrar(
+        dueno,
+        conversaciones_outbound::migraciones(),
+        conversaciones_outbound::ESQUEMA,
+    )
+    .await
+    .unwrap();
     bd::migrar_hasta(
         dueno,
         publicaciones_outbound::migraciones(),
         publicaciones_outbound::ESQUEMA,
         publicaciones_outbound::ANTES_DE_CAMPANAS,
-    )
-    .await
-    .unwrap();
-    bd::migrar(
-        dueno,
-        conversaciones_outbound::migraciones(),
-        conversaciones_outbound::ESQUEMA,
     )
     .await
     .unwrap();

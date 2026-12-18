@@ -16,6 +16,7 @@ mod pedidos;
 mod prompts;
 mod reglas_red;
 mod render;
+mod salida;
 
 pub use auditoria_pedido::AuditoriaPedidoPg;
 pub use cola::ColaPedidosIa;
@@ -31,10 +32,15 @@ pub use pedidos::PedidosDeIa;
 pub use prompts::PromptsEmbebidos;
 pub use reglas_red::ReglasRedPg;
 pub use render::{ReintentoRender, RenderHttp};
+pub use salida::{
+    CanalesDeChats, ColaSalidasPg, EscrituraSalidaPg, Falla, LecturaSalidasPg, RedSimulada, ZONA_POR_DEFECTO,
+    fallas_desde_json,
+};
 
 use sqlx::migrate::Migrator;
 
-/// Las migraciones del módulo. Corren después de las de empresas (marcas) y de archivos, a las que apuntan sus tablas.
+/// Las migraciones del módulo. Corren después de las de empresas (marcas), usuarios, archivos y conversaciones (canales, spec 023),
+/// a las que apuntan sus tablas.
 pub fn migraciones() -> Migrator {
     sqlx::migrate!("./migrations")
 }
@@ -42,5 +48,5 @@ pub fn migraciones() -> Migrator {
 /// Esquema propio del módulo (ARCH-04).
 pub const ESQUEMA: &str = "publicaciones";
 
-/// Hasta la 0005 basta para seguimiento. La 0007 de la 023 requiere canales y la 0008 requiere campañas.
-pub const ANTES_DE_CAMPANAS: i64 = 5;
+/// Con los canales creados se aplican los destinos hasta la 0007. La 0008 espera a que existan las campañas.
+pub const ANTES_DE_CAMPANAS: i64 = 7;
