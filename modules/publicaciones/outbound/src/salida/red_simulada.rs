@@ -59,6 +59,7 @@ const fn una_vez() -> u32 {
 }
 
 impl Falla {
+    /// Indica cuántas entregas deben fallar antes de simular el éxito.
     fn veces(self) -> u32 {
         match self {
             Self::Rechazar { veces }

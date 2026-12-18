@@ -106,6 +106,7 @@ pub struct EscrituraSalidaPg {
 }
 
 impl EscrituraSalidaPg {
+    /// Comparte el pool con ReglasRedPg para validar y guardar cada decisión.
     pub fn nuevo(pool: PgPool) -> Self {
         Self {
             reglas_red: ReglasRedPg::nuevo(pool.clone()),

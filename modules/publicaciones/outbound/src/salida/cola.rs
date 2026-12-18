@@ -100,6 +100,7 @@ pub struct ColaSalidasPg {
 }
 
 impl ColaSalidasPg {
+    /// Comparte la conexión del servicio con los comandos del trabajador.
     pub fn nuevo(pool: PgPool) -> Self {
         Self { pool }
     }
@@ -145,6 +146,7 @@ struct FilaReclamada {
 }
 
 impl FilaReclamada {
+    /// Convierte el reclamo de PostgreSQL en los datos que recibe el publicador.
     fn a_reclamado(self) -> Result<DestinoReclamado, ErrorAlmacen> {
         Ok(DestinoReclamado {
             empresa: EmpresaId::desde(self.empresa_id),

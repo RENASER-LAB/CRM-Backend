@@ -234,9 +234,11 @@ impl PoliticaDeReintento {
         }
     }
 
+    /// Da el tope de entregas que usa el publicador al verificar.
     pub fn max_intentos(&self) -> u16 {
         self.max_intentos
     }
+    /// Da la espera antes de buscar en la red una entrega incierta.
     pub fn espera_para_verificar(&self) -> Duration {
         self.espera_para_verificar
     }

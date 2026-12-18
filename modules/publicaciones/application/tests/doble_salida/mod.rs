@@ -105,14 +105,17 @@ pub struct Guardado {
 pub struct AlmacenFalso(pub Arc<Mutex<Guardado>>);
 
 impl AlmacenFalso {
+    /// Carga una pieza en memoria para cada prueba del servicio.
     pub fn con(pieza: PiezaParaDecidir) -> Self {
         let a = Self::default();
         a.0.lock().unwrap().piezas.insert(PUB, pieza);
         a
     }
+    /// Obtiene una copia para comprobar el efecto del último comando.
     pub fn pieza_(&self) -> PiezaParaDecidir {
         self.0.lock().unwrap().piezas[&PUB].clone()
     }
+    /// Recupera en orden las acciones registradas por los comandos.
     pub fn acciones(&self) -> Vec<&'static str> {
         self.0
             .lock()
@@ -125,6 +128,7 @@ impl AlmacenFalso {
 }
 
 impl CargarSalida for AlmacenFalso {
+    /// Busca la publicación en la empresa antes de decidir.
     async fn pieza(
         &self,
         empresa: EmpresaId,
@@ -134,6 +138,7 @@ impl CargarSalida for AlmacenFalso {
             .then(|| self.0.lock().unwrap().piezas.get(&p).cloned())
             .flatten())
     }
+    /// Reconstruye las reglas que dejaron los comandos de Coordinación.
     async fn reglas(&self, _: EmpresaId) -> Result<ReglasAprobacion, ErrorAlmacen> {
         let e = self.0.lock().unwrap();
         Ok(
@@ -147,6 +152,7 @@ impl CargarSalida for AlmacenFalso {
 }
 
 impl DecidirPublicacion for AlmacenFalso {
+    /// Simula la aprobación atómica y una posible carrera con otra decisión.
     async fn aprobar(&self, a: Aprobacion) -> Result<Vec<DestinoGuardado>, ErrorDecidir> {
         let mut e = self.0.lock().unwrap();
         e.decisiones += 1;
@@ -176,6 +182,7 @@ impl DecidirPublicacion for AlmacenFalso {
         e.auditoria.push(a.auditoria);
         Ok(destinos)
     }
+    /// Cancela los destinos y guarda la revisión devuelta junto con su nota.
     async fn devolver(&self, d: Devolucion) -> Result<Vec<DestinoGuardado>, ErrorDecidir> {
         let mut e = self.0.lock().unwrap();
         e.decisiones += 1;
@@ -199,6 +206,7 @@ impl DecidirPublicacion for AlmacenFalso {
 }
 
 impl GuardarDestinos for AlmacenFalso {
+    /// Reemplaza los destinos y asigna ids estables para probar los cambios.
     async fn fijar(&self, f: FijarDestinos) -> Result<Vec<DestinoGuardado>, ErrorDestinos> {
         let mut e = self.0.lock().unwrap();
         let mut pieza = e.piezas[&f.publicacion].clone();
@@ -219,6 +227,7 @@ impl GuardarDestinos for AlmacenFalso {
         e.auditoria.push(f.auditoria);
         Ok(destinos)
     }
+    /// Aplica la transición solo si el destino conserva el estado leído.
     async fn mover(&self, m: Movimiento) -> Result<DestinoGuardado, ErrorDestinos> {
         let mut e = self.0.lock().unwrap();
         let mut pieza = e.piezas[&m.publicacion].clone();
@@ -238,6 +247,7 @@ impl GuardarDestinos for AlmacenFalso {
 }
 
 impl GuardarReglasAprobacion for AlmacenFalso {
+    /// Guarda el formato en memoria para la próxima consulta de reglas.
     async fn fijar_formato(
         &self,
         _: EmpresaId,
@@ -251,6 +261,7 @@ impl GuardarReglasAprobacion for AlmacenFalso {
         e.auditoria.push(a);
         Ok(())
     }
+    /// Actualiza el interruptor sin borrar los formatos ya configurados.
     async fn fijar_revisar_todo(
         &self,
         _: EmpresaId,
@@ -265,6 +276,7 @@ impl GuardarReglasAprobacion for AlmacenFalso {
 }
 
 impl ComandoRepetido for AlmacenFalso {
+    /// Busca el par acción y entidad preparado para probar repeticiones.
     async fn ya_hecho(
         &self,
         _: EmpresaId,
@@ -276,6 +288,7 @@ impl ComandoRepetido for AlmacenFalso {
 }
 
 impl CargarReglaRed for AlmacenFalso {
+    /// Entrega al validador una regla fija para la red solicitada.
     async fn regla(
         &self,
         _: EmpresaId,
@@ -292,12 +305,14 @@ impl CargarReglaRed for AlmacenFalso {
 pub struct EmpresaFalsa(pub Option<bool>);
 
 impl EstadoDeEmpresa for EmpresaFalsa {
+    /// Devuelve la disponibilidad elegida para probar los permisos de la empresa.
     async fn esta_activa(&self, empresa: EmpresaId) -> Result<Option<bool>, ErrorAlmacen> {
         Ok(if empresa == EMPRESA { self.0 } else { Some(true) })
     }
 }
 
 impl ZonaDeEmpresa for EmpresaFalsa {
+    /// Usa la hora de Lima en las consultas de calendario.
     async fn zona_horaria(&self, _: EmpresaId) -> Result<String, ErrorAlmacen> {
         Ok("America/Lima".into())
     }
@@ -321,6 +336,7 @@ pub fn canal(id: CanalId, red: Plataforma) -> CanalDeSalida {
 pub struct CanalesFalsos(pub Arc<Mutex<HashMap<CanalId, CanalDeSalida>>>);
 
 impl Default for CanalesFalsos {
+    /// Prepara dos cuentas de la marca con canal para probar sus destinos.
     fn default() -> Self {
         let mut m = HashMap::new();
         m.insert(CANAL_IG, canal(CANAL_IG, Plataforma::Instagram));
@@ -330,12 +346,14 @@ impl Default for CanalesFalsos {
 }
 
 impl CanalesFalsos {
+    /// Modifica una cuenta antes de validar o publicar su destino.
     pub fn cambiar(&self, id: CanalId, f: impl FnOnce(&mut CanalDeSalida)) {
         f(self.0.lock().unwrap().get_mut(&id).unwrap());
     }
 }
 
 impl LeerCanales for CanalesFalsos {
+    /// Devuelve la cuenta solicitada si pertenece a la empresa de prueba.
     async fn canal(&self, empresa: EmpresaId, id: CanalId) -> Result<Option<CanalDeSalida>, ErrorAlmacen> {
         Ok((empresa == EMPRESA)
             .then(|| self.0.lock().unwrap().get(&id).cloned())
@@ -348,6 +366,7 @@ impl LeerCanales for CanalesFalsos {
 pub struct VisiblesFalsas(pub MarcasVisibles);
 
 impl LeerMarcasVisibles for VisiblesFalsas {
+    /// Reproduce el filtro de marcas que usa el caso de uso.
     async fn marcas_visibles(&self, _: EmpresaId, _: UsuarioId) -> Result<MarcasVisibles, ErrorAlmacen> {
         Ok(self.0.clone())
     }
@@ -358,12 +377,14 @@ impl LeerMarcasVisibles for VisiblesFalsas {
 pub struct RelojFijo(pub Arc<Mutex<time::Duration>>);
 
 impl RelojFijo {
+    /// Adelanta el reloj sin esperar a que venza un reintento.
     pub fn avanzar(&self, d: time::Duration) {
         *self.0.lock().unwrap() += d;
     }
 }
 
 impl Reloj for RelojFijo {
+    /// Suma los avances a la hora fija de la prueba.
     fn ahora(&self) -> OffsetDateTime {
         ahora() + *self.0.lock().unwrap()
     }
@@ -385,6 +406,7 @@ pub struct EnCola {
 pub struct ColaFalsa(pub Arc<Mutex<(EnCola, PiezaParaPublicar, Vec<Registro>, Vec<Metricas>)>>);
 
 impl ColaFalsa {
+    /// Prepara una pieza y un destino para simular el trabajo del publicador.
     pub fn nueva(red: Plataforma, estado: Estado, texto: &str) -> Self {
         let reclamado = DestinoReclamado {
             empresa: EMPRESA,
@@ -414,23 +436,28 @@ impl ColaFalsa {
         };
         Self(Arc::new(Mutex::new((en_cola, pieza, Vec::new(), Vec::new()))))
     }
+    /// Copia el destino para comprobar cómo terminó la vuelta.
     pub fn destino(&self) -> EnCola {
         self.0.lock().unwrap().0.clone()
     }
+    /// Fija el estado inicial y los intentos antes de verificar o reclamar.
     pub fn poner(&self, estado: EstadoDestino, intentos: u16) {
         let mut g = self.0.lock().unwrap();
         g.0.estado = estado;
         g.0.reclamado.intentos = intentos;
     }
+    /// Copia las transiciones para comprobar su orden y su auditoría.
     pub fn registros(&self) -> Vec<Registro> {
         self.0.lock().unwrap().2.clone()
     }
+    /// Obtiene las cifras que dejó el trabajador al medir.
     pub fn metricas(&self) -> Vec<Metricas> {
         self.0.lock().unwrap().3.clone()
     }
 }
 
 impl ColaSalidas for ColaFalsa {
+    /// Trata el destino en publicación como un arriendo que venció.
     async fn arriendos_vencidos(
         &self,
         _: OffsetDateTime,
@@ -442,6 +469,7 @@ impl ColaSalidas for ColaFalsa {
             .into_iter()
             .collect())
     }
+    /// Reclama por el dominio y cuenta el intento cuando procede.
     async fn reclamar(
         &self,
         _: OffsetDateTime,
@@ -457,9 +485,11 @@ impl ColaSalidas for ColaFalsa {
             Err(_) => Ok(None),
         }
     }
+    /// Entrega la pieza asociada al único reclamo de la prueba.
     async fn pieza(&self, _: EmpresaId, _: PublicacionId) -> Result<Option<PiezaParaPublicar>, ErrorAlmacen> {
         Ok(Some(self.0.lock().unwrap().1.clone()))
     }
+    /// Aplica el registro si el estado todavía coincide y conserva el historial.
     async fn registrar(&self, r: Registro) -> Result<bool, ErrorAlmacen> {
         let mut g = self.0.lock().unwrap();
         if g.0.estado != r.desde {
@@ -478,6 +508,7 @@ impl ColaSalidas for ColaFalsa {
         g.2.push(r);
         Ok(true)
     }
+    /// Devuelve el destino incierto para que el publicador lo compruebe.
     async fn por_verificar(&self, _: OffsetDateTime, _: u16) -> Result<Vec<DestinoReclamado>, ErrorAlmacen> {
         let g = self.0.lock().unwrap();
         Ok((g.0.estado == EstadoDestino::SinConfirmar)
@@ -485,6 +516,7 @@ impl ColaSalidas for ColaFalsa {
             .into_iter()
             .collect())
     }
+    /// Selecciona la entrega publicada solo si todavía faltan sus métricas.
     async fn por_medir(
         &self,
         _: Date,
@@ -502,6 +534,7 @@ impl ColaSalidas for ColaFalsa {
             _ => vec![],
         })
     }
+    /// Anota la medición para excluirla de la próxima vuelta.
     async fn guardar_metricas(&self, _: &DestinoPorMedir, _: Date, m: Metricas) -> Result<(), ErrorAlmacen> {
         self.0.lock().unwrap().3.push(m);
         Ok(())
@@ -513,15 +546,18 @@ impl ColaSalidas for ColaFalsa {
 pub struct RedFalsa(pub Arc<Mutex<(Vec<ResultadoPublicacion>, u32, bool)>>);
 
 impl RedFalsa {
+    /// Define las entregas del guion y si la búsqueda encontrará la incierta.
     pub fn con(guion: Vec<ResultadoPublicacion>, encuentra: bool) -> Self {
         Self(Arc::new(Mutex::new((guion, 0, encuentra))))
     }
+    /// Cuenta cuántas veces el publicador llamó al simulador.
     pub fn entregas(&self) -> u32 {
         self.0.lock().unwrap().1
     }
 }
 
 impl PublicarEnRed for RedFalsa {
+    /// Avanza por el guion y repite la última respuesta al agotarlo.
     async fn publicar(&self, _: &SolicitudPublicacion) -> ResultadoPublicacion {
         let mut g = self.0.lock().unwrap();
         let i = (g.1 as usize).min(g.0.len() - 1);
@@ -531,6 +567,7 @@ impl PublicarEnRed for RedFalsa {
 }
 
 impl VerificarEnRed for RedFalsa {
+    /// Devuelve un hallazgo solo si el guion confirmó la entrega.
     async fn buscar_reciente(&self, _: Plataforma, _: &str, _: &str) -> Option<Hallazgo> {
         self.0.lock().unwrap().2.then(|| Hallazgo {
             id_externo: "sim-encontrada".into(),
@@ -540,6 +577,7 @@ impl VerificarEnRed for RedFalsa {
 }
 
 impl MedirEnRed for RedFalsa {
+    /// Da cifras fijas para comprobar qué guarda el trabajador.
     async fn medir(&self, _: Plataforma, _: &str, _: &str, _: Date) -> Option<Metricas> {
         Some(Metricas {
             alcance: 10,

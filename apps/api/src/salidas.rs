@@ -171,6 +171,7 @@ pub fn trabajador_de_salidas(
 mod pruebas {
     use super::*;
 
+    /// Prepara el modo y los fallos que config_salidas entrega al simulador.
     fn publicar(modo: ModoPublicar, fallas: &str) -> Publicar {
         Publicar {
             modo,

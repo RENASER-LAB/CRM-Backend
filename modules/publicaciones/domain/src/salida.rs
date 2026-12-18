@@ -254,6 +254,7 @@ mod pruebas {
         Err(_) => OffsetDateTime::UNIX_EPOCH,
     };
 
+    /// Arma la pieza que recibe validar_salida con las imágenes de la prueba.
     fn pieza<'a>(formato: &'a str, texto: &'a str, laminas: &'a [bool]) -> PiezaParaSalir<'a> {
         PiezaParaSalir {
             formato,
@@ -264,6 +265,7 @@ mod pruebas {
         }
     }
 
+    /// Prepara un destino conectado para probar las restricciones de cada red.
     fn destino(red: Plataforma, ubicacion: Ubicacion) -> DestinoParaSalir {
         DestinoParaSalir {
             canal: "@escuela".into(),
@@ -276,6 +278,7 @@ mod pruebas {
         }
     }
 
+    /// Ejecuta validar_salida con el reloj fijo para comparar las faltas.
     fn faltas(p: &PiezaParaSalir<'_>, d: &[DestinoParaSalir], hora: OffsetDateTime) -> Vec<Falta> {
         validar_salida(p, d, hora, AHORA).err().unwrap_or_default()
     }

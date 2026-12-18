@@ -263,6 +263,7 @@ pub struct FilaDto {
 }
 
 impl FilaDto {
+    /// Convierte la misma fila para el calendario con choques y para las salidas fallidas.
     pub fn de(f: FilaCalendario, choque: Option<bool>) -> Self {
         Self {
             destino_id: f.destino.valor(),

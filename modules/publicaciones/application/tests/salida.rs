@@ -20,10 +20,12 @@ use uuid::Uuid;
 
 type Servicio = ServicioSalida<AlmacenFalso, EmpresaFalsa, CanalesFalsos, VisiblesFalsas, RelojFijo>;
 
+/// Arma el servicio con las dos cuentas de prueba de servicio_con.
 fn servicio(almacen: &AlmacenFalso) -> Servicio {
     servicio_con(almacen, CanalesFalsos::default(), EmpresaFalsa(Some(true)))
 }
 
+/// Conecta el almacén y los canales dados con el reloj fijo.
 fn servicio_con(almacen: &AlmacenFalso, canales: CanalesFalsos, empresa: EmpresaFalsa) -> Servicio {
     ServicioSalida::nuevo(
         almacen.clone(),
@@ -401,6 +403,7 @@ async fn con_la_empresa_suspendida_no_se_cambia_nada() {
 
 type Pub = Publicador<ColaFalsa, RedFalsa, CanalesFalsos, EmpresaFalsa, RelojFijo>;
 
+/// Configura los tiempos y el límite de intentos que usará el publicador.
 fn config(modo: ModoPublicacion) -> ConfigPublicador {
     ConfigPublicador {
         modo,
@@ -411,6 +414,7 @@ fn config(modo: ModoPublicacion) -> ConfigPublicador {
     }
 }
 
+/// Reúne la cola, la red y los canales falsos para probar una vuelta.
 fn publicador(cola: &ColaFalsa, red: &RedFalsa, canales: CanalesFalsos, reloj: &RelojFijo) -> Pub {
     Publicador::nuevo(
         cola.clone(),
@@ -660,6 +664,7 @@ async fn las_consultas_piden_ver_publicaciones() {
 struct LecturaVacia;
 
 impl publicaciones_application::ports::outbound::LeerSalidas for LecturaVacia {
+    /// Simula una pieza fuera de la vista de quien consulta.
     async fn salida(
         &self,
         _: kernel::EmpresaId,
@@ -669,6 +674,7 @@ impl publicaciones_application::ports::outbound::LeerSalidas for LecturaVacia {
     ) -> Result<Option<publicaciones_application::ports::outbound::SalidaVista>, kernel::ErrorAlmacen> {
         Ok(None)
     }
+    /// Devuelve un calendario vacío cuando el rango pasa la validación.
     async fn calendario(
         &self,
         _: kernel::EmpresaId,
@@ -680,6 +686,7 @@ impl publicaciones_application::ports::outbound::LeerSalidas for LecturaVacia {
     ) -> Result<Vec<publicaciones_application::ports::outbound::FilaCalendario>, kernel::ErrorAlmacen> {
         Ok(vec![])
     }
+    /// Simula una bandeja de fallos sin destinos.
     async fn no_salieron(
         &self,
         _: kernel::EmpresaId,
@@ -689,12 +696,14 @@ impl publicaciones_application::ports::outbound::LeerSalidas for LecturaVacia {
     ) -> Result<Vec<publicaciones_application::ports::outbound::FilaCalendario>, kernel::ErrorAlmacen> {
         Ok(vec![])
     }
+    /// Deja que la consulta de reglas use los valores iniciales.
     async fn reglas(
         &self,
         _: kernel::EmpresaId,
     ) -> Result<publicaciones_application::ports::outbound::ReglasGuardadas, kernel::ErrorAlmacen> {
         Ok((None, vec![]))
     }
+    /// Simula un destino invisible al consultar sus métricas.
     async fn metricas(
         &self,
         _: kernel::EmpresaId,

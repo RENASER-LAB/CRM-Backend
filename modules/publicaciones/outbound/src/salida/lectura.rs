@@ -95,6 +95,7 @@ pub struct LecturaSalidasPg {
 }
 
 impl LecturaSalidasPg {
+    /// Usa el pool del servicio para las consultas de salida por empresa.
     pub fn nuevo(pool: PgPool) -> Self {
         Self { pool }
     }
@@ -148,6 +149,7 @@ struct FilaDeCalendario {
 }
 
 impl FilaDeCalendario {
+    /// Pasa los datos y las horas locales al calendario y a las salidas fallidas.
     fn a_vista(self) -> FilaCalendario {
         FilaCalendario {
             destino: DestinoId::desde(self.id),

@@ -11,6 +11,7 @@ use publicaciones_outbound::{RedSimulada, fallas_desde_json};
 use std::time::Duration;
 use uuid::Uuid;
 
+/// Arma una entrega con una imagen y una clave nueva para el simulador.
 fn solicitud(red: Plataforma, cuenta: &str, texto: &str) -> SolicitudPublicacion {
     SolicitudPublicacion {
         clave_idempotencia: DestinoId::desde(Uuid::new_v4()),
@@ -26,6 +27,7 @@ fn solicitud(red: Plataforma, cuenta: &str, texto: &str) -> SolicitudPublicacion
     }
 }
 
+/// Activa los fallos del guion con un plazo breve para probar la espera.
 fn red(fallas: &str) -> RedSimulada {
     RedSimulada::nueva(fallas_desde_json(fallas).unwrap(), Duration::from_millis(200))
 }
