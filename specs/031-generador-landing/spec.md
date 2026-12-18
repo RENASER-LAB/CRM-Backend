@@ -43,3 +43,5 @@ Este recorrido depende del registro de B1. La lectura de Meta, las referencias y
 - El pedido conserva el permiso de generación reservado a Coordinación y Administración. La consulta requiere permiso para ver la campaña. La selección se restringe a la marca de esa campaña.
 - Se conserva una versión en edición y una aprobada (decisión X1). Se conserva el consentimiento en el primer paso (decisión 30) y la lista ordenada de ponentes (A67 a A69).
 - La aprobación para ensayar este bloque antes de integrar la fase 5 y la aceptación de diferencias visuales corresponden al dueño. No se avanza al código sin la primera.
+
+Ricardo autorizó el 18 de diciembre de 2026 «b2 con maestro en local» según el plan presentado. Pidió además mejorar la presentación de la página e incluir imágenes y movimiento. La composición y las interacciones las controla el kit. No se ejecutan instrucciones ni programas escritos por el modelo. La revisión visual final queda a cargo de Ricardo.

@@ -3,7 +3,7 @@
 ## Antes de implementar
 
 - [x] T001 Generador. Comprobar decisiones de la 024 y anotar recorridos en `spec.md`, criterios, contratos y fuentes en `plan.md`.
-- [ ] T002 Principal. Registrar en `spec.md` la autorización del dueño para el ensayo local hasta que la fase 5 esté en la rama principal.
+- [x] T002 Principal. Registrar en `spec.md` la autorización del dueño para el ensayo local hasta que la fase 5 esté en la rama principal.
 
 ## 1. Elegir datos y pedir la página
 
