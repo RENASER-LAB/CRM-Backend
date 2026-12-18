@@ -1157,3 +1157,209 @@ async fn un_403_al_devolver_la_ficha_no_deja_campanas_guardadas() {
     assert_eq!(l["datos"].as_array().unwrap().len(), 1);
     assert_eq!(l["datos"][0]["estado"], "borrador");
 }
+
+/// El trabajador usa su reserva real sobre PostgreSQL, con tiempo acotado para detectar si se detuvo.
+async fn esperar_generacion(app: &Router, token: &str, ruta: &str) -> Value {
+    for _ in 0..80 {
+        let (s, t, _) = pedir_como(app, Some(token), Method::GET, ruta, None).await;
+        assert_eq!(s, StatusCode::OK, "{t}");
+        if matches!(t["estado"].as_str(), Some("terminado" | "fallido" | "cancelado")) {
+            return t;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    Value::Null
+}
+
+/// Prueba la edición, reserva y publicación con la misma API, dos sesiones y una campaña ajena.
+#[tokio::test]
+async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo() {
+    let Some(pool) = comun::pool_migrado().await else {
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("generador-{}", Uuid::now_v7()));
+    let keycloak = comun::keycloak().await;
+    let configurar = |aviso| {
+        crm_api::aplicacion_completa(
+            pool.clone(),
+            std::time::Duration::from_secs(10),
+            keycloak.clone(),
+            Some(dir.clone()),
+            plataforma::config::Invitaciones::default(),
+            &plataforma::config::Captacion {
+                generador_local: true,
+                intervalo_salida: None,
+                ..Default::default()
+            },
+            aviso,
+        )
+        .unwrap()
+    };
+    let (app, _) = configurar(None);
+    let Base { e, campana } = base(&app).await;
+    let codigo = campana["codigo"].as_str().unwrap();
+    let c = format!(
+        "/v1/empresas/{}/campanas/{}",
+        e.empresa,
+        campana["id"].as_str().unwrap()
+    );
+    let recursos = format!("/v1/empresas/{}/marcas/{}/recursos", e.empresa, e.marca);
+    let (s, ponente, _) = pedir_como(
+        &app,
+        Some(&e.admin),
+        Method::POST,
+        &recursos,
+        Some(json!({"tipo":"ponente","nombre":"Ana","texto":"Docente del taller","tiene_permiso":true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{ponente}");
+    let (s, ficha, _) = pedir_como(
+        &app,
+        Some(&e.admin),
+        Method::PUT,
+        &format!("{c}/landing"),
+        Some(landing(1, preguntas_iniciales())),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{ficha}");
+    let ruta = format!("{c}/generaciones");
+    let pedido = json!({"clave":Uuid::now_v7(),"ponentes":[ponente["id"]],"indicaciones":"Estilos: energia"});
+    // Aceptación: 031-R1
+    // Seguridad: ni una sesión sin permiso ni una ajena generan archivos.
+    let ajeno = equipo(&app).await;
+    for (usuario, esperado) in [
+        (None, StatusCode::UNAUTHORIZED),
+        (Some(&e.marketing), StatusCode::FORBIDDEN),
+        (Some(&ajeno.admin), StatusCode::NOT_FOUND),
+    ] {
+        let (s, r, _) = pedir_como(
+            &app,
+            usuario.map(String::as_str),
+            Method::POST,
+            &ruta,
+            Some(pedido.clone()),
+        )
+        .await;
+        assert_eq!(s, esperado, "{r}");
+    }
+    let correo = comun::correo("coordinacion");
+    comun::agregar(&app, &e.empresa, &correo, "Coordinación de marketing").await;
+    let coord = format!("persona:{correo}");
+    let (s, trabajo, _) = pedir_como(&app, Some(&coord), Method::POST, &ruta, Some(pedido.clone())).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{trabajo}");
+    let (s, otro, _) = pedir_como(&app, Some(&e.admin), Method::POST, &ruta, Some(pedido.clone())).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{otro}");
+    assert_eq!(trabajo["id"], otro["id"]);
+    let t = format!("{ruta}/{}", trabajo["id"].as_str().unwrap());
+    let (s, r, _) = pedir_como(&app, Some(&e.admin), Method::POST, &format!("{t}/cancelar"), None).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["estado"], "cancelado");
+    let (s, r, _) = pedir_como(
+        &app,
+        Some(&e.admin),
+        Method::POST,
+        &format!("{t}/reintentar"),
+        Some(json!({"clave":Uuid::now_v7()})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{r}");
+    let t = format!("{ruta}/{}", r["id"].as_str().unwrap());
+    // Aceptación: 031-R2
+    for ids in [
+        json!([]),
+        json!([Uuid::now_v7()]),
+        json!([ponente["id"], ponente["id"]]),
+    ] {
+        let (s, r, _) = pedir_como(
+            &app,
+            Some(&e.admin),
+            Method::POST,
+            &ruta,
+            Some(json!({"clave":Uuid::now_v7(),"ponentes":ids})),
+        )
+        .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{r}");
+    }
+    let (cerrar, aviso) = tokio::sync::watch::channel(false);
+    let (app, trabajador) = configurar(Some(aviso));
+    // Aceptación: 031-R3
+    let fin = esperar_generacion(&app, &e.admin, &t).await;
+    assert_eq!(fin["estado"], "terminado", "{fin}");
+    assert_eq!(fin["etapa"], "listo");
+    let (s, zip) = crudo(
+        &app,
+        Method::GET,
+        &format!("{c}/landing/descargar"),
+        None,
+        Some(&e.admin),
+        vec![],
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(zip.starts_with("PK") && zip.contains("_fuentes/informe.json"));
+    let vista = format!("{c}/landing/vista-previa");
+    let (s, portada) = crudo(&app, Method::GET, &vista, None, Some(&e.admin), vec![]).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(
+        portada.contains("Taller de prueba")
+            && portada.contains("Docente del taller")
+            && portada.contains("rn-energia")
+    );
+    let (s, gracias) = crudo(
+        &app,
+        Method::GET,
+        &format!("{vista}?pagina=gracias"),
+        None,
+        Some(&e.admin),
+        vec![],
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(gracias.contains("data-kit=\"gracias\""));
+    // Aceptación: 031-R4
+    for paso in ["pasos/enlace", "pasos/aprobar"] {
+        let (s, r, _) = pedir_como(&app, Some(&e.admin), Method::POST, &format!("{c}/{paso}"), None).await;
+        assert_eq!(s, StatusCode::OK, "{r}");
+    }
+    let (_, prueba, _) = pedir_como(&app, Some(&e.admin), Method::POST, &format!("{c}/prueba"), None).await;
+    let marca = prueba["marca_prueba"].as_str().unwrap();
+    let publico = |ruta: &str| format!("/l/{codigo}/{ruta}?prueba={marca}");
+    for ruta in ["registro/", "gracias/", "privacidad/"] {
+        let (s, p) = crudo(&app, Method::GET, &publico(ruta), None, None, vec![]).await;
+        assert_eq!(s, StatusCode::OK, "{ruta}");
+        if ruta == "registro/" {
+            assert!(p.contains("name=\"acepta_privacidad\" required"));
+        }
+    }
+    for ruta in [
+        "_fuentes/informe.json",
+        "_fuentes/tema.css",
+        "../index.html",
+        "%2e%2e/index.html",
+    ] {
+        assert_eq!(
+            crudo(&app, Method::GET, &publico(ruta), None, None, vec![])
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+    }
+    let (s, r, _) = pedir_como(
+        &app,
+        Some(&coord),
+        Method::POST,
+        &format!("{t}/cambios"),
+        Some(json!({"clave":Uuid::now_v7(),"indicaciones":"Estilos: claros,premium"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{r}");
+    let fin = esperar_generacion(&app, &coord, &format!("{ruta}/{}", r["id"].as_str().unwrap())).await;
+    assert_eq!(fin["estado"], "terminado", "{fin}");
+    let (_, actual) = crudo(&app, Method::GET, &vista, None, Some(&e.admin), vec![]).await;
+    assert!(actual.contains("class=\"rn-claros "));
+    let (_, vigente) = crudo(&app, Method::GET, &publico(""), None, None, vec![]).await;
+    assert!(vigente == portada);
+    cerrar.send(true).unwrap();
+    trabajador.unwrap().await.unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}

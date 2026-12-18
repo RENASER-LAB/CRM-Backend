@@ -1,6 +1,6 @@
-//! Seguridad de la base de la spec 024 (B1) con `crm_app` contra PostgreSQL 18: seguridad por fila de cada tabla nueva (una
+//! Seguridad de la base de la spec 024 (B1 y B2) con `crm_app` contra PostgreSQL 18: seguridad por fila de cada tabla nueva (una
 //! empresa no ve ni cambia lo de otra; sin empresa no se ve nada), `crm_app` sin `DELETE` ni dueño, la política de lectura pública
-//! por código (plan §4.8: sus cuatro pruebas), el `CHECK` del descarte de un hallazgo y las 13 tablas de este bloque. Necesitan la base de prueba; sin ella se
+//! por código (plan §4.8: sus cuatro pruebas), el `CHECK` del descarte de un hallazgo y las 14 tablas de estos bloques. Necesitan la base de prueba; sin ella se
 //! saltan, salvo con `EXIGIR_BD=1`.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
@@ -50,7 +50,7 @@ async fn sembrar(dueno: &PgPool, estado: &str) -> (Uuid, Uuid, String) {
         .unwrap();
     let a: Uuid = sqlx::query_scalar("INSERT INTO archivos.archivos (empresa_id, ruta, tipo_mime, bytes, huella) VALUES ($1, 'r', 'text/html', 1, repeat('a', 64)) RETURNING id")
         .bind(e).fetch_one(&mut *tx).await.unwrap();
-    let filas: [(&str, &[u8]); 9] = [
+    let filas: [(&str, &[u8]); 10] = [
         (
             "INSERT INTO anuncios.integraciones (empresa_id, proveedor, tipo_token, id_externo, secreto_ref, conectada_por, estado, conectada_en) SELECT $1, 'meta', 'bisu', $2::uuid::text, 'ref', creado_por, 'activa', now() FROM campanas.campanas WHERE id = $2",
             &[0, 1],
@@ -87,6 +87,10 @@ async fn sembrar(dueno: &PgPool, estado: &str) -> (Uuid, Uuid, String) {
             "INSERT INTO anuncios.auditoria (empresa_id, actor_tipo, accion, entidad, resultado) VALUES ($1, 'sistema', 'x', 'recurso', 'hecho')",
             &[0],
         ),
+        (
+            "INSERT INTO generador.auditoria (empresa_id, actor_tipo, accion, entidad, resultado) VALUES ($1, 'sistema', 'x', 'generacion', 'hecho')",
+            &[0],
+        ),
     ];
     let valores = [e, c, a];
     for (sql, binds) in filas {
@@ -101,7 +105,7 @@ async fn sembrar(dueno: &PgPool, estado: &str) -> (Uuid, Uuid, String) {
 }
 
 /// Las tablas nuevas con seguridad por fila y un cambio que una empresa ajena intentaría.
-const TABLAS: [(&str, &str); 12] = [
+const TABLAS: [(&str, &str); 13] = [
     (
         "campanas.campanas",
         "UPDATE campanas.campanas SET nombre = 'robado'",
@@ -137,6 +141,7 @@ const TABLAS: [(&str, &str); 12] = [
     ),
     ("anuncios.integraciones", "SELECT 1 FROM anuncios.integraciones"),
     ("anuncios.auditoria", "SELECT 1 FROM anuncios.auditoria"),
+    ("generador.auditoria", "SELECT 1 FROM generador.auditoria"),
     (
         "webhooks.eventos_salida",
         "UPDATE webhooks.eventos_salida SET intentos = 9",
@@ -156,7 +161,7 @@ async fn dueno() -> Option<PgPool> {
 async fn una_empresa_no_ve_ni_cambia_lo_de_otra_y_sin_empresa_no_se_ve_nada() {
     // Aceptación: 024-A40
     // Aceptación: 024-A74
-    // Seguridad: seguridad por fila de las 12 tablas nuevas con datos.
+    // Seguridad: seguridad por fila de las 13 tablas nuevas con datos.
     let Some(dueno) = dueno().await else { return };
     let app = comun::pool_migrado().await.unwrap();
     let (a, _, _) = sembrar(&dueno, "borrador").await;
@@ -328,7 +333,7 @@ async fn descartar_un_hallazgo_exige_quien_cuando_y_motivo_y_el_del_formulario_n
 }
 
 #[tokio::test]
-async fn el_bloque_b1_crea_sus_trece_tablas_con_claves_foraneas() {
+async fn los_bloques_b1_y_b2_crean_catorce_tablas_con_claves_foraneas() {
     // Aceptación: 024-A45-B1
     let Some(dueno) = dueno().await else { return };
     let tablas: Vec<(String,)> = sqlx::query_as(
@@ -349,18 +354,16 @@ async fn el_bloque_b1_crea_sus_trece_tablas_con_claves_foraneas() {
         "campanas.landing_hallazgos",
         "campanas.landing_pasos",
         "campanas.landings",
+        "generador.auditoria",
         "webhooks.eventos_salida",
         "webhooks.webhooks_recibidos",
     ];
-    assert_eq!(
-        tablas, esperadas,
-        "B1 crea 13 de las 14 (la auditoría de generador llega con B2)"
-    );
+    assert_eq!(tablas, esperadas, "B1 y B2 crean las 14 tablas de la spec 024");
     // Cada relación con otra tabla es una clave foránea real: ninguna columna *_id de estas tablas queda sin la suya, salvo
     // las que el plan deja genéricas (eventos_salida.entidad_id) y la auditoría (usuario_id y entidad_id, como en todos los módulos).
     let sueltas: Vec<(String,)> = sqlx::query_as(
         "SELECT c.table_schema || '.' || c.table_name || '.' || c.column_name FROM information_schema.columns c
-         WHERE c.table_schema IN ('anuncios', 'campanas', 'webhooks') AND (c.column_name LIKE '%\\_id' OR c.column_name IN ('creado_por', 'completado_por', 'descartado_por', 'meta_visto_por', 'conectada_por'))
+         WHERE c.table_schema IN ('anuncios', 'campanas', 'webhooks', 'generador') AND (c.column_name LIKE '%\\_id' OR c.column_name IN ('creado_por', 'completado_por', 'descartado_por', 'meta_visto_por', 'conectada_por'))
            AND NOT (c.table_name = 'auditoria' AND c.column_name IN ('usuario_id', 'entidad_id'))
            AND NOT (c.table_schema = 'webhooks' AND c.table_name = 'eventos_salida' AND c.column_name = 'entidad_id')
            AND NOT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute at ON at.attrelid = k.conrelid AND at.attnum = ANY (k.conkey)
@@ -448,4 +451,30 @@ async fn la_publicacion_solo_admite_campanas_de_su_empresa() {
     assert_eq!(error.code().as_deref(), Some("23503"));
     assert_eq!(error.constraint(), Some("publicaciones_campana"));
     tx.rollback().await.unwrap();
+}
+
+/// La referencia de publicaciones permanece reservada. Toda campaña debe existir en la empresa solicitante.
+#[tokio::test]
+async fn la_cola_rechaza_dos_destinos_ninguno_y_una_campana_ajena() {
+    // Seguridad: el CHECK y la clave externa siguen siendo necesarios con seguridad por fila.
+    let Some(dueno) = dueno().await else { return };
+    let app = comun::pool_migrado().await.unwrap();
+    let (e, c, _) = sembrar(&dueno, "borrador").await;
+    let (_, ajena, _) = sembrar(&dueno, "borrador").await;
+    for (campana, publicacion, esperada) in [
+        (Some(c), Some(Uuid::now_v7()), "ia_trabajos_destino"),
+        (None, None, "ia_trabajos_destino"),
+        (Some(ajena), None, "ia_trabajos_campana"),
+    ] {
+        let mut tx = transaccion_de(&app, EmpresaId::desde(e)).await.unwrap();
+        let error=sqlx::query("INSERT INTO ia.ia_trabajos (empresa_id,campana_id,publicacion_id,solicitado_por,tarea,clave,entrada)
+          SELECT $1,$2,$3,creado_por,'texto','prueba-031','{}' FROM campanas.campanas WHERE empresa_id=$1 AND id=$4")
+          .bind(e).bind(campana).bind(publicacion).bind(c).execute(&mut *tx).await.unwrap_err();
+        assert_eq!(
+            error.as_database_error().and_then(|d| d.constraint()),
+            Some(esperada),
+            "{error}"
+        );
+        tx.rollback().await.unwrap();
+    }
 }

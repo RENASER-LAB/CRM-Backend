@@ -14,3 +14,13 @@ Bajo `/v1/empresas/{empresa_id}/campanas/{campana_id}`, con la sesión del CRM.
 La ficha devuelve `id`, `campana_id`, `estado`, `etapa`, `avisos` y `motivo`. Los estados son `en_cola`, `en_curso`, `espera_cupo`, `terminado`, `fallido` y `cancelado`. Se conserva el formato común de error. Un pedido sin sesión recibe 401, un permiso insuficiente 403, una campaña ajena 404, una transición incompatible 409 y un dato inválido 422.
 
 El listado de ponentes se toma de los recursos de marca existentes. El alta exige el permiso para modificar la marca.
+
+## Ensayo local
+
+El servidor arranca con el generador apagado. Para el ensayo se fija `CRM_GENERADOR_LOCAL=true`, una carpeta propia en `CRM_ARCHIVOS_DIR` y una dirección de bucle local en `CRM_DIRECCION`. Solo entonces se activa el trabajador de páginas. Sin este ajuste devuelve 503 después de exigir la sesión. El diseñador de prueba es determinista y no necesita credenciales, red ni una suscripción.
+
+La primera línea de las indicaciones admite `Estilos: sobrio,energia,premium,menos-texto,claros` con las variantes elegidas. Se da preferencia a los tonos claros sobre los premium. La longitud máxima es de 5 000 caracteres. Las instrucciones libres se conservan en el pedido. Este ensayo solo interpreta las variantes conocidas.
+
+La ruta `GET /landing/vista-previa` del mismo grupo devuelve la portada en edición. Con `?pagina=gracias` devuelve el agradecimiento. Ambas respuestas son HTML con aislamiento y sin ejecución de guiones. El cliente debe usar un marco aislado si incrusta la respuesta. Estas vistas requieren el mismo permiso de campaña que la descarga.
+
+Tras aprobar con los pasos del CRM, `POST /prueba` devuelve la marca de 24 horas. Se abre `/l/{codigo}/?prueba={marca_prueba}` para verificar el formulario. El cuestionario tiene una ruta adicional `registro/`. Los datos de prueba deben llevar esa marca al receptor para que no cuenten como inscripciones públicas.

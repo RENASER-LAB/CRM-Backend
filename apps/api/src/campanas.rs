@@ -144,8 +144,29 @@ fn clave_prueba(c: &Captacion) -> Vec<u8> {
     }
 }
 
+type ComandosDeCampanas = ServicioComandosCampanas<
+    EscrituraCampanasPg,
+    LecturaCampanasPg,
+    campanas_outbound::EmpresasPorApi<ConsultasDeEmpresas>,
+    campanas_outbound::MarcasVisiblesDeUsuarios<PersonasConMarcas>,
+    Productos,
+    Anuncios,
+    PaginasEnArchivos,
+    EntornoDelSistema,
+>;
+type Generador = generador_application::Servicio<
+    generador_outbound::Servicios<
+        ComandosDeCampanas,
+        LecturaAnunciosPg,
+        eventos_outbound::LecturaEventosPg,
+        ia_outbound::EscrituraTrabajosPg,
+        PersonasConMarcas,
+    >,
+>;
+
 /// Lo que la 024 suma a la aplicación.
 pub struct Campanas {
+    pub generador: Option<Arc<Generador>>,
     pub protegidas: Router,
     pub publicas: Router,
     /// El receptor, para el trabajador de la cola de salida.
@@ -222,7 +243,18 @@ pub fn servicios_de_campanas(
             por_minuto: config.registros_por_minuto,
         }),
     });
+    let servicio = Arc::new(generador_application::Servicio(generador_outbound::Servicios {
+        campanas: Arc::clone(&comandos_campanas),
+        anuncios: LecturaAnunciosPg::nuevo(pool.clone()),
+        eventos: eventos_outbound::LecturaEventosPg::nuevo(pool.clone()),
+        cola: ia_outbound::EscrituraTrabajosPg::nuevo(pool.clone()),
+        usuarios: Arc::new(personas_con_marcas(pool, empresas)),
+        pool: pool.clone(),
+    }));
+    let rutas_generador = generador_inbound::rutas(Arc::clone(&servicio), config.generador_local);
+    let generador = config.generador_local.then_some(servicio);
     let protegidas = Router::new()
+        .merge(rutas_generador)
         .merge(anuncios_inbound::rutas(comandos_anuncios, consultas_anuncios))
         .merge(campanas_inbound::rutas(comandos_campanas, consultas_campanas));
     let publicas = Router::new()
@@ -235,6 +267,7 @@ pub fn servicios_de_campanas(
                 .and_then(|c| HeaderName::from_bytes(c.as_bytes()).ok()),
         }));
     Campanas {
+        generador,
         protegidas,
         publicas,
         receptor,
@@ -284,4 +317,27 @@ pub fn trabajador_de_salida(
         },
         apagado,
     ))
+}
+
+/// Usa la misma supervisión y señal de apagado de la cola de salida.
+pub fn trabajador_del_generador(servicio: Arc<Generador>, apagado: watch::Receiver<bool>) -> JoinHandle<()> {
+    lanzar(
+        move || {
+            let servicio = Arc::clone(&servicio);
+            async move {
+                servicio
+                    .procesar()
+                    .await
+                    .map(|hizo| VueltaDeSalida(usize::from(hizo)))
+            }
+        },
+        ConfigTrabajador {
+            nombre: "generador",
+            intervalo: Duration::from_millis(500),
+            por_vuelta: 1,
+            espera_tras_error: Duration::from_secs(5),
+            espera_maxima: Duration::from_secs(300),
+        },
+        apagado,
+    )
 }

@@ -236,6 +236,12 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     bd::migrar(pool, campanas_outbound::migraciones(), campanas_outbound::ESQUEMA).await?;
     // IA apunta también a la campaña desde la 0006.
     bd::migrar(pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await?;
+    bd::migrar(
+        pool,
+        generador_outbound::migraciones(),
+        generador_outbound::ESQUEMA,
+    )
+    .await?;
     // Ventas necesita seguimiento antes de crear las campañas. Ahora cada módulo completa sus propias claves.
     bd::migrar(
         pool,
@@ -602,12 +608,21 @@ pub fn aplicacion_completa(
         captacion,
     );
     let salida = apagado.and_then(|a| {
-        campanas::trabajador_de_salida(
+        let generador = campanas
+            .generador
+            .map(|s| campanas::trabajador_del_generador(s, a.clone()));
+        let salida = campanas::trabajador_de_salida(
             &pool,
             std::sync::Arc::clone(&campanas.receptor),
             captacion.intervalo_salida,
             a,
-        )
+        );
+        match (salida, generador) {
+            (Some(s), Some(g)) => Some(tokio::spawn(async move {
+                let _ = tokio::join!(s, g);
+            })),
+            (s, g) => s.or(g),
+        }
     });
     // Ventas (spec 020): productos, pedidos, enlaces, pagos con captura y reembolsos.
     let (comandos_ventas, consultas_ventas) =

@@ -6912,7 +6912,7 @@
         ],
         "operationId": "registrarRecurso",
         "summary": "Registra un Pixel o un texto de la marca",
-        "description": "Pide `marcas:manejar`. En B1: `pixel_meta` (un Pixel no se registra dos veces: 409) o `texto`.",
+        "description": "Pide `marcas:manejar`. Admite Pixel, texto o ponente. Un Pixel repetido devuelve 409.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -8919,6 +8919,555 @@
           },
           "404": {
             "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/generaciones": {
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "generarLanding",
+        "summary": "Solicitar una página de la campaña",
+        "description": "Ensayo local de B2. Requiere `landings:generar`. Devuelve 503 si el ensayo está desactivado.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Pedido aceptado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeneracionLanding"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "clave": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "ponentes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "indicaciones": {
+                    "type": "string",
+                    "maxLength": 5000
+                  }
+                },
+                "required": [
+                  "clave",
+                  "ponentes"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/generaciones/{trabajo_id}": {
+      "get": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "verGeneracion",
+        "summary": "Consultar el avance de la página",
+        "description": "Ensayo local de B2. Requiere `campanas:ver`. Devuelve 503 si el ensayo está desactivado.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          },
+          {
+            "name": "trabajo_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeneracionLanding"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/generaciones/{trabajo_id}/cancelar": {
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "cancelarGeneracion",
+        "summary": "Cancelar antes de exportar",
+        "description": "Ensayo local de B2. Requiere `landings:generar`. Devuelve 503 si el ensayo está desactivado.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          },
+          {
+            "name": "trabajo_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeneracionLanding"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/generaciones/{trabajo_id}/reintentar": {
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "reintentarGeneracion",
+        "summary": "Reintentar un pedido fallido o cancelado",
+        "description": "Ensayo local de B2. Requiere `landings:generar`. Devuelve 503 si el ensayo está desactivado.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          },
+          {
+            "name": "trabajo_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Pedido aceptado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeneracionLanding"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "clave": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "clave"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/generaciones/{trabajo_id}/cambios": {
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "cambiarGeneracion",
+        "summary": "Pedir cambios sobre una propuesta terminada",
+        "description": "Ensayo local de B2. Requiere `landings:generar`. Devuelve 503 si el ensayo está desactivado.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          },
+          {
+            "name": "trabajo_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Pedido aceptado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeneracionLanding"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "clave": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "indicaciones": {
+                    "type": "string",
+                    "maxLength": 5000
+                  }
+                },
+                "required": [
+                  "clave",
+                  "indicaciones"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/descargar": {
+      "get": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "descargarLanding",
+        "summary": "Descargar la edición y sus fuentes",
+        "description": "Ensayo local de B2. Requiere `campanas:ver`. Devuelve 503 si el ensayo está desactivado.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/vista-previa": {
+      "get": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "vistaPreviaLanding",
+        "summary": "Inspeccionar la página en edición sin ejecutar guiones",
+        "description": "Ensayo local de B2. Requiere `campanas:ver`. Devuelve 503 si el ensayo está desactivado.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          },
+          {
+            "name": "pagina",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "landing",
+                "gracias"
+              ],
+              "default": "landing"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string",
+                  "format": "html"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
           },
           "500": {
             "$ref": "#/components/responses/Interno"
@@ -15018,13 +15567,14 @@
       "CrearRecurso": {
         "type": "object",
         "additionalProperties": false,
-        "description": "En B1: un Pixel de Meta (`pixel_meta`) o un texto de marca (`texto`, con un nombre fijo como `politica_de_privacidad`). Los ponentes, fotos y demás llegan con el generador.",
+        "description": "Un Pixel de Meta, un texto de marca de nombre fijo o un ponente con su presentación. Solo se admite en la página al ponente con permiso vigente.",
         "properties": {
           "tipo": {
             "type": "string",
             "enum": [
               "pixel_meta",
-              "texto"
+              "texto",
+              "ponente"
             ]
           },
           "nombre": {
@@ -15041,7 +15591,7 @@
           },
           "tiene_permiso": {
             "type": "boolean",
-            "description": "En un texto: `false` = borrador."
+            "description": "Un texto sin permiso sigue en borrador. Un ponente necesita permiso para figurar en la página."
           }
         },
         "required": [
@@ -16418,6 +16968,64 @@
             }
           }
         }
+      },
+      "GeneracionLanding": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "campana_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "en_cola",
+              "en_curso",
+              "espera_cupo",
+              "terminado",
+              "fallido",
+              "cancelado"
+            ]
+          },
+          "etapa": {
+            "type": "string",
+            "enum": [
+              "validando",
+              "medios",
+              "disenando",
+              "revisando",
+              "exportando",
+              "listo",
+              "fallo",
+              "cancelado"
+            ]
+          },
+          "avisos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "motivo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "campana_id",
+          "estado",
+          "etapa",
+          "avisos",
+          "motivo"
+        ]
       }
     }
   }

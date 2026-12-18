@@ -41,6 +41,8 @@ pub struct Config {
 /// cola de salida el trabajador: 10 000; 0 lo apaga).
 #[derive(Clone)]
 pub struct Captacion {
+    /// Diseñador de ensayo en memoria. Solo se admite en la interfaz de bucle local.
+    pub generador_local: bool,
     pub clave_prueba: Option<String>,
     pub cabecera_ip: Option<String>,
     pub registros_a_la_vez: u32,
@@ -52,6 +54,7 @@ impl std::fmt::Debug for Captacion {
     /// Sin la clave.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Captacion")
+            .field("generador_local", &self.generador_local)
             .field("clave_prueba", &self.clave_prueba.as_ref().map(|_| "***"))
             .field("cabecera_ip", &self.cabecera_ip)
             .field("registros_a_la_vez", &self.registros_a_la_vez)
@@ -64,6 +67,7 @@ impl std::fmt::Debug for Captacion {
 impl Default for Captacion {
     fn default() -> Self {
         Self {
+            generador_local: false,
             clave_prueba: None,
             cabecera_ip: None,
             registros_a_la_vez: 5,
@@ -333,9 +337,16 @@ impl Config {
         if intervalo_ms == 0 {
             return Err(ErrorConfig::Invalida("CRM_ROLES_BASE_INTERVALO_MS", "0".into()));
         }
-        let direccion = direccion
+        let direccion: SocketAddr = direccion
             .parse()
             .map_err(|_| ErrorConfig::Invalida("CRM_DIRECCION", direccion))?;
+        let captacion = Self::leer_captacion(&var)?;
+        if captacion.generador_local && !direccion.ip().is_loopback() {
+            return Err(ErrorConfig::Invalida(
+                "CRM_GENERADOR_LOCAL",
+                "requiere una dirección de bucle local".into(),
+            ));
+        }
         Ok(Self {
             direccion,
             url_bd,
@@ -350,7 +361,7 @@ impl Config {
             ofertas: Self::leer_ofertas(&var)?,
             publicar: Self::leer_publicar(&var)?,
             invitaciones: Self::leer_invitaciones(&var)?,
-            captacion: Self::leer_captacion(&var)?,
+            captacion,
         })
     }
 
@@ -381,6 +392,7 @@ impl Config {
         }
         let intervalo_ms: u64 = numero_o(var, "CRM_SALIDA_INTERVALO_MS", 10_000)?;
         Ok(Captacion {
+            generador_local: bandera(var, "CRM_GENERADOR_LOCAL", false)?,
             clave_prueba,
             cabecera_ip,
             registros_a_la_vez,
