@@ -22,7 +22,7 @@ registro_c() {
 
 probar_campanas() {
   echo "Landing de punta a punta (spec 024, B1)"
-  sesion rosa ROSA
+  local ROSA=$ROSA5 COORDINACION=$1
   local E="/v1/empresas/$LOG" C CODIGO MARCA_C PRODUCTO PIXEL CUENTA R LEAD MARCA_P
   pedir_como "$ROSA" POST "$E/marcas" '{"nombre":"Escuela Campañas","nombre_corto":"EC","color":"#0f766e"}'; esperar "una marca para la campaña" 201
   MARCA_C=$(jq -r .id <<<"$CUERPO")
@@ -40,6 +40,8 @@ probar_campanas() {
   pedir_como "$ROSA" POST "$E/campanas" "{\"producto_id\":\"$PRODUCTO\",\"cuenta_anuncios_id\":\"$CUENTA\",\"nombre\":\"Taller E2E\",\"frase\":\"Hola, quiero el taller\",\"plantilla_confirmacion\":\"confirmacion\"}"
   esperar "Rosa crea la campaña: nace en borrador con su código" 201 '"\(.estado) \(.codigo | length)"' "borrador 8"
   C="$E/campanas/$(jq -r .id <<<"$CUERPO")"; CODIGO=$(jq -r .codigo <<<"$CUERPO")
+  pedir_como "$COORDINACION" GET "$C"
+  esperar "Coordinación consulta la campaña de la misma empresa" 200 .codigo "$CODIGO"
   local LANDING='{"version":1,"titular":"Taller E2E","descripcion":"Un taller","registro":"cuestionario","prefijo_eventos":"Taller",
     "etapas":[{"nombre":"Entro","disparador":"entro"}],"filtro":true,
     "consentimiento":{"version":"v1","texto":"Acepto que me escriban por WhatsApp.","cubre":[{"finalidad":"promociones","canal":"whatsapp"}]},
