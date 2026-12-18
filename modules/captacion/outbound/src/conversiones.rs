@@ -7,10 +7,7 @@ use kernel::CampanaId;
 use plataforma::cliente_http::ClienteHttp;
 use serde::Deserialize;
 use serde_json::json;
-use std::{
-    net::{IpAddr, SocketAddr},
-    sync::Arc,
-};
+use std::{net::IpAddr, sync::Arc};
 use uuid::Uuid;
 use webhooks_api::{FinDeSalida, ProcesadorDeSalida, SalidaTomada, TipoSalida};
 
@@ -152,10 +149,7 @@ impl<C: LeerDestinoConversion, A: LeerDestinoMeta> ConversionesMeta<C, A> {
     /// Acepta solo el acuse de un evento de la API simulada. Una respuesta incierta repite el mismo identificador.
     async fn enviar(&self, pixel: &str, cuerpo: Vec<u8>) -> FinDeSalida {
         let base = self.base.trim_end_matches('/');
-        let direccion = base
-            .strip_prefix("http://")
-            .and_then(|v| v.parse::<SocketAddr>().ok());
-        if !direccion.is_some_and(|d| d.ip().is_loopback()) {
+        if plataforma::config::MetaLocal::origen(base).is_none() {
             return descartar("simulador_invalido");
         }
         let url = format!("{base}/{pixel}/events");

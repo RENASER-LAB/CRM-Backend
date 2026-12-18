@@ -28,10 +28,7 @@ pub struct GraphPixel {
 impl GraphPixel {
     /// Acepta solo el simulador. Una base vacía o externa deja desactivadas las solicitudes.
     pub fn nuevo(cliente: ClienteHttp, base: String, token: String) -> Self {
-        let origen = base
-            .strip_prefix("http://")
-            .and_then(|s| s.parse::<SocketAddr>().ok())
-            .filter(|d| d.ip().is_loopback() && d.port() != 0);
+        let origen = plataforma::config::MetaLocal::origen(&base);
         Self {
             cliente,
             origen,

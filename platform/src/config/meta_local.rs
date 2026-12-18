@@ -18,6 +18,14 @@ impl MetaLocal {
         format!("http://127.0.0.1:{}", self.puerto)
     }
 
+    /// Los adaptadores validan el mismo origen local aun cuando reciben una configuración de prueba inyectada.
+    pub fn origen(base: &str) -> Option<SocketAddr> {
+        base.strip_prefix("http://")?
+            .parse::<SocketAddr>()
+            .ok()
+            .filter(|d| d.ip().is_loopback() && d.port() != 0)
+    }
+
     /// Lee B3 solo si se solicitó un simulador. Rechaza exponerlo por las interfaces de la red.
     pub(super) fn leer(
         var: &impl Fn(&str) -> Option<String>,
