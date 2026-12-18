@@ -147,6 +147,18 @@ pub const MODULOS_CQRS: [ReglasModulo; 8] = [
             "CargarPublicacion",
             "DejarPorAprobar",
             "ErrorGuardarPublicacion",
+            // Spec 023: el lado de los comandos de aprobar y publicar.
+            "CargarSalida",
+            "PiezaParaDecidir",
+            "DestinoGuardado",
+            "DecidirPublicacion",
+            "Aprobacion",
+            "Devolucion",
+            "FijarDestinos",
+            "Movimiento",
+            "ComandoRepetido",
+            "ColaSalidas",
+            "Registro",
         ],
     },
 ];
