@@ -9,11 +9,15 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use kernel::{EmpresaId, MarcaId};
 use plataforma::bd::transaccion_de;
-use publicaciones_application::ports::outbound::{AvisoDePublicacion, PublicacionId, PublicacionNueva};
+use publicaciones_application::ports::outbound::{
+    AvisoDePublicacion, DejarPorAprobar, GuardarArchivoDeLamina, GuardarPublicacion, PublicacionId,
+    PublicacionNueva,
+};
 use publicaciones_domain::{
     Formato, Lamina, Laminas, Plataforma, Proporcion, Publicacion, ReglaLaminas, ReglaRed,
     normalizar_hashtags,
 };
+use publicaciones_outbound::EscrituraPublicacionesPg;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -132,6 +136,17 @@ pub async fn publicacion(
     n: u16,
     avisos: Vec<AvisoDePublicacion>,
 ) -> PublicacionNueva {
+    publicacion_de(persona(pool).await, empresa, marca, n, avisos)
+}
+
+/// Una pieza completa de un solicitante conocido para comprobar quién puede darle salida directa.
+fn publicacion_de(
+    autor: Uuid,
+    empresa: EmpresaId,
+    marca: MarcaId,
+    n: u16,
+    avisos: Vec<AvisoDePublicacion>,
+) -> PublicacionNueva {
     let laminas: Vec<Lamina> = (1..=n)
         .map(|o| Lamina::nueva(o, Some(&format!("Lámina {o}"))).unwrap())
         .collect();
@@ -155,12 +170,30 @@ pub async fn publicacion(
         id: PublicacionId::desde(Uuid::new_v4()),
         empresa,
         marca,
-        autor: persona(pool).await,
+        autor,
         campana: None,
         publicacion,
         auditoria: None,
         avisos,
     }
+}
+
+/// Deja la pieza de ese solicitante por aprobar con un archivo por cada lámina.
+pub async fn por_aprobar(pool: &PgPool, empresa: EmpresaId, marca: MarcaId, autor: Uuid, n: u16) -> Uuid {
+    let nueva = publicacion_de(autor, empresa, marca, n, vec![]);
+    let escritura = EscrituraPublicacionesPg::nuevo(pool.clone());
+    assert!(escritura.guardar(&nueva).await.unwrap());
+    for orden in 1..=n {
+        escritura
+            .asignar(empresa, nueva.id, orden, archivo(pool, empresa).await, None)
+            .await
+            .unwrap();
+    }
+    escritura
+        .dejar_por_aprobar(empresa, nueva.id, None)
+        .await
+        .unwrap();
+    nueva.id.valor()
 }
 
 /// Registra un archivo en la empresa (solo el registro) y devuelve su id.

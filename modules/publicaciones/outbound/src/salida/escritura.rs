@@ -24,7 +24,8 @@ use uuid::Uuid;
 const SQL_AUDITORIA: &str = sql_insertar_auditoria!("publicaciones");
 
 /// La pieza con lo que se valida para salir: cuántos hashtags y, por lámina, si tiene imagen.
-const SQL_PIEZA: &str = "SELECT p.estado, p.marca_id, p.formato, p.titulo, p.texto, p.enviada_a_aprobar_en,
+const SQL_PIEZA: &str =
+    "SELECT p.estado, p.autor_id, p.marca_id, p.formato, p.titulo, p.texto, p.enviada_a_aprobar_en,
         (SELECT count(*) FROM publicaciones.publicacion_hashtags h
           WHERE h.empresa_id = p.empresa_id AND h.publicacion_id = p.id) AS hashtags,
         (SELECT coalesce(array_agg(l.archivo_id IS NOT NULL ORDER BY l.orden), '{}')
@@ -119,6 +120,7 @@ impl EscrituraSalidaPg {
 #[derive(sqlx::FromRow)]
 struct FilaPieza {
     estado: String,
+    autor_id: Uuid,
     marca_id: Uuid,
     formato: String,
     titulo: String,
@@ -228,6 +230,7 @@ impl CargarSalida for EscrituraSalidaPg {
         tx.commit().await.map_err(error_almacen)?;
         Ok(Some(PiezaParaDecidir {
             estado: Estado::desde_texto(&f.estado).map_err(|_| corrupto("estado"))?,
+            autor: kernel::UsuarioId::desde(f.autor_id),
             marca: MarcaId::desde(f.marca_id),
             formato: f.formato,
             titulo: f.titulo,

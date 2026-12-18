@@ -73,6 +73,7 @@ pub fn destino(n: u128, estado: EstadoDestino) -> DestinoGuardado {
 pub fn pieza(formato: &str) -> PiezaParaDecidir {
     PiezaParaDecidir {
         estado: Estado::PorAprobar,
+        autor: UsuarioId::desde(PERSONA),
         marca: MARCA,
         formato: formato.into(),
         titulo: "Cómo fijar tu precio".into(),

@@ -142,7 +142,7 @@ fn hora_de_salida(
 }
 
 /// Lo común de aprobar con Coordinación y de salir directo: la transición, los destinos que quedan, la validación (R5) y la
-/// decisión atómica. `revisor` vacío = sale directo, sin revisión (P1-A). Exige que nada pida aprobación si sale directo.
+/// decisión atómica. `revisor` vacío = sale directo, sin revisión (P1-A). Solo quien la pidió puede darle salida directa si las reglas lo permiten.
 async fn aprobar_con<A, E, C, V, R>(
     s: &ServicioSalida<A, E, C, V, R>,
     actor: &Actor,
@@ -159,10 +159,14 @@ where
     V: LeerMarcasVisibles,
     R: Reloj,
 {
-    if let Some(hecho) = si_ya_se_hizo(s, actor, empresa, publicacion, accion, publicacion.valor()).await? {
-        return Ok(hecho);
-    }
     let pieza = pieza_visible(s, actor, empresa, publicacion).await?;
+    if revisor.is_none() && actor.usuario != Some(pieza.autor) {
+        kernel::Acceso::SinPermiso.registrar(actor, Some(empresa));
+        return Err(ErrorSalida::SinPermiso);
+    }
+    if s.almacen.ya_hecho(empresa, accion, publicacion.valor()).await? {
+        return Ok(resultado(publicacion, pieza.estado, pieza.destinos));
+    }
     let estado = pieza
         .estado
         .aprobar()
@@ -250,7 +254,7 @@ where
     aprobar_con(s, actor, empresa, publicacion, datos, Some(revisor), "aprobar").await
 }
 
-/// Sale sin pasar por Coordinación (`publicaciones:programar`, P1-A): solo si ni «Revisar todo», ni su formato, ni sus canales lo
+/// Quien pidió la pieza la deja salir sin pasar por Coordinación (`publicaciones:programar`, P1-A): solo si ni «Revisar todo», ni su formato, ni sus canales lo
 /// exigen; si no, 409 con el motivo. Queda en la auditoría como `aprobar_sin_revision` y no escribe revisión.
 pub(super) async fn salida_directa<A, E, C, V, R>(
     s: &ServicioSalida<A, E, C, V, R>,

@@ -23,6 +23,7 @@ pub struct DestinoGuardado {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PiezaParaDecidir {
     pub estado: Estado,
+    pub autor: UsuarioId,
     pub marca: MarcaId,
     /// Uno de los cinco de la base (`carrusel`, `imagen`, `flyer`, `leads`, `reel`).
     pub formato: String,

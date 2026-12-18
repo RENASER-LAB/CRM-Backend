@@ -4634,7 +4634,7 @@
         ],
         "operationId": "salidaDirecta",
         "summary": "Deja salir sin pasar por Coordinación",
-        "description": "Pide `publicaciones:programar` (P1-A). Solo si ni «Revisar todo», ni su formato, ni las cuentas de sus destinos piden a Coordinación; si no, 409 `requiere_aprobacion`. Queda `aprobada` sin revisión, y en la auditoría como `aprobar_sin_revision`.",
+        "description": "Solo quien pidió la pieza con `publicaciones:programar` puede darle salida directa (P1-A). Se admite si ni «Revisar todo», ni su formato, ni las cuentas de sus destinos piden a Coordinación. Si necesita revisión devuelve 409 `requiere_aprobacion`. Si los destinos cambian durante la decisión devuelve 409 `destinos_cambiados`. Queda `aprobada` sin revisión, y en la auditoría como `aprobar_sin_revision`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"

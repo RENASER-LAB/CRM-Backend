@@ -11,13 +11,9 @@ mod comun_pub;
 use axum::Router;
 use axum::http::{Method, StatusCode};
 use comun::{agregar, app, correo, pedir_como, rol};
-use comun_pub::{Escenario, archivo, escenario, pedir_con_id, publicacion};
+use comun_pub::{Escenario, escenario, pedir_con_id};
 use plataforma::bd::transaccion_de;
 use plataforma::config::{ModoPublicar, Publicar};
-use publicaciones_application::ports::outbound::{
-    DejarPorAprobar, GuardarArchivoDeLamina, GuardarPublicacion,
-};
-use publicaciones_outbound::EscrituraPublicacionesPg;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::time::Duration;
@@ -64,26 +60,14 @@ async fn salida(app: &Router) -> Salida {
 
 /// Una publicación por aprobar (carrusel de 3 láminas con imagen) de la marca del escenario.
 async fn por_aprobar(pool: &PgPool, e: &Escenario) -> Uuid {
-    let escritura = EscrituraPublicacionesPg::nuevo(pool.clone());
-    let nueva = publicacion(pool, e.empresa_id(), e.marca_id(), 3, vec![]).await;
-    escritura.guardar(&nueva).await.unwrap();
-    for orden in 1..=3 {
-        escritura
-            .asignar(
-                e.empresa_id(),
-                nueva.id,
-                orden,
-                archivo(pool, e.empresa_id()).await,
-                None,
-            )
-            .await
-            .unwrap();
-    }
-    escritura
-        .dejar_por_aprobar(e.empresa_id(), nueva.id, None)
-        .await
-        .unwrap();
-    nueva.id.valor()
+    comun_pub::por_aprobar(
+        pool,
+        e.empresa_id(),
+        e.marca_id(),
+        e.marketing_id.parse().unwrap(),
+        3,
+    )
+    .await
 }
 
 /// Un pedido con ese token; devuelve estado y cuerpo.
@@ -386,6 +370,19 @@ async fn repetir_el_mismo_pedido_no_repite_la_aprobacion_y_cada_comando_deja_su_
         acciones.iter().all(|(_, c)| !c.contains("Tu precio")),
         "sin textos completos: {acciones:?}"
     );
+}
+
+// Seguridad: P1-A. Aunque tenga permiso de programar, otra persona no puede evitar la revisión de la pieza de Marketing.
+#[tokio::test]
+async fn solo_quien_pidio_la_pieza_puede_darle_salida_directa() {
+    let Some((app, pool)) = app().await else { return };
+    let s = salida(&app).await;
+    let p = por_aprobar(&pool, &s.e).await;
+    assert_eq!(fijar(&app, &s, p, &en(30)).await.0, StatusCode::OK);
+    let ruta = s.e.ruta(&format!("/{p}/salida-directa"));
+    let (st, _) = como(&app, &s.coordinacion, Method::POST, &ruta, Some(json!({}))).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    assert_eq!(ver_salida(&app, &s, p).await["estado"], "por_aprobar");
 }
 
 // Aceptación: 023-R6
