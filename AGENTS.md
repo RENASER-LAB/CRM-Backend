@@ -149,6 +149,7 @@ Antes de crear una función, un tipo, un trabajo en segundo plano o un script, b
 | Qué marcas ve una persona (Administrador y Gerencia todas; sin marcas asignadas todas; si no, solo las asignadas activas) | `usuarios_api::ConsultaPersonas::marcas_visibles` (se arma con `crm_api::marcas_visibles_de_usuarios`) y `kernel::MarcasVisibles` (`de_actor`, `permite`, `como_filtro`) | `modules/usuarios/api`, `shared/kernel/src/marcas_visibles.rs` |
 | Avisar por correo (cola persistente, reintentos, sin duplicar) | `notificaciones_api::EncolarAviso` | `modules/notificaciones` |
 | Llamar por HTTP a un servicio propio (puente chatgpt, `render`) con tiempo máximo, tope a la vez y de bytes | `cliente_http::ClienteHttp::post_json` | `platform/src/cliente_http.rs` |
+| Publicar, verificar entregas inciertas y medir con el simulador local | `PublicarEnRed`, `VerificarEnRed` y `MedirEnRed` | `modules/publicaciones/application/src/ports/outbound/salida/red.rs` |
 | Trabajo en segundo plano supervisado, acotado y con apagado | el trabajador de `notificaciones-inbound` y `roles_base.rs` | `modules/notificaciones/inbound`, `apps/api/src` |
 | Comandos y consultas separados (CQRS ligero) | el patrón de empresas y usuarios | `arquitectura.md` §8 |
 | Base, Keycloak y Mailpit desechables para pruebas | `bd-prueba.sh`, `keycloak-prueba.sh`, `mailpit-prueba.sh` | `scripts/` |

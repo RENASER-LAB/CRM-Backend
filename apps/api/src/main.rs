@@ -31,6 +31,8 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let correo = crm_api::config_correo(&config.smtp)?;
     // El agente de publicaciones (spec 012) se valida también antes de migrar; apagado por defecto.
     let agente = crm_api::config_agente(&config.agente)?;
+    // Publicar lo aprobado (spec 023): solo el simulador local o en pausa; también se valida antes de migrar.
+    let salidas = crm_api::config_salidas(&config.publicar)?;
     match &config.url_migraciones {
         Some(url) => {
             let dueno = bd::conectar_para_migrar(url).await?;
@@ -53,7 +55,7 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let app = http::con_cors(app, &config.origenes_cors);
     let escucha = tokio::net::TcpListener::bind(config.direccion).await?;
-    tracing::info!(direccion = %config.direccion, modo_correo = ?correo.modo(), agente_encendido = agente.encendido(), ofertas_encendido = config.ofertas.encendido, "crm-backend escuchando");
+    tracing::info!(direccion = %config.direccion, modo_correo = ?correo.modo(), agente_encendido = agente.encendido(), ofertas_encendido = config.ofertas.encendido, publicar = ?config.publicar.modo, "crm-backend escuchando");
 
     let avisar = Arc::new(avisar);
     let trabajador = crm_api::trabajador_de_correo(pool.clone(), &correo, aviso.clone())?;
@@ -61,6 +63,8 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let publicaciones = crm_api::trabajador_de_publicaciones(&pool, &agente, aviso.clone())?;
     // Cuarta: el trabajo que vence las ofertas de la lista de espera y ofrece al siguiente (spec 020), si está encendido.
     let ofertas = crm_api::trabajador_de_ofertas(&pool, config.ofertas, aviso.clone());
+    // Sexta: el trabajador que publica lo aprobado en el simulador, solo en modo `simulado` (spec 023).
+    let salidas = crm_api::trabajador_de_salidas(&pool, &salidas, aviso.clone());
     let al_recibir_la_senal = Arc::clone(&avisar);
     tokio::spawn(async move {
         http::senal_de_apagado().await;
@@ -100,19 +104,23 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
                 None => Ok(()),
             }
         };
-        let (servidor, roles, trabajador, publicaciones, ofertas, salida) = tokio::join!(
+        let (servidor, roles, trabajador, publicaciones, ofertas, salida, salidas) = tokio::join!(
             servidor,
             roles,
             trabajador,
             opcional(publicaciones),
             opcional(ofertas),
-            opcional(salida)
+            opcional(salida),
+            opcional(salidas)
         );
         if let Err(e) = salida {
             tracing::error!(error = %e, "el trabajador de la cola de salida terminó con error o pánico");
         }
         if let Err(e) = ofertas {
             tracing::error!(error = %e, "el trabajador de ofertas terminó con error o pánico");
+        }
+        if let Err(e) = salidas {
+            tracing::error!(error = %e, "el trabajador de salidas terminó con error o pánico");
         }
         if let Err(e) = publicaciones {
             tracing::error!(error = %e, "el trabajador de publicaciones terminó con error o pánico");

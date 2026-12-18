@@ -8,6 +8,7 @@ mod avisos;
 pub mod campanas;
 pub mod eventos;
 mod roles_base;
+mod salidas;
 mod trabajador_publicaciones;
 mod trabajo_ofertas;
 pub mod ventas;
@@ -58,6 +59,10 @@ use publicaciones_outbound::{
 };
 use roles_base::ComandosEmpresasConRolesBase;
 pub use roles_base::{completar_roles_ahora, completar_roles_cada};
+pub use salidas::{
+    ComandosDeSalida, ConfigSalidas, ConsultasDeSalida, ErrorSalidas, PublicadorDelSistema, config_salidas,
+    publicador, servicios_de_salida, trabajador_de_salidas,
+};
 use seguimiento_application::{ServicioComandosSeguimiento, ServicioConsultasSeguimiento};
 use seguimiento_outbound::{
     AsesoresPorApi as AsesoresParaSeguimiento, ContactosPorApi as ContactosParaSeguimiento,
@@ -162,7 +167,8 @@ fn rutas_contrato() -> Router {
 }
 
 /// Corre las migraciones de cada módulo en orden de dependencia: usuarios y notificaciones apuntan a `empresas.empresas`,
-/// identidad a `usuarios.usuarios` e ia a publicaciones, conversaciones y usuarios (por eso migra casi al final). Solo
+/// identidad a `usuarios.usuarios`, integraciones a las membresías, publicaciones a los canales de conversaciones e ia a
+/// publicaciones, conversaciones y usuarios (por eso migra casi al final). Solo
 /// migra: los roles base de las empresas que no los tengan los completa [`completar_roles_cada`] por las API de los
 /// módulos, sin que ninguno lea las tablas del otro.
 pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
@@ -172,6 +178,13 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         pool,
         identidad_outbound::migraciones(),
         identidad_outbound::ESQUEMA,
+    )
+    .await?;
+    // Integraciones (spec 023) apunta a empresas y a las membresías de usuarios.
+    bd::migrar(
+        pool,
+        integraciones_outbound::migraciones(),
+        integraciones_outbound::ESQUEMA,
     )
     .await?;
     bd::migrar(
@@ -188,18 +201,19 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     .await?;
     // Archivos apunta a empresas y usuarios (`subido_por`); publicaciones, a empresas, usuarios y archivos.
     bd::migrar(pool, archivos_outbound::migraciones(), archivos_outbound::ESQUEMA).await?;
-    bd::migrar_hasta(
-        pool,
-        publicaciones_outbound::migraciones(),
-        publicaciones_outbound::ESQUEMA,
-        publicaciones_outbound::ANTES_DE_CAMPANAS,
-    )
-    .await?;
     // Chats apunta a empresas, usuarios y contactos: va después de ellos.
     bd::migrar(
         pool,
         conversaciones_outbound::migraciones(),
         conversaciones_outbound::ESQUEMA,
+    )
+    .await?;
+    // Publicaciones apunta a empresas, usuarios, archivos y, desde la spec 023, a los canales de chats: va después de ellos.
+    bd::migrar_hasta(
+        pool,
+        publicaciones_outbound::migraciones(),
+        publicaciones_outbound::ESQUEMA,
+        publicaciones_outbound::ANTES_DE_CAMPANAS,
     )
     .await?;
     // IA apunta a empresas, usuarios, publicaciones (láminas) y conversaciones (issue #46): va después de todas. Ninguna de
@@ -657,6 +671,8 @@ pub fn aplicacion_completa(
         ))),
         marcas_visibles_de_usuarios(&pool, &consultas_empresas),
     ));
+    // Aprobar y publicar (spec 023): comandos y consultas de salida; el trabajador que publica es [`trabajador_de_salidas`].
+    let (comandos_salida, consultas_salida) = servicios_de_salida(&pool, &consultas_empresas);
     let protegidas = Router::new()
         .merge(empresas_inbound::rutas(comandos_empresas, consultas_empresas))
         .merge(empresas_inbound::rutas_marcas(comandos_marcas, consultas_marcas))
@@ -698,6 +714,10 @@ pub fn aplicacion_completa(
             consultas_pedidos,
         ))
         .merge(campanas.protegidas)
+        .merge(publicaciones_inbound::rutas_de_salida(
+            comandos_salida,
+            consultas_salida,
+        ))
         .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
     // Las públicas de la 024 (`/l/…`) van fuera de la sesión: se protegen por código, firma, tope y 404 uniforme.
     let rutas = protegidas
