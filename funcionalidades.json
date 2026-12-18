@@ -97,6 +97,18 @@
       "descripcion": "Campañas, landings y leads (spec 024). La campaña usa su cuenta y su Pixel. La landing se aprueba y se comprueba antes de abrir el registro. El receptor único conserva el consentimiento y completa el mismo lead sin duplicar la inscripción, los avisos ni la atribución. Los bloques siguientes incorporan el generador y las integraciones simuladas.",
       "prueba": "scripts/verificar.sh y scripts/e2e.sh en 0. Para B1 se comprueban los pasos de la página subida a mano, el registro parcial y completo, el aislamiento, la recuperación de la cola y la medición local. Para cerrar F24 se requieren también los escenarios de B2 a B5 y las aprobaciones visuales de la spec.",
       "estado": "pendiente"
+    },
+    {
+      "id": "F23",
+      "descripcion": "Aprobar y publicar (spec 023, simulado): Coordinación aprueba con hora o devuelve con nota lo que el agente dejó por aprobar; Marketing elige cuentas, ubicación y hora; lo que no exige revisión sale directo; un trabajador lo publica a su hora en un simulador local de Instagram, Facebook y TikTok (nunca la red real) con la máquina de estados de n8n (reintento, sin confirmar y verificación), sin duplicar, y mide cada día; cada empresa ve solo lo suyo",
+      "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con dobles, modules/publicaciones/outbound/tests/salida_pg.rs y red_simulada.rs, apps/api/tests/aprobar_publicar.rs con 023-R1 a 023-R22, arquitectura sin direcciones de Meta ni TikTok) y scripts/e2e.sh en 0 (sección scripts/e2e/aprobar_publicar.sh)",
+      "estado": "pendiente"
+    },
+    {
+      "id": "F30",
+      "descripcion": "Usar un solo servicio para eventos, pagos, campañas y publicaciones de la misma empresa.",
+      "prueba": "030-R1 y 030-R2, verificar, E2E de Rust y Maestro web contra la misma API.",
+      "estado": "pendiente"
     }
   ]
 }
