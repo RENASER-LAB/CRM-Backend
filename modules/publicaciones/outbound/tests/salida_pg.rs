@@ -9,6 +9,7 @@ mod comun;
 
 use comun::{AUTOR_DE_PRUEBA, archivo, carrusel, empresa, marca, pool_migrado};
 use kernel::{Autor, CanalId, EmpresaId, EventoAuditoria, Limite, MarcaId, MarcasVisibles, UsuarioId};
+use plataforma::auditoria::con_id_de_pedido;
 use plataforma::bd::transaccion_de;
 use publicaciones_application::ports::outbound::*;
 use publicaciones_domain::{EstadoDestino, Nota, Ubicacion};
@@ -149,6 +150,61 @@ async fn cuantas(pool: &PgPool, e: EmpresaId, tabla: &str) -> i64 {
     .fetch_one(&mut *tx)
     .await
     .unwrap()
+}
+
+// Aceptación: 023-R15. Dos copias simultáneas de un PUT deben compartir el efecto y la fila de auditoría.
+#[tokio::test]
+async fn dos_copias_del_mismo_pedido_de_destinos_dejan_un_solo_cambio() {
+    let Some(pool) = pool_migrado().await else { return };
+    let hora = OffsetDateTime::now_utc() + time::Duration::hours(2);
+    let (e, p, c, _) = escenario(&pool, hora).await;
+    let escritura = EscrituraSalidaPg::nuevo(pool.clone());
+    let fijar = FijarDestinos {
+        empresa: e,
+        publicacion: p,
+        destinos: vec![DestinoPedido {
+            canal: c,
+            ubicacion: Ubicacion::Historia,
+        }],
+        programada_para: hora,
+        auditoria: evento(e, "fijar_destinos", p.valor()),
+    };
+    let (a, b) = tokio::join!(
+        con_id_de_pedido("duplicado".into(), escritura.fijar(fijar.clone())),
+        con_id_de_pedido("duplicado".into(), escritura.fijar(fijar))
+    );
+    assert_eq!(a.unwrap(), b.unwrap());
+    assert_eq!(
+        cuantas(&pool, e, "auditoria").await,
+        2,
+        "la preparación y un cambio"
+    );
+}
+
+// Aceptación: 023-R15. Repetir un pedido antiguo no puede deshacer una edición posterior de Coordinación.
+#[tokio::test]
+async fn repetir_un_cambio_de_reglas_conserva_la_edicion_posterior() {
+    let Some(pool) = pool_migrado().await else { return };
+    let e = empresa(&pool).await;
+    let escritura = EscrituraSalidaPg::nuevo(pool.clone());
+    for (id, valor) in [("primero", true), ("segundo", false), ("primero", true)] {
+        con_id_de_pedido(
+            id.into(),
+            escritura.fijar_formato(e, "imagen", valor, evento(e, "fijar_formato", e.valor())),
+        )
+        .await
+        .unwrap();
+        con_id_de_pedido(
+            id.into(),
+            escritura.fijar_revisar_todo(e, valor, evento(e, "fijar_revisar_todo", e.valor())),
+        )
+        .await
+        .unwrap();
+    }
+    let actuales = escritura.reglas(e).await.unwrap();
+    assert!(!actuales.revisar_todo());
+    assert!(!actuales.requiere_formato("imagen"));
+    assert_eq!(cuantas(&pool, e, "auditoria").await, 4);
 }
 
 // Aceptación: 023-R2

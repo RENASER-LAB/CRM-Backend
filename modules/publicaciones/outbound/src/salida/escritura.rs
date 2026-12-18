@@ -331,6 +331,11 @@ impl GuardarDestinos for EscrituraSalidaPg {
             .await
             .map_err(error_almacen)?;
         let estado = Estado::desde_texto(estado.as_deref().unwrap_or("")).map_err(|_| corrupto("estado"))?;
+        if ya_hecho_en(&mut tx, f.empresa, f.auditoria.accion(), f.publicacion.valor()).await? {
+            let destinos = destinos_en(&mut tx, f.empresa, f.publicacion).await?;
+            tx.commit().await.map_err(error_almacen)?;
+            return Ok(destinos);
+        }
         if !matches!(estado, Estado::PorAprobar | Estado::ConCambios) {
             return Err(ErrorDestinos::EstadoDePublicacion(estado.como_texto()));
         }
@@ -396,8 +401,7 @@ impl GuardarReglasAprobacion for EscrituraSalidaPg {
             .execute(&mut *tx)
             .await
             .map_err(error_almacen)?;
-        auditar(&mut tx, &auditoria).await?;
-        tx.commit().await.map_err(error_almacen)
+        confirmar_regla(tx, &auditoria).await
     }
 
     /// Crea o cambia el interruptor «Revisar todo», con su auditoría.
@@ -414,31 +418,53 @@ impl GuardarReglasAprobacion for EscrituraSalidaPg {
             .execute(&mut *tx)
             .await
             .map_err(error_almacen)?;
-        auditar(&mut tx, &auditoria).await?;
-        tx.commit().await.map_err(error_almacen)
+        confirmar_regla(tx, &auditoria).await
     }
 }
 
+/// Comprueba el pedido dentro de la transacción que bloqueó la publicación o la regla. Así dos copias se ven en orden.
+async fn ya_hecho_en(
+    tx: &mut Transaction<'static, Postgres>,
+    empresa: EmpresaId,
+    accion: &'static str,
+    entidad: Uuid,
+) -> Result<bool, ErrorAlmacen> {
+    let Some(pedido) = id_de_pedido() else {
+        return Ok(false);
+    };
+    sqlx::query_scalar(SQL_YA_HECHO)
+        .bind(empresa.valor())
+        .bind(accion)
+        .bind(entidad)
+        .bind(pedido)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(error_almacen)
+}
+
+/// El cambio de regla ya tomó el bloqueo de la fila. Si el pedido se repite, conserva la última edición de Coordinación.
+async fn confirmar_regla(
+    mut tx: Transaction<'static, Postgres>,
+    evento: &EventoAuditoria,
+) -> Result<(), ErrorAlmacen> {
+    let empresa = evento.empresa();
+    if ya_hecho_en(&mut tx, empresa, evento.accion(), empresa.valor()).await? {
+        return tx.rollback().await.map_err(error_almacen);
+    }
+    auditar(&mut tx, evento).await?;
+    tx.commit().await.map_err(error_almacen)
+}
+
 impl ComandoRepetido for EscrituraSalidaPg {
-    /// Busca en la auditoría la acción sobre la entidad con el `x-request-id` del pedido en curso; sin pedido en curso, no.
+    /// Busca en la auditoría la acción sobre la entidad con el `x-request-id` del pedido en curso.
     async fn ya_hecho(
         &self,
         empresa: EmpresaId,
         accion: &'static str,
         entidad: Uuid,
     ) -> Result<bool, ErrorAlmacen> {
-        let Some(pedido) = id_de_pedido() else {
-            return Ok(false);
-        };
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let hecho: bool = sqlx::query_scalar(SQL_YA_HECHO)
-            .bind(empresa.valor())
-            .bind(accion)
-            .bind(entidad)
-            .bind(pedido)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(error_almacen)?;
+        let hecho = ya_hecho_en(&mut tx, empresa, accion, entidad).await?;
         tx.commit().await.map_err(error_almacen)?;
         Ok(hecho)
     }
