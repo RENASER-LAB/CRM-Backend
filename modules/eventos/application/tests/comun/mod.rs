@@ -94,18 +94,17 @@ pub struct Estado {
 }
 
 impl Estado {
-    /// Los índices de quienes de verdad esperan en una fecha: sin los que ya tienen una inscripción no cancelada en ella, cuya
-    /// oferta quedó cumplida (aclarado 8 del dueño). Es lo mismo que filtrará el SQL de eventos-outbound.
+    /// Los índices de quienes de verdad esperan en una fecha: sin los que ya tienen una inscripción en ella,
+    /// incluso si luego cancelaron. Reproduce el filtro de eventos-outbound (#71).
     pub fn espera_viva(&self, fecha: FechaEventoId) -> Vec<usize> {
         (0..self.espera.len())
             .filter(|&i| {
                 let f = &self.espera[i];
                 f.fecha == fecha
-                    && !self.inscripciones.iter().any(|x| {
-                        x.fecha == fecha
-                            && x.contacto == f.contacto
-                            && x.inscripcion.estado() != eventos_domain::EstadoInscripcion::Cancelada
-                    })
+                    && !self
+                        .inscripciones
+                        .iter()
+                        .any(|x| x.fecha == fecha && x.contacto == f.contacto)
             })
             .collect()
     }

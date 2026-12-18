@@ -1,6 +1,6 @@
 //! Lado de las consultas: los inscritos de un evento, el contador y la búsqueda de la puerta, los asistentes y la lista de espera.
-//! SQL directo que devuelve vistas. La lista de espera deja fuera a quienes ya tienen una inscripción no cancelada en la fecha
-//! (su oferta quedó cumplida, aclarado 8 del dueño); el orden de la cola lo calcula la aplicación con el dominio.
+//! SQL directo que devuelve vistas. La lista de espera deja fuera a quienes ya tienen una inscripción en la fecha,
+//! aunque luego la cancelen (#71). La aplicación calcula el orden de la cola con el dominio.
 
 use crate::filas::sin_cumplidas;
 use crate::lectura::LecturaEventosPg;
