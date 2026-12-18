@@ -92,3 +92,6 @@ pub fn rutas_publicas<P: PaginasPublicas + 'static>(publico: Arc<P>) -> Router {
         )
         .with_state(publico)
 }
+
+mod pixel;
+pub use pixel::rutas_pixel;

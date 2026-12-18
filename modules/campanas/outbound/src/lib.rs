@@ -29,3 +29,6 @@ pub const ESQUEMA: &str = "campanas";
 
 mod paquete;
 pub use paquete::recurso_web;
+
+mod pixel;
+pub use pixel::{PaginasPixelPg, PixelPorApi};

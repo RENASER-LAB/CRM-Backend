@@ -28,3 +28,7 @@ pub use campanas_domain::{
     Clave, Comprobaciones, ErrorCampanas as ErrorRegla, EstadoCampana, EstadoPaso, Etapa, Opcion, Pregunta,
     Registro, TipoPregunta,
 };
+
+pub use use_cases::pixel::{
+    ActualizarPixel, GuardarComprobacionPixel, MedicionPixel, PaginaPixel, ResultadoPixel, ServicioPixel,
+};

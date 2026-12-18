@@ -76,7 +76,7 @@ const SQL_META: &str = "UPDATE campanas.landings SET meta_visto_en = $3, meta_vi
 const SQL_PRUEBA: &str =
     "UPDATE campanas.landings SET prueba_en = $3 WHERE empresa_id = $1 AND campana_id = $2";
 /// Con las tres comprobaciones posteriores a la aprobación de la página vigente, la landing queda Publicada (una sola vez).
-const SQL_PUBLICAR_LANDING: &str = "UPDATE campanas.landings l SET publicada_en = COALESCE(l.publicada_en, $3)
+pub(crate) const SQL_PUBLICAR_LANDING: &str = "UPDATE campanas.landings l SET publicada_en = COALESCE(l.publicada_en, $3)
     FROM campanas.landing_pasos p
     WHERE l.empresa_id = $1 AND l.campana_id = $2 AND p.empresa_id = l.empresa_id AND p.campana_id = l.campana_id
       AND p.paso = 'aprobar' AND l.archivo_aprobado_id = l.archivo_id
