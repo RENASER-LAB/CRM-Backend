@@ -20,6 +20,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 /// Una empresa con su gente y una marca activa.
+#[derive(Clone)]
 pub struct Escenario {
     pub empresa: String,
     pub marca: String,

@@ -6,6 +6,7 @@ pub mod auditoria;
 mod aviso_ia;
 mod avisos;
 mod roles_base;
+mod salidas;
 mod trabajador_publicaciones;
 
 pub use agente::{
@@ -54,6 +55,10 @@ use publicaciones_outbound::{
 };
 use roles_base::ComandosEmpresasConRolesBase;
 pub use roles_base::{completar_roles_ahora, completar_roles_cada};
+pub use salidas::{
+    ComandosDeSalida, ConfigSalidas, ConsultasDeSalida, ErrorSalidas, PublicadorDelSistema, config_salidas,
+    publicador, servicios_de_salida, trabajador_de_salidas,
+};
 use seguimiento_application::{ServicioComandosSeguimiento, ServicioConsultasSeguimiento};
 use seguimiento_outbound::{
     AsesoresPorApi as AsesoresParaSeguimiento, ContactosPorApi as ContactosParaSeguimiento,
@@ -157,7 +162,8 @@ fn rutas_contrato() -> Router {
 }
 
 /// Corre las migraciones de cada módulo en orden de dependencia: usuarios y notificaciones apuntan a `empresas.empresas`,
-/// identidad a `usuarios.usuarios` e ia a publicaciones, conversaciones y usuarios (por eso migra casi al final). Solo
+/// identidad a `usuarios.usuarios`, integraciones a las membresías, publicaciones a los canales de conversaciones e ia a
+/// publicaciones, conversaciones y usuarios (por eso migra casi al final). Solo
 /// migra: los roles base de las empresas que no los tengan los completa [`completar_roles_cada`] por las API de los
 /// módulos, sin que ninguno lea las tablas del otro.
 pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
@@ -190,17 +196,18 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     .await?;
     // Archivos apunta a empresas y usuarios (`subido_por`); publicaciones, a empresas, usuarios y archivos.
     bd::migrar(pool, archivos_outbound::migraciones(), archivos_outbound::ESQUEMA).await?;
-    bd::migrar(
-        pool,
-        publicaciones_outbound::migraciones(),
-        publicaciones_outbound::ESQUEMA,
-    )
-    .await?;
     // Chats apunta a empresas, usuarios y contactos: va después de ellos.
     bd::migrar(
         pool,
         conversaciones_outbound::migraciones(),
         conversaciones_outbound::ESQUEMA,
+    )
+    .await?;
+    // Publicaciones apunta a empresas, usuarios, archivos y, desde la spec 023, a los canales de chats: va después de ellos.
+    bd::migrar(
+        pool,
+        publicaciones_outbound::migraciones(),
+        publicaciones_outbound::ESQUEMA,
     )
     .await?;
     // IA apunta a empresas, usuarios, publicaciones (láminas) y conversaciones (issue #46): va después de todas. Ninguna de
@@ -542,6 +549,8 @@ pub fn aplicacion_con_invitaciones(
         ))),
         marcas_visibles_de_usuarios(&pool, &consultas_empresas),
     ));
+    // Aprobar y publicar (spec 023): comandos y consultas de salida; el trabajador que publica es [`trabajador_de_salidas`].
+    let (comandos_salida, consultas_salida) = servicios_de_salida(&pool, &consultas_empresas);
     let protegidas = Router::new()
         .merge(empresas_inbound::rutas(comandos_empresas, consultas_empresas))
         .merge(empresas_inbound::rutas_marcas(comandos_marcas, consultas_marcas))
@@ -573,6 +582,10 @@ pub fn aplicacion_con_invitaciones(
             pedir_publicaciones,
             consultas_publicaciones,
             consultas_pedidos,
+        ))
+        .merge(publicaciones_inbound::rutas_de_salida(
+            comandos_salida,
+            consultas_salida,
         ))
         .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
     let rutas = protegidas.merge(http::rutas_salud(pool)).merge(rutas_contrato());
