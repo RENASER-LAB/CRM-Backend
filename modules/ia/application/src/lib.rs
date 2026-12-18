@@ -12,8 +12,8 @@ pub use ports::proveedores::{
 pub mod use_cases;
 
 pub use ports::outbound::{
-    BuscarSimilares, ColaDeEmbeddings, DocumentoVista, EmpresasDeDocumentos, EstadoActual, FiltroSimilitud,
-    GuardarDocumento, GuardarRolesDocumento, LeerDocumentos, LotePendiente, ResultadoSubida,
+    ArriendoVectores, BuscarSimilares, ColaDeEmbeddings, DocumentoVista, EmpresasDeDocumentos, EstadoActual,
+    FiltroSimilitud, GuardarDocumento, GuardarRolesDocumento, LeerDocumentos, LotePendiente, ResultadoSubida,
     RolesDeDocumentos,
 };
 pub use ports::outbound::{

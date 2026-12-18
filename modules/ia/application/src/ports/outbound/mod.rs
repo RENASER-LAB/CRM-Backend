@@ -11,8 +11,8 @@ mod turnos;
 
 pub use biblioteca::{GuardarUsoFuente, LeerBiblioteca};
 pub use documentos::{
-    BuscarSimilares, ColaDeEmbeddings, DocumentoVista, EmpresasDeDocumentos, EstadoActual, FiltroSimilitud,
-    GuardarDocumento, GuardarRolesDocumento, LeerDocumentos, LotePendiente, ResultadoSubida,
+    ArriendoVectores, BuscarSimilares, ColaDeEmbeddings, DocumentoVista, EmpresasDeDocumentos, EstadoActual,
+    FiltroSimilitud, GuardarDocumento, GuardarRolesDocumento, LeerDocumentos, LotePendiente, ResultadoSubida,
     RolesDeDocumentos,
 };
 pub use escritura::{

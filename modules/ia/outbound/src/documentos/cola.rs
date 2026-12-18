@@ -5,7 +5,7 @@
 //! usa `ServicioEmbeddings`.
 
 use super::DocumentosPg;
-use ia_application::{ColaDeEmbeddings, LotePendiente};
+use ia_application::{ArriendoVectores, ColaDeEmbeddings, LotePendiente};
 use ia_domain::{DocumentoId, Embedding, MotivoFalloDocumento};
 use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
 use pgvector::Vector;
@@ -18,7 +18,9 @@ use uuid::Uuid;
 const SQL_TRABAJADOR: &str = "SELECT set_config('app.trabajador', 'ia', true)";
 
 /// Toma el siguiente documento `procesando` cuya hora llegó (o sin hora) que ningún otro trabajador tenga bloqueado, y lo
-/// arrienda hasta `$2` en la misma sentencia.
+/// arrienda hasta `$2` en la misma sentencia. La versión de la fila (`xmin`) distingue incluso dos tomas con igual
+/// vencimiento tras reactivar. Se usa solo durante el arriendo y junto con su vencimiento, nunca como id permanente.
+/// https://www.postgresql.org/docs/18/ddl-system-columns.html
 const SQL_TOMAR: &str = "WITH siguiente AS (
         SELECT empresa_id, id FROM ia.documentos
         WHERE estado = 'procesando' AND (siguiente_intento_en IS NULL OR siguiente_intento_en <= $1)
@@ -27,7 +29,8 @@ const SQL_TOMAR: &str = "WITH siguiente AS (
         FOR UPDATE SKIP LOCKED)
     UPDATE ia.documentos d SET siguiente_intento_en = $2
     FROM siguiente s WHERE d.empresa_id = s.empresa_id AND d.id = s.id
-    RETURNING d.id, d.empresa_id, d.marca_id, d.intentos";
+    RETURNING d.id, d.empresa_id, d.marca_id, d.intentos,
+              d.xmin::text::bigint AS version, d.siguiente_intento_en AS vence";
 const SQL_PENDIENTES: &str = "SELECT orden, texto FROM ia.documento_fragmentos
     WHERE empresa_id = $1 AND documento_id = $2 AND embedding IS NULL ORDER BY orden LIMIT $3";
 /// Escribe los vectores solo donde todavía no hay: repetir un lote no cambia nada (idempotente).
@@ -40,18 +43,23 @@ const SQL_LISTO: &str = "UPDATE ia.documentos d
     WHERE d.empresa_id = $1 AND d.id = $2 AND d.estado = 'procesando'
       AND NOT EXISTS (SELECT 1 FROM ia.documento_fragmentos f
                       WHERE f.empresa_id = d.empresa_id AND f.documento_id = d.id AND f.embedding IS NULL)";
-/// Si le quedan, se suelta el arriendo para que el siguiente paso siga con él.
-const SQL_SOLTAR: &str = "UPDATE ia.documentos SET siguiente_intento_en = NULL
-    WHERE empresa_id = $1 AND id = $2 AND estado = 'procesando'";
+/// Comprueba y consume el arriendo antes de escribir los vectores. El UPDATE bloquea la fila hasta el commit, así
+/// otra toma no puede adelantarse mientras se guarda el lote. Si algo falla, el rollback conserva el arriendo.
+const SQL_CONSUMIR: &str = "UPDATE ia.documentos SET siguiente_intento_en = NULL
+    WHERE empresa_id = $1 AND id = $2 AND estado = 'procesando'
+      AND xmin::text::bigint = $3 AND siguiente_intento_en = $4 AND siguiente_intento_en > now()";
 /// Un intento fallido: suma el intento, guarda el motivo y la hora del siguiente; al llegar a `$5`, `fallido`.
 const SQL_FALLO: &str = "UPDATE ia.documentos
     SET intentos = intentos + 1, motivo_fallo = $3, siguiente_intento_en = $4,
         estado = CASE WHEN intentos + 1 >= $5 THEN 'fallido' ELSE estado END
-    WHERE empresa_id = $1 AND id = $2 AND estado = 'procesando'";
+    WHERE empresa_id = $1 AND id = $2 AND estado = 'procesando'
+      AND xmin::text::bigint = $6 AND siguiente_intento_en = $7 AND siguiente_intento_en > now()";
 
 /// El documento recién tomado.
 #[derive(FromRow)]
 struct FilaTomada {
+    version: i64,
+    vence: OffsetDateTime,
     id: Uuid,
     empresa_id: Uuid,
     marca_id: Option<Uuid>,
@@ -90,6 +98,10 @@ impl ColaDeEmbeddings for DocumentosPg {
             .map_err(error_almacen)?;
         tx.commit().await.map_err(error_almacen)?;
         Ok(Some(LotePendiente {
+            arriendo: ArriendoVectores {
+                version: fila.version,
+                vence: fila.vence,
+            },
             empresa: EmpresaId::desde(fila.empresa_id),
             documento: DocumentoId::desde(fila.id),
             marca: fila.marca_id.map(MarcaId::desde),
@@ -98,16 +110,29 @@ impl ColaDeEmbeddings for DocumentosPg {
         }))
     }
 
-    /// En una transacción de la empresa: [`SQL_GUARDAR`] (los vectores como `pgvector::Vector`) y luego [`SQL_LISTO`] o,
-    /// si quedan pendientes, [`SQL_SOLTAR`].
+    /// En una transacción de la empresa, [`SQL_CONSUMIR`] descarta respuestas atrasadas antes de [`SQL_GUARDAR`] y
+    /// [`SQL_LISTO`]. Si faltan vectores el documento queda disponible para el siguiente lote.
     async fn guardar_vectores(
         &self,
         empresa: EmpresaId,
         documento: DocumentoId,
+        arriendo: ArriendoVectores,
         modelo: &str,
         vectores: &[(i32, Embedding)],
-    ) -> Result<bool, ErrorAlmacen> {
+    ) -> Result<Option<bool>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let tomado = sqlx::query(SQL_CONSUMIR)
+            .bind(empresa.valor())
+            .bind(documento.valor())
+            .bind(arriendo.version)
+            .bind(arriendo.vence)
+            .execute(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+        if tomado.rows_affected() == 0 {
+            tx.commit().await.map_err(error_almacen)?;
+            return Ok(None);
+        }
         if !vectores.is_empty() {
             let ordenes: Vec<i32> = vectores.iter().map(|(o, _)| *o).collect();
             let valores: Vec<Vector> = vectores
@@ -132,38 +157,33 @@ impl ColaDeEmbeddings for DocumentosPg {
             .map_err(error_almacen)?
             .rows_affected()
             > 0;
-        if !listo {
-            sqlx::query(SQL_SOLTAR)
-                .bind(empresa.valor())
-                .bind(documento.valor())
-                .execute(&mut *tx)
-                .await
-                .map_err(error_almacen)?;
-        }
         tx.commit().await.map_err(error_almacen)?;
-        Ok(listo)
+        Ok(Some(listo))
     }
 
-    /// [`SQL_FALLO`] en una transacción de la empresa.
+    /// [`SQL_FALLO`] solo aumenta el contador del lote si la misma toma sigue vigente.
     async fn registrar_fallo(
         &self,
         empresa: EmpresaId,
         documento: DocumentoId,
+        arriendo: ArriendoVectores,
         motivo: MotivoFalloDocumento,
         siguiente_intento: OffsetDateTime,
         max_intentos: i16,
-    ) -> Result<(), ErrorAlmacen> {
+    ) -> Result<bool, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        sqlx::query(SQL_FALLO)
+        let cambio = sqlx::query(SQL_FALLO)
             .bind(empresa.valor())
             .bind(documento.valor())
             .bind(motivo.como_texto())
             .bind(siguiente_intento)
             .bind(max_intentos)
+            .bind(arriendo.version)
+            .bind(arriendo.vence)
             .execute(&mut *tx)
             .await
             .map_err(error_almacen)?;
         tx.commit().await.map_err(error_almacen)?;
-        Ok(())
+        Ok(cambio.rows_affected() == 1)
     }
 }

@@ -29,6 +29,10 @@ Lo que se hizo distinto de lo escrito abajo, y por qué:
 - **Origen repetido (025-R1).** Se aplica lo que dicen el requisito y la tabla de rutas. Una subida válida para un
   origen existente devuelve 200 con el documento guardado y conserva tanto el texto como los roles originales, aunque
   el pedido traiga otros. La mención de 409 para este caso contradecía R1.
+- **Arriendo de vectores ([#74](https://github.com/RENASER-LAB/CRM-Backend/issues/74)).** El trabajador devuelve la
+  [versión de la fila de PostgreSQL](https://www.postgresql.org/docs/18/ddl-system-columns.html) y el vencimiento que
+  recibió al tomar el lote. La transacción comprueba ambos antes de aplicar el resultado. Dos tomas, incluso con
+  el mismo vencimiento tras reactivar, no se confunden. Se mantienen el esquema y los permisos de la 0006.
 - **`hnsw.iterative_scan = strict_order`** (pgvector 0.8, «Iterative Index Scans»: sigue recorriendo el índice hasta juntar `k`
   en orden exacto), fijado con `set_config(…, true)` solo en la transacción de la búsqueda.
 

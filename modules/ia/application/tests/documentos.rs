@@ -9,11 +9,11 @@ use vectores::vector_de;
 
 use ia_api::{ErrorIa, FragmentoSimilar, RecuperacionIa};
 use ia_application::{
-    BuscarSimilares, ColaDeEmbeddings, ComandosDocumentos, ConfigEmbeddings, ConsultasDocumentos,
-    DocumentoVista, EmpresasDeDocumentos, ErrorDocumentos, EstadoActual, FiltroSimilitud, GuardarDocumento,
-    GuardarRolesDocumento, LeerDocumentos, LotePendiente, PasoEmbeddings, Reloj, ResultadoSubida,
-    RolesDeDocumentos, ServicioComandosDocumentos, ServicioConsultasDocumentos, ServicioEmbeddings,
-    ServicioRecuperacion, SubirDocumento, VolverVectores,
+    ArriendoVectores, BuscarSimilares, ColaDeEmbeddings, ComandosDocumentos, ConfigEmbeddings,
+    ConsultasDocumentos, DocumentoVista, EmpresasDeDocumentos, ErrorDocumentos, EstadoActual,
+    FiltroSimilitud, GuardarDocumento, GuardarRolesDocumento, LeerDocumentos, LotePendiente, PasoEmbeddings,
+    Reloj, ResultadoSubida, RolesDeDocumentos, ServicioComandosDocumentos, ServicioConsultasDocumentos,
+    ServicioEmbeddings, ServicioRecuperacion, SubirDocumento, VolverVectores,
 };
 use ia_domain::{
     DocumentoId, Embedding, EstadoDocumento, MAX_DOCUMENTOS_EMPRESA, MotivoFalloDocumento, NuevoDocumento,
@@ -39,6 +39,7 @@ const SUSPENDIDO: UsuarioId = UsuarioId::desde(Uuid::from_u128(0x503));
 /// Un documento guardado en memoria, con sus fragmentos `(texto, modelo, vector)` y sus roles.
 #[derive(Clone)]
 struct Guardado {
+    version: i64,
     empresa: EmpresaId,
     titulo: String,
     origen: String,
@@ -121,6 +122,7 @@ impl GuardarDocumento for Almacen {
         docs.push((
             id,
             Guardado {
+                version: 0,
                 empresa,
                 titulo: d.titulo().into(),
                 origen: d.origen().into(),
@@ -173,7 +175,9 @@ impl GuardarDocumento for Almacen {
             return Ok(false);
         };
         g.estado = despues;
+        g.version += 1;
         if despues == EstadoDocumento::Procesando {
+            g.siguiente = None;
             g.intentos = 0;
             g.motivo = None;
         }
@@ -248,6 +252,7 @@ impl ColaDeEmbeddings for Almacen {
             return Ok(None);
         };
         g.siguiente = Some(arrendar_hasta);
+        g.version += 1;
         let fragmentos = g
             .fragmentos
             .iter()
@@ -257,6 +262,10 @@ impl ColaDeEmbeddings for Almacen {
             .map(|(i, f)| (i32::try_from(i).unwrap(), f.0.clone()))
             .collect();
         Ok(Some(LotePendiente {
+            arriendo: ArriendoVectores {
+                version: g.version,
+                vence: arrendar_hasta,
+            },
             empresa: g.empresa,
             documento: *id,
             marca: g.marca,
@@ -268,26 +277,32 @@ impl ColaDeEmbeddings for Almacen {
     /// Completa el lote sin sobrescribir vectores y marca el documento listo al terminar.
     async fn guardar_vectores(
         &self,
-        _empresa: EmpresaId,
+        empresa: EmpresaId,
         id: DocumentoId,
+        arriendo: ArriendoVectores,
         modelo: &str,
         vectores: &[(i32, Embedding)],
-    ) -> Result<bool, ErrorAlmacen> {
-        let mut listo = false;
+    ) -> Result<Option<bool>, ErrorAlmacen> {
+        let mut listo = None;
         self.cambiar(id, |g| {
+            if !g.tiene_arriendo(empresa, arriendo) {
+                return;
+            }
+            g.version += 1;
+            g.siguiente = None;
             for (orden, v) in vectores {
                 let f = &mut g.fragmentos[usize::try_from(*orden).unwrap()];
                 if f.1.is_none() {
                     f.1 = Some((modelo.to_owned(), v.clone()));
                 }
             }
-            if g.estado == EstadoDocumento::Procesando && g.fragmentos.iter().all(|f| f.1.is_some()) {
+            let completo = g.fragmentos.iter().all(|f| f.1.is_some());
+            if completo {
                 g.estado = EstadoDocumento::Listo;
-                g.siguiente = None;
-                listo = true;
-            } else {
-                g.siguiente = None;
+                g.intentos = 0;
+                g.motivo = None;
             }
+            listo = Some(completo);
         });
         Ok(listo)
     }
@@ -295,13 +310,20 @@ impl ColaDeEmbeddings for Almacen {
     /// Anota la espera del trabajador y marca el documento fallido al agotar sus intentos.
     async fn registrar_fallo(
         &self,
-        _empresa: EmpresaId,
+        empresa: EmpresaId,
         id: DocumentoId,
+        arriendo: ArriendoVectores,
         motivo: MotivoFalloDocumento,
         siguiente: OffsetDateTime,
         max_intentos: i16,
-    ) -> Result<(), ErrorAlmacen> {
+    ) -> Result<bool, ErrorAlmacen> {
+        let mut anotado = false;
         self.cambiar(id, |g| {
+            if !g.tiene_arriendo(empresa, arriendo) {
+                return;
+            }
+            anotado = true;
+            g.version += 1;
             g.intentos += 1;
             g.motivo = Some(motivo);
             g.siguiente = Some(siguiente);
@@ -309,7 +331,17 @@ impl ColaDeEmbeddings for Almacen {
                 g.estado = EstadoDocumento::Fallido;
             }
         });
-        Ok(())
+        Ok(anotado)
+    }
+}
+
+impl Guardado {
+    /// La cola en memoria comprueba la versión y el vencimiento antes de cambiar los vectores o los intentos.
+    fn tiene_arriendo(&self, empresa: EmpresaId, arriendo: ArriendoVectores) -> bool {
+        self.empresa == empresa
+            && self.estado == EstadoDocumento::Procesando
+            && self.version == arriendo.version
+            && self.siguiente == Some(arriendo.vence)
     }
 }
 
@@ -689,6 +721,40 @@ async fn el_trabajador_calcula_los_vectores_por_lotes_y_deja_el_documento_listo(
 }
 
 #[tokio::test]
+async fn el_trabajador_descarta_el_resultado_recibido_despues_del_vencimiento() {
+    // Aceptación: 025-R3
+    struct Lento(RelojFijo);
+    impl VolverVectores for Lento {
+        /// Simula un proveedor que responde después de los dos minutos de arriendo sin esperar en tiempo real.
+        async fn vectores(
+            &self,
+            _: EmpresaId,
+            _: Option<MarcaId>,
+            textos: &[String],
+        ) -> Result<(String, Vec<Embedding>), ErrorIa> {
+            self.0.avanzar(121);
+            Ok((MODELO.into(), textos.iter().map(|t| vector_de(t)).collect()))
+        }
+    }
+    let m = mundo();
+    let (d, _) = m
+        .comandos
+        .subir(&coordinacion(), A, pedido("lento", "texto", vec![]))
+        .await
+        .unwrap();
+    let lento = ServicioEmbeddings::nuevo(
+        m.almacen.clone(),
+        Lento(m.reloj.clone()),
+        m.reloj.clone(),
+        ConfigEmbeddings::default(),
+    );
+    assert_eq!(lento.paso().await.unwrap(), PasoEmbeddings::ArriendoPerdido);
+    let visto = m.consultas.ver(&coordinacion(), A, d.id).await.unwrap();
+    assert_eq!((visto.intentos, visto.con_vector), (0, 0));
+    assert_eq!(m.trabajador.paso().await.unwrap(), PasoEmbeddings::Listo);
+}
+
+#[tokio::test]
 async fn si_el_proveedor_falla_el_documento_espera_y_al_agotar_los_intentos_queda_fallido() {
     // Aceptación: 025-R4
     let m = mundo();
@@ -729,6 +795,11 @@ async fn si_el_proveedor_falla_el_documento_espera_y_al_agotar_los_intentos_qued
     // Reintentar lo vuelve a procesando con los intentos en cero, y ahora sí queda listo.
     let r = m.comandos.reintentar(&coordinacion(), A, d.id).await.unwrap();
     assert_eq!((r.estado, r.intentos), (EstadoDocumento::Procesando, 0));
+    assert_eq!(
+        m.almacen.doc(d.id).siguiente,
+        None,
+        "no conserva la espera anterior"
+    );
     assert_eq!(vaciar(&m).await, vec![PasoEmbeddings::Listo]);
 }
 

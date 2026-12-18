@@ -17,8 +17,8 @@ use vectores::vector_de;
 use comun::{empresa, es_codigo, marca, pool_migrado};
 use ia_api::FragmentoSimilar;
 use ia_application::{
-    BuscarSimilares, ColaDeEmbeddings, FiltroSimilitud, GuardarDocumento, GuardarRolesDocumento,
-    LeerDocumentos, ResultadoSubida,
+    ArriendoVectores, BuscarSimilares, ColaDeEmbeddings, FiltroSimilitud, GuardarDocumento,
+    GuardarRolesDocumento, LeerDocumentos, ResultadoSubida,
 };
 use ia_domain::{
     DatosDocumento, DocumentoId, Embedding, EstadoDocumento, MAX_DOCUMENTOS_EMPRESA, MotivoFalloDocumento,
@@ -72,6 +72,21 @@ fn roles(r: &[RolId]) -> RolesDocumento {
     RolesDocumento::nuevos(r.to_vec()).unwrap()
 }
 
+/// Prepara la reserva del documento de esta prueba sin tomar pendientes de otras empresas de la cola global.
+async fn reservar(pool: &PgPool, empresa: EmpresaId, id: DocumentoId) -> ArriendoVectores {
+    let mut tx = transaccion_de(pool, empresa).await.unwrap();
+    let (version, vence) = sqlx::query_as(
+        "UPDATE ia.documentos SET siguiente_intento_en = now() + interval '2 minutes'
+         WHERE id = $1 AND estado = 'procesando' RETURNING xmin::text::bigint, siguiente_intento_en",
+    )
+    .bind(id.valor())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    ArriendoVectores { version, vence }
+}
+
 /// Sube el documento y lo deja `listo` con los vectores del modelo `modelo`, como lo haría el trabajador.
 async fn listo(
     pool: &PgPool,
@@ -104,7 +119,13 @@ async fn listo(
     .unwrap();
     tx.commit().await.unwrap();
     let vectores: Vec<(i32, Embedding)> = fragmentos.iter().map(|(o, t)| (*o, vector_de(t))).collect();
-    assert!(d.guardar_vectores(empresa, id, modelo, &vectores).await.unwrap());
+    let arriendo = reservar(pool, empresa, id).await;
+    assert_eq!(
+        d.guardar_vectores(empresa, id, arriendo, modelo, &vectores)
+            .await
+            .unwrap(),
+        Some(true)
+    );
     id
 }
 
@@ -261,7 +282,7 @@ async fn la_cola_arrienda_un_documento_guarda_sus_vectores_y_lo_deja_listo() {
             .unwrap(),
     );
     // El trabajador ve todas las empresas: puede haber otros documentos de otras pruebas; se busca el nuestro.
-    let ahora = OffsetDateTime::now_utc() + time::Duration::days(3650);
+    let ahora = OffsetDateTime::now_utc();
     let mut lote = None;
     for _ in 0..200 {
         match d
@@ -288,12 +309,18 @@ async fn la_cola_arrienda_un_documento_guarda_sus_vectores_y_lo_deja_listo() {
     assert!(otro.is_none_or(|l| l.documento != id), "ya estaba arrendado");
 
     let vectores: Vec<(i32, Embedding)> = lote.fragmentos.iter().map(|(o, t)| (*o, vector_de(t))).collect();
-    assert!(
-        !d.guardar_vectores(e, id, MODELO, &vectores).await.unwrap(),
+    assert_eq!(
+        d.guardar_vectores(e, id, lote.arriendo, MODELO, &vectores)
+            .await
+            .unwrap(),
+        Some(false),
         "le faltan"
     );
-    assert!(
-        !d.guardar_vectores(e, id, MODELO, &vectores).await.unwrap(),
+    assert_eq!(
+        d.guardar_vectores(e, id, lote.arriendo, MODELO, &vectores)
+            .await
+            .unwrap(),
+        None,
         "repetir no cambia nada"
     );
     let v = d.ver(e, id).await.unwrap().unwrap();
@@ -309,7 +336,13 @@ async fn la_cola_arrienda_un_documento_guarda_sus_vectores_y_lo_deja_listo() {
     .unwrap();
     tx.commit().await.unwrap();
     let vectores: Vec<(i32, Embedding)> = resto.iter().map(|(o, t)| (*o, vector_de(t))).collect();
-    assert!(d.guardar_vectores(e, id, MODELO, &vectores).await.unwrap());
+    let arriendo = reservar(&pool, e, id).await;
+    assert_eq!(
+        d.guardar_vectores(e, id, arriendo, MODELO, &vectores)
+            .await
+            .unwrap(),
+        Some(true)
+    );
     let v = d.ver(e, id).await.unwrap().unwrap();
     assert_eq!((v.estado, v.con_vector), (EstadoDocumento::Listo, v.fragmentos));
 }
@@ -327,9 +360,12 @@ async fn los_fallos_suman_intentos_y_al_agotarlos_el_documento_queda_fallido() {
     );
     let luego = OffsetDateTime::now_utc() + time::Duration::minutes(5);
     for _ in 0..3 {
-        d.registrar_fallo(e, id, MotivoFalloDocumento::SinCupo, luego, 3)
-            .await
-            .unwrap();
+        let arriendo = reservar(&pool, e, id).await;
+        assert!(
+            d.registrar_fallo(e, id, arriendo, MotivoFalloDocumento::SinCupo, luego, 3)
+                .await
+                .unwrap()
+        );
     }
     let v = d.ver(e, id).await.unwrap().unwrap();
     assert_eq!(

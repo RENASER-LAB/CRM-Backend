@@ -75,9 +75,18 @@ pub trait GuardarRolesDocumento: Send + Sync {
     ) -> impl Future<Output = Result<bool, ErrorAlmacen>> + Send;
 }
 
+/// La versión del documento al tomarlo y el vencimiento que confirmó el almacén.
+/// El trabajador los devuelve juntos para descartar respuestas de un lote anterior.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArriendoVectores {
+    pub version: i64,
+    pub vence: OffsetDateTime,
+}
+
 /// Un documento que espera vectores, ya arrendado por el trabajador, con un lote de sus fragmentos sin vector.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LotePendiente {
+    pub arriendo: ArriendoVectores,
     pub empresa: EmpresaId,
     pub documento: DocumentoId,
     pub marca: Option<MarcaId>,
@@ -100,25 +109,27 @@ pub trait ColaDeEmbeddings: Send + Sync {
     ) -> impl Future<Output = Result<Option<LotePendiente>, ErrorAlmacen>> + Send;
 
     /// Guarda los vectores (solo donde todavía no hay) con el modelo con que se calcularon. Si ya no quedan fragmentos sin
-    /// vector y el documento sigue `procesando`, lo pasa a `listo`. Devuelve si quedó `listo`.
+    /// vector y el documento sigue `procesando`, lo pasa a `listo`. Devuelve si quedó `listo`, o `None` si perdió el arriendo.
     fn guardar_vectores(
         &self,
         empresa: EmpresaId,
         documento: DocumentoId,
+        arriendo: ArriendoVectores,
         modelo: &str,
         vectores: &[(i32, Embedding)],
-    ) -> impl Future<Output = Result<bool, ErrorAlmacen>> + Send;
+    ) -> impl Future<Output = Result<Option<bool>, ErrorAlmacen>> + Send;
 
     /// Anota un intento fallido con su motivo y la hora del siguiente. Al llegar a `max_intentos` el documento queda
-    /// `fallido` (025-R4). Solo toca documentos `procesando`.
+    /// `fallido` (025-R4). Devuelve `false` si perdió el arriendo y no cambió nada.
     fn registrar_fallo(
         &self,
         empresa: EmpresaId,
         documento: DocumentoId,
+        arriendo: ArriendoVectores,
         motivo: MotivoFalloDocumento,
         siguiente_intento: OffsetDateTime,
         max_intentos: i16,
-    ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
+    ) -> impl Future<Output = Result<bool, ErrorAlmacen>> + Send;
 }
 
 /// Un documento tal como se muestra: sin su texto, con cuántos fragmentos tiene y cuántos ya tienen vector.

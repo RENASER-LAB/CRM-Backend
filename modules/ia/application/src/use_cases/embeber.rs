@@ -45,6 +45,8 @@ impl Default for ConfigEmbeddings {
 pub enum PasoEmbeddings {
     /// No había documentos esperando.
     SinTrabajo,
+    /// El documento cambió de estado, venció el arriendo o lo retomó otro trabajador.
+    ArriendoPerdido,
     /// Se guardó un lote y al documento todavía le faltan vectores.
     Avanzo,
     /// El documento quedó `listo`.
@@ -90,6 +92,10 @@ impl<C: ColaDeEmbeddings, V: VolverVectores, R: Reloj> ServicioEmbeddings<C, V, 
         } else {
             self.vectores.vectores(lote.empresa, lote.marca, &textos).await
         };
+        // El proveedor puede tardar más que el arriendo. El almacén vuelve a comprobar la versión al escribir.
+        if self.reloj.ahora() >= lote.arriendo.vence {
+            return Ok(PasoEmbeddings::ArriendoPerdido);
+        }
         match resultado {
             Ok((modelo, vectores)) => {
                 let pares: Vec<(i32, Embedding)> = lote
@@ -100,12 +106,12 @@ impl<C: ColaDeEmbeddings, V: VolverVectores, R: Reloj> ServicioEmbeddings<C, V, 
                     .collect();
                 let listo = self
                     .cola
-                    .guardar_vectores(lote.empresa, lote.documento, &modelo, &pares)
+                    .guardar_vectores(lote.empresa, lote.documento, lote.arriendo, &modelo, &pares)
                     .await?;
-                Ok(if listo {
-                    PasoEmbeddings::Listo
-                } else {
-                    PasoEmbeddings::Avanzo
+                Ok(match listo {
+                    None => PasoEmbeddings::ArriendoPerdido,
+                    Some(true) => PasoEmbeddings::Listo,
+                    Some(false) => PasoEmbeddings::Avanzo,
                 })
             }
             Err(ErrorIa::Almacen(e)) => Err(e),
@@ -118,6 +124,20 @@ impl<C: ColaDeEmbeddings, V: VolverVectores, R: Reloj> ServicioEmbeddings<C, V, 
                 {
                     siguiente = siguiente.max(vuelve);
                 }
+                if !self
+                    .cola
+                    .registrar_fallo(
+                        lote.empresa,
+                        lote.documento,
+                        lote.arriendo,
+                        motivo,
+                        siguiente,
+                        MAX_INTENTOS_EMBEDDINGS,
+                    )
+                    .await?
+                {
+                    return Ok(PasoEmbeddings::ArriendoPerdido);
+                }
                 tracing::warn!(
                     empresa = %lote.empresa.valor(),
                     documento = %lote.documento.valor(),
@@ -125,15 +145,6 @@ impl<C: ColaDeEmbeddings, V: VolverVectores, R: Reloj> ServicioEmbeddings<C, V, 
                     intentos = lote.intentos + 1,
                     "no se pudieron calcular los vectores del documento"
                 );
-                self.cola
-                    .registrar_fallo(
-                        lote.empresa,
-                        lote.documento,
-                        motivo,
-                        siguiente,
-                        MAX_INTENTOS_EMBEDDINGS,
-                    )
-                    .await?;
                 Ok(PasoEmbeddings::Fallo(motivo))
             }
         }
