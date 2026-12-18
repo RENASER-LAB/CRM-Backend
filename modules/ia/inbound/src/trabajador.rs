@@ -120,6 +120,7 @@ mod pruebas {
     struct Guion(Mutex<Vec<Result<PasoEmbeddings, ErrorAlmacen>>>, Mutex<usize>);
 
     impl CalcularVectores for Guion {
+        /// Cuenta cada vuelta y devuelve el siguiente resultado al bucle de prueba.
         async fn paso(&self) -> Result<PasoEmbeddings, ErrorAlmacen> {
             *self.1.lock().unwrap() += 1;
             self.0
@@ -130,6 +131,7 @@ mod pruebas {
         }
     }
 
+    /// Reduce los intervalos de la prueba sin cambiar el cálculo de las pausas.
     fn rapido() -> ConfigTrabajador {
         ConfigTrabajador {
             intervalo: Duration::from_millis(10),

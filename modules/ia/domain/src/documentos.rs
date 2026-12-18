@@ -93,18 +93,22 @@ impl NuevoDocumento {
         })
     }
 
+    /// El título validado que se guarda y aparece en la vista de la biblioteca.
     pub fn titulo(&self) -> &str {
         &self.titulo
     }
 
+    /// La referencia que permite a la subida reconocer el mismo documento en la empresa.
     pub fn origen(&self) -> &str {
         &self.origen
     }
 
+    /// El tema que recibe el almacén, sin los espacios de los bordes.
     pub fn tema(&self) -> Option<&str> {
         self.tema.as_deref()
     }
 
+    /// La marca que el comando debe validar antes de guardar, o ninguna si es un documento común.
     pub fn marca(&self) -> Option<MarcaId> {
         self.marca
     }
@@ -138,6 +142,7 @@ impl RolesDocumento {
         Ok(Self(roles))
     }
 
+    /// Los destinatarios que compara el comando con el catálogo de roles de la empresa.
     pub fn como_lista(&self) -> &[RolId] {
         &self.0
     }
@@ -216,12 +221,9 @@ impl Embedding {
         Ok(Self(valores))
     }
 
+    /// Los componentes validados que lee el adaptador de pgvector.
     pub fn valores(&self) -> &[f32] {
         &self.0
-    }
-
-    pub fn en_vec(self) -> Vec<f32> {
-        self.0
     }
 }
 
@@ -249,6 +251,7 @@ mod pruebas {
     use super::*;
     use uuid::Uuid;
 
+    /// Un documento de prueba con metadatos válidos para aislar las reglas de `validar`.
     fn datos(texto: &str) -> DatosDocumento {
         DatosDocumento {
             titulo: " Guía de delegación ".into(),
