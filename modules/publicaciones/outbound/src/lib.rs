@@ -41,3 +41,6 @@ pub fn migraciones() -> Migrator {
 
 /// Esquema propio del módulo (ARCH-04).
 pub const ESQUEMA: &str = "publicaciones";
+
+/// Hasta la 0005 basta para seguimiento. La 0007 de la 023 requiere canales y la 0008 requiere campañas.
+pub const ANTES_DE_CAMPANAS: i64 = 5;

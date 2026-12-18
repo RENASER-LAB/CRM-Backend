@@ -59,10 +59,11 @@ pub async fn pool_migrado() -> Option<PgPool> {
             )
             .await
             .unwrap();
-            bd::migrar(
+            bd::migrar_hasta(
                 &dueno,
                 publicaciones_outbound::migraciones(),
                 publicaciones_outbound::ESQUEMA,
+                publicaciones_outbound::ANTES_DE_CAMPANAS,
             )
             .await
             .unwrap();

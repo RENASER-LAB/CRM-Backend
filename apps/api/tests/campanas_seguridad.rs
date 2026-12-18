@@ -416,3 +416,36 @@ async fn la_purga_respeta_el_plazo_y_los_pendientes() {
     assert_eq!(total, 2);
     tx.rollback().await.unwrap();
 }
+
+/// Solo una campaña de la empresa puede acompañar a su publicación, incluso al escribir directamente con crm_app.
+#[tokio::test]
+async fn la_publicacion_solo_admite_campanas_de_su_empresa() {
+    // Seguridad: la clave incluye la empresa incluso cuando el id de la campaña ajena existe (#103).
+    let Some(dueno) = dueno().await else { return };
+    let app = comun::pool_migrado().await.unwrap();
+    let (empresa, propia, _) = sembrar(&dueno, "borrador").await;
+    let (_, ajena, _) = sembrar(&dueno, "borrador").await;
+    let mut tx = transaccion_de(&app, EmpresaId::desde(empresa)).await.unwrap();
+    // crm_app puede elegir campaña al insertar. Al actualizar solo puede cambiar el estado.
+    let insertar = "INSERT INTO publicaciones.publicaciones
+         (empresa_id, marca_id, autor_id, campana_id, formato, origen, proporcion, titulo, texto, destino, estado)
+         SELECT c.empresa_id, p.marca_id, c.creado_por, $2, 'imagen', 'subida', 'cuadrada', 'T', 'D', 'landing', 'borrador'
+         FROM campanas.campanas c JOIN ventas.productos p ON (p.empresa_id, p.id) = (c.empresa_id, c.producto_id)
+         WHERE c.id = $1 RETURNING id";
+    let _: Uuid = sqlx::query_scalar(insertar)
+        .bind(propia)
+        .bind(propia)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let error = sqlx::query(insertar)
+        .bind(propia)
+        .bind(ajena)
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    let error = error.as_database_error().unwrap();
+    assert_eq!(error.code().as_deref(), Some("23503"));
+    assert_eq!(error.constraint(), Some("publicaciones_campana"));
+    tx.rollback().await.unwrap();
+}

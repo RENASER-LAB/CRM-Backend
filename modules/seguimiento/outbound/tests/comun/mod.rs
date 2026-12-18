@@ -40,10 +40,11 @@ pub async fn migrar_todo(dueno: &PgPool, hasta: Option<i64>) {
     )
     .await
     .unwrap();
-    bd::migrar(
+    bd::migrar_hasta(
         dueno,
         publicaciones_outbound::migraciones(),
         publicaciones_outbound::ESQUEMA,
+        publicaciones_outbound::ANTES_DE_CAMPANAS,
     )
     .await
     .unwrap();
@@ -55,10 +56,11 @@ pub async fn migrar_todo(dueno: &PgPool, hasta: Option<i64>) {
     .await
     .unwrap();
     match hasta {
-        None => bd::migrar(
+        None => bd::migrar_hasta(
             dueno,
             seguimiento_outbound::migraciones(),
             seguimiento_outbound::ESQUEMA,
+            seguimiento_outbound::ANTES_DE_CAMPANAS,
         )
         .await
         .unwrap(),

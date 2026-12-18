@@ -188,10 +188,11 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     .await?;
     // Archivos apunta a empresas y usuarios (`subido_por`); publicaciones, a empresas, usuarios y archivos.
     bd::migrar(pool, archivos_outbound::migraciones(), archivos_outbound::ESQUEMA).await?;
-    bd::migrar(
+    bd::migrar_hasta(
         pool,
         publicaciones_outbound::migraciones(),
         publicaciones_outbound::ESQUEMA,
+        publicaciones_outbound::ANTES_DE_CAMPANAS,
     )
     .await?;
     // Chats apunta a empresas, usuarios y contactos: va después de ellos.
@@ -205,22 +206,36 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     // ellas apunta a ia, así que no hay ciclo.
     bd::migrar(pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await?;
     // Seguimiento apunta a empresas, usuarios y contactos.
-    bd::migrar(
+    bd::migrar_hasta(
         pool,
         seguimiento_outbound::migraciones(),
         seguimiento_outbound::ESQUEMA,
+        seguimiento_outbound::ANTES_DE_CAMPANAS,
     )
     .await?;
     // Ventas apunta a empresas (marcas), usuarios, contactos, archivos y seguimiento (oportunidades), y su 0004 pone la clave de
     // seguimiento.oportunidades a ventas.productos (excepción a ARCH-04, spec 020): por eso va DESPUÉS de seguimiento, nunca antes.
     bd::migrar(pool, ventas_outbound::migraciones(), ventas_outbound::ESQUEMA).await?;
     // Eventos apunta a empresas, contactos, seguimiento (leads), ventas (productos y pedidos) y conversaciones (plantillas y
-    // mensajes): va al final.
+    // mensajes): va antes de campañas.
     bd::migrar(pool, eventos_outbound::migraciones(), eventos_outbound::ESQUEMA).await?;
     // Spec 024: anuncios apunta a empresas (marcas), usuarios y archivos; campañas, a ventas (productos), eventos (fechas) y
     // anuncios (cuentas y Pixels); webhooks, a empresas. Captación no tiene esquema.
     bd::migrar(pool, anuncios_outbound::migraciones(), anuncios_outbound::ESQUEMA).await?;
     bd::migrar(pool, campanas_outbound::migraciones(), campanas_outbound::ESQUEMA).await?;
+    // Ventas necesita seguimiento antes de crear las campañas. Ahora cada módulo completa sus propias claves.
+    bd::migrar(
+        pool,
+        publicaciones_outbound::migraciones(),
+        publicaciones_outbound::ESQUEMA,
+    )
+    .await?;
+    bd::migrar(
+        pool,
+        seguimiento_outbound::migraciones(),
+        seguimiento_outbound::ESQUEMA,
+    )
+    .await?;
     bd::migrar(pool, webhooks_outbound::migraciones(), webhooks_outbound::ESQUEMA).await
 }
 

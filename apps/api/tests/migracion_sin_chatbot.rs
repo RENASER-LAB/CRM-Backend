@@ -338,7 +338,7 @@ async fn aplicar_la_0008_de_seguimiento(
         plataforma::bd::migrar(&pool, contactos_outbound::migraciones(), contactos_outbound::ESQUEMA).await.unwrap();
         // La 0007 de seguimiento pone claves foráneas a publicaciones y a canales: van antes, en el orden de `crm_api::migrar`.
         plataforma::bd::migrar(&pool, archivos_outbound::migraciones(), archivos_outbound::ESQUEMA).await.unwrap();
-        plataforma::bd::migrar(&pool, publicaciones_outbound::migraciones(), publicaciones_outbound::ESQUEMA).await.unwrap();
+        plataforma::bd::migrar_hasta(&pool, publicaciones_outbound::migraciones(), publicaciones_outbound::ESQUEMA, publicaciones_outbound::ANTES_DE_CAMPANAS).await.unwrap();
         plataforma::bd::migrar(&pool, conversaciones_outbound::migraciones(), conversaciones_outbound::ESQUEMA).await.unwrap();
         // Hasta la anterior a la 0008 (la 0006 de la landing y la 0007 de las claves foráneas): así `antes` ya cuenta sus privilegios y la
         // comparación solo ve lo que cambia la 0008.
@@ -382,7 +382,7 @@ async fn aplicar_la_0008_de_seguimiento(
             v.into_iter().collect::<BTreeSet<_>>()
         };
         let antes = privilegios(pool.clone()).await;
-        plataforma::bd::migrar(&pool, seguimiento_outbound::migraciones(), seguimiento_outbound::ESQUEMA).await.unwrap();
+        plataforma::bd::migrar_hasta(&pool, seguimiento_outbound::migraciones(), seguimiento_outbound::ESQUEMA, seguimiento_outbound::ANTES_DE_CAMPANAS).await.unwrap();
         let despues = privilegios(pool.clone()).await;
         let mut tx = transaccion_de(&pool, EmpresaId::desde(empresa)).await.unwrap();
         let filas: Vec<(String, Option<Uuid>, String)> = sqlx::query_as(
