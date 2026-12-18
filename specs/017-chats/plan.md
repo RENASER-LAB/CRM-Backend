@@ -113,3 +113,10 @@ la prueba directa de migración 0008. Aceptación: `// Aceptación: 017-A#`. E2E
 de prueba por `client_credentials`. El bot y la cola (`apps/api/tests/chats_bot.rs`). Seguridad (`apps/api/tests/chats_seguridad.rs`): RLS, `GRANT`, 401/403/404, cuenta de
 servicio cruzada, ventana de 24 h, tomar o resolver sin ser el dueño y entradas hostiles; cada una **demostrada fallando**
 (se rompe la regla, se ve fallar, se restaura). Viajes: `apps/api/tests/sentencias.rs`.
+
+## Lectores simultáneos de la cola (#105, A48)
+
+Los lectores deben saltar también las filas agotadas que ya tomó otro lector. El cierre de la salida y el cambio
+del mensaje a fallido siguen en una sentencia y la misma transacción. La siguiente lectura recoge lo que quede libre.
+Se aplica el patrón de PostgreSQL 18 para [reservar filas de una cola](https://www.postgresql.org/docs/18/sql-select.html#SQL-FOR-UPDATE-SHARE)
+antes de [actualizar el conjunto elegido](https://www.postgresql.org/docs/18/sql-update.html#SQL-UPDATE-EXAMPLES).

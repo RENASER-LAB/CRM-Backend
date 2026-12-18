@@ -348,10 +348,7 @@ async fn arrendar_tiene_la_salida_cuando_espera_el_mensaje() {
     let chat = m.chat_de(&m.ana.0).await;
     let id = enviar(&m, &chat, "hola").await;
     // Un arriendo vencido que agotó sus intentos: arrendar lo da por fallido (toca la salida y después el mensaje).
-    m.sql(&format!(
-        "UPDATE conversaciones.salidas SET estado = 'arrendada', intentos = 5, arrendada_hasta = now() - interval '1 minute' WHERE mensaje_id = '{id}'"
-    ))
-    .await;
+    agotar(&m, &id).await;
     let mut tx = tx_dueno(&m).await;
     sqlx::query("SELECT 1 FROM conversaciones.mensajes WHERE id = $1 FOR UPDATE")
         .bind(Uuid::parse_str(&id).unwrap())
@@ -376,6 +373,59 @@ async fn arrendar_tiene_la_salida_cuando_espera_el_mensaje() {
     );
 }
 
+/// Simula el vencimiento del último intento de un mensaje de la cola de esta empresa.
+async fn agotar(m: &Mundo, id: &str) {
+    m.sql(&format!(
+        "UPDATE conversaciones.salidas SET estado = 'arrendada', intentos = 5, arrendada_hasta = now() - interval '1 minute' WHERE mensaje_id = '{id}'"
+    ))
+    .await;
+}
+
+/// Mientras otro lector retiene una salida agotada, se cierran las libres y se entrega el siguiente mensaje.
+#[tokio::test]
+async fn arrendar_salta_la_agotada_bloqueada_y_la_cierra_al_liberarse() {
+    // Aceptación: 017-A48
+    let Some(m) = Mundo::montar().await else { return };
+    let chat = m.chat_de(&m.ana.0).await;
+    let ocupada = enviar(&m, &chat, "ocupada").await;
+    let libre = enviar(&m, &chat, "libre").await;
+    agotar(&m, &ocupada).await;
+    agotar(&m, &libre).await;
+    let pendiente = enviar(&m, &chat, "pendiente").await;
+
+    let mut tx = tx_dueno(&m).await;
+    sqlx::query("SELECT 1 FROM conversaciones.salidas WHERE mensaje_id = $1 FOR UPDATE")
+        .bind(Uuid::parse_str(&ocupada).unwrap())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let lote = arrendar(&m, 1).await;
+    assert_eq!(lote.len(), 1);
+    assert_eq!(lote[0].id.valor().to_string(), pendiente);
+    assert_eq!(m.contar("salidas", "estado = 'terminada'").await, 1);
+    assert_eq!(
+        m.contar(
+            "mensajes",
+            &format!("id = '{libre}' AND estado_entrega = 'fallido'")
+        )
+        .await,
+        1
+    );
+    tx.rollback().await.unwrap();
+
+    assert!(arrendar(&m, 1).await.is_empty());
+    assert_eq!(m.contar("salidas", "estado = 'terminada'").await, 2);
+    assert_eq!(
+        m.contar(
+            "mensajes",
+            &format!("id = '{ocupada}' AND estado_entrega = 'fallido'")
+        )
+        .await,
+        1
+    );
+}
+
+/// Lanza los tres tipos de operación juntos y conserva cuál falló y su error original.
 #[tokio::test]
 async fn arrendar_confirmar_y_reenviar_a_la_vez_no_se_interbloquean() {
     // Aceptación: 017-A48
@@ -384,10 +434,7 @@ async fn arrendar_confirmar_y_reenviar_a_la_vez_no_se_interbloquean() {
     let mut ids = Vec::new();
     for _ in 0..6 {
         let id = enviar(&m, &chat, "hola").await;
-        m.sql(&format!(
-            "UPDATE conversaciones.salidas SET estado = 'arrendada', intentos = 5, arrendada_hasta = now() - interval '1 minute' WHERE mensaje_id = '{id}'"
-        ))
-        .await;
+        agotar(&m, &id).await;
         ids.push(id);
     }
     for _ in 0..4 {
@@ -398,8 +445,8 @@ async fn arrendar_confirmar_y_reenviar_a_la_vez_no_se_interbloquean() {
                 servicio
                     .arrendar(e, l, 20)
                     .await
-                    .map(|_| StatusCode::OK)
-                    .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
+                    .map(|_| ())
+                    .map_err(|e| ("arrendar", e))
             }));
             let (servicio, e, l, mensaje) = (
                 m.mensajeria.clone(),
@@ -419,8 +466,8 @@ async fn arrendar_confirmar_y_reenviar_a_la_vez_no_se_interbloquean() {
                         },
                     )
                     .await
-                    .map(|_| StatusCode::OK)
-                    .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
+                    .map(|_| ())
+                    .map_err(|e| ("confirmar", e))
             }));
             let (app, token, ruta) = (
                 m.app.clone(),
@@ -428,23 +475,20 @@ async fn arrendar_confirmar_y_reenviar_a_la_vez_no_se_interbloquean() {
                 m.ruta(&format!("mensajes/{id}/reenviar")),
             );
             tareas.push(tokio::spawn(async move {
-                comun::pedir_como(&app, Some(&token), Method::POST, &ruta, None::<Value>)
-                    .await
-                    .0
+                let (s, _, _) =
+                    comun::pedir_como(&app, Some(&token), Method::POST, &ruta, None::<Value>).await;
+                assert!(
+                    s == StatusCode::OK || s == StatusCode::CONFLICT,
+                    "reenviar devolvió {s}"
+                );
+                Ok(())
             }));
         }
         for t in tareas {
-            let s = t.await.unwrap();
-            assert!(
-                s == StatusCode::OK || s == StatusCode::CONFLICT,
-                "ni un error por interbloqueo: {s}"
-            );
+            t.await.unwrap().unwrap();
         }
         for id in &ids {
-            m.sql(&format!(
-                "UPDATE conversaciones.salidas SET estado = 'arrendada', intentos = 5, arrendada_hasta = now() - interval '1 minute' WHERE mensaje_id = '{id}'"
-            ))
-            .await;
+            agotar(&m, id).await;
         }
     }
 }
