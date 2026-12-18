@@ -173,6 +173,18 @@ pub const MODULOS_CQRS: [ReglasModulo; 12] = [
             "CargarPublicacion",
             "DejarPorAprobar",
             "ErrorGuardarPublicacion",
+            // Spec 023: el lado de los comandos de aprobar y publicar.
+            "CargarSalida",
+            "PiezaParaDecidir",
+            "DestinoGuardado",
+            "DecidirPublicacion",
+            "Aprobacion",
+            "Devolucion",
+            "FijarDestinos",
+            "Movimiento",
+            "ComandoRepetido",
+            "ColaSalidas",
+            "Registro",
         ],
     },
     // Spec 020 (fase 5, eventos): sus consultas leen vistas y cifras y no cargan inscripciones, esperas ni recordatorios del dominio.

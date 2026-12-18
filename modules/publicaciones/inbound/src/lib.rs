@@ -7,6 +7,7 @@ mod comandos;
 mod consultas;
 mod dto;
 mod error;
+mod salida;
 
 use axum::Router;
 use axum::routing::{get, post};
@@ -14,6 +15,8 @@ use publicaciones_application::ports::inbound::{
     ConsultasPedidos, ConsultasPublicaciones, PedirPublicaciones,
 };
 use std::sync::Arc;
+
+pub use salida::rutas as rutas_de_salida;
 
 /// Las rutas de publicaciones bajo `/v1/empresas/{empresa_id}/publicaciones`, con el caso de uso de pedir, las consultas de
 /// publicaciones y las de pedidos que les pasa `apps/api`. Cada lado tiene su propio estado y las rutas se juntan. Las monta

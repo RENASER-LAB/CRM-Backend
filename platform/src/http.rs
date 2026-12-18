@@ -374,7 +374,17 @@ pub fn con_capas(router: Router, tiempo_pedido: Duration) -> Router {
                 ),
         )
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
+        .layer(from_fn(distinguir_id_generado))
         .layer(sin_adivinar_tipo())
+}
+
+/// Distingue la ausencia de cabecera antes de SetRequestIdLayer sin cambiar el id que usan las trazas.
+async fn distinguir_id_generado(req: Request, next: Next) -> Response {
+    if req.headers().contains_key("x-request-id") {
+        next.run(req).await
+    } else {
+        crate::auditoria::ID_GENERADO.scope((), next.run(req)).await
+    }
 }
 
 /// Deja el `x-request-id` del pedido a mano de la auditoría ([`crate::auditoria::id_de_pedido`]) mientras el pedido corre.
