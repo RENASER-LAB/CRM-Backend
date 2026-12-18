@@ -1,0 +1,41 @@
+url: http://localhost:3000/ingresar
+---
+- launchApp
+- assertVisible: "Entrar"
+- tapOn: "Entrar"
+- assertVisible:
+    id: "username"
+- tapOn:
+    id: "username"
+- inputText: "rosa"
+- tapOn:
+    id: "password"
+- inputText: "${CLAVE}"
+- tapOn:
+    id: "kc-login"
+- tapOn:
+    id: "otp"
+- inputText: "${SEGUNDO}"
+- tapOn:
+    id: "kc-login"
+- waitForAnimationToEnd
+- assertVisible: "Rosa Quispe"
+- tapOn: "Conexiones"
+- assertVisible: "Redes sociales"
+- assertVisible: "WhatsApp"
+- takeScreenshot: rosa-redes
+- assertVisible: "Instagram"
+- assertVisible: "Sin marca"
+- assertVisible: "Editar Cuenta local Escuela"
+- assertVisible: "Sin autorización vinculada"
+- tapOn: "Editar Cuenta local Escuela"
+- assertVisible: "Nombre de la cuenta"
+- assertVisible: " *Requiere aprobación de Coordinación"
+- assertVisible: "Guardar cuenta"
+- takeScreenshot: rosa-cuenta
+- tapOn: "Usuarios( y roles)?"
+- assertVisible: "Ana Salas"
+- tapOn: "Conexiones"
+- assertVisible: "Editar Cuenta local Escuela"
+- assertVisible: "Sin autorización vinculada"
+- takeScreenshot: rosa-relectura
