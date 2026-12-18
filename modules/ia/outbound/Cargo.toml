@@ -22,6 +22,8 @@ serde.workspace = true
 serde_json.workspace = true
 base64.workspace = true
 pgvector.workspace = true
+empresas-api.workspace = true
+usuarios-api.workspace = true
 
 [dev-dependencies]
 # Las pruebas de integración migran antes lo que las tablas de IA referencian (issue #46): empresas y marcas, usuarios (quien
