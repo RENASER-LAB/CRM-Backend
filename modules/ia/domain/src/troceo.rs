@@ -23,7 +23,7 @@ impl ConfigTroceo {
     /// Un tamaño propio: `objetivo` entre 2 y 20 000 (el tope del CHECK de la base) y `solape` menor que la mitad del
     /// objetivo. `None` si no se cumple.
     pub const fn nueva(objetivo: usize, solape: usize) -> Option<Self> {
-        if objetivo < 2 || objetivo > 20_000 || solape * 2 >= objetivo {
+        if objetivo < 2 || objetivo > 20_000 || solape > (objetivo - 1) / 2 {
             return None;
         }
         Some(Self { objetivo, solape })
@@ -124,6 +124,7 @@ fn siguiente_inicio(letras: &[(usize, char)], inicio: usize, corte: usize, solap
 mod pruebas {
     use super::*;
 
+    /// Prepara tamaños pequeños para comprobar los cortes de `trocear`.
     fn config(objetivo: usize, solape: usize) -> ConfigTroceo {
         ConfigTroceo::nueva(objetivo, solape).unwrap()
     }
@@ -241,6 +242,8 @@ mod pruebas {
     fn la_configuracion_exige_un_solape_menor_que_la_mitad() {
         assert!(ConfigTroceo::nueva(1000, 150).is_some());
         assert!(ConfigTroceo::nueva(100, 50).is_none());
+        assert!(ConfigTroceo::nueva(101, 50).is_some());
+        assert!(ConfigTroceo::nueva(100, usize::MAX).is_none());
         assert!(ConfigTroceo::nueva(1, 0).is_none());
         assert!(ConfigTroceo::nueva(20_001, 10).is_none());
         assert_eq!(ConfigTroceo::POR_DEFECTO.objetivo(), 1000);
