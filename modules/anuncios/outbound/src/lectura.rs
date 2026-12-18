@@ -80,7 +80,7 @@ impl From<FilaRecurso> for VistaRecurso {
 /// El adaptador de lectura sobre el pool de la app.
 #[derive(Clone)]
 pub struct LecturaAnunciosPg {
-    pool: PgPool,
+    pub(crate) pool: PgPool,
 }
 
 impl LecturaAnunciosPg {

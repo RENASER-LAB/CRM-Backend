@@ -1,6 +1,6 @@
 //! Lo único de anuncios que otros módulos pueden usar (spec 024): leer una cuenta que anuncia y un Pixel de la biblioteca
 //! (`recursos` tipo `pixel_meta`). Campañas lo usa para saber si la cuenta está conectada y qué Pixel mide su landing. Ninguna
-//! operación recibe un actor: quien llama ya decidió el permiso. Nunca devuelve `secreto_ref`.
+//! operación recibe un actor: quien llama ya decidió el permiso. Solo los adaptadores internos de entrega reciben la referencia al secreto, nunca el token.
 
 use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
 use std::future::Future;
@@ -108,4 +108,32 @@ pub trait LeerFotos: Send + Sync {
         marca: MarcaId,
         ids: &[Uuid],
     ) -> impl Future<Output = Result<Vec<Foto>, ErrorAlmacen>> + Send;
+}
+
+/// Destino de una conversión. La referencia se resuelve en el adaptador, sin viajar en el evento.
+pub struct DestinoMeta {
+    pub pixel: RecursoId,
+    pub id_meta: String,
+    pub secreto_ref: String,
+}
+
+/// El Pixel de la landing o, si no eligió uno, el de su cuenta conectada.
+pub trait LeerDestinoMeta: Send + Sync {
+    /// Solo entrega destinos de una integración Meta vigente de esta empresa.
+    fn destino_meta(
+        &self,
+        empresa: EmpresaId,
+        cuenta: CuentaAnunciosId,
+        pixel: Option<RecursoId>,
+    ) -> impl Future<Output = Result<Option<DestinoMeta>, ErrorAlmacen>> + Send;
+}
+
+/// Consulta interna para el procesador de Lead Ads, después de verificar el aviso.
+pub trait LeerIntegracionMeta: Send + Sync {
+    /// La referencia de la página dentro de la empresa, si su integración sigue activa.
+    fn referencia_meta(
+        &self,
+        empresa: EmpresaId,
+        pagina: &str,
+    ) -> impl Future<Output = Result<Option<String>, ErrorAlmacen>> + Send;
 }

@@ -4,6 +4,7 @@
 
 mod auditoria;
 mod escritura;
+mod integracion;
 mod lectura;
 mod otros_modulos;
 
