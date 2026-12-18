@@ -241,6 +241,12 @@ Corto a propósito: lo viejo se borra (queda en git).
   cuando esperaba cero. Ambas pasaron con las protecciones activas.
 - `scripts/verificar.sh --rapido` salió en 0. Se comprobaron las 13 rutas nuevas con `apps/api/tests/sentencias.rs`.
   Al evitar la segunda carga de la pieza, el reintento manual bajó de 38 a 29 viajes en la prueba con un destino.
+- En la revisión se reprodujeron cuatro fallos y pasaron las 144 pruebas seleccionadas tras corregirlos. La red simulada
+  distingue el feed de una historia con el mismo texto (#76). El calendario marca el choque aunque el límite oculte la
+  segunda salida (#77). Las reglas conservan el primer identificador enviado por el cliente aunque el valor ya coincida
+  (#78). Devolver con una nota que contiene NUL responde 422 y deja la pieza intacta (#79).
+- **R10 pendiente.** Falta decidir cómo reprogramar una salida después de aprobar. El plan describe la asignación de
+  destinos antes de aprobar y las operaciones de cancelar o reintentar.
 - **P3-A pendiente.** La devolución conserva la nota y el historial. Para regenerar la misma publicación, falta resolver cómo
   actualizar su contenido sin debilitar los permisos que protege la spec 012. El E2E actual devuelve una pieza y aprueba otra.
   F23 queda pendiente de ese recorrido, la revisión independiente y la verificación completa.
