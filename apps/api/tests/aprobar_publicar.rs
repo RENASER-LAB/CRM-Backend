@@ -833,3 +833,72 @@ async fn regresion_el_calendario_conserva_el_choque_con_limite_uno() {
         assert_eq!(filas[0]["choque"], choque, "segunda pieza a las {hora}");
     }
 }
+
+// Aceptación: 023-R15. Un pedido que coincide con el valor inicial tampoco se aplica otra vez al cambiar las reglas.
+#[tokio::test]
+async fn regresion_repetir_la_regla_inicial_respeta_la_edicion_posterior() {
+    let Some((app, pool)) = app().await else { return };
+    let s = salida(&app).await;
+    for (ruta, campo) in [
+        ("/aprobacion/revisar-todo", "activo"),
+        ("/aprobacion/formatos/imagen", "requiere"),
+    ] {
+        let ruta = s.e.ruta(ruta);
+        let primero = Uuid::new_v4().to_string();
+        let segundo = Uuid::new_v4().to_string();
+        let previas = filas(&pool, &s.e, "auditoria").await;
+        let (st, _, generado) = pedir_como(
+            &app,
+            Some(&s.coordinacion),
+            Method::PUT,
+            &ruta,
+            Some(json!({(campo): false})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(generado.is_some(), "las trazas siempre llevan un id");
+        assert_eq!(filas(&pool, &s.e, "auditoria").await, previas);
+        let inicial = || {
+            pedir_con_id(
+                &app,
+                Some(&s.coordinacion),
+                Method::PUT,
+                &ruta,
+                Some(json!({(campo): false})),
+                Some(&primero),
+            )
+        };
+        let (a, b) = tokio::join!(inicial(), inicial());
+        assert_eq!(a.0, StatusCode::OK);
+        assert_eq!(b.0, StatusCode::OK);
+        for (id, valor) in [(&segundo, true), (&primero, false)] {
+            let (st, v) = pedir_con_id(
+                &app,
+                Some(&s.coordinacion),
+                Method::PUT,
+                &ruta,
+                Some(json!({(campo): valor})),
+                Some(id),
+            )
+            .await;
+            assert_eq!(st, StatusCode::OK, "{v}");
+        }
+    }
+    let (st, v) = como(
+        &app,
+        &s.coordinacion,
+        Method::GET,
+        &s.e.ruta("/aprobacion/reglas"),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["revisar_todo"], true);
+    assert!(
+        v["formatos"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"formato":"imagen", "requiere":true}))
+    );
+    assert_eq!(filas(&pool, &s.e, "auditoria").await, 4);
+}

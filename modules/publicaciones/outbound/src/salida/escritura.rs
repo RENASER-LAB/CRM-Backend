@@ -7,7 +7,7 @@
 use super::filas::{FilaDestino, SQL_DESTINOS};
 use crate::reglas_red::ReglasRedPg;
 use kernel::{EmpresaId, ErrorAlmacen, EventoAuditoria, MarcaId};
-use plataforma::auditoria::{id_de_pedido, insertar};
+use plataforma::auditoria::{id_de_pedido, id_del_cliente, insertar};
 use plataforma::bd::{error_almacen, transaccion_de, viola_unica};
 use plataforma::sql_insertar_auditoria;
 use publicaciones_application::ports::outbound::{
@@ -389,6 +389,15 @@ impl GuardarDestinos for EscrituraSalidaPg {
 }
 
 impl GuardarReglasAprobacion for EscrituraSalidaPg {
+    /// Conserva el pedido identificado sin crear filas de reglas para los valores iniciales.
+    async fn registrar_sin_cambio(&self, evento: EventoAuditoria) -> Result<(), ErrorAlmacen> {
+        if id_del_cliente().is_none() {
+            return Ok(());
+        }
+        let tx = transaccion_de(&self.pool, evento.empresa()).await?;
+        confirmar_regla(tx, &evento).await
+    }
+
     /// Crea o cambia la fila del formato, con su auditoría.
     async fn fijar_formato(
         &self,
@@ -446,12 +455,19 @@ async fn ya_hecho_en(
         .map_err(error_almacen)
 }
 
-/// El cambio de regla ya tomó el bloqueo de la fila. Si el pedido se repite, conserva la última edición de Coordinación.
+/// Serializa copias del mismo pedido incluso sin una fila de regla. Una repetición conserva la última edición.
 async fn confirmar_regla(
     mut tx: Transaction<'static, Postgres>,
     evento: &EventoAuditoria,
 ) -> Result<(), ErrorAlmacen> {
     let empresa = evento.empresa();
+    if let Some(id) = id_del_cliente() {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("publicaciones:{empresa}:{}:{id}", evento.accion()))
+            .execute(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+    }
     if ya_hecho_en(&mut tx, empresa, evento.accion(), empresa.valor()).await? {
         return tx.rollback().await.map_err(error_almacen);
     }

@@ -248,6 +248,11 @@ impl GuardarDestinos for AlmacenFalso {
 }
 
 impl GuardarReglasAprobacion for AlmacenFalso {
+    /// El doble recibe llamadas directas sin identificador HTTP y deja intacta la auditoría si no hubo cambio.
+    async fn registrar_sin_cambio(&self, _: EventoAuditoria) -> Result<(), ErrorAlmacen> {
+        Ok(())
+    }
+
     /// Guarda el formato en memoria para la próxima consulta de reglas.
     async fn fijar_formato(
         &self,

@@ -180,8 +180,14 @@ pub trait GuardarDestinos: Send + Sync {
     fn mover(&self, m: Movimiento) -> impl Future<Output = Result<DestinoGuardado, ErrorDestinos>> + Send;
 }
 
-/// Cambiar las reglas de aprobación de la empresa. Repetir el mismo valor no cambia nada ni deja auditoría (idempotente).
+/// Cambiar las reglas de aprobación de la empresa. Repetir el mismo valor no modifica la regla.
 pub trait GuardarReglasAprobacion: Send + Sync {
+    /// Si el cliente identificó el pedido, recuerda la operación sin escribir la regla que ya tenía ese valor.
+    fn registrar_sin_cambio(
+        &self,
+        evento: EventoAuditoria,
+    ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
+
     /// Si el formato pasa siempre por Coordinación.
     fn fijar_formato(
         &self,

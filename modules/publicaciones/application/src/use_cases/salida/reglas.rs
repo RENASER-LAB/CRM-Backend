@@ -1,12 +1,12 @@
 //! Cambiar qué pasa por Coordinación (023-R6, P16-A), con el permiso `publicaciones:reglas`: por formato y el interruptor «Revisar
-//! todo». Cambiar una regla no mueve lo ya enviado. Repetir el mismo valor no cambia nada (idempotente). Los llama
+//! todo». Cambiar una regla no mueve lo ya enviado. Si el valor ya coincide, conserva el id del cliente para reconocer repeticiones. Los llama
 //! [`super::ServicioSalida`]; guardan por [`GuardarReglasAprobacion`] con su auditoría.
 
 use super::acceso::{evento, exigir_para_cambiar};
 use super::servicio::{AlmacenSalida, ServicioSalida};
 use crate::ports::inbound::salida::ErrorSalida;
 use crate::ports::outbound::EstadoDeEmpresa;
-use kernel::{Actor, Autor, EmpresaId, Permiso};
+use kernel::{Actor, Autor, EmpresaId, EventoAuditoria, Permiso};
 use publicaciones_domain::{ReglasAprobacion, formato_de_pieza};
 use serde_json::json;
 
@@ -32,13 +32,17 @@ where
     })?;
     let reglas = s.almacen.reglas(empresa).await?;
     let antes = reglas.requiere_formato(formato);
+    let accion = "fijar_formato";
     if antes == requiere {
+        let pedido = EventoAuditoria::nuevo(empresa, Autor::equipo(actor), accion, ENTIDAD_REGLAS)
+            .sobre(empresa.valor());
+        s.almacen.registrar_sin_cambio(pedido).await?;
         return Ok(reglas);
     }
     let auditoria = evento(
         empresa,
         Autor::equipo(actor),
-        "fijar_formato",
+        accion,
         ENTIDAD_REGLAS,
         empresa.valor(),
         json!({"formato": formato, "requiere": antes}),
@@ -64,13 +68,17 @@ where
     exigir_para_cambiar(&s.empresas, actor, empresa, Permiso::PublicacionesReglas).await?;
     let reglas = s.almacen.reglas(empresa).await?;
     let antes = reglas.revisar_todo();
+    let accion = "fijar_revisar_todo";
     if antes == activo {
+        let pedido = EventoAuditoria::nuevo(empresa, Autor::equipo(actor), accion, ENTIDAD_REGLAS)
+            .sobre(empresa.valor());
+        s.almacen.registrar_sin_cambio(pedido).await?;
         return Ok(reglas);
     }
     let auditoria = evento(
         empresa,
         Autor::equipo(actor),
-        "fijar_revisar_todo",
+        accion,
         ENTIDAD_REGLAS,
         empresa.valor(),
         json!({"revisar_todo": antes}),
