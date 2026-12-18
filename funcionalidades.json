@@ -108,7 +108,7 @@
       "id": "F30",
       "descripcion": "Usar un solo servicio para eventos, pagos, campañas y publicaciones de la misma empresa.",
       "prueba": "030-R1 y 030-R2, verificar, E2E de Rust y Maestro web contra la misma API.",
-      "estado": "pendiente"
+      "estado": "pasa"
     }
   ]
 }
