@@ -549,10 +549,13 @@ REPETIDOS=$(curl -s "$MAILPIT/api/v1/messages" | jq -r '[.messages[].To[0].Addre
 [[ $REPETIDOS -eq 0 ]] && echo "  ✔ ninguna persona recibió el aviso dos veces" || { echo "  ✘ hay personas con el aviso repetido"; FALLAS=$((FALLAS+1)); }
 
 echo "Frontend (CORS)"
-cors() { # cors ORIGEN → cabecera Access-Control-Allow-Origin del preflight (vacía si no hay permiso)
-  curl -s -o /dev/null -D - -X OPTIONS "$API/v1/empresas" -H "origin: $1" -H 'access-control-request-method: GET' \
-    -H 'access-control-request-headers: authorization' | tr -d '\r' | sed -n 's/^access-control-allow-origin: //Ip'
+# Consulta una cabecera del preflight del pedido de publicaciones desde el origen indicado.
+cors() {
+  curl -s -o /dev/null -D - -X OPTIONS "$API/v1/empresas/$LOG/publicaciones/pedidos" -H "origin: $1" -H 'access-control-request-method: POST' \
+    -H 'access-control-request-headers: authorization,content-type,x-request-id' | tr -d '\r' | sed -n "s/^access-control-allow-${2:-origin}: //Ip"
 }
+CABECERAS_CORS=$(cors http://localhost:3000 headers | tr -d ' ' | tr '[:upper:]' '[:lower:]')
+[[ ",$CABECERAS_CORS," == *,x-request-id,* ]] && echo "  ✔ el navegador puede identificar el pedido de publicaciones" || { echo "  ✘ falta x-request-id en el preflight de publicaciones"; FALLAS=$((FALLAS+1)); }
 [[ $(cors http://localhost:3000) == "http://localhost:3000" ]] && echo "  ✔ el frontend recibe permiso del navegador" || { echo "  ✘ el frontend no recibe permiso"; FALLAS=$((FALLAS+1)); }
 [[ -z $(cors http://malicioso.example) ]] && echo "  ✔ un origen ajeno no recibe permiso" || { echo "  ✘ un origen ajeno recibió permiso"; FALLAS=$((FALLAS+1)); }
 
