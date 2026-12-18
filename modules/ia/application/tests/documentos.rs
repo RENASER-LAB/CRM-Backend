@@ -60,6 +60,7 @@ struct Almacen {
 }
 
 impl Almacen {
+    /// Copia el registro para inspeccionarlo sin retener el candado en las aserciones.
     fn doc(&self, id: DocumentoId) -> Guardado {
         self.docs
             .lock()
@@ -71,12 +72,14 @@ impl Almacen {
             .clone()
     }
 
+    /// Aplica la actualización de la cola al registro bajo un único candado.
     fn cambiar(&self, id: DocumentoId, f: impl FnOnce(&mut Guardado)) {
         let mut docs = self.docs.lock().unwrap();
         f(&mut docs.iter_mut().find(|(i, _)| *i == id).unwrap().1);
     }
 }
 
+/// Cuenta los fragmentos y sus vectores para las respuestas de listar y ver.
 fn vista(id: DocumentoId, g: &Guardado) -> DocumentoVista {
     DocumentoVista {
         id,
@@ -95,6 +98,7 @@ fn vista(id: DocumentoId, g: &Guardado) -> DocumentoVista {
 }
 
 impl GuardarDocumento for Almacen {
+    /// Respeta el origen y el tope por empresa antes de registrar la subida en memoria.
     async fn subir(
         &self,
         empresa: EmpresaId,
@@ -133,6 +137,7 @@ impl GuardarDocumento for Almacen {
         Ok(ResultadoSubida::Creado(id))
     }
 
+    /// Cuenta los vectores pendientes para que el comando decida si reactivar como listo.
     async fn estado_actual(
         &self,
         empresa: EmpresaId,
@@ -150,6 +155,7 @@ impl GuardarDocumento for Almacen {
             }))
     }
 
+    /// Compara el estado que leyó el comando antes de guardar y auditar el nuevo.
     async fn cambiar_estado(
         &self,
         empresa: EmpresaId,
@@ -177,6 +183,7 @@ impl GuardarDocumento for Almacen {
 }
 
 impl GuardarRolesDocumento for Almacen {
+    /// Sustituye los destinatarios del documento de la empresa y anota la acción.
     async fn reemplazar_roles(
         &self,
         empresa: EmpresaId,
@@ -195,6 +202,7 @@ impl GuardarRolesDocumento for Almacen {
 }
 
 impl LeerDocumentos for Almacen {
+    /// Filtra por empresa y cursor y arma cada vista de la página con el mismo criterio que ver.
     async fn listar(
         &self,
         empresa: EmpresaId,
@@ -212,6 +220,7 @@ impl LeerDocumentos for Almacen {
             .collect())
     }
 
+    /// Proyecta el registro como vista solo cuando pertenece a la empresa solicitada.
     async fn ver(&self, empresa: EmpresaId, id: DocumentoId) -> Result<Option<DocumentoVista>, ErrorAlmacen> {
         Ok(self
             .docs
@@ -224,6 +233,7 @@ impl LeerDocumentos for Almacen {
 }
 
 impl ColaDeEmbeddings for Almacen {
+    /// Reserva el primer documento disponible y devuelve al trabajador sus fragmentos pendientes.
     async fn tomar(
         &self,
         ahora: OffsetDateTime,
@@ -255,6 +265,7 @@ impl ColaDeEmbeddings for Almacen {
         }))
     }
 
+    /// Completa el lote sin sobrescribir vectores y marca el documento listo al terminar.
     async fn guardar_vectores(
         &self,
         _empresa: EmpresaId,
@@ -281,6 +292,7 @@ impl ColaDeEmbeddings for Almacen {
         Ok(listo)
     }
 
+    /// Anota la espera del trabajador y marca el documento fallido al agotar sus intentos.
     async fn registrar_fallo(
         &self,
         _empresa: EmpresaId,
@@ -355,6 +367,7 @@ fn distancia(a: &Embedding, b: &Embedding) -> f64 {
 struct Empresas;
 
 impl EmpresasDeDocumentos for Empresas {
+    /// Distingue empresa activa, suspendida y desconocida para las pruebas de acceso.
     async fn activa(&self, empresa: EmpresaId) -> Result<Option<bool>, ErrorAlmacen> {
         Ok(match empresa {
             e if e == A || e == B => Some(true),
@@ -363,6 +376,7 @@ impl EmpresasDeDocumentos for Empresas {
         })
     }
 
+    /// Relaciona las marcas de la prueba con su empresa para validar la subida.
     async fn marca_es_de(&self, empresa: EmpresaId, marca: MarcaId) -> Result<bool, ErrorAlmacen> {
         Ok((empresa == A && marca == MARCA_A) || (empresa == B && marca == MARCA_B))
     }
@@ -374,6 +388,7 @@ impl EmpresasDeDocumentos for Empresas {
 struct Roles;
 
 impl RolesDeDocumentos for Roles {
+    /// Devuelve el catálogo de roles que se admite en la subida y en el cambio de roles.
     async fn ids_de_roles(&self, empresa: EmpresaId) -> Result<Vec<RolId>, ErrorAlmacen> {
         Ok(if empresa == A {
             vec![ROL_COORDINACION, ROL_MARKETING]
@@ -382,6 +397,7 @@ impl RolesDeDocumentos for Roles {
         })
     }
 
+    /// Asigna el rol de quien consulta o lo omite si le falta una membresía activa.
     async fn rol_activo(
         &self,
         empresa: EmpresaId,
@@ -406,6 +422,7 @@ struct VectoresFalsos {
 const MODELO: &str = "text-embedding-3-small";
 
 impl VolverVectores for VectoresFalsos {
+    /// Registra los textos y devuelve la falla programada o los vectores de prueba.
     async fn vectores(
         &self,
         _empresa: EmpresaId,
@@ -424,17 +441,20 @@ impl VolverVectores for VectoresFalsos {
 struct RelojFijo(Arc<Mutex<OffsetDateTime>>);
 
 impl RelojFijo {
+    /// Adelanta el reloj para ensayar los reintentos sin dormir.
     fn avanzar(&self, segundos: i64) {
         *self.0.lock().unwrap() += time::Duration::seconds(segundos);
     }
 }
 
 impl Reloj for RelojFijo {
+    /// Devuelve la hora fijada por la prueba al trabajador de vectores.
     fn ahora(&self) -> OffsetDateTime {
         *self.0.lock().unwrap()
     }
 }
 
+/// Prepara el actor con los permisos que comprobará el caso de uso.
 fn actor(empresa: EmpresaId, usuario: UsuarioId, permisos: &[Permiso]) -> Actor {
     Actor {
         usuario: Some(usuario),
@@ -448,10 +468,12 @@ fn actor(empresa: EmpresaId, usuario: UsuarioId, permisos: &[Permiso]) -> Actor 
     }
 }
 
+/// Da a Coordinación los permisos de lectura y gestión para las pruebas.
 fn coordinacion() -> Actor {
     actor(A, ROSA, &[Permiso::DocumentosVer, Permiso::DocumentosManejar])
 }
 
+/// Construye la entrada del comando con el origen, el texto y los destinatarios del escenario.
 fn pedido(origen: &str, texto: &str, roles: Vec<RolId>) -> SubirDocumento {
     SubirDocumento {
         titulo: format!("Guía {origen}"),
@@ -473,6 +495,7 @@ struct Mundo {
     busqueda: ServicioRecuperacion<VectoresFalsos, Roles, Almacen>,
 }
 
+/// Conecta los comandos, las consultas y el trabajador al mismo almacén en memoria.
 fn mundo() -> Mundo {
     let almacen = Almacen::default();
     let vectores = VectoresFalsos::default();

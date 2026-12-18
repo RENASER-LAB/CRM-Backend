@@ -55,6 +55,7 @@ async fn roles_de(pool: &PgPool, empresa: EmpresaId) -> (RolId, RolId) {
     (ids[0], ids[1])
 }
 
+/// Valida los datos de prueba con las mismas reglas que usa el comando de subida.
 fn nuevo(origen: &str, texto: &str, marca: Option<MarcaId>) -> NuevoDocumento {
     NuevoDocumento::validar(DatosDocumento {
         titulo: format!("Guía {origen}"),
@@ -66,6 +67,7 @@ fn nuevo(origen: &str, texto: &str, marca: Option<MarcaId>) -> NuevoDocumento {
     .unwrap()
 }
 
+/// Ordena los destinatarios de la prueba con el tipo del dominio antes de guardarlos.
 fn roles(r: &[RolId]) -> RolesDocumento {
     RolesDocumento::nuevos(r.to_vec()).unwrap()
 }
@@ -115,6 +117,7 @@ fn creado(r: ResultadoSubida) -> DocumentoId {
     }
 }
 
+/// Construye el filtro para buscar con el modelo de las pruebas.
 fn filtro(rol: RolId, marca: Option<MarcaId>, k: u16) -> FiltroSimilitud {
     FiltroSimilitud {
         rol,
@@ -124,6 +127,7 @@ fn filtro(rol: RolId, marca: Option<MarcaId>, k: u16) -> FiltroSimilitud {
     }
 }
 
+/// Convierte la pregunta con el doble de vectores y consulta PostgreSQL con el filtro recibido.
 async fn buscar(
     pool: &PgPool,
     empresa: EmpresaId,
@@ -144,12 +148,14 @@ struct ModeloQueRegistra {
 }
 
 impl ModeloQueRegistra {
+    /// Guarda cada fragmento como fuente para verificar exactamente lo que recibió el modelo.
     fn responder(&mut self, fragmentos: &[FragmentoSimilar]) {
         for f in fragmentos {
             self.recibido.push(como_fuente(&f.titulo, &f.texto));
         }
     }
 
+    /// Comprueba si algún texto registrado contenía la frase buscada por la prueba.
     fn vio(&self, texto: &str) -> bool {
         self.recibido.iter().any(|r| r.contains(texto))
     }
@@ -367,6 +373,7 @@ async fn los_fallos_suman_intentos_y_al_agotarlos_el_documento_queda_fallido() {
 async fn la_busqueda_por_similitud_trae_lo_mas_parecido_del_rol_marca_modelo_y_estado() {
     // Aceptación: 025-R6
     // Aceptación: 025-R14
+    // Seguridad: una marca no puede recibir fragmentos de otra aunque compartan empresa, rol y modelo.
     let Some(pool) = pool_migrado().await else { return };
     let e = empresa(&pool).await;
     let (rol_marketing, _rol_atencion) = roles_de(&pool, e).await;
@@ -543,9 +550,8 @@ async fn un_documento_sin_roles_de_otro_rol_o_que_no_esta_listo_nunca_llega_al_m
 #[tokio::test]
 async fn una_empresa_no_ve_ni_busca_los_vectores_de_otra() {
     // Aceptación: 025-R8
-    // Seguridad: con el mismo rol, el mismo modelo y el mismo texto, la búsqueda de B no trae nada de A. La seguridad por
-    // fila y el `f.empresa_id = $1` de SQL_SIMILARES lo cuidan; quitando los dos, esta prueba falla (comprobado en la spec
-    // 025).
+    // Seguridad: la búsqueda de B no devuelve documentos de A. La consulta directa comprueba además que la seguridad
+    // por fila impide acceder a sus roles y vectores sin ayuda del filtro de empresa de SQL_SIMILARES.
     let Some(pool) = pool_migrado().await else { return };
     let (a, b) = (empresa(&pool).await, empresa(&pool).await);
     let (rol_marketing, rol_atencion) = roles_de(&pool, a).await;
