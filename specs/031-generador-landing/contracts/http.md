@@ -10,7 +10,10 @@ Bajo `/v1/empresas/{empresa_id}/campanas/{campana_id}`, con la sesión del CRM.
 | POST `/generaciones/{trabajo_id}/cancelar` | Sin cuerpo | 200 y ficha del trabajo |
 | POST `/generaciones/{trabajo_id}/reintentar` | `clave` | 202 y ficha del trabajo |
 | POST `/generaciones/{trabajo_id}/cambios` | `clave` e `indicaciones` | 202 y ficha del trabajo |
+| GET `/landing/vista-previa` | `pagina=landing` o `pagina=gracias` | 200 y HTML de la página en edición |
 | GET `/landing/descargar` | Sin cuerpo | 200 y archivo ZIP vigente |
+
+Un segundo pedido con la misma clave para la misma campaña y cuenta devuelve la ficha del primer trabajo. Si se pierde la respuesta al envío, basta consultar por clave con la sesión original.
 
 La ficha devuelve `id`, `campana_id`, `estado`, `etapa`, `avisos` y `motivo`. Los estados son `en_cola`, `en_curso`, `espera_cupo`, `terminado`, `fallido` y `cancelado`. Se conserva el formato común de error. Un pedido sin sesión recibe 401, un permiso insuficiente 403, una campaña ajena 404, una transición incompatible 409 y un dato inválido 422.
 
