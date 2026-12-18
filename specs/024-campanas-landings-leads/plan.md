@@ -153,6 +153,7 @@ o se actualiza por partes. Las definiciones exactas se leyeron en `bd.sql` (lín
 | `formulario_preguntas` | `retirada_en timestamptz` y el `UNIQUE (empresa_id, campana_id, orden)` del diseño pasa a **índice único parcial** (`WHERE retirada_en IS NULL`) | desde que la campaña se publica por primera vez, toda edición de una pregunta la **retira** y crea otra fila (4.8); la retirada deja libre su `orden` **[CAMBIO]** |
 | `recursos` | `tipo` (valores) | **[CAMBIO]** el `CHECK` suma `ponente`, `testimonio`, `cifra`, `video`, `referencia` y `pixel_meta` a `foto`, `logo` y `texto`; y un índice único parcial `(empresa_id, texto) WHERE tipo = 'pixel_meta'` (un Pixel no se registra dos veces) |
 | `recursos` | `leyendo_hasta timestamptz` | el **cerrojo** de la lectura de un Pixel entre varios servicios (hasta cuándo es de quien lo tomó, 5 minutos; vence solo si se cae); solo lo usa `pixel_meta` (hoy es `meta_pixel_lectura.leyendo_hasta`) |
+| `recursos` | `ultima_lectura_vacia_en timestamptz` | B3 guarda la hora de una lectura válida sin eventos para respetar la espera entre peticiones. En ese caso no existe una fila con `leido_en`. El vencimiento de una reserva tras una caída tampoco prueba una lectura correcta. Solo aplica a `pixel_meta`. |
 | `recursos` | `padre_id uuid` (FK a `recursos`) | la foto de un ponente apunta a su ponente |
 | `recursos` | `detalle text` | cargo del ponente o rol de quien da el testimonio |
 | `recursos` | `url text` | video de Vimeo, enlace de privacidad y redes |
@@ -179,7 +180,7 @@ El historial por hora de lo que Meta contó en cada Pixel (hoy `meta_pixel_conte
 - Columnas: `empresa_id`, `pixel_recurso_id`, `evento text` (solo `Etapa_*`, `PageView` y `Lead`), `hora timestamptz` (truncada a la hora), `conteo bigint CHECK (conteo >= 0)` y `leido_en timestamptz`.
 - **Clave primaria `(empresa_id, pixel_recurso_id, evento, hora)`**: único por empresa, Pixel, evento y hora. **Clave foránea** `(empresa_id, pixel_recurso_id) → recursos (empresa_id, id)`. **Ningún dato de personas.**
 - Seguridad por fila `por_empresa`; `crm_app`: `SELECT`, `INSERT` y `UPDATE (conteo, leido_en)` (Meta corrige las horas recientes); nadie borra. Sin purga: son pocas filas por Pixel y hora; si crece, se decide aparte.
-- **`meta_pixel_lectura` no se suma: sale de aquí.** `leido_hasta` = la mayor `hora`; `primera_lectura` = el menor `leido_en`; `ultima_ok` = el mayor `leido_en`; `nombre` = `recursos.detalle`; `leyendo_hasta` = la columna del cerrojo en `recursos` (4.3).
+- **`meta_pixel_lectura` no se suma: sale de aquí.** `leido_hasta` = la mayor `hora`; `primera_lectura` = el menor `leido_en`; `ultima_ok` = el mayor entre `leido_en` y `recursos.ultima_lectura_vacia_en`; `nombre` = `recursos.detalle`; `leyendo_hasta` = la columna del cerrojo en `recursos` (4.3).
   Lo que no cabe en una fila: `ultima_lectura`, `resultado` y `motivo` de una lectura **fallida**. Quedan en la **auditoría de `anuncios`** (acción `lectura_pixel`, con el motivo resumido, sin token ni respuesta de Meta) **solo cuando
   el resultado cambia** (de bien a mal y de mal a bien), así que la pantalla muestra «OK» o el último motivo sin una fila por lectura. Diferencia con hoy: el motivo de un fallo se ve desde que cambió, no en cada intento.
 
