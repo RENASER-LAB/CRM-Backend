@@ -68,8 +68,22 @@ pub struct Aprobacion {
     pub publicacion: PublicacionId,
     pub revision: Option<RevisionNueva>,
     pub quitar: Vec<DestinoId>,
+    /// Los destinos que pasaron la validación para esta decisión, en el orden en que se cargaron.
+    pub validados: Vec<DestinoId>,
     pub programada_para: OffsetDateTime,
     pub auditoria: EventoAuditoria,
+}
+
+impl Aprobacion {
+    /// Confirma que nadie cambió los destinos entre validar la pieza y tomar el bloqueo de la publicación.
+    pub fn destinos_coinciden(&self, actuales: &[DestinoGuardado]) -> bool {
+        !self.validados.is_empty()
+            && actuales
+                .iter()
+                .filter(|d| d.estado == EstadoDestino::Programada)
+                .map(|d| d.id)
+                .eq(self.validados.iter().copied())
+    }
 }
 
 /// Devolver: `por_aprobar → con_cambios`, la revisión con su nota, y los destinos que aún no salieron pasan a cancelada.
@@ -88,6 +102,8 @@ pub enum ErrorDecidir {
     /// Otra decisión llegó antes (la publicación ya no estaba por aprobar, o ya había una revisión de ese envío): gana una.
     #[error("la publicación ya fue decidida")]
     YaDecidida,
+    #[error("los destinos cambiaron durante la aprobación")]
+    DestinosCambiados,
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }

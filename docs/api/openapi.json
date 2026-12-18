@@ -4494,7 +4494,7 @@
         ],
         "operationId": "aprobarPublicacion",
         "summary": "Aprueba una publicación",
-        "description": "Pide `publicaciones:aprobar` (Coordinación de marketing y Administrador). Solo lo `por_aprobar` (otro estado: 409 `estado_no_lo_permite`; si otra decisión llegó antes: 409 `ya_decidida`). Puede cambiar la hora y quitar destinos, no sumar canales. Deja la revisión `aprobada` y los destinos programados; si algo falta para salir, 422 `no_puede_salir` con todo lo que falta y no cambia nada. Repetir el mismo `x-request-id` no aprueba otra vez.",
+        "description": "Pide `publicaciones:aprobar` (Coordinación de marketing y Administrador). Solo lo `por_aprobar` (otro estado: 409 `estado_no_lo_permite`; si otra decisión llegó antes: 409 `ya_decidida`; si cambiaron los destinos durante la decisión: 409 `destinos_cambiados`). Puede cambiar la hora y quitar destinos, no sumar canales. Deja la revisión `aprobada` y los destinos programados; si algo falta para salir, 422 `no_puede_salir` con todo lo que falta y no cambia nada. Repetir el mismo `x-request-id` no aprueba otra vez.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"

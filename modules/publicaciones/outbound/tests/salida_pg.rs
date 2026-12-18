@@ -83,7 +83,13 @@ async fn escenario(
 }
 
 /// La aprobación de Coordinación a la hora dada.
-fn aprobacion(e: EmpresaId, p: PublicacionId, hora: OffsetDateTime, enviada: OffsetDateTime) -> Aprobacion {
+fn aprobacion(
+    e: EmpresaId,
+    p: PublicacionId,
+    hora: OffsetDateTime,
+    enviada: OffsetDateTime,
+    destinos: &[DestinoGuardado],
+) -> Aprobacion {
     Aprobacion {
         empresa: e,
         publicacion: p,
@@ -93,6 +99,7 @@ fn aprobacion(e: EmpresaId, p: PublicacionId, hora: OffsetDateTime, enviada: Off
             decidida_en: OffsetDateTime::now_utc(),
         }),
         quitar: vec![],
+        validados: destinos.iter().map(|d| d.id).collect(),
         programada_para: hora,
         auditoria: evento(e, "aprobar", p.valor()),
     }
@@ -149,7 +156,7 @@ async fn cuantas(pool: &PgPool, e: EmpresaId, tabla: &str) -> i64 {
 async fn aprobar_deja_estado_revision_destinos_y_auditoria_juntos() {
     let Some(pool) = pool_migrado().await else { return };
     let hora = OffsetDateTime::now_utc() + time::Duration::hours(2);
-    let (e, p, _, _) = escenario(&pool, hora).await;
+    let (e, p, _, destinos) = escenario(&pool, hora).await;
     let escritura = EscrituraSalidaPg::nuevo(pool.clone());
     let pieza = escritura.pieza(e, p).await.unwrap().unwrap();
     assert!(
@@ -158,7 +165,13 @@ async fn aprobar_deja_estado_revision_destinos_y_auditoria_juntos() {
     );
     assert_eq!(pieza.laminas_con_imagen, vec![true, true, true]);
     let destinos = escritura
-        .aprobar(aprobacion(e, p, hora, pieza.enviada_a_aprobar_en.unwrap()))
+        .aprobar(aprobacion(
+            e,
+            p,
+            hora,
+            pieza.enviada_a_aprobar_en.unwrap(),
+            &destinos,
+        ))
         .await
         .unwrap();
     assert_eq!(destinos[0].estado, EstadoDestino::Programada);
@@ -168,12 +181,49 @@ async fn aprobar_deja_estado_revision_destinos_y_auditoria_juntos() {
     assert_eq!(cuantas(&pool, e, "auditoria").await, 2, "fijar y aprobar");
 }
 
+// Aceptación: 023-R2, 023-R5. Cambiar el canal después de validarlo exige una nueva decisión.
+#[tokio::test]
+async fn no_libera_un_destino_que_no_se_valido() {
+    let Some(pool) = pool_migrado().await else { return };
+    let hora = OffsetDateTime::now_utc() + time::Duration::hours(2);
+    let (e, p, _, destinos) = escenario(&pool, hora).await;
+    let escritura = EscrituraSalidaPg::nuevo(pool.clone());
+    let pieza = escritura.pieza(e, p).await.unwrap().unwrap();
+    let orden = aprobacion(e, p, hora, pieza.enviada_a_aprobar_en.unwrap(), &destinos);
+    let nuevos = escritura
+        .fijar(FijarDestinos {
+            empresa: e,
+            publicacion: p,
+            destinos: vec![DestinoPedido {
+                canal: canal(&pool, e, None, "facebook").await,
+                ubicacion: Ubicacion::Feed,
+            }],
+            programada_para: hora,
+            auditoria: evento(e, "fijar_destinos", p.valor()),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        escritura.aprobar(orden).await,
+        Err(ErrorDecidir::DestinosCambiados)
+    );
+    let actual = escritura.pieza(e, p).await.unwrap().unwrap();
+    assert_eq!(actual.estado, publicaciones_domain::Estado::PorAprobar);
+    assert_eq!(actual.destinos, nuevos);
+    assert_eq!(cuantas(&pool, e, "publicacion_revisiones").await, 0);
+    assert_eq!(
+        cuantas(&pool, e, "auditoria").await,
+        2,
+        "solo los dos cambios de destinos"
+    );
+}
+
 // Aceptación: 023-R1
 #[tokio::test]
 async fn dos_decisiones_a_la_vez_gana_una() {
     let Some(pool) = pool_migrado().await else { return };
     let hora = OffsetDateTime::now_utc() + time::Duration::hours(2);
-    let (e, p, _, _) = escenario(&pool, hora).await;
+    let (e, p, _, destinos) = escenario(&pool, hora).await;
     let escritura = EscrituraSalidaPg::nuevo(pool.clone());
     let enviada = escritura
         .pieza(e, p)
@@ -194,7 +244,7 @@ async fn dos_decisiones_a_la_vez_gana_una() {
         auditoria: evento(e, "devolver", p.valor()),
     };
     let (a, d) = tokio::join!(
-        escritura.aprobar(aprobacion(e, p, hora, enviada)),
+        escritura.aprobar(aprobacion(e, p, hora, enviada, &destinos)),
         escritura.devolver(devolucion)
     );
     assert_eq!(
@@ -211,9 +261,9 @@ async fn dos_decisiones_a_la_vez_gana_una() {
 async fn aprobar_es_atomico() {
     let Some(pool) = pool_migrado().await else { return };
     let hora = OffsetDateTime::now_utc() + time::Duration::hours(2);
-    let (e, p, _, _) = escenario(&pool, hora).await;
+    let (e, p, _, destinos) = escenario(&pool, hora).await;
     let escritura = EscrituraSalidaPg::nuevo(pool.clone());
-    let mut a = aprobacion(e, p, hora, OffsetDateTime::now_utc());
+    let mut a = aprobacion(e, p, hora, OffsetDateTime::now_utc(), &destinos);
     a.revision.as_mut().unwrap().revisor = UsuarioId::desde(Uuid::new_v4());
     assert!(matches!(
         escritura.aprobar(a).await,
@@ -316,7 +366,13 @@ async fn el_trabajador_solo_reclama_lo_aprobado_y_a_su_hora() {
             .is_none()
     );
     EscrituraSalidaPg::nuevo(pool.clone())
-        .aprobar(aprobacion(e, p, ahora + time::Duration::minutes(10), ahora))
+        .aprobar(aprobacion(
+            e,
+            p,
+            ahora + time::Duration::minutes(10),
+            ahora,
+            &destinos,
+        ))
         .await
         .unwrap();
     // Aprobado, pero aún no es su hora.
@@ -342,7 +398,13 @@ async fn dos_reclamos_a_la_vez_no_toman_el_mismo_y_el_arriendo_vence() {
     let ahora = OffsetDateTime::now_utc();
     let (e, p, _, destinos) = escenario(&pool, ahora + time::Duration::seconds(30)).await;
     EscrituraSalidaPg::nuevo(pool.clone())
-        .aprobar(aprobacion(e, p, ahora + time::Duration::seconds(30), ahora))
+        .aprobar(aprobacion(
+            e,
+            p,
+            ahora + time::Duration::seconds(30),
+            ahora,
+            &destinos,
+        ))
         .await
         .unwrap();
     let cuando = ahora + time::Duration::days(3650);
@@ -379,7 +441,7 @@ async fn registrar_guarda_el_estado_el_intento_y_la_auditoria_y_solo_si_no_cambi
     let ahora = OffsetDateTime::now_utc();
     let (e, p, _, destinos) = escenario(&pool, ahora).await;
     EscrituraSalidaPg::nuevo(pool.clone())
-        .aprobar(aprobacion(e, p, ahora, ahora))
+        .aprobar(aprobacion(e, p, ahora, ahora, &destinos))
         .await
         .unwrap();
     let d = destinos[0].id;

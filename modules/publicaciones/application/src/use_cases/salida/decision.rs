@@ -204,6 +204,7 @@ where
             decidida_en: ahora,
         }),
         quitar: datos.quitar,
+        validados: quedan.iter().map(|d| d.id).collect(),
         programada_para: hora,
         auditoria: evento(
             empresa,
@@ -222,6 +223,7 @@ where
 /// Otra decisión ganó (409) o el almacén falló.
 fn de_decidir(e: ErrorDecidir) -> ErrorSalida {
     match e {
+        ErrorDecidir::DestinosCambiados => ErrorSalida::DestinosCambiados,
         ErrorDecidir::YaDecidida => ErrorSalida::YaDecidida,
         ErrorDecidir::Almacen(a) => ErrorSalida::Almacen(a),
     }

@@ -56,6 +56,8 @@ pub enum ErrorSalida {
     /// Otra decisión llegó antes: gana una (023-R1).
     #[error("la publicación ya fue decidida")]
     YaDecidida,
+    #[error("los destinos cambiaron durante la aprobación")]
+    DestinosCambiados,
     /// Salir directo no vale: la pieza pasa por Coordinación (P1-A).
     #[error("la publicación necesita la aprobación de Coordinación")]
     RequiereAprobacion(MotivoAprobacion),

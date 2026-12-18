@@ -283,8 +283,11 @@ impl DecidirPublicacion for EscrituraSalidaPg {
             .execute(&mut *tx)
             .await
             .map_err(error_almacen)?;
-        auditar(&mut tx, &a.auditoria).await?;
         let destinos = destinos_en(&mut tx, a.empresa, a.publicacion).await?;
+        if !a.destinos_coinciden(&destinos) {
+            return Err(ErrorDecidir::DestinosCambiados);
+        }
+        auditar(&mut tx, &a.auditoria).await?;
         tx.commit().await.map_err(error_almacen)?;
         Ok(destinos)
     }

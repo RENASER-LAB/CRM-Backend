@@ -20,6 +20,10 @@ pub(crate) fn a_http(e: ErrorSalida) -> ErrorHttp {
             "estado_no_lo_permite",
             format!("El destino está en «{estado}»: no se puede hacer eso ahora."),
         ),
+        ErrorSalida::DestinosCambiados => ErrorHttp::conflicto(
+            "destinos_cambiados",
+            "Los destinos cambiaron. Vuelve a revisarlos antes de aprobar.",
+        ),
         ErrorSalida::YaDecidida => ErrorHttp::conflicto(
             "ya_decidida",
             "Otra persona decidió sobre esta publicación primero.",

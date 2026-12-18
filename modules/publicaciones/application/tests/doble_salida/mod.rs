@@ -165,6 +165,9 @@ impl DecidirPublicacion for AlmacenFalso {
                 d.programada_para = Some(a.programada_para);
             }
         }
+        if !a.destinos_coinciden(&pieza.destinos) {
+            return Err(ErrorDecidir::DestinosCambiados);
+        }
         let destinos = pieza.destinos.clone();
         e.piezas.insert(a.publicacion, pieza);
         if let Some(r) = a.revision {
