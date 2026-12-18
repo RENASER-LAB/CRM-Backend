@@ -137,3 +137,31 @@ pub trait LeerIntegracionMeta: Send + Sync {
         pagina: &str,
     ) -> impl Future<Output = Result<Option<String>, ErrorAlmacen>> + Send;
 }
+
+/// Eventos que verifican la entrada en la página aprobada. El instante de aprobación se expresa en µs Unix.
+pub struct PedidoPixel {
+    pub empresa: EmpresaId,
+    pub cuenta: CuentaAnunciosId,
+    pub pixel: Option<RecursoId>,
+    pub entradas: Vec<String>,
+    pub aprobado_us: i64,
+    pub espera: std::time::Duration,
+}
+
+/// El estado de una lectura, sin datos del proveedor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EstadoPixel {
+    Actualizado,
+    Omitido,
+    SinIntegracion,
+    Fallo,
+}
+
+/// La comprobación usa el historial incluso si otro servicio ya actualizó el Pixel.
+pub trait MedirPixel: Send + Sync {
+    /// Ejecuta una sola lectura y devuelve si hay una entrada posterior a la aprobación.
+    fn medir(
+        &self,
+        pedido: PedidoPixel,
+    ) -> impl Future<Output = Result<(EstadoPixel, bool), ErrorAlmacen>> + Send;
+}

@@ -14,3 +14,5 @@ pub use use_cases::comandos::{
 };
 pub use use_cases::consultas::{ConsultasAnuncios, ServicioConsultasAnuncios};
 pub use use_cases::error::ErrorAnuncios;
+pub mod pixel;
+pub use pixel::{ConsultasPixel, ServicioPixeles};

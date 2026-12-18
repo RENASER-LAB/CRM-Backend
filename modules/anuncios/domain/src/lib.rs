@@ -157,6 +157,20 @@ impl NuevoRecurso {
     }
 }
 
+/// Descarta los eventos que no forman parte del historial de la landing (024-R29).
+pub fn evento_de_pixel(evento: &str) -> bool {
+    matches!(evento, "Lead" | "PageView")
+        || evento.strip_prefix("Etapa_").is_some_and(|nombre| {
+            (1..=44).contains(&nombre.len()) && nombre.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+}
+
+/// Recupera las tres últimas horas corregibles, dentro de los siete días de estadísticas de Meta.
+pub fn inicio_de_lectura(ahora: i64, ultima_hora: Option<i64>) -> i64 {
+    let limite = ahora - 7 * 24 * 3600;
+    ultima_hora.map_or(limite, |hora| (hora - 3 * 3600).max(limite))
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -180,5 +194,38 @@ mod pruebas {
         assert!(NuevoRecurso::texto("whatsapp_consultas", "+51987654321", true).is_ok());
         assert!(NuevoRecurso::texto("otro", "x", true).is_err());
         assert!(NuevoRecurso::texto("red_instagram", "  ", true).is_err());
+    }
+}
+
+#[cfg(test)]
+mod pruebas_de_pixel {
+    use super::{evento_de_pixel, inicio_de_lectura};
+
+    /// Los topes de la ventana se aplican también al reanudar el trabajo tras varios días.
+    #[test]
+    fn ventana_de_relectura() {
+        // Aceptación: 024-A71
+        let ahora = 200 * 3600;
+        assert_eq!(inicio_de_lectura(ahora, None), 32 * 3600);
+        assert_eq!(inicio_de_lectura(ahora, Some(199 * 3600)), 196 * 3600);
+        assert_eq!(inicio_de_lectura(ahora, Some(34 * 3600)), 32 * 3600);
+    }
+
+    /// El filtro de estadísticas solo admite las claves de evento del historial.
+    #[test]
+    fn solo_eventos_de_medicion() {
+        // Seguridad: evita importar campos arbitrarios del proveedor.
+        for evento in ["PageView", "Lead", "Etapa_Taller_Entro"] {
+            assert!(evento_de_pixel(evento));
+        }
+        for evento in [
+            "Etapa_",
+            "Etapa_@correo",
+            "CompleteRegistration",
+            "Etapa_á",
+            &"Etapa_x".repeat(8),
+        ] {
+            assert!(!evento_de_pixel(evento));
+        }
     }
 }
