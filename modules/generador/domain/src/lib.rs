@@ -5,7 +5,16 @@ use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
 
 #[derive(Clone, Deserialize, Serialize)]
+pub struct Origen {
+    pub version: i32,
+    pub archivo: Option<Uuid>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Seleccion {
+    /// La asigna el servidor al encolar y nunca se recalcula al retomar una reserva.
+    #[serde(default)]
+    pub origen: Option<Origen>,
     pub ponentes: Vec<Uuid>,
     pub indicaciones: String,
 }
@@ -122,6 +131,7 @@ mod pruebas {
     fn fuentes_limitadas_al_diseno() {
         // Seguridad: el diseñador no puede publicar ficheros propios.
         let mut seleccion = Seleccion {
+            origen: None,
             ponentes: vec![Uuid::nil()],
             indicaciones: "Estilos: claros,premium,energia\n<script>".into(),
         };

@@ -131,6 +131,7 @@ async fn pedir<P: Puertos>(
     JsonValido(p): JsonValido<Pedido>,
 ) -> Result<impl IntoResponse, ErrorHttp> {
     let accion = Accion::Generar(Seleccion {
+        origen: None,
         ponentes: p.ponentes,
         indicaciones: p.indicaciones,
     });

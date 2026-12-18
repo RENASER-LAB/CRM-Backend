@@ -1286,12 +1286,25 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
         .await;
         assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{r}");
     }
+    // Segundo pedido sobre la misma edición. Cuando llegue su turno ya habrá cambiado la página.
+    let (s, anterior, _) = pedir_como(
+        &app,
+        Some(&e.admin),
+        Method::POST,
+        &ruta,
+        Some(json!({"clave":Uuid::now_v7(),"ponentes":[ponente["id"]]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{anterior}");
+    let previo = format!("{ruta}/{}", anterior["id"].as_str().unwrap());
     let (cerrar, aviso) = tokio::sync::watch::channel(false);
     let (app, trabajador) = configurar(Some(aviso));
     // Aceptación: 031-R3
     let fin = esperar_generacion(&app, &e.admin, &t).await;
     assert_eq!(fin["estado"], "terminado", "{fin}");
     assert_eq!(fin["etapa"], "listo");
+    let obsoleto = esperar_generacion(&app, &e.admin, &previo).await;
+    assert_eq!(obsoleto["estado"], "fallido", "{obsoleto}");
     let (s, zip) = crudo(
         &app,
         Method::GET,

@@ -148,7 +148,7 @@ impl<P: Puertos> Servicio<P> {
         accion: Accion,
     ) -> Result<Trabajo, Error> {
         self.0.material(actor, d, None, true).await?;
-        let seleccion = match accion {
+        let mut seleccion = match accion {
             Accion::Generar(s) => s,
             Accion::Reintentar(id) => {
                 let previa = self.0.ver(d, id).await?;
@@ -177,6 +177,10 @@ impl<P: Puertos> Servicio<P> {
         seleccion.validar()?;
         let m = self.0.material(actor, d, Some(&seleccion), true).await?;
         validar_contexto(&m.contexto)?;
+        seleccion.origen = Some(generador_domain::Origen {
+            version: m.version,
+            archivo: m.anterior,
+        });
         let id = self.0.encolar(actor, d, clave, &seleccion).await?;
         self.0.ver(d, id).await
     }
@@ -227,6 +231,10 @@ impl<P: Puertos> Servicio<P> {
             .0
             .material(&actor, t.destino, Some(&t.seleccion), true)
             .await?;
+        let origen = t.seleccion.origen.as_ref().ok_or(Error::Conflicto)?;
+        if origen.version != m.version || origen.archivo != m.anterior {
+            return Err(Error::Conflicto);
+        }
         t.informe.avisos = validar_contexto(&m.contexto)?;
         self.avanzar(t, "disenando").await?;
         let fuentes = t.seleccion.diseno_de_ensayo();
