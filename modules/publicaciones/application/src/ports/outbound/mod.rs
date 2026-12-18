@@ -1,5 +1,5 @@
 //! Puertos de salida de publicaciones, partidos por intención (ISP): guardar y cargar por el dominio (escritura), leer
-//! vistas (lectura), las reglas por red, las plantillas de `render` y los prompts. Los implementa `publicaciones-outbound`;
+//! vistas (lectura), las reglas por red, las plantillas de `render`, los prompts y, en `salida`, aprobar y publicar (spec 023). Los implementa `publicaciones-outbound`;
 //! en las pruebas del caso de uso, dobles con el mismo contrato (LSP).
 
 mod actores;
@@ -17,6 +17,7 @@ mod modelos;
 mod prompts;
 mod regla_red;
 mod render;
+mod salida;
 
 pub use actores::{AuditarPedido, AvisarCoordinacion, MotivoAviso, ResolverActor};
 pub use archivos::{ErrorGuardarImagen, GuardarImagen};
@@ -30,7 +31,7 @@ pub use escritura::{
     PublicacionNueva,
 };
 pub use fuentes::{BuscarFuentes, FuenteCandidata};
-pub use identidad::PublicacionId;
+pub use identidad::{DestinoId, PublicacionId};
 pub use lectura::{
     CursorPublicaciones, EstadoDePedido, LaminaVista, LeerPedidos, LeerPublicaciones, PedidoVista,
     PublicacionVista, ResumenPublicacion,
@@ -46,3 +47,4 @@ pub use render::{
     AspectoFlyer, DatoFlyer, ErrorRender, FotoAutorizada, ImagenRenderizada, LaminaFlyer, Paleta,
     PedidoFlyer, PedidoLaminas, ProblemaRender, Render, ResultadoRender,
 };
+pub use salida::*;

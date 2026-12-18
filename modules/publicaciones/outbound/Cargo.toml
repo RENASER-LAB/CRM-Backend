@@ -25,6 +25,8 @@ ia-api.workspace = true
 archivos-api.workspace = true
 empresas-api.workspace = true
 usuarios-api.workspace = true
+# Aprobar y publicar (spec 023): los canales son del módulo de chats y se leen por su API.
+conversaciones-api.workspace = true
 
 [dev-dependencies]
 # Las pruebas de integración migran antes empresas (marcas), usuarios (autor y revisor) y archivos, a los que apuntan las
@@ -32,6 +34,9 @@ usuarios-api.workspace = true
 empresas-outbound.workspace = true
 usuarios-outbound.workspace = true
 archivos-outbound.workspace = true
+# Los destinos apuntan a conversaciones.canales (spec 023), que apunta a contactos.
+contactos-outbound.workspace = true
+conversaciones-outbound.workspace = true
 tokio.workspace = true
 axum.workspace = true
 

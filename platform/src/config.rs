@@ -25,6 +25,38 @@ pub struct Config {
     pub agente: Agente,
     /// Las invitaciones (spec 013, pieza B): la cuenta de servicio de Keycloak y la dirección del frontend.
     pub invitaciones: Invitaciones,
+    /// El trabajador que publica lo aprobado (spec 023). En pausa por defecto.
+    pub publicar: Publicar,
+}
+
+/// El trabajador que publica lo aprobado (spec 023). Solo hay dos modos: `simulado` (el simulador local, sin red) y `pausado`
+/// (no sale nada y la cola se conserva). Publicar en Meta o TikTok reales no existe en esta fase: un modo `en_vivo` o cualquier
+/// otro no arranca (023-R13, regla «nunca probar en producción»).
+#[derive(Debug, Clone)]
+pub struct Publicar {
+    /// `simulado` o `pausado`.
+    pub modo: ModoPublicar,
+    /// Descanso entre vueltas; al menos 1 ms.
+    pub intervalo: Duration,
+    /// Cuántos destinos publica, verifica y mide como máximo por vuelta; al menos 1.
+    pub por_vuelta: u16,
+    /// Cuánto se reserva un destino tomado; al menos 1 s.
+    pub arriendo: Duration,
+    /// Intentos en total por destino; al menos 1.
+    pub max_intentos: u16,
+    /// Cuánto se espera antes de verificar lo incierto.
+    pub espera_verificar: Duration,
+    /// Tiempo máximo de cada llamada a la red; menor que el arriendo.
+    pub tiempo_red: Duration,
+    /// Fallos provocados del simulador, en JSON por cuenta (solo para pruebas locales y el E2E). Vacío: ninguno.
+    pub fallas_simuladas: String,
+}
+
+/// Los dos modos del trabajador de publicar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModoPublicar {
+    Simulado,
+    Pausado,
 }
 
 /// Cómo hablar con Keycloak para validar tokens. Las cuatro variables son obligatorias: sin login no se arranca.
@@ -260,6 +292,7 @@ impl Config {
             origenes_cors: origenes_cors(var("CRM_ORIGENES_CORS"))?,
             smtp,
             agente: Self::leer_agente(&var)?,
+            publicar: Self::leer_publicar(&var)?,
             invitaciones: Self::leer_invitaciones(&var)?,
         })
     }
@@ -411,6 +444,86 @@ impl Config {
     }
 }
 
+/// Valores por defecto del trabajador de publicar (spec 023): en pausa hasta que se pida el simulador; una vuelta cada 30 s;
+/// arriendo de 2 min y 30 s por llamada a la red; 3 intentos y 5 min antes de verificar (P7-A, como n8n).
+const PUBLICAR_INTERVALO_MS_POR_DEFECTO: u64 = 30_000;
+const PUBLICAR_POR_VUELTA_POR_DEFECTO: u16 = 5;
+const PUBLICAR_ARRIENDO_S_POR_DEFECTO: u64 = 120;
+const PUBLICAR_MAX_INTENTOS_POR_DEFECTO: u16 = 3;
+const PUBLICAR_ESPERA_VERIFICAR_S_POR_DEFECTO: u64 = 300;
+const PUBLICAR_TIEMPO_RED_S_POR_DEFECTO: u64 = 30;
+
+impl Config {
+    /// Lee el trabajador de publicar: `CRM_PUBLICAR_MODO` (`simulado` o `pausado`, por defecto `pausado`; cualquier otro, también
+    /// `en_vivo`, no arranca), `CRM_PUBLICAR_INTERVALO_MS`, `CRM_PUBLICAR_POR_VUELTA`, `CRM_PUBLICAR_ARRIENDO_S`,
+    /// `CRM_PUBLICAR_MAX_INTENTOS`, `CRM_PUBLICAR_ESPERA_VERIFICAR_S`, `CRM_PUBLICAR_TIEMPO_RED_S` y `CRM_PUBLICAR_FALLAS_SIMULADAS`.
+    /// Rechaza ceros donde no sirven y un tiempo de red que no quepa en el arriendo.
+    fn leer_publicar(var: &impl Fn(&str) -> Option<String>) -> Result<Publicar, ErrorConfig> {
+        let modo = match var("CRM_PUBLICAR_MODO").as_deref() {
+            None | Some("pausado") => ModoPublicar::Pausado,
+            Some("simulado") => ModoPublicar::Simulado,
+            Some(otro) => {
+                return Err(ErrorConfig::Invalida(
+                    "CRM_PUBLICAR_MODO",
+                    format!(
+                        "«{otro}» no existe: usa simulado o pausado (publicar en Meta o TikTok reales necesita la aprobación del dueño)"
+                    ),
+                ));
+            }
+        };
+        let intervalo_ms: u64 = numero_o(
+            var,
+            "CRM_PUBLICAR_INTERVALO_MS",
+            PUBLICAR_INTERVALO_MS_POR_DEFECTO,
+        )?;
+        let por_vuelta: u16 = numero_o(var, "CRM_PUBLICAR_POR_VUELTA", PUBLICAR_POR_VUELTA_POR_DEFECTO)?;
+        let arriendo_s: u64 = numero_o(var, "CRM_PUBLICAR_ARRIENDO_S", PUBLICAR_ARRIENDO_S_POR_DEFECTO)?;
+        let max_intentos: u16 = numero_o(
+            var,
+            "CRM_PUBLICAR_MAX_INTENTOS",
+            PUBLICAR_MAX_INTENTOS_POR_DEFECTO,
+        )?;
+        let tiempo_red_s: u64 = numero_o(
+            var,
+            "CRM_PUBLICAR_TIEMPO_RED_S",
+            PUBLICAR_TIEMPO_RED_S_POR_DEFECTO,
+        )?;
+        for (clave, es_cero) in [
+            ("CRM_PUBLICAR_INTERVALO_MS", intervalo_ms == 0),
+            ("CRM_PUBLICAR_POR_VUELTA", por_vuelta == 0),
+            ("CRM_PUBLICAR_ARRIENDO_S", arriendo_s == 0),
+            ("CRM_PUBLICAR_MAX_INTENTOS", max_intentos == 0),
+            ("CRM_PUBLICAR_TIEMPO_RED_S", tiempo_red_s == 0),
+        ] {
+            if es_cero {
+                return Err(ErrorConfig::Invalida(clave, "0".into()));
+            }
+        }
+        if tiempo_red_s >= arriendo_s {
+            return Err(ErrorConfig::Invalida(
+                "CRM_PUBLICAR_TIEMPO_RED_S",
+                format!(
+                    "{tiempo_red_s} s no cabe en el arriendo de {arriendo_s} s (CRM_PUBLICAR_ARRIENDO_S)"
+                ),
+            ));
+        }
+        Ok(Publicar {
+            modo,
+            intervalo: Duration::from_millis(intervalo_ms),
+            por_vuelta,
+            arriendo: Duration::from_secs(arriendo_s),
+            max_intentos,
+            espera_verificar: Duration::from_secs(numero_o(
+                var,
+                "CRM_PUBLICAR_ESPERA_VERIFICAR_S",
+                PUBLICAR_ESPERA_VERIFICAR_S_POR_DEFECTO,
+            )?),
+            tiempo_red: Duration::from_secs(tiempo_red_s),
+            fallas_simuladas: var("CRM_PUBLICAR_FALLAS_SIMULADAS").unwrap_or_default(),
+        })
+    }
+}
+
 /// Lee `CRM_ORIGENES_CORS`, separados por comas. Cada uno tiene que ser `http://` o `https://` y nunca `*`: con login,
 /// abrir la API a cualquier origen no es aceptable. Sin la variable, la lista queda vacía.
 fn origenes_cors(valor: Option<String>) -> Result<Vec<HeaderValue>, ErrorConfig> {
@@ -488,6 +601,36 @@ mod pruebas {
             }
         }
         move |k| vars.get(k).cloned()
+    }
+
+    // Aceptación: 023-R13 — el modo en vivo no existe: no arranca, con un error que lo dice.
+    #[test]
+    fn publicar_solo_acepta_simulado_o_pausado_y_nace_en_pausa() {
+        assert_eq!(
+            Config::leer(con(&[])).unwrap().publicar.modo,
+            ModoPublicar::Pausado
+        );
+        let simulado = Config::leer(con(&[("CRM_PUBLICAR_MODO", "simulado")])).unwrap();
+        assert_eq!(simulado.publicar.modo, ModoPublicar::Simulado);
+        for malo in ["en_vivo", "real", "SIMULADO"] {
+            let e = Config::leer(con(&[("CRM_PUBLICAR_MODO", malo)])).err().unwrap();
+            assert!(e.to_string().contains("usa simulado o pausado"), "{malo}: {e}");
+        }
+    }
+
+    #[test]
+    fn publicar_rechaza_ceros_y_un_tiempo_de_red_que_no_cabe_en_el_arriendo() {
+        for clave in [
+            "CRM_PUBLICAR_POR_VUELTA",
+            "CRM_PUBLICAR_MAX_INTENTOS",
+            "CRM_PUBLICAR_ARRIENDO_S",
+        ] {
+            assert!(Config::leer(con(&[(clave, "0")])).is_err(), "{clave}");
+        }
+        let e = Config::leer(con(&[("CRM_PUBLICAR_TIEMPO_RED_S", "120")]))
+            .err()
+            .unwrap();
+        assert!(e.to_string().contains("arriendo"), "{e}");
     }
 
     // Aceptación: 013-R8

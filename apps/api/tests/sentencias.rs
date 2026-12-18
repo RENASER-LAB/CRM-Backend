@@ -15,15 +15,13 @@
 
 mod comun;
 mod comun_pub;
+#[path = "sentencias/salidas.rs"]
+mod salidas;
 
 use axum::Router;
 use axum::http::{Method, StatusCode};
 use comun::{agregar, app_con, correo, pedir_como, slug};
 use kernel::{EmpresaId, MarcaId};
-use publicaciones_application::ports::outbound::{
-    DejarPorAprobar, GuardarArchivoDeLamina, GuardarPublicacion,
-};
-use publicaciones_outbound::EscrituraPublicacionesPg;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use tracing::field::{Field, Visit};
@@ -84,7 +82,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// publicaciones): +4 en todas. En chats, los comandos que cargan el chat solo la hacen si el número tiene marca (el de esta
 /// prueba la tiene: el tope es el peor caso); `…/leido`, que no carga el chat, la hace siempre, porque el filtro va dentro de su
 /// `UPDATE`. Lo que no lee chats ni seguimiento (`asesores`, `respuestas-rapidas` y la administración) no cambia.
-const TOPES: [(&str, usize); 79] = [
+const TOPES: [(&str, usize); 92] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -141,6 +139,35 @@ const TOPES: [(&str, usize); 79] = [
     // Cómo va un pedido, medido: 7 como listar (reconocer a la persona, leer la empresa y leer el trabajo de la cola de IA, cada
     // lectura en su transacción de empresa) y, desde la spec 019, 4 más por las marcas que ve la persona: 11.
     ("GET /v1/empresas/{id}/publicaciones/pedidos/{trabajo}", 11),
+    // Spec 023, una pieza de la marca visible con un destino.
+    ("GET /v1/empresas/{id}/publicaciones/{publicacion}/salida", 23),
+    ("GET /v1/empresas/{id}/publicaciones/calendario", 12),
+    ("GET /v1/empresas/{id}/publicaciones/no-salieron", 12),
+    ("GET /v1/empresas/{id}/publicaciones/aprobacion/reglas", 12),
+    (
+        "GET /v1/empresas/{id}/publicaciones/destinos/{destino}/metricas",
+        12,
+    ),
+    ("PUT /v1/empresas/{id}/publicaciones/{publicacion}/destinos", 29),
+    ("POST /v1/empresas/{id}/publicaciones/{publicacion}/aprobar", 33),
+    (
+        "POST /v1/empresas/{id}/publicaciones/{publicacion}/destinos/{destino}/reintentar",
+        29,
+    ),
+    (
+        "POST /v1/empresas/{id}/publicaciones/{publicacion}/destinos/{destino}/cancelar",
+        21,
+    ),
+    (
+        "POST /v1/empresas/{id}/publicaciones/{publicacion}/salida-directa",
+        37,
+    ),
+    ("POST /v1/empresas/{id}/publicaciones/{publicacion}/devolver", 24),
+    (
+        "PUT /v1/empresas/{id}/publicaciones/aprobacion/formatos/{formato}",
+        19,
+    ),
+    ("PUT /v1/empresas/{id}/publicaciones/aprobacion/revisar-todo", 19),
     ("GET /v1/permisos", 2),
     ("GET /v1/empresas/{id}/roles/{rol}/permisos", 7),
     ("PUT /v1/empresas/{id}/roles/{rol}/permisos", 8),
@@ -450,7 +477,7 @@ fn tabla(mediciones: &[Medicion]) -> String {
 
 /// Las cuatro rutas de publicaciones (spec 012, T9), con Rosa (Administradora): pedir una, ver cómo va ese pedido, y ver y
 /// listar una que ya está por aprobar (se guarda por el puerto de escritura, fuera de lo medido). `marca` es la ruta de la marca de la empresa.
-async fn publicaciones(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &str) {
+async fn publicaciones(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &str, autor: &str) {
     let pool = comun::pool_migrado().await.unwrap();
     let empresa_id = EmpresaId::desde(empresa.rsplit('/').next().unwrap().parse().unwrap());
     let marca_id = MarcaId::desde(marca.rsplit('/').next().unwrap().parse().unwrap());
@@ -474,18 +501,8 @@ async fn publicaciones(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &
         None,
     )
     .await;
-    let nueva = comun_pub::publicacion(&pool, empresa_id, marca_id, 1, vec![]).await;
-    let escritura = EscrituraPublicacionesPg::nuevo(pool.clone());
-    assert!(escritura.guardar(&nueva).await.unwrap());
-    let archivo = comun_pub::archivo(&pool, empresa_id).await;
-    escritura
-        .asignar(empresa_id, nueva.id, 1, archivo, None)
-        .await
-        .unwrap();
-    escritura
-        .dejar_por_aprobar(empresa_id, nueva.id, None)
-        .await
-        .unwrap();
+    let autor = autor.parse().unwrap();
+    let p = comun_pub::por_aprobar(&pool, empresa_id, marca_id, autor, 1).await;
     m.medir(
         "GET /v1/empresas/{id}/publicaciones",
         StatusCode::OK,
@@ -500,10 +517,11 @@ async fn publicaciones(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &
         StatusCode::OK,
         token,
         Method::GET,
-        &format!("{base}/{}", nueva.id),
+        &format!("{base}/{p}"),
         None,
     )
     .await;
+    salidas::recorrer(m, token, &pool, empresa_id, marca_id, autor, p).await;
 }
 
 /// Un pedido por ruta, en el orden que cada una necesita: primero las de usuarios, que una empresa suspendida corta, y
@@ -529,7 +547,7 @@ async fn recorrer(app: &Router, registro: &Registro, pool: &sqlx::PgPool) -> Vec
         .await;
     let a = creada["id"].as_str().unwrap().to_owned();
     let (rosa, juan) = (correo("rosa"), correo("juan"));
-    agregar(app, &a, &rosa, "Administrador").await;
+    let rosa_id = agregar(app, &a, &rosa, "Administrador").await;
     let juan_id = agregar(app, &a, &juan, "Gerencia").await;
 
     // Rosa, Administradora: la primera vez se enlaza su cuenta; después se la reconoce.
@@ -753,7 +771,7 @@ async fn recorrer(app: &Router, registro: &Registro, pool: &sqlx::PgPool) -> Vec
     )
     .await;
 
-    publicaciones(&mut m, &t, &empresa, &marca).await;
+    publicaciones(&mut m, &t, &empresa, &marca, &rosa_id).await;
 
     // Los permisos: el catálogo, los de un rol y su cambio (un comando que escribe en una sola sentencia).
     m.medir("GET /v1/permisos", ok, &t, Method::GET, "/v1/permisos", None)

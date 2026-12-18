@@ -16,6 +16,7 @@ mod pedidos;
 mod prompts;
 mod reglas_red;
 mod render;
+mod salida;
 
 pub use auditoria_pedido::AuditoriaPedidoPg;
 pub use cola::ColaPedidosIa;
@@ -31,10 +32,15 @@ pub use pedidos::PedidosDeIa;
 pub use prompts::PromptsEmbebidos;
 pub use reglas_red::ReglasRedPg;
 pub use render::{ReintentoRender, RenderHttp};
+pub use salida::{
+    CanalesDeChats, ColaSalidasPg, EscrituraSalidaPg, Falla, LecturaSalidasPg, RedSimulada, ZONA_POR_DEFECTO,
+    fallas_desde_json,
+};
 
 use sqlx::migrate::Migrator;
 
-/// Las migraciones del módulo. Corren después de las de empresas (marcas) y de archivos, a las que apuntan sus tablas.
+/// Las migraciones del módulo. Corren después de las de empresas (marcas), usuarios, archivos y conversaciones (canales, spec 023),
+/// a las que apuntan sus tablas.
 pub fn migraciones() -> Migrator {
     sqlx::migrate!("./migrations")
 }

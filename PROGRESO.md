@@ -230,3 +230,30 @@ Corto a propósito: lo viejo se borra (queda en git).
 - **Interesados:** va SIN tablas nuevas, en otra pieza (mapa en la spec 027); aquí quedó resuelto por el lead incompleto.
 - **Pendiente:** la ficha y la bandeja de seguimiento no dicen si el lead está incompleto (cambia DTO y OpenAPI).
 - **Respondido por el dueño (2026-12-17):** con la marca archivada el lead se guarda igual, y quien se vuelve a registrar deja una nota en su historial.
+
+## Spec 023 en revisión · 2026-12-18 · `feature/spec-023`
+- Coordinación aprueba o devuelve con nota. Solo quien pidió la pieza puede darle salida directa cuando las reglas lo permiten.
+  Las entregas y métricas de Instagram, Facebook y TikTok se simulan localmente. P13 usa `conversaciones_api::ConsultaCanales`.
+- La decisión conserva los destinos validados. Si cambiaron, se revierte con 409. Un pedido repetido de destinos o de reglas
+  conserva el cambio posterior de otra persona. Las horas explícitas en el pasado se rechazan y omitir la hora permite publicar ya.
+- Pruebas negativas en PostgreSQL 18 desechable. Sin comprobar el autor, `solo_quien_pidio_la_pieza_puede_darle_salida_directa`
+  obtuvo 200 cuando esperaba 403. Sin RLS en `publicacion_destinos`, `cada_empresa_ve_lo_suyo_y_nadie_borra` vio una fila ajena
+  cuando esperaba cero. Ambas pasaron con las protecciones activas.
+- `scripts/verificar.sh --rapido` salió en 0. Se comprobaron las 13 rutas nuevas con `apps/api/tests/sentencias.rs`.
+  Al evitar la segunda carga de la pieza, el reintento manual bajó de 38 a 29 viajes en la prueba con un destino.
+- En la revisión se reprodujeron cuatro fallos y pasaron las 144 pruebas seleccionadas tras corregirlos. La red simulada
+  distingue el feed de una historia con el mismo texto (#76). El calendario marca el choque aunque el límite oculte la
+  segunda salida (#77). Las reglas conservan el primer identificador enviado por el cliente aunque el valor ya coincida
+  (#78). Devolver con una nota que contiene NUL responde 422 y deja la pieza intacta (#79).
+- **R10 pendiente.** Falta decidir cómo reprogramar una salida después de aprobar. El plan describe la asignación de
+  destinos antes de aprobar y las operaciones de cancelar o reintentar.
+- **P3-A pendiente.** La devolución conserva la nota y el historial. Para regenerar la misma publicación, falta resolver cómo
+  actualizar su contenido sin debilitar los permisos que protege la spec 012. El E2E actual devuelve una pieza y aprueba otra.
+  F23 queda pendiente de ese recorrido y de la decisión de reprogramación.
+- En `ff7c2f5`, el 18 de diciembre, la verificación rápida, la completa y el E2E local salieron en 0. Se ejecutaron
+  1.663 pruebas y 40 repeticiones de concurrencia. El arnés registró 293 escenarios con prueba y 214 marcas de seguridad.
+  Se revisaron los cambios con otro modelo y un verificador independiente comprobó la ejecución.
+- La prueba de auditoría compara el rol antes y después de un fallo (#93). El E2E exige un 422 para el flyer que supera
+  el tope de Facebook, una sola aprobación de la imagen válida y una sola entrega por red en el simulador (#100).
+- ZAP solo informó respuestas 4xx. Las 20.055 líneas del registro incluyen los 11 fallos de correo esperados y ningún
+  pánico. La revisión de concurrencia dejó #91 pendiente de reproducir. Ninguna entrega salió a una red real.
