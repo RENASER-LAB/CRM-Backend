@@ -237,3 +237,6 @@ impl ColaDelTrabajador for ColaDeSalidaPg {
         u64::try_from(borradas).map_err(|_| ErrorAlmacen::Interno("conteo de purga negativo".into()))
     }
 }
+
+mod avisos;
+pub use avisos::{AvisosPg, CanalesPorApi, EmpresasPorApi};

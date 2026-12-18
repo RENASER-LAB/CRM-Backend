@@ -317,3 +317,10 @@ mod pruebas {
         assert_eq!(espera(b, 30), Duration::hours(1));
     }
 }
+
+mod recepcion;
+pub use recepcion::{
+    AvisoConError, Avisos, Canales, Empresas, ErrorAviso, Recibido, RecibirAvisos, ServicioAvisos,
+};
+mod trabajador;
+pub use trabajador::{ColaDeAvisos, ReservaAviso, TrabajadorDeAvisos};

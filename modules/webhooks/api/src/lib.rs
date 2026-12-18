@@ -127,3 +127,35 @@ pub trait ProcesadorDeSalida: Send + Sync {
     /// Reduce el contenido a lo que no es personal: se usa al llegar al tope de intentos.
     fn sin_datos(&self, fila: &SalidaTomada) -> String;
 }
+
+/// Aviso de una página resuelta por conversaciones. Nunca se imprime su contenido.
+pub struct Aviso {
+    pub empresa: EmpresaId,
+    pub id_externo: String,
+    pub contenido: String,
+}
+
+/// Solo motivos internos fijos. Ningún dato del pedido ni del proveedor se guarda como diagnóstico.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FinDeAviso {
+    Hecho,
+    SinConsentimiento,
+    Suspendida,
+    Imposible(&'static str),
+    Reintentar(&'static str),
+}
+
+/// Procesa avisos ya autenticados y guardados. Puede repetirse tras una caída del trabajador.
+pub trait ProcesadorDeAvisos: Send + Sync {
+    /// Quien conoce el tipo de aviso entrega sus datos al módulo correspondiente.
+    fn procesar(&self, aviso: &Aviso) -> impl Future<Output = FinDeAviso> + Send;
+}
+
+/// Permite a campañas recuperar los avisos de su empresa al declarar el consentimiento.
+pub trait ReprocesarAvisos: Send + Sync {
+    /// Solo reactiva los detenidos por campaña o consentimiento dentro de la retención.
+    fn reprocesar(
+        &self,
+        empresa: EmpresaId,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<(), ErrorAlmacen>> + Send + '_>>;
+}
