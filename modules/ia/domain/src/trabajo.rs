@@ -20,7 +20,7 @@ pub enum ErrorTrabajo {
     ClaveInvalida,
     #[error("la entrada del trabajo está vacía o pasa de {MAX_BYTES_ENTRADA} bytes")]
     EntradaInvalida,
-    /// El chatbot y los embeddings no van por la cola de trabajos largos.
+    /// Los embeddings no van por la cola de trabajos largos.
     #[error("esa tarea no va por la cola de trabajos")]
     TareaNoEsDeCola,
     /// Todavía no le toca (espera su hora o su arriendo no venció) o ya terminó.
@@ -404,10 +404,6 @@ mod pruebas {
     fn un_pedido_valido_se_acepta_y_los_invalidos_dicen_por_que() {
         let ok = |t, c: &str, e: &str| NuevoTrabajo::validar(t, Uuid::nil(), c, e);
         assert!(ok(TareaIa::Imagen, "a", "{}").is_ok());
-        assert_eq!(
-            ok(TareaIa::Chatbot, "a", "{}"),
-            Err(ErrorTrabajo::TareaNoEsDeCola)
-        );
         assert_eq!(
             ok(TareaIa::Embeddings, "a", "{}"),
             Err(ErrorTrabajo::TareaNoEsDeCola)

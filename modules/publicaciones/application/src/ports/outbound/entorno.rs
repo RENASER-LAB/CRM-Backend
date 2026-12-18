@@ -1,6 +1,6 @@
 //! Puertos de salida de lo que el dominio no puede leer solo (ARCH-05): la hora y los ids nuevos. Los usa el arnés del
 //! agente (`producir`) para medir el tiempo del trabajo, decidir hasta cuándo espera un cupo y dar id a cada publicación.
-//! Los implementa `apps/api` con el reloj del sistema y `Uuid::new_v4`; las pruebas, con dobles fijos.
+//! Los implementa `apps/api` con el reloj del sistema y `Uuid::now_v7` (todo id es UUID v7); las pruebas, con dobles fijos.
 
 use time::OffsetDateTime;
 use uuid::Uuid;

@@ -763,7 +763,7 @@ CREATE TABLE conexiones_ia (
 CREATE TABLE ia_rutas (
   id uuid NOT NULL DEFAULT uuidv7(),
   empresa_id uuid NOT NULL,
-  tarea text NOT NULL CHECK (tarea IN ('texto', 'imagen', 'analisis', 'chatbot', 'embeddings')),
+  tarea text NOT NULL CHECK (tarea IN ('texto', 'imagen', 'analisis', 'embeddings')),
   marca_id uuid,
   orden smallint NOT NULL,
   conexion_id uuid NOT NULL,
@@ -794,7 +794,6 @@ CREATE TABLE ia_trabajos (
 CREATE TABLE ia_ejecuciones (
   id uuid NOT NULL DEFAULT uuidv7(),
   empresa_id uuid NOT NULL,
-  conversacion_id uuid,
   trabajo_id uuid,
   conexion_id uuid NOT NULL,
   solicitado_por uuid,
@@ -1061,7 +1060,6 @@ ALTER TABLE ia_trabajos ADD FOREIGN KEY (empresa_id, conexion_id) REFERENCES con
 ALTER TABLE ia_trabajos ADD FOREIGN KEY (empresa_id, solicitado_por) REFERENCES membresias (empresa_id, id);
 ALTER TABLE ia_trabajos ADD FOREIGN KEY (empresa_id, publicacion_id, lamina_orden) REFERENCES publicacion_laminas (empresa_id, publicacion_id, orden);
 ALTER TABLE ia_ejecuciones ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
-ALTER TABLE ia_ejecuciones ADD FOREIGN KEY (empresa_id, conversacion_id) REFERENCES conversaciones (empresa_id, id);
 ALTER TABLE ia_ejecuciones ADD FOREIGN KEY (empresa_id, trabajo_id) REFERENCES ia_trabajos (empresa_id, id);
 ALTER TABLE ia_ejecuciones ADD FOREIGN KEY (empresa_id, conexion_id) REFERENCES conexiones_ia (empresa_id, id);
 ALTER TABLE ia_ejecuciones ADD FOREIGN KEY (empresa_id, solicitado_por) REFERENCES membresias (empresa_id, id);
@@ -1078,9 +1076,8 @@ ALTER TABLE auditoria ADD FOREIGN KEY (empresa_id, membresia_id) REFERENCES memb
 CREATE UNIQUE INDEX ON conversaciones (empresa_id, contacto_id, canal_id) WHERE estado <> 'cerrada';
 CREATE UNIQUE INDEX ON contacto_identidades (empresa_id, contacto_id, tipo) WHERE es_principal;
 CREATE INDEX ON mensajes (empresa_id, conversacion_id, enviado_en);
--- El chatbot solo con DeepSeek y clave de API; los vectores, con clave; una ruta por tarea, marca y orden; un trabajo en curso por conexión.
+-- Los vectores, con clave; una ruta por tarea, marca y orden; un trabajo en curso por conexión.
 ALTER TABLE ia_rutas ADD CHECK (tarea <> 'embeddings' OR metodo = 'clave_api');
-ALTER TABLE ia_rutas ADD CHECK (tarea <> 'chatbot' OR (proveedor = 'deepseek' AND metodo = 'clave_api'));
 ALTER TABLE conexiones_ia ADD CHECK (metodo = 'clave_api' OR proveedor = 'openai');
 CREATE UNIQUE INDEX ON ia_rutas (empresa_id, tarea, marca_id, orden) NULLS NOT DISTINCT;
 CREATE UNIQUE INDEX ON ia_trabajos (empresa_id, conexion_id) WHERE estado = 'en_curso';
@@ -1182,7 +1179,6 @@ CREATE INDEX ON ia_trabajos (empresa_id, publicacion_id);
 CREATE INDEX ON ia_trabajos (empresa_id, conexion_id);
 CREATE INDEX ON ia_trabajos (empresa_id, solicitado_por);
 CREATE INDEX ON ia_trabajos (empresa_id, publicacion_id, lamina_orden);
-CREATE INDEX ON ia_ejecuciones (empresa_id, conversacion_id);
 CREATE INDEX ON ia_ejecuciones (empresa_id, trabajo_id);
 CREATE INDEX ON ia_ejecuciones (empresa_id, conexion_id);
 CREATE INDEX ON ia_ejecuciones (empresa_id, solicitado_por);
