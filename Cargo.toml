@@ -78,6 +78,7 @@ members = [
     "modules/webhooks/api",
     "modules/webhooks/application",
     "modules/webhooks/outbound",
+    "modules/integraciones/outbound",
     "apps/api",
     "architecture-tests",
 ]
@@ -207,3 +208,4 @@ captacion-outbound = { path = "modules/captacion/outbound" }
 webhooks-api = { path = "modules/webhooks/api" }
 webhooks-application = { path = "modules/webhooks/application" }
 webhooks-outbound = { path = "modules/webhooks/outbound" }
+integraciones-outbound = { path = "modules/integraciones/outbound" }
