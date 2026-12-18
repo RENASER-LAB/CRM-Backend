@@ -3,7 +3,7 @@
 //! el código comprueba la cita. Lo implementa la pieza de biblioteca (spec 012, T7); aquí solo está el contrato, que el
 //! arnés prueba con un doble. Lo usa `producir` en el carrusel.
 
-use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
+use kernel::{EmpresaId, ErrorAlmacen, MarcaId, UsuarioId};
 use std::future::Future;
 
 /// Un pasaje de la biblioteca que la búsqueda devolvió, con la fuente de la que sale.
@@ -24,10 +24,12 @@ pub struct FuenteCandidata {
 /// Buscar pasajes de la biblioteca para un tema.
 pub trait BuscarFuentes: Send + Sync {
     /// Hasta unos pocos pasajes candidatos para el tema y el brief de la marca, sin las fuentes que la marca ya publicó.
-    /// Vacío si nada coincide.
+    /// Vacío si nada coincide. Solo de los documentos que se entregan al rol de `solicitado_por`, la persona que pidió la
+    /// publicación y en cuyo nombre trabaja el agente (spec 025, Q8).
     fn buscar(
         &self,
         empresa: EmpresaId,
+        solicitado_por: UsuarioId,
         marca: MarcaId,
         tema: &str,
         brief: Option<&str>,
