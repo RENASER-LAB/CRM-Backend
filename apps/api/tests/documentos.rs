@@ -94,6 +94,17 @@ async fn coordinacion_sube_y_ve_documentos_y_repetir_el_origen_devuelve_el_mismo
     )
     .await;
     assert_eq!((s, &otra["id"]), (StatusCode::OK, &d["id"]));
+    // El origen identifica la subida. Cambiar el texto o los roles del pedido no sobrescribe el original.
+    let (s, repetida, _) = pedir_como(
+        &app,
+        Some(&e.coordinacion),
+        Method::POST,
+        &ruta(&e.empresa),
+        Some(documento("guia-1", &"otro texto ".repeat(200), &[])),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(repetida, d);
     let (s, lista, _) = pedir_como(&app, Some(&e.gerencia), Method::GET, &ruta(&e.empresa), None).await;
     assert_eq!((s, lista["datos"].as_array().unwrap().len()), (StatusCode::OK, 1));
     let uno = format!("{}/{}", ruta(&e.empresa), d["id"].as_str().unwrap());

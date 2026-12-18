@@ -26,6 +26,9 @@ Lo que se hizo distinto de lo escrito abajo, y por qué:
   apunta al usuario si lo hay, como las referencias de la migración 0003.
 - **Búsqueda.** Antes de consultar los fragmentos se comprueba que la persona conserve el rol que tenía al pedir el
   vector de su pregunta. Pedir cero resultados indica que se use el valor por defecto de Q11 (5).
+- **Origen repetido (025-R1).** Se aplica lo que dicen el requisito y la tabla de rutas. Una subida válida para un
+  origen existente devuelve 200 con el documento guardado y conserva tanto el texto como los roles originales, aunque
+  el pedido traiga otros. La mención de 409 para este caso contradecía R1.
 - **`hnsw.iterative_scan = strict_order`** (pgvector 0.8, «Iterative Index Scans»: sigue recorriendo el índice hasta juntar `k`
   en orden exacto), fijado con `set_config(…, true)` solo en la transacción de la búsqueda.
 
@@ -230,8 +233,8 @@ supervisada, con intervalo, tope por vuelta, `Semaphore` y apagado ordenado (`TO
   pantalla de «probar la búsqueda», es otra spec.
 - Permisos al final de `kernel::Permiso` (después de los de seguimiento): `documentos:ver`, `documentos:manejar`; migración de
   `usuarios` (la siguiente libre, como la 0009) que los da a los roles base y al Administrador de las empresas que ya existen.
-- Errores comunes (`ErrorHttp`): 401, 403, 404 (empresa o documento ajeno), 409 (`empresa_suspendida`, `ya_existe` si cambia el
-  contenido con el mismo `origen`), 413 (tope), 422 (texto vacío, caracteres de control, rol que no es de la empresa).
+- Errores comunes (`ErrorHttp`): 401, 403, 404 (empresa o documento ajeno), 409 (`empresa_suspendida`, `estado_no_permite`),
+  413 (tamaño), 422 (texto vacío, caracteres de control, rol ajeno, tope de documentos).
 - Tope de cuerpo: `DefaultBodyLimit` de la ruta `POST /` = tope del archivo + holgura (Q11), sin tocar el de las demás.
 - Cada comando escribe `ia.auditoria` en la misma transacción (`subir`, `roles`, `archivar`, `reactivar`, `reintentar`), con los
   cambios y nunca el texto del documento.
