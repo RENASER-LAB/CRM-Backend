@@ -25,6 +25,7 @@ Si una tarea se detiene sin entregar, el agente principal la reasigna.
 | T10 | Composición: `Config` (`PUBLICAR_*`), `trabajador_salidas.rs` (patrón de publicaciones), `apps/api`, `architecture-tests` (crate nuevo y pruebas del §12) | agente de publicaciones | T2, T8, T9 | el servicio arranca en `simulado`; en `en_vivo` falla con un error claro; pruebas del trabajador (apagado, pánico, error de cola) |
 | T11 | Seguridad: RLS y GRANT demostrados fallando, entradas hostiles, tokens en trazas y base, y la prueba de que quitar el permiso a Coordinación la deja sin aprobar | agente de publicaciones | T9 | cada regla de seguridad tiene su prueba que falla sin la regla |
 | T12 | E2E: sección «Aprobar y publicar» en `scripts/e2e.sh` (recorrido completo, fallida, incierta con verificación, entrega repetida y el escaneo de ZAP sin 500); `PROGRESO.md` y `funcionalidades.json` | agente de publicaciones | T10, T11 | `scripts/verificar.sh` en 0 y `scripts/e2e.sh` en 0 **sin red real**; revisor y verificador en «ok» |
+| T12.1 | Regresión #100 de los topes al aprobar en varias redes | agente de permisos | T12 | Las piezas se identifican por pedido, el flyer incompatible recibe 422 y la imagen apta sale en las tres redes simuladas. |
 
 Orden: T0 → T1 → (T2, T3) en paralelo → T4 (puertos primero) → (T5, T6, T7) en paralelo → T8 → T9 → T10 → T11 → T12 → revisor → verificador → PR.
 

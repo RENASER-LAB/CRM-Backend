@@ -18,6 +18,26 @@ CUENTA_FALLA="e2e-ig-falla"
 CUENTA_INCIERTA="e2e-fb-incierta"
 FALLAS_DE_PUBLICAR="{\"$CUENTA_FALLA\": {\"tipo\": \"rechazar\", \"veces\": 100}, \"$CUENTA_INCIERTA\": {\"tipo\": \"incierta\", \"salio\": true}}"
 
+# Pide una imagen con el tope de TikTok (5 hashtags, también válidos en Instagram y Facebook).
+# Guarda el id de la publicación terminada para que probar_aprobar_publicar use esa pieza aunque cambie el orden de la bandeja.
+preparar_imagen_para_tres_redes() {
+  local token=$1 ruta="/v1/empresas/$LOG/publicaciones" trabajo
+  pedir_id "$token" e2e-tres-redes "$ruta/pedidos" \
+    "{\"marca\":\"$MARCA_A\",\"formato\":\"imagen\",\"plataforma\":\"tiktok\",\"tema\":\"Cómo explicar el precio de una asesoría\"}"
+  esperar "Rosa pide al agente una imagen para las tres redes" 202 'has("trabajo")' true
+  trabajo=$(jq -er .trabajo <<<"$CUERPO")
+  for _ in $(seq 1 30); do
+    pedir_como "$token" GET "$ruta/pedidos/$trabajo"
+    jq -e '.estado == "en_cola" or .estado == "en_curso"' <<<"$CUERPO" >/dev/null || break
+    sleep 1
+  done
+  esperar "el agente completó el pedido para las tres redes" 200 .estado terminado
+  IMAGEN_TRES_REDES=$(jq -er .publicacion <<<"$CUERPO")
+  pedir_como "$token" GET "$ruta/$IMAGEN_TRES_REDES"
+  esperar "la imagen está por aprobar" 200 '.estado + " " + .formato' "por_aprobar imagen"
+  comprobar "la imagen tiene archivo y los cinco hashtags de TikTok" "1 #EscuelaRenaser 5" "$(datos_de_la_publicacion)"
+}
+
 # canal_e2e PLATAFORMA ID_EXTERNO → crea un canal de la marca A como Rosa y deja su id en $CANAL.
 canal_e2e() {
   pedir_como "$ROSA" POST "/v1/empresas/$LOG/canales" \
@@ -47,23 +67,34 @@ esperar_destinos() {
 probar_aprobar_publicar() {
   local ROSA=$1 BETO=$2 CANAL
   echo "Aprobar y publicar (spec 023, simulador local)"
-  pedir_como "$ROSA" GET "/v1/empresas/$LOG/publicaciones?estado=por_aprobar&limite=50"
-  local piezas; mapfile -t piezas < <(jq -r --arg m "$MARCA_A" '.datos[] | select(.marca == $m) | .id' <<<"$CUERPO")
-  comprobar "el agente dejó al menos cuatro piezas por aprobar de la marca A" true "$([[ ${#piezas[@]} -ge 4 ]] && echo true || echo false)"
-  (( ${#piezas[@]} >= 4 )) || return 1
-  local P1=${piezas[0]:-} P2=${piezas[1]:-} P3=${piezas[2]:-} P4=${piezas[3]:-}
+  local ruta="/v1/empresas/$LOG/publicaciones" P1=$IMAGEN_TRES_REDES P2 P3 P4
+  P2=$(publicacion_de "$T_FLYER_IA")
+  P3=$(publicacion_de "$T_POST")
+  P4=$(publicacion_de "$T_CARRUSEL")
+  pedir_como "$ROSA" GET "$ruta?estado=por_aprobar&limite=50"
+  esperar "las cuatro piezas del agente están por aprobar en la marca A" 200 \
+    "[.datos[] | select(.marca == \"$MARCA_A\") | .id | select(. == \"$P1\" or . == \"$P2\" or . == \"$P3\" or . == \"$P4\")] | unique | length" 4
   canal_e2e instagram "e2e-ig-ok"; local IG=$CANAL
   canal_e2e facebook "e2e-fb-ok"; local FB=$CANAL
   canal_e2e tiktok "e2e-tt-ok"; local TT=$CANAL
   canal_e2e instagram "$CUENTA_FALLA"; local IG_FALLA=$CANAL
   canal_e2e facebook "$CUENTA_INCIERTA"; local FB_INCIERTA=$CANAL
-  local ruta="/v1/empresas/$LOG/publicaciones"
 
   # Seguridad: 023-R8 — sin sesión 401, Atención al cliente 403, otra empresa 404.
   pedir_como "" PUT "$ruta/$P1/destinos" '{"destinos":[]}'; esperar "fijar destinos sin sesión (401)" 401
   pedir_como "$BETO" PUT "$ruta/$P1/destinos" "{\"destinos\":[{\"canal_id\":\"$IG\",\"ubicacion\":\"feed\"}]}"
   esperar "Atención al cliente no programa (403)" 403 .error.codigo sin_permiso
   pedir_como "$ROSA" POST "/v1/empresas/$AJENA/publicaciones/$P1/aprobar" '{}'; esperar "la pieza por otra empresa (404)" 404
+
+  # Aceptación: 023-R5 — el flyer de Instagram trae cinco hashtags y en Facebook admite tres.
+  pedir_como "$ROSA" PUT "$ruta/$P2/destinos" "{\"destinos\":[{\"canal_id\":\"$FB\",\"ubicacion\":\"feed\"}]}"
+  esperar "Rosa elige Facebook para el flyer" 200 '.destinos | length' 1
+  pedir_como "$ROSA" POST "$ruta/$P2/aprobar" '{}'
+  esperar "el flyer excede el tope de Facebook (422)" 422 '[.error.codigo, .error.mensaje] | join(" ")' \
+    "no_puede_salir Pasa de 3 hashtags en facebook."
+  salida_de "$P2"
+  esperar "el rechazo conserva el flyer sin revisiones ni intentos" 200 \
+    '.estado == "por_aprobar" and .revisiones == [] and .destinos[0].intentos == 0' true
 
   # Aceptación: 023-R10, 023-R2 — Rosa fija las tres redes y aprueba con hora.
   pedir_como "$ROSA" PUT "$ruta/$P1/destinos" "{\"destinos\":[{\"canal_id\":\"$IG\",\"ubicacion\":\"feed\"},{\"canal_id\":\"$FB\",\"ubicacion\":\"feed\"},{\"canal_id\":\"$TT\",\"ubicacion\":\"feed\"}],\"programada_para\":\"$(hora_en 3)\"}"
@@ -72,6 +103,8 @@ probar_aprobar_publicar() {
   pedir_como "$ROSA" POST "$ruta/$P2/devolver" '{"nota":"  "}'; esperar "devolver sin nota (422)" 422 .error.campo nota
   pedir_como "$ROSA" POST "$ruta/$P2/devolver" '{"nota":"Cambia la foto de portada"}'
   esperar "devolver con nota la deja con cambios" 200 .estado con_cambios
+  salida_de "$P2"
+  esperar "la devolución cancela el destino de Facebook" 200 '.destinos[0].estado' cancelada
   local ID_APROBAR="e2e-aprobar-$RANDOM$RANDOM" hora_salida
   hora_salida=$(hora_en 5)
   pedir_id "$ROSA" "$ID_APROBAR" "$ruta/$P1/aprobar" "{\"programada_para\":\"$hora_salida\"}"
@@ -87,7 +120,7 @@ probar_aprobar_publicar() {
   else
     echo "  ✘ los destinos no se publicaron: $CUERPO"; FALLAS=$((FALLAS+1))
   fi
-  comprobar "cada uno con su id del simulador" true "$(jq '[.destinos[] | .id_externo | startswith("sim-")] | all' <<<"$CUERPO")"
+  comprobar "cada uno con su id del simulador" true "$(jq '[.destinos[] | (.id_externo // "") | startswith("sim-")] | all' <<<"$CUERPO")"
   comprobar "TikTok queda en la bandeja del creador" true "$(jq '[.destinos[] | select(.detalle != null) | .detalle | contains("bandeja de TikTok")] | any' <<<"$CUERPO")"
   local DESTINO_IG; DESTINO_IG=$(jq -r --arg c "$IG" '.destinos[] | select(.canal_id == $c) | .id' <<<"$CUERPO")
   # Aceptación: 023-R15 — cada destino se entregó una sola vez a la red.
@@ -123,7 +156,9 @@ probar_aprobar_publicar() {
 
   # Aceptación: 023-R20 — el calendario de la semana trae lo publicado.
   pedir_como "$ROSA" GET "$ruta/calendario?desde=$(hora_en -86400)&hasta=$(hora_en 86400)"
-  esperar "el calendario trae las salidas del día" 200 "[.datos[] | .publicacion_id == \"$P1\"] | any" true
+  esperar "el calendario trae las tres salidas publicadas" 200 \
+    "[.datos[] | select(.publicacion_id == \"$P1\" and .estado == \"publicada\") | .canal_id] | sort" \
+    "$(jq -nr --arg ig "$IG" --arg fb "$FB" --arg tt "$TT" '[$ig, $fb, $tt] | sort')"
   # Seguridad: 023-R21 — ningún intento guarda un token ni el texto completo.
   comprobar "los intentos no guardan textos ni tokens" 0 "$(sql_empresa "$LOG" <<<"SELECT count(*) FROM publicaciones.destino_intentos WHERE solicitud ? 'texto' OR solicitud::text ~* '(token|secret)';")"
 }

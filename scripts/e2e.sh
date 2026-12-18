@@ -605,6 +605,8 @@ FALLAS=$((FALLAS+RESULTADO))
 # El agente de publicaciones, con los servicios falsos y el servicio real (scripts/e2e/agente.sh).
 source scripts/e2e/agente.sh
 probar_agente
+# Ya se comprobaron los seis trabajos de 012. La imagen para 023 necesita el puente antes de agotar su cupo en 022.
+preparar_imagen_para_tres_redes "$ROSA2"
 # El aviso a Coordinación cuando la IA se detiene (spec 022), con el puente de imágenes sin cupo (scripts/e2e/aviso_ia.sh).
 source scripts/e2e/aviso_ia.sh
 probar_aviso_ia
