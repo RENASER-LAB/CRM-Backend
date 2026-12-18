@@ -1,0 +1,384 @@
+//! Lo público de campañas, sin sesión: servir la página aprobada de `/l/{codigo}/` y lo que pide el receptor único de registro
+//! ([`RegistroEnCampanas`]): ubicar por código (política de lectura, plan §4.8), evaluar el envío con el cuestionario (el
+//! servidor valida y califica, R25), validar la marca de prueba y anotar la prueba recibida. Todo lo que no existe da `None`,
+//! así quien llama responde el mismo 404.
+
+use crate::ports::{
+    ArchivosDePagina, Comprobacion, ConsultaEmpresa, Entorno, EstadoEmpresa, GuardarCampanas, LeerAnuncios,
+    LeerCampanas, LeerProductos, VistaLanding,
+};
+use campanas_api::{
+    ConsentimientoPublico, DatosDeRegistro, EnvioDeRespuestas, ErrorEvaluacion, Evaluacion,
+    RegistroEnCampanas,
+};
+use campanas_domain::{
+    CodigoPublico, EstadoCampana, Pregunta, Registro, TipoPregunta, calificar, nombre_de_etapa,
+    telefono_e164, validar_respuesta, verificar_marca,
+};
+use kernel::{Autor, CampanaId, EmpresaId, ErrorAlmacen, PreguntaId};
+use std::collections::{BTreeMap, HashSet};
+
+/// Una página lista para servir.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaginaPublica {
+    pub bytes: Vec<u8>,
+    pub tipo: String,
+}
+
+/// Solo los datos que la propia landing necesita para identificar el Pixel y sus etapas.
+pub struct MedicionPublica {
+    pub pixel: String,
+    pub prefijo: String,
+    pub etapas: Vec<EtapaPublica>,
+    pub prueba: bool,
+}
+
+/// El nombre que verá Meta y el disparador que escucha la página.
+pub struct EtapaPublica {
+    pub evento: String,
+    pub nombre: String,
+    pub disparador: String,
+}
+
+/// Implementa lo público de campañas.
+pub struct ServicioPublico<G, L, P, F, X, E, A> {
+    pub empresas: E,
+    pub anuncios: A,
+    pub guardar: G,
+    pub leer: L,
+    pub productos: P,
+    pub archivos: F,
+    pub entorno: X,
+    pub clave_prueba: Vec<u8>,
+}
+
+fn invalido(motivo: impl Into<String>) -> ErrorEvaluacion {
+    ErrorEvaluacion::DatoInvalido {
+        campo: "respuestas",
+        motivo: motivo.into(),
+    }
+}
+
+/// El primer valor no vacío de la respuesta a la primera pregunta de ese tipo.
+fn valor_de(
+    preguntas: &[&Pregunta],
+    respuestas: &BTreeMap<PreguntaId, Vec<String>>,
+    tipo: TipoPregunta,
+) -> Option<String> {
+    preguntas.iter().filter(|q| q.tipo == tipo).find_map(|q| {
+        respuestas
+            .get(&q.id)?
+            .iter()
+            .map(|v| v.trim())
+            .find(|v| !v.is_empty())
+            .map(str::to_owned)
+    })
+}
+
+/// Valida y califica un envío contra las preguntas de la landing (activas y retiradas). Ver [`RegistroEnCampanas::evaluar`].
+pub(crate) fn evaluar_envio(
+    landing: &VistaLanding,
+    envio: &EnvioDeRespuestas,
+) -> Result<Evaluacion, ErrorEvaluacion> {
+    let mut respuestas: BTreeMap<PreguntaId, Vec<String>> = BTreeMap::new();
+    for (id, valores) in &envio.respuestas {
+        let id = PreguntaId::desde(*id);
+        if !landing.preguntas.iter().any(|q| q.id == id) {
+            return Err(invalido("una respuesta no es de una pregunta de esta landing"));
+        }
+        if respuestas.insert(id, valores.clone()).is_some() {
+            return Err(invalido("una pregunta viene dos veces"));
+        }
+    }
+    let respondidas: HashSet<PreguntaId> = respuestas.keys().copied().collect();
+    let de_la_anterior = landing
+        .preguntas
+        .iter()
+        .any(|q| q.retirada && respondidas.contains(&q.id));
+    // Las que se miran: las respondidas y, si no viene de la página anterior, las activas que tocan (todas en un completo, las del
+    // paso enviado en un parcial).
+    let miradas: Vec<&Pregunta> = landing
+        .preguntas
+        .iter()
+        .filter(|q| {
+            respondidas.contains(&q.id)
+                || (!de_la_anterior && !q.retirada && (envio.completo || q.paso == envio.paso))
+        })
+        .collect();
+    let vacia = Vec::new();
+    for q in &miradas {
+        validar_respuesta(q, respuestas.get(&q.id).unwrap_or(&vacia)).map_err(invalido)?;
+    }
+    let nombre =
+        valor_de(&miradas, &respuestas, TipoPregunta::Nombre).ok_or_else(|| invalido("falta el nombre"))?;
+    let telefono = valor_de(&miradas, &respuestas, TipoPregunta::Whatsapp)
+        .ok_or_else(|| invalido("falta el WhatsApp"))?;
+    let correo = valor_de(&miradas, &respuestas, TipoPregunta::Email);
+    let (calificado, puntaje) = if envio.completo {
+        let con_filtro = landing.datos.registro == Registro::Cuestionario && landing.datos.filtro;
+        let todas: Vec<Pregunta> = miradas.iter().map(|q| (*q).clone()).collect();
+        let c = calificar(
+            &todas,
+            &respuestas,
+            con_filtro,
+            landing.datos.puntaje_minimo.map(i32::from),
+        );
+        (Some(c.calificado), Some(c.puntaje))
+    } else {
+        (None, None)
+    };
+    Ok(Evaluacion {
+        nombre,
+        telefono: telefono_e164(&telefono),
+        correo,
+        respuestas: respuestas
+            .into_iter()
+            .filter(|(_, v)| v.iter().any(|x| !x.trim().is_empty()))
+            .collect(),
+        calificado,
+        puntaje,
+    })
+}
+
+/// Servir la página pública (lo usa el adaptador HTTP de `/l/…`).
+pub trait PaginasPublicas: Send + Sync {
+    /// Sin campaña vigente o sin Pixel, el guion queda inactivo.
+    fn medicion(
+        &self,
+        codigo: &str,
+        prueba: Option<&str>,
+    ) -> impl std::future::Future<Output = Result<Option<MedicionPublica>, ErrorAlmacen>> + Send;
+
+    /// La página aprobada del código; `None` = el mismo 404 para todo.
+    fn pagina(
+        &self,
+        codigo: &str,
+        prueba: Option<&str>,
+    ) -> impl std::future::Future<Output = Result<Option<PaginaPublica>, ErrorAlmacen>> + Send;
+}
+
+impl<G, L, P, F, X, E, A> PaginasPublicas for ServicioPublico<G, L, P, F, X, E, A>
+where
+    G: GuardarCampanas,
+    L: LeerCampanas,
+    P: LeerProductos,
+    F: ArchivosDePagina,
+    X: Entorno,
+    E: ConsultaEmpresa,
+    A: LeerAnuncios,
+{
+    /// Resuelve el Pixel vigente de la landing o, en su defecto, el de la cuenta de la campaña.
+    async fn medicion(
+        &self,
+        codigo: &str,
+        prueba: Option<&str>,
+    ) -> Result<Option<MedicionPublica>, ErrorAlmacen> {
+        let ubicacion = match prueba {
+            Some(marca) => self.validar_prueba(marca, codigo).await?.map(|(e, c, _)| (e, c)),
+            None => self.ubicar_publica(codigo).await?,
+        };
+        let Some((empresa, id)) = ubicacion else {
+            return Ok(None);
+        };
+        let Some(landing) = self.leer.landing(empresa, id).await? else {
+            return Ok(None);
+        };
+        if landing.archivo_aprobado.is_none() || landing.datos.etapas.is_empty() {
+            return Ok(None);
+        }
+        let Some(prefijo) = landing.datos.prefijo_eventos else {
+            return Ok(None);
+        };
+        let Some(campana) = self.leer.campana(empresa, id).await? else {
+            return Ok(None);
+        };
+        let recurso = match (landing.datos.pixel, campana.cuenta) {
+            (Some(pixel), _) => Some(pixel),
+            (_, Some(cuenta)) => self.anuncios.cuenta(empresa, cuenta).await?.and_then(|c| c.pixel),
+            _ => None,
+        };
+        let Some(recurso) = recurso else { return Ok(None) };
+        let Some(pixel) = self.anuncios.pixel(empresa, recurso).await? else {
+            return Ok(None);
+        };
+        if let Some(marca) = pixel.marca {
+            let productos = self.productos.marcas_de(empresa, &[campana.producto]).await?;
+            if !productos.contains(&(campana.producto, marca)) {
+                return Ok(None);
+            }
+        }
+        let etapas = landing
+            .datos
+            .etapas
+            .into_iter()
+            .map(|e| EtapaPublica {
+                evento: nombre_de_etapa(&prefijo, &e.nombre),
+                nombre: e.nombre,
+                disparador: e.disparador,
+            })
+            .collect();
+        Ok(Some(MedicionPublica {
+            pixel: pixel.id_meta,
+            prefijo,
+            etapas,
+            prueba: prueba.is_some(),
+        }))
+    }
+
+    /// La página aprobada de `/l/{codigo}/`: la de una campaña publicada o, con una marca de prueba válida de esa campaña, la
+    /// de una en borrador (así se prueba antes de publicar). `None` en todo otro caso (el mismo 404).
+    async fn pagina(
+        &self,
+        codigo: &str,
+        prueba: Option<&str>,
+    ) -> Result<Option<PaginaPublica>, ErrorAlmacen> {
+        let ubicada = match self.ubicar_publica(codigo).await? {
+            Some(u) => Some(u),
+            None => match prueba {
+                Some(m) => RegistroEnCampanas::validar_prueba(self, m, codigo)
+                    .await?
+                    .map(|(e, c, _)| (e, c)),
+                None => None,
+            },
+        };
+        let Some((empresa, campana)) = ubicada else {
+            return Ok(None);
+        };
+        let Some(landing) = self.leer.landing(empresa, campana).await? else {
+            return Ok(None);
+        };
+        let Some(aprobada) = landing.archivo_aprobado else {
+            return Ok(None);
+        };
+        Ok(self
+            .archivos
+            .leer(empresa, aprobada)
+            .await?
+            .map(|(bytes, tipo)| PaginaPublica { bytes, tipo }))
+    }
+}
+
+impl<G, L, P, F, X, E, A> RegistroEnCampanas for ServicioPublico<G, L, P, F, X, E, A>
+where
+    G: GuardarCampanas,
+    L: LeerCampanas,
+    P: LeerProductos,
+    F: ArchivosDePagina,
+    X: Entorno,
+    E: ConsultaEmpresa,
+    A: LeerAnuncios,
+{
+    /// El código debe ubicar una campaña publicada de una empresa activa, tanto al servir como al registrar.
+    async fn ubicar_publica(&self, codigo: &str) -> Result<Option<(EmpresaId, CampanaId)>, ErrorAlmacen> {
+        if CodigoPublico::leer(codigo).is_err() {
+            return Ok(None);
+        }
+        let Some((empresa, campana)) = self.leer.ubicar_publica(codigo).await? else {
+            return Ok(None);
+        };
+        Ok(
+            (self.empresas.estado(empresa).await? == Some(EstadoEmpresa::Activa))
+                .then_some((empresa, campana)),
+        )
+    }
+
+    /// La marca sale del producto de la campaña (ventas), nunca del cuerpo.
+    async fn para_registro(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+    ) -> Result<Option<DatosDeRegistro>, ErrorAlmacen> {
+        let Some(c) = self.leer.campana(empresa, campana).await? else {
+            return Ok(None);
+        };
+        let Some(landing) = self.leer.landing(empresa, campana).await? else {
+            return Ok(None);
+        };
+        let Some(marca) = self
+            .productos
+            .marcas_de(empresa, &[c.producto])
+            .await?
+            .into_iter()
+            .find(|(p, _)| *p == c.producto)
+            .map(|(_, m)| m)
+        else {
+            return Ok(None);
+        };
+        Ok(Some(DatosDeRegistro {
+            campana,
+            marca,
+            producto: c.producto,
+            fecha_evento: c.fecha_evento,
+            codigo: c.codigo,
+            consentimiento: landing.datos.consentimiento.map(|k| ConsentimientoPublico {
+                version: k.version().to_owned(),
+                texto: k.texto().to_owned(),
+                cubre: k.cubre().to_vec(),
+            }),
+            plantilla_confirmacion: c.plantilla_confirmacion,
+        }))
+    }
+
+    async fn evaluar(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        envio: &EnvioDeRespuestas,
+    ) -> Result<Evaluacion, ErrorEvaluacion> {
+        let landing = self
+            .leer
+            .landing(empresa, campana)
+            .await?
+            .ok_or_else(|| invalido("la campaña no tiene landing"))?;
+        evaluar_envio(&landing, envio)
+    }
+
+    /// Verifica firma y vigencia, y que la campaña firmada sea la del código (y no esté terminada).
+    async fn validar_prueba(
+        &self,
+        marca: &str,
+        codigo: &str,
+    ) -> Result<Option<(EmpresaId, CampanaId, kernel::UsuarioId)>, ErrorAlmacen> {
+        let ahora = self.entorno.ahora().unix_timestamp();
+        let Ok((empresa, campana, solicitante)) = verificar_marca(&self.clave_prueba, marca, ahora) else {
+            return Ok(None);
+        };
+        if self.empresas.estado(empresa).await? != Some(EstadoEmpresa::Activa) {
+            return Ok(None);
+        }
+        let c = self.leer.campana(empresa, campana).await?;
+        Ok(
+            c.filter(|c| c.codigo == codigo && c.estado != EstadoCampana::Terminada)
+                .map(|_| (empresa, campana, solicitante)),
+        )
+    }
+
+    /// Guarda quién pidió la marca validada. La petición pública sigue teniendo como autor al sistema.
+    async fn prueba_recibida(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        solicitante: kernel::UsuarioId,
+        dominio: Option<&str>,
+    ) -> Result<(), ErrorAlmacen> {
+        let ahora = self.entorno.ahora();
+        let dominio = dominio.map(|d| d.chars().take(253).collect::<String>());
+        self.guardar
+            .comprobar(
+                &Autor::sistema(),
+                empresa,
+                campana,
+                &Comprobacion::Prueba(solicitante, dominio),
+                ahora,
+            )
+            .await
+            .map_err(|e| match e {
+                crate::ports::ErrorGuardar::Almacen(a) => a,
+                otro => ErrorAlmacen::Interno(format!("prueba recibida: {otro}")),
+            })
+    }
+
+    async fn marca_invalida(&self, empresa: EmpresaId, campana: CampanaId) -> Result<(), ErrorAlmacen> {
+        self.guardar.anotar_marca_invalida(empresa, campana).await
+    }
+}
