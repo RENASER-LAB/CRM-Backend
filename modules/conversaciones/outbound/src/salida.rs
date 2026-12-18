@@ -21,13 +21,17 @@ use uuid::Uuid;
 /// (`vencidos`, y su mensaje queda `fallido`), toma los más antiguos pendientes o de arriendo vencido que no hayan agotado los
 /// suyos (`FOR UPDATE SKIP LOCKED`: dos lectores a la vez no reciben el mismo), sube sus intentos y corre su arriendo. Devuelve
 /// una fila por mensaje arrendado (`clase = 'arrendado'`, con lo necesario para enviarlo) y una por cada uno que se agotó.
+/// También reserva las agotadas sin esperar a otros lectores. La siguiente pasada recoge las que queden libres.
 const SQL_ARRENDAR: &str = "WITH propias AS (
         SELECT m.id FROM conversaciones.mensajes m WHERE m.empresa_id = $1 AND m.canal_id = $5),
+    agotadas AS (
+        SELECT mensaje_id FROM conversaciones.salidas
+        WHERE empresa_id = $1 AND estado = 'arrendada' AND arrendada_hasta < now() AND intentos >= $3
+          AND mensaje_id IN (SELECT id FROM propias)
+        ORDER BY creado_en, mensaje_id FOR UPDATE SKIP LOCKED),
     vencidos AS (
         UPDATE conversaciones.salidas s SET estado = 'terminada', arrendada_hasta = NULL, actualizado_en = now()
-        WHERE s.empresa_id = $1 AND s.estado = 'arrendada' AND s.arrendada_hasta < now() AND s.intentos >= $3
-          AND s.mensaje_id IN (SELECT id FROM propias)
-        RETURNING s.mensaje_id),
+        FROM agotadas a WHERE s.empresa_id = $1 AND s.mensaje_id = a.mensaje_id RETURNING s.mensaje_id),
     fallidos AS (
         UPDATE conversaciones.mensajes m SET estado_entrega = 'fallido'
         FROM vencidos v WHERE m.empresa_id = $1 AND m.id = v.mensaje_id AND m.estado_entrega IS NULL RETURNING m.id),
