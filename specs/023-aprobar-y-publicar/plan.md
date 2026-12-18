@@ -1,16 +1,15 @@
 # 023 · Plan técnico de aprobar y publicar
 
-**Estado:** BORRADOR por aprobar. Parte de `spec.md` (con sus 17 preguntas abiertas). Donde el plan depende de una respuesta lo dice con
-«(depende de P#)» y escribe la opción recomendada; si el dueño elige otra, cambia solo esa línea. Sin código hasta que el dueño apruebe
-el plan en un artifact. **No suma ningún crate:** todo sale de lo ya aprobado (`axum`, `tokio`, `sqlx`, `time`, `uuid`, `serde_json`).
+**Estado** · El dueño aprobó las 17 recomendaciones en «Planes 023, 024 y 025» el 2026-12-17, con la corrección de P13 que figura en `spec.md`.
+La implementación de P3-A aún requiere resolver cómo reescribir una pieza con los permisos mínimos de la spec 012.
+**No suma ningún crate:** todo sale de lo ya aprobado (`axum`, `tokio`, `sqlx`, `time`, `uuid`, `serde_json`).
 No hay cliente HTTP de Meta ni de TikTok: por eso este plan no necesita leer la documentación de sus API (se leerá en la spec de las
 cuentas reales, con enlaces).
 
 ## 1. Hallazgos que cambian el plan
 1. **`publicacion_revisiones` ya está migrada** (`modules/publicaciones/outbound/migrations/0001_publicaciones.sql:83-97`, con `GRANT
    SELECT, INSERT`, línea 136). Falta un índice único para que no haya dos decisiones del mismo envío (R4).
-2. **No existen** `publicacion_destinos`, `destino_metricas`, `aprobacion_formatos`, `canales` ni `integraciones` como migraciones. Los
-   canales no son de `publicaciones` (ARCH-04): hace falta un módulo (P13).
+2. **Los canales pertenecen a conversaciones** (spec 026). P13 usa su API pública y agrega únicamente la tabla de integraciones en un módulo propio.
 3. **La publicación no guarda cuándo quedó por aprobar**, y `publicacion_revisiones.enviada_en` es obligatoria: hay que sumar una columna.
 4. **El trabajador de 012 lee entre empresas** con una política `app.trabajador = '<nombre>'` (`ia` y `notificaciones`:
    `modules/ia/outbound/migrations/0001_ia.sql:177-183`). El de salidas usa el mismo mecanismo, y como las demás tablas tienen RLS por
@@ -22,21 +21,19 @@ cuentas reales, con enlaces).
 
 ## 2. Módulos y crates (según `arquitectura.md` §2-3)
 ```text
-modules/canales/           NUEVO (P13). Esquema `canales`: canales e integraciones (sin secretos)
-  api/         canales_api: ConsultaCanales (canal por id, canales de una marca, estado, requiere_autorizacion), tipos CanalId, Plataforma
-  domain/      Canal (estado conectado|desconectado, requiere_autorizacion), Plataforma (facebook|instagram|tiktok|whatsapp)
-  application/ casos: crear_canal_simulado, desconectar, marcar_requiere_autorizacion; puertos Guardar…/Leer…
-  inbound/     /v1/empresas/{e}/canales (listar, crear, estado, requiere-autorizacion)
-  outbound/    SQLx + migrations/0001_canales.sql
+modules/conversaciones/   EXISTE (spec 026)
+  api/         conversaciones_api::ConsultaCanales para consultar las cuentas de la empresa
+modules/integraciones/     NUEVO (P13)
+  outbound/    SQLx + migrations/0001_integraciones.sql para la referencia al secreto
 modules/publicaciones/     EXISTE; se amplía
   api/         sin cambios (no hay eventos ni consultas para otros módulos todavía)
   domain/      + Revision, Decision, Nota, Destino, EstadoDestino, Ubicacion, ReglasAprobacion, LimitesRed, PoliticaReintento, Falta
-  application/ + use_cases/{aprobacion, salida, reglas_aprobacion, publicar, verificar, medir, consultas_salida}.rs; puertos nuevos
-  inbound/     + handlers de comandos y consultas (rutas del §5)
-  outbound/    + SQLx (destinos, intentos, métricas, reglas, revisiones), LeerCanales sobre canales_api, red_simulada.rs; migraciones 0005 y 0006
+  application/ + use_cases/salida/{decision, destinos, reglas, publicador, consultas}.rs; puertos nuevos
+  inbound/     + handlers de comandos y consultas (rutas del §8)
+  outbound/    + SQLx (destinos, intentos, métricas, reglas, revisiones), LeerCanales sobre conversaciones_api, red_simulada.rs; migraciones 0006 y 0007
 apps/api/      + trabajador_salidas.rs (mismo patrón que trabajador_publicaciones.rs), composición, configuración
 ```
-`architecture-tests` suma el crate nuevo, `canales` en `MODULOS_CQRS` y las pruebas nuevas del §9. `apps/api/tests/sentencias.rs`, el tope de
+`architecture-tests` suma el crate de migraciones y las pruebas nuevas del §12. `apps/api/tests/sentencias.rs`, el tope de
 viajes de cada ruta nueva.
 
 ## 3. Tablas
@@ -46,16 +43,16 @@ para `crm_app`. Una migración ya fusionada no se edita.
 
 | Tabla | Migración | Del diseño | Lo que se suma al diseño (y por qué) |
 |---|---|---|---|
-| `publicaciones.publicacion_revisiones` | 0005 | sí, ya migrada | índice único `(empresa_id, publicacion_id, enviada_en)`: una sola decisión por envío (R4). Sin `UPDATE` ni `DELETE`. CHECK `decision = 'devuelta' ⇒ nota no vacía` (R3) |
-| `publicaciones.publicaciones` | 0005 | sí, ya migrada | columna `enviada_a_aprobar_en timestamptz` (la usa `enviada_en` de la revisión; se llena al pasar a `por_aprobar`, y las filas ya `por_aprobar` toman `creado_en`); `GRANT UPDATE (estado, enviada_a_aprobar_en)` en lugar de solo `estado` |
-| `publicaciones.aprobacion_formatos` | 0005 | sí | columna `requiere boolean NOT NULL`: sin ella, apagar una regla pediría `DELETE`. Sin fila = valor inicial (`flyer`, `leads`, `reel`); la fila se escribe al cambiar la regla (R6) |
-| `publicaciones.aprobacion_reglas` | 0005 | **no** (depende de P16-A) | `empresa_id` PK, `revisar_todo boolean`: el interruptor «Revisar todo» del prototipo |
-| `publicaciones.publicacion_destinos` | 0006 | sí | estados ampliados a `programada, publicando, reintento, sin_confirmar, publicada, fallida, cancelada` (depende de P8-A); columnas `intentos smallint`, `siguiente_intento_en`, `arrendado_hasta`, `enlace` (el permalink de n8n) y `detalle` (avisos como «enviado a la bandeja de TikTok»); CHECK de coherencia (`publicada ⇒ id_externo y publicada_en`; `fallida ⇒ error`; `programada ⇒ programada_para`); índice parcial `(estado, programada_para)` para el reclamo; FK a `publicaciones` y a `canales.canales (empresa_id, id)` (claves foráneas entre módulos, aprobado el 2026-12-15) |
-| `publicaciones.destino_intentos` | 0006 | **no** (n8n `publish_attempt`) | `id`, `empresa_id`, `destino_id`, `n`, `modo` (`simulado`), `solicitud jsonb`, `respuesta jsonb`, `estado`, `creado_en`. Solo `INSERT`. Nunca guarda tokens ni textos completos de la red: la solicitud lleva ids, red y largos, no el caption |
-| `publicaciones.destino_metricas` | 0006 | sí | CHECK de las cuatro cifras `>= 0`; `GRANT UPDATE` solo de las cuatro cifras (medir dos veces el mismo día reemplaza la fila) |
+| `publicaciones.publicacion_revisiones` | 0006 | sí, ya migrada | índice único `(empresa_id, publicacion_id, enviada_en)`: una sola decisión por envío (R4). Sin `UPDATE` ni `DELETE`. CHECK `decision = 'devuelta' ⇒ nota no vacía` (R3) |
+| `publicaciones.publicaciones` | 0006 | sí, ya migrada | columna `enviada_a_aprobar_en timestamptz` (la usa `enviada_en` de la revisión; se llena al pasar a `por_aprobar`, y las filas ya `por_aprobar` toman `creado_en`); `GRANT UPDATE (estado, enviada_a_aprobar_en)` en lugar de solo `estado` |
+| `publicaciones.aprobacion_formatos` | 0006 | sí | columna `requiere boolean NOT NULL`: sin ella, apagar una regla pediría `DELETE`. Sin fila = valor inicial (`flyer`, `leads`, `reel`); la fila se escribe al cambiar la regla (R6) |
+| `publicaciones.aprobacion_reglas` | 0006 | **no** (depende de P16-A) | `empresa_id` PK, `revisar_todo boolean`: el interruptor «Revisar todo» del prototipo |
+| `publicaciones.publicacion_destinos` | 0007 | sí | estados ampliados a `programada, publicando, reintento, sin_confirmar, publicada, fallida, cancelada` (depende de P8-A); columnas `intentos smallint`, `siguiente_intento_en`, `arrendado_hasta`, `enlace` (el permalink de n8n) y `detalle` (avisos como «enviado a la bandeja de TikTok»); CHECK de coherencia (`publicada ⇒ id_externo y publicada_en`; `fallida ⇒ error`; `programada ⇒ programada_para`); índice parcial `(estado, programada_para)` para el reclamo; FK a `publicaciones` y a `conversaciones.canales (empresa_id, id)` (claves foráneas entre módulos, aprobado el 2026-12-15) |
+| `publicaciones.destino_intentos` | 0007 | **no** (n8n `publish_attempt`) | `id`, `empresa_id`, `destino_id`, `n`, `modo` (`simulado`), `solicitud jsonb`, `respuesta jsonb`, `estado`, `creado_en`. Solo `INSERT`. Nunca guarda tokens ni textos completos de la red: la solicitud lleva ids, red y largos, no el caption |
+| `publicaciones.destino_metricas` | 0007 | sí | CHECK de las cuatro cifras `>= 0`; `GRANT UPDATE` solo de las cuatro cifras (medir dos veces el mismo día reemplaza la fila) |
 | `publicaciones.metas_publicacion` | — | sí | solo si P14-B (de lectura); si no, no se migra |
-| `canales.canales`, `canales.integraciones` | `canales` 0001 | sí | sin `cuentas_anuncios` ni `cuenta_anuncios_id` (llegan con anuncios); `integraciones` queda lista pero sin escritura ni lectura de `secreto_ref` en esta spec; `UNIQUE (empresa_id, id)` en canales para las FK |
-| `usuarios.permisos` / `rol_permisos` | `usuarios` 0010 (el siguiente libre) | sí | los permisos nuevos del §7, igual que 0007 y 0009 |
+| `integraciones.integraciones` | `integraciones` 0001 | sí | Guarda la referencia `secreto_ref`. El simulador no necesita credenciales ni lee esa referencia. |
+| `usuarios.permisos` / `rol_permisos` | `usuarios` 0018 | sí | los permisos nuevos del §7, igual que 0007 y 0009 |
 
 **Sin DELETE:** quitar un destino = estado `cancelada` (queda el rastro); volver a agregarlo reutiliza la fila por su clave única.
 
@@ -94,35 +91,31 @@ Cualquier otra transición es un error de dominio (`TransicionNoPermitida`), con
 - `PoliticaDeReintento { max_intentos: 3, espera_para_verificar: 5 min }` (depende de P7-A), como valores con nombre.
 
 ## 5. Puertos (SOLID: chicos y por intención; `application` solo conoce puertos)
-**Entrada** (`ports/inbound`, uno por intención): `AprobarPublicacion`, `DevolverPublicacion`, `FijarDestinos`, `CancelarDestino`,
-`ReintentarDestino`, `FijarReglasAprobacion`, y de lectura `ConsultasSalida`, `ConsultasCalendario`, `ConsultasReglas`, `ConsultasMetricas`.
+**Entrada** · `ComandosSalida` reúne las ocho acciones de decisión, programación y reglas. `ConsultasSalida` ofrece las cinco lecturas.
 
-**Salida de escritura** (`Guardar…`/`Cola…`): `DecidirPublicacion` (una sola operación atómica: cambia el estado con `WHERE estado = 'por_aprobar'`,
-inserta la revisión y deja los destinos; devuelve `YaDecidida` si no tocó fila), `GuardarDestinos`, `ColaSalidas` (`soltar_arriendos_vencidos`,
-`reclamar`, `marcar_publicada`, `marcar_rechazada`, `marcar_incierta`, `marcar_reintento`, `marcar_verificada`, `cancelar`, `reprogramar`),
-`GuardarIntento`, `GuardarMetricas`, `GuardarReglasAprobacion`, `RegistrarAuditoria` (ya existe).
+**Salida de escritura** · `DecidirPublicacion` actualiza el estado con `WHERE estado = 'por_aprobar'`, guarda la revisión cuando corresponde y verifica los destinos antes de confirmar. Si otra decisión ganó devuelve `YaDecidida`. Si se modificó el conjunto validado devuelve `DestinosCambiados`.
+`GuardarDestinos` y `GuardarReglasAprobacion` conservan la auditoría en su propia transacción. `ColaSalidas` reclama las entregas, registra los intentos y guarda las mediciones.
 
-**Salida de lectura** (`Leer…`, vistas por SQL, sin entidades; §8 de `arquitectura.md`): `LeerBandeja`, `LeerRevisiones`, `LeerDestinos`, `LeerCalendario`,
-`LeerReglasAprobacion`, `LeerMetricas`.
+**Salida de lectura** · `LeerSalidas` consulta revisiones y destinos de cada publicación, el calendario, las entregas pendientes de resolución, las reglas y las métricas mediante SQL directo (§8 de `arquitectura.md`).
 
 **Hacia la red** (el contrato que el adaptador real implementará después):
 ```text
 PublicarEnRed::publicar(SolicitudPublicacion) -> ResultadoPublicacion
   SolicitudPublicacion { clave_idempotencia (= id del destino), red, ubicacion, cuenta_externa (id_externo del canal),
-                         texto, hashtags, laminas: Vec<LaminaPublica> }      // sin tokens: la credencial es del adaptador real
-  ResultadoPublicacion = Publicada { id_externo, enlace } | Rechazada { motivo } | Incierta { motivo } | LimiteDeRed { vuelve_en }
-VerificarEnRed::buscar_reciente(cuenta_externa, red, comienzo_del_texto, desde) -> Option<Hallazgo { id_externo, enlace }>
-MedirEnRed::medir(cuenta_externa, red, id_externo, dia) -> Metricas { alcance, visualizaciones, interacciones, clics }
+                         titulo, texto, laminas: Vec<LaminaPublica> }      // sin tokens: la credencial es del adaptador real
+  ResultadoPublicacion = Publicada { id_externo, enlace, detalle } | Rechazada { motivo } | Incierta { motivo } | LimiteDeRed { vuelve_en }
+VerificarEnRed::buscar_reciente(red, cuenta_externa, comienzo_del_texto) -> Option<Hallazgo { id_externo, enlace }>
+MedirEnRed::medir(red, cuenta_externa, id_externo, dia) -> Option<Metricas { alcance, visualizaciones, interacciones, clics }>
 ```
 `LaminaPublica` lleva el `archivo_id`; la URL pública que exigen Instagram y TikTok (n8n: R2 con dominio verificado,
 `docs/conectar-meta-tiktok.md:3,56`) es asunto del adaptador real y de `archivos`, no de esta fase.
 
-**Hacia otros módulos, por su API:** `LeerCanales` (implementado en `publicaciones-outbound` sobre `canales_api::ConsultaCanales`),
+**Hacia otros módulos, por su API:** `LeerCanales` (implementado en `publicaciones-outbound` sobre `conversaciones_api::ConsultaCanales`),
 `empresas_api::ConsultaEmpresas::zona_horaria` y `estado`, `usuarios_api` para la membresía de quien decide, `Reloj` y `NuevoId`
 (ya existen en `ports/outbound/entorno.rs`).
 
 ## 6. Adaptadores
-- **`publicaciones-outbound/src/red_simulada.rs`** implementa los tres puertos de red y es el único adaptador (R13).
+- **`modules/publicaciones/outbound/src/salida/red_simulada.rs`** implementa los tres puertos de red y es el único adaptador (R13).
   - `id_externo = "sim-<red>-<id del destino>"` y `enlace = "https://simulado.local/<red>/<id_externo>"`: salen de la clave, así repetir la entrega devuelve lo mismo
     también tras reiniciar (R15). Una tabla en memoria acotada (tope fijo, la más vieja sale primero) recuerda qué se «publicó» para que `buscar_reciente` responda.
   - **Fallos provocados** por canal, desde configuración: `rechazar`, `incierta` (con `salio: true|false` para probar las dos salidas de la verificación),
@@ -136,12 +129,11 @@ MedirEnRed::medir(cuenta_externa, red, id_externo, dia) -> Metricas { alcance, v
 
 ## 7. Permisos (depende de P4-A)
 Se suman **al final** de `kernel::Permiso` (así no se mueve ninguno existente; `shared/kernel/src/permiso.rs:42-58`):
-`PublicacionesAprobar` («publicaciones:aprobar»), `PublicacionesProgramar` («publicaciones:programar»), `PublicacionesReglas` («publicaciones:reglas») y,
-si P13-A, `CanalesVer` («canales:ver») y `CanalesManejar` («canales:manejar»).
+`PublicacionesAprobar` («publicaciones:aprobar»), `PublicacionesProgramar` («publicaciones:programar»), `PublicacionesReglas` («publicaciones:reglas»). Los permisos de canales siguen en conversaciones (P13).
 - **Roles base iniciales** (`permisos_iniciales`, `modules/usuarios/domain/src/permisos.rs:50-76`): `aprobar` y `reglas`: Coordinación de marketing y Administrador;
-  `programar`: Marketing, Coordinación, Gerencia y Administrador; `canales:ver` lo ven todos los roles base con publicaciones; `canales:manejar`: Administrador.
+  `programar`: Marketing, Coordinación, Gerencia y Administrador.
   Atención al cliente, ninguno de publicaciones. El Administrador ya tiene todos (`Permiso::TODOS`).
-- **Migración de `usuarios` (la siguiente libre; hoy faltaría la 0010)** que los suma a `usuarios.permisos` y a los `rol_permisos` de las empresas ya creadas, sin tocar lo que el Administrador ya ajustó (calca `0007` y `0009`).
+- **Migración de `usuarios` (0018)** que los suma a `usuarios.permisos` y a los `rol_permisos` de las empresas ya creadas, sin tocar lo que el Administrador ya ajustó (calca `0007` y `0009`).
 - **AVISO a la sesión «crm backend» antes de tocar** `shared/kernel/src/permiso.rs`, `modules/usuarios/**` y el catálogo (es suyo); hay una prueba de integración que compara el
   enum con la tabla y se actualiza junto.
 
@@ -149,20 +141,21 @@ si P13-A, `CanalesVer` («canales:ver») y `CanalesManejar` («canales:manejar»
 | Método y ruta | Qué hace | Permiso | Respuestas |
 |---|---|---|---|
 | `PUT …/publicaciones/{id}/destinos` | fija los destinos `[{canal_id, ubicacion}]` y la hora (sin hora = ahora); reemplaza los que no han salido (P2-A, P6-A) | programar | 200 con los destinos; 404; 409 si no está `por_aprobar` ni `con_cambios`; 422 |
-| `POST …/publicaciones/{id}/aprobar` | aprueba; `{programada_para?, quitar_destinos?, nota?}` | aprobar | 200 `{estado, revision, destinos}`; 404; 409 (`ya_decidida`); 422 (con la lista de faltas) |
+| `POST …/publicaciones/{id}/aprobar` | aprueba con `{programada_para?, quitar?}` | aprobar | 200 `{estado, destinos}`; 404; 409 (`ya_decidida` o `destinos_cambiados`); 422 (con la lista de faltas) |
+| `POST …/publicaciones/{id}/salida-directa` | quien pidió la pieza puede darle salida si las reglas lo permiten | programar | 200, 403, 404, 409, 422 |
 | `POST …/publicaciones/{id}/devolver` | devuelve con `{nota}` obligatoria | aprobar | 200; 404; 409; 422 (nota vacía) |
 | `POST …/publicaciones/{id}/destinos/{destino_id}/reintentar` | `fallida → programada` | programar | 200; 404; 409 |
 | `POST …/publicaciones/{id}/destinos/{destino_id}/cancelar` | cancela un destino que no ha salido | programar | 200; 404; 409 |
 | `PUT …/publicaciones/aprobacion/formatos/{formato}` | `{requiere: bool}`, idempotente | reglas | 200; 422 (formato desconocido) |
 | `PUT …/publicaciones/aprobacion/revisar-todo` | `{activo: bool}` (P16-A) | reglas | 200 |
-| `GET …/publicaciones?estado=&salida=` | lista (ya existe): suma `estado = con_cambios \| aprobada` y `salida = fallida \| sin_confirmar` | ver | 200 paginado con cursor |
-| `GET …/publicaciones/{id}` | detalle (ya existe): suma `revisiones`, `destinos` y `motivo_de_aprobacion` | ver | 200; 404 |
-| `GET …/publicaciones/calendario?desde=&hasta=&marca=` | destinos por día y hora de la empresa, con `choques` | ver | 200; 422 si el rango pasa de un tope |
-| `GET …/publicaciones/destinos/{destino_id}/metricas?desde=&hasta=` | cifras diarias | ver | 200 |
-| `GET …/publicaciones/aprobacion/reglas` | `revisar_todo`, formatos y canales con autorización | ver | 200 |
-| `GET/POST …/canales`, `PUT …/canales/{id}/estado`, `PUT …/canales/{id}/requiere-autorizacion` (módulo `canales`, P13-A) | ver, crear simulados, desconectar, marcar «aprueba Coordinación» | `canales:ver`, `canales:manejar`, `publicaciones:reglas` | 200/201; 404; 409 (canal ya existe); 422 |
+| `GET …/publicaciones?estado=` | bandeja existente de piezas por aprobar o con cambios | ver | 200 paginado con cursor |
+| `GET …/publicaciones/{id}/salida` | revisiones, destinos y motivo de aprobación | ver | 200, 404 |
+| `GET …/publicaciones/no-salieron?limite=` | salidas fallidas o sin confirmar | ver | 200 |
+| `GET …/publicaciones/calendario?desde=&hasta=&limite=` | destinos por día y hora de la empresa, con los choques | ver | 200, 422 si el rango excede el tope |
+| `GET …/publicaciones/destinos/{destino_id}/metricas` | cifras diarias | ver | 200, 404 |
+| `GET …/publicaciones/aprobacion/reglas` | revisar todo y formatos | ver | 200 |
 
-Reglas comunes: ids por `RutaValida`; `x-request-id` como clave de idempotencia de cada comando (repetirlo devuelve el mismo resultado, como el pedido de 012);
+Reglas comunes: ids por `RutaValida`; `x-request-id` como clave de idempotencia de cada comando (repetirlo conserva el efecto del primer pedido sin duplicarlo);
 los segmentos fijos (`calendario`, `aprobacion`, `destinos`) no chocan con `{id}` porque un id es un UUID; paginación con `Pagina` y `Limite`; el cuerpo y las listas con tope;
 nada de detalles internos en los errores. `docs/api/openapi.json` se actualiza a mano (el contrato `apps/api/tests/contrato.rs` falla si falta una ruta) y el escaneo de ZAP del E2E no
 debe sacar ningún 500.
@@ -224,7 +217,7 @@ los errores son datos no confiables (se acotan y no se interpretan); el 404 por 
 
 ### Pruebas, en los cinco tipos
 1. **Unitarias:** dominio sin base ni red (estados, `Nota`, `Destino`, `ReglasAprobacion`, `LimitesRed`, `validar_salida`) y casos de uso con dobles de los puertos (incluido el simulador).
-2. **Integración** (PostgreSQL 18 de prueba, una base por implementador): migraciones de `publicaciones`, `canales` y `usuarios`; RLS; CHECK, UNIQUE y GRANT; el reclamo concurrente; la atomicidad de aprobar.
+2. **Integración** (PostgreSQL 18 de prueba, una base por implementador): migraciones de `publicaciones`, `integraciones` y `usuarios`; RLS; CHECK, UNIQUE y GRANT; el reclamo concurrente; la atomicidad de aprobar.
 3. **Aceptación:** `modules/publicaciones/inbound/tests/aceptacion_023.rs`, una prueba por cada `023-R` con su id en el nombre, por HTTP real contra la base.
 4. **E2E** (`scripts/e2e.sh`, sección «Aprobar y publicar»): el servicio real con PostgreSQL y Keycloak locales y `PUBLICAR_MODO=simulado`: el recorrido completo del criterio 2 de la spec, más
    un canal con falla provocada (`fallida`), otro incierto (`sin_confirmar → publicada`) y repetir la entrega sin duplicar. **Sin red real**: no hay a dónde salir.
@@ -233,10 +226,10 @@ los errores son datos no confiables (se acotan y no se interpretan); el 404 por 
 
 ## 13. Coordinación con la sesión «crm backend» (`AGENTS.md`, «Varios agentes en paralelo»)
 Avisar **antes** de tocar, con qué y por qué: `shared/kernel/src/permiso.rs` e ids nuevos (permisos y `CanalId`, `DestinoId`); `modules/usuarios/**` (migración y `permisos_iniciales`);
-`platform/src/config.rs`; `apps/api/` (composición, trabajador y configuración); `Cargo.toml` y `Cargo.lock` (el módulo `canales`); `architecture-tests/`;
+`platform/src/config.rs`; `apps/api/` (composición, trabajador y configuración); `Cargo.toml` y `Cargo.lock` (el módulo `integraciones`); `architecture-tests/`;
 `docs/api/openapi.json`; `scripts/e2e.sh`; `funcionalidades.json`, `PROGRESO.md` y `AGENTS.md` (fila nueva en «Piezas que ya existen»: el puerto `PublicarEnRed`); y las API públicas
-(`canales_api`, y `publicaciones_api` si se agrega algo). Antes de cada commit, `specs/012-agente-publicaciones/compartido.sh` (lista lo compartido que está en el índice).
-Al abrir el PR se avisa: número, rama base y archivos compartidos. Nada de esto empieza hasta que el dueño apruebe el plan; el aviso va con el primer commit de código.
+(`conversaciones_api`, y `publicaciones_api` si se agrega algo). Antes de cada commit, `specs/012-agente-publicaciones/compartido.sh` (lista lo compartido que está en el índice).
+Al abrir el PR se avisa: número, rama base y archivos compartidos.
 
 ## 14. Piezas que ya existen y se reutilizan (no se reescriben)
 `bd::conectar/migrar/transaccion_de`, `error_almacen`, `viola_unica` y `viola_foranea` (`platform/src/bd.rs`); `ErrorHttp`, `JsonValido`, `RutaValida`, `ConsultaValida` y `ActorActual`
