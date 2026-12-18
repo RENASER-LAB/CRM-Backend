@@ -325,8 +325,17 @@ impl eventos_api::LeerSesiones for LecturaEventosPg {
         fecha: Option<Uuid>,
     ) -> Result<Vec<eventos_api::Sesion>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let filas = sqlx::query_as::<_, (OffsetDateTime, Option<OffsetDateTime>, String, Option<String>)>(
-            "SELECT inicia_en,termina_en,modalidad,lugar FROM eventos.fechas_evento
+        let filas = sqlx::query_as::<
+            _,
+            (
+                Uuid,
+                OffsetDateTime,
+                Option<OffsetDateTime>,
+                String,
+                Option<String>,
+            ),
+        >(
+            "SELECT id,inicia_en,termina_en,modalidad,lugar FROM eventos.fechas_evento
              WHERE empresa_id=$1 AND producto_id=$2 AND ($3::uuid IS NULL OR id=$3) ORDER BY inicia_en,id",
         )
         .bind(empresa.valor())
@@ -338,12 +347,15 @@ impl eventos_api::LeerSesiones for LecturaEventosPg {
         tx.commit().await.map_err(error_almacen)?;
         Ok(filas
             .into_iter()
-            .map(|(inicia_en, termina_en, modalidad, lugar)| eventos_api::Sesion {
-                inicia_en,
-                termina_en,
-                modalidad,
-                lugar,
-            })
+            .map(
+                |(id, inicia_en, termina_en, modalidad, lugar)| eventos_api::Sesion {
+                    id,
+                    inicia_en,
+                    termina_en,
+                    modalidad,
+                    lugar,
+                },
+            )
             .collect())
     }
 }

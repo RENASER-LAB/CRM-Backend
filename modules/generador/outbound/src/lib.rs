@@ -118,7 +118,7 @@ impl<C: ParaGenerar, A: LeerPonentes, E: LeerSesiones, I: ColaPaginas, U: Consul
                 return Err(Error::Dato("fecha_evento_id", "Elige una sesión futura."));
             }
             sesiones.push(
-                json!({"inicia_en":hora(f.inicia_en)?,"termina_en":f.termina_en.map(hora).transpose()?,
+                json!({"id":f.id,"inicia_en":hora(f.inicia_en)?,"termina_en":f.termina_en.map(hora).transpose()?,
                 "modalidad":f.modalidad,"lugar":f.lugar}),
             );
         }

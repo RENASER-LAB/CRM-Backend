@@ -80,6 +80,7 @@ pub trait InscribirDesdeLanding: Send + Sync {
 
 /// Solo la agenda pública. Se excluye el enlace de ingreso de los inscritos.
 pub struct Sesion {
+    pub id: Uuid,
     pub inicia_en: time::OffsetDateTime,
     pub termina_en: Option<time::OffsetDateTime>,
     pub modalidad: String,
