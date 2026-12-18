@@ -1,6 +1,8 @@
 //! Configuración del servicio, leída una sola vez de las variables de entorno al arrancar.
 
+mod meta_local;
 use axum::http::HeaderValue;
+pub use meta_local::MetaLocal;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -41,6 +43,7 @@ pub struct Config {
 /// cola de salida el trabajador: 10 000; 0 lo apaga).
 #[derive(Clone)]
 pub struct Captacion {
+    pub meta: Option<MetaLocal>,
     /// Diseñador de ensayo en memoria. Solo se admite en la interfaz de bucle local.
     pub generador_local: bool,
     pub clave_prueba: Option<String>,
@@ -67,6 +70,7 @@ impl std::fmt::Debug for Captacion {
 impl Default for Captacion {
     fn default() -> Self {
         Self {
+            meta: None,
             generador_local: false,
             clave_prueba: None,
             cabecera_ip: None,
@@ -340,7 +344,7 @@ impl Config {
         let direccion: SocketAddr = direccion
             .parse()
             .map_err(|_| ErrorConfig::Invalida("CRM_DIRECCION", direccion))?;
-        let captacion = Self::leer_captacion(&var)?;
+        let captacion = Self::leer_captacion(&var, direccion)?;
         if captacion.generador_local && !direccion.ip().is_loopback() {
             return Err(ErrorConfig::Invalida(
                 "CRM_GENERADOR_LOCAL",
@@ -367,7 +371,10 @@ impl Config {
 
     /// Lee [`Captacion`]: la clave de la marca de prueba (al menos 32 caracteres), la cabecera de la IP (un nombre de cabecera
     /// válido) y los topes (mayores que 0); el intervalo de la cola de salida en 0 la apaga.
-    fn leer_captacion(var: &impl Fn(&str) -> Option<String>) -> Result<Captacion, ErrorConfig> {
+    fn leer_captacion(
+        var: &impl Fn(&str) -> Option<String>,
+        direccion: SocketAddr,
+    ) -> Result<Captacion, ErrorConfig> {
         let no_vacia = |c: &str| var(c).filter(|v| !v.trim().is_empty());
         let clave_prueba = no_vacia("CRM_CLAVE_MARCA_PRUEBA");
         if clave_prueba.as_ref().is_some_and(|c| c.chars().count() < 32) {
@@ -392,6 +399,7 @@ impl Config {
         }
         let intervalo_ms: u64 = numero_o(var, "CRM_SALIDA_INTERVALO_MS", 10_000)?;
         Ok(Captacion {
+            meta: MetaLocal::leer(var, direccion)?,
             generador_local: bandera(var, "CRM_GENERADOR_LOCAL", false)?,
             clave_prueba,
             cabecera_ip,
@@ -727,6 +735,46 @@ mod pruebas {
             }
         }
         move |k| vars.get(k).cloned()
+    }
+
+    /// La configuración general protege tanto al proveedor como a las rutas públicas del ensayo.
+    // Aceptación: 032-R4
+    // Seguridad: nunca permitir una URL de red, la escucha externa ni un secreto en el diagnóstico.
+    #[test]
+    fn limita_meta_a_un_puerto_local() {
+        let mut vars = vec![
+            ("CRM_META_PUERTO_LOCAL", "9000"),
+            ("CRM_META_TOKEN_LOCAL", "token-de-prueba"),
+            ("CRM_META_FIRMA_LOCAL", "firma-de-prueba"),
+            ("CRM_META_VERIFICACION_LOCAL", "reto-de-prueba"),
+        ];
+        assert!(Config::leer(con(&[])).unwrap().captacion.meta.is_none());
+        assert!(Config::leer(con(&vars[..3])).is_err());
+        let c = Config::leer(con(&vars)).unwrap().captacion;
+        assert!(!format!("{c:?}").contains("-de-prueba"));
+        let local = c.meta.unwrap();
+        assert_eq!(local.base(), "http://127.0.0.1:9000");
+        assert_eq!(local.lectura, Some(Duration::from_secs(1800)));
+        vars.push(("CRM_META_LECTURA_S", "-"));
+        assert!(
+            Config::leer(con(&vars))
+                .unwrap()
+                .captacion
+                .meta
+                .unwrap()
+                .lectura
+                .is_none()
+        );
+        for par in [
+            ("CRM_DIRECCION", "0.0.0.0:3700"),
+            ("CRM_META_PUERTO_LOCAL", "0"),
+            ("CRM_META_PUERTO_LOCAL", "https://example.test"),
+            ("CRM_META_LECTURA_S", "0"),
+        ] {
+            vars.push(par);
+            assert!(Config::leer(con(&vars)).is_err());
+            vars.pop();
+        }
     }
 
     #[test]
