@@ -83,16 +83,9 @@ SELECT c.empresa_id, t.tarea, NULL, 1, c.id, c.proveedor, c.metodo, t.modelo
   FROM ia.conexiones_ia c
  CROSS JOIN (VALUES ('texto', 'gpt-6.2-sol'), ('analisis', 'gpt-6.2-sol'), ('imagen', 'gpt-image-2')) AS t (tarea, modelo)
  WHERE c.empresa_id = '$LOG';
-INSERT INTO ia.documentos (empresa_id, titulo, origen, tema, estado)
-SELECT '$LOG', 'Cómo cobrar lo que vale tu trabajo ' || n, 'e2e:doc-' || n, 'precios', 'listo' FROM generate_series(1, 4) AS n;
-INSERT INTO ia.documento_fragmentos (empresa_id, documento_id, orden, texto)
-SELECT d.empresa_id, d.id, 0,
-       'Un precio claro se construye con el valor que entregas al cliente y no con las horas que trabajas. '
-       || 'Cuando cobras por valor, la conversación con el cliente cambia (' || d.origen || ').'
-  FROM ia.documentos d WHERE d.empresa_id = '$LOG';
 SQL
-  comprobar "la conexión de ChatGPT, sus 3 rutas (texto, imagen y análisis) y 4 fuentes quedan en la base" "1 3 4" \
-    "$(sql_empresa "$LOG" <<<"SELECT (SELECT count(*) FROM ia.conexiones_ia) || ' ' || (SELECT count(*) FROM ia.ia_rutas) || ' ' || (SELECT count(*) FROM ia.documentos);")"
+  comprobar "la conexión de ChatGPT y sus tres rutas quedan en la base" "1 3" \
+    "$(sql_empresa "$LOG" <<<"SELECT (SELECT count(*) FROM ia.conexiones_ia) || ' ' || (SELECT count(*) FROM ia.ia_rutas);")"
 }
 
 # dar_publicaciones_a_gerencia → el Administrador le suma a Gerencia `publicaciones:pedir` y `publicaciones:ver` sobre lo
@@ -206,6 +199,9 @@ comprobar_servicios_falsos() {
     "$(contador texto.fuente) $(contador texto.carrusel) $(contador texto.plantillas) $(contador texto.post) $(contador texto.flyer)"
   comprobar "texto: el juez de láminas (10 revisiones, 2 rechazos de la lámina 2) y el del flyer (2)" "10 2 2" \
     "$(contador texto.juez_lamina) $(contador texto.juez_lamina.rechazos) $(contador texto.juez_flyer)"
+  # Seguridad: los tres carruseles de Juan usan las dos fuentes para Gerencia, sin recibir las privadas.
+  comprobar "Gerencia solo recibe las fuentes de su rol" "3 0" \
+    "$(contador texto.con_fuente_permitida) $(contador texto.con_fuente_privada)"
   comprobar "texto: ningún prompt desconocido" 0 "$(contador texto.desconocido)"
   local llamadas=$(( $(contador puente.imagenes) + $(contador texto.fuente) + $(contador texto.carrusel) \
     + $(contador texto.plantillas) + $(contador texto.post) + $(contador texto.flyer) + $(contador texto.juez_lamina) \
@@ -214,7 +210,7 @@ comprobar_servicios_falsos() {
   comprobar "los 6 trabajos de la cola terminaron" "terminado|6" \
     "$(sql_empresa "$LOG" <<<"SELECT estado || '|' || count(*) FROM ia.ia_trabajos GROUP BY estado;")"
   comprobar "cada llamada a la IA quedó en ia_ejecuciones, terminada y sin costo (es la suscripción)" "$llamadas|$llamadas|0" \
-    "$(sql_empresa "$LOG" <<<"SELECT count(*) || '|' || count(*) FILTER (WHERE estado = 'terminada') || '|' || count(costo_usd) FROM ia.ia_ejecuciones;")"
+    "$(sql_empresa "$LOG" <<<"SELECT count(*) || '|' || count(*) FILTER (WHERE estado = 'terminada') || '|' || count(costo_usd) FROM ia.ia_ejecuciones WHERE agente <> 'embeddings';")"
   comprobar "una fuente usada deja de servir a esa marca: 3 usos (2 de la escuela, 1 de consultoría)" 3 \
     "$(sql_empresa "$LOG" <<<"SELECT count(*) FROM ia.documento_usos;")"
   comprobar "17 archivos registrados (4+4+1+2+4+2 láminas)" 17 "$(sql_empresa "$LOG" <<<"SELECT count(*) FROM archivos.archivos;")"
@@ -253,6 +249,7 @@ comprobar_acceso_del_agente() {
 # probar_agente → todo lo del agente, con el servicio ya arrancado y los falsos escuchando.
 probar_agente() {
   preparar_datos_del_agente
+  probar_documentos
   pedir_publicaciones
   comprobar_publicaciones
   comprobar_servicios_falsos

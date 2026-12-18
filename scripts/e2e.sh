@@ -4,7 +4,8 @@
 # curl y tokens reales de Keycloak, como lo haría el frontend. Comprueba por la API de Mailpit que el correo del caso real
 # (avisar a la persona que agregan a una empresa) llegó. Prueba también los contactos (spec 015) y su auditoría, y el
 # agente de publicaciones (spec 012, T10) contra el servicio real con el puente de imágenes, `render` y el backend de texto
-# de ChatGPT en falso (modules/ia/outbound/examples/servicios_falsos.rs): sin red externa ni cuota. Prueba también que, si la IA
+# de ChatGPT en falso (modules/ia/outbound/examples/servicios_falsos.rs): sin red externa ni cuota. Prueba los documentos de la
+# IA (spec 025) con los embeddings de OpenAI en falso, en el mismo ejemplo. Prueba también que, si la IA
 # se queda sin cupo, a Coordinación le llega el aviso por correo, una sola vez (spec 022). Después lo escanea con
 # OWASP ZAP (scripts/seguridad.sh) y al final revisa el registro del servicio, ataques incluidos: un ERROR o un pánico
 # hace fallar, y el token del puente no puede estar en él.
@@ -52,17 +53,20 @@ cargo build -q --locked -p ia-outbound --example servicios_falsos
 # Agente de publicaciones: puente, render y texto de ChatGPT falsos en 127.0.0.1 y puertos al azar. El token del puente se
 # inventa en cada corrida; el falso lo exige y el servicio real lo manda, y al final se busca que no esté en su registro.
 TOKEN_PUENTE="e2e-puente-$RANDOM$RANDOM$RANDOM"
+# La clave de API de los embeddings (spec 025): inventada en cada corrida, en un archivo de la carpeta de claves que lee el
+# servicio. El falso la exige; al final se busca que no esté en el registro. Nunca se llama a OpenAI.
+CLAVE_EMBEDDINGS="sk-e2e-$RANDOM$RANDOM$RANDOM"
 SESION_TEXTO="tok-e2e-texto-$RANDOM$RANDOM$RANDOM"
 SESION_REFRESCO="ref-e2e-texto-$RANDOM$RANDOM$RANDOM"
 FALSOS=target/e2e/falsos.salida
 FALSOS_ERR=target/e2e/falsos.log
 : >"$FALSOS"
-FALSO_PUENTE_TOKEN=$TOKEN_PUENTE ./target/debug/examples/servicios_falsos >"$FALSOS" 2>"$FALSOS_ERR" &
+FALSO_PUENTE_TOKEN=$TOKEN_PUENTE FALSO_EMBEDDINGS_CLAVE=$CLAVE_EMBEDDINGS ./target/debug/examples/servicios_falsos >"$FALSOS" 2>"$FALSOS_ERR" &
 PID_FALSOS=$!
-for _ in $(seq 1 60); do [[ $(grep -c '^[a-z]*=http://127.0.0.1:' "$FALSOS") -ge 3 ]] && break; sleep 0.5; done
+for _ in $(seq 1 60); do [[ $(grep -c '^[a-z]*=http://127.0.0.1:' "$FALSOS") -ge 4 ]] && break; sleep 0.5; done
 FALSO_PUENTE=$(sed -n 's/^puente=//p' "$FALSOS"); FALSO_RENDER=$(sed -n 's/^render=//p' "$FALSOS")
-FALSO_TEXTO=$(sed -n 's/^texto=//p' "$FALSOS")
-[[ -n $FALSO_PUENTE && -n $FALSO_RENDER && -n $FALSO_TEXTO ]] || { echo "los servicios falsos no levantaron" >&2; cat "$FALSOS_ERR" >&2; exit 1; }
+FALSO_TEXTO=$(sed -n 's/^texto=//p' "$FALSOS"); FALSO_EMBEDDINGS=$(sed -n 's/^embeddings=//p' "$FALSOS")
+[[ -n $FALSO_PUENTE && -n $FALSO_RENDER && -n $FALSO_TEXTO && -n $FALSO_EMBEDDINGS ]] || { echo "los servicios falsos no levantaron" >&2; cat "$FALSOS_ERR" >&2; exit 1; }
 # Archivos y sesiones del agente, en carpetas nuevas de esta corrida. La sesión de ChatGPT es de mentira: un token que solo
 # el falso conoce, con la forma que guarda Rig (`<carpeta>/<referencia>/chatgpt.json`).
 ARCHIVOS_E2E=$PWD/target/e2e/archivos
@@ -73,10 +77,14 @@ chmod 700 "$SESIONES_E2E" "$SESIONES_E2E/e2e-chatgpt"
 printf '{"access_token":"%s","refresh_token":"%s","expires_at":%d,"account_id":"cuenta-e2e"}' \
   "$SESION_TEXTO" "$SESION_REFRESCO" "$(( $(date +%s) + 3600 ))" >"$SESIONES_E2E/e2e-chatgpt/chatgpt.json"
 chmod 600 "$SESIONES_E2E/e2e-chatgpt/chatgpt.json"
+CLAVES_E2E=$PWD/target/e2e/claves-ia
+rm -rf "$CLAVES_E2E"; mkdir -p "$CLAVES_E2E"; chmod 700 "$CLAVES_E2E"
+printf '%s' "$CLAVE_EMBEDDINGS" >"$CLAVES_E2E/e2e-openai"; chmod 600 "$CLAVES_E2E/e2e-openai"
 # El agente encendido, con la cola mirada cada 300 ms para que la prueba no espere de más.
 AGENTE=(CRM_AGENTE_ENCENDIDO=true CRM_AGENTE_INTERVALO_MS=300 CRM_PUENTE_CHATGPT_URL="$FALSO_PUENTE"
   CRM_PUENTE_CHATGPT_TOKEN="$TOKEN_PUENTE" CRM_RENDER_URL="$FALSO_RENDER" CRM_TEXTO_CHATGPT_URL="$FALSO_TEXTO"
-  CRM_ARCHIVOS_DIR="$ARCHIVOS_E2E" CRM_SESIONES_CHATGPT_DIR="$SESIONES_E2E")
+  CRM_ARCHIVOS_DIR="$ARCHIVOS_E2E" CRM_SESIONES_CHATGPT_DIR="$SESIONES_E2E"
+  CRM_EMBEDDINGS_ENCENDIDO=true CRM_IA_CLAVES="$CLAVES_E2E" CRM_EMBEDDINGS_URL="$FALSO_EMBEDDINGS/v1")
 # El correo va a Mailpit, sin TLS: es el modo «local», que solo acepta un host de loopback.
 CORREO=(CRM_SMTP_MODO=local CRM_SMTP_HOST=127.0.0.1 CRM_SMTP_PUERTO="$SMTP_PUERTO" CRM_SMTP_REMITENTE="CRM Renaser <crm@renaser.pe>")
 # El servicio no arranca con un correo mal configurado: modo local con un host que no es de esta máquina.
@@ -265,7 +273,7 @@ pedir_como "$JUAN" GET "/v1/empresas/$LOG/usuarios"; esperar "Gerencia ve a las 
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
 esperar "Gerencia no agrega personas (403)" 403 .error.codigo sin_permiso
 echo "Permisos por rol"
-pedir_como "$ROSA" GET /v1/permisos; esperar "el catálogo de permisos (18) lo lee quien tiene sesión" 200 'length' 18
+pedir_como "$ROSA" GET /v1/permisos; esperar "el catálogo de permisos (20) lo lee quien tiene sesión" 200 'length' 20
 pedir_como "" GET /v1/permisos; esperar "el catálogo sin token es 401" 401 .error.codigo no_autenticado
 pedir_como "$JUAN" GET "/v1/empresas/$LOG/roles/$GER/permisos"; esperar "Gerencia lee los permisos de su rol (versión 1)" 200 .version 1
 pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$ADM/permisos" '{"version":1,"permisos":[]}'
@@ -599,6 +607,8 @@ FALLAS=$((FALLAS+RESULTADO))
 
 # El agente de publicaciones, con los servicios falsos y el servicio real (scripts/e2e/agente.sh).
 source scripts/e2e/agente.sh
+# El agente prueba el filtro de roles con las fuentes que sube probar_documentos (spec 025).
+source scripts/e2e/documentos.sh
 probar_agente
 # El aviso a Coordinación cuando la IA se detiene (spec 022), con el puente de imágenes sin cupo (scripts/e2e/aviso_ia.sh).
 source scripts/e2e/aviso_ia.sh
@@ -681,5 +691,6 @@ else
   echo "  ✔ el registro no tiene ERROR ni pánicos"
 fi
 revisar_registro_del_agente
+revisar_registro_de_documentos
 [[ $FALLAS -eq 0 ]] && echo "✔ E2E: todo pasó" || echo "✘ E2E: $FALLAS fallas"
 exit "$FALLAS"
