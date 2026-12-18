@@ -101,7 +101,7 @@ ENTORNO_API=(DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES RUST
   CRM_URL_APP=http://localhost:3000
   "${CORREO[@]}" "${AGENTE[@]}" "${PUBLICAR[@]}"
   CRM_OFERTAS_INTERVALO_MS=500
-  CRM_CLAVE_MARCA_PRUEBA=clave-de-prueba-de-la-marca-del-e2e-0123456789 CRM_SALIDA_INTERVALO_MS=500)
+  CRM_CLAVE_MARCA_PRUEBA=clave-de-prueba-de-la-marca-del-e2e-0123456789 CRM_SALIDA_INTERVALO_MS=500 CRM_GENERADOR_LOCAL=true)
 env "${ENTORNO_API[@]}" CRM_DIRECCION=127.0.0.1:$PUERTO ./target/debug/crm-api >"$REGISTRO" 2>&1 &
 PID=$!
 API=http://127.0.0.1:$PUERTO
@@ -646,6 +646,7 @@ probar_coordinacion() {
   cambiar_rol_de_juan "$juan" "$coordinacion"
   esperar "Juan entra como Coordinación" 200 .rol.nombre "Coordinación de marketing"
   probar_aprobar_publicar "$ROSA5" "$ATC5" "$JUAN5"
+  # Aceptación: 031-R5
   probar_campanas "$JUAN5"
   cambiar_rol_de_juan "$juan" "$original"; esperar "Juan recupera su rol" 200 .rol.id "$original"
 }

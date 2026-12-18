@@ -57,6 +57,21 @@ probar_campanas() {
     -H 'content-type: text/html' --data-binary '<!doctype html><html lang="es"><body><h1>Taller E2E</h1></body></html>'); CUERPO=$(cat target/e2e/cuerpo.json)
   esperar "Rosa sube la página (paso 1)" 200 .pasos.actual 2
   pedir_como "$ROSA" POST "$C/landing/revision"; esperar "revisada; la medición ya está (Pixel y prefijo): toca el paso 4" 200 .pasos.actual 4
+  # El generador sustituye el HTML en edición. El registro que sigue usa la versión generada.
+  local PONENTE TRABAJO CLAVE
+  pedir_como "$ROSA" POST "$E/marcas/$MARCA_C/recursos" '{"tipo":"ponente","nombre":"Ana","texto":"Docente del taller","tiene_permiso":true}'
+  esperar "Rosa registra una ponente autorizada" 201 .tiene_permiso true
+  PONENTE=$(jq -r .id <<<"$CUERPO")
+  CLAVE=$(cat /proc/sys/kernel/random/uuid)
+  pedir_como "$COORDINACION" POST "$C/generaciones" "$(jq -nc --arg p "$PONENTE" --arg k "$CLAVE" '{ponentes:[$p],clave:$k}')"
+  esperar "Coordinación solicita el diseño en local" 202
+  TRABAJO=$(jq -r .id <<<"$CUERPO")
+  for _ in $(seq 1 60); do
+    pedir_como "$COORDINACION" GET "$C/generaciones/$TRABAJO"
+    case $(jq -r .estado <<<"$CUERPO") in terminado|fallido|cancelado) break;; esac
+    sleep 0.2
+  done
+  esperar "la revisión del generador deja la propuesta lista" 200 .etapa listo
   pedir_como "$ROSA" POST "$C/pasos/enlace"; esperar "paso 4: el link del CRM" 200 .pasos.actual 5
   pedir_como "$ROSA" POST "$C/pasos/aprobar"; esperar "paso 5: aprobada" 200 .pasos.etiqueta "Aprobada · falta comprobar"
   local NO_EXISTE BORRADOR
@@ -76,6 +91,9 @@ probar_campanas() {
   pedir_como "$ROSA" GET "$C/pasos"; esperar "con las tres comprobaciones la landing queda Publicada" 200 .etiqueta Publicada
   pedir_como "$ROSA" POST "$C/publicar"; esperar "Rosa publica la campaña" 200 .estado publicada
   comprobar "/l/<código>/ sirve la página aprobada" 200 "$(curl -s -o /dev/null -w '%{http_code}' "$API/l/$CODIGO/")"
+  curl -fsS "$API/l/$CODIGO/registro/" -o target/e2e/registro.html
+  comprobar "el formulario publicado exige consentimiento" si "$(grep -q 'name="acepta_privacidad" required' target/e2e/registro.html && echo si || echo no)"
+  comprobar "las fuentes del diseño no se publican" 404 "$(curl -s -o /dev/null -w '%{http_code}' "$API/l/$CODIGO/_fuentes/informe.json")"
   # Aceptación: 024-A31. Se ejecuta el guion servido con un Pixel falso, sin tráfico a Meta.
   curl -fsS "$API/l/$CODIGO/medicion.js" -o target/e2e/medicion.js
   node scripts/e2e/medicion.mjs target/e2e/medicion.js
