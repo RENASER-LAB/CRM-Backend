@@ -583,7 +583,7 @@ impl PublicarEnRed for RedFalsa {
 
 impl VerificarEnRed for RedFalsa {
     /// Devuelve un hallazgo solo si el guion confirmó la entrega.
-    async fn buscar_reciente(&self, _: Plataforma, _: &str, _: &str) -> Option<Hallazgo> {
+    async fn buscar_reciente(&self, _: DestinoId, _: Plataforma, _: &str, _: &str) -> Option<Hallazgo> {
         self.0.lock().unwrap().2.then(|| Hallazgo {
             id_externo: "sim-encontrada".into(),
             enlace: "https://simulado.local/x".into(),

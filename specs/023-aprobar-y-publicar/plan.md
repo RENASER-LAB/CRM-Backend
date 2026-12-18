@@ -104,7 +104,7 @@ PublicarEnRed::publicar(SolicitudPublicacion) -> ResultadoPublicacion
   SolicitudPublicacion { clave_idempotencia (= id del destino), red, ubicacion, cuenta_externa (id_externo del canal),
                          titulo, texto, laminas: Vec<LaminaPublica> }      // sin tokens: la credencial es del adaptador real
   ResultadoPublicacion = Publicada { id_externo, enlace, detalle } | Rechazada { motivo } | Incierta { motivo } | LimiteDeRed { vuelve_en }
-VerificarEnRed::buscar_reciente(red, cuenta_externa, comienzo_del_texto) -> Option<Hallazgo { id_externo, enlace }>
+VerificarEnRed::buscar_reciente(destino, red, cuenta_externa, comienzo_del_texto) -> Option<Hallazgo { id_externo, enlace }>
 MedirEnRed::medir(red, cuenta_externa, id_externo, dia) -> Option<Metricas { alcance, visualizaciones, interacciones, clics }>
 ```
 `LaminaPublica` lleva el `archivo_id`; la URL pública que exigen Instagram y TikTok (n8n: R2 con dominio verificado,

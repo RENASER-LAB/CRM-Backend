@@ -333,7 +333,7 @@ where
         Ok(ResultadoPublicar::Hecho(hacia))
     }
 
-    /// Verifica lo `sin_confirmar` de más de la espera (P7-A): busca en la cuenta lo publicado hace poco por el comienzo del texto,
+    /// Verifica lo `sin_confirmar` de más de la espera (P7-A): busca la clave del destino y el comienzo del texto,
     /// como n8n, y decide `publicada`, `reintento` (ya) o `fallida` al pasar el tope de intentos.
     pub async fn verificar_pendientes(&self) -> Result<(), ErrorAlmacen> {
         let ahora = self.reloj.ahora();
@@ -344,7 +344,9 @@ where
             let hallazgo = match (pieza, canal.as_ref().and_then(|c| c.red.map(|r| (r, c)))) {
                 (Some(p), Some((red, c))) => {
                     let comienzo: String = p.texto.chars().take(COMIENZO_PARA_VERIFICAR).collect();
-                    self.red.buscar_reciente(red, &c.cuenta_externa, &comienzo).await
+                    self.red
+                        .buscar_reciente(d.destino, red, &c.cuenta_externa, &comienzo)
+                        .await
                 }
                 _ => None,
             };

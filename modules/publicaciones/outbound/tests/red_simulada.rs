@@ -86,7 +86,7 @@ async fn lo_incierto_se_encuentra_al_verificar_solo_si_salio() {
         ResultadoPublicacion::Incierta { .. }
     ));
     assert!(
-        r.buscar_reciente(Plataforma::Instagram, "salio", "Tu precio")
+        r.buscar_reciente(si.clave_idempotencia, Plataforma::Instagram, "salio", "Tu precio")
             .await
             .is_some()
     );
@@ -96,7 +96,7 @@ async fn lo_incierto_se_encuentra_al_verificar_solo_si_salio() {
         ResultadoPublicacion::Incierta { .. }
     ));
     assert!(
-        r.buscar_reciente(Plataforma::Instagram, "no-salio", "Otro")
+        r.buscar_reciente(no.clave_idempotencia, Plataforma::Instagram, "no-salio", "Otro")
             .await
             .is_none()
     );
@@ -175,4 +175,59 @@ async fn las_metricas_son_deterministas_y_solo_de_ids_del_simulador() {
 fn las_fallas_mal_escritas_no_se_aceptan() {
     assert!(fallas_desde_json(r#"{"c": {"tipo": "explotar"}}"#).is_err());
     assert!(fallas_desde_json("").unwrap().is_empty());
+}
+
+// Aceptación: 023-R16. Una historia no confirma otra entrega incierta de la misma pieza en el feed (#76).
+#[tokio::test]
+async fn regresion_feed_incierto_no_se_confirma_con_la_historia() {
+    let r = red(r#"{"escuela":{"tipo":"incierta","salio":false}}"#);
+    let feed = solicitud(Plataforma::Instagram, "escuela", "Tu precio dice quién eres.");
+    let historia = SolicitudPublicacion {
+        clave_idempotencia: DestinoId::desde(Uuid::new_v4()),
+        ubicacion: Ubicacion::Historia,
+        ..feed.clone()
+    };
+    assert!(matches!(
+        r.publicar(&feed).await,
+        ResultadoPublicacion::Incierta { .. }
+    ));
+    let ResultadoPublicacion::Publicada { id_externo, .. } = r.publicar(&historia).await else {
+        panic!("la historia debe salir");
+    };
+    let hallazgo = r
+        .buscar_reciente(
+            feed.clave_idempotencia,
+            feed.red,
+            &feed.cuenta_externa,
+            "Tu precio",
+        )
+        .await;
+    assert!(
+        hallazgo.is_none(),
+        "la historia no confirma el feed: {hallazgo:?}"
+    );
+    let ResultadoPublicacion::Publicada { id_externo: otro, .. } = r.publicar(&feed).await else {
+        panic!("el feed debe poder reintentarse");
+    };
+    assert_ne!(otro, id_externo);
+    let hallazgo = r
+        .buscar_reciente(
+            feed.clave_idempotencia,
+            feed.red,
+            &feed.cuenta_externa,
+            "Tu precio",
+        )
+        .await
+        .unwrap();
+    assert_eq!(hallazgo.id_externo, otro);
+    let hallazgo = r
+        .buscar_reciente(
+            historia.clave_idempotencia,
+            historia.red,
+            &historia.cuenta_externa,
+            "Tu precio",
+        )
+        .await
+        .unwrap();
+    assert_eq!(hallazgo.id_externo, id_externo);
 }

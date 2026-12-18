@@ -6,7 +6,8 @@
 //! toda la máquina de estados. Lo construye `apps/api` solo con el modo `simulado`.
 
 use publicaciones_application::ports::outbound::{
-    Hallazgo, MedirEnRed, Metricas, PublicarEnRed, ResultadoPublicacion, SolicitudPublicacion, VerificarEnRed,
+    DestinoId, Hallazgo, MedirEnRed, Metricas, PublicarEnRed, ResultadoPublicacion, SolicitudPublicacion,
+    VerificarEnRed,
 };
 use publicaciones_domain::{LimitesRed, Plataforma, Ubicacion};
 use serde::Deserialize;
@@ -275,13 +276,24 @@ impl PublicarEnRed for RedSimulada {
 }
 
 impl VerificarEnRed for RedSimulada {
-    /// Busca entre lo publicado en esa cuenta y red lo que empieza con `comienzo`, como n8n.
-    async fn buscar_reciente(&self, red: Plataforma, cuenta: &str, comienzo: &str) -> Option<Hallazgo> {
+    /// Exige la clave de la entrega además de la red, cuenta y texto para no confirmar otro destino.
+    async fn buscar_reciente(
+        &self,
+        destino: DestinoId,
+        red: Plataforma,
+        cuenta: &str,
+        comienzo: &str,
+    ) -> Option<Hallazgo> {
         let m = self.memoria.lock().ok()?;
         m.publicadas
             .iter()
             .rev()
-            .find(|p| p.red == red && p.cuenta == cuenta && p.comienzo.starts_with(comienzo))
+            .find(|p| {
+                p.clave == destino.valor()
+                    && p.red == red
+                    && p.cuenta == cuenta
+                    && p.comienzo.starts_with(comienzo)
+            })
             .map(|p| Hallazgo {
                 id_externo: p.id_externo.clone(),
                 enlace: p.enlace.clone(),

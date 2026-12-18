@@ -60,11 +60,12 @@ pub struct Hallazgo {
     pub enlace: String,
 }
 
-/// Verificar si algo incierto salió, como n8n: entre lo publicado hace poco en la cuenta, por el comienzo del texto.
+/// Verifica la entrega incierta de un destino por su clave y el comienzo del texto en la cuenta.
 pub trait VerificarEnRed: Send + Sync {
-    /// Lo publicado en `cuenta_externa` de `red` cuyo texto empieza con `comienzo`; `None` si no aparece.
+    /// Busca solo esa clave para distinguir el feed de una historia de la misma pieza.
     fn buscar_reciente(
         &self,
+        destino: DestinoId,
         red: Plataforma,
         cuenta_externa: &str,
         comienzo: &str,
