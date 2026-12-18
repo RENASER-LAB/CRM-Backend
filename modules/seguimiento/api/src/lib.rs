@@ -219,3 +219,14 @@ pub trait RegistrarDesdeLanding: Send + Sync {
         registro: RegistroLanding,
     ) -> impl Future<Output = Result<LeadRegistrado, ErrorRegistro>> + Send;
 }
+
+/// Cuántos contactos distintos recibió la campaña de una marca, entre todos sus canales.
+pub trait AtribucionCampana: Send + Sync {
+    /// Cuenta cada contacto una vez aunque haya dejado varios leads.
+    fn contactos_unicos(
+        &self,
+        empresa: EmpresaId,
+        marca: MarcaId,
+        campana: CampanaId,
+    ) -> impl Future<Output = Result<i64, ErrorAlmacen>> + Send;
+}

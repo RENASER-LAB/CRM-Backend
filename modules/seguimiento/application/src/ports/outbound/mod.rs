@@ -23,8 +23,8 @@ pub use escritura::{
 };
 pub use lead::{GuardarLeadDeLanding, LeadGuardado};
 pub use lectura::{
-    BandejaLeida, CriterioBandeja, CriterioKanban, EntradaLeida, FichaLeida, LeerBandeja, LeerFicha,
-    LeerIndicadores, LeerKanban, LeerTareasDeHoy, Momento, TareaLeida,
+    BandejaLeida, CriterioBandeja, CriterioKanban, EntradaLeida, FichaLeida, LeerAtribucion, LeerBandeja,
+    LeerFicha, LeerIndicadores, LeerKanban, LeerTareasDeHoy, Momento, TareaLeida,
 };
 pub use marcas::LeerMarcasVisibles;
 pub use reloj::Reloj;
