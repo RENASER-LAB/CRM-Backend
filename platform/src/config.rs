@@ -25,6 +25,24 @@ pub struct Config {
     pub agente: Agente,
     /// Las invitaciones (spec 013, pieza B): la cuenta de servicio de Keycloak y la dirección del frontend.
     pub invitaciones: Invitaciones,
+    /// Los vectores de los documentos de la IA (spec 025).
+    pub embeddings: Embeddings,
+}
+
+/// Los vectores de los documentos (spec 025): si corre el trabajador que los calcula, la carpeta con las claves de API de
+/// las conexiones (`conexiones_ia.secreto_ref` nombra un archivo de ahí; nunca van a la base), el tiempo máximo de cada
+/// llamada y, solo en pruebas locales, la dirección del servidor falso que reemplaza a OpenAI.
+#[derive(Debug, Clone)]
+pub struct Embeddings {
+    /// `CRM_EMBEDDINGS_ENCENDIDO` (`true` por defecto): sin el trabajador, los documentos quedan `procesando`.
+    pub encendido: bool,
+    /// `CRM_IA_CLAVES`: la carpeta de las claves de API (permisos 0600). Por defecto `./claves-ia`.
+    pub dir_claves: PathBuf,
+    /// `CRM_EMBEDDINGS_TIEMPO_S`: tiempo máximo de una llamada (30 s por defecto, Q11).
+    pub tiempo: Duration,
+    /// `CRM_EMBEDDINGS_URL`: reemplaza a `https://api.openai.com/v1`. Solo para pruebas locales y el E2E: `http` en esta
+    /// máquina. Sin ella (lo normal) va a OpenAI.
+    pub url: Option<String>,
 }
 
 /// Cómo hablar con Keycloak para validar tokens. Las cuatro variables son obligatorias: sin login no se arranca.
@@ -197,6 +215,8 @@ const LAMINAS_MAX_POR_DEFECTO: u8 = 10;
 const INTERVALO_AGENTE_MS_POR_DEFECTO: u64 = 5_000;
 const TRABAJOS_POR_VUELTA_POR_DEFECTO: u16 = 3;
 const ESPERA_SIN_CUPO_S_POR_DEFECTO: u64 = 3600;
+const EMBEDDINGS_TIEMPO_S_POR_DEFECTO: u64 = 30;
+const DIR_CLAVES_POR_DEFECTO: &str = "./claves-ia";
 /// Los únicos comienzos que acepta `CRM_TEXTO_CHATGPT_URL`: texto sin TLS, solo hacia esta máquina. Así la variable no
 /// puede mandar el token de la sesión de ChatGPT a un servidor ajeno.
 /// Hosts de esta máquina que acepta `CRM_TEXTO_CHATGPT_URL`, tal como los deja el parser de URL (el IPv6 entre corchetes).
@@ -261,6 +281,37 @@ impl Config {
             smtp,
             agente: Self::leer_agente(&var)?,
             invitaciones: Self::leer_invitaciones(&var)?,
+            embeddings: Self::leer_embeddings(&var)?,
+        })
+    }
+
+    /// Lee las `CRM_EMBEDDINGS_*` y `CRM_IA_CLAVES` (ver [`Embeddings`]), todas con valor por defecto. El tiempo no puede ser
+    /// 0 y la dirección de prueba tiene que ser de esta máquina ([`es_de_esta_maquina`]): así la clave de API no puede salir
+    /// a un servidor ajeno por una variable mal puesta.
+    fn leer_embeddings(var: &impl Fn(&str) -> Option<String>) -> Result<Embeddings, ErrorConfig> {
+        let encendido = match var("CRM_EMBEDDINGS_ENCENDIDO").as_deref().map(str::trim) {
+            None | Some("") | Some("true" | "1") => true,
+            Some("false" | "0") => false,
+            Some(otro) => return Err(ErrorConfig::Invalida("CRM_EMBEDDINGS_ENCENDIDO", otro.to_owned())),
+        };
+        let segundos: u64 = numero_o(var, "CRM_EMBEDDINGS_TIEMPO_S", EMBEDDINGS_TIEMPO_S_POR_DEFECTO)?;
+        if segundos == 0 {
+            return Err(ErrorConfig::Invalida("CRM_EMBEDDINGS_TIEMPO_S", "0".into()));
+        }
+        let url = var("CRM_EMBEDDINGS_URL").filter(|u| !u.trim().is_empty());
+        if let Some(u) = &url
+            && !es_de_esta_maquina(u)
+        {
+            return Err(ErrorConfig::Invalida(
+                "CRM_EMBEDDINGS_URL",
+                "debe ser http en esta máquina (127.0.0.1, localhost o [::1])".into(),
+            ));
+        }
+        Ok(Embeddings {
+            encendido,
+            dir_claves: numero_o(var, "CRM_IA_CLAVES", PathBuf::from(DIR_CLAVES_POR_DEFECTO))?,
+            tiempo: Duration::from_secs(segundos),
+            url,
         })
     }
 
@@ -447,7 +498,7 @@ fn numero_o<T: std::str::FromStr>(
 
 /// Si `url` es http hacia esta máquina: la analiza con el parser de URL (no por prefijo) y exige esquema http, host de
 /// [`TEXTO_URL_SOLO_ESTA_MAQUINA`] y nada de usuario ni clave. Así el token de la sesión de ChatGPT no sale a otro
-/// servidor. La usa la lectura de `CRM_TEXTO_CHATGPT_URL`.
+/// servidor. La usan las lecturas de `CRM_TEXTO_CHATGPT_URL` y de `CRM_EMBEDDINGS_URL`.
 fn es_de_esta_maquina(url: &str) -> bool {
     reqwest::Url::parse(url).is_ok_and(|u| {
         u.scheme() == "http"
@@ -854,5 +905,37 @@ mod pruebas {
         ]))
         .unwrap();
         assert_eq!((ok.agente.laminas_min, ok.agente.laminas_max), (5, 5));
+    }
+
+    #[test]
+    fn los_vectores_traen_valores_seguros_y_la_direccion_de_prueba_solo_puede_ser_de_esta_maquina() {
+        // Seguridad: la clave de API no puede salir a un servidor ajeno por CRM_EMBEDDINGS_URL (spec 025).
+        let por_defecto = Config::leer(con(&[])).unwrap().embeddings;
+        assert!(por_defecto.encendido);
+        assert_eq!(por_defecto.dir_claves, PathBuf::from("./claves-ia"));
+        assert_eq!(por_defecto.tiempo, Duration::from_secs(30));
+        assert!(por_defecto.url.is_none(), "sin la variable va a OpenAI");
+        let local = Config::leer(con(&[
+            ("CRM_EMBEDDINGS_URL", "http://127.0.0.1:9100/v1"),
+            ("CRM_EMBEDDINGS_ENCENDIDO", "false"),
+            ("CRM_IA_CLAVES", "/srv/claves"),
+        ]))
+        .unwrap()
+        .embeddings;
+        assert_eq!(local.url.as_deref(), Some("http://127.0.0.1:9100/v1"));
+        assert!(!local.encendido);
+        assert_eq!(local.dir_claves, PathBuf::from("/srv/claves"));
+        for (clave, mala) in [
+            ("CRM_EMBEDDINGS_URL", "https://api.otro.com/v1"),
+            ("CRM_EMBEDDINGS_URL", "http://10.0.0.5/v1"),
+            ("CRM_EMBEDDINGS_TIEMPO_S", "0"),
+            ("CRM_EMBEDDINGS_ENCENDIDO", "quizas"),
+        ] {
+            let r = Config::leer(con(&[(clave, mala)]));
+            assert!(
+                matches!(&r, Err(ErrorConfig::Invalida(c, _)) if *c == clave),
+                "{clave}={mala}"
+            );
+        }
     }
 }
