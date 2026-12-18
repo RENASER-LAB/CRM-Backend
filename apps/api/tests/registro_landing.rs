@@ -346,6 +346,7 @@ async fn sin_consentimiento_no_se_crea_ni_el_contacto() {
 
 #[tokio::test]
 async fn quien_se_dio_de_baja_y_vuelve_a_aceptar_queda_aceptado_con_una_fila_nueva() {
+    // Aceptación: 024-A27
     // Aceptación: 027-A3
     // Seguridad: la baja es historia y no se toca: volver a aceptar agrega una fila, nunca corrige la baja.
     let Some((app, pool)) = app().await else { return };
@@ -467,6 +468,7 @@ async fn notas(pool: &PgPool, e: &str, r: &LeadRegistrado) -> Vec<(String, Strin
 
 #[tokio::test]
 async fn otro_registro_reusa_la_oportunidad_abierta_y_ocho_a_la_vez_dejan_una() {
+    // Aceptación: 024-A85
     // Aceptación: 027-A5
     let Some((app, pool)) = app().await else { return };
     let e = nueva_empresa(&app, &pool).await;
@@ -970,6 +972,7 @@ async fn si_la_oportunidad_se_cierra_mientras_llega_el_registro_se_crea_otra() {
 
 #[tokio::test]
 async fn una_marca_archivada_todavia_recibe_registros() {
+    // Aceptación: 024-A84
     // Aceptación: 027-A16
     // Decisión del dueño (2026-12-17): si una landing vieja sigue publicada, la persona no se pierde.
     let Some((app, pool)) = app().await else { return };
@@ -1297,6 +1300,7 @@ async fn si_falla_la_aceptacion_no_queda_ni_el_contacto_nuevo() {
 
 #[tokio::test]
 async fn una_marca_de_otra_empresa_o_inexistente_no_se_acepta_y_no_deja_nada() {
+    // Aceptación: 024-A84
     // Aceptación: 027-A16
     // Seguridad: un registro con la marca de otra empresa no crea la oportunidad en ella ni deja contacto, consentimiento o lead.
     let Some((app, pool)) = app().await else { return };
