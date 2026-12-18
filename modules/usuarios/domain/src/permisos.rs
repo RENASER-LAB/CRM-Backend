@@ -220,7 +220,8 @@ mod pruebas {
 
     #[test]
     fn solo_coordinacion_aprueba_y_quienes_piden_programan() {
-        // 023-R8 (P4-A): aprobar y reglas, Coordinación de marketing y Administrador; programar, quienes piden publicaciones;
+        // Aceptación: 023-R8
+        // P4-A: aprobar y reglas, Coordinación de marketing y Administrador; programar, quienes piden publicaciones;
         // Atención al cliente, ninguno.
         for rol in ROLES_BASE {
             let p = permisos_iniciales(rol);

@@ -289,7 +289,11 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
     ];
     let con_publicaciones = [
         &ver[..],
-        &["publicaciones:pedir", "publicaciones:ver", "publicaciones:programar"],
+        &[
+            "publicaciones:pedir",
+            "publicaciones:ver",
+            "publicaciones:programar",
+        ],
     ]
     .concat();
     // Coordinación de marketing y Atención al cliente también manejan contactos (015-R2).
@@ -297,7 +301,12 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
     // Coordinación de marketing además aprueba y fija las reglas; todos los que piden, programan (023-R8, P4-A).
     let coordinacion = [
         &con_publicaciones[..],
-        &["contactos:manejar", "chats:atender", "publicaciones:aprobar", "publicaciones:reglas"],
+        &[
+            "contactos:manejar",
+            "chats:atender",
+            "publicaciones:aprobar",
+            "publicaciones:reglas",
+        ],
     ]
     .concat();
     let atencion = [&ver[..], &["contactos:manejar", "chats:atender"]].concat();
