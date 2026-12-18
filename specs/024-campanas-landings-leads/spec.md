@@ -305,16 +305,16 @@ cuando se incorpore el empaquetado de B2. La cobertura de cada bloque exige tamb
 
 **Medición y atribución**
 31. **[024-A31]** No existe `POST /l/<código>/etapas` (basta el Pixel de Meta): pedirla da 404; la landing manda sus etapas solo al Pixel.
-- **A32** La lectura periódica y «Actualizar ahora» guardan en `pixel_conteos` los conteos por hora de `Etapa_*`, `PageView` y `Lead`; una hora releída con otro conteo se actualiza; con «Entró» después de aprobar, la comprobación 2 se marca sola.
+32. **[024-A32]** La lectura periódica y «Actualizar ahora» guardan en `pixel_conteos` los conteos por hora de `Etapa_*`, `PageView` y `Lead`; una hora releída con otro conteo se actualiza; con «Entró» después de aprobar, la comprobación 2 se marca sola.
 33. **[024-A33]** Un contacto que llegó a una campaña por dos canales (`leads` con dos `origen`) cuenta una vez en el total; la campaña se lee de `leads.campana_id`.
 
 **Meta simulado**
-- **A34** El `GET` de verificación devuelve el reto solo con el token correcto.
-- **A35** Un aviso sin firma, con firma ajena o con un byte cambiado da 401 y no se guarda.
-- **A36** El mismo aviso cinco veces a la vez se guarda una sola vez.
-- **A37** Un `leadgen` con campaña ligada entra a seguimiento con origen `formulario_meta`; sin campaña, el aviso se conserva hasta 90 días y se reprocesa al vincular una campaña con consentimiento.
-- **A38** La Conversions API falsa recibe `Lead` y `CompleteRegistration` desde `eventos_salida` con los mismos `event_ids` del registro, con teléfono y correo en hash, una sola vez aunque se reintente (`UNIQUE (empresa_id, tipo, entidad_id)`); un registro de prueba o sin consentimiento no escribe nada; al enviarse se quita el contenido personal.
-- **A39** Una empresa suspendida no admite cambios: el aviso queda con error `empresa_suspendida`.
+34. **[024-A34]** El `GET` de verificación devuelve el reto solo con el token correcto.
+35. **[024-A35]** Un aviso sin firma, con firma ajena o con un byte cambiado da 401 y no se guarda.
+36. **[024-A36]** El mismo aviso cinco veces a la vez se guarda una sola vez.
+37. **[024-A37]** Un `leadgen` con campaña ligada entra a seguimiento con origen `formulario_meta`; sin campaña, el aviso se conserva hasta 90 días y se reprocesa al vincular una campaña con consentimiento.
+38. **[024-A38]** La Conversions API falsa recibe `Lead` y `CompleteRegistration` desde `eventos_salida` con los mismos `event_ids` del registro, con teléfono y correo en hash, una sola vez aunque se reintente (`UNIQUE (empresa_id, tipo, entidad_id)`); un registro de prueba o sin consentimiento no escribe nada; al enviarse se quita el contenido personal.
+39. **[024-A39]** Una empresa suspendida no admite cambios: el aviso queda con error `empresa_suspendida`.
 
 **Seguridad y estructura**
 40. **[024-A40]** Sin la seguridad por fila, una empresa vería lo de otra (se rompe a propósito y se comprueba que falla); `crm_app` no puede borrar ni es dueño de las tablas.
@@ -350,18 +350,18 @@ cuando se incorpore el empaquetado de B2. La cobertura de cada bloque exige tamb
 - **A68** Pedir la generación **sin ningún ponente** da 422 «Elige al menos un ponente».
 - **A69** Un ponente que ya no es de tipo `ponente`, es de otra empresa o marca, o tiene el permiso vencido (`permiso_vence_el` pasado o `tiene_permiso` falso) detiene la generación, **al pedirla y otra vez al armarla**, con un motivo claro.
 70. **[024-A70]** Una landing con un Pixel que no es un `recurso` de tipo `pixel_meta` de su empresa y marca da 422; una cuenta o landing sin Pixel propio usa el de su cuenta.
-- **A71** La **primera lectura** de un Pixel empieza 7 días atrás y las siguientes en la última hora leída menos 3 horas, sin pasar nunca de los 7 días.
-- **A72** **Dos servicios a la vez** no leen el mismo Pixel: el segundo no obtiene el cerrojo y descarta su lectura; si el primero se cae, el cerrojo vence a los 5 minutos y otro lo toma.
-- **A73** «Actualizar ahora» no relee un Pixel leído hace menos de 60 segundos; la lectura periódica salta uno leído hace menos de 15 minutos por otro servicio.
+71. **[024-A71]** La **primera lectura** de un Pixel empieza 7 días atrás y las siguientes en la última hora leída menos 3 horas, sin pasar nunca de los 7 días.
+72. **[024-A72]** **Dos servicios a la vez** no leen el mismo Pixel: el segundo no obtiene el cerrojo y descarta su lectura; si el primero se cae, el cerrojo vence a los 5 minutos y otro lo toma.
+73. **[024-A73]** «Actualizar ahora» no relee un Pixel leído hace menos de 60 segundos; la lectura periódica salta uno leído hace menos de 15 minutos por otro servicio.
 74. **[024-A74]** `pixel_conteos` es único por `(empresa, Pixel, evento, hora)`, tiene clave foránea al recurso y seguridad por fila (una empresa no ve los conteos de otra, demostrado fallando) y **no guarda datos de personas**.
-- **A75** Si Meta falla, la lectura no deja conteos nuevos, libera el cerrojo y deja el motivo resumido en la auditoría de `anuncios` **solo cuando el resultado cambia**, sin token ni respuesta de Meta.
+75. **[024-A75]** Si Meta falla, la lectura no deja conteos nuevos, libera el cerrojo y deja el motivo resumido en la auditoría de `anuncios` **solo cuando el resultado cambia**, sin token ni respuesta de Meta.
 76. **[024-A76]** El receptor toma la campaña, el producto y la marca **de la campaña publicada que ubicó por su código**, nunca del cuerpo; un `campana_id` o `producto_id` de otra empresa o marca no llega a seguimiento (y cuando existan las claves foráneas, tampoco entra a la base).
 77. **[024-A77]** La cobertura del consentimiento que el receptor manda sale de `landings.consentimiento` con los tipos de `kernel` (finalidad y canal), con versión de 1 a 40 y texto de 1 a 2 000 caracteres y al menos una cobertura; una landing con otra cosa no se publica.
 78. **[024-A78]** Con un envío completo que devuelve `SinCambios` (el lead ya estaba completo), el receptor igual intenta inscripción, filas de `eventos_salida` y confirmación, y no se duplica ninguna.
-- **A79** Un aviso `leadgen` de una campaña **sin consentimiento declarado** no crea lead: queda en `webhooks_recibidos` con `error = 'sin_consentimiento_declarado'`, sin reintentos, y aparece en la lista de avisos con error de la empresa.
-- **A80** Al declarar el consentimiento de esa campaña, los avisos con ese error se **reprocesan** (`intentos` en cero) y crean su lead una sola vez (idempotente por `leadgen_id`); los que siguen sin campaña declarada vuelven a quedar con el mismo error.
-- **A81** Un aviso con error que pasa de los **90 días** se purga; antes de eso no se pierde.
-- **A82** La lista de avisos con error muestra solo los de la empresa de quien la pide (id, fecha, motivo e intentos; nunca el contenido), demostrado fallando con otra empresa.
+79. **[024-A79]** Un aviso `leadgen` de una campaña **sin consentimiento declarado** no crea lead: queda en `webhooks_recibidos` con `error = 'sin_consentimiento_declarado'`, sin reintentos, y aparece en la lista de avisos con error de la empresa.
+80. **[024-A80]** Al declarar el consentimiento de esa campaña, los avisos con ese error se **reprocesan** (`intentos` en cero) y crean su lead una sola vez (idempotente por `leadgen_id`); los que siguen sin campaña declarada vuelven a quedar con el mismo error.
+81. **[024-A81]** Un aviso con error que pasa de los **90 días** se purga; antes de eso no se pierde.
+82. **[024-A82]** La lista de avisos con error muestra solo los de la empresa de quien la pide (id, fecha, motivo e intentos; nunca el contenido), demostrado fallando con otra empresa.
 83. **[024-A83]** Una campaña con formulario de Meta y su fila `landings` sin página (sin archivo) no se sirve en `/l/<código>/` (404) y no exige los seis pasos de página.
 84. **[024-A84]** Un registro de una marca **archivada** se acepta y el lead se guarda; una marca inexistente o de otra empresa da `DatoInvalido` y no se guarda nada.
 85. **[024-A85]** Quien ya tenía una oportunidad abierta de esa marca y vuelve a registrarse: seguimiento deja una nota en su historial y el receptor no crea ni duplica nada por su cuenta (una sola oportunidad, una sola nota).

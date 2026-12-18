@@ -32,6 +32,7 @@ probar_campanas() {
   esperar "el Pixel de la marca" 201; PIXEL=$(jq -r .id <<<"$CUERPO")
   pedir_como "$ROSA" POST "$E/anuncios/cuentas" "{\"plataforma\":\"meta\",\"nombre\":\"Cuenta E2E\",\"id_externo\":\"act_$((RANDOM*RANDOM))$RANDOM\",\"pixel_recurso_id\":\"$PIXEL\"}"
   esperar "la cuenta que anuncia, con su Pixel" 201; CUENTA=$(jq -r .id <<<"$CUERPO")
+  conectar_meta
   # El número de WhatsApp de la marca y su plantilla aprobada de confirmación (los carga el dueño de las tablas, como en Chats).
   local CANAL_C; CANAL_C=$(cat /proc/sys/kernel/random/uuid)
   sql_dueno "INSERT INTO conversaciones.canales (id, empresa_id, plataforma, nombre, id_externo, marca_id) VALUES ('$CANAL_C', '$LOG', 'whatsapp', 'Campañas', 'e2e-$CANAL_C', '$MARCA_C');
@@ -51,6 +52,7 @@ probar_campanas() {
   P_NOMBRE=$(jq -r '.landing.preguntas[] | select(.tipo=="nombre") | .id' <<<"$CUERPO")
   P_WHATSAPP=$(jq -r '.landing.preguntas[] | select(.tipo=="whatsapp") | .id' <<<"$CUERPO")
   P_VIENES=$(jq -r '.landing.preguntas[] | select(.tipo=="opcion_unica") | .id' <<<"$CUERPO")
+  probar_avisos_meta
   pedir_como "$ROSA" POST "$C/publicar"; esperar "sin la landing Publicada no se publica (409)" 409 .error.codigo falta_para_publicar
   pedir_como "$ROSA" POST "$C/pasos/aprobar"; esperar "el paso 5 antes del 4 es 409" 409 .error.codigo paso_fuera_de_orden
   ESTADO=$(curl -s -o target/e2e/cuerpo.json -w '%{http_code}' -X POST "$API$C/landing/pagina" -H "authorization: Bearer $ROSA" \
@@ -74,6 +76,7 @@ probar_campanas() {
   esperar "la revisión del generador deja la propuesta lista" 200 .etapa listo
   pedir_como "$ROSA" POST "$C/pasos/enlace"; esperar "paso 4: el link del CRM" 200 .pasos.actual 5
   pedir_como "$ROSA" POST "$C/pasos/aprobar"; esperar "paso 5: aprobada" 200 .pasos.etiqueta "Aprobada · falta comprobar"
+  probar_pixel_meta
   local NO_EXISTE BORRADOR
   BORRADOR=$(curl -s -w ' %{http_code}' "$API/l/$CODIGO/"); NO_EXISTE=$(curl -s -w ' %{http_code}' "$API/l/zzzzzzzz/")
   comprobar "en borrador /l/<código>/ responde el mismo 404 que un código que no existe" "$NO_EXISTE" "$BORRADOR"
@@ -103,10 +106,12 @@ probar_campanas() {
   comprobar "sin la casilla no hay lead" 0 "$(sql_empresa "$LOG" <<<"SELECT count(*) FROM seguimiento.leads WHERE id_externo = '$R';")"
   registro_c "$CODIGO" "$R" false 987650001; esperar "el registro parcial se recibe" 202 .estado recibido
   comprobar "el parcial es un lead incompleto en seguimiento" "f" "$(sql_empresa "$LOG" <<<"SELECT completado_en IS NOT NULL FROM seguimiento.leads WHERE id_externo = '$R';")"
+  comprobar "la prueba y el parcial no envían conversiones" 0 "$(informe_meta ".eventos | length")"
   registro_c "$CODIGO" "$R" true 987650001; esperar "el completo con el mismo registro_id se recibe" 202 .estado recibido
   comprobar "completa el mismo lead, con su campaña" "1 t t" "$(sql_empresa "$LOG" <<<"SELECT count(*), bool_and(completado_en IS NOT NULL), bool_and(campana_id = '${C##*/}') FROM seguimiento.leads WHERE id_externo = '$R';" | tr '|' ' ')"
   registro_c "$CODIGO" "$R" true 987650001; esperar "el completo repetido responde igual" 202 .estado recibido
   LEAD=$(sql_empresa "$LOG" <<<"SELECT id FROM seguimiento.leads WHERE id_externo = '$R';")
+  probar_conversiones_meta
   comprobar "la IP del consentimiento viene de la conexión local" t "$(sql_empresa "$LOG" <<<"SELECT bool_and(c.ip IS NOT NULL AND host(c.ip) = '127.0.0.1') FROM contactos.consentimientos c JOIN seguimiento.leads l ON l.contacto_id = c.contacto_id WHERE l.id = '$LEAD' AND c.version_texto = 'v1';")"
   comprobar "repetido no duplica el lead" 1 "$(sql_empresa "$LOG" <<<"SELECT count(*) FROM seguimiento.leads WHERE id_externo = '$R';")"
   comprobar "una sola pareja de filas para la Conversions API" "meta_lead meta_registro_completo" \

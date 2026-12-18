@@ -112,7 +112,6 @@ fn recibido(empresa: EmpresaId) -> Recibido {
 
 /// Compara la ruta autorizada con otro tenant y con una persona sin permiso en su propia empresa.
 async fn lista(cola: &AvisosPg, empresa: EmpresaId, otra: EmpresaId) {
-    // Aceptación: 024-A82
     // Seguridad: la lista de la empresa no entrega el contenido ni los errores ajenos.
     let s = ServicioAvisos::nuevo(cola.clone(), Estado(None), Estado(None), vec![], String::new());
     let mut actor = Actor {
@@ -143,7 +142,6 @@ async fn lista(cola: &AvisosPg, empresa: EmpresaId, otra: EmpresaId) {
 
 /// La purga impone el plazo incluso si el reloj del trabajador se adelanta.
 async fn retencion(pool: &PgPool, cola: &AvisosPg, empresa: EmpresaId) {
-    // Aceptación: 024-A81
     for dias in [89_i32, 91] {
         sqlx::query(
             "INSERT INTO webhooks.webhooks_recibidos
@@ -201,6 +199,7 @@ async fn duplicados_reservas_suspension_y_reproceso_con_retencion() {
         cola.errores(otra, None, Limite::desde(None)).await.unwrap()[0].motivo,
         "empresa_suspendida"
     );
+    // Aceptación: 024-A82
     lista(&cola, empresa, otra).await;
     cola.reprocesar(otra).await.unwrap();
     assert_eq!(t.una_vuelta(ahora).await.unwrap(), 0);
@@ -229,6 +228,7 @@ async fn duplicados_reservas_suspension_y_reproceso_con_retencion() {
     assert_eq!(t.una_vuelta(despues).await.unwrap(), 1);
     cola.guardar(&lote).await.unwrap();
     assert_eq!(t.una_vuelta(despues).await.unwrap(), 0);
+    // Aceptación: 024-A81
     retencion(&pool, &cola, empresa).await;
     cola.guardar(&[recibido(otra)]).await.unwrap();
     t.empresas = Estado(None);

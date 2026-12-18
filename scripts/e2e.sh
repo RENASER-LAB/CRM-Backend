@@ -21,12 +21,14 @@ REGISTRO=target/e2e/servicio.log
 mkdir -p target/e2e
 PID=""
 PID_FALSOS=""
+PID_META=""
 limpiar() {
   # Si la corrida se corta con el servicio congelado (scripts/e2e/aviso_ia.sh), se descongela y se apaga lo que esa sección levantó.
   ! declare -F limpiar_aviso_ia >/dev/null || limpiar_aviso_ia
   [[ -n $PID ]] && kill "$PID" 2>/dev/null && wait "$PID" 2>/dev/null
   # `wait` devuelve el 143 del proceso que se mató: sin el `|| true`, el errexit del trap cambiaría el código de salida.
   [[ -n $PID_FALSOS ]] && { kill "$PID_FALSOS" 2>/dev/null; wait "$PID_FALSOS" 2>/dev/null; } || true
+  [[ -n $PID_META ]] && { kill "$PID_META" 2>/dev/null; wait "$PID_META" 2>/dev/null; } || true
   scripts/bd-prueba.sh borrar "$BD"
   scripts/keycloak-prueba.sh borrar "$KC"
   scripts/keycloak-prueba.sh borrar "$KCG"
@@ -92,6 +94,18 @@ fi
 source scripts/e2e/aprobar_publicar.sh
 PUBLICAR=(CRM_PUBLICAR_MODO=simulado CRM_PUBLICAR_INTERVALO_MS=500 CRM_PUBLICAR_ESPERA_VERIFICAR_S=1
   CRM_PUBLICAR_FALLAS_SIMULADAS="$FALLAS_DE_PUBLICAR")
+# Proveedor de campañas efímero. El reloj periódico se desactiva para medir exactamente la lectura manual.
+TOKEN_META=$(cat /proc/sys/kernel/random/uuid)
+FIRMA_META=$(cat /proc/sys/kernel/random/uuid)
+RETO_META=$(cat /proc/sys/kernel/random/uuid)
+PUERTO_META=target/e2e/meta.puerto
+: >"$PUERTO_META"
+CRM_META_TOKEN_LOCAL="$TOKEN_META" python3 -I scripts/e2e/meta_local.py >"$PUERTO_META" 2>target/e2e/meta.log &
+PID_META=$!
+for _ in {1..100}; do [[ -s $PUERTO_META ]] && break; sleep 0.1; done
+read -r META_PUERTO <"$PUERTO_META"
+META=(CRM_META_PUERTO_LOCAL="$META_PUERTO" CRM_META_TOKEN_LOCAL="$TOKEN_META" CRM_META_LECTURA_S=-
+      CRM_META_FIRMA_LOCAL="$FIRMA_META" CRM_META_VERIFICACION_LOCAL="$RETO_META")
 # El entorno del servicio, sin su dirección: scripts/e2e/aviso_ia.sh arranca un segundo servicio con el mismo y otro puente.
 # El trabajo de ofertas de la lista de espera (spec 020) mira cada medio segundo, para que el E2E no espere un minuto.
 ENTORNO_API=(DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES RUST_LOG=info
@@ -99,7 +113,7 @@ ENTORNO_API=(DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES RUST
   KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend CRM_ORIGENES_CORS=http://localhost:3000
   CRM_KEYCLOAK_INVITACIONES_CLIENTE=crm-invitaciones CRM_KEYCLOAK_INVITACIONES_SECRETO=solo-desarrollo-crm-invitaciones
   CRM_URL_APP=http://localhost:3000
-  "${CORREO[@]}" "${AGENTE[@]}" "${PUBLICAR[@]}"
+  "${META[@]}" "${CORREO[@]}" "${AGENTE[@]}" "${PUBLICAR[@]}"
   CRM_OFERTAS_INTERVALO_MS=500
   CRM_CLAVE_MARCA_PRUEBA=clave-de-prueba-de-la-marca-del-e2e-0123456789 CRM_SALIDA_INTERVALO_MS=500 CRM_GENERADOR_LOCAL=true)
 env "${ENTORNO_API[@]}" CRM_DIRECCION=127.0.0.1:$PUERTO ./target/debug/crm-api >"$REGISTRO" 2>&1 &
@@ -635,6 +649,8 @@ source scripts/e2e/fase5.sh; probar_fase5
 
 # Aceptación: 030-R1 — la misma empresa usa ventas, campañas y aprobación sin cambiar de API.
 # Conserva la sesión de Juan al cambiar el rol y recupera su rol original tras probar ambos contratos.
+# Aceptación: 032-R1, 032-R2, 032-R3, 024-A37
+source scripts/e2e/meta.sh
 source scripts/e2e/campanas.sh
 probar_coordinacion() {
   local ROSA3=$ROSA5 juan original coordinacion
@@ -651,6 +667,14 @@ probar_coordinacion() {
   cambiar_rol_de_juan "$juan" "$original"; esperar "Juan recupera su rol" 200 .rol.id "$original"
 }
 probar_coordinacion
+
+# Seguridad: ni el reto, ni la clave, ni la credencial del proveedor aparecen en las trazas.
+if grep -Fq -e "$TOKEN_META" -e "$FIRMA_META" -e "$RETO_META" "$REGISTRO" target/e2e/meta.log; then
+  echo "  ✘ hay credenciales de Meta en el registro"
+  FALLAS=$((FALLAS+1))
+else
+  echo "  ✔ registro sin credenciales de Meta"
+fi
 
 # ZAP agrega personas a su propia empresa, con direcciones de ataque: el trabajador manda sus avisos y rechaza las que no
 # son direcciones (un ERROR «correo fallido»). Se anota hasta dónde llegaba el registro para contar los correos del E2E sin
