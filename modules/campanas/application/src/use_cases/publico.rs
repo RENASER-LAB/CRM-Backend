@@ -158,6 +158,71 @@ pub trait PaginasPublicas: Send + Sync {
     ) -> impl std::future::Future<Output = Result<Option<PaginaPublica>, ErrorAlmacen>> + Send;
 }
 
+impl<G, L, P: LeerProductos, F, X, E, A: LeerAnuncios> ServicioPublico<G, L, P, F, X, E, A> {
+    /// El navegador y la cola miden con el mismo Pixel, siempre de la empresa y visible para el producto.
+    async fn pixel_autorizado(
+        &self,
+        empresa: EmpresaId,
+        campana: &crate::ports::VistaCampana,
+        seleccion: Option<uuid::Uuid>,
+    ) -> Result<Option<(uuid::Uuid, String)>, ErrorAlmacen> {
+        let recurso = match (seleccion, campana.cuenta) {
+            (Some(pixel), _) => Some(pixel),
+            (_, Some(cuenta)) => self.anuncios.cuenta(empresa, cuenta).await?.and_then(|c| c.pixel),
+            _ => None,
+        };
+        let Some(recurso) = recurso else { return Ok(None) };
+        let Some(pixel) = self.anuncios.pixel(empresa, recurso).await? else {
+            return Ok(None);
+        };
+        if let Some(marca) = pixel.marca {
+            let productos = self.productos.marcas_de(empresa, &[campana.producto]).await?;
+            if !productos.contains(&(campana.producto, marca)) {
+                return Ok(None);
+            }
+        }
+        Ok(Some((recurso, pixel.id_meta)))
+    }
+}
+
+impl<G, L, P, F, X, E, A> campanas_api::LeerDestinoConversion for ServicioPublico<G, L, P, F, X, E, A>
+where
+    G: GuardarCampanas,
+    L: LeerCampanas,
+    P: LeerProductos,
+    F: ArchivosDePagina,
+    X: Entorno,
+    E: ConsultaEmpresa,
+    A: LeerAnuncios,
+{
+    /// Revalida la empresa al tomar cada fila y aplica las mismas reglas de marca que medicion.
+    async fn destino_conversion(
+        &self,
+        empresa: EmpresaId,
+        id: CampanaId,
+    ) -> Result<Option<campanas_api::DestinoConversion>, ErrorAlmacen> {
+        if self.empresas.estado(empresa).await? != Some(EstadoEmpresa::Activa) {
+            return Ok(None);
+        }
+        let Some(campana) = self.leer.campana(empresa, id).await? else {
+            return Ok(None);
+        };
+        let Some(cuenta) = campana.cuenta else {
+            return Ok(None);
+        };
+        let Some(landing) = self.leer.landing(empresa, id).await? else {
+            return Ok(None);
+        };
+        if landing.datos.consentimiento.is_none() {
+            return Ok(None);
+        }
+        Ok(self
+            .pixel_autorizado(empresa, &campana, landing.datos.pixel)
+            .await?
+            .map(|(pixel, _)| campanas_api::DestinoConversion { cuenta, pixel }))
+    }
+}
+
 impl<G, L, P, F, X, E, A> PaginasPublicas for ServicioPublico<G, L, P, F, X, E, A>
 where
     G: GuardarCampanas,
@@ -193,21 +258,12 @@ where
         let Some(campana) = self.leer.campana(empresa, id).await? else {
             return Ok(None);
         };
-        let recurso = match (landing.datos.pixel, campana.cuenta) {
-            (Some(pixel), _) => Some(pixel),
-            (_, Some(cuenta)) => self.anuncios.cuenta(empresa, cuenta).await?.and_then(|c| c.pixel),
-            _ => None,
-        };
-        let Some(recurso) = recurso else { return Ok(None) };
-        let Some(pixel) = self.anuncios.pixel(empresa, recurso).await? else {
+        let Some((_, pixel)) = self
+            .pixel_autorizado(empresa, &campana, landing.datos.pixel)
+            .await?
+        else {
             return Ok(None);
         };
-        if let Some(marca) = pixel.marca {
-            let productos = self.productos.marcas_de(empresa, &[campana.producto]).await?;
-            if !productos.contains(&(campana.producto, marca)) {
-                return Ok(None);
-            }
-        }
         let etapas = landing
             .datos
             .etapas
@@ -219,7 +275,7 @@ where
             })
             .collect();
         Ok(Some(MedicionPublica {
-            pixel: pixel.id_meta,
+            pixel,
             prefijo,
             etapas,
             prueba: prueba.is_some(),
@@ -312,6 +368,8 @@ where
             marca,
             producto: c.producto,
             fecha_evento: c.fecha_evento,
+            cuenta: c.cuenta,
+            pixel: landing.datos.pixel,
             codigo: c.codigo,
             consentimiento: landing.datos.consentimiento.map(|k| ConsentimientoPublico {
                 version: k.version().to_owned(),

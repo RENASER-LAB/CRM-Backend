@@ -7,6 +7,22 @@ use kernel::{CampanaId, CoberturaConsentimiento, EmpresaId, ErrorAlmacen, MarcaI
 use std::future::Future;
 use uuid::Uuid;
 
+/// El Pixel de la landing o el de su cuenta, ya comprobado contra la marca del producto.
+pub struct DestinoConversion {
+    pub cuenta: Uuid,
+    pub pixel: Uuid,
+}
+
+/// Comprueba de nuevo la empresa y la campaña antes de entregar una conversión pendiente.
+pub trait LeerDestinoConversion: Send + Sync {
+    /// Sin empresa activa, casilla declarada o Pixel autorizado, la conversión no se envía.
+    fn destino_conversion(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+    ) -> impl Future<Output = Result<Option<DestinoConversion>, ErrorAlmacen>> + Send;
+}
+
 /// Lo que el receptor necesita de una campaña para registrar a alguien. Nunca sale del servidor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DatosDeRegistro {
@@ -15,6 +31,8 @@ pub struct DatosDeRegistro {
     pub marca: MarcaId,
     pub producto: Uuid,
     pub fecha_evento: Option<Uuid>,
+    pub cuenta: Option<Uuid>,
+    pub pixel: Option<Uuid>,
     pub codigo: String,
     /// La casilla de la landing; `None` si no la declaró (sin ella no se registra nada).
     pub consentimiento: Option<ConsentimientoPublico>,
