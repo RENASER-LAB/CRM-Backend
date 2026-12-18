@@ -20,4 +20,4 @@ Rigen la [024](../024-campanas-landings-leads/spec.md) y su plan §10 y §16. No
 ## Aclaraciones
 
 - El trabajo local aprobado cubre las cuatro operaciones de B3 sobre la rama de ensayo. El acceso a los orígenes de red se limita al simulador. Las demás tareas y las decisiones de producción permanecen separadas.
-- A37 y A79 se prueban por separado. Para un formulario sin campaña identificable, el contrato de Seguimiento exige consentimiento. Se consultó al dueño el origen de esa evidencia. Se aísla esta variante y se avanza con el rechazo sin declaración de campaña conocida, la verificación del origen, la cola y las lecturas, cuyo comportamiento ya está definido.
+- Decisión de Ricardo del 18 de diciembre para A37 y A79. Si el formulario no tiene campaña identificable, se conserva el aviso hasta 90 días sin crear lead. Al vincular una campaña con consentimiento, se reprocesa sin duplicar el lead.

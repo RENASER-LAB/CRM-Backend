@@ -223,7 +223,7 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
     `(proveedor, id_externo)`, se responde 200 sin esperar y un trabajador supervisado lo procesa con reintentos y tope. Es
     común: Chats registra el suyo para los mensajes.
 32. **024-R32** Lead Ads: con el `leadgen_id` el procesador pide los datos de la persona a la Graph API (simulada en local con el token de la integración) y los entrega a seguimiento con `via = FormularioMeta`, `id_externo = leadgen_id` y la campaña que
-    corresponda al formulario; sin campaña, el lead entra **sin atribuir** y queda anotado. **El consentimiento lo declara la campaña** (dueño, 2026-12-17): al crear una campaña con formulario de Meta, el equipo copia el texto que puso en Meta
+    corresponda al formulario; sin campaña, se retiene el aviso hasta 90 días sin crear lead y se reprocesa al vincular una campaña con consentimiento (dueño, 2026-12-18). **El consentimiento lo declara la campaña** (dueño, 2026-12-17): al crear una campaña con formulario de Meta, el equipo copia el texto que puso en Meta
     y marca qué cubre, en su fila de `landings` (sin página); **sin eso la campaña no recibe leads de Meta**. Un aviso que llega de una campaña que todavía no lo declaró **no se pierde en silencio**: queda con su motivo visible
     (`sin_consentimiento_declarado`) y **se reprocesa cuando se declare**, dentro de la retención de 90 días.
 33. **024-R33** Conversions API (simulada): al **completarse** un registro calificado (y no ser de prueba), el receptor escribe en `eventos_salida` `Lead` y `CompleteRegistration` con **los mismos `event_ids` que usó el
@@ -312,7 +312,7 @@ cuando se incorpore el empaquetado de B2. La cobertura de cada bloque exige tamb
 - **A34** El `GET` de verificación devuelve el reto solo con el token correcto.
 - **A35** Un aviso sin firma, con firma ajena o con un byte cambiado da 401 y no se guarda.
 - **A36** El mismo aviso cinco veces a la vez se guarda una sola vez.
-- **A37** Un `leadgen` con campaña ligada entra a seguimiento con origen `formulario_meta`; sin campaña, entra sin atribuir.
+- **A37** Un `leadgen` con campaña ligada entra a seguimiento con origen `formulario_meta`; sin campaña, el aviso se conserva hasta 90 días y se reprocesa al vincular una campaña con consentimiento.
 - **A38** La Conversions API falsa recibe `Lead` y `CompleteRegistration` desde `eventos_salida` con los mismos `event_ids` del registro, con teléfono y correo en hash, una sola vez aunque se reintente (`UNIQUE (empresa_id, tipo, entidad_id)`); un registro de prueba o sin consentimiento no escribe nada; al enviarse se quita el contenido personal.
 - **A39** Una empresa suspendida no admite cambios: el aviso queda con error `empresa_suspendida`.
 
@@ -540,7 +540,7 @@ preguntas 1 a 7 aprueban crates y herramientas (versiones leídas con `cargo inf
 18. **Contador `/r?c=`:** fuera de esta spec.
 19. **Empresa de una landing pública:** tabla global `landings_publicas` (y `cuentas_externas` para los avisos de Meta), solo con identificadores.
 20. **Módulos:** los cinco (`anuncios`, `campanas`, `generador`, `webhooks`, `captacion`).
-21. **Formulario de Meta a campaña:** tabla `campana_formularios_meta`; sin ella, el lead entra «sin atribuir».
+21. **Formulario de Meta a campaña**. Actualización del dueño del 18 de diciembre. Sin vínculo, conservar el aviso hasta 90 días y reprocesarlo al vincular una campaña con consentimiento. Véanse R32 y A37.
 22. **Publicar una campaña:** lo de R11; la condición del bot queda como gancho (no se exige).
 23. **Retención:** avisos de webhooks procesados, 90 días; etapas del recorrido y pruebas recibidas, 180 días; solo copia exacta de avisos con firma válida.
 24. **Secretos de Meta:** App Secret y verify token en variables de entorno (`config::Config`); `secreto_ref` apunta a una variable o archivo local; el gestor de secretos se decide antes de desplegar.
