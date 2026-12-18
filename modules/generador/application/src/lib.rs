@@ -115,6 +115,7 @@ pub trait Puertos: Send + Sync {
     /// Prepara el paquete del kit fuera de la base.
     fn empaquetar(
         &self,
+        empresa: EmpresaId,
         contexto: Value,
         fuentes: BTreeMap<String, String>,
         avisos: Vec<String>,
@@ -242,7 +243,12 @@ impl<P: Puertos> Servicio<P> {
         self.avanzar(t, "revisando").await?;
         let paquete = self
             .0
-            .empaquetar(m.contexto.clone(), fuentes, t.informe.avisos.clone())
+            .empaquetar(
+                t.destino.empresa,
+                m.contexto.clone(),
+                fuentes,
+                t.informe.avisos.clone(),
+            )
             .await?;
         let actor = self.0.actor(t.usuario).await?;
         let vigente = self

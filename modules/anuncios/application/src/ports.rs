@@ -51,6 +51,8 @@ pub struct VistaRecurso {
     pub texto: Option<String>,
     pub detalle: Option<String>,
     pub tiene_permiso: bool,
+    pub padre_id: Option<RecursoId>,
+    pub tiene_archivo: bool,
 }
 
 /// Lo que cambia de una cuenta: cada campo `None` queda igual; `pixel: Some(None)` le quita el Pixel.

@@ -9011,6 +9011,14 @@
                   "indicaciones": {
                     "type": "string",
                     "maxLength": 5000
+                  },
+                  "fotos": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
                   }
                 },
                 "required": [
@@ -15622,13 +15630,25 @@
           },
           "tiene_permiso": {
             "type": "boolean"
+          },
+          "padre_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "tiene_archivo": {
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "tipo",
           "nombre",
-          "tiene_permiso"
+          "tiene_permiso",
+          "padre_id",
+          "tiene_archivo"
         ]
       },
       "CrearRecurso": {

@@ -16,13 +16,13 @@ const SQL_CUENTAS: &str = "SELECT id, plataforma, nombre, id_externo, estado, pi
 const SQL_CUENTA: &str = "SELECT id, plataforma, nombre, id_externo, estado, pixel_recurso_id
     FROM anuncios.cuentas_anuncios WHERE empresa_id = $1 AND id = $2";
 const SQL_RECURSOS: &str = "SELECT id, marca_id, tipo, nombre, texto, detalle,
-    (tiene_permiso AND (permiso_vence_el IS NULL OR permiso_vence_el>=CURRENT_DATE)) AS tiene_permiso
+    (tiene_permiso AND (permiso_vence_el IS NULL OR permiso_vence_el>=CURRENT_DATE)) AS tiene_permiso, padre_id, archivo_id IS NOT NULL AS tiene_archivo
     FROM anuncios.recursos WHERE empresa_id = $1 AND marca_id = $2 ORDER BY id DESC LIMIT 500";
 const SQL_RECURSO: &str = "SELECT id, marca_id, tipo, nombre, texto, detalle,
-    (tiene_permiso AND (permiso_vence_el IS NULL OR permiso_vence_el>=CURRENT_DATE)) AS tiene_permiso
+    (tiene_permiso AND (permiso_vence_el IS NULL OR permiso_vence_el>=CURRENT_DATE)) AS tiene_permiso, padre_id, archivo_id IS NOT NULL AS tiene_archivo
     FROM anuncios.recursos WHERE empresa_id = $1 AND id = $2";
 const SQL_PIXEL: &str = "SELECT id, marca_id, tipo, nombre, texto, detalle,
-    (tiene_permiso AND (permiso_vence_el IS NULL OR permiso_vence_el>=CURRENT_DATE)) AS tiene_permiso
+    (tiene_permiso AND (permiso_vence_el IS NULL OR permiso_vence_el>=CURRENT_DATE)) AS tiene_permiso, padre_id, archivo_id IS NOT NULL AS tiene_archivo
     FROM anuncios.recursos WHERE empresa_id = $1 AND id = $2 AND tipo = 'pixel_meta'";
 
 #[derive(FromRow)]
@@ -57,6 +57,8 @@ struct FilaRecurso {
     texto: Option<String>,
     detalle: Option<String>,
     tiene_permiso: bool,
+    padre_id: Option<Uuid>,
+    tiene_archivo: bool,
 }
 
 impl From<FilaRecurso> for VistaRecurso {
@@ -69,6 +71,8 @@ impl From<FilaRecurso> for VistaRecurso {
             texto: f.texto,
             detalle: f.detalle,
             tiene_permiso: f.tiene_permiso,
+            padre_id: f.padre_id.map(RecursoId::desde),
+            tiene_archivo: f.tiene_archivo,
         }
     }
 }
@@ -190,6 +194,33 @@ impl anuncios_api::LeerPonentes for LecturaAnunciosPg {
                 nombre,
                 texto,
                 detalle,
+            })
+            .collect())
+    }
+}
+
+impl anuncios_api::LeerFotos for LecturaAnunciosPg {
+    /// La lista de fotos conserva el orden del pedido sin incluir enlaces ni referencias de terceros.
+    async fn fotos(
+        &self,
+        empresa: EmpresaId,
+        marca: MarcaId,
+        ids: &[Uuid],
+    ) -> Result<Vec<anuncios_api::Foto>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas=sqlx::query_as::<_,(Uuid,Uuid,Option<Uuid>,String)>(
+            "SELECT id,archivo_id,padre_id,nombre FROM anuncios.recursos WHERE empresa_id=$1 AND marca_id=$2
+              AND tipo='foto' AND id=ANY($3) AND archivo_id IS NOT NULL AND tiene_permiso
+              AND (permiso_vence_el IS NULL OR permiso_vence_el>=CURRENT_DATE) ORDER BY array_position($3,id)")
+            .bind(empresa.valor()).bind(marca.valor()).bind(ids).fetch_all(&mut *tx).await.map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(filas
+            .into_iter()
+            .map(|(id, archivo, ponente, nombre)| anuncios_api::Foto {
+                id,
+                archivo,
+                ponente,
+                nombre,
             })
             .collect())
     }

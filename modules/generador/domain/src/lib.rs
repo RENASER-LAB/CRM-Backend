@@ -16,6 +16,8 @@ pub struct Seleccion {
     #[serde(default)]
     pub origen: Option<Origen>,
     pub ponentes: Vec<Uuid>,
+    #[serde(default)]
+    pub fotos: Vec<Uuid>,
     pub indicaciones: String,
 }
 
@@ -29,6 +31,9 @@ impl Seleccion {
             || self.ponentes.iter().collect::<HashSet<_>>().len() != self.ponentes.len()
         {
             return Err(Dato("ponentes", "Elige al menos un ponente y evita repetirlo."));
+        }
+        if self.fotos.iter().collect::<HashSet<_>>().len() != self.fotos.len() {
+            return Err(Dato("fotos", "Evita repetir una foto."));
         }
         if self.indicaciones.chars().count() > 5000 || self.indicaciones.contains('\0') {
             return Err(Dato(
@@ -66,9 +71,9 @@ impl Seleccion {
             "#4fb3ff"
         };
         let piezas = if estilos.contains(&"energia") {
-            "{{ BotonRegistro() }}{{ Ponente() }}{{ Sesiones() }}{{ Registro() }}"
+            "{{ BotonRegistro() }}{{ Ponente() }}{{ Sesiones() }}{{ Imagen() }}{{ Registro() }}"
         } else {
-            "{{ BotonRegistro() }}{{ Sesiones() }}{{ Ponente() }}{{ Registro() }}"
+            "{{ BotonRegistro() }}{{ Sesiones() }}{{ Ponente() }}{{ Imagen() }}{{ Registro() }}"
         };
         BTreeMap::from([
             ("landing/index.html".into(), piezas.into()),
@@ -133,6 +138,7 @@ mod pruebas {
         let mut seleccion = Seleccion {
             origen: None,
             ponentes: vec![Uuid::nil()],
+            fotos: Vec::new(),
             indicaciones: "Estilos: claros,premium,energia\n<script>".into(),
         };
         assert_eq!(seleccion.estilos(), vec!["claros", "energia"]);

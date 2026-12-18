@@ -1297,6 +1297,34 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{anterior}");
     let previo = format!("{ruta}/{}", anterior["id"].as_str().unwrap());
+    // Revocación antes de que el trabajador tome el pedido.
+    let (s, revocado, _) = pedir_como(
+        &app,
+        Some(&e.admin),
+        Method::POST,
+        &recursos,
+        Some(json!({"tipo":"ponente","nombre":"Renzo","texto":"Taller","tiene_permiso":true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{revocado}");
+    let (s, pendiente, _) = pedir_como(
+        &app,
+        Some(&e.admin),
+        Method::POST,
+        &ruta,
+        Some(json!({"clave":Uuid::now_v7(),"ponentes":[revocado["id"]]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{pendiente}");
+    let empresa = kernel::EmpresaId::desde(e.empresa.parse().unwrap());
+    let mut tx = plataforma::bd::transaccion_de(&pool, empresa).await.unwrap();
+    sqlx::query("UPDATE anuncios.recursos SET tiene_permiso=false WHERE empresa_id=$1 AND id=$2")
+        .bind(empresa.valor())
+        .bind(revocado["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
     let (cerrar, aviso) = tokio::sync::watch::channel(false);
     let (app, trabajador) = configurar(Some(aviso));
     // Aceptación: 031-R3
@@ -1305,6 +1333,19 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     assert_eq!(fin["etapa"], "listo");
     let obsoleto = esperar_generacion(&app, &e.admin, &previo).await;
     assert_eq!(obsoleto["estado"], "fallido", "{obsoleto}");
+    let sin_permiso = esperar_generacion(
+        &app,
+        &coord,
+        &format!("{ruta}/{}", pendiente["id"].as_str().unwrap()),
+    )
+    .await;
+    assert_eq!(sin_permiso["estado"], "fallido", "{sin_permiso}");
+    assert!(
+        sin_permiso["motivo"]
+            .as_str()
+            .unwrap()
+            .contains("permiso vigente")
+    );
     let (s, zip) = crudo(
         &app,
         Method::GET,
@@ -1381,7 +1422,94 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     assert!(actual.contains("class=\"rn-claros "));
     let (_, vigente) = crudo(&app, Method::GET, &publico(""), None, None, vec![]).await;
     assert!(vigente == portada);
+    comprobar_fotos(&app, &pool, &dir, &e, &ruta, &ponente).await;
     cerrar.send(true).unwrap();
     trabajador.unwrap().await.unwrap();
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Una foto de prueba de la 012, registrada por la API de archivos y enlazada al recurso de la marca.
+async fn fotos_de_prueba(pool: &PgPool, dir: &std::path::Path, e: &Equipo) -> Vec<Uuid> {
+    use archivos_outbound::{AlmacenEnDisco, EscrituraArchivosPg};
+    const PNG_1X1: [u8; 69] = [
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00,
+        0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde, 0x00,
+        0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x38, 0x21, 0xa0, 0x07, 0x00, 0x02, 0xaa,
+        0x01, 0x07, 0x82, 0x25, 0x9a, 0xee, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60,
+        0x82,
+    ];
+    let empresa = kernel::EmpresaId::desde(e.empresa.parse().unwrap());
+    let archivo = archivos_application::ServicioComandosArchivos::nuevo(
+        EscrituraArchivosPg::nuevo(pool.clone()),
+        EscrituraArchivosPg::nuevo(pool.clone()),
+        AlmacenEnDisco::nuevo(dir),
+        std::num::NonZeroU64::new(1024).unwrap(),
+    )
+    .guardar_con_detalle(empresa, &PNG_1X1, "image/png", None)
+    .await
+    .unwrap();
+    let mut tx = plataforma::bd::transaccion_de(pool, empresa).await.unwrap();
+    let ids = sqlx::query_scalar(
+        "INSERT INTO anuncios.recursos (empresa_id,marca_id,tipo,nombre,archivo_id,tiene_permiso)
+        VALUES ($1,$2,'foto','Aula',$3,true),($1,$2,'foto','Escenario',$3,true) RETURNING id",
+    )
+    .bind(empresa.valor())
+    .bind(e.marca.parse::<Uuid>().unwrap())
+    .bind(archivo.id.valor())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    ids
+}
+
+/// Las fotos sin permiso se rechazan antes de encolar. El kit incrusta las autorizadas incluso sin conexión.
+async fn comprobar_fotos(
+    app: &Router,
+    pool: &PgPool,
+    dir: &std::path::Path,
+    e: &Equipo,
+    c: &str,
+    ponente: &Value,
+) {
+    let fotos = fotos_de_prueba(pool, dir, e).await;
+    let enviar = || {
+        pedir_como(
+            app,
+            Some(&e.admin),
+            Method::POST,
+            c,
+            Some(json!({"clave":Uuid::now_v7(),"ponentes":[ponente["id"]],"fotos":fotos})),
+        )
+    };
+    let (s, r, _) = enviar().await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{r}");
+    let t = esperar_generacion(app, &e.admin, &format!("{c}/{}", r["id"].as_str().unwrap())).await;
+    if std::process::Command::new("ffmpeg")
+        .arg("-version")
+        .output()
+        .is_ok()
+    {
+        assert_eq!(t["estado"], "terminado", "{t}");
+        let vista = format!(
+            "{}/landing/vista-previa",
+            c.strip_suffix("/generaciones").unwrap()
+        );
+        let (_, html) = crudo(app, Method::GET, &vista, None, Some(&e.admin), vec![]).await;
+        assert!(html.contains("data:image/webp,") && html.contains("data-rn-carrusel"));
+        assert!(html.contains("Aula") && html.contains("Escenario"));
+    } else {
+        assert_eq!(t["estado"], "fallido", "{t}");
+    }
+    let empresa = kernel::EmpresaId::desde(e.empresa.parse().unwrap());
+    let mut tx = plataforma::bd::transaccion_de(pool, empresa).await.unwrap();
+    sqlx::query("UPDATE anuncios.recursos SET permiso_vence_el=CURRENT_DATE-1 WHERE empresa_id=$1 AND id=$2")
+        .bind(empresa.valor())
+        .bind(fotos[0])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (s, r, _) = enviar().await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{r}");
 }

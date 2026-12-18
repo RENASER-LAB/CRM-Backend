@@ -64,6 +64,8 @@ struct Pedido {
     clave: Uuid,
     ponentes: Vec<Uuid>,
     #[serde(default)]
+    fotos: Vec<Uuid>,
+    #[serde(default)]
     indicaciones: String,
 }
 
@@ -133,6 +135,7 @@ async fn pedir<P: Puertos>(
     let accion = Accion::Generar(Seleccion {
         origen: None,
         ponentes: p.ponentes,
+        fotos: p.fotos,
         indicaciones: p.indicaciones,
     });
     let t = s

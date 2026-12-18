@@ -10,6 +10,7 @@ use std::{
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 const PAGINA: usize = 500 * 1024;
+const PORTADA: usize = 1536 * 1024;
 const PAQUETE: usize = 30 * 1024 * 1024;
 const INVALIDA: Error = Error::Dato("diseno", "La página no pasó la revisión del kit.");
 
@@ -20,9 +21,10 @@ fn revisar(c: &Value, sitio: &BTreeMap<String, Vec<u8>>) -> Result<(), Error> {
             return Err(INVALIDA);
         }
     }
-    for pagina in sitio.values() {
+    for (ruta, pagina) in sitio {
+        let tope = if ruta == "index.html" { PORTADA } else { PAGINA };
         let html = std::str::from_utf8(pagina).map_err(|_| INVALIDA)?;
-        if html.len() > PAGINA
+        if html.len() > tope
             || !html.contains("data-kit=\"base\"")
             || !html.contains("data-kit=\"seguimiento\"")
             || !html.contains("data-kit=\"pie\"")
@@ -90,16 +92,17 @@ pub(super) fn extraer(bytes: Vec<u8>, archivo: Archivo) -> Result<Vec<u8>, Error
         Archivo::Gracias => "gracias/index.html",
     };
     let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| INVALIDA)?;
+    let tope = if ruta == "index.html" { PORTADA } else { PAGINA };
     let pagina = zip.by_name(ruta).map_err(|_| INVALIDA)?;
-    if pagina.size() > PAGINA as u64 || pagina.compression() != CompressionMethod::Stored {
+    if pagina.size() > tope as u64 || pagina.compression() != CompressionMethod::Stored {
         return Err(INVALIDA);
     }
     let mut html = Vec::new();
     pagina
-        .take(PAGINA as u64 + 1)
+        .take(tope as u64 + 1)
         .read_to_end(&mut html)
         .map_err(|_| INVALIDA)?;
-    if html.len() > PAGINA {
+    if html.len() > tope {
         return Err(INVALIDA);
     }
     Ok(html)

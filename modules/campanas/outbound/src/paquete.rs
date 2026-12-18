@@ -2,7 +2,7 @@
 use std::io::{Cursor, Read};
 use zip::{CompressionMethod, ZipArchive};
 
-/// La entrada de una página nunca puede exceder los 500 KB del kit.
+/// La portada admite hasta 1,5 MB y las demás páginas hasta 500 KB.
 pub fn recurso_web(bytes: Vec<u8>, tipo: String, ruta: &str) -> Option<(Vec<u8>, String)> {
     let entrada = match ruta {
         "index.html" => "index.html",
@@ -17,12 +17,17 @@ pub fn recurso_web(bytes: Vec<u8>, tipo: String, ruta: &str) -> Option<(Vec<u8>,
     if tipo != "application/zip" || bytes.len() > 30 * 1024 * 1024 {
         return None;
     }
+    let tope = if entrada == "index.html" {
+        1536 * 1024
+    } else {
+        500 * 1024
+    };
     let mut zip = ZipArchive::new(Cursor::new(bytes)).ok()?;
     let f = zip.by_name(entrada).ok()?;
-    if f.compression() != CompressionMethod::Stored || f.size() > 500 * 1024 {
+    if f.compression() != CompressionMethod::Stored || f.size() > tope {
         return None;
     }
     let mut contenido = Vec::new();
-    f.take(500 * 1024 + 1).read_to_end(&mut contenido).ok()?;
-    (contenido.len() <= 500 * 1024).then_some((contenido, "text/html".into()))
+    f.take(tope + 1).read_to_end(&mut contenido).ok()?;
+    (contenido.len() as u64 <= tope).then_some((contenido, "text/html".into()))
 }

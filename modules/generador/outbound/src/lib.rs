@@ -1,4 +1,5 @@
 //! Composición del generador de ensayo mediante las API públicas de los módulos.
+mod fotos;
 mod kit;
 mod paquete;
 mod trabajos;
@@ -8,7 +9,7 @@ use campanas_api::generacion::{Entrega, ParaGenerar};
 use eventos_api::LeerSesiones;
 use generador_application::{Archivo, Cambio, Destino, Error, Material, Puertos, Seleccion, Trabajo};
 use ia_api::landings::{ColaPaginas, Pedido};
-use kernel::{Actor, Autor, CampanaId, ErrorAlmacen, EventoAuditoria, UsuarioId};
+use kernel::{Actor, Autor, CampanaId, EmpresaId, ErrorAlmacen, EventoAuditoria, UsuarioId};
 use plataforma::bd::{error_almacen, transaccion_de};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -24,7 +25,8 @@ pub fn migraciones() -> sqlx::migrate::Migrator {
     sqlx::migrate!("./migrations")
 }
 
-pub struct Servicios<C, A, E, I, U, V, M> {
+pub struct Servicios<C, A, E, I, U, V, M, F> {
+    pub archivos: Option<Arc<F>>,
     pub ventas: Arc<V>,
     pub marcas: M,
     pub campanas: Arc<C>,
@@ -70,13 +72,14 @@ async fn anotar(
 
 impl<
     C: ParaGenerar,
-    A: LeerPonentes,
+    A: LeerPonentes + anuncios_api::LeerFotos,
+    F: archivos_api::LeerArchivo,
     E: LeerSesiones,
     I: ColaPaginas,
     U: ConsultaPersonas,
     V: ventas_api::ConsultaVentas,
     M: empresas_api::ConsultaMarcas,
-> Puertos for Servicios<C, A, E, I, U, V, M>
+> Puertos for Servicios<C, A, E, I, U, V, M, F>
 {
     /// Pide solo recursos vigentes de la marca en el orden exacto de selección.
     async fn material(
@@ -135,6 +138,28 @@ impl<
                 .map(|p| json!({"id":p.id,"nombre":p.nombre,"texto":p.texto,"detalle":p.detalle,"fotos":[]}))
                 .collect(),
         );
+        if !s.fotos.is_empty() {
+            let fotos = self.anuncios.fotos(d.empresa, c.marca, &s.fotos).await?;
+            if fotos.iter().map(|f| f.id).ne(s.fotos.iter().copied())
+                || fotos
+                    .iter()
+                    .any(|f| f.ponente.is_some_and(|p| !s.ponentes.contains(&p)))
+            {
+                return Err(Error::Dato(
+                    "fotos",
+                    "Elige fotos autorizadas de la marca o de los ponentes seleccionados.",
+                ));
+            }
+            m.contexto["fotos"] = Value::Array(
+                fotos
+                    .into_iter()
+                    .map(|f| {
+                        json!({"src":format!("fotos/{}.webp",f.id),
+                "alt":f.nombre,"archivo":f.archivo,"ponente":f.ponente})
+                    })
+                    .collect(),
+            );
+        }
         let fechas = self
             .eventos
             .sesiones(d.empresa, c.producto, c.fecha_evento)
@@ -233,10 +258,17 @@ impl<
     /// Componer HTML y generar el ZIP son operaciones de CPU.
     async fn empaquetar(
         &self,
-        contexto: Value,
+        empresa: EmpresaId,
+        mut contexto: Value,
         fuentes: BTreeMap<String, String>,
         avisos: Vec<String>,
     ) -> Result<Vec<u8>, Error> {
+        tokio::time::timeout(
+            std::time::Duration::from_secs(75),
+            fotos::preparar(&mut contexto, empresa, self.archivos.as_deref()),
+        )
+        .await
+        .map_err(|_| Error::Dato("fotos", "Se agotó el tiempo de preparación de las fotos."))??;
         tokio::task::spawn_blocking(move || paquete::armar(&contexto, fuentes, avisos))
             .await
             .map_err(|_| ErrorAlmacen::NoDisponible)?

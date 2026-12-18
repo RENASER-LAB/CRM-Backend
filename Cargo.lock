@@ -1300,7 +1300,6 @@ dependencies = [
  "kernel",
  "serde",
  "serde_json",
- "thiserror 2.0.21",
  "time",
  "tokio",
  "uuid",
@@ -1310,11 +1309,8 @@ dependencies = [
 name = "generador-domain"
 version = "0.1.0"
 dependencies = [
- "kernel",
  "serde",
  "serde_json",
- "thiserror 2.0.21",
- "time",
  "uuid",
 ]
 
@@ -1346,7 +1342,6 @@ dependencies = [
  "kernel",
  "minijinja",
  "plataforma",
- "serde",
  "serde_json",
  "sha2 0.11.3",
  "sqlx",

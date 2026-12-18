@@ -20,12 +20,11 @@ ventas-api.workspace = true
 archivos-api.workspace = true
 minijinja.workspace = true
 zip.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 time.workspace = true
 uuid.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["process", "io-util"] }
 sha2.workspace = true
 hex.workspace = true
 

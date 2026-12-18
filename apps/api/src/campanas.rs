@@ -163,6 +163,7 @@ type Generador = generador_application::Servicio<
         PersonasConMarcas,
         ServicioConsultasVentas<LecturaVentasPg>,
         crate::ConsultasDeMarcas,
+        LeerArchivos,
     >,
 >;
 
@@ -246,6 +247,7 @@ pub fn servicios_de_campanas(
         }),
     });
     let servicio = Arc::new(generador_application::Servicio(generador_outbound::Servicios {
+        archivos: paginas(pool, dir_archivos).0.map(|p| p.leer),
         ventas: Arc::clone(&ventas),
         marcas: crate::ServicioConsultasMarcas::nuevo(
             crate::LecturaMarcasPg::nuevo(pool.clone()),

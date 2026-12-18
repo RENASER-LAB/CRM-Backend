@@ -91,3 +91,21 @@ pub trait LeerPonentes: Send + Sync {
         ids: &[Uuid],
     ) -> impl Future<Output = Result<Vec<Ponente>, ErrorAlmacen>> + Send;
 }
+
+/// Referencias autorizadas para el kit. No devuelve una URL externa.
+pub struct Foto {
+    pub id: Uuid,
+    pub archivo: Uuid,
+    pub ponente: Option<Uuid>,
+    pub nombre: String,
+}
+
+pub trait LeerFotos: Send + Sync {
+    /// Fotos con archivo y permiso vigente en esta marca.
+    fn fotos(
+        &self,
+        empresa: EmpresaId,
+        marca: MarcaId,
+        ids: &[Uuid],
+    ) -> impl Future<Output = Result<Vec<Foto>, ErrorAlmacen>> + Send;
+}

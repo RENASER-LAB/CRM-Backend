@@ -119,6 +119,8 @@ pub(crate) struct RecursoRespuesta {
     texto: Option<String>,
     detalle: Option<String>,
     tiene_permiso: bool,
+    padre_id: Option<Uuid>,
+    tiene_archivo: bool,
 }
 
 impl From<VistaRecurso> for RecursoRespuesta {
@@ -131,6 +133,8 @@ impl From<VistaRecurso> for RecursoRespuesta {
             texto: v.texto,
             detalle: v.detalle,
             tiene_permiso: v.tiene_permiso,
+            padre_id: v.padre_id.map(|id| id.valor()),
+            tiene_archivo: v.tiene_archivo,
         }
     }
 }
