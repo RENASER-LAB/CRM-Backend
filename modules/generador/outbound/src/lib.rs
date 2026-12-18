@@ -1,1 +1,227 @@
-//! Generación de páginas desde la campaña y el material aprobado (spec 031).
+//! Composición del generador de ensayo mediante las API públicas de los módulos.
+mod kit;
+mod paquete;
+mod trabajos;
+
+use anuncios_api::LeerPonentes;
+use campanas_api::generacion::{Entrega, ParaGenerar};
+use eventos_api::LeerSesiones;
+use generador_application::{Archivo, Cambio, Destino, Error, Material, Puertos, Seleccion, Trabajo};
+use ia_api::landings::{ColaPaginas, Pedido};
+use kernel::{Actor, Autor, CampanaId, ErrorAlmacen, EventoAuditoria, UsuarioId};
+use plataforma::bd::{error_almacen, transaccion_de};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use std::{collections::BTreeMap, sync::Arc};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use usuarios_api::ConsultaPersonas;
+use uuid::Uuid;
+
+pub const ESQUEMA: &str = "generador";
+
+/// Solo la auditoría pertenece al generador.
+pub fn migraciones() -> sqlx::migrate::Migrator {
+    sqlx::migrate!("./migrations")
+}
+
+pub struct Servicios<C, A, E, I, U> {
+    pub campanas: Arc<C>,
+    pub anuncios: A,
+    pub eventos: E,
+    pub cola: I,
+    pub usuarios: Arc<U>,
+    pub pool: PgPool,
+}
+
+/// La consulta y el trabajador comparten los errores de acceso a campañas.
+fn traducir(e: campanas_api::generacion::Error) -> Error {
+    use campanas_api::generacion::Error as Falla;
+    match e {
+        Falla::SinPermiso => Error::SinPermiso,
+        Falla::Conflicto => Error::Conflicto,
+        Falla::NoExiste => Error::NoExiste,
+        Falla::Incompleta => Error::Dato("landing", "Guarda la página de la campaña antes de generar."),
+        Falla::Almacen(e) => Error::Almacen(e),
+    }
+}
+
+/// La hora del evento conserva una zona explícita para que el kit pueda formatearla.
+fn hora(t: OffsetDateTime) -> Result<String, Error> {
+    t.format(&Rfc3339)
+        .map_err(|_| Error::Dato("fecha_evento_id", "La hora no se puede mostrar."))
+}
+
+/// Anota solo la operación y la referencia, sin datos personales ni indicaciones.
+async fn anotar(
+    pool: &PgPool,
+    actor: &Actor,
+    d: Destino,
+    id: Uuid,
+    accion: &'static str,
+) -> Result<(), ErrorAlmacen> {
+    let mut tx = transaccion_de(pool, d.empresa).await?;
+    let evento = EventoAuditoria::nuevo(d.empresa, Autor::equipo(actor), accion, "generacion").sobre(id);
+    plataforma::auditoria::insertar(&mut tx, plataforma::sql_insertar_auditoria!("generador"), &evento)
+        .await?;
+    tx.commit().await.map_err(error_almacen)
+}
+
+impl<C: ParaGenerar, A: LeerPonentes, E: LeerSesiones, I: ColaPaginas, U: ConsultaPersonas> Puertos
+    for Servicios<C, A, E, I, U>
+{
+    /// Pide solo recursos vigentes de la marca en el orden exacto de selección.
+    async fn material(
+        &self,
+        actor: &Actor,
+        d: Destino,
+        seleccion: Option<&Seleccion>,
+        escritura: bool,
+    ) -> Result<Material, Error> {
+        let c = self
+            .campanas
+            .datos(actor, d.empresa, CampanaId::desde(d.campana), escritura)
+            .await
+            .map_err(traducir)?;
+        let mut m = Material {
+            version: c.version,
+            anterior: c.anterior,
+            contexto: serde_json::from_str(&c.contexto).map_err(trabajos::formato)?,
+        };
+        let Some(s) = seleccion else { return Ok(m) };
+        let ponentes = self.anuncios.autorizados(d.empresa, c.marca, &s.ponentes).await?;
+        if ponentes.iter().map(|p| p.id).ne(s.ponentes.iter().copied()) {
+            return Err(Error::Dato(
+                "ponentes",
+                "Elige ponentes de esta marca con permiso vigente.",
+            ));
+        }
+        m.contexto["ponentes"] = Value::Array(
+            ponentes
+                .into_iter()
+                .map(|p| json!({"id":p.id,"nombre":p.nombre,"texto":p.texto,"detalle":p.detalle,"fotos":[]}))
+                .collect(),
+        );
+        let fechas = self
+            .eventos
+            .sesiones(d.empresa, c.producto, c.fecha_evento)
+            .await?;
+        if fechas.is_empty() && c.fecha_evento.is_some() {
+            return Err(Error::Dato(
+                "fecha_evento_id",
+                "La fecha no corresponde al producto.",
+            ));
+        }
+        let ahora = OffsetDateTime::now_utc();
+        let mut sesiones = Vec::new();
+        for f in fechas {
+            if f.inicia_en <= ahora {
+                return Err(Error::Dato("fecha_evento_id", "Elige una sesión futura."));
+            }
+            sesiones.push(
+                json!({"inicia_en":hora(f.inicia_en)?,"termina_en":f.termina_en.map(hora).transpose()?,
+                "modalidad":f.modalidad,"lugar":f.lugar}),
+            );
+        }
+        m.contexto["sesiones"] = Value::Array(sesiones);
+        m.contexto["estilos"] = json!(s.estilos());
+        Ok(m)
+    }
+
+    /// Las membresías de la solicitud pueden haber cambiado mientras esperaba.
+    async fn actor(&self, usuario: UsuarioId) -> Result<Actor, ErrorAlmacen> {
+        Ok(Actor {
+            usuario: Some(usuario),
+            admin_plataforma: false,
+            membresias: self.usuarios.membresias(usuario).await?,
+        })
+    }
+
+    /// La campaña y la persona de la sesión nunca se toman del cuerpo.
+    async fn encolar(
+        &self,
+        actor: &Actor,
+        d: Destino,
+        clave: Uuid,
+        seleccion: &Seleccion,
+    ) -> Result<Uuid, Error> {
+        let id = self
+            .cola
+            .pedir(Pedido {
+                empresa: d.empresa,
+                campana: d.campana,
+                usuario: actor.usuario.ok_or(Error::SinPermiso)?.valor(),
+                clave,
+                entrada: serde_json::to_string(seleccion).map_err(trabajos::formato)?,
+            })
+            .await?;
+        anotar(&self.pool, actor, d, id, "pedir").await?;
+        Ok(id)
+    }
+
+    /// Busca en la cola por los tres identificadores.
+    async fn ver(&self, d: Destino, id: Uuid) -> Result<Trabajo, Error> {
+        Ok(trabajos::trabajo(
+            self.cola
+                .ver(d.empresa, d.campana, id)
+                .await?
+                .ok_or(Error::NoExiste)?,
+        )?)
+    }
+
+    /// La cancelación queda registrada con el usuario efectivo.
+    async fn cancelar(&self, actor: &Actor, d: Destino, id: Uuid) -> Result<(), Error> {
+        if !self.cola.cancelar(d.empresa, d.campana, id).await? {
+            return Err(Error::Conflicto);
+        }
+        Ok(anotar(&self.pool, actor, d, id, "cancelar").await?)
+    }
+
+    /// Mantiene la reserva asignada por el módulo de IA.
+    async fn tomar(&self) -> Result<Option<Trabajo>, ErrorAlmacen> {
+        self.cola.tomar().await?.map(trabajos::trabajo).transpose()
+    }
+
+    /// La cola condiciona cada cambio a la reserva.
+    async fn registrar(&self, t: &Trabajo, c: Cambio) -> Result<bool, ErrorAlmacen> {
+        trabajos::registrar(&self.cola, t, c).await
+    }
+
+    /// Componer HTML y generar el ZIP son operaciones de CPU.
+    async fn empaquetar(
+        &self,
+        contexto: Value,
+        fuentes: BTreeMap<String, String>,
+        avisos: Vec<String>,
+    ) -> Result<Vec<u8>, Error> {
+        tokio::task::spawn_blocking(move || paquete::armar(&contexto, fuentes, avisos))
+            .await
+            .map_err(|_| ErrorAlmacen::NoDisponible)?
+    }
+
+    /// El control de versión de campañas evita sustituir ediciones concurrentes.
+    async fn entregar(&self, actor: &Actor, d: Destino, m: Material, paquete: Vec<u8>) -> Result<(), Error> {
+        self.campanas
+            .guardar(
+                actor,
+                d.empresa,
+                CampanaId::desde(d.campana),
+                Entrega {
+                    version: m.version,
+                    anterior: m.anterior,
+                    paquete,
+                },
+            )
+            .await
+            .map_err(traducir)
+    }
+
+    /// En la vista previa solo se permiten la portada y el agradecimiento del ZIP vigente.
+    async fn descargar(&self, actor: &Actor, d: Destino, archivo: Archivo) -> Result<Vec<u8>, Error> {
+        let zip = self
+            .campanas
+            .descargar(actor, d.empresa, CampanaId::desde(d.campana))
+            .await
+            .map_err(traducir)?;
+        paquete::extraer(zip, archivo)
+    }
+}
