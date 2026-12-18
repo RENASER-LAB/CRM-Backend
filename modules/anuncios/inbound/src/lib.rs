@@ -42,3 +42,6 @@ pub fn rutas<C: ComandosAnuncios + 'static, Q: ConsultasAnuncios + 'static>(
         .with_state(consultas);
     escritura.merge(lectura)
 }
+
+mod pixel;
+pub use pixel::rutas_pixel;

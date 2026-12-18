@@ -26,7 +26,7 @@ const SQL_CREAR_RECURSO: &str =
 /// El adaptador de escritura sobre el pool de la app (`crm_app`).
 #[derive(Clone)]
 pub struct EscrituraAnunciosPg {
-    pool: PgPool,
+    pub(crate) pool: PgPool,
 }
 
 impl EscrituraAnunciosPg {

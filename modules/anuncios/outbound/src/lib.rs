@@ -4,9 +4,12 @@
 
 mod auditoria;
 mod escritura;
+mod graph;
+pub use graph::GraphPixel;
 mod integracion;
 mod lectura;
 mod otros_modulos;
+mod pixel;
 
 pub use escritura::EscrituraAnunciosPg;
 pub use lectura::LecturaAnunciosPg;
