@@ -9,3 +9,7 @@ La 037 compartía los bytes de la portada descargada y de la vista previa con es
 ## Recuperación tras editar el estilo
 
 El paquete de cada alternativa conserva el aspecto que se guardó. Las reglas manuales de la campaña se aplican en la próxima generación. Al comparar la compatibilidad se separa solo la clave de presentación ajustes del contexto del generador. Permanecen la versión de edición, los permisos y todos los datos de la campaña, incluidos los precios, las fotos y las fechas. El ensayo verifica que un cambio de estilo no impida recuperar el archivo anterior.
+
+## Integración de la importación
+
+El ensayo E3 incorpora los contratos de 035 en una copia local de 038. La revisión y aprobación despachan según el origen de la página. Se preservan los controles del generador para los diseños y las decisiones de montaje, agenda y descarte para subidas de archivo. Las validaciones de empresa y autorización preceden a las dos rutas. Una misma base de pruebas vacía instala las migraciones del importador y los diseños en su orden numérico. Se ejecutan los escenarios de ambas ramas junto con los del editor y el sitio nativo. Sin publicar ni fusionar.
