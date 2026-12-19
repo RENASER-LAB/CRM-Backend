@@ -53,4 +53,3 @@ cd "$raiz"
 cargo test --locked -p generador-outbound --lib original
 cargo test --locked -p generador-outbound --lib todos_los_recursos_adaptables_existen
 cargo test --locked -p generador-domain --lib cambios::
-
