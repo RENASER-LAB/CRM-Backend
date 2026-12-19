@@ -1,6 +1,6 @@
 {% macro Imagen(foto, portada=false) %}
 <img data-kit="imagen" class="{{ 'portada__foto' if portada else 'rn-foto' }}"
-     {% if foto.webp %}src="data:image/webp,{{ foto.webp }}"{% else %}data-rn-archivo="{{ foto.src }}"{% endif %} alt="{{ foto.alt }}"
+     {% if privada and foto.webp %}src="data:image/webp,{{ foto.webp }}"{% elif not privada %}src="{{ c.base }}{{ foto.src }}"{% endif %} alt="{{ foto.alt }}"
      loading="{{ 'eager' if portada else 'lazy' }}" fetchpriority="{{ 'high' if portada else 'auto' }}">
 {% endmacro %}
 
@@ -9,8 +9,10 @@
 {% endmacro %}
 
 {% macro VideoLigero() %}
-{% for video in c.videos %}<video data-kit="video-ligero" muted controls playsinline preload="none" data-rn-archivo="{{ video.src }}" data-rn-poster="{{ video.poster }}"></video>{% endfor %}
-{% if c.video %}<video data-kit="video-ligero" muted controls playsinline preload="none" data-rn-archivo="{{ c.video }}"></video>{% endif %}
+{% if not privada %}
+{% for video in c.videos %}<video data-kit="video-ligero" muted controls playsinline preload="none" src="{{ c.base }}{{ video.src }}" poster="{{ c.base }}{{ video.poster }}"></video>{% endfor %}
+{% if c.video %}<video data-kit="video-ligero" muted controls playsinline preload="none" src="{{ c.base }}{{ c.video }}"></video>{% endif %}
+{% endif %}
 {% endmacro %}
 
 {% macro Ponente(persona) %}

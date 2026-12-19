@@ -3,6 +3,31 @@ use super::Sitio;
 use generador_domain::revision::Revision;
 use scraper::{Html, Selector};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+/// Las páginas internas se resuelven bajo la base del documento. Los activos deben existir y conservar su huella.
+fn interna(url: &str, base: &str, sitio: &Sitio) -> bool {
+    let Some(ruta) = url.strip_prefix(base) else {
+        return false;
+    };
+    if matches!(ruta, "" | "registro" | "registro/" | "gracias/" | "privacidad/") {
+        return ruta != "registro/" || sitio.contains_key("registro/index.html");
+    }
+    let Some((huella, nombre)) = ruta.strip_prefix("v/").and_then(|s| s.split_once('/')) else {
+        return false;
+    };
+    let publico = nombre.split('/').all(|s| {
+        !s.is_empty()
+            && !s.starts_with(['.', '_'])
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+    });
+    publico
+        && (nombre.starts_with("medios/") || nombre.starts_with("sitio/"))
+        && sitio
+            .get(ruta)
+            .is_some_and(|bytes| hex::encode(Sha256::digest(bytes)) == huella)
+}
 
 /// Aplica la lista de rutas del kit y omite los binarios en la inspección HTML.
 pub(crate) fn revisar(c: &Value, sitio: &Sitio, r: &mut Revision) {
@@ -41,7 +66,7 @@ pub(crate) fn revisar(c: &Value, sitio: &Sitio, r: &mut Revision) {
                 "Hay ajustes sin elemento en la página.",
             );
         }
-        let base = c["base"].as_str().unwrap_or_default();
+        let base = if p == "landing" { "./" } else { "../" };
         let internas = elementos("[href],[action],[src],[poster],[data-rn-archivo],[data-rn-poster]")
             .into_iter()
             .all(|e| {
@@ -56,18 +81,16 @@ pub(crate) fn revisar(c: &Value, sitio: &Sitio, r: &mut Revision) {
                 .into_iter()
                 .filter_map(|a| e.attr(a))
                 .all(|ruta| {
-                    (ruta.starts_with(base) && !ruta.contains("..") && !ruta.contains('%'))
+                    interna(ruta, base, sitio)
                         || ruta.starts_with('#')
-                        || ruta.starts_with("data:")
+                        || (e.value().name() == "link" && ruta == "data:,")
                         || (e.value().name() == "a" && ruta.starts_with("https://"))
                 })
             });
         r.exigir(
             "base",
             p,
-            !base.is_empty()
-                && internas
-                && elementos("html").first().and_then(|e| e.attr("data-base")) == Some(base),
+            internas && elementos("html").first().and_then(|e| e.attr("data-base")) == Some(base),
             "Un enlace no respeta la ruta de la campaña.",
         );
         r.exigir(
@@ -99,7 +122,12 @@ pub(crate) fn revisar(c: &Value, sitio: &Sitio, r: &mut Revision) {
             .iter()
             .flat_map(|e| e.text())
             .map(str::len)
-            .sum();
+            .sum::<usize>()
+            + elementos("script[src]")
+                .into_iter()
+                .filter_map(|e| sitio.get(e.attr("src")?.strip_prefix(base)?))
+                .map(Vec::len)
+                .sum::<usize>();
         r.exigir(
             "peso",
             p,

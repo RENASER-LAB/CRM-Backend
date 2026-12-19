@@ -45,8 +45,10 @@
 {% endmacro %}
 
 {% macro Seguimiento() %}
-<script data-kit="seguimiento">{{ motor|safe }}</script>
+{% if not privada %}
+<script data-kit="seguimiento" src="{{ c.base }}{{ motor }}" defer></script>
 {% if pagina == 'landing' %}<script data-kit="carrusel" src="{{ c.base }}{{ carrusel }}" defer></script>{% endif %}
+{% endif %}
 {% endmacro %}
 
 {% macro Pie() %}
@@ -143,13 +145,9 @@
 <link rel="icon" href="data:,">
 {% if c.descripcion %}<meta name="description" content="{{ c.descripcion }}">{% endif %}
 <title>{{ c.titular }}</title>
-<style>@layer theme, base, rn-kit, components, utilities;
-{{ estilos|safe }}
-{{ utilidades|safe }}
-{% if acento %}:root { --rn-acento: #{{ acento }}; }{% endif %}
-{{ variantes|safe }}
-</style>{% if ajustes_css %}
-<style data-rn-ajustes>{{ ajustes_css|safe }}</style>{% endif %}
+{% if privada %}<style>{{ estilos|safe }}</style>
+{% else %}<link rel="stylesheet" data-kit="estilos" href="{{ c.base }}{{ estilos }}">{% endif %}
+{% if ajustes_css %}<style data-rn-ajustes>{{ ajustes_css|safe }}</style>{% endif %}
 </head>
 <body><div class="alq">
 <header class="alq-barra">

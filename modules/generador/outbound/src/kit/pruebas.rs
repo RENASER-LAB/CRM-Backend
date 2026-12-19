@@ -1,4 +1,5 @@
 use super::*;
+use sha2::Digest;
 
 /// Prepara el mínimo público con el contacto y un consentimiento de ensayo.
 fn ejemplo() -> Value {
@@ -53,7 +54,12 @@ fn ponentes_y_entrada_unica() -> Result<(), String> {
     assert_eq!(html.matches("data-kit=\"plan\"").count(), 1);
     assert!(!html.contains("pago.example"));
     assert!(String::from_utf8_lossy(&sitio["gracias/index.html"]).contains("pago.example"));
-    assert!(html.contains("--rn-acento: #fad85d"));
+    let css = sitio
+        .iter()
+        .find(|(p, _)| p.ends_with("/estilos.css"))
+        .ok_or("Falta el tema")?
+        .1;
+    assert!(String::from_utf8_lossy(css).contains("--rn-acento: #fad85d"));
     assert!(sitio.values().all(|p| p.len() < 500_000));
     Ok(())
 }
@@ -172,14 +178,8 @@ fn solo_videos_con_poster_local() -> Result<(), String> {
     let doc = scraper::Html::parse_document(&html);
     let selector = scraper::Selector::parse("video").map_err(|_| "Selector de video")?;
     let video = doc.select(&selector).next().ok_or("Falta el video")?;
-    assert_eq!(
-        video.attr("data-rn-archivo"),
-        Some("/l/ejemplo/medios/video-1.mp4")
-    );
-    assert_eq!(
-        video.attr("data-rn-poster"),
-        Some("/l/ejemplo/medios/video-1-poster.jpg")
-    );
+    assert_eq!(video.attr("src"), Some("./medios/video-1.mp4"));
+    assert_eq!(video.attr("poster"), Some("./medios/video-1-poster.jpg"));
     c["videos"][0]["poster"] = json!("https://ejemplo.test/foto.jpg");
     assert!(renderizar(&c, &BTreeMap::new()).is_err());
     c["videos"][0]["poster"] = json!("../otro.jpg");
@@ -190,7 +190,7 @@ fn solo_videos_con_poster_local() -> Result<(), String> {
 /// Las diapositivas siguen disponibles sin scripts y React solo ocupa el espacio de los controles.
 #[test]
 fn carrusel_del_kit_sin_codigo_de_campana() -> Result<(), String> {
-    // Aceptación: 038-S1 038-S2
+    // Aceptación: 038-S1 038-S2 038-S4
     // Seguridad: ningún texto del evento se convierte en un programa ni en una utilidad compilada.
     let mut c = ejemplo();
     c["ponentes"] = json!([{"nombre":"Ada","texto":"<script>texto_solo_de_prueba()</script>"},
@@ -207,9 +207,94 @@ fn carrusel_del_kit_sin_codigo_de_campana() -> Result<(), String> {
         .ok_or("Falta React")?;
     let js = std::str::from_utf8(control).map_err(|_| "JavaScript ilegible")?;
     assert!(js.contains("data-rn-react") && js.contains("prefers-reduced-motion"));
+    for tecla in ["ArrowLeft", "ArrowRight", "Home", "End"] {
+        assert!(js.contains(tecla));
+    }
+    let css = activos::estilos(None, false);
+    assert!(css.contains("prefers-reduced-motion: reduce"));
+    assert!(css.contains("scroll-snap-type: x mandatory"));
+    assert!(!css.contains("url(\"https://") && !css.contains("@import "));
     assert!(!js.contains("texto_solo_de_prueba") && !activos::UTILIDADES.contains("texto_solo_de_prueba"));
     assert!(activos::UTILIDADES.contains(".snap-start"));
     assert!(sitio.values().all(|b| b.len() < 500 * 1024));
     assert!(js.len() + MOTOR.len() <= 250 * 1024);
+    Ok(())
+}
+
+/// La base del documento conserva el registro y los activos tanto en la raíz como bajo una ruta anidada.
+#[test]
+fn sitio_completo_con_rutas_y_huellas() -> Result<(), String> {
+    // Aceptación: 038-S3
+    // Seguridad: alterar un programa o apuntar a fuentes privadas bloquea la entrega.
+    let c = ejemplo();
+    let mut sitio = renderizar(&c, &BTreeMap::new())?;
+    let previa = vistas(&c, &BTreeMap::new())?;
+    let evaluar = |archivos: &BTreeMap<String, Vec<u8>>| {
+        let mut revision = generador_domain::revision::Revision::default();
+        crate::revision::html::revisar(&c, archivos, &mut revision);
+        revision.bloqueo()
+    };
+    assert_eq!(evaluar(&sitio), None);
+    for (ruta, bytes) in &sitio {
+        if ruta.ends_with(".html") {
+            let texto = String::from_utf8_lossy(bytes);
+            let doc = scraper::Html::parse_document(&texto);
+            let base = if ruta == "index.html" { "./" } else { "../" };
+            assert_eq!(doc.root_element().attr("data-base"), Some(base));
+            assert!(!texto.contains("data:font/") && !texto.contains("_fuentes/"));
+            for elemento in doc.select(
+                &scraper::Selector::parse("script,link[rel=stylesheet]").map_err(|_| "Selector inválido")?,
+            ) {
+                let archivo = elemento
+                    .attr("src")
+                    .or_else(|| elemento.attr("href"))
+                    .and_then(|s| s.strip_prefix(base))
+                    .ok_or("Recurso externo")?;
+                assert!(archivo.starts_with("v/") && sitio.contains_key(archivo));
+                assert!(elemento.inner_html().is_empty());
+            }
+            if ruta == "registro/index.html" {
+                let selector =
+                    scraper::Selector::parse("form").map_err(|_| "Selector de formulario inválido")?;
+                assert_eq!(
+                    doc.select(&selector).next().and_then(|e| e.attr("action")),
+                    Some("../registro")
+                );
+            }
+        } else {
+            let huella = hex::encode(sha2::Sha256::digest(bytes));
+            assert!(ruta.starts_with(&format!("v/{huella}/sitio/")));
+            if ruta.ends_with(".woff2") {
+                let css = sitio
+                    .iter()
+                    .find(|(r, _)| r.ends_with("/estilos.css"))
+                    .ok_or("Falta CSS")?
+                    .1;
+                assert!(String::from_utf8_lossy(css).contains(&format!("../../{}", &ruta[2..])));
+            }
+        }
+    }
+    for bytes in previa.values() {
+        let texto = String::from_utf8_lossy(bytes);
+        assert!(texto.contains("<style>") && texto.contains("data:font/woff2;"));
+        assert!(!texto.contains("<script") && !texto.contains("rel=\"stylesheet\""));
+    }
+    let motor = sitio
+        .keys()
+        .find(|r| r.ends_with("/motor.js"))
+        .cloned()
+        .ok_or("Falta motor")?;
+    let original = sitio
+        .insert(motor.clone(), b"alert(1)".to_vec())
+        .ok_or("No hay recurso")?;
+    assert!(evaluar(&sitio).is_some());
+    sitio.insert(motor, original);
+    assert_eq!(evaluar(&sitio), None);
+    let pagina = String::from_utf8_lossy(&sitio["index.html"]).replace(
+        "</main>",
+        r#"<img src="./_fuentes/informe.json" alt="privado"></main>"#,
+    );
+    sitio.insert("index.html".into(), pagina.into_bytes());
+    assert!(evaluar(&sitio).is_some());
     Ok(())
 }

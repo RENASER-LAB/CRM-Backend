@@ -62,13 +62,9 @@
   if (consulta.get('r') === 'nc') raiz.rnGracias = 'nc';
   if (w.origin === 'null' || w.top !== w.self) return;
   for (const enlace of d.links) {
-    if (enlace.getAttribute('href').startsWith(raiz.base)) enlace.href = ruta(enlace.href, true);
+    if (enlace.getAttribute('href')?.startsWith(raiz.base)) enlace.href = ruta(enlace.href, true);
   }
   if (vista) return;
-  for (const archivo of d.querySelectorAll('[data-rn-archivo]')) {
-    if (archivo.dataset.rnPoster) archivo.poster = ruta(archivo.dataset.rnPoster);
-    archivo.src = ruta(archivo.dataset.rnArchivo);
-  }
   evento('PageView');
   if (raiz.rnPagina === 'landing') evento('ViewContent', { content_name: d.title, content_category: 'evento' });
   if (raiz.pixel) {

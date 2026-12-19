@@ -56,9 +56,11 @@ impl<C: ParaGenerar> Ensayo<'_, C> {
     pub async fn medir(&self, fuentes: Fuentes) -> Result<Candidata, Error> {
         validar_fuentes(&fuentes)?;
         let c = self.contexto.clone();
-        let (mut sitio, mut revision, fuentes) = tokio::task::spawn_blocking(move || {
-            let sitio = crate::kit::renderizar(&c, &fuentes)
+        let medios = self.medios.clone();
+        let (sitio, mut revision, fuentes) = tokio::task::spawn_blocking(move || {
+            let mut sitio = crate::kit::renderizar(&c, &fuentes)
                 .map_err(|_| Error::Dato("diseno", "La propuesta no respeta el kit."))?;
+            sitio.extend(medios);
             let mut revision = Revision::default();
             html::revisar(&c, &sitio, &mut revision);
             if let Some(m) = revision.bloqueo() {
@@ -68,7 +70,6 @@ impl<C: ParaGenerar> Ensayo<'_, C> {
         })
         .await
         .map_err(|_| SIN_MEDIDAS)??;
-        sitio.extend(self.medios.clone());
         let ahora = crate::hora(OffsetDateTime::now_utc())?;
         let casos = registro::casos(self.contexto, self.destino, self.servidor, &ahora).await?;
         let base = self.contexto["base"].as_str().ok_or(SIN_MEDIDAS)?;

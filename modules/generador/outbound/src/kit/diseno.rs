@@ -130,7 +130,7 @@ fn recurso(ruta: &str, base: &str) -> Result<String, String> {
     {
         return Err("El recurso debe pertenecer al sitio generado.".into());
     }
-    Ok(format!("{base}{archivo}"))
+    Ok(archivo.to_owned())
 }
 
 /// Conserva las palabras del título y la última línea destacada del cartel de referencia.

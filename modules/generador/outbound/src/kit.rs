@@ -17,8 +17,8 @@ const PAGINA: &str = concat!(
 );
 
 const ESTILOS: &str = concat!(
+    "@layer theme, base, rn-kit, components, utilities;\n",
     include_str!("../kit/marca.css"),
-    include_str!("../kit/fuentes.css"),
     include_str!("../kit/tema.css"),
     include_str!("../kit/registro.css"),
     include_str!("../kit/portada.css"),
@@ -35,6 +35,23 @@ pub fn renderizar(
     contexto: &Value,
     archivos: &BTreeMap<String, String>,
 ) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    componer(contexto, archivos, false)
+}
+
+/// La vista privada usa las mismas plantillas y estilos, pero no depende del acceso a archivos públicos.
+pub(crate) fn vistas(
+    contexto: &Value,
+    archivos: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    componer(contexto, archivos, true)
+}
+
+/// Un sitio comparte todos sus recursos entre páginas, con rutas relativas a cada documento.
+fn componer(
+    contexto: &Value,
+    archivos: &BTreeMap<String, String>,
+    privada: bool,
+) -> Result<BTreeMap<String, Vec<u8>>, String> {
     let mut datos = datos_publicos(contexto, archivos)?;
     let ajustes: Option<generador_domain::ajustes::Ajustes> =
         serde_json::from_value(contexto["ajustes"].clone()).map_err(|_| "Ajustes del editor inválidos.")?;
@@ -43,16 +60,24 @@ pub fn renderizar(
     entorno.add_template("base.html", PAGINA).map_err(error_kit)?;
     let plantilla = entorno.get_template("base.html").map_err(error_kit)?;
     let mut sitio = BTreeMap::new();
-    datos["carrusel"] = activos::agregar(&mut sitio, "sitio/carrusel.js", activos::CARRUSEL.to_vec()).into();
-    datos["utilidades"] = activos::UTILIDADES.into();
+    let css = activos::estilos(datos["acento"].as_str(), privada);
+    datos["privada"] = privada.into();
+    if privada {
+        datos["estilos"] = css.into();
+    } else {
+        activos::incorporar(&mut sitio, &mut datos, css);
+    }
     for pagina in ["landing", "registro", "gracias", "privacidad"] {
-        if pagina == "registro" && datos["c"]["registro"] == "formulario" {
+        if (privada && !matches!(pagina, "landing" | "gracias"))
+            || (pagina == "registro" && datos["c"]["registro"] == "formulario")
+        {
             continue;
         }
         datos["pagina"] = pagina.into();
         if let Some(a) = &ajustes {
             datos["ajustes_css"] = a.css(pagina).map_err(|e| e.1)?.into();
         }
+        datos["c"]["base"] = if pagina == "landing" { "./" } else { "../" }.into();
         let html = plantilla.render(Serde(&datos)).map_err(error_kit)?;
         let ruta = match pagina {
             "landing" => "index.html".to_owned(),
@@ -99,8 +124,8 @@ fn datos_publicos(c: &Value, archivos: &BTreeMap<String, String>) -> Result<Valu
     sesiones::preparar(&mut publico)?;
     Ok(json!({
         "c": publico, "piezas": piezas, "pasos": pasos(c)?, "acento": acento,
-        "estilos": ESTILOS, "variantes": include_str!("../kit/variantes.css"), "motor": MOTOR, "titulo": diseno::titulo(c["titular"].as_str().unwrap_or_default()),
-        "destino": if c["registro"] == "formulario" { "#registro".to_owned() } else {format!("/l/{codigo}/registro/")}
+        "titulo": diseno::titulo(c["titular"].as_str().unwrap_or_default()),
+        "destino": if c["registro"] == "formulario" { "#registro".to_owned() } else {"./registro/".to_owned()}
     }))
 }
 
