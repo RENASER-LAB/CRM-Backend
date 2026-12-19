@@ -1,8 +1,10 @@
 //! Que no vuelva a pasar (issue #51): toda clave foránea del diseño aprobado (`docs/bd/bd.sql`) en una tabla de `seguimiento` cuyo
 //! destino ya existe en la base tiene su clave foránea real. Compara el diseño con `pg_constraint` de una base migrada por completo.
 //! La comparación y sus reglas están en `platform/tests/apoyo/catalogo.rs`, que comparte con `ia-outbound`; aquí van las de
-//! seguimiento. `productos`, `campañas` y `formulario_preguntas` no existen todavía: sus claves no se exigen (el análisis las salta
-//! solo porque el destino no está en la base) y aparecerán en esta prueba cuando alguien cree la tabla.
+//! seguimiento. `campañas` y `formulario_preguntas` no existen todavía: sus claves no se exigen (el análisis las salta solo porque el
+//! destino no está en la base) y aparecerán en esta prueba cuando alguien cree la tabla. La de `oportunidades.producto_id` a
+//! `ventas.productos` la pone la migración 0004 de VENTAS (excepción a ARCH-04, spec 020): esta prueba la exige cuando la base
+//! compartida ya tiene ventas migrado, y `ventas-outbound` (`clave_de_oportunidades_pg.rs`) la prueba siempre.
 //!
 //! Necesita `TEST_DATABASE_URL` y `TEST_DATABASE_URL_MIGRACIONES`; sin ellas la prueba con base se salta, salvo con `EXIGIR_BD=1`.
 #![allow(clippy::unwrap_used)]
