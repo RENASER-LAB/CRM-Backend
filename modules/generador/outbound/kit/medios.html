@@ -9,7 +9,7 @@
 {% endmacro %}
 
 {% macro VideoLigero() %}
-{% for video in c.videos %}<video data-kit="video-ligero" muted controls playsinline preload="none" src="{{ c.base }}{{ video.src }}" poster="{{ c.base }}{{ video.poster }}"></video>{% endfor %}
+{% for video in c.videos %}<video data-kit="video-ligero" muted controls playsinline preload="none" data-rn-archivo="{{ video.src }}" data-rn-poster="{{ video.poster }}"></video>{% endfor %}
 {% if c.video %}<video data-kit="video-ligero" muted controls playsinline preload="none" data-rn-archivo="{{ c.video }}"></video>{% endif %}
 {% endmacro %}
 

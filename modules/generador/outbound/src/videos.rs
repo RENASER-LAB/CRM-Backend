@@ -195,7 +195,26 @@ mod pruebas {
                 "mp4",
                 "pipe:1",
             ])
-            .output()?;
+            .output();
+        if original
+            .as_ref()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
+            let mut c = json!({"archivos_video":[[Uuid::now_v7(),Uuid::now_v7()]]});
+            let mut avisos = Vec::new();
+            let medios = preparar(
+                &mut c,
+                EmpresaId::desde(Uuid::now_v7()),
+                Some(&Lector(vec![])),
+                &mut avisos,
+            )
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+            assert!(medios.is_empty());
+            assert_eq!(avisos.len(), 1);
+            return Ok(());
+        }
+        let original = original?;
         assert!(original.status.success());
         let mut avisos = Vec::new();
         let ids = [Uuid::now_v7(), Uuid::nil(), Uuid::now_v7()].map(|id| (Uuid::now_v7(), id));

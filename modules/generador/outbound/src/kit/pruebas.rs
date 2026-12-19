@@ -159,3 +159,30 @@ fn energia_sin_fotos_usa_el_horizonte_solo_en_portada() -> Result<(), String> {
     assert!(!String::from_utf8_lossy(&renderizar(&ejemplo(), &BTreeMap::new())?["index.html"]).contains(svg));
     Ok(())
 }
+
+/// El cartel y el video usan la misma ruta interna tanto en la versión aprobada como en el ensayo con marca.
+#[test]
+fn solo_videos_con_poster_local() -> Result<(), String> {
+    // Aceptación: 033-R12
+    // Seguridad: ni una dirección externa ni un salto de directorio pueden recibir la marca de prueba.
+    let mut c = ejemplo();
+    c["videos"] = json!([{"src":"medios/video-1.mp4","poster":"medios/video-1-poster.jpg"}]);
+    let sitio = renderizar(&c, &BTreeMap::new())?;
+    let html = String::from_utf8_lossy(&sitio["index.html"]);
+    let doc = scraper::Html::parse_document(&html);
+    let selector = scraper::Selector::parse("video").map_err(|_| "Selector de video")?;
+    let video = doc.select(&selector).next().ok_or("Falta el video")?;
+    assert_eq!(
+        video.attr("data-rn-archivo"),
+        Some("/l/ejemplo/medios/video-1.mp4")
+    );
+    assert_eq!(
+        video.attr("data-rn-poster"),
+        Some("/l/ejemplo/medios/video-1-poster.jpg")
+    );
+    c["videos"][0]["poster"] = json!("https://ejemplo.test/foto.jpg");
+    assert!(renderizar(&c, &BTreeMap::new()).is_err());
+    c["videos"][0]["poster"] = json!("../otro.jpg");
+    assert!(renderizar(&c, &BTreeMap::new()).is_err());
+    Ok(())
+}

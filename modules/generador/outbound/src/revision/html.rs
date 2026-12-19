@@ -42,8 +42,17 @@ pub(crate) fn revisar(c: &Value, sitio: &Sitio, r: &mut Revision) {
             );
         }
         let base = c["base"].as_str().unwrap_or_default();
-        let internas = elementos("[href],[action],[src],[poster]").into_iter().all(|e| {
-            ["href", "action", "src", "poster"]
+        let internas = elementos("[href],[action],[src],[poster],[data-rn-archivo],[data-rn-poster]")
+            .into_iter()
+            .all(|e| {
+                [
+                    "href",
+                    "action",
+                    "src",
+                    "poster",
+                    "data-rn-archivo",
+                    "data-rn-poster",
+                ]
                 .into_iter()
                 .filter_map(|a| e.attr(a))
                 .all(|ruta| {
@@ -52,7 +61,7 @@ pub(crate) fn revisar(c: &Value, sitio: &Sitio, r: &mut Revision) {
                         || ruta.starts_with("data:")
                         || (e.value().name() == "a" && ruta.starts_with("https://"))
                 })
-        });
+            });
         r.exigir(
             "base",
             p,

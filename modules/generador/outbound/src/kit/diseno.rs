@@ -96,6 +96,11 @@ pub(super) fn medios(c: &mut Value) -> Result<(), String> {
             fotos(ponente, &base)?;
         }
     }
+    for video in c["videos"].as_array_mut().into_iter().flatten() {
+        for campo in ["src", "poster"] {
+            video[campo] = recurso(video[campo].as_str().unwrap_or_default(), &base)?.into();
+        }
+    }
     if let Some(video) = c["video"].as_str() {
         c["video"] = recurso(video, &base)?.into();
     }
