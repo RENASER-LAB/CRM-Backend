@@ -358,8 +358,26 @@ pub struct VistaFormulario {
     pub consentimiento: Option<ConsentimientoDeLanding>,
 }
 
+/// Atribución del registro sin cargar el cuestionario, que se consulta al evaluar las respuestas.
+pub struct VistaRegistro {
+    pub producto: Uuid,
+    pub fecha_evento: Option<Uuid>,
+    pub cuenta: Option<Uuid>,
+    pub pixel: Option<Uuid>,
+    pub codigo: String,
+    pub plantilla_confirmacion: Option<String>,
+    pub consentimiento: Option<ConsentimientoDeLanding>,
+}
+
 /// Lee vistas de campañas con la empresa fijada.
 pub trait LeerCampanas: Send + Sync {
+    /// Obtiene los datos de campaña y la declaración de su landing en la misma lectura.
+    fn registro(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+    ) -> impl Future<Output = Result<Option<VistaRegistro>, ErrorAlmacen>> + Send;
+
     /// Lee la atribución incluso sin página HTML.
     fn por_id_meta(
         &self,

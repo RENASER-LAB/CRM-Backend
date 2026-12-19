@@ -347,10 +347,7 @@ where
         empresa: EmpresaId,
         campana: CampanaId,
     ) -> Result<Option<DatosDeRegistro>, ErrorAlmacen> {
-        let Some(c) = self.leer.campana(empresa, campana).await? else {
-            return Ok(None);
-        };
-        let Some(landing) = self.leer.landing(empresa, campana).await? else {
+        let Some(c) = self.leer.registro(empresa, campana).await? else {
             return Ok(None);
         };
         let Some(marca) = self
@@ -363,11 +360,16 @@ where
         else {
             return Ok(None);
         };
-        // Fija el Pixel de la página o el predeterminado antes de encolar. El trabajador lo contrasta al entregar.
-        let pixel = self
-            .pixel_autorizado(empresa, &c, landing.datos.pixel)
-            .await?
-            .map(|(recurso, _)| recurso);
+        // Usa la marca ya resuelta por ventas y fija el destino antes de encolar la conversión.
+        let pixel = match c.cuenta {
+            Some(cuenta) => self
+                .anuncios
+                .pixel_de_registro(empresa, cuenta, c.pixel)
+                .await?
+                .filter(|(_, m)| m.is_none_or(|id| id == marca))
+                .map(|(recurso, _)| recurso),
+            None => None,
+        };
         Ok(Some(DatosDeRegistro {
             campana,
             marca,
@@ -376,7 +378,7 @@ where
             cuenta: c.cuenta,
             pixel,
             codigo: c.codigo,
-            consentimiento: landing.datos.consentimiento.map(|k| ConsentimientoPublico {
+            consentimiento: c.consentimiento.map(|k| ConsentimientoPublico {
                 version: k.version().to_owned(),
                 texto: k.texto().to_owned(),
                 cubre: k.cubre().to_vec(),

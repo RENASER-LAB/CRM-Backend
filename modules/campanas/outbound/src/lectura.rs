@@ -143,7 +143,56 @@ impl LecturaCampanasPg {
     }
 }
 
+#[derive(FromRow)]
+struct FilaRegistro {
+    producto_id: Uuid,
+    fecha_evento_id: Option<Uuid>,
+    cuenta_anuncios_id: Option<Uuid>,
+    pixel_recurso_id: Option<Uuid>,
+    codigo: String,
+    plantilla_confirmacion: Option<String>,
+    consentimiento: Option<String>,
+}
+
 impl LeerCampanas for LecturaCampanasPg {
+    /// La atribución del registro lee solo los campos usados por captación. Evaluar carga las preguntas una vez.
+    async fn registro(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+    ) -> Result<Option<campanas_application::ports::VistaRegistro>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let fila = sqlx::query_as::<_, FilaRegistro>(
+            "SELECT c.producto_id, c.fecha_evento_id, c.cuenta_anuncios_id, l.pixel_recurso_id,
+                    c.codigo, c.plantilla_confirmacion, l.consentimiento::text AS consentimiento
+             FROM campanas.campanas c JOIN campanas.landings l
+               ON l.empresa_id = c.empresa_id AND l.campana_id = c.id
+             WHERE c.empresa_id = $1 AND c.id = $2",
+        )
+        .bind(empresa.valor())
+        .bind(campana.valor())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        fila.map(|f| {
+            Ok(campanas_application::ports::VistaRegistro {
+                producto: f.producto_id,
+                fecha_evento: f.fecha_evento_id,
+                cuenta: f.cuenta_anuncios_id,
+                pixel: f.pixel_recurso_id,
+                codigo: f.codigo,
+                plantilla_confirmacion: f.plantilla_confirmacion,
+                consentimiento: f
+                    .consentimiento
+                    .as_deref()
+                    .map(consentimiento_de_json)
+                    .transpose()?,
+            })
+        })
+        .transpose()
+    }
+
     /// La campaña sigue identificada aunque falte la declaración específica de Meta.
     /// El consentimiento de un cuestionario o de una página web no cubre un formulario externo.
     async fn por_id_meta(
