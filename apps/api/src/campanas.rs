@@ -307,6 +307,16 @@ pub fn servicios_de_campanas(
         .merge(campanas_inbound::rutas_pixel(actualizar, local.is_some()))
         .merge(rutas_generador)
         .merge(anuncios_inbound::rutas(comandos_anuncios, consultas_anuncios))
+        .merge(campanas_inbound::rutas_disenos(
+            Arc::clone(&comandos_campanas),
+            campanas_application::disenos::ConsultasDisenos {
+                consultas: Arc::clone(&consultas_campanas),
+                leer: campanas_outbound::HistorialPg {
+                    pool: pool.clone(),
+                    archivos: paginas(pool, dir_archivos).0.map(|p| p.leer),
+                },
+            },
+        ))
         .merge(campanas_inbound::rutas(comandos_campanas, consultas_campanas));
     let publicas = Router::new()
         .merge(receptor_meta)
