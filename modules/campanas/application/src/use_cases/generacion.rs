@@ -256,8 +256,12 @@ where
             .guardar_pagina(empresa, entrega.paquete, "application/zip", actor.usuario)
             .await
             .map_err(|e| traducir(e.into()))?;
+        // La huella entregada pertenece al kit, aunque la edición sustituida fuera una subida.
+        let mut l = l;
+        l.origen = Some("generador".into());
         let revision = crate::ports::RevisionDePagina {
             version_generada: Some(c.version),
+            subida: None,
             trabajo: Some(entrega.trabajo),
             huella_generacion: Some(super::disenos::huella_del_kit(&c, &l, &entrega.contexto)),
             archivo,

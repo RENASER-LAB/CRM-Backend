@@ -38,3 +38,7 @@ pub use pixel::{PaginasPixelPg, PixelPorApi};
 
 mod lectura_disenos;
 pub use lectura_disenos::HistorialPg;
+mod inspeccion;
+pub use inspeccion::analizar;
+mod montaje;
+pub use montaje::montar;

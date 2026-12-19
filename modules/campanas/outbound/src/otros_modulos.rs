@@ -40,9 +40,23 @@ impl<P: ConsultaPersonas> LeerMarcasVisibles for MarcasVisiblesDeUsuarios<P> {
 }
 
 /// La marca de cada producto con [`ConsultaVentas::productos_de_ids`] (un viaje).
-pub struct ProductosPorApi<V>(pub Arc<V>);
+pub struct ProductosPorApi<V, S>(pub Arc<V>, pub S);
 
-impl<V: ConsultaVentas> LeerProductos for ProductosPorApi<V> {
+impl<V: ConsultaVentas, S: eventos_api::LeerSesiones> LeerProductos for ProductosPorApi<V, S> {
+    /// Conserva los identificadores de la agenda y convierte el día de presentación a la hora peruana.
+    async fn agendas(
+        &self,
+        empresa: EmpresaId,
+        productos: &[Uuid],
+    ) -> Result<campanas_application::systeme::Agendas, ErrorAlmacen> {
+        let lima = time::UtcOffset::from_hms(-5, 0, 0).map_err(|_| ErrorAlmacen::NoDisponible)?;
+        let mut agendas = campanas_application::systeme::Agendas::new();
+        for (producto, id, t) in self.1.agendas(empresa, productos).await? {
+            agendas.entry(producto).or_default().push((id, t.to_offset(lima)));
+        }
+        Ok(agendas)
+    }
+
     async fn marcas_de(
         &self,
         empresa: EmpresaId,

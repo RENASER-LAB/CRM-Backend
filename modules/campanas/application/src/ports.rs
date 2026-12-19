@@ -41,6 +41,27 @@ pub trait Entorno: Send + Sync {
 
 /// Los productos de ventas, por `ventas-api`: de cada uno, su marca.
 pub trait LeerProductos: Send + Sync {
+    /// Una consulta para todas las campañas autorizadas de la página.
+    fn agendas(
+        &self,
+        empresa: EmpresaId,
+        productos: &[Uuid],
+    ) -> impl Future<Output = Result<crate::systeme::Agendas, ErrorAlmacen>> + Send;
+    /// Lee en una sola llamada las sesiones vigentes del producto, con la hora de Lima.
+    fn agenda(
+        &self,
+        empresa: EmpresaId,
+        producto: Uuid,
+    ) -> impl Future<Output = Result<crate::systeme::Agenda, ErrorAlmacen>> + Send {
+        async move {
+            Ok(self
+                .agendas(empresa, &[producto])
+                .await?
+                .remove(&producto)
+                .unwrap_or_default())
+        }
+    }
+
     /// La marca de cada producto de la empresa que existe (los demás no vienen), en un solo viaje.
     fn marcas_de(
         &self,
@@ -171,6 +192,7 @@ pub struct CambioGuardado {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PasoCompletado {
     pub version_generada: Option<i32>,
+    pub montaje: Option<crate::systeme::Aprobacion>,
     pub quien: UsuarioId,
     pub paso: campanas_domain::Clave,
     pub archivo: Option<Uuid>,
@@ -198,6 +220,7 @@ pub struct DatosLanding {
 /// El resultado pertenece al archivo leído al iniciar la revisión, aunque la página cambie antes de guardar.
 pub struct RevisionDePagina {
     pub version_generada: Option<i32>,
+    pub subida: Option<crate::systeme::Ronda>,
     pub trabajo: Option<Uuid>,
     pub huella_generacion: Option<String>,
     pub archivo: Uuid,
@@ -268,6 +291,14 @@ pub trait GuardarCampanas: Send + Sync {
         ajustes: &str,
     ) -> impl Future<Output = Result<(), ErrorGuardar>> + Send;
 
+    /// El descarte y su auditoría comparten la misma transacción bajo el candado de la campaña.
+    fn descartar(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        descarte: crate::systeme::Descarte,
+    ) -> impl Future<Output = Result<(), ErrorGuardar>> + Send;
     fn crear(
         &self,
         autor: &Autor,
@@ -387,6 +418,9 @@ pub struct VistaCampana {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VistaLanding {
     pub ajustes: Option<String>,
+    pub agenda: crate::systeme::Agenda,
+    pub revisada_en: Option<OffsetDateTime>,
+    pub montaje: Option<serde_json::Value>,
     pub datos: DatosLanding,
     pub origen: Option<String>,
     pub archivo: Option<Uuid>,
@@ -457,6 +491,14 @@ pub trait LeerCampanas: Send + Sync {
         rutas: &[String],
     ) -> impl Future<Output = Result<Option<SitioAsignado>, ErrorAlmacen>> + Send;
 
+    /// Lee los hallazgos de una sola ronda, sin mezclar reintentos del mismo archivo.
+    fn hallazgos(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        archivo: Uuid,
+        ronda: OffsetDateTime,
+    ) -> impl Future<Output = Result<Vec<serde_json::Value>, ErrorAlmacen>> + Send;
     /// Obtiene los datos de campaña y la declaración de su landing en la misma lectura.
     fn registro(
         &self,

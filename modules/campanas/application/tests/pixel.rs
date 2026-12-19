@@ -37,6 +37,15 @@ impl LeerMarcasVisibles for Equipo {
 
 struct Productos;
 impl LeerProductos for Productos {
+    /// La prueba del Pixel no necesita sesiones.
+    async fn agendas(
+        &self,
+        _: EmpresaId,
+        _: &[Uuid],
+    ) -> Result<campanas_application::systeme::Agendas, ErrorAlmacen> {
+        Ok(Default::default())
+    }
+
     /// Asocia la campaña de ensayo a una única marca.
     async fn marcas_de(
         &self,

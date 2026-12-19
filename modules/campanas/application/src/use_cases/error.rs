@@ -24,6 +24,8 @@ pub enum ErrorDeCampanas {
     /// La página subida no sirve (tipo, vacía o grande).
     #[error("la página no sirve: {0}")]
     PaginaInvalida(String),
+    #[error("{0}")]
+    Aprobacion(String),
     /// Una comprobación que el CRM no puede marcar todavía, con el motivo en palabras simples.
     #[error("{0}")]
     NoSePuedeComprobar(&'static str),

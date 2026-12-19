@@ -16,7 +16,16 @@ pub struct PasosVistos {
 
 /// La huella de hoy de la campaña y su landing.
 pub(crate) fn huella_actual(c: &VistaCampana, l: &VistaLanding) -> String {
-    let evento = format!("{}|{:?}", c.producto, c.fecha_evento);
+    let mut evento = format!("{}|{:?}", c.producto, c.fecha_evento);
+    if l.origen.as_deref() == Some("subida") {
+        let agenda = l
+            .agenda
+            .iter()
+            .map(|(id, t)| (*id, t.unix_timestamp_nanos().to_string()))
+            .collect::<Vec<_>>();
+        let casilla = l.datos.consentimiento.as_ref().map(|k| (k.texto(), k.version()));
+        evento.push_str(&serde_json::json!([agenda, casilla]).to_string());
+    }
     huella_de(
         &evento,
         l.datos.registro,
