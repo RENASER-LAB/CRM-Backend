@@ -27,8 +27,15 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-const PAGINA: &str =
-    "<!doctype html><html lang=\"es\"><head><title>Taller</title></head><body><h1>Taller</h1></body></html>";
+/// La fecha de la prueba es el día local del taller creado por base.
+fn pagina_de_prueba() -> String {
+    let dia = (time::OffsetDateTime::now_utc() + time::Duration::days(30) - time::Duration::hours(5)).date();
+    format!(
+        r#"<!doctype html><html lang="es"><head><title>Taller</title></head><body><h1>Taller {dia}</h1>
+    <form action="/externo"><input name="nombre"><input type="tel" name="telefono">
+    <select name="¿Vienes?"><option>Sí</option><option>No</option></select><button>Enviar</button></form></body></html>"#
+    )
+}
 
 /// Un número que no choca con otras pruebas (para ids de Meta, que son únicos en todo el servicio).
 fn digitos() -> String {
@@ -387,7 +394,7 @@ async fn la_campana_recorre_sus_seis_pasos_se_publica_y_registra_parcial_complet
         &format!("{ruta}/landing/pagina"),
         Some("text/html"),
         Some(&e.admin),
-        PAGINA.into(),
+        pagina_de_prueba().into(),
     )
     .await;
     assert_eq!(s, StatusCode::OK);
@@ -438,9 +445,30 @@ async fn la_campana_recorre_sus_seis_pasos_se_publica_y_registra_parcial_complet
         vec![],
     )
     .await;
+    // Aceptación: 035-R5
+    let descargar = |formato: &str| {
+        let (app, admin, url) = (
+            app.clone(),
+            e.admin.clone(),
+            format!("{ruta}/landing/html-final?formato={formato}"),
+        );
+        async move {
+            let (s, cuerpo) = crudo(&app, Method::GET, &url, None, Some(&admin), vec![]).await;
+            assert_eq!(s, StatusCode::OK, "{cuerpo}");
+            cuerpo
+        }
+    };
+    let aprobada = descargar("html").await;
+    let fragmento = descargar("fragmento").await;
+    assert_eq!(aprobada, descargar("html").await);
+    assert_eq!(fragmento, descargar("fragmento").await);
+    assert!(
+        fragmento.contains("montaje.js") && fragmento.contains("checkbox") && !fragmento.contains("checked")
+    );
+    assert_eq!(aprobada.replacen(&fragmento, "", 1), pagina_de_prueba());
     assert_eq!(
         (s, html.as_str()),
-        (StatusCode::OK, PAGINA),
+        (StatusCode::OK, aprobada.as_str()),
         "con la marca de prueba se abre antes de publicar"
     );
     pedir(Method::POST, "/comprobaciones/abrio", None).await;
@@ -560,7 +588,7 @@ async fn la_campana_recorre_sus_seis_pasos_se_publica_y_registra_parcial_complet
     .await;
     assert_eq!((s, falsa), (StatusCode::OK, vacio));
     let (s, html) = crudo(&app, Method::GET, &format!("/l/{codigo}/"), None, None, vec![]).await;
-    assert_eq!((s, html.as_str()), (StatusCode::OK, PAGINA));
+    assert_eq!((s, html.as_str()), (StatusCode::OK, aprobada.as_str()));
 
     let (s, pagina) = crudo(
         &app,
@@ -571,7 +599,7 @@ async fn la_campana_recorre_sus_seis_pasos_se_publica_y_registra_parcial_complet
         vec![],
     )
     .await;
-    assert_eq!((s, pagina.as_str()), (StatusCode::OK, PAGINA));
+    assert_eq!((s, pagina.as_str()), (StatusCode::OK, aprobada.as_str()));
     let (s, extra) = crudo(
         &app,
         Method::GET,
@@ -758,7 +786,8 @@ async fn la_campana_recorre_sus_seis_pasos_se_publica_y_registra_parcial_complet
     editor_local::copiar_publicada(&app, &pool, &e, &ruta, &ficha, &nueva).await;
     // Aceptación: 024-A46
     // La nueva página todavía no pasó por la aprobación. Aunque se suba dos veces se sigue sirviendo la anterior.
-    let otra = PAGINA.replace("Taller", "Nuevo taller");
+    // Aceptación: 035-R6
+    let otra = pagina_de_prueba().replace("Taller", "Nuevo taller");
     for _ in 0..2 {
         let (s, _) = crudo(
             &app,
@@ -770,8 +799,9 @@ async fn la_campana_recorre_sus_seis_pasos_se_publica_y_registra_parcial_complet
         )
         .await;
         assert_eq!(s, StatusCode::OK);
+        assert_eq!(aprobada, descargar("html").await);
         let (s, html) = crudo(&app, Method::GET, &format!("/l/{codigo}/"), None, None, vec![]).await;
-        assert_eq!((s, html.as_str()), (StatusCode::OK, PAGINA));
+        assert_eq!((s, html.as_str()), (StatusCode::OK, aprobada.as_str()));
     }
     let mut tx = plataforma::bd::transaccion_de(&pool, kernel::EmpresaId::desde(emp.parse().unwrap()))
         .await
@@ -1112,7 +1142,7 @@ async fn cambiar_el_html_no_hereda_la_publicacion_de_la_primera_version() {
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{ficha}");
-    assert_eq!(subir(PAGINA.into()).await.0, StatusCode::OK);
+    assert_eq!(subir(pagina_de_prueba().into()).await.0, StatusCode::OK);
     for paso in [
         "landing/revision",
         "pasos/enlace",
@@ -1142,7 +1172,7 @@ async fn cambiar_el_html_no_hereda_la_publicacion_de_la_primera_version() {
     }
     let (_, antes, _) = pedir_como(&app, Some(&e.admin), Method::GET, &ruta, None).await;
     assert_eq!(antes["pasos"]["actual"], 7);
-    let (s, respuesta) = subir(PAGINA.replace("Taller", "Taller nuevo").into()).await;
+    let (s, respuesta) = subir(pagina_de_prueba().replace("Taller", "Taller nuevo").into()).await;
     assert_eq!(s, StatusCode::OK, "{respuesta}");
     let nueva: Value = serde_json::from_str(&respuesta).unwrap();
     assert_eq!(nueva["pasos"]["actual"], 2);
@@ -1163,6 +1193,7 @@ async fn cambiar_el_html_no_hereda_la_publicacion_de_la_primera_version() {
         tx.commit().await.unwrap();
         let obsoleta = RevisionDePagina {
             version_generada: None,
+            subida: None,
             trabajo: None,
             huella_generacion: None,
             archivo,
@@ -1918,3 +1949,6 @@ async fn medir_generaciones(
     }
     casos.medir(app, admin, c, ponente, medir).await;
 }
+
+#[path = "campanas/systeme.rs"]
+mod systeme;
