@@ -98,8 +98,10 @@ pub trait Puertos: Send + Sync {
     /// Valida el borrador con las reglas de campañas.
     fn validar_propuesta(&self, preguntas: &[cuestionario::Pregunta]) -> Result<(), Error>;
 
-    /// El simulador guarda un archivo privado por posición.
-    fn simular_foto(&self, t: &Trabajo, numero: u8) -> impl Future<Output = Result<Uuid, Error>> + Send;
+    /// La simulación no persiste el resultado hasta comprobar otra vez el permiso.
+    fn simular_foto(&self, t: &Trabajo, numero: u8) -> impl Future<Output = Result<Vec<u8>, Error>> + Send;
+    /// Guarda únicamente el PNG recién autorizado.
+    fn guardar_foto(&self, t: &Trabajo, png: Vec<u8>) -> impl Future<Output = Result<Uuid, Error>> + Send;
     /// Lee únicamente la foto ligada a un trabajo ya comprobado.
     fn leer_foto(&self, d: Destino, archivo: Uuid) -> impl Future<Output = Result<Vec<u8>, Error>> + Send;
     /// Anuncios decide si la autorización sigue vigente al aprobar.

@@ -132,9 +132,15 @@ impl<
     }
 
     /// El doble local entrega solo una imagen de prueba por llamada.
-    async fn simular_foto(&self, t: &Trabajo, numero: u8) -> Result<Uuid, Error> {
-        simulador::foto(t, numero, self.imagenes.as_deref()).await
+    async fn simular_foto(&self, t: &Trabajo, numero: u8) -> Result<Vec<u8>, Error> {
+        simulador::foto(t, numero).await
     }
+
+    /// Separa la escritura del tiempo que tarda el simulador.
+    async fn guardar_foto(&self, t: &Trabajo, png: Vec<u8>) -> Result<Uuid, Error> {
+        simulador::guardar(t, png, self.imagenes.as_deref()).await
+    }
+
     /// El formato del simulador es PNG y solo se lee en la empresa de la sesión.
     async fn leer_foto(&self, d: Destino, archivo: Uuid) -> Result<Vec<u8>, Error> {
         self.archivos

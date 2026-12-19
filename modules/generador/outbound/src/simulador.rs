@@ -6,12 +6,7 @@ use std::time::Duration;
 use uuid::Uuid;
 
 /// Cada posición conserva sus colores al repetir la reserva del trabajo.
-pub(super) async fn foto(
-    t: &Trabajo,
-    numero: u8,
-    archivos: Option<&impl GuardarArchivo>,
-) -> Result<Uuid, Error> {
-    let escritor = archivos.ok_or(ErrorAlmacen::NoDisponible)?;
+pub(super) async fn foto(t: &Trabajo, numero: u8) -> Result<Vec<u8>, Error> {
     let fallo = Error::Dato("fotos", "No se pudo crear la imagen de ensayo.");
     let id = t.id.as_bytes();
     let fondo = format!("color=c=0x{:02X}{:02X}{:02X}:s=480x600", id[15], id[14], id[13]);
@@ -55,13 +50,18 @@ pub(super) async fn foto(
         r.status.success() && r.stdout.starts_with(b"\x89PNG\r\n\x1a\n") && r.stdout.len() < 1024 * 1024
     })
     .ok_or(fallo)?;
+    Ok(resultado.stdout)
+}
+
+/// Persiste la propuesta ya autorizada en la empresa de quien la solicitó.
+pub(super) async fn guardar(
+    t: &Trabajo,
+    png: Vec<u8>,
+    archivos: Option<&impl GuardarArchivo>,
+) -> Result<Uuid, Error> {
+    let escritor = archivos.ok_or(ErrorAlmacen::NoDisponible)?;
     escritor
-        .guardar(
-            t.destino.empresa,
-            resultado.stdout,
-            "image/png",
-            Some(t.usuario.valor()),
-        )
+        .guardar(t.destino.empresa, png, "image/png", Some(t.usuario.valor()))
         .await
         .map(|id| id.valor())
         .map_err(|error| match error {
