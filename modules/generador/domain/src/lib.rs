@@ -1,5 +1,6 @@
 //! Reglas de selección y presentación de la página de una campaña.
 pub mod ajustes;
+mod cambios;
 pub mod revision;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -59,13 +60,7 @@ impl Seleccion {
         if self.fotos.iter().collect::<HashSet<_>>().len() != self.fotos.len() {
             return Err(Dato("fotos", "Evita repetir una foto."));
         }
-        if self.indicaciones.chars().count() > 5000 || self.indicaciones.contains('\0') {
-            return Err(Dato(
-                "indicaciones",
-                "Las indicaciones admiten hasta 5 000 caracteres de texto.",
-            ));
-        }
-        Ok(())
+        cambios::validar_indicaciones(&self.indicaciones)
     }
 
     /// La primera línea selecciona variantes del kit. El texto libre nunca se interpreta como código.

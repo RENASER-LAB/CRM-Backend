@@ -25,3 +25,11 @@ Fuentes de la versión fijada, consultadas en la copia local oficial de Cargo y 
 2. Componer portada y estilos con el contrato anterior. Comprobar número, contenido y orden de secciones, vías de registro y ausencia de HTML inyectable en las pruebas del documento generado.
 3. Añadir reloj de cuenta regresiva y comprobar sintaxis y estados del contador. Para el conjunto integrado, ejecutar `~/.config/renaser-e2e/herramientas/pesado.sh cargo test --locked -p generador-outbound original_portada`.
 4. El agente principal recoge la pieza y coordina la revisión independiente y la comparación de 033 T004 con umbral 0.001. Antes del cierre, el verificador ejecuta `scripts/verificar.sh` y `scripts/e2e.sh` bajo `pesado.sh`.
+
+## Seguimiento de T004 · Correcciones de la misma campaña
+
+Responsable de código y pruebas · editor_b4 en la misma rama. Hallazgo de revisión local de `80df0717`.
+
+- **P5** · Un cambio libre sobre el trabajo terminado de la campaña conserva la portada explícita, la selección y la línea de estilos salvo indicación nueva. Una portada nueva sustituye la anterior. Solo la portada y la última corrección privada se conservan en el objeto de indicaciones. El caso de uso sigue consultando por destino y comprobando permisos antes de recuperar la selección.
+- **P6** · Se valida tanto el comentario recibido como las indicaciones juntas con el límite existente de 5 000 caracteres. Se prueban el caso simple, dos correcciones sucesivas, una sustitución explícita y los rechazos de caracteres nulos o exceso de longitud. Se mantiene el contrato de selección y su representación en la cola. El adaptador sigue validando el contenido de portada y conserva fuera del paquete las correcciones.
+- Comprobar con `~/.config/renaser-e2e/herramientas/pesado.sh cargo test --locked -p generador-domain -p generador-application`. La composición del documento se comprueba en la integración de la pieza.

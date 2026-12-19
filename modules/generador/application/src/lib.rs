@@ -219,10 +219,7 @@ impl<P: Puertos> Servicio<P> {
                         "Describe el cambio que quieres hacer.",
                     ));
                 }
-                Seleccion {
-                    indicaciones,
-                    ..previa.seleccion
-                }
+                previa.seleccion.corregir(indicaciones)?
             }
         };
         seleccion.validar()?;
