@@ -38,6 +38,33 @@ async fn solo_el_equipo_descarta_con_motivo_y_nunca_el_formulario() {
         StatusCode::OK
     );
     let pagina = format!("{ruta}/landing/pagina");
+    // Sin teléfono utilizable siempre hay un bloqueo de formulario, aunque el campo aparezca en el DOM.
+    for oculto in [
+        "<input type=tel hidden>",
+        "<div hidden><input type=tel></div>",
+        "<fieldset disabled><input type=tel></fieldset>",
+    ] {
+        let html = format!("<form><input name=nombre>{oculto}</form>");
+        assert_eq!(
+            crudo(
+                &app,
+                Method::POST,
+                &pagina,
+                Some("text/html"),
+                Some(&e.admin),
+                html.into()
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
+        assert_eq!(
+            pedir(Method::POST, "/landing/revision", None).await.0,
+            StatusCode::OK
+        );
+        let (_, informe, _) = pedir(Method::GET, "/landing/revision", None).await;
+        assert_eq!(hallazgo(&informe, "formulario")["severidad"], "bloqueante");
+    }
     let (s, v) = crudo(
         &app,
         Method::POST,

@@ -14,10 +14,26 @@ fn selector(s: &str) -> Result<Selector, ErrorArchivo> {
     Selector::parse(s).map_err(|_| ErrorAlmacen::Interno("selector de revisión".into()).into())
 }
 
+/// Los controles invisibles o inactivos no satisfacen preguntas. Se conserva su posición original en el DOM.
+fn accesible(e: ElementRef<'_>) -> bool {
+    !std::iter::once(e)
+        .chain(e.ancestors().filter_map(ElementRef::wrap))
+        .any(|a| {
+            a.attr("hidden").is_some()
+                || a.attr("inert").is_some()
+                || matches!(a.value().name(), "template" | "noscript")
+                || a.attr("disabled").is_some()
+                    && matches!(
+                        a.value().name(),
+                        "input" | "select" | "textarea" | "fieldset" | "option" | "optgroup"
+                    )
+        })
+}
+
 /// Reconoce etiquetas comunes de Systeme.io, nombres de preguntas y controles con tipo nativo.
 fn campo(e: ElementRef<'_>, indice: usize, opcion: &Selector) -> Option<Campo> {
     let clase = e.attr("type").unwrap_or_default().to_ascii_lowercase();
-    if e.attr("disabled").is_some()
+    if !accesible(e)
         || matches!(
             clase.as_str(),
             "hidden" | "submit" | "button" | "reset" | "password" | "file"
@@ -69,7 +85,7 @@ fn campo(e: ElementRef<'_>, indice: usize, opcion: &Selector) -> Option<Campo> {
     };
     let opciones = e
         .select(opcion)
-        .filter(|o| o.attr("disabled").is_none())
+        .filter(|o| accesible(*o))
         .map(|o| {
             o.attr("value")
                 .map(str::to_owned)
