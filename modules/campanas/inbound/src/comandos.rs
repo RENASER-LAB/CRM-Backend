@@ -157,3 +157,24 @@ pub(crate) async fn terminar<C: ComandosCampanas, Q: ConsultasCampanas>(
     c.terminar(&actor, e, id).await.map_err(a_http)?;
     ficha(q.as_ref(), &actor, e, id).await
 }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Copia {
+    version: i32,
+    origen_id: Uuid,
+}
+
+/// Devuelve la ficha de destino con los nuevos identificadores de las preguntas.
+pub(crate) async fn copiar_cuestionario<C: ComandosCampanas, Q: ConsultasCampanas>(
+    State((c, q)): State<Estado<C, Q>>,
+    ActorActual(actor): ActorActual,
+    RutaValida((empresa, campana)): RutaValida<(Uuid, Uuid)>,
+    JsonValido(p): JsonValido<Copia>,
+) -> Result<Json<FichaRespuesta>, ErrorHttp> {
+    let (e, id) = (EmpresaId::desde(empresa), CampanaId::desde(campana));
+    c.copiar_cuestionario(&actor, e, id, CampanaId::desde(p.origen_id), p.version)
+        .await
+        .map_err(a_http)?;
+    ficha(q.as_ref(), &actor, e, id).await
+}

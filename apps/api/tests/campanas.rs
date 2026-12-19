@@ -1616,8 +1616,8 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     // Aceptación: 034-R6 034-R7
     // Seguridad: un borrador sin aprobación o de otro trabajo no llega al kit.
     editor_local::probar_fotos(&app, &e, &c, &ponente).await;
-    // Aceptación: 034-R4
-    // Seguridad: las propuestas no guardan respuestas.
+    // Aceptación: 034-R4 034-R5
+    // Seguridad: la copia exige acceso al origen y las propuestas no guardan respuestas.
     editor_local::preguntas(&app, &e, &c, &campana, &ajeno.admin).await;
     cerrar.send(true).unwrap();
     trabajador.unwrap().await.unwrap();

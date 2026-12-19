@@ -25,6 +25,10 @@ pub fn rutas<C: ComandosCampanas + 'static, Q: ConsultasCampanas + 'static, T: C
     let estado = (comandos, Arc::clone(&consultas));
     let escritura = Router::new()
         .route(
+            "/v1/empresas/{empresa_id}/campanas/{campana_id}/cuestionario/copiar",
+            post(comandos::copiar_cuestionario::<C, Q>),
+        )
+        .route(
             "/v1/empresas/{empresa_id}/campanas",
             post(comandos::crear::<C, Q>),
         )

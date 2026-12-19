@@ -88,6 +88,16 @@ pub struct EnlaceDePrueba {
 
 /// Los comandos que ofrece campañas a su adaptador HTTP.
 pub trait ComandosCampanas: Send + Sync {
+    /// Copia solo las preguntas activas de una campaña que la persona puede leer.
+    fn copiar_cuestionario(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        c: CampanaId,
+        origen: CampanaId,
+        version: i32,
+    ) -> impl Future<Output = Result<(), ErrorDeCampanas>> + Send;
+
     fn crear(
         &self,
         actor: &Actor,
@@ -461,6 +471,60 @@ where
     F: ArchivosDePagina,
     X: Entorno,
 {
+    /// Mantiene el consentimiento y delega al guardado normal el retiro de las preguntas antiguas.
+    async fn copiar_cuestionario(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        c: CampanaId,
+        origen: CampanaId,
+        version: i32,
+    ) -> Result<(), ErrorDeCampanas> {
+        let (campana, mut destino, _) = self.con_landing(actor, empresa, c, Uso::Cambio).await?;
+        if campana.version != version || campana.estado == EstadoCampana::Terminada {
+            return Err(ErrorDeCampanas::Version);
+        }
+        if c == origen {
+            return Err(dato("origen_id", "Elige otra campaña."));
+        }
+        self.cargar(actor, empresa, origen, Permiso::CampanasVer, Uso::Consulta)
+            .await?;
+        let fuente = self
+            .0
+            .leer
+            .landing(empresa, origen)
+            .await?
+            .ok_or(ErrorDeCampanas::NoExiste)?;
+        let preguntas = fuente
+            .preguntas
+            .into_iter()
+            .filter(|q| !q.retirada)
+            .collect::<Vec<_>>();
+        validar_cuestionario(fuente.datos.registro, &preguntas)?;
+        destino.datos.registro = fuente.datos.registro;
+        destino.datos.filtro = fuente.datos.filtro;
+        destino.datos.puntaje_minimo = fuente.datos.puntaje_minimo;
+        let nuevas = preguntas
+            .into_iter()
+            .map(|mut p| {
+                p.id = PreguntaId::desde(Uuid::nil());
+                (None, p)
+            })
+            .collect::<Vec<_>>();
+        self.0
+            .guardar
+            .guardar_landing(
+                &Autor::equipo(actor),
+                empresa,
+                c,
+                version,
+                &destino.datos,
+                &nuevas,
+            )
+            .await?;
+        Ok(())
+    }
+
     /// Crea la campaña en borrador con un código público nuevo (`campanas:manejar`).
     async fn crear(
         &self,

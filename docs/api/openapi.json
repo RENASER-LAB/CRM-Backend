@@ -10746,6 +10746,91 @@
           }
         }
       }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/cuestionario/copiar": {
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "copiarCuestionario",
+        "summary": "Copiar el cuestionario de otra campaña",
+        "description": "Requiere campanas:manejar en destino y campanas:ver en origen. Conserva el consentimiento del destino.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Copiar el cuestionario de otra campaña",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campana"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "origen_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "origen_id",
+                  "version"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

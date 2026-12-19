@@ -133,7 +133,7 @@ pub(super) async fn probar_fotos(app: &Router, e: &Equipo, c: &str, ponente: &Va
     }
 }
 
-/// El texto del simulador queda separado del formulario.
+/// El texto del simulador queda separado del formulario y las preguntas se copian con ids propios.
 pub(super) async fn preguntas(app: &Router, e: &Equipo, c: &str, origen: &Value, ajeno: &str) {
     let empresa = format!("/v1/empresas/{}", e.empresa);
     let ruta = format!("{empresa}/cuestionarios/proponer");
@@ -176,4 +176,50 @@ pub(super) async fn preguntas(app: &Router, e: &Equipo, c: &str, origen: &Value,
     }
     let (_, previa, _) = pedir_como(app, Some(&e.admin), Method::GET, c, None).await;
     assert_eq!(previa["landing"]["preguntas"].as_array().unwrap().len(), 3);
+    let crear =
+        json!({"nombre":"Destino de copia","producto_id":origen["producto_id"],"frase":"Quiero asistir"});
+    let (s, otra, _) = pedir_como(
+        app,
+        Some(&e.admin),
+        Method::POST,
+        &format!("{empresa}/campanas"),
+        Some(crear),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{otra}");
+    let destino = format!("{empresa}/campanas/{}", otra["id"].as_str().unwrap());
+    let mut datos = landing(1, p["preguntas"].clone());
+    datos["consentimiento"]["texto"] = json!("Aviso del destino");
+    let (s, inicial, _) = pedir_como(
+        app,
+        Some(&e.admin),
+        Method::PUT,
+        &format!("{destino}/landing"),
+        Some(datos),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{inicial}");
+    let copia = format!("{destino}/cuestionario/copiar");
+    let mut cuerpo = json!({"version":inicial["version"],"origen_id":Uuid::now_v7()});
+    assert_eq!(
+        pedir_como(app, Some(&e.admin), Method::POST, &copia, Some(cuerpo.clone()))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    cuerpo["origen_id"] = origen["id"].clone();
+    let (s, fin, _) = pedir_como(app, Some(&e.admin), Method::POST, &copia, Some(cuerpo.clone())).await;
+    assert_eq!(s, StatusCode::OK, "{fin}");
+    assert_eq!(
+        fin["landing"]["preguntas"][2]["opciones"],
+        previa["landing"]["preguntas"][2]["opciones"]
+    );
+    assert_ne!(id_de(&fin, "whatsapp"), id_de(&previa, "whatsapp"));
+    assert_eq!(fin["landing"]["consentimiento"]["texto"], "Aviso del destino");
+    assert_eq!(
+        pedir_como(app, Some(&e.admin), Method::POST, &copia, Some(cuerpo))
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
 }
