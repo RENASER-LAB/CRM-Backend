@@ -2,20 +2,21 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, webcrypto } from 'node:crypto';
 
 const ruta = new URL('../../modules/campanas/inbound/src/montaje.js', import.meta.url);
 const js = readFileSync(process.argv[2] || ruta, 'utf8');
 const peticiones = [];
 const campos = [
   { id: 'nombre', indice: 0, paso: 1 },
-  { id: 'telefono', indice: 1, paso: 1 },
+  { id: 'telefono', indice: 1, paso: 1, tipo: 'whatsapp' },
   { id: 'sesion', indice: 3, paso: 2, tipo: 'sesion' },
   { id: 'visita', indice: 4, indices: [4, 5], paso: 2, tipo: 'opcion_unica' },
   { id: 'temas', indice: 6, indices: [6, 8, 9], paso: 2, tipo: 'opcion_multiple' }
 ];
+const telefono = { value: '955444222' };
 const formulario = { querySelectorAll: () => [
-  { value: 'Ana' }, { value: '955444222' }, { value: 'campo privado' }, { value: 'tarde' },
+  { value: 'Ana' }, telefono, { value: 'campo privado' }, { value: 'tarde' },
   { type: 'radio', value: 'No', checked: false, required: true }, { type: 'radio', value: 'Sí', checked: true },
   { type: 'checkbox', value: 'A', checked: true }, { type: 'checkbox', value: 'Ajeno', checked: true },
   { type: 'checkbox', value: 'B', checked: false }, { type: 'checkbox', value: 'C', checked: true }
@@ -63,3 +64,40 @@ assert.equal(peticiones[2].marca_prueba, 'local');
 assert.equal(peticiones[2].utm.source, 'local');
 assert.equal(salida.textContent, 'Registro recibido.');
 console.log('035-R5 comprobó consentimiento, selección, atribución y reintento sin tráfico externo.');
+
+// Seguridad: una recarga tras perder la respuesta conserva el id sin almacenar datos de contacto.
+const sesion = new Map();
+const sessionStorage = {
+  getItem: k => sesion.get(k) ?? null,
+  setItem: (k, v) => sesion.set(k, v),
+  removeItem: k => sesion.delete(k)
+};
+const reenvios = [];
+async function caida(url, opciones) {
+  reenvios.push(JSON.parse(opciones.body));
+  throw new Error('conexión interrumpida');
+}
+const navegador = { document, fetch: caida, URLSearchParams, crypto: webcrypto, TextEncoder, sessionStorage,
+  location: { search: '?prueba=local' } };
+for (let i = 0; i < 2; i++) {
+  runInNewContext(js, navegador);
+  acepta.checked = true;
+  await registrar(evento);
+}
+assert.equal(reenvios.length, 2);
+assert.equal(reenvios[0].registro_id, reenvios[1].registro_id);
+assert.doesNotMatch([...sesion.values()].join(''), /955444222|Ana|tarde/);
+telefono.value = '933111222';
+await registrar(evento);
+assert.notEqual(reenvios[1].registro_id, reenvios[2].registro_id);
+
+// El tope de un solo reintento abarca todo el envío, incluso si el conflicto se repite.
+const conflictos = [];
+runInNewContext(js, { ...navegador, fetch: async (url, opciones) => {
+  conflictos.push(JSON.parse(opciones.body));
+  return { status: 409, json: async () => ({ error: { codigo: 'registro_nuevo' } }) };
+} });
+acepta.checked = true;
+await registrar(evento);
+assert.equal(conflictos.length, 2);
+assert.notEqual(conflictos[0].registro_id, conflictos[1].registro_id);
