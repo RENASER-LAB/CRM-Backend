@@ -10661,6 +10661,91 @@
           }
         }
       }
+    },
+    "/v1/empresas/{empresa_id}/cuestionarios/proponer": {
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "proponerCuestionario",
+        "summary": "Proponer preguntas editables de ensayo",
+        "description": "Requiere landings:generar. No sustituye el formulario existente.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proponer preguntas editables de ensayo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropuestaCuestionario"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "campana_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "indicaciones": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "filtro": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "campana_id",
+                  "filtro"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -18498,6 +18583,40 @@
         "required": [
           "version",
           "ajustes"
+        ]
+      },
+      "PropuestaCuestionario": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "preguntas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreguntaLanding"
+            },
+            "maxItems": 200
+          },
+          "filtro": {
+            "type": "boolean"
+          },
+          "puntaje_minimo": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "avisos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "preguntas",
+          "filtro",
+          "puntaje_minimo",
+          "avisos"
         ]
       }
     }

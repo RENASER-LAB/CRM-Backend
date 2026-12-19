@@ -18,6 +18,10 @@ use uuid::Uuid;
 pub fn rutas<P: Puertos + 'static>(servicio: Arc<Servicio<P>>, habilitado: bool) -> Router {
     let rutas = Router::new()
         .route(
+            "/v1/empresas/{empresa_id}/cuestionarios/proponer",
+            post(editor::proponer::<P>),
+        )
+        .route(
             "/v1/empresas/{empresa_id}/campanas/{campana_id}/fotos-ia",
             post(editor::pedir_fotos::<P>),
         )

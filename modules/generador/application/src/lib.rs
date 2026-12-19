@@ -2,6 +2,7 @@
 pub mod diseno;
 pub mod revision;
 pub use generador_domain::ajustes::Ajustes;
+pub mod cuestionario;
 mod editor;
 mod fotos;
 use generador_domain::{Dato, validar_contexto, validar_fuentes};
@@ -88,6 +89,15 @@ pub enum Archivo {
 }
 
 pub trait Puertos: Send + Sync {
+    /// Comprueba empresa, marca, permiso y estado de la campaña antes de proponer.
+    fn autorizar_propuesta(
+        &self,
+        actor: &Actor,
+        d: Destino,
+    ) -> impl Future<Output = Result<(), Error>> + Send;
+    /// Valida el borrador con las reglas de campañas.
+    fn validar_propuesta(&self, preguntas: &[cuestionario::Pregunta]) -> Result<(), Error>;
+
     /// El simulador guarda un archivo privado por posición.
     fn simular_foto(&self, t: &Trabajo, numero: u8) -> impl Future<Output = Result<Uuid, Error>> + Send;
     /// Lee únicamente la foto ligada a un trabajo ya comprobado.

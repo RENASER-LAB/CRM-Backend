@@ -132,3 +132,48 @@ pub(super) async fn probar_fotos(app: &Router, e: &Equipo, c: &str, ponente: &Va
         }
     }
 }
+
+/// El texto del simulador queda separado del formulario.
+pub(super) async fn preguntas(app: &Router, e: &Equipo, c: &str, origen: &Value, ajeno: &str) {
+    let empresa = format!("/v1/empresas/{}", e.empresa);
+    let ruta = format!("{empresa}/cuestionarios/proponer");
+    let pedido =
+        json!({"campana_id":origen["id"],"indicaciones":"¿Es tu primer taller?","filtro":false});
+    for (cuenta, estado) in [
+        (e.marketing.as_str(), StatusCode::FORBIDDEN),
+        (ajeno, StatusCode::NOT_FOUND),
+    ] {
+        assert_eq!(
+            pedir_como(app, Some(cuenta), Method::POST, &ruta, Some(pedido.clone()))
+                .await
+                .0,
+            estado
+        );
+    }
+    let (s, p, _) = pedir_como(app, Some(&e.admin), Method::POST, &ruta, Some(pedido)).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert_eq!(p["preguntas"][0]["tipo"], "nombre");
+    assert_eq!(p["preguntas"][1]["tipo"], "whatsapp");
+    assert!(!p.to_string().contains("\"descalifica\":true"));
+    for (texto, esperado) in [
+        ("¿Tu número de cuenta?", StatusCode::OK),
+        ("<b>Nombre</b>", StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        let (s, r, _) = pedir_como(
+            app,
+            Some(&e.admin),
+            Method::POST,
+            &ruta,
+            Some(json!({"campana_id":origen["id"],"indicaciones":texto,"filtro":true})),
+        )
+        .await;
+        assert_eq!(s, esperado, "{r}");
+        if s == StatusCode::OK {
+            assert_eq!(r["avisos"].as_array().unwrap().len(), 1);
+            assert!(!r.to_string().contains(texto));
+            assert!(r["preguntas"][4]["opciones"][1]["descalifica"].as_bool().unwrap());
+        }
+    }
+    let (_, previa, _) = pedir_como(app, Some(&e.admin), Method::GET, c, None).await;
+    assert_eq!(previa["landing"]["preguntas"].as_array().unwrap().len(), 3);
+}

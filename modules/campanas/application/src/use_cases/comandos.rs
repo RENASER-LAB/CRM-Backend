@@ -48,19 +48,7 @@ pub struct CambioDeCampana {
     pub datos: DatosNuevaCampana,
 }
 
-/// Una pregunta como llega: con `id` si ya existe.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PedidoPregunta {
-    pub id: Option<Uuid>,
-    pub paso: i16,
-    pub orden: i16,
-    pub etiqueta: String,
-    pub tipo: String,
-    pub obligatoria: bool,
-    pub ayuda: Option<String>,
-    pub palabra: Option<String>,
-    pub opciones: Vec<(String, bool, i32)>,
-}
+pub use campanas_api::generacion::PedidoPregunta;
 
 /// La casilla como llega: versión, texto y lo que cubre (finalidad, canal).
 #[derive(Debug, Clone, PartialEq, Eq)]

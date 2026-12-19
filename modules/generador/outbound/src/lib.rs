@@ -89,6 +89,48 @@ impl<
     M: empresas_api::ConsultaMarcas,
 > Puertos for Servicios<C, A, E, I, U, V, M, F, G, R>
 {
+    /// Permite proponer preguntas antes de tener una página.
+    async fn autorizar_propuesta(&self, actor: &Actor, d: Destino) -> Result<(), Error> {
+        self.campanas
+            .autorizar_propuesta(actor, d.empresa, CampanaId::desde(d.campana))
+            .await
+            .map_err(traducir)?;
+        anotar(&self.pool, actor, d, d.campana, "proponer_cuestionario").await?;
+        Ok(())
+    }
+
+    /// Las preguntas sugeridas no reciben identificadores hasta que el equipo las guarda.
+    fn validar_propuesta(
+        &self,
+        preguntas: &[generador_application::cuestionario::Pregunta],
+    ) -> Result<(), Error> {
+        let propuesta = preguntas
+            .iter()
+            .map(|p| campanas_api::generacion::PedidoPregunta {
+                id: None,
+                paso: p.paso,
+                orden: p.orden,
+                etiqueta: p.etiqueta.clone(),
+                tipo: p.tipo.into(),
+                obligatoria: p.obligatoria,
+                ayuda: None,
+                palabra: None,
+                opciones: p
+                    .opciones
+                    .iter()
+                    .map(|o| (o.texto.clone(), o.descalifica, o.puntos))
+                    .collect(),
+            })
+            .collect::<Vec<_>>();
+        if !self.campanas.propuesta_valida(&propuesta) {
+            return Err(Error::Dato(
+                "preguntas",
+                "La propuesta no cumple las reglas del cuestionario.",
+            ));
+        }
+        Ok(())
+    }
+
     /// El doble local entrega solo una imagen de prueba por llamada.
     async fn simular_foto(&self, t: &Trabajo, numero: u8) -> Result<Uuid, Error> {
         simulador::foto(t, numero, self.imagenes.as_deref()).await

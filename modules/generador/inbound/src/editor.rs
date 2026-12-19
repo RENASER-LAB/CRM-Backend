@@ -93,3 +93,26 @@ pub(super) async fn aprobar<P: Puertos>(
         .map_err(traducir)?;
     Ok(Json(Foto { recurso_id }))
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Cuestionario {
+    campana_id: Uuid,
+    #[serde(default)]
+    indicaciones: String,
+    filtro: bool,
+}
+
+/// Devuelve los campos que se pueden revisar y guardar mediante el PUT habitual de la landing.
+pub(super) async fn proponer<P: Puertos>(
+    State(s): State<Arc<Servicio<P>>>,
+    ActorActual(a): ActorActual,
+    RutaValida(e): RutaValida<Uuid>,
+    JsonValido(p): JsonValido<Cuestionario>,
+) -> Result<Json<generador_application::cuestionario::Propuesta>, ErrorHttp> {
+    Ok(Json(
+        s.proponer(&a, destino(e, p.campana_id), &p.indicaciones, p.filtro)
+            .await
+            .map_err(traducir)?,
+    ))
+}

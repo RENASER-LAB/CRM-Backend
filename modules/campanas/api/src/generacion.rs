@@ -47,6 +47,16 @@ pub trait ParaGenerar: Send + Sync {
         campana: CampanaId,
     ) -> impl Future<Output = Result<Option<Vec<u8>>, Error>> + Send;
 
+    /// Permite pedir preguntas incluso antes de guardar la primera landing.
+    fn autorizar_propuesta(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        campana: CampanaId,
+    ) -> impl Future<Output = Result<(), Error>> + Send;
+    /// Aplica las reglas del formulario sin guardar preguntas ni respuestas.
+    fn propuesta_valida(&self, preguntas: &[PedidoPregunta]) -> bool;
+
     /// Solo quien maneja la campaña puede modificar su edición manual.
     fn guardar_ajustes(
         &self,
@@ -87,4 +97,18 @@ pub trait ParaGenerar: Send + Sync {
         empresa: EmpresaId,
         campana: CampanaId,
     ) -> impl Future<Output = Result<Vec<u8>, Error>> + Send;
+}
+
+/// Una pregunta como llega: con `id` si ya existe.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PedidoPregunta {
+    pub id: Option<Uuid>,
+    pub paso: i16,
+    pub orden: i16,
+    pub etiqueta: String,
+    pub tipo: String,
+    pub obligatoria: bool,
+    pub ayuda: Option<String>,
+    pub palabra: Option<String>,
+    pub opciones: Vec<(String, bool, i32)>,
 }

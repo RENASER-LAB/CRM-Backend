@@ -1,0 +1,164 @@
+//! El simulador de texto solo sugiere preguntas. La validación final usa las reglas de campañas.
+use super::{Actor, Destino, Error, Puertos, Servicio};
+use serde::Serialize;
+
+#[derive(Serialize)]
+pub struct Opcion {
+    pub texto: String,
+    pub descalifica: bool,
+    pub puntos: i32,
+}
+
+#[derive(Serialize)]
+pub struct Pregunta {
+    pub paso: i16,
+    pub orden: i16,
+    pub etiqueta: String,
+    pub tipo: &'static str,
+    pub obligatoria: bool,
+    pub opciones: Vec<Opcion>,
+}
+
+#[derive(Serialize)]
+pub struct Propuesta {
+    pub preguntas: Vec<Pregunta>,
+    pub filtro: bool,
+    pub puntaje_minimo: Option<i16>,
+    pub avisos: Vec<String>,
+}
+
+/// El panel de origen excluye preguntas de salud, religión y datos de pago antes de validar.
+fn sensible(texto: &str) -> bool {
+    let texto = texto.to_lowercase();
+    [
+        "salud",
+        "enfermedad",
+        "diagnóstic",
+        "diagnostic",
+        "medicament",
+        "religi",
+        "iglesia",
+        "tarjeta",
+        "cvv",
+        "cuenta bancaria",
+        "número de cuenta",
+        "numero de cuenta",
+    ]
+    .iter()
+    .any(|palabra| texto.contains(palabra))
+}
+
+/// Simula la salida del modelo local con cuatro pasos y una pregunta opcional del equipo.
+fn simular(indicaciones: &str) -> Vec<Pregunta> {
+    let crear = |paso, etiqueta: &str, tipo| Pregunta {
+        paso,
+        orden: 0,
+        etiqueta: etiqueta.into(),
+        tipo,
+        obligatoria: true,
+        opciones: vec![],
+    };
+    let mut preguntas = vec![
+        crear(1, "Tu nombre", "nombre"),
+        crear(1, "Tu WhatsApp", "whatsapp"),
+        crear(2, "¿Cómo te enteraste del evento?", "texto_corto"),
+        crear(3, "¿Qué te gustaría aprender en el taller?", "texto_largo"),
+    ];
+    if !indicaciones.is_empty() {
+        let mut extra = crear(3, indicaciones, "texto_corto");
+        extra.obligatoria = false;
+        preguntas.push(extra);
+    }
+    let mut asistencia = crear(4, "¿Puedes asistir a la sesión?", "opcion_unica");
+    asistencia.opciones = vec![
+        Opcion {
+            texto: "Sí".into(),
+            descalifica: false,
+            puntos: 1,
+        },
+        Opcion {
+            texto: "No".into(),
+            descalifica: true,
+            puntos: 0,
+        },
+    ];
+    preguntas.push(asistencia);
+    preguntas
+}
+
+/// Una pregunta descartada no deja huecos de orden ni se reproduce en los avisos.
+fn limpiar(mut preguntas: Vec<Pregunta>, filtro: bool) -> Propuesta {
+    let mut avisos = vec![];
+    preguntas.retain(|p| {
+        let excluir = sensible(&p.etiqueta) || p.opciones.iter().any(|o| sensible(&o.texto));
+        if excluir {
+            avisos.push("Se omitió una pregunta sobre salud, religión o datos de pago.".into());
+        }
+        !excluir
+    });
+    for (orden, p) in (1i16..).zip(&mut preguntas) {
+        p.orden = orden;
+        if !filtro {
+            for o in &mut p.opciones {
+                o.descalifica = false;
+            }
+        }
+    }
+    Propuesta {
+        preguntas,
+        filtro,
+        puntaje_minimo: None,
+        avisos,
+    }
+}
+
+impl<P: Puertos> Servicio<P> {
+    /// Autoriza sobre la campaña antes de simular y devuelve la propuesta sin cambiar la landing.
+    pub async fn proponer(
+        &self,
+        actor: &Actor,
+        d: Destino,
+        indicaciones: &str,
+        filtro: bool,
+    ) -> Result<Propuesta, Error> {
+        self.0.autorizar_propuesta(actor, d).await?;
+        let texto = indicaciones.trim();
+        if texto.chars().count() > 500 || texto.contains(['<', '>', '\0']) {
+            return Err(Error::Dato(
+                "indicaciones",
+                "Escribe una pregunta de hasta 500 caracteres de texto.",
+            ));
+        }
+        let propuesta = limpiar(simular(texto), filtro);
+        self.0.validar_propuesta(&propuesta.preguntas)?;
+        Ok(propuesta)
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    /// Comprueba el filtro sin depender de la base ni del diseño de la página.
+    #[test]
+    fn el_filtro_se_aplica_despues_de_excluir_datos_sensibles() {
+        // Seguridad: el texto rechazado no vuelve en las preguntas ni en los avisos.
+        for texto in ["Salud", "¿Religión?", "¿Número de cuenta?"] {
+            let p = limpiar(simular(texto), false);
+            assert_eq!(p.avisos.len(), 1);
+            assert_eq!(p.preguntas.len(), 5);
+            assert!(
+                !p.preguntas
+                    .iter()
+                    .flat_map(|q| &q.opciones)
+                    .any(|o| o.descalifica)
+            );
+        }
+        let p = limpiar(simular(""), true);
+        assert!(
+            p.preguntas
+                .iter()
+                .flat_map(|q| &q.opciones)
+                .any(|o| o.descalifica)
+        );
+    }
+}

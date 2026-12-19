@@ -116,6 +116,32 @@ where
             .map(|(bytes, _)| bytes))
     }
 
+    /// El mismo permiso del diseñador cubre las propuestas previas a la generación.
+    async fn autorizar_propuesta(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        campana: CampanaId,
+    ) -> Result<(), Error> {
+        let (c, _) = self
+            .cargar(actor, empresa, campana, Permiso::LandingsGenerar, Uso::Cambio)
+            .await
+            .map_err(traducir)?;
+        if c.estado == EstadoCampana::Terminada {
+            return Err(Error::Conflicto);
+        }
+        Ok(())
+    }
+
+    /// Reutiliza la conversión del formulario y la validación del dominio.
+    fn propuesta_valida(&self, preguntas: &[PedidoPregunta]) -> bool {
+        preguntas
+            .iter()
+            .map(|q| pregunta(q).map(|(_, p)| p))
+            .collect::<Result<Vec<_>, _>>()
+            .is_ok_and(|activas| validar_cuestionario(Registro::Cuestionario, &activas).is_ok())
+    }
+
     /// Vuelve a consultar la marca y el permiso incluso dentro del trabajador.
     async fn datos(
         &self,
