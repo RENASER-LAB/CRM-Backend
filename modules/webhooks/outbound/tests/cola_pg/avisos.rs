@@ -215,6 +215,11 @@ async fn duplicados_reservas_suspension_y_reproceso_con_retencion() {
     lista(&cola, empresa, otra).await;
     cola.reprocesar(otra).await.unwrap();
     assert_eq!(t.una_vuelta(ahora).await.unwrap(), 0);
+    // Si guardar la declaración se revierte, nadie puede tomar el aviso que aún espera consentimiento.
+    let mut tx = plataforma::bd::transaccion_de(&pool, empresa).await.unwrap();
+    webhooks_outbound::reprocesar_en(&mut tx, empresa).await.unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(t.una_vuelta(ahora).await.unwrap(), 0);
     cola.reprocesar(empresa).await.unwrap();
     let mut reservas = cola.tomar(ahora, 1, Duration::seconds(1)).await.unwrap();
     let primera = reservas.pop().unwrap();

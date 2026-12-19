@@ -215,6 +215,16 @@ impl ColaDeAvisos for AvisosPg {
     }
 }
 
+/// Reactiva la cola en la misma conexión que vincula o publica la campaña. No confirma la transacción.
+pub async fn reprocesar_en(tx: &mut sqlx::PgConnection, empresa: EmpresaId) -> Result<(), ErrorAlmacen> {
+    sqlx::query(REPROCESAR)
+        .bind(empresa.valor())
+        .execute(tx)
+        .await
+        .map_err(error_almacen)?;
+    Ok(())
+}
+
 impl ReprocesarAvisos for AvisosPg {
     /// Guardar la declaración vuelve a habilitar solo los avisos que la esperaban, dentro de los 90 días.
     fn reprocesar(
@@ -222,12 +232,8 @@ impl ReprocesarAvisos for AvisosPg {
         empresa: EmpresaId,
     ) -> std::pin::Pin<Box<dyn Future<Output = Result<(), ErrorAlmacen>> + Send + '_>> {
         Box::pin(async move {
-            sqlx::query(REPROCESAR)
-                .bind(empresa.valor())
-                .execute(&self.pool)
-                .await
-                .map_err(error_almacen)?;
-            Ok(())
+            let mut conexion = self.pool.acquire().await.map_err(error_almacen)?;
+            reprocesar_en(&mut conexion, empresa).await
         })
     }
 }

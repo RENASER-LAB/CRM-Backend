@@ -239,4 +239,4 @@ impl ColaDelTrabajador for ColaDeSalidaPg {
 }
 
 mod avisos;
-pub use avisos::{AvisosPg, CanalesPorApi, EmpresasPorApi};
+pub use avisos::{AvisosPg, CanalesPorApi, EmpresasPorApi, reprocesar_en};

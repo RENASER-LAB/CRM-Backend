@@ -86,13 +86,21 @@ const SQL_LANDING_PARA_PUBLICAR: &str = "SELECT registro, archivo_id IS NOT NULL
         consentimiento IS NOT NULL
     FROM campanas.landings WHERE empresa_id = $1 AND campana_id = $2 FOR UPDATE";
 const SQL_ESTADO: &str =
-    "UPDATE campanas.campanas SET estado = $3, version = version + 1 WHERE empresa_id = $1 AND id = $2";
+    "UPDATE campanas.campanas SET estado = $3, version = version + 1 WHERE empresa_id = $1 AND id = $2
+     RETURNING id_externo IS NOT NULL";
+
+/// La API une ambos adaptadores igual que ventas y eventos. Solo el dueño de la cola conoce su SQL.
+type Reprocesar = for<'a> fn(
+    &'a mut PgConnection,
+    EmpresaId,
+)
+    -> std::pin::Pin<Box<dyn Future<Output = Result<(), ErrorAlmacen>> + Send + 'a>>;
 
 /// El adaptador de escritura sobre el pool de la app (`crm_app`).
 #[derive(Clone)]
 pub struct EscrituraCampanasPg {
     pool: PgPool,
-    avisos: Option<std::sync::Arc<dyn webhooks_api::ReprocesarAvisos>>,
+    avisos: Option<Reprocesar>,
 }
 
 impl EscrituraCampanasPg {
@@ -100,16 +108,16 @@ impl EscrituraCampanasPg {
         Self { pool, avisos: None }
     }
 
-    /// Habilita el reproceso cuando se compone el receptor de avisos de Meta.
-    pub fn con_avisos(mut self, avisos: impl webhooks_api::ReprocesarAvisos + 'static) -> Self {
-        self.avisos = Some(std::sync::Arc::new(avisos));
+    /// Monta la operación local de webhooks que participa en la transacción de la campaña.
+    pub fn con_avisos(mut self, avisos: Reprocesar) -> Self {
+        self.avisos = Some(avisos);
         self
     }
 
-    /// Despierta los avisos pendientes después del commit para que ya se vea la declaración.
-    async fn reprocesar(&self, empresa: EmpresaId) -> Result<(), ErrorGuardar> {
-        if let Some(avisos) = &self.avisos {
-            avisos.reprocesar(empresa).await?;
+    /// Si el reproceso falla también se revierte el cambio que lo habría habilitado.
+    async fn reprocesar(&self, tx: &mut PgConnection, empresa: EmpresaId) -> Result<(), ErrorGuardar> {
+        if let Some(avisos) = self.avisos {
+            avisos(tx, empresa).await?;
         }
         Ok(())
     }
@@ -275,10 +283,10 @@ impl GuardarCampanas for EscrituraCampanasPg {
         let despues =
             json!({"producto_id": n.producto, "cuenta_anuncios_id": n.cuenta, "estado": "borrador"});
         anotar(&mut tx, autor, empresa, "crear", id, Value::Null, despues).await?;
-        tx.commit().await.map_err(error_almacen)?;
         if d.id_externo.is_some() {
-            self.reprocesar(empresa).await?;
+            self.reprocesar(&mut tx, empresa).await?;
         }
+        tx.commit().await.map_err(error_almacen)?;
         Ok(CampanaId::desde(id))
     }
 
@@ -329,10 +337,10 @@ impl GuardarCampanas for EscrituraCampanasPg {
             despues,
         )
         .await?;
-        tx.commit().await.map_err(error_almacen)?;
         if d.id_externo.is_some() {
-            self.reprocesar(empresa).await?;
+            self.reprocesar(&mut tx, empresa).await?;
         }
+        tx.commit().await.map_err(error_almacen)?;
         Ok(())
     }
 
@@ -401,10 +409,10 @@ impl GuardarCampanas for EscrituraCampanasPg {
             despues,
         )
         .await?;
-        tx.commit().await.map_err(error_almacen)?;
         if l.consentimiento.is_some() {
-            self.reprocesar(empresa).await?;
+            self.reprocesar(&mut tx, empresa).await?;
         }
+        tx.commit().await.map_err(error_almacen)?;
         Ok(())
     }
 
@@ -666,11 +674,11 @@ impl GuardarCampanas for EscrituraCampanasPg {
                 .into());
             }
         };
-        sqlx::query(SQL_ESTADO)
+        let vinculada: bool = sqlx::query_scalar(SQL_ESTADO)
             .bind(empresa.valor())
             .bind(campana.valor())
             .bind(nuevo.como_texto())
-            .execute(&mut *tx)
+            .fetch_one(&mut *tx)
             .await
             .map_err(error_almacen)?;
         let accion = if nuevo == EstadoCampana::Publicada {
@@ -688,6 +696,9 @@ impl GuardarCampanas for EscrituraCampanasPg {
             json!({"estado": nuevo.como_texto()}),
         )
         .await?;
+        if vinculada && nuevo == EstadoCampana::Publicada {
+            self.reprocesar(&mut tx, empresa).await?;
+        }
         tx.commit().await.map_err(error_almacen)?;
         Ok(())
     }

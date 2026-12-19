@@ -211,7 +211,7 @@ pub fn servicios_de_campanas(
     let clave = clave_prueba(config);
     let comandos_campanas = Arc::new(ServicioComandosCampanas(PuertosComandos {
         guardar: EscrituraCampanasPg::nuevo(pool.clone())
-            .con_avisos(webhooks_outbound::AvisosPg::nuevo(pool.clone())),
+            .con_avisos(|tx, empresa| Box::pin(webhooks_outbound::reprocesar_en(tx, empresa))),
         leer: LecturaCampanasPg::nuevo(pool.clone()),
         empresas: empresas_c(),
         marcas: marcas_c(),

@@ -421,7 +421,6 @@ dependencies = [
  "uuid",
  "ventas-api",
  "ventas-outbound",
- "webhooks-api",
  "zip",
 ]
 
