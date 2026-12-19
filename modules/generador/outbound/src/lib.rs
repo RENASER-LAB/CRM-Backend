@@ -2,6 +2,7 @@
 mod fotos;
 mod kit;
 mod paquete;
+pub mod revision;
 mod trabajos;
 
 use anuncios_api::LeerPonentes;
