@@ -198,8 +198,21 @@ impl Inspeccion {
             .filter(|(id, _)| elegidas.contains(id))
             .map(|(id, t)| (id.to_string(), t.unix_timestamp_nanos().to_string()))
             .collect::<BTreeMap<_, _>>();
+        let mut visibles = BTreeMap::new();
+        for (valor, id) in mapa {
+            let fecha = l
+                .agenda
+                .iter()
+                .find(|(i, _)| i == id)
+                .ok_or_else(|| error("Se retiró la sesión."))?
+                .1;
+            let iso = fecha
+                .format(&time::format_description::well_known::Rfc3339)
+                .map_err(|_| error("Revisa el horario de la sesión."))?;
+            visibles.insert(valor, iso);
+        }
         Ok(
-            json!({"version":1,"horarios":horarios,"codigo":c.codigo,"producto":c.producto,"formulario":form,"campos":campos,
+            json!({"version":1,"fechas":visibles,"horarios":horarios,"codigo":c.codigo,"producto":c.producto,"formulario":form,"campos":campos,
             "sesion":sesion,"mapeo":mapa,"consentimiento":{"texto":consentimiento.texto(),"version":consentimiento.version()}}),
         )
     }

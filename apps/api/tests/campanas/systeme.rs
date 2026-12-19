@@ -289,6 +289,24 @@ async fn comprobar_el_mapa_al_aprobar_y_al_inscribir() {
     }
     let (s, v, _) = aprobar(mapa()).await;
     assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, fragmento) = crudo(
+        &app,
+        Method::GET,
+        &format!("{ruta}/landing/html-final?formato=fragmento"),
+        None,
+        Some(&e.admin),
+        vec![],
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{fragmento}");
+    assert!(
+        fragmento.contains(r["fechas"][1]["inicia_en"].as_str().unwrap())
+            && !fragmento.contains(segunda.as_str().unwrap())
+    );
+    assert!(
+        fragmento.contains(&format!("/l/{codigo}/registro"))
+            && fragmento.contains(&format!("/l/{codigo}/medicion.js"))
+    );
     for ruta in ["/comprobaciones/abrio", "/comprobaciones/meta"] {
         let (s, v, _) = pedir(Method::POST, ruta, None).await;
         assert_eq!(s, StatusCode::OK, "{v}");

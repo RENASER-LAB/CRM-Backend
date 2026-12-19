@@ -10,7 +10,7 @@ const peticiones = [];
 const campos = [
   { id: 'nombre', indice: 0, paso: 1 },
   { id: 'telefono', indice: 1, paso: 1 },
-  { id: 'sesion', indice: 3, paso: 2 }
+  { id: 'sesion', indice: 3, paso: 2, tipo: 'sesion' }
 ];
 const formulario = { querySelectorAll: () => [
   { value: 'Ana' }, { value: '955444222' }, { value: 'campo privado' }, { value: 'tarde' }
@@ -20,7 +20,8 @@ const salida = {};
 const bloque = {
   closest: () => formulario,
   querySelector: tipo => tipo.startsWith('input') ? acepta : tipo === 'output' ? salida :
-    { textContent: JSON.stringify({ codigo: 'taller01', campos, version: 'v1' }) }
+    { textContent: JSON.stringify({ codigo: 'taller01', campos, version: 'v1',
+      mapeo: { tarde: '2027-01-01T15:00:00-05:00' }, medicion: '/l/taller01/medicion.js', registro: '/l/taller01/registro' }) }
 };
 let registrar;
 const document = {

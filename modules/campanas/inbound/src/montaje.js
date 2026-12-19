@@ -10,9 +10,8 @@
   acepta.checked = false;
   const parametros = new URLSearchParams(location.search);
   const prueba = parametros.get('prueba');
-  const raiz = '/l/' + encodeURIComponent(config.codigo) + '/';
   const medir = d.createElement('script');
-  medir.src = raiz + 'medicion.js' + (prueba ? '?prueba=' + encodeURIComponent(prueba) : '');
+  medir.src = config.medicion + (prueba ? '?prueba=' + encodeURIComponent(prueba) : '');
   d.head.append(medir);
   const controles = formulario.querySelectorAll('input,select,textarea');
   let registro = crypto.randomUUID();
@@ -25,6 +24,9 @@
     for (const campo of config.campos) {
       if (campo.paso > paso) continue;
       const control = controles[campo.indice];
+      if (campo.tipo === 'sesion' && !Object.hasOwn(config.mapeo, control.value.trim())) {
+        throw new Error('Elige un horario de esta página.');
+      }
       if (control.multiple) datos[campo.id] = Array.from(control.selectedOptions, opcion => opcion.value.trim());
       else if (control.type === 'checkbox' || control.type === 'radio') {
         if (control.checked) (datos[campo.id] ||= []).push(control.value);
@@ -43,7 +45,7 @@
       enviado_en: new Date().toISOString(), fbclid: parametros.get('fbclid'), ctwa_clid: parametros.get('ctwa_clid')
     };
     if (completo) datos.event_ids = { lead: registro + '-l', complete_registration: registro + '-r' };
-    const r = await fetch(raiz + 'registro', {
+    const r = await fetch(config.registro, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit',
       redirect: 'error', mode: 'same-origin', body: JSON.stringify(datos)
     });

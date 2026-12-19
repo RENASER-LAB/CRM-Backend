@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::io::{Cursor, Read};
 use zip::ZipArchive;
 
-/// No incluye el identificador del producto ni el mapa privado de fechas. El servidor resuelve la opción al recibirla.
+/// Expone únicamente el horario de cada opción. Los identificadores y la decisión quedan en el servidor.
 fn fragmento(m: &Value) -> Result<String, ErrorArchivo> {
     let codigo = m["codigo"].as_str().ok_or_else(invalido)?;
     if !codigo
@@ -22,7 +22,8 @@ fn fragmento(m: &Value) -> Result<String, ErrorArchivo> {
         .replace('<', "&lt;")
         .replace('>', "&gt;");
     let config =
-        serde_json::json!({"codigo":codigo,"campos":m["campos"],"version":m["consentimiento"]["version"]})
+        serde_json::json!({"codigo":codigo,"campos":m["campos"],"version":m["consentimiento"]["version"],
+            "mapeo":m["fechas"],"medicion":format!("/l/{codigo}/medicion.js"),"registro":format!("/l/{codigo}/registro")})
             .to_string()
             .replace('<', "\\u003c");
     Ok(format!(
