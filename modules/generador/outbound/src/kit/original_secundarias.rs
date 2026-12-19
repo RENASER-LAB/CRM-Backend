@@ -125,3 +125,34 @@ fn gracias_base_sin_grupo() -> Result<(), String> {
     assert_eq!(cantidad(&doc, "[data-rn-gracias=ok] [data-kit=video-externo]"), 1);
     Ok(())
 }
+
+// Aceptación: 033-R11. La base solo dibuja las redes autorizadas si el evento las solicita.
+#[test]
+fn redes_opcionales_en_gracias() -> Result<(), String> {
+    let mut c = ejemplo();
+    c["original"]["gracias"] = serde_json::json!({"base":true, "redes":true});
+    c["redes"] = serde_json::json!([{"nombre":"Instagram", "url":"https://red.test/marca"}]);
+    let doc = pagina(&c, "gracias/index.html")?;
+    assert_eq!(texto(&doc, ".rn-gracias__redes a"), "Instagram");
+    c["original"]["gracias"]["redes"] = false.into();
+    let doc = pagina(&c, "gracias/index.html")?;
+    assert_eq!(cantidad(&doc, ".rn-gracias__redes"), 0);
+    Ok(())
+}
+
+// Aceptación: 033-R11. Mantiene el aviso de borrador y separa los párrafos del texto de la marca.
+#[test]
+fn politica_de_la_marca() -> Result<(), String> {
+    let mut c = ejemplo();
+    let doc = pagina(&c, "privacidad/index.html")?;
+    assert_eq!(texto(&doc, "h1"), "Política de privacidad");
+    assert_eq!(cantidad(&doc, ".rn-privacidad [role=note]"), 1);
+    assert_eq!(cantidad(&doc, ".rn-privacidad p"), 5);
+    c["original"]["borrador_privacidad"] = false.into();
+    c["privacidad"] = "Uno\r\n\r\nDos".into();
+    let doc = pagina(&c, "privacidad/index.html")?;
+    assert_eq!(cantidad(&doc, ".rn-privacidad [role=note]"), 0);
+    assert_eq!(cantidad(&doc, ".rn-privacidad p"), 3);
+    assert_eq!(texto(&doc, ".rn-privacidad p:nth-of-type(2)"), "Dos");
+    Ok(())
+}

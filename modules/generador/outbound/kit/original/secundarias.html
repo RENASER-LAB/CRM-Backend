@@ -17,7 +17,7 @@
 {% macro ProgresoOriginal(prefijo, ficha) %}
 {% if pasos|length > 1 %}
 <div class="{{ prefijo }}prog" data-rn-progreso data-rn-si="activo">
-  <div class="{{ prefijo }}prog-top"><span data-rn-paso-texto>Paso 1 de {{ pasos|length }}</span><span data-rn-paso-titulo>{{ ficha.pasos[0] }}</span></div>
+  <div class="{{ prefijo }}prog-top"><span data-rn-paso-texto>Paso 1 de {{ pasos|length }}</span><span data-rn-paso-titulo>{{ (ficha.pasos or [])[0] or '' }}</span></div>
   <div class="{{ prefijo }}barra"><i data-rn-barra></i></div>
 </div>
 {% endif %}
@@ -25,12 +25,13 @@
 
 {# El evento usa la cabecera desplegable. La variante base conserva la etiqueta e introducción. #}
 {% macro CabeceraOriginal(ficha, s) %}
-{% set parrafos = (ficha.intro.texto or '')|replace('\r\n', '\n')|split('\n\n') %}
+{% set intro = ficha.intro or {} %}
+{% set parrafos = (intro.texto or '')|replace('\r\n', '\n')|split('\n\n') %}
 {% if ficha.base %}
 <header class="rn-cab" data-kit="cabecera-registro">
-  {% if ficha.intro.etiqueta %}<p class="rn-cab-etiqueta">{{ TextoPregunta(ficha.intro.etiqueta, s) }}</p>{% endif %}
+  {% if intro.etiqueta %}<p class="rn-cab-etiqueta">{{ TextoPregunta(intro.etiqueta, s) }}</p>{% endif %}
   <h1 class="rn-cab-titulo">{{ TextoPregunta(ficha.titulo or c.titular, s) }}</h1>
-  {% if ficha.intro.texto %}<div class="rn-cab-intro">{% for p in parrafos if p|trim %}<p>{{ TextoPregunta(p|trim, s) }}</p>{% endfor %}</div>{% endif %}
+  {% if intro.texto %}<div class="rn-cab-intro">{% for p in parrafos if p|trim %}<p>{{ TextoPregunta(p|trim, s) }}</p>{% endfor %}</div>{% endif %}
   {{ ProgresoOriginal('rn-cab-', ficha) }}
 </header>
 {% else %}
@@ -41,7 +42,7 @@
   <div class="cab__foco" aria-hidden="true"></div>
   <h1 class="cab__titulo">{{ TextoPregunta(ficha.titulo or c.titular, s) }}</h1>
   <p class="cab__evento"><span>{{ c.titular }}</span>{% if s.fecha %} · <span data-kit-dato="fecha">{{ FechaBreve(s) }}</span>{% endif %}{% if s.ciudad %} · {{ Dato(s, 'ciudad') }}{% endif %}</p>
-  {% if ficha.intro.texto %}
+  {% if intro.texto %}
   <details class="cab__intro" open>
     <summary>Antes de empezar</summary>
     <div class="cab__texto">{% for p in parrafos if p|trim %}<p>{{ TextoPregunta(p|trim, s) }}</p>{% endfor %}</div>
@@ -126,7 +127,7 @@
         <p class="rn-sr" aria-live="polite" data-rn-anuncio></p>
         {% for paso in pasos %}
         <fieldset class="rn-paso" data-rn-paso="{{ loop.index0 }}" {% if not loop.first %}disabled hidden{% endif %}>
-          <legend class="rn-sr" tabindex="-1">{{ ficha.pasos[loop.index0] or ('Paso ' ~ loop.index ~ ' de ' ~ pasos|length) }}</legend>
+          <legend class="rn-sr" tabindex="-1">{{ (ficha.pasos or [])[loop.index0] or ('Paso ' ~ loop.index ~ ' de ' ~ pasos|length) }}</legend>
           {% for q in paso %}{{ PreguntaOriginal(q, s) }}{% endfor %}
           {% if loop.first %}{{ ConsentimientoOriginal() }}{% endif %}
         </fieldset>
@@ -213,5 +214,31 @@
   <div data-rn-gracias="nc" class="rn-gracias__bloque">
     <p>Guardamos tu solicitud. Si algo cambia, escríbenos y te avisamos de la próxima fecha.</p>
   </div>
+  {% if g.redes and c.redes %}
+  <nav class="rn-gracias__redes" aria-label="Redes de {{ c.marca }}">
+    {% for red in c.redes %}<a href="{{ red.url }}" target="_blank" rel="noopener noreferrer">{{ red.nombre }}</a>{% endfor %}
+  </nav>
+  {% endif %}
 </main>
+{% endmacro %}
+
+{# La política mantiene sus párrafos y el aviso de borrador de la marca. #}
+{% macro PrivacidadOriginal() %}
+<main class="rn-privacidad" data-kit="privacidad">
+  <h1>Política de privacidad</h1>
+  {% if c.original.borrador_privacidad %}<p class="rn-privacidad__aviso" role="note">Este texto es un borrador y todavía no fue aprobado.</p>{% endif %}
+  {% for p in (c.privacidad or c.consentimiento.texto)|replace('\r\n','\n')|split('\n\n') if p|trim %}<p>{{ p|trim }}</p>{% endfor %}
+  <p><a href="{{ c.base }}">Volver al evento</a></p>
+</main>
+{% endmacro %}
+
+{# La base del sitio elige la página manteniendo un único título principal. #}
+{% macro SecundariasOriginal() %}
+{% if pagina == 'registro' %}
+  {{ RegistroOriginal(c.original.cuestionario or {}, (c.sesiones or [])[0] or {}) }}
+{% elif pagina == 'gracias' %}
+  {% if c.original.gracias and c.original.gracias.base %}{{ GraciasBaseOriginal(c.original.gracias) }}
+  {% else %}{{ GraciasOriginal() }}{% endif %}
+{% elif pagina == 'privacidad' %}{{ PrivacidadOriginal() }}
+{% endif %}
 {% endmacro %}
