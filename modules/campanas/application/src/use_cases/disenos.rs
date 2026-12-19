@@ -54,7 +54,12 @@ fn material_de_campana(material: &str) -> String {
 
 /// Une la ficha y el material validado por el generador. Ni las fotos ni las respuestas se guardan en auditoría.
 pub(super) fn huella_del_kit(c: &crate::VistaCampana, l: &crate::VistaLanding, material: &str) -> String {
-    let datos = format!("{}|{}", compatibilidad(c, l), material_de_campana(material));
+    huella_con_material(c, l, &material_de_campana(material))
+}
+
+/// La comparación histórica usa el mismo contexto y el material exacto que guardaba el primer editor.
+fn huella_con_material(c: &crate::VistaCampana, l: &crate::VistaLanding, material: &str) -> String {
+    let datos = format!("{}|{material}", compatibilidad(c, l));
     campanas_domain::huella_de(
         &datos,
         l.datos.registro,
@@ -158,6 +163,12 @@ where
     }
 }
 
+/// Solo se admite la huella histórica si el documento original, incluidos sus ajustes, aún coincide entero.
+fn coincide(esperada: &str, datos: &str, huella: impl Fn(&str) -> String) -> bool {
+    let material = material_de_campana(datos);
+    huella(&material) == esperada || (material != datos && huella(datos) == esperada)
+}
+
 /// Relee el material de la entrega al guardar o usar. Revisar y aprobar conservan sus permisos y solo comprueban diseños guardados.
 pub(super) async fn verificar(
     (guardar, material): (&impl GuardarDisenos, &impl MaterialDiseno),
@@ -175,7 +186,9 @@ pub(super) async fn verificar(
     let datos = material
         .material(actor, empresa, c.id, origen.trabajo, generar)
         .await?;
-    if origen.huella_generacion != huella_del_kit(c, l, &datos) {
+    if !coincide(&origen.huella_generacion, &datos, |m| {
+        huella_con_material(c, l, m)
+    }) {
         return Err(ErrorDeCampanas::Version);
     }
     Ok(())
@@ -183,7 +196,22 @@ pub(super) async fn verificar(
 
 #[cfg(test)]
 mod pruebas {
-    use super::material_de_campana;
+    use super::{coincide, material_de_campana};
+
+    /// Las versiones previas incluyen el color. Su huella sigue validando todos los campos originales.
+    #[test]
+    fn conserva_la_huella_historica_solo_con_material_identico() {
+        // Aceptación: 037-R4
+        let datos = r#"{"ajustes":{"color":"azul"},"precio":50}"#;
+        let huella = |m: &str| campanas_domain::sitio::huella_activo(m.as_bytes());
+        let anterior = huella(datos);
+        assert!(coincide(&anterior, datos, huella));
+        assert!(!coincide(&anterior, &datos.replace("azul", "verde"), huella));
+        assert!(!coincide(&anterior, &datos.replace("50", "60"), huella));
+        let nueva = huella(&material_de_campana(datos));
+        assert!(coincide(&nueva, &datos.replace("azul", "verde"), huella));
+        assert!(!coincide(&nueva, &datos.replace("50", "60"), huella));
+    }
 
     /// Los ajustes de presentación no invalidan la alternativa, el precio y las fotos sí.
     #[test]
