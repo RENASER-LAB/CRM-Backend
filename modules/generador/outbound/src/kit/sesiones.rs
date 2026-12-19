@@ -3,7 +3,7 @@ use serde_json::Value;
 use time::{OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339};
 
 /// Prepara los campos de Dato y distingue el inicio del final para la cuenta regresiva.
-pub(super) fn preparar(c: &mut Value) -> Result<(), String> {
+pub(crate) fn preparar(c: &mut Value) -> Result<(), String> {
     let Some(sesiones) = c["sesiones"].as_array_mut() else {
         return Ok(());
     };
