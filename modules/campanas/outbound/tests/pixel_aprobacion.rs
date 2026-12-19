@@ -193,3 +193,32 @@ async fn la_declaracion_de_una_pagina_no_autoriza_avisos_de_meta() {
         }
     }
 }
+
+/// La fila creada sin montaje conserva la protección de empresa y rechaza una lista como configuración.
+#[tokio::test]
+async fn el_montaje_pertenece_a_la_landing_aprobada() {
+    // Seguridad: la empresa vecina no puede alterar el montaje de un archivo conocido.
+    let Some(pool) = base().await else { return };
+    let (empresa, campana) = pagina(&pool).await;
+    let (otra, _) = pagina(&pool).await;
+    let mut ajena = bd::transaccion_de(&pool, otra).await.unwrap();
+    let cambio = sqlx::query("UPDATE campanas.landings SET montaje_aprobado='{}' WHERE campana_id=$1")
+        .bind(campana.valor())
+        .execute(&mut *ajena)
+        .await
+        .unwrap();
+    assert_eq!(cambio.rows_affected(), 0);
+    ajena.rollback().await.unwrap();
+    let mut propia = bd::transaccion_de(&pool, empresa).await.unwrap();
+    let error = sqlx::query(
+        "UPDATE campanas.landings SET montaje_aprobado='[]' WHERE campana_id=$1 AND montaje_aprobado IS NULL",
+    )
+    .bind(campana.valor())
+    .execute(&mut *propia)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        error.as_database_error().unwrap().constraint(),
+        Some("montaje_de_subida")
+    );
+}
