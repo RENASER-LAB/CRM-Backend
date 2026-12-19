@@ -144,6 +144,7 @@ async fn pedir<P: Puertos>(
 ) -> Result<impl IntoResponse, ErrorHttp> {
     let accion = Accion::Generar(Seleccion {
         origen: None,
+        cantidad_fotos_ia: None,
         ponentes: p.ponentes,
         fotos: p.fotos,
         videos: p.videos,

@@ -541,3 +541,31 @@ async fn un_diseno_guardado_es_unico_inmutable_y_aislado() {
         Some("42501")
     );
 }
+
+/// Una imagen de la 034 pertenece a una campaña y exige un solicitante sin número de lámina.
+#[tokio::test]
+async fn fotos_de_campana_con_solicitante_y_sin_lamina() {
+    // Seguridad: una imagen destinada a una campaña no usa el vínculo de las publicaciones.
+    let Some(dueno) = dueno().await else { return };
+    let app = comun::pool_migrado().await.unwrap();
+    let (e, c, _) = sembrar(&dueno, "borrador").await;
+    for (solicitante, lamina, correcto) in [
+        (true, None, true),
+        (false, None, false),
+        (true, Some(1i16), false),
+    ] {
+        let mut tx = transaccion_de(&app, EmpresaId::desde(e)).await.unwrap();
+        let r=sqlx::query("INSERT INTO ia.ia_trabajos (empresa_id,campana_id,solicitado_por,lamina_orden,tarea,clave,entrada)
+            SELECT $1,$2,CASE WHEN $3 THEN creado_por END,$4,'imagen','foto-034','{}' FROM campanas.campanas WHERE empresa_id=$1 AND id=$2")
+            .bind(e).bind(c).bind(solicitante).bind(lamina).execute(&mut *tx).await;
+        if correcto {
+            assert_eq!(r.unwrap().rows_affected(), 1);
+        } else {
+            assert_eq!(
+                r.unwrap_err().as_database_error().and_then(|d| d.constraint()),
+                Some("ia_trabajos_destino")
+            );
+        }
+        tx.rollback().await.unwrap();
+    }
+}

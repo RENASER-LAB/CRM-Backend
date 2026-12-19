@@ -19,7 +19,7 @@ pub struct Referencia {
     pub modo: String,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 pub struct Seleccion {
     /// La asigna el servidor al encolar y nunca se recalcula al retomar una reserva.
     #[serde(default)]
@@ -32,6 +32,8 @@ pub struct Seleccion {
     #[serde(default)]
     pub referencias: Vec<Referencia>,
     pub indicaciones: String,
+    #[serde(default)]
+    pub cantidad_fotos_ia: Option<u8>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -41,6 +43,14 @@ impl Seleccion {
     /// Solo se piden personas concretas de la marca, sin duplicados.
     pub fn validar(&self) -> Result<(), Dato> {
         revision::validar_seleccion(&self.referencias, &self.videos)?;
+        if let Some(n) = self.cantidad_fotos_ia
+            && (!(1..=3).contains(&n) || self.ponentes.len() != 1 || self.fotos.len() > 4)
+        {
+            return Err(Dato(
+                "cantidad",
+                "Elige un ponente, hasta cuatro referencias y de una a tres fotos.",
+            ));
+        }
         if self.ponentes.is_empty()
             || self.ponentes.iter().collect::<HashSet<_>>().len() != self.ponentes.len()
         {
@@ -157,6 +167,7 @@ mod pruebas {
         // Seguridad: el diseñador no puede publicar ficheros propios.
         let mut seleccion = Seleccion {
             origen: None,
+            cantidad_fotos_ia: None,
             ponentes: vec![Uuid::nil()],
             fotos: Vec::new(),
             videos: Vec::new(),

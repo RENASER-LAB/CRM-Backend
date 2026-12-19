@@ -4,6 +4,7 @@ use ia_api::landings::{Cambio, ColaPaginas, Pedido, Trabajo};
 
 #[derive(sqlx::FromRow)]
 struct Fila {
+    imagen: bool,
     id: Uuid,
     empresa_id: Uuid,
     campana_id: Uuid,
@@ -19,6 +20,7 @@ impl From<Fila> for Trabajo {
     /// Tanto la consulta como la toma devuelven los mismos datos.
     fn from(f: Fila) -> Self {
         Self {
+            imagen: f.imagen,
             id: f.id,
             empresa: EmpresaId::desde(f.empresa_id),
             campana: f.campana_id,
@@ -32,18 +34,30 @@ impl From<Fila> for Trabajo {
     }
 }
 
+/// Separa reintentos de foto y página. Solo las páginas reconocen la clave histórica.
+fn claves(campana: Uuid, usuario: Uuid, clave: Uuid, imagen: bool) -> (String, String) {
+    if imagen {
+        let id = format!("foto:{campana}:{usuario}:{clave}");
+        (id.clone(), id)
+    } else {
+        (
+            format!("landing:{campana}:{usuario}:{clave}"),
+            format!("landing:{campana}:{clave}"),
+        )
+    }
+}
+
 impl ColaPaginas for EscrituraTrabajosPg {
     /// La restricción serializa solicitudes simultáneas y el segundo SELECT ve la ganadora.
     async fn pedir(&self, pedido: Pedido) -> Result<Uuid, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, pedido.empresa).await?;
-        let clave = format!("landing:{}:{}:{}", pedido.campana, pedido.usuario, pedido.clave);
-        // El primer ensayo guardaba la clave sin el usuario. Solo se reutiliza si fue su propio pedido.
-        let previa = format!("landing:{}:{}", pedido.campana, pedido.clave);
+        let (clave, previa) = claves(pedido.campana, pedido.usuario, pedido.clave, pedido.imagen);
+        let tarea = if pedido.imagen { "imagen" } else { "texto" };
         sqlx::query("INSERT INTO ia.ia_trabajos (empresa_id, campana_id, solicitado_por, clave, tarea, entrada)
-            SELECT $1,$2,$3,$4,'texto',$5::text::jsonb WHERE NOT EXISTS (
+            SELECT $1,$2,$3,$4,$7,$5::text::jsonb WHERE NOT EXISTS (
                 SELECT 1 FROM ia.ia_trabajos WHERE empresa_id=$1 AND campana_id=$2 AND solicitado_por=$3 AND clave=$6
             ) ON CONFLICT ON CONSTRAINT ia_trabajos_clave_unica DO NOTHING")
-            .bind(pedido.empresa.valor()).bind(pedido.campana).bind(pedido.usuario).bind(&clave).bind(&pedido.entrada).bind(&previa)
+            .bind(pedido.empresa.valor()).bind(pedido.campana).bind(pedido.usuario).bind(&clave).bind(&pedido.entrada).bind(&previa).bind(tarea)
             .execute(&mut *tx).await.map_err(error_almacen)?;
         let id = sqlx::query_scalar(
             "SELECT id FROM ia.ia_trabajos WHERE empresa_id=$1 AND campana_id=$2 AND solicitado_por=$3
@@ -70,7 +84,7 @@ impl ColaPaginas for EscrituraTrabajosPg {
     ) -> Result<Option<Trabajo>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let fila = sqlx::query_as::<_, Fila>(
-            "SELECT id,empresa_id,campana_id,solicitado_por,entrada::text,estado,resultado::text,intentos,abandonos
+            "SELECT tarea='imagen' AS imagen,id,empresa_id,campana_id,solicitado_por,entrada::text,estado,resultado::text,intentos,abandonos
             FROM ia.ia_trabajos WHERE empresa_id=$1 AND campana_id=$2 AND id=$3",
         )
         .bind(empresa.valor())
@@ -90,18 +104,20 @@ impl ColaPaginas for EscrituraTrabajosPg {
         campana: Uuid,
         usuario: Uuid,
         clave: Uuid,
+        imagen: bool,
     ) -> Result<Option<Trabajo>, ErrorAlmacen> {
+        let (clave, previa) = claves(campana, usuario, clave, imagen);
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let fila = sqlx::query_as::<_, Fila>(
-            "SELECT id,empresa_id,campana_id,solicitado_por,entrada::text,estado,resultado::text,intentos,abandonos
+            "SELECT tarea='imagen' AS imagen,id,empresa_id,campana_id,solicitado_por,entrada::text,estado,resultado::text,intentos,abandonos
              FROM ia.ia_trabajos WHERE empresa_id=$1 AND campana_id=$2 AND solicitado_por=$3
              AND clave IN ($4,$5) ORDER BY clave=$4 DESC LIMIT 1",
         )
         .bind(empresa.valor())
         .bind(campana)
         .bind(usuario)
-        .bind(format!("landing:{campana}:{usuario}:{clave}"))
-        .bind(format!("landing:{campana}:{clave}"))
+        .bind(clave)
+        .bind(previa)
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_almacen)?;
@@ -133,7 +149,7 @@ impl ColaPaginas for EscrituraTrabajosPg {
             UPDATE ia.ia_trabajos t SET estado='en_curso', intentos=t.intentos+1,
             abandonos=t.abandonos + CASE WHEN t.estado='en_curso' THEN 1 ELSE 0 END,
             arrendado_hasta=now()+interval '5 minutes', siguiente_intento_en=NULL, actualizado_en=now()
-            FROM siguiente s WHERE t.id=s.id RETURNING t.id,t.empresa_id,t.campana_id,t.solicitado_por,
+            FROM siguiente s WHERE t.id=s.id RETURNING t.tarea='imagen' AS imagen,t.id,t.empresa_id,t.campana_id,t.solicitado_por,
             t.entrada::text,t.estado,t.resultado::text,t.intentos,t.abandonos",
         )
         .fetch_optional(&mut *tx)

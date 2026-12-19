@@ -5,6 +5,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 pub struct Pedido {
+    pub imagen: bool,
     pub empresa: EmpresaId,
     pub campana: Uuid,
     pub usuario: Uuid,
@@ -13,6 +14,7 @@ pub struct Pedido {
 }
 
 pub struct Trabajo {
+    pub imagen: bool,
     pub id: Uuid,
     pub empresa: EmpresaId,
     pub campana: Uuid,
@@ -49,6 +51,7 @@ pub trait ColaPaginas: Send + Sync {
         campana: Uuid,
         usuario: Uuid,
         clave: Uuid,
+        imagen: bool,
     ) -> impl Future<Output = Result<Option<Trabajo>, ErrorAlmacen>> + Send;
     /// Deja de admitir cancelaciones al reservar la entrega.
     fn cancelar(

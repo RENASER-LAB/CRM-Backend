@@ -256,6 +256,7 @@ impl<
         let id = self
             .cola
             .pedir(Pedido {
+                imagen: seleccion.cantidad_fotos_ia.is_some(),
                 empresa: d.empresa,
                 campana: d.campana,
                 usuario: actor.usuario.ok_or(Error::SinPermiso)?.valor(),
@@ -281,7 +282,7 @@ impl<
     async fn recuperar(&self, usuario: UsuarioId, d: Destino, clave: Uuid) -> Result<Trabajo, Error> {
         let fila = self
             .cola
-            .recuperar(d.empresa, d.campana, usuario.valor(), clave)
+            .recuperar(d.empresa, d.campana, usuario.valor(), clave, false)
             .await?
             .ok_or(Error::NoExiste)?;
         Ok(trabajos::trabajo(fila)?)

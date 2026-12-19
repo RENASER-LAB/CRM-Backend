@@ -22,6 +22,10 @@ pub(crate) fn trabajo(t: landings::Trabajo) -> Result<Trabajo, ErrorAlmacen> {
             ..Informe::default()
         },
     };
+    let seleccion: generador_application::Seleccion = serde_json::from_str(&t.entrada).map_err(formato)?;
+    if t.imagen != seleccion.cantidad_fotos_ia.is_some() {
+        return Err(ErrorAlmacen::Interno("Tipo de trabajo incompatible".into()));
+    }
     Ok(Trabajo {
         id: t.id,
         destino: Destino {
@@ -29,7 +33,7 @@ pub(crate) fn trabajo(t: landings::Trabajo) -> Result<Trabajo, ErrorAlmacen> {
             campana: t.campana,
         },
         usuario: UsuarioId::desde(t.usuario),
-        seleccion: serde_json::from_str(&t.entrada).map_err(formato)?,
+        seleccion,
         intento: t.intento,
         abandonos: t.abandonos,
         estado: t.estado,
@@ -46,6 +50,7 @@ pub(crate) async fn registrar(cola: &impl ColaPaginas, t: &Trabajo, c: Cambio) -
         Cambio::Espera(h) => landings::Cambio::Espera(h),
     };
     let reserva = landings::Trabajo {
+        imagen: t.seleccion.cantidad_fotos_ia.is_some(),
         id: t.id,
         empresa: t.destino.empresa,
         campana: t.destino.campana,
