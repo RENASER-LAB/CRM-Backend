@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 mod diseno;
 #[cfg(test)]
 mod pruebas;
-mod sesiones;
+pub(crate) mod sesiones;
 
 const PAGINA: &str = concat!(
     include_str!("../kit/medios.html"),

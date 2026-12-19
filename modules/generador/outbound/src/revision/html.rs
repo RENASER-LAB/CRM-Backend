@@ -107,15 +107,25 @@ pub(crate) fn revisar(c: &Value, sitio: &Sitio, r: &mut Revision) {
             "La página excede el peso del kit.",
         );
         if p == "landing" && !c["sesiones"][0].is_null() {
-            let fecha = tiene("[data-kit-dato=fecha]") && tiene("[data-kit-dato=hora_inicio]");
-            let lugar = ["ciudad", "lugar"].iter().all(|k| {
-                c["sesiones"][0][k].as_str().is_none_or(str::is_empty)
-                    || tiene(&format!("[data-kit-dato={k}]"))
+            let mut esperado = serde_json::json!({"sesiones":[c["sesiones"][0]]});
+            let agenda = crate::kit::sesiones::preparar(&mut esperado).is_ok();
+            let cita = &esperado["sesiones"][0];
+            let coincide = ["fecha", "hora_inicio", "ciudad", "lugar"].iter().all(|campo| {
+                let Some(texto) = cita[*campo].as_str().filter(|s| !s.is_empty()) else {
+                    return matches!(*campo, "ciudad" | "lugar");
+                };
+                elementos(&format!("[data-kit-dato={campo}]"))
+                    .first()
+                    .is_some_and(|e| {
+                        e.text().collect::<String>() == texto
+                            && (!matches!(*campo, "fecha" | "hora_inicio")
+                                || e.attr("datetime") == cita["inicia_en"].as_str())
+                    })
             });
             r.exigir(
                 "datos",
                 p,
-                fecha && lugar,
+                agenda && coincide,
                 "La fecha, hora y ubicación deben proceder del evento.",
             );
         }
@@ -152,7 +162,7 @@ mod pruebas {
         // Seguridad: una casilla marcada o ausente no permite entregar la página.
         let c = json!({"codigo":"test","base":"/l/test/","registro":"formulario","titular":"Evento",
           "preguntas":[{"id":"n","paso":1,"tipo":"nombre"},{"id":"t","paso":1,"tipo":"whatsapp"}],
-          "consentimiento":{"texto":"Acepto","version":"1"},"sesiones":[],"ponentes":[]});
+          "consentimiento":{"texto":"Acepto","version":"1"},"sesiones":[{"inicia_en":"2030-05-05T11:30:00Z","termina_en":"2030-05-05T12:30:00Z","lugar":"Auditorio central","ciudad":"Lima"}],"ponentes":[]});
         let sitio = crate::kit::renderizar(&c, &Default::default())?;
         let mut rev = Revision::default();
         revisar(&c, &sitio, &mut rev);
@@ -164,6 +174,8 @@ mod pruebas {
                 "name=\"acepta_privacidad\"",
                 "checked name=\"acepta_privacidad\"",
             ),
+            ("datos", "Auditorio central", "Sala inventada"),
+            ("datos", "2030-05-05T11:30:00Z", "2030-05-06T11:30:00Z"),
             ("kit", "data-kit=\"pie\"", ""),
             ("base", "data-base=", "data-rota="),
             ("relleno", "<main id=\"top\">", "<main id=\"top\">Lorem"),
