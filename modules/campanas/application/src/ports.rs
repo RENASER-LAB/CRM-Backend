@@ -111,6 +111,12 @@ pub enum ReglaRetirada {
 
 /// Las páginas en `archivos`, por `archivos-api`.
 pub trait ArchivosDePagina: Send + Sync {
+    /// Inspecciona antes de guardar, sin aplicar las reglas del kit generado.
+    fn validar_subida(
+        &self,
+        bytes: Vec<u8>,
+        tipo: &'static str,
+    ) -> impl Future<Output = Result<Vec<u8>, ErrorArchivo>> + Send;
     /// Guarda el HTML o el paquete de la página (idempotente por contenido) y devuelve su id.
     fn guardar_pagina(
         &self,

@@ -8,12 +8,13 @@ mod dto;
 mod error;
 mod publicas;
 pub use publicas::{entregar, permiso_activos};
+mod subida;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post};
 use campanas_application::{
-    ComandosCampanas, ConsultasCampanas, ControlDeLanding, MAX_PAGINA, PaginasPublicas,
+    ComandosCampanas, ConsultasCampanas, ControlDeLanding, MAX_ZIP, PaginasPublicas,
 };
 use std::sync::Arc;
 
@@ -59,7 +60,7 @@ pub fn rutas<C: ComandosCampanas + 'static, Q: ConsultasCampanas + 'static, T: C
         )
         .route(
             "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/pagina",
-            post(comandos::subir_pagina::<C, Q>).layer(DefaultBodyLimit::max(MAX_PAGINA)),
+            post(comandos::subir_pagina::<C, Q>).layer(DefaultBodyLimit::max(MAX_ZIP + 64 * 1024)),
         )
         .with_state(estado);
     let controles = Router::new()

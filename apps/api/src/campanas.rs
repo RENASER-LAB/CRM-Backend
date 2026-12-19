@@ -85,6 +85,11 @@ fn tope_de_pagina() -> NonZeroU64 {
 pub struct PaginasEnArchivos(Option<ArchivosPorApi<GuardarArchivos, LeerArchivos>>);
 
 impl ArchivosDePagina for PaginasEnArchivos {
+    /// Valida antes de delegar el guardado al servicio común de archivos.
+    async fn validar_subida(&self, bytes: Vec<u8>, tipo: &'static str) -> Result<Vec<u8>, ErrorArchivo> {
+        campanas_outbound::validar_subida(bytes, tipo).await
+    }
+
     async fn guardar_pagina(
         &self,
         empresa: EmpresaId,

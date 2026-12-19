@@ -3,6 +3,8 @@
 //! registro ([`campanas_api::RegistroEnCampanas`]). El permiso lo decide [`acceso`]; los puertos están en [`ports`].
 
 mod acceso;
+/// Tope del ZIP de una página según la 024 §7.
+pub const MAX_ZIP: usize = 30 * 1024 * 1024;
 pub mod ports;
 mod use_cases;
 

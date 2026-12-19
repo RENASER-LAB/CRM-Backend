@@ -4,9 +4,9 @@
 use crate::dto::{CrearCampanaDto, EditarCampanaDto, FichaRespuesta, LandingDto, PruebaRespuesta};
 use crate::error::a_http;
 use axum::Json;
-use axum::body::Bytes;
+use axum::extract::Request;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use campanas_application::{ComandosCampanas, ConsultasCampanas, ControlDeLanding};
 use kernel::{Actor, CampanaId, EmpresaId};
@@ -68,23 +68,16 @@ pub(crate) async fn guardar_landing<C: ComandosCampanas, Q: ConsultasCampanas>(
     ficha(q.as_ref(), &actor, e, id).await
 }
 
-/// `POST …/landing/pagina`: sube una página HTML (cuerpo crudo `text/html`, hasta 5 MB; el multipart pediría un crate nuevo).
+/// Recibe una sola página HTML o ZIP y devuelve la ficha actualizada.
 pub(crate) async fn subir_pagina<C: ComandosCampanas, Q: ConsultasCampanas>(
     State((c, q)): State<Estado<C, Q>>,
     ActorActual(actor): ActorActual,
     RutaValida((empresa, campana)): RutaValida<(Uuid, Uuid)>,
-    cabeceras: HeaderMap,
-    cuerpo: Bytes,
+    req: Request,
 ) -> Result<Json<FichaRespuesta>, ErrorHttp> {
-    let tipo = cabeceras
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or_default();
-    if !tipo.trim().to_ascii_lowercase().starts_with("text/html") {
-        return Err(ErrorHttp::dato_invalido("pagina", "la página va como text/html"));
-    }
+    let (tipo, cuerpo) = crate::subida::leer(req).await?;
     let (e, id) = (EmpresaId::desde(empresa), CampanaId::desde(campana));
-    c.subir_pagina(&actor, e, id, cuerpo.to_vec())
+    c.subir_pagina(&actor, e, id, cuerpo, tipo)
         .await
         .map_err(a_http)?;
     ficha(q.as_ref(), &actor, e, id).await

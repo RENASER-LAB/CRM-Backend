@@ -128,6 +128,11 @@ pub struct ArchivosPorApi<G, L> {
 }
 
 impl<G: GuardarArchivo, L: LeerArchivo> ArchivosDePagina for ArchivosPorApi<G, L> {
+    /// Valida antes de delegar el guardado al servicio común de archivos.
+    async fn validar_subida(&self, bytes: Vec<u8>, tipo: &'static str) -> Result<Vec<u8>, ErrorArchivo> {
+        crate::validar_subida(bytes, tipo).await
+    }
+
     async fn guardar_pagina(
         &self,
         empresa: EmpresaId,

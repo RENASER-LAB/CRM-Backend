@@ -123,7 +123,8 @@ pub trait ComandosCampanas: Send + Sync {
         actor: &Actor,
         empresa: EmpresaId,
         c: CampanaId,
-        html: Vec<u8>,
+        bytes: Vec<u8>,
+        tipo: &'static str,
     ) -> impl Future<Output = Result<(), ErrorDeCampanas>> + Send;
     fn comprobar(
         &self,
@@ -628,29 +629,21 @@ where
             .await?)
     }
 
-    /// Sube una página HTML (hasta 5 MB) y la deja como vigente; los mismos bytes no cambian nada.
+    /// Sube una página HTML o ZIP con sus topes y la deja como vigente; los mismos bytes no cambian nada.
     async fn subir_pagina(
         &self,
         actor: &Actor,
         empresa: EmpresaId,
         c: CampanaId,
-        html: Vec<u8>,
+        bytes: Vec<u8>,
+        tipo: &'static str,
     ) -> Result<(), ErrorDeCampanas> {
         let (_, _, _) = self.con_landing(actor, empresa, c, Uso::Cambio).await?;
-        if html.is_empty() || html.len() > MAX_PAGINA {
-            return Err(ErrorDeCampanas::PaginaInvalida(
-                "la página tiene de 1 byte a 5 MB".into(),
-            ));
-        }
-        if std::str::from_utf8(&html).is_err() {
-            return Err(ErrorDeCampanas::PaginaInvalida(
-                "la página no es texto UTF-8".into(),
-            ));
-        }
+        let bytes = self.0.archivos.validar_subida(bytes, tipo).await?;
         let archivo = self
             .0
             .archivos
-            .guardar_pagina(empresa, html, "text/html", actor.usuario)
+            .guardar_pagina(empresa, bytes, tipo, actor.usuario)
             .await?;
         self.0
             .guardar
