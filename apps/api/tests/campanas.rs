@@ -8,6 +8,8 @@ mod comun;
 mod comun_fase5;
 #[path = "sentencias/registro.rs"]
 mod registro;
+#[path = "comun/render.rs"]
+mod render;
 
 use axum::Router;
 use axum::body::Body;
@@ -1234,6 +1236,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     };
     let dir = std::env::temp_dir().join(format!("generador-{}", Uuid::now_v7()));
     let keycloak = comun::keycloak().await;
+    let render = render::direccion().await;
     let configurar = |aviso| {
         crm_api::aplicacion_completa(
             pool.clone(),
@@ -1243,6 +1246,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
             plataforma::config::Invitaciones::default(),
             &plataforma::config::Captacion {
                 generador_local: true,
+                render: Some((render.clone(), std::time::Duration::from_secs(15))),
                 intervalo_salida: None,
                 ..Default::default()
             },
@@ -1412,7 +1416,21 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     .await;
     assert_eq!(s, StatusCode::OK);
     assert!(zip.starts_with("PK") && zip.contains("_fuentes/informe.json"));
-    assert!(zip.contains(r#""alcance":"estructura""#) && zip.contains(r#""navegador":"pendiente""#));
+    // Aceptación: 033-R1 033-R3 033-R4
+    assert!(zip.contains(r#""alcance":"pagina""#) && zip.contains(r#""navegador":"medido""#));
+    for control in [
+        "cuestionario_calificado",
+        "cuestionario_no_calificado",
+        "casilla_paso_1",
+        "registro_nuevo",
+        "crm",
+        "pasado",
+        "pagina-390.png",
+        "pagina-1440.png",
+    ] {
+        assert!(zip.contains(control), "{control}");
+    }
+    assert!(!zip.contains("Persona de prueba"));
     let vista = format!("{c}/landing/vista-previa");
     let (s, portada) = crudo(&app, Method::GET, &vista, None, Some(&e.admin), vec![]).await;
     assert_eq!(s, StatusCode::OK);
