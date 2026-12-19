@@ -47,6 +47,28 @@ pub fn recurso_web(bytes: Vec<u8>, tipo: String, ruta: &str) -> Option<(Vec<u8>,
     (contenido.len() as u64 <= tope).then_some((contenido, mime.into()))
 }
 
+/// Solo para el historial autenticado. Los paquetes anteriores a la 038 ya incluían sus estilos en la portada.
+pub(super) fn vista_guardada(bytes: Vec<u8>) -> Option<Vec<u8>> {
+    if bytes.len() > 30 * 1024 * 1024 {
+        return None;
+    }
+    let mut zip = ZipArchive::new(Cursor::new(bytes)).ok()?;
+    let privada = "_fuentes/vistas/index.html";
+    let ruta = if zip.index_for_name(privada).is_some() {
+        privada
+    } else {
+        "index.html"
+    };
+    let f = zip.by_name(ruta).ok()?;
+    let limite = 1536 * 1024;
+    if f.compression() != CompressionMethod::Stored || f.size() > limite {
+        return None;
+    }
+    let mut html = Vec::new();
+    f.take(limite + 1).read_to_end(&mut html).ok()?;
+    (html.len() as u64 <= limite).then_some(html)
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;

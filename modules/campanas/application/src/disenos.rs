@@ -93,6 +93,12 @@ pub trait CambiarDisenos: Send + Sync {
     ) -> impl Future<Output = Result<(), ErrorDeCampanas>> + Send;
 }
 
+pub enum FormatoDiseno {
+    Html,
+    Vista,
+    Zip,
+}
+
 pub trait LeerDisenos: Send + Sync {
     /// Reúne la edición y la aprobación en una sola lectura para que los indicadores concuerden.
     fn historial(
@@ -108,7 +114,7 @@ pub trait LeerDisenos: Send + Sync {
         campana: CampanaId,
         producto: Uuid,
         diseno: Uuid,
-        portada: bool,
+        formato: FormatoDiseno,
     ) -> impl Future<Output = Result<Option<Vec<u8>>, ErrorAlmacen>> + Send;
 }
 
@@ -127,7 +133,7 @@ pub trait ConsultarDisenos: Send + Sync {
         empresa: EmpresaId,
         campana: CampanaId,
         diseno: Uuid,
-        portada: bool,
+        formato: FormatoDiseno,
     ) -> impl Future<Output = Result<Vec<u8>, ErrorDeCampanas>> + Send;
 }
 
@@ -159,11 +165,11 @@ impl<Q: ConsultasCampanas, L: LeerDisenos> ConsultarDisenos for ConsultasDisenos
         empresa: EmpresaId,
         campana: CampanaId,
         diseno: Uuid,
-        portada: bool,
+        formato: FormatoDiseno,
     ) -> Result<Vec<u8>, ErrorDeCampanas> {
         let f = self.consultas.ficha(actor, empresa, campana).await?;
         self.leer
-            .descargar(empresa, campana, f.campana.producto, diseno, portada)
+            .descargar(empresa, campana, f.campana.producto, diseno, formato)
             .await?
             .ok_or(ErrorDeCampanas::NoExiste)
     }

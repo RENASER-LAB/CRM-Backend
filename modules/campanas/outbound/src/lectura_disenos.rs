@@ -1,6 +1,6 @@
 //! El identificador del archivo procede exclusivamente del historial autorizado.
 use archivos_api::{ArchivoId, LeerArchivo};
-use campanas_application::disenos::{Diseno, EdicionVista, Historial, LeerDisenos};
+use campanas_application::disenos::{Diseno, EdicionVista, FormatoDiseno, Historial, LeerDisenos};
 use kernel::{CampanaId, EmpresaId, ErrorAlmacen};
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgPool};
@@ -68,7 +68,7 @@ impl<F: LeerArchivo> LeerDisenos for HistorialPg<F> {
         campana: CampanaId,
         producto: Uuid,
         diseno: Uuid,
-        portada: bool,
+        formato: FormatoDiseno,
     ) -> Result<Option<Vec<u8>>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let archivo = sqlx::query_scalar::<_, Uuid>(
@@ -93,10 +93,12 @@ impl<F: LeerArchivo> LeerDisenos for HistorialPg<F> {
         else {
             return Ok(None);
         };
-        Ok(if portada {
-            crate::recurso_web(p.bytes, p.tipo_mime, "index.html").map(|(html, _)| html)
-        } else {
-            Some(p.bytes)
+        Ok(match formato {
+            FormatoDiseno::Html => {
+                crate::recurso_web(p.bytes, p.tipo_mime, "index.html").map(|(html, _)| html)
+            }
+            FormatoDiseno::Vista => crate::paquete::vista_guardada(p.bytes),
+            FormatoDiseno::Zip => Some(p.bytes),
         })
     }
 }

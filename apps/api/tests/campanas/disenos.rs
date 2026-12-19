@@ -60,7 +60,7 @@ pub(super) async fn primera(app: &Router, e: &Equipo, otra: &Equipo, c: &str, po
     let zip = axum::body::to_bytes(paquete.into_body(), 32 * 1024 * 1024)
         .await
         .unwrap();
-    for (formato, contenido) in [("html", portada.as_bytes()), ("zip", zip.as_ref())] {
+    for (formato, contenido) in [("vista", portada.as_bytes()), ("zip", zip.as_ref())] {
         let req = Request::builder()
             .uri(format!("{url}{formato}"))
             .header("authorization", format!("Bearer {}", e.admin))
@@ -187,6 +187,17 @@ pub(super) async fn recuperar(app: &Router, e: &Equipo, c: &str, publica: &str, 
     let usado = f["datos"].as_array().unwrap().last().unwrap();
     assert_eq!(usado["en_edicion"], true);
     assert_eq!(usado["publicado"], true);
+    let (s, descargada) = crudo(
+        app,
+        Method::GET,
+        &format!("{detalle}/descargar?formato=html"),
+        None,
+        admin,
+        vec![],
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(descargada == portada);
     let (_, html) = crudo(app, Method::GET, publica, None, None, vec![]).await;
     assert!(html == portada);
     let (s, r, _) = pedir_como(app, admin, Method::POST, &format!("{c}/pasos/aprobar"), None).await;

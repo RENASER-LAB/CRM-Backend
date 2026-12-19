@@ -7,7 +7,9 @@ use axum::{
     response::IntoResponse,
     routing::{get, post},
 };
-use campanas_application::disenos::{AccionDiseno, CambiarDisenos, ConsultarDisenos, EdicionVista};
+use campanas_application::disenos::{
+    AccionDiseno, CambiarDisenos, ConsultarDisenos, EdicionVista, FormatoDiseno,
+};
 use kernel::{CampanaId, EmpresaId};
 use plataforma::http::{ActorActual, ConsultaValida, ErrorHttp, JsonValido, RutaValida};
 use serde::{Deserialize, Serialize};
@@ -156,22 +158,22 @@ async fn descargar<C: CambiarDisenos, Q: ConsultarDisenos>(
     RutaValida((e, c, d)): RutaValida<(Uuid, Uuid, Uuid)>,
     ConsultaValida(p): ConsultaValida<Descarga>,
 ) -> Result<impl IntoResponse, ErrorHttp> {
-    let (tipo, disposicion) = match p.formato.as_str() {
-        "zip" => ("application/zip", "attachment; filename=\"landing.zip\""),
+    let (formato, tipo, disposicion) = match p.formato.as_str() {
+        "zip" => (
+            FormatoDiseno::Zip,
+            "application/zip",
+            "attachment; filename=\"landing.zip\"",
+        ),
+        "vista" => (FormatoDiseno::Vista, "text/html; charset=utf-8", "inline"),
         "html" => (
+            FormatoDiseno::Html,
             "text/html; charset=utf-8",
             "attachment; filename=\"landing.html\"",
         ),
-        _ => return Err(ErrorHttp::dato_invalido("formato", "Elige html o zip.")),
+        _ => return Err(ErrorHttp::dato_invalido("formato", "Elige vista, html o zip.")),
     };
     let bytes = q
-        .descargar(
-            &actor,
-            EmpresaId::desde(e),
-            CampanaId::desde(c),
-            d,
-            p.formato == "html",
-        )
+        .descargar(&actor, EmpresaId::desde(e), CampanaId::desde(c), d, formato)
         .await
         .map_err(a_http)?;
     Ok((
