@@ -384,3 +384,33 @@ fn carrusel_del_kit_para_navegador() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write(dir.join("sondear.json"), serde_json::to_vec(&solicitud)?)?;
     Ok(())
 }
+
+/// Sirve a 036 dos casos de un solo paso con un enlace de pago ficticio que nunca se sigue.
+#[test]
+fn formulario_corto_con_pago_para_navegador() -> Result<(), Box<dyn std::error::Error>> {
+    // Aceptación: 038-S4
+    let mut c = ejemplo();
+    c["registro"] = json!("formulario");
+    c["link_pago"] = json!("https://pago.example/entrada");
+    c["precio"] = json!("PEN 50.00");
+    let sitio = renderizar(&c, &BTreeMap::new())?;
+    assert!(!sitio.contains_key("registro/index.html"));
+    assert!(std::str::from_utf8(&sitio["gracias/index.html"])?.contains("data-rn-clic=\"pago\""));
+    let archivos = sitio
+        .into_iter()
+        .map(|(ruta, bytes)| json!({"ruta":ruta,"hex":hex::encode(bytes)}))
+        .collect::<Vec<_>>();
+    let ahora = "2030-01-01T00:00:00Z";
+    let casos = ["sin_consentimiento", "corto", "pago"].map(|id| {
+        json!({
+            "id":id,"pagina":"landing","ahora":ahora,"simular_409":false,
+            "respuestas":{"1":"Persona de prueba","2":"999999999"}
+        })
+    });
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/ensayo-038");
+    std::fs::create_dir_all(&dir)?;
+    let pedido = json!({"ronda":"corto038","base":c["base"],"archivos":archivos,"casos":casos,"ahora":ahora,
+        "vistas":[{"ancho":390,"alto":844},{"ancho":1440,"alto":900}]});
+    std::fs::write(dir.join("corto.json"), serde_json::to_vec(&pedido)?)?;
+    Ok(())
+}
