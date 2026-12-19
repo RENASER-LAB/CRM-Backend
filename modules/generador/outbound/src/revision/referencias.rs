@@ -92,27 +92,26 @@ impl<C: ParaGenerar> Ensayo<'_, C> {
         avisos: &mut Vec<String>,
     ) -> Result<Vec<u8>, Error> {
         // Se reserva tiempo para ambas correcciones y el ZIP incluso si el navegador deja de responder.
-        let (molde, fichas, primera) = tokio::time::timeout(std::time::Duration::from_secs(100), async {
-            let (molde, fichas) = match tokio::time::timeout(
-                std::time::Duration::from_secs(35),
-                self.referencias(avisos),
-            )
-            .await
-            {
-                Ok(datos) => datos?,
-                Err(_) => {
-                    avisos.push(
+        let (molde, fichas, primera) =
+            tokio::time::timeout(std::time::Duration::from_secs(100), async {
+                let (molde, fichas) =
+                    match tokio::time::timeout(std::time::Duration::from_secs(35), self.referencias(avisos))
+                        .await
+                    {
+                        Ok(datos) => datos?,
+                        Err(_) => {
+                            avisos.push(
                         "Se agotó el tiempo para capturar referencias. Se omite la comparación con ellas."
                             .into(),
                     );
-                    (None, Vec::new())
-                }
-            };
-            let primera = disenar([Propuesta::Escrita(fuentes)], |f| self.medir(f), avisos).await?;
-            Ok::<_, Error>((molde, fichas, primera))
-        })
-        .await
-        .map_err(|_| SIN_MEDIDAS)??;
+                            (None, Vec::new())
+                        }
+                    };
+                let primera = disenar([Propuesta::Escrita(fuentes)], |f| self.medir(f), avisos).await?;
+                Ok::<_, Error>((molde, fichas, primera))
+            })
+            .await
+            .map_err(|_| SIN_MEDIDAS)??;
         let (mut candidata, visual) = revisar(primera, juez, |f| async move {
             tokio::time::timeout(std::time::Duration::from_secs(25), self.medir(f))
                 .await
