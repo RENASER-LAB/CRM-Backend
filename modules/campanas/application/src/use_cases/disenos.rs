@@ -126,10 +126,14 @@ where
         };
         let tipo = match (diseno, l.origen.as_deref()) {
             (None, Some("subida")) => {
-                tipo_importado(
-                    &servicios.archivos,
-                    empresa,
-                    l.archivo.ok_or(ErrorDeCampanas::Version)?,
+                confirmar_subida(
+                    &l.agenda,
+                    tipo_importado(
+                        &servicios.archivos,
+                        empresa,
+                        l.archivo.ok_or(ErrorDeCampanas::Version)?,
+                    ),
+                    servicios.productos.agenda(empresa, c.producto),
                 )
                 .await?
             }
@@ -172,6 +176,15 @@ where
             .await?;
         Ok(())
     }
+}
+
+/// Guarda solo si la agenda leída después del original sigue siendo la de su revisión.
+async fn confirmar_subida(
+    antes: &crate::systeme::Agenda,
+    archivo: impl Future<Output = Result<TipoDiseno, ErrorDeCampanas>>,
+    agenda: impl Future<Output = Result<crate::systeme::Agenda, kernel::ErrorAlmacen>>,
+) -> Result<TipoDiseno, ErrorDeCampanas> {
+    crate::systeme::confirmar(antes, archivo, agenda, || ErrorDeCampanas::Version).await
 }
 
 /// La captura del estudio usa el tipo almacenado por la carga, sin confiar en el nombre del diseño.
@@ -223,6 +236,26 @@ pub(super) async fn verificar(
 #[cfg(test)]
 mod pruebas {
     use super::{coincide, material_de_campana};
+
+    /// Mismo id, distinto horario durante la lectura del tipo de archivo. La captura debe devolver conflicto.
+    #[tokio::test]
+    async fn reprogramar_mientras_se_lee_el_original_impide_guardarlo() {
+        // Aceptación: 039-R1
+        let id = uuid::Uuid::now_v7();
+        let inicio = time::OffsetDateTime::UNIX_EPOCH;
+        let agenda = vec![(id, inicio)];
+        let hora = std::cell::Cell::new(inicio);
+        let resultado = super::confirmar_subida(
+            &agenda,
+            async {
+                hora.set(inicio + time::Duration::hours(1));
+                Ok(super::TipoDiseno::ZipImportado)
+            },
+            async { Ok(vec![(id, hora.get())]) },
+        )
+        .await;
+        assert!(matches!(resultado, Err(super::ErrorDeCampanas::Version)));
+    }
 
     /// Las versiones previas incluyen el color. Su huella sigue validando todos los campos originales.
     #[test]

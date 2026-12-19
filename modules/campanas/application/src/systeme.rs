@@ -294,6 +294,11 @@ pub(crate) async fn preparar(
         &l.agenda,
         async { inspeccionar(f, e, l, false).await?.montaje(c, l, mapa) },
         productos.agenda(e, c.producto),
+        || {
+            ErrorDeCampanas::Aprobacion(
+                "Cambió la agenda durante la aprobación. Revisa la página de nuevo.".into(),
+            )
+        },
     )
     .await?;
     Ok(Aprobacion {
@@ -341,16 +346,15 @@ pub struct Informe {
 }
 
 /// Espera a que termine el análisis antes de iniciar la segunda lectura, fuera del candado de escritura.
-async fn confirmar(
+pub(crate) async fn confirmar<T>(
     antes: &Agenda,
-    analisis: impl Future<Output = Result<Value, ErrorDeCampanas>>,
+    analisis: impl Future<Output = Result<T, ErrorDeCampanas>>,
     agenda: impl Future<Output = Result<Agenda, ErrorAlmacen>>,
-) -> Result<Value, ErrorDeCampanas> {
+    conflicto: impl FnOnce() -> ErrorDeCampanas,
+) -> Result<T, ErrorDeCampanas> {
     let datos = analisis.await?;
     if *antes != agenda.await? {
-        return Err(ErrorDeCampanas::Aprobacion(
-            "Cambió la agenda durante la aprobación. Revisa la página de nuevo.".into(),
-        ));
+        return Err(conflicto());
     }
     Ok(datos)
 }
@@ -373,6 +377,7 @@ mod pruebas {
                 Ok(json!({}))
             },
             async { Ok(vec![(id, hora.get())]) },
+            || ErrorDeCampanas::Aprobacion("Cambió la agenda.".into()),
         )
         .await;
         assert!(matches!(resultado, Err(ErrorDeCampanas::Aprobacion(_))));
