@@ -1,0 +1,222 @@
+{
+  "codigo": "ejemplo",
+  "base": "/l/ejemplo/",
+  "registro": "cuestionario",
+  "titular": "Alquimia para Crear Riqueza",
+  "marca": "Renaser",
+  "producto": "Entrada General",
+  "precio": "S/ 80",
+  "pixel": "0000000000000",
+  "consentimiento": {
+    "texto": "Acepto la política de privacidad y que me contacten por WhatsApp sobre este evento.",
+    "version": "ensayo-1"
+  },
+  "sesiones": [
+    {
+      "id": "aqp",
+      "ciudad": "Arequipa",
+      "lugar": "Teatro Fénix",
+      "inicia_en": "2026-11-14T23:00:00Z",
+      "termina_en": "2026-11-15T02:00:00Z",
+      "hora_registro": "2026-11-14T22:30:00Z"
+    }
+  ],
+  "ponentes": [
+    {
+      "id": "darren",
+      "nombre": "Darren Supa",
+      "texto": "El Alquimista",
+      "detalle": "",
+      "fotos": [
+        {
+          "src": "v/0faf82dac7da2e40b38533b6561b0fb1ae627da3f007de76afa366a44eed35cb/medios/darren-1.Dlk2zJvm_1JUIyQ.webp",
+          "alt": "Darren Supa, El Alquimista (foto de relleno)",
+          "ancho": 1200,
+          "alto": 1500,
+          "variantes": [
+            {
+              "src": "v/d7d6a540221ff7832d43b5d57abbee22d75de0623f6844d1f0186a895706540b/medios/darren-1.Dlk2zJvm_ugCAl.webp",
+              "ancho": 480
+            },
+            {
+              "src": "v/d0e5542dece93bd32f7ea5dfdc834e515e0a4695947a6022639ae6860dd7c845/medios/darren-1.Dlk2zJvm_Z1AlclV.webp",
+              "ancho": 800
+            },
+            {
+              "src": "v/0faf82dac7da2e40b38533b6561b0fb1ae627da3f007de76afa366a44eed35cb/medios/darren-1.Dlk2zJvm_1JUIyQ.webp",
+              "ancho": 1200
+            }
+          ]
+        },
+        {
+          "src": "v/0faf82dac7da2e40b38533b6561b0fb1ae627da3f007de76afa366a44eed35cb/medios/darren-1.Dlk2zJvm_1JUIyQ.webp",
+          "alt": "Darren Supa, El Alquimista",
+          "ancho": 1200,
+          "alto": 1500,
+          "variantes": [
+            {
+              "src": "v/d7d6a540221ff7832d43b5d57abbee22d75de0623f6844d1f0186a895706540b/medios/darren-1.Dlk2zJvm_ugCAl.webp",
+              "ancho": 480
+            },
+            {
+              "src": "v/d0e5542dece93bd32f7ea5dfdc834e515e0a4695947a6022639ae6860dd7c845/medios/darren-1.Dlk2zJvm_Z1AlclV.webp",
+              "ancho": 800
+            },
+            {
+              "src": "v/0faf82dac7da2e40b38533b6561b0fb1ae627da3f007de76afa366a44eed35cb/medios/darren-1.Dlk2zJvm_1JUIyQ.webp",
+              "ancho": 1200
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kelin",
+      "nombre": "Kelin Merma",
+      "texto": "Consultora empresarial · Arquitecta de empresarios y creadores",
+      "detalle": "Cofundadora de RENASER. Acompaña a empresarios, líderes y creadores a mirar su vida y su negocio como un solo sistema.",
+      "fotos": [
+        {
+          "src": "v/bee9a5f48459c90ff7cec1754181cec54608365b8b97dfb5125bf3c58e7c20eb/medios/kelin-1.D3IAwYQ7_14dCzD.webp",
+          "alt": "Kelin Merma, Consultora empresarial · Arquitecta de empresarios y creadores",
+          "ancho": 1200,
+          "alto": 1500,
+          "variantes": [
+            {
+              "src": "v/c8320365519af64d1a56ae5fa240c0d5478fe18658a1045312e3eddd71cc5b8f/medios/kelin-1.D3IAwYQ7_1HdjwP.webp",
+              "ancho": 480
+            },
+            {
+              "src": "v/ce8063b0d77a787bc70dbdc802d6d7bac7091c7b93dff3a9c17c10e1e80e7973/medios/kelin-1.D3IAwYQ7_Z1V4iyK.webp",
+              "ancho": 800
+            },
+            {
+              "src": "v/bee9a5f48459c90ff7cec1754181cec54608365b8b97dfb5125bf3c58e7c20eb/medios/kelin-1.D3IAwYQ7_14dCzD.webp",
+              "ancho": 1200
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fotos": [
+    {
+      "src": "v/22c8aa37953b90a1089c4777e681fc5641a46521700949968f7436039d3894ec/medios/grupal-1.R3lCHwCM_2pmB0E.webp",
+      "alt": "Público de pie y aplaudiendo en una edición anterior (foto de relleno)",
+      "ancho": 1600,
+      "alto": 1200,
+      "variantes": [
+        {
+          "src": "v/82b6945769b6062e2dcfd47bcec5d837ddb9dd19265f92e61c3e94d1fff9b000/medios/grupal-1.R3lCHwCM_6vLBk.webp",
+          "ancho": 480
+        },
+        {
+          "src": "v/54dfa0f5265b394a1800fb0369a619cbae7c517e164993dabcc42abc03cfdeb5/medios/grupal-1.R3lCHwCM_1r2x05.webp",
+          "ancho": 800
+        },
+        {
+          "src": "v/d4004f27f5dcb64b4e8d5d38e8a9fbab4abbb7136b8e0d7ee92cd77f831d4dad/medios/grupal-1.R3lCHwCM_ZDDRNO.webp",
+          "ancho": 1200
+        },
+        {
+          "src": "v/22c8aa37953b90a1089c4777e681fc5641a46521700949968f7436039d3894ec/medios/grupal-1.R3lCHwCM_2pmB0E.webp",
+          "ancho": 1600
+        }
+      ]
+    },
+    {
+      "src": "v/a48a7dc6c4f315d59e7bdbfe8e476f58a6906ecbbca63eb6e11665c982c3c96c/medios/grupal-4.CAx6J3vg_Zc05ij.webp",
+      "alt": "Asistentes durante una dinámica del evento (foto de relleno)",
+      "ancho": 1200,
+      "alto": 1500,
+      "variantes": [
+        {
+          "src": "v/7129b72447f84d912f913e59c8e195e5c4847bece7c9989081df633db58cbb33/medios/grupal-4.CAx6J3vg_Z1QDRz9.webp",
+          "ancho": 480
+        },
+        {
+          "src": "v/4f0e021d059c511af9e0e2dc0665fad294adc60f788784e99f186806b01f14ef/medios/grupal-4.CAx6J3vg_17Uqhv.webp",
+          "ancho": 800
+        },
+        {
+          "src": "v/a48a7dc6c4f315d59e7bdbfe8e476f58a6906ecbbca63eb6e11665c982c3c96c/medios/grupal-4.CAx6J3vg_Zc05ij.webp",
+          "ancho": 1200
+        }
+      ]
+    },
+    {
+      "src": "v/69b4cc59d623916dda8801adcd8ec9b6403b42898f061e9e4dfbc29540d8079a/medios/grupal-2.RwflZwBW_Z1eUHi5.webp",
+      "alt": "Foto grupal al aire libre en Arequipa (foto de relleno)",
+      "ancho": 1600,
+      "alto": 1200,
+      "variantes": [
+        {
+          "src": "v/baae13c212c80d08ef12566fa612c8269434c45c08afda389c50fcac52acba23/medios/grupal-2.RwflZwBW_Z19IlTe.webp",
+          "ancho": 480
+        },
+        {
+          "src": "v/4f3b8642b806b95269ce8c4f80f2350b3bd9a621713c354881f80b22d0dd9e1c/medios/grupal-2.RwflZwBW_aMotw.webp",
+          "ancho": 800
+        },
+        {
+          "src": "v/121b216868217eb86fdb79e59d01b059328a32fe9fb240c6d20c92e46546f4bf/medios/grupal-2.RwflZwBW_LeVGn.webp",
+          "ancho": 1200
+        },
+        {
+          "src": "v/69b4cc59d623916dda8801adcd8ec9b6403b42898f061e9e4dfbc29540d8079a/medios/grupal-2.RwflZwBW_Z1eUHi5.webp",
+          "ancho": 1600
+        }
+      ]
+    },
+    {
+      "src": "v/54fcf696dc42f08b1474f642e08a37c9eaaf8ee2d6e1e39b7e42c687462575d6/medios/grupal-3.B6I-e3B8_Z1l8TOg.webp",
+      "alt": "La sala llena antes de empezar (foto de relleno)",
+      "ancho": 1600,
+      "alto": 1200,
+      "variantes": [
+        {
+          "src": "v/1e3325c1c87427fd3d064bba5eda6b96da3dd03fb06e1dad98b5f11cc29b4c06/medios/grupal-3.B6I-e3B8_Z1NW9F4.webp",
+          "ancho": 480
+        },
+        {
+          "src": "v/5362544452ce9f4b38812192b399f59a515e967937a8acccc299160eb4b5193f/medios/grupal-3.B6I-e3B8_Ztqohj.webp",
+          "ancho": 800
+        },
+        {
+          "src": "v/e37d07e9a9822785f2aeb1e2134090ecf6f8deac5d08b9fe64e4a9981443fdcf/medios/grupal-3.B6I-e3B8_F1Jac.webp",
+          "ancho": 1200
+        },
+        {
+          "src": "v/54fcf696dc42f08b1474f642e08a37c9eaaf8ee2d6e1e39b7e42c687462575d6/medios/grupal-3.B6I-e3B8_Z1l8TOg.webp",
+          "ancho": 1600
+        }
+      ]
+    },
+    {
+      "src": "v/bfed7ee650991758e50868c3754e7c777eb818dd0db3761e08c0eebdd0b50a17/medios/video-poster.CYO-7yKd_25qW0d.webp",
+      "alt": "Vista previa del video",
+      "ancho": 1600,
+      "alto": 900,
+      "variantes": [
+        {
+          "src": "v/7493807089e3236c3ed31e9266202cb206db2b4d6dfc060838f3602bebfb56fd/medios/video-poster.CYO-7yKd_1aoQcq.webp",
+          "ancho": 480
+        },
+        {
+          "src": "v/01170bf5ed6fba3fc886c1dc7f7f3a5fe3862e86e53a2ae1c47d3b923f80ef47/medios/video-poster.CYO-7yKd_Z2093Ob.webp",
+          "ancho": 800
+        },
+        {
+          "src": "v/d10d7eaf929895272fa4e3927e28cb11ac3ccc5ff4852d418df47f58ed67d926/medios/video-poster.CYO-7yKd_Z1w1JJn.webp",
+          "ancho": 1200
+        },
+        {
+          "src": "v/bfed7ee650991758e50868c3754e7c777eb818dd0db3761e08c0eebdd0b50a17/medios/video-poster.CYO-7yKd_25qW0d.webp",
+          "ancho": 1600
+        }
+      ]
+    }
+  ],
+  "link_whatsapp": "https://grupo.example/ensayo",
+  "video_externo": "https://vimeo.com/1202964899"
+}
