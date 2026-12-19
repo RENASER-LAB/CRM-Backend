@@ -43,7 +43,13 @@ pub(crate) fn vistas(
     contexto: &Value,
     archivos: &BTreeMap<String, String>,
 ) -> Result<BTreeMap<String, Vec<u8>>, String> {
-    componer(contexto, archivos, true)
+    let privadas = componer(contexto, archivos, true)?;
+    for (ruta, html) in &privadas {
+        if html.len() > super::paquete::limite_vista(ruta) {
+            return Err("La vista previa supera el tamaño permitido. Reduce el peso de las fotos.".into());
+        }
+    }
+    Ok(privadas)
 }
 
 /// Un sitio comparte todos sus recursos entre páginas, con rutas relativas a cada documento.

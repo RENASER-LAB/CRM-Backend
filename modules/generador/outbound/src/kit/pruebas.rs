@@ -414,3 +414,20 @@ fn formulario_corto_con_pago_para_navegador() -> Result<(), Box<dyn std::error::
     std::fs::write(dir.join("corto.json"), serde_json::to_vec(&pedido)?)?;
     Ok(())
 }
+
+/// Una foto usada en la cabecera y en la ficha ocupa dos veces su tamaño en la copia autónoma.
+#[test]
+fn el_tope_privado_se_aplica_despues_de_repetir_la_foto() -> Result<(), String> {
+    // Aceptación: 038-S3
+    let mut c = ejemplo();
+    c["ponentes"] = json!([{"id":"a","nombre":"Ada","fotos":[{"src":"foto.webp","alt":"Ada","webp":"%AB".repeat(800*1024/3)}]}]);
+    let archivos = BTreeMap::new();
+    let previa = componer(&c, &archivos, true)?;
+    let html = String::from_utf8_lossy(&previa["index.html"]);
+    assert_eq!(html.matches("data:image/webp,").count(), 2);
+    assert!(html.len() > crate::paquete::limite_vista("index.html"));
+    assert!(vistas(&c, &archivos).is_err());
+    c["ponentes"][0]["fotos"][0]["webp"] = json!("%AB".repeat(300 * 1024 / 3));
+    assert!(vistas(&c, &archivos).is_ok());
+    Ok(())
+}

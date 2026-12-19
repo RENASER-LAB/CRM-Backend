@@ -12,6 +12,11 @@ const PORTADA: usize = 1536 * 1024;
 const PAQUETE: usize = 30 * 1024 * 1024;
 const INVALIDA: Error = Error::Dato("diseno", "La página no pasó la revisión del kit.");
 
+/// Se comprueban los bytes finales de la copia privada tanto al crearla como al volver a leerla.
+pub(super) fn limite_vista(ruta: &str) -> usize {
+    if ruta == "index.html" { PORTADA } else { PAGINA }
+}
+
 /// El ZIP usa entradas sin compresión y nunca incluye contexto ni indicaciones originales.
 pub(super) fn armar(
     candidata: Candidata,
@@ -74,7 +79,7 @@ pub(super) fn extraer(bytes: Vec<u8>, archivo: Archivo) -> Result<Vec<u8>, Error
         Archivo::Gracias => "gracias/index.html",
     };
     let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| INVALIDA)?;
-    let tope = if ruta == "index.html" { PORTADA } else { PAGINA };
+    let tope = limite_vista(ruta);
     let privada = format!("_fuentes/vistas/{ruta}");
     let entrada = if zip.index_for_name(&privada).is_some() {
         &privada
