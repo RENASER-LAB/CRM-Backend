@@ -231,7 +231,8 @@ async fn recuperar(contador: &registro::Registro, app: &Router, e: &Equipo, otra
     assert_eq!(elegir(Some(&e.marketing)).await.0, StatusCode::FORBIDDEN);
     iniciar_medicion(contador);
     let (a, b) = tokio::join!(elegir(admin), elegir(admin));
-    medir(contador, "POST usar subida dos veces", 51);
+    // Si la perdedora llega al candado, suma la consulta del origen (4) y BEGIN, ámbito y SELECT (3).
+    medir(contador, "POST usar subida dos veces", 51 + 4 + 3);
     let mut estados = [a.0, b.0];
     estados.sort();
     assert_eq!(estados, [StatusCode::NO_CONTENT, StatusCode::CONFLICT]);
