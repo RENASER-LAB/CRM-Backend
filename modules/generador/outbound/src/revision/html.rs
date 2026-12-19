@@ -1,0 +1,165 @@
+//! Medidas de la estructura antes de abrir el paquete. Se revisa la página final, incluidos los ajustes del editor.
+use super::Sitio;
+use generador_domain::revision::Revision;
+use scraper::{Html, Selector};
+use serde_json::Value;
+
+/// Aplica la lista de rutas del kit y omite los binarios en la inspección HTML.
+pub(crate) fn revisar(c: &Value, sitio: &Sitio, r: &mut Revision) {
+    let cuestionario = c["registro"] == "cuestionario";
+    r.exigir(
+        "build",
+        "landing",
+        ["index.html", "gracias/index.html", "privacidad/index.html"]
+            .iter()
+            .all(|ruta| sitio.contains_key(*ruta))
+            && sitio.contains_key("registro/index.html") == cuestionario,
+        "Falta una página obligatoria del kit.",
+    );
+    for (ruta, bytes) in sitio.iter().filter(|(ruta, _)| ruta.ends_with(".html")) {
+        let p = ruta.split_once('/').map_or("landing", |(nombre, _)| nombre);
+        let Ok(html) = std::str::from_utf8(bytes) else {
+            r.exigir("build", p, false, "No se pudo leer la página.");
+            continue;
+        };
+        let doc = Html::parse_document(html);
+        let elementos = |css: &str| {
+            Selector::parse(css).map_or_else(|_| Vec::new(), |s| doc.select(&s).collect::<Vec<_>>())
+        };
+        let tiene = |css: &str| !elementos(css).is_empty();
+        let base = c["base"].as_str().unwrap_or_default();
+        let internas = elementos("[href],[action],[src]").into_iter().all(|e| {
+            ["href", "action", "src"]
+                .into_iter()
+                .filter_map(|a| e.attr(a))
+                .all(|ruta| {
+                    (ruta.starts_with(base) && !ruta.contains("..") && !ruta.contains('%'))
+                        || ruta.starts_with('#')
+                        || ruta.starts_with("data:")
+                        || (e.value().name() == "a" && ruta.starts_with("https://"))
+                })
+        });
+        r.exigir(
+            "base",
+            p,
+            !base.is_empty()
+                && internas
+                && elementos("html").first().and_then(|e| e.attr("data-base")) == Some(base),
+            "Un enlace no respeta la ruta de la campaña.",
+        );
+        r.exigir(
+            "kit",
+            p,
+            [
+                "html[data-kit=base]",
+                "script[data-kit=seguimiento]",
+                "footer[data-kit=pie]",
+            ]
+            .iter()
+            .all(|s| tiene(s))
+                && (p != "landing" || tiene("[data-kit=cta]")),
+            "Falta un componente obligatorio del kit.",
+        );
+        r.exigir(
+            "accesibilidad",
+            p,
+            tiene("html[lang=es]") && elementos("h1").len() == 1 && !tiene("img:not([alt])"),
+            "Revisa el idioma, el título y las descripciones de las imágenes.",
+        );
+        let relleno = elementos("main").iter().flat_map(|e| e.text()).any(|t| {
+            t.contains("{{")
+                || t.split(|k: char| !k.is_alphanumeric())
+                    .any(|v| matches!(v, "Lorem" | "TODO" | "undefined" | "NaN"))
+        });
+        r.exigir("relleno", p, !relleno, "Hay texto pendiente de reemplazar.");
+        let scripts: usize = elementos("script")
+            .iter()
+            .flat_map(|e| e.text())
+            .map(str::len)
+            .sum();
+        r.exigir(
+            "peso",
+            p,
+            html.len() <= if p == "landing" { 1536 * 1024 } else { 500 * 1024 } && scripts <= 250 * 1024,
+            "La página excede el peso del kit.",
+        );
+        if p == "landing" && !c["sesiones"][0].is_null() {
+            let fecha = tiene("[data-kit-dato=fecha]") && tiene("[data-kit-dato=hora_inicio]");
+            let lugar = ["ciudad", "lugar"].iter().all(|k| {
+                c["sesiones"][0][k].as_str().is_none_or(str::is_empty)
+                    || tiene(&format!("[data-kit-dato={k}]"))
+            });
+            r.exigir(
+                "datos",
+                p,
+                fecha && lugar,
+                "La fecha, hora y ubicación deben proceder del evento.",
+            );
+        }
+        if (p == "registro" && cuestionario) || (p == "landing" && !cuestionario) {
+            let casilla=elementos("form[data-rn-form] [data-rn-paso=\"0\"] input[name=acepta_privacidad][required]:not([checked])").len()==1
+                && elementos("[name=acepta_privacidad]").len()==1
+                && elementos("label[for=rn-acepta] span").iter().any(|e|Some(e.text().collect::<String>().as_str())==c["consentimiento"]["texto"].as_str())
+                && elementos("form[data-rn-form]").first().and_then(|e|e.attr("data-version"))==c["consentimiento"]["version"].as_str();
+            r.exigir(
+                "casilla_paso_1",
+                p,
+                casilla,
+                "Falta el consentimiento vigente y desmarcado en el primer paso.",
+            );
+            let campos = elementos("[data-id]");
+            let preguntas = c["preguntas"].as_array().is_some_and(|qs| {
+                qs.iter()
+                    .all(|q| campos.iter().any(|e| e.attr("data-id") == q["id"].as_str()))
+            });
+            r.exigir("kit", p, preguntas, "Faltan preguntas del formulario.");
+        }
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use serde_json::json;
+
+    /// Ensaya el mismo HTML antes y después de romper una condición por vez.
+    #[test]
+    fn se_rechaza_el_html_defectuoso() -> Result<(), String> {
+        // Aceptación: 033-R1 033-R2
+        // Seguridad: una casilla marcada o ausente no permite entregar la página.
+        let c = json!({"codigo":"test","base":"/l/test/","registro":"formulario","titular":"Evento",
+          "preguntas":[{"id":"n","paso":1,"tipo":"nombre"},{"id":"t","paso":1,"tipo":"whatsapp"}],
+          "consentimiento":{"texto":"Acepto","version":"1"},"sesiones":[],"ponentes":[]});
+        let sitio = crate::kit::renderizar(&c, &Default::default())?;
+        let mut rev = Revision::default();
+        revisar(&c, &sitio, &mut rev);
+        assert_eq!(rev.bloqueo(), None, "{:?}", rev.0);
+        for (id, antes, despues) in [
+            ("accesibilidad", "</h1>", "</h1><h1>Otro</h1>"),
+            (
+                "casilla_paso_1",
+                "name=\"acepta_privacidad\"",
+                "checked name=\"acepta_privacidad\"",
+            ),
+            ("kit", "data-kit=\"pie\"", ""),
+            ("base", "data-base=", "data-rota="),
+            ("relleno", "<main id=\"top\">", "<main id=\"top\">Lorem"),
+            ("peso", "</main>", &"X".repeat(1536 * 1024)),
+        ] {
+            let mut copia = sitio.clone();
+            copia.insert(
+                "index.html".into(),
+                String::from_utf8_lossy(&sitio["index.html"])
+                    .replace(antes, despues)
+                    .into_bytes(),
+            );
+            let mut rev = Revision::default();
+            revisar(&c, &copia, &mut rev);
+            assert!(rev.0.iter().any(|v| v.id == id && !v.ok && v.bloquea), "{id}");
+        }
+        let mut rev = Revision::default();
+        revisar(&c, &Sitio::new(), &mut rev);
+        assert!(rev.bloqueo().is_some());
+        Ok(())
+    }
+}

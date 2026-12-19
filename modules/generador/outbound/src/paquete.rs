@@ -14,42 +14,6 @@ const PORTADA: usize = 1536 * 1024;
 const PAQUETE: usize = 30 * 1024 * 1024;
 const INVALIDA: Error = Error::Dato("diseno", "La página no pasó la revisión del kit.");
 
-/// La salida del kit debe contener una casilla obligatoria y todas las preguntas del CRM.
-fn revisar(c: &Value, sitio: &BTreeMap<String, Vec<u8>>) -> Result<(), Error> {
-    for nombre in ["index.html", "gracias/index.html", "privacidad/index.html"] {
-        if !sitio.contains_key(nombre) {
-            return Err(INVALIDA);
-        }
-    }
-    for (ruta, pagina) in sitio {
-        let tope = if ruta == "index.html" { PORTADA } else { PAGINA };
-        let html = std::str::from_utf8(pagina).map_err(|_| INVALIDA)?;
-        if html.len() > tope
-            || !html.contains("data-kit=\"base\"")
-            || !html.contains("data-kit=\"seguimiento\"")
-            || !html.contains("data-kit=\"pie\"")
-        {
-            return Err(INVALIDA);
-        }
-    }
-    let ruta = if c["registro"] == "cuestionario" {
-        "registro/index.html"
-    } else {
-        "index.html"
-    };
-    let html = std::str::from_utf8(sitio.get(ruta).ok_or(INVALIDA)?).map_err(|_| INVALIDA)?;
-    if !html.contains("<form data-rn-form") || !html.contains("name=\"acepta_privacidad\" required") {
-        return Err(INVALIDA);
-    }
-    for q in c["preguntas"].as_array().ok_or(INVALIDA)? {
-        let id = q["id"].as_str().ok_or(INVALIDA)?;
-        if !html.contains(&format!("data-id=\"{id}\"")) {
-            return Err(INVALIDA);
-        }
-    }
-    Ok(())
-}
-
 /// El ZIP usa entradas sin compresión y nunca incluye contexto ni indicaciones originales.
 pub(super) fn armar(
     c: &Value,
@@ -58,13 +22,17 @@ pub(super) fn armar(
 ) -> Result<Vec<u8>, Error> {
     generador_domain::validar_fuentes(&fuentes)?;
     let mut sitio = super::kit::renderizar(c, &fuentes).map_err(|_| INVALIDA)?;
-    revisar(c, &sitio)?;
+    let mut revision = generador_domain::revision::Revision::default();
+    super::revision::html::revisar(c, &sitio, &mut revision);
+    if let Some(motivo) = revision.bloqueo() {
+        return Err(Error::Dato("diseno", motivo));
+    }
     let paginas: Vec<_> = sitio
         .iter()
         .map(|(ruta, bytes)| json!({"ruta":ruta,"sha256":hex::encode(Sha256::digest(bytes))}))
         .collect();
     let informe = json!({"paginas":paginas,"avisos":avisos,"revision":"sin_hallazgos",
-        "alcance":"estructura","navegador":"pendiente","controles":["rutas","peso","base","seguimiento","pie","formulario","consentimiento","preguntas"]});
+        "alcance":"estructura","navegador":"pendiente","controles":revision.0});
     sitio.insert("_fuentes/informe.json".into(), informe.to_string().into_bytes());
     for (ruta, texto) in fuentes {
         sitio.insert(format!("_fuentes/{ruta}"), texto.into_bytes());

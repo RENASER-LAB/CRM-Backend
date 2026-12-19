@@ -1,4 +1,5 @@
 //! Contrato de navegador de ensayo 033/036. El servicio devuelve medidas, nunca una aprobación.
+pub(super) mod html;
 pub mod paridad;
 
 use generador_application::Error;
