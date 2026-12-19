@@ -155,6 +155,31 @@ struct FilaRegistro {
 }
 
 impl LeerCampanas for LecturaCampanasPg {
+    /// La selección de productos permitidos procede de ventas. La consulta no lee tablas de otro módulo.
+    async fn ultimo_paquete(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        productos: &[Uuid],
+    ) -> Result<Option<Uuid>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let archivo = sqlx::query_scalar(
+            "SELECT l.archivo_id FROM campanas.landings l
+            JOIN campanas.campanas c ON c.empresa_id=l.empresa_id AND c.id=l.campana_id
+            WHERE l.empresa_id=$1 AND l.campana_id<>$2 AND c.producto_id=ANY($3) AND l.origen='generador'
+            AND l.archivo_id IS NOT NULL AND l.revision_estado='sin_hallazgos'
+            ORDER BY l.revisada_en DESC,l.campana_id DESC LIMIT 1",
+        )
+        .bind(empresa.valor())
+        .bind(campana.valor())
+        .bind(productos)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(archivo)
+    }
+
     /// La atribución del registro lee solo los campos usados por captación. Evaluar carga las preguntas una vez.
     async fn registro(
         &self,

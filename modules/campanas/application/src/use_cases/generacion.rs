@@ -16,6 +16,14 @@ fn traducir(e: ErrorDeCampanas) -> Error {
 /// El formulario del kit usa las mismas preguntas activas que el receptor de B1.
 fn contexto(c: &VistaCampana, l: &VistaLanding, pixel: Option<String>) -> String {
     let d = &l.datos;
+    let etapas = d
+        .etapas
+        .iter()
+        .filter_map(|e| {
+            Some(json!({"disparador":e.disparador,
+        "evento":campanas_domain::nombre_de_etapa(d.prefijo_eventos.as_deref()?,&e.nombre)}))
+        })
+        .collect::<Vec<_>>();
     let preguntas=l.preguntas.iter().filter(|q| !q.retirada).map(|q| {
         let opciones=q.opciones.iter().map(|o|json!({"texto":o.texto,"puntos":o.puntos,"descalifica":o.descalifica})).collect::<Vec<_>>();
         json!({"id":q.id.valor(),"paso":q.paso,"orden":q.orden,"etiqueta":q.etiqueta,"tipo":q.tipo.como_texto(),
@@ -26,7 +34,7 @@ fn contexto(c: &VistaCampana, l: &VistaLanding, pixel: Option<String>) -> String
         .as_ref()
         .map(|v| json!({"texto":v.texto(),"version":v.version()}));
     json!({"codigo":c.codigo,"base":format!("/l/{}/",c.codigo),"titular":d.titular,"descripcion":d.descripcion,
-        "registro":d.registro.como_texto(),"consentimiento":consentimiento,"preguntas":preguntas,"pixel":pixel,
+        "etapas":etapas,"registro":d.registro.como_texto(),"consentimiento":consentimiento,"preguntas":preguntas,"pixel":pixel,
         "link_pago":d.link_pago,"filtro":d.filtro,"puntaje_minimo":d.puntaje_minimo,"fotos":[],"secciones":[]}).to_string()
 }
 
@@ -41,6 +49,73 @@ where
     F: ArchivosDePagina,
     X: Entorno,
 {
+    /// El navegador puede equivocarse. El mismo evaluador que usa el registro comprueba todos los envíos.
+    async fn evaluar_ensayo(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        envios: &[campanas_api::EnvioDeRespuestas],
+    ) -> Result<Vec<campanas_api::Evaluacion>, Error> {
+        let pagina = self
+            .0
+            .leer
+            .landing(empresa, campana)
+            .await
+            .map_err(Error::Almacen)?
+            .ok_or(Error::Incompleta)?;
+        envios
+            .iter()
+            .map(|envio| {
+                crate::use_cases::publico::evaluar_envio(&pagina, envio).map_err(|_| Error::Incompleta)
+            })
+            .collect()
+    }
+
+    /// Fija el ámbito por la campaña autorizada antes de buscar la última página de su marca.
+    async fn ultima_pagina(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        campana: CampanaId,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let (_, marca) = self
+            .cargar(actor, empresa, campana, Permiso::LandingsGenerar, Uso::Cambio)
+            .await
+            .map_err(traducir)?;
+        let ids = self
+            .0
+            .leer
+            .productos_de_campanas(empresa)
+            .await
+            .map_err(Error::Almacen)?;
+        let productos = self
+            .0
+            .productos
+            .marcas_de(empresa, &ids)
+            .await
+            .map_err(Error::Almacen)?
+            .into_iter()
+            .filter_map(|(id, m)| (m == marca).then_some(id))
+            .collect::<Vec<_>>();
+        let Some(archivo) = self
+            .0
+            .leer
+            .ultimo_paquete(empresa, campana, &productos)
+            .await
+            .map_err(Error::Almacen)?
+        else {
+            return Ok(None);
+        };
+        Ok(self
+            .0
+            .archivos
+            .leer(empresa, archivo)
+            .await
+            .map_err(Error::Almacen)?
+            .filter(|(_, tipo)| tipo == "application/zip")
+            .map(|(bytes, _)| bytes))
+    }
+
     /// Vuelve a consultar la marca y el permiso incluso dentro del trabajador.
     async fn datos(
         &self,

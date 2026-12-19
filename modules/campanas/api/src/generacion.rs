@@ -29,6 +29,21 @@ pub struct Entrega {
 }
 
 pub trait ParaGenerar: Send + Sync {
+    /// Evalúa en lote los ensayos del navegador con el mismo cuestionario que el receptor y sin crear contactos.
+    fn evaluar_ensayo(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        envios: &[crate::EnvioDeRespuestas],
+    ) -> impl Future<Output = Result<Vec<crate::Evaluacion>, Error>> + Send;
+    /// La comparación usa solo paquetes del generador de otro evento de la misma marca.
+    fn ultima_pagina(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        campana: CampanaId,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, Error>> + Send;
+
     /// La lectura y la generación tienen permisos distintos.
     fn datos(
         &self,

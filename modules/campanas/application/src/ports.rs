@@ -379,6 +379,14 @@ pub struct VistaRegistro {
 
 /// Lee vistas de campañas con la empresa fijada.
 pub trait LeerCampanas: Send + Sync {
+    /// Última página revisada de otro evento para comparar con la propuesta de la misma marca.
+    fn ultimo_paquete(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        productos: &[Uuid],
+    ) -> impl Future<Output = Result<Option<Uuid>, ErrorAlmacen>> + Send;
+
     /// Obtiene los datos de campaña y la declaración de su landing en la misma lectura.
     fn registro(
         &self,
