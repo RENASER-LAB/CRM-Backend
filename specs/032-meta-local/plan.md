@@ -16,3 +16,7 @@ Plan B3 aprobado por Ricardo en el artefacto del 18 de diciembre. Complementa el
 Para A63, el adaptador de conversaciones resuelve la pareja de empresa y canal después de autenticar la firma. La función del dueño de las tablas usa un permiso de lectura limitado al canal conectado, identificado por red e id externo. El rol de la aplicación no recibe una política nueva sobre los canales. La resolución no comparte la marca ni los datos de contacto.
 
 Para A79 solo cuenta la declaración del formulario de Meta sin archivo. El cuestionario o el formulario de una página web no autorizan el ingreso de un lead de anuncios. Para R4 la actualización manual del Pixel con el simulador apagado devuelve 503 antes de poder reservar o escribir.
+
+## Control de dependencias de las pruebas de B3
+
+Incidente I-001. Al cambiar un manifiesto de B3 o mover una prueba entre módulos, ejecutar en la comprobación selectiva `~/.config/renaser-e2e/herramientas/pesado.sh cargo test --locked -p architecture-tests`. El paquete completo contrasta las dependencias de desarrollo además de las de producción. Si se necesita construir conjuntamente las aplicaciones de captación y webhooks, mantener la prueba en `apps/api/tests`, donde se compone el servicio. Luego ejecutar la verificación completa del arnés.

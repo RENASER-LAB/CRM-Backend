@@ -9,7 +9,7 @@ El revisor independiente de T5 revisó el conjunto desde `312f090`. Confirmó la
 | Un Pixel de otra marca podía acreditar una página. | `f82d319` valida la marca del producto en lectura manual y periódica. | `modules/anuncios/outbound/tests/pixel_pg.rs:315` comprueba el rechazo antes de reservar. |
 | Con el simulador apagado, se podía intentar una comprobación de Pixel. | `1a32a30` impide la escritura incluso con sesión y página aprobada. | `apps/api/tests/campanas.rs` espera 503. |
 | Una caída entre dos confirmaciones podía dejar el aviso detenido. | `792dc64` despierta los avisos dentro de la transacción de la campaña. `8198692` cubre al trabajador que estaba procesando el aviso. | `modules/webhooks/outbound/tests/cola_pg/avisos.rs:180` comprueba la reversión y el cruce. |
-| Cambiar el Pixel predeterminado podía redirigir un evento pendiente. | `c3a8145` conserva el destino efectivo, comprueba la coincidencia antes de entregar y completa el doble de pruebas. | `apps/api/tests/campanas.rs` y `modules/captacion/outbound/tests/conversiones.rs` comprueban el cambio y la ausencia de destino. |
+| Cambiar el Pixel predeterminado podía redirigir un evento pendiente. | `c3a8145` conserva el destino efectivo, comprueba la coincidencia antes de entregar y completa el doble de pruebas. | `apps/api/tests/campanas.rs` y `apps/api/tests/conversiones_meta.rs` comprueban el cambio y la ausencia de destino. |
 
 Las filas anteriores a B3 sin cuenta o Pixel verificables se cierran con `sin_destino` y se vacía su contenido. Se evita enviar los identificadores de un registro antiguo al destino actual por suposición.
 
@@ -19,3 +19,7 @@ Las filas anteriores a B3 sin cuenta o Pixel verificables se cierran con `sin_de
 - Desactivar la seguridad por fila en la base desechable hizo visible una integración ajena. La comprobación falló y pasó al restablecer la política.
 - El cruce de una declaración con una reserva en curso falló antes de comprobar la versión de la fila. Se verificó de nuevo con el tratamiento del cruce.
 - Al retirar por separado los controles de hash de contacto, Pixel y credencial, falló la prueba correspondiente.
+
+## Dependencias de las pruebas de integración
+
+El primer paso por el verificador completo detectó una dependencia de prueba de captación hacia la aplicación de webhooks. En `6f828e9` se trasladó el mismo archivo de pruebas, sin cambios de contenido, a la raíz de composición de la API. T5 confirmó que la selección de dependencias respeta el límite entre módulos. El cambio afecta solo las pruebas.
