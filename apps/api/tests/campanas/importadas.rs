@@ -81,9 +81,25 @@ async fn solo_guarda_la_edicion_revisada_y_el_original_no_admite_vista() {
     // Seguridad: ni el historial ni los adjuntos se comparten entre empresas. El nombre no decide el tipo.
     // Un solo suscriptor cubre toda la sesión, desde la creación del pool hasta la última recuperación.
     let (contador, _guardia) = contar();
-    let Some((app, pool)) = app_con_capturas().await else {
+    let Some(pool) = comun::pool_migrado().await else {
         return;
     };
+    // Las rutas heredadas del kit deben estar habilitadas para que la negativa pruebe el origen.
+    let dir = std::env::temp_dir().join(format!("importadas-{}", Uuid::now_v7()));
+    let (app, _) = crm_api::aplicacion_completa(
+        pool.clone(),
+        std::time::Duration::from_secs(10),
+        comun::keycloak().await,
+        Some(dir.clone()),
+        plataforma::config::Invitaciones::default(),
+        &plataforma::config::Captacion {
+            generador_local: true,
+            intervalo_salida: None,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
     let Base { e, campana } = base(&app).await;
     let otra = equipo(&app).await;
     let c = format!(
@@ -192,6 +208,7 @@ async fn solo_guarda_la_edicion_revisada_y_el_original_no_admite_vista() {
     }
     recuperar(&contador, &app, &e, &otra, &ruta).await;
     disenos::auditar(&pool, &e, &campana).await;
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// Dos sesiones compiten por la misma versión. La perdedora no altera el archivo ni el historial.
