@@ -149,6 +149,31 @@ impl<G: GuardarArchivo, L: LeerArchivo> ArchivosDePagina for ArchivosPorApi<G, L
         }
     }
 
+    /// Lee bajo la empresa y verifica fuera del ejecutor asíncrono las huellas y el formulario publicado.
+    async fn regla_de_paquete(
+        &self,
+        empresa: EmpresaId,
+        archivo: Uuid,
+        codigo: String,
+        preguntas: &[campanas_domain::Pregunta],
+        respondidas: Vec<Uuid>,
+    ) -> Option<(bool, Option<i16>)> {
+        let (contenido, huella) = self
+            .leer
+            .leer_con_huella(empresa, ArchivoId::desde(archivo))
+            .await
+            .ok()??;
+        if contenido.tipo_mime != "application/zip" {
+            return None;
+        }
+        let preguntas = preguntas.to_vec();
+        tokio::task::spawn_blocking(move || {
+            crate::historial::comprobar(contenido.bytes, &huella, &codigo, &preguntas, &respondidas)
+        })
+        .await
+        .ok()?
+    }
+
     /// La lista de páginas permitidas se aplica incluso cuando se ha firmado el enlace.
     fn recurso(&self, bytes: Vec<u8>, tipo: String, ruta: &str) -> Option<(Vec<u8>, String)> {
         crate::recurso_web(bytes, tipo, ruta)

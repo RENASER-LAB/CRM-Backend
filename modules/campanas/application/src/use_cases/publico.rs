@@ -117,15 +117,16 @@ pub(crate) fn evaluar_envio(
     let telefono = valor_de(&miradas, &respuestas, TipoPregunta::Whatsapp)
         .ok_or_else(|| invalido("falta el WhatsApp"))?;
     let correo = valor_de(&miradas, &respuestas, TipoPregunta::Email);
-    let (calificado, puntaje) = if envio.completo {
-        let (con_filtro, minimo) = if de_la_anterior {
-            anterior.ok_or_else(|| invalido("no se encontró la definición de este cuestionario"))?
-        } else {
-            (
-                landing.datos.registro == Registro::Cuestionario && landing.datos.filtro,
-                landing.datos.puntaje_minimo,
-            )
-        };
+    let regla = if de_la_anterior {
+        anterior
+    } else {
+        Some((
+            landing.datos.registro == Registro::Cuestionario && landing.datos.filtro,
+            landing.datos.puntaje_minimo,
+        ))
+    };
+    // Un envío completo sin regla comprobable queda pendiente de revisión en seguimiento.
+    let (calificado, puntaje) = if let (true, Some((con_filtro, minimo))) = (envio.completo, regla) {
         let todas: Vec<Pregunta> = miradas.iter().map(|q| (*q).clone()).collect();
         let c = calificar(&todas, &respuestas, con_filtro, minimo.map(i32::from));
         (Some(c.calificado), Some(c.puntaje))
@@ -452,7 +453,23 @@ where
                 .any(|q| q.retirada && envio.respuestas.iter().any(|(id, _)| *id == q.id.valor()))
         {
             let preguntas: Vec<_> = envio.respuestas.iter().map(|(id, _)| *id).collect();
-            self.leer.filtro_anterior(empresa, campana, &preguntas).await?
+            use crate::ports::ReglaRetirada;
+            match self
+                .leer
+                .filtro_anterior(empresa, campana, &preguntas, landing.archivo_aprobado)
+                .await?
+            {
+                ReglaRetirada::Auditada(filtro, minimo) => Some((filtro, minimo)),
+                ReglaRetirada::Mezcla => {
+                    return Err(invalido("las preguntas pertenecen a ediciones distintas"));
+                }
+                ReglaRetirada::Manual => None,
+                ReglaRetirada::Paquete { archivo, codigo } => {
+                    self.archivos
+                        .regla_de_paquete(empresa, archivo, codigo, &landing.preguntas, preguntas)
+                        .await
+                }
+            }
         } else {
             None
         };

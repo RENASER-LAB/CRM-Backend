@@ -98,6 +98,21 @@ impl ArchivosDePagina for PaginasEnArchivos {
         }
     }
 
+    /// Una lectura no disponible deja el registro anterior para revisión manual.
+    async fn regla_de_paquete(
+        &self,
+        empresa: EmpresaId,
+        archivo: Uuid,
+        codigo: String,
+        preguntas: &[campanas_application::Pregunta],
+        respondidas: Vec<Uuid>,
+    ) -> Option<(bool, Option<i16>)> {
+        self.0
+            .as_ref()?
+            .regla_de_paquete(empresa, archivo, codigo, preguntas, respondidas)
+            .await
+    }
+
     /// La lista de páginas permitidas se aplica incluso cuando se ha firmado el enlace.
     fn recurso(&self, bytes: Vec<u8>, tipo: String, ruta: &str) -> Option<(Vec<u8>, String)> {
         campanas_outbound::recurso_web(bytes, tipo, ruta)

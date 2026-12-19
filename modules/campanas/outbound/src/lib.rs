@@ -6,6 +6,7 @@ mod auditoria;
 mod entorno;
 mod escritura;
 mod filas;
+mod historial;
 mod lectura;
 mod otros_modulos;
 

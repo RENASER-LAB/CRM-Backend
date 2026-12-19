@@ -437,3 +437,83 @@ pub(super) async fn copiar_publicada(
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+/// Simula una edición antigua sin regla auditada. Conserva el ZIP aprobado de la generación real de la prueba.
+pub(super) async fn transicion(
+    app: &Router,
+    pool: &PgPool,
+    e: &Equipo,
+    ficha: &Value,
+    dir: &std::path::Path,
+) {
+    let empresa = kernel::EmpresaId::desde(e.empresa.parse().unwrap());
+    let campana = ficha["id"].as_str().unwrap().parse::<Uuid>().unwrap();
+    let mut tx = plataforma::bd::transaccion_de(pool, empresa).await.unwrap();
+    sqlx::query("UPDATE campanas.campanas SET estado='publicada' WHERE empresa_id=$1 AND id=$2")
+        .bind(empresa.valor())
+        .bind(campana)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE campanas.formulario_preguntas SET retirada_en=now() WHERE empresa_id=$1 AND campana_id=$2",
+    )
+    .bind(empresa.valor())
+    .bind(campana)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let aprobado:Uuid=sqlx::query_scalar("UPDATE campanas.landings SET filtro=false, puntaje_minimo=9 WHERE empresa_id=$1 AND campana_id=$2 RETURNING archivo_aprobado_id")
+        .bind(empresa.valor()).bind(campana).fetch_one(&mut *tx).await.unwrap();
+    let huella: String =
+        sqlx::query_scalar("SELECT huella FROM archivos.archivos WHERE empresa_id=$1 AND id=$2")
+            .bind(empresa.valor())
+            .bind(aprobado)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.commit().await.unwrap();
+    let archivo = dir.join(&e.empresa).join(huella);
+    let bytes = std::fs::read(&archivo).unwrap();
+    let codigo = ficha["codigo"].as_str().unwrap();
+    let receptor = format!("/l/{codigo}/registro");
+    for (telefono, estado, esperado) in [
+        ("944111001", "vigente", (Some(false), Some(0))),
+        ("944111002", "alterado", (None, None)),
+        ("944111003", "ausente", (None, None)),
+    ] {
+        if estado == "alterado" {
+            let mut cambio = bytes.clone();
+            // El comentario ZIP es ajeno al formulario, pero cambia la huella registrada para todo el paquete.
+            let fin = cambio.len();
+            cambio[fin - 2] = 1;
+            cambio.push(b'X');
+            std::fs::write(&archivo, cambio).unwrap();
+        } else if estado == "ausente" {
+            std::fs::remove_file(&archivo).unwrap();
+        }
+        let id = Uuid::now_v7();
+        let mut cuerpo = registro(
+            ficha,
+            id,
+            true,
+            telefono,
+            if estado == "vigente" { "No" } else { "Sí" },
+        );
+        cuerpo["calificado"] = json!(true);
+        cuerpo["puntaje"] = json!(99);
+        for _ in 0..2 {
+            let (s, r, _) = pedir_como(app, None, Method::POST, &receptor, Some(cuerpo.clone())).await;
+            assert_eq!(s, StatusCode::ACCEPTED, "{estado} {r}");
+        }
+        let mut tx = plataforma::bd::transaccion_de(pool, empresa).await.unwrap();
+        let filas:Vec<(Option<bool>,Option<i32>,i64)>=sqlx::query_as(
+            "SELECT l.calificado,l.puntaje,count(r.pregunta_id) FROM seguimiento.leads l
+             JOIN seguimiento.lead_respuestas r ON r.empresa_id=l.empresa_id AND r.lead_id=l.id
+             WHERE l.empresa_id=$1 AND l.campana_id=$2 AND l.id_externo=$3 AND l.completado_en IS NOT NULL GROUP BY l.id")
+            .bind(empresa.valor()).bind(campana).bind(id.to_string()).fetch_all(&mut *tx).await.unwrap();
+        assert_eq!(filas, [(esperado.0, esperado.1, 3)], "{estado}");
+        tx.commit().await.unwrap();
+    }
+    std::fs::write(archivo, bytes).unwrap();
+}

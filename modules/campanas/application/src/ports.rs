@@ -101,6 +101,14 @@ pub enum ErrorArchivo {
     Almacen(#[from] ErrorAlmacen),
 }
 
+/// Procedencia de la regla de una respuesta con preguntas retiradas.
+pub enum ReglaRetirada {
+    Auditada(bool, Option<i16>),
+    Mezcla,
+    Paquete { archivo: Uuid, codigo: String },
+    Manual,
+}
+
 /// Las páginas en `archivos`, por `archivos-api`.
 pub trait ArchivosDePagina: Send + Sync {
     /// Guarda el HTML o el paquete de la página (idempotente por contenido) y devuelve su id.
@@ -114,6 +122,16 @@ pub trait ArchivosDePagina: Send + Sync {
 
     /// Solo las páginas públicas del paquete, sin las fuentes del diseñador.
     fn recurso(&self, bytes: Vec<u8>, tipo: String, ruta: &str) -> Option<(Vec<u8>, String)>;
+
+    /// Solo verifica un archivo cuyo origen de generación ya acreditó el lector de campañas.
+    fn regla_de_paquete(
+        &self,
+        empresa: EmpresaId,
+        archivo: Uuid,
+        codigo: String,
+        preguntas: &[Pregunta],
+        respondidas: Vec<Uuid>,
+    ) -> impl Future<Output = Option<(bool, Option<i16>)>> + Send;
 
     /// Los bytes y el tipo del archivo; `None` si no existe en la empresa.
     fn leer(
@@ -423,7 +441,8 @@ pub trait LeerCampanas: Send + Sync {
         empresa: EmpresaId,
         campana: CampanaId,
         preguntas: &[Uuid],
-    ) -> impl Future<Output = Result<Option<(bool, Option<i16>)>, ErrorAlmacen>> + Send;
+        aprobada: Option<Uuid>,
+    ) -> impl Future<Output = Result<ReglaRetirada, ErrorAlmacen>> + Send;
     /// Resuelve una sola asignación exacta. Dos candidatos son una dirección ambigua.
     fn sitio(
         &self,

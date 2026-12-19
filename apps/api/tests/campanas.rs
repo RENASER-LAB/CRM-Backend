@@ -1707,6 +1707,9 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{r}");
     disenos::fecha_pasada(&app, &e, &c).await;
     disenos::cambio_de_titulo(&app, &e, &c).await;
+    // Aceptación: 024-A49
+    // Seguridad: un ZIP alterado no califica a la persona ni elimina su envío.
+    editor_local::transicion(&app, &pool, &e, &ficha, &dir).await;
     std::fs::remove_dir_all(dir).unwrap();
 }
 

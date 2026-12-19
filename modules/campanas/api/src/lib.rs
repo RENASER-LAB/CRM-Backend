@@ -65,7 +65,7 @@ pub struct Evaluacion {
     pub telefono: String,
     pub correo: Option<String>,
     pub respuestas: Vec<(PreguntaId, Vec<String>)>,
-    /// `None` en un parcial.
+    /// `None` en un parcial o en un envío histórico completo que requiere revisión manual.
     pub calificado: Option<bool>,
     pub puntaje: Option<i32>,
 }
@@ -108,7 +108,7 @@ pub trait RegistroEnCampanas: Send + Sync {
     ) -> impl Future<Output = Result<Option<DatosDeRegistro>, ErrorAlmacen>> + Send;
 
     /// Valida el envío con el cuestionario (en un parcial, solo el paso enviado; uno que trae una pregunta retirada viene de la
-    /// página anterior y no se le exigen las nuevas) y, si es completo, lo califica.
+    /// página anterior y no se le exigen las nuevas). Solo califica los completos con una regla verificable.
     fn evaluar(
         &self,
         empresa: EmpresaId,

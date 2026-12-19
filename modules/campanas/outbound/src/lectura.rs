@@ -186,29 +186,59 @@ impl LeerCampanas for LecturaCampanasPg {
     }
 
     /// Todos los ids deben haber estado activos juntos y al menos uno se retiró en este cambio.
+    /// Si no hay historial, el archivo debe ser el aprobado y proceder de un trabajo de esta misma campaña.
     async fn filtro_anterior(
         &self,
         empresa: EmpresaId,
         campana: CampanaId,
         preguntas: &[Uuid],
-    ) -> Result<Option<(bool, Option<i16>)>, ErrorAlmacen> {
+        aprobada: Option<Uuid>,
+    ) -> Result<campanas_application::ports::ReglaRetirada, ErrorAlmacen> {
+        use campanas_application::ports::ReglaRetirada;
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let regla = sqlx::query_as(
-            "SELECT (q->>'filtro')::boolean, (q->>'puntaje_minimo')::smallint
+        let regla: Option<(bool, bool, Option<i16>)> = sqlx::query_as(
+            "SELECT q->'ids' @> to_jsonb($3::uuid[]) AS compatible, (q->>'filtro')::boolean, (q->>'puntaje_minimo')::smallint
              FROM (SELECT cambios->'antes'->'cuestionario' AS q FROM campanas.auditoria
                    WHERE empresa_id=$1 AND entidad='campana' AND entidad_id=$2
                    AND accion='editar_landing' AND resultado='hecho') AS ediciones
-             WHERE q->'ids' @> to_jsonb($3::uuid[]) AND q->'retiradas' ?| $3::uuid[]::text[]
-               AND q ? 'puntaje_minimo' AND q->>'filtro' IS NOT NULL",
+             WHERE q->'retiradas' ?| $3::uuid[]::text[] AND q ? 'ids'
+               AND q ? 'puntaje_minimo' AND q->>'filtro' IS NOT NULL
+             ORDER BY compatible DESC LIMIT 1",
         )
-        .bind(empresa.valor())
-        .bind(campana.valor())
-        .bind(preguntas)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(error_almacen)?;
+        .bind(empresa.valor()).bind(campana.valor()).bind(preguntas)
+        .fetch_optional(&mut *tx).await.map_err(error_almacen)?;
+        let origen = if let Some((compatible, filtro, minimo)) = regla {
+            if compatible {
+                ReglaRetirada::Auditada(filtro, minimo)
+            } else {
+                ReglaRetirada::Mezcla
+            }
+        } else if let Some(archivo) = aprobada {
+            let codigo: Option<String> = sqlx::query_scalar(
+                "SELECT c.codigo FROM campanas.campanas c JOIN campanas.landings l
+                 ON c.empresa_id=l.empresa_id AND c.id=l.campana_id
+                 WHERE c.empresa_id=$1 AND c.id=$2 AND l.archivo_aprobado_id=$3 AND EXISTS (
+                    SELECT 1 FROM campanas.auditoria a WHERE a.empresa_id=c.empresa_id AND a.entidad_id=c.id
+                    AND a.entidad='campana' AND a.accion='generar_pagina' AND a.resultado='hecho'
+                    AND a.cambios->'despues'->>'archivo_id'=$3::uuid::text
+                    AND a.cambios->'despues'->>'origen'='generador'
+                    AND a.cambios->'despues'->>'trabajo_id' IS NOT NULL)",
+            )
+            .bind(empresa.valor())
+            .bind(campana.valor())
+            .bind(archivo)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+            codigo.map_or(ReglaRetirada::Manual, |codigo| ReglaRetirada::Paquete {
+                archivo,
+                codigo,
+            })
+        } else {
+            ReglaRetirada::Manual
+        };
         tx.commit().await.map_err(error_almacen)?;
-        Ok(regla)
+        Ok(origen)
     }
 
     /// El índice de dirección no concede permiso. La transacción conserva la empresa habilitada.
