@@ -1,0 +1,253 @@
+{# La imagen comparte las rutas validadas con el paquete. Los tamaños dependen de su posición en la página. #}
+{% macro FotoOriginal(foto, clase, tamanos, alt, principal=false) -%}
+<img class="{{ clase }}" alt="{{ alt }}" decoding="async" loading="{{ 'eager' if principal else 'lazy' }}"
+  {% if principal %}fetchpriority="high"{% endif %}
+  {% if foto.ancho and foto.alto %}width="{{ foto.ancho }}" height="{{ foto.alto }}"{% endif %}
+  {% if privada and foto.webp %}src="data:image/webp,{{ foto.webp }}"
+  {% elif not privada %}src="{{ c.base }}{{ foto.src }}"
+  {% if foto.variantes %}sizes="{{ tamanos }}" srcset="{% for v in foto.variantes %}{{ c.base }}{{ v.src }} {{ v.ancho }}w{% if not loop.last %}, {% endif %}{% endfor %}"{% endif %}
+  {% endif %}>
+{%- endmacro %}
+
+{# Las listas del público, método y entrada solo reciben texto. La plantilla elige el trazo. #}
+{% macro ListaOriginal(textos, icono, clase) %}
+<ul class="{{ clase }}">
+  {% for texto in textos %}
+  <li>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      {% if icono == 'mas' %}<path d="M12 4v16M4 12h16"/>
+      {% else %}<circle cx="12" cy="12" r="10"/>
+        {% if icono == 'si' %}<path d="m7.5 12.2 3 3 6-6.4" stroke-linejoin="round"/>
+        {% else %}<path d="m9 9 6 6M15 9l-6 6"/>{% endif %}
+      {% endif %}
+    </svg>
+    <span>{{ texto }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+{# El cartel usa el mismo boleto, título y destino que el resto del kit. #}
+{% macro CartelOriginal(s) %}
+<section data-seccion="portada" class="portada">
+  <div class="foco" aria-hidden="true"></div>
+  <div class="portada__texto">
+    <h1 class="titulo">
+      <span class="titulo__a">{{ titulo[0] }}</span>
+      {% if titulo[1] %}<span class="titulo__b">{{ titulo[1] }}</span>{% endif %}
+      {% if titulo[2] %}<span class="titulo__c">{{ titulo[2] }}</span>{% endif %}
+    </h1>
+    <p class="pregunta">{{ c.original.pregunta }}</p>
+    {{ Boleto(s) }}
+    <div class="acciones">
+      {{ BotonRegistro() }}
+      <span data-kit="cta" data-rn-si="pasado" class="rn-pasado">Este encuentro ya se realizó.</span>
+      <a class="alq-enlace" href="#experiencia">Ver la experiencia
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+      </a>
+    </div>
+  </div>
+  {% if c.ponentes and c.ponentes[0].fotos %}
+  {% set p = c.ponentes[0] %}
+  <figure class="portada__retrato">
+    {{ FotoOriginal(p.fotos[0], 'portada__foto', '(max-width: 900px) 92vw, 460px', p.fotos[0].alt, true) }}
+    <figcaption>Con {{ p.nombre }}{% if p.texto %} · {{ p.texto }}{% endif %}</figcaption>
+  </figure>
+  {% endif %}
+</section>
+{% endmacro %}
+
+{# El énfasis y la distribución de cada párrafo pertenecen al diseño, nunca al contenido recibido. #}
+{% macro PresentacionOriginal(problema, publico, metodo) %}
+<section data-seccion="problema" class="alq-sec">
+  <div class="alq-dentro problema">
+    <h2 class="alq-h2">{{ problema.titulo }}</h2>
+    <div class="alq-texto">
+      <p>{{ problema.texto }}</p>
+      <p>{{ problema.antes }} <strong>{{ problema.enfasis }}</strong> {{ problema.despues }}</p>
+      <p class="destacado">{{ problema.destacado }}</p>
+    </div>
+  </div>
+</section>
+<section data-seccion="para_quien" class="alq-sec para-quien">
+  <div class="alq-dentro">
+    <h2 class="alq-h2">{{ publico.titulo }}</h2>
+    <div class="para-quien__grid">
+      {{ ListaOriginal(publico.para, 'si', 'alq-lista si') }}
+      <div class="no">
+        <h3>{{ publico.exclusion }}</h3>
+        {{ ListaOriginal(publico.excepto, 'no', 'alq-lista') }}
+      </div>
+    </div>
+  </div>
+</section>
+<section data-seccion="metodo" class="alq-sec metodo">
+  <div class="alq-dentro metodo__grid">
+    <div class="metodo__cabeza">
+      <h2 class="alq-h2">{{ metodo.titulo }}</h2>
+      <p class="alq-lead">{{ metodo.texto }}</p>
+    </div>
+    {{ ListaOriginal(metodo.lista, 'mas', 'alq-lista metodo__lista') }}
+  </div>
+</section>
+{% endmacro %}
+
+{# La primera persona encabeza el cartel y tiene una ficha con su segunda foto si está disponible. #}
+{% macro PonentesOriginales() %}
+<section data-seccion="ponentes" class="alq-sec ponentes">
+  <div class="alq-dentro">
+    <h2 class="alq-h2">{{ c.original.ponentes }}</h2>
+    <div class="ponentes__grid">
+      {% for p in c.ponentes %}
+      <article data-kit="ponente" data-ponente="{{ p.id }}" class="rn-ponente ponente{% if loop.first %} ponente--principal{% endif %}">
+        {% if p.fotos %}
+        {% set foto = p.fotos[1] if loop.first and p.fotos|length > 1 else p.fotos[0] %}
+        {{ FotoOriginal(foto, 'rn-ponente__foto', '(max-width: 768px) 100vw, 480px', p.nombre ~ ', ' ~ (p.texto or 'ponente')) }}
+        {% endif %}
+        <div class="rn-ponente__texto">
+          <h3 class="rn-ponente__nombre">{{ p.nombre }}</h3>
+          {% if p.texto %}<p class="rn-ponente__cargo">{{ p.texto }}</p>{% endif %}
+          {% if p.detalle %}<p class="rn-ponente__bio">{{ p.detalle }}</p>{% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endmacro %}
+
+{# El mosaico reserva cuatro posiciones. La quinta imagen sirve de póster local y el enlace requiere un clic. #}
+{% macro ExperienciaOriginal(galeria, video) %}
+<section data-seccion="galeria" class="alq-sec galeria">
+  <div class="alq-dentro">
+    <h2 class="alq-h2">{{ galeria.titulo }}</h2>
+    <div class="galeria__mosaico">
+      {% for clase in ['g-a','g-b','g-c','g-d'] %}
+      {% set foto = c.fotos[loop.index0] %}
+      {% if foto %}
+      <figure class="galeria__item {{ clase }}">
+        {{ FotoOriginal(foto, 'galeria__foto', '(max-width: 768px) 92vw, 560px', foto.alt) }}
+        <figcaption>{{ galeria.rotulos[loop.index0] }}</figcaption>
+      </figure>
+      {% endif %}
+      {% endfor %}
+    </div>
+  </div>
+</section>
+<section data-seccion="video" id="experiencia" class="alq-sec video">
+  <div class="alq-dentro video__grid">
+    <div class="video__cabeza">
+      <h2 class="alq-h2">{{ video.titulo }}</h2>
+      <p class="alq-lead">{{ video.texto }} {{ c.titular }}.</p>
+    </div>
+    {% if c.video_externo %}
+    <div data-kit="video-externo" class="rn-video video__marco">
+      <a class="rn-video__boton" href="{{ c.video_externo }}" target="_blank" rel="noopener noreferrer" aria-label="Reproducir: Así se vive {{ c.titular }}">
+        {% if c.fotos[4] %}{{ FotoOriginal(c.fotos[4], 'rn-video__poster', '(max-width: 768px) 100vw, 768px', '') }}
+        {% else %}<span class="rn-video__fondo" aria-hidden="true"></span>{% endif %}
+        <span class="rn-video__play" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
+      </a>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endmacro %}
+
+{# La única entrada del CRM conduce al registro antes de ofrecer el pago en gracias. #}
+{% macro EntradaOriginal(entrada) %}
+<section data-seccion="planes" id="entradas" class="alq-sec entradas">
+  <div class="alq-dentro">
+    <div class="entradas__cabeza">
+      <h2 class="alq-h2">{{ entrada.titulo }}</h2>
+      <p class="alq-lead">{{ entrada.texto }}</p>
+    </div>
+    <div class="entradas__grid">
+      <article class="entrada">
+        <div class="entrada__cabeza"><h3>{{ c.producto }}</h3></div>
+        <p class="entrada__precio"><span data-kit-dato="precio">{{ c.precio }}</span></p>
+        {{ ListaOriginal(entrada.incluye, 'si', 'entrada__incluye') }}
+        <a data-kit="plan" data-rn-si="activo" data-rn-registro data-rn-clic="registro" href="{{ destino }}"
+           class="rn-boton alq-boton rn-boton--secundario">Comprar {{ c.producto|replace('Entrada ', '') }}</a>
+      </article>
+    </div>
+  </div>
+</section>
+{% endmacro %}
+
+{# Portada y gracias delegan en el motor común la preparación de un archivo ICS. #}
+{% macro CalendarioOriginal(s, clase) %}
+<a class="{{ clase }}" data-kit="calendario" data-rn-si="activo"
+         data-inicio="{{ s.inicia_en }}" data-fin="{{ s.termina_en }}" download="encuentro.ics" hidden>Agregar a mi calendario</a>
+{% endmacro %}
+
+{# Fecha y horas se leen de la misma sesión del cartel. El motor compartido prepara la descarga local. #}
+{% macro InformacionOriginal(s, preguntas) %}
+<section data-seccion="ubicacion" class="alq-sec ubicacion">
+  <div class="alq-dentro ubicacion__grid">
+    <h2 class="alq-h2">{{ Dato(s,'ciudad') }} · {{ Dato(s,'lugar') }}</h2>
+    <div class="ubicacion__datos">
+      <p class="ubicacion__fecha">{{ Dato(s,'fecha') }}</p>
+      <p class="alq-lead">Registro desde las {{ Dato(s,'hora_registro') }}, inicio a las {{ Dato(s,'hora_inicio') }} y cierre a las {{ Dato(s,'hora_fin') }}</p>
+      {{ CalendarioOriginal(s, 'rn-boton alq-boton rn-boton--secundario') }}
+    </div>
+  </div>
+</section>
+<section data-seccion="preguntas" class="alq-sec preguntas">
+  <div class="alq-dentro preguntas__grid">
+    <h2 class="alq-h2">{{ preguntas.titulo }}</h2>
+    <div class="preguntas__lista">
+      <details><summary>{{ preguntas.reserva }}</summary><p>{{ preguntas.respuesta }}</p></details>
+      <details>
+        <summary>{{ preguntas.llegada }}</summary>
+        <p>{{ preguntas.indicacion }} {{ Dato(s,'hora_registro') }} y la experiencia, a las {{ Dato(s,'hora_inicio') }}</p>
+      </details>
+    </div>
+  </div>
+</section>
+{% endmacro %}
+
+{# El cierre comparte el destino de la portada y ofrece el reloj de la próxima sesión. #}
+{% macro CierreOriginal(s, cierre) %}
+<section data-seccion="registro" class="alq-sec cierre">
+  <div class="foco foco--cierre" aria-hidden="true"></div>
+  <div class="alq-dentro cierre__dentro">
+    <h2 class="alq-h2">{{ cierre.titulo }}</h2>
+    <p class="alq-lead">{{ cierre.texto }} {{ Dato(s,'fecha') }} en el {{ Dato(s,'lugar') }}.</p>
+    {% if c.registro == 'cuestionario' %}
+    <section class="rn-reg cierre__registro" data-kit="registro" data-modo="enlace">
+      <div class="rn-activo" data-rn-si="activo">
+        <div class="rn-enlace"><a class="rn-btn" href="{{ destino }}">Solicitar mi acceso</a></div>
+      </div>
+      <div class="rn-pasado" data-rn-si="pasado"><p class="rn-pasado-txt">Este encuentro ya se realizó.</p></div>
+    </section>
+    {% else %}{{ Registro() }}{% endif %}
+    <div data-kit="cuenta-regresiva" data-rn-si="activo" role="timer" aria-label="Tiempo que falta para el evento"
+         class="rn-cuenta cierre__cuenta" data-inicios="{% for fecha in c.sesiones %}{{ fecha.inicia_en }}{% if not loop.last %},{% endif %}{% endfor %}">
+      {% for unidad, nombre in [('d','días'),('h','horas'),('m','min'),('s','seg')] %}
+      <div class="rn-cuenta__u"><span data-u="{{ unidad }}">--</span><small>{{ nombre }}</small></div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endmacro %}
+
+{# La base incluye una sola vez el pie y los recursos del kit después de esta composición. #}
+{% macro PortadaOriginal() %}
+{% set o = c.original %}
+{% set s = c.sesiones[0] %}
+<div class="alq portada-original">
+  <header class="alq-barra">
+    <a class="alq-marca" href="#top" aria-label="{{ c.marca }}, volver arriba">{{ c.marca }}</a>
+    <a class="alq-barra-link" href="#entradas">Entradas</a>
+  </header>
+  <main id="top">
+    {{ CartelOriginal(s) }}
+    {{ PresentacionOriginal(o.problema, o.publico, o.metodo) }}
+    {{ PonentesOriginales() }}
+    {{ ExperienciaOriginal(o.galeria, o.video) }}
+    {{ EntradaOriginal(o.entrada) }}
+    {{ InformacionOriginal(s, o.preguntas) }}
+    {{ CierreOriginal(s, o.cierre) }}
+  </main>
+</div>
+{% endmacro %}
