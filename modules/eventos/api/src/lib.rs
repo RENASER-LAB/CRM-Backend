@@ -88,6 +88,13 @@ pub struct Sesion {
 }
 
 pub trait LeerSesiones: Send + Sync {
+    /// Fechas vigentes por producto para revalidar las revisiones de una página de campañas.
+    fn agendas(
+        &self,
+        empresa: EmpresaId,
+        productos: &[Uuid],
+    ) -> impl Future<Output = Result<Vec<(Uuid, Uuid, time::OffsetDateTime)>, ErrorAlmacen>> + Send;
+
     /// Agenda del producto, limitada a la fecha elegida cuando la campaña la tiene.
     fn sesiones(
         &self,
