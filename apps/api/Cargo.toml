@@ -81,6 +81,10 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# La raíz de composición ensaya la entrega de captación con el trabajador real de webhooks.
+anuncios-api.workspace = true
+campanas-api.workspace = true
+webhooks-api.workspace = true
 seguimiento-domain.workspace = true
 empresas-domain.workspace = true
 usuarios-domain.workspace = true

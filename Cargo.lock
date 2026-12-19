@@ -460,20 +460,15 @@ dependencies = [
  "campanas-api",
  "captacion-application",
  "conversaciones-api",
- "empresas-outbound",
  "eventos-api",
  "kernel",
  "plataforma",
  "seguimiento-api",
  "serde",
  "serde_json",
- "sqlx",
- "time",
  "tokio",
  "uuid",
  "webhooks-api",
- "webhooks-application",
- "webhooks-outbound",
 ]
 
 [[package]]
@@ -756,12 +751,14 @@ dependencies = [
 name = "crm-api"
 version = "0.1.0"
 dependencies = [
+ "anuncios-api",
  "anuncios-application",
  "anuncios-inbound",
  "anuncios-outbound",
  "archivos-application",
  "archivos-outbound",
  "axum",
+ "campanas-api",
  "campanas-application",
  "campanas-inbound",
  "campanas-outbound",
@@ -830,6 +827,7 @@ dependencies = [
  "ventas-application",
  "ventas-inbound",
  "ventas-outbound",
+ "webhooks-api",
  "webhooks-application",
  "webhooks-inbound",
  "webhooks-outbound",

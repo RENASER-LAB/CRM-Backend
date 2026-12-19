@@ -22,11 +22,6 @@ uuid.workspace = true
 [dev-dependencies]
 axum.workspace = true
 tokio.workspace = true
-webhooks-application.workspace = true
-webhooks-outbound.workspace = true
-empresas-outbound.workspace = true
-sqlx.workspace = true
-time.workspace = true
 
 [lints]
 workspace = true
