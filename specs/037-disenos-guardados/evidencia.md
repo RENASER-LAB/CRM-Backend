@@ -27,3 +27,13 @@ Los topes de `apps/api/tests/campanas/disenos.rs:130` incluyen las transacciones
 | Recuperar el diseño inicial con ponente | 76 |
 
 Quedan a cargo de la revisión y la verificación independientes el contraste de las ramas integradas, el recorrido de Maestro, la verificación completa y el E2E. Los límites específicos de los borradores antiguos se detallan en [el contrato](contrato.md).
+
+## Segunda pasada tras la revisión independiente
+
+La prueba en `apps/api/tests/campanas/disenos.rs:351` reveló que el archivo seguía siendo el mismo al recuperar un diseño y se aceptaba una revisión tardía. Antes del cambio, el recorrido `generador_local` devolvió 101 en la aserción de la línea 388. La escritura toma el candado de campaña y compara la versión observada al revisar y al aprobar en `modules/campanas/outbound/src/escritura.rs:531` y `:570`. Si la revisión terminó primero, la nueva elección la invalida. Si la elección terminó primero, la revisión antigua se rechaza.
+
+Los controles de `modules/campanas/application/src/use_cases/comandos.rs:753` y `:793` vuelven a contrastar el material de la generación con los datos actuales. La prueba cambia por separado el permiso del ponente, el precio y la hora de la sesión antes de revisar y antes de aprobar. Comprueba seis conflictos y que cada paso funciona al restaurar los datos.
+
+En `f91b20c` se repitió `cargo test --locked -p crm-api --test campanas --test campanas_seguridad --test contrato -- --nocapture` con salida 0. Pasaron las 24 pruebas.
+
+También devolvieron 0 `cargo build --locked -p crm-api` y `scripts/verificar.sh --rapido`. El binario de esta segunda pasada tiene SHA-256 `4c66bd45741a1661054c5e21a37ec09cf9c8cb11784e6ea781f5c7192e406342`.
