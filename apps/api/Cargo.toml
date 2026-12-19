@@ -73,6 +73,7 @@ integraciones-outbound.workspace = true
 time.workspace = true
 uuid.workspace = true
 axum.workspace = true
+tower.workspace = true
 tokio.workspace = true
 sqlx.workspace = true
 serde.workspace = true
@@ -91,7 +92,6 @@ seguimiento-domain.workspace = true
 empresas-domain.workspace = true
 usuarios-domain.workspace = true
 contactos-domain.workspace = true
-tower.workspace = true
 tracing-subscriber.workspace = true
 
 [lints]

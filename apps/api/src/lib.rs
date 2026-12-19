@@ -6,6 +6,7 @@ pub mod auditoria;
 mod aviso_ia;
 mod avisos;
 pub mod campanas;
+mod dominios;
 pub mod eventos;
 mod roles_base;
 mod salidas;
@@ -506,6 +507,27 @@ pub fn aplicacion_completa(
     captacion: &plataforma::config::Captacion,
     apagado: Option<tokio::sync::watch::Receiver<bool>>,
 ) -> Result<(Router, Option<tokio::task::JoinHandle<()>>), ErrorConfig> {
+    aplicacion_http(
+        pool,
+        tiempo_pedido,
+        keycloak,
+        dir_archivos,
+        invitaciones,
+        (captacion, &[]),
+        apagado,
+    )
+}
+
+/// El dominio de ensayo se resuelve antes del CORS de la API. Comparte receptor, límites y pool.
+pub fn aplicacion_http(
+    pool: PgPool,
+    tiempo_pedido: Duration,
+    keycloak: Keycloak,
+    dir_archivos: Option<std::path::PathBuf>,
+    invitaciones: Invitaciones,
+    (captacion, origenes): (&plataforma::config::Captacion, &[axum::http::HeaderValue]),
+    apagado: Option<tokio::sync::watch::Receiver<bool>>,
+) -> Result<(Router, Option<tokio::task::JoinHandle<()>>), ErrorConfig> {
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
         pool.clone(),
     )));
@@ -743,8 +765,19 @@ pub fn aplicacion_completa(
     let rutas = protegidas
         .merge(http::rutas_salud(pool))
         .merge(rutas_contrato())
-        .merge(campanas.publicas);
-    Ok((http::con_capas(rutas, tiempo_pedido), salida))
+        .merge(campanas.publicas.clone());
+    let api = http::con_cors(http::con_capas(rutas, tiempo_pedido), origenes);
+    let app = match &captacion.dominios {
+        Some(config) => dominios::separar(
+            api,
+            config.clone(),
+            campanas.publico,
+            campanas.publicas,
+            tiempo_pedido,
+        ),
+        None => api,
+    };
+    Ok((app, salida))
 }
 
 /// La configuración mínima de la cola de pedidos de publicaciones no sirvió: no debería pasar (son valores fijos y válidos),

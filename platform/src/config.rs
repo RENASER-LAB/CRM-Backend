@@ -1,5 +1,7 @@
 //! Configuración del servicio, leída una sola vez de las variables de entorno al arrancar.
 
+mod dominios;
+pub use dominios::DominiosLocales;
 mod meta_local;
 use axum::http::HeaderValue;
 pub use meta_local::MetaLocal;
@@ -43,6 +45,7 @@ pub struct Config {
 /// cola de salida el trabajador: 10 000; 0 lo apaga).
 #[derive(Clone)]
 pub struct Captacion {
+    pub dominios: Option<DominiosLocales>,
     pub meta: Option<MetaLocal>,
     /// Diseñador de ensayo en memoria. Solo se admite en la interfaz de bucle local.
     pub generador_local: bool,
@@ -71,6 +74,7 @@ impl std::fmt::Debug for Captacion {
 impl Default for Captacion {
     fn default() -> Self {
         Self {
+            dominios: None,
             meta: None,
             generador_local: false,
             render: None,
@@ -407,6 +411,9 @@ impl Config {
         }
         let intervalo_ms: u64 = numero_o(var, "CRM_SALIDA_INTERVALO_MS", 10_000)?;
         Ok(Captacion {
+            dominios: var("CRM_DOMINIOS_LOCALES")
+                .map(|v| DominiosLocales::leer(&v, direccion))
+                .transpose()?,
             meta: MetaLocal::leer(var, direccion)?,
             render: None,
             generador_local: bandera(var, "CRM_GENERADOR_LOCAL", false)?,

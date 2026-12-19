@@ -44,16 +44,15 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let pool = bd::conectar(&config.url_bd, config.max_conexiones).await?;
     let (avisar, aviso) = watch::channel(false);
     // Quinta tarea: el trabajador de la cola de salida de la spec 024 (recupera registros a medias), si está encendido.
-    let (app, salida) = crm_api::aplicacion_completa(
+    let (app, salida) = crm_api::aplicacion_http(
         pool.clone(),
         config.tiempo_pedido,
         config.keycloak.clone(),
         Some(config.agente.dir_archivos.clone()),
         config.invitaciones.clone(),
-        &config.captacion,
+        (&config.captacion, &config.origenes_cors),
         Some(aviso.clone()),
     )?;
-    let app = http::con_cors(app, &config.origenes_cors);
     let escucha = tokio::net::TcpListener::bind(config.direccion).await?;
     tracing::info!(direccion = %config.direccion, modo_correo = ?correo.modo(), agente_encendido = agente.encendido(), ofertas_encendido = config.ofertas.encendido, publicar = ?config.publicar.modo, "crm-backend escuchando");
 

@@ -59,7 +59,7 @@ type Productos = ProductosPorApi<ServicioConsultasVentas<LecturaVentasPg>>;
 type Anuncios = AnunciosPorApi<ConsultasDeAnuncios>;
 type GuardarArchivos = ServicioComandosArchivos<EscrituraArchivosPg, EscrituraArchivosPg, AlmacenEnDisco>;
 type LeerArchivos = ServicioConsultasArchivos<LecturaArchivosPg, AlmacenEnDisco>;
-type Publico = ServicioPublico<
+pub(crate) type Publico = ServicioPublico<
     EscrituraCampanasPg,
     LecturaCampanasPg,
     Productos,
@@ -211,6 +211,7 @@ pub struct Campanas {
     pub generador: Option<Arc<Generador>>,
     pub protegidas: Router,
     pub publicas: Router,
+    pub(crate) publico: Arc<Publico>,
     /// El receptor, para el trabajador de la cola de salida.
     pub receptor: Arc<Receptor>,
 }
@@ -365,7 +366,7 @@ pub fn servicios_de_campanas(
         ));
     let publicas = Router::new()
         .merge(receptor_meta)
-        .merge(campanas_inbound::rutas_publicas(publico))
+        .merge(campanas_inbound::rutas_publicas(Arc::clone(&publico)))
         .merge(captacion_inbound::rutas(captacion_inbound::Receptor {
             registros: Arc::clone(&receptor),
             cabecera_ip: config
@@ -378,6 +379,7 @@ pub fn servicios_de_campanas(
         generador,
         protegidas,
         publicas,
+        publico,
         receptor,
     })
 }
