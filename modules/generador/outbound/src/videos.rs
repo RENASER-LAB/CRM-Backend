@@ -226,7 +226,7 @@ mod pruebas {
                 "sine=frequency=440:duration=1",
                 "-c:a",
                 "aac",
-                "-frames:v",
+                "-t",
                 "1",
                 "-threads",
                 "1",
