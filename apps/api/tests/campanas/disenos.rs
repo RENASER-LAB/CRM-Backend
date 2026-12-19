@@ -282,7 +282,11 @@ pub(super) async fn homonima(app: &Router, e: &Equipo, campana: &Value, lista: &
     let mut pedido = edicion(&f);
     pedido["nombre"] = "Subida".into();
     let (s, r, _) = pedir_como(app, admin, Method::POST, &ruta, Some(pedido)).await;
-    assert_eq!(s, StatusCode::CONFLICT, "{r}");
+    // La 039 permite guardar la subida revisada, pero solo en esta segunda campaña.
+    assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
+    let (_, propia, _) = pedir_como(app, admin, Method::GET, &ruta, None).await;
+    assert_eq!(propia["datos"].as_array().unwrap().len(), 1);
+    assert_eq!(propia["datos"][0]["origen"], "subida");
     let prestado = format!("{ruta}/{}", lista["datos"][0]["id"].as_str().unwrap());
     let (s, r, _) = pedir_como(
         app,
@@ -317,11 +321,14 @@ pub(super) async fn auditar(pool: &super::PgPool, e: &Equipo, campana: &Value) {
          WHERE empresa_id=$1 AND entidad_id=$2 AND accion IN ('guardar_diseno','usar_diseno') AND usuario_id IS NOT NULL")
         .bind(empresa.valor()).bind(campana["id"].as_str().unwrap().parse::<Uuid>().unwrap())
         .fetch_all(&mut *tx).await.unwrap();
-    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM campanas.landing_disenos WHERE empresa_id=$1")
-        .bind(empresa.valor())
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
+    let total: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM campanas.landing_disenos WHERE empresa_id=$1 AND campana_id=$2",
+    )
+    .bind(empresa.valor())
+    .bind(campana["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     assert!((2..=3).contains(&total));
     assert_eq!(
