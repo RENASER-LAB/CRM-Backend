@@ -1,0 +1,40 @@
+/* Componentes opcionales del kit 96d36777. Solo se incluyen al elegir el tema original. */
+@layer rn-kit {
+    .rn-sesiones { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+    .rn-sesiones__item { display: grid; gap: 2px; padding: 14px 16px; border: 1px solid var(--rn-borde); border-radius: var(--rn-radio); background: var(--rn-superficie); }
+    .rn-sesiones__item span { color: var(--rn-texto-suave); font-size: .9rem; }
+  }
+@layer rn-kit {
+    .rn-cifras { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+    .rn-cifras__item { display: grid; gap: 4px; padding: 18px; text-align: center; border: 1px solid var(--rn-borde); border-radius: var(--rn-radio); background: var(--rn-superficie); }
+    .rn-cifras__item strong { font-family: var(--rn-fuente-titulos); font-size: 2rem; line-height: 1; }
+    .rn-cifras__item span { color: var(--rn-texto-suave); font-size: .75rem; letter-spacing: .14em; text-transform: uppercase; }
+  }
+@layer rn-kit {
+    .rn-testimonios { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .rn-testimonios__item { margin: 0; padding: 18px; display: grid; gap: 10px; border: 1px solid var(--rn-borde); border-radius: var(--rn-radio); background: var(--rn-superficie); }
+    .rn-testimonios__item blockquote { margin: 0; font-size: 1.05rem; }
+    .rn-testimonios__item figcaption { color: var(--rn-texto-suave); font-size: .85rem; }
+  }
+@layer rn-kit {
+    .rn-pago { display: grid; gap: 12px; justify-items: center; width: 100%; text-align: center; }
+    .rn-pago__etiqueta { margin: 0; color: var(--rn-acento); font-size: .75rem; letter-spacing: .2em; text-transform: uppercase; }
+    .rn-pago__titulo { margin: 0; font-size: clamp(1.5rem, 5vw, 2rem); line-height: 1.1; }
+    .rn-pago__texto { margin: 0; color: var(--rn-texto-suave); }
+    .rn-pago__planes { display: grid; gap: 12px; width: 100%; }
+    .rn-pago__plan { display: grid; gap: 8px; justify-items: center; padding: 18px; border: 1px solid var(--rn-borde); border-radius: var(--rn-radio); background: var(--rn-superficie); }
+    .rn-pago__plan--elegido, .rn-pago__plan--destacado { border-color: var(--rn-acento); }
+    .rn-pago__nombre { margin: 0; font-size: 1.1rem; }
+    .rn-pago__precio { font-size: 1.6rem; font-weight: 800; }
+    .rn-pago__incluye { margin: 0; padding: 0; list-style: none; color: var(--rn-texto-suave); font-size: .9rem; }
+  }
+@layer rn-kit { .rn-video-ligero { display: block; width: 100%; height: auto; border-radius: var(--rn-radio); background: var(--rn-superficie); } }
+@layer rn-kit {
+    .rn-boton--wa { background: var(--rn-whatsapp); color: var(--rn-whatsapp-texto); box-shadow: 0 10px 30px -12px var(--rn-whatsapp); }
+    .rn-wa-flotante {
+      position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 50;
+      width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
+      background: var(--rn-whatsapp); color: var(--rn-whatsapp-texto); box-shadow: 0 12px 30px -10px var(--rn-whatsapp);
+    }
+    .rn-wa-flotante svg { width: 28px; height: 28px; }
+  }

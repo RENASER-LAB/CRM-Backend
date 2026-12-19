@@ -62,7 +62,7 @@
   .rn-btn:focus-visible { outline: 2px solid var(--_texto); outline-offset: 3px; }
   .rn-btn-sec { margin-left: 0; color: var(--_texto); background: transparent; border: 1px solid var(--_borde); box-shadow: none; }
   .rn-acciones .rn-btn-sec[hidden] { display: none; }
-  .rn-enlace, .rn-pasado { display: grid; justify-items: center; gap: 14px; text-align: center; }
+  .rn-reg .rn-enlace, .rn-reg .rn-pasado { display: grid; justify-items: center; gap: 14px; text-align: center; }
   .rn-pasado-txt { margin: 0; font-size: 1.05rem; color: var(--_suave); }
   .rn-prog { display: grid; gap: 8px; }
   .rn-prog[hidden] { display: none; }

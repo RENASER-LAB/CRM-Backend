@@ -1,6 +1,6 @@
 /* Reglas de la portada y sus piezas en el ejemplo de renaser-crm, revisión 96d36777. */
 @layer rn-kit {
-  .portada-original .acciones .rn-pasado { display: inline-block; padding: 10px 16px; border: 1px dashed var(--rn-borde); border-radius: var(--rn-radio); color: var(--rn-texto-suave); }
+  .portada-original .rn-pasado { display: inline-block; padding: 10px 16px; border: 1px dashed var(--rn-borde); border-radius: var(--rn-radio); color: var(--rn-texto-suave); }
 
   .portada-original .rn-ponente { display: grid; gap: 18px; }
   .portada-original .rn-ponente__foto { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: var(--rn-radio); }

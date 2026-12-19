@@ -56,9 +56,11 @@
   <div class="rn-pie__in">
     <nav class="rn-pie__enlaces" aria-label="Información y contacto">
       <a href="{{ c.base }}privacidad/">Política de privacidad</a>
-      {% if 'BotonWhatsApp' in piezas %}{{ BotonWhatsApp() }}{% endif %}
+      {% if c.original %}
+      {% for red in c.redes %}<a href="{{ red.url }}" rel="noopener noreferrer">{{ red.nombre }}</a>{% endfor %}
+      {% elif 'BotonWhatsApp' in piezas %}{{ BotonWhatsApp() }}{% endif %}
     </nav>
-    <p class="rn-pie__copy">© {{ c.marca }}</p>
+    <p class="rn-pie__copy">© {% if c.original %}{{ c.original.anio }} {% endif %}{{ c.marca }}</p>
   </div>
 </footer>
 {% endmacro %}
@@ -154,7 +156,13 @@
 {% endif %}
 {% if ajustes_css %}<style data-rn-ajustes>{{ ajustes_css|safe }}</style>{% endif %}
 </head>
-<body><div class="alq">
+<body>
+{% if c.original %}
+  {% if pagina == 'landing' %}{{ PortadaOriginal() }}
+  {% else %}{{ SecundariasOriginal() }}{% endif %}
+  {{ Pie() }}
+{% else %}
+<div class="alq">
 <header class="alq-barra">
   <a class="alq-marca" href="{{ c.base }}">{{ c.marca }}</a>
   {% if pagina == 'landing' %}<a class="alq-barra-link" href="#entradas">Entradas</a>
@@ -167,6 +175,7 @@
   {% else %}{{ Portada() }}{% endif %}
 </main>
 {{ Pie() }}</div>
+{% endif %}
 {% for s in c.sesiones %}<meta itemprop="endDate" content="{{ s.termina_en or s.inicia_en }}">{% endfor %}
 {{ Seguimiento() }}
 </body>

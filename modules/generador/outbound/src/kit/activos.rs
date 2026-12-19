@@ -14,17 +14,30 @@ pub(crate) const CARRUSEL: &[u8] = include_bytes!("../../kit/web/compilado/carru
 pub(super) const UTILIDADES: &str = include_str!("../../kit/web/compilado/utilidades.css");
 
 /// El tema y el acento validado se aplican antes de las variantes del kit en los dos modos.
+#[cfg(test)]
 pub(super) fn estilos(acento: Option<&str>, privada: bool) -> String {
+    estilos_del_sitio(acento, privada, false)
+}
+
+/// En el ejemplo se conserva el reset de Tailwind de origen, sin las variantes de otras campañas.
+pub(super) fn estilos_del_sitio(acento: Option<&str>, privada: bool, original: bool) -> String {
     let fuentes = if privada {
         include_str!("../../kit/fuentes.css")
     } else {
         include_str!("../../kit/web/compilado/fuentes.css")
     };
-    let mut css = format!("{}\n{fuentes}\n{UTILIDADES}\n", super::ESTILOS);
+    let portada = if original {
+        super::ORIGINAL
+    } else {
+        include_str!("../../kit/portada.css")
+    };
+    let mut css = format!("{}\n{portada}\n{fuentes}\n{UTILIDADES}\n", super::ESTILOS);
     if let Some(color) = acento {
         css.push_str(&format!(":root {{ --rn-acento: #{color}; }}\n"));
     }
-    css.push_str(include_str!("../../kit/variantes.css"));
+    if !original {
+        css.push_str(include_str!("../../kit/variantes.css"));
+    }
     css
 }
 

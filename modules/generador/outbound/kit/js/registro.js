@@ -65,7 +65,7 @@
   // Reproduce las validaciones de contacto y elección antes de llamar al receptor.
   function errorCampo(campo, valor) {
     const { tipo, palabra } = campo.dataset;
-    if (!valor || valor.length === 0) return campo.hasAttribute('data-obligatoria') ? 'Completa este dato.' : '';
+    if (!valor || valor.length === 0) return campo.hasAttribute('data-obligatoria') ? campo.dataset.obligatorio || 'Completa este dato.' : '';
     if (tipo === 'whatsapp' && !/^\+51\d{9}$/.test(valor)) return 'El WhatsApp debe tener 9 dígitos.';
     if (tipo === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valor)) return 'Revisa la dirección de correo.';
     if (tipo === 'palabra_clave' && normalizar(valor) !== normalizar(palabra)) return 'Escribe exactamente ' + palabra + '.';
@@ -85,7 +85,7 @@
       control.setAttribute('aria-invalid', String(Boolean(error)));
       if (error && !primero) primero = control;
     }
-    d.getElementById('rn-aviso').textContent = acepta.checked ? '' : 'Marca la casilla de consentimiento para continuar.';
+    d.getElementById('rn-aviso').textContent = acepta.checked ? '' : acepta.dataset.aviso || 'Marca la casilla de consentimiento para continuar.';
     acepta.setAttribute('aria-invalid', String(!acepta.checked));
     if (!acepta.checked && paso !== 0) mostrar(0);
     if (!acepta.checked && !primero) primero = acepta;

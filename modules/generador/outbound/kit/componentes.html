@@ -54,7 +54,21 @@
 {% endmacro %}
 
 {% macro Pago() %}
-{% if c.link_pago %}
+{% if c.original and c.link_pago %}
+<section class="rn-pago" data-kit="pago" data-rn-gracias="ok" data-rn-si="activo">
+  <p class="rn-pago__etiqueta">Último paso</p>
+  <h2 class="rn-pago__titulo">Paga tu entrada y asegura tu lugar</h2>
+  <p class="rn-pago__texto">Tu registro ya está. Paga tu entrada para asegurar tu lugar.</p>
+  <div class="rn-pago__planes">
+    <article class="rn-pago__plan">
+      <h3 class="rn-pago__nombre">{{ c.producto }}</h3>
+      <span data-kit-dato="precio" class="rn-pago__precio">{{ c.precio }}</span>
+      {% if c.original.entrada.incluye %}<ul class="rn-pago__incluye">{% for i in c.original.entrada.incluye %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+      <a class="rn-boton" data-kit="plan" data-rn-clic="pago" href="{{ c.link_pago }}" rel="noopener noreferrer">Pagar {{ c.producto }}</a>
+    </article>
+  </div>
+</section>
+{% elif c.link_pago %}
 <div data-kit="pago" data-rn-si="activo">
   <p>Para confirmar tu lugar, completa el pago de la entrada.</p>
   {{ Precio() }}

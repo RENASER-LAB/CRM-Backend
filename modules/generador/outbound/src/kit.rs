@@ -6,6 +6,12 @@ use std::collections::BTreeMap;
 pub(crate) mod activos;
 mod diseno;
 #[cfg(test)]
+mod original;
+#[cfg(test)]
+mod original_portada;
+#[cfg(test)]
+mod original_secundarias;
+#[cfg(test)]
 mod pruebas;
 pub(crate) mod sesiones;
 
@@ -13,6 +19,8 @@ const PAGINA: &str = concat!(
     include_str!("../kit/medios.html"),
     include_str!("../kit/componentes.html"),
     include_str!("../kit/registro.html"),
+    include_str!("../kit/original/portada.html"),
+    include_str!("../kit/original/secundarias.html"),
     include_str!("../kit/base.html"),
 );
 
@@ -21,13 +29,23 @@ const ESTILOS: &str = concat!(
     include_str!("../kit/marca.css"),
     include_str!("../kit/tema.css"),
     include_str!("../kit/registro.css"),
-    include_str!("../kit/portada.css"),
+    include_str!("../kit/pie.css"),
+);
+
+const ORIGINAL: &str = concat!(
+    include_str!("../kit/web/compilado/base.css"),
+    "html { scroll-behavior: smooth; }",
+    include_str!("../kit/original/portada.css"),
+    include_str!("../kit/original/secundarias.css"),
+    include_str!("../kit/original/opcionales.css"),
 );
 
 pub(crate) const MOTOR: &str = concat!(
     include_str!("../kit/js/seguimiento.js"),
     include_str!("../kit/js/portada.js"),
     include_str!("../kit/js/registro.js"),
+    include_str!("../kit/original/portada.js"),
+    include_str!("../kit/original/secundarias.js"),
 );
 
 /// Devuelve el sitio para empaquetar. La composición validada es un dato, nunca código de plantilla.
@@ -66,7 +84,11 @@ fn componer(
     entorno.add_template("base.html", PAGINA).map_err(error_kit)?;
     let plantilla = entorno.get_template("base.html").map_err(error_kit)?;
     let mut sitio = BTreeMap::new();
-    let css = activos::estilos(datos["acento"].as_str(), privada);
+    let css = activos::estilos_del_sitio(
+        datos["acento"].as_str(),
+        privada,
+        contexto["original"].is_object(),
+    );
     datos["privada"] = privada.into();
     if privada {
         datos["estilos"] = css.into();

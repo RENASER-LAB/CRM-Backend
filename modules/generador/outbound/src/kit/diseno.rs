@@ -83,11 +83,15 @@ pub(super) fn medios(c: &mut Value) -> Result<(), String> {
     let base = c["base"].as_str().unwrap_or_default().to_owned();
     for campo in ["link_pago", "video_externo", "link_whatsapp"] {
         if let Some(url) = c[campo].as_str().filter(|url| !url.is_empty())
-            && (!url.starts_with("https://")
-                || url.contains(['\\', '@'])
-                || url.chars().any(char::is_whitespace))
+            && !https(url)
         {
             return Err("El enlace de la campaña debe usar HTTPS.".into());
+        }
+    }
+    for red in c["redes"].as_array().into_iter().flatten() {
+        let enlace = red["url"].as_str().unwrap_or_default();
+        if !https(enlace) || red["nombre"].as_str().is_none_or(|s| s.trim().is_empty()) {
+            return Err("La red social necesita un nombre y un enlace HTTPS.".into());
         }
     }
     fotos(c, &base)?;
@@ -107,12 +111,23 @@ pub(super) fn medios(c: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Aplica la misma restricción de destino a las redes, el video y el pago del kit.
+fn https(url: &str) -> bool {
+    url.starts_with("https://") && !url.contains(['\\', '@']) && !url.chars().any(char::is_whitespace)
+}
+
 /// Resuelve cada foto del evento o del ponente y exige su alternativa textual.
 fn fotos(c: &mut Value, base: &str) -> Result<(), String> {
     if let Some(fotos) = c["fotos"].as_array_mut() {
         for foto in fotos {
             if foto["alt"].as_str().is_none_or(|a| a.trim().is_empty()) {
                 return Err("La foto necesita una descripción.".into());
+            }
+            for variante in foto["variantes"].as_array_mut().into_iter().flatten() {
+                if !matches!(variante["ancho"].as_u64(), Some(1..=2000)) {
+                    return Err("El ancho de la variante de foto no es válido.".into());
+                }
+                variante["src"] = recurso(variante["src"].as_str().unwrap_or_default(), base)?.into();
             }
             foto["src"] = recurso(foto["src"].as_str().unwrap_or_default(), base)?.into();
         }
