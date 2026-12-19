@@ -1,4 +1,4 @@
-//! Historial nativo de la campaña. La edición observada y la versión de la ficha protegen escrituras distintas.
+//! Historial de la campaña. La edición observada y la versión de la ficha protegen escrituras distintas.
 use crate::{ConsultasCampanas, ErrorDeCampanas, ErrorGuardar};
 use kernel::{Actor, Autor, CampanaId, EmpresaId, ErrorAlmacen, UsuarioId};
 use std::future::Future;
@@ -15,6 +15,8 @@ pub struct EdicionVista {
 pub struct Diseno {
     pub id: Uuid,
     pub nombre: String,
+    pub origen: String,
+    pub formato: String,
     pub creado_en: OffsetDateTime,
     pub en_edicion: bool,
     pub publicado: bool,

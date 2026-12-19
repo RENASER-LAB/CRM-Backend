@@ -41,7 +41,10 @@ pub(super) async fn primera(app: &Router, e: &Equipo, otra: &Equipo, c: &str, po
     assert_eq!(edicion(&lista), edicion(&vacia));
     assert_eq!(lista["datos"].as_array().unwrap().len(), 1);
     let primero = &lista["datos"][0];
+    // Aceptación: 039-R2
     assert_eq!(primero["nombre"], "Energía");
+    assert_eq!(primero["origen"], "generador");
+    assert_eq!(primero["formato"], "zip");
     assert_eq!(primero["en_edicion"], true);
     assert_eq!(primero["publicado"], false);
     let _fecha = time::OffsetDateTime::parse(

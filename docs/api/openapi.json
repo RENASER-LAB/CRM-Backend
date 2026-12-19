@@ -9777,6 +9777,8 @@
                         "required": [
                           "id",
                           "nombre",
+                          "origen",
+                          "formato",
                           "creado_en",
                           "en_edicion",
                           "publicado"
@@ -9791,6 +9793,20 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200
+                          },
+                          "origen": {
+                            "type": "string",
+                            "enum": [
+                              "generador",
+                              "subida"
+                            ]
+                          },
+                          "formato": {
+                            "type": "string",
+                            "enum": [
+                              "zip",
+                              "html"
+                            ]
                           },
                           "creado_en": {
                             "type": "string",
@@ -9838,7 +9854,7 @@
           "Campañas"
         ],
         "operationId": "guardarDisenoLanding",
-        "summary": "Guardar una sola vez el paquete generado que está en edición",
+        "summary": "Guardar una sola vez el diseño revisado en edición sin bloqueos",
         "description": "Requiere `landings:generar` y acceso a la marca de la campaña.",
         "parameters": [
           {
@@ -10012,8 +10028,8 @@
           "Campañas"
         ],
         "operationId": "descargarDisenoLanding",
-        "summary": "Descargar la portada aislada o el paquete del diseño guardado",
-        "description": "Requiere `campanas:ver` y acceso a la marca de la campaña.",
+        "summary": "Descargar el original importado o consultar un diseño generado",
+        "description": "Requiere `campanas:ver` y acceso a la marca de la campaña. Las subidas solo admiten su formato original como adjunto. Una vista o conversión de una subida devuelve 404.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"

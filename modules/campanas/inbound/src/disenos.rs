@@ -54,6 +54,8 @@ struct Elegir {
 struct Resumen {
     id: Uuid,
     nombre: String,
+    origen: String,
+    formato: String,
     #[serde(with = "time::serde::rfc3339")]
     creado_en: OffsetDateTime,
     en_edicion: bool,
@@ -86,6 +88,8 @@ async fn listar<C: CambiarDisenos, Q: ConsultarDisenos>(
         .map(|d| Resumen {
             id: d.id,
             nombre: d.nombre,
+            origen: d.origen,
+            formato: d.formato,
             creado_en: d.creado_en,
             en_edicion: d.en_edicion,
             publicado: d.publicado,
