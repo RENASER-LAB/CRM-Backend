@@ -61,6 +61,10 @@ pub fn entregar(pagina: campanas_application::PaginaPublica, inmutable: bool, ba
         r.headers_mut()
             .insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
     }
+            if pagina.subida {
+                // El original permanece intacto. El navegador solo ejecuta guiones servidos por el CRM.
+                r.headers_mut().insert(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'none'; form-action 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src 'self'; base-uri 'none'; frame-ancestors 'none'"));
+            }
     r
 }
 
@@ -134,6 +138,17 @@ pub(crate) async fn con_resto<P: PaginasPublicas>(
     metodo: Method,
     cabeceras: HeaderMap,
 ) -> Response {
+    // Guion constante sin información de campañas, incluso en borrador con enlace de prueba.
+    if resto == "montaje.js" {
+        return (
+            [
+                (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            include_str!("montaje.js"),
+        )
+            .into_response();
+    }
     servir(
         p.as_ref(),
         &resto,

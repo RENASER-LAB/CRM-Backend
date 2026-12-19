@@ -60,9 +60,11 @@ probar_campanas() {
   pedir_como "$ROSA" POST "$C/publicar"; esperar "sin la landing Publicada no se publica (409)" 409 .error.codigo falta_para_publicar
   pedir_como "$ROSA" POST "$C/pasos/aprobar"; esperar "el paso 5 antes del 4 es 409" 409 .error.codigo paso_fuera_de_orden
   ESTADO=$(curl -s -o target/e2e/cuerpo.json -w '%{http_code}' -X POST "$API$C/landing/pagina" -H "authorization: Bearer $ROSA" \
-    -H 'content-type: text/html' --data-binary '<!doctype html><html lang="es"><body><h1>Taller E2E</h1></body></html>'); CUERPO=$(cat target/e2e/cuerpo.json)
+    -H 'content-type: text/html' --data-binary '<!doctype html><html lang="es"><body><h1>Taller E2E</h1><form><input name="nombre"><input type="tel"><select name="¿Vienes?"><option>Sí</option><option>No</option></select><button>Enviar</button></form></body></html>'); CUERPO=$(cat target/e2e/cuerpo.json)
   esperar "Rosa sube la página (paso 1)" 200 .pasos.actual 2
   pedir_como "$ROSA" POST "$C/landing/revision"; esperar "revisada; la medición ya está (Pixel y prefijo): toca el paso 4" 200 .pasos.actual 4
+  curl -fsS "$API/l/$CODIGO/montaje.js" -o target/e2e/montaje.js
+  node scripts/e2e/montaje.mjs target/e2e/montaje.js
   # El generador sustituye el HTML en edición. El registro que sigue usa la versión generada.
   local PONENTE TRABAJO CLAVE
   pedir_como "$ROSA" POST "$E/marcas/$MARCA_C/recursos" '{"tipo":"ponente","nombre":"Ana","texto":"Docente del taller","tiene_permiso":true}'

@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, HashSet};
 /// Una página lista para servir.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaginaPublica {
+    pub subida: bool,
     pub bytes: Vec<u8>,
     pub tipo: String,
     pub prueba: bool,
@@ -134,6 +135,7 @@ pub(crate) fn evaluar_envio(
         (None, None)
     };
     Ok(Evaluacion {
+        fecha_elegida: None,
         nombre,
         telefono: telefono_e164(&telefono),
         correo,
@@ -236,7 +238,7 @@ where
     G: GuardarCampanas,
     L: LeerCampanas,
     P: LeerProductos,
-    F: ArchivosDePagina,
+    F: crate::systeme::AnalizarSubidas,
     X: Entorno,
     E: ConsultaEmpresa,
     A: LeerAnuncios,
@@ -351,17 +353,22 @@ where
             }
             _ => None,
         };
-        Ok(self
-            .archivos
-            .leer(empresa, aprobada)
-            .await?
-            .and_then(|(bytes, tipo)| self.archivos.recurso(bytes, tipo, ruta))
-            .map(|(bytes, tipo)| PaginaPublica {
-                bytes,
-                tipo,
-                prueba: ensayo || prueba.is_some(),
-                temporal,
-            }))
+        let Some((bytes, tipo)) = self.archivos.leer(empresa, aprobada).await? else {
+            return Ok(None);
+        };
+        let subida = landing.montaje.is_some();
+        let recurso = if let Some(m) = landing.montaje {
+            if ruta == "fragmento" {
+                return Ok(None);
+            }
+            self.archivos
+                .montar(bytes, tipo, m, ruta.to_owned())
+                .await
+                .map_err(|_| ErrorAlmacen::NoDisponible)?
+        } else {
+            self.archivos.recurso(bytes, tipo, ruta)
+        };
+        Ok(recurso.map(|(bytes, tipo)| PaginaPublica { subida, bytes, tipo, prueba: ensayo || prueba.is_some(), temporal }))
     }
 }
 
@@ -473,7 +480,33 @@ where
         } else {
             None
         };
-        evaluar_envio(&landing, envio, anterior)
+        let mut resultado = evaluar_envio(&landing, envio, anterior)?;
+        if let Some(m) = &landing.montaje
+            && !m["sesion"].is_null()
+        {
+            let id = crate::systeme::fecha_elegida(m, envio)?;
+            if let Some(id) = id {
+                let c = self
+                    .leer
+                    .campana(empresa, campana)
+                    .await?
+                    .ok_or_else(|| invalido("campaña inexistente"))?;
+                if m["producto"] != c.producto.to_string()
+                    || !self
+                        .productos
+                        .agenda(empresa, c.producto)
+                        .await?
+                        .iter()
+                        .any(|(i, t)| {
+                            *i == id && m["horarios"][id.to_string()] == t.unix_timestamp_nanos().to_string()
+                        })
+                {
+                    return Err(invalido("la fecha elegida ya no está disponible"));
+                }
+                resultado.fecha_elegida = Some(id);
+            }
+        }
+        Ok(resultado)
     }
 
     /// Verifica firma y vigencia, y que la campaña firmada sea la del código (y no esté terminada).
