@@ -69,7 +69,7 @@ pub async fn direccion() -> String {
             post(move |Json(p): Json<Value>| async move {
                 assert!(matches!(
                     p["referencia"].as_str(),
-                    Some("ejemplo" | "uno" | "dos")
+                    Some("ejemplo" | "sistemadealtorendimientorenaser" | "renaserexperiencejulioaqp")
                 ));
                 Json(json!({"ronda":p["ronda"],"vistas":para_captura,"casos":[]}))
             }),

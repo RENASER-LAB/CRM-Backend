@@ -4,6 +4,7 @@ pub mod paridad;
 mod registro;
 mod ronda;
 pub(super) use ronda::Ensayo;
+mod ficha;
 mod referencias;
 
 use generador_application::Error;
@@ -115,7 +116,7 @@ impl Render {
 
 /// Comprueba identidad y cardinalidad de casos, vistas y capturas antes de devolver la evidencia.
 fn validar(ronda: &str, pedido: &Value, cuerpo: &[u8]) -> Result<Value, Error> {
-    let r: Value = serde_json::from_slice(cuerpo).map_err(|_| SIN_MEDIDAS)?;
+    let mut r: Value = serde_json::from_slice(cuerpo).map_err(|_| SIN_MEDIDAS)?;
     let vistas = r["vistas"].as_array().ok_or(SIN_MEDIDAS)?;
     let casos = r["casos"].as_array().ok_or(SIN_MEDIDAS)?;
     let esperados = pedido["casos"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -128,15 +129,29 @@ fn validar(ronda: &str, pedido: &Value, cuerpo: &[u8]) -> Result<Value, Error> {
     {
         return Err(SIN_MEDIDAS);
     }
+    let vistas = r["vistas"].as_array_mut().ok_or(SIN_MEDIDAS)?;
     for (ancho, alto) in VISTAS {
         let v = vistas
-            .iter()
+            .iter_mut()
             .find(|v| v["ancho"] == ancho && v["alto"] == alto)
             .ok_or(SIN_MEDIDAS)?;
         let png = hex::decode(v["png_hex"].as_str().ok_or(SIN_MEDIDAS)?).map_err(|_| SIN_MEDIDAS)?;
         paridad::leer(&png, ancho, alto).ok_or(SIN_MEDIDAS)?;
+        v["ficha"] = ficha::limpiar(&v["ficha"]).ok_or(SIN_MEDIDAS)?;
         let medidas = v["medidas"].as_array().ok_or(SIN_MEDIDAS)?;
-        if !v["ficha"].is_object() || !medidas.iter().any(|m| m["pagina"] == "landing") {
+        for medida in medidas {
+            let tramos = medida["tramos_png_hex"].as_array().ok_or(SIN_MEDIDAS)?;
+            for (n, tramo) in tramos.iter().enumerate() {
+                let png = hex::decode(tramo.as_str().ok_or(SIN_MEDIDAS)?).map_err(|_| SIN_MEDIDAS)?;
+                let altura = if n + 1 == tramos.len() {
+                    paridad::alto_tramo(&png, ancho, alto).ok_or(SIN_MEDIDAS)?
+                } else {
+                    alto
+                };
+                paridad::leer(&png, ancho, altura).ok_or(SIN_MEDIDAS)?;
+            }
+        }
+        if !medidas.iter().any(|m| m["pagina"] == "landing") {
             return Err(SIN_MEDIDAS);
         }
     }

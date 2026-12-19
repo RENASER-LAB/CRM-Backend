@@ -17,6 +17,7 @@ pub(super) fn armar(
     candidata: Candidata,
     avisos: Vec<String>,
     visual: InformeVisual,
+    fichas: Vec<serde_json::Value>,
 ) -> Result<Vec<u8>, Error> {
     let Candidata {
         mut sitio,
@@ -24,7 +25,7 @@ pub(super) fn armar(
         controles,
         capturas,
         ronda,
-        ..
+        ficha,
     } = candidata;
     if let Some(m) = controles.bloqueo() {
         return Err(Error::Dato("revision", m));
@@ -33,9 +34,9 @@ pub(super) fn armar(
         .iter()
         .map(|(ruta, bytes)| json!({"ruta":ruta,"sha256":hex::encode(Sha256::digest(bytes))}))
         .collect();
-    let informe = json!({"paginas":paginas,"avisos":avisos,"revision":"sin_hallazgos",
+    let informe = json!({"paginas":paginas,"avisos":avisos,"revision":if avisos.is_empty(){"sin_hallazgos"}else{"con_avisos"},
         "alcance":"pagina","navegador":"medido","ronda":ronda,"controles":controles.0,
-        "juez":"ensayo","visual":visual,"capturas":capturas.keys().collect::<Vec<_>>()});
+        "juez":"ensayo","visual":visual,"referencias":fichas,"ficha":ficha,"capturas":capturas.keys().collect::<Vec<_>>()});
     sitio.insert("_fuentes/informe.json".into(), informe.to_string().into_bytes());
     for (nombre, png) in capturas {
         sitio.insert(format!("_fuentes/capturas/{nombre}"), png);

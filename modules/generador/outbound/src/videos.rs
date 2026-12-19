@@ -107,7 +107,7 @@ pub(super) async fn preparar(
     let mut videos = Vec::new();
     let archivos = c["archivos_video"].take();
     let mut peso = 0;
-    let fin = tokio::time::Instant::now() + Duration::from_secs(60);
+    let fin = tokio::time::Instant::now() + Duration::from_secs(25);
     for (n, datos) in archivos.as_array().into_iter().flatten().enumerate() {
         let archivo = Uuid::parse_str(datos[1].as_str().ok_or(INVALIDO)?).map_err(|_| INVALIDO)?;
         let f = lector

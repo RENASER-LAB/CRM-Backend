@@ -8,7 +8,7 @@ use generador_application::{
 };
 use generador_domain::revision::{comparar_molde, parecido};
 use kernel::{Actor, CampanaId};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::io::{Cursor, Read};
 use zip::{CompressionMethod, ZipArchive};
 
@@ -36,7 +36,7 @@ fn anterior(bytes: Vec<u8>) -> Option<String> {
 
 impl<C: ParaGenerar> Ensayo<'_, C> {
     /// Obtiene las referencias en orden, sin seguir URL ni usar texto o archivos de terceros como instrucciones.
-    async fn referencias(&self, avisos: &mut Vec<String>) -> Result<Option<Value>, Error> {
+    async fn referencias(&self, avisos: &mut Vec<String>) -> Result<(Option<Value>, Vec<Value>), Error> {
         let catalogo = self.contexto["catalogo"].as_array().ok_or(SIN_MEDIDAS)?;
         let mut claves = catalogo
             .iter()
@@ -60,10 +60,21 @@ impl<C: ParaGenerar> Ensayo<'_, C> {
             }
         }
         let mut modelo = None;
+        let mut fichas = Vec::new();
         for clave in claves {
             match self.render.capturar(clave).await {
-                Ok(captura) if molde == Some(clave) => modelo = Some(captura),
-                Ok(_) => {}
+                Ok(captura) => {
+                    let vistas = captura["vistas"]
+                        .as_array()
+                        .ok_or(SIN_MEDIDAS)?
+                        .iter()
+                        .map(|v| json!({"ancho":v["ancho"],"alto":v["alto"],"ficha":v["ficha"]}))
+                        .collect::<Vec<_>>();
+                    fichas.push(json!({"referencia":clave,"molde":molde==Some(clave),"vistas":vistas}));
+                    if molde == Some(clave) {
+                        modelo = Some(captura);
+                    }
+                }
                 Err(_) if molde == Some(clave) => {
                     return Err(Error::Dato(
                         "referencias",
@@ -73,7 +84,7 @@ impl<C: ParaGenerar> Ensayo<'_, C> {
                 Err(_) => avisos.push("No se pudo capturar una referencia de la marca.".into()),
             }
         }
-        Ok(modelo)
+        Ok((modelo, fichas))
     }
 
     /// El juez trabaja sobre rondas aisladas y el informe queda ligado al paquete que realmente se entrega.
@@ -83,8 +94,14 @@ impl<C: ParaGenerar> Ensayo<'_, C> {
         fuentes: Fuentes,
         avisos: &mut Vec<String>,
     ) -> Result<Vec<u8>, Error> {
-        let molde = self.referencias(avisos).await?;
-        let primera = disenar([Propuesta::Escrita(fuentes)], |f| self.medir(f), avisos).await?;
+        // Se reserva tiempo para ambas correcciones y el ZIP incluso si el navegador deja de responder.
+        let (molde, fichas, primera) = tokio::time::timeout(std::time::Duration::from_secs(100), async {
+            let (molde, fichas) = self.referencias(avisos).await?;
+            let primera = disenar([Propuesta::Escrita(fuentes)], |f| self.medir(f), avisos).await?;
+            Ok::<_, Error>((molde, fichas, primera))
+        })
+        .await
+        .map_err(|_| SIN_MEDIDAS)??;
         let (mut candidata, visual) = revisar(primera, juez, |f| async move {
             tokio::time::timeout(std::time::Duration::from_secs(25), self.medir(f))
                 .await
@@ -133,7 +150,7 @@ impl<C: ParaGenerar> Ensayo<'_, C> {
             }
         }
         let avisos = avisos.clone();
-        tokio::task::spawn_blocking(move || crate::paquete::armar(candidata, avisos, visual))
+        tokio::task::spawn_blocking(move || crate::paquete::armar(candidata, avisos, visual, fichas))
             .await
             .map_err(|_| SIN_MEDIDAS)?
     }

@@ -1289,7 +1289,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     sqlx::query(
         "INSERT INTO anuncios.recursos (empresa_id,marca_id,tipo,nombre,tiene_permiso)
         VALUES ($1,$2,'referencia','ejemplo',true),($1,$2,'referencia','privada',false),
-        ($1,$2,'referencia','uno',true),($1,$2,'referencia','dos',true)",
+        ($1,$2,'referencia','sistemadealtorendimientorenaser',true),($1,$2,'referencia','renaserexperiencejulioaqp',true)",
     )
     .bind(empresa.valor())
     .bind(e.marca.parse::<Uuid>().unwrap())
@@ -1456,6 +1456,8 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
         "pagina-1440.png",
         "molde-390.png",
         "molde-1440.png",
+        "renaserexperiencejulioaqp",
+        "sistemadealtorendimientorenaser",
     ] {
         assert!(zip.contains(control), "{control}");
     }
