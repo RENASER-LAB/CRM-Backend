@@ -25,8 +25,13 @@ pub(crate) fn no_existe() -> Response {
 async fn servir<P: PaginasPublicas>(p: &P, ruta: &str, codigo: &str, prueba: Option<&str>) -> Response {
     match p.pagina(ruta, codigo, prueba).await {
         Ok(Some(pagina)) => {
-            let tipo = HeaderValue::from_str(&format!("{}; charset=utf-8", pagina.tipo))
-                .unwrap_or(HeaderValue::from_static("text/html; charset=utf-8"));
+            let tipo = if pagina.tipo.starts_with("text/") {
+                format!("{}; charset=utf-8", pagina.tipo)
+            } else {
+                pagina.tipo
+            };
+            let tipo =
+                HeaderValue::from_str(&tipo).unwrap_or(HeaderValue::from_static("text/html; charset=utf-8"));
             (
                 StatusCode::OK,
                 [
