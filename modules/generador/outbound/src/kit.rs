@@ -13,6 +13,7 @@ mod original_portada;
 mod original_secundarias;
 #[cfg(test)]
 mod pruebas;
+pub(crate) mod redaccion;
 pub(crate) mod sesiones;
 
 const PAGINA: &str = concat!(

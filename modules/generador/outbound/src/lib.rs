@@ -310,6 +310,7 @@ impl<
         }
         m.contexto["sesiones"] = Value::Array(sesiones);
         m.contexto["estilos"] = json!(s.estilos());
+        kit::redaccion::aplicar(&mut m.contexto, &s.indicaciones, ahora.year())?;
         Ok(m)
     }
 
@@ -422,6 +423,7 @@ impl<
         )
         .await
         .map_err(|_| Error::Dato("fotos", "Se agotó el tiempo de preparación de las fotos."))??;
+        kit::redaccion::organizar_fotos(&mut contexto)?;
         medios.extend(videos::preparar(&mut contexto, empresa, self.archivos.as_deref(), avisos).await?);
         let ensayo = revision::Ensayo {
             render,

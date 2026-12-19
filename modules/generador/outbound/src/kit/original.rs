@@ -128,3 +128,50 @@ fn opcionales(dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     sitio.insert("index.html".into(), html.into_bytes());
     guardar(sitio, &dir.join("opcionales-rust"))
 }
+
+// Aceptación: 033-R11. Una sesión virtual sin hora de cierre conserva solo los datos presentes.
+#[test]
+fn portada_desde_campanas() -> Result<(), String> {
+    let mut c = ejemplo();
+    let mut textos = c.as_object_mut().unwrap().remove("original").unwrap();
+    let campos = textos.as_object_mut().unwrap();
+    campos.remove("cuestionario");
+    campos.remove("borrador_privacidad");
+    campos.remove("anio");
+    c["sesiones"] = json!([{"inicia_en":"2031-08-15T15:00:00Z","modalidad":"virtual"}]);
+    c["fotos"] = json!([]);
+    c["video"] = "medios/ensayo.mp4".into();
+    c["video_externo"] = Value::Null;
+    redaccion::aplicar(&mut c, "Estilos: energia\nTexto privado", 2026).unwrap();
+    assert!(c["original"].is_null());
+    let abrir = format!("Estilos: \n{}", json!({"portada":textos}));
+    redaccion::aplicar(&mut c, &abrir, 2026).unwrap();
+    let sitio = renderizar(&c, &Default::default())?;
+    let html = String::from_utf8_lossy(&sitio["index.html"]);
+    assert!(html.contains("medios&#x2f;ensayo.mp4") || html.contains("medios/ensayo.mp4"));
+    assert!(!html.contains("Registro desde las") && !html.contains("cierre a las"));
+    assert!(!html.contains("data-seccion=\"galeria\""));
+    assert!(!html.contains("data-seccion=\"ubicacion\""));
+    c["sesiones"] = json!([]);
+    c["video"] = Value::Null;
+    c["registro"] = "formulario".into();
+    c["preguntas"].as_array_mut().unwrap().truncate(2);
+    let corto = renderizar(&c, &Default::default())?;
+    let html = String::from_utf8_lossy(&corto["index.html"]);
+    assert_eq!(html.matches("data-seccion=\"registro\"").count(), 1);
+    assert!(!html.contains("data-seccion=\"video\""));
+    Ok(())
+}
+
+// Seguridad: el pedido de textos no puede reemplazar el precio, una foto ni el consentimiento.
+#[test]
+fn solo_redaccion_y_fotos_autorizadas() {
+    let mut c = ejemplo();
+    let antes = c.clone();
+    assert!(redaccion::aplicar(&mut c, r#"{"portada":{"precio":"otro"}}"#, 2026).is_err());
+    assert_eq!(c, antes);
+    c["fotos"][0]["ponente"] = "darren".into();
+    redaccion::organizar_fotos(&mut c).unwrap();
+    assert_eq!(c["fotos"].as_array().unwrap().len(), 4);
+    assert_eq!(c["ponentes"][0]["fotos"][2]["alt"], antes["fotos"][0]["alt"]);
+}

@@ -68,7 +68,7 @@
 
 {% macro Registro() %}
 {% set enlace = pagina == 'landing' and c.registro == 'cuestionario' %}
-<section data-kit="registro" data-seccion="registro" class="rn-reg rn-interior" {% if not enlace %}id="registro"{% endif %}
+<section data-kit="registro" {% if not c.original %}data-seccion="registro"{% endif %} class="rn-reg rn-interior" {% if not enlace %}id="registro"{% endif %}
          data-modo="{{ 'enlace' if enlace else 'pasos' if pagina == 'registro' else 'corto' }}">
   {% if pagina == 'registro' %}{{ CabeceraBase() }}
   {% elif not enlace %}<h2 class="alq-h2">Reserva tu lugar</h2>{% endif %}

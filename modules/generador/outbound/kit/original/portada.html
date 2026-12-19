@@ -38,13 +38,13 @@
       {% if titulo[2] %}<span class="titulo__c">{{ titulo[2] }}</span>{% endif %}
     </h1>
     <p class="pregunta">{{ c.original.pregunta }}</p>
-    {{ Boleto(s) }}
+    {% if s %}{{ Boleto(s) }}{% endif %}
     <div class="acciones">
       {{ BotonRegistro() }}
       <span data-kit="cta" data-rn-si="pasado" class="rn-pasado">Este encuentro ya se realizó.</span>
-      <a class="alq-enlace" href="#experiencia">Ver la experiencia
+      {% if c.videos or c.video or c.video_externo %}<a class="alq-enlace" href="#experiencia">Ver la experiencia
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
-      </a>
+      </a>{% endif %}
     </div>
   </div>
   {% if c.ponentes and c.ponentes[0].fotos %}
@@ -118,6 +118,7 @@
 
 {# El mosaico reserva cuatro posiciones. La quinta imagen sirve de póster local y el enlace requiere un clic. #}
 {% macro ExperienciaOriginal(galeria, video) %}
+{% if c.fotos %}
 <section data-seccion="galeria" class="alq-sec galeria">
   <div class="alq-dentro">
     <h2 class="alq-h2">{{ galeria.titulo }}</h2>
@@ -134,13 +135,15 @@
     </div>
   </div>
 </section>
+{% endif %}
+{% if c.videos or c.video or c.video_externo %}
 <section data-seccion="video" id="experiencia" class="alq-sec video">
   <div class="alq-dentro video__grid">
     <div class="video__cabeza">
       <h2 class="alq-h2">{{ video.titulo }}</h2>
       <p class="alq-lead">{{ video.texto }} {{ c.titular }}.</p>
     </div>
-    {% if c.videos %}{{ VideoLigero() }}{% elif c.video_externo %}
+    {% if c.videos or c.video %}{{ VideoLigero() }}{% elif c.video_externo %}
     <div data-kit="video-externo" class="rn-video video__marco">
       <a class="rn-video__boton" href="{{ c.video_externo }}" target="_blank" rel="noopener noreferrer" aria-label="Reproducir: Así se vive {{ c.titular }}">
         {% if c.fotos[4] %}{{ FotoOriginal(c.fotos[4], 'rn-video__poster', '(max-width: 768px) 100vw, 768px', '') }}
@@ -151,6 +154,7 @@
     {% endif %}
   </div>
 </section>
+{% endif %}
 {% endmacro %}
 
 {# La única entrada del CRM conduce al registro antes de ofrecer el pago en gracias. #}
@@ -182,25 +186,27 @@
 
 {# Fecha y horas se leen de la misma sesión del cartel. El motor compartido prepara la descarga local. #}
 {% macro InformacionOriginal(s, preguntas) %}
+{% if s and (s.ciudad or s.lugar) %}
 <section data-seccion="ubicacion" class="alq-sec ubicacion">
   <div class="alq-dentro ubicacion__grid">
-    <h2 class="alq-h2">{{ Dato(s,'ciudad') }} · {{ Dato(s,'lugar') }}</h2>
+    <h2 class="alq-h2">{% if s.ciudad %}{{ Dato(s,'ciudad') }}{% if s.lugar %} · {% endif %}{% endif %}{% if s.lugar %}{{ Dato(s,'lugar') }}{% endif %}</h2>
     <div class="ubicacion__datos">
       <p class="ubicacion__fecha">{{ Dato(s,'fecha') }}</p>
-      <p class="alq-lead">Registro desde las {{ Dato(s,'hora_registro') }}, inicio a las {{ Dato(s,'hora_inicio') }} y cierre a las {{ Dato(s,'hora_fin') }}</p>
+      <p class="alq-lead">{% if s.hora_registro %}Registro desde las {{ Dato(s,'hora_registro') }}, inicio{% else %}Inicio{% endif %} a las {{ Dato(s,'hora_inicio') }}{% if s.hora_fin %} y cierre a las {{ Dato(s,'hora_fin') }}{% endif %}</p>
       {{ CalendarioOriginal(s, 'rn-boton alq-boton rn-boton--secundario') }}
     </div>
   </div>
 </section>
+{% endif %}
 <section data-seccion="preguntas" class="alq-sec preguntas">
   <div class="alq-dentro preguntas__grid">
     <h2 class="alq-h2">{{ preguntas.titulo }}</h2>
     <div class="preguntas__lista">
       <details><summary>{{ preguntas.reserva }}</summary><p>{{ preguntas.respuesta }}</p></details>
-      <details>
+      {% if s and s.hora_registro %}<details>
         <summary>{{ preguntas.llegada }}</summary>
         <p>{{ preguntas.indicacion }} {{ Dato(s,'hora_registro') }} y la experiencia, a las {{ Dato(s,'hora_inicio') }}</p>
-      </details>
+      </details>{% endif %}
     </div>
   </div>
 </section>
@@ -212,7 +218,7 @@
   <div class="foco foco--cierre" aria-hidden="true"></div>
   <div class="alq-dentro cierre__dentro">
     <h2 class="alq-h2">{{ cierre.titulo }}</h2>
-    <p class="alq-lead">{{ cierre.texto }} {{ Dato(s,'fecha') }} en el {{ Dato(s,'lugar') }}.</p>
+    {% if s and s.lugar %}<p class="alq-lead">{{ cierre.texto }} {{ Dato(s,'fecha') }} en el {{ Dato(s,'lugar') }}.</p>{% endif %}
     {% if c.registro == 'cuestionario' %}
     <section class="rn-reg cierre__registro" data-kit="registro" data-modo="enlace">
       <div class="rn-activo" data-rn-si="activo">
@@ -221,12 +227,12 @@
       <div class="rn-pasado" data-rn-si="pasado"><p class="rn-pasado-txt">Este encuentro ya se realizó.</p></div>
     </section>
     {% else %}{{ Registro() }}{% endif %}
-    <div data-kit="cuenta-regresiva" data-rn-si="activo" role="timer" aria-label="Tiempo que falta para el evento"
+    {% if s %}<div data-kit="cuenta-regresiva" data-rn-si="activo" role="timer" aria-label="Tiempo que falta para el evento"
          class="rn-cuenta cierre__cuenta" data-inicios="{% for fecha in c.sesiones %}{{ fecha.inicia_en }}{% if not loop.last %},{% endif %}{% endfor %}">
       {% for unidad, nombre in [('d','días'),('h','horas'),('m','min'),('s','seg')] %}
       <div class="rn-cuenta__u"><span data-u="{{ unidad }}">--</span><small>{{ nombre }}</small></div>
       {% endfor %}
-    </div>
+    </div>{% endif %}
   </div>
 </section>
 {% endmacro %}
@@ -234,7 +240,7 @@
 {# La base incluye una sola vez el pie y los recursos del kit después de esta composición. #}
 {% macro PortadaOriginal() %}
 {% set o = c.original %}
-{% set s = c.sesiones[0] %}
+{% set s = (c.sesiones or [])[0] or {} %}
 <div class="alq portada-original">
   <header class="alq-barra">
     <a class="alq-marca" href="#top" aria-label="{{ c.marca }}, volver arriba">{{ c.marca }}</a>
