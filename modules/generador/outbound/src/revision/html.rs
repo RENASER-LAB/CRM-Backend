@@ -27,9 +27,23 @@ pub(crate) fn revisar(c: &Value, sitio: &Sitio, r: &mut Revision) {
             Selector::parse(css).map_or_else(|_| Vec::new(), |s| doc.select(&s).collect::<Vec<_>>())
         };
         let tiene = |css: &str| !elementos(css).is_empty();
+        for regla in c["ajustes"]["reglas"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|a| a["pagina"] == p)
+        {
+            let id = regla["id"].as_str().unwrap_or_default();
+            r.observar(
+                "ajustes",
+                &format!("{p}#{id}"),
+                regla["selector"].as_str().is_some_and(tiene),
+                "Hay ajustes sin elemento en la página.",
+            );
+        }
         let base = c["base"].as_str().unwrap_or_default();
-        let internas = elementos("[href],[action],[src]").into_iter().all(|e| {
-            ["href", "action", "src"]
+        let internas = elementos("[href],[action],[src],[poster]").into_iter().all(|e| {
+            ["href", "action", "src", "poster"]
                 .into_iter()
                 .filter_map(|a| e.attr(a))
                 .all(|ruta| {
@@ -157,6 +171,24 @@ mod pruebas {
             revisar(&c, &copia, &mut rev);
             assert!(rev.0.iter().any(|v| v.id == id && !v.ok && v.bloquea), "{id}");
         }
+        // El editor puede seguir trabajando cuando una regla pierde su destino.
+        let mut cambios = c.clone();
+        cambios["ajustes"] = json!({"reglas":[
+            {"id":"titulo","pagina":"landing","selector":"h1"},
+            {"id":"oculto","pagina":"gracias","selector":"#sin-destino"}]});
+        let mut rev = Revision::default();
+        revisar(&cambios, &sitio, &mut rev);
+        assert!(
+            rev.0
+                .iter()
+                .any(|v| v.id == "ajustes" && v.pagina == "landing#titulo" && v.ok)
+        );
+        assert!(
+            rev.0
+                .iter()
+                .any(|v| v.id == "ajustes" && v.pagina == "gracias#oculto" && !v.ok)
+        );
+        assert_eq!(rev.bloqueo(), None);
         let mut rev = Revision::default();
         revisar(&c, &Sitio::new(), &mut rev);
         assert!(rev.bloqueo().is_some());
