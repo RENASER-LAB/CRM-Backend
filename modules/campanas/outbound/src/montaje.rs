@@ -1,10 +1,9 @@
 //! El montaje se deriva de la aprobación y del original inmutable. Se descarga con sesión o se sirve en la página pública.
-use crate::subida::{fuente, procesar};
+mod cache;
+use crate::subida::{entrada_aprobada, fuente, procesar, texto_html};
 use campanas_application::ErrorArchivo;
 use lol_html::{RewriteStrSettings, element, html_content::ContentType, rewrite_str};
 use serde_json::Value;
-use std::io::{Cursor, Read};
-use zip::ZipArchive;
 
 /// Los primeros montajes del ensayo guardaban horarios por id. El fragmento reconstruye solo el mapa público.
 fn horarios(m: &Value) -> Result<Value, ErrorArchivo> {
@@ -89,18 +88,34 @@ pub(crate) fn insertar(html: &str, indice: usize, fragmento: &str) -> Result<Str
     Ok(salida)
 }
 
-/// Sirve solo recursos pasivos de un ZIP ya validado. No extrae archivos ni expone fuentes privadas o guiones.
-fn recurso(bytes: Vec<u8>, ruta: &str) -> Option<(Vec<u8>, String)> {
-    let tipo = campanas_domain::sitio::pasivo(ruta)?;
-    let mut zip = ZipArchive::new(Cursor::new(bytes)).ok()?;
-    let f = zip.by_name(ruta).ok()?;
-    let mut datos = Vec::new();
-    let esperado = f.size();
-    if esperado > 100 * 1024 * 1024 {
-        return None;
+/// Solo tras la autorización de la campaña y la lectura del original aprobado se consulta la caché.
+fn servir_zip(
+    bytes: Vec<u8>,
+    m: &Value,
+    ruta: String,
+    dominio: bool,
+) -> Result<Option<(Vec<u8>, String)>, ErrorArchivo> {
+    let portada = ruta == "index.html";
+    let tipo = if portada {
+        "text/html"
+    } else if let Some(tipo) = campanas_domain::sitio::pasivo(&ruta) {
+        tipo
+    } else {
+        return Ok(None);
+    };
+    let datos = cache::CACHE.servir(bytes, format!("{dominio}:{m}"), ruta, |zip, ruta| {
+        let datos = entrada_aprobada(zip, ruta)?;
+        if !portada {
+            return Ok(datos);
+        }
+        let indice = m["formulario"].as_u64().ok_or_else(invalido)? as usize;
+        Ok(insertar(&texto_html(datos)?, indice, &fragmento(m, dominio)?)?.into_bytes())
+    });
+    match datos {
+        Ok(datos) => Ok(Some((datos, tipo.into()))),
+        Err(_) if !portada => Ok(None),
+        Err(e) => Err(e),
     }
-    f.take(esperado + 1).read_to_end(&mut datos).ok()?;
-    (datos.len() as u64 == esperado).then(|| (datos, tipo.into()))
 }
 
 /// El mismo fragmento que entrega la descarga se inserta en la página aprobada.
@@ -112,6 +127,9 @@ pub async fn montar(
     dominio: bool,
 ) -> Result<Option<(Vec<u8>, String)>, ErrorArchivo> {
     procesar(move || {
+        if tipo == "application/zip" && ruta != "fragmento" {
+            return servir_zip(bytes, &m, ruta, dominio);
+        }
         let salida = match ruta.as_str() {
             "index.html" => insertar(
                 &fuente(&bytes, &tipo)?,
@@ -119,7 +137,6 @@ pub async fn montar(
                 &fragmento(&m, dominio)?,
             )?,
             "fragmento" => fragmento(&m, dominio)?,
-            _ if tipo == "application/zip" => return Ok(recurso(bytes, &ruta)),
             _ => return Ok(None),
         };
         Ok(Some((salida.into_bytes(), "text/html".into())))
@@ -131,7 +148,7 @@ pub async fn montar(
 #[allow(clippy::unwrap_used)]
 mod pruebas {
     use super::*;
-    use std::io::Write;
+    use std::io::{Cursor, Write};
     use zip::{ZipWriter, write::SimpleFileOptions};
 
     /// Un ZIP real sirve el HTML y recursos pasivos sin volver públicos sus guiones, fuentes privadas ni datos de agenda.
