@@ -15,8 +15,8 @@
 
 ## US3 · Fotos de ponentes (P1)
 
-- [ ] T006 [US3] Tras aprobar la migración, ampliar `modules/ia/outbound/migrations/0007_imagen_campana.sql` y `modules/ia/outbound/src/landings.rs`. Probar actualización desde 0006, aislamiento de publicaciones y recuperación de texto e imagen por claves independientes para 034-R6.
-- [ ] T007 [US3] Implementar el pedido, el despacho y la consulta privada en `modules/generador/application/src/lib.rs`, `modules/generador/inbound/src/lib.rs` y `modules/generador/outbound/src/trabajos.rs`. Usar el simulador y probar 034-R6 y 034-R8 con 1, 3 y 4 fotos, referencia ajena, permiso perdido, cancelación, reserva vencida y reintento.
+- [x] T006 [US3] Tras aprobar la migración, ampliar `modules/ia/outbound/migrations/0007_imagen_campana.sql` y `modules/ia/outbound/src/landings.rs`. Probar actualización desde 0006, aislamiento de publicaciones y recuperación de texto e imagen por claves independientes para 034-R6.
+- [x] T007 [US3] Implementar el pedido, el despacho y la consulta privada en `modules/generador/application/src/lib.rs`, `modules/generador/inbound/src/lib.rs` y `modules/generador/outbound/src/trabajos.rs`. Usar el simulador y probar 034-R6 y 034-R8 con 1, 3 y 4 fotos, referencia ajena, permiso perdido, cancelación, reserva vencida y reintento.
 - [ ] T008 [US3] Aprobar por archivo mediante `modules/anuncios/api/src/lib.rs` y su adaptador. Verificar el permiso del padre también en `modules/anuncios/outbound/src/lectura.rs`. Probar en `apps/api/tests/campanas/editor_local.rs` la doble aprobación, la interrupción entre módulos y la exclusión del resto de fotos del paquete para 034-R7 y 034-R8.
 
 ## US2 · Cuestionario y textos (P2)

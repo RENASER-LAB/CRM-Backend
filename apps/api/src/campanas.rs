@@ -166,6 +166,8 @@ type Generador = generador_application::Servicio<
         ServicioConsultasVentas<LecturaVentasPg>,
         crate::ConsultasDeMarcas,
         LeerArchivos,
+        GuardarArchivos,
+        EscrituraAnunciosPg,
     >,
 >;
 
@@ -284,6 +286,7 @@ pub fn servicios_de_campanas(
             por_minuto: config.registros_por_minuto,
         }),
     });
+    let archivos_generador = paginas(pool, dir_archivos).0;
     let servicio = Arc::new(generador_application::Servicio(generador_outbound::Servicios {
         render: config
             .render
@@ -291,7 +294,9 @@ pub fn servicios_de_campanas(
             .map(|(url, tiempo)| generador_outbound::revision::Render::nuevo(url, *tiempo))
             .transpose()
             .map_err(|e| identidad_outbound::ErrorConfig::Http(e.to_string()))?,
-        archivos: paginas(pool, dir_archivos).0.map(|p| p.leer),
+        imagenes: archivos_generador.as_ref().map(|p| Arc::clone(&p.guardar)),
+        biblioteca: EscrituraAnunciosPg::nuevo(pool.clone()),
+        archivos: archivos_generador.map(|p| p.leer),
         ventas: Arc::clone(&ventas),
         marcas: crate::ServicioConsultasMarcas::nuevo(
             crate::LecturaMarcasPg::nuevo(pool.clone()),
@@ -352,7 +357,6 @@ pub fn servicios_de_campanas(
                 consultas: Arc::clone(&consultas_campanas),
                 leer: campanas_outbound::HistorialPg {
                     pool: pool.clone(),
-                    archivos: paginas(pool, dir_archivos).0.map(|p| p.leer),
                 },
             },
         ))

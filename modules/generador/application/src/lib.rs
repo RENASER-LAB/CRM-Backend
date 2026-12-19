@@ -3,6 +3,7 @@ pub mod diseno;
 pub mod revision;
 pub use generador_domain::ajustes::Ajustes;
 mod editor;
+mod fotos;
 use generador_domain::{Dato, validar_contexto, validar_fuentes};
 pub use generador_domain::{Referencia, Seleccion};
 use kernel::{Actor, EmpresaId, ErrorAlmacen, UsuarioId};
@@ -42,6 +43,8 @@ impl From<Dato> for Error {
 
 #[derive(Serialize, Deserialize, Default)]
 pub struct Informe {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub archivos: Vec<Uuid>,
     pub etapa: String,
     pub avisos: Vec<String>,
     pub motivo: Option<String>,
@@ -85,6 +88,19 @@ pub enum Archivo {
 }
 
 pub trait Puertos: Send + Sync {
+    /// El simulador guarda un archivo privado por posición.
+    fn simular_foto(&self, t: &Trabajo, numero: u8) -> impl Future<Output = Result<Uuid, Error>> + Send;
+    /// Lee únicamente la foto ligada a un trabajo ya comprobado.
+    fn leer_foto(&self, d: Destino, archivo: Uuid) -> impl Future<Output = Result<Vec<u8>, Error>> + Send;
+    /// Anuncios decide si la autorización sigue vigente al aprobar.
+    fn incorporar_foto(
+        &self,
+        a: &Actor,
+        t: &Trabajo,
+        marca: kernel::MarcaId,
+        archivo: Uuid,
+    ) -> impl Future<Output = Result<Uuid, Error>> + Send;
+
     /// Campañas verifica la autorización y persiste el cambio.
     fn guardar_ajustes(
         &self,
@@ -120,6 +136,7 @@ pub trait Puertos: Send + Sync {
         usuario: UsuarioId,
         d: Destino,
         clave: Uuid,
+        imagen: bool,
     ) -> impl Future<Output = Result<Trabajo, Error>> + Send;
     /// Solo se cancela antes de la entrega.
     fn cancelar(&self, actor: &Actor, d: Destino, id: Uuid)
@@ -198,7 +215,9 @@ impl<P: Puertos> Servicio<P> {
         };
         seleccion.validar()?;
         let m = self.0.material(actor, d, Some(&seleccion), true).await?;
-        validar_contexto(&m.contexto)?;
+        if seleccion.cantidad_fotos_ia.is_none() {
+            validar_contexto(&m.contexto)?;
+        }
         seleccion.origen = Some(generador_domain::Origen {
             version: m.version,
             archivo: m.anterior,
@@ -214,10 +233,16 @@ impl<P: Puertos> Servicio<P> {
     }
 
     /// La recuperación por clave exige tanto la sesión original como visibilidad de la campaña.
-    pub async fn recuperar(&self, actor: &Actor, d: Destino, clave: Uuid) -> Result<Trabajo, Error> {
+    pub async fn recuperar(
+        &self,
+        actor: &Actor,
+        d: Destino,
+        clave: Uuid,
+        imagen: bool,
+    ) -> Result<Trabajo, Error> {
         self.0.material(actor, d, None, false).await?;
         self.0
-            .recuperar(actor.usuario.ok_or(Error::NoExiste)?, d, clave)
+            .recuperar(actor.usuario.ok_or(Error::NoExiste)?, d, clave, imagen)
             .await
     }
 
@@ -257,6 +282,9 @@ impl<P: Puertos> Servicio<P> {
         if origen.version != m.version || origen.archivo != m.anterior {
             return Err(Error::Conflicto);
         }
+        if let Some(n) = t.seleccion.cantidad_fotos_ia {
+            return self.generar_fotos(t, m, n).await;
+        }
         t.informe.avisos = validar_contexto(&m.contexto)?;
         self.avanzar(t, "disenando").await?;
         let fuentes = t.seleccion.diseno_de_ensayo();
@@ -284,7 +312,10 @@ impl<P: Puertos> Servicio<P> {
             return Ok(false);
         };
         // Si la entrega se confirmó antes de una caída, solo falta completar la cola.
-        let resultado = if t.intento > 1 && self.0.entregada(t.destino, t.id).await? {
+        let resultado = if t.intento > 1
+            && t.seleccion.cantidad_fotos_ia.is_none()
+            && self.0.entregada(t.destino, t.id).await?
+        {
             Ok(())
         } else if t.abandonos > 3 {
             Err(Error::Dato(

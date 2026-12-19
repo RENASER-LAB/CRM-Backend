@@ -9071,6 +9071,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "in": "query",
+            "name": "imagen",
+            "description": "Recuperar una propuesta de fotos por clave en vez de una página.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -9140,6 +9149,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "in": "query",
+            "name": "archivo",
+            "description": "Imagen privada del trabajo. Requiere landings:generar.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -9149,6 +9167,12 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GeneracionLanding"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -10430,6 +10454,208 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/EdicionLanding"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/fotos-ia": {
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "pedirFotosLanding",
+        "summary": "Pedir fotos de ensayo de un ponente",
+        "description": "Requiere landings:generar y permiso vigente del ponente. Las referencias son fotos autorizadas del mismo ponente.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Pedir fotos de ensayo de un ponente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeneracionLanding"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "clave": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "ponente_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "cantidad": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3
+                  },
+                  "referencias": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 4
+                  },
+                  "indicaciones": {
+                    "type": "string",
+                    "maxLength": 5000
+                  }
+                },
+                "required": [
+                  "clave",
+                  "ponente_id",
+                  "cantidad"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/fotos-ia/{archivo_id}/aprobar": {
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "aprobarFotoLanding",
+        "summary": "Aprobar una imagen del trabajo",
+        "description": "Requiere landings:generar. Devuelve el mismo recurso al repetir la aprobación.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          },
+          {
+            "in": "path",
+            "name": "archivo_id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Aprobar una imagen del trabajo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "recurso_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": [
+                    "recurso_id"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "trabajo_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "trabajo_id"
+                ]
               }
             }
           }
@@ -18010,6 +18236,14 @@
               "string",
               "null"
             ]
+          },
+          "archivos": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 3
           }
         },
         "required": [

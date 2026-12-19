@@ -232,8 +232,11 @@ impl anuncios_api::LeerFotos for LecturaAnunciosPg {
     ) -> Result<Vec<anuncios_api::Foto>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let filas=sqlx::query_as::<_,(Uuid,Uuid,Option<Uuid>,String)>(
-            "SELECT id,archivo_id,padre_id,nombre FROM anuncios.recursos WHERE empresa_id=$1 AND marca_id=$2
+            "SELECT id,archivo_id,padre_id,nombre FROM anuncios.recursos f WHERE empresa_id=$1 AND marca_id=$2
               AND tipo='foto' AND id=ANY($3) AND archivo_id IS NOT NULL AND tiene_permiso
+              AND (padre_id IS NULL OR EXISTS (SELECT 1 FROM anuncios.recursos p
+                WHERE p.empresa_id=f.empresa_id AND p.marca_id=f.marca_id AND p.id=f.padre_id AND p.tipo='ponente'
+                AND p.tiene_permiso AND (p.permiso_vence_el IS NULL OR p.permiso_vence_el>=CURRENT_DATE)))
               AND (permiso_vence_el IS NULL OR permiso_vence_el>=CURRENT_DATE) ORDER BY array_position($3,id)")
             .bind(empresa.valor()).bind(marca.valor()).bind(ids).fetch_all(&mut *tx).await.map_err(error_almacen)?;
         tx.commit().await.map_err(error_almacen)?;

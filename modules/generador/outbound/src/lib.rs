@@ -3,6 +3,7 @@ mod fotos;
 mod kit;
 mod paquete;
 pub mod revision;
+mod simulador;
 mod trabajos;
 mod videos;
 
@@ -27,8 +28,10 @@ pub fn migraciones() -> sqlx::migrate::Migrator {
     sqlx::migrate!("./migrations")
 }
 
-pub struct Servicios<C, A, E, I, U, V, M, F> {
+pub struct Servicios<C, A, E, I, U, V, M, F, G, R> {
     pub render: Option<revision::Render>,
+    pub imagenes: Option<Arc<G>>,
+    pub biblioteca: R,
     pub archivos: Option<Arc<F>>,
     pub ventas: Arc<V>,
     pub marcas: M,
@@ -77,13 +80,53 @@ impl<
     C: ParaGenerar,
     A: LeerPonentes + anuncios_api::LeerFotos + anuncios_api::medios::LeerMedios,
     F: archivos_api::LeerArchivo,
+    G: archivos_api::GuardarArchivo,
+    R: anuncios_api::IncorporarFoto,
     E: LeerSesiones,
     I: ColaPaginas,
     U: ConsultaPersonas,
     V: ventas_api::ConsultaVentas,
     M: empresas_api::ConsultaMarcas,
-> Puertos for Servicios<C, A, E, I, U, V, M, F>
+> Puertos for Servicios<C, A, E, I, U, V, M, F, G, R>
 {
+    /// El doble local entrega solo una imagen de prueba por llamada.
+    async fn simular_foto(&self, t: &Trabajo, numero: u8) -> Result<Uuid, Error> {
+        simulador::foto(t, numero, self.imagenes.as_deref()).await
+    }
+    /// El formato del simulador es PNG y solo se lee en la empresa de la sesión.
+    async fn leer_foto(&self, d: Destino, archivo: Uuid) -> Result<Vec<u8>, Error> {
+        self.archivos
+            .as_deref()
+            .ok_or(ErrorAlmacen::NoDisponible)?
+            .leer(d.empresa, archivos_api::ArchivoId::desde(archivo))
+            .await?
+            .filter(|f| f.tipo_mime == "image/png")
+            .map(|f| f.bytes)
+            .ok_or(Error::NoExiste)
+    }
+    /// La biblioteca serializa aprobaciones y el generador identifica la acción en su auditoría.
+    async fn incorporar_foto(
+        &self,
+        a: &Actor,
+        t: &Trabajo,
+        marca: kernel::MarcaId,
+        archivo: Uuid,
+    ) -> Result<Uuid, Error> {
+        let ponente = *t.seleccion.ponentes.first().ok_or(Error::NoExiste)?;
+        let foto = anuncios_api::FotoAprobada {
+            marca,
+            ponente,
+            archivo,
+            trabajo: t.id,
+        };
+        let id = self
+            .biblioteca
+            .incorporar(t.destino.empresa, &Autor::equipo(a), foto)
+            .await?
+            .ok_or(Error::NoExiste)?;
+        anotar(&self.pool, a, t.destino, t.id, "aprobar_foto_ia").await?;
+        Ok(id.valor())
+    }
     /// Pide solo recursos vigentes de la marca en el orden exacto de selección.
     async fn material(
         &self,
@@ -152,6 +195,7 @@ impl<
         if !s.fotos.is_empty() {
             let fotos = self.anuncios.fotos(d.empresa, c.marca, &s.fotos).await?;
             if fotos.iter().map(|f| f.id).ne(s.fotos.iter().copied())
+                || (s.cantidad_fotos_ia.is_some() && fotos.iter().any(|f| f.ponente.is_none()))
                 || fotos
                     .iter()
                     .any(|f| f.ponente.is_some_and(|p| !s.ponentes.contains(&p)))
@@ -279,10 +323,16 @@ impl<
     }
 
     /// La búsqueda solo devuelve el pedido iniciado por esa persona.
-    async fn recuperar(&self, usuario: UsuarioId, d: Destino, clave: Uuid) -> Result<Trabajo, Error> {
+    async fn recuperar(
+        &self,
+        usuario: UsuarioId,
+        d: Destino,
+        clave: Uuid,
+        imagen: bool,
+    ) -> Result<Trabajo, Error> {
         let fila = self
             .cola
-            .recuperar(d.empresa, d.campana, usuario.valor(), clave, false)
+            .recuperar(d.empresa, d.campana, usuario.valor(), clave, imagen)
             .await?
             .ok_or(Error::NoExiste)?;
         Ok(trabajos::trabajo(fila)?)

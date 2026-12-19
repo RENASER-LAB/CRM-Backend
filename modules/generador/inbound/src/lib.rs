@@ -18,6 +18,14 @@ use uuid::Uuid;
 pub fn rutas<P: Puertos + 'static>(servicio: Arc<Servicio<P>>, habilitado: bool) -> Router {
     let rutas = Router::new()
         .route(
+            "/v1/empresas/{empresa_id}/campanas/{campana_id}/fotos-ia",
+            post(editor::pedir_fotos::<P>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/campanas/{campana_id}/fotos-ia/{archivo_id}/aprobar",
+            post(editor::aprobar::<P>),
+        )
+        .route(
             "/v1/empresas/{empresa_id}/campanas/{campana_id}/ajustes",
             get(editor::leer::<P>).put(editor::guardar::<P>),
         )
@@ -93,6 +101,8 @@ struct Reintento {
 
 #[derive(Serialize)]
 struct Ficha {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    archivos: Vec<Uuid>,
     id: Uuid,
     campana_id: Uuid,
     estado: String,
@@ -104,6 +114,7 @@ struct Ficha {
 /// El cliente no recibe el contenido de la selección ni la reserva.
 fn ficha(t: Trabajo) -> Json<Ficha> {
     Json(Ficha {
+        archivos: t.informe.archivos,
         id: t.id,
         campana_id: t.destino.campana,
         estado: t.estado,
@@ -158,25 +169,56 @@ async fn pedir<P: Puertos>(
     Ok((StatusCode::ACCEPTED, ficha(t)))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Recuperar {
+    clave: Uuid,
+    #[serde(default)]
+    imagen: bool,
+}
+
 /// Recupera la respuesta de la solicitud sin volver a enviar indicaciones ni datos de ponentes.
 async fn recuperar<P: Puertos>(
     State(s): State<Arc<Servicio<P>>>,
     ActorActual(a): ActorActual,
     RutaValida((e, c)): RutaValida<(Uuid, Uuid)>,
-    Query(p): Query<Reintento>,
+    Query(p): Query<Recuperar>,
 ) -> Result<impl IntoResponse, ErrorHttp> {
     Ok(ficha(
-        s.recuperar(&a, destino(e, c), p.clave).await.map_err(traducir)?,
+        s.recuperar(&a, destino(e, c), p.clave, p.imagen)
+            .await
+            .map_err(traducir)?,
     ))
 }
 
-/// Devuelve la ficha sin cambiar el estado.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Propuesta {
+    archivo: Option<Uuid>,
+}
+
+/// Devuelve la ficha o una sola imagen de prueba del trabajo autorizado.
 async fn ver<P: Puertos>(
     State(s): State<Arc<Servicio<P>>>,
     ActorActual(a): ActorActual,
     RutaValida((e, c, id)): RutaValida<(Uuid, Uuid, Uuid)>,
+    Query(q): Query<Propuesta>,
 ) -> Result<impl IntoResponse, ErrorHttp> {
-    Ok(ficha(s.ver(&a, destino(e, c), id).await.map_err(traducir)?))
+    if let Some(archivo) = q.archivo {
+        let bytes = s
+            .vista_foto(&a, destino(e, c), id, archivo)
+            .await
+            .map_err(traducir)?;
+        return Ok((
+            [
+                (header::CONTENT_TYPE, "image/png"),
+                (header::CACHE_CONTROL, "private, no-store"),
+            ],
+            bytes,
+        )
+            .into_response());
+    }
+    Ok(ficha(s.ver(&a, destino(e, c), id).await.map_err(traducir)?).into_response())
 }
 
 /// Devuelve la ficha después de la cancelación.

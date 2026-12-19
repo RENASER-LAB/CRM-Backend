@@ -176,3 +176,21 @@ pub trait MedirPixel: Send + Sync {
         pedido: PedidoPixel,
     ) -> impl Future<Output = Result<(EstadoPixel, bool), ErrorAlmacen>> + Send;
 }
+
+/// Un archivo de un trabajo terminado, después de la aprobación humana en generador.
+pub struct FotoAprobada {
+    pub marca: MarcaId,
+    pub ponente: Uuid,
+    pub archivo: Uuid,
+    pub trabajo: Uuid,
+}
+
+pub trait IncorporarFoto: Send + Sync {
+    /// Revalida al ponente bajo candado y devuelve el recurso ya aprobado si se repite el pedido.
+    fn incorporar(
+        &self,
+        empresa: EmpresaId,
+        autor: &kernel::Autor,
+        foto: FotoAprobada,
+    ) -> impl Future<Output = Result<Option<RecursoId>, ErrorAlmacen>> + Send;
+}

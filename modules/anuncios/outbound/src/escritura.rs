@@ -185,3 +185,51 @@ impl GuardarAnuncios for EscrituraAnunciosPg {
         Ok(RecursoId::desde(id))
     }
 }
+
+impl anuncios_api::IncorporarFoto for EscrituraAnunciosPg {
+    /// La segunda aprobación espera al ponente y lee el recurso que la primera confirmó.
+    async fn incorporar(
+        &self,
+        empresa: EmpresaId,
+        autor: &Autor,
+        f: anuncios_api::FotoAprobada,
+    ) -> Result<Option<RecursoId>, kernel::ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let nombre: Option<String> = sqlx::query_scalar(
+            "SELECT nombre FROM anuncios.recursos
+            WHERE empresa_id=$1 AND marca_id=$2 AND id=$3 AND tipo='ponente'
+            AND tiene_permiso AND (permiso_vence_el IS NULL OR permiso_vence_el>=CURRENT_DATE) FOR UPDATE",
+        )
+        .bind(empresa.valor())
+        .bind(f.marca.valor())
+        .bind(f.ponente)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        let Some(nombre) = nombre else { return Ok(None) };
+        let anterior:Option<(Uuid,bool)>=sqlx::query_as("SELECT id,tiene_permiso AND (permiso_vence_el IS NULL OR permiso_vence_el>=CURRENT_DATE)
+            FROM anuncios.recursos WHERE empresa_id=$1 AND marca_id=$2 AND padre_id=$3 AND archivo_id=$4 AND tipo='foto'")
+            .bind(empresa.valor()).bind(f.marca.valor()).bind(f.ponente).bind(f.archivo)
+            .fetch_optional(&mut *tx).await.map_err(error_almacen)?;
+        if let Some((id, vigente)) = anterior {
+            tx.commit().await.map_err(error_almacen)?;
+            return Ok(vigente.then_some(RecursoId::desde(id)));
+        }
+        let id=sqlx::query_scalar("INSERT INTO anuncios.recursos (empresa_id,marca_id,padre_id,archivo_id,tipo,nombre,tiene_permiso)
+                VALUES ($1,$2,$3,$4,'foto',$5,true) RETURNING id")
+            .bind(empresa.valor()).bind(f.marca.valor()).bind(f.ponente).bind(f.archivo).bind(nombre)
+            .fetch_one(&mut *tx).await.map_err(error_almacen)?;
+        anotar(
+            &mut tx,
+            autor,
+            empresa,
+            "aprobar_foto_ia",
+            ("recurso", id),
+            serde_json::Value::Null,
+            json!({"trabajo_id":f.trabajo,"archivo_id":f.archivo,"ponente_id":f.ponente}),
+        )
+        .await?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(Some(RecursoId::desde(id)))
+    }
+}
