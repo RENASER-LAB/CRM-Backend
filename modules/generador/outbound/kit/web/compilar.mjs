@@ -50,6 +50,15 @@ async function utilidades() {
   await guardar("utilidades.css", css);
 }
 
+// El ejemplo original importa el restablecimiento de Tailwind antes de la capa del kit.
+async function baseOriginal() {
+  const tema = await compile('@import "tailwindcss/preflight.css" layer(base);', {
+    base, onDependency() {}
+  });
+  const licencia = await readFile(join(base, "node_modules/tailwindcss/LICENSE"), "utf8");
+  await guardar("base.css", "/*!\n" + licencia + "\n*/\n" + tema.build([]));
+}
+
 // Se preservan los avisos de licencia de React, React DOM y su planificador.
 async function componentes() {
   const licencias = new Set();
@@ -67,4 +76,5 @@ async function componentes() {
 
 await separarFuentes();
 await utilidades();
+await baseOriginal();
 await componentes();
