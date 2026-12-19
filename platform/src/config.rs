@@ -349,7 +349,9 @@ impl Config {
         let mut captacion = Self::leer_captacion(&var, direccion)?;
         let agente = Self::leer_agente(&var)?;
         if captacion.generador_local {
-            captacion.render = Some((agente.render_url.clone(), agente.render_tiempo));
+            // El navegador de páginas puede correr separado del render de publicaciones.
+            let paginas = numero_o(&var, "CRM_RENDER_PAGINAS_URL", agente.render_url.clone())?;
+            captacion.render = Some((paginas, agente.render_tiempo));
         }
         if captacion.generador_local && !direccion.ip().is_loopback() {
             return Err(ErrorConfig::Invalida(
@@ -742,6 +744,19 @@ mod pruebas {
             }
         }
         move |k| vars.get(k).cloned()
+    }
+
+    /// Solo el generador de ensayo lee el servidor de páginas. El cliente verifica el origen local.
+    #[test]
+    fn separa_el_navegador_de_paginas_del_render_de_publicaciones() {
+        let local = ("CRM_GENERADOR_LOCAL", "true");
+        let paginas = ("CRM_RENDER_PAGINAS_URL", "http://127.0.0.1:38936");
+        assert!(Config::leer(con(&[paginas])).unwrap().captacion.render.is_none());
+        let base = Config::leer(con(&[local])).unwrap();
+        assert_eq!(base.captacion.render.unwrap().0, base.agente.render_url);
+        let separado = Config::leer(con(&[local, paginas])).unwrap();
+        assert_eq!(separado.captacion.render.unwrap().0, paginas.1);
+        assert_eq!(separado.agente.render_url, base.agente.render_url);
     }
 
     /// La configuración general protege tanto al proveedor como a las rutas públicas del ensayo.

@@ -21,6 +21,7 @@ REGISTRO=target/e2e/servicio.log
 mkdir -p target/e2e
 PID=""
 PID_FALSOS=""
+PID_PAGINAS=""
 PID_META=""
 limpiar() {
   # Si la corrida se corta con el servicio congelado (scripts/e2e/aviso_ia.sh), se descongela y se apaga lo que esa sección levantó.
@@ -28,6 +29,7 @@ limpiar() {
   [[ -n $PID ]] && kill "$PID" 2>/dev/null && wait "$PID" 2>/dev/null
   # `wait` devuelve el 143 del proceso que se mató: sin el `|| true`, el errexit del trap cambiaría el código de salida.
   [[ -n $PID_FALSOS ]] && { kill "$PID_FALSOS" 2>/dev/null; wait "$PID_FALSOS" 2>/dev/null; } || true
+  [[ -n $PID_PAGINAS ]] && { kill "$PID_PAGINAS" 2>/dev/null; wait "$PID_PAGINAS" 2>/dev/null; } || true
   [[ -n $PID_META ]] && { kill "$PID_META" 2>/dev/null; wait "$PID_META" 2>/dev/null; } || true
   scripts/bd-prueba.sh borrar "$BD"
   scripts/keycloak-prueba.sh borrar "$KC"
@@ -49,13 +51,22 @@ REALM_GOOGLE=${SALIDA_KCG%%$'\n'*}
 OIDC=$REALM/protocol/openid-connect
 PUERTO=$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 cargo build -q --locked -p crm-api
-cargo build -q --locked -p crm-api --example recibir_mensaje
+cargo build -q --locked -p crm-api --example recibir_mensaje --example render_paginas
 cargo build -q --locked -p ia-outbound --example servicios_falsos
 # Agente de publicaciones: puente, render y texto de ChatGPT falsos en 127.0.0.1 y puertos al azar. El token del puente se
 # inventa en cada corrida; el falso lo exige y el servicio real lo manda, y al final se busca que no esté en su registro.
 TOKEN_PUENTE="e2e-puente-$RANDOM$RANDOM$RANDOM"
 SESION_TEXTO="tok-e2e-texto-$RANDOM$RANDOM$RANDOM"
 SESION_REFRESCO="ref-e2e-texto-$RANDOM$RANDOM$RANDOM"
+# El doble de revisión 036 se comparte con las pruebas de integración. La prueba con Chromium va aparte.
+PAGINAS=target/e2e/paginas.salida
+: >"$PAGINAS"
+./target/debug/examples/render_paginas >"$PAGINAS" 2>target/e2e/paginas.log &
+PID_PAGINAS=$!
+for _ in $(seq 1 60); do [[ -s "$PAGINAS" ]] && break; sleep 0.5; done
+FALSO_PAGINAS=$(cat "$PAGINAS")
+[[ $FALSO_PAGINAS =~ ^http://127\.0\.0\.1:[0-9]+$ ]] || { echo "no arrancó el doble local de páginas" >&2; exit 1; }
+
 FALSOS=target/e2e/falsos.salida
 FALSOS_ERR=target/e2e/falsos.log
 : >"$FALSOS"
@@ -115,7 +126,7 @@ ENTORNO_API=(DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES RUST
   CRM_URL_APP=http://localhost:3000
   "${META[@]}" "${CORREO[@]}" "${AGENTE[@]}" "${PUBLICAR[@]}"
   CRM_OFERTAS_INTERVALO_MS=500
-  CRM_CLAVE_MARCA_PRUEBA=clave-de-prueba-de-la-marca-del-e2e-0123456789 CRM_SALIDA_INTERVALO_MS=500 CRM_GENERADOR_LOCAL=true)
+  CRM_CLAVE_MARCA_PRUEBA=clave-de-prueba-de-la-marca-del-e2e-0123456789 CRM_SALIDA_INTERVALO_MS=500 CRM_GENERADOR_LOCAL=true CRM_RENDER_PAGINAS_URL="$FALSO_PAGINAS")
 env "${ENTORNO_API[@]}" CRM_DIRECCION=127.0.0.1:$PUERTO ./target/debug/crm-api >"$REGISTRO" 2>&1 &
 PID=$!
 API=http://127.0.0.1:$PUERTO
