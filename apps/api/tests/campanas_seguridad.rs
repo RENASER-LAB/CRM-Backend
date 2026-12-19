@@ -509,7 +509,15 @@ async fn un_diseno_guardado_es_unico_inmutable_y_aislado() {
             .bind(archivo)
             .bind(autor)
     };
+    // Aceptación: 039-R4
     let id = guardar().fetch_one(&mut *propia).await.unwrap();
+    let tipo: (String, String) =
+        sqlx::query_as("SELECT origen,formato FROM campanas.landing_disenos WHERE id=$1")
+            .bind(id)
+            .fetch_one(&mut *propia)
+            .await
+            .unwrap();
+    assert_eq!(tipo, ("generador".into(), "zip".into()));
     let permisos: (bool, bool, bool) = sqlx::query_as(
         "SELECT relforcerowsecurity, has_table_privilege(oid,'UPDATE'), has_table_privilege(oid,'DELETE')
          FROM pg_class WHERE oid='campanas.landing_disenos'::regclass",
@@ -520,6 +528,27 @@ async fn un_diseno_guardado_es_unico_inmutable_y_aislado() {
     assert_eq!(permisos, (true, false, false));
     propia.commit().await.unwrap();
 
+    // La misma inserción de la 037 no puede atribuir al generador un HTML ni introducir formatos nuevos.
+    for (origen, formato) in [("generador", "html"), ("otro", "zip"), ("subida", "js")] {
+        let mut invalida = transaccion_de(&app, EmpresaId::desde(empresa)).await.unwrap();
+        let error = sqlx::query(
+            "INSERT INTO campanas.landing_disenos
+            (empresa_id,campana_id,archivo_id,creado_por,nombre,huella,origen,formato)
+            SELECT empresa_id,campana_id,archivo_id,creado_por,nombre,huella,$2,$3
+            FROM campanas.landing_disenos WHERE id=$1",
+        )
+        .bind(id)
+        .bind(origen)
+        .bind(formato)
+        .execute(&mut *invalida)
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error.as_database_error().unwrap().constraint(),
+            Some("landing_disenos_tipo")
+        );
+        invalida.rollback().await.unwrap();
+    }
     let mut repetida = transaccion_de(&app, EmpresaId::desde(empresa)).await.unwrap();
     let error = guardar().fetch_one(&mut *repetida).await.unwrap_err();
     assert_eq!(
