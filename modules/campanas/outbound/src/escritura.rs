@@ -181,6 +181,21 @@ async fn candado(
     Ok((estado, version, frase))
 }
 
+/// El mismo ZIP puede volver a elegirse. Serializa su revisión y aprobación con el uso que sube la versión.
+async fn proteger_edicion(
+    c: &mut PgConnection,
+    empresa: EmpresaId,
+    campana: CampanaId,
+    vista: Option<i32>,
+) -> Result<(), ErrorGuardar> {
+    if let Some(version) = vista
+        && candado(c, empresa, campana).await?.1 != version
+    {
+        return Err(ErrorGuardar::Version);
+    }
+    Ok(())
+}
+
 /// Aplica las operaciones de [`plan_de_preguntas`]: retira, aparta el orden de las que se editan en su sitio (para no chocar
 /// con el índice único mientras se reordenan), las edita y crea las nuevas. Devuelve cuántas retiró y creó.
 async fn aplicar_preguntas(
@@ -513,6 +528,7 @@ impl GuardarCampanas for EscrituraCampanasPg {
         revision: &campanas_application::ports::RevisionDePagina,
     ) -> Result<(), ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
+        proteger_edicion(&mut tx, empresa, campana, revision.version_generada).await?;
         let r = sqlx::query(SQL_REVISAR)
             .bind(empresa.valor())
             .bind(campana.valor())
@@ -551,6 +567,7 @@ impl GuardarCampanas for EscrituraCampanasPg {
         let (quien, paso, archivo, ahora) = (p.quien, p.paso, p.archivo, p.ahora);
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         if paso == Clave::Aprobar {
+            proteger_edicion(&mut tx, empresa, campana, p.version_generada).await?;
             let r = sqlx::query(SQL_APROBAR)
                 .bind(empresa.valor())
                 .bind(campana.valor())

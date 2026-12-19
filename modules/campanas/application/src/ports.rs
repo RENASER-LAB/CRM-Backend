@@ -146,6 +146,7 @@ pub struct CambioGuardado {
 /// Un paso que completa una persona: quién, cuál, la página que aprueba (en el 5) y cuándo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PasoCompletado {
+    pub version_generada: Option<i32>,
     pub quien: UsuarioId,
     pub paso: campanas_domain::Clave,
     pub archivo: Option<Uuid>,
@@ -172,6 +173,7 @@ pub struct DatosLanding {
 
 /// El resultado pertenece al archivo leído al iniciar la revisión, aunque la página cambie antes de guardar.
 pub struct RevisionDePagina {
+    pub version_generada: Option<i32>,
     pub trabajo: Option<Uuid>,
     pub huella_generacion: Option<String>,
     pub archivo: Uuid,

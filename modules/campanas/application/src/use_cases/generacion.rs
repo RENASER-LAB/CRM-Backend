@@ -211,6 +211,7 @@ where
             .await
             .map_err(|e| traducir(e.into()))?;
         let revision = crate::ports::RevisionDePagina {
+            version_generada: Some(c.version),
             trabajo: Some(entrega.trabajo),
             huella_generacion: Some(super::disenos::huella_del_kit(&c, &l, &entrega.contexto)),
             archivo,

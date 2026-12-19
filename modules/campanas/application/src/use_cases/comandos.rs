@@ -632,6 +632,7 @@ where
             return Err(ErrorDeCampanas::Version);
         }
         let revision = crate::ports::RevisionDePagina {
+            version_generada: (landing.origen.as_deref() == Some("generador")).then_some(campana.version),
             trabajo: None,
             huella_generacion: None,
             archivo: landing.archivo.ok_or(ErrorCampanas::PasoFueraDeOrden(1))?,
@@ -661,6 +662,7 @@ where
         let ahora = self.0.entorno.ahora();
         let archivo = (clave == Clave::Aprobar).then_some(landing.archivo).flatten();
         let paso = PasoCompletado {
+            version_generada: (landing.origen.as_deref() == Some("generador")).then_some(campana.version),
             quien,
             paso: clave,
             archivo,
