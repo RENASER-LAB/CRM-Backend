@@ -108,7 +108,8 @@ async function medir(browser,sitio) {
 
 // La primera vuelta conserva referencias y negativos. Se pueden reutilizar para depurar el mismo código de captura.
 async function ejecutar() {
-  const browser=await chromium.launch({args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
+  // La rasterización por software mantiene la misma composición del borde y controles de vídeo en las dos páginas.
+  const browser=await chromium.launch({args:['--disable-gpu','--disable-threaded-animation','--disable-threaded-scrolling','--disable-partial-raster','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
   try {
     for(const [carpeta, paginas, fecha, version] of [
       ['rust',['landing','registro','gracias','privacidad'],ahora,'aprobado'],

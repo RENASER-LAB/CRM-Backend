@@ -38,6 +38,6 @@ JS
 compilar aprobado
 # Datos artificiales para las piezas opcionales, fuera del ejemplo y sin solicitar servicios.
 cp "$guia/complementos.astro" src/pages/
-ffmpeg -nostdin -loglevel error -f lavfi -i color=c=black:s=160x90:d=1 -c:v libx264 -pix_fmt yuv420p src/eventos/ejemplo/medios/ensayo.mp4
+ffmpeg -nostdin -loglevel error -f lavfi -i color=c=black:s=160x90:d=10 -c:v libx264 -pix_fmt yuv420p src/eventos/ejemplo/medios/ensayo.mp4
 compilar opcionales
 printf '%s\n' "$destino"
