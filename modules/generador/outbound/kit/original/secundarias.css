@@ -1,0 +1,23 @@
+/* La cabecera conserva los estilos del cuestionario. El formulario comparte registro.css. */
+@layer rn-kit {
+  .rn-pagina-registro { max-width: 640px; margin: 0 auto; padding: 40px 20px 56px; display: grid; gap: 24px; }
+}
+.cab { position: relative; isolation: isolate; width: 100%; max-width: 640px; margin-inline: auto; display: grid; gap: 16px; }
+  .cab__foco {
+    position: absolute; inset: -160px -30vw auto; height: 520px; z-index: -1; pointer-events: none; filter: blur(20px); opacity: .7;
+    background: radial-gradient(50% 40% at 50% 0%, rgba(120, 200, 255, .32), transparent 70%);
+  }
+  .cab__titulo { margin: 0; font-family: var(--rn-fuente-titulos); font-weight: 800; font-size: clamp(2rem, 8.4vw, 3.2rem); line-height: 1.02; letter-spacing: -.02em; }
+  .cab__evento { margin: 0; color: var(--alq-hielo); font-weight: 600; font-size: .95rem; }
+  .cab__intro { border: 1px solid var(--alq-linea); border-radius: 18px; background: rgba(10, 22, 49, .6); padding: 0 18px; }
+  .cab__intro summary { cursor: pointer; list-style: none; padding: 14px 0; font-weight: 600; min-height: 48px; display: flex; align-items: center; justify-content: space-between; }
+  .cab__intro summary::-webkit-details-marker { display: none; }
+  .cab__intro summary::after { content: ""; width: 10px; height: 10px; border-right: 1.8px solid var(--rn-acento); border-bottom: 1.8px solid var(--rn-acento); transform: rotate(45deg) translateY(-3px); transition: transform .3s var(--alq-salida); }
+  .cab__intro[open] summary::after { transform: rotate(225deg) translateY(-3px); }
+  .cab__texto { display: grid; gap: 12px; padding-bottom: 18px; color: var(--rn-texto-suave); line-height: 1.65; }
+  .cab__texto p { margin: 0; }
+  .cab__prog { display: grid; gap: 8px; margin-top: 8px; }
+  .cab__prog-top { display: flex; justify-content: space-between; gap: 12px; font-size: .74rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--rn-texto-suave); }
+  .cab__barra { height: 6px; border-radius: 99px; background: var(--rn-borde); overflow: hidden; }
+  .cab__barra i { display: block; height: 100%; border-radius: 99px; background: var(--rn-acento); box-shadow: 0 0 12px var(--alq-luz); transition: width .45s var(--alq-salida); }
+  @media (prefers-reduced-motion: reduce) { .cab__barra i { transition: none; } }
