@@ -310,6 +310,8 @@ pub(crate) struct LandingRespuesta {
     consentimiento: Option<ConsentimientoDto>,
     pixel_recurso_id: Option<Uuid>,
     origen: Option<String>,
+    edicion_id: Option<Uuid>,
+    tiene_montaje_aprobado: bool,
     tiene_pagina: bool,
     pagina_aprobada: bool,
     publicada_en: Option<String>,
@@ -319,6 +321,7 @@ pub(crate) struct LandingRespuesta {
 }
 
 impl From<&VistaLanding> for LandingRespuesta {
+    /// Expone la edición observada en el historial y la disponibilidad del montaje sin enviar su contenido.
     fn from(l: &VistaLanding) -> Self {
         let d = &l.datos;
         Self {
@@ -355,7 +358,9 @@ impl From<&VistaLanding> for LandingRespuesta {
             pixel_recurso_id: d.pixel,
             origen: l.origen.clone(),
             tiene_pagina: l.archivo.is_some(),
-            pagina_aprobada: l.archivo.is_some() && l.archivo_aprobado == l.archivo,
+            edicion_id: l.archivo,
+            tiene_montaje_aprobado: l.archivo_aprobado.is_some() && l.montaje.is_some(),
+            pagina_aprobada: l.pagina_aprobada(),
             publicada_en: texto_de_hora(l.publicada_en),
             revision_estado: l.revision_estado.clone(),
             preguntas: l

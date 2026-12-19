@@ -206,6 +206,7 @@ async fn solo_guarda_la_edicion_revisada_y_el_original_no_admite_vista() {
         assert_eq!(d["en_edicion"], true);
         original(&contador, &app, &e, &otra, &ruta, d, esperado).await;
     }
+    assert_eq!(subir("text/html", html.into_bytes()).await.0, StatusCode::OK);
     recuperar(&contador, &app, &e, &otra, &ruta).await;
     disenos::auditar(&pool, &e, &campana).await;
     std::fs::remove_dir_all(dir).unwrap();
@@ -229,10 +230,16 @@ async fn recuperar(contador: &registro::Registro, app: &Router, e: &Equipo, otra
     assert_eq!(estados, [StatusCode::NO_CONTENT, StatusCode::CONFLICT]);
     let (_, actual, _) = pedir_como(app, admin, Method::GET, ruta, None).await;
     assert_eq!(actual["version"], previa["version"].as_i64().unwrap() + 1);
-    assert_eq!(actual["edicion_id"], previa["edicion_id"]);
+    assert_ne!(actual["edicion_id"], previa["edicion_id"]);
     assert_eq!(actual["datos"].as_array().unwrap().len(), 3);
     assert_eq!(actual["datos"][0]["en_edicion"], true);
     let landing = ruta.strip_suffix("/disenos").unwrap();
+    let campana = landing.strip_suffix("/landing").unwrap();
+    let (_, ficha, _) = pedir_como(app, admin, Method::GET, campana, None).await;
+    assert_eq!(ficha["version"], actual["version"]);
+    assert_eq!(ficha["landing"]["edicion_id"], actual["edicion_id"]);
+    assert_eq!(ficha["landing"]["origen"], "subida");
+    assert_eq!(ficha["landing"]["tiene_montaje_aprobado"], false);
     for salida in ["descargar", "vista-previa", "vista-previa?pagina=gracias"] {
         let (s, _) = crudo(
             app,

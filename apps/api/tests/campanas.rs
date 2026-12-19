@@ -1178,6 +1178,12 @@ async fn cambiar_el_html_no_hereda_la_publicacion_de_la_primera_version() {
     assert_eq!(s, StatusCode::OK, "{respuesta}");
     let nueva: Value = serde_json::from_str(&respuesta).unwrap();
     assert_eq!(nueva["pasos"]["actual"], 2);
+    // Aceptación: 039-R3
+    assert!(antes["landing"]["edicion_id"].is_string());
+    assert_ne!(nueva["landing"]["edicion_id"], antes["landing"]["edicion_id"]);
+    assert_eq!(antes["landing"]["pagina_aprobada"], true);
+    assert_eq!(nueva["landing"]["pagina_aprobada"], false);
+    assert_eq!(nueva["landing"]["tiene_montaje_aprobado"], true);
     // Una revisión empezada sobre el primer archivo termina cuando el segundo ya ocupa su lugar.
     {
         use campanas_application::{ErrorGuardar, GuardarCampanas, ports::RevisionDePagina};

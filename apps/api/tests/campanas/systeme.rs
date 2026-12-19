@@ -450,6 +450,10 @@ async fn comprobar_el_mapa_al_aprobar_y_al_inscribir() {
     let (s, v, _) = pedir(Method::POST, &usar, Some(disenos::edicion(&actual))).await;
     assert_eq!(s, StatusCode::NO_CONTENT, "{v}");
     assert_eq!(antes, ver().await);
+    let (_, recargada, _) = pedir(Method::GET, "", None).await;
+    assert_eq!(recargada["landing"]["edicion_id"], actual["edicion_id"]);
+    assert_eq!(recargada["landing"]["pagina_aprobada"], false);
+    assert_eq!(recargada["landing"]["tiene_montaje_aprobado"], true);
     assert_eq!(aprobar(mapa()).await.0, StatusCode::CONFLICT);
     let (s, v, _) = pedir(Method::POST, "/landing/revision", None).await;
     assert_eq!(s, StatusCode::OK, "{v}");

@@ -17645,6 +17645,10 @@
       },
       "LandingVista": {
         "type": "object",
+        "required": [
+          "edicion_id",
+          "tiene_montaje_aprobado"
+        ],
         "properties": {
           "titular": {
             "type": "string",
@@ -17708,11 +17712,24 @@
               "null"
             ]
           },
+          "edicion_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Archivo en edición observado por la ficha y el historial."
+          },
+          "tiene_montaje_aprobado": {
+            "type": "boolean",
+            "description": "Hay una importación aprobada con montaje disponible aunque se edite otra página."
+          },
           "tiene_pagina": {
             "type": "boolean"
           },
           "pagina_aprobada": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "La edición actual cuenta con una aprobación vigente para su ronda de revisión."
           },
           "publicada_en": {
             "type": [

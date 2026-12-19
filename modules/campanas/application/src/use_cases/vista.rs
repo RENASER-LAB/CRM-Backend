@@ -49,12 +49,19 @@ pub(super) fn revision_vigente(c: &VistaCampana, l: &VistaLanding, huella: &str)
         && !l.bloqueantes_abiertos
 }
 
+impl VistaLanding {
+    /// La ficha y los pasos exigen una aprobación de esta ronda aunque se recupere el mismo archivo.
+    pub fn pagina_aprobada(&self) -> bool {
+        self.archivo.is_some() && self.archivo_aprobado == self.archivo && self.aprobada_en.is_some()
+    }
+}
+
 /// Calcula los pasos; `pixel_de_cuenta` es el Pixel por defecto de la cuenta que anuncia.
 pub fn pasos_de(c: &VistaCampana, l: &VistaLanding, pixel_de_cuenta: bool) -> PasosVistos {
     let huella = huella_actual(c, l);
     let revisada = revision_vigente(c, l, &huella);
     let medicion = (l.datos.pixel.is_some() || pixel_de_cuenta) && l.datos.prefijo_eventos.is_some();
-    let aprobada = l.archivo.is_some() && l.archivo_aprobado == l.archivo && l.aprobada_en.is_some();
+    let aprobada = l.pagina_aprobada();
     let despues = |t: Option<time::OffsetDateTime>| matches!((t, l.aprobada_en), (Some(t), Some(a)) if aprobada && t >= a);
     let comprobaciones = Comprobaciones {
         abrio: despues(l.abrio_en),
