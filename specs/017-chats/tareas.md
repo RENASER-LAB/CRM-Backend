@@ -38,3 +38,10 @@ verificador independiente. Un commit por cada tarea terminada.
   (017-A49); la conversión `EstadoEntrega` ↔ `Entrega` en un solo lugar (`application/src/entrega.rs`).
 - [x] T20 Rama al día (`main`, `feature/fase-3-contactos`, `feature/usuarios-con-permiso`), `verificar.sh` y `e2e.sh` en 0, y subida.
 - [x] T23 Issue #28 (D16): el teléfono repetido de otra empresa es 409 `alta_no_disponible` para el Administrador y `ya_existe_en_otra_empresa` para admin-plataforma, sin lecturas que salten la seguridad por fila (017-A50).
+
+## Incidencia #105 · dos lectores de la cola de Chats
+
+El agente principal lleva el arreglo en `fix/105-concurrencia-chats`. A48 exige que arrendar, confirmar y reenviar
+puedan coincidir. Se comprueba también que un arriendo agotado y bloqueado no impida cerrar los demás ni entregar
+el pendiente, y que se recoja en la siguiente lectura. Se ejecutan `cargo test --locked -p crm-api --test chats_salida`
+con PostgreSQL 18, la verificación del arnés y el E2E local.
