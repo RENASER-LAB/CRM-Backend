@@ -6,6 +6,8 @@
 
 mod comun;
 mod comun_fase5;
+#[path = "campanas/disenos.rs"]
+mod disenos;
 #[path = "sentencias/registro.rs"]
 mod registro;
 #[path = "comun/render.rs"]
@@ -1034,6 +1036,16 @@ async fn la_pagina_cuenta_solo_campanas_visibles() {
         assert_eq!(s, StatusCode::CREATED, "{nueva}");
         if nombre == "Otra visible" {
             visible = nueva["id"].clone();
+        } else {
+            // Seguridad: el historial de diseños tampoco revela campañas de otra marca de la misma empresa.
+            let ruta = format!(
+                "{base}/campanas/{}/landing/disenos",
+                nueva["id"].as_str().unwrap()
+            );
+            assert_eq!(
+                pedir_como(&app, Some(&token), Method::GET, &ruta, None).await.0,
+                StatusCode::NOT_FOUND
+            );
         }
     }
     let ruta = format!("{base}/campanas?limite=1");
@@ -1145,6 +1157,7 @@ async fn cambiar_el_html_no_hereda_la_publicacion_de_la_primera_version() {
         tx.commit().await.unwrap();
         let obsoleta = RevisionDePagina {
             trabajo: None,
+            huella_generacion: None,
             archivo,
             estado: "sin_hallazgos",
             huella: "0".repeat(64),
@@ -1484,6 +1497,9 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     .await;
     assert_eq!(s, StatusCode::OK);
     assert!(gracias.contains("data-kit=\"gracias\""));
+    // Aceptación: 037-R1 037-R3 037-R5
+    // Seguridad: una cuenta ajena no guarda ni lee el ZIP, y el HTML descargado queda aislado.
+    let primera = disenos::primera(&app, &e, &ajeno, &c, &portada, &zip).await;
     // Aceptación: 031-R4
     for paso in ["pasos/enlace", "pasos/aprobar"] {
         let (s, r, _) = pedir_como(&app, Some(&e.admin), Method::POST, &format!("{c}/{paso}"), None).await;
@@ -1527,6 +1543,8 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     assert!(actual.contains("class=\"rn-claros "));
     let (_, vigente) = crudo(&app, Method::GET, &publico(""), None, None, vec![]).await;
     assert!(vigente == portada);
+    // Aceptación: 037-R2
+    disenos::segunda(&app, &e, &c, &primera).await;
     // Simula una caída tras confirmar el primer ZIP, antes de cerrar su reserva. La nueva edición debe seguir intacta.
     let id_inicial = t.rsplit('/').next().unwrap().parse::<Uuid>().unwrap();
     let mut tx = plataforma::bd::transaccion_de(&pool, empresa).await.unwrap();
@@ -1589,6 +1607,8 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     comprobar_fotos(&app, &pool, &dir, &e, &ruta, &ponente).await;
     cerrar.send(true).unwrap();
     trabajador.unwrap().await.unwrap();
+    // Aceptación: 037-R4
+    disenos::recuperar(&app, &e, &c, &publico(""), &portada).await;
     medir_generaciones(&app, &e.admin, &c, &t, &ponente).await;
     // Un pedido de la primera versión de ensayo solo se puede recuperar y repetir con su cuenta original.
     let vieja = Uuid::now_v7();
@@ -1610,6 +1630,8 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     let (s, r, _) = pedir_como(&app, Some(&coord), Method::POST, &ruta, Some(pedido)).await;
     assert_eq!(s, StatusCode::ACCEPTED, "{r}");
     assert_ne!(r["id"], original.to_string());
+    disenos::homonima(&app, &e, &campana, &primera).await;
+    disenos::auditar(&pool, &e, &campana).await;
     // La misma sesión deja de ser válida cuando su inicio ya pasó.
     let mut tx = plataforma::bd::transaccion_de(&pool, empresa).await.unwrap();
     let filas =
@@ -1629,6 +1651,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     )
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{r}");
+    disenos::fecha_pasada(&app, &e, &c).await;
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -1716,6 +1739,18 @@ async fn comprobar_fotos(
     tx.commit().await.unwrap();
     let (s, r, _) = enviar().await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{r}");
+    // Seguridad: una autorización vencida después de generar también impide guardar la foto.
+    if t["estado"] == "terminado" {
+        disenos::foto_vencida(app, e, c.strip_suffix("/generaciones").unwrap()).await;
+    }
+    let mut tx = plataforma::bd::transaccion_de(pool, empresa).await.unwrap();
+    sqlx::query("UPDATE anuncios.recursos SET permiso_vence_el=NULL WHERE empresa_id=$1 AND id=$2")
+        .bind(empresa.valor())
+        .bind(fotos[0])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
 }
 
 /// Mide las ocho operaciones sin el trabajador activo para contar únicamente el tráfico del pedido.
