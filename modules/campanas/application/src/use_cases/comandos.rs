@@ -910,7 +910,7 @@ where
         let clave = Clave::desde_texto(paso).ok_or(ErrorDeCampanas::NoExiste)?;
         let (campana, landing, pixel) = self.campanas.con_landing(actor, empresa, c, Uso::Cambio).await?;
         let montaje = if clave == Clave::Aprobar && landing.origen.as_deref() == Some("subida") {
-            Some(crate::systeme::preparar(&self.campanas.0.archivos, empresa, &campana, &landing, &mapa).await?)
+            Some(crate::systeme::preparar(&self.campanas.0.archivos, &self.campanas.0.productos, empresa, &campana, &landing, &mapa).await?)
         } else {
             if !mapa.is_empty() {
                 return Err(ErrorDeCampanas::Aprobacion(

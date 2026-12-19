@@ -30,7 +30,7 @@ use tracing_subscriber::layer::SubscriberExt;
 
 // 035 conserva el presupuesto previo y mide por separado lo que necesita una subida.
 // Cada lectura nueva es BEGIN, ámbito de empresa, SELECT y COMMIT. Una agenda cubre toda la lista.
-// La revisión comprueba dos veces la agenda y la ficha la consulta al responder. El candado y el INSERT
+// La revisión y la aprobación comprueban dos veces la agenda y la ficha la consulta al responder. El candado y el INSERT
 // de hallazgos usan la propia transacción. Descartar y aprobar también comprueban la versión bajo candado.
 const AGENDA: usize = 4;
 const ORIGINAL: usize = 4;
@@ -330,7 +330,7 @@ const TOPES: &[(&str, usize)] = &[
     ),
     (
         "POST /v1/empresas/{id}/campanas/{campana}/pasos/{paso} (aprobar)",
-        50 + 2 * AGENDA + ORIGINAL + 1,
+        50 + 3 * AGENDA + ORIGINAL + 1,
     ),
     (
         "POST /v1/empresas/{id}/campanas/{campana}/landing/revision/hallazgos/{hallazgo}/descartar",
@@ -338,7 +338,7 @@ const TOPES: &[(&str, usize)] = &[
     ),
     (
         "POST /v1/empresas/{id}/campanas/{campana}/landing/aprobar",
-        50 + 2 * AGENDA + ORIGINAL + 1,
+        50 + 3 * AGENDA + ORIGINAL + 1,
     ),
     (
         "GET /v1/empresas/{id}/campanas/{campana}/landing/html-final",

@@ -256,6 +256,7 @@ pub struct Aprobacion {
 /// Las dos rutas de aprobación aplican los mismos controles antes de acreditar el paso cinco.
 pub(crate) async fn preparar(
     f: &impl AnalizarSubidas,
+    productos: &impl LeerProductos,
     e: EmpresaId,
     c: &VistaCampana,
     l: &VistaLanding,
@@ -282,7 +283,12 @@ pub(crate) async fn preparar(
         return Err(ErrorDeCampanas::Aprobacion(motivos.join(" ")));
     }
     let ronda = l.revisada_en.ok_or(ErrorDeCampanas::Version)?;
-    let datos = inspeccionar(f, e, l, false).await?.montaje(c, l, mapa)?;
+    let datos = confirmar(
+        &l.agenda,
+        async { inspeccionar(f, e, l, false).await?.montaje(c, l, mapa) },
+        productos.agenda(e, c.producto),
+    )
+    .await?;
     Ok(Aprobacion {
         version: c.version,
         ronda,
@@ -325,4 +331,43 @@ pub struct Informe {
     pub hallazgos: Vec<Value>,
     pub opciones: Vec<String>,
     pub fechas: Agenda,
+}
+
+/// Espera a que termine el análisis antes de iniciar la segunda lectura, fuera del candado de escritura.
+async fn confirmar(
+    antes: &Agenda,
+    analisis: impl Future<Output = Result<Value, ErrorDeCampanas>>,
+    agenda: impl Future<Output = Result<Agenda, ErrorAlmacen>>,
+) -> Result<Value, ErrorDeCampanas> {
+    let datos = analisis.await?;
+    if *antes != agenda.await? {
+        return Err(ErrorDeCampanas::Aprobacion(
+            "Cambió la agenda durante la aprobación. Revisa la página de nuevo.".into(),
+        ));
+    }
+    Ok(datos)
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    /// Mismo id, nuevo horario entre la lectura inicial y el final del montaje.
+    #[tokio::test]
+    async fn una_reprogramacion_durante_el_analisis_no_se_aprueba() {
+        let id = Uuid::now_v7();
+        let t = OffsetDateTime::UNIX_EPOCH;
+        let antes = vec![(id, t)];
+        let hora = std::cell::Cell::new(t);
+        let resultado = confirmar(
+            &antes,
+            async {
+                hora.set(t + time::Duration::days(1));
+                Ok(json!({}))
+            },
+            async { Ok(vec![(id, hora.get())]) },
+        )
+        .await;
+        assert!(matches!(resultado, Err(ErrorDeCampanas::Aprobacion(_))));
+    }
 }
