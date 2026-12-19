@@ -25,8 +25,11 @@ fn ruta_segura(nombre: &str) -> bool {
         })
 }
 
-/// Valida todas las entradas antes de guardar el ZIP. Cuenta los bytes reales incluso si el directorio miente.
-fn portada(bytes: &[u8]) -> Result<Vec<u8>, ErrorArchivo> {
+/// Comprueba la estructura del paquete sin descomprimir el contenido de cada archivo.
+fn abrir(bytes: &[u8]) -> Result<ZipArchive<Cursor<&[u8]>>, ErrorArchivo> {
+    if bytes.len() > MAX_ZIP {
+        return Err(invalido());
+    }
     let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| invalido())?;
     if zip.len() > MAX_ENTRADAS
         || zip.has_duplicate_names()
@@ -37,23 +40,59 @@ fn portada(bytes: &[u8]) -> Result<Vec<u8>, ErrorArchivo> {
     {
         return Err(invalido());
     }
+    Ok(zip)
+}
+
+/// Verifica el nombre y las propiedades de cada entrada antes de leerla.
+fn validar_entrada(f: &zip::read::ZipFile<'_, Cursor<&[u8]>>, nombre: &str) -> Result<(), ErrorArchivo> {
+    if !ruta_segura(nombre)
+        || f.name_raw() != nombre.as_bytes()
+        || f.enclosed_name().is_none()
+        || f.is_symlink()
+        || f.encrypted()
+        || !matches!(
+            f.compression(),
+            CompressionMethod::Stored | CompressionMethod::Deflated
+        )
+    {
+        return Err(invalido());
+    }
+    Ok(())
+}
+
+/// El montaje recibe solo ZIP ya aprobados. Lee una entrada por nombre exacto y mantiene los topes por archivo.
+pub(crate) fn entrada_aprobada(bytes: &[u8], ruta: &str) -> Result<Vec<u8>, ErrorArchivo> {
+    let mut zip = abrir(bytes)?;
+    let f = zip.by_name(ruta).map_err(|_| invalido())?;
+    validar_entrada(&f, ruta)?;
+    let esperado = f.size();
+    let limite = if ruta == "index.html" {
+        MAX_PAGINA as u64
+    } else {
+        DESCOMPRIMIDO
+    };
+    if esperado > limite {
+        return Err(invalido());
+    }
+    let mut datos = Vec::new();
+    f.take(esperado + 1)
+        .read_to_end(&mut datos)
+        .map_err(|_| invalido())?;
+    if datos.len() as u64 != esperado {
+        return Err(invalido());
+    }
+    Ok(datos)
+}
+
+/// Valida todas las entradas antes de guardar el ZIP. Cuenta los bytes reales incluso si el directorio miente.
+fn portada(bytes: &[u8]) -> Result<Vec<u8>, ErrorArchivo> {
+    let mut zip = abrir(bytes)?;
     let mut disponible = DESCOMPRIMIDO;
     let mut html = Vec::new();
     for i in 0..zip.len() {
         let f = zip.by_index(i).map_err(|_| invalido())?;
         let nombre = f.name().map_err(|_| invalido())?;
-        if !ruta_segura(&nombre)
-            || f.name_raw() != nombre.as_bytes()
-            || f.enclosed_name().is_none()
-            || f.is_symlink()
-            || f.encrypted()
-            || !matches!(
-                f.compression(),
-                CompressionMethod::Stored | CompressionMethod::Deflated
-            )
-        {
-            return Err(invalido());
-        }
+        validar_entrada(&f, &nombre)?;
         let indice = nombre == "index.html";
         let limite = if indice {
             disponible.min(MAX_PAGINA as u64)
@@ -83,6 +122,11 @@ pub fn fuente(bytes: &[u8], tipo: &str) -> Result<String, ErrorArchivo> {
         "application/zip" if bytes.len() <= MAX_ZIP => portada(bytes)?,
         _ => return Err(invalido()),
     };
+    texto_html(datos)
+}
+
+/// El UTF-8 y las etiquetas se comprueban tanto en la importación como en la lectura individual.
+pub(crate) fn texto_html(datos: Vec<u8>) -> Result<String, ErrorArchivo> {
     let html = String::from_utf8(datos).map_err(|_| invalido())?;
     if html.contains('\0') || !html.contains('<') || !html.contains('>') {
         return Err(invalido());
@@ -149,5 +193,17 @@ mod pruebas {
         assert!(fuente(format!("{html}x").as_bytes(), "text/html").is_err());
         assert!(fuente(b"", "text/html").is_err());
         assert!(fuente(b"PK", "application/zip").is_err());
+    }
+
+    /// Un CRC incorrecto en otra entrada impide importar el ZIP. El acceso individual no recorre esa entrada.
+    #[test]
+    fn importa_todo_y_solo_descomprime_lo_pedido_al_servir() {
+        let mut bytes = paquete("media/foto.jpg", CompressionMethod::Stored);
+        let texto = b"<p>  Taller  </p>";
+        let foto = bytes.windows(texto.len()).rposition(|b| b == texto).unwrap();
+        bytes[foto] = b'!';
+        assert!(fuente(&bytes, "application/zip").is_err());
+        assert!(entrada_aprobada(&bytes, "media/foto.jpg").is_err());
+        assert_eq!(entrada_aprobada(&bytes, "index.html").unwrap(), texto);
     }
 }
