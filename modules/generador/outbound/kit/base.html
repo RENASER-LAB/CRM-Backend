@@ -145,9 +145,9 @@
 <style>@layer theme, base, rn-kit, components, utilities;
 {{ estilos|safe }}
 {% if acento %}:root { --rn-acento: #{{ acento }}; }{% endif %}
-{{ variantes|safe }}{% if ajustes_css %}
-{{ ajustes_css|safe }}{% endif %}
-</style>
+{{ variantes|safe }}
+</style>{% if ajustes_css %}
+<style data-rn-ajustes>{{ ajustes_css|safe }}</style>{% endif %}
 </head>
 <body><div class="alq">
 <header class="alq-barra">

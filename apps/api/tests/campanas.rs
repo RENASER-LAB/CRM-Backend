@@ -1567,7 +1567,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     assert_eq!(fin["estado"], "terminado", "{fin}");
     let (_, actual) = crudo(&app, Method::GET, &vista, None, Some(&e.admin), vec![]).await;
     assert!(actual.contains("class=\"rn-claros "));
-    assert!(actual.contains("--rn-acento:#abcdef"));
+    assert!(actual.contains("<style data-rn-ajustes>:root:root{--rn-acento:#abcdef}"));
     assert!(actual.contains("h1{font-size:42px !important}"));
     let (_, vigente) = crudo(&app, Method::GET, &publico(""), None, None, vec![]).await;
     assert!(vigente == portada);
