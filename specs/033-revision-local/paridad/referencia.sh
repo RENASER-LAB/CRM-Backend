@@ -6,8 +6,9 @@ origen=$(realpath "${1:?Indica la copia local verificada de landing-service con 
 mkdir -p target/b4
 destino=$(mktemp -d "$PWD/target/b4/referencia.XXXXXXXX")
 cp -a --reflink=auto "$origen"/{marca,contratos,sitio} "$destino/"
-cd "$destino/sitio"
+cd "$destino"
 sha256sum --check "$guia/origen.sha256"
+cd sitio
 export ASTRO_TELEMETRY_DISABLED=1 npm_config_offline=true RN_CRM_URL=''
 # El modo de ensayo siempre deshabilita el envío a terceros, incluso si hay configuración de entorno.
 compilar() {
