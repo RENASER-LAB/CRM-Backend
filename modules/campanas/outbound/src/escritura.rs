@@ -27,8 +27,7 @@ const SQL_CANDADO: &str =
 const SQL_EDITAR: &str = "UPDATE campanas.campanas SET producto_id = $3, fecha_evento_id = $4, cuenta_anuncios_id = $5,
         nombre = $6, frase = $7, inicia_en = $8, termina_en = $9, plantilla_confirmacion = $10, id_externo = $11, version = version + 1
     WHERE empresa_id = $1 AND id = $2";
-const SQL_SUBIR_VERSION: &str =
-    "UPDATE campanas.campanas SET version = version + 1 WHERE empresa_id = $1 AND id = $2";
+const SQL_SUBIR_VERSION: &str = "UPDATE campanas.campanas SET version = version + 1 WHERE empresa_id = $1 AND id = $2 RETURNING id_externo IS NOT NULL";
 const SQL_LANDING: &str = "INSERT INTO campanas.landings (empresa_id, campana_id, titular, descripcion, registro, link_pago,
         dominio_url, ruta_url, direccion, prefijo_eventos, etapas, filtro, puntaje_minimo, consentimiento, pixel_recurso_id)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::jsonb, $12, $13, $14::text::jsonb, $15)
@@ -391,10 +390,10 @@ impl GuardarCampanas for EscrituraCampanasPg {
         let ops = plan_de_preguntas(estado, &activas, preguntas)?;
         let ahora = OffsetDateTime::now_utc();
         let (retiradas, creadas) = aplicar_preguntas(&mut tx, empresa, campana, &ops, ahora).await?;
-        sqlx::query(SQL_SUBIR_VERSION)
+        let vinculada: bool = sqlx::query_scalar(SQL_SUBIR_VERSION)
             .bind(empresa.valor())
             .bind(campana.valor())
-            .execute(&mut *tx)
+            .fetch_one(&mut *tx)
             .await
             .map_err(error_almacen)?;
         let despues = json!({"registro": l.registro.como_texto(), "preguntas": preguntas.len(), "retiradas": retiradas,
@@ -409,7 +408,12 @@ impl GuardarCampanas for EscrituraCampanasPg {
             despues,
         )
         .await?;
-        if l.consentimiento.is_some() {
+        // La publicación despierta los avisos del borrador. Una página web no declara permisos para Meta.
+        if vinculada
+            && estado == EstadoCampana::Publicada
+            && l.registro == Registro::Formulario
+            && l.consentimiento.is_some()
+        {
             self.reprocesar(&mut tx, empresa).await?;
         }
         tx.commit().await.map_err(error_almacen)?;
