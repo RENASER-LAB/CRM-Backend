@@ -31,6 +31,7 @@ fn campana() -> CampanaId {
 #[derive(Default)]
 struct CampanasFalsas {
     solo_email: bool,
+    manual: bool,
     pruebas: AtomicU32,
     marcas_invalidas: AtomicU32,
 }
@@ -95,8 +96,8 @@ impl Campanas for CampanasFalsas {
                 .iter()
                 .map(|(id, v)| (PreguntaId::desde(*id), v.clone()))
                 .collect(),
-            calificado: e.completo.then_some(!no),
-            puntaje: e.completo.then_some(0),
+            calificado: (e.completo && !self.manual).then_some(!no),
+            puntaje: (e.completo && !self.manual).then_some(0),
         })
     }
     async fn validar_prueba(
@@ -571,6 +572,36 @@ async fn trampa_version_codigo_y_tope() {
         limitado.recibir(pedido(Uuid::now_v7(), false, "987654321")).await,
         Err(ErrorRecepcion::Demasiados { .. })
     ));
+}
+
+/// La misma solicitud conserva el resultado original aunque la regla aparezca o desaparezca entre intentos.
+#[tokio::test]
+async fn reintento_con_regla_recuperada_o_ausente_respeta_el_primer_resultado() {
+    // Aceptación: 024-A49
+    // Seguridad: recuperar el paquete en un reintento nunca califica una inscripción dejada para revisión.
+    for (manual, interrumpido) in [(true, false), (false, false), (true, true), (false, true)] {
+        let mut s = servicio();
+        let id = Uuid::now_v7();
+        s.campanas.manual = manual;
+        let esperado = if manual { (0, 0, 0) } else { (1, 2, 1) };
+        if interrumpido {
+            s.seguimiento.fallo = Some(ErrorEntrega::Almacen(ErrorAlmacen::NoDisponible));
+            assert!(s.recibir(pedido(id, true, "987654321")).await.is_err());
+            assert!(!recuperacion(&s, id).unwrap().1);
+            s.seguimiento.fallo = None;
+        } else {
+            s.recibir(pedido(id, true, "987654321")).await.unwrap();
+            assert_eq!(efectos(&s), esperado);
+        }
+        s.campanas.manual = !manual;
+        s.recibir(pedido(id, true, "987654321")).await.unwrap();
+        assert_eq!(efectos(&s), esperado);
+        assert_eq!(s.seguimiento.leads.lock().unwrap().len(), 1);
+        assert_eq!(
+            s.recibir(pedido(id, true, "987654322")).await,
+            Err(ErrorRecepcion::RegistroNuevo)
+        );
+    }
 }
 
 /// Un reintento no puede reescribir la calificación usada por el receptor para sus efectos.

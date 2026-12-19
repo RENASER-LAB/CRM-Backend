@@ -119,8 +119,8 @@ impl RegistroValidado {
             .collect()
     }
 
-    /// Vincula la clave de registro al envío validado. Cambiar de IP o de campaña de atribución al reintentar no lo invalida.
-    fn huella(&self) -> String {
+    /// Contrasta los mismos datos del envío con la decisión del primer intento, incluida en los cierres anteriores.
+    fn huella(&self, calificado: Option<bool>) -> String {
         hash(
             &serde_json::json!([
                 self.empresa,
@@ -132,17 +132,17 @@ impl RegistroValidado {
                 self.respuestas,
                 self.consentimiento_version,
                 self.consentimiento_cubre,
-                self.calificado,
+                calificado,
                 self.plantilla
             ])
             .to_string(),
         )
     }
 
-    /// Una repetición usa los datos originales mientras la fila esté abierta. Al cerrar se conserva solo la huella del envío.
-    fn contrastar(&self, anterior: &str) -> Result<Option<Self>, ErrorRecepcion> {
+    /// Una repetición usa los datos originales mientras la fila esté abierta. El cierre conserva la huella y la decisión original.
+    fn contrastar(&mut self, anterior: &str) -> Result<Option<Self>, ErrorRecepcion> {
         if let Ok(original) = serde_json::from_str::<Self>(anterior) {
-            return if original.huella() == self.huella() {
+            return if original.huella(original.calificado) == self.huella(original.calificado) {
                 Ok(Some(original))
             } else {
                 Err(ErrorRecepcion::RegistroNuevo)
@@ -150,8 +150,18 @@ impl RegistroValidado {
         }
         let cierre: serde_json::Value = serde_json::from_str(anterior)
             .map_err(|_| ErrorAlmacen::Interno("recuperación de registro ilegible".into()))?;
-        if cierre["huella"].as_str() != Some(self.huella().as_str()) {
+        let calificado = match cierre.get("calificado") {
+            Some(serde_json::Value::Bool(valor)) => Some(*valor),
+            Some(serde_json::Value::Null) => None,
+            _ => return Err(ErrorAlmacen::Interno("falta la decisión original del registro".into()).into()),
+        };
+        if cierre["huella"].as_str() != Some(self.huella(calificado).as_str()) {
             return Err(ErrorRecepcion::RegistroNuevo);
+        }
+        // El lead ya conserva su puntaje. Una evaluación distinta no lo sustituye ni dispara efectos nuevos.
+        if self.calificado != calificado {
+            self.calificado = calificado;
+            self.puntaje = None;
         }
         match cierre["resultado"].as_str() {
             Some("hecho") => Ok(None),
@@ -166,7 +176,7 @@ impl RegistroValidado {
     /// Guarda la huella y el motivo para reconocer un reintento. Del campo inválido solo queda el nombre (A27, R39).
     fn sin_datos(&self, resultado: &str, error: Option<&ErrorRecepcion>) -> String {
         let mut cierre = serde_json::json!({"registro_id": self.registro_id, "campana": self.campana,
-            "calificado": self.calificado, "resultado": resultado, "huella": self.huella()});
+            "calificado": self.calificado, "resultado": resultado, "huella": self.huella(self.calificado)});
         if let Some(ErrorRecepcion::DatoInvalido { campo, .. }) = error {
             cierre["campo"] = serde_json::json!(campo);
         }

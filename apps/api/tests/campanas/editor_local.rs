@@ -502,9 +502,17 @@ pub(super) async fn transicion(
         );
         cuerpo["calificado"] = json!(true);
         cuerpo["puntaje"] = json!(99);
-        for _ in 0..2 {
+        for intento in 0..2 {
+            if intento == 1 {
+                // El veredicto no cambia por perder o recuperar el ZIP entre dos envíos idénticos.
+                if estado == "vigente" {
+                    std::fs::remove_file(&archivo).unwrap();
+                } else {
+                    std::fs::write(&archivo, &bytes).unwrap();
+                }
+            }
             let (s, r, _) = pedir_como(app, None, Method::POST, &receptor, Some(cuerpo.clone())).await;
-            assert_eq!(s, StatusCode::ACCEPTED, "{estado} {r}");
+            assert_eq!(s, StatusCode::ACCEPTED, "{estado} {intento} {r}");
         }
         let mut tx = plataforma::bd::transaccion_de(pool, empresa).await.unwrap();
         let filas:Vec<(Option<bool>,Option<i32>,i64)>=sqlx::query_as(
