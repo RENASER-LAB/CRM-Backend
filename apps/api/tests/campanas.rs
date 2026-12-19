@@ -1156,6 +1156,7 @@ async fn cambiar_el_html_no_hereda_la_publicacion_de_la_primera_version() {
         .unwrap();
         tx.commit().await.unwrap();
         let obsoleta = RevisionDePagina {
+            version_generada: None,
             trabajo: None,
             huella_generacion: None,
             archivo,
@@ -1632,6 +1633,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     assert_ne!(r["id"], original.to_string());
     disenos::homonima(&app, &e, &campana, &primera).await;
     disenos::auditar(&pool, &e, &campana).await;
+    disenos::misma_edicion(&app, &pool, &e, &c, &ponente).await;
     // La misma sesión deja de ser válida cuando su inicio ya pasó.
     let mut tx = plataforma::bd::transaccion_de(&pool, empresa).await.unwrap();
     let filas =

@@ -346,3 +346,92 @@ pub(super) async fn cambio_de_titulo(app: &Router, e: &Equipo, c: &str) {
     let (s, r, _) = pedir_como(app, admin, Method::POST, &format!("{c}/landing/revision"), None).await;
     assert_eq!(s, StatusCode::CONFLICT, "{r}");
 }
+
+/// Orden A, A. Una revisión confirmada antes de elegir queda anulada y la que termina después debe fallar.
+pub(super) async fn misma_edicion(app: &Router, pool: &super::PgPool, e: &Equipo, c: &str, ponente: &Value) {
+    use campanas_application::{ErrorGuardar, GuardarCampanas, ports::RevisionDePagina};
+    let empresa = kernel::EmpresaId::desde(e.empresa.parse().unwrap());
+    let id = kernel::CampanaId::desde(c.rsplit('/').next().unwrap().parse().unwrap());
+    let admin = Some(e.admin.as_str());
+    let ruta = format!("{c}/landing/disenos");
+    let (_, previa, _) = pedir_como(app, admin, Method::GET, &ruta, None).await;
+    let actual = previa["datos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["en_edicion"] == true)
+        .unwrap();
+    let usar = format!("{ruta}/{}/usar", actual["id"].as_str().unwrap());
+    let anterior = RevisionDePagina {
+        version_generada: Some(previa["version"].as_i64().unwrap() as i32),
+        trabajo: None,
+        huella_generacion: None,
+        archivo: previa["edicion_id"].as_str().unwrap().parse().unwrap(),
+        estado: "sin_hallazgos",
+        huella: "0".repeat(64),
+        ahora: time::OffsetDateTime::now_utc(),
+    };
+    let (s, r, _) = pedir_como(app, admin, Method::POST, &usar, Some(edicion(&previa))).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
+    let (_, despues, _) = pedir_como(app, admin, Method::GET, &ruta, None).await;
+    assert_eq!(despues["edicion_id"], previa["edicion_id"]);
+    assert_eq!(despues["version"], previa["version"].as_i64().unwrap() + 1);
+    let (_, ficha, _) = pedir_como(app, admin, Method::GET, c, None).await;
+    assert_eq!(
+        ficha["pasos"]["actual"], 2,
+        "la revisión anterior sobrevivió al uso"
+    );
+    let guardar = campanas_outbound::EscrituraCampanasPg::nuevo(pool.clone());
+    let resultado = guardar
+        .revisar(&kernel::Autor::sistema(), empresa, id, &anterior)
+        .await;
+    assert!(
+        matches!(resultado, Err(ErrorGuardar::Version)),
+        "se aceptó una revisión tardía de la misma página"
+    );
+
+    // Seguridad: los datos externos pueden cambiar tanto antes de revisar como antes de aprobar.
+    let producto: Uuid = ficha["producto_id"].as_str().unwrap().parse().unwrap();
+    let cambios = [
+        (
+            "permiso",
+            ponente["id"].as_str().unwrap().parse().unwrap(),
+            "UPDATE anuncios.recursos SET tiene_permiso=$3 WHERE empresa_id=$1 AND id=$2",
+        ),
+        (
+            "precio",
+            producto,
+            "UPDATE ventas.productos SET precio=precio+CASE WHEN $3 THEN -1 ELSE 1 END WHERE empresa_id=$1 AND id=$2",
+        ),
+        (
+            "sesión",
+            producto,
+            "UPDATE eventos.fechas_evento SET inicia_en=inicia_en+CASE WHEN $3 THEN interval '-1 hour' ELSE interval '1 hour' END WHERE empresa_id=$1 AND producto_id=$2",
+        ),
+    ];
+    let cambiar = |sql: &'static str, id: Uuid, restaurar: bool| async move {
+        let mut tx = plataforma::bd::transaccion_de(pool, empresa).await.unwrap();
+        let r = sqlx::query(sql)
+            .bind(empresa.valor())
+            .bind(id)
+            .bind(restaurar)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(r.rows_affected(), 1);
+        tx.commit().await.unwrap();
+    };
+    let revisar = format!("{c}/landing/revision");
+    let aprobar = format!("{c}/pasos/aprobar");
+    for (ruta, esperado) in [(&revisar, 5), (&aprobar, 6)] {
+        for (campo, id, sql) in cambios {
+            cambiar(sql, id, false).await;
+            let (s, r, _) = pedir_como(app, admin, Method::POST, ruta, None).await;
+            cambiar(sql, id, true).await;
+            assert_eq!(s, StatusCode::CONFLICT, "{ruta} ignoró el cambio de {campo} {r}");
+        }
+        let (s, r, _) = pedir_como(app, admin, Method::POST, ruta, None).await;
+        assert_eq!(s, StatusCode::OK, "{r}");
+        assert_eq!(r["pasos"]["actual"], esperado);
+    }
+}
