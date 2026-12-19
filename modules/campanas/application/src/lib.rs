@@ -13,8 +13,8 @@ pub use ports::{
     VistaLanding,
 };
 pub use use_cases::comandos::{
-    CambioDeCampana, ComandosCampanas, DatosNuevaCampana, EnlaceDePrueba, MAX_PAGINA, PedidoConsentimiento,
-    PedidoLanding, PedidoPregunta, PuertosComandos, ServicioComandosCampanas,
+    CambioDeCampana, ComandosCampanas, ControlDeLanding, DatosNuevaCampana, EnlaceDePrueba, MAX_PAGINA,
+    PedidoConsentimiento, PedidoLanding, PedidoPregunta, PuertosComandos, ServicioComandosCampanas,
 };
 pub use use_cases::consultas::{ConsultasCampanas, Ficha, ResumenCampana, ServicioConsultasCampanas};
 pub use use_cases::error::ErrorDeCampanas;

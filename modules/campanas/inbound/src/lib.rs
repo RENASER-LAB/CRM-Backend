@@ -11,13 +11,16 @@ mod publicas;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post};
-use campanas_application::{ComandosCampanas, ConsultasCampanas, MAX_PAGINA, PaginasPublicas};
+use campanas_application::{
+    ComandosCampanas, ConsultasCampanas, ControlDeLanding, MAX_PAGINA, PaginasPublicas,
+};
 use std::sync::Arc;
 
 /// Las rutas con sesión de campañas.
-pub fn rutas<C: ComandosCampanas + 'static, Q: ConsultasCampanas + 'static>(
+pub fn rutas<C: ComandosCampanas + 'static, Q: ConsultasCampanas + 'static, T: ControlDeLanding + 'static>(
     comandos: Arc<C>,
     consultas: Arc<Q>,
+    control: Arc<T>,
 ) -> Router {
     let estado = (comandos, Arc::clone(&consultas));
     let escritura = Router::new()
@@ -32,10 +35,6 @@ pub fn rutas<C: ComandosCampanas + 'static, Q: ConsultasCampanas + 'static>(
         .route(
             "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing",
             axum::routing::put(comandos::guardar_landing::<C, Q>),
-        )
-        .route(
-            "/v1/empresas/{empresa_id}/campanas/{campana_id}/pasos/{paso}",
-            post(comandos::completar_paso::<C, Q>),
         )
         .route(
             "/v1/empresas/{empresa_id}/campanas/{campana_id}/prueba",
@@ -57,11 +56,17 @@ pub fn rutas<C: ComandosCampanas + 'static, Q: ConsultasCampanas + 'static>(
             "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/pagina",
             post(comandos::subir_pagina::<C, Q>).layer(DefaultBodyLimit::max(MAX_PAGINA)),
         )
+        .with_state(estado);
+    let controles = Router::new()
+        .route(
+            "/v1/empresas/{empresa_id}/campanas/{campana_id}/pasos/{paso}",
+            post(comandos::completar_paso::<T, Q>),
+        )
         .route(
             "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/revision",
-            post(comandos::revisar::<C, Q>),
+            post(comandos::revisar::<T, Q>),
         )
-        .with_state(estado);
+        .with_state((control, Arc::clone(&consultas)));
     let lectura = Router::new()
         .route("/v1/empresas/{empresa_id}/campanas", get(consultas::listar::<Q>))
         .route(
@@ -77,7 +82,7 @@ pub fn rutas<C: ComandosCampanas + 'static, Q: ConsultasCampanas + 'static>(
             get(consultas::revision::<Q>),
         )
         .with_state(consultas);
-    escritura.merge(lectura)
+    escritura.merge(controles).merge(lectura)
 }
 
 /// Las rutas públicas de la landing, sin sesión: `GET /l/{codigo}/` (y `/l/{codigo}` e `index.html`) con la página aprobada.

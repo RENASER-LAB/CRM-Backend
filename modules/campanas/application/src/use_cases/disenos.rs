@@ -117,19 +117,16 @@ where
             AccionDiseno::Guardar(_) => None,
             AccionDiseno::Usar(id) => Some(*id),
         };
-        let origen = self
-            .campanas
-            .0
-            .guardar
-            .origen(empresa, campana, diseno, edicion.archivo)
-            .await?;
-        let material = self
-            .material
-            .material(actor, empresa, campana, origen.trabajo)
-            .await?;
-        if origen.huella_generacion != huella_del_kit(&c, &l, &material) {
-            return Err(ErrorDeCampanas::Version);
-        }
+        verificar(
+            (&self.campanas.0.guardar, &self.material),
+            actor,
+            empresa,
+            &c,
+            &l,
+            diseno,
+            true,
+        )
+        .await?;
         self.campanas
             .0
             .guardar
@@ -148,4 +145,27 @@ where
             .await?;
         Ok(())
     }
+}
+
+/// Relee el material de la entrega al guardar o usar. Revisar y aprobar conservan sus permisos y solo comprueban diseños guardados.
+pub(super) async fn verificar(
+    (guardar, material): (&impl GuardarDisenos, &impl MaterialDiseno),
+    actor: &Actor,
+    empresa: EmpresaId,
+    c: &crate::VistaCampana,
+    l: &crate::VistaLanding,
+    diseno: Option<uuid::Uuid>,
+    generar: bool,
+) -> Result<(), ErrorDeCampanas> {
+    if !generar && l.huella_guardada.is_none() {
+        return Ok(());
+    }
+    let origen = guardar.origen(empresa, c.id, diseno, l.archivo).await?;
+    let datos = material
+        .material(actor, empresa, c.id, origen.trabajo, generar)
+        .await?;
+    if origen.huella_generacion != huella_del_kit(c, l, &datos) {
+        return Err(ErrorDeCampanas::Version);
+    }
+    Ok(())
 }

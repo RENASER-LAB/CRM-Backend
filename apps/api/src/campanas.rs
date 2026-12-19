@@ -180,6 +180,7 @@ impl campanas_application::disenos::MaterialDiseno for MaterialDelKit {
         empresa: EmpresaId,
         campana: kernel::CampanaId,
         trabajo: Uuid,
+        generar: bool,
     ) -> Result<String, campanas_application::ErrorDeCampanas> {
         use campanas_application::ErrorDeCampanas;
         use generador_application::{Destino, Error, Puertos};
@@ -195,7 +196,7 @@ impl campanas_application::disenos::MaterialDiseno for MaterialDelKit {
         let puertos = &self.0.0;
         let anterior = puertos.ver(destino, trabajo).await.map_err(error)?;
         let actual = puertos
-            .material(actor, destino, Some(&anterior.seleccion), true)
+            .material(actor, destino, Some(&anterior.seleccion), generar)
             .await
             .map_err(error)?;
         Ok(actual.contexto.to_string())
@@ -335,6 +336,10 @@ pub fn servicios_de_campanas(
         http,
     }
     .iniciar(config, apagado, Arc::clone(&actualizar));
+    let controles = Arc::new(campanas_application::disenos::ComandosDisenos {
+        campanas: Arc::clone(&comandos_campanas),
+        material,
+    });
     let protegidas = Router::new()
         .merge(avisos)
         .merge(anuncios_inbound::rutas_pixel(pixeles))
@@ -342,10 +347,7 @@ pub fn servicios_de_campanas(
         .merge(rutas_generador)
         .merge(anuncios_inbound::rutas(comandos_anuncios, consultas_anuncios))
         .merge(campanas_inbound::rutas_disenos(
-            Arc::new(campanas_application::disenos::ComandosDisenos {
-                campanas: Arc::clone(&comandos_campanas),
-                material,
-            }),
+            Arc::clone(&controles),
             campanas_application::disenos::ConsultasDisenos {
                 consultas: Arc::clone(&consultas_campanas),
                 leer: campanas_outbound::HistorialPg {
@@ -354,7 +356,11 @@ pub fn servicios_de_campanas(
                 },
             },
         ))
-        .merge(campanas_inbound::rutas(comandos_campanas, consultas_campanas));
+        .merge(campanas_inbound::rutas(
+            comandos_campanas,
+            consultas_campanas,
+            controles,
+        ));
     let publicas = Router::new()
         .merge(receptor_meta)
         .merge(campanas_inbound::rutas_publicas(publico))

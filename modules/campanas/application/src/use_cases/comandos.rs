@@ -127,19 +127,6 @@ pub trait ComandosCampanas: Send + Sync {
         c: CampanaId,
         html: Vec<u8>,
     ) -> impl Future<Output = Result<(), ErrorDeCampanas>> + Send;
-    fn revisar(
-        &self,
-        actor: &Actor,
-        empresa: EmpresaId,
-        c: CampanaId,
-    ) -> impl Future<Output = Result<(), ErrorDeCampanas>> + Send;
-    fn completar_paso(
-        &self,
-        actor: &Actor,
-        empresa: EmpresaId,
-        c: CampanaId,
-        paso: &str,
-    ) -> impl Future<Output = Result<(), ErrorDeCampanas>> + Send;
     fn comprobar(
         &self,
         actor: &Actor,
@@ -620,61 +607,6 @@ where
         Ok(())
     }
 
-    /// Revisa la página vigente. En B1 todavía no hay detectores (llegan con la subida de Systeme.io, B5, y el generador, B2):
-    /// la revisión queda `sin_hallazgos` con la huella de hoy, así un cambio de evento o de preguntas la deja vieja (A50).
-    async fn revisar(&self, actor: &Actor, empresa: EmpresaId, c: CampanaId) -> Result<(), ErrorDeCampanas> {
-        let (campana, landing, _) = self.con_landing(actor, empresa, c, Uso::Cambio).await?;
-        if landing
-            .huella_guardada
-            .as_ref()
-            .is_some_and(|h| h != &disenos::compatibilidad(&campana, &landing))
-        {
-            return Err(ErrorDeCampanas::Version);
-        }
-        let revision = crate::ports::RevisionDePagina {
-            version_generada: (landing.origen.as_deref() == Some("generador")).then_some(campana.version),
-            trabajo: None,
-            huella_generacion: None,
-            archivo: landing.archivo.ok_or(ErrorCampanas::PasoFueraDeOrden(1))?,
-            huella: huella_actual(&campana, &landing),
-            estado: "sin_hallazgos",
-            ahora: self.0.entorno.ahora(),
-        };
-        Ok(self
-            .0
-            .guardar
-            .revisar(&Autor::equipo(actor), empresa, c, &revision)
-            .await?)
-    }
-
-    /// Completa el paso 4 o el 5 si es el que toca (409 `paso_fuera_de_orden` si no).
-    async fn completar_paso(
-        &self,
-        actor: &Actor,
-        empresa: EmpresaId,
-        c: CampanaId,
-        paso: &str,
-    ) -> Result<(), ErrorDeCampanas> {
-        let clave = Clave::desde_texto(paso).ok_or(ErrorDeCampanas::NoExiste)?;
-        let (campana, landing, pixel) = self.con_landing(actor, empresa, c, Uso::Cambio).await?;
-        pasos_de(&campana, &landing, pixel).pasos.puede_completar(clave)?;
-        let quien = persona(actor)?;
-        let ahora = self.0.entorno.ahora();
-        let archivo = (clave == Clave::Aprobar).then_some(landing.archivo).flatten();
-        let paso = PasoCompletado {
-            version_generada: (landing.origen.as_deref() == Some("generador")).then_some(campana.version),
-            quien,
-            paso: clave,
-            archivo,
-            ahora,
-        };
-        Ok(self
-            .0
-            .guardar
-            .completar_paso(&Autor::equipo(actor), empresa, c, &paso)
-            .await?)
-    }
-
     /// Marca «Se abrió» (el CRM comprueba que sirve la página aprobada en su link) o «Ya lo vi en Meta».
     async fn comprobar(
         &self,
@@ -777,3 +709,112 @@ mod generacion;
 
 #[path = "disenos.rs"]
 pub(super) mod disenos;
+
+/// La revisión y la aprobación tienen acceso al material del generador sin crear una dependencia circular.
+pub trait ControlDeLanding: Send + Sync {
+    fn revisar(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        c: CampanaId,
+    ) -> impl Future<Output = Result<(), ErrorDeCampanas>> + Send;
+    fn completar_paso(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        c: CampanaId,
+        paso: &str,
+    ) -> impl Future<Output = Result<(), ErrorDeCampanas>> + Send;
+}
+
+impl<G, L, E, M, P, A, F, X, R> ControlDeLanding
+    for crate::disenos::ComandosDisenos<ServicioComandosCampanas<G, L, E, M, P, A, F, X>, R>
+where
+    R: crate::disenos::MaterialDiseno,
+    G: GuardarCampanas + crate::disenos::GuardarDisenos,
+    L: LeerCampanas,
+    E: ConsultaEmpresa,
+    M: LeerMarcasVisibles,
+    P: LeerProductos,
+    A: LeerAnuncios,
+    F: ArchivosDePagina,
+    X: Entorno,
+{
+    /// La revisión de un diseño recuperado contrasta la entrega original con el material disponible hoy.
+    async fn revisar(&self, actor: &Actor, empresa: EmpresaId, c: CampanaId) -> Result<(), ErrorDeCampanas> {
+        let (campana, landing, _) = self.campanas.con_landing(actor, empresa, c, Uso::Cambio).await?;
+        if landing
+            .huella_guardada
+            .as_ref()
+            .is_some_and(|h| h != &disenos::compatibilidad(&campana, &landing))
+        {
+            return Err(ErrorDeCampanas::Version);
+        }
+        disenos::verificar(
+            (&self.campanas.0.guardar, &self.material),
+            actor,
+            empresa,
+            &campana,
+            &landing,
+            None,
+            false,
+        )
+        .await?;
+        let revision = crate::ports::RevisionDePagina {
+            version_generada: (landing.origen.as_deref() == Some("generador")).then_some(campana.version),
+            trabajo: None,
+            huella_generacion: None,
+            archivo: landing.archivo.ok_or(ErrorCampanas::PasoFueraDeOrden(1))?,
+            huella: huella_actual(&campana, &landing),
+            estado: "sin_hallazgos",
+            ahora: self.campanas.0.entorno.ahora(),
+        };
+        Ok(self
+            .campanas
+            .0
+            .guardar
+            .revisar(&Autor::equipo(actor), empresa, c, &revision)
+            .await?)
+    }
+
+    /// Completa el paso 4 o el 5 si es el que toca (409 `paso_fuera_de_orden` si no).
+    async fn completar_paso(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        c: CampanaId,
+        paso: &str,
+    ) -> Result<(), ErrorDeCampanas> {
+        let clave = Clave::desde_texto(paso).ok_or(ErrorDeCampanas::NoExiste)?;
+        let (campana, landing, pixel) = self.campanas.con_landing(actor, empresa, c, Uso::Cambio).await?;
+        pasos_de(&campana, &landing, pixel).pasos.puede_completar(clave)?;
+        let quien = persona(actor)?;
+        if clave == Clave::Aprobar {
+            disenos::verificar(
+                (&self.campanas.0.guardar, &self.material),
+                actor,
+                empresa,
+                &campana,
+                &landing,
+                None,
+                false,
+            )
+            .await?;
+        }
+        let ahora = self.campanas.0.entorno.ahora();
+        let archivo = (clave == Clave::Aprobar).then_some(landing.archivo).flatten();
+        let paso = PasoCompletado {
+            version_generada: (landing.origen.as_deref() == Some("generador")).then_some(campana.version),
+            quien,
+            paso: clave,
+            archivo,
+            ahora,
+        };
+        Ok(self
+            .campanas
+            .0
+            .guardar
+            .completar_paso(&Autor::equipo(actor), empresa, c, &paso)
+            .await?)
+    }
+}

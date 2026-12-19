@@ -8,7 +8,7 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::IntoResponse;
-use campanas_application::{ComandosCampanas, ConsultasCampanas};
+use campanas_application::{ComandosCampanas, ConsultasCampanas, ControlDeLanding};
 use kernel::{Actor, CampanaId, EmpresaId};
 use plataforma::http::{ActorActual, ErrorHttp, JsonValido, RutaValida};
 use std::sync::Arc;
@@ -91,7 +91,7 @@ pub(crate) async fn subir_pagina<C: ComandosCampanas, Q: ConsultasCampanas>(
 }
 
 /// `POST …/landing/revision`: revisa la página vigente.
-pub(crate) async fn revisar<C: ComandosCampanas, Q: ConsultasCampanas>(
+pub(crate) async fn revisar<C: ControlDeLanding, Q: ConsultasCampanas>(
     State((c, q)): State<Estado<C, Q>>,
     ActorActual(actor): ActorActual,
     RutaValida((empresa, campana)): RutaValida<(Uuid, Uuid)>,
@@ -102,7 +102,7 @@ pub(crate) async fn revisar<C: ComandosCampanas, Q: ConsultasCampanas>(
 }
 
 /// `POST …/pasos/{paso}`: completa el paso 4 (`enlace`) o el 5 (`aprobar`) si es el que toca.
-pub(crate) async fn completar_paso<C: ComandosCampanas, Q: ConsultasCampanas>(
+pub(crate) async fn completar_paso<C: ControlDeLanding, Q: ConsultasCampanas>(
     State((c, q)): State<Estado<C, Q>>,
     ActorActual(actor): ActorActual,
     RutaValida((empresa, campana, paso)): RutaValida<(Uuid, Uuid, String)>,

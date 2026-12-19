@@ -57,6 +57,7 @@ pub trait MaterialDiseno: Send + Sync {
         empresa: EmpresaId,
         campana: CampanaId,
         trabajo: Uuid,
+        generar: bool,
     ) -> impl Future<Output = Result<String, ErrorDeCampanas>> + Send;
 }
 
