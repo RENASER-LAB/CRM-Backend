@@ -146,3 +146,72 @@
   </section>
 </main>
 {% endmacro %}
+
+{# La respuesta de revisión de seguimiento.js retira ambos resultados y mantiene solo el aviso. #}
+{% macro TituloGracias(base, titulo) %}
+<h1 id="revision" class="{{ 'rn-gracias__titulo' if base else 'gracias__titulo' }}">
+  <span>Recibimos tus datos. Tu registro está pendiente de revisión</span>
+  <span><span data-rn-gracias="ok">{% if base %}{{ titulo or 'Felicidades. Ya casi estás a bordo.' }}{% else %}Felicidades. Ya casi estás <em>a bordo</em>.{% endif %}</span><span data-rn-gracias="nc">{{ 'Esta vez no es tu momento, y está bien.' if base else 'Gracias por tu sinceridad.' }}</span></span>
+</h1>
+{% endmacro %}
+
+{# El grupo validado del CRM solo aparece en el bloque para solicitudes calificadas. #}
+{% macro GrupoOriginal(clase) %}
+{% if c.link_whatsapp %}
+<a href="{{ c.link_whatsapp }}" target="_blank" rel="noopener noreferrer" data-kit="whatsapp" data-rn-clic="whatsapp" class="{{ clase }}">Unirme al grupo oficial</a>
+{% endif %}
+{% endmacro %}
+
+{# La confirmación muestra el horario del CRM con la misma disposición del boleto de origen. #}
+{% macro BoletoGracias(s) %}
+<dl class="alq-boleto">
+  <div><dt>Fecha</dt><dd>{{ Dato(s, 'fecha') }}</dd></div>
+  {% if s.hora_registro %}
+  <div><dt>Registro</dt><dd>{{ Dato(s, 'hora_registro') }} <span class="gracias__suave">· inicio {{ Dato(s, 'hora_inicio') }}</span></dd></div>
+  {% else %}<div><dt>Inicio</dt><dd>{{ Dato(s, 'hora_inicio') }}</dd></div>{% endif %}
+  {% if s.lugar %}<div><dt>Lugar</dt><dd>{{ Dato(s, 'lugar') }}{% if s.ciudad %}, {{ Dato(s, 'ciudad') }}{% endif %}</dd></div>{% endif %}
+</dl>
+{% endmacro %}
+
+{# El ejemplo reemplaza GraciasBase por una confirmación con cabecera, grupo y boleto. #}
+{% macro GraciasOriginal() %}
+<div class="alq">
+  <header class="alq-barra"><a class="alq-marca" href="{{ c.base }}">{{ c.marca }}</a></header>
+  <main class="gracias" data-kit="gracias">
+    <div class="gracias__foco" aria-hidden="true"></div>
+    {{ TituloGracias(false, '') }}
+    <div data-rn-gracias="ok" class="gracias__bloque">
+      <p>Recibimos tu solicitud.{% if c.link_whatsapp %} Solo falta un último paso: únete al grupo oficial. Ahí recibirás la ubicación, los recordatorios y la confirmación de acceso.{% endif %}</p>
+      {{ Pago() }}
+      {{ GrupoOriginal('rn-boton alq-boton gracias__grupo') }}
+      {% for s in c.sesiones %}
+        {{ BoletoGracias(s) }}
+        {{ CalendarioOriginal(s, 'alq-enlace') }}
+      {% endfor %}
+    </div>
+    <div data-rn-gracias="nc" class="gracias__bloque">
+      <p>Esta vez no es tu momento, y está bien. Guardamos tu solicitud: cuando se abra una nueva fecha de {{ c.titular }}, vas a poder volver a postular.</p>
+      <a class="alq-enlace" href="{{ c.base }}">Volver a la página del evento</a>
+    </div>
+  </main>
+</div>
+{% endmacro %}
+
+{# La variante base conserva las opciones del kit y el resultado de revisión del mismo motor. #}
+{% macro GraciasBaseOriginal(g) %}
+<main class="rn-gracias" data-kit="gracias">
+  <p class="rn-gracias__etiqueta" data-rn-gracias="ok">{{ 'Solicitud recibida' if c.filtro else 'Registro recibido' }}</p>
+  <p class="rn-gracias__etiqueta" data-rn-gracias="nc">Gracias por tu sinceridad</p>
+  {{ TituloGracias(true, g.titulo) }}
+  {% if c.link_pago %}<div data-rn-gracias="ok">{{ Pago() }}</div>{% endif %}
+  <div data-rn-gracias="ok" class="rn-gracias__bloque">
+    <p>{% if c.link_whatsapp %}Solo falta un último paso: únete al grupo oficial. Ahí recibirás la ubicación, los recordatorios y la confirmación de acceso.{% else %}Te escribiremos por WhatsApp con la ubicación y los recordatorios.{% endif %}</p>
+    {{ GrupoOriginal('rn-boton rn-boton--wa') }}
+    {% if g.video %}{{ VideoExterno() }}{% endif %}
+    {% for s in c.sesiones %}{{ CalendarioOriginal(s, 'rn-boton rn-boton--secundario') }}{% endfor %}
+  </div>
+  <div data-rn-gracias="nc" class="rn-gracias__bloque">
+    <p>Guardamos tu solicitud. Si algo cambia, escríbenos y te avisamos de la próxima fecha.</p>
+  </div>
+</main>
+{% endmacro %}

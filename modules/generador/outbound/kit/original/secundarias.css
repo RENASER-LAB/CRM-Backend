@@ -21,3 +21,30 @@
   .cab__barra { height: 6px; border-radius: 99px; background: var(--rn-borde); overflow: hidden; }
   .cab__barra i { display: block; height: 100%; border-radius: 99px; background: var(--rn-acento); box-shadow: 0 0 12px var(--alq-luz); transition: width .45s var(--alq-salida); }
   @media (prefers-reduced-motion: reduce) { .cab__barra i { transition: none; } }
+
+/* La revisión manual también oculta el resultado antes de arrancar seguimiento.js. */
+#revision:not(:target) > :first-child, #revision:target > :last-child,
+[data-kit="gracias"]:has(#revision:target) [data-rn-gracias] { display: none !important; }
+.gracias { position: relative; isolation: isolate; max-width: 560px; margin-inline: auto; padding: 32px 20px 72px; display: grid; gap: 28px; justify-items: center; text-align: center; }
+  .gracias__foco {
+    position: absolute; inset: -140px -30vw auto; height: 560px; z-index: -1; pointer-events: none; filter: blur(18px); opacity: .85;
+    background: radial-gradient(50% 40% at 50% 0%, rgba(120, 200, 255, .36), transparent 70%),
+      conic-gradient(from 180deg at 50% -6%, transparent 162deg, var(--alq-luz) 175deg, rgba(79, 179, 255, .42) 180deg, var(--alq-luz) 185deg, transparent 198deg);
+  }
+  .gracias__titulo { margin: 0; font-family: var(--rn-fuente-titulos); font-weight: 800; font-size: clamp(2rem, 8.6vw, 3.1rem); line-height: 1.04; letter-spacing: -.02em; }
+  .gracias__titulo em { font-style: normal; color: transparent; -webkit-text-stroke: 1.4px var(--rn-acento); filter: drop-shadow(0 0 12px rgba(79, 179, 255, .5)); }
+  .gracias__bloque { display: grid; gap: 22px; justify-items: center; width: 100%; }
+  .gracias__bloque p { margin: 0; max-width: 42ch; color: var(--rn-texto-suave); line-height: 1.65; font-size: 1.05rem; }
+  .gracias__bloque .gracias__grupo { width: 100%; max-width: 360px; }
+  .gracias__bloque .alq-boleto { text-align: left; }
+  .gracias__suave { color: var(--rn-texto-suave); font-weight: 500; }
+@layer rn-kit {
+    .rn-gracias { min-height: 80vh; max-width: 560px; margin: 0 auto; padding: 56px 20px; display: grid; gap: 18px; align-content: center; text-align: center; justify-items: center; }
+    .rn-gracias__etiqueta { margin: 0; color: var(--rn-acento); font-size: .75rem; letter-spacing: .2em; text-transform: uppercase; }
+    .rn-gracias__titulo { margin: 0; font-size: clamp(2rem, 7vw, 3rem); line-height: 1.05; }
+    .rn-gracias__bloque { display: grid; gap: 14px; justify-items: center; width: 100%; }
+    .rn-gracias__bloque p { margin: 0; color: var(--rn-texto-suave); }
+    .rn-gracias__bloque .rn-video { width: 100%; }
+    .rn-gracias__redes { display: flex; gap: 16px; }
+    .rn-gracias__redes a { color: var(--rn-texto-suave); }
+  }

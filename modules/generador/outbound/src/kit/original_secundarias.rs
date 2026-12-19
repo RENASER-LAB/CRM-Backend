@@ -79,3 +79,49 @@ fn cabecera_base_del_cuestionario() -> Result<(), String> {
     assert_eq!(texto(&doc, "label[for=rn-acepta] span"), "Acepto el aviso");
     Ok(())
 }
+
+// Aceptación: 033-R3, 033-R11. Solo la confirmación de éxito incluye el grupo, el pago y el boleto.
+#[test]
+fn gracias_del_ejemplo_y_revision_manual() -> Result<(), String> {
+    let mut c = ejemplo();
+    c["link_pago"] = "https://pago.test/entrada".into();
+    let doc = pagina(&c, "gracias/index.html")?;
+    assert_eq!(cantidad(&doc, "h1"), 1);
+    assert_eq!(
+        texto(&doc, "#revision > :first-child"),
+        "Recibimos tus datos. Tu registro está pendiente de revisión"
+    );
+    assert_eq!(
+        texto(&doc, "h1 [data-rn-gracias=nc]"),
+        "Gracias por tu sinceridad."
+    );
+    assert_eq!(texto(&doc, "h1 [data-rn-gracias=ok] em"), "a bordo");
+    for parte in [
+        "[data-rn-clic=pago]",
+        "[data-kit=whatsapp]",
+        ".alq-boleto",
+        "[data-kit=calendario]",
+    ] {
+        assert_eq!(cantidad(&doc, parte), 1);
+        assert_eq!(
+            cantidad(&doc, &format!("[data-kit=gracias] [data-rn-gracias=ok] {parte}")),
+            1
+        );
+    }
+    assert!(texto(&doc, ".alq-boleto").contains("Teatro Fénix, Arequipa"));
+    Ok(())
+}
+
+// Aceptación: 033-R11. La variante de base admite un título y vídeo y omite el grupo sin enlace.
+#[test]
+fn gracias_base_sin_grupo() -> Result<(), String> {
+    let mut c = ejemplo();
+    c["original"]["gracias"] = serde_json::json!({"base":true, "titulo":"Nos vemos", "video":true});
+    c["link_whatsapp"] = Value::Null;
+    c["video_externo"] = "https://video.test/ejemplo".into();
+    let doc = pagina(&c, "gracias/index.html")?;
+    assert_eq!(texto(&doc, "h1 [data-rn-gracias=ok]"), "Nos vemos");
+    assert_eq!(cantidad(&doc, "[data-kit=whatsapp]"), 0);
+    assert_eq!(cantidad(&doc, "[data-rn-gracias=ok] [data-kit=video-externo]"), 1);
+    Ok(())
+}
