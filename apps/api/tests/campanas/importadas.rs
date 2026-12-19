@@ -5,6 +5,13 @@ use disenos::{contar, edicion, medir};
 // La ficha de una subida consulta todas las fechas en una sola transacción.
 const AGENDA: usize = 4;
 
+/// Los otros hilos pueden haber estrenado los eventos de SQLx sin suscriptor durante la migración.
+/// Renueva el interés desde el hilo con la guardia activa y aparta el tráfico de preparación.
+fn iniciar_medicion(contador: &registro::Registro) {
+    tracing::callsite::rebuild_interest_cache();
+    contador.tomar();
+}
+
 /// Descarga el original como adjunto y rechaza cualquier vista, conversión o lectura con otra empresa.
 async fn original(
     contador: &registro::Registro,
@@ -24,7 +31,7 @@ async fn original(
             .header("authorization", format!("Bearer {}", e.admin))
             .body(Body::empty())
             .unwrap();
-        contador.tomar();
+        iniciar_medicion(contador);
         let r = app.clone().oneshot(req).await.unwrap();
         medir(contador, "GET original", 31 + AGENDA);
         if tipo != formato {
@@ -63,7 +70,7 @@ async fn original(
 
 /// Mide los viajes del caso más costoso de guardado con el mismo contador que la 037.
 async fn guardar(contador: &registro::Registro, app: &Router, e: &Equipo, ruta: &str, pedido: Value) {
-    contador.tomar();
+    iniciar_medicion(contador);
     let (s, r, _) = pedir_como(app, Some(&e.admin), Method::POST, ruta, Some(pedido)).await;
     assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
     medir(contador, "POST guardar subida", 78);
@@ -222,7 +229,7 @@ async fn recuperar(contador: &registro::Registro, app: &Router, e: &Equipo, otra
     let elegir = |token| pedir_como(app, token, Method::POST, &usar, Some(edicion(&previa)));
     assert_eq!(elegir(Some(&otra.admin)).await.0, StatusCode::NOT_FOUND);
     assert_eq!(elegir(Some(&e.marketing)).await.0, StatusCode::FORBIDDEN);
-    contador.tomar();
+    iniciar_medicion(contador);
     let (a, b) = tokio::join!(elegir(admin), elegir(admin));
     medir(contador, "POST usar subida dos veces", 2 * 76);
     let mut estados = [a.0, b.0];
