@@ -36,19 +36,25 @@ pub struct InformeVisual {
 /// El diseñador de ensayo puede reordenar componentes o cambiar el acento. Conserva todos los datos del kit.
 fn corregir(actual: &Fuentes, hallazgos: &[Hallazgo]) -> Fuentes {
     let mut propuestas = actual.clone();
-    for h in hallazgos.iter().filter(|h| h.gravedad != "baja") {
-        if h.tipo == "contraste" {
-            propuestas.insert("tema.css".to_owned(), ":root { --rn-acento: #fad85d; }".into());
-        } else if let Some(p) = propuestas.get_mut("landing/index.html") {
-            // Una composición alternativa conserva las fotos, los datos y las reglas del editor.
-            let a = "{{ Ponente() }}{{ Sesiones() }}";
-            let b = "{{ Sesiones() }}{{ Ponente() }}";
-            *p = if p.contains(a) {
-                p.replace(a, b)
-            } else {
-                p.replace(b, a)
-            };
-        }
+    let aplicables = hallazgos
+        .iter()
+        .filter(|h| matches!(h.gravedad, "alta" | "media"));
+    if aplicables.clone().any(|h| h.tipo == "contraste") {
+        propuestas.insert("tema.css".to_owned(), ":root { --rn-acento: #fad85d; }".into());
+    }
+    if aplicables
+        .clone()
+        .any(|h| h.tipo != "contraste" && h.pagina == "landing")
+        && let Some(p) = propuestas.get_mut("landing/index.html")
+    {
+        // El orden de la página es único, aunque el mismo problema aparezca en dos vistas.
+        let a = "{{ Ponente() }}{{ Sesiones() }}";
+        let b = "{{ Sesiones() }}{{ Ponente() }}";
+        *p = if p.contains(a) {
+            p.replace(a, b)
+        } else {
+            p.replace(b, a)
+        };
     }
     propuestas
 }
@@ -64,6 +70,7 @@ where
     Fut: Future<Output = Result<Candidata, Error>>,
 {
     let mut informe = InformeVisual::default();
+    let mut revisadas = vec![actual.fuentes.clone()];
     loop {
         let Some(hallazgos) = juez(&actual) else {
             informe
@@ -77,6 +84,13 @@ where
         if !corregible || informe.intentos >= 2 {
             break;
         }
+        if revisadas.contains(&propuesta) {
+            informe.avisos.push(
+                "Se conserva la última versión válida. La propuesta repetía una composición ya revisada.",
+            );
+            break;
+        }
+        revisadas.push(propuesta.clone());
         informe.intentos += 1;
         let anterior = actual.ronda.clone();
         match medir(propuesta).await {
@@ -111,11 +125,15 @@ mod pruebas {
     #[tokio::test]
     async fn conserva_la_ultima_valida() {
         // Aceptación: 033-R8 033-R9
-        let hallazgo = |_: &Candidata| {
+        let hallazgo = |c: &Candidata| {
             Some(vec![Hallazgo {
                 pagina: "landing".into(),
                 vista: "movil".into(),
-                tipo: "contraste",
+                tipo: if c.ronda == "1" {
+                    "contraste"
+                } else {
+                    "superposiciones"
+                },
                 gravedad: "media",
                 detalle: "Contraste bajo.",
                 lugar: "Texto",
@@ -129,14 +147,57 @@ mod pruebas {
         assert_eq!(i.intentos, 0);
         assert_eq!(i.avisos.len(), 1);
         let n = std::sync::atomic::AtomicU8::new(2);
-        let (c, i) = revisar(c, hallazgo, |_| async {
-            Ok(candidata(
-                &n.fetch_add(1, std::sync::atomic::Ordering::Relaxed).to_string(),
-            ))
+        let mut c = c;
+        c.fuentes.insert(
+            "landing/index.html".into(),
+            "{{ Ponente() }}{{ Sesiones() }}".into(),
+        );
+        let (c, i) = revisar(c, hallazgo, |fuentes| async {
+            let mut nueva = candidata(&n.fetch_add(1, std::sync::atomic::Ordering::Relaxed).to_string());
+            nueva.fuentes = fuentes;
+            Ok(nueva)
         })
         .await;
         assert_eq!(c.ronda, "3");
         assert_eq!(i.intentos, 2);
         assert_eq!(i.hallazgos.len(), 3);
+    }
+
+    /// El mismo defecto en ambas pantallas produce un solo cambio de orden, sin volver a la versión inicial.
+    #[tokio::test]
+    async fn agrupa_cambios_de_ambas_vistas() {
+        // Aceptación: 033-R8
+        let juez = |_: &Candidata| {
+            Some(
+                ["390", "1440"]
+                    .into_iter()
+                    .map(|vista| Hallazgo {
+                        pagina: "landing".into(),
+                        vista: vista.into(),
+                        tipo: "superposiciones",
+                        gravedad: "alta",
+                        detalle: "Se solapan los botones.",
+                        lugar: "Portada",
+                        arreglo: "Reordenar los bloques.",
+                    })
+                    .collect(),
+            )
+        };
+        let mut c = candidata("1");
+        c.fuentes.insert(
+            "landing/index.html".into(),
+            "{{ Ponente() }}{{ Sesiones() }}".into(),
+        );
+        let (c, i) = revisar(c, juez, |fuentes| async move {
+            let mut nueva = candidata("2");
+            nueva.fuentes = fuentes;
+            Ok(nueva)
+        })
+        .await;
+        assert_eq!(c.fuentes["landing/index.html"], "{{ Sesiones() }}{{ Ponente() }}");
+        assert_eq!(i.intentos, 1);
+        assert_eq!(i.hallazgos[0].len(), 2);
+        let (_, i) = revisar(candidata("3"), juez, |_| async { Err(Error::Conflicto) }).await;
+        assert_eq!(i.intentos, 0);
     }
 }
