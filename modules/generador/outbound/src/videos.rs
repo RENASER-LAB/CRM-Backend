@@ -136,11 +136,10 @@ pub(super) async fn preparar(
                 "El peso de los videos supera el límite del paquete.",
             ));
         }
-        let src = format!("medios/video-{}.mp4", n + 1);
-        let poster = format!("medios/video-{}-poster.jpg", n + 1);
+        let src = crate::kit::activos::agregar(&mut medios, &format!("medios/video-{}.mp4", n + 1), mp4);
+        let poster =
+            crate::kit::activos::agregar(&mut medios, &format!("medios/video-{}-poster.jpg", n + 1), jpeg);
         videos.push(json!({"src":src,"poster":poster}));
-        medios.insert(src, mp4);
-        medios.insert(poster, jpeg);
     }
     if !videos.is_empty() {
         avisos.push("El video ligero se entrega sin sonido, como en el sitio original.".into());
@@ -272,10 +271,11 @@ mod pruebas {
         assert_eq!(medios.len(), 4);
         assert_eq!(avisos.len(), 2);
         assert!(avisos.iter().any(|a| a.contains("sin sonido")));
-        assert!(!con_audio(&medios["medios/video-1.mp4"]).await?);
-        assert_eq!(c["videos"][0]["src"], "medios/video-1.mp4");
-        assert_eq!(c["videos"][1]["src"], "medios/video-3.mp4");
-        let poster = &medios["medios/video-1-poster.jpg"];
+        let primero = c["videos"][0]["src"].as_str().ok_or("Falta el video")?;
+        let segundo = c["videos"][1]["src"].as_str().ok_or("Falta el segundo video")?;
+        assert!(!con_audio(&medios[primero]).await?);
+        assert!(primero.ends_with("/medios/video-1.mp4") && segundo.ends_with("/medios/video-3.mp4"));
+        let poster = &medios[c["videos"][0]["poster"].as_str().ok_or("Falta el póster")?];
         let marco = poster
             .windows(2)
             .position(|m| m == [255, 192])

@@ -416,13 +416,13 @@ impl<
         let empresa = destino.empresa;
         let render = self.render.as_ref().ok_or(revision::SIN_MEDIDAS)?;
         let mut contexto = material.contexto.clone();
-        tokio::time::timeout(
+        let mut medios = tokio::time::timeout(
             std::time::Duration::from_secs(75),
             fotos::preparar(&mut contexto, empresa, self.archivos.as_deref()),
         )
         .await
         .map_err(|_| Error::Dato("fotos", "Se agotó el tiempo de preparación de las fotos."))??;
-        let medios = videos::preparar(&mut contexto, empresa, self.archivos.as_deref(), avisos).await?;
+        medios.extend(videos::preparar(&mut contexto, empresa, self.archivos.as_deref(), avisos).await?);
         let ensayo = revision::Ensayo {
             render,
             servidor: self.campanas.as_ref(),

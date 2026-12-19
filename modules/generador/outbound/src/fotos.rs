@@ -85,10 +85,11 @@ pub(super) async fn preparar(
     c: &mut Value,
     empresa: EmpresaId,
     lector: Option<&impl LeerArchivo>,
-) -> Result<(), Error> {
+) -> Result<crate::revision::Sitio, Error> {
+    let mut medios = crate::revision::Sitio::new();
     let fotos = c["fotos"].as_array_mut().ok_or(ERROR)?;
     let mut peso = 0;
-    for foto in fotos {
+    for (indice, foto) in fotos.iter_mut().enumerate() {
         let archivo = Uuid::parse_str(foto["archivo"].take().as_str().ok_or(ERROR)?).map_err(|_| ERROR)?;
         let f = lector
             .ok_or(ERROR)?
@@ -104,10 +105,13 @@ pub(super) async fn preparar(
             return Err(PESO);
         }
         let mut texto = String::with_capacity(webp.len() * 3);
-        for byte in webp {
+        for byte in &webp {
             write!(texto, "%{byte:02X}").map_err(|_| ERROR)?;
         }
         foto["webp"] = texto.into();
+        foto["src"] =
+            crate::kit::activos::agregar(&mut medios, &format!("medios/foto-{}.webp", indice + 1), webp)
+                .into();
     }
-    Ok(())
+    Ok(medios)
 }
