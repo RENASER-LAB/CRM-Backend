@@ -841,7 +841,7 @@ where
     F: crate::systeme::AnalizarSubidas,
     X: Entorno,
 {
-    /// La revisión de un diseño recuperado contrasta la entrega original con el material disponible hoy.
+    /// La revisión valida el material de los kits guardados o inspecciona la subida con el formulario y agenda vigentes.
     async fn revisar(&self, actor: &Actor, empresa: EmpresaId, c: CampanaId) -> Result<(), ErrorDeCampanas> {
         let (campana, landing, _) = self.campanas.con_landing(actor, empresa, c, Uso::Cambio).await?;
         if landing
@@ -851,16 +851,18 @@ where
         {
             return Err(ErrorDeCampanas::Version);
         }
-        disenos::verificar(
-            (&self.campanas.0.guardar, &self.material),
-            actor,
-            empresa,
-            &campana,
-            &landing,
-            None,
-            false,
-        )
-        .await?;
+        if landing.huella_guardada.is_some() {
+            disenos::verificar(
+                (&self.campanas.0.guardar, &self.material),
+                actor,
+                empresa,
+                &campana,
+                &landing,
+                None,
+                false,
+            )
+            .await?;
+        }
         let subida = if landing.origen.as_deref() == Some("subida") {
             let vista =
                 crate::systeme::inspeccionar(&self.campanas.0.archivos, empresa, &landing, true).await?;
@@ -939,7 +941,7 @@ where
         };
         pasos_de(&campana, &landing, pixel).pasos.puede_completar(clave)?;
         let quien = persona(actor)?;
-        if clave == Clave::Aprobar {
+        if clave == Clave::Aprobar && landing.huella_guardada.is_some() {
             disenos::verificar(
                 (&self.campanas.0.guardar, &self.material),
                 actor,

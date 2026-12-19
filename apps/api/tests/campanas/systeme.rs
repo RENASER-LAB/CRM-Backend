@@ -211,7 +211,7 @@ async fn solo_el_equipo_descarta_con_motivo_y_nunca_el_formulario() {
 /// La aprobación cubre todas las opciones y el registro usa el día elegido aunque la campaña tenga otro.
 #[tokio::test]
 async fn comprobar_el_mapa_al_aprobar_y_al_inscribir() {
-    // Aceptación: 035-R4
+    // Aceptación: 035-R4 039-R1 039-R3
     // Seguridad: ni la aprobación antigua ni el receptor admiten una fecha impuesta por el navegador.
     let Some((app, pool)) = app_con_capturas().await else {
         return;
@@ -297,6 +297,11 @@ async fn comprobar_el_mapa_al_aprobar_y_al_inscribir() {
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let (_, r, _) = pedir(Method::GET, "/landing/revision", None).await;
     assert_eq!(r["al_dia"], false, "{r}");
+    let listar = || pedir(Method::GET, "/landing/disenos", None);
+    let mut captura = disenos::edicion(&listar().await.1);
+    captura["nombre"] = "Selector de fecha".into();
+    let guardar = || pedir(Method::POST, "/landing/disenos", Some(captura.clone()));
+    assert_eq!(guardar().await.0, StatusCode::CONFLICT);
     assert_eq!(r["opciones"], json!(["a", "b"]));
     let primera = &r["fechas"][0]["id"];
     let segunda = &r["fechas"][1]["id"];
@@ -322,6 +327,11 @@ async fn comprobar_el_mapa_al_aprobar_y_al_inscribir() {
         assert_eq!(s, StatusCode::CONFLICT, "{v}");
         assert_eq!(v["error"]["codigo"], "aprobar_bloqueada");
     }
+    let (_, actual, _) = listar().await;
+    captura = disenos::edicion(&actual);
+    captura["nombre"] = "Selector de fecha".into();
+    let (s, res, _) = pedir(Method::POST, "/landing/disenos", Some(captura)).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{res}");
     let (s, v, _) = aprobar(mapa()).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let (s, fragmento) = crudo(
@@ -427,4 +437,30 @@ async fn comprobar_el_mapa_al_aprobar_y_al_inscribir() {
     let (s, v, _) = enviar(datos).await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
     assert!(leads(&pool, &e.empresa, nuevo).await.is_empty());
+
+    // La misma página publicada retorna a edición después de cambiar el horario.
+    let (_, actual, _) = listar().await;
+    let d = &actual["datos"][0];
+    assert_eq!(d["publicado"], true);
+    let usar = format!("/landing/disenos/{}/usar", d["id"].as_str().unwrap());
+    let publica = format!("/l/{codigo}/");
+    let ver = || crudo(&app, Method::GET, &publica, None, None, vec![]);
+    let antes = ver().await;
+    assert_eq!(antes.0, StatusCode::OK);
+    let (s, v, _) = pedir(Method::POST, &usar, Some(disenos::edicion(&actual))).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{v}");
+    assert_eq!(antes, ver().await);
+    assert_eq!(aprobar(mapa()).await.0, StatusCode::CONFLICT);
+    let (s, v, _) = pedir(Method::POST, "/landing/revision", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["pasos"]["actual"], 5);
+    assert_eq!(
+        pedir(Method::POST, "/pasos/aprobar", None).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(aprobar(json!({"a":primera})).await.0, StatusCode::CONFLICT);
+    assert_eq!(antes, ver().await);
+    let (s, v, _) = aprobar(mapa()).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["pasos"]["actual"], 6);
 }

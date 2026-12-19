@@ -1,7 +1,7 @@
 //! La campaña y su landing se bloquean en el mismo orden que en la entrega de un diseño nuevo.
 use super::{EscrituraCampanasPg, SQL_SUBIR_VERSION, candado};
 use crate::auditoria::anotar;
-use campanas_application::disenos::{AccionDiseno, CambioDiseno, GuardarDisenos, OrigenDiseno};
+use campanas_application::disenos::{AccionDiseno, CambioDiseno, GuardarDisenos, OrigenDiseno, TipoDiseno};
 use campanas_application::{ErrorGuardar, EstadoCampana};
 use kernel::{Autor, CampanaId, EmpresaId};
 use plataforma::bd::{error_almacen, transaccion_de};
@@ -19,14 +19,20 @@ impl GuardarDisenos for EscrituraCampanasPg {
         edicion: Option<Uuid>,
     ) -> Result<OrigenDiseno, ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let fila = sqlx::query_as::<_, (Uuid, Option<String>)>(
-            "SELECT (a.cambios->'despues'->>'trabajo_id')::uuid, a.cambios->'despues'->>'huella_generacion'
-             FROM campanas.auditoria a
-             WHERE a.empresa_id=$1 AND a.entidad='campana' AND a.entidad_id=$2 AND a.accion='generar_pagina'
-               AND a.cambios->'despues'->>'archivo_id' = CASE WHEN $3::uuid IS NULL THEN $4::uuid::text
-                 ELSE (SELECT d.archivo_id::text FROM campanas.landing_disenos d
-                    WHERE d.empresa_id=$1 AND d.campana_id=$2 AND d.id=$3) END
-             ORDER BY a.creado_en DESC, a.id DESC LIMIT 1",
+        let fila = sqlx::query_as::<_, (String, String, Option<Uuid>, Option<String>)>(
+            "WITH objetivo AS (
+                SELECT d.archivo_id,d.origen,d.formato FROM campanas.landing_disenos d
+                WHERE d.empresa_id=$1 AND d.campana_id=$2 AND d.id=$3
+                UNION ALL SELECT $4::uuid,'generador','zip' WHERE $3 IS NULL
+             )
+             SELECT o.origen,o.formato,(a.datos->>'trabajo_id')::uuid,a.datos->>'huella_generacion'
+             FROM objetivo o LEFT JOIN LATERAL (
+               SELECT a.cambios->'despues' AS datos FROM campanas.auditoria a
+               WHERE o.origen='generador' AND a.empresa_id=$1 AND a.entidad='campana'
+                 AND a.entidad_id=$2 AND a.accion='generar_pagina'
+                 AND a.cambios->'despues'->>'archivo_id'=o.archivo_id::text
+               ORDER BY a.creado_en DESC, a.id DESC LIMIT 1
+             ) a ON true",
         )
         .bind(empresa.valor())
         .bind(campana.valor())
@@ -36,12 +42,14 @@ impl GuardarDisenos for EscrituraCampanasPg {
         .await
         .map_err(error_almacen)?;
         tx.commit().await.map_err(error_almacen)?;
-        match fila {
-            Some((trabajo, Some(huella_generacion))) => Ok(OrigenDiseno {
+        let (origen, formato, trabajo, huella) = fila.ok_or(ErrorGuardar::NoExiste("diseno"))?;
+        match (origen.as_str(), formato.as_str(), trabajo, huella) {
+            ("generador", "zip", Some(trabajo), Some(huella_generacion)) => Ok(OrigenDiseno::Generado {
                 trabajo,
                 huella_generacion,
             }),
-            None if diseno.is_some() => Err(ErrorGuardar::NoExiste("diseno")),
+            ("subida", "html", _, _) => Ok(OrigenDiseno::HtmlImportado),
+            ("subida", "zip", _, _) => Ok(OrigenDiseno::ZipImportado),
             _ => Err(ErrorGuardar::Version),
         }
     }
@@ -83,7 +91,7 @@ impl GuardarDisenos for EscrituraCampanasPg {
                 )
             }
             AccionDiseno::Usar(id) => {
-                let nuevo = usar(&mut tx, e, c, *id, &cambio.huella).await?;
+                let nuevo = usar(&mut tx, e, c, *id, &cambio).await?;
                 (
                     "usar_diseno",
                     Some(json!({"diseno_id":id,"archivo_id":nuevo,"version":version+1})),
@@ -115,19 +123,37 @@ async fn guardar(
         .fetch_optional(tx).await.map_err(error_almacen)?)
 }
 
-/// El diseño debe seguir siendo compatible. Se descartan los controles de edición, sin tocar el archivo aprobado.
-async fn usar(tx: &mut PgConnection, e: Uuid, c: Uuid, id: Uuid, huella: &str) -> Result<Uuid, ErrorGuardar> {
-    let (archivo,guardada)=sqlx::query_as::<_,(Uuid,String)>(
-        "SELECT archivo_id,huella FROM campanas.landing_disenos WHERE empresa_id=$1 AND campana_id=$2 AND id=$3")
-        .bind(e).bind(c).bind(id).fetch_optional(&mut *tx).await.map_err(error_almacen)?
-        .ok_or(ErrorGuardar::NoExiste("diseno"))?;
-    if guardada != huella {
+/// El kit exige compatibilidad. La subida vuelve al paso de revisión de la agenda y el formulario.
+/// El montaje aprobado y su archivo permanecen disponibles para los visitantes.
+async fn usar(
+    tx: &mut PgConnection,
+    e: Uuid,
+    c: Uuid,
+    id: Uuid,
+    cambio: &CambioDiseno,
+) -> Result<Uuid, ErrorGuardar> {
+    let (origen, formato) = cambio.tipo.datos();
+    let (archivo, guardada) = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT archivo_id,huella FROM campanas.landing_disenos
+         WHERE empresa_id=$1 AND campana_id=$2 AND id=$3 AND origen=$4 AND formato=$5",
+    )
+    .bind(e)
+    .bind(c)
+    .bind(id)
+    .bind(origen)
+    .bind(formato)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(error_almacen)?
+    .ok_or(ErrorGuardar::NoExiste("diseno"))?;
+    if cambio.tipo == TipoDiseno::Generado && guardada != cambio.huella {
         return Err(ErrorGuardar::Version);
     }
-    sqlx::query("UPDATE campanas.landings SET archivo_id=$3, origen='generador', revision_estado=NULL,
+    sqlx::query("UPDATE campanas.landings SET archivo_id=$3, origen=$4, revision_estado=NULL,
+        publicada_en=CASE WHEN $4='subida' THEN NULL ELSE publicada_en END,
         revision_huella=NULL,revisada_en=NULL,abrio_en=NULL,meta_visto_en=NULL,meta_visto_por=NULL,prueba_en=NULL
         WHERE empresa_id=$1 AND campana_id=$2")
-        .bind(e).bind(c).bind(archivo).execute(&mut *tx).await.map_err(error_almacen)?;
+        .bind(e).bind(c).bind(archivo).bind(origen).execute(&mut *tx).await.map_err(error_almacen)?;
     sqlx::query(SQL_SUBIR_VERSION)
         .bind(e)
         .bind(c)

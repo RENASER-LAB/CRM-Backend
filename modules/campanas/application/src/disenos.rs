@@ -60,9 +60,13 @@ pub struct CambioDiseno {
     pub usuario: UsuarioId,
 }
 
-pub struct OrigenDiseno {
-    pub trabajo: Uuid,
-    pub huella_generacion: String,
+pub enum OrigenDiseno {
+    Generado {
+        trabajo: Uuid,
+        huella_generacion: String,
+    },
+    HtmlImportado,
+    ZipImportado,
 }
 
 /// El adaptador de la aplicación conecta los dos servicios después de componer el generador.
@@ -84,7 +88,7 @@ pub trait MaterialDiseno: Send + Sync {
 }
 
 pub trait GuardarDisenos: Send + Sync {
-    /// Recupera la constancia de entrega sin aceptar un identificador de trabajo del cliente.
+    /// Lee el origen archivado y, para el kit, la constancia de generación sin aceptar trabajo del cliente.
     fn origen(
         &self,
         empresa: EmpresaId,

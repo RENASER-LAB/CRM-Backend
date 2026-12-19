@@ -83,7 +83,7 @@ where
     F: ArchivosDePagina,
     X: Entorno,
 {
-    /// Reutiliza la autorización del generador. La versión puede seguir igual aunque otro trabajo cambie el ZIP.
+    /// La versión protege la ficha y el archivo protege la edición. La revisión aplica al guardar, antes de comprobar el origen.
     async fn cambiar_diseno(
         &self,
         actor: &Actor,
@@ -111,54 +111,46 @@ where
             return Err(ErrorDeCampanas::Version);
         }
         let servicios = &self.campanas.0;
-        let (accion, tipo, huella) = match accion {
+        let (accion, diseno) = match accion {
             AccionDiseno::Guardar(nombre) => {
                 let nombre = texto("nombre", &nombre, 200)?;
-                let archivo = l.archivo.ok_or(ErrorDeCampanas::Version)?;
-                let tipo = match l.origen.as_deref() {
-                    Some("subida") => tipo_importado(&servicios.archivos, empresa, archivo).await?,
-                    Some("generador") => TipoDiseno::Generado,
-                    _ => return Err(ErrorDeCampanas::Version),
-                };
                 crate::systeme::cargar_agenda(&servicios.productos, empresa, &c, &mut l).await?;
-                let revision = huella_actual(&c, &l);
-                if l.revisada_en.is_none() || !super::super::vista::revision_vigente(&c, &l, &revision) {
+                if l.revisada_en.is_none()
+                    || !super::super::vista::revision_vigente(&c, &l, &huella_actual(&c, &l))
+                {
                     return Err(ErrorDeCampanas::Version);
                 }
-                let huella = if tipo == TipoDiseno::Generado {
-                    verificar(
-                        (&servicios.guardar, &self.material),
-                        actor,
-                        empresa,
-                        &c,
-                        &l,
-                        None,
-                        true,
-                    )
-                    .await?;
-                    compatibilidad(&c, &l)
-                } else {
-                    revision
-                };
-                (AccionDiseno::Guardar(nombre), tipo, huella)
+                (AccionDiseno::Guardar(nombre), None)
             }
-            AccionDiseno::Usar(id) => {
+            AccionDiseno::Usar(id) => (AccionDiseno::Usar(id), Some(id)),
+        };
+        let tipo = match (diseno, l.origen.as_deref()) {
+            (None, Some("subida")) => {
+                tipo_importado(
+                    &servicios.archivos,
+                    empresa,
+                    l.archivo.ok_or(ErrorDeCampanas::Version)?,
+                )
+                .await?
+            }
+            (None, Some("generador")) | (Some(_), _) => {
                 verificar(
                     (&servicios.guardar, &self.material),
                     actor,
                     empresa,
                     &c,
                     &l,
-                    Some(id),
+                    diseno,
                     true,
                 )
-                .await?;
-                (
-                    AccionDiseno::Usar(id),
-                    TipoDiseno::Generado,
-                    compatibilidad(&c, &l),
-                )
+                .await?
             }
+            _ => return Err(ErrorDeCampanas::Version),
+        };
+        let huella = if tipo == TipoDiseno::Generado {
+            compatibilidad(&c, &l)
+        } else {
+            huella_actual(&c, &l)
         };
         self.campanas
             .0
@@ -211,20 +203,21 @@ pub(super) async fn verificar(
     l: &crate::VistaLanding,
     diseno: Option<uuid::Uuid>,
     generar: bool,
-) -> Result<(), ErrorDeCampanas> {
-    if !generar && l.huella_guardada.is_none() {
-        return Ok(());
-    }
-    let origen = guardar.origen(empresa, c.id, diseno, l.archivo).await?;
-    let datos = material
-        .material(actor, empresa, c.id, origen.trabajo, generar)
-        .await?;
-    if !coincide(&origen.huella_generacion, &datos, |m| {
-        huella_con_material(c, l, m)
-    }) {
+) -> Result<TipoDiseno, ErrorDeCampanas> {
+    use crate::disenos::OrigenDiseno;
+    let (trabajo, huella) = match guardar.origen(empresa, c.id, diseno, l.archivo).await? {
+        OrigenDiseno::HtmlImportado => return Ok(TipoDiseno::HtmlImportado),
+        OrigenDiseno::ZipImportado => return Ok(TipoDiseno::ZipImportado),
+        OrigenDiseno::Generado {
+            trabajo,
+            huella_generacion,
+        } => (trabajo, huella_generacion),
+    };
+    let datos = material.material(actor, empresa, c.id, trabajo, generar).await?;
+    if !coincide(&huella, &datos, |m| huella_con_material(c, l, m)) {
         return Err(ErrorDeCampanas::Version);
     }
-    Ok(())
+    Ok(TipoDiseno::Generado)
 }
 
 #[cfg(test)]

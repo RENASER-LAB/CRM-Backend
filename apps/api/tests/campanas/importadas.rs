@@ -66,7 +66,7 @@ async fn guardar(app: &Router, e: &Equipo, ruta: &str, pedido: Value) {
 async fn solo_guarda_la_edicion_revisada_y_el_original_no_admite_vista() {
     // Aceptación: 039-R1 039-R2 039-R4
     // Seguridad: ni el historial ni los adjuntos se comparten entre empresas. El nombre no decide el tipo.
-    let Some((app, _)) = app_con_capturas().await else {
+    let Some((app, pool)) = app_con_capturas().await else {
         return;
     };
     let Base { e, campana } = base(&app).await;
@@ -175,4 +175,32 @@ async fn solo_guarda_la_edicion_revisada_y_el_original_no_admite_vista() {
         assert_eq!(d["en_edicion"], true);
         original(&app, &e, &otra, &ruta, d, esperado).await;
     }
+    recuperar(&app, &e, &otra, &ruta).await;
+    disenos::auditar(&pool, &e, &campana).await;
+}
+
+/// Dos sesiones compiten por la misma versión. La perdedora no altera el archivo ni el historial.
+async fn recuperar(app: &Router, e: &Equipo, otra: &Equipo, ruta: &str) {
+    let admin = Some(e.admin.as_str());
+    let (_, previa, _) = pedir_como(app, admin, Method::GET, ruta, None).await;
+    let guardado = &previa["datos"][2];
+    let usar = format!("{ruta}/{}/usar", guardado["id"].as_str().unwrap());
+    let elegir = |token| pedir_como(app, token, Method::POST, &usar, Some(edicion(&previa)));
+    assert_eq!(elegir(Some(&otra.admin)).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(elegir(Some(&e.marketing)).await.0, StatusCode::FORBIDDEN);
+    let (a, b) = tokio::join!(elegir(admin), elegir(admin));
+    let mut estados = [a.0, b.0];
+    estados.sort();
+    assert_eq!(estados, [StatusCode::NO_CONTENT, StatusCode::CONFLICT]);
+    let (_, actual, _) = pedir_como(app, admin, Method::GET, ruta, None).await;
+    assert_eq!(actual["version"], previa["version"].as_i64().unwrap() + 1);
+    assert_ne!(actual["edicion_id"], previa["edicion_id"]);
+    assert_eq!(actual["datos"].as_array().unwrap().len(), 3);
+    assert_eq!(actual["datos"][2]["en_edicion"], true);
+    let mut p = edicion(&actual);
+    p["nombre"] = "Reintento sin revisar".into();
+    assert_eq!(
+        pedir_como(app, admin, Method::POST, ruta, Some(p)).await.0,
+        StatusCode::CONFLICT
+    );
 }
