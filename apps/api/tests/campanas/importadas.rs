@@ -1,7 +1,9 @@
 //! El archivo sale del historial de la campaña y nunca se presenta como vista previa del CRM.
 use super::*;
-use disenos::edicion;
-use tracing_subscriber::layer::SubscriberExt;
+use disenos::{contar, edicion, medir};
+
+// La ficha de una subida consulta todas las fechas en una sola transacción.
+const AGENDA: usize = 4;
 
 /// Descarga el original como adjunto y rechaza cualquier vista, conversión o lectura con otra empresa.
 async fn original(app: &Router, e: &Equipo, otra: &Equipo, ruta: &str, d: &Value, bytes: &[u8]) {
@@ -14,7 +16,9 @@ async fn original(app: &Router, e: &Equipo, otra: &Equipo, ruta: &str, d: &Value
             .header("authorization", format!("Bearer {}", e.admin))
             .body(Body::empty())
             .unwrap();
+        let (contador, _guardia) = contar();
         let r = app.clone().oneshot(req).await.unwrap();
+        medir(&contador, "GET original", 31 + AGENDA);
         if tipo != formato {
             assert_eq!(r.status(), StatusCode::NOT_FOUND);
             continue;
@@ -51,14 +55,15 @@ async fn original(app: &Router, e: &Equipo, otra: &Equipo, ruta: &str, d: &Value
 
 /// Mide los viajes del caso más costoso de guardado con el mismo contador que la 037.
 async fn guardar(app: &Router, e: &Equipo, ruta: &str, pedido: Value) {
-    let contador = registro::Registro::default();
-    let _guardia = tracing::subscriber::set_default(tracing_subscriber::registry().with(contador.clone()));
-    tracing::callsite::rebuild_interest_cache();
+    let (contador, _guardia) = contar();
     let (s, r, _) = pedir_como(app, Some(&e.admin), Method::POST, ruta, Some(pedido)).await;
     assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
-    let n = registro::viajes(&contador.tomar());
-    eprintln!("Guardar subida requiere {n} viajes a PostgreSQL");
-    assert!((1..=78).contains(&n));
+    medir(&contador, "POST guardar subida", 78);
+    assert_eq!(
+        pedir_como(app, Some(&e.admin), Method::GET, ruta, None).await.0,
+        StatusCode::OK
+    );
+    medir(&contador, "GET historial con subida", 27 + AGENDA);
 }
 
 /// Guarda las tres vías de 035, con el mismo HTML por dos entradas y otro archivo comprimido.
@@ -188,7 +193,9 @@ async fn recuperar(app: &Router, e: &Equipo, otra: &Equipo, ruta: &str) {
     let elegir = |token| pedir_como(app, token, Method::POST, &usar, Some(edicion(&previa)));
     assert_eq!(elegir(Some(&otra.admin)).await.0, StatusCode::NOT_FOUND);
     assert_eq!(elegir(Some(&e.marketing)).await.0, StatusCode::FORBIDDEN);
+    let (contador, _guardia) = contar();
     let (a, b) = tokio::join!(elegir(admin), elegir(admin));
+    medir(&contador, "POST usar subida dos veces", 2 * 76);
     let mut estados = [a.0, b.0];
     estados.sort();
     assert_eq!(estados, [StatusCode::NO_CONTENT, StatusCode::CONFLICT]);

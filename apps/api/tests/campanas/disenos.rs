@@ -129,26 +129,35 @@ pub(super) async fn segunda(app: &Router, e: &Equipo, c: &str, anterior: &Value)
     assert_eq!(lista["datos"][1]["en_edicion"], false);
 }
 
+/// Activa el contador de la 037 en el hilo de la prueba hasta que se suelte la guardia.
+pub(super) fn contar() -> (registro::Registro, tracing::subscriber::DefaultGuard) {
+    let contador = registro::Registro::default();
+    let guardia = tracing::subscriber::set_default(tracing_subscriber::registry().with(contador.clone()));
+    tracing::callsite::rebuild_interest_cache();
+    (contador, guardia)
+}
+
+/// Comprueba los límites por ruta del historial generado e importado. Las lecturas no escriben.
+pub(super) fn medir(contador: &registro::Registro, operacion: &str, tope: usize) {
+    let sql = contador.tomar();
+    let n = registro::viajes(&sql);
+    eprintln!("{operacion} requiere {n} viajes a PostgreSQL");
+    assert!((1..=tope).contains(&n));
+    if operacion.starts_with("GET") {
+        assert!(sql.iter().filter(|s| !s.contains("identidad.")).all(|s| {
+            !["UPDATE ", "INSERT ", "DELETE "]
+                .iter()
+                .any(|op| s.to_uppercase().contains(op))
+        }));
+    }
+}
+
 /// Sin el trabajador activo, mide cada ruta y confirma que recuperar el propio aprobado exige revisar y aprobar otra vez.
 pub(super) async fn recuperar(app: &Router, e: &Equipo, c: &str, publica: &str, portada: &str) {
     let ruta = format!("{c}/landing/disenos");
     let admin = Some(e.admin.as_str());
-    let contador = registro::Registro::default();
-    let _guardia = tracing::subscriber::set_default(tracing_subscriber::registry().with(contador.clone()));
-    tracing::callsite::rebuild_interest_cache();
-    let medir = |operacion: &str, tope: usize| {
-        let sql = contador.tomar();
-        let n = registro::viajes(&sql);
-        eprintln!("{operacion} requiere {n} viajes a PostgreSQL");
-        assert!((1..=tope).contains(&n));
-        if operacion.starts_with("GET") {
-            assert!(sql.iter().filter(|s| !s.contains("identidad.")).all(|s| {
-                !["UPDATE ", "INSERT ", "DELETE "]
-                    .iter()
-                    .any(|op| s.to_uppercase().contains(op))
-            }));
-        }
-    };
+    let (contador, _guardia) = contar();
+    let medir = |operacion: &str, tope: usize| medir(&contador, operacion, tope);
     let (_, actual, _) = pedir_como(app, admin, Method::GET, &ruta, None).await;
     medir("GET diseños", 27);
     let mut guardar = edicion(&actual);
