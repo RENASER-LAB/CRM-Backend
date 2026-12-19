@@ -298,3 +298,58 @@ fn sitio_completo_con_rutas_y_huellas() -> Result<(), String> {
     assert!(evaluar(&sitio).is_some());
     Ok(())
 }
+
+/// Ensayo reproducible para 036. El directorio de compilación solo recibe datos ficticios del kit.
+#[test]
+fn carrusel_del_kit_para_navegador() -> Result<(), Box<dyn std::error::Error>> {
+    // Aceptación: 038-S4
+    let mut c = ejemplo();
+    c["marca"] = json!("Escuela de ensayo");
+    c["precio"] = json!("PEN 50.00");
+    c["estilos"] = json!(["energia"]);
+    c["filtro"] = json!(true);
+    c["ponentes"] = json!([{"id":"p1","nombre":"Ada","texto":"Primera ponente"},{"id":"p2","nombre":"Luz","texto":"Segunda ponente"}]);
+    c["sesiones"] = json!([{"inicia_en":"2031-08-15T15:00:00Z","termina_en":"2031-08-15T18:00:00Z","lugar":"Aula de ensayo"}]);
+    c["preguntas"][0]["id"] = json!("00000000-0000-4000-8000-000000000001");
+    c["preguntas"][1]["id"] = json!("00000000-0000-4000-8000-000000000002");
+    c["preguntas"].as_array_mut().ok_or("Preguntas de ensayo")?.push(json!({
+      "id":"00000000-0000-4000-8000-000000000003","tipo":"opcion_unica","paso":2,"obligatoria":true,
+      "etiqueta":"¿Puedes asistir al taller?","opciones":[{"texto":"Sí","puntos":1},{"texto":"No","descalifica":true}]
+    }));
+    let sitio = renderizar(&c, &BTreeMap::new())?;
+    let mut revision = generador_domain::revision::Revision::default();
+    crate::revision::html::revisar(&c, &sitio, &mut revision);
+    assert_eq!(revision.bloqueo(), None);
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/ensayo-038");
+    std::fs::create_dir_all(&dir)?;
+    let mut archivos = Vec::new();
+    for (ruta, bytes) in sitio {
+        if ruta.ends_with(".html") {
+            let html = std::str::from_utf8(&bytes)?;
+            if ruta != "index.html" {
+                assert!(!html.contains("data-kit=\"carrusel\"") && !html.contains("data-kit=\"imagen\""));
+                assert!(
+                    html.len() + MOTOR.len() + activos::estilos(None, false).len() + 50904 + 34704
+                        < 500 * 1024
+                );
+            }
+            archivos.push(json!({"ruta":ruta,"texto":html}));
+        } else {
+            archivos.push(json!({"ruta":ruta,"hex":hex::encode(bytes)}));
+        }
+    }
+    let ahora = "2030-01-01T00:00:00Z";
+    let casos=["sin_consentimiento","calificado","no_calificado","registro_nuevo","telefono_corregido","pasado"]
+        .map(|id|{
+            let mut caso=json!({"id":id,"pagina":if id=="pasado"{"landing"}else{"registro"},
+              "ahora":if id=="pasado"{"2032-01-01T00:00:00Z"}else{ahora},"simular_409":id=="registro_nuevo",
+              "respuestas":{"00000000-0000-4000-8000-000000000001":"Persona de prueba","00000000-0000-4000-8000-000000000002":"999999999",
+               "00000000-0000-4000-8000-000000000003":if id=="no_calificado"{"No"}else{"Sí"}}});
+            if id=="telefono_corregido"{caso["telefono_corregido"]=json!("988888888");}
+            caso
+        });
+    let solicitud = json!({"ronda":"sitio038","base":c["base"],"archivos":archivos,"casos":casos,"ahora":ahora,
+        "vistas":[{"ancho":390,"alto":844},{"ancho":1440,"alto":900}]});
+    std::fs::write(dir.join("sondear.json"), serde_json::to_vec(&solicitud)?)?;
+    Ok(())
+}
