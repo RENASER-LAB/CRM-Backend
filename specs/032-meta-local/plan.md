@@ -10,3 +10,9 @@ Plan B3 aprobado por Ricardo en el artefacto del 18 de diciembre. Complementa el
 ## Fuentes técnicas
 
 [Reqwest 0.12.28](https://docs.rs/reqwest/0.12.28/reqwest/struct.ClientBuilder.html), archivos instalados de esa versión en async_impl/client.rs, request.rs y response.rs. [Tokio](https://docs.rs/tokio/1.54.2/tokio/sync/watch/index.html), [SQLx](https://docs.rs/sqlx/0.9.1/sqlx/), [PostgreSQL 18](https://www.postgresql.org/docs/18/sql-select.html), [Axum](https://docs.rs/axum/0.8.9/axum/). Contratos de ensayo basados en [avisos](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/), [formularios](https://developers.facebook.com/docs/marketing-api/guides/lead-ads/retrieving/), [SDK de conversiones](https://github.com/facebook/facebook-python-business-sdk/tree/main/facebook_business/adobjects/serverside) y [estadísticas del Pixel](https://developers.facebook.com/docs/marketing-api/reference/ads-pixel/stats/). El cliente real y su configuración de producción están fuera del alcance.
+
+## Precisiones del ensayo tras la revisión del 19 de diciembre
+
+Para A63, el adaptador de conversaciones resuelve la pareja de empresa y canal después de autenticar la firma. La función del dueño de las tablas usa un permiso de lectura limitado al canal conectado, identificado por red e id externo. El rol de la aplicación no recibe una política nueva sobre los canales. La resolución no comparte la marca ni los datos de contacto.
+
+Para A79 solo cuenta la declaración del formulario de Meta sin archivo. El cuestionario o el formulario de una página web no autorizan el ingreso de un lead de anuncios. Para R4 la actualización manual del Pixel con el simulador apagado devuelve 503 antes de poder reservar o escribir.
