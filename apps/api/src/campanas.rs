@@ -251,6 +251,12 @@ pub fn servicios_de_campanas(
         }),
     });
     let servicio = Arc::new(generador_application::Servicio(generador_outbound::Servicios {
+        render: config
+            .render
+            .as_ref()
+            .map(|(url, tiempo)| generador_outbound::revision::Render::nuevo(url, *tiempo))
+            .transpose()
+            .map_err(|e| identidad_outbound::ErrorConfig::Http(e.to_string()))?,
         archivos: paginas(pool, dir_archivos).0.map(|p| p.leer),
         ventas: Arc::clone(&ventas),
         marcas: crate::ServicioConsultasMarcas::nuevo(

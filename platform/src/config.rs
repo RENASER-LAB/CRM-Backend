@@ -46,6 +46,7 @@ pub struct Captacion {
     pub meta: Option<MetaLocal>,
     /// Diseñador de ensayo en memoria. Solo se admite en la interfaz de bucle local.
     pub generador_local: bool,
+    pub render: Option<(String, Duration)>,
     pub clave_prueba: Option<String>,
     pub cabecera_ip: Option<String>,
     pub registros_a_la_vez: u32,
@@ -72,6 +73,7 @@ impl Default for Captacion {
         Self {
             meta: None,
             generador_local: false,
+            render: None,
             clave_prueba: None,
             cabecera_ip: None,
             registros_a_la_vez: 5,
@@ -344,7 +346,11 @@ impl Config {
         let direccion: SocketAddr = direccion
             .parse()
             .map_err(|_| ErrorConfig::Invalida("CRM_DIRECCION", direccion))?;
-        let captacion = Self::leer_captacion(&var, direccion)?;
+        let mut captacion = Self::leer_captacion(&var, direccion)?;
+        let agente = Self::leer_agente(&var)?;
+        if captacion.generador_local {
+            captacion.render = Some((agente.render_url.clone(), agente.render_tiempo));
+        }
         if captacion.generador_local && !direccion.ip().is_loopback() {
             return Err(ErrorConfig::Invalida(
                 "CRM_GENERADOR_LOCAL",
@@ -361,7 +367,7 @@ impl Config {
             keycloak,
             origenes_cors: origenes_cors(var("CRM_ORIGENES_CORS"))?,
             smtp,
-            agente: Self::leer_agente(&var)?,
+            agente,
             ofertas: Self::leer_ofertas(&var)?,
             publicar: Self::leer_publicar(&var)?,
             invitaciones: Self::leer_invitaciones(&var)?,
@@ -400,6 +406,7 @@ impl Config {
         let intervalo_ms: u64 = numero_o(var, "CRM_SALIDA_INTERVALO_MS", 10_000)?;
         Ok(Captacion {
             meta: MetaLocal::leer(var, direccion)?,
+            render: None,
             generador_local: bandera(var, "CRM_GENERADOR_LOCAL", false)?,
             clave_prueba,
             cabecera_ip,
