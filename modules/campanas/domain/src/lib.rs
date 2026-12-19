@@ -11,6 +11,7 @@ mod medicion;
 mod pasos;
 mod preguntas;
 mod prueba;
+pub mod sitio;
 
 pub use campana::{
     DatosCampana, EstadoCampana, LandingParaPublicar, falta_para_publicar, puede_editar_datos,

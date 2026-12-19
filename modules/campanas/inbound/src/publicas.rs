@@ -21,32 +21,45 @@ pub(crate) fn no_existe() -> Response {
     ErrorHttp::no_existe("No existe.").into_response()
 }
 
+/// Reserva la caché larga para los archivos verificados por el lector del paquete.
+pub fn entregar(pagina: campanas_application::PaginaPublica, inmutable: bool, prueba: bool) -> Response {
+    let tipo = match pagina.tipo.as_str() {
+        "text/html" | "text/css" | "text/javascript" => format!("{}; charset=utf-8", pagina.tipo),
+        _ => pagina.tipo,
+    };
+    let cache = if prueba {
+        "private, no-store"
+    } else if inmutable {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    let Ok(tipo) = HeaderValue::from_str(&tipo) else {
+        return no_existe();
+    };
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, tipo),
+            (header::CACHE_CONTROL, HeaderValue::from_static(cache)),
+            (
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
+        ],
+        pagina.bytes,
+    )
+        .into_response()
+}
+
 /// Sirve la página o el 404; si la base no responde, 503.
 async fn servir<P: PaginasPublicas>(p: &P, ruta: &str, codigo: &str, prueba: Option<&str>) -> Response {
     match p.pagina(ruta, codigo, prueba).await {
-        Ok(Some(pagina)) => {
-            let tipo = if pagina.tipo.starts_with("text/") {
-                format!("{}; charset=utf-8", pagina.tipo)
-            } else {
-                pagina.tipo
-            };
-            let tipo =
-                HeaderValue::from_str(&tipo).unwrap_or(HeaderValue::from_static("text/html; charset=utf-8"));
-            (
-                StatusCode::OK,
-                [
-                    (header::CONTENT_TYPE, tipo),
-                    // La página aprobada puede cambiar al aprobar otra: no se guarda en caché sin volver a preguntar.
-                    (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
-                    (
-                        header::X_CONTENT_TYPE_OPTIONS,
-                        HeaderValue::from_static("nosniff"),
-                    ),
-                ],
-                pagina.bytes,
-            )
-                .into_response()
-        }
+        Ok(Some(pagina)) => entregar(
+            pagina,
+            campanas_application::activo(ruta).is_some(),
+            prueba.is_some(),
+        ),
         Ok(None) => no_existe(),
         Err(e) => ErrorHttp::from(e).into_response(),
     }

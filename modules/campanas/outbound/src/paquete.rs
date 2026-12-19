@@ -1,4 +1,5 @@
-//! Lista cerrada de archivos del kit. Ni las fuentes del diseñador ni un nombre libre se resuelven en disco.
+//! Lista cerrada de archivos del kit. Las fuentes del diseñador nunca se sirven.
+use campanas_domain::sitio::{activo, huella_activo};
 use std::io::{Cursor, Read};
 use zip::{CompressionMethod, ZipArchive};
 
@@ -21,6 +22,7 @@ pub fn recurso_web(bytes: Vec<u8>, tipo: String, ruta: &str) -> Option<(Vec<u8>,
         "gracias/" | "gracias/index.html" => "gracias/index.html",
         "privacidad/" | "privacidad/index.html" => "privacidad/index.html",
         _ if medio(ruta).is_some() => ruta,
+        _ if activo(ruta).is_some() => ruta,
         _ => return None,
     };
     if tipo == "text/html" {
@@ -29,22 +31,28 @@ pub fn recurso_web(bytes: Vec<u8>, tipo: String, ruta: &str) -> Option<(Vec<u8>,
     if tipo != "application/zip" || bytes.len() > 30 * 1024 * 1024 {
         return None;
     }
-    let (mime, tope) = medio(entrada).unwrap_or((
-        "text/html",
-        if entrada == "index.html" {
-            1536 * 1024
-        } else {
-            500 * 1024
-        },
-    ));
+    let recurso = activo(entrada);
+    let tope = match (entrada, recurso) {
+        ("index.html", _) => 1536 * 1024,
+        (_, Some(_)) => 30 * 1024 * 1024,
+        _ => medio(entrada).map_or(500 * 1024, |(_, tope)| tope),
+    };
     let mut zip = ZipArchive::new(Cursor::new(bytes)).ok()?;
+    if zip.len() > 500 {
+        return None;
+    }
     let f = zip.by_name(entrada).ok()?;
-    if f.compression() != CompressionMethod::Stored || f.size() > tope {
+    if !f.is_file() || f.compression() != CompressionMethod::Stored || f.size() > tope {
         return None;
     }
     let mut contenido = Vec::new();
     f.take(tope + 1).read_to_end(&mut contenido).ok()?;
-    (contenido.len() as u64 <= tope).then_some((contenido, mime.into()))
+    let tipo = match recurso {
+        None => medio(entrada).map_or("text/html", |(tipo, _)| tipo),
+        Some((huella, tipo)) if huella_activo(&contenido) == huella => tipo,
+        _ => return None,
+    };
+    (contenido.len() as u64 <= tope).then_some((contenido, tipo.into()))
 }
 
 /// Solo para el historial autenticado. Los paquetes anteriores a la 038 ya incluían sus estilos en la portada.
@@ -70,6 +78,7 @@ pub(super) fn vista_guardada(bytes: Vec<u8>) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod pruebas {
     use super::*;
     use std::io::Write;
@@ -104,5 +113,44 @@ mod pruebas {
             assert!(abrir(ruta).is_none());
         }
         Ok(())
+    }
+
+    /// Incluso si el ZIP contiene la ruta, se rechazan nombres y bytes que no coinciden con el contrato.
+    #[test]
+    fn recurso_con_huella_fiel() {
+        // Aceptación: 038-D6
+        // Seguridad: ni el sufijo JS ni la presencia en el ZIP bastan para dar acceso.
+        let contenido = b"prueba";
+        let huella = huella_activo(contenido);
+        for (ruta, tipo) in [
+            ("medios/video-1.mp4", Some("video/mp4")),
+            ("medios/video-1-poster.jpg", Some("image/jpeg")),
+            ("medios/foto.webp", Some("image/webp")),
+            ("sitio/guion.js", Some("text/javascript")),
+            ("sitio/estilos.css", Some("text/css")),
+            ("sitio/titulo.woff2", Some("font/woff2")),
+            ("sitio/archivo.js.map", None),
+            ("medios/../sitio/otro.js", None),
+            ("_fuentes/privado.js", None),
+            ("sitio/index.html", None),
+        ] {
+            for id in [&huella, &"0".repeat(64)] {
+                let nombre = format!("v/{id}/{ruta}");
+                let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+                zip.start_file(
+                    &nombre,
+                    SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+                )
+                .unwrap();
+                zip.write_all(contenido).unwrap();
+                let bytes = zip.finish().unwrap().into_inner();
+                let salida = recurso_web(bytes, "application/zip".into(), &nombre);
+                assert_eq!(
+                    salida,
+                    tipo.filter(|_| id == &huella)
+                        .map(|t| (contenido.to_vec(), t.into()))
+                );
+            }
+        }
     }
 }

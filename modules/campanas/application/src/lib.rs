@@ -24,6 +24,7 @@ pub use use_cases::publico::{
 pub use use_cases::vista::{PasosVistos, pasos_de};
 
 /// Lo del dominio que el adaptador HTTP necesita nombrar (no puede depender del dominio): las reglas, los estados y los pasos.
+pub use campanas_domain::sitio::activo;
 pub use campanas_domain::{
     Clave, Comprobaciones, ErrorCampanas as ErrorRegla, EstadoCampana, EstadoPaso, Etapa, Opcion, Pregunta,
     Registro, TipoPregunta,
