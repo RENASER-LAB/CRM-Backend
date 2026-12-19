@@ -66,6 +66,10 @@ struct Pedido {
     #[serde(default)]
     fotos: Vec<Uuid>,
     #[serde(default)]
+    videos: Vec<Uuid>,
+    #[serde(default)]
+    referencias: Vec<generador_application::Referencia>,
+    #[serde(default)]
     indicaciones: String,
 }
 
@@ -136,6 +140,8 @@ async fn pedir<P: Puertos>(
         origen: None,
         ponentes: p.ponentes,
         fotos: p.fotos,
+        videos: p.videos,
+        referencias: p.referencias,
         indicaciones: p.indicaciones,
     });
     let t = s

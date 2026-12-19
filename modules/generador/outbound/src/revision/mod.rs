@@ -70,7 +70,7 @@ impl Render {
 
     /// Las referencias provienen del catálogo autorizado. No se aceptan URL, rutas o credenciales.
     pub async fn capturar(&self, referencia: &str) -> Result<Value, Error> {
-        if !clave_valida(referencia) {
+        if !generador_domain::revision::clave_valida(referencia) {
             return Err(SIN_MEDIDAS);
         }
         self.pedir("capturar", json!({"referencia":referencia})).await
@@ -107,14 +107,6 @@ impl Render {
         )
         .await
     }
-}
-
-/// Las claves del catálogo son nombres simples, ni direcciones ni rutas.
-pub fn clave_valida(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 100
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
 /// Comprueba identidad y cardinalidad de casos, vistas y capturas antes de devolver la evidencia.

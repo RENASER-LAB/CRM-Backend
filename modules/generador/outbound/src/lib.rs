@@ -73,7 +73,7 @@ async fn anotar(
 
 impl<
     C: ParaGenerar,
-    A: LeerPonentes + anuncios_api::LeerFotos,
+    A: LeerPonentes + anuncios_api::LeerFotos + anuncios_api::medios::LeerMedios,
     F: archivos_api::LeerArchivo,
     E: LeerSesiones,
     I: ColaPaginas,
@@ -96,6 +96,7 @@ impl<
             .await
             .map_err(traducir)?;
         let mut m = Material {
+            marca: c.marca,
             version: c.version,
             anterior: c.anterior,
             contexto: serde_json::from_str(&c.contexto).map_err(trabajos::formato)?,
@@ -160,6 +161,32 @@ impl<
                     })
                     .collect(),
             );
+        }
+        if !s.videos.is_empty() || !s.referencias.is_empty() {
+            let medios = self.anuncios.medios(d.empresa, c.marca, &s.videos).await?;
+            if medios
+                .videos
+                .iter()
+                .map(|(id, _)| *id)
+                .ne(s.videos.iter().copied())
+            {
+                return Err(Error::Dato(
+                    "videos",
+                    "Elige videos de la marca con archivo y permiso vigente.",
+                ));
+            }
+            if s.referencias
+                .iter()
+                .any(|r| !medios.referencias.contains(&r.referencia))
+            {
+                return Err(Error::Dato(
+                    "referencias",
+                    "Elige una referencia autorizada de la marca.",
+                ));
+            }
+            m.contexto["archivos_video"] = json!(medios.videos);
+            m.contexto["catalogo"] = json!(medios.referencias);
+            m.contexto["referencias"] = json!(s.referencias);
         }
         let fechas = self
             .eventos

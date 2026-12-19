@@ -9012,6 +9012,25 @@
                     "type": "string",
                     "maxLength": 5000
                   },
+                  "videos": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": { "type": "string", "format": "uuid" }
+                  },
+                  "referencias": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "description": "Claves del catálogo autorizado de la marca. Se admite un solo modelo.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["referencia", "modo"],
+                      "properties": {
+                        "referencia": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{1,100}$" },
+                        "modo": { "type": "string", "enum": ["inspiracion", "modelo"] }
+                      }
+                    }
+                  },
                   "fotos": {
                     "type": "array",
                     "uniqueItems": true,

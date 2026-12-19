@@ -12,6 +12,13 @@ pub struct Origen {
 }
 
 #[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Referencia {
+    pub referencia: String,
+    pub modo: String,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Seleccion {
     /// La asigna el servidor al encolar y nunca se recalcula al retomar una reserva.
     #[serde(default)]
@@ -19,6 +26,10 @@ pub struct Seleccion {
     pub ponentes: Vec<Uuid>,
     #[serde(default)]
     pub fotos: Vec<Uuid>,
+    #[serde(default)]
+    pub videos: Vec<Uuid>,
+    #[serde(default)]
+    pub referencias: Vec<Referencia>,
     pub indicaciones: String,
 }
 
@@ -28,6 +39,7 @@ pub struct Dato(pub &'static str, pub &'static str);
 impl Seleccion {
     /// Solo se piden personas concretas de la marca, sin duplicados.
     pub fn validar(&self) -> Result<(), Dato> {
+        revision::validar_seleccion(&self.referencias, &self.videos)?;
         if self.ponentes.is_empty()
             || self.ponentes.iter().collect::<HashSet<_>>().len() != self.ponentes.len()
         {
@@ -140,6 +152,8 @@ mod pruebas {
             origen: None,
             ponentes: vec![Uuid::nil()],
             fotos: Vec::new(),
+            videos: Vec::new(),
+            referencias: Vec::new(),
             indicaciones: "Estilos: claros,premium,energia\n<script>".into(),
         };
         assert_eq!(seleccion.estilos(), vec!["claros", "energia"]);

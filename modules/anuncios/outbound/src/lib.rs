@@ -8,6 +8,7 @@ mod graph;
 pub use graph::GraphPixel;
 mod integracion;
 mod lectura;
+mod medios;
 mod otros_modulos;
 mod pixel;
 

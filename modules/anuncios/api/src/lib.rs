@@ -2,6 +2,7 @@
 //! (`recursos` tipo `pixel_meta`). Campañas lo usa para saber si la cuenta está conectada y qué Pixel mide su landing. Ninguna
 //! operación recibe un actor: quien llama ya decidió el permiso. Solo los adaptadores internos de entrega reciben la referencia al secreto, nunca el token.
 
+pub mod medios;
 use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
 use std::future::Future;
 use uuid::Uuid;

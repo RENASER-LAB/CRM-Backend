@@ -1,6 +1,6 @@
 //! Solicitud, consulta y ejecución de una página. Cada espera de diseño ocurre fuera de la transacción de la cola.
-pub use generador_domain::Seleccion;
 use generador_domain::{Dato, validar_contexto, validar_fuentes};
+pub use generador_domain::{Referencia, Seleccion};
 use kernel::{Actor, EmpresaId, ErrorAlmacen, UsuarioId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -54,6 +54,7 @@ pub struct Trabajo {
 }
 
 pub struct Material {
+    pub marca: kernel::MarcaId,
     pub contexto: Value,
     pub version: i32,
     pub anterior: Option<Uuid>,

@@ -1,4 +1,6 @@
 //! Controles de una sola propuesta. Una observación visual nunca sustituye un bloqueo funcional.
+mod seleccion;
+pub use seleccion::{clave_valida, validar_seleccion};
 mod visual;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
