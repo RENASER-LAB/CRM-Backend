@@ -34,7 +34,7 @@ impl Cupos {
 /// Cupos libres = cupos − Σ(1 + acompañantes) de las no canceladas − ofertas vigentes en `ahora`. `None` si no hay límite;
 /// nunca es negativo. Un desborde de la suma es [`ErrorEventos::Desborde`]. Suma lo que ocupa cada inscripción y cuenta las
 /// ofertas vigentes; el resto lo resuelve [`cupos_libres_de_cifras`]. La lista de espera que recibe ya excluye a quienes
-/// cumplieron su oferta (los que tienen una inscripción no cancelada en la fecha).
+/// cumplieron su oferta al inscribirse en esa fecha, incluso si después cancelaron (#71).
 pub fn cupos_libres(
     cupos: Cupos,
     inscripciones: &[Inscripcion],

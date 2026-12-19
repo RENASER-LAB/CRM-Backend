@@ -27,7 +27,7 @@ type FilaDeEspera = (
 
 impl<V: Send + Sync> GuardarEspera for EscrituraEventosPg<V> {
     /// Anota al contacto con `desde` (su lugar en la cola). Quien ya espera es `YaEnEspera` y quien ya está inscrito en esa fecha,
-    /// `YaInscrito`.
+    /// `YaInscrito`. La clave única sigue ocupada aunque se haya cancelado la inscripción.
     async fn anotar(
         &self,
         empresa: EmpresaId,
@@ -39,7 +39,7 @@ impl<V: Send + Sync> GuardarEspera for EscrituraEventosPg<V> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let inscrito: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM eventos.inscripciones
-             WHERE empresa_id = $1 AND fecha_evento_id = $2 AND contacto_id = $3 AND estado <> 'cancelada'",
+             WHERE empresa_id = $1 AND fecha_evento_id = $2 AND contacto_id = $3",
         )
         .bind(empresa.valor())
         .bind(fecha.valor())
