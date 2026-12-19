@@ -24,7 +24,7 @@ const ESTILOS: &str = concat!(
     include_str!("../kit/portada.css"),
 );
 
-const MOTOR: &str = concat!(
+pub(crate) const MOTOR: &str = concat!(
     include_str!("../kit/js/seguimiento.js"),
     include_str!("../kit/js/portada.js"),
     include_str!("../kit/js/registro.js"),

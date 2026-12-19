@@ -1,5 +1,6 @@
 //! Medidas de la estructura antes de abrir el paquete. Se revisa la página final, incluidos los ajustes del editor.
 use super::Sitio;
+use crate::kit::{MOTOR, activos};
 use generador_domain::revision::Revision;
 use scraper::{Html, Selector};
 use serde_json::Value;
@@ -31,6 +32,11 @@ fn interna(url: &str, base: &str, sitio: &Sitio) -> bool {
 
 /// Aplica la lista de rutas del kit y omite los binarios en la inspección HTML.
 pub(crate) fn revisar(c: &Value, sitio: &Sitio, r: &mut Revision) {
+    // El navegador puede suplir una fuente ausente y ocultar una diferencia de diseño.
+    let fuentes = activos::FUENTES.iter().all(|(nombre, bytes)| {
+        let ruta = format!("v/{}/{nombre}", hex::encode(Sha256::digest(bytes)));
+        sitio.get(&ruta).is_some_and(|dato| dato.as_slice() == *bytes)
+    });
     let cuestionario = c["registro"] == "cuestionario";
     r.exigir(
         "build",
@@ -38,7 +44,8 @@ pub(crate) fn revisar(c: &Value, sitio: &Sitio, r: &mut Revision) {
         ["index.html", "gracias/index.html", "privacidad/index.html"]
             .iter()
             .all(|ruta| sitio.contains_key(*ruta))
-            && sitio.contains_key("registro/index.html") == cuestionario,
+            && sitio.contains_key("registro/index.html") == cuestionario
+            && fuentes,
         "Falta una página obligatoria del kit.",
     );
     for (ruta, bytes) in sitio.iter().filter(|(ruta, _)| ruta.ends_with(".html")) {
@@ -93,6 +100,21 @@ pub(crate) fn revisar(c: &Value, sitio: &Sitio, r: &mut Revision) {
             internas && elementos("html").first().and_then(|e| e.attr("data-base")) == Some(base),
             "Un enlace no respeta la ruta de la campaña.",
         );
+        // La huella por sí sola no distingue un programa del kit de otro programa con su propia huella.
+        let programas = elementos("script");
+        let programas_ok = programas.len() == if p == "landing" { 2 } else { 1 }
+            && programas.iter().enumerate().all(|(i, e)| {
+                let esperado = if i == 0 {
+                    MOTOR.as_bytes()
+                } else {
+                    activos::CARRUSEL
+                };
+                e.inner_html().is_empty()
+                    && e.attr("src")
+                        .and_then(|u| u.strip_prefix(base))
+                        .and_then(|ruta| sitio.get(ruta))
+                        .is_some_and(|bytes| bytes == esperado)
+            });
         r.exigir(
             "kit",
             p,
@@ -103,6 +125,8 @@ pub(crate) fn revisar(c: &Value, sitio: &Sitio, r: &mut Revision) {
             ]
             .iter()
             .all(|s| tiene(s))
+                && programas_ok
+                && tiene("link[rel=stylesheet][data-kit=estilos][href]")
                 && (p != "landing" || tiene("[data-kit=cta]")),
             "Falta un componente obligatorio del kit.",
         );

@@ -288,7 +288,32 @@ fn sitio_completo_con_rutas_y_huellas() -> Result<(), String> {
         .insert(motor.clone(), b"alert(1)".to_vec())
         .ok_or("No hay recurso")?;
     assert!(evaluar(&sitio).is_some());
+    let mut falsa = sitio.clone();
+    let ajeno = activos::agregar(&mut falsa, "sitio/motor.js", b"alert(1)".to_vec());
+    let cambiar = |ruta: &str| ruta.split('/').nth(1).unwrap_or_default().to_owned();
+    for (ruta, pagina) in &mut falsa {
+        if ruta.ends_with(".html") {
+            *pagina = String::from_utf8_lossy(pagina)
+                .replace(&cambiar(&motor), &cambiar(&ajeno))
+                .into_bytes();
+        }
+    }
+    falsa.remove(&motor);
+    assert!(evaluar(&falsa).is_some());
     sitio.insert(motor, original);
+    let clave = sitio
+        .keys()
+        .find(|p| p.ends_with(".woff2"))
+        .cloned()
+        .ok_or("Falta fuente")?;
+    let bytes = sitio.remove(&clave).ok_or("No se encontró la fuente")?;
+    assert!(evaluar(&sitio).is_some());
+    sitio.insert(clave, bytes);
+    let portada = sitio["index.html"].clone();
+    let alterada = String::from_utf8_lossy(&portada).replace("</main>", "<script>alert(1)</script></main>");
+    sitio.insert("index.html".into(), alterada.into_bytes());
+    assert!(evaluar(&sitio).is_some());
+    sitio.insert("index.html".into(), portada);
     assert_eq!(evaluar(&sitio), None);
     let pagina = String::from_utf8_lossy(&sitio["index.html"]).replace(
         "</main>",
@@ -329,7 +354,13 @@ fn carrusel_del_kit_para_navegador() -> Result<(), Box<dyn std::error::Error>> {
             if ruta != "index.html" {
                 assert!(!html.contains("data-kit=\"carrusel\"") && !html.contains("data-kit=\"imagen\""));
                 assert!(
-                    html.len() + MOTOR.len() + activos::estilos(None, false).len() + 50904 + 34704
+                    html.len()
+                        + MOTOR.len()
+                        + activos::estilos(None, false).len()
+                        + activos::FUENTES
+                            .iter()
+                            .map(|(_, bytes)| bytes.len())
+                            .sum::<usize>()
                         < 500 * 1024
                 );
             }
