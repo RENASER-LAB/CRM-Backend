@@ -6,7 +6,15 @@ use disenos::{contar, edicion, medir};
 const AGENDA: usize = 4;
 
 /// Descarga el original como adjunto y rechaza cualquier vista, conversión o lectura con otra empresa.
-async fn original(app: &Router, e: &Equipo, otra: &Equipo, ruta: &str, d: &Value, bytes: &[u8]) {
+async fn original(
+    contador: &registro::Registro,
+    app: &Router,
+    e: &Equipo,
+    otra: &Equipo,
+    ruta: &str,
+    d: &Value,
+    bytes: &[u8],
+) {
     let formato = d["formato"].as_str().unwrap();
     let url = format!("{ruta}/{}/descargar?formato=", d["id"].as_str().unwrap());
     for tipo in ["vista", "zip", "html"] {
@@ -16,9 +24,9 @@ async fn original(app: &Router, e: &Equipo, otra: &Equipo, ruta: &str, d: &Value
             .header("authorization", format!("Bearer {}", e.admin))
             .body(Body::empty())
             .unwrap();
-        let (contador, _guardia) = contar();
+        contador.tomar();
         let r = app.clone().oneshot(req).await.unwrap();
-        medir(&contador, "GET original", 31 + AGENDA);
+        medir(contador, "GET original", 31 + AGENDA);
         if tipo != formato {
             assert_eq!(r.status(), StatusCode::NOT_FOUND);
             continue;
@@ -54,16 +62,16 @@ async fn original(app: &Router, e: &Equipo, otra: &Equipo, ruta: &str, d: &Value
 }
 
 /// Mide los viajes del caso más costoso de guardado con el mismo contador que la 037.
-async fn guardar(app: &Router, e: &Equipo, ruta: &str, pedido: Value) {
-    let (contador, _guardia) = contar();
+async fn guardar(contador: &registro::Registro, app: &Router, e: &Equipo, ruta: &str, pedido: Value) {
+    contador.tomar();
     let (s, r, _) = pedir_como(app, Some(&e.admin), Method::POST, ruta, Some(pedido)).await;
     assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
-    medir(&contador, "POST guardar subida", 78);
+    medir(contador, "POST guardar subida", 78);
     assert_eq!(
         pedir_como(app, Some(&e.admin), Method::GET, ruta, None).await.0,
         StatusCode::OK
     );
-    medir(&contador, "GET historial con subida", 27 + AGENDA);
+    medir(contador, "GET historial con subida", 27 + AGENDA);
 }
 
 /// Guarda las tres vías de 035, con el mismo HTML por dos entradas y otro archivo comprimido.
@@ -71,6 +79,8 @@ async fn guardar(app: &Router, e: &Equipo, ruta: &str, pedido: Value) {
 async fn solo_guarda_la_edicion_revisada_y_el_original_no_admite_vista() {
     // Aceptación: 039-R1 039-R2 039-R4
     // Seguridad: ni el historial ni los adjuntos se comparten entre empresas. El nombre no decide el tipo.
+    // Un solo suscriptor cubre toda la sesión, desde la creación del pool hasta la última recuperación.
+    let (contador, _guardia) = contar();
     let Some((app, pool)) = app_con_capturas().await else {
         return;
     };
@@ -167,7 +177,7 @@ async fn solo_guarda_la_edicion_revisada_y_el_original_no_admite_vista() {
                 estado
             );
         }
-        guardar(&app, &e, &ruta, p.clone()).await;
+        guardar(&contador, &app, &e, &ruta, p.clone()).await;
         p["nombre"] = "Otro".into();
         assert_eq!(intentar(p.clone()).await.0, StatusCode::NO_CONTENT);
         let (_, lista, _) = listar().await;
@@ -178,14 +188,14 @@ async fn solo_guarda_la_edicion_revisada_y_el_original_no_admite_vista() {
         assert_eq!(d["formato"], formato);
         assert_eq!(d["origen"], "subida");
         assert_eq!(d["en_edicion"], true);
-        original(&app, &e, &otra, &ruta, d, esperado).await;
+        original(&contador, &app, &e, &otra, &ruta, d, esperado).await;
     }
-    recuperar(&app, &e, &otra, &ruta).await;
+    recuperar(&contador, &app, &e, &otra, &ruta).await;
     disenos::auditar(&pool, &e, &campana).await;
 }
 
 /// Dos sesiones compiten por la misma versión. La perdedora no altera el archivo ni el historial.
-async fn recuperar(app: &Router, e: &Equipo, otra: &Equipo, ruta: &str) {
+async fn recuperar(contador: &registro::Registro, app: &Router, e: &Equipo, otra: &Equipo, ruta: &str) {
     let admin = Some(e.admin.as_str());
     let (_, previa, _) = pedir_como(app, admin, Method::GET, ruta, None).await;
     let guardado = &previa["datos"][2];
@@ -193,9 +203,9 @@ async fn recuperar(app: &Router, e: &Equipo, otra: &Equipo, ruta: &str) {
     let elegir = |token| pedir_como(app, token, Method::POST, &usar, Some(edicion(&previa)));
     assert_eq!(elegir(Some(&otra.admin)).await.0, StatusCode::NOT_FOUND);
     assert_eq!(elegir(Some(&e.marketing)).await.0, StatusCode::FORBIDDEN);
-    let (contador, _guardia) = contar();
+    contador.tomar();
     let (a, b) = tokio::join!(elegir(admin), elegir(admin));
-    medir(&contador, "POST usar subida dos veces", 2 * 76);
+    medir(contador, "POST usar subida dos veces", 2 * 76);
     let mut estados = [a.0, b.0];
     estados.sort();
     assert_eq!(estados, [StatusCode::NO_CONTENT, StatusCode::CONFLICT]);
