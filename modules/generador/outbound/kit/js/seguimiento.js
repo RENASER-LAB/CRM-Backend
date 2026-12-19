@@ -59,6 +59,14 @@
   };
   pasado();
   if (Number.isFinite(fin) && fin > Date.now()) w.setInterval(pasado, 60000);
+  // Un registro pendiente no recibe boleto, pago ni eventos de conversión.
+  if (raiz.rnPagina === 'gracias' && (consulta.get('r') === 'revision' || location.hash === '#revision')) {
+    const pagina = d.querySelector('[data-kit="gracias"]');
+    pagina?.querySelectorAll('[data-rn-gracias], #revision > :last-child').forEach(n => n.remove());
+    const titulo = pagina?.querySelector('#revision');
+    titulo?.removeAttribute('id');
+    return;
+  }
   if (consulta.get('r') === 'nc') raiz.rnGracias = 'nc';
   if (w.origin === 'null' || w.top !== w.self) return;
   for (const enlace of d.links) {

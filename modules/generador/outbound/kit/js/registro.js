@@ -129,6 +129,10 @@
     });
     const cuerpo = await respuesta.json().catch(() => null);
     if (!nuevo && respuesta.status === 409 && cuerpo?.error?.codigo === 'registro_nuevo') return enviar(datos, true);
+    if (datos.completo && respuesta.status === 202 && cuerpo?.estado === 'revision') {
+      datos.revision = true;
+      return true;
+    }
     if (respuesta.status === 202 && cuerpo?.estado === 'recibido') {
       if (!datos.completo) parcial = id;
       return true;
@@ -144,7 +148,7 @@
 
   // Solo un envío final recibido y calificado emite conversiones del simulador.
   function confirmar(datos) {
-    if (!rn.prueba && datos.calificado) {
+    if (!datos.revision && !rn.prueba && datos.calificado) {
       rn.evento('Lead', {}, datos.event_ids.lead);
       rn.evento('CompleteRegistration', {}, datos.event_ids.complete_registration);
       window.dispatchEvent(new CustomEvent('renaser:registro', {
@@ -152,7 +156,8 @@
       }));
     }
     try { sessionStorage.removeItem(clave); } catch { /* No se persistió el intento. */ }
-    const ruta = d.documentElement.dataset.base + 'gracias/' + (datos.calificado ? '' : '?r=nc');
+    const resultado = datos.revision ? '?r=revision#revision' : datos.calificado ? '' : '?r=nc';
+    const ruta = d.documentElement.dataset.base + 'gracias/' + resultado;
     location.assign(rn.ruta(ruta, true));
   }
 

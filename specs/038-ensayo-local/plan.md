@@ -13,3 +13,6 @@ El paquete de cada alternativa conserva el aspecto que se guardó. Las reglas ma
 ## Integración de la importación
 
 El ensayo E3 incorpora los contratos de 035 en una copia local de 038. La revisión y aprobación despachan según el origen de la página. Se preservan los controles del generador para los diseños y las decisiones de montaje, agenda y descarte para subidas de archivo. Las validaciones de empresa y autorización preceden a las dos rutas. Una misma base de pruebas vacía instala las migraciones del importador y los diseños en su orden numérico. Se ejecutan los escenarios de ambas ramas junto con los del editor y el sitio nativo. Sin publicar ni fusionar.
+## Registro pendiente
+
+Ricardo aprobó el 19 de diciembre el estado de revisión de la API para un envío completo cuya regla original no se puede comprobar. El sitio nuevo presenta en la página de gracias «Recibimos tus datos. Tu registro está pendiente de revisión». No ofrece pago ni boleto y se omiten las conversiones. Se comprueba con la respuesta local de captación y en Chromium con el mismo kit. Un HTML entregado anteriormente conserva su código.

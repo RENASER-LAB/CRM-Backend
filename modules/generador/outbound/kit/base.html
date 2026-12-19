@@ -65,7 +65,7 @@
 
 {% macro GraciasBase() %}
 <section class="rn-interior" data-kit="gracias">
-  <h1 class="rn-cab-titulo">Gracias por registrarte</h1>
+  <h1 class="rn-cab-titulo" id="revision"><span>Recibimos tus datos. Tu registro está pendiente de revisión</span><span>Gracias por registrarte</span></h1>
   <div data-rn-gracias="ok">
     <p>Recibimos tu registro para {{ c.titular }}.</p>
     {{ Pago() }}
@@ -147,6 +147,11 @@
 <title>{{ c.titular }}</title>
 {% if privada %}<style>{{ estilos|safe }}</style>
 {% else %}<link rel="stylesheet" data-kit="estilos" href="{{ c.base }}{{ estilos }}">{% endif %}
+{% if pagina == 'gracias' %}
+<style>
+  #revision:not(:target) > :first-child, #revision:target > :last-child, #revision:target ~ [data-rn-gracias] { display: none !important; }
+</style>
+{% endif %}
 {% if ajustes_css %}<style data-rn-ajustes>{{ ajustes_css|safe }}</style>{% endif %}
 </head>
 <body><div class="alq">

@@ -393,9 +393,13 @@ fn formulario_corto_con_pago_para_navegador() -> Result<(), Box<dyn std::error::
     c["registro"] = json!("formulario");
     c["link_pago"] = json!("https://pago.example/entrada");
     c["precio"] = json!("PEN 50.00");
+    c["sesiones"] = json!([{"inicia_en":"2031-08-15T15:00:00Z","termina_en":"2031-08-15T18:00:00Z","lugar":"Aula de ensayo"}]);
     let sitio = renderizar(&c, &BTreeMap::new())?;
     assert!(!sitio.contains_key("registro/index.html"));
-    assert!(std::str::from_utf8(&sitio["gracias/index.html"])?.contains("data-rn-clic=\"pago\""));
+    let gracias = std::str::from_utf8(&sitio["gracias/index.html"])?;
+    assert_eq!(gracias.matches("<h1 ").count(), 1);
+    assert!(gracias.contains("Tu registro está pendiente de revisión"));
+    assert!(gracias.contains("data-rn-clic=\"pago\""));
     let archivos = sitio
         .into_iter()
         .map(|(ruta, bytes)| json!({"ruta":ruta,"hex":hex::encode(bytes)}))
