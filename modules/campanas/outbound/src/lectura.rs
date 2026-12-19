@@ -185,6 +185,32 @@ impl LeerCampanas for LecturaCampanasPg {
         Ok(archivo)
     }
 
+    /// Todos los ids deben haber estado activos juntos y al menos uno se retiró en este cambio.
+    async fn filtro_anterior(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        preguntas: &[Uuid],
+    ) -> Result<Option<(bool, Option<i16>)>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let regla = sqlx::query_as(
+            "SELECT (q->>'filtro')::boolean, (q->>'puntaje_minimo')::smallint
+             FROM (SELECT cambios->'antes'->'cuestionario' AS q FROM campanas.auditoria
+                   WHERE empresa_id=$1 AND entidad='campana' AND entidad_id=$2
+                   AND accion='editar_landing' AND resultado='hecho') AS ediciones
+             WHERE q->'ids' @> to_jsonb($3::uuid[]) AND q->'retiradas' ?| $3::uuid[]::text[]
+               AND q ? 'puntaje_minimo' AND q->>'filtro' IS NOT NULL",
+        )
+        .bind(empresa.valor())
+        .bind(campana.valor())
+        .bind(preguntas)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(regla)
+    }
+
     /// La atribución del registro lee solo los campos usados por captación. Evaluar carga las preguntas una vez.
     async fn registro(
         &self,

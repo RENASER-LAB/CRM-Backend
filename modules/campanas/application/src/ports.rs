@@ -401,6 +401,13 @@ pub trait LeerCampanas: Send + Sync {
         campana: CampanaId,
         productos: &[Uuid],
     ) -> impl Future<Output = Result<Option<Uuid>, ErrorAlmacen>> + Send;
+    /// Busca la regla anterior solo si las respuestas pertenecen al mismo cuestionario retirado.
+    fn filtro_anterior(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        preguntas: &[Uuid],
+    ) -> impl Future<Output = Result<Option<(bool, Option<i16>)>, ErrorAlmacen>> + Send;
 
     /// Obtiene los datos de campaña y la declaración de su landing en la misma lectura.
     fn registro(

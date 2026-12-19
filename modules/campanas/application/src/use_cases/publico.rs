@@ -79,6 +79,7 @@ fn valor_de(
 pub(crate) fn evaluar_envio(
     landing: &VistaLanding,
     envio: &EnvioDeRespuestas,
+    anterior: Option<(bool, Option<i16>)>,
 ) -> Result<Evaluacion, ErrorEvaluacion> {
     let mut respuestas: BTreeMap<PreguntaId, Vec<String>> = BTreeMap::new();
     for (id, valores) in &envio.respuestas {
@@ -115,14 +116,16 @@ pub(crate) fn evaluar_envio(
         .ok_or_else(|| invalido("falta el WhatsApp"))?;
     let correo = valor_de(&miradas, &respuestas, TipoPregunta::Email);
     let (calificado, puntaje) = if envio.completo {
-        let con_filtro = landing.datos.registro == Registro::Cuestionario && landing.datos.filtro;
+        let (con_filtro, minimo) = if de_la_anterior {
+            anterior.ok_or_else(|| invalido("no se encontró la definición de este cuestionario"))?
+        } else {
+            (
+                landing.datos.registro == Registro::Cuestionario && landing.datos.filtro,
+                landing.datos.puntaje_minimo,
+            )
+        };
         let todas: Vec<Pregunta> = miradas.iter().map(|q| (*q).clone()).collect();
-        let c = calificar(
-            &todas,
-            &respuestas,
-            con_filtro,
-            landing.datos.puntaje_minimo.map(i32::from),
-        );
+        let c = calificar(&todas, &respuestas, con_filtro, minimo.map(i32::from));
         (Some(c.calificado), Some(c.puntaje))
     } else {
         (None, None)
@@ -398,7 +401,18 @@ where
             .landing(empresa, campana)
             .await?
             .ok_or_else(|| invalido("la campaña no tiene landing"))?;
-        evaluar_envio(&landing, envio)
+        let anterior = if envio.completo
+            && landing
+                .preguntas
+                .iter()
+                .any(|q| q.retirada && envio.respuestas.iter().any(|(id, _)| *id == q.id.valor()))
+        {
+            let preguntas: Vec<_> = envio.respuestas.iter().map(|(id, _)| *id).collect();
+            self.leer.filtro_anterior(empresa, campana, &preguntas).await?
+        } else {
+            None
+        };
+        evaluar_envio(&landing, envio, anterior)
     }
 
     /// Verifica firma y vigencia, y que la campaña firmada sea la del código (y no esté terminada).

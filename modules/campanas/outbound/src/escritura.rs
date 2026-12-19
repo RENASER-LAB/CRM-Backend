@@ -36,7 +36,7 @@ const SQL_LANDING: &str = "INSERT INTO campanas.landings (empresa_id, campana_id
         ruta_url = EXCLUDED.ruta_url, direccion = EXCLUDED.direccion, prefijo_eventos = EXCLUDED.prefijo_eventos,
         etapas = EXCLUDED.etapas, filtro = EXCLUDED.filtro, puntaje_minimo = EXCLUDED.puntaje_minimo,
         consentimiento = EXCLUDED.consentimiento, pixel_recurso_id = EXCLUDED.pixel_recurso_id
-    RETURNING archivo_id IS NULL";
+    RETURNING archivo_id IS NULL, OLD.registro = 'cuestionario' AND OLD.filtro, OLD.puntaje_minimo";
 const SQL_ACTIVAS: &str = concat!(
     "SELECT ",
     columnas_pregunta!(),
@@ -425,7 +425,7 @@ impl GuardarCampanas for EscrituraCampanasPg {
         if actual != version {
             return Err(ErrorGuardar::Version);
         }
-        let sin_pagina: bool = sqlx::query_scalar(SQL_LANDING)
+        let (sin_pagina, filtro, minimo): (bool, Option<bool>, Option<i16>) = sqlx::query_as(SQL_LANDING)
             .bind(empresa.valor())
             .bind(campana.valor())
             .bind(&l.titular)
@@ -463,6 +463,20 @@ impl GuardarCampanas for EscrituraCampanasPg {
             .fetch_one(&mut *tx)
             .await
             .map_err(error_almacen)?;
+        // La fila retirada conserva sus opciones. La auditoría de la misma transacción conserva su regla de calificación.
+        let mut antes = json!({"version": actual});
+        if retiradas > 0 {
+            let ids: Vec<_> = activas.iter().map(|p| p.id.valor()).collect();
+            let retiradas: Vec<_> = ops
+                .iter()
+                .filter_map(|op| match op {
+                    Operacion::Retirar(id) => Some(id.valor()),
+                    _ => None,
+                })
+                .collect();
+            antes["cuestionario"] =
+                json!({"ids":ids,"retiradas":retiradas,"filtro":filtro,"puntaje_minimo":minimo});
+        }
         let despues = json!({"registro": l.registro.como_texto(), "preguntas": preguntas.len(), "retiradas": retiradas,
             "creadas": creadas, "version": actual + 1, "con_consentimiento": l.consentimiento.is_some()});
         anotar(
@@ -471,7 +485,7 @@ impl GuardarCampanas for EscrituraCampanasPg {
             empresa,
             "editar_landing",
             campana.valor(),
-            json!({"version": actual}),
+            antes,
             despues,
         )
         .await?;

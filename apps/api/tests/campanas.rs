@@ -752,6 +752,8 @@ async fn la_campana_recorre_sus_seis_pasos_se_publica_y_registra_parcial_complet
     .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{r}");
     assert_eq!(leads(&pool, &emp, viejo).await, vec![true]);
+    // Aceptación: 034-R5 024-A49 024-A50
+    editor_local::copiar_publicada(&app, &pool, &e, &ruta, &ficha, &nueva).await;
     // Aceptación: 024-A46
     // La nueva página todavía no pasó por la aprobación. Aunque se suba dos veces se sigue sirviendo la anterior.
     let otra = PAGINA.replace("Taller", "Nuevo taller");

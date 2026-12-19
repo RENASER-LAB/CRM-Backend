@@ -345,3 +345,84 @@ impl Casos {
         medir("PUT ajustes", false, 21);
     }
 }
+
+/// Dos copias sin republicar cambian el filtro y el umbral del borrador, nunca los de la página anterior.
+pub(super) async fn copiar_publicada(
+    app: &Router,
+    pool: &PgPool,
+    e: &Equipo,
+    c: &str,
+    publica: &Value,
+    editada: &Value,
+) {
+    let raiz = format!("/v1/empresas/{}/campanas", e.empresa);
+    let (s, origen, _) = pedir_como(app,Some(&e.admin),Method::POST,&raiz,
+        Some(json!({"nombre":"Encuesta de referencia","producto_id":publica["producto_id"],"frase":"Me interesa"})),
+    ).await;
+    assert_eq!(s, StatusCode::CREATED, "{origen}");
+    let ruta = format!("{raiz}/{}/landing", origen["id"].as_str().unwrap());
+    let codigo = publica["codigo"].as_str().unwrap();
+    let mut actual = editada.clone();
+    let mut version = origen["version"].as_i64().unwrap();
+    for (filtro, respuesta, esperado, telefono) in [
+        (false, "No", (false, 0), "955555557"),
+        (true, "Sí", (true, 1), "955555558"),
+    ] {
+        let mut datos = landing(version, preguntas_iniciales());
+        datos["filtro"] = json!(filtro);
+        datos["puntaje_minimo"] = json!(8);
+        let (s, guardada, _) = pedir_como(app, Some(&e.admin), Method::PUT, &ruta, Some(datos)).await;
+        assert_eq!(s, StatusCode::OK, "{guardada}");
+        version = guardada["version"].as_i64().unwrap();
+        let (s, copia, _) = pedir_como(
+            app,
+            Some(&e.admin),
+            Method::POST,
+            &format!("{c}/cuestionario/copiar"),
+            Some(json!({"version":actual["version"],"origen_id":origen["id"]})),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{copia}");
+        assert_ne!(id_de(&actual, "opcion_unica"), id_de(&copia, "opcion_unica"));
+        assert_eq!(copia["pasos"]["actual"], 2);
+        assert_eq!(copia["landing"]["filtro"], filtro);
+        assert_eq!(copia["landing"]["puntaje_minimo"], 8);
+        let (s, html) = crudo(app, Method::GET, &format!("/l/{codigo}/"), None, None, vec![]).await;
+        assert_eq!((s, html.as_str()), (StatusCode::OK, PAGINA));
+        let id = Uuid::now_v7();
+        let (s, r, _) = pedir_como(
+            app,
+            None,
+            Method::POST,
+            &format!("/l/{codigo}/registro"),
+            Some(registro(publica, id, true, telefono, respuesta)),
+        )
+        .await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{r}");
+        let empresa = kernel::EmpresaId::desde(e.empresa.parse().unwrap());
+        let mut tx = plataforma::bd::transaccion_de(pool, empresa).await.unwrap();
+        let resultado: (bool, i32) = sqlx::query_as(
+            "SELECT calificado,puntaje FROM seguimiento.leads WHERE empresa_id=$1 AND id_externo=$2",
+        )
+        .bind(empresa.valor())
+        .bind(id.to_string())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!(resultado, esperado);
+        tx.commit().await.unwrap();
+        actual = copia;
+    }
+    // Seguridad: mezclar una pregunta de otra edición no puede elegir una regla de puntuación a conveniencia.
+    let mut mezcla = registro(publica, Uuid::now_v7(), true, "955555559", "Sí");
+    mezcla["respuestas"][id_de(&actual, "opcion_unica")] = json!("Sí");
+    let (s, _, _) = pedir_como(
+        app,
+        None,
+        Method::POST,
+        &format!("/l/{codigo}/registro"),
+        Some(mezcla),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
