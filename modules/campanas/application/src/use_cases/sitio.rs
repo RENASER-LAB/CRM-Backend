@@ -41,12 +41,14 @@ pub enum EntregaSitio {
 
 /// Solo las bases que pueden terminar en un recurso público, con o sin barra guardada.
 fn candidatas(ruta: &str, registro: bool) -> Vec<String> {
+    // Las imágenes importadas pueden llevar @2x. La base de la campaña conserva su alfabeto.
+    let admite_arroba = !registro && pasivo(ruta.trim_start_matches('/')).is_some();
     if ruta.len() > 512
         || !ruta.starts_with('/')
         || ruta.contains("//")
         || !ruta
             .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"/_-.".contains(&c))
+            .all(|c| c.is_ascii_alphanumeric() || b"/_-.".contains(&c) || (admite_arroba && c == b'@'))
         || ruta.split('/').any(|s| matches!(s, "." | ".." | "_fuentes"))
         || matches!(
             ruta.split('/').nth(1),
@@ -78,14 +80,14 @@ fn candidatas(ruta: &str, registro: bool) -> Vec<String> {
             ) || activo(resto).is_some()
                 || pasivo(resto).is_some()
         };
-        if valido {
+        if valido && !base.contains('@') {
             rutas.push(base.into());
             if base != "/" {
                 rutas.push(base[..i].into());
             }
         }
     }
-    if !ruta.ends_with('/') && !ruta.contains('.') {
+    if !ruta.ends_with('/') && !ruta.contains('.') && !ruta.contains('@') {
         rutas.push(ruta.into());
         rutas.push(format!("{ruta}/"));
     }

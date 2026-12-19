@@ -60,7 +60,7 @@ fn paquete(html: &str) -> Vec<u8> {
     for (ruta, texto) in [
         ("index.html", html),
         ("css/app.css", html),
-        ("img/a.jpg", "foto"),
+        ("img/cartel@2x.webp", "foto"),
         (&version, "version"),
     ] {
         z.start_file(
@@ -189,6 +189,10 @@ async fn publicar(
         .0,
         StatusCode::NOT_FOUND
     );
+    let url_foto = format!("/l/{codigo}/img/cartel@2x.webp");
+    let (s, h, foto) = visitar(sitios, API, &url_foto, Method::GET, None, &[("cookie", cookie)]).await;
+    assert_eq!((s, foto.as_str()), (StatusCode::OK, "foto"));
+    assert_eq!(h[header::CONTENT_TYPE], "image/webp");
     let estilo = format!("/l/{codigo}/css/app.css");
     assert_eq!(abrir(sitios, API, &estilo).await.0, StatusCode::NOT_FOUND);
     let (s, _, css) = visitar(sitios, API, &estilo, Method::GET, None, &[("cookie", cookie)]).await;
@@ -235,7 +239,7 @@ async fn publicar(
         assert!(!cookie.contains(marca) && !cookie.contains("Domain="));
         let cookie = cookie.split(';').next().unwrap();
         // Seguridad: el permiso deja pasar dependencias pasivas del ZIP y no autoriza la portada.
-        let imagen = format!("{dir}img/a.jpg");
+        let imagen = format!("{dir}img/cartel@2x.webp");
         assert_eq!(abrir(sitios, &host, &imagen).await.0, StatusCode::NOT_FOUND);
         let (s, _, foto) = visitar(sitios, &host, &imagen, Method::GET, None, &[("cookie", cookie)]).await;
         assert_eq!((s, foto.as_str()), (StatusCode::OK, "foto"));
