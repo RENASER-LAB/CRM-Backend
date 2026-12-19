@@ -58,6 +58,11 @@ fn exportar(c: &Value, nombre: &str, directorio: &Path) -> Result<(), Box<dyn st
     let mut revision = generador_domain::revision::Revision::default();
     crate::revision::html::revisar(c, &sitio, &mut revision);
     assert_eq!(revision.bloqueo(), None);
+    guardar(sitio, &ruta)
+}
+
+/// Cada paquete se escribe dentro del laboratorio de comparación.
+fn guardar(sitio: BTreeMap<String, Vec<u8>>, ruta: &Path) -> Result<(), Box<dyn std::error::Error>> {
     for (nombre, bytes) in &sitio {
         let archivo = ruta.join(nombre);
         fs::create_dir_all(archivo.parent().ok_or("Directorio de prueba")?)?;
@@ -77,6 +82,7 @@ fn ejemplo_para_navegador() -> Result<(), Box<dyn std::error::Error>> {
     };
     let ruta = Path::new(&dir);
     exportar(&c, "rust", ruta)?;
+    opcionales(ruta)?;
     for clave in ["inicia_en", "termina_en", "hora_registro"] {
         c["sesiones"][0][clave] = c["sesiones"][0][clave]
             .as_str()
@@ -85,4 +91,40 @@ fn ejemplo_para_navegador() -> Result<(), Box<dyn std::error::Error>> {
             .into();
     }
     exportar(&c, "maestro", ruta)
+}
+
+/// Los controles opcionales no cambian la portada histórica. Se montan con las macros efectivas del kit.
+fn opcionales(dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let mut c = ejemplo();
+    let mut sitio = BTreeMap::new();
+    let poster = fs::read(dir.join("opcionales/ejemplo/_astro/video-poster.CYO-7yKd_1FMJkH.webp"))?;
+    let foto = activos::agregar(&mut sitio, "medios/poster.webp", poster);
+    let video = fs::read(dir.join("sitio/src/eventos/ejemplo/medios/ensayo.mp4"))?;
+    let pelicula = activos::agregar(&mut sitio, "medios/ensayo.mp4", video);
+    c["videos"] = json!([{"titulo":"Video de ensayo","src":pelicula,"poster":foto}]);
+    c["sesiones"].as_array_mut().unwrap().push(
+        json!({"id":"aqp2","lugar":"Teatro Fénix","ciudad":"Arequipa","inicia_en":"2026-11-15T23:00:00Z"}),
+    );
+    c["original"]["cuestionario"]["base"] = true.into();
+    c["link_pago"] = "https://pago.example/ensayo".into();
+    c["cifras"] =
+        json!([{"valor":"2","etiqueta":"Sesiones","aprobada":true},{"valor":"Oculta","aprobada":false}]);
+    c["testimonios"] = json!([{"nombre":"Participante de prueba","texto":"Testimonio de ensayo.","tiene_permiso":true},{"nombre":"Oculta","tiene_permiso":false}]);
+    let mut datos = datos_publicos(&c, &Default::default())?;
+    datos["c"]["base"] = "./".into();
+    datos["pagina"] = "landing".into();
+    let mut entorno = Environment::new();
+    entorno.set_auto_escape_callback(|_| AutoEscape::Html);
+    let plantilla=PAGINA.replace("{{ PortadaOriginal() }}",
+        "<main>{{ CabeceraOriginal(c.original.cuestionario, c.sesiones[0]) }}{{ Sesiones() }}{{ Cifras() }}{{ Testimonios() }}{{ Pago() }}{{ VideoLigero() }}</main>");
+    entorno.add_template("muestra.html", &plantilla)?;
+    activos::incorporar(
+        &mut sitio,
+        &mut datos,
+        activos::estilos_del_sitio(None, false, true),
+    );
+    let html = entorno.get_template("muestra.html")?.render(Serde(&datos))?;
+    assert!(!html.contains("Oculta"));
+    sitio.insert("index.html".into(), html.into_bytes());
+    guardar(sitio, &dir.join("opcionales-rust"))
 }

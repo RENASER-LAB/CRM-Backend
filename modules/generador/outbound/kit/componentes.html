@@ -25,6 +25,17 @@
 {% endmacro %}
 
 {% macro Sesiones() %}
+{% if c.original %}
+<ul data-kit="sesiones" class="rn-sesiones">
+  {% for s in c.sesiones %}
+  <li class="rn-sesiones__item">
+    <strong>{{ Dato(s,'ciudad') }}</strong>
+    <span>{{ Dato(s,'fecha') }} · {{ Dato(s,'hora_inicio') }}</span>
+    <span>{{ Dato(s,'lugar') }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
 <section class="alq-sec alq-dentro" data-kit="sesiones" data-seccion="sesiones">
   <h2 class="alq-h2">Agenda</h2>
   {% for sesion in c.sesiones %}
@@ -35,6 +46,7 @@
   </div>
   {% endfor %}
 </section>
+{% endif %}
 {% endmacro %}
 
 {% macro BotonRegistro() %}
@@ -78,13 +90,29 @@
 {% endmacro %}
 
 {% macro Cifras() %}
+{% if c.original %}
+{% for cifra in c.cifras if cifra.aprobada %}
+{% if loop.first %}<ul data-kit="cifras" class="rn-cifras">{% endif %}
+  <li class="rn-cifras__item"><strong>{{ cifra.valor }}</strong><span>{{ cifra.etiqueta or cifra.texto }}</span></li>
+{% if loop.last %}</ul>{% endif %}
+{% endfor %}
+{% else %}
 {% for cifra in c.cifras if cifra.aprobada %}
 <p data-kit="cifras" class="alq-lead"><strong>{{ cifra.valor }}</strong> {{ cifra.texto }}</p>
 {% endfor %}
+{% endif %}
 {% endmacro %}
 
 {% macro Testimonios() %}
+{% if c.original %}
+{% for t in c.testimonios if t.tiene_permiso %}
+{% if loop.first %}<div data-kit="testimonios" class="rn-testimonios">{% endif %}
+  <figure class="rn-testimonios__item"><blockquote>“{{ t.texto }}”</blockquote><figcaption>{{ t.nombre }}</figcaption></figure>
+{% if loop.last %}</div>{% endif %}
+{% endfor %}
+{% else %}
 {% for t in c.testimonios if t.tiene_permiso %}
 <figure data-kit="testimonios"><blockquote>{{ t.texto }}</blockquote><figcaption>{{ t.nombre }}</figcaption></figure>
 {% endfor %}
+{% endif %}
 {% endmacro %}

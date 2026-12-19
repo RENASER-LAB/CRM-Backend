@@ -26,3 +26,22 @@
   }
   actualizar();
 })(document);
+
+// Solo el video local próximo a la vista recibe su fuente. Los controles permiten reproducirlo sin movimiento automático.
+(function videosOriginales(d) {
+  const videos = d.querySelectorAll('video.rn-video-ligero[data-src]');
+  if (!videos.length) return;
+  // La plantilla ya comprobó que cada ruta pertenece al sitio.
+  function cargar(video) {
+    video.src = video.dataset.src;
+  }
+  if (!('IntersectionObserver' in window)) return videos.forEach(cargar);
+  const observador = new IntersectionObserver(entradas => {
+    for (const entrada of entradas) {
+      if (!entrada.isIntersecting) continue;
+      cargar(entrada.target);
+      observador.unobserve(entrada.target);
+    }
+  }, { rootMargin: '200px' });
+  videos.forEach(video => observador.observe(video));
+})(document);

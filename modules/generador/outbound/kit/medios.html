@@ -10,7 +10,7 @@
 
 {% macro VideoLigero() %}
 {% if not privada %}
-{% for video in c.videos %}<video data-kit="video-ligero" muted controls playsinline preload="none" src="{{ c.base }}{{ video.src }}" poster="{{ c.base }}{{ video.poster }}"></video>{% endfor %}
+{% for video in c.videos %}<video data-kit="video-ligero" muted controls playsinline preload="none" {% if c.original %}class="rn-video-ligero" aria-label="{{ video.titulo or c.titular }}" data-src="{{ c.base }}{{ video.src }}"{% else %}src="{{ c.base }}{{ video.src }}"{% endif %} poster="{{ c.base }}{{ video.poster }}"></video>{% endfor %}
 {% if c.video %}<video data-kit="video-ligero" muted controls playsinline preload="none" src="{{ c.base }}{{ c.video }}"></video>{% endif %}
 {% endif %}
 {% endmacro %}

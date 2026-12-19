@@ -18,7 +18,7 @@
 {% if pasos|length > 1 %}
 <div class="{{ prefijo }}prog" data-rn-progreso data-rn-si="activo">
   <div class="{{ prefijo }}prog-top"><span data-rn-paso-texto>Paso 1 de {{ pasos|length }}</span><span data-rn-paso-titulo>{{ (ficha.pasos or [])[0] or '' }}</span></div>
-  <div class="{{ prefijo }}barra"><i data-rn-barra></i></div>
+  <div class="{{ prefijo }}barra"><i data-rn-barra style="width:{{ 100 / (pasos|length) }}%"></i></div>
 </div>
 {% endif %}
 {% endmacro %}

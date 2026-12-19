@@ -140,7 +140,7 @@
       <h2 class="alq-h2">{{ video.titulo }}</h2>
       <p class="alq-lead">{{ video.texto }} {{ c.titular }}.</p>
     </div>
-    {% if c.video_externo %}
+    {% if c.videos %}{{ VideoLigero() }}{% elif c.video_externo %}
     <div data-kit="video-externo" class="rn-video video__marco">
       <a class="rn-video__boton" href="{{ c.video_externo }}" target="_blank" rel="noopener noreferrer" aria-label="Reproducir: Así se vive {{ c.titular }}">
         {% if c.fotos[4] %}{{ FotoOriginal(c.fotos[4], 'rn-video__poster', '(max-width: 768px) 100vw, 768px', '') }}
@@ -245,6 +245,8 @@
     {{ PresentacionOriginal(o.problema, o.publico, o.metodo) }}
     {{ PonentesOriginales() }}
     {{ ExperienciaOriginal(o.galeria, o.video) }}
+    {% if c.sesiones|length > 1 %}{{ Sesiones() }}{% endif %}
+    {{ Cifras() }}{{ Testimonios() }}
     {{ EntradaOriginal(o.entrada) }}
     {{ InformacionOriginal(s, o.preguntas) }}
     {{ CierreOriginal(s, o.cierre) }}
