@@ -348,6 +348,10 @@ async fn la_campana_recorre_sus_seis_pasos_se_publica_y_registra_parcial_complet
     pedir(Method::POST, "/pasos/enlace", None).await;
     let (_, ficha, _) = pedir(Method::POST, "/pasos/aprobar", None).await;
     assert_eq!(ficha["pasos"]["actual"], 6);
+    // Aceptación: 032-R4
+    // Seguridad: incluso con una sesión autorizada y página aprobada el comando exige simulador.
+    let (estado, _, _) = pedir(Method::POST, "/pixel/actualizar", None).await;
+    assert_eq!(estado, StatusCode::SERVICE_UNAVAILABLE);
     // Aceptación: 024-A22 (en borrador, el mismo 404 que un código que no existe)
     let (s, cuerpo_borrador) = crudo(&app, Method::GET, &format!("/l/{codigo}/"), None, None, vec![]).await;
     let (s2, cuerpo_inexistente) = crudo(&app, Method::GET, "/l/zzzzzzzz/", None, None, vec![]).await;

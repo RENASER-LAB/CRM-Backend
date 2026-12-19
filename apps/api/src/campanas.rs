@@ -298,7 +298,7 @@ pub fn servicios_de_campanas(
     let protegidas = Router::new()
         .merge(avisos)
         .merge(anuncios_inbound::rutas_pixel(pixeles))
-        .merge(campanas_inbound::rutas_pixel(actualizar))
+        .merge(campanas_inbound::rutas_pixel(actualizar, local.is_some()))
         .merge(rutas_generador)
         .merge(anuncios_inbound::rutas(comandos_anuncios, consultas_anuncios))
         .merge(campanas_inbound::rutas(comandos_campanas, consultas_campanas));

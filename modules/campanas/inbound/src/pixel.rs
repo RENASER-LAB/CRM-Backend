@@ -9,13 +9,23 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 /// La API monta el comando dentro del grupo protegido.
-pub fn rutas_pixel<P: ActualizarPixel + 'static>(servicio: Arc<P>) -> Router {
-    Router::new()
+pub fn rutas_pixel<P: ActualizarPixel + 'static>(servicio: Arc<P>, habilitado: bool) -> Router {
+    let rutas = Router::new()
         .route(
             "/v1/empresas/{empresa_id}/campanas/{campana_id}/pixel/actualizar",
             post(actualizar::<P>),
         )
-        .with_state(servicio)
+        .with_state(servicio);
+    if habilitado {
+        rutas
+    } else {
+        rutas.route_layer(axum::middleware::from_fn(apagado))
+    }
+}
+
+/// Sin simulador no se reserva el Pixel ni se valida la página a partir de lecturas anteriores.
+async fn apagado(_: axum::extract::Request, _: axum::middleware::Next) -> ErrorHttp {
+    ErrorHttp::no_disponible()
 }
 
 #[derive(Serialize)]
