@@ -31,6 +31,12 @@ fn controles(c: &Value, sitio: &Sitio, sondeo: &Value, r: &mut Revision) -> Resu
     for vista in sondeo["vistas"].as_array().ok_or(SIN_MEDIDAS)? {
         let ancho = vista["ancho"].as_u64().ok_or(SIN_MEDIDAS)? as u32;
         let imagen = hex::decode(vista["png_hex"].as_str().ok_or(SIN_MEDIDAS)?).map_err(|_| SIN_MEDIDAS)?;
+        r.observar(
+            "pantalla_vacia",
+            &format!("landing@{ancho}"),
+            vista["contenido_visible"] == true,
+            "La captura de portada es de un solo color.",
+        );
         capturas.insert(format!("pagina-{ancho}.png"), imagen);
         let medidas = vista["medidas"].as_array().ok_or(SIN_MEDIDAS)?;
         if medidas.len() != paginas.len() {
@@ -115,12 +121,26 @@ pub(super) fn juez(c: &Candidata) -> Option<Vec<Hallazgo>> {
                         | "texto_cortado"
                         | "casillas"
                         | "escritorio_scroll"
+                        | "pantalla_vacia"
+                        | "secciones_vacias"
+                        | "superposiciones"
+                        | "animaciones_rotas"
                 )
             })
             .take(12)
             .filter_map(|m| {
                 let (pagina, vista) = m.pagina.split_once('@')?;
                 let (lugar, arreglo) = match m.id {
+                    "pantalla_vacia" => (
+                        "Portada",
+                        "Comprueba la visibilidad del contenido de la primera pantalla.",
+                    ),
+                    "secciones_vacias" => ("Sección", "Oculta la sección si no hay contenido autorizado."),
+                    "superposiciones" => ("Bloques", "Revisa el orden y la separación de los bloques."),
+                    "animaciones_rotas" => (
+                        "Animación",
+                        "Revisa las propiedades y la duración del movimiento.",
+                    ),
                     "fotos_recortadas" => ("Foto", "Revisa la proporción y el recorte."),
                     "imagenes_repetidas" => ("Galería", "Elimina la repetición de la fotografía."),
                     "contraste" => ("Texto y fondo", "Aumenta el contraste del acento."),
@@ -134,7 +154,8 @@ pub(super) fn juez(c: &Candidata) -> Option<Vec<Hallazgo>> {
                     pagina: pagina.into(),
                     vista: vista.into(),
                     gravedad: match m.id {
-                        "imagenes_repetidas" | "contraste" => "media",
+                        "pantalla_vacia" | "superposiciones" => "alta",
+                        "contraste" | "secciones_vacias" | "animaciones_rotas" => "media",
                         _ => "baja",
                     },
                     tipo: m.id,
@@ -143,4 +164,52 @@ pub(super) fn juez(c: &Candidata) -> Option<Vec<Hallazgo>> {
             })
             .collect(),
     )
+}
+
+/// El juez de ensayo busca una portada en blanco en los píxeles ya decodificados fuera del hilo de la API.
+pub(super) fn contenido_visible(imagen: &image::RgbaImage) -> bool {
+    let mut visibles = imagen.pixels().filter(|p| p[3] != 0);
+    visibles
+        .next()
+        .is_some_and(|primero| visibles.any(|p| p != primero))
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    /// Cambiar solo los píxeles altera el diagnóstico. Las anomalías de geometría también figuran en el informe.
+    #[test]
+    fn juez_de_ensayo_observa_ambas_vistas() {
+        // Aceptación: 033-R8 033-R9
+        let mut c = Candidata {
+            sitio: Default::default(),
+            fuentes: Default::default(),
+            controles: Default::default(),
+            capturas: Default::default(),
+            ronda: "1".into(),
+            ficha: Value::Null,
+        };
+        assert!(juez(&c).is_none());
+        for (ancho, alto) in super::super::VISTAS {
+            let mut imagen = image::RgbaImage::from_pixel(ancho, alto, image::Rgba([255, 255, 255, 255]));
+            assert!(!contenido_visible(&imagen));
+            imagen.put_pixel(1, 1, image::Rgba([0, 0, 0, 255]));
+            assert!(contenido_visible(&imagen));
+            c.capturas.insert(format!("pagina-{ancho}.png"), Vec::new());
+            for id in [
+                "secciones_vacias",
+                "superposiciones",
+                "animaciones_rotas",
+                "pantalla_vacia",
+            ] {
+                c.controles
+                    .observar(id, &format!("landing@{ancho}"), false, "Ejemplo");
+            }
+        }
+        let resultado = juez(&c).unwrap_or_default();
+        assert_eq!(resultado.len(), 8);
+        assert_eq!(resultado.iter().filter(|r| r.gravedad == "alta").count(), 4);
+        assert!(resultado.iter().all(|r| !r.arreglo.is_empty()));
+        assert!(c.controles.bloqueo().is_none());
+    }
 }

@@ -136,7 +136,9 @@ fn validar(ronda: &str, pedido: &Value, cuerpo: &[u8]) -> Result<Value, Error> {
             .find(|v| v["ancho"] == ancho && v["alto"] == alto)
             .ok_or(SIN_MEDIDAS)?;
         let png = hex::decode(v["png_hex"].as_str().ok_or(SIN_MEDIDAS)?).map_err(|_| SIN_MEDIDAS)?;
-        paridad::leer(&png, ancho, alto).ok_or(SIN_MEDIDAS)?;
+        let imagen = paridad::leer(&png, ancho, alto).ok_or(SIN_MEDIDAS)?;
+        // Se calcula del PNG, incluso si el servicio incluye su propia afirmación de visibilidad.
+        v["contenido_visible"] = json!(ronda::contenido_visible(&imagen));
         v["ficha"] = ficha::limpiar(&v["ficha"]).ok_or(SIN_MEDIDAS)?;
         let medidas = v["medidas"].as_array().ok_or(SIN_MEDIDAS)?;
         for medida in medidas {

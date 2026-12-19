@@ -39,10 +39,15 @@ fn corregir(actual: &Fuentes, hallazgos: &[Hallazgo]) -> Fuentes {
     for h in hallazgos.iter().filter(|h| h.gravedad != "baja") {
         if h.tipo == "contraste" {
             propuestas.insert("tema.css".to_owned(), ":root { --rn-acento: #fad85d; }".into());
-        } else if h.tipo == "imagenes_repetidas"
-            && let Some(p) = propuestas.get_mut("landing/index.html")
-        {
-            *p = p.replace("{{ Imagen() }}", "");
+        } else if let Some(p) = propuestas.get_mut("landing/index.html") {
+            // Una composición alternativa conserva las fotos, los datos y las reglas del editor.
+            let a = "{{ Ponente() }}{{ Sesiones() }}";
+            let b = "{{ Sesiones() }}{{ Ponente() }}";
+            *p = if p.contains(a) {
+                p.replace(a, b)
+            } else {
+                p.replace(b, a)
+            };
         }
     }
     propuestas

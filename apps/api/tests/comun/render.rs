@@ -57,13 +57,15 @@ fn flujo(c: &Value, base: &str) -> Value {
 /// La prueba necesita PNG legibles a la resolución exacta. Se crean al arrancar el doble.
 fn vista(ancho: u32, alto: u32) -> Value {
     let mut png = Cursor::new(Vec::new());
-    DynamicImage::new_rgb8(ancho, alto)
+    let mut captura = image::RgbImage::new(ancho, alto);
+    captura.put_pixel(0, 0, image::Rgb([255, 255, 255]));
+    DynamicImage::ImageRgb8(captura)
         .write_to(&mut png, ImageFormat::Png)
         .unwrap();
     let medidas=["landing","registro","gracias","privacidad"].map(|pagina|json!({
         "pagina":pagina,"ancho_documento":ancho,"cta":{"x":0,"y":0,"ancho":120,"alto":32},
         "errores":[],"dominios":[],"bytes":4000,"bytes_js":500,"eventos":[{"nombre":"PageView"},{"nombre":"ViewContent"}],
-        "ocultos_sin_js":0,"contraste":0,"visuales":{"imagenes":[],"casillas":[],"texto_cortado":[]},
+        "ocultos_sin_js":0,"contraste":0,"visuales":{"secciones_vacias":[],"superposiciones":[],"animaciones_rotas":[],"imagenes":[],"casillas":[],"texto_cortado":[]},
         "secciones":["registro"],"ajustes_sin_destino":[],"eventos_seccion":[],"tramos_png_hex":[],"avisos":[]
     }));
     json!({"ancho":ancho,"alto":alto,"png_hex":hex::encode(png.into_inner()),"ficha":{"familias":["Unbounded"],"escala":[32],"colores_fondo":[[0,0,0]],"radios":[4],"movimiento":[],"secciones":[{"arriba":0,"alto":720}]},"medidas":medidas})

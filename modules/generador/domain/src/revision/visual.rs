@@ -8,6 +8,9 @@ pub struct Visuales {
     imagenes: Vec<Imagen>,
     casillas: Vec<Casilla>,
     texto_cortado: Vec<String>,
+    secciones_vacias: Option<Vec<String>>,
+    superposiciones: Option<Vec<String>>,
+    animaciones_rotas: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -61,6 +64,28 @@ impl Imagen {
 impl Visuales {
     /// Las copias de un carrusel animado no cuentan como repeticiones de su imagen original.
     pub(super) fn revisar(&self, r: &mut Revision, pagina: &str) {
+        for (id, lista, aviso) in [
+            (
+                "secciones_vacias",
+                &self.secciones_vacias,
+                "Una sección visible no tiene contenido.",
+            ),
+            (
+                "superposiciones",
+                &self.superposiciones,
+                "Un bloque oculta a otro.",
+            ),
+            (
+                "animaciones_rotas",
+                &self.animaciones_rotas,
+                "Una animación no se pudo reproducir.",
+            ),
+        ] {
+            match lista {
+                Some(elementos) => r.observar(id, pagina, elementos.is_empty(), aviso),
+                None => r.observar("medicion", pagina, false, "Falta una medición visual."),
+            }
+        }
         let mut vistas = HashSet::new();
         let unicas = self
             .imagenes

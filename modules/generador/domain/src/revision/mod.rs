@@ -222,7 +222,7 @@ mod pruebas {
             "ajuste":"cover","pos_y":{"valor":0.5,"px":false},"corte_px":0});
         let mut m = json!({"pagina":"landing","ancho_documento":390,"cta":{"x":1,"y":200,"ancho":50,"alto":42},
             "errores":[],"dominios":[],"bytes":1536*1024,"bytes_js":250*1024,"eventos":[{"nombre":"PageView"},{"nombre":"ViewContent"}],
-            "ocultos_sin_js":0,"contraste":0,"visuales":{"imagenes":[img],"texto_cortado":[],"casillas":[{"dy":4,"alto":16}]},
+            "ocultos_sin_js":0,"contraste":0,"visuales":{"secciones_vacias":[],"superposiciones":[],"animaciones_rotas":[],"imagenes":[img],"texto_cortado":[],"casillas":[{"dy":4,"alto":16}]},
             "secciones":["inicio"],"ajustes_sin_destino":[],"eventos_seccion":[{"nombre":"Inicio"}],"avisos":[]});
         let antes: Medida = serde_json::from_value(m.clone())?;
         let mut valido = Revision::default();
@@ -245,6 +245,9 @@ mod pruebas {
         m["visuales"]["imagenes"][1]["corte_px"] = 11.into();
         m["visuales"]["casillas"][0]["dy"] = 5.into();
         m["visuales"]["texto_cortado"] = json!(["a"]);
+        for id in ["secciones_vacias", "superposiciones", "animaciones_rotas"] {
+            m["visuales"][id] = json!(["ejemplo"]);
+        }
         let despues: Medida = serde_json::from_value(m)?;
         let mut roto = Revision::default();
         for ancho in [390, 1440] {
