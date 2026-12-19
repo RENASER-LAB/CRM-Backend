@@ -82,7 +82,7 @@ probar_avisos_meta() {
   comprobar "sin archivo no hay página pública" 404 "$(curl -s -o /dev/null -w '%{http_code}' "$API/l/$codigo/")"
 }
 
-# La hora de la aprobación se adelanta respecto de los conteos simulados para probar la comprobación automática.
+# El Pixel solo debe leer conteos cuando la aprobación corresponde a la revisión vigente.
 probar_pixel_meta() {
   local cuenta="$E/anuncios/cuentas/$CUENTA" n
   for n in 1 2; do
@@ -90,7 +90,19 @@ probar_pixel_meta() {
     esperar "lista de Pixel de la cuenta, petición $n" 200 '.datos[0].id_meta' 123451234
   done
   comprobar "la segunda consulta usa la caché" 1 "$(informe_meta .listas)"
+  # Una revisión posterior a la aprobación impide la lectura y no consume una consulta al simulador.
   sql_dueno "UPDATE campanas.landing_pasos SET completado_en=now()-interval '2 hours' WHERE empresa_id='$LOG' AND campana_id='${C##*/}' AND paso='aprobar'"
+  pedir_como "$ROSA" POST "$C/pixel/actualizar"
+  esperar "la aprobación anterior a la revisión no permite leer el Pixel" 404 .error.codigo no_existe
+  comprobar "una aprobación anterior no consulta al proveedor" 0 "$(informe_meta .lecturas)"
+
+  # Los tres pasos comparten el reloj de la transacción y preceden a los conteos simulados.
+  sql_dueno "UPDATE campanas.landings SET revisada_en=now()-interval '2 hours 2 minutes'
+               WHERE empresa_id='$LOG' AND campana_id='${C##*/}';
+             UPDATE campanas.landing_pasos SET completado_en=now()-interval '2 hours 1 minute'
+               WHERE empresa_id='$LOG' AND campana_id='${C##*/}' AND paso='enlace';
+             UPDATE campanas.landing_pasos SET completado_en=now()-interval '2 hours'
+               WHERE empresa_id='$LOG' AND campana_id='${C##*/}' AND paso='aprobar'"
   pedir_como "$ROSA" POST "$C/pixel/actualizar"
   esperar "actualización y comprobación automática" 200 '[.estado,.comprobado]|join(" ")' 'actualizado true'
   pedir_como "$ROSA" GET "$cuenta/pixel/lecturas"
