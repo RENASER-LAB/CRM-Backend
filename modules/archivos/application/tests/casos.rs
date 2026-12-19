@@ -385,3 +385,30 @@ async fn si_el_registro_de_lectura_falla_se_propaga_como_no_disponible() {
         ErrorAlmacen::NoDisponible
     );
 }
+
+/// La lectura usada por la transición de cuestionarios conserva la misma frontera de empresa.
+#[tokio::test]
+async fn leer_con_huella_solo_devuelve_el_registro_de_la_empresa() {
+    // Seguridad: conocer el id de otra empresa no revela ni la huella ni los bytes.
+    let m = mundo();
+    let id = m
+        .comandos
+        .guardar(empresa(1), b"kit".to_vec(), PNG, None)
+        .await
+        .unwrap();
+    assert!(
+        m.consultas
+            .leer_con_huella(empresa(2), id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let (contenido, huella) = m
+        .consultas
+        .leer_con_huella(empresa(1), id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(contenido.bytes, b"kit");
+    assert_eq!(huella, m.registro.archivos()[0].huella().como_texto());
+}

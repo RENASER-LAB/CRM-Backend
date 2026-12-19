@@ -78,4 +78,14 @@ pub trait LeerArchivo: Send + Sync {
         empresa: EmpresaId,
         id: ArchivoId,
     ) -> impl Future<Output = Result<Option<ContenidoArchivo>, ErrorAlmacen>> + Send;
+
+    /// Entrega la huella original con el contenido para verificar una copia histórica antes de usarla.
+    /// Un lector sin acceso al registro de huellas no puede acreditar la procedencia del contenido.
+    fn leer_con_huella(
+        &self,
+        _empresa: EmpresaId,
+        _id: ArchivoId,
+    ) -> impl Future<Output = Result<Option<(ContenidoArchivo, String)>, ErrorAlmacen>> + Send {
+        std::future::ready(Ok(None))
+    }
 }
