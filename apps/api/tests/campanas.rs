@@ -1565,6 +1565,18 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     // Aceptación: 034-R1 034-R2 034-R3 034-R8
     // Seguridad: las reglas manuales requieren edición y no admiten recursos externos.
     editor_local::ajustar(&app, &e, &ajeno.admin, &c).await;
+    // Los ajustes incrementan la versión. La siguiente generación solo reemplaza el archivo.
+    let (s, ajustada, _) = pedir_como(
+        &app,
+        Some(&e.admin),
+        Method::GET,
+        &format!("{c}/landing/disenos"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(ajustada["version"], primera["version"].as_i64().unwrap() + 1);
+    assert_eq!(ajustada["edicion_id"], primera["edicion_id"]);
     let (s, r, _) = pedir_como(
         &app,
         Some(&coord),
@@ -1582,7 +1594,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     assert!(actual.contains("h1{font-size:42px !important}"));
     let (_, vigente) = crudo(&app, Method::GET, &publico(""), None, None, vec![]).await;
     // Aceptación: 037-R2
-    disenos::segunda(&app, &e, &c, &primera).await;
+    disenos::segunda(&app, &e, &c, &ajustada).await;
     assert!(vigente == publicada);
     // Simula una caída tras confirmar el primer ZIP, antes de cerrar su reserva. La nueva edición debe seguir intacta.
     let id_inicial = t.rsplit('/').next().unwrap().parse::<Uuid>().unwrap();
