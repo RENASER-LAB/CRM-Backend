@@ -14,7 +14,7 @@ fn traducir(e: ErrorDeCampanas) -> Error {
 }
 
 /// El formulario del kit usa las mismas preguntas activas que el receptor de B1.
-fn contexto(c: &VistaCampana, l: &VistaLanding, pixel: Option<String>) -> String {
+pub(super) fn contexto(c: &VistaCampana, l: &VistaLanding, pixel: Option<String>) -> String {
     let d = &l.datos;
     let etapas = d
         .etapas

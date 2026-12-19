@@ -340,6 +340,7 @@ pub struct VistaLanding {
     pub publicada_en: Option<OffsetDateTime>,
     pub revision_estado: Option<String>,
     pub revision_huella: Option<String>,
+    pub huella_guardada: Option<String>,
     /// Hay hallazgos bloqueantes abiertos en la página vigente.
     pub bloqueantes_abiertos: bool,
     pub abrio_en: Option<OffsetDateTime>,

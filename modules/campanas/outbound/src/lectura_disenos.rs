@@ -1,0 +1,102 @@
+//! El identificador del archivo procede exclusivamente del historial autorizado.
+use archivos_api::{ArchivoId, LeerArchivo};
+use campanas_application::disenos::{Diseno, EdicionVista, Historial, LeerDisenos};
+use kernel::{CampanaId, EmpresaId, ErrorAlmacen};
+use plataforma::bd::{error_almacen, transaccion_de};
+use sqlx::{FromRow, PgPool};
+use std::sync::Arc;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+pub struct HistorialPg<F> {
+    pub pool: PgPool,
+    pub archivos: Option<Arc<F>>,
+}
+
+#[derive(FromRow)]
+struct Fila {
+    version: i32,
+    edicion_id: Option<Uuid>,
+    id: Option<Uuid>,
+    nombre: Option<String>,
+    creado_en: Option<OffsetDateTime>,
+    en_edicion: Option<bool>,
+    publicado: Option<bool>,
+}
+
+impl<F: LeerArchivo> LeerDisenos for HistorialPg<F> {
+    /// El LEFT JOIN conserva versión y edición incluso antes de guardar el primer diseño.
+    async fn historial(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        producto: Uuid,
+    ) -> Result<Option<Historial>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas=sqlx::query_as::<_,Fila>(
+            "SELECT c.version,l.archivo_id AS edicion_id,d.id,d.nombre,d.creado_en,
+                    d.archivo_id=l.archivo_id AS en_edicion,d.archivo_id=l.archivo_aprobado_id AS publicado
+             FROM campanas.campanas c LEFT JOIN campanas.landings l ON (l.empresa_id,l.campana_id)=(c.empresa_id,c.id)
+             LEFT JOIN campanas.landing_disenos d ON (d.empresa_id,d.campana_id)=(c.empresa_id,c.id)
+             WHERE c.empresa_id=$1 AND c.id=$2 AND c.producto_id=$3 ORDER BY d.creado_en DESC,d.id DESC")
+            .bind(empresa.valor()).bind(campana.valor()).bind(producto).fetch_all(&mut *tx).await.map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        let Some(f) = filas.first() else { return Ok(None) };
+        let edicion = EdicionVista {
+            version: f.version,
+            archivo: f.edicion_id,
+        };
+        let datos = filas
+            .into_iter()
+            .filter_map(|f| {
+                Some(Diseno {
+                    id: f.id?,
+                    nombre: f.nombre?,
+                    creado_en: f.creado_en?,
+                    en_edicion: f.en_edicion.unwrap_or(false),
+                    publicado: f.publicado.unwrap_or(false),
+                })
+            })
+            .collect();
+        Ok(Some(Historial { edicion, datos }))
+    }
+
+    /// Libera la conexión antes de ir al almacén y limita la vista HTML a la portada del kit.
+    async fn descargar(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        producto: Uuid,
+        diseno: Uuid,
+        portada: bool,
+    ) -> Result<Option<Vec<u8>>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let archivo = sqlx::query_scalar::<_, Uuid>(
+            "SELECT d.archivo_id FROM campanas.landing_disenos d
+             JOIN campanas.campanas c ON (d.empresa_id,d.campana_id)=(c.empresa_id,c.id)
+             WHERE d.empresa_id=$1 AND d.campana_id=$2 AND c.producto_id=$3 AND d.id=$4",
+        )
+        .bind(empresa.valor())
+        .bind(campana.valor())
+        .bind(producto)
+        .bind(diseno)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        let Some(id) = archivo else { return Ok(None) };
+        let lector = self.archivos.as_ref().ok_or(ErrorAlmacen::NoDisponible)?;
+        let Some(p) = lector
+            .leer(empresa, ArchivoId::desde(id))
+            .await?
+            .filter(|p| p.tipo_mime == "application/zip")
+        else {
+            return Ok(None);
+        };
+        Ok(if portada {
+            crate::recurso_web(p.bytes, p.tipo_mime, "index.html").map(|(html, _)| html)
+        } else {
+            Some(p.bytes)
+        })
+    }
+}

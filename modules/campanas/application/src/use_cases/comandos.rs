@@ -624,6 +624,13 @@ where
     /// la revisión queda `sin_hallazgos` con la huella de hoy, así un cambio de evento o de preguntas la deja vieja (A50).
     async fn revisar(&self, actor: &Actor, empresa: EmpresaId, c: CampanaId) -> Result<(), ErrorDeCampanas> {
         let (campana, landing, _) = self.con_landing(actor, empresa, c, Uso::Cambio).await?;
+        if landing
+            .huella_guardada
+            .as_ref()
+            .is_some_and(|h| h != &disenos::compatibilidad(&campana, &landing))
+        {
+            return Err(ErrorDeCampanas::Version);
+        }
         let revision = crate::ports::RevisionDePagina {
             trabajo: None,
             archivo: landing.archivo.ok_or(ErrorCampanas::PasoFueraDeOrden(1))?,
@@ -764,3 +771,6 @@ where
 
 #[path = "generacion.rs"]
 mod generacion;
+
+#[path = "disenos.rs"]
+mod disenos;

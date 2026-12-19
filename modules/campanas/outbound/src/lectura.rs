@@ -39,10 +39,13 @@ const SQL_LANDING: &str = "SELECT l.campana_id, l.titular, l.descripcion, l.regi
         l.prefijo_eventos, l.etapas::text AS etapas, l.filtro, l.puntaje_minimo, l.consentimiento::text AS consentimiento,
         l.pixel_recurso_id, l.origen, l.archivo_id, l.archivo_aprobado_id, l.publicada_en, l.revision_estado, l.revision_huella,
         l.abrio_en, l.meta_visto_en, l.prueba_en,
+        (SELECT d.huella FROM campanas.landing_disenos d
+          WHERE d.empresa_id=l.empresa_id AND d.campana_id=l.campana_id AND d.archivo_id=l.archivo_id) AS huella_guardada,
         (SELECT p.completado_en FROM campanas.landing_pasos p
           WHERE p.empresa_id = l.empresa_id AND p.campana_id = l.campana_id AND p.paso = 'enlace') AS enlace_en,
         (SELECT p.completado_en FROM campanas.landing_pasos p
-          WHERE p.empresa_id = l.empresa_id AND p.campana_id = l.campana_id AND p.paso = 'aprobar') AS aprobada_en,
+          WHERE p.empresa_id = l.empresa_id AND p.campana_id = l.campana_id AND p.paso = 'aprobar'
+            AND (l.origen IS DISTINCT FROM 'generador' OR p.completado_en >= l.revisada_en)) AS aprobada_en,
         EXISTS (SELECT 1 FROM campanas.landing_hallazgos h
           WHERE h.empresa_id = l.empresa_id AND h.campana_id = l.campana_id AND h.archivo_id = l.archivo_id
             AND h.severidad = 'bloqueante' AND h.estado = 'abierto') AS bloqueantes_abiertos
@@ -123,6 +126,7 @@ struct FilaLanding {
     publicada_en: Option<OffsetDateTime>,
     revision_estado: Option<String>,
     revision_huella: Option<String>,
+    huella_guardada: Option<String>,
     abrio_en: Option<OffsetDateTime>,
     meta_visto_en: Option<OffsetDateTime>,
     prueba_en: Option<OffsetDateTime>,
@@ -439,6 +443,7 @@ fn vista_de_landing(f: FilaLanding, preguntas: Vec<FilaPregunta>) -> Result<Vist
         publicada_en: f.publicada_en,
         revision_estado: f.revision_estado,
         revision_huella: f.revision_huella,
+        huella_guardada: f.huella_guardada,
         bloqueantes_abiertos: f.bloqueantes_abiertos,
         abrio_en: f.abrio_en,
         meta_visto_en: f.meta_visto_en,

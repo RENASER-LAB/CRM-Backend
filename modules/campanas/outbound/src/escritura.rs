@@ -69,7 +69,8 @@ const SQL_PASO: &str =
     ON CONFLICT (empresa_id, campana_id, paso) DO UPDATE SET completado_por = EXCLUDED.completado_por,
         completado_en = EXCLUDED.completado_en";
 const SQL_APROBAR: &str = "UPDATE campanas.landings SET archivo_aprobado_id = $3, publicada_en = NULL
-    WHERE empresa_id = $1 AND campana_id = $2 AND archivo_id = $3";
+    WHERE empresa_id = $1 AND campana_id = $2 AND archivo_id = $3
+      AND (origen IS DISTINCT FROM 'generador' OR revisada_en <= $4)";
 const SQL_ABRIO: &str =
     "UPDATE campanas.landings SET abrio_en = $3 WHERE empresa_id = $1 AND campana_id = $2";
 const SQL_META: &str = "UPDATE campanas.landings SET meta_visto_en = $3, meta_visto_por = $4 WHERE empresa_id = $1 AND campana_id = $2";
@@ -80,11 +81,15 @@ pub(crate) const SQL_PUBLICAR_LANDING: &str = "UPDATE campanas.landings l SET pu
     FROM campanas.landing_pasos p
     WHERE l.empresa_id = $1 AND l.campana_id = $2 AND p.empresa_id = l.empresa_id AND p.campana_id = l.campana_id
       AND p.paso = 'aprobar' AND l.archivo_aprobado_id = l.archivo_id
+      AND (l.origen IS DISTINCT FROM 'generador' OR p.completado_en >= l.revisada_en)
       AND l.abrio_en >= p.completado_en AND l.meta_visto_en >= p.completado_en AND l.prueba_en >= p.completado_en";
 const SQL_LANDING_PARA_PUBLICAR: &str = "SELECT registro, archivo_id IS NOT NULL,
-        publicada_en IS NOT NULL AND archivo_aprobado_id IS NOT NULL AND archivo_aprobado_id = archivo_id,
+        publicada_en IS NOT NULL AND archivo_aprobado_id IS NOT NULL AND archivo_aprobado_id = archivo_id
+        AND (origen IS DISTINCT FROM 'generador' OR EXISTS (SELECT 1 FROM campanas.landing_pasos p
+            WHERE p.empresa_id=l.empresa_id AND p.campana_id=l.campana_id AND p.paso='aprobar'
+                AND p.completado_en >= l.revisada_en)),
         consentimiento IS NOT NULL
-    FROM campanas.landings WHERE empresa_id = $1 AND campana_id = $2 FOR UPDATE";
+    FROM campanas.landings l WHERE empresa_id = $1 AND campana_id = $2 FOR UPDATE";
 const SQL_ESTADO: &str =
     "UPDATE campanas.campanas SET estado = $3, version = version + 1 WHERE empresa_id = $1 AND id = $2
      RETURNING id_externo IS NOT NULL";
@@ -549,6 +554,7 @@ impl GuardarCampanas for EscrituraCampanasPg {
                 .bind(empresa.valor())
                 .bind(campana.valor())
                 .bind(archivo)
+                .bind(ahora)
                 .execute(&mut *tx)
                 .await
                 .map_err(traducir)?;
@@ -730,3 +736,6 @@ impl GuardarCampanas for EscrituraCampanasPg {
         Ok(())
     }
 }
+
+#[path = "escritura_disenos.rs"]
+mod disenos;

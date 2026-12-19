@@ -32,3 +32,5 @@ pub use campanas_domain::{
 pub use use_cases::pixel::{
     ActualizarPixel, GuardarComprobacionPixel, MedicionPixel, PaginaPixel, ResultadoPixel, ServicioPixel,
 };
+
+pub mod disenos;

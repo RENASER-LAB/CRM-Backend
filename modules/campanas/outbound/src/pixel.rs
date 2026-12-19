@@ -62,7 +62,8 @@ impl GuardarComprobacionPixel for PaginasPixelPg {
              FROM campanas.campanas c JOIN campanas.landings l ON l.empresa_id=c.empresa_id AND l.campana_id=c.id
              JOIN campanas.landing_pasos p ON p.empresa_id=l.empresa_id AND p.campana_id=l.campana_id
              WHERE c.empresa_id=$1 AND c.estado<>'terminada' AND c.cuenta_anuncios_id IS NOT NULL
-               AND l.archivo_aprobado_id=l.archivo_id AND p.paso='aprobar' AND l.prefijo_eventos IS NOT NULL
+               AND l.archivo_aprobado_id=l.archivo_id AND p.paso='aprobar'
+               AND (l.origen IS DISTINCT FROM 'generador' OR p.completado_en >= l.revisada_en) AND l.prefijo_eventos IS NOT NULL
                AND ($2::uuid IS NULL OR c.id=$2) AND ($3::uuid IS NULL OR c.id>$3) ORDER BY c.id LIMIT 50")
             .bind(empresa.valor()).bind(una.map(CampanaId::valor)).bind(despues.map(CampanaId::valor))
             .fetch_all(&mut *tx).await.map_err(error_almacen)?;
@@ -79,7 +80,8 @@ impl GuardarComprobacionPixel for PaginasPixelPg {
              FROM campanas.campanas c, campanas.landing_pasos p
              WHERE l.empresa_id=$1 AND l.campana_id=$2 AND l.archivo_aprobado_id=l.archivo_id
                AND c.empresa_id=$1 AND c.id=$2 AND c.version=$4 AND c.estado<>'terminada'
-               AND p.empresa_id=$1 AND p.campana_id=$2 AND p.paso='aprobar' AND p.completado_en=$5
+               AND p.empresa_id=$1 AND p.campana_id=$2 AND p.paso='aprobar'
+               AND (l.origen IS DISTINCT FROM 'generador' OR p.completado_en >= l.revisada_en) AND p.completado_en=$5
                AND (l.meta_visto_en IS NULL OR l.meta_visto_en<p.completado_en)",
         )
         .bind(pagina.empresa.valor())

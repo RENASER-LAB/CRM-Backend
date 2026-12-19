@@ -32,3 +32,6 @@ pub use paquete::recurso_web;
 
 mod pixel;
 pub use pixel::{PaginasPixelPg, PixelPorApi};
+
+mod lectura_disenos;
+pub use lectura_disenos::HistorialPg;
