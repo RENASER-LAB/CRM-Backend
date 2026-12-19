@@ -35,19 +35,24 @@ pub(crate) fn huella_actual(c: &VistaCampana, l: &VistaLanding) -> String {
     )
 }
 
-/// Calcula los pasos; `pixel_de_cuenta` es el Pixel por defecto de la cuenta que anuncia.
-pub fn pasos_de(c: &VistaCampana, l: &VistaLanding, pixel_de_cuenta: bool) -> PasosVistos {
-    let huella = huella_actual(c, l);
-    let revisada = l.archivo.is_some()
+/// Los pasos y el guardado del diseño exigen la misma revisión vigente y sin bloqueos.
+pub(super) fn revision_vigente(c: &VistaCampana, l: &VistaLanding, huella: &str) -> bool {
+    l.archivo.is_some()
         && matches!(
             l.revision_estado.as_deref(),
             Some("sin_hallazgos" | "con_hallazgos")
         )
-        && l.revision_huella.as_deref() == Some(huella.as_str())
+        && l.revision_huella.as_deref() == Some(huella)
         && l.huella_guardada
             .as_ref()
             .is_none_or(|h| h == &super::comandos::disenos::compatibilidad(c, l))
-        && !l.bloqueantes_abiertos;
+        && !l.bloqueantes_abiertos
+}
+
+/// Calcula los pasos; `pixel_de_cuenta` es el Pixel por defecto de la cuenta que anuncia.
+pub fn pasos_de(c: &VistaCampana, l: &VistaLanding, pixel_de_cuenta: bool) -> PasosVistos {
+    let huella = huella_actual(c, l);
+    let revisada = revision_vigente(c, l, &huella);
     let medicion = (l.datos.pixel.is_some() || pixel_de_cuenta) && l.datos.prefijo_eventos.is_some();
     let aprobada = l.archivo.is_some() && l.archivo_aprobado == l.archivo && l.aprobada_en.is_some();
     let despues = |t: Option<time::OffsetDateTime>| matches!((t, l.aprobada_en), (Some(t), Some(a)) if aprobada && t >= a);

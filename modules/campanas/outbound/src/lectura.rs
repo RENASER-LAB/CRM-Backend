@@ -40,7 +40,8 @@ const SQL_LANDING: &str = "SELECT l.campana_id, l.ajustes::text AS ajustes, l.ti
         l.pixel_recurso_id, l.origen, l.archivo_id, l.archivo_aprobado_id, l.publicada_en, l.revision_estado, l.revision_huella,
         l.abrio_en, l.meta_visto_en, l.prueba_en,l.revisada_en,l.montaje_aprobado::text AS montaje,
         (SELECT d.huella FROM campanas.landing_disenos d
-          WHERE d.empresa_id=l.empresa_id AND d.campana_id=l.campana_id AND d.archivo_id=l.archivo_id) AS huella_guardada,
+          WHERE d.empresa_id=l.empresa_id AND d.campana_id=l.campana_id AND d.archivo_id=l.archivo_id
+            AND l.origen='generador' AND d.origen='generador') AS huella_guardada,
         (SELECT p.completado_en FROM campanas.landing_pasos p
           WHERE p.empresa_id = l.empresa_id AND p.campana_id = l.campana_id AND p.paso = 'enlace') AS enlace_en,
         (SELECT p.completado_en FROM campanas.landing_pasos p

@@ -53,7 +53,7 @@ fn asignar(version: i64, nombre: &str, ruta: &str) -> Value {
 }
 
 /// El ZIP de prueba incluye dos nombres ordinarios y uno que parece tener una huella sin estar verificado.
-fn paquete(html: &str) -> Vec<u8> {
+pub(super) fn paquete(html: &str) -> Vec<u8> {
     use std::io::{Cursor, Write};
     let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let version = format!("v/{}/sitio/estilo.css", "a".repeat(64));

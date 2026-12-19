@@ -32,7 +32,27 @@ pub enum AccionDiseno {
     Usar(Uuid),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TipoDiseno {
+    Generado,
+    HtmlImportado,
+    ZipImportado,
+}
+
+impl TipoDiseno {
+    /// Traduce las tres variantes admitidas al par de columnas que conserva guardar.
+    pub fn datos(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Generado => ("generador", "zip"),
+            Self::HtmlImportado => ("subida", "html"),
+            Self::ZipImportado => ("subida", "zip"),
+        }
+    }
+}
+
 pub struct CambioDiseno {
+    pub tipo: TipoDiseno,
+    pub revisada_en: Option<OffsetDateTime>,
     pub edicion: EdicionVista,
     pub accion: AccionDiseno,
     pub huella: String,

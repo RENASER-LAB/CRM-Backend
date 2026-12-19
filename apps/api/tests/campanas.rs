@@ -12,6 +12,8 @@ mod disenos;
 mod dominios;
 #[path = "campanas/editor_local.rs"]
 mod editor_local;
+#[path = "campanas/importadas.rs"]
+mod importadas;
 #[path = "sentencias/registro.rs"]
 mod registro;
 #[path = "comun/render.rs"]

@@ -2,7 +2,7 @@
 use super::*;
 
 /// El cuerpo multipart contiene la misma página que se usa en las pruebas de HTML directo.
-fn multipart(pagina: &str) -> Vec<u8> {
+pub(super) fn multipart(pagina: &str) -> Vec<u8> {
     format!("--prueba\r\nContent-Disposition: form-data; name=\"pagina\"; filename=\"pagina.html\"\r\nContent-Type: text/html\r\n\r\n{pagina}\r\n--prueba--\r\n").into_bytes()
 }
 

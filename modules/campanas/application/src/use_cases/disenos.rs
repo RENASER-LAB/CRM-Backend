@@ -1,7 +1,8 @@
 //! Guardar conserva la edición. Usar invalida su revisión y deja intacta la página de visitantes.
 use super::{ServicioComandosCampanas, Uso, huella_actual, persona, texto};
 use crate::disenos::{
-    AccionDiseno, CambiarDisenos, CambioDiseno, ComandosDisenos, EdicionVista, GuardarDisenos, MaterialDiseno,
+    AccionDiseno, CambiarDisenos, CambioDiseno, ComandosDisenos, EdicionVista, GuardarDisenos,
+    MaterialDiseno, TipoDiseno,
 };
 use crate::{
     ArchivosDePagina, ConsultaEmpresa, Entorno, ErrorDeCampanas, EstadoCampana, GuardarCampanas,
@@ -96,7 +97,7 @@ where
             .cargar(actor, empresa, campana, Permiso::LandingsGenerar, Uso::Cambio)
             .await?;
         let usuario = persona(actor)?;
-        let l = self
+        let mut l = self
             .campanas
             .0
             .leer
@@ -109,40 +110,56 @@ where
         {
             return Err(ErrorDeCampanas::Version);
         }
-        let huella = compatibilidad(&c, &l);
-        let accion = match accion {
+        let servicios = &self.campanas.0;
+        let (accion, tipo, huella) = match accion {
             AccionDiseno::Guardar(nombre) => {
                 let nombre = texto("nombre", &nombre, 200)?;
-                if l.origen.as_deref() != Some("generador")
-                    || l.archivo.is_none()
-                    || l.revision_huella.as_ref() != Some(&huella_actual(&c, &l))
-                    || l.huella_guardada.as_ref().is_some_and(|h| h != &huella)
-                    || l.bloqueantes_abiertos
-                    || !matches!(
-                        l.revision_estado.as_deref(),
-                        Some("sin_hallazgos" | "con_hallazgos")
-                    )
-                {
+                let archivo = l.archivo.ok_or(ErrorDeCampanas::Version)?;
+                let tipo = match l.origen.as_deref() {
+                    Some("subida") => tipo_importado(&servicios.archivos, empresa, archivo).await?,
+                    Some("generador") => TipoDiseno::Generado,
+                    _ => return Err(ErrorDeCampanas::Version),
+                };
+                crate::systeme::cargar_agenda(&servicios.productos, empresa, &c, &mut l).await?;
+                let revision = huella_actual(&c, &l);
+                if l.revisada_en.is_none() || !super::super::vista::revision_vigente(&c, &l, &revision) {
                     return Err(ErrorDeCampanas::Version);
                 }
-                AccionDiseno::Guardar(nombre)
+                let huella = if tipo == TipoDiseno::Generado {
+                    verificar(
+                        (&servicios.guardar, &self.material),
+                        actor,
+                        empresa,
+                        &c,
+                        &l,
+                        None,
+                        true,
+                    )
+                    .await?;
+                    compatibilidad(&c, &l)
+                } else {
+                    revision
+                };
+                (AccionDiseno::Guardar(nombre), tipo, huella)
             }
-            otra => otra,
+            AccionDiseno::Usar(id) => {
+                verificar(
+                    (&servicios.guardar, &self.material),
+                    actor,
+                    empresa,
+                    &c,
+                    &l,
+                    Some(id),
+                    true,
+                )
+                .await?;
+                (
+                    AccionDiseno::Usar(id),
+                    TipoDiseno::Generado,
+                    compatibilidad(&c, &l),
+                )
+            }
         };
-        let diseno = match &accion {
-            AccionDiseno::Guardar(_) => None,
-            AccionDiseno::Usar(id) => Some(*id),
-        };
-        verificar(
-            (&self.campanas.0.guardar, &self.material),
-            actor,
-            empresa,
-            &c,
-            &l,
-            diseno,
-            true,
-        )
-        .await?;
         self.campanas
             .0
             .guardar
@@ -151,6 +168,8 @@ where
                 empresa,
                 campana,
                 CambioDiseno {
+                    tipo,
+                    revisada_en: l.revisada_en,
                     edicion,
                     accion,
                     revision: l.revision_huella,
@@ -160,6 +179,20 @@ where
             )
             .await?;
         Ok(())
+    }
+}
+
+/// La captura del estudio usa el tipo almacenado por la carga, sin confiar en el nombre del diseño.
+async fn tipo_importado(
+    f: &impl ArchivosDePagina,
+    e: EmpresaId,
+    id: uuid::Uuid,
+) -> Result<TipoDiseno, ErrorDeCampanas> {
+    let (_, mime) = f.leer(e, id).await?.ok_or(ErrorDeCampanas::NoExiste)?;
+    match mime.as_str() {
+        "text/html" => Ok(TipoDiseno::HtmlImportado),
+        "application/zip" => Ok(TipoDiseno::ZipImportado),
+        _ => Err(ErrorDeCampanas::Version),
     }
 }
 

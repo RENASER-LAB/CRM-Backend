@@ -5,7 +5,7 @@ use tower::ServiceExt;
 use tracing_subscriber::layer::SubscriberExt;
 
 /// Obtiene las referencias que envía el estudio al elegir un diseño.
-fn edicion(lista: &Value) -> Value {
+pub(super) fn edicion(lista: &Value) -> Value {
     json!({"version":lista["version"],"edicion_id":lista["edicion_id"]})
 }
 

@@ -60,15 +60,20 @@ impl GuardarDisenos for EscrituraCampanasPg {
             return Err(ErrorGuardar::Version);
         }
         let (e, c) = (empresa.valor(), campana.valor());
-        let (archivo,origen,huella) = sqlx::query_as::<_,(Option<Uuid>,Option<String>,Option<String>)>(
-            "SELECT archivo_id,origen,revision_huella FROM campanas.landings WHERE empresa_id=$1 AND campana_id=$2 FOR UPDATE")
+        let (archivo,origen,huella,ronda) = sqlx::query_as::<_,(Option<Uuid>,Option<String>,Option<String>,Option<time::OffsetDateTime>)>(
+            "SELECT archivo_id,origen,revision_huella,revisada_en FROM campanas.landings WHERE empresa_id=$1 AND campana_id=$2 FOR UPDATE")
             .bind(e).bind(c).fetch_optional(&mut *tx).await.map_err(error_almacen)?.ok_or(ErrorGuardar::NoExiste("landing"))?;
         if archivo != cambio.edicion.archivo {
             return Err(ErrorGuardar::Version);
         }
         let (accion, detalle) = match &cambio.accion {
             AccionDiseno::Guardar(nombre) => {
-                if origen.as_deref() != Some("generador") || huella.is_none() || huella != cambio.revision {
+                if origen.as_deref() != Some(cambio.tipo.datos().0)
+                    || huella.is_none()
+                    || huella != cambio.revision
+                    || ronda.is_none()
+                    || ronda != cambio.revisada_en
+                {
                     return Err(ErrorGuardar::Version);
                 }
                 let id = guardar(&mut tx, e, c, &cambio, nombre).await?;
@@ -101,11 +106,12 @@ async fn guardar(
     cambio: &CambioDiseno,
     nombre: &str,
 ) -> Result<Option<Uuid>, ErrorGuardar> {
+    let (origen, formato) = cambio.tipo.datos();
     Ok(sqlx::query_scalar(
-        "INSERT INTO campanas.landing_disenos (empresa_id,campana_id,archivo_id,nombre,creado_por,huella)
-         VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT ON CONSTRAINT landing_disenos_version DO NOTHING RETURNING id")
+        "INSERT INTO campanas.landing_disenos (empresa_id,campana_id,archivo_id,nombre,creado_por,huella,origen,formato)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT ON CONSTRAINT landing_disenos_version DO NOTHING RETURNING id")
         .bind(e).bind(c).bind(cambio.edicion.archivo.ok_or(ErrorGuardar::Version)?)
-        .bind(nombre).bind(cambio.usuario.valor()).bind(&cambio.huella)
+        .bind(nombre).bind(cambio.usuario.valor()).bind(&cambio.huella).bind(origen).bind(formato)
         .fetch_optional(tx).await.map_err(error_almacen)?)
 }
 
