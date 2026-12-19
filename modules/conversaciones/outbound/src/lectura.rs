@@ -544,14 +544,14 @@ impl conversaciones_api::UbicarCanal for LecturaChatsPg {
         &self,
         plataforma: conversaciones_api::Plataforma,
         externo: &str,
-    ) -> Result<Option<(EmpresaId, Option<MarcaId>)>, ErrorAlmacen> {
-        let ids: Option<(Uuid, Option<Uuid>)> =
-            sqlx::query_as("SELECT empresa_id, marca_id FROM conversaciones.empresa_del_canal($1, $2)")
+    ) -> Result<Option<(EmpresaId, CanalId)>, ErrorAlmacen> {
+        let ids: Option<(Uuid, Uuid)> =
+            sqlx::query_as("SELECT empresa_id, canal_id FROM conversaciones.empresa_del_canal($1, $2)")
                 .bind(plataforma.codigo())
                 .bind(externo)
                 .fetch_optional(&self.pool)
                 .await
                 .map_err(error_almacen)?;
-        Ok(ids.map(|(e, m)| (EmpresaId::desde(e), m.map(MarcaId::desde))))
+        Ok(ids.map(|(e, c)| (EmpresaId::desde(e), CanalId::desde(c))))
     }
 }

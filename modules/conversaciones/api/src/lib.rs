@@ -240,10 +240,10 @@ pub trait EncolarPlantilla: Send + Sync {
 
 /// Solo los identificadores del canal conectado que envió un aviso firmado.
 pub trait UbicarCanal: Send + Sync {
-    /// Resuelve la cuenta externa sin exponer detalles de la empresa ni del canal.
+    /// Entrega la empresa y el canal conectado que coinciden con la red y la cuenta externa.
     fn empresa_del_canal(
         &self,
         plataforma: Plataforma,
         externo: &str,
-    ) -> impl Future<Output = Result<Option<(EmpresaId, Option<MarcaId>)>, ErrorAlmacen>> + Send;
+    ) -> impl Future<Output = Result<Option<(EmpresaId, CanalId)>, ErrorAlmacen>> + Send;
 }

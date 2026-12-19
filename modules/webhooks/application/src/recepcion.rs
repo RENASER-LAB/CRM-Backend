@@ -241,7 +241,7 @@ mod pruebas {
     /// El vector de ensayo se calculó fuera del receptor con openssl dgst -sha256 -hmac simulacion.
     #[tokio::test]
     async fn no_ubica_ni_guarda_antes_de_verificar_la_firma() {
-        // Aceptación: 024-A35
+        // Aceptación: 024-A35, 024-A63
         // Seguridad: antes de consultar la página se verifica el cuerpo completo, incluidos espacios.
         let s = ServicioAvisos::nuevo(
             Doble::default(),

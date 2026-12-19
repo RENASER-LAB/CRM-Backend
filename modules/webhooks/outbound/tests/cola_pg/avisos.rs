@@ -1,7 +1,8 @@
 //! Reservas, retención y proyección de errores de la bandeja global (024-R31 y R32).
 
 use super::{pool_migrado, registro};
-use kernel::{Actor, EmpresaId, ErrorAlmacen, Limite, Membresia, Permiso, UsuarioId};
+use conversaciones_api::{Plataforma, UbicarCanal};
+use kernel::{Actor, CanalId, EmpresaId, ErrorAlmacen, Limite, Membresia, Permiso, UsuarioId};
 use plataforma::bd;
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
@@ -16,6 +17,7 @@ use webhooks_outbound::{AvisosPg, CanalesPorApi};
 /// Crea el canal en la empresa y consulta su dueño fuera de sesión, sin desactivar RLS.
 #[tokio::test]
 async fn solo_el_canal_conectado_de_esa_red_identifica_la_empresa() {
+    // Aceptación: 024-A63
     // Seguridad: la función da ids para una coincidencia exacta, sin abrir el resto de canales.
     let Some(pool) = pool_migrado().await else { return };
     let dueno = bd::conectar_para_migrar(&std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap())
@@ -45,19 +47,29 @@ async fn solo_el_canal_conectado_de_esa_red_identifica_la_empresa() {
     dueno.close().await;
     let empresa = registro(&pool).await.empresa;
     let externo = Uuid::now_v7().as_u128().to_string();
+    let canal = Uuid::now_v7();
     let mut tx = bd::transaccion_de(&pool, empresa).await.unwrap();
     sqlx::query(
-        "INSERT INTO conversaciones.canales (empresa_id,plataforma,nombre,id_externo)
-        VALUES ($1,'facebook','Prueba',$2), ($1,'instagram','Otra red',$3)",
+        "INSERT INTO conversaciones.canales (empresa_id,plataforma,nombre,id_externo,id)
+        VALUES ($1,'facebook','Prueba',$2,$4), ($1,'instagram','Otra red',$3,DEFAULT)",
     )
     .bind(empresa.valor())
     .bind(&externo)
     .bind(format!("{externo}1"))
+    .bind(canal)
     .execute(&mut *tx)
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    let canales = CanalesPorApi(conversaciones_outbound::LecturaChatsPg::nuevo(pool.clone()));
+    let consulta = conversaciones_outbound::LecturaChatsPg::nuevo(pool.clone());
+    assert_eq!(
+        consulta
+            .empresa_del_canal(Plataforma::Facebook, &externo)
+            .await
+            .unwrap(),
+        Some((empresa, CanalId::desde(canal)))
+    );
+    let canales = CanalesPorApi(consulta);
     assert_eq!(canales.empresa(&externo).await.unwrap(), Some(empresa));
     assert_eq!(canales.empresa(&format!("{externo}1")).await.unwrap(), None);
     assert_eq!(canales.empresa("%").await.unwrap(), None);
