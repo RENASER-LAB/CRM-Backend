@@ -173,6 +173,7 @@ pub struct DatosLanding {
 /// El resultado pertenece al archivo leído al iniciar la revisión, aunque la página cambie antes de guardar.
 pub struct RevisionDePagina {
     pub trabajo: Option<Uuid>,
+    pub huella_generacion: Option<String>,
     pub archivo: Uuid,
     pub estado: &'static str,
     pub huella: String,

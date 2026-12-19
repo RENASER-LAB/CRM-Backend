@@ -169,6 +169,39 @@ type Generador = generador_application::Servicio<
     >,
 >;
 
+/// Reutiliza los puertos del generador una vez compuestas las campañas, sin que un módulo dependa del otro.
+struct MaterialDelKit(Arc<Generador>);
+
+impl campanas_application::disenos::MaterialDiseno for MaterialDelKit {
+    /// La verificación no encola trabajo ni expone su selección al navegador.
+    async fn material(
+        &self,
+        actor: &kernel::Actor,
+        empresa: EmpresaId,
+        campana: kernel::CampanaId,
+        trabajo: Uuid,
+    ) -> Result<String, campanas_application::ErrorDeCampanas> {
+        use campanas_application::ErrorDeCampanas;
+        use generador_application::{Destino, Error, Puertos};
+        let destino = Destino {
+            empresa,
+            campana: campana.valor(),
+        };
+        let error = |e| match e {
+            Error::Almacen(a) => ErrorDeCampanas::Almacen(a),
+            Error::SinPermiso => ErrorDeCampanas::SinPermiso,
+            _ => ErrorDeCampanas::Version,
+        };
+        let puertos = &self.0.0;
+        let anterior = puertos.ver(destino, trabajo).await.map_err(error)?;
+        let actual = puertos
+            .material(actor, destino, Some(&anterior.seleccion), true)
+            .await
+            .map_err(error)?;
+        Ok(actual.contexto.to_string())
+    }
+}
+
 /// Lo que la 024 suma a la aplicación.
 pub struct Campanas {
     pub trabajos_meta: Vec<JoinHandle<()>>,
@@ -271,6 +304,7 @@ pub fn servicios_de_campanas(
         pool: pool.clone(),
     }));
     let rutas_generador = generador_inbound::rutas(Arc::clone(&servicio), config.generador_local);
+    let material = MaterialDelKit(Arc::clone(&servicio));
     let generador = config.generador_local.then_some(servicio);
     let http = meta::cliente()?;
     let local = config.meta.as_ref();
@@ -308,7 +342,10 @@ pub fn servicios_de_campanas(
         .merge(rutas_generador)
         .merge(anuncios_inbound::rutas(comandos_anuncios, consultas_anuncios))
         .merge(campanas_inbound::rutas_disenos(
-            Arc::clone(&comandos_campanas),
+            Arc::new(campanas_application::disenos::ComandosDisenos {
+                campanas: Arc::clone(&comandos_campanas),
+                material,
+            }),
             campanas_application::disenos::ConsultasDisenos {
                 consultas: Arc::clone(&consultas_campanas),
                 leer: campanas_outbound::HistorialPg {

@@ -35,6 +35,9 @@ pub fn pasos_de(c: &VistaCampana, l: &VistaLanding, pixel_de_cuenta: bool) -> Pa
             Some("sin_hallazgos" | "con_hallazgos")
         )
         && l.revision_huella.as_deref() == Some(huella.as_str())
+        && l.huella_guardada
+            .as_ref()
+            .is_none_or(|h| h == &super::comandos::disenos::compatibilidad(c, l))
         && !l.bloqueantes_abiertos;
     let medicion = (l.datos.pixel.is_some() || pixel_de_cuenta) && l.datos.prefijo_eventos.is_some();
     let aprobada = l.archivo.is_some() && l.archivo_aprobado == l.archivo && l.aprobada_en.is_some();

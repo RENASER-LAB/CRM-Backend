@@ -212,6 +212,7 @@ where
             .map_err(|e| traducir(e.into()))?;
         let revision = crate::ports::RevisionDePagina {
             trabajo: Some(entrega.trabajo),
+            huella_generacion: Some(super::disenos::huella_del_kit(&c, &l, &entrega.contexto)),
             archivo,
             huella: huella_actual(&c, &l),
             estado: "sin_hallazgos",

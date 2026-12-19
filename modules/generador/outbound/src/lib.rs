@@ -346,6 +346,7 @@ impl<
                     trabajo,
                     version: m.version,
                     anterior: m.anterior,
+                    contexto: m.contexto.to_string(),
                     paquete,
                 },
             )

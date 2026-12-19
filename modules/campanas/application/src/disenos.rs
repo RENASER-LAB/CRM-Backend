@@ -38,7 +38,38 @@ pub struct CambioDiseno {
     pub usuario: UsuarioId,
 }
 
+pub struct OrigenDiseno {
+    pub trabajo: Uuid,
+    pub huella_generacion: String,
+}
+
+/// El adaptador de la aplicación conecta los dos servicios después de componer el generador.
+pub struct ComandosDisenos<C, M> {
+    pub campanas: Arc<C>,
+    pub material: M,
+}
+
+pub trait MaterialDiseno: Send + Sync {
+    /// Revalida la selección original con los permisos, precios y agenda de hoy.
+    fn material(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        trabajo: Uuid,
+    ) -> impl Future<Output = Result<String, ErrorDeCampanas>> + Send;
+}
+
 pub trait GuardarDisenos: Send + Sync {
+    /// Recupera la constancia de entrega sin aceptar un identificador de trabajo del cliente.
+    fn origen(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        diseno: Option<Uuid>,
+        edicion: Option<Uuid>,
+    ) -> impl Future<Output = Result<OrigenDiseno, ErrorGuardar>> + Send;
+
     /// Comprueba los dos identificadores bajo candado y anota cada cambio efectivo.
     fn cambiar_diseno(
         &self,

@@ -25,6 +25,8 @@ pub struct Entrega {
     pub trabajo: Uuid,
     pub version: i32,
     pub anterior: Option<Uuid>,
+    /// Campañas conserva solo la huella del material del kit al confirmar la entrega.
+    pub contexto: String,
     pub paquete: Vec<u8>,
 }
 

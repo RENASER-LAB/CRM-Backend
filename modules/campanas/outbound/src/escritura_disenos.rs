@@ -1,7 +1,7 @@
 //! La campaña y su landing se bloquean en el mismo orden que en la entrega de un diseño nuevo.
 use super::{EscrituraCampanasPg, SQL_SUBIR_VERSION, candado};
 use crate::auditoria::anotar;
-use campanas_application::disenos::{AccionDiseno, CambioDiseno, GuardarDisenos};
+use campanas_application::disenos::{AccionDiseno, CambioDiseno, GuardarDisenos, OrigenDiseno};
 use campanas_application::{ErrorGuardar, EstadoCampana};
 use kernel::{Autor, CampanaId, EmpresaId};
 use plataforma::bd::{error_almacen, transaccion_de};
@@ -10,6 +10,42 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 impl GuardarDisenos for EscrituraCampanasPg {
+    /// En guardar se comprueba el archivo visto. En usar, la referencia inmutable del diseño elegido.
+    async fn origen(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        diseno: Option<Uuid>,
+        edicion: Option<Uuid>,
+    ) -> Result<OrigenDiseno, ErrorGuardar> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let fila = sqlx::query_as::<_, (Uuid, Option<String>)>(
+            "SELECT (a.cambios->'despues'->>'trabajo_id')::uuid, a.cambios->'despues'->>'huella_generacion'
+             FROM campanas.auditoria a
+             WHERE a.empresa_id=$1 AND a.entidad='campana' AND a.entidad_id=$2 AND a.accion='generar_pagina'
+               AND a.cambios->'despues'->>'archivo_id' = CASE WHEN $3::uuid IS NULL THEN $4::uuid::text
+                 ELSE (SELECT d.archivo_id::text FROM campanas.landing_disenos d
+                    WHERE d.empresa_id=$1 AND d.campana_id=$2 AND d.id=$3) END
+             ORDER BY a.creado_en DESC, a.id DESC LIMIT 1",
+        )
+        .bind(empresa.valor())
+        .bind(campana.valor())
+        .bind(diseno)
+        .bind(edicion)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        match fila {
+            Some((trabajo, Some(huella_generacion))) => Ok(OrigenDiseno {
+                trabajo,
+                huella_generacion,
+            }),
+            None if diseno.is_some() => Err(ErrorGuardar::NoExiste("diseno")),
+            _ => Err(ErrorGuardar::Version),
+        }
+    }
+
     /// El candado serializa la captura con generación y recuperación. El reintento no duplica la auditoría.
     async fn cambiar_diseno(
         &self,

@@ -633,6 +633,7 @@ where
         }
         let revision = crate::ports::RevisionDePagina {
             trabajo: None,
+            huella_generacion: None,
             archivo: landing.archivo.ok_or(ErrorCampanas::PasoFueraDeOrden(1))?,
             huella: huella_actual(&campana, &landing),
             estado: "sin_hallazgos",
@@ -773,4 +774,4 @@ where
 mod generacion;
 
 #[path = "disenos.rs"]
-mod disenos;
+pub(super) mod disenos;
