@@ -22,6 +22,8 @@ registro_c() {
   pedir_como "" POST "/l/$1/registro" "$cuerpo"
 }
 
+source scripts/e2e/dominio.sh
+
 probar_campanas() {
   echo "Landing de punta a punta (spec 024, B1)"
   local ROSA=$ROSA5 COORDINACION=$1
@@ -126,6 +128,7 @@ probar_campanas() {
   pedir_como "" POST "/l/zzzzzzzz/registro" "{\"registro_id\":\"$R\",\"paso\":1,\"completo\":false,\"respuestas\":{},\"consentimiento_version\":\"v1\",\"acepta_privacidad\":true}"
   esperar "un código que no existe: el mismo 404" 404 .error.codigo no_existe
   pedir_como "" GET "$C"; esperar "sin sesión, 401" 401
+  probar_dominio_local
   pedir_como "$ROSA" POST "$C/terminar"; esperar "Rosa termina la campaña" 200 .estado terminada
   comprobar "terminada, /l/<código>/ ya no se sirve" 404 "$(curl -s -o /dev/null -w '%{http_code}' "$API/l/$CODIGO/")"
 }
