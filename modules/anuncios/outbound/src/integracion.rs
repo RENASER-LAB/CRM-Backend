@@ -1,7 +1,7 @@
 //! Solo para los adaptadores de Meta. La referencia nunca sale en las vistas de las cuentas.
 use crate::LecturaAnunciosPg;
 use anuncios_api::{CuentaAnunciosId, DestinoMeta, LeerDestinoMeta, LeerIntegracionMeta, RecursoId};
-use kernel::{EmpresaId, ErrorAlmacen};
+use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
 use plataforma::bd::{error_almacen, transaccion_de};
 use uuid::Uuid;
 
@@ -14,8 +14,8 @@ impl LeerDestinoMeta for LecturaAnunciosPg {
         pixel: Option<RecursoId>,
     ) -> Result<Option<DestinoMeta>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let fila = sqlx::query_as::<_, (Uuid, String, String)>(
-            "SELECT r.id, r.texto, i.secreto_ref
+        let fila = sqlx::query_as::<_, (Uuid, Option<Uuid>, String, String)>(
+            "SELECT r.id, r.marca_id, r.texto, i.secreto_ref
              FROM anuncios.cuentas_anuncios c
              JOIN anuncios.integraciones i ON i.empresa_id=c.empresa_id AND i.id=c.integracion_id
              JOIN anuncios.recursos r ON r.empresa_id=c.empresa_id AND r.id=coalesce($3, c.pixel_recurso_id)
@@ -30,7 +30,8 @@ impl LeerDestinoMeta for LecturaAnunciosPg {
         .await
         .map_err(error_almacen)?;
         tx.commit().await.map_err(error_almacen)?;
-        Ok(fila.map(|(id, id_meta, secreto_ref)| DestinoMeta {
+        Ok(fila.map(|(id, marca, id_meta, secreto_ref)| DestinoMeta {
+            marca: marca.map(MarcaId::desde),
             pixel: RecursoId::desde(id),
             id_meta,
             secreto_ref,

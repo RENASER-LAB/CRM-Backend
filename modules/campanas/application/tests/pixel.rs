@@ -84,7 +84,13 @@ struct Anuncios {
 }
 impl MedicionPixel for Anuncios {
     /// Registra la espera indicada al puerto de anuncios sin dormir ni llamar a ningún servicio.
-    async fn medir(&self, pagina: &PaginaPixel, espera: Duration) -> Result<ResultadoPixel, ErrorAlmacen> {
+    async fn medir(
+        &self,
+        pagina: &PaginaPixel,
+        marca_producto: MarcaId,
+        espera: Duration,
+    ) -> Result<ResultadoPixel, ErrorAlmacen> {
+        assert_eq!(marca_producto, MARCA);
         assert_eq!(pagina.entradas, ["Etapa_Taller_Entro"]);
         self.esperas.lock().unwrap().push(espera);
         Ok(ResultadoPixel {

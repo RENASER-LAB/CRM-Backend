@@ -1,10 +1,14 @@
 //! Estadísticas de Pixel con dos lectores de la misma base PostgreSQL de prueba.
 #![allow(clippy::unwrap_used)]
-use anuncios_api::{CuentaAnunciosId, LeerDestinoMeta, LeerIntegracionMeta, PedidoPixel, RecursoId};
+use anuncios_api::{
+    CuentaAnunciosId, EstadoPixel, LeerDestinoMeta, LeerIntegracionMeta, MedirPixel, PedidoPixel, RecursoId,
+};
+use anuncios_application::ServicioPixeles;
 use anuncios_application::pixel::{Conteo, FalloPixel, GuardarPixel, HistorialPixel, ReservaPixel};
-use anuncios_outbound::{EscrituraAnunciosPg, LecturaAnunciosPg};
-use kernel::EmpresaId;
+use anuncios_outbound::{EscrituraAnunciosPg, GraphPixel, LecturaAnunciosPg};
+use kernel::{EmpresaId, MarcaId};
 use plataforma::bd;
+use plataforma::cliente_http::{ClienteHttp, TopesHttp};
 use sqlx::PgPool;
 use std::time::Duration;
 use uuid::Uuid;
@@ -145,6 +149,7 @@ async fn relectura_y_comprobacion_posterior() {
     assert_eq!(historial.len(), 1);
     assert_eq!(historial[0].dato.conteo, 8);
     let mut pedido = PedidoPixel {
+        marca_producto: MarcaId::desde(Uuid::now_v7()),
         empresa,
         cuenta,
         pixel: None,
@@ -268,4 +273,91 @@ async fn una_lectura_vacia_respeta_ambas_esperas_sin_inventar_eventos() {
     assert!(b.cerrar(&siguiente, Ok(vec![])).await.unwrap());
     let leer = LecturaAnunciosPg::nuevo(pool);
     assert!(leer.historial(empresa, pixel).await.unwrap().is_empty());
+}
+
+/// Selecciona un Pixel de marca y deja una entrada reciente que podría acreditar otra campaña.
+async fn predeterminado_de_marca(
+    pool: &PgPool,
+    empresa: EmpresaId,
+    cuenta: CuentaAnunciosId,
+) -> (MarcaId, RecursoId) {
+    let mut tx = bd::transaccion_de(pool, empresa).await.unwrap();
+    let (marca, id): (Uuid, Uuid) = sqlx::query_as(
+        "WITH marca AS (INSERT INTO empresas.marcas(empresa_id,nombre,nombre_corto,color)
+         VALUES($1,'Taller','Ta','#aabbcc') RETURNING id)
+         INSERT INTO anuncios.recursos(empresa_id,marca_id,tipo,nombre,texto,tiene_permiso)
+         SELECT $1,id,'pixel_meta','Tres','333',true FROM marca RETURNING marca_id,id",
+    )
+    .bind(empresa.valor())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE anuncios.cuentas_anuncios SET pixel_recurso_id=$1 WHERE id=$2")
+        .bind(id)
+        .bind(cuenta.valor())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let pixel = RecursoId::desde(id);
+    let a = EscrituraAnunciosPg::nuevo(pool.clone());
+    let reserva = a.reservar(empresa, pixel, MANUAL).await.unwrap().unwrap();
+    assert!(
+        a.cerrar(&reserva, Ok(evento(reserva.hasta / 3600 * 3600, 3)))
+            .await
+            .unwrap()
+    );
+    (MarcaId::desde(marca), pixel)
+}
+
+/// Contrasta la marca de la campaña con el Pixel de cuenta y con la selección explícita de la página.
+#[tokio::test]
+async fn la_marca_del_producto_limita_la_lectura_y_la_comprobacion() {
+    // Seguridad: los conteos existentes de otra marca no acreditan la aprobación de esta página.
+    let Some(pool) = base().await else { return };
+    let (empresa, cuenta, compartido, _) = sembrar(&pool).await;
+    let (marca, pixel) = predeterminado_de_marca(&pool, empresa, cuenta).await;
+    let cliente = ClienteHttp::local(TopesHttp {
+        tiempo: Duration::from_secs(1),
+        a_la_vez: 1,
+        max_bytes: 128,
+    })
+    .unwrap();
+    let s = ServicioPixeles {
+        repo: LecturaAnunciosPg::nuevo(pool.clone()),
+        guardar: EscrituraAnunciosPg::nuevo(pool),
+        graph: GraphPixel::nuevo(cliente, String::new(), String::new()),
+        empresas: (),
+        marcas: (),
+    };
+    for espera in [MANUAL, PERIODICA] {
+        for seleccion in [None, Some(pixel)] {
+            let pedido = |marca_producto| PedidoPixel {
+                marca_producto,
+                empresa,
+                cuenta,
+                pixel: seleccion,
+                entradas: vec!["Etapa_Taller_Entrada".into()],
+                aprobado_us: 0,
+                espera,
+            };
+            assert_eq!(
+                s.medir(pedido(MarcaId::desde(Uuid::now_v7()))).await.unwrap(),
+                (EstadoPixel::SinIntegracion, false)
+            );
+            assert_eq!(
+                s.medir(pedido(marca)).await.unwrap(),
+                (EstadoPixel::Omitido, true)
+            );
+        }
+    }
+    assert!(
+        s.repo
+            .destino_meta(empresa, cuenta, Some(compartido))
+            .await
+            .unwrap()
+            .unwrap()
+            .marca
+            .is_none()
+    );
 }

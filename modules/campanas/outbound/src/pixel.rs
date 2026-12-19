@@ -3,7 +3,7 @@ use crate::{auditoria::anotar, escritura::SQL_PUBLICAR_LANDING, filas::etapas_de
 use anuncios_api::{CuentaAnunciosId, EstadoPixel, MedirPixel, PedidoPixel, RecursoId};
 use campanas_application::{GuardarComprobacionPixel, MedicionPixel, PaginaPixel, ResultadoPixel};
 use campanas_domain::nombre_de_etapa;
-use kernel::{Autor, CampanaId, EmpresaId, ErrorAlmacen};
+use kernel::{Autor, CampanaId, EmpresaId, ErrorAlmacen, MarcaId};
 use plataforma::bd::{error_almacen, transaccion_de};
 use serde_json::{Value, json};
 use sqlx::{FromRow, PgPool};
@@ -115,10 +115,16 @@ impl GuardarComprobacionPixel for PaginasPixelPg {
 
 impl<A: MedirPixel> MedicionPixel for PixelPorApi<A> {
     /// Anuncios resuelve el Pixel de la cuenta cuando la página no seleccionó otro.
-    async fn medir(&self, pagina: &PaginaPixel, espera: Duration) -> Result<ResultadoPixel, ErrorAlmacen> {
+    async fn medir(
+        &self,
+        pagina: &PaginaPixel,
+        marca_producto: MarcaId,
+        espera: Duration,
+    ) -> Result<ResultadoPixel, ErrorAlmacen> {
         let (estado, comprobado) = self
             .0
             .medir(PedidoPixel {
+                marca_producto,
                 empresa: pagina.empresa,
                 cuenta: CuentaAnunciosId::desde(pagina.cuenta),
                 pixel: pagina.pixel.map(RecursoId::desde),

@@ -112,6 +112,7 @@ pub trait LeerFotos: Send + Sync {
 
 /// Destino de una conversión. La referencia se resuelve en el adaptador, sin viajar en el evento.
 pub struct DestinoMeta {
+    pub marca: Option<MarcaId>,
     pub pixel: RecursoId,
     pub id_meta: String,
     pub secreto_ref: String,
@@ -140,6 +141,7 @@ pub trait LeerIntegracionMeta: Send + Sync {
 
 /// Eventos que verifican la entrada en la página aprobada. El instante de aprobación se expresa en µs Unix.
 pub struct PedidoPixel {
+    pub marca_producto: MarcaId,
     pub empresa: EmpresaId,
     pub cuenta: CuentaAnunciosId,
     pub pixel: Option<RecursoId>,

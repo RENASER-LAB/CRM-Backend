@@ -3,7 +3,7 @@ use crate::{
     ConsultaEmpresa, ErrorDeCampanas, EstadoEmpresa, LeerMarcasVisibles, LeerProductos,
     acceso::{Uso, decidir, marca_visible},
 };
-use kernel::{Actor, CampanaId, EmpresaId, ErrorAlmacen, Permiso};
+use kernel::{Actor, CampanaId, EmpresaId, ErrorAlmacen, MarcaId, Permiso};
 use std::{future::Future, time::Duration};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -41,6 +41,7 @@ pub trait MedicionPixel: Send + Sync {
     fn medir(
         &self,
         pagina: &PaginaPixel,
+        marca_producto: MarcaId,
         espera: Duration,
     ) -> impl Future<Output = Result<ResultadoPixel, ErrorAlmacen>> + Send;
 }
@@ -74,9 +75,10 @@ impl<P: GuardarComprobacionPixel, A: MedicionPixel, E, M, V> ServicioPixel<P, A,
     async fn actualizar(
         &self,
         pagina: &PaginaPixel,
+        marca_producto: MarcaId,
         espera: Duration,
     ) -> Result<ResultadoPixel, ErrorDeCampanas> {
-        let resultado = self.anuncios.medir(pagina, espera).await?;
+        let resultado = self.anuncios.medir(pagina, marca_producto, espera).await?;
         if resultado.comprobado {
             self.paginas.comprobar(pagina).await?;
         }
@@ -114,11 +116,11 @@ impl<
             .await?
             .pop()
             .ok_or(ErrorDeCampanas::NoExiste)?;
-        marca_visible(&self.productos, &visibles, empresa, pagina.producto).await?;
-        self.actualizar(&pagina, Duration::from_secs(60)).await
+        let marca = marca_visible(&self.productos, &visibles, empresa, pagina.producto).await?;
+        self.actualizar(&pagina, marca, Duration::from_secs(60)).await
     }
 
-    /// El trabajador recorre por id, de una página a la vez, sin reservar una conexión durante la lectura.
+    /// Consulta las marcas por página y omite los productos ausentes antes de medir cada campaña.
     async fn periodica(&self, empresa: EmpresaId, intervalo: Duration) -> Result<(), ErrorDeCampanas> {
         if self.empresas.estado(empresa).await? != Some(EstadoEmpresa::Activa) {
             return Ok(());
@@ -129,9 +131,13 @@ impl<
             if paginas.is_empty() {
                 return Ok(());
             }
+            let ids: Vec<_> = paginas.iter().map(|p| p.producto).collect();
+            let marcas = self.productos.marcas_de(empresa, &ids).await?;
             for pagina in paginas {
-                self.actualizar(&pagina, intervalo / 2).await?;
                 despues = Some(pagina.campana);
+                if let Some((_, marca)) = marcas.iter().find(|(id, _)| *id == pagina.producto) {
+                    self.actualizar(&pagina, *marca, intervalo / 2).await?;
+                }
             }
         }
     }

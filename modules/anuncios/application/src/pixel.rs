@@ -135,15 +135,10 @@ pub struct ServicioPixeles<L, G, S, E, M> {
     pub marcas: M,
 }
 
-impl<
-    L: LeerDestinoMeta + HistorialPixel,
-    G: GuardarPixel,
-    S: Estadisticas,
-    E: ConsultaEmpresa,
-    M: LeerMarcasVisibles,
-> MedirPixel for ServicioPixeles<L, G, S, E, M>
+impl<L: LeerDestinoMeta + HistorialPixel, G: GuardarPixel, S: Estadisticas, E: Send + Sync, M: Send + Sync>
+    MedirPixel for ServicioPixeles<L, G, S, E, M>
 {
-    /// Comparte la reserva entre servicios y comprueba la etapa aunque otro ya haya leído el Pixel.
+    /// Antes de reservar o consultar el historial, exige un Pixel compartido o de la marca del producto.
     async fn medir(&self, pedido: PedidoPixel) -> Result<(EstadoPixel, bool), ErrorAlmacen> {
         let Some(destino) = self
             .repo
@@ -152,6 +147,9 @@ impl<
         else {
             return Ok((EstadoPixel::SinIntegracion, false));
         };
+        if destino.marca.is_some_and(|marca| marca != pedido.marca_producto) {
+            return Ok((EstadoPixel::SinIntegracion, false));
+        }
         let mut estado = EstadoPixel::Omitido;
         if let Some(reserva) = self
             .guardar
