@@ -6,6 +6,31 @@ use serde_json::Value;
 use std::io::{Cursor, Read};
 use zip::ZipArchive;
 
+/// Los primeros montajes del ensayo guardaban horarios por id. El fragmento reconstruye solo el mapa público.
+fn horarios(m: &Value) -> Result<Value, ErrorArchivo> {
+    if m["fechas"].is_object() {
+        return Ok(m["fechas"].clone());
+    }
+    let mut visibles = serde_json::Map::new();
+    let lima = time::UtcOffset::from_hms(-5, 0, 0).map_err(|_| invalido())?;
+    if let Some(opciones) = m["mapeo"].as_object() {
+        for (nombre, id) in opciones {
+            let instante = m["horarios"]
+                .get(id.as_str().ok_or_else(invalido)?)
+                .and_then(Value::as_str)
+                .and_then(|n| n.parse::<i128>().ok())
+                .ok_or_else(invalido)?;
+            let fecha = time::OffsetDateTime::from_unix_timestamp_nanos(instante)
+                .map_err(|_| invalido())?
+                .to_offset(lima)
+                .format(&time::format_description::well_known::Rfc3339)
+                .map_err(|_| invalido())?;
+            visibles.insert(nombre.clone(), Value::String(fecha));
+        }
+    }
+    Ok(Value::Object(visibles))
+}
+
 /// Expone únicamente el horario de cada opción. Los identificadores y la decisión quedan en el servidor.
 fn fragmento(m: &Value) -> Result<String, ErrorArchivo> {
     let codigo = m["codigo"].as_str().ok_or_else(invalido)?;
@@ -23,7 +48,7 @@ fn fragmento(m: &Value) -> Result<String, ErrorArchivo> {
         .replace('>', "&gt;");
     let config =
         serde_json::json!({"codigo":codigo,"campos":m["campos"],"version":m["consentimiento"]["version"],
-            "filtro":m["filtro"],"minimo":m["minimo"],"mapeo":m["fechas"],"medicion":format!("/l/{codigo}/medicion.js"),"registro":format!("/l/{codigo}/registro")})
+            "filtro":m["filtro"],"minimo":m["minimo"],"mapeo":horarios(m)?,"medicion":format!("/l/{codigo}/medicion.js"),"registro":format!("/l/{codigo}/registro")})
             .to_string()
             .replace('<', "\\u003c");
     Ok(format!(
@@ -139,8 +164,12 @@ mod pruebas {
             z.write_all(datos.as_bytes()).unwrap();
         }
         let bytes = z.finish().unwrap().into_inner();
-        let m = serde_json::json!({"formulario":1,"codigo":"taller01","consentimiento":{"texto":"</label><img>","version":"</script>"},"mapeo":{"a":"privado"}});
+        let m = serde_json::json!({"formulario":1,"codigo":"taller01","consentimiento":{"texto":"</label><img>","version":"</script>"},"mapeo":{"a":"privado"},"horarios":{"privado":"1546300800000000000"}});
         let f = fragmento(&m).unwrap();
+        assert!(f.contains("2018-12-31T19:00:00-05:00"));
+        let mut actual = m.clone();
+        actual["fechas"] = serde_json::json!({"a":"2018-12-31T19:00:00-05:00"});
+        assert_eq!(f, fragmento(&actual).unwrap());
         assert!(!f.contains("privado") && !f.contains("<img>") && !f.contains(":\"</script>"));
         let cargar = |ruta: &str| montar(bytes.clone(), "application/zip".into(), m.clone(), ruta.into());
         let (html, _) = cargar("index.html").await.unwrap().unwrap();
