@@ -32,3 +32,11 @@ Los adaptadores de salida consumen únicamente las API públicas de otros módul
 034 integra los puntos compartidos de `modules/generador` y entrega a 033 el mapa de archivos públicos de `kit::renderizar` con los ajustes aplicados, antes de añadir `_fuentes/` en `outbound/src/paquete.rs`. Solo se pasa el contexto necesario para la revisión y los selectores que debe comprobar. 033 prepara sus submódulos, los datos de referencia y las pruebas de revisión. Cada nueva ronda vuelve a aplicar los mismos ajustes. El informe recoge el aviso no bloqueante `ajustes` de 033.
 
 La misma integración añade a `Seleccion` y al cuerpo de generación una lista opcional `referencias` de pares `referencia` y `modo`. La primera es una clave del catálogo de ensayo de 033. El modo admite `inspiracion` o `modelo`. La ausencia de la lista conserva el comportamiento de los pedidos previos. 033 valida el catálogo y el único molde. T005 comprobará el recorrido con y sin referencias.
+
+### Tercera revisión acordada con Ricardo
+
+Para 034-R4 el simulador solo ofrece preguntas de una lista permitida. Una indicación que se sale de la lista genera un aviso y no se copia al formulario. Se cubren diabetes, IBAN, tarjetas de crédito o débito y tarjetas de presentación.
+
+En 024-A49 la regla auditada de la versión anterior tiene prioridad. Si se trata de una edición anterior al historial, solo se admite el paquete aprobado que generó el CRM para esta empresa y esta campaña. Se contrastan el formulario y las preguntas. Si la regla no es verificable, Ricardo decidió conservar el envío para revisión manual con calificación y puntaje nulos. Se conserva el 422 para identificadores desconocidos o mezclados entre versiones documentadas.
+
+La lectura del HTML de registro reutiliza [scraper 0.29.0](https://docs.rs/scraper/0.29.0/scraper/) sin características predeterminadas y las versiones de `460356e`. Se usan [Html::parse_document](https://docs.rs/scraper/0.29.0/scraper/html/struct.Html.html#method.parse_document), [Selector::parse](https://docs.rs/scraper/0.29.0/scraper/struct.Selector.html#method.parse) y [ElementRef::attr](https://docs.rs/scraper/0.29.0/scraper/element_ref/struct.ElementRef.html#method.attr), contrastados con las fuentes instaladas de esa versión. Se aplican únicamente las excepciones aprobadas en `5c9c134` necesarias en esta rama.

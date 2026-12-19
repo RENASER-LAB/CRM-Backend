@@ -7,6 +7,10 @@ publish.workspace = true
 
 [dependencies]
 zip.workspace = true
+scraper.workspace = true
+tokio.workspace = true
+hex.workspace = true
+sha2.workspace = true
 kernel.workspace = true
 plataforma.workspace = true
 campanas-application.workspace = true
@@ -34,7 +38,6 @@ conversaciones-outbound.workspace = true
 ventas-outbound.workspace = true
 eventos-outbound.workspace = true
 anuncios-outbound.workspace = true
-tokio.workspace = true
 
 [lints]
 workspace = true
