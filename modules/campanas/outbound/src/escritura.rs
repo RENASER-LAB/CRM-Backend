@@ -28,14 +28,19 @@ const SQL_EDITAR: &str = "UPDATE campanas.campanas SET producto_id = $3, fecha_e
         nombre = $6, frase = $7, inicia_en = $8, termina_en = $9, plantilla_confirmacion = $10, id_externo = $11, version = version + 1
     WHERE empresa_id = $1 AND id = $2";
 const SQL_SUBIR_VERSION: &str = "UPDATE campanas.campanas SET version = version + 1 WHERE empresa_id = $1 AND id = $2 RETURNING id_externo IS NOT NULL";
-const SQL_LANDING: &str = "INSERT INTO campanas.landings (empresa_id, campana_id, titular, descripcion, registro, link_pago,
+/// La apertura solo acredita la dirección visitada. Al moverla se conserva el archivo público aprobado.
+const SQL_LANDING: &str = "INSERT INTO campanas.landings AS l (empresa_id, campana_id, titular, descripcion, registro, link_pago,
         dominio_url, ruta_url, direccion, prefijo_eventos, etapas, filtro, puntaje_minimo, consentimiento, pixel_recurso_id)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::jsonb, $12, $13, $14::text::jsonb, $15)
     ON CONFLICT (empresa_id, campana_id) DO UPDATE SET titular = EXCLUDED.titular, descripcion = EXCLUDED.descripcion,
         registro = EXCLUDED.registro, link_pago = EXCLUDED.link_pago, dominio_url = EXCLUDED.dominio_url,
         ruta_url = EXCLUDED.ruta_url, direccion = EXCLUDED.direccion, prefijo_eventos = EXCLUDED.prefijo_eventos,
         etapas = EXCLUDED.etapas, filtro = EXCLUDED.filtro, puntaje_minimo = EXCLUDED.puntaje_minimo,
-        consentimiento = EXCLUDED.consentimiento, pixel_recurso_id = EXCLUDED.pixel_recurso_id
+        consentimiento = EXCLUDED.consentimiento, pixel_recurso_id = EXCLUDED.pixel_recurso_id,
+        abrio_en = CASE WHEN (l.dominio_url, l.ruta_url) IS NOT DISTINCT FROM (EXCLUDED.dominio_url, EXCLUDED.ruta_url)
+            THEN l.abrio_en END,
+        publicada_en = CASE WHEN (l.dominio_url, l.ruta_url) IS NOT DISTINCT FROM (EXCLUDED.dominio_url, EXCLUDED.ruta_url)
+            THEN l.publicada_en END
     RETURNING archivo_id IS NULL, OLD.registro = 'cuestionario' AND OLD.filtro, OLD.puntaje_minimo";
 const SQL_ACTIVAS: &str = concat!(
     "SELECT ",
@@ -679,6 +684,13 @@ impl GuardarCampanas for EscrituraCampanasPg {
     ) -> Result<(), ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let (sql, accion, detalle) = match cual {
+            Comprobacion::AbrioDominio { .. } => (
+                "UPDATE campanas.landings l SET abrio_en=$3 FROM campanas.landing_pasos p
+                WHERE l.empresa_id=$1 AND l.campana_id=$2 AND l.archivo_aprobado_id=$4 AND l.archivo_id=$4
+                AND l.dominio_url=$5 AND l.ruta_url=$6 AND p.empresa_id=l.empresa_id AND p.campana_id=l.campana_id
+                AND p.paso='aprobar' AND (l.abrio_en IS NULL OR l.abrio_en < p.completado_en)",
+                "comprobar",json!({"clave":"abrio","origen":"dominio"}),
+            ),
             Comprobacion::Abrio => (SQL_ABRIO, "comprobar", json!({"clave": "abrio"})),
             Comprobacion::Meta(_) => (SQL_META, "comprobar", json!({"clave": "meta"})),
             Comprobacion::Prueba(solicitante, dominio) => (
@@ -694,8 +706,19 @@ impl GuardarCampanas for EscrituraCampanasPg {
         if let Comprobacion::Meta(quien) = cual {
             q = q.bind(quien.valor());
         }
+        if let Comprobacion::AbrioDominio {
+            archivo,
+            dominio,
+            ruta,
+        } = cual
+        {
+            q = q.bind(archivo).bind(dominio).bind(ruta);
+        }
         let r = q.execute(&mut *tx).await.map_err(traducir)?;
         if r.rows_affected() == 0 {
+            if matches!(cual, Comprobacion::AbrioDominio { .. }) {
+                return Ok(());
+            }
             return Err(ErrorGuardar::NoExiste("campana"));
         }
         sqlx::query(SQL_PUBLICAR_LANDING)

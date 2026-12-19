@@ -5,4 +5,5 @@ pub mod consultas;
 pub mod error;
 pub mod pixel;
 pub mod publico;
+pub mod sitio;
 pub mod vista;

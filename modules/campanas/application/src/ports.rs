@@ -182,11 +182,27 @@ pub struct RevisionDePagina {
     pub ahora: OffsetDateTime,
 }
 
+/// Asignación que se leyó con la empresa fijada. Un borrador todavía puede no tener archivo.
+pub struct SitioAsignado {
+    pub campana: CampanaId,
+    pub codigo: String,
+    pub ruta: String,
+    pub producto: Uuid,
+    pub estado: EstadoCampana,
+    pub archivo: Option<Uuid>,
+}
+
 /// Una de las tres comprobaciones del paso 6.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Comprobacion {
     /// El CRM comprobó que sirve la página aprobada en su link.
     Abrio,
+    /// El navegador abrió la portada con el enlace firmado del ensayo local.
+    AbrioDominio {
+        archivo: Uuid,
+        dominio: String,
+        ruta: String,
+    },
     /// Una persona vio «Entró» en Meta.
     Meta(UsuarioId),
     /// Llegó una inscripción de prueba, desde ese dominio.
@@ -408,6 +424,13 @@ pub trait LeerCampanas: Send + Sync {
         campana: CampanaId,
         preguntas: &[Uuid],
     ) -> impl Future<Output = Result<Option<(bool, Option<i16>)>, ErrorAlmacen>> + Send;
+    /// Resuelve una sola asignación exacta. Dos candidatos son una dirección ambigua.
+    fn sitio(
+        &self,
+        empresa: EmpresaId,
+        dominio: &str,
+        rutas: &[String],
+    ) -> impl Future<Output = Result<Option<SitioAsignado>, ErrorAlmacen>> + Send;
 
     /// Obtiene los datos de campaña y la declaración de su landing en la misma lectura.
     fn registro(

@@ -211,6 +211,38 @@ impl LeerCampanas for LecturaCampanasPg {
         Ok(regla)
     }
 
+    /// El índice de dirección no concede permiso. La transacción conserva la empresa habilitada.
+    async fn sitio(
+        &self,
+        empresa: EmpresaId,
+        dominio: &str,
+        rutas: &[String],
+    ) -> Result<Option<campanas_application::ports::SitioAsignado>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas = sqlx::query_as::<_, (Uuid, String, String, Uuid, String, Option<Uuid>)>(
+            "SELECT c.id, c.codigo, l.ruta_url, c.producto_id, c.estado, l.archivo_aprobado_id
+             FROM campanas.landings l JOIN campanas.campanas c ON c.empresa_id=l.empresa_id AND c.id=l.campana_id
+             WHERE l.empresa_id=$1 AND l.dominio_url=$2 AND l.ruta_url=ANY($3) LIMIT 2",
+        )
+        .bind(empresa.valor()).bind(dominio).bind(rutas)
+        .fetch_all(&mut *tx).await.map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        let [(id, codigo, ruta, producto, estado, archivo)] = filas.as_slice() else {
+            return Ok(None);
+        };
+        let Some(estado) = EstadoCampana::desde_texto(estado) else {
+            return Ok(None);
+        };
+        Ok(Some(campanas_application::ports::SitioAsignado {
+            campana: CampanaId::desde(*id),
+            codigo: codigo.clone(),
+            ruta: ruta.clone(),
+            producto: *producto,
+            estado,
+            archivo: *archivo,
+        }))
+    }
+
     /// La atribución del registro lee solo los campos usados por captación. Evaluar carga las preguntas una vez.
     async fn registro(
         &self,
