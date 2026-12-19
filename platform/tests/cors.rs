@@ -8,29 +8,36 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use axum::middleware::{Next, from_fn};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use plataforma::http::con_cors;
+use std::collections::BTreeSet;
 use tower::ServiceExt;
 
 const FRONTEND: &str = "http://localhost:3000";
+const PEDIDOS: &str = "/v1/empresas/0195efb9-fb40-7000-8000-000000000001/publicaciones/pedidos";
 
-/// Una ruta que siempre exige sesión (401), como las de /v1.
+/// Rutas protegidas para comprobar que solo el preflight se adelanta a la sesión.
 fn app(origenes: &[&str]) -> Router {
     let exigir = |_: axum::extract::Request, _: Next| async { StatusCode::UNAUTHORIZED.into_response() };
     let rutas = Router::new()
         .route("/v1/empresas", get(|| async { "ok" }))
+        .route(PEDIDOS, post(|| async { "ok" }))
         .route_layer(from_fn(exigir));
     let origenes: Vec<_> = origenes.iter().map(|o| o.parse().unwrap()).collect();
     con_cors(rutas, &origenes)
 }
 
+/// Consulta a la aplicación de prueba como el navegador antes de pedir una publicación.
 async fn preflight(app: Router, origen: &str) -> Response {
     let req = Request::builder()
         .method(Method::OPTIONS)
-        .uri("/v1/empresas")
+        .uri(PEDIDOS)
         .header(header::ORIGIN, origen)
-        .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
-        .header(header::ACCESS_CONTROL_REQUEST_HEADERS, "authorization")
+        .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+        .header(
+            header::ACCESS_CONTROL_REQUEST_HEADERS,
+            "authorization,content-type,x-request-id",
+        )
         .body(Body::empty())
         .unwrap();
     app.oneshot(req).await.unwrap()
@@ -42,7 +49,8 @@ fn permitido(r: &Response) -> Option<&str> {
         .and_then(|v| v.to_str().ok())
 }
 
-// Aceptación: 008-R1 — el preflight de un origen de la lista se responde con permiso y sin pedir sesión.
+// Aceptación: 008-R1 — se admite el id del pedido de publicaciones antes de exigir sesión (#106).
+// Seguridad: la lista de cabeceras permitidas es cerrada.
 #[tokio::test]
 async fn el_preflight_del_frontend_se_responde_sin_pedir_sesion() {
     let r = preflight(app(&[FRONTEND]), FRONTEND).await;
@@ -54,7 +62,10 @@ async fn el_preflight_del_frontend_se_responde_sin_pedir_sesion() {
         .unwrap()
         .to_str()
         .unwrap();
-    assert!(cabeceras.contains("authorization"));
+    assert_eq!(
+        cabeceras.split(',').map(str::trim).collect::<BTreeSet<_>>(),
+        BTreeSet::from(["authorization", "content-type", "x-request-id"])
+    );
 }
 
 // Aceptación: 008-R2 — un origen fuera de la lista no recibe permiso.
