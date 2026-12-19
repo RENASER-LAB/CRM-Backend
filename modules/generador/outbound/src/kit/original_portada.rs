@@ -21,7 +21,7 @@ fn texto(documento: &Html, consulta: &str) -> String {
     pieza.text().collect::<String>()
 }
 
-// Aceptación: 033-R11, 024-A65. La composición conserva las once secciones y los datos del cartel.
+// Aceptación: 033-R11. La 024 exige paridad en A65. La composición conserva las once secciones y los datos del cartel.
 #[test]
 fn las_once_secciones_siguen_el_orden_del_ejemplo() -> Result<(), String> {
     let doc = portada(&ejemplo())?;
@@ -65,7 +65,7 @@ fn las_once_secciones_siguen_el_orden_del_ejemplo() -> Result<(), String> {
     Ok(())
 }
 
-// Aceptación: 024-R15. El retrato, la ficha, el mosaico y el póster se sirven desde el paquete.
+// Aceptación: 033-R11. Kit de la 024, R15. El retrato, la ficha, el mosaico y el póster se sirven desde el paquete.
 #[test]
 fn medios_adaptables_y_video_solo_por_enlace() -> Result<(), String> {
     let doc = portada(&ejemplo())?;

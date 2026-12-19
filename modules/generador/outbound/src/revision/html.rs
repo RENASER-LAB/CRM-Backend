@@ -30,6 +30,30 @@ fn interna(url: &str, base: &str, sitio: &Sitio) -> bool {
             .is_some_and(|bytes| hex::encode(Sha256::digest(bytes)) == huella)
 }
 
+/// Cada imagen alternativa y cada video diferido deben estar en el mismo paquete que la foto principal.
+fn recursos_adaptables(doc: &Html, base: &str, sitio: &Sitio) -> bool {
+    let Ok(selector) = Selector::parse("[srcset],[data-src]") else {
+        return false;
+    };
+    doc.select(&selector).all(|e| {
+        let local = |ruta: &str| {
+            ruta.strip_prefix(base).is_some_and(|p| p.starts_with("v/")) && interna(ruta, base, sitio)
+        };
+        e.attr("data-src").is_none_or(local)
+            && e.attr("srcset").is_none_or(|lista| {
+                lista.split(',').all(|entrada| {
+                    let mut partes = entrada.split_ascii_whitespace();
+                    partes.next().is_some_and(local)
+                        && partes
+                            .next()
+                            .and_then(|d| d.strip_suffix('w')?.parse::<u16>().ok())
+                            .is_some_and(|w| (1..=2000).contains(&w))
+                        && partes.next().is_none()
+                })
+            })
+    })
+}
+
 /// Aplica la lista de rutas del kit y omite los binarios en la inspección HTML.
 pub(crate) fn revisar(c: &Value, sitio: &Sitio, r: &mut Revision) {
     // El navegador puede suplir una fuente ausente y ocultar una diferencia de diseño.
@@ -97,7 +121,9 @@ pub(crate) fn revisar(c: &Value, sitio: &Sitio, r: &mut Revision) {
         r.exigir(
             "base",
             p,
-            internas && elementos("html").first().and_then(|e| e.attr("data-base")) == Some(base),
+            internas
+                && recursos_adaptables(&doc, base, sitio)
+                && elementos("html").first().and_then(|e| e.attr("data-base")) == Some(base),
             "Un enlace no respeta la ruta de la campaña.",
         );
         // La huella por sí sola no distingue un programa del kit de otro programa con su propia huella.
@@ -206,6 +232,24 @@ pub(crate) fn revisar(c: &Value, sitio: &Sitio, r: &mut Revision) {
 mod pruebas {
     use super::*;
     use serde_json::json;
+
+    // Seguridad: la revisión detecta una variante ausente incluso si el navegador solo elige la foto principal.
+    #[test]
+    fn todos_los_recursos_adaptables_existen() {
+        let mut sitio = Sitio::new();
+        let img = activos::agregar(&mut sitio, "medios/imagen.webp", vec![1]);
+        let alt = activos::agregar(&mut sitio, "medios/alternativa.webp", vec![2]);
+        let video = activos::agregar(&mut sitio, "medios/video.mp4", vec![3]);
+        let doc = Html::parse_document(&format!(
+            r#"<img srcset="./{img} 390w, ./{alt} 800w"><video data-src="./{video}"></video>"#
+        ));
+        assert!(recursos_adaptables(&doc, "./", &sitio));
+        for ruta in [img, alt, video] {
+            let contenido = sitio.remove(&ruta).unwrap();
+            assert!(!recursos_adaptables(&doc, "./", &sitio));
+            sitio.insert(ruta, contenido);
+        }
+    }
 
     /// Ensaya el mismo HTML antes y después de romper una condición por vez.
     #[test]
