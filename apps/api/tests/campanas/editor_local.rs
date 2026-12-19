@@ -202,11 +202,16 @@ pub(super) async fn preguntas(
     }
     let (s, p, _) = pedir_como(app, Some(&e.admin), Method::POST, &ruta, Some(pedido)).await;
     assert_eq!(s, StatusCode::OK, "{p}");
+    assert!(!p["titulo"].as_str().unwrap().is_empty());
+    assert!(!p["intro"]["etiqueta"].as_str().unwrap().is_empty());
+    assert!(!p["intro"]["texto"].as_str().unwrap().is_empty());
     assert_eq!(p["preguntas"][0]["tipo"], "nombre");
     assert_eq!(p["preguntas"][1]["tipo"], "whatsapp");
     assert!(!p.to_string().contains("\"descalifica\":true"));
     for (texto, esperado) in [
         ("¿Tu número de cuenta?", StatusCode::OK),
+        ("¿Tienes alergias?", StatusCode::OK),
+        ("¿Tu tarjeta de crédito?", StatusCode::OK),
         ("<b>Nombre</b>", StatusCode::UNPROCESSABLE_ENTITY),
     ] {
         let (s, r, _) = pedir_como(
@@ -219,6 +224,8 @@ pub(super) async fn preguntas(
         .await;
         assert_eq!(s, esperado, "{r}");
         if s == StatusCode::OK {
+            assert_ne!(p["titulo"], r["titulo"]);
+            assert_ne!(p["intro"]["texto"], r["intro"]["texto"]);
             assert_eq!(r["avisos"].as_array().unwrap().len(), 1);
             assert!(!r.to_string().contains(texto));
             assert!(r["preguntas"][4]["opciones"][1]["descalifica"].as_bool().unwrap());

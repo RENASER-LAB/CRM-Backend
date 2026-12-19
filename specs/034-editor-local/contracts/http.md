@@ -6,7 +6,7 @@ Rutas con sesión bajo `/v1/empresas/{empresa_id}`. Las abreviaturas `{c}` y `{t
 | --- | --- | --- |
 | GET `campanas/{c}/ajustes` | `campanas:ver` | Devuelve versión de campaña y ajustes guardados. Sin ajustes previos, devuelve el objeto vacío del editor. |
 | PUT `campanas/{c}/ajustes` | `campanas:manejar` | Recibe la versión de campaña y el objeto completo de ajustes. Devuelve ambos actualizados. Un objeto sin reglas ni variables retira los cambios. |
-| POST `cuestionarios/proponer` | `landings:generar` | Recibe campaña, indicaciones y filtro. Devuelve preguntas editables, opciones, umbral y avisos. El equipo conserva el control del guardado mediante el PUT de landing existente. |
+| POST `cuestionarios/proponer` | `landings:generar` | Recibe campaña, indicaciones y filtro. Devuelve `titulo`, `intro` con `etiqueta` y `texto`, preguntas editables, opciones, umbral y avisos. El equipo conserva el control del guardado mediante el PUT de landing existente. |
 | POST `campanas/{c}/cuestionario/copiar` | `campanas:manejar` en destino y lectura del origen | Recibe campaña de origen y versión de destino. Devuelve el cuestionario copiado y la nueva versión. |
 | POST `campanas/{c}/fotos-ia` | `landings:generar` | Recibe clave, ponente, referencias propias e indicaciones, y cantidad de 1 a 3. Devuelve 202 con el trabajo. |
 | GET `campanas/{c}/generaciones/{t}` | `campanas:ver` | Conserva la ficha existente. Para fotos, informa qué propuestas produjo el trabajo. La vista previa privada de una foto se pide en la misma ruta mediante el parámetro `archivo`, con sesión, control de pertenencia al resultado y permiso para generar. |

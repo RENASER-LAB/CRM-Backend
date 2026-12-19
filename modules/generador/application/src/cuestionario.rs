@@ -20,7 +20,15 @@ pub struct Pregunta {
 }
 
 #[derive(Serialize)]
+pub struct Introduccion {
+    pub etiqueta: &'static str,
+    pub texto: &'static str,
+}
+
+#[derive(Serialize)]
 pub struct Propuesta {
+    pub titulo: &'static str,
+    pub intro: Introduccion,
     pub preguntas: Vec<Pregunta>,
     pub filtro: bool,
     pub puntaje_minimo: Option<i16>,
@@ -29,11 +37,16 @@ pub struct Propuesta {
 
 /// El panel de origen excluye preguntas de salud, religión y datos de pago antes de validar.
 fn sensible(texto: &str) -> bool {
-    let texto = texto.to_lowercase();
+    let texto = texto.to_lowercase().replace('é', "e").replace('ó', "o");
+    let texto = texto.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Una tarjeta de presentación es material del taller. Otras tarjetas pueden pedir datos de pago.
+    let texto = texto
+        .replace("tarjeta de presentacion", "")
+        .replace("tarjetas de presentacion", "");
     [
         "salud",
         "enfermedad",
-        "diagnóstic",
+        "alerg",
         "diagnostic",
         "medicament",
         "religi",
@@ -104,7 +117,23 @@ fn limpiar(mut preguntas: Vec<Pregunta>, filtro: bool) -> Propuesta {
             }
         }
     }
+    let (titulo, texto) = if filtro {
+        (
+            "Solicita tu inscripción al taller",
+            "Cuéntanos qué te gustaría aprender y confirma si puedes asistir. Revisaremos tus respuestas antes de confirmar tu inscripción.",
+        )
+    } else {
+        (
+            "Inscríbete en el taller",
+            "Déjanos tus datos y cuéntanos qué te gustaría aprender. Tus respuestas nos ayudarán a preparar el taller.",
+        )
+    };
     Propuesta {
+        titulo,
+        intro: Introduccion {
+            etiqueta: "Antes de empezar",
+            texto,
+        },
         preguntas,
         filtro,
         puntaje_minimo: None,
@@ -142,7 +171,16 @@ mod pruebas {
     #[test]
     fn el_filtro_se_aplica_despues_de_excluir_datos_sensibles() {
         // Seguridad: el texto rechazado no vuelve en las preguntas ni en los avisos.
-        for texto in ["Salud", "¿Religión?", "¿Número de cuenta?"] {
+        for texto in [
+            "Salud",
+            "¿Religión?",
+            "¿Número de cuenta?",
+            "¿Tienes alergias?",
+            "¿Eres alérgica?",
+            "¿Tu tarjeta de débito?",
+            "¿Tus TARJETAS DE CREDITO?",
+            "Tu tarjeta de presentación y la tarjeta de crédito",
+        ] {
             let p = limpiar(simular(texto), false);
             assert_eq!(p.avisos.len(), 1);
             assert_eq!(p.preguntas.len(), 5);
@@ -152,6 +190,14 @@ mod pruebas {
                     .flat_map(|q| &q.opciones)
                     .any(|o| o.descalifica)
             );
+        }
+        for texto in [
+            "¿Tienes tarjeta de presentación?",
+            "¿Traerás tarjetas de presentacion?",
+        ] {
+            let propuesta = limpiar(simular(texto), true);
+            assert!(propuesta.avisos.is_empty());
+            assert_eq!(propuesta.preguntas[4].etiqueta, texto);
         }
         let p = limpiar(simular(""), true);
         assert!(

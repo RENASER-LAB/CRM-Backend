@@ -18695,13 +18695,37 @@
             "items": {
               "type": "string"
             }
+          },
+          "titulo": {
+            "type": "string",
+            "minLength": 1
+          },
+          "intro": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "etiqueta",
+              "texto"
+            ],
+            "properties": {
+              "etiqueta": {
+                "type": "string",
+                "minLength": 1
+              },
+              "texto": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
           }
         },
         "required": [
           "preguntas",
           "filtro",
           "puntaje_minimo",
-          "avisos"
+          "avisos",
+          "titulo",
+          "intro"
         ]
       }
     }
