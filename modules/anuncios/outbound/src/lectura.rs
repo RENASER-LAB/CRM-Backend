@@ -142,6 +142,29 @@ impl LeerAnuncios for LecturaAnunciosPg {
             .pop())
     }
 
+    /// Lee la selección y su marca en la misma instantánea, incluso antes de conectar la integración.
+    async fn pixel_de_registro(
+        &self,
+        empresa: EmpresaId,
+        cuenta: CuentaAnunciosId,
+        seleccion: Option<RecursoId>,
+    ) -> Result<Option<(RecursoId, Option<MarcaId>)>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let fila = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
+            "SELECT r.id, r.marca_id FROM anuncios.cuentas_anuncios c
+             JOIN anuncios.recursos r ON r.empresa_id = c.empresa_id AND r.id = coalesce($3, c.pixel_recurso_id)
+             WHERE c.empresa_id = $1 AND c.id = $2 AND r.tipo = 'pixel_meta' AND r.texto IS NOT NULL",
+        )
+        .bind(empresa.valor())
+        .bind(cuenta.valor())
+        .bind(seleccion.map(RecursoId::valor))
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(fila.map(|(id, marca)| (RecursoId::desde(id), marca.map(MarcaId::desde))))
+    }
+
     async fn pixel(
         &self,
         empresa: EmpresaId,

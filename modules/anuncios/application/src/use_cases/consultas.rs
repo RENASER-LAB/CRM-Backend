@@ -108,6 +108,16 @@ impl<L: LeerAnuncios, E: ConsultaEmpresa, M: LeerMarcasVisibles> ConsultaAnuncio
         }))
     }
 
+    /// El receptor ya conoce la marca del producto y la contrasta con la obtenida en esta única lectura.
+    async fn pixel_de_registro(
+        &self,
+        empresa: EmpresaId,
+        cuenta: CuentaAnunciosId,
+        seleccion: Option<RecursoId>,
+    ) -> Result<Option<(RecursoId, Option<MarcaId>)>, ErrorAlmacen> {
+        self.leer.pixel_de_registro(empresa, cuenta, seleccion).await
+    }
+
     /// El recurso si es un Pixel de la empresa.
     async fn pixel(
         &self,

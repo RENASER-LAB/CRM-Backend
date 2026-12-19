@@ -66,6 +66,14 @@ pub trait ConsultaAnuncios: Send + Sync {
         cuenta: CuentaAnunciosId,
     ) -> impl Future<Output = Result<Option<CuentaLeida>, ErrorAlmacen>> + Send;
 
+    /// Resuelve el Pixel explícito o predeterminado y su marca antes de encolar, sin pedir credenciales.
+    fn pixel_de_registro(
+        &self,
+        empresa: EmpresaId,
+        cuenta: CuentaAnunciosId,
+        seleccion: Option<RecursoId>,
+    ) -> impl Future<Output = Result<Option<(RecursoId, Option<MarcaId>)>, ErrorAlmacen>> + Send;
+
     /// El recurso de esa empresa si es un Pixel (`pixel_meta`); `None` si no existe, es de otra empresa o es de otro tipo.
     fn pixel(
         &self,

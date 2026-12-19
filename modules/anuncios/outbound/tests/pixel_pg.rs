@@ -3,6 +3,7 @@
 use anuncios_api::{
     CuentaAnunciosId, EstadoPixel, LeerDestinoMeta, LeerIntegracionMeta, MedirPixel, PedidoPixel, RecursoId,
 };
+use anuncios_application::LeerAnuncios;
 use anuncios_application::ServicioPixeles;
 use anuncios_application::pixel::{Conteo, FalloPixel, GuardarPixel, HistorialPixel, ReservaPixel};
 use anuncios_outbound::{EscrituraAnunciosPg, GraphPixel, LecturaAnunciosPg};
@@ -308,6 +309,51 @@ async fn predeterminado_de_marca(
             .unwrap()
     );
     (MarcaId::desde(marca), pixel)
+}
+
+/// Sin una integración activa, B1 todavía puede fijar el destino de sus dos conversiones.
+#[tokio::test]
+async fn pixel_de_registro_conserva_marca_y_seleccion_sin_credencial() {
+    // Aceptación: 024-A38 024-A70
+    // Seguridad: ni la cuenta ni la selección pueden provenir de otra empresa.
+    let Some(pool) = base().await else { return };
+    let (empresa, cuenta, propio, _) = sembrar(&pool).await;
+    let (otra, cuenta_ajena, ajeno, _) = sembrar(&pool).await;
+    let (marca, predeterminado) = predeterminado_de_marca(&pool, empresa, cuenta).await;
+    let mut tx = bd::transaccion_de(&pool, empresa).await.unwrap();
+    sqlx::query("UPDATE anuncios.cuentas_anuncios SET integracion_id=NULL WHERE id=$1")
+        .bind(cuenta.valor())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let texto: Uuid = sqlx::query_scalar(
+        "INSERT INTO anuncios.recursos(empresa_id,tipo,nombre,texto,tiene_permiso)
+        VALUES ($1,'texto','Título','123',true) RETURNING id",
+    )
+    .bind(empresa.valor())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let leer = LecturaAnunciosPg::nuevo(pool);
+    assert_eq!(
+        leer.pixel_de_registro(empresa, cuenta, None).await.unwrap(),
+        Some((predeterminado, Some(marca)))
+    );
+    assert_eq!(
+        leer.pixel_de_registro(empresa, cuenta, Some(propio))
+            .await
+            .unwrap(),
+        Some((propio, None))
+    );
+    for (e, a, p) in [
+        (empresa, cuenta, Some(ajeno)),
+        (empresa, cuenta, Some(RecursoId::desde(texto))),
+        (empresa, cuenta_ajena, Some(propio)),
+        (otra, cuenta, None),
+    ] {
+        assert!(leer.pixel_de_registro(e, a, p).await.unwrap().is_none());
+    }
 }
 
 /// Contrasta la marca de la campaña con el Pixel de cuenta y con la selección explícita de la página.

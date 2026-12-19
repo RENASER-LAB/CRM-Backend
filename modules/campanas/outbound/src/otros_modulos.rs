@@ -91,6 +91,24 @@ impl<A: ConsultaAnuncios> LeerAnuncios for AnunciosPorApi<A> {
             }))
     }
 
+    /// Consulta ambas referencias en anuncios y conserva la marca para autorizar el Pixel del registro.
+    async fn pixel_de_registro(
+        &self,
+        empresa: EmpresaId,
+        cuenta: Uuid,
+        seleccion: Option<Uuid>,
+    ) -> Result<Option<(Uuid, Option<MarcaId>)>, ErrorAlmacen> {
+        Ok(self
+            .0
+            .pixel_de_registro(
+                empresa,
+                CuentaAnunciosId::desde(cuenta),
+                seleccion.map(RecursoId::desde),
+            )
+            .await?
+            .map(|(id, marca)| (id.valor(), marca)))
+    }
+
     async fn pixel(&self, empresa: EmpresaId, recurso: Uuid) -> Result<Option<PixelDeCampana>, ErrorAlmacen> {
         Ok(self
             .0
