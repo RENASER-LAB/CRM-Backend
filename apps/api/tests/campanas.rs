@@ -1287,6 +1287,71 @@ async fn esperar_generacion(app: &Router, token: &str, ruta: &str) -> Value {
     Value::Null
 }
 
+/// Aceptación: 033-R11. Genera y corrige un diseño en otra campaña sin sustituir la portada ni publicar las notas.
+async fn comprobar_portada_original(app: &Router) {
+    let Base { e, campana } = base(app).await;
+    let c = format!(
+        "/v1/empresas/{}/campanas/{}",
+        e.empresa,
+        campana["id"].as_str().unwrap()
+    );
+    let recursos = format!("/v1/empresas/{}/marcas/{}/recursos", e.empresa, e.marca);
+    let (s, ponente, _) = pedir_como(
+        app,
+        Some(&e.admin),
+        Method::POST,
+        &recursos,
+        Some(json!({"tipo":"ponente","nombre":"Ana","texto":"Docente del taller","tiene_permiso":true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{ponente}");
+    let (s, ficha, _) = pedir_como(
+        app,
+        Some(&e.admin),
+        Method::PUT,
+        &format!("{c}/landing"),
+        Some(landing(1, preguntas_iniciales())),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{ficha}");
+    let ruta = format!("{c}/generaciones");
+    let textos: Value =
+        serde_json::from_str(include_str!("../../../specs/033-revision-local/portada.json")).unwrap();
+    let indicaciones = format!("Estilos: energia\n{}", json!({"portada":textos}));
+    let mut destino = ruta.clone();
+    for pedido in [
+        json!({"clave":Uuid::now_v7(),"ponentes":[ponente["id"]],"indicaciones":indicaciones}),
+        json!({"clave":Uuid::now_v7(),"indicaciones":"Nota interna de la campaña de ensayo"}),
+    ] {
+        let (s, trabajo, _) = pedir_como(app, Some(&e.admin), Method::POST, &destino, Some(pedido)).await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{trabajo}");
+        let consulta = format!("{ruta}/{}", trabajo["id"].as_str().unwrap());
+        let fin = esperar_generacion(app, &e.admin, &consulta).await;
+        assert_eq!(fin["estado"], "terminado", "{fin}");
+        let (s, pagina) = crudo(
+            app,
+            Method::GET,
+            &format!("{c}/landing/vista-previa"),
+            None,
+            Some(&e.admin),
+            vec![],
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        for marca in [
+            "portada-original",
+            "Docente del taller",
+            "PEN 50.00",
+            "data-seccion=\"problema\"",
+            "data-seccion=\"metodo\"",
+        ] {
+            assert!(pagina.contains(marca), "Falta {marca}");
+        }
+        assert!(!pagina.contains("Nota interna") && !pagina.contains("data-seccion=\"galeria\""));
+        destino = format!("{consulta}/cambios");
+    }
+}
+
 /// Prueba la edición, reserva y publicación con la misma API, dos sesiones y una campaña ajena.
 #[tokio::test]
 async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo() {
@@ -1701,6 +1766,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     // Aceptación: 034-R4 034-R5
     // Seguridad: la copia exige acceso al origen y las propuestas no guardan respuestas.
     let copia = editor_local::preguntas(&app, &e, &c, &campana, &ajeno.admin).await;
+    comprobar_portada_original(&app).await;
     cerrar.send(true).unwrap();
     trabajador.unwrap().await.unwrap();
     // Aceptación: 037-R4
