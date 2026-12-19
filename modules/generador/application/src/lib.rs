@@ -1,4 +1,5 @@
 //! Solicitud, consulta y ejecución de una página. Cada espera de diseño ocurre fuera de la transacción de la cola.
+pub mod diseno;
 pub mod revision;
 use generador_domain::{Dato, validar_contexto, validar_fuentes};
 pub use generador_domain::{Referencia, Seleccion};
@@ -16,6 +17,7 @@ pub struct Destino {
 
 #[derive(Debug)]
 pub enum Error {
+    SinCupo(time::OffsetDateTime),
     NoExiste,
     SinPermiso,
     Dato(&'static str, &'static str),
@@ -281,24 +283,37 @@ impl<P: Puertos> Servicio<P> {
         } else {
             self.generar(&mut t).await
         };
-        let cambio = match resultado {
-            Ok(()) => {
-                t.informe.etapa = "listo".into();
-                Cambio::Terminado
-            }
-            Err(e) => {
-                let motivo = match e {
-                    Error::Dato(_, motivo) => motivo,
-                    Error::NoExiste | Error::SinPermiso => "Ya no hay acceso a la campaña.",
-                    Error::Conflicto => "La campaña cambió mientras se generaba la página.",
-                    Error::Almacen(_) => "No se pudo completar la generación. Vuelve a intentarlo.",
-                };
-                t.informe.etapa = "fallo".into();
-                t.informe.motivo = Some(motivo.into());
-                Cambio::Fallido
-            }
-        };
+        let cambio = finalizar(&mut t.informe, resultado);
         self.0.registrar(&t, cambio).await?;
         Ok(true)
+    }
+}
+
+/// El agotamiento de cupo conserva la conexión y el plazo, sin consumir un segundo intento de pago.
+fn finalizar(informe: &mut Informe, resultado: Result<(), Error>) -> Cambio {
+    match resultado {
+        Ok(()) => {
+            informe.etapa = "listo".into();
+            Cambio::Terminado
+        }
+        Err(e) => {
+            let motivo = match e {
+                Error::SinCupo(hasta) => {
+                    informe.etapa = "espera_cupo".into();
+                    informe.avisos.push(
+                        "Se agotó el cupo de diseño. El trabajo queda en espera sin usar otra conexión."
+                            .into(),
+                    );
+                    return Cambio::Espera(hasta);
+                }
+                Error::Dato(_, motivo) => motivo,
+                Error::NoExiste | Error::SinPermiso => "Ya no hay acceso a la campaña.",
+                Error::Conflicto => "La campaña cambió mientras se generaba la página.",
+                Error::Almacen(_) => "No se pudo completar la generación. Vuelve a intentarlo.",
+            };
+            informe.etapa = "fallo".into();
+            informe.motivo = Some(motivo.into());
+            Cambio::Fallido
+        }
     }
 }

@@ -3,6 +3,7 @@ use super::{Ensayo, SIN_MEDIDAS, ronda::juez};
 use campanas_api::generacion::ParaGenerar;
 use generador_application::{
     Error,
+    diseno::{Propuesta, disenar},
     revision::{Fuentes, revisar},
 };
 use generador_domain::revision::{comparar_molde, parecido};
@@ -83,8 +84,13 @@ impl<C: ParaGenerar> Ensayo<'_, C> {
         avisos: &mut Vec<String>,
     ) -> Result<Vec<u8>, Error> {
         let molde = self.referencias(avisos).await?;
-        let primera = self.medir(fuentes).await?;
-        let (mut candidata, visual) = revisar(primera, juez, |f| self.medir(f)).await;
+        let primera = disenar([Propuesta::Escrita(fuentes)], |f| self.medir(f), avisos).await?;
+        let (mut candidata, visual) = revisar(primera, juez, |f| async move {
+            tokio::time::timeout(std::time::Duration::from_secs(25), self.medir(f))
+                .await
+                .map_err(|_| SIN_MEDIDAS)?
+        })
+        .await;
         avisos.extend(visual.avisos.iter().map(|m| m.to_string()));
         if let Some(m) = molde {
             for v in m["vistas"].as_array().ok_or(SIN_MEDIDAS)? {

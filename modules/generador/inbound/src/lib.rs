@@ -114,6 +114,7 @@ fn traducir(e: Error) -> ErrorHttp {
         Error::NoExiste => ErrorHttp::no_existe("No existe la campaña, la generación o el archivo."),
         Error::SinPermiso => ErrorHttp::sin_permiso(),
         Error::Dato(campo, m) => ErrorHttp::dato_invalido(campo, m),
+        Error::SinCupo(_) => ErrorHttp::conflicto("espera_cupo", "El trabajo está esperando cupo."),
         Error::Conflicto => {
             ErrorHttp::conflicto("estado_generacion", "El estado actual no permite esta operación.")
         }
