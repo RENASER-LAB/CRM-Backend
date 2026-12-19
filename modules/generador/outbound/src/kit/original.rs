@@ -83,6 +83,10 @@ fn ejemplo_para_navegador() -> Result<(), Box<dyn std::error::Error>> {
     let ruta = Path::new(&dir);
     exportar(&c, "rust", ruta)?;
     opcionales(ruta)?;
+    let mut base = c.clone();
+    base["original"]["gracias"] = json!({"base":true,"redes":true});
+    base["link_pago"] = "https://pago.example/ensayo".into();
+    exportar(&base, "base-rust", ruta)?;
     for clave in ["inicia_en", "termina_en", "hora_registro"] {
         c["sesiones"][0][clave] = c["sesiones"][0][clave]
             .as_str()

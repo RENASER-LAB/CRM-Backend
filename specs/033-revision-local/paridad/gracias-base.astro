@@ -1,0 +1,7 @@
+---
+// Monta la variante por defecto sin reemplazar la página de gracias del evento.
+import { crearContexto } from '../lib/contexto';
+import GraciasBase from '../kit/GraciasBase.astro';
+Astro.locals.rn = crearContexto('gracias');
+---
+<GraciasBase />

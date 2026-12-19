@@ -114,6 +114,7 @@ async function ejecutar() {
     for(const [carpeta, paginas, fecha, version] of [
       ['rust',['landing','registro','gracias','privacidad'],ahora,'aprobado'],
       ['pasado',['landing','registro'],tarde,'aprobado'],
+      ['base-rust',['gracias-base'],ahora,'opcionales'],
       ['opcionales-rust',['complementos'],ahora,'opcionales']
     ]) {
       if(process.argv.length>2 && !process.argv.slice(2).includes(carpeta))continue;
@@ -123,7 +124,7 @@ async function ejecutar() {
       for(const pagina of paginas) {
         const nombre=carpeta+'-'+pagina;
         const ref=guardar('original-'+nombre,await referencia(browser,version,pagina,fecha,nombre));
-        const generado=guardar('generada-'+nombre,comoPortada(resultado,pagina==='complementos'?'landing':pagina));
+        const generado=guardar('generada-'+nombre,comoPortada(resultado,pagina==='complementos'?'landing':pagina==='gracias-base'?'gracias':pagina));
         comparar(nombre,ref,generado);
         if(carpeta==='rust' && ['landing','registro'].includes(pagina)) {
           const sinAprobacion=guardar('intacto-'+pagina,await referencia(browser,'intacto',pagina,fecha,nombre));
