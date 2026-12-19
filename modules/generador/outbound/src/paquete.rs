@@ -1,12 +1,10 @@
 //! Exportación del sitio revisado, sus fuentes privadas y el informe de control.
+use generador_application::revision::{Candidata, InformeVisual};
 use generador_application::{Archivo, Error};
 use kernel::ErrorAlmacen;
-use serde_json::{Value, json};
+use serde_json::json;
 use sha2::{Digest, Sha256};
-use std::{
-    collections::BTreeMap,
-    io::{Cursor, Read, Write},
-};
+use std::io::{Cursor, Read, Write};
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 const PAGINA: usize = 500 * 1024;
@@ -16,26 +14,37 @@ const INVALIDA: Error = Error::Dato("diseno", "La página no pasó la revisión 
 
 /// El ZIP usa entradas sin compresión y nunca incluye contexto ni indicaciones originales.
 pub(super) fn armar(
-    c: &Value,
-    fuentes: BTreeMap<String, String>,
+    candidata: Candidata,
     avisos: Vec<String>,
+    visual: InformeVisual,
 ) -> Result<Vec<u8>, Error> {
-    generador_domain::validar_fuentes(&fuentes)?;
-    let mut sitio = super::kit::renderizar(c, &fuentes).map_err(|_| INVALIDA)?;
-    let mut revision = generador_domain::revision::Revision::default();
-    super::revision::html::revisar(c, &sitio, &mut revision);
-    if let Some(motivo) = revision.bloqueo() {
-        return Err(Error::Dato("diseno", motivo));
+    let Candidata {
+        mut sitio,
+        fuentes,
+        controles,
+        capturas,
+        ronda,
+        ..
+    } = candidata;
+    if let Some(m) = controles.bloqueo() {
+        return Err(Error::Dato("revision", m));
     }
     let paginas: Vec<_> = sitio
         .iter()
         .map(|(ruta, bytes)| json!({"ruta":ruta,"sha256":hex::encode(Sha256::digest(bytes))}))
         .collect();
     let informe = json!({"paginas":paginas,"avisos":avisos,"revision":"sin_hallazgos",
-        "alcance":"estructura","navegador":"pendiente","controles":revision.0});
+        "alcance":"pagina","navegador":"medido","ronda":ronda,"controles":controles.0,
+        "juez":"ensayo","visual":visual,"capturas":capturas.keys().collect::<Vec<_>>()});
     sitio.insert("_fuentes/informe.json".into(), informe.to_string().into_bytes());
+    for (nombre, png) in capturas {
+        sitio.insert(format!("_fuentes/capturas/{nombre}"), png);
+    }
     for (ruta, texto) in fuentes {
         sitio.insert(format!("_fuentes/{ruta}"), texto.into_bytes());
+    }
+    if sitio.len() > 500 || sitio.values().map(Vec::len).sum::<usize>() > PAQUETE {
+        return Err(INVALIDA);
     }
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     let modo = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);

@@ -10,7 +10,7 @@ use campanas_api::generacion::{Entrega, ParaGenerar};
 use eventos_api::LeerSesiones;
 use generador_application::{Archivo, Cambio, Destino, Error, Material, Puertos, Seleccion, Trabajo};
 use ia_api::landings::{ColaPaginas, Pedido};
-use kernel::{Actor, Autor, CampanaId, EmpresaId, ErrorAlmacen, EventoAuditoria, UsuarioId};
+use kernel::{Actor, Autor, CampanaId, ErrorAlmacen, EventoAuditoria, UsuarioId};
 use plataforma::bd::{error_almacen, transaccion_de};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -27,6 +27,7 @@ pub fn migraciones() -> sqlx::migrate::Migrator {
 }
 
 pub struct Servicios<C, A, E, I, U, V, M, F> {
+    pub render: Option<revision::Render>,
     pub archivos: Option<Arc<F>>,
     pub ventas: Arc<V>,
     pub marcas: M,
@@ -286,20 +287,43 @@ impl<
     /// Componer HTML y generar el ZIP son operaciones de CPU.
     async fn empaquetar(
         &self,
-        empresa: EmpresaId,
-        mut contexto: Value,
+        actor: &Actor,
+        destino: Destino,
+        material: &Material,
         fuentes: BTreeMap<String, String>,
-        avisos: Vec<String>,
+        avisos: &mut Vec<String>,
     ) -> Result<Vec<u8>, Error> {
+        let empresa = destino.empresa;
+        let render = self.render.as_ref().ok_or(revision::SIN_MEDIDAS)?;
+        let mut contexto = material.contexto.clone();
+        if contexto["catalogo"].is_null() {
+            contexto["catalogo"] = json!(
+                self.anuncios
+                    .medios(empresa, material.marca, &[])
+                    .await?
+                    .referencias
+            );
+        }
         tokio::time::timeout(
             std::time::Duration::from_secs(75),
             fotos::preparar(&mut contexto, empresa, self.archivos.as_deref()),
         )
         .await
         .map_err(|_| Error::Dato("fotos", "Se agotó el tiempo de preparación de las fotos."))??;
-        tokio::task::spawn_blocking(move || paquete::armar(&contexto, fuentes, avisos))
-            .await
-            .map_err(|_| ErrorAlmacen::NoDisponible)?
+        let medios = revision::Sitio::new();
+        let ensayo = revision::Ensayo {
+            render,
+            servidor: self.campanas.as_ref(),
+            destino,
+            contexto: &contexto,
+            medios: &medios,
+        };
+        tokio::time::timeout(
+            std::time::Duration::from_secs(180),
+            ensayo.revisar(actor, fuentes, avisos),
+        )
+        .await
+        .map_err(|_| revision::SIN_MEDIDAS)?
     }
 
     /// Recupera la constancia de una entrega que ya confirmó campañas.

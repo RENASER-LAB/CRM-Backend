@@ -1,4 +1,5 @@
 //! Solicitud, consulta y ejecución de una página. Cada espera de diseño ocurre fuera de la transacción de la cola.
+pub mod revision;
 use generador_domain::{Dato, validar_contexto, validar_fuentes};
 pub use generador_domain::{Referencia, Seleccion};
 use kernel::{Actor, EmpresaId, ErrorAlmacen, UsuarioId};
@@ -117,10 +118,11 @@ pub trait Puertos: Send + Sync {
     /// Prepara el paquete del kit fuera de la base.
     fn empaquetar(
         &self,
-        empresa: EmpresaId,
-        contexto: Value,
+        actor: &Actor,
+        destino: Destino,
+        material: &Material,
         fuentes: BTreeMap<String, String>,
-        avisos: Vec<String>,
+        avisos: &mut Vec<String>,
     ) -> impl Future<Output = Result<Vec<u8>, Error>> + Send;
     /// Solo campañas puede dejar un paquete en edición.
     fn entregada(&self, d: Destino, trabajo: Uuid)
@@ -249,12 +251,7 @@ impl<P: Puertos> Servicio<P> {
         self.avanzar(t, "revisando").await?;
         let paquete = self
             .0
-            .empaquetar(
-                t.destino.empresa,
-                m.contexto.clone(),
-                fuentes,
-                t.informe.avisos.clone(),
-            )
+            .empaquetar(&actor, t.destino, &m, fuentes, &mut t.informe.avisos)
             .await?;
         let actor = self.0.actor(t.usuario).await?;
         let vigente = self
