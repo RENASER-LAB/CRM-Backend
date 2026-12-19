@@ -1418,6 +1418,15 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     )
     .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{pendiente}");
+    let (s, imagen, _) = pedir_como(
+        &app,
+        Some(&coord),
+        Method::POST,
+        &format!("{c}/fotos-ia"),
+        Some(json!({"clave":Uuid::now_v7(),"ponente_id":revocado["id"],"cantidad":1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{imagen}");
     let empresa = kernel::EmpresaId::desde(e.empresa.parse().unwrap());
     let mut tx = plataforma::bd::transaccion_de(&pool, empresa).await.unwrap();
     sqlx::query("UPDATE anuncios.recursos SET tiene_permiso=false WHERE empresa_id=$1 AND id=$2")
@@ -1442,6 +1451,15 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     )
     .await;
     assert_eq!(sin_permiso["estado"], "fallido", "{sin_permiso}");
+    let foto_revocada = esperar_generacion(
+        &app,
+        &coord,
+        &format!("{ruta}/{}", imagen["id"].as_str().unwrap()),
+    )
+    .await;
+    assert_eq!(foto_revocada["estado"], "fallido", "{foto_revocada}");
+    assert_eq!(foto_revocada["motivo"], sin_permiso["motivo"]);
+    assert!(foto_revocada["archivos"].as_array().is_none_or(Vec::is_empty));
     assert!(
         sin_permiso["motivo"]
             .as_str()
@@ -1615,15 +1633,23 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     comprobar_fotos(&app, &pool, &dir, &e, &ruta, &ponente).await;
     // Aceptación: 034-R6 034-R7
     // Seguridad: un borrador sin aprobación o de otro trabajo no llega al kit.
-    editor_local::probar_fotos(&app, &e, &c, &ponente).await;
+    let foto = editor_local::probar_fotos(&app, &pool, &e, &c, &ponente).await;
     // Aceptación: 034-R4 034-R5
     // Seguridad: la copia exige acceso al origen y las propuestas no guardan respuestas.
-    editor_local::preguntas(&app, &e, &c, &campana, &ajeno.admin).await;
+    let copia = editor_local::preguntas(&app, &e, &c, &campana, &ajeno.admin).await;
     cerrar.send(true).unwrap();
     trabajador.unwrap().await.unwrap();
     // Aceptación: 037-R4
     disenos::recuperar(&app, &e, &c, &publico(""), &portada).await;
-    medir_generaciones(&app, &e.admin, &c, &t, &ponente).await;
+    medir_generaciones(
+        &app,
+        &e.admin,
+        &c,
+        &t,
+        &ponente,
+        editor_local::Casos { foto, copia },
+    )
+    .await;
     // Un pedido de la primera versión de ensayo solo se puede recuperar y repetir con su cuenta original.
     let vieja = Uuid::now_v7();
     let mut tx = plataforma::bd::transaccion_de(&pool, empresa).await.unwrap();
@@ -1770,7 +1796,14 @@ async fn comprobar_fotos(
 }
 
 /// Mide las ocho operaciones sin el trabajador activo para contar únicamente el tráfico del pedido.
-async fn medir_generaciones(app: &Router, admin: &str, c: &str, t: &str, ponente: &Value) {
+async fn medir_generaciones(
+    app: &Router,
+    admin: &str,
+    c: &str,
+    t: &str,
+    ponente: &Value,
+    casos: editor_local::Casos,
+) {
     use tracing_subscriber::layer::SubscriberExt;
     let registro = registro::Registro::default();
     let _guardia = tracing::subscriber::set_default(tracing_subscriber::registry().with(registro.clone()));
@@ -1855,4 +1888,5 @@ async fn medir_generaciones(app: &Router, admin: &str, c: &str, t: &str, ponente
         assert_eq!(s, StatusCode::OK);
         medir(pagina, true, 31);
     }
+    casos.medir(app, admin, c, ponente, medir).await;
 }

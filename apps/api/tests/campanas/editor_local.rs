@@ -35,12 +35,21 @@ pub(super) async fn ajustar(app: &Router, e: &Equipo, ajeno: &str, c: &str) {
 }
 
 /// El resultado privado no es elegible como foto pública hasta que se aprueba individualmente.
-pub(super) async fn probar_fotos(app: &Router, e: &Equipo, c: &str, ponente: &Value) {
+pub(super) async fn probar_fotos(
+    app: &Router,
+    pool: &PgPool,
+    e: &Equipo,
+    c: &str,
+    ponente: &Value,
+) -> Option<(String, Value)> {
     let ruta = format!("{c}/fotos-ia");
     let mut pedido = json!({"clave":Uuid::now_v7(),"ponente_id":ponente["id"],"cantidad":4});
     let enviar = |datos| pedir_como(app, Some(&e.admin), Method::POST, &ruta, Some(datos));
     assert_eq!(enviar(pedido.clone()).await.0, StatusCode::UNPROCESSABLE_ENTITY);
     pedido["cantidad"] = json!(3);
+    let mut referencia = pedido.clone();
+    referencia["referencias"] = json!([Uuid::now_v7()]);
+    assert_eq!(enviar(referencia).await.0, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
         pedir_como(app, Some(&e.marketing), Method::POST, &ruta, Some(pedido.clone()))
             .await
@@ -78,7 +87,7 @@ pub(super) async fn probar_fotos(app: &Router, e: &Equipo, c: &str, ponente: &Va
         .is_err()
     {
         assert_eq!(fin["estado"], "fallido");
-        return;
+        return None;
     }
     assert_eq!(fin["estado"], "terminado", "{fin}");
     let fotos = fin["archivos"].as_array().unwrap();
@@ -112,6 +121,41 @@ pub(super) async fn probar_fotos(app: &Router, e: &Equipo, c: &str, ponente: &Va
     assert_eq!(a.0, StatusCode::OK, "{}", a.1);
     assert_eq!(b.0, StatusCode::OK, "{}", b.1);
     assert_eq!(a.1, b.1);
+    let empresa = kernel::EmpresaId::desde(e.empresa.parse().unwrap());
+    let persona = ponente["id"].as_str().unwrap().parse::<Uuid>().unwrap();
+    let mut tx = plataforma::bd::transaccion_de(pool, empresa).await.unwrap();
+    let cantidad: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM anuncios.recursos WHERE empresa_id=$1 AND padre_id=$2 AND tipo='foto'",
+    )
+    .bind(empresa.valor())
+    .bind(persona)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(cantidad, 1);
+    tx.commit().await.unwrap();
+    // Ni el archivo ni la aprobación anterior dan acceso si el permiso del ponente acaba de vencer.
+    for caducado in [true, false] {
+        let mut tx = plataforma::bd::transaccion_de(pool, empresa).await.unwrap();
+        sqlx::query("UPDATE anuncios.recursos SET permiso_vence_el=CASE WHEN $3 THEN CURRENT_DATE-1 END WHERE empresa_id=$1 AND id=$2")
+            .bind(empresa.valor())
+            .bind(persona)
+            .bind(caducado)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        if caducado {
+            assert_eq!(aceptar().await.0, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(
+                crudo(app, Method::GET, &vista, None, Some(&e.admin), vec![])
+                    .await
+                    .0,
+                StatusCode::UNPROCESSABLE_ENTITY
+            );
+        }
+    }
+    assert_eq!(aceptar().await.1, a.1);
     for (id, codigo) in [
         (&fotos[0], StatusCode::UNPROCESSABLE_ENTITY),
         (&a.1["recurso_id"], StatusCode::ACCEPTED),
@@ -131,14 +175,20 @@ pub(super) async fn probar_fotos(app: &Router, e: &Equipo, c: &str, ponente: &Va
             assert_eq!(fin["estado"], "terminado", "{fin}");
         }
     }
+    Some((format!("{ruta}/{}/aprobar", fotos[2].as_str().unwrap()), body))
 }
 
 /// El texto del simulador queda separado del formulario y las preguntas se copian con ids propios.
-pub(super) async fn preguntas(app: &Router, e: &Equipo, c: &str, origen: &Value, ajeno: &str) {
+pub(super) async fn preguntas(
+    app: &Router,
+    e: &Equipo,
+    c: &str,
+    origen: &Value,
+    ajeno: &str,
+) -> (String, Value) {
     let empresa = format!("/v1/empresas/{}", e.empresa);
     let ruta = format!("{empresa}/cuestionarios/proponer");
-    let pedido =
-        json!({"campana_id":origen["id"],"indicaciones":"¿Es tu primer taller?","filtro":false});
+    let pedido = json!({"campana_id":origen["id"],"indicaciones":"¿Es tu primer taller?","filtro":false});
     for (cuenta, estado) in [
         (e.marketing.as_str(), StatusCode::FORBIDDEN),
         (ajeno, StatusCode::NOT_FOUND),
@@ -208,6 +258,18 @@ pub(super) async fn preguntas(app: &Router, e: &Equipo, c: &str, origen: &Value,
         StatusCode::NOT_FOUND
     );
     cuerpo["origen_id"] = origen["id"].clone();
+    for (cuenta, estado) in [
+        (None, StatusCode::UNAUTHORIZED),
+        (Some(ajeno), StatusCode::NOT_FOUND),
+        (Some(e.marketing.as_str()), StatusCode::FORBIDDEN),
+    ] {
+        assert_eq!(
+            pedir_como(app, cuenta, Method::POST, &copia, Some(cuerpo.clone()))
+                .await
+                .0,
+            estado
+        );
+    }
     let (s, fin, _) = pedir_como(app, Some(&e.admin), Method::POST, &copia, Some(cuerpo.clone())).await;
     assert_eq!(s, StatusCode::OK, "{fin}");
     assert_eq!(
@@ -222,4 +284,64 @@ pub(super) async fn preguntas(app: &Router, e: &Equipo, c: &str, origen: &Value,
             .0,
         StatusCode::CONFLICT
     );
+    (copia, json!({"version":fin["version"],"origen_id":origen["id"]}))
+}
+
+pub(super) struct Casos {
+    pub foto: Option<(String, Value)>,
+    pub copia: (String, Value),
+}
+
+impl Casos {
+    /// Mide en el mismo registro que el generador cuando ya no hay trabajo de fondo.
+    pub(super) async fn medir(
+        self,
+        app: &Router,
+        admin: &str,
+        c: &str,
+        ponente: &Value,
+        medir: impl Fn(&str, bool, usize),
+    ) {
+        let (empresa, id) = c.rsplit_once("/campanas/").unwrap();
+        let ajustes = format!("{c}/ajustes");
+        let (s, vista, _) = pedir_como(app, Some(admin), Method::GET, &ajustes, None).await;
+        assert_eq!(s, StatusCode::OK, "{vista}");
+        medir("GET ajustes", true, 27);
+        let mut casos = vec![
+            (
+                format!("{empresa}/cuestionarios/proponer"),
+                json!({"campana_id":id,"filtro":true}),
+                "POST proponer",
+                StatusCode::OK,
+                18,
+            ),
+            (self.copia.0, self.copia.1, "POST copiar", StatusCode::OK, 67),
+            (
+                format!("{c}/fotos-ia"),
+                json!({"clave":Uuid::now_v7(),"ponente_id":ponente["id"],"cantidad":1}),
+                "POST fotos IA",
+                StatusCode::ACCEPTED,
+                80,
+            ),
+        ];
+        if let Some((ruta, datos)) = self.foto {
+            casos.push((ruta, datos, "POST aprobar foto", StatusCode::OK, 82));
+        }
+        for (ruta, datos, nombre, estado, tope) in casos {
+            let (s, r, _) = pedir_como(app, Some(admin), Method::POST, &ruta, Some(datos)).await;
+            assert_eq!(s, estado, "{r}");
+            medir(nombre, false, tope);
+        }
+        let (s, sin, _) = pedir_como(
+            app,
+            Some(admin),
+            Method::PUT,
+            &ajustes,
+            Some(json!({"version":vista["version"],"ajustes":{}})),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{sin}");
+        assert_eq!(sin["ajustes"], json!({"version":1,"tema":{},"reglas":[]}));
+        medir("PUT ajustes", false, 21);
+    }
 }
