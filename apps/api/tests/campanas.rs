@@ -1450,6 +1450,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
         "cuestionario_no_calificado",
         "casilla_paso_1",
         "registro_nuevo",
+        "telefono_corregido",
         "crm",
         "pasado",
         "pagina-390.png",

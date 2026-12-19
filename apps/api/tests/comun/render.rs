@@ -34,6 +34,18 @@ fn flujo(c: &Value, base: &str) -> Value {
         rechazo["estado_http"] = 409.into();
         envios.insert(0, rechazo);
     }
+    if id == "telefono_corregido" {
+        let mut anterior = envios[0].clone();
+        anterior["registro_id"] = json!(Uuid::now_v7());
+        for e in &mut envios {
+            for valor in e["respuestas"].as_object_mut().unwrap().values_mut() {
+                if valor == "999999999" {
+                    *valor = c["telefono_corregido"].clone();
+                }
+            }
+        }
+        envios.insert(0, anterior);
+    }
     caso["envios"] = envios.into();
     caso["destino"] = format!("{base}gracias/{}", if califica { "" } else { "?r=nc" }).into();
     if califica {

@@ -100,6 +100,16 @@ pub(super) async fn casos(
         caso(if corto { "corto" } else { "calificado" }, &alta, ahora),
         caso("registro_nuevo", &alta, ahora),
     ];
+    if c["preguntas"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|p| p["paso"].as_i64().is_some_and(|n| n > 1))
+    {
+        let mut correccion = caso("telefono_corregido", &alta, ahora);
+        correccion["telefono_corregido"] = json!("988888888");
+        lista.push(correccion);
+    }
     if !corto && c["filtro"] == true {
         let baja = respuestas(c, true)?;
         let evaluaciones = servidor
@@ -147,32 +157,69 @@ fn conversiones(caso: &Value, finalizado: &Value, califica: bool) -> bool {
 
 /// Comprueba la secuencia de envíos aceptados y separa el único reintento con nuevo identificador.
 fn secuencia(c: &Value, caso: &Value, envios: &[Value]) -> bool {
-    let varios = c["preguntas"]
+    let pasos = c["preguntas"]
         .as_array()
         .into_iter()
         .flatten()
-        .any(|q| q["paso"].as_i64().is_some_and(|n| n > 1));
+        .filter_map(|q| q["paso"].as_i64())
+        .max()
+        .unwrap_or(1);
+    let varios = pasos > 1;
     let reintento = caso["id"] == "registro_nuevo";
-    if envios.len() != 1 + usize::from(varios) + usize::from(reintento) {
+    let correccion = caso["id"] == "telefono_corregido";
+    let extra = usize::from(reintento || correccion);
+    if envios.len() != 1 + usize::from(varios) + extra {
         return false;
+    }
+    if correccion {
+        let Some(campo) = c["preguntas"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|p| p["tipo"] == "whatsapp")
+            .and_then(|p| p["id"].as_str())
+        else {
+            return false;
+        };
+        let telefono = |n: usize| {
+            envios[n]["respuestas"][campo]
+                .as_str()
+                .map(|s| s.trim_start_matches("+51"))
+        };
+        if !varios
+            || envios[0]["estado_http"] != 202
+            || envios[0]["completo"] != false
+            || envios[0]["paso"] != 1
+            || !envios[0]["event_ids"].is_null()
+            || envios[0]["registro_id"] == envios[1]["registro_id"]
+            || telefono(0) != Some("999999999")
+            || telefono(1) != Some("988888888")
+            || telefono(2) != telefono(1)
+        {
+            return false;
+        }
     }
     if reintento
         && (envios[0]["estado_http"] != 409
             || envios[0]["registro_id"] == envios[1]["registro_id"]
-            || envios[0]["completo"] != envios[1]["completo"])
+            || envios[0]["completo"] != envios[1]["completo"]
+            || envios[0]["respuestas"] != envios[1]["respuestas"]
+            || envios[0]["paso"] != envios[1]["paso"])
     {
         return false;
     }
-    let aceptados = &envios[usize::from(reintento)..];
+    let aceptados = &envios[extra..];
     let primero = &aceptados[0];
     let ultimo = &aceptados[aceptados.len() - 1];
     ultimo["completo"] == true
+        && ultimo["paso"] == pasos
         && primero["registro_id"] == ultimo["registro_id"]
         && (!varios
             || (primero["paso"] == 1
                 && primero["completo"] == false
                 && primero["calificado"].is_null()
-                && primero["puntaje"].is_null()))
+                && primero["puntaje"].is_null()
+                && primero["event_ids"].is_null()))
         && aceptados.iter().all(|e| e["estado_http"] == 202)
         && envios.iter().all(|e| {
             e["acepta_privacidad"] == true
@@ -202,6 +249,7 @@ pub(super) async fn comprobar(
                 "casilla_paso_1",
                 id,
                 envios.is_empty()
+                    && conversiones(caso, &Value::Null, false)
                     && casilla["paso"] == 1
                     && casilla["marcada"] == false
                     && casilla["obligatoria"] == true
@@ -212,15 +260,11 @@ pub(super) async fn comprobar(
             "pasado" => r.exigir(
                 "pasado",
                 id,
-                caso["aviso"] == true && caso["activos"] == 0 && envios.is_empty(),
+                caso["aviso"] == true
+                    && caso["activos"] == 0
+                    && envios.is_empty()
+                    && conversiones(caso, &Value::Null, false),
                 "El registro no se cerró al terminar el evento.",
-            ),
-            "pago" => r.exigir(
-                "pago",
-                id,
-                caso["pagos"].as_u64().is_some_and(|n| n > 0)
-                    && caso["destino"].as_str().is_some_and(|s| s.ends_with("/gracias/")),
-                "Falta el pago al terminar el registro.",
             ),
             _ => {
                 let califica = id != "no_calificado";
@@ -230,6 +274,8 @@ pub(super) async fn comprobar(
                     if califica { "" } else { "?r=nc" }
                 );
                 let control = match id {
+                    "telefono_corregido" => "telefono_corregido",
+                    "pago" => "pago",
                     "corto" => "registro_corto",
                     "calificado" => "cuestionario_calificado",
                     "no_calificado" => "cuestionario_no_calificado",
@@ -238,7 +284,9 @@ pub(super) async fn comprobar(
                 r.exigir(
                     control,
                     id,
-                    caso["destino"] == destino && secuencia(c, caso, envios),
+                    caso["destino"] == destino
+                        && secuencia(c, caso, envios)
+                        && (id != "pago" || caso["pagos"].as_u64().is_some_and(|n| n > 0)),
                     "El formulario no completó el recorrido esperado.",
                 );
                 if let Some(fin) = envios.last() {
@@ -287,6 +335,29 @@ pub(super) async fn comprobar(
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    /// Atrás y un cambio de teléfono requieren un segundo registro, no una corrección sobre el primer contacto.
+    #[test]
+    fn corrige_telefono_con_otro_id() {
+        // Aceptación: 033-R2
+        let c = json!({"preguntas":[{"paso":1,"tipo":"whatsapp","id":"tel"},{"paso":2}],"consentimiento":{"version":"v1"}});
+        let caso = json!({"id":"telefono_corregido"});
+        let inicial = json!({"completo":false,"paso":1,"estado_http":202,"registro_id":Uuid::now_v7(),"acepta_privacidad":true,
+            "consentimiento_version":"v1","respuestas":{"tel":"+51999999999"}});
+        let mut nuevo = inicial.clone();
+        nuevo["registro_id"] = json!(Uuid::now_v7());
+        nuevo["respuestas"]["tel"] = json!("+51988888888");
+        let mut completo = nuevo.clone();
+        completo["paso"] = json!(2);
+        completo["completo"] = json!(true);
+        let mut envios = [inicial, nuevo, completo];
+        assert!(secuencia(&c, &caso, &envios));
+        envios[0]["registro_id"] = envios[1]["registro_id"].clone();
+        assert!(!secuencia(&c, &caso, &envios));
+        envios[0]["registro_id"] = json!(Uuid::now_v7());
+        envios[2]["respuestas"]["tel"] = envios[0]["respuestas"]["tel"].clone();
+        assert!(!secuencia(&c, &caso, &envios));
+    }
+
     /// El parcial no es una segunda inscripción y nunca autoriza conversiones para un descalificado.
     #[test]
     fn dos_pasos_con_un_solo_id() {
@@ -303,5 +374,20 @@ mod pruebas {
         assert!(!secuencia(&c, &caso, &[p.clone(), f.clone(), f.clone()]));
         f["registro_id"] = json!(Uuid::now_v7());
         assert!(!secuencia(&c, &caso, &[p, f]));
+        let corto = json!({"preguntas":[{"paso":1}],"consentimiento":{"version":"v1"}});
+        let envio = json!({"paso":1,"completo":true,"registro_id":Uuid::now_v7(),"estado_http":202,
+            "acepta_privacidad":true,"consentimiento_version":"v1","event_ids":{"lead":"1","complete_registration":"2"}});
+        let caso = json!({"id":"corto","eventos":[{"nombre":"Lead","id":"1"},{"nombre":"CompleteRegistration","id":"2"}]});
+        assert!(secuencia(&corto, &caso, std::slice::from_ref(&envio)));
+        assert!(conversiones(&caso, &envio, true));
+        assert!(!conversiones(&caso, &envio, false));
+        let mut rechazado = envio.clone();
+        rechazado["estado_http"] = 409.into();
+        let nuevo = json!({"id":"registro_nuevo"});
+        assert!(!secuencia(&corto, &nuevo, &[rechazado.clone(), envio.clone()]));
+        rechazado["registro_id"] = json!(Uuid::now_v7());
+        assert!(secuencia(&corto, &nuevo, &[rechazado.clone(), envio.clone()]));
+        rechazado["respuestas"] = json!({"cambiada":true});
+        assert!(!secuencia(&corto, &nuevo, &[rechazado, envio]));
     }
 }
