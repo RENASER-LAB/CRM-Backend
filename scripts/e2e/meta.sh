@@ -69,6 +69,9 @@ probar_avisos_meta() {
   formulario=$(jq -c '.registro="formulario" | .preguntas=.preguntas[:2] | .filtro=false' <<<"$LANDING")
   pedir_como "$ROSA" PUT "$E/campanas/$campana/landing" "$formulario"
   esperar "declaración de consentimiento de la campaña" 200
+  esperar_aviso_meta sin_consentimiento_declarado
+  pedir_como "$ROSA" POST "$E/campanas/$campana/publicar"
+  esperar "el formulario de Meta no requiere los seis pasos de una página" 200 .estado publicada
   for n in {1..50}; do
     total=$(sql_empresa "$LOG" <<<"SELECT count(*) FROM seguimiento.leads WHERE id_externo='42' AND campana_id='$campana';")
     [[ $total == 1 ]] && break
@@ -76,8 +79,6 @@ probar_avisos_meta() {
   done
   comprobar "el reproceso crea un único lead con su campaña" 1 "$total"
   comprobar "se recuperó el mismo aviso" 1 "$(cantidad_avisos_meta)"
-  pedir_como "$ROSA" POST "$E/campanas/$campana/publicar"
-  esperar "el formulario de Meta no requiere los seis pasos de una página" 200 .estado publicada
   comprobar "sin archivo no hay página pública" 404 "$(curl -s -o /dev/null -w '%{http_code}' "$API/l/$codigo/")"
 }
 

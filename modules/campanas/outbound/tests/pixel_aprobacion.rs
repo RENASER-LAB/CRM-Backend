@@ -164,19 +164,32 @@ async fn la_declaracion_de_una_pagina_no_autoriza_avisos_de_meta() {
         .bind(r#"{"version":"v1","texto":"Acepto recibir mensajes.","cubre":[{"finalidad":"promociones","canal":"whatsapp"}]}"#)
         .execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
-    for (registro, acepta) in [
-        ("formulario", false),
-        ("cuestionario", false),
-        ("formulario", true),
+    for (estado, registro, con_pagina, acepta) in [
+        ("publicada", "formulario", true, false),
+        ("publicada", "cuestionario", false, false),
+        ("borrador", "formulario", false, false),
+        ("publicada", "formulario", false, true),
+        ("terminada", "formulario", false, false),
     ] {
-        if registro == "cuestionario" || acepta {
-            let mut tx = bd::transaccion_de(&pool, empresa).await.unwrap();
+        let mut tx = bd::transaccion_de(&pool, empresa).await.unwrap();
+        sqlx::query("UPDATE campanas.campanas SET estado=$2 WHERE id=$1")
+            .bind(campana.valor())
+            .bind(estado)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        if !con_pagina {
             sqlx::query("UPDATE campanas.landings SET registro=$2, archivo_id=NULL, archivo_aprobado_id=NULL WHERE campana_id=$1")
                 .bind(campana.valor()).bind(registro).execute(&mut *tx).await.unwrap();
-            tx.commit().await.unwrap();
         }
-        let vista = repo.por_id_meta(empresa, "155").await.unwrap().unwrap();
-        assert_eq!(vista.campana, campana);
-        assert_eq!(vista.consentimiento.is_some(), acepta);
+        tx.commit().await.unwrap();
+        let vista = repo.por_id_meta(empresa, "155").await.unwrap();
+        if estado == "terminada" {
+            assert!(vista.is_none());
+        } else {
+            let vista = vista.unwrap();
+            assert_eq!(vista.campana, campana);
+            assert_eq!(vista.consentimiento.is_some(), acepta);
+        }
     }
 }

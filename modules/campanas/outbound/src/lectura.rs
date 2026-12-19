@@ -155,8 +155,8 @@ impl LeerCampanas for LecturaCampanasPg {
         let fila: Option<(Uuid, Uuid, String, Option<String>)> = sqlx::query_as(
             "SELECT c.id, c.producto_id, c.codigo, l.consentimiento::text FROM campanas.campanas c
             LEFT JOIN campanas.landings l ON l.empresa_id = c.empresa_id AND l.campana_id = c.id
-               AND l.registro = 'formulario' AND l.archivo_id IS NULL
-            WHERE c.empresa_id = $1 AND c.id_externo = $2",
+               AND c.estado = 'publicada' AND l.registro = 'formulario' AND l.archivo_id IS NULL
+            WHERE c.empresa_id = $1 AND c.id_externo = $2 AND c.estado <> 'terminada'",
         )
         .bind(empresa.valor())
         .bind(externo)
