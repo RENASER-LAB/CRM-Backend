@@ -1,7 +1,7 @@
 //! Una entrada del Pixel solo puede completar la verificación de la página que se midió.
 #![allow(clippy::unwrap_used)]
-use campanas_application::GuardarComprobacionPixel;
-use campanas_outbound::PaginasPixelPg;
+use campanas_application::{GuardarComprobacionPixel, LeerCampanas};
+use campanas_outbound::{LecturaCampanasPg, PaginasPixelPg};
 use kernel::{CampanaId, EmpresaId};
 use plataforma::bd;
 use sqlx::PgPool;
@@ -143,4 +143,40 @@ async fn solo_la_aprobacion_vigente_puede_completar_el_paso() {
         .unwrap();
     tx.commit().await.unwrap();
     assert!(repo.aprobadas(empresa, None, None).await.unwrap().is_empty());
+}
+
+/// La misma declaración solo cubre Meta cuando la campaña tiene formulario sin página.
+#[tokio::test]
+async fn la_declaracion_de_una_pagina_no_autoriza_avisos_de_meta() {
+    // Aceptación: 024-A79
+    // Seguridad: se conserva el vínculo sin extender la autorización entre formularios.
+    let Some(pool) = base().await else { return };
+    let (empresa, campana) = pagina(&pool).await;
+    let repo = LecturaCampanasPg::nuevo(pool.clone());
+    let mut tx = bd::transaccion_de(&pool, empresa).await.unwrap();
+    sqlx::query("UPDATE campanas.campanas SET id_externo='155' WHERE id=$1")
+        .bind(campana.valor())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE campanas.landings SET consentimiento=$2::text::jsonb WHERE campana_id=$1")
+        .bind(campana.valor())
+        .bind(r#"{"version":"v1","texto":"Acepto recibir mensajes.","cubre":[{"finalidad":"promociones","canal":"whatsapp"}]}"#)
+        .execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    for (registro, acepta) in [
+        ("formulario", false),
+        ("cuestionario", false),
+        ("formulario", true),
+    ] {
+        if registro == "cuestionario" || acepta {
+            let mut tx = bd::transaccion_de(&pool, empresa).await.unwrap();
+            sqlx::query("UPDATE campanas.landings SET registro=$2, archivo_id=NULL, archivo_aprobado_id=NULL WHERE campana_id=$1")
+                .bind(campana.valor()).bind(registro).execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+        }
+        let vista = repo.por_id_meta(empresa, "155").await.unwrap().unwrap();
+        assert_eq!(vista.campana, campana);
+        assert_eq!(vista.consentimiento.is_some(), acepta);
+    }
 }

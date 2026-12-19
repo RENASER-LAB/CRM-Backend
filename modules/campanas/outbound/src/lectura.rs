@@ -144,7 +144,8 @@ impl LecturaCampanasPg {
 }
 
 impl LeerCampanas for LecturaCampanasPg {
-    /// La campaña vinculada existe aunque no tenga todavía una declaración ni una página.
+    /// La campaña sigue identificada aunque falte la declaración específica de Meta.
+    /// El consentimiento de un cuestionario o de una página web no cubre un formulario externo.
     async fn por_id_meta(
         &self,
         empresa: EmpresaId,
@@ -154,6 +155,7 @@ impl LeerCampanas for LecturaCampanasPg {
         let fila: Option<(Uuid, Uuid, String, Option<String>)> = sqlx::query_as(
             "SELECT c.id, c.producto_id, c.codigo, l.consentimiento::text FROM campanas.campanas c
             LEFT JOIN campanas.landings l ON l.empresa_id = c.empresa_id AND l.campana_id = c.id
+               AND l.registro = 'formulario' AND l.archivo_id IS NULL
             WHERE c.empresa_id = $1 AND c.id_externo = $2",
         )
         .bind(empresa.valor())
