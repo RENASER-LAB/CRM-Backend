@@ -8,10 +8,10 @@ mod comun;
 mod comun_fase5;
 #[path = "campanas/disenos.rs"]
 mod disenos;
-#[path = "campanas/editor_local.rs"]
-mod editor_local;
 #[path = "campanas/dominios.rs"]
 mod dominios;
+#[path = "campanas/editor_local.rs"]
+mod editor_local;
 #[path = "sentencias/registro.rs"]
 mod registro;
 #[path = "comun/render.rs"]
@@ -1540,7 +1540,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     assert!(
         portada.contains("<style>") && portada.contains("data:font/woff2") && !portada.contains("<script")
     );
-        dominios::activos_del_kit(&app, codigo, marca, &zip).await;
+    dominios::activos_del_kit(&app, codigo, marca, &zip).await;
     for ruta in ["registro/", "gracias/", "privacidad/"] {
         let (s, p) = crudo(&app, Method::GET, &publico(ruta), None, None, vec![]).await;
         assert_eq!(s, StatusCode::OK, "{ruta}");
