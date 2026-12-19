@@ -1531,6 +1531,13 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     let (_, prueba, _) = pedir_como(&app, Some(&e.admin), Method::POST, &format!("{c}/prueba"), None).await;
     let marca = prueba["marca_prueba"].as_str().unwrap();
     let publico = |ruta: &str| format!("/l/{codigo}/{ruta}?prueba={marca}");
+    // Aceptación: 038-S3
+    let (s, publicada) = crudo(&app, Method::GET, &publico(""), None, None, vec![]).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(publicada.contains(r#"data-kit="estilos""#) && publicada.contains(r#"data-kit="carrusel""#));
+    assert!(
+        portada.contains("<style>") && portada.contains("data:font/woff2") && !portada.contains("<script")
+    );
     for ruta in ["registro/", "gracias/", "privacidad/"] {
         let (s, p) = crudo(&app, Method::GET, &publico(ruta), None, None, vec![]).await;
         assert_eq!(s, StatusCode::OK, "{ruta}");
@@ -1540,6 +1547,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     }
     for ruta in [
         "_fuentes/informe.json",
+        "_fuentes/vistas/index.html",
         "_fuentes/tema.css",
         "../index.html",
         "%2e%2e/index.html",
@@ -1570,9 +1578,9 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     assert!(actual.contains("<style data-rn-ajustes>:root:root{--rn-acento:#abcdef}"));
     assert!(actual.contains("h1{font-size:42px !important}"));
     let (_, vigente) = crudo(&app, Method::GET, &publico(""), None, None, vec![]).await;
-    assert!(vigente == portada);
     // Aceptación: 037-R2
     disenos::segunda(&app, &e, &c, &primera).await;
+    assert!(vigente == publicada);
     // Simula una caída tras confirmar el primer ZIP, antes de cerrar su reserva. La nueva edición debe seguir intacta.
     let id_inicial = t.rsplit('/').next().unwrap().parse::<Uuid>().unwrap();
     let mut tx = plataforma::bd::transaccion_de(&pool, empresa).await.unwrap();
@@ -1642,7 +1650,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     cerrar.send(true).unwrap();
     trabajador.unwrap().await.unwrap();
     // Aceptación: 037-R4
-    disenos::recuperar(&app, &e, &c, &publico(""), &portada).await;
+    disenos::recuperar(&app, &e, &c, &publico(""), &publicada).await;
     medir_generaciones(
         &app,
         &e.admin,

@@ -18,6 +18,7 @@ pub(super) fn armar(
     avisos: Vec<String>,
     visual: InformeVisual,
     fichas: Vec<serde_json::Value>,
+    contexto: &serde_json::Value,
 ) -> Result<Vec<u8>, Error> {
     let Candidata {
         mut sitio,
@@ -40,6 +41,9 @@ pub(super) fn armar(
     sitio.insert("_fuentes/informe.json".into(), informe.to_string().into_bytes());
     for (nombre, png) in capturas {
         sitio.insert(format!("_fuentes/capturas/{nombre}"), png);
+    }
+    for (ruta, html) in super::kit::vistas(contexto, &fuentes).map_err(|_| INVALIDA)? {
+        sitio.insert(format!("_fuentes/vistas/{ruta}"), html);
     }
     for (ruta, texto) in fuentes {
         sitio.insert(format!("_fuentes/{ruta}"), texto.into_bytes());
@@ -71,7 +75,13 @@ pub(super) fn extraer(bytes: Vec<u8>, archivo: Archivo) -> Result<Vec<u8>, Error
     };
     let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| INVALIDA)?;
     let tope = if ruta == "index.html" { PORTADA } else { PAGINA };
-    let pagina = zip.by_name(ruta).map_err(|_| INVALIDA)?;
+    let privada = format!("_fuentes/vistas/{ruta}");
+    let entrada = if zip.file_names().any(|n| n == privada) {
+        &privada
+    } else {
+        ruta
+    };
+    let pagina = zip.by_name(entrada).map_err(|_| INVALIDA)?;
     if pagina.size() > tope as u64 || pagina.compression() != CompressionMethod::Stored {
         return Err(INVALIDA);
     }

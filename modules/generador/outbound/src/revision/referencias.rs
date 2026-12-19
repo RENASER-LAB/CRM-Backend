@@ -172,8 +172,11 @@ impl<C: ParaGenerar> Ensayo<'_, C> {
             }
         }
         let avisos = avisos.clone();
-        tokio::task::spawn_blocking(move || crate::paquete::armar(candidata, avisos, visual, fichas))
-            .await
-            .map_err(|_| SIN_MEDIDAS)?
+        let contexto = self.contexto.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::paquete::armar(candidata, avisos, visual, fichas, &contexto)
+        })
+        .await
+        .map_err(|_| SIN_MEDIDAS)?
     }
 }
