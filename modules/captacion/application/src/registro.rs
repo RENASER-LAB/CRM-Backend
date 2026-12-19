@@ -206,6 +206,14 @@ fn campo_rechazado(cierre: &serde_json::Value) -> Result<&'static str, ErrorAlma
         .ok_or_else(|| ErrorAlmacen::Interno("campo inválido en el comprobante de registro".into()))
 }
 
+/// Estado que el sitio necesita para evitar confirmaciones automáticas durante una revisión manual.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EstadoRecepcion {
+    Recibido,
+    Revision,
+}
+
 /// Por qué no se recibió el registro (el adaptador HTTP lo traduce sin revelar si la persona existe).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ErrorRecepcion {
@@ -284,11 +292,11 @@ where
     K: Confirmaciones,
     Q: Salida,
 {
-    /// Recibe un registro en el orden fijo del plan §9 (lo barato primero). `Ok` = 202 con el cuerpo fijo.
-    pub async fn recibir(&self, p: PedidoRegistro) -> Result<(), ErrorRecepcion> {
+    /// Recibe un registro en el orden fijo del plan §9 (lo barato primero). El 202 indica el estado del envío, sin revelar la existencia del contacto.
+    pub async fn recibir(&self, p: PedidoRegistro) -> Result<EstadoRecepcion, ErrorRecepcion> {
         if p.trampa.as_deref().is_some_and(|t| !t.trim().is_empty()) {
             tracing::info!("registro con el campo trampa lleno: se responde igual y no se guarda nada");
-            return Ok(());
+            return Ok(EstadoRecepcion::Recibido);
         }
         let prueba = match p.marca_prueba.as_deref() {
             Some(marca) => self.campanas.validar_prueba(marca, &p.codigo).await?,
@@ -334,7 +342,7 @@ where
                     .prueba_recibida(empresa, campana, solicitante, p.dominio.as_deref())
                     .await?;
             }
-            return Ok(());
+            return Ok(EstadoRecepcion::Recibido);
         }
         if p.marca_prueba.is_some() {
             self.campanas.marca_invalida(empresa, campana).await?;
@@ -409,7 +417,12 @@ where
             let cierre = registro.sin_datos(motivo.unwrap_or("hecho"), resultado.as_ref().err());
             self.salida.cerrar(&original, &cierre, motivo).await?;
         }
-        resultado
+        resultado?;
+        Ok(if registro.completo && registro.calificado.is_none() {
+            EstadoRecepcion::Revision
+        } else {
+            EstadoRecepcion::Recibido
+        })
     }
 
     /// Antes de entregar un completo, reserva su fila o recupera el envío validado del primer intento.
@@ -619,7 +632,7 @@ pub trait RecibirRegistros: Send + Sync {
     fn recibir(
         &self,
         pedido: PedidoRegistro,
-    ) -> impl std::future::Future<Output = Result<(), ErrorRecepcion>> + Send;
+    ) -> impl std::future::Future<Output = Result<EstadoRecepcion, ErrorRecepcion>> + Send;
 }
 
 impl<C, S, I, K, Q> RecibirRegistros for ServicioRegistro<C, S, I, K, Q>
@@ -630,7 +643,7 @@ where
     K: Confirmaciones,
     Q: Salida,
 {
-    async fn recibir(&self, pedido: PedidoRegistro) -> Result<(), ErrorRecepcion> {
+    async fn recibir(&self, pedido: PedidoRegistro) -> Result<EstadoRecepcion, ErrorRecepcion> {
         ServicioRegistro::recibir(self, pedido).await
     }
 }

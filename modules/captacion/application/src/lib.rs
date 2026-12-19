@@ -14,7 +14,7 @@ pub use ports::{
     ResultadoEntrega, Salida, Seguimiento, TipoFila,
 };
 pub use registro::{
-    ErrorRecepcion, EventIds, FinRecuperacion, OrigenPedido, PedidoRegistro, RecibirRegistros,
-    RegistroValidado, ServicioRegistro,
+    ErrorRecepcion, EstadoRecepcion, EventIds, FinRecuperacion, OrigenPedido, PedidoRegistro,
+    RecibirRegistros, RegistroValidado, ServicioRegistro,
 };
 pub use tope::{ConfigTope, TopeDeRegistros};

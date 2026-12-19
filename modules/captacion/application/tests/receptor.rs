@@ -6,8 +6,8 @@
 
 use captacion_application::{
     Campanas, ConfigTope, Confirmaciones, ConsentimientoCampana, DatosCampana, Entregado, EnvioDeRespuestas,
-    ErrorEntrega, ErrorEvaluar, ErrorRecepcion, Evaluado, EventIds, FalloConfirmacion, FilaDeSalida,
-    FinRecuperacion, Inscripciones, OrigenPedido, PedidoRegistro, RegistroValidado, Reserva,
+    ErrorEntrega, ErrorEvaluar, ErrorRecepcion, EstadoRecepcion, Evaluado, EventIds, FalloConfirmacion,
+    FilaDeSalida, FinRecuperacion, Inscripciones, OrigenPedido, PedidoRegistro, RegistroValidado, Reserva,
     ResultadoEntrega, Salida, Seguimiento, ServicioRegistro, TipoFila, TopeDeRegistros,
 };
 use kernel::{
@@ -539,7 +539,7 @@ async fn trampa_version_codigo_y_tope() {
     let s = servicio();
     let mut p = pedido(Uuid::now_v7(), true, "987654321");
     p.trampa = Some("http://spam".into());
-    assert_eq!(s.recibir(p).await, Ok(()));
+    assert_eq!(s.recibir(p).await, Ok(EstadoRecepcion::Recibido));
     assert_eq!(
         s.seguimiento.llamadas.load(Ordering::SeqCst),
         0,
@@ -583,6 +583,15 @@ async fn reintento_con_regla_recuperada_o_ausente_respeta_el_primer_resultado() 
         let mut s = servicio();
         let id = Uuid::now_v7();
         s.campanas.manual = manual;
+        let estado = if manual {
+            EstadoRecepcion::Revision
+        } else {
+            EstadoRecepcion::Recibido
+        };
+        assert_eq!(
+            s.recibir(pedido(id, false, "987654321")).await,
+            Ok(EstadoRecepcion::Recibido)
+        );
         let esperado = if manual { (0, 0, 0) } else { (1, 2, 1) };
         if interrumpido {
             s.seguimiento.fallo = Some(ErrorEntrega::Almacen(ErrorAlmacen::NoDisponible));
@@ -590,11 +599,11 @@ async fn reintento_con_regla_recuperada_o_ausente_respeta_el_primer_resultado() 
             assert!(!recuperacion(&s, id).unwrap().1);
             s.seguimiento.fallo = None;
         } else {
-            s.recibir(pedido(id, true, "987654321")).await.unwrap();
+            assert_eq!(s.recibir(pedido(id, true, "987654321")).await, Ok(estado));
             assert_eq!(efectos(&s), esperado);
         }
         s.campanas.manual = !manual;
-        s.recibir(pedido(id, true, "987654321")).await.unwrap();
+        assert_eq!(s.recibir(pedido(id, true, "987654321")).await, Ok(estado));
         assert_eq!(efectos(&s), esperado);
         assert_eq!(s.seguimiento.leads.lock().unwrap().len(), 1);
         assert_eq!(

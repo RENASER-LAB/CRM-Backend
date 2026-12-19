@@ -8292,7 +8292,7 @@
         ],
         "operationId": "registrarseEnLanding",
         "summary": "El receptor único de registro",
-        "description": "Sin sesión. 202 con el mismo cuerpo exista o no la persona. Sin la casilla marcada o con otra versión del consentimiento: 422 y nada se guarda. 404 uniforme. 413 de 16 KB. 429 con `Retry-After`. 409 `registro_nuevo` si cambió el teléfono con el mismo `registro_id`.",
+        "description": "Sin sesión. 202 con el estado del envío, independientemente de que exista la persona. Un reintento idéntico conserva el estado inicial. Sin la casilla marcada o con otra versión del consentimiento: 422 y nada se guarda. 404 uniforme. 413 de 16 KB. 429 con `Retry-After`. 409 `registro_nuevo` si cambió el teléfono con el mismo `registro_id`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/CodigoPublico"
@@ -8311,7 +8311,7 @@
         },
         "responses": {
           "202": {
-            "description": "Hecho.",
+            "description": "Solo un envío completo pendiente de revisión manual devuelve revision. El sitio omite pago, boleto y conversiones. Los demás envíos aceptados devuelven recibido.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18162,7 +18162,10 @@
         "properties": {
           "estado": {
             "type": "string",
-            "const": "recibido"
+            "enum": [
+              "recibido",
+              "revision"
+            ]
           }
         },
         "required": [

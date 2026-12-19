@@ -46,3 +46,31 @@ Tras los hallazgos del revisor se repitieron las comprobaciones sobre los cambio
 Con los controles restaurados, `cargo test --locked -p generador-application -p generador-domain -p campanas-domain -p campanas-application -p architecture-tests` pasó 81 pruebas. `cargo test --locked -p crm-api --test campanas -- --nocapture` pasó las 8 pruebas con los mismos topes de la primera ronda. `cargo test --locked -p crm-api --test contrato` pasó 7 pruebas. Los tres comandos terminaron en 0. La hoja del editor se identifica con `data-rn-ajustes` para la comprobación de destinos de 033 y 036.
 
 La segunda ejecución de `scripts/verificar.sh --rapido` terminó en 0 con los mismos avisos previos. No se ejecutó aún la verificación completa ni el recorrido E2E.
+
+## Tercera revisión
+
+La decisión de Ricardo para la transición reemplaza el rechazo por falta de historial de la revisión anterior. Los envíos completos sin regla comprobable quedan pendientes de revisión manual. Los identificadores incompatibles registrados siguen siendo inválidos.
+
+Pruebas locales de la rama `feature/b4-editor` hasta `d2320e2`, con las mismas condiciones y otra base desechable. El catálogo reproduce el rechazo de datos de salud, religión, cuenta e IBAN y conserva las tarjetas de presentación en [cuestionario.rs](../../modules/generador/application/src/cuestionario.rs#L168). La primera ejecución de `cargo test --locked -p generador-application el_filtro_se_aplica` falló en 101 por devolver cero avisos ante diabetes. El mismo comando pasó en 0 con el catálogo.
+
+[La transición HTTP](../../apps/api/tests/campanas/editor_local.rs#L442) prepara una retirada anterior a la auditoría sobre el ZIP del generador y cambia el filtro activo. El primer registro conserva la descalificación anterior y el puntaje cero. Alterar el comentario del ZIP o retirar el archivo deja una única inscripción completa con las tres respuestas y ambos resultados nulos aun tras el reintento. La calificación y el puntaje enviados por el navegador no se aplican. `cargo test --locked -p crm-api --test campanas generador_local -- --nocapture` terminó en 0 y conservó los topes medidos.
+
+El [lector del paquete](../../modules/campanas/outbound/src/historial.rs#L158) comprueba la huella del registro de Archivos, el informe interno, la campaña y las preguntas. La [lectura de la huella](../../modules/archivos/application/tests/casos.rs#L391) rechaza un identificador de otra empresa. `cargo test --locked -p campanas-outbound --lib regla_solo` y `cargo test --locked -p archivos-application -p architecture-tests` terminaron en 0.
+
+El commit `4ebd727` contiene la adaptación local de `Cargo.lock`. `cargo tree --offline -p campanas-outbound -i scraper` informó 0.29.0. Cada una de las 24 dependencias añadidas coincide en versión y suma de comprobación con `460356e`. En la integración se conservan las excepciones aprobadas de `5c9c134` y el árbol completo de 033 y 035.
+
+Al retirar de una en una las comprobaciones de empresa, código y huella, los tres comandos siguientes fallaron en 101.
+
+- `cargo test --locked -p archivos-application --test casos leer_con_huella` en `modules/archivos/application/tests/casos.rs:403`.
+- `cargo test --locked -p campanas-outbound --lib regla_solo` en `modules/campanas/outbound/src/historial.rs:213`, al aceptar un código incorrecto.
+- `cargo test --locked -p crm-api --test campanas generador_local` en `apps/api/tests/campanas/editor_local.rs:507`, al devolver 404 en vez de conservar el envío sin calificar al alterar el ZIP.
+
+Con los controles restaurados pasaron en 0 la prueba de paquete, las 97 pruebas de `cargo test --locked -p archivos-application -p architecture-tests -p generador-application -p campanas-domain -p campanas-application`, las 8 de `cargo test --locked -p crm-api --test campanas -- --nocapture`, las 7 de `cargo test --locked -p crm-api --test contrato` y `scripts/verificar.sh --rapido`.
+
+## Cuarta revisión
+
+Al retirar la comparación con la decisión inicial, `cargo test --locked -p captacion-application --test receptor reintento_con_regla` devolvió 101 con `RegistroNuevo` en `receptor.rs:596`. Si se permite Sí o No como etiqueta, `cargo test --locked -p generador-application` falló en 101 en `cuestionario.rs:188` por faltar el aviso. Restauradas las dos correcciones pasaron las 26 pruebas de `cargo test --locked -p generador-application -p captacion-application`. También terminaron en 0 las 8 de `cargo test --locked -p crm-api --test campanas -- --nocapture` y la verificación rápida. La prueba HTTP cambia la disponibilidad del paquete entre dos intentos con un mismo UUID.
+
+## Revisión manual en el sitio
+
+Antes del cambio, `cargo test --locked -p crm-api --test campanas generador_local` salió en 101 al recibir `recibido` en vez de `revision` en `apps/api/tests/campanas/editor_local.rs:518`. Tras el cambio, el receptor distingue el completo manual en `modules/captacion/application/src/registro.rs:422`. El adaptador lo comunica en `modules/captacion/inbound/src/lib.rs:192`. La prueba de `apps/api/tests/campanas/editor_local.rs:522` verifica el cuerpo exacto con un teléfono nuevo y uno existente, tanto en la primera entrega como al reintentarla. Pasaron en 0 las 24 pruebas de `cargo test --locked -p captacion-application`, las 8 de campañas y 7 de contrato de `cargo test --locked -p crm-api --test campanas --test contrato` y `scripts/verificar.sh --rapido`. El agente principal integra el mensaje del sitio nativo y coordina la revisión y las verificaciones completas.

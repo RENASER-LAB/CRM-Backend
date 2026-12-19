@@ -1,7 +1,7 @@
 //! Adaptador HTTP del receptor único de registro (plan §9): `POST /l/{codigo}/registro`, sin sesión y fuera de `exigir_sesion`.
 //! Lee el contrato único (tope de cuerpo de 16 KB: 413), saca la IP de la conexión o del proxy configurado (nunca del cuerpo)
-//! y el dominio de `Origin`, llama a [`RecibirRegistros::recibir`] y responde siempre lo mismo: 202 con un cuerpo fijo exista o no
-//! la persona; 404 uniforme; 422 con el campo; 429 con `Retry-After`; y 409 `registro_nuevo`, la única excepción.
+//! y el dominio de `Origin`, llama a [`RecibirRegistros::recibir`] y responde 202 con el estado del envío, independiente del
+//! contacto. Conserva 404 uniforme; 422 con el campo; 429 con `Retry-After`; y 409 `registro_nuevo`, la única excepción.
 
 use axum::extract::{ConnectInfo, DefaultBodyLimit, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
@@ -189,11 +189,7 @@ async fn recibir<R: RecibirRegistros>(
         dominio,
     };
     match r.registros.recibir(pedido).await {
-        Ok(()) => (
-            StatusCode::ACCEPTED,
-            Json(serde_json::json!({"estado": "recibido"})),
-        )
-            .into_response(),
+        Ok(estado) => (StatusCode::ACCEPTED, Json(serde_json::json!({"estado": estado}))).into_response(),
         Err(ErrorRecepcion::NoExiste) => ErrorHttp::no_existe("No existe.").into_response(),
         Err(ErrorRecepcion::SinCasilla) => invalido(
             "acepta_privacidad",

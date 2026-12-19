@@ -17,3 +17,7 @@ Para recuperar por clave un pedido de imágenes se usa `GET campanas/{c}/generac
 El objeto de ajustes tiene versión de formato 1, distinta de la versión de la campaña. Contiene `tema` y hasta 800 `reglas` ordenadas. Cada regla incluye id estable de hasta 40 caracteres, página, dispositivo, selector de hasta 400, etiqueta opcional de hasta 120 y al menos una propiedad. Los valores admiten hasta 80 caracteres. También rige el tope HTTP actual de 64 KiB. Las propiedades y variables siguen el contrato de origen citado en [fuentes](../research.md).
 
 Errores previstos según el caso. 401 sin sesión, 403 sin permiso, 404 para recursos inexistentes o ajenos, 409 por conflicto de versión o estado, 422 por dato inválido y 503 si la generación local está deshabilitada. Aplicar las comprobaciones de empresa activa de B1. Los archivos privados no se almacenan en cachés compartidas.
+
+### Recepción de una campaña anterior
+
+`POST /l/{codigo}/registro` devuelve 202 con `{"estado":"revision"}` solo para un envío completo que el servidor guardó sin poder verificar la regla de la versión publicada. El sitio muestra «Recibimos tus datos. Tu registro está pendiente de revisión» y omite pago, boleto y conversiones. Los demás envíos aceptados, incluidos los parciales y ensayos, conservan `{"estado":"recibido"}`. La respuesta no distingue entre un contacto nuevo y uno existente. Un reintento idéntico conserva el estado original.

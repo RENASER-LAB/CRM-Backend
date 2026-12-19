@@ -480,7 +480,8 @@ pub(super) async fn transicion(
     for (telefono, estado, esperado) in [
         ("944111001", "vigente", (Some(false), Some(0))),
         ("944111002", "alterado", (None, None)),
-        ("944111003", "ausente", (None, None)),
+        // Seguridad: el mismo teléfono ya registrado tampoco revela la existencia del contacto.
+        ("944111001", "ausente", (None, None)),
     ] {
         if estado == "alterado" {
             let mut cambio = bytes.clone();
@@ -513,6 +514,12 @@ pub(super) async fn transicion(
             }
             let (s, r, _) = pedir_como(app, None, Method::POST, &receptor, Some(cuerpo.clone())).await;
             assert_eq!(s, StatusCode::ACCEPTED, "{estado} {intento} {r}");
+            let respuesta = if esperado.0.is_none() {
+                "revision"
+            } else {
+                "recibido"
+            };
+            assert_eq!(r, json!({"estado":respuesta}), "{estado} {intento}");
         }
         let mut tx = plataforma::bd::transaccion_de(pool, empresa).await.unwrap();
         let filas:Vec<(Option<bool>,Option<i32>,i64)>=sqlx::query_as(

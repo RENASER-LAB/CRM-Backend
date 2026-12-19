@@ -34,3 +34,11 @@ La [evidencia local](evidencia.md) distingue las comprobaciones ya ejecutadas de
 ## Orden y dependencias
 
 T001 → T002 → T003–T005 → T006–T008 → T009–T010 → T011 → T012. El primer recorrido demostrable es guardar y regenerar con ajustes. La revisión de 033 y el montaje de B5 pueden prepararse en sus carpetas mientras se implementa cada recorrido. La integración de 033 en T005 requiere el mapa final del kit. B5 conserva el montaje por separado. Los turnos de compilación usan `pesado.sh`.
+
+## Revisiones de 034, editor_b4
+
+- [x] T013 Limitar las propuestas a preguntas permitidas y demostrar que se descartan las indicaciones sensibles con aviso.
+- [x] T014 Verificar procedencia, campaña, archivo aprobado y preguntas de la versión previa. Probar recuperación de la regla y conservación sin calificar para revisión manual.
+- [x] T015 Ejecutar por turno pruebas de rechazo, unidad, integración, contrato, arquitectura y verificación rápida. Adjuntar evidencia y traspaso del lock.
+- [x] T016 Reservar Sí y No para opciones y probar el mismo UUID tras perder y recuperar el ZIP, con fila abierta o cerrada.
+- [x] T017 Diferenciar la revisión manual en el 202 para completos y reintentos. Probar que el estado no depende de la existencia del contacto.
