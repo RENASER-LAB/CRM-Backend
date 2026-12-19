@@ -17,8 +17,8 @@ pub struct FechaConOfertaVencida {
 /// Buscar las fechas con ofertas vencidas sin atender (lado de los comandos: lo usa solo el trabajo de ofertas).
 pub trait BuscarOfertasVencidas: Send + Sync {
     /// Hasta `tope` fechas donde alguna oferta venció a `ahora` o antes y, desde que venció, no se hizo otra oferta en esa
-    /// fecha. Primero las que vencieron hace menos. No dice si hay cupo: eso lo decide `ofrecer_siguiente` con la fecha
-    /// bloqueada.
+    /// fecha. Recorre los lotes desde el vencimiento más reciente y vuelve a empezar al llegar al final.
+    /// Solo `ofrecer_siguiente` decide si hay cupo bajo el bloqueo de la fecha.
     fn fechas_con_ofertas_vencidas(
         &self,
         ahora: OffsetDateTime,

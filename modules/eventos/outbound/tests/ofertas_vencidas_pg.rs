@@ -174,3 +174,48 @@ async fn el_trabajador_no_puede_escribir_la_lista_ni_ver_otras_tablas() {
         assert_eq!(n, 0, "el trabajador no ve eventos.{tabla}");
     }
 }
+
+/// Reproduce #72 con páginas de una fecha. Dos ofertas vencen a la vez y la primera sigue pendiente entre pasadas.
+#[tokio::test]
+async fn el_buscador_avanza_aunque_la_primera_fecha_siga_pendiente() {
+    // Aceptación: 020-E12
+    let Some(b) = bases().await else { return };
+    let (_, a) = con_oferta(&b).await;
+    let (_, otra) = con_oferta(&b).await;
+    let buscador = OfertasVencidasPg::nuevo(b.app.clone());
+    let pendientes = encontradas(&b, 22, &[a.empresa, otra.empresa]).await;
+    assert_eq!(pendientes.len(), 2);
+    let total = buscador
+        .fechas_con_ofertas_vencidas(hora(22), u16::MAX)
+        .await
+        .unwrap()
+        .len();
+    let mut vistas = Vec::new();
+    // Otras pruebas pueden crear y atender fechas mientras recorremos el lote.
+    let copia = buscador.clone();
+    for turno in 0..(2 * total + 10) {
+        // Las copias del mismo trabajador comparten la posición. Un lote de cero no debe borrarla.
+        let lector = if turno % 2 == 0 { &buscador } else { &copia };
+        assert!(
+            lector
+                .fechas_con_ofertas_vencidas(hora(22), 0)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let pagina = lector.fechas_con_ofertas_vencidas(hora(22), 1).await.unwrap();
+        assert!(pagina.len() <= 1);
+        if let Some(f) = pagina.first().filter(|f| pendientes.contains(f)) {
+            vistas.push(*f);
+        }
+        if vistas.len() == 3 {
+            break;
+        }
+    }
+    assert_eq!(vistas.len(), 3, "el recorrido debe reiniciarse");
+    assert_ne!(
+        vistas[0], vistas[1],
+        "el primer lote no puede bloquear el segundo"
+    );
+    assert_eq!(vistas[0], vistas[2]);
+}
