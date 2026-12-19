@@ -41,9 +41,20 @@ pub(crate) fn compatibilidad(c: &crate::VistaCampana, l: &crate::VistaLanding) -
     )
 }
 
+/// El paquete guarda su estilo. Las reglas del editor afectan la próxima generación, no el material de la campaña.
+fn material_de_campana(material: &str) -> String {
+    let Ok(serde_json::Value::Object(mut datos)) = serde_json::from_str(material) else {
+        return material.to_owned();
+    };
+    if datos.remove("ajustes").is_none() {
+        return material.to_owned();
+    }
+    serde_json::Value::Object(datos).to_string()
+}
+
 /// Une la ficha y el material validado por el generador. Ni las fotos ni las respuestas se guardan en auditoría.
 pub(super) fn huella_del_kit(c: &crate::VistaCampana, l: &crate::VistaLanding, material: &str) -> String {
-    let datos = format!("{}|{material}", compatibilidad(c, l));
+    let datos = format!("{}|{}", compatibilidad(c, l), material_de_campana(material));
     campanas_domain::huella_de(
         &datos,
         l.datos.registro,
@@ -168,4 +179,21 @@ pub(super) async fn verificar(
         return Err(ErrorDeCampanas::Version);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::material_de_campana;
+
+    /// Los ajustes de presentación no invalidan la alternativa, el precio y las fotos sí.
+    #[test]
+    fn solo_se_separa_el_estilo_del_editor() {
+        // Aceptación: 037-R4
+        let original = r#"{"fotos":["uno"],"precio":50}"#;
+        let ajustado = r#"{"ajustes":{"tema":{"color":"azul"}},"fotos":["uno"],"precio":50}"#;
+        assert_eq!(material_de_campana(ajustado), original);
+        for cambio in [ajustado.replace("50", "60"), ajustado.replace("uno", "dos")] {
+            assert_ne!(material_de_campana(&cambio), original);
+        }
+    }
 }
