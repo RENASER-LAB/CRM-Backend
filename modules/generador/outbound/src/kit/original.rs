@@ -152,6 +152,13 @@ fn portada_desde_campanas() -> Result<(), String> {
     assert!(!html.contains("Registro desde las") && !html.contains("cierre a las"));
     assert!(!html.contains("data-seccion=\"galeria\""));
     assert!(!html.contains("data-seccion=\"ubicacion\""));
+    let campos = textos.as_object_mut().unwrap();
+    for nombre in ["galeria", "video", "ponentes"] {
+        campos.remove(nombre);
+    }
+    campos["entrada"].as_object_mut().unwrap().remove("incluye");
+    let breve = json!({"portada":textos}).to_string();
+    redaccion::aplicar(&mut c, &breve, 2026).unwrap();
     c["sesiones"] = json!([]);
     c["video"] = Value::Null;
     c["registro"] = "formulario".into();
@@ -159,7 +166,16 @@ fn portada_desde_campanas() -> Result<(), String> {
     let corto = renderizar(&c, &Default::default())?;
     let html = String::from_utf8_lossy(&corto["index.html"]);
     assert_eq!(html.matches("data-seccion=\"registro\"").count(), 1);
-    assert!(!html.contains("data-seccion=\"video\""));
+    for ausente in [
+        "data-seccion=\"video\"",
+        "#experiencia",
+        "entrada__incluye",
+        "data-seccion=\"ponentes\"",
+    ] {
+        assert!(!html.contains(ausente), "{ausente}");
+    }
+    textos["entrada"]["precio"] = "100".into();
+    assert!(redaccion::aplicar(&mut c, &json!({"portada":textos}).to_string(), 2026).is_err());
     Ok(())
 }
 

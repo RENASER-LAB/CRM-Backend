@@ -42,7 +42,7 @@
     <div class="acciones">
       {{ BotonRegistro() }}
       <span data-kit="cta" data-rn-si="pasado" class="rn-pasado">Este encuentro ya se realizó.</span>
-      {% if c.videos or c.video or c.video_externo %}<a class="alq-enlace" href="#experiencia">Ver la experiencia
+      {% if c.original.video and (c.videos or c.video or c.video_externo) %}<a class="alq-enlace" href="#experiencia">Ver la experiencia
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
       </a>{% endif %}
     </div>
@@ -118,7 +118,7 @@
 
 {# El mosaico reserva cuatro posiciones. La quinta imagen sirve de póster local y el enlace requiere un clic. #}
 {% macro ExperienciaOriginal(galeria, video) %}
-{% if c.fotos %}
+{% if galeria and c.fotos %}
 <section data-seccion="galeria" class="alq-sec galeria">
   <div class="alq-dentro">
     <h2 class="alq-h2">{{ galeria.titulo }}</h2>
@@ -136,7 +136,7 @@
   </div>
 </section>
 {% endif %}
-{% if c.videos or c.video or c.video_externo %}
+{% if c.original.video and (c.videos or c.video or c.video_externo) %}
 <section data-seccion="video" id="experiencia" class="alq-sec video">
   <div class="alq-dentro video__grid">
     <div class="video__cabeza">
@@ -169,7 +169,7 @@
       <article class="entrada">
         <div class="entrada__cabeza"><h3>{{ c.producto }}</h3></div>
         <p class="entrada__precio"><span data-kit-dato="precio">{{ c.precio }}</span></p>
-        {{ ListaOriginal(entrada.incluye, 'si', 'entrada__incluye') }}
+        {% if entrada.incluye %}{{ ListaOriginal(entrada.incluye, 'si', 'entrada__incluye') }}{% endif %}
         <a data-kit="plan" data-rn-si="activo" data-rn-registro data-rn-clic="registro" href="{{ destino }}"
            class="rn-boton alq-boton rn-boton--secundario">Comprar {{ c.producto|replace('Entrada ', '') }}</a>
       </article>
@@ -249,7 +249,7 @@
   <main id="top">
     {{ CartelOriginal(s) }}
     {{ PresentacionOriginal(o.problema, o.publico, o.metodo) }}
-    {{ PonentesOriginales() }}
+    {% if o.ponentes and c.ponentes %}{{ PonentesOriginales() }}{% endif %}
     {{ ExperienciaOriginal(o.galeria, o.video) }}
     {% if c.sesiones|length > 1 %}{{ Sesiones() }}{% endif %}
     {{ Cifras() }}{{ Testimonios() }}

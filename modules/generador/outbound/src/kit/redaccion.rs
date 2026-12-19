@@ -24,21 +24,27 @@ pub(crate) fn aplicar(c: &mut Value, indicaciones: &str, anio: i32) -> Result<()
     );
     let mut portada = documento["portada"].take();
     let campos = portada.as_object().ok_or(ERROR)?;
-    if campos.len() != 10
-        || ![
-            ("pregunta", ""),
-            ("problema", "titulo texto antes enfasis despues destacado"),
-            ("publico", "titulo para exclusion excepto"),
-            ("metodo", "titulo texto lista"),
-            ("ponentes", ""),
-            ("galeria", "titulo rotulos"),
-            ("video", "titulo texto"),
-            ("entrada", "titulo texto incluye"),
-            ("preguntas", "titulo reserva respuesta llegada indicacion"),
-            ("cierre", "titulo texto"),
-        ]
-        .into_iter()
-        .all(|(nombre, claves)| seccion(&portada[nombre], claves))
+    let modelo = [
+        ("pregunta", ""),
+        ("problema", "titulo texto antes enfasis despues destacado"),
+        ("publico", "titulo para exclusion excepto"),
+        ("metodo", "titulo texto lista"),
+        ("ponentes", ""),
+        ("galeria", "titulo rotulos"),
+        ("video", "titulo texto"),
+        ("entrada", "titulo texto incluye"),
+        ("preguntas", "titulo reserva respuesta llegada indicacion"),
+        ("cierre", "titulo texto"),
+    ];
+    if campos
+        .keys()
+        .any(|clave| !modelo.iter().any(|(nombre, _)| clave == nombre))
+        || !modelo
+            .into_iter()
+            .all(|(nombre, claves)| match campos.get(nombre) {
+                Some(datos) => seccion(datos, claves),
+                None => matches!(nombre, "ponentes" | "galeria" | "video"),
+            })
     {
         return Err(ERROR);
     }
@@ -53,13 +59,19 @@ fn seccion(valor: &Value, claves: &str) -> bool {
     if claves.is_empty() {
         return frase(valor);
     }
-    valor
-        .as_object()
-        .is_some_and(|datos| datos.len() == claves.split_whitespace().count())
+    let Some(datos) = valor.as_object() else {
+        return false;
+    };
+    datos
+        .keys()
+        .all(|k| claves.split_whitespace().any(|clave| k == clave))
         && claves.split_whitespace().all(|clave| match clave {
-            "para" | "excepto" | "lista" | "rotulos" | "incluye" => valor[clave]
-                .as_array()
-                .is_some_and(|elementos| !elementos.is_empty() && elementos.iter().all(frase)),
+            "incluye" if !datos.contains_key(clave) => true,
+            "para" | "excepto" | "lista" | "rotulos" | "incluye" => {
+                valor[clave].as_array().is_some_and(|elementos| {
+                    (clave == "incluye" || !elementos.is_empty()) && elementos.iter().all(frase)
+                })
+            }
             _ => frase(&valor[clave]),
         })
 }
