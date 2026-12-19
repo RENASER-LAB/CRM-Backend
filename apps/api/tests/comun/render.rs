@@ -79,6 +79,9 @@ pub async fn direccion() -> String {
         .route(
             "/pagina/capturar",
             post(move |Json(p): Json<Value>| async move {
+                if p["referencia"] == "alquimiayriqueza" {
+                    return Json(json!({"ronda":p["ronda"],"vistas":[],"casos":[]}));
+                }
                 assert!(matches!(
                     p["referencia"].as_str(),
                     Some("ejemplo" | "sistemadealtorendimientorenaser" | "renaserexperiencejulioaqp")

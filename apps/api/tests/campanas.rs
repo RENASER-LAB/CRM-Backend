@@ -1288,7 +1288,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     let mut tx = plataforma::bd::transaccion_de(&pool, empresa).await.unwrap();
     sqlx::query(
         "INSERT INTO anuncios.recursos (empresa_id,marca_id,tipo,nombre,tiene_permiso)
-        VALUES ($1,$2,'referencia','ejemplo',true),($1,$2,'referencia','privada',false),
+        VALUES ($1,$2,'referencia','alquimiayriqueza',true),($1,$2,'referencia','ejemplo',true),($1,$2,'referencia','privada',false),
         ($1,$2,'referencia','sistemadealtorendimientorenaser',true),($1,$2,'referencia','renaserexperiencejulioaqp',true)",
     )
     .bind(empresa.valor())
@@ -1552,6 +1552,40 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     .unwrap();
     assert_eq!(entregas, 1);
     tx.commit().await.unwrap();
+    // Aceptación: 033-R7. Un molde autorizado sin captura permite entregar sin comparación de parecido.
+    let (s, sin_molde, _) = pedir_como(
+        &app,
+        Some(&e.admin),
+        Method::POST,
+        &ruta,
+        Some(json!({"clave":Uuid::now_v7(),"ponentes":[ponente["id"]],
+                    "referencias":[{"referencia":"alquimiayriqueza","modo":"modelo"}]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{sin_molde}");
+    let resultado = esperar_generacion(
+        &app,
+        &e.admin,
+        &format!("{ruta}/{}", sin_molde["id"].as_str().unwrap()),
+    )
+    .await;
+    assert_eq!(resultado["estado"], "terminado", "{resultado}");
+    assert!(
+        resultado["avisos"]
+            .to_string()
+            .contains("Se omitió la comparación")
+    );
+    let (_, contenido) = crudo(
+        &app,
+        Method::GET,
+        &format!("{c}/landing/descargar"),
+        None,
+        Some(&e.admin),
+        vec![],
+    )
+    .await;
+    assert!(contenido.contains(r#""id":"molde""#));
+    assert!(!contenido.contains("molde-390.png") && !contenido.contains(r#""id":"parecido""#));
     comprobar_fotos(&app, &pool, &dir, &e, &ruta, &ponente).await;
     cerrar.send(true).unwrap();
     trabajador.unwrap().await.unwrap();

@@ -76,10 +76,7 @@ impl<C: ParaGenerar> Ensayo<'_, C> {
                     }
                 }
                 Err(_) if molde == Some(clave) => {
-                    return Err(Error::Dato(
-                        "referencias",
-                        "No se pudo abrir el molde del catálogo.",
-                    ));
+                    avisos.push("No se pudo capturar el molde autorizado. Se omitió la comparación.".into());
                 }
                 Err(_) => avisos.push("No se pudo capturar una referencia de la marca.".into()),
             }
@@ -96,7 +93,21 @@ impl<C: ParaGenerar> Ensayo<'_, C> {
     ) -> Result<Vec<u8>, Error> {
         // Se reserva tiempo para ambas correcciones y el ZIP incluso si el navegador deja de responder.
         let (molde, fichas, primera) = tokio::time::timeout(std::time::Duration::from_secs(100), async {
-            let (molde, fichas) = self.referencias(avisos).await?;
+            let (molde, fichas) = match tokio::time::timeout(
+                std::time::Duration::from_secs(35),
+                self.referencias(avisos),
+            )
+            .await
+            {
+                Ok(datos) => datos?,
+                Err(_) => {
+                    avisos.push(
+                        "Se agotó el tiempo para capturar referencias. Se omite la comparación con ellas."
+                            .into(),
+                    );
+                    (None, Vec::new())
+                }
+            };
             let primera = disenar([Propuesta::Escrita(fuentes)], |f| self.medir(f), avisos).await?;
             Ok::<_, Error>((molde, fichas, primera))
         })
@@ -123,6 +134,18 @@ impl<C: ParaGenerar> Ensayo<'_, C> {
                     );
                 }
             }
+        } else if self.contexto["referencias"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|r| r["modo"] == "modelo")
+        {
+            candidata.controles.observar(
+                "molde",
+                "landing",
+                false,
+                "No se pudo capturar el molde autorizado. Se omitió la comparación.",
+            );
         } else {
             let previo = self
                 .servidor
