@@ -35,30 +35,25 @@ pub struct Propuesta {
     pub avisos: Vec<String>,
 }
 
-/// El panel de origen excluye preguntas de salud, religión y datos de pago antes de validar.
-fn sensible(texto: &str) -> bool {
-    let texto = texto.to_lowercase().replace('é', "e").replace('ó', "o");
+/// El simulador solo añade preguntas de este catálogo. Ningún fragmento libre se devuelve como sugerencia.
+fn permitida(texto: &str) -> bool {
+    let texto = texto.to_lowercase().replace('ó', "o");
     let texto = texto.split_whitespace().collect::<Vec<_>>().join(" ");
-    // Una tarjeta de presentación es material del taller. Otras tarjetas pueden pedir datos de pago.
-    let texto = texto
-        .replace("tarjeta de presentacion", "")
-        .replace("tarjetas de presentacion", "");
-    [
-        "salud",
-        "enfermedad",
-        "alerg",
-        "diagnostic",
-        "medicament",
-        "religi",
-        "iglesia",
-        "tarjeta",
-        "cvv",
-        "cuenta bancaria",
-        "número de cuenta",
-        "numero de cuenta",
-    ]
-    .iter()
-    .any(|palabra| texto.contains(palabra))
+    matches!(
+        texto.trim_start_matches('¿').trim_end_matches('?'),
+        "tu nombre"
+            | "tu whatsapp"
+            | "como te enteraste del evento"
+            | "qué te gustaría aprender en el taller"
+            | "puedes asistir a la sesion"
+            | "es tu primer taller"
+            | "tienes tarjeta de presentacion"
+            | "tienes tarjetas de presentacion"
+            | "traerás tarjeta de presentacion"
+            | "traerás tarjetas de presentacion"
+            | "sí"
+            | "no"
+    )
 }
 
 /// Simula la salida del modelo local con cuatro pasos y una pregunta opcional del equipo.
@@ -103,9 +98,10 @@ fn simular(indicaciones: &str) -> Vec<Pregunta> {
 fn limpiar(mut preguntas: Vec<Pregunta>, filtro: bool) -> Propuesta {
     let mut avisos = vec![];
     preguntas.retain(|p| {
-        let excluir = sensible(&p.etiqueta) || p.opciones.iter().any(|o| sensible(&o.texto));
+        let excluir = !permitida(&p.etiqueta) || p.opciones.iter().any(|o| !permitida(&o.texto));
         if excluir {
-            avisos.push("Se omitió una pregunta sobre salud, religión o datos de pago.".into());
+            avisos
+                .push("Se omitió una pregunta fuera del catálogo para evitar pedir datos sensibles.".into());
         }
         !excluir
     });
@@ -172,6 +168,10 @@ mod pruebas {
     fn el_filtro_se_aplica_despues_de_excluir_datos_sensibles() {
         // Seguridad: el texto rechazado no vuelve en las preguntas ni en los avisos.
         for texto in [
+            "¿Tienes diabetes?",
+            "Indica tu IBAN",
+            "¿Cuál es tu fe?",
+            "¿Traerás tarjetas de presentación? Indica el código de seguridad.",
             "Salud",
             "¿Religión?",
             "¿Número de cuenta?",
@@ -192,6 +192,7 @@ mod pruebas {
             );
         }
         for texto in [
+            "¿Es tu primer taller?",
             "¿Tienes tarjeta de presentación?",
             "¿Traerás tarjetas de presentacion?",
         ] {

@@ -207,8 +207,12 @@ pub(super) async fn preguntas(
     assert!(!p["intro"]["texto"].as_str().unwrap().is_empty());
     assert_eq!(p["preguntas"][0]["tipo"], "nombre");
     assert_eq!(p["preguntas"][1]["tipo"], "whatsapp");
+    assert_eq!(p["preguntas"][4]["etiqueta"], "¿Es tu primer taller?");
     assert!(!p.to_string().contains("\"descalifica\":true"));
     for (texto, esperado) in [
+        ("¿Tienes diabetes?", StatusCode::OK),
+        ("¿Cuál es tu IBAN?", StatusCode::OK),
+        ("¿Tarjeta de presentación y CVV?", StatusCode::OK),
         ("¿Tu número de cuenta?", StatusCode::OK),
         ("¿Tienes alergias?", StatusCode::OK),
         ("¿Tu tarjeta de crédito?", StatusCode::OK),
