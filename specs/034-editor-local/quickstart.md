@@ -9,4 +9,4 @@ Usar el worktree de la pieza, una base desechable de PostgreSQL 18, Keycloak y c
 5. Para cada prueba de seguridad, retirar temporalmente la protección en local, observar el fallo esperado, restaurar y repetir. Conservar comando, código de salida y ubicación sin datos sensibles. Medir consultas por ruta en `apps/api/tests/sentencias.rs` y comprobar el contrato en `apps/api/tests/contrato.rs`.
 6. Tras revisión independiente ejecutar `~/.config/renaser-e2e/herramientas/pesado.sh scripts/verificar.sh` y después `~/.config/renaser-e2e/herramientas/pesado.sh scripts/e2e.sh`. Ambos deben salir en 0 sin filtrar la salida. Revisar los registros, la captura de cada pantalla y el consentimiento antes de pedir la aprobación visual.
 
-Esta guía describe resultados esperados. No se han ejecutado pruebas de la funcionalidad.
+Consultar la [evidencia de implementación](evidencia.md) para distinguir las pruebas ejecutadas de los pasos pendientes.

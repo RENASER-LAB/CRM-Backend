@@ -21,13 +21,15 @@
 
 ## US2 · Cuestionario y textos (P2)
 
-- [ ] T009 [US2] Proponer con texto simulado en `modules/generador/application/src/cuestionario.rs` y validar mediante campañas. Comprobar 034-R4 y 034-R8 con filtro y sin él, exclusiones, propuesta inválida y ningún cambio en el cuestionario guardado.
+- [x] T009 [US2] Proponer con texto simulado en `modules/generador/application/src/cuestionario.rs` y validar mediante campañas. Comprobar 034-R4 y 034-R8 con filtro y sin él, exclusiones, propuesta inválida y ningún cambio en el cuestionario guardado.
 - [ ] T010 [US2] Copiar las preguntas activas por el flujo de guardado de `modules/campanas/outbound/src/escritura.rs`. Probar 034-R5 y 034-R8 en `apps/api/tests/campanas/editor_local.rs` con origen ajeno, identificadores nuevos, respuestas previas, versión, consentimiento conservado y revisión pendiente.
 
 ## Entrega y evidencia
 
-- [ ] T011 Integrar por turno las rutas en `docs/api/openapi.json`, `apps/api/tests/contrato.rs` y `apps/api/tests/sentencias.rs`. Medir cada ruta, demostrar los rechazos de seguridad fallando y restaurados, y añadir el recorrido de la 034 en `scripts/e2e.sh`. Acreditar los ocho escenarios con `scripts/aceptacion.sh`.
+- [x] T011 Integrar por turno las rutas en `docs/api/openapi.json`, el contrato de `apps/api/tests/contrato.rs` y la medición de `apps/api/tests/campanas/editor_local.rs`. Medir cada ruta, demostrar los rechazos de seguridad fallando y restaurados, y añadir el recorrido de la 034 en `scripts/e2e.sh`. Acreditar los ocho escenarios con `scripts/aceptacion.sh`.
 - [ ] T012 Solicitar la revisión independiente contra `specs/034-editor-local/spec.md`, después verificación completa y E2E según [guía](quickstart.md). Registrar comandos, salidas, archivo y línea, y solicitar a Ricardo la aprobación visual de cualquier diferencia.
+
+La [evidencia local](evidencia.md) distingue las comprobaciones ya ejecutadas de la revisión conjunta, incluida la cobertura pendiente de T005, T008 y T010.
 
 ## Orden y dependencias
 

@@ -12,6 +12,8 @@ Rutas con sesión bajo `/v1/empresas/{empresa_id}`. Las abreviaturas `{c}` y `{t
 | GET `campanas/{c}/generaciones/{t}` | `campanas:ver` | Conserva la ficha existente. Para fotos, informa qué propuestas produjo el trabajo. La vista previa privada de una foto se pide en la misma ruta mediante el parámetro `archivo`, con sesión, control de pertenencia al resultado y permiso para generar. |
 | POST `campanas/{c}/fotos-ia/{archivo}/aprobar` | `landings:generar` | Recibe el identificador del trabajo y devuelve el recurso aprobado. Repetir devuelve el mismo recurso. |
 
+Para recuperar por clave un pedido de imágenes se usa `GET campanas/{c}/generaciones?clave={clave}&imagen=true`. Sin `imagen` se recupera la página.
+
 El objeto de ajustes tiene versión de formato 1, distinta de la versión de la campaña. Contiene `tema` y hasta 800 `reglas` ordenadas. Cada regla incluye id estable de hasta 40 caracteres, página, dispositivo, selector de hasta 400, etiqueta opcional de hasta 120 y al menos una propiedad. Los valores admiten hasta 80 caracteres. También rige el tope HTTP actual de 64 KiB. Las propiedades y variables siguen el contrato de origen citado en [fuentes](../research.md).
 
 Errores previstos según el caso. 401 sin sesión, 403 sin permiso, 404 para recursos inexistentes o ajenos, 409 por conflicto de versión o estado, 422 por dato inválido y 503 si la generación local está deshabilitada. Aplicar las comprobaciones de empresa activa de B1. Los archivos privados no se almacenan en cachés compartidas.
