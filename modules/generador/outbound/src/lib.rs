@@ -129,7 +129,11 @@ impl<
             p.precio_centimos / 100,
             p.precio_centimos % 100
         ));
-        let ponentes = self.anuncios.autorizados(d.empresa, c.marca, &s.ponentes).await?;
+        let medios = self
+            .anuncios
+            .medios(d.empresa, c.marca, &s.videos, &s.ponentes)
+            .await?;
+        let ponentes = medios.ponentes;
         if ponentes.iter().map(|p| p.id).ne(s.ponentes.iter().copied()) {
             return Err(Error::Dato(
                 "ponentes",
@@ -164,32 +168,30 @@ impl<
                     .collect(),
             );
         }
-        if !s.videos.is_empty() || !s.referencias.is_empty() {
-            let medios = self.anuncios.medios(d.empresa, c.marca, &s.videos).await?;
-            if medios
-                .videos
-                .iter()
-                .map(|(id, _)| *id)
-                .ne(s.videos.iter().copied())
-            {
-                return Err(Error::Dato(
-                    "videos",
-                    "Elige videos de la marca con archivo y permiso vigente.",
-                ));
-            }
-            if s.referencias
-                .iter()
-                .any(|r| !medios.referencias.contains(&r.referencia))
-            {
-                return Err(Error::Dato(
-                    "referencias",
-                    "Elige una referencia autorizada de la marca.",
-                ));
-            }
-            m.contexto["archivos_video"] = json!(medios.videos);
-            m.contexto["catalogo"] = json!(medios.referencias);
-            m.contexto["referencias"] = json!(s.referencias);
+
+        if medios
+            .videos
+            .iter()
+            .map(|(id, _)| *id)
+            .ne(s.videos.iter().copied())
+        {
+            return Err(Error::Dato(
+                "videos",
+                "Elige videos de la marca con archivo y permiso vigente.",
+            ));
         }
+        if s.referencias
+            .iter()
+            .any(|r| !medios.referencias.contains(&r.referencia))
+        {
+            return Err(Error::Dato(
+                "referencias",
+                "Elige una referencia autorizada de la marca.",
+            ));
+        }
+        m.contexto["archivos_video"] = json!(medios.videos);
+        m.contexto["catalogo"] = json!(medios.referencias);
+        m.contexto["referencias"] = json!(s.referencias);
         let fechas = self
             .eventos
             .sesiones(d.empresa, c.producto, c.fecha_evento)
@@ -297,14 +299,6 @@ impl<
         let empresa = destino.empresa;
         let render = self.render.as_ref().ok_or(revision::SIN_MEDIDAS)?;
         let mut contexto = material.contexto.clone();
-        if contexto["catalogo"].is_null() {
-            contexto["catalogo"] = json!(
-                self.anuncios
-                    .medios(empresa, material.marca, &[])
-                    .await?
-                    .referencias
-            );
-        }
         tokio::time::timeout(
             std::time::Duration::from_secs(75),
             fotos::preparar(&mut contexto, empresa, self.archivos.as_deref()),

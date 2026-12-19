@@ -4,6 +4,7 @@ use std::future::Future;
 use uuid::Uuid;
 
 pub struct Medios {
+    pub ponentes: Vec<crate::Ponente>,
     pub videos: Vec<(Uuid, Uuid)>,
     pub referencias: Vec<String>,
 }
@@ -15,5 +16,6 @@ pub trait LeerMedios: Send + Sync {
         empresa: EmpresaId,
         marca: MarcaId,
         videos: &[Uuid],
+        ponentes: &[Uuid],
     ) -> impl Future<Output = Result<Medios, ErrorAlmacen>> + Send;
 }

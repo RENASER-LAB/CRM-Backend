@@ -67,7 +67,10 @@ pub async fn direccion() -> String {
         .route(
             "/pagina/capturar",
             post(move |Json(p): Json<Value>| async move {
-                assert_eq!(p["referencia"], "ejemplo");
+                assert!(matches!(
+                    p["referencia"].as_str(),
+                    Some("ejemplo" | "uno" | "dos")
+                ));
                 Json(json!({"ronda":p["ronda"],"vistas":para_captura,"casos":[]}))
             }),
         )

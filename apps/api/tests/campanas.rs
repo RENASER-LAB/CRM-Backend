@@ -1282,7 +1282,34 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     .await;
     assert_eq!(s, StatusCode::OK, "{ficha}");
     let ruta = format!("{c}/generaciones");
-    let pedido = json!({"clave":Uuid::now_v7(),"ponentes":[ponente["id"]],"indicaciones":"Estilos: energia"});
+    // Aceptación: 033-R5 033-R6 033-R7 033-R12
+    // Seguridad: la lista autorizada siempre es de una marca y omite permisos revocados.
+    let empresa = kernel::EmpresaId::desde(e.empresa.parse().unwrap());
+    let mut tx = plataforma::bd::transaccion_de(&pool, empresa).await.unwrap();
+    sqlx::query(
+        "INSERT INTO anuncios.recursos (empresa_id,marca_id,tipo,nombre,tiene_permiso)
+        VALUES ($1,$2,'referencia','ejemplo',true),($1,$2,'referencia','privada',false),
+        ($1,$2,'referencia','uno',true),($1,$2,'referencia','dos',true)",
+    )
+    .bind(empresa.valor())
+    .bind(e.marca.parse::<Uuid>().unwrap())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    for extra in [
+        json!({"referencias":[{"referencia":"privada","modo":"modelo"}]}),
+        json!({"referencias":[{"referencia":"otra","modo":"modelo"}]}),
+        json!({"referencias":[{"referencia":"http://127.0.0.1","modo":"modelo"}]}),
+        json!({"videos":[ponente["id"]]}),
+    ] {
+        let mut datos = extra;
+        datos["clave"] = json!(Uuid::now_v7());
+        datos["ponentes"] = json!([ponente["id"]]);
+        let (s, r, _) = pedir_como(&app, Some(&e.admin), Method::POST, &ruta, Some(datos)).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{r}");
+    }
+    let pedido = json!({"clave":Uuid::now_v7(),"ponentes":[ponente["id"]],"indicaciones":"Estilos: energia","referencias":[{"referencia":"ejemplo","modo":"modelo"}]});
     // Aceptación: 031-R1
     // Seguridad: ni una sesión sin permiso ni una ajena generan archivos.
     let ajeno = equipo(&app).await;
@@ -1427,6 +1454,8 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
         "pasado",
         "pagina-390.png",
         "pagina-1440.png",
+        "molde-390.png",
+        "molde-1440.png",
     ] {
         assert!(zip.contains(control), "{control}");
     }

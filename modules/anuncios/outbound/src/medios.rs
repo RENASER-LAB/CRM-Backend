@@ -12,30 +12,47 @@ impl LeerMedios for LecturaAnunciosPg {
         empresa: EmpresaId,
         marca: MarcaId,
         videos: &[Uuid],
+        ponentes: &[Uuid],
     ) -> Result<Medios, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let filas=sqlx::query_as::<_,(Uuid,Option<Uuid>,Option<String>)>(
-            "SELECT id, CASE WHEN tipo='video' THEN archivo_id END, CASE WHEN tipo='referencia' THEN nombre END
+        let filas =
+            sqlx::query_as::<_, (Uuid, String, Option<Uuid>, String, Option<String>, Option<String>)>(
+                "SELECT id,tipo,archivo_id,nombre,texto,detalle
             FROM anuncios.recursos WHERE empresa_id=$1 AND marca_id=$2 AND tiene_permiso
             AND (permiso_vence_el IS NULL OR permiso_vence_el>=CURRENT_DATE)
             AND ((tipo='video' AND archivo_id IS NOT NULL AND id=ANY($3))
+                OR (tipo='ponente' AND id=ANY($4))
                 OR (tipo='referencia' AND nombre ~ '^[a-zA-Z0-9_-]{1,100}$'))
-            ORDER BY array_position($3,id), id DESC LIMIT 500")
-            .bind(empresa.valor()).bind(marca.valor()).bind(videos)
-            .fetch_all(&mut *tx).await.map_err(error_almacen)?;
+            ORDER BY array_position($3,id),array_position($4,id),id DESC LIMIT 500",
+            )
+            .bind(empresa.valor())
+            .bind(marca.valor())
+            .bind(videos)
+            .bind(ponentes)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
         tx.commit().await.map_err(error_almacen)?;
         let mut medios = Medios {
+            ponentes: Vec::new(),
             videos: Vec::new(),
             referencias: Vec::new(),
         };
-        for (id, archivo, referencia) in filas {
-            if let Some(a) = archivo {
-                medios.videos.push((id, a));
-            }
-            if let Some(r) = referencia
-                && !medios.referencias.contains(&r)
-            {
-                medios.referencias.push(r);
+        for (id, tipo, archivo, nombre, texto, detalle) in filas {
+            match tipo.as_str() {
+                "ponente" => medios.ponentes.push(anuncios_api::Ponente {
+                    id,
+                    nombre,
+                    texto,
+                    detalle,
+                }),
+                "video" => {
+                    if let Some(a) = archivo {
+                        medios.videos.push((id, a));
+                    }
+                }
+                "referencia" if !medios.referencias.contains(&nombre) => medios.referencias.push(nombre),
+                _ => {}
             }
         }
         Ok(medios)
