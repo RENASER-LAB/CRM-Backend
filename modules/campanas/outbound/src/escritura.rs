@@ -66,16 +66,22 @@ const SQL_SUBIR_PAGINA: &str =
         revision_huella = NULL, revisada_en = NULL, publicada_en = NULL
     WHERE empresa_id = $1 AND campana_id = $2";
 const SQL_REVISAR: &str =
-    "UPDATE campanas.landings SET revision_estado = $3, revision_huella = $4, revisada_en = $5
-    WHERE empresa_id = $1 AND campana_id = $2 AND archivo_id = $6";
+    "UPDATE campanas.landings SET revision_estado = $3, revision_huella = $4, revisada_en = $5,
+        publicada_en=CASE WHEN origen='subida' THEN NULL ELSE publicada_en END
+    WHERE empresa_id = $1 AND campana_id = $2 AND archivo_id = $6
+      AND (origen IS DISTINCT FROM 'subida' OR ($7 AND revisada_en IS NOT DISTINCT FROM $8))";
 const SQL_PASO: &str =
     "INSERT INTO campanas.landing_pasos (empresa_id, campana_id, paso, completado_por, completado_en)
     VALUES ($1, $2, $3, $4, $5)
     ON CONFLICT (empresa_id, campana_id, paso) DO UPDATE SET completado_por = EXCLUDED.completado_por,
         completado_en = EXCLUDED.completado_en";
 const SQL_APROBAR: &str = "UPDATE campanas.landings SET archivo_aprobado_id = $3, publicada_en = NULL
+        ,montaje_aprobado=$5::text::jsonb
     WHERE empresa_id = $1 AND campana_id = $2 AND archivo_id = $3
-      AND (origen IS DISTINCT FROM 'generador' OR revisada_en <= $4)";
+      AND (origen IS DISTINCT FROM 'generador' OR revisada_en <= $4)
+      AND (origen IS DISTINCT FROM 'subida' OR ($5 IS NOT NULL AND revisada_en=$6 AND revision_huella=$7
+          AND NOT EXISTS(SELECT 1 FROM campanas.landing_hallazgos h WHERE h.empresa_id=$1 AND h.campana_id=$2
+          AND h.archivo_id=$3 AND h.creado_en=$6 AND h.estado='abierto' AND h.severidad='bloqueante')))";
 const SQL_ABRIO: &str =
     "UPDATE campanas.landings SET abrio_en = $3 WHERE empresa_id = $1 AND campana_id = $2";
 const SQL_META: &str = "UPDATE campanas.landings SET meta_visto_en = $3, meta_visto_por = $4 WHERE empresa_id = $1 AND campana_id = $2";
@@ -87,6 +93,7 @@ pub(crate) const SQL_PUBLICAR_LANDING: &str = "UPDATE campanas.landings l SET pu
     WHERE l.empresa_id = $1 AND l.campana_id = $2 AND p.empresa_id = l.empresa_id AND p.campana_id = l.campana_id
       AND p.paso = 'aprobar' AND l.archivo_aprobado_id = l.archivo_id
       AND (l.origen IS DISTINCT FROM 'generador' OR p.completado_en >= l.revisada_en)
+      AND (l.origen IS DISTINCT FROM 'subida' OR p.completado_en>=l.revisada_en)
       AND l.abrio_en >= p.completado_en AND l.meta_visto_en >= p.completado_en AND l.prueba_en >= p.completado_en";
 const SQL_LANDING_PARA_PUBLICAR: &str = "SELECT registro, archivo_id IS NOT NULL,
         publicada_en IS NOT NULL AND archivo_aprobado_id IS NOT NULL AND archivo_aprobado_id = archivo_id
@@ -319,6 +326,41 @@ impl GuardarCampanas for EscrituraCampanasPg {
             campana.valor(),
             json!({"version":actual}),
             json!({"version":actual+1}),
+        )
+        .await?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(())
+    }
+
+    /// Un descarte concurrente de otra ronda nunca afecta los hallazgos de la revisión vigente.
+    async fn descartar(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        d: campanas_application::systeme::Descarte,
+    ) -> Result<(), ErrorGuardar> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        if candado(&mut tx, empresa, campana).await?.1 != d.version {
+            return Err(ErrorGuardar::Version);
+        }
+        let fila=sqlx::query_scalar::<_,String>(
+            "WITH vigente AS (SELECT archivo_id,revisada_en FROM campanas.landings WHERE empresa_id=$1 AND campana_id=$2 FOR UPDATE)
+             UPDATE campanas.landing_hallazgos h SET estado='descartado',motivo_descarte=$6,descartado_por=$7,descartado_en=now()
+             FROM vigente v WHERE h.empresa_id=$1 AND h.campana_id=$2 AND h.archivo_id=$3 AND h.creado_en=$4 AND h.id=$5
+             AND h.archivo_id=v.archivo_id AND h.creado_en=v.revisada_en AND h.estado='abierto' AND h.tipo<>'formulario'
+             RETURNING h.tipo")
+            .bind(empresa.valor()).bind(campana.valor()).bind(d.archivo).bind(d.ronda).bind(d.id)
+            .bind(&d.motivo).bind(d.usuario.valor()).fetch_optional(&mut *tx).await.map_err(traducir)?
+            .ok_or(ErrorGuardar::NoExiste("hallazgo"))?;
+        anotar(
+            &mut tx,
+            autor,
+            empresa,
+            "descartar_hallazgo",
+            campana.valor(),
+            Value::Null,
+            json!({"hallazgo_id":d.id,"tipo":fila}),
         )
         .await?;
         tx.commit().await.map_err(error_almacen)?;
@@ -594,6 +636,11 @@ impl GuardarCampanas for EscrituraCampanasPg {
     ) -> Result<(), ErrorGuardar> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         proteger_edicion(&mut tx, empresa, campana, revision.version_generada).await?;
+        if let Some(ronda) = &revision.subida
+            && candado(&mut tx, empresa, campana).await?.1 != ronda.version
+        {
+            return Err(ErrorGuardar::Version);
+        }
         let r = sqlx::query(SQL_REVISAR)
             .bind(empresa.valor())
             .bind(campana.valor())
@@ -601,11 +648,30 @@ impl GuardarCampanas for EscrituraCampanasPg {
             .bind(&revision.huella)
             .bind(revision.ahora)
             .bind(revision.archivo)
+            .bind(revision.subida.is_some())
+            .bind(revision.subida.as_ref().and_then(|s| s.anterior))
             .execute(&mut *tx)
             .await
             .map_err(traducir)?;
         if r.rows_affected() == 0 {
             return Err(ErrorGuardar::Version);
+        }
+        if let Some(s) = &revision.subida
+            && !s.hallazgos.is_empty()
+        {
+            let filas = s
+                .hallazgos
+                .iter()
+                .map(|h| {
+                    json!({"tipo":h.tipo,"severidad":if h.bloquea{"bloqueante"}else{"aviso"},
+                "origen":if h.ia{"ia"}else{"determinista"},"fragmento":h.cita,"sugerencia":h.sugerencia})
+                })
+                .collect::<Vec<_>>();
+            sqlx::query("INSERT INTO campanas.landing_hallazgos(empresa_id,campana_id,archivo_id,creado_en,tipo,severidad,origen,fragmento,sugerencia,estado)
+                SELECT $1,$2,$3,$4,tipo,severidad,origen,fragmento,sugerencia,'abierto' FROM jsonb_to_recordset($5::text::jsonb)
+                    AS x(tipo text,severidad text,origen text,fragmento text,sugerencia text)")
+                .bind(empresa.valor()).bind(campana.valor()).bind(revision.archivo).bind(revision.ahora)
+                .bind(Value::Array(filas).to_string()).execute(&mut *tx).await.map_err(traducir)?;
         }
         anotar(
             &mut tx,
@@ -633,11 +699,20 @@ impl GuardarCampanas for EscrituraCampanasPg {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         if paso == Clave::Aprobar {
             proteger_edicion(&mut tx, empresa, campana, p.version_generada).await?;
+            let m = p.montaje.as_ref();
+            if let Some(v) = m
+                && candado(&mut tx, empresa, campana).await?.1 != v.version
+            {
+                return Err(ErrorGuardar::Version);
+            }
             let r = sqlx::query(SQL_APROBAR)
                 .bind(empresa.valor())
                 .bind(campana.valor())
                 .bind(archivo)
                 .bind(ahora)
+                .bind(m.map(|v| v.datos.to_string()))
+                .bind(m.map(|v| v.ronda))
+                .bind(m.map(|v| &v.huella))
                 .execute(&mut *tx)
                 .await
                 .map_err(traducir)?;

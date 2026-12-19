@@ -126,6 +126,14 @@ pub trait ComandosCampanas: Send + Sync {
         bytes: Vec<u8>,
         tipo: &'static str,
     ) -> impl Future<Output = Result<(), ErrorDeCampanas>> + Send;
+    fn descartar(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        c: CampanaId,
+        hallazgo: Uuid,
+        motivo: &str,
+    ) -> impl Future<Output = Result<(), ErrorDeCampanas>> + Send;
     fn comprobar(
         &self,
         actor: &Actor,
@@ -330,12 +338,13 @@ where
         let (campana, _) = self
             .cargar(actor, empresa, c, Permiso::CampanasManejar, uso)
             .await?;
-        let landing = self
+        let mut landing = self
             .0
             .leer
             .landing(empresa, c)
             .await?
             .ok_or(ErrorDeCampanas::NoExiste)?;
+        crate::systeme::cargar_agenda(&self.0.productos, empresa, &campana, &mut landing).await?;
         let pixel_de_cuenta = self
             .cuenta(empresa, campana.cuenta)
             .await?
@@ -469,7 +478,7 @@ where
     M: LeerMarcasVisibles,
     P: LeerProductos,
     A: LeerAnuncios,
-    F: ArchivosDePagina,
+    F: crate::systeme::AnalizarSubidas,
     X: Entorno,
 {
     /// Mantiene el consentimiento y delega al guardado normal el retiro de las preguntas antiguas.
@@ -652,6 +661,52 @@ where
         Ok(())
     }
 
+    /// La decisión se asocia a la página y la ronda observadas por el actor autorizado.
+    async fn descartar(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        c: CampanaId,
+        id: Uuid,
+        motivo: &str,
+    ) -> Result<(), ErrorDeCampanas> {
+        let (campana, l, _) = self.con_landing(actor, empresa, c, Uso::Cambio).await?;
+        let motivo = texto("motivo", motivo, 500)?;
+        let usuario = persona(actor)?;
+        let archivo = l.archivo.ok_or(ErrorDeCampanas::NoExiste)?;
+        let ronda = l.revisada_en.ok_or(ErrorDeCampanas::NoExiste)?;
+        if l.revision_huella.as_ref() != Some(&huella_actual(&campana, &l)) {
+            return Err(ErrorDeCampanas::Version);
+        }
+        let hallazgos = self.0.leer.hallazgos(empresa, c, archivo, ronda).await?;
+        let h = hallazgos
+            .iter()
+            .find(|h| h["id"] == id.to_string())
+            .ok_or(ErrorDeCampanas::NoExiste)?;
+        if h["tipo"] == "formulario" || h["estado"] != "abierto" {
+            return Err(ErrorDeCampanas::Aprobacion(
+                "El hallazgo no se puede descartar.".into(),
+            ));
+        }
+        self.0
+            .guardar
+            .descartar(
+                &Autor::equipo(actor),
+                empresa,
+                c,
+                crate::systeme::Descarte {
+                    id,
+                    usuario,
+                    archivo,
+                    ronda,
+                    motivo,
+                    version: campana.version,
+                },
+            )
+            .await?;
+        Ok(())
+    }
+
     /// Marca «Se abrió» (el CRM comprueba que sirve la página aprobada en su link) o «Ya lo vi en Meta».
     async fn comprobar(
         &self,
@@ -769,6 +824,7 @@ pub trait ControlDeLanding: Send + Sync {
         empresa: EmpresaId,
         c: CampanaId,
         paso: &str,
+        mapa: crate::systeme::Mapeo,
     ) -> impl Future<Output = Result<(), ErrorDeCampanas>> + Send;
 }
 
@@ -805,13 +861,33 @@ where
             false,
         )
         .await?;
+        let subida = if landing.origen.as_deref() == Some("subida") {
+            let vista = crate::systeme::inspeccionar(&self.campanas.0.archivos, empresa, &landing, true).await?;
+            let hallazgos = vista.revisar(&campana, &landing);
+            if self.campanas.0.productos.agenda(empresa, campana.producto).await? != landing.agenda {
+                return Err(ErrorDeCampanas::Version);
+            }
+            Some(crate::systeme::Ronda {
+                version: campana.version,
+                anterior: landing.revisada_en,
+                hallazgos,
+            })
+        } else {
+            None
+        };
+        let estado = if subida.as_ref().is_some_and(|s| !s.hallazgos.is_empty()) {
+            "con_hallazgos"
+        } else {
+            "sin_hallazgos"
+        };
         let revision = crate::ports::RevisionDePagina {
             version_generada: (landing.origen.as_deref() == Some("generador")).then_some(campana.version),
             trabajo: None,
             huella_generacion: None,
             archivo: landing.archivo.ok_or(ErrorCampanas::PasoFueraDeOrden(1))?,
             huella: huella_actual(&campana, &landing),
-            estado: "sin_hallazgos",
+            estado,
+            subida,
             ahora: self.campanas.0.entorno.ahora(),
         };
         Ok(self
@@ -829,9 +905,20 @@ where
         empresa: EmpresaId,
         c: CampanaId,
         paso: &str,
+        mapa: crate::systeme::Mapeo,
     ) -> Result<(), ErrorDeCampanas> {
         let clave = Clave::desde_texto(paso).ok_or(ErrorDeCampanas::NoExiste)?;
         let (campana, landing, pixel) = self.campanas.con_landing(actor, empresa, c, Uso::Cambio).await?;
+        let montaje = if clave == Clave::Aprobar && landing.origen.as_deref() == Some("subida") {
+            Some(crate::systeme::preparar(&self.campanas.0.archivos, empresa, &campana, &landing, &mapa).await?)
+        } else {
+            if !mapa.is_empty() {
+                return Err(ErrorDeCampanas::Aprobacion(
+                    "La edición no admite un selector de la subida.".into(),
+                ));
+            }
+            None
+        };
         pasos_de(&campana, &landing, pixel).pasos.puede_completar(clave)?;
         let quien = persona(actor)?;
         if clave == Clave::Aprobar {
@@ -849,6 +936,7 @@ where
         let ahora = self.campanas.0.entorno.ahora();
         let archivo = (clave == Clave::Aprobar).then_some(landing.archivo).flatten();
         let paso = PasoCompletado {
+            montaje,
             version_generada: (landing.origen.as_deref() == Some("generador")).then_some(campana.version),
             quien,
             paso: clave,

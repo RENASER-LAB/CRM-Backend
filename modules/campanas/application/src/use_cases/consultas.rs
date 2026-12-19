@@ -9,6 +9,7 @@ use crate::ports::{
     ConsultaEmpresa, LeerAnuncios, LeerCampanas, LeerMarcasVisibles, LeerProductos, VistaCampana,
     VistaLanding,
 };
+use crate::systeme::{AnalizarSubidas, Informe, inspeccionar};
 use kernel::{Actor, CampanaId, EmpresaId, Limite, MarcaId, Pagina, Permiso};
 use std::future::Future;
 use uuid::Uuid;
@@ -33,6 +34,21 @@ pub struct Ficha {
 
 /// Las consultas que ofrece campañas a su adaptador HTTP.
 pub trait ConsultasCampanas: Send + Sync {
+    /// Devuelve solo los hallazgos del archivo y la ronda de la ficha vigente.
+    fn revision(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        c: CampanaId,
+    ) -> impl Future<Output = Result<Informe, ErrorDeCampanas>> + Send;
+    /// Entrega el último montaje aprobado incluso mientras se prepara otra edición.
+    fn html_final(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        c: CampanaId,
+        fragmento: bool,
+    ) -> impl Future<Output = Result<Vec<u8>, ErrorDeCampanas>> + Send;
     /// Las campañas de las marcas que la persona ve, de la más nueva a la más vieja, con cursor.
     fn listar(
         &self,
@@ -61,7 +77,8 @@ pub trait ConsultasCampanas: Send + Sync {
 }
 
 /// Implementa [`ConsultasCampanas`] sobre sus puertos de lectura.
-pub struct ServicioConsultasCampanas<L, E, M, P, A, S> {
+pub struct ServicioConsultasCampanas<L, E, M, P, A, S, F> {
+    pub archivos: F,
     pub leer: L,
     pub empresas: E,
     pub marcas: M,
@@ -70,8 +87,9 @@ pub struct ServicioConsultasCampanas<L, E, M, P, A, S> {
     pub atribucion: S,
 }
 
-impl<L, E, M, P, A, S> ConsultasCampanas for ServicioConsultasCampanas<L, E, M, P, A, S>
+impl<L, E, M, P, A, S, F> ConsultasCampanas for ServicioConsultasCampanas<L, E, M, P, A, S, F>
 where
+    F: AnalizarSubidas,
     L: LeerCampanas,
     E: ConsultaEmpresa,
     M: LeerMarcasVisibles,
@@ -79,6 +97,64 @@ where
     A: LeerAnuncios,
     S: crate::ports::LeerAtribucion,
 {
+    /// La ficha autoriza la empresa y la marca antes de leer un solo archivo o hallazgo.
+    async fn revision(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        c: CampanaId,
+    ) -> Result<Informe, ErrorDeCampanas> {
+        let ficha = self.ficha(actor, empresa, c).await?;
+        let (Some(l), Some(p)) = (ficha.landing, ficha.pasos) else {
+            return Err(ErrorDeCampanas::NoExiste);
+        };
+        let hallazgos = match (l.archivo, l.revisada_en) {
+            (Some(archivo), Some(ronda)) => self.leer.hallazgos(empresa, c, archivo, ronda).await?,
+            _ => vec![],
+        };
+        let opciones = if l.origen.as_deref() == Some("subida") && l.archivo.is_some() {
+            inspeccionar(&self.archivos, empresa, &l, false).await?.opciones()
+        } else {
+            vec![]
+        };
+        Ok(Informe {
+            estado: l.revision_estado,
+            al_dia: l.revision_huella.as_ref() == Some(&p.huella),
+            hallazgos,
+            opciones,
+            fechas: l.agenda,
+        })
+    }
+
+    /// La última aprobación enlaza el archivo original con la configuración usada también en la página pública.
+    async fn html_final(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        c: CampanaId,
+        fragmento: bool,
+    ) -> Result<Vec<u8>, ErrorDeCampanas> {
+        let l = self
+            .ficha(actor, empresa, c)
+            .await?
+            .landing
+            .ok_or(ErrorDeCampanas::NoExiste)?;
+        let (Some(id), Some(m)) = (l.archivo_aprobado, l.montaje) else {
+            return Err(ErrorDeCampanas::NoExiste);
+        };
+        let (bytes, tipo) = self
+            .archivos
+            .leer(empresa, id)
+            .await?
+            .ok_or(ErrorDeCampanas::NoExiste)?;
+        let ruta = if fragmento { "fragmento" } else { "index.html" };
+        self.archivos
+            .montar(bytes, tipo, m, ruta.into())
+            .await?
+            .map(|(b, _)| b)
+            .ok_or(ErrorDeCampanas::NoExiste)
+    }
+
     /// Resuelve de una vez los productos visibles antes de paginar. Las marcas ocultas no consumen el límite.
     async fn listar(
         &self,
@@ -125,7 +201,25 @@ where
             .collect();
         let pagina = Pagina::desde_filas(con_marca, limite, |(c, _)| c.id.valor());
         let ids: Vec<_> = pagina.datos.iter().map(|(c, _)| c.id.valor()).collect();
-        let landings = self.leer.landings(empresa, &ids).await?;
+        let mut landings = self.leer.landings(empresa, &ids).await?;
+        let productos: std::collections::BTreeMap<_, _> = pagina
+            .datos
+            .iter()
+            .map(|(c, _)| (c.id.valor(), c.producto))
+            .collect();
+        let subidas: Vec<_> = landings
+            .iter()
+            .filter(|(_, l)| l.origen.as_deref() == Some("subida"))
+            .filter_map(|(id, _)| productos.get(id).copied())
+            .collect();
+        if !subidas.is_empty() {
+            let agendas = self.productos.agendas(empresa, &subidas).await?;
+            for (id, l) in &mut landings {
+                if let Some(agenda) = productos.get(id).and_then(|p| agendas.get(p)) {
+                    l.agenda.clone_from(agenda);
+                }
+            }
+        }
         let pixeles = if landings.is_empty() {
             Vec::new()
         } else {
@@ -177,7 +271,10 @@ where
             .await?
             .ok_or(ErrorDeCampanas::NoExiste)?;
         let marca = marca_visible(&self.productos, &visibles, empresa, campana.producto).await?;
-        let landing = self.leer.landing(empresa, c).await?;
+        let mut landing = self.leer.landing(empresa, c).await?;
+        if let Some(l) = landing.as_mut() {
+            crate::systeme::cargar_agenda(&self.productos, empresa, &campana, l).await?;
+        }
         let pixel_de_cuenta = match campana.cuenta {
             Some(cuenta) => self
                 .anuncios

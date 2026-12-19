@@ -38,17 +38,17 @@ const SQL_CAMPANA: &str = concat!(
 const SQL_LANDING: &str = "SELECT l.campana_id, l.ajustes::text AS ajustes, l.titular, l.descripcion, l.registro, l.link_pago, l.dominio_url, l.ruta_url, l.direccion,
         l.prefijo_eventos, l.etapas::text AS etapas, l.filtro, l.puntaje_minimo, l.consentimiento::text AS consentimiento,
         l.pixel_recurso_id, l.origen, l.archivo_id, l.archivo_aprobado_id, l.publicada_en, l.revision_estado, l.revision_huella,
-        l.abrio_en, l.meta_visto_en, l.prueba_en,
+        l.abrio_en, l.meta_visto_en, l.prueba_en,l.revisada_en,l.montaje_aprobado::text AS montaje,
         (SELECT d.huella FROM campanas.landing_disenos d
           WHERE d.empresa_id=l.empresa_id AND d.campana_id=l.campana_id AND d.archivo_id=l.archivo_id) AS huella_guardada,
         (SELECT p.completado_en FROM campanas.landing_pasos p
           WHERE p.empresa_id = l.empresa_id AND p.campana_id = l.campana_id AND p.paso = 'enlace') AS enlace_en,
         (SELECT p.completado_en FROM campanas.landing_pasos p
           WHERE p.empresa_id = l.empresa_id AND p.campana_id = l.campana_id AND p.paso = 'aprobar'
-            AND (l.origen IS DISTINCT FROM 'generador' OR p.completado_en >= l.revisada_en)) AS aprobada_en,
+            AND (l.origen NOT IN ('generador','subida') OR p.completado_en >= l.revisada_en)) AS aprobada_en,
         EXISTS (SELECT 1 FROM campanas.landing_hallazgos h
           WHERE h.empresa_id = l.empresa_id AND h.campana_id = l.campana_id AND h.archivo_id = l.archivo_id
-            AND h.severidad = 'bloqueante' AND h.estado = 'abierto') AS bloqueantes_abiertos
+            AND h.creado_en=l.revisada_en AND h.severidad = 'bloqueante' AND h.estado = 'abierto') AS bloqueantes_abiertos
     FROM campanas.landings l WHERE l.empresa_id = $1 AND l.campana_id = ANY($2)";
 const SQL_PREGUNTAS: &str = concat!(
     "SELECT campana_id, ",
@@ -128,6 +128,8 @@ struct FilaLanding {
     revision_estado: Option<String>,
     revision_huella: Option<String>,
     huella_guardada: Option<String>,
+    revisada_en: Option<OffsetDateTime>,
+    montaje: Option<String>,
     abrio_en: Option<OffsetDateTime>,
     meta_visto_en: Option<OffsetDateTime>,
     prueba_en: Option<OffsetDateTime>,
@@ -271,6 +273,28 @@ impl LeerCampanas for LecturaCampanasPg {
             estado,
             archivo: *archivo,
         }))
+    }
+
+    /// Solo una lectura autorizada aporta los cuatro identificadores de la ronda.
+    async fn hallazgos(
+        &self,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        archivo: Uuid,
+        ronda: OffsetDateTime,
+    ) -> Result<Vec<serde_json::Value>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas=sqlx::query_scalar::<_,String>(
+            "SELECT jsonb_build_object('id',id,'tipo',tipo,'severidad',severidad,'origen',origen,
+                'fragmento',fragmento,'sugerencia',sugerencia,'estado',estado,'motivo_descarte',motivo_descarte,
+                'descartado_por',descartado_por,'descartado_en',descartado_en)::text
+             FROM campanas.landing_hallazgos WHERE empresa_id=$1 AND campana_id=$2 AND archivo_id=$3 AND creado_en=$4 ORDER BY id")
+            .bind(empresa.valor()).bind(campana.valor()).bind(archivo).bind(ronda).fetch_all(&mut *tx).await.map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        filas
+            .into_iter()
+            .map(|f| serde_json::from_str(&f).map_err(|_| ErrorAlmacen::Interno("hallazgo inválido".into())))
+            .collect()
     }
 
     /// La atribución del registro lee solo los campos usados por captación. Evaluar carga las preguntas una vez.
@@ -526,6 +550,14 @@ fn vista_de_landing(f: FilaLanding, preguntas: Vec<FilaPregunta>) -> Result<Vist
     };
     Ok(VistaLanding {
         ajustes: f.ajustes,
+        agenda: vec![],
+        revisada_en: f.revisada_en,
+        montaje: f
+            .montaje
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|_| ErrorAlmacen::Interno("montaje inválido".into()))?,
         datos,
         origen: f.origen,
         archivo: f.archivo_id,
