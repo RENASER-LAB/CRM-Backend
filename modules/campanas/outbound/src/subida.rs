@@ -41,8 +41,9 @@ fn portada(bytes: &[u8]) -> Result<Vec<u8>, ErrorArchivo> {
     let mut html = Vec::new();
     for i in 0..zip.len() {
         let f = zip.by_index(i).map_err(|_| invalido())?;
-        if !ruta_segura(f.name())
-            || f.name_raw() != f.name().as_bytes()
+        let nombre = f.name().map_err(|_| invalido())?;
+        if !ruta_segura(&nombre)
+            || f.name_raw() != nombre.as_bytes()
             || f.enclosed_name().is_none()
             || f.is_symlink()
             || f.encrypted()
@@ -53,7 +54,7 @@ fn portada(bytes: &[u8]) -> Result<Vec<u8>, ErrorArchivo> {
         {
             return Err(invalido());
         }
-        let indice = f.name() == "index.html";
+        let indice = nombre == "index.html";
         let limite = if indice {
             disponible.min(MAX_PAGINA as u64)
         } else {
