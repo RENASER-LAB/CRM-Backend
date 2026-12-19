@@ -20,3 +20,7 @@ Para A79 solo cuenta la declaración del formulario de Meta sin archivo. El cues
 ## Control de dependencias de las pruebas de B3
 
 Incidente I-001. Al cambiar un manifiesto de B3 o mover una prueba entre módulos, ejecutar en la comprobación selectiva `~/.config/renaser-e2e/herramientas/pesado.sh cargo test --locked -p architecture-tests`. El paquete completo contrasta las dependencias de desarrollo además de las de producción. Si se necesita construir conjuntamente las aplicaciones de captación y webhooks, mantener la prueba en `apps/api/tests`, donde se compone el servicio. Luego ejecutar la verificación completa del arnés.
+
+## Presupuesto de consultas de B3
+
+Incidente I-002. Cuando se modifique la atribución, la lectura del Pixel o la declaración de una campaña, la comprobación selectiva incluirá `cargo test --locked -p crm-api --test sentencias` con `EXIGIR_BD=1`, PostgreSQL 18 efímero y el turno de `pesado.sh`. Conservar los topes del registro de prueba, parcial y completo y del guardado de landing. Si una ruta se excede, revisar las consultas duplicadas antes de repetir la suite.
