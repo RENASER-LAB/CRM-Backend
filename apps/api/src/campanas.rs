@@ -355,9 +355,7 @@ pub fn servicios_de_campanas(
             Arc::clone(&controles),
             campanas_application::disenos::ConsultasDisenos {
                 consultas: Arc::clone(&consultas_campanas),
-                leer: campanas_outbound::HistorialPg {
-                    pool: pool.clone(),
-                },
+                leer: campanas_outbound::HistorialPg { pool: pool.clone() },
             },
         ))
         .merge(campanas_inbound::rutas(

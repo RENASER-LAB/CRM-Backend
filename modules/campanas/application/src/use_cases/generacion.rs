@@ -66,7 +66,7 @@ where
         envios
             .iter()
             .map(|envio| {
-                crate::use_cases::publico::evaluar_envio(&pagina, envio).map_err(|_| Error::Incompleta)
+                crate::use_cases::publico::evaluar_envio(&pagina, envio, None).map_err(|_| Error::Incompleta)
             })
             .collect()
     }
