@@ -38,6 +38,8 @@ pub struct EnvioDeRespuestas {
 /// El envío validado por campañas.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Evaluado {
+    /// Solo si la selección coincide con la aprobación y sigue en la agenda.
+    pub fecha_elegida: Option<Uuid>,
     pub nombre: String,
     pub telefono: String,
     pub correo: Option<String>,

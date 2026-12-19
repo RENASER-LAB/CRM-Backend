@@ -343,7 +343,7 @@ where
             registro_id: p.registro_id,
             marca: datos.marca.valor(),
             producto: datos.producto,
-            fecha_evento: datos.fecha_evento,
+            fecha_evento: eval.fecha_elegida.or(datos.fecha_evento),
             cuenta: datos.cuenta,
             pixel: datos.pixel,
             codigo: datos.codigo,

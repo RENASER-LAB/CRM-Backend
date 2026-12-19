@@ -60,6 +60,8 @@ pub struct EnvioDeRespuestas {
 /// calificación que decide el servidor.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Evaluacion {
+    /// Solo si la selección coincide con la aprobación y sigue en la agenda.
+    pub fecha_elegida: Option<Uuid>,
     pub nombre: String,
     /// En E.164 (`+51…`).
     pub telefono: String,

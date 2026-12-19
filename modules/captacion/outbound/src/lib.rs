@@ -67,6 +67,7 @@ impl<R: RegistroEnCampanas> Campanas for CampanasPorApi<R> {
         };
         match self.0.evaluar(empresa, campana, &e).await {
             Ok(v) => Ok(Evaluado {
+                fecha_elegida: v.fecha_elegida,
                 nombre: v.nombre,
                 telefono: v.telefono,
                 correo: v.correo,

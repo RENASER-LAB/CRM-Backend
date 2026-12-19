@@ -81,6 +81,7 @@ impl Campanas for CampanasFalsas {
         };
         let no = e.respuestas.iter().any(|(_, v)| v.iter().any(|x| x == "No"));
         Ok(Evaluado {
+            fecha_elegida: None,
             nombre: "Ana".into(),
             telefono: format!("+51{telefono}"),
             correo: e
