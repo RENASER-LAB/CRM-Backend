@@ -10,14 +10,7 @@ fn edicion(lista: &Value) -> Value {
 }
 
 /// Compara dos capturas simultáneas de la misma edición antes del primer cambio de estilo.
-pub(super) async fn primera(
-    app: &Router,
-    e: &Equipo,
-    otra: &Equipo,
-    c: &str,
-    portada: &str,
-    zip: &str,
-) -> Value {
+pub(super) async fn primera(app: &Router, e: &Equipo, otra: &Equipo, c: &str, portada: &str) -> Value {
     let ruta = format!("{c}/landing/disenos");
     let admin = Some(e.admin.as_str());
     let (s, vacia, _) = pedir_como(app, admin, Method::GET, &ruta, None).await;
@@ -57,7 +50,17 @@ pub(super) async fn primera(
     )
     .unwrap();
     let url = format!("{ruta}/{}/descargar?formato=", primero["id"].as_str().unwrap());
-    for (formato, contenido) in [("html", portada), ("zip", zip)] {
+    let pedido = Request::builder()
+        .uri(format!("{c}/landing/descargar"))
+        .header("authorization", format!("Bearer {}", e.admin))
+        .body(Body::empty())
+        .unwrap();
+    let paquete = app.clone().oneshot(pedido).await.unwrap();
+    assert_eq!(paquete.status(), StatusCode::OK);
+    let zip = axum::body::to_bytes(paquete.into_body(), 32 * 1024 * 1024)
+        .await
+        .unwrap();
+    for (formato, contenido) in [("html", portada.as_bytes()), ("zip", zip.as_ref())] {
         let req = Request::builder()
             .uri(format!("{url}{formato}"))
             .header("authorization", format!("Bearer {}", e.admin))
@@ -74,7 +77,10 @@ pub(super) async fn primera(
         let bytes = axum::body::to_bytes(resp.into_body(), 32 * 1024 * 1024)
             .await
             .unwrap();
-        assert!(String::from_utf8_lossy(&bytes) == contenido);
+        assert!(
+            bytes.as_ref() == contenido,
+            "los bytes de {formato} cambiaron al guardar"
+        );
         assert_eq!(
             crudo(
                 app,
@@ -161,6 +167,15 @@ pub(super) async fn recuperar(app: &Router, e: &Equipo, c: &str, publica: &str, 
     let (s, r, _) = pedir_como(app, admin, Method::POST, &usar, Some(edicion(&actual))).await;
     assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
     medir("POST usar", 76);
+    let (s, r, _) = pedir_como(
+        app,
+        Some(e.marketing.as_str()),
+        Method::POST,
+        &usar,
+        Some(edicion(&actual)),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{r}");
     assert_eq!(
         pedir_como(app, admin, Method::POST, &usar, Some(edicion(&actual)))
             .await
@@ -313,4 +328,21 @@ pub(super) async fn fecha_pasada(app: &Router, e: &Equipo, c: &str) {
     assert_eq!(s, StatusCode::CONFLICT, "{r}");
     let (_, actual, _) = pedir_como(app, admin, Method::GET, &ruta, None).await;
     assert_eq!(actual, f);
+}
+
+/// El titular no figura en la huella antigua del cuestionario. Un diseño recuperado debe detectar también ese cambio.
+pub(super) async fn cambio_de_titulo(app: &Router, e: &Equipo, c: &str) {
+    let admin = Some(e.admin.as_str());
+    let (_, f, _) = pedir_como(app, admin, Method::GET, c, None).await;
+    let mut preguntas = super::preguntas_iniciales();
+    for (i, q) in preguntas.as_array_mut().unwrap().iter_mut().enumerate() {
+        q["id"] = f["landing"]["preguntas"][i]["id"].clone();
+    }
+    let mut datos = super::landing(f["version"].as_i64().unwrap(), preguntas);
+    datos["titular"] = "Un taller distinto".into();
+    let (s, r, _) = pedir_como(app, admin, Method::PUT, &format!("{c}/landing"), Some(datos)).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["pasos"]["actual"], 2, "el cambio heredó la revisión anterior");
+    let (s, r, _) = pedir_como(app, admin, Method::POST, &format!("{c}/landing/revision"), None).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{r}");
 }

@@ -1499,7 +1499,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     assert!(gracias.contains("data-kit=\"gracias\""));
     // Aceptación: 037-R1 037-R3 037-R5
     // Seguridad: una cuenta ajena no guarda ni lee el ZIP, y el HTML descargado queda aislado.
-    let primera = disenos::primera(&app, &e, &ajeno, &c, &portada, &zip).await;
+    let primera = disenos::primera(&app, &e, &ajeno, &c, &portada).await;
     // Aceptación: 031-R4
     for paso in ["pasos/enlace", "pasos/aprobar"] {
         let (s, r, _) = pedir_como(&app, Some(&e.admin), Method::POST, &format!("{c}/{paso}"), None).await;
@@ -1652,6 +1652,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{r}");
     disenos::fecha_pasada(&app, &e, &c).await;
+    disenos::cambio_de_titulo(&app, &e, &c).await;
     std::fs::remove_dir_all(dir).unwrap();
 }
 
