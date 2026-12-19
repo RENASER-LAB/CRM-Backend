@@ -4,7 +4,7 @@ mod render;
 
 /// Informa al E2E del puerto elegido por el sistema y mantiene activo el servidor hasta la limpieza.
 #[tokio::main]
-async fn main() {
-    println!("{}", render::direccion().await);
-    std::future::pending::<()>().await;
+async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    println!("{}", render::direccion().await?);
+    std::future::pending().await
 }

@@ -1287,7 +1287,7 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     };
     let dir = std::env::temp_dir().join(format!("generador-{}", Uuid::now_v7()));
     let keycloak = comun::keycloak().await;
-    let render = render::direccion().await;
+    let render = render::direccion().await.unwrap();
     let configurar = |aviso| {
         crm_api::aplicacion_completa(
             pool.clone(),
