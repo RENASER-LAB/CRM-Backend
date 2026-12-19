@@ -57,8 +57,17 @@ fn paquete(html: &str) -> Vec<u8> {
     use std::io::{Cursor, Write};
     let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let version = format!("v/{}/sitio/estilo.css", "a".repeat(64));
-    for (ruta, texto) in [("index.html",html), ("css/app.css",html), ("img/a.jpg","foto"), (&version,"version")] {
-        z.start_file(ruta, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+    for (ruta, texto) in [
+        ("index.html", html),
+        ("css/app.css", html),
+        ("img/a.jpg", "foto"),
+        (&version, "version"),
+    ] {
+        z.start_file(
+            ruta,
+            zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
+        )
+        .unwrap();
         z.write_all(texto.as_bytes()).unwrap();
     }
     z.finish().unwrap().into_inner()
@@ -82,8 +91,38 @@ async fn aprobar(app: &Router, admin: &str, ruta: &str, html: &str) {
     }
 }
 
+/// El alias redirige a la misma base incluso antes de publicar. Solo la ruta con barra entrega el documento.
+async fn alias(sitios: &Router, codigo: &str, consulta: &str) -> String {
+    let origen = format!("/l/{codigo}{consulta}");
+    let destino = format!("/l/{codigo}/{consulta}");
+    for metodo in [Method::GET, Method::HEAD] {
+        let (s, h, cuerpo) = visitar(
+            sitios,
+            API,
+            &origen,
+            metodo,
+            None,
+            &[("x-forwarded-host", "ajeno.localhost")],
+        )
+        .await;
+        assert_eq!(s, StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(h[header::LOCATION], destino);
+        assert_eq!(h[header::CACHE_CONTROL], "no-store");
+        assert_eq!(h[header::REFERRER_POLICY], "no-referrer");
+        assert!(cuerpo.is_empty() && !h.contains_key(header::SET_COOKIE));
+    }
+    destino
+}
+
 /// La visita del navegador y el envío firmado completan la prueba sin crear clientes.
-async fn publicar(api: &Router, sitios: &Router, b: &Base, nombre: &str, base: &str, html: &str) -> (Value, String) {
+async fn publicar(
+    api: &Router,
+    sitios: &Router,
+    b: &Base,
+    nombre: &str,
+    base: &str,
+    html: &str,
+) -> (Value, String) {
     let host = format!("{nombre}:5100");
     let ruta = ruta_de(b);
     let accion = |sufijo: &str| {
@@ -110,8 +149,20 @@ async fn publicar(api: &Router, sitios: &Router, b: &Base, nombre: &str, base: &
     assert_eq!(s, StatusCode::OK, "{r}");
     let marca = r["marca_prueba"].as_str().unwrap();
     let codigo = b.campana["codigo"].as_str().unwrap();
-    let codigo_firmado = format!("/l/{codigo}/?prueba={marca}");
-    let (_, h, vista) = abrir(sitios, API, &codigo_firmado).await;
+    let consulta = format!("?utm_source=a%2Bb&utm_medium=red+social&utm_source=c&prueba={marca}");
+    let codigo_firmado = alias(sitios, codigo, &consulta).await;
+    let (s, h, vista) = abrir(sitios, API, &codigo_firmado).await;
+    assert_eq!(s, StatusCode::OK);
+    // Seguridad: el alias no delata si el código existe, ni confía en rutas o autoridades codificadas.
+    for clave in [codigo, "zzzzzzzz"] {
+        let destino = alias(sitios, clave, "").await;
+        assert_eq!(abrir(sitios, API, &destino).await.0, StatusCode::NOT_FOUND);
+    }
+    for ruta in ["/l/..", "/l/%2f%2fajeno", "/l/no_vale"] {
+        let (s, h, _) = abrir(sitios, API, ruta).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        assert!(!h.contains_key(header::LOCATION));
+    }
     let (inicio, fin) = html.split_once("</form>").unwrap();
     assert!(vista.starts_with(inicio) && vista.ends_with(&format!("</form>{fin}")));
     assert_eq!(vista.matches("data-rn-registro").count(), 1);
@@ -140,8 +191,8 @@ async fn publicar(api: &Router, sitios: &Router, b: &Base, nombre: &str, base: &
     );
     let estilo = format!("/l/{codigo}/css/app.css");
     assert_eq!(abrir(sitios, API, &estilo).await.0, StatusCode::NOT_FOUND);
-    let (s, _, css) = visitar(sitios,API,&estilo,Method::GET,None,&[("cookie",cookie)]).await;
-    assert_eq!((s,css.as_str()),(StatusCode::OK,html));
+    let (s, _, css) = visitar(sitios, API, &estilo, Method::GET, None, &[("cookie", cookie)]).await;
+    assert_eq!((s, css.as_str()), (StatusCode::OK, html));
     let dir = format!("{}/", base.trim_end_matches('/'));
     let enlace = format!("{dir}?prueba={marca}");
     assert_eq!(abrir(sitios, &host, &dir).await.0, StatusCode::NOT_FOUND);
@@ -172,7 +223,12 @@ async fn publicar(api: &Router, sitios: &Router, b: &Base, nombre: &str, base: &
         let (s, h, contenido) = abrir(sitios, &host, &enlace).await;
         assert_eq!(s, StatusCode::OK, "{contenido}");
         assert_eq!(contenido, montada);
-        assert!(h[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("form-action 'none'"));
+        assert!(
+            h[header::CONTENT_SECURITY_POLICY]
+                .to_str()
+                .unwrap()
+                .contains("form-action 'none'")
+        );
         assert_eq!(h[header::CACHE_CONTROL], "private, no-store");
         let cookie = h[header::SET_COOKIE].to_str().unwrap();
         assert!(cookie.contains(&format!("Path={dir}; Max-Age=300; HttpOnly; SameSite=Strict")));
@@ -181,13 +237,18 @@ async fn publicar(api: &Router, sitios: &Router, b: &Base, nombre: &str, base: &
         // Seguridad: el permiso deja pasar dependencias pasivas del ZIP y no autoriza la portada.
         let imagen = format!("{dir}img/a.jpg");
         assert_eq!(abrir(sitios, &host, &imagen).await.0, StatusCode::NOT_FOUND);
-        let (s, _, foto) = visitar(sitios,&host,&imagen,Method::GET,None,&[("cookie",cookie)]).await;
-        assert_eq!((s,foto.as_str()),(StatusCode::OK,"foto"));
+        let (s, _, foto) = visitar(sitios, &host, &imagen, Method::GET, None, &[("cookie", cookie)]).await;
+        assert_eq!((s, foto.as_str()), (StatusCode::OK, "foto"));
         let motor = format!("{dir}montaje.js");
         assert_eq!(abrir(sitios, &host, &motor).await.0, StatusCode::NOT_FOUND);
-        let (s, h, guion) = visitar(sitios, &host, &motor, Method::GET, None, &[("cookie",cookie)]).await;
+        let (s, h, guion) = visitar(sitios, &host, &motor, Method::GET, None, &[("cookie", cookie)]).await;
         assert_eq!(s, StatusCode::OK);
-        assert!(h[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/javascript"));
+        assert!(
+            h[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("text/javascript")
+        );
         assert!(guion.contains("config.registro"));
         assert_eq!(
             visitar(sitios, &host, &dir, Method::GET, None, &[("cookie", cookie)])
@@ -225,12 +286,20 @@ async fn publicar(api: &Router, sitios: &Router, b: &Base, nombre: &str, base: &
     }
     let (s, r, _) = accion("publicar").await;
     assert_eq!(s, StatusCode::OK, "{r}");
+    let destino = alias(sitios, codigo, "?utm_source=campana%20local&fbclid=a%2Fb").await;
+    let (s, _, pagina) = abrir(sitios, API, &destino).await;
+    assert_eq!((s, pagina.as_str()), (StatusCode::OK, vista.as_str()));
     assert_eq!(abrir(sitios, &host, &dir).await.2, montada);
     assert_eq!(abrir(sitios, API, &format!("/l/{codigo}/")).await.2, vista);
-    for (destino, base) in [(host.as_str(),dir),(API,format!("/l/{codigo}/"))] {
-        let (s,h,v) = abrir(sitios,destino,&format!("{base}v/{}/sitio/estilo.css","a".repeat(64))).await;
-        assert_eq!((s,v.as_str()),(StatusCode::OK,"version"));
-        assert_eq!(h[header::CACHE_CONTROL],"no-cache");
+    for (destino, base) in [(host.as_str(), dir), (API, format!("/l/{codigo}/"))] {
+        let (s, h, v) = abrir(
+            sitios,
+            destino,
+            &format!("{base}v/{}/sitio/estilo.css", "a".repeat(64)),
+        )
+        .await;
+        assert_eq!((s, v.as_str()), (StatusCode::OK, "version"));
+        assert_eq!(h[header::CACHE_CONTROL], "no-cache");
     }
     (r, montada)
 }
@@ -424,6 +493,7 @@ async fn dominio_asignado_aisla_empresas_y_api() {
     // Aceptación: 038-D3
     // Aceptación: 038-D4
     // Aceptación: 038-D5
+    // Aceptación: 038-D6
     // Aceptación: 038-D7
     // Seguridad: el host habilitado no da acceso a sesiones, campañas ajenas, archivos privados ni borradores.
     let Some(pool) = comun::pool_migrado().await else {
@@ -490,8 +560,14 @@ async fn dominio_asignado_aisla_empresas_y_api() {
     let otro_html = pagina_de_prueba().replace("Taller", "Segunda empresa");
     let (_, otro_html) = publicar(&api, &sitios, &b, &otro, "/lima/", &otro_html).await;
     assert_eq!(abrir(&sitios, &host, "/").await.2, portada);
-    assert_eq!(abrir(&sitios,&host,"/css/app.css").await.2,pagina_de_prueba().replace("Taller","Principal"));
-    assert_eq!(abrir(&sitios,&host,"/lima/css/app.css").await.2,pagina_de_prueba());
+    assert_eq!(
+        abrir(&sitios, &host, "/css/app.css").await.2,
+        pagina_de_prueba().replace("Taller", "Principal")
+    );
+    assert_eq!(
+        abrir(&sitios, &host, "/lima/css/app.css").await.2,
+        pagina_de_prueba()
+    );
     assert_eq!(abrir(&sitios, &ajeno, "/lima/").await.2, otro_html);
     assert_eq!(abrir(&sitios, &ajeno, "/").await.0, StatusCode::NOT_FOUND);
     assert_eq!(

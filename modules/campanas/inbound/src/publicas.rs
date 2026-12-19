@@ -3,9 +3,9 @@
 //! ni mensajes de la base. En B1 la página es un solo HTML.
 
 use axum::extract::{Query, State};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use campanas_application::PaginasPublicas;
+use campanas_application::{CodigoPublico, PaginasPublicas};
 use plataforma::http::{ErrorHttp, RutaValida};
 use serde::Deserialize;
 use std::sync::Arc;
@@ -53,7 +53,8 @@ pub fn entregar(pagina: campanas_application::PaginaPublica, inmutable: bool, ba
     if let Some((valor, vida)) = pagina.temporal {
         // Los ZIP importados pueden guardar imágenes y estilos fuera de v/. La firma sigue ligada al archivo.
         let subruta = if pagina.subida { "" } else { "v/" };
-        let cookie = format!("rn_activos={valor}; Path={base}{subruta}; Max-Age={vida}; HttpOnly; SameSite=Strict");
+        let cookie =
+            format!("rn_activos={valor}; Path={base}{subruta}; Max-Age={vida}; HttpOnly; SameSite=Strict");
         let Ok(cabecera) = cookie.parse() else {
             return no_existe();
         };
@@ -113,7 +114,28 @@ async fn servir<P: PaginasPublicas>(
     }
 }
 
-/// `GET /l/{codigo}`, `/l/{codigo}/` y `/l/{codigo}/index.html`.
+/// Redirige al directorio de la campaña sin consultarla. Conserva intactas la atribución y la firma.
+pub(crate) async fn con_barra(uri: Uri) -> Response {
+    let Some(codigo) = uri.path().strip_prefix("/l/") else {
+        return no_existe();
+    };
+    if CodigoPublico::leer(codigo).is_err() {
+        return no_existe();
+    }
+    let consulta = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
+    let destino = format!("/l/{codigo}/{consulta}");
+    (
+        StatusCode::TEMPORARY_REDIRECT,
+        [
+            (header::LOCATION, destino.as_str()),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::REFERRER_POLICY, "no-referrer"),
+        ],
+    )
+        .into_response()
+}
+
+/// `GET /l/{codigo}/` usa la misma portada que `/l/{codigo}/index.html`.
 pub(crate) async fn pagina<P: PaginasPublicas>(
     State(p): State<Arc<P>>,
     RutaValida(codigo): RutaValida<String>,

@@ -264,7 +264,10 @@ impl LeerCampanas for LecturaCampanasPg {
         let Some((id, codigo, ruta, producto, estado, archivo, montaje)) = filas.first() else {
             return Ok(None);
         };
-        if filas.get(1).is_some_and(|otra| !pasivo || ruta.trim_end_matches('/') == otra.2.trim_end_matches('/')) {
+        if filas
+            .get(1)
+            .is_some_and(|otra| !pasivo || ruta.trim_end_matches('/') == otra.2.trim_end_matches('/'))
+        {
             return Ok(None);
         }
         let Some(estado) = EstadoCampana::desde_texto(estado) else {

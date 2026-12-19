@@ -8174,8 +8174,8 @@
           "Landing pública"
         ],
         "operationId": "verLanding",
-        "summary": "La página aprobada de una campaña publicada",
-        "description": "Sin sesión. Con `?prueba=<marca>` válida se abre también una campaña en borrador. Todo fallo (borrador, terminada, empresa suspendida, código inexistente) responde el mismo 404.",
+        "summary": "Redirigir a la portada con barra final",
+        "description": "Con un código válido se redirige a la misma ruta con barra final y la consulta original, sin comprobar si existe. Un código mal formado devuelve 404. La ruta de destino exige publicación o firma de ensayo válida.",
         "parameters": [
           {
             "$ref": "#/components/parameters/CodigoPublico"
@@ -8183,10 +8183,12 @@
         ],
         "security": [],
         "responses": {
-          "200": {
-            "description": "La página.",
-            "content": {
-              "text/html": {
+          "307": {
+            "description": "Redirección temporal al mismo origen.",
+            "headers": {
+              "Location": {
+                "description": "Ruta /l/{codigo}/ con la consulta original.",
+                "required": true,
                 "schema": {
                   "type": "string"
                 }
@@ -8198,12 +8200,6 @@
           },
           "404": {
             "$ref": "#/components/responses/NoExiste"
-          },
-          "500": {
-            "$ref": "#/components/responses/Interno"
-          },
-          "503": {
-            "$ref": "#/components/responses/NoDisponible"
           }
         }
       }

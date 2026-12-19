@@ -1,10 +1,13 @@
 //! Un dominio habilitado solo puede resolver las páginas que le asignó la misma empresa.
 use super::publico::{PaginaPublica, ServicioPublico};
 use crate::ports::{
-    Comprobacion, ConsultaEmpresa, Entorno, ErrorGuardar, EstadoEmpresa, GuardarCampanas,
-    LeerCampanas, LeerProductos,
+    Comprobacion, ConsultaEmpresa, Entorno, ErrorGuardar, EstadoEmpresa, GuardarCampanas, LeerCampanas,
+    LeerProductos,
 };
-use campanas_domain::{AmbitoDePrueba, EstadoCampana, sitio::{activo,pasivo}};
+use campanas_domain::{
+    AmbitoDePrueba, EstadoCampana,
+    sitio::{activo, pasivo},
+};
 use kernel::{Autor, EmpresaId, ErrorAlmacen, MarcaId};
 
 #[derive(PartialEq, Eq, Clone, Copy)]
@@ -72,7 +75,8 @@ fn candidatas(ruta: &str, registro: bool) -> Vec<String> {
                     | "privacidad"
                     | "privacidad/"
                     | "privacidad/index.html"
-            ) || activo(resto).is_some() || pasivo(resto).is_some()
+            ) || activo(resto).is_some()
+                || pasivo(resto).is_some()
         };
         if valido {
             rutas.push(base.into());
@@ -112,7 +116,11 @@ where
         if rutas.is_empty() || self.empresas.estado(s.empresa).await? != Some(EstadoEmpresa::Activa) {
             return Ok(None);
         }
-        let Some(asignada) = self.leer.sitio(s.empresa, s.dominio, &rutas, pasivo(&s.ruta[1..]).is_some()).await? else {
+        let Some(asignada) = self
+            .leer
+            .sitio(s.empresa, s.dominio, &rutas, pasivo(&s.ruta[1..]).is_some())
+            .await?
+        else {
             return Ok(None);
         };
         let Some(archivo) = asignada.archivo else {

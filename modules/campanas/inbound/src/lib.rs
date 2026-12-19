@@ -98,10 +98,10 @@ pub fn rutas<C: ComandosCampanas + 'static, Q: ConsultasCampanas + 'static, T: C
     escritura.merge(controles).merge(lectura)
 }
 
-/// Las rutas públicas de la landing, sin sesión: `GET /l/{codigo}/` (y `/l/{codigo}` e `index.html`) con la página aprobada.
+/// El alias añade la barra de la portada antes de que el navegador resuelva los recursos del sitio.
 pub fn rutas_publicas<P: PaginasPublicas + 'static>(publico: Arc<P>) -> Router {
     Router::new()
-        .route("/l/{codigo}", get(publicas::pagina::<P>))
+        .route("/l/{codigo}", get(publicas::con_barra))
         .route("/l/{codigo}/", get(publicas::pagina::<P>))
         .route("/l/{codigo}/medicion.js", get(publicas::medicion::<P>))
         .route(
