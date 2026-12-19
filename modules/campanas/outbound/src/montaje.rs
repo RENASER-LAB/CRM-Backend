@@ -23,7 +23,7 @@ fn fragmento(m: &Value) -> Result<String, ErrorArchivo> {
         .replace('>', "&gt;");
     let config =
         serde_json::json!({"codigo":codigo,"campos":m["campos"],"version":m["consentimiento"]["version"],
-            "mapeo":m["fechas"],"medicion":format!("/l/{codigo}/medicion.js"),"registro":format!("/l/{codigo}/registro")})
+            "filtro":m["filtro"],"minimo":m["minimo"],"mapeo":m["fechas"],"medicion":format!("/l/{codigo}/medicion.js"),"registro":format!("/l/{codigo}/registro")})
             .to_string()
             .replace('<', "\\u003c");
     Ok(format!(

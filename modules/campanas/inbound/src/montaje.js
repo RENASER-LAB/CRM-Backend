@@ -47,6 +47,22 @@
   }
   let ocupado = false;
   let recibido = false;
+  let revision = false;
+
+  // La calificación local solo orienta la medición de la pestaña. El registro lo decide el receptor.
+  function elegible(valores) {
+    if (!config.filtro) return true;
+    let puntaje = 0;
+    for (const campo of config.campos) {
+      const respuestas = [valores[campo.id]].flat().filter(Boolean).map(v => v.trim());
+      for (const opcion of campo.opciones || []) {
+        if (!respuestas.includes(opcion.texto)) continue;
+        if (opcion.descalifica) return false;
+        puntaje = Math.max(-2147483648, Math.min(2147483647, puntaje + opcion.puntos));
+      }
+    }
+    return config.minimo == null || puntaje >= config.minimo;
+  }
 
   // Las claves son identificadores de preguntas de la aprobación. Nunca se copian contraseñas ni otros controles.
   function respuestas(paso) {
@@ -86,7 +102,18 @@
       reintentos--;
       return enviar(paso, completo, valores, telefono, true);
     }
-    return r.status === 202 && cuerpo?.estado === 'recibido';
+    if (r.status !== 202) return false;
+    if (cuerpo?.estado === 'revision') {
+      revision = true;
+      return true;
+    }
+    if (cuerpo?.estado !== 'recibido') return false;
+    if (completo && !prueba && (cuerpo.calificado ?? elegible(valores))) {
+      window.dispatchEvent(new CustomEvent('renaser:registro', {
+        detail: { completo: true, campana: config.codigo }
+      }));
+    }
+    return true;
   }
 
   // Evita el destino original y el doble clic. El contacto del paso uno y el completo comparten identificador.
@@ -103,13 +130,14 @@
       const telefono = completo[config.campos.find(c => c.tipo === 'whatsapp').id].replace(/\D/g, '').replace(/^51(?=\d{9}$)/, '');
       reintentos = 1;
       if (ultimo === 1 || await enviar(1, false, respuestas(1), telefono)) {
-        recibido = await enviar(ultimo, true, completo, telefono);
+        recibido = revision || await enviar(ultimo, true, completo, telefono);
       }
       if (recibido) {
         try { sessionStorage.removeItem(clave); } catch { /* Almacenamiento bloqueado. */ }
       }
     } catch { /* El intento conserva su identificador ante un fallo de red. */ }
-    salida.textContent = recibido ? 'Registro recibido.' : 'Revisa los datos y vuelve a intentarlo.';
+    salida.textContent = revision ? 'Recibimos tus datos. Tu registro está pendiente de revisión' :
+      recibido ? 'Registro recibido.' : 'Revisa los datos y vuelve a intentarlo.';
     ocupado = false;
   }, true);
 })(document);

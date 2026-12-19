@@ -186,8 +186,13 @@ impl Inspeccion {
                 } else {
                     vec![f.indice]
                 };
+                let opciones = q
+                    .opciones
+                    .iter()
+                    .map(|o| json!({"texto":o.texto,"puntos":o.puntos,"descalifica":o.descalifica}))
+                    .collect::<Vec<_>>();
                 campos.push(
-                    json!({"id":q.id.valor(),"indice":f.indice,"indices":indices,"paso":q.paso,"tipo":q.tipo.como_texto()}),
+                    json!({"id":q.id.valor(),"indice":f.indice,"indices":indices,"paso":q.paso,"tipo":q.tipo.como_texto(),"opciones":opciones}),
                 );
             } else if q.obligatoria
                 || matches!(
@@ -224,6 +229,7 @@ impl Inspeccion {
         }
         Ok(
             json!({"version":1,"fechas":visibles,"horarios":horarios,"codigo":c.codigo,"producto":c.producto,"formulario":form,"campos":campos,
+            "filtro":l.datos.registro==crate::Registro::Cuestionario && l.datos.filtro,"minimo":l.datos.puntaje_minimo,
             "sesion":sesion,"mapeo":mapa,"consentimiento":{"texto":consentimiento.texto(),"version":consentimiento.version()}}),
         )
     }

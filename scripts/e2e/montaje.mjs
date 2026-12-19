@@ -26,13 +26,13 @@ const salida = {};
 const bloque = {
   closest: () => formulario,
   querySelector: tipo => tipo.startsWith('input') ? acepta : tipo === 'output' ? salida :
-    { textContent: JSON.stringify({ codigo: 'taller01', campos, version: 'v1',
+    { textContent: JSON.stringify({ codigo: 'taller01', campos, version: 'v1', filtro: true, minimo: 1,
       mapeo: { tarde: '2027-01-01T15:00:00-05:00' }, medicion: '/l/taller01/medicion.js', registro: '/l/taller01/registro' }) }
 };
 let registrar;
 const document = {
   currentScript: { closest: () => bloque },
-  head: { append: s => assert.equal(s.src, '/l/taller01/medicion.js?prueba=local') },
+  head: { append: s => assert.match(s.src, /^\/l\/taller01\/medicion\.js(\?prueba=local)?$/) },
   createElement: () => ({}),
   addEventListener: (tipo, f) => { assert.equal(tipo, 'submit'); registrar = f; }
 };
@@ -101,3 +101,37 @@ acepta.checked = true;
 await registrar(evento);
 assert.equal(conflictos.length, 2);
 assert.notEqual(conflictos[0].registro_id, conflictos[1].registro_id);
+
+// La etapa de registro corresponde solo al completo recibido del simulador y sin marca de prueba.
+for (const [estado, prueba, descalifica, calificado, esperado] of [
+  ['recibido', false, false, undefined, 1],
+  ['recibido', false, true, undefined, 0],
+  ['recibido', false, false, false, 0],
+  ['recibido', true, false, true, 0],
+  ['revision', false, false, true, 0]
+]) {
+  campos[3].opciones = [{ texto: 'Sí', puntos: 1, descalifica }];
+  const eventos = [];
+  const fases = [];
+  runInNewContext(js, { ...navegador, location: { search: prueba ? '?prueba=local' : '' },
+    window: { dispatchEvent: e => eventos.push(e) },
+    CustomEvent: class { constructor(tipo, opciones) { this.tipo = tipo; this.detail = opciones.detail; } },
+    fetch: async (url, opciones) => {
+      const { completo } = JSON.parse(opciones.body);
+      fases.push(completo);
+      return { status: 202, json: async () => ({ estado: completo ? estado : 'recibido', calificado }) };
+    }
+  });
+  acepta.checked = true;
+  await registrar(evento);
+  await registrar(evento);
+  assert.deepEqual(fases, [false, true]);
+  assert.equal(eventos.length, esperado);
+  if (esperado) {
+    assert.equal(eventos[0].tipo, 'renaser:registro');
+    assert.equal(eventos[0].detail.campana, 'taller01');
+    assert.equal(eventos[0].detail.completo, true);
+  }
+  if (estado === 'revision') assert.equal(salida.textContent, 'Recibimos tus datos. Tu registro está pendiente de revisión');
+}
+console.log('035-R5 comprobó recarga, cambio de contacto y etapa del registro sin pagos ni servicios externos.');
