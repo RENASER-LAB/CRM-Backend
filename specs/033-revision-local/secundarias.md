@@ -15,3 +15,17 @@ El criterio de entrega exige comprobar en la integración el orden de los pasos,
 1. Preparar el ejemplo y el cuestionario con la introducción original, los nueve títulos, la privacidad y los datos del cliente de ensayo. Verificar las claves y el orden contra el JSON de ejemplo.
 2. Portar el formulario y su cabecera, la confirmación y la privacidad. Comprobar sintaxis JavaScript y formato de pruebas. Registrar el resultado del cotejo de HTML y la revisión del formulario en la rama conjunta.
 3. Entregar el cambio al agente principal para verificar las capturas e interacciones de cada estado de acuerdo con los criterios anteriores.
+
+## Continuación de T004 · 19 de diciembre de 2026
+
+El agente secundarias compara la cabecera plegada, el foco, la casilla marcada, los errores de contacto con consentimiento, las preguntas de los siguientes pasos y gracias sin calificar. Cada estado se abre en sesiones aisladas de 036 con reloj fijo, usando el original compilado con ambas decisiones aprobadas y el sitio de Rust. La revisión manual es una comprobación adicional de la 038 sin antecedente en Astro. Debe mostrar el aviso sin boleto, pago, grupo ni conversión.
+
+Desde la raíz de la integración con `B4_REFERENCIA` apuntando a la carpeta que creó `referencia.sh`, los archivos ya generados en `rust/`, `RENDER_LOCAL` apuntando a la carpeta `render` de la 036 y el ejemplo `paridad` compilado, ejecutar el siguiente comando.
+
+```bash
+~/.config/renaser-e2e/herramientas/pesado.sh node specs/033-revision-local/paridad/estados.cjs
+```
+
+El script imprime la carpeta bajo `target/` donde deja los JSON completos por estado y el informe del comparador Rust. Se puede elegir la carpeta con `B4_ESTADOS` y el binario con `PARIDAD`. El recorrido sin argumentos es la prueba completa. Para repetir un caso durante el diagnóstico, agregar su nombre como argumento, por ejemplo `plegado` o `paso-3`.
+
+Las sesiones usan Playwright 1.63.0 y el reloj del 10 de noviembre a las 10 a. m. de Lima, antes de la cita de ejemplo. El comprobador usa [capturas sin animación](https://playwright.dev/docs/api/class-page#page-screenshot) y conserva todos los píxeles de cada página, además de los avisos reales de la 036. Un aviso de contraste, un fallo de recurso o una diferencia de píxeles hacen fallar el ensayo. Los casos `revision` y `sin-consentimiento` comprueban el comportamiento adicional del CRM en los dos tamaños. El ejemplo histórico valida el consentimiento al final, por lo que no existe un par equivalente para ese rechazo en el primer paso.
