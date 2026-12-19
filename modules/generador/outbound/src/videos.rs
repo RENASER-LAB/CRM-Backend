@@ -142,6 +142,9 @@ pub(super) async fn preparar(
         medios.insert(src, mp4);
         medios.insert(poster, jpeg);
     }
+    if !videos.is_empty() {
+        avisos.push("El video ligero se entrega sin sonido, como en el sitio original.".into());
+    }
     c["videos"] = Value::Array(videos);
     Ok(medios)
 }
@@ -166,6 +169,38 @@ mod pruebas {
         }
     }
 
+    /// FFmpeg exige una pista real de sonido. La comprobación falla si se conserva audio por accidente.
+    async fn con_audio(entrada: &[u8]) -> std::io::Result<bool> {
+        let mut proceso = tokio::process::Command::new("ffmpeg")
+            .args([
+                "-nostdin",
+                "-loglevel",
+                "error",
+                "-protocol_whitelist",
+                "pipe",
+                "-f",
+                "mov",
+                "-i",
+                "pipe:0",
+                "-map",
+                "0:a:0",
+                "-frames:a",
+                "1",
+                "-f",
+                "null",
+                "-",
+            ])
+            .kill_on_drop(true)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        if let Some(mut datos) = proceso.stdin.take() {
+            datos.write_all(entrada).await?;
+        }
+        Ok(proceso.wait().await?.success())
+    }
+
     /// El ensayo produce un solo fotograma local de 1080p y comprueba las dimensiones finales del póster.
     #[tokio::test]
     async fn transforma_y_omite_sin_conversor() -> Result<(), Box<dyn std::error::Error>> {
@@ -184,7 +219,13 @@ mod pruebas {
                 "-f",
                 "lavfi",
                 "-i",
-                "color=blue:s=1920x1080",
+                "color=blue:s=1920x1080:r=1",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=1",
+                "-c:a",
+                "aac",
                 "-frames:v",
                 "1",
                 "-threads",
@@ -216,6 +257,7 @@ mod pruebas {
         }
         let original = original?;
         assert!(original.status.success());
+        assert!(con_audio(&original.stdout).await?);
         let mut avisos = Vec::new();
         let ids = [Uuid::now_v7(), Uuid::nil(), Uuid::now_v7()].map(|id| (Uuid::now_v7(), id));
         let mut c = json!({"archivos_video":ids});
@@ -228,7 +270,9 @@ mod pruebas {
         .await
         .map_err(|e| format!("{e:?}"))?;
         assert_eq!(medios.len(), 4);
-        assert_eq!(avisos.len(), 1);
+        assert_eq!(avisos.len(), 2);
+        assert!(avisos.iter().any(|a| a.contains("sin sonido")));
+        assert!(!con_audio(&medios["medios/video-1.mp4"]).await?);
         assert_eq!(c["videos"][0]["src"], "medios/video-1.mp4");
         assert_eq!(c["videos"][1]["src"], "medios/video-3.mp4");
         let poster = &medios["medios/video-1-poster.jpg"];
