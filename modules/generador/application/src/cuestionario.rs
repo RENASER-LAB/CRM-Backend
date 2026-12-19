@@ -51,8 +51,6 @@ fn permitida(texto: &str) -> bool {
             | "tienes tarjetas de presentacion"
             | "traerás tarjeta de presentacion"
             | "traerás tarjetas de presentacion"
-            | "sí"
-            | "no"
     )
 }
 
@@ -98,7 +96,10 @@ fn simular(indicaciones: &str) -> Vec<Pregunta> {
 fn limpiar(mut preguntas: Vec<Pregunta>, filtro: bool) -> Propuesta {
     let mut avisos = vec![];
     preguntas.retain(|p| {
-        let excluir = !permitida(&p.etiqueta) || p.opciones.iter().any(|o| !permitida(&o.texto));
+        let excluir = !permitida(&p.etiqueta)
+            || p.opciones
+                .iter()
+                .any(|o| !matches!(o.texto.as_str(), "Sí" | "No"));
         if excluir {
             avisos
                 .push("Se omitió una pregunta fuera del catálogo para evitar pedir datos sensibles.".into());
@@ -168,6 +169,8 @@ mod pruebas {
     fn el_filtro_se_aplica_despues_de_excluir_datos_sensibles() {
         // Seguridad: el texto rechazado no vuelve en las preguntas ni en los avisos.
         for texto in [
+            "Sí",
+            "No",
             "¿Tienes diabetes?",
             "Indica tu IBAN",
             "¿Cuál es tu fe?",
