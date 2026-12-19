@@ -7,7 +7,7 @@ mod consultas;
 mod dto;
 mod error;
 mod publicas;
-pub use publicas::entregar;
+pub use publicas::{entregar, permiso_activos};
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;

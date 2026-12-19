@@ -26,4 +26,4 @@ pub use error::ErrorCampanas;
 pub use medicion::{Etapa, MAX_ETAPAS, nombre_de_etapa, validar_etapas, validar_prefijo};
 pub use pasos::{Clave, Comprobaciones, EstadoPaso, PASOS, Pasos, SituacionLanding, huella_de};
 pub use preguntas::{Operacion, plan_de_preguntas};
-pub use prueba::{MarcaInvalida, VIDA_SEGUNDOS, firmar_marca, verificar_marca};
+pub use prueba::{AmbitoDePrueba, MarcaInvalida, VIDA_SEGUNDOS, firmar_marca, verificar_marca};

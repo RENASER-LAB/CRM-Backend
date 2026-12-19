@@ -3,7 +3,7 @@
 //! ni mensajes de la base. En B1 la página es un solo HTML.
 
 use axum::extract::{Query, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use campanas_application::PaginasPublicas;
 use plataforma::http::{ErrorHttp, RutaValida};
@@ -22,12 +22,12 @@ pub(crate) fn no_existe() -> Response {
 }
 
 /// Reserva la caché larga para los archivos verificados por el lector del paquete.
-pub fn entregar(pagina: campanas_application::PaginaPublica, inmutable: bool, prueba: bool) -> Response {
+pub fn entregar(pagina: campanas_application::PaginaPublica, inmutable: bool, base: &str) -> Response {
     let tipo = match pagina.tipo.as_str() {
         "text/html" | "text/css" | "text/javascript" => format!("{}; charset=utf-8", pagina.tipo),
         _ => pagina.tipo,
     };
-    let cache = if prueba {
+    let cache = if pagina.prueba {
         "private, no-store"
     } else if inmutable {
         "public, max-age=31536000, immutable"
@@ -37,7 +37,7 @@ pub fn entregar(pagina: campanas_application::PaginaPublica, inmutable: bool, pr
     let Ok(tipo) = HeaderValue::from_str(&tipo) else {
         return no_existe();
     };
-    (
+    let mut r = (
         StatusCode::OK,
         [
             (header::CONTENT_TYPE, tipo),
@@ -49,17 +49,59 @@ pub fn entregar(pagina: campanas_application::PaginaPublica, inmutable: bool, pr
         ],
         pagina.bytes,
     )
-        .into_response()
+        .into_response();
+    if let Some((valor, vida)) = pagina.temporal {
+        let cookie = format!("rn_activos={valor}; Path={base}v/; Max-Age={vida}; HttpOnly; SameSite=Strict");
+        let Ok(cabecera) = cookie.parse() else {
+            return no_existe();
+        };
+        r.headers_mut().insert(header::SET_COOKIE, cabecera);
+    }
+    if pagina.prueba {
+        r.headers_mut()
+            .insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    }
+    r
 }
 
-/// Sirve la página o el 404; si la base no responde, 503.
-async fn servir<P: PaginasPublicas>(p: &P, ruta: &str, codigo: &str, prueba: Option<&str>) -> Response {
-    match p.pagina(ruta, codigo, prueba).await {
-        Ok(Some(pagina)) => entregar(
-            pagina,
-            campanas_application::activo(ruta).is_some(),
-            prueba.is_some(),
-        ),
+/// Extrae exclusivamente el permiso de activos del ensayo, sin copiar credenciales privadas.
+pub fn permiso_activos(cabeceras: &HeaderMap) -> Option<String> {
+    cabeceras
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|h| h.to_str().ok())
+        .flat_map(|s| s.split(';'))
+        .find_map(|s| s.trim().strip_prefix("rn_activos=").map(str::to_owned))
+}
+
+/// Sirve la página o el 404. El host delimita el permiso temporal de recursos por código.
+async fn servir<P: PaginasPublicas>(
+    p: &P,
+    ruta: &str,
+    codigo: &str,
+    prueba: Option<&str>,
+    metodo: Method,
+    cabeceras: &HeaderMap,
+) -> Response {
+    let host = cabeceras
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .map(str::to_ascii_lowercase);
+    let permiso = permiso_activos(cabeceras);
+    match p
+        .pagina(ruta, codigo, prueba, host.as_deref(), permiso.as_deref())
+        .await
+    {
+        Ok(Some(mut pagina)) => {
+            if metodo != Method::GET {
+                pagina.temporal = None;
+            }
+            entregar(
+                pagina,
+                campanas_application::activo(ruta).is_some(),
+                &format!("/l/{codigo}/"),
+            )
+        }
         Ok(None) => no_existe(),
         Err(e) => ErrorHttp::from(e).into_response(),
     }
@@ -70,8 +112,18 @@ pub(crate) async fn pagina<P: PaginasPublicas>(
     State(p): State<Arc<P>>,
     RutaValida(codigo): RutaValida<String>,
     Query(q): Query<ConPrueba>,
+    metodo: Method,
+    cabeceras: HeaderMap,
 ) -> Response {
-    servir(p.as_ref(), "index.html", &codigo, q.prueba.as_deref()).await
+    servir(
+        p.as_ref(),
+        "index.html",
+        &codigo,
+        q.prueba.as_deref(),
+        metodo,
+        &cabeceras,
+    )
+    .await
 }
 
 /// La lista cerrada del kit rechaza el resto de rutas, incluidas las fuentes.
@@ -79,8 +131,18 @@ pub(crate) async fn con_resto<P: PaginasPublicas>(
     State(p): State<Arc<P>>,
     RutaValida((codigo, resto)): RutaValida<(String, String)>,
     Query(q): Query<ConPrueba>,
+    metodo: Method,
+    cabeceras: HeaderMap,
 ) -> Response {
-    servir(p.as_ref(), &resto, &codigo, q.prueba.as_deref()).await
+    servir(
+        p.as_ref(),
+        &resto,
+        &codigo,
+        q.prueba.as_deref(),
+        metodo,
+        &cabeceras,
+    )
+    .await
 }
 
 /// Inserta solo la configuración pública en el guion, sin la firma, datos del contacto ni credenciales.

@@ -12,8 +12,8 @@ use campanas_api::{
     RegistroEnCampanas,
 };
 use campanas_domain::{
-    CodigoPublico, EstadoCampana, Pregunta, Registro, TipoPregunta, calificar, nombre_de_etapa,
-    telefono_e164, validar_respuesta, verificar_marca,
+    AmbitoDePrueba, CodigoPublico, EstadoCampana, Pregunta, Registro, TipoPregunta, calificar,
+    nombre_de_etapa, telefono_e164, validar_respuesta, verificar_marca,
 };
 use kernel::{Autor, CampanaId, EmpresaId, ErrorAlmacen, PreguntaId};
 use std::collections::{BTreeMap, HashSet};
@@ -23,6 +23,8 @@ use std::collections::{BTreeMap, HashSet};
 pub struct PaginaPublica {
     pub bytes: Vec<u8>,
     pub tipo: String,
+    pub prueba: bool,
+    pub temporal: Option<(String, i64)>,
 }
 
 /// Solo los datos que la propia landing necesita para identificar el Pixel y sus etapas.
@@ -158,6 +160,8 @@ pub trait PaginasPublicas: Send + Sync {
         ruta: &str,
         codigo: &str,
         prueba: Option<&str>,
+        host: Option<&str>,
+        permiso: Option<&str>,
     ) -> impl std::future::Future<Output = Result<Option<PaginaPublica>, ErrorAlmacen>> + Send;
 }
 
@@ -292,31 +296,71 @@ where
         ruta: &str,
         codigo: &str,
         prueba: Option<&str>,
+        host: Option<&str>,
+        permiso: Option<&str>,
     ) -> Result<Option<PaginaPublica>, ErrorAlmacen> {
-        let ubicada = match self.ubicar_publica(codigo).await? {
-            Some(u) => Some(u),
-            None => match prueba {
-                Some(m) => RegistroEnCampanas::validar_prueba(self, m, codigo)
+        let ahora = self.entorno.ahora().unix_timestamp();
+        let base = format!("/l/{codigo}/");
+        let recurso = campanas_domain::sitio::activo(ruta).is_some();
+        let mut esperado = None;
+        let (empresa, campana, ensayo) = if let Some((e, c)) = self.ubicar_publica(codigo).await? {
+            (e, c, false)
+        } else if let Some(marca) = prueba {
+            let Some((e, c, _)) = self.validar_prueba(marca, codigo).await? else {
+                return Ok(None);
+            };
+            (e, c, true)
+        } else if let (true, Some(p), Some(h)) = (recurso, permiso, host) {
+            let Some(a) = AmbitoDePrueba::de_codigo(&self.clave_prueba, p, h, &base, ahora) else {
+                return Ok(None);
+            };
+            if self.empresas.estado(a.empresa).await? != Some(EstadoEmpresa::Activa)
+                || !self
+                    .leer
+                    .campana(a.empresa, a.campana)
                     .await?
-                    .map(|(e, c, _)| (e, c)),
-                None => None,
-            },
-        };
-        let Some((empresa, campana)) = ubicada else {
+                    .is_some_and(|c| c.codigo == codigo && c.estado != EstadoCampana::Terminada)
+            {
+                return Ok(None);
+            }
+            esperado = Some(a.archivo);
+            (a.empresa, a.campana, true)
+        } else {
             return Ok(None);
         };
         let Some(landing) = self.leer.landing(empresa, campana).await? else {
             return Ok(None);
         };
-        let Some(aprobada) = landing.archivo_aprobado else {
+        let Some(aprobada) = landing
+            .archivo_aprobado
+            .filter(|a| esperado.is_none_or(|e| *a == e))
+        else {
             return Ok(None);
+        };
+        let temporal = match (host, prueba) {
+            (Some(dominio), Some(marca)) if ensayo && !recurso => {
+                let ambito = AmbitoDePrueba {
+                    empresa,
+                    campana,
+                    archivo: aprobada,
+                    dominio,
+                    ruta: &base,
+                };
+                ambito.por_codigo(&self.clave_prueba, marca, ahora)
+            }
+            _ => None,
         };
         Ok(self
             .archivos
             .leer(empresa, aprobada)
             .await?
             .and_then(|(bytes, tipo)| self.archivos.recurso(bytes, tipo, ruta))
-            .map(|(bytes, tipo)| PaginaPublica { bytes, tipo }))
+            .map(|(bytes, tipo)| PaginaPublica {
+                bytes,
+                tipo,
+                prueba: ensayo || prueba.is_some(),
+                temporal,
+            }))
     }
 }
 
