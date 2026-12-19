@@ -76,7 +76,7 @@ pub(super) fn extraer(bytes: Vec<u8>, archivo: Archivo) -> Result<Vec<u8>, Error
     let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| INVALIDA)?;
     let tope = if ruta == "index.html" { PORTADA } else { PAGINA };
     let privada = format!("_fuentes/vistas/{ruta}");
-    let entrada = if zip.file_names().any(|n| n == privada) {
+    let entrada = if zip.index_for_name(&privada).is_some() {
         &privada
     } else {
         ruta
