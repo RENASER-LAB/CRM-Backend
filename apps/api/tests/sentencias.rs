@@ -28,6 +28,14 @@ mod registro;
 use registro::{Registro, viajes};
 use tracing_subscriber::layer::SubscriberExt;
 
+// 035 conserva el presupuesto previo y mide por separado lo que necesita una subida.
+// Cada lectura nueva es BEGIN, ámbito de empresa, SELECT y COMMIT. Una agenda cubre toda la lista.
+// La revisión comprueba dos veces la agenda y la ficha la consulta al responder. El candado y el INSERT
+// de hallazgos usan la propia transacción. Descartar y aprobar también comprueban la versión bajo candado.
+const AGENDA: usize = 4;
+const ORIGINAL: usize = 4;
+const RONDA: usize = 4;
+
 /// El tope de viajes de cada ruta, medido con una persona ya enlazada (salvo donde el nombre diga otra cosa). Bajarlo
 /// es bienvenido; subirlo exige explicar en el commit qué consulta nueva hace falta.
 ///
@@ -301,36 +309,60 @@ const TOPES: &[(&str, usize)] = &[
     ("GET /v1/empresas/{id}/anuncios/cuentas", 7),
     ("POST /v1/empresas/{id}/campanas", 39),
     // Además de las marcas, resuelve productos autorizados antes del límite y carga el avance en bloque.
-    ("GET /v1/empresas/{id}/campanas", 27),
+    ("GET /v1/empresas/{id}/campanas", 27 + AGENDA),
     ("PATCH /v1/empresas/{id}/campanas/{campana}", 47),
     ("PUT /v1/empresas/{id}/campanas/{campana}/landing", 45),
-    ("POST /v1/empresas/{id}/campanas/{campana}/landing/pagina", 55),
-    ("POST /v1/empresas/{id}/campanas/{campana}/landing/revision", 49),
-    ("GET /v1/empresas/{id}/campanas/{campana}/landing/revision", 23),
-    ("POST /v1/empresas/{id}/campanas/{campana}/pasos/{paso}", 49),
+    (
+        "POST /v1/empresas/{id}/campanas/{campana}/landing/pagina",
+        55 + AGENDA,
+    ),
+    (
+        "POST /v1/empresas/{id}/campanas/{campana}/landing/revision",
+        49 + 3 * AGENDA + ORIGINAL + 2,
+    ),
+    (
+        "GET /v1/empresas/{id}/campanas/{campana}/landing/revision",
+        23 + AGENDA + ORIGINAL + RONDA,
+    ),
+    (
+        "POST /v1/empresas/{id}/campanas/{campana}/pasos/{paso}",
+        49 + 2 * AGENDA,
+    ),
     (
         "POST /v1/empresas/{id}/campanas/{campana}/pasos/{paso} (aprobar)",
-        50,
+        50 + 2 * AGENDA + ORIGINAL + 1,
     ),
-    ("GET /v1/empresas/{id}/campanas/{campana}/pasos", 23),
-    ("POST /v1/empresas/{id}/campanas/{campana}/prueba", 23),
+    (
+        "POST /v1/empresas/{id}/campanas/{campana}/landing/revision/hallazgos/{hallazgo}/descartar",
+        49 + 2 * AGENDA + RONDA + 1,
+    ),
+    (
+        "POST /v1/empresas/{id}/campanas/{campana}/landing/aprobar",
+        50 + 2 * AGENDA + ORIGINAL + 1,
+    ),
+    (
+        "GET /v1/empresas/{id}/campanas/{campana}/landing/html-final",
+        23 + AGENDA + ORIGINAL,
+    ),
+    ("GET /v1/empresas/{id}/campanas/{campana}/pasos", 23 + AGENDA),
+    ("POST /v1/empresas/{id}/campanas/{campana}/prueba", 23 + AGENDA),
     (
         "POST /v1/empresas/{id}/campanas/{campana}/comprobaciones/{clave}",
-        54,
+        54 + 2 * AGENDA,
     ),
     (
         "POST /v1/empresas/{id}/campanas/{campana}/comprobaciones/{clave} (meta)",
-        50,
+        50 + 2 * AGENDA,
     ),
     // La lectura pública y la marca firmada comprueban además el estado de la empresa antes de servir o registrar.
     ("POST /l/{codigo}/registro (marca de prueba)", 28),
-    ("GET /v1/empresas/{id}/campanas/{campana}", 27),
-    ("POST /v1/empresas/{id}/campanas/{campana}/publicar", 46),
+    ("GET /v1/empresas/{id}/campanas/{campana}", 27 + AGENDA),
+    ("POST /v1/empresas/{id}/campanas/{campana}/publicar", 46 + AGENDA),
     ("GET /l/{codigo}/", 12),
     ("GET /l/{codigo}/medicion.js", 23),
     ("POST /l/{codigo}/registro (parcial)", 48),
     ("POST /l/{codigo}/registro (completo)", 60),
-    ("POST /v1/empresas/{id}/campanas/{campana}/terminar", 41),
+    ("POST /v1/empresas/{id}/campanas/{campana}/terminar", 41 + AGENDA),
 ];
 
 // Los topes de las invitaciones (013, pieza B), medidos con una persona ya enlazada: 2 viajes de identidad y 1 para el estado de
@@ -578,7 +610,7 @@ async fn campanas(m: &mut Medidor<'_>, admin: &str, empresa: &str, marca: &str) 
         Method::POST,
         &format!("{ruta}/landing/pagina"),
         Some("text/html"),
-        b"<html><body>medida</body></html>".to_vec(),
+        br#"<html><body>25/12/1999<form><input name="nombre"><input type="tel"><button>Enviar</button></form></body></html>"#.to_vec(),
     )
     .await;
     m.medir(
@@ -590,13 +622,24 @@ async fn campanas(m: &mut Medidor<'_>, admin: &str, empresa: &str, marca: &str) 
         None,
     )
     .await;
+    let informe = m
+        .medir(
+            "GET /v1/empresas/{id}/campanas/{campana}/landing/revision",
+            ok,
+            admin,
+            Method::GET,
+            &format!("{ruta}/landing/revision"),
+            None,
+        )
+        .await;
+    let h = informe["hallazgos"][0]["id"].as_str().unwrap();
     m.medir(
-        "GET /v1/empresas/{id}/campanas/{campana}/landing/revision",
+        "POST /v1/empresas/{id}/campanas/{campana}/landing/revision/hallazgos/{hallazgo}/descartar",
         ok,
         admin,
-        Method::GET,
-        &format!("{ruta}/landing/revision"),
-        None,
+        Method::POST,
+        &format!("{ruta}/landing/revision/hallazgos/{h}/descartar"),
+        Some(json!({"motivo":"Es una fecha histórica"})),
     )
     .await;
     m.medir(
@@ -615,6 +658,25 @@ async fn campanas(m: &mut Medidor<'_>, admin: &str, empresa: &str, marca: &str) 
         Method::POST,
         &format!("{ruta}/pasos/aprobar"),
         None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/campanas/{campana}/landing/aprobar",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{ruta}/landing/aprobar"),
+        Some(json!({"mapeo":{}})),
+    )
+    .await;
+    m.medir_crudo(
+        "GET /v1/empresas/{id}/campanas/{campana}/landing/html-final",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{ruta}/landing/html-final"),
+        None,
+        vec![],
     )
     .await;
     m.medir(
