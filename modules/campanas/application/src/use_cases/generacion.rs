@@ -283,15 +283,25 @@ where
             .map_err(|e| traducir(e.into()))
     }
 
-    /// El archivo en edición puede no estar aprobado. No sale por las rutas de visitantes.
+    /// La vista y las descargas del kit requieren origen y archivo de la misma edición autorizada.
     async fn descargar(
         &self,
         actor: &Actor,
         empresa: EmpresaId,
         campana: CampanaId,
     ) -> Result<Vec<u8>, Error> {
-        let d = self.datos(actor, empresa, campana, false).await?;
-        let archivo = d.anterior.ok_or(Error::NoExiste)?;
+        self.cargar(actor, empresa, campana, Permiso::CampanasVer, Uso::Consulta)
+            .await
+            .map_err(traducir)?;
+        let archivo = self
+            .0
+            .leer
+            .landing(empresa, campana)
+            .await
+            .map_err(Error::Almacen)?
+            .filter(|l| l.origen.as_deref() == Some("generador"))
+            .and_then(|l| l.archivo)
+            .ok_or(Error::NoExiste)?;
         self.0
             .archivos
             .leer(empresa, archivo)

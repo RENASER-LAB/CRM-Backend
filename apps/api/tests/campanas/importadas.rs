@@ -198,7 +198,8 @@ async fn solo_guarda_la_edicion_revisada_y_el_original_no_admite_vista() {
 async fn recuperar(contador: &registro::Registro, app: &Router, e: &Equipo, otra: &Equipo, ruta: &str) {
     let admin = Some(e.admin.as_str());
     let (_, previa, _) = pedir_como(app, admin, Method::GET, ruta, None).await;
-    let guardado = &previa["datos"][2];
+    let guardado = &previa["datos"][0];
+    assert_eq!(guardado["formato"], "zip");
     let usar = format!("{ruta}/{}/usar", guardado["id"].as_str().unwrap());
     let elegir = |token| pedir_como(app, token, Method::POST, &usar, Some(edicion(&previa)));
     assert_eq!(elegir(Some(&otra.admin)).await.0, StatusCode::NOT_FOUND);
@@ -211,9 +212,22 @@ async fn recuperar(contador: &registro::Registro, app: &Router, e: &Equipo, otra
     assert_eq!(estados, [StatusCode::NO_CONTENT, StatusCode::CONFLICT]);
     let (_, actual, _) = pedir_como(app, admin, Method::GET, ruta, None).await;
     assert_eq!(actual["version"], previa["version"].as_i64().unwrap() + 1);
-    assert_ne!(actual["edicion_id"], previa["edicion_id"]);
+    assert_eq!(actual["edicion_id"], previa["edicion_id"]);
     assert_eq!(actual["datos"].as_array().unwrap().len(), 3);
-    assert_eq!(actual["datos"][2]["en_edicion"], true);
+    assert_eq!(actual["datos"][0]["en_edicion"], true);
+    let landing = ruta.strip_suffix("/disenos").unwrap();
+    for salida in ["descargar", "vista-previa", "vista-previa?pagina=gracias"] {
+        let (s, _) = crudo(
+            app,
+            Method::GET,
+            &format!("{landing}/{salida}"),
+            None,
+            admin,
+            vec![],
+        )
+        .await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{salida}");
+    }
     let mut p = edicion(&actual);
     p["nombre"] = "Reintento sin revisar".into();
     assert_eq!(
