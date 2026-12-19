@@ -186,3 +186,30 @@ fn solo_videos_con_poster_local() -> Result<(), String> {
     assert!(renderizar(&c, &BTreeMap::new()).is_err());
     Ok(())
 }
+
+/// Las diapositivas siguen disponibles sin scripts y React solo ocupa el espacio de los controles.
+#[test]
+fn carrusel_del_kit_sin_codigo_de_campana() -> Result<(), String> {
+    // Aceptación: 038-S1 038-S2
+    // Seguridad: ningún texto del evento se convierte en un programa ni en una utilidad compilada.
+    let mut c = ejemplo();
+    c["ponentes"] = json!([{"nombre":"Ada","texto":"<script>texto_solo_de_prueba()</script>"},
+        {"nombre":"Luz","texto":"Exposición"}]);
+    let sitio = renderizar(&c, &BTreeMap::new())?;
+    let html = String::from_utf8_lossy(&sitio["index.html"]);
+    assert!(html.contains("Ada") && html.contains("Luz") && html.contains("Exposición"));
+    assert!(html.contains("data-rn-controles") && html.contains("data-rn-carrusel"));
+    assert!(html.contains("tabindex=\"0\"") && html.contains("aria-label=\"2 de 2\""));
+    assert!(!html.contains("<script>texto_solo_de_prueba"));
+    let (_, control) = sitio
+        .iter()
+        .find(|(p, _)| p.ends_with("/sitio/carrusel.js"))
+        .ok_or("Falta React")?;
+    let js = std::str::from_utf8(control).map_err(|_| "JavaScript ilegible")?;
+    assert!(js.contains("data-rn-react") && js.contains("prefers-reduced-motion"));
+    assert!(!js.contains("texto_solo_de_prueba") && !activos::UTILIDADES.contains("texto_solo_de_prueba"));
+    assert!(activos::UTILIDADES.contains(".snap-start"));
+    assert!(sitio.values().all(|b| b.len() < 500 * 1024));
+    assert!(js.len() + MOTOR.len() <= 250 * 1024);
+    Ok(())
+}

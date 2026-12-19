@@ -28,21 +28,16 @@
 <section class="alq-sec" data-seccion="{{ tipo }}" aria-label="{{ nombre }}"
          {% if elementos|length > 1 %}aria-roledescription="carrusel" data-rn-carrusel{% endif %}>
   <div class="alq-dentro">
-    <div class="rn-tira" {% if elementos|length > 1 %}tabindex="0"{% endif %}>
+    <div class="rn-tira flex overflow-x-auto overscroll-x-contain" {% if elementos|length > 1 %}tabindex="0"{% endif %}>
       {% for dato in elementos %}
-      <div role="group" aria-roledescription="diapositiva" aria-label="{{ loop.index }} de {{ elementos|length }}">
+      <div class="flex-none w-full snap-start" role="group" aria-roledescription="diapositiva" aria-label="{{ loop.index }} de {{ elementos|length }}">
         {% if tipo == 'ponentes' %}{{ Ponente(dato) }}
         {% else %}<figure class="rn-ficha">{{ Imagen(dato) }}<figcaption class="alq-lead">{{ dato.alt }}</figcaption></figure>{% endif %}
       </div>
       {% endfor %}
     </div>
     {% if elementos|length > 1 %}
-    <div class="rn-controles" hidden>
-      <button type="button" aria-label="Anterior"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 4-8 8 8 8" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
-      {% for dato in elementos %}<button type="button" aria-label="Mostrar {{ loop.index }} de {{ elementos|length }}">{{ loop.index }}</button>{% endfor %}
-      <button type="button" aria-label="Siguiente"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 4 8 8-8 8" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
-      <span class="rn-solo-lector" role="status"></span>
-    </div>
+    <div data-rn-controles></div>
     {% endif %}
   </div>
 </section>

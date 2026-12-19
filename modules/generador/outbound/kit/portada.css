@@ -70,10 +70,8 @@
   .rn-enlace .rn-btn { margin: auto; }
   .rn-interior .rn-op input { color-scheme: light; }
   .rn-pie__enlaces a { min-height: 44px; display: inline-flex; align-items: center; }
-  .rn-tira { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; }
-  .rn-tira > * { flex: none; width: 100%; scroll-snap-align: start; }
+  .rn-tira { scroll-snap-type: x mandatory; }
   .rn-tira:focus-visible { outline-offset: -2px; }
-  .rn-controles { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 20px; }
   .rn-controles button { width: 44px; height: 44px; display: grid; place-content: center; color: var(--rn-texto); background: transparent; cursor: pointer; border-radius: 50%; border: 1px solid var(--rn-texto-suave); font: inherit; }
   .rn-controles button:hover { border-color: var(--rn-acento); }
   .rn-controles button[aria-current] { color: var(--rn-acento-texto); font-weight: 800; background: var(--rn-acento); }

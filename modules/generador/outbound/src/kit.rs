@@ -3,6 +3,7 @@ use minijinja::{AutoEscape, Environment, value::Serde};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+pub(crate) mod activos;
 mod diseno;
 #[cfg(test)]
 mod pruebas;
@@ -42,6 +43,8 @@ pub fn renderizar(
     entorno.add_template("base.html", PAGINA).map_err(error_kit)?;
     let plantilla = entorno.get_template("base.html").map_err(error_kit)?;
     let mut sitio = BTreeMap::new();
+    datos["carrusel"] = activos::agregar(&mut sitio, "sitio/carrusel.js", activos::CARRUSEL.to_vec()).into();
+    datos["utilidades"] = activos::UTILIDADES.into();
     for pagina in ["landing", "registro", "gracias", "privacidad"] {
         if pagina == "registro" && datos["c"]["registro"] == "formulario" {
             continue;

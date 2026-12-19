@@ -46,6 +46,7 @@
 
 {% macro Seguimiento() %}
 <script data-kit="seguimiento">{{ motor|safe }}</script>
+{% if pagina == 'landing' %}<script data-kit="carrusel" src="{{ c.base }}{{ carrusel }}" defer></script>{% endif %}
 {% endmacro %}
 
 {% macro Pie() %}
@@ -144,6 +145,7 @@
 <title>{{ c.titular }}</title>
 <style>@layer theme, base, rn-kit, components, utilities;
 {{ estilos|safe }}
+{{ utilidades|safe }}
 {% if acento %}:root { --rn-acento: #{{ acento }}; }{% endif %}
 {{ variantes|safe }}
 </style>{% if ajustes_css %}
