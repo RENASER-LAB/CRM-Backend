@@ -120,7 +120,17 @@ pub(super) fn juez(c: &Candidata) -> Option<Vec<Hallazgo>> {
             .take(12)
             .filter_map(|m| {
                 let (pagina, vista) = m.pagina.split_once('@')?;
+                let (lugar, arreglo) = match m.id {
+                    "fotos_recortadas" => ("Foto", "Revisa la proporción y el recorte."),
+                    "imagenes_repetidas" => ("Galería", "Elimina la repetición de la fotografía."),
+                    "contraste" => ("Texto y fondo", "Aumenta el contraste del acento."),
+                    "texto_cortado" => ("Texto", "Ajusta el tamaño de letra y el alto del bloque."),
+                    "casillas" => ("Formulario", "Alinea la casilla con la primera línea del texto."),
+                    _ => ("Página", "Revisa el ancho de los elementos que sobresalen."),
+                };
                 Some(Hallazgo {
+                    lugar,
+                    arreglo,
                     pagina: pagina.into(),
                     vista: vista.into(),
                     gravedad: match m.id {

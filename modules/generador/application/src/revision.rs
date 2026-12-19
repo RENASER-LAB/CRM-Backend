@@ -21,6 +21,8 @@ pub struct Hallazgo {
     pub vista: String,
     pub gravedad: &'static str,
     pub tipo: &'static str,
+    pub lugar: &'static str,
+    pub arreglo: &'static str,
     pub detalle: &'static str,
 }
 
@@ -111,6 +113,8 @@ mod pruebas {
                 tipo: "contraste",
                 gravedad: "media",
                 detalle: "Contraste bajo.",
+                lugar: "Texto",
+                arreglo: "Revisar acento",
             }])
         };
         let (c, i) = revisar(candidata("1"), hallazgo, |_| async { Err(Error::Conflicto) }).await;
