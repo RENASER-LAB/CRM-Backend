@@ -4,8 +4,8 @@ Responsable único de la pieza y sus pruebas T001–T007 en `feature/b4-revision
 
 ## Preparación y fundamento
 
-- [ ] T001 Contrastar `specs/033-revision-local/contrato.md` con 036 y validar las dos muestras como JSON. Confirmar formatos, aislamiento y rechazo de rutas ajenas.
-- [ ] T002 Comprobar dependencias de `Cargo.toml` y `modules/generador/outbound/Cargo.toml` contra 024 §17 y probar transporte acotado, contrato y respuesta inválida en `modules/generador/outbound/src/revision/`.
+- [x] T001 Contrastar `specs/033-revision-local/contrato.md` con 036 y validar las dos muestras como JSON. Confirmar formatos, aislamiento y rechazo de rutas ajenas.
+- [x] T002 Comprobar dependencias de `Cargo.toml` y `modules/generador/outbound/Cargo.toml` contra 024 §17 y probar transporte acotado, contrato y respuesta inválida en `modules/generador/outbound/src/revision/`.
 
 ## H1 · Revisión funcional
 
@@ -17,7 +17,7 @@ Responsable único de la pieza y sus pruebas T001–T007 en `feature/b4-revision
 
 ## H2 · Referencias
 
-- [ ] T005 [US2] Consultar recursos con permiso y última campaña por marca para R5–R7 en `modules/anuncios/outbound/src/medios.rs` y `modules/campanas/outbound/src/parecido.rs`. En `modules/generador/domain/src/revision/` probar tres referencias, como máximo un molde, comparación sin antecedente y rechazo de URL internas.
+- [ ] T005 [US2] Consultar recursos con permiso y última campaña por marca para R5–R7 en `modules/anuncios/outbound/src/medios.rs` y `modules/campanas/outbound/src/lectura.rs`. En `modules/generador/domain/src/revision/` probar tres referencias, como máximo un molde, comparación sin antecedente y rechazo de URL internas.
 
 ## H3 · Juez visual
 
