@@ -35,7 +35,8 @@ const SQL_LANDING: &str = "INSERT INTO campanas.landings (empresa_id, campana_id
         registro = EXCLUDED.registro, link_pago = EXCLUDED.link_pago, dominio_url = EXCLUDED.dominio_url,
         ruta_url = EXCLUDED.ruta_url, direccion = EXCLUDED.direccion, prefijo_eventos = EXCLUDED.prefijo_eventos,
         etapas = EXCLUDED.etapas, filtro = EXCLUDED.filtro, puntaje_minimo = EXCLUDED.puntaje_minimo,
-        consentimiento = EXCLUDED.consentimiento, pixel_recurso_id = EXCLUDED.pixel_recurso_id";
+        consentimiento = EXCLUDED.consentimiento, pixel_recurso_id = EXCLUDED.pixel_recurso_id
+    RETURNING archivo_id IS NULL";
 const SQL_ACTIVAS: &str = concat!(
     "SELECT ",
     columnas_pregunta!(),
@@ -358,7 +359,7 @@ impl GuardarCampanas for EscrituraCampanasPg {
         if actual != version {
             return Err(ErrorGuardar::Version);
         }
-        sqlx::query(SQL_LANDING)
+        let sin_pagina: bool = sqlx::query_scalar(SQL_LANDING)
             .bind(empresa.valor())
             .bind(campana.valor())
             .bind(&l.titular)
@@ -374,7 +375,7 @@ impl GuardarCampanas for EscrituraCampanasPg {
             .bind(l.puntaje_minimo)
             .bind(l.consentimiento.as_ref().map(consentimiento_a_json))
             .bind(l.pixel)
-            .execute(&mut *tx)
+            .fetch_one(&mut *tx)
             .await
             .map_err(traducir)?;
         let filas: Vec<FilaPregunta> = sqlx::query_as(SQL_ACTIVAS)
@@ -410,6 +411,7 @@ impl GuardarCampanas for EscrituraCampanasPg {
         .await?;
         // La publicación despierta los avisos del borrador. Una página web no declara permisos para Meta.
         if vinculada
+            && sin_pagina
             && estado == EstadoCampana::Publicada
             && l.registro == Registro::Formulario
             && l.consentimiento.is_some()
