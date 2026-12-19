@@ -84,15 +84,51 @@ pub(crate) async fn revision<Q: ConsultasCampanas>(
     ActorActual(actor): ActorActual,
     RutaValida((empresa, campana)): RutaValida<(Uuid, Uuid)>,
 ) -> Result<Json<RevisionRespuesta>, ErrorHttp> {
-    let f = q
-        .ficha(&actor, EmpresaId::desde(empresa), CampanaId::desde(campana))
+    let r = q
+        .revision(&actor, EmpresaId::desde(empresa), CampanaId::desde(campana))
         .await
         .map_err(a_http)?;
-    let (Some(l), Some(p)) = (f.landing.as_ref(), f.pasos.as_ref()) else {
-        return Err(ErrorHttp::no_existe("La campaña no tiene landing."));
-    };
+    let fechas=r.fechas.into_iter().map(|(id,t)|serde_json::json!({"id":id,"inicia_en":t.format(&time::format_description::well_known::Rfc3339).ok()})).collect();
     Ok(Json(RevisionRespuesta {
-        estado: l.revision_estado.clone(),
-        al_dia: l.revision_huella.as_deref() == Some(p.huella.as_str()),
+        estado: r.estado,
+        al_dia: r.al_dia,
+        hallazgos: r.hallazgos,
+        opciones: r.opciones,
+        fechas,
     }))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Descarga {
+    formato: Option<String>,
+}
+
+/// Fuerza descarga para impedir que el navegador interprete una subida con la sesión del equipo.
+pub(crate) async fn html_final<Q: ConsultasCampanas>(
+    State(q): State<Arc<Q>>,
+    ActorActual(actor): ActorActual,
+    RutaValida((e, c)): RutaValida<(Uuid, Uuid)>,
+    ConsultaValida(d): ConsultaValida<Descarga>,
+) -> Result<impl axum::response::IntoResponse, ErrorHttp> {
+    use axum::http::header;
+    let (fragmento, nombre) = match d.formato.as_deref() {
+        None | Some("html") => (false, "attachment; filename=pagina.html"),
+        Some("fragmento") => (true, "attachment; filename=fragmento.html"),
+        _ => return Err(ErrorHttp::dato_invalido("formato", "html o fragmento")),
+    };
+    let bytes = q
+        .html_final(&actor, EmpresaId::desde(e), CampanaId::desde(c), fragmento)
+        .await
+        .map_err(a_http)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CONTENT_DISPOSITION, nombre),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CONTENT_SECURITY_POLICY, "sandbox; default-src 'none'"),
+        ],
+        bytes,
+    ))
 }

@@ -516,6 +516,9 @@ pub(crate) fn pasos_de(f: &Ficha) -> Option<PasosRespuesta> {
 /// La revisión vigente (`GET …/landing/revision`).
 #[derive(Serialize)]
 pub(crate) struct RevisionRespuesta {
+    pub(crate) hallazgos: Vec<serde_json::Value>,
+    pub(crate) opciones: Vec<String>,
+    pub(crate) fechas: Vec<serde_json::Value>,
     pub(crate) estado: Option<String>,
     pub(crate) al_dia: bool,
 }

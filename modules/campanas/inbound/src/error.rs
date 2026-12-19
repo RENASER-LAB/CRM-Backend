@@ -14,6 +14,7 @@ pub(crate) fn a_http(e: ErrorDeCampanas) -> ErrorHttp {
             "empresa_suspendida",
             "La empresa está suspendida: reactívala para hacer cambios.",
         ),
+        ErrorDeCampanas::Aprobacion(m) => ErrorHttp::conflicto("aprobar_bloqueada", m),
         ErrorDeCampanas::Version => ErrorHttp::conflicto(
             "conflicto_version",
             "La campaña cambió desde que la leíste: vuelve a cargarla y repite el cambio.",

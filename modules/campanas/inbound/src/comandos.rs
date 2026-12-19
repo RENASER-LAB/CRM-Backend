@@ -101,7 +101,9 @@ pub(crate) async fn completar_paso<C: ControlDeLanding, Q: ConsultasCampanas>(
     RutaValida((empresa, campana, paso)): RutaValida<(Uuid, Uuid, String)>,
 ) -> Result<Json<FichaRespuesta>, ErrorHttp> {
     let (e, id) = (EmpresaId::desde(empresa), CampanaId::desde(campana));
-    c.completar_paso(&actor, e, id, &paso).await.map_err(a_http)?;
+    c.completar_paso(&actor, e, id, &paso, Default::default())
+        .await
+        .map_err(a_http)?;
     ficha(q.as_ref(), &actor, e, id).await
 }
 
@@ -167,7 +169,44 @@ pub(crate) async fn copiar_cuestionario<C: ComandosCampanas, Q: ConsultasCampana
 ) -> Result<Json<FichaRespuesta>, ErrorHttp> {
     let (e, id) = (EmpresaId::desde(empresa), CampanaId::desde(campana));
     c.copiar_cuestionario(&actor, e, id, CampanaId::desde(p.origen_id), p.version)
+        .await.map_err(a_http)?;
+    ficha(q.as_ref(), &actor, e, id).await
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AprobacionDto {
+    mapeo: campanas_application::systeme::Mapeo,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DescarteDto {
+    motivo: String,
+}
+
+/// Acude al mismo paso de aprobación que la ruta anterior y le aporta la selección de fechas.
+pub(crate) async fn aprobar<C: ControlDeLanding, Q: ConsultasCampanas>(
+    State((c, q)): State<Estado<C, Q>>,
+    ActorActual(actor): ActorActual,
+    RutaValida((empresa, campana)): RutaValida<(Uuid, Uuid)>,
+    JsonValido(d): JsonValido<AprobacionDto>,
+) -> Result<Json<FichaRespuesta>, ErrorHttp> {
+    let (e, id) = (EmpresaId::desde(empresa), CampanaId::desde(campana));
+    c.completar_paso(&actor, e, id, "aprobar", d.mapeo)
         .await
         .map_err(a_http)?;
+    ficha(q.as_ref(), &actor, e, id).await
+}
+
+/// El actor del descarte siempre proviene de la sesión.
+pub(crate) async fn descartar<C: ComandosCampanas, Q: ConsultasCampanas>(
+    State((c, q)): State<Estado<C, Q>>,
+    ActorActual(actor): ActorActual,
+    RutaValida((empresa, campana, h)): RutaValida<(Uuid, Uuid, Uuid)>,
+    JsonValido(d): JsonValido<DescarteDto>,
+) -> Result<Json<FichaRespuesta>, ErrorHttp> {
+    let (e, id) = (EmpresaId::desde(empresa), CampanaId::desde(campana));
+    c.descartar(&actor, e, id, h, &d.motivo).await.map_err(a_http)?;
     ficha(q.as_ref(), &actor, e, id).await
 }

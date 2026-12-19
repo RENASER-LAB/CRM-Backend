@@ -7721,7 +7721,7 @@
         ],
         "operationId": "subirPagina",
         "summary": "Sube la página de la landing",
-        "description": "Pide `campanas:manejar`. Una página HTML de hasta 5 MB como cuerpo crudo `text/html` (sin multipart, que pediría un crate nuevo). Pasa a ser la vigente; los mismos bytes no cambian nada.",
+        "description": "Pide `campanas:manejar`. Acepta HTML de hasta 5 MB o un ZIP de hasta 30 MB con index.html, como cuerpo directo o en un solo campo multipart. La página queda en edición sin sustituir la aprobada.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -7736,6 +7736,27 @@
             "text/html": {
               "schema": {
                 "type": "string"
+              }
+            },
+            "application/zip": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pagina": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "pagina"
+                ],
+                "additionalProperties": false
               }
             }
           }
@@ -7784,6 +7805,251 @@
         }
       }
     },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/aprobar": {
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "aprobarPagina",
+        "summary": "Aprueba la subida con su mapa de sesiones",
+        "description": "Pide `campanas:manejar` y una revisión vigente.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campana"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "mapeo": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                },
+                "required": [
+                  "mapeo"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/revision/hallazgos/{hallazgo_id}/descartar": {
+      "post": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "descartarHallazgo",
+        "summary": "Descarta una observación vigente con su motivo",
+        "description": "Pide `campanas:manejar` y una revisión vigente.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          },
+          {
+            "name": "hallazgo_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hecho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campana"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "motivo": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "motivo"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/html-final": {
+      "get": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "descargarPagina",
+        "summary": "Descarga la página aprobada o el fragmento de integración",
+        "description": "Pide `campanas:ver`. Devuelve el archivo como descarga adjunta.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          },
+          {
+            "name": "formato",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "html",
+                "fragmento"
+              ],
+              "default": "html"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTML de la última aprobación.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
     "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/revision": {
       "get": {
         "tags": [
@@ -7791,7 +8057,7 @@
         ],
         "operationId": "verRevision",
         "summary": "La revisión de la página vigente",
-        "description": "Pide `campanas:ver`. Si está al día con el evento y el cuestionario de hoy.",
+        "description": "Pide `campanas:ver`. Incluye hallazgos de la última ronda, opciones y fechas vigentes del producto.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -7849,7 +8115,7 @@
         ],
         "operationId": "revisarPagina",
         "summary": "Revisa la página vigente",
-        "description": "Pide `campanas:manejar`. En B1 todavía sin detectores (llegan con B2 y B5): deja la revisión con la huella de hoy.",
+        "description": "Pide `campanas:manejar`. Revisa el formulario, las fechas y los campos de la subida contra la agenda y el cuestionario vigentes.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -17675,10 +17941,106 @@
           },
           "al_dia": {
             "type": "boolean"
+          },
+          "opciones": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fechas": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "inicia_en": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "id",
+                "inicia_en"
+              ]
+            }
+          },
+          "hallazgos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "tipo": {
+                  "type": "string"
+                },
+                "origen": {
+                  "type": "string",
+                  "enum": [
+                    "determinista",
+                    "ia"
+                  ]
+                },
+                "severidad": {
+                  "type": "string",
+                  "enum": [
+                    "bloqueante",
+                    "aviso"
+                  ]
+                },
+                "estado": {
+                  "type": "string",
+                  "enum": [
+                    "abierto",
+                    "descartado",
+                    "resuelto"
+                  ]
+                },
+                "fragmento": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "sugerencia": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "motivo_descarte": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "descartado_por": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "descartado_en": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
           }
         },
         "required": [
-          "al_dia"
+          "al_dia",
+          "opciones",
+          "fechas",
+          "hallazgos"
         ]
       },
       "RegistroLanding": {

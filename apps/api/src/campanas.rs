@@ -55,7 +55,8 @@ type ComandosDeAnuncios = ServicioComandosAnuncios<
     anuncios_outbound::EmpresasPorApi<ConsultasDeEmpresas>,
     anuncios_outbound::MarcasVisiblesDeUsuarios<PersonasConMarcas>,
 >;
-type Productos = ProductosPorApi<ServicioConsultasVentas<LecturaVentasPg>>;
+type Productos =
+    ProductosPorApi<ServicioConsultasVentas<LecturaVentasPg>, eventos_outbound::LecturaEventosPg>;
 type Anuncios = AnunciosPorApi<ConsultasDeAnuncios>;
 type GuardarArchivos = ServicioComandosArchivos<EscrituraArchivosPg, EscrituraArchivosPg, AlmacenEnDisco>;
 type LeerArchivos = ServicioConsultasArchivos<LecturaArchivosPg, AlmacenEnDisco>;
@@ -261,7 +262,12 @@ pub fn servicios_de_campanas(
     let ventas = Arc::new(ServicioConsultasVentas::nuevo(LecturaVentasPg::nuevo(
         pool.clone(),
     )));
-    let productos = || ProductosPorApi(Arc::clone(&ventas));
+    let productos = || {
+        ProductosPorApi(
+            Arc::clone(&ventas),
+            eventos_outbound::LecturaEventosPg::nuevo(pool.clone()),
+        )
+    };
     let anuncios = || -> Anuncios { AnunciosPorApi(Arc::clone(&consultas_anuncios)) };
     let empresas_c = || campanas_outbound::EmpresasPorApi(Arc::clone(empresas));
     let marcas_c = || campanas_outbound::MarcasVisiblesDeUsuarios(personas_con_marcas(pool, empresas));
@@ -279,6 +285,7 @@ pub fn servicios_de_campanas(
         clave_prueba: clave.clone(),
     }));
     let consultas_campanas = Arc::new(ServicioConsultasCampanas {
+        archivos: paginas(pool, dir_archivos),
         atribucion: campanas_outbound::AtribucionPorApi(Arc::clone(lectura)),
         leer: LecturaCampanasPg::nuevo(pool.clone()),
         empresas: empresas_c(),
@@ -473,4 +480,27 @@ pub fn trabajador_del_generador(servicio: Arc<Generador>, apagado: watch::Receiv
         },
         apagado,
     )
+}
+
+impl campanas_application::systeme::AnalizarSubidas for PaginasEnArchivos {
+    /// Usa el mismo lector de archivos de campañas para revisión y aprobación.
+    async fn analizar(
+        &self,
+        e: EmpresaId,
+        bytes: Vec<u8>,
+        tipo: String,
+        juzgar: bool,
+    ) -> Result<campanas_application::systeme::Inspeccion, ErrorArchivo> {
+        campanas_outbound::analizar(e, bytes, tipo, juzgar).await
+    }
+    /// Delega la inserción y los recursos del ZIP al adaptador de salida.
+    async fn montar(
+        &self,
+        bytes: Vec<u8>,
+        tipo: String,
+        m: serde_json::Value,
+        ruta: String,
+    ) -> Result<Option<(Vec<u8>, String)>, ErrorArchivo> {
+        campanas_outbound::montar(bytes, tipo, m, ruta).await
+    }
 }

@@ -62,6 +62,7 @@ pub fn rutas<C: ComandosCampanas + 'static, Q: ConsultasCampanas + 'static, T: C
             "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/pagina",
             post(comandos::subir_pagina::<C, Q>).layer(DefaultBodyLimit::max(MAX_ZIP + 64 * 1024)),
         )
+        .route("/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/revision/hallazgos/{hallazgo_id}/descartar",post(comandos::descartar::<C,Q>))
         .with_state(estado);
     let controles = Router::new()
         .route(
@@ -72,6 +73,7 @@ pub fn rutas<C: ComandosCampanas + 'static, Q: ConsultasCampanas + 'static, T: C
             "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/revision",
             post(comandos::revisar::<T, Q>),
         )
+        .route("/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/aprobar",post(comandos::aprobar::<T,Q>))
         .with_state((control, Arc::clone(&consultas)));
     let lectura = Router::new()
         .route("/v1/empresas/{empresa_id}/campanas", get(consultas::listar::<Q>))
@@ -86,6 +88,10 @@ pub fn rutas<C: ComandosCampanas + 'static, Q: ConsultasCampanas + 'static, T: C
         .route(
             "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/revision",
             get(consultas::revision::<Q>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/html-final",
+            get(consultas::html_final::<Q>),
         )
         .with_state(consultas);
     escritura.merge(controles).merge(lectura)
