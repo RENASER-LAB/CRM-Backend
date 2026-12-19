@@ -1,6 +1,6 @@
 //! Seguridad de la base de la spec 024 (B1 y B2) con `crm_app` contra PostgreSQL 18: seguridad por fila de cada tabla nueva (una
 //! empresa no ve ni cambia lo de otra; sin empresa no se ve nada), `crm_app` sin `DELETE` ni dueño, la política de lectura pública
-//! por código (plan §4.8: sus cuatro pruebas), el `CHECK` del descarte de un hallazgo y las 14 tablas de estos bloques. Necesitan la base de prueba; sin ella se
+//! por código (plan §4.8: sus cuatro pruebas), el `CHECK` del descarte de un hallazgo y las 14 tablas de estos bloques más la de diseños de 037. Necesitan la base de prueba; sin ella se
 //! saltan, salvo con `EXIGIR_BD=1`.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
@@ -333,7 +333,7 @@ async fn descartar_un_hallazgo_exige_quien_cuando_y_motivo_y_el_del_formulario_n
 }
 
 #[tokio::test]
-async fn los_bloques_b1_y_b2_crean_catorce_tablas_con_claves_foraneas() {
+async fn campanas_y_disenos_crean_solo_las_tablas_aprobadas_con_claves_foraneas() {
     // Aceptación: 024-A45-B1
     let Some(dueno) = dueno().await else { return };
     let tablas: Vec<(String,)> = sqlx::query_as(
@@ -351,6 +351,7 @@ async fn los_bloques_b1_y_b2_crean_catorce_tablas_con_claves_foraneas() {
         "campanas.auditoria",
         "campanas.campanas",
         "campanas.formulario_preguntas",
+        "campanas.landing_disenos",
         "campanas.landing_hallazgos",
         "campanas.landing_pasos",
         "campanas.landings",
@@ -358,7 +359,7 @@ async fn los_bloques_b1_y_b2_crean_catorce_tablas_con_claves_foraneas() {
         "webhooks.eventos_salida",
         "webhooks.webhooks_recibidos",
     ];
-    assert_eq!(tablas, esperadas, "B1 y B2 crean las 14 tablas de la spec 024");
+    assert_eq!(tablas, esperadas, "14 tablas de la 024 más los diseños de la 037");
     // Cada relación con otra tabla es una clave foránea real: ninguna columna *_id de estas tablas queda sin la suya, salvo
     // las que el plan deja genéricas (eventos_salida.entidad_id) y la auditoría (usuario_id y entidad_id, como en todos los módulos).
     let sueltas: Vec<(String,)> = sqlx::query_as(
@@ -477,4 +478,66 @@ async fn la_cola_rechaza_dos_destinos_ninguno_y_una_campana_ajena() {
         );
         tx.rollback().await.unwrap();
     }
+}
+
+/// Un paquete solo se guarda una vez por campaña y permanece visible únicamente para su empresa.
+#[tokio::test]
+async fn un_diseno_guardado_es_unico_inmutable_y_aislado() {
+    // Seguridad: el rol de la aplicación no puede modificar el historial ni leer o crear diseños ajenos.
+    let Some(dueno) = dueno().await else { return };
+    let app = comun::pool_migrado().await.unwrap();
+    let (empresa, campana, _) = sembrar(&dueno, "borrador").await;
+    let (otra, _, _) = sembrar(&dueno, "borrador").await;
+    let mut propia = transaccion_de(&app, EmpresaId::desde(empresa)).await.unwrap();
+    let (archivo, autor): (Uuid, Uuid) = sqlx::query_as(
+        "WITH paquete AS (INSERT INTO archivos.archivos (empresa_id, ruta, tipo_mime, bytes, huella)
+         VALUES ($1, 'kit.zip', 'application/zip', 100, repeat('b', 64)) RETURNING id)
+         SELECT paquete.id, c.creado_por FROM paquete, campanas.campanas c WHERE c.id=$2",
+    )
+    .bind(empresa)
+    .bind(campana)
+    .fetch_one(&mut *propia)
+    .await
+    .unwrap();
+    const GUARDAR: &str = "INSERT INTO campanas.landing_disenos
+        (empresa_id, campana_id, archivo_id, creado_por, nombre, huella)
+        VALUES ($1, $2, $3, $4, 'Taller', repeat('c', 64)) RETURNING id";
+    let guardar = || {
+        sqlx::query_scalar::<_, Uuid>(GUARDAR)
+            .bind(empresa)
+            .bind(campana)
+            .bind(archivo)
+            .bind(autor)
+    };
+    let id = guardar().fetch_one(&mut *propia).await.unwrap();
+    let permisos: (bool, bool, bool) = sqlx::query_as(
+        "SELECT relforcerowsecurity, has_table_privilege(oid,'UPDATE'), has_table_privilege(oid,'DELETE')
+         FROM pg_class WHERE oid='campanas.landing_disenos'::regclass",
+    )
+    .fetch_one(&mut *propia)
+    .await
+    .unwrap();
+    assert_eq!(permisos, (true, false, false));
+    propia.commit().await.unwrap();
+
+    let mut repetida = transaccion_de(&app, EmpresaId::desde(empresa)).await.unwrap();
+    let error = guardar().fetch_one(&mut *repetida).await.unwrap_err();
+    assert_eq!(
+        error.as_database_error().unwrap().constraint(),
+        Some("landing_disenos_version")
+    );
+    repetida.rollback().await.unwrap();
+
+    let mut ajena = transaccion_de(&app, EmpresaId::desde(otra)).await.unwrap();
+    let filtrada = sqlx::query_scalar::<_, Uuid>("SELECT id FROM campanas.landing_disenos WHERE id=$1")
+        .bind(id)
+        .fetch_optional(&mut *ajena)
+        .await
+        .unwrap();
+    assert_eq!(filtrada, None);
+    let error = guardar().fetch_one(&mut *ajena).await.unwrap_err();
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("42501")
+    );
 }
