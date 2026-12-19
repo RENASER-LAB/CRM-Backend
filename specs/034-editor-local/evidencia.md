@@ -31,4 +31,18 @@ Se retiró una protección por vez en esta copia o su base de prueba. Cada prueb
 
 ## Pendiente de integración y revisión
 
-El ensayo del editor comprueba el CSS del borrador, la huella pública sin cambios y la retirada de las reglas. El render en dos pantallas y los avisos de destino dependen de 033. La copia usa el guardado normal de preguntas y comprueba identificadores y consentimiento en un borrador. Falta comprobar en conjunto el historial con respuestas previas. Los reintentos concurrentes ejercitan la recuperación del recurso existente, sin provocar una caída real entre módulos. Quedan la revisión independiente, la verificación completa, el E2E y la aprobación visual de Ricardo.
+El ensayo del editor comprueba el CSS del borrador, la huella pública sin cambios y la retirada de las reglas. El render en dos pantallas y los avisos de destino dependen de 033. La copia usa el guardado normal de preguntas. El historial tras dos copias en una campaña publicada se comprobó en la segunda ronda. Los reintentos concurrentes ejercitan la recuperación del recurso existente, sin provocar una caída real entre módulos. Quedan la revisión independiente, la verificación completa, el E2E y la aprobación visual de Ricardo.
+
+## Segunda ronda de revisión
+
+Tras los hallazgos del revisor se repitieron las comprobaciones sobre los cambios de `72813c2`, `86c0135`, `0a1abcf` y `4104c16`. Se usó una base nueva de PostgreSQL 18 y el mismo perfil de compilación local.
+
+| Prueba | Fallo observado antes de aplicar o restaurar el control |
+| --- | --- |
+| `cargo test --locked -p generador-application revocar_antes_de_simular` | Al retirar la comprobación previa se simuló una imagen en lugar de cero. Código 101. La prueba de `modules/generador/application/src/fotos.rs:104` comprueba cinco momentos de revocación en un lote de dos imágenes. |
+| `cargo test --locked -p crm-api --test campanas la_campana_recorre -- --nocapture` | La respuesta «No» se calificó como `(true, 0)` en vez de `(false, 0)`. Código 101. En `apps/api/tests/campanas/editor_local.rs:357` se hacen dos copias sin volver a publicar, se comprueba el umbral anterior, el contenido público y la revisión obsoleta, y se rechazan preguntas mezcladas. |
+| `cargo test --locked -p generador-application el_filtro_se_aplica` | Se obtuvieron cero avisos por alergias en lugar de uno. Código 101. La prueba de `modules/generador/application/src/cuestionario.rs:172` acepta las tarjetas de presentación y bloquea datos de crédito y débito. |
+
+Con los controles restaurados, `cargo test --locked -p generador-application -p generador-domain -p campanas-domain -p campanas-application -p architecture-tests` pasó 81 pruebas. `cargo test --locked -p crm-api --test campanas -- --nocapture` pasó las 8 pruebas con los mismos topes de la primera ronda. `cargo test --locked -p crm-api --test contrato` pasó 7 pruebas. Los tres comandos terminaron en 0. La hoja del editor se identifica con `data-rn-ajustes` para la comprobación de destinos de 033 y 036.
+
+La segunda ejecución de `scripts/verificar.sh --rapido` terminó en 0 con los mismos avisos previos. No se ejecutó aún la verificación completa ni el recorrido E2E.
