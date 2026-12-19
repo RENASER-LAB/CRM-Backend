@@ -10,10 +10,15 @@ const peticiones = [];
 const campos = [
   { id: 'nombre', indice: 0, paso: 1 },
   { id: 'telefono', indice: 1, paso: 1 },
-  { id: 'sesion', indice: 3, paso: 2, tipo: 'sesion' }
+  { id: 'sesion', indice: 3, paso: 2, tipo: 'sesion' },
+  { id: 'visita', indice: 4, indices: [4, 5], paso: 2, tipo: 'opcion_unica' },
+  { id: 'temas', indice: 6, indices: [6, 8, 9], paso: 2, tipo: 'opcion_multiple' }
 ];
 const formulario = { querySelectorAll: () => [
-  { value: 'Ana' }, { value: '955444222' }, { value: 'campo privado' }, { value: 'tarde' }
+  { value: 'Ana' }, { value: '955444222' }, { value: 'campo privado' }, { value: 'tarde' },
+  { type: 'radio', value: 'No', checked: false, required: true }, { type: 'radio', value: 'Sí', checked: true },
+  { type: 'checkbox', value: 'A', checked: true }, { type: 'checkbox', value: 'Ajeno', checked: true },
+  { type: 'checkbox', value: 'B', checked: false }, { type: 'checkbox', value: 'C', checked: true }
 ] };
 const acepta = { checked: true };
 const salida = {};
@@ -53,7 +58,7 @@ assert.deepEqual(peticiones.map(p => p.completo), [false, true, true]);
 assert.equal(peticiones[0].registro_id, peticiones[1].registro_id);
 assert.notEqual(peticiones[1].registro_id, peticiones[2].registro_id);
 assert.equal(peticiones[0].respuestas.sesion, undefined);
-assert.deepEqual(peticiones[2].respuestas, { nombre: 'Ana', telefono: '955444222', sesion: 'tarde' });
+assert.deepEqual(peticiones[2].respuestas, { nombre: 'Ana', telefono: '955444222', sesion: 'tarde', visita: ['Sí'], temas: ['A', 'C'] });
 assert.equal(peticiones[2].marca_prueba, 'local');
 assert.equal(peticiones[2].utm.source, 'local');
 assert.equal(salida.textContent, 'Registro recibido.');

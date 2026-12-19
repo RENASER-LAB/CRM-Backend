@@ -14,6 +14,7 @@ pub type Agenda = Vec<(Uuid, OffsetDateTime)>;
 pub type Mapeo = BTreeMap<String, Uuid>;
 pub struct Campo {
     pub indice: usize,
+    pub grupo: Option<&'static str>,
     pub nombre: String,
     pub tipo: String,
     pub opciones: Vec<String>,
@@ -175,8 +176,18 @@ impl Inspeccion {
                     }
                     sesion = Some(q.id.valor());
                 }
+                // Los índices excluyen campos ocultos y distinguen las casillas de otros controles del mismo nombre.
+                let indices = if f.grupo.is_some() && !f.nombre.is_empty() {
+                    self.campos
+                        .iter()
+                        .filter(|c| c.nombre == f.nombre && c.grupo == f.grupo)
+                        .map(|c| c.indice)
+                        .collect()
+                } else {
+                    vec![f.indice]
+                };
                 campos.push(
-                    json!({"id":q.id.valor(),"indice":f.indice,"paso":q.paso,"tipo":q.tipo.como_texto()}),
+                    json!({"id":q.id.valor(),"indice":f.indice,"indices":indices,"paso":q.paso,"tipo":q.tipo.como_texto()}),
                 );
             } else if q.obligatoria
                 || matches!(

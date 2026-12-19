@@ -29,7 +29,8 @@
       }
       if (control.multiple) datos[campo.id] = Array.from(control.selectedOptions, opcion => opcion.value.trim());
       else if (control.type === 'checkbox' || control.type === 'radio') {
-        if (control.checked) (datos[campo.id] ||= []).push(control.value);
+        const marcados = (campo.indices || [campo.indice]).map(i => controles[i]).filter(c => c.checked);
+        if (marcados.length) datos[campo.id] = marcados.map(c => c.value);
       } else datos[campo.id] = control.value.trim();
     }
     return datos;

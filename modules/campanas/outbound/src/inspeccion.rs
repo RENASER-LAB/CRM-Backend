@@ -37,7 +37,14 @@ fn campo(e: ElementRef<'_>, indice: usize, opcion: &Selector) -> Option<Campo> {
         .join(" ")
         .to_lowercase();
     let tiene = |valores: &[&str]| valores.iter().any(|k| indicios.contains(k));
-    let tipo = if clase == "tel"
+    let grupo = match clase.as_str() {
+        "radio" => Some("radio"),
+        "checkbox" => Some("checkbox"),
+        _ => None,
+    };
+    let tipo = if grupo.is_some() {
+        ""
+    } else if clase == "tel"
         || tiene(&[
             "whatsapp",
             "telefono",
@@ -46,7 +53,8 @@ fn campo(e: ElementRef<'_>, indice: usize, opcion: &Selector) -> Option<Campo> {
             "celular",
             "móvil",
             "movil",
-        ]) {
+        ])
+    {
         "whatsapp"
     } else if clase == "email" || tiene(&["correo", "email", "e-mail"]) {
         "email"
@@ -72,6 +80,7 @@ fn campo(e: ElementRef<'_>, indice: usize, opcion: &Selector) -> Option<Campo> {
         .filter(|v| !v.is_empty())
         .collect();
     Some(Campo {
+        grupo,
         indice,
         nombre,
         tipo: tipo.into(),

@@ -199,13 +199,21 @@ async fn comprobar_el_mapa_al_aprobar_y_al_inscribir() {
         async move { pedir_como(&app, Some(&admin), m, &url, cuerpo).await }
     };
     let mut preguntas = preguntas_iniciales();
+    preguntas[2]["obligatoria"] = json!(true);
     preguntas
         .as_array_mut()
         .unwrap()
         .push(json!({"paso":2,"orden":4,"etiqueta":"Fecha","tipo":"sesion","obligatoria":true}));
+    preguntas.as_array_mut().unwrap().push(
+        json!({"paso":2,"orden":5,"etiqueta":"Temas","tipo":"opcion_multiple",
+       "obligatoria":true,"opciones":[{"texto":"A"},{"texto":"B"},{"texto":"C"}]}),
+    );
     let (s, ficha, _) = pedir(Method::PUT, "/landing", Some(landing(1, preguntas))).await;
     assert_eq!(s, StatusCode::OK, "{ficha}");
-    let html=pagina_de_prueba().replace("</form>",r#"<select name="fecha"><option value="a">Primera</option><option value="b">Segunda</option></select></form>"#);
+    let html=pagina_de_prueba().replace(r#"<select name="¿Vienes?"><option>Sí</option><option>No</option></select>"#,
+       r#"<input type="radio" required name="¿Vienes?" value="No"><input type="radio" name="¿Vienes?" value="Sí">
+          <input type="checkbox" name="Temas" value="A"><input type="hidden" name="Temas" value="Privado">
+          <input type="checkbox" name="Temas" value="B"><input type="checkbox" name="Temas" value="C">"#).replace("</form>",r#"<select name="fecha"><option value="a">Primera</option><option value="b">Segunda</option></select></form>"#);
     let pagina = format!("{ruta}/landing/pagina");
     let (s, v) = crudo(
         &app,
@@ -299,6 +307,28 @@ async fn comprobar_el_mapa_al_aprobar_y_al_inscribir() {
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{fragmento}");
+    let config: Value = serde_json::from_str(
+        fragmento
+            .split_once("application/json\">")
+            .unwrap()
+            .1
+            .split_once("</script>")
+            .unwrap()
+            .0,
+    )
+    .unwrap();
+    for (tipo, indices) in [
+        ("opcion_unica", json!([2, 3])),
+        ("opcion_multiple", json!([4, 6, 7])),
+    ] {
+        let campo = config["campos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["tipo"] == tipo)
+            .unwrap();
+        assert_eq!(campo["indices"], indices);
+    }
     assert!(
         fragmento.contains(r["fechas"][1]["inicia_en"].as_str().unwrap())
             && !fragmento.contains(segunda.as_str().unwrap())
@@ -314,6 +344,7 @@ async fn comprobar_el_mapa_al_aprobar_y_al_inscribir() {
     let (_, marca, _) = pedir(Method::POST, "/prueba", None).await;
     let registro_id = Uuid::now_v7();
     let mut datos = registro(&ficha, registro_id, true, "966555444", "Sí");
+    datos["respuestas"][id_de(&ficha, "opcion_multiple")] = json!(["A", "C"]);
     datos["marca_prueba"] = marca["marca_prueba"].clone();
     let sesion = id_de(&ficha, "sesion");
     let receptor = format!("/l/{codigo}/registro");
