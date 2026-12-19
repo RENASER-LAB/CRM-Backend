@@ -163,6 +163,7 @@ where
             None => None,
         };
         Ok(Datos {
+            ajustes: l.ajustes.clone(),
             marca,
             producto: c.producto,
             fecha_evento: c.fecha_evento,
@@ -170,6 +171,25 @@ where
             anterior: l.archivo,
             contexto: contexto(&c, &l, pixel),
         })
+    }
+
+    /// Verifica acceso y delega el bloqueo y la versión a campañas.
+    async fn guardar_ajustes(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        version: i32,
+        ajustes: &str,
+    ) -> Result<(), Error> {
+        self.cargar(actor, empresa, campana, Permiso::CampanasManejar, Uso::Cambio)
+            .await
+            .map_err(traducir)?;
+        self.0
+            .guardar
+            .guardar_ajustes(&Autor::equipo(actor), empresa, campana, version, ajustes)
+            .await
+            .map_err(|e| traducir(e.into()))
     }
 
     /// La comprobación interna no entrega datos del archivo ni del usuario.

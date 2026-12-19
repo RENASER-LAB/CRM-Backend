@@ -1,5 +1,6 @@
 //! Reglas de selección y presentación de la página de una campaña.
 pub mod revision;
+pub mod ajustes;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};

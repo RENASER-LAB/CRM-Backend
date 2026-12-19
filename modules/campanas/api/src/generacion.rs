@@ -12,6 +12,7 @@ pub enum Error {
 }
 
 pub struct Datos {
+    pub ajustes: Option<String>,
     pub marca: MarcaId,
     pub producto: Uuid,
     pub fecha_evento: Option<Uuid>,
@@ -45,6 +46,16 @@ pub trait ParaGenerar: Send + Sync {
         empresa: EmpresaId,
         campana: CampanaId,
     ) -> impl Future<Output = Result<Option<Vec<u8>>, Error>> + Send;
+
+    /// Solo quien maneja la campaña puede modificar su edición manual.
+    fn guardar_ajustes(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        version: i32,
+        ajustes: &str,
+    ) -> impl Future<Output = Result<(), Error>> + Send;
 
     /// La lectura y la generación tienen permisos distintos.
     fn datos(

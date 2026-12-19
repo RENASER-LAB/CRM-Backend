@@ -274,6 +274,52 @@ fn bind_pregunta<'q>(
 }
 
 impl GuardarCampanas for EscrituraCampanasPg {
+    /// El candado de entrega impide publicar una generación que leyó ajustes anteriores.
+    async fn guardar_ajustes(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        version: i32,
+        ajustes: &str,
+    ) -> Result<(), ErrorGuardar> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let (estado, actual, _) = candado(&mut tx, empresa, campana).await?;
+        if actual != version || estado == EstadoCampana::Terminada {
+            return Err(ErrorGuardar::Version);
+        }
+        let filas = sqlx::query(
+            "UPDATE campanas.landings SET ajustes=$3::text::jsonb WHERE empresa_id=$1 AND campana_id=$2",
+        )
+        .bind(empresa.valor())
+        .bind(campana.valor())
+        .bind(ajustes)
+        .execute(&mut *tx)
+        .await
+        .map_err(traducir)?;
+        if filas.rows_affected() != 1 {
+            return Err(ErrorGuardar::NoExiste("landing"));
+        }
+        sqlx::query(SQL_SUBIR_VERSION)
+            .bind(empresa.valor())
+            .bind(campana.valor())
+            .execute(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+        anotar(
+            &mut tx,
+            autor,
+            empresa,
+            "editar_ajustes",
+            campana.valor(),
+            json!({"version":actual}),
+            json!({"version":actual+1}),
+        )
+        .await?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(())
+    }
+
     /// Inserta la campaña en borrador y anota `crear` con producto, cuenta y estado (nunca la frase).
     async fn crear(
         &self,

@@ -1,6 +1,8 @@
 //! Solicitud, consulta y ejecución de una página. Cada espera de diseño ocurre fuera de la transacción de la cola.
 pub mod diseno;
 pub mod revision;
+pub use generador_domain::ajustes::Ajustes;
+mod editor;
 use generador_domain::{Dato, validar_contexto, validar_fuentes};
 pub use generador_domain::{Referencia, Seleccion};
 use kernel::{Actor, EmpresaId, ErrorAlmacen, UsuarioId};
@@ -83,6 +85,15 @@ pub enum Archivo {
 }
 
 pub trait Puertos: Send + Sync {
+    /// Campañas verifica la autorización y persiste el cambio.
+    fn guardar_ajustes(
+        &self,
+        actor: &Actor,
+        d: Destino,
+        version: i32,
+        ajustes: &Ajustes,
+    ) -> impl Future<Output = Result<(), Error>> + Send;
+
     /// Comprueba el permiso de campaña y carga solo el material solicitado.
     fn material(
         &self,

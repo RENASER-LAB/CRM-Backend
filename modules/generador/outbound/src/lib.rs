@@ -103,6 +103,9 @@ impl<
             anterior: c.anterior,
             contexto: serde_json::from_str(&c.contexto).map_err(trabajos::formato)?,
         };
+        if let Some(ajustes) = c.ajustes {
+            m.contexto["ajustes"] = serde_json::from_str(&ajustes).map_err(trabajos::formato)?;
+        }
         let Some(s) = seleccion else { return Ok(m) };
         let marca = self
             .marcas
@@ -216,6 +219,21 @@ impl<
         m.contexto["sesiones"] = Value::Array(sesiones);
         m.contexto["estilos"] = json!(s.estilos());
         Ok(m)
+    }
+
+    /// El documento validado viaja entero por la API de campañas.
+    async fn guardar_ajustes(
+        &self,
+        actor: &Actor,
+        d: Destino,
+        version: i32,
+        ajustes: &generador_application::Ajustes,
+    ) -> Result<(), Error> {
+        let texto = serde_json::to_string(ajustes).map_err(trabajos::formato)?;
+        self.campanas
+            .guardar_ajustes(actor, d.empresa, CampanaId::desde(d.campana), version, &texto)
+            .await
+            .map_err(traducir)
     }
 
     /// Las membresías de la solicitud pueden haber cambiado mientras esperaba.

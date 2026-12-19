@@ -1,4 +1,5 @@
 //! Rutas de generación protegidas por la sesión del CRM.
+mod editor;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Query, State},
@@ -16,6 +17,10 @@ use uuid::Uuid;
 /// La sesión se valida incluso si la generación está deshabilitada.
 pub fn rutas<P: Puertos + 'static>(servicio: Arc<Servicio<P>>, habilitado: bool) -> Router {
     let rutas = Router::new()
+        .route(
+            "/v1/empresas/{empresa_id}/campanas/{campana_id}/ajustes",
+            get(editor::leer::<P>).put(editor::guardar::<P>),
+        )
         .route(
             "/v1/empresas/{empresa_id}/campanas/{campana_id}/generaciones",
             post(pedir::<P>).get(recuperar::<P>),

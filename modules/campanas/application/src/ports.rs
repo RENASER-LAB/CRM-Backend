@@ -218,6 +218,16 @@ pub enum ErrorGuardar {
 /// Escribe campañas y landings, cada cambio con su fila de `campanas.auditoria` en la misma transacción. Lo que depende del
 /// estado (editar datos, preguntas, publicar) se decide BAJO el candado de la fila de la campaña (`SELECT … FOR UPDATE`).
 pub trait GuardarCampanas: Send + Sync {
+    /// Sustituye el documento del editor con control de versión sin alterar los archivos.
+    fn guardar_ajustes(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        campana: CampanaId,
+        version: i32,
+        ajustes: &str,
+    ) -> impl Future<Output = Result<(), ErrorGuardar>> + Send;
+
     fn crear(
         &self,
         autor: &Autor,
@@ -336,6 +346,7 @@ pub struct VistaCampana {
 /// La landing tal como se muestra, con lo que hace falta para calcular sus pasos.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VistaLanding {
+    pub ajustes: Option<String>,
     pub datos: DatosLanding,
     pub origen: Option<String>,
     pub archivo: Option<Uuid>,

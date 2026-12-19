@@ -35,6 +35,8 @@ pub fn renderizar(
     archivos: &BTreeMap<String, String>,
 ) -> Result<BTreeMap<String, Vec<u8>>, String> {
     let mut datos = datos_publicos(contexto, archivos)?;
+    let ajustes: Option<generador_domain::ajustes::Ajustes> =
+        serde_json::from_value(contexto["ajustes"].clone()).map_err(|_| "Ajustes del editor inválidos.")?;
     let mut entorno = Environment::new();
     entorno.set_auto_escape_callback(|_| AutoEscape::Html);
     entorno.add_template("base.html", PAGINA).map_err(error_kit)?;
@@ -45,6 +47,9 @@ pub fn renderizar(
             continue;
         }
         datos["pagina"] = pagina.into();
+        if let Some(a) = &ajustes {
+            datos["ajustes_css"] = a.css(pagina).map_err(|e| e.1)?.into();
+        }
         let html = plantilla.render(Serde(&datos)).map_err(error_kit)?;
         let ruta = match pagina {
             "landing" => "index.html".to_owned(),

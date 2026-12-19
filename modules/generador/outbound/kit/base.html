@@ -145,7 +145,8 @@
 <style>@layer theme, base, rn-kit, components, utilities;
 {{ estilos|safe }}
 {% if acento %}:root { --rn-acento: #{{ acento }}; }{% endif %}
-{{ variantes|safe }}
+{{ variantes|safe }}{% if ajustes_css %}
+{{ ajustes_css|safe }}{% endif %}
 </style>
 </head>
 <body><div class="alq">

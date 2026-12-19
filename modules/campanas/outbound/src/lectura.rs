@@ -35,7 +35,7 @@ const SQL_CAMPANA: &str = concat!(
     columnas_campana!(),
     " FROM campanas.campanas WHERE empresa_id = $1 AND id = $2"
 );
-const SQL_LANDING: &str = "SELECT l.campana_id, l.titular, l.descripcion, l.registro, l.link_pago, l.dominio_url, l.ruta_url, l.direccion,
+const SQL_LANDING: &str = "SELECT l.campana_id, l.ajustes::text AS ajustes, l.titular, l.descripcion, l.registro, l.link_pago, l.dominio_url, l.ruta_url, l.direccion,
         l.prefijo_eventos, l.etapas::text AS etapas, l.filtro, l.puntaje_minimo, l.consentimiento::text AS consentimiento,
         l.pixel_recurso_id, l.origen, l.archivo_id, l.archivo_aprobado_id, l.publicada_en, l.revision_estado, l.revision_huella,
         l.abrio_en, l.meta_visto_en, l.prueba_en,
@@ -106,6 +106,7 @@ struct PreguntaDeCampana {
 
 #[derive(FromRow)]
 struct FilaLanding {
+    ajustes: Option<String>,
     campana_id: Uuid,
     titular: String,
     descripcion: String,
@@ -436,6 +437,7 @@ fn vista_de_landing(f: FilaLanding, preguntas: Vec<FilaPregunta>) -> Result<Vist
         pixel: f.pixel_recurso_id,
     };
     Ok(VistaLanding {
+        ajustes: f.ajustes,
         datos,
         origen: f.origen,
         archivo: f.archivo_id,

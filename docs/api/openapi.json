@@ -10307,6 +10307,134 @@
           }
         }
       }
+    },
+    "/v1/empresas/{empresa_id}/campanas/{campana_id}/ajustes": {
+      "get": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "verAjustesLanding",
+        "summary": "Leer los ajustes manuales de la página",
+        "description": "Requiere campanas:ver. La versión exterior es la de la campaña.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Leer los ajustes manuales de la página",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EdicionLanding"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Campañas"
+        ],
+        "operationId": "editarAjustesLanding",
+        "summary": "Reemplazar los ajustes manuales de la página",
+        "description": "Requiere campanas:manejar. Con una versión obsoleta responde 409. Los cambios se aplican al regenerar.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/CampanaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reemplazar los ajustes manuales de la página",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EdicionLanding"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EdicionLanding"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -18019,6 +18147,123 @@
         "required": [
           "estado",
           "comprobado"
+        ]
+      },
+      "EdicionLanding": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "ajustes": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "tema": {
+                "type": "object",
+                "propertyNames": {
+                  "pattern": "^--[a-z0-9-]+$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "reglas": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9-]{1,40}$"
+                    },
+                    "pagina": {
+                      "enum": [
+                        "landing",
+                        "registro",
+                        "gracias",
+                        "privacidad"
+                      ]
+                    },
+                    "dispositivo": {
+                      "enum": [
+                        "todos",
+                        "celular",
+                        "escritorio"
+                      ],
+                      "default": "todos"
+                    },
+                    "selector": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    },
+                    "etiqueta": {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    "propiedades": {
+                      "type": "object",
+                      "minProperties": 1,
+                      "propertyNames": {
+                        "enum": [
+                          "font-size",
+                          "font-weight",
+                          "font-style",
+                          "line-height",
+                          "letter-spacing",
+                          "text-align",
+                          "text-transform",
+                          "color",
+                          "background-color",
+                          "opacity",
+                          "width",
+                          "max-width",
+                          "height",
+                          "min-height",
+                          "object-fit",
+                          "object-position",
+                          "border-radius",
+                          "padding-top",
+                          "padding-bottom",
+                          "margin-top",
+                          "margin-bottom",
+                          "display",
+                          "order",
+                          "flex-direction"
+                        ]
+                      },
+                      "additionalProperties": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "pagina",
+                    "selector",
+                    "propiedades"
+                  ]
+                },
+                "maxItems": 800
+              }
+            },
+            "required": []
+          }
+        },
+        "required": [
+          "version",
+          "ajustes"
         ]
       }
     }

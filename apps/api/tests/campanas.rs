@@ -8,6 +8,8 @@ mod comun;
 mod comun_fase5;
 #[path = "campanas/disenos.rs"]
 mod disenos;
+#[path = "campanas/editor_local.rs"]
+mod editor_local;
 #[path = "sentencias/registro.rs"]
 mod registro;
 #[path = "comun/render.rs"]
@@ -1529,6 +1531,9 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
             StatusCode::NOT_FOUND
         );
     }
+    // Aceptación: 034-R1 034-R2 034-R3 034-R8
+    // Seguridad: las reglas manuales requieren edición y no admiten recursos externos.
+    editor_local::ajustar(&app, &e, &ajeno.admin, &c).await;
     let (s, r, _) = pedir_como(
         &app,
         Some(&coord),
@@ -1542,6 +1547,8 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     assert_eq!(fin["estado"], "terminado", "{fin}");
     let (_, actual) = crudo(&app, Method::GET, &vista, None, Some(&e.admin), vec![]).await;
     assert!(actual.contains("class=\"rn-claros "));
+    assert!(actual.contains("--rn-acento:#abcdef"));
+    assert!(actual.contains("h1{font-size:42px !important}"));
     let (_, vigente) = crudo(&app, Method::GET, &publico(""), None, None, vec![]).await;
     assert!(vigente == portada);
     // Aceptación: 037-R2
