@@ -29,7 +29,7 @@ pub fn entregar(pagina: campanas_application::PaginaPublica, inmutable: bool, ba
     };
     let cache = if pagina.prueba {
         "private, no-store"
-    } else if inmutable {
+    } else if inmutable && !pagina.subida {
         "public, max-age=31536000, immutable"
     } else {
         "no-cache"
@@ -51,7 +51,9 @@ pub fn entregar(pagina: campanas_application::PaginaPublica, inmutable: bool, ba
     )
         .into_response();
     if let Some((valor, vida)) = pagina.temporal {
-        let cookie = format!("rn_activos={valor}; Path={base}v/; Max-Age={vida}; HttpOnly; SameSite=Strict");
+        // Los ZIP importados pueden guardar imágenes y estilos fuera de v/. La firma sigue ligada al archivo.
+        let subruta = if pagina.subida { "" } else { "v/" };
+        let cookie = format!("rn_activos={valor}; Path={base}{subruta}; Max-Age={vida}; HttpOnly; SameSite=Strict");
         let Ok(cabecera) = cookie.parse() else {
             return no_existe();
         };
@@ -61,10 +63,10 @@ pub fn entregar(pagina: campanas_application::PaginaPublica, inmutable: bool, ba
         r.headers_mut()
             .insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
     }
-            if pagina.subida {
-                // El original permanece intacto. El navegador solo ejecuta guiones servidos por el CRM.
-                r.headers_mut().insert(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'none'; form-action 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src 'self'; base-uri 'none'; frame-ancestors 'none'"));
-            }
+    if pagina.subida {
+        // El original permanece intacto. El navegador solo ejecuta guiones servidos por el CRM.
+        r.headers_mut().insert(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'none'; form-action 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src 'self'; base-uri 'none'; frame-ancestors 'none'"));
+    }
     r
 }
 

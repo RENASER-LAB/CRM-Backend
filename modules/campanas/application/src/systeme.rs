@@ -43,6 +43,7 @@ pub trait AnalizarSubidas: ArchivosDePagina {
         tipo: String,
         montaje: Value,
         ruta: String,
+        dominio: bool,
     ) -> impl Future<Output = Result<Option<(Vec<u8>, String)>, ErrorArchivo>> + Send;
 }
 

@@ -237,6 +237,7 @@ pub struct SitioAsignado {
     pub producto: Uuid,
     pub estado: EstadoCampana,
     pub archivo: Option<Uuid>,
+    pub montaje: Option<serde_json::Value>,
 }
 
 /// Una de las tres comprobaciones del paso 6.
@@ -483,12 +484,13 @@ pub trait LeerCampanas: Send + Sync {
         preguntas: &[Uuid],
         aprobada: Option<Uuid>,
     ) -> impl Future<Output = Result<ReglaRetirada, ErrorAlmacen>> + Send;
-    /// Resuelve una sola asignación exacta. Dos candidatos son una dirección ambigua.
+    /// Exige una asignación exacta. Solo un recurso pasivo puede escoger una subruta más específica.
     fn sitio(
         &self,
         empresa: EmpresaId,
         dominio: &str,
         rutas: &[String],
+        pasivo: bool,
     ) -> impl Future<Output = Result<Option<SitioAsignado>, ErrorAlmacen>> + Send;
 
     /// Lee los hallazgos de una sola ronda, sin mezclar reintentos del mismo archivo.

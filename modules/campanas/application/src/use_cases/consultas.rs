@@ -149,7 +149,7 @@ where
             .ok_or(ErrorDeCampanas::NoExiste)?;
         let ruta = if fragmento { "fragmento" } else { "index.html" };
         self.archivos
-            .montar(bytes, tipo, m, ruta.into())
+            .montar(bytes, tipo, m, ruta.into(), false)
             .await?
             .map(|(b, _)| b)
             .ok_or(ErrorDeCampanas::NoExiste)

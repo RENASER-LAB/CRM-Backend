@@ -500,7 +500,8 @@ impl campanas_application::systeme::AnalizarSubidas for PaginasEnArchivos {
         tipo: String,
         m: serde_json::Value,
         ruta: String,
+        dominio: bool,
     ) -> Result<Option<(Vec<u8>, String)>, ErrorArchivo> {
-        campanas_outbound::montar(bytes, tipo, m, ruta).await
+        campanas_outbound::montar(bytes, tipo, m, ruta, dominio).await
     }
 }

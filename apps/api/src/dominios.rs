@@ -174,6 +174,7 @@ async fn atender(State(servicios): State<Arc<Servicios>>, mut req: Request) -> R
             }
             return r;
         }
+        EntregaSitio::Montaje(codigo) => format!("/l/{codigo}/montaje.js"),
         EntregaSitio::Registro(codigo) => format!("/l/{codigo}/registro"),
         EntregaSitio::Medicion(codigo) => format!("/l/{codigo}/medicion.js{query}"),
     };

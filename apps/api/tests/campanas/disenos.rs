@@ -257,7 +257,7 @@ pub(super) async fn homonima(app: &Router, e: &Equipo, campana: &Value, lista: &
         &format!("{landing}/pagina"),
         Some("text/html"),
         admin,
-        super::PAGINA.into(),
+        super::pagina_de_prueba().into(),
     )
     .await;
     assert_eq!(s, StatusCode::OK);
@@ -374,6 +374,7 @@ pub(super) async fn misma_edicion(app: &Router, pool: &super::PgPool, e: &Equipo
         .unwrap();
     let usar = format!("{ruta}/{}/usar", actual["id"].as_str().unwrap());
     let anterior = RevisionDePagina {
+        subida: None,
         version_generada: Some(previa["version"].as_i64().unwrap() as i32),
         trabajo: None,
         huella_generacion: None,

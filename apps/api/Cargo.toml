@@ -82,6 +82,8 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# El ensayo de dominio comprueba también un ZIP real con activos relativos.
+zip.workspace = true
 image.workspace = true
 hex.workspace = true
 # La raíz de composición ensaya la entrega de captación con el trabajador real de webhooks.

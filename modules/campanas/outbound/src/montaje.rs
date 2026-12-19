@@ -32,7 +32,7 @@ fn horarios(m: &Value) -> Result<Value, ErrorArchivo> {
 }
 
 /// Expone únicamente el horario de cada opción. Los identificadores y la decisión quedan en el servidor.
-fn fragmento(m: &Value) -> Result<String, ErrorArchivo> {
+fn fragmento(m: &Value, dominio: bool) -> Result<String, ErrorArchivo> {
     let codigo = m["codigo"].as_str().ok_or_else(invalido)?;
     if !codigo
         .bytes()
@@ -46,13 +46,18 @@ fn fragmento(m: &Value) -> Result<String, ErrorArchivo> {
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;");
+    let base = if dominio {
+        "./".to_string()
+    } else {
+        format!("/l/{codigo}/")
+    };
     let config =
         serde_json::json!({"codigo":codigo,"campos":m["campos"],"version":m["consentimiento"]["version"],
-            "filtro":m["filtro"],"minimo":m["minimo"],"mapeo":horarios(m)?,"medicion":format!("/l/{codigo}/medicion.js"),"registro":format!("/l/{codigo}/registro")})
+            "filtro":m["filtro"],"minimo":m["minimo"],"mapeo":horarios(m)?,"medicion":format!("{base}medicion.js"),"registro":format!("{base}registro")})
             .to_string()
             .replace('<', "\\u003c");
     Ok(format!(
-        r#"<div data-rn-registro><label><input type="checkbox" required autocomplete="off"> {texto}</label><output role="status"></output><script type="application/json">{config}</script><script defer src="/l/{codigo}/montaje.js"></script></div>"#
+        r#"<div data-rn-registro><label><input type="checkbox" required autocomplete="off"> {texto}</label><output role="status"></output><script type="application/json">{config}</script><script defer src="{base}montaje.js"></script></div>"#
     ))
 }
 
@@ -86,24 +91,7 @@ pub(crate) fn insertar(html: &str, indice: usize, fragmento: &str) -> Result<Str
 
 /// Sirve solo recursos pasivos de un ZIP ya validado. No extrae archivos ni expone fuentes privadas o guiones.
 fn recurso(bytes: Vec<u8>, ruta: &str) -> Option<(Vec<u8>, String)> {
-    if ruta
-        .split('/')
-        .any(|s| s.starts_with('.') || s.starts_with('_') || s.is_empty())
-    {
-        return None;
-    }
-    let tipo = match ruta.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
-        "css" => "text/css",
-        "jpg" | "jpeg" => "image/jpeg",
-        "png" => "image/png",
-        "webp" => "image/webp",
-        "gif" => "image/gif",
-        "avif" => "image/avif",
-        "woff" => "font/woff",
-        "woff2" => "font/woff2",
-        "mp4" => "video/mp4",
-        _ => return None,
-    };
+    let tipo = campanas_domain::sitio::pasivo(ruta)?;
     let mut zip = ZipArchive::new(Cursor::new(bytes)).ok()?;
     let f = zip.by_name(ruta).ok()?;
     let mut datos = Vec::new();
@@ -121,15 +109,16 @@ pub async fn montar(
     tipo: String,
     m: Value,
     ruta: String,
+    dominio: bool,
 ) -> Result<Option<(Vec<u8>, String)>, ErrorArchivo> {
     procesar(move || {
         let salida = match ruta.as_str() {
             "index.html" => insertar(
                 &fuente(&bytes, &tipo)?,
                 m["formulario"].as_u64().ok_or_else(invalido)? as usize,
-                &fragmento(&m)?,
+                &fragmento(&m, dominio)?,
             )?,
-            "fragmento" => fragmento(&m)?,
+            "fragmento" => fragmento(&m, dominio)?,
             _ if tipo == "application/zip" => return Ok(recurso(bytes, &ruta)),
             _ => return Ok(None),
         };
@@ -165,13 +154,21 @@ mod pruebas {
         }
         let bytes = z.finish().unwrap().into_inner();
         let m = serde_json::json!({"formulario":1,"codigo":"taller01","consentimiento":{"texto":"</label><img>","version":"</script>"},"mapeo":{"a":"privado"},"horarios":{"privado":"1546300800000000000"}});
-        let f = fragmento(&m).unwrap();
+        let f = fragmento(&m, false).unwrap();
         assert!(f.contains("2018-12-31T19:00:00-05:00"));
         let mut actual = m.clone();
         actual["fechas"] = serde_json::json!({"a":"2018-12-31T19:00:00-05:00"});
-        assert_eq!(f, fragmento(&actual).unwrap());
+        assert_eq!(f, fragmento(&actual, false).unwrap());
         assert!(!f.contains("privado") && !f.contains("<img>") && !f.contains(":\"</script>"));
-        let cargar = |ruta: &str| montar(bytes.clone(), "application/zip".into(), m.clone(), ruta.into());
+        let cargar = |ruta: &str| {
+            montar(
+                bytes.clone(),
+                "application/zip".into(),
+                m.clone(),
+                ruta.into(),
+                false,
+            )
+        };
         let (html, _) = cargar("index.html").await.unwrap().unwrap();
         assert_eq!(
             html,

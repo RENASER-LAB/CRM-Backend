@@ -52,15 +52,27 @@ fn asignar(version: i64, nombre: &str, ruta: &str) -> Value {
     datos
 }
 
+/// El ZIP de prueba incluye dos nombres ordinarios y uno que parece tener una huella sin estar verificado.
+fn paquete(html: &str) -> Vec<u8> {
+    use std::io::{Cursor, Write};
+    let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let version = format!("v/{}/sitio/estilo.css", "a".repeat(64));
+    for (ruta, texto) in [("index.html",html), ("css/app.css",html), ("img/a.jpg","foto"), (&version,"version")] {
+        z.start_file(ruta, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+        z.write_all(texto.as_bytes()).unwrap();
+    }
+    z.finish().unwrap().into_inner()
+}
+
 /// Usa el flujo normal del equipo para aprobar la versión. Deja el paso seis al navegador.
 async fn aprobar(app: &Router, admin: &str, ruta: &str, html: &str) {
     let (s, r) = crudo(
         app,
         Method::POST,
         &format!("{ruta}/landing/pagina"),
-        Some("text/html"),
+        Some("application/zip"),
         Some(admin),
-        html.into(),
+        paquete(html),
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{r}");
@@ -71,7 +83,7 @@ async fn aprobar(app: &Router, admin: &str, ruta: &str, html: &str) {
 }
 
 /// La visita del navegador y el envío firmado completan la prueba sin crear clientes.
-async fn publicar(api: &Router, sitios: &Router, b: &Base, nombre: &str, base: &str, html: &str) -> Value {
+async fn publicar(api: &Router, sitios: &Router, b: &Base, nombre: &str, base: &str, html: &str) -> (Value, String) {
     let host = format!("{nombre}:5100");
     let ruta = ruta_de(b);
     let accion = |sufijo: &str| {
@@ -100,10 +112,16 @@ async fn publicar(api: &Router, sitios: &Router, b: &Base, nombre: &str, base: &
     let codigo = b.campana["codigo"].as_str().unwrap();
     let codigo_firmado = format!("/l/{codigo}/?prueba={marca}");
     let (_, h, vista) = abrir(sitios, API, &codigo_firmado).await;
-    assert_eq!(vista, html);
+    let (inicio, fin) = html.split_once("</form>").unwrap();
+    assert!(vista.starts_with(inicio) && vista.ends_with(&format!("</form>{fin}")));
+    assert_eq!(vista.matches("data-rn-registro").count(), 1);
+    let montada = vista.replace(&format!("/l/{codigo}/"), "./");
+    for destino in ["./registro", "./medicion.js", "./montaje.js"] {
+        assert!(montada.contains(destino), "{destino}");
+    }
     let cookie = h[header::SET_COOKIE].to_str().unwrap();
     assert!(cookie.contains(&format!(
-        "Path=/l/{codigo}/v/; Max-Age=300; HttpOnly; SameSite=Strict"
+        "Path=/l/{codigo}/; Max-Age=300; HttpOnly; SameSite=Strict"
     )));
     assert!(!cookie.contains(marca));
     let cookie = cookie.split(';').next().unwrap();
@@ -120,6 +138,10 @@ async fn publicar(api: &Router, sitios: &Router, b: &Base, nombre: &str, base: &
         .0,
         StatusCode::NOT_FOUND
     );
+    let estilo = format!("/l/{codigo}/css/app.css");
+    assert_eq!(abrir(sitios, API, &estilo).await.0, StatusCode::NOT_FOUND);
+    let (s, _, css) = visitar(sitios,API,&estilo,Method::GET,None,&[("cookie",cookie)]).await;
+    assert_eq!((s,css.as_str()),(StatusCode::OK,html));
     let dir = format!("{}/", base.trim_end_matches('/'));
     let enlace = format!("{dir}?prueba={marca}");
     assert_eq!(abrir(sitios, &host, &dir).await.0, StatusCode::NOT_FOUND);
@@ -149,12 +171,24 @@ async fn publicar(api: &Router, sitios: &Router, b: &Base, nombre: &str, base: &
     for _ in 0..2 {
         let (s, h, contenido) = abrir(sitios, &host, &enlace).await;
         assert_eq!(s, StatusCode::OK, "{contenido}");
-        assert_eq!(contenido, html);
+        assert_eq!(contenido, montada);
+        assert!(h[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("form-action 'none'"));
         assert_eq!(h[header::CACHE_CONTROL], "private, no-store");
         let cookie = h[header::SET_COOKIE].to_str().unwrap();
-        assert!(cookie.contains(&format!("Path={dir}v/; Max-Age=300; HttpOnly; SameSite=Strict")));
+        assert!(cookie.contains(&format!("Path={dir}; Max-Age=300; HttpOnly; SameSite=Strict")));
         assert!(!cookie.contains(marca) && !cookie.contains("Domain="));
         let cookie = cookie.split(';').next().unwrap();
+        // Seguridad: el permiso deja pasar dependencias pasivas del ZIP y no autoriza la portada.
+        let imagen = format!("{dir}img/a.jpg");
+        assert_eq!(abrir(sitios, &host, &imagen).await.0, StatusCode::NOT_FOUND);
+        let (s, _, foto) = visitar(sitios,&host,&imagen,Method::GET,None,&[("cookie",cookie)]).await;
+        assert_eq!((s,foto.as_str()),(StatusCode::OK,"foto"));
+        let motor = format!("{dir}montaje.js");
+        assert_eq!(abrir(sitios, &host, &motor).await.0, StatusCode::NOT_FOUND);
+        let (s, h, guion) = visitar(sitios, &host, &motor, Method::GET, None, &[("cookie",cookie)]).await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(h[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/javascript"));
+        assert!(guion.contains("config.registro"));
         assert_eq!(
             visitar(sitios, &host, &dir, Method::GET, None, &[("cookie", cookie)])
                 .await
@@ -191,9 +225,14 @@ async fn publicar(api: &Router, sitios: &Router, b: &Base, nombre: &str, base: &
     }
     let (s, r, _) = accion("publicar").await;
     assert_eq!(s, StatusCode::OK, "{r}");
-    assert_eq!(abrir(sitios, &host, &dir).await.2, html);
-    assert_eq!(abrir(sitios, API, &format!("/l/{codigo}/")).await.2, html);
-    r
+    assert_eq!(abrir(sitios, &host, &dir).await.2, montada);
+    assert_eq!(abrir(sitios, API, &format!("/l/{codigo}/")).await.2, vista);
+    for (destino, base) in [(host.as_str(),dir),(API,format!("/l/{codigo}/"))] {
+        let (s,h,v) = abrir(sitios,destino,&format!("{base}v/{}/sitio/estilo.css","a".repeat(64))).await;
+        assert_eq!((s,v.as_str()),(StatusCode::OK,"version"));
+        assert_eq!(h[header::CACHE_CONTROL],"no-cache");
+    }
+    (r, montada)
 }
 
 /// El identificador siempre proviene de la campaña que creó su propio equipo.
@@ -312,7 +351,8 @@ async fn inscribir(pool: &PgPool, sitios: &Router, b: &Base, host: &str, ficha: 
 async fn editar(api: &Router, sitios: &Router, b: &Base, nombre: &str, host: &str) {
     let ruta = ruta_de(b);
     let codigo = b.campana["codigo"].as_str().unwrap();
-    let otra = PAGINA.replace("Taller", "Taller nuevo");
+    let anterior = abrir(sitios, host, "/lima/").await.2;
+    let otra = pagina_de_prueba().replace("Taller", "Taller nuevo");
     let (s, r) = crudo(
         api,
         Method::POST,
@@ -324,7 +364,7 @@ async fn editar(api: &Router, sitios: &Router, b: &Base, nombre: &str, host: &st
     .await;
     assert_eq!(s, StatusCode::OK, "{r}");
     for paso in ["landing/revision", "pasos/enlace", "pasos/aprobar"] {
-        assert_eq!(abrir(sitios, host, "/lima/").await.2, PAGINA);
+        assert_eq!(abrir(sitios, host, "/lima/").await.2, anterior);
         let (s, r, _) = pedir_como(
             api,
             Some(&b.e.admin),
@@ -335,8 +375,11 @@ async fn editar(api: &Router, sitios: &Router, b: &Base, nombre: &str, host: &st
         .await;
         assert_eq!(s, StatusCode::OK, "{paso}: {r}");
     }
+    let nueva = abrir(sitios, API, &format!("/l/{codigo}/")).await.2;
+    assert!(nueva.starts_with(otra.split_once("</form>").unwrap().0));
+    let otra = nueva.replace(&format!("/l/{codigo}/"), "./");
+    assert_ne!(otra, anterior);
     assert_eq!(abrir(sitios, host, "/lima/").await.2, otra);
-    assert_eq!(abrir(sitios, API, &format!("/l/{codigo}/")).await.2, otra);
     let (_, actual, _) = pedir_como(api, Some(&b.e.admin), Method::GET, &ruta, None).await;
     let datos = asignar(actual["version"].as_i64().unwrap(), nombre, "/nueva/");
     let (s, r, _) = pedir_como(
@@ -427,7 +470,7 @@ async fn dominio_asignado_aisla_empresas_y_api() {
     };
     let sitios = configurar(&a.e.empresa, &a.e.marca);
     aislamiento(&sitios, &a, &host).await;
-    let ficha = publicar(&api, &sitios, &a, &nombre, "/lima", PAGINA).await;
+    let (ficha, montada) = publicar(&api, &sitios, &a, &nombre, "/lima", &pagina_de_prueba()).await;
     let raiz = otra_campana(&api, &a).await;
     let url = format!("{}/landing", ruta_de(&raiz));
     let (s, r, _) = pedir_como(
@@ -442,11 +485,13 @@ async fn dominio_asignado_aisla_empresas_y_api() {
         (s, r["error"]["codigo"].as_str()),
         (StatusCode::CONFLICT, Some("direccion_repetida"))
     );
-    let portada = PAGINA.replace("Taller", "Principal");
-    publicar(&api, &sitios, &raiz, &nombre, "/", &portada).await;
-    let otro_html = PAGINA.replace("Taller", "Segunda empresa");
-    publicar(&api, &sitios, &b, &otro, "/lima/", &otro_html).await;
+    let portada = pagina_de_prueba().replace("Taller", "Principal");
+    let (_, portada) = publicar(&api, &sitios, &raiz, &nombre, "/", &portada).await;
+    let otro_html = pagina_de_prueba().replace("Taller", "Segunda empresa");
+    let (_, otro_html) = publicar(&api, &sitios, &b, &otro, "/lima/", &otro_html).await;
     assert_eq!(abrir(&sitios, &host, "/").await.2, portada);
+    assert_eq!(abrir(&sitios,&host,"/css/app.css").await.2,pagina_de_prueba().replace("Taller","Principal"));
+    assert_eq!(abrir(&sitios,&host,"/lima/css/app.css").await.2,pagina_de_prueba());
     assert_eq!(abrir(&sitios, &ajeno, "/lima/").await.2, otro_html);
     assert_eq!(abrir(&sitios, &ajeno, "/").await.0, StatusCode::NOT_FOUND);
     assert_eq!(
@@ -472,7 +517,7 @@ async fn dominio_asignado_aisla_empresas_y_api() {
         visitar(&sitios, &host, "/lima/", Method::GET, None, &falsos)
             .await
             .2,
-        PAGINA
+        montada
     );
     assert_eq!(
         visitar(
@@ -509,7 +554,7 @@ async fn dominio_asignado_aisla_empresas_y_api() {
             tracing::subscriber::set_default(tracing_subscriber::registry().with(registro.clone()));
         tracing::callsite::rebuild_interest_cache();
         let (s, h, html) = abrir(&sitios, &host, "/lima/").await;
-        assert_eq!((s, html.as_str()), (StatusCode::OK, PAGINA));
+        assert_eq!((s, html.as_str()), (StatusCode::OK, montada.as_str()));
         assert_eq!(h["cache-control"], "no-cache");
         let sql = registro.tomar();
         let n = registro::viajes(&sql);

@@ -34,3 +34,25 @@ pub fn activo(ruta: &str) -> Option<(&str, &'static str)> {
 pub fn huella_activo(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
+
+/// El servidor y el lector del ZIP comparten las extensiones permitidas para las subidas.
+pub fn pasivo(ruta: &str) -> Option<&'static str> {
+    if ruta
+        .split('/')
+        .any(|s| s.starts_with('.') || s.starts_with('_') || s.is_empty())
+    {
+        return None;
+    }
+    Some(match ruta.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
+        "css" => "text/css",
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "avif" => "image/avif",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "mp4" => "video/mp4",
+        _ => return None,
+    })
+}

@@ -249,19 +249,24 @@ impl LeerCampanas for LecturaCampanasPg {
         empresa: EmpresaId,
         dominio: &str,
         rutas: &[String],
+        pasivo: bool,
     ) -> Result<Option<campanas_application::ports::SitioAsignado>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let filas = sqlx::query_as::<_, (Uuid, String, String, Uuid, String, Option<Uuid>)>(
-            "SELECT c.id, c.codigo, l.ruta_url, c.producto_id, c.estado, l.archivo_aprobado_id
+        let filas = sqlx::query_as::<_, (Uuid, String, String, Uuid, String, Option<Uuid>, Option<String>)>(
+            "SELECT c.id, c.codigo, l.ruta_url, c.producto_id, c.estado, l.archivo_aprobado_id, l.montaje_aprobado::text
              FROM campanas.landings l JOIN campanas.campanas c ON c.empresa_id=l.empresa_id AND c.id=l.campana_id
-             WHERE l.empresa_id=$1 AND l.dominio_url=$2 AND l.ruta_url=ANY($3) LIMIT 2",
+             WHERE l.empresa_id=$1 AND l.dominio_url=$2 AND l.ruta_url=ANY($3) ORDER BY length(rtrim(l.ruta_url, '/')) DESC LIMIT 2",
         )
         .bind(empresa.valor()).bind(dominio).bind(rutas)
         .fetch_all(&mut *tx).await.map_err(error_almacen)?;
         tx.commit().await.map_err(error_almacen)?;
-        let [(id, codigo, ruta, producto, estado, archivo)] = filas.as_slice() else {
+        // Un activo anidado pertenece a la base más específica. Dos asignaciones equivalentes son ambiguas.
+        let Some((id, codigo, ruta, producto, estado, archivo, montaje)) = filas.first() else {
             return Ok(None);
         };
+        if filas.get(1).is_some_and(|otra| !pasivo || ruta.trim_end_matches('/') == otra.2.trim_end_matches('/')) {
+            return Ok(None);
+        }
         let Some(estado) = EstadoCampana::desde_texto(estado) else {
             return Ok(None);
         };
@@ -272,6 +277,11 @@ impl LeerCampanas for LecturaCampanasPg {
             producto: *producto,
             estado,
             archivo: *archivo,
+            montaje: montaje
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()
+                .map_err(|_| ErrorAlmacen::Interno("montaje inválido".into()))?,
         }))
     }
 

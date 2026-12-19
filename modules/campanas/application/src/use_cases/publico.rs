@@ -304,7 +304,8 @@ where
     ) -> Result<Option<PaginaPublica>, ErrorAlmacen> {
         let ahora = self.entorno.ahora().unix_timestamp();
         let base = format!("/l/{codigo}/");
-        let recurso = campanas_domain::sitio::activo(ruta).is_some();
+        let nativo = campanas_domain::sitio::activo(ruta).is_some();
+        let recurso = nativo || campanas_domain::sitio::pasivo(ruta).is_some();
         let mut esperado = None;
         let (empresa, campana, ensayo) = if let Some((e, c)) = self.ubicar_publica(codigo).await? {
             (e, c, false)
@@ -340,6 +341,9 @@ where
         else {
             return Ok(None);
         };
+        if esperado.is_some() && landing.montaje.is_none() && !nativo {
+            return Ok(None);
+        }
         let temporal = match (host, prueba) {
             (Some(dominio), Some(marca)) if ensayo && !recurso => {
                 let ambito = AmbitoDePrueba {
@@ -362,13 +366,19 @@ where
                 return Ok(None);
             }
             self.archivos
-                .montar(bytes, tipo, m, ruta.to_owned())
+                .montar(bytes, tipo, m, ruta.to_owned(), false)
                 .await
                 .map_err(|_| ErrorAlmacen::NoDisponible)?
         } else {
             self.archivos.recurso(bytes, tipo, ruta)
         };
-        Ok(recurso.map(|(bytes, tipo)| PaginaPublica { subida, bytes, tipo, prueba: ensayo || prueba.is_some(), temporal }))
+        Ok(recurso.map(|(bytes, tipo)| PaginaPublica {
+            subida,
+            bytes,
+            tipo,
+            prueba: ensayo || prueba.is_some(),
+            temporal,
+        }))
     }
 }
 

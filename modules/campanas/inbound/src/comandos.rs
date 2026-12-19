@@ -169,7 +169,8 @@ pub(crate) async fn copiar_cuestionario<C: ComandosCampanas, Q: ConsultasCampana
 ) -> Result<Json<FichaRespuesta>, ErrorHttp> {
     let (e, id) = (EmpresaId::desde(empresa), CampanaId::desde(campana));
     c.copiar_cuestionario(&actor, e, id, CampanaId::desde(p.origen_id), p.version)
-        .await.map_err(a_http)?;
+        .await
+        .map_err(a_http)?;
     ficha(q.as_ref(), &actor, e, id).await
 }
 

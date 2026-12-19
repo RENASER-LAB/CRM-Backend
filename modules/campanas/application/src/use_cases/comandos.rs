@@ -838,7 +838,7 @@ where
     M: LeerMarcasVisibles,
     P: LeerProductos,
     A: LeerAnuncios,
-    F: ArchivosDePagina,
+    F: crate::systeme::AnalizarSubidas,
     X: Entorno,
 {
     /// La revisión de un diseño recuperado contrasta la entrega original con el material disponible hoy.
@@ -862,9 +862,17 @@ where
         )
         .await?;
         let subida = if landing.origen.as_deref() == Some("subida") {
-            let vista = crate::systeme::inspeccionar(&self.campanas.0.archivos, empresa, &landing, true).await?;
+            let vista =
+                crate::systeme::inspeccionar(&self.campanas.0.archivos, empresa, &landing, true).await?;
             let hallazgos = vista.revisar(&campana, &landing);
-            if self.campanas.0.productos.agenda(empresa, campana.producto).await? != landing.agenda {
+            if self
+                .campanas
+                .0
+                .productos
+                .agenda(empresa, campana.producto)
+                .await?
+                != landing.agenda
+            {
                 return Err(ErrorDeCampanas::Version);
             }
             Some(crate::systeme::Ronda {
@@ -910,7 +918,17 @@ where
         let clave = Clave::desde_texto(paso).ok_or(ErrorDeCampanas::NoExiste)?;
         let (campana, landing, pixel) = self.campanas.con_landing(actor, empresa, c, Uso::Cambio).await?;
         let montaje = if clave == Clave::Aprobar && landing.origen.as_deref() == Some("subida") {
-            Some(crate::systeme::preparar(&self.campanas.0.archivos, &self.campanas.0.productos, empresa, &campana, &landing, &mapa).await?)
+            Some(
+                crate::systeme::preparar(
+                    &self.campanas.0.archivos,
+                    &self.campanas.0.productos,
+                    empresa,
+                    &campana,
+                    &landing,
+                    &mapa,
+                )
+                .await?,
+            )
         } else {
             if !mapa.is_empty() {
                 return Err(ErrorDeCampanas::Aprobacion(

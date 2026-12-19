@@ -13,9 +13,7 @@ mod subida;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post};
-use campanas_application::{
-    ComandosCampanas, ConsultasCampanas, ControlDeLanding, MAX_ZIP, PaginasPublicas,
-};
+use campanas_application::{ComandosCampanas, ConsultasCampanas, ControlDeLanding, MAX_ZIP, PaginasPublicas};
 use std::sync::Arc;
 
 /// Las rutas con sesión de campañas.
@@ -73,7 +71,10 @@ pub fn rutas<C: ComandosCampanas + 'static, Q: ConsultasCampanas + 'static, T: C
             "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/revision",
             post(comandos::revisar::<T, Q>),
         )
-        .route("/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/aprobar",post(comandos::aprobar::<T,Q>))
+        .route(
+            "/v1/empresas/{empresa_id}/campanas/{campana_id}/landing/aprobar",
+            post(comandos::aprobar::<T, Q>),
+        )
         .with_state((control, Arc::clone(&consultas)));
     let lectura = Router::new()
         .route("/v1/empresas/{empresa_id}/campanas", get(consultas::listar::<Q>))

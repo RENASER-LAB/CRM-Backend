@@ -1,10 +1,10 @@
 //! Un dominio habilitado solo puede resolver las páginas que le asignó la misma empresa.
 use super::publico::{PaginaPublica, ServicioPublico};
 use crate::ports::{
-    ArchivosDePagina, Comprobacion, ConsultaEmpresa, Entorno, ErrorGuardar, EstadoEmpresa, GuardarCampanas,
+    Comprobacion, ConsultaEmpresa, Entorno, ErrorGuardar, EstadoEmpresa, GuardarCampanas,
     LeerCampanas, LeerProductos,
 };
-use campanas_domain::{AmbitoDePrueba, EstadoCampana, sitio::activo};
+use campanas_domain::{AmbitoDePrueba, EstadoCampana, sitio::{activo,pasivo}};
 use kernel::{Autor, EmpresaId, ErrorAlmacen, MarcaId};
 
 #[derive(PartialEq, Eq, Clone, Copy)]
@@ -30,6 +30,7 @@ pub enum EntregaSitio {
         base: String,
         activo: bool,
     },
+    Montaje(String),
     Medicion(String),
     Registro(String),
     ConBarra,
@@ -60,6 +61,7 @@ fn candidatas(ruta: &str, registro: bool) -> Vec<String> {
             matches!(
                 resto,
                 "" | "index.html"
+                    | "montaje.js"
                     | "medicion.js"
                     | "registro"
                     | "registro/"
@@ -70,7 +72,7 @@ fn candidatas(ruta: &str, registro: bool) -> Vec<String> {
                     | "privacidad"
                     | "privacidad/"
                     | "privacidad/index.html"
-            ) || activo(resto).is_some()
+            ) || activo(resto).is_some() || pasivo(resto).is_some()
         };
         if valido {
             rutas.push(base.into());
@@ -99,7 +101,7 @@ where
     G: GuardarCampanas,
     L: LeerCampanas,
     P: LeerProductos,
-    F: ArchivosDePagina,
+    F: crate::systeme::AnalizarSubidas,
     X: Entorno,
     E: ConsultaEmpresa,
     A: Send + Sync,
@@ -110,7 +112,7 @@ where
         if rutas.is_empty() || self.empresas.estado(s.empresa).await? != Some(EstadoEmpresa::Activa) {
             return Ok(None);
         }
-        let Some(asignada) = self.leer.sitio(s.empresa, s.dominio, &rutas).await? else {
+        let Some(asignada) = self.leer.sitio(s.empresa, s.dominio, &rutas, pasivo(&s.ruta[1..]).is_some()).await? else {
             return Ok(None);
         };
         let Some(archivo) = asignada.archivo else {
@@ -127,7 +129,12 @@ where
         }
         let base = format!("{}/", asignada.ruta.trim_end_matches('/'));
         let resto = s.ruta.strip_prefix(&base).unwrap_or_default();
-        let recurso = activo(resto).is_some();
+        let subida = asignada.montaje.is_some();
+        let recurso = if subida {
+            resto == "montaje.js" || pasivo(resto).is_some()
+        } else {
+            activo(resto).is_some()
+        };
         let ahora = self.entorno.ahora();
         let ambito = AmbitoDePrueba {
             empresa: s.empresa,
@@ -145,6 +152,10 @@ where
         if asignada.estado != EstadoCampana::Publicada && temporal.is_none() && !autorizado {
             return Ok(None);
         }
+        // El guion de montaje es constante. Nunca lleva datos de la campaña ni concede acceso al archivo.
+        if resto == "montaje.js" && asignada.montaje.is_some() {
+            return Ok(Some(EntregaSitio::Montaje(asignada.codigo)));
+        }
         if s.uso == UsoSitio::Registro {
             return Ok((resto == "registro").then_some(EntregaSitio::Registro(asignada.codigo)));
         }
@@ -155,12 +166,18 @@ where
             return Ok(Some(EntregaSitio::Medicion(asignada.codigo)));
         }
         let entrada = if resto.is_empty() { "index.html" } else { resto };
-        let Some((bytes, tipo)) = self
-            .archivos
-            .leer(s.empresa, archivo)
-            .await?
-            .and_then(|(bytes, tipo)| self.archivos.recurso(bytes, tipo, entrada))
-        else {
+        let Some((bytes, tipo)) = self.archivos.leer(s.empresa, archivo).await? else {
+            return Ok(None);
+        };
+        let contenido = if let Some(montaje) = asignada.montaje {
+            self.archivos
+                .montar(bytes, tipo, montaje, entrada.into(), true)
+                .await
+                .map_err(|_| ErrorAlmacen::NoDisponible)?
+        } else {
+            self.archivos.recurso(bytes, tipo, entrada)
+        };
+        let Some((bytes, tipo)) = contenido else {
             return Ok(None);
         };
         if temporal.is_some() && s.uso == UsoSitio::Visita && entrada == "index.html" {
@@ -179,13 +196,14 @@ where
         }
         Ok(Some(EntregaSitio::Archivo {
             pagina: PaginaPublica {
+                subida,
                 bytes,
                 tipo,
                 prueba: temporal.is_some() || autorizado,
                 temporal: temporal.filter(|_| !recurso && s.uso == UsoSitio::Visita),
             },
             base,
-            activo: recurso,
+            activo: recurso && !subida,
         }))
     }
 }

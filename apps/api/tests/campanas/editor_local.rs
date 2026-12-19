@@ -365,6 +365,7 @@ pub(super) async fn copiar_publicada(
     c: &str,
     publica: &Value,
     editada: &Value,
+    aprobada: &str,
 ) {
     let raiz = format!("/v1/empresas/{}/campanas", e.empresa);
     let (s, origen, _) = pedir_como(app,Some(&e.admin),Method::POST,&raiz,
@@ -399,7 +400,7 @@ pub(super) async fn copiar_publicada(
         assert_eq!(copia["landing"]["filtro"], filtro);
         assert_eq!(copia["landing"]["puntaje_minimo"], 8);
         let (s, html) = crudo(app, Method::GET, &format!("/l/{codigo}/"), None, None, vec![]).await;
-        assert_eq!((s, html.as_str()), (StatusCode::OK, PAGINA));
+        assert_eq!((s, html.as_str()), (StatusCode::OK, aprobada));
         let id = Uuid::now_v7();
         let (s, r, _) = pedir_como(
             app,
