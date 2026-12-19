@@ -22,3 +22,7 @@ Rama `feature/b4-revision`, base `27789ce`. La prueba del último código de la 
 ## Pendiente de integración
 
 Las pruebas usan un doble HTTP para el navegador y simuladores del diseñador y juez, sin proveedor de IA. Las tres referencias del ensayo PostgreSQL son datos de prueba. No acreditan capturas reales de escritorio de la marca. Falta la comprobación con el navegador de 036, la comparación visual de todos los estados del ejemplo original, las decisiones fechadas de Ricardo, la revisión final independiente, la verificación completa y E2E. Ni la entrada única ni el consentimiento de 031 autorizan otras diferencias.
+
+## Integración del 19 de diciembre de 2026
+
+El apartado pendiente anterior describe la entrega inicial de la pieza. La comprobación conjunta, los resultados de los ensayos con Chromium y Maestro, el intento rechazado y la verificación independiente están en el [pedido de cambios de B4](pedido-de-cambios.md). La aceptación visual corresponde a Ricardo.

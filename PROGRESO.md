@@ -265,3 +265,9 @@ Corto a propósito: lo viejo se borra (queda en git).
 
 - Sobre la API única, el código `c984cda` pasó la verificación completa y el E2E con PostgreSQL 18 de prueba. El verificador independiente confirmó las trazas. La web conjunta con 033 y 034 pasó 225 pruebas y cuatro recorridos de Maestro. La consola general quedó probada de forma local.
 - F31 pasa en el alcance de [031](specs/031-generador-landing/pedido-de-cambios.md). Ricardo aprobó en local la entrada única y la casilla desmarcada. El alcance de 024, la revisión automática completa de navegador y la paridad del kit se detallan en el pedido. Se mantiene la dependencia de la fase 5 y la revisión del dueño antes de integrar.
+
+## 2026-12-19 · B4 · Paridad local del generador
+
+- La rama local `codex/b4-paridad` en `320b621c` y la 036 en `03a5676` pasaron la verificación independiente. Rust pasó 2 129 pruebas, 40 repeticiones y 694 comprobaciones E2E. El frontend del CRM quedó sin cambios.
+- Las 11 secciones y los 21 componentes más Privacidad se comprobaron a 390 y 1440 px. Los 61 tramos de páginas y 53 de estados coincidieron con las dos excepciones del 18 de diciembre. Tras una captura rechazada por variación del degradado, dos corridas completas de páginas pasaron también el control de estabilidad. Maestro Web llegó al registro y produjo 12 capturas.
+- [Pedido local de B4](specs/033-revision-local/pedido-de-cambios.md). Pendientes la aceptación visual y la integración que decide Ricardo. La revisión de la paleta se dejó para después. Sin publicación ni fusión.
