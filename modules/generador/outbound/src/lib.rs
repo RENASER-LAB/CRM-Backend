@@ -4,6 +4,7 @@ mod kit;
 mod paquete;
 pub mod revision;
 mod trabajos;
+mod videos;
 
 use anuncios_api::LeerPonentes;
 use campanas_api::generacion::{Entrega, ParaGenerar};
@@ -310,7 +311,7 @@ impl<
         )
         .await
         .map_err(|_| Error::Dato("fotos", "Se agotó el tiempo de preparación de las fotos."))??;
-        let medios = revision::Sitio::new();
+        let medios = videos::preparar(&mut contexto, empresa, self.archivos.as_deref(), avisos).await?;
         let ensayo = revision::Ensayo {
             render,
             servidor: self.campanas.as_ref(),

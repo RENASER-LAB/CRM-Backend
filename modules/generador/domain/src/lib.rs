@@ -88,8 +88,13 @@ impl Seleccion {
         } else {
             "{{ BotonRegistro() }}{{ Sesiones() }}{{ Ponente() }}{{ Imagen() }}{{ Registro() }}"
         };
+        let piezas = if self.videos.is_empty() {
+            piezas.to_string()
+        } else {
+            piezas.replace("{{ Registro() }}", "{{ VideoLigero() }}{{ Registro() }}")
+        };
         BTreeMap::from([
-            ("landing/index.html".into(), piezas.into()),
+            ("landing/index.html".into(), piezas),
             ("tema.css".into(), format!(":root {{ --rn-acento: {color}; }}")),
         ])
     }
@@ -147,6 +152,7 @@ mod pruebas {
     /// Ni una ruta relativa ni el reemplazo directo del registro pueden entrar en el paquete.
     #[test]
     fn fuentes_limitadas_al_diseno() {
+        // Aceptación: 033-R10
         // Seguridad: el diseñador no puede publicar ficheros propios.
         let mut seleccion = Seleccion {
             origen: None,
