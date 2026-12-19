@@ -9,7 +9,7 @@ publish.workspace = true
 kernel.workspace = true
 plataforma.workspace = true
 campanas-application.workspace = true
-axum.workspace = true
+axum = { workspace = true, features = ["multipart"] }
 serde.workspace = true
 serde_json.workspace = true
 time.workspace = true
