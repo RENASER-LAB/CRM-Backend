@@ -10,6 +10,8 @@
 #     campaña; repetido no duplica el lead, las filas de la Conversions API ni la confirmación por WhatsApp (que queda en cola);
 #   - sin la casilla, 422 y nada se guarda; y la fila de recuperación queda cerrada sin datos personales.
 
+source scripts/e2e/editor_local.sh
+
 # registro_c CODIGO REGISTRO_ID COMPLETO TELEFONO [ACEPTA] → manda el envío al receptor y deja $ESTADO y $CUERPO.
 registro_c() {
   local cuerpo
@@ -64,6 +66,7 @@ probar_campanas() {
   pedir_como "$ROSA" POST "$E/marcas/$MARCA_C/recursos" '{"tipo":"ponente","nombre":"Ana","texto":"Docente del taller","tiene_permiso":true}'
   esperar "Rosa registra una ponente autorizada" 201 .tiene_permiso true
   PONENTE=$(jq -r .id <<<"$CUERPO")
+  probar_editor_local
   CLAVE=$(cat /proc/sys/kernel/random/uuid)
   pedir_como "$COORDINACION" POST "$C/generaciones" "$(jq -nc --arg p "$PONENTE" --arg k "$CLAVE" '{ponentes:[$p],clave:$k}')"
   esperar "Coordinación solicita el diseño en local" 202
