@@ -11,7 +11,7 @@ use std::{net::IpAddr, sync::Arc};
 use uuid::Uuid;
 use webhooks_api::{FinDeSalida, ProcesadorDeSalida, SalidaTomada, TipoSalida};
 
-/// Las filas de B1 solo guardaban la campaña. En las nuevas también se contrasta la selección al registrarse.
+/// Las filas antiguas sin destino siguen siendo legibles. Nunca se les asigna el Pixel actual por descarte.
 #[derive(Deserialize)]
 struct Conversion {
     campana: Uuid,
@@ -124,9 +124,10 @@ impl<C: LeerDestinoConversion, A: LeerDestinoMeta> ConversionesMeta<C, A> {
             .await
             .map_err(|_| reintentar("campana"))?
             .ok_or_else(|| descartar("sin_destino"))?;
-        if evento.cuenta.is_some_and(|cuenta| cuenta != destino.cuenta)
-            || evento.pixel.is_some_and(|pixel| pixel != destino.pixel)
-        {
+        let (Some(cuenta), Some(pixel)) = (evento.cuenta, evento.pixel) else {
+            return Err(descartar("sin_destino"));
+        };
+        if cuenta != destino.cuenta || pixel != destino.pixel {
             return Err(descartar("destino_cambiado"));
         }
         let pixel = RecursoId::desde(destino.pixel);

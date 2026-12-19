@@ -277,6 +277,51 @@ async fn exigir_landing_publicada(app: &Router, admin: &str, ruta: &str) {
     assert_eq!(ficha["estado"], "borrador");
 }
 
+/// Cambia el Pixel predeterminado después del registro y comprueba qué destino conservaron las dos conversiones.
+async fn comprobar_pixel_del_registro(app: &Router, pool: &PgPool, e: &Equipo, cuenta: &str) {
+    let base = format!("/v1/empresas/{}", e.empresa);
+    let (s, cuentas, _) = pedir_como(
+        app,
+        Some(&e.admin),
+        Method::GET,
+        &format!("{base}/anuncios/cuentas"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(cuentas["datos"][0]["id"], cuenta);
+    let inicial = &cuentas["datos"][0]["pixel_recurso_id"];
+    assert!(inicial.is_string());
+    let otro = json!({"tipo":"pixel_meta","nombre":"Otro Pixel","texto":digitos(),"detalle":"Otro Pixel"});
+    let (s, recurso, _) = pedir_como(
+        app,
+        Some(&e.admin),
+        Method::POST,
+        &format!("{base}/marcas/{}/recursos", e.marca),
+        Some(otro),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{recurso}");
+    let (s, nueva, _) = pedir_como(
+        app,
+        Some(&e.admin),
+        Method::PATCH,
+        &format!("{base}/anuncios/cuentas/{cuenta}"),
+        Some(json!({"pixel_recurso_id":recurso["id"]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{nueva}");
+    assert_eq!(nueva["pixel_recurso_id"], recurso["id"]);
+    assert_ne!(*inicial, recurso["id"]);
+    for (tipo, _, contenido) in salida(pool, &e.empresa).await {
+        if tipo.starts_with("meta_") {
+            let fila: Value = serde_json::from_str(&contenido).unwrap();
+            assert_eq!(fila["cuenta"], cuenta);
+            assert_eq!(fila["pixel"], *inicial);
+        }
+    }
+}
+
 /// Recorre la landing del cuestionario y comprueba que los reintentos conservan un solo registro.
 #[tokio::test]
 async fn la_campana_recorre_sus_seis_pasos_se_publica_y_registra_parcial_completo_y_repetido() {
@@ -627,6 +672,9 @@ async fn la_campana_recorre_sus_seis_pasos_se_publica_y_registra_parcial_complet
         vec!["meta_lead", "meta_registro_completo", "registro_completo"],
         "una sola pareja de filas"
     );
+    // Aceptación: 024-A38
+    // Seguridad: un cambio de Pixel de cuenta no redirige las conversiones que ya están en cola.
+    comprobar_pixel_del_registro(&app, &pool, &e, cuenta).await;
     let (_, cerrada, contenido) = filas.iter().find(|(t, _, _)| t == "registro_completo").unwrap();
     assert!(
         *cerrada && !contenido.contains("987654321") && !contenido.contains("Ana"),

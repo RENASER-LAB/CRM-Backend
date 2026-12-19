@@ -363,13 +363,18 @@ where
         else {
             return Ok(None);
         };
+        // Fija el Pixel de la página o el predeterminado antes de encolar. El trabajador lo contrasta al entregar.
+        let pixel = self
+            .pixel_autorizado(empresa, &c, landing.datos.pixel)
+            .await?
+            .map(|(recurso, _)| recurso);
         Ok(Some(DatosDeRegistro {
             campana,
             marca,
             producto: c.producto,
             fecha_evento: c.fecha_evento,
             cuenta: c.cuenta,
-            pixel: landing.datos.pixel,
+            pixel,
             codigo: c.codigo,
             consentimiento: landing.datos.consentimiento.map(|k| ConsentimientoPublico {
                 version: k.version().to_owned(),

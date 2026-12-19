@@ -61,6 +61,7 @@ impl LeerDestinoMeta for Destinos {
         assert_eq!(c.valor(), CUENTA);
         assert_eq!(p.map(RecursoId::valor), Some(PIXEL));
         Ok(Some(DestinoMeta {
+            marca: None,
             pixel: RecursoId::desde(PIXEL),
             id_meta: "1234".into(),
             secreto_ref: "meta_b3_local".into(),
@@ -126,6 +127,8 @@ async fn una_fila_ajena_con_datos_en_claro_o_de_otro_pixel_no_sale() {
         ("event_name", json!("Purchase"), "conversion_invalida"),
         ("event_id", json!(""), "conversion_invalida"),
         ("pixel", json!(Uuid::now_v7()), "destino_cambiado"),
+        ("pixel", Value::Null, "sin_destino"),
+        ("cuenta", Value::Null, "sin_destino"),
         ("cuenta", json!(Uuid::now_v7()), "destino_cambiado"),
     ] {
         let mut alterado = evento.clone();
@@ -133,6 +136,12 @@ async fn una_fila_ajena_con_datos_en_claro_o_de_otro_pixel_no_sale() {
         fila.contenido = alterado.to_string();
         assert_eq!(p.procesar(&fila).await, cerrado(motivo));
     }
+    // Las filas de B1 sin selección original no pueden acreditar el destino actual.
+    let mut previa = evento.clone();
+    previa.as_object_mut().unwrap().remove("cuenta");
+    previa.as_object_mut().unwrap().remove("pixel");
+    fila.contenido = previa.to_string();
+    assert_eq!(p.procesar(&fila).await, cerrado("sin_destino"));
     fila.contenido = evento.to_string();
     let otro = procesador(empresa, base.into(), "otra_referencia");
     assert_eq!(
@@ -217,7 +226,7 @@ async fn preparar(cola: &ColaDeSalidaPg, empresa: EmpresaId) {
         ),
         (
             TipoSalida::MetaLead,
-            json!({"campana": CAMPANA, "event_name":"Lead","event_id":"sin-acuse","ph":TELEFONO}),
+            json!({"campana": CAMPANA,"cuenta":CUENTA,"pixel":PIXEL,"event_name":"Lead","event_id":"sin-acuse","ph":TELEFONO}),
             Uuid::now_v7(),
         ),
     ] {
