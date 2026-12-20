@@ -21,8 +21,8 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
 use studios_application::ports::outbound::{
-    ActorAuditoria, DatosAuditoria, Encargo, ErrorPaso, MaterialParaMontar, Materiales, Montador, ControlCalidad,
-    Planificador, PropuestaPlan, SkillUsada, Transcriptor, VideoMontado,
+    ActorAuditoria, ControlCalidad, DatosAuditoria, Encargo, ErrorPaso, MaterialParaMontar, Materiales,
+    Montador, Planificador, PropuestaPlan, SkillUsada, Transcriptor, VideoMontado,
 };
 use studios_application::use_cases::{Limites, Procesador, ResultadoProcesar};
 use studios_domain::{Corte, DatosMaterial, Formato, Material, Palabra, PlanEdicion, RutaRelativa};
@@ -40,19 +40,31 @@ struct Simulados;
 
 impl Transcriptor for Simulados {
     async fn transcribir(&self, _: &Path) -> Result<Vec<Palabra>, ErrorPaso> {
-        Ok(vec![Palabra { texto: "hola".into(), inicio_ms: 0, fin_ms: 400 }])
+        Ok(vec![Palabra {
+            texto: "hola".into(),
+            inicio_ms: 0,
+            fin_ms: 400,
+        }])
     }
 }
 
 impl Planificador for Simulados {
     async fn planear(&self, e: &Encargo) -> Result<PropuestaPlan, ErrorPaso> {
         let material = e.materiales[0].id;
-        let corte = |i, f, g| Corte { material, inicio_ms: i, fin_ms: f, es_gancho: g };
+        let corte = |i, f, g| Corte {
+            material,
+            inicio_ms: i,
+            fin_ms: f,
+            es_gancho: g,
+        };
         Ok(PropuestaPlan {
             titulo: "Plan de prueba".into(),
             cortes: vec![corte(0, 15_000, true), corte(20_000, 35_000, false)],
             con_subtitulos: true,
-            skill: SkillUsada { clave: "reels".into(), version: "1".into() },
+            skill: SkillUsada {
+                clave: "reels".into(),
+                version: "1".into(),
+            },
             tokens: 10,
         })
     }
@@ -63,15 +75,33 @@ impl Montador for Simulados {
         Ok(("c".repeat(64), 60_000))
     }
 
-    async fn montar(&self, _: &PlanEdicion, _: Formato, _: &[MaterialParaMontar], destino: &Path) -> Result<VideoMontado, ErrorPaso> {
+    async fn montar(
+        &self,
+        _: &PlanEdicion,
+        _: Formato,
+        _: &[MaterialParaMontar],
+        destino: &Path,
+    ) -> Result<VideoMontado, ErrorPaso> {
         let dir = destino.parent().ok_or(ErrorPaso::Servicio)?;
         std::fs::create_dir_all(dir).map_err(|_| ErrorPaso::Servicio)?;
         std::fs::write(destino, b"mp4 de prueba").map_err(|_| ErrorPaso::Servicio)?;
-        Ok(VideoMontado { ruta: destino.to_path_buf() })
+        Ok(VideoMontado {
+            ruta: destino.to_path_buf(),
+        })
     }
 
-    async fn controlar(&self, _: &VideoMontado, p: &PlanEdicion, _: Formato) -> Result<ControlCalidad, ErrorPaso> {
-        Ok(ControlCalidad { duracion_ms: p.duracion_ms() as u32, ancho: 1080, alto: 1920, problemas: vec![] })
+    async fn controlar(
+        &self,
+        _: &VideoMontado,
+        p: &PlanEdicion,
+        _: Formato,
+    ) -> Result<ControlCalidad, ErrorPaso> {
+        Ok(ControlCalidad {
+            duracion_ms: p.duracion_ms() as u32,
+            ancho: 1080,
+            alto: 1920,
+            problemas: vec![],
+        })
     }
 }
 
@@ -93,8 +123,20 @@ impl Mundo {
         let (entrada, salida) = (base.join("entrada"), base.join("salida"));
         std::fs::create_dir_all(&entrada).unwrap();
         std::fs::write(entrada.join("curso.mp4"), b"video de prueba").unwrap();
-        let config = Studios { dir_entrada: entrada.clone(), dir_salida: salida.clone(), ..Studios::default() };
-        let app = crm_api::aplicacion_entera(pool.clone(), Duration::from_secs(10), comun::keycloak().await, None, Invitaciones::default(), config).unwrap();
+        let config = Studios {
+            dir_entrada: entrada.clone(),
+            dir_salida: salida.clone(),
+            ..Studios::default()
+        };
+        let app = crm_api::aplicacion_entera(
+            pool.clone(),
+            Duration::from_secs(10),
+            comun::keycloak().await,
+            None,
+            Invitaciones::default(),
+            config,
+        )
+        .unwrap();
         let e = escenario(&app).await;
         let material = Uuid::now_v7();
         let m = Material::nuevo(DatosMaterial {
@@ -109,9 +151,23 @@ impl Mundo {
             registrado_por: e.marketing_id.parse().unwrap(),
         })
         .unwrap();
-        let auditoria = DatosAuditoria { actor: ActorAuditoria::Sistema, usuario: None, accion: "registrar_material" };
-        MaterialesPg::nuevo(pool.clone()).registrar(&m, &auditoria).await.unwrap();
-        Some(Self { app, pool, e, entrada, salida, material })
+        let auditoria = DatosAuditoria {
+            actor: ActorAuditoria::Sistema,
+            usuario: None,
+            accion: "registrar_material",
+        };
+        MaterialesPg::nuevo(pool.clone())
+            .registrar(&m, &auditoria)
+            .await
+            .unwrap();
+        Some(Self {
+            app,
+            pool,
+            e,
+            entrada,
+            salida,
+            material,
+        })
     }
 
     /// `…/studios` + lo que siga, de la empresa del escenario.
@@ -120,8 +176,18 @@ impl Mundo {
     }
 
     /// Un pedido con token y, si se da, `Idempotency-Key`: estado, cabeceras y cuerpo crudo.
-    async fn crudo(&self, token: &str, metodo: Method, ruta: &str, cuerpo: Option<Value>, clave: Option<&str>) -> (StatusCode, HeaderMap, Vec<u8>) {
-        let mut req = Request::builder().method(metodo).uri(ruta).header("authorization", format!("Bearer {token}"));
+    async fn crudo(
+        &self,
+        token: &str,
+        metodo: Method,
+        ruta: &str,
+        cuerpo: Option<Value>,
+        clave: Option<&str>,
+    ) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let mut req = Request::builder()
+            .method(metodo)
+            .uri(ruta)
+            .header("authorization", format!("Bearer {token}"));
         if let Some(c) = clave {
             req = req.header("idempotency-key", c);
         }
@@ -134,11 +200,25 @@ impl Mundo {
         };
         let r = self.app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
         let (estado, cabeceras) = (r.status(), r.headers().clone());
-        (estado, cabeceras, axum::body::to_bytes(r.into_body(), 1 << 24).await.unwrap().to_vec())
+        (
+            estado,
+            cabeceras,
+            axum::body::to_bytes(r.into_body(), 1 << 24)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
     }
 
     /// Lo mismo, con el cuerpo como JSON.
-    async fn pedir(&self, token: &str, metodo: Method, ruta: &str, cuerpo: Option<Value>, clave: Option<&str>) -> (StatusCode, Value) {
+    async fn pedir(
+        &self,
+        token: &str,
+        metodo: Method,
+        ruta: &str,
+        cuerpo: Option<Value>,
+        clave: Option<&str>,
+    ) -> (StatusCode, Value) {
         let (s, _, b) = self.crudo(token, metodo, ruta, cuerpo, clave).await;
         (s, serde_json::from_slice(&b).unwrap_or(Value::Null))
     }
@@ -170,7 +250,9 @@ impl Mundo {
 
     /// Cuántas filas de auditoría de Studios hay de esa acción para esa empresa (con la identidad de la empresa fijada).
     async fn auditorias(&self, accion: &str) -> i64 {
-        let mut tx = plataforma::bd::transaccion_de(&self.pool, self.e.empresa_id()).await.unwrap();
+        let mut tx = plataforma::bd::transaccion_de(&self.pool, self.e.empresa_id())
+            .await
+            .unwrap();
         sqlx::query_scalar("SELECT count(*) FROM studios.auditoria WHERE empresa_id = $1 AND accion = $2")
             .bind(self.e.empresa_id().valor())
             .bind(accion)
@@ -188,14 +270,45 @@ async fn pedir_responde_202_y_repetir_la_clave_devuelve_la_misma_produccion() {
     let _s = SERIE.lock().await;
     let Some(m) = Mundo::nuevo().await else { return };
     let clave = format!("k-{}", Uuid::new_v4().simple());
-    let (s1, a) = m.pedir(&m.e.marketing, Method::POST, &m.ruta("/producciones"), Some(m.cuerpo()), Some(&clave)).await;
-    let (s2, b) = m.pedir(&m.e.marketing, Method::POST, &m.ruta("/producciones"), Some(m.cuerpo()), Some(&clave)).await;
+    let (s1, a) = m
+        .pedir(
+            &m.e.marketing,
+            Method::POST,
+            &m.ruta("/producciones"),
+            Some(m.cuerpo()),
+            Some(&clave),
+        )
+        .await;
+    let (s2, b) = m
+        .pedir(
+            &m.e.marketing,
+            Method::POST,
+            &m.ruta("/producciones"),
+            Some(m.cuerpo()),
+            Some(&clave),
+        )
+        .await;
     assert_eq!((s1, s2), (StatusCode::ACCEPTED, StatusCode::ACCEPTED), "{a} {b}");
     assert_eq!(a["id"], b["id"], "la misma clave es la misma producción");
-    let (s, v) = m.pedir(&m.e.marketing, Method::GET, &m.ruta(&format!("/producciones/{}", a["id"].as_str().unwrap())), None, None).await;
+    let (s, v) = m
+        .pedir(
+            &m.e.marketing,
+            Method::GET,
+            &m.ruta(&format!("/producciones/{}", a["id"].as_str().unwrap())),
+            None,
+            None,
+        )
+        .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!((v["estado"].as_str(), v["etapa"].as_str()), (Some("pendiente"), Some("transcribir")));
-    assert_eq!(m.auditorias("pedir_produccion").await, 1, "un solo pedido, una sola auditoría");
+    assert_eq!(
+        (v["estado"].as_str(), v["etapa"].as_str()),
+        (Some("pendiente"), Some("transcribir"))
+    );
+    assert_eq!(
+        m.auditorias("pedir_produccion").await,
+        1,
+        "un solo pedido, una sola auditoría"
+    );
 }
 
 #[tokio::test]
@@ -204,25 +317,61 @@ async fn sin_permiso_o_de_otra_empresa_o_marca_no_se_pide_ni_se_ve() {
     // Seguridad: aislamiento entre empresas y permisos por rol
     let _s = SERIE.lock().await;
     let Some(m) = Mundo::nuevo().await else { return };
-    let (s, _) = m.pedir(&m.e.atencion, Method::POST, &m.ruta("/producciones"), Some(m.cuerpo()), Some("k-sin-permiso")).await;
+    let (s, _) = m
+        .pedir(
+            &m.e.atencion,
+            Method::POST,
+            &m.ruta("/producciones"),
+            Some(m.cuerpo()),
+            Some("k-sin-permiso"),
+        )
+        .await;
     assert_eq!(s, StatusCode::FORBIDDEN, "Atención al cliente no pide");
-    let (s, a) = m.pedir(&m.e.marketing, Method::POST, &m.ruta("/producciones"), Some(m.cuerpo()), Some(&format!("k-{}", Uuid::new_v4().simple()))).await;
+    let (s, a) = m
+        .pedir(
+            &m.e.marketing,
+            Method::POST,
+            &m.ruta("/producciones"),
+            Some(m.cuerpo()),
+            Some(&format!("k-{}", Uuid::new_v4().simple())),
+        )
+        .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{a}");
     let id = a["id"].as_str().unwrap();
     // Otra empresa, con su propio administrador: ni la ve ni la toca (404).
     let otra = escenario(&m.app).await;
     let ruta_ajena = format!("/v1/empresas/{}/studios/producciones/{id}", m.e.empresa);
     let (s, _) = m.pedir(&otra.admin, Method::GET, &ruta_ajena, None, None).await;
-    assert_eq!(s, StatusCode::NOT_FOUND, "la empresa ajena no existe para quien no es de ella");
+    assert_eq!(
+        s,
+        StatusCode::NOT_FOUND,
+        "la empresa ajena no existe para quien no es de ella"
+    );
     let propia = format!("/v1/empresas/{}/studios/producciones/{id}", otra.empresa);
     let (s, _) = m.pedir(&otra.admin, Method::GET, &propia, None, None).await;
     assert_eq!(s, StatusCode::NOT_FOUND, "ni con su propia empresa en la ruta");
-    let (s, _) = m.pedir(&otra.admin, Method::POST, &format!("{propia}/cancelar"), None, None).await;
+    let (s, _) = m
+        .pedir(
+            &otra.admin,
+            Method::POST,
+            &format!("{propia}/cancelar"),
+            None,
+            None,
+        )
+        .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     // Una marca de otra empresa en el cuerpo tampoco existe.
     let mut cuerpo = m.cuerpo();
     cuerpo["marca_id"] = json!(otra.marca);
-    let (s, _) = m.pedir(&m.e.admin, Method::POST, &m.ruta("/producciones"), Some(cuerpo), Some("k-marca-ajena")).await;
+    let (s, _) = m
+        .pedir(
+            &m.e.admin,
+            Method::POST,
+            &m.ruta("/producciones"),
+            Some(cuerpo),
+            Some("k-marca-ajena"),
+        )
+        .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
@@ -233,25 +382,80 @@ async fn del_pedido_a_la_aprobacion_pasando_por_el_trabajador_y_la_descarga() {
     // Seguridad: el video solo se descarga con permiso y con las cabeceras seguras
     let _s = SERIE.lock().await;
     let Some(m) = Mundo::nuevo().await else { return };
-    let (_, a) = m.pedir(&m.e.marketing, Method::POST, &m.ruta("/producciones"), Some(m.cuerpo()), Some(&format!("k-{}", Uuid::new_v4().simple()))).await;
+    let (_, a) = m
+        .pedir(
+            &m.e.marketing,
+            Method::POST,
+            &m.ruta("/producciones"),
+            Some(m.cuerpo()),
+            Some(&format!("k-{}", Uuid::new_v4().simple())),
+        )
+        .await;
     let id = a["id"].as_str().unwrap().to_owned();
     let ver = || m.ruta(&format!("/producciones/{id}"));
     assert!(matches!(m.procesar().await, ResultadoProcesar::Revision(_)));
     let (_, v) = m.pedir(&m.e.marketing, Method::GET, &ver(), None, None).await;
-    assert_eq!((v["estado"].as_str(), v["tiene_video"].as_bool()), (Some("revision"), Some(true)), "{v}");
-    let (s, cab, cuerpo) = m.crudo(&m.e.marketing, Method::GET, &m.ruta(&format!("/producciones/{id}/video")), None, None).await;
-    assert_eq!((s, cuerpo.as_slice()), (StatusCode::OK, b"mp4 de prueba".as_slice()));
+    assert_eq!(
+        (v["estado"].as_str(), v["tiene_video"].as_bool()),
+        (Some("revision"), Some(true)),
+        "{v}"
+    );
+    let (s, cab, cuerpo) = m
+        .crudo(
+            &m.e.marketing,
+            Method::GET,
+            &m.ruta(&format!("/producciones/{id}/video")),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(
+        (s, cuerpo.as_slice()),
+        (StatusCode::OK, b"mp4 de prueba".as_slice())
+    );
     assert_eq!(cab["content-type"], "video/mp4");
     assert_eq!(cab["x-content-type-options"], "nosniff");
-    let (s, _, _) = m.crudo(&m.e.atencion, Method::GET, &m.ruta(&format!("/producciones/{id}/video")), None, None).await;
+    let (s, _, _) = m
+        .crudo(
+            &m.e.atencion,
+            Method::GET,
+            &m.ruta(&format!("/producciones/{id}/video")),
+            None,
+            None,
+        )
+        .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     // Marketing no aprueba; el Administrador sí, con la versión que leyó.
     let version = v["version"].as_i64().unwrap();
-    let (s, _) = m.pedir(&m.e.marketing, Method::POST, &format!("{}/aprobar", ver()), Some(json!({"version": version})), None).await;
+    let (s, _) = m
+        .pedir(
+            &m.e.marketing,
+            Method::POST,
+            &format!("{}/aprobar", ver()),
+            Some(json!({"version": version})),
+            None,
+        )
+        .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
-    let (s, _) = m.pedir(&m.e.admin, Method::POST, &format!("{}/aprobar", ver()), Some(json!({"version": version + 5})), None).await;
+    let (s, _) = m
+        .pedir(
+            &m.e.admin,
+            Method::POST,
+            &format!("{}/aprobar", ver()),
+            Some(json!({"version": version + 5})),
+            None,
+        )
+        .await;
     assert_eq!(s, StatusCode::CONFLICT, "versión vieja");
-    let (s, r) = m.pedir(&m.e.admin, Method::POST, &format!("{}/aprobar", ver()), Some(json!({"version": version})), None).await;
+    let (s, r) = m
+        .pedir(
+            &m.e.admin,
+            Method::POST,
+            &format!("{}/aprobar", ver()),
+            Some(json!({"version": version})),
+            None,
+        )
+        .await;
     assert_eq!((s, r["estado"].as_str()), (StatusCode::OK, Some("lista")), "{r}");
     assert_eq!(m.auditorias("aprobar_produccion").await, 1);
     assert!(m.auditorias("enviar_a_revision").await >= 1);
@@ -263,17 +467,58 @@ async fn devolver_la_pone_otra_vez_en_cola_y_cancelar_deja_auditoria() {
     // Aceptación: 041-R14
     let _s = SERIE.lock().await;
     let Some(m) = Mundo::nuevo().await else { return };
-    let (_, a) = m.pedir(&m.e.marketing, Method::POST, &m.ruta("/producciones"), Some(m.cuerpo()), Some(&format!("k-{}", Uuid::new_v4().simple()))).await;
+    let (_, a) = m
+        .pedir(
+            &m.e.marketing,
+            Method::POST,
+            &m.ruta("/producciones"),
+            Some(m.cuerpo()),
+            Some(&format!("k-{}", Uuid::new_v4().simple())),
+        )
+        .await;
     let id = a["id"].as_str().unwrap().to_owned();
     assert!(matches!(m.procesar().await, ResultadoProcesar::Revision(_)));
     let ruta = m.ruta(&format!("/producciones/{id}"));
     let (_, v) = m.pedir(&m.e.admin, Method::GET, &ruta, None, None).await;
-    let (s, r) = m.pedir(&m.e.admin, Method::POST, &format!("{ruta}/devolver"), Some(json!({"version": v["version"], "nota": "más corto"})), None).await;
-    assert_eq!((s, r["estado"].as_str()), (StatusCode::OK, Some("pendiente")), "{r}");
-    assert!(matches!(m.procesar().await, ResultadoProcesar::Revision(_)), "vuelve a la cola y se vuelve a producir");
-    let (s, r) = m.pedir(&m.e.marketing, Method::POST, &format!("{ruta}/cancelar"), None, None).await;
-    assert_eq!((s, r["estado"].as_str()), (StatusCode::OK, Some("cancelada")), "{r}");
-    assert_eq!((m.auditorias("devolver_produccion").await, m.auditorias("cancelar_produccion").await), (1, 1));
+    let (s, r) = m
+        .pedir(
+            &m.e.admin,
+            Method::POST,
+            &format!("{ruta}/devolver"),
+            Some(json!({"version": v["version"], "nota": "más corto"})),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (s, r["estado"].as_str()),
+        (StatusCode::OK, Some("pendiente")),
+        "{r}"
+    );
+    assert!(
+        matches!(m.procesar().await, ResultadoProcesar::Revision(_)),
+        "vuelve a la cola y se vuelve a producir"
+    );
+    let (s, r) = m
+        .pedir(
+            &m.e.marketing,
+            Method::POST,
+            &format!("{ruta}/cancelar"),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(
+        (s, r["estado"].as_str()),
+        (StatusCode::OK, Some("cancelada")),
+        "{r}"
+    );
+    assert_eq!(
+        (
+            m.auditorias("devolver_produccion").await,
+            m.auditorias("cancelar_produccion").await
+        ),
+        (1, 1)
+    );
 }
 
 #[tokio::test]
@@ -282,15 +527,41 @@ async fn un_permiso_de_uso_que_vence_despues_de_pedir_detiene_el_trabajo() {
     // Seguridad: el permiso se vuelve a comprobar en el trabajador, contra la base
     let _s = SERIE.lock().await;
     let Some(m) = Mundo::nuevo().await else { return };
-    let (_, a) = m.pedir(&m.e.marketing, Method::POST, &m.ruta("/producciones"), Some(m.cuerpo()), Some(&format!("k-{}", Uuid::new_v4().simple()))).await;
+    let (_, a) = m
+        .pedir(
+            &m.e.marketing,
+            Method::POST,
+            &m.ruta("/producciones"),
+            Some(m.cuerpo()),
+            Some(&format!("k-{}", Uuid::new_v4().simple())),
+        )
+        .await;
     let id = a["id"].as_str().unwrap().to_owned();
     // El dueño de las tablas (no la app) retira el permiso, como lo haría un proceso administrativo.
-    let dueno = plataforma::bd::conectar_para_migrar(&std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap()).await.unwrap();
-    sqlx::query("UPDATE studios.materiales SET con_permiso_uso = false WHERE id = $1").bind(m.material).execute(&dueno).await.unwrap();
+    let dueno =
+        plataforma::bd::conectar_para_migrar(&std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap())
+            .await
+            .unwrap();
+    sqlx::query("UPDATE studios.materiales SET con_permiso_uso = false WHERE id = $1")
+        .bind(m.material)
+        .execute(&dueno)
+        .await
+        .unwrap();
     assert!(matches!(m.procesar().await, ResultadoProcesar::Fallida(_)));
-    let (_, v) = m.pedir(&m.e.marketing, Method::GET, &m.ruta(&format!("/producciones/{id}")), None, None).await;
+    let (_, v) = m
+        .pedir(
+            &m.e.marketing,
+            Method::GET,
+            &m.ruta(&format!("/producciones/{id}")),
+            None,
+            None,
+        )
+        .await;
     assert_eq!(v["estado"], "fallida");
-    assert!(v["motivo_fallo"].as_str().unwrap().contains("permiso de uso"), "{v}");
+    assert!(
+        v["motivo_fallo"].as_str().unwrap().contains("permiso de uso"),
+        "{v}"
+    );
 }
 
 #[tokio::test]
@@ -304,7 +575,15 @@ async fn el_material_se_registra_por_ruta_relativa_y_una_ruta_que_sale_se_rechaz
     std::os::unix::fs::symlink(&secreto, m.entrada.join("enlace.mp4")).unwrap();
     for mala in ["/etc/passwd", "../secreto.mp4", "enlace.mp4", "no-existe.mp4"] {
         let cuerpo = json!({"marca_id": m.e.marca, "ruta": mala, "con_permiso_uso": true});
-        let (s, r) = m.pedir(&m.e.marketing, Method::POST, &m.ruta("/materiales"), Some(cuerpo), None).await;
+        let (s, r) = m
+            .pedir(
+                &m.e.marketing,
+                Method::POST,
+                &m.ruta("/materiales"),
+                Some(cuerpo),
+                None,
+            )
+            .await;
         assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{mala}: {r}");
     }
 }

@@ -973,36 +973,108 @@ async fn studios(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &str) {
     let material = comun_pub::material_de_studios(&pool, empresa_id, marca_id).await;
     let pedido = json!({"marca_id": marca_id.valor(), "modo": "reels", "formato": "vertical", "orden": "Un reel", "duracion_ms": 30_000, "material_ids": [material]});
     let aceptado = m
-        .medir("POST /v1/empresas/{id}/studios/producciones", StatusCode::ACCEPTED, token, Method::POST, &format!("{base}/producciones"), Some(pedido.clone()))
+        .medir(
+            "POST /v1/empresas/{id}/studios/producciones",
+            StatusCode::ACCEPTED,
+            token,
+            Method::POST,
+            &format!("{base}/producciones"),
+            Some(pedido.clone()),
+        )
         .await;
     let id = aceptado["id"].as_str().unwrap().to_owned();
-    m.medir("GET /v1/empresas/{id}/studios/producciones", StatusCode::OK, token, Method::GET, &format!("{base}/producciones?limite=5"), None)
-        .await;
+    m.medir(
+        "GET /v1/empresas/{id}/studios/producciones",
+        StatusCode::OK,
+        token,
+        Method::GET,
+        &format!("{base}/producciones?limite=5"),
+        None,
+    )
+    .await;
     let vista = m
-        .medir("GET /v1/empresas/{id}/studios/producciones/{produccion}", StatusCode::OK, token, Method::GET, &format!("{base}/producciones/{id}"), None)
+        .medir(
+            "GET /v1/empresas/{id}/studios/producciones/{produccion}",
+            StatusCode::OK,
+            token,
+            Method::GET,
+            &format!("{base}/producciones/{id}"),
+            None,
+        )
         .await;
-    m.medir("POST /v1/empresas/{id}/studios/materiales", StatusCode::UNPROCESSABLE_ENTITY, token, Method::POST, &format!("{base}/materiales"), Some(json!({"marca_id": marca_id.valor(), "ruta": "../no.mp4", "con_permiso_uso": true})))
-        .await;
-    m.medir("GET /v1/empresas/{id}/studios/materiales", StatusCode::OK, token, Method::GET, &format!("{base}/materiales?limite=5"), None)
-        .await;
+    m.medir(
+        "POST /v1/empresas/{id}/studios/materiales",
+        StatusCode::UNPROCESSABLE_ENTITY,
+        token,
+        Method::POST,
+        &format!("{base}/materiales"),
+        Some(json!({"marca_id": marca_id.valor(), "ruta": "../no.mp4", "con_permiso_uso": true})),
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/studios/materiales",
+        StatusCode::OK,
+        token,
+        Method::GET,
+        &format!("{base}/materiales?limite=5"),
+        None,
+    )
+    .await;
     let perfil = format!("{base}/marcas/{}/perfil", marca_id.valor());
     m.medir("PUT /v1/empresas/{id}/studios/marcas/{marca}/perfil", StatusCode::NO_CONTENT, token, Method::PUT, &perfil, Some(json!({"publico": "Contadores", "voz": "Cercana", "paleta": "", "tipografia": "", "ofertas": "", "referencias": "", "version": 0})))
         .await;
-    m.medir("GET /v1/empresas/{id}/studios/marcas/{marca}/perfil", StatusCode::OK, token, Method::GET, &perfil, None)
-        .await;
-    m.medir("POST /v1/empresas/{id}/studios/producciones/{produccion}/cancelar", StatusCode::OK, token, Method::POST, &format!("{base}/producciones/{id}/cancelar"), None)
-        .await;
+    m.medir(
+        "GET /v1/empresas/{id}/studios/marcas/{marca}/perfil",
+        StatusCode::OK,
+        token,
+        Method::GET,
+        &perfil,
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/studios/producciones/{produccion}/cancelar",
+        StatusCode::OK,
+        token,
+        Method::POST,
+        &format!("{base}/producciones/{id}/cancelar"),
+        None,
+    )
+    .await;
     let _ = vista;
     for (accion, cuerpo, nombre) in [
-        ("aprobar", json!({}), "POST /v1/empresas/{id}/studios/producciones/{produccion}/aprobar"),
-        ("devolver", json!({"nota": "más corto"}), "POST /v1/empresas/{id}/studios/producciones/{produccion}/devolver"),
+        (
+            "aprobar",
+            json!({}),
+            "POST /v1/empresas/{id}/studios/producciones/{produccion}/aprobar",
+        ),
+        (
+            "devolver",
+            json!({"nota": "más corto"}),
+            "POST /v1/empresas/{id}/studios/producciones/{produccion}/devolver",
+        ),
     ] {
-        let (_, a, _) = pedir_como(m.app, Some(token), Method::POST, &format!("{base}/producciones"), Some(pedido.clone())).await;
+        let (_, a, _) = pedir_como(
+            m.app,
+            Some(token),
+            Method::POST,
+            &format!("{base}/producciones"),
+            Some(pedido.clone()),
+        )
+        .await;
         let otra = a["id"].as_str().unwrap().to_owned();
         let version = comun_pub::producir_en_revision(&pool, empresa_id, otra.parse().unwrap()).await;
         let mut c = cuerpo;
         c["version"] = json!(version);
-        m.medir(nombre, StatusCode::OK, token, Method::POST, &format!("{base}/producciones/{otra}/{accion}"), Some(c)).await;
+        m.medir(
+            nombre,
+            StatusCode::OK,
+            token,
+            Method::POST,
+            &format!("{base}/producciones/{otra}/{accion}"),
+            Some(c),
+        )
+        .await;
     }
 }
 

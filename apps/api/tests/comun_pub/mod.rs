@@ -226,17 +226,25 @@ pub async fn material_de_studios(pool: &PgPool, empresa: EmpresaId, marca: Marca
         registrado_por: persona(pool).await,
     })
     .unwrap();
-    let auditoria = DatosAuditoria { actor: ActorAuditoria::Sistema, usuario: None, accion: "registrar_material" };
-    studios_outbound::MaterialesPg::nuevo(pool.clone()).registrar(&m, &auditoria).await.unwrap();
+    let auditoria = DatosAuditoria {
+        actor: ActorAuditoria::Sistema,
+        usuario: None,
+        accion: "registrar_material",
+    };
+    studios_outbound::MaterialesPg::nuevo(pool.clone())
+        .registrar(&m, &auditoria)
+        .await
+        .unwrap();
     id
 }
 
 /// Pone una producción de Studios en revisión como lo haría el trabajador (con el dueño de las tablas) y devuelve su versión.
 pub async fn producir_en_revision(pool: &PgPool, empresa: EmpresaId, id: Uuid) -> i32 {
     let _ = pool;
-    let dueno = plataforma::bd::conectar_para_migrar(&std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap())
-        .await
-        .unwrap();
+    let dueno =
+        plataforma::bd::conectar_para_migrar(&std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap())
+            .await
+            .unwrap();
     let version: i32 = sqlx::query_scalar(
         "UPDATE studios.producciones SET estado = 'revision', etapa = 'revision', ruta_video = 'x/y/1.mp4', version = version + 1
          WHERE empresa_id = $1 AND id = $2 RETURNING version",

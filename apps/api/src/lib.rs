@@ -13,7 +13,8 @@ mod trabajo_ofertas;
 pub mod ventas;
 
 pub use studios::{
-    EntornoStudios, PasosSinConectar, pasos_de_produccion, servicios_de_studios, trabajador_de_studios,
+    EntornoStudios, ErrorArranqueStudios, PasosDeProduccion, montador_de_produccion, pasos_de_produccion,
+    servicios_de_studios, trabajador_de_studios,
 };
 
 pub use agente::{
@@ -435,7 +436,14 @@ pub fn aplicacion_con_invitaciones(
     keycloak: Keycloak,
     invitaciones: Invitaciones,
 ) -> Result<Router, ErrorConfig> {
-    aplicacion_entera(pool, tiempo_pedido, keycloak, None, invitaciones, Studios::default())
+    aplicacion_entera(
+        pool,
+        tiempo_pedido,
+        keycloak,
+        None,
+        invitaciones,
+        Studios::default(),
+    )
 }
 
 /// La aplicación con todo lo que `main` configura: la carpeta de archivos de ventas (capturas de pago; `None` = las rutas de

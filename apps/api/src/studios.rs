@@ -1,28 +1,26 @@
 //! Compone Studios (spec 041): arma los comandos y las consultas sobre el pool, la API de empresas y la de usuarios (las marcas
 //! que se ven), y el trabajador supervisado que produce los videos. El armado de los tres pasos lentos (transcribir, planear y
-//! montar) está en UN solo lugar, [`pasos_de_produccion`]: hoy devuelve [`PasosSinConectar`] y la pieza T2 (Whisper, el agente
-//! sobre `ia-api` y FFmpeg) lo reemplaza sin tocar nada más. Con `CRM_STUDIOS_ENCENDIDO` apagado (por defecto) no hay trabajador:
+//! montar) está en UN solo lugar, [`pasos_de_produccion`]: Whisper, el agente sobre `ia-api` y FFmpeg. Con `CRM_STUDIOS_ENCENDIDO` apagado (por defecto) no hay trabajador:
 //! los pedidos se aceptan y esperan en la cola.
 
+use crate::agente::{Ejecutor, ErrorAgente, ejecutor_de_ia};
 use crate::trabajador_publicaciones::{ConfigTrabajador, lanzar};
 use crate::{ConsultasDeEmpresas, personas_con_marcas};
 use empresas_application::{ServicioConsultasEmpresas, ServicioConsultasMarcas};
 use empresas_outbound::{LecturaEmpresasPg, LecturaMarcasPg};
-use plataforma::config::Studios;
+use plataforma::config::{Agente, Studios};
 use sqlx::PgPool;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use studios_application::ports::inbound::{ComandosStudios, ConsultasStudios};
-use studios_application::ports::outbound::{
-    Encargo, ErrorPaso, MaterialParaMontar, Montador, NuevoId, Planificador, PropuestaPlan, Reloj, Transcriptor,
-    VideoMontado, ControlCalidad,
-};
+use studios_application::ports::outbound::{NuevoId, Reloj};
 use studios_application::use_cases::{Limites, Procesador, ServicioComandos, ServicioConsultas};
-use studios_domain::{Formato, Palabra, PlanEdicion};
+use studios_outbound::agente::{LimitesEntrada, PlanificadorIa};
+use studios_outbound::montaje::{ConfigMontaje, MontadorFfmpeg};
+use studios_outbound::transcripcion::{ConfigWhisper, TranscriptorWhisper};
 use studios_outbound::{
-    CarpetasDisco, ColaProduccionesPg, EmpresasActivas, EscrituraProduccionesPg, LecturaStudiosPg, MarcasDeEmpresas,
-    MarcasVisiblesDeUsuarios, MaterialesPg, PerfilesPg, PlanesPg,
+    CarpetasDisco, ColaProduccionesPg, EmpresasActivas, EscrituraProduccionesPg, LecturaStudiosPg,
+    MarcasDeEmpresas, MarcasVisiblesDeUsuarios, MaterialesPg, PerfilesPg, PlanesPg,
 };
 use time::OffsetDateTime;
 use tokio::sync::watch;
@@ -51,46 +49,69 @@ impl NuevoId for EntornoStudios {
     }
 }
 
-/// Los tres pasos lentos todavía sin conectar: responden «falló un servicio» y no tocan nada. La pieza T2 los reemplaza en
-/// [`pasos_de_produccion`] por Whisper, el agente sobre `ia-api` y FFmpeg.
-#[derive(Clone, Copy)]
-pub struct PasosSinConectar;
-
-impl Transcriptor for PasosSinConectar {
-    /// Sin Whisper conectado: siempre falla con [`ErrorPaso::Servicio`].
-    async fn transcribir(&self, _: &Path) -> Result<Vec<Palabra>, ErrorPaso> {
-        Err(ErrorPaso::Servicio)
-    }
+/// Por qué Studios no puede arrancar encendido: falta algo de su configuración o la IA no se pudo armar.
+#[derive(Debug, thiserror::Error)]
+pub enum ErrorArranqueStudios {
+    #[error("falta la variable de entorno {0}")]
+    Falta(&'static str),
+    #[error("{0}")]
+    Config(String),
+    #[error("la IA de Studios: {0}")]
+    Ia(#[from] ErrorAgente),
 }
 
-impl Planificador for PasosSinConectar {
-    /// Sin agente conectado: siempre falla con [`ErrorPaso::Servicio`].
-    async fn planear(&self, _: &Encargo) -> Result<PropuestaPlan, ErrorPaso> {
-        Err(ErrorPaso::Servicio)
-    }
+/// Los tres pasos lentos reales: Whisper, el agente sobre `ia-api` y FFmpeg.
+pub struct PasosDeProduccion {
+    pub transcriptor: TranscriptorWhisper,
+    pub planificador: PlanificadorIa<Ejecutor>,
+    pub montador: MontadorFfmpeg,
 }
 
-impl Montador for PasosSinConectar {
-    /// Sin FFmpeg conectado: no se puede medir, así que no se registra material.
-    async fn medir(&self, _: &Path) -> Result<(String, u32), ErrorPaso> {
-        Err(ErrorPaso::Servicio)
-    }
-
-    /// Sin FFmpeg conectado: no monta.
-    async fn montar(&self, _: &PlanEdicion, _: Formato, _: &[MaterialParaMontar], _: &Path) -> Result<VideoMontado, ErrorPaso> {
-        Err(ErrorPaso::Servicio)
-    }
-
-    /// Sin FFmpeg conectado: no controla.
-    async fn controlar(&self, _: &VideoMontado, _: &PlanEdicion, _: Formato) -> Result<ControlCalidad, ErrorPaso> {
-        Err(ErrorPaso::Servicio)
-    }
+/// El montador sobre FFmpeg con la configuración de Studios. Lo usan los comandos (medir un material) y [`pasos_de_produccion`].
+pub fn montador_de_produccion(config: &Studios) -> MontadorFfmpeg {
+    MontadorFfmpeg::nuevo(ConfigMontaje {
+        ffmpeg: config.ffmpeg.clone(),
+        ffprobe: config.ffprobe.clone(),
+        fuente: config.fuente.clone(),
+        tiempo_medir: config.tiempo_medir,
+        tiempo_montaje: config.tiempo_montaje,
+        montajes_a_la_vez: config.montajes_a_la_vez,
+    })
 }
 
-/// EL lugar donde se conectan los tres adaptadores de T2 (transcripción, agente y montaje): hoy, [`PasosSinConectar`].
-/// Lo usan los comandos (para medir un material) y el trabajador.
-pub fn pasos_de_produccion(_config: &Studios) -> PasosSinConectar {
-    PasosSinConectar
+/// EL lugar donde se conectan los tres pasos lentos: Whisper (intérprete y script de la configuración), el planificador con el
+/// ejecutor de IA que ya arma `agente.rs` (el mismo armado, sin copiarlo) y FFmpeg. Comprueba que el arriendo de la cola cubra el
+/// paso más largo, también el de texto de la IA; falla diciendo qué falta. Solo se llama con Studios encendido.
+pub fn pasos_de_produccion(
+    pool: &PgPool,
+    studios: &Studios,
+    agente: &Agente,
+) -> Result<PasosDeProduccion, ErrorArranqueStudios> {
+    let interprete = studios
+        .whisper_interprete
+        .clone()
+        .ok_or(ErrorArranqueStudios::Falta("CRM_STUDIOS_WHISPER_PYTHON"))?;
+    let script = studios
+        .whisper_script
+        .clone()
+        .ok_or(ErrorArranqueStudios::Falta("CRM_STUDIOS_WHISPER_SCRIPT"))?;
+    if studios.arriendo < agente.tiempo_texto + Duration::from_secs(60) {
+        return Err(ErrorArranqueStudios::Config(format!(
+            "CRM_STUDIOS_ARRIENDO_S ({} s) no cubre el tiempo de texto de la IA ({} s) más un minuto",
+            studios.arriendo.as_secs(),
+            agente.tiempo_texto.as_secs()
+        )));
+    }
+    Ok(PasosDeProduccion {
+        transcriptor: TranscriptorWhisper::nuevo(ConfigWhisper {
+            interprete,
+            script,
+            carpeta_trabajo: studios.dir_trabajo.clone(),
+            tiempo: studios.tiempo_whisper,
+        }),
+        planificador: PlanificadorIa::nuevo(ejecutor_de_ia(pool, agente)?, LimitesEntrada::default()),
+        montador: montador_de_produccion(studios),
+    })
 }
 
 /// Las carpetas de entrada y de salida del disco, de la configuración.
@@ -100,7 +121,9 @@ fn carpetas(config: &Studios) -> CarpetasDisco {
 
 /// La API de empresas sobre el pool, para saber si una empresa y una marca existen y están activas.
 fn empresas_activas(pool: &PgPool) -> EmpresasActivas<ServicioConsultasEmpresas<LecturaEmpresasPg>> {
-    EmpresasActivas(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(pool.clone())))
+    EmpresasActivas(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
+        pool.clone(),
+    )))
 }
 
 /// Arma los dos lados de Studios (comandos y consultas) sobre el pool: lo que [`crate::aplicacion_entera`] monta en sus rutas.
@@ -108,7 +131,10 @@ pub fn servicios_de_studios(
     pool: &PgPool,
     empresas: &Arc<ConsultasDeEmpresas>,
     config: &Studios,
-) -> (Arc<impl ComandosStudios + 'static>, Arc<impl ConsultasStudios + 'static>) {
+) -> (
+    Arc<impl ComandosStudios + 'static>,
+    Arc<impl ConsultasStudios + 'static>,
+) {
     let visibles = || MarcasVisiblesDeUsuarios(personas_con_marcas(pool, empresas));
     let escritura = || EscrituraProduccionesPg::nuevo(pool.clone());
     let marcas = MarcasDeEmpresas(ServicioConsultasMarcas::nuevo(
@@ -123,7 +149,7 @@ pub fn servicios_de_studios(
         MaterialesPg::nuevo(pool.clone()),
         PerfilesPg::nuevo(pool.clone()),
         carpetas(config),
-        pasos_de_produccion(config),
+        montador_de_produccion(config),
         EntornoStudios,
     );
     let consultas = ServicioConsultas::nuevo(
@@ -147,18 +173,20 @@ fn limites(config: &Studios) -> Limites {
     }
 }
 
-/// Lanza el trabajador de Studios si está encendido y devuelve su `JoinHandle` para esperarlo al apagar; apagado, `None`. Arma
-/// el [`Procesador`] con la cola y los repositorios de PostgreSQL, las carpetas y los pasos de [`pasos_de_produccion`]. Cada
-/// vuelta toma hasta `producciones_por_vuelta` producciones seguidas con [`Procesador::procesar_siguiente`].
+/// Lanza el trabajador de Studios si está encendido y devuelve su `JoinHandle` para esperarlo al apagar; apagado, `None` (no
+/// se arma nada ni se exige Whisper). Arma el [`Procesador`] con la cola y los repositorios de PostgreSQL, las carpetas y los
+/// pasos de [`pasos_de_produccion`]. Cada vuelta toma hasta `producciones_por_vuelta` producciones con
+/// [`Procesador::procesar_siguiente`]. Falla, y el servicio no arranca, si falta algo de la configuración.
 pub fn trabajador_de_studios(
     pool: &PgPool,
-    config: &Studios,
+    studios: &Studios,
+    agente: &Agente,
     apagado: watch::Receiver<bool>,
-) -> Option<JoinHandle<()>> {
-    if !config.encendido {
-        return None;
+) -> Result<Option<JoinHandle<()>>, ErrorArranqueStudios> {
+    if !studios.encendido {
+        return Ok(None);
     }
-    let pasos = pasos_de_produccion(config);
+    let pasos = pasos_de_produccion(pool, studios, agente)?;
     let materiales = MaterialesPg::nuevo(pool.clone());
     let procesador = Arc::new(Procesador::nuevo(
         ColaProduccionesPg::nuevo(pool.clone()),
@@ -166,26 +194,26 @@ pub fn trabajador_de_studios(
         materiales,
         PlanesPg::nuevo(pool.clone()),
         PerfilesPg::nuevo(pool.clone()),
-        pasos,
-        pasos,
-        pasos,
-        carpetas(config),
+        pasos.transcriptor,
+        pasos.planificador,
+        pasos.montador,
+        carpetas(studios),
         EntornoStudios,
-        limites(config),
+        limites(studios),
     ));
     let accion = move || {
         let procesador = Arc::clone(&procesador);
         async move { procesador.procesar_siguiente().await }
     };
-    Some(lanzar(
+    Ok(Some(lanzar(
         accion,
         ConfigTrabajador {
             nombre: "studios",
-            intervalo: config.intervalo,
-            por_vuelta: config.producciones_por_vuelta,
+            intervalo: studios.intervalo,
+            por_vuelta: studios.producciones_por_vuelta,
             espera_tras_error: ESPERA_TRAS_ERROR,
             espera_maxima: ESPERA_MAXIMA,
         },
         apagado,
-    ))
+    )))
 }

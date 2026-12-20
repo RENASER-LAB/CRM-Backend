@@ -62,7 +62,7 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     // Cuarta: el trabajo que vence las ofertas de la lista de espera y ofrece al siguiente (spec 020), si está encendido.
     let ofertas = crm_api::trabajador_de_ofertas(&pool, config.ofertas, aviso.clone());
     // Quinta: el trabajador de Studios (spec 041, apagado por defecto): produce los videos de la cola.
-    let studios = crm_api::trabajador_de_studios(&pool, &config.studios, aviso.clone());
+    let studios = crm_api::trabajador_de_studios(&pool, &config.studios, &config.agente, aviso.clone())?;
     let al_recibir_la_senal = Arc::clone(&avisar);
     tokio::spawn(async move {
         http::senal_de_apagado().await;
