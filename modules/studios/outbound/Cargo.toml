@@ -7,8 +7,22 @@ publish.workspace = true
 
 [dependencies]
 kernel.workspace = true
+plataforma.workspace = true
 studios-application.workspace = true
 studios-domain.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
+time.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+empresas-api.workspace = true
+usuarios-api.workspace = true
+
+[dev-dependencies]
+# Las pruebas de integración migran antes empresas (marcas), a las que apuntan las tablas de studios.
+empresas-outbound.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true
