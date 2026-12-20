@@ -913,12 +913,10 @@ async fn sin_la_extension_vector_la_migracion_falla_con_un_mensaje_claro() {
     .await
     .unwrap();
     pool.close().await;
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DROP DATABASE {nombre} WITH (FORCE)"
-    )))
-    .execute(&general)
-    .await
-    .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {nombre}")))
+        .execute(&general)
+        .await
+        .unwrap();
     general.close().await;
     let error = resultado.unwrap_err().to_string();
     assert!(error.contains("falta la extensión vector"), "{error}");
