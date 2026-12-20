@@ -5,7 +5,7 @@ mod comun;
 
 use comun::{CapturasMem, EmpresaDoble, Memoria, RelojFijo, ahora, empresa};
 use kernel::{Autor, ContactoId, EmpresaId, ErrorAlmacen, MarcaId};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use ventas_api::{EnlacePagoId, PedidoId};
@@ -14,11 +14,12 @@ use ventas_application::ports::outbound::{
     LeerEnlacePorCodigo, LeerNombreDeMarca, Objetivo, PedidoCargado, PedidoPorGuardar,
 };
 use ventas_application::{
-    CapturaDePagina, ErrorServicioVentas, ErrorVentas, PaginaPublica, ServicioPaginaDePago,
+    CapturaDePagina, CapturaPublica, ErrorServicioVentas, ErrorVentas, PaginaPublica, PaginaVista,
+    ServicioCapturasDePagina, ServicioPaginaDePago,
 };
 use ventas_domain::{
     CodigoDePago, CuentaBancaria, CuentaYape, DatosDeCobro, EstadoPago, ItemPedido, MedioCobro, Moneda,
-    Monto, Pedido,
+    Monto, Pago, Pedido, Via,
 };
 
 const PNG: [u8; 12] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0];
@@ -32,10 +33,15 @@ fn pen(centimos: i64) -> Monto {
     Monto::nuevo(centimos, Moneda::Pen).unwrap()
 }
 
+/// El mismo almacén para la consulta y el comando.
+#[derive(Clone)]
+struct Compartido(Arc<ConEnlace>);
+
 /// El almacén en memoria más el enlace de las pruebas.
 struct ConEnlace {
     memoria: Memoria,
     pedido: PedidoId,
+    monto: Monto,
     vence_en: Option<OffsetDateTime>,
     /// Hace que la búsqueda no vea la captura por revisar: así llega quien leyó justo antes que el otro envío.
     lectura_vieja: bool,
@@ -43,37 +49,38 @@ struct ConEnlace {
     registrados: Mutex<Vec<(Autor, EmpresaId, Option<EnlacePagoId>)>>,
 }
 
-impl LeerEnlacePorCodigo for ConEnlace {
+impl LeerEnlacePorCodigo for Compartido {
     /// El enlace por S/ 280, si el código es el suyo, con las cifras del pedido en memoria.
     async fn por_codigo(&self, c: &CodigoDePago) -> Result<Option<EnlaceAbierto>, ErrorAlmacen> {
         if c.como_texto() != codigo() {
             return Ok(None);
         }
-        let p = self.memoria.pedido(self.pedido);
+        let p = self.0.memoria.pedido(self.0.pedido);
         let pagado = p
             .pagos
             .iter()
-            .filter(|x| x.cuenta())
+            .filter(|x| !self.0.lectura_vieja && x.cuenta())
             .map(|x| x.monto().centimos())
             .sum();
         Ok(Some(EnlaceAbierto {
             empresa: empresa(),
-            pedido: self.pedido,
+            pedido: self.0.pedido,
             enlace: EnlacePagoId::desde(Uuid::from_u128(70)),
             marca: Some(MarcaId::desde(Uuid::from_u128(7))),
             concepto: "Taller de ventas".into(),
-            monto: pen(28_000),
+            monto: self.0.monto,
             pagado_por_enlace: pen(pagado),
-            vence_en: self.vence_en,
+            vence_en: self.0.vence_en,
             estado_pedido: p.pedido.estado(),
             total: p.pedido.total(),
             pagado: pen(pagado),
-            por_revisar: !self.lectura_vieja && p.pagos.iter().any(|x| x.estado() == EstadoPago::PorRevisar),
+            por_revisar: !self.0.lectura_vieja
+                && p.pagos.iter().any(|x| x.estado() == EstadoPago::PorRevisar),
         }))
     }
 }
 
-impl ActualizarPedido for ConEnlace {
+impl ActualizarPedido for Compartido {
     /// Lo mismo que [`Memoria`], y anota quién lo pidió.
     async fn sobre_pedido<F>(
         &self,
@@ -85,9 +92,13 @@ impl ActualizarPedido for ConEnlace {
     where
         F: FnOnce(&PedidoCargado, Uuid) -> Result<Cambio, ErrorVentas> + Send,
     {
-        let cambio = self.memoria.sobre_pedido(autor, e, objetivo, decidir).await?;
+        let cambio = self.0.memoria.sobre_pedido(autor, e, objetivo, decidir).await?;
         if let Cambio::PagoRegistrado { enlace, .. } = &cambio {
-            self.registrados.lock().unwrap().push((autor.clone(), e, *enlace));
+            self.0
+                .registrados
+                .lock()
+                .unwrap()
+                .push((autor.clone(), e, *enlace));
         }
         Ok(cambio)
     }
@@ -111,7 +122,30 @@ impl LeerNombreDeMarca for Marcas {
     }
 }
 
-type Pagina = ServicioPaginaDePago<ConEnlace, EmpresaDoble, Cobros, Marcas, CapturasMem, RelojFijo>;
+/// La página completa: ver y subir la captura sobre el mismo almacén.
+struct Pagina {
+    almacen: Arc<ConEnlace>,
+    consulta: ServicioPaginaDePago<Compartido, EmpresaDoble, Cobros, Marcas, RelojFijo>,
+    comando: ServicioCapturasDePagina<Compartido, EmpresaDoble, Cobros, CapturasMem, RelojFijo>,
+}
+
+impl Pagina {
+    async fn ver(&self, codigo: &str) -> Result<PaginaVista, ErrorServicioVentas> {
+        self.consulta.ver(codigo).await
+    }
+
+    async fn subir_captura(&self, codigo: &str, c: CapturaDePagina) -> Result<(), ErrorServicioVentas> {
+        self.comando.subir_captura(codigo, c).await
+    }
+
+    fn almacen(&self) -> &ConEnlace {
+        &self.almacen
+    }
+
+    fn capturas(&self) -> &CapturasMem {
+        self.comando.capturas()
+    }
+}
 
 /// Solo Yape ofrecido, con una cuenta guardada que no se ofrece.
 fn solo_yape() -> DatosDeCobro {
@@ -120,8 +154,12 @@ fn solo_yape() -> DatosDeCobro {
     DatosDeCobro::nuevos(Some(yape), vec![cuenta], vec![MedioCobro::Yape]).unwrap()
 }
 
-/// El servicio con un pedido de S/ 280 y su enlace, que vence en un día, en una empresa en ese estado.
-async fn pagina_en(estado: Option<EstadoEmpresa>, cambiar: impl FnOnce(&mut ConEnlace)) -> Pagina {
+/// La página con un pedido de S/ 280 y su enlace, que vence en un día, en una empresa en ese estado.
+async fn pagina_con(
+    estado: Option<EstadoEmpresa>,
+    cobros: DatosDeCobro,
+    cambiar: impl FnOnce(&mut ConEnlace),
+) -> Pagina {
     let memoria = Memoria::default();
     let item = ItemPedido::nuevo(Uuid::from_u128(3), 1, pen(28_000), pen(0)).unwrap();
     let pedido = Pedido::nuevo(Moneda::Pen, vec![item]).unwrap();
@@ -138,19 +176,36 @@ async fn pagina_en(estado: Option<EstadoEmpresa>, cambiar: impl FnOnce(&mut ConE
     let mut almacen = ConEnlace {
         memoria,
         pedido: guardado.id,
+        monto: pen(28_000),
         vence_en: Some(ahora() + Duration::days(1)),
         lectura_vieja: false,
         registrados: Mutex::default(),
     };
     cambiar(&mut almacen);
-    ServicioPaginaDePago::nuevo(
+    let almacen = Arc::new(almacen);
+    let enlaces = || Compartido(Arc::clone(&almacen));
+    Pagina {
+        consulta: ServicioPaginaDePago::nuevo(
+            enlaces(),
+            EmpresaDoble(estado),
+            Cobros(cobros.clone()),
+            Marcas,
+            RelojFijo,
+        ),
+        comando: ServicioCapturasDePagina::nuevo(
+            enlaces(),
+            EmpresaDoble(estado),
+            Cobros(cobros),
+            CapturasMem::default(),
+            RelojFijo,
+        ),
         almacen,
-        EmpresaDoble(estado),
-        Cobros(solo_yape()),
-        Marcas,
-        CapturasMem::default(),
-        RelojFijo,
-    )
+    }
+}
+
+/// Como [`pagina_con`], cobrando solo con Yape.
+async fn pagina_en(estado: Option<EstadoEmpresa>, cambiar: impl FnOnce(&mut ConEnlace)) -> Pagina {
+    pagina_con(estado, solo_yape(), cambiar).await
 }
 
 async fn pagina() -> Pagina {
@@ -162,10 +217,25 @@ fn captura() -> CapturaDePagina {
     CapturaDePagina {
         medio: "yape".into(),
         monto_centimos: None,
-        id_externo: Some(" 00123 ".into()),
         content_type: "image/png".into(),
         bytes: PNG.to_vec(),
     }
+}
+
+/// Entra por pasarela un pago aprobado al pedido.
+async fn entra_un_pago(a: &ConEnlace, centimos: i64) {
+    let objetivo = Objetivo::Pedido(a.pedido);
+    a.memoria
+        .sobre_pedido(&Autor::sistema(), empresa(), objetivo, |_, id| {
+            Ok(Cambio::PagoRegistrado {
+                pago: Pago::recibir(id, Via::Niubiz, pen(centimos), ahora()),
+                enlace: None,
+                id_externo: None,
+                comprobante: None,
+            })
+        })
+        .await
+        .unwrap();
 }
 
 /// Cuántos pagos y cuántas imágenes quedaron.
@@ -195,16 +265,23 @@ async fn muestra_que_se_cobra_y_solo_los_medios_ofrecidos() {
 #[tokio::test]
 async fn un_codigo_malo_inexistente_o_de_empresa_suspendida_responde_lo_mismo() {
     // Seguridad: quien prueba códigos no distingue uno mal escrito de uno que no abre.
-    let no_existe = Err(ErrorServicioVentas::NoExiste("el enlace"));
+    let no_existe = ErrorServicioVentas::NoExiste("el enlace");
     let p = pagina().await;
     for malo in ["", "x", &"cd".repeat(32), "' OR 1=1 --"] {
-        assert_eq!(p.ver(malo).await, no_existe, "{malo}");
-        assert_eq!(p.subir_captura(malo, captura()).await, no_existe, "{malo}");
+        assert_eq!(p.ver(malo).await.unwrap_err(), no_existe, "{malo}");
+        assert_eq!(
+            p.subir_captura(malo, captura()).await.unwrap_err(),
+            no_existe,
+            "{malo}"
+        );
     }
     for estado in [Some(EstadoEmpresa::Suspendida), None] {
         let p = pagina_en(estado, |_| {}).await;
-        assert_eq!(p.ver(&codigo()).await, no_existe);
-        assert_eq!(p.subir_captura(&codigo(), captura()).await, no_existe);
+        assert_eq!(p.ver(&codigo()).await.unwrap_err(), no_existe);
+        assert_eq!(
+            p.subir_captura(&codigo(), captura()).await.unwrap_err(),
+            no_existe
+        );
         assert_eq!(guardado(&p), (0, 0));
     }
 }
@@ -213,7 +290,8 @@ async fn un_codigo_malo_inexistente_o_de_empresa_suspendida_responde_lo_mismo() 
 async fn la_captura_queda_por_revisar_y_no_confirma_el_pedido() {
     // Aceptación: 029-R3. Seguridad: nadie se aprueba su propio pago desde la página.
     let p = pagina().await;
-    let v = p.subir_captura(&codigo(), captura()).await.unwrap();
+    p.subir_captura(&codigo(), captura()).await.unwrap();
+    let v = p.ver(&codigo()).await.unwrap();
     assert_eq!((v.estado, v.por_pagar_centimos), ("en_revision", 0));
     assert!(v.medios.is_empty() && v.yape.is_none());
     let a = p.almacen();
@@ -269,13 +347,6 @@ async fn lo_invalido_se_rechaza_antes_de_guardar_la_imagen() {
         ),
         (
             CapturaDePagina {
-                id_externo: Some("1".repeat(201)),
-                ..captura()
-            },
-            "id_externo",
-        ),
-        (
-            CapturaDePagina {
                 bytes: b"<script>".to_vec(),
                 ..captura()
             },
@@ -327,9 +398,55 @@ async fn solo_hay_una_captura_en_revision_aunque_lleguen_dos_a_la_vez() {
     // El segundo leyó la página antes de que el primero guardara: lo frena el bloqueo del pedido y su imagen se descarta.
     let p = pagina_en(Some(EstadoEmpresa::Activa), |a| a.lectura_vieja = true).await;
     let mut otra = captura();
-    otra.id_externo = None;
+    otra.bytes.push(1);
     p.subir_captura(&codigo(), captura()).await.unwrap();
     assert_eq!(p.subir_captura(&codigo(), otra).await, en_revision);
     assert_eq!(guardado(&p), (1, 1));
     assert_eq!(p.capturas().descartadas.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn sin_monto_escrito_registra_lo_que_la_pagina_cobraba_y_no_lo_que_decia_el_enlace() {
+    let p = pagina().await;
+    let a = p.almacen();
+    entra_un_pago(a, 14_000).await;
+    assert_eq!(p.ver(&codigo()).await.unwrap().por_pagar_centimos, 14_000);
+    p.subir_captura(&codigo(), captura()).await.unwrap();
+    assert_eq!(a.memoria.pedido(a.pedido).pagos[1].monto(), pen(14_000));
+}
+
+#[tokio::test]
+async fn si_el_pedido_se_paga_mientras_tanto_la_captura_no_entra() {
+    // Quien leyó la página antes de que se aprobara el total no deja un pago de más.
+    let p = pagina_en(Some(EstadoEmpresa::Activa), |a| a.lectura_vieja = true).await;
+    entra_un_pago(p.almacen(), 28_000).await;
+    assert_eq!(
+        p.subir_captura(&codigo(), captura()).await,
+        Err(ErrorVentas::dato("enlace", "ya está pagado").into())
+    );
+    assert_eq!(guardado(&p), (1, 0));
+}
+
+#[tokio::test]
+async fn la_transferencia_muestra_solo_las_cuentas_de_la_moneda() {
+    let cuenta = |moneda, numero| {
+        CuentaBancaria::nueva("BCP", moneda, numero, Some("00219100123456701255"), "Renaser").unwrap()
+    };
+    let cuentas = vec![
+        cuenta(Moneda::Pen, "1911234567"),
+        cuenta(Moneda::Usd, "1917654321"),
+    ];
+    let cobros = DatosDeCobro::nuevos(None, cuentas, vec![MedioCobro::Transferencia]).unwrap();
+    let p = pagina_con(Some(EstadoEmpresa::Activa), cobros, |_| {}).await;
+    let v = p.ver(&codigo()).await.unwrap();
+    assert_eq!(
+        (v.medios.as_slice(), v.yape.is_none()),
+        (["transferencia"].as_slice(), true)
+    );
+    let vistas: Vec<_> = v
+        .cuentas
+        .iter()
+        .map(|c| (c.banco.as_str(), c.numero.as_str(), c.interbancario.as_deref()))
+        .collect();
+    assert_eq!(vistas, [("BCP", "1911234567", Some("00219100123456701255"))]);
 }

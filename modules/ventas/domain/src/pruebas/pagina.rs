@@ -112,6 +112,29 @@ fn solo_la_pagina_por_pagar_deja_subir_una_captura() {
         exigir(revision),
         Err(ErrorVentas::dato("enlace", "ya tiene una captura en revisión"))
     );
+    let pagado = SituacionDelEnlace {
+        pagado_por_enlace: pen(PRECIO),
+        ..enlace(PRECIO)
+    };
+    assert_eq!(exigir(pagado), Err(ErrorVentas::dato("enlace", "ya está pagado")));
+    let anulado = SituacionDelEnlace {
+        pedido: EstadoPedido::Anulado,
+        ..enlace(PRECIO)
+    };
+    assert_eq!(
+        exigir(anulado),
+        Err(ErrorVentas::dato("enlace", "es de un pedido anulado"))
+    );
+}
+
+#[test]
+fn una_devolucion_no_vuelve_a_cobrar_con_el_mismo_enlace() {
+    // Pagó los S/ 280 por el enlace y se le devolvieron S/ 100: hay saldo, pero cobrarlo pide otro enlace.
+    let s = SituacionDelEnlace {
+        pagado_por_enlace: pen(PRECIO),
+        ..enlace(PRECIO)
+    };
+    assert_eq!(ver(s, &[yape_validado(1, 18_000)]), (EstadoPagina::Pagado, 0));
 }
 
 #[test]

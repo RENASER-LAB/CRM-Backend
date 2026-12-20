@@ -18,7 +18,7 @@ pub struct EnlaceAbierto {
     /// El nombre de lo que se compra.
     pub concepto: String,
     pub monto: Monto,
-    /// Σ de los pagos aprobados que citan este enlace.
+    /// Σ de los pagos aprobados que citan este enlace, sin restar devoluciones: una devolución no vuelve a cobrar con él.
     pub pagado_por_enlace: Monto,
     pub vence_en: Option<OffsetDateTime>,
     pub estado_pedido: EstadoPedido,

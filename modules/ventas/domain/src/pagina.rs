@@ -69,7 +69,9 @@ impl EstadoPagina {
 pub struct SituacionDelEnlace {
     /// Lo que cobra el enlace.
     pub monto: Monto,
-    /// Σ de los pagos aprobados que se hicieron por este enlace.
+    /// Σ de los pagos aprobados que se hicieron por este enlace, sin restar devoluciones: si se devolvió algo y hay que cobrarlo
+    /// otra vez, el equipo manda otro enlace. Un pago que el equipo registró sin citar el enlace no cuenta aquí, pero sí baja el
+    /// saldo: nunca se cobra más de lo que se debe.
     pub pagado_por_enlace: Monto,
     pub vence_en: Option<OffsetDateTime>,
     pub pedido: EstadoPedido,

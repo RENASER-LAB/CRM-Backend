@@ -34,7 +34,7 @@ impl From<&Pago> for PagoVista {
 }
 
 /// Valida el número de operación: sin espacios de más y de 1 a [`MAX_ID_EXTERNO`] caracteres; vacío es «sin número».
-pub(super) fn id_externo_valido(texto: Option<&str>) -> Result<Option<String>, ErrorVentas> {
+fn id_externo_valido(texto: Option<&str>) -> Result<Option<String>, ErrorVentas> {
     let Some(texto) = texto.map(str::trim).filter(|t| !t.is_empty()) else {
         return Ok(None);
     };
@@ -77,8 +77,9 @@ pub(super) fn decidir_registro(
 }
 
 /// El cobro del pedido con sus pagos y reembolsos tal como están en `c`, con la `separacion` dada (100 si el pedido no es de un
-/// evento). Lo usan la revisión y los reembolsos.
-fn cobro_de(c: &PedidoCargado, pagos: &[Pago], separacion: u8) -> Result<Cobro, ErrorVentas> {
+/// evento). Lo usan la revisión, los reembolsos y la
+/// captura de la página de pago.
+pub(super) fn cobro_de(c: &PedidoCargado, pagos: &[Pago], separacion: u8) -> Result<Cobro, ErrorVentas> {
     let reembolsos: Vec<Reembolso> = c.reembolsos.iter().map(|r| r.reembolso.clone()).collect();
     Cobro::calcular(
         c.pedido.total(),

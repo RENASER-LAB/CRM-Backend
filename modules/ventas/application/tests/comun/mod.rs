@@ -574,9 +574,12 @@ pub struct CapturasMem {
 }
 
 impl AlmacenDeCapturas for CapturasMem {
-    /// Guarda con un id nuevo.
+    /// Guarda con un id nuevo, o devuelve el de los mismos bytes si ya estaban (como archivos).
     async fn guardar(&self, _: EmpresaId, c: &Captura, _: Option<UsuarioId>) -> Result<Uuid, ErrorCaptura> {
         let mut g = self.guardadas.lock().unwrap();
+        if let Some((id, _)) = g.iter().find(|(_, (b, _))| b == c.bytes()) {
+            return Ok(*id);
+        }
         let id = Uuid::from_u128(5000 + g.len() as u128);
         g.insert(id, (c.bytes().to_vec(), c.tipo()));
         Ok(id)
