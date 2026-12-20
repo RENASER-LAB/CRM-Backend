@@ -7,9 +7,14 @@ mod aviso_ia;
 mod avisos;
 pub mod eventos;
 mod roles_base;
+mod studios;
 mod trabajador_publicaciones;
 mod trabajo_ofertas;
 pub mod ventas;
+
+pub use studios::{
+    EntornoStudios, PasosSinConectar, pasos_de_produccion, servicios_de_studios, trabajador_de_studios,
+};
 
 pub use agente::{
     ConfigAgente, EntornoDelSistema, ErrorAgente, config_agente, procesar_un_pedido_ahora,
@@ -46,7 +51,7 @@ use notificaciones_application::{ConfigCola, ErrorConfigCola, ServicioCola, Serv
 use notificaciones_domain::PoliticaReintentos;
 use notificaciones_inbound::ConfigTrabajador;
 use notificaciones_outbound::{ConfigSmtp, CorreoSmtp, DatosSmtp, EnviosPg, ErrorConfigSmtp};
-use plataforma::config::{Invitaciones, Keycloak, Smtp};
+use plataforma::config::{Invitaciones, Keycloak, Smtp, Studios};
 use plataforma::{bd, http};
 use publicaciones_application::use_cases::{
     PedirPublicacion, ServicioConsultasPedidos, ServicioConsultasPublicaciones,
@@ -215,7 +220,9 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     bd::migrar(pool, ventas_outbound::migraciones(), ventas_outbound::ESQUEMA).await?;
     // Eventos apunta a empresas, contactos, seguimiento (leads), ventas (productos y pedidos) y conversaciones (plantillas y
     // mensajes): va al final.
-    bd::migrar(pool, eventos_outbound::migraciones(), eventos_outbound::ESQUEMA).await
+    bd::migrar(pool, eventos_outbound::migraciones(), eventos_outbound::ESQUEMA).await?;
+    // Studios apunta a empresas (marcas); va al final y no lo usa ningún otro módulo.
+    bd::migrar(pool, studios_outbound::migraciones(), studios_outbound::ESQUEMA).await
 }
 
 /// Arma los dos lados de contactos sobre el pool y la API de empresas: lo que [`aplicacion`] monta en sus rutas y lo que
@@ -416,6 +423,7 @@ pub fn aplicacion_con_archivos(
         keycloak,
         dir_archivos,
         Invitaciones::default(),
+        Studios::default(),
     )
 }
 
@@ -427,7 +435,7 @@ pub fn aplicacion_con_invitaciones(
     keycloak: Keycloak,
     invitaciones: Invitaciones,
 ) -> Result<Router, ErrorConfig> {
-    aplicacion_entera(pool, tiempo_pedido, keycloak, None, invitaciones)
+    aplicacion_entera(pool, tiempo_pedido, keycloak, None, invitaciones, Studios::default())
 }
 
 /// La aplicación con todo lo que `main` configura: la carpeta de archivos de ventas (capturas de pago; `None` = las rutas de
@@ -441,6 +449,7 @@ pub fn aplicacion_entera(
     keycloak: Keycloak,
     dir_archivos: Option<std::path::PathBuf>,
     invitaciones: Invitaciones,
+    studios: Studios,
 ) -> Result<Router, ErrorConfig> {
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
         pool.clone(),
@@ -586,6 +595,8 @@ pub fn aplicacion_entera(
         ))),
         marcas_visibles_de_usuarios(&pool, &consultas_empresas),
     ));
+    // Studios (spec 041): producciones de video por marca. Pedir y ver van por la base; el trabajador es [`trabajador_de_studios`].
+    let (comandos_studios, consultas_studios) = servicios_de_studios(&pool, &consultas_empresas, &studios);
     let protegidas = Router::new()
         .merge(empresas_inbound::rutas(comandos_empresas, consultas_empresas))
         .merge(empresas_inbound::rutas_marcas(comandos_marcas, consultas_marcas))
@@ -619,6 +630,7 @@ pub fn aplicacion_entera(
             espera: eventos.espera,
             consultas: eventos.consultas,
         }))
+        .merge(studios_inbound::rutas(comandos_studios, consultas_studios))
         .merge(auditoria::rutas(consultas_auditoria))
         .merge(identidad_inbound::rutas())
         .merge(publicaciones_inbound::rutas(

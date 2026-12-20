@@ -31,6 +31,13 @@ impl Resultado for ResultadoProcesar {
     }
 }
 
+impl Resultado for studios_application::use_cases::ResultadoProcesar {
+    /// La cola de Studios no tenía producciones listas.
+    fn sin_trabajo(&self) -> bool {
+        matches!(self, Self::SinTrabajo)
+    }
+}
+
 impl Resultado for PasadaDeOfertas {
     /// La pasada no hizo ninguna oferta ([`PasadaDeOfertas::sin_trabajo`]).
     fn sin_trabajo(&self) -> bool {

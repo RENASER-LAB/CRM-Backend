@@ -47,6 +47,7 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
             config.keycloak.clone(),
             Some(config.agente.dir_archivos.clone()),
             config.invitaciones.clone(),
+            config.studios.clone(),
         )?,
         &config.origenes_cors,
     );
@@ -60,6 +61,8 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let publicaciones = crm_api::trabajador_de_publicaciones(&pool, &agente, aviso.clone())?;
     // Cuarta: el trabajo que vence las ofertas de la lista de espera y ofrece al siguiente (spec 020), si está encendido.
     let ofertas = crm_api::trabajador_de_ofertas(&pool, config.ofertas, aviso.clone());
+    // Quinta: el trabajador de Studios (spec 041, apagado por defecto): produce los videos de la cola.
+    let studios = crm_api::trabajador_de_studios(&pool, &config.studios, aviso.clone());
     let al_recibir_la_senal = Arc::clone(&avisar);
     tokio::spawn(async move {
         http::senal_de_apagado().await;
@@ -96,13 +99,17 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
                 None => Ok(()),
             }
         };
-        let (servidor, roles, trabajador, publicaciones, ofertas) = tokio::join!(
+        let (servidor, roles, trabajador, publicaciones, ofertas, studios) = tokio::join!(
             servidor,
             roles,
             trabajador,
             opcional(publicaciones),
-            opcional(ofertas)
+            opcional(ofertas),
+            opcional(studios)
         );
+        if let Err(e) = studios {
+            tracing::error!(error = %e, "el trabajador de Studios terminó con error o pánico");
+        }
         if let Err(e) = ofertas {
             tracing::error!(error = %e, "el trabajador de ofertas terminó con error o pánico");
         }

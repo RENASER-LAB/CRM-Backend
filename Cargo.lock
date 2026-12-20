@@ -587,6 +587,10 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "studios-application",
+ "studios-domain",
+ "studios-inbound",
+ "studios-outbound",
  "thiserror 2.0.21",
  "time",
  "tokio",
@@ -3231,7 +3235,6 @@ name = "studios-application"
 version = "0.1.0"
 dependencies = [
  "kernel",
- "studios-api",
  "studios-domain",
  "thiserror 2.0.21",
  "time",
@@ -3253,17 +3256,35 @@ dependencies = [
 name = "studios-inbound"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "kernel",
+ "plataforma",
+ "serde",
+ "serde_json",
  "studios-application",
+ "time",
+ "tokio",
+ "tower",
+ "uuid",
 ]
 
 [[package]]
 name = "studios-outbound"
 version = "0.1.0"
 dependencies = [
+ "empresas-api",
+ "empresas-outbound",
  "kernel",
+ "plataforma",
+ "serde_json",
+ "sqlx",
  "studios-application",
  "studios-domain",
+ "time",
+ "tokio",
+ "tracing",
+ "usuarios-api",
+ "uuid",
 ]
 
 [[package]]

@@ -208,3 +208,44 @@ pub async fn cuantos_trabajos(pool: &PgPool, empresa: EmpresaId) -> i64 {
     tx.commit().await.unwrap();
     n
 }
+
+/// Un material de Studios con permiso de uso para esa marca, guardado por el puerto de escritura (fuera de lo medido).
+pub async fn material_de_studios(pool: &PgPool, empresa: EmpresaId, marca: MarcaId) -> Uuid {
+    use studios_application::ports::outbound::{ActorAuditoria, DatosAuditoria, Materiales};
+    use studios_domain::{DatosMaterial, Material, RutaRelativa};
+    let id = Uuid::now_v7();
+    let m = Material::nuevo(DatosMaterial {
+        id,
+        empresa,
+        marca,
+        ruta: RutaRelativa::nueva("curso.mp4").unwrap(),
+        huella: Uuid::new_v4().simple().to_string() + &Uuid::new_v4().simple().to_string(),
+        duracion_ms: 60_000,
+        con_permiso_uso: true,
+        permiso_vence_en: None,
+        registrado_por: persona(pool).await,
+    })
+    .unwrap();
+    let auditoria = DatosAuditoria { actor: ActorAuditoria::Sistema, usuario: None, accion: "registrar_material" };
+    studios_outbound::MaterialesPg::nuevo(pool.clone()).registrar(&m, &auditoria).await.unwrap();
+    id
+}
+
+/// Pone una producción de Studios en revisión como lo haría el trabajador (con el dueño de las tablas) y devuelve su versión.
+pub async fn producir_en_revision(pool: &PgPool, empresa: EmpresaId, id: Uuid) -> i32 {
+    let _ = pool;
+    let dueno = plataforma::bd::conectar_para_migrar(&std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap())
+        .await
+        .unwrap();
+    let version: i32 = sqlx::query_scalar(
+        "UPDATE studios.producciones SET estado = 'revision', etapa = 'revision', ruta_video = 'x/y/1.mp4', version = version + 1
+         WHERE empresa_id = $1 AND id = $2 RETURNING version",
+    )
+    .bind(empresa.valor())
+    .bind(id)
+    .fetch_one(&dueno)
+    .await
+    .unwrap();
+    dueno.close().await;
+    version
+}

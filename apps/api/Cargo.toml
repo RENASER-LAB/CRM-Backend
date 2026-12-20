@@ -53,6 +53,11 @@ publicaciones-application.workspace = true
 publicaciones-domain.workspace = true
 publicaciones-inbound.workspace = true
 publicaciones-outbound.workspace = true
+# Studios (spec 041): producciones de video por marca.
+studios-application.workspace = true
+studios-domain.workspace = true
+studios-inbound.workspace = true
+studios-outbound.workspace = true
 time.workspace = true
 uuid.workspace = true
 axum.workspace = true
