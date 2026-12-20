@@ -633,7 +633,8 @@ async fn una_ejecucion_con_conversacion_detiene_la_0005_y_vaciada_la_columna_sal
             &pool,
             ia_outbound::migraciones(),
             ia_outbound::ESQUEMA,
-            ia_outbound::ANTES_DE_CAMPANAS,
+            // Solo hasta la 0005, la que retira conversacion_id.
+            5,
         )
         .await
         .unwrap();

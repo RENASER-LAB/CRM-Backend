@@ -8,7 +8,7 @@ Se usa `~/.config/renaser-e2e/herramientas/pesado.sh` en cada turno. El entorno 
 
 | Control | Referencia |
 | --- | --- |
-| Campaña y publicación mutuamente excluyentes y clave de campaña por empresa | `modules/ia/outbound/migrations/0006_campana.sql:2`, `apps/api/tests/campanas_seguridad.rs:465` |
+| Campaña y publicación mutuamente excluyentes y clave de campaña por empresa | `modules/ia/outbound/migrations/0007_campana.sql:2`, `apps/api/tests/campanas_seguridad.rs:465` |
 | Autorización, repetición, recuperación de la respuesta perdida y cancelación | `apps/api/tests/campanas.rs:1230` |
 | Ponente ausente, permiso revocado y sesión pasada | `apps/api/tests/campanas.rs:1276`, `apps/api/tests/campanas.rs:1477` |
 | Generación y descarga, datos de marca, precio e informe | `apps/api/tests/campanas.rs:1333`, `modules/generador/outbound/src/paquete.rs:54` |

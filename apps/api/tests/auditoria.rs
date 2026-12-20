@@ -1279,6 +1279,7 @@ async fn el_administrador_real_ve_la_auditoria_y_cada_cambio_de_permisos_de_un_r
             "antes": {"permisos_quitados": [
                 "anuncios:ver",
                 "campanas:ver",
+                "documentos:ver",
                 "eventos:manejar",
                 "eventos:ver",
                 "productos:manejar",

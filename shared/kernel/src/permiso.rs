@@ -75,6 +75,8 @@ catalogo! {
     PublicacionesAprobar => ("publicaciones:aprobar", "Aprobar o devolver las publicaciones que esperan a Coordinación"),
     PublicacionesProgramar => ("publicaciones:programar", "Elegir dónde y cuándo sale una publicación, cancelar y reintentar sus salidas"),
     PublicacionesReglas => ("publicaciones:reglas", "Decidir qué formatos pasan siempre por Coordinación"),
+    DocumentosVer => ("documentos:ver", "Ver los documentos que consulta la IA, su estado y a qué roles se entregan"),
+    DocumentosManejar => ("documentos:manejar", "Subir documentos para la IA, elegir a qué roles se entregan, retirarlos y reintentarlos"),
 }
 
 impl Permiso {
@@ -113,7 +115,7 @@ mod pruebas {
     use std::collections::HashSet;
 
     #[test]
-    fn el_catalogo_trae_los_treinta_y_cinco_permisos_de_la_fase() {
+    fn el_catalogo_trae_los_treinta_y_siete_permisos_de_la_fase() {
         let codigos: Vec<&str> = Permiso::TODOS.iter().map(|p| p.codigo()).collect();
         assert_eq!(
             codigos,
@@ -153,6 +155,8 @@ mod pruebas {
                 "publicaciones:aprobar",
                 "publicaciones:programar",
                 "publicaciones:reglas",
+                "documentos:ver",
+                "documentos:manejar",
             ]
         );
     }

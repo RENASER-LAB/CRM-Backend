@@ -6,6 +6,7 @@ pub mod auditoria;
 mod aviso_ia;
 mod avisos;
 pub mod campanas;
+pub mod documentos;
 mod dominios;
 pub mod eventos;
 mod roles_base;
@@ -535,10 +536,7 @@ pub fn aplicacion_http(
         EscrituraUsuariosPg::nuevo(pool.clone()),
         EmpresasPorApi(Arc::clone(&consultas_empresas)),
     ));
-    let consultas_usuarios = Arc::new(ServicioConsultasUsuarios::nuevo(
-        LecturaUsuariosPg::nuevo(pool.clone()),
-        EmpresasPorApi(Arc::clone(&consultas_empresas)),
-    ));
+    let consultas_usuarios = Arc::new(consultas_de_usuarios(&pool, &consultas_empresas));
     let avisos = Arc::new(ServicioComandosNotificaciones::nuevo(EnviosPg::nuevo(
         pool.clone(),
     )));
@@ -715,6 +713,8 @@ pub fn aplicacion_http(
     ));
     // Aprobar y publicar (spec 023): comandos y consultas de salida; el trabajador que publica es [`trabajador_de_salidas`].
     let (comandos_salida, consultas_salida) = servicios_de_salida(&pool, &consultas_empresas);
+    // Documentos de la IA (spec 025): rutas propias; consultan empresas, marcas y roles por las API de esos módulos.
+    let rutas_documentos = documentos::rutas(&pool, &consultas_empresas, &consultas_marcas);
     let protegidas = Router::new()
         .merge(empresas_inbound::rutas(comandos_empresas, consultas_empresas))
         .merge(empresas_inbound::rutas_marcas(comandos_marcas, consultas_marcas))
@@ -760,6 +760,7 @@ pub fn aplicacion_http(
             comandos_salida,
             consultas_salida,
         ))
+        .merge(rutas_documentos)
         .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
     // Las públicas de la 024 (`/l/…`) van fuera de la sesión: se protegen por código, firma, tope y 404 uniforme.
     let rutas = protegidas
@@ -778,6 +779,15 @@ pub fn aplicacion_http(
         None => api,
     };
     Ok((app, salida))
+}
+
+/// Las consultas de usuarios sobre `pool`, que preguntan a empresas por su API. Las usan las rutas de usuarios y, por la API
+/// pública `RolesDeEmpresa`, los documentos de la IA (spec 025).
+pub fn consultas_de_usuarios(pool: &PgPool, empresas: &Arc<ConsultasDeEmpresas>) -> ConsultasDeUsuarios {
+    ServicioConsultasUsuarios::nuevo(
+        LecturaUsuariosPg::nuevo(pool.clone()),
+        EmpresasPorApi(Arc::clone(empresas)),
+    )
 }
 
 /// La configuración mínima de la cola de pedidos de publicaciones no sirvió: no debería pasar (son valores fijos y válidos),

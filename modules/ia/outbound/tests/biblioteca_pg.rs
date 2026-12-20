@@ -1,6 +1,7 @@
 //! La biblioteca contra PostgreSQL 18 de prueba (spec 012, T7): búsqueda en español (plural y singular), orden por
 //! relevancia, filtro por marca, fragmentos ya usados, estado del documento, aislamiento por empresa (regla I-001),
-//! privilegios mínimos y restricciones de la migración 0002.
+//! privilegios mínimos y restricciones de la migración 0002. Desde la spec 025 la búsqueda solo devuelve documentos que se
+//! entregan al rol de quien recibe: los de estas pruebas se entregan al rol [`NOMBRE_ROL`] de su empresa, el de [`LECTOR`].
 //!
 //! Necesita `TEST_DATABASE_URL` y `TEST_DATABASE_URL_MIGRACIONES`; sin ellas se salta, salvo con `EXIGIR_BD=1`.
 #![allow(clippy::unwrap_used)]
@@ -9,22 +10,71 @@ mod comun;
 
 use comun::{empresa, es_codigo, filas_vistas_por, marca, pool_migrado};
 use ia_api::{BibliotecaIa, FragmentoEncontrado};
-use ia_application::ServicioBiblioteca;
+use ia_application::{RolesDeDocumentos, ServicioBiblioteca};
 use ia_outbound::{EscrituraBibliotecaPg, LecturaBibliotecaPg};
-use kernel::{EmpresaId, MarcaId};
+use kernel::{EmpresaId, ErrorAlmacen, MarcaId, RolId, UsuarioId};
 use plataforma::bd::transaccion_de;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+/// El rol (de verdad, en `usuarios.roles` de cada empresa) al que se entregan los documentos de estas pruebas, y la persona que
+/// lo tiene en cualquier empresa.
+const NOMBRE_ROL: &str = "Lector de prueba";
+const LECTOR: UsuarioId = UsuarioId::desde(Uuid::from_u128(0x1ec));
+
+/// Crea el rol `nombre` en la empresa si no existe (dentro de la transacción dada) y devuelve su id.
+async fn asegurar_rol(tx: &mut sqlx::PgConnection, empresa: EmpresaId, nombre: &str) -> Uuid {
+    sqlx::query(
+        "INSERT INTO usuarios.roles (empresa_id, nombre) VALUES ($1, $2) ON CONFLICT ON CONSTRAINT roles_nombre_unico DO NOTHING",
+    )
+    .bind(empresa.valor())
+    .bind(nombre)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query_scalar("SELECT id FROM usuarios.roles WHERE empresa_id = $1 AND nombre = $2")
+        .bind(empresa.valor())
+        .bind(nombre)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap()
+}
+
+/// Los roles de `usuarios`, de mentira: [`LECTOR`] tiene el rol [`NOMBRE_ROL`] de la empresa; nadie más tiene rol.
+struct RolesDePrueba(PgPool);
+
+impl RolesDeDocumentos for RolesDePrueba {
+    async fn ids_de_roles(&self, _: EmpresaId) -> Result<Vec<RolId>, ErrorAlmacen> {
+        Ok(Vec::new())
+    }
+
+    async fn rol_activo(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> Result<Option<RolId>, ErrorAlmacen> {
+        if usuario != LECTOR {
+            return Ok(None);
+        }
+        let mut tx = transaccion_de(&self.0, empresa).await?;
+        let id = asegurar_rol(&mut tx, empresa, NOMBRE_ROL).await;
+        tx.commit().await.unwrap();
+        Ok(Some(RolId::desde(id)))
+    }
+}
+
 /// El servicio real: el caso de uso con los dos adaptadores de PostgreSQL, como lo conecta `apps/api`.
-fn servicio(pool: &PgPool) -> ServicioBiblioteca<LecturaBibliotecaPg, EscrituraBibliotecaPg> {
+fn servicio(pool: &PgPool) -> ServicioBiblioteca<LecturaBibliotecaPg, EscrituraBibliotecaPg, RolesDePrueba> {
     ServicioBiblioteca::nuevo(
         LecturaBibliotecaPg::nuevo(pool.clone()),
         EscrituraBibliotecaPg::nuevo(pool.clone()),
+        RolesDePrueba(pool.clone()),
     )
 }
 
-/// Guarda un documento (con `estado`) y sus fragmentos, uno por texto y con `orden` desde 0. Devuelve el id.
+/// Guarda un documento (con `estado`) y sus fragmentos, uno por texto y con `orden` desde 0, y lo entrega al rol
+/// [`NOMBRE_ROL`] de la empresa.
+/// Devuelve el id.
 async fn documento(
     pool: &PgPool,
     empresa: EmpresaId,
@@ -58,6 +108,14 @@ async fn documento(
         .await
         .unwrap();
     }
+    let rol = asegurar_rol(&mut tx, empresa, NOMBRE_ROL).await;
+    sqlx::query("INSERT INTO ia.documento_roles (empresa_id, documento_id, rol_id) VALUES ($1, $2, $3)")
+        .bind(empresa.valor())
+        .bind(id)
+        .bind(rol)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     id
 }
@@ -86,7 +144,7 @@ async fn busca_en_espanol_y_une_plural_y_singular() {
     .await;
 
     // Singular en la consulta, plural en el texto; infinitivo contra conjugado.
-    let r = s.buscar(e, None, "equipo", 5).await.unwrap();
+    let r = s.buscar(e, LECTOR, None, "equipo", 5).await.unwrap();
     assert_eq!(r.len(), 1, "equipo debe encontrar equipos");
     assert_eq!((r[0].documento, r[0].orden), (doc, 0));
     assert_eq!(r[0].titulo, "Delegación");
@@ -95,19 +153,44 @@ async fn busca_en_espanol_y_une_plural_y_singular() {
         "texto literal"
     );
     assert_eq!(
-        s.buscar(e, None, "delegar", 5).await.unwrap().len(),
+        s.buscar(e, LECTOR, None, "delegar", 5).await.unwrap().len(),
         1,
         "delegar encuentra delegan"
     );
     // Plural en la consulta, singular en el texto.
-    assert_eq!(s.buscar(e, None, "presupuestos", 5).await.unwrap().len(), 1);
+    assert_eq!(
+        s.buscar(e, LECTOR, None, "presupuestos", 5).await.unwrap().len(),
+        1
+    );
     // Una palabra que no está no encuentra nada; las vacías del idioma tampoco (consulta sin lexemas: sin error).
-    assert!(s.buscar(e, None, "astronomía", 5).await.unwrap().is_empty());
-    assert!(s.buscar(e, None, "el de la los", 5).await.unwrap().is_empty());
+    assert!(
+        s.buscar(e, LECTOR, None, "astronomía", 5)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        s.buscar(e, LECTOR, None, "el de la los", 5)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     // Con varias palabras basta CUALQUIERA (como n8n): equipo está en el primero y presupuesto en el segundo.
-    assert_eq!(s.buscar(e, None, "equipo presupuesto", 5).await.unwrap().len(), 2);
+    assert_eq!(
+        s.buscar(e, LECTOR, None, "equipo presupuesto", 5)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
     // Una palabra que no está no estorba a las que sí.
-    assert_eq!(s.buscar(e, None, "astronomía equipo", 5).await.unwrap().len(), 1);
+    assert_eq!(
+        s.buscar(e, LECTOR, None, "astronomía equipo", 5)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 /// Con varias palabras, el fragmento que junta más de ellas va primero, aunque otros tengan una sola.
@@ -143,7 +226,7 @@ async fn con_varias_palabras_gana_el_fragmento_que_junta_mas() {
         &["Delegar en tu equipo exige claridad."],
     )
     .await;
-    let r = s.buscar(e, None, "delegar equipo", 10).await.unwrap();
+    let r = s.buscar(e, LECTOR, None, "delegar equipo", 10).await.unwrap();
     assert_eq!(r.len(), 3, "cualquiera de las dos palabras basta");
     assert_eq!(r[0].titulo, "Las dos", "{:?}", titulos(&r));
 }
@@ -171,7 +254,7 @@ async fn de_cada_fuente_salen_a_lo_sumo_dos_fragmentos_y_el_limite_se_aplica_des
     .await;
     documento(&pool, e, None, "Corta", "listo", &["Otro pasaje sobre delegar."]).await;
 
-    let r = s.buscar(e, None, "delegar", 10).await.unwrap();
+    let r = s.buscar(e, LECTOR, None, "delegar", 10).await.unwrap();
     let de_larga: Vec<i32> = r
         .iter()
         .filter(|f| f.documento == larga)
@@ -184,8 +267,8 @@ async fn de_cada_fuente_salen_a_lo_sumo_dos_fragmentos_y_el_limite_se_aplica_des
     );
     assert_eq!(r.len(), 3, "dos de la larga y uno de la corta");
     // El límite corta DESPUÉS del tope por fuente: con límite 3 llegan las dos fuentes.
-    assert_eq!(s.buscar(e, None, "delegar", 3).await.unwrap().len(), 3);
-    assert_eq!(s.buscar(e, None, "delegar", 1).await.unwrap().len(), 1);
+    assert_eq!(s.buscar(e, LECTOR, None, "delegar", 3).await.unwrap().len(), 3);
+    assert_eq!(s.buscar(e, LECTOR, None, "delegar", 1).await.unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -222,16 +305,16 @@ async fn el_mas_relevante_va_primero_y_el_limite_corta() {
     )
     .await;
 
-    let r = s.buscar(e, None, "delegar", 10).await.unwrap();
+    let r = s.buscar(e, LECTOR, None, "delegar", 10).await.unwrap();
     assert_eq!(titulos(&r), ["Tres menciones", "Dos menciones", "Una mención"]);
-    let dos = s.buscar(e, None, "delegar", 2).await.unwrap();
+    let dos = s.buscar(e, LECTOR, None, "delegar", 2).await.unwrap();
     assert_eq!(
         titulos(&dos),
         ["Tres menciones", "Dos menciones"],
         "el límite corta por abajo"
     );
     assert_eq!(
-        s.buscar(e, None, "delegar", 0).await.unwrap().len(),
+        s.buscar(e, LECTOR, None, "delegar", 0).await.unwrap().len(),
         1,
         "límite 0 pasa a 1"
     );
@@ -264,11 +347,11 @@ async fn con_marca_salen_primero_los_de_la_marca_luego_los_comunes_y_nunca_los_d
     )
     .await;
 
-    let con_m1 = s.buscar(e, Some(m1), "delegar", 10).await.unwrap();
+    let con_m1 = s.buscar(e, LECTOR, Some(m1), "delegar", 10).await.unwrap();
     assert_eq!(titulos(&con_m1), ["De la marca uno", "Común"]);
-    let con_m2 = s.buscar(e, Some(m2), "delegar", 10).await.unwrap();
+    let con_m2 = s.buscar(e, LECTOR, Some(m2), "delegar", 10).await.unwrap();
     assert_eq!(titulos(&con_m2), ["De la marca dos", "Común"]);
-    let sin_marca = s.buscar(e, None, "delegar", 10).await.unwrap();
+    let sin_marca = s.buscar(e, LECTOR, None, "delegar", 10).await.unwrap();
     assert_eq!(sin_marca.len(), 3, "sin marca pedida entran todos");
     assert_eq!(sin_marca[0].titulo, "De la marca dos", "y manda la relevancia");
 }
@@ -302,17 +385,26 @@ async fn una_fuente_usada_deja_de_servir_solo_a_esa_marca() {
     )
     .await;
     for m in [m1, m2] {
-        assert_eq!(s.buscar(e, Some(m), "liderazgo", 10).await.unwrap().len(), 3);
+        assert_eq!(
+            s.buscar(e, LECTOR, Some(m), "liderazgo", 10).await.unwrap().len(),
+            3
+        );
     }
 
     s.marcar_usado(e, m1, comun).await.unwrap();
     // La marca uno pierde la fuente entera (sus dos fragmentos); conserva la otra.
-    let de_m1 = s.buscar(e, Some(m1), "liderazgo", 10).await.unwrap();
+    let de_m1 = s.buscar(e, LECTOR, Some(m1), "liderazgo", 10).await.unwrap();
     assert_eq!(titulos(&de_m1), ["Confianza"]);
     assert_eq!(de_m1[0].documento, otra);
     // La marca dos y la búsqueda sin marca siguen viéndola completa.
-    assert_eq!(s.buscar(e, Some(m2), "liderazgo", 10).await.unwrap().len(), 3);
-    assert_eq!(s.buscar(e, None, "liderazgo", 10).await.unwrap().len(), 3);
+    assert_eq!(
+        s.buscar(e, LECTOR, Some(m2), "liderazgo", 10)
+            .await
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(s.buscar(e, LECTOR, None, "liderazgo", 10).await.unwrap().len(), 3);
 
     // Repetirlo no cambia nada (ni da error) y conserva la primera hora; un documento que no existe tampoco da error.
     let hora = |pool: PgPool| async move {
@@ -334,7 +426,7 @@ async fn una_fuente_usada_deja_de_servir_solo_a_esa_marca() {
     s.marcar_usado(e, m2, comun).await.unwrap();
     assert_eq!(filas_vistas_por(&pool, e, "documento_usos").await, 2);
     assert_eq!(
-        titulos(&s.buscar(e, Some(m2), "liderazgo", 10).await.unwrap()),
+        titulos(&s.buscar(e, LECTOR, Some(m2), "liderazgo", 10).await.unwrap()),
         ["Confianza"]
     );
 }
@@ -362,7 +454,12 @@ async fn solo_los_documentos_listos_se_buscan() {
         &["Texto sobre estrategia de ventas."],
     )
     .await;
-    assert!(s.buscar(e, None, "estrategia", 10).await.unwrap().is_empty());
+    assert!(
+        s.buscar(e, LECTOR, None, "estrategia", 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     documento(
         &pool,
         e,
@@ -373,7 +470,7 @@ async fn solo_los_documentos_listos_se_buscan() {
     )
     .await;
     assert_eq!(
-        titulos(&s.buscar(e, None, "estrategia", 10).await.unwrap()),
+        titulos(&s.buscar(e, LECTOR, None, "estrategia", 10).await.unwrap()),
         ["Listo"]
     );
 }
@@ -397,7 +494,12 @@ async fn la_seguridad_por_fila_aisla_cada_empresa_sin_ayuda_del_codigo() {
     .await;
 
     // B no ve nada de A: ni con la búsqueda, ni contando filas sin filtro, ni leyendo el documento por su id.
-    assert!(s.buscar(b, None, "delegación", 10).await.unwrap().is_empty());
+    assert!(
+        s.buscar(b, LECTOR, None, "delegación", 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
         filas_vistas_por(&pool, b, "documentos").await,
         0,
@@ -424,7 +526,10 @@ async fn la_seguridad_por_fila_aisla_cada_empresa_sin_ayuda_del_codigo() {
         "B marcó una fuente de A"
     );
     assert_eq!(
-        s.buscar(a, Some(marca_a), "delegación", 10).await.unwrap().len(),
+        s.buscar(a, LECTOR, Some(marca_a), "delegación", 10)
+            .await
+            .unwrap()
+            .len(),
         1,
         "A lo sigue encontrando"
     );
@@ -669,4 +774,45 @@ async fn las_tres_tablas_nuevas_tienen_la_seguridad_por_fila_activa_y_forzada() 
             "{tabla}: RLS activa={activa} forzada={forzada}"
         );
     }
+}
+
+#[tokio::test]
+async fn el_texto_completo_solo_entrega_los_documentos_del_rol_de_quien_recibe() {
+    // Aceptación: 025-R9
+    // Seguridad: un documento sin roles no sale para nadie y uno de otro rol tampoco, aunque responda a la consulta.
+    let Some(pool) = pool_migrado().await else { return };
+    let e = empresa(&pool).await;
+    let para_lector = documento(&pool, e, None, "Del lector", "listo", &["Delegar con método."]).await;
+    let sin_roles = documento(&pool, e, None, "Sin roles", "listo", &["Delegar sin roles."]).await;
+    let de_otro = documento(&pool, e, None, "De otro rol", "listo", &["Delegar para otros."]).await;
+    let mut tx = transaccion_de(&pool, e).await.unwrap();
+    let otro_rol = asegurar_rol(&mut tx, e, "Otro rol de prueba").await;
+    for (doc, rol) in [(sin_roles, None), (de_otro, Some(otro_rol))] {
+        sqlx::query("DELETE FROM ia.documento_roles WHERE documento_id = $1")
+            .bind(doc)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        if let Some(rol) = rol {
+            sqlx::query(
+                "INSERT INTO ia.documento_roles (empresa_id, documento_id, rol_id) VALUES ($1, $2, $3)",
+            )
+            .bind(e.valor())
+            .bind(doc)
+            .bind(rol)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+    }
+    tx.commit().await.unwrap();
+    let s = servicio(&pool);
+    let r = s.buscar(e, LECTOR, None, "delegar", 10).await.unwrap();
+    assert_eq!(titulos(&r), ["Del lector"]);
+    assert_eq!(r[0].documento, para_lector);
+    let otro = UsuarioId::desde(Uuid::from_u128(0x0b0));
+    assert!(
+        s.buscar(e, otro, None, "delegar", 10).await.unwrap().is_empty(),
+        "sin rol, nada"
+    );
 }

@@ -9,7 +9,7 @@
 | Anuncios | `recursos` | Tras aprobación, crear una foto de la marca con `padre_id` del ponente, `archivo_id` de la propuesta y permiso. Verificar también al seleccionar que el permiso del padre permanezca vigente. |
 | Generador | `generador.auditoria` | Registrar la operación, empresa, solicitante o aprobador y trabajo. La auditoría de anuncios identifica también el recurso y el archivo aprobado. Omitir texto libre, datos personales, imágenes y secretos. |
 
-**Migración aprobada para el ensayo local.** En `modules/ia/outbound/migrations/0007_imagen_campana.sql`, cambiar solo `ia_trabajos_destino` para permitir en campañas texto o imagen. Conservar el solicitante obligatorio, la ausencia de número de lámina, la exclusión con publicaciones y la referencia compuesta. Ensayar la actualización desde 0006 con trabajos existentes. No requiere migración de campañas ni de anuncios.
+**Migración aprobada para el ensayo local.** En `modules/ia/outbound/migrations/0008_imagen_campana.sql`, cambiar solo `ia_trabajos_destino` para permitir en campañas texto o imagen. Conservar el solicitante obligatorio, la ausencia de número de lámina, la exclusión con publicaciones y la referencia compuesta. Ensayar la actualización desde 0006 con trabajos existentes. No requiere migración de campañas ni de anuncios.
 
 **Aprobación concurrente.** Validar el trabajo terminado, su empresa, campaña, tipo, ponente y archivo. En anuncios bloquear el ponente, verificar vigencia y marca, releer la foto vinculada y devolver el mismo recurso si ya existe. Auditar el alta junto con el recurso en anuncios. Registrar la acción en generador según 024 §14. Probar el reintento si se interrumpe entre ambos módulos, sin cambiar la identidad de quien aprobó primero.
 

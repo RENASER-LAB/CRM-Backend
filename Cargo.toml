@@ -143,6 +143,9 @@ zip = { version = "=9.9.0", default-features = false }
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 scraper = { version = "=0.29.0", default-features = false }
 lol_html = "=3.0.3"
+# 2026-12-17, spec 025 (aprobado por el dueño): el tipo `Vector` de pgvector para enlazar y leer columnas `vector` con SQLx.
+# Solo la feature `sqlx` (https://docs.rs/pgvector/0.4.2); sin `halfvec`.
+pgvector = { version = "=0.4.2", features = ["sqlx"] }
 
 kernel = { path = "shared/kernel" }
 plataforma = { path = "platform" }

@@ -3,12 +3,15 @@
 //! vencida» deja la conexión en ese estado. Nunca pasa solo a una conexión de pago: el respaldo entra solo si está activo.
 //! Mientras espera al proveedor no hay ninguna transacción abierta (ARCH-06).
 
+use super::embeber::VolverVectores;
 use super::rutas::{error_sin_ruta, rutas_del_dominio};
 use crate::ports::outbound::{
     CambioConexion, CierreEjecucion, EjecucionId, GuardarConexion, GuardarEjecucion, LeerRutas,
     NuevaEjecucion, Reloj, ResultadoEjecucion, TurnosDeConexion,
 };
-use crate::ports::proveedores::{Destino, ErrorProveedor, ProveedorImagen, ProveedorTexto};
+use crate::ports::proveedores::{
+    Destino, ErrorProveedor, ProveedorEmbeddings, ProveedorImagen, ProveedorTexto,
+};
 use ia_api::{
     ConsultaRutasIa, Consumo, ErrorIa, ImagenGenerada, PedidoImagen, PedidoTexto, RespuestaTexto, ServicioIa,
     Tarea,
@@ -19,6 +22,7 @@ use ia_domain::{
 };
 use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
 use std::future::Future;
+use std::sync::Arc;
 
 /// Cuántas rutas se prueban en un pedido como máximo: la principal y su respaldo.
 const MAX_RUTAS_POR_PEDIDO: usize = 2;
@@ -148,6 +152,10 @@ where
         Fut: Future<Output = Result<(V, Consumo), ErrorProveedor>> + Send,
     {
         let conexion = ruta.conexion();
+        // El adaptador de vectores solo habla con OpenAI (025, Q1). Nunca le pasamos la clave de otro proveedor.
+        if tarea == TareaIa::Embeddings && conexion.proveedor() != ia_domain::Proveedor::Openai {
+            return Intento::Fin(Err(ErrorIa::SinRuta));
+        }
         let Some(secreto) = conexion.secreto_ref() else {
             // La ruta elegida es de una conexión activa, que por dominio tiene secreto: no debería pasar.
             return Intento::Fin(Err(ErrorIa::Almacen(ErrorAlmacen::Interno(
@@ -299,6 +307,80 @@ where
     }
 }
 
+impl<L, C, E, T, PT, PI, R> EjecutorIa<L, C, E, T, PT, PI, R>
+where
+    L: LeerRutas,
+    C: GuardarConexion,
+    E: GuardarEjecucion,
+    T: TurnosDeConexion,
+    PT: ProveedorTexto,
+    PI: ProveedorImagen,
+    R: Reloj,
+{
+    /// Vuelve vectores `textos` con la ruta `embeddings` de la empresa (la de la marca o la común) y `proveedor`, por el
+    /// mismo ciclo que el texto y la imagen ([`EjecutorIa::ejecutar`]: turno, ejecución, llamada y estado de la conexión;
+    /// el respaldo solo si está activo). Devuelve el modelo con que se calcularon y un vector por texto. El proveedor se
+    /// pasa en cada llamada para no cambiar cómo se arma el ejecutor. Lo usan la búsqueda por similitud y el trabajador de
+    /// vectores (spec 025).
+    pub async fn embeber<PE: ProveedorEmbeddings>(
+        &self,
+        proveedor: &PE,
+        empresa: EmpresaId,
+        marca: Option<MarcaId>,
+        textos: &[String],
+    ) -> Result<(String, Vec<ia_domain::Embedding>), ErrorIa> {
+        let (resultado, _consumo) = self
+            .ejecutar(empresa, TareaIa::Embeddings, marca, |destino| async move {
+                let r = proveedor.embeber(&destino, textos).await?;
+                if r.vectores.len() != textos.len() {
+                    return Err(ErrorProveedor::SalidaInvalida);
+                }
+                Ok(((destino.modelo, r.vectores), r.consumo))
+            })
+            .await?;
+        Ok(resultado)
+    }
+}
+
+/// El ejecutor de IA con un proveedor de embeddings: implementa [`VolverVectores`] con [`EjecutorIa::embeber`]. Lo arma
+/// `apps/api` para la búsqueda por similitud y el trabajador de vectores (spec 025).
+pub struct VectoresDelEjecutor<X, PE> {
+    ejecutor: X,
+    proveedor: PE,
+}
+
+impl<X, PE> VectoresDelEjecutor<X, PE> {
+    /// Une el ejecutor (compartido) con el proveedor de embeddings.
+    pub fn nuevo(ejecutor: X, proveedor: PE) -> Self {
+        Self { ejecutor, proveedor }
+    }
+}
+
+impl<L, C, E, T, PT, PI, R, PE> VolverVectores
+    for VectoresDelEjecutor<Arc<EjecutorIa<L, C, E, T, PT, PI, R>>, PE>
+where
+    L: LeerRutas,
+    C: GuardarConexion,
+    E: GuardarEjecucion,
+    T: TurnosDeConexion,
+    PT: ProveedorTexto,
+    PI: ProveedorImagen,
+    R: Reloj,
+    PE: ProveedorEmbeddings,
+{
+    /// Llama a [`EjecutorIa::embeber`] con el proveedor de embeddings.
+    async fn vectores(
+        &self,
+        empresa: EmpresaId,
+        marca: Option<MarcaId>,
+        textos: &[String],
+    ) -> Result<(String, Vec<ia_domain::Embedding>), ErrorIa> {
+        self.ejecutor
+            .embeber(&self.proveedor, empresa, marca, textos)
+            .await
+    }
+}
+
 /// El motivo con que se anota una ejecución que falló, según lo que dijo el proveedor.
 const fn motivo_de(error: &ErrorProveedor) -> MotivoFallo {
     match error {
@@ -314,6 +396,7 @@ const fn herramienta_de(tarea: TareaIa) -> &'static str {
     match tarea {
         TareaIa::Imagen => "modelo_imagen",
         TareaIa::Analisis => "modelo_analisis",
+        TareaIa::Embeddings => "modelo_embeddings",
         _ => "modelo_texto",
     }
 }

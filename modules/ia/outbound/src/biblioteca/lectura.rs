@@ -11,7 +11,7 @@
 use ia_api::FragmentoEncontrado;
 use ia_application::LeerBiblioteca;
 use ia_domain::{Consulta, LimiteBusqueda, MAX_FRAGMENTOS_POR_FUENTE};
-use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
+use kernel::{EmpresaId, ErrorAlmacen, MarcaId, RolId};
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
@@ -20,8 +20,9 @@ use uuid::Uuid;
 /// pedida ($2) ya usó. Con marca: salen los de esa marca (nivel 0) y los comunes, sin marca (nivel 1); los de otras marcas no.
 /// Sin marca entran todos, en el mismo nivel y sin excluir usos. De cada documento quedan los $5 mejores fragmentos (`posicion`,
 /// como el `rn` de WF-05) y de ahí los $4 primeros: primero el nivel y luego `ts_rank_cd`; el desempate por documento y orden
-/// hace estable la respuesta.
-const SQL_BUSCAR: &str = "WITH q AS (
+/// hace estable la respuesta. Solo entran los documentos que se entregan al rol $6 (spec 025, 025-R9): sin filas, nadie.
+const SQL_BUSCAR: &str = concat!(
+    "WITH q AS (
         SELECT coalesce(string_agg(quote_literal(t), ' | '), '')::tsquery AS consulta
         FROM unnest(tsvector_to_array(to_tsvector('spanish', $3))) AS t
     ), candidatos AS (
@@ -35,6 +36,9 @@ const SQL_BUSCAR: &str = "WITH q AS (
           AND d.estado = 'listo'
           AND f.busqueda @@ q.consulta
           AND ($2::uuid IS NULL OR d.marca_id IS NULL OR d.marca_id = $2)
+          AND ",
+    solo_para_el_rol!("$6"),
+    "
           AND NOT EXISTS (SELECT 1 FROM ia.documento_usos u
                           WHERE u.empresa_id = d.empresa_id AND u.documento_id = d.id AND u.marca_id = $2)
     ), por_fuente AS (
@@ -45,7 +49,8 @@ const SQL_BUSCAR: &str = "WITH q AS (
     FROM por_fuente
     WHERE posicion <= $5
     ORDER BY nivel, relevancia DESC, documento, orden
-    LIMIT $4";
+    LIMIT $4"
+);
 
 /// Una fila de [`SQL_BUSCAR`].
 #[derive(FromRow)]
@@ -75,6 +80,7 @@ impl LeerBiblioteca for LecturaBibliotecaPg {
     async fn buscar(
         &self,
         empresa: EmpresaId,
+        rol: RolId,
         marca: Option<MarcaId>,
         consulta: &Consulta,
         limite: LimiteBusqueda,
@@ -86,6 +92,7 @@ impl LeerBiblioteca for LecturaBibliotecaPg {
             .bind(consulta.como_texto())
             .bind(i64::from(limite.valor()))
             .bind(i64::from(MAX_FRAGMENTOS_POR_FUENTE))
+            .bind(rol.valor())
             .fetch_all(&mut *tx)
             .await
             .map_err(error_almacen)?;

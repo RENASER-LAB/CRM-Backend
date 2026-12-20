@@ -64,6 +64,8 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let ofertas = crm_api::trabajador_de_ofertas(&pool, config.ofertas, aviso.clone());
     // Sexta: el trabajador que publica lo aprobado en el simulador, solo en modo `simulado` (spec 023).
     let salidas = crm_api::trabajador_de_salidas(&pool, &salidas, aviso.clone());
+    // Séptima: el trabajador que calcula los vectores de los documentos de la IA (spec 025), encendido por defecto.
+    let vectores = crm_api::documentos::trabajador_de_vectores(&pool, &config.embeddings, aviso.clone())?;
     let al_recibir_la_senal = Arc::clone(&avisar);
     tokio::spawn(async move {
         http::senal_de_apagado().await;
@@ -94,7 +96,7 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
         let _ = para_tope.changed().await;
         tokio::time::sleep(TOPE_APAGADO).await;
     };
-    // Las tres tareas se esperan a la vez. Un fallo de una de las dos tareas en segundo plano (pánico o cancelación) se deja
+    // Las tareas se esperan a la vez. Un fallo de una de las dos tareas en segundo plano (pánico o cancelación) se deja
     // en las trazas, no se ignora (ARCH-07).
     let servicio = async {
         let opcional = |tarea: Option<JoinHandle<()>>| async move {
@@ -103,14 +105,15 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
                 None => Ok(()),
             }
         };
-        let (servidor, roles, trabajador, publicaciones, ofertas, salida, salidas) = tokio::join!(
+        let (servidor, roles, trabajador, publicaciones, ofertas, salida, salidas, vectores) = tokio::join!(
             servidor,
             roles,
             trabajador,
             opcional(publicaciones),
             opcional(ofertas),
             opcional(salida),
-            opcional(salidas)
+            opcional(salidas),
+            opcional(vectores)
         );
         if let Err(e) = salida {
             tracing::error!(error = %e, "el trabajador de la cola de salida terminó con error o pánico");
@@ -120,6 +123,9 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
         }
         if let Err(e) = salidas {
             tracing::error!(error = %e, "el trabajador de salidas terminó con error o pánico");
+        }
+        if let Err(e) = vectores {
+            tracing::error!(error = %e, "el trabajador de vectores terminó con error o pánico");
         }
         if let Err(e) = publicaciones {
             tracing::error!(error = %e, "el trabajador de publicaciones terminó con error o pánico");

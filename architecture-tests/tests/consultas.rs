@@ -456,8 +456,28 @@ fn un_modulo_sin_entrada_http_no_necesita_consultas_en_inbound_pero_si_en_las_ot
 }
 
 #[test]
-fn solo_archivos_e_ia_estan_exentos_de_inbound_y_publicaciones_si_lo_tiene() {
+fn solo_archivos_esta_exento_de_inbound_y_publicaciones_e_ia_si_lo_tienen() {
     // `eventos` salió de la lista al ganar sus rutas HTTP (spec 020, T6): la regla vuelve a exigirle su archivo de consultas.
-    assert_eq!(SIN_ENTRADA_HTTP, ["archivos", "ia"]);
+    assert_eq!(SIN_ENTRADA_HTTP, ["archivos"]);
     assert!(modulos().join("publicaciones/inbound/src/consultas.rs").is_file());
+    // Spec 025: ia ganó las rutas de documentos y con ellas su archivo de consultas en inbound.
+    assert!(modulos().join("ia/inbound/src/consultas.rs").is_file());
+}
+
+#[test]
+fn una_consulta_de_documentos_que_usa_un_dato_de_alta_o_un_puerto_de_escritura_se_detecta() {
+    // Aceptación: 025-R16
+    // Spec 025: el lado de consultas de los documentos no puede nombrar lo que se usa para escribir.
+    let ia = MODULOS_CQRS.iter().find(|r| r.modulo == "ia").unwrap().prohibidos;
+    let fuente = "use x::{GuardarDocumento, LeerDocumentos};\nfn ver() {\n    let n: NuevoDocumento = todo();\n    let l: LotePendiente = todo();\n}";
+    let e = escrituras_en_consultas("ia/outbound/src/documentos/lectura.rs", fuente, ia);
+    assert_eq!(e.len(), 3, "{e:?}");
+    assert!(
+        escrituras_en_consultas(
+            "ia/outbound/src/documentos/lectura.rs",
+            "fn ver(d: DocumentoVista) {}",
+            ia
+        )
+        .is_empty()
+    );
 }

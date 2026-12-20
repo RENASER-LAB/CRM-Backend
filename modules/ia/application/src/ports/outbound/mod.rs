@@ -3,12 +3,18 @@
 //! pruebas, dobles con el mismo contrato (LSP).
 
 mod biblioteca;
+mod documentos;
 mod escritura;
 mod lectura;
 mod reloj;
 mod turnos;
 
 pub use biblioteca::{GuardarUsoFuente, LeerBiblioteca};
+pub use documentos::{
+    ArriendoVectores, BuscarSimilares, ColaDeEmbeddings, DocumentoVista, EmpresasDeDocumentos, EstadoActual,
+    FiltroSimilitud, GuardarDocumento, GuardarRolesDocumento, LeerDocumentos, LotePendiente, ResultadoSubida,
+    RolesDeDocumentos,
+};
 pub use escritura::{
     CambioConexion, CierreEjecucion, ColaDeTrabajos, EjecucionId, GuardarConexion, GuardarEjecucion,
     GuardarTrabajo, NuevaEjecucion, ResultadoCola, ResultadoEjecucion,

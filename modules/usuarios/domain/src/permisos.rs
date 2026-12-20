@@ -63,6 +63,10 @@ const ROLES_QUE_VEN_ANUNCIOS: [&str; 2] = ["Gerencia", "Coordinación de marketi
 /// Los roles base que además aprueban o devuelven publicaciones y deciden qué pasa por Coordinación (spec 023, P4-A; el
 /// Administrador ya los tiene todos).
 const ROLES_QUE_APRUEBAN_PUBLICACIONES: [&str; 1] = ["Coordinación de marketing"];
+/// Los roles base que ven los documentos de la IA (spec 025, Q7): Coordinación de marketing también los maneja; Gerencia
+/// solo los ve. Marketing y Atención al cliente, ninguno de los dos.
+const ROLES_QUE_VEN_DOCUMENTOS: [&str; 2] = ["Gerencia", "Coordinación de marketing"];
+const ROLES_QUE_MANEJAN_DOCUMENTOS: [&str; 1] = ["Coordinación de marketing"];
 
 /// Los permisos iniciales del rol base con ese nombre; vacío si no es uno de los [`ROLES_BASE`]. El Administrador tiene
 /// todos (y nadie se los cambia); Gerencia, Marketing y Coordinación de marketing ven personas, roles, marcas, contactos y
@@ -72,7 +76,8 @@ const ROLES_QUE_APRUEBAN_PUBLICACIONES: [&str; 1] = ["Coordinación de marketing
 /// productos y eventos y aprueba reembolsos; Atención al cliente inscribe, valida pagos, hace check-in y registra reembolsos.
 /// Gerencia, Marketing y Coordinación ven las campañas; Coordinación las arma, las publica y pide landings con IA; Gerencia y
 /// Coordinación ven las cuentas que anuncian (specs 020 y 024). Quienes piden publicaciones pueden programarlas. Coordinación también
-/// aprueba y fija las reglas de publicación (spec 023). El adaptador de salida usa esta función al crear
+/// aprueba y fija las reglas de publicación (spec 023). Gerencia y Coordinación ven los documentos de la IA y Coordinación
+/// también los maneja (spec 025). El adaptador de salida usa esta función al crear
 /// los roles ([`crate::roles_base_que_faltan`]
 /// dice cuáles faltan).
 pub fn permisos_iniciales(rol: &str) -> Vec<Permiso> {
@@ -131,6 +136,12 @@ pub fn permisos_iniciales(rol: &str) -> Vec<Permiso> {
     if ROLES_QUE_APRUEBAN_PUBLICACIONES.contains(&rol) {
         permisos.extend([Permiso::PublicacionesAprobar, Permiso::PublicacionesReglas]);
     }
+    if ROLES_QUE_VEN_DOCUMENTOS.contains(&rol) {
+        permisos.push(Permiso::DocumentosVer);
+    }
+    if ROLES_QUE_MANEJAN_DOCUMENTOS.contains(&rol) {
+        permisos.push(Permiso::DocumentosManejar);
+    }
     permisos
 }
 
@@ -159,7 +170,7 @@ mod pruebas {
                 Permiso::SeguimientoManejar,
             ];
             if rol == "Gerencia" {
-                esperados.push(Permiso::SeguimientoVerTodo);
+                esperados.extend([Permiso::SeguimientoVerTodo, Permiso::DocumentosVer]);
             }
             esperados.push(Permiso::EventosVer);
             if rol == "Gerencia" {
@@ -204,7 +215,9 @@ mod pruebas {
                 Permiso::AnunciosVer,
                 Permiso::PublicacionesProgramar,
                 Permiso::PublicacionesAprobar,
-                Permiso::PublicacionesReglas
+                Permiso::PublicacionesReglas,
+                Permiso::DocumentosVer,
+                Permiso::DocumentosManejar
             ]
         );
         assert_eq!(
@@ -356,7 +369,7 @@ mod pruebas {
     fn solo_el_administrador_maneja_algo_al_nacer() {
         for rol in ROLES_BASE.into_iter().filter(|r| *r != ROL_ADMINISTRADOR) {
             // Salvo los contactos, el seguimiento, los productos, los eventos y las inscripciones (decisiones del dueño,
-            // 015-R2, 018-R2, spec 020 y las campañas de la spec 024), ningún rol que no sea el Administrador nace manejando algo.
+            // 015-R2, 018-R2, spec 020, las campañas de la 024 y los documentos de la 025), ningún rol que no sea el Administrador nace manejando algo.
             let maneja = permisos_iniciales(rol).iter().any(|p| {
                 (p.codigo().ends_with(":manejar")
                     && !matches!(
@@ -367,6 +380,7 @@ mod pruebas {
                             | Permiso::EventosManejar
                             | Permiso::InscripcionesManejar
                             | Permiso::CampanasManejar
+                            | Permiso::DocumentosManejar
                     ))
                     || *p == Permiso::AuditoriaVer
             });
@@ -389,6 +403,18 @@ mod pruebas {
                 rol != "Atención al cliente",
                 "{rol}"
             );
+        }
+    }
+
+    #[test]
+    fn ven_los_documentos_de_la_ia_tres_roles_y_los_manejan_dos() {
+        // Aceptación: 025-R11
+        for rol in ROLES_BASE {
+            let p = permisos_iniciales(rol);
+            let ve = ["Administrador", "Gerencia", "Coordinación de marketing"].contains(&rol);
+            let maneja = ["Administrador", "Coordinación de marketing"].contains(&rol);
+            assert_eq!(p.contains(&Permiso::DocumentosVer), ve, "{rol}");
+            assert_eq!(p.contains(&Permiso::DocumentosManejar), maneja, "{rol}");
         }
     }
 

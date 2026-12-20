@@ -1,9 +1,9 @@
-//! Los tres servicios de afuera que el agente de publicaciones usa, en falso, para el E2E (spec 012, T10): el puente de
-//! imágenes de ChatGPT, `render` y el backend de texto de ChatGPT/Codex que usa Rig. Escuchan en `127.0.0.1` y en puertos libres
+//! Los servicios de afuera que usa la IA, en falso, para el E2E (spec 012, T10, y spec 025): el puente de imágenes de
+//! ChatGPT, `render`, el backend de texto de ChatGPT/Codex que usa Rig y los embeddings de OpenAI. Escuchan en `127.0.0.1` y en puertos libres
 //! al azar; **no hay red externa ni cuota**. Solo para pruebas locales: nunca se despliegan.
 //!
-//! Uso: `FALSO_PUENTE_TOKEN=<token> [FALSO_PUENTE_MODO=SIN-CUPO] servicios_falsos`. Imprime tres líneas (`puente=http://…`, `render=http://…` y
-//! `texto=http://…`) y atiende hasta que lo detengan. Cada servicio cuenta lo que recibe y lo entrega en `GET /_resumen`
+//! Uso: `FALSO_PUENTE_TOKEN=<token> [FALSO_PUENTE_MODO=SIN-CUPO] servicios_falsos`. Imprime cuatro líneas (`puente=http://…`, `render=http://…`,
+//! `texto=http://…` y `embeddings=http://…`) y atiende hasta que lo detengan. Cada servicio cuenta lo que recibe y lo entrega en `GET /_resumen`
 //! (un JSON `{clave: cuántas}`), para que el E2E compruebe qué llamó el servicio de verdad.
 //!
 //! - **Puente** (`POST /v1/images/responses`): exige la cabecera `x-renaser-token`, revisa que el pedido tenga la forma
@@ -15,6 +15,13 @@
 //!   le agrega a las instrucciones y responde un JSON que lo cumple, armado con lo que trae el encargo (el fragmento de la
 //!   biblioteca, los topes de hashtags, el evento del flyer). Un tema con `QA-RECHAZO` hace que el juez reprueba la lámina 2
 //!   del carrusel siempre (también en el reintento), para probar el aviso de calidad.
+//! - **Embeddings** (`POST /v1/embeddings`, spec 025): responde como OpenAI, un vector de 1536 valores por texto (cada palabra
+//!   suma 1 en la dimensión de su hash, así los textos parecidos quedan cerca) y su `usage`. Con `FALSO_EMBEDDINGS_CLAVE`
+//!   exige `Authorization: Bearer <clave>` (si no, 401); nunca llama a OpenAI.
+
+#[path = "../../tests/apoyo/vectores.rs"]
+mod vectores;
+use vectores::vector_de;
 
 use axum::Router;
 use axum::extract::State;
@@ -568,10 +575,66 @@ async fn texto(State(registro): State<Arc<Registro>>, cuerpo: String) -> Respons
     let esperado = encargo_de(&entradas, &["esperado"]);
     let respuesta = respuesta_de(prompt, &encargo, &esperado);
     registro.contar(&format!("texto.{}", prompt.nombre()));
+    // Solo cuenta las marcas de las fuentes de prueba. Nunca guarda el texto recibido.
+    if prompt == Prompt::Fuente {
+        for (marca, contador) in [
+            ("e2e:privada-", "texto.con_fuente_privada"),
+            ("e2e:permitida-", "texto.con_fuente_permitida"),
+        ] {
+            if entradas.iter().any(|entrada| entrada.contains(marca)) {
+                registro.contar(contador);
+            }
+        }
+    }
     if prompt == Prompt::JuezDeLamina && respuesta["verdict"] == "fail" {
         registro.contar("texto.juez_lamina.rechazos");
     }
     sse_completado(&rellenar(&esquema, Some(&respuesta)).to_string())
+}
+
+/// `POST /v1/embeddings`: si `FALSO_EMBEDDINGS_CLAVE` está puesta, exige esa clave; responde un vector por texto de `input`
+/// con su `usage`, como OpenAI. Cuenta los pedidos y los textos.
+async fn embeddings(State(registro): State<Arc<Registro>>, cabeceras: HeaderMap, cuerpo: String) -> Response {
+    let esperada = std::env::var("FALSO_EMBEDDINGS_CLAVE").unwrap_or_default();
+    let dada = cabeceras
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or_default();
+    if dada.is_empty() || (!esperada.is_empty() && dada != esperada) {
+        registro.contar("embeddings.sin_clave");
+        return json_con_estado(
+            StatusCode::UNAUTHORIZED,
+            &json!({"error": {"message": "clave inválida", "code": "invalid_api_key"}}),
+        );
+    }
+    let Ok(pedido) = serde_json::from_str::<Value>(&cuerpo) else {
+        registro.contar("embeddings.mal_pedido");
+        return json_con_estado(
+            StatusCode::BAD_REQUEST,
+            &json!({"error": {"message": "JSON roto"}}),
+        );
+    };
+    let textos: Vec<String> = pedido["input"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|t| t.as_str().map(str::to_owned)).collect())
+        .unwrap_or_default();
+    registro.contar("embeddings.pedidos");
+    registro.sumar(
+        "embeddings.textos",
+        u64::try_from(textos.len()).unwrap_or(u64::MAX),
+    );
+    let datos: Vec<Value> = textos
+        .iter()
+        .enumerate()
+        .map(|(i, t)| json!({"object": "embedding", "index": i, "embedding": vector_de(t).valores()}))
+        .collect();
+    let tokens = textos.iter().map(|t| t.split_whitespace().count()).sum::<usize>();
+    json_con_estado(
+        StatusCode::OK,
+        &json!({"object": "list", "data": datos, "model": pedido["model"],
+                "usage": {"prompt_tokens": tokens, "total_tokens": tokens}}),
+    )
 }
 
 /// Un servicio con sus rutas y su `GET /_resumen`.
@@ -586,7 +649,7 @@ async fn puerto() -> Result<tokio::net::TcpListener, std::io::Error> {
     tokio::net::TcpListener::bind("127.0.0.1:0").await
 }
 
-/// Levanta los tres servicios, imprime sus direcciones y atiende hasta que el proceso termine. El token del puente viene de
+/// Levanta los cuatro servicios, imprime sus direcciones y atiende hasta que el proceso termine. El token del puente viene de
 /// `FALSO_PUENTE_TOKEN`: el E2E lo genera y es el mismo que le da al servicio real. `FALSO_PUENTE_MODO` es opcional: vacío es
 /// el puente normal, `SIN-CUPO` lo deja sin cupo (ver [`imagen_del_puente`]) y cualquier otro valor es un error.
 #[tokio::main]
@@ -612,14 +675,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         &registro,
     );
     let texto = con_resumen(Router::new().fallback(texto), &registro);
-    let (a, b, c) = (puerto().await?, puerto().await?, puerto().await?);
+    let vectores = con_resumen(Router::new().route("/v1/embeddings", post(embeddings)), &registro);
+    let (a, b, c, d) = (puerto().await?, puerto().await?, puerto().await?, puerto().await?);
     println!("puente=http://{}", a.local_addr()?);
     println!("render=http://{}", b.local_addr()?);
     println!("texto=http://{}", c.local_addr()?);
+    println!("embeddings=http://{}", d.local_addr()?);
     tokio::try_join!(
         async move { axum::serve(a, puente).await },
         async move { axum::serve(b, render).await },
         async move { axum::serve(c, texto).await },
+        async move { axum::serve(d, vectores).await },
     )?;
     Ok(())
 }

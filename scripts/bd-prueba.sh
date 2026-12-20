@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Base de prueba desechable: PostgreSQL 18 en Docker, solo en 127.0.0.1 y en un puerto al azar (no choca con los otros
+# Base de prueba desechable: PostgreSQL 18 con pgvector en Docker, solo en 127.0.0.1 y en un puerto al azar (no choca con los otros
 # proyectos). Dos usuarios, ninguno superusuario (un superusuario se salta la seguridad por fila):
 #   crm_migraciones  dueño de la base y de las tablas: corre las migraciones. Puede crear bases (CREATEDB, sigue sin ser
 #                    superusuario ni saltarse la seguridad por fila): una prueba migra una base aparte hasta la 0004,
@@ -27,6 +27,12 @@ case $ACCION in
       -c "CREATE ROLE crm_migraciones LOGIN PASSWORD '$CLAVE' NOSUPERUSER NOBYPASSRLS CREATEDB" \
       -c "CREATE ROLE crm_app LOGIN PASSWORD '$CLAVE' NOSUPERUSER NOBYPASSRLS" \
       -c "CREATE DATABASE crm OWNER crm_migraciones" >/dev/null
+    # La extensión de vectores (spec 025) solo la crea un superusuario; la migración ia 0006 la exige. Va en template1 para
+    # que la hereden las bases que crean algunas pruebas, y en crm.
+    for base in template1 crm; do
+      docker exec "$NOMBRE" psql -h 127.0.0.1 -U postgres -d "$base" -v ON_ERROR_STOP=1 -q \
+        -c "CREATE EXTENSION IF NOT EXISTS vector" >/dev/null
+    done
     PUERTO=$(docker port "$NOMBRE" 5432/tcp | head -1 | awk -F: '{print $NF}')
     echo "postgres://crm_app:$CLAVE@127.0.0.1:$PUERTO/crm"
     echo "postgres://crm_migraciones:$CLAVE@127.0.0.1:$PUERTO/crm"
