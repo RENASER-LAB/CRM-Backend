@@ -11,3 +11,11 @@ diseño, más las 2 columnas aprobadas en `integraciones`. Nada de pasarela ni d
 | T4 | E2E B1: inscribir, generar el enlace, abrir la página, subir la captura, validar y ver la inscripción confirmada | `e2e.sh` en 0 |
 | T5 | B2: adaptador de Niubiz contra un Niubiz falso (tarjeta, Yape con código y CIP) | después de B1, con su propio PR |
 Después: revisor, verificador, `verificar.sh` y `e2e.sh` en 0, y PR.
+
+## Avance
+- **T2, hecho el 2026-12-20** (commits 5ccdea9b y 1d7204e7): datos de cobro, código y estado de la página en el dominio; ver la página y
+  subir la captura en `ServicioPaginaDePago`. Las pruebas de seguridad se vieron fallar al quitar el bloqueo de una sola captura en
+  revisión, el rechazo de la empresa suspendida y el del medio no ofrecido.
+- **T2, falta:** crear el enlace a la página (código, dirección y límite de pago). Necesita guardar `id_externo` y preguntar el límite a
+  eventos, que está cambiando en `feature/integracion-landings`: se hace al unir esa rama, junto con T1 y T3.
+- **El puerto `Pasarela` pasa de T2 a T5:** se define con la documentación oficial de Niubiz delante; hacerlo antes sería inventar su forma.
