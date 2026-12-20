@@ -172,7 +172,7 @@ async fn repetir_por_meta(pool: &PgPool, emp: &str, registro: Uuid) {
 /// Dos envíos completos a la vez deben compartir lead, oportunidad y efectos de salida.
 async fn comprobar_concurrencia(app: &Router, pool: &PgPool, emp: &str, codigo: &str, ficha: &Value) {
     let registro_id = Uuid::now_v7();
-    let mut body = registro(ficha, registro_id, true, "962470241", "Sí");
+    let mut body = registro(ficha, registro_id, true, "900000011", "Sí");
     body["ctwa_clid"] = json!("clic-local-whatsapp");
     let ruta = format!("/l/{codigo}/registro");
     let enviar = || pedir_como(app, None, Method::POST, &ruta, Some(body.clone()));

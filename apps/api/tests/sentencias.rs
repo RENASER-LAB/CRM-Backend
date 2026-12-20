@@ -727,7 +727,7 @@ async fn campanas(m: &mut Medidor<'_>, admin: &str, empresa: &str, marca: &str) 
     let preguntas = &f["landing"]["preguntas"];
     let envio = |r: uuid::Uuid, completo: bool, marca: Option<&str>| {
         let mut e = json!({"registro_id": r, "paso": 1, "completo": completo, "consentimiento_version": "v1", "acepta_privacidad": true,
-            "respuestas": {preguntas[0]["id"].as_str().unwrap(): "Ana", preguntas[1]["id"].as_str().unwrap(): "973570241"}});
+            "respuestas": {preguntas[0]["id"].as_str().unwrap(): "Ana", preguntas[1]["id"].as_str().unwrap(): "900000012"}});
         if let Some(mp) = marca {
             e["marca_prueba"] = json!(mp);
         }
