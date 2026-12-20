@@ -7,7 +7,6 @@ publish.workspace = true
 
 [dependencies]
 kernel.workspace = true
-studios-api.workspace = true
 studios-domain.workspace = true
 time.workspace = true
 thiserror.workspace = true
