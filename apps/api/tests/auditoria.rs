@@ -1347,7 +1347,7 @@ async fn si_la_fila_de_auditoria_falla_el_cambio_de_permisos_de_un_rol_no_se_gua
             leido["version"].as_i64(),
             leido["permisos"].as_array().unwrap().len()
         ),
-        (Some(1), 14),
+        (Some(1), 16),
         "no se guardó"
     );
     assert!(
