@@ -263,8 +263,8 @@ const TOPES: &[(&str, usize)] = &[
     ("POST /v1/empresas/{id}/pedidos/{pedido}/enlaces", 22),
     // La página de pago (spec 029): el enlace suma los ítems del pedido y el límite de la inscripción; verla busca primero la empresa
     // del código.
-    ("POST /v1/empresas/{id}/pedidos/{pedido}/enlaces (página)", 99),
-    ("GET /v1/pagar/{codigo}", 99),
+    ("POST /v1/empresas/{id}/pedidos/{pedido}/enlaces (página)", 28),
+    ("GET /v1/pagar/{codigo}", 12),
     ("POST /v1/empresas/{id}/pedidos/{pedido}/pagos", 27),
     ("GET /v1/empresas/{id}/pagos/{pago}/captura", 14),
     // La revisión pregunta además la separación al evento (spec 020, T5): los ítems del pedido y el porcentaje, dos
