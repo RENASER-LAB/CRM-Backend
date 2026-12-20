@@ -3261,9 +3261,16 @@ dependencies = [
 name = "studios-outbound"
 version = "0.1.0"
 dependencies = [
+ "ia-api",
  "kernel",
+ "serde",
+ "serde_json",
  "studios-application",
  "studios-domain",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
