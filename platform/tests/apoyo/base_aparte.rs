@@ -76,12 +76,13 @@ where
         .unwrap();
     let resultado = tokio::spawn(prueba(pool.clone())).await;
     pool.close().await;
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DROP DATABASE {nombre} WITH (FORCE)"
-    )))
-    .execute(&general)
-    .await
-    .unwrap();
+    // Sin FORCE: crm_migraciones no puede cortar un autovacuum (42501, issue #69). Un DROP normal lo detiene solo y espera a
+    // que salga. https://www.postgresql.org/docs/18/sql-dropdatabase.html
+    let borrada = sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {nombre}")))
+        .execute(&general)
+        .await;
     general.close().await;
+    // Primero lo que dijo la prueba: si falló, ese es el error que importa.
     resultado.unwrap();
+    borrada.unwrap();
 }
