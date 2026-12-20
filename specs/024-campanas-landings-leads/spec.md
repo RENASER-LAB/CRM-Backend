@@ -244,7 +244,7 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
     fase. La 024 crea **14 tablas: 9 del diseño** (`integraciones`, `cuentas_anuncios`, `recursos`, `campanas`, `landings`, `landing_pasos`, `formulario_preguntas`, `webhooks_recibidos`, `eventos_salida`),
     **2 fuera del diseño aprobadas por el dueño** (`landing_hallazgos`, 2026-12-16; `pixel_conteos`, 2026-12-17) y **3 de auditoría**. **El Pixel vive en un solo lugar: `recursos` tipo `pixel_meta`**; la cuenta, la landing y
     `pixel_conteos` apuntan ahí con clave foránea. Cada columna nueva en una tabla del diseño tiene su porqué (`plan.md` §4.3), cada relación con otra tabla es una clave foránea real y quien actúa apunta a
-    `usuarios.usuarios (id)`. Una prueba compara las migraciones con esa lista.
+    `usuarios.usuarios (id)`. Una prueba compara las migraciones con esa lista. (20/12/2026: `integraciones` pasó a ser solo la del módulo de la spec 023, `integraciones.integraciones`; la 024 la usa por `integraciones-api` y crea 13 tablas, 8 del diseño.)
 38. **024-R38** **La casilla de consentimiento va en el primer paso** (cambio en el kit y su JS, pregunta 30): con los datos de contacto, desmarcada por defecto, con el texto y la versión de la landing; sin ella el
     motor no deja avanzar y **no manda ni guarda nada**. Al terminar el paso 1 manda `completo = false` y al terminar todo `completo = true` con el **mismo `registro_id`**; si cambia el teléfono genera uno nuevo; ante el 409
     `registro_nuevo` genera otro y reenvía una sola vez. El Pixel manda `Lead` y `CompleteRegistration` solo al completar. En el formulario corto (un paso) la casilla va en ese paso. La revisión suma el control que bloquea

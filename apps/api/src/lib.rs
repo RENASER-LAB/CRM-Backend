@@ -232,11 +232,11 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
     // Eventos apunta a empresas, contactos, seguimiento (leads), ventas (productos y pedidos) y conversaciones (plantillas y
     // mensajes): va antes de campañas.
     bd::migrar(pool, eventos_outbound::migraciones(), eventos_outbound::ESQUEMA).await?;
-    // Spec 024: anuncios apunta a empresas (marcas), usuarios y archivos; campañas, a ventas (productos), eventos (fechas) y
+    // Spec 024: anuncios apunta a empresas (marcas), usuarios, archivos e integraciones; campañas, a ventas (productos), eventos (fechas) y
     // anuncios (cuentas y Pixels); webhooks, a empresas. Captación no tiene esquema.
     bd::migrar(pool, anuncios_outbound::migraciones(), anuncios_outbound::ESQUEMA).await?;
     bd::migrar(pool, campanas_outbound::migraciones(), campanas_outbound::ESQUEMA).await?;
-    // IA apunta también a la campaña desde la 0006.
+    // IA apunta también a la campaña desde la 0007.
     bd::migrar(pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await?;
     bd::migrar(
         pool,

@@ -114,6 +114,7 @@ o se actualiza por partes. Las definiciones exactas se leyeron en `bd.sql` (lín
 **La cuenta final de la 024: 14 tablas = 9 del diseño + 2 fuera del diseño (`landing_hallazgos` y `pixel_conteos`) + 3 de auditoría.** Ya existen y **no se tocan** (solo se usan por su API): `leads`, `lead_respuestas`,
 `consentimientos`, `oportunidades` (seguimiento y contactos), `archivos`, `ia_ejecuciones` e `ia_llamadas` (`ia`), `canales` (chats), `productos`, `fechas_evento` y `eventos` (fase 5). `ia_trabajos`
 (del módulo `ia`, que es del dueño) recibe `campana_id`, y `publicacion_id` admite nulo, en la T0 de esta spec (4.3).
+(20/12/2026: `integraciones` pasó a ser solo la del módulo de la spec 023, `integraciones.integraciones`; la 024 la usa por `integraciones-api` y crea 13 tablas, 8 del diseño.)
 
 ### 4.2 Cómo se conectan (todo con clave foránea real)
 - `campanas.producto_id`, `fecha_evento_id` → `ventas.productos` y `eventos.fechas_evento` (compuesta con `empresa_id`); `cuenta_anuncios_id` →
@@ -121,7 +122,7 @@ o se actualiza por partes. Las definiciones exactas se leyeron en `bd.sql` (lín
 - `landings (empresa_id, campana_id)` → `campanas`; `landings.archivo_id` y `archivo_aprobado_id` → `archivos`; `landings.meta_visto_por` → `usuarios.usuarios`.
 - `landing_pasos (empresa_id, campana_id)` → `landings`; `completado_por` → `usuarios.usuarios`.
 - `formulario_preguntas (empresa_id, campana_id)` → `landings`; `lead_respuestas.pregunta_id` → `formulario_preguntas` (ya está en el diseño).
-- `cuentas_anuncios.integracion_id` → `integraciones`; `integraciones.conectada_por` → `usuarios.usuarios`; `canales.integracion_id` y `cuenta_anuncios_id`
+- `cuentas_anuncios.integracion_id` → `integraciones`; `integraciones.conectada_por` → `usuarios.membresias` (módulo `integraciones`); `canales.integracion_id` y `cuenta_anuncios_id`
   (de chats) se enlazan con una migración de chats cuando existan estas tablas (spec 026, D-«pieza de Meta»).
 - **El Pixel vive en un solo lugar: `recursos` tipo `pixel_meta`.** `cuentas_anuncios.pixel_recurso_id` (el por defecto de la cuenta), `landings.pixel_recurso_id` (el elegido por la landing) y `pixel_conteos.pixel_recurso_id` son claves foráneas compuestas `(empresa_id, …)` a `recursos (empresa_id, id)`; el `id` de Meta es `recursos.texto`.
 - `recursos.marca_id` → `marcas`; `recursos.archivo_id` → `archivos`; `recursos.padre_id` → `recursos` (la foto de un ponente apunta a su ponente).

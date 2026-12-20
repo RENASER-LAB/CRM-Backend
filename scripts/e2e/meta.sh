@@ -4,8 +4,9 @@
 conectar_meta() {
   sql_empresa "$LOG" <<SQL
 WITH nueva AS (
-  INSERT INTO anuncios.integraciones(empresa_id, proveedor, tipo_token, id_externo, secreto_ref, conectada_por, estado, conectada_en)
-  VALUES ('$LOG','meta','usuario','1234567','meta_b3_local','$ROSA_ID','activa',now()) RETURNING id
+  INSERT INTO integraciones.integraciones(empresa_id, proveedor, tipo_token, id_externo, secreto_ref, conectada_por, estado, conectada_en)
+  SELECT empresa_id,'meta','usuario','1234567','meta_b3_local',id,'activa',now() FROM usuarios.membresias
+  WHERE empresa_id='$LOG' AND usuario_id='$ROSA_ID' RETURNING id
 )
 UPDATE anuncios.cuentas_anuncios SET integracion_id=nueva.id FROM nueva WHERE cuentas_anuncios.id='$CUENTA' AND empresa_id='$LOG';
 SQL

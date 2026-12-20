@@ -2,11 +2,12 @@
 use super::{ConsultasDeEmpresas, Publico, VueltaDeSalida};
 use crate::trabajador_publicaciones::{ConfigTrabajador, lanzar};
 use crate::{ComandosDeSeguimiento, consulta_de_canales};
-use anuncios_outbound::LecturaAnunciosPg;
+use anuncios_outbound::DestinosMetaPg;
 use axum::Router;
 use campanas_application::ActualizarPixel;
 use captacion_outbound::{ConversionesMeta, avisos::LeadAds};
 use empresas_api::ConsultaEmpresas;
+use integraciones_outbound::CredencialesPg;
 use kernel::{ErrorAlmacen, Limite};
 use plataforma::cliente_http::{ClienteHttp, TopesHttp};
 use plataforma::config::{Captacion, MetaLocal};
@@ -17,6 +18,11 @@ use webhooks_application::{ConfigSalida, ServicioAvisos, TrabajadorDeAvisos, Tra
 use webhooks_outbound::{AvisosPg, CanalesPorApi, ColaDeSalidaPg, EmpresasPorApi};
 
 const REFERENCIA: &str = "meta_b3_local";
+
+/// Los destinos de Meta con la credencial de integraciones: los usan las conversiones y la lectura de Pixels.
+pub(super) fn destinos(pool: &PgPool) -> DestinosMetaPg<CredencialesPg> {
+    DestinosMetaPg::nuevo(pool.clone(), CredencialesPg::nuevo(pool.clone()))
+}
 
 /// El cliente de los tres adaptadores comparte el semáforo, el límite y el origen de pruebas.
 pub(super) fn cliente() -> Result<ClienteHttp, identidad_outbound::ErrorConfig> {
@@ -132,7 +138,7 @@ impl Servicios<'_> {
             procesador: LeadAds {
                 campanas: Arc::clone(self.publico),
                 seguimiento: Arc::clone(self.seguimiento),
-                anuncios: LecturaAnunciosPg::nuevo(self.pool.clone()),
+                integraciones: CredencialesPg::nuevo(self.pool.clone()),
                 http: self.http.clone(),
                 base: m.base(),
                 referencia: REFERENCIA.into(),
@@ -163,7 +169,7 @@ impl Servicios<'_> {
             },
             procesador: ConversionesMeta::nuevo(
                 Arc::clone(self.publico),
-                Arc::new(LecturaAnunciosPg::nuevo(self.pool.clone())),
+                Arc::new(destinos(self.pool)),
                 self.http.clone(),
                 m.base(),
                 REFERENCIA.into(),

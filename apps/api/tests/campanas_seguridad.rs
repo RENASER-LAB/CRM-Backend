@@ -52,7 +52,7 @@ async fn sembrar(dueno: &PgPool, estado: &str) -> (Uuid, Uuid, String) {
         .bind(e).fetch_one(&mut *tx).await.unwrap();
     let filas: [(&str, &[u8]); 10] = [
         (
-            "INSERT INTO anuncios.integraciones (empresa_id, proveedor, tipo_token, id_externo, secreto_ref, conectada_por, estado, conectada_en) SELECT $1, 'meta', 'bisu', $2::uuid::text, 'ref', creado_por, 'activa', now() FROM campanas.campanas WHERE id = $2",
+            "WITH r AS (INSERT INTO usuarios.roles (empresa_id, nombre) VALUES ($1, 'Conecta') RETURNING id), m AS (INSERT INTO usuarios.membresias (empresa_id, usuario_id, rol_id, nombre) SELECT $1, c.creado_por, r.id, 'Equipo' FROM campanas.campanas c, r WHERE c.id = $2 RETURNING id) INSERT INTO integraciones.integraciones (empresa_id, proveedor, tipo_token, id_externo, secreto_ref, conectada_por, estado, conectada_en) SELECT $1, 'meta', 'bisu', $2::uuid::text, 'ref', id, 'activa', now() FROM m",
             &[0, 1],
         ),
         (
@@ -139,7 +139,10 @@ const TABLAS: [(&str, &str); 13] = [
         "anuncios.pixel_conteos",
         "UPDATE anuncios.pixel_conteos SET conteo = 0",
     ),
-    ("anuncios.integraciones", "SELECT 1 FROM anuncios.integraciones"),
+    (
+        "integraciones.integraciones",
+        "SELECT 1 FROM integraciones.integraciones",
+    ),
     ("anuncios.auditoria", "SELECT 1 FROM anuncios.auditoria"),
     ("generador.auditoria", "SELECT 1 FROM generador.auditoria"),
     (
@@ -345,7 +348,6 @@ async fn campanas_y_disenos_crean_solo_las_tablas_aprobadas_con_claves_foraneas(
     let esperadas = [
         "anuncios.auditoria",
         "anuncios.cuentas_anuncios",
-        "anuncios.integraciones",
         "anuncios.pixel_conteos",
         "anuncios.recursos",
         "campanas.auditoria",
@@ -359,7 +361,10 @@ async fn campanas_y_disenos_crean_solo_las_tablas_aprobadas_con_claves_foraneas(
         "webhooks.eventos_salida",
         "webhooks.webhooks_recibidos",
     ];
-    assert_eq!(tablas, esperadas, "14 tablas de la 024 más los diseños de la 037");
+    assert_eq!(
+        tablas, esperadas,
+        "13 tablas de la 024 más los diseños de la 037; las integraciones son de la 023"
+    );
     // Cada relación con otra tabla es una clave foránea real: ninguna columna *_id de estas tablas queda sin la suya, salvo
     // las que el plan deja genéricas (eventos_salida.entidad_id) y la auditoría (usuario_id y entidad_id, como en todos los módulos).
     let sueltas: Vec<(String,)> = sqlx::query_as(

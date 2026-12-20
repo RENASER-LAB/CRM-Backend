@@ -1,6 +1,5 @@
 //! El cliente real consulta un Graph local. Los puertos de empresa validan el formulario y el comando entregado.
 #![allow(clippy::unwrap_used)]
-use anuncios_api::LeerIntegracionMeta;
 use axum::{
     Json, Router,
     extract::Query,
@@ -9,6 +8,7 @@ use axum::{
 };
 use campanas_api::{ConsentimientoPublico, FormularioMeta, RegistroMeta};
 use captacion_outbound::avisos::LeadAds;
+use integraciones_api::LeerCredencialMeta;
 use kernel::{
     CampanaId, CanalConsentimiento, CoberturaConsentimiento, ContactoId, EmpresaId, ErrorAlmacen,
     FinalidadConsentimiento, LeadId, MarcaId, OportunidadId,
@@ -29,14 +29,15 @@ use webhooks_api::{Aviso, FinDeAviso, ProcesadorDeAvisos};
 const EMPRESA: EmpresaId = EmpresaId::desde(Uuid::from_u128(51));
 const CAMPANA: CampanaId = CampanaId::desde(Uuid::from_u128(22));
 
-struct Anuncios;
-impl LeerIntegracionMeta for Anuncios {
+struct Integraciones;
+impl LeerCredencialMeta for Integraciones {
+    /// El aviso nunca trae el id interno.
+    async fn de_integracion(&self, _: EmpresaId, _: Uuid) -> Result<Option<String>, ErrorAlmacen> {
+        Ok(None)
+    }
+
     /// Solo una empresa tiene autorización vigente para esta página.
-    async fn referencia_meta(
-        &self,
-        empresa: EmpresaId,
-        pagina: &str,
-    ) -> Result<Option<String>, ErrorAlmacen> {
+    async fn de_id_externo(&self, empresa: EmpresaId, pagina: &str) -> Result<Option<String>, ErrorAlmacen> {
         Ok((empresa == EMPRESA && pagina == "31").then(|| "local".into()))
     }
 }
@@ -137,7 +138,7 @@ async fn lead_solo_con_vinculo_y_declaracion_en_la_empresa_de_la_pagina() {
     let servicio = Router::new().route("/11", get(graph));
     let servidor = tokio::spawn(async move { axum::serve(tcp, servicio).await });
     let mut p = LeadAds {
-        anuncios: Anuncios,
+        integraciones: Integraciones,
         base: "http://192.0.2.1:80".into(),
         referencia: "local".into(),
         token: "local-prueba".into(),

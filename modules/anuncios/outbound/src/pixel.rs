@@ -1,9 +1,7 @@
 //! Una reserva por Pixel. La transacción de cierre compara el vencimiento antes de tocar datos.
 use crate::{EscrituraAnunciosPg, LecturaAnunciosPg, auditoria::anotar};
-use anuncios_api::{CuentaAnunciosId, PedidoPixel, RecursoId};
-use anuncios_application::pixel::{
-    Conteo, CuentaMeta, FalloPixel, GuardarPixel, HistorialPixel, Lectura, ReservaPixel,
-};
+use anuncios_api::{PedidoPixel, RecursoId};
+use anuncios_application::pixel::{Conteo, FalloPixel, GuardarPixel, HistorialPixel, Lectura, ReservaPixel};
 use anuncios_domain::inicio_de_lectura;
 use kernel::{Autor, EmpresaId, ErrorAlmacen};
 use plataforma::bd::{error_almacen, transaccion_de};
@@ -164,33 +162,6 @@ async fn cambio_de_resultado(
 }
 
 impl HistorialPixel for LecturaAnunciosPg {
-    /// La integración se comprueba incluso para una lista que sigue en caché.
-    async fn integrada(
-        &self,
-        empresa: EmpresaId,
-        cuenta: CuentaAnunciosId,
-    ) -> Result<Option<CuentaMeta>, ErrorAlmacen> {
-        let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let fila = sqlx::query_as::<_, (String, String)>(
-            "SELECT c.id_externo,i.secreto_ref FROM anuncios.cuentas_anuncios c
-             JOIN anuncios.integraciones i ON i.empresa_id=c.empresa_id AND i.id=c.integracion_id
-             WHERE c.empresa_id=$1 AND c.id=$2 AND c.estado='conectada' AND c.plataforma='meta'
-               AND i.proveedor='meta' AND i.estado='activa' AND (i.expira_en IS NULL OR i.expira_en>now())",
-        )
-        .bind(empresa.valor())
-        .bind(cuenta.valor())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(error_almacen)?;
-        tx.commit().await.map_err(error_almacen)?;
-        Ok(fila.map(|(id_externo, secreto_ref)| CuentaMeta {
-            empresa,
-            cuenta,
-            id_externo,
-            secreto_ref,
-        }))
-    }
-
     /// La vista HTTP se acota a una semana de horas y a los cien eventos por hora de Graph.
     async fn historial(&self, empresa: EmpresaId, pixel: RecursoId) -> Result<Vec<Lectura>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;

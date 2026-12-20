@@ -6,16 +6,17 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+integraciones-api.workspace = true
+kernel.workspace = true
+plataforma.workspace = true
 sqlx.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 # La prueba de integración migra antes empresas y usuarios: la tabla apunta a `empresas.empresas` y a `usuarios.membresias`.
-kernel.workspace = true
-plataforma.workspace = true
 empresas-outbound.workspace = true
 usuarios-outbound.workspace = true
 tokio.workspace = true
-uuid.workspace = true
 
 [lints]
 workspace = true

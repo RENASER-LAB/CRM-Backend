@@ -1,12 +1,14 @@
 //! Estadísticas de Pixel con dos lectores de la misma base PostgreSQL de prueba.
 #![allow(clippy::unwrap_used)]
-use anuncios_api::{
-    CuentaAnunciosId, EstadoPixel, LeerDestinoMeta, LeerIntegracionMeta, MedirPixel, PedidoPixel, RecursoId,
-};
+use anuncios_api::{CuentaAnunciosId, EstadoPixel, LeerDestinoMeta, MedirPixel, PedidoPixel, RecursoId};
 use anuncios_application::LeerAnuncios;
 use anuncios_application::ServicioPixeles;
-use anuncios_application::pixel::{Conteo, FalloPixel, GuardarPixel, HistorialPixel, ReservaPixel};
-use anuncios_outbound::{EscrituraAnunciosPg, GraphPixel, LecturaAnunciosPg};
+use anuncios_application::pixel::{
+    Conteo, FalloPixel, GuardarPixel, HistorialPixel, LeerCuentaMeta, ReservaPixel,
+};
+use anuncios_outbound::{DestinosMetaPg, EscrituraAnunciosPg, GraphPixel, LecturaAnunciosPg};
+use integraciones_api::LeerCredencialMeta;
+use integraciones_outbound::CredencialesPg;
 use kernel::{EmpresaId, MarcaId};
 use plataforma::bd;
 use plataforma::cliente_http::{ClienteHttp, TopesHttp};
@@ -31,12 +33,21 @@ async fn base() -> Option<PgPool> {
         (empresas_outbound::migraciones(), empresas_outbound::ESQUEMA),
         (usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA),
         (archivos_outbound::migraciones(), archivos_outbound::ESQUEMA),
+        (
+            integraciones_outbound::migraciones(),
+            integraciones_outbound::ESQUEMA,
+        ),
         (anuncios_outbound::migraciones(), anuncios_outbound::ESQUEMA),
     ] {
         bd::migrar(&dueno, migrador, esquema).await.unwrap();
     }
     dueno.close().await;
     Some(bd::conectar(&url, 3).await.unwrap())
+}
+
+/// Los destinos de Meta con las credenciales de la misma base.
+fn destinos(pool: &PgPool) -> DestinosMetaPg<CredencialesPg> {
+    DestinosMetaPg::nuevo(pool.clone(), CredencialesPg::nuevo(pool.clone()))
 }
 
 /// Cada caso usa una empresa propia y dos Pixels para distinguir el elegido del predeterminado.
@@ -56,9 +67,18 @@ async fn sembrar(pool: &PgPool) -> (EmpresaId, CuentaAnunciosId, RecursoId, Recu
             .fetch_one(&mut *tx)
             .await
             .unwrap();
-    let integracion:Uuid=sqlx::query_scalar("INSERT INTO anuncios.integraciones(empresa_id,proveedor,tipo_token,id_externo,secreto_ref,conectada_por,estado,conectada_en)
+    let membresia: Uuid = sqlx::query_scalar(
+        "WITH rol AS (INSERT INTO usuarios.roles(empresa_id,nombre) VALUES($1,'Propio') RETURNING id)
+         INSERT INTO usuarios.membresias(empresa_id,usuario_id,rol_id,nombre) SELECT $1,$2,id,'Equipo' FROM rol RETURNING id",
+    )
+    .bind(empresa.valor())
+    .bind(usuario)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let integracion:Uuid=sqlx::query_scalar("INSERT INTO integraciones.integraciones(empresa_id,proveedor,tipo_token,id_externo,secreto_ref,conectada_por,estado,conectada_en)
         VALUES ($1,'meta','bisu','123','meta_b3_local',$2,'activa',now()) RETURNING id")
-        .bind(empresa.valor()).bind(usuario).fetch_one(&mut *tx).await.unwrap();
+        .bind(empresa.valor()).bind(membresia).fetch_one(&mut *tx).await.unwrap();
     let pixeles: Vec<Uuid> = sqlx::query_scalar(
         "INSERT INTO anuncios.recursos(empresa_id,tipo,nombre,texto,tiene_permiso)
         VALUES ($1,'pixel_meta','Uno','111',true),($1,'pixel_meta','Dos','222',true) RETURNING id",
@@ -204,7 +224,8 @@ async fn cuenta_pagina_y_pixel_de_la_empresa() {
     let Some(pool) = base().await else { return };
     let (empresa, cuenta, pixel, otro) = sembrar(&pool).await;
     let ajena = EmpresaId::desde(Uuid::now_v7());
-    let leer = LecturaAnunciosPg::nuevo(pool.clone());
+    let leer = destinos(&pool);
+    let credenciales = CredencialesPg::nuevo(pool.clone());
     assert_eq!(
         leer.destino_meta(empresa, cuenta, None)
             .await
@@ -222,14 +243,18 @@ async fn cuenta_pagina_y_pixel_de_la_empresa() {
         otro
     );
     assert_eq!(
-        leer.referencia_meta(empresa, "123").await.unwrap().as_deref(),
+        credenciales
+            .de_id_externo(empresa, "123")
+            .await
+            .unwrap()
+            .as_deref(),
         Some("meta_b3_local")
     );
-    assert!(leer.referencia_meta(ajena, "123").await.unwrap().is_none());
+    assert!(credenciales.de_id_externo(ajena, "123").await.unwrap().is_none());
     assert!(leer.destino_meta(ajena, cuenta, None).await.unwrap().is_none());
     assert!(leer.integrada(empresa, cuenta).await.unwrap().is_some());
     let mut tx = bd::transaccion_de(&pool, ajena).await.unwrap();
-    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM anuncios.integraciones WHERE empresa_id=$1")
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM integraciones.integraciones WHERE empresa_id=$1")
         .bind(empresa.valor())
         .fetch_one(&mut *tx)
         .await
@@ -237,13 +262,19 @@ async fn cuenta_pagina_y_pixel_de_la_empresa() {
     assert_eq!(n, 0);
     tx.commit().await.unwrap();
     let mut tx = bd::transaccion_de(&pool, empresa).await.unwrap();
-    sqlx::query("UPDATE anuncios.integraciones SET estado='revocada' WHERE empresa_id=$1")
+    sqlx::query("UPDATE integraciones.integraciones SET estado='revocada' WHERE empresa_id=$1")
         .bind(empresa.valor())
         .execute(&mut *tx)
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    assert!(leer.referencia_meta(empresa, "123").await.unwrap().is_none());
+    assert!(
+        credenciales
+            .de_id_externo(empresa, "123")
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert!(leer.destino_meta(empresa, cuenta, None).await.unwrap().is_none());
     assert!(leer.integrada(empresa, cuenta).await.unwrap().is_none());
 }
@@ -371,6 +402,7 @@ async fn la_marca_del_producto_limita_la_lectura_y_la_comprobacion() {
     .unwrap();
     let s = ServicioPixeles {
         repo: LecturaAnunciosPg::nuevo(pool.clone()),
+        destinos: destinos(&pool),
         guardar: EscrituraAnunciosPg::nuevo(pool),
         graph: GraphPixel::nuevo(cliente, String::new(), String::new()),
         empresas: (),
@@ -398,7 +430,7 @@ async fn la_marca_del_producto_limita_la_lectura_y_la_comprobacion() {
         }
     }
     assert!(
-        s.repo
+        s.destinos
             .destino_meta(empresa, cuenta, Some(compartido))
             .await
             .unwrap()

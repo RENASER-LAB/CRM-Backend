@@ -26,6 +26,10 @@ async fn base() -> Option<PgPool> {
             conversaciones_outbound::migraciones(),
             conversaciones_outbound::ESQUEMA,
         ),
+        (
+            integraciones_outbound::migraciones(),
+            integraciones_outbound::ESQUEMA,
+        ),
         (anuncios_outbound::migraciones(), anuncios_outbound::ESQUEMA),
     ] {
         bd::migrar(&dueno, migrador, esquema).await.unwrap();

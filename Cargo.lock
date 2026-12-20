@@ -83,6 +83,8 @@ dependencies = [
  "archivos-outbound",
  "empresas-api",
  "empresas-outbound",
+ "integraciones-api",
+ "integraciones-outbound",
  "kernel",
  "plataforma",
  "serde_json",
@@ -429,6 +431,7 @@ dependencies = [
  "eventos-outbound",
  "hex",
  "ia-api",
+ "integraciones-outbound",
  "kernel",
  "lol_html",
  "plataforma",
@@ -486,6 +489,7 @@ dependencies = [
  "captacion-application",
  "conversaciones-api",
  "eventos-api",
+ "integraciones-api",
  "kernel",
  "plataforma",
  "seguimiento-api",
@@ -2069,10 +2073,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "integraciones-api"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "uuid",
+]
+
+[[package]]
 name = "integraciones-outbound"
 version = "0.1.0"
 dependencies = [
  "empresas-outbound",
+ "integraciones-api",
  "kernel",
  "plataforma",
  "sqlx",

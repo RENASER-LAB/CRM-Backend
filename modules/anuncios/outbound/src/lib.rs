@@ -13,12 +13,13 @@ mod otros_modulos;
 mod pixel;
 
 pub use escritura::EscrituraAnunciosPg;
+pub use integracion::DestinosMetaPg;
 pub use lectura::LecturaAnunciosPg;
 pub use otros_modulos::{EmpresasPorApi, MarcasVisiblesDeUsuarios};
 
 use sqlx::migrate::Migrator;
 
-/// Las migraciones del módulo. Corren después de empresas (marcas), usuarios y archivos, a los que apuntan sus tablas.
+/// Las migraciones del módulo. Corren después de empresas (marcas), usuarios, archivos e integraciones, a los que apuntan sus tablas.
 pub fn migraciones() -> Migrator {
     sqlx::migrate!("./migrations")
 }

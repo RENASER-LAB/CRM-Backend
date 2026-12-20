@@ -84,6 +84,7 @@ members = [
     "modules/webhooks/inbound",
     "modules/webhooks/application",
     "modules/webhooks/outbound",
+    "modules/integraciones/api",
     "modules/integraciones/outbound",
     "apps/api",
     "architecture-tests",
@@ -226,6 +227,7 @@ webhooks-domain = { path = "modules/webhooks/domain" }
 webhooks-inbound = { path = "modules/webhooks/inbound" }
 webhooks-application = { path = "modules/webhooks/application" }
 webhooks-outbound = { path = "modules/webhooks/outbound" }
+integraciones-api = { path = "modules/integraciones/api" }
 integraciones-outbound = { path = "modules/integraciones/outbound" }
 generador-domain = { path = "modules/generador/domain" }
 generador-application = { path = "modules/generador/application" }

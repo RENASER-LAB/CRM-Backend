@@ -138,16 +138,6 @@ pub trait LeerDestinoMeta: Send + Sync {
     ) -> impl Future<Output = Result<Option<DestinoMeta>, ErrorAlmacen>> + Send;
 }
 
-/// Consulta interna para el procesador de Lead Ads, después de verificar el aviso.
-pub trait LeerIntegracionMeta: Send + Sync {
-    /// La referencia de la página dentro de la empresa, si su integración sigue activa.
-    fn referencia_meta(
-        &self,
-        empresa: EmpresaId,
-        pagina: &str,
-    ) -> impl Future<Output = Result<Option<String>, ErrorAlmacen>> + Send;
-}
-
 /// Eventos que verifican la entrada en la página aprobada. El instante de aprobación se expresa en µs Unix.
 pub struct PedidoPixel {
     pub marca_producto: MarcaId,

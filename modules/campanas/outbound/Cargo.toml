@@ -41,6 +41,7 @@ conversaciones-outbound.workspace = true
 ventas-outbound.workspace = true
 eventos-outbound.workspace = true
 anuncios-outbound.workspace = true
+integraciones-outbound.workspace = true
 
 [lints]
 workspace = true

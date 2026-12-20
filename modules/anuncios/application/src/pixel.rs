@@ -89,13 +89,17 @@ pub trait Estadisticas: Send + Sync {
     ) -> impl Future<Output = Result<Vec<PixelDisponible>, FalloPixel>> + Send;
 }
 
-pub trait HistorialPixel: Send + Sync {
+/// La cuenta con su credencial vigente. Aparte del historial porque la credencial es de integraciones.
+pub trait LeerCuentaMeta: Send + Sync {
     /// Cuenta para descubrir Pixels, incluso cuando todavía no se eligió el predeterminado.
     fn integrada(
         &self,
         empresa: EmpresaId,
         cuenta: CuentaAnunciosId,
     ) -> impl Future<Output = Result<Option<CuentaMeta>, ErrorAlmacen>> + Send;
+}
+
+pub trait HistorialPixel: Send + Sync {
     /// Lee los conteos recientes del Pixel.
     fn historial(
         &self,
@@ -127,21 +131,23 @@ pub trait ConsultasPixel: Send + Sync {
     ) -> impl Future<Output = Result<Vec<PixelDisponible>, ErrorAnuncios>> + Send;
 }
 
-pub struct ServicioPixeles<L, G, S, E, M> {
+pub struct ServicioPixeles<L, D, G, S, E, M> {
     pub repo: L,
+    /// Resuelve la cuenta y su credencial de Meta.
+    pub destinos: D,
     pub guardar: G,
     pub graph: S,
     pub empresas: E,
     pub marcas: M,
 }
 
-impl<L: LeerDestinoMeta + HistorialPixel, G: GuardarPixel, S: Estadisticas, E: Send + Sync, M: Send + Sync>
-    MedirPixel for ServicioPixeles<L, G, S, E, M>
+impl<L: HistorialPixel, D: LeerDestinoMeta, G: GuardarPixel, S: Estadisticas, E: Send + Sync, M: Send + Sync>
+    MedirPixel for ServicioPixeles<L, D, G, S, E, M>
 {
     /// Antes de reservar o consultar el historial, exige un Pixel compartido o de la marca del producto.
     async fn medir(&self, pedido: PedidoPixel) -> Result<(EstadoPixel, bool), ErrorAlmacen> {
         let Some(destino) = self
-            .repo
+            .destinos
             .destino_meta(pedido.empresa, pedido.cuenta, pedido.pixel)
             .await?
         else {
@@ -173,11 +179,12 @@ impl<L: LeerDestinoMeta + HistorialPixel, G: GuardarPixel, S: Estadisticas, E: S
 
 impl<
     L: LeerAnuncios + HistorialPixel,
+    D: LeerCuentaMeta,
     G: GuardarPixel,
     S: Estadisticas,
     E: ConsultaEmpresa,
     M: LeerMarcasVisibles,
-> ConsultasPixel for ServicioPixeles<L, G, S, E, M>
+> ConsultasPixel for ServicioPixeles<L, D, G, S, E, M>
 {
     /// Primero autoriza la cuenta, luego restringe la lectura a la marca del Pixel.
     async fn lecturas(
@@ -233,7 +240,7 @@ impl<
             decidir(&self.empresas, &self.marcas, actor, empresa, permiso, true, None).await?;
         }
         let cuenta = self
-            .repo
+            .destinos
             .integrada(empresa, cuenta)
             .await?
             .ok_or(ErrorAnuncios::NoExiste)?;

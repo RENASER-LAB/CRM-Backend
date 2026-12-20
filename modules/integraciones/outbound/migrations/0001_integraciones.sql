@@ -3,8 +3,8 @@
 -- autorización de una empresa en Meta o TikTok. Depende de empresas.empresas y usuarios.membresias: corre después de empresas y
 -- usuarios. Una migración ya fusionada no se edita.
 --
--- El token NUNCA va en la base: `secreto_ref` dice dónde está guardado. En esta fase nadie escribe esta tabla ni lee `secreto_ref`
--- (publicar es simulado); la llenará la spec de las cuentas reales. Por eso crm_app solo puede leer e insertar, y cambiar el estado
+-- El token NUNCA va en la base: `secreto_ref` dice dónde está guardado. Publicar es simulado y no lo lee; la lectura de
+-- Pixels y de Lead Ads (spec 024) lo lee por integraciones-api. La llenará la spec de las cuentas reales. Por eso crm_app solo puede leer e insertar, y cambiar el estado
 -- y las fechas de verificación; sin DELETE (borrar es revocar, y queda el rastro).
 --
 -- Diferencias con el diseño: se agregan CHECK que el diseño no escribe (textos no vacíos y `expira_en` posterior a `conectada_en`).

@@ -1,32 +1,14 @@
 -- Módulo anuncios (spec 024, T1; ARCH-04): su esquema y su propio registro de migraciones (anuncios._sqlx_migrations). Corre
--- después de empresas (marcas), usuarios y archivos, a los que apuntan sus tablas.
+-- después de empresas (marcas), usuarios, archivos e integraciones, a los que apuntan sus tablas.
 --
--- Tablas del diseño (docs/bd/bd.sql): integraciones, cuentas_anuncios y recursos, con las columnas del plan §4.3 y cada relación
+-- Tablas del diseño (docs/bd/bd.sql): cuentas_anuncios y recursos, con las columnas del plan §4.3 y cada relación
 -- como clave foránea real; más pixel_conteos (la segunda tabla fuera del diseño, aprobada por el dueño el 2026-12-17) y la
 -- auditoría del módulo. Cambios contra el diseño, cada uno con su porqué en el plan:
---   * quien actúa (`conectada_por`) apunta a usuarios.usuarios (id), la convención del proyecto, no a membresías;
+--   * la autorización de Meta o TikTok es la tabla del módulo integraciones (spec 023); aquí solo se apunta a ella;
 --   * cuentas_anuncios.pixel_recurso_id: el Pixel por defecto de la cuenta (un recurso `pixel_meta`);
 --   * recursos: `tipo` suma ponente, testimonio, cifra, video, referencia y pixel_meta; más padre_id, detalle, url y
 --     leyendo_hasta (el cerrojo de la lectura de un Pixel), y un índice único parcial para no registrar dos veces un Pixel.
 CREATE SCHEMA IF NOT EXISTS anuncios;
-
-CREATE TABLE anuncios.integraciones (
-    id            uuid        PRIMARY KEY DEFAULT uuidv7(),
-    empresa_id    uuid        NOT NULL CONSTRAINT integraciones_empresa REFERENCES empresas.empresas (id),
-    proveedor     text        NOT NULL CHECK (proveedor IN ('meta', 'tiktok')),
-    tipo_token    text        NOT NULL CHECK (tipo_token IN ('bisu', 'usuario', 'tiktok_usuario')),
-    id_externo    text        NOT NULL CHECK (char_length(id_externo) BETWEEN 1 AND 100),
-    -- Dónde está el token (una referencia a un secreto), nunca el token: no sale por la API ni a la auditoría.
-    secreto_ref   text        NOT NULL CHECK (char_length(secreto_ref) BETWEEN 1 AND 300),
-    conectada_por uuid        NOT NULL CONSTRAINT integraciones_conectada_por REFERENCES usuarios.usuarios (id),
-    estado        text        NOT NULL CHECK (estado IN ('activa', 'por_renovar', 'vencida', 'revocada')),
-    expira_en     timestamptz,
-    verificada_en timestamptz,
-    conectada_en  timestamptz NOT NULL,
-    CONSTRAINT integraciones_de_empresa UNIQUE (empresa_id, id),
-    CONSTRAINT integraciones_unica UNIQUE (empresa_id, proveedor, id_externo)
-);
-CREATE INDEX integraciones_por_quien ON anuncios.integraciones (empresa_id, conectada_por);
 
 -- La biblioteca de la marca: Pixels, ponentes, fotos, testimonios, cifras y textos. `texto` es el id de Meta en un pixel_meta y
 -- `detalle`, su nombre.
@@ -74,7 +56,7 @@ CREATE TABLE anuncios.cuentas_anuncios (
     -- Global en el diseño: solo identificadores (una cuenta de Meta es de una sola empresa).
     CONSTRAINT cuentas_anuncios_unica UNIQUE (plataforma, id_externo),
     CONSTRAINT cuentas_anuncios_integracion FOREIGN KEY (empresa_id, integracion_id)
-        REFERENCES anuncios.integraciones (empresa_id, id),
+        REFERENCES integraciones.integraciones (empresa_id, id),
     CONSTRAINT cuentas_anuncios_pixel FOREIGN KEY (empresa_id, pixel_recurso_id)
         REFERENCES anuncios.recursos (empresa_id, id)
 );
@@ -119,7 +101,7 @@ CREATE INDEX auditoria_por_empresa ON anuncios.auditoria (empresa_id, creado_en 
 DO $$
 DECLARE tabla text;
 BEGIN
-    FOREACH tabla IN ARRAY ARRAY['integraciones', 'recursos', 'cuentas_anuncios', 'pixel_conteos', 'auditoria'] LOOP
+    FOREACH tabla IN ARRAY ARRAY['recursos', 'cuentas_anuncios', 'pixel_conteos', 'auditoria'] LOOP
         EXECUTE format('ALTER TABLE anuncios.%I ENABLE ROW LEVEL SECURITY', tabla);
         EXECUTE format('ALTER TABLE anuncios.%I FORCE ROW LEVEL SECURITY', tabla);
         EXECUTE format(
@@ -132,7 +114,6 @@ END $$;
 
 -- Mínimo privilegio: crm_app no es dueño, no apaga la seguridad por fila y no borra nada. Solo cambia las columnas que se editan.
 GRANT USAGE ON SCHEMA anuncios TO crm_app;
-GRANT SELECT, INSERT, UPDATE (estado, expira_en, verificada_en) ON anuncios.integraciones TO crm_app;
 GRANT SELECT, INSERT, UPDATE (nombre, texto, detalle, url, tiene_permiso, permiso_vence_el, archivo_id, leyendo_hasta)
     ON anuncios.recursos TO crm_app;
 GRANT SELECT, INSERT, UPDATE (nombre, estado, integracion_id, pixel_recurso_id) ON anuncios.cuentas_anuncios TO crm_app;

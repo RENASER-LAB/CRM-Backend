@@ -12,6 +12,7 @@ anuncios-api.workspace = true
 anuncios-application.workspace = true
 anuncios-domain.workspace = true
 empresas-api.workspace = true
+integraciones-api.workspace = true
 usuarios-api.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
@@ -22,6 +23,7 @@ uuid.workspace = true
 empresas-outbound.workspace = true
 usuarios-outbound.workspace = true
 archivos-outbound.workspace = true
+integraciones-outbound.workspace = true
 tokio.workspace = true
 
 [lints]

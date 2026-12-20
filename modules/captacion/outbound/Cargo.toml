@@ -14,6 +14,7 @@ kernel.workspace = true
 captacion-application.workspace = true
 campanas-api.workspace = true
 eventos-api.workspace = true
+integraciones-api.workspace = true
 seguimiento-api.workspace = true
 conversaciones-api.workspace = true
 webhooks-api.workspace = true

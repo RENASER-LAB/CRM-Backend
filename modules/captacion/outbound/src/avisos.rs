@@ -1,8 +1,8 @@
 //! Lead Ads (024-R32). La página y el formulario vienen del aviso firmado, la campaña de Graph
 //! y la autorización para contactar de la declaración guardada por la propia empresa.
 
-use anuncios_api::LeerIntegracionMeta;
 use campanas_api::{FormularioMeta, RegistroMeta};
+use integraciones_api::LeerCredencialMeta;
 use plataforma::cliente_http::ClienteHttp;
 use seguimiento_api::{
     ConsentimientoLanding, ErrorRegistro, RegistrarDesdeLanding, RegistroLanding, ViaLead,
@@ -16,7 +16,7 @@ use webhooks_api::{Aviso, FinDeAviso, ProcesadorDeAvisos};
 pub struct LeadAds<C, S, A> {
     pub campanas: Arc<C>,
     pub seguimiento: Arc<S>,
-    pub anuncios: A,
+    pub integraciones: A,
     pub http: ClienteHttp,
     pub base: String,
     pub referencia: String,
@@ -111,7 +111,7 @@ impl Lead {
     }
 }
 
-impl<C: RegistroMeta, S: RegistrarDesdeLanding, A: LeerIntegracionMeta> LeadAds<C, S, A> {
+impl<C: RegistroMeta, S: RegistrarDesdeLanding, A: LeerCredencialMeta> LeadAds<C, S, A> {
     /// Consulta al simulador sin conexión a PostgreSQL reservada y exige el mismo lead y formulario.
     async fn consultar(&self, id: &str, formulario: &str) -> Result<Lead, FinDeAviso> {
         if plataforma::config::MetaLocal::origen(&self.base).is_none() || self.token.is_empty() {
@@ -149,8 +149,8 @@ impl<C: RegistroMeta, S: RegistrarDesdeLanding, A: LeerIntegracionMeta> LeadAds<
             return Err(INVALIDO);
         }
         let referencia = self
-            .anuncios
-            .referencia_meta(aviso.empresa, &pagina)
+            .integraciones
+            .de_id_externo(aviso.empresa, &pagina)
             .await
             .map_err(|_| ALMACEN)?;
         if referencia.as_deref() != Some(self.referencia.as_str()) || self.referencia.is_empty() {
@@ -179,7 +179,7 @@ impl<C: RegistroMeta, S: RegistrarDesdeLanding, A: LeerIntegracionMeta> LeadAds<
     }
 }
 
-impl<C: RegistroMeta, S: RegistrarDesdeLanding, A: LeerIntegracionMeta> ProcesadorDeAvisos
+impl<C: RegistroMeta, S: RegistrarDesdeLanding, A: LeerCredencialMeta> ProcesadorDeAvisos
     for LeadAds<C, S, A>
 {
     /// El trabajador recibe únicamente el resultado, sin la respuesta de Graph ni datos de la persona.

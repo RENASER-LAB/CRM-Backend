@@ -345,6 +345,7 @@ pub fn servicios_de_campanas(
     let (avisos, receptor_meta) = meta::rutas(pool, empresas, local);
     let pixeles = Arc::new(anuncios_application::ServicioPixeles {
         repo: LecturaAnunciosPg::nuevo(pool.clone()),
+        destinos: meta::destinos(pool),
         guardar: EscrituraAnunciosPg::nuevo(pool.clone()),
         graph: anuncios_outbound::GraphPixel::nuevo(
             http.clone(),
