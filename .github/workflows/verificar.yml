@@ -65,6 +65,10 @@ jobs:
           cargo audit --version | grep -qx "cargo-audit-audit $AUDIT_VERSION"
           cargo deny --version | grep -qx "cargo-deny $DENY_VERSION"
 
+      # Studios (spec 041) monta un video de verdad en sus pruebas: hacen falta FFmpeg y una fuente para los subtítulos.
+      - name: FFmpeg y fuentes para las pruebas de Studios
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core
+
       - name: Verificación completa (con PostgreSQL 18 en Docker)
         run: scripts/verificar.sh
 
