@@ -20,10 +20,11 @@ use uuid::Uuid;
 /// Fija `app.trabajador`, que es lo que lee la política `del_trabajador_*` de los destinos.
 const SQL_TRABAJADOR: &str = "SELECT set_config('app.trabajador', 'publicaciones', true)";
 
-/// Las columnas de un destino reclamado.
+/// Las columnas de un destino reclamado. La versión de la fila (`xmin`) identifica la toma, como en la cola de vectores de `ia`:
+/// se usa una sola vez, al registrar, nunca como id permanente.
 macro_rules! reclamado {
     () => {
-        "empresa_id, id, publicacion_id, canal_id, ubicacion, intentos"
+        "empresa_id, id, publicacion_id, canal_id, ubicacion, intentos, xmin::text::bigint AS version"
     };
 }
 
@@ -56,13 +57,13 @@ const SQL_PIEZA: &str =
 const SQL_LAMINAS: &str = "SELECT archivo_id FROM publicaciones.publicacion_laminas
     WHERE empresa_id = $1 AND publicacion_id = $2 ORDER BY orden";
 
-/// Registra el estado nuevo solo si seguía en `desde`; publicada guarda su hora; el arriendo se suelta.
+/// Registra el estado nuevo solo si seguía en `desde` y nadie tocó la fila desde que se leyó; publicada guarda su hora; el arriendo se suelta.
 const SQL_REGISTRAR: &str = "UPDATE publicaciones.publicacion_destinos
     SET estado = $4, actualizado_en = $5, id_externo = coalesce($6, id_externo), enlace = coalesce($7, enlace),
         detalle = $8, error = $9, siguiente_intento_en = $10, arrendado_hasta = NULL,
         publicada_en = CASE WHEN $4 = 'publicada' THEN $5 ELSE publicada_en END,
         intentos = greatest(intentos - CASE WHEN $11 THEN 1 ELSE 0 END, 0)
-    WHERE empresa_id = $1 AND id = $2 AND estado = $3
+    WHERE empresa_id = $1 AND id = $2 AND estado = $3 AND xmin::text::bigint = $12
     RETURNING intentos";
 
 /// El intento, con su número.
@@ -143,6 +144,7 @@ struct FilaReclamada {
     canal_id: Uuid,
     ubicacion: String,
     intentos: i16,
+    version: i64,
 }
 
 impl FilaReclamada {
@@ -156,6 +158,7 @@ impl FilaReclamada {
             ubicacion: Ubicacion::desde_texto(&self.ubicacion)
                 .map_err(|_| ErrorAlmacen::Interno("ubicación desconocida en la base".into()))?,
             intentos: u16::try_from(self.intentos).unwrap_or(0),
+            version: self.version,
         })
     }
 }
@@ -248,6 +251,7 @@ impl ColaSalidas for ColaSalidasPg {
             .bind(r.error.as_deref())
             .bind(r.siguiente_intento_en)
             .bind(r.descontar_intento)
+            .bind(r.version)
             .fetch_optional(&mut *tx)
             .await
             .map_err(error_almacen)?;

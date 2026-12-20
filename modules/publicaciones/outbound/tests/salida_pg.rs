@@ -507,6 +507,7 @@ async fn registrar_guarda_el_estado_el_intento_y_la_auditoria_y_solo_si_no_cambi
     let registro = |desde, hacia, error: Option<&str>| Registro {
         empresa: e,
         destino: d,
+        version: tomado.version,
         desde,
         hacia,
         ahora,
@@ -556,6 +557,93 @@ async fn registrar_guarda_el_estado_el_intento_y_la_auditoria_y_solo_si_no_cambi
             vista.destinos[0].error.as_deref()
         ),
         ("fallida", Some("rechazada"))
+    );
+}
+
+/// Un registro mínimo del destino leído en `r`, sin intento.
+fn cierre(
+    r: &DestinoReclamado,
+    desde: EstadoDestino,
+    hacia: EstadoDestino,
+    ahora: OffsetDateTime,
+) -> Registro {
+    Registro {
+        empresa: r.empresa,
+        destino: r.destino,
+        version: r.version,
+        desde,
+        hacia,
+        ahora,
+        id_externo: (hacia == EstadoDestino::Publicada).then(|| "sim-1".into()),
+        enlace: None,
+        detalle: None,
+        error: None,
+        siguiente_intento_en: (hacia == EstadoDestino::Reintento).then_some(ahora),
+        descontar_intento: false,
+        intento: None,
+        auditoria: evento(r.empresa, "publicar", r.destino.valor()),
+    }
+}
+
+// Aceptación: 023-R12 (issue #91)
+#[tokio::test]
+async fn una_respuesta_o_una_recuperacion_atrasada_no_pisa_la_toma_de_otro() {
+    use EstadoDestino::{Publicada, Publicando, Reintento, SinConfirmar};
+    let Some(pool) = pool_migrado().await else { return };
+    let _turno = TURNO_DEL_TRABAJADOR.lock().await;
+    let cola = ColaSalidasPg::nuevo(pool.clone());
+    let ahora = OffsetDateTime::now_utc();
+    let (e, p, _, destinos) = escenario(&pool, ahora).await;
+    EscrituraSalidaPg::nuevo(pool.clone())
+        .aprobar(aprobacion(e, p, ahora, ahora, &destinos))
+        .await
+        .unwrap();
+    let d = destinos[0].id;
+    let cuando = ahora + time::Duration::days(3650);
+    let a = reclamar_el_mio(&cola, cuando, d).await.unwrap();
+    // El arriendo de A vence: se recupera, se verifica que no salió y vuelve a la cola.
+    let tarde = cuando + time::Duration::minutes(2);
+    let vencidos = cola.arriendos_vencidos(tarde, 1000).await.unwrap();
+    let vencido = vencidos.into_iter().find(|v| v.destino == d).unwrap();
+    assert!(
+        cola.registrar(cierre(&vencido, Publicando, SinConfirmar, tarde))
+            .await
+            .unwrap()
+    );
+    let dudosos = cola.por_verificar(tarde, 1000).await.unwrap();
+    let dudoso = dudosos.into_iter().find(|v| v.destino == d).unwrap();
+    assert!(
+        cola.registrar(cierre(&dudoso, SinConfirmar, Reintento, tarde))
+            .await
+            .unwrap()
+    );
+    let b = reclamar_el_mio(&cola, tarde, d).await.unwrap();
+    let auditadas = cuantas(&pool, e, "auditoria").await;
+
+    assert!(
+        !cola
+            .registrar(cierre(&a, Publicando, Publicada, tarde))
+            .await
+            .unwrap(),
+        "la respuesta de A"
+    );
+    assert!(
+        !cola
+            .registrar(cierre(&vencido, Publicando, SinConfirmar, tarde))
+            .await
+            .unwrap(),
+        "la recuperación"
+    );
+    assert_eq!(
+        cuantas(&pool, e, "auditoria").await,
+        auditadas,
+        "sin rastro de lo que no pasó"
+    );
+    assert!(
+        cola.registrar(cierre(&b, Publicando, Publicada, tarde))
+            .await
+            .unwrap(),
+        "B sigue siendo el dueño"
     );
 }
 

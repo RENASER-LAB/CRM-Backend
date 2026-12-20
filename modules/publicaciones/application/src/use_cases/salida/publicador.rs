@@ -159,6 +159,7 @@ where
             .registrar(Registro {
                 empresa: d.empresa,
                 destino: d.destino,
+                version: d.version,
                 desde,
                 hacia: salida.hacia,
                 ahora,

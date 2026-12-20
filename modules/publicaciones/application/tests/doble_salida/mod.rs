@@ -432,6 +432,7 @@ impl ColaFalsa {
             },
             ubicacion: Ubicacion::Feed,
             intentos: 0,
+            version: 1,
         };
         let pieza = PiezaParaPublicar {
             estado,

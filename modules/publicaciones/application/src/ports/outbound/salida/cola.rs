@@ -23,6 +23,8 @@ pub struct DestinoReclamado {
     pub ubicacion: Ubicacion,
     /// Intentos hechos, contando el que empieza al reclamar.
     pub intentos: u16,
+    /// La versión de la fila al leerla: quien registra con una anterior ya no es dueño del destino.
+    pub version: i64,
 }
 
 /// Lo que sale a la red, leído con la empresa fijada.
@@ -49,6 +51,8 @@ pub struct IntentoNuevo {
 pub struct Registro {
     pub empresa: EmpresaId,
     pub destino: DestinoId,
+    /// La de [`DestinoReclamado`]: una respuesta atrasada no pisa lo que hizo otra toma.
+    pub version: i64,
     pub desde: EstadoDestino,
     pub hacia: EstadoDestino,
     pub ahora: OffsetDateTime,
@@ -98,7 +102,8 @@ pub trait ColaSalidas: Send + Sync {
         publicacion: PublicacionId,
     ) -> impl Future<Output = Result<Option<PiezaParaPublicar>, ErrorAlmacen>> + Send;
 
-    /// Registra el cambio con su intento y su auditoría en una transacción; `false` si el destino ya no estaba en `desde`.
+    /// Registra el cambio con su intento y su auditoría en una transacción; `false` si el destino ya no
+    /// estaba en `desde` o si otro lo cambió después de leerlo.
     fn registrar(&self, r: Registro) -> impl Future<Output = Result<bool, ErrorAlmacen>> + Send;
 
     /// Los `sin_confirmar` sin cambios desde antes de `hasta` (la espera para verificar), hasta `limite`.
