@@ -23,6 +23,9 @@ pub use lectura::{
     PreguntaDeCompra, ProductoDeLista,
 };
 pub use marcas::LeerMarcasVisibles;
-pub use pagina::{EnlaceAbierto, LeerDatosDeCobro, LeerEnlacePorCodigo, LeerNombreDeMarca};
+pub use pagina::{
+    EnlaceAbierto, LeerDatosDeCobro, LeerEnlacePorCodigo, LeerNombreDeMarca, LimiteDelPedido,
+    NuevaPaginaDePago,
+};
 pub use reloj::Reloj;
 pub use separacion::SeparacionDelPedido;

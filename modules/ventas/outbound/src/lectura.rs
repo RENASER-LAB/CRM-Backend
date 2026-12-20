@@ -29,6 +29,11 @@ impl LecturaVentasPg {
     pub fn nuevo(pool: PgPool) -> Self {
         Self { pool }
     }
+
+    /// El pool, para las lecturas que viven en otro archivo del módulo.
+    pub(crate) fn pool(&self) -> &PgPool {
+        &self.pool
+    }
 }
 
 /// Las cifras de un ítem tal como las suma la base.

@@ -19,7 +19,7 @@ use ventas_application::{
 };
 use ventas_domain::{
     CodigoDePago, CuentaBancaria, CuentaYape, DatosDeCobro, EstadoPago, ItemPedido, MedioCobro, Moneda,
-    Monto, Pago, Pedido, Via,
+    Monto, Pedido,
 };
 
 const PNG: [u8; 12] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0];
@@ -222,22 +222,6 @@ fn captura() -> CapturaDePagina {
     }
 }
 
-/// Entra por pasarela un pago aprobado al pedido.
-async fn entra_un_pago(a: &ConEnlace, centimos: i64) {
-    let objetivo = Objetivo::Pedido(a.pedido);
-    a.memoria
-        .sobre_pedido(&Autor::sistema(), empresa(), objetivo, |_, id| {
-            Ok(Cambio::PagoRegistrado {
-                pago: Pago::recibir(id, Via::Niubiz, pen(centimos), ahora()),
-                enlace: None,
-                id_externo: None,
-                comprobante: None,
-            })
-        })
-        .await
-        .unwrap();
-}
-
 /// Cuántos pagos y cuántas imágenes quedaron.
 fn guardado(p: &Pagina) -> (usize, usize) {
     let a = p.almacen();
@@ -409,7 +393,7 @@ async fn solo_hay_una_captura_en_revision_aunque_lleguen_dos_a_la_vez() {
 async fn sin_monto_escrito_registra_lo_que_la_pagina_cobraba_y_no_lo_que_decia_el_enlace() {
     let p = pagina().await;
     let a = p.almacen();
-    entra_un_pago(a, 14_000).await;
+    a.memoria.con_pago_aprobado(a.pedido, 14_000);
     assert_eq!(p.ver(&codigo()).await.unwrap().por_pagar_centimos, 14_000);
     p.subir_captura(&codigo(), captura()).await.unwrap();
     assert_eq!(a.memoria.pedido(a.pedido).pagos[1].monto(), pen(14_000));
@@ -419,7 +403,7 @@ async fn sin_monto_escrito_registra_lo_que_la_pagina_cobraba_y_no_lo_que_decia_e
 async fn si_el_pedido_se_paga_mientras_tanto_la_captura_no_entra() {
     // Quien leyó la página antes de que se aprobara el total no deja un pago de más.
     let p = pagina_en(Some(EstadoEmpresa::Activa), |a| a.lectura_vieja = true).await;
-    entra_un_pago(p.almacen(), 28_000).await;
+    p.almacen().memoria.con_pago_aprobado(p.almacen().pedido, 28_000);
     assert_eq!(
         p.subir_captura(&codigo(), captura()).await,
         Err(ErrorVentas::dato("enlace", "ya está pagado").into())

@@ -4,7 +4,7 @@
 use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
 use std::future::Future;
 use time::OffsetDateTime;
-use ventas_api::{EnlacePagoId, PedidoId};
+use ventas_api::{EnlacePagoId, ItemPedidoId, PedidoId};
 use ventas_domain::{CodigoDePago, DatosDeCobro, EstadoPedido, Monto};
 
 /// Un enlace encontrado por su código, con las cifras de su pedido. Es una fila de lectura, no una entidad.
@@ -56,4 +56,22 @@ pub trait LeerNombreDeMarca: Send + Sync {
         empresa: EmpresaId,
         marca: MarcaId,
     ) -> impl Future<Output = Result<Option<String>, ErrorAlmacen>> + Send;
+}
+
+/// Crear el código de una página nueva y saber en qué dirección se abre.
+pub trait NuevaPaginaDePago: Send + Sync {
+    /// Un código al azar que no se puede adivinar; cada llamada da uno distinto.
+    fn codigo(&self) -> Result<CodigoDePago, ErrorAlmacen>;
+    /// La dirección pública de la página de ese código.
+    fn direccion(&self, codigo: &CodigoDePago) -> String;
+}
+
+/// Hasta cuándo se puede pagar un pedido. El límite es de la inscripción, que es de eventos.
+pub trait LimiteDelPedido: Send + Sync {
+    /// El límite de pago de la inscripción de esos ítems; `None` si no son de un evento o no tiene límite.
+    fn limite_de_pago(
+        &self,
+        empresa: EmpresaId,
+        items: &[ItemPedidoId],
+    ) -> impl Future<Output = Result<Option<OffsetDateTime>, ErrorAlmacen>> + Send;
 }

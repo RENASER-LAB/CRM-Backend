@@ -19,4 +19,4 @@ pub use comandos::ServicioComandosVentas;
 pub use consultas::ServicioConsultasVentas;
 pub use error::ErrorServicioVentas;
 pub use listas::ServicioListasVentas;
-pub use pagina::{ServicioCapturasDePagina, ServicioPaginaDePago};
+pub use pagina::{ServicioCapturasDePagina, ServicioEnlacesDePagina, ServicioPaginaDePago};

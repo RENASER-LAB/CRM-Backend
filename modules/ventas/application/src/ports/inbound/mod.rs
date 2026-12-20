@@ -10,4 +10,4 @@ pub use comandos::{
     DatosReembolso, MontoDelEnlace, Revision,
 };
 pub use consultas::ConsultasVentas;
-pub use pagina::{CapturaDePagina, CapturaPublica, PaginaPublica};
+pub use pagina::{CapturaDePagina, CapturaPublica, DatosEnlaceDePagina, EnlacesDePagina, PaginaPublica};

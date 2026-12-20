@@ -16,7 +16,7 @@ use ventas_application::ports::outbound::{
     ProductoDeLista, ReembolsoCargado, Reloj, ResolverPedido, SeparacionDelPedido,
 };
 use ventas_domain::{
-    Captura, ErrorVentas, EstadoPago, EstadoPedido, Moneda, Monto, Pago, Pedido, Producto, TipoProducto,
+    Captura, ErrorVentas, EstadoPago, EstadoPedido, Moneda, Monto, Pago, Pedido, Producto, TipoProducto, Via,
 };
 
 /// La hora fija de las pruebas: 2026-12-16 10:00 en Lima.
@@ -120,6 +120,15 @@ impl Memoria {
         let id = ProductoId::desde(Self::id(&mut e));
         e.productos.insert(id, producto);
         id
+    }
+
+    /// Entra por pasarela un pago ya aprobado al pedido.
+    pub fn con_pago_aprobado(&self, pedido: PedidoId, centimos: i64) {
+        let mut e = self.estado.lock().unwrap();
+        let id = Self::id(&mut e);
+        let p = e.pedidos.get_mut(&pedido).unwrap();
+        let monto = Monto::nuevo(centimos, p.pedido.moneda()).unwrap();
+        p.pagos.push(Pago::recibir(id, Via::Niubiz, monto, ahora()));
     }
 
     /// Las anotaciones de auditoría, en orden.

@@ -1,11 +1,14 @@
-//! La página de pago de un enlace (spec 029), sin sesión: verla (`consultas`) y subir la captura (`comandos`). La empresa sale del
+//! La página de pago de un enlace (spec 029), que el equipo crea (`enlaces`) y la persona abre sin sesión para verla
+//! (`consultas`) y subir su captura (`comandos`). Al abrirla, la empresa sale del
 //! código, nunca de quien pide. Aquí está lo que comparten: abrir el enlace y decidir cómo está su página.
 
 mod comandos;
 mod consultas;
+mod enlaces;
 
 pub use comandos::ServicioCapturasDePagina;
 pub use consultas::ServicioPaginaDePago;
+pub use enlaces::ServicioEnlacesDePagina;
 
 use super::acceso::estado_empresa;
 use super::error::ErrorServicioVentas;

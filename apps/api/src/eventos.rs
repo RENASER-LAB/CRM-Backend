@@ -15,7 +15,7 @@ use eventos_outbound::{
     CambioDeProducto, ContactosPorApi, EmpresasPorApi, EscrituraEventosPg, LecturaEventosPg,
     MarcasVisiblesDeUsuarios, OfertasVencidasPg, RelojDelSistema, SinPlantillasAsignadas,
     VentasEnTransaccion, VentasPorApi, cancelar_inscripciones_de_items, confirmar_inscripciones_de_items,
-    separacion_de_items,
+    limite_de_pago_de_items, separacion_de_items,
 };
 use kernel::{Autor, ContactoId, EmpresaId, ErrorAlmacen};
 use sqlx::{PgConnection, PgPool};
@@ -26,7 +26,7 @@ use ventas_api::{
     ProductoId,
 };
 use ventas_application::ServicioConsultasVentas;
-use ventas_application::ports::outbound::SeparacionDelPedido;
+use ventas_application::ports::outbound::{LimiteDelPedido, SeparacionDelPedido};
 use ventas_outbound::{AlCambiarPedido, CambioDePedido, LecturaVentasPg, TipoDeCambio};
 
 /// Lo que eventos le pide a ventas dentro de su transacción, con las funciones de `ventas-outbound` que reciben esa conexión.
@@ -123,6 +123,18 @@ impl SeparacionDelPedido for SeparacionDeEventos {
     ) -> Result<Option<u8>, ErrorAlmacen> {
         let items: Vec<Uuid> = items.iter().map(|i| i.valor()).collect();
         separacion_de_items(&self.0, empresa, &items).await
+    }
+}
+
+impl LimiteDelPedido for SeparacionDeEventos {
+    /// El límite de pago de la inscripción de esos ítems: lo da [`limite_de_pago_de_items`].
+    async fn limite_de_pago(
+        &self,
+        empresa: EmpresaId,
+        items: &[ItemPedidoId],
+    ) -> Result<Option<time::OffsetDateTime>, ErrorAlmacen> {
+        let items: Vec<Uuid> = items.iter().map(|i| i.valor()).collect();
+        limite_de_pago_de_items(&self.0, empresa, &items).await
     }
 }
 
