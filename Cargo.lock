@@ -2077,6 +2077,7 @@ name = "integraciones-api"
 version = "0.1.0"
 dependencies = [
  "kernel",
+ "serde_json",
  "uuid",
 ]
 
@@ -2088,6 +2089,7 @@ dependencies = [
  "integraciones-api",
  "kernel",
  "plataforma",
+ "serde_json",
  "sqlx",
  "tokio",
  "usuarios-outbound",
@@ -4735,6 +4737,7 @@ dependencies = [
  "conversaciones-outbound",
  "empresas-api",
  "empresas-outbound",
+ "integraciones-api",
  "kernel",
  "plataforma",
  "publicaciones-outbound",

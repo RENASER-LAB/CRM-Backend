@@ -3,7 +3,9 @@
 //! referencia al secreto por `integraciones-api`, con [`CredencialesPg`]. La app todavía no la escribe: conectar cuentas reales es
 //! de otra spec (regla «nunca probar en producción»). `apps/api` corre sus migraciones con [`migraciones`].
 
+mod cobros;
 mod credenciales;
+pub use cobros::CobrosPg;
 pub use credenciales::CredencialesPg;
 
 use sqlx::migrate::Migrator;
