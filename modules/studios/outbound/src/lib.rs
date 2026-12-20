@@ -3,16 +3,20 @@
 //! Cada adaptador implementa un puerto de `studios-application`; `apps/api` los conecta (ARCH-01). Los pasos lentos (montaje,
 //! transcripción, agente) los pone otra pieza (T2) en sus propias carpetas.
 
+pub mod agente;
 mod auditoria;
 mod carpetas;
 mod cola;
 mod filas;
 mod lectura;
+pub mod montaje;
 mod materiales;
 mod otros_modulos;
 mod perfiles;
 mod planes;
 mod producciones;
+pub mod skills;
+pub mod transcripcion;
 
 pub use carpetas::CarpetasDisco;
 pub use cola::ColaProduccionesPg;

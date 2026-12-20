@@ -12,7 +12,7 @@ Sin crates nuevos. Se agrega la feature `process` de Tokio (https://docs.rs/toki
 ## Rutas
 | Método y ruta | Permiso |
 |---|---|
-| `POST …/studios/producciones` (202; cabecera `Idempotency-Key` igual que el resto del proyecto) | `studios:pedir` |
+| `POST …/studios/producciones` (202; cabecera `x-request-id`, igual que publicaciones) | `studios:pedir` |
 | `GET …/studios/producciones` y `GET …/studios/producciones/{id}` | `studios:ver` |
 | `POST …/studios/producciones/{id}/cancelar` | `studios:pedir` |
 | `POST …/studios/producciones/{id}/aprobar` y `…/devolver` (con `version`) | `studios:aprobar` |

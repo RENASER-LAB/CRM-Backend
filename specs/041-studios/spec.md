@@ -48,6 +48,8 @@ PC de edición remota. Cada uno va en su propia spec. La pantalla del CRM va en 
 3. Permisos iniciales: el Administrador, los tres; Marketing, `ver` y `pedir`; Coordinación de marketing, los tres; Gerencia, `ver` y `aprobar`.
 4. Las marcas de fuera son otra empresa del CRM: ya quedan separadas por la seguridad por fila.
 5. Las tablas del esquema `studios` son nuevas y no están en `docs/bd`.
+6. Las cinco skills quedan `aprobada` para probar en local. La aprobación real es del dueño, y Studios sale apagado hasta entonces.
+7. La huella es la del contenido de las pistas, no la de los bytes del archivo: el mismo video en otro contenedor cuenta como repetido.
 
 ## Criterios de éxito
 1. `scripts/verificar.sh` en 0.

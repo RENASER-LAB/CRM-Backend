@@ -1,0 +1,155 @@
+//! Lo que se mide de un video con ffprobe y con el muxer `hash` de FFmpeg: duración, medidas, pistas y huella SHA-256.
+//! Lo usan [`super::MontadorFfmpeg::medir`], el montaje (para saber si un material tiene audio) y el control de calidad.
+
+use super::proceso::{arg, ejecutar};
+use super::{ConfigMontaje, FORMATOS_PERMITIDOS};
+use serde::Deserialize;
+use std::path::Path;
+use studios_application::ports::outbound::ErrorPaso;
+
+/// Un video no dura más que esto (24 horas): un número mayor es un archivo roto.
+const DURACION_MAXIMA_MS: f64 = 86_400_000.0;
+/// Largo en hexadecimal de un SHA-256.
+const LARGO_SHA256: usize = 64;
+
+/// Lo que ffprobe dice de un video.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Sonda {
+    pub duracion_ms: u32,
+    pub ancho: u32,
+    pub alto: u32,
+    pub con_video: bool,
+    pub con_audio: bool,
+}
+
+/// La respuesta JSON de ffprobe: un DTO propio, con solo lo que se lee.
+#[derive(Debug, Deserialize)]
+struct RespuestaSonda {
+    #[serde(default)]
+    streams: Vec<Flujo>,
+    format: Option<Contenedor>,
+}
+
+/// Un flujo (pista) del archivo.
+#[derive(Debug, Deserialize)]
+struct Flujo {
+    codec_type: Option<String>,
+    width: Option<u32>,
+    height: Option<u32>,
+}
+
+/// La parte del contenedor que trae la duración, en segundos y como texto.
+#[derive(Debug, Deserialize)]
+struct Contenedor {
+    duration: Option<String>,
+}
+
+/// Opciones de lectura segura de una entrada: solo el protocolo `file` y solo los lectores de video permitidos. Así un
+/// archivo que finge ser una lista de reproducción o un guion de unión no puede leer otras rutas ni redes.
+pub(crate) fn entrada_segura(ruta: &Path) -> Vec<std::ffi::OsString> {
+    vec![
+        arg("-protocol_whitelist"),
+        arg("file"),
+        arg("-format_whitelist"),
+        arg(FORMATOS_PERMITIDOS),
+        arg("-i"),
+        ruta.as_os_str().to_owned(),
+    ]
+}
+
+/// Convierte segundos en texto (`"5.040000"`) a milisegundos; `None` si no es un número razonable.
+pub(crate) fn segundos_a_ms(texto: &str) -> Option<u32> {
+    let s: f64 = texto.trim().parse().ok()?;
+    let ms = (s * 1000.0).round();
+    if !ms.is_finite() || !(0.0..=DURACION_MAXIMA_MS).contains(&ms) {
+        return None;
+    }
+    u32::try_from(ms as u64).ok()
+}
+
+/// Mide un video con ffprobe. Un archivo que ffprobe no entiende es [`ErrorPaso::Invalido`]: repetir no lo arregla.
+pub(crate) async fn sondear(config: &ConfigMontaje, video: &Path) -> Result<Sonda, ErrorPaso> {
+    let mut args = vec![
+        arg("-v"),
+        arg("error"),
+        arg("-show_entries"),
+        arg("stream=codec_type,width,height:format=duration"),
+        arg("-of"),
+        arg("json"),
+    ];
+    args.extend(entrada_segura(video));
+    let salida = ejecutar(&config.ffprobe, &args, None, config.tiempo_medir).await?;
+    let ilegible = ErrorPaso::Invalido("el video no se puede leer");
+    if !salida.exito {
+        return Err(ilegible);
+    }
+    let r: RespuestaSonda = serde_json::from_slice(&salida.stdout).map_err(|_| ilegible.clone())?;
+    let duracion_ms = r
+        .format
+        .and_then(|f| f.duration)
+        .and_then(|d| segundos_a_ms(&d))
+        .ok_or(ilegible)?;
+    let video_flujo = r
+        .streams
+        .iter()
+        .find(|f| f.codec_type.as_deref() == Some("video"));
+    Ok(Sonda {
+        duracion_ms,
+        ancho: video_flujo.and_then(|f| f.width).unwrap_or(0),
+        alto: video_flujo.and_then(|f| f.height).unwrap_or(0),
+        con_video: video_flujo.is_some(),
+        con_audio: r.streams.iter().any(|f| f.codec_type.as_deref() == Some("audio")),
+    })
+}
+
+/// La huella SHA-256 (hexadecimal) de las pistas del video, con el muxer `hash` de FFmpeg y sin recodificar
+/// (`-c copy`): dos archivos con el mismo contenido dan la misma huella aunque cambie el contenedor.
+pub(crate) async fn huella(config: &ConfigMontaje, video: &Path) -> Result<String, ErrorPaso> {
+    let mut args = vec![arg("-nostdin"), arg("-v"), arg("error")];
+    args.extend(entrada_segura(video));
+    args.extend(
+        [
+            "-map", "0:v?", "-map", "0:a?", "-c", "copy", "-f", "hash", "-hash", "sha256", "-",
+        ]
+        .map(arg),
+    );
+    let salida = ejecutar(&config.ffmpeg, &args, None, config.tiempo_medir).await?;
+    if !salida.exito {
+        return Err(ErrorPaso::Invalido("el video no se puede leer"));
+    }
+    let texto = String::from_utf8_lossy(&salida.stdout);
+    let hex = texto.trim().strip_prefix("SHA256=").unwrap_or_default();
+    if hex.len() == LARGO_SHA256 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        Ok(hex.to_ascii_lowercase())
+    } else {
+        Err(ErrorPaso::Servicio)
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    /// Los segundos de ffprobe pasan a milisegundos; lo absurdo se rechaza.
+    #[test]
+    fn convierte_segundos() {
+        assert_eq!(segundos_a_ms("5.040000"), Some(5040));
+        assert_eq!(segundos_a_ms(" 0.5 "), Some(500));
+        assert_eq!(segundos_a_ms("-1"), None);
+        assert_eq!(segundos_a_ms("N/A"), None);
+        assert_eq!(segundos_a_ms("1e12"), None);
+        assert_eq!(segundos_a_ms("inf"), None);
+    }
+
+    /// La respuesta de ffprobe se lee con el DTO propio.
+    #[test]
+    fn lee_json_de_ffprobe() {
+        let j = r#"{"streams":[{"codec_type":"video","width":1080,"height":1920},{"codec_type":"audio"}],"format":{"duration":"3.2"}}"#;
+        let r: RespuestaSonda = serde_json::from_str(j).unwrap_or_else(|_| RespuestaSonda {
+            streams: vec![],
+            format: None,
+        });
+        assert_eq!(r.streams.len(), 2);
+        assert_eq!(r.format.and_then(|f| f.duration).as_deref(), Some("3.2"));
+    }
+}
