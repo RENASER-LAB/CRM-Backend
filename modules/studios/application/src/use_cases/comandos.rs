@@ -139,9 +139,8 @@ where
         actor: &Actor,
         empresa: EmpresaId,
         id: Uuid,
-        permiso: Permiso,
+        (permiso, accion): (Permiso, &'static str),
         version: Option<i32>,
-        accion: &'static str,
         cambio: impl FnOnce(&mut Produccion) -> Result<Option<NuevaRevision>, ErrorProduccion>,
     ) -> Result<ResultadoProduccion, ErrorStudios> {
         exigir(&self.empresas, actor, empresa, permiso).await?;
@@ -248,9 +247,8 @@ where
             actor,
             empresa,
             id,
-            Permiso::StudiosPedir,
+            (Permiso::StudiosPedir, "cancelar_produccion"),
             None,
-            "cancelar_produccion",
             |p| p.cancelar().map(|()| None),
         )
         .await
@@ -269,9 +267,8 @@ where
             actor,
             empresa,
             id,
-            Permiso::StudiosAprobar,
+            (Permiso::StudiosAprobar, "aprobar_produccion"),
             Some(version),
-            "aprobar_produccion",
             |p| {
                 p.aprobar()?;
                 Ok(Some(NuevaRevision {
@@ -299,9 +296,8 @@ where
             actor,
             empresa,
             id,
-            Permiso::StudiosAprobar,
+            (Permiso::StudiosAprobar, "devolver_produccion"),
             Some(version),
-            "devolver_produccion",
             |p| {
                 p.devolver(&nota)?;
                 Ok(Some(NuevaRevision {

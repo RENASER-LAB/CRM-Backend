@@ -15,10 +15,10 @@ use studios_domain::{
 
 /// Motivo de fallo cuando el paso externo no sirve: nunca lleva texto crudo del programa o proveedor.
 fn motivo_de(e: &ErrorPaso) -> &'static str {
-    match e {
+    match *e {
         ErrorPaso::SinIa => "la IA no está disponible",
         ErrorPaso::Tiempo => "un paso superó su tiempo máximo",
-        ErrorPaso::Invalido(m) => *m,
+        ErrorPaso::Invalido(m) => m,
         ErrorPaso::Servicio => "falló un servicio de producción",
     }
 }
@@ -131,7 +131,7 @@ where
                 .guardar(p.empresa(), m.id(), &palabras)
                 .await?;
         }
-        Ok(self.avanzar(p, Etapa::Planear).await?)
+        self.avanzar(p, Etapa::Planear).await
     }
 
     /// Pasa a la `etapa` y guarda; `Some(Perdida)` si la producción ya no es nuestra, `None` para seguir.
