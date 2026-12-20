@@ -61,3 +61,7 @@ de transferencia que Atención al cliente sube a mano y valida en «Pagos por va
    Yape, QR, cuentas bancarias) y la lista de medios que ofrece. No es una tabla nueva.
 4. **La página la dibuja el frontend** (`crm-prototipo`), en una ruta pública que lee la API. El enlace dura hasta el límite
    de pago de la inscripción.
+5. **Columna `marca_id` en `integraciones` (2026-12-20):** además de las 2 columnas aprobadas, se suma la marca, con clave
+   foránea compuesta a `empresas.marcas`. Vacía = sirve para toda la empresa (como las conexiones de Meta). El diseño no la tenía.
+6. **Dónde se monta:** sobre `feature/integracion-landings` (023 + 024 + 025), que trae la única tabla
+   `integraciones.integraciones`; en ventas, la migración 0005.
