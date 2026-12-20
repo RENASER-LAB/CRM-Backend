@@ -9,11 +9,17 @@ use std::time::Duration;
 const DIR_ENTRADA_POR_DEFECTO: &str = "datos/studios/entrada";
 const DIR_SALIDA_POR_DEFECTO: &str = "datos/studios/salida";
 const INTERVALO_MS_POR_DEFECTO: u64 = 5_000;
-const ARRIENDO_S_POR_DEFECTO: u64 = 600;
+const ARRIENDO_S_POR_DEFECTO: u64 = 1_800;
 const TIEMPO_TRABAJO_S_POR_DEFECTO: u64 = 3_600;
 const ESPERA_SIN_IA_S_POR_DEFECTO: u64 = 300;
 const MAX_PASOS_POR_DEFECTO: u16 = 12;
 const PRODUCCIONES_POR_VUELTA_POR_DEFECTO: u16 = 1;
+const DIR_TRABAJO_POR_DEFECTO: &str = "datos/studios/trabajo";
+const FUENTE_POR_DEFECTO: &str = "Noto Sans";
+const TIEMPO_MEDIR_S_POR_DEFECTO: u64 = 300;
+const TIEMPO_MONTAJE_S_POR_DEFECTO: u64 = 900;
+const TIEMPO_WHISPER_S_POR_DEFECTO: u64 = 900;
+const MONTAJES_A_LA_VEZ_POR_DEFECTO: usize = 1;
 
 /// Studios: producciones de video por marca. Con `encendido = false` (por defecto) el servicio acepta pedidos y quedan en la
 /// cola; no se transcribe, planea ni monta nada.
@@ -37,6 +43,19 @@ pub struct Studios {
     pub max_pasos: u16,
     /// Producciones que toma el trabajador seguidas antes de descansar; al menos 1.
     pub producciones_por_vuelta: u16,
+    /// FFmpeg y ffprobe (ruta o nombre en el PATH) y la fuente de los subtítulos.
+    pub ffmpeg: PathBuf,
+    pub ffprobe: PathBuf,
+    pub fuente: String,
+    /// Tiempo máximo de medir o controlar un video y de un montaje; montajes que corren a la vez (al menos 1).
+    pub tiempo_medir: Duration,
+    pub tiempo_montaje: Duration,
+    pub montajes_a_la_vez: usize,
+    /// Whisper: el intérprete y el script (obligatorios solo con Studios encendido), la carpeta de trabajo y el tiempo máximo.
+    pub whisper_interprete: Option<PathBuf>,
+    pub whisper_script: Option<PathBuf>,
+    pub dir_trabajo: PathBuf,
+    pub tiempo_whisper: Duration,
 }
 
 impl Default for Studios {
@@ -52,6 +71,16 @@ impl Default for Studios {
             espera_sin_ia: Duration::from_secs(ESPERA_SIN_IA_S_POR_DEFECTO),
             max_pasos: MAX_PASOS_POR_DEFECTO,
             producciones_por_vuelta: PRODUCCIONES_POR_VUELTA_POR_DEFECTO,
+            ffmpeg: PathBuf::from("ffmpeg"),
+            ffprobe: PathBuf::from("ffprobe"),
+            fuente: FUENTE_POR_DEFECTO.to_owned(),
+            tiempo_medir: Duration::from_secs(TIEMPO_MEDIR_S_POR_DEFECTO),
+            tiempo_montaje: Duration::from_secs(TIEMPO_MONTAJE_S_POR_DEFECTO),
+            montajes_a_la_vez: MONTAJES_A_LA_VEZ_POR_DEFECTO,
+            whisper_interprete: None,
+            whisper_script: None,
+            dir_trabajo: PathBuf::from(DIR_TRABAJO_POR_DEFECTO),
+            tiempo_whisper: Duration::from_secs(TIEMPO_WHISPER_S_POR_DEFECTO),
         }
     }
 }
@@ -83,8 +112,28 @@ impl Studios {
                 return Err(ErrorConfig::Invalida(clave, "0".into()));
             }
         }
-        Ok(Self {
-            encendido: bandera(var, "CRM_STUDIOS_ENCENDIDO", false)?,
+        let montajes_a_la_vez: usize = numero_o(
+            var,
+            "CRM_STUDIOS_MONTAJES_A_LA_VEZ",
+            MONTAJES_A_LA_VEZ_POR_DEFECTO,
+        )?;
+        if montajes_a_la_vez == 0 {
+            return Err(ErrorConfig::Invalida("CRM_STUDIOS_MONTAJES_A_LA_VEZ", "0".into()));
+        }
+        let encendido = bandera(var, "CRM_STUDIOS_ENCENDIDO", false)?;
+        let ruta = |clave: &'static str| var(clave).filter(|v| !v.trim().is_empty()).map(PathBuf::from);
+        let (whisper_interprete, whisper_script) = (
+            ruta("CRM_STUDIOS_WHISPER_PYTHON"),
+            ruta("CRM_STUDIOS_WHISPER_SCRIPT"),
+        );
+        if encendido && whisper_interprete.is_none() {
+            return Err(ErrorConfig::Falta("CRM_STUDIOS_WHISPER_PYTHON"));
+        }
+        if encendido && whisper_script.is_none() {
+            return Err(ErrorConfig::Falta("CRM_STUDIOS_WHISPER_SCRIPT"));
+        }
+        let estudios = Self {
+            encendido,
             dir_entrada: numero_o(
                 var,
                 "CRM_STUDIOS_DIR_ENTRADA",
@@ -101,7 +150,48 @@ impl Studios {
             espera_sin_ia: segundos("CRM_STUDIOS_ESPERA_SIN_IA_S", ESPERA_SIN_IA_S_POR_DEFECTO)?,
             max_pasos,
             producciones_por_vuelta: por_vuelta,
-        })
+            ffmpeg: numero_o(var, "CRM_STUDIOS_FFMPEG", PathBuf::from("ffmpeg"))?,
+            ffprobe: numero_o(var, "CRM_STUDIOS_FFPROBE", PathBuf::from("ffprobe"))?,
+            fuente: numero_o(var, "CRM_STUDIOS_FUENTE", FUENTE_POR_DEFECTO.to_owned())?,
+            tiempo_medir: segundos("CRM_STUDIOS_TIEMPO_MEDIR_S", TIEMPO_MEDIR_S_POR_DEFECTO)?,
+            tiempo_montaje: segundos("CRM_STUDIOS_TIEMPO_MONTAJE_S", TIEMPO_MONTAJE_S_POR_DEFECTO)?,
+            montajes_a_la_vez,
+            whisper_interprete,
+            whisper_script,
+            dir_trabajo: numero_o(
+                var,
+                "CRM_STUDIOS_DIR_TRABAJO",
+                PathBuf::from(DIR_TRABAJO_POR_DEFECTO),
+            )?,
+            tiempo_whisper: segundos("CRM_STUDIOS_TIEMPO_WHISPER_S", TIEMPO_WHISPER_S_POR_DEFECTO)?,
+        };
+        estudios.arriendo_cubre_los_pasos()?;
+        Ok(estudios)
+    }
+
+    /// El paso más largo que corre sin guardar avance: transcribir un video, montar o medir. El arriendo de la cola tiene que
+    /// cubrirlo (el avance renueva el arriendo entre pasos); un arriendo menor haría que otro trabajador retome una producción
+    /// viva. El paso de la IA lo suma `apps/api`, que conoce el tiempo de texto del agente.
+    pub fn paso_mas_largo(&self) -> Duration {
+        self.tiempo_whisper
+            .max(self.tiempo_montaje)
+            .max(self.tiempo_medir)
+    }
+
+    /// Falla si el arriendo no cubre el paso más largo (con un margen de un minuto) o si el tiempo de trabajo no lo alcanza.
+    fn arriendo_cubre_los_pasos(&self) -> Result<(), ErrorConfig> {
+        let minimo = self.paso_mas_largo() + Duration::from_secs(60);
+        if self.arriendo < minimo {
+            return Err(ErrorConfig::Invalida(
+                "CRM_STUDIOS_ARRIENDO_S",
+                format!(
+                    "{} s no cubre el paso más largo ({} s) más un minuto",
+                    self.arriendo.as_secs(),
+                    self.paso_mas_largo().as_secs()
+                ),
+            ));
+        }
+        Ok(())
     }
 }
 
