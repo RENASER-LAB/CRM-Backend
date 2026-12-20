@@ -66,6 +66,9 @@ catalogo! {
     CheckinRegistrar => ("checkin:registrar", "Registrar la asistencia de los inscritos en un evento y deshacerla"),
     ReembolsosRegistrar => ("reembolsos:registrar", "Pedir un reembolso de un pago"),
     ReembolsosAprobar => ("reembolsos:aprobar", "Aprobar o rechazar los reembolsos pedidos"),
+    StudiosVer => ("studios:ver", "Ver las producciones de video, sus materiales y el perfil de marca"),
+    StudiosPedir => ("studios:pedir", "Pedir producciones de video y registrar material"),
+    StudiosAprobar => ("studios:aprobar", "Aprobar o devolver los videos listos para revisión"),
 }
 
 impl Permiso {
@@ -104,7 +107,7 @@ mod pruebas {
     use std::collections::HashSet;
 
     #[test]
-    fn el_catalogo_trae_los_veintiseis_permisos_de_la_fase() {
+    fn el_catalogo_trae_los_veintinueve_permisos_de_la_fase() {
         let codigos: Vec<&str> = Permiso::TODOS.iter().map(|p| p.codigo()).collect();
         assert_eq!(
             codigos,
@@ -135,6 +138,9 @@ mod pruebas {
                 "checkin:registrar",
                 "reembolsos:registrar",
                 "reembolsos:aprobar",
+                "studios:ver",
+                "studios:pedir",
+                "studios:aprobar",
             ]
         );
     }

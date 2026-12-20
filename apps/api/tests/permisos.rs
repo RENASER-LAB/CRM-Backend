@@ -305,6 +305,10 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
         "checkin:registrar",
         "reembolsos:registrar",
     ];
+    // Studios (spec 041): Marketing ve y pide, Coordinación los tres, Gerencia ve y aprueba, Atención ninguno.
+    let studios_ver_pedir = ["studios:ver", "studios:pedir"];
+    let studios_los_tres = ["studios:ver", "studios:pedir", "studios:aprobar"];
+    let studios_ver_aprobar = ["studios:ver", "studios:aprobar"];
     fn con<'a>(base: &[&'a str], mas: &[&'a str]) -> Vec<&'a str> {
         [base, mas].concat()
     }
@@ -335,6 +339,9 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
         "seguimiento:manejar",
         "seguimiento:ver",
         "seguimiento:ver_todo",
+        "studios:aprobar",
+        "studios:pedir",
+        "studios:ver",
     ];
     let de = |codigos: &[&str]| {
         let mut v: Vec<String> = codigos.iter().map(|c| (*c).to_owned()).collect();
@@ -349,18 +356,27 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
         ),
         (
             "Coordinación de marketing".to_owned(),
-            de(&con(&coordinacion, &con_todo_el_seguimiento)),
+            de(&con(
+                &con(&coordinacion, &con_todo_el_seguimiento),
+                &studios_los_tres,
+            )),
         ),
         (
             "Gerencia".to_owned(),
             de(&con(
-                &con(&con_publicaciones, &con_todo_el_seguimiento),
-                &de_gerencia_en_ventas,
+                &con(
+                    &con(&con_publicaciones, &con_todo_el_seguimiento),
+                    &de_gerencia_en_ventas,
+                ),
+                &studios_ver_aprobar,
             )),
         ),
         (
             "Marketing".to_owned(),
-            de(&con(&con_publicaciones, &en_seguimiento)),
+            de(&con(
+                &con(&con_publicaciones, &en_seguimiento),
+                &studios_ver_pedir,
+            )),
         ),
     ])
 }
