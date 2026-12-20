@@ -1,9 +1,13 @@
 //! Configuración del servicio, leída una sola vez de las variables de entorno al arrancar.
 
+mod studios;
+
 use axum::http::HeaderValue;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
+
+pub use studios::Studios;
 
 /// Lo que el servicio necesita para arrancar. Los secretos (la URL de la base) nunca se imprimen.
 #[derive(Clone)]
@@ -27,6 +31,8 @@ pub struct Config {
     pub ofertas: Ofertas,
     /// Las invitaciones (spec 013, pieza B): la cuenta de servicio de Keycloak y la dirección del frontend.
     pub invitaciones: Invitaciones,
+    /// Studios (spec 041): producciones de video. El trabajador está apagado por defecto.
+    pub studios: Studios,
 }
 
 /// El trabajo que vence las ofertas de la lista de espera y ofrece el cupo al siguiente (spec 020, 020-E12). Encendido por
@@ -275,6 +281,7 @@ impl Config {
             agente: Self::leer_agente(&var)?,
             ofertas: Self::leer_ofertas(&var)?,
             invitaciones: Self::leer_invitaciones(&var)?,
+            studios: Studios::leer(&var)?,
         })
     }
 

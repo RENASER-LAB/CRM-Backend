@@ -356,7 +356,7 @@ fn prohibidos_de(modulo: &str) -> &'static [&'static str] {
 
 #[test]
 fn los_tres_modulos_del_agente_estan_en_la_lista_de_cqrs() {
-    for modulo in ["archivos", "ia", "publicaciones"] {
+    for modulo in ["archivos", "ia", "publicaciones", "studios"] {
         assert!(!prohibidos_de(modulo).is_empty(), "{modulo}");
     }
 }
@@ -379,6 +379,11 @@ fn una_consulta_de_cada_modulo_nuevo_que_nombra_su_entidad_o_un_puerto_de_escrit
             "use x::{PublicacionNueva, DejarPorAprobar, GuardarPublicacion};\nfn ver() { let _: Publicacion = todo(); }",
             4,
         ),
+        (
+            "studios",
+            "use x::{NuevaRevision, GuardarPerfil, EscribirProducciones};\nfn ver() { let _: Produccion = todo(); let _: Material = todo(); }",
+            5,
+        ),
     ];
     for (modulo, fuente, esperadas) in casos {
         let e = escrituras_en_consultas("consultas.rs", fuente, prohibidos_de(modulo));
@@ -400,6 +405,10 @@ fn las_vistas_y_los_puertos_de_lectura_de_los_modulos_nuevos_no_se_marcan() {
         (
             "publicaciones",
             "use x::{PublicacionVista, ResumenPublicacion, PublicacionId, LeerPublicaciones, ConsultasPublicaciones};",
+        ),
+        (
+            "studios",
+            "use x::{ProduccionVista, ResumenProduccion, MaterialVista, PerfilVista, LeerProducciones, LeerMateriales, LeerPerfiles, ConsultasStudios};",
         ),
     ];
     for (modulo, fuente) in lecturas {
