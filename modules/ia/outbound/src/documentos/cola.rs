@@ -43,17 +43,31 @@ const SQL_LISTO: &str = "UPDATE ia.documentos d
     WHERE d.empresa_id = $1 AND d.id = $2 AND d.estado = 'procesando'
       AND NOT EXISTS (SELECT 1 FROM ia.documento_fragmentos f
                       WHERE f.empresa_id = d.empresa_id AND f.documento_id = d.id AND f.embedding IS NULL)";
-/// Comprueba y consume el arriendo antes de escribir los vectores. El UPDATE bloquea la fila hasta el commit, así
-/// otra toma no puede adelantarse mientras se guarda el lote. Si algo falla, el rollback conserva el arriendo.
-const SQL_CONSUMIR: &str = "UPDATE ia.documentos SET siguiente_intento_en = NULL
-    WHERE empresa_id = $1 AND id = $2 AND estado = 'procesando'
-      AND xmin::text::bigint = $3 AND siguiente_intento_en = $4 AND siguiente_intento_en > now()";
-/// Un intento fallido: suma el intento, guarda el motivo y la hora del siguiente; al llegar a `$5`, `fallido`.
-const SQL_FALLO: &str = "UPDATE ia.documentos
-    SET intentos = intentos + 1, motivo_fallo = $3, siguiente_intento_en = $4,
-        estado = CASE WHEN intentos + 1 >= $5 THEN 'fallido' ELSE estado END
-    WHERE empresa_id = $1 AND id = $2 AND estado = 'procesando'
-      AND xmin::text::bigint = $6 AND siguiente_intento_en = $7 AND siguiente_intento_en > now()";
+/// Bloquea la fila de la toma `$3` con vencimiento `$4`. La vigencia se mira después, con la hora del reloj y la fila ya
+/// bloqueada: `now()` es la hora en que empezó la transacción, y quien esperó el bloqueo podría escribir vencido (issue #90).
+/// https://www.postgresql.org/docs/18/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT
+macro_rules! con_la_toma {
+    ($resto:literal) => {
+        concat!(
+            "WITH toma AS MATERIALIZED (
+                SELECT id, siguiente_intento_en AS vence FROM ia.documentos
+                WHERE empresa_id = $1 AND id = $2 AND estado = 'procesando'
+                  AND xmin::text::bigint = $3 AND siguiente_intento_en = $4
+                FOR UPDATE) ",
+            $resto,
+            " FROM toma t WHERE d.empresa_id = $1 AND d.id = t.id AND t.vence > clock_timestamp()"
+        )
+    };
+}
+/// Comprueba y consume el arriendo antes de escribir los vectores. La fila queda bloqueada hasta el commit, así otra toma
+/// no puede adelantarse mientras se guarda el lote. Si algo falla, el rollback conserva el arriendo.
+const SQL_CONSUMIR: &str = con_la_toma!("UPDATE ia.documentos d SET siguiente_intento_en = NULL");
+/// Un intento fallido: suma el intento, guarda el motivo y la hora del siguiente; al llegar a `$7`, `fallido`.
+const SQL_FALLO: &str = con_la_toma!(
+    "UPDATE ia.documentos d
+    SET intentos = d.intentos + 1, motivo_fallo = $5, siguiente_intento_en = $6,
+        estado = CASE WHEN d.intentos + 1 >= $7 THEN 'fallido' ELSE d.estado END"
+);
 
 /// El documento recién tomado.
 #[derive(FromRow)]
@@ -175,11 +189,11 @@ impl ColaDeEmbeddings for DocumentosPg {
         let cambio = sqlx::query(SQL_FALLO)
             .bind(empresa.valor())
             .bind(documento.valor())
+            .bind(arriendo.version)
+            .bind(arriendo.vence)
             .bind(motivo.como_texto())
             .bind(siguiente_intento)
             .bind(max_intentos)
-            .bind(arriendo.version)
-            .bind(arriendo.vence)
             .execute(&mut *tx)
             .await
             .map_err(error_almacen)?;

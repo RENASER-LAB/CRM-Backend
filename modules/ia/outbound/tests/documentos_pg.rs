@@ -347,6 +347,71 @@ async fn la_cola_arrienda_un_documento_guarda_sus_vectores_y_lo_deja_listo() {
     assert_eq!((v.estado, v.con_vector), (EstadoDocumento::Listo, v.fragmentos));
 }
 
+/// Un documento con un arriendo de un segundo y otra transacción que retiene su fila.
+async fn por_vencer(
+    pool: &PgPool,
+    e: EmpresaId,
+    origen: &str,
+) -> (
+    DocumentoId,
+    ArriendoVectores,
+    sqlx::Transaction<'static, sqlx::Postgres>,
+) {
+    let d = DocumentosPg::nuevo(pool.clone());
+    let id = creado(
+        d.subir(e, &nuevo(origen, "texto", None), &roles(&[]), &Autor::sistema())
+            .await
+            .unwrap(),
+    );
+    let mut tx = transaccion_de(pool, e).await.unwrap();
+    let (version, vence) = sqlx::query_as(
+        "UPDATE ia.documentos SET siguiente_intento_en = clock_timestamp() + interval '1 second'
+         WHERE id = $1 RETURNING xmin::text::bigint, siguiente_intento_en",
+    )
+    .bind(id.valor())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let mut otra = transaccion_de(pool, e).await.unwrap();
+    sqlx::query("SELECT 1 FROM ia.documentos WHERE id = $1 FOR UPDATE")
+        .bind(id.valor())
+        .execute(&mut *otra)
+        .await
+        .unwrap();
+    (id, ArriendoVectores { version, vence }, otra)
+}
+
+#[tokio::test]
+async fn un_arriendo_que_vence_esperando_el_bloqueo_ya_no_escribe() {
+    // Aceptación: 025-R3 (issue #90)
+    let Some(pool) = pool_migrado().await else { return };
+    let e = empresa(&pool).await;
+    let d = DocumentosPg::nuevo(pool.clone());
+    let pausa = || tokio::time::sleep(std::time::Duration::from_millis(1500));
+    // Cada escritura empieza con el arriendo vigente y obtiene la fila cuando ya venció.
+    let (uno, arriendo, otra) = por_vencer(&pool, e, "guardar").await;
+    let vectores = [(1, vector_de("texto"))];
+    let (guardado, ()) = tokio::join!(d.guardar_vectores(e, uno, arriendo, MODELO, &vectores), async {
+        pausa().await;
+        otra.rollback().await.unwrap();
+    });
+    let (dos, arriendo, otra) = por_vencer(&pool, e, "fallar").await;
+    let luego = OffsetDateTime::now_utc() + time::Duration::minutes(5);
+    let (fallo, ()) = tokio::join!(
+        d.registrar_fallo(e, dos, arriendo, MotivoFalloDocumento::SinCupo, luego, 3),
+        async {
+            pausa().await;
+            otra.rollback().await.unwrap();
+        }
+    );
+    assert_eq!((guardado.unwrap(), fallo.unwrap()), (None, false));
+    for id in [uno, dos] {
+        let v = d.ver(e, id).await.unwrap().unwrap();
+        assert_eq!((v.estado, v.intentos), (EstadoDocumento::Procesando, 0));
+    }
+}
+
 #[tokio::test]
 async fn los_fallos_suman_intentos_y_al_agotarlos_el_documento_queda_fallido() {
     // Aceptación: 025-R4
@@ -819,19 +884,26 @@ async fn sin_la_extension_vector_la_migracion_falla_con_un_mensaje_claro() {
         .unwrap();
         bd::migrar(
             &pool,
-            publicaciones_outbound::migraciones(),
-            publicaciones_outbound::ESQUEMA,
-        )
-        .await
-        .unwrap();
-        bd::migrar(
-            &pool,
             conversaciones_outbound::migraciones(),
             conversaciones_outbound::ESQUEMA,
         )
         .await
         .unwrap();
-        bd::migrar(&pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await
+        bd::migrar_hasta(
+            &pool,
+            publicaciones_outbound::migraciones(),
+            publicaciones_outbound::ESQUEMA,
+            publicaciones_outbound::ANTES_DE_CAMPANAS,
+        )
+        .await
+        .unwrap();
+        bd::migrar_hasta(
+            &pool,
+            ia_outbound::migraciones(),
+            ia_outbound::ESQUEMA,
+            ia_outbound::ANTES_DE_CAMPANAS,
+        )
+        .await
     }
     .await;
     let sin_rag: i64 = sqlx::query_scalar(
