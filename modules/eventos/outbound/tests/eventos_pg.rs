@@ -613,16 +613,7 @@ async fn las_inscripciones_de_pago_de_varios_eventos_salen_en_una_consulta_con_s
         .await
         .unwrap();
     // Se cancela la segunda (su pedido se anula en la misma transacción).
-    let antes = CargarInscripcion::por_id(&w, e.empresa, c.id)
-        .await
-        .unwrap()
-        .unwrap()
-        .inscripcion;
-    let mut cancelada = antes.clone();
-    cancelada.cancelar().unwrap();
-    GuardarInscripcion::guardar_cambio(&w, e.empresa, &autor(), c.id, &antes, &cancelada)
-        .await
-        .unwrap();
+    cancelar_inscripcion(&w, e.empresa, c.id).await;
     let l = lectura(&b);
     let filas =
         LeerInscritos::de_pago_de_eventos(&l, e.empresa, &[pago.producto, gratis.producto], 500, None)
@@ -671,4 +662,46 @@ async fn repetir_el_lead_del_ultimo_cupo_no_duplica_el_pedido() {
     assert_eq!(contar(&b, e.empresa, "eventos.auditoria").await, 2);
     p.lead = Some(eventos_api::LeadId::desde(e.leads[1]));
     assert!(w.inscribir(e.empresa, &sistema, &p).await.is_err());
+}
+
+/// Reproduce #71. Cancelar tras aceptar la oferta libera el cupo para quien sigue, aunque falten horas para vencer.
+#[tokio::test]
+async fn cancelar_no_reactiva_la_oferta_consumida() {
+    // Aceptación: 020-E3 020-E4
+    let Some(b) = bases().await else { return };
+    let e = entorno(&b, 3).await;
+    let ev = con_un_cupo_libre(&b, &e).await;
+    let w = escritura(&b);
+    let primera = w
+        .ofrecer_siguiente(e.empresa, &autor(), ev.fecha, hora(10))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(primera.contacto, e.contactos[1]);
+    let mut datos = pedida(&ev, primera.contacto, 0, true);
+    datos.ahora = hora(11);
+    let h = w.inscribir(e.empresa, &autor(), &datos).await.unwrap();
+    cancelar_inscripcion(&w, e.empresa, h.id).await;
+
+    let repetida = w
+        .anotar(e.empresa, &autor(), ev.fecha, primera.contacto, hora(12))
+        .await;
+    assert_eq!(
+        repetida.unwrap_err(),
+        ErrorGuardar::YaInscrito,
+        "cancelar tampoco permite anotar otra vez la oferta usada"
+    );
+    let siguiente = w
+        .ofrecer_siguiente(e.empresa, &autor(), ev.fecha, hora(12))
+        .await
+        .unwrap();
+    assert_eq!(siguiente.map(|o| o.contacto), Some(e.contactos[2]));
+    let cola = LeerEspera::de_evento(&lectura(&b), e.empresa, ev.producto, Limite::desde(None))
+        .await
+        .unwrap();
+    assert_eq!(cola.len(), 1, "la oferta que se usó no vuelve a la cola");
+    let r = w
+        .anotar(e.empresa, &autor(), ev.fecha, e.contactos[0], hora(13))
+        .await;
+    assert_eq!(r.unwrap_err(), ErrorGuardar::YaInscrito);
 }

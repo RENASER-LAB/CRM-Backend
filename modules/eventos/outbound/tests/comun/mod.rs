@@ -391,20 +391,25 @@ pub async fn con_un_cupo_libre(b: &Bases, e: &Entorno) -> eventos_application::E
         .inscribir(e.empresa, &autor(), &pedida(&ev, e.contactos[0], 0, true))
         .await
         .unwrap();
-    let antes = CargarInscripcion::por_id(&w, e.empresa, h.id)
-        .await
-        .unwrap()
-        .unwrap()
-        .inscripcion;
-    let mut cancelada = antes.clone();
-    cancelada.cancelar().unwrap();
-    GuardarInscripcion::guardar_cambio(&w, e.empresa, &autor(), h.id, &antes, &cancelada)
-        .await
-        .unwrap();
+    cancelar_inscripcion(&w, e.empresa, h.id).await;
     for (i, c) in e.contactos.iter().enumerate().skip(1) {
         w.anotar(e.empresa, &autor(), ev.fecha, *c, hora(i64::try_from(i).unwrap()))
             .await
             .unwrap();
     }
     ev
+}
+
+/// Cancela por el mismo puerto que guarda la inscripción y libera el cupo para la prueba de espera.
+pub async fn cancelar_inscripcion(w: &Escritura, empresa: EmpresaId, id: eventos_api::InscripcionId) {
+    let antes = CargarInscripcion::por_id(w, empresa, id)
+        .await
+        .unwrap()
+        .unwrap()
+        .inscripcion;
+    let mut cancelada = antes.clone();
+    cancelada.cancelar().unwrap();
+    GuardarInscripcion::guardar_cambio(w, empresa, &autor(), id, &antes, &cancelada)
+        .await
+        .unwrap();
 }

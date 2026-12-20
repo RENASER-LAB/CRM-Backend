@@ -187,7 +187,7 @@ async fn la_persona_con_oferta_vigente_se_inscribe_con_su_propio_cupo() {
 
 #[tokio::test]
 async fn una_oferta_cumplida_no_se_cuenta_dos_veces_ni_entra_en_la_cola() {
-    // Aclarado 8 del dueño: cumplida = el contacto tiene una inscripción no cancelada en esa fecha.
+    // La inscripción consumió la oferta. Cancelarla solo libera el cupo (#71).
     let m = Memoria::nueva(EMPRESA, lima(2026, 12, 1, 9, 0));
     let (producto, fecha) = m.evento(MARCA, "Taller", 100, Some(3));
     let d = |n| DatosDeInscripcion {

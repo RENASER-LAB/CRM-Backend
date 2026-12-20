@@ -24,18 +24,17 @@ impl GuardarEspera for Memoria {
             if !e.fechas.iter().any(|f| f.0 == fecha) {
                 return Err(ErrorGuardar::NoExiste);
             }
+            if e.inscripciones
+                .iter()
+                .any(|x| x.fecha == fecha && x.contacto == contacto)
+            {
+                return Err(ErrorGuardar::YaInscrito);
+            }
             if e.espera
                 .iter()
                 .any(|f| f.fecha == fecha && f.contacto == contacto)
             {
                 return Err(ErrorGuardar::YaEnEspera);
-            }
-            if e.inscripciones.iter().any(|x| {
-                x.fecha == fecha
-                    && x.contacto == contacto
-                    && x.inscripcion.estado() != eventos_domain::EstadoInscripcion::Cancelada
-            }) {
-                return Err(ErrorGuardar::YaInscrito);
             }
             e.siguiente += 1;
             let id = EsperaId::desde(super::uuid(e.siguiente));
