@@ -35,9 +35,14 @@ pub struct ResumenProduccion {
     pub id: Uuid,
     pub marca: MarcaId,
     pub modo: String,
+    pub formato: String,
+    pub orden: String,
+    pub duracion_ms: u32,
     pub estado: String,
     pub etapa: String,
+    pub motivo_fallo: Option<String>,
     pub tiene_video: bool,
+    pub version: i32,
     pub creado_en: OffsetDateTime,
 }
 
