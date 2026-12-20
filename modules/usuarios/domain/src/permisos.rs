@@ -170,7 +170,7 @@ mod pruebas {
                 Permiso::SeguimientoManejar,
             ];
             if rol == "Gerencia" {
-                esperados.extend([Permiso::SeguimientoVerTodo, Permiso::DocumentosVer]);
+                esperados.push(Permiso::SeguimientoVerTodo);
             }
             esperados.push(Permiso::EventosVer);
             if rol == "Gerencia" {
@@ -185,6 +185,9 @@ mod pruebas {
                 esperados.push(Permiso::AnunciosVer);
             }
             esperados.push(Permiso::PublicacionesProgramar);
+            if rol == "Gerencia" {
+                esperados.push(Permiso::DocumentosVer);
+            }
             assert_eq!(permisos_iniciales(rol), esperados, "{rol}");
         }
     }
