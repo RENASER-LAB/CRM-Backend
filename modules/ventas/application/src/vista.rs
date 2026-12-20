@@ -62,3 +62,36 @@ pub struct CapturaVista {
     pub bytes: Vec<u8>,
     pub mime: &'static str,
 }
+
+/// Lo que ve quien abre su enlace de pago. No lleva datos de la persona ni ids internos: quien tenga el enlace ve solo qué se cobra y
+/// cómo pagarlo. Los medios vienen vacíos si ya no se puede pagar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaginaVista {
+    pub estado: &'static str,
+    pub marca: Option<String>,
+    pub concepto: String,
+    pub moneda: &'static str,
+    pub por_pagar_centimos: i64,
+    pub vence_en: Option<OffsetDateTime>,
+    pub medios: Vec<&'static str>,
+    pub yape: Option<YapeVista>,
+    pub cuentas: Vec<CuentaVista>,
+}
+
+/// El Yape al que se paga.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YapeVista {
+    pub celular: String,
+    pub titular: String,
+    /// Si la marca subió la imagen de su QR.
+    pub tiene_qr: bool,
+}
+
+/// Una cuenta a la que se transfiere.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CuentaVista {
+    pub banco: String,
+    pub numero: String,
+    pub interbancario: Option<String>,
+    pub titular: String,
+}

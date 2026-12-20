@@ -1,10 +1,13 @@
-//! Puertos de entrada: lo que los adaptadores HTTP piden a los casos de uso, siempre con un [`kernel::Actor`].
+//! Puertos de entrada: lo que los adaptadores HTTP piden a los casos de uso, con un [`kernel::Actor`], salvo la página de pago
+//! ([`PaginaPublica`]), que se abre con el código de su enlace.
 
 mod comandos;
 mod consultas;
+mod pagina;
 
 pub use comandos::{
     CambiosProducto, ComandosVentas, DatosEnlace, DatosPago, DatosPagoConCaptura, DatosPedido, DatosProducto,
     DatosReembolso, MontoDelEnlace, Revision,
 };
 pub use consultas::ConsultasVentas;
+pub use pagina::{CapturaDePagina, PaginaPublica};
