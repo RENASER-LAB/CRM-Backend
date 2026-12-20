@@ -38,6 +38,7 @@ const SQL_TOMAR: &str = "WITH tomados AS (
 pub const MOTIVO_DATO_ROTO: &str = "los datos guardados del envío no son válidos";
 
 /// Los tres resultados de un intento. Todos exigen que la fila siga pendiente y con los intentos con que se tomó.
+/// Al quedar enviado, el disparador de la migración 0002 borra el texto: crm_app sigue sin permiso para cambiarlo.
 const SQL_ENVIADO: &str = "UPDATE notificaciones.envios
     SET estado = 'enviado', enviado_en = now(), ultimo_error = NULL, actualizado_en = now()
     WHERE id = $1 AND estado = 'pendiente' AND intentos = $2";

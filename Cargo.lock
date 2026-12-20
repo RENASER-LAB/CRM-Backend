@@ -2495,6 +2495,7 @@ dependencies = [
 name = "notificaciones-outbound"
 version = "0.1.0"
 dependencies = [
+ "empresas-outbound",
  "kernel",
  "lettre",
  "notificaciones-api",
