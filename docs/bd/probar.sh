@@ -23,7 +23,7 @@ P <<SQL >/dev/null || { echo "✘ datos de ensayo"; exit 1; }
 insert into empresas(id,nombre,slug,plan,estado,zona_horaria) values ($A,'A','a','x','activa','America/Lima'),($B,'B','b','x','activa','America/Lima');
 insert into marcas(id,empresa_id,nombre,nombre_corto,color,estado) values ($(id 10000000 1),$A,'M1','m','c','activa'),($(id 10000000 2),$A,'M2','m','c','activa'),($(id 10000000 3),$B,'M3','m','c','activa');
 insert into productos(id,empresa_id,marca_id,nombre,tipo,precio,moneda,estado) values ($(id 20000000 1),$A,$(id 10000000 1),'P','evento',10,'PEN','borrador');
-insert into contactos(id,empresa_id,nombre) values ($(id 30000000 1),$A,'Ana'),($(id 30000000 2),$A,'Luz'),($(id 30000000 3),$B,'Eva');
+insert into contactos(id,empresa_id,nombre,version,actualizado_en) values ($(id 30000000 1),$A,'Ana',1,now()),($(id 30000000 2),$A,'Luz',1,now()),($(id 30000000 3),$B,'Eva',1,now());
 insert into leads(id,empresa_id,contacto_id,origen,recibido_en) values ($(id 40000000 1),$A,$(id 30000000 1),'landing',now());
 insert into usuarios(id,email,nombre,estado) values ($(id 50000000 1),'a@example.invalid','a','activo');
 insert into roles(id,empresa_id,nombre,es_sistema) values ($(id 50000000 2),$A,'r',false);
@@ -39,7 +39,7 @@ echo "Empresas separadas"
 R no "producto de A con la marca de B" "insert into productos(empresa_id,marca_id,nombre,tipo,precio,moneda,estado) values($A,$(id 10000000 3),'X','curso',1,'PEN','borrador')"
 R si "sin empresa elegida no ve nada" "set role app; select 1/(1-count(*))::int from contactos"
 R si "con la empresa A ve solo sus 2 contactos" "set role app; set app.empresa_id=$A; select 1/(count(*)-1)::int/(3-count(*))::int from contactos"
-R no "desde A, escribir en B" "set role app; set app.empresa_id=$A; insert into contactos(empresa_id,nombre) values($B,'X')"
+R no "desde A, escribir en B" "set role app; set app.empresa_id=$A; insert into contactos(empresa_id,nombre,version,actualizado_en) values($B,'X',1,now())"
 echo "Datos coherentes"
 R no "oportunidad con marca distinta a la del producto" "insert into oportunidades(empresa_id,contacto_id,marca_id,producto_id,etapa) values($A,$(id 30000000 1),$(id 10000000 2),$(id 20000000 1),'nuevo')"
 R no "oportunidad de Luz con el lead de Ana" "insert into oportunidades(empresa_id,contacto_id,marca_id,lead_id,etapa) values($A,$(id 30000000 2),$(id 10000000 1),$(id 40000000 1),'nuevo')"
