@@ -1,0 +1,20 @@
+[package]
+name = "studios-application"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+kernel.workspace = true
+studios-api.workspace = true
+studios-domain.workspace = true
+time.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+
+[lints]
+workspace = true

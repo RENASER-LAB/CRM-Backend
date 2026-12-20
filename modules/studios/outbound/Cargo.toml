@@ -1,0 +1,14 @@
+[package]
+name = "studios-outbound"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+kernel.workspace = true
+studios-application.workspace = true
+studios-domain.workspace = true
+
+[lints]
+workspace = true

@@ -62,6 +62,11 @@ members = [
     "modules/publicaciones/application",
     "modules/publicaciones/inbound",
     "modules/publicaciones/outbound",
+    "modules/studios/api",
+    "modules/studios/domain",
+    "modules/studios/application",
+    "modules/studios/inbound",
+    "modules/studios/outbound",
     "apps/api",
     "architecture-tests",
 ]
@@ -170,3 +175,8 @@ eventos-domain = { path = "modules/eventos/domain" }
 eventos-inbound = { path = "modules/eventos/inbound" }
 eventos-application = { path = "modules/eventos/application" }
 eventos-outbound = { path = "modules/eventos/outbound" }
+studios-api = { path = "modules/studios/api" }
+studios-domain = { path = "modules/studios/domain" }
+studios-application = { path = "modules/studios/application" }
+studios-inbound = { path = "modules/studios/inbound" }
+studios-outbound = { path = "modules/studios/outbound" }

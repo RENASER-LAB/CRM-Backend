@@ -3217,6 +3217,56 @@ dependencies = [
 ]
 
 [[package]]
+name = "studios-api"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "uuid",
+]
+
+[[package]]
+name = "studios-application"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "studios-api",
+ "studios-domain",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "studios-domain"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "thiserror 2.0.21",
+ "time",
+ "uuid",
+]
+
+[[package]]
+name = "studios-inbound"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "studios-application",
+]
+
+[[package]]
+name = "studios-outbound"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "studios-application",
+ "studios-domain",
+]
+
+[[package]]
 name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
