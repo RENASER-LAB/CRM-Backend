@@ -1,7 +1,7 @@
 //! Apoyo compartido de las pruebas de migraciones sobre una base con datos (issues #46 y #51): crear y borrar una base aparte,
 //! migrar un módulo solo hasta cierta migración, contar las aplicadas y revisar que las tablas sigan con la seguridad por fila
 //! FORZADA. No es una prueba ni un crate: cada archivo de pruebas lo incluye con `#[path = "…/platform/tests/apoyo/base_aparte.rs"]`
-//! (lo usan `ia-outbound` y `seguimiento-outbound`), así no se copia. Necesita `plataforma`, `sqlx` y `uuid` en el crate que lo
+//! (lo usan `ia`, `seguimiento`, `ventas` y `notificaciones`), así no se copia. Necesita `plataforma`, `sqlx` y `uuid` en el crate que lo
 //! incluye.
 #![allow(dead_code, clippy::unwrap_used)]
 
