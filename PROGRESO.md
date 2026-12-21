@@ -147,8 +147,8 @@ Corto a propósito: lo viejo se borra (queda en git).
 - **Pasarelas de pago (spec 029, R2, R4 y R5):** sin construir. Orden que fijó el dueño: Niubiz, Mercado Pago y Stripe, en modo de
   pruebas. Hoy se cobra con Yape directo y transferencia, con captura que revisa una persona.
 - **Con API y sin pantalla en el CRM:** datos de cobro de la marca (Yape, cuentas y QR), enviar el enlace de pago, aprobar o rechazar
-  devoluciones, crear eventos y fechas, inscribir y cancelar, productos, contactos, documentos de la IA, auditoría, y crear oportunidades o
-  cambiar su asesor. Se cruzó el contrato con el frontend de main el 2026-12-21.
+  devoluciones, cambiar las fechas de un evento ya creado, inscribir y cancelar, productos, contactos, documentos de la IA, auditoría, y
+  crear oportunidades o cambiar su asesor. Se cruzó el contrato con el frontend de main el 2026-12-21.
 - **Studios sale apagado.** Antes de encenderlo, el dueño aprueba las skills (spec 041, decisión 11). Su pantalla está en revisión.
 - **F24 (campañas) sigue pendiente** solo por las aprobaciones visuales que pide su spec; sus pruebas pasan.
 - **Con servicios reales, nada:** WhatsApp, Meta, TikTok y OpenAI corren contra simuladores. Conectarlos lo decide el dueño.
