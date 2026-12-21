@@ -5,8 +5,8 @@
 mod comun;
 
 use comun::{
-    Carpeta, exigir_ffmpeg, flujo, generar_desfasado, generar_silencioso, generar_video, guardar_copia,
-    sha256sum, sondear,
+    Carpeta, exigir_ffmpeg, flujo, generar_desfasado, generar_marcas, generar_mkv_sin_duracion,
+    generar_silencioso, generar_video, guardar_copia, medir_marcas, sha256sum, sondear,
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -504,4 +504,98 @@ async fn un_video_corto_sin_voz_se_monta() {
         let control = m.controlar(&v, &p, Formato::Cuadrado).await.unwrap();
         assert!(control.problemas.is_empty(), "{nombre}: {:?}", control.problemas);
     }
+}
+
+// Aceptación: 041-R8
+/// La imagen y el sonido siguen juntos con cuadros variables y con audio que empieza 1 s tarde: una marca visual y una sonora que
+/// coinciden a los 3 s del material caen en el mismo instante (1 s) del video cortado de 2 a 5 s.
+#[tokio::test]
+async fn la_sincronia_resiste_cuadros_variables_y_audio_tardio() {
+    exigir_ffmpeg();
+    let c = Carpeta::nueva();
+    generar_marcas(&c.ruta("marcas.mp4"));
+    let mats = vec![material(CON_VOZ, c.ruta("marcas.mp4"), 6000, vec![])];
+    let p = plan(vec![corte(CON_VOZ, 2000, 5000, true)], false, 3000);
+    let destino = c.ruta("sinc.mp4");
+    montador()
+        .montar(&p, Formato::Cuadrado, &mats, &destino)
+        .await
+        .unwrap();
+    let (imagen, sonido) = medir_marcas(&destino);
+    assert!((imagen - 1.0).abs() < 0.1, "la marca visual cae en {imagen} s");
+    assert!((sonido - 1.0).abs() < 0.1, "la marca sonora cae en {sonido} s");
+    assert!(
+        (imagen - sonido).abs() < 0.05,
+        "imagen {imagen} s y sonido {sonido} s deberían coincidir"
+    );
+}
+
+// Aceptación: 041-R8
+/// Matroska y WebM no declaran la duración por pista: se lee su etiqueta `DURATION` (o se cuentan los cuadros). Con 2 s de imagen
+/// y 6 s de audio, `medir` da 2 s, un corte en 3-5 s es inválido (no un fallo reintentable) y uno dentro del video se monta.
+#[tokio::test]
+async fn matroska_y_webm_miden_la_pista_de_video() {
+    exigir_ffmpeg();
+    let c = Carpeta::nueva();
+    generar_desfasado(&c.ruta("d.mkv"), 2, 6);
+    generar_desfasado(&c.ruta("d.webm"), 2, 6);
+    generar_mkv_sin_duracion(&c.ruta("p.mkv"), 2, 6);
+    let m = montador();
+    for nombre in ["d.mkv", "d.webm", "p.mkv"] {
+        let ruta = c.ruta(nombre);
+        let (_, duracion) = m.medir(&ruta).await.unwrap();
+        assert!(
+            (1900..=2150).contains(&duracion),
+            "{nombre}: medir dio {duracion}"
+        );
+        let mats = vec![material(CON_VOZ, ruta, 8000, vec![])];
+        let fuera = plan(vec![corte(CON_VOZ, 3000, 5000, true)], false, 2000);
+        let r = m
+            .montar(
+                &fuera,
+                Formato::Cuadrado,
+                &mats,
+                &c.ruta(&format!("fuera-{nombre}.mp4")),
+            )
+            .await;
+        assert!(matches!(r, Err(ErrorPaso::Invalido(_))), "{nombre}: {r:?}");
+        let dentro = plan(vec![corte(CON_VOZ, 0, 1500, true)], false, 1500);
+        let v = m
+            .montar(
+                &dentro,
+                Formato::Cuadrado,
+                &mats,
+                &c.ruta(&format!("dentro-{nombre}.mp4")),
+            )
+            .await
+            .unwrap();
+        let control = m.controlar(&v, &dentro, Formato::Cuadrado).await.unwrap();
+        assert!(control.problemas.is_empty(), "{nombre}: {:?}", control.problemas);
+    }
+}
+
+/// Sin espacio libre en disco para el montaje estimado, el error es claro e inválido (no reintentable) y no queda nada.
+#[tokio::test]
+async fn sin_espacio_libre_es_un_error_claro() {
+    exigir_ffmpeg();
+    let c = Carpeta::nueva();
+    let enorme = 4_000_000_000_u32;
+    let mats = [MaterialDelPlan {
+        id: CON_VOZ,
+        duracion_ms: enorme,
+    }];
+    let limites = LimitesPlan {
+        duracion_ms: enorme,
+        materiales: &mats,
+    };
+    let p = PlanEdicion::comprobar("Enorme", vec![corte(CON_VOZ, 0, enorme, true)], false, limites).unwrap();
+    let materiales = vec![material(CON_VOZ, c.ruta("a.mp4"), enorme, vec![])];
+    let r = montador()
+        .montar(&p, Formato::Vertical, &materiales, &c.ruta("final.mp4"))
+        .await;
+    assert!(
+        matches!(r, Err(ErrorPaso::Invalido(m)) if m.contains("espacio")),
+        "{r:?}"
+    );
+    assert_eq!(restos(&c.0), 0);
 }

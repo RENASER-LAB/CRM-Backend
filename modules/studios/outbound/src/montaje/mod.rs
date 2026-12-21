@@ -73,7 +73,7 @@ impl MontadorFfmpeg {
 }
 
 impl Montador for MontadorFfmpeg {
-    /// Huella SHA-256 de los bytes del archivo y duración de su pista de video (la del contenedor si no la declara), con
+    /// Huella SHA-256 de los bytes del archivo y duración de su pista de video (de la pista, de su etiqueta `DURATION` o contando cuadros), con
     /// [`sonda::huella`] y [`sonda::sondear`]. Sin video, es inválido.
     async fn medir(&self, video: &Path) -> Result<(String, u32), ErrorPaso> {
         let datos = sonda::sondear(&self.config, video).await?;
@@ -82,7 +82,9 @@ impl Montador for MontadorFfmpeg {
         }
         Ok((
             sonda::huella(&self.config, video).await?,
-            datos.duracion_video_ms.unwrap_or(datos.duracion_ms),
+            datos
+                .duracion_video_ms
+                .ok_or(ErrorPaso::Invalido("no se pudo medir la duración del video"))?,
         ))
     }
 

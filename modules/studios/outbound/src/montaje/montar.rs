@@ -7,8 +7,8 @@ use super::filtros::{
     ARCHIVO_LISTA, ARCHIVO_PARCIAL, ARCHIVO_SUBTITULOS, argumentos_corte, argumentos_final, ids_unicos,
     lista_concat, nombre_intermedio, tramos,
 };
-use super::proceso::{CarpetaTemporal, bloqueante, ejecutar};
-use super::sonda::sondear;
+use super::proceso::{CarpetaTemporal, arg, bloqueante, ejecutar};
+use super::sonda::{hay_cuadros, sondear};
 use super::{ConfigMontaje, subtitulos};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -19,6 +19,50 @@ use uuid::Uuid;
 
 /// Cuánto puede pasarse un corte del final de la pista de video del material, en milisegundos (redondeo de cuadros).
 const MARGEN_CORTE_MS: u32 = 100;
+
+/// Bytes de disco que se calcula que pide cada segundo del video final: el intermedio casi sin pérdida (x264 crf 12) más el MP4.
+const BYTES_POR_SEGUNDO: u64 = 8 * 1024 * 1024;
+/// Margen fijo de espacio libre, además de la estimación.
+const MARGEN_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Estimación de los bytes que necesita montar un video de `duracion_ms`: [`BYTES_POR_SEGUNDO`] por segundo y el margen.
+pub(crate) fn espacio_necesario(duracion_ms: u64) -> u64 {
+    (duracion_ms / 1000)
+        .saturating_mul(BYTES_POR_SEGUNDO)
+        .saturating_add(MARGEN_BYTES)
+}
+
+/// Lee lo que imprime `df --output=avail -B1`: un encabezado y los bytes libres. `None` si no tiene esa forma.
+fn leer_libre(salida: &str) -> Option<u64> {
+    salida.lines().last()?.trim().parse().ok()
+}
+
+/// Comprueba que la carpeta del destino tenga espacio para montar `duracion_ms` (con `df`, sin crates ni `unsafe`). Si no hay,
+/// es [`ErrorPaso::Invalido`] con un mensaje claro: reintentar no crea espacio. Si `df` no responde se sigue (solo se avisa).
+async fn comprobar_espacio(carpeta: &Path, duracion_ms: u64) -> Result<(), ErrorPaso> {
+    let a_crear = carpeta.to_path_buf();
+    bloqueante(move || std::fs::create_dir_all(a_crear)).await?;
+    let args = [
+        arg("--output=avail"),
+        arg("-B1"),
+        arg("--"),
+        arg(carpeta.as_os_str()),
+    ];
+    let libre = match ejecutar(Path::new("df"), &args, None, Duration::from_secs(10)).await {
+        Ok(salida) if salida.exito => leer_libre(&String::from_utf8_lossy(&salida.stdout)),
+        _ => None,
+    };
+    match libre {
+        Some(libre) if libre < espacio_necesario(duracion_ms) => Err(ErrorPaso::Invalido(
+            "no hay espacio libre en disco para montar este video",
+        )),
+        Some(_) => Ok(()),
+        None => {
+            tracing::warn!("no se pudo medir el espacio libre del disco de montaje");
+            Ok(())
+        }
+    }
+}
 
 /// Qué se sabe de cada material que usa el plan: su ruta y si trae audio.
 type Preparados = HashMap<Uuid, (PathBuf, bool)>;
@@ -42,12 +86,12 @@ async fn preparar_materiales(
             return Err(ErrorPaso::Invalido("un material no está en el disco"));
         }
         let datos = sondear(config, &material.ruta).await?;
-        let Some(duracion_video) = datos
-            .duracion_video_ms
-            .or(datos.con_video.then_some(datos.duracion_ms))
-        else {
+        if !datos.con_video {
             return Err(ErrorPaso::Invalido("un material no tiene video"));
-        };
+        }
+        let duracion_video = datos.duracion_video_ms.ok_or(ErrorPaso::Invalido(
+            "no se pudo medir la duración del video de un material",
+        ))?;
         if plan
             .cortes()
             .iter()
@@ -102,7 +146,12 @@ async fn renderizar(
             .exito
         {
             tracing::warn!(corte = i, "FFmpeg no pudo renderizar un corte");
-            return Err(ErrorPaso::Servicio);
+            // Un corte sin cuadros en su material no se arregla repitiendo: es inválido, no un fallo del servicio.
+            return Err(if hay_cuadros(config, ruta, corte.inicio_ms).await? {
+                ErrorPaso::Servicio
+            } else {
+                ErrorPaso::Invalido("un corte no tiene cuadros en el video de su material")
+            });
         }
     }
     let lista = carpeta.join(ARCHIVO_LISTA);
@@ -144,6 +193,7 @@ pub(crate) async fn montar_plan(
         return Err(ErrorPaso::Invalido("el destino debe ser un archivo .mp4"));
     }
     let limite = Instant::now() + config.tiempo_montaje;
+    comprobar_espacio(carpeta, plan.duracion_ms()).await?;
     let por_id = preparar_materiales(config, plan, materiales).await?;
     let trabajo = CarpetaTemporal::crear(carpeta, ".montaje").await?;
     let resultado = renderizar(config, plan, formato, materiales, &por_id, trabajo.ruta(), limite).await;
@@ -158,4 +208,25 @@ pub(crate) async fn montar_plan(
     resultado.map(|()| VideoMontado {
         ruta: destino.to_path_buf(),
     })
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    /// La estimación crece con la duración y trae el margen.
+    #[test]
+    fn estima_el_espacio() {
+        assert_eq!(espacio_necesario(0), MARGEN_BYTES);
+        assert_eq!(espacio_necesario(60_000), 60 * BYTES_POR_SEGUNDO + MARGEN_BYTES);
+        assert_eq!(espacio_necesario(u64::MAX), u64::MAX);
+    }
+
+    /// Se lee el número que imprime `df` y se rechaza lo que no lo es.
+    #[test]
+    fn lee_el_espacio_libre() {
+        assert_eq!(leer_libre("      Avail\n123456789\n"), Some(123_456_789));
+        assert_eq!(leer_libre("Avail\n"), None);
+        assert_eq!(leer_libre(""), None);
+    }
 }

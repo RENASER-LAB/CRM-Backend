@@ -73,7 +73,7 @@ pub(crate) async fn controlar_video(
         problemas.push("el archivo tiene errores al leerlo completo".to_owned());
     }
     Ok(ControlCalidad {
-        duracion_ms: datos.duracion_video_ms.unwrap_or(datos.duracion_ms),
+        duracion_ms: datos.duracion_video_ms.unwrap_or(0),
         ancho: datos.ancho,
         alto: datos.alto,
         problemas,
