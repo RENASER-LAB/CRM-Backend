@@ -131,8 +131,18 @@ const SQL_PASES: &str = "SELECT DISTINCT ON (destino) destino, de_id, a_id, moti
     WHERE empresa_id = $1 AND conversacion_id = $2 AND destino IN ('cola', 'persona')
     ORDER BY destino, creado_en DESC, id DESC";
 
-const SQL_NOTAS: &str = "SELECT id, autor_id, texto, creado_en FROM conversaciones.notas
-    WHERE empresa_id = $1 AND contacto_id = $2 ORDER BY creado_en DESC, id DESC LIMIT $3";
+/// Las notas de un contacto (`$2`) hasta `$4`, solo las escritas desde un chat cuyo canal no tiene marca o es de las marcas que ve
+/// quien pregunta (`$3`, nulo si ve todas; 028-R8): la marca de la nota es la del chat donde se escribió, no la del contacto.
+const SQL_NOTAS: &str = concat!(
+    "SELECT n.id, n.autor_id, n.texto, n.creado_en
+    FROM conversaciones.notas n
+    JOIN conversaciones.conversaciones c ON c.empresa_id = n.empresa_id AND c.id = n.conversacion_id
+    LEFT JOIN conversaciones.canales ca ON ca.empresa_id = c.empresa_id AND ca.id = c.canal_id
+    WHERE n.empresa_id = $1 AND n.contacto_id = $2 AND ",
+    marcas_sql!("ca.marca_id", "$3"),
+    "
+    ORDER BY n.creado_en DESC, n.id DESC LIMIT $4"
+);
 
 /// Las plantillas de la empresa, de un número o de todos (`$2`), hasta `$3`, solo de números sin marca o de las marcas que ve quien
 /// pregunta (`$4`, nulo si ve todas).
@@ -374,7 +384,7 @@ impl LeerBandeja for LecturaChatsPg {
 
 impl LeerChat for LecturaChatsPg {
     /// En una transacción fijada a la empresa: la cabecera ([`SQL_CHAT`], que no devuelve el chat de una marca que no se ve) y, si existe, una página de mensajes, sus
-    /// pases y las notas de la persona. Los mensajes salen en orden de lectura (el más antiguo
+    /// pases y las notas de la persona (solo las escritas desde chats de las marcas que ve quien pregunta, [`SQL_NOTAS`]). Los mensajes salen en orden de lectura (el más antiguo
     /// primero); si había uno de más, `anteriores` apunta al más antiguo que se devuelve.
     async fn chat(
         &self,
@@ -415,6 +425,7 @@ impl LeerChat for LecturaChatsPg {
         let notas: Vec<(Uuid, Uuid, String, OffsetDateTime)> = sqlx::query_as(SQL_NOTAS)
             .bind(empresa.valor())
             .bind(contacto)
+            .bind(marcas.como_filtro())
             .bind(NOTAS_EN_EL_DETALLE)
             .fetch_all(&mut *tx)
             .await

@@ -806,6 +806,78 @@ async fn no_se_le_pasa_un_chat_a_quien_no_ve_su_marca_y_la_lista_de_asesores_lo_
     assert_eq!(s, StatusCode::OK, "{v}");
 }
 
+/// Los textos de las notas del detalle de un chat, ordenados.
+fn textos_de_notas(v: &Value) -> Vec<String> {
+    ordenados(
+        v["notas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n["texto"].as_str().unwrap().to_owned())
+            .collect(),
+    )
+}
+
+#[tokio::test]
+async fn las_notas_de_un_chat_solo_las_ve_quien_ve_la_marca_de_ese_chat() {
+    // Aceptación: 028-R8, 028-A12
+    // Seguridad: el mismo contacto escribe a la A y a la B; quien ve solo la A no lee en su chat la nota escrita desde la B
+    let Some(x) = marcado().await else { return };
+    let m = &x.m;
+    let tel = telefono();
+    let en_a = m.recibir_en(m.linea, &tel, &externo(), None).await.unwrap();
+    let en_b = m
+        .recibir_en(x.numero_b.linea, &tel, &externo(), None)
+        .await
+        .unwrap();
+    let (chat_a, chat_b) = (
+        en_a.conversacion.valor().to_string(),
+        en_b.conversacion.valor().to_string(),
+    );
+    let contactos: i64 = m
+        .escalar(&format!(
+            "SELECT count(DISTINCT contacto_id) FROM conversaciones.conversaciones WHERE id IN ('{chat_a}', '{chat_b}')"
+        ))
+        .await;
+    assert_eq!(contactos, 1, "los dos chats son del mismo contacto");
+    // Luis (ve todas) deja una nota desde cada chat.
+    for (chat, texto) in [(&chat_a, "nota de la A"), (&chat_b, "nota de la B")] {
+        let (s, v) = m
+            .como(
+                &m.luis.0,
+                Method::POST,
+                &format!("conversaciones/{chat}/notas"),
+                Some(json!({"texto": texto})),
+            )
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+    }
+    let leer = |token: &str, chat: &str| {
+        let ruta = format!("conversaciones/{chat}");
+        let token = token.to_owned();
+        async move { m.como(&token, Method::GET, &ruta, None).await }
+    };
+    // Ana (solo A) ve en el chat de la A únicamente la nota de la A.
+    let (s, v) = leer(&m.ana.0, &chat_a).await;
+    assert_eq!(
+        (s, textos_de_notas(&v)),
+        (StatusCode::OK, vec!["nota de la A".to_owned()]),
+        "{v}"
+    );
+    // Quien ve todas (Luis, Gerencia, el Administrador) las lee las dos en cualquiera de los dos chats.
+    let las_dos = vec!["nota de la A".to_owned(), "nota de la B".to_owned()];
+    for token in [&m.luis.0, &m.gerencia.0, &m.admin.0] {
+        for chat in [&chat_a, &chat_b] {
+            let (s, v) = leer(token, chat).await;
+            assert_eq!((s, textos_de_notas(&v)), (StatusCode::OK, las_dos.clone()), "{v}");
+        }
+    }
+    // Con la marca B asignada, Ana también lee la de la B.
+    asignar(m, m.ana.1, &[x.a, x.b]).await;
+    let (_, v) = leer(&m.ana.0, &chat_a).await;
+    assert_eq!(textos_de_notas(&v), las_dos);
+}
+
 #[tokio::test]
 async fn no_se_le_asigna_una_oportunidad_a_quien_no_ve_su_marca() {
     // Aceptación: 028-R7, 028-A11
