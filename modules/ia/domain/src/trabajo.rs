@@ -6,7 +6,6 @@ use crate::valores::{TareaIa, TrabajoId};
 use kernel::EmpresaId;
 use std::time::Duration;
 use time::OffsetDateTime;
-use uuid::Uuid;
 
 /// Largo máximo de la clave de idempotencia (el CHECK de `ia_trabajos`).
 pub const MAX_CLAVE: usize = 200;
@@ -105,12 +104,11 @@ impl MotivoFallo {
     }
 }
 
-/// Un trabajo para encolar, ya validado. `referencia` es el id del registro de quien pide (la publicación) y `clave` hace
-/// idempotente el pedido: la misma clave en la misma empresa es el mismo trabajo.
+/// Un trabajo de publicación para encolar, ya validado. Nace sin publicación (la conecta la entrega) y `clave` hace idempotente
+/// el pedido: la misma clave en la misma empresa es el mismo trabajo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NuevoTrabajo {
     tarea: TareaIa,
-    referencia: Uuid,
     clave: String,
     entrada: String,
 }
@@ -118,12 +116,7 @@ pub struct NuevoTrabajo {
 impl NuevoTrabajo {
     /// Valida lo que llega de otro módulo: la tarea tiene que ser de la cola, la clave de 1 a [`MAX_CLAVE`] caracteres y la
     /// entrada no vacía ni mayor que [`MAX_BYTES_ENTRADA`]. Que la entrada sea JSON lo comprueba la base al guardarla.
-    pub fn validar(
-        tarea: TareaIa,
-        referencia: Uuid,
-        clave: &str,
-        entrada: &str,
-    ) -> Result<Self, ErrorTrabajo> {
+    pub fn validar(tarea: TareaIa, clave: &str, entrada: &str) -> Result<Self, ErrorTrabajo> {
         if !tarea.es_de_cola() {
             return Err(ErrorTrabajo::TareaNoEsDeCola);
         }
@@ -136,7 +129,6 @@ impl NuevoTrabajo {
         }
         Ok(Self {
             tarea,
-            referencia,
             clave: clave.to_owned(),
             entrada: entrada.to_owned(),
         })
@@ -144,10 +136,6 @@ impl NuevoTrabajo {
 
     pub const fn tarea(&self) -> TareaIa {
         self.tarea
-    }
-
-    pub const fn referencia(&self) -> Uuid {
-        self.referencia
     }
 
     pub fn clave(&self) -> &str {
@@ -377,6 +365,7 @@ impl Trabajo {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use uuid::Uuid;
 
     const AHORA: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
     const ARRIENDO: Duration = Duration::from_secs(600);
@@ -386,13 +375,7 @@ mod pruebas {
     }
 
     fn trabajo() -> Trabajo {
-        let nuevo = NuevoTrabajo::validar(
-            TareaIa::Texto,
-            Uuid::from_u128(9),
-            "pub-1",
-            "{\"formato\":\"carrusel\"}",
-        )
-        .unwrap();
+        let nuevo = NuevoTrabajo::validar(TareaIa::Texto, "pub-1", "{\"formato\":\"carrusel\"}").unwrap();
         Trabajo::encolar(
             TrabajoId::desde(Uuid::from_u128(1)),
             EmpresaId::desde(Uuid::from_u128(2)),
@@ -402,7 +385,7 @@ mod pruebas {
 
     #[test]
     fn un_pedido_valido_se_acepta_y_los_invalidos_dicen_por_que() {
-        let ok = |t, c: &str, e: &str| NuevoTrabajo::validar(t, Uuid::nil(), c, e);
+        let ok = |t, c: &str, e: &str| NuevoTrabajo::validar(t, c, e);
         assert!(ok(TareaIa::Imagen, "a", "{}").is_ok());
         assert_eq!(
             ok(TareaIa::Embeddings, "a", "{}"),

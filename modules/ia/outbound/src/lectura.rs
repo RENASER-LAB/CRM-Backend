@@ -22,7 +22,7 @@ const SQL_RUTAS: &str = "SELECT r.tarea, r.marca_id, r.orden, r.modelo,
 /// Un trabajo de la cola, con su entrada (solo para quien lo encoló, ver `VistaTrabajo::entrada`) y sin su resultado.
 const SQL_TRABAJO: &str =
     "SELECT tarea, publicacion_id, entrada::text AS entrada, estado, siguiente_intento_en, motivo_fallo, creado_en
-    FROM ia.ia_trabajos WHERE publicacion_id IS NOT NULL AND empresa_id = $1 AND id = $2";
+    FROM ia.ia_trabajos WHERE para = 'publicacion' AND empresa_id = $1 AND id = $2";
 
 /// Una fila de [`SQL_RUTAS`].
 #[derive(FromRow)]
@@ -99,7 +99,7 @@ impl LeerRutas for LecturaIaPg {
 #[derive(FromRow)]
 struct FilaTrabajo {
     tarea: String,
-    publicacion_id: Uuid,
+    publicacion_id: Option<Uuid>,
     entrada: String,
     estado: String,
     siguiente_intento_en: Option<OffsetDateTime>,
@@ -140,7 +140,7 @@ impl FilaTrabajo {
         Ok(VistaTrabajo {
             id,
             tarea,
-            referencia: self.publicacion_id,
+            publicacion: self.publicacion_id,
             entrada: self.entrada,
             estado,
             vuelve_en: self.siguiente_intento_en,

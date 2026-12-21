@@ -53,8 +53,10 @@ esperar_por_aprobar() {
   return 1
 }
 
-# publicacion_de TRABAJO → el id de la publicación que produce ese trabajo de la cola.
-publicacion_de() { sql_empresa "$LOG" <<<"SELECT publicacion_id FROM ia.ia_trabajos WHERE id = '$1';"; }
+# publicacion_de TRABAJO → el id de la publicación que produce ese trabajo de la cola. El trabajo nace sin `publicacion_id` y la
+# entrega lo conecta (issue #54) un instante después de dejar la publicación por aprobar: el id reservado en la entrada es el mismo
+# y está desde el pedido, así que no hay carrera con quien pregunta apenas la publicación aparece.
+publicacion_de() { sql_empresa "$LOG" <<<"SELECT coalesce(publicacion_id::text, entrada->>'publicacion') FROM ia.ia_trabajos WHERE id = '$1';"; }
 
 # ver TRABAJO → deja en $ESTADO y $CUERPO la publicación completa que produjo ese trabajo (la pide Juan).
 ver() { pedir_como "$JUAN2" GET "/v1/empresas/$LOG/publicaciones/$(publicacion_de "$1")"; }

@@ -6,6 +6,9 @@
 
 mod comun;
 
+use ia_api::landings::ColaPaginas;
+use ia_application::ColaDeTrabajos;
+use ia_outbound::EscrituraTrabajosPg;
 use kernel::EmpresaId;
 use plataforma::bd::transaccion_de;
 use sqlx::{AssertSqlSafe, PgPool};
@@ -459,30 +462,109 @@ async fn la_publicacion_solo_admite_campanas_de_su_empresa() {
     tx.rollback().await.unwrap();
 }
 
-/// La referencia de publicaciones permanece reservada. Toda campaña debe existir en la empresa solicitante.
+/// El destino de un trabajo de IA (ia 0009, issue #54): uno de campaña lleva campaña y nunca publicación; uno de publicación no lleva
+/// campaña y su publicación puede estar vacía. La campaña debe existir en la empresa solicitante y `para` es obligatorio.
 #[tokio::test]
-async fn la_cola_rechaza_dos_destinos_ninguno_y_una_campana_ajena() {
+async fn la_cola_rechaza_destinos_mezclados_sin_dueno_y_una_campana_ajena() {
     // Seguridad: el CHECK y la clave externa siguen siendo necesarios con seguridad por fila.
     let Some(dueno) = dueno().await else { return };
     let app = comun::pool_migrado().await.unwrap();
     let (e, c, _) = sembrar(&dueno, "borrador").await;
     let (_, ajena, _) = sembrar(&dueno, "borrador").await;
-    for (campana, publicacion, esperada) in [
-        (Some(c), Some(Uuid::now_v7()), "ia_trabajos_destino"),
-        (None, None, "ia_trabajos_destino"),
-        (Some(ajena), None, "ia_trabajos_campana"),
+    // (para, campaña, publicación, lo que debe rechazar): el nombre de la restricción, o `None` si pasa.
+    for (para, campana, publicacion, esperada) in [
+        (
+            Some("campana"),
+            Some(c),
+            Some(Uuid::now_v7()),
+            Some("ia_trabajos_destino"),
+        ),
+        (Some("campana"), None, None, Some("ia_trabajos_destino")),
+        (Some("publicacion"), Some(c), None, Some("ia_trabajos_destino")),
+        (Some("campana"), Some(ajena), None, Some("ia_trabajos_campana")),
+        (Some("otra"), None, None, Some("ia_trabajos_destino")),
+        (None, None, None, None),
+        (Some("publicacion"), None, None, None),
+        (Some("campana"), Some(c), None, None),
     ] {
         let mut tx = transaccion_de(&app, EmpresaId::desde(e)).await.unwrap();
-        let error=sqlx::query("INSERT INTO ia.ia_trabajos (empresa_id,campana_id,publicacion_id,solicitado_por,tarea,clave,entrada)
-          SELECT $1,$2,$3,creado_por,'texto','prueba-031','{}' FROM campanas.campanas WHERE empresa_id=$1 AND id=$4")
-          .bind(e).bind(campana).bind(publicacion).bind(c).execute(&mut *tx).await.unwrap_err();
-        assert_eq!(
-            error.as_database_error().and_then(|d| d.constraint()),
-            Some(esperada),
-            "{error}"
-        );
+        let r = sqlx::query("INSERT INTO ia.ia_trabajos (empresa_id,para,campana_id,publicacion_id,solicitado_por,tarea,clave,entrada)
+          SELECT $1,$2,$3,$4,creado_por,'texto','prueba-031','{}' FROM campanas.campanas WHERE empresa_id=$1 AND id=$5")
+          .bind(e).bind(para).bind(campana).bind(publicacion).bind(c).execute(&mut *tx).await;
+        match (para, esperada, r) {
+            (None, _, Err(error)) => assert_eq!(
+                error.as_database_error().and_then(|d| d.code()).as_deref(),
+                Some("23502"),
+                "sin `para` no hay dueño: {error}"
+            ),
+            (_, Some(esperada), Err(error)) => assert_eq!(
+                error.as_database_error().and_then(|d| d.constraint()),
+                Some(esperada),
+                "{error}"
+            ),
+            (_, None, Ok(r)) => assert_eq!(r.rows_affected(), 1),
+            (p, esperada, r) => panic!("{p:?} {esperada:?}: {r:?}"),
+        }
         tx.rollback().await.unwrap();
     }
+}
+
+/// 54-A4: las dos colas de `ia_trabajos` se separan por `para` y ya no por `publicacion_id`: el turno de publicaciones nunca toma un trabajo
+/// de campaña (que lleva campaña y su publicación vacía), y el de páginas nunca toma uno de publicación (que también nace con la
+/// publicación vacía). Cada cola recorre lo que haya hasta vaciarse: lo de otras pruebas se toma también, pero no cruza.
+#[tokio::test]
+async fn la_cola_de_publicaciones_y_la_de_paginas_no_se_toman_trabajos_entre_si() {
+    // Seguridad: separar por el dueño del trabajo, no por una columna que ahora nace vacía en las dos.
+    let Some(dueno) = dueno().await else { return };
+    let app = comun::pool_migrado().await.unwrap();
+    let (e, c, _) = sembrar(&dueno, "borrador").await;
+    let mut tx = transaccion_de(&app, EmpresaId::desde(e)).await.unwrap();
+    let publicacion: Uuid = sqlx::query_scalar(
+        "INSERT INTO ia.ia_trabajos (empresa_id,para,tarea,clave,entrada) VALUES ($1,'publicacion','texto','cruce-pub','{}') RETURNING id",
+    )
+    .bind(e)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let pagina: Uuid = sqlx::query_scalar(
+        "INSERT INTO ia.ia_trabajos (empresa_id,para,campana_id,solicitado_por,tarea,clave,entrada)
+         SELECT $1,'campana',$2,creado_por,'texto','cruce-pag','{}' FROM campanas.campanas WHERE empresa_id=$1 AND id=$2 RETURNING id",
+    )
+    .bind(e)
+    .bind(c)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let cola = EscrituraTrabajosPg::nuevo(app.clone());
+
+    let mut de_publicaciones = Vec::new();
+    while let Some(t) = cola
+        .tomar_siguiente(
+            time::OffsetDateTime::now_utc(),
+            std::time::Duration::from_secs(600),
+            3,
+        )
+        .await
+        .unwrap()
+    {
+        de_publicaciones.push(t.id.valor());
+    }
+    assert!(
+        de_publicaciones.contains(&publicacion),
+        "el turno de publicaciones toma el suyo"
+    );
+    assert!(!de_publicaciones.contains(&pagina), "y no toma el de la campaña");
+
+    let mut de_paginas = Vec::new();
+    while let Some(t) = cola.tomar().await.unwrap() {
+        de_paginas.push(t.id);
+    }
+    assert!(de_paginas.contains(&pagina), "el turno de páginas toma el suyo");
+    assert!(
+        !de_paginas.contains(&publicacion),
+        "y no toma el de la publicación"
+    );
 }
 
 /// Un paquete solo se guarda una vez por campaña y permanece visible únicamente para su empresa.
@@ -589,8 +671,8 @@ async fn fotos_de_campana_con_solicitante_y_sin_lamina() {
         (true, Some(1i16), false),
     ] {
         let mut tx = transaccion_de(&app, EmpresaId::desde(e)).await.unwrap();
-        let r=sqlx::query("INSERT INTO ia.ia_trabajos (empresa_id,campana_id,solicitado_por,lamina_orden,tarea,clave,entrada)
-            SELECT $1,$2,CASE WHEN $3 THEN creado_por END,$4,'imagen','foto-034','{}' FROM campanas.campanas WHERE empresa_id=$1 AND id=$2")
+        let r=sqlx::query("INSERT INTO ia.ia_trabajos (empresa_id,para,campana_id,solicitado_por,lamina_orden,tarea,clave,entrada)
+            SELECT $1,'campana',$2,CASE WHEN $3 THEN creado_por END,$4,'imagen','foto-034','{}' FROM campanas.campanas WHERE empresa_id=$1 AND id=$2")
             .bind(e).bind(c).bind(solicitante).bind(lamina).execute(&mut *tx).await;
         if correcto {
             assert_eq!(r.unwrap().rows_affected(), 1);
