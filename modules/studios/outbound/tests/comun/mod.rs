@@ -114,19 +114,112 @@ pub fn guardar_copia(video: &Path, nombre: &str) {
     }
 }
 
-/// Un MP4 con `video` segundos de imagen y `audio` segundos de audio (las dos pistas con duraciones distintas).
+/// Un video con `video` segundos de imagen y `audio` segundos de audio (las dos pistas con duraciones distintas). El contenedor
+/// sale de la extensión: `.mp4` y `.mkv` con H.264 y AAC, `.webm` con VP9 y Opus.
 pub fn generar_desfasado(ruta: &Path, video: u32, audio: u32) {
+    let v = format!("testsrc2=size=640x360:rate=30:duration={video}");
+    let a = format!("sine=frequency=440:sample_rate=48000:duration={audio}");
+    let codecs: [&str; 4] = match ruta.extension().and_then(|e| e.to_str()) {
+        Some("webm") => ["-c:v", "libvpx-vp9", "-c:a", "libopus"],
+        _ => ["-c:v", "libx264", "-c:a", "aac"],
+    };
+    let r = Command::new("ffmpeg")
+        .args([
+            "-v", "error", "-y", "-f", "lavfi", "-i", &v, "-f", "lavfi", "-i", &a,
+        ])
+        .args(["-pix_fmt", "yuv420p"])
+        .args(codecs)
+        .args(["-deadline", "realtime"])
+        .arg(ruta)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "no se pudo generar el video desfasado");
+}
+
+/// Un Matroska escrito por una tubería (no se puede volver atrás a escribir la duración): sin etiqueta `DURATION` ni duración
+/// del contenedor. `video` segundos de imagen y `audio` de audio.
+pub fn generar_mkv_sin_duracion(ruta: &Path, video: u32, audio: u32) {
     let v = format!("testsrc2=size=640x360:rate=30:duration={video}");
     let a = format!("sine=frequency=440:sample_rate=48000:duration={audio}");
     let r = Command::new("ffmpeg")
         .args([
             "-v", "error", "-y", "-f", "lavfi", "-i", &v, "-f", "lavfi", "-i", &a,
         ])
-        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"])
+        .args([
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-f", "matroska", "-",
+        ])
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "no se pudo generar el Matroska sin duración");
+    std::fs::write(ruta, r.stdout).unwrap();
+}
+
+/// Un MP4 de 6 s con una marca visual y una sonora que ocurren a la vez, a los 3 s: la imagen se pone blanca entre 3,0 y 3,2 s y
+/// suena un tono de 1 kHz en ese mismo intervalo. El video tiene cuadros variables (se descarta una parte al azar) y el audio
+/// empieza 1 s tarde (`-itsoffset`).
+pub fn generar_marcas(ruta: &Path) {
+    let v = "color=c=black:s=320x240:r=30:d=6,drawbox=x=0:y=0:w=320:h=240:color=white:t=fill:enable='between(t,3,3.2)',select='lt(random(0),0.7)'";
+    let a = "sine=frequency=1000:sample_rate=48000:d=6,volume='if(between(t,2,2.2),1,0)':eval=frame";
+    let r = Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            v,
+            "-itsoffset",
+            "1",
+            "-f",
+            "lavfi",
+            "-i",
+            a,
+        ])
+        .args([
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-fps_mode",
+            "vfr",
+        ])
         .arg(ruta)
         .output()
         .unwrap();
-    assert!(r.status.success(), "no se pudo generar el video desfasado");
+    assert!(r.status.success(), "no se pudo generar el video con marcas");
+}
+
+/// En qué segundo de un video a 30 cuadros por segundo se pone blanca la imagen (primer cuadro con brillo medio sobre 128) y en
+/// qué segundo suena el tono (primera muestra sobre 3 000, a 8 kHz). Mide la sincronía de imagen y sonido en el archivo final.
+pub fn medir_marcas(video: &Path) -> (f64, f64) {
+    let imagen = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(video)
+        .args(["-an", "-vf", "scale=8:8,format=gray", "-f", "rawvideo", "-"])
+        .output()
+        .unwrap()
+        .stdout;
+    let blanco = imagen
+        .as_chunks::<64>()
+        .0
+        .iter()
+        .position(|c| c.iter().map(|&b| u32::from(b)).sum::<u32>() / 64 > 128);
+    let sonido = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(video)
+        .args(["-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"])
+        .output()
+        .unwrap()
+        .stdout;
+    let tono = sonido
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .position(|m| i16::from_le_bytes(*m).unsigned_abs() > 3000);
+    (blanco.unwrap() as f64 / 30.0, tono.unwrap() as f64 / 8000.0)
 }
 
 /// Un MP4 de `segundos` con una pista de audio en silencio digital (no es lo mismo que no tener pista).
@@ -166,4 +259,52 @@ pub fn sha256sum(ruta: &Path) -> String {
         .next()
         .unwrap()
         .to_owned()
+}
+
+/// Un video de 8 s sin duración en ningún lado (escrito por una tubería, como `matroska` o `webm`) y con cuadros variables: se
+/// descarta al azar el 40 % de los cuadros (menos los últimos, que siempre quedan) y el audio dura lo mismo.
+pub fn generar_sin_duracion_variable(ruta: &Path, formato: &str) {
+    let v = "testsrc2=size=640x360:rate=30:duration=8,select='lt(random(0),0.6)+gte(t,7.9)'";
+    let a = "sine=frequency=440:sample_rate=48000:duration=8";
+    let codecs: [&str; 4] = if formato == "webm" {
+        ["-c:v", "libvpx-vp9", "-c:a", "libopus"]
+    } else {
+        ["-c:v", "libx264", "-c:a", "aac"]
+    };
+    let r = Command::new("ffmpeg")
+        .args([
+            "-v", "error", "-y", "-f", "lavfi", "-i", v, "-f", "lavfi", "-i", a,
+        ])
+        .args(["-pix_fmt", "yuv420p", "-fps_mode", "vfr", "-deadline", "realtime"])
+        .args(codecs)
+        .args(["-f", formato, "-"])
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "no se pudo generar el video sin duración");
+    std::fs::write(ruta, r.stdout).unwrap();
+}
+
+/// Un MP4 de 6 s con un hueco de cuadros: solo hay imagen en el primer 0,1 s y desde los 3 s. Una marca visual blanca y un tono de
+/// 1 kHz ocurren a la vez entre 3,5 y 3,7 s. Sirve para cortar desde dentro del hueco.
+pub fn generar_hueco(ruta: &Path) {
+    let v = "color=c=black:s=320x240:r=30:d=6,drawbox=x=0:y=0:w=320:h=240:color=white:t=fill:enable='between(t,3.5,3.7)',select='lt(t,0.1)+gte(t,3)'";
+    let a = "sine=frequency=1000:sample_rate=48000:d=6,volume='if(between(t,3.5,3.7),1,0)':eval=frame";
+    let r = Command::new("ffmpeg")
+        .args([
+            "-v", "error", "-y", "-f", "lavfi", "-i", v, "-f", "lavfi", "-i", a,
+        ])
+        .args([
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-fps_mode",
+            "vfr",
+        ])
+        .arg(ruta)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "no se pudo generar el video con hueco");
 }

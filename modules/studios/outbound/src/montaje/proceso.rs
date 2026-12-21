@@ -61,42 +61,46 @@ async fn leer_con_tope<R: AsyncRead + Unpin>(mut lector: R) -> (Vec<u8>, bool) {
     }
 }
 
-/// El grupo de procesos de un programa. Si se suelta armado (la tarea se canceló), mata al grupo entero con el programa `kill`
-/// (`kill -KILL -- -<grupo>`): la biblioteca estándar no manda señales a un grupo y `unsafe` está prohibido.
+/// La orden que mata a un grupo de procesos: `kill -KILL -- -<grupo>`. La biblioteca estándar no manda señales a un grupo y
+/// `unsafe` está prohibido, así que se usa el programa `kill`. Es la única forma de armarla: la usan [`GrupoDeProcesos::matar`]
+/// (async) y el `Drop` (último recurso).
+fn orden_matar(grupo: u32) -> std::process::Command {
+    let mut orden = std::process::Command::new("kill");
+    orden
+        .args(["-KILL", "--"])
+        .arg(format!("-{grupo}"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    orden
+}
+
+/// El grupo de procesos de un programa (su líder tiene el mismo número). Se mata siempre al terminar el programa, también tras
+/// una salida normal, para que no queden nietos vivos; y si se suelta armado (la tarea se canceló), el `Drop` lo mata.
 struct GrupoDeProcesos(Option<u32>);
 
 impl GrupoDeProcesos {
     /// Mata al grupo y lo desarma. Es async para no bloquear un hilo de Tokio; si `kill` no existe, queda `kill_on_drop`.
     async fn matar(&mut self) {
         if let Some(grupo) = self.0.take() {
-            let _ = Command::new("kill")
-                .args(["-KILL", "--"])
-                .arg(format!("-{grupo}"))
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .await;
+            let _ = Command::from(orden_matar(grupo)).status().await;
         }
-    }
-
-    /// Lo desarma sin matar: el programa terminó por su cuenta y su grupo ya no existe.
-    fn soltar(&mut self) {
-        self.0 = None;
     }
 }
 
 impl Drop for GrupoDeProcesos {
-    /// Solo actúa si la tarea se canceló a mitad: manda `kill` al grupo, de forma síncrona y breve (no hay otra salida en un `Drop`).
+    /// Solo actúa si la tarea se canceló a mitad. Dentro de un runtime de Tokio manda la orden a un hilo de trabajo bloqueante
+    /// (no se espera aquí); sin runtime la ejecuta en el momento. Así sigue habiendo garantía al cancelar sin bloquear un hilo asíncrono.
     fn drop(&mut self) {
         if let Some(grupo) = self.0.take() {
-            let _ = std::process::Command::new("kill")
-                .args(["-KILL", "--"])
-                .arg(format!("-{grupo}"))
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+            match tokio::runtime::Handle::try_current() {
+                Ok(runtime) => {
+                    runtime.spawn_blocking(move || orden_matar(grupo).status());
+                }
+                Err(_) => {
+                    let _ = orden_matar(grupo).status();
+                }
+            }
         }
     }
 }
@@ -159,7 +163,7 @@ pub(crate) async fn ejecutar(
             };
         }
     };
-    grupo.soltar();
+    grupo.matar().await;
     let Ok((Ok((stdout, _)), Ok((_, hubo_error)))) =
         tokio::time::timeout(ESPERA_TUBERIAS, async { tokio::join!(lee_salida, lee_errores) }).await
     else {
@@ -289,6 +293,7 @@ mod pruebas {
     async fn al_vencer_el_tiempo_muere_el_grupo() {
         let pid = std::env::temp_dir().join(format!("studios-grupo-{}.pid", Uuid::now_v7()));
         let guion = format!("sleep 33 & echo $! > {}; wait", pid.display());
+        let inicio = std::time::Instant::now();
         let r = ejecutar(
             Path::new("sh"),
             &[arg("-c"), arg(guion)],
@@ -297,6 +302,44 @@ mod pruebas {
         )
         .await;
         assert_eq!(r.err(), Some(ErrorPaso::Tiempo));
+        assert!(
+            inicio.elapsed() < Duration::from_secs(8),
+            "esperó {:?} a que terminara el nieto",
+            inicio.elapsed()
+        );
+        let nieto = std::fs::read_to_string(&pid).unwrap().trim().to_owned();
+        let proc = PathBuf::from(format!("/proc/{nieto}"));
+        let mut vivo = true;
+        for _ in 0..30 {
+            vivo = proc.exists();
+            if !vivo {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let _ = std::fs::remove_file(&pid);
+        assert!(!vivo, "el proceso nieto {nieto} sigue vivo");
+    }
+
+    // Seguridad: tras una salida normal tampoco quedan nietos vivos (y su tubería abierta no cuelga al programa).
+    #[tokio::test]
+    async fn tras_una_salida_normal_no_quedan_nietos() {
+        let pid = std::env::temp_dir().join(format!("studios-nieto-{}.pid", Uuid::now_v7()));
+        let guion = format!("sleep 34 & echo $! > {}", pid.display());
+        let inicio = std::time::Instant::now();
+        let r = ejecutar(
+            Path::new("sh"),
+            &[arg("-c"), arg(guion)],
+            None,
+            Duration::from_secs(20),
+        )
+        .await
+        .unwrap();
+        assert!(
+            r.exito && inicio.elapsed() < Duration::from_secs(4),
+            "tardó {:?}",
+            inicio.elapsed()
+        );
         let nieto = std::fs::read_to_string(&pid).unwrap().trim().to_owned();
         let proc = PathBuf::from(format!("/proc/{nieto}"));
         let mut vivo = true;
