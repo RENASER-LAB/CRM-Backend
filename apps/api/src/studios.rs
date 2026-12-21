@@ -10,11 +10,15 @@ use empresas_application::{ServicioConsultasEmpresas, ServicioConsultasMarcas};
 use empresas_outbound::{LecturaEmpresasPg, LecturaMarcasPg};
 use plataforma::config::{Agente, Studios};
 use sqlx::PgPool;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use studios_application::ports::inbound::{ComandosStudios, ConsultasStudios};
-use studios_application::ports::outbound::{NuevoId, Reloj};
+use studios_application::ports::outbound::{
+    ControlCalidad, ErrorPaso, MaterialParaMontar, Montador, NuevoId, Reloj, VideoMontado,
+};
 use studios_application::use_cases::{Limites, Procesador, ServicioComandos, ServicioConsultas};
+use studios_domain::{Formato, PlanEdicion};
 use studios_outbound::agente::{LimitesEntrada, PlanificadorIa};
 use studios_outbound::montaje::{ConfigMontaje, MontadorFfmpeg};
 use studios_outbound::transcripcion::{ConfigWhisper, TranscriptorWhisper};
@@ -79,6 +83,59 @@ pub fn montador_de_produccion(config: &Studios) -> MontadorFfmpeg {
     })
 }
 
+/// El montador de los pedidos HTTP (registrar un material lo mide en el mismo pedido). Con Studios apagado no ejecuta nada
+/// (FFmpeg no se lanza: responde «servicio no disponible»), y su tiempo de medir nunca pasa el del pedido HTTP: más allá, la
+/// capa de `plataforma` ya cortó el pedido y el cliente vería un 504 sin explicación. Un video que no se mide a tiempo se
+/// rechaza con un mensaje claro; el límite práctico es lo que FFmpeg alcanza a leer y calcular en `tiempo_pedido`.
+#[derive(Clone)]
+pub struct MontadorDePedidos {
+    encendido: bool,
+    real: MontadorFfmpeg,
+}
+
+impl Montador for MontadorDePedidos {
+    /// Mide con FFmpeg solo si Studios está encendido; apagado, `ErrorPaso::Servicio` sin lanzar ningún programa.
+    async fn medir(&self, video: &Path) -> Result<(String, u32), ErrorPaso> {
+        if !self.encendido {
+            return Err(ErrorPaso::Servicio);
+        }
+        self.real.medir(video).await
+    }
+
+    /// Los pedidos HTTP no montan: lo hace el trabajador.
+    async fn montar(
+        &self,
+        _: &PlanEdicion,
+        _: Formato,
+        _: &[MaterialParaMontar],
+        _: &Path,
+    ) -> Result<VideoMontado, ErrorPaso> {
+        Err(ErrorPaso::Servicio)
+    }
+
+    /// Los pedidos HTTP no controlan: lo hace el trabajador.
+    async fn controlar(
+        &self,
+        _: &VideoMontado,
+        _: &PlanEdicion,
+        _: Formato,
+    ) -> Result<ControlCalidad, ErrorPaso> {
+        Err(ErrorPaso::Servicio)
+    }
+}
+
+/// El montador que usan los comandos HTTP: ver [`MontadorDePedidos`].
+pub fn montador_de_pedidos(config: &Studios, tiempo_pedido: Duration) -> MontadorDePedidos {
+    let mut para_pedidos = config.clone();
+    para_pedidos.tiempo_medir = config
+        .tiempo_medir
+        .min(tiempo_pedido.saturating_sub(Duration::from_secs(1)));
+    MontadorDePedidos {
+        encendido: config.encendido,
+        real: montador_de_produccion(&para_pedidos),
+    }
+}
+
 /// EL lugar donde se conectan los tres pasos lentos: Whisper (intérprete y script de la configuración), el planificador con el
 /// ejecutor de IA que ya arma `agente.rs` (el mismo armado, sin copiarlo) y FFmpeg. Comprueba que el arriendo de la cola cubra el
 /// paso más largo, también el de texto de la IA; falla diciendo qué falta. Solo se llama con Studios encendido.
@@ -131,6 +188,7 @@ pub fn servicios_de_studios(
     pool: &PgPool,
     empresas: &Arc<ConsultasDeEmpresas>,
     config: &Studios,
+    tiempo_pedido: Duration,
 ) -> (
     Arc<impl ComandosStudios + 'static>,
     Arc<impl ConsultasStudios + 'static>,
@@ -149,11 +207,15 @@ pub fn servicios_de_studios(
         MaterialesPg::nuevo(pool.clone()),
         PerfilesPg::nuevo(pool.clone()),
         carpetas(config),
-        montador_de_produccion(config),
+        montador_de_pedidos(config, tiempo_pedido),
         EntornoStudios,
     );
     let consultas = ServicioConsultas::nuevo(
         empresas_activas(pool),
+        MarcasDeEmpresas(ServicioConsultasMarcas::nuevo(
+            LecturaMarcasPg::nuevo(pool.clone()),
+            LecturaEmpresasPg::nuevo(pool.clone()),
+        )),
         visibles(),
         LecturaStudiosPg::nuevo(pool.clone()),
         LecturaStudiosPg::nuevo(pool.clone()),

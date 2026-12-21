@@ -239,8 +239,7 @@ pub async fn material_de_studios(pool: &PgPool, empresa: EmpresaId, marca: Marca
 }
 
 /// Pone una producción de Studios en revisión como lo haría el trabajador (con el dueño de las tablas) y devuelve su versión.
-pub async fn producir_en_revision(pool: &PgPool, empresa: EmpresaId, id: Uuid) -> i32 {
-    let _ = pool;
+pub async fn producir_en_revision(empresa: EmpresaId, id: Uuid) -> i32 {
     let dueno =
         plataforma::bd::conectar_para_migrar(&std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap())
             .await

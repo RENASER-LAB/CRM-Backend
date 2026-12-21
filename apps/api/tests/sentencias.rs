@@ -84,7 +84,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// publicaciones): +4 en todas. En chats, los comandos que cargan el chat solo la hacen si el número tiene marca (el de esta
 /// prueba la tiene: el tope es el peor caso); `…/leido`, que no carga el chat, la hace siempre, porque el filtro va dentro de su
 /// `UPDATE`. Lo que no lee chats ni seguimiento (`asesores`, `respuestas-rapidas` y la administración) no cambia.
-const TOPES: [(&str, usize); 122] = [
+const TOPES: [(&str, usize); 123] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -142,17 +142,31 @@ const TOPES: [(&str, usize); 122] = [
     // Studios (spec 041), medido con una persona ya enlazada. Las lecturas (11) suman a los 7 de leer la empresa y reconocer a la
     // persona los 4 de las marcas que ve (como publicaciones). Pedir (21) suma leer la marca, los materiales y su transacción de
     // escritura con la auditoría; cancelar (16), aprobar y devolver (17, con su revisión) cargan la producción y la guardan; el
-    // perfil (16) guarda con versión. Registrar un material mide solo hasta rechazar la ruta (422): no toca la base.
+    // perfil (16) guarda con versión; leer el perfil (15) suma la comprobación de que la marca existe (4). Registrar un material mide hasta rechazar la ruta (422): ahí se detiene antes de medir el video y antes de guardar nada (sí lee
+    // la empresa y las marcas).
     ("POST /v1/empresas/{id}/studios/producciones", 21),
     ("GET /v1/empresas/{id}/studios/producciones", 11),
     ("GET /v1/empresas/{id}/studios/producciones/{produccion}", 11),
     ("POST /v1/empresas/{id}/studios/materiales", 11),
     ("GET /v1/empresas/{id}/studios/materiales", 11),
     ("PUT /v1/empresas/{id}/studios/marcas/{marca}/perfil", 16),
-    ("GET /v1/empresas/{id}/studios/marcas/{marca}/perfil", 11),
-    ("POST /v1/empresas/{id}/studios/producciones/{produccion}/cancelar", 16),
-    ("POST /v1/empresas/{id}/studios/producciones/{produccion}/aprobar", 17),
-    ("POST /v1/empresas/{id}/studios/producciones/{produccion}/devolver", 17),
+    ("GET /v1/empresas/{id}/studios/marcas/{marca}/perfil", 15),
+    (
+        "GET /v1/empresas/{id}/studios/producciones/{produccion}/video",
+        11,
+    ),
+    (
+        "POST /v1/empresas/{id}/studios/producciones/{produccion}/cancelar",
+        16,
+    ),
+    (
+        "POST /v1/empresas/{id}/studios/producciones/{produccion}/aprobar",
+        17,
+    ),
+    (
+        "POST /v1/empresas/{id}/studios/producciones/{produccion}/devolver",
+        17,
+    ),
     // Cómo va un pedido, medido: 7 como listar (reconocer a la persona, leer la empresa y leer el trabajo de la cola de IA, cada
     // lectura en su transacción de empresa) y, desde la spec 019, 4 más por las marcas que ve la persona: 11.
     ("GET /v1/empresas/{id}/publicaciones/pedidos/{trabajo}", 11),
@@ -1006,16 +1020,15 @@ async fn studios(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &str) {
         None,
     )
     .await;
-    let vista = m
-        .medir(
-            "GET /v1/empresas/{id}/studios/producciones/{produccion}",
-            StatusCode::OK,
-            token,
-            Method::GET,
-            &format!("{base}/producciones/{id}"),
-            None,
-        )
-        .await;
+    m.medir(
+        "GET /v1/empresas/{id}/studios/producciones/{produccion}",
+        StatusCode::OK,
+        token,
+        Method::GET,
+        &format!("{base}/producciones/{id}"),
+        None,
+    )
+    .await;
     m.medir(
         "POST /v1/empresas/{id}/studios/materiales",
         StatusCode::UNPROCESSABLE_ENTITY,
@@ -1055,7 +1068,6 @@ async fn studios(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &str) {
         None,
     )
     .await;
-    let _ = vista;
     for (accion, cuerpo, nombre) in [
         (
             "aprobar",
@@ -1077,7 +1089,20 @@ async fn studios(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &str) {
         )
         .await;
         let otra = a["id"].as_str().unwrap().to_owned();
-        let version = comun_pub::producir_en_revision(&pool, empresa_id, otra.parse().unwrap()).await;
+        let version = comun_pub::producir_en_revision(empresa_id, otra.parse().unwrap()).await;
+        if accion == "aprobar" {
+            // El video de una producción en revisión: su archivo no está en esta prueba (404), pero mide lo que hace la ruta antes de
+            // leerlo: el permiso, las marcas y buscar la ruta en la base.
+            m.medir(
+                "GET /v1/empresas/{id}/studios/producciones/{produccion}/video",
+                StatusCode::NOT_FOUND,
+                token,
+                Method::GET,
+                &format!("{base}/producciones/{otra}/video"),
+                None,
+            )
+            .await;
+        }
         let mut c = cuerpo;
         c["version"] = json!(version);
         m.medir(

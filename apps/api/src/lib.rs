@@ -604,7 +604,8 @@ pub fn aplicacion_entera(
         marcas_visibles_de_usuarios(&pool, &consultas_empresas),
     ));
     // Studios (spec 041): producciones de video por marca. Pedir y ver van por la base; el trabajador es [`trabajador_de_studios`].
-    let (comandos_studios, consultas_studios) = servicios_de_studios(&pool, &consultas_empresas, &studios);
+    let (comandos_studios, consultas_studios) =
+        servicios_de_studios(&pool, &consultas_empresas, &studios, tiempo_pedido);
     let protegidas = Router::new()
         .merge(empresas_inbound::rutas(comandos_empresas, consultas_empresas))
         .merge(empresas_inbound::rutas_marcas(comandos_marcas, consultas_marcas))

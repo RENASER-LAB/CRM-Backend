@@ -122,7 +122,6 @@ impl Mundo {
         let base = std::env::temp_dir().join(format!("studios-{}", Uuid::new_v4().simple()));
         let (entrada, salida) = (base.join("entrada"), base.join("salida"));
         std::fs::create_dir_all(&entrada).unwrap();
-        std::fs::write(entrada.join("curso.mp4"), b"video de prueba").unwrap();
         let config = Studios {
             dir_entrada: entrada.clone(),
             dir_salida: salida.clone(),
@@ -138,6 +137,9 @@ impl Mundo {
         )
         .unwrap();
         let e = escenario(&app).await;
+        // Cada empresa tiene su propia carpeta de entrada: `<entrada>/<empresa>/`.
+        std::fs::create_dir_all(entrada.join(&e.empresa)).unwrap();
+        std::fs::write(entrada.join(&e.empresa).join("curso.mp4"), b"video de prueba").unwrap();
         let material = Uuid::now_v7();
         let m = Material::nuevo(DatosMaterial {
             id: material,
@@ -252,6 +254,11 @@ impl Mundo {
 
     /// El trabajador con adaptadores reales y pasos simulados toma una producción de la cola.
     async fn procesar(&self) -> ResultadoProcesar {
+        self.procesar_con(Simulados, Limites::default()).await
+    }
+
+    /// Lo mismo con otro transcriptor y otros topes (para probar un Whisper lento contra un arriendo corto).
+    async fn procesar_con<T: Transcriptor>(&self, transcriptor: T, limites: Limites) -> ResultadoProcesar {
         let m = MaterialesPg::nuevo(self.pool.clone());
         let p = Procesador::nuevo(
             ColaProduccionesPg::nuevo(self.pool.clone()),
@@ -259,12 +266,12 @@ impl Mundo {
             m,
             PlanesPg::nuevo(self.pool.clone()),
             PerfilesPg::nuevo(self.pool.clone()),
-            Simulados,
+            transcriptor,
             Simulados,
             Simulados,
             CarpetasDisco::nuevo(self.entrada.clone(), self.salida.clone()),
             EntornoStudios,
-            Limites::default(),
+            limites,
         );
         p.procesar_siguiente().await.unwrap()
     }
@@ -311,6 +318,23 @@ async fn pedir_responde_202_y_repetir_la_clave_devuelve_la_misma_produccion() {
         .await;
     assert_eq!((s1, s2), (StatusCode::ACCEPTED, StatusCode::ACCEPTED), "{a} {b}");
     assert_eq!(a["id"], b["id"], "la misma clave es la misma producción");
+    // La misma clave con otro cuerpo no devuelve el id de la primera: es un conflicto.
+    let mut otro_cuerpo = m.cuerpo();
+    otro_cuerpo["orden"] = json!("Una orden completamente distinta");
+    let (s3, c) = m
+        .pedir(
+            &m.e.marketing,
+            Method::POST,
+            &m.ruta("/producciones"),
+            Some(otro_cuerpo),
+            Some(&clave),
+        )
+        .await;
+    assert_eq!(
+        (s3, c["error"]["codigo"].as_str()),
+        (StatusCode::CONFLICT, Some("clave_reutilizada")),
+        "{c}"
+    );
     let (s, v) = m
         .pedir(
             &m.e.marketing,
@@ -597,7 +621,7 @@ async fn el_material_se_registra_por_ruta_relativa_y_una_ruta_que_sale_se_rechaz
     let Some(m) = Mundo::nuevo().await else { return };
     let secreto = m.entrada.parent().unwrap().join("secreto.mp4");
     std::fs::write(&secreto, b"no debe entrar").unwrap();
-    std::os::unix::fs::symlink(&secreto, m.entrada.join("enlace.mp4")).unwrap();
+    std::os::unix::fs::symlink(&secreto, m.entrada.join(&m.e.empresa).join("enlace.mp4")).unwrap();
     for mala in ["/etc/passwd", "../secreto.mp4", "enlace.mp4", "no-existe.mp4"] {
         let cuerpo = json!({"marca_id": m.e.marca, "ruta": mala, "con_permiso_uso": true});
         let (s, r) = m
@@ -611,4 +635,110 @@ async fn el_material_se_registra_por_ruta_relativa_y_una_ruta_que_sale_se_rechaz
             .await;
         assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{mala}: {r}");
     }
+}
+
+#[tokio::test]
+async fn el_archivo_de_otra_empresa_no_se_registra_y_se_responde_igual_que_si_no_existiera() {
+    // Aceptación: 041-R4
+    // Seguridad: aislamiento entre empresas en la carpeta de entrada; la respuesta no revela si el archivo existe
+    let _s = SERIE.lock().await;
+    let Some(m) = Mundo::nuevo().await else { return };
+    let otra = escenario(&m.app).await;
+    let ruta = format!("/v1/empresas/{}/studios/materiales", otra.empresa);
+    // `curso.mp4` existe solo en la carpeta de la primera empresa.
+    let existente = json!({"marca_id": otra.marca, "ruta": "curso.mp4", "con_permiso_uso": true});
+    let inexistente = json!({"marca_id": otra.marca, "ruta": "no-existe.mp4", "con_permiso_uso": true});
+    let (s1, a) = m
+        .pedir(&otra.admin, Method::POST, &ruta, Some(existente), None)
+        .await;
+    let (s2, b) = m
+        .pedir(&otra.admin, Method::POST, &ruta, Some(inexistente), None)
+        .await;
+    assert_eq!(
+        (s1, s2),
+        (StatusCode::UNPROCESSABLE_ENTITY, StatusCode::UNPROCESSABLE_ENTITY),
+        "{a} {b}"
+    );
+    assert_eq!(
+        a["error"], b["error"],
+        "el mismo error: no se sabe si el archivo existe en otra empresa"
+    );
+}
+
+/// Whisper lento: cada material tarda 1,5 s, más que la mitad de un arriendo de 2 s.
+#[derive(Clone, Copy)]
+struct Lento;
+
+impl Transcriptor for Lento {
+    async fn transcribir(&self, _: &Path) -> Result<Vec<Palabra>, ErrorPaso> {
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        Ok(vec![Palabra {
+            texto: "hola".into(),
+            inicio_ms: 0,
+            fin_ms: 400,
+        }])
+    }
+}
+
+#[tokio::test]
+async fn si_transcribir_dos_materiales_dura_mas_que_el_arriendo_otro_trabajador_no_la_toma() {
+    // Aceptación: 041-R11
+    // Seguridad: dos trabajadores no procesan lo mismo, aunque el paso lento dure más que el arriendo original
+    let _s = SERIE.lock().await;
+    let Some(m) = Mundo::nuevo().await else { return };
+    // Un segundo material de la misma marca, con su archivo en la carpeta de la empresa.
+    std::fs::write(m.entrada.join(&m.e.empresa).join("curso2.mp4"), b"otro video").unwrap();
+    let segundo = Uuid::now_v7();
+    let material = Material::nuevo(DatosMaterial {
+        id: segundo,
+        empresa: m.e.empresa_id(),
+        marca: m.e.marca_id(),
+        ruta: RutaRelativa::nueva("curso2.mp4").unwrap(),
+        huella: Uuid::new_v4().simple().to_string() + &Uuid::new_v4().simple().to_string(),
+        duracion_ms: 60_000,
+        con_permiso_uso: true,
+        permiso_vence_en: None,
+        registrado_por: m.e.marketing_id.parse().unwrap(),
+    })
+    .unwrap();
+    let auditoria = DatosAuditoria {
+        actor: ActorAuditoria::Sistema,
+        usuario: None,
+        accion: "registrar_material",
+    };
+    MaterialesPg::nuevo(m.pool.clone())
+        .registrar(&material, &auditoria)
+        .await
+        .unwrap();
+    // La cola es de toda la base: se vacía de lo que dejaron otras pruebas para que el reloj de esta sea el de su producción.
+    while !matches!(m.procesar().await, ResultadoProcesar::SinTrabajo) {}
+    let mut cuerpo = m.cuerpo();
+    cuerpo["material_ids"] = json!([m.material, segundo]);
+    let (_, a) = m
+        .pedir(
+            &m.e.marketing,
+            Method::POST,
+            &m.ruta("/producciones"),
+            Some(cuerpo),
+            Some(&format!("k-{}", Uuid::new_v4().simple())),
+        )
+        .await;
+    let id = a["id"].as_str().unwrap().to_owned();
+    let limites = Limites {
+        arriendo: Duration::from_secs(2),
+        ..Limites::default()
+    };
+    let (primero, otro) = tokio::join!(m.procesar_con(Lento, limites), async {
+        // A mitad de la segunda transcripción el arriendo original (2 s) ya venció; el renovado, no.
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        m.procesar_con(Simulados, limites).await
+    });
+    assert!(
+        matches!(primero, ResultadoProcesar::Revision(x) if x.to_string() == id),
+        "{primero:?}"
+    );
+    assert!(
+        !matches!(otro, ResultadoProcesar::Revision(x) | ResultadoProcesar::Fallida(x) | ResultadoProcesar::Perdida(x) if x.to_string() == id),
+        "el segundo trabajador no tomó la producción: {otro:?}"
+    );
 }
