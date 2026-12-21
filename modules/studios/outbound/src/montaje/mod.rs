@@ -7,7 +7,7 @@ mod calidad;
 mod filtros;
 mod montar;
 pub(crate) mod proceso;
-mod sonda;
+pub(crate) mod sonda;
 mod subtitulos;
 
 use std::path::{Path, PathBuf};
@@ -73,13 +73,17 @@ impl MontadorFfmpeg {
 }
 
 impl Montador for MontadorFfmpeg {
-    /// Huella SHA-256 y duración del video, con [`sonda::huella`] y [`sonda::sondear`]. Sin video, es inválido.
+    /// Huella SHA-256 de los bytes del archivo y duración de su pista de video (la del contenedor si no la declara), con
+    /// [`sonda::huella`] y [`sonda::sondear`]. Sin video, es inválido.
     async fn medir(&self, video: &Path) -> Result<(String, u32), ErrorPaso> {
         let datos = sonda::sondear(&self.config, video).await?;
         if !datos.con_video {
             return Err(ErrorPaso::Invalido("el archivo no tiene video"));
         }
-        Ok((sonda::huella(&self.config, video).await?, datos.duracion_ms))
+        Ok((
+            sonda::huella(&self.config, video).await?,
+            datos.duracion_video_ms.unwrap_or(datos.duracion_ms),
+        ))
     }
 
     /// Monta el plan con [`montar::montar_plan`], un montaje a la vez por turno del semáforo.

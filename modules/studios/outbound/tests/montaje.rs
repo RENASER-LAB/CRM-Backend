@@ -4,7 +4,10 @@
 
 mod comun;
 
-use comun::{Carpeta, exigir_ffmpeg, flujo, generar_video, guardar_copia, sondear};
+use comun::{
+    Carpeta, exigir_ffmpeg, flujo, generar_desfasado, generar_silencioso, generar_video, guardar_copia,
+    sha256sum, sondear,
+};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use studios_application::ports::outbound::{ErrorPaso, MaterialParaMontar, Montador, VideoMontado};
@@ -220,7 +223,9 @@ async fn el_control_detecta_los_problemas() {
         .unwrap();
     let todos = r.problemas.join(" | ");
     assert!(
-        todos.contains("mide 1280x720") && todos.contains("audio") && todos.contains("dura 2000"),
+        todos.contains("mide 1280x720")
+            && todos.contains("audio")
+            && todos.contains("la pista de video dura 2000"),
         "{todos}"
     );
     let roto = m
@@ -351,4 +356,152 @@ async fn rechaza_destinos_y_materiales_invalidos() {
         Err(ErrorPaso::Invalido(_))
     ));
     assert!(!c.ruta("x.mp4").exists());
+}
+
+/// Los cortes de la prueba de desfase: `n` cortes de 1 010 ms del material con voz; el corte `i` cae sobre la palabra `i % 7`.
+fn cortes_largos(n: u32) -> Vec<Corte> {
+    (0..n)
+        .map(|i| corte(CON_VOZ, (i % 7) * 1000, (i % 7) * 1000 + 1010, i == 0))
+        .collect()
+}
+
+/// Un material con voz (8 s) con una palabra por segundo: `p0` a `p7`, cada una a 100-500 ms de su segundo.
+fn material_con_palabras_por_segundo(c: &Carpeta) -> Vec<MaterialParaMontar> {
+    generar_video(&c.ruta("a.mp4"), 8, 1280, 720, true);
+    let palabras = (0..8)
+        .map(|k| palabra(&format!("p{k}"), k * 1000 + 100, k * 1000 + 500))
+        .collect();
+    vec![material(CON_VOZ, c.ruta("a.mp4"), 8000, palabras)]
+}
+
+// Aceptación: 041-R8
+/// 40 cortes de 1 010 ms (plan de 40 400 ms) dan un video de 40,4 s en las dos pistas, no de 41,4 s, y el control pasa.
+#[tokio::test]
+async fn cuarenta_cortes_no_acumulan_desfase() {
+    exigir_ffmpeg();
+    let c = Carpeta::nueva();
+    let mats = material_con_palabras_por_segundo(&c);
+    let p = plan(cortes_largos(40), true, 40_400);
+    let m = montador();
+    let destino = c.ruta("largo.mp4");
+    let v = m.montar(&p, Formato::Vertical, &mats, &destino).await.unwrap();
+    guardar_copia(&destino, "largo.mp4");
+    let s = sondear(&destino);
+    for tipo in ["video", "audio"] {
+        let d: f64 = flujo(&s, tipo).unwrap()["duration"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((d - 40.4).abs() < 0.1, "la pista de {tipo} dura {d}");
+    }
+    let control = m.controlar(&v, &p, Formato::Vertical).await.unwrap();
+    assert!(control.problemas.is_empty(), "{:?}", control.problemas);
+    assert!(
+        (40_300..=40_500).contains(&control.duracion_ms),
+        "{}",
+        control.duracion_ms
+    );
+}
+
+// Aceptación: 041-R8
+/// Un MP4 con 2 s de imagen y 6 s de audio no pasa el control (se mide cada pista), y `medir` da la duración del video.
+#[tokio::test]
+async fn el_control_mide_cada_pista() {
+    exigir_ffmpeg();
+    let c = Carpeta::nueva();
+    generar_desfasado(&c.ruta("desfasado.mp4"), 2, 6);
+    let m = montador();
+    let dos_segundos = plan(vec![corte(CON_VOZ, 0, 2000, true)], false, 2000);
+    let r = m
+        .controlar(
+            &VideoMontado {
+                ruta: c.ruta("desfasado.mp4"),
+            },
+            &dos_segundos,
+            Formato::Horizontal,
+        )
+        .await
+        .unwrap();
+    assert!(
+        r.problemas.iter().any(|p| p.contains("la pista de audio dura")),
+        "{:?}",
+        r.problemas
+    );
+    let (_, duracion) = m.medir(&c.ruta("desfasado.mp4")).await.unwrap();
+    assert!((1900..=2100).contains(&duracion), "medir dio {duracion}");
+}
+
+/// Un corte que cae fuera de la pista de video real del material es inválido (no un fallo reintentable).
+#[tokio::test]
+async fn un_corte_fuera_del_video_es_invalido() {
+    exigir_ffmpeg();
+    let c = Carpeta::nueva();
+    generar_video(&c.ruta("a.mp4"), 3, 1280, 720, true);
+    generar_video(&c.ruta("b.mp4"), 4, 1280, 720, false);
+    let mats = vec![
+        material(CON_VOZ, c.ruta("a.mp4"), 8000, vec![]),
+        material(SIN_AUDIO, c.ruta("b.mp4"), 4000, vec![]),
+    ];
+    let p = plan(
+        vec![corte(CON_VOZ, 5000, 7000, true), corte(SIN_AUDIO, 0, 2000, false)],
+        false,
+        4000,
+    );
+    let r = montador()
+        .montar(&p, Formato::Vertical, &mats, &c.ruta("x.mp4"))
+        .await;
+    assert!(matches!(r, Err(ErrorPaso::Invalido(_))), "{r:?}");
+}
+
+// Aceptación: 041-R4
+/// La huella es la de los bytes del archivo: igual que `sha256sum`, y un archivo con las mismas pistas pero otro contenedor
+/// da una huella distinta.
+#[tokio::test]
+async fn la_huella_es_la_de_los_bytes() {
+    exigir_ffmpeg();
+    let c = Carpeta::nueva();
+    generar_video(&c.ruta("a.mp4"), 2, 640, 360, true);
+    let otro = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-i"])
+        .arg(c.ruta("a.mp4"))
+        .args([
+            "-c",
+            "copy",
+            "-metadata:s:v",
+            "rotate=90",
+            "-movflags",
+            "+faststart",
+        ])
+        .arg(c.ruta("giro.mp4"))
+        .output()
+        .unwrap();
+    assert!(otro.status.success());
+    let m = montador();
+    let (h1, _) = m.medir(&c.ruta("a.mp4")).await.unwrap();
+    let (h2, _) = m.medir(&c.ruta("giro.mp4")).await.unwrap();
+    assert_eq!(h1, sha256sum(&c.ruta("a.mp4")));
+    assert_eq!(h2, sha256sum(&c.ruta("giro.mp4")));
+    assert_ne!(h1, h2);
+}
+
+/// Un video corto sin voz (menos de 3 s, sin pista de audio o con una pista en silencio) se monta con audio y pasa el control.
+#[tokio::test]
+async fn un_video_corto_sin_voz_se_monta() {
+    exigir_ffmpeg();
+    let c = Carpeta::nueva();
+    generar_video(&c.ruta("b.mp4"), 4, 1280, 720, false);
+    generar_silencioso(&c.ruta("s.mp4"), 3);
+    let m = montador();
+    let ids = [(SIN_AUDIO, "b.mp4"), (CON_VOZ, "s.mp4")];
+    for (id, nombre) in ids {
+        let mats = vec![material(id, c.ruta(nombre), 3000, vec![])];
+        let p = plan(vec![corte(id, 0, 1800, true)], false, 1800);
+        let v = m
+            .montar(&p, Formato::Cuadrado, &mats, &c.ruta(&format!("sal-{nombre}")))
+            .await
+            .unwrap();
+        let control = m.controlar(&v, &p, Formato::Cuadrado).await.unwrap();
+        assert!(control.problemas.is_empty(), "{nombre}: {:?}", control.problemas);
+    }
 }
