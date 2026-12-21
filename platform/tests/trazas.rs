@@ -28,7 +28,7 @@ impl Write for Registro {
 
 // Aceptación: 001-R16
 #[tokio::test(flavor = "current_thread")]
-async fn cada_traza_del_pedido_lleva_su_id() {
+async fn cada_traza_del_pedido_lleva_su_id_y_tapa_los_codigos_secretos() {
     let registro = Registro::default();
     let destino = registro.clone();
     let suscriptor = tracing_subscriber::fmt()
@@ -38,15 +38,26 @@ async fn cada_traza_del_pedido_lleva_su_id() {
     let _activo = tracing::subscriber::set_default(suscriptor);
     tracing::callsite::rebuild_interest_cache();
     let app = con_capas(
-        Router::new().route("/registra", get(|| async { tracing::info!("dentro del pedido") })),
+        Router::new().route(
+            "/registra/{codigo}",
+            get(|| async { tracing::info!("dentro del pedido") }),
+        ),
         Duration::from_secs(5),
     );
+    let codigo = "0123456789abcdef".repeat(4);
     let r = app
-        .oneshot(Request::get("/registra").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::get(format!("/registra/{codigo}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     let id = r.headers()["x-request-id"].to_str().unwrap().to_owned();
     let texto = String::from_utf8(registro.0.lock().unwrap().clone()).unwrap();
     let linea = texto.lines().find(|l| l.contains("dentro del pedido")).unwrap();
     assert!(linea.contains(&format!("id_pedido={id}")), "{linea}");
+    // Seguridad: un código secreto en la ruta (la página de pago) no queda en los registros.
+    assert!(linea.contains("ruta=/registra/…"), "{linea}");
+    assert!(!texto.contains(&codigo), "{texto}");
 }

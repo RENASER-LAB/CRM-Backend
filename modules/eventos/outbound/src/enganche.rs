@@ -123,3 +123,22 @@ pub async fn separacion_de_items(
     .map_err(error_almacen)?;
     porcentaje.map(|p| u8::try_from(p).map_err(corrupto)).transpose()
 }
+
+/// El límite de pago de la inscripción de esos ítems de pedido, o `None` si ninguno es de una inscripción o no tiene límite. Es la
+/// respuesta al puerto `LimiteDelPedido` de ventas (spec 029), que `apps/api` conecta como [`separacion_de_items`]. Con varias
+/// inscripciones manda el límite más próximo.
+pub async fn limite_de_pago_de_items(
+    pool: &PgPool,
+    empresa: EmpresaId,
+    items: &[Uuid],
+) -> Result<Option<time::OffsetDateTime>, ErrorAlmacen> {
+    let mut tx = plataforma::bd::transaccion_de(pool, empresa).await?;
+    sqlx::query_scalar(
+        "SELECT min(limite_pago) FROM eventos.inscripciones WHERE empresa_id = $1 AND pedido_item_id = ANY($2)",
+    )
+    .bind(empresa.valor())
+    .bind(items)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(error_almacen)
+}

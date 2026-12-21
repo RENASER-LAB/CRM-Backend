@@ -16,7 +16,7 @@ use ventas_application::ports::outbound::{
     ProductoDeLista, ReembolsoCargado, Reloj, ResolverPedido, SeparacionDelPedido,
 };
 use ventas_domain::{
-    Captura, ErrorVentas, EstadoPago, EstadoPedido, Moneda, Monto, Pago, Pedido, Producto, TipoProducto,
+    Captura, ErrorVentas, EstadoPago, EstadoPedido, Moneda, Monto, Pago, Pedido, Producto, TipoProducto, Via,
 };
 
 /// La hora fija de las pruebas: 2026-12-16 10:00 en Lima.
@@ -121,6 +121,21 @@ impl Memoria {
         let id = ProductoId::desde(Self::id(&mut e));
         e.productos.insert(id, producto);
         id
+    }
+
+    /// Deja el pedido confirmado, como si ya hubiera pagado su separación.
+    pub fn confirmar_para_prueba(&self, pedido: PedidoId) {
+        let mut e = self.estado.lock().unwrap();
+        e.pedidos.get_mut(&pedido).unwrap().pedido.confirmar().unwrap();
+    }
+
+    /// Entra por pasarela un pago ya aprobado al pedido.
+    pub fn con_pago_aprobado(&self, pedido: PedidoId, centimos: i64) {
+        let mut e = self.estado.lock().unwrap();
+        let id = Self::id(&mut e);
+        let p = e.pedidos.get_mut(&pedido).unwrap();
+        let monto = Monto::nuevo(centimos, p.pedido.moneda()).unwrap();
+        p.pagos.push(Pago::recibir(id, Via::Niubiz, monto, ahora()));
     }
 
     /// Las anotaciones de auditoría, en orden.
@@ -575,9 +590,12 @@ pub struct CapturasMem {
 }
 
 impl AlmacenDeCapturas for CapturasMem {
-    /// Guarda con un id nuevo.
+    /// Guarda con un id nuevo, o devuelve el de los mismos bytes si ya estaban (como archivos).
     async fn guardar(&self, _: EmpresaId, c: &Captura, _: Option<UsuarioId>) -> Result<Uuid, ErrorCaptura> {
         let mut g = self.guardadas.lock().unwrap();
+        if let Some((id, _)) = g.iter().find(|(_, (b, _))| b == c.bytes()) {
+            return Ok(*id);
+        }
         let id = Uuid::from_u128(5000 + g.len() as u128);
         g.insert(id, (c.bytes().to_vec(), c.tipo()));
         Ok(id)

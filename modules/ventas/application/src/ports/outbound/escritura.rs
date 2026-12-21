@@ -8,7 +8,7 @@ use std::future::Future;
 use time::OffsetDateTime;
 use uuid::Uuid;
 use ventas_api::{EnlacePagoId, ItemPedidoId, PagoId, PedidoId, ProductoId, ReembolsoId};
-use ventas_domain::{EnlacePago, ErrorVentas, Pago, Pedido, Producto, Reembolso};
+use ventas_domain::{CodigoDePago, EnlacePago, ErrorVentas, Pago, Pedido, Producto, Reembolso};
 
 /// Por qué no se pudo guardar.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -22,6 +22,9 @@ pub enum ErrorGuardar {
     /// La misma operación externa (`via` + `id_externo`) ya estaba registrada.
     #[error("esa operación ya se registró")]
     OperacionRepetida,
+    /// Otra persona lo cambió desde que se leyó: hay que volver a mirarlo antes de guardar.
+    #[error("{0} cambió mientras tanto")]
+    CambioAjeno(&'static str),
     /// Una persona, marca, contacto, oportunidad, archivo o producto que no es de la empresa (lo dice la clave foránea).
     #[error("{0} no es de la empresa")]
     ReferenciaInvalida(&'static str),
@@ -124,10 +127,11 @@ pub enum Objetivo {
 pub enum Cambio {
     /// El pedido pasa a anulado.
     Anulado,
-    /// Un enlace de pago registrado a mano.
+    /// Un enlace de pago: el de una pasarela, anotado a mano, o el de la página de pago, con su `codigo` (spec 029).
     EnlaceRegistrado {
         id: EnlacePagoId,
         enlace: EnlacePago,
+        codigo: Option<CodigoDePago>,
         enviado_en: Option<OffsetDateTime>,
         vence_en: Option<OffsetDateTime>,
     },

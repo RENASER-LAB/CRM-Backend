@@ -3,6 +3,7 @@
 //! `plataforma::auditoria`. No se guardan motivos ni direcciones (texto libre): la fila dice qué cambió con etiquetas, montos y
 //! ids.
 
+use integraciones_api::CobroGuardado;
 use kernel::{Autor, Cambios, EmpresaId, ErrorAlmacen, ErrorAuditoria, EventoAuditoria};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
@@ -17,6 +18,7 @@ pub(crate) const SQL_LEER: &str = plataforma::sql_leer_auditoria!("ventas");
 const PRODUCTO: &str = "producto";
 const PEDIDO: &str = "pedido";
 const ENLACE: &str = "enlace_pago";
+const COBRO: &str = "cobro_directo";
 const PAGO: &str = "pago";
 const REEMBOLSO: &str = "reembolso";
 
@@ -149,6 +151,28 @@ pub(crate) fn al_crear_enlace(
         id,
         json!({"pedido_id": pedido, "monto_centimos": monto_centimos}),
     )
+}
+
+/// Configurar o cambiar con qué cobra una marca (o toda la empresa, sin marca): los datos y los medios de antes y de ahora.
+pub(crate) fn al_cambiar_cobro(
+    autor: &Autor,
+    empresa: EmpresaId,
+    id: Uuid,
+    marca: Option<kernel::MarcaId>,
+    antes: Option<&CobroGuardado>,
+    despues: &CobroGuardado,
+) -> Result<Option<EventoAuditoria>, ErrorAlmacen> {
+    let Some(antes) = antes else {
+        let nuevo = json!({
+            "marca_id": marca.map(kernel::MarcaId::valor), "datos": despues.datos, "medios": despues.medios,
+        });
+        return creacion(autor, empresa, COBRO, id, nuevo).map(Some);
+    };
+    let diferencias = vec![
+        ("datos", antes.datos.clone(), despues.datos.clone()),
+        ("medios", json!(antes.medios), json!(despues.medios)),
+    ];
+    cambio(autor, empresa, "cambiar", COBRO, id, diferencias)
 }
 
 /// Registrar un pago: de qué pedido, por qué vía, cuánto y en qué estado nació.

@@ -5,15 +5,16 @@ use super::acceso::{decidir, persona_del_equipo};
 use super::armado::armar_pedido;
 use super::comandos::ServicioComandosVentas;
 use super::error::ErrorServicioVentas;
+use super::pagos::cobro_de;
 use crate::ports::inbound::{DatosEnlace, DatosPedido, MontoDelEnlace};
 use crate::ports::outbound::{
     AlmacenDeCapturas, AlmacenVentas, Cambio, CargarProductos, ConsultaEmpresa, CrearPedido,
-    LeerMarcasVisibles, Objetivo, PedidoPorGuardar, Reloj, SeparacionDelPedido,
+    LeerMarcasVisibles, Objetivo, PedidoCargado, PedidoPorGuardar, Reloj, SeparacionDelPedido,
 };
 use crate::vista::{EnlaceVista, PedidoVista};
 use kernel::{Actor, Autor, ContactoId, EmpresaId, OportunidadId, Permiso, UsuarioId};
 use ventas_api::{EnlacePagoId, ItemNuevo, PedidoId};
-use ventas_domain::{Cobro, EnlacePago, Monto, Separacion};
+use ventas_domain::{EnlacePago, ErrorVentas, Monto};
 
 /// Todo lo que hace falta para crear un pedido de una persona del equipo.
 pub(super) struct PedidoPorCrear {
@@ -53,6 +54,17 @@ pub(super) async fn crear_pedido_validado<A: CargarProductos + CrearPedido>(
         total_centimos: pedido.total().centimos(),
         estado: pedido.estado().como_texto(),
     })
+}
+
+/// De cuánto es un enlace nuevo: el total del pedido, lo que falta con lo ya pagado, o un monto a mano. Lo comparten el enlace
+/// anotado a mano y el de la página de pago.
+pub(super) fn monto_del_enlace(c: &PedidoCargado, monto: MontoDelEnlace) -> Result<Monto, ErrorVentas> {
+    let total = c.pedido.total();
+    match monto {
+        MontoDelEnlace::Total => Ok(total),
+        MontoDelEnlace::Otro(centimos) => Monto::nuevo(centimos, total.moneda()),
+        MontoDelEnlace::Saldo => Ok(cobro_de(c, &c.pagos, 100)?.saldo()),
+    }
 }
 
 impl<A, E, R, S, V, K> ServicioComandosVentas<A, E, R, S, V, K>
@@ -148,21 +160,12 @@ where
                 Objetivo::Pedido(pedido),
                 move |c, id| {
                     let total = c.pedido.total();
-                    let monto = match d.monto {
-                        MontoDelEnlace::Total => total,
-                        MontoDelEnlace::Otro(centimos) => Monto::nuevo(centimos, total.moneda())?,
-                        MontoDelEnlace::Saldo => {
-                            let reembolsos: Vec<_> =
-                                c.reembolsos.iter().map(|r| r.reembolso.clone()).collect();
-                            let cobro =
-                                Cobro::calcular(total, &c.pagos, &reembolsos, Separacion::nueva(100)?, None)?;
-                            cobro.saldo()
-                        }
-                    };
+                    let monto = monto_del_enlace(c, d.monto)?;
                     let enlace = EnlacePago::nuevo(monto, total, &d.url)?;
                     Ok(Cambio::EnlaceRegistrado {
                         id: EnlacePagoId::desde(id),
                         enlace,
+                        codigo: None,
                         enviado_en,
                         vence_en: d.vence_en,
                     })

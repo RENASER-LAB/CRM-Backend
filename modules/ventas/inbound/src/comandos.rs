@@ -2,10 +2,12 @@
 //! una empresa (`/v1/empresas/{empresa_id}/…`) y exige sesión; el permiso y las marcas que se ven los decide el caso de uso.
 
 use crate::dto::{
-    CambiarProductoDto, CrearProductoDto, EnlaceDto, PagoConCapturaQuery, PagoDto, ProductoDto,
-    RechazarReembolsoDto, ReembolsoDto, RegistrarEnlaceDto, RegistrarReembolsoDto, RevisarPagoDto,
+    CambiarProductoDto, CrearProductoDto, EnlaceDto, OrdenDeEnlace, PagoConCapturaQuery, PagoDto,
+    ProductoDto, RechazarReembolsoDto, ReembolsoDto, RegistrarEnlaceDto, RegistrarReembolsoDto,
+    RevisarPagoDto,
 };
 use crate::error::a_http;
+use crate::pagina::tipo_declarado;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::State;
@@ -17,7 +19,7 @@ use plataforma::http::{ActorActual, ConsultaValida, ErrorHttp, JsonValido, RutaV
 use std::sync::Arc;
 use uuid::Uuid;
 use ventas_api::{PagoId, PedidoId, ProductoId, ReembolsoId};
-use ventas_application::{ComandosVentas, DatosPagoConCaptura};
+use ventas_application::{ComandosVentas, DatosPagoConCaptura, EnlacesDePagina};
 
 /// `POST …/productos`: crea un producto en borrador con [`ComandosVentas::crear_producto`] y responde 201 con `Location`.
 pub(crate) async fn crear_producto<C: ComandosVentas>(
@@ -73,23 +75,24 @@ pub(crate) async fn cambiar_producto<C: ComandosVentas>(
     vista.map(|v| Json(v.into())).ok_or_else(ErrorHttp::interno)
 }
 
-/// `POST …/pedidos/{p}/enlaces`: anota un enlace de pago hecho a mano con [`ComandosVentas::registrar_enlace`] y responde 201.
-pub(crate) async fn registrar_enlace<C: ComandosVentas>(
-    State(comandos): State<Arc<C>>,
+/// `POST …/pedidos/{p}/enlaces`: con `url` anota un enlace hecho a mano ([`ComandosVentas::registrar_enlace`]); sin ella crea el de la
+/// página de pago ([`EnlacesDePagina::crear_enlace_de_pagina`]). Responde 201.
+pub(crate) async fn registrar_enlace<C: ComandosVentas, P: EnlacesDePagina>(
+    State((comandos, paginas)): State<(Arc<C>, Arc<P>)>,
     ActorActual(actor): ActorActual,
     RutaValida((empresa, pedido)): RutaValida<(Uuid, Uuid)>,
     JsonValido(d): JsonValido<RegistrarEnlaceDto>,
 ) -> Result<impl IntoResponse, ErrorHttp> {
-    let datos = d.a_datos().ok_or_else(|| {
-        ErrorHttp::dato_invalido(
-            "tipo",
-            "Usa «total», «saldo» (sin monto) u «otro» (con monto_centimos).",
-        )
-    })?;
-    let e = comandos
-        .registrar_enlace(&actor, EmpresaId::desde(empresa), PedidoId::desde(pedido), datos)
-        .await
-        .map_err(a_http)?;
+    let (empresa, pedido) = (EmpresaId::desde(empresa), PedidoId::desde(pedido));
+    let e = match d.a_orden()? {
+        OrdenDeEnlace::Anotar(datos) => comandos.registrar_enlace(&actor, empresa, pedido, datos).await,
+        OrdenDeEnlace::DePagina(datos) => {
+            paginas
+                .crear_enlace_de_pagina(&actor, empresa, pedido, datos)
+                .await
+        }
+    }
+    .map_err(a_http)?;
     Ok((StatusCode::CREATED, Json(EnlaceDto::from(e))))
 }
 
@@ -118,16 +121,11 @@ pub(crate) async fn registrar_pago<C: ComandosVentas>(
     cuerpo: Result<Bytes, BytesRejection>,
 ) -> Result<impl IntoResponse, ErrorHttp> {
     let bytes = cuerpo.map_err(|_| ErrorHttp::demasiado_grande())?;
-    let tipo = cabeceras
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or_default()
-        .to_owned();
     let datos = DatosPagoConCaptura {
         via: q.via,
         monto_centimos: q.monto_centimos,
         id_externo: q.operacion,
-        content_type: tipo,
+        content_type: tipo_declarado(&cabeceras),
         bytes: bytes.to_vec(),
     };
     let p = comandos

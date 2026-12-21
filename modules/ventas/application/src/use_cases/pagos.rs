@@ -12,7 +12,8 @@ use crate::ports::outbound::{
 use crate::vista::PagoVista;
 use kernel::{Actor, Autor, EmpresaId, Permiso};
 use time::OffsetDateTime;
-use ventas_api::{PagoId, PedidoId};
+use uuid::Uuid;
+use ventas_api::{EnlacePagoId, PagoId, PedidoId};
 use ventas_domain::{Cobro, ErrorVentas, EstadoPago, EstadoPedido, Monto, Pago, Reembolso, Separacion, Via};
 
 /// El número de operación más largo que se acepta, en caracteres.
@@ -43,9 +44,42 @@ fn id_externo_valido(texto: Option<&str>) -> Result<Option<String>, ErrorVentas>
     Ok(Some(texto.to_owned()))
 }
 
+/// Los datos ya validados de una captura por registrar.
+pub(super) struct PagoPorRegistrar {
+    pub monto_centimos: i64,
+    pub enlace: Option<EnlacePagoId>,
+    pub id_externo: Option<String>,
+    pub comprobante: Option<Uuid>,
+}
+
+/// Decide el registro de una captura dentro de la transacción: el pedido no puede estar anulado y el monto es mayor que 0, en la
+/// moneda del pedido. La comparten el registro que hace el equipo y la captura que sube la persona en la página de pago.
+pub(super) fn decidir_registro(
+    c: &PedidoCargado,
+    id: Uuid,
+    via: Via,
+    d: PagoPorRegistrar,
+    ahora: OffsetDateTime,
+) -> Result<Cambio, ErrorVentas> {
+    if c.pedido.estado() == EstadoPedido::Anulado {
+        return Err(ErrorVentas::dato("pedido", "está anulado"));
+    }
+    let monto = Monto::nuevo(d.monto_centimos, c.pedido.moneda())?;
+    if monto.es_cero() {
+        return Err(ErrorVentas::dato("monto", "debe ser mayor que 0"));
+    }
+    Ok(Cambio::PagoRegistrado {
+        pago: Pago::recibir(id, via, monto, ahora),
+        enlace: d.enlace,
+        id_externo: d.id_externo,
+        comprobante: d.comprobante,
+    })
+}
+
 /// El cobro del pedido con sus pagos y reembolsos tal como están en `c`, con la `separacion` dada (100 si el pedido no es de un
-/// evento). Lo usan la revisión y los reembolsos.
-fn cobro_de(c: &PedidoCargado, pagos: &[Pago], separacion: u8) -> Result<Cobro, ErrorVentas> {
+/// evento). Lo usan la revisión, los reembolsos y la
+/// captura de la página de pago.
+pub(super) fn cobro_de(c: &PedidoCargado, pagos: &[Pago], separacion: u8) -> Result<Cobro, ErrorVentas> {
     let reembolsos: Vec<Reembolso> = c.reembolsos.iter().map(|r| r.reembolso.clone()).collect();
     Cobro::calcular(
         c.pedido.total(),
@@ -128,7 +162,12 @@ where
         if via.es_pasarela() {
             return Err(ErrorVentas::dato("via", "las pasarelas registran sus pagos solas").into());
         }
-        let id_externo = id_externo_valido(d.id_externo.as_deref())?;
+        let por_registrar = PagoPorRegistrar {
+            monto_centimos: d.monto_centimos,
+            enlace: d.enlace_pago_id,
+            id_externo: id_externo_valido(d.id_externo.as_deref())?,
+            comprobante: d.comprobante_id,
+        };
         let ahora = self.reloj.ahora();
         let cambio = self
             .almacen
@@ -136,21 +175,7 @@ where
                 &Autor::equipo(actor),
                 empresa,
                 Objetivo::Pedido(pedido),
-                move |c, id| {
-                    if c.pedido.estado() == EstadoPedido::Anulado {
-                        return Err(ErrorVentas::dato("pedido", "está anulado"));
-                    }
-                    let monto = Monto::nuevo(d.monto_centimos, c.pedido.moneda())?;
-                    if monto.es_cero() {
-                        return Err(ErrorVentas::dato("monto", "debe ser mayor que 0"));
-                    }
-                    Ok(Cambio::PagoRegistrado {
-                        pago: Pago::recibir(id, via, monto, ahora),
-                        enlace: d.enlace_pago_id,
-                        id_externo,
-                        comprobante: d.comprobante_id,
-                    })
-                },
+                move |c, id| decidir_registro(c, id, via, por_registrar, ahora),
             )
             .await?;
         match cambio {

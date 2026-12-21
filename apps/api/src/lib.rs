@@ -6,6 +6,7 @@ pub mod auditoria;
 mod aviso_ia;
 mod avisos;
 pub mod campanas;
+mod cobros;
 pub mod documentos;
 mod dominios;
 pub mod eventos;
@@ -652,7 +653,7 @@ pub fn aplicacion_http(
     });
     // Ventas (spec 020): productos, pedidos, enlaces, pagos con captura y reembolsos.
     let (comandos_ventas, consultas_ventas) =
-        ventas::servicios_de_ventas(&pool, &consultas_empresas, dir_archivos);
+        ventas::servicios_de_ventas(&pool, &consultas_empresas, dir_archivos.clone());
     // Marcas de la empresa (spec 012, T1): comandos y consultas propios; leen el estado de la empresa por los puertos del
     // mismo módulo, no por su API pública.
     let comandos_marcas = Arc::new(ServicioComandosMarcas::nuevo(
@@ -663,6 +664,14 @@ pub fn aplicacion_http(
         LecturaMarcasPg::nuevo(pool.clone()),
         LecturaEmpresasPg::nuevo(pool.clone()),
     ));
+    // La página de pago (spec 029): el enlace lo crea el equipo; verla y subir la captura van fuera de la sesión.
+    let pago = ventas::pagina_de_ventas(
+        &pool,
+        &consultas_empresas,
+        &consultas_marcas,
+        dir_archivos,
+        &invitaciones.url_app,
+    );
     // Marcas por persona (spec 019): asignarlas es un servicio aparte de los comandos de usuarios porque consulta las marcas de
     // la empresa por la API pública de empresas; la lectura (`GET`) es la de las consultas de usuarios.
     let comandos_marcas_de_persona = Arc::new(ServicioComandosMarcasDePersona::nuevo(
@@ -740,7 +749,12 @@ pub fn aplicacion_http(
             comandos_seguimiento,
             consultas_seguimiento,
         ))
-        .merge(ventas_inbound::rutas(comandos_ventas, consultas_ventas))
+        .merge(ventas_inbound::rutas(
+            comandos_ventas,
+            consultas_ventas,
+            pago.enlaces,
+        ))
+        .merge(ventas_inbound::rutas_de_cobros(pago.ajustes))
         .merge(eventos_inbound::rutas(eventos_inbound::Servicios {
             eventos: eventos.eventos,
             inscripciones: eventos.inscripciones,
@@ -766,6 +780,7 @@ pub fn aplicacion_http(
     let rutas = protegidas
         .merge(http::rutas_salud(pool))
         .merge(rutas_contrato())
+        .merge(ventas_inbound::rutas_publicas(pago.pagina, pago.capturas))
         .merge(campanas.publicas.clone());
     let api = http::con_cors(http::con_capas(rutas, tiempo_pedido), origenes);
     let app = match &captacion.dominios {
