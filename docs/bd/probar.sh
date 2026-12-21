@@ -64,5 +64,12 @@ echo "Redes"
 R si "canal de A con la autorización de A" "insert into canales(empresa_id,plataforma,nombre,id_externo,estado,requiere_autorizacion,integracion_id) values($A,'instagram','@a','ig1','conectado',false,$(id 70000000 1))"
 R no "canal de B con la autorización de A" "insert into canales(empresa_id,plataforma,nombre,id_externo,estado,requiere_autorizacion,integracion_id) values($B,'instagram','@b','ig2','conectado',false,$(id 70000000 1))"
 R no "la misma cartera de Meta dos veces en A" "insert into integraciones(empresa_id,proveedor,tipo_token,id_externo,secreto_ref,conectada_por,estado,conectada_en) values($A,'meta','bisu','111','x',$(id 50000000 3),'activa',now())"
+M3=$(id 50000000 3)
+R si "el cobro directo de una marca, sin token" "insert into integraciones(empresa_id,proveedor,id_externo,marca_id,datos,medios,conectada_por,estado,conectada_en) values($A,'cobro_directo','m1',$(id 10000000 1),'{}','{yape}',$M3,'activa',now())"
+R no "Meta sin su token" "insert into integraciones(empresa_id,proveedor,tipo_token,id_externo,conectada_por,estado,conectada_en) values($A,'meta','bisu','222',$M3,'activa',now())"
+R no "cobro directo con un token" "insert into integraciones(empresa_id,proveedor,tipo_token,id_externo,secreto_ref,datos,medios,conectada_por,estado,conectada_en) values($A,'cobro_directo','bisu','x','s','{}','{yape}',$M3,'activa',now())"
+R no "cobro directo con un medio desconocido" "insert into integraciones(empresa_id,proveedor,id_externo,datos,medios,conectada_por,estado,conectada_en) values($A,'cobro_directo','empresa','{}','{niubiz}',$M3,'activa',now())"
+R no "Meta con datos de cobro" "insert into integraciones(empresa_id,proveedor,tipo_token,id_externo,secreto_ref,datos,medios,conectada_por,estado,conectada_en) values($A,'meta','bisu','333','s','{}','{yape}',$M3,'activa',now())"
+R no "cobro directo de A con la marca de B" "insert into integraciones(empresa_id,proveedor,id_externo,marca_id,datos,medios,conectada_por,estado,conectada_en) values($A,'cobro_directo','m3',$(id 10000000 3),'{}','{yape}',$M3,'activa',now())"
 [ $FALLAS -eq 0 ] && echo "✔ todo pasó" || echo "✘ $FALLAS fallas"
 exit $FALLAS
