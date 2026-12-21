@@ -293,6 +293,7 @@ mod pruebas {
     async fn al_vencer_el_tiempo_muere_el_grupo() {
         let pid = std::env::temp_dir().join(format!("studios-grupo-{}.pid", Uuid::now_v7()));
         let guion = format!("sleep 33 & echo $! > {}; wait", pid.display());
+        let inicio = std::time::Instant::now();
         let r = ejecutar(
             Path::new("sh"),
             &[arg("-c"), arg(guion)],
@@ -301,6 +302,11 @@ mod pruebas {
         )
         .await;
         assert_eq!(r.err(), Some(ErrorPaso::Tiempo));
+        assert!(
+            inicio.elapsed() < Duration::from_secs(8),
+            "esperó {:?} a que terminara el nieto",
+            inicio.elapsed()
+        );
         let nieto = std::fs::read_to_string(&pid).unwrap().trim().to_owned();
         let proc = PathBuf::from(format!("/proc/{nieto}"));
         let mut vivo = true;

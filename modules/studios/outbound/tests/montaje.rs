@@ -508,22 +508,23 @@ async fn un_video_corto_sin_voz_se_monta() {
 
 // Aceptación: 041-R8
 /// La imagen y el sonido siguen juntos con cuadros variables y con audio que empieza 1 s tarde: una marca visual y una sonora que
-/// coinciden a los 3 s del material caen en el mismo instante (1 s) del video cortado de 2 a 5 s.
+/// coinciden a los 3 s del material caen en el mismo instante (2,5 s) del video cortado de 0,5 a 4 s, que empieza antes que el audio.
 #[tokio::test]
 async fn la_sincronia_resiste_cuadros_variables_y_audio_tardio() {
     exigir_ffmpeg();
     let c = Carpeta::nueva();
     generar_marcas(&c.ruta("marcas.mp4"));
     let mats = vec![material(CON_VOZ, c.ruta("marcas.mp4"), 6000, vec![])];
-    let p = plan(vec![corte(CON_VOZ, 2000, 5000, true)], false, 3000);
+    // El corte empieza a 0,5 s, antes de que arranque el audio (1 s): el audio entra tarde dentro del corte.
+    let p = plan(vec![corte(CON_VOZ, 500, 4000, true)], false, 3500);
     let destino = c.ruta("sinc.mp4");
     montador()
         .montar(&p, Formato::Cuadrado, &mats, &destino)
         .await
         .unwrap();
     let (imagen, sonido) = medir_marcas(&destino);
-    assert!((imagen - 1.0).abs() < 0.1, "la marca visual cae en {imagen} s");
-    assert!((sonido - 1.0).abs() < 0.1, "la marca sonora cae en {sonido} s");
+    assert!((imagen - 2.5).abs() < 0.1, "la marca visual cae en {imagen} s");
+    assert!((sonido - 2.5).abs() < 0.1, "la marca sonora cae en {sonido} s");
     assert!(
         (imagen - sonido).abs() < 0.05,
         "imagen {imagen} s y sonido {sonido} s deberían coincidir"
