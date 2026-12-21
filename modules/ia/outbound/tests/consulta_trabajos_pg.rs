@@ -7,8 +7,11 @@
 
 mod comun;
 
-use comun::{RelojDePrueba, empresa, pool_migrado};
-use ia_api::{ColaIa, ConsultaTrabajosIa, EstadoDeTrabajo, MotivoFallo, NuevoTrabajo, Tarea, TrabajoId};
+use comun::{RelojDePrueba, empresa, marca, persona, pool_migrado, publicacion_con_lamina};
+use ia_api::{
+    ColaIa, ConsultaTrabajosIa, EstadoDeTrabajo, MotivoFallo, NuevoTrabajo, Tarea, TrabajoId,
+    VincularPublicacion,
+};
 use ia_application::{ConfigCola, MARGEN_DEL_ARRIENDO, ServicioColaIa, ServicioConsultasTrabajos};
 use ia_domain::Topes;
 use ia_outbound::{EscrituraTrabajosPg, LecturaIaPg};
@@ -51,13 +54,11 @@ async fn un_trabajo_se_ve_en_cada_estado_con_lo_que_le_toca_y_con_su_entrada_par
     let cola = EscrituraTrabajosPg::nuevo(pool.clone());
     let servicio = ServicioColaIa::nuevo(cola.clone(), cola, reloj.clone(), config);
     let consultas = ServicioConsultasTrabajos::nuevo(LecturaIaPg::nuevo(pool.clone()));
-    let publicacion = Uuid::new_v4();
 
     let id = servicio
         .encolar(NuevoTrabajo {
             empresa: e,
             tarea: Tarea::Texto,
-            referencia: publicacion,
             clave: "publicacion:ver-1".into(),
             entrada: r#"{"tema": "datos privados de Juana"}"#.into(),
         })
@@ -67,8 +68,8 @@ async fn un_trabajo_se_ve_en_cada_estado_con_lo_que_le_toca_y_con_su_entrada_par
     let ver = || async { consultas.ver(e, id).await.unwrap().expect("el trabajo existe") };
     let v = ver().await;
     assert_eq!(
-        (v.id, v.tarea, v.referencia, v.estado, v.vuelve_en, v.motivo),
-        (id, Tarea::Texto, publicacion, EstadoDeTrabajo::EnCola, None, None)
+        (v.id, v.tarea, v.publicacion, v.estado, v.vuelve_en, v.motivo),
+        (id, Tarea::Texto, None, EstadoDeTrabajo::EnCola, None, None)
     );
     // Spec 019: la vista trae la entrada tal como se encoló, para que quien encoló lea de ahí lo suyo (la marca del pedido).
     assert!(v.entrada.contains("datos privados de Juana"));
@@ -98,16 +99,22 @@ async fn un_trabajo_se_ve_en_cada_estado_con_lo_que_le_toca_y_con_su_entrada_par
         .encolar(NuevoTrabajo {
             empresa: e,
             tarea: Tarea::Texto,
-            referencia: Uuid::new_v4(),
             clave: "publicacion:ver-2".into(),
             entrada: "{}".into(),
         })
         .await
         .unwrap();
     let tomado = servicio.tomar_siguiente().await.unwrap().unwrap();
+    // Terminado y conectado con su publicación (lo hace la entrega): la vista la trae; antes de conectarla, no.
+    let publicacion = publicacion_con_lamina(&pool, e, marca(&pool, e).await, persona(&pool).await).await;
+    assert_eq!(consultas.ver(e, otro).await.unwrap().unwrap().publicacion, None);
+    servicio.vincular_publicacion(e, otro, publicacion).await.unwrap();
     servicio.terminar(&tomado, "{}".into()).await.unwrap();
     let v = consultas.ver(e, otro).await.unwrap().unwrap();
-    assert_eq!((v.estado, v.motivo), (EstadoDeTrabajo::Terminado, None));
+    assert_eq!(
+        (v.estado, v.motivo, v.publicacion),
+        (EstadoDeTrabajo::Terminado, None, Some(publicacion))
+    );
 }
 
 /// La hora del reloj de la prueba más `segundos`.
@@ -131,7 +138,6 @@ async fn el_trabajo_de_otra_empresa_o_inexistente_no_se_ve() {
         .encolar(NuevoTrabajo {
             empresa: a,
             tarea: Tarea::Texto,
-            referencia: Uuid::new_v4(),
             clave: "publicacion:ajeno".into(),
             entrada: "{}".into(),
         })

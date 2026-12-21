@@ -61,7 +61,8 @@ fn vista(estado: EstadoDeTrabajo) -> VistaTrabajo {
     VistaTrabajo {
         id: TrabajoId::desde(TRABAJO),
         tarea: Tarea::Texto,
-        referencia: PUBLICACION,
+        // El trabajo ya conectado con su publicación (lo hace la entrega); en los estados sin entregar no se debe mostrar.
+        publicacion: Some(PUBLICACION),
         entrada: entrada_de(MARCA),
         estado,
         // Los datos que NO le tocan al estado también vienen cargados: el adaptador no los deja salir.

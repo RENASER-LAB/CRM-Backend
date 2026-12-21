@@ -1,7 +1,7 @@
 //! Las claves foráneas de IA a otros módulos (issue #46): cada relación del diseño cuyo destino existe rechaza un id que no
 //! existe o, si la clave lleva `empresa_id`, uno de otra empresa. Todas van por SQL directo como `crm_app`: la restricción la
-//! hace la base, no el código. Lo contrario también queda probado: `publicacion_id` NO es clave foránea porque la publicación
-//! se crea después de encolar su trabajo (ver 0003_claves_foraneas.sql).
+//! hace la base, no el código. Desde la ia 0009 (issue #54) también `publicacion_id`: el trabajo nace sin publicación (la columna es
+//! opcional) y, cuando se llena, la publicación existe y es de la misma empresa.
 //!
 //! Necesita `TEST_DATABASE_URL` y `TEST_DATABASE_URL_MIGRACIONES`; sin ellas se salta, salvo con `EXIGIR_BD=1`.
 #![allow(clippy::unwrap_used)]
@@ -35,14 +35,14 @@ async fn probar(
     r
 }
 
-const TRABAJO: &str = "INSERT INTO ia.ia_trabajos (empresa_id, tarea, publicacion_id, lamina_orden, solicitado_por, clave, entrada)
-    VALUES ($1, 'imagen', $2, $3, $4, $5, '{}'::jsonb)";
+const TRABAJO: &str = "INSERT INTO ia.ia_trabajos (empresa_id, tarea, para, publicacion_id, lamina_orden, solicitado_por, clave, entrada)
+    VALUES ($1, 'imagen', 'publicacion', $2, $3, $4, $5, '{}'::jsonb)";
 
 /// Encola un trabajo con los datos dados; `clave` siempre nueva.
 async fn trabajo(
     pool: &PgPool,
     e: EmpresaId,
-    publicacion: Uuid,
+    publicacion: Option<Uuid>,
     lamina: Option<i16>,
     solicita: Option<Uuid>,
 ) -> Result<(), sqlx::Error> {
@@ -81,43 +81,63 @@ async fn el_titular_de_una_conexion_es_una_persona_que_existe() {
 async fn quien_solicita_un_trabajo_es_una_persona_que_existe() {
     let Some(pool) = pool_migrado().await else { return };
     let e = empresa(&pool).await;
-    let malo = trabajo(&pool, e, Uuid::new_v4(), None, Some(Uuid::new_v4()))
+    let malo = trabajo(&pool, e, None, None, Some(Uuid::new_v4()))
         .await
         .unwrap_err();
     assert!(rompe_la_clave(&malo, "ia_trabajos_solicitado_por"), "{malo:?}");
     let real = persona(&pool).await;
-    trabajo(&pool, e, Uuid::new_v4(), None, Some(real)).await.unwrap();
+    trabajo(&pool, e, None, None, Some(real)).await.unwrap();
 }
 
-/// La lámina de un trabajo existe y es de la misma empresa; sin lámina, la publicación puede no existir todavía (así se
-/// encola un pedido: `publicaciones` crea la fila cuando el trabajador termina).
+/// La publicación de un trabajo (issue #54) puede estar vacía (así nace), pero si se llena existe y es de la misma empresa
+/// (`ia_trabajos_publicacion`); la lámina, además, existe en esa publicación (`ia_trabajos_lamina`) y exige la publicación.
 #[tokio::test]
-async fn la_lamina_de_un_trabajo_existe_y_es_de_su_empresa() {
+async fn la_publicacion_y_la_lamina_de_un_trabajo_existen_y_son_de_su_empresa() {
     let Some(pool) = pool_migrado().await else { return };
     let (a, b) = (empresa(&pool).await, empresa(&pool).await);
     let autor = persona(&pool).await;
     let publicacion = publicacion_con_lamina(&pool, a, marca(&pool, a).await, autor).await;
 
-    // El flujo real: la publicación todavía no existe y el trabajo se encola igual (no hay clave a publicaciones).
-    trabajo(&pool, a, Uuid::new_v4(), None, None).await.unwrap();
+    // El flujo real: el trabajo nace sin publicación (54-A1).
+    trabajo(&pool, a, None, None, None).await.unwrap();
+    // Con la publicación real de la misma empresa.
+    trabajo(&pool, a, Some(publicacion), None, None).await.unwrap();
+    // Una publicación que no existe, o la de otra empresa, la rechaza la clave.
+    let inventada = trabajo(&pool, a, Some(Uuid::new_v4()), None, None)
+        .await
+        .unwrap_err();
+    assert!(
+        rompe_la_clave(&inventada, "ia_trabajos_publicacion"),
+        "{inventada:?}"
+    );
+    let ajena = trabajo(&pool, b, Some(publicacion), None, None)
+        .await
+        .unwrap_err();
+    assert!(rompe_la_clave(&ajena, "ia_trabajos_publicacion"), "{ajena:?}");
     // Lámina real de la misma empresa.
-    trabajo(&pool, a, publicacion, Some(1), None).await.unwrap();
-    // Lámina que no existe, o de una publicación que no existe.
-    let sin_lamina = trabajo(&pool, a, publicacion, Some(2), None).await.unwrap_err();
+    trabajo(&pool, a, Some(publicacion), Some(1), None).await.unwrap();
+    // Lámina que no existe en esa publicación.
+    let sin_lamina = trabajo(&pool, a, Some(publicacion), Some(2), None)
+        .await
+        .unwrap_err();
     assert!(
         rompe_la_clave(&sin_lamina, "ia_trabajos_lamina"),
         "{sin_lamina:?}"
     );
-    let sin_publicacion = trabajo(&pool, a, Uuid::new_v4(), Some(1), None)
+    // Una lámina sin publicación no se comprueba (MATCH SIMPLE): la rechaza el CHECK del destino.
+    let sin_publicacion = trabajo(&pool, a, None, Some(1), None).await.unwrap_err();
+    assert!(
+        matches!(&sin_publicacion, sqlx::Error::Database(d) if d.constraint() == Some("ia_trabajos_destino")),
+        "{sin_publicacion:?}"
+    );
+    // La lámina de la empresa A pedida desde la empresa B: la rechaza alguna de las dos claves.
+    let ajena = trabajo(&pool, b, Some(publicacion), Some(1), None)
         .await
         .unwrap_err();
     assert!(
-        rompe_la_clave(&sin_publicacion, "ia_trabajos_lamina"),
-        "{sin_publicacion:?}"
+        rompe_la_clave(&ajena, "ia_trabajos_lamina") || rompe_la_clave(&ajena, "ia_trabajos_publicacion"),
+        "{ajena:?}"
     );
-    // La lámina de la empresa A pedida desde la empresa B.
-    let ajena = trabajo(&pool, b, publicacion, Some(1), None).await.unwrap_err();
-    assert!(rompe_la_clave(&ajena, "ia_trabajos_lamina"), "{ajena:?}");
 }
 
 const EJECUCION: &str = "INSERT INTO ia.ia_ejecuciones (empresa_id, conexion_id, solicitado_por, agente, modelo, estado, iniciada_en)

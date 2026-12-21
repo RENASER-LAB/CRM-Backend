@@ -1837,21 +1837,26 @@ dependencies = [
 name = "ia-outbound"
 version = "0.1.0"
 dependencies = [
+ "anuncios-outbound",
  "archivos-outbound",
  "axum",
  "base64 0.23.1",
+ "campanas-outbound",
  "contactos-outbound",
  "conversaciones-outbound",
  "empresas-api",
  "empresas-outbound",
+ "eventos-outbound",
  "ia-api",
  "ia-application",
  "ia-domain",
+ "integraciones-outbound",
  "kernel",
  "pgvector",
  "plataforma",
  "publicaciones-outbound",
  "rig-core",
+ "seguimiento-outbound",
  "serde",
  "serde_json",
  "sqlx",
@@ -1862,6 +1867,7 @@ dependencies = [
  "usuarios-api",
  "usuarios-outbound",
  "uuid",
+ "ventas-outbound",
 ]
 
 [[package]]

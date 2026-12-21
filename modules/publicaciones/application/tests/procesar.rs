@@ -266,6 +266,59 @@ async fn un_error_del_almacen_no_cierra_el_trabajo() {
     assert!(m.cola.cierres().is_empty());
 }
 
+/// 54-A2: el trabajo se conecta con la publicación que la entrega creó (una sola vez) y recién entonces se cierra como terminado.
+#[tokio::test]
+async fn un_trabajo_producido_se_conecta_con_su_publicacion_antes_de_terminarse() {
+    let m = montar(con_permiso(), MarcasDoble::default(), Ok(producida()));
+    m.procesador.procesar_siguiente().await.unwrap();
+    assert_eq!(
+        m.cola.vinculos(),
+        [(Uuid::from_u128(0xD001), producida().publicacion)]
+    );
+    assert_eq!(m.cola.cierres(), ["terminado"]);
+}
+
+/// 54-A3: lo que no se produjo no se conecta con nada: ni el que falla, ni el que espera cupo, ni el negado.
+#[tokio::test]
+async fn un_trabajo_que_no_se_produjo_no_se_conecta_con_ninguna_publicacion() {
+    for r in [
+        Err(ErrorProducir::SesionVencida),
+        Err(ErrorProducir::SinCupo { vuelve_en: None }),
+        Err(ErrorProducir::SinReglaDeRed),
+    ] {
+        let m = montar(con_permiso(), MarcasDoble::default(), r);
+        m.procesador.procesar_siguiente().await.unwrap();
+        assert!(m.cola.vinculos().is_empty());
+    }
+    let m = montar(ActoresDoble::default(), MarcasDoble::default(), Ok(producida()));
+    assert_eq!(
+        m.procesador.procesar_siguiente().await.unwrap(),
+        ResultadoProcesar::Negado
+    );
+    assert!(m.cola.vinculos().is_empty());
+}
+
+/// Si conectar falla porque el almacén no está, el trabajo NO se cierra (su arriendo vence y se reintenta: producir otra vez no
+/// duplica la publicación y conectar es idempotente). Si la falla es interna (la publicación no existe, ya tiene otra), se
+/// cierra como fallido sin reintentar.
+#[tokio::test]
+async fn si_no_se_puede_conectar_el_trabajo_no_se_termina() {
+    let m = montar(con_permiso(), MarcasDoble::default(), Ok(producida()));
+    m.cola.fallar_al_vincular(ErrorAlmacen::NoDisponible);
+    assert_eq!(
+        m.procesador.procesar_siguiente().await.unwrap_err(),
+        ErrorAlmacen::NoDisponible
+    );
+    assert!(m.cola.cierres().is_empty() && m.cola.vinculos().is_empty());
+
+    let m = montar(con_permiso(), MarcasDoble::default(), Ok(producida()));
+    m.cola
+        .fallar_al_vincular(ErrorAlmacen::Interno("la publicación no existe".into()));
+    let r = m.procesador.procesar_siguiente().await.unwrap();
+    assert!(matches!(r, ResultadoProcesar::Fallido { .. }), "{r:?}");
+    assert_eq!(m.cola.cierres(), ["fallido:Otro"]);
+}
+
 #[tokio::test]
 async fn una_falla_interna_del_almacen_cierra_el_trabajo_sin_reintentarlo() {
     // Antes se devolvía el error: el arriendo vencía y el trabajo se rehacía (con sus imágenes) hasta el tope de abandonos.
@@ -425,9 +478,17 @@ async fn de_punta_a_punta_pedir_y_procesar_deja_la_publicacion_por_aprobar_nunca
     assert_eq!(pubs.len(), 1);
     assert_eq!(pubs[0].estado, Estado::PorAprobar);
     assert_eq!(pubs[0].nueva.autor, PERSONA);
-    // El id de publicación es el que se reservó al pedir (y el trabajo, el que devolvió pedir).
-    assert_eq!(pubs[0].nueva.id.valor(), cola.encolados()[0].referencia);
+    // El id de publicación es el que se reservó al pedir (y el trabajo, el que devolvió pedir), y el trabajo quedó conectado con ella.
+    let reservado = serde_json::from_str::<EntradaTrabajo>(&cola.encolados()[0].entrada)
+        .unwrap()
+        .publicacion;
+    assert_eq!(pubs[0].nueva.id.valor(), reservado);
     assert_eq!(trabajo, Uuid::from_u128(0xD100));
+    assert_eq!(
+        cola.vinculos(),
+        [(trabajo, reservado)],
+        "54-A2: el trabajo queda con su publicación"
+    );
     let _ = UsuarioId::desde(PERSONA);
 }
 
