@@ -87,7 +87,7 @@ pub fn sondear(ruta: &Path) -> serde_json::Value {
             "-v",
             "error",
             "-show_entries",
-            "stream=codec_type,codec_name,width,height,avg_frame_rate,sample_rate:format=duration",
+            "stream=codec_type,codec_name,width,height,avg_frame_rate,sample_rate,duration:format=duration",
             "-of",
             "json",
         ])
@@ -112,4 +112,58 @@ pub fn guardar_copia(video: &Path, nombre: &str) {
         std::fs::create_dir_all(&carpeta).unwrap();
         std::fs::copy(video, Path::new(&carpeta).join(nombre)).unwrap();
     }
+}
+
+/// Un MP4 con `video` segundos de imagen y `audio` segundos de audio (las dos pistas con duraciones distintas).
+pub fn generar_desfasado(ruta: &Path, video: u32, audio: u32) {
+    let v = format!("testsrc2=size=640x360:rate=30:duration={video}");
+    let a = format!("sine=frequency=440:sample_rate=48000:duration={audio}");
+    let r = Command::new("ffmpeg")
+        .args([
+            "-v", "error", "-y", "-f", "lavfi", "-i", &v, "-f", "lavfi", "-i", &a,
+        ])
+        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"])
+        .arg(ruta)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "no se pudo generar el video desfasado");
+}
+
+/// Un MP4 de `segundos` con una pista de audio en silencio digital (no es lo mismo que no tener pista).
+pub fn generar_silencioso(ruta: &Path, segundos: u32) {
+    let v = format!("testsrc2=size=640x360:rate=30:duration={segundos}");
+    let a = format!("anullsrc=r=48000:cl=stereo:d={segundos}");
+    let r = Command::new("ffmpeg")
+        .args([
+            "-v", "error", "-y", "-f", "lavfi", "-i", &v, "-f", "lavfi", "-i", &a,
+        ])
+        .args([
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+        ])
+        .arg(ruta)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "no se pudo generar el video silencioso");
+}
+
+/// El SHA-256 de los bytes del archivo según `sha256sum` (de coreutils), en hexadecimal.
+pub fn sha256sum(ruta: &Path) -> String {
+    let r = Command::new("sha256sum").arg(ruta).output();
+    assert!(
+        r.is_ok(),
+        "FALTA sha256sum (coreutils) para las pruebas de huella"
+    );
+    let r = r.unwrap();
+    String::from_utf8(r.stdout)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_owned()
 }

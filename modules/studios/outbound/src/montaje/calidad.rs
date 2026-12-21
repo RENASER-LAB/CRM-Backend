@@ -1,4 +1,4 @@
-//! Control de calidad del MP4 montado (041-R8): duración contra el plan, medidas del formato, pista de audio y lectura
+//! Control de calidad del MP4 montado (041-R8): duración de cada pista (video y audio) contra el plan, medidas del formato, pista de audio y lectura
 //! completa del archivo. Usa [`super::sonda`] para medir y FFmpeg para decodificar todo. Lo llama [`super::MontadorFfmpeg`].
 
 use super::ConfigMontaje;
@@ -8,8 +8,8 @@ use std::path::Path;
 use studios_application::ports::outbound::{ControlCalidad, ErrorPaso};
 use studios_domain::{Formato, PlanEdicion};
 
-/// Cuánto puede alejarse la duración del MP4 de la del plan, en milisegundos (relleno del AAC y redondeo de cuadros).
-const TOLERANCIA_MS: u64 = 500;
+/// Cuánto puede alejarse la duración de cada pista del MP4 de la del plan, en milisegundos (relleno del AAC y redondeo de cuadros).
+const TOLERANCIA_MS: u64 = 300;
 
 /// Decodifica el archivo completo y dice si hubo errores de lectura: FFmpeg lo lee hasta el final sin escribir nada.
 async fn lectura_completa(config: &ConfigMontaje, video: &Path) -> Result<bool, ErrorPaso> {
@@ -55,17 +55,25 @@ pub(crate) async fn controlar_video(
         problemas.push("el archivo no tiene pista de audio".to_owned());
     }
     let esperada = plan.duracion_ms();
-    if u64::from(datos.duracion_ms).abs_diff(esperada) > TOLERANCIA_MS {
-        problemas.push(format!(
-            "dura {} ms y el plan pide {esperada} ms",
-            datos.duracion_ms
-        ));
+    for (pista, medida, existe) in [
+        ("video", datos.duracion_video_ms, datos.con_video),
+        ("audio", datos.duracion_audio_ms, datos.con_audio),
+    ] {
+        match medida {
+            Some(ms) if u64::from(ms).abs_diff(esperada) > TOLERANCIA_MS => {
+                problemas.push(format!(
+                    "la pista de {pista} dura {ms} ms y el plan pide {esperada} ms"
+                ));
+            }
+            None if existe => problemas.push(format!("no se pudo medir la pista de {pista}")),
+            _ => {}
+        }
     }
     if !lectura_completa(config, video).await? {
         problemas.push("el archivo tiene errores al leerlo completo".to_owned());
     }
     Ok(ControlCalidad {
-        duracion_ms: datos.duracion_ms,
+        duracion_ms: datos.duracion_video_ms.unwrap_or(datos.duracion_ms),
         ancho: datos.ancho,
         alto: datos.alto,
         problemas,

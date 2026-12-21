@@ -15,7 +15,12 @@ const LARGO_SHA256: usize = 64;
 /// Lo que ffprobe dice de un video.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Sonda {
+    /// Duración del contenedor.
     pub duracion_ms: u32,
+    /// Duración de la pista de video, si el archivo la declara.
+    pub duracion_video_ms: Option<u32>,
+    /// Duración de la pista de audio, si el archivo la declara.
+    pub duracion_audio_ms: Option<u32>,
     pub ancho: u32,
     pub alto: u32,
     pub con_video: bool,
@@ -36,6 +41,7 @@ struct Flujo {
     codec_type: Option<String>,
     width: Option<u32>,
     height: Option<u32>,
+    duration: Option<String>,
 }
 
 /// La parte del contenedor que trae la duración, en segundos y como texto.
@@ -57,14 +63,19 @@ pub(crate) fn entrada_segura(ruta: &Path) -> Vec<std::ffi::OsString> {
     ]
 }
 
-/// Convierte segundos en texto (`"5.040000"`) a milisegundos; `None` si no es un número razonable.
-pub(crate) fn segundos_a_ms(texto: &str) -> Option<u32> {
-    let s: f64 = texto.trim().parse().ok()?;
-    let ms = (s * 1000.0).round();
+/// Segundos a milisegundos enteros; `None` si no es un número finito entre 0 y 24 horas. La usan este módulo y la
+/// transcripción: es la única conversión de tiempos de los programas externos.
+pub(crate) fn segundos_a_ms(segundos: f64) -> Option<u32> {
+    let ms = (segundos * 1000.0).round();
     if !ms.is_finite() || !(0.0..=DURACION_MAXIMA_MS).contains(&ms) {
         return None;
     }
     u32::try_from(ms as u64).ok()
+}
+
+/// Lo mismo que [`segundos_a_ms`] para un texto como `"5.040000"`, el que escribe ffprobe.
+fn texto_a_ms(texto: &str) -> Option<u32> {
+    segundos_a_ms(texto.trim().parse().ok()?)
 }
 
 /// Mide un video con ffprobe. Un archivo que ffprobe no entiende es [`ErrorPaso::Invalido`]: repetir no lo arregla.
@@ -73,7 +84,7 @@ pub(crate) async fn sondear(config: &ConfigMontaje, video: &Path) -> Result<Sond
         arg("-v"),
         arg("error"),
         arg("-show_entries"),
-        arg("stream=codec_type,width,height:format=duration"),
+        arg("stream=codec_type,width,height,duration:format=duration"),
         arg("-of"),
         arg("json"),
     ];
@@ -87,14 +98,23 @@ pub(crate) async fn sondear(config: &ConfigMontaje, video: &Path) -> Result<Sond
     let duracion_ms = r
         .format
         .and_then(|f| f.duration)
-        .and_then(|d| segundos_a_ms(&d))
+        .and_then(|d| texto_a_ms(&d))
         .ok_or(ilegible)?;
     let video_flujo = r
         .streams
         .iter()
         .find(|f| f.codec_type.as_deref() == Some("video"));
+    let de_pista = |tipo: &str| {
+        r.streams
+            .iter()
+            .find(|f| f.codec_type.as_deref() == Some(tipo))
+            .and_then(|f| f.duration.as_deref())
+            .and_then(texto_a_ms)
+    };
     Ok(Sonda {
         duracion_ms,
+        duracion_video_ms: de_pista("video"),
+        duracion_audio_ms: de_pista("audio"),
         ancho: video_flujo.and_then(|f| f.width).unwrap_or(0),
         alto: video_flujo.and_then(|f| f.height).unwrap_or(0),
         con_video: video_flujo.is_some(),
@@ -102,17 +122,24 @@ pub(crate) async fn sondear(config: &ConfigMontaje, video: &Path) -> Result<Sond
     })
 }
 
-/// La huella SHA-256 (hexadecimal) de las pistas del video, con el muxer `hash` de FFmpeg y sin recodificar
-/// (`-c copy`): dos archivos con el mismo contenido dan la misma huella aunque cambie el contenedor.
+/// La huella SHA-256 (hexadecimal) de los bytes del archivo, con el muxer `hash` de FFmpeg. El archivo se lee como datos
+/// crudos (`-f data`): no se interpreta como video, así que dos archivos distintos nunca comparten huella (da lo mismo que
+/// `sha256sum`). Se llama después de [`sondear`], que ya comprobó que es un video de un formato permitido.
 pub(crate) async fn huella(config: &ConfigMontaje, video: &Path) -> Result<String, ErrorPaso> {
-    let mut args = vec![arg("-nostdin"), arg("-v"), arg("error")];
-    args.extend(entrada_segura(video));
-    args.extend(
-        [
-            "-map", "0:v?", "-map", "0:a?", "-c", "copy", "-f", "hash", "-hash", "sha256", "-",
-        ]
-        .map(arg),
-    );
+    let mut args = [
+        "-nostdin",
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        "file",
+        "-f",
+        "data",
+        "-i",
+    ]
+    .map(arg)
+    .to_vec();
+    args.push(video.as_os_str().to_owned());
+    args.extend(["-map", "0", "-c", "copy", "-f", "hash", "-hash", "sha256", "-"].map(arg));
     let salida = ejecutar(&config.ffmpeg, &args, None, config.tiempo_medir).await?;
     if !salida.exito {
         return Err(ErrorPaso::Invalido("el video no se puede leer"));
@@ -133,12 +160,12 @@ mod pruebas {
     /// Los segundos de ffprobe pasan a milisegundos; lo absurdo se rechaza.
     #[test]
     fn convierte_segundos() {
-        assert_eq!(segundos_a_ms("5.040000"), Some(5040));
-        assert_eq!(segundos_a_ms(" 0.5 "), Some(500));
-        assert_eq!(segundos_a_ms("-1"), None);
-        assert_eq!(segundos_a_ms("N/A"), None);
-        assert_eq!(segundos_a_ms("1e12"), None);
-        assert_eq!(segundos_a_ms("inf"), None);
+        assert_eq!(texto_a_ms("5.040000"), Some(5040));
+        assert_eq!(texto_a_ms(" 0.5 "), Some(500));
+        assert_eq!(texto_a_ms("-1"), None);
+        assert_eq!(texto_a_ms("N/A"), None);
+        assert_eq!(texto_a_ms("1e12"), None);
+        assert_eq!(texto_a_ms("inf"), None);
     }
 
     /// La respuesta de ffprobe se lee con el DTO propio.
