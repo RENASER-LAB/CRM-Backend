@@ -70,12 +70,9 @@ impl MontadorFfmpeg {
             turno: Arc::new(Semaphore::new(turnos)),
         }
     }
-}
 
-impl Montador for MontadorFfmpeg {
-    /// Huella SHA-256 de los bytes del archivo y duración de su pista de video (de la pista, de su etiqueta `DURATION` o contando cuadros), con
-    /// [`sonda::huella`] y [`sonda::sondear`]. Sin video, es inválido.
-    async fn medir(&self, video: &Path) -> Result<(String, u32), ErrorPaso> {
+    /// Lo que hace [`Montador::medir`] sin su plazo global: sondea el video, comprueba que lo sea y calcula su huella.
+    async fn medir_sin_plazo(&self, video: &Path) -> Result<(String, u32), ErrorPaso> {
         let datos = sonda::sondear(&self.config, video).await?;
         if !datos.con_video {
             return Err(ErrorPaso::Invalido("el archivo no tiene video"));
@@ -86,6 +83,18 @@ impl Montador for MontadorFfmpeg {
                 .duracion_video_ms
                 .ok_or(ErrorPaso::Invalido("no se pudo medir la duración del video"))?,
         ))
+    }
+}
+
+impl Montador for MontadorFfmpeg {
+    /// Huella SHA-256 de los bytes del archivo y duración de su pista de video (de la pista, de su etiqueta `DURATION` o contando cuadros), con
+    /// [`sonda::huella`] y [`sonda::sondear`]. Sin video, es inválido. Todo `medir` comparte UN solo plazo, `tiempo_medir` (aunque
+    /// lance hasta tres programas, juntos no pasan de él, y un pedido HTTP que mide un video no espera más): vencido, es
+    /// [`ErrorPaso::Tiempo`].
+    async fn medir(&self, video: &Path) -> Result<(String, u32), ErrorPaso> {
+        tokio::time::timeout(self.config.tiempo_medir, self.medir_sin_plazo(video))
+            .await
+            .unwrap_or(Err(ErrorPaso::Tiempo))
     }
 
     /// Monta el plan con [`montar::montar_plan`], un montaje a la vez por turno del semáforo.
