@@ -51,6 +51,13 @@ struct PalabraJson {
     end: f64,
 }
 
+/// La configuración de Whisper no sirve: necesita rutas absolutas porque el programa corre dentro de la carpeta de trabajo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "la configuración de Whisper necesita rutas absolutas (el programa corre dentro de la carpeta de trabajo)"
+)]
+pub struct ErrorConfigWhisper;
+
 /// El transcriptor sobre el programa Whisper.
 #[derive(Debug, Clone)]
 pub struct TranscriptorWhisper {
@@ -58,9 +65,20 @@ pub struct TranscriptorWhisper {
 }
 
 impl TranscriptorWhisper {
-    /// Crea el transcriptor con su configuración.
+    /// Crea el transcriptor con su configuración, sin comprobarla: [`TranscriptorWhisper::transcribir`] la comprueba en cada
+    /// uso. `apps/api` debe preferir [`TranscriptorWhisper::validado`], que falla al arrancar.
     pub fn nuevo(config: ConfigWhisper) -> Self {
         Self { config }
+    }
+
+    /// Crea el transcriptor solo si [`ConfigWhisper::es_valida`]: una ruta relativa se rechaza al configurar, antes de
+    /// transcribir.
+    pub fn validado(config: ConfigWhisper) -> Result<Self, ErrorConfigWhisper> {
+        if config.es_valida() {
+            Ok(Self { config })
+        } else {
+            Err(ErrorConfigWhisper)
+        }
     }
 }
 

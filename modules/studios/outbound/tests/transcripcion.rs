@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 use studios_application::ports::outbound::{ErrorPaso, Transcriptor};
-use studios_outbound::transcripcion::{ConfigWhisper, TranscriptorWhisper};
+use studios_outbound::transcripcion::{ConfigWhisper, ErrorConfigWhisper, TranscriptorWhisper};
 
 /// Falla con un mensaje claro si no hay `python3`.
 fn exigir_python() {
@@ -126,33 +126,35 @@ async fn video_inexistente_es_invalido() {
     ));
 }
 
-// Seguridad: el programa corre dentro de la carpeta de trabajo, así que las rutas relativas no sirven y se rechazan.
-/// Un script o una carpeta de trabajo con ruta relativa es un fallo de configuración, sin lanzar nada.
+// Seguridad: el programa corre dentro de la carpeta de trabajo, así que las rutas relativas no sirven y se rechazan al configurar.
+/// Una ruta relativa (del script, del intérprete o de la carpeta) se rechaza al crear el transcriptor, antes de transcribir y
+/// sin crear nada en el disco; `nuevo` no la deja pasar al transcribir.
 #[tokio::test]
-async fn rechaza_rutas_relativas_en_la_configuracion() {
+async fn rechaza_rutas_relativas_al_configurar() {
     exigir_python();
     let c = Carpeta::nueva();
-    let base = ConfigWhisper {
-        interprete: "python3".into(),
-        script: "words.py".into(),
-        carpeta_trabajo: c.ruta("trabajo"),
-        tiempo: Duration::from_secs(5),
+    let tiempo = Duration::from_secs(5);
+    let con = |interprete: &str, script: std::path::PathBuf, carpeta: std::path::PathBuf| ConfigWhisper {
+        interprete: interprete.into(),
+        script,
+        carpeta_trabajo: carpeta,
+        tiempo,
     };
-    assert!(!base.es_valida());
-    let t = TranscriptorWhisper::nuevo(base);
-    assert_eq!(t.transcribir(&video(&c)).await.err(), Some(ErrorPaso::Servicio));
-    let relativa = ConfigWhisper {
-        interprete: "bin/python".into(),
-        script: c.ruta("s.py"),
-        carpeta_trabajo: c.ruta("t"),
-        tiempo: Duration::from_secs(5),
-    };
-    assert!(!relativa.es_valida());
-    let buena = ConfigWhisper {
-        interprete: "python3".into(),
-        script: c.ruta("s.py"),
-        carpeta_trabajo: c.ruta("t"),
-        tiempo: Duration::from_secs(5),
-    };
-    assert!(buena.es_valida());
+    for mala in [
+        con("python3", "words.py".into(), c.ruta("trabajo")),
+        con("bin/python", c.ruta("s.py"), c.ruta("trabajo")),
+        con("python3", c.ruta("s.py"), "trabajo".into()),
+    ] {
+        assert_eq!(
+            TranscriptorWhisper::validado(mala.clone()).err(),
+            Some(ErrorConfigWhisper)
+        );
+        let t = TranscriptorWhisper::nuevo(mala);
+        assert_eq!(t.transcribir(&video(&c)).await.err(), Some(ErrorPaso::Servicio));
+    }
+    assert!(
+        !c.ruta("trabajo").exists(),
+        "no debe crear carpetas con una configuración inválida"
+    );
+    assert!(TranscriptorWhisper::validado(con("python3", c.ruta("s.py"), c.ruta("t"))).is_ok());
 }
