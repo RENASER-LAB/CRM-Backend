@@ -71,5 +71,18 @@ R no "cobro directo con un token" "insert into integraciones(empresa_id,proveedo
 R no "cobro directo con un medio desconocido" "insert into integraciones(empresa_id,proveedor,id_externo,datos,medios,conectada_por,estado,conectada_en) values($A,'cobro_directo','empresa','{}','{niubiz}',$M3,'activa',now())"
 R no "Meta con datos de cobro" "insert into integraciones(empresa_id,proveedor,tipo_token,id_externo,secreto_ref,datos,medios,conectada_por,estado,conectada_en) values($A,'meta','bisu','333','s','{}','{yape}',$M3,'activa',now())"
 R no "cobro directo de A con la marca de B" "insert into integraciones(empresa_id,proveedor,id_externo,marca_id,datos,medios,conectada_por,estado,conectada_en) values($A,'cobro_directo','m3',$(id 10000000 3),'{}','{yape}',$M3,'activa',now())"
+echo "Studios"
+U1=$(id 50000000 1); H=$(printf 'a%.0s' $(seq 64))
+MAT="insert into materiales(id,empresa_id,marca_id,ruta,huella,duracion_ms,con_permiso_uso,registrado_por) values"
+PRO="insert into producciones(id,empresa_id,marca_id,solicitante_id,modo,formato,orden,duracion_ms,clave,estado,etapa,intento,correcciones,pasos,reintentos,tokens,version,actualizado_en) values"
+R si "un material de la marca M1" "$MAT($(id 80000000 1),$A,$(id 10000000 1),'a.mp4','$H',9000,true,$U1)"
+R si "un material de la marca M2" "$MAT($(id 80000000 2),$A,$(id 10000000 2),'b.mp4','b$H',9000,true,$U1)"
+R no "el mismo archivo dos veces en A" "$MAT($(id 80000000 3),$A,$(id 10000000 1),'c.mp4','$H',9000,true,$U1)"
+R no "un material de A con la marca de B" "$MAT($(id 80000000 4),$A,$(id 10000000 3),'d.mp4','d$H',9000,true,$U1)"
+R si "una producción de M1" "$PRO($(id 90000000 1),$A,$(id 10000000 1),$U1,'reels','vertical','x',30000,'k1','pendiente','transcribir',0,0,0,0,0,1,now())"
+R no "el mismo pedido dos veces" "$PRO($(id 90000000 2),$A,$(id 10000000 1),$U1,'reels','vertical','x',30000,'k1','pendiente','transcribir',0,0,0,0,0,1,now())"
+R no "una tercera corrección" "$PRO($(id 90000000 3),$A,$(id 10000000 1),$U1,'reels','vertical','x',30000,'k3','pendiente','transcribir',0,3,0,0,0,1,now())"
+R si "la producción usa material de su marca" "insert into produccion_materiales(empresa_id,marca_id,produccion_id,material_id,orden) values($A,$(id 10000000 1),$(id 90000000 1),$(id 80000000 1),1)"
+R no "la producción de M1 con material de M2" "insert into produccion_materiales(empresa_id,marca_id,produccion_id,material_id,orden) values($A,$(id 10000000 1),$(id 90000000 1),$(id 80000000 2),2)"
 [ $FALLAS -eq 0 ] && echo "✔ todo pasó" || echo "✘ $FALLAS fallas"
 exit $FALLAS

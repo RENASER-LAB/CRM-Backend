@@ -55,6 +55,12 @@ EXTRA = [
     "-- El cobro directo (spec 029) no tiene token; los demás proveedores sí, y no llevan datos de cobro.",
     "ALTER TABLE integraciones ADD CHECK (CASE WHEN proveedor = 'cobro_directo' THEN tipo_token IS NULL AND secreto_ref IS NULL ELSE tipo_token IS NOT NULL AND secreto_ref IS NOT NULL END);",
     "ALTER TABLE integraciones ADD CHECK (CASE WHEN proveedor = 'cobro_directo' THEN datos IS NOT NULL AND medios IS NOT NULL AND medios <@ ARRAY['yape', 'transferencia'] ELSE datos IS NULL AND medios IS NULL AND marca_id IS NULL END);",
+    "-- Studios (spec 041): los topes de cada producción y lo que mira su trabajador.",
+    "ALTER TABLE materiales ADD CHECK (duracion_ms > 0);",
+    "ALTER TABLE producciones ADD CHECK (duracion_ms BETWEEN 5000 AND 600000);",
+    "ALTER TABLE producciones ADD CHECK (correcciones BETWEEN 0 AND 2 AND reintentos BETWEEN 0 AND 2);",
+    "ALTER TABLE producciones ADD CHECK (presupuesto_tokens > 0);",
+    "CREATE INDEX ON producciones (creado_en, id) WHERE estado IN ('pendiente', 'procesando');",
 ]
 NO_NEGATIVOS = r'(monto|precio|precio_unitario|descuento|cantidad|cupos|acompanantes)$'
 
@@ -109,7 +115,9 @@ NACE = {'linea_usos': (1, 'lineas_whatsapp', 'usos'), 'contacto_identidades': (1
  'recordatorio_envios': (1, 'recordatorios', 'inscritos_avisados'), 'aprobacion_formatos': (1, 'empresas', 'formatos_con_aprobacion'),
  'oportunidad_etapas': (1, 'oportunidades', 'historial_etapas'), 'conversacion_pases': (1, 'conversaciones', 'historial_pases'),
  'calificaciones': (1, 'conversaciones', 'historial_calificaciones'), 'ia_llamadas': (1, 'ia_ejecuciones', 'herramientas_usadas'),
- 'membresia_marcas': (4, 'membresias', 'marcas_y_numeros'), 'fechas_evento': (1, 'eventos', 'fechas, lugares, cupos')}
+ 'membresia_marcas': (4, 'membresias', 'marcas_y_numeros'), 'fechas_evento': (1, 'eventos', 'fechas, lugares, cupos'),
+ 'produccion_materiales': (1, 'producciones', 'materiales'), 'produccion_planes': (1, 'producciones', 'planes'),
+ 'produccion_revisiones': (1, 'producciones', 'revisiones')}
 QUITA_3FN = {'campanas': 'marca', 'leads': 'producto', 'inscripciones': 'asistio', 'cuentas_anuncios': 'marca', 'pedidos': 'total'}
 DESNORMALIZA = {'oportunidades': 'etapa', 'conversaciones': 'ultimo_mensaje_contacto_en', 'ia_rutas': 'proveedor metodo'}
 

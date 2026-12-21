@@ -1,6 +1,6 @@
 # 041 · Studios: producciones de video por marca
 
-**Pedido por:** el dueño · **Fecha:** 2026-12-20 · **Estado:** en implementación
+**Pedido por:** el dueño · **Fecha:** 2026-12-20 · **Estado:** en main desde el 2026-12-21 (#124), apagado
 **Origen:** «RENASER STUDIOS · Plan Maestro» (documento del cliente) y los pedidos del dueño del 2026-12-20: todo en Rust, reutilizar lo
 que ya existe, poder agregar marcas y, a futuro, marcas de fuera bajo su dirección. El dueño pidió empezar sin más preguntas, respetando
 el arnés. Lo que el agente decidió por su cuenta está en «Decisiones por confirmar».
@@ -45,12 +45,15 @@ Tampoco entra la corrección de nombres propios en los subtítulos (RENASER, Kel
 marca dentro del perfil creativo (R12), que el montaje aplicaría al texto de los subtítulos. No va en las skills.
 
 ## Decisiones por confirmar con el dueño
+**Confirmadas por el dueño el 2026-12-21:** 1, 2, 3, 4, 5 y 10. **Falta su aprobación:** la 11, las skills, antes de encender Studios.
+Las demás son técnicas; se le informaron en el #124.
+
 1. El montaje corre en el mismo equipo que el servicio, apagado por defecto (`CRM_STUDIOS_ENCENDIDO`). Así no hace falta una identidad nueva para
    otra PC, que es una decisión de seguridad.
 2. El montaje usa FFmpeg. Es lo que está instalado y no pide licencia. El motion avanzado va después.
 3. Permisos iniciales: el Administrador, los tres; Marketing, `ver` y `pedir`; Coordinación de marketing, los tres; Gerencia, `ver` y `aprobar`.
 4. Las marcas de fuera son otra empresa del CRM: ya quedan separadas por la seguridad por fila.
-5. Las tablas del esquema `studios` son nuevas y no están en `docs/bd`.
+5. Las tablas del esquema `studios` son nuevas. Están en `docs/bd` desde el 2026-12-21.
 6. Encender Studios (`CRM_STUDIOS_ENCENDIDO=true`) exige `CRM_PUENTE_CHATGPT_TOKEN`, además de `CRM_STUDIOS_WHISPER_PYTHON` y
    `CRM_STUDIOS_WHISPER_SCRIPT`: el planificador comparte con el agente de publicaciones el armado del ejecutor de IA, y ese armado
    pide el token del puente. Sin alguna de las tres el servicio no arranca y dice cuál falta. Apagado (por defecto) no pide nada.
