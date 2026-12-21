@@ -323,21 +323,28 @@ impl Prompt {
     }
 }
 
-/// El plan de un video de Studios a partir de la entrada del agente (el JSON con `materiales`): dos cortes del primer material,
-/// el gancho primero, que suman unos 30 segundos si el material dura 35 o más. Si no hay entrada válida, un plan vacío.
-fn plan_de_video(textos: &[String]) -> Value {
-    let entrada = textos.iter().find_map(|t| {
+/// La entrada del agente de Studios (el JSON con `materiales`) dentro de los textos del pedido; `None` si no viene.
+fn entrada_de_video(textos: &[String]) -> Option<Value> {
+    textos.iter().find_map(|t| {
         let (i, f) = (t.find('{')?, t.rfind('}')?);
         serde_json::from_str::<Value>(&t[i..=f])
             .ok()
             .filter(|v| v["materiales"].is_array())
-    });
-    let Some(m) = entrada.as_ref().and_then(|e| e["materiales"].get(0)) else {
+    })
+}
+
+/// El plan de un video de Studios a partir de la entrada del agente: dos cortes del primer material, el gancho primero, que suman
+/// unos 30 segundos si el material dura 35 o más; con subtítulos salvo que la orden diga `SIN-SUBTITULOS`. Sin entrada válida, un
+/// plan vacío.
+fn plan_de_video(entrada: Option<&Value>) -> Value {
+    let Some(m) = entrada.and_then(|e| e["materiales"].get(0)) else {
         return json!({"titulo": "Sin material", "con_subtitulos": false, "cortes": []});
     };
     let duracion = m["duracion_ms"].as_u64().unwrap_or(0);
     let corte = |inicio: u64, fin: u64, gancho: bool| json!({"material": m["id"], "inicio_ms": inicio, "fin_ms": fin.min(duracion), "es_gancho": gancho});
-    json!({"titulo": "Plan de prueba E2E", "con_subtitulos": true, "cortes": [corte(0, 15_000, true), corte(20_000, 35_000, false)]})
+    let con_subtitulos =
+        !entrada.is_some_and(|e| e["orden"].as_str().is_some_and(|o| o.contains("SIN-SUBTITULOS")));
+    json!({"titulo": "Plan de prueba E2E", "con_subtitulos": con_subtitulos, "cortes": [corte(0, 15_000, true), corte(20_000, 35_000, false)]})
 }
 
 /// El esquema JSON que Rig agrega al final de las instrucciones (la última línea, después de [`ANTES_DEL_ESQUEMA`]).
@@ -588,7 +595,12 @@ async fn texto(State(registro): State<Arc<Registro>>, cuerpo: String) -> Respons
     let mut entradas = Vec::new();
     textos_de_entrada(&pedido["input"], &mut entradas);
     let encargo = if prompt == Prompt::PlanDeVideo {
-        plan_de_video(&entradas)
+        let entrada = entrada_de_video(&entradas);
+        // Lo que la persona escribió al devolver llega como `correccion`: se cuenta por su texto para que el E2E lo compruebe.
+        if let Some(nota) = entrada.as_ref().and_then(|e| e["correccion"].as_str()) {
+            registro.contar(&format!("texto.plan_video.correccion={nota}"));
+        }
+        plan_de_video(entrada.as_ref())
     } else {
         encargo_de(&entradas, &["encargo", "investigacion"])
     };

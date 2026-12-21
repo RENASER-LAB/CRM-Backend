@@ -68,6 +68,19 @@ probar_studios() {
   comprobar "el MP4 trae pista de audio" 1 "$(jq '[.streams[] | select(.codec_type=="audio")] | length' <<<"$sonda")"
   comprobar "el MP4 dura unos 30 s (entre 26 y 34)" true "$(jq '.format.duration | tonumber | (. >= 26 and . <= 34)' <<<"$sonda")"
   pedir_como "$JUAN2" GET "$base/producciones/$id/video"; esperar "sin permiso de ver no hay video (403)" 403 .error.codigo sin_permiso
+  # Aceptación: 041-R8 — los subtítulos van quemados en la imagen: el mismo plan sin ellos (orden con SIN-SUBTITULOS) da otro fotograma.
+  local otro_id
+  pedir_id "$ROSA2" e2e-studios-sin-subtitulos "$base/producciones" "${cuerpo/Un reel de bienvenida/Un reel SIN-SUBTITULOS}"
+  esperar "el Administrador pide el mismo reel sin subtítulos (202)" 202 .estado pendiente; otro_id=$(jq -r .id <<<"$CUERPO")
+  if esperar_estado_de_produccion "$otro_id" revision 120; then
+    curl -s -o target/e2e/studios-sin.mp4 -H "authorization: Bearer $ROSA2" "$API$base/producciones/$otro_id/video"
+    ffmpeg -v error -y -ss 1 -i target/e2e/studios.mp4 -frames:v 1 target/e2e/fotograma-con.png
+    ffmpeg -v error -y -ss 1 -i target/e2e/studios-sin.mp4 -frames:v 1 target/e2e/fotograma-sin.png
+    comprobar "el video con subtítulos se ve distinto al mismo plan sin ellos (fotograma a 1 s)" distintos \
+      "$(cmp -s target/e2e/fotograma-con.png target/e2e/fotograma-sin.png && echo iguales || echo distintos)"
+  else
+    echo "  ✘ el reel sin subtítulos no llegó a revisión"; FALLAS=$((FALLAS+1))
+  fi
   # Seguridad: sin token no hay video, y otra empresa no lo ve.
   pedir_como "" GET "$base/producciones/$id/video"; esperar "sin token es 401" 401
   pedir_como "$ROSA2" GET "/v1/empresas/$AJENA/studios/producciones/$id"; esperar "una empresa ajena es 404" 404
@@ -108,11 +121,13 @@ probar_studios() {
   pedir_como "$ROSA2" PATCH "/v1/empresas/$LOG/usuarios/$juan_id" "{\"version\":$juan_version,\"rol_id\":\"$atencion\"}"
   esperar "y Juan vuelve a Atención al cliente" 200 .rol.nombre "Atención al cliente"
   # Aceptación: 041-R14
-  comprobar "pedir, devolver y aprobar dejan auditoría" "1 1 1" "$(sql_empresa "$LOG" <<<"SELECT
+  comprobar "pedir (dos), devolver y aprobar dejan auditoría" "2 1 1" "$(sql_empresa "$LOG" <<<"SELECT
     (SELECT count(*) FROM studios.auditoria WHERE accion = 'pedir_produccion') || ' ' ||
     (SELECT count(*) FROM studios.auditoria WHERE accion = 'devolver_produccion') || ' ' ||
     (SELECT count(*) FROM studios.auditoria WHERE accion = 'aprobar_produccion');")"
   RESUMEN=$(curl -s "$FALSO_TEXTO/_resumen")
-  comprobar "la IA simulada planeó dos veces (el pedido y la devolución)" 2 "$(jq -r '.["texto.plan_video"] // 0' <<<"$RESUMEN")"
+  comprobar "la IA simulada planeó tres veces (los dos pedidos y la devolución)" 3 "$(jq -r '.["texto.plan_video"] // 0' <<<"$RESUMEN")"
+  comprobar "la nota de devolver llegó al agente simulado, una vez" 1 \
+    "$(jq -r '.["texto.plan_video.correccion=Más corto y con mejor gancho"] // 0' <<<"$RESUMEN")"
   comprobar "la transcripción se hizo una sola vez" 1 "$(sql_empresa "$LOG" <<<"SELECT count(*) FROM studios.transcripciones;")"
 }
