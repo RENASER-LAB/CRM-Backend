@@ -3,7 +3,7 @@
 
 use super::MontoDelEnlace;
 use crate::use_cases::ErrorServicioVentas;
-use crate::vista::{EnlaceVista, PaginaVista};
+use crate::vista::{CapturaVista, EnlaceVista, PaginaVista};
 use kernel::{Actor, EmpresaId};
 use std::future::Future;
 use ventas_api::PedidoId;
@@ -23,6 +23,8 @@ pub struct CapturaDePagina {
 pub trait PaginaPublica: Send + Sync {
     /// Qué se cobra y cómo se puede pagar ahora.
     fn ver(&self, codigo: &str) -> impl Future<Output = Result<PaginaVista, ErrorServicioVentas>> + Send;
+    /// La imagen del QR de Yape, solo mientras se puede pagar con Yape en esta página.
+    fn qr(&self, codigo: &str) -> impl Future<Output = Result<CapturaVista, ErrorServicioVentas>> + Send;
 }
 
 /// Recibir la captura de quien pagó por su cuenta.

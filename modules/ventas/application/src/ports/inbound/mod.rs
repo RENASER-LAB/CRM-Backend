@@ -6,7 +6,7 @@ mod comandos;
 mod consultas;
 mod pagina;
 
-pub use cobros::{AjustesDeCobro, DatosCuenta, DatosYape, NuevosAjustesDeCobro};
+pub use cobros::{AjustesDeCobro, DatosCuenta, DatosYape, ImagenQr, NuevosAjustesDeCobro};
 pub use comandos::{
     CambiosProducto, ComandosVentas, DatosEnlace, DatosPago, DatosPagoConCaptura, DatosPedido, DatosProducto,
     DatosReembolso, MontoDelEnlace, Revision,

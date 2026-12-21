@@ -429,3 +429,93 @@ async fn cambiar_a_donde_se_paga_no_pisa_a_otro_y_queda_en_la_auditoria() {
         "dice el número de antes y el de ahora: {cambios:?}"
     );
 }
+
+/// Sube un QR como `quien` a esa ruta de ajustes, con la versión dada; devuelve estado y cuerpo.
+async fn subir_qr(
+    app: &Router,
+    quien: Option<&str>,
+    ruta: &str,
+    version: &Value,
+    bytes: Vec<u8>,
+) -> (StatusCode, Value) {
+    let consulta = version
+        .as_str()
+        .map(|v| format!("?version={v}"))
+        .unwrap_or_default();
+    let (s, _, cuerpo) = crudo(
+        app,
+        quien,
+        Method::PUT,
+        &format!("{ruta}/qr{consulta}"),
+        Some("image/png"),
+        bytes,
+    )
+    .await;
+    (s, serde_json::from_slice(&cuerpo).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn el_qr_de_yape_se_sube_en_los_ajustes_y_solo_se_ve_mientras_se_puede_pagar() {
+    // Aceptación: 029-R3. Seguridad: el QR solo lo cambia quien maneja la marca y no queda a la vista de un enlace ya pagado
+    let Some((app, pool)) = app_con_capturas().await else {
+        return;
+    };
+    let e = equipo(&app).await;
+    let admin = Some(e.admin.as_str());
+    let ruta = format!("/v1/empresas/{}/marcas/{}/cobros", e.marca);
+    let (s, v) = subir_qr(&app, admin, &ruta, &Value::Null, PNG.to_vec()).await;
+    assert_eq!(
+        (s, &v["error"]["campo"]),
+        (StatusCode::UNPROCESSABLE_ENTITY, &json!("yape")),
+        "sin Yape no hay QR"
+    );
+    let (_, v) = ajustar(&app, admin, &ruta, ajustes("911111111", Value::Null)).await;
+    let version = v["version"].clone();
+    assert_eq!(
+        subir_qr(&app, Some(&e.atencion), &ruta, &version, PNG.to_vec())
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        subir_qr(&app, None, &ruta, &version, PNG.to_vec()).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let (s, _) = subir_qr(&app, admin, &ruta, &version, b"<svg onload=alert(1)>".to_vec()).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "solo imágenes de verdad");
+    let (s, v) = subir_qr(&app, admin, &ruta, &version, PNG.to_vec()).await;
+    assert_eq!((s, &v["yape"]["tiene_qr"]), (StatusCode::OK, &json!(true)), "{v}");
+    let (s, _) = subir_qr(&app, admin, &ruta, &version, PNG.to_vec()).await;
+    assert_eq!(s, StatusCode::CONFLICT, "con la versión vieja no se pisa");
+    let (s, cabeceras, bytes) = crudo(&app, admin, Method::GET, &format!("{ruta}/qr"), None, vec![]).await;
+    assert_eq!(
+        (s, cabeceras[header::CONTENT_TYPE].to_str().unwrap(), bytes),
+        (StatusCode::OK, "image/png", PNG.to_vec())
+    );
+
+    let (_, pedido) = producto_y_pedido(&app, &pool, &e).await;
+    let pagina = enlace(&app, &e, pedido).await;
+    assert_eq!(ver(&app, &pagina).await.1["yape"]["tiene_qr"], json!(true));
+    let (s, cabeceras, bytes) = crudo(&app, None, Method::GET, &format!("{pagina}/qr"), None, vec![]).await;
+    assert_eq!((s, bytes), (StatusCode::OK, PNG.to_vec()));
+    assert_eq!(cabeceras["x-content-type-options"], "nosniff");
+    // Pagado el pedido, el QR ya no se muestra.
+    assert_eq!(
+        subir(&app, &pagina, "medio=yape", PNG.to_vec()).await,
+        StatusCode::NO_CONTENT
+    );
+    let (s, ..) = crudo(&app, None, Method::GET, &format!("{pagina}/qr"), None, vec![]).await;
+    assert_eq!(
+        s,
+        StatusCode::NOT_FOUND,
+        "en revisión ya no se muestra a dónde pagar"
+    );
+    // Cambiar el celular quita el QR del número anterior.
+    let (_, v, _) = pedir_como(&app, admin, Method::GET, &ruta, None).await;
+    let (_, v) = ajustar(&app, admin, &ruta, ajustes("922222222", v["version"].clone())).await;
+    assert_eq!(
+        v["yape"]["tiene_qr"],
+        json!(false),
+        "un QR de otro número mandaría el dinero a otro lado"
+    );
+}
