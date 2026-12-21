@@ -21,6 +21,13 @@ Administrador y Gerencia todas; sin marcas asignadas todas; si no, solo las asig
    sin filtro): no se lee y se descarta en Rust. El único viaje extra por pedido es leer las marcas visibles (una transacción
    de 4 sentencias, como en publicaciones).
 6. **[028-R6]** (cambia el 2026-12-17) La recepción de mensajes de un contacto no cambia: es por número y no mira las marcas de las personas.
+7. **[028-R7]** (decisión del dueño, 2026-12-17; issue #49) Solo se asigna a quien ve la marca. `POST …/conversaciones/{c}/pasar` y
+   `PATCH …/oportunidades/{o}/asesor` dan 422 en `a` o `asesor_id` si la persona de destino no ve la marca del número del chat o
+   de la oportunidad. `GET …/asesores?chat={c}` lista solo a quienes ven la marca de ese chat (un chat que quien pide no ve, 404);
+   sin `chat`, como siempre.
+8. **[028-R8]** (decisión del dueño, 2026-12-17; issue #49) Cada nota la ve quien ve la marca del chat donde se escribió, no solo
+   quien ve al contacto: en el detalle de un chat de la A no salen las notas escritas desde un chat de la B. Quien ve todas las
+   marcas (Administrador, Gerencia) las ve todas, y las de un número sin marca las ve cualquiera.
 
 ## Decisiones
 - **D1 · Un número sin marca lo ve todo el que ve chats.** La marca de un chat es la de su canal (`canales.marca_id`, spec 026; en un
@@ -48,6 +55,10 @@ Administrador y Gerencia todas; sin marcas asignadas todas; si no, solo las asig
 8. **[028-A8]** Cuando Ana pide la ficha, mueve la etapa, cambia el asesor, marca la tarea o registra una interacción de una oportunidad de B, entonces 404 y no cambia nada.
 9. **[028-A9]** Cuando Ana crea una oportunidad en la marca B, entonces 404; en la A, 201.
 10. **[028-A10]** Gerencia ve y mueve las dos marcas.
+11. **[028-A11]** Dada Ana con solo la marca A, cuando le pasan un chat de B (o le cambian el asesor de una oportunidad de B), entonces 422
+    en `a` (o `asesor_id`) y nada cambia; `GET …/asesores?chat=` del chat de B no la trae y el de un chat de A sí.
+12. **[028-A12]** Dado un contacto con chats en A y en B y una nota escrita desde cada uno, cuando Ana (solo A) abre el chat de A, entonces
+    ve solo la nota de A; Gerencia ve las dos en cualquiera de los dos chats.
 
 ## Criterios de éxito
 1. `scripts/verificar.sh` en 0, con las pruebas de seguridad que fallan a propósito si se quita el filtro.

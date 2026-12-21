@@ -16,7 +16,7 @@ use conversaciones_domain::{
     AutorMensaje, Cambio, Conversacion, ErrorChat, ErrorDato, MotivoCierre, Nota, NotaDePase, Saliente,
     TextoMensaje,
 };
-use kernel::{Acceso, Actor, Autor, ConversacionId, EmpresaId, MensajeId, Permiso, UsuarioId};
+use kernel::{Acceso, Actor, Autor, ConversacionId, EmpresaId, MarcaId, MensajeId, Permiso, UsuarioId};
 
 /// Los comandos del equipo, genéricos sobre el almacén, la consulta a empresas, la consulta a asesores, el reloj y la consulta de
 /// marcas visibles (DIP).
@@ -93,6 +93,25 @@ where
             return Err(ErrorChats::NoExiste);
         }
         Ok(cargado)
+    }
+
+    /// Que `persona` vea `marca` según [`LeerMarcasVisibles::marcas_visibles`] (la misma regla que al abrir un chat); si no, un
+    /// dato inválido del campo `a` (422), porque se le dejaría un chat que recibe como 404. La usa [`ComandosChats::pasar`].
+    async fn exigir_que_vea_la_marca(
+        &self,
+        empresa: EmpresaId,
+        persona: UsuarioId,
+        marca: MarcaId,
+    ) -> Result<(), ErrorChats> {
+        if self
+            .marcas
+            .marcas_visibles(empresa, persona)
+            .await?
+            .permite(marca)
+        {
+            return Ok(());
+        }
+        Err(ErrorDato::nuevo("a", "esa persona no ve la marca de este chat").into())
     }
 
     /// Guarda la transición con [`GuardarCambio::guardar_cambio`] y devuelve cómo quedó el chat con su versión nueva.
@@ -192,7 +211,8 @@ where
     }
 
     /// La nota se valida primero; después [`Conversacion::pasar`] (dueño del chat, no a sí mismo) y, antes de guardar,
-    /// que la persona de destino sea del equipo con `chats:atender` ([`ConsultaAsesores::es_asesor`]).
+    /// que la persona de destino sea del equipo con `chats:atender` ([`ConsultaAsesores::es_asesor`]) y, si el número del chat
+    /// tiene marca, que la vea ([`Self::exigir_que_vea_la_marca`]): si no, 422 en `a` y nada cambia (spec 028, 028-R7).
     async fn pasar(
         &self,
         actor: &Actor,
@@ -208,6 +228,9 @@ where
             return Err(
                 ErrorDato::nuevo("a", "esa persona no es del equipo o no puede atender chats").into(),
             );
+        }
+        if let Some(marca) = cargado.marca {
+            self.exigir_que_vea_la_marca(empresa, datos.a, marca).await?;
         }
         self.guardar(actor, empresa, &cargado.conversacion, &cambio).await
     }

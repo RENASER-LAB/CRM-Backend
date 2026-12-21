@@ -61,6 +61,12 @@ pub trait LeerBandeja: Send + Sync {
     ) -> impl Future<Output = Result<Vec<ChatResumenVista>, ErrorAlmacen>> + Send;
 }
 
+/// La marca de un chat, que es la de su número (spec 028). `marca` es `None` si el número no tiene marca.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MarcaDelChat {
+    pub marca: Option<MarcaId>,
+}
+
 /// Un chat completo.
 pub trait LeerChat: Send + Sync {
     /// El chat con una página de sus mensajes (los `limite` más nuevos anteriores a `antes`), sus pases y
@@ -73,6 +79,15 @@ pub trait LeerChat: Send + Sync {
         mensajes: Limite,
         antes: Option<CursorMensajes>,
     ) -> impl Future<Output = Result<Option<ChatDetalleVista>, ErrorAlmacen>> + Send;
+
+    /// Solo la marca del chat, sin sus mensajes: `None` si el chat no es de la empresa o es de una marca que no ve quien pregunta
+    /// (`marcas`, aplicadas dentro del SQL como en [`LeerChat::chat`]). Sirve para saber a quién se le puede pasar.
+    fn marca_del_chat(
+        &self,
+        empresa: EmpresaId,
+        marcas: &MarcasVisibles,
+        chat: ConversacionId,
+    ) -> impl Future<Output = Result<Option<MarcaDelChat>, ErrorAlmacen>> + Send;
 }
 
 /// Las respuestas rápidas de la empresa.

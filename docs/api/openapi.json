@@ -2484,10 +2484,13 @@
         ],
         "operationId": "listarAsesoresChat",
         "summary": "Lista a quienes se les puede pasar un chat",
-        "description": "Pide `chats:ver`. Las personas activas de la empresa con `chats:atender`.",
+        "description": "Pide `chats:ver`. Las personas activas de la empresa con `chats:atender`. Con `chat`, solo las que ven la marca de ese chat: a quien no la ve no se le puede pasar (`pasar` da 422 en `a`). Un chat que quien pide no ve, o que no existe, da 404.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ChatDeAsesores"
           }
         ],
         "responses": {
@@ -2772,7 +2775,7 @@
         ],
         "operationId": "pasarChat",
         "summary": "Pasa el chat a otra persona",
-        "description": "Pide `chats:atender` y la empresa activa (suspendida: 409 `empresa_suspendida`). Solo quien tiene el chat, con una nota obligatoria, a una persona activa con `chats:atender` y nunca a sí mismo (422 con `campo` `a`).",
+        "description": "Pide `chats:atender` y la empresa activa (suspendida: 409 `empresa_suspendida`). Solo quien tiene el chat, con una nota obligatoria, a una persona activa con `chats:atender` que vea la marca del número del chat y nunca a sí mismo (422 con `campo` `a`).",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -12180,6 +12183,16 @@
           "format": "uuid"
         },
         "example": "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9"
+      },
+      "ChatDeAsesores": {
+        "name": "chat",
+        "in": "query",
+        "required": false,
+        "description": "El chat que se quiere pasar (id): la lista trae solo a quienes ven su marca.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
       },
       "LineaFiltro": {
         "name": "linea",

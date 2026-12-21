@@ -174,14 +174,38 @@ where
     }
 
     /// Las personas a las que se les puede pasar un chat con [`ConsultaAsesores::asesores`] (la API de usuarios), si el actor
-    /// tiene `chats:ver`.
-    async fn asesores(&self, actor: &Actor, empresa: EmpresaId) -> Result<Vec<AsesorVista>, ErrorChats> {
+    /// tiene `chats:ver`. Con `chat` se lee su marca ([`LeerChat::marca_del_chat`], que no devuelve la de un chat que el actor no ve:
+    /// 404) y se queda solo con quienes la ven ([`LeerMarcasVisibles::marcas_visibles`] de cada una, la misma regla de
+    /// `pasar`); un número sin marca no filtra ni pregunta nada.
+    async fn asesores(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        chat: Option<ConversacionId>,
+    ) -> Result<Vec<AsesorVista>, ErrorChats> {
         self.para_leer(actor, empresa).await?;
-        let personas = self.asesores.asesores(empresa).await?;
-        Ok(personas
-            .into_iter()
-            .map(|(id, nombre)| AsesorVista { id, nombre })
-            .collect())
+        let marca = match chat {
+            Some(chat) => {
+                let marcas = marcas_del_actor(&self.marcas, actor, empresa).await?;
+                self.lectura
+                    .marca_del_chat(empresa, &marcas, chat)
+                    .await?
+                    .ok_or(ErrorChats::NoExiste)?
+                    .marca
+            }
+            None => None,
+        };
+        let mut lista = Vec::new();
+        for (id, nombre) in self.asesores.asesores(empresa).await? {
+            let la_ve = match marca {
+                Some(marca) => self.marcas.marcas_visibles(empresa, id).await?.permite(marca),
+                None => true,
+            };
+            if la_ve {
+                lista.push(AsesorVista { id, nombre });
+            }
+        }
+        Ok(lista)
     }
 
     /// Las respuestas rápidas con [`LeerRespuestasRapidas::respuestas_rapidas`].
