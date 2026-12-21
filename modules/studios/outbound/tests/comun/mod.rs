@@ -260,3 +260,51 @@ pub fn sha256sum(ruta: &Path) -> String {
         .unwrap()
         .to_owned()
 }
+
+/// Un video de 8 s sin duración en ningún lado (escrito por una tubería, como `matroska` o `webm`) y con cuadros variables: se
+/// descarta al azar el 40 % de los cuadros (menos los últimos, que siempre quedan) y el audio dura lo mismo.
+pub fn generar_sin_duracion_variable(ruta: &Path, formato: &str) {
+    let v = "testsrc2=size=640x360:rate=30:duration=8,select='lt(random(0),0.6)+gte(t,7.9)'";
+    let a = "sine=frequency=440:sample_rate=48000:duration=8";
+    let codecs: [&str; 4] = if formato == "webm" {
+        ["-c:v", "libvpx-vp9", "-c:a", "libopus"]
+    } else {
+        ["-c:v", "libx264", "-c:a", "aac"]
+    };
+    let r = Command::new("ffmpeg")
+        .args([
+            "-v", "error", "-y", "-f", "lavfi", "-i", v, "-f", "lavfi", "-i", a,
+        ])
+        .args(["-pix_fmt", "yuv420p", "-fps_mode", "vfr", "-deadline", "realtime"])
+        .args(codecs)
+        .args(["-f", formato, "-"])
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "no se pudo generar el video sin duración");
+    std::fs::write(ruta, r.stdout).unwrap();
+}
+
+/// Un MP4 de 6 s con un hueco de cuadros: solo hay imagen en el primer 0,1 s y desde los 3 s. Una marca visual blanca y un tono de
+/// 1 kHz ocurren a la vez entre 3,5 y 3,7 s. Sirve para cortar desde dentro del hueco.
+pub fn generar_hueco(ruta: &Path) {
+    let v = "color=c=black:s=320x240:r=30:d=6,drawbox=x=0:y=0:w=320:h=240:color=white:t=fill:enable='between(t,3.5,3.7)',select='lt(t,0.1)+gte(t,3)'";
+    let a = "sine=frequency=1000:sample_rate=48000:d=6,volume='if(between(t,3.5,3.7),1,0)':eval=frame";
+    let r = Command::new("ffmpeg")
+        .args([
+            "-v", "error", "-y", "-f", "lavfi", "-i", v, "-f", "lavfi", "-i", a,
+        ])
+        .args([
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-fps_mode",
+            "vfr",
+        ])
+        .arg(ruta)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "no se pudo generar el video con hueco");
+}

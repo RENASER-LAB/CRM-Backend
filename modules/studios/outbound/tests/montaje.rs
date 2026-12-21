@@ -5,8 +5,9 @@
 mod comun;
 
 use comun::{
-    Carpeta, exigir_ffmpeg, flujo, generar_desfasado, generar_marcas, generar_mkv_sin_duracion,
-    generar_silencioso, generar_video, guardar_copia, medir_marcas, sha256sum, sondear,
+    Carpeta, exigir_ffmpeg, flujo, generar_desfasado, generar_hueco, generar_marcas,
+    generar_mkv_sin_duracion, generar_silencioso, generar_sin_duracion_variable, generar_video,
+    guardar_copia, medir_marcas, sha256sum, sondear,
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -575,7 +576,7 @@ async fn matroska_y_webm_miden_la_pista_de_video() {
     }
 }
 
-/// Sin espacio libre en disco para el montaje estimado, el error es claro e inválido (no reintentable) y no queda nada.
+/// Sin espacio libre en disco para el montaje estimado, el montaje falla antes de empezar con un error reintentable (el espacio puede liberarse) y no queda nada.
 #[tokio::test]
 async fn sin_espacio_libre_es_un_error_claro() {
     exigir_ffmpeg();
@@ -594,9 +595,62 @@ async fn sin_espacio_libre_es_un_error_claro() {
     let r = montador()
         .montar(&p, Formato::Vertical, &materiales, &c.ruta("final.mp4"))
         .await;
-    assert!(
-        matches!(r, Err(ErrorPaso::Invalido(m)) if m.contains("espacio")),
-        "{r:?}"
+    assert_eq!(
+        r.err(),
+        Some(ErrorPaso::Servicio),
+        "sin espacio se espera y se reintenta"
     );
     assert_eq!(restos(&c.0), 0);
+}
+
+// Aceptación: 041-R8
+/// Un Matroska y un WebM de 8 s sin duración en ningún lado y con cuadros variables se miden por el instante de su último
+/// paquete (no contando cuadros, que daría la mitad) y se montan.
+#[tokio::test]
+async fn sin_duracion_y_con_cuadros_variables_se_mide_el_ultimo_paquete() {
+    exigir_ffmpeg();
+    let c = Carpeta::nueva();
+    let m = montador();
+    for (nombre, formato) in [("v.mkv", "matroska"), ("v.webm", "webm")] {
+        let ruta = c.ruta(nombre);
+        generar_sin_duracion_variable(&ruta, formato);
+        let (_, duracion) = m.medir(&ruta).await.unwrap();
+        assert!(
+            (7500..=8300).contains(&duracion),
+            "{nombre}: medir dio {duracion}"
+        );
+        let mats = vec![material(CON_VOZ, ruta, 8000, vec![])];
+        let p = plan(vec![corte(CON_VOZ, 5000, 7000, true)], false, 2000);
+        let v = m
+            .montar(
+                &p,
+                Formato::Cuadrado,
+                &mats,
+                &c.ruta(&format!("sal-{nombre}.mp4")),
+            )
+            .await
+            .unwrap();
+        let control = m.controlar(&v, &p, Formato::Cuadrado).await.unwrap();
+        assert!(control.problemas.is_empty(), "{nombre}: {:?}", control.problemas);
+    }
+}
+
+// Aceptación: 041-R8
+/// Si el corte empieza dentro de un hueco de cuadros del video (solo hay imagen en 0 s y desde los 3 s), el video no se corre: la
+/// marca visual y la sonora de los 3,5 s del material caen a los 2,5 s de un corte que empieza en 1 s.
+#[tokio::test]
+async fn la_sincronia_resiste_un_hueco_al_inicio_del_corte() {
+    exigir_ffmpeg();
+    let c = Carpeta::nueva();
+    generar_hueco(&c.ruta("hueco.mp4"));
+    let mats = vec![material(CON_VOZ, c.ruta("hueco.mp4"), 6000, vec![])];
+    let p = plan(vec![corte(CON_VOZ, 1000, 5000, true)], false, 4000);
+    let destino = c.ruta("hueco-sal.mp4");
+    montador()
+        .montar(&p, Formato::Cuadrado, &mats, &destino)
+        .await
+        .unwrap();
+    let (imagen, sonido) = medir_marcas(&destino);
+    assert!((imagen - 2.5).abs() < 0.1, "la marca visual cae en {imagen} s");
+    assert!((sonido - 2.5).abs() < 0.1, "la marca sonora cae en {sonido} s");
 }

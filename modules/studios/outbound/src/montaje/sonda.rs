@@ -53,20 +53,6 @@ struct Etiquetas {
     duracion: Option<String>,
 }
 
-/// Respuesta de ffprobe al contar cuadros: cuántos leyó y a qué ritmo.
-#[derive(Debug, Deserialize)]
-struct RespuestaCuadros {
-    #[serde(default)]
-    streams: Vec<FlujoCuadros>,
-}
-
-/// El flujo de video con sus cuadros leídos (`nb_read_frames`, un texto) y su ritmo (`r_frame_rate`, `"30/1"`).
-#[derive(Debug, Deserialize)]
-struct FlujoCuadros {
-    nb_read_frames: Option<String>,
-    r_frame_rate: Option<String>,
-}
-
 /// La parte del contenedor que trae la duración, en segundos y como texto.
 #[derive(Debug, Deserialize)]
 struct Contenedor {
@@ -120,66 +106,40 @@ fn duracion_del_flujo(f: &Flujo) -> Option<u32> {
         .or_else(|| f.tags.as_ref()?.duracion.as_deref().and_then(etiqueta_a_ms))
 }
 
-/// Duración del video contando sus cuadros (`-count_frames`), para un archivo que no la declara de ninguna forma. Decodifica el
-/// archivo entero, así que solo se usa de último recurso. `None` si no hay cuadros o el ritmo no sirve.
-async fn duracion_por_cuadros(config: &ConfigMontaje, video: &Path) -> Result<Option<u32>, ErrorPaso> {
-    let mut args = ["-v", "error", "-count_frames", "-select_streams", "v:0"]
-        .map(arg)
-        .to_vec();
+/// Duración de la pista de video según el instante de su último paquete, para un archivo que no la declara de ninguna forma
+/// (Matroska o WebM escritos por una tubería). Copia la pista sin decodificar (`-c copy -f null`) y lee el último `out_time_us`
+/// que informa `-progress`: sirve con cuadros variables, a diferencia de contar cuadros y dividir por su ritmo. Usa la misma lista
+/// blanca de lectores y el mismo tope de tiempo que el resto. `None` si no informa un tiempo válido.
+async fn duracion_por_ultimo_paquete(config: &ConfigMontaje, video: &Path) -> Result<Option<u32>, ErrorPaso> {
+    let mut args = ["-nostdin", "-v", "error"].map(arg).to_vec();
+    args.extend(entrada_segura(video));
     args.extend(
         [
-            "-show_entries",
-            "stream=nb_read_frames,r_frame_rate",
-            "-of",
-            "json",
+            "-map",
+            "0:v:0",
+            "-c",
+            "copy",
+            "-f",
+            "null",
+            "-progress",
+            "pipe:1",
+            "-stats_period",
+            "10",
+            "-",
         ]
         .map(arg),
     );
-    args.extend(entrada_segura(video));
-    let salida = ejecutar(&config.ffprobe, &args, None, config.tiempo_medir).await?;
-    let Ok(r) = serde_json::from_slice::<RespuestaCuadros>(&salida.stdout) else {
-        return Ok(None);
-    };
-    let Some(f) = r.streams.first() else {
-        return Ok(None);
-    };
-    let cuadros: u64 = f
-        .nb_read_frames
-        .as_deref()
-        .and_then(|c| c.parse().ok())
-        .unwrap_or(0);
-    let ritmo = f.r_frame_rate.as_deref().and_then(|r| r.split_once('/'));
-    let (Some((num, den)), true) = (ritmo, cuadros > 0) else {
-        return Ok(None);
-    };
-    let (num, den): (u64, u64) = (num.parse().unwrap_or(0), den.parse().unwrap_or(0));
-    if num == 0 || den == 0 {
+    let salida = ejecutar(&config.ffmpeg, &args, None, config.tiempo_medir).await?;
+    if !salida.exito {
         return Ok(None);
     }
-    Ok(u32::try_from(cuadros * den * 1000 / num).ok())
-}
-
-/// Dice si el video tiene cuadros a partir de `inicio_ms`: lee un segundo desde ahí con ffprobe. Sirve para distinguir un corte
-/// que no cae en el video (inválido) de un fallo de FFmpeg (reintentable).
-pub(crate) async fn hay_cuadros(
-    config: &ConfigMontaje,
-    video: &Path,
-    inicio_ms: u32,
-) -> Result<bool, ErrorPaso> {
-    let intervalo = format!("{}%+1", super::filtros::segundos(inicio_ms));
-    let mut args = ["-v", "error", "-select_streams", "v:0", "-read_intervals"]
-        .map(arg)
-        .to_vec();
-    args.extend([
-        arg(intervalo),
-        arg("-show_entries"),
-        arg("frame=pts_time"),
-        arg("-of"),
-        arg("csv=p=0"),
-    ]);
-    args.extend(entrada_segura(video));
-    let salida = ejecutar(&config.ffprobe, &args, None, config.tiempo_medir).await?;
-    Ok(salida.exito && salida.stdout.iter().any(u8::is_ascii_digit))
+    let texto = String::from_utf8_lossy(&salida.stdout);
+    let ultimo = texto
+        .lines()
+        .filter_map(|l| l.strip_prefix("out_time_us="))
+        .filter_map(|v| v.trim().parse::<u64>().ok())
+        .next_back();
+    Ok(ultimo.and_then(|us| segundos_a_ms(us as f64 / 1_000_000.0)))
 }
 
 /// Mide un video con ffprobe. Un archivo que ffprobe no entiende es [`ErrorPaso::Invalido`]: repetir no lo arregla.
@@ -211,7 +171,7 @@ pub(crate) async fn sondear(config: &ConfigMontaje, video: &Path) -> Result<Sond
     };
     let mut duracion_video_ms = de_pista("video");
     if video_flujo.is_some() && duracion_video_ms.is_none() {
-        duracion_video_ms = duracion_por_cuadros(config, video).await?;
+        duracion_video_ms = duracion_por_ultimo_paquete(config, video).await?;
     }
     let duracion_audio_ms = de_pista("audio");
     let duracion_ms = r
