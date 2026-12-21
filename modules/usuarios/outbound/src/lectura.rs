@@ -310,6 +310,37 @@ impl PersonasGlobales for LecturaUsuariosPg {
 }
 
 impl LeerMarcasDePersona for LecturaUsuariosPg {
+    /// Una sola sentencia y un solo viaje, sea cual sea la cantidad de personas: la función `usuarios.marcas_de_personas`
+    /// (migración 0022) fija `app.empresa_id` y lee el rol y las marcas asignadas de las de la lista que son de esa empresa. Las
+    /// que no, no salen. La usa el servicio de consultas para una persona o para el lote de asesores; no repite a quien se
+    /// pide dos veces.
+    async fn marcas_de_varias(
+        &self,
+        empresa: EmpresaId,
+        usuarios: &[UsuarioId],
+    ) -> Result<Vec<(UsuarioId, PersonaConMarcas)>, ErrorAlmacen> {
+        let ids: Vec<Uuid> = usuarios.iter().map(|u| u.valor()).collect();
+        let filas: Vec<(Uuid, String, Vec<Uuid>)> =
+            sqlx::query_as("SELECT usuario_id, rol, marcas FROM usuarios.marcas_de_personas($1, $2)")
+                .bind(empresa.valor())
+                .bind(&ids)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(error_almacen)?;
+        Ok(filas
+            .into_iter()
+            .map(|(usuario, rol, marcas)| {
+                (
+                    UsuarioId::desde(usuario),
+                    PersonaConMarcas {
+                        rol,
+                        marcas: marcas.into_iter().map(MarcaId::desde).collect(),
+                    },
+                )
+            })
+            .collect())
+    }
+
     /// Una sola sentencia, en una transacción fijada a la empresa: el nombre del rol y los ids de sus marcas asignadas,
     /// ordenados. Si la persona no es de la empresa, la seguridad por fila no la deja ver y devuelve `None`.
     async fn marcas_de(

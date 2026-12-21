@@ -22,7 +22,7 @@ use publicaciones_application::ports::outbound::{
 use publicaciones_outbound::EscrituraPublicacionesPg;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use usuarios_application::ports::outbound::PersonasGlobales;
+use usuarios_application::ports::outbound::{LeerMarcasDePersona, PersonasGlobales};
 use usuarios_outbound::LecturaUsuariosPg;
 use uuid::Uuid;
 
@@ -696,4 +696,58 @@ async fn la_sesion_trae_las_marcas_de_cada_membresia_con_la_regla_del_rol() {
     asignar(&app, &a.e.admin, &a.e.empresa, &ana, &[]).await;
     let de_ana = lectura.membresias_de(usuario(&ana)).await.unwrap();
     assert_eq!(de(&de_ana, &a.e.empresa), Some(MarcasVisibles::Todas));
+}
+
+// Aceptación: 019-R3, 028-R7 (issue #49, punto 3)
+// Seguridad: la lectura por lote de las marcas de varias personas solo ve a las de la empresa pedida, aunque se le pida por
+// alguien de otra.
+#[tokio::test]
+async fn las_marcas_de_varias_personas_salen_de_una_lectura_y_solo_de_esa_empresa() {
+    let Some((app, pool)) = app().await else { return };
+    let a = equipo(&app).await;
+    let b = equipo(&app).await;
+    let ana = agregar(&app, &a.e.empresa, &correo("ana"), "Marketing").await;
+    let solo_en_b = agregar(&app, &b.e.empresa, &correo("beto"), "Marketing").await;
+    assert_eq!(
+        asignar(&app, &a.e.admin, &a.e.empresa, &ana, &[&a.e.marca, &a.marca2])
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        asignar(&app, &b.e.admin, &b.e.empresa, &solo_en_b, &[&b.e.marca])
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let lectura = LecturaUsuariosPg::nuevo(pool);
+    let pedidas = [usuario(&ana), usuario(&a.gerencia_id), usuario(&solo_en_b)];
+
+    let mut leidas = lectura
+        .marcas_de_varias(EmpresaId::desde(uuid(&a.e.empresa)), &pedidas)
+        .await
+        .unwrap();
+    leidas.sort_by_key(|(u, _)| *u);
+    let mut esperadas = vec![
+        (
+            usuario(&ana),
+            ("Marketing", vec![marca(&a.e.marca), marca(&a.marca2)]),
+        ),
+        (usuario(&a.gerencia_id), ("Gerencia", vec![])),
+    ];
+    esperadas.sort_by_key(|(u, _)| *u);
+    let leidas: Vec<_> = leidas.into_iter().map(|(u, p)| (u, (p.rol, p.marcas))).collect();
+    let esperadas: Vec<_> = esperadas
+        .into_iter()
+        .map(|(u, (rol, marcas))| (u, (rol.to_owned(), marcas)))
+        .collect();
+    // Beto es de B: en A no sale. Una lista vacía no devuelve nada.
+    assert_eq!(leidas, esperadas);
+    assert!(
+        lectura
+            .marcas_de_varias(EmpresaId::desde(uuid(&a.e.empresa)), &[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }

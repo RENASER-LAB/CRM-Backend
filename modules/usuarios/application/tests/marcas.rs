@@ -496,3 +496,87 @@ async fn sin_la_consulta_a_las_marcas_activas_quien_tiene_marcas_asignadas_no_ve
         MarcasVisibles::Solo(vec![])
     );
 }
+
+// Aceptación: 028-R7 (issue #49, punto 3)
+#[tokio::test]
+async fn las_marcas_de_varias_personas_se_leen_de_una_vez_y_cada_una_con_su_regla() {
+    let s = servicio().await;
+    let admin = admin_plataforma();
+    let libre = agregar(&s, A, "libre@renaser.pe", "Marketing").await;
+    let restringida = agregar(&s, A, "restringida@renaser.pe", "Marketing").await;
+    let de_archivada = agregar(&s, A, "archivada@renaser.pe", "Marketing").await;
+    let gerencia = agregar(&s, A, "gerencia@renaser.pe", "Gerencia").await;
+    let de_b = agregar(&s, B, "de-b@renaser.pe", "Marketing").await;
+    for (persona, marcas) in [
+        (restringida, vec![M1, M2]),
+        (de_archivada, vec![M2]),
+        (gerencia, vec![M2]),
+    ] {
+        s.asignar
+            .asignar_marcas(&admin, A, persona, marcas)
+            .await
+            .unwrap();
+    }
+    archivar(&s, M2);
+    let pedidas = [libre, restringida, de_archivada, gerencia, de_b];
+    let lecturas = s.almacen.lecturas_de_marcas();
+    let consultas = s.marcas.consultas();
+
+    let vistas = s.q.marcas_visibles_de(A, &pedidas).await.unwrap();
+
+    // Una lectura de la base y una de las marcas activas para todas, y cada una en el orden en que se pidió.
+    assert_eq!(s.almacen.lecturas_de_marcas() - lecturas, 1);
+    assert_eq!(s.marcas.consultas() - consultas, 1);
+    assert_eq!(
+        vistas,
+        vec![
+            (libre, MarcasVisibles::Todas),
+            (restringida, MarcasVisibles::Solo(vec![M1])),
+            (de_archivada, MarcasVisibles::Solo(vec![])),
+            (gerencia, MarcasVisibles::Todas),
+            // Es de B, no de A: se niega por defecto.
+            (de_b, MarcasVisibles::Solo(vec![])),
+        ]
+    );
+}
+
+// Aceptación: 028-R7 (issue #49, punto 3)
+#[tokio::test]
+async fn el_lote_no_pregunta_por_las_marcas_activas_si_nadie_las_necesita_ni_lee_nada_si_esta_vacio() {
+    let s = servicio().await;
+    let libre = agregar(&s, A, "libre@renaser.pe", "Marketing").await;
+    let gerencia = agregar(&s, A, "gerencia@renaser.pe", "Gerencia").await;
+
+    let vistas = s.q.marcas_visibles_de(A, &[libre, gerencia]).await.unwrap();
+    assert_eq!(
+        vistas,
+        vec![(libre, MarcasVisibles::Todas), (gerencia, MarcasVisibles::Todas)]
+    );
+    assert_eq!((s.almacen.lecturas_de_marcas(), s.marcas.consultas()), (1, 0));
+
+    assert_eq!(s.q.marcas_visibles_de(A, &[]).await.unwrap(), vec![]);
+    assert_eq!((s.almacen.lecturas_de_marcas(), s.marcas.consultas()), (1, 0));
+}
+
+// Aceptación: 028-R7 (issue #49, punto 3)
+#[tokio::test]
+async fn pedir_las_marcas_de_una_persona_es_una_lectura_del_lote_de_una() {
+    let s = servicio().await;
+    let ana = agregar(&s, A, "ana@renaser.pe", "Marketing").await;
+    s.asignar
+        .asignar_marcas(&admin_plataforma(), A, ana, vec![M1])
+        .await
+        .unwrap();
+    let antes = s.almacen.lecturas_de_marcas();
+    assert_eq!(
+        s.q.marcas_visibles(A, ana).await.unwrap(),
+        MarcasVisibles::Solo(vec![M1])
+    );
+    assert_eq!(s.almacen.lecturas_de_marcas() - antes, 1);
+    // Quien no existe no ve ninguna.
+    let nadie = UsuarioId::desde(Uuid::from_u128(0xdead));
+    assert_eq!(
+        s.q.marcas_visibles(A, nadie).await.unwrap(),
+        MarcasVisibles::Solo(vec![])
+    );
+}

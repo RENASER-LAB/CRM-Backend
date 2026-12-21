@@ -106,6 +106,9 @@ pub struct Datos {
     pub marcas_de_personas: HashMap<UsuarioId, MarcasVisibles>,
     /// Cuántas veces se preguntó qué marcas ve una persona.
     pub preguntas_de_marcas: u32,
+    /// Cuántas veces se preguntó en lote qué marcas ven varias personas, y a cuántas personas en total.
+    pub lotes_de_marcas: u32,
+    pub personas_en_lotes: usize,
     /// Las marcas con que se llamó a cada lectura (`lineas`, `chat`, `plantillas`), en orden.
     pub marcas_pedidas: Vec<(&'static str, MarcasVisibles)>,
     /// Los canales de redes de cada empresa y las marcas que existen (la clave foránea de PostgreSQL).
@@ -716,6 +719,38 @@ impl LeerMarcasVisibles for Mundo {
                 .cloned()
                 .unwrap_or(MarcasVisibles::Todas)
         }))
+    }
+
+    /// Lo mismo de varias personas, contado como UNA pregunta en lote (no suma a `preguntas_de_marcas`).
+    async fn marcas_visibles_de(
+        &self,
+        _: EmpresaId,
+        usuarios: &[UsuarioId],
+    ) -> Result<Vec<(UsuarioId, MarcasVisibles)>, ErrorAlmacen> {
+        self.falla()?;
+        Ok(self.marcas_en_lote(usuarios))
+    }
+}
+
+impl Mundo {
+    /// Lo que ve cada persona de la lista (sin asignación, todas), en el orden pedido: una sola pregunta en lote.
+    fn marcas_en_lote(&self, usuarios: &[UsuarioId]) -> Vec<(UsuarioId, MarcasVisibles)> {
+        self.con(|d| {
+            d.lotes_de_marcas += 1;
+            d.personas_en_lotes += usuarios.len();
+            usuarios
+                .iter()
+                .map(|u| {
+                    (
+                        *u,
+                        d.marcas_de_personas
+                            .get(u)
+                            .cloned()
+                            .unwrap_or(MarcasVisibles::Todas),
+                    )
+                })
+                .collect()
+        })
     }
 }
 
