@@ -462,7 +462,7 @@ async fn el_qr_de_yape_se_sube_en_los_ajustes_y_solo_se_ve_mientras_se_puede_pag
     };
     let e = equipo(&app).await;
     let admin = Some(e.admin.as_str());
-    let ruta = format!("/v1/empresas/{}/marcas/{}/cobros", e.marca);
+    let ruta = format!("/v1/empresas/{}/marcas/{}/cobros", e.empresa, e.marca);
     let (s, v) = subir_qr(&app, admin, &ruta, &Value::Null, PNG.to_vec()).await;
     assert_eq!(
         (s, &v["error"]["campo"]),
