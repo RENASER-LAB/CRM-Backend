@@ -205,8 +205,9 @@ pub enum EstadoDeTrabajo {
 pub struct VistaTrabajo {
     pub id: TrabajoId,
     pub tarea: Tarea,
-    /// El id del registro de quien pidió el trabajo (la publicación).
-    pub referencia: Uuid,
+    /// La publicación que produjo el trabajo; `None` mientras no se haya entregado (nace vacía y la llena
+    /// [`VincularPublicacion`]) o si la entrega falló.
+    pub publicacion: Option<Uuid>,
     /// La entrada del trabajo como texto opaco: el JSON que escribió el mismo módulo que lo encoló, que es el único que sabe
     /// leerlo (spec 019: publicaciones saca de ahí la marca del pedido). Es solo para quien encoló: puede traer datos de
     /// personas, así que NUNCA sale por HTTP ni a las trazas.
@@ -230,13 +231,12 @@ pub trait ConsultaTrabajosIa: Send + Sync {
     ) -> impl Future<Output = Result<Option<VistaTrabajo>, ErrorAlmacen>> + Send;
 }
 
-/// Un trabajo para encolar. `referencia` es el id del registro de quien pide (la publicación); `clave` hace idempotente
-/// el pedido: la misma clave en la misma empresa devuelve el trabajo que ya existe.
+/// Un trabajo de publicación para encolar. Nace sin publicación: la conecta [`VincularPublicacion`] cuando la entrega la crea.
+/// `clave` hace idempotente el pedido: la misma clave en la misma empresa devuelve el trabajo que ya existe.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NuevoTrabajo {
     pub empresa: EmpresaId,
     pub tarea: Tarea,
-    pub referencia: Uuid,
     pub clave: String,
     pub entrada: String,
 }
@@ -246,7 +246,6 @@ pub struct NuevoTrabajo {
 pub struct TrabajoTomado {
     pub id: TrabajoId,
     pub empresa: EmpresaId,
-    pub referencia: Uuid,
     pub entrada: String,
     pub intento: i16,
 }
@@ -291,6 +290,40 @@ pub trait ColaIa: Send + Sync {
         trabajo: &TrabajoTomado,
         hasta: OffsetDateTime,
     ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
+}
+
+/// Por qué no se pudo conectar un trabajo con su publicación.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ErrorVincular {
+    /// No hay un trabajo de publicación con ese id en la empresa (no existe, es de otra empresa o es de una campaña).
+    #[error("no hay un trabajo de publicación con ese id en la empresa")]
+    TrabajoNoExiste,
+    /// El trabajo ya está conectado a otra publicación: la conexión se hace una sola vez.
+    #[error("el trabajo ya está conectado a otra publicación")]
+    YaVinculado,
+    /// No hay una publicación con ese id en la empresa (no existe o es de otra empresa): la base lo rechaza con su clave.
+    #[error("no hay una publicación con ese id en la empresa")]
+    PublicacionNoExiste,
+    /// La base no respondió: se puede reintentar.
+    #[error(transparent)]
+    Almacen(#[from] ErrorAlmacen),
+}
+
+/// Conectar un trabajo de publicación con la publicación que produjo (`ia_trabajos.publicacion_id`). El trabajo nace sin ella
+/// porque la publicación se crea después, al entregar; quien la crea (publicaciones) llama aquí apenas la guarda, y así nunca
+/// escribe las tablas de IA (ARCH-04). Lo implementa el caso de uso de la cola de IA (`ServicioColaIa`, en `ia-application`), el mismo que
+/// implementa [`ColaIa`]; la conecta `apps/api`.
+pub trait VincularPublicacion: Send + Sync {
+    /// Llena la publicación del trabajo de esa empresa, solo si sigue vacía y el trabajo es de publicación. Es idempotente:
+    /// repetirlo con la misma publicación no cambia nada y devuelve `Ok`, así un reintento no duplica ni falla. Con otra
+    /// publicación distinta es [`ErrorVincular::YaVinculado`]. La clave foránea de la base garantiza que la publicación exista
+    /// y sea de la misma empresa ([`ErrorVincular::PublicacionNoExiste`]).
+    fn vincular_publicacion(
+        &self,
+        empresa: EmpresaId,
+        trabajo: TrabajoId,
+        publicacion: Uuid,
+    ) -> impl Future<Output = Result<(), ErrorVincular>> + Send;
 }
 
 /// Un fragmento de la biblioteca que responde a una búsqueda: el documento y la posición que lo identifican, el título de

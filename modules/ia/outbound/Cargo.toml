@@ -27,13 +27,20 @@ usuarios-api.workspace = true
 
 [dev-dependencies]
 # Las pruebas de integración migran antes lo que las tablas de IA referencian (issue #46): empresas y marcas, usuarios (quien
-# actúa), publicaciones (láminas, y por ellas archivos) y conversaciones (y por ellas contactos).
+# actúa), publicaciones (láminas, y por ellas archivos) y conversaciones (y por ellas contactos). Desde la ia 0007 (campaña) y la
+# 0009 (publicación conectada, issue #54) también campañas y lo que ellas necesitan, en el orden de `crm_api::migrar`.
 empresas-outbound.workspace = true
 usuarios-outbound.workspace = true
 contactos-outbound.workspace = true
 archivos-outbound.workspace = true
 publicaciones-outbound.workspace = true
 conversaciones-outbound.workspace = true
+integraciones-outbound.workspace = true
+anuncios-outbound.workspace = true
+seguimiento-outbound.workspace = true
+ventas-outbound.workspace = true
+eventos-outbound.workspace = true
+campanas-outbound.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 axum.workspace = true

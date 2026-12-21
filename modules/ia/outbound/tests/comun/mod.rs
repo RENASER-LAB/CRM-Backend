@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-/// Migra una sola vez por proceso de prueba (en el orden de `crm_api::migrar`: lo que ia referencia y luego ia), como dueño
-/// de las tablas.
+/// Migra una sola vez por proceso de prueba (en el orden de `crm_api::migrar`: lo que ia referencia, campañas incluidas, y luego
+/// ia completa), como dueño de las tablas.
 static MIGRADO: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
 
 /// El pool de `crm_app` ya migrado; `None` si no hay base y no se exige.
@@ -31,41 +31,23 @@ pub async fn pool_migrado() -> Option<PgPool> {
     MIGRADO
         .get_or_init(|| async {
             let dueno = bd::conectar_para_migrar(&url_dueno).await.unwrap();
-            bd::migrar(
-                &dueno,
-                empresas_outbound::migraciones(),
-                empresas_outbound::ESQUEMA,
-            )
-            .await
-            .unwrap();
-            bd::migrar(
-                &dueno,
-                usuarios_outbound::migraciones(),
-                usuarios_outbound::ESQUEMA,
-            )
-            .await
-            .unwrap();
-            bd::migrar(
-                &dueno,
-                contactos_outbound::migraciones(),
-                contactos_outbound::ESQUEMA,
-            )
-            .await
-            .unwrap();
-            bd::migrar(
-                &dueno,
-                archivos_outbound::migraciones(),
-                archivos_outbound::ESQUEMA,
-            )
-            .await
-            .unwrap();
-            bd::migrar(
-                &dueno,
-                conversaciones_outbound::migraciones(),
-                conversaciones_outbound::ESQUEMA,
-            )
-            .await
-            .unwrap();
+            for (migrador, esquema) in [
+                (empresas_outbound::migraciones(), empresas_outbound::ESQUEMA),
+                (usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA),
+                (contactos_outbound::migraciones(), contactos_outbound::ESQUEMA),
+                (archivos_outbound::migraciones(), archivos_outbound::ESQUEMA),
+                (
+                    conversaciones_outbound::migraciones(),
+                    conversaciones_outbound::ESQUEMA,
+                ),
+                (
+                    integraciones_outbound::migraciones(),
+                    integraciones_outbound::ESQUEMA,
+                ),
+                (anuncios_outbound::migraciones(), anuncios_outbound::ESQUEMA),
+            ] {
+                bd::migrar(&dueno, migrador, esquema).await.unwrap();
+            }
             bd::migrar_hasta(
                 &dueno,
                 publicaciones_outbound::migraciones(),
@@ -76,12 +58,27 @@ pub async fn pool_migrado() -> Option<PgPool> {
             .unwrap();
             bd::migrar_hasta(
                 &dueno,
-                ia_outbound::migraciones(),
-                ia_outbound::ESQUEMA,
-                ia_outbound::ANTES_DE_CAMPANAS,
+                seguimiento_outbound::migraciones(),
+                seguimiento_outbound::ESQUEMA,
+                seguimiento_outbound::ANTES_DE_CAMPANAS,
             )
             .await
             .unwrap();
+            for (migrador, esquema) in [
+                (ventas_outbound::migraciones(), ventas_outbound::ESQUEMA),
+                (eventos_outbound::migraciones(), eventos_outbound::ESQUEMA),
+                (campanas_outbound::migraciones(), campanas_outbound::ESQUEMA),
+                // Completa: desde la 0007 (campaña) y la 0009 (publicación conectada, issue #54) ia depende de campañas y de
+                // publicaciones; la cola de publicaciones separa su turno por la columna `para` de la 0009.
+                (ia_outbound::migraciones(), ia_outbound::ESQUEMA),
+                // Como en `crm_api::migrar`: publicaciones termina después de campañas (su 0008 apunta a ellas).
+                (
+                    publicaciones_outbound::migraciones(),
+                    publicaciones_outbound::ESQUEMA,
+                ),
+            ] {
+                bd::migrar(&dueno, migrador, esquema).await.unwrap();
+            }
             dueno.close().await;
         })
         .await;

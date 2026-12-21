@@ -8,12 +8,11 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 /// Un pedido para encolar. `clave` hace idempotente el pedido (la misma clave en la misma empresa es el mismo trabajo);
-/// `entrada` es JSON en texto con todo lo que el trabajador necesita, incluido quién pidió.
+/// `entrada` es JSON en texto con todo lo que el trabajador necesita, incluido quién pidió y el id que se reservó para la
+/// publicación. El trabajo nace sin publicación: la conecta [`ColaPedidos::vincular`] cuando la entrega la crea.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NuevoPedido {
     pub empresa: EmpresaId,
-    /// El id de la publicación que el pedido va a producir (el trabajo lo lleva como referencia).
-    pub referencia: Uuid,
     pub clave: String,
     pub entrada: String,
 }
@@ -23,7 +22,6 @@ pub struct NuevoPedido {
 pub struct TrabajoPedido {
     pub id: Uuid,
     pub empresa: EmpresaId,
-    pub referencia: Uuid,
     pub entrada: String,
     pub intento: i16,
 }
@@ -47,6 +45,15 @@ pub trait ColaPedidos: Send + Sync {
 
     /// Toma el siguiente trabajo listo (en cola o con la espera vencida), si hay.
     fn tomar_siguiente(&self) -> impl Future<Output = Result<Option<TrabajoPedido>, ErrorAlmacen>> + Send;
+
+    /// Conecta el trabajo con la publicación que acaba de guardar la entrega (`ia_trabajos.publicacion_id`), por la API pública de
+    /// IA. Idempotente: repetirlo con la misma publicación no falla, así un reintento no duplica nada. Un error de «no existe» o
+    /// «ya conectada» sale como [`ErrorAlmacen::Interno`]; el almacén caído, como [`ErrorAlmacen::NoDisponible`].
+    fn vincular(
+        &self,
+        trabajo: &TrabajoPedido,
+        publicacion: Uuid,
+    ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
 
     /// Cierra el trabajo como terminado, con su resultado (JSON en texto).
     fn terminar(

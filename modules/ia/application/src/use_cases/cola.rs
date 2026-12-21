@@ -3,11 +3,15 @@
 //! notificaciones.
 
 use crate::ports::outbound::{ColaDeTrabajos, GuardarTrabajo, Reloj, ResultadoCola};
-use ia_api::{ColaIa, MotivoFallo as MotivoApi, NuevoTrabajo as NuevoApi, Tarea, TrabajoId, TrabajoTomado};
+use ia_api::{
+    ColaIa, ErrorVincular, MotivoFallo as MotivoApi, NuevoTrabajo as NuevoApi, Tarea, TrabajoId,
+    TrabajoTomado, VincularPublicacion,
+};
 use ia_domain::{MotivoFallo, NuevoTrabajo, TareaIa, Topes};
-use kernel::ErrorAlmacen;
+use kernel::{EmpresaId, ErrorAlmacen};
 use std::time::Duration;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 /// Colchón del arriendo sobre el tiempo máximo del trabajo: cubre tomar, registrar el resultado y la diferencia de relojes.
 pub const MARGEN_DEL_ARRIENDO: Duration = Duration::from_secs(60);
@@ -122,13 +126,8 @@ impl<G: GuardarTrabajo, C: ColaDeTrabajos, R: Reloj> ColaIa for ServicioColaIa<G
     /// clave. Un pedido inválido es un error del que llama, pero el contrato solo tiene [`ErrorAlmacen`]: sale como
     /// `Interno` con el motivo (sin la entrada, que podría traer datos).
     async fn encolar(&self, trabajo: NuevoApi) -> Result<TrabajoId, ErrorAlmacen> {
-        let nuevo = NuevoTrabajo::validar(
-            tarea_del_dominio(trabajo.tarea),
-            trabajo.referencia,
-            &trabajo.clave,
-            &trabajo.entrada,
-        )
-        .map_err(|e| ErrorAlmacen::Interno(format!("pedido de trabajo de IA inválido: {e}")))?;
+        let nuevo = NuevoTrabajo::validar(tarea_del_dominio(trabajo.tarea), &trabajo.clave, &trabajo.entrada)
+            .map_err(|e| ErrorAlmacen::Interno(format!("pedido de trabajo de IA inválido: {e}")))?;
         self.guardar
             .encolar(trabajo.empresa, &nuevo, self.reloj.ahora())
             .await
@@ -159,5 +158,21 @@ impl<G: GuardarTrabajo, C: ColaDeTrabajos, R: Reloj> ColaIa for ServicioColaIa<G
     /// Lo deja esperando cupo hasta `hasta`; vuelve a la cola sola cuando pasa la hora.
     async fn esperar_cupo(&self, trabajo: &TrabajoTomado, hasta: OffsetDateTime) -> Result<(), ErrorAlmacen> {
         self.registrar(trabajo, ResultadoCola::EsperaCupo(hasta)).await
+    }
+}
+
+impl<G: GuardarTrabajo, C: ColaDeTrabajos, R: Reloj> VincularPublicacion for ServicioColaIa<G, C, R> {
+    /// Delega en [`GuardarTrabajo::vincular_publicacion`] con la hora del reloj (ARCH-05); la base decide si llena la
+    /// publicación (solo si sigue vacía) y garantiza con su clave que existe y es de la misma empresa. La llama
+    /// `publicaciones-outbound` (por `ColaPedidosIa`) apenas la entrega guarda la publicación.
+    async fn vincular_publicacion(
+        &self,
+        empresa: EmpresaId,
+        trabajo: TrabajoId,
+        publicacion: Uuid,
+    ) -> Result<(), ErrorVincular> {
+        self.guardar
+            .vincular_publicacion(empresa, trabajo, publicacion, self.reloj.ahora())
+            .await
     }
 }

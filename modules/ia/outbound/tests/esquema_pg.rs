@@ -136,9 +136,8 @@ async fn la_base_cuida_la_maquina_de_estados_del_trabajo() {
     let ee = e.valor();
     let trabajo = |clave: &str| {
         format!(
-            "INSERT INTO ia.ia_trabajos (empresa_id, tarea, publicacion_id, clave, entrada)
-             VALUES ('{ee}', 'texto', '{}', '{clave}', '{{}}'::jsonb) RETURNING id",
-            Uuid::new_v4()
+            "INSERT INTO ia.ia_trabajos (empresa_id, tarea, para, clave, entrada)
+             VALUES ('{ee}', 'texto', 'publicacion', '{clave}', '{{}}'::jsonb) RETURNING id"
         )
     };
     let mut ids = Vec::new();

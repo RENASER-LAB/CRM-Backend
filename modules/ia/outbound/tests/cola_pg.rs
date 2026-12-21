@@ -1,6 +1,7 @@
 //! La cola de trabajos de IA contra PostgreSQL 18 de prueba, con las piezas reales: encolar sin duplicar (también a la
 //! vez), tomar con arriendo, dos tomadores que nunca toman lo mismo, retomar lo abandonado, esperar cupo que vuelve, el
-//! intento como candado y la seguridad por fila (spec 012, T4).
+//! intento como candado y la seguridad por fila (spec 012, T4); y desde el issue #54, el trabajo que nace sin publicación y se
+//! conecta con la que la entrega crea (`VincularPublicacion`).
 //!
 //! Necesita `TEST_DATABASE_URL` y `TEST_DATABASE_URL_MIGRACIONES`; sin ellas se salta, salvo con `EXIGIR_BD=1`. Todas las
 //! pruebas toman un candado y vacían la cola antes: `tomar_siguiente` ve los trabajos de TODAS las empresas, así que dos
@@ -9,8 +10,12 @@
 
 mod comun;
 
-use comun::{RelojDePrueba, empresa, es_codigo, filas_vistas_por, pool_migrado};
-use ia_api::{ColaIa, MotivoFallo, NuevoTrabajo, Tarea, TrabajoTomado};
+use comun::{
+    RelojDePrueba, empresa, es_codigo, filas_vistas_por, marca, persona, pool_migrado, publicacion_con_lamina,
+};
+use ia_api::{
+    ColaIa, ErrorVincular, MotivoFallo, NuevoTrabajo, Tarea, TrabajoId, TrabajoTomado, VincularPublicacion,
+};
 use ia_application::{ConfigCola, MARGEN_DEL_ARRIENDO, ServicioColaIa};
 use ia_domain::Topes;
 use ia_outbound::{EscrituraTrabajosPg, RelojDelSistema};
@@ -63,7 +68,6 @@ fn pedido(empresa: EmpresaId, clave: &str) -> NuevoTrabajo {
     NuevoTrabajo {
         empresa,
         tarea: Tarea::Texto,
-        referencia: Uuid::new_v4(),
         clave: clave.to_owned(),
         entrada: "{\"formato\": \"carrusel\", \"tema\": \"cómo invertir\"}".into(),
     }
@@ -148,8 +152,7 @@ async fn tomar_da_el_mas_antiguo_de_cualquier_empresa_lo_arrienda_y_la_entrada_v
     let (a, b) = (empresa(&pool).await, empresa(&pool).await);
     let reloj = RelojDePrueba::nuevo();
     let s = servicio(&pool, &reloj);
-    let pa = pedido(a, "a-1");
-    let ida = s.encolar(pa.clone()).await.unwrap();
+    let ida = s.encolar(pedido(a, "a-1")).await.unwrap();
     reloj.avanzar(1);
     let idb = s.encolar(pedido(b, "b-1")).await.unwrap();
 
@@ -162,7 +165,6 @@ async fn tomar_da_el_mas_antiguo_de_cualquier_empresa_lo_arrienda_y_la_entrada_v
 
     let t1 = s.tomar_siguiente().await.unwrap().unwrap();
     assert_eq!((t1.id, t1.empresa, t1.intento), (ida, a, 1));
-    assert_eq!(t1.referencia, pa.referencia);
     let entrada: serde_json::Value = serde_json::from_str(&t1.entrada).unwrap();
     assert_eq!(entrada["tema"], "cómo invertir");
     let t2 = s.tomar_siguiente().await.unwrap().unwrap();
@@ -357,11 +359,10 @@ async fn una_empresa_no_ve_ni_toca_los_trabajos_de_otra() {
             .rows_affected();
     assert_eq!(tocadas, 0);
     let insertar = sqlx::query(
-        "INSERT INTO ia.ia_trabajos (empresa_id, tarea, publicacion_id, clave, entrada)
-         VALUES ($1, 'texto', $2, 'intruso', '{}'::jsonb)",
+        "INSERT INTO ia.ia_trabajos (empresa_id, tarea, para, clave, entrada)
+         VALUES ($1, 'texto', 'publicacion', 'intruso', '{}'::jsonb)",
     )
     .bind(a.valor())
-    .bind(Uuid::new_v4())
     .execute(&mut *tx)
     .await;
     assert!(
@@ -377,11 +378,10 @@ async fn una_empresa_no_ve_ni_toca_los_trabajos_de_otra() {
         .await
         .unwrap();
     let insertar = sqlx::query(
-        "INSERT INTO ia.ia_trabajos (empresa_id, tarea, publicacion_id, clave, entrada)
-         VALUES ($1, 'texto', $2, 'del-trabajador', '{}'::jsonb)",
+        "INSERT INTO ia.ia_trabajos (empresa_id, tarea, para, clave, entrada)
+         VALUES ($1, 'texto', 'publicacion', 'del-trabajador', '{}'::jsonb)",
     )
     .bind(a.valor())
-    .bind(Uuid::new_v4())
     .execute(&mut *tx)
     .await;
     assert!(es_codigo(&insertar.unwrap_err(), "42501"));
@@ -412,4 +412,107 @@ async fn el_reloj_del_sistema_tambien_arma_el_servicio_real() {
     assert_eq!(t.id, id);
     s.terminar(&t, "{}".into()).await.unwrap();
     assert_eq!(fila(&pool, e, id.valor()).await.estado, "terminado");
+}
+
+/// (para, publicacion_id) del trabajo, visto desde su empresa.
+async fn destino_de(pool: &PgPool, e: EmpresaId, id: TrabajoId) -> (String, Option<Uuid>) {
+    let mut tx = plataforma::bd::transaccion_de(pool, e).await.unwrap();
+    let f = sqlx::query_as("SELECT para, publicacion_id FROM ia.ia_trabajos WHERE id = $1")
+        .bind(id.valor())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    f
+}
+
+/// 54-A1 y 54-A2 contra la base: el trabajo nace de publicación y sin publicación; vincular la conecta una sola vez (repetirlo con la
+/// misma es éxito, con otra es `YaVinculado`) y lo que la clave rechaza (publicación inventada o de otra empresa) no deja nada a
+/// medias y no impide conectar después la buena. Un trabajo de otra empresa no se ve, así que no se puede conectar.
+#[tokio::test]
+async fn el_trabajo_nace_sin_publicacion_y_vincular_la_conecta_una_sola_vez() {
+    let Some(pool) = pool_migrado().await else { return };
+    let _c = CANDADO.lock().await;
+    vaciar_cola(&pool).await;
+    let (a, b) = (empresa(&pool).await, empresa(&pool).await);
+    let autor = persona(&pool).await;
+    let propia = publicacion_con_lamina(&pool, a, marca(&pool, a).await, autor).await;
+    let otra_propia = publicacion_con_lamina(&pool, a, marca(&pool, a).await, autor).await;
+    let de_b = publicacion_con_lamina(&pool, b, marca(&pool, b).await, autor).await;
+    let s = servicio(&pool, &RelojDePrueba::nuevo());
+
+    let id = s.encolar(pedido(a, "v-1")).await.unwrap();
+    assert_eq!(
+        destino_de(&pool, a, id).await,
+        ("publicacion".to_owned(), None),
+        "nace sin publicación"
+    );
+
+    // Una publicación inventada y la de otra empresa las rechaza la clave; el trabajo sigue vacío y se puede conectar la buena.
+    for mala in [Uuid::new_v4(), de_b] {
+        assert_eq!(
+            s.vincular_publicacion(a, id, mala).await,
+            Err(ErrorVincular::PublicacionNoExiste)
+        );
+        assert_eq!(destino_de(&pool, a, id).await.1, None);
+    }
+    s.vincular_publicacion(a, id, propia).await.unwrap();
+    assert_eq!(
+        destino_de(&pool, a, id).await,
+        ("publicacion".to_owned(), Some(propia))
+    );
+    // Repetirlo (un reintento) no falla ni cambia nada; con otra publicación, aunque sea de la misma empresa, no pisa la primera.
+    s.vincular_publicacion(a, id, propia).await.unwrap();
+    assert_eq!(
+        s.vincular_publicacion(a, id, otra_propia).await,
+        Err(ErrorVincular::YaVinculado)
+    );
+    assert_eq!(destino_de(&pool, a, id).await.1, Some(propia));
+    // Desde otra empresa el trabajo no existe; uno que no existe tampoco.
+    assert_eq!(
+        s.vincular_publicacion(b, id, de_b).await,
+        Err(ErrorVincular::TrabajoNoExiste)
+    );
+    assert_eq!(
+        s.vincular_publicacion(a, TrabajoId::desde(Uuid::new_v4()), propia)
+            .await,
+        Err(ErrorVincular::TrabajoNoExiste)
+    );
+}
+
+/// Seguridad: `crm_app` solo puede llenar `publicacion_id` de un trabajo (mínimo privilegio): no cambia de quién es el trabajo ni su
+/// campaña, y la fila de otra empresa no la toca.
+#[tokio::test]
+async fn la_app_solo_puede_llenar_la_publicacion_de_un_trabajo() {
+    let Some(pool) = pool_migrado().await else { return };
+    let _c = CANDADO.lock().await;
+    vaciar_cola(&pool).await;
+    let (a, b) = (empresa(&pool).await, empresa(&pool).await);
+    let s = servicio(&pool, &RelojDePrueba::nuevo());
+    let id = s.encolar(pedido(a, "perm-1")).await.unwrap();
+    for columna in [
+        "para = 'campana'",
+        "campana_id = gen_random_uuid()",
+        "tarea = 'imagen'",
+        "clave = 'otra'",
+    ] {
+        let mut tx = plataforma::bd::transaccion_de(&pool, a).await.unwrap();
+        let e = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE ia.ia_trabajos SET {columna} WHERE id = $1"
+        )))
+        .bind(id.valor())
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+        assert!(es_codigo(&e, "42501"), "{columna}: {e}");
+    }
+    // De otra empresa no cambia ninguna fila ni siquiera la columna permitida.
+    let mut tx = plataforma::bd::transaccion_de(&pool, b).await.unwrap();
+    let tocadas = sqlx::query("UPDATE ia.ia_trabajos SET publicacion_id = NULL WHERE id = $1")
+        .bind(id.valor())
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .rows_affected();
+    assert_eq!(tocadas, 0);
 }

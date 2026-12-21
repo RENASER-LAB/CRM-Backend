@@ -3,8 +3,8 @@
 #![allow(dead_code)]
 
 use ia_api::{
-    Consumo, ImagenGenerada, PedidoImagen, PedidoTexto, RespuestaTexto, TrabajoId as TrabajoIdApi,
-    TrabajoTomado,
+    Consumo, ErrorVincular, ImagenGenerada, PedidoImagen, PedidoTexto, RespuestaTexto,
+    TrabajoId as TrabajoIdApi, TrabajoTomado,
 };
 use ia_application::{
     CambioConexion, CierreEjecucion, ColaDeTrabajos, ConexionVista, Destino, EjecucionId, ErrorProveedor,
@@ -16,6 +16,7 @@ use ia_domain::{
     Trabajo, TrabajoId,
 };
 use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -314,11 +315,17 @@ impl ProveedorImagen for Proveedores {
     }
 }
 
-/// La cola en memoria: guarda trabajos del dominio y aplica sus mismas transiciones.
+/// La cola en memoria: guarda trabajos del dominio y aplica sus mismas transiciones. El segundo campo es la publicación que cada
+/// trabajo tiene conectada (`ia_trabajos.publicacion_id`), por id de trabajo: vacío al encolar.
 #[derive(Clone, Default)]
-pub struct ColaEnMemoria(Arc<Mutex<Vec<Trabajo>>>);
+pub struct ColaEnMemoria(Arc<Mutex<Vec<Trabajo>>>, Arc<Mutex<HashMap<Uuid, Uuid>>>);
 
 impl ColaEnMemoria {
+    /// La publicación que el trabajo tiene conectada, si la tiene.
+    pub fn publicacion_de(&self, trabajo: Uuid) -> Option<Uuid> {
+        self.1.lock().unwrap().get(&trabajo).copied()
+    }
+
     pub fn filas(&self) -> Vec<Trabajo> {
         self.0.lock().unwrap().clone()
     }
@@ -348,6 +355,43 @@ impl GuardarTrabajo for ColaEnMemoria {
         filas.push(Trabajo::encolar(id, empresa, nuevo.clone()));
         Ok(TrabajoIdApi::desde(id.valor()))
     }
+
+    async fn vincular_publicacion(
+        &self,
+        empresa: EmpresaId,
+        trabajo: TrabajoIdApi,
+        publicacion: Uuid,
+        _ahora: OffsetDateTime,
+    ) -> Result<(), ErrorVincular> {
+        self.conectar(empresa, trabajo, publicacion)
+    }
+}
+
+impl ColaEnMemoria {
+    /// Lo que hace la base con `vincular_publicacion`: solo el trabajo de esa empresa, una vez y con la misma publicación como
+    /// repetición.
+    fn conectar(
+        &self,
+        empresa: EmpresaId,
+        trabajo: TrabajoIdApi,
+        publicacion: Uuid,
+    ) -> Result<(), ErrorVincular> {
+        let filas = self.0.lock().unwrap();
+        if !filas
+            .iter()
+            .any(|t| t.empresa() == empresa && t.id().valor() == trabajo.valor())
+        {
+            return Err(ErrorVincular::TrabajoNoExiste);
+        }
+        match self.1.lock().unwrap().entry(trabajo.valor()) {
+            Entry::Vacant(v) => {
+                v.insert(publicacion);
+                Ok(())
+            }
+            Entry::Occupied(o) if *o.get() == publicacion => Ok(()),
+            Entry::Occupied(_) => Err(ErrorVincular::YaVinculado),
+        }
+    }
 }
 
 impl ColaDeTrabajos for ColaEnMemoria {
@@ -368,7 +412,6 @@ impl ColaDeTrabajos for ColaEnMemoria {
             return Ok(Some(TrabajoTomado {
                 id: TrabajoIdApi::desde(t.id().valor()),
                 empresa: t.empresa(),
-                referencia: t.nuevo().referencia(),
                 entrada: t.nuevo().entrada().to_owned(),
                 intento: t.intentos(),
             }));

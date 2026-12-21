@@ -8,8 +8,9 @@ use empresas_api::{
     ConsultaEmpresas, ConsultaMarcas, EstadoEmpresaPublico, EstadoMarcaPublico, MarcaPublica,
 };
 use ia_api::{
-    ColaIa, Consumo, ErrorIa, ImagenGenerada, MotivoFallo as MotivoIa, NuevoTrabajo, PedidoImagen,
-    PedidoTexto, RespuestaTexto, ServicioIa, Tarea, TrabajoId, TrabajoTomado,
+    ColaIa, Consumo, ErrorIa, ErrorVincular, ImagenGenerada, MotivoFallo as MotivoIa, NuevoTrabajo,
+    PedidoImagen, PedidoTexto, RespuestaTexto, ServicioIa, Tarea, TrabajoId, TrabajoTomado,
+    VincularPublicacion,
 };
 use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, MarcasVisibles, Membresia, Permiso, UsuarioId};
 use publicaciones_application::ports::outbound::{
@@ -190,6 +191,24 @@ struct ColaFalsa {
     encolados: Arc<Mutex<Vec<NuevoTrabajo>>>,
     cierres: Arc<Mutex<Vec<String>>>,
     siguiente: Arc<Mutex<Option<TrabajoTomado>>>,
+    /// (empresa, trabajo, publicación) de cada vínculo pedido y el error que debe devolver, si lo hay.
+    vinculos: Arc<Mutex<Vec<(EmpresaId, Uuid, Uuid)>>>,
+    error_al_vincular: Arc<Mutex<Option<ErrorVincular>>>,
+}
+
+impl VincularPublicacion for ColaFalsa {
+    async fn vincular_publicacion(
+        &self,
+        empresa: EmpresaId,
+        trabajo: TrabajoId,
+        publicacion: Uuid,
+    ) -> Result<(), ErrorVincular> {
+        self.vinculos
+            .lock()
+            .unwrap()
+            .push((empresa, trabajo.valor(), publicacion));
+        self.error_al_vincular.lock().unwrap().clone().map_or(Ok(()), Err)
+    }
 }
 
 impl ColaIa for ColaFalsa {
@@ -224,12 +243,11 @@ impl ColaIa for ColaFalsa {
 }
 
 #[tokio::test]
-async fn encolar_pasa_la_clave_y_la_referencia_y_devuelve_el_id_del_trabajo() {
+async fn encolar_pasa_la_clave_y_devuelve_el_id_del_trabajo() {
     let cola = ColaFalsa::default();
     let id = ColaPedidosIa::nuevo(cola.clone())
         .encolar(NuevoPedido {
             empresa: EMPRESA,
-            referencia: Uuid::from_u128(9),
             clave: "publicacion:p1".into(),
             entrada: "{}".into(),
         })
@@ -238,9 +256,50 @@ async fn encolar_pasa_la_clave_y_la_referencia_y_devuelve_el_id_del_trabajo() {
     assert_eq!(id, Uuid::from_u128(0xAA));
     let t = cola.encolados.lock().unwrap()[0].clone();
     assert_eq!(
-        (t.clave.as_str(), t.referencia, t.tarea, t.empresa),
-        ("publicacion:p1", Uuid::from_u128(9), Tarea::Texto, EMPRESA)
+        (t.clave.as_str(), t.tarea, t.empresa),
+        ("publicacion:p1", Tarea::Texto, EMPRESA)
     );
+}
+
+/// 54-A2: conectar pasa la empresa, el trabajo y la publicación a la API de IA. Los errores de «no existe» o «ya conectada» son
+/// internos (no se arreglan repitiendo); el almacén caído se devuelve tal cual para que el trabajo se reintente.
+#[tokio::test]
+async fn vincular_pasa_el_trabajo_y_la_publicacion_a_ia_y_traduce_sus_errores() {
+    let cola = ColaFalsa::default();
+    let a = ColaPedidosIa::nuevo(cola.clone());
+    let t = TrabajoPedido {
+        id: Uuid::from_u128(5),
+        empresa: EMPRESA,
+        entrada: String::new(),
+        intento: 1,
+    };
+    a.vincular(&t, Uuid::from_u128(77)).await.unwrap();
+    assert_eq!(
+        cola.vinculos.lock().unwrap().clone(),
+        [(EMPRESA, Uuid::from_u128(5), Uuid::from_u128(77))]
+    );
+    for (entra, sale) in [
+        (
+            ErrorVincular::Almacen(ErrorAlmacen::NoDisponible),
+            ErrorAlmacen::NoDisponible,
+        ),
+        (
+            ErrorVincular::TrabajoNoExiste,
+            ErrorAlmacen::Interno(String::new()),
+        ),
+        (ErrorVincular::YaVinculado, ErrorAlmacen::Interno(String::new())),
+        (
+            ErrorVincular::PublicacionNoExiste,
+            ErrorAlmacen::Interno(String::new()),
+        ),
+    ] {
+        *cola.error_al_vincular.lock().unwrap() = Some(entra);
+        let e = a.vincular(&t, Uuid::from_u128(77)).await.unwrap_err();
+        match sale {
+            ErrorAlmacen::Interno(_) => assert!(matches!(e, ErrorAlmacen::Interno(_)), "{e:?}"),
+            otro => assert_eq!(e, otro),
+        }
+    }
 }
 
 #[tokio::test]
@@ -249,7 +308,6 @@ async fn tomar_y_cerrar_conserva_el_intento_que_hace_de_candado() {
     *cola.siguiente.lock().unwrap() = Some(TrabajoTomado {
         id: TrabajoId::desde(Uuid::from_u128(5)),
         empresa: EMPRESA,
-        referencia: Uuid::from_u128(6),
         entrada: "e".into(),
         intento: 4,
     });
@@ -281,7 +339,6 @@ async fn cada_motivo_de_fallo_tiene_el_suyo_en_la_cola_de_ia() {
     let t = TrabajoPedido {
         id: Uuid::nil(),
         empresa: EMPRESA,
-        referencia: Uuid::nil(),
         entrada: String::new(),
         intento: 1,
     };
