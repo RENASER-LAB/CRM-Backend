@@ -6654,13 +6654,16 @@
         ],
         "operationId": "pedirProduccion",
         "summary": "Pide un video a Studios",
-        "description": "Pide `studios:pedir` (Marketing, Coordinación de marketing, Administrador). Responde 202: el trabajador produce el video después y queda en `revision`. Repetir el pedido con la misma cabecera `x-request-id` (o `Idempotency-Key`) devuelve la misma producción. Una marca que la persona no ve es 404; una archivada, 409 `marca_archivada`; un material sin permiso de uso vigente, 409 `material_sin_permiso_de_uso`.",
+        "description": "Pide `studios:pedir` (Marketing, Coordinación de marketing, Administrador). Responde 202: el trabajador produce el video después y queda en `revision`. Repetir el pedido con la misma cabecera `x-request-id` (o `Idempotency-Key`) devuelve la misma producción con su estado de ahora; la misma clave con otro cuerpo es 409 `clave_reutilizada`. Una marca que la persona no ve es 404; una archivada, 409 `marca_archivada`; un material sin permiso de uso vigente, 409 `material_sin_permiso_de_uso`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
           },
           {
             "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKeyAlternativa"
           }
         ],
         "requestBody": {
@@ -7861,6 +7864,17 @@
         "in": "header",
         "required": false,
         "description": "Identifica el pedido: repetirlo con el mismo valor devuelve la misma producción y no crea otra. También se acepta `Idempotency-Key`, que tiene prioridad si viene. Sin ninguna, la capa de la API pone un id nuevo por pedido y cada pedido es distinto.",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "IdempotencyKeyAlternativa": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "description": "Lo mismo que `x-request-id`; si vienen las dos, gana esta. La clave es de la persona: la misma clave de otra persona es otro pedido, y la misma clave con otro cuerpo es 409 `clave_reutilizada`. Repetir el mismo pedido responde la producción con su estado de ahora.",
         "schema": {
           "type": "string",
           "minLength": 1,

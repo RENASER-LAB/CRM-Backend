@@ -26,8 +26,9 @@ esperar_estado_de_produccion() {
 
 probar_studios() {
   echo "Studios: producciones de video"
-  local base="/v1/empresas/$LOG/studios" video="$STUDIOS_ENTRADA/curso.mp4" id version
-  # Un video de 40 s con imagen y audio, hecho con FFmpeg, en la carpeta de entrada.
+  local base="/v1/empresas/$LOG/studios" video="$STUDIOS_ENTRADA/$LOG/curso.mp4" id version
+  # Un video de 40 s con imagen y audio, hecho con FFmpeg, en la carpeta de entrada DE LA EMPRESA (`<entrada>/<empresa>/`).
+  mkdir -p "$STUDIOS_ENTRADA/$LOG"
   ffmpeg -v error -y -f lavfi -i testsrc=duration=40:size=640x360:rate=25 -f lavfi -i sine=frequency=440:duration=40 \
     -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "$video"
   comprobar "FFmpeg genera el video de prueba" true "$([[ -s $video ]] && echo true || echo false)"
@@ -72,7 +73,7 @@ probar_studios() {
   pedir_como "$ROSA2" GET "/v1/empresas/$AJENA/studios/producciones/$id"; esperar "una empresa ajena es 404" 404
   pedir_como "$ROSA2" GET "/v1/empresas/$AJENA/studios/producciones/$id/video"; esperar "el video de una empresa ajena es 404" 404
   # Aceptación: 041-R10
-  version=$(jq -r .version <<<"$CUERPO"); pedir_como "$ROSA2" GET "$base/producciones/$id"; version=$(jq -r .version <<<"$CUERPO")
+  pedir_como "$ROSA2" GET "$base/producciones/$id"; version=$(jq -r .version <<<"$CUERPO")
   pedir_como "$JUAN2" POST "$base/producciones/$id/devolver" "{\"version\":$version,\"nota\":\"x\"}"; esperar "Atención al cliente no devuelve (403)" 403 .error.codigo sin_permiso
   pedir_como "$ROSA2" POST "$base/producciones/$id/devolver" "{\"version\":$version,\"nota\":\"Más corto y con mejor gancho\"}"
   esperar "el Administrador devuelve con una nota y vuelve a la cola" 200 .estado pendiente
@@ -82,6 +83,28 @@ probar_studios() {
   esperar "aprobar con una versión vieja es 409" 409
   pedir_como "$ROSA2" POST "$base/producciones/$id/aprobar" "{\"version\":$version}"
   esperar "el Administrador aprueba (queda lista)" 200 .estado lista
+  # Seguridad: una marca de la MISMA empresa que la persona no ve es 404 (spec 019). Juan pasa a Marketing con solo la marca B y
+  # después vuelve a como estaba (Atención al cliente y sin marcas asignadas), porque lo que sigue en el E2E cuenta con eso.
+  local marketing atencion juan_id juan_version
+  pedir_como "$ROSA2" GET "/v1/empresas/$LOG/roles"
+  marketing=$(jq -r '.[] | select(.nombre == "Marketing") | .id' <<<"$CUERPO"); atencion=$(jq -r '.[] | select(.nombre == "Atención al cliente") | .id' <<<"$CUERPO")
+  pedir_como "$ROSA2" GET "/v1/empresas/$LOG/usuarios?limite=100"
+  juan_id=$(jq -r '.datos[] | select(.correo == "juan@renaser.pe") | .usuario_id' <<<"$CUERPO")
+  juan_version=$(jq -r '.datos[] | select(.correo == "juan@renaser.pe") | .version' <<<"$CUERPO")
+  pedir_como "$ROSA2" PATCH "/v1/empresas/$LOG/usuarios/$juan_id" "{\"version\":$juan_version,\"rol_id\":\"$marketing\"}"
+  esperar "Juan pasa a Marketing" 200 .rol.nombre Marketing
+  pedir_como "$ROSA2" PUT "/v1/empresas/$LOG/usuarios/$juan_id/marcas" "{\"marcas\":[\"$MARCA_B\"]}"
+  esperar "y solo ve la marca B" 200 '.marcas | join(" ")' "$MARCA_B"
+  pedir_como "$JUAN2" GET "$base/producciones/$id"; esperar "una producción de la marca A que no ve es 404" 404
+  pedir_como "$JUAN2" GET "$base/producciones/$id/video"; esperar "su video también es 404" 404
+  pedir_como "$JUAN2" GET "$base/marcas/$MARCA_A/perfil"; esperar "el perfil de la marca A que no ve es 404" 404
+  pedir_id "$JUAN2" e2e-studios-oculta "$base/producciones" "$cuerpo"; esperar "pedir para la marca A que no ve es 404" 404
+  pedir_como "$JUAN2" GET "$base/marcas/$MARCA_B/perfil"; esperar "el perfil de la marca B que sí ve es 200" 200 .version 0
+  pedir_como "$ROSA2" PUT "/v1/empresas/$LOG/usuarios/$juan_id/marcas" '{"marcas":[]}'; esperar "se le quitan las marcas asignadas" 200 '.marcas | length' 0
+  pedir_como "$ROSA2" GET "/v1/empresas/$LOG/usuarios?limite=100"
+  juan_version=$(jq -r '.datos[] | select(.correo == "juan@renaser.pe") | .version' <<<"$CUERPO")
+  pedir_como "$ROSA2" PATCH "/v1/empresas/$LOG/usuarios/$juan_id" "{\"version\":$juan_version,\"rol_id\":\"$atencion\"}"
+  esperar "y Juan vuelve a Atención al cliente" 200 .rol.nombre "Atención al cliente"
   # Aceptación: 041-R14
   comprobar "pedir, devolver y aprobar dejan auditoría" "1 1 1" "$(sql_empresa "$LOG" <<<"SELECT
     (SELECT count(*) FROM studios.auditoria WHERE accion = 'pedir_produccion') || ' ' ||

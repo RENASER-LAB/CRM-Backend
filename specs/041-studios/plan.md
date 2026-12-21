@@ -30,6 +30,12 @@ Migración de usuarios **0021** para los permisos `studios:ver`, `studios:pedir`
 transacción abierta (ARCH-06). Un montaje a la vez (semáforo). Los procesos externos llevan tiempo máximo, argumentos sueltos (nunca una
 línea de shell) y se matan al cancelar.
 
+## Carpetas y claves
+- Entrada: `<entrada>/<empresa_id>/…`; la raíz de cada empresa es la única que se resuelve (con `canonicalize`, sin enlaces que salgan).
+- Salida: `<salida>/<empresa_id>/<produccion_id>/<n>.mp4`; la ruta que se guarda es relativa a la salida.
+- Encender Studios exige `CRM_PUENTE_CHATGPT_TOKEN` (el planificador comparte el armado del ejecutor de IA con publicaciones).
+- `producciones` es única por (empresa, persona, clave); `produccion_materiales` lleva la marca y sus dos llaves compuestas la incluyen.
+
 ## Seguridad
 - El texto de una transcripción, una orden o una referencia es dato, nunca instrucción: el plan sale en JSON y lo valida el dominio.
 - FFmpeg recibe solo rutas que arma el servidor, con `-protocol_whitelist file` y `-nostdin`. El texto de los subtítulos se escapa.

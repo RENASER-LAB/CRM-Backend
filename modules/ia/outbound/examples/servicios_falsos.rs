@@ -328,15 +328,15 @@ impl Prompt {
 fn plan_de_video(textos: &[String]) -> Value {
     let entrada = textos.iter().find_map(|t| {
         let (i, f) = (t.find('{')?, t.rfind('}')?);
-        serde_json::from_str::<Value>(&t[i..=f]).ok().filter(|v| v["materiales"].is_array())
+        serde_json::from_str::<Value>(&t[i..=f])
+            .ok()
+            .filter(|v| v["materiales"].is_array())
     });
     let Some(m) = entrada.as_ref().and_then(|e| e["materiales"].get(0)) else {
         return json!({"titulo": "Sin material", "con_subtitulos": false, "cortes": []});
     };
     let duracion = m["duracion_ms"].as_u64().unwrap_or(0);
-    let corte = |inicio: u64, fin: u64, gancho: bool| {
-        json!({"material": m["id"], "inicio_ms": inicio, "fin_ms": fin.min(duracion), "es_gancho": gancho})
-    };
+    let corte = |inicio: u64, fin: u64, gancho: bool| json!({"material": m["id"], "inicio_ms": inicio, "fin_ms": fin.min(duracion), "es_gancho": gancho});
     json!({"titulo": "Plan de prueba E2E", "con_subtitulos": true, "cortes": [corte(0, 15_000, true), corte(20_000, 35_000, false)]})
 }
 

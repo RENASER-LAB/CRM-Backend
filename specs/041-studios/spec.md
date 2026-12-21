@@ -48,6 +48,17 @@ PC de edición remota. Cada uno va en su propia spec. La pantalla del CRM va en 
 3. Permisos iniciales: el Administrador, los tres; Marketing, `ver` y `pedir`; Coordinación de marketing, los tres; Gerencia, `ver` y `aprobar`.
 4. Las marcas de fuera son otra empresa del CRM: ya quedan separadas por la seguridad por fila.
 5. Las tablas del esquema `studios` son nuevas y no están en `docs/bd`.
+6. Encender Studios (`CRM_STUDIOS_ENCENDIDO=true`) exige `CRM_PUENTE_CHATGPT_TOKEN`, además de `CRM_STUDIOS_WHISPER_PYTHON` y
+   `CRM_STUDIOS_WHISPER_SCRIPT`: el planificador comparte con el agente de publicaciones el armado del ejecutor de IA, y ese armado
+   pide el token del puente. Sin alguna de las tres el servicio no arranca y dice cuál falta. Apagado (por defecto) no pide nada.
+7. Cada empresa tiene su carpeta de entrada: `<CRM_STUDIOS_DIR_ENTRADA>/<empresa_id>/`. El material se registra por ruta relativa a
+   ella; un archivo inexistente y uno que es de otra empresa responden lo mismo (422), para no revelar qué hay en otra empresa.
+8. La clave idempotente del pedido es de la persona: la misma clave de otra persona es otro pedido; la misma clave con otro cuerpo
+   (otra marca, orden, duración o materiales) es 409 `clave_reutilizada`; repetir el mismo pedido responde el estado real.
+9. Registrar un material lo mide dentro del pedido HTTP, así que `CRM_STUDIOS_TIEMPO_MEDIR_S` nunca pasa del tiempo del pedido
+   (`CRM_TIEMPO_PEDIDO_MS`, 10 s por defecto) menos un segundo: un video que no se mide a tiempo se rechaza con un mensaje claro
+   (503). Con Studios apagado no se ejecuta FFmpeg y registrar un material responde 503 con el motivo.
+10. El video se sirve entero desde memoria: tope de 256 MiB y 2 descargas a la vez. Servirlo por partes (HTTP Range) queda para otra spec.
 6. Las cinco skills quedan `aprobada` para probar en local. La aprobación real es del dueño, y Studios sale apagado hasta entonces.
 7. La huella es la de los bytes del archivo (SHA-256, igual que `sha256sum`): el mismo archivo no se registra dos veces; el mismo video en otro contenedor o con otros metadatos es otro archivo.
 
