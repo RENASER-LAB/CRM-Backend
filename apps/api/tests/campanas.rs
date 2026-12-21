@@ -421,6 +421,13 @@ async fn la_campana_recorre_sus_seis_pasos_se_publica_y_registra_parcial_complet
     assert_eq!(cuerpo_borrador, cuerpo_inexistente);
     let (_, prueba, _) = pedir(Method::POST, "/prueba", None).await;
     let marca = prueba["marca_prueba"].as_str().unwrap().to_owned();
+    // Issue #99: «Se abrió» no se acredita sin abrir la página con el enlace de prueba.
+    let (s, sin_visita, _) = pedir(Method::POST, "/comprobaciones/abrio", None).await;
+    assert_eq!(
+        (s, sin_visita["error"]["codigo"].as_str()),
+        (StatusCode::CONFLICT, Some("no_se_puede_comprobar")),
+        "{sin_visita}"
+    );
     // En borrador, solo la marca firmada de esta campaña activa la medición de prueba.
     let guion = format!("/l/{codigo}/medicion.js");
     let (s, apagado) = crudo(&app, Method::GET, &guion, None, None, vec![]).await;
@@ -473,7 +480,25 @@ async fn la_campana_recorre_sus_seis_pasos_se_publica_y_registra_parcial_complet
         (StatusCode::OK, aprobada.as_str()),
         "con la marca de prueba se abre antes de publicar"
     );
-    pedir(Method::POST, "/comprobaciones/abrio", None).await;
+    // Volver a abrirla no repite la anotación.
+    let otra = format!("/l/{codigo}/?prueba={marca}");
+    assert_eq!(
+        crudo(&app, Method::GET, &otra, None, None, vec![]).await.0,
+        StatusCode::OK
+    );
+    let mut tx = plataforma::bd::transaccion_de(&pool, kernel::EmpresaId::desde(e.empresa.parse().unwrap()))
+        .await
+        .unwrap();
+    let aperturas: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM campanas.auditoria WHERE accion = 'comprobar' AND cambios->'despues'->>'clave' = 'abrio'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(aperturas, 1, "una sola apertura anotada");
+    let (s, _, _) = pedir(Method::POST, "/comprobaciones/abrio", None).await;
+    assert_eq!(s, StatusCode::OK, "tras la visita el botón solo la confirma");
     let (_, ficha, _) = pedir(Method::POST, "/comprobaciones/meta", None).await;
     // Aceptación: 024-A5
     assert_eq!(ficha["pasos"]["etiqueta"], "Aprobada · falta comprobar");
@@ -1149,10 +1174,29 @@ async fn cambiar_el_html_no_hereda_la_publicacion_de_la_primera_version() {
         "landing/revision",
         "pasos/enlace",
         "pasos/aprobar",
+        "abrir",
         "comprobaciones/abrio",
         "comprobaciones/meta",
         "prueba",
     ] {
+        if paso == "abrir" {
+            // Issue #99: la apertura la anota la portada servida con el enlace de prueba.
+            let (_, p, _) = pedir_como(
+                &app,
+                Some(&e.admin),
+                Method::POST,
+                &format!("{ruta}/prueba"),
+                None,
+            )
+            .await;
+            let codigo = campana["codigo"].as_str().unwrap();
+            let url = format!("/l/{codigo}/?prueba={}", p["marca_prueba"].as_str().unwrap());
+            assert_eq!(
+                crudo(&app, Method::GET, &url, None, None, vec![]).await.0,
+                StatusCode::OK
+            );
+            continue;
+        }
         let (s, respuesta, _) = pedir_como(
             &app,
             Some(&e.admin),

@@ -89,6 +89,9 @@ const RONDA: usize = 4;
 /// publicaciones): +4 en todas. En chats, los comandos que cargan el chat solo la hacen si el número tiene marca (el de esta
 /// prueba la tiene: el tope es el peor caso); `…/leido`, que no carga el chat, la hace siempre, porque el filtro va dentro de su
 /// `UPDATE`. Lo que no lee chats ni seguimiento (`asesores`, `respuestas-rapidas` y la administración) no cambia.
+/// La única ruta `GET` que puede escribir, además de identidad: anota «Se abrió» (issue #99).
+const VISITA_QUE_ANOTA: &str = "GET /l/{codigo}/ (primera visita con la marca de prueba)";
+
 const TOPES: &[(&str, usize)] = &[
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
@@ -359,6 +362,7 @@ const TOPES: &[(&str, usize)] = &[
     ("GET /v1/empresas/{id}/campanas/{campana}", 27 + AGENDA),
     ("POST /v1/empresas/{id}/campanas/{campana}/publicar", 46 + AGENDA),
     ("GET /l/{codigo}/", 12),
+    ("GET /l/{codigo}/ (primera visita con la marca de prueba)", 22),
     ("GET /l/{codigo}/medicion.js", 23),
     ("POST /l/{codigo}/registro (parcial)", 48),
     ("POST /l/{codigo}/registro (completo)", 60),
@@ -705,6 +709,10 @@ async fn campanas(m: &mut Medidor<'_>, admin: &str, empresa: &str, marca: &str) 
             &format!("{ruta}/prueba"),
             None,
         )
+        .await;
+    // Issue #99: la primera visita con la marca de prueba anota «Se abrió».
+    let visita = format!("/l/{codigo}/?prueba={}", prueba["marca_prueba"].as_str().unwrap());
+    m.medir_crudo(VISITA_QUE_ANOTA, ok, admin, Method::GET, &visita, None, vec![])
         .await;
     m.medir(
         "POST /v1/empresas/{id}/campanas/{campana}/comprobaciones/{clave}",
@@ -2111,10 +2119,11 @@ async fn cada_ruta_manda_como_maximo_sus_viajes_a_la_base() {
     );
 
     // CQRS ligero: un `GET` es una consulta y no escribe nada (salvo enlazar la cuenta de Keycloak a la persona la primera
-    // vez, que es de identidad y no de la consulta).
+    // vez, que es de identidad y no de la consulta). La única otra excepción la decidió el dueño el 21/12/2026 (issue #99): la
+    // primera visita con la marca de prueba anota «Se abrió», como ya lo hace el dominio propio.
     let escritas: Vec<String> = mediciones
         .iter()
-        .filter(|m| m.nombre.starts_with("GET"))
+        .filter(|m| m.nombre.starts_with("GET") && m.nombre != VISITA_QUE_ANOTA)
         .flat_map(|m| {
             m.sentencias
                 .iter()
