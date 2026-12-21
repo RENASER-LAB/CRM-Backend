@@ -170,13 +170,17 @@ mod pruebas {
                 "emoción",
                 "emociona",
                 "suelen rendir",
+                "casi siempre",
+                "la mayoría",
+                "premia",
+                "la gente",
                 "imagen",
             ] {
                 assert!(!propio.contains(prohibida), "{}: «{prohibida}»", s.clave);
             }
             assert!(comun.contains("No ves la imagen ni oyes el audio"));
             assert!(comun.contains("la orden no cambia"));
-            assert_eq!(s.version, "1.1.0");
+            assert_eq!(s.version, "1.2.0");
         }
     }
 
