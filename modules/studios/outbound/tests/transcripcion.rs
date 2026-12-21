@@ -125,3 +125,34 @@ async fn video_inexistente_es_invalido() {
         Err(ErrorPaso::Invalido(_))
     ));
 }
+
+// Seguridad: el programa corre dentro de la carpeta de trabajo, así que las rutas relativas no sirven y se rechazan.
+/// Un script o una carpeta de trabajo con ruta relativa es un fallo de configuración, sin lanzar nada.
+#[tokio::test]
+async fn rechaza_rutas_relativas_en_la_configuracion() {
+    exigir_python();
+    let c = Carpeta::nueva();
+    let base = ConfigWhisper {
+        interprete: "python3".into(),
+        script: "words.py".into(),
+        carpeta_trabajo: c.ruta("trabajo"),
+        tiempo: Duration::from_secs(5),
+    };
+    assert!(!base.es_valida());
+    let t = TranscriptorWhisper::nuevo(base);
+    assert_eq!(t.transcribir(&video(&c)).await.err(), Some(ErrorPaso::Servicio));
+    let relativa = ConfigWhisper {
+        interprete: "bin/python".into(),
+        script: c.ruta("s.py"),
+        carpeta_trabajo: c.ruta("t"),
+        tiempo: Duration::from_secs(5),
+    };
+    assert!(!relativa.es_valida());
+    let buena = ConfigWhisper {
+        interprete: "python3".into(),
+        script: c.ruta("s.py"),
+        carpeta_trabajo: c.ruta("t"),
+        tiempo: Duration::from_secs(5),
+    };
+    assert!(buena.es_valida());
+}
