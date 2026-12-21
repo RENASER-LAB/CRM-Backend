@@ -28,7 +28,7 @@ def leer_modelo():
                     g = re.match(r'(.+?)>(\w+)\((.+)\)', v); cur['k'].append([g[1].split(','), g[2], g[3].split(',')])
             continue
         for p in re.split(r';(?=[a-z_0-9]+:)', l):
-            g = re.match(r'(\w+):([a-z0-9(),]+?)(\?)?(?:>(\w+))?(?:=([\w,]+))?(?:#(.+))?$', p)
+            g = re.match(r'(\w+):([a-z0-9(),\[\]]+?)(\?)?(?:>(\w+))?(?:=([\w,]+))?(?:#(.+))?$', p)
             assert g, (cur['n'], p)
             cur['c'].append(dict(n=g[1], t=g[2], o=bool(g[3]), f=g[4], v=g[5].split(',') if g[5] else None, q=g[6]))
     B = {t['n']: t for t in T}; assert len(B) == len(T)
@@ -52,6 +52,9 @@ EXTRA = [
     "ALTER TABLE conexiones_ia ADD CHECK (metodo = 'clave_api' OR proveedor = 'openai');",
     "CREATE UNIQUE INDEX ON ia_rutas (empresa_id, tarea, marca_id, orden) NULLS NOT DISTINCT;",
     "CREATE UNIQUE INDEX ON ia_trabajos (empresa_id, conexion_id) WHERE estado = 'en_curso';",
+    "-- El cobro directo (spec 029) no tiene token; los demás proveedores sí, y no llevan datos de cobro.",
+    "ALTER TABLE integraciones ADD CHECK (CASE WHEN proveedor = 'cobro_directo' THEN tipo_token IS NULL AND secreto_ref IS NULL ELSE tipo_token IS NOT NULL AND secreto_ref IS NOT NULL END);",
+    "ALTER TABLE integraciones ADD CHECK (CASE WHEN proveedor = 'cobro_directo' THEN datos IS NOT NULL AND medios IS NOT NULL AND medios <@ ARRAY['yape', 'transferencia'] ELSE datos IS NULL AND medios IS NULL AND marca_id IS NULL END);",
 ]
 NO_NEGATIVOS = r'(monto|precio|precio_unitario|descuento|cantidad|cupos|acompanantes)$'
 
