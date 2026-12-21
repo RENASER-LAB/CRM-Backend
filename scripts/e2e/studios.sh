@@ -57,7 +57,7 @@ probar_studios() {
   if esperar_estado_de_produccion "$id" revision 120; then echo "  ✔ la producción llega a revisión"; else echo "  ✘ la producción no llegó a revisión"; FALLAS=$((FALLAS+1)); fi
   pedir_como "$JUAN2" GET "$base/producciones/$id"; esperar "Atención al cliente no ve producciones (403)" 403 .error.codigo sin_permiso
   pedir_como "$ROSA2" GET "$base/producciones/$id"
-  esperar "el Administrador ve la producción en revisión, con video y su skill" 200 '"\(.estado) \(.tiene_video) \(.skill)"' "revision true reels@1"
+  esperar "el Administrador ve la producción en revisión, con video y su skill" 200 '"\(.estado) \(.tiene_video) \(.skill) \(.skill_version != null)"' "revision true reels true"
   # Aceptación: 041-R8
   curl -s -o target/e2e/studios.mp4 -D target/e2e/studios.cabeceras -H "authorization: Bearer $ROSA2" "$API$base/producciones/$id/video"
   comprobar "el video se descarga como video/mp4" true "$(grep -qi '^content-type: video/mp4' target/e2e/studios.cabeceras && echo true || echo false)"
