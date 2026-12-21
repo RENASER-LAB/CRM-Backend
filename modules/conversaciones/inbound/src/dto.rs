@@ -78,6 +78,13 @@ pub struct LineaDto {
     pub linea: Option<Uuid>,
 }
 
+/// Parámetros de `GET …/asesores`: el chat que se quiere pasar, para listar solo a quienes ven su marca.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatDeAsesoresDto {
+    pub chat: Option<Uuid>,
+}
+
 /// Cuerpo de `POST …/mensajes`: un texto o una plantilla.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

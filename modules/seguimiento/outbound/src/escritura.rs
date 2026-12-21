@@ -370,9 +370,11 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
         Ok(nueva)
     }
 
-    /// Un solo `UPDATE … RETURNING` que exige la versión y el alcance, y en el mismo `WITH` pasa las tareas pendientes al
-    /// nuevo asesor. La versión solo sube si el asesor de verdad cambia. Si no toca filas, una lectura dice por qué. Si
-    /// cambió, anota `cambiar_asesor`; una clave foránea rota (no es de la empresa) deshace todo.
+    /// Un solo `UPDATE … RETURNING` que exige la versión, el alcance y que el asesor nuevo vea la marca de la oportunidad
+    /// (`$8`, nulo si ve todas; 028-R7), y en el mismo `WITH` pasa las tareas pendientes al nuevo asesor. La versión solo sube si
+    /// el asesor de verdad cambia. Si no toca filas, lecturas dicen por qué: no existe o es de una marca que quien actúa no ve
+    /// (404), la ve quien actúa pero no el asesor nuevo ([`ErrorGuardar::AsesorNoVeLaMarca`], 422) o cambió la versión (409).
+    /// Si cambió, anota `cambiar_asesor`; una clave foránea rota (no es de la empresa) deshace todo.
     async fn cambiar_asesor(
         &self,
         autor: &Autor,
@@ -382,7 +384,11 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
         oportunidad: OportunidadId,
         cambio: CambioDeAsesor,
     ) -> Result<Oportunidad, ErrorGuardar> {
-        let CambioDeAsesor { asesor, version } = cambio;
+        let CambioDeAsesor {
+            asesor,
+            marcas_del_asesor,
+            version,
+        } = cambio;
         let persona = alcance.persona().map(UsuarioId::valor);
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let cambiada: Option<FilaCambioDeAsesor> = sqlx::query_as(concat!(
@@ -394,6 +400,7 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
                  WHERE empresa_id = $1 AND id = $2 AND version = $4
                    AND ", alcance_sql!("asesor_id", "$5", "$6"), "
                    AND ", marcas_sql!("marca_id", "$7"), "
+                   AND ", marcas_sql!("marca_id", "$8"), "
                  RETURNING ",
             columnas_de_oportunidad!(),
             ", old.asesor_id AS asesor_antes),
@@ -411,24 +418,20 @@ impl GuardarOportunidad for EscrituraSeguimientoPg {
         .bind(persona)
         .bind(alcance.incluye_libres())
         .bind(marcas.como_filtro())
+        .bind(marcas_del_asesor.como_filtro())
         .fetch_optional(&mut *tx)
         .await
         .map_err(error_al_guardar)?;
         let Some(c) = cambiada else {
-            let existe = existe_visible(
-                &mut tx,
-                empresa,
-                oportunidad,
-                persona,
-                alcance.incluye_libres(),
-                marcas,
-            )
-            .await?;
+            let libres = alcance.incluye_libres();
+            let existe = existe_visible(&mut tx, empresa, oportunidad, persona, libres, marcas).await?;
+            let la_ve_el_asesor = existe
+                && existe_visible(&mut tx, empresa, oportunidad, persona, libres, &marcas_del_asesor).await?;
             tx.commit().await.map_err(error_almacen)?;
-            return Err(if existe {
-                ErrorGuardar::ConflictoVersion
-            } else {
-                ErrorGuardar::NoExiste
+            return Err(match (existe, la_ve_el_asesor) {
+                (false, _) => ErrorGuardar::NoExiste,
+                (true, false) => ErrorGuardar::AsesorNoVeLaMarca,
+                (true, true) => ErrorGuardar::ConflictoVersion,
             });
         };
         let nueva = c.fila.a_oportunidad()?;

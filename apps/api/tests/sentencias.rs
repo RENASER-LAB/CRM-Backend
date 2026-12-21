@@ -220,7 +220,10 @@ const TOPES: &[(&str, usize)] = &[
     ("POST /v1/empresas/{id}/conversaciones/{chat}/notas", 16),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/leido", 12),
     ("POST /v1/empresas/{id}/mensajes/{mensaje}/reenviar", 21),
-    ("POST /v1/empresas/{id}/conversaciones/{chat}/pasar", 17),
+    // Issue #49 (028-R7): `pasar` y cambiar el asesor leen también qué marcas ve la persona de destino (`usuarios` por su API:
+    // una transacción de 4 viajes, como cualquier lectura de marcas): 17 → 21 y 13 → 17. La de quien actúa ya estaba contada; si
+    // se asigna a sí mismo se reutiliza y no suma.
+    ("POST /v1/empresas/{id}/conversaciones/{chat}/pasar", 21),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/resolver", 16),
     ("POST /v1/empresas/{id}/contactos", 9),
     ("GET /v1/empresas/{id}/contactos", 7),
@@ -252,7 +255,7 @@ const TOPES: &[(&str, usize)] = &[
     ),
     (
         "PATCH /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}/asesor",
-        13,
+        17,
     ),
     ("POST /v1/empresas/{id}/seguimiento/tareas/{tarea}/hecha", 12),
     // Ventas (spec 020, T6), medidos: cada comando suma el permiso, el pedido bloqueado, sus marcas y su auditoría; la captura

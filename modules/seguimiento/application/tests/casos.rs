@@ -1516,3 +1516,61 @@ async fn crear_en_una_marca_que_no_se_ve_da_404_y_no_crea_ni_el_contacto() {
     };
     assert!(m.c.crear(&gerencia(), A, en_b).await.is_ok());
 }
+
+// Asignar solo a quien ve la marca (spec 028, 028-R7)
+
+#[tokio::test]
+async fn cambiar_el_asesor_a_quien_no_ve_la_marca_da_422_en_asesor_id_y_no_cambia_nada() {
+    // Aceptación: 028-R7, 028-A11
+    // Seguridad: no se le deja una oportunidad a quien la recibe como 404 al abrirla
+    let m = mundo();
+    m.marcas.ve_solo(persona(2), &[MARCA_B]);
+    let o = oportunidad_en(&m, MARCA, "+51987000001", 1).await;
+    let antes = (m.almacen.oportunidades(A), m.almacen.anotaciones().len());
+    let a = |asesor_id| CambiarAsesor {
+        version: Version(1),
+        asesor_id,
+    };
+    let e =
+        m.c.cambiar_asesor(&gerencia(), A, o, a(Some(persona(2))))
+            .await
+            .unwrap_err();
+    assert!(
+        matches!(e, ErrorSeguimiento::DatoInvalido(ref d) if d.campo == "asesor_id"),
+        "{e:?}"
+    );
+    assert_eq!((m.almacen.oportunidades(A), m.almacen.anotaciones().len()), antes);
+    // Con la marca asignada sí, y dejarla sin asesor no pregunta por nadie.
+    m.marcas.ve_solo(persona(2), &[MARCA]);
+    assert!(
+        m.c.cambiar_asesor(&gerencia(), A, o, a(Some(persona(2))))
+            .await
+            .is_ok()
+    );
+    let preguntas = m.marcas.preguntas();
+    let sin = CambiarAsesor {
+        version: Version(2),
+        asesor_id: None,
+    };
+    assert!(m.c.cambiar_asesor(&gerencia(), A, o, sin).await.is_ok());
+    assert_eq!(
+        m.marcas.preguntas(),
+        preguntas + 1,
+        "solo las marcas de quien actúa"
+    );
+}
+
+#[tokio::test]
+async fn asignarse_a_si_mismo_no_pregunta_dos_veces_por_las_marcas() {
+    // Aceptación: 028-R7
+    let m = mundo();
+    m.marcas.ve_solo(persona(1), &[MARCA]);
+    let o = oportunidad_en(&m, MARCA, "+51987000001", 1).await;
+    let antes = m.marcas.preguntas();
+    let yo = CambiarAsesor {
+        version: Version(1),
+        asesor_id: Some(persona(1)),
+    };
+    assert!(m.c.cambiar_asesor(&asesor(1), A, o, yo).await.is_ok());
+    assert_eq!(m.marcas.preguntas(), antes + 1);
+}

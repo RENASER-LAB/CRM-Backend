@@ -14,8 +14,8 @@ use conversaciones_application::ports::outbound::{
     EntranteAGuardar, ErrorContacto, ErrorGuardar, EstadoEmpresa, ExisteLinea, FiltroCanales, FiltroLectura,
     GuardarCambio, GuardarCanal, GuardarEntrante, GuardarLectura, GuardarLinea, GuardarNota,
     GuardarPlantilla, GuardarReenvio, GuardarRespuesta, GuardarRespuestaRapida, LeerBandeja, LeerCanales,
-    LeerChat, LeerLineas, LeerMarcasVisibles, LeerPlantillas, LeerRespuestasRapidas, MensajeCargado,
-    MensajeGuardado, NotaGuardada, ReconocerEntrante, Reloj,
+    LeerChat, LeerLineas, LeerMarcasVisibles, LeerPlantillas, LeerRespuestasRapidas, MarcaDelChat,
+    MensajeCargado, MensajeGuardado, NotaGuardada, ReconocerEntrante, Reloj,
 };
 use conversaciones_application::{
     CanalVista, ChatDetalleVista, ChatResumenVista, EntranteRegistrado, LineaVista, PlantillaVista,
@@ -758,6 +758,22 @@ impl LeerChat for Mundo {
     ) -> Result<Option<ChatDetalleVista>, ErrorAlmacen> {
         self.con(|d| d.marcas_pedidas.push(("chat", marcas.clone())));
         Ok(None)
+    }
+
+    /// Como el SQL: la marca del número del chat; un chat de otra empresa, que no existe o de una marca que no se ve, es `None`.
+    async fn marca_del_chat(
+        &self,
+        _: EmpresaId,
+        marcas: &MarcasVisibles,
+        chat: ConversacionId,
+    ) -> Result<Option<MarcaDelChat>, ErrorAlmacen> {
+        Ok(self.con(|d| {
+            let canal = canal_de_chat(d, chat)?;
+            let marca = d.marca_de_linea.get(&canal).copied();
+            marca
+                .is_none_or(|m| marcas.permite(m))
+                .then_some(MarcaDelChat { marca })
+        }))
     }
 }
 
