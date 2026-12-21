@@ -154,7 +154,7 @@ async fn anota_la_skill_usada_por_modo() {
         (Modo::MetaAds, "meta_ads"),
         (Modo::Tiktok, "tiktok"),
         (Modo::Trailer, "cine"),
-        (Modo::Testimonio, "cine"),
+        (Modo::Testimonio, "testimonio"),
     ] {
         let (p, doble) = planificador(Doble::con(&plan_json()));
         let r = p.planear(&encargo(modo, "x")).await.unwrap();

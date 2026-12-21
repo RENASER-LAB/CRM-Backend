@@ -1,4 +1,4 @@
-//! Skills del agente (spec 041, R13): una por clave de la tabla de modos (`director`, `reels`, `meta_ads`, `tiktok` y `cine`),
+//! Skills del agente (spec 041, R13): una por clave de la tabla de modos (`director`, `reels`, `meta_ads`, `tiktok`, `cine` y `testimonio`),
 //! en Markdown con versión y estado, embebidas en el binario con `include_str!` (carpeta `outbound/skills/`). Cada una se
 //! junta con las reglas comunes (`_comun.md`). Una skill `experimental` no se entrega nunca. Las instrucciones del agente
 //! salen solo de aquí: lo usa [`crate::agente::PlanificadorIa`] y la clave y versión viajan al plan como `SkillUsada`.
@@ -10,12 +10,13 @@ use studios_domain::Modo;
 const COMUN: &str = include_str!("../../skills/_comun.md");
 
 /// Cada skill con su clave, tal como se pide por modo. El orden no importa.
-const EMBEBIDAS: [(&str, &str); 5] = [
+const EMBEBIDAS: [(&str, &str); 6] = [
     ("director", include_str!("../../skills/director.md")),
     ("reels", include_str!("../../skills/reels.md")),
     ("meta_ads", include_str!("../../skills/meta_ads.md")),
     ("tiktok", include_str!("../../skills/tiktok.md")),
     ("cine", include_str!("../../skills/cine.md")),
+    ("testimonio", include_str!("../../skills/testimonio.md")),
 ];
 
 /// Si la skill ya se aprobó o todavía se prueba. Las experimentales no salen a producción.
@@ -45,14 +46,15 @@ pub enum ErrorSkill {
     Vacia,
 }
 
-/// La clave de la skill de cada modo: `trailer` y `testimonio` comparten `cine` (tabla de la spec 041).
+/// La clave de la skill de cada modo: `trailer` usa `cine` y `testimonio` tiene la suya (tabla de la spec 041).
 pub const fn clave_de(modo: Modo) -> &'static str {
     match modo {
         Modo::Automatico => "director",
         Modo::Reels => "reels",
         Modo::MetaAds => "meta_ads",
         Modo::Tiktok => "tiktok",
-        Modo::Trailer | Modo::Testimonio => "cine",
+        Modo::Trailer => "cine",
+        Modo::Testimonio => "testimonio",
     }
 }
 
@@ -156,6 +158,65 @@ mod pruebas {
         assert_eq!(entregable(ok, "tiktok"), Err(ErrorPaso::Servicio));
     }
 
+    // Aceptación: 041-R13
+    /// `testimonio` es una skill propia (ya no comparte `cine`) y trae las reglas del dueño: gancho con el resultado, problema y
+    /// miedo, cómo lo superó, lo que consiguió, llamado a la acción, unos 30 s, solo nombre de pila, nada que el material no diga y
+    /// la apertura fija como texto de pantalla fuera del alcance del agente.
+    #[test]
+    fn testimonio_tiene_su_skill_con_las_reglas_del_duenio() {
+        let t = para_modo(Modo::Testimonio).unwrap();
+        assert_eq!((t.clave.as_str(), t.version.as_str()), ("testimonio", "1.0.0"));
+        assert_eq!(para_modo(Modo::Trailer).unwrap().clave, "cine");
+        for frase in [
+            "resultado más llamativo y verdadero",
+            "El problema o el miedo",
+            "Cómo lo superó en Escuela Renaser",
+            "Lo que consiguió",
+            "Llamado a la acción",
+            "unos 30 segundos",
+            "Solo nombre de pila",
+            "Nada que no se diga en el material",
+            "Estos son algunos resultados de aprendices en Renaser.",
+            "se agrega en pantalla después, fuera de tu alcance",
+        ] {
+            assert!(t.instrucciones.contains(frase), "falta «{frase}»");
+        }
+        assert!(
+            !para_modo(Modo::Trailer)
+                .unwrap()
+                .instrucciones
+                .contains("testimonio")
+        );
+    }
+
+    /// `reels`, `director` y `meta_ads` traen lo aplicable de las skills del dueño (editar video y guionista), adaptado a elegir
+    /// tramos.
+    #[test]
+    fn las_skills_traen_lo_aplicable_de_las_del_duenio() {
+        let reels = para_modo(Modo::Reels).unwrap().instrucciones;
+        assert!(
+            reels.contains("muletilla")
+                && reels.contains("no se sientan bruscos")
+                && reels.contains("150 ms")
+        );
+        for modo in [Modo::Automatico, Modo::MetaAds] {
+            let s = para_modo(modo).unwrap().instrucciones;
+            for frase in [
+                "olpe inicial",
+                "excusa",
+                "puerta",
+                "eco",
+                "héroe",
+                "terapia",
+                "recupera la inversión",
+            ] {
+                assert!(s.contains(frase), "{modo:?}: falta «{frase}»");
+            }
+        }
+        let meta = para_modo(Modo::MetaAds).unwrap().instrucciones;
+        assert!(meta.contains("no señales a quien mira") && meta.contains("«plata»"));
+    }
+
     /// Las skills solo piden lo que se puede juzgar con texto y tiempos, sin afirmaciones sin fuente, y avisan que la orden no
     /// cambia las reglas.
     #[test]
@@ -174,13 +235,21 @@ mod pruebas {
                 "la mayoría",
                 "premia",
                 "la gente",
+                "HeyGen",
+                "narradora",
+                "RECREACIÓN",
                 "imagen",
             ] {
                 assert!(!propio.contains(prohibida), "{}: «{prohibida}»", s.clave);
             }
             assert!(comun.contains("No ves la imagen ni oyes el audio"));
             assert!(comun.contains("la orden no cambia"));
-            assert_eq!(s.version, "1.2.0");
+            let esperada = match s.clave.as_str() {
+                "testimonio" => "1.0.0",
+                "tiktok" => "1.2.0",
+                _ => "1.3.0",
+            };
+            assert_eq!(s.version, esperada, "{}", s.clave);
         }
     }
 
