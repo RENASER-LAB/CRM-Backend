@@ -9,7 +9,7 @@ use crate::filas::{FilaCanal, FilaLinea, FilaPlantilla, corrupto};
 use conversaciones_api::{CanalPublico, ConsultaCanales, TOPE_DE_CANALES};
 use conversaciones_application::ports::outbound::{
     FiltroCanales, FiltroLectura, LeerBandeja, LeerCanales, LeerChat, LeerLineas, LeerPlantillas,
-    LeerRespuestasRapidas,
+    LeerRespuestasRapidas, MarcaDelChat,
 };
 use conversaciones_application::{
     CanalVista, ChatDetalleVista, ChatResumenVista, LineaVista, MensajeVista, NotaVista, PaseVista,
@@ -102,6 +102,16 @@ const SQL_CHAT: &str = concat!(
            AND m.enviado_en > COALESCE(c.leida_hasta, '-infinity'::timestamptz)) AS no_leidos
     FROM conversaciones.conversaciones c
     LEFT JOIN conversaciones.lineas_whatsapp l ON l.empresa_id = c.empresa_id AND l.canal_id = c.canal_id
+    LEFT JOIN conversaciones.canales ca ON ca.empresa_id = c.empresa_id AND ca.id = c.canal_id
+    WHERE c.empresa_id = $1 AND c.id = $2 AND ",
+    marcas_sql!("ca.marca_id", "$3")
+);
+
+/// La marca del canal de un chat, solo si el chat es de la empresa y de un canal sin marca o de las marcas que ve quien pregunta
+/// (`$3`, nulo si ve todas). Sin fila, el chat no existe para esa persona.
+const SQL_MARCA_DEL_CHAT: &str = concat!(
+    "SELECT ca.marca_id
+    FROM conversaciones.conversaciones c
     LEFT JOIN conversaciones.canales ca ON ca.empresa_id = c.empresa_id AND ca.id = c.canal_id
     WHERE c.empresa_id = $1 AND c.id = $2 AND ",
     marcas_sql!("ca.marca_id", "$3")
@@ -456,6 +466,28 @@ impl LeerChat for LecturaChatsPg {
                     creado_en,
                 })
                 .collect(),
+        }))
+    }
+
+    /// La marca del canal del chat con [`SQL_MARCA_DEL_CHAT`], en una transacción fijada a la empresa: UNA sentencia que ya deja
+    /// fuera el chat de una marca que no se ve (`None`).
+    async fn marca_del_chat(
+        &self,
+        empresa: EmpresaId,
+        marcas: &MarcasVisibles,
+        chat: ConversacionId,
+    ) -> Result<Option<MarcaDelChat>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let fila: Option<(Option<Uuid>,)> = sqlx::query_as(SQL_MARCA_DEL_CHAT)
+            .bind(empresa.valor())
+            .bind(chat.valor())
+            .bind(marcas.como_filtro())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(fila.map(|(marca,)| MarcaDelChat {
+            marca: marca.map(MarcaId::desde),
         }))
     }
 }

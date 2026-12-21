@@ -729,3 +729,144 @@ async fn crear_una_oportunidad_en_una_marca_que_no_se_ve_da_404_y_en_la_suya_201
     .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
 }
+
+#[tokio::test]
+async fn no_se_le_pasa_un_chat_a_quien_no_ve_su_marca_y_la_lista_de_asesores_lo_respeta() {
+    // Aceptación: 028-R7, 028-A11
+    // Seguridad: pasar un chat de la B a quien solo ve la A da 422 y no cambia nada; la lista del chat no la ofrece
+    let Some(x) = marcado().await else { return };
+    let m = &x.m;
+    let b = &x.chat_b;
+    // Luis (ve todas) toma el chat de la B.
+    let (s, v) = m
+        .como(
+            &m.luis.0,
+            Method::POST,
+            &format!("conversaciones/{b}/tomar"),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let auditoria = m.contar("auditoria", "true").await;
+    // Pasárselo a Ana (solo A): 422 en `a`, y el chat sigue de Luis.
+    let (s, v) = m
+        .como(
+            &m.luis.0,
+            Method::POST,
+            &format!("conversaciones/{b}/pasar"),
+            Some(json!({"a": m.ana.1, "nota": "te lo paso"})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert_eq!(v["error"]["campo"], "a", "{v}");
+    assert_eq!(
+        m.contar(
+            "conversaciones",
+            &format!("id = '{b}' AND asesor_id = '{}'", m.luis.1)
+        )
+        .await,
+        1
+    );
+    assert_eq!(m.contar("auditoria", "true").await, auditoria);
+    // La lista del chat de la B no trae a Ana; la del de la A, sí; sin chat, también.
+    let con_chat = |chat: &str| format!("asesores?chat={chat}");
+    let (s, v) = m.como(&m.luis.0, Method::GET, &con_chat(b), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let de_b = ids(&v, "id");
+    assert!(
+        de_b.contains(&m.luis.1.to_string()) && !de_b.contains(&m.ana.1.to_string()),
+        "{v}"
+    );
+    let (_, v) = m.como(&m.luis.0, Method::GET, &con_chat(&x.chat_a), None).await;
+    assert!(ids(&v, "id").contains(&m.ana.1.to_string()), "{v}");
+    let (_, v) = m.como(&m.luis.0, Method::GET, "asesores", None).await;
+    assert!(ids(&v, "id").contains(&m.ana.1.to_string()), "{v}");
+    // Quien no ve la marca del chat no lo encuentra (404), y uno inventado tampoco.
+    let (s, _) = m.como(&m.ana.0, Method::GET, &con_chat(b), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = m
+        .como(
+            &m.luis.0,
+            Method::GET,
+            &con_chat(&Uuid::new_v4().to_string()),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // Con la marca B asignada a Ana, sí se le puede pasar.
+    asignar(m, m.ana.1, &[x.a, x.b]).await;
+    let (s, v) = m
+        .como(
+            &m.luis.0,
+            Method::POST,
+            &format!("conversaciones/{b}/pasar"),
+            Some(json!({"a": m.ana.1, "nota": "ahora sí"})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+}
+
+#[tokio::test]
+async fn no_se_le_asigna_una_oportunidad_a_quien_no_ve_su_marca() {
+    // Aceptación: 028-R7, 028-A11
+    // Seguridad: reasignar a quien solo ve la A una oportunidad de la B da 422 en `asesor_id` y no cambia nada
+    let Some(x) = seguimiento_marcado().await else {
+        return;
+    };
+    let m = &x.m;
+    let version = |opp: &str| format!("SELECT version FROM seguimiento.oportunidades WHERE id = '{opp}'");
+    let asesor = |opp: &str| format!("SELECT asesor_id FROM seguimiento.oportunidades WHERE id = '{opp}'");
+    let (v_b, auditoria): (i32, i64) = (
+        m.escalar(&version(&x.opp_b)).await,
+        m.escalar("SELECT count(*) FROM seguimiento.auditoria").await,
+    );
+    // Luis solo ve la A: Gerencia no puede dejarle la oportunidad de la B.
+    let ruta_b = format!("oportunidades/{}/asesor", x.opp_b);
+    let (s, v) = seg(
+        m,
+        &m.gerencia.0,
+        Method::PATCH,
+        &ruta_b,
+        Some(json!({"version": v_b, "asesor_id": m.luis.1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert_eq!(v["error"]["campo"], "asesor_id", "{v}");
+    assert_eq!(m.escalar::<i32>(&version(&x.opp_b)).await, v_b);
+    assert_eq!(m.escalar::<Uuid>(&asesor(&x.opp_b)).await, m.ana.1);
+    assert_eq!(
+        m.escalar::<i64>("SELECT count(*) FROM seguimiento.auditoria")
+            .await,
+        auditoria
+    );
+    // Con una versión vieja y un asesor que no la ve, también 422 (no revela la versión de lo que no se puede asignar).
+    let (s, _) = seg(
+        m,
+        &m.gerencia.0,
+        Method::PATCH,
+        &ruta_b,
+        Some(json!({"version": v_b + 7, "asesor_id": m.luis.1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    // La de la A sí se le puede dejar; y a quien ve todas (Gerencia), la de la B.
+    let v_a: i32 = m.escalar(&version(&x.opp_a)).await;
+    let (s, v) = seg(
+        m,
+        &m.gerencia.0,
+        Method::PATCH,
+        &format!("oportunidades/{}/asesor", x.opp_a),
+        Some(json!({"version": v_a, "asesor_id": m.luis.1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = seg(
+        m,
+        &m.gerencia.0,
+        Method::PATCH,
+        &ruta_b,
+        Some(json!({"version": v_b, "asesor_id": m.gerencia.1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+}

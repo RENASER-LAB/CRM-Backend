@@ -19,4 +19,5 @@ pub use externos::{
 pub use lectura::FiltroLectura;
 pub use lectura::{
     FiltroCanales, LeerBandeja, LeerCanales, LeerChat, LeerLineas, LeerPlantillas, LeerRespuestasRapidas,
+    MarcaDelChat,
 };
