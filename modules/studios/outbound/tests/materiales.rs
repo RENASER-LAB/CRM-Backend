@@ -2,9 +2,9 @@
 //! los planes con número creciente y el perfil con versión.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod comun;
+mod comun_pg;
 
-use comun::{auditoria, empresa, marca, material, pool_migrado, produccion};
+use comun_pg::{auditoria, empresa, marca, material, pool_migrado, produccion};
 use studios_application::ports::outbound::{
     Cambio, EscribirProducciones, GuardarPerfil, Materiales, PlanGuardado, Planes, Registrado, Transcripciones,
 };
@@ -29,7 +29,7 @@ async fn el_mismo_archivo_no_se_registra_dos_veces_en_una_empresa() {
             duracion_ms: 10_000,
             con_permiso_uso: true,
             permiso_vence_en: None,
-            registrado_por: comun::PERSONA,
+            registrado_por: comun_pg::PERSONA,
         })
         .unwrap()
     };

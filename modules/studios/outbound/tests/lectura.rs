@@ -2,9 +2,9 @@
 //! revisión o lista; el perfil de una marca ajena no aparece.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod comun;
+mod comun_pg;
 
-use comun::{auditoria, empresa, guardada, marca, material, pool_migrado, produccion};
+use comun_pg::{auditoria, empresa, guardada, marca, material, pool_migrado, produccion};
 use kernel::{Limite, MarcasVisibles};
 use studios_application::ports::outbound::{
     BuscarProduccion, EscribirProducciones, LeerMateriales, LeerPerfiles, LeerProducciones,

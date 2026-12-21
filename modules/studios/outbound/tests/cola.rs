@@ -2,9 +2,9 @@
 //! retoma, y el avance solo se guarda mientras la producción siga siendo del trabajador.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod comun;
+mod comun_pg;
 
-use comun::{empresa, guardada, marca, pool_migrado};
+use comun_pg::{empresa, guardada, marca, pool_migrado};
 use plataforma::bd::transaccion_de;
 use studios_application::ports::outbound::{Arriendo, ColaProducciones, EscribirProducciones};
 use studios_domain::Etapa;
@@ -96,7 +96,7 @@ async fn si_la_cancelan_el_trabajador_deja_de_poder_guardar_y_la_espera_la_ocult
     let repo = EscrituraProduccionesPg::nuevo(pool.clone());
     let mut vista = studios_application::ports::outbound::BuscarProduccion::buscar(&repo, e, id).await.unwrap().unwrap();
     vista.cancelar().unwrap();
-    repo.cambiar(&vista, vista.version(), None, &comun::auditoria()).await.unwrap();
+    repo.cambiar(&vista, vista.version(), None, &comun_pg::auditoria()).await.unwrap();
     otra.avanzar_a(Etapa::Planear).unwrap();
     assert!(!cola.guardar_avance(&otra, Arriendo::Renovar(despues), None).await.unwrap(), "ya no es suya");
     let estado: String = sqlx::query_scalar("SELECT estado FROM studios.producciones WHERE id = $1")

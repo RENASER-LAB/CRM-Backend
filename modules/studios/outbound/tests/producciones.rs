@@ -1,9 +1,9 @@
 //! Escribir producciones en PostgreSQL: idempotencia por clave, cambio con versión, aislamiento por empresa y mínimo privilegio.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod comun;
+mod comun_pg;
 
-use comun::{auditoria, empresa, marca, material, pool_migrado, produccion};
+use comun_pg::{auditoria, empresa, marca, material, pool_migrado, produccion};
 use kernel::EmpresaId;
 use plataforma::bd::transaccion_de;
 use studios_application::ports::outbound::{BuscarProduccion, Cambio, EscribirProducciones};
@@ -91,7 +91,7 @@ async fn otra_empresa_no_ve_ni_escribe_y_sin_empresa_fijada_no_hay_nada() {
     )
     .bind(a.valor())
     .bind(ma.valor())
-    .bind(comun::PERSONA)
+    .bind(comun_pg::PERSONA)
     .execute(&mut *tx)
     .await;
     assert!(insertar.is_err(), "no puede escribir filas de otra empresa");
