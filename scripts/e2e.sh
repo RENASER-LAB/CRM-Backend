@@ -668,6 +668,10 @@ source scripts/e2e/filtro_marca.sh; probar_filtro_marca
 # Aceptación: 020-H3, 020-H4
 source scripts/e2e/fase5.sh; probar_fase5
 
+# La página de pago (spec 029, scripts/e2e/pagina_pago.sh): ajustes de cobro, enlace, página sin sesión, captura y validación.
+# Aceptación: 029-R1, 029-R3, 029-R6
+source scripts/e2e/pagina_pago.sh; probar_pagina_pago
+
 # Aceptación: 030-R1 — la misma empresa usa ventas, campañas y aprobación sin cambiar de API.
 # Conserva la sesión de Juan al cambiar el rol y recupera su rol original tras probar ambos contratos.
 # Aceptación: 032-R1, 032-R2, 032-R3, 024-A37

@@ -220,7 +220,10 @@ const TOPES: &[(&str, usize)] = &[
     ("POST /v1/empresas/{id}/conversaciones/{chat}/notas", 16),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/leido", 12),
     ("POST /v1/empresas/{id}/mensajes/{mensaje}/reenviar", 21),
-    ("POST /v1/empresas/{id}/conversaciones/{chat}/pasar", 17),
+    // Issue #49 (028-R7): `pasar` y cambiar el asesor leen también qué marcas ve la persona de destino (`usuarios` por su API:
+    // una transacción de 4 viajes, como cualquier lectura de marcas): 17 → 21 y 13 → 17. La de quien actúa ya estaba contada; si
+    // se asigna a sí mismo se reutiliza y no suma.
+    ("POST /v1/empresas/{id}/conversaciones/{chat}/pasar", 21),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/resolver", 16),
     ("POST /v1/empresas/{id}/contactos", 9),
     ("GET /v1/empresas/{id}/contactos", 7),
@@ -252,7 +255,7 @@ const TOPES: &[(&str, usize)] = &[
     ),
     (
         "PATCH /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}/asesor",
-        13,
+        17,
     ),
     ("POST /v1/empresas/{id}/seguimiento/tareas/{tarea}/hecha", 12),
     // Ventas (spec 020, T6), medidos: cada comando suma el permiso, el pedido bloqueado, sus marcas y su auditoría; la captura
@@ -261,6 +264,10 @@ const TOPES: &[(&str, usize)] = &[
     ("PATCH /v1/empresas/{id}/productos/{producto}", 16),
     ("GET /v1/empresas/{id}/productos", 19),
     ("POST /v1/empresas/{id}/pedidos/{pedido}/enlaces", 22),
+    // La página de pago (spec 029): el enlace suma los ítems del pedido y el límite de la inscripción; verla busca primero la empresa
+    // del código.
+    ("POST /v1/empresas/{id}/pedidos/{pedido}/enlaces (página)", 28),
+    ("GET /v1/pagar/{codigo}", 12),
     ("POST /v1/empresas/{id}/pedidos/{pedido}/pagos", 27),
     ("GET /v1/empresas/{id}/pagos/{pago}/captura", 14),
     // La revisión pregunta además la separación al evento (spec 020, T5): los ítems del pedido y el porcentaje, dos
@@ -458,6 +465,27 @@ async fn ventas(m: &mut Medidor<'_>, admin: &str, gerencia: &str, empresa: &str,
         Method::POST,
         &format!("{empresa}/pedidos/{pedido}/enlaces"),
         Some(json!({"tipo": "total", "url": "https://pago.example/abc", "enviado": true})),
+    )
+    .await;
+    // El enlace a la página de pago y la página misma (spec 029), sin sesión aunque aquí viaje el token.
+    let pagina = m
+        .medir(
+            "POST /v1/empresas/{id}/pedidos/{pedido}/enlaces (página)",
+            StatusCode::CREATED,
+            admin,
+            Method::POST,
+            &format!("{empresa}/pedidos/{pedido}/enlaces"),
+            Some(json!({"tipo": "total"})),
+        )
+        .await;
+    let codigo = pagina["url"].as_str().unwrap().rsplit('/').next().unwrap();
+    m.medir(
+        "GET /v1/pagar/{codigo}",
+        ok,
+        admin,
+        Method::GET,
+        &format!("/v1/pagar/{codigo}"),
+        None,
     )
     .await;
     // La captura: cuerpo binario, medido a mano.

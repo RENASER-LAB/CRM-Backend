@@ -432,11 +432,19 @@ impl GuardarOportunidad for Almacen {
         oportunidad: OportunidadId,
         cambio: CambioDeAsesor,
     ) -> Result<Oportunidad, ErrorGuardar> {
-        let CambioDeAsesor { asesor, version } = cambio;
+        let CambioDeAsesor {
+            asesor,
+            marcas_del_asesor,
+            version,
+        } = cambio;
         let mut e = self.estado.lock().unwrap();
         let o = e
             .buscar(empresa, alcance, marcas, oportunidad)
             .ok_or(ErrorGuardar::NoExiste)?;
+        // Como el `UPDATE`: el asesor nuevo tiene que ver la marca de la oportunidad (antes que la versión).
+        if !marcas_del_asesor.permite(o.marca) {
+            return Err(ErrorGuardar::AsesorNoVeLaMarca);
+        }
         if o.version != version {
             return Err(ErrorGuardar::ConflictoVersion);
         }

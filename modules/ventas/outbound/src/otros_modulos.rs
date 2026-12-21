@@ -73,7 +73,7 @@ impl<G: GuardarArchivo, L: LeerArchivo> AlmacenDeCapturas for CapturasEnArchivos
         Ok(Some(CapturaLeida { bytes: c.bytes, tipo }))
     }
 
-    /// Archivos aún no sabe descartar (issue #46): deja la traza y el archivo, que es idempotente por contenido, queda sin pago.
+    /// Archivos aún no sabe descartar (falta en su API): deja la traza y el archivo, que es idempotente por contenido, queda sin pago.
     async fn descartar(&self, empresa: EmpresaId, id: Uuid) -> Result<(), ErrorCaptura> {
         tracing::warn!(empresa = %empresa.valor(), archivo = %id, "captura sin pago: archivos no ofrece descartar todavía");
         Ok(())

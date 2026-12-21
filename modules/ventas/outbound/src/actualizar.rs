@@ -282,12 +282,13 @@ async fn aplicar(
         Cambio::EnlaceRegistrado {
             id,
             enlace,
+            codigo,
             enviado_en,
             vence_en,
         } => {
             sqlx::query(
-                "INSERT INTO ventas.enlaces_pago (id, empresa_id, pedido_id, monto, url, vence_en, enviado_en)
-                 VALUES ($1, $2, $3, $4::bigint::numeric / 100, $5, $6, $7)",
+                "INSERT INTO ventas.enlaces_pago (id, empresa_id, pedido_id, monto, url, vence_en, enviado_en, id_externo)
+                 VALUES ($1, $2, $3, $4::bigint::numeric / 100, $5, $6, $7, $8)",
             )
             .bind(id.valor())
             .bind(empresa.valor())
@@ -296,6 +297,7 @@ async fn aplicar(
             .bind(enlace.url())
             .bind(vence_en)
             .bind(enviado_en)
+            .bind(codigo.as_ref().map(|c| c.como_texto()))
             .execute(&mut *c)
             .await
             .map_err(error_al_guardar)?;

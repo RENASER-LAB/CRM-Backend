@@ -3,6 +3,7 @@
 use kernel::{MarcaId, UsuarioId};
 use time::OffsetDateTime;
 use ventas_api::{EnlacePagoId, ItemPedidoId, PagoId, PedidoId, ProductoId, ReembolsoId};
+use ventas_domain::{CuentaBancaria, CuentaYape};
 
 /// Un producto como queda guardado.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,4 +62,77 @@ pub struct ReembolsoVista {
 pub struct CapturaVista {
     pub bytes: Vec<u8>,
     pub mime: &'static str,
+}
+
+/// Lo que ve quien abre su enlace de pago. No lleva datos de la persona ni ids internos: quien tenga el enlace ve solo qué se cobra y
+/// cómo pagarlo. Los medios vienen vacíos si ya no se puede pagar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaginaVista {
+    pub estado: &'static str,
+    pub marca: Option<String>,
+    pub concepto: String,
+    pub moneda: &'static str,
+    pub por_pagar_centimos: i64,
+    pub vence_en: Option<OffsetDateTime>,
+    pub medios: Vec<&'static str>,
+    pub yape: Option<YapeVista>,
+    pub cuentas: Vec<CuentaVista>,
+}
+
+/// El Yape al que se paga.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YapeVista {
+    pub celular: String,
+    pub titular: String,
+    /// Si la marca subió la imagen de su QR.
+    pub tiene_qr: bool,
+}
+
+/// Una cuenta a la que se transfiere.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CuentaVista {
+    pub banco: String,
+    pub numero: String,
+    pub interbancario: Option<String>,
+    pub titular: String,
+}
+
+/// Los ajustes de cobro de una marca o de toda la empresa, para editarlos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AjustesDeCobroVista {
+    pub yape: Option<YapeVista>,
+    pub cuentas: Vec<CuentaDeAjustes>,
+    pub medios: Vec<&'static str>,
+    /// Hay que mandarla al guardar; `None` si aún no hay nada guardado.
+    pub version: Option<String>,
+}
+
+/// Una cuenta en los ajustes, con su moneda.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CuentaDeAjustes {
+    pub moneda: &'static str,
+    pub cuenta: CuentaVista,
+}
+
+impl From<&CuentaYape> for YapeVista {
+    /// Copia el Yape; del QR solo se dice si hay. La usan la página y los ajustes.
+    fn from(y: &CuentaYape) -> Self {
+        Self {
+            celular: y.celular().to_owned(),
+            titular: y.titular().to_owned(),
+            tiene_qr: y.qr().is_some(),
+        }
+    }
+}
+
+impl From<&CuentaBancaria> for CuentaVista {
+    /// Copia la cuenta a texto plano. La usan la página y los ajustes.
+    fn from(c: &CuentaBancaria) -> Self {
+        Self {
+            banco: c.banco().to_owned(),
+            numero: c.numero().to_owned(),
+            interbancario: c.interbancario().map(str::to_owned),
+            titular: c.titular().to_owned(),
+        }
+    }
 }

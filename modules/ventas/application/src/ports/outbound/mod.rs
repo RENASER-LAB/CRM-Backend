@@ -7,6 +7,7 @@ mod empresa;
 mod escritura;
 mod lectura;
 mod marcas;
+mod pagina;
 mod reloj;
 mod separacion;
 
@@ -22,5 +23,9 @@ pub use lectura::{
     PreguntaDeCompra, ProductoDeLista,
 };
 pub use marcas::LeerMarcasVisibles;
+pub use pagina::{
+    AlmacenDeCobros, CambioDeCobro, CobroPropio, EnlaceAbierto, LeerDatosDeCobro, LeerEnlacePorCodigo,
+    LeerNombreDeMarca, LimiteDelPedido, NuevaPaginaDePago,
+};
 pub use reloj::Reloj;
 pub use separacion::SeparacionDelPedido;

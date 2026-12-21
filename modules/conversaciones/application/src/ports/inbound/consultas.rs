@@ -64,11 +64,13 @@ pub trait ConsultasChats: Send + Sync {
         chat: ConversacionId,
         pagina: VerChat,
     ) -> impl Future<Output = Result<ChatDetalleVista, ErrorChats>> + Send;
-    /// Las personas a las que se les puede pasar un chat: activas y con `chats:atender`.
+    /// Las personas a las que se les puede pasar un chat: activas y con `chats:atender`. Con `chat`, solo las que ven la marca de
+    /// ese chat (un chat que el actor no ve es 404).
     fn asesores(
         &self,
         actor: &Actor,
         empresa: EmpresaId,
+        chat: Option<ConversacionId>,
     ) -> impl Future<Output = Result<Vec<AsesorVista>, ErrorChats>> + Send;
     /// Los textos listos para responder.
     fn respuestas_rapidas(

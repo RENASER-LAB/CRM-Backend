@@ -79,6 +79,10 @@
     {
       "name": "Documentos de IA",
       "description": "Los documentos que consulta la IA (spec 025, RAG): texto o markdown que se trocea, se vuelve vectores (OpenAI `text-embedding-3-small`, 1536 dimensiones, con clave de API) y se entrega solo a los roles que se eligen. Sin roles, nadie lo recibe. Ver y listar piden `documentos:ver`; subir, cambiar roles, archivar, reactivar y reintentar, `documentos:manejar` y la empresa activa. La búsqueda por similitud no es una ruta: la usa el agente en nombre de una persona y filtra por empresa, marca, rol, modelo y estado dentro de la misma consulta. La respuesta nunca devuelve el texto del documento."
+    },
+    {
+      "name": "Página de pago",
+      "description": "Lo que abre quien recibe un enlace de pago, sin sesión (spec 029)."
     }
   ],
   "security": [
@@ -2480,10 +2484,13 @@
         ],
         "operationId": "listarAsesoresChat",
         "summary": "Lista a quienes se les puede pasar un chat",
-        "description": "Pide `chats:ver`. Las personas activas de la empresa con `chats:atender`.",
+        "description": "Pide `chats:ver`. Las personas activas de la empresa con `chats:atender`. Con `chat`, solo las que ven la marca de ese chat: a quien no la ve no se le puede pasar (`pasar` da 422 en `a`). Un chat que quien pide no ve, o que no existe, da 404.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ChatDeAsesores"
           }
         ],
         "responses": {
@@ -2768,7 +2775,7 @@
         ],
         "operationId": "pasarChat",
         "summary": "Pasa el chat a otra persona",
-        "description": "Pide `chats:atender` y la empresa activa (suspendida: 409 `empresa_suspendida`). Solo quien tiene el chat, con una nota obligatoria, a una persona activa con `chats:atender` y nunca a sí mismo (422 con `campo` `a`).",
+        "description": "Pide `chats:atender` y la empresa activa (suspendida: 409 `empresa_suspendida`). Solo quien tiene el chat, con una nota obligatoria, a una persona activa con `chats:atender` que vea la marca del número del chat y nunca a sí mismo (422 con `campo` `a`).",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -11531,6 +11538,376 @@
           }
         }
       }
+    },
+    "/v1/pagar/{codigo}": {
+      "get": {
+        "tags": [
+          "Página de pago"
+        ],
+        "operationId": "verPaginaDePago",
+        "summary": "Qué se cobra en un enlace y cómo pagarlo",
+        "description": "Sin sesión: el código hace de llave. No devuelve datos de la persona ni ids. Los medios, el Yape y las cuentas solo vienen si el estado es `por_pagar`. Un código mal escrito, uno que no existe y el de una empresa suspendida responden el mismo 404. No se guarda en caché.",
+        "parameters": [
+          {
+            "name": "codigo",
+            "in": "path",
+            "required": true,
+            "description": "El código del enlace: 64 hexadecimales. Quien lo tiene puede ver y pagar ese enlace.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "La página en este momento.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaDePago"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/pagar/{codigo}/captura": {
+      "post": {
+        "tags": [
+          "Página de pago"
+        ],
+        "operationId": "subirCapturaDePago",
+        "summary": "Sube la captura de un pago hecho por Yape o transferencia",
+        "description": "Sin sesión. El CUERPO es la imagen (PNG, JPEG o WEBP, hasta 5 MiB) con su `Content-Type`. El pago nace `por_revisar`: una persona del equipo lo aprueba o lo rechaza. Hay una sola captura en revisión por pedido (422 si ya hay otra). Con muchas capturas a la vez en el servicio responde 429. Sin carpeta de archivos configurada: 503 `capturas_no_disponibles`.",
+        "parameters": [
+          {
+            "name": "codigo",
+            "in": "path",
+            "required": true,
+            "description": "El código del enlace: 64 hexadecimales. Quien lo tiene puede ver y pagar ese enlace.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "medio",
+            "in": "query",
+            "required": true,
+            "description": "Uno de los `medios` que ofrece la página.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "yape",
+                "transferencia"
+              ]
+            }
+          },
+          {
+            "name": "monto_centimos",
+            "in": "query",
+            "required": false,
+            "description": "Cuánto pagó, en céntimos. Sin él, lo que la página le cobraba.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Captura recibida, por revisar."
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "429": {
+            "$ref": "#/components/responses/DemasiadasSolicitudes"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/cobros": {
+      "get": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "verCobrosDeEmpresa",
+        "summary": "Con qué cobra toda la empresa sin pasarela",
+        "description": "Pide `marcas:manejar`. Hace falta ver todas las marcas. Los usa la página de pago de las marcas que no tienen los suyos.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Los ajustes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AjustesDeCobro"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "guardarCobrosDeEmpresa",
+        "summary": "Cambia con qué cobra toda la empresa sin pasarela",
+        "description": "Pide `marcas:manejar`. Reemplaza todo lo guardado y deja el antes y el después en la auditoría. `version` es la que devolvió el `GET` (nula la primera vez): si otra persona lo cambió, 409 `cambio_ajeno`. No se ofrece un medio sin sus datos (422).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardarAjustesDeCobro"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Los ajustes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AjustesDeCobro"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/marcas/{marca_id}/cobros": {
+      "get": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "verCobrosDeMarca",
+        "summary": "Con qué cobra una marca sin pasarela",
+        "description": "Pide `marcas:manejar`. Sin nada propio responde vacío y `version` nula: la página de pago usa entonces lo de toda la empresa.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/MarcaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Los ajustes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AjustesDeCobro"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Ventas"
+        ],
+        "operationId": "guardarCobrosDeMarca",
+        "summary": "Cambia con qué cobra una marca sin pasarela",
+        "description": "Pide `marcas:manejar`. Reemplaza todo lo guardado y deja el antes y el después en la auditoría. `version` es la que devolvió el `GET` (nula la primera vez): si otra persona lo cambió, 409 `cambio_ajeno`. No se ofrece un medio sin sus datos (422).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/MarcaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardarAjustesDeCobro"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Los ajustes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AjustesDeCobro"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -11806,6 +12183,16 @@
           "format": "uuid"
         },
         "example": "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9"
+      },
+      "ChatDeAsesores": {
+        "name": "chat",
+        "in": "query",
+        "required": false,
+        "description": "El chat que se quiere pasar (id): la lista trae solo a quienes ven su marca.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
       },
       "LineaFiltro": {
         "name": "linea",
@@ -16153,11 +16540,10 @@
       "RegistrarEnlace": {
         "type": "object",
         "required": [
-          "tipo",
-          "url"
+          "tipo"
         ],
         "additionalProperties": false,
-        "description": "El enlace se crea fuera y aquí solo se anota. `total` y `saldo` no llevan monto; `otro` (por ejemplo, la diferencia) lleva `monto_centimos`, mayor que 0 y sin pasar del total.",
+        "description": "Con `url`, anota un enlace creado fuera. Sin ella, crea el enlace a la página de pago del CRM, que vence con el límite de pago de la inscripción (no acepta `vence_en`). `total` y `saldo` no llevan monto; `otro` (por ejemplo, la diferencia) lleva `monto_centimos`, mayor que 0 y sin pasar del total.",
         "properties": {
           "tipo": {
             "type": "string",
@@ -16175,7 +16561,7 @@
           "url": {
             "type": "string",
             "maxLength": 2000,
-            "description": "Dirección `http` o `https`, sin espacios."
+            "description": "Dirección `http` o `https`, sin espacios, de un enlace creado fuera."
           },
           "enviado": {
             "type": "boolean",
@@ -19734,6 +20120,313 @@
             ],
             "format": "uuid",
             "description": "Cursor de la página que sigue (`despues`); `null` si no hay más."
+          }
+        }
+      },
+      "PaginaDePago": {
+        "type": "object",
+        "required": [
+          "estado",
+          "marca",
+          "concepto",
+          "moneda",
+          "por_pagar_centimos",
+          "vence_en",
+          "medios",
+          "yape",
+          "cuentas"
+        ],
+        "properties": {
+          "estado": {
+            "type": "string",
+            "enum": [
+              "por_pagar",
+              "en_revision",
+              "pagado",
+              "vencido",
+              "anulado"
+            ]
+          },
+          "marca": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` si el pedido junta productos de varias marcas."
+          },
+          "concepto": {
+            "type": "string",
+            "description": "Lo que se compra."
+          },
+          "moneda": {
+            "type": "string",
+            "enum": [
+              "PEN",
+              "USD"
+            ]
+          },
+          "por_pagar_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "description": "0 si no está `por_pagar`."
+          },
+          "vence_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "medios": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "yape",
+                "transferencia"
+              ]
+            }
+          },
+          "yape": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/YapeDeCobro"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cuentas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CuentaDeCobro"
+            }
+          }
+        }
+      },
+      "YapeDeCobro": {
+        "type": "object",
+        "required": [
+          "celular",
+          "titular",
+          "tiene_qr"
+        ],
+        "properties": {
+          "celular": {
+            "type": "string"
+          },
+          "titular": {
+            "type": "string"
+          },
+          "tiene_qr": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CuentaDeCobro": {
+        "type": "object",
+        "required": [
+          "banco",
+          "numero",
+          "interbancario",
+          "titular"
+        ],
+        "properties": {
+          "banco": {
+            "type": "string"
+          },
+          "numero": {
+            "type": "string"
+          },
+          "interbancario": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "El CCI en el Perú."
+          },
+          "titular": {
+            "type": "string"
+          }
+        }
+      },
+      "AjustesDeCobro": {
+        "type": "object",
+        "required": [
+          "yape",
+          "cuentas",
+          "medios",
+          "version"
+        ],
+        "properties": {
+          "yape": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/YapeDeCobro"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cuentas": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "banco",
+                "moneda",
+                "numero",
+                "interbancario",
+                "titular"
+              ],
+              "properties": {
+                "banco": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "moneda": {
+                  "type": "string",
+                  "enum": [
+                    "PEN",
+                    "USD"
+                  ]
+                },
+                "numero": {
+                  "type": "string",
+                  "description": "De 6 a 34 letras o dígitos; se quitan espacios y guiones."
+                },
+                "interbancario": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "El CCI en el Perú."
+                },
+                "titular": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                }
+              }
+            }
+          },
+          "medios": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "yape",
+                "transferencia"
+              ]
+            },
+            "description": "Los medios que se ofrecen, en el orden en que se muestran."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "GuardarAjustesDeCobro": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cuentas",
+          "medios"
+        ],
+        "properties": {
+          "yape": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "celular",
+                  "titular"
+                ],
+                "properties": {
+                  "celular": {
+                    "type": "string",
+                    "description": "9 dígitos que empiezan en 9."
+                  },
+                  "titular": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cuentas": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "banco",
+                "moneda",
+                "numero",
+                "titular"
+              ],
+              "properties": {
+                "banco": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "moneda": {
+                  "type": "string",
+                  "enum": [
+                    "PEN",
+                    "USD"
+                  ]
+                },
+                "numero": {
+                  "type": "string",
+                  "description": "De 6 a 34 letras o dígitos; se quitan espacios y guiones."
+                },
+                "interbancario": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "El CCI en el Perú."
+                },
+                "titular": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                }
+              }
+            }
+          },
+          "medios": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "yape",
+                "transferencia"
+              ]
+            },
+            "description": "Los medios que se ofrecen, en el orden en que se muestran."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "La del `GET`; nula la primera vez."
           }
         }
       }
