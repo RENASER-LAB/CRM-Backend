@@ -822,6 +822,108 @@ CREATE TABLE ia_llamadas (
   resultado text NOT NULL CHECK (resultado IN ('ok', 'error', 'denegada')),
   PRIMARY KEY (empresa_id, ejecucion_id, orden)
 );
+CREATE TABLE materiales (
+  id uuid NOT NULL DEFAULT uuidv7(),
+  empresa_id uuid NOT NULL,
+  marca_id uuid NOT NULL,
+  ruta text NOT NULL,
+  huella text NOT NULL,
+  duracion_ms integer NOT NULL,
+  con_permiso_uso boolean NOT NULL,
+  permiso_vence_en timestamptz,
+  registrado_por uuid NOT NULL,
+  creado_en timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (id),
+  UNIQUE (empresa_id, id),
+  UNIQUE (empresa_id, huella),
+  UNIQUE (empresa_id, marca_id, id)
+);
+CREATE TABLE transcripciones (
+  empresa_id uuid NOT NULL,
+  material_id uuid NOT NULL,
+  palabras jsonb NOT NULL,
+  creado_en timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (empresa_id, material_id)
+);
+CREATE TABLE perfiles_marca (
+  empresa_id uuid NOT NULL,
+  marca_id uuid NOT NULL,
+  publico text NOT NULL,
+  voz text NOT NULL,
+  paleta text NOT NULL,
+  tipografia text NOT NULL,
+  ofertas text NOT NULL,
+  referencias text NOT NULL,
+  version integer NOT NULL,
+  actualizado_por uuid,
+  actualizado_en timestamptz NOT NULL,
+  PRIMARY KEY (empresa_id, marca_id)
+);
+CREATE TABLE producciones (
+  id uuid NOT NULL DEFAULT uuidv7(),
+  empresa_id uuid NOT NULL,
+  marca_id uuid NOT NULL,
+  solicitante_id uuid NOT NULL,
+  modo text NOT NULL CHECK (modo IN ('automatico', 'reels', 'meta_ads', 'tiktok', 'trailer', 'testimonio')),
+  formato text NOT NULL CHECK (formato IN ('vertical', 'retrato', 'cuadrado', 'horizontal')),
+  orden text NOT NULL,
+  duracion_ms integer NOT NULL,
+  presupuesto_tokens bigint,
+  clave text NOT NULL,
+  estado text NOT NULL CHECK (estado IN ('pendiente', 'procesando', 'revision', 'lista', 'fallida', 'cancelada')),
+  etapa text NOT NULL CHECK (etapa IN ('transcribir', 'planear', 'montar', 'controlar', 'revision')),
+  intento smallint NOT NULL,
+  correcciones smallint NOT NULL,
+  pasos smallint NOT NULL,
+  reintentos smallint NOT NULL,
+  tokens bigint NOT NULL,
+  nota text,
+  motivo_fallo text,
+  skill_clave text,
+  skill_version text,
+  ruta_video text,
+  version integer NOT NULL,
+  arriendo_hasta timestamptz,
+  espera_hasta timestamptz,
+  iniciado_en timestamptz,
+  creado_en timestamptz NOT NULL DEFAULT now(),
+  actualizado_en timestamptz NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE (empresa_id, id),
+  UNIQUE (empresa_id, marca_id, id),
+  UNIQUE (empresa_id, solicitante_id, clave)
+);
+CREATE TABLE produccion_materiales (
+  empresa_id uuid NOT NULL,
+  marca_id uuid NOT NULL,
+  produccion_id uuid NOT NULL,
+  material_id uuid NOT NULL,
+  orden smallint NOT NULL,
+  PRIMARY KEY (empresa_id, produccion_id, material_id)
+);
+CREATE TABLE produccion_planes (
+  empresa_id uuid NOT NULL,
+  produccion_id uuid NOT NULL,
+  numero smallint NOT NULL,
+  titulo text NOT NULL,
+  cortes jsonb NOT NULL,
+  con_subtitulos boolean NOT NULL,
+  resultado text NOT NULL CHECK (resultado IN ('plan_invalido', 'plan_aprobado', 'control_fallido', 'control_ok')),
+  problemas jsonb NOT NULL,
+  creado_en timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (empresa_id, produccion_id, numero)
+);
+CREATE TABLE produccion_revisiones (
+  id uuid NOT NULL DEFAULT uuidv7(),
+  empresa_id uuid NOT NULL,
+  produccion_id uuid NOT NULL,
+  revisor_id uuid NOT NULL,
+  decision text NOT NULL CHECK (decision IN ('aprobada', 'devuelta')),
+  nota text,
+  decidida_en timestamptz NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE (empresa_id, id)
+);
 CREATE TABLE archivos (
   id uuid NOT NULL DEFAULT uuidv7(),
   empresa_id uuid NOT NULL,
@@ -1070,6 +1172,28 @@ ALTER TABLE ia_ejecuciones ADD FOREIGN KEY (empresa_id, solicitado_por) REFERENC
 ALTER TABLE ia_llamadas ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
 ALTER TABLE ia_llamadas ADD FOREIGN KEY (empresa_id, ejecucion_id) REFERENCES ia_ejecuciones (empresa_id, id);
 ALTER TABLE ia_llamadas ADD FOREIGN KEY (empresa_id, aprobada_por) REFERENCES membresias (empresa_id, id);
+ALTER TABLE materiales ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
+ALTER TABLE materiales ADD FOREIGN KEY (empresa_id, marca_id) REFERENCES marcas (empresa_id, id);
+ALTER TABLE materiales ADD FOREIGN KEY (registrado_por) REFERENCES usuarios (id);
+ALTER TABLE transcripciones ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
+ALTER TABLE transcripciones ADD FOREIGN KEY (empresa_id, material_id) REFERENCES materiales (empresa_id, id);
+ALTER TABLE perfiles_marca ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
+ALTER TABLE perfiles_marca ADD FOREIGN KEY (empresa_id, marca_id) REFERENCES marcas (empresa_id, id);
+ALTER TABLE perfiles_marca ADD FOREIGN KEY (actualizado_por) REFERENCES usuarios (id);
+ALTER TABLE producciones ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
+ALTER TABLE producciones ADD FOREIGN KEY (empresa_id, marca_id) REFERENCES marcas (empresa_id, id);
+ALTER TABLE producciones ADD FOREIGN KEY (solicitante_id) REFERENCES usuarios (id);
+ALTER TABLE produccion_materiales ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
+ALTER TABLE produccion_materiales ADD FOREIGN KEY (empresa_id, marca_id) REFERENCES marcas (empresa_id, id);
+ALTER TABLE produccion_materiales ADD FOREIGN KEY (empresa_id, produccion_id) REFERENCES producciones (empresa_id, id);
+ALTER TABLE produccion_materiales ADD FOREIGN KEY (empresa_id, material_id) REFERENCES materiales (empresa_id, id);
+ALTER TABLE produccion_materiales ADD FOREIGN KEY (empresa_id, marca_id, produccion_id) REFERENCES producciones (empresa_id, marca_id, id);
+ALTER TABLE produccion_materiales ADD FOREIGN KEY (empresa_id, marca_id, material_id) REFERENCES materiales (empresa_id, marca_id, id);
+ALTER TABLE produccion_planes ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
+ALTER TABLE produccion_planes ADD FOREIGN KEY (empresa_id, produccion_id) REFERENCES producciones (empresa_id, id);
+ALTER TABLE produccion_revisiones ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
+ALTER TABLE produccion_revisiones ADD FOREIGN KEY (empresa_id, produccion_id) REFERENCES producciones (empresa_id, id);
+ALTER TABLE produccion_revisiones ADD FOREIGN KEY (revisor_id) REFERENCES usuarios (id);
 ALTER TABLE archivos ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
 ALTER TABLE archivos ADD FOREIGN KEY (empresa_id, subido_por) REFERENCES membresias (empresa_id, id);
 ALTER TABLE webhooks_recibidos ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
@@ -1088,6 +1212,12 @@ CREATE UNIQUE INDEX ON ia_trabajos (empresa_id, conexion_id) WHERE estado = 'en_
 -- El cobro directo (spec 029) no tiene token; los demás proveedores sí, y no llevan datos de cobro.
 ALTER TABLE integraciones ADD CHECK (CASE WHEN proveedor = 'cobro_directo' THEN tipo_token IS NULL AND secreto_ref IS NULL ELSE tipo_token IS NOT NULL AND secreto_ref IS NOT NULL END);
 ALTER TABLE integraciones ADD CHECK (CASE WHEN proveedor = 'cobro_directo' THEN datos IS NOT NULL AND medios IS NOT NULL AND medios <@ ARRAY['yape', 'transferencia'] ELSE datos IS NULL AND medios IS NULL AND marca_id IS NULL END);
+-- Studios (spec 041): los topes de cada producción y lo que mira su trabajador.
+ALTER TABLE materiales ADD CHECK (duracion_ms > 0);
+ALTER TABLE producciones ADD CHECK (duracion_ms BETWEEN 5000 AND 600000);
+ALTER TABLE producciones ADD CHECK (correcciones BETWEEN 0 AND 2 AND reintentos BETWEEN 0 AND 2);
+ALTER TABLE producciones ADD CHECK (presupuesto_tokens > 0);
+CREATE INDEX ON producciones (creado_en, id) WHERE estado IN ('pendiente', 'procesando');
 CREATE INDEX ON identidades (usuario_id);
 CREATE INDEX ON sesiones (usuario_id);
 CREATE INDEX ON sesiones (empresa_id);
@@ -1191,6 +1321,15 @@ CREATE INDEX ON ia_ejecuciones (empresa_id, trabajo_id);
 CREATE INDEX ON ia_ejecuciones (empresa_id, conexion_id);
 CREATE INDEX ON ia_ejecuciones (empresa_id, solicitado_por);
 CREATE INDEX ON ia_llamadas (empresa_id, aprobada_por);
+CREATE INDEX ON materiales (registrado_por);
+CREATE INDEX ON perfiles_marca (actualizado_por);
+CREATE INDEX ON producciones (solicitante_id);
+CREATE INDEX ON produccion_materiales (empresa_id, marca_id);
+CREATE INDEX ON produccion_materiales (empresa_id, material_id);
+CREATE INDEX ON produccion_materiales (empresa_id, marca_id, produccion_id);
+CREATE INDEX ON produccion_materiales (empresa_id, marca_id, material_id);
+CREATE INDEX ON produccion_revisiones (empresa_id, produccion_id);
+CREATE INDEX ON produccion_revisiones (revisor_id);
 CREATE INDEX ON archivos (empresa_id, subido_por);
 CREATE INDEX ON webhooks_recibidos (empresa_id);
 CREATE INDEX ON auditoria (empresa_id, membresia_id);
@@ -1390,6 +1529,27 @@ CREATE POLICY por_empresa ON ia_ejecuciones USING (empresa_id = NULLIF(current_s
 ALTER TABLE ia_llamadas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ia_llamadas FORCE ROW LEVEL SECURITY;
 CREATE POLICY por_empresa ON ia_llamadas USING (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid) WITH CHECK (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid);
+ALTER TABLE materiales ENABLE ROW LEVEL SECURITY;
+ALTER TABLE materiales FORCE ROW LEVEL SECURITY;
+CREATE POLICY por_empresa ON materiales USING (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid) WITH CHECK (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid);
+ALTER TABLE transcripciones ENABLE ROW LEVEL SECURITY;
+ALTER TABLE transcripciones FORCE ROW LEVEL SECURITY;
+CREATE POLICY por_empresa ON transcripciones USING (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid) WITH CHECK (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid);
+ALTER TABLE perfiles_marca ENABLE ROW LEVEL SECURITY;
+ALTER TABLE perfiles_marca FORCE ROW LEVEL SECURITY;
+CREATE POLICY por_empresa ON perfiles_marca USING (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid) WITH CHECK (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid);
+ALTER TABLE producciones ENABLE ROW LEVEL SECURITY;
+ALTER TABLE producciones FORCE ROW LEVEL SECURITY;
+CREATE POLICY por_empresa ON producciones USING (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid) WITH CHECK (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid);
+ALTER TABLE produccion_materiales ENABLE ROW LEVEL SECURITY;
+ALTER TABLE produccion_materiales FORCE ROW LEVEL SECURITY;
+CREATE POLICY por_empresa ON produccion_materiales USING (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid) WITH CHECK (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid);
+ALTER TABLE produccion_planes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE produccion_planes FORCE ROW LEVEL SECURITY;
+CREATE POLICY por_empresa ON produccion_planes USING (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid) WITH CHECK (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid);
+ALTER TABLE produccion_revisiones ENABLE ROW LEVEL SECURITY;
+ALTER TABLE produccion_revisiones FORCE ROW LEVEL SECURITY;
+CREATE POLICY por_empresa ON produccion_revisiones USING (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid) WITH CHECK (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid);
 ALTER TABLE archivos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE archivos FORCE ROW LEVEL SECURITY;
 CREATE POLICY por_empresa ON archivos USING (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid) WITH CHECK (empresa_id = NULLIF(current_setting('app.empresa_id', true), '')::uuid);

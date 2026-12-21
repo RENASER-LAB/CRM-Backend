@@ -71,6 +71,15 @@ Publicación|1|pide|N|Trabajo en cola
 Trabajo en cola|1|produce|N|Ejecución de IA
 Conversación|1|dispara|N|Ejecución de IA
 Ejecución de IA|1|usa|N|Herramienta
+@studios
+Marca|1|guarda|N|Material
+Material|1|se transcribe en|1|Transcripción
+Marca|1|tiene|1|Perfil creativo
+Marca|1|recibe|N|Producción
+Persona del equipo|1|pide|N|Producción
+Producción|N|usa|N|Material
+Producción|1|prueba|N|Plan de edición
+Producción|1|pasa por|N|Revisión
 @plataforma
 Persona del equipo|1|sube|N|Archivo
 Empresa|1|registra|N|Auditoría

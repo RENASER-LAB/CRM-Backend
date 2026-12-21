@@ -212,6 +212,31 @@ ia_ejecuciones E|Cada vez que trabaja un agente: modelo, costo y resultado.
 ia_llamadas E|Cada herramienta que usó y si tenía permiso.
  ejecucion_id:uuid>ia_ejecuciones;orden:integer;herramienta:text;autorizada:boolean;aprobada_por:uuid?>membresias#Para acciones críticas;resultado:text=ok,error,denegada
  p empresa_id,ejecucion_id,orden
+@studios|Studios|Videos por marca: de la orden y el material al MP4 aprobado (spec 041, aprobado por el dueño el 2026-12-21)
+materiales E|Un video de la carpeta de entrada, con su huella y su permiso de uso. No cambia después de registrarse.
+ marca_id:uuid>marcas;ruta:text#Relativa a la carpeta de su empresa;huella:text#SHA-256 de los bytes: detecta repetidos;duracion_ms:integer;con_permiso_uso:boolean;permiso_vence_en:timestamptz?;registrado_por:uuid>usuarios;creado_en:timestamptz
+ u empresa_id,huella;u empresa_id,marca_id,id
+transcripciones E|Las palabras de un material con sus tiempos. Se hace una sola vez por material.
+ material_id:uuid>materiales;palabras:jsonb;creado_en:timestamptz
+ p empresa_id,material_id
+ x palabras es la salida completa del transcriptor: se guarda y se lee entera, nunca por palabra.
+perfiles_marca E|El perfil creativo de cada marca: público, voz, colores y ofertas.
+ marca_id:uuid>marcas;publico:text;voz:text;paleta:text;tipografia:text;ofertas:text;referencias:text;version:integer#Para que dos personas no se pisen;actualizado_por:uuid?>usuarios;actualizado_en:timestamptz
+ p empresa_id,marca_id
+producciones E|El pedido de un video y, a la vez, su cola de trabajo.
+ marca_id:uuid>marcas;solicitante_id:uuid>usuarios;modo:text=automatico,reels,meta_ads,tiktok,trailer,testimonio;formato:text=vertical,retrato,cuadrado,horizontal;orden:text#Lo que la persona pide;duracion_ms:integer;presupuesto_tokens:bigint?;clave:text#Repetir el pedido no crea otro;estado:text=pendiente,procesando,revision,lista,fallida,cancelada;etapa:text=transcribir,planear,montar,controlar,revision;intento:smallint;correcciones:smallint#Máximo 2;pasos:smallint;reintentos:smallint#Máximo 2;tokens:bigint;nota:text?;motivo_fallo:text?;skill_clave:text?;skill_version:text?;ruta_video:text?#Relativa a la carpeta de salida;version:integer;arriendo_hasta:timestamptz?;espera_hasta:timestamptz?;iniciado_en:timestamptz?;creado_en:timestamptz;actualizado_en:timestamptz
+ u empresa_id,marca_id,id;u empresa_id,solicitante_id,clave
+ x La cola es esta misma tabla, no ia_trabajos: el estado del video y el del trabajo son el mismo dato.
+produccion_materiales E|Qué materiales usa cada producción y en qué orden.
+ marca_id:uuid>marcas;produccion_id:uuid>producciones;material_id:uuid>materiales;orden:smallint
+ p empresa_id,produccion_id,material_id;k empresa_id,marca_id,produccion_id>producciones(empresa_id,marca_id,id);k empresa_id,marca_id,material_id>materiales(empresa_id,marca_id,id)
+ x marca_id se repite para que la base impida usar material de otra marca.
+produccion_planes E|Cada plan de edición del agente y cada control de calidad.
+ produccion_id:uuid>producciones;numero:smallint;titulo:text;cortes:jsonb;con_subtitulos:boolean;resultado:text=plan_invalido,plan_aprobado,control_fallido,control_ok;problemas:jsonb;creado_en:timestamptz
+ p empresa_id,produccion_id,numero
+ x cortes y problemas son la foto del plan tal como se comprobó.
+produccion_revisiones E|Cada vez que se aprueba o se devuelve un video. Se agrega y no se cambia.
+ produccion_id:uuid>producciones;revisor_id:uuid>usuarios;decision:text=aprobada,devuelta;nota:text?;decidida_en:timestamptz
 @plataforma|Plataforma|Piezas de apoyo que usan todos los módulos
 archivos E|Todo archivo subido, una sola vez.
  ruta:text;tipo_mime:text;bytes:bigint;huella:text#Detecta repetidos;subido_por:uuid?>membresias;creado_en:timestamptz
