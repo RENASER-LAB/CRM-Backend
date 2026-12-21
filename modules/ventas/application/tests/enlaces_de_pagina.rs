@@ -241,7 +241,7 @@ async fn pide_permiso_y_ver_la_marca() {
 
 #[tokio::test]
 async fn pasado_el_limite_solo_se_crea_para_cobrar_el_saldo_de_un_pedido_confirmado() {
-    // Aceptación: 029-A1 (dueño, 2026-12-21)
+    // Aceptación: 029-R9 (dueño, 2026-12-21)
     let c = con_pedido().await;
     let ayer = Some(ahora() - Duration::days(1));
     c.0.0.confirmar_para_prueba(c.1);

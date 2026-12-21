@@ -29,21 +29,27 @@ de transferencia que Atención al cliente sube a mano y valida en «Pagos por va
 1. **[029-R1]** Página pública `GET /pagar/{codigo}`: muestra la marca, el evento, el monto que toca pagar (total, saldo o
    separación) en su moneda y los medios que ofrece la empresa. No muestra datos personales: el código es opaco, de un solo
    pedido, y vence. Sin sesión.
-2. **[029-R2]** Cada pasarela se conecta con un mismo **puerto** (`Pasarela`: iniciar el cobro, verificar un aviso,
+- **029-R2 (bloque 2, Niubiz)** Cada pasarela se conecta con un mismo **puerto** (`Pasarela`: iniciar el cobro, verificar un aviso,
    consultar el estado, devolver). Agregar una pasarela es un adaptador nuevo, sin tocar el caso de uso ni la página.
 3. **[029-R3]** Primer bloque, **sin pasarela**: Yape al número de la empresa y transferencia o depósito a sus cuentas, con
    el botón «Ya pagué» para **subir la captura desde la misma página** (tipo real por bytes, tope de tamaño, una captura por
    código cada cierto tiempo). Llega a «Requieren tu revisión» como hoy.
-4. **[029-R4]** Bloques siguientes, **una pasarela por pieza** y siempre en modo de pruebas hasta el visto bueno del dueño:
+- **029-R4 (bloque 2, Niubiz)** Bloques siguientes, **una pasarela por pieza** y siempre en modo de pruebas hasta el visto bueno del dueño:
    primero Niubiz (tarjeta, Yape con código y CIP), después las que el dueño elija.
-5. **[029-R5]** Un aviso de pasarela se acepta solo si su firma es válida **y** el estado se confirma consultando a la
+- **029-R5 (bloque 2, Niubiz)** Un aviso de pasarela se acepta solo si su firma es válida **y** el estado se confirma consultando a la
    pasarela; nunca se registra dos veces (`webhooks_recibidos` y la clave única de `pagos`). Un pago aprobado por pasarela
    confirma la inscripción igual que una captura validada.
 6. **[029-R6]** Cada empresa (o marca) elige qué medios ofrece. Las credenciales van en el gestor de secretos o en variables
    de entorno; la base guarda solo dónde están (`secreto_ref`).
 7. **[029-R7]** Seguridad: lo público tiene tope de pedidos y de tamaño; el código no se adivina; nada de datos de tarjeta en
    el CRM (la pasarela los pide en su propia ventana o campo). Todo con RLS por empresa y su auditoría.
-8. **[029-R8]** El diseño de la página se le muestra al dueño antes de darlo por hecho (regla de diseño del 2026-12-17).
+- **029-R8 (paso de proceso, sin prueba automática)** El diseño de la página se le muestra al dueño antes de darlo por hecho (regla de diseño del 2026-12-17).
+
+9. **[029-R9]** Con la separación pagada (pedido confirmado), el mismo enlace sigue cobrando el saldo después del límite de pago, y
+   se puede crear otro enlace por el saldo. Solo vence el de un pedido abierto (respuesta del dueño, 2026-12-21).
+
+El bloque 1 (este PR) cubre R1, R3, R6, R7 y R9. R2, R4 y R5 son del bloque 2 (Niubiz) y se prueban en su PR; R8 es mostrarle el
+diseño al dueño antes de darlo por hecho.
 
 ## Criterios de éxito
 1. `scripts/verificar.sh` en 0.

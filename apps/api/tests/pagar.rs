@@ -168,6 +168,7 @@ async fn de_crear_el_enlace_a_ver_el_pedido_confirmado() {
 
 #[tokio::test]
 async fn quien_no_tiene_el_codigo_no_ve_nada() {
+    // Aceptación: 029-R7
     // Seguridad: código que no se adivina, empresa suspendida y aislamiento por empresa
     let Some((app, pool)) = app_con_capturas().await else {
         return;
