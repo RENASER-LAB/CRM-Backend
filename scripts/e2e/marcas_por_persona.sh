@@ -85,5 +85,6 @@ probar_marcas_por_persona() {
   cambiar_rol_de_juan "$juan" "$original"; esperar "Juan vuelve al rol en que lo encontró" 200 .rol.id "$original"
 
   esperadas=$(sql_empresa "$LOG" <<<"SELECT count(*) FROM usuarios.auditoria WHERE accion = 'asignar_marcas' AND entidad_id = '$juan';")
-  comprobar "las dos asignaciones que cambiaron algo quedaron en la auditoría" 2 "$esperadas"
+  # Las dos de esta sección más las que dejó antes scripts/e2e/studios.sh (ASIGNACIONES_DE_STUDIOS: asignar y quitar la marca B).
+  comprobar "las asignaciones que cambiaron algo quedaron en la auditoría" "$((2 + ${ASIGNACIONES_DE_STUDIOS:-0}))" "$esperadas"
 }

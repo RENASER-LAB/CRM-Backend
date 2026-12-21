@@ -98,6 +98,19 @@ AGENTE=(CRM_AGENTE_ENCENDIDO=true CRM_AGENTE_INTERVALO_MS=300 CRM_PUENTE_CHATGPT
   CRM_PUENTE_CHATGPT_TOKEN="$TOKEN_PUENTE" CRM_RENDER_URL="$FALSO_RENDER" CRM_TEXTO_CHATGPT_URL="$FALSO_TEXTO"
   CRM_ARCHIVOS_DIR="$ARCHIVOS_E2E" CRM_SESIONES_CHATGPT_DIR="$SESIONES_E2E"
   CRM_EMBEDDINGS_ENCENDIDO=true CRM_IA_CLAVES="$CLAVES_E2E" CRM_EMBEDDINGS_URL="$FALSO_EMBEDDINGS/v1")
+# Studios (spec 041): el trabajador encendido con FFmpeg real, un Whisper de mentira (un script que escribe cuatro palabras) y la
+# IA simulada de los servicios falsos; carpetas nuevas de esta corrida.
+STUDIOS_ENTRADA=$PWD/target/e2e/studios/entrada
+rm -rf "$PWD/target/e2e/studios"
+mkdir -p "$STUDIOS_ENTRADA" "$PWD/target/e2e/studios/salida" "$PWD/target/e2e/studios/trabajo"
+cat >"$PWD/target/e2e/studios/words_falso.py" <<'PY'
+import json, sys
+palabras = [("Hola", 0.0, 0.4), ("bienvenidos", 0.5, 1.1), ("a", 1.2, 1.3), ("Renaser", 1.4, 2.0)]
+open(sys.argv[2], "w").write(json.dumps([{"text": t, "start": a, "end": b} for t, a, b in palabras]))
+PY
+STUDIOS=(CRM_STUDIOS_ENCENDIDO=true CRM_STUDIOS_INTERVALO_MS=300 CRM_STUDIOS_DIR_ENTRADA="$STUDIOS_ENTRADA"
+  CRM_STUDIOS_DIR_SALIDA="$PWD/target/e2e/studios/salida" CRM_STUDIOS_DIR_TRABAJO="$PWD/target/e2e/studios/trabajo"
+  CRM_STUDIOS_WHISPER_PYTHON="$(command -v python3)" CRM_STUDIOS_WHISPER_SCRIPT="$PWD/target/e2e/studios/words_falso.py")
 # El correo va a Mailpit, sin TLS: es el modo «local», que solo acepta un host de loopback.
 CORREO=(CRM_SMTP_MODO=local CRM_SMTP_HOST=127.0.0.1 CRM_SMTP_PUERTO="$SMTP_PUERTO" CRM_SMTP_REMITENTE="CRM Renaser <crm@renaser.pe>")
 # El servicio no arranca con un correo mal configurado: modo local con un host que no es de esta máquina.
@@ -132,7 +145,7 @@ ENTORNO_API=(DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES RUST
   KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend CRM_ORIGENES_CORS=http://localhost:3000
   CRM_KEYCLOAK_INVITACIONES_CLIENTE=crm-invitaciones CRM_KEYCLOAK_INVITACIONES_SECRETO=solo-desarrollo-crm-invitaciones
   CRM_URL_APP=http://localhost:3000
-  "${META[@]}" "${CORREO[@]}" "${AGENTE[@]}" "${PUBLICAR[@]}"
+  "${META[@]}" "${CORREO[@]}" "${AGENTE[@]}" "${PUBLICAR[@]}" "${STUDIOS[@]}"
   CRM_OFERTAS_INTERVALO_MS=500
   CRM_CLAVE_MARCA_PRUEBA=clave-de-prueba-de-la-marca-del-e2e-0123456789 CRM_SALIDA_INTERVALO_MS=500 CRM_GENERADOR_LOCAL=true CRM_RENDER_PAGINAS_URL="$FALSO_PAGINAS")
 env "${ENTORNO_API[@]}" CRM_DIRECCION=127.0.0.1:$PUERTO ./target/debug/crm-api >"$REGISTRO" 2>&1 &
@@ -306,7 +319,7 @@ pedir_como "$JUAN" GET "/v1/empresas/$LOG/usuarios"; esperar "Gerencia ve a las 
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
 esperar "Gerencia no agrega personas (403)" 403 .error.codigo sin_permiso
 echo "Permisos por rol"
-pedir_como "$ROSA" GET /v1/permisos; esperar "el catálogo de permisos (37) lo lee quien tiene sesión" 200 'length' 37
+pedir_como "$ROSA" GET /v1/permisos; esperar "el catálogo de permisos (40) lo lee quien tiene sesión" 200 'length' 40
 pedir_como "" GET /v1/permisos; esperar "el catálogo sin token es 401" 401 .error.codigo no_autenticado
 pedir_como "$JUAN" GET "/v1/empresas/$LOG/roles/$GER/permisos"; esperar "Gerencia lee los permisos de su rol (versión 1)" 200 .version 1
 pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$ADM/permisos" '{"version":1,"permisos":[]}'
@@ -331,7 +344,7 @@ pedir GET "/v1/empresas/$LOG/auditoria?limite=100"
 esperar "admin-plataforma ve la auditoría de los dos módulos" 200 '[.datos[].entidad] | unique | join(",")' "empresa,membresia,rol"
 esperar "la creación, las 5 altas y los 2 cambios de permisos quedaron anotados" 200 '[.datos[] | .accion] | sort | join(",")' "agregar,agregar,agregar,agregar,agregar,cambiar_permisos,cambiar_permisos,crear"
 esperar "lo que hizo Rosa (1 alta y 2 cambios de permisos) lleva su id de persona" 200 "[.datos[] | select(.usuario_id == \"$ROSA_ID\")] | length" 3
-esperar "el primer cambio de permisos de Gerencia dice qué se quitó y qué se agregó" 200 "[.datos[] | select(.accion == \"cambiar_permisos\" and .cambios.despues.permisos_agregados != null) | \"\(.entidad) \(.entidad_id == \"$GER\") \(.cambios.antes.permisos_quitados | join(\"+\")) -> \(.cambios.despues.permisos_agregados | join(\"+\"))\"] | join(\";\")" "rol true anuncios:ver+campanas:ver+documentos:ver+publicaciones:pedir+publicaciones:programar+publicaciones:ver -> personas:manejar"
+esperar "el primer cambio de permisos de Gerencia dice qué se quitó y qué se agregó" 200 "[.datos[] | select(.accion == \"cambiar_permisos\" and .cambios.despues.permisos_agregados != null) | \"\(.entidad) \(.entidad_id == \"$GER\") \(.cambios.antes.permisos_quitados | join(\"+\")) -> \(.cambios.despues.permisos_agregados | join(\"+\"))\"] | join(\";\")" "rol true anuncios:ver+campanas:ver+documentos:ver+publicaciones:pedir+publicaciones:programar+publicaciones:ver+studios:aprobar+studios:ver -> personas:manejar"
 esperar "el segundo, que se le quitó personas:manejar, sin nada agregado" 200 "[.datos[] | select(.accion == \"cambiar_permisos\" and .cambios.despues.permisos_agregados == null) | \"\(.cambios.antes.permisos_quitados | join(\"+\")) \(.cambios.despues | keys | length)\"] | join(\";\")" "personas:manejar 0"
 esperar "todo cambio lleva el id del pedido para cruzarlo con las trazas" 200 '[.datos[] | select(.id_pedido == null)] | length' 0
 esperar "nada de datos personales en lo que cambió" 200 '[.datos[] | tostring | select(test("@renaser"))] | length' 0
@@ -648,6 +661,9 @@ source scripts/e2e/documentos.sh
 probar_agente
 # Ya se comprobaron los seis trabajos de 012. La imagen para 023 necesita el puente antes de agotar su cupo en 022.
 preparar_imagen_para_tres_redes "$ROSA2"
+# Studios (spec 041, scripts/e2e/studios.sh): del material al MP4 aprobado, con FFmpeg real, Whisper y la IA simulados.
+source scripts/e2e/studios.sh
+probar_studios
 # El aviso a Coordinación cuando la IA se detiene (spec 022), con el puente de imágenes sin cupo (scripts/e2e/aviso_ia.sh).
 source scripts/e2e/aviso_ia.sh
 probar_aviso_ia

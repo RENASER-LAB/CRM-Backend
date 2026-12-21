@@ -121,6 +121,12 @@
       "descripcion": "Documentos de la IA con RAG (spec 025): subir texto o markdown que se trocea y se vuelve vectores (OpenAI text-embedding-3-small, 1536, con clave de API leída de un archivo) por un trabajador supervisado; roles que reciben cada documento (sin filas, nadie); búsqueda por similitud con pgvector que filtra por empresa, marca, rol, modelo y estado dentro de la consulta; la búsqueda de texto completo del agente también filtra por el rol de quien pidió; permisos documentos:ver y documentos:manejar; archivar, reactivar y reintentar con auditoría",
       "prueba": "scripts/verificar.sh en 0 (ia-domain, ia-application/tests/documentos.rs, ia-outbound/tests/documentos_pg.rs y rig_embeddings.rs, apps/api/tests/documentos.rs, sentencias.rs y architecture-tests: 025-R1 a 025-R17, con el aislamiento entre empresas y el filtro de rol demostrados fallando) y scripts/e2e.sh en 0 (sección «Documentos de la IA» con el falso de embeddings)",
       "estado": "pasa"
+    },
+    {
+      "id": "F32",
+      "descripcion": "Studios (spec 041): producciones de video por marca: registrar material de la carpeta de entrada de la empresa, pedir una producción idempotente, transcribir con Whisper, planear con el agente, montar con FFmpeg, controlar la calidad, revisar, aprobar o devolver con nota; trabajador supervisado y apagado por defecto; permisos studios:ver, studios:pedir y studios:aprobar",
+      "prueba": "scripts/verificar.sh en 0 (studios-domain, -application, -outbound, -inbound y apps/api/tests/studios.rs: 041-R1 a 041-R14, con el aislamiento entre empresas y marcas y el permiso de uso demostrados fallando) y scripts/e2e.sh en 0 (sección «Studios»: del material al MP4 aprobado)",
+      "estado": "pendiente"
     }
   ]
 }

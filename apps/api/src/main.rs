@@ -44,7 +44,7 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let pool = bd::conectar(&config.url_bd, config.max_conexiones).await?;
     let (avisar, aviso) = watch::channel(false);
     // Quinta tarea: el trabajador de la cola de salida de la spec 024 (recupera registros a medias), si está encendido.
-    let (app, salida) = crm_api::aplicacion_http(
+    let (app, salida) = crm_api::aplicacion_con_studios(
         pool.clone(),
         config.tiempo_pedido,
         config.keycloak.clone(),
@@ -52,6 +52,7 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
         config.invitaciones.clone(),
         (&config.captacion, &config.origenes_cors),
         Some(aviso.clone()),
+        config.studios.clone(),
     )?;
     let escucha = tokio::net::TcpListener::bind(config.direccion).await?;
     tracing::info!(direccion = %config.direccion, modo_correo = ?correo.modo(), agente_encendido = agente.encendido(), ofertas_encendido = config.ofertas.encendido, publicar = ?config.publicar.modo, "crm-backend escuchando");
@@ -66,6 +67,8 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let salidas = crm_api::trabajador_de_salidas(&pool, &salidas, aviso.clone());
     // Séptima: el trabajador que calcula los vectores de los documentos de la IA (spec 025), encendido por defecto.
     let vectores = crm_api::documentos::trabajador_de_vectores(&pool, &config.embeddings, aviso.clone())?;
+    // Octava: el trabajador de Studios (spec 041, apagado por defecto): produce los videos de la cola.
+    let studios = crm_api::trabajador_de_studios(&pool, &config.studios, &config.agente, aviso.clone())?;
     let al_recibir_la_senal = Arc::clone(&avisar);
     tokio::spawn(async move {
         http::senal_de_apagado().await;
@@ -105,7 +108,7 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
                 None => Ok(()),
             }
         };
-        let (servidor, roles, trabajador, publicaciones, ofertas, salida, salidas, vectores) = tokio::join!(
+        let (servidor, roles, trabajador, publicaciones, ofertas, salida, salidas, vectores, studios) = tokio::join!(
             servidor,
             roles,
             trabajador,
@@ -113,8 +116,12 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
             opcional(ofertas),
             opcional(salida),
             opcional(salidas),
-            opcional(vectores)
+            opcional(vectores),
+            opcional(studios)
         );
+        if let Err(e) = studios {
+            tracing::error!(error = %e, "el trabajador de Studios terminó con error o pánico");
+        }
         if let Err(e) = salida {
             tracing::error!(error = %e, "el trabajador de la cola de salida terminó con error o pánico");
         }

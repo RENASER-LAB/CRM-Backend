@@ -187,7 +187,7 @@ pub(crate) fn cola_de_pedidos(
 type ConsultasDeEmpresas = ServicioConsultasEmpresas<LecturaEmpresasPg>;
 type ConsultasDeMarcas = ServicioConsultasMarcas<LecturaMarcasPg, LecturaEmpresasPg>;
 type ConsultasDeUsuarios = ServicioConsultasUsuarios<LecturaUsuariosPg, EmpresasPorApi<ConsultasDeEmpresas>>;
-type Ejecutor = EjecutorIa<
+pub(crate) type Ejecutor = EjecutorIa<
     LecturaIaPg,
     EscrituraConexionesPg,
     EscrituraEjecucionesPg,
@@ -236,18 +236,16 @@ fn cliente(tiempo: Duration) -> Result<ClienteHttp, ErrorClienteHttp> {
     })
 }
 
-/// Arma el arnés completo sobre `pool`: el ejecutor de IA (texto con Rig y la sesión de ChatGPT, imágenes con el puente), los
-/// archivos en disco, `render`, la biblioteca, las marcas y la cola. Cada módulo entra por su adaptador, que a su vez usa la
-/// API pública del otro. Falla si falta el token o la dirección del puente no sirve; no abre ninguna conexión.
-fn armar(pool: &PgPool, config: &ConfigAgente) -> Result<ProcesadorDelAgente, ErrorAgente> {
-    let a = &config.agente;
+/// El ejecutor de IA (texto con Rig y la sesión de ChatGPT, imágenes con el puente) sobre `pool`. Lo comparten el agente de
+/// publicaciones ([`armar`]) y el planificador de Studios: un solo armado. Falla sin token del puente; no abre conexiones.
+pub(crate) fn ejecutor_de_ia(pool: &PgPool, a: &Agente) -> Result<Ejecutor, ErrorAgente> {
     let token = a.puente_token.as_deref().ok_or(ErrorAgente::SinToken)?;
     let mut sesiones = SesionesChatgpt::nuevo(a.dir_sesiones.clone())?;
     if let Some(direccion) = &a.texto_url {
         // Solo pruebas locales y E2E: `config` ya comprobó que la dirección es de esta máquina.
         sesiones = sesiones.con_direccion(direccion);
     }
-    let ejecutor: Ejecutor = EjecutorIa::nuevo(
+    Ok(EjecutorIa::nuevo(
         LecturaIaPg::nuevo(pool.clone()),
         EscrituraConexionesPg::nuevo(pool.clone()),
         EscrituraEjecucionesPg::nuevo(pool.clone()),
@@ -255,7 +253,15 @@ fn armar(pool: &PgPool, config: &ConfigAgente) -> Result<ProcesadorDelAgente, Er
         RigTexto::nuevo(sesiones, a.tiempo_texto),
         PuenteImagen::nuevo(cliente(a.puente_tiempo)?, &a.puente_url, token)?,
         RelojDelSistema,
-    );
+    ))
+}
+
+/// Arma el arnés completo sobre `pool`: el ejecutor de IA (texto con Rig y la sesión de ChatGPT, imágenes con el puente), los
+/// archivos en disco, `render`, la biblioteca, las marcas y la cola. Cada módulo entra por su adaptador, que a su vez usa la
+/// API pública del otro. Falla si falta el token o la dirección del puente no sirve; no abre ninguna conexión.
+fn armar(pool: &PgPool, config: &ConfigAgente) -> Result<ProcesadorDelAgente, ErrorAgente> {
+    let a = &config.agente;
+    let ejecutor = ejecutor_de_ia(pool, a)?;
     let archivos = ServicioComandosArchivos::nuevo(
         EscrituraArchivosPg::nuevo(pool.clone()),
         EscrituraArchivosPg::nuevo(pool.clone()),
