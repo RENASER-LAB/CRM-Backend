@@ -1,15 +1,21 @@
 //! Los ajustes de cobro (029-R6): `GET` y `PUT` de toda la empresa (`…/cobros`) o de una marca (`…/marcas/{m}/cobros`).
 
 use crate::error::a_http;
-use crate::pagina::{CuentaDto, YapeDto};
+use crate::pagina::{CuentaDto, YapeDto, imagen, tipo_declarado};
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::State;
+use axum::extract::rejection::BytesRejection;
+use axum::http::HeaderMap;
+use axum::response::Response;
 use kernel::{EmpresaId, MarcaId};
-use plataforma::http::{ActorActual, ErrorHttp, JsonValido, RutaValida};
+use plataforma::http::{ActorActual, ConsultaValida, ErrorHttp, JsonValido, RutaValida};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
-use ventas_application::{AjustesDeCobro, AjustesDeCobroVista, DatosCuenta, DatosYape, NuevosAjustesDeCobro};
+use ventas_application::{
+    AjustesDeCobro, AjustesDeCobroVista, DatosCuenta, DatosYape, ImagenQr, NuevosAjustesDeCobro,
+};
 
 /// Los ajustes guardados.
 #[derive(Serialize)]
@@ -147,4 +153,79 @@ pub(crate) async fn guardar_de_marca<A: AjustesDeCobro>(
         .guardar_ajustes(&actor, EmpresaId::desde(empresa), marca, d.into())
         .await;
     Ok(Json(v.map_err(a_http)?.into()))
+}
+
+/// La query del `PUT …/cobros/qr`: la versión de los ajustes que se estaba viendo.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct VersionQuery {
+    version: Option<String>,
+}
+
+/// El cuerpo crudo de la imagen y su tipo, como la captura de un pago.
+fn qr_de(
+    cabeceras: &HeaderMap,
+    cuerpo: Result<Bytes, BytesRejection>,
+    version: Option<String>,
+) -> Result<ImagenQr, ErrorHttp> {
+    let bytes = cuerpo.map_err(|_| ErrorHttp::demasiado_grande())?;
+    Ok(ImagenQr {
+        content_type: tipo_declarado(cabeceras),
+        bytes: bytes.to_vec(),
+        version,
+    })
+}
+
+/// `PUT …/cobros/qr`: el QR del Yape de toda la empresa, con [`AjustesDeCobro::subir_qr`].
+pub(crate) async fn subir_qr_de_empresa<A: AjustesDeCobro>(
+    State(ajustes): State<Arc<A>>,
+    ActorActual(actor): ActorActual,
+    RutaValida(empresa): RutaValida<Uuid>,
+    ConsultaValida(q): ConsultaValida<VersionQuery>,
+    cabeceras: HeaderMap,
+    cuerpo: Result<Bytes, BytesRejection>,
+) -> Result<Json<AjustesDto>, ErrorHttp> {
+    let qr = qr_de(&cabeceras, cuerpo, q.version)?;
+    let v = ajustes
+        .subir_qr(&actor, EmpresaId::desde(empresa), None, qr)
+        .await;
+    Ok(Json(v.map_err(a_http)?.into()))
+}
+
+/// `PUT …/marcas/{m}/cobros/qr`: el QR del Yape de una marca, con [`AjustesDeCobro::subir_qr`].
+pub(crate) async fn subir_qr_de_marca<A: AjustesDeCobro>(
+    State(ajustes): State<Arc<A>>,
+    ActorActual(actor): ActorActual,
+    RutaValida((empresa, marca)): RutaValida<(Uuid, Uuid)>,
+    ConsultaValida(q): ConsultaValida<VersionQuery>,
+    cabeceras: HeaderMap,
+    cuerpo: Result<Bytes, BytesRejection>,
+) -> Result<Json<AjustesDto>, ErrorHttp> {
+    let qr = qr_de(&cabeceras, cuerpo, q.version)?;
+    let marca = Some(MarcaId::desde(marca));
+    let v = ajustes
+        .subir_qr(&actor, EmpresaId::desde(empresa), marca, qr)
+        .await;
+    Ok(Json(v.map_err(a_http)?.into()))
+}
+
+/// `GET …/cobros/qr`: la imagen del QR de toda la empresa, con [`AjustesDeCobro::ver_qr`].
+pub(crate) async fn ver_qr_de_empresa<A: AjustesDeCobro>(
+    State(ajustes): State<Arc<A>>,
+    ActorActual(actor): ActorActual,
+    RutaValida(empresa): RutaValida<Uuid>,
+) -> Result<Response, ErrorHttp> {
+    let v = ajustes.ver_qr(&actor, EmpresaId::desde(empresa), None).await;
+    Ok(imagen(v.map_err(a_http)?))
+}
+
+/// `GET …/marcas/{m}/cobros/qr`: la imagen del QR de una marca, con [`AjustesDeCobro::ver_qr`].
+pub(crate) async fn ver_qr_de_marca<A: AjustesDeCobro>(
+    State(ajustes): State<Arc<A>>,
+    ActorActual(actor): ActorActual,
+    RutaValida((empresa, marca)): RutaValida<(Uuid, Uuid)>,
+) -> Result<Response, ErrorHttp> {
+    let marca = Some(MarcaId::desde(marca));
+    let v = ajustes.ver_qr(&actor, EmpresaId::desde(empresa), marca).await;
+    Ok(imagen(v.map_err(a_http)?))
 }

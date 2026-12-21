@@ -125,7 +125,7 @@ impl LeerNombreDeMarca for Marcas {
 /// La página completa: ver y subir la captura sobre el mismo almacén.
 struct Pagina {
     almacen: Arc<ConEnlace>,
-    consulta: ServicioPaginaDePago<Compartido, EmpresaDoble, Cobros, Marcas, RelojFijo>,
+    consulta: ServicioPaginaDePago<Compartido, EmpresaDoble, Cobros, Marcas, RelojFijo, CapturasMem>,
     comando: ServicioCapturasDePagina<Compartido, EmpresaDoble, Cobros, CapturasMem, RelojFijo>,
 }
 
@@ -191,6 +191,7 @@ async fn pagina_con(
             Cobros(cobros.clone()),
             Marcas,
             RelojFijo,
+            CapturasMem::default(),
         ),
         comando: ServicioCapturasDePagina::nuevo(
             enlaces(),

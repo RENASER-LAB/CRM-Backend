@@ -7,13 +7,15 @@ use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::IntoResponse;
+use axum::http::{HeaderName, HeaderValue};
+use axum::response::{IntoResponse, Response};
 use plataforma::http::{ConsultaValida, ErrorHttp};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use time::OffsetDateTime;
 use ventas_application::{
-    CapturaDePagina, CapturaPublica, CuentaVista, ErrorServicioVentas, PaginaPublica, PaginaVista, YapeVista,
+    CapturaDePagina, CapturaPublica, CapturaVista, CuentaVista, ErrorServicioVentas, PaginaPublica,
+    PaginaVista, YapeVista,
 };
 
 /// Lo que se responde a quien abre la página.
@@ -143,4 +145,29 @@ pub(crate) fn tipo_declarado(cabeceras: &HeaderMap) -> String {
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_owned()
+}
+
+/// Responde una imagen guardada con su tipo, sin que el navegador adivine otro ni la guarde en caché. La comparten el QR de la página y
+/// el de los ajustes.
+pub(crate) fn imagen(c: CapturaVista) -> Response {
+    let cabeceras = [
+        (header::CONTENT_TYPE, HeaderValue::from_static(c.mime)),
+        (
+            HeaderName::from_static("x-content-type-options"),
+            HeaderValue::from_static("nosniff"),
+        ),
+        (
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        ),
+    ];
+    (StatusCode::OK, cabeceras, c.bytes).into_response()
+}
+
+/// `GET /v1/pagar/{codigo}/qr`: la imagen del QR de Yape, con [`PaginaPublica::qr`], solo mientras se puede pagar con Yape.
+pub(crate) async fn qr<P: PaginaPublica>(
+    State(pagina): State<Arc<P>>,
+    Path(codigo): Path<String>,
+) -> Result<Response, ErrorHttp> {
+    Ok(imagen(pagina.qr(&codigo).await.map_err(publico)?))
 }

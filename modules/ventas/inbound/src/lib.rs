@@ -90,6 +90,18 @@ pub fn rutas_de_cobros<A: AjustesDeCobro + 'static>(ajustes: Arc<A>) -> Router {
             "/v1/empresas/{empresa_id}/marcas/{marca_id}/cobros",
             get(cobros::ver_de_marca::<A>).put(cobros::guardar_de_marca::<A>),
         )
+        .route(
+            "/v1/empresas/{empresa_id}/cobros/qr",
+            get(cobros::ver_qr_de_empresa::<A>)
+                .put(cobros::subir_qr_de_empresa::<A>)
+                .layer(DefaultBodyLimit::max(MAX_BYTES_CAPTURA)),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/marcas/{marca_id}/cobros/qr",
+            get(cobros::ver_qr_de_marca::<A>)
+                .put(cobros::subir_qr_de_marca::<A>)
+                .layer(DefaultBodyLimit::max(MAX_BYTES_CAPTURA)),
+        )
         .with_state(ajustes)
 }
 
@@ -111,6 +123,7 @@ where
         .with_state(capturas);
     Router::new()
         .route("/v1/pagar/{codigo}", get(pagina::ver::<P>))
+        .route("/v1/pagar/{codigo}/qr", get(pagina::qr::<P>))
         .with_state(pagina)
         .merge(plataforma::http::con_tope_a_la_vez(subir, CAPTURAS_A_LA_VEZ))
 }

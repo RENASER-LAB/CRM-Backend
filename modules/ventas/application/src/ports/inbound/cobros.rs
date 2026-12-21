@@ -1,7 +1,7 @@
 //! Puerto de entrada de los ajustes de cobro (029-R6): con qué cobra cada marca sin pasarela.
 
 use crate::use_cases::ErrorServicioVentas;
-use crate::vista::AjustesDeCobroVista;
+use crate::vista::{AjustesDeCobroVista, CapturaVista};
 use kernel::{Actor, EmpresaId, MarcaId};
 use std::future::Future;
 
@@ -50,4 +50,27 @@ pub trait AjustesDeCobro: Send + Sync {
         marca: Option<MarcaId>,
         ajustes: NuevosAjustesDeCobro,
     ) -> impl Future<Output = Result<AjustesDeCobroVista, ErrorServicioVentas>> + Send;
+    /// Pone la imagen del QR al Yape guardado (PNG, JPEG o WEBP), con la versión que se vio, y devuelve los ajustes como quedan.
+    fn subir_qr(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        marca: Option<MarcaId>,
+        qr: ImagenQr,
+    ) -> impl Future<Output = Result<AjustesDeCobroVista, ErrorServicioVentas>> + Send;
+    /// La imagen del QR guardado, para verla en los ajustes.
+    fn ver_qr(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        marca: Option<MarcaId>,
+    ) -> impl Future<Output = Result<CapturaVista, ErrorServicioVentas>> + Send;
+}
+
+/// La imagen del QR que sube el Administrador, con la versión de los ajustes que estaba viendo.
+#[derive(Debug, Clone)]
+pub struct ImagenQr {
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+    pub version: Option<String>,
 }

@@ -9,8 +9,8 @@ pub mod vista;
 pub use ports::inbound::{
     AjustesDeCobro, CambiosProducto, CapturaDePagina, CapturaPublica, ComandosVentas, ConsultasVentas,
     DatosCuenta, DatosEnlace, DatosEnlaceDePagina, DatosPago, DatosPagoConCaptura, DatosPedido,
-    DatosProducto, DatosReembolso, DatosYape, EnlacesDePagina, MontoDelEnlace, NuevosAjustesDeCobro,
-    PaginaPublica, Revision,
+    DatosProducto, DatosReembolso, DatosYape, EnlacesDePagina, ImagenQr, MontoDelEnlace,
+    NuevosAjustesDeCobro, PaginaPublica, Revision,
 };
 pub use use_cases::{
     ErrorServicioVentas, ServicioAjustesDeCobro, ServicioCapturasDePagina, ServicioComandosVentas,
