@@ -49,7 +49,7 @@ where
     R: Reloj,
 {
     /// Comprueba permiso, marcas y límite, y guarda el enlace con el pedido bloqueado. El límite se pregunta antes, fuera de la
-    /// transacción (ARCH-06). Un enlace que nacería vencido o de un pedido anulado no se crea.
+    /// transacción (ARCH-06). Un enlace de un pedido anulado, o que nacería vencido sin la separación pagada, no se crea.
     async fn crear_enlace_de_pagina(
         &self,
         actor: &Actor,
@@ -70,16 +70,21 @@ where
         let items = self.almacen.items_de(empresa, pedido).await?;
         let vence_en = self.limites.limite_de_pago(empresa, &items).await?;
         let ahora = self.reloj.ahora();
-        if vence_en.is_some_and(|limite| ahora > limite) {
-            return Err(ErrorVentas::dato("enlace", "ya pasó el límite de pago de la inscripción").into());
-        }
         let codigo = self.paginas.codigo()?;
         let url = self.paginas.direccion(&codigo);
         let cambio = self
             .almacen
             .sobre_pedido(&Autor::equipo(actor), empresa, objetivo, move |c, id| {
-                if c.pedido.estado() == EstadoPedido::Anulado {
-                    return Err(ErrorVentas::dato("pedido", "está anulado"));
+                match c.pedido.estado() {
+                    EstadoPedido::Anulado => return Err(ErrorVentas::dato("pedido", "está anulado")),
+                    // Con la separación pagada (confirmado) el saldo se cobra también pasado el límite.
+                    EstadoPedido::Abierto if vence_en.is_some_and(|limite| ahora > limite) => {
+                        return Err(ErrorVentas::dato(
+                            "enlace",
+                            "ya pasó el límite de pago de la inscripción",
+                        ));
+                    }
+                    EstadoPedido::Abierto | EstadoPedido::Confirmado => {}
                 }
                 let enlace = EnlacePago::nuevo(monto_del_enlace(c, d.monto)?, c.pedido.total(), &url)?;
                 Ok(Cambio::EnlaceRegistrado {

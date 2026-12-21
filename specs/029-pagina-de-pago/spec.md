@@ -63,5 +63,9 @@ de transferencia que Atención al cliente sube a mano y valida en «Pagos por va
    de pago de la inscripción.
 5. **Columna `marca_id` en `integraciones` (2026-12-20):** además de las 2 columnas aprobadas, se suma la marca, con clave
    foránea compuesta a `empresas.marcas`. Vacía = sirve para toda la empresa (como las conexiones de Meta). El diseño no la tenía.
+7. **Separación pagada y límite vencido (2026-12-21):** el mismo enlace sigue sirviendo para pagar el saldo. Solo vence el de un
+   pedido abierto; uno confirmado (ya pagó la separación) sigue cobrando, y también se le puede crear un enlace nuevo por el saldo.
+8. **Quién cambia el Yape y las cuentas (2026-12-21):** quien tiene `marcas:manejar`, sin permiso nuevo y con auditoría del antes y
+   el después. Lo de toda la empresa solo lo cambia quien ve todas sus marcas.
 6. **Dónde se monta:** sobre `feature/integracion-landings` (023 + 024 + 025), que trae la única tabla
    `integraciones.integraciones`; en ventas, la migración 0005.

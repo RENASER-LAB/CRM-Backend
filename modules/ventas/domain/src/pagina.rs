@@ -89,7 +89,8 @@ pub struct PaginaDePago {
 impl PaginaDePago {
     /// Decide la página. Toca pagar lo que falta del enlace, sin pasar del saldo del pedido: un enlace por el total, con la
     /// separación ya pagada, cobra solo el resto. Anulado manda sobre todo; pagado y en revisión, sobre vencido: a quien ya
-    /// pagó no se le dice que venció. Justo en el límite aún no vence, como en [`Cobro::estado`].
+    /// pagó no se le dice que venció. Solo vence un pedido abierto: el confirmado ya pagó su separación y sigue pagando el saldo con el
+    /// mismo enlace después del límite (dueño, 2026-12-21). Justo en el límite aún no vence, como en [`Cobro::estado`].
     pub fn calcular(
         s: SituacionDelEnlace,
         cobro: &Cobro,
@@ -107,7 +108,7 @@ impl PaginaDePago {
             EstadoPagina::Pagado
         } else if s.por_revisar {
             EstadoPagina::EnRevision
-        } else if s.vence_en.is_some_and(|limite| ahora > limite) {
+        } else if s.pedido == EstadoPedido::Abierto && s.vence_en.is_some_and(|limite| ahora > limite) {
             EstadoPagina::Vencido
         } else {
             EstadoPagina::PorPagar

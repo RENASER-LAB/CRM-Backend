@@ -153,3 +153,22 @@ fn el_codigo_tiene_una_sola_forma_y_no_sale_en_las_trazas() {
         assert!(CodigoDePago::desde_texto(malo).is_none(), "{malo}");
     }
 }
+
+#[test]
+fn con_la_separacion_pagada_el_saldo_se_paga_aunque_pase_el_limite() {
+    // Aceptación: 029-A1 (dueño, 2026-12-21)
+    let confirmado = SituacionDelEnlace {
+        vence_en: limite_pasado(),
+        pedido: EstadoPedido::Confirmado,
+        ..enlace(PRECIO)
+    };
+    assert_eq!(
+        ver(confirmado, &[yape_validado(1, 14_000)]),
+        (EstadoPagina::PorPagar, 14_000)
+    );
+    let abierto = SituacionDelEnlace {
+        pedido: EstadoPedido::Abierto,
+        ..confirmado
+    };
+    assert_eq!(ver(abierto, &[yape_validado(1, 10_000)]).0, EstadoPagina::Vencido);
+}
