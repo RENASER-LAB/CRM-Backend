@@ -2,6 +2,7 @@
   "realm": "crm",
   "enabled": true,
   "displayName": "Renaser",
+  "accessTokenLifespan": 1800,
   "loginTheme": "crm",
   "emailTheme": "crm",
   "internationalizationEnabled": true,
