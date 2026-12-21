@@ -161,33 +161,30 @@ const TOPES: &[(&str, usize)] = &[
     ("POST /v1/empresas/{id}/publicaciones/pedidos", 15),
     ("GET /v1/empresas/{id}/publicaciones", 7),
     ("GET /v1/empresas/{id}/publicaciones/{publicacion}", 10),
-    // Studios (spec 041), medido con una persona ya enlazada. Las lecturas (11) suman a los 7 de leer la empresa y reconocer a la
-    // persona los 4 de las marcas que ve (como publicaciones). Pedir (21) suma leer la marca, los materiales y su transacción de
-    // escritura con la auditoría; cancelar (16), aprobar y devolver (17, con su revisión) cargan la producción y la guardan; el
-    // perfil (16) guarda con versión; leer el perfil (15) suma la comprobación de que la marca existe (4). Registrar un material mide hasta rechazar la ruta (422): ahí se detiene antes de medir el video y antes de guardar nada (sí lee
-    // la empresa y las marcas).
-    ("POST /v1/empresas/{id}/studios/producciones", 21),
-    ("GET /v1/empresas/{id}/studios/producciones", 11),
-    ("GET /v1/empresas/{id}/studios/producciones/{produccion}", 11),
-    ("POST /v1/empresas/{id}/studios/materiales", 11),
-    ("GET /v1/empresas/{id}/studios/materiales", 11),
-    ("PUT /v1/empresas/{id}/studios/marcas/{marca}/perfil", 16),
-    ("GET /v1/empresas/{id}/studios/marcas/{marca}/perfil", 15),
-    (
-        "GET /v1/empresas/{id}/studios/producciones/{produccion}/video",
-        11,
-    ),
+    // Studios (spec 041), medido con una persona ya enlazada. Desde #119 la membresía trae sus marcas y quien ve todas no gasta el viaje
+    // a usuarios: las lecturas bajan a 7 (reconocer a la persona, leer la empresa y la página). Pedir (17) suma leer la marca, los
+    // materiales y su transacción de escritura con la auditoría; cancelar (12), aprobar y devolver (13, con su revisión) cargan la
+    // producción y la guardan; el perfil (12) guarda con versión; leerlo (11) suma comprobar que la marca existe (4). Registrar un
+    // material mide hasta rechazar la ruta (422): ahí se detiene antes de medir el video y antes de guardar nada.
+    ("POST /v1/empresas/{id}/studios/producciones", 17),
+    ("GET /v1/empresas/{id}/studios/producciones", 7),
+    ("GET /v1/empresas/{id}/studios/producciones/{produccion}", 7),
+    ("POST /v1/empresas/{id}/studios/materiales", 7),
+    ("GET /v1/empresas/{id}/studios/materiales", 7),
+    ("PUT /v1/empresas/{id}/studios/marcas/{marca}/perfil", 12),
+    ("GET /v1/empresas/{id}/studios/marcas/{marca}/perfil", 11),
+    ("GET /v1/empresas/{id}/studios/producciones/{produccion}/video", 7),
     (
         "POST /v1/empresas/{id}/studios/producciones/{produccion}/cancelar",
-        16,
+        12,
     ),
     (
         "POST /v1/empresas/{id}/studios/producciones/{produccion}/aprobar",
-        17,
+        13,
     ),
     (
         "POST /v1/empresas/{id}/studios/producciones/{produccion}/devolver",
-        17,
+        13,
     ),
     // Cómo va un pedido, medido: 7 como listar (reconocer a la persona, leer la empresa y leer el trabajo de la cola de IA, cada
     // lectura en su transacción de empresa) y, desde la spec 019, 4 más por las marcas que ve la persona: 11.
