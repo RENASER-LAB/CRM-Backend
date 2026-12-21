@@ -113,17 +113,20 @@ pub async fn transaccion_de(
     Ok(tx)
 }
 
-/// Traduce un error de SQLx: sin conexión o sin tiempo es «no disponible» (se puede reintentar); lo demás es interno.
+/// Traduce un error de SQLx: sin conexión o sin tiempo es «no disponible» (se puede reintentar); lo demás es interno. El 503
+/// no dice su causa, así que la pasajera se anota aquí: sin eso no se distingue una base detenida de un bloqueo mutuo (issue
+/// #70). La interna la anota quien arma el 500 (`ErrorHttp`).
 pub fn error_almacen(e: sqlx::Error) -> ErrorAlmacen {
-    match e {
-        sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::Io(_) => {
-            ErrorAlmacen::NoDisponible
-        }
-        sqlx::Error::Database(ref d) if d.code().is_some_and(|c| es_pasajero(&c)) => {
-            ErrorAlmacen::NoDisponible
-        }
-        otro => ErrorAlmacen::Interno(otro.to_string()),
+    let codigo = e.as_database_error().and_then(|d| d.code());
+    let pasajera = match &e {
+        sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::Io(_) => true,
+        _ => codigo.as_deref().is_some_and(es_pasajero),
+    };
+    if !pasajera {
+        return ErrorAlmacen::Interno(e.to_string());
     }
+    tracing::warn!(error = %e, codigo = codigo.as_deref(), "la base no respondió: se puede reintentar");
+    ErrorAlmacen::NoDisponible
 }
 
 /// ¿El código de PostgreSQL es de una falla pasajera, que se arregla reintentando? Consulta cortada por tiempo

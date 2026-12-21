@@ -252,6 +252,11 @@ async fn un_telefono_o_correo_repetido_es_409_y_no_deja_ninguna_fila() {
 #[tokio::test]
 async fn el_mismo_telefono_a_la_vez_deja_un_solo_contacto() {
     // Aceptación: 015-A2
+    // Si un pedido sale con 503, la salida de la prueba dice por qué (issue #70): con la base detenida más de 3 s es lo esperado.
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing_subscriber::filter::LevelFilter::WARN)
+        .with_test_writer()
+        .try_init();
     let Some((app, pool)) = app().await else { return };
     let e = equipo(&app).await;
     let mut tareas = tokio::task::JoinSet::new();
