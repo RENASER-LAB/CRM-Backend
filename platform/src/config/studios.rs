@@ -216,10 +216,27 @@ mod pruebas {
 
     #[test]
     fn studios_se_enciende_con_la_variable_y_rechaza_ceros_y_basura() {
+        let encendido = [
+            ("CRM_STUDIOS_ENCENDIDO", "true"),
+            ("CRM_STUDIOS_WHISPER_PYTHON", "/usr/bin/python3"),
+            ("CRM_STUDIOS_WHISPER_SCRIPT", "words.py"),
+        ];
+        assert!(Studios::leer(&con(&encendido)).unwrap().encendido);
+        // Encendido sin Whisper no arranca y dice cuál variable falta.
+        assert!(matches!(
+            Studios::leer(&con(&[("CRM_STUDIOS_ENCENDIDO", "true")])),
+            Err(ErrorConfig::Falta("CRM_STUDIOS_WHISPER_PYTHON"))
+        ));
+        assert!(matches!(
+            Studios::leer(&con(&[
+                ("CRM_STUDIOS_ENCENDIDO", "true"),
+                ("CRM_STUDIOS_WHISPER_PYTHON", "/usr/bin/python3")
+            ])),
+            Err(ErrorConfig::Falta("CRM_STUDIOS_WHISPER_SCRIPT"))
+        ));
         assert!(
-            Studios::leer(&con(&[("CRM_STUDIOS_ENCENDIDO", "true")]))
-                .unwrap()
-                .encendido
+            Studios::leer(&con(&[("CRM_STUDIOS_ARRIENDO_S", "100")])).is_err(),
+            "el arriendo no cubre montar"
         );
         assert!(Studios::leer(&con(&[("CRM_STUDIOS_ENCENDIDO", "quiza")])).is_err());
         assert!(Studios::leer(&con(&[("CRM_STUDIOS_ARRIENDO_S", "0")])).is_err());
