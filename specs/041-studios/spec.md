@@ -59,8 +59,16 @@ PC de edición remota. Cada uno va en su propia spec. La pantalla del CRM va en 
    (`CRM_TIEMPO_PEDIDO_MS`, 10 s por defecto) menos un segundo: un video que no se mide a tiempo se rechaza con un mensaje claro
    (503). Con Studios apagado no se ejecuta FFmpeg y registrar un material responde 503 con el motivo.
 10. El video se sirve entero desde memoria: tope de 256 MiB y 2 descargas a la vez. Servirlo por partes (HTTP Range) queda para otra spec.
-6. Las cinco skills quedan `aprobada` para probar en local. La aprobación real es del dueño, y Studios sale apagado hasta entonces.
-7. La huella es la de los bytes del archivo (SHA-256, igual que `sha256sum`): el mismo archivo no se registra dos veces; el mismo video en otro contenedor o con otros metadatos es otro archivo.
+11. Las cinco skills quedan `aprobada` para probar en local. La aprobación real es del dueño, y Studios sale apagado hasta entonces.
+12. La huella es la de los bytes del archivo (SHA-256, igual que `sha256sum`): el mismo archivo no se registra dos veces; el mismo video en otro contenedor o con otros metadatos es otro archivo.
+13. El tope de tokens de IA que fija la persona (`presupuesto_tokens`) se aplica en el procesador, antes de cada llamada a la IA: al
+    alcanzarlo la producción falla con motivo. No llega al planificador (`Encargo`, de la pieza de montaje, no lo lleva) y no limita
+    lo que gasta un solo plan.
+14. Entre comprobar que un material está dentro de la carpeta de entrada y abrirlo hay una carrera (un enlace simbólico cambiado en
+    medio). Es aceptable solo mientras escriba en la carpeta de entrada el operador del servicio; si la escribe un tercero hay que
+    abrir el archivo por descriptor (`openat2`) o copiarlo antes de usarlo.
+15. Una base local que ya corrió la 0001 anterior de `studios` (antes de la clave por persona, la marca en `produccion_materiales` y la
+    columna `reintentos`) hay que recrearla: esa migración aún no está en main y se editó en su lugar.
 
 ## Criterios de éxito
 1. `scripts/verificar.sh` en 0.
