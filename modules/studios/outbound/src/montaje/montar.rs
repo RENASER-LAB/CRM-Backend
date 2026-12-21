@@ -8,7 +8,7 @@ use super::filtros::{
     lista_concat, nombre_intermedio, tramos,
 };
 use super::proceso::{CarpetaTemporal, arg, bloqueante, ejecutar};
-use super::sonda::{hay_cuadros, sondear};
+use super::sonda::sondear;
 use super::{ConfigMontaje, subtitulos};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -20,8 +20,8 @@ use uuid::Uuid;
 /// Cuánto puede pasarse un corte del final de la pista de video del material, en milisegundos (redondeo de cuadros).
 const MARGEN_CORTE_MS: u32 = 100;
 
-/// Bytes de disco que se calcula que pide cada segundo del video final: el intermedio casi sin pérdida (x264 crf 12) más el MP4.
-const BYTES_POR_SEGUNDO: u64 = 8 * 1024 * 1024;
+/// Bytes de disco que se calcula que pide cada segundo del video final: el intermedio casi sin pérdida (x264 crf 12) más el MP4; en el peor caso medido salieron 17,7 MB por segundo.
+const BYTES_POR_SEGUNDO: u64 = 20 * 1024 * 1024;
 /// Margen fijo de espacio libre, además de la estimación.
 const MARGEN_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -38,7 +38,8 @@ fn leer_libre(salida: &str) -> Option<u64> {
 }
 
 /// Comprueba que la carpeta del destino tenga espacio para montar `duracion_ms` (con `df`, sin crates ni `unsafe`). Si no hay,
-/// es [`ErrorPaso::Invalido`] con un mensaje claro: reintentar no crea espacio. Si `df` no responde se sigue (solo se avisa).
+/// es [`ErrorPaso::Servicio`] (el espacio puede liberarse, así que se reintenta) y la traza dice cuánto faltaba. Si `df` no
+/// responde se sigue (solo se avisa).
 async fn comprobar_espacio(carpeta: &Path, duracion_ms: u64) -> Result<(), ErrorPaso> {
     let a_crear = carpeta.to_path_buf();
     bloqueante(move || std::fs::create_dir_all(a_crear)).await?;
@@ -53,9 +54,14 @@ async fn comprobar_espacio(carpeta: &Path, duracion_ms: u64) -> Result<(), Error
         _ => None,
     };
     match libre {
-        Some(libre) if libre < espacio_necesario(duracion_ms) => Err(ErrorPaso::Invalido(
-            "no hay espacio libre en disco para montar este video",
-        )),
+        Some(libre) if libre < espacio_necesario(duracion_ms) => {
+            tracing::warn!(
+                libre,
+                necesario = espacio_necesario(duracion_ms),
+                "no hay espacio libre en disco para montar"
+            );
+            Err(ErrorPaso::Servicio)
+        }
         Some(_) => Ok(()),
         None => {
             tracing::warn!("no se pudo medir el espacio libre del disco de montaje");
@@ -146,12 +152,7 @@ async fn renderizar(
             .exito
         {
             tracing::warn!(corte = i, "FFmpeg no pudo renderizar un corte");
-            // Un corte sin cuadros en su material no se arregla repitiendo: es inválido, no un fallo del servicio.
-            return Err(if hay_cuadros(config, ruta, corte.inicio_ms).await? {
-                ErrorPaso::Servicio
-            } else {
-                ErrorPaso::Invalido("un corte no tiene cuadros en el video de su material")
-            });
+            return Err(ErrorPaso::Servicio);
         }
     }
     let lista = carpeta.join(ARCHIVO_LISTA);
@@ -220,6 +221,13 @@ mod pruebas {
         assert_eq!(espacio_necesario(0), MARGEN_BYTES);
         assert_eq!(espacio_necesario(60_000), 60 * BYTES_POR_SEGUNDO + MARGEN_BYTES);
         assert_eq!(espacio_necesario(u64::MAX), u64::MAX);
+    }
+
+    /// La estimación cubre lo medido en el peor caso (17,7 MB por segundo de video) con margen.
+    #[test]
+    fn la_estimacion_cubre_el_peor_caso_medido() {
+        let por_segundo = espacio_necesario(1000) - MARGEN_BYTES;
+        assert!(por_segundo >= 17_700_000, "{por_segundo} bytes por segundo");
     }
 
     /// Se lee el número que imprime `df` y se rechaza lo que no lo es.
