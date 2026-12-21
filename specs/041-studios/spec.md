@@ -35,11 +35,14 @@ Una persona da una orden desde el celular, elige la marca y recibe un video edit
 | `reels` | Editor profesional | `reels` |
 | `meta_ads` | Estratega Meta Ads | `meta_ads` |
 | `tiktok` | Estratega TikTok | `tiktok` |
-| `trailer`, `testimonio` | Director cinematográfico | `cine` |
+| `trailer` | Director cinematográfico | `cine` |
+| `testimonio` | Director de testimonios de Escuela Renaser | `testimonio` |
 
 ## Fuera de esta spec
 DaVinci Resolve, Higgsfield y micronovelas con IA, la sincronización con Drive y los 10 TB, métricas de Meta y TikTok, el instructor y la
 PC de edición remota. Cada uno va en su propia spec. La pantalla del CRM va en el repositorio del frontend.
+Tampoco entra la corrección de nombres propios en los subtítulos (RENASER, Kelin, Darren, Paraíso RENASER, Arequipa): sería un glosario por
+marca dentro del perfil creativo (R12), que el montaje aplicaría al texto de los subtítulos. No va en las skills.
 
 ## Decisiones por confirmar con el dueño
 1. El montaje corre en el mismo equipo que el servicio, apagado por defecto (`CRM_STUDIOS_ENCENDIDO`). Así no hace falta una identidad nueva para
