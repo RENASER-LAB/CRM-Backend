@@ -233,6 +233,21 @@ where
     }
 }
 
+impl<G: GuardarCampanas, L, P, F, X: Entorno, E, A> ServicioPublico<G, L, P, F, X, E, A> {
+    /// La portada aprobada se sirvió con la marca de prueba: el paso «Se abrió» queda comprobado (issue #99). Solo la primera
+    /// vez tras aprobar, así una recarga no llena la auditoría. La llama `pagina`.
+    async fn anotar_apertura(&self, empresa: EmpresaId, campana: CampanaId) -> Result<(), ErrorAlmacen> {
+        let ahora = self.entorno.ahora();
+        self.guardar
+            .comprobar(&Autor::sistema(), empresa, campana, &Comprobacion::Abrio, ahora)
+            .await
+            .map_err(|e| match e {
+                crate::ports::ErrorGuardar::Almacen(e) => e,
+                _ => ErrorAlmacen::Interno("No se pudo registrar la apertura de la página.".into()),
+            })
+    }
+}
+
 impl<G, L, P, F, X, E, A> PaginasPublicas for ServicioPublico<G, L, P, F, X, E, A>
 where
     G: GuardarCampanas,
@@ -307,12 +322,14 @@ where
         let nativo = campanas_domain::sitio::activo(ruta).is_some();
         let recurso = nativo || campanas_domain::sitio::pasivo(ruta).is_some();
         let mut esperado = None;
+        let mut por_marca = false;
         let (empresa, campana, ensayo) = if let Some((e, c)) = self.ubicar_publica(codigo).await? {
             (e, c, false)
         } else if let Some(marca) = prueba {
             let Some((e, c, _)) = self.validar_prueba(marca, codigo).await? else {
                 return Ok(None);
             };
+            por_marca = true;
             (e, c, true)
         } else if let (true, Some(p), Some(h)) = (recurso, permiso, host) {
             let Some(a) = AmbitoDePrueba::de_codigo(&self.clave_prueba, p, h, &base, ahora) else {
@@ -361,6 +378,12 @@ where
             return Ok(None);
         };
         let subida = landing.montaje.is_some();
+        // Con dominio propio, la visita tiene que llegar desde ese dominio (`sitio.rs`), no desde el enlace del CRM.
+        let abrir = por_marca
+            && ruta == "index.html"
+            && landing.datos.dominio_url.is_none()
+            && landing.pagina_aprobada()
+            && !landing.abierta_tras_aprobar();
         let recurso = if let Some(m) = landing.montaje {
             if ruta == "fragmento" {
                 return Ok(None);
@@ -372,6 +395,9 @@ where
         } else {
             self.archivos.recurso(bytes, tipo, ruta)
         };
+        if abrir && recurso.is_some() {
+            self.anotar_apertura(empresa, campana).await?;
+        }
         Ok(recurso.map(|(bytes, tipo)| PaginaPublica {
             subida,
             bytes,

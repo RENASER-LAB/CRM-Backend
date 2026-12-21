@@ -7545,7 +7545,7 @@
         ],
         "operationId": "comprobar",
         "summary": "Marca una comprobación del paso 6",
-        "description": "Pide `campanas:manejar`. `abrio`: el CRM comprueba que sirve la página aprobada en su link (con dominio propio, 409). `meta`: «Ya lo vi en Meta». Con las tres, la landing queda Publicada.",
+        "description": "Pide `campanas:manejar`. `abrio`: confirma la visita que el CRM anotó al servir la página aprobada con el enlace de prueba; sin esa visita, o con dominio propio, 409. `meta`: «Ya lo vi en Meta». Con las tres, la landing queda Publicada.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -12120,7 +12120,7 @@
         "name": "clave",
         "in": "path",
         "required": true,
-        "description": "La comprobación del paso 6: `abrio` (el CRM comprueba su link) o `meta` («Ya lo vi en Meta»).",
+        "description": "La comprobación del paso 6: `abrio` (la visita con el enlace de prueba) o `meta` («Ya lo vi en Meta»).",
         "schema": {
           "type": "string",
           "enum": [

@@ -54,6 +54,12 @@ impl VistaLanding {
     pub fn pagina_aprobada(&self) -> bool {
         self.archivo.is_some() && self.archivo_aprobado == self.archivo && self.aprobada_en.is_some()
     }
+
+    /// ¿Se abrió la página vigente después de aprobarla? Lo usan [`pasos_de`], la portada pública (que solo anota la primera
+    /// visita) y el comando «Se abrió».
+    pub fn abierta_tras_aprobar(&self) -> bool {
+        matches!((self.abrio_en, self.aprobada_en), (Some(t), Some(a)) if self.pagina_aprobada() && t >= a)
+    }
 }
 
 /// Calcula los pasos; `pixel_de_cuenta` es el Pixel por defecto de la cuenta que anuncia.
@@ -64,7 +70,7 @@ pub fn pasos_de(c: &VistaCampana, l: &VistaLanding, pixel_de_cuenta: bool) -> Pa
     let aprobada = l.pagina_aprobada();
     let despues = |t: Option<time::OffsetDateTime>| matches!((t, l.aprobada_en), (Some(t), Some(a)) if aprobada && t >= a);
     let comprobaciones = Comprobaciones {
-        abrio: despues(l.abrio_en),
+        abrio: l.abierta_tras_aprobar(),
         meta: despues(l.meta_visto_en),
         prueba: despues(l.prueba_en),
     };
