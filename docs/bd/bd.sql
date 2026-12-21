@@ -112,10 +112,13 @@ CREATE TABLE membresia_marcas (
 CREATE TABLE integraciones (
   id uuid NOT NULL DEFAULT uuidv7(),
   empresa_id uuid NOT NULL,
-  proveedor text NOT NULL CHECK (proveedor IN ('meta', 'tiktok')),
-  tipo_token text NOT NULL CHECK (tipo_token IN ('bisu', 'usuario', 'tiktok_usuario')),
+  proveedor text NOT NULL CHECK (proveedor IN ('meta', 'tiktok', 'cobro_directo')),
+  tipo_token text CHECK (tipo_token IN ('bisu', 'usuario', 'tiktok_usuario')),
   id_externo text NOT NULL,
-  secreto_ref text NOT NULL,
+  secreto_ref text,
+  marca_id uuid,
+  datos jsonb,
+  medios text[],
   conectada_por uuid NOT NULL,
   estado text NOT NULL CHECK (estado IN ('activa', 'por_renovar', 'vencida', 'revocada')),
   expira_en timestamptz,
@@ -887,6 +890,7 @@ ALTER TABLE membresia_marcas ADD FOREIGN KEY (empresa_id) REFERENCES empresas (i
 ALTER TABLE membresia_marcas ADD FOREIGN KEY (empresa_id, membresia_id) REFERENCES membresias (empresa_id, id);
 ALTER TABLE membresia_marcas ADD FOREIGN KEY (empresa_id, marca_id) REFERENCES marcas (empresa_id, id);
 ALTER TABLE integraciones ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
+ALTER TABLE integraciones ADD FOREIGN KEY (empresa_id, marca_id) REFERENCES marcas (empresa_id, id);
 ALTER TABLE integraciones ADD FOREIGN KEY (empresa_id, conectada_por) REFERENCES membresias (empresa_id, id);
 ALTER TABLE cuentas_anuncios ADD FOREIGN KEY (empresa_id) REFERENCES empresas (id);
 ALTER TABLE cuentas_anuncios ADD FOREIGN KEY (empresa_id, integracion_id) REFERENCES integraciones (empresa_id, id);
@@ -1081,6 +1085,9 @@ ALTER TABLE ia_rutas ADD CHECK (tarea <> 'embeddings' OR metodo = 'clave_api');
 ALTER TABLE conexiones_ia ADD CHECK (metodo = 'clave_api' OR proveedor = 'openai');
 CREATE UNIQUE INDEX ON ia_rutas (empresa_id, tarea, marca_id, orden) NULLS NOT DISTINCT;
 CREATE UNIQUE INDEX ON ia_trabajos (empresa_id, conexion_id) WHERE estado = 'en_curso';
+-- El cobro directo (spec 029) no tiene token; los demás proveedores sí, y no llevan datos de cobro.
+ALTER TABLE integraciones ADD CHECK (CASE WHEN proveedor = 'cobro_directo' THEN tipo_token IS NULL AND secreto_ref IS NULL ELSE tipo_token IS NOT NULL AND secreto_ref IS NOT NULL END);
+ALTER TABLE integraciones ADD CHECK (CASE WHEN proveedor = 'cobro_directo' THEN datos IS NOT NULL AND medios IS NOT NULL AND medios <@ ARRAY['yape', 'transferencia'] ELSE datos IS NULL AND medios IS NULL AND marca_id IS NULL END);
 CREATE INDEX ON identidades (usuario_id);
 CREATE INDEX ON sesiones (usuario_id);
 CREATE INDEX ON sesiones (empresa_id);
@@ -1090,6 +1097,7 @@ CREATE INDEX ON membresias (empresa_id, rol_id);
 CREATE INDEX ON invitaciones (empresa_id, rol_id);
 CREATE INDEX ON invitaciones (empresa_id, invitado_por);
 CREATE INDEX ON membresia_marcas (empresa_id, marca_id);
+CREATE INDEX ON integraciones (empresa_id, marca_id);
 CREATE INDEX ON integraciones (empresa_id, conectada_por);
 CREATE INDEX ON cuentas_anuncios (empresa_id, integracion_id);
 CREATE INDEX ON canales (empresa_id, marca_id);

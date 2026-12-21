@@ -33,9 +33,10 @@ membresia_marcas E|Qué marcas ve cada persona (ABAC).
  membresia_id:uuid>membresias;marca_id:uuid>marcas
  p empresa_id,membresia_id,marca_id
 @canales|Canales|Redes sociales, números de WhatsApp, cuentas de anuncios y sus autorizaciones
-integraciones E|La autorización de cada empresa en Meta o TikTok: con ella se publica y se leen métricas.
- proveedor:text=meta,tiktok;tipo_token:text=bisu,usuario,tiktok_usuario#bisu: el token de Meta para socios tecnológicos, no caduca;id_externo:text#Cartera de negocio en Meta o cuenta en TikTok;secreto_ref:text#Dónde está guardado el token. El token nunca va en la base;conectada_por:uuid>membresias;estado:text=activa,por_renovar,vencida,revocada;expira_en:timestamptz?#Vacío si no caduca;verificada_en:timestamptz?#Meta pide revisar el token al menos una vez al día;conectada_en:timestamptz
+integraciones E|La autorización de cada empresa en Meta o TikTok (con ella se publica y se leen métricas) y su cobro directo: el Yape y las cuentas de cada marca.
+ proveedor:text=meta,tiktok,cobro_directo;tipo_token:text?=bisu,usuario,tiktok_usuario#bisu: el token de Meta para socios tecnológicos, no caduca. Vacío solo en cobro_directo;id_externo:text#Cartera de negocio en Meta, cuenta en TikTok, o la marca (o «empresa») en cobro_directo;secreto_ref:text?#Dónde está guardado el token. El token nunca va en la base. Vacío solo en cobro_directo;marca_id:uuid?>marcas#Solo cobro_directo. Vacío si sirve a toda la empresa;datos:jsonb?#Solo cobro_directo: el Yape y las cuentas, datos públicos;medios:text[]?#Solo cobro_directo: los medios que ofrece (yape, transferencia);conectada_por:uuid>membresias;estado:text=activa,por_renovar,vencida,revocada;expira_en:timestamptz?#Vacío si no caduca;verificada_en:timestamptz?#Meta pide revisar el token al menos una vez al día;conectada_en:timestamptz
  u empresa_id,proveedor,id_externo
+ x cobro_directo (spec 029, aprobado por el dueño el 2026-12-21) no tiene token: tipo_token y secreto_ref van vacíos solo ahí y son obligatorios en los demás. datos, medios y marca_id son solo de cobro_directo.
 cuentas_anuncios E|La cuenta de Meta o TikTok que paga los anuncios. Su marca sale de sus canales.
  integracion_id:uuid?>integraciones;plataforma:text=meta,tiktok;nombre:text;id_externo:text;estado:text=conectada,desconectada
  u plataforma,id_externo
