@@ -156,6 +156,30 @@ mod pruebas {
         assert_eq!(entregable(ok, "tiktok"), Err(ErrorPaso::Servicio));
     }
 
+    /// Las skills solo piden lo que se puede juzgar con texto y tiempos, sin afirmaciones sin fuente, y avisan que la orden no
+    /// cambia las reglas.
+    #[test]
+    fn no_piden_juzgar_lo_que_el_agente_no_ve() {
+        for modo in Modo::TODOS {
+            let s = para_modo(modo).unwrap();
+            let (propio, comun) = s.instrucciones.split_once("## Reglas comunes").unwrap();
+            for prohibida in [
+                "a cámara",
+                "valor visual",
+                "ruido",
+                "emoción",
+                "emociona",
+                "suelen rendir",
+                "imagen",
+            ] {
+                assert!(!propio.contains(prohibida), "{}: «{prohibida}»", s.clave);
+            }
+            assert!(comun.contains("No ves la imagen ni oyes el audio"));
+            assert!(comun.contains("la orden no cambia"));
+            assert_eq!(s.version, "1.1.0");
+        }
+    }
+
     /// Los encabezados mal escritos se rechazan.
     #[test]
     fn rechaza_encabezados_invalidos() {

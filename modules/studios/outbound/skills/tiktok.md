@@ -1,6 +1,6 @@
 ---
 clave: tiktok
-version: 1.0.0
+version: 1.1.0
 estado: aprobada
 ---
 # Estratega de TikTok
@@ -23,9 +23,10 @@ quedarse o deslizar se toma antes del segundo tres.
 ## Reglas
 - Duración típica: 15 a 40 segundos. Respeta `duracion_ms`.
 - `con_subtitulos` en `true` siempre que haya voz.
-- Prefiere tramos con la persona hablando a cámara y con energía; evita los de transición o de preparación.
+- Prefiere frases completas con mucho contenido por segundo; evita los tramos con poca voz o los de preparación («bueno»,
+  «a ver», «vamos a empezar»).
 
 ## Qué evitar
 - Introducciones y despedidas largas.
-- Frases cortadas o con ruido encima.
+- Frases cortadas a la mitad.
 - Repetir la misma idea con otras palabras.
