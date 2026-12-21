@@ -9,6 +9,8 @@ use uuid::Uuid;
 
 /// Cuántas correcciones automáticas admite una producción (041-R9).
 pub const MAX_CORRECCIONES: u8 = 2;
+/// Cuántas veces se reintenta un paso que falló por un servicio o por tiempo antes de fallar la producción.
+pub const MAX_REINTENTOS: u8 = 2;
 /// Largo máximo de la orden y de la nota de devolución, en caracteres.
 pub const MAX_ORDEN: usize = 4000;
 /// Duración pedida: entre 5 segundos y 10 minutos.
@@ -139,6 +141,8 @@ pub struct ProduccionGuardada {
     pub intento: u16,
     pub correcciones: u8,
     pub pasos: u16,
+    /// Reintentos gastados por fallas de servicio o de tiempo de un paso (hasta [`MAX_REINTENTOS`]).
+    pub reintentos: u8,
     pub tokens: u64,
     pub nota: Option<String>,
     pub motivo_fallo: Option<String>,
@@ -177,10 +181,13 @@ impl Produccion {
                 motivo: format!("entre {DURACION_MIN_MS} y {DURACION_MAX_MS}"),
             });
         }
-        if datos.presupuesto_tokens == Some(0) {
+        if datos
+            .presupuesto_tokens
+            .is_some_and(|v| v == 0 || i64::try_from(v).is_err())
+        {
             return Err(ErrorProduccion::Dato {
                 campo: "presupuesto_tokens",
-                motivo: "debe ser mayor que cero".into(),
+                motivo: "debe estar entre 1 y 9 223 372 036 854 775 807".into(),
             });
         }
         datos.materiales.sort();
@@ -198,6 +205,7 @@ impl Produccion {
             intento: 0,
             correcciones: 0,
             pasos: 0,
+            reintentos: 0,
             tokens: 0,
             nota: None,
             motivo_fallo: None,
@@ -218,68 +226,103 @@ impl Produccion {
         &self.g
     }
 
+    /// El id de la producción.
     pub fn id(&self) -> Uuid {
         self.g.datos.id
     }
+    /// La empresa dueña.
     pub fn empresa(&self) -> EmpresaId {
         self.g.datos.empresa
     }
+    /// La marca para la que se produce.
     pub fn marca(&self) -> MarcaId {
         self.g.datos.marca
     }
+    /// El estado visible (041-R3).
     pub fn estado(&self) -> Estado {
         self.g.estado
     }
+    /// La etapa del trabajador en la que va, para retomarla.
     pub fn etapa(&self) -> Etapa {
         self.g.etapa
     }
+    /// El modo: elige el agente y su skill.
     pub fn modo(&self) -> Modo {
         self.g.datos.modo
     }
+    /// El formato del video final.
     pub fn formato(&self) -> Formato {
         self.g.datos.formato
     }
+    /// La orden de la persona, ya recortada (es dato, nunca instrucción).
     pub fn orden(&self) -> &str {
         &self.g.datos.orden
     }
+    /// La duración pedida, en milisegundos.
     pub fn duracion_ms(&self) -> u32 {
         self.g.datos.duracion_ms
     }
+    /// Los ids de los materiales del pedido, ordenados.
     pub fn materiales(&self) -> &[Uuid] {
         &self.g.datos.materiales
     }
+    /// La persona que lo pidió.
     pub fn solicitante(&self) -> Uuid {
         self.g.datos.solicitante
     }
+    /// La versión para no pisar un cambio ajeno.
     pub fn version(&self) -> i32 {
         self.g.version
     }
+    /// Cuántas veces la tomó un trabajador.
     pub fn intento(&self) -> u16 {
         self.g.intento
     }
+    /// Las correcciones automáticas gastadas (máximo 2).
     pub fn correcciones(&self) -> u8 {
         self.g.correcciones
     }
+    /// Los reintentos gastados por fallas de un servicio o de tiempo.
+    pub fn reintentos(&self) -> u8 {
+        self.g.reintentos
+    }
+    /// Los pasos dados, contra el tope.
     pub fn pasos(&self) -> u16 {
         self.g.pasos
     }
+    /// Los tokens de IA gastados.
     pub fn tokens(&self) -> u64 {
         self.g.tokens
     }
+    /// El tope de tokens de IA que fijó la persona, si lo hizo.
     pub fn presupuesto_tokens(&self) -> Option<u64> {
         self.g.datos.presupuesto_tokens
     }
+    /// La nota de la última devolución.
     pub fn nota(&self) -> Option<&str> {
         self.g.nota.as_deref()
     }
+    /// Por qué falló, en palabras cortas.
     pub fn motivo_fallo(&self) -> Option<&str> {
         self.g.motivo_fallo.as_deref()
     }
+    /// La ruta del MP4 montado, relativa a la carpeta de salida.
     pub fn ruta_video(&self) -> Option<&str> {
         self.g.ruta_video.as_deref()
     }
+    /// Cuándo empezó a procesarse, para el tope de tiempo.
     pub fn iniciado_en(&self) -> Option<OffsetDateTime> {
         self.g.iniciado_en
+    }
+
+    /// ¿Es el mismo pedido que `otra`? Compara persona, marca, modo, formato, orden, duración, presupuesto y materiales (no el id,
+    /// la clave ni la hora). Decide si repetir una clave idempotente es un reintento o un pedido distinto (041-R1).
+    pub fn es_el_mismo_pedido(&self, otra: &Self) -> bool {
+        let (a, b) = (&self.g.datos, &otra.g.datos);
+        (a.empresa, a.marca, a.solicitante, a.modo, a.formato)
+            == (b.empresa, b.marca, b.solicitante, b.modo, b.formato)
+            && (&a.orden, a.duracion_ms, a.presupuesto_tokens, &a.materiales)
+                == (&b.orden, b.duracion_ms, b.presupuesto_tokens, &b.materiales)
     }
 
     /// Error de transición con el estado actual y lo que se intentó.
@@ -321,6 +364,7 @@ impl Produccion {
         self.g.etapa = Etapa::Planear;
         self.g.correcciones = 0;
         self.g.pasos = 0;
+        self.g.reintentos = 0;
         self.g.iniciado_en = None;
         self.g.ruta_video = None;
         Ok(())
@@ -374,6 +418,18 @@ impl Produccion {
         }
         self.g.estado = Estado::Fallida;
         self.g.motivo_fallo = Some(motivo.chars().take(200).collect());
+        Ok(())
+    }
+
+    /// Gasta un reintento (un servicio falló o se pasó el tiempo de un paso); falla si ya se usaron [`MAX_REINTENTOS`].
+    pub fn reintentar(&mut self) -> Result<(), ErrorProduccion> {
+        if self.g.estado != Estado::Procesando {
+            return Err(self.no_admite("reintentar"));
+        }
+        if self.g.reintentos >= MAX_REINTENTOS {
+            return Err(ErrorProduccion::SinCorrecciones);
+        }
+        self.g.reintentos += 1;
         Ok(())
     }
 
@@ -433,6 +489,47 @@ mod pruebas {
     }
 
     #[test]
+    fn un_presupuesto_que_no_cabe_en_un_bigint_o_es_cero_se_rechaza() {
+        for malo in [0, u64::MAX, (i64::MAX as u64) + 1] {
+            let mut d = datos();
+            d.presupuesto_tokens = Some(malo);
+            assert!(matches!(
+                Produccion::nueva(d),
+                Err(ErrorProduccion::Dato {
+                    campo: "presupuesto_tokens",
+                    ..
+                })
+            ));
+        }
+        let mut d = datos();
+        d.presupuesto_tokens = Some(i64::MAX as u64);
+        assert!(Produccion::nueva(d).is_ok());
+    }
+
+    #[test]
+    fn dos_pedidos_son_el_mismo_solo_si_coinciden_persona_marca_y_datos() {
+        let a = Produccion::nueva(datos()).unwrap();
+        let mut d = datos();
+        d.id = Uuid::from_u128(77);
+        d.clave = "otra".into();
+        assert!(
+            a.es_el_mismo_pedido(&Produccion::nueva(d).unwrap()),
+            "el id y la clave no cuentan"
+        );
+        for cambio in [
+            |d: &mut DatosProduccion| d.orden = "Otra orden".into(),
+            |d: &mut DatosProduccion| d.marca = MarcaId::desde(Uuid::from_u128(88)),
+            |d: &mut DatosProduccion| d.solicitante = Uuid::from_u128(99),
+            |d: &mut DatosProduccion| d.materiales = vec![Uuid::from_u128(10)],
+            |d: &mut DatosProduccion| d.duracion_ms = 40_000,
+        ] {
+            let mut d = datos();
+            cambio(&mut d);
+            assert!(!a.es_el_mismo_pedido(&Produccion::nueva(d).unwrap()));
+        }
+    }
+
+    #[test]
     fn aprobar_y_devolver_solo_desde_revision() {
         let mut p = procesando();
         assert!(p.aprobar().is_err());
@@ -462,6 +559,18 @@ mod pruebas {
         p.corregir().unwrap();
         p.corregir().unwrap();
         assert_eq!(p.corregir(), Err(ErrorProduccion::SinCorrecciones));
+    }
+
+    #[test]
+    fn los_reintentos_son_dos_como_maximo_y_devolver_los_pone_en_cero() {
+        let mut p = procesando();
+        p.reintentar().unwrap();
+        p.reintentar().unwrap();
+        assert_eq!(p.reintentos(), 2);
+        assert!(p.reintentar().is_err());
+        p.enviar_a_revision("e/p/1.mp4".into()).unwrap();
+        p.devolver("otra vez").unwrap();
+        assert_eq!(p.reintentos(), 0);
     }
 
     #[test]

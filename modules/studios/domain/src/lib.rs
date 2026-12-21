@@ -13,5 +13,5 @@ pub use plan::{
 };
 pub use produccion::{
     DURACION_MAX_MS, DURACION_MIN_MS, DatosProduccion, ErrorProduccion, Estado, Etapa, MAX_CORRECCIONES,
-    MAX_MATERIALES, MAX_ORDEN, Produccion, ProduccionGuardada,
+    MAX_MATERIALES, MAX_ORDEN, MAX_REINTENTOS, Produccion, ProduccionGuardada,
 };

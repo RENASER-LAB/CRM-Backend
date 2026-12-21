@@ -110,30 +110,39 @@ impl Material {
         self.con_permiso_uso && self.permiso_vence_en.is_none_or(|v| ahora < v)
     }
 
+    /// El id de la producción.
     pub fn id(&self) -> Uuid {
         self.id
     }
+    /// La empresa dueña.
     pub fn empresa(&self) -> EmpresaId {
         self.empresa
     }
+    /// La marca para la que se produce.
     pub fn marca(&self) -> MarcaId {
         self.marca
     }
+    /// La ruta relativa a la carpeta de entrada de la empresa.
     pub fn ruta(&self) -> &RutaRelativa {
         &self.ruta
     }
+    /// La huella SHA-256 del archivo, en minúsculas.
     pub fn huella(&self) -> &str {
         &self.huella
     }
+    /// La duración pedida, en milisegundos.
     pub fn duracion_ms(&self) -> u32 {
         self.duracion_ms
     }
+    /// Si tiene permiso de uso (sin vencer, ver `uso_vigente`).
     pub fn con_permiso_uso(&self) -> bool {
         self.con_permiso_uso
     }
+    /// Cuándo vence el permiso de uso, si vence.
     pub fn permiso_vence_en(&self) -> Option<OffsetDateTime> {
         self.permiso_vence_en
     }
+    /// La persona que lo registró.
     pub fn registrado_por(&self) -> Uuid {
         self.registrado_por
     }
