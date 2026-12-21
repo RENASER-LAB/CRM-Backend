@@ -112,6 +112,7 @@ pub type PaginaDePago = ServicioPaginaDePago<
     CobrosDeIntegraciones<CobrosPg>,
     NombresDeMarcas<ConsultasDeMarcas>,
     RelojDelSistema,
+    CapturasDeVentas,
 >;
 
 /// Recibir la captura desde la página de pago.
@@ -128,6 +129,7 @@ pub type AjustesDeVentas = ServicioAjustesDeCobro<
     CobrosDeMarcas,
     EmpresasPorApi<ConsultasDeEmpresas>,
     MarcasVisiblesDeUsuarios<PersonasConMarcas>,
+    CapturasDeVentas,
 >;
 
 /// Las piezas de la página de pago (spec 029), con los ajustes de cobro: crear el enlace (con sesión), verla y subir la captura (públicas).
@@ -154,6 +156,7 @@ pub fn pagina_de_ventas(
             CobrosDeMarcas(pool.clone()),
             empresas_por_api(),
             MarcasVisiblesDeUsuarios(personas_con_marcas(pool, empresas)),
+            capturas(pool, dir_archivos.clone()),
         )),
         enlaces: Arc::new(ServicioEnlacesDePagina::nuevo(
             almacen(),
@@ -169,6 +172,7 @@ pub fn pagina_de_ventas(
             cobros(),
             NombresDeMarcas(Arc::clone(marcas)),
             RelojDelSistema,
+            capturas(pool, dir_archivos.clone()),
         )),
         capturas: Arc::new(ServicioCapturasDePagina::nuevo(
             almacen(),

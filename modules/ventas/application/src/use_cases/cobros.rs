@@ -3,30 +3,34 @@
 
 use super::acceso::{decidir, marcas_del_actor, persona_del_equipo};
 use super::error::ErrorServicioVentas;
-use crate::ports::inbound::{AjustesDeCobro, DatosCuenta, NuevosAjustesDeCobro};
-use crate::ports::outbound::{AlmacenDeCobros, CambioDeCobro, ConsultaEmpresa, LeerMarcasVisibles};
-use crate::vista::{AjustesDeCobroVista, CuentaDeAjustes, CuentaVista, YapeVista};
+use crate::ports::inbound::{AjustesDeCobro, DatosCuenta, ImagenQr, NuevosAjustesDeCobro};
+use crate::ports::outbound::{
+    AlmacenDeCapturas, AlmacenDeCobros, CambioDeCobro, ConsultaEmpresa, LeerMarcasVisibles,
+};
+use crate::vista::{AjustesDeCobroVista, CapturaVista, CuentaDeAjustes, CuentaVista, YapeVista};
 use kernel::{Actor, Autor, EmpresaId, MarcaId, MarcasVisibles, Permiso};
-use ventas_domain::{CuentaBancaria, CuentaYape, DatosDeCobro, ErrorVentas, MedioCobro, Moneda};
+use ventas_domain::{Captura, CuentaBancaria, CuentaYape, DatosDeCobro, ErrorVentas, MedioCobro, Moneda};
 
-/// Los ajustes de cobro, genéricos sobre su almacén, empresas y las marcas que se ven (DIP).
-pub struct ServicioAjustesDeCobro<A, E, V> {
+/// Los ajustes de cobro, genéricos sobre su almacén, empresas, las marcas que se ven y dónde se guarda la imagen del QR (DIP).
+pub struct ServicioAjustesDeCobro<A, E, V, K> {
     almacen: A,
     empresas: E,
     marcas: V,
+    imagenes: K,
 }
 
-impl<A, E, V> ServicioAjustesDeCobro<A, E, V>
+impl<A, E, V, K> ServicioAjustesDeCobro<A, E, V, K>
 where
     E: ConsultaEmpresa,
     V: LeerMarcasVisibles,
 {
     /// Arma el servicio con sus puertos de salida; lo compone `apps/api`.
-    pub fn nuevo(almacen: A, empresas: E, marcas: V) -> Self {
+    pub fn nuevo(almacen: A, empresas: E, marcas: V, imagenes: K) -> Self {
         Self {
             almacen,
             empresas,
             marcas,
+            imagenes,
         }
     }
 
@@ -102,11 +106,12 @@ fn vista(datos: &DatosDeCobro, version: Option<String>) -> AjustesDeCobroVista {
     }
 }
 
-impl<A, E, V> AjustesDeCobro for ServicioAjustesDeCobro<A, E, V>
+impl<A, E, V, K> AjustesDeCobro for ServicioAjustesDeCobro<A, E, V, K>
 where
     A: AlmacenDeCobros,
     E: ConsultaEmpresa,
     V: LeerMarcasVisibles,
+    K: AlmacenDeCapturas,
 {
     /// Comprueba el acceso y lee lo guardado para esa marca, sin lo que heredaría de la empresa.
     async fn ver_ajustes(
@@ -146,4 +151,88 @@ where
             .await?;
         Ok(vista(&datos, Some(version)))
     }
+
+    /// Valida la imagen como una captura, la guarda y la pone al Yape guardado con la versión que se vio. Sin Yape guardado no hay a qué
+    /// ponerle el QR. Si los ajustes no se guardan, la imagen se descarta.
+    async fn subir_qr(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        marca: Option<MarcaId>,
+        qr: ImagenQr,
+    ) -> Result<AjustesDeCobroVista, ErrorServicioVentas> {
+        self.exigir(actor, empresa, marca, true).await?;
+        let quien = persona_del_equipo(actor, empresa).ok_or(ErrorServicioVentas::SinPersona)?;
+        let anterior = self.almacen.propio(empresa, marca).await?;
+        let Some(yape) = anterior.as_ref().and_then(|c| c.datos.yape()) else {
+            return Err(ErrorVentas::dato("yape", "primero guarda el celular de Yape").into());
+        };
+        let imagen = Captura::nueva(&qr.content_type, qr.bytes)?;
+        let archivo = self.imagenes.guardar(empresa, &imagen, Some(quien)).await?;
+        let datos = con_qr(anterior.as_ref().map(|c| &c.datos), yape, archivo)?;
+        let cambio = CambioDeCobro {
+            marca,
+            quien,
+            datos: &datos,
+            version: qr.version.as_deref(),
+        };
+        match self
+            .almacen
+            .guardar_cobro(&Autor::equipo(actor), empresa, cambio)
+            .await
+        {
+            Ok(version) => Ok(vista(&datos, Some(version))),
+            Err(e) => {
+                // Si descartar también falla, el error que importa es el del guardado; el adaptador deja su traza.
+                let _ = self.imagenes.descartar(empresa, archivo).await;
+                Err(e.into())
+            }
+        }
+    }
+
+    /// Lee la imagen del QR guardado para esa marca (o la empresa); sin QR, «no existe».
+    async fn ver_qr(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        marca: Option<MarcaId>,
+    ) -> Result<CapturaVista, ErrorServicioVentas> {
+        self.exigir(actor, empresa, marca, false).await?;
+        let propio = self.almacen.propio(empresa, marca).await?;
+        let qr = propio
+            .as_ref()
+            .and_then(|c| c.datos.yape())
+            .and_then(CuentaYape::qr)
+            .ok_or(ErrorServicioVentas::NoExiste("el QR"))?;
+        leer_imagen(&self.imagenes, empresa, qr).await
+    }
+}
+
+/// Los mismos datos con el QR nuevo en el Yape. La comparten los ajustes; el resto queda igual.
+fn con_qr(
+    datos: Option<&DatosDeCobro>,
+    yape: &CuentaYape,
+    qr: uuid::Uuid,
+) -> Result<DatosDeCobro, ErrorVentas> {
+    let nuevo = CuentaYape::nueva(yape.celular(), yape.titular(), Some(qr))?;
+    let (cuentas, ofrecidos) = datos
+        .map(|d| (d.cuentas().to_vec(), d.ofrecidos().to_vec()))
+        .unwrap_or_default();
+    DatosDeCobro::nuevos(Some(nuevo), cuentas, ofrecidos)
+}
+
+/// Lee una imagen guardada; si ya no está, «no existe». La usan los ajustes y la página pública.
+pub(super) async fn leer_imagen(
+    imagenes: &impl AlmacenDeCapturas,
+    empresa: EmpresaId,
+    id: uuid::Uuid,
+) -> Result<CapturaVista, ErrorServicioVentas> {
+    let leida = imagenes
+        .leer(empresa, id)
+        .await?
+        .ok_or(ErrorServicioVentas::NoExiste("el QR"))?;
+    Ok(CapturaVista {
+        bytes: leida.bytes,
+        mime: leida.tipo.como_mime(),
+    })
 }
