@@ -6,6 +6,7 @@ pub mod auditoria;
 mod aviso_ia;
 mod avisos;
 pub mod campanas;
+mod cobros;
 pub mod documentos;
 mod dominios;
 pub mod eventos;
@@ -753,6 +754,7 @@ pub fn aplicacion_http(
             consultas_ventas,
             pago.enlaces,
         ))
+        .merge(ventas_inbound::rutas_de_cobros(pago.ajustes))
         .merge(eventos_inbound::rutas(eventos_inbound::Servicios {
             eventos: eventos.eventos,
             inscripciones: eventos.inscripciones,

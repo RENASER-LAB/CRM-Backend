@@ -2,6 +2,7 @@
 //! empresa (`/v1/empresas/{empresa_id}/…`). Los `POST` y `PATCH` están en `comandos` y los `GET` en `consultas`. La captura de un
 //! pago llega como cuerpo crudo de la imagen (sin multipart, que pediría un crate nuevo) con un tope de tamaño solo en esa ruta.
 
+mod cobros;
 mod comandos;
 mod consultas;
 mod dto;
@@ -13,7 +14,8 @@ use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, patch, post};
 use std::sync::Arc;
 use ventas_application::{
-    CapturaPublica, ComandosVentas, ConsultasVentas, EnlacesDePagina, MAX_BYTES_CAPTURA, PaginaPublica,
+    AjustesDeCobro, CapturaPublica, ComandosVentas, ConsultasVentas, EnlacesDePagina, MAX_BYTES_CAPTURA,
+    PaginaPublica,
 };
 
 /// Las rutas de ventas de una empresa: los comandos y las consultas que les pasa `apps/api`. Cada lado tiene su propio estado y
@@ -75,6 +77,20 @@ where
         )
         .with_state(consultas);
     de_comandos.merge(de_consultas).merge(de_enlaces)
+}
+
+/// Las rutas de los ajustes de cobro, con sesión: las de toda la empresa y las de una marca.
+pub fn rutas_de_cobros<A: AjustesDeCobro + 'static>(ajustes: Arc<A>) -> Router {
+    Router::new()
+        .route(
+            "/v1/empresas/{empresa_id}/cobros",
+            get(cobros::ver_de_empresa::<A>).put(cobros::guardar_de_empresa::<A>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/marcas/{marca_id}/cobros",
+            get(cobros::ver_de_marca::<A>).put(cobros::guardar_de_marca::<A>),
+        )
+        .with_state(ajustes)
 }
 
 /// Cuántas capturas se reciben a la vez desde la página pública: con el tope de cada una, acota la memoria a 40 MiB.

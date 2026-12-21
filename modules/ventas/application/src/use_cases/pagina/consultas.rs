@@ -56,20 +56,11 @@ where
         let yape = datos
             .yape()
             .filter(|_| medios.contains(&MedioCobro::Yape))
-            .map(|y| YapeVista {
-                celular: y.celular().to_owned(),
-                titular: y.titular().to_owned(),
-                tiene_qr: y.qr().is_some(),
-            });
+            .map(YapeVista::from);
         let cuentas = datos
             .cuentas_en(moneda)
             .filter(|_| medios.contains(&MedioCobro::Transferencia))
-            .map(|c| CuentaVista {
-                banco: c.banco().to_owned(),
-                numero: c.numero().to_owned(),
-                interbancario: c.interbancario().map(str::to_owned),
-                titular: c.titular().to_owned(),
-            })
+            .map(CuentaVista::from)
             .collect();
         Ok(PaginaVista {
             estado: pagina.estado().como_texto(),

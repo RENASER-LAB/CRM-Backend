@@ -215,6 +215,11 @@ impl DatosDeCobro {
         &self.cuentas
     }
 
+    /// Los medios que se ofrecen, en su orden, sirvan o no para una moneda.
+    pub fn ofrecidos(&self) -> &[MedioCobro] {
+        &self.ofrecidos
+    }
+
     /// Las cuentas en esa moneda: las únicas que se muestran a quien paga en ella.
     pub fn cuentas_en(&self, moneda: Moneda) -> impl Iterator<Item = &CuentaBancaria> {
         self.cuentas.iter().filter(move |c| c.moneda == moneda)

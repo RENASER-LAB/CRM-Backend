@@ -1,7 +1,8 @@
 //! Puertos de salida de la página de pago (spec 029). Se abre sin sesión: la empresa no la dice quien pide, sale del código del
 //! enlace.
 
-use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
+use super::ErrorGuardar;
+use kernel::{Autor, EmpresaId, ErrorAlmacen, MarcaId, UsuarioId};
 use std::future::Future;
 use time::OffsetDateTime;
 use ventas_api::{EnlacePagoId, ItemPedidoId, PedidoId};
@@ -74,4 +75,41 @@ pub trait LimiteDelPedido: Send + Sync {
         empresa: EmpresaId,
         items: &[ItemPedidoId],
     ) -> impl Future<Output = Result<Option<OffsetDateTime>, ErrorAlmacen>> + Send;
+}
+
+/// Los datos de cobro guardados para una marca (o para toda la empresa) y su versión, que cambia con cada edición.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CobroPropio {
+    pub datos: DatosDeCobro,
+    pub version: String,
+}
+
+/// Un cambio de los datos de cobro.
+#[derive(Debug, Clone, Copy)]
+pub struct CambioDeCobro<'a> {
+    /// `None` = los de toda la empresa.
+    pub marca: Option<MarcaId>,
+    /// La persona del equipo que los cambia.
+    pub quien: UsuarioId,
+    pub datos: &'a DatosDeCobro,
+    /// La versión que esa persona vio; `None` si no había nada guardado.
+    pub version: Option<&'a str>,
+}
+
+/// Ver y cambiar con qué cobra una marca.
+pub trait AlmacenDeCobros: Send + Sync {
+    /// Lo guardado justo para esa marca (o para la empresa, sin marca), sin mirar lo que heredaría.
+    fn propio(
+        &self,
+        empresa: EmpresaId,
+        marca: Option<MarcaId>,
+    ) -> impl Future<Output = Result<Option<CobroPropio>, ErrorAlmacen>> + Send;
+    /// Guarda el cambio con su auditoría (el antes y el después) en una transacción y devuelve la versión nueva. `CambioAjeno` si lo
+    /// guardado ya no es la versión que se vio.
+    fn guardar_cobro(
+        &self,
+        autor: &Autor,
+        empresa: EmpresaId,
+        cambio: CambioDeCobro<'_>,
+    ) -> impl Future<Output = Result<String, ErrorGuardar>> + Send;
 }

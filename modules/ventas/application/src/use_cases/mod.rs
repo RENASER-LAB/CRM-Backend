@@ -3,6 +3,7 @@
 mod acceso;
 mod armado;
 mod capturas;
+mod cobros;
 mod comandos;
 mod consultas;
 mod error;
@@ -15,6 +16,7 @@ mod reembolsos;
 mod visibilidad;
 
 pub use armado::{armar_pedido, armar_producto_de_evento};
+pub use cobros::ServicioAjustesDeCobro;
 pub use comandos::ServicioComandosVentas;
 pub use consultas::ServicioConsultasVentas;
 pub use error::ErrorServicioVentas;

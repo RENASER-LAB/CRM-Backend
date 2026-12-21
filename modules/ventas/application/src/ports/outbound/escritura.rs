@@ -22,6 +22,9 @@ pub enum ErrorGuardar {
     /// La misma operación externa (`via` + `id_externo`) ya estaba registrada.
     #[error("esa operación ya se registró")]
     OperacionRepetida,
+    /// Otra persona lo cambió desde que se leyó: hay que volver a mirarlo antes de guardar.
+    #[error("{0} cambió mientras tanto")]
+    CambioAjeno(&'static str),
     /// Una persona, marca, contacto, oportunidad, archivo o producto que no es de la empresa (lo dice la clave foránea).
     #[error("{0} no es de la empresa")]
     ReferenciaInvalida(&'static str),

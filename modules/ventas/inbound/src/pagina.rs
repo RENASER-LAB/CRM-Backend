@@ -31,9 +31,9 @@ struct PaginaDto {
     cuentas: Vec<CuentaDto>,
 }
 
-/// El Yape al que se paga.
+/// El Yape al que se paga. Lo comparten la página y los ajustes.
 #[derive(Serialize)]
-struct YapeDto {
+pub(crate) struct YapeDto {
     celular: String,
     titular: String,
     tiene_qr: bool,
@@ -50,9 +50,9 @@ impl From<YapeVista> for YapeDto {
     }
 }
 
-/// Una cuenta a la que se transfiere.
+/// Una cuenta a la que se transfiere. La comparten la página y los ajustes.
 #[derive(Serialize)]
-struct CuentaDto {
+pub(crate) struct CuentaDto {
     banco: String,
     numero: String,
     interbancario: Option<String>,

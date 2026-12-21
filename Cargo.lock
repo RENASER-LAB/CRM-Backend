@@ -824,6 +824,7 @@ dependencies = [
  "identidad-inbound",
  "identidad-outbound",
  "image",
+ "integraciones-api",
  "integraciones-outbound",
  "kernel",
  "notificaciones-api",

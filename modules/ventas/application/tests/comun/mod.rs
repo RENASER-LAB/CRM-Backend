@@ -122,6 +122,12 @@ impl Memoria {
         id
     }
 
+    /// Deja el pedido confirmado, como si ya hubiera pagado su separación.
+    pub fn confirmar_para_prueba(&self, pedido: PedidoId) {
+        let mut e = self.estado.lock().unwrap();
+        e.pedidos.get_mut(&pedido).unwrap().pedido.confirmar().unwrap();
+    }
+
     /// Entra por pasarela un pago ya aprobado al pedido.
     pub fn con_pago_aprobado(&self, pedido: PedidoId, centimos: i64) {
         let mut e = self.estado.lock().unwrap();

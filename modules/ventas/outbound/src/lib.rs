@@ -26,7 +26,7 @@ mod pagina;
 mod pedidos;
 mod reloj;
 
-pub use cobros::{CobrosDeIntegraciones, NombresDeMarcas};
+pub use cobros::{CobrosDeIntegraciones, NombresDeMarcas, anotar_cobro_en, cobro_a_dominio, cobro_a_guardar};
 pub use codigos::PaginasDelFrontend;
 pub use empresas::EmpresasPorApi;
 pub use en_transaccion::{

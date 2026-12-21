@@ -312,3 +312,119 @@ async fn la_base_exige_secreto_a_los_demas_y_lo_rechaza_en_el_cobro_directo() {
         assert_eq!(r.is_ok(), sentencia.contains("medios"), "{sentencia}: {r:?}");
     }
 }
+
+/// Guarda los ajustes de cobro por la API y devuelve estado y cuerpo.
+async fn ajustar(app: &Router, token: Option<&str>, ruta: &str, cuerpo: Value) -> (StatusCode, Value) {
+    let (s, v, _) = pedir_como(app, token, Method::PUT, ruta, Some(cuerpo)).await;
+    (s, v)
+}
+
+/// Un cuerpo válido de ajustes con ese Yape y la versión que se vio.
+fn ajustes(celular: &str, version: Value) -> Value {
+    json!({
+        "yape": {"celular": celular, "titular": "Renaser"},
+        "cuentas": [{"banco": "BCP", "moneda": "PEN", "numero": "191-1234567-0-12", "titular": "Renaser"}],
+        "medios": ["yape", "transferencia"], "version": version,
+    })
+}
+
+#[tokio::test]
+async fn los_ajustes_de_cobro_piden_sesion_permiso_y_la_marca_propia() {
+    // Seguridad: 401, 403 y 404 de los ajustes de cobro
+    let Some((app, _)) = app_sin_capturas().await else {
+        return;
+    };
+    let (e, otra) = (equipo(&app).await, equipo(&app).await);
+    let base = format!("/v1/empresas/{}", e.empresa);
+    for ruta in [
+        format!("{base}/cobros"),
+        format!("{base}/marcas/{}/cobros", e.marca),
+    ] {
+        let bueno = ajustes("911111111", Value::Null);
+        assert_eq!(
+            ajustar(&app, None, &ruta, bueno.clone()).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            ajustar(&app, Some(&e.atencion), &ruta, bueno.clone()).await.0,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            ajustar(&app, Some(&otra.admin), &ruta, bueno).await.0,
+            StatusCode::NOT_FOUND
+        );
+        let (s, v, _) = pedir_como(&app, Some(&e.admin), Method::GET, &ruta, None).await;
+        assert_eq!(
+            (s, v),
+            (
+                StatusCode::OK,
+                json!({"yape": null, "cuentas": [], "medios": [], "version": null})
+            )
+        );
+    }
+    let ajena = format!("{base}/marcas/{}/cobros", otra.marca);
+    let (s, v) = ajustar(&app, Some(&e.admin), &ajena, ajustes("911111111", Value::Null)).await;
+    assert!(
+        s.is_client_error(),
+        "la marca de otra empresa no se puede usar: {s} {v}"
+    );
+}
+
+#[tokio::test]
+async fn cambiar_a_donde_se_paga_no_pisa_a_otro_y_queda_en_la_auditoria() {
+    // Aceptación: 029-R6. Seguridad: queda quién cambió el número al que pagan las personas y cuál era
+    let Some((app, pool)) = app_con_capturas().await else {
+        return;
+    };
+    let e = equipo(&app).await;
+    let admin = Some(e.admin.as_str());
+    let base = format!("/v1/empresas/{}", e.empresa);
+    let ruta = format!("{base}/marcas/{}/cobros", e.marca);
+    let (s, v) = ajustar(&app, admin, &ruta, ajustes("911111111", Value::Null)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["cuentas"][0]["numero"], "1911234567012");
+    let version = v["version"].clone();
+    let (s, v) = ajustar(&app, admin, &ruta, ajustes("922222222", version.clone())).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    for vieja in [version, Value::Null] {
+        let (s, v) = ajustar(&app, admin, &ruta, ajustes("933333333", vieja)).await;
+        assert_eq!(
+            (s, &v["error"]["codigo"]),
+            (StatusCode::CONFLICT, &json!("cambio_ajeno"))
+        );
+    }
+    let sin_datos = json!({"yape": null, "cuentas": [], "medios": ["yape"], "version": null});
+    let (s, _) = ajustar(&app, admin, &format!("{base}/cobros"), sin_datos).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (_, pedido) = producto_y_pedido(&app, &pool, &e).await;
+    let pagina = enlace(&app, &e, pedido).await;
+    let (_, v) = ver(&app, &pagina).await;
+    assert_eq!(
+        (&v["yape"]["celular"], &v["medios"]),
+        (&json!("922222222"), &json!(["yape", "transferencia"]))
+    );
+    let (s, v, _) = pedir_como(
+        &app,
+        admin,
+        Method::GET,
+        &format!("{base}/auditoria?limite=100"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let cambios: Vec<String> = v["datos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["entidad"] == "cobro_directo")
+        .map(Value::to_string)
+        .collect();
+    assert_eq!(cambios.len(), 2, "{v}");
+    let con_los_dos = |t: &&String| t.contains("911111111") && t.contains("922222222");
+    assert_eq!(
+        cambios.iter().filter(con_los_dos).count(),
+        1,
+        "dice el número de antes y el de ahora: {cambios:?}"
+    );
+}

@@ -1,11 +1,13 @@
 //! Con qué cobra una marca, guardado por el módulo de integraciones (por su API). Aquí está la forma del JSON: se lee validando con el
 //! dominio, así que un dato que no cumple sus reglas es un error y nunca se le muestra a quien paga.
 
+use crate::auditoria;
 use crate::filas::corrupto;
 use empresas_api::ConsultaMarcas;
-use integraciones_api::LeerCobroGuardado;
-use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
-use serde_json::Value;
+use integraciones_api::{CobroGuardado, LeerCobroGuardado};
+use kernel::{Autor, EmpresaId, ErrorAlmacen, MarcaId};
+use serde_json::{Value, json};
+use sqlx::PgConnection;
 use std::sync::Arc;
 use uuid::Uuid;
 use ventas_application::ports::outbound::{LeerDatosDeCobro, LeerNombreDeMarca};
@@ -23,7 +25,7 @@ impl<I: LeerCobroGuardado> LeerDatosDeCobro for CobrosDeIntegraciones<I> {
         marca: Option<MarcaId>,
     ) -> Result<DatosDeCobro, ErrorAlmacen> {
         match self.0.cobro_de(empresa, marca).await? {
-            Some(c) => datos_de(&c.datos, &c.medios).map_err(corrupto),
+            Some(c) => cobro_a_dominio(&c),
             None => Ok(DatosDeCobro::default()),
         }
     }
@@ -80,6 +82,47 @@ fn datos_de(datos: &Value, medios: &[String]) -> Result<DatosDeCobro, ErrorVenta
     DatosDeCobro::nuevos(yape, cuentas, medios)
 }
 
+/// Lee un cobro guardado validando con el dominio. La usan la página y los ajustes.
+pub fn cobro_a_dominio(c: &CobroGuardado) -> Result<DatosDeCobro, ErrorAlmacen> {
+    datos_de(&c.datos, &c.medios).map_err(corrupto)
+}
+
+/// Lo inverso de [`cobro_a_dominio`]: la forma en que se guardan los datos de cobro.
+pub fn cobro_a_guardar(d: &DatosDeCobro) -> CobroGuardado {
+    let yape = d
+        .yape()
+        .map(|y| json!({"celular": y.celular(), "titular": y.titular(), "qr": y.qr()}));
+    let cuentas: Vec<Value> = d
+        .cuentas()
+        .iter()
+        .map(|c| {
+            json!({
+                "banco": c.banco(), "moneda": c.moneda().como_texto(), "numero": c.numero(),
+                "interbancario": c.interbancario(), "titular": c.titular(),
+            })
+        })
+        .collect();
+    CobroGuardado {
+        datos: json!({"yape": yape, "cuentas": cuentas}),
+        medios: d.ofrecidos().iter().map(|m| m.como_texto().to_owned()).collect(),
+    }
+}
+
+/// Anota en la auditoría de ventas el cambio de un cobro, con el antes y el después, en la transacción de `conexion`. Si alguien
+/// cambia el número al que pagan las personas, aquí queda quién y cuál era.
+pub async fn anotar_cobro_en(
+    conexion: &mut PgConnection,
+    autor: &Autor,
+    empresa: EmpresaId,
+    (id, marca): (Uuid, Option<MarcaId>),
+    (antes, despues): (Option<&CobroGuardado>, &CobroGuardado),
+) -> Result<(), ErrorAlmacen> {
+    if let Some(evento) = auditoria::al_cambiar_cobro(autor, empresa, id, marca, antes, despues)? {
+        auditoria::anotar(conexion, &evento).await?;
+    }
+    Ok(())
+}
+
 /// El nombre de una marca con cualquier [`ConsultaMarcas`]; `apps/api` le pasa el servicio de marcas de empresas.
 pub struct NombresDeMarcas<C>(pub Arc<C>);
 
@@ -113,6 +156,7 @@ mod pruebas {
             [MedioCobro::Transferencia, MedioCobro::Yape]
         );
         assert!(d.yape().unwrap().qr().is_some());
+        assert_eq!(cobro_a_dominio(&cobro_a_guardar(&d)).unwrap(), d, "ida y vuelta");
         assert_eq!(datos_de(&json!({}), &[]).unwrap(), DatosDeCobro::default());
         for malo in [
             json!({"yape": {"celular": "123", "titular": "Renaser"}}),

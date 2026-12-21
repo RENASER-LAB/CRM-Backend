@@ -31,6 +31,7 @@ mod filas;
 mod invitaciones;
 mod lectura;
 mod marcas_persona;
+mod membresia;
 
 pub use empresas::{EmpresasPorApi, MarcasPorApi};
 pub use escritura::EscrituraUsuariosPg;
@@ -39,6 +40,7 @@ pub use invitaciones::{
     LecturaInvitacionesPg, RelojDeInvitaciones, TokensAleatorios,
 };
 pub use lectura::LecturaUsuariosPg;
+pub use membresia::membresia_activa_en;
 
 use sqlx::migrate::Migrator;
 

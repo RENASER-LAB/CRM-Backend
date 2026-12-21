@@ -7,17 +7,18 @@ pub mod use_cases;
 pub mod vista;
 
 pub use ports::inbound::{
-    CambiosProducto, CapturaDePagina, CapturaPublica, ComandosVentas, ConsultasVentas, DatosEnlace,
-    DatosEnlaceDePagina, DatosPago, DatosPagoConCaptura, DatosPedido, DatosProducto, DatosReembolso,
-    EnlacesDePagina, MontoDelEnlace, PaginaPublica, Revision,
+    AjustesDeCobro, CambiosProducto, CapturaDePagina, CapturaPublica, ComandosVentas, ConsultasVentas,
+    DatosCuenta, DatosEnlace, DatosEnlaceDePagina, DatosPago, DatosPagoConCaptura, DatosPedido,
+    DatosProducto, DatosReembolso, DatosYape, EnlacesDePagina, MontoDelEnlace, NuevosAjustesDeCobro,
+    PaginaPublica, Revision,
 };
 pub use use_cases::{
-    ErrorServicioVentas, ServicioCapturasDePagina, ServicioComandosVentas, ServicioConsultasVentas,
-    ServicioEnlacesDePagina, ServicioListasVentas, ServicioPaginaDePago, armar_pedido,
-    armar_producto_de_evento,
+    ErrorServicioVentas, ServicioAjustesDeCobro, ServicioCapturasDePagina, ServicioComandosVentas,
+    ServicioConsultasVentas, ServicioEnlacesDePagina, ServicioListasVentas, ServicioPaginaDePago,
+    armar_pedido, armar_producto_de_evento,
 };
 pub use ventas_domain::{ErrorVentas, MAX_BYTES_CAPTURA};
 pub use vista::{
-    CapturaVista, CuentaVista, EnlaceVista, PaginaVista, PagoVista, PedidoVista, ProductoVista,
-    ReembolsoVista, YapeVista,
+    AjustesDeCobroVista, CapturaVista, CuentaDeAjustes, CuentaVista, EnlaceVista, PaginaVista, PagoVista,
+    PedidoVista, ProductoVista, ReembolsoVista, YapeVista,
 };
