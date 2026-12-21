@@ -34,6 +34,8 @@ dar_studios_a_gerencia() {
   permisos=$(jq -c '[.permisos[]?, "studios:ver", "studios:aprobar"] | unique' <<<"$CUERPO")
   pedir_como "$ROSA2" PUT "/v1/empresas/$LOG/roles/$GER/permisos" "{\"version\":$version,\"permisos\":$permisos}"
   esperar "el Administrador le da a Gerencia ver y aprobar Studios" 200
+  pedir_como "$JUAN2" GET "/v1/yo"
+  echo "  (permisos de Gerencia: $(jq -c "[.membresias[]? | select(.empresa_id==\"$LOG\") | .permisos[]? | select(startswith(\"studios\"))]" <<<"$CUERPO" 2>/dev/null || true))"
 }
 
 probar_studios() {
