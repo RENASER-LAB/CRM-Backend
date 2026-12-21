@@ -77,6 +77,19 @@ chmod 600 "$SESIONES_E2E/e2e-chatgpt/chatgpt.json"
 AGENTE=(CRM_AGENTE_ENCENDIDO=true CRM_AGENTE_INTERVALO_MS=300 CRM_PUENTE_CHATGPT_URL="$FALSO_PUENTE"
   CRM_PUENTE_CHATGPT_TOKEN="$TOKEN_PUENTE" CRM_RENDER_URL="$FALSO_RENDER" CRM_TEXTO_CHATGPT_URL="$FALSO_TEXTO"
   CRM_ARCHIVOS_DIR="$ARCHIVOS_E2E" CRM_SESIONES_CHATGPT_DIR="$SESIONES_E2E")
+# Studios (spec 041): el trabajador encendido con FFmpeg real, un Whisper de mentira (un script que escribe cuatro palabras) y la
+# IA simulada de los servicios falsos; carpetas nuevas de esta corrida.
+STUDIOS_ENTRADA=$PWD/target/e2e/studios/entrada
+rm -rf "$PWD/target/e2e/studios"
+mkdir -p "$STUDIOS_ENTRADA" "$PWD/target/e2e/studios/salida" "$PWD/target/e2e/studios/trabajo"
+cat >"$PWD/target/e2e/studios/words_falso.py" <<'PY'
+import json, sys
+palabras = [("Hola", 0.0, 0.4), ("bienvenidos", 0.5, 1.1), ("a", 1.2, 1.3), ("Renaser", 1.4, 2.0)]
+open(sys.argv[2], "w").write(json.dumps([{"text": t, "start": a, "end": b} for t, a, b in palabras]))
+PY
+STUDIOS=(CRM_STUDIOS_ENCENDIDO=true CRM_STUDIOS_INTERVALO_MS=300 CRM_STUDIOS_DIR_ENTRADA="$STUDIOS_ENTRADA"
+  CRM_STUDIOS_DIR_SALIDA="$PWD/target/e2e/studios/salida" CRM_STUDIOS_DIR_TRABAJO="$PWD/target/e2e/studios/trabajo"
+  CRM_STUDIOS_WHISPER_PYTHON="$(command -v python3)" CRM_STUDIOS_WHISPER_SCRIPT="$PWD/target/e2e/studios/words_falso.py")
 # El correo va a Mailpit, sin TLS: es el modo «local», que solo acepta un host de loopback.
 CORREO=(CRM_SMTP_MODO=local CRM_SMTP_HOST=127.0.0.1 CRM_SMTP_PUERTO="$SMTP_PUERTO" CRM_SMTP_REMITENTE="CRM Renaser <crm@renaser.pe>")
 # El servicio no arranca con un correo mal configurado: modo local con un host que no es de esta máquina.
@@ -94,7 +107,7 @@ ENTORNO_API=(DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES RUST
   KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend CRM_ORIGENES_CORS=http://localhost:3000
   CRM_KEYCLOAK_INVITACIONES_CLIENTE=crm-invitaciones CRM_KEYCLOAK_INVITACIONES_SECRETO=solo-desarrollo-crm-invitaciones
   CRM_URL_APP=http://localhost:3000
-  "${CORREO[@]}" "${AGENTE[@]}"
+  "${CORREO[@]}" "${AGENTE[@]}" "${STUDIOS[@]}"
   CRM_OFERTAS_INTERVALO_MS=500)
 env "${ENTORNO_API[@]}" CRM_DIRECCION=127.0.0.1:$PUERTO ./target/debug/crm-api >"$REGISTRO" 2>&1 &
 PID=$!
@@ -605,6 +618,9 @@ FALLAS=$((FALLAS+RESULTADO))
 # El agente de publicaciones, con los servicios falsos y el servicio real (scripts/e2e/agente.sh).
 source scripts/e2e/agente.sh
 probar_agente
+# Studios (spec 041, scripts/e2e/studios.sh): del material al MP4 aprobado, con FFmpeg real, Whisper y la IA simulados.
+source scripts/e2e/studios.sh
+probar_studios
 # El aviso a Coordinación cuando la IA se detiene (spec 022), con el puente de imágenes sin cupo (scripts/e2e/aviso_ia.sh).
 source scripts/e2e/aviso_ia.sh
 probar_aviso_ia

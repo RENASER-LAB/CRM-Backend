@@ -274,6 +274,8 @@ enum Prompt {
     Flyer,
     JuezDeLamina,
     JuezDeFlyer,
+    /// El plan de edición de un video de Studios (spec 041).
+    PlanDeVideo,
 }
 
 impl Prompt {
@@ -287,13 +289,16 @@ impl Prompt {
             Self::Flyer => "flyer",
             Self::JuezDeLamina => "juez_lamina",
             Self::JuezDeFlyer => "juez_flyer",
+            Self::PlanDeVideo => "plan_video",
         }
     }
 
     /// Reconoce el prompt por las propiedades de su esquema; `None` si no es ninguno de los del arnés.
     fn reconocer(esquema: &Value) -> Option<Self> {
         let tiene = |v: &Value, clave: &str| v["properties"].get(clave).is_some();
-        if tiene(esquema, "alternatives") {
+        if tiene(esquema, "cortes") {
+            Some(Self::PlanDeVideo)
+        } else if tiene(esquema, "alternatives") {
             Some(Self::Fuente)
         } else if tiene(esquema, "transcription") {
             Some(Self::JuezDeLamina)
@@ -316,6 +321,23 @@ impl Prompt {
             None
         }
     }
+}
+
+/// El plan de un video de Studios a partir de la entrada del agente (el JSON con `materiales`): dos cortes del primer material,
+/// el gancho primero, que suman unos 30 segundos si el material dura 35 o más. Si no hay entrada válida, un plan vacío.
+fn plan_de_video(textos: &[String]) -> Value {
+    let entrada = textos.iter().find_map(|t| {
+        let (i, f) = (t.find('{')?, t.rfind('}')?);
+        serde_json::from_str::<Value>(&t[i..=f]).ok().filter(|v| v["materiales"].is_array())
+    });
+    let Some(m) = entrada.as_ref().and_then(|e| e["materiales"].get(0)) else {
+        return json!({"titulo": "Sin material", "con_subtitulos": false, "cortes": []});
+    };
+    let duracion = m["duracion_ms"].as_u64().unwrap_or(0);
+    let corte = |inicio: u64, fin: u64, gancho: bool| {
+        json!({"material": m["id"], "inicio_ms": inicio, "fin_ms": fin.min(duracion), "es_gancho": gancho})
+    };
+    json!({"titulo": "Plan de prueba E2E", "con_subtitulos": true, "cortes": [corte(0, 15_000, true), corte(20_000, 35_000, false)]})
 }
 
 /// El esquema JSON que Rig agrega al final de las instrucciones (la última línea, después de [`ANTES_DEL_ESQUEMA`]).
@@ -518,6 +540,7 @@ fn respuesta_de(prompt: Prompt, encargo: &Value, esperado: &Value) -> Value {
                     "palette_ok": true, "verdict": "pass", "identity_match": "no_aplica", "design_match": "no_aplica"})
             }
         }
+        Prompt::PlanDeVideo => encargo.clone(),
         Prompt::JuezDeFlyer => {
             let leidos: Vec<Value> = esperado["datos_criticos"]
                 .as_array()
@@ -564,7 +587,11 @@ async fn texto(State(registro): State<Arc<Registro>>, cuerpo: String) -> Respons
     };
     let mut entradas = Vec::new();
     textos_de_entrada(&pedido["input"], &mut entradas);
-    let encargo = encargo_de(&entradas, &["encargo", "investigacion"]);
+    let encargo = if prompt == Prompt::PlanDeVideo {
+        plan_de_video(&entradas)
+    } else {
+        encargo_de(&entradas, &["encargo", "investigacion"])
+    };
     let esperado = encargo_de(&entradas, &["esperado"]);
     let respuesta = respuesta_de(prompt, &encargo, &esperado);
     registro.contar(&format!("texto.{}", prompt.nombre()));
