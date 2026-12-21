@@ -10,7 +10,8 @@ use studios_domain::Corte;
 use uuid::Uuid;
 
 /// Bloquea la producción para que dos escrituras no calculen el mismo número.
-const SQL_BLOQUEO: &str = "SELECT 1 FROM studios.producciones WHERE empresa_id = $1 AND id = $2 FOR NO KEY UPDATE";
+const SQL_BLOQUEO: &str =
+    "SELECT 1 FROM studios.producciones WHERE empresa_id = $1 AND id = $2 FOR NO KEY UPDATE";
 /// Inserta la fila con el número siguiente de la producción.
 const SQL_GUARDAR: &str = "INSERT INTO studios.produccion_planes
     (empresa_id, produccion_id, numero, titulo, cortes, con_subtitulos, resultado, problemas)
@@ -18,8 +19,10 @@ const SQL_GUARDAR: &str = "INSERT INTO studios.produccion_planes
            $7::text::jsonb
     FROM studios.produccion_planes WHERE empresa_id = $1 AND produccion_id = $2
     RETURNING numero";
-const SQL_ULTIMO: &str = "SELECT numero, titulo, cortes::text AS cortes, con_subtitulos, resultado, problemas::text AS problemas
-    FROM studios.produccion_planes WHERE empresa_id = $1 AND produccion_id = $2 ORDER BY numero DESC LIMIT 1";
+const SQL_ULTIMO: &str =
+    "SELECT numero, titulo, cortes::text AS cortes, con_subtitulos, resultado, problemas::text AS problemas
+    FROM studios.produccion_planes WHERE empresa_id = $1 AND produccion_id = $2 AND resultado = 'plan_aprobado'
+    ORDER BY numero DESC LIMIT 1";
 
 /// Planes en PostgreSQL.
 #[derive(Clone)]
@@ -64,9 +67,17 @@ fn cortes_de_json(texto: &str) -> Result<Vec<Corte>, ErrorAlmacen> {
         .ok_or_else(roto)?
         .iter()
         .map(|c| {
-            let n = |k: &str| c.get(k).and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok());
+            let n = |k: &str| {
+                c.get(k)
+                    .and_then(Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok())
+            };
             Ok(Corte {
-                material: c.get("material").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()).ok_or_else(roto)?,
+                material: c
+                    .get("material")
+                    .and_then(Value::as_str)
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(roto)?,
                 inicio_ms: n("inicio_ms").ok_or_else(roto)?,
                 fin_ms: n("fin_ms").ok_or_else(roto)?,
                 es_gancho: c.get("gancho").and_then(Value::as_bool).ok_or_else(roto)?,
@@ -85,7 +96,12 @@ fn resultado_fijo(texto: &str) -> Result<&'static str, ErrorAlmacen> {
 
 impl Planes for PlanesPg {
     /// Bloquea la producción, calcula el número siguiente dentro del `INSERT` y lo devuelve.
-    async fn guardar(&self, empresa: EmpresaId, produccion: Uuid, plan: &PlanGuardado) -> Result<u16, ErrorAlmacen> {
+    async fn guardar(
+        &self,
+        empresa: EmpresaId,
+        produccion: Uuid,
+        plan: &PlanGuardado,
+    ) -> Result<u16, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         sqlx::query(SQL_BLOQUEO)
             .bind(empresa.valor())
@@ -108,8 +124,12 @@ impl Planes for PlanesPg {
         u16::try_from(numero).map_err(|_| ErrorAlmacen::Interno("número de plan fuera de rango".into()))
     }
 
-    /// La fila de número más alto, con sus cortes y problemas.
-    async fn ultimo(&self, empresa: EmpresaId, produccion: Uuid) -> Result<Option<(u16, PlanGuardado)>, ErrorAlmacen> {
+    /// El último plan APROBADO (resultado `plan_aprobado`) con su número, sus cortes y sus problemas.
+    async fn ultimo(
+        &self,
+        empresa: EmpresaId,
+        produccion: Uuid,
+    ) -> Result<Option<(u16, PlanGuardado)>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
         let fila: Option<FilaPlan> = sqlx::query_as(SQL_ULTIMO)
             .bind(empresa.valor())

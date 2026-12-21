@@ -137,7 +137,10 @@ impl FiltroDto {
 
 /// El cursor como texto: la hora (RFC 3339, en UTC) y el id, unidos con `_`.
 pub fn cursor_a_texto(creado_en: OffsetDateTime, id: Uuid) -> String {
-    let hora = creado_en.to_offset(UtcOffset::UTC).format(&Rfc3339).unwrap_or_default();
+    let hora = creado_en
+        .to_offset(UtcOffset::UTC)
+        .format(&Rfc3339)
+        .unwrap_or_default();
     format!("{hora}_{id}")
 }
 
@@ -162,7 +165,13 @@ mod pruebas {
 
     #[test]
     fn un_cursor_mal_escrito_se_rechaza() {
-        for malo in ["", "x", "2026-01-01T00:00:00Z", "no-hora_no-id", "2026-01-01T00:00:00Z_123"] {
+        for malo in [
+            "",
+            "x",
+            "2026-01-01T00:00:00Z",
+            "no-hora_no-id",
+            "2026-01-01T00:00:00Z_123",
+        ] {
             assert!(cursor_de_texto(malo).is_err(), "{malo:?}");
         }
     }

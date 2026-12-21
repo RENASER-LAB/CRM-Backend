@@ -6,8 +6,8 @@ use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, MarcasVisibles};
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgPool};
 use studios_application::ports::outbound::{
-    CursorMateriales, CursorProducciones, LeerMateriales, LeerPerfiles, LeerProducciones, MaterialVista, PerfilVista,
-    ProduccionVista, ResumenProduccion,
+    CursorMateriales, CursorProducciones, LeerMateriales, LeerPerfiles, LeerProducciones, MaterialVista,
+    PerfilVista, ProduccionVista, ResumenProduccion,
 };
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -38,7 +38,8 @@ const SQL_MATERIALES: &str = "SELECT m.id, m.marca_id, m.ruta, m.huella, m.durac
     ORDER BY m.creado_en DESC, m.id DESC LIMIT $4";
 /// El perfil guardado de una marca visible. Sin fila, el perfil vacío de versión 0 lo arma `perfil` (studios no lee las tablas
 /// de empresas: que la marca exista lo comprueba el caso de uso con `LeerMarca`, ARCH-04).
-const SQL_PERFIL: &str = "SELECT f.marca_id, f.publico, f.voz, f.paleta, f.tipografia, f.ofertas, f.referencias, f.version
+const SQL_PERFIL: &str =
+    "SELECT f.marca_id, f.publico, f.voz, f.paleta, f.tipografia, f.ofertas, f.referencias, f.version
     FROM studios.perfiles_marca f
     WHERE f.empresa_id = $1 AND f.marca_id = $2 AND ($3::uuid[] IS NULL OR f.marca_id = ANY($3))";
 
@@ -119,7 +120,8 @@ struct FilaPerfilVista {
 
 /// Un número de la base que debe caber en el tipo de la vista.
 fn cabe<T: TryFrom<i64>>(v: impl Into<i64>) -> Result<T, ErrorAlmacen> {
-    T::try_from(v.into()).map_err(|_| ErrorAlmacen::Interno("dato fuera de rango en una vista de Studios".into()))
+    T::try_from(v.into())
+        .map_err(|_| ErrorAlmacen::Interno("dato fuera de rango en una vista de Studios".into()))
 }
 
 impl LeerProducciones for LecturaStudiosPg {

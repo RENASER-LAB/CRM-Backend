@@ -20,7 +20,10 @@ pub struct ProduccionAceptadaDto {
 
 impl From<ResultadoProduccion> for ProduccionAceptadaDto {
     fn from(r: ResultadoProduccion) -> Self {
-        Self { id: r.id, estado: r.estado }
+        Self {
+            id: r.id,
+            estado: r.estado,
+        }
     }
 }
 
@@ -33,7 +36,10 @@ pub struct MaterialRegistradoDto {
 
 impl From<ResultadoMaterial> for MaterialRegistradoDto {
     fn from(r: ResultadoMaterial) -> Self {
-        Self { id: r.id, nuevo: r.nuevo }
+        Self {
+            id: r.id,
+            nuevo: r.nuevo,
+        }
     }
 }
 

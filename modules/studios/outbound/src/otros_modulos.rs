@@ -14,7 +14,11 @@ pub struct MarcasDeEmpresas<M>(pub M);
 impl<M: ConsultaMarcas> LeerMarca for MarcasDeEmpresas<M> {
     /// Pregunta [`ConsultaMarcas::marca`]: `Some(true)` activa; la de otra empresa no aparece.
     async fn marca_activa(&self, empresa: EmpresaId, marca: MarcaId) -> Result<Option<bool>, ErrorAlmacen> {
-        Ok(self.0.marca(empresa, marca).await?.map(|m| m.estado == EstadoMarcaPublico::Activa))
+        Ok(self
+            .0
+            .marca(empresa, marca)
+            .await?
+            .map(|m| m.estado == EstadoMarcaPublico::Activa))
     }
 }
 
@@ -25,7 +29,11 @@ pub struct EmpresasActivas<E>(pub E);
 impl<E: ConsultaEmpresas> EstadoDeEmpresa for EmpresasActivas<E> {
     /// Pregunta [`ConsultaEmpresas::estado`]: `Some(true)` si está activa.
     async fn esta_activa(&self, empresa: EmpresaId) -> Result<Option<bool>, ErrorAlmacen> {
-        Ok(self.0.estado(empresa).await?.map(|e| e == EstadoEmpresaPublico::Activa))
+        Ok(self
+            .0
+            .estado(empresa)
+            .await?
+            .map(|e| e == EstadoEmpresaPublico::Activa))
     }
 }
 
@@ -35,7 +43,11 @@ pub struct MarcasVisiblesDeUsuarios<P>(pub P);
 
 impl<P: ConsultaPersonas> LeerMarcasVisibles for MarcasVisiblesDeUsuarios<P> {
     /// Pregunta [`ConsultaPersonas::marcas_visibles`]: ya trae la regla de todas o solo las asignadas.
-    async fn marcas_visibles(&self, empresa: EmpresaId, usuario: UsuarioId) -> Result<MarcasVisibles, ErrorAlmacen> {
+    async fn marcas_visibles(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> Result<MarcasVisibles, ErrorAlmacen> {
         self.0.marcas_visibles(empresa, usuario).await
     }
 }

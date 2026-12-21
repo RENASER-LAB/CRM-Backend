@@ -9,9 +9,7 @@ use sqlx::PgPool;
 use studios_application::ports::outbound::{
     ActorAuditoria, DatosAuditoria, EscribirProducciones, Materiales,
 };
-use studios_domain::{
-    DatosMaterial, DatosProduccion, Formato, Material, Modo, Produccion, RutaRelativa,
-};
+use studios_domain::{DatosMaterial, DatosProduccion, Formato, Material, Modo, Produccion, RutaRelativa};
 use studios_outbound::{EscrituraProduccionesPg, MaterialesPg};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -33,8 +31,16 @@ pub async fn pool_migrado() -> Option<PgPool> {
         return None;
     };
     let dueno = bd::conectar_para_migrar(&url_dueno).await.unwrap();
-    bd::migrar(&dueno, empresas_outbound::migraciones(), empresas_outbound::ESQUEMA).await.unwrap();
-    bd::migrar(&dueno, studios_outbound::migraciones(), studios_outbound::ESQUEMA).await.unwrap();
+    bd::migrar(
+        &dueno,
+        empresas_outbound::migraciones(),
+        empresas_outbound::ESQUEMA,
+    )
+    .await
+    .unwrap();
+    bd::migrar(&dueno, studios_outbound::migraciones(), studios_outbound::ESQUEMA)
+        .await
+        .unwrap();
     dueno.close().await;
     Some(bd::conectar(&url, 8).await.unwrap())
 }
@@ -42,11 +48,12 @@ pub async fn pool_migrado() -> Option<PgPool> {
 /// Crea una empresa (crm_app puede insertar) y devuelve su id.
 pub async fn empresa(pool: &PgPool) -> EmpresaId {
     let slug = format!("stu-{}", &Uuid::new_v4().simple().to_string()[..12]);
-    let id: Uuid = sqlx::query_scalar("INSERT INTO empresas.empresas (nombre, slug) VALUES ('Prueba', $1) RETURNING id")
-        .bind(slug)
-        .fetch_one(pool)
-        .await
-        .unwrap();
+    let id: Uuid =
+        sqlx::query_scalar("INSERT INTO empresas.empresas (nombre, slug) VALUES ('Prueba', $1) RETURNING id")
+            .bind(slug)
+            .fetch_one(pool)
+            .await
+            .unwrap();
     EmpresaId::desde(id)
 }
 
@@ -67,7 +74,11 @@ pub async fn marca(pool: &PgPool, empresa: EmpresaId) -> MarcaId {
 
 /// La auditoría de una persona del equipo.
 pub fn auditoria() -> DatosAuditoria {
-    DatosAuditoria { actor: ActorAuditoria::Equipo, usuario: Some(PERSONA), accion: "prueba" }
+    DatosAuditoria {
+        actor: ActorAuditoria::Equipo,
+        usuario: Some(PERSONA),
+        accion: "prueba",
+    }
 }
 
 /// Registra un material de la marca con una huella y una ruta únicas, con permiso de uso vigente.
@@ -85,7 +96,10 @@ pub async fn material(pool: &PgPool, empresa: EmpresaId, marca: MarcaId) -> Uuid
         registrado_por: PERSONA,
     })
     .unwrap();
-    MaterialesPg::nuevo(pool.clone()).registrar(&m, &auditoria()).await.unwrap();
+    MaterialesPg::nuevo(pool.clone())
+        .registrar(&m, &auditoria())
+        .await
+        .unwrap();
     m.id()
 }
 
@@ -112,5 +126,10 @@ pub fn produccion(empresa: EmpresaId, marca: MarcaId, clave: &str, materiales: V
 pub async fn guardada(pool: &PgPool, empresa: EmpresaId, marca: MarcaId) -> Uuid {
     let mat = material(pool, empresa, marca).await;
     let p = produccion(empresa, marca, &Uuid::new_v4().to_string(), vec![mat]);
-    EscrituraProduccionesPg::nuevo(pool.clone()).crear(&p, &auditoria()).await.unwrap().id
+    EscrituraProduccionesPg::nuevo(pool.clone())
+        .crear(&p, &auditoria())
+        .await
+        .unwrap()
+        .id()
+        .unwrap()
 }

@@ -24,6 +24,7 @@ CREATE TABLE studios.materiales (
     creado_en        timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT materiales_pk PRIMARY KEY (id),
     CONSTRAINT materiales_de_empresa UNIQUE (empresa_id, id),
+    CONSTRAINT materiales_de_marca UNIQUE (empresa_id, marca_id, id),
     CONSTRAINT materiales_huella_unica UNIQUE (empresa_id, huella),
     CONSTRAINT materiales_marca FOREIGN KEY (empresa_id, marca_id) REFERENCES empresas.marcas (empresa_id, id)
 );
@@ -72,7 +73,8 @@ CREATE TABLE studios.producciones (
     orden              text        NOT NULL CONSTRAINT producciones_orden_valida CHECK (char_length(btrim(orden)) BETWEEN 1 AND 4000),
     duracion_ms        integer     NOT NULL CONSTRAINT producciones_duracion_valida CHECK (duracion_ms BETWEEN 5000 AND 600000),
     presupuesto_tokens bigint      CONSTRAINT producciones_presupuesto_positivo CHECK (presupuesto_tokens > 0),
-    -- La clave idempotente del pedido (041-R1): la misma clave en la misma empresa es la misma producción.
+    -- La clave idempotente del pedido (041-R1): la misma clave de la misma persona en la misma empresa es la misma producción; la clave
+    -- de otra persona es otra cosa (así nadie recibe el id de lo que otra persona pidió).
     clave              text        NOT NULL CONSTRAINT producciones_clave_valida CHECK (char_length(clave) BETWEEN 1 AND 100),
     estado             text        NOT NULL DEFAULT 'pendiente' CONSTRAINT producciones_estado_valido
                                    CHECK (estado IN ('pendiente', 'procesando', 'revision', 'lista', 'fallida', 'cancelada')),
@@ -81,6 +83,8 @@ CREATE TABLE studios.producciones (
     intento            smallint    NOT NULL DEFAULT 0,
     correcciones       smallint    NOT NULL DEFAULT 0 CONSTRAINT producciones_correcciones_tope CHECK (correcciones BETWEEN 0 AND 2),
     pasos              smallint    NOT NULL DEFAULT 0,
+    -- Cuántas veces se reintentó un paso que falló por un servicio o por tiempo (máximo 2); devolver lo pone en cero.
+    reintentos         smallint    NOT NULL DEFAULT 0 CONSTRAINT producciones_reintentos_validos CHECK (reintentos BETWEEN 0 AND 2),
     tokens             bigint      NOT NULL DEFAULT 0,
     nota               text,
     motivo_fallo       text,
@@ -96,7 +100,8 @@ CREATE TABLE studios.producciones (
     actualizado_en     timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT producciones_pk PRIMARY KEY (id),
     CONSTRAINT producciones_de_empresa UNIQUE (empresa_id, id),
-    CONSTRAINT producciones_clave_unica UNIQUE (empresa_id, clave),
+    CONSTRAINT producciones_de_marca UNIQUE (empresa_id, marca_id, id),
+    CONSTRAINT producciones_clave_unica UNIQUE (empresa_id, solicitante_id, clave),
     CONSTRAINT producciones_marca FOREIGN KEY (empresa_id, marca_id) REFERENCES empresas.marcas (empresa_id, id)
 );
 CREATE INDEX producciones_por_estado ON studios.producciones (empresa_id, estado, creado_en DESC, id DESC);
@@ -107,14 +112,16 @@ CREATE INDEX producciones_cola ON studios.producciones (creado_en, id) WHERE est
 -- Los materiales de cada producción, en el orden del pedido.
 CREATE TABLE studios.produccion_materiales (
     empresa_id    uuid     NOT NULL,
+    marca_id      uuid     NOT NULL,
     produccion_id uuid     NOT NULL,
     material_id   uuid     NOT NULL,
     orden         smallint NOT NULL CONSTRAINT produccion_materiales_orden_desde_1 CHECK (orden >= 1),
     CONSTRAINT produccion_materiales_pk PRIMARY KEY (empresa_id, produccion_id, material_id),
-    CONSTRAINT produccion_materiales_produccion FOREIGN KEY (empresa_id, produccion_id)
-        REFERENCES studios.producciones (empresa_id, id),
-    CONSTRAINT produccion_materiales_material FOREIGN KEY (empresa_id, material_id)
-        REFERENCES studios.materiales (empresa_id, id)
+    -- Las dos llaves llevan la marca: la base impide que una producción use material de otra marca.
+    CONSTRAINT produccion_materiales_produccion FOREIGN KEY (empresa_id, marca_id, produccion_id)
+        REFERENCES studios.producciones (empresa_id, marca_id, id),
+    CONSTRAINT produccion_materiales_material FOREIGN KEY (empresa_id, marca_id, material_id)
+        REFERENCES studios.materiales (empresa_id, marca_id, id)
 );
 
 -- Cada plan del agente y cada control de calidad, con su número creciente por producción: sirve para retomar y para auditar.
@@ -202,7 +209,7 @@ GRANT SELECT, INSERT ON studios.perfiles_marca TO crm_app;
 GRANT UPDATE (publico, voz, paleta, tipografia, ofertas, referencias, version, actualizado_por, actualizado_en)
     ON studios.perfiles_marca TO crm_app;
 GRANT SELECT, INSERT ON studios.producciones TO crm_app;
-GRANT UPDATE (estado, etapa, intento, correcciones, pasos, tokens, nota, motivo_fallo, skill_clave, skill_version,
+GRANT UPDATE (estado, etapa, intento, correcciones, pasos, reintentos, tokens, nota, motivo_fallo, skill_clave, skill_version,
               ruta_video, version, arriendo_hasta, espera_hasta, iniciado_en, actualizado_en)
     ON studios.producciones TO crm_app;
 GRANT SELECT, INSERT ON studios.produccion_materiales TO crm_app;

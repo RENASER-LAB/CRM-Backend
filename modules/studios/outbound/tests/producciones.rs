@@ -6,7 +6,9 @@ mod comun_pg;
 use comun_pg::{auditoria, empresa, marca, material, pool_migrado, produccion};
 use kernel::EmpresaId;
 use plataforma::bd::transaccion_de;
-use studios_application::ports::outbound::{BuscarProduccion, Cambio, EscribirProducciones};
+use studios_application::ports::outbound::{BuscarProduccion, Cambio, Creada, EscribirProducciones};
+use uuid::Uuid;
+
 use studios_outbound::EscrituraProduccionesPg;
 
 #[tokio::test]
@@ -16,10 +18,23 @@ async fn repetir_la_clave_devuelve_la_misma_produccion_y_no_crea_otra() {
     let (e, m) = empresa(&pool).await.pipe_marca(&pool).await;
     let mat = material(&pool, e, m).await;
     let repo = EscrituraProduccionesPg::nuevo(pool.clone());
-    let primera = repo.crear(&produccion(e, m, "clave-1", vec![mat]), &auditoria()).await.unwrap();
-    let segunda = repo.crear(&produccion(e, m, "clave-1", vec![mat]), &auditoria()).await.unwrap();
-    assert!(primera.nueva && !segunda.nueva);
-    assert_eq!(primera.id, segunda.id);
+    let primera = repo
+        .crear(&produccion(e, m, "clave-1", vec![mat]), &auditoria())
+        .await
+        .unwrap();
+    let segunda = repo
+        .crear(&produccion(e, m, "clave-1", vec![mat]), &auditoria())
+        .await
+        .unwrap();
+    let (Creada::Nueva(id), Creada::Repetida { id: otra_vez, estado }) = (primera, segunda) else {
+        panic!("{primera:?} {segunda:?}")
+    };
+    assert_eq!(id, otra_vez);
+    assert_eq!(
+        estado,
+        studios_domain::Estado::Pendiente,
+        "responde el estado real"
+    );
     let filas: i64 = sqlx::query_scalar("SELECT count(*) FROM studios.producciones WHERE empresa_id = $1")
         .bind(e.valor())
         .fetch_one(&mut *transaccion_de(&pool, e).await.unwrap())
@@ -45,21 +60,34 @@ async fn cambiar_con_una_version_vieja_es_conflicto_y_no_escribe() {
     let (e, m) = empresa(&pool).await.pipe_marca(&pool).await;
     let mat = material(&pool, e, m).await;
     let repo = EscrituraProduccionesPg::nuevo(pool.clone());
-    let id = repo.crear(&produccion(e, m, "c", vec![mat]), &auditoria()).await.unwrap().id;
+    let id = repo
+        .crear(&produccion(e, m, "c", vec![mat]), &auditoria())
+        .await
+        .unwrap()
+        .id()
+        .unwrap();
     let mut p = repo.buscar(e, id).await.unwrap().unwrap();
     p.cancelar().unwrap();
-    assert_eq!(repo.cambiar(&p, p.version(), None, &auditoria()).await.unwrap(), Cambio::Hecho);
+    assert_eq!(
+        repo.cambiar(&p, p.version(), None, &auditoria()).await.unwrap(),
+        Cambio::Hecho
+    );
     // La versión leída ya no es la guardada.
-    assert_eq!(repo.cambiar(&p, p.version(), None, &auditoria()).await.unwrap(), Cambio::Conflicto);
+    assert_eq!(
+        repo.cambiar(&p, p.version(), None, &auditoria()).await.unwrap(),
+        Cambio::Conflicto
+    );
     let guardada = repo.buscar(e, id).await.unwrap().unwrap();
     assert_eq!(guardada.estado().como_texto(), "cancelada");
     assert_eq!(guardada.version(), 2);
-    let auditorias: i64 = sqlx::query_scalar("SELECT count(*) FROM studios.auditoria WHERE empresa_id = $1 AND entidad_id = $2")
-        .bind(e.valor())
-        .bind(id)
-        .fetch_one(&mut *transaccion_de(&pool, e).await.unwrap())
-        .await
-        .unwrap();
+    let auditorias: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM studios.auditoria WHERE empresa_id = $1 AND entidad_id = $2",
+    )
+    .bind(e.valor())
+    .bind(id)
+    .fetch_one(&mut *transaccion_de(&pool, e).await.unwrap())
+    .await
+    .unwrap();
     assert_eq!(auditorias, 2, "pedir y cancelar dejan auditoría; el conflicto no");
 }
 
@@ -72,11 +100,22 @@ async fn otra_empresa_no_ve_ni_escribe_y_sin_empresa_fijada_no_hay_nada() {
     let b = empresa(&pool).await;
     let mat = material(&pool, a, ma).await;
     let repo = EscrituraProduccionesPg::nuevo(pool.clone());
-    let id = repo.crear(&produccion(a, ma, "c", vec![mat]), &auditoria()).await.unwrap().id;
-    assert!(repo.buscar(b, id).await.unwrap().is_none(), "otra empresa no la ve");
+    let id = repo
+        .crear(&produccion(a, ma, "c", vec![mat]), &auditoria())
+        .await
+        .unwrap()
+        .id()
+        .unwrap();
+    assert!(
+        repo.buscar(b, id).await.unwrap().is_none(),
+        "otra empresa no la ve"
+    );
     // Con la empresa B fijada, ni leer ni cambiar filas de A.
     let mut tx = transaccion_de(&pool, b).await.unwrap();
-    let vistas: i64 = sqlx::query_scalar("SELECT count(*) FROM studios.producciones").fetch_one(&mut *tx).await.unwrap();
+    let vistas: i64 = sqlx::query_scalar("SELECT count(*) FROM studios.producciones")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
     assert_eq!(vistas, 0);
     let tocadas = sqlx::query("UPDATE studios.producciones SET estado = 'cancelada' WHERE id = $1")
         .bind(id)
@@ -97,7 +136,10 @@ async fn otra_empresa_no_ve_ni_escribe_y_sin_empresa_fijada_no_hay_nada() {
     assert!(insertar.is_err(), "no puede escribir filas de otra empresa");
     drop(tx);
     // Sin empresa fijada no se ve nada.
-    let sin_fijar: i64 = sqlx::query_scalar("SELECT count(*) FROM studios.producciones").fetch_one(&pool).await.unwrap();
+    let sin_fijar: i64 = sqlx::query_scalar("SELECT count(*) FROM studios.producciones")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(sin_fijar, 0);
 }
 
@@ -111,16 +153,68 @@ async fn crm_app_no_puede_borrar_ni_cambiar_columnas_que_no_le_tocan() {
         .crear(&produccion(e, m, "c", vec![mat]), &auditoria())
         .await
         .unwrap()
-        .id;
+        .id()
+        .unwrap();
     let mut tx = transaccion_de(&pool, e).await.unwrap();
-    let borrar = sqlx::query("DELETE FROM studios.producciones WHERE id = $1").bind(id).execute(&mut *tx).await;
+    let borrar = sqlx::query("DELETE FROM studios.producciones WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await;
     assert!(borrar.is_err(), "crm_app no tiene DELETE");
     drop(tx);
     let mut tx = transaccion_de(&pool, e).await.unwrap();
-    let orden = sqlx::query("UPDATE studios.producciones SET orden = 'otra' WHERE id = $1").bind(id).execute(&mut *tx).await;
+    let orden = sqlx::query("UPDATE studios.producciones SET orden = 'otra' WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await;
     assert!(orden.is_err(), "la orden no se cambia después de pedirla");
     drop(tx);
     let mut tx = transaccion_de(&pool, e).await.unwrap();
-    let audit = sqlx::query("UPDATE studios.auditoria SET accion = 'x' WHERE entidad_id = $1").bind(id).execute(&mut *tx).await;
+    let audit = sqlx::query("UPDATE studios.auditoria SET accion = 'x' WHERE entidad_id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await;
     assert!(audit.is_err(), "la auditoría no se edita");
+}
+
+#[tokio::test]
+async fn la_misma_clave_con_otro_pedido_o_de_otra_persona_no_devuelve_el_id_ajeno() {
+    // Aceptación: 041-R1
+    // Seguridad: quien repite una clave ajena o con otros datos no recibe el id de otra producción
+    let Some(pool) = pool_migrado().await else { return };
+    let (e, m) = empresa(&pool).await.pipe_marca(&pool).await;
+    let otra_marca = marca(&pool, e).await;
+    let (mat, mat_de_otra) = (material(&pool, e, m).await, material(&pool, e, otra_marca).await);
+    let repo = EscrituraProduccionesPg::nuevo(pool.clone());
+    let original = produccion(e, m, "clave-z", vec![mat]);
+    assert!(matches!(
+        repo.crear(&original, &auditoria()).await.unwrap(),
+        Creada::Nueva(_)
+    ));
+    // La misma persona y la misma clave, pero de otra marca (con su propio material): otro pedido.
+    let de_otra_marca = produccion(e, otra_marca, "clave-z", vec![mat_de_otra]);
+    assert_eq!(
+        repo.crear(&de_otra_marca, &auditoria()).await.unwrap(),
+        Creada::Distinta
+    );
+    // Con otro texto de orden: otro pedido.
+    let mut g = original.guardada().clone();
+    g.datos.id = Uuid::now_v7();
+    g.datos.orden = "Otra orden distinta".into();
+    assert_eq!(
+        repo.crear(&studios_domain::Produccion::restaurar(g), &auditoria())
+            .await
+            .unwrap(),
+        Creada::Distinta
+    );
+    // Otra persona con la misma clave: es su propia producción, no la de la primera.
+    let mut g = original.guardada().clone();
+    g.datos.id = Uuid::now_v7();
+    g.datos.solicitante = Uuid::from_u128(0xBEEF);
+    assert!(matches!(
+        repo.crear(&studios_domain::Produccion::restaurar(g), &auditoria())
+            .await
+            .unwrap(),
+        Creada::Nueva(_)
+    ));
 }

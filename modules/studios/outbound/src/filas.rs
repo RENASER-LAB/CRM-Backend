@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 /// Las columnas de una producción y sus materiales en orden, para leerla completa.
 pub(crate) const SQL_PRODUCCION: &str = "SELECT p.id, p.empresa_id, p.marca_id, p.solicitante_id, p.modo, p.formato, p.orden,
-        p.duracion_ms, p.presupuesto_tokens, p.clave, p.estado, p.etapa, p.intento, p.correcciones, p.pasos, p.tokens,
+        p.duracion_ms, p.presupuesto_tokens, p.clave, p.estado, p.etapa, p.intento, p.correcciones, p.pasos, p.reintentos, p.tokens,
         p.nota, p.motivo_fallo, p.skill_clave, p.skill_version, p.ruta_video, p.version, p.iniciado_en, p.creado_en,
         ARRAY(SELECT m.material_id FROM studios.produccion_materiales m
               WHERE m.empresa_id = p.empresa_id AND m.produccion_id = p.id ORDER BY m.orden) AS materiales
@@ -36,6 +36,7 @@ pub(crate) struct FilaProduccion {
     pub intento: i16,
     pub correcciones: i16,
     pub pasos: i16,
+    pub reintentos: i16,
     pub tokens: i64,
     pub nota: Option<String>,
     pub motivo_fallo: Option<String>,
@@ -68,7 +69,10 @@ impl FilaProduccion {
                 formato: Formato::desde_texto(&self.formato).ok_or_else(|| roto(id, "formato"))?,
                 orden: self.orden,
                 duracion_ms: u32::try_from(self.duracion_ms).map_err(|_| roto(id, "duracion_ms"))?,
-                presupuesto_tokens: self.presupuesto_tokens.map(|v| num(v, "presupuesto_tokens")).transpose()?,
+                presupuesto_tokens: self
+                    .presupuesto_tokens
+                    .map(|v| num(v, "presupuesto_tokens"))
+                    .transpose()?,
                 clave: self.clave,
                 materiales: self.materiales,
                 ahora: self.creado_en,
@@ -78,6 +82,7 @@ impl FilaProduccion {
             intento: u16::try_from(self.intento).map_err(|_| roto(id, "intento"))?,
             correcciones: u8::try_from(self.correcciones).map_err(|_| roto(id, "correcciones"))?,
             pasos: u16::try_from(self.pasos).map_err(|_| roto(id, "pasos"))?,
+            reintentos: u8::try_from(self.reintentos).map_err(|_| roto(id, "reintentos"))?,
             tokens: num(self.tokens, "tokens")?,
             nota: self.nota,
             motivo_fallo: self.motivo_fallo,

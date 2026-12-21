@@ -14,7 +14,8 @@ const SQL_CREAR: &str = "INSERT INTO studios.perfiles_marca
     (empresa_id, marca_id, publico, voz, paleta, tipografia, ofertas, referencias, actualizado_por)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (empresa_id, marca_id) DO NOTHING";
 /// Cambia el perfil solo si la versión sigue siendo la leída.
-const SQL_CAMBIAR: &str = "UPDATE studios.perfiles_marca SET publico = $3, voz = $4, paleta = $5, tipografia = $6,
+const SQL_CAMBIAR: &str =
+    "UPDATE studios.perfiles_marca SET publico = $3, voz = $4, paleta = $5, tipografia = $6,
         ofertas = $7, referencias = $8, version = version + 1, actualizado_por = $9, actualizado_en = now()
     WHERE empresa_id = $1 AND marca_id = $2 AND version = $10";
 const SQL_LEER: &str = "SELECT publico, voz, paleta, tipografia, ofertas, referencias, version
@@ -56,7 +57,11 @@ impl GuardarPerfil for PerfilesPg {
         auditoria: &DatosAuditoria,
     ) -> Result<Cambio, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;
-        let base = if version_leida == 0 { sqlx::query(SQL_CREAR) } else { sqlx::query(SQL_CAMBIAR) };
+        let base = if version_leida == 0 {
+            sqlx::query(SQL_CREAR)
+        } else {
+            sqlx::query(SQL_CAMBIAR)
+        };
         let mut q = base
             .bind(empresa.valor())
             .bind(marca.valor())
@@ -74,7 +79,15 @@ impl GuardarPerfil for PerfilesPg {
             return Ok(Cambio::Conflicto);
         }
         let cambios = json!({"despues": {"marca": marca.valor(), "version": version_leida + 1}});
-        anotar(&mut tx, empresa, auditoria, ENTIDAD_PERFIL, marca.valor(), cambios).await?;
+        anotar(
+            &mut tx,
+            empresa,
+            auditoria,
+            ENTIDAD_PERFIL,
+            marca.valor(),
+            cambios,
+        )
+        .await?;
         tx.commit().await.map_err(error_almacen)?;
         Ok(Cambio::Hecho)
     }
@@ -102,4 +115,3 @@ impl GuardarPerfil for PerfilesPg {
         }))
     }
 }
-

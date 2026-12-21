@@ -15,15 +15,18 @@ pub(crate) fn a_http(e: ErrorStudios) -> ErrorHttp {
         ErrorStudios::Oculto => ErrorHttp::no_existe("La empresa no existe."),
         ErrorStudios::NoExiste => ErrorHttp::no_existe("No existe."),
         ErrorStudios::Invalido { campo, motivo } => ErrorHttp::dato_invalido(campo, motivo),
-        ErrorStudios::MarcaArchivada => {
-            ErrorHttp::conflicto("marca_archivada", "La marca está archivada: actívala para producir videos.")
-        }
+        ErrorStudios::MarcaArchivada => ErrorHttp::conflicto(
+            "marca_archivada",
+            "La marca está archivada: actívala para producir videos.",
+        ),
         ErrorStudios::SinPermisoDeUso(_) => ErrorHttp::conflicto(
             MATERIAL_SIN_PERMISO,
             "Un material del pedido no tiene permiso de uso vigente.",
         ),
         ErrorStudios::Conflicto(codigo, mensaje) => ErrorHttp::conflicto(codigo, mensaje),
-        ErrorStudios::NoDisponible(mensaje) => ErrorHttp::no_disponible_con("servicio_no_disponible", mensaje),
+        ErrorStudios::NoDisponible(mensaje) => {
+            ErrorHttp::no_disponible_con("servicio_no_disponible", mensaje)
+        }
         ErrorStudios::Almacen(a) => a.into(),
     }
 }

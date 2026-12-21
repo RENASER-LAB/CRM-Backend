@@ -35,7 +35,11 @@ pub(crate) async fn pedir<C: ComandosStudios>(
     JsonValido(cuerpo): JsonValido<PedidoDto>,
 ) -> Result<(StatusCode, Json<ProduccionAceptadaDto>), ErrorHttp> {
     let r = caso
-        .pedir(&actor, EmpresaId::desde(empresa), cuerpo.a_datos(clave(&cabeceras)))
+        .pedir(
+            &actor,
+            EmpresaId::desde(empresa),
+            cuerpo.a_datos(clave(&cabeceras)),
+        )
         .await
         .map_err(a_http)?;
     Ok((StatusCode::ACCEPTED, Json(r.into())))
@@ -47,7 +51,10 @@ pub(crate) async fn cancelar<C: ComandosStudios>(
     ActorActual(actor): ActorActual,
     RutaValida((empresa, id)): RutaValida<(Uuid, Uuid)>,
 ) -> Result<Json<ProduccionAceptadaDto>, ErrorHttp> {
-    let r = caso.cancelar(&actor, EmpresaId::desde(empresa), id).await.map_err(a_http)?;
+    let r = caso
+        .cancelar(&actor, EmpresaId::desde(empresa), id)
+        .await
+        .map_err(a_http)?;
     Ok(Json(r.into()))
 }
 
@@ -90,7 +97,11 @@ pub(crate) async fn registrar_material<C: ComandosStudios>(
         .registrar_material(&actor, EmpresaId::desde(empresa), cuerpo.into())
         .await
         .map_err(a_http)?;
-    let estado = if r.nuevo { StatusCode::CREATED } else { StatusCode::OK };
+    let estado = if r.nuevo {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
     Ok((estado, Json(r.into())))
 }
 
@@ -101,8 +112,13 @@ pub(crate) async fn guardar_perfil<C: ComandosStudios>(
     RutaValida((empresa, marca)): RutaValida<(Uuid, Uuid)>,
     JsonValido(cuerpo): JsonValido<PerfilDto>,
 ) -> Result<StatusCode, ErrorHttp> {
-    caso.guardar_perfil(&actor, EmpresaId::desde(empresa), MarcaId::desde(marca), cuerpo.into())
-        .await
-        .map_err(a_http)?;
+    caso.guardar_perfil(
+        &actor,
+        EmpresaId::desde(empresa),
+        MarcaId::desde(marca),
+        cuerpo.into(),
+    )
+    .await
+    .map_err(a_http)?;
     Ok(StatusCode::NO_CONTENT)
 }

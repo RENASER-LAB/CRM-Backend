@@ -50,7 +50,10 @@ pub(crate) async fn ver<Q: ConsultasStudios>(
     ActorActual(actor): ActorActual,
     RutaValida((empresa, id)): RutaValida<(Uuid, Uuid)>,
 ) -> Result<Json<ProduccionDto>, ErrorHttp> {
-    let vista = consultas.ver(&actor, EmpresaId::desde(empresa), id).await.map_err(a_http)?;
+    let vista = consultas
+        .ver(&actor, EmpresaId::desde(empresa), id)
+        .await
+        .map_err(a_http)?;
     Ok(Json(vista.into()))
 }
 
@@ -61,7 +64,10 @@ pub(crate) async fn video<Q: ConsultasStudios>(
     ActorActual(actor): ActorActual,
     RutaValida((empresa, id)): RutaValida<(Uuid, Uuid)>,
 ) -> Result<Response, ErrorHttp> {
-    let v = consultas.video(&actor, EmpresaId::desde(empresa), id).await.map_err(a_http)?;
+    let v = consultas
+        .video(&actor, EmpresaId::desde(empresa), id)
+        .await
+        .map_err(a_http)?;
     let nombre: String = v
         .nombre
         .chars()
@@ -74,8 +80,14 @@ pub(crate) async fn video<Q: ConsultasStudios>(
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static("video/mp4"));
     h.insert(header::CONTENT_DISPOSITION, disposicion);
-    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
     Ok(r)
 }
 

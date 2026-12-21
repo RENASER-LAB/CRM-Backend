@@ -22,19 +22,52 @@ where
     Q: ConsultasStudios + 'static,
 {
     let de_comandos = Router::new()
-        .route("/v1/empresas/{empresa_id}/studios/producciones", post(comandos::pedir::<C>))
-        .route("/v1/empresas/{empresa_id}/studios/producciones/{id}/cancelar", post(comandos::cancelar::<C>))
-        .route("/v1/empresas/{empresa_id}/studios/producciones/{id}/aprobar", post(comandos::aprobar::<C>))
-        .route("/v1/empresas/{empresa_id}/studios/producciones/{id}/devolver", post(comandos::devolver::<C>))
-        .route("/v1/empresas/{empresa_id}/studios/materiales", post(comandos::registrar_material::<C>))
-        .route("/v1/empresas/{empresa_id}/studios/marcas/{marca_id}/perfil", put(comandos::guardar_perfil::<C>))
+        .route(
+            "/v1/empresas/{empresa_id}/studios/producciones",
+            post(comandos::pedir::<C>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/studios/producciones/{id}/cancelar",
+            post(comandos::cancelar::<C>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/studios/producciones/{id}/aprobar",
+            post(comandos::aprobar::<C>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/studios/producciones/{id}/devolver",
+            post(comandos::devolver::<C>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/studios/materiales",
+            post(comandos::registrar_material::<C>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/studios/marcas/{marca_id}/perfil",
+            put(comandos::guardar_perfil::<C>),
+        )
         .with_state(comandos);
     let de_consultas = Router::new()
-        .route("/v1/empresas/{empresa_id}/studios/producciones", get(consultas::listar::<Q>))
-        .route("/v1/empresas/{empresa_id}/studios/producciones/{id}", get(consultas::ver::<Q>))
-        .route("/v1/empresas/{empresa_id}/studios/producciones/{id}/video", get(consultas::video::<Q>))
-        .route("/v1/empresas/{empresa_id}/studios/materiales", get(consultas::materiales::<Q>))
-        .route("/v1/empresas/{empresa_id}/studios/marcas/{marca_id}/perfil", get(consultas::perfil::<Q>))
+        .route(
+            "/v1/empresas/{empresa_id}/studios/producciones",
+            get(consultas::listar::<Q>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/studios/producciones/{id}",
+            get(consultas::ver::<Q>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/studios/producciones/{id}/video",
+            get(consultas::video::<Q>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/studios/materiales",
+            get(consultas::materiales::<Q>),
+        )
+        .route(
+            "/v1/empresas/{empresa_id}/studios/marcas/{marca_id}/perfil",
+            get(consultas::perfil::<Q>),
+        )
         .with_state(consultas);
     de_comandos.merge(de_consultas)
 }

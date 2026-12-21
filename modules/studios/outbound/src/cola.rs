@@ -25,9 +25,10 @@ const SQL_TOMAR: &str = "UPDATE studios.producciones SET estado = 'procesando', 
                 ORDER BY creado_en, id LIMIT 1 FOR UPDATE SKIP LOCKED)
     RETURNING id, empresa_id";
 /// Guarda el avance solo si sigue procesando con el mismo intento.
-const SQL_AVANCE: &str = "UPDATE studios.producciones SET estado = $4, etapa = $5, correcciones = $6, pasos = $7, tokens = $8,
+const SQL_AVANCE: &str =
+    "UPDATE studios.producciones SET estado = $4, etapa = $5, correcciones = $6, pasos = $7, tokens = $8,
         nota = $9, motivo_fallo = $10, skill_clave = $11, skill_version = $12, ruta_video = $13,
-        arriendo_hasta = $14, espera_hasta = $15, version = version + 1, actualizado_en = now()
+        arriendo_hasta = $14, espera_hasta = $15, reintentos = $16, version = version + 1, actualizado_en = now()
     WHERE empresa_id = $1 AND id = $2 AND estado = 'procesando' AND intento = $3";
 
 /// La cola en PostgreSQL.
@@ -59,7 +60,10 @@ impl ColaProducciones for ColaProduccionesPg {
         arriendo_hasta: OffsetDateTime,
     ) -> Result<Option<Produccion>, ErrorAlmacen> {
         let mut tx = self.pool.begin().await.map_err(error_almacen)?;
-        sqlx::query(SQL_TRABAJADOR).execute(&mut *tx).await.map_err(error_almacen)?;
+        sqlx::query(SQL_TRABAJADOR)
+            .execute(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
         let tomada: Option<Tomada> = sqlx::query_as(SQL_TOMAR)
             .bind(ahora)
             .bind(arriendo_hasta)
@@ -71,13 +75,14 @@ impl ColaProducciones for ColaProduccionesPg {
             return Ok(None);
         };
         fijar_empresa(&mut tx, EmpresaId::desde(t.empresa_id)).await?;
-        let fila: FilaProduccion =
-            sqlx::query_as(sqlx::AssertSqlSafe(format!("{SQL_PRODUCCION} WHERE p.empresa_id = $1 AND p.id = $2")))
-                .bind(t.empresa_id)
-                .bind(t.id)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(error_almacen)?;
+        let fila: FilaProduccion = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{SQL_PRODUCCION} WHERE p.empresa_id = $1 AND p.id = $2"
+        )))
+        .bind(t.empresa_id)
+        .bind(t.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
         tx.commit().await.map_err(error_almacen)?;
         fila.a_produccion().map(Some)
     }
@@ -113,6 +118,7 @@ impl ColaProducciones for ColaProduccionesPg {
             .bind(p.ruta_video())
             .bind(renovar)
             .bind(esperar)
+            .bind(i16::from(p.reintentos()))
             .execute(&mut *tx)
             .await
             .map_err(error_almacen)?
@@ -121,7 +127,8 @@ impl ColaProducciones for ColaProduccionesPg {
             return Ok(false);
         }
         if let Some(a) = auditoria {
-            let cambios = json!({"despues": {"estado": p.estado().como_texto(), "etapa": p.etapa().como_texto()}});
+            let cambios =
+                json!({"despues": {"estado": p.estado().como_texto(), "etapa": p.etapa().como_texto()}});
             anotar(&mut tx, p.empresa(), a, ENTIDAD_PRODUCCION, p.id(), cambios).await?;
         }
         tx.commit().await.map_err(error_almacen)?;
