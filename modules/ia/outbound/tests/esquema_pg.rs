@@ -383,6 +383,7 @@ async fn todas_las_tablas_tienen_la_seguridad_por_fila_activa_y_forzada() {
             "auditoria",
             "conexiones_ia",
             "documento_fragmentos",
+            "documento_roles",
             "documento_usos",
             "documentos",
             "ia_ejecuciones",

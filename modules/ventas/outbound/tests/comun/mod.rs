@@ -26,19 +26,33 @@ pub async fn migrar_todo(dueno: &PgPool, ventas_hasta: Option<i64>) {
         (usuarios_outbound::migraciones(), usuarios_outbound::ESQUEMA),
         (contactos_outbound::migraciones(), contactos_outbound::ESQUEMA),
         (archivos_outbound::migraciones(), archivos_outbound::ESQUEMA),
-        (
-            publicaciones_outbound::migraciones(),
-            publicaciones_outbound::ESQUEMA,
-        ),
-        (
-            conversaciones_outbound::migraciones(),
-            conversaciones_outbound::ESQUEMA,
-        ),
-        (seguimiento_outbound::migraciones(), seguimiento_outbound::ESQUEMA),
     ];
     for (migraciones, esquema) in modulos {
         bd::migrar(dueno, migraciones, esquema).await.unwrap();
     }
+    bd::migrar(
+        dueno,
+        conversaciones_outbound::migraciones(),
+        conversaciones_outbound::ESQUEMA,
+    )
+    .await
+    .unwrap();
+    bd::migrar_hasta(
+        dueno,
+        publicaciones_outbound::migraciones(),
+        publicaciones_outbound::ESQUEMA,
+        publicaciones_outbound::ANTES_DE_CAMPANAS,
+    )
+    .await
+    .unwrap();
+    bd::migrar_hasta(
+        dueno,
+        seguimiento_outbound::migraciones(),
+        seguimiento_outbound::ESQUEMA,
+        seguimiento_outbound::ANTES_DE_CAMPANAS,
+    )
+    .await
+    .unwrap();
     match ventas_hasta {
         None => bd::migrar(dueno, ventas_outbound::migraciones(), ventas_outbound::ESQUEMA)
             .await

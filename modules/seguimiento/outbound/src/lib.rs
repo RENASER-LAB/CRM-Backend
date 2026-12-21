@@ -137,3 +137,6 @@ pub fn migraciones() -> Migrator {
 
 /// Esquema propio del módulo (ARCH-04).
 pub const ESQUEMA: &str = "seguimiento";
+
+/// Última versión que puede aplicarse antes de crear las campañas (spec 024).
+pub const ANTES_DE_CAMPANAS: i64 = 8;

@@ -1,0 +1,47 @@
+[package]
+name = "campanas-outbound"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+hex.workspace = true
+sha2.workspace = true
+zip = { workspace = true, features = ["deflate-flate2-zlib-rs"] }
+scraper.workspace = true
+lol_html.workspace = true
+ia-api.workspace = true
+eventos-api.workspace = true
+tokio.workspace = true
+kernel.workspace = true
+plataforma.workspace = true
+campanas-application.workspace = true
+campanas-domain.workspace = true
+empresas-api.workspace = true
+usuarios-api.workspace = true
+ventas-api.workspace = true
+seguimiento-api.workspace = true
+anuncios-api.workspace = true
+archivos-api.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+time.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+# Las pruebas de integración migran antes los módulos a los que apuntan las tablas de campañas.
+empresas-outbound.workspace = true
+usuarios-outbound.workspace = true
+archivos-outbound.workspace = true
+contactos-outbound.workspace = true
+seguimiento-outbound.workspace = true
+conversaciones-outbound.workspace = true
+ventas-outbound.workspace = true
+eventos-outbound.workspace = true
+anuncios-outbound.workspace = true
+integraciones-outbound.workspace = true
+
+[lints]
+workspace = true

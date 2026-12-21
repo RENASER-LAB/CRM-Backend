@@ -1,0 +1,58 @@
+url: http://localhost:3000/ingresar
+---
+- launchApp
+- assertVisible: "Entrar"
+- tapOn: "Entrar"
+- assertVisible:
+    id: "username"
+- tapOn:
+    id: "username"
+- inputText: "juan"
+- tapOn:
+    id: "password"
+- inputText: "${CLAVE}"
+- tapOn:
+    id: "kc-login"
+- tapOn:
+    id: "otp"
+- inputText: "${SEGUNDO}"
+- tapOn:
+    id: "kc-login"
+- waitForAnimationToEnd
+- assertVisible: "Juan Pérez"
+- assertVisible: "Hola, Juan"
+- assertVisible: "Actualizar resumen"
+- assertVisible: "Inscritos próximos"
+- assertVisible: "Pagos confirmados"
+- takeScreenshot: juan-inicio
+- tapOn: "Pagos"
+- assertVisible: "Requieren revisión.*"
+- assertVisible: "Pagos confirmados"
+- assertNotVisible: "Ver captura"
+- tapOn: "Por evento"
+- assertVisible: ".*Taller Maestro local.*"
+- assertVisible: ".*Carla Prueba.*"
+- takeScreenshot: juan-pagos
+- tapOn: "(Leads|Seguimiento)"
+- tapOn: "Todos.*"
+- assertVisible: "Lucía Paredes"
+- assertVisible: "Marco Ríos"
+- takeScreenshot: juan-leads
+- tapOn: "Lucía Paredes"
+- assertVisible: "Registrar interacción"
+- assertVisible: "Cambiar etapa"
+- assertVisible: "Historial"
+- assertVisible: "Cadencia de seguimiento"
+- takeScreenshot: juan-ficha
+- tapOn: "Reportes"
+- assertVisible: "Resultados"
+- assertVisible: "Publicaciones del equipo"
+- takeScreenshot: juan-reportes
+- tapOn: "Campañas"
+- assertVisible: "Cuenta local Escuela"
+- assertVisible: ".*Abrir cuenta.*"
+- takeScreenshot: juan-campanas
+- tapOn: ".*Abrir cuenta.*"
+- assertVisible: "Campañas de Cuenta local Escuela"
+- assertVisible: "Escuela Diciembre"
+- takeScreenshot: juan-escuela

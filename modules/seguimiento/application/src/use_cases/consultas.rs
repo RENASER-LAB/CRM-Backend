@@ -386,3 +386,23 @@ fn armar_ficha(f: FichaLeida, contacto: ContactoVista, ahora: OffsetDateTime) ->
             .collect(),
     }
 }
+
+impl<L, E, R, C, P, M> seguimiento_api::AtribucionCampana for ServicioConsultasSeguimiento<L, E, R, C, P, M>
+where
+    L: crate::ports::outbound::LeerAtribucion,
+    E: Send + Sync,
+    R: Send + Sync,
+    C: Send + Sync,
+    P: Send + Sync,
+    M: Send + Sync,
+{
+    /// Campañas ya comprobó el permiso y la marca. Solo se devuelve el total.
+    async fn contactos_unicos(
+        &self,
+        empresa: EmpresaId,
+        marca: kernel::MarcaId,
+        campana: kernel::CampanaId,
+    ) -> Result<i64, kernel::ErrorAlmacen> {
+        self.lectura.contactos_unicos(empresa, marca, campana).await
+    }
+}

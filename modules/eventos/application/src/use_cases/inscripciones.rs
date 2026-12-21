@@ -7,12 +7,14 @@ use super::acceso::{Entorno, persona_del_equipo, producto_visible};
 use super::cargada::{cargar_visible, deuda_de, guardar_cambio};
 use super::error::ErrorDeEventos;
 use crate::ports::outbound::{
-    CargarInscripcion, ConsultaEmpresa, GuardarInscripcion, InscripcionHecha, LeerCobros, LeerEventos,
-    LeerMarcasVisibles, LeerProductos, NuevaInscripcionPedida, Reloj,
+    CargarInscripcion, ConsultaEmpresa, ErrorGuardar, EstadoEmpresa, GuardarInscripcion, InscripcionHecha,
+    LeerCobros, LeerEventos, LeerMarcasVisibles, LeerProductos, NuevaInscripcionPedida, ProductoLeido, Reloj,
 };
-use eventos_api::{FechaEventoId, InscripcionId, LeadId};
+use eventos_api::{
+    FechaEventoId, InscribirDesdeLanding, InscripcionId, LeadId, RegistroDeEvento, ResultadoDeInscripcion,
+};
 use eventos_domain::{Acompanantes, PrefijoCodigo};
-use kernel::{Actor, Autor, ContactoId, EmpresaId, Permiso};
+use kernel::{Actor, Autor, ContactoId, EmpresaId, ErrorAlmacen, Permiso, UsuarioId};
 use time::OffsetDateTime;
 
 /// El estado que admite inscripciones: un evento recién creado ya nace así (aclarado 19 de la spec 020).
@@ -27,6 +29,30 @@ pub struct DatosDeInscripcion {
     pub lead: Option<LeadId>,
     pub acompanantes: i16,
     pub limite_pago: Option<OffsetDateTime>,
+}
+
+impl DatosDeInscripcion {
+    /// Equipo y landing usan la misma moneda, precio y regla de acompañantes al pedir la reserva.
+    fn pedida(
+        &self,
+        producto: &ProductoLeido,
+        ahora: OffsetDateTime,
+        creado_por: Option<UsuarioId>,
+    ) -> Result<NuevaInscripcionPedida, eventos_domain::ErrorEventos> {
+        Ok(NuevaInscripcionPedida {
+            fecha: self.fecha,
+            producto: producto.id,
+            contacto: self.contacto,
+            lead: self.lead,
+            prefijo: PrefijoCodigo::del_nombre(&producto.nombre),
+            acompanantes: Acompanantes::nuevo(self.acompanantes)?,
+            limite_pago: self.limite_pago,
+            gratuita: producto.precio_centavos == 0,
+            moneda: producto.moneda,
+            ahora,
+            creado_por,
+        })
+    }
 }
 
 /// Los comandos de la inscripción.
@@ -72,19 +98,11 @@ where
         if producto.estado != ESTADO_A_LA_VENTA {
             return Err(ErrorDeEventos::NoALaVenta);
         }
-        let pedida = NuevaInscripcionPedida {
-            fecha: fecha.id,
-            producto: producto.id,
-            contacto: datos.contacto,
-            lead: datos.lead,
-            prefijo: PrefijoCodigo::del_nombre(&producto.nombre),
-            acompanantes: Acompanantes::nuevo(datos.acompanantes)?,
-            limite_pago: datos.limite_pago,
-            gratuita: producto.precio_centavos == 0,
-            moneda: producto.moneda,
-            ahora: self.entorno.ahora(),
-            creado_por: persona_del_equipo(actor, empresa),
-        };
+        let pedida = datos.pedida(
+            &producto,
+            self.entorno.ahora(),
+            persona_del_equipo(actor, empresa),
+        )?;
         Ok(self
             .guardar
             .inscribir(empresa, &Autor::equipo(actor), &pedida)
@@ -127,5 +145,70 @@ where
             return Ok(());
         }
         guardar_cambio(&self.guardar, actor, empresa, id, &cargada.inscripcion, &despues).await
+    }
+}
+
+impl<E, M, R, P, L, C, CI, GI> InscribirDesdeLanding for ComandosDeInscripciones<E, M, R, P, L, C, CI, GI>
+where
+    E: ConsultaEmpresa,
+    M: LeerMarcasVisibles,
+    R: Reloj,
+    P: LeerProductos,
+    L: LeerEventos,
+    C: LeerCobros,
+    CI: CargarInscripcion,
+    GI: GuardarInscripcion,
+{
+    /// Solo admite una fecha futura de la marca y producto de la campaña. GuardarInscripcion decide el cupo bajo bloqueo.
+    async fn inscribir_desde_landing(
+        &self,
+        r: RegistroDeEvento,
+    ) -> Result<ResultadoDeInscripcion, ErrorAlmacen> {
+        if self.entorno.empresas.estado(r.empresa).await? != Some(EstadoEmpresa::Activa) {
+            return Ok(ResultadoDeInscripcion::Cerrada);
+        }
+        let Some(fecha) = self.eventos.fecha(r.empresa, r.fecha).await? else {
+            return Ok(ResultadoDeInscripcion::Cerrada);
+        };
+        let ahora = self.entorno.ahora();
+        if fecha.producto != r.producto || fecha.inicia_en <= ahora {
+            return Ok(ResultadoDeInscripcion::Cerrada);
+        }
+        let Some(producto) = self
+            .productos
+            .de_ids(r.empresa, &[r.producto])
+            .await?
+            .into_iter()
+            .find(|p| p.id == r.producto && p.marca == r.marca && p.estado == ESTADO_A_LA_VENTA)
+        else {
+            return Ok(ResultadoDeInscripcion::Cerrada);
+        };
+        let datos = DatosDeInscripcion {
+            fecha: r.fecha,
+            contacto: r.contacto,
+            lead: Some(r.lead),
+            acompanantes: 0,
+            limite_pago: None,
+        };
+        let pedida = datos
+            .pedida(&producto, ahora, None)
+            .map_err(|e| ErrorAlmacen::Interno(e.to_string()))?;
+        match self
+            .guardar
+            .inscribir(r.empresa, &Autor::sistema(), &pedida)
+            .await
+        {
+            Ok(_) => Ok(ResultadoDeInscripcion::Inscrita {
+                evento: producto.nombre,
+                fecha: fecha.inicia_en.to_string(),
+                sede: fecha.lugar.unwrap_or(fecha.modalidad),
+            }),
+            Err(ErrorGuardar::SinCupo) => Ok(ResultadoDeInscripcion::SinCupo),
+            Err(ErrorGuardar::NoExiste | ErrorGuardar::YaInscrito | ErrorGuardar::DatoInvalido(_)) => {
+                Ok(ResultadoDeInscripcion::Cerrada)
+            }
+            Err(ErrorGuardar::Almacen(e)) => Err(e),
+            Err(ErrorGuardar::Conflicto | ErrorGuardar::YaEnEspera) => Err(ErrorAlmacen::NoDisponible),
+        }
     }
 }

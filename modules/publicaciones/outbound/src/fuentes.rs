@@ -4,7 +4,7 @@
 //! `apps/api` (T9); lo usa `producir` en la investigación del carrusel.
 
 use ia_api::BibliotecaIa;
-use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
+use kernel::{EmpresaId, ErrorAlmacen, MarcaId, UsuarioId};
 use publicaciones_application::ports::outbound::{BuscarFuentes, FuenteCandidata};
 use uuid::Uuid;
 
@@ -25,12 +25,14 @@ impl<B> FuentesDeBiblioteca<B> {
 }
 
 impl<B: BibliotecaIa> BuscarFuentes for FuentesDeBiblioteca<B> {
-    /// Busca con el tema y el brief juntos (como WF-05) en la marca dada, y devuelve cada fragmento como candidato: su
+    /// Busca con el tema y el brief juntos (como WF-05) en la marca dada y para quien pidió la publicación (la biblioteca
+    /// filtra por su rol, spec 025), y devuelve cada fragmento como candidato: su
     /// documento es la fuente, su posición el pasaje y su título el de la fuente. Sin enlace ni temática: la biblioteca no
     /// los guarda.
     async fn buscar(
         &self,
         empresa: EmpresaId,
+        solicitado_por: UsuarioId,
         marca: MarcaId,
         tema: &str,
         brief: Option<&str>,
@@ -43,7 +45,7 @@ impl<B: BibliotecaIa> BuscarFuentes for FuentesDeBiblioteca<B> {
             .join(" ");
         let encontrados = self
             .biblioteca
-            .buscar(empresa, Some(marca), &consulta, MAX_CANDIDATOS)
+            .buscar(empresa, solicitado_por, Some(marca), &consulta, MAX_CANDIDATOS)
             .await?;
         Ok(encontrados
             .into_iter()

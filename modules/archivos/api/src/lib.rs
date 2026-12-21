@@ -56,7 +56,7 @@ pub enum ErrorGuardarArchivo {
 
 /// Guarda archivos. La implementa el caso de uso de archivos y la conecta `apps/api`.
 pub trait GuardarArchivo: Send + Sync {
-    /// Guarda `bytes` como archivo de `empresa`, con su `tipo_mime` (solo `image/png`, `image/jpeg`, `image/webp` y
+    /// Guarda `bytes` como archivo de `empresa`, con su `tipo_mime` (solo `image/png`, `image/jpeg`, `image/webp`, `text/html`, `application/zip` y
     /// `video/mp4`) y, si se sabe, el id de la persona (`usuarios.usuarios`) que lo sube. Es idempotente: el mismo contenido en la misma
     /// empresa devuelve el id del archivo que ya existe (con el tipo con que se guardó la primera vez), sin duplicar ni
     /// el registro ni los bytes. No decide permisos: quien lo llama ya los comprobó.
@@ -78,4 +78,14 @@ pub trait LeerArchivo: Send + Sync {
         empresa: EmpresaId,
         id: ArchivoId,
     ) -> impl Future<Output = Result<Option<ContenidoArchivo>, ErrorAlmacen>> + Send;
+
+    /// Entrega la huella original con el contenido para verificar una copia histórica antes de usarla.
+    /// Un lector sin acceso al registro de huellas no puede acreditar la procedencia del contenido.
+    fn leer_con_huella(
+        &self,
+        _empresa: EmpresaId,
+        _id: ArchivoId,
+    ) -> impl Future<Output = Result<Option<(ContenidoArchivo, String)>, ErrorAlmacen>> + Send {
+        std::future::ready(Ok(None))
+    }
 }

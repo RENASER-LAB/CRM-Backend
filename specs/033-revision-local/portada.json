@@ -1,0 +1,72 @@
+{
+  "pregunta": "¿Cómo transformar una bancarrota, una enfermedad o un divorcio en riqueza?",
+  "problema": {
+    "titulo": "El problema no siempre está donde crees.",
+    "texto": "No está en el negocio. No está en el dinero. No está en la pareja, en la salud ni en las circunstancias.",
+    "antes": "Suele estar en",
+    "enfasis": "patrones invisibles y trampas de la mente",
+    "despues": "que influyen en tus decisiones, emociones, relaciones y resultados. Patrones que operan en silencio y dirigen tu destino.",
+    "destacado": "Y cuando hablo de riqueza, no hablo solamente de dinero, sino de lo que no puede ser comprado con él."
+  },
+  "publico": {
+    "titulo": "Esta experiencia es para ti si…",
+    "para": [
+      "Te sientes estancado y no sabes exactamente por qué.",
+      "Has logrado cosas importantes, pero sabes que podrías estar viviendo una vida mucho mejor.",
+      "Sientes estrés, frustración o agotamiento constante.",
+      "Has probado distintas soluciones, pero los mismos problemas siguen apareciendo.",
+      "Buscas respuestas más profundas que la simple motivación.",
+      "Estás dispuesto a cuestionar aquello que hasta hoy has dado por cierto."
+    ],
+    "exclusion": "No es para ti si…",
+    "excepto": [
+      "Buscas fórmulas mágicas.",
+      "Quieres que alguien resuelva tus problemas por ti.",
+      "No estás dispuesto a observarte con honestidad."
+    ]
+  },
+  "metodo": {
+    "titulo": "Lo que vas a descubrir.",
+    "texto": "Una metodología para transformar tu vida y convertirte en una persona próspera, abundante y plena, sin palabras bonitas.",
+    "lista": [
+      "Por qué sigues repitiendo ciertos problemas o resultados en tu vida.",
+      "Cómo identificar patrones que podrían estar frenando tu crecimiento.",
+      "Por qué muchas personas buscan respuestas durante años sin encontrar cambios reales.",
+      "Cómo desarrollar una nueva perspectiva para crear una vida más plena y consciente.",
+      "Principios que pueden ayudarte a generar prosperidad en todas las áreas de tu vida."
+    ]
+  },
+  "ponentes": "Quién te guía.",
+  "galeria": {
+    "titulo": "Una sala llena de personas listas para transformar su vida.",
+    "rotulos": [
+      "Comunidad en vivo",
+      "Presencia",
+      "Arequipa · comunidad",
+      "Experiencia transformadora"
+    ]
+  },
+  "video": {
+    "titulo": "Mira lo que se vive dentro.",
+    "texto": "Este video resume la energía, la profundidad y la conexión que se viven dentro de"
+  },
+  "entrada": {
+    "titulo": "Elige tu entrada.",
+    "texto": "Pago seguro con Niubiz. Si tienes una duda antes de pagar, escríbenos.",
+    "incluye": [
+      "Acceso a la experiencia completa",
+      "Ingreso por la puerta general"
+    ]
+  },
+  "preguntas": {
+    "titulo": "Antes de venir.",
+    "reserva": "¿Cómo reservo mi lugar?",
+    "respuesta": "Completa la solicitud de acceso. Al enviarla pasas al grupo oficial de WhatsApp, donde recibes la ubicación, los recordatorios y la confirmación de acceso.",
+    "llegada": "¿A qué hora debo llegar?",
+    "indicacion": "Llega con tiempo: la puerta es el primer paso. El registro empieza a las"
+  },
+  "cierre": {
+    "titulo": "Reserva tu lugar ahora.",
+    "texto": "La sala se prepara pensando en quien la va a ocupar. Completa tu solicitud y te esperamos el"
+  }
+}

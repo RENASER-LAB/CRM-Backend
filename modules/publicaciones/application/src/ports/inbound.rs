@@ -3,6 +3,8 @@
 //! nunca de los puertos de salida (ARCH-02). Los implementan [`crate::use_cases::PedirPublicacion`] y
 //! [`crate::use_cases::ServicioConsultasPublicaciones`] y [`crate::use_cases::ServicioConsultasPedidos`].
 
+pub mod salida;
+
 use crate::ports::outbound::{
     CursorPublicaciones, PedidoVista, PublicacionId, PublicacionVista, ResumenPublicacion,
 };

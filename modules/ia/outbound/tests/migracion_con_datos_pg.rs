@@ -64,10 +64,11 @@ async fn base_de_antes(pool: &PgPool) {
 /// `conversacion_id` que carga [`cargar`] (se prueba aparte).
 async fn aplicar_las_de_el_issue(pool: &PgPool) -> Result<(), sqlx::Error> {
     bd::migrar(pool, archivos_outbound::migraciones(), archivos_outbound::ESQUEMA).await?;
-    bd::migrar(
+    bd::migrar_hasta(
         pool,
         publicaciones_outbound::migraciones(),
         publicaciones_outbound::ESQUEMA,
+        publicaciones_outbound::ANTES_DE_CAMPANAS,
     )
     .await?;
     migrar_hasta(pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA, 3).await;
@@ -376,17 +377,23 @@ async fn la_migracion_de_ia_se_deshace_entera_si_una_clave_no_se_puede_validar()
             )
             .await
             .unwrap();
-            bd::migrar(
+            bd::migrar_hasta(
                 &pool,
                 publicaciones_outbound::migraciones(),
                 publicaciones_outbound::ESQUEMA,
+                publicaciones_outbound::ANTES_DE_CAMPANAS,
             )
             .await
             .unwrap();
 
-            let e = bd::migrar(&pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA)
-                .await
-                .unwrap_err();
+            let e = bd::migrar_hasta(
+                &pool,
+                ia_outbound::migraciones(),
+                ia_outbound::ESQUEMA,
+                ia_outbound::ANTES_DE_CAMPANAS,
+            )
+            .await
+            .unwrap_err();
             assert!(e.to_string().contains(clave), "{clave}: {e}");
             assert_eq!(
                 aplicadas(&pool, "ia").await,
@@ -456,7 +463,13 @@ async fn migrar_ia_y_cerrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         .connect_with(PgConnectOptions::from_str(&url).unwrap().database(&base))
         .await
         .unwrap();
-    let r = bd::migrar(&aparte, ia_outbound::migraciones(), ia_outbound::ESQUEMA).await;
+    let r = bd::migrar_hasta(
+        &aparte,
+        ia_outbound::migraciones(),
+        ia_outbound::ESQUEMA,
+        ia_outbound::ANTES_DE_CAMPANAS,
+    )
+    .await;
     aparte.close().await;
     r
 }
@@ -483,7 +496,7 @@ async fn una_ruta_de_chatbot_detiene_la_0004_y_sin_ella_el_chatbot_ya_no_entra()
         let cargado = cargar(&pool, None).await;
         let e = cargado.empresa;
         bd::migrar(&pool, archivos_outbound::migraciones(), archivos_outbound::ESQUEMA).await.unwrap();
-        bd::migrar(&pool, publicaciones_outbound::migraciones(), publicaciones_outbound::ESQUEMA).await.unwrap();
+        bd::migrar_hasta(&pool, publicaciones_outbound::migraciones(), publicaciones_outbound::ESQUEMA, publicaciones_outbound::ANTES_DE_CAMPANAS).await.unwrap();
         migrar_hasta(&pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA, 3).await;
         // Hasta la 0003 el chatbot existe: una ruta suya (DeepSeek con clave) y otra de texto.
         ruta_de(&pool, e, "chatbot", "deepseek", "clave_api").await.unwrap();
@@ -564,10 +577,11 @@ async fn una_ejecucion_con_conversacion_detiene_la_0005_y_vaciada_la_columna_sal
         )
         .await
         .unwrap();
-        bd::migrar(
+        bd::migrar_hasta(
             &pool,
             publicaciones_outbound::migraciones(),
             publicaciones_outbound::ESQUEMA,
+            publicaciones_outbound::ANTES_DE_CAMPANAS,
         )
         .await
         .unwrap();
@@ -615,9 +629,15 @@ async fn una_ejecucion_con_conversacion_detiene_la_0005_y_vaciada_la_columna_sal
             .await
             .unwrap();
         tx.commit().await.unwrap();
-        bd::migrar(&pool, ia_outbound::migraciones(), ia_outbound::ESQUEMA)
-            .await
-            .unwrap();
+        bd::migrar_hasta(
+            &pool,
+            ia_outbound::migraciones(),
+            ia_outbound::ESQUEMA,
+            // Solo hasta la 0005, la que retira conversacion_id.
+            5,
+        )
+        .await
+        .unwrap();
         assert_eq!(aplicadas(&pool, "ia").await, 5);
         assert_eq!(
             rastro_de_conversacion(&pool).await,

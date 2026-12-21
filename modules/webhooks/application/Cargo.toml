@@ -1,0 +1,22 @@
+[package]
+name = "webhooks-application"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+kernel.workspace = true
+webhooks-api.workspace = true
+webhooks-domain.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+time.workspace = true
+tracing.workspace = true
+
+
+[dev-dependencies]
+tokio.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,80 @@
+url: http://127.0.0.1:38843/
+---
+# 033 T004. La muestra de 036 se sirve en local con el evento aún vigente.
+- launchApp
+- waitForAnimationToEnd
+- assertVisible: "(?i).*alquimia.*"
+- takeScreenshot: 01-portada
+- scrollUntilVisible:
+    element: "(?i).*el problema no siempre.*"
+    direction: DOWN
+    timeout: 18000
+    centerElement: true
+- takeScreenshot: 02-problema
+- scrollUntilVisible:
+    element: "(?i).*esta experiencia es para ti.*"
+    direction: DOWN
+    timeout: 18000
+    centerElement: true
+- takeScreenshot: 03-para-quien
+- scrollUntilVisible:
+    element: "(?i).*lo que vas a descubrir.*"
+    direction: DOWN
+    timeout: 18000
+    centerElement: true
+- takeScreenshot: 04-metodo
+- scrollUntilVisible:
+    element: "(?i).*darren supa"
+    direction: DOWN
+    timeout: 18000
+    centerElement: true
+- takeScreenshot: 05-ponentes
+- scrollUntilVisible:
+    element: "(?i).*comunidad en vivo.*"
+    direction: DOWN
+    timeout: 18000
+    centerElement: true
+- takeScreenshot: 06-galeria
+# La fachada del video se observa sin abrir el enlace de terceros.
+- scrollUntilVisible:
+    element: "(?i).*mira lo que se vive dentro.*"
+    direction: DOWN
+    timeout: 18000
+    centerElement: true
+- takeScreenshot: 07-video
+- scrollUntilVisible:
+    element: "(?i)entrada general"
+    direction: DOWN
+    timeout: 18000
+    centerElement: true
+- takeScreenshot: 08-entrada
+- scrollUntilVisible:
+    element: "(?i).*agregar a mi calendario.*"
+    direction: DOWN
+    timeout: 18000
+    centerElement: true
+- takeScreenshot: 09-ubicacion
+- scrollUntilVisible:
+    element: "(?i).*reservo mi lugar.*"
+    direction: DOWN
+    timeout: 18000
+    centerElement: true
+- tapOn: "(?i).*reservo mi lugar.*"
+- assertVisible: "(?i).*completa la solicitud de acceso.*"
+- takeScreenshot: 10-preguntas
+- scrollUntilVisible:
+    element: "(?i).*reserva tu lugar ahora.*"
+    direction: DOWN
+    timeout: 18000
+    centerElement: true
+- scrollUntilVisible:
+    element: "(?i)solicitar mi acceso"
+    direction: DOWN
+    timeout: 18000
+    centerElement: true
+- takeScreenshot: 11-cierre
+- tapOn: "(?i)solicitar mi acceso"
+- extendedWaitUntil:
+    visible: "(?i)solicita tu acceso"
+    timeout: 18000
+- takeScreenshot: 12-registro

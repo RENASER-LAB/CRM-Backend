@@ -1,0 +1,9 @@
+# Fuentes consultadas
+
+- La [024](../024-campanas-landings-leads/plan.md) define las decisiones X1 a X5, la aprobación de herramientas del 16 de diciembre y la separación de bloques. En la carpeta original de solo lectura, `landing-service/contratos/src/brief.ts` define los rechazos y las secciones opcionales.
+- El grafo de esta rama ubica `PaginasPublicas` en campañas, `ServicioColaIa` en IA, `GuardarArchivo` en archivos y su composición en `apps/api/src/campanas.rs`.
+- [Rutas de Axum 0.8.9](https://docs.rs/axum/0.8.9/axum/struct.Router.html), [consultas de SQLx 0.9.1](https://docs.rs/sqlx/0.9.1/sqlx/fn.query.html), [reservas en PostgreSQL 18](https://www.postgresql.org/docs/18/sql-select.html), [RLS](https://www.postgresql.org/docs/18/ddl-rowsecurity.html), [tiempos de espera de Tokio](https://docs.rs/tokio/1.54.2/tokio/time/fn.timeout.html).
+- [MiniJinja 3.1.0](https://docs.rs/minijinja/3.1.0/minijinja/struct.Environment.html), [lectura HTML con scraper 0.29.0](https://docs.rs/scraper/0.29.0/scraper/struct.Html.html), [escritura ZIP 9.9.0](https://docs.rs/zip/9.9.0/zip/write/struct.ZipWriter.html) y [lectura de archivos del paquete](https://docs.rs/zip/9.9.0/zip/read/struct.ZipArchive.html). Se consultan también los ejemplos y fuentes de cada versión instalada.
+
+- [RFC 2397, sección 2](https://www.rfc-editor.org/rfc/rfc2397.txt). La foto WebP se incrusta con bytes `%HH`. La dependencia directa de base64 permanece reservada a los adaptadores de IA y publicaciones. La escritura usa [std::fmt::Write](https://doc.rust-lang.org/std/macro.write.html).
+- [Tokio 1.54.2, proceso hijo](https://docs.rs/tokio/1.54.2/tokio/process/struct.Command.html#method.kill_on_drop). La conversión se interrumpe al agotar el plazo. `ffmpeg -h encoder=libwebp` y `ffmpeg -h filter=scale` confirman calidad, escalado y proporción en la instalación local. La selección de formatos y argumentos es fija.

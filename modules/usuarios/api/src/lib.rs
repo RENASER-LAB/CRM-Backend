@@ -1,7 +1,7 @@
 //! Lo único del módulo de usuarios que otros módulos pueden usar. El módulo de identidad lo usa para reconocer a quien
 //! inicia sesión (spec 003).
 
-use kernel::{EmpresaId, ErrorAlmacen, MarcasVisibles, Membresia, Permiso, UsuarioId};
+use kernel::{EmpresaId, ErrorAlmacen, MarcasVisibles, Membresia, Permiso, RolId, UsuarioId};
 use std::future::Future;
 
 /// Una persona del equipo de una empresa, con el nombre que esa empresa le puso.
@@ -74,4 +74,23 @@ pub trait AsegurarRolesBase: Send + Sync {
         &self,
         empresa: EmpresaId,
     ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
+}
+
+/// Los roles de una empresa por su id (spec 025): el módulo `ia` guarda a qué roles se entrega cada documento y, al buscar,
+/// filtra por el rol de la persona en cuyo nombre trabaja el agente. La implementa el caso de uso de consultas de usuarios y
+/// la conecta `apps/api`. No decide permisos: quien la llama ya lo hizo.
+pub trait RolesDeEmpresa: Send + Sync {
+    /// Los ids de todos los roles de la empresa (base y propios). Vacío si la empresa no tiene roles.
+    fn ids_de_roles(
+        &self,
+        empresa: EmpresaId,
+    ) -> impl Future<Output = Result<Vec<RolId>, ErrorAlmacen>> + Send;
+
+    /// El rol de la persona en la empresa, solo si su membresía está activa. `None` si no es de la empresa o está
+    /// suspendida: sin rol no se le entrega ningún documento («sin filas, nadie»).
+    fn rol_activo(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> impl Future<Output = Result<Option<RolId>, ErrorAlmacen>> + Send;
 }

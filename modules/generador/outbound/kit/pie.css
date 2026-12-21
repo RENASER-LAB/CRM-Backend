@@ -1,0 +1,8 @@
+  @layer rn-kit {
+    .rn-pie { border-top: 1px solid var(--rn-borde); color: var(--rn-texto-suave); font-size: .8rem; }
+    .rn-pie__in { max-width: var(--rn-ancho); margin: 0 auto; padding: 28px 20px calc(28px + env(safe-area-inset-bottom, 0px)); display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }
+    .rn-pie__enlaces { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+    .rn-pie a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+    .rn-pie a:hover { color: var(--rn-texto); }
+    .rn-pie__copy { margin: 0; }
+  }

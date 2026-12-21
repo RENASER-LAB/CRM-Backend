@@ -15,7 +15,7 @@ use eventos_domain::{
     CodigoEntrada, Cupos, EsperaDeCupo, EstadoInscripcion, Inscripcion, NuevaInscripcion, Oferta,
     alcanza_para, cupos_libres_de_cifras,
 };
-use kernel::{Autor, EmpresaId, ErrorAlmacen};
+use kernel::{ActorTipo, Autor, EmpresaId, ErrorAlmacen};
 use plataforma::bd::{error_almacen, transaccion_de, viola_unica};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -187,6 +187,35 @@ impl<V: VentasEnTransaccion> GuardarInscripcion for EscrituraEventosPg<V> {
         let (producto, cupos) = bloquear_fecha(&mut tx, empresa, p.fecha.valor()).await?;
         if producto != p.producto.valor() {
             return Err(ErrorGuardar::NoExiste);
+        }
+        // La fecha sigue bloqueada. Un reintento de la misma landing recupera la reserva antes de contar el cupo que ya usó.
+        if autor.tipo() == ActorTipo::Sistema
+            && let Some(lead) = p.lead
+        {
+            let previa: Option<FilaInscripcion> = sqlx::query_as(concat!(
+                "SELECT ", columnas_de_inscripcion!(),
+                " FROM eventos.inscripciones i JOIN eventos.fechas_evento f ON f.empresa_id = i.empresa_id AND f.id = i.fecha_evento_id
+                  WHERE i.empresa_id = $1 AND i.fecha_evento_id = $2 AND i.contacto_id = $3 AND i.lead_id = $4"
+            ))
+            .bind(empresa.valor())
+            .bind(p.fecha.valor())
+            .bind(p.contacto.valor())
+            .bind(lead.valor())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+            if let Some(fila) = previa {
+                let anterior = fila.a_dominio()?;
+                if anterior.inscripcion.estado() == EstadoInscripcion::Cancelada {
+                    return Err(ErrorGuardar::YaInscrito);
+                }
+                tx.commit().await.map_err(error_almacen)?;
+                return Ok(InscripcionHecha {
+                    id: anterior.id,
+                    inscripcion: anterior.inscripcion,
+                    pedido_item: anterior.pedido_item,
+                });
+            }
         }
         let ocupados = personas_ocupadas(&mut tx, empresa, p.fecha.valor()).await?;
         let ofertas = ofertas_vigentes(

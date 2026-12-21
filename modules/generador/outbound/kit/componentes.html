@@ -1,0 +1,118 @@
+{% macro Dato(s, campo) -%}
+{% if campo == 'fecha' or campo == 'hora_inicio' or campo == 'hora_registro' or campo == 'hora_fin' -%}
+{% set hora = s.termina_en if campo == 'hora_fin' else s.registro_en if campo == 'hora_registro' else s.inicia_en -%}
+<time data-kit-dato="{{ campo }}" datetime="{{ hora }}">{{ s[campo] }}</time>
+{%- else %}<span data-kit-dato="{{ campo }}">{{ s[campo] }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro Boleto(s) %}
+<dl class="alq-boleto" data-fin="{{ s.termina_en }}">
+  <div><dt>Fecha</dt><dd>{{ Dato(s, 'fecha') }}</dd></div>
+  <div><dt>Hora</dt><dd>{{ Dato(s, 'hora_inicio') }}{% if s.hora_registro %} <span class="suave">· registro {{ Dato(s, 'hora_registro') }}</span>{% endif %}</dd></div>
+  {% if s.lugar %}<div><dt>Lugar</dt><dd>{{ Dato(s, 'lugar') }}{% if s.ciudad %}, {{ Dato(s, 'ciudad') }}{% endif %}</dd></div>
+  {% elif s.modalidad %}<div><dt>Modalidad</dt><dd>{{ Dato(s, 'modalidad') }}</dd></div>{% endif %}
+  {% if s.direccion %}<div><dt>Dirección</dt><dd>{{ Dato(s, 'direccion') }}</dd></div>{% endif %}
+  {% if s.cupos %}<div><dt>Cupos</dt><dd>{{ Dato(s, 'cupos') }}</dd></div>{% endif %}
+</dl>
+{% endmacro %}
+
+{% macro AgregarCalendario(s) %}
+<a data-kit="calendario" data-inicio="{{ s.inicia_en }}" data-fin="{{ s.termina_en }}" download="encuentro.ics" hidden>Agregar al calendario</a>
+{% endmacro %}
+
+{% macro CuentaRegresiva(s) %}
+<p class="rn-crono" data-kit="cuenta" data-rn-si="activo" data-inicio="{{ s.inicia_en }}"></p>
+{% endmacro %}
+
+{% macro Sesiones() %}
+{% if c.original %}
+<ul data-kit="sesiones" class="rn-sesiones">
+  {% for s in c.sesiones %}
+  <li class="rn-sesiones__item">
+    <strong>{{ Dato(s,'ciudad') }}</strong>
+    <span>{{ Dato(s,'fecha') }} · {{ Dato(s,'hora_inicio') }}</span>
+    <span>{{ Dato(s,'lugar') }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<section class="alq-sec alq-dentro" data-kit="sesiones" data-seccion="sesiones">
+  <h2 class="alq-h2">Agenda</h2>
+  {% for sesion in c.sesiones %}
+  <div class="rn-agenda">
+    {{ Boleto(sesion) }}
+    {% if 'CuentaRegresiva' in piezas %}{{ CuentaRegresiva(sesion) }}{% endif %}
+    {% if 'AgregarCalendario' in piezas %}{{ AgregarCalendario(sesion) }}{% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+{% endmacro %}
+
+{% macro BotonRegistro() %}
+<a class="rn-boton alq-boton" data-kit="cta" data-rn-clic="registro" data-rn-si="activo" href="{{ destino }}">{{ 'Solicitar mi acceso' if c.filtro else 'Reservar mi lugar' }}</a>
+{% endmacro %}
+
+{% macro BotonWhatsApp() %}
+{% if c.link_whatsapp %}<a data-kit="whatsapp" data-rn-clic="whatsapp" href="{{ c.link_whatsapp }}" rel="noopener noreferrer">Consultar por WhatsApp</a>{% endif %}
+{% endmacro %}
+
+{% macro Precio() %}
+{% if c.precio %}<p data-kit="precio">{{ c.precio }}</p>{% endif %}
+{% endmacro %}
+
+{% macro BotonPlan() %}
+<a class="rn-boton" data-kit="plan" data-rn-si="activo" data-rn-registro data-rn-clic="registro" href="{{ destino }}">Reservar mi entrada</a>
+{% endmacro %}
+
+{% macro Pago() %}
+{% if c.original and c.link_pago %}
+<section class="rn-pago" data-kit="pago" data-rn-gracias="ok" data-rn-si="activo">
+  <p class="rn-pago__etiqueta">Último paso</p>
+  <h2 class="rn-pago__titulo">Paga tu entrada y asegura tu lugar</h2>
+  <p class="rn-pago__texto">Tu registro ya está. Paga tu entrada para asegurar tu lugar.</p>
+  <div class="rn-pago__planes">
+    <article class="rn-pago__plan">
+      <h3 class="rn-pago__nombre">{{ c.producto }}</h3>
+      <span data-kit-dato="precio" class="rn-pago__precio">{{ c.precio }}</span>
+      {% if c.original.entrada.incluye %}<ul class="rn-pago__incluye">{% for i in c.original.entrada.incluye %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+      <a class="rn-boton" data-kit="plan" data-rn-clic="pago" href="{{ c.link_pago }}" rel="noopener noreferrer">Pagar {{ c.producto }}</a>
+    </article>
+  </div>
+</section>
+{% elif c.link_pago %}
+<div data-kit="pago" data-rn-si="activo">
+  <p>Para confirmar tu lugar, completa el pago de la entrada.</p>
+  {{ Precio() }}
+  <a class="rn-boton" data-kit="plan" data-rn-clic="pago" href="{{ c.link_pago }}" rel="noreferrer">Pagar mi entrada</a>
+</div>
+{% endif %}
+{% endmacro %}
+
+{% macro Cifras() %}
+{% if c.original %}
+{% for cifra in c.cifras if cifra.aprobada %}
+{% if loop.first %}<ul data-kit="cifras" class="rn-cifras">{% endif %}
+  <li class="rn-cifras__item"><strong>{{ cifra.valor }}</strong><span>{{ cifra.etiqueta or cifra.texto }}</span></li>
+{% if loop.last %}</ul>{% endif %}
+{% endfor %}
+{% else %}
+{% for cifra in c.cifras if cifra.aprobada %}
+<p data-kit="cifras" class="alq-lead"><strong>{{ cifra.valor }}</strong> {{ cifra.texto }}</p>
+{% endfor %}
+{% endif %}
+{% endmacro %}
+
+{% macro Testimonios() %}
+{% if c.original %}
+{% for t in c.testimonios if t.tiene_permiso %}
+{% if loop.first %}<div data-kit="testimonios" class="rn-testimonios">{% endif %}
+  <figure class="rn-testimonios__item"><blockquote>“{{ t.texto }}”</blockquote><figcaption>{{ t.nombre }}</figcaption></figure>
+{% if loop.last %}</div>{% endif %}
+{% endfor %}
+{% else %}
+{% for t in c.testimonios if t.tiene_permiso %}
+<figure data-kit="testimonios"><blockquote>{{ t.texto }}</blockquote><figcaption>{{ t.nombre }}</figcaption></figure>
+{% endfor %}
+{% endif %}
+{% endmacro %}

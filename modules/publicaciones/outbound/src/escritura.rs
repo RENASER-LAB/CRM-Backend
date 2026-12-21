@@ -58,7 +58,9 @@ const SQL_ARCHIVO: &str = "UPDATE publicaciones.publicacion_laminas SET archivo_
     WHERE empresa_id = $1 AND publicacion_id = $2 AND orden = $3";
 
 /// El nuevo estado, solo si en la base seguía en borrador.
-const SQL_POR_APROBAR: &str = "UPDATE publicaciones.publicaciones SET estado = $3
+/// Guarda también cuándo quedó por aprobar: es la `enviada_en` de la revisión de Coordinación (spec 023).
+const SQL_POR_APROBAR: &str =
+    "UPDATE publicaciones.publicaciones SET estado = $3, enviada_a_aprobar_en = now()
     WHERE empresa_id = $1 AND id = $2 AND estado = 'borrador'";
 
 /// Escritura de publicaciones en PostgreSQL. También carga la entidad (`carga.rs`).

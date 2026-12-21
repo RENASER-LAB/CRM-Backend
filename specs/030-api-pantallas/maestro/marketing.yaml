@@ -1,0 +1,73 @@
+url: http://localhost:3000/ingresar
+---
+- launchApp
+- assertVisible: "Entrar"
+- tapOn: "Entrar"
+- assertVisible:
+    id: "username"
+- tapOn:
+    id: "username"
+- inputText: "mia"
+- tapOn:
+    id: "password"
+- inputText: "${CLAVE}"
+- tapOn:
+    id: "kc-login"
+- tapOn:
+    id: "otp"
+- inputText: "${SEGUNDO}"
+- tapOn:
+    id: "kc-login"
+- waitForAnimationToEnd
+- assertVisible: "Mia Torres"
+- extendedWaitUntil:
+    visible: "Panel de Marketing"
+    timeout: 30000
+- assertVisible: "Pendientes"
+- assertVisible: "Borradores · [0-9]+ · En aprobación · [1-9][0-9]*"
+- assertVisible: "Aprobadas"
+- takeScreenshot: marketing-panel
+# El menú es un summary con imagen, sin texto en la jerarquía web de Maestro a 1440 × 960.
+- tapOn:
+    point: "1327,54"
+- tapOn: "Mi perfil"
+- extendedWaitUntil:
+    visible: "Tus últimas publicaciones"
+    timeout: 30000
+- assertVisible: "mia@renaser[.]pe"
+- assertVisible: ".*(Idea 1 para fijar tu precio|Tu precio dice quién eres).*"
+- takeScreenshot: marketing-perfil
+- tapOn: "Biblioteca"
+- extendedWaitUntil:
+    visible: "Tus publicaciones"
+    timeout: 30000
+- assertVisible: ".*(Idea 1 para fijar tu precio|Tu precio dice quién eres).*"
+- assertVisible: "Publicada"
+- assertVisible: "Material de las marcas"
+- takeScreenshot: marketing-biblioteca
+- tapOn: "Resultados"
+- extendedWaitUntil:
+    visible: "Métricas por día"
+    timeout: 30000
+- assertVisible: "Tus publicaciones"
+- assertVisible: ".*(Idea 1 para fijar tu precio|Tu precio dice quién eres).*"
+- extendedWaitUntil:
+    visible: "[0-9]{2}/[0-9]{2}/[0-9]{4}"
+    timeout: 30000
+- assertVisible: "Alcance"
+- assertVisible: "Interacciones"
+- assertVisible: "Clics"
+- takeScreenshot: marketing-resultados
+- tapOn: "Crear( contenido)?"
+- assertVisible: ".*Idea.*"
+- assertVisible: "Escuela Renaser|Renaser Consulting"
+- tapOn: ".*Idea: de qué trata.*"
+- inputText: "Como fijar tu precio de consultoria"
+- takeScreenshot: marketing-crear
+- tapOn: "Generar"
+- extendedWaitUntil:
+    visible: "Archivo registrado"
+    timeout: 90000
+- assertVisible: "En aprobación"
+- assertVisible: ".*fijar tu precio.*"
+- takeScreenshot: marketing-confirmacion

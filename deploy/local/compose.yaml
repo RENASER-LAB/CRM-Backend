@@ -1,4 +1,4 @@
-# Entorno local: PostgreSQL 18, Keycloak (proveedor de login OIDC), Swagger UI (documentación de la API) y Mailpit
+# Entorno local: PostgreSQL 18 con pgvector, Keycloak (proveedor de login OIDC), Swagger UI (documentación de la API) y Mailpit
 # (servidor de correo de mentira: atrapa los correos de Keycloak y los del CRM). Solo escucha en esta máquina y en puertos
 # propios para no chocar con los otros proyectos (5433, 5434, 8080 y 4200 ya están ocupados). Mailpit: buzón y API en
 # http://127.0.0.1:18470.
@@ -10,7 +10,10 @@
 name: crm-backend
 services:
   bd:
-    image: postgres:18
+    # PostgreSQL 18 con la extensión pgvector (spec 025). bd-inicio.sql crea la extensión `vector` como superusuario, solo en
+    # un volumen vacío. En un volumen que ya existía, créala una vez a mano:
+    #   docker compose -f deploy/local/compose.yaml exec bd psql -U postgres -d crm -c 'CREATE EXTENSION IF NOT EXISTS vector'
+    image: pgvector/pgvector:0.8.7-pg18
     environment:
       POSTGRES_PASSWORD: solo-desarrollo
     ports:

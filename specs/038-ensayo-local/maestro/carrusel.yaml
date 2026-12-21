@@ -1,0 +1,18 @@
+url: http://127.0.0.1:38842/
+---
+- launchApp
+- assertVisible: "(?i).*alquimia.*"
+- scrollUntilVisible:
+    element: "(?i).*primera ponente.*"
+    direction: DOWN
+    timeout: 18000
+    centerElement: true
+- takeScreenshot: ponente-1
+- tapOn: "2"
+- waitForAnimationToEnd
+- assertVisible: "(?i).*segunda ponente.*"
+- takeScreenshot: ponente-2
+- tapOn: "1"
+- waitForAnimationToEnd
+- assertVisible: "(?i).*primera ponente.*"
+- takeScreenshot: regreso-1

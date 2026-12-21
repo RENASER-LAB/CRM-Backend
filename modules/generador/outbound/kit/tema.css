@@ -1,0 +1,92 @@
+
+:root {
+  --rn-fondo: #030916;
+  --rn-superficie: #0a1631;
+  --rn-borde: #1b2c52;
+  --rn-texto: #eef4ff;
+  --rn-texto-suave: #a9badb;
+  --rn-acento: #4fb3ff;
+  --rn-acento-texto: #021229;
+  --rn-fuente-titulos: "Unbounded", "Hanken Grotesk", system-ui, sans-serif;
+  --rn-fuente-texto: "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --rn-radio: 22px;
+  --rn-radio-boton: 999px;
+  --rn-sombra-boton: 0 16px 36px -16px rgba(79, 179, 255, .8), 0 2px 8px -2px rgba(0, 0, 0, .55);
+  --rn-ancho: 1120px;
+
+  --alq-hielo: #c4e8ff;
+  --alq-luz: rgba(79, 179, 255, .34);
+  --alq-linea: rgba(169, 186, 219, .16);
+  --alq-salida: cubic-bezier(.16, 1, .3, 1);
+}
+
+/* Lo que el navegador dibuja solo también lleva la marca. */
+::selection { background: var(--rn-acento); color: var(--rn-acento-texto); }
+html { scrollbar-color: var(--rn-borde) var(--rn-fondo); caret-color: var(--rn-acento);  }
+
+/* Base del evento, por debajo del kit (capa base de Tailwind): el kit sigue mandando en sus piezas. */
+@layer base {
+  body { font-size: 1.0625rem; -webkit-font-smoothing: antialiased; }
+  a { text-underline-offset: .22em; }
+}
+
+/* ---------- Piezas compartidas por todas las páginas del evento ---------- */
+/* La luz se sale de su caja a propósito: estos contenedores la recortan para que no haya scroll lateral. */
+.alq, .rn-pagina-registro { overflow-x: clip; }
+.alq-barra {
+  position: relative; z-index: 2; max-width: var(--rn-ancho); margin-inline: auto;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px;
+}
+.alq-marca {
+  font-family: var(--rn-fuente-titulos); font-weight: 700; font-size: .78rem; letter-spacing: .32em;
+  text-transform: uppercase; color: var(--rn-texto); text-decoration: none; display: inline-flex; align-items: center; gap: 10px;
+}
+.alq-marca::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--rn-acento); box-shadow: 0 0 14px 2px var(--alq-luz); }
+.alq-barra-link { font-size: .9rem; font-weight: 600; color: var(--rn-texto-suave); text-decoration: none; padding: 10px 2px; }
+.alq-barra-link:hover { color: var(--rn-texto); }
+
+.alq-sec { position: relative; padding: clamp(72px, 13vw, 140px) 20px; }
+.alq-dentro { max-width: var(--rn-ancho); margin-inline: auto; display: grid; gap: clamp(28px, 5vw, 56px); }
+.alq-h2 {
+  margin: 0; font-family: var(--rn-fuente-titulos); font-weight: 800; letter-spacing: -.02em;
+  font-size: clamp(1.75rem, 6.2vw, 3.5rem); line-height: 1.04; max-width: 17ch;
+}
+.alq-lead { margin: 0; color: var(--rn-texto-suave); font-size: clamp(1.05rem, 2.4vw, 1.25rem); line-height: 1.6; max-width: 58ch; }
+.alq-texto { display: grid; gap: 18px; max-width: 60ch; color: var(--rn-texto-suave); font-size: 1.0625rem; line-height: 1.7; }
+.alq-texto p { margin: 0; }
+.alq-texto strong { color: var(--rn-texto); font-weight: 600; }
+
+.alq-boton { min-height: 56px; padding: 0 2.1em; font-size: .8rem; letter-spacing: .14em; font-family: var(--rn-fuente-texto); font-weight: 700; }
+.alq-boton:active { transform: translateY(0); filter: brightness(.96); }
+.alq-enlace {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 48px; color: var(--rn-texto); font-weight: 600;
+  text-decoration: none; border-bottom: 1px solid var(--alq-linea); transition: border-color .3s var(--alq-salida), color .3s;
+}
+.alq-enlace:hover { border-bottom-color: var(--rn-acento); color: var(--alq-hielo); }
+.alq-enlace svg { width: 18px; height: 18px; transition: transform .3s var(--alq-salida); }
+.alq-enlace:hover svg { transform: translateY(2px); }
+
+/* El boleto: los datos del evento como una entrada de teatro, con muescas a los lados. */
+.alq-boleto {
+  --muesca: 11px;
+  margin: 0; display: grid; position: relative; background: linear-gradient(180deg, rgba(10, 22, 49, .92), rgba(10, 22, 49, .72));
+  border: 1px solid var(--rn-borde); border-radius: 18px; padding: 6px 22px;
+  -webkit-mask: radial-gradient(circle at 0 50%, transparent var(--muesca), #000 calc(var(--muesca) + .5px)) left / 51% 100% no-repeat,
+                radial-gradient(circle at 100% 50%, transparent var(--muesca), #000 calc(var(--muesca) + .5px)) right / 51% 100% no-repeat;
+          mask: radial-gradient(circle at 0 50%, transparent var(--muesca), #000 calc(var(--muesca) + .5px)) left / 51% 100% no-repeat,
+                radial-gradient(circle at 100% 50%, transparent var(--muesca), #000 calc(var(--muesca) + .5px)) right / 51% 100% no-repeat;
+  box-shadow: 0 24px 50px -30px rgba(0, 0, 0, .8);
+}
+.alq-boleto > div { display: grid; grid-template-columns: 5.2rem 1fr; gap: 12px; align-items: baseline; padding: 12px 0; }
+.alq-boleto > div + div { border-top: 1px dashed var(--alq-linea); }
+.alq-boleto dt { font-size: .72rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--rn-texto-suave); }
+.alq-boleto dd { margin: 0; font-weight: 600; color: var(--rn-texto); font-variant-numeric: tabular-nums; }
+.alq-boleto dd::first-letter { text-transform: uppercase; }
+
+/* Lista con marcas dibujadas. */
+.alq-lista { list-style: none; margin: 0; padding: 0; display: grid; }
+.alq-lista li { display: grid; grid-template-columns: 28px 1fr; gap: 14px; padding: 16px 0; border-top: 1px solid var(--alq-linea); line-height: 1.55; }
+.alq-lista li:last-child { border-bottom: 1px solid var(--alq-linea); }
+.alq-lista svg { width: 22px; height: 22px; margin-top: 2px; }
+
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

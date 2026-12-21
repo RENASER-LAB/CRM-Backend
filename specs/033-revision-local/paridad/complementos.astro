@@ -1,0 +1,26 @@
+---
+// Solo en la copia de ensayo. Activa los controles que el evento histórico no mostraba.
+import { crearContexto } from '../lib/contexto';
+import Base from '../kit/Base.astro';
+import Sesiones from '../kit/Sesiones.astro';
+import Cifras from '../kit/Cifras.astro';
+import Testimonios from '../kit/Testimonios.astro';
+import VideoLigero from '../kit/VideoLigero.astro';
+import Pago from '../kit/Pago.astro';
+import CabeceraBase from '../kit/registro/CabeceraBase.astro';
+const c = crearContexto('gracias');
+c.marca = {...c.marca, cifras:[{valor:'2',etiqueta:'Sesiones',aprobada:true}],
+  testimonios:[{nombre:'Participante de prueba',texto:'Testimonio de ensayo.',aprobado:true}]};
+c.evento = {...c.evento, sesiones:[...c.evento.sesiones, {...c.evento.sesiones[0], id:'aqp2', fecha:'2026-11-15'}]};
+Astro.locals.rn = c;
+---
+<Base>
+  <main>
+    <CabeceraBase />
+    <Sesiones />
+    <Cifras />
+    <Testimonios />
+    <Pago />
+    <VideoLigero src="ensayo.mp4" poster="video-poster.jpg" controles titulo="Video de ensayo" />
+  </main>
+</Base>

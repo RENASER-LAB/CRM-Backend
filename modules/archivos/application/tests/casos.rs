@@ -77,19 +77,18 @@ async fn guardar_y_leer_devuelve_los_mismos_bytes_y_el_tipo() {
     assert_eq!(guardado[0].bytes(), 9);
 }
 
+/// El almacenamiento de páginas admite el mismo tipo HTML que el dominio y la migración 0003.
 #[tokio::test]
-async fn los_cuatro_tipos_permitidos_se_guardan() {
+async fn los_tipos_permitidos_incluida_la_pagina_de_landing_se_guardan() {
     let m = mundo();
-    for (n, tipo) in ["image/png", "image/jpeg", "image/webp", "video/mp4"]
-        .into_iter()
-        .enumerate()
-    {
+    let tipos = ["image/png", "image/jpeg", "image/webp", "video/mp4", "text/html"];
+    for (n, tipo) in tipos.into_iter().enumerate() {
         m.comandos
             .guardar(empresa(1), vec![n as u8 + 1], tipo, None)
             .await
             .unwrap();
     }
-    assert_eq!(m.registro.archivos().len(), 4);
+    assert_eq!(m.registro.archivos().len(), tipos.len());
 }
 
 #[tokio::test]
@@ -130,7 +129,13 @@ async fn el_mismo_contenido_en_otra_empresa_es_otro_archivo() {
 #[tokio::test]
 async fn un_tipo_no_permitido_se_rechaza_sin_guardar_nada() {
     let m = mundo();
-    for tipo in ["image/gif", "application/pdf", "text/html", "image/svg+xml", ""] {
+    for tipo in [
+        "image/gif",
+        "application/pdf",
+        "text/html; charset=utf-8",
+        "image/svg+xml",
+        "",
+    ] {
         let e = m
             .comandos
             .guardar(empresa(1), b"x".to_vec(), tipo, None)
@@ -379,4 +384,31 @@ async fn si_el_registro_de_lectura_falla_se_propaga_como_no_disponible() {
         m.consultas.leer(empresa(1), id).await.unwrap_err(),
         ErrorAlmacen::NoDisponible
     );
+}
+
+/// La lectura usada por la transición de cuestionarios conserva la misma frontera de empresa.
+#[tokio::test]
+async fn leer_con_huella_solo_devuelve_el_registro_de_la_empresa() {
+    // Seguridad: conocer el id de otra empresa no revela ni la huella ni los bytes.
+    let m = mundo();
+    let id = m
+        .comandos
+        .guardar(empresa(1), b"kit".to_vec(), PNG, None)
+        .await
+        .unwrap();
+    assert!(
+        m.consultas
+            .leer_con_huella(empresa(2), id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let (contenido, huella) = m
+        .consultas
+        .leer_con_huella(empresa(1), id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(contenido.bytes, b"kit");
+    assert_eq!(huella, m.registro.archivos()[0].huella().como_texto());
 }

@@ -24,6 +24,10 @@ pub enum TipoMime {
     Jpeg,
     Webp,
     Mp4,
+    /// Una página HTML de una landing subida a mano (spec 024, B1).
+    Html,
+    /// Página y fuentes de diseño del generador de campañas.
+    Zip,
 }
 
 impl TipoMime {
@@ -35,9 +39,11 @@ impl TipoMime {
             "image/jpeg" => Ok(Self::Jpeg),
             "image/webp" => Ok(Self::Webp),
             "video/mp4" => Ok(Self::Mp4),
+            "text/html" => Ok(Self::Html),
+            "application/zip" => Ok(Self::Zip),
             _ => Err(error(
                 "tipo_mime",
-                "solo se guardan image/png, image/jpeg, image/webp y video/mp4",
+                "solo se guardan image/png, image/jpeg, image/webp, video/mp4, text/html y application/zip",
             )),
         }
     }
@@ -49,6 +55,8 @@ impl TipoMime {
             Self::Jpeg => "image/jpeg",
             Self::Webp => "image/webp",
             Self::Mp4 => "video/mp4",
+            Self::Html => "text/html",
+            Self::Zip => "application/zip",
         }
     }
 }
@@ -91,8 +99,15 @@ mod pruebas {
     use super::*;
 
     #[test]
-    fn los_cuatro_tipos_permitidos_se_aceptan_y_vuelven_a_su_texto() {
-        for t in ["image/png", "image/jpeg", "image/webp", "video/mp4"] {
+    fn los_seis_tipos_permitidos_se_aceptan_y_vuelven_a_su_texto() {
+        for t in [
+            "image/png",
+            "image/jpeg",
+            "image/webp",
+            "video/mp4",
+            "text/html",
+            "application/zip",
+        ] {
             assert_eq!(TipoMime::desde_texto(t).unwrap().como_texto(), t);
         }
     }
@@ -109,7 +124,8 @@ mod pruebas {
             "image/svg+xml",
             "application/pdf",
             "video/webm",
-            "text/html",
+            "application/x-zip",
+            "text/html; charset=utf-8",
             "image/png; charset=x",
             "image/",
             "",

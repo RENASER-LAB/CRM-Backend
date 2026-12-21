@@ -24,6 +24,8 @@ pub const MAXIMO_ID_PEDIDO: usize = 100;
 tokio::task_local! {
     /// El `x-request-id` del pedido en curso. Lo fija [`con_id_de_pedido`] y lo lee [`id_de_pedido`].
     static ID_PEDIDO: String;
+    /// Solo se marca cuando la capa de trazas necesita generar el identificador por falta de cabecera.
+    pub(crate) static ID_GENERADO: ();
 }
 
 /// Corre `trabajo` con `id` como id del pedido en curso: lo que se audite dentro lo lleva en `id_pedido` sin que los
@@ -35,6 +37,15 @@ pub fn con_id_de_pedido<F: Future>(id: String, trabajo: F) -> impl Future<Output
 /// El id del pedido en curso, o `None` si no hay (una tarea de fondo o un pedido sin un id aceptable).
 pub fn id_de_pedido() -> Option<String> {
     ID_PEDIDO.try_with(Clone::clone).ok()
+}
+
+/// Recupera la clave enviada por el cliente para reconocer repeticiones. Las trazas conservan también los ids generados.
+pub fn id_del_cliente() -> Option<String> {
+    if ID_GENERADO.try_with(|_| ()).is_ok() {
+        None
+    } else {
+        id_de_pedido()
+    }
 }
 
 /// El `x-request-id` si sirve para auditar: de 1 a [`MAXIMO_ID_PEDIDO`] caracteres, todos ASCII visibles. Un id raro se
