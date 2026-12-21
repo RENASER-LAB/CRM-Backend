@@ -40,6 +40,8 @@ pub fn actor(permisos: &[Permiso]) -> Actor {
             empresa: empresa(),
             rol: "Prueba".into(),
             permisos: permisos.to_vec(),
+            // Un actor armado a mano: sin las marcas leídas, así que se pregunta por ellas a `LeerMarcasVisibles`.
+            marcas: None,
             activa: true,
         }],
     }
