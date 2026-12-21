@@ -21,6 +21,9 @@ pub enum ErrorServicioVentas {
     /// Esa operación externa (`via` + número de operación) ya estaba registrada.
     #[error("esa operación ya se registró")]
     OperacionRepetida,
+    /// Otra persona lo cambió desde que se leyó.
+    #[error("{0} cambió mientras tanto")]
+    CambioAjeno(&'static str),
     /// Una persona, marca, contacto, oportunidad o archivo que no es de la empresa.
     #[error("{0} no es de la empresa")]
     ReferenciaInvalida(&'static str),
@@ -43,6 +46,7 @@ impl From<ErrorGuardar> for ErrorServicioVentas {
             ErrorGuardar::NoExiste(que) => Self::NoExiste(que),
             ErrorGuardar::Dominio(d) => Self::Dominio(d),
             ErrorGuardar::OperacionRepetida => Self::OperacionRepetida,
+            ErrorGuardar::CambioAjeno(que) => Self::CambioAjeno(que),
             ErrorGuardar::ReferenciaInvalida(que) => Self::ReferenciaInvalida(que),
             ErrorGuardar::Almacen(a) => Self::Almacen(a),
         }
@@ -66,6 +70,7 @@ impl From<ErrorServicioVentas> for ErrorVentasApi {
             ErrorServicioVentas::NoExiste(que) | ErrorServicioVentas::ReferenciaInvalida(que) => {
                 Self::NoExiste(que)
             }
+            ErrorServicioVentas::CambioAjeno(que) => Self::Conflicto(que),
             ErrorServicioVentas::Almacen(a) => Self::Almacen(a),
             otro => Self::DatoInvalido {
                 campo: "ventas".into(),

@@ -13,6 +13,8 @@ macro_rules! columnas_de_producto {
 
 mod actualizar;
 mod auditoria;
+mod cobros;
+mod codigos;
 mod empresas;
 mod en_transaccion;
 mod enganche;
@@ -20,9 +22,12 @@ mod escritura;
 mod filas;
 mod lectura;
 mod otros_modulos;
+mod pagina;
 mod pedidos;
 mod reloj;
 
+pub use cobros::{CobrosDeIntegraciones, NombresDeMarcas, anotar_cobro_en, cobro_a_dominio, cobro_a_guardar};
+pub use codigos::PaginasDelFrontend;
 pub use empresas::EmpresasPorApi;
 pub use en_transaccion::{
     anular_pedido_del_item_en, cambiar_producto_en, crear_pedido_en, crear_producto_de_evento_en,

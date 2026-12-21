@@ -2,10 +2,12 @@
 //! cuerpo binario y un equipo con una persona de cada rol que usan.
 #![allow(dead_code, clippy::unwrap_used)]
 
-use crate::comun::{self, agregar, correo, crear_empresa, pedir};
+use crate::comun::{self, agregar, correo, crear_empresa, pedir, pedir_como};
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
+use kernel::EmpresaId;
+use plataforma::bd::transaccion_de;
 use serde_json::json;
 use sqlx::PgPool;
 use std::time::Duration;
@@ -99,4 +101,51 @@ pub async fn equipo(app: &Router) -> Equipo {
         atencion: t.next().unwrap(),
         marketing: t.next().unwrap(),
     }
+}
+
+/// Un producto de S/ 280 a la venta (lo crea y lo pasa a la venta Gerencia) y un pedido suyo de un ítem, sembrados con SQL (crear
+/// el pedido es de eventos). Devuelve (producto, pedido).
+pub async fn producto_y_pedido(app: &Router, pool: &PgPool, e: &Equipo) -> (String, Uuid) {
+    let ruta = format!("/v1/empresas/{}/productos", e.empresa);
+    let cuerpo = json!({"marca_id": e.marca, "nombre": "Retiro", "tipo": "evento", "precio_centimos": 28000, "moneda": "PEN"});
+    let (s, p, _) = pedir_como(app, Some(&e.gerencia), Method::POST, &ruta, Some(cuerpo)).await;
+    assert_eq!(s, StatusCode::CREATED, "{p}");
+    let id = p["id"].as_str().unwrap().to_owned();
+    let (s, p, _) = pedir_como(
+        app,
+        Some(&e.gerencia),
+        Method::PATCH,
+        &format!("{ruta}/{id}"),
+        Some(json!({"estado": "a_la_venta"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    let empresa = EmpresaId::desde(e.empresa.parse().unwrap());
+    let mut tx = transaccion_de(pool, empresa).await.unwrap();
+    let contacto: Uuid =
+        sqlx::query_scalar("INSERT INTO contactos.contactos (empresa_id) VALUES ($1) RETURNING id")
+            .bind(empresa.valor())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    let pedido: Uuid = sqlx::query_scalar(
+        "INSERT INTO ventas.pedidos (empresa_id, contacto_id, estado, moneda) VALUES ($1, $2, 'abierto', 'PEN') RETURNING id",
+    )
+    .bind(empresa.valor())
+    .bind(contacto)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ventas.pedido_items (empresa_id, pedido_id, producto_id, cantidad, precio_unitario, descuento)
+         VALUES ($1, $2, $3, 1, 280, 0)",
+    )
+    .bind(empresa.valor())
+    .bind(pedido)
+    .bind(id.parse::<Uuid>().unwrap())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    (id, pedido)
 }

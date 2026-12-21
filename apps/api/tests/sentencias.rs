@@ -264,6 +264,10 @@ const TOPES: &[(&str, usize)] = &[
     ("PATCH /v1/empresas/{id}/productos/{producto}", 16),
     ("GET /v1/empresas/{id}/productos", 19),
     ("POST /v1/empresas/{id}/pedidos/{pedido}/enlaces", 22),
+    // La página de pago (spec 029): el enlace suma los ítems del pedido y el límite de la inscripción; verla busca primero la empresa
+    // del código.
+    ("POST /v1/empresas/{id}/pedidos/{pedido}/enlaces (página)", 28),
+    ("GET /v1/pagar/{codigo}", 12),
     ("POST /v1/empresas/{id}/pedidos/{pedido}/pagos", 27),
     ("GET /v1/empresas/{id}/pagos/{pago}/captura", 14),
     // La revisión pregunta además la separación al evento (spec 020, T5): los ítems del pedido y el porcentaje, dos
@@ -461,6 +465,27 @@ async fn ventas(m: &mut Medidor<'_>, admin: &str, gerencia: &str, empresa: &str,
         Method::POST,
         &format!("{empresa}/pedidos/{pedido}/enlaces"),
         Some(json!({"tipo": "total", "url": "https://pago.example/abc", "enviado": true})),
+    )
+    .await;
+    // El enlace a la página de pago y la página misma (spec 029), sin sesión aunque aquí viaje el token.
+    let pagina = m
+        .medir(
+            "POST /v1/empresas/{id}/pedidos/{pedido}/enlaces (página)",
+            StatusCode::CREATED,
+            admin,
+            Method::POST,
+            &format!("{empresa}/pedidos/{pedido}/enlaces"),
+            Some(json!({"tipo": "total"})),
+        )
+        .await;
+    let codigo = pagina["url"].as_str().unwrap().rsplit('/').next().unwrap();
+    m.medir(
+        "GET /v1/pagar/{codigo}",
+        ok,
+        admin,
+        Method::GET,
+        &format!("/v1/pagar/{codigo}"),
+        None,
     )
     .await;
     // La captura: cuerpo binario, medido a mano.

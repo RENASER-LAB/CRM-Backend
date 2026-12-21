@@ -4,7 +4,9 @@
 use super::acceso::{marcas_del_actor, se_ven};
 use super::comandos::ServicioComandosVentas;
 use super::error::ErrorServicioVentas;
-use crate::ports::outbound::{AlmacenDeCapturas, AlmacenVentas, LeerMarcasVisibles, Objetivo};
+use crate::ports::outbound::{
+    AlmacenDeCapturas, AlmacenVentas, LeerMarcasVisibles, Objetivo, ResolverPedido,
+};
 use kernel::{Actor, EmpresaId, MarcaId};
 use ventas_api::ProductoId;
 
@@ -56,14 +58,25 @@ where
         objetivo: Objetivo,
         que: &'static str,
     ) -> Result<(), ErrorServicioVentas> {
-        let marcas = self
-            .almacen
-            .marcas_de(empresa, objetivo)
-            .await?
-            .ok_or(ErrorServicioVentas::NoExiste(que))?;
-        let visibles = marcas_del_actor(&self.marcas, actor, empresa).await?;
-        se_ven(&visibles, &marcas)
-            .then_some(())
-            .ok_or(ErrorServicioVentas::NoExiste(que))
+        objetivo_visible(&self.almacen, &self.marcas, actor, empresa, objetivo, que).await
     }
+}
+
+/// Lo mismo que [`ServicioComandosVentas::exigir_objetivo`], con los puertos sueltos: la usa también el enlace a la página de pago.
+pub(super) async fn objetivo_visible(
+    almacen: &impl ResolverPedido,
+    marcas: &impl LeerMarcasVisibles,
+    actor: &Actor,
+    empresa: EmpresaId,
+    objetivo: Objetivo,
+    que: &'static str,
+) -> Result<(), ErrorServicioVentas> {
+    let del_pedido = almacen
+        .marcas_de(empresa, objetivo)
+        .await?
+        .ok_or(ErrorServicioVentas::NoExiste(que))?;
+    let visibles = marcas_del_actor(marcas, actor, empresa).await?;
+    se_ven(&visibles, &del_pedido)
+        .then_some(())
+        .ok_or(ErrorServicioVentas::NoExiste(que))
 }

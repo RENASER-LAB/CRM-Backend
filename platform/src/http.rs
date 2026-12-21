@@ -13,7 +13,9 @@ use kernel::ErrorAlmacen;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sqlx::PgPool;
+use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::Semaphore;
 use tower_http::LatencyUnit;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -378,6 +380,25 @@ pub fn con_capas(router: Router, tiempo_pedido: Duration) -> Router {
         .layer(sin_adivinar_tipo())
 }
 
+/// Pone a esas rutas un tope de pedidos a la vez, para que una ruta pública que recibe archivos no llene la memoria. El que no cabe
+/// recibe 429 al instante, sin hacer cola ni leer su cuerpo. El tope es de todo el grupo de rutas.
+pub fn con_tope_a_la_vez(rutas: Router, tope: usize) -> Router {
+    let turnos = Arc::new(Semaphore::new(tope));
+    rutas.layer(from_fn(move |req: Request, next: Next| {
+        let turnos = Arc::clone(&turnos);
+        async move {
+            match turnos.try_acquire() {
+                Ok(_turno) => next.run(req).await,
+                Err(_) => ErrorHttp::demasiadas_solicitudes(
+                    "demasiados_pedidos",
+                    "Hay muchos pedidos en este momento. Vuelve a intentarlo en unos segundos.",
+                )
+                .into_response(),
+            }
+        }
+    }))
+}
+
 /// Distingue la ausencia de cabecera antes de SetRequestIdLayer sin cambiar el id que usan las trazas.
 async fn distinguir_id_generado(req: Request, next: Next) -> Response {
     if req.headers().contains_key("x-request-id") {
@@ -453,6 +474,16 @@ async fn cortar_si_tarda(req: Request, next: Next, tope: Duration) -> Response {
 }
 
 /// Cada respuesta deja una línea `info` con su estado y duración en milisegundos, dentro de este span.
+/// La ruta tal como va a las trazas: un segmento de 64 hexadecimales es un código secreto (el de una página de pago) y se tapa, para
+/// que nadie lo saque de los registros. Lo usa [`span_del_pedido`].
+fn ruta_sin_secretos(ruta: &str) -> String {
+    let es_secreto = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    ruta.split('/')
+        .map(|s| if es_secreto(s) { "…" } else { s })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 /// El span de cada pedido lleva su `x-request-id` (lo pone [`SetRequestIdLayer`] antes), el método y la ruta: así
 /// todas las trazas del pedido se pueden juntar por su id.
 fn span_del_pedido(req: &Request) -> tracing::Span {
@@ -461,7 +492,7 @@ fn span_del_pedido(req: &Request) -> tracing::Span {
         .get("x-request-id")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("-");
-    tracing::info_span!("pedido", id_pedido = %id, metodo = %req.method(), ruta = %req.uri().path())
+    tracing::info_span!("pedido", id_pedido = %id, metodo = %req.method(), ruta = %ruta_sin_secretos(req.uri().path()))
 }
 
 /// Un pánico no tumba el servicio: se registra y el cliente recibe el mismo 500 que cualquier error interno.

@@ -3,18 +3,23 @@
 //! separación que da el evento ([`crate::eventos`]). Sin carpeta de archivos, las rutas de captura responden 503 con un mensaje claro: el resto de
 //! ventas funciona igual.
 
+use crate::cobros::CobrosDeMarcas;
 use crate::eventos::{EngancheDeEventos, SeparacionDeEventos};
-use crate::{ConsultasDeEmpresas, PersonasConMarcas, personas_con_marcas};
+use crate::{ConsultasDeEmpresas, ConsultasDeMarcas, PersonasConMarcas, personas_con_marcas};
 use archivos_application::{ServicioComandosArchivos, ServicioConsultasArchivos};
 use archivos_outbound::{AlmacenEnDisco, EscrituraArchivosPg, LecturaArchivosPg};
+use integraciones_outbound::CobrosPg;
 use sqlx::PgPool;
 use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::sync::Arc;
-use ventas_application::{MAX_BYTES_CAPTURA, ServicioComandosVentas, ServicioListasVentas};
+use ventas_application::{
+    MAX_BYTES_CAPTURA, ServicioAjustesDeCobro, ServicioCapturasDePagina, ServicioComandosVentas,
+    ServicioEnlacesDePagina, ServicioListasVentas, ServicioPaginaDePago,
+};
 use ventas_outbound::{
-    CapturasEnArchivos, EmpresasPorApi, EscrituraVentasPg, LecturaVentasPg, MarcasVisiblesDeUsuarios,
-    RelojDelSistema,
+    CapturasEnArchivos, CobrosDeIntegraciones, EmpresasPorApi, EscrituraVentasPg, LecturaVentasPg,
+    MarcasVisiblesDeUsuarios, NombresDeMarcas, PaginasDelFrontend, RelojDelSistema,
 };
 
 /// Dónde se guardan las capturas: el servicio de archivos, o nada si falta la carpeta.
@@ -88,4 +93,89 @@ pub fn servicios_de_ventas(
             capturas(pool, dir_archivos),
         )),
     )
+}
+
+/// Crear enlaces a la página de pago.
+pub type EnlacesDePago = ServicioEnlacesDePagina<
+    EscrituraVentasPg<EngancheDeEventos>,
+    EmpresasPorApi<ConsultasDeEmpresas>,
+    MarcasVisiblesDeUsuarios<PersonasConMarcas>,
+    SeparacionDeEventos,
+    PaginasDelFrontend,
+    RelojDelSistema,
+>;
+
+/// Ver la página de pago.
+pub type PaginaDePago = ServicioPaginaDePago<
+    LecturaVentasPg,
+    EmpresasPorApi<ConsultasDeEmpresas>,
+    CobrosDeIntegraciones<CobrosPg>,
+    NombresDeMarcas<ConsultasDeMarcas>,
+    RelojDelSistema,
+>;
+
+/// Recibir la captura desde la página de pago.
+pub type CapturasDePago = ServicioCapturasDePagina<
+    EscrituraVentasPg<EngancheDeEventos>,
+    EmpresasPorApi<ConsultasDeEmpresas>,
+    CobrosDeIntegraciones<CobrosPg>,
+    CapturasDeVentas,
+    RelojDelSistema,
+>;
+
+/// Los ajustes de cobro de una marca o de toda la empresa.
+pub type AjustesDeVentas = ServicioAjustesDeCobro<
+    CobrosDeMarcas,
+    EmpresasPorApi<ConsultasDeEmpresas>,
+    MarcasVisiblesDeUsuarios<PersonasConMarcas>,
+>;
+
+/// Las piezas de la página de pago (spec 029), con los ajustes de cobro: crear el enlace (con sesión), verla y subir la captura (públicas).
+pub struct PaginaDeVentas {
+    pub ajustes: Arc<AjustesDeVentas>,
+    pub enlaces: Arc<EnlacesDePago>,
+    pub pagina: Arc<PaginaDePago>,
+    pub capturas: Arc<CapturasDePago>,
+}
+
+/// Arma la página de pago sobre el pool. `url_app` es la dirección del frontend, que la dibuja en `/pagar/<código>`.
+pub fn pagina_de_ventas(
+    pool: &PgPool,
+    empresas: &Arc<ConsultasDeEmpresas>,
+    marcas: &Arc<ConsultasDeMarcas>,
+    dir_archivos: Option<PathBuf>,
+    url_app: &str,
+) -> PaginaDeVentas {
+    let almacen = || EscrituraVentasPg::con_enganche(pool.clone(), EngancheDeEventos);
+    let empresas_por_api = || EmpresasPorApi(Arc::clone(empresas));
+    let cobros = || CobrosDeIntegraciones(CobrosPg::nuevo(pool.clone()));
+    PaginaDeVentas {
+        ajustes: Arc::new(ServicioAjustesDeCobro::nuevo(
+            CobrosDeMarcas(pool.clone()),
+            empresas_por_api(),
+            MarcasVisiblesDeUsuarios(personas_con_marcas(pool, empresas)),
+        )),
+        enlaces: Arc::new(ServicioEnlacesDePagina::nuevo(
+            almacen(),
+            empresas_por_api(),
+            MarcasVisiblesDeUsuarios(personas_con_marcas(pool, empresas)),
+            SeparacionDeEventos(pool.clone()),
+            PaginasDelFrontend::nuevas(url_app),
+            RelojDelSistema,
+        )),
+        pagina: Arc::new(ServicioPaginaDePago::nuevo(
+            LecturaVentasPg::nuevo(pool.clone()),
+            empresas_por_api(),
+            cobros(),
+            NombresDeMarcas(Arc::clone(marcas)),
+            RelojDelSistema,
+        )),
+        capturas: Arc::new(ServicioCapturasDePagina::nuevo(
+            almacen(),
+            empresas_por_api(),
+            cobros(),
+            capturas(pool, dir_archivos),
+            RelojDelSistema,
+        )),
+    }
 }

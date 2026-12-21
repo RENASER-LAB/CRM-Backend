@@ -2,12 +2,13 @@
 //! moneda («PEN» o «USD»); las fechas, en RFC 3339; las personas y marcas, como ids (sus nombres viven en otros módulos).
 
 use kernel::{MarcaId, UsuarioId};
+use plataforma::http::ErrorHttp;
 use serde::{Deserialize, Deserializer, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
 use ventas_application::{
-    CambiosProducto, DatosEnlace, DatosProducto, DatosReembolso, EnlaceVista, MontoDelEnlace, PagoVista,
-    ProductoVista, ReembolsoVista, Revision,
+    CambiosProducto, DatosEnlace, DatosEnlaceDePagina, DatosProducto, DatosReembolso, EnlaceVista,
+    MontoDelEnlace, PagoVista, ProductoVista, ReembolsoVista, Revision,
 };
 
 /// Distingue «el campo no vino» (`None`) de «vino `null`» (`Some(None)`): dejar a un producto sin responsable es un cambio.
@@ -84,27 +85,55 @@ impl CambiarProductoDto {
 pub struct RegistrarEnlaceDto {
     tipo: String,
     monto_centimos: Option<i64>,
-    url: String,
+    /// La dirección de un enlace hecho fuera. Sin ella se crea uno a la página de pago del CRM.
+    url: Option<String>,
     #[serde(default)]
     enviado: bool,
     #[serde(default, with = "time::serde::rfc3339::option")]
     vence_en: Option<OffsetDateTime>,
 }
 
+/// Qué enlace pide el cuerpo de `POST …/pedidos/{p}/enlaces`.
+pub enum OrdenDeEnlace {
+    Anotar(DatosEnlace),
+    DePagina(DatosEnlaceDePagina),
+}
+
 impl RegistrarEnlaceDto {
-    /// Pasa el cuerpo a la orden del caso de uso; un `tipo` raro o un `otro` sin monto es `None` (el handler responde dato inválido).
-    pub fn a_datos(self) -> Option<DatosEnlace> {
-        let monto = match (self.tipo.as_str(), self.monto_centimos) {
+    /// Pasa el cuerpo a la orden del caso de uso: con `url`, anotar un enlace hecho fuera; sin ella, crear el de la página de pago,
+    /// que vence con la inscripción (por eso no acepta `vence_en`).
+    pub fn a_orden(self) -> Result<OrdenDeEnlace, ErrorHttp> {
+        let monto = self.monto().ok_or_else(|| {
+            ErrorHttp::dato_invalido(
+                "tipo",
+                "Usa «total», «saldo» (sin monto) u «otro» (con monto_centimos).",
+            )
+        })?;
+        match self.url {
+            Some(url) => Ok(OrdenDeEnlace::Anotar(DatosEnlace {
+                monto,
+                url,
+                enviado: self.enviado,
+                vence_en: self.vence_en,
+            })),
+            None if self.vence_en.is_some() => Err(ErrorHttp::dato_invalido(
+                "vence_en",
+                "El enlace a la página de pago vence con el límite de pago de la inscripción: no lo mandes.",
+            )),
+            None => Ok(OrdenDeEnlace::DePagina(DatosEnlaceDePagina {
+                monto,
+                enviado: self.enviado,
+            })),
+        }
+    }
+
+    /// De cuánto es el enlace; un `tipo` raro o un `otro` sin monto es `None`.
+    fn monto(&self) -> Option<MontoDelEnlace> {
+        Some(match (self.tipo.as_str(), self.monto_centimos) {
             ("total", None) => MontoDelEnlace::Total,
             ("saldo", None) => MontoDelEnlace::Saldo,
             ("otro", Some(c)) => MontoDelEnlace::Otro(c),
             _ => return None,
-        };
-        Some(DatosEnlace {
-            monto,
-            url: self.url,
-            enviado: self.enviado,
-            vence_en: self.vence_en,
         })
     }
 }

@@ -335,12 +335,12 @@ async fn cada_operacion_del_contrato_existe_en_el_servicio() {
             };
             assert_eq!(estado, rechazo, "{metodo} {ruta} sin credencial del proveedor");
         } else if publica {
-            // Las públicas de la landing (spec 024) responden 404 a un código que no existe (el id nulo no es un código):
+            // Las públicas de la landing (spec 024) y de la página de pago (spec 029) responden 404 a un código que no existe (el id nulo no es un código):
             // basta que el estado esté declarado y no sea 401. Las demás públicas responden 2xx.
-            let de_landing = ruta.starts_with("/l/");
+            let con_codigo = ruta.starts_with("/l/") || ruta.starts_with("/v1/pagar/");
             assert!(
                 op["responses"].get(estado.as_str()).is_some()
-                    && (estado.is_success() || (de_landing && estado != StatusCode::UNAUTHORIZED)),
+                    && (estado.is_success() || (con_codigo && estado != StatusCode::UNAUTHORIZED)),
                 "{metodo} {ruta} sin token respondió {estado}: el contrato la declara pública"
             );
         } else {
