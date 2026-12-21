@@ -43,6 +43,7 @@ pub fn actor_con(rol: &str, empresa: EmpresaId, permisos: Vec<Permiso>) -> Actor
             empresa,
             rol: rol.into(),
             permisos,
+            marcas: None,
             activa: true,
         }],
     }
@@ -684,6 +685,10 @@ struct EstadoCola {
     encolados: Vec<NuevoPedido>,
     cierres: Vec<String>,
     resultados: Vec<String>,
+    /// (trabajo, publicación) de cada `vincular` que se hizo.
+    vinculos: Vec<(Uuid, Uuid)>,
+    /// Si está, `vincular` devuelve este error en vez de conectar.
+    falla_vincular: Option<ErrorAlmacen>,
 }
 
 #[derive(Clone, Default)]
@@ -700,6 +705,14 @@ impl ColaMem {
     pub fn resultados(&self) -> Vec<String> {
         self.0.lock().unwrap().resultados.clone()
     }
+    /// A qué publicación se conectó cada trabajo: (trabajo, publicación).
+    pub fn vinculos(&self) -> Vec<(Uuid, Uuid)> {
+        self.0.lock().unwrap().vinculos.clone()
+    }
+    /// Hace que conectar el trabajo con su publicación falle con ese error del almacén.
+    pub fn fallar_al_vincular(&self, error: ErrorAlmacen) {
+        self.0.lock().unwrap().falla_vincular = Some(error);
+    }
     /// Deja un trabajo listo para tomar, en su primer intento.
     pub fn poner(&self, empresa: EmpresaId, entrada: String) {
         self.poner_en_intento(empresa, entrada, 1);
@@ -711,7 +724,6 @@ impl ColaMem {
         e.pendientes.push_back(TrabajoPedido {
             id: Uuid::from_u128(0xD000 + n),
             empresa,
-            referencia: Uuid::from_u128(0x1001),
             entrada,
             intento,
         });
@@ -730,7 +742,6 @@ impl ColaMem {
             .map(|(p, i)| TrabajoPedido {
                 id: Uuid::from_u128(i),
                 empresa: p.empresa,
-                referencia: p.referencia,
                 entrada: p.entrada.clone(),
                 intento: 1,
             })
@@ -752,6 +763,17 @@ impl ColaPedidos for ColaMem {
     }
     async fn tomar_siguiente(&self) -> Result<Option<TrabajoPedido>, ErrorAlmacen> {
         Ok(self.0.lock().unwrap().pendientes.pop_front())
+    }
+    async fn vincular(&self, trabajo: &TrabajoPedido, publicacion: Uuid) -> Result<(), ErrorAlmacen> {
+        let mut e = self.0.lock().unwrap();
+        if let Some(error) = e.falla_vincular.clone() {
+            return Err(error);
+        }
+        // Como la base: repetirlo con la misma publicación no duplica nada.
+        if !e.vinculos.contains(&(trabajo.id, publicacion)) {
+            e.vinculos.push((trabajo.id, publicacion));
+        }
+        Ok(())
     }
     async fn terminar(&self, _: &TrabajoPedido, resultado: String) -> Result<(), ErrorAlmacen> {
         let mut e = self.0.lock().unwrap();

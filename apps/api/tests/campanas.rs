@@ -1828,8 +1828,8 @@ async fn generador_local_entrega_el_paquete_y_reserva_la_publicacion_al_equipo()
     let vieja = Uuid::now_v7();
     let mut tx = plataforma::bd::transaccion_de(&pool, empresa).await.unwrap();
     let original:Uuid=sqlx::query_scalar(
-        "INSERT INTO ia.ia_trabajos(empresa_id,campana_id,solicitado_por,clave,tarea,entrada)
-         SELECT empresa_id,campana_id,solicitado_por,'landing:'||campana_id::text||':'||$3::uuid::text,tarea,entrada
+        "INSERT INTO ia.ia_trabajos(empresa_id,para,campana_id,solicitado_por,clave,tarea,entrada)
+         SELECT empresa_id,para,campana_id,solicitado_por,'landing:'||campana_id::text||':'||$3::uuid::text,tarea,entrada
          FROM ia.ia_trabajos WHERE empresa_id=$1 AND id=$2 RETURNING id")
         .bind(empresa.valor()).bind(id_inicial).bind(vieja).fetch_one(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();

@@ -14,7 +14,10 @@ use crate::vista::{
 };
 use conversaciones_api::Plataforma;
 use conversaciones_domain::{Busqueda, CursorBandeja, CursorMensajes, ErrorDato, Seccion};
-use kernel::{Acceso, Actor, CanalId, ConversacionId, EmpresaId, Limite, Pagina, Permiso};
+use kernel::{
+    Acceso, Actor, CanalId, ConversacionId, EmpresaId, Limite, MarcasVisibles, Pagina, Permiso, UsuarioId,
+};
+use std::collections::HashMap;
 
 /// Las consultas, genéricas sobre el almacén de lectura, la consulta a empresas, la de asesores y la de marcas visibles (DIP).
 pub struct ServicioConsultasChats<L, E, S, M> {
@@ -175,8 +178,8 @@ where
 
     /// Las personas a las que se les puede pasar un chat con [`ConsultaAsesores::asesores`] (la API de usuarios), si el actor
     /// tiene `chats:ver`. Con `chat` se lee su marca ([`LeerChat::marca_del_chat`], que no devuelve la de un chat que el actor no ve:
-    /// 404) y se queda solo con quienes la ven ([`LeerMarcasVisibles::marcas_visibles`] de cada una, la misma regla de
-    /// `pasar`); un número sin marca no filtra ni pregunta nada.
+    /// 404) y se queda solo con quienes la ven, con UNA pregunta por todos los asesores
+    /// ([`LeerMarcasVisibles::marcas_visibles_de`], la misma regla de `pasar`); un número sin marca no filtra ni pregunta nada.
     async fn asesores(
         &self,
         actor: &Actor,
@@ -195,17 +198,25 @@ where
             }
             None => None,
         };
-        let mut lista = Vec::new();
-        for (id, nombre) in self.asesores.asesores(empresa).await? {
-            let la_ve = match marca {
-                Some(marca) => self.marcas.marcas_visibles(empresa, id).await?.permite(marca),
-                None => true,
-            };
-            if la_ve {
-                lista.push(AsesorVista { id, nombre });
-            }
-        }
-        Ok(lista)
+        let asesores = self.asesores.asesores(empresa).await?;
+        let Some(marca) = marca else {
+            return Ok(asesores
+                .into_iter()
+                .map(|(id, nombre)| AsesorVista { id, nombre })
+                .collect());
+        };
+        let ids: Vec<UsuarioId> = asesores.iter().map(|(id, _)| *id).collect();
+        let visibles: HashMap<UsuarioId, MarcasVisibles> = self
+            .marcas
+            .marcas_visibles_de(empresa, &ids)
+            .await?
+            .into_iter()
+            .collect();
+        Ok(asesores
+            .into_iter()
+            .filter(|(id, _)| visibles.get(id).is_some_and(|v| v.permite(marca)))
+            .map(|(id, nombre)| AsesorVista { id, nombre })
+            .collect())
     }
 
     /// Las respuestas rápidas con [`LeerRespuestasRapidas::respuestas_rapidas`].

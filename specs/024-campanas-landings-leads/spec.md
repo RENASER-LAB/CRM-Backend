@@ -569,7 +569,9 @@ tablas nuevas y sin API todavía**; y la firma final de `RegistrarDesdeLanding` 
 
 ## Tres ajustes del dueño (2026-12-16)
 - **`ia` es del dueño:** `ia_trabajos.campana_id` (con su clave foránea), `publicacion_id` nulo y el `CHECK` de que un trabajo tiene **exactamente uno** de los dos entran en la **T0 de la 024**, encima de la rama
-  `fix/claves-foraneas-46`, que hoy pone las claves foráneas de `ia`.
+  `fix/claves-foraneas-46`, que hoy pone las claves foráneas de `ia`. **Ajustado el 2026-12-21 (issue #54, «conectarlo de verdad»):** el «exactamente uno» no
+  admitía un trabajo de publicación aún sin publicación; ahora la columna `para` dice de quién es el trabajo y el `CHECK` pide, para una campaña, `campana_id`
+  y `publicacion_id` vacío, y para una publicación, `campana_id` vacío (ver `plan.md` §4.3 y la migración `ia` 0009).
 - **Editar preguntas** (R7, A47 a A50 y A62): en `borrador` se editan en su sitio; desde que se publica por primera vez, toda edición retira la pregunta y crea otra (columna `retirada_en`, sin tabla); se **descartó** consultar si tiene respuestas, porque entre la consulta y la edición puede entrar una.
 - **Sin chatbot:** la 024 no depende de `/v1/bot`, `client_id`, el estado «bot» ni las calificaciones; los envíos quedan en cola sin salir hasta que se conecte WhatsApp (R26, A53).
 

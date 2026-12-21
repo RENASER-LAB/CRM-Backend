@@ -113,7 +113,7 @@ where
             Err(e) => return self.ante_error_del_almacen(&trabajo, e).await,
         }
         match self.productor.producir(trabajo.empresa, &entrada).await {
-            Ok(producida) => self.terminar(&trabajo, &producida).await,
+            Ok(producida) => self.cerrar_producido(&trabajo, &producida).await,
             Err(ErrorProducir::SinCupo { vuelve_en }) => self.esperar(&trabajo, vuelve_en).await,
             Err(ErrorProducir::SesionVencida) => {
                 self.avisar(&trabajo, MotivoAviso::SesionVencida).await;
@@ -129,6 +129,21 @@ where
                 let motivo = otro.motivo_de_cola();
                 self.fallar(&trabajo, motivo, &otro.to_string()).await
             }
+        }
+    }
+
+    /// Conecta el trabajo con la publicación que la entrega ya guardó ([`ColaPedidos::vincular`]) y recién entonces lo cierra
+    /// como terminado. Si conectar falla por el almacén caído, el trabajo no se cierra y el arriendo vence: el reintento vuelve a
+    /// producir, la entrega ve la publicación ya creada y no duplica nada, y conectar es idempotente. Un error interno cierra el
+    /// trabajo como fallido ([`Self::ante_error_del_almacen`]).
+    async fn cerrar_producido(
+        &self,
+        trabajo: &TrabajoPedido,
+        p: &Producida,
+    ) -> Result<ResultadoProcesar, ErrorAlmacen> {
+        match self.cola.vincular(trabajo, p.publicacion).await {
+            Ok(()) => self.terminar(trabajo, p).await,
+            Err(e) => self.ante_error_del_almacen(trabajo, e).await,
         }
     }
 

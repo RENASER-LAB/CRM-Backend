@@ -2,7 +2,7 @@
 
 use uuid::Uuid;
 
-/// Id de una publicación. Lo da quien la crea (el caso de uso, que lo usa también como referencia del trabajo de IA) y la
+/// Id de una publicación. Lo da quien la crea (el caso de uso lo reserva en la entrada del trabajo de IA) y la
 /// base lo guarda como llave: guardar con el mismo id otra vez no duplica. Lo usan todos los puertos de este módulo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PublicacionId(Uuid);

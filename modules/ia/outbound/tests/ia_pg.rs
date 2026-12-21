@@ -403,11 +403,10 @@ async fn cada_tabla_aisla_por_empresa() {
         .unwrap();
     let mut tx = transaccion_de(&pool, a).await.unwrap();
     sqlx::query(
-        "INSERT INTO ia.ia_trabajos (empresa_id, tarea, publicacion_id, clave, entrada)
-         VALUES ($1, 'texto', $2, 'aislada', '{}'::jsonb)",
+        "INSERT INTO ia.ia_trabajos (empresa_id, tarea, para, clave, entrada)
+         VALUES ($1, 'texto', 'publicacion', 'aislada', '{}'::jsonb)",
     )
     .bind(a.valor())
-    .bind(Uuid::new_v4())
     .execute(&mut *tx)
     .await
     .unwrap();

@@ -18,13 +18,15 @@ Administrador y Gerencia todas; sin marcas asignadas todas; si no, solo las asig
    oportunidad de una marca que no ve dan 404. Crear una oportunidad en una marca que no ve da 404 (la marca «no existe» para
    esa persona, igual que al pedir una publicación).
 5. **[028-R5]** El filtro va dentro del SQL. Cada consulta recibe las marcas como un parámetro (`marca_id = ANY($n)`; `Todas` es
-   sin filtro): no se lee y se descarta en Rust. El único viaje extra por pedido es leer las marcas visibles (una transacción
-   de 4 sentencias, como en publicaciones).
+   sin filtro): no se lee y se descarta en Rust. Las marcas de quien pide
+   vienen con su sesión, en el viaje de identidad (`usuarios.membresias_de`, issue #49): quien ve todas (Administrador, Gerencia o sin marcas
+   asignadas) no suma ningún viaje; quien tiene marcas asignadas suma 5 (su lectura y las marcas activas de la empresa, que `usuarios` no
+   puede leer, ARCH-04).
 6. **[028-R6]** (cambia el 2026-12-17) La recepción de mensajes de un contacto no cambia: es por número y no mira las marcas de las personas.
 7. **[028-R7]** (decisión del dueño, 2026-12-17; issue #49) Solo se asigna a quien ve la marca. `POST …/conversaciones/{c}/pasar` y
    `PATCH …/oportunidades/{o}/asesor` dan 422 en `a` o `asesor_id` si la persona de destino no ve la marca del número del chat o
    de la oportunidad. `GET …/asesores?chat={c}` lista solo a quienes ven la marca de ese chat (un chat que quien pide no ve, 404);
-   sin `chat`, como siempre.
+   sin `chat`, como siempre. Las marcas de todos los asesores se leen en una sola consulta por lote (`ConsultaPersonas::marcas_visibles_de`), sin importar cuántos sean.
 8. **[028-R8]** (decisión del dueño, 2026-12-17; issue #49) Cada nota la ve quien ve la marca del chat donde se escribió, no solo
    quien ve al contacto: en el detalle de un chat de la A no salen las notas escritas desde un chat de la B. Quien ve todas las
    marcas (Administrador, Gerencia) las ve todas, y las de un número sin marca las ve cualquiera.

@@ -19,7 +19,7 @@ use usuarios_application::ports::outbound::{
     LeerMarcasDePersona, LeerMiembros, LeerPermisosRol, LeerRoles, PersonaConMarcas, PersonasGlobales,
 };
 use usuarios_application::{MiembroVista, PermisosRolVista, RolVista};
-use usuarios_domain::EstadoMembresia;
+use usuarios_domain::{EstadoMembresia, marcas_visibles};
 use uuid::Uuid;
 
 /// Lectura de personas, roles y membresías en PostgreSQL.
@@ -195,16 +195,21 @@ struct FilaMembresia {
     rol: String,
     activa: bool,
     permisos: Vec<String>,
+    marcas: Vec<Uuid>,
 }
 
 impl From<FilaMembresia> for Membresia {
-    /// Arma la membresía con los permisos de su rol. Un código que este binario no conoce (la base ya tiene el permiso de
-    /// una fase más nueva) se deja fuera y se anota: negar lo desconocido es lo seguro, y no tumba el inicio de sesión.
+    /// Arma la membresía con los permisos de su rol y las marcas que ve: la regla del dominio ([`marcas_visibles`]) sobre su rol y
+    /// las que le asignaron, sin quitar las archivadas (eso lo sabe `empresas`; ver la migración 0022). Un código que este
+    /// binario no conoce (la base ya tiene el permiso de una fase más nueva) se deja fuera y se anota: negar lo desconocido es
+    /// lo seguro, y no tumba el inicio de sesión.
     fn from(f: FilaMembresia) -> Self {
+        let asignadas = f.marcas.into_iter().map(MarcaId::desde).collect();
         Self {
             empresa: EmpresaId::desde(f.empresa_id),
-            rol: f.rol,
             permisos: permisos_de(&f.permisos),
+            marcas: Some(marcas_visibles(&f.rol, asignadas)),
+            rol: f.rol,
             activa: f.activa,
         }
     }
@@ -223,16 +228,18 @@ impl PersonasGlobales for LecturaUsuariosPg {
         Ok(id.map(UsuarioId::desde))
     }
 
-    /// Una sola sentencia: la función `usuarios.membresias_de` (migración 0005) fija `app.usuario_id` y lee las membresías
-    /// con los permisos de su rol. Las políticas `propias` y `de_mis_roles` dejan ver solo lo de esa persona; si está
-    /// bloqueada, ninguna.
+    /// Una sola sentencia: la función `usuarios.membresias_de` (migraciones 0005 y 0022) fija `app.usuario_id` y lee las
+    /// membresías con los permisos de su rol y sus marcas asignadas, para que pedir las marcas de quien hace el pedido no cueste
+    /// otro viaje (issue #49). Las políticas `propias` y `de_mis_roles` dejan ver solo lo de esa persona; si está bloqueada,
+    /// ninguna.
     async fn membresias_de(&self, usuario: UsuarioId) -> Result<Vec<Membresia>, ErrorAlmacen> {
-        let filas: Vec<FilaMembresia> =
-            sqlx::query_as("SELECT empresa_id, rol, activa, permisos FROM usuarios.membresias_de($1)")
-                .bind(usuario.valor())
-                .fetch_all(&self.pool)
-                .await
-                .map_err(error_almacen)?;
+        let filas: Vec<FilaMembresia> = sqlx::query_as(
+            "SELECT empresa_id, rol, activa, permisos, marcas FROM usuarios.membresias_de($1)",
+        )
+        .bind(usuario.valor())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(error_almacen)?;
         Ok(filas.into_iter().map(Membresia::from).collect())
     }
 
@@ -303,6 +310,37 @@ impl PersonasGlobales for LecturaUsuariosPg {
 }
 
 impl LeerMarcasDePersona for LecturaUsuariosPg {
+    /// Una sola sentencia y un solo viaje, sea cual sea la cantidad de personas: la función `usuarios.marcas_de_personas`
+    /// (migración 0022) fija `app.empresa_id` y lee el rol y las marcas asignadas de las de la lista que son de esa empresa. Las
+    /// que no, no salen. La usa el servicio de consultas para una persona o para el lote de asesores; no repite a quien se
+    /// pide dos veces.
+    async fn marcas_de_varias(
+        &self,
+        empresa: EmpresaId,
+        usuarios: &[UsuarioId],
+    ) -> Result<Vec<(UsuarioId, PersonaConMarcas)>, ErrorAlmacen> {
+        let ids: Vec<Uuid> = usuarios.iter().map(|u| u.valor()).collect();
+        let filas: Vec<(Uuid, String, Vec<Uuid>)> =
+            sqlx::query_as("SELECT usuario_id, rol, marcas FROM usuarios.marcas_de_personas($1, $2)")
+                .bind(empresa.valor())
+                .bind(&ids)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(error_almacen)?;
+        Ok(filas
+            .into_iter()
+            .map(|(usuario, rol, marcas)| {
+                (
+                    UsuarioId::desde(usuario),
+                    PersonaConMarcas {
+                        rol,
+                        marcas: marcas.into_iter().map(MarcaId::desde).collect(),
+                    },
+                )
+            })
+            .collect())
+    }
+
     /// Una sola sentencia, en una transacción fijada a la empresa: el nombre del rol y los ids de sus marcas asignadas,
     /// ordenados. Si la persona no es de la empresa, la seguridad por fila no la deja ver y devuelve `None`.
     async fn marcas_de(

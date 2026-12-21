@@ -86,6 +86,14 @@ pub trait LeerMarcasDePersona: Send + Sync {
         empresa: EmpresaId,
         usuario: UsuarioId,
     ) -> impl Future<Output = Result<Option<PersonaConMarcas>, ErrorAlmacen>> + Send;
+
+    /// Lo mismo de varias personas de una empresa, en UNA lectura (issue #49): una fila por cada una que es de la empresa; quien no
+    /// lo es no sale. Sirve para saber qué marcas ve cada asesor de un chat sin una consulta por asesor.
+    fn marcas_de_varias(
+        &self,
+        empresa: EmpresaId,
+        usuarios: &[UsuarioId],
+    ) -> impl Future<Output = Result<Vec<(UsuarioId, PersonaConMarcas)>, ErrorAlmacen>> + Send;
 }
 
 /// Cuántas invitaciones devuelve [`LeerInvitaciones::pendientes`] como máximo.

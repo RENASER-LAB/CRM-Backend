@@ -49,6 +49,7 @@ fn de(empresa: EmpresaId, rol: &str) -> Actor {
             empresa,
             rol: rol.into(),
             permisos: permisos_iniciales(rol),
+            marcas: None,
             activa: true,
         }],
     }
@@ -475,12 +476,14 @@ async fn consulta_personas_da_la_persona_del_correo_y_todas_sus_membresias() {
                 empresa: A,
                 rol: "Gerencia".into(),
                 permisos: permisos_iniciales("Gerencia"),
+                marcas: None,
                 activa: true
             },
             Membresia {
                 empresa: B,
                 rol: ROL_ADMINISTRADOR.into(),
                 permisos: permisos_iniciales(ROL_ADMINISTRADOR),
+                marcas: None,
                 activa: false
             },
         ]
@@ -658,6 +661,7 @@ fn con_permisos(rol: &str, permisos: &[Permiso]) -> Actor {
             empresa: A,
             rol: rol.into(),
             permisos: permisos.to_vec(),
+            marcas: None,
             activa: true,
         }],
     }

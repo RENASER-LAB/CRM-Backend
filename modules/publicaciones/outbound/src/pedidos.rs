@@ -33,8 +33,8 @@ const fn motivo_de(m: MotivoIa) -> MotivoFallo {
     }
 }
 
-/// La vista del trabajo como pedido, con la marca que sacó de su entrada. La publicación solo se da al terminar (el trabajo guarda su id como referencia desde que
-/// se encola, pero hasta que termina no existe por aprobar).
+/// La vista del trabajo como pedido, con la marca que sacó de su entrada. La publicación solo se da al terminar: el trabajo nace sin ella y IA se la conecta cuando la entrega
+/// la crea (`ia_trabajos.publicacion_id`), antes de cerrarlo como terminado.
 fn pedido_de(v: VistaTrabajo, marca: MarcaId) -> PedidoVista {
     let estado = match v.estado {
         EstadoDeTrabajo::EnCola => EstadoDePedido::EnCola,
@@ -51,7 +51,11 @@ fn pedido_de(v: VistaTrabajo, marca: MarcaId) -> PedidoVista {
         vuelve_en: (estado == EstadoDePedido::EsperaCupo)
             .then_some(v.vuelve_en)
             .flatten(),
-        publicacion: (estado == EstadoDePedido::Terminado).then_some(v.referencia),
+        publicacion: if estado == EstadoDePedido::Terminado {
+            v.publicacion
+        } else {
+            None
+        },
         motivo: (estado == EstadoDePedido::Fallido)
             .then_some(v.motivo)
             .flatten()

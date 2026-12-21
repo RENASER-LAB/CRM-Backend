@@ -49,6 +49,7 @@ pub fn actor(n: u128, permisos: &[Permiso]) -> Actor {
             empresa: empresa(),
             rol: "Prueba".into(),
             permisos: permisos.to_vec(),
+            marcas: None,
             activa: true,
         }],
     }

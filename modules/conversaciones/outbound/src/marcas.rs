@@ -20,4 +20,13 @@ impl<C: ConsultaPersonas> LeerMarcasVisibles for MarcasVisiblesPorApi<C> {
     ) -> Result<MarcasVisibles, ErrorAlmacen> {
         self.0.marcas_visibles(empresa, usuario).await
     }
+
+    /// Pregunta [`ConsultaPersonas::marcas_visibles_de`]: una sola lectura para todas las personas, con la misma regla.
+    async fn marcas_visibles_de(
+        &self,
+        empresa: EmpresaId,
+        usuarios: &[UsuarioId],
+    ) -> Result<Vec<(UsuarioId, MarcasVisibles)>, ErrorAlmacen> {
+        self.0.marcas_visibles_de(empresa, usuarios).await
+    }
 }

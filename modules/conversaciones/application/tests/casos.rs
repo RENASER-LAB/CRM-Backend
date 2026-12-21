@@ -157,6 +157,7 @@ async fn quien_solo_ve_no_cambia_nada_y_lo_ajeno_no_existe() {
             empresa: OTRA_EMPRESA,
             rol: "R".into(),
             permisos: Permiso::TODOS.to_vec(),
+            marcas: None,
             activa: true,
         }],
     };
@@ -1445,6 +1446,22 @@ async fn los_asesores_de_un_chat_son_solo_quienes_ven_su_marca() {
         ids(q.asesores(&solo_ve(LUIS), EMPRESA, Some(chat)).await.unwrap()),
         vec![ANA, LUIS]
     );
+}
+
+#[tokio::test]
+async fn los_asesores_de_un_chat_preguntan_sus_marcas_en_un_solo_lote() {
+    // Aceptación: 028-R7, 028-A11 (issue #49, punto 3)
+    // La lista de asesores de un chat no pregunta una vez por asesor: una sola pregunta para todos.
+    let (m, chat) = chat_de_a_para_quien_no_ve_a();
+    let preguntas = m.con(|d| d.preguntas_de_marcas);
+    let v = consultas(&m)
+        .asesores(&solo_ve(LUIS), EMPRESA, Some(chat))
+        .await
+        .unwrap();
+    assert_eq!(v.into_iter().map(|a| a.id).collect::<Vec<_>>(), vec![LUIS]);
+    // Una pregunta suelta por las marcas del actor (Luis) y un solo lote con los dos asesores.
+    assert_eq!(m.con(|d| d.preguntas_de_marcas), preguntas + 1);
+    assert_eq!(m.con(|d| (d.lotes_de_marcas, d.personas_en_lotes)), (1, 2));
 }
 
 #[tokio::test]

@@ -65,7 +65,7 @@ impl<E: ConsultaEmpresa, M: LeerMarcasVisibles, R: Reloj> Entorno<E, M, R> {
             Acceso::Permitido if escribe && !activa => return Err(ErrorDeEventos::EmpresaSuspendida),
             Acceso::Permitido => {}
         }
-        match MarcasVisibles::de_actor(actor) {
+        match MarcasVisibles::de_actor(actor, empresa) {
             Ok(marcas) => Ok(marcas),
             Err(usuario) => Ok(self.marcas.marcas_visibles(empresa, usuario).await?),
         }
