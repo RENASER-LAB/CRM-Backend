@@ -4,7 +4,8 @@
 # curl y tokens reales de Keycloak, como lo haría el frontend. Comprueba por la API de Mailpit que el correo del caso real
 # (avisar a la persona que agregan a una empresa) llegó. Prueba también los contactos (spec 015) y su auditoría, y el
 # agente de publicaciones (spec 012, T10) contra el servicio real con el puente de imágenes, `render` y el backend de texto
-# de ChatGPT en falso (modules/ia/outbound/examples/servicios_falsos.rs): sin red externa ni cuota. Prueba también que, si la IA
+# de ChatGPT en falso (modules/ia/outbound/examples/servicios_falsos.rs): sin red externa ni cuota. Prueba los documentos de la
+# IA (spec 025) con los embeddings de OpenAI en falso, en el mismo ejemplo. Prueba también que, si la IA
 # se queda sin cupo, a Coordinación le llega el aviso por correo, una sola vez (spec 022). Después lo escanea con
 # OWASP ZAP (scripts/seguridad.sh) y al final revisa el registro del servicio, ataques incluidos: un ERROR o un pánico
 # hace fallar, y el token del puente no puede estar en él.
@@ -21,12 +22,16 @@ REGISTRO=target/e2e/servicio.log
 mkdir -p target/e2e
 PID=""
 PID_FALSOS=""
+PID_PAGINAS=""
+PID_META=""
 limpiar() {
   # Si la corrida se corta con el servicio congelado (scripts/e2e/aviso_ia.sh), se descongela y se apaga lo que esa sección levantó.
   ! declare -F limpiar_aviso_ia >/dev/null || limpiar_aviso_ia
   [[ -n $PID ]] && kill "$PID" 2>/dev/null && wait "$PID" 2>/dev/null
   # `wait` devuelve el 143 del proceso que se mató: sin el `|| true`, el errexit del trap cambiaría el código de salida.
   [[ -n $PID_FALSOS ]] && { kill "$PID_FALSOS" 2>/dev/null; wait "$PID_FALSOS" 2>/dev/null; } || true
+  [[ -n $PID_PAGINAS ]] && { kill "$PID_PAGINAS" 2>/dev/null; wait "$PID_PAGINAS" 2>/dev/null; } || true
+  [[ -n $PID_META ]] && { kill "$PID_META" 2>/dev/null; wait "$PID_META" 2>/dev/null; } || true
   scripts/bd-prueba.sh borrar "$BD"
   scripts/keycloak-prueba.sh borrar "$KC"
   scripts/keycloak-prueba.sh borrar "$KCG"
@@ -47,22 +52,34 @@ REALM_GOOGLE=${SALIDA_KCG%%$'\n'*}
 OIDC=$REALM/protocol/openid-connect
 PUERTO=$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 cargo build -q --locked -p crm-api
-cargo build -q --locked -p crm-api --example recibir_mensaje
+cargo build -q --locked -p crm-api --example recibir_mensaje --example render_paginas
 cargo build -q --locked -p ia-outbound --example servicios_falsos
 # Agente de publicaciones: puente, render y texto de ChatGPT falsos en 127.0.0.1 y puertos al azar. El token del puente se
 # inventa en cada corrida; el falso lo exige y el servicio real lo manda, y al final se busca que no esté en su registro.
 TOKEN_PUENTE="e2e-puente-$RANDOM$RANDOM$RANDOM"
+# La clave de API de los embeddings (spec 025): inventada en cada corrida, en un archivo de la carpeta de claves que lee el
+# servicio. El falso la exige; al final se busca que no esté en el registro. Nunca se llama a OpenAI.
+CLAVE_EMBEDDINGS="sk-e2e-$RANDOM$RANDOM$RANDOM"
 SESION_TEXTO="tok-e2e-texto-$RANDOM$RANDOM$RANDOM"
 SESION_REFRESCO="ref-e2e-texto-$RANDOM$RANDOM$RANDOM"
+# El doble de revisión 036 se comparte con las pruebas de integración. La prueba con Chromium va aparte.
+PAGINAS=target/e2e/paginas.salida
+: >"$PAGINAS"
+./target/debug/examples/render_paginas >"$PAGINAS" 2>target/e2e/paginas.log &
+PID_PAGINAS=$!
+for _ in $(seq 1 60); do [[ -s "$PAGINAS" ]] && break; sleep 0.5; done
+FALSO_PAGINAS=$(cat "$PAGINAS")
+[[ $FALSO_PAGINAS =~ ^http://127\.0\.0\.1:[0-9]+$ ]] || { echo "no arrancó el doble local de páginas" >&2; exit 1; }
+
 FALSOS=target/e2e/falsos.salida
 FALSOS_ERR=target/e2e/falsos.log
 : >"$FALSOS"
-FALSO_PUENTE_TOKEN=$TOKEN_PUENTE ./target/debug/examples/servicios_falsos >"$FALSOS" 2>"$FALSOS_ERR" &
+FALSO_PUENTE_TOKEN=$TOKEN_PUENTE FALSO_EMBEDDINGS_CLAVE=$CLAVE_EMBEDDINGS ./target/debug/examples/servicios_falsos >"$FALSOS" 2>"$FALSOS_ERR" &
 PID_FALSOS=$!
-for _ in $(seq 1 60); do [[ $(grep -c '^[a-z]*=http://127.0.0.1:' "$FALSOS") -ge 3 ]] && break; sleep 0.5; done
+for _ in $(seq 1 60); do [[ $(grep -c '^[a-z]*=http://127.0.0.1:' "$FALSOS") -ge 4 ]] && break; sleep 0.5; done
 FALSO_PUENTE=$(sed -n 's/^puente=//p' "$FALSOS"); FALSO_RENDER=$(sed -n 's/^render=//p' "$FALSOS")
-FALSO_TEXTO=$(sed -n 's/^texto=//p' "$FALSOS")
-[[ -n $FALSO_PUENTE && -n $FALSO_RENDER && -n $FALSO_TEXTO ]] || { echo "los servicios falsos no levantaron" >&2; cat "$FALSOS_ERR" >&2; exit 1; }
+FALSO_TEXTO=$(sed -n 's/^texto=//p' "$FALSOS"); FALSO_EMBEDDINGS=$(sed -n 's/^embeddings=//p' "$FALSOS")
+[[ -n $FALSO_PUENTE && -n $FALSO_RENDER && -n $FALSO_TEXTO && -n $FALSO_EMBEDDINGS ]] || { echo "los servicios falsos no levantaron" >&2; cat "$FALSOS_ERR" >&2; exit 1; }
 # Archivos y sesiones del agente, en carpetas nuevas de esta corrida. La sesión de ChatGPT es de mentira: un token que solo
 # el falso conoce, con la forma que guarda Rig (`<carpeta>/<referencia>/chatgpt.json`).
 ARCHIVOS_E2E=$PWD/target/e2e/archivos
@@ -73,10 +90,14 @@ chmod 700 "$SESIONES_E2E" "$SESIONES_E2E/e2e-chatgpt"
 printf '{"access_token":"%s","refresh_token":"%s","expires_at":%d,"account_id":"cuenta-e2e"}' \
   "$SESION_TEXTO" "$SESION_REFRESCO" "$(( $(date +%s) + 3600 ))" >"$SESIONES_E2E/e2e-chatgpt/chatgpt.json"
 chmod 600 "$SESIONES_E2E/e2e-chatgpt/chatgpt.json"
+CLAVES_E2E=$PWD/target/e2e/claves-ia
+rm -rf "$CLAVES_E2E"; mkdir -p "$CLAVES_E2E"; chmod 700 "$CLAVES_E2E"
+printf '%s' "$CLAVE_EMBEDDINGS" >"$CLAVES_E2E/e2e-openai"; chmod 600 "$CLAVES_E2E/e2e-openai"
 # El agente encendido, con la cola mirada cada 300 ms para que la prueba no espere de más.
 AGENTE=(CRM_AGENTE_ENCENDIDO=true CRM_AGENTE_INTERVALO_MS=300 CRM_PUENTE_CHATGPT_URL="$FALSO_PUENTE"
   CRM_PUENTE_CHATGPT_TOKEN="$TOKEN_PUENTE" CRM_RENDER_URL="$FALSO_RENDER" CRM_TEXTO_CHATGPT_URL="$FALSO_TEXTO"
-  CRM_ARCHIVOS_DIR="$ARCHIVOS_E2E" CRM_SESIONES_CHATGPT_DIR="$SESIONES_E2E")
+  CRM_ARCHIVOS_DIR="$ARCHIVOS_E2E" CRM_SESIONES_CHATGPT_DIR="$SESIONES_E2E"
+  CRM_EMBEDDINGS_ENCENDIDO=true CRM_IA_CLAVES="$CLAVES_E2E" CRM_EMBEDDINGS_URL="$FALSO_EMBEDDINGS/v1")
 # El correo va a Mailpit, sin TLS: es el modo «local», que solo acepta un host de loopback.
 CORREO=(CRM_SMTP_MODO=local CRM_SMTP_HOST=127.0.0.1 CRM_SMTP_PUERTO="$SMTP_PUERTO" CRM_SMTP_REMITENTE="CRM Renaser <crm@renaser.pe>")
 # El servicio no arranca con un correo mal configurado: modo local con un host que no es de esta máquina.
@@ -87,6 +108,23 @@ if env DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES CRM_DIRECC
 else
   ARRANQUE_MALO=1
 fi
+# Aprobar y publicar (spec 023): el trabajador publica en el simulador local (nunca en Meta ni TikTok), con las fallas provocadas
+# que define scripts/e2e/aprobar_publicar.sh para dos cuentas.
+source scripts/e2e/aprobar_publicar.sh
+PUBLICAR=(CRM_PUBLICAR_MODO=simulado CRM_PUBLICAR_INTERVALO_MS=500 CRM_PUBLICAR_ESPERA_VERIFICAR_S=1
+  CRM_PUBLICAR_FALLAS_SIMULADAS="$FALLAS_DE_PUBLICAR")
+# Proveedor de campañas efímero. El reloj periódico se desactiva para medir exactamente la lectura manual.
+TOKEN_META=$(cat /proc/sys/kernel/random/uuid)
+FIRMA_META=$(cat /proc/sys/kernel/random/uuid)
+RETO_META=$(cat /proc/sys/kernel/random/uuid)
+PUERTO_META=target/e2e/meta.puerto
+: >"$PUERTO_META"
+CRM_META_TOKEN_LOCAL="$TOKEN_META" python3 -I scripts/e2e/meta_local.py >"$PUERTO_META" 2>target/e2e/meta.log &
+PID_META=$!
+for _ in {1..100}; do [[ -s $PUERTO_META ]] && break; sleep 0.1; done
+read -r META_PUERTO <"$PUERTO_META"
+META=(CRM_META_PUERTO_LOCAL="$META_PUERTO" CRM_META_TOKEN_LOCAL="$TOKEN_META" CRM_META_LECTURA_S=-
+      CRM_META_FIRMA_LOCAL="$FIRMA_META" CRM_META_VERIFICACION_LOCAL="$RETO_META")
 # El entorno del servicio, sin su dirección: scripts/e2e/aviso_ia.sh arranca un segundo servicio con el mismo y otro puente.
 # El trabajo de ofertas de la lista de espera (spec 020) mira cada medio segundo, para que el E2E no espere un minuto.
 ENTORNO_API=(DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES RUST_LOG=info
@@ -94,8 +132,9 @@ ENTORNO_API=(DATABASE_URL=$URL_BD DATABASE_URL_MIGRACIONES=$URL_MIGRACIONES RUST
   KEYCLOAK_CLIENTE=crm-backend KEYCLOAK_SECRETO=solo-desarrollo-crm-backend CRM_ORIGENES_CORS=http://localhost:3000
   CRM_KEYCLOAK_INVITACIONES_CLIENTE=crm-invitaciones CRM_KEYCLOAK_INVITACIONES_SECRETO=solo-desarrollo-crm-invitaciones
   CRM_URL_APP=http://localhost:3000
-  "${CORREO[@]}" "${AGENTE[@]}"
-  CRM_OFERTAS_INTERVALO_MS=500)
+  "${META[@]}" "${CORREO[@]}" "${AGENTE[@]}" "${PUBLICAR[@]}"
+  CRM_OFERTAS_INTERVALO_MS=500
+  CRM_CLAVE_MARCA_PRUEBA=clave-de-prueba-de-la-marca-del-e2e-0123456789 CRM_SALIDA_INTERVALO_MS=500 CRM_GENERADOR_LOCAL=true CRM_RENDER_PAGINAS_URL="$FALSO_PAGINAS")
 env "${ENTORNO_API[@]}" CRM_DIRECCION=127.0.0.1:$PUERTO ./target/debug/crm-api >"$REGISTRO" 2>&1 &
 PID=$!
 API=http://127.0.0.1:$PUERTO
@@ -267,7 +306,7 @@ pedir_como "$JUAN" GET "/v1/empresas/$LOG/usuarios"; esperar "Gerencia ve a las 
 pedir_como "$JUAN" POST "/v1/empresas/$LOG/usuarios" "{\"correo\":\"eva@renaser.pe\",\"nombre\":\"Eva Ríos\",\"rol_id\":\"$GER\"}"
 esperar "Gerencia no agrega personas (403)" 403 .error.codigo sin_permiso
 echo "Permisos por rol"
-pedir_como "$ROSA" GET /v1/permisos; esperar "el catálogo de permisos (26) lo lee quien tiene sesión" 200 'length' 26
+pedir_como "$ROSA" GET /v1/permisos; esperar "el catálogo de permisos (37) lo lee quien tiene sesión" 200 'length' 37
 pedir_como "" GET /v1/permisos; esperar "el catálogo sin token es 401" 401 .error.codigo no_autenticado
 pedir_como "$JUAN" GET "/v1/empresas/$LOG/roles/$GER/permisos"; esperar "Gerencia lee los permisos de su rol (versión 1)" 200 .version 1
 pedir_como "$ROSA" PUT "/v1/empresas/$LOG/roles/$ADM/permisos" '{"version":1,"permisos":[]}'
@@ -292,7 +331,7 @@ pedir GET "/v1/empresas/$LOG/auditoria?limite=100"
 esperar "admin-plataforma ve la auditoría de los dos módulos" 200 '[.datos[].entidad] | unique | join(",")' "empresa,membresia,rol"
 esperar "la creación, las 5 altas y los 2 cambios de permisos quedaron anotados" 200 '[.datos[] | .accion] | sort | join(",")' "agregar,agregar,agregar,agregar,agregar,cambiar_permisos,cambiar_permisos,crear"
 esperar "lo que hizo Rosa (1 alta y 2 cambios de permisos) lleva su id de persona" 200 "[.datos[] | select(.usuario_id == \"$ROSA_ID\")] | length" 3
-esperar "el primer cambio de permisos de Gerencia dice qué se quitó y qué se agregó" 200 "[.datos[] | select(.accion == \"cambiar_permisos\" and .cambios.despues.permisos_agregados != null) | \"\(.entidad) \(.entidad_id == \"$GER\") \(.cambios.antes.permisos_quitados | join(\"+\")) -> \(.cambios.despues.permisos_agregados | join(\"+\"))\"] | join(\";\")" "rol true publicaciones:pedir+publicaciones:ver -> personas:manejar"
+esperar "el primer cambio de permisos de Gerencia dice qué se quitó y qué se agregó" 200 "[.datos[] | select(.accion == \"cambiar_permisos\" and .cambios.despues.permisos_agregados != null) | \"\(.entidad) \(.entidad_id == \"$GER\") \(.cambios.antes.permisos_quitados | join(\"+\")) -> \(.cambios.despues.permisos_agregados | join(\"+\"))\"] | join(\";\")" "rol true anuncios:ver+campanas:ver+documentos:ver+publicaciones:pedir+publicaciones:programar+publicaciones:ver -> personas:manejar"
 esperar "el segundo, que se le quitó personas:manejar, sin nada agregado" 200 "[.datos[] | select(.accion == \"cambiar_permisos\" and .cambios.despues.permisos_agregados == null) | \"\(.cambios.antes.permisos_quitados | join(\"+\")) \(.cambios.despues | keys | length)\"] | join(\";\")" "personas:manejar 0"
 esperar "todo cambio lleva el id del pedido para cruzarlo con las trazas" 200 '[.datos[] | select(.id_pedido == null)] | length' 0
 esperar "nada de datos personales en lo que cambió" 200 '[.datos[] | tostring | select(test("@renaser"))] | length' 0
@@ -604,7 +643,11 @@ FALLAS=$((FALLAS+RESULTADO))
 
 # El agente de publicaciones, con los servicios falsos y el servicio real (scripts/e2e/agente.sh).
 source scripts/e2e/agente.sh
+# El agente prueba el filtro de roles con las fuentes que sube probar_documentos (spec 025).
+source scripts/e2e/documentos.sh
 probar_agente
+# Ya se comprobaron los seis trabajos de 012. La imagen para 023 necesita el puente antes de agotar su cupo en 022.
+preparar_imagen_para_tres_redes "$ROSA2"
 # El aviso a Coordinación cuando la IA se detiene (spec 022), con el puente de imágenes sin cupo (scripts/e2e/aviso_ia.sh).
 source scripts/e2e/aviso_ia.sh
 probar_aviso_ia
@@ -624,6 +667,35 @@ source scripts/e2e/filtro_marca.sh; probar_filtro_marca
 # pago duplicado con devolución aprobada por Gerencia, y una oferta de la lista de espera que vence y pasa sola al siguiente.
 # Aceptación: 020-H3, 020-H4
 source scripts/e2e/fase5.sh; probar_fase5
+
+# Aceptación: 030-R1 — la misma empresa usa ventas, campañas y aprobación sin cambiar de API.
+# Conserva la sesión de Juan al cambiar el rol y recupera su rol original tras probar ambos contratos.
+# Aceptación: 032-R1, 032-R2, 032-R3, 024-A37
+source scripts/e2e/meta.sh
+source scripts/e2e/campanas.sh
+probar_coordinacion() {
+  local ROSA3=$ROSA5 juan original coordinacion
+  pedir_como "$ROSA5" GET "/v1/empresas/$LOG/roles"
+  coordinacion=$(jq -r '.[] | select(.nombre=="Coordinación de marketing") | .id' <<<"$CUERPO")
+  pedir_como "$ROSA5" GET "/v1/empresas/$LOG/usuarios?limite=100"
+  juan=$(jq -r '.datos[] | select(.correo=="juan@renaser.pe") | .usuario_id' <<<"$CUERPO")
+  original=$(jq -r '.datos[] | select(.correo=="juan@renaser.pe") | .rol.id' <<<"$CUERPO")
+  cambiar_rol_de_juan "$juan" "$coordinacion"
+  esperar "Juan entra como Coordinación" 200 .rol.nombre "Coordinación de marketing"
+  probar_aprobar_publicar "$ROSA5" "$ATC5" "$JUAN5"
+  # Aceptación: 031-R5
+  probar_campanas "$JUAN5"
+  cambiar_rol_de_juan "$juan" "$original"; esperar "Juan recupera su rol" 200 .rol.id "$original"
+}
+probar_coordinacion
+
+# Seguridad: ni el reto, ni la clave, ni la credencial del proveedor aparecen en las trazas.
+if grep -Fq -e "$TOKEN_META" -e "$FIRMA_META" -e "$RETO_META" "$REGISTRO" target/e2e/meta.log; then
+  echo "  ✘ hay credenciales de Meta en el registro"
+  FALLAS=$((FALLAS+1))
+else
+  echo "  ✔ registro sin credenciales de Meta"
+fi
 
 # ZAP agrega personas a su propia empresa, con direcciones de ataque: el trabajador manda sus avisos y rechaza las que no
 # son direcciones (un ERROR «correo fallido»). Se anota hasta dónde llegaba el registro para contar los correos del E2E sin
@@ -691,5 +763,6 @@ else
   echo "  ✔ el registro no tiene ERROR ni pánicos"
 fi
 revisar_registro_del_agente
+revisar_registro_de_documentos
 [[ $FALLAS -eq 0 ]] && echo "✔ E2E: todo pasó" || echo "✘ E2E: $FALLAS fallas"
 exit "$FALLAS"

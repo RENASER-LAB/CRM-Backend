@@ -548,3 +548,27 @@ impl ConsultaAuditoria for LecturaSeguimientoPg {
         plataforma::auditoria::leer(&self.pool, SQL_LEER, empresa, despues, limite).await
     }
 }
+
+impl seguimiento_application::ports::outbound::LeerAtribucion for LecturaSeguimientoPg {
+    /// Agrupa las llegadas de la misma persona sin sacar los datos de contacto del módulo.
+    async fn contactos_unicos(
+        &self,
+        empresa: EmpresaId,
+        marca: MarcaId,
+        campana: kernel::CampanaId,
+    ) -> Result<i64, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let total = sqlx::query_scalar(
+            "SELECT count(DISTINCT contacto_id) FROM seguimiento.leads
+             WHERE empresa_id = $1 AND campana_id = $2 AND marca_id = $3",
+        )
+        .bind(empresa.valor())
+        .bind(campana.valor())
+        .bind(marca.valor())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(total)
+    }
+}

@@ -8,7 +8,7 @@ use comun::{Almacen, Empresas};
 use kernel::{
     Actor, Autor, EmpresaId, Limite, Membresia, Permiso, ROL_ADMINISTRADOR, RolId, UsuarioId, Version,
 };
-use usuarios_api::{AsegurarRolesBase, ConsultaPersonas};
+use usuarios_api::{AsegurarRolesBase, ConsultaPersonas, RolesDeEmpresa};
 use usuarios_application::ports::outbound::EstadoEmpresa;
 use usuarios_application::{
     AgregarPersona, CambiarPermisos, CambiarRol, ComandosUsuarios, ConsultasUsuarios, ErrorUsuarios,
@@ -1194,4 +1194,26 @@ async fn nadie_actua_sobre_si_mismo_y_no_se_quita_el_ultimo_administrador() {
         .await
         .unwrap();
     assert!(s.c.suspender(&admin(), A, jefa.usuario_id).await.is_ok());
+}
+
+#[tokio::test]
+async fn roles_de_empresa_da_los_ids_de_sus_roles_y_el_rol_solo_si_la_membresia_esta_activa() {
+    // Aceptación: 025-R5
+    let s = servicio().await;
+    let gerencia = rol(&s, A, "Gerencia").await;
+    let ids = s.q.ids_de_roles(A).await.unwrap();
+    assert_eq!(ids.len(), 5, "los 5 roles base de A");
+    assert!(ids.contains(&gerencia));
+    let de_b = s.q.ids_de_roles(B).await.unwrap();
+    assert!(!de_b.contains(&gerencia), "un rol de A no es de B");
+
+    let rosa =
+        s.c.agregar(&admin(), A, persona("rosa@renaser.pe", gerencia))
+            .await
+            .unwrap();
+    assert_eq!(s.q.rol_activo(A, rosa.usuario_id).await.unwrap(), Some(gerencia));
+    // Seguridad: quien no es de la empresa no tiene rol en ella, y una membresía suspendida tampoco.
+    assert_eq!(s.q.rol_activo(B, rosa.usuario_id).await.unwrap(), None);
+    s.c.suspender(&admin(), A, rosa.usuario_id).await.unwrap();
+    assert_eq!(s.q.rol_activo(A, rosa.usuario_id).await.unwrap(), None);
 }

@@ -99,8 +99,8 @@ impl SesionesChatgpt {
 }
 
 /// Una referencia de secreto es un nombre simple: letras, números, `-`, `_` y `.`, sin ser `.` ni `..`. Así no se escapa
-/// de la carpeta de sesiones.
-fn referencia_valida(referencia: &str) -> bool {
+/// de la carpeta de sesiones. También la usa [`crate::rig_embeddings::ClavesApi`] con la carpeta de claves.
+pub(crate) fn referencia_valida(referencia: &str) -> bool {
     !referencia.is_empty()
         && referencia != "."
         && referencia != ".."

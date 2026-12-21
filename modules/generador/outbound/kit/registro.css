@@ -1,0 +1,84 @@
+  .rn-reg {
+    --_fondo: var(--rn-superficie, #121a2e);
+    --_borde: var(--rn-borde, #28355a);
+    --_texto: var(--rn-texto, #eef4ff);
+    --_suave: var(--rn-texto-suave, #9fb3d6);
+    --_acento: var(--rn-acento, #4fb3ff);
+    --_acento-texto: var(--rn-acento-texto, #03132b);
+    --_radio: var(--rn-radio, 14px);
+    color: var(--_texto);
+    font-family: var(--rn-fuente-texto, system-ui, sans-serif);
+    scroll-margin-top: 16px;
+  }
+  html[data-rn-estado="pasado"] .rn-reg [data-rn-si="activo"],
+  html:not([data-rn-estado="pasado"]) .rn-reg [data-rn-si="pasado"] { display: none; }
+  .rn-form { display: grid; gap: 18px; width: 100%; max-width: 640px; margin-inline: auto; }
+  .rn-paso { border: 0; padding: 0; margin: 0; display: grid; gap: 18px; min-width: 0; }
+  .rn-paso[hidden] { display: none; }
+  .rn-campo { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
+  .rn-etiqueta { font-weight: 600; font-size: 1rem; line-height: 1.35; padding: 0; }
+  .rn-opcional { font-weight: 400; color: var(--_suave); }
+  .rn-ayuda { margin: 0; color: var(--_suave); font-size: 0.92rem; line-height: 1.5; }
+  .rn-in {
+    width: 100%; min-height: 50px; padding: 12px 14px; font: inherit; font-size: 16px; color: var(--_texto);
+    background: var(--_fondo); border: 1px solid var(--_borde); border-radius: var(--_radio);
+  }
+  .rn-area { min-height: 120px; resize: vertical; }
+  .rn-in::placeholder { color: var(--_suave); opacity: 0.8; }
+  .rn-in:focus { outline: none; border-color: var(--_acento); box-shadow: 0 0 0 3px color-mix(in srgb, var(--_acento) 30%, transparent); }
+  .rn-in[aria-invalid="true"] { border-color: var(--rn-error, #ff7a7a); }
+  .rn-tel { display: flex; align-items: stretch; }
+  .rn-prefijo {
+    display: grid; place-items: center; padding: 0 12px; color: var(--_suave); font-size: 15px;
+    border: 1px solid var(--_borde); border-right: 0; border-radius: var(--_radio) 0 0 var(--_radio); background: var(--_fondo);
+  }
+  .rn-tel .rn-in { border-radius: 0 var(--_radio) var(--_radio) 0; }
+  .rn-opciones { display: grid; gap: 8px; }
+  .rn-op {
+    display: flex; gap: 12px; align-items: flex-start; padding: 13px 14px; min-height: 50px; cursor: pointer; line-height: 1.4;
+    background: var(--_fondo); border: 1px solid var(--_borde); border-radius: var(--_radio);
+  }
+  .rn-op:has(input:checked) { border-color: var(--_acento); background: color-mix(in srgb, var(--_acento) 12%, var(--_fondo)); }
+  .rn-op:has(input:focus-visible) { outline: 2px solid var(--_acento); outline-offset: 2px; }
+  .rn-op input { width: 20px; height: 20px; margin: 1px 0 0; flex: none; accent-color: var(--_acento); font: inherit; line-height: inherit; }
+  /* La casilla va centrada con la PRIMERA línea del texto, con cualquier letra y en cualquier ancho:
+     el texto hereda la letra y el interlineado de la etiqueta, y la casilla baja (o sube) la mitad de lo que
+     el alto de esa línea (1lh) le saca a sus 20 px. Sin soporte de lh queda el margen fijo de arriba. */
+  .rn-op > span { min-width: 0; font: inherit; line-height: inherit; }
+  @supports (margin-top: 1lh) { .rn-op input { margin-top: calc((1lh - 20px) / 2); } }
+  .rn-casilla { background: transparent; border: 0; padding: 4px 0; min-height: 0; font-size: 0.92rem; }
+  .rn-casilla a { color: var(--_acento); }
+  .rn-err { margin: 0; min-height: 0; color: var(--rn-error, #ff7a7a); font-size: 0.88rem; }
+  .rn-err:empty { display: none; }
+  .rn-err-general { padding: 12px 14px; border: 1px solid var(--rn-error, #ff7a7a); border-radius: var(--_radio); }
+  .rn-acciones { display: flex; gap: 10px; justify-content: space-between; }
+  .rn-btn {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 28px; margin-left: auto;
+    font: inherit; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; font-size: 0.86rem; text-decoration: none; cursor: pointer;
+    color: var(--_acento-texto); background: var(--_acento); border: 0; border-radius: var(--rn-radio-boton, 999px);
+    box-shadow: var(--rn-sombra-boton, 0 8px 26px -8px var(--_acento));
+  }
+  .rn-btn:disabled { opacity: 0.6; cursor: progress; }
+  .rn-btn:focus-visible { outline: 2px solid var(--_texto); outline-offset: 3px; }
+  .rn-btn-sec { margin-left: 0; color: var(--_texto); background: transparent; border: 1px solid var(--_borde); box-shadow: none; }
+  .rn-acciones .rn-btn-sec[hidden] { display: none; }
+  .rn-reg .rn-enlace, .rn-reg .rn-pasado { display: grid; justify-items: center; gap: 14px; text-align: center; }
+  .rn-pasado-txt { margin: 0; font-size: 1.05rem; color: var(--_suave); }
+  .rn-prog { display: grid; gap: 8px; }
+  .rn-prog[hidden] { display: none; }
+  .rn-prog-top { display: flex; justify-content: space-between; gap: 12px; font-size: 0.78rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--_suave); }
+  .rn-barra { height: 6px; border-radius: 99px; background: var(--_borde); overflow: hidden; }
+  .rn-barra i { display: block; height: 100%; background: var(--_acento); border-radius: 99px; transition: width 0.35s ease; }
+  .rn-sr, .rn-trampa { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  @media (prefers-reduced-motion: reduce) { .rn-barra i { transition: none; } }
+  .rn-cab { display: grid; gap: 14px; width: 100%; max-width: 640px; margin-inline: auto; color: var(--rn-texto, #eef4ff); }
+  .rn-cab-etiqueta { margin: 0; font-size: 0.74rem; letter-spacing: 0.22em; text-transform: uppercase; color: var(--rn-acento, #4fb3ff); }
+  .rn-cab-titulo { margin: 0; font-family: var(--rn-fuente-titulos, inherit); font-size: clamp(1.9rem, 7vw, 3rem); line-height: 1.02; text-wrap: balance; }
+  .rn-cab-intro { display: grid; gap: 10px; color: var(--rn-texto-suave, #9fb3d6); line-height: 1.6; }
+  .rn-cab-intro p { margin: 0; max-width: 62ch; }
+  .rn-cab-prog { display: grid; gap: 8px; margin-top: 6px; }
+  .rn-cab-prog-top { display: flex; justify-content: space-between; gap: 12px; font-size: 0.78rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--rn-texto-suave, #9fb3d6); }
+  .rn-cab-barra { height: 6px; border-radius: 99px; background: var(--rn-borde, #28355a); overflow: hidden; }
+  .rn-cab-barra i { display: block; height: 100%; background: var(--rn-acento, #4fb3ff); border-radius: 99px; transition: width 0.35s ease; }
+  html[data-rn-estado="pasado"] .rn-cab-prog { display: none; }
+  @media (prefers-reduced-motion: reduce) { .rn-cab-barra i { transition: none; } }

@@ -66,6 +66,17 @@ catalogo! {
     CheckinRegistrar => ("checkin:registrar", "Registrar la asistencia de los inscritos en un evento y deshacerla"),
     ReembolsosRegistrar => ("reembolsos:registrar", "Pedir un reembolso de un pago"),
     ReembolsosAprobar => ("reembolsos:aprobar", "Aprobar o rechazar los reembolsos pedidos"),
+    CampanasVer => ("campanas:ver", "Ver las campañas, sus landings, pasos y revisiones"),
+    CampanasManejar => ("campanas:manejar", "Crear y editar campañas, landings, cuestionarios y pasos; subir y aprobar páginas"),
+    CampanasPublicar => ("campanas:publicar", "Publicar y terminar campañas"),
+    LandingsGenerar => ("landings:generar", "Pedir, cambiar y cancelar landings con IA (gasta el cupo del plan)"),
+    AnunciosVer => ("anuncios:ver", "Ver las cuentas que anuncian, los Pixeles y su estado"),
+    AnunciosManejar => ("anuncios:manejar", "Registrar y cambiar cuentas que anuncian y Pixeles"),
+    PublicacionesAprobar => ("publicaciones:aprobar", "Aprobar o devolver las publicaciones que esperan a Coordinación"),
+    PublicacionesProgramar => ("publicaciones:programar", "Elegir dónde y cuándo sale una publicación, cancelar y reintentar sus salidas"),
+    PublicacionesReglas => ("publicaciones:reglas", "Decidir qué formatos pasan siempre por Coordinación"),
+    DocumentosVer => ("documentos:ver", "Ver los documentos que consulta la IA, su estado y a qué roles se entregan"),
+    DocumentosManejar => ("documentos:manejar", "Subir documentos para la IA, elegir a qué roles se entregan, retirarlos y reintentarlos"),
 }
 
 impl Permiso {
@@ -104,7 +115,7 @@ mod pruebas {
     use std::collections::HashSet;
 
     #[test]
-    fn el_catalogo_trae_los_veintiseis_permisos_de_la_fase() {
+    fn el_catalogo_trae_los_treinta_y_siete_permisos_de_la_fase() {
         let codigos: Vec<&str> = Permiso::TODOS.iter().map(|p| p.codigo()).collect();
         assert_eq!(
             codigos,
@@ -135,6 +146,17 @@ mod pruebas {
                 "checkin:registrar",
                 "reembolsos:registrar",
                 "reembolsos:aprobar",
+                "campanas:ver",
+                "campanas:manejar",
+                "campanas:publicar",
+                "landings:generar",
+                "anuncios:ver",
+                "anuncios:manejar",
+                "publicaciones:aprobar",
+                "publicaciones:programar",
+                "publicaciones:reglas",
+                "documentos:ver",
+                "documentos:manejar",
             ]
         );
     }

@@ -32,6 +32,7 @@ const WHATSAPP: CoberturaConsentimiento = CoberturaConsentimiento {
     finalidad: FinalidadConsentimiento::Promociones,
     canal: CanalConsentimiento::Whatsapp,
 };
+const CAMPANA: u128 = 0xca;
 const PREGUNTA_CIUDAD: u128 = 0x41;
 const PREGUNTA_INTERES: u128 = 0x42;
 
@@ -60,8 +61,7 @@ fn servicio(pool: &PgPool) -> Arc<crm_api::ComandosDeSeguimiento> {
     crm_api::servicios_de_seguimiento(pool, &empresas, &cc, &cq, &usuarios).0
 }
 
-/// Una empresa nueva con dos marcas REALES (`marca(&e, 1)` y `marca(&e, 2)`), porque el registro comprueba que la marca sea de la
-/// empresa. Las crea con `crm_app` y la empresa fijada, con ids derivados del de la empresa para que cada prueba tenga las suyas.
+/// Crea dos marcas y el cuestionario de [`registro`] con `crm_app` y la empresa fijada por [`transaccion_de`].
 async fn nueva_empresa(app: &Router, pool: &PgPool) -> String {
     let e = crear_empresa(app).await["id"].as_str().unwrap().to_owned();
     let mut tx = transaccion_de(pool, empresa_de(&e)).await.unwrap();
@@ -77,13 +77,63 @@ async fn nueva_empresa(app: &Router, pool: &PgPool) -> String {
         .await
         .unwrap();
     }
+    crear_cuestionario(&mut tx, &e).await;
     tx.commit().await.unwrap();
     e
 }
 
+/// Deriva los ids de [`nueva_empresa`] para que cada prueba use sus propias filas, también al registrar en paralelo.
+fn id_de_prueba(empresa: &str, n: u128) -> Uuid {
+    Uuid::from_u128(uuid(empresa).as_u128() ^ n)
+}
+
 /// La marca número `n` de la empresa `e` (la crea [`nueva_empresa`]).
 fn marca(empresa: &str, n: u128) -> MarcaId {
-    MarcaId::desde(Uuid::from_u128(uuid(empresa).as_u128() ^ n))
+    MarcaId::desde(id_de_prueba(empresa, n))
+}
+
+/// Invierte los últimos 32 bits para que el código buscado en la auditoría no sea parte del id de empresa.
+fn codigo_campana(empresa: &str) -> String {
+    format!("{:08x}", !uuid(empresa).as_u128() & 0xffff_ffff)
+}
+
+/// Crea el producto, la campaña y las preguntas que [`registro`] y [`incompleto`] referencian por empresa.
+async fn crear_cuestionario(tx: &mut sqlx::PgConnection, e: &str) {
+    sqlx::query(
+        "WITH autor AS (
+             INSERT INTO usuarios.usuarios (email, nombre) VALUES ($1, 'Autor de prueba') RETURNING id),
+         producto AS (
+             INSERT INTO ventas.productos (empresa_id, marca_id, nombre, tipo, precio, moneda, estado)
+             VALUES ($2, $3, 'Taller', 'curso', 1, 'PEN', 'a_la_venta') RETURNING id),
+         campana AS (
+             INSERT INTO campanas.campanas (id, empresa_id, producto_id, nombre, codigo, estado, creado_por)
+             SELECT $4, $2, producto.id, 'Taller', $5, 'publicada', autor.id FROM producto, autor RETURNING id)
+         INSERT INTO campanas.landings (empresa_id, campana_id, titular, descripcion, registro)
+         SELECT $2, id, 'Taller', 'Registro al taller', 'cuestionario' FROM campana",
+    )
+    .bind(comun::correo("autor"))
+    .bind(uuid(e))
+    .bind(marca(e, 1).valor())
+    .bind(id_de_prueba(e, CAMPANA))
+    .bind(codigo_campana(e))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        r#"INSERT INTO campanas.formulario_preguntas
+               (id, empresa_id, campana_id, orden, pregunta, tipo, obligatoria, paso, opciones)
+           VALUES ($1, $2, $3, 1, 'Ciudad', 'texto_corto', true, 1, NULL),
+                  ($4, $2, $3, 2, 'Interés', 'opcion_multiple', true, 2,
+                   '[{"texto":"Ventas","descalifica":false,"puntos":4},
+                     {"texto":"Marketing","descalifica":false,"puntos":4}]')"#,
+    )
+    .bind(id_de_prueba(e, PREGUNTA_CIUDAD))
+    .bind(uuid(e))
+    .bind(id_de_prueba(e, CAMPANA))
+    .bind(id_de_prueba(e, PREGUNTA_INTERES))
+    .execute(tx)
+    .await
+    .unwrap();
 }
 
 /// Un registro completo y válido: con campaña, origen de publicidad y dos respuestas (una de opción múltiple).
@@ -92,9 +142,9 @@ fn registro(empresa: &str, id: &str, telefono: &str) -> RegistroLanding {
         id_externo: id.into(),
         via: ViaLead::Landing,
         marca_id: marca(empresa, 1),
-        campana_id: Some(kernel::CampanaId::desde(Uuid::from_u128(0xca))),
+        campana_id: Some(kernel::CampanaId::desde(id_de_prueba(empresa, CAMPANA))),
         producto_id: None,
-        codigo_campana: Some("abc12345".into()),
+        codigo_campana: Some(codigo_campana(empresa)),
         nombre: "Ana Pérez".into(),
         telefono: telefono.into(),
         correo: Some("ana.perez@correo.com".into()),
@@ -113,11 +163,11 @@ fn registro(empresa: &str, id: &str, telefono: &str) -> RegistroLanding {
         },
         respuestas: vec![
             RespuestaLanding {
-                pregunta_id: PreguntaId::desde(Uuid::from_u128(PREGUNTA_CIUDAD)),
+                pregunta_id: PreguntaId::desde(id_de_prueba(empresa, PREGUNTA_CIUDAD)),
                 valores: vec!["Lima".into()],
             },
             RespuestaLanding {
-                pregunta_id: PreguntaId::desde(Uuid::from_u128(PREGUNTA_INTERES)),
+                pregunta_id: PreguntaId::desde(id_de_prueba(empresa, PREGUNTA_INTERES)),
                 valores: vec!["Ventas".into(), "Marketing".into()],
             },
         ],
@@ -259,7 +309,7 @@ async fn un_registro_completo_deja_contacto_prueba_de_consentimiento_lead_y_opor
         (
             "landing",
             "reg-1",
-            Some(Uuid::from_u128(0xca)),
+            Some(id_de_prueba(&e, CAMPANA)),
             Some(marca(&e, 1).valor()),
             Some(true),
             Some(8)
@@ -268,7 +318,7 @@ async fn un_registro_completo_deja_contacto_prueba_de_consentimiento_lead_y_opor
     let datos: serde_json::Value = serde_json::from_str(&l.6).unwrap();
     assert_eq!(datos["origen"]["utm_source"], "meta");
     assert_eq!(datos["origen"]["utm_term"], "crecimiento personal");
-    assert_eq!(datos["codigo_campana"], "abc12345");
+    assert_eq!(datos["codigo_campana"], codigo_campana(&e));
     assert!(
         !l.6.contains("Ana") && !l.6.contains("correo.com"),
         "sin datos personales: {}",
@@ -282,13 +332,12 @@ async fn un_registro_completo_deja_contacto_prueba_de_consentimiento_lead_y_opor
     .fetch_all(&mut *tx)
     .await
     .unwrap();
-    assert_eq!(
-        resp,
-        vec![
-            (Uuid::from_u128(PREGUNTA_CIUDAD), "Lima".into()),
-            (Uuid::from_u128(PREGUNTA_INTERES), "Ventas\nMarketing".into())
-        ]
-    );
+    let mut esperadas: Vec<(Uuid, String)> = vec![
+        (id_de_prueba(&e, PREGUNTA_CIUDAD), "Lima".into()),
+        (id_de_prueba(&e, PREGUNTA_INTERES), "Ventas\nMarketing".into()),
+    ];
+    esperadas.sort_unstable();
+    assert_eq!(resp, esperadas);
     // La oportunidad: en `nuevo`, sin asesor, ligada al lead, con su historial y sus cuatro tareas sin responsable.
     let o: (String, Option<Uuid>, Option<Uuid>, i32) = sqlx::query_as(
         "SELECT etapa, asesor_id, lead_id, version FROM seguimiento.oportunidades WHERE id = $1",
@@ -346,6 +395,7 @@ async fn sin_consentimiento_no_se_crea_ni_el_contacto() {
 
 #[tokio::test]
 async fn quien_se_dio_de_baja_y_vuelve_a_aceptar_queda_aceptado_con_una_fila_nueva() {
+    // Aceptación: 024-A27
     // Aceptación: 027-A3
     // Seguridad: la baja es historia y no se toca: volver a aceptar agrega una fila, nunca corrige la baja.
     let Some((app, pool)) = app().await else { return };
@@ -467,6 +517,7 @@ async fn notas(pool: &PgPool, e: &str, r: &LeadRegistrado) -> Vec<(String, Strin
 
 #[tokio::test]
 async fn otro_registro_reusa_la_oportunidad_abierta_y_ocho_a_la_vez_dejan_una() {
+    // Aceptación: 024-A85
     // Aceptación: 027-A5
     let Some((app, pool)) = app().await else { return };
     let e = nueva_empresa(&app, &pool).await;
@@ -649,7 +700,7 @@ async fn un_dato_malo_dice_su_campo_y_no_deja_nada() {
     let Some((app, pool)) = app().await else { return };
     let e = nueva_empresa(&app, &pool).await;
     let s = servicio(&pool);
-    let pregunta = PreguntaId::desde(Uuid::from_u128(PREGUNTA_CIUDAD));
+    let pregunta = PreguntaId::desde(id_de_prueba(&e, PREGUNTA_CIUDAD));
     let casos: Vec<(RegistroLanding, &str)> = vec![
         (registro(&e, "", &tel(10)), "id_externo"),
         (registro(&e, &"i".repeat(201), &tel(10)), "id_externo"),
@@ -774,6 +825,7 @@ async fn la_auditoria_es_del_sistema_y_no_lleva_datos_personales() {
         .await
         .unwrap();
     let t12 = tel(12);
+    let codigo = codigo_campana(&e);
     let personales = [
         "Ana",
         "Pérez",
@@ -789,7 +841,7 @@ async fn la_auditoria_es_del_sistema_y_no_lleva_datos_personales() {
         "Marketing",
         "reg-secreto",
         "IwAR-abc",
-        "abc12345",
+        &codigo,
         "2026-11-v1",
     ];
     for esquema in ["seguimiento", "contactos"] {
@@ -970,6 +1022,7 @@ async fn si_la_oportunidad_se_cierra_mientras_llega_el_registro_se_crea_otra() {
 
 #[tokio::test]
 async fn una_marca_archivada_todavia_recibe_registros() {
+    // Aceptación: 024-A84
     // Aceptación: 027-A16
     // Decisión del dueño (2026-12-17): si una landing vieja sigue publicada, la persona no se pierde.
     let Some((app, pool)) = app().await else { return };
@@ -1297,6 +1350,7 @@ async fn si_falla_la_aceptacion_no_queda_ni_el_contacto_nuevo() {
 
 #[tokio::test]
 async fn una_marca_de_otra_empresa_o_inexistente_no_se_acepta_y_no_deja_nada() {
+    // Aceptación: 024-A84
     // Aceptación: 027-A16
     // Seguridad: un registro con la marca de otra empresa no crea la oportunidad en ella ni deja contacto, consentimiento o lead.
     let Some((app, pool)) = app().await else { return };
@@ -1334,7 +1388,7 @@ fn incompleto(e: &str, id: &str, telefono: &str) -> RegistroLanding {
     RegistroLanding {
         completo: false,
         respuestas: vec![RespuestaLanding {
-            pregunta_id: PreguntaId::desde(Uuid::from_u128(PREGUNTA_CIUDAD)),
+            pregunta_id: PreguntaId::desde(id_de_prueba(e, PREGUNTA_CIUDAD)),
             valores: vec!["Cusco".into()],
         }],
         correo: None,
@@ -1402,12 +1456,12 @@ async fn un_lead_incompleto_se_completa_con_el_mismo_id_externo_sin_duplicar_nad
     assert_eq!((completo, calificado, puntaje), (true, Some(true), Some(8)));
     let por_pregunta: std::collections::HashMap<Uuid, String> = respuestas.into_iter().collect();
     assert_eq!(
-        por_pregunta[&Uuid::from_u128(PREGUNTA_CIUDAD)],
+        por_pregunta[&id_de_prueba(&e, PREGUNTA_CIUDAD)],
         "Lima",
         "la última respuesta vale"
     );
     assert_eq!(
-        por_pregunta[&Uuid::from_u128(PREGUNTA_INTERES)],
+        por_pregunta[&id_de_prueba(&e, PREGUNTA_INTERES)],
         "Ventas\nMarketing"
     );
     for (tabla, cuantos) in [
@@ -1687,6 +1741,52 @@ async fn la_base_rechaza_un_lead_con_una_marca_que_no_existe_o_de_otra_empresa()
         .unwrap();
     }
     tx.rollback().await.unwrap();
+}
+
+// Seguridad: incluso al escribir directamente como crm_app, las dos referencias del registro se limitan a su empresa.
+#[tokio::test]
+async fn la_base_rechaza_campanas_y_preguntas_ajenas_o_inexistentes() {
+    let Some((app, pool)) = app().await else { return };
+    let (a, b) = (nueva_empresa(&app, &pool).await, nueva_empresa(&app, &pool).await);
+    let propio = servicio(&pool)
+        .registrar(empresa_de(&a), registro(&a, "reg-1", &tel(76)))
+        .await
+        .unwrap();
+    let inexistente = Uuid::from_u128(0xdead);
+    for (origen, campana, pregunta) in [
+        (
+            "ajena",
+            id_de_prueba(&b, CAMPANA),
+            id_de_prueba(&b, PREGUNTA_CIUDAD),
+        ),
+        ("inexistente", inexistente, inexistente),
+    ] {
+        let mut tx = transaccion_de(&pool, empresa_de(&a)).await.unwrap();
+        let lead = sqlx::query(
+            "INSERT INTO seguimiento.leads (empresa_id, contacto_id, origen, campana_id)
+             VALUES ($1, $2, 'landing', $3)",
+        )
+        .bind(uuid(&a))
+        .bind(propio.contacto.valor())
+        .bind(campana)
+        .execute(&mut *tx)
+        .await;
+        assert_eq!(codigo(lead).as_deref(), Some("23503"), "campaña {origen}");
+        tx.rollback().await.unwrap();
+
+        let mut tx = transaccion_de(&pool, empresa_de(&a)).await.unwrap();
+        let respuesta = sqlx::query(
+            "INSERT INTO seguimiento.lead_respuestas (empresa_id, lead_id, pregunta_id, respuesta)
+             VALUES ($1, $2, $3, 'Lima')",
+        )
+        .bind(uuid(&a))
+        .bind(propio.lead.valor())
+        .bind(pregunta)
+        .execute(&mut *tx)
+        .await;
+        assert_eq!(codigo(respuesta).as_deref(), Some("23503"), "pregunta {origen}");
+        tx.rollback().await.unwrap();
+    }
 }
 
 #[test]

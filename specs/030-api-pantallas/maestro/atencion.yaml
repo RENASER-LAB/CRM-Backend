@@ -1,0 +1,63 @@
+url: http://localhost:3000/ingresar
+---
+- launchApp
+- assertVisible: "Entrar"
+- tapOn: "Entrar"
+- assertVisible:
+    id: "username"
+- tapOn:
+    id: "username"
+- inputText: "ana"
+- tapOn:
+    id: "password"
+- inputText: "${CLAVE}"
+- tapOn:
+    id: "kc-login"
+- tapOn:
+    id: "otp"
+- inputText: "${SEGUNDO}"
+- tapOn:
+    id: "kc-login"
+- waitForAnimationToEnd
+- assertVisible: "Ana Salas"
+- assertVisible: "Hola, Ana"
+- assertVisible: "Actualizar bandeja"
+- assertVisible: "En cola de espera"
+- takeScreenshot: ana-inicio
+- tapOn: "Chats"
+- waitForAnimationToEnd
+- assertVisible: ".*Hola, quiero informes del curso de marzo.*"
+- tapOn:
+    text: "Tomar chat"
+    optional: true
+- assertVisible: "Enviar"
+- tapOn: "Escribe o elige una respuesta rápida"
+- inputText: "Gracias por escribirnos al taller de Escuela"
+- tapOn: "Enviar"
+- assertVisible: ".*Gracias por escribirnos al taller de Escuela.*"
+- assertVisible: "(En cola|Enviado|Entregado|Leído)"
+- takeScreenshot: ana-chat
+- tapOn: "Pagos"
+- assertVisible: "Ver captura"
+- tapOn: "Ver captura"
+- assertVisible: "Ocultar captura"
+- assertVisible: "Validar pago"
+- assertNotVisible: "No se pudo obtener la captura."
+- takeScreenshot: ana-captura
+- tapOn: "Ocultar captura"
+- tapOn: "Por evento"
+- assertVisible: ".*Taller Maestro local.*"
+- assertVisible: ".*Carla Prueba.*"
+- takeScreenshot: ana-pagos
+- tapOn: "Chats"
+- assertVisible: ".*Gracias por escribirnos al taller de Escuela.*"
+- takeScreenshot: ana-relectura
+- tapOn: "Check-in"
+- assertVisible: ".*Taller Maestro local.*"
+- assertNotVisible: "Probar sin cámara.*"
+- tapOn: "Lista en la puerta"
+- assertVisible: ".*Carla Prueba.*"
+- tapOn: "Marcar llegada"
+- assertVisible: "Llegó .*"
+- assertNotVisible: "Marcar llegada"
+- takeScreenshot: ana-llegada

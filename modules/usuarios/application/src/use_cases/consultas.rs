@@ -13,7 +13,7 @@ use kernel::{
     Acceso, Actor, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles, Membresia, Pagina, Permiso, RolId,
     UsuarioId,
 };
-use usuarios_api::{ConsultaPersonas, Destinatario, PersonaConPermiso};
+use usuarios_api::{ConsultaPersonas, Destinatario, PersonaConPermiso, RolesDeEmpresa};
 use usuarios_domain::{EstadoMembresia, marcas_visibles};
 
 /// Las consultas, genéricas sobre el almacén de lectura, la consulta a empresas y la consulta a sus marcas (DIP). Esta última
@@ -215,5 +215,37 @@ where
                 ))
             }
         }
+    }
+}
+
+impl<L, E, M> RolesDeEmpresa for ServicioConsultasUsuarios<L, E, M>
+where
+    L: LeerRoles + LeerMiembros,
+    E: Send + Sync,
+    M: Send + Sync,
+{
+    /// Los ids de los roles de la empresa, con [`LeerRoles::roles_de`]. Lo usa `ia` para aceptar solo roles de la misma
+    /// empresa en un documento (025-R5).
+    async fn ids_de_roles(&self, empresa: EmpresaId) -> Result<Vec<RolId>, ErrorAlmacen> {
+        Ok(self
+            .lectura
+            .roles_de(empresa)
+            .await?
+            .into_iter()
+            .map(|r| r.id)
+            .collect())
+    }
+
+    /// El rol de la persona con [`LeerMiembros::miembro`], solo si su membresía está activa. Lo usa `ia` para saber qué
+    /// documentos se le pueden entregar al agente que trabaja en su nombre (025-R6).
+    async fn rol_activo(
+        &self,
+        empresa: EmpresaId,
+        usuario: UsuarioId,
+    ) -> Result<Option<RolId>, ErrorAlmacen> {
+        let miembro = self.lectura.miembro(empresa, usuario).await?;
+        Ok(miembro
+            .filter(|m| m.estado == EstadoMembresia::Activa.como_texto())
+            .map(|m| m.rol.id))
     }
 }

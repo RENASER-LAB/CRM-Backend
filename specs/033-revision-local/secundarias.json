@@ -1,0 +1,195 @@
+{
+  "preguntas": [
+    {
+      "id": "nombre",
+      "tipo": "nombre",
+      "etiqueta": "¿Cuál es tu nombre completo?",
+      "ayuda": "Consigna tus datos personales para validar tu registro el día del evento.",
+      "placeholder": "Nombre y apellido",
+      "paso": 1,
+      "orden": 1,
+      "obligatoria": true
+    },
+    {
+      "id": "telefono",
+      "tipo": "whatsapp",
+      "etiqueta": "Ingresa tu número de WhatsApp",
+      "placeholder": "9XX XXX XXX",
+      "paso": 1,
+      "orden": 2,
+      "obligatoria": true
+    },
+    {
+      "id": "consciente",
+      "tipo": "opcion_unica",
+      "etiqueta": "¿Eres consciente de lo que implica este nivel de responsabilidad personal?",
+      "ayuda": "Este encuentro está diseñado para transformar tu vida.",
+      "opciones": [
+        {
+          "texto": "Sí, completamente"
+        },
+        {
+          "texto": "No, todavía siento que esto no es para mí",
+          "descalifica": true
+        }
+      ],
+      "paso": 2,
+      "orden": 1,
+      "obligatoria": true
+    },
+    {
+      "id": "situacion",
+      "tipo": "opcion_unica",
+      "etiqueta": "¿Cuál describe mejor tu situación actual?",
+      "opciones": [
+        {
+          "texto": "Tengo una empresa o negocio establecido. Ejemplo: ya tengo ventas constantes, clientes, equipo, local, marca o una operación funcionando."
+        },
+        {
+          "texto": "Tengo un emprendimiento en crecimiento o etapa inicial."
+        },
+        {
+          "texto": "Trabajo actualmente como empleado/a o profesional."
+        },
+        {
+          "texto": "Me dedico principalmente al hogar o a mi familia."
+        },
+        {
+          "texto": "Estoy estudiando o preparándome para mi futuro."
+        },
+        {
+          "texto": "Desempleado, actualmente estoy en una etapa de transición."
+        },
+        {
+          "texto": "Otro"
+        }
+      ],
+      "paso": 3,
+      "orden": 1,
+      "obligatoria": true
+    },
+    {
+      "id": "tiempo_siguiendo",
+      "tipo": "opcion_unica",
+      "etiqueta": "¿Hace cuánto tiempo sigues a El Alquimista?",
+      "ayuda": "Sé específico/a. No es lo mismo semanas que años.",
+      "opciones": [
+        {
+          "texto": "Ya he participado antes en un evento"
+        },
+        {
+          "texto": "Más de 3 años"
+        },
+        {
+          "texto": "Más de 1 año"
+        },
+        {
+          "texto": "Más de 6 meses"
+        },
+        {
+          "texto": "Entre 3 y 6 meses"
+        },
+        {
+          "texto": "Entre 1 y 3 meses"
+        },
+        {
+          "texto": "Hace menos de 1 mes"
+        },
+        {
+          "texto": "Recién lo estoy conociendo"
+        }
+      ],
+      "paso": 4,
+      "orden": 1,
+      "obligatoria": true
+    },
+    {
+      "id": "inversion_previa",
+      "tipo": "texto_largo",
+      "etiqueta": "¿Has invertido antes en tu desarrollo personal o profesional?",
+      "ayuda": "Terapias, mentorías, programas, formaciones, etc. Aproximadamente cuánto has invertido en tu crecimiento hasta hoy. Sé honesto/a.",
+      "paso": 5,
+      "orden": 1,
+      "obligatoria": true
+    },
+    {
+      "id": "motivo",
+      "tipo": "texto_largo",
+      "etiqueta": "¿Qué es lo que más te llama de El Alquimista?",
+      "ayuda": "¿Y por qué consideras que deberías ser una de las personas seleccionadas para esta experiencia?",
+      "paso": 6,
+      "orden": 1,
+      "obligatoria": true
+    },
+    {
+      "id": "imagen",
+      "tipo": "opcion_unica",
+      "etiqueta": "Autorización de grabación y uso de imagen",
+      "ayuda": "El evento será grabado y/o fotografiado. Al asistir, acepto que mi imagen, voz, participación, testimonios, comentarios o aparición incidental puedan ser utilizados por RENASER y El Alquimista en redes sociales, materiales educativos, publicitarios, testimoniales y de difusión, sin que ello genere compensación económica.",
+      "opciones": [
+        {
+          "texto": "Sí, autorizo el uso de mi imagen, voz y participación."
+        },
+        {
+          "texto": "No autorizo, por lo tanto desisto de asistir.",
+          "descalifica": true
+        }
+      ],
+      "paso": 7,
+      "orden": 1,
+      "obligatoria": true
+    },
+    {
+      "id": "compromiso",
+      "tipo": "opcion_unica",
+      "etiqueta": "Compromiso de asistencia",
+      "ayuda": "Si te regalamos el acceso libre a esta experiencia presencial en {ciudad} con El Alquimista, ¿te comprometes a asistir de manera puntual?",
+      "opciones": [
+        {
+          "texto": "Estoy 100% seguro y comprometido(a)"
+        },
+        {
+          "texto": "No, estoy en duda",
+          "descalifica": true
+        }
+      ],
+      "paso": 8,
+      "orden": 1,
+      "obligatoria": true
+    },
+    {
+      "id": "confirmacion",
+      "tipo": "palabra_clave",
+      "etiqueta": "Escribe CONTESTARÉ",
+      "ayuda": "Este espacio no tiene costo económico, pero sí tiene un alto valor. Las personas seleccionadas recibirán una experiencia equivalente a un programa de $1000 USD. Si eres aprobado/a, recibirás las indicaciones para asegurar tu lugar.",
+      "placeholder": "Escribe CONTESTARÉ",
+      "palabra": "CONTESTARÉ",
+      "paso": 9,
+      "orden": 1,
+      "obligatoria": true
+    }
+  ],
+  "filtro": true,
+  "privacidad": "BORRADOR — Falta el texto aprobado por Renaser.\n\nRENASER trata los datos personales que nos das en este formulario (nombre, número de WhatsApp, correo y respuestas) para gestionar tu registro al evento, contactarte sobre él y enviarte información de próximas experiencias, conforme a la Ley N.° 29733, Ley de Protección de Datos Personales, y su reglamento.\n\nTus datos no se venden ni se ceden a terceros. Puedes ejercer tus derechos de acceso, rectificación, cancelación y oposición escribiéndonos por WhatsApp.",
+  "original": {
+    "cuestionario": {
+      "titulo": "Solicita tu acceso",
+      "intro": {
+        "etiqueta": "Registro oficial · {ciudad}",
+        "texto": "Completa esta solicitud con honestidad, precisión y consciencia. Este formulario no es solo un registro, es un filtro.\n\nNo estás aplicando a un evento. Estás solicitando acceso a una experiencia profundamente transformadora junto a Darren Supa — El Alquimista. Fecha: {fecha}. Hora: {hora_inicio} (registro desde las {hora_registro}). Lugar: {lugar}, {ciudad}.\n\nNo buscamos cantidad. Buscamos personas que estén listas para transformar su vida y su negocio."
+      },
+      "pasos": [
+        "Queremos saber de ti",
+        "Responsabilidad",
+        "Tu situación",
+        "Tu camino",
+        "Tu inversión",
+        "Tu motivo",
+        "Grabación",
+        "Compromiso",
+        "Importante"
+      ]
+    },
+    "borrador_privacidad": true
+  }
+}

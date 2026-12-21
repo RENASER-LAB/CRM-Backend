@@ -315,3 +315,67 @@ impl ConsultaAuditoria for LecturaEventosPg {
         plataforma::auditoria::leer(&self.pool, SQL_LEER, empresa, despues, limite).await
     }
 }
+
+impl eventos_api::LeerSesiones for LecturaEventosPg {
+    /// Solo entrega los datos que necesita la revisión, con orden estable para calcular la huella.
+    async fn agendas(
+        &self,
+        empresa: EmpresaId,
+        productos: &[Uuid],
+    ) -> Result<Vec<(Uuid, Uuid, OffsetDateTime)>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas = sqlx::query_as(
+            "SELECT producto_id,id,inicia_en FROM eventos.fechas_evento
+          WHERE empresa_id=$1 AND producto_id=ANY($2) AND inicia_en>now() ORDER BY producto_id,inicia_en,id",
+        )
+        .bind(empresa.valor())
+        .bind(productos)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(filas)
+    }
+
+    /// La fecha elegida debe pertenecer al producto y a la empresa incluso si se recibió por id.
+    async fn sesiones(
+        &self,
+        empresa: EmpresaId,
+        producto: Uuid,
+        fecha: Option<Uuid>,
+    ) -> Result<Vec<eventos_api::Sesion>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas = sqlx::query_as::<
+            _,
+            (
+                Uuid,
+                OffsetDateTime,
+                Option<OffsetDateTime>,
+                String,
+                Option<String>,
+            ),
+        >(
+            "SELECT id,inicia_en,termina_en,modalidad,lugar FROM eventos.fechas_evento
+             WHERE empresa_id=$1 AND producto_id=$2 AND ($3::uuid IS NULL OR id=$3) ORDER BY inicia_en,id",
+        )
+        .bind(empresa.valor())
+        .bind(producto)
+        .bind(fecha)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(filas
+            .into_iter()
+            .map(
+                |(id, inicia_en, termina_en, modalidad, lugar)| eventos_api::Sesion {
+                    id,
+                    inicia_en,
+                    termina_en,
+                    modalidad,
+                    lugar,
+                },
+            )
+            .collect())
+    }
+}

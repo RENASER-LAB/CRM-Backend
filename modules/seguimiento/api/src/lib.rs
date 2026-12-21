@@ -102,9 +102,8 @@ pub struct RegistroLanding {
     /// La marca de la oportunidad. **Debe ser de la empresa**: seguimiento lo comprueba con la API de empresas y una marca de otra
     /// empresa o inexistente es [`ErrorRegistro::DatoInvalido`] con `marca_id`, sin guardar nada.
     pub marca_id: MarcaId,
-    /// La campaña de la que llegó. **Precondición de quien llama:** debe ser una campaña de la misma empresa y marca. Todavía no hay
-    /// tabla de campañas en esta base, así que seguimiento no lo puede comprobar; el receptor de captación (spec 024) la resuelve
-    /// por su código público y es quien responde por ella.
+    /// La campaña de la que llegó. El receptor de captación la resuelve por código y comprueba la marca.
+    /// La clave `leads_campana` de seguimiento (0009) exige que exista y pertenezca a la empresa.
     pub campana_id: Option<CampanaId>,
     /// El producto de la oportunidad. **Precondición de quien llama:** debe ser un producto de la misma empresa y marca. Seguimiento
     /// no lo comprueba antes: lo exige la base con la clave `oportunidades_producto` (migración 0004 de ventas), y uno de otra marca,
@@ -219,4 +218,15 @@ pub trait RegistrarDesdeLanding: Send + Sync {
         empresa: EmpresaId,
         registro: RegistroLanding,
     ) -> impl Future<Output = Result<LeadRegistrado, ErrorRegistro>> + Send;
+}
+
+/// Cuántos contactos distintos recibió la campaña de una marca, entre todos sus canales.
+pub trait AtribucionCampana: Send + Sync {
+    /// Cuenta cada contacto una vez aunque haya dejado varios leads.
+    fn contactos_unicos(
+        &self,
+        empresa: EmpresaId,
+        marca: MarcaId,
+        campana: CampanaId,
+    ) -> impl Future<Output = Result<i64, ErrorAlmacen>> + Send;
 }

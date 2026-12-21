@@ -67,7 +67,8 @@ fn operaciones_del_codigo(fuente: &str) -> BTreeSet<Operacion> {
         let fin = cierre_del_parentesis(expresion).unwrap();
         for metodo in METODOS {
             if llama_a(&expresion[..fin], metodo) {
-                ops.insert((metodo.to_uppercase(), ruta.to_owned()));
+                // En OpenAPI el parámetro conserva el nombre sin el asterisco de captura de Axum.
+                ops.insert((metodo.to_uppercase(), ruta.replace("{*", "{")));
             }
         }
         resto = &tras[ruta_fin..];
@@ -324,10 +325,23 @@ async fn cada_operacion_del_contrato_existe_en_el_servicio() {
         // `security: []` en la operación = no pide token; si no, hereda la del documento (bearer).
         let publica = op["security"].as_array().is_some_and(Vec::is_empty);
         let (estado, _, _) = pedir_sin_token(&app, &metodo, &con_ids(&ruta)).await;
-        if publica {
+        if ruta == "/webhooks/meta" {
+            // La ruta no usa Keycloak. Sin reto o firma propios del proveedor debe rechazar la petición.
+            assert!(publica && op["responses"].get(estado.as_str()).is_some());
+            let rechazo = if metodo == "GET" {
+                StatusCode::FORBIDDEN
+            } else {
+                StatusCode::UNAUTHORIZED
+            };
+            assert_eq!(estado, rechazo, "{metodo} {ruta} sin credencial del proveedor");
+        } else if publica {
+            // Las públicas de la landing (spec 024) responden 404 a un código que no existe (el id nulo no es un código):
+            // basta que el estado esté declarado y no sea 401. Las demás públicas responden 2xx.
+            let de_landing = ruta.starts_with("/l/");
             assert!(
-                op["responses"].get(estado.as_str()).is_some() && estado.is_success(),
-                "{metodo} {ruta} sin token respondió {estado}: el contrato la declara pública con 2xx"
+                op["responses"].get(estado.as_str()).is_some()
+                    && (estado.is_success() || (de_landing && estado != StatusCode::UNAUTHORIZED)),
+                "{metodo} {ruta} sin token respondió {estado}: el contrato la declara pública"
             );
         } else {
             assert_eq!(estado, StatusCode::UNAUTHORIZED, "{metodo} {ruta} sin token");

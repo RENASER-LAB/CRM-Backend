@@ -62,6 +62,30 @@ members = [
     "modules/publicaciones/application",
     "modules/publicaciones/inbound",
     "modules/publicaciones/outbound",
+    "modules/anuncios/api",
+    "modules/anuncios/domain",
+    "modules/anuncios/application",
+    "modules/anuncios/inbound",
+    "modules/anuncios/outbound",
+    "modules/campanas/api",
+    "modules/campanas/domain",
+    "modules/campanas/application",
+    "modules/campanas/inbound",
+    "modules/campanas/outbound",
+    "modules/generador/domain",
+    "modules/generador/application",
+    "modules/generador/outbound",
+    "modules/generador/inbound",
+    "modules/captacion/application",
+    "modules/captacion/inbound",
+    "modules/captacion/outbound",
+    "modules/webhooks/api",
+    "modules/webhooks/domain",
+    "modules/webhooks/inbound",
+    "modules/webhooks/application",
+    "modules/webhooks/outbound",
+    "modules/integraciones/api",
+    "modules/integraciones/outbound",
     "apps/api",
     "architecture-tests",
 ]
@@ -108,6 +132,21 @@ lettre = { version = "=0.11.26", default-features = false, features = ["builder"
 rig-core = { version = "=0.47.2", features = ["reqwest"] }
 # 2026-12-15, spec 012: codificar imágenes para el puente chatgpt (la misma versión que usa rig-core).
 base64 = "=0.23.1"
+# Spec 024 (aprobados antes y ya en Cargo.lock; plan §17): la firma de los avisos de Meta y de la marca de prueba (HMAC-SHA-256
+# en tiempo constante, nada de criptografía a mano), las huellas SHA-256 y su texto hexadecimal.
+hmac = "=0.13.0"
+sha2 = "=0.11.3"
+hex = "=0.4.3"
+
+# Generador de páginas, spec 024 §17. El paquete de este servicio usa el método Stored.
+minijinja = { version = "=3.1.0", features = ["serde"] }
+zip = { version = "=9.9.0", default-features = false }
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
+scraper = { version = "=0.29.0", default-features = false }
+lol_html = "=3.0.3"
+# 2026-12-17, spec 025 (aprobado por el dueño): el tipo `Vector` de pgvector para enlazar y leer columnas `vector` con SQLx.
+# Solo la feature `sqlx` (https://docs.rs/pgvector/0.4.2); sin `halfvec`.
+pgvector = { version = "=0.4.2", features = ["sqlx"] }
 
 kernel = { path = "shared/kernel" }
 plataforma = { path = "platform" }
@@ -170,3 +209,27 @@ eventos-domain = { path = "modules/eventos/domain" }
 eventos-inbound = { path = "modules/eventos/inbound" }
 eventos-application = { path = "modules/eventos/application" }
 eventos-outbound = { path = "modules/eventos/outbound" }
+anuncios-api = { path = "modules/anuncios/api" }
+anuncios-domain = { path = "modules/anuncios/domain" }
+anuncios-application = { path = "modules/anuncios/application" }
+anuncios-inbound = { path = "modules/anuncios/inbound" }
+anuncios-outbound = { path = "modules/anuncios/outbound" }
+campanas-api = { path = "modules/campanas/api" }
+campanas-domain = { path = "modules/campanas/domain" }
+campanas-application = { path = "modules/campanas/application" }
+campanas-inbound = { path = "modules/campanas/inbound" }
+campanas-outbound = { path = "modules/campanas/outbound" }
+captacion-application = { path = "modules/captacion/application" }
+captacion-inbound = { path = "modules/captacion/inbound" }
+captacion-outbound = { path = "modules/captacion/outbound" }
+webhooks-api = { path = "modules/webhooks/api" }
+webhooks-domain = { path = "modules/webhooks/domain" }
+webhooks-inbound = { path = "modules/webhooks/inbound" }
+webhooks-application = { path = "modules/webhooks/application" }
+webhooks-outbound = { path = "modules/webhooks/outbound" }
+integraciones-api = { path = "modules/integraciones/api" }
+integraciones-outbound = { path = "modules/integraciones/outbound" }
+generador-domain = { path = "modules/generador/domain" }
+generador-application = { path = "modules/generador/application" }
+generador-outbound = { path = "modules/generador/outbound" }
+generador-inbound = { path = "modules/generador/inbound" }

@@ -91,6 +91,36 @@
       "descripcion": "Registro desde la landing (spec 027, sin ruta HTTP): quien llena una landing o un formulario de Meta queda como contacto con la prueba de su consentimiento, lead con sus respuestas y oportunidad con su cadencia; un lead incompleto se completa después; repetir no duplica; si ya tenía una oportunidad abierta de esa marca queda una nota en su historial; cada empresa ve solo lo suyo y nada personal sale en trazas ni auditoría",
       "prueba": "scripts/verificar.sh en 0 (apps/api/tests/registro_landing.rs: escenarios 027-A1 a 027-A22 con PostgreSQL 18, concurrencia y reglas rotas a propósito) y scripts/e2e.sh en 0",
       "estado": "pendiente"
+    },
+    {
+      "id": "F24",
+      "descripcion": "Campañas, landings y leads (spec 024). La campaña usa su cuenta y su Pixel. La landing se aprueba y se comprueba antes de abrir el registro. El receptor único conserva el consentimiento y completa el mismo lead sin duplicar la inscripción, los avisos ni la atribución. Los bloques siguientes incorporan el generador y las integraciones simuladas.",
+      "prueba": "scripts/verificar.sh y scripts/e2e.sh en 0. Para B1 se comprueban los pasos de la página subida a mano, el registro parcial y completo, el aislamiento, la recuperación de la cola y la medición local. Para cerrar F24 se requieren también los escenarios de B2 a B5 y las aprobaciones visuales de la spec.",
+      "estado": "pendiente"
+    },
+    {
+      "id": "F23",
+      "descripcion": "Aprobar y publicar (spec 023, simulado): Coordinación aprueba con hora o devuelve con nota lo que el agente dejó por aprobar; Marketing elige cuentas, ubicación y hora; lo que no exige revisión sale directo; un trabajador lo publica a su hora en un simulador local de Instagram, Facebook y TikTok (nunca la red real) con la máquina de estados de n8n (reintento, sin confirmar y verificación), sin duplicar, y mide cada día; cada empresa ve solo lo suyo",
+      "prueba": "scripts/verificar.sh en 0 (dominio, casos de uso con dobles, modules/publicaciones/outbound/tests/salida_pg.rs y red_simulada.rs, apps/api/tests/aprobar_publicar.rs con 023-R1 a 023-R22, arquitectura sin direcciones de Meta ni TikTok) y scripts/e2e.sh en 0 (sección scripts/e2e/aprobar_publicar.sh)",
+      "estado": "pendiente"
+    },
+    {
+      "id": "F30",
+      "descripcion": "Usar un solo servicio para eventos, pagos, campañas y publicaciones de la misma empresa.",
+      "prueba": "030-R1 y 030-R2, verificar, E2E de Rust y Maestro web contra la misma API.",
+      "estado": "pasa"
+    },
+    {
+      "id": "F31",
+      "descripcion": "Generar y recuperar la landing de una campaña en local con datos y recursos autorizados, sin sustituir la versión aprobada (031).",
+      "prueba": "031-R1 a R5, scripts/verificar.sh, scripts/e2e.sh y Maestro Web con el diseñador de ensayo.",
+      "estado": "pasa"
+    },
+    {
+      "id": "F25",
+      "descripcion": "Documentos de la IA con RAG (spec 025): subir texto o markdown que se trocea y se vuelve vectores (OpenAI text-embedding-3-small, 1536, con clave de API leída de un archivo) por un trabajador supervisado; roles que reciben cada documento (sin filas, nadie); búsqueda por similitud con pgvector que filtra por empresa, marca, rol, modelo y estado dentro de la consulta; la búsqueda de texto completo del agente también filtra por el rol de quien pidió; permisos documentos:ver y documentos:manejar; archivar, reactivar y reintentar con auditoría",
+      "prueba": "scripts/verificar.sh en 0 (ia-domain, ia-application/tests/documentos.rs, ia-outbound/tests/documentos_pg.rs y rig_embeddings.rs, apps/api/tests/documentos.rs, sentencias.rs y architecture-tests: 025-R1 a 025-R17, con el aislamiento entre empresas y el filtro de rol demostrados fallando) y scripts/e2e.sh en 0 (sección «Documentos de la IA» con el falso de embeddings)",
+      "estado": "pasa"
     }
   ]
 }

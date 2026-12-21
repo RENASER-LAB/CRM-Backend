@@ -20,6 +20,7 @@ mod post;
 mod procesar;
 mod productor;
 mod puerto_pedir;
+mod salida;
 mod salidas;
 mod sesion;
 mod topes;
@@ -31,3 +32,8 @@ pub use pedido::{PLATAFORMA_POR_DEFECTO, PedidoPublicacion, PedirPublicacion};
 pub use procesar::{Procesador, ResultadoProcesar, TOPE_DE_ESPERAS_POR_DEFECTO};
 pub use productor::{Producida, ProducirPublicacion, Productor, Puertos};
 pub use topes::{Presupuesto, Topes};
+
+pub use salida::{
+    AlmacenSalida, ConfigPublicador, DIAS_DE_MEDICION, MAX_DESTINOS, ModoPublicacion, Publicador,
+    ResultadoPublicar, ServicioConsultasSalida, ServicioSalida, motivo_en_palabras,
+};

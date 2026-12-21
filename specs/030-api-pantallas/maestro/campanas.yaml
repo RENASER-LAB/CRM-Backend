@@ -1,0 +1,38 @@
+url: http://localhost:3000/ingresar
+---
+- launchApp
+- assertVisible: "Entrar"
+- tapOn: "Entrar"
+- assertVisible:
+    id: "username"
+- tapOn:
+    id: "username"
+- inputText: "luis"
+- tapOn:
+    id: "password"
+- inputText: "${CLAVE}"
+- tapOn:
+    id: "kc-login"
+- tapOn:
+    id: "otp"
+- inputText: "${SEGUNDO}"
+- tapOn:
+    id: "kc-login"
+- waitForAnimationToEnd
+- assertVisible: "Luis Paredes"
+- assertVisible: "Panel de Coordinación"
+- tapOn: "Campañas"
+- assertVisible: "Cuenta local Escuela"
+- assertVisible: ".*Abrir cuenta.*"
+- takeScreenshot: camp-cuentas
+- tapOn: ".*Abrir cuenta.*"
+- assertVisible: "Campañas de Cuenta local Escuela"
+- assertVisible: "Nueva campaña"
+- assertVisible: "Escuela Diciembre"
+- takeScreenshot: camp-lista
+- tapOn: "Ver campaña"
+- assertVisible: "Escuela Diciembre"
+- assertVisible: "Datos de la campaña"
+- assertVisible: "Pasos de la landing"
+- assertVisible: "Guardar cambios"
+- takeScreenshot: camp-ficha

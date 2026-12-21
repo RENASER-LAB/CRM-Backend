@@ -3,6 +3,19 @@
 Se lee al empezar y se actualiza al cerrar cada sesión. Solo lo comprobado; lo demás dice «sin confirmar».
 Corto a propósito: lo viejo se borra (queda en git).
 
+## Estado — 2026-12-18 (spec 025, RAG de documentos, rama `feature/spec-025`)
+- **Hecho:** documentos de la IA con vectores (pgvector 0.4.2, imagen `pgvector/pgvector:0.8.7-pg18` en local, pruebas y CI),
+  migraciones `ia/0006_rag.sql` y `usuarios/0019_permisos_de_documentos.sql`, permisos `documentos:ver` y `documentos:manejar`,
+  rutas `/v1/empresas/{e}/documentos…`, trabajador de vectores supervisado (`CRM_EMBEDDINGS_*`, clave en `CRM_IA_CLAVES`),
+  búsqueda por similitud (`ia_api::RecuperacionIa`, sin ruta) y el filtro por rol también en el texto completo del agente.
+- **Nunca se llama a OpenAI:** pruebas y E2E usan el falso de `POST /v1/embeddings` (`servicios_falsos` y las pruebas de Rust).
+- Se avisó a quien lleva `publicaciones` del cambio de `BibliotecaIa::buscar` y `BuscarFuentes::buscar`. Ambas reciben a quien pidió.
+- **Verificado en 4848603.** Tras corregir #74 y #75 pasaron la verificación rápida, la completa y el E2E local con
+  PostgreSQL 18, pgvector y el proveedor simulado. El arnés registró 288 escenarios con prueba y 222 marcas de seguridad.
+  La verificación independiente contó 1 633 pruebas y 40 repeticiones de concurrencia.
+- ZAP informó una alerta baja de marca de tiempo en empresas y una informativa de respuestas de cliente. Ninguna alta o
+  media. Los 11 errores de correo fueron los provocados por la prueba. Queda la revisión del dueño antes de fusionar.
+
 ## Estado verificado — 2026-12-14
 - Carpeta enganchada al arnés (`~/Documentos/arnes`) igual que el frontend `../crm-prototipo`: perfil, `AGENTS.md` (`CLAUDE.md` lo importa),
   este archivo, `funcionalidades.json`, subagentes (verificador y explorador), skill `arnes-flujo`, comandos
@@ -230,3 +243,44 @@ Corto a propósito: lo viejo se borra (queda en git).
 - **Interesados:** va SIN tablas nuevas, en otra pieza (mapa en la spec 027); aquí quedó resuelto por el lead incompleto.
 - **Pendiente:** la ficha y la bandeja de seguimiento no dicen si el lead está incompleto (cambia DTO y OpenAPI).
 - **Respondido por el dueño (2026-12-17):** con la marca archivada el lead se guarda igual, y quien se vuelve a registrar deja una nota en su historial.
+
+## Campañas y registro de la 024 · B1 local · 18 de diciembre de 2026
+
+- Rama `feature/spec-024-codigo` sobre la fase 5. Se trabaja en local hasta que el dueño integre esa fase. F24 sigue pendiente.
+- Con PostgreSQL 18 se reprodujeron tres errores. Un 403 dejaba dos campañas al reintentar, se publicaba HTML sustituido sin revisar y la prueba perdía al solicitante. Las mismas pruebas pasaron al comprobar la lectura de la ficha antes de guardar, ligar la revisión al archivo y conservar el identificador firmado de quien pidió la prueba. Se comprueba también que un resultado tardío de la revisión anterior falla y que el clic de WhatsApp se conserva en el origen del lead.
+- Un registro parcial y su envío completo comparten lead. Reintentar el del último cupo no reserva dos veces. Se probaron la atribución sin duplicar contactos, la paginación con marcas ocultas y la recuperación sin que una reserva vencida pueda cerrar la siguiente. El guion de medición se probó con un Pixel local de carga tardía.
+- La verificación rápida y las pruebas seleccionadas de la ronda T10 salieron en 0. En esta carpeta, `target/continuidad-024/t10-rojo.log` conserva los tres fallos y `t10-http.log` el contraste. La comprobación posterior de la revisión tardía está en `t11-http.log`.
+- Por resolver con el dueño en #96 está qué respuesta dar al rol que puede escribir y carece de lectura. Por ahora un 403 ocurre antes de escribir. También falta la respuesta de negocio al agotar los cupos después de guardar el lead. Se conserva el error reintentable.
+- En #99 queda validar la apertura HTTP real del enlace y el dominio propio. La decisión X1 conserva solo la página en edición y la última aprobada. Faltan la caché de recursos inmutables, la integración posterior del generador y los otros bloques, la relación de IA de #54 y la aprobación visual. Los escenarios de B1 distinguen las 13 tablas actuales y los cuatro módulos de las 14 tablas y cinco módulos del alcance completo.
+
+## Verificación de B1 y la integración web · 18 de diciembre de 2026
+
+- En `5899d55` pasaron `scripts/verificar.sh --rapido`, `scripts/verificar.sh` (1.920 pruebas y 40 repeticiones de concurrencia) y `scripts/e2e.sh`. El registro no mostró pánicos. OWASP ZAP informó una alerta baja sobre el tipo de contenido de `medicion.js` y una informativa por respuestas 4xx. En el E2E de la página pública, Maestro confirmó que el registro rechazó el envío sin consentimiento y conservó un solo lead al reintentar.
+- Se comprobaron las claves externas de empresa (#103) y la exigencia de una página antes de publicar una campaña con cuestionario (#104). Chats salta las filas ocupadas al cerrar salidas agotadas (#105, PR 107). El navegador ya puede enviar `x-request-id` a la API desde los orígenes habilitados (#106, PR 108). Ambos PR pasaron sus verificaciones en GitHub. B1 queda local hasta la integración de la fase 5 (PR 73).
+- Con Keycloak, PostgreSQL 18 y proveedores de ensayo, la web `d882d9f` permitió generar tres piezas y recuperar la respuesta de un chat tras salir y volver. Tras perder un 202 y recargar, la imagen conservó su trabajo. En `742d959` se comprobaron las tres fichas sin etiquetas repetidas y la lectura del carrusel en Coordinación. En total pasaron seis recorridos de Maestro entre las dos versiones, 159 pruebas en la última compilación con Keycloak y 147 controles de la demo integrada en Brave.
+- Informe local con capturas, accesos, recorridos y alcance en `.arnes/evidencia/integracion-18/index.html`. Comprobantes en `target/integracion-18/`. Siguen pendientes la descarga autorizada de las láminas, las decisiones de Coordinación y la integración de los módulos de demostración. No se publicó contenido en redes.
+
+## Invitaciones por empresa y aceptación · 18 de diciembre de 2026
+
+- En el frontend se entregaron los borradores 9 a 14 de Marketing, Coordinación y Atención. Los PR 15 y 16 de invitaciones parten del 12. Solo el dueño aprueba y fusiona. Los PR 107 y 108 de Rust tienen además su propia verificación y E2E locales en 0, con 1.565 y 1.564 pruebas respectivamente y 40 repeticiones en cada rama.
+- Se probó en local la integración de las specs web 017 y 018 con la 013 de Rust. La versión conjunta `40271df` pasó 170 pruebas con Keycloak y 147 controles de la demo. En cinco recorridos de Maestro, Rosa invitó a Beto, le reenvió el correo, Beto aceptó y entró en Marketing, se rechazó la reutilización y Rosa anuló otra invitación. También fallaron con el 404 previsto el enlace anterior y el intento con correo ajeno. El buzón fue Mailpit. La opción de Google se ensayó con una cuenta verificada del Keycloak local.
+- La API decide el rol vigente al entrar. Para una empresa, el rol Administrador abre `/administracion` tras elegir membresía. Una cuenta `admin-plataforma` puede listar empresas por la API, pero no tiene panel global en la web. La raíz corresponde a Gerencia.
+- El HTML de esta ronda tiene 11 guiones de Maestro y 24 capturas de prueba. Las 29 rutas del panel se revisaron sobre las ramas de la entrega. Seis leen la función principal desde Rust, ocho mezclan datos reales y acciones pendientes, quince siguen en demo. Los comprobantes de esta parte están en `target/invitaciones-18/`. Se desmontaron los laboratorios locales de contenido e invitaciones.
+
+## Una API para las 23 pantallas · 18 de diciembre de 2026
+
+- Ricardo aprobó integrar 020, 023 y 024 B1 en una rama de prueba. En `feature/api-pantallas-23` el código `6e1cab1` pasó la verificación rápida y la completa con 2.019 pruebas, 40 repeticiones y 627 comprobaciones E2E. Las dos actualizaciones conservaron el rol de prueba tras reiniciar. ZAP mantiene una alerta baja de tipo de contenido en `medicion.js` y una informativa de respuestas 4xx. No hubo pánicos ni errores nuevos.
+- El frontend `0bf29cc` pasó 207 pruebas con Keycloak y 147 controles de demo en Brave. Las ocho pantallas parciales y las quince de demo se comprobaron con la misma API. Pasaron siete guiones de Maestro y 92 mediciones en Chromium. Se volvió a leer el texto del chat en cola, se registró una llegada, se generó contenido sin ejecutar n8n y se confirmó una aprobación. Se comprobó el guardado de una interacción, un borrador editado y una cuenta de ensayo sin autorización externa.
+- F30 pasa en local. Las 11 ramas web están en aprobación del dueño, PR 17 a 27 del frontend. El pedido de la API queda local mientras el PR 73 de fase 5 esté abierto. El siguiente paso es contrastar la base al integrarse esa fase y volver a verificar los cambios antes del PR remoto. Nada se fusionó ni se publicó en servicios externos.
+- [Pedido y evidencia](specs/030-api-pantallas/pedido-de-cambios.md) y [guiones](specs/030-api-pantallas/maestro/README.md). Informe y ZIP locales en `.arnes/evidencia/pantallas-23/`. La consola de plataforma y las limitaciones de 023 y 024 siguen pendientes.
+
+## 2026-12-18 · 031 · Generador local de campañas
+
+- Sobre la API única, el código `c984cda` pasó la verificación completa y el E2E con PostgreSQL 18 de prueba. El verificador independiente confirmó las trazas. La web conjunta con 033 y 034 pasó 225 pruebas y cuatro recorridos de Maestro. La consola general quedó probada de forma local.
+- F31 pasa en el alcance de [031](specs/031-generador-landing/pedido-de-cambios.md). Ricardo aprobó en local la entrada única y la casilla desmarcada. El alcance de 024, la revisión automática completa de navegador y la paridad del kit se detallan en el pedido. Se mantiene la dependencia de la fase 5 y la revisión del dueño antes de integrar.
+
+## 2026-12-19 · B4 · Paridad local del generador
+
+- La rama local `codex/b4-paridad` en `320b621c` y la 036 en `03a5676` pasaron la verificación independiente. Rust pasó 2 129 pruebas, 40 repeticiones y 694 comprobaciones E2E. El frontend del CRM quedó sin cambios.
+- Las 11 secciones y los 21 componentes más Privacidad se comprobaron a 390 y 1440 px. Los 61 tramos de páginas y 53 de estados coincidieron con las dos excepciones del 18 de diciembre. Tras una captura rechazada por variación del degradado, dos corridas completas de páginas pasaron también el control de estabilidad. Maestro Web llegó al registro y produjo 12 capturas.
+- [Pedido local de B4](specs/033-revision-local/pedido-de-cambios.md). Pendientes la aceptación visual y la integración que decide Ricardo. La revisión de la paleta se dejó para después. Sin publicación ni fusión.

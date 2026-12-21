@@ -61,16 +61,27 @@ async fn conectar_con(url: &str, max_conexiones: u32, tope_sentencia: &str) -> R
     Err(sqlx::Error::PoolTimedOut)
 }
 
-/// Corre las migraciones de un módulo en su propio esquema, con su propio registro `<esquema>._sqlx_migrations`
-/// (ARCH-04). Se usa una vez por módulo al arrancar, en el orden en que dependen.
-pub async fn migrar(
-    pool: &PgPool,
-    mut migraciones: Migrator,
-    esquema: &'static str,
-) -> Result<(), sqlx::Error> {
+/// Comparte el registro de un esquema entre las dos etapas de migración (ARCH-04).
+fn en_esquema(mut migraciones: Migrator, esquema: &'static str) -> Migrator {
     migraciones.create_schema(esquema);
     migraciones.dangerous_set_table_name(format!("{esquema}._sqlx_migrations"));
-    migraciones.run(pool).await?;
+    migraciones
+}
+
+/// Aplica las migraciones pendientes tras crear las tablas de las que depende el módulo.
+pub async fn migrar(pool: &PgPool, migraciones: Migrator, esquema: &'static str) -> Result<(), sqlx::Error> {
+    en_esquema(migraciones, esquema).run(pool).await?;
+    Ok(())
+}
+
+/// Aplica hasta la versión indicada, sin deshacer las posteriores. [`migrar`] completa las claves entre módulos.
+pub async fn migrar_hasta(
+    pool: &PgPool,
+    migraciones: Migrator,
+    esquema: &'static str,
+    version: i64,
+) -> Result<(), sqlx::Error> {
+    en_esquema(migraciones, esquema).run_to(version, pool).await?;
     Ok(())
 }
 

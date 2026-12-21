@@ -53,7 +53,22 @@ pub struct ClienteHttp {
 impl ClienteHttp {
     /// Crea el cliente sin redirecciones y con el tiempo máximo de `topes`. Un tope de 0 pedidos a la vez se sube a 1.
     pub fn nuevo(topes: TopesHttp) -> Result<Self, ErrorClienteHttp> {
-        let cliente = reqwest::Client::builder()
+        Self::con_cliente(topes, reqwest::Client::builder())
+    }
+
+    /// El proveedor de B3 corre en la máquina. No se envían sus credenciales a un proxy del entorno.
+    pub fn local(topes: TopesHttp) -> Result<Self, ErrorClienteHttp> {
+        Self::con_cliente(
+            topes,
+            reqwest::Client::builder()
+                .no_proxy()
+                .connect_timeout(Duration::from_secs(3)),
+        )
+    }
+
+    /// Aplica los límites de petición y lectura que comparten el cliente habitual y el simulador.
+    fn con_cliente(topes: TopesHttp, constructor: reqwest::ClientBuilder) -> Result<Self, ErrorClienteHttp> {
+        let cliente = constructor
             .redirect(reqwest::redirect::Policy::none())
             .timeout(topes.tiempo)
             .build()
@@ -73,28 +88,46 @@ impl ClienteHttp {
         cabeceras: &[(&'static str, &str)],
         cuerpo: Vec<u8>,
     ) -> Result<RespuestaHttp, ErrorClienteHttp> {
-        tokio::time::timeout(self.topes.tiempo, self.pedir(url, cabeceras, cuerpo))
+        tokio::time::timeout(self.topes.tiempo, self.pedir(url, cabeceras, Some(cuerpo)))
             .await
             .map_err(|_| ErrorClienteHttp::Tiempo)?
     }
 
-    /// El pedido en sí, con su turno; lo envuelve [`ClienteHttp::post_json`] con el tiempo máximo.
+    /// Lee la respuesta para el adaptador de Meta con los mismos límites de espera y bytes que POST.
+    pub async fn get_json(
+        &self,
+        url: &str,
+        cabeceras: &[(&'static str, &str)],
+    ) -> Result<RespuestaHttp, ErrorClienteHttp> {
+        tokio::time::timeout(self.topes.tiempo, self.pedir(url, cabeceras, None))
+            .await
+            .map_err(|_| ErrorClienteHttp::Tiempo)?
+    }
+
+    /// Conserva el turno hasta terminar la lectura. La ausencia de cuerpo distingue GET de POST vacío.
     async fn pedir(
         &self,
         url: &str,
         cabeceras: &[(&'static str, &str)],
-        cuerpo: Vec<u8>,
+        cuerpo: Option<Vec<u8>>,
     ) -> Result<RespuestaHttp, ErrorClienteHttp> {
         let _turno = self
             .turnos
             .acquire()
             .await
             .map_err(|_| ErrorClienteHttp::Transporte)?;
-        let mut pedido = self.cliente.post(url).header("content-type", "application/json");
+        let mut pedido = match cuerpo {
+            Some(bytes) => self
+                .cliente
+                .post(url)
+                .header("content-type", "application/json")
+                .body(bytes),
+            None => self.cliente.get(url),
+        };
         for (nombre, valor) in cabeceras {
             pedido = pedido.header(*nombre, *valor);
         }
-        let mut respuesta = pedido.body(cuerpo).send().await.map_err(traducir)?;
+        let mut respuesta = pedido.send().await.map_err(traducir)?;
         let estado = respuesta.status().as_u16();
         if respuesta
             .content_length()
@@ -147,6 +180,35 @@ mod pruebas {
             tiempo: Duration::from_millis(tiempo_ms),
             max_bytes,
         }
+    }
+
+    /// El GET del simulador conserva la cabecera sin seguir una redirección ni leer de más.
+    #[tokio::test]
+    async fn lectura_del_simulador() -> Result<(), Box<dyn std::error::Error>> {
+        let rutas = Router::new().route(
+            "/",
+            axum::routing::get(|h: axum::http::HeaderMap| async move {
+                if h.get("authorization").is_some_and(|v| v == "Bearer prueba") {
+                    "ok"
+                } else {
+                    "sin permiso"
+                }
+            }),
+        );
+        let url = servidor(rutas).await?;
+        let cliente = ClienteHttp::local(topes(2000, 2))?;
+        let r = cliente
+            .get_json(&url, &[("authorization", "Bearer prueba")])
+            .await?;
+        assert_eq!(r.cuerpo, b"ok");
+        assert_eq!(
+            cliente.get_json(&url, &[]).await,
+            Err(ErrorClienteHttp::MuyGrande)
+        );
+        let redirige = || async { axum::response::Redirect::temporary("http://127.0.0.1:9/") };
+        let url = servidor(Router::new().route("/", axum::routing::get(redirige))).await?;
+        assert_eq!(cliente.get_json(&url, &[]).await?.estado, 307);
+        Ok(())
     }
 
     #[tokio::test]

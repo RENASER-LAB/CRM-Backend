@@ -61,8 +61,8 @@ impl Proporcion {
     }
 }
 
-/// Estado de una publicación (`publicaciones.estado`). Solo `Borrador → PorAprobar` es del agente; aprobar,
-/// devolver con cambios o descartar es de Coordinación y llega en otra spec.
+/// Estado de una publicación (`publicaciones.estado`). Solo `Borrador → PorAprobar` es del agente; aprobar y devolver con
+/// cambios son de Coordinación ([`Estado::aprobar`] y [`Estado::devolver`], spec 023); descartar llega en otra spec.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Estado {
     Borrador,
@@ -105,6 +105,29 @@ impl Estado {
             otro => Err(ErrorPublicacion::TransicionNoPermitida {
                 desde: otro.como_texto(),
                 hacia: Self::PorAprobar.como_texto(),
+            }),
+        }
+    }
+
+    /// `PorAprobar → Aprobada`: lo aprueba Coordinación o sale directo cuando no necesita su revisión (023-R2, P1-A). Desde
+    /// otro estado, [`ErrorPublicacion::CambioDeEstado`]. Lo usan los casos de uso de aprobación; el agente nunca lo llama.
+    pub fn aprobar(self) -> Result<Self, ErrorPublicacion> {
+        self.desde_por_aprobar(Self::Aprobada)
+    }
+
+    /// `PorAprobar → ConCambios`: Coordinación la devuelve con una nota (023-R3). Desde otro estado,
+    /// [`ErrorPublicacion::CambioDeEstado`].
+    pub fn devolver(self) -> Result<Self, ErrorPublicacion> {
+        self.desde_por_aprobar(Self::ConCambios)
+    }
+
+    /// Las dos decisiones de Coordinación solo valen sobre lo que espera su decisión (023-R1).
+    fn desde_por_aprobar(self, hacia: Self) -> Result<Self, ErrorPublicacion> {
+        match self {
+            Self::PorAprobar => Ok(hacia),
+            otro => Err(ErrorPublicacion::CambioDeEstado {
+                desde: otro.como_texto(),
+                hacia: hacia.como_texto(),
             }),
         }
     }
@@ -155,6 +178,44 @@ mod pruebas {
     #[test]
     fn el_agente_solo_pasa_de_borrador_a_por_aprobar() {
         assert_eq!(Estado::Borrador.tras_el_agente().unwrap(), Estado::PorAprobar);
+    }
+
+    // Aceptación: 023-R1
+    #[test]
+    fn coordinacion_solo_decide_lo_que_esta_por_aprobar() {
+        assert_eq!(Estado::PorAprobar.aprobar().unwrap(), Estado::Aprobada);
+        assert_eq!(Estado::PorAprobar.devolver().unwrap(), Estado::ConCambios);
+        for desde in [
+            Estado::Borrador,
+            Estado::ConCambios,
+            Estado::Aprobada,
+            Estado::Descartada,
+        ] {
+            assert!(matches!(
+                desde.aprobar(),
+                Err(ErrorPublicacion::CambioDeEstado { .. })
+            ));
+            assert!(matches!(
+                desde.devolver(),
+                Err(ErrorPublicacion::CambioDeEstado { .. })
+            ));
+        }
+    }
+
+    // Aceptación: 023-R7
+    #[test]
+    fn el_agente_no_tiene_camino_a_aprobada_ni_a_con_cambios() {
+        for desde in [
+            Estado::Borrador,
+            Estado::PorAprobar,
+            Estado::ConCambios,
+            Estado::Aprobada,
+            Estado::Descartada,
+        ] {
+            if let Ok(hacia) = desde.tras_el_agente() {
+                assert_eq!(hacia, Estado::PorAprobar, "desde {desde:?}");
+            }
+        }
     }
 
     #[test]

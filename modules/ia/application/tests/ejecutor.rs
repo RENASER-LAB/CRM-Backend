@@ -81,6 +81,35 @@ fn mundo_texto(respaldo: Option<ia_application::ConexionVista>) -> Mundo {
     }
 }
 
+/// El adaptador de OpenAI jamás debe recibir la referencia de una clave de otro proveedor.
+struct SoloOpenai;
+
+impl ia_application::ProveedorEmbeddings for SoloOpenai {
+    /// Una llamada indica que el ejecutor dejó pasar una ruta incompatible.
+    async fn embeber(
+        &self,
+        _: &ia_application::Destino,
+        _: &[String],
+    ) -> Result<ia_application::VectoresCalculados, ErrorProveedor> {
+        Err(ErrorProveedor::Proveedor)
+    }
+}
+
+#[tokio::test]
+async fn una_clave_ajena_no_llega_al_adaptador_de_vectores_de_openai() {
+    // Seguridad: ni siquiera se abre una ejecución si la clave corresponde a otro proveedor.
+    let mut ajena = clave_api(1);
+    ajena.proveedor = ia_domain::Proveedor::Deepseek;
+    let mundo = Mundo::default().ruta(TareaIa::Embeddings, None, Orden::Principal, "m", ajena);
+    let b = banco(mundo, Duration::ZERO);
+    let resultado = b
+        .ejecutor
+        .embeber(&SoloOpenai, empresa(), None, &["texto".into()])
+        .await;
+    assert_eq!(resultado.unwrap_err(), ErrorIa::SinRuta);
+    assert!(b.ejecuciones.abiertas.lock().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn la_ruta_de_la_marca_se_usa_antes_que_la_de_la_empresa() {
     let mundo = mundo_texto(None).ruta(

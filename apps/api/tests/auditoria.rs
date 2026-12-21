@@ -1277,10 +1277,14 @@ async fn el_administrador_real_ve_la_auditoria_y_cada_cambio_de_permisos_de_un_r
         hechas[0].cambios,
         Some(json!({
             "antes": {"permisos_quitados": [
+                "anuncios:ver",
+                "campanas:ver",
+                "documentos:ver",
                 "eventos:manejar",
                 "eventos:ver",
                 "productos:manejar",
                 "publicaciones:pedir",
+                "publicaciones:programar",
                 "publicaciones:ver",
                 "reembolsos:aprobar",
                 "seguimiento:manejar",
@@ -1308,6 +1312,7 @@ async fn el_administrador_real_ve_la_auditoria_y_cada_cambio_de_permisos_de_un_r
     assert_eq!(acciones, [("rol", gerencia.as_str()), ("rol", gerencia.as_str())]);
 }
 
+// Lee el rol antes y después de provocar el fallo de auditoría en reemplazar_permisos.
 // Aceptación: 013-R9
 #[tokio::test]
 async fn si_la_fila_de_auditoria_falla_el_cambio_de_permisos_de_un_rol_no_se_guarda() {
@@ -1317,6 +1322,17 @@ async fn si_la_fila_de_auditoria_falla_el_cambio_de_permisos_de_un_rol_no_se_gua
     };
     let (empresa, _, rosa, _) = empresa_con_gente(&app).await;
     let gerencia = rol(&app, &empresa, "Gerencia").await;
+    let como_rosa = format!("persona:{rosa}");
+    let ruta = format!("/v1/empresas/{empresa}/roles/{gerencia}/permisos");
+    let leer_rol = || pedir_como(&app, Some(&como_rosa), Method::GET, &ruta, None);
+    let (s, antes, _) = leer_rol().await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(antes["version"], 1);
+    assert!(
+        antes["permisos"].as_array().unwrap().len() > 1,
+        "el pedido quitaría permisos"
+    );
+
     let escritura = EscrituraUsuariosPg::nuevo(pool.clone());
     let r = plataforma::auditoria::con_id_de_pedido(
         id_que_rompe_la_auditoria(),
@@ -1330,24 +1346,9 @@ async fn si_la_fila_de_auditoria_falla_el_cambio_de_permisos_de_un_rol_no_se_gua
     )
     .await;
     assert!(r.is_err(), "si la fila falla, el cambio falla");
-    // Nada se guardó: el rol sigue en la versión 1 y con sus 14 permisos iniciales.
-    let (s, leido, _) = pedir_como(
-        &app,
-        Some(&format!("persona:{rosa}")),
-        Method::GET,
-        &format!("/v1/empresas/{empresa}/roles/{gerencia}/permisos"),
-        None,
-    )
-    .await;
+    let (s, despues, _) = leer_rol().await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(
-        (
-            leido["version"].as_i64(),
-            leido["permisos"].as_array().unwrap().len()
-        ),
-        (Some(1), 14),
-        "no se guardó"
-    );
+    assert_eq!(despues, antes, "el rol conserva la versión y todos sus permisos");
     assert!(
         filas(&pool, "usuarios", &empresa)
             .await

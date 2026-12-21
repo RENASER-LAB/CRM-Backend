@@ -6,6 +6,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+generador-application.workspace = true
+generador-outbound.workspace = true
+generador-inbound.workspace = true
 kernel.workspace = true
 plataforma.workspace = true
 contactos-api.workspace = true
@@ -38,6 +41,18 @@ ventas-outbound.workspace = true
 eventos-application.workspace = true
 eventos-inbound.workspace = true
 eventos-outbound.workspace = true
+anuncios-application.workspace = true
+anuncios-inbound.workspace = true
+anuncios-outbound.workspace = true
+campanas-application.workspace = true
+campanas-inbound.workspace = true
+campanas-outbound.workspace = true
+captacion-application.workspace = true
+captacion-inbound.workspace = true
+captacion-outbound.workspace = true
+webhooks-application.workspace = true
+webhooks-inbound.workspace = true
+webhooks-outbound.workspace = true
 notificaciones-api.workspace = true
 notificaciones-domain.workspace = true
 notificaciones-application.workspace = true
@@ -46,16 +61,21 @@ notificaciones-outbound.workspace = true
 # Agente de publicaciones (spec 012): archivos, IA y publicaciones.
 archivos-application.workspace = true
 archivos-outbound.workspace = true
+ia-api.workspace = true
 ia-application.workspace = true
+ia-inbound.workspace = true
 ia-domain.workspace = true
 ia-outbound.workspace = true
 publicaciones-application.workspace = true
 publicaciones-domain.workspace = true
 publicaciones-inbound.workspace = true
 publicaciones-outbound.workspace = true
+# Aprobar y publicar (spec 023): la tabla de integraciones (solo migra en esta fase).
+integraciones-outbound.workspace = true
 time.workspace = true
 uuid.workspace = true
 axum.workspace = true
+tower.workspace = true
 tokio.workspace = true
 sqlx.workspace = true
 serde.workspace = true
@@ -64,11 +84,18 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# El ensayo de dominio comprueba también un ZIP real con activos relativos.
+zip.workspace = true
+image.workspace = true
+hex.workspace = true
+# La raíz de composición ensaya la entrega de captación con el trabajador real de webhooks.
+anuncios-api.workspace = true
+campanas-api.workspace = true
+webhooks-api.workspace = true
 seguimiento-domain.workspace = true
 empresas-domain.workspace = true
 usuarios-domain.workspace = true
 contactos-domain.workspace = true
-tower.workspace = true
 tracing-subscriber.workspace = true
 
 [lints]

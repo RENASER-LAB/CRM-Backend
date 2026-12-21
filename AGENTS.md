@@ -136,7 +136,7 @@ Antes de crear una función, un tipo, un trabajo en segundo plano o un script, b
 
 | Para | Usa | Dónde |
 |---|---|---|
-| Conectar, migrar por esquema y transacción con empresa fijada (RLS) | `bd::conectar`, `bd::migrar`, `bd::transaccion_de` | `platform/src/bd.rs` |
+| Conectar, migrar por esquema y transacción con empresa fijada (RLS) | `bd::conectar`, `bd::migrar`, `bd::migrar_hasta`, `bd::transaccion_de` | `platform/src/bd.rs` |
 | Traducir errores de SQLx (no disponible, única, foránea) | `bd::error_almacen`, `viola_unica`, `viola_foranea` | `platform/src/bd.rs` |
 | Error HTTP común y extractores que validan | `ErrorHttp`, `JsonValido`, `ConsultaValida`, `RutaValida` | `platform/src/http.rs` |
 | Capas de resiliencia (tiempo máximo, id de pedido, trazas) y salud | `http::con_capas`, `rutas_salud`, `senal_de_apagado` | `platform/src/http.rs` |
@@ -146,9 +146,13 @@ Antes de crear una función, un tipo, un trabajo en segundo plano o un script, b
 | Sesión de Keycloak en cada pedido | `identidad_inbound::exigir_sesion`, `GET /v1/yo` | `modules/identidad` |
 | Datos de una empresa o sus ids (por su API, nunca su tabla) | `empresas_api::ConsultaEmpresas` | `modules/empresas/api` |
 | Personas y sus membresías; roles base | `usuarios_api::ConsultaPersonas`, `AsegurarRolesBase` | `modules/usuarios/api` |
+| Los roles de una empresa y el rol activo de una persona, por id | `usuarios_api::RolesDeEmpresa` | `modules/usuarios/api` |
+| Buscar documentos por significado (RAG) filtrando por empresa, marca y rol en la consulta | `ia_api::RecuperacionIa` (se arma con `crm_api::documentos::recuperacion`); el fragmento al modelo con `ia_domain::como_fuente` | `modules/ia`, `apps/api/src/documentos.rs` |
+| Volver vectores un texto con la ruta `embeddings` de la empresa | `EjecutorIa::embeber` y `VectoresDelEjecutor` | `modules/ia/application` |
 | Qué marcas ve una persona (Administrador y Gerencia todas; sin marcas asignadas todas; si no, solo las asignadas activas) | `usuarios_api::ConsultaPersonas::marcas_visibles` (se arma con `crm_api::marcas_visibles_de_usuarios`) y `kernel::MarcasVisibles` (`de_actor`, `permite`, `como_filtro`) | `modules/usuarios/api`, `shared/kernel/src/marcas_visibles.rs` |
 | Avisar por correo (cola persistente, reintentos, sin duplicar) | `notificaciones_api::EncolarAviso` | `modules/notificaciones` |
 | Llamar por HTTP a un servicio propio (puente chatgpt, `render`) con tiempo máximo, tope a la vez y de bytes | `cliente_http::ClienteHttp::post_json` | `platform/src/cliente_http.rs` |
+| Publicar, verificar entregas inciertas y medir con el simulador local | `PublicarEnRed`, `VerificarEnRed` y `MedirEnRed` | `modules/publicaciones/application/src/ports/outbound/salida/red.rs` |
 | Trabajo en segundo plano supervisado, acotado y con apagado | el trabajador de `notificaciones-inbound` y `roles_base.rs` | `modules/notificaciones/inbound`, `apps/api/src` |
 | Comandos y consultas separados (CQRS ligero) | el patrón de empresas y usuarios | `arquitectura.md` §8 |
 | Base, Keycloak y Mailpit desechables para pruebas | `bd-prueba.sh`, `keycloak-prueba.sh`, `mailpit-prueba.sh` | `scripts/` |

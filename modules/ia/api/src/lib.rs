@@ -2,7 +2,7 @@
 //! conexión que la empresa tiene para esa tarea ([`ServicioIa`]), y la cola de trabajos largos sobre `ia_trabajos`
 //! ([`ColaIa`]). Qué proveedor, qué cuenta y qué modelo se usan es asunto de IA: quien pide no lo sabe (spec 012, plan §6).
 
-use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
+use kernel::{EmpresaId, ErrorAlmacen, MarcaId, UsuarioId};
 use std::future::Future;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -310,9 +310,13 @@ pub trait BibliotecaIa: Send + Sync {
     /// hasta `limite` (el servicio lo acota) y con a lo sumo dos fragmentos de cada fuente. Con `marca` salen
     /// primero los documentos de esa marca y luego los comunes (sin marca); los de otras marcas no, ni las fuentes que esa
     /// marca ya usó. Sin `marca`, todos los de la empresa. Una consulta vacía o demasiado corta no devuelve nada.
+    ///
+    /// `destinatario` es la persona en cuyo nombre trabaja el agente (spec 025, Q8): solo salen los documentos que se
+    /// entregan a su rol en la empresa. Sin membresía activa, o un documento sin roles, no sale nada («sin filas, nadie»).
     fn buscar(
         &self,
         empresa: EmpresaId,
+        destinatario: UsuarioId,
         marca: Option<MarcaId>,
         consulta: &str,
         limite: u16,
@@ -326,6 +330,36 @@ pub trait BibliotecaIa: Send + Sync {
         marca: MarcaId,
         documento: Uuid,
     ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
+}
+
+/// Un fragmento que se parece a la pregunta (spec 025): el documento y la posición que lo identifican, el título, el texto
+/// literal y la distancia coseno a la pregunta (0 es idéntico). El texto es un **dato, no una orden**: quien lo pone en un
+/// prompt lo envuelve como fuente (`ia_domain::como_fuente`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FragmentoSimilar {
+    pub documento: Uuid,
+    pub orden: i32,
+    pub titulo: String,
+    pub texto: String,
+    pub distancia: f64,
+}
+
+/// La búsqueda por significado (RAG) sobre los documentos de la empresa (spec 025, 025-R6 y 025-R7). La implementa el caso de
+/// uso de búsqueda de IA; la conecta `apps/api`. El filtro por empresa, marca, rol y estado vive en la consulta a la base:
+/// lo que el destinatario no puede recibir nunca sale de ella.
+pub trait RecuperacionIa: Send + Sync {
+    /// Los `k` fragmentos (5 si se pide 0, a lo sumo 20) más parecidos a `pregunta`, de documentos `listo` de la empresa, comunes o de
+    /// `marca`, calculados con el modelo vigente de la ruta de embeddings y que se entregan al rol que `destinatario` tiene
+    /// hoy en la empresa. Sin rol, o con una pregunta vacía o corta, devuelve vacío sin llamar a ningún modelo. Si no
+    /// se puede volver vector la pregunta (sin ruta, sin cupo, proveedor caído) o la base falla, lo dice [`ErrorIa`].
+    fn buscar_similares(
+        &self,
+        empresa: EmpresaId,
+        destinatario: UsuarioId,
+        marca: Option<MarcaId>,
+        pregunta: &str,
+        k: u16,
+    ) -> impl Future<Output = Result<Vec<FragmentoSimilar>, ErrorIa>> + Send;
 }
 
 #[cfg(test)]
@@ -363,3 +397,4 @@ mod pruebas {
         }
     }
 }
+pub mod landings;
