@@ -1,6 +1,6 @@
 # E2E de Studios (spec 041). No se corre solo: `scripts/e2e.sh` lo carga con `source` y llama a `probar_studios` (con el servicio ya
 # arrancado, encendido el trabajador de Studios y el agente de publicaciones ya probado). Usa lo que define e2e.sh y agente.sh: $API,
-# $LOG (la empresa con Rosa, Administradora, y Juan, de Gerencia), $AJENA (otra empresa), $MARCA_A, $ROSA2, $JUAN2, $FALSO_TEXTO,
+# $LOG (la empresa con Rosa, Administradora, y Juan, que para entonces ya pasó a Atención al cliente, sin permisos de Studios), $AJENA (otra empresa), $MARCA_A, $ROSA2, $JUAN2, $FALSO_TEXTO,
 # `esperar`, `comprobar`, `pedir_como`, `pedir_id` y `sql_empresa`; y lo que arma e2e.sh para Studios: $STUDIOS_ENTRADA.
 #
 # Qué prueba, contra el servicio real, FFmpeg real, un Whisper de mentira (un script que escribe cuatro palabras) y la IA simulada
@@ -9,7 +9,7 @@
 #   - pedir una producción (202), repetir el pedido con el mismo x-request-id (la misma producción) y esperar su revisión;
 #   - descargar el MP4 y comprobarlo con ffprobe (1080x1920, con audio, unos 30 s);
 #   - devolver con una nota (vuelve a la cola y a revisión) y aprobar (queda lista);
-#   - 403 para quien no tiene el permiso, 404 para otra empresa y 401 sin token, y la auditoría de cada paso.
+#   - 403 para Atención al cliente (Juan, que agente.sh ya pasó a ese rol), 404 para otra empresa y 401 sin token, y la auditoría.
 
 # esperar_estado_de_produccion ID ESTADO SEGUNDOS → espera, con tope de tiempo, a que la producción llegue a ESTADO. Sale en 1 si
 # se acaba el tiempo o si la producción quedó fallida (no tiene sentido seguir esperando).
@@ -24,23 +24,8 @@ esperar_estado_de_produccion() {
   return 1
 }
 
-# dar_studios_a_gerencia → el Administrador le suma a Gerencia `studios:ver` y `studios:aprobar` sobre lo que ya tenga (el bloque de
-# permisos de e2e.sh se los deja recortados). Prueba, de paso, que un permiso dado por el Administrador rige.
-dar_studios_a_gerencia() {
-  pedir_como "$ROSA2" GET "/v1/empresas/$LOG/roles/$GER/permisos"
-  esperar "el Administrador lee los permisos de Gerencia" 200
-  local version permisos
-  version=$(jq -r '.version' <<<"$CUERPO")
-  permisos=$(jq -c '[.permisos[]?, "studios:ver", "studios:aprobar"] | unique' <<<"$CUERPO")
-  pedir_como "$ROSA2" PUT "/v1/empresas/$LOG/roles/$GER/permisos" "{\"version\":$version,\"permisos\":$permisos}"
-  esperar "el Administrador le da a Gerencia ver y aprobar Studios" 200
-  pedir_como "$JUAN2" GET "/v1/yo"
-  echo "  (permisos de Gerencia: $(jq -c "[.membresias[]? | select(.empresa_id==\"$LOG\") | .permisos[]? | select(startswith(\"studios\"))]" <<<"$CUERPO" 2>/dev/null || true))"
-}
-
 probar_studios() {
   echo "Studios: producciones de video"
-  dar_studios_a_gerencia
   local base="/v1/empresas/$LOG/studios" video="$STUDIOS_ENTRADA/curso.mp4" id version
   # Un video de 40 s con imagen y audio, hecho con FFmpeg, en la carpeta de entrada.
   ffmpeg -v error -y -f lavfi -i testsrc=duration=40:size=640x360:rate=25 -f lavfi -i sine=frequency=440:duration=40 \
@@ -58,7 +43,7 @@ probar_studios() {
     esperar "la ruta «$mala» se rechaza" 422
   done
   pedir_como "$JUAN2" POST "$base/materiales" "{\"marca_id\":\"$MARCA_A\",\"ruta\":\"curso.mp4\",\"con_permiso_uso\":true}"
-  esperar "Gerencia no registra material (403)" 403 .error.codigo sin_permiso
+  esperar "Atención al cliente no registra material (403)" 403 .error.codigo sin_permiso
   # Aceptación: 041-R1
   local cuerpo="{\"marca_id\":\"$MARCA_A\",\"modo\":\"reels\",\"formato\":\"vertical\",\"orden\":\"Un reel de bienvenida\",\"duracion_ms\":30000,\"material_ids\":[\"$MATERIAL\"]}"
   pedir_id "$ROSA2" e2e-studios-1 "$base/producciones" "$cuerpo"
@@ -67,33 +52,36 @@ probar_studios() {
   esperar "repetir el pedido con el mismo x-request-id devuelve la misma producción" 202 .id "$id"
   comprobar "una sola producción en la base" 1 "$(sql_empresa "$LOG" <<<"SELECT count(*) FROM studios.producciones WHERE clave = 'e2e-studios-1';")"
   pedir_id "$JUAN2" e2e-studios-403 "$base/producciones" "$cuerpo"
-  esperar "Gerencia no pide producciones (403)" 403 .error.codigo sin_permiso
+  esperar "Atención al cliente no pide producciones (403)" 403 .error.codigo sin_permiso
   # Aceptación: 041-R3
   if esperar_estado_de_produccion "$id" revision 120; then echo "  ✔ la producción llega a revisión"; else echo "  ✘ la producción no llegó a revisión"; FALLAS=$((FALLAS+1)); fi
-  pedir_como "$JUAN2" GET "$base/producciones/$id"
-  esperar "Gerencia ve la producción en revisión, con video y su skill" 200 '"\(.estado) \(.tiene_video) \(.skill)"' "revision true reels@1"
+  pedir_como "$JUAN2" GET "$base/producciones/$id"; esperar "Atención al cliente no ve producciones (403)" 403 .error.codigo sin_permiso
+  pedir_como "$ROSA2" GET "$base/producciones/$id"
+  esperar "el Administrador ve la producción en revisión, con video y su skill" 200 '"\(.estado) \(.tiene_video) \(.skill)"' "revision true reels@1"
   # Aceptación: 041-R8
-  curl -s -o target/e2e/studios.mp4 -D target/e2e/studios.cabeceras -H "authorization: Bearer $JUAN2" "$API$base/producciones/$id/video"
+  curl -s -o target/e2e/studios.mp4 -D target/e2e/studios.cabeceras -H "authorization: Bearer $ROSA2" "$API$base/producciones/$id/video"
   comprobar "el video se descarga como video/mp4" true "$(grep -qi '^content-type: video/mp4' target/e2e/studios.cabeceras && echo true || echo false)"
   local sonda
   sonda=$(ffprobe -v error -show_entries stream=codec_type,width,height -show_entries format=duration -of json target/e2e/studios.mp4)
   comprobar "el MP4 mide 1080x1920" "1080x1920" "$(jq -r '[.streams[] | select(.codec_type=="video")][0] | "\(.width)x\(.height)"' <<<"$sonda")"
   comprobar "el MP4 trae pista de audio" 1 "$(jq '[.streams[] | select(.codec_type=="audio")] | length' <<<"$sonda")"
   comprobar "el MP4 dura unos 30 s (entre 26 y 34)" true "$(jq '.format.duration | tonumber | (. >= 26 and . <= 34)' <<<"$sonda")"
+  pedir_como "$JUAN2" GET "$base/producciones/$id/video"; esperar "sin permiso de ver no hay video (403)" 403 .error.codigo sin_permiso
   # Seguridad: sin token no hay video, y otra empresa no lo ve.
   pedir_como "" GET "$base/producciones/$id/video"; esperar "sin token es 401" 401
   pedir_como "$ROSA2" GET "/v1/empresas/$AJENA/studios/producciones/$id"; esperar "una empresa ajena es 404" 404
   pedir_como "$ROSA2" GET "/v1/empresas/$AJENA/studios/producciones/$id/video"; esperar "el video de una empresa ajena es 404" 404
   # Aceptación: 041-R10
-  version=$(jq -r .version <<<"$CUERPO"); pedir_como "$JUAN2" GET "$base/producciones/$id"; version=$(jq -r .version <<<"$CUERPO")
-  pedir_como "$JUAN2" POST "$base/producciones/$id/devolver" "{\"version\":$version,\"nota\":\"Más corto y con mejor gancho\"}"
-  esperar "Gerencia devuelve con una nota y vuelve a la cola" 200 .estado pendiente
+  version=$(jq -r .version <<<"$CUERPO"); pedir_como "$ROSA2" GET "$base/producciones/$id"; version=$(jq -r .version <<<"$CUERPO")
+  pedir_como "$JUAN2" POST "$base/producciones/$id/devolver" "{\"version\":$version,\"nota\":\"x\"}"; esperar "Atención al cliente no devuelve (403)" 403 .error.codigo sin_permiso
+  pedir_como "$ROSA2" POST "$base/producciones/$id/devolver" "{\"version\":$version,\"nota\":\"Más corto y con mejor gancho\"}"
+  esperar "el Administrador devuelve con una nota y vuelve a la cola" 200 .estado pendiente
   if esperar_estado_de_produccion "$id" revision 120; then echo "  ✔ devuelta, llega otra vez a revisión"; else echo "  ✘ la devolución no volvió a revisión"; FALLAS=$((FALLAS+1)); fi
-  pedir_como "$JUAN2" GET "$base/producciones/$id"; version=$(jq -r .version <<<"$CUERPO")
+  pedir_como "$ROSA2" GET "$base/producciones/$id"; version=$(jq -r .version <<<"$CUERPO")
   pedir_como "$ROSA2" POST "$base/producciones/$id/aprobar" "{\"version\":$((version - 1))}"
   esperar "aprobar con una versión vieja es 409" 409
-  pedir_como "$JUAN2" POST "$base/producciones/$id/aprobar" "{\"version\":$version}"
-  esperar "Gerencia aprueba (queda lista)" 200 .estado lista
+  pedir_como "$ROSA2" POST "$base/producciones/$id/aprobar" "{\"version\":$version}"
+  esperar "el Administrador aprueba (queda lista)" 200 .estado lista
   # Aceptación: 041-R14
   comprobar "pedir, devolver y aprobar dejan auditoría" "1 1 1" "$(sql_empresa "$LOG" <<<"SELECT
     (SELECT count(*) FROM studios.auditoria WHERE accion = 'pedir_produccion') || ' ' ||
