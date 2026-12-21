@@ -728,13 +728,13 @@ where
                         "Con un dominio propio, la visita tiene que llegar desde ese dominio.",
                     ));
                 }
-                let aprobada = landing.archivo_aprobado.ok_or(ErrorDeCampanas::NoExiste)?;
-                if self.0.archivos.leer(empresa, aprobada).await?.is_none() {
+                // Lo anota la portada pública al abrirse con el enlace de prueba (issue #99); el botón solo lo confirma.
+                if !landing.abierta_tras_aprobar() {
                     return Err(ErrorDeCampanas::NoSePuedeComprobar(
-                        "El CRM no encuentra la página aprobada.",
+                        "Abre la página con «Abrir la página para probar»: el CRM anota la visita solo.",
                     ));
                 }
-                Comprobacion::Abrio
+                return Ok(());
             }
             "meta" => Comprobacion::Meta(persona(actor)?),
             _ => return Err(ErrorDeCampanas::NoExiste),

@@ -110,6 +110,8 @@ o con la cuenta real de ChatGPT sin preguntarle antes al dueño; la pasarela de 
    saltarse un paso es 409; si una condición anterior deja de cumplirse, los siguientes se vuelven a bloquear; el servidor decide
    y el navegador solo pinta.
 9. **024-R9** Paso 6: tres comprobaciones, cada una con su detalle. (1) **«Se abrió»**: se marca sola (el CRM abrió el link
+    (Dueño, 21/12/2026, issue #99: en el enlace del CRM, «Se abrió» lo anota la primera visita con la marca de prueba después de
+    aprobar, como en el dominio propio; el botón solo lo confirma y sin esa visita responde 409.)
    del generador, o llegó la etapa «entró» desde el dominio de la página subida). (2) **«Meta recibió Entró con <Pixel>»**: la
    marca una persona con «Ya lo vi en Meta», o sola si la lectura de Meta ya registra la etapa. (3) **«Una inscripción de prueba
    llegó»**: se marca sola con una inscripción hecha desde la página abierta con la **marca de prueba** (opaca, de 24 horas,

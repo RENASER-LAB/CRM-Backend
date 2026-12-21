@@ -374,11 +374,17 @@ async fn comprobar_el_mapa_al_aprobar_y_al_inscribir() {
         fragmento.contains(&format!("/l/{codigo}/registro"))
             && fragmento.contains(&format!("/l/{codigo}/medicion.js"))
     );
+    let (_, marca, _) = pedir(Method::POST, "/prueba", None).await;
+    // Issue #99: «Se abrió» lo anota la portada servida con el enlace de prueba.
+    let visita = format!("/l/{codigo}/?prueba={}", marca["marca_prueba"].as_str().unwrap());
+    assert_eq!(
+        crudo(&app, Method::GET, &visita, None, None, vec![]).await.0,
+        StatusCode::OK
+    );
     for ruta in ["/comprobaciones/abrio", "/comprobaciones/meta"] {
         let (s, v, _) = pedir(Method::POST, ruta, None).await;
         assert_eq!(s, StatusCode::OK, "{v}");
     }
-    let (_, marca, _) = pedir(Method::POST, "/prueba", None).await;
     let registro_id = Uuid::now_v7();
     let mut datos = registro(&ficha, registro_id, true, "966555444", "Sí");
     datos["respuestas"][id_de(&ficha, "opcion_multiple")] = json!(["A", "C"]);
