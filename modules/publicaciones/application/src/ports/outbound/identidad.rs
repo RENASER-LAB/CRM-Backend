@@ -26,6 +26,30 @@ impl std::fmt::Display for PublicacionId {
     }
 }
 
+/// Id de un destino (una publicación en un canal y una ubicación, spec 023). Lo da la base (`uuidv7()`) y viaja a la red como
+/// clave de idempotencia: entregar dos veces el mismo destino no publica dos veces (023-R15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct DestinoId(Uuid);
+
+impl DestinoId {
+    /// Envuelve un `Uuid` que ya existe (de la base o de la ruta HTTP).
+    pub const fn desde(uuid: Uuid) -> Self {
+        Self(uuid)
+    }
+
+    /// Devuelve el `Uuid` de adentro, para guardarlo o enviarlo.
+    pub const fn valor(self) -> Uuid {
+        self.0
+    }
+}
+
+impl std::fmt::Display for DestinoId {
+    /// Muestra el id como texto, igual que el `Uuid`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;

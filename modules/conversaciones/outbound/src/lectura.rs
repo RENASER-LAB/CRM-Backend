@@ -9,7 +9,7 @@ use crate::filas::{FilaCanal, FilaLinea, FilaPlantilla, corrupto};
 use conversaciones_api::{CanalPublico, ConsultaCanales, TOPE_DE_CANALES};
 use conversaciones_application::ports::outbound::{
     FiltroCanales, FiltroLectura, LeerBandeja, LeerCanales, LeerChat, LeerLineas, LeerPlantillas,
-    LeerRespuestasRapidas,
+    LeerRespuestasRapidas, MarcaDelChat,
 };
 use conversaciones_application::{
     CanalVista, ChatDetalleVista, ChatResumenVista, LineaVista, MensajeVista, NotaVista, PaseVista,
@@ -107,6 +107,16 @@ const SQL_CHAT: &str = concat!(
     marcas_sql!("ca.marca_id", "$3")
 );
 
+/// La marca del canal de un chat, solo si el chat es de la empresa y de un canal sin marca o de las marcas que ve quien pregunta
+/// (`$3`, nulo si ve todas). Sin fila, el chat no existe para esa persona.
+const SQL_MARCA_DEL_CHAT: &str = concat!(
+    "SELECT ca.marca_id
+    FROM conversaciones.conversaciones c
+    LEFT JOIN conversaciones.canales ca ON ca.empresa_id = c.empresa_id AND ca.id = c.canal_id
+    WHERE c.empresa_id = $1 AND c.id = $2 AND ",
+    marcas_sql!("ca.marca_id", "$3")
+);
+
 /// Una página de mensajes de un chat: los más nuevos anteriores al cursor, con uno de más para saber si hay otra página.
 const SQL_MENSAJES: &str =
     "SELECT id, autor_tipo, autor_id, desde, tipo, contenido, plantilla_id, estado_entrega, enviado_en
@@ -121,8 +131,18 @@ const SQL_PASES: &str = "SELECT DISTINCT ON (destino) destino, de_id, a_id, moti
     WHERE empresa_id = $1 AND conversacion_id = $2 AND destino IN ('cola', 'persona')
     ORDER BY destino, creado_en DESC, id DESC";
 
-const SQL_NOTAS: &str = "SELECT id, autor_id, texto, creado_en FROM conversaciones.notas
-    WHERE empresa_id = $1 AND contacto_id = $2 ORDER BY creado_en DESC, id DESC LIMIT $3";
+/// Las notas de un contacto (`$2`) hasta `$4`, solo las escritas desde un chat cuyo canal no tiene marca o es de las marcas que ve
+/// quien pregunta (`$3`, nulo si ve todas; 028-R8): la marca de la nota es la del chat donde se escribió, no la del contacto.
+const SQL_NOTAS: &str = concat!(
+    "SELECT n.id, n.autor_id, n.texto, n.creado_en
+    FROM conversaciones.notas n
+    JOIN conversaciones.conversaciones c ON c.empresa_id = n.empresa_id AND c.id = n.conversacion_id
+    LEFT JOIN conversaciones.canales ca ON ca.empresa_id = c.empresa_id AND ca.id = c.canal_id
+    WHERE n.empresa_id = $1 AND n.contacto_id = $2 AND ",
+    marcas_sql!("ca.marca_id", "$3"),
+    "
+    ORDER BY n.creado_en DESC, n.id DESC LIMIT $4"
+);
 
 /// Las plantillas de la empresa, de un número o de todos (`$2`), hasta `$3`, solo de números sin marca o de las marcas que ve quien
 /// pregunta (`$4`, nulo si ve todas).
@@ -364,7 +384,7 @@ impl LeerBandeja for LecturaChatsPg {
 
 impl LeerChat for LecturaChatsPg {
     /// En una transacción fijada a la empresa: la cabecera ([`SQL_CHAT`], que no devuelve el chat de una marca que no se ve) y, si existe, una página de mensajes, sus
-    /// pases y las notas de la persona. Los mensajes salen en orden de lectura (el más antiguo
+    /// pases y las notas de la persona (solo las escritas desde chats de las marcas que ve quien pregunta, [`SQL_NOTAS`]). Los mensajes salen en orden de lectura (el más antiguo
     /// primero); si había uno de más, `anteriores` apunta al más antiguo que se devuelve.
     async fn chat(
         &self,
@@ -405,6 +425,7 @@ impl LeerChat for LecturaChatsPg {
         let notas: Vec<(Uuid, Uuid, String, OffsetDateTime)> = sqlx::query_as(SQL_NOTAS)
             .bind(empresa.valor())
             .bind(contacto)
+            .bind(marcas.como_filtro())
             .bind(NOTAS_EN_EL_DETALLE)
             .fetch_all(&mut *tx)
             .await
@@ -456,6 +477,28 @@ impl LeerChat for LecturaChatsPg {
                     creado_en,
                 })
                 .collect(),
+        }))
+    }
+
+    /// La marca del canal del chat con [`SQL_MARCA_DEL_CHAT`], en una transacción fijada a la empresa: UNA sentencia que ya deja
+    /// fuera el chat de una marca que no se ve (`None`).
+    async fn marca_del_chat(
+        &self,
+        empresa: EmpresaId,
+        marcas: &MarcasVisibles,
+        chat: ConversacionId,
+    ) -> Result<Option<MarcaDelChat>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let fila: Option<(Option<Uuid>,)> = sqlx::query_as(SQL_MARCA_DEL_CHAT)
+            .bind(empresa.valor())
+            .bind(chat.valor())
+            .bind(marcas.como_filtro())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(fila.map(|(marca,)| MarcaDelChat {
+            marca: marca.map(MarcaId::desde),
         }))
     }
 }
@@ -535,5 +578,23 @@ impl ConsultaAuditoria for LecturaChatsPg {
         limite: Limite,
     ) -> Result<Vec<RegistroAuditoria>, ErrorAlmacen> {
         plataforma::auditoria::leer(&self.pool, SQL_LEER, empresa, despues, limite).await
+    }
+}
+
+impl conversaciones_api::UbicarCanal for LecturaChatsPg {
+    /// La función de la 0007 devuelve solo los ids de la cuenta exacta, sin abrir el resto de canales.
+    async fn empresa_del_canal(
+        &self,
+        plataforma: conversaciones_api::Plataforma,
+        externo: &str,
+    ) -> Result<Option<(EmpresaId, CanalId)>, ErrorAlmacen> {
+        let ids: Option<(Uuid, Uuid)> =
+            sqlx::query_as("SELECT empresa_id, canal_id FROM conversaciones.empresa_del_canal($1, $2)")
+                .bind(plataforma.codigo())
+                .bind(externo)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(error_almacen)?;
+        Ok(ids.map(|(e, c)| (EmpresaId::desde(e), CanalId::desde(c))))
     }
 }

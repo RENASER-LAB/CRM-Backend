@@ -15,7 +15,7 @@ use ia_application::{
 use ia_domain::{ErrorTopes, Topes as TopesIa};
 use ia_outbound::{
     ErrorArmado, EscrituraBibliotecaPg, EscrituraConexionesPg, EscrituraEjecucionesPg, EscrituraTrabajosPg,
-    LecturaBibliotecaPg, LecturaIaPg, PuenteImagen, RelojDelSistema, RigTexto, SesionesChatgpt,
+    LecturaBibliotecaPg, LecturaIaPg, PuenteImagen, RelojDelSistema, RigTexto, RolesPorApi, SesionesChatgpt,
     TurnosEnMemoria,
 };
 use kernel::ErrorAlmacen;
@@ -198,7 +198,9 @@ pub(crate) type Ejecutor = EjecutorIa<
 >;
 type ArchivosDeImagenes =
     ImagenesEnArchivos<ServicioComandosArchivos<EscrituraArchivosPg, EscrituraArchivosPg, AlmacenEnDisco>>;
-type Fuentes = FuentesDeBiblioteca<ServicioBiblioteca<LecturaBibliotecaPg, EscrituraBibliotecaPg>>;
+type Fuentes = FuentesDeBiblioteca<
+    ServicioBiblioteca<LecturaBibliotecaPg, EscrituraBibliotecaPg, RolesPorApi<ConsultasDeUsuarios>>,
+>;
 type Arnes = Productor<
     EscrituraPublicacionesPg,
     ReglasRedPg,
@@ -266,9 +268,14 @@ fn armar(pool: &PgPool, config: &ConfigAgente) -> Result<ProcesadorDelAgente, Er
         AlmacenEnDisco::nuevo(a.dir_archivos.clone()),
         config.max_bytes,
     );
+    let empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
+        pool.clone(),
+    )));
+    // La biblioteca solo entrega a quien pidió la publicación los documentos de su rol (spec 025, Q8).
     let biblioteca = ServicioBiblioteca::nuevo(
         LecturaBibliotecaPg::nuevo(pool.clone()),
         EscrituraBibliotecaPg::nuevo(pool.clone()),
+        RolesPorApi(Arc::new(crate::consultas_de_usuarios(pool, &empresas))),
     );
     let marcas = ServicioConsultasMarcas::nuevo(
         LecturaMarcasPg::nuevo(pool.clone()),
@@ -289,9 +296,6 @@ fn armar(pool: &PgPool, config: &ConfigAgente) -> Result<ProcesadorDelAgente, Er
         config.topes,
         config.laminas,
     );
-    let empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
-        pool.clone(),
-    )));
     let usuarios = ServicioConsultasUsuarios::nuevo(
         LecturaUsuariosPg::nuevo(pool.clone()),
         EmpresasPorApi(Arc::clone(&empresas)),

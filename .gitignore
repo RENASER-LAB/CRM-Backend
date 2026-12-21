@@ -6,6 +6,7 @@
 
 # Secretos y configuración local
 .env*
+claves-ia/
 
 # Grafo de graphify: se reconstruye en cada carpeta de trabajo
 graphify-out/

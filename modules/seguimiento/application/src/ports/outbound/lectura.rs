@@ -164,3 +164,14 @@ pub trait LeerIndicadores: Send + Sync {
         momento: Momento<'_>,
     ) -> impl Future<Output = Result<Vec<RendimientoVista>, ErrorAlmacen>> + Send;
 }
+
+/// Cuántos contactos distintos recibió la campaña de una marca, entre todos sus canales.
+pub trait LeerAtribucion: Send + Sync {
+    /// Cuenta cada contacto una vez aunque haya dejado varios leads.
+    fn contactos_unicos(
+        &self,
+        empresa: EmpresaId,
+        marca: MarcaId,
+        campana: kernel::CampanaId,
+    ) -> impl Future<Output = Result<i64, ErrorAlmacen>> + Send;
+}

@@ -19,6 +19,10 @@ pub(crate) fn a_http(e: ErrorServicioVentas) -> ErrorHttp {
             "operacion_repetida",
             "Esa operación ya se registró: no se cobra dos veces.",
         ),
+        ErrorServicioVentas::CambioAjeno(_) => ErrorHttp::conflicto(
+            "cambio_ajeno",
+            "Otra persona lo cambió mientras lo editabas: vuelve a cargarlo y revisa antes de guardar.",
+        ),
         ErrorServicioVentas::ReferenciaInvalida(que) => {
             ErrorHttp::regla_no_cumplida("referencia_invalida", format!("{que} no es de la empresa."))
         }

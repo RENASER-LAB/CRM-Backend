@@ -10,6 +10,7 @@ use super::error::ErrorProducir;
 use super::salidas::SalidaFuente;
 use super::sesion::Sesion;
 use crate::ports::outbound::{BuscarFuentes, ClavePrompt, Modelos, Prompts, Reloj};
+use kernel::UsuarioId;
 use publicaciones_domain::{Aviso, Candidata, verificar_fragmento};
 use serde_json::json;
 
@@ -64,7 +65,13 @@ pub(super) async fn investigar<M: Modelos, P: Prompts, R: Reloj, B: BuscarFuente
     entrada: &EntradaTrabajo,
 ) -> Result<Investigacion, ErrorProducir> {
     let encontradas = fuentes
-        .buscar(s.empresa, s.marca.id, &entrada.tema, entrada.brief.as_deref())
+        .buscar(
+            s.empresa,
+            UsuarioId::desde(entrada.solicitado_por),
+            s.marca.id,
+            &entrada.tema,
+            entrada.brief.as_deref(),
+        )
         .await?;
     if encontradas.is_empty() {
         return Ok(Investigacion::sin_fuentes());

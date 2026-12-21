@@ -1,0 +1,50 @@
+url: http://localhost:3000/ingresar
+---
+- launchApp
+- assertVisible: "Entrar"
+- tapOn: "Entrar"
+- assertVisible:
+    id: "username"
+- tapOn:
+    id: "username"
+- inputText: "luis"
+- tapOn:
+    id: "password"
+- inputText: "${CLAVE}"
+- tapOn:
+    id: "kc-login"
+- tapOn:
+    id: "otp"
+- inputText: "${SEGUNDO}"
+- tapOn:
+    id: "kc-login"
+- waitForAnimationToEnd
+- assertVisible: "Luis Paredes"
+- assertVisible: "Panel de Coordinación"
+- assertVisible: "Piezas por aprobar"
+- assertVisible: ".*Un precio claro para tus clientes.*"
+- takeScreenshot: coord-panel
+- tapOn: "Aprobar|Aprobaciones"
+- assertVisible: "Aprobaciones"
+- assertVisible: ".*Por aprobar.*"
+- assertVisible: ".*Devueltas.*"
+- assertVisible: ".*Un precio claro para tus clientes.*"
+- takeScreenshot: coord-bandeja
+- tapOn: ".*Un precio claro para tus clientes.*"
+- assertVisible: "Archivo registrado"
+- assertVisible: ".*Programada.*"
+- assertVisible: "Devolver"
+- tapOn:
+    text: "Aprobar"
+    index: 1
+- assertVisible: "Destinos que saldrán"
+- assertVisible: "Confirmar aprobación"
+- takeScreenshot: coord-aprobar
+- tapOn: "Confirmar aprobación"
+- assertVisible: "Decisión guardada."
+- takeScreenshot: coord-decision
+- tapOn: "Calendario"
+- assertVisible: "Semana por horas"
+- assertVisible: "Semana siguiente"
+- assertVisible: ".*(Idea 1 para fijar tu precio|No hay salidas para esta selección|Cada hora agrupa las salidas).*"
+- takeScreenshot: coord-agenda

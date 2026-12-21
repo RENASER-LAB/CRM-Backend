@@ -4,7 +4,7 @@
 use super::error::ErrorSeguimiento;
 use crate::alcance::Alcance;
 use crate::ports::outbound::{ConsultaEmpresa, EstadoEmpresa, LeerMarcasVisibles};
-use kernel::{Acceso, Actor, EmpresaId, MarcasVisibles, Permiso};
+use kernel::{Acceso, Actor, EmpresaId, MarcasVisibles, Permiso, UsuarioId};
 
 /// El estado de la empresa, que tiene que existir (si no, 404). Solo lee, con [`ConsultaEmpresa::estado`]. La usan los dos
 /// lados.
@@ -64,4 +64,22 @@ pub(super) async fn marcas_del_actor(
         Ok(marcas) => Ok(marcas),
         Err(usuario) => Ok(visibles.marcas_visibles(empresa, usuario).await?),
     }
+}
+
+/// Las marcas que ve el asesor al que se asigna una oportunidad: sin asesor, `Todas` (no hay a quién filtrar); si es el propio
+/// actor y no es admin-plataforma, las que ya se leyeron (`del_actor`, sin otro viaje); si no, lo que responde
+/// [`LeerMarcasVisibles::marcas_visibles`] de esa persona. La usa `cambiar_asesor` (028-R7) y viaja en el cambio para que el
+/// almacén la compare con la marca de la oportunidad.
+pub(super) async fn marcas_del_asesor(
+    visibles: &impl LeerMarcasVisibles,
+    actor: &Actor,
+    empresa: EmpresaId,
+    asesor: Option<UsuarioId>,
+    del_actor: &MarcasVisibles,
+) -> Result<MarcasVisibles, ErrorSeguimiento> {
+    Ok(match asesor {
+        None => MarcasVisibles::Todas,
+        Some(a) if actor.usuario == Some(a) && !actor.admin_plataforma => del_actor.clone(),
+        Some(a) => visibles.marcas_visibles(empresa, a).await?,
+    })
 }

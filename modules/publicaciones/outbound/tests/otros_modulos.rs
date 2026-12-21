@@ -577,8 +577,11 @@ use ia_api::{BibliotecaIa, FragmentoEncontrado};
 use publicaciones_application::ports::outbound::BuscarFuentes;
 use publicaciones_outbound::FuentesDeBiblioteca;
 
-/// Lo que se le preguntó a la biblioteca: marca, consulta y límite.
-type Consulta = (Option<MarcaId>, String, u16);
+/// Lo que se le preguntó a la biblioteca: para quién, marca, consulta y límite.
+type Consulta = (UsuarioId, Option<MarcaId>, String, u16);
+
+/// La persona que pidió la publicación: la biblioteca filtra por su rol (spec 025).
+const QUIEN_PIDE: UsuarioId = UsuarioId::desde(Uuid::from_u128(0x9e));
 
 #[derive(Clone, Default)]
 struct BibliotecaFalsa {
@@ -590,6 +593,7 @@ impl BibliotecaIa for BibliotecaFalsa {
     async fn buscar(
         &self,
         _: EmpresaId,
+        destinatario: UsuarioId,
         marca: Option<MarcaId>,
         consulta: &str,
         limite: u16,
@@ -597,7 +601,7 @@ impl BibliotecaIa for BibliotecaFalsa {
         self.consultas
             .lock()
             .unwrap()
-            .push((marca, consulta.to_owned(), limite));
+            .push((destinatario, marca, consulta.to_owned(), limite));
         Ok(vec![FragmentoEncontrado {
             documento: Uuid::from_u128(0xD0C),
             orden: 7,
@@ -618,6 +622,7 @@ async fn buscar_arma_la_consulta_con_tema_y_brief_en_la_marca_y_traduce_los_frag
     let candidatas = a
         .buscar(
             EMPRESA,
+            QUIEN_PIDE,
             MARCA,
             " Cómo fijar tu precio ",
             Some("  para emprendedores "),
@@ -627,6 +632,7 @@ async fn buscar_arma_la_consulta_con_tema_y_brief_en_la_marca_y_traduce_los_frag
     assert_eq!(
         b.consultas.lock().unwrap().as_slice(),
         [(
+            QUIEN_PIDE,
             Some(MARCA),
             "Cómo fijar tu precio para emprendedores".to_owned(),
             10
@@ -649,8 +655,10 @@ async fn buscar_arma_la_consulta_con_tema_y_brief_en_la_marca_y_traduce_los_frag
         )
     );
     // Sin brief, la consulta es solo el tema.
-    a.buscar(EMPRESA, MARCA, "Precios", None).await.unwrap();
-    assert_eq!(b.consultas.lock().unwrap()[1].1, "Precios");
+    a.buscar(EMPRESA, QUIEN_PIDE, MARCA, "Precios", None)
+        .await
+        .unwrap();
+    assert_eq!(b.consultas.lock().unwrap()[1].2, "Precios");
 }
 
 #[tokio::test]

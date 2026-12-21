@@ -1045,11 +1045,11 @@ async fn los_asesores_los_lee_quien_ve_y_vienen_de_la_api_de_usuarios() {
     // Aceptación: 017-A40
     let m = Mundo::nuevo();
     let q = consultas(&m);
-    let v = q.asesores(&solo_ve(LUIS), EMPRESA).await.unwrap();
+    let v = q.asesores(&solo_ve(LUIS), EMPRESA, None).await.unwrap();
     assert_eq!(v.iter().map(|a| a.id).collect::<Vec<_>>(), vec![ANA, LUIS]);
     let sin = actor(LUIS, &[Permiso::PersonasVer]);
     assert_eq!(
-        q.asesores(&sin, EMPRESA).await.unwrap_err(),
+        q.asesores(&sin, EMPRESA, None).await.unwrap_err(),
         ErrorChats::SinPermiso
     );
     let ajena = Actor {
@@ -1058,7 +1058,7 @@ async fn los_asesores_los_lee_quien_ve_y_vienen_de_la_api_de_usuarios() {
         membresias: vec![],
     };
     assert_eq!(
-        q.asesores(&ajena, EMPRESA).await.unwrap_err(),
+        q.asesores(&ajena, EMPRESA, None).await.unwrap_err(),
         ErrorChats::EmpresaNoExiste
     );
 }
@@ -1361,4 +1361,134 @@ async fn lo_de_su_marca_un_numero_sin_marca_y_quien_ve_todas_siguen_funcionando(
     // Quien ve todas (Luis, sin marcas asignadas) toma el de la B.
     let b = m.chat_en(LINEA_B, EstadoConversacion::Esperando, None, None);
     assert!(c.tomar(&atiende(LUIS), EMPRESA, b).await.is_ok());
+}
+
+// Asignar solo a quien ve la marca (spec 028, 028-R7)
+
+/// Luis ve todas las marcas y Ana solo la B; el chat de Luis es del número `LINEA`, de la marca A.
+fn chat_de_a_para_quien_no_ve_a() -> (Mundo, ConversacionId) {
+    let m = con_marcas();
+    m.ve_solo(ANA, &[MARCA_B]);
+    let chat = m.chat(EstadoConversacion::Equipo, Some(LUIS), Some(ahora()));
+    (m, chat)
+}
+
+#[tokio::test]
+async fn pasar_a_quien_no_ve_la_marca_del_chat_da_422_en_a_y_no_cambia_nada() {
+    // Aceptación: 028-R7, 028-A11
+    // Seguridad: no se le deja a alguien un chat que recibe como 404 al abrirlo
+    let (m, chat) = chat_de_a_para_quien_no_ve_a();
+    let pasar = PasarChat {
+        a: ANA,
+        nota: "te lo paso".into(),
+    };
+    let e = comandos(&m)
+        .pasar(&atiende(LUIS), EMPRESA, chat, pasar)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, ErrorChats::DatoInvalido(ref d) if d.campo == "a"),
+        "{e:?}"
+    );
+    assert_eq!(m.leer(chat).asesor(), Some(LUIS));
+    m.con(|d| assert!(d.pases.is_empty() && d.auditoria.is_empty()));
+}
+
+#[tokio::test]
+async fn pasar_a_quien_ve_la_marca_o_en_un_numero_sin_marca_sigue_andando() {
+    // Aceptación: 028-A11
+    let (m, chat) = chat_de_a_para_quien_no_ve_a();
+    let c = comandos(&m);
+    // Con la marca A asignada a Ana, sí.
+    m.ve_solo(ANA, &[MARCA_A]);
+    let pasar = |a| PasarChat { a, nota: "x".into() };
+    assert_eq!(
+        c.pasar(&atiende(LUIS), EMPRESA, chat, pasar(ANA))
+            .await
+            .unwrap()
+            .asesor,
+        Some(ANA)
+    );
+    // Un número sin marca no pregunta qué ve el destinatario.
+    let libre = m.chat_en(
+        CanalId::desde(Uuid::from_u128(0x99)),
+        EstadoConversacion::Equipo,
+        Some(LUIS),
+        None,
+    );
+    m.ve_solo(ANA, &[MARCA_B]);
+    let preguntas = m.con(|d| d.preguntas_de_marcas);
+    assert!(c.pasar(&atiende(LUIS), EMPRESA, libre, pasar(ANA)).await.is_ok());
+    assert_eq!(m.con(|d| d.preguntas_de_marcas), preguntas);
+}
+
+#[tokio::test]
+async fn los_asesores_de_un_chat_son_solo_quienes_ven_su_marca() {
+    // Aceptación: 028-R7, 028-A11
+    // Seguridad: la lista que arma el selector de «pasar» no ofrece a quien recibiría el chat como 404
+    let (m, chat) = chat_de_a_para_quien_no_ve_a();
+    let q = consultas(&m);
+    let ids =
+        |v: Vec<conversaciones_application::AsesorVista>| v.into_iter().map(|a| a.id).collect::<Vec<_>>();
+    // Ana ve solo la B, Luis ve todas: del chat de la A solo se ofrece a Luis. Sin `chat`, a las dos personas.
+    assert_eq!(
+        ids(q.asesores(&solo_ve(LUIS), EMPRESA, Some(chat)).await.unwrap()),
+        vec![LUIS]
+    );
+    assert_eq!(
+        ids(q.asesores(&solo_ve(LUIS), EMPRESA, None).await.unwrap()),
+        vec![ANA, LUIS]
+    );
+    // Con la marca A asignada, también a Ana.
+    m.ve_solo(ANA, &[MARCA_A]);
+    assert_eq!(
+        ids(q.asesores(&solo_ve(LUIS), EMPRESA, Some(chat)).await.unwrap()),
+        vec![ANA, LUIS]
+    );
+}
+
+#[tokio::test]
+async fn los_asesores_de_un_chat_sin_marca_son_todos_y_sin_preguntar() {
+    // Aceptación: 028-A11
+    let (m, _) = chat_de_a_para_quien_no_ve_a();
+    let libre = m.chat_en(
+        CanalId::desde(Uuid::from_u128(0x99)),
+        EstadoConversacion::Equipo,
+        Some(LUIS),
+        None,
+    );
+    let preguntas = m.con(|d| d.preguntas_de_marcas);
+    let v = consultas(&m)
+        .asesores(&solo_ve(LUIS), EMPRESA, Some(libre))
+        .await
+        .unwrap();
+    assert_eq!(v.len(), 2);
+    // Solo se preguntó por las marcas del actor (Luis), no por las de cada asesor.
+    assert_eq!(m.con(|d| d.preguntas_de_marcas), preguntas + 1);
+}
+
+#[tokio::test]
+async fn los_asesores_de_un_chat_de_otra_marca_o_que_no_existe_dan_404() {
+    // Aceptación: 028-A11
+    // Seguridad: la lista de un chat que el actor no ve no revela que existe ni a quién se le podría pasar
+    let (m, chat) = chat_de_a_para_quien_no_ve_a();
+    let q = consultas(&m);
+    // Ana ve solo la B: el chat de la A no existe para ella; uno inventado, tampoco.
+    assert_eq!(
+        q.asesores(&solo_ve(ANA), EMPRESA, Some(chat)).await.unwrap_err(),
+        ErrorChats::NoExiste
+    );
+    let inventado = ConversacionId::desde(Uuid::from_u128(0xDEAD));
+    assert_eq!(
+        q.asesores(&solo_ve(LUIS), EMPRESA, Some(inventado))
+            .await
+            .unwrap_err(),
+        ErrorChats::NoExiste
+    );
+    // Sin `chats:ver`, ni se mira el chat.
+    let sin = actor(LUIS, &[Permiso::PersonasVer]);
+    assert_eq!(
+        q.asesores(&sin, EMPRESA, Some(chat)).await.unwrap_err(),
+        ErrorChats::SinPermiso
+    );
 }

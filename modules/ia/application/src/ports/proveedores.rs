@@ -3,7 +3,8 @@
 //! pruebas del caso de uso, dobles con el mismo contrato (LSP). Hablan con los tipos de `ia-api` y no conocen a Rig ni a
 //! reqwest (ARCH-01).
 
-use ia_api::{ErrorIa, ImagenGenerada, PedidoImagen, PedidoTexto, RespuestaTexto};
+use ia_api::{Consumo, ErrorIa, ImagenGenerada, PedidoImagen, PedidoTexto, RespuestaTexto};
+use ia_domain::Embedding;
 use std::future::Future;
 use time::OffsetDateTime;
 
@@ -73,6 +74,25 @@ pub trait ProveedorImagen: Send + Sync {
         destino: &Destino,
         pedido: &PedidoImagen,
     ) -> impl Future<Output = Result<ImagenGenerada, ErrorProveedor>> + Send;
+}
+
+/// Los vectores de unos textos, en el mismo orden, con su consumo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VectoresCalculados {
+    pub vectores: Vec<Embedding>,
+    pub consumo: Consumo,
+}
+
+/// Volver vectores unos textos (embeddings, spec 025). Lo implementa el adaptador de Rig con la clave de API de OpenAI; en
+/// pruebas, un doble con vectores deterministas.
+pub trait ProveedorEmbeddings: Send + Sync {
+    /// Un vector por texto, en el mismo orden, con el modelo del `destino`. Cada vector ya viene validado
+    /// ([`Embedding`]): si el proveedor devuelve otra dimensión, es [`ErrorProveedor::SalidaInvalida`].
+    fn embeber(
+        &self,
+        destino: &Destino,
+        textos: &[String],
+    ) -> impl Future<Output = Result<VectoresCalculados, ErrorProveedor>> + Send;
 }
 
 #[cfg(test)]

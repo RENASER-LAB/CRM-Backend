@@ -26,15 +26,30 @@ impl<R: LeerRegistro, B: LeerBytes> LeerArchivo for ServicioConsultasArchivos<R,
         empresa: EmpresaId,
         id: ArchivoId,
     ) -> Result<Option<ContenidoArchivo>, ErrorAlmacen> {
+        Ok(self
+            .leer_con_huella(empresa, id)
+            .await?
+            .map(|(contenido, _)| contenido))
+    }
+
+    /// Recupera la huella del registro que identifica los bytes en el almacén de esta empresa.
+    async fn leer_con_huella(
+        &self,
+        empresa: EmpresaId,
+        id: ArchivoId,
+    ) -> Result<Option<(ContenidoArchivo, String)>, ErrorAlmacen> {
         let Some(vista) = self.registros.por_id(empresa, id).await? else {
             return Ok(None);
         };
         let bytes = self.almacen.leer(empresa, &vista.huella).await?.ok_or_else(|| {
             ErrorAlmacen::Interno(format!("el archivo {id} no tiene sus bytes en el almacén"))
         })?;
-        Ok(Some(ContenidoArchivo {
-            bytes,
-            tipo_mime: vista.tipo.como_texto().to_owned(),
-        }))
+        Ok(Some((
+            ContenidoArchivo {
+                bytes,
+                tipo_mime: vista.tipo.como_texto().to_owned(),
+            },
+            vista.huella.como_texto().to_owned(),
+        )))
     }
 }

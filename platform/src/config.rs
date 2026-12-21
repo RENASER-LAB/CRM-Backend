@@ -1,12 +1,14 @@
 //! Configuración del servicio, leída una sola vez de las variables de entorno al arrancar.
 
+mod dominios;
+pub use dominios::DominiosLocales;
+mod meta_local;
 mod studios;
-
 use axum::http::HeaderValue;
+pub use meta_local::MetaLocal;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
-
 pub use studios::Studios;
 
 /// Lo que el servicio necesita para arrancar. Los secretos (la URL de la base) nunca se imprimen.
@@ -31,8 +33,64 @@ pub struct Config {
     pub ofertas: Ofertas,
     /// Las invitaciones (spec 013, pieza B): la cuenta de servicio de Keycloak y la dirección del frontend.
     pub invitaciones: Invitaciones,
+    /// El trabajador que publica lo aprobado (spec 023). En pausa por defecto.
+    pub publicar: Publicar,
+    /// Campañas y el receptor de registro de las landings (spec 024).
+    pub captacion: Captacion,
+    /// Los vectores de los documentos de la IA (spec 025).
+    pub embeddings: Embeddings,
     /// Studios (spec 041): producciones de video. El trabajador está apagado por defecto.
     pub studios: Studios,
+}
+
+/// Lo que configura el receptor de registro y la marca de prueba (spec 024, plan §9 y §13). Todo es opcional:
+/// `CRM_CLAVE_MARCA_PRUEBA` (la clave HMAC de la marca de prueba, de al menos 32 caracteres; sin ella cada proceso usa una al
+/// azar y las marcas no sirven entre servicios ni tras reiniciar), `CRM_CABECERA_IP` (la cabecera del proxy de donde sale la IP
+/// del consentimiento, por ejemplo `x-forwarded-for`; sin ella no se guarda IP), `CRM_REGISTROS_A_LA_VEZ` (5),
+/// `CRM_REGISTROS_POR_MINUTO` (120 pedidos: 60 personas, parcial y completo) y `CRM_SALIDA_INTERVALO_MS` (cada cuánto mira la
+/// cola de salida el trabajador: 10 000; 0 lo apaga).
+#[derive(Clone)]
+pub struct Captacion {
+    pub dominios: Option<DominiosLocales>,
+    pub meta: Option<MetaLocal>,
+    /// Diseñador de ensayo en memoria. Solo se admite en la interfaz de bucle local.
+    pub generador_local: bool,
+    pub render: Option<(String, Duration)>,
+    pub clave_prueba: Option<String>,
+    pub cabecera_ip: Option<String>,
+    pub registros_a_la_vez: u32,
+    pub registros_por_minuto: u32,
+    pub intervalo_salida: Option<Duration>,
+}
+
+impl std::fmt::Debug for Captacion {
+    /// Sin la clave.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Captacion")
+            .field("generador_local", &self.generador_local)
+            .field("clave_prueba", &self.clave_prueba.as_ref().map(|_| "***"))
+            .field("cabecera_ip", &self.cabecera_ip)
+            .field("registros_a_la_vez", &self.registros_a_la_vez)
+            .field("registros_por_minuto", &self.registros_por_minuto)
+            .field("intervalo_salida", &self.intervalo_salida)
+            .finish()
+    }
+}
+
+impl Default for Captacion {
+    fn default() -> Self {
+        Self {
+            dominios: None,
+            meta: None,
+            generador_local: false,
+            render: None,
+            clave_prueba: None,
+            cabecera_ip: None,
+            registros_a_la_vez: 5,
+            registros_por_minuto: 120,
+            intervalo_salida: Some(Duration::from_millis(10_000)),
+        }
+    }
 }
 
 /// El trabajo que vence las ofertas de la lista de espera y ofrece el cupo al siguiente (spec 020, 020-E12). Encendido por
@@ -42,6 +100,52 @@ pub struct Config {
 pub struct Ofertas {
     pub encendido: bool,
     pub intervalo: Duration,
+}
+
+/// El trabajador que publica lo aprobado (spec 023). Solo hay dos modos: `simulado` (el simulador local, sin red) y `pausado`
+/// (no sale nada y la cola se conserva). Publicar en Meta o TikTok reales no existe en esta fase: un modo `en_vivo` o cualquier
+/// otro no arranca (023-R13, regla «nunca probar en producción»).
+#[derive(Debug, Clone)]
+pub struct Publicar {
+    /// `simulado` o `pausado`.
+    pub modo: ModoPublicar,
+    /// Descanso entre vueltas; al menos 1 ms.
+    pub intervalo: Duration,
+    /// Cuántos destinos publica, verifica y mide como máximo por vuelta; al menos 1.
+    pub por_vuelta: u16,
+    /// Cuánto se reserva un destino tomado; al menos 1 s.
+    pub arriendo: Duration,
+    /// Intentos en total por destino; al menos 1.
+    pub max_intentos: u16,
+    /// Cuánto se espera antes de verificar lo incierto.
+    pub espera_verificar: Duration,
+    /// Tiempo máximo de cada llamada a la red; menor que el arriendo.
+    pub tiempo_red: Duration,
+    /// Fallos provocados del simulador, en JSON por cuenta (solo para pruebas locales y el E2E). Vacío: ninguno.
+    pub fallas_simuladas: String,
+}
+
+/// Los dos modos del trabajador de publicar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModoPublicar {
+    Simulado,
+    Pausado,
+}
+
+/// Los vectores de los documentos (spec 025): si corre el trabajador que los calcula, la carpeta con las claves de API de
+/// las conexiones (`conexiones_ia.secreto_ref` nombra un archivo de ahí; nunca van a la base), el tiempo máximo de cada
+/// llamada y, solo en pruebas locales, la dirección del servidor falso que reemplaza a OpenAI.
+#[derive(Debug, Clone)]
+pub struct Embeddings {
+    /// `CRM_EMBEDDINGS_ENCENDIDO` (`true` por defecto): sin el trabajador, los documentos quedan `procesando`.
+    pub encendido: bool,
+    /// `CRM_IA_CLAVES`: la carpeta de las claves de API (permisos 0600). Por defecto `./claves-ia`.
+    pub dir_claves: PathBuf,
+    /// `CRM_EMBEDDINGS_TIEMPO_S`: de 1 a 30 s por llamada (30 s por defecto, Q11).
+    pub tiempo: Duration,
+    /// `CRM_EMBEDDINGS_URL`: reemplaza a `https://api.openai.com/v1`. Solo para pruebas locales y el E2E: `http` en esta
+    /// máquina. Sin ella (lo normal) va a OpenAI.
+    pub url: Option<String>,
 }
 
 /// Cómo hablar con Keycloak para validar tokens. Las cuatro variables son obligatorias: sin login no se arranca.
@@ -216,6 +320,8 @@ const TRABAJOS_POR_VUELTA_POR_DEFECTO: u16 = 3;
 const ESPERA_SIN_CUPO_S_POR_DEFECTO: u64 = 3600;
 /// Cada cuánto mira las colas el trabajo de ofertas: un minuto, poco al lado de una oferta de 12 horas.
 const INTERVALO_OFERTAS_MS_POR_DEFECTO: u64 = 60_000;
+const MAX_TIEMPO_EMBEDDINGS_S: u64 = 30;
+const DIR_CLAVES_POR_DEFECTO: &str = "./claves-ia";
 /// Los únicos comienzos que acepta `CRM_TEXTO_CHATGPT_URL`: texto sin TLS, solo hacia esta máquina. Así la variable no
 /// puede mandar el token de la sesión de ChatGPT a un servidor ajeno.
 /// Hosts de esta máquina que acepta `CRM_TEXTO_CHATGPT_URL`, tal como los deja el parser de URL (el IPv6 entre corchetes).
@@ -265,9 +371,22 @@ impl Config {
         if intervalo_ms == 0 {
             return Err(ErrorConfig::Invalida("CRM_ROLES_BASE_INTERVALO_MS", "0".into()));
         }
-        let direccion = direccion
+        let direccion: SocketAddr = direccion
             .parse()
             .map_err(|_| ErrorConfig::Invalida("CRM_DIRECCION", direccion))?;
+        let mut captacion = Self::leer_captacion(&var, direccion)?;
+        let agente = Self::leer_agente(&var)?;
+        if captacion.generador_local {
+            // El navegador de páginas puede correr separado del render de publicaciones.
+            let paginas = numero_o(&var, "CRM_RENDER_PAGINAS_URL", agente.render_url.clone())?;
+            captacion.render = Some((paginas, agente.render_tiempo));
+        }
+        if captacion.generador_local && !direccion.ip().is_loopback() {
+            return Err(ErrorConfig::Invalida(
+                "CRM_GENERADOR_LOCAL",
+                "requiere una dirección de bucle local".into(),
+            ));
+        }
         Ok(Self {
             direccion,
             url_bd,
@@ -278,10 +397,89 @@ impl Config {
             keycloak,
             origenes_cors: origenes_cors(var("CRM_ORIGENES_CORS"))?,
             smtp,
-            agente: Self::leer_agente(&var)?,
+            agente,
             ofertas: Self::leer_ofertas(&var)?,
+            publicar: Self::leer_publicar(&var)?,
             invitaciones: Self::leer_invitaciones(&var)?,
+            captacion,
+            embeddings: Self::leer_embeddings(&var)?,
             studios: Studios::leer(&var)?,
+        })
+    }
+
+    /// Lee [`Captacion`]: la clave de la marca de prueba (al menos 32 caracteres), la cabecera de la IP (un nombre de cabecera
+    /// válido) y los topes (mayores que 0); el intervalo de la cola de salida en 0 la apaga.
+    fn leer_captacion(
+        var: &impl Fn(&str) -> Option<String>,
+        direccion: SocketAddr,
+    ) -> Result<Captacion, ErrorConfig> {
+        let no_vacia = |c: &str| var(c).filter(|v| !v.trim().is_empty());
+        let clave_prueba = no_vacia("CRM_CLAVE_MARCA_PRUEBA");
+        if clave_prueba.as_ref().is_some_and(|c| c.chars().count() < 32) {
+            return Err(ErrorConfig::Invalida(
+                "CRM_CLAVE_MARCA_PRUEBA",
+                "(de menos de 32 caracteres)".into(),
+            ));
+        }
+        let cabecera_ip = no_vacia("CRM_CABECERA_IP").map(|c| c.trim().to_ascii_lowercase());
+        if let Some(c) = &cabecera_ip
+            && axum::http::HeaderName::from_bytes(c.as_bytes()).is_err()
+        {
+            return Err(ErrorConfig::Invalida("CRM_CABECERA_IP", c.clone()));
+        }
+        let por_defecto = Captacion::default();
+        let registros_a_la_vez: u32 =
+            numero_o(var, "CRM_REGISTROS_A_LA_VEZ", por_defecto.registros_a_la_vez)?;
+        let registros_por_minuto: u32 =
+            numero_o(var, "CRM_REGISTROS_POR_MINUTO", por_defecto.registros_por_minuto)?;
+        if registros_a_la_vez == 0 || registros_por_minuto == 0 {
+            return Err(ErrorConfig::Invalida("CRM_REGISTROS_A_LA_VEZ", "0".into()));
+        }
+        let intervalo_ms: u64 = numero_o(var, "CRM_SALIDA_INTERVALO_MS", 10_000)?;
+        Ok(Captacion {
+            dominios: var("CRM_DOMINIOS_LOCALES")
+                .map(|v| DominiosLocales::leer(&v, direccion))
+                .transpose()?,
+            meta: MetaLocal::leer(var, direccion)?,
+            render: None,
+            generador_local: bandera(var, "CRM_GENERADOR_LOCAL", false)?,
+            clave_prueba,
+            cabecera_ip,
+            registros_a_la_vez,
+            registros_por_minuto,
+            intervalo_salida: (intervalo_ms > 0).then(|| Duration::from_millis(intervalo_ms)),
+        })
+    }
+
+    /// Lee las `CRM_EMBEDDINGS_*` y `CRM_IA_CLAVES` (ver [`Embeddings`]), todas con valor por defecto. Aplica el máximo de Q11
+    /// y exige una dirección de prueba de esta máquina ([`es_de_esta_maquina`]) para evitar enviar la clave a terceros.
+    fn leer_embeddings(var: &impl Fn(&str) -> Option<String>) -> Result<Embeddings, ErrorConfig> {
+        let encendido = match var("CRM_EMBEDDINGS_ENCENDIDO").as_deref().map(str::trim) {
+            None | Some("") | Some("true" | "1") => true,
+            Some("false" | "0") => false,
+            Some(otro) => return Err(ErrorConfig::Invalida("CRM_EMBEDDINGS_ENCENDIDO", otro.to_owned())),
+        };
+        let segundos: u64 = numero_o(var, "CRM_EMBEDDINGS_TIEMPO_S", MAX_TIEMPO_EMBEDDINGS_S)?;
+        if !(1..=MAX_TIEMPO_EMBEDDINGS_S).contains(&segundos) {
+            return Err(ErrorConfig::Invalida(
+                "CRM_EMBEDDINGS_TIEMPO_S",
+                format!("debe estar entre 1 y {MAX_TIEMPO_EMBEDDINGS_S} segundos"),
+            ));
+        }
+        let url = var("CRM_EMBEDDINGS_URL").filter(|u| !u.trim().is_empty());
+        if let Some(u) = &url
+            && !es_de_esta_maquina(u)
+        {
+            return Err(ErrorConfig::Invalida(
+                "CRM_EMBEDDINGS_URL",
+                "debe ser http en esta máquina (127.0.0.1, localhost o [::1])".into(),
+            ));
+        }
+        Ok(Embeddings {
+            encendido,
+            dir_claves: numero_o(var, "CRM_IA_CLAVES", PathBuf::from(DIR_CLAVES_POR_DEFECTO))?,
+            tiempo: Duration::from_secs(segundos),
+            url,
         })
     }
 
@@ -439,6 +637,86 @@ impl Config {
     }
 }
 
+/// Valores por defecto del trabajador de publicar (spec 023): en pausa hasta que se pida el simulador; una vuelta cada 30 s;
+/// arriendo de 2 min y 30 s por llamada a la red; 3 intentos y 5 min antes de verificar (P7-A, como n8n).
+const PUBLICAR_INTERVALO_MS_POR_DEFECTO: u64 = 30_000;
+const PUBLICAR_POR_VUELTA_POR_DEFECTO: u16 = 5;
+const PUBLICAR_ARRIENDO_S_POR_DEFECTO: u64 = 120;
+const PUBLICAR_MAX_INTENTOS_POR_DEFECTO: u16 = 3;
+const PUBLICAR_ESPERA_VERIFICAR_S_POR_DEFECTO: u64 = 300;
+const PUBLICAR_TIEMPO_RED_S_POR_DEFECTO: u64 = 30;
+
+impl Config {
+    /// Lee el trabajador de publicar: `CRM_PUBLICAR_MODO` (`simulado` o `pausado`, por defecto `pausado`; cualquier otro, también
+    /// `en_vivo`, no arranca), `CRM_PUBLICAR_INTERVALO_MS`, `CRM_PUBLICAR_POR_VUELTA`, `CRM_PUBLICAR_ARRIENDO_S`,
+    /// `CRM_PUBLICAR_MAX_INTENTOS`, `CRM_PUBLICAR_ESPERA_VERIFICAR_S`, `CRM_PUBLICAR_TIEMPO_RED_S` y `CRM_PUBLICAR_FALLAS_SIMULADAS`.
+    /// Rechaza ceros donde no sirven y un tiempo de red que no quepa en el arriendo.
+    fn leer_publicar(var: &impl Fn(&str) -> Option<String>) -> Result<Publicar, ErrorConfig> {
+        let modo = match var("CRM_PUBLICAR_MODO").as_deref() {
+            None | Some("pausado") => ModoPublicar::Pausado,
+            Some("simulado") => ModoPublicar::Simulado,
+            Some(otro) => {
+                return Err(ErrorConfig::Invalida(
+                    "CRM_PUBLICAR_MODO",
+                    format!(
+                        "«{otro}» no existe: usa simulado o pausado (publicar en Meta o TikTok reales necesita la aprobación del dueño)"
+                    ),
+                ));
+            }
+        };
+        let intervalo_ms: u64 = numero_o(
+            var,
+            "CRM_PUBLICAR_INTERVALO_MS",
+            PUBLICAR_INTERVALO_MS_POR_DEFECTO,
+        )?;
+        let por_vuelta: u16 = numero_o(var, "CRM_PUBLICAR_POR_VUELTA", PUBLICAR_POR_VUELTA_POR_DEFECTO)?;
+        let arriendo_s: u64 = numero_o(var, "CRM_PUBLICAR_ARRIENDO_S", PUBLICAR_ARRIENDO_S_POR_DEFECTO)?;
+        let max_intentos: u16 = numero_o(
+            var,
+            "CRM_PUBLICAR_MAX_INTENTOS",
+            PUBLICAR_MAX_INTENTOS_POR_DEFECTO,
+        )?;
+        let tiempo_red_s: u64 = numero_o(
+            var,
+            "CRM_PUBLICAR_TIEMPO_RED_S",
+            PUBLICAR_TIEMPO_RED_S_POR_DEFECTO,
+        )?;
+        for (clave, es_cero) in [
+            ("CRM_PUBLICAR_INTERVALO_MS", intervalo_ms == 0),
+            ("CRM_PUBLICAR_POR_VUELTA", por_vuelta == 0),
+            ("CRM_PUBLICAR_ARRIENDO_S", arriendo_s == 0),
+            ("CRM_PUBLICAR_MAX_INTENTOS", max_intentos == 0),
+            ("CRM_PUBLICAR_TIEMPO_RED_S", tiempo_red_s == 0),
+        ] {
+            if es_cero {
+                return Err(ErrorConfig::Invalida(clave, "0".into()));
+            }
+        }
+        if tiempo_red_s >= arriendo_s {
+            return Err(ErrorConfig::Invalida(
+                "CRM_PUBLICAR_TIEMPO_RED_S",
+                format!(
+                    "{tiempo_red_s} s no cabe en el arriendo de {arriendo_s} s (CRM_PUBLICAR_ARRIENDO_S)"
+                ),
+            ));
+        }
+        Ok(Publicar {
+            modo,
+            intervalo: Duration::from_millis(intervalo_ms),
+            por_vuelta,
+            arriendo: Duration::from_secs(arriendo_s),
+            max_intentos,
+            espera_verificar: Duration::from_secs(numero_o(
+                var,
+                "CRM_PUBLICAR_ESPERA_VERIFICAR_S",
+                PUBLICAR_ESPERA_VERIFICAR_S_POR_DEFECTO,
+            )?),
+            tiempo_red: Duration::from_secs(tiempo_red_s),
+            fallas_simuladas: var("CRM_PUBLICAR_FALLAS_SIMULADAS").unwrap_or_default(),
+        })
+    }
+}
+
 /// Lee `CRM_ORIGENES_CORS`, separados por comas. Cada uno tiene que ser `http://` o `https://` y nunca `*`: con login,
 /// abrir la API a cualquier origen no es aceptable. Sin la variable, la lista queda vacía.
 fn origenes_cors(valor: Option<String>) -> Result<Vec<HeaderValue>, ErrorConfig> {
@@ -490,7 +768,7 @@ fn numero_o<T: std::str::FromStr>(
 
 /// Si `url` es http hacia esta máquina: la analiza con el parser de URL (no por prefijo) y exige esquema http, host de
 /// [`TEXTO_URL_SOLO_ESTA_MAQUINA`] y nada de usuario ni clave. Así el token de la sesión de ChatGPT no sale a otro
-/// servidor. La usa la lectura de `CRM_TEXTO_CHATGPT_URL`.
+/// servidor. La usan las lecturas de `CRM_TEXTO_CHATGPT_URL` y de `CRM_EMBEDDINGS_URL`.
 fn es_de_esta_maquina(url: &str) -> bool {
     reqwest::Url::parse(url).is_ok_and(|u| {
         u.scheme() == "http"
@@ -531,6 +809,111 @@ mod pruebas {
             }
         }
         move |k| vars.get(k).cloned()
+    }
+
+    /// Solo el generador de ensayo lee el servidor de páginas. El cliente verifica el origen local.
+    #[test]
+    fn separa_el_navegador_de_paginas_del_render_de_publicaciones() {
+        let local = ("CRM_GENERADOR_LOCAL", "true");
+        let paginas = ("CRM_RENDER_PAGINAS_URL", "http://127.0.0.1:38936");
+        assert!(Config::leer(con(&[paginas])).unwrap().captacion.render.is_none());
+        let base = Config::leer(con(&[local])).unwrap();
+        assert_eq!(base.captacion.render.unwrap().0, base.agente.render_url);
+        let separado = Config::leer(con(&[local, paginas])).unwrap();
+        assert_eq!(separado.captacion.render.unwrap().0, paginas.1);
+        assert_eq!(separado.agente.render_url, base.agente.render_url);
+    }
+
+    /// La configuración general protege tanto al proveedor como a las rutas públicas del ensayo.
+    // Aceptación: 032-R4
+    // Seguridad: nunca permitir una URL de red, la escucha externa ni un secreto en el diagnóstico.
+    #[test]
+    fn limita_meta_a_un_puerto_local() {
+        let mut vars = vec![
+            ("CRM_META_PUERTO_LOCAL", "9000"),
+            ("CRM_META_TOKEN_LOCAL", "token-de-prueba"),
+            ("CRM_META_FIRMA_LOCAL", "firma-de-prueba"),
+            ("CRM_META_VERIFICACION_LOCAL", "reto-de-prueba"),
+        ];
+        assert!(Config::leer(con(&[])).unwrap().captacion.meta.is_none());
+        assert!(Config::leer(con(&vars[..3])).is_err());
+        let c = Config::leer(con(&vars)).unwrap().captacion;
+        assert!(!format!("{c:?}").contains("-de-prueba"));
+        let local = c.meta.unwrap();
+        assert_eq!(local.base(), "http://127.0.0.1:9000");
+        assert_eq!(local.lectura, Some(Duration::from_secs(1800)));
+        vars.push(("CRM_META_LECTURA_S", "-"));
+        assert!(
+            Config::leer(con(&vars))
+                .unwrap()
+                .captacion
+                .meta
+                .unwrap()
+                .lectura
+                .is_none()
+        );
+        for par in [
+            ("CRM_DIRECCION", "0.0.0.0:3700"),
+            ("CRM_META_PUERTO_LOCAL", "0"),
+            ("CRM_META_PUERTO_LOCAL", "https://example.test"),
+            ("CRM_META_LECTURA_S", "0"),
+        ] {
+            vars.push(par);
+            assert!(Config::leer(con(&vars)).is_err());
+            vars.pop();
+        }
+    }
+
+    #[test]
+    fn el_receptor_de_registro_lee_su_clave_su_cabecera_y_sus_topes() {
+        let c = Config::leer(con(&[])).unwrap().captacion;
+        assert_eq!(
+            (c.clave_prueba, c.registros_a_la_vez, c.registros_por_minuto),
+            (None, 5, 120)
+        );
+        let c = Config::leer(con(&[
+            ("CRM_CLAVE_MARCA_PRUEBA", &"k".repeat(32)),
+            ("CRM_CABECERA_IP", "X-Forwarded-For"),
+            ("CRM_SALIDA_INTERVALO_MS", "0"),
+        ]))
+        .unwrap()
+        .captacion;
+        assert_eq!(c.cabecera_ip.as_deref(), Some("x-forwarded-for"));
+        assert_eq!(c.intervalo_salida, None);
+        assert!(!format!("{c:?}").contains("kkkk"), "la clave no se imprime");
+        assert!(Config::leer(con(&[("CRM_CLAVE_MARCA_PRUEBA", "corta")])).is_err());
+        assert!(Config::leer(con(&[("CRM_CABECERA_IP", "no valida")])).is_err());
+        assert!(Config::leer(con(&[("CRM_REGISTROS_POR_MINUTO", "0")])).is_err());
+    }
+
+    // Aceptación: 023-R13 — el modo en vivo no existe: no arranca, con un error que lo dice.
+    #[test]
+    fn publicar_solo_acepta_simulado_o_pausado_y_nace_en_pausa() {
+        assert_eq!(
+            Config::leer(con(&[])).unwrap().publicar.modo,
+            ModoPublicar::Pausado
+        );
+        let simulado = Config::leer(con(&[("CRM_PUBLICAR_MODO", "simulado")])).unwrap();
+        assert_eq!(simulado.publicar.modo, ModoPublicar::Simulado);
+        for malo in ["en_vivo", "real", "SIMULADO"] {
+            let e = Config::leer(con(&[("CRM_PUBLICAR_MODO", malo)])).err().unwrap();
+            assert!(e.to_string().contains("usa simulado o pausado"), "{malo}: {e}");
+        }
+    }
+
+    #[test]
+    fn publicar_rechaza_ceros_y_un_tiempo_de_red_que_no_cabe_en_el_arriendo() {
+        for clave in [
+            "CRM_PUBLICAR_POR_VUELTA",
+            "CRM_PUBLICAR_MAX_INTENTOS",
+            "CRM_PUBLICAR_ARRIENDO_S",
+        ] {
+            assert!(Config::leer(con(&[(clave, "0")])).is_err(), "{clave}");
+        }
+        let e = Config::leer(con(&[("CRM_PUBLICAR_TIEMPO_RED_S", "120")]))
+            .err()
+            .unwrap();
+        assert!(e.to_string().contains("arriendo"), "{e}");
     }
 
     // Aceptación: 013-R8
@@ -918,5 +1301,54 @@ mod pruebas {
         ]))
         .unwrap();
         assert_eq!((ok.agente.laminas_min, ok.agente.laminas_max), (5, 5));
+    }
+
+    #[test]
+    fn el_tiempo_de_embeddings_no_puede_superar_los_treinta_segundos() {
+        // Aceptación: 025-R3
+        // El tope de Q11 evita que la espera del proveedor sobrepase el arriendo del trabajador (#75).
+        let clave = "CRM_EMBEDDINGS_TIEMPO_S";
+        for (valor, segundos) in [("1", 1), ("30", 30)] {
+            let c = Config::leer(con(&[(clave, valor)])).unwrap();
+            assert_eq!(c.embeddings.tiempo, Duration::from_secs(segundos));
+        }
+        for valor in ["0", "150", "31"] {
+            let r = Config::leer(con(&[(clave, valor)]));
+            assert!(
+                matches!(r, Err(ErrorConfig::Invalida(c, _)) if c == clave),
+                "se aceptó {clave}={valor}"
+            );
+        }
+    }
+
+    #[test]
+    fn los_vectores_traen_valores_seguros_y_la_direccion_de_prueba_solo_puede_ser_de_esta_maquina() {
+        // Seguridad: la clave de API no puede salir a un servidor ajeno por CRM_EMBEDDINGS_URL (spec 025).
+        let por_defecto = Config::leer(con(&[])).unwrap().embeddings;
+        assert!(por_defecto.encendido);
+        assert_eq!(por_defecto.dir_claves, PathBuf::from("./claves-ia"));
+        assert_eq!(por_defecto.tiempo, Duration::from_secs(30));
+        assert!(por_defecto.url.is_none(), "sin la variable va a OpenAI");
+        let local = Config::leer(con(&[
+            ("CRM_EMBEDDINGS_URL", "http://127.0.0.1:9100/v1"),
+            ("CRM_EMBEDDINGS_ENCENDIDO", "false"),
+            ("CRM_IA_CLAVES", "/srv/claves"),
+        ]))
+        .unwrap()
+        .embeddings;
+        assert_eq!(local.url.as_deref(), Some("http://127.0.0.1:9100/v1"));
+        assert!(!local.encendido);
+        assert_eq!(local.dir_claves, PathBuf::from("/srv/claves"));
+        for (clave, mala) in [
+            ("CRM_EMBEDDINGS_URL", "https://api.otro.com/v1"),
+            ("CRM_EMBEDDINGS_URL", "http://10.0.0.5/v1"),
+            ("CRM_EMBEDDINGS_ENCENDIDO", "quizas"),
+        ] {
+            let r = Config::leer(con(&[(clave, mala)]));
+            assert!(
+                matches!(&r, Err(ErrorConfig::Invalida(c, _)) if *c == clave),
+                "{clave}={mala}"
+            );
+        }
     }
 }

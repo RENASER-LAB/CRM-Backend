@@ -31,6 +31,8 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     let correo = crm_api::config_correo(&config.smtp)?;
     // El agente de publicaciones (spec 012) se valida también antes de migrar; apagado por defecto.
     let agente = crm_api::config_agente(&config.agente)?;
+    // Publicar lo aprobado (spec 023): solo el simulador local o en pausa; también se valida antes de migrar.
+    let salidas = crm_api::config_salidas(&config.publicar)?;
     match &config.url_migraciones {
         Some(url) => {
             let dueno = bd::conectar_para_migrar(url).await?;
@@ -40,28 +42,32 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
         None => tracing::warn!("sin DATABASE_URL_MIGRACIONES: no se corren las migraciones"),
     }
     let pool = bd::conectar(&config.url_bd, config.max_conexiones).await?;
-    let app = http::con_cors(
-        crm_api::aplicacion_entera(
-            pool.clone(),
-            config.tiempo_pedido,
-            config.keycloak.clone(),
-            Some(config.agente.dir_archivos.clone()),
-            config.invitaciones.clone(),
-            config.studios.clone(),
-        )?,
-        &config.origenes_cors,
-    );
-    let escucha = tokio::net::TcpListener::bind(config.direccion).await?;
-    tracing::info!(direccion = %config.direccion, modo_correo = ?correo.modo(), agente_encendido = agente.encendido(), ofertas_encendido = config.ofertas.encendido, "crm-backend escuchando");
-
     let (avisar, aviso) = watch::channel(false);
+    // Quinta tarea: el trabajador de la cola de salida de la spec 024 (recupera registros a medias), si está encendido.
+    let (app, salida) = crm_api::aplicacion_con_studios(
+        pool.clone(),
+        config.tiempo_pedido,
+        config.keycloak.clone(),
+        Some(config.agente.dir_archivos.clone()),
+        config.invitaciones.clone(),
+        (&config.captacion, &config.origenes_cors),
+        Some(aviso.clone()),
+        config.studios.clone(),
+    )?;
+    let escucha = tokio::net::TcpListener::bind(config.direccion).await?;
+    tracing::info!(direccion = %config.direccion, modo_correo = ?correo.modo(), agente_encendido = agente.encendido(), ofertas_encendido = config.ofertas.encendido, publicar = ?config.publicar.modo, "crm-backend escuchando");
+
     let avisar = Arc::new(avisar);
     let trabajador = crm_api::trabajador_de_correo(pool.clone(), &correo, aviso.clone())?;
     // Tercera tarea en segundo plano: el trabajador del agente de publicaciones, solo si está encendido (spec 012, T9).
     let publicaciones = crm_api::trabajador_de_publicaciones(&pool, &agente, aviso.clone())?;
     // Cuarta: el trabajo que vence las ofertas de la lista de espera y ofrece al siguiente (spec 020), si está encendido.
     let ofertas = crm_api::trabajador_de_ofertas(&pool, config.ofertas, aviso.clone());
-    // Quinta: el trabajador de Studios (spec 041, apagado por defecto): produce los videos de la cola.
+    // Sexta: el trabajador que publica lo aprobado en el simulador, solo en modo `simulado` (spec 023).
+    let salidas = crm_api::trabajador_de_salidas(&pool, &salidas, aviso.clone());
+    // Séptima: el trabajador que calcula los vectores de los documentos de la IA (spec 025), encendido por defecto.
+    let vectores = crm_api::documentos::trabajador_de_vectores(&pool, &config.embeddings, aviso.clone())?;
+    // Octava: el trabajador de Studios (spec 041, apagado por defecto): produce los videos de la cola.
     let studios = crm_api::trabajador_de_studios(&pool, &config.studios, &config.agente, aviso.clone())?;
     let al_recibir_la_senal = Arc::clone(&avisar);
     tokio::spawn(async move {
@@ -72,11 +78,14 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
     // que falten (spec 007). Se apaga con el mismo aviso.
     let roles = crm_api::completar_roles_cada(pool.clone(), config.intervalo_roles_base, aviso.clone());
     let mut para_servidor = aviso.clone();
-    let servidor = axum::serve(escucha, app)
-        .with_graceful_shutdown(async move {
-            let _ = para_servidor.changed().await;
-        })
-        .into_future();
+    let servidor = axum::serve(
+        escucha,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        let _ = para_servidor.changed().await;
+    })
+    .into_future();
     // Pase lo que pase con el servidor (apagado pedido o error), las demás tareas se enteran: el aviso va siempre antes de
     // devolver su resultado.
     let servidor = async move {
@@ -90,7 +99,7 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
         let _ = para_tope.changed().await;
         tokio::time::sleep(TOPE_APAGADO).await;
     };
-    // Las tres tareas se esperan a la vez. Un fallo de una de las dos tareas en segundo plano (pánico o cancelación) se deja
+    // Las tareas se esperan a la vez. Un fallo de una de las dos tareas en segundo plano (pánico o cancelación) se deja
     // en las trazas, no se ignora (ARCH-07).
     let servicio = async {
         let opcional = |tarea: Option<JoinHandle<()>>| async move {
@@ -99,19 +108,31 @@ async fn arrancar() -> Result<(), Box<dyn std::error::Error>> {
                 None => Ok(()),
             }
         };
-        let (servidor, roles, trabajador, publicaciones, ofertas, studios) = tokio::join!(
+        let (servidor, roles, trabajador, publicaciones, ofertas, salida, salidas, vectores, studios) = tokio::join!(
             servidor,
             roles,
             trabajador,
             opcional(publicaciones),
             opcional(ofertas),
+            opcional(salida),
+            opcional(salidas),
+            opcional(vectores),
             opcional(studios)
         );
         if let Err(e) = studios {
             tracing::error!(error = %e, "el trabajador de Studios terminó con error o pánico");
         }
+        if let Err(e) = salida {
+            tracing::error!(error = %e, "el trabajador de la cola de salida terminó con error o pánico");
+        }
         if let Err(e) = ofertas {
             tracing::error!(error = %e, "el trabajador de ofertas terminó con error o pánico");
+        }
+        if let Err(e) = salidas {
+            tracing::error!(error = %e, "el trabajador de salidas terminó con error o pánico");
+        }
+        if let Err(e) = vectores {
+            tracing::error!(error = %e, "el trabajador de vectores terminó con error o pánico");
         }
         if let Err(e) = publicaciones {
             tracing::error!(error = %e, "el trabajador de publicaciones terminó con error o pánico");

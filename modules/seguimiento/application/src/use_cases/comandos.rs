@@ -1,7 +1,7 @@
 //! Los comandos de seguimiento: validan con el dominio y guardan por los puertos de escritura. Toda escritura exige el permiso
 //! `seguimiento:manejar` y que la empresa exista y esté activa. Lo ajeno (de otro asesor, para quien no ve todo) no existe.
 
-use super::acceso::{decidir, marcas_del_actor};
+use super::acceso::{decidir, marcas_del_actor, marcas_del_asesor};
 use super::error::ErrorSeguimiento;
 use crate::alcance::Alcance;
 use crate::ports::inbound::{
@@ -30,6 +30,10 @@ impl From<ErrorGuardar> for ErrorSeguimiento {
             ErrorGuardar::AsesorNoExiste => Self::DatoInvalido(ErrorDato {
                 campo: "asesor_id",
                 motivo: "esa persona no es de la empresa".into(),
+            }),
+            ErrorGuardar::AsesorNoVeLaMarca => Self::DatoInvalido(ErrorDato {
+                campo: "asesor_id",
+                motivo: "esa persona no ve la marca de esta oportunidad".into(),
             }),
             ErrorGuardar::Almacen(a) => Self::Almacen(a),
         }
@@ -233,7 +237,8 @@ where
 
     /// Cambia el asesor con [`GuardarOportunidad::cambiar_asesor`], que exige la versión; antes, [`Self::exigir`] y que el nuevo
     /// asesor tenga la membresía activa ([`Self::exigir_asesor_activo`]). Quien no ve todo puede tomar una oportunidad sin asesor
-    /// si se la asigna a sí mismo ([`Alcance::PropioOLibre`]).
+    /// si se la asigna a sí mismo ([`Alcance::PropioOLibre`]). Las marcas del asesor nuevo ([`marcas_del_asesor`]) viajan en
+    /// el cambio: el almacén, que es quien conoce la marca de la oportunidad, rechaza (422) si no la ve (028-R7).
     async fn cambiar_asesor(
         &self,
         actor: &Actor,
@@ -246,6 +251,7 @@ where
         if let Some(asesor) = d.asesor_id {
             self.exigir_asesor_activo(actor, empresa, asesor).await?;
         }
+        let marcas_del_asesor = marcas_del_asesor(&self.marcas, actor, empresa, d.asesor_id, &marcas).await?;
         // Quien no ve todo puede tomar una oportunidad sin asesor, pero solo para sí.
         let alcance = match (alcance, d.asesor_id) {
             (Alcance::Propio(yo), Some(asesor)) if yo == asesor => Alcance::PropioOLibre(yo),
@@ -261,6 +267,7 @@ where
                 oportunidad,
                 CambioDeAsesor {
                     asesor: d.asesor_id,
+                    marcas_del_asesor,
                     version: d.version,
                 },
             )

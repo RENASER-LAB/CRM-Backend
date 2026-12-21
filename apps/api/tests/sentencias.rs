@@ -15,21 +15,26 @@
 
 mod comun;
 mod comun_pub;
+#[path = "sentencias/salidas.rs"]
+mod salidas;
 
 use axum::Router;
 use axum::http::{Method, StatusCode};
 use comun::{agregar, app_con, correo, pedir_como, slug};
 use kernel::{EmpresaId, MarcaId};
-use publicaciones_application::ports::outbound::{
-    DejarPorAprobar, GuardarArchivoDeLamina, GuardarPublicacion,
-};
-use publicaciones_outbound::EscrituraPublicacionesPg;
 use serde_json::{Value, json};
-use std::sync::{Arc, Mutex};
-use tracing::field::{Field, Visit};
-use tracing::{Event, Subscriber};
-use tracing_subscriber::Layer;
-use tracing_subscriber::layer::{Context, SubscriberExt};
+#[path = "sentencias/registro.rs"]
+mod registro;
+use registro::{Registro, viajes};
+use tracing_subscriber::layer::SubscriberExt;
+
+// 035 conserva el presupuesto previo y mide por separado lo que necesita una subida.
+// Cada lectura nueva es BEGIN, ámbito de empresa, SELECT y COMMIT. Una agenda cubre toda la lista.
+// La revisión y la aprobación comprueban dos veces la agenda y la ficha la consulta al responder. El candado y el INSERT
+// de hallazgos usan la propia transacción. Descartar y aprobar también comprueban la versión bajo candado.
+const AGENDA: usize = 4;
+const ORIGINAL: usize = 4;
+const RONDA: usize = 4;
 
 /// El tope de viajes de cada ruta, medido con una persona ya enlazada (salvo donde el nombre diga otra cosa). Bajarlo
 /// es bienvenido; subirlo exige explicar en el commit qué consulta nueva hace falta.
@@ -84,13 +89,17 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// publicaciones): +4 en todas. En chats, los comandos que cargan el chat solo la hacen si el número tiene marca (el de esta
 /// prueba la tiene: el tope es el peor caso); `…/leido`, que no carga el chat, la hace siempre, porque el filtro va dentro de su
 /// `UPDATE`. Lo que no lee chats ni seguimiento (`asesores`, `respuestas-rapidas` y la administración) no cambia.
-const TOPES: [(&str, usize); 123] = [
+/// La única ruta `GET` que puede escribir, además de identidad: anota «Se abrió» (issue #99).
+const VISITA_QUE_ANOTA: &str = "GET /l/{codigo}/ (primera visita con la marca de prueba)";
+
+const TOPES: &[(&str, usize)] = &[
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
     ("GET /v1/empresas/{id}", 3),
     // Ventas y eventos suman su auditoría (spec 020): una transacción de 4 viajes cada una, 23 → 31.
-    ("GET /v1/empresas/{id}/auditoria", 31),
+    // Anuncios y campañas añaden dos lecturas con seguridad por empresa, cuatro viajes por módulo (024).
+    ("GET /v1/empresas/{id}/auditoria", 39),
     ("PATCH /v1/empresas/{id}", 7),
     ("POST /v1/empresas/{id}/suspender", 7),
     ("POST /v1/empresas/{id}/suspender (ya suspendida)", 6),
@@ -170,6 +179,35 @@ const TOPES: [(&str, usize); 123] = [
     // Cómo va un pedido, medido: 7 como listar (reconocer a la persona, leer la empresa y leer el trabajo de la cola de IA, cada
     // lectura en su transacción de empresa) y, desde la spec 019, 4 más por las marcas que ve la persona: 11.
     ("GET /v1/empresas/{id}/publicaciones/pedidos/{trabajo}", 11),
+    // Spec 023, una pieza de la marca visible con un destino.
+    ("GET /v1/empresas/{id}/publicaciones/{publicacion}/salida", 23),
+    ("GET /v1/empresas/{id}/publicaciones/calendario", 12),
+    ("GET /v1/empresas/{id}/publicaciones/no-salieron", 12),
+    ("GET /v1/empresas/{id}/publicaciones/aprobacion/reglas", 12),
+    (
+        "GET /v1/empresas/{id}/publicaciones/destinos/{destino}/metricas",
+        12,
+    ),
+    ("PUT /v1/empresas/{id}/publicaciones/{publicacion}/destinos", 29),
+    ("POST /v1/empresas/{id}/publicaciones/{publicacion}/aprobar", 33),
+    (
+        "POST /v1/empresas/{id}/publicaciones/{publicacion}/destinos/{destino}/reintentar",
+        29,
+    ),
+    (
+        "POST /v1/empresas/{id}/publicaciones/{publicacion}/destinos/{destino}/cancelar",
+        21,
+    ),
+    (
+        "POST /v1/empresas/{id}/publicaciones/{publicacion}/salida-directa",
+        37,
+    ),
+    ("POST /v1/empresas/{id}/publicaciones/{publicacion}/devolver", 24),
+    (
+        "PUT /v1/empresas/{id}/publicaciones/aprobacion/formatos/{formato}",
+        19,
+    ),
+    ("PUT /v1/empresas/{id}/publicaciones/aprobacion/revisar-todo", 19),
     ("GET /v1/permisos", 2),
     ("GET /v1/empresas/{id}/roles/{rol}/permisos", 7),
     ("PUT /v1/empresas/{id}/roles/{rol}/permisos", 8),
@@ -210,7 +248,10 @@ const TOPES: [(&str, usize); 123] = [
     ("POST /v1/empresas/{id}/conversaciones/{chat}/notas", 16),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/leido", 12),
     ("POST /v1/empresas/{id}/mensajes/{mensaje}/reenviar", 21),
-    ("POST /v1/empresas/{id}/conversaciones/{chat}/pasar", 17),
+    // Issue #49 (028-R7): `pasar` y cambiar el asesor leen también qué marcas ve la persona de destino (`usuarios` por su API:
+    // una transacción de 4 viajes, como cualquier lectura de marcas): 17 → 21 y 13 → 17. La de quien actúa ya estaba contada; si
+    // se asigna a sí mismo se reutiliza y no suma.
+    ("POST /v1/empresas/{id}/conversaciones/{chat}/pasar", 21),
     ("POST /v1/empresas/{id}/conversaciones/{chat}/resolver", 16),
     ("POST /v1/empresas/{id}/contactos", 9),
     ("GET /v1/empresas/{id}/contactos", 7),
@@ -242,7 +283,7 @@ const TOPES: [(&str, usize); 123] = [
     ),
     (
         "PATCH /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}/asesor",
-        13,
+        17,
     ),
     ("POST /v1/empresas/{id}/seguimiento/tareas/{tarea}/hecha", 12),
     // Ventas (spec 020, T6), medidos: cada comando suma el permiso, el pedido bloqueado, sus marcas y su auditoría; la captura
@@ -251,6 +292,10 @@ const TOPES: [(&str, usize); 123] = [
     ("PATCH /v1/empresas/{id}/productos/{producto}", 16),
     ("GET /v1/empresas/{id}/productos", 19),
     ("POST /v1/empresas/{id}/pedidos/{pedido}/enlaces", 22),
+    // La página de pago (spec 029): el enlace suma los ítems del pedido y el límite de la inscripción; verla busca primero la empresa
+    // del código.
+    ("POST /v1/empresas/{id}/pedidos/{pedido}/enlaces (página)", 28),
+    ("GET /v1/pagar/{codigo}", 12),
     ("POST /v1/empresas/{id}/pedidos/{pedido}/pagos", 27),
     ("GET /v1/empresas/{id}/pagos/{pago}/captura", 14),
     // La revisión pregunta además la separación al evento (spec 020, T5): los ítems del pedido y el porcentaje, dos
@@ -294,6 +339,77 @@ const TOPES: [(&str, usize); 123] = [
         "POST /v1/empresas/{id}/inscripciones/{inscripcion}/cancelacion",
         26,
     ),
+    ("POST /v1/empresas/{id}/productos (campaña)", 12),
+    ("POST /v1/empresas/{id}/marcas/{marca}/recursos", 16),
+    ("GET /v1/empresas/{id}/marcas/{marca}/recursos", 11),
+    ("POST /v1/empresas/{id}/anuncios/cuentas", 16),
+    ("PATCH /v1/empresas/{id}/anuncios/cuentas/{cuenta}", 13),
+    ("GET /v1/empresas/{id}/anuncios/cuentas", 7),
+    ("POST /v1/empresas/{id}/campanas", 39),
+    // Además de las marcas, resuelve productos autorizados antes del límite y carga el avance en bloque.
+    ("GET /v1/empresas/{id}/campanas", 27 + AGENDA),
+    ("PATCH /v1/empresas/{id}/campanas/{campana}", 47),
+    ("PUT /v1/empresas/{id}/campanas/{campana}/landing", 45),
+    (
+        "POST /v1/empresas/{id}/campanas/{campana}/landing/pagina",
+        55 + AGENDA,
+    ),
+    (
+        "POST /v1/empresas/{id}/campanas/{campana}/landing/revision",
+        49 + 3 * AGENDA + ORIGINAL + 2,
+    ),
+    (
+        "GET /v1/empresas/{id}/campanas/{campana}/landing/revision",
+        23 + AGENDA + ORIGINAL + RONDA,
+    ),
+    (
+        "POST /v1/empresas/{id}/campanas/{campana}/pasos/{paso}",
+        49 + 2 * AGENDA,
+    ),
+    (
+        "POST /v1/empresas/{id}/campanas/{campana}/pasos/{paso} (aprobar)",
+        50 + 3 * AGENDA + ORIGINAL + 1,
+    ),
+    (
+        "POST /v1/empresas/{id}/campanas/{campana}/landing/revision/hallazgos/{hallazgo}/descartar",
+        49 + 2 * AGENDA + RONDA + 1,
+    ),
+    (
+        "POST /v1/empresas/{id}/campanas/{campana}/landing/aprobar",
+        50 + 3 * AGENDA + ORIGINAL + 1,
+    ),
+    (
+        "GET /v1/empresas/{id}/campanas/{campana}/landing/html-final",
+        23 + AGENDA + ORIGINAL,
+    ),
+    ("GET /v1/empresas/{id}/campanas/{campana}/pasos", 23 + AGENDA),
+    ("POST /v1/empresas/{id}/campanas/{campana}/prueba", 23 + AGENDA),
+    (
+        "POST /v1/empresas/{id}/campanas/{campana}/comprobaciones/{clave}",
+        54 + 2 * AGENDA,
+    ),
+    (
+        "POST /v1/empresas/{id}/campanas/{campana}/comprobaciones/{clave} (meta)",
+        50 + 2 * AGENDA,
+    ),
+    // La lectura pública y la marca firmada comprueban además el estado de la empresa antes de servir o registrar.
+    ("POST /l/{codigo}/registro (marca de prueba)", 28),
+    ("GET /v1/empresas/{id}/campanas/{campana}", 27 + AGENDA),
+    ("POST /v1/empresas/{id}/campanas/{campana}/publicar", 46 + AGENDA),
+    ("GET /l/{codigo}/", 12),
+    ("GET /l/{codigo}/ (primera visita con la marca de prueba)", 22),
+    ("GET /l/{codigo}/medicion.js", 23),
+    ("POST /l/{codigo}/registro (parcial)", 48),
+    ("POST /l/{codigo}/registro (completo)", 60),
+    ("POST /v1/empresas/{id}/campanas/{campana}/terminar", 41 + AGENDA),
+    // Documentos (spec 025). La subida comprueba una marca y un rol. Los cambios también leen la vista final.
+    ("POST /v1/empresas/{id}/documentos", 25),
+    ("GET /v1/empresas/{id}/documentos", 7),
+    ("GET /v1/empresas/{id}/documentos/{documento}", 7),
+    ("PUT /v1/empresas/{id}/documentos/{documento}/roles", 19),
+    ("POST /v1/empresas/{id}/documentos/{documento}/archivar", 16),
+    ("POST /v1/empresas/{id}/documentos/{documento}/reactivar", 16),
+    ("POST /v1/empresas/{id}/documentos/{documento}/reintentar", 16),
 ];
 
 // Los topes de las invitaciones (013, pieza B), medidos con una persona ya enlazada: 2 viajes de identidad y 1 para el estado de
@@ -308,65 +424,6 @@ const CUPO_LISTAR: usize = 7;
 const CUPO_REENVIAR: usize = 13;
 const CUPO_CAMBIAR: usize = 8;
 const CUPO_ACEPTAR: usize = 15;
-
-/// Lo que SQLx dice de cada sentencia: un resumen (las primeras palabras) y, si el resumen no alcanza, el SQL entero.
-#[derive(Default)]
-struct Campos {
-    resumen: String,
-    completo: String,
-}
-
-impl Visit for Campos {
-    /// Guarda los campos de texto del evento de sqlx (la sentencia que se mandó).
-    fn record_str(&mut self, campo: &Field, valor: &str) {
-        match campo.name() {
-            "summary" => self.resumen = valor.to_owned(),
-            "db.statement" => self.completo = valor.to_owned(),
-            _ => {}
-        }
-    }
-    /// Los demás campos no sirven para contar viajes: se ignoran.
-    fn record_debug(&mut self, _: &Field, _: &dyn std::fmt::Debug) {}
-}
-
-/// Guarda cada sentencia que ejecuta SQLx, con los espacios y saltos de línea juntados en uno.
-#[derive(Clone, Default)]
-struct Registro(Arc<Mutex<Vec<String>>>);
-
-impl<S: Subscriber> Layer<S> for Registro {
-    /// Por cada evento `sqlx::query`, anota la sentencia con [`Campos`].
-    fn on_event(&self, evento: &Event<'_>, _: Context<'_, S>) {
-        if evento.metadata().target() != "sqlx::query" {
-            return;
-        }
-        let mut c = Campos::default();
-        evento.record(&mut c);
-        let sql = if c.completo.trim().is_empty() {
-            c.resumen
-        } else {
-            c.completo
-        };
-        let sql = sql.split_whitespace().collect::<Vec<_>>().join(" ");
-        self.0.lock().unwrap().push(sql);
-    }
-}
-
-impl Registro {
-    /// Lo registrado hasta ahora; deja el registro vacío para la próxima medición.
-    fn tomar(&self) -> Vec<String> {
-        std::mem::take(&mut *self.0.lock().unwrap())
-    }
-}
-
-/// Viajes a la base de una lista de sentencias: cada una, más el `BEGIN` que SQLx no registra de cada transacción (una
-/// transacción empieza siempre con `set_config`, ver [`plataforma::bd::transaccion_de`]).
-fn viajes(sentencias: &[String]) -> usize {
-    sentencias.len()
-        + sentencias
-            .iter()
-            .filter(|s| s.starts_with("SELECT set_config"))
-            .count()
-}
 
 /// Ventas (spec 020, T6): productos, enlaces, pagos con captura, revisión, reembolsos y anulación. El pedido se siembra con SQL
 /// (crearlo es de eventos). Los dos pedidos con cuerpo binario (la captura y su lectura) se miden aparte de `medir`, que habla JSON.
@@ -436,6 +493,27 @@ async fn ventas(m: &mut Medidor<'_>, admin: &str, gerencia: &str, empresa: &str,
         Method::POST,
         &format!("{empresa}/pedidos/{pedido}/enlaces"),
         Some(json!({"tipo": "total", "url": "https://pago.example/abc", "enviado": true})),
+    )
+    .await;
+    // El enlace a la página de pago y la página misma (spec 029), sin sesión aunque aquí viaje el token.
+    let pagina = m
+        .medir(
+            "POST /v1/empresas/{id}/pedidos/{pedido}/enlaces (página)",
+            StatusCode::CREATED,
+            admin,
+            Method::POST,
+            &format!("{empresa}/pedidos/{pedido}/enlaces"),
+            Some(json!({"tipo": "total"})),
+        )
+        .await;
+    let codigo = pagina["url"].as_str().unwrap().rsplit('/').next().unwrap();
+    m.medir(
+        "GET /v1/pagar/{codigo}",
+        ok,
+        admin,
+        Method::GET,
+        &format!("/v1/pagar/{codigo}"),
+        None,
     )
     .await;
     // La captura: cuerpo binario, medido a mano.
@@ -522,6 +600,285 @@ async fn ventas(m: &mut Medidor<'_>, admin: &str, gerencia: &str, empresa: &str,
         admin,
         Method::POST,
         &format!("{empresa}/pedidos/{pedido}/anulacion"),
+        None,
+    )
+    .await;
+}
+
+/// Campañas, anuncios y el receptor de registro (spec 024, B1). Mide cada ruta nueva con la persona ya enlazada: las lecturas
+/// y los comandos con sesión, y la landing pública (sin sesión, la misma que manda la persona que se registra).
+async fn campanas(m: &mut Medidor<'_>, admin: &str, empresa: &str, marca: &str) {
+    let (ok, creado) = (StatusCode::OK, StatusCode::CREATED);
+    let marca_id = marca.rsplit('/').next().unwrap().to_owned();
+    let p = m.medir("POST /v1/empresas/{id}/productos (campaña)", creado, admin, Method::POST, &format!("{empresa}/productos"),
+        Some(json!({"marca_id": marca_id, "nombre": "Taller medido", "tipo": "evento", "precio_centimos": 100, "moneda": "PEN"}))).await;
+    let digitos = || uuid::Uuid::now_v7().as_u128().to_string()[..15].to_owned();
+    let px = m
+        .medir(
+            "POST /v1/empresas/{id}/marcas/{marca}/recursos",
+            creado,
+            admin,
+            Method::POST,
+            &format!("{marca}/recursos"),
+            Some(json!({"tipo": "pixel_meta", "nombre": "pixel", "texto": digitos(), "detalle": "Pixel"})),
+        )
+        .await;
+    m.medir(
+        "GET /v1/empresas/{id}/marcas/{marca}/recursos",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{marca}/recursos"),
+        None,
+    )
+    .await;
+    let cuenta = m.medir("POST /v1/empresas/{id}/anuncios/cuentas", creado, admin, Method::POST, &format!("{empresa}/anuncios/cuentas"),
+        Some(json!({"plataforma": "meta", "nombre": "Cuenta", "id_externo": format!("act_{}", digitos()), "pixel_recurso_id": px["id"]}))).await;
+    m.medir(
+        "PATCH /v1/empresas/{id}/anuncios/cuentas/{cuenta}",
+        ok,
+        admin,
+        Method::PATCH,
+        &format!("{empresa}/anuncios/cuentas/{}", cuenta["id"].as_str().unwrap()),
+        Some(json!({"nombre": "Cuenta medida"})),
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/anuncios/cuentas",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{empresa}/anuncios/cuentas"),
+        None,
+    )
+    .await;
+    let c = m.medir("POST /v1/empresas/{id}/campanas", creado, admin, Method::POST, &format!("{empresa}/campanas"),
+        Some(json!({"producto_id": p["id"], "cuenta_anuncios_id": cuenta["id"], "nombre": "Medida", "frase": "Hola"}))).await;
+    let ruta = format!("{empresa}/campanas/{}", c["id"].as_str().unwrap());
+    let codigo = c["codigo"].as_str().unwrap().to_owned();
+    let f = m.medir("PATCH /v1/empresas/{id}/campanas/{campana}", ok, admin, Method::PATCH, &ruta,
+        Some(json!({"version": 1, "producto_id": p["id"], "cuenta_anuncios_id": cuenta["id"], "nombre": "Medida", "frase": "Hola"}))).await;
+    let landing = json!({"version": f["version"], "titular": "T", "descripcion": "D", "registro": "cuestionario", "prefijo_eventos": "M", "etapas":[{"nombre":"Entro","disparador":"entro"}],
+        "consentimiento": {"version": "v1", "texto": "Acepto", "cubre": [{"finalidad": "promociones", "canal": "whatsapp"}]},
+        "preguntas": [{"paso": 1, "orden": 1, "etiqueta": "Nombre", "tipo": "nombre"}, {"paso": 1, "orden": 2, "etiqueta": "WhatsApp", "tipo": "whatsapp"}]});
+    let f = m
+        .medir(
+            "PUT /v1/empresas/{id}/campanas/{campana}/landing",
+            ok,
+            admin,
+            Method::PUT,
+            &format!("{ruta}/landing"),
+            Some(landing),
+        )
+        .await;
+    m.medir_crudo(
+        "POST /v1/empresas/{id}/campanas/{campana}/landing/pagina",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{ruta}/landing/pagina"),
+        Some("text/html"),
+        br#"<html><body>25/12/1999<form><input name="nombre"><input type="tel"><button>Enviar</button></form></body></html>"#.to_vec(),
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/campanas/{campana}/landing/revision",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{ruta}/landing/revision"),
+        None,
+    )
+    .await;
+    let informe = m
+        .medir(
+            "GET /v1/empresas/{id}/campanas/{campana}/landing/revision",
+            ok,
+            admin,
+            Method::GET,
+            &format!("{ruta}/landing/revision"),
+            None,
+        )
+        .await;
+    let h = informe["hallazgos"][0]["id"].as_str().unwrap();
+    m.medir(
+        "POST /v1/empresas/{id}/campanas/{campana}/landing/revision/hallazgos/{hallazgo}/descartar",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{ruta}/landing/revision/hallazgos/{h}/descartar"),
+        Some(json!({"motivo":"Es una fecha histórica"})),
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/campanas/{campana}/pasos/{paso}",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{ruta}/pasos/enlace"),
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/campanas/{campana}/pasos/{paso} (aprobar)",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{ruta}/pasos/aprobar"),
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/campanas/{campana}/landing/aprobar",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{ruta}/landing/aprobar"),
+        Some(json!({"mapeo":{}})),
+    )
+    .await;
+    m.medir_crudo(
+        "GET /v1/empresas/{id}/campanas/{campana}/landing/html-final",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{ruta}/landing/html-final"),
+        None,
+        vec![],
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/campanas/{campana}/pasos",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{ruta}/pasos"),
+        None,
+    )
+    .await;
+    let prueba = m
+        .medir(
+            "POST /v1/empresas/{id}/campanas/{campana}/prueba",
+            ok,
+            admin,
+            Method::POST,
+            &format!("{ruta}/prueba"),
+            None,
+        )
+        .await;
+    // Issue #99: la primera visita con la marca de prueba anota «Se abrió».
+    let visita = format!("/l/{codigo}/?prueba={}", prueba["marca_prueba"].as_str().unwrap());
+    m.medir_crudo(VISITA_QUE_ANOTA, ok, admin, Method::GET, &visita, None, vec![])
+        .await;
+    m.medir(
+        "POST /v1/empresas/{id}/campanas/{campana}/comprobaciones/{clave}",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{ruta}/comprobaciones/abrio"),
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/campanas/{campana}/comprobaciones/{clave} (meta)",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{ruta}/comprobaciones/meta"),
+        None,
+    )
+    .await;
+    let preguntas = &f["landing"]["preguntas"];
+    let envio = |r: uuid::Uuid, completo: bool, marca: Option<&str>| {
+        let mut e = json!({"registro_id": r, "paso": 1, "completo": completo, "consentimiento_version": "v1", "acepta_privacidad": true,
+            "respuestas": {preguntas[0]["id"].as_str().unwrap(): "Ana", preguntas[1]["id"].as_str().unwrap(): "900000012"}});
+        if let Some(mp) = marca {
+            e["marca_prueba"] = json!(mp);
+        }
+        e
+    };
+    let registro = format!("/l/{codigo}/registro");
+    m.medir(
+        "POST /l/{codigo}/registro (marca de prueba)",
+        StatusCode::ACCEPTED,
+        admin,
+        Method::POST,
+        &registro,
+        Some(envio(uuid::Uuid::now_v7(), true, prueba["marca_prueba"].as_str())),
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/campanas/{campana}",
+        ok,
+        admin,
+        Method::GET,
+        &ruta,
+        None,
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/campanas/{campana}/publicar",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{ruta}/publicar"),
+        None,
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/campanas",
+        ok,
+        admin,
+        Method::GET,
+        &format!("{empresa}/campanas"),
+        None,
+    )
+    .await;
+    m.medir_crudo(
+        "GET /l/{codigo}/",
+        ok,
+        admin,
+        Method::GET,
+        &format!("/l/{codigo}/"),
+        None,
+        vec![],
+    )
+    .await;
+    m.medir_crudo(
+        "GET /l/{codigo}/medicion.js",
+        ok,
+        admin,
+        Method::GET,
+        &format!("/l/{codigo}/medicion.js"),
+        None,
+        vec![],
+    )
+    .await;
+    let r = uuid::Uuid::now_v7();
+    m.medir(
+        "POST /l/{codigo}/registro (parcial)",
+        StatusCode::ACCEPTED,
+        admin,
+        Method::POST,
+        &registro,
+        Some(envio(r, false, None)),
+    )
+    .await;
+    m.medir(
+        "POST /l/{codigo}/registro (completo)",
+        StatusCode::ACCEPTED,
+        admin,
+        Method::POST,
+        &registro,
+        Some(envio(r, true, None)),
+    )
+    .await;
+    m.medir(
+        "POST /v1/empresas/{id}/campanas/{campana}/terminar",
+        ok,
+        admin,
+        Method::POST,
+        &format!("{ruta}/terminar"),
         None,
     )
     .await;
@@ -934,7 +1291,7 @@ fn tabla(mediciones: &[Medicion]) -> String {
 
 /// Las cuatro rutas de publicaciones (spec 012, T9), con Rosa (Administradora): pedir una, ver cómo va ese pedido, y ver y
 /// listar una que ya está por aprobar (se guarda por el puerto de escritura, fuera de lo medido). `marca` es la ruta de la marca de la empresa.
-async fn publicaciones(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &str) {
+async fn publicaciones(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &str, autor: &str) {
     let pool = comun::pool_migrado().await.unwrap();
     let empresa_id = EmpresaId::desde(empresa.rsplit('/').next().unwrap().parse().unwrap());
     let marca_id = MarcaId::desde(marca.rsplit('/').next().unwrap().parse().unwrap());
@@ -958,18 +1315,8 @@ async fn publicaciones(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &
         None,
     )
     .await;
-    let nueva = comun_pub::publicacion(&pool, empresa_id, marca_id, 1, vec![]).await;
-    let escritura = EscrituraPublicacionesPg::nuevo(pool.clone());
-    assert!(escritura.guardar(&nueva).await.unwrap());
-    let archivo = comun_pub::archivo(&pool, empresa_id).await;
-    escritura
-        .asignar(empresa_id, nueva.id, 1, archivo, None)
-        .await
-        .unwrap();
-    escritura
-        .dejar_por_aprobar(empresa_id, nueva.id, None)
-        .await
-        .unwrap();
+    let autor = autor.parse().unwrap();
+    let p = comun_pub::por_aprobar(&pool, empresa_id, marca_id, autor, 1).await;
     m.medir(
         "GET /v1/empresas/{id}/publicaciones",
         StatusCode::OK,
@@ -984,10 +1331,11 @@ async fn publicaciones(m: &mut Medidor<'_>, token: &str, empresa: &str, marca: &
         StatusCode::OK,
         token,
         Method::GET,
-        &format!("{base}/{}", nueva.id),
+        &format!("{base}/{p}"),
         None,
     )
     .await;
+    salidas::recorrer(m, token, &pool, empresa_id, marca_id, autor, p).await;
 }
 
 /// Las rutas de Studios (spec 041), con Rosa (Administradora): pedir una producción, verla, listarla, cancelarla, el perfil de
@@ -1140,7 +1488,7 @@ async fn recorrer(app: &Router, registro: &Registro, pool: &sqlx::PgPool) -> Vec
         .await;
     let a = creada["id"].as_str().unwrap().to_owned();
     let (rosa, juan) = (correo("rosa"), correo("juan"));
-    agregar(app, &a, &rosa, "Administrador").await;
+    let rosa_id = agregar(app, &a, &rosa, "Administrador").await;
     let juan_id = agregar(app, &a, &juan, "Gerencia").await;
 
     // Rosa, Administradora: la primera vez se enlaza su cuenta; después se la reconoce.
@@ -1364,10 +1712,11 @@ async fn recorrer(app: &Router, registro: &Registro, pool: &sqlx::PgPool) -> Vec
     )
     .await;
 
-    publicaciones(&mut m, &t, &empresa, &marca).await;
+    publicaciones(&mut m, &t, &empresa, &marca, &rosa_id).await;
     studios(&mut m, &t, &empresa, &marca).await;
     ventas(&mut m, &t, &format!("persona:{juan}"), &empresa, &marca).await;
     eventos(&mut m, &t, &empresa, &marca).await;
+    campanas(&mut m, &t, &empresa, &marca).await;
 
     // Los permisos: el catálogo, los de un rol y su cambio (un comando que escribe en una sola sentencia).
     m.medir("GET /v1/permisos", ok, &t, Method::GET, "/v1/permisos", None)
@@ -1631,6 +1980,85 @@ async fn recorrer(app: &Router, registro: &Registro, pool: &sqlx::PgPool) -> Vec
         Some(json!({"version": 1, "nombre": "Escuela 2", "requiere_autorizacion": true})),
     )
     .await;
+    // Documentos de la IA (spec 025), con el Administrador: subir con un rol, verlos, cambiar sus roles, archivar y reactivar.
+    let id_marca = marca.rsplit('/').next().unwrap();
+    let documento = m
+        .medir(
+            "POST /v1/empresas/{id}/documentos",
+            StatusCode::ACCEPTED,
+            &t,
+            Method::POST,
+            &equipo("documentos"),
+            Some(json!({"titulo": "Guía", "origen": "guia-sentencias", "texto": "Delegar es confiar.", "roles": [marketing], "marca_id": id_marca})),
+        )
+        .await;
+    let documento = documento["id"].as_str().unwrap().to_owned();
+    m.medir(
+        "GET /v1/empresas/{id}/documentos",
+        ok,
+        &t,
+        Method::GET,
+        &equipo("documentos"),
+        None,
+    )
+    .await;
+    m.medir(
+        "GET /v1/empresas/{id}/documentos/{documento}",
+        ok,
+        &t,
+        Method::GET,
+        &equipo(&format!("documentos/{documento}")),
+        None,
+    )
+    .await;
+    m.medir(
+        "PUT /v1/empresas/{id}/documentos/{documento}/roles",
+        ok,
+        &t,
+        Method::PUT,
+        &equipo(&format!("documentos/{documento}/roles")),
+        Some(json!({"roles": [id_de_rol(&roles, "Gerencia")]})),
+    )
+    .await;
+    for (nombre, accion) in [
+        (
+            "POST /v1/empresas/{id}/documentos/{documento}/archivar",
+            "archivar",
+        ),
+        (
+            "POST /v1/empresas/{id}/documentos/{documento}/reactivar",
+            "reactivar",
+        ),
+    ] {
+        m.medir(
+            nombre,
+            ok,
+            &t,
+            Method::POST,
+            &equipo(&format!("documentos/{documento}/{accion}")),
+            None,
+        )
+        .await;
+    }
+    // Simula el último fallo del trabajador, fuera de la medición, para probar el reintento permitido.
+    let mut tx = plataforma::bd::transaccion_de(pool, EmpresaId::desde(a.parse().unwrap()))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ia.documentos SET estado = 'fallido' WHERE id = $1")
+        .bind(documento.parse::<uuid::Uuid>().unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    m.medir(
+        "POST /v1/empresas/{id}/documentos/{documento}/reintentar",
+        ok,
+        &t,
+        Method::POST,
+        &equipo(&format!("documentos/{documento}/reintentar")),
+        None,
+    )
+    .await;
     let plantilla = m
         .medir(
             "POST /v1/empresas/{id}/plantillas",
@@ -1703,7 +2131,6 @@ async fn recorrer(app: &Router, registro: &Registro, pool: &sqlx::PgPool) -> Vec
     // interacción.
     let seg = format!("{empresa}/seguimiento");
     // La marca tiene que ser de la empresa (issue #51): se usa la que se creó arriba.
-    let id_marca = marca.rsplit('/').next().unwrap();
     let abierta = m
         .medir(
             "POST /v1/empresas/{id}/seguimiento/oportunidades",
@@ -1841,6 +2268,7 @@ async fn recorrer(app: &Router, registro: &Registro, pool: &sqlx::PgPool) -> Vec
 
 #[tokio::test(flavor = "current_thread")]
 async fn cada_ruta_manda_como_maximo_sus_viajes_a_la_base() {
+    // Aceptación: 025-R17
     // Aceptación: 018-A24
     // Aceptación: 015-A19
     let keycloak = comun::keycloak().await;
@@ -1875,10 +2303,11 @@ async fn cada_ruta_manda_como_maximo_sus_viajes_a_la_base() {
     );
 
     // CQRS ligero: un `GET` es una consulta y no escribe nada (salvo enlazar la cuenta de Keycloak a la persona la primera
-    // vez, que es de identidad y no de la consulta).
+    // vez, que es de identidad y no de la consulta). La única otra excepción la decidió el dueño el 21/12/2026 (issue #99): la
+    // primera visita con la marca de prueba anota «Se abrió», como ya lo hace el dominio propio.
     let escritas: Vec<String> = mediciones
         .iter()
-        .filter(|m| m.nombre.starts_with("GET"))
+        .filter(|m| m.nombre.starts_with("GET") && m.nombre != VISITA_QUE_ANOTA)
         .flat_map(|m| {
             m.sentencias
                 .iter()

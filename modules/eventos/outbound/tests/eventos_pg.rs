@@ -639,6 +639,31 @@ async fn las_inscripciones_de_pago_de_varios_eventos_salen_en_una_consulta_con_s
     assert!(separaciones.iter().all(|(_, p)| *p == 50));
 }
 
+/// Los dos intentos de una landing compiten por el mismo cupo. La segunda llamada recupera el pedido original.
+#[tokio::test]
+async fn repetir_el_lead_del_ultimo_cupo_no_duplica_el_pedido() {
+    // Aceptación: 024-A29 024-A56 024-A60
+    let Some(b) = bases().await else { return };
+    let e = entorno(&b, 2).await;
+    let ev = crear_evento(&b, &e, "Taller de prueba", 5000, Some(1)).await;
+    let w = escritura(&b);
+    let mut p = pedida(&ev, e.contactos[0], 0, false);
+    p.lead = Some(eventos_api::LeadId::desde(e.leads[0]));
+    let sistema = autor();
+    let (a, b2) = tokio::join!(
+        w.inscribir(e.empresa, &sistema, &p),
+        w.inscribir(e.empresa, &sistema, &p)
+    );
+    let (a, b2) = (a.unwrap(), b2.unwrap());
+    assert_eq!((a.id, a.pedido_item), (b2.id, b2.pedido_item));
+    assert!(a.pedido_item.is_some());
+    assert_eq!(contar(&b, e.empresa, "ventas.pedidos").await, 1);
+    assert_eq!(contar(&b, e.empresa, "eventos.inscripciones").await, 1);
+    assert_eq!(contar(&b, e.empresa, "eventos.auditoria").await, 2);
+    p.lead = Some(eventos_api::LeadId::desde(e.leads[1]));
+    assert!(w.inscribir(e.empresa, &sistema, &p).await.is_err());
+}
+
 /// Reproduce #71. Cancelar tras aceptar la oferta libera el cupo para quien sigue, aunque falten horas para vencer.
 #[tokio::test]
 async fn cancelar_no_reactiva_la_oferta_consumida() {

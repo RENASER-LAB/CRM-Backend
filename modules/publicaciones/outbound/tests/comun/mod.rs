@@ -48,10 +48,26 @@ pub async fn pool_migrado() -> Option<PgPool> {
     )
     .await
     .unwrap();
+    // Los destinos apuntan a los canales de chats (spec 023), que apuntan a contactos.
     bd::migrar(
+        &dueno,
+        contactos_outbound::migraciones(),
+        contactos_outbound::ESQUEMA,
+    )
+    .await
+    .unwrap();
+    bd::migrar(
+        &dueno,
+        conversaciones_outbound::migraciones(),
+        conversaciones_outbound::ESQUEMA,
+    )
+    .await
+    .unwrap();
+    bd::migrar_hasta(
         &dueno,
         publicaciones_outbound::migraciones(),
         publicaciones_outbound::ESQUEMA,
+        publicaciones_outbound::ANTES_DE_CAMPANAS,
     )
     .await
     .unwrap();

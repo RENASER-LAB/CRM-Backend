@@ -1,0 +1,43 @@
+url: http://localhost:3000/ingresar
+---
+- launchApp
+- assertVisible: "Entrar"
+- tapOn: "Entrar"
+- assertVisible:
+    id: "username"
+- tapOn:
+    id: "username"
+- inputText: "luis"
+- tapOn:
+    id: "password"
+- inputText: "${CLAVE}"
+- tapOn:
+    id: "kc-login"
+- tapOn:
+    id: "otp"
+- inputText: "${SEGUNDO}"
+- tapOn:
+    id: "kc-login"
+- waitForAnimationToEnd
+- assertVisible: "Luis Paredes"
+- tapOn: "Biblioteca"
+- extendedWaitUntil:
+    visible: "Publicaciones del equipo"
+    timeout: 30000
+- assertVisible: ".*(Idea 1 para fijar tu precio|Tu precio dice quién eres).*"
+- assertVisible: "Publicada"
+- assertVisible: "Material de las marcas"
+- takeScreenshot: equipo-biblioteca
+- tapOn: "Resultados"
+- extendedWaitUntil:
+    visible: "Métricas por día"
+    timeout: 30000
+- assertVisible: "Publicaciones del equipo"
+- assertVisible: ".*(Idea 1 para fijar tu precio|Tu precio dice quién eres).*"
+- extendedWaitUntil:
+    visible: "[0-9]{2}/[0-9]{2}/[0-9]{4}"
+    timeout: 30000
+- assertVisible: "Alcance"
+- assertVisible: "Interacciones"
+- assertVisible: "Clics"
+- takeScreenshot: equipo-resultados

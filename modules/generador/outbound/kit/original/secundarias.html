@@ -1,0 +1,244 @@
+{# Las dos cabeceras y las preguntas usan la fecha de Lima que prepara sesiones.rs. #}
+{% macro FechaBreve(s) -%}
+{% set partes = s.fecha|split -%}
+{{ partes[0][:3] }} {{ partes[1] }} {{ partes[-1][:3] }}
+{%- endmacro %}
+
+{# Sustituye datos públicos del cuestionario, sin evaluar texto como plantilla. #}
+{% macro TextoPregunta(texto, s) -%}
+{{ texto|replace('{campana}', c.titular)|replace('{fecha}', s.fecha or '')
+    |replace('{fecha_corta}', FechaBreve(s) if s.fecha else '')
+    |replace('{hora_inicio}', s.hora_inicio or '')|replace('{hora_registro}', s.hora_registro or '')
+    |replace('{hora_fin}', s.hora_fin or '')|replace('{lugar}', s.lugar or '')
+    |replace('{ciudad}', s.ciudad or '')|replace('{direccion}', s.direccion or '') }}
+{%- endmacro %}
+
+{# Pinta la barra del motor con el título del primer paso y el total real. #}
+{% macro ProgresoOriginal(prefijo, ficha) %}
+{% if pasos|length > 1 %}
+<div class="{{ prefijo }}prog" data-rn-progreso data-rn-si="activo">
+  <div class="{{ prefijo }}prog-top"><span data-rn-paso-texto>Paso 1 de {{ pasos|length }}</span><span data-rn-paso-titulo>{{ (ficha.pasos or [])[0] or '' }}</span></div>
+  <div class="{{ prefijo }}barra"><i data-rn-barra style="width:{{ 100 / (pasos|length) }}%"></i></div>
+</div>
+{% endif %}
+{% endmacro %}
+
+{# El evento usa la cabecera desplegable. La variante base conserva la etiqueta e introducción. #}
+{% macro CabeceraOriginal(ficha, s) %}
+{% set intro = ficha.intro or {} %}
+{% set parrafos = (intro.texto or '')|replace('\r\n', '\n')|split('\n\n') %}
+{% if ficha.base %}
+<header class="rn-cab" data-kit="cabecera-registro">
+  {% if intro.etiqueta %}<p class="rn-cab-etiqueta">{{ TextoPregunta(intro.etiqueta, s) }}</p>{% endif %}
+  <h1 class="rn-cab-titulo">{{ TextoPregunta(ficha.titulo or c.titular, s) }}</h1>
+  {% if intro.texto %}<div class="rn-cab-intro">{% for p in parrafos if p|trim %}<p>{{ TextoPregunta(p|trim, s) }}</p>{% endfor %}</div>{% endif %}
+  {{ ProgresoOriginal('rn-cab-', ficha) }}
+</header>
+{% else %}
+<div class="alq">
+  <header class="alq-barra"><a class="alq-marca" href="{{ c.base }}">{{ c.marca }}</a><a class="alq-barra-link" href="{{ c.base }}">Volver a la página</a></header>
+</div>
+<header class="cab" data-kit="cabecera-registro">
+  <div class="cab__foco" aria-hidden="true"></div>
+  <h1 class="cab__titulo">{{ TextoPregunta(ficha.titulo or c.titular, s) }}</h1>
+  <p class="cab__evento"><span>{{ c.titular }}</span>{% if s.fecha %} · <span data-kit-dato="fecha">{{ FechaBreve(s) }}</span>{% endif %}{% if s.ciudad %} · {{ Dato(s, 'ciudad') }}{% endif %}</p>
+  {% if intro.texto %}
+  <details class="cab__intro" open>
+    <summary>Antes de empezar</summary>
+    <div class="cab__texto">{% for p in parrafos if p|trim %}<p>{{ TextoPregunta(p|trim, s) }}</p>{% endfor %}</div>
+  </details>
+  {% endif %}
+  {{ ProgresoOriginal('cab__', ficha) }}
+</header>
+{% endif %}
+{% endmacro %}
+
+{# Conserva el texto exacto del CRM al enlazar la frase del consentimiento de origen. #}
+{% macro ConsentimientoOriginal() %}
+{% set frase = 'política de privacidad' %}
+{% set partes = c.consentimiento.texto|split(frase, 1) %}
+{% if partes|length == 2 %}
+<div class="rn-campo">
+  <label class="rn-op rn-casilla" for="rn-acepta">
+    <input type="checkbox" id="rn-acepta" name="acepta_privacidad" required autocomplete="off"
+           data-aviso="Para registrarte, acepta la política de privacidad." aria-describedby="rn-aviso">
+    <span>{{ partes[0] }}<a href="{{ c.base }}privacidad/" target="_blank" rel="noopener">{{ frase }}</a>{{ partes[1] }}</span>
+  </label>
+  <p class="rn-err" id="rn-aviso" data-rn-error="acepta_privacidad" aria-live="polite"></p>
+</div>
+{% else %}{{ Casilla() }}{% endif %}
+{% endmacro %}
+
+{# Agrupa opciones como en Registro.astro y entrega sus valores y puntajes al motor existente. #}
+{% macro OpcionesOriginales(q, id, descripcion) %}
+<div class="rn-opciones">
+  {% for o in q.opciones %}
+  <label class="rn-op" for="{{ id }}-{{ loop.index0 }}">
+    <input id="{{ id }}-{{ loop.index0 }}" type="{{ 'checkbox' if q.tipo == 'opcion_multiple' else 'radio' }}"
+           name="{{ q.id }}" value="{{ o.texto }}" data-puntos="{{ o.puntos or 0 }}" {% if o.descalifica %}data-descalifica{% endif %}
+           aria-describedby="{{ descripcion }}"><span>{{ o.texto }}</span>
+  </label>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{# El formulario original conserva ejemplos, ayudas y marcadores del evento. Los campos comunes usan Campo. #}
+{% macro PreguntaOriginal(q, s) %}
+{% if q.tipo in ['sesion', 'consentimiento', 'email'] %}{{ Campo(q) }}
+{% else %}
+{% set id = 'rn-registro-' ~ q.id %}
+{% set grupo = q.tipo in ['opcion_unica', 'opcion_multiple'] %}
+{% set obligatoria = q.obligatoria or q.tipo in ['nombre','whatsapp'] %}
+{% set descripcion = (id ~ '-ayuda ' if q.ayuda else '') ~ id ~ '-error' %}
+{% if grupo %}<fieldset class="rn-campo rn-grupo" aria-describedby="{{ descripcion }}"
+{% else %}<div class="rn-campo"{% endif %}
+  data-id="{{ q.id }}" data-tipo="{{ q.tipo }}" {% if obligatoria %}data-obligatoria{% endif %}
+  data-obligatorio="{{ 'Elige una opción.' if q.tipo == 'opcion_unica' else 'Este dato es obligatorio.' }}"
+  {% if q.palabra %}data-palabra="{{ q.palabra }}"{% endif %}>
+  {% if grupo %}<legend class="rn-etiqueta">{% else %}<label class="rn-etiqueta" for="{{ id }}">{% endif -%}
+  {{ TextoPregunta(q.etiqueta, s) }}{% if not obligatoria %}<span class="rn-opcional"> (opcional)</span>{% endif %}
+  {%- if grupo %}</legend>{% else %}</label>{% endif %}
+  {% if q.ayuda %}<p class="rn-ayuda" id="{{ id }}-ayuda">{{ TextoPregunta(q.ayuda, s) }}</p>{% endif %}
+  {% if grupo %}{{ OpcionesOriginales(q, id, descripcion) }}
+  {% elif q.tipo == 'texto_largo' %}
+  <textarea class="rn-in rn-area" id="{{ id }}" name="{{ q.id }}" rows="4" maxlength="2000" placeholder="{{ q.placeholder or 'Escribe aquí…' }}" aria-describedby="{{ descripcion }}"></textarea>
+  {% elif q.tipo == 'whatsapp' %}
+  <div class="rn-tel"><span class="rn-prefijo" aria-hidden="true">+51</span>
+    <input class="rn-in" id="{{ id }}" name="{{ q.id }}" type="tel" inputmode="tel" autocomplete="tel" required placeholder="{{ q.placeholder or '9XX XXX XXX' }}" aria-describedby="{{ descripcion }}">
+  </div>
+  {% else %}
+  <input class="rn-in" id="{{ id }}" name="{{ q.id }}" type="text" maxlength="300" {% if obligatoria %}required{% endif %}
+         autocomplete="{{ 'name' if q.tipo == 'nombre' else 'off' }}" {% if q.placeholder %}placeholder="{{ q.placeholder }}"{% endif %}
+         {% if q.tipo == 'palabra_clave' %}autocapitalize="characters"{% endif %} aria-describedby="{{ descripcion }}">
+  {% endif %}
+  <p class="rn-err" id="{{ id }}-error" data-rn-error="{{ q.id }}" aria-live="polite"></p>
+{% if grupo %}</fieldset>{% else %}</div>{% endif %}
+{% endif %}
+{% endmacro %}
+
+{# Monta el cuestionario en registro.js. El primer paso reúne contacto y consentimiento. #}
+{% macro RegistroOriginal(ficha, s) %}
+<main class="rn-pagina-registro">
+  {{ CabeceraOriginal(ficha, s) }}
+  <section class="rn-reg" data-kit="registro" id="registro" data-modo="pasos">
+    <div class="rn-activo" data-rn-si="activo">
+      <form class="rn-form" data-rn-form data-rn-original novalidate action="{{ c.base }}registro" method="post"
+            data-version="{{ c.consentimiento.version }}" data-minimo="{{ c.puntaje_minimo if c.puntaje_minimo is number else '' }}" {% if c.filtro %}data-filtro{% endif %}>
+        <p class="rn-sr" aria-live="polite" data-rn-anuncio></p>
+        {% for paso in pasos %}
+        <fieldset class="rn-paso" data-rn-paso="{{ loop.index0 }}" {% if not loop.first %}disabled hidden{% endif %}>
+          <legend class="rn-sr" tabindex="-1">{{ (ficha.pasos or [])[loop.index0] or ('Paso ' ~ loop.index ~ ' de ' ~ pasos|length) }}</legend>
+          {% for q in paso %}{{ PreguntaOriginal(q, s) }}{% endfor %}
+          {% if loop.first %}{{ ConsentimientoOriginal() }}{% endif %}
+        </fieldset>
+        {% endfor %}
+        <div class="rn-trampa" aria-hidden="true">
+          <label for="rn-web">No llenes este campo</label><input id="rn-web" name="sitio_web" tabindex="-1" autocomplete="off">
+        </div>
+        <p class="rn-err rn-err-general" data-rn-error-general role="alert" hidden></p>
+        <div class="rn-acciones">
+          <button type="button" class="rn-btn rn-btn-sec" data-rn-atras hidden>Atrás</button>
+          <button type="submit" class="rn-btn" data-rn-siguiente disabled>{{ 'Siguiente' if pasos|length > 1 else 'Enviar mi solicitud' if c.filtro else 'Reservar mi lugar' }}</button>
+        </div>
+        <noscript>Para registrarte, habilita JavaScript y vuelve a abrir esta página.</noscript>
+      </form>
+    </div>
+    <div class="rn-pasado" data-rn-si="pasado"><p class="rn-pasado-txt">Este encuentro ya se realizó.</p></div>
+  </section>
+</main>
+{% endmacro %}
+
+{# La respuesta de revisión de seguimiento.js retira ambos resultados y mantiene solo el aviso. #}
+{% macro TituloGracias(base, titulo) %}
+<h1 id="revision" class="{{ 'rn-gracias__titulo' if base else 'gracias__titulo' }}">
+  <span>Recibimos tus datos. Tu registro está pendiente de revisión</span>
+  <span><span data-rn-gracias="ok">{% if base %}{{ titulo or 'Felicidades. Ya casi estás a bordo.' }}{% else %}Felicidades. Ya casi estás <em>a bordo</em>.{% endif %}</span><span data-rn-gracias="nc">{{ 'Esta vez no es tu momento, y está bien.' if base else 'Gracias por tu sinceridad.' }}</span></span>
+</h1>
+{% endmacro %}
+
+{# El grupo validado del CRM solo aparece en el bloque para solicitudes calificadas. #}
+{% macro GrupoOriginal(clase) %}
+{% if c.link_whatsapp %}
+<a href="{{ c.link_whatsapp }}" target="_blank" rel="noopener noreferrer" data-kit="whatsapp" data-rn-clic="whatsapp" class="{{ clase }}">Unirme al grupo oficial</a>
+{% endif %}
+{% endmacro %}
+
+{# La confirmación muestra el horario del CRM con la misma disposición del boleto de origen. #}
+{% macro BoletoGracias(s) %}
+<dl class="alq-boleto">
+  <div><dt>Fecha</dt><dd>{{ Dato(s, 'fecha') }}</dd></div>
+  {% if s.hora_registro %}
+  <div><dt>Registro</dt><dd>{{ Dato(s, 'hora_registro') }} <span class="gracias__suave">· inicio {{ Dato(s, 'hora_inicio') }}</span></dd></div>
+  {% else %}<div><dt>Inicio</dt><dd>{{ Dato(s, 'hora_inicio') }}</dd></div>{% endif %}
+  {% if s.lugar %}<div><dt>Lugar</dt><dd>{{ Dato(s, 'lugar') }}{% if s.ciudad %}, {{ Dato(s, 'ciudad') }}{% endif %}</dd></div>{% endif %}
+</dl>
+{% endmacro %}
+
+{# El ejemplo reemplaza GraciasBase por una confirmación con cabecera, grupo y boleto. #}
+{% macro GraciasOriginal() %}
+<div class="alq">
+  <header class="alq-barra"><a class="alq-marca" href="{{ c.base }}">{{ c.marca }}</a></header>
+  <main class="gracias" data-kit="gracias">
+    <div class="gracias__foco" aria-hidden="true"></div>
+    {{ TituloGracias(false, '') }}
+    <div data-rn-gracias="ok" class="gracias__bloque">
+      <p>Recibimos tu solicitud.{% if c.link_whatsapp %} Solo falta un último paso: únete al grupo oficial. Ahí recibirás la ubicación, los recordatorios y la confirmación de acceso.{% endif %}</p>
+      {{ Pago() }}
+      {{ GrupoOriginal('rn-boton alq-boton gracias__grupo') }}
+      {% for s in c.sesiones %}
+        {{ BoletoGracias(s) }}
+        {{ CalendarioOriginal(s, 'alq-enlace') }}
+      {% endfor %}
+    </div>
+    <div data-rn-gracias="nc" class="gracias__bloque">
+      <p>Esta vez no es tu momento, y está bien. Guardamos tu solicitud: cuando se abra una nueva fecha de {{ c.titular }}, vas a poder volver a postular.</p>
+      <a class="alq-enlace" href="{{ c.base }}">Volver a la página del evento</a>
+    </div>
+  </main>
+</div>
+{% endmacro %}
+
+{# La variante base conserva las opciones del kit y el resultado de revisión del mismo motor. #}
+{% macro GraciasBaseOriginal(g) %}
+<main class="rn-gracias" data-kit="gracias">
+  <p class="rn-gracias__etiqueta" data-rn-gracias="ok">{{ 'Solicitud recibida' if c.filtro else 'Registro recibido' }}</p>
+  <p class="rn-gracias__etiqueta" data-rn-gracias="nc">Gracias por tu sinceridad</p>
+  {{ TituloGracias(true, g.titulo) }}
+  {% if c.link_pago %}<div data-rn-gracias="ok">{{ Pago() }}</div>{% endif %}
+  <div data-rn-gracias="ok" class="rn-gracias__bloque">
+    <p>{% if c.link_whatsapp %}Solo falta un último paso: únete al grupo oficial. Ahí recibirás la ubicación, los recordatorios y la confirmación de acceso.{% else %}Te escribiremos por WhatsApp con la ubicación y los recordatorios.{% endif %}</p>
+    {{ GrupoOriginal('rn-boton rn-boton--wa') }}
+    {% if g.video %}{{ VideoExterno() }}{% endif %}
+    {% for s in c.sesiones %}{{ CalendarioOriginal(s, 'rn-boton rn-boton--secundario') }}{% endfor %}
+  </div>
+  <div data-rn-gracias="nc" class="rn-gracias__bloque">
+    <p>Guardamos tu solicitud. Si algo cambia, escríbenos y te avisamos de la próxima fecha.</p>
+  </div>
+  {% if g.redes and c.redes %}
+  <nav class="rn-gracias__redes" aria-label="Redes de {{ c.marca }}">
+    {% for red in c.redes %}<a href="{{ red.url }}" target="_blank" rel="noopener noreferrer">{{ red.nombre }}</a>{% endfor %}
+  </nav>
+  {% endif %}
+</main>
+{% endmacro %}
+
+{# La política mantiene sus párrafos y el aviso de borrador de la marca. #}
+{% macro PrivacidadOriginal() %}
+<main class="rn-privacidad" data-kit="privacidad">
+  <h1>Política de privacidad</h1>
+  {% if c.original.borrador_privacidad %}<p class="rn-privacidad__aviso" role="note">Este texto es un borrador y todavía no fue aprobado.</p>{% endif %}
+  {% for p in (c.privacidad or c.consentimiento.texto)|replace('\r\n','\n')|split('\n\n') if p|trim %}<p>{{ p|trim }}</p>{% endfor %}
+  <p><a href="{{ c.base }}">Volver al evento</a></p>
+</main>
+{% endmacro %}
+
+{# La base del sitio elige la página manteniendo un único título principal. #}
+{% macro SecundariasOriginal() %}
+{% if pagina == 'registro' %}
+  {{ RegistroOriginal(c.original.cuestionario or {}, (c.sesiones or [])[0] or {}) }}
+{% elif pagina == 'gracias' %}
+  {% if c.original.gracias and c.original.gracias.base %}{{ GraciasBaseOriginal(c.original.gracias) }}
+  {% else %}{{ GraciasOriginal() }}{% endif %}
+{% elif pagina == 'privacidad' %}{{ PrivacidadOriginal() }}
+{% endif %}
+{% endmacro %}

@@ -1,0 +1,10 @@
+# Guía de validación local
+
+Usar la carpeta de B5, con Rust estable, Docker y herramientas del proyecto. El arnés crea los servicios desechables mediante los scripts del repositorio. Usar una base de prueba propia y cuentas de ensayo. Mantener al servicio de IA, al Pixel y al navegador aislados de proveedores reales.
+
+1. Tras la implementación ejecutar `~/.config/renaser-e2e/herramientas/pesado.sh scripts/verificar.sh --rapido`. Confirmar que `scripts/aceptacion.sh` identifica las seis pruebas y que las de seguridad incluyen rechazos demostrados con una rotura temporal y restaurada.
+2. En el ensayo con la [API](contracts/http.md), cargar HTML y ZIP con la misma página de prueba. Comparar la fuente guardada. Probar HTML de 5 MiB y un byte más, ZIP desbordado y ruta insegura. El rechazo preserva la revisión y la aprobación anteriores.
+3. Revisar el día erróneo, ausencia de teléfono, cita de IA inventada y aviso descartable. Exigir los rechazos, comprobar motivo, persona y hora en la base. Repetir con una segunda empresa. Revisar dos veces la misma fuente y cambiar la agenda durante una revisión.
+4. Intentar ambas vías de aprobación con un bloqueo, revisión vieja o mapa incompleto. Exigir 409 con motivos. Aprobar con mapa válido y comprobar dos descargas por formato mediante SHA-256. Editar la página sin cambiar la descarga aprobada.
+5. En el navegador local comprobar la página en móvil y escritorio. Sin consentimiento no hay envío. Al elegir otra sesión válida queda la fecha elegida y la atribución original. Repetir el envío y contrastar una sola inscripción. Rechazar opciones falsas y fechas ajenas. Probar también el caso sin selector y una landing del generador.
+6. Tras la revisión independiente, el verificador ejecuta `arnes correr` en verificar y E2E. Equivalen a `~/.config/renaser-e2e/herramientas/pesado.sh scripts/verificar.sh` y `scripts/e2e.sh`. Exigir ambos códigos 0 y revisar `target/e2e/servicio.log`. Registrar comandos, salidas, casos negativos, diferencias visibles y aprobación del dueño cuando corresponda. No publicar ni fusionar.

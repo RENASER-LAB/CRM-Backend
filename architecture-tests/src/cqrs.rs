@@ -22,7 +22,7 @@ pub struct ReglasModulo {
 
 /// Los módulos con CQRS ligero y lo que sus consultas no pueden nombrar (entidades, datos de alta o de cambio y el
 /// error de guardar). Además, para todos, lo que dice [`motivo_de_nombre`].
-pub const MODULOS_CQRS: [ReglasModulo; 11] = [
+pub const MODULOS_CQRS: [ReglasModulo; 13] = [
     ReglasModulo {
         modulo: "empresas",
         prohibidos: &[
@@ -162,6 +162,14 @@ pub const MODULOS_CQRS: [ReglasModulo; 11] = [
             "NuevaEjecucion",
             "CierreEjecucion",
             "CambioConexion",
+            // Spec 025: los datos de alta y de escritura de los documentos.
+            "NuevoDocumento",
+            "DatosDocumento",
+            "RolesDocumento",
+            "SubirDocumento",
+            "ResultadoSubida",
+            "LotePendiente",
+            "EstadoActual",
         ],
     },
     ReglasModulo {
@@ -173,6 +181,18 @@ pub const MODULOS_CQRS: [ReglasModulo; 11] = [
             "CargarPublicacion",
             "DejarPorAprobar",
             "ErrorGuardarPublicacion",
+            // Spec 023: el lado de los comandos de aprobar y publicar.
+            "CargarSalida",
+            "PiezaParaDecidir",
+            "DestinoGuardado",
+            "DecidirPublicacion",
+            "Aprobacion",
+            "Devolucion",
+            "FijarDestinos",
+            "Movimiento",
+            "ComandoRepetido",
+            "ColaSalidas",
+            "Registro",
         ],
     },
     // Spec 020 (fase 5, eventos): sus consultas leen vistas y cifras y no cargan inscripciones, esperas ni recordatorios del dominio.
@@ -199,6 +219,34 @@ pub const MODULOS_CQRS: [ReglasModulo; 11] = [
             "OfertaHecha",
             "ErrorGuardar",
             "VentasEnTransaccion",
+        ],
+    },
+    // Spec 024 (B1): las consultas de anuncios leen vistas de cuentas y recursos; nunca sus datos de alta o de cambio.
+    ReglasModulo {
+        modulo: "anuncios",
+        prohibidos: &[
+            "NuevaCuenta",
+            "NuevoRecurso",
+            "CambioCuenta",
+            "DatosCuenta",
+            "PedidoRecurso",
+            "PedidoCambioCuenta",
+            "ErrorGuardar",
+        ],
+    },
+    // Spec 024 (B1): las consultas de campañas leen vistas; no nombran la campaña nueva, los cambios, la regla de preguntas ni
+    // las comprobaciones.
+    ReglasModulo {
+        modulo: "campanas",
+        prohibidos: &[
+            "NuevaCampana",
+            "CambioDeCampana",
+            "DatosNuevaCampana",
+            "PedidoLanding",
+            "PedidoPregunta",
+            "Operacion",
+            "Comprobacion",
+            "ErrorGuardar",
         ],
     },
     // Spec 041 (Studios): sus consultas leen vistas y no cargan la producción, el material ni el perfil del dominio, ni usan los
@@ -230,7 +278,8 @@ pub const MODULOS_CQRS: [ReglasModulo; 11] = [
 
 /// Los módulos que no tienen adaptador de entrada HTTP: sus consultas viven en `application` y `outbound`, y nadie les pide
 /// un archivo de consultas en `inbound`. Quitar un módulo de esta lista cuando gane rutas hace que la regla vuelva a exigirlo.
-pub const SIN_ENTRADA_HTTP: [&str; 2] = ["archivos", "ia"];
+/// `ia` salió de la lista con la spec 025: ganó las rutas de documentos (`ia/inbound/src/consultas.rs`).
+pub const SIN_ENTRADA_HTTP: [&str; 1] = ["archivos"];
 
 /// Todo nombre que empiece así es de escritura o de comandos: puertos `Guardar…`, servicios y puertos `Comandos…` y
 /// adaptadores `Escritura…`.

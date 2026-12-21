@@ -21,7 +21,10 @@ mod vencidas;
 mod ventas;
 
 pub use empresas::EmpresasPorApi;
-pub use enganche::{cancelar_inscripciones_de_items, confirmar_inscripciones_de_items, separacion_de_items};
+pub use enganche::{
+    cancelar_inscripciones_de_items, confirmar_inscripciones_de_items, limite_de_pago_de_items,
+    separacion_de_items,
+};
 pub use escritura::EscrituraEventosPg;
 pub use lectura::LecturaEventosPg;
 pub use otros_modulos::{ContactosPorApi, MarcasVisiblesDeUsuarios, SinPlantillasAsignadas, VentasPorApi};

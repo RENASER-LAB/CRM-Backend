@@ -23,6 +23,9 @@ pub enum ErrorGuardar {
     /// El asesor no es una persona de la empresa (lo dice la clave foránea).
     #[error("el asesor no es de la empresa")]
     AsesorNoExiste,
+    /// El asesor no ve la marca de la oportunidad: se le dejaría algo que recibe como 404 (028-R7).
+    #[error("el asesor no ve la marca de la oportunidad")]
+    AsesorNoVeLaMarca,
     /// El contacto ya tiene una oportunidad abierta en esa marca (018, D8). Lleva su id solo si cae dentro del alcance de quien
     /// pregunta (018-R19): si es de otro asesor, `None`, para no revelar que existe.
     #[error("ya hay una oportunidad abierta de ese contacto en esa marca")]
@@ -75,10 +78,12 @@ pub struct MovimientoDeEtapa<'a> {
     pub ahora: OffsetDateTime,
 }
 
-/// Lo que pide cambiar de asesor: el asesor nuevo (o ninguno) y con qué versión se leyó la oportunidad.
-#[derive(Debug, Clone, Copy)]
+/// Lo que pide cambiar de asesor: el asesor nuevo (o ninguno), las marcas que ve ese asesor (`Todas` si no hay asesor: no se
+/// filtra) y con qué versión se leyó la oportunidad.
+#[derive(Debug, Clone)]
 pub struct CambioDeAsesor {
     pub asesor: Option<UsuarioId>,
+    pub marcas_del_asesor: MarcasVisibles,
     pub version: Version,
 }
 
@@ -109,8 +114,9 @@ pub trait GuardarOportunidad: Send + Sync {
         oportunidad: OportunidadId,
         movimiento: MovimientoDeEtapa<'_>,
     ) -> impl Future<Output = Result<Oportunidad, ErrorGuardar>> + Send;
-    /// Cambia el asesor solo si `version` coincide; pasa también las tareas pendientes al nuevo asesor y anota
-    /// `cambiar_asesor`. Pedir el mismo asesor no cambia nada.
+    /// Cambia el asesor solo si `version` coincide y el asesor nuevo ve la marca de la oportunidad (si no,
+    /// [`ErrorGuardar::AsesorNoVeLaMarca`]); pasa también las tareas pendientes al nuevo asesor y anota `cambiar_asesor`.
+    /// Pedir el mismo asesor no cambia nada.
     fn cambiar_asesor(
         &self,
         autor: &Autor,

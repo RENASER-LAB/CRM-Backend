@@ -183,7 +183,7 @@ fn empresas_activas(pool: &PgPool) -> EmpresasActivas<ServicioConsultasEmpresas<
     )))
 }
 
-/// Arma los dos lados de Studios (comandos y consultas) sobre el pool: lo que [`crate::aplicacion_entera`] monta en sus rutas.
+/// Arma los dos lados de Studios (comandos y consultas) sobre el pool: lo que [`crate::aplicacion_con_studios`] monta en sus rutas.
 pub fn servicios_de_studios(
     pool: &PgPool,
     empresas: &Arc<ConsultasDeEmpresas>,

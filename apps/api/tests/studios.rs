@@ -127,12 +127,14 @@ impl Mundo {
             dir_salida: salida.clone(),
             ..Studios::default()
         };
-        let app = crm_api::aplicacion_entera(
+        let (app, _) = crm_api::aplicacion_con_studios(
             pool.clone(),
             Duration::from_secs(10),
             comun::keycloak().await,
             None,
             Invitaciones::default(),
+            (&plataforma::config::Captacion::default(), &[]),
+            None,
             config,
         )
         .unwrap();

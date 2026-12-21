@@ -41,8 +41,8 @@ pub trait AlmacenDeCapturas: Send + Sync {
         empresa: EmpresaId,
         id: Uuid,
     ) -> impl Future<Output = Result<Option<CapturaLeida>, ErrorCaptura>> + Send;
-    /// Descarta una captura recién guardada cuando el pago que la iba a usar no se pudo guardar (todo o nada). Hasta que archivos
-    /// ofrezca descartar (issue #46) el adaptador real la deja sin pago y lo avisa en las trazas.
+    /// Descarta una captura recién guardada cuando el pago que la iba a usar no se pudo guardar (todo o nada). Como guardar es
+    /// idempotente, solo puede borrar un archivo que ningún pago cite. Hasta que archivos ofrezca descartar, el adaptador real la deja sin pago y lo avisa en las trazas.
     fn descartar(
         &self,
         empresa: EmpresaId,

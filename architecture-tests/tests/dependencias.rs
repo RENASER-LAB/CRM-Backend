@@ -47,12 +47,42 @@ fn c(nombre: &str, deps: &[&str]) -> Crate {
 fn el_workspace_cumple_la_arquitectura() {
     let grafo = grafo_real();
     assert!(
-        grafo.len() >= 48,
-        "se esperaban los 48 crates, hay {}",
+        grafo.len() >= 49,
+        "se esperaban los 49 crates, hay {}",
         grafo.len()
     );
     let errores = revisar(&grafo);
     assert!(errores.is_empty(), "violaciones:\n{}", errores.join("\n"));
+}
+
+#[test]
+fn los_modulos_de_la_024_no_forman_ciclos_y_seguimiento_no_depende_de_captacion() {
+    // Aceptación: 024-A43-B1
+    let grafo = grafo_real();
+    let nombres: Vec<&str> = grafo.iter().map(|c| c.nombre.as_str()).collect();
+    for modulo in ["anuncios", "campanas", "captacion", "webhooks", "generador"] {
+        assert!(
+            nombres.iter().any(|n| n.starts_with(&format!("{modulo}-"))),
+            "falta el módulo {modulo}"
+        );
+    }
+    let de_seguimiento = grafo.iter().filter(|c| c.nombre.starts_with("seguimiento-"));
+    for c in de_seguimiento {
+        assert!(
+            !c.deps.iter().any(|d| d.starts_with("captacion-")),
+            "{} depende de captación",
+            c.nombre
+        );
+    }
+    // Un ciclo de mentira entre campañas y captación se detecta (la regla general de ciclos, aplicada a estos módulos).
+    let e = revisar(&[
+        c("kernel", &[]),
+        c("campanas-api", &["kernel"]),
+        c("captacion-api", &["kernel"]),
+        c("campanas-outbound", &["captacion-api"]),
+        c("captacion-outbound", &["campanas-api"]),
+    ]);
+    assert!(e.iter().any(|x| x.contains("ciclo")), "{e:?}");
 }
 
 #[test]
@@ -154,6 +184,32 @@ fn rig_core_solo_lo_usa_el_adaptador_de_ia() {
             e,
             vec![format!("{crate_ajeno} no puede usar rig-core: solo ia-outbound")],
             "{crate_ajeno}"
+        );
+    }
+}
+
+#[test]
+fn pgvector_solo_lo_usa_el_adaptador_de_salida_de_ia() {
+    assert!(revisar(&[c("ia-outbound", &["pgvector"])]).is_empty());
+    for crate_ajeno in [
+        "publicaciones-outbound",
+        "usuarios-outbound",
+        "crm-api",
+        "plataforma",
+    ] {
+        let e = revisar(&[c(crate_ajeno, &["pgvector"])]);
+        assert_eq!(
+            e,
+            vec![format!("{crate_ajeno} no puede usar pgvector: solo ia-outbound")],
+            "{crate_ajeno}"
+        );
+    }
+    // En el núcleo es infraestructura (ARCH-01), aunque sea del mismo módulo.
+    for nucleo in ["ia-domain", "ia-application", "ia-api"] {
+        let e = revisar(&[c(nucleo, &["pgvector"])]);
+        assert_eq!(
+            e,
+            vec![format!("{nucleo} no puede usar pgvector (ARCH-01 y ARCH-02)")]
         );
     }
 }
