@@ -54,6 +54,7 @@ fn de(empresa: EmpresaId, rol: &str) -> Actor {
             empresa,
             rol: rol.into(),
             permisos: permisos_iniciales(rol),
+            marcas: None,
             activa: true,
         }],
     }
@@ -303,6 +304,7 @@ async fn sin_marcas_manejar_no_se_asigna_ni_se_ve_y_no_queda_nada_anotado() {
             empresa: A,
             rol: "Gerencia".into(),
             permisos: vec![Permiso::MarcasManejar],
+            marcas: None,
             activa: true,
         }],
         ..gerencia.clone()
@@ -318,6 +320,7 @@ async fn sin_marcas_manejar_no_se_asigna_ni_se_ve_y_no_queda_nada_anotado() {
             empresa: A,
             rol: "Administrador".into(),
             permisos: vec![],
+            marcas: None,
             activa: true,
         }],
         ..gerencia

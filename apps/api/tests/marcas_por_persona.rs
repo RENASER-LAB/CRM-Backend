@@ -14,7 +14,7 @@ use axum::Router;
 use axum::http::{Method, StatusCode};
 use comun::{agregar, app_con, correo, pedir, pedir_como};
 use comun_pub::{Escenario, archivo, escenario, pedir_con_id, publicacion};
-use kernel::{EmpresaId, MarcaId};
+use kernel::{EmpresaId, MarcaId, MarcasVisibles, UsuarioId};
 use plataforma::bd::transaccion_de;
 use publicaciones_application::ports::outbound::{
     DejarPorAprobar, GuardarArchivoDeLamina, GuardarPublicacion,
@@ -22,6 +22,8 @@ use publicaciones_application::ports::outbound::{
 use publicaciones_outbound::EscrituraPublicacionesPg;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use usuarios_application::ports::outbound::PersonasGlobales;
+use usuarios_outbound::LecturaUsuariosPg;
 use uuid::Uuid;
 
 async fn app() -> Option<(Router, PgPool)> {
@@ -638,4 +640,60 @@ async fn las_marcas_archivadas_se_ignoran_al_filtrar_las_publicaciones() {
     // Quitar las marcas devuelve la vista completa.
     asignar(&app, &q.e.admin, &q.e.empresa, &q.e.marketing_id, &[]).await;
     assert_eq!(marcas_listadas(&app, &q, &q.e.marketing).await, ambas);
+}
+
+/// El id de una persona o de una marca que llegó como texto de la API.
+fn usuario(texto: &str) -> UsuarioId {
+    UsuarioId::desde(uuid(texto))
+}
+
+fn marca(texto: &str) -> MarcaId {
+    MarcaId::desde(uuid(texto))
+}
+
+// Aceptación: 019-R2, 019-R3 (issue #49, punto 3)
+// La sesión ya trae las marcas con cada membresía: pedir las marcas de quien hace el pedido no cuesta otro viaje (lo mide
+// `sentencias.rs`). Aquí se prueba que lo que trae es lo correcto, por empresa y con la regla del rol.
+#[tokio::test]
+async fn la_sesion_trae_las_marcas_de_cada_membresia_con_la_regla_del_rol() {
+    let Some((app, pool)) = app().await else { return };
+    let a = equipo(&app).await;
+    let b = equipo(&app).await;
+    let correo_ana = correo("ana");
+    let ana = agregar(&app, &a.e.empresa, &correo_ana, "Marketing").await;
+    assert_eq!(agregar(&app, &b.e.empresa, &correo_ana, "Marketing").await, ana);
+    assert_eq!(
+        asignar(&app, &a.e.admin, &a.e.empresa, &ana, &[&a.e.marca])
+            .await
+            .0,
+        StatusCode::OK
+    );
+    // Gerencia ve todas aunque tenga marcas asignadas.
+    assert_eq!(
+        asignar(&app, &a.e.admin, &a.e.empresa, &a.gerencia_id, &[&a.marca2])
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let lectura = LecturaUsuariosPg::nuevo(pool.clone());
+    let de = |membresias: &[kernel::Membresia], empresa: &str| {
+        membresias
+            .iter()
+            .find(|m| m.empresa == EmpresaId::desde(uuid(empresa)))
+            .and_then(|m| m.marcas.clone())
+    };
+
+    let de_ana = lectura.membresias_de(usuario(&ana)).await.unwrap();
+    // En A tiene la marca asignada (todavía sin quitar las archivadas: eso lo sabe empresas); en B, ninguna asignada, ve todas.
+    assert_eq!(
+        de(&de_ana, &a.e.empresa),
+        Some(MarcasVisibles::Solo(vec![marca(&a.e.marca)]))
+    );
+    assert_eq!(de(&de_ana, &b.e.empresa), Some(MarcasVisibles::Todas));
+    let de_gerencia = lectura.membresias_de(usuario(&a.gerencia_id)).await.unwrap();
+    assert_eq!(de(&de_gerencia, &a.e.empresa), Some(MarcasVisibles::Todas));
+    // Quitar las marcas se nota en la lectura siguiente.
+    asignar(&app, &a.e.admin, &a.e.empresa, &ana, &[]).await;
+    let de_ana = lectura.membresias_de(usuario(&ana)).await.unwrap();
+    assert_eq!(de(&de_ana, &a.e.empresa), Some(MarcasVisibles::Todas));
 }

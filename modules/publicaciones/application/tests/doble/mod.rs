@@ -43,6 +43,7 @@ pub fn actor_con(rol: &str, empresa: EmpresaId, permisos: Vec<Permiso>) -> Actor
             empresa,
             rol: rol.into(),
             permisos,
+            marcas: None,
             activa: true,
         }],
     }

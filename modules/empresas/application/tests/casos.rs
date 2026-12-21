@@ -37,6 +37,7 @@ fn miembro_de(empresa: EmpresaId, rol: &str) -> Actor {
             empresa,
             rol: rol.into(),
             permisos: vec![],
+            marcas: None,
             activa: true,
         }],
     }

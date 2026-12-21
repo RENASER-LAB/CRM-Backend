@@ -211,6 +211,7 @@ pub fn actor(e: &Entorno, persona: usize, permisos: &[Permiso]) -> Actor {
             empresa: e.empresa,
             rol: "Prueba".into(),
             permisos: permisos.to_vec(),
+            marcas: None,
             activa: true,
         }],
     }

@@ -525,6 +525,7 @@ async fn el_actor_se_arma_con_las_membresias_de_hoy_y_el_permiso_lo_decide_el_ke
         empresa: EMPRESA,
         rol: rol.into(),
         permisos: permisos_de(rol),
+        marcas: None,
         activa,
     };
     let actor = ActoresDeUsuarios(PersonasFalsas(vec![membresia("Marketing", true)]))

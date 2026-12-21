@@ -447,6 +447,7 @@ impl PersonasGlobales for Almacen {
                     .get(&(*e, m.rol.id))
                     .map(|(_, p)| p.clone())
                     .unwrap_or_default(),
+                marcas: None,
                 activa: m.estado == EstadoMembresia::Activa,
             })
             .collect())

@@ -132,6 +132,7 @@ async fn lista(cola: &AvisosPg, empresa: EmpresaId, otra: EmpresaId) {
         membresias: vec![Membresia {
             empresa,
             rol: "Local".into(),
+            marcas: None,
             activa: true,
             permisos: vec![Permiso::AnunciosVer],
         }],

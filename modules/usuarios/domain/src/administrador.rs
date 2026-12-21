@@ -76,6 +76,7 @@ mod pruebas {
                 empresa,
                 rol: rol.into(),
                 permisos: Vec::new(),
+                marcas: None,
                 activa,
             }],
         }

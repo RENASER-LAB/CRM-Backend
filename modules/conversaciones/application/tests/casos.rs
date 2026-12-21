@@ -157,6 +157,7 @@ async fn quien_solo_ve_no_cambia_nada_y_lo_ajeno_no_existe() {
             empresa: OTRA_EMPRESA,
             rol: "R".into(),
             permisos: Permiso::TODOS.to_vec(),
+            marcas: None,
             activa: true,
         }],
     };

@@ -38,6 +38,7 @@ pub fn actor(permisos: &[Permiso]) -> Actor {
             empresa: EMPRESA,
             rol: "Coordinación de marketing".into(),
             permisos: permisos.to_vec(),
+            marcas: None,
             activa: true,
         }],
     }
