@@ -8,7 +8,7 @@ use crate::ports::inbound::{
     ResultadoProduccion,
 };
 use crate::ports::outbound::{
-    ActorAuditoria, BuscarProduccion, Cambio, Carpetas, DatosAuditoria, ErrorPaso, ErrorRuta,
+    ActorAuditoria, BuscarProduccion, Cambio, Carpetas, Creada, DatosAuditoria, ErrorPaso, ErrorRuta,
     EscribirProducciones, EstadoDeEmpresa, GuardarPerfil, LeerMarca, LeerMarcasVisibles, Materiales,
     Montador, NuevaRevision, NuevoId, Registrado, Reloj,
 };
@@ -229,11 +229,22 @@ where
             .producciones
             .crear(&produccion, &del_equipo(usuario, "pedir_produccion"))
             .await?;
-        Ok(ResultadoProduccion {
-            id: creada.id,
-            estado: Estado::Pendiente.como_texto(),
-            nueva: creada.nueva,
-        })
+        match creada {
+            Creada::Nueva(id) => Ok(ResultadoProduccion {
+                id,
+                estado: Estado::Pendiente.como_texto(),
+                nueva: true,
+            }),
+            Creada::Repetida { id, estado } => Ok(ResultadoProduccion {
+                id,
+                estado: estado.como_texto(),
+                nueva: false,
+            }),
+            Creada::Distinta => Err(ErrorStudios::Conflicto(
+                "clave_reutilizada",
+                "esa clave de pedido ya se usó con otro pedido: usa una clave nueva".into(),
+            )),
+        }
     }
 
     /// Cancela con [`Produccion::cancelar`]; permiso `studios:pedir`.
@@ -323,19 +334,28 @@ where
             .await?;
         let usuario = usuario(actor)?;
         let ruta = RutaRelativa::nueva(&datos.ruta).map_err(invalido)?;
-        let real = self.carpetas.material(&ruta).await.map_err(|e| match e {
-            ErrorRuta::Fuera => ErrorStudios::Invalido {
-                campo: "ruta",
-                motivo: "el archivo no está en la carpeta de entrada".into(),
-            },
-            ErrorRuta::Almacen(a) => ErrorStudios::Almacen(a),
-        })?;
+        let real = self
+            .carpetas
+            .material(empresa, &ruta)
+            .await
+            .map_err(|e| match e {
+                ErrorRuta::Fuera => ErrorStudios::Invalido {
+                    campo: "ruta",
+                    motivo: "el archivo no está en la carpeta de entrada".into(),
+                },
+                ErrorRuta::Almacen(a) => ErrorStudios::Almacen(a),
+            })?;
         let (huella, duracion_ms) = self.montador.medir(&real).await.map_err(|e| match e {
             ErrorPaso::Invalido(m) => ErrorStudios::Invalido {
                 campo: "ruta",
                 motivo: m.into(),
             },
-            _ => ErrorStudios::NoDisponible("no se pudo leer el video"),
+            ErrorPaso::Tiempo => ErrorStudios::NoDisponible(
+                "medir el video tardó más de lo que permite un pedido: usa un video más corto o más liviano",
+            ),
+            _ => ErrorStudios::NoDisponible(
+                "el servicio de video no está disponible (Studios apagado o FFmpeg sin responder): no se registra el material",
+            ),
         })?;
         let material = Material::nuevo(DatosMaterial {
             id: self.entorno.nuevo(),
@@ -360,6 +380,13 @@ where
                     nuevo: true,
                 },
                 Registrado::YaExistia(id) => ResultadoMaterial { id, nuevo: false },
+                // Lo de otra marca se trata como un archivo que no está: ni su id ni que existe.
+                Registrado::EnOtraMarca => {
+                    return Err(ErrorStudios::Invalido {
+                        campo: "ruta",
+                        motivo: "el archivo no está en la carpeta de entrada".into(),
+                    });
+                }
             },
         )
     }

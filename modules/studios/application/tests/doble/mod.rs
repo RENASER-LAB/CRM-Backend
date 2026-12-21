@@ -67,6 +67,9 @@ pub struct Datos {
     pub archivadas: Vec<Uuid>,
     pub transcripciones_hechas: u32,
     pub perdidas: bool,
+    /// Hasta cuándo es de su trabajador cada producción tomada (el arriendo) y hasta cuándo espera cada una sin cupo de IA.
+    pub arriendos: HashMap<Uuid, OffsetDateTime>,
+    pub esperas: HashMap<Uuid, OffsetDateTime>,
 }
 
 /// El mundo compartido: clonarlo da otra mano sobre los mismos datos.
@@ -139,6 +142,38 @@ impl Mundo {
         id
     }
 
+    /// Una producción pendiente con ese presupuesto de tokens de IA.
+    pub fn producir_con_presupuesto(&self, tokens: u64) -> Uuid {
+        let id = self.producir("orden", 30_000);
+        let mut g = self.produccion(id).guardada().clone();
+        g.datos.presupuesto_tokens = Some(tokens);
+        self.0
+            .lock()
+            .unwrap()
+            .producciones
+            .iter_mut()
+            .filter(|p| p.id() == id)
+            .for_each(|p| *p = Produccion::restaurar(g.clone()));
+        id
+    }
+
+    /// Una producción pendiente con DOS materiales (el de pruebas y otro sin transcribir).
+    pub fn producir_con_dos_materiales(&self) -> Uuid {
+        let segundo = Uuid::from_u128(0xC2);
+        self.agregar_material(segundo, true, None, 60_000);
+        let id = self.producir("orden", 30_000);
+        let mut g = self.produccion(id).guardada().clone();
+        g.datos.materiales = vec![MATERIAL, segundo];
+        self.0
+            .lock()
+            .unwrap()
+            .producciones
+            .iter_mut()
+            .filter(|p| p.id() == id)
+            .for_each(|p| *p = Produccion::restaurar(g.clone()));
+        id
+    }
+
     /// La producción guardada.
     pub fn produccion(&self, id: Uuid) -> Produccion {
         self.0
@@ -204,22 +239,23 @@ impl EscribirProducciones for Mundo {
     async fn crear(&self, p: &Produccion, a: &DatosAuditoria) -> Result<Creada, ErrorAlmacen> {
         let mut d = self.0.lock().unwrap();
         let clave = &p.guardada().datos.clave;
-        if let Some(x) = d
-            .producciones
-            .iter()
-            .find(|x| &x.guardada().datos.clave == clave && x.empresa() == p.empresa())
-        {
-            return Ok(Creada {
-                id: x.id(),
-                nueva: false,
+        if let Some(x) = d.producciones.iter().find(|x| {
+            &x.guardada().datos.clave == clave
+                && x.empresa() == p.empresa()
+                && x.solicitante() == p.solicitante()
+        }) {
+            return Ok(if x.es_el_mismo_pedido(p) {
+                Creada::Repetida {
+                    id: x.id(),
+                    estado: x.estado(),
+                }
+            } else {
+                Creada::Distinta
             });
         }
         d.producciones.push(p.clone());
         d.auditoria.push(a.clone());
-        Ok(Creada {
-            id: p.id(),
-            nueva: true,
-        })
+        Ok(Creada::Nueva(p.id()))
     }
 
     async fn cambiar(
@@ -261,7 +297,11 @@ impl Materiales for Mundo {
             .iter()
             .find(|x| x.huella() == m.huella() && x.empresa() == m.empresa())
         {
-            return Ok(Registrado::YaExistia(x.id()));
+            return Ok(if x.marca() == m.marca() {
+                Registrado::YaExistia(x.id())
+            } else {
+                Registrado::EnOtraMarca
+            });
         }
         d.materiales.push(m.clone());
         d.auditoria.push(a.clone());
@@ -316,7 +356,7 @@ impl Planes for Mundo {
         Ok(d.planes
             .iter()
             .rev()
-            .find(|(p, _, _)| *p == produccion)
+            .find(|(p, _, g)| *p == produccion && g.resultado == "plan_aprobado")
             .map(|(_, n, g)| (*n, g.clone())))
     }
 }
@@ -352,25 +392,13 @@ impl GuardarPerfil for Mundo {
 }
 
 impl ColaProducciones for Mundo {
+    /// Como la de PostgreSQL: toma una pendiente cuya espera ya pasó, o una procesando con el arriendo vencido (se retoma).
     async fn tomar_siguiente(
         &self,
         ahora: OffsetDateTime,
-        _: OffsetDateTime,
+        arriendo_hasta: OffsetDateTime,
     ) -> Result<Option<Produccion>, ErrorAlmacen> {
-        let mut d = self.0.lock().unwrap();
-        let Some(i) = d
-            .producciones
-            .iter()
-            .position(|p| p.estado() == Estado::Pendiente)
-        else {
-            return Ok(None);
-        };
-        let mut g = d.producciones[i].guardada().clone();
-        g.estado = Estado::Procesando;
-        g.intento += 1;
-        g.iniciado_en = g.iniciado_en.or(Some(ahora));
-        d.producciones[i] = Produccion::restaurar(g.clone());
-        Ok(Some(Produccion::restaurar(g)))
+        Ok(self.tomar(ahora, arriendo_hasta))
     }
 
     async fn guardar_avance(
@@ -379,30 +407,68 @@ impl ColaProducciones for Mundo {
         arriendo: Arriendo,
         a: Option<&DatosAuditoria>,
     ) -> Result<bool, ErrorAlmacen> {
+        Ok(self.avance(p, arriendo, a))
+    }
+}
+
+impl Mundo {
+    /// La toma de la cola, síncrona para poder pedirla desde un gancho de prueba: otro trabajador.
+    pub fn tomar(&self, ahora: OffsetDateTime, arriendo_hasta: OffsetDateTime) -> Option<Produccion> {
+        let mut d = self.0.lock().unwrap();
+        let i = d.producciones.iter().position(|p| {
+            let espera_ok = d.esperas.get(&p.id()).is_none_or(|h| *h <= ahora);
+            let arriendo_vencido = d.arriendos.get(&p.id()).is_none_or(|h| *h < ahora);
+            (p.estado() == Estado::Pendiente && espera_ok)
+                || (p.estado() == Estado::Procesando && arriendo_vencido)
+        })?;
+        let mut g = d.producciones[i].guardada().clone();
+        g.estado = Estado::Procesando;
+        g.intento += 1;
+        g.iniciado_en = g.iniciado_en.or(Some(ahora));
+        let id = g.datos.id;
+        d.producciones[i] = Produccion::restaurar(g.clone());
+        d.esperas.remove(&id);
+        d.arriendos.insert(id, arriendo_hasta);
+        Some(Produccion::restaurar(g))
+    }
+
+    /// El guardado del avance de la cola; `false` si la producción ya no es de ese intento.
+    fn avance(&self, p: &Produccion, arriendo: Arriendo, a: Option<&DatosAuditoria>) -> bool {
         let mut d = self.0.lock().unwrap();
         let i = d.producciones.iter().position(|x| x.id() == p.id()).unwrap();
         let actual = &d.producciones[i];
         if d.perdidas || actual.estado() != Estado::Procesando || actual.intento() != p.intento() {
-            return Ok(false);
+            return false;
         }
         let mut g = p.guardada().clone();
         g.version += 1;
         d.producciones[i] = Produccion::restaurar(g);
         d.auditoria.extend(a.cloned());
-        let _ = arriendo;
-        Ok(true)
+        match arriendo {
+            Arriendo::Renovar(h) => {
+                d.arriendos.insert(p.id(), h);
+            }
+            Arriendo::Soltar => {
+                d.arriendos.remove(&p.id());
+            }
+            Arriendo::Esperar(h) => {
+                d.arriendos.remove(&p.id());
+                d.esperas.insert(p.id(), h);
+            }
+        }
+        true
     }
 }
 
 impl Carpetas for Mundo {
-    async fn material(&self, ruta: &RutaRelativa) -> Result<PathBuf, ErrorRuta> {
+    async fn material(&self, _: EmpresaId, ruta: &RutaRelativa) -> Result<PathBuf, ErrorRuta> {
         if ruta.como_texto().contains("fuera") {
             return Err(ErrorRuta::Fuera);
         }
         Ok(PathBuf::from("/entrada").join(ruta.como_texto()))
     }
 
-    fn destino(&self, e: EmpresaId, p: Uuid, n: u16) -> (PathBuf, String) {
+    async fn destino(&self, e: EmpresaId, p: Uuid, n: u16) -> (PathBuf, String) {
         let rel = format!("{e}/{p}/{n}.mp4");
         (PathBuf::from("/salida").join(&rel), rel)
     }
@@ -424,6 +490,8 @@ pub struct Guion {
     pub llamadas_montar: u32,
     pub llamadas_controlar: u32,
     pub llamadas_transcribir: u32,
+    /// Algo que ocurre mientras Whisper transcribe un material (por ejemplo, que pase el tiempo).
+    pub al_transcribir: Option<Box<dyn Fn() + Send>>,
     /// Lo que recibió el planificador la última vez.
     pub ultimo_encargo: Option<Encargo>,
     /// Algo que ocurre mientras el agente piensa (por ejemplo, que venza un permiso o pase el tiempo).
@@ -436,7 +504,11 @@ pub struct Pasos(pub Arc<Mutex<Guion>>);
 
 impl Transcriptor for Pasos {
     async fn transcribir(&self, _: &Path) -> Result<Vec<Palabra>, ErrorPaso> {
-        self.0.lock().unwrap().llamadas_transcribir += 1;
+        let mut g = self.0.lock().unwrap();
+        g.llamadas_transcribir += 1;
+        if let Some(f) = &g.al_transcribir {
+            f();
+        }
         Ok(vec![Palabra {
             texto: "hola".into(),
             inicio_ms: 0,

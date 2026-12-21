@@ -57,7 +57,10 @@ pub enum ResultadoProcesar {
 pub(super) enum Salida {
     Revision,
     Fallo(&'static str),
+    /// La IA no tenía cupo: vuelve a la cola tras la espera, sin gastar nada.
     Espera,
+    /// Un servicio falló o se pasó el tiempo de un paso: gastó un reintento y vuelve a la cola tras una espera que crece.
+    Reintento,
     Perdida,
 }
 
@@ -155,7 +158,11 @@ where
             Salida::Revision => return Ok(ResultadoProcesar::Revision(id)),
             Salida::Perdida => return Ok(ResultadoProcesar::Perdida(id)),
             Salida::Fallo(motivo) => self.cerrar_con_fallo(&mut p, motivo).await?,
-            Salida::Espera => self.cerrar_en_espera(&mut p).await?,
+            Salida::Espera => self.cerrar_en_espera(&mut p, 1).await?,
+            Salida::Reintento => {
+                let veces = u32::from(p.reintentos()).max(1);
+                self.cerrar_en_espera(&mut p, veces).await?
+            }
         };
         Ok(cierre.unwrap_or(ResultadoProcesar::Perdida(id)))
     }
@@ -176,12 +183,17 @@ where
         Ok(ok.then(|| ResultadoProcesar::Fallida(p.id())))
     }
 
-    /// Devuelve la producción a la cola, sin gastar corrección, para después de `espera_sin_ia`.
-    async fn cerrar_en_espera(&self, p: &mut Produccion) -> Result<Option<ResultadoProcesar>, ErrorAlmacen> {
+    /// Devuelve la producción a la cola, sin gastar corrección, para después de `espera_sin_ia` por `veces` (1 sin cupo de IA; con
+    /// los reintentos crece: 1×, 2×).
+    async fn cerrar_en_espera(
+        &self,
+        p: &mut Produccion,
+        veces: u32,
+    ) -> Result<Option<ResultadoProcesar>, ErrorAlmacen> {
         if p.esperar().is_err() {
             return Ok(None);
         }
-        let hasta = self.entorno.ahora() + self.limites.espera_sin_ia;
+        let hasta = self.entorno.ahora() + self.limites.espera_sin_ia * veces;
         let ok = self
             .cola
             .guardar_avance(p, Arriendo::Esperar(hasta), None)
@@ -205,7 +217,7 @@ where
         {
             return Some("superó el tope de tiempo");
         }
-        if p.presupuesto_tokens().is_some_and(|b| p.tokens() > b) {
+        if p.presupuesto_tokens().is_some_and(|b| p.tokens() >= b) {
             return Some("superó el presupuesto de IA");
         }
         None

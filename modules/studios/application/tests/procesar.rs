@@ -8,7 +8,7 @@ mod doble;
 
 use doble::*;
 use std::time::Duration;
-use studios_application::ports::outbound::ErrorPaso;
+use studios_application::ports::outbound::{ColaProducciones, ErrorPaso};
 use studios_application::use_cases::{Limites, Procesador, ResultadoProcesar};
 use studios_domain::{Estado, Etapa};
 
@@ -176,6 +176,12 @@ async fn sin_cupo_de_ia_espera_sin_gastar_correcciones_y_luego_sigue() {
         (p.estado(), p.correcciones(), p.etapa()),
         (Estado::Pendiente, 0, Etapa::Planear)
     );
+    // La espera sin IA no se acaba sola en el mismo instante: mientras dura, la cola no la ofrece.
+    assert_eq!(
+        proc.procesar_siguiente().await.unwrap(),
+        ResultadoProcesar::SinTrabajo
+    );
+    m.0.lock().unwrap().ahora = Some(hora() + time::Duration::hours(1));
     assert_eq!(
         proc.procesar_siguiente().await.unwrap(),
         ResultadoProcesar::Revision(id)
@@ -344,5 +350,172 @@ async fn el_perfil_de_la_marca_llega_al_agente_como_dato() {
     assert!(
         !encargo.materiales[0].palabras.is_empty(),
         "el agente recibe la transcripción"
+    );
+}
+
+#[tokio::test]
+async fn al_transcribir_varios_materiales_el_arriendo_se_renueva_y_nadie_mas_la_toma() {
+    // Aceptación: 041-R11
+    // Seguridad: dos trabajadores no procesan lo mismo, ni cuando la transcripción dura más que el arriendo original
+    let m = Mundo::con_material();
+    let id = m.producir_con_dos_materiales();
+    let pasos = guion(vec![Ok(plan_bueno())], vec![vec![]]);
+    let (reloj, otro) = (m.clone(), m.clone());
+    let tomadas_por_otro = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let anotadas = std::sync::Arc::clone(&tomadas_por_otro);
+    // Cada transcripción tarda 8 minutos de los 10 que dura el arriendo; al terminar la segunda pasaron 16.
+    pasos.0.lock().unwrap().al_transcribir = Some(Box::new(move || {
+        let ahora = reloj.0.lock().unwrap().ahora.unwrap_or_else(hora) + time::Duration::minutes(8);
+        reloj.0.lock().unwrap().ahora = Some(ahora);
+        let tomada = otro.tomar(ahora, ahora + time::Duration::minutes(10));
+        anotadas.lock().unwrap().push(tomada.map(|p| p.id()));
+    }));
+    let r = procesador(&m, &pasos, Limites::default())
+        .procesar_siguiente()
+        .await
+        .unwrap();
+    assert_eq!(r, ResultadoProcesar::Revision(id));
+    assert_eq!(
+        *tomadas_por_otro.lock().unwrap(),
+        vec![None, None],
+        "otro trabajador no pudo tomarla a mitad de la transcripción"
+    );
+    assert_eq!(pasos.0.lock().unwrap().llamadas_transcribir, 2);
+}
+
+#[tokio::test]
+async fn una_produccion_con_el_arriendo_vencido_se_retoma_y_una_vigente_no() {
+    // Aceptación: 041-R11
+    let m = Mundo::con_material();
+    let id = m.producir("orden", 30_000);
+    let ahora = hora();
+    let primera = m
+        .tomar_siguiente(ahora, ahora + time::Duration::minutes(10))
+        .await
+        .unwrap();
+    assert_eq!(primera.map(|p| p.id()), Some(id));
+    let mientras_dura = m.tomar(
+        ahora + time::Duration::minutes(5),
+        ahora + time::Duration::minutes(15),
+    );
+    assert!(
+        mientras_dura.is_none(),
+        "con el arriendo vigente nadie más la toma"
+    );
+    let vencido = m.tomar(
+        ahora + time::Duration::minutes(11),
+        ahora + time::Duration::minutes(21),
+    );
+    let retomada = vencido.expect("vencido el arriendo se retoma");
+    assert_eq!((retomada.id(), retomada.intento()), (id, 2));
+}
+
+#[tokio::test]
+async fn al_llegar_al_presupuesto_de_ia_no_se_llama_a_la_ia_otra_vez() {
+    // Aceptación: 041-R9
+    // El agente gasta 100 tokens por plan: con un presupuesto de 100 el primer plan (inválido) ya lo agota.
+    let m = Mundo::con_material();
+    let pasos = guion(vec![Ok(plan_corto()), Ok(plan_bueno())], vec![vec![]]);
+    let id = m.producir_con_presupuesto(100);
+    let r = procesador(&m, &pasos, Limites::default())
+        .procesar_siguiente()
+        .await
+        .unwrap();
+    assert_eq!(r, ResultadoProcesar::Fallida(id));
+    assert!(m.produccion(id).motivo_fallo().unwrap().contains("presupuesto"));
+    assert_eq!(
+        pasos.0.lock().unwrap().llamadas_planear,
+        1,
+        "con el tope alcanzado no se vuelve a llamar a la IA"
+    );
+}
+
+#[tokio::test]
+async fn un_servicio_caido_se_reintenta_dos_veces_con_espera_creciente_y_despues_falla() {
+    // Aceptación: 041-R9
+    let m = Mundo::con_material();
+    let pasos = guion(vec![Err(ErrorPaso::Servicio)], vec![vec![]]);
+    let id = m.producir("orden", 30_000);
+    let proc = procesador(
+        &m,
+        &pasos,
+        Limites {
+            max_tiempo: Duration::from_secs(86_400),
+            ..Limites::default()
+        },
+    );
+    let mut ahora = hora();
+    for veces in 1..=2u8 {
+        assert_eq!(
+            proc.procesar_siguiente().await.unwrap(),
+            ResultadoProcesar::Esperando(id)
+        );
+        let p = m.produccion(id);
+        assert_eq!(
+            (p.estado(), p.reintentos(), p.correcciones()),
+            (Estado::Pendiente, veces, 0)
+        );
+        // Mientras dura la espera la cola no la ofrece; pasada la espera (que crece), sí.
+        assert_eq!(
+            proc.procesar_siguiente().await.unwrap(),
+            ResultadoProcesar::SinTrabajo
+        );
+        ahora += time::Duration::hours(1);
+        m.0.lock().unwrap().ahora = Some(ahora);
+    }
+    assert_eq!(
+        proc.procesar_siguiente().await.unwrap(),
+        ResultadoProcesar::Fallida(id)
+    );
+    assert!(m.produccion(id).motivo_fallo().unwrap().contains("servicio"));
+    assert_eq!(pasos.0.lock().unwrap().llamadas_planear, 3);
+}
+
+#[tokio::test]
+async fn un_tiempo_vencido_se_reintenta_y_si_la_segunda_sale_bien_sigue_el_recorrido() {
+    // Aceptación: 041-R9
+    let m = Mundo::con_material();
+    let pasos = guion(vec![Err(ErrorPaso::Tiempo), Ok(plan_bueno())], vec![vec![]]);
+    let id = m.producir("orden", 30_000);
+    let proc = procesador(
+        &m,
+        &pasos,
+        Limites {
+            max_tiempo: Duration::from_secs(86_400),
+            ..Limites::default()
+        },
+    );
+    assert_eq!(
+        proc.procesar_siguiente().await.unwrap(),
+        ResultadoProcesar::Esperando(id)
+    );
+    m.0.lock().unwrap().ahora = Some(hora() + time::Duration::hours(1));
+    assert_eq!(
+        proc.procesar_siguiente().await.unwrap(),
+        ResultadoProcesar::Revision(id)
+    );
+    assert_eq!(m.produccion(id).reintentos(), 1);
+}
+
+#[tokio::test]
+async fn lo_que_entro_mal_falla_de_una_vez_sin_reintentos() {
+    // Aceptación: 041-R9
+    let m = Mundo::con_material();
+    let pasos = guion(
+        vec![Err(ErrorPaso::Invalido("la respuesta no tiene el formato"))],
+        vec![vec![]],
+    );
+    let id = m.producir("orden", 30_000);
+    let r = procesador(&m, &pasos, Limites::default())
+        .procesar_siguiente()
+        .await
+        .unwrap();
+    assert_eq!(r, ResultadoProcesar::Fallida(id));
+    assert_eq!(
+        (
+            m.produccion(id).reintentos(),
+            pasos.0.lock().unwrap().llamadas_planear
+        ),
+        (0, 1)
     );
 }

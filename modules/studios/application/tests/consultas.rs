@@ -124,11 +124,19 @@ impl LeerPerfiles for Lectura {
     }
 }
 
-type Servicio = ServicioConsultas<Mundo, Mundo, Lectura, Lectura, Lectura, Mundo>;
+type Servicio = ServicioConsultas<Mundo, Mundo, Mundo, Lectura, Lectura, Lectura, Mundo>;
 
 /// Las consultas sobre un mundo que decide las marcas visibles.
 fn servicio(m: &Mundo) -> Servicio {
-    ServicioConsultas::nuevo(m.clone(), m.clone(), Lectura, Lectura, Lectura, m.clone())
+    ServicioConsultas::nuevo(
+        m.clone(),
+        m.clone(),
+        m.clone(),
+        Lectura,
+        Lectura,
+        Lectura,
+        m.clone(),
+    )
 }
 
 const VER: [Permiso; 1] = [Permiso::StudiosVer];
@@ -214,4 +222,22 @@ async fn un_estado_desconocido_en_el_filtro_es_un_dato_invalido() {
         )
         .await;
     assert!(matches!(r, Err(ErrorStudios::Invalido { campo: "estado", .. })));
+}
+
+#[tokio::test]
+async fn el_perfil_de_una_marca_que_no_existe_es_404_aunque_la_persona_vea_todas() {
+    // Aceptación: 041-R12
+    // Seguridad: con «todas las marcas» el filtro deja pasar cualquier id; la marca inexistente o ajena no devuelve un perfil vacío
+    let m = Mundo::default();
+    let s = servicio(&m);
+    let inexistente = MarcaId::desde(Uuid::from_u128(0xDEAD));
+    assert_eq!(
+        s.perfil(&actor(&VER), empresa(), inexistente).await,
+        Err(ErrorStudios::NoExiste)
+    );
+    assert!(
+        s.perfil(&actor(&VER), empresa(), MarcaId::desde(MARCA))
+            .await
+            .is_ok()
+    );
 }

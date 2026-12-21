@@ -13,6 +13,16 @@ use studios_domain::{
     ErrorPlan, Etapa, LimitesPlan, Material, MaterialDelPlan, Palabra, PlanEdicion, Produccion,
 };
 
+/// Qué sigue tras un error de un paso externo: sin cupo de IA, esperar; un servicio caído o un tiempo vencido, reintentar (hasta
+/// dos veces, con espera creciente) y después fallar; cualquier otro error (lo que entró no sirve), fallar de una vez.
+fn tras_error(p: &mut Produccion, e: &ErrorPaso) -> Salida {
+    match e {
+        ErrorPaso::SinIa => Salida::Espera,
+        ErrorPaso::Servicio | ErrorPaso::Tiempo if p.reintentar().is_ok() => Salida::Reintento,
+        _ => Salida::Fallo(motivo_de(e)),
+    }
+}
+
 /// Motivo de fallo cuando el paso externo no sirve: nunca lleva texto crudo del programa o proveedor.
 fn motivo_de(e: &ErrorPaso) -> &'static str {
     match *e {
@@ -85,7 +95,7 @@ where
     ) -> Result<Result<Vec<MaterialParaMontar>, &'static str>, ErrorAlmacen> {
         let mut fuera = Vec::new();
         for m in ms {
-            let Ok(ruta) = self.carpetas.material(m.ruta()).await else {
+            let Ok(ruta) = self.carpetas.material(p.empresa(), m.ruta()).await else {
                 return Ok(Err("un material ya no está en la carpeta de entrada"));
             };
             let palabras = self
@@ -118,18 +128,22 @@ where
             {
                 continue;
             }
-            let Ok(ruta) = self.carpetas.material(m.ruta()).await else {
+            let Ok(ruta) = self.carpetas.material(p.empresa(), m.ruta()).await else {
                 return Ok(Some(Salida::Fallo(
                     "un material ya no está en la carpeta de entrada",
                 )));
             };
             let palabras: Vec<Palabra> = match self.transcriptor.transcribir(&ruta).await {
                 Ok(pal) => pal,
-                Err(e) => return Ok(Some(Salida::Fallo(motivo_de(&e)))),
+                Err(e) => return Ok(Some(tras_error(p, &e))),
             };
             self.transcripciones
                 .guardar(p.empresa(), m.id(), &palabras)
                 .await?;
+            // Cada material puede tardar lo que dura Whisper: se renueva el arriendo entre uno y otro (si ya no es nuestra, se para).
+            if !self.guardar(p).await? {
+                return Ok(Some(Salida::Perdida));
+            }
         }
         self.avanzar(p, Etapa::Planear).await
     }
@@ -184,8 +198,7 @@ where
         };
         let propuesta = match self.planificador.planear(&encargo).await {
             Ok(x) => x,
-            Err(ErrorPaso::SinIa) => return Ok(Some(Salida::Espera)),
-            Err(e) => return Ok(Some(Salida::Fallo(motivo_de(&e)))),
+            Err(e) => return Ok(Some(tras_error(p, &e))),
         };
         p.anotar_plan(propuesta.tokens, &propuesta.skill.clave, &propuesta.skill.version);
         let del_plan: Vec<MaterialDelPlan> = ms
@@ -309,14 +322,14 @@ where
         let Some((plan, numero)) = ctx.plan.as_ref() else {
             return self.replanear(p).await;
         };
-        let (destino, relativa) = self.carpetas.destino(p.empresa(), p.id(), *numero);
+        let (destino, relativa) = self.carpetas.destino(p.empresa(), p.id(), *numero).await;
         let video = match self
             .montador
             .montar(plan, p.formato(), &materiales, &destino)
             .await
         {
             Ok(v) => v,
-            Err(e) => return Ok(Some(Salida::Fallo(motivo_de(&e)))),
+            Err(e) => return Ok(Some(tras_error(p, &e))),
         };
         ctx.video = Some((video, relativa));
         self.avanzar(p, Etapa::Controlar).await
@@ -338,13 +351,16 @@ where
         let Some((plan, numero)) = ctx.plan.clone() else {
             return self.replanear(p).await;
         };
-        let (video, relativa) = ctx.video.clone().unwrap_or_else(|| {
-            let (ruta, relativa) = self.carpetas.destino(p.empresa(), p.id(), numero);
-            (VideoMontado { ruta }, relativa)
-        });
+        let (video, relativa) = match ctx.video.clone() {
+            Some(montado) => montado,
+            None => {
+                let (ruta, relativa) = self.carpetas.destino(p.empresa(), p.id(), numero).await;
+                (VideoMontado { ruta }, relativa)
+            }
+        };
         let control = match self.montador.controlar(&video, &plan, p.formato()).await {
             Ok(c) => c,
-            Err(e) => return Ok(Some(Salida::Fallo(motivo_de(&e)))),
+            Err(e) => return Ok(Some(tras_error(p, &e))),
         };
         let pasa = control.problemas.is_empty();
         let guardado = PlanGuardado {

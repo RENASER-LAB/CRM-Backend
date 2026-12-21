@@ -288,3 +288,30 @@ async fn el_perfil_de_marca_se_guarda_con_su_version() {
         Err(ErrorStudios::SinPermiso)
     );
 }
+
+#[tokio::test]
+async fn la_misma_clave_con_otro_pedido_es_conflicto_y_repetir_responde_el_estado_real() {
+    // Aceptación: 041-R1
+    // Seguridad: repetir una clave con otros datos no devuelve el id de otra producción
+    let m = Mundo::con_material();
+    let s = servicio(&m);
+    let primera = s.pedir(&actor(&PEDIR), empresa(), pedido("k")).await.unwrap();
+    let mut otro = pedido("k");
+    otro.orden = "Una orden completamente distinta".into();
+    assert!(matches!(
+        s.pedir(&actor(&PEDIR), empresa(), otro).await,
+        Err(ErrorStudios::Conflicto("clave_reutilizada", _))
+    ));
+    let mut otra_marca = pedido("k");
+    otra_marca.marca = kernel::MarcaId::desde(OTRA_MARCA);
+    assert!(
+        s.pedir(&actor(&PEDIR), empresa(), otra_marca).await.is_err(),
+        "otra marca no recibe el id de la primera"
+    );
+    s.cancelar(&actor(&PEDIR), empresa(), primera.id).await.unwrap();
+    let repetida = s.pedir(&actor(&PEDIR), empresa(), pedido("k")).await.unwrap();
+    assert_eq!(
+        (repetida.id, repetida.estado, repetida.nueva),
+        (primera.id, "cancelada", false)
+    );
+}

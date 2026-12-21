@@ -5,15 +5,29 @@
 use super::entorno::DatosAuditoria;
 use kernel::{EmpresaId, ErrorAlmacen, MarcaId};
 use std::future::Future;
-use studios_domain::{Corte, Material, Palabra, PerfilMarca, Produccion};
+use studios_domain::{Corte, Estado, Material, Palabra, PerfilMarca, Produccion};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-/// Resultado de crear una producción: el id y si es nueva o ya existía con esa clave.
+/// Resultado de crear una producción con una clave idempotente (041-R1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Creada {
-    pub id: Uuid,
-    pub nueva: bool,
+pub enum Creada {
+    /// Se creó una producción nueva.
+    Nueva(Uuid),
+    /// La misma persona repitió la clave con el mismo pedido: es la que ya existía, con su estado de ahora.
+    Repetida { id: Uuid, estado: Estado },
+    /// La misma persona usó la clave con OTRO pedido (otra marca, otra orden, otros materiales…): no se crea nada.
+    Distinta,
+}
+
+impl Creada {
+    /// El id de la producción creada o repetida; `None` si la clave se usó con otro pedido.
+    pub fn id(&self) -> Option<Uuid> {
+        match self {
+            Self::Nueva(id) | Self::Repetida { id, .. } => Some(*id),
+            Self::Distinta => None,
+        }
+    }
 }
 
 /// Una decisión de revisión que se guarda con el cambio de estado.
@@ -36,8 +50,8 @@ pub enum Cambio {
 
 /// Guardar y cambiar producciones (lado de los comandos).
 pub trait EscribirProducciones: Send + Sync {
-    /// Crea la producción con sus materiales y su auditoría. Idempotente: la misma clave en la misma empresa devuelve la
-    /// producción que ya existía (`nueva = false`) y no crea otra.
+    /// Crea la producción con sus materiales y su auditoría. Idempotente por (empresa, persona, clave): repetir la clave con
+    /// el mismo pedido devuelve la que ya existía con su estado real; con otro pedido, [`Creada::Distinta`].
     fn crear(
         &self,
         produccion: &Produccion,
@@ -70,6 +84,8 @@ pub trait BuscarProduccion: Send + Sync {
 pub enum Registrado {
     Nuevo,
     YaExistia(Uuid),
+    /// El mismo archivo ya está registrado en OTRA marca de la empresa: no se devuelve nada de ese material.
+    EnOtraMarca,
 }
 
 /// Registrar y buscar materiales (lado de los comandos y del trabajador).
@@ -129,7 +145,8 @@ pub trait Planes: Send + Sync {
         plan: &PlanGuardado,
     ) -> impl Future<Output = Result<u16, ErrorAlmacen>> + Send;
 
-    /// La última fila con su número, para retomar en montar o controlar tras un reinicio.
+    /// El último plan APROBADO con su número, para retomar en montar o controlar tras un reinicio (los planes inválidos y los
+    /// controles fallidos tienen número pero no se retoman).
     fn ultimo(
         &self,
         empresa: EmpresaId,

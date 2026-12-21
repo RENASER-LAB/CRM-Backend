@@ -5,17 +5,18 @@
 use super::acceso::{exigir, exigir_marca, marcas_del_actor};
 use crate::ports::inbound::{ConsultasStudios, ErrorStudios, FiltroProducciones, VideoDescargable};
 use crate::ports::outbound::{
-    Carpetas, CursorMateriales, CursorProducciones, ErrorRuta, EstadoDeEmpresa, LeerMarcasVisibles,
-    LeerMateriales, LeerPerfiles, LeerProducciones, MaterialVista, PerfilVista, ProduccionVista,
-    ResumenProduccion,
+    Carpetas, CursorMateriales, CursorProducciones, ErrorRuta, EstadoDeEmpresa, LeerMarca,
+    LeerMarcasVisibles, LeerMateriales, LeerPerfiles, LeerProducciones, MaterialVista, PerfilVista,
+    ProduccionVista, ResumenProduccion,
 };
 use kernel::{Actor, EmpresaId, Limite, MarcaId, Pagina, Permiso};
 use studios_domain::Estado;
 use uuid::Uuid;
 
 /// Las consultas, genéricas sobre sus puertos (DIP): en producción PostgreSQL y el disco; en pruebas, dobles.
-pub struct ServicioConsultas<E, V, L, M, P, C> {
+pub struct ServicioConsultas<E, K, V, L, M, P, C> {
     empresas: E,
+    marcas: K,
     visibles: V,
     producciones: L,
     materiales: M,
@@ -23,11 +24,20 @@ pub struct ServicioConsultas<E, V, L, M, P, C> {
     carpetas: C,
 }
 
-impl<E, V, L, M, P, C> ServicioConsultas<E, V, L, M, P, C> {
+impl<E, K, V, L, M, P, C> ServicioConsultas<E, K, V, L, M, P, C> {
     /// Arma las consultas con el estado de la empresa, las marcas visibles, las lecturas y las carpetas.
-    pub fn nuevo(empresas: E, visibles: V, producciones: L, materiales: M, perfiles: P, carpetas: C) -> Self {
+    pub fn nuevo(
+        empresas: E,
+        marcas: K,
+        visibles: V,
+        producciones: L,
+        materiales: M,
+        perfiles: P,
+        carpetas: C,
+    ) -> Self {
         Self {
             empresas,
+            marcas,
             visibles,
             producciones,
             materiales,
@@ -37,9 +47,10 @@ impl<E, V, L, M, P, C> ServicioConsultas<E, V, L, M, P, C> {
     }
 }
 
-impl<E, V, L, M, P, C> ConsultasStudios for ServicioConsultas<E, V, L, M, P, C>
+impl<E, K, V, L, M, P, C> ConsultasStudios for ServicioConsultas<E, K, V, L, M, P, C>
 where
     E: EstadoDeEmpresa,
+    K: LeerMarca,
     V: LeerMarcasVisibles,
     L: LeerProducciones,
     M: LeerMateriales,
@@ -146,6 +157,11 @@ where
         exigir(&self.empresas, actor, empresa, Permiso::StudiosVer).await?;
         let marcas = marcas_del_actor(&self.visibles, actor, empresa).await?;
         exigir_marca(&marcas, marca)?;
+        // Quien ve todas las marcas pasa el filtro con cualquier id: una marca que no existe en la empresa (o es de otra) es 404.
+        self.marcas
+            .marca_activa(empresa, marca)
+            .await?
+            .ok_or(ErrorStudios::NoExiste)?;
         self.perfiles
             .perfil(empresa, marca, &marcas)
             .await?
