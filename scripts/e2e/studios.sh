@@ -101,6 +101,8 @@ probar_studios() {
   pedir_id "$JUAN2" e2e-studios-oculta "$base/producciones" "$cuerpo"; esperar "pedir para la marca A que no ve es 404" 404
   pedir_como "$JUAN2" GET "$base/marcas/$MARCA_B/perfil"; esperar "el perfil de la marca B que sí ve es 200" 200 .version 0
   pedir_como "$ROSA2" PUT "/v1/empresas/$LOG/usuarios/$juan_id/marcas" '{"marcas":[]}'; esperar "se le quitan las marcas asignadas" 200 '.marcas | length' 0
+  # Dos cambios de marcas de Juan (asignar la B y quitarla) que scripts/e2e/marcas_por_persona.sh debe contar en la auditoría.
+  ASIGNACIONES_DE_STUDIOS=2
   pedir_como "$ROSA2" GET "/v1/empresas/$LOG/usuarios?limite=100"
   juan_version=$(jq -r '.datos[] | select(.correo == "juan@renaser.pe") | .version' <<<"$CUERPO")
   pedir_como "$ROSA2" PATCH "/v1/empresas/$LOG/usuarios/$juan_id" "{\"version\":$juan_version,\"rol_id\":\"$atencion\"}"
