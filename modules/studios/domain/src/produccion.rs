@@ -111,6 +111,9 @@ pub enum ErrorProduccion {
     /// Ya se gastaron las correcciones automáticas.
     #[error("se acabaron las correcciones automáticas")]
     SinCorrecciones,
+    /// Ya se gastaron los reintentos de un paso que falló por un servicio o por tiempo.
+    #[error("se acabaron los reintentos del paso")]
+    SinReintentos,
 }
 
 /// Lo que pide la persona, ya con los tipos del dominio, para crear una producción.
@@ -316,7 +319,8 @@ impl Produccion {
     }
 
     /// ¿Es el mismo pedido que `otra`? Compara persona, marca, modo, formato, orden, duración, presupuesto y materiales (no el id,
-    /// la clave ni la hora). Decide si repetir una clave idempotente es un reintento o un pedido distinto (041-R1).
+    /// la clave ni la hora). Decide si repetir una clave idempotente es un reintento o un pedido distinto (041-R1). La misma regla
+    /// está escrita en SQL en `SQL_POR_CLAVE` de `studios-outbound`: deben cambiar juntas (una prueba de integración las compara).
     pub fn es_el_mismo_pedido(&self, otra: &Self) -> bool {
         let (a, b) = (&self.g.datos, &otra.g.datos);
         (a.empresa, a.marca, a.solicitante, a.modo, a.formato)
@@ -427,7 +431,7 @@ impl Produccion {
             return Err(self.no_admite("reintentar"));
         }
         if self.g.reintentos >= MAX_REINTENTOS {
-            return Err(ErrorProduccion::SinCorrecciones);
+            return Err(ErrorProduccion::SinReintentos);
         }
         self.g.reintentos += 1;
         Ok(())

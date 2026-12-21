@@ -20,7 +20,9 @@ const SQL_CREAR: &str = "INSERT INTO studios.producciones
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
     ON CONFLICT (empresa_id, solicitante_id, clave) DO NOTHING RETURNING id";
 /// La producción de esa persona con esa clave: su id, su estado y si su pedido es igual al que llega ($4 a $10, con los materiales
-/// ordenados en $10). Solo se ve lo propio: la clave es de la persona.
+/// ordenados en $10). Solo se ve lo propio: la clave es de la persona. Esta regla vive también en
+/// `Produccion::es_el_mismo_pedido` (la usa el doble de las pruebas): si una cambia, la otra también; la prueba
+/// `el_sql_y_el_dominio_dicen_lo_mismo_de_cuando_un_pedido_es_el_mismo` las compara con los mismos casos.
 const SQL_POR_CLAVE: &str = "SELECT p.id, p.estado,
         (p.marca_id = $4 AND p.modo = $5 AND p.formato = $6 AND p.orden = $7 AND p.duracion_ms = $8
          AND p.presupuesto_tokens IS NOT DISTINCT FROM $9

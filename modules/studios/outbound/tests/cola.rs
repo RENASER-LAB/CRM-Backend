@@ -6,7 +6,9 @@ mod comun_pg;
 
 use comun_pg::{empresa, guardada, marca, pool_migrado};
 use plataforma::bd::transaccion_de;
-use studios_application::ports::outbound::{Arriendo, ColaProducciones, EscribirProducciones};
+use studios_application::ports::outbound::{
+    Arriendo, BuscarProduccion, ColaProducciones, EscribirProducciones,
+};
 use studios_domain::Etapa;
 use studios_outbound::{ColaProduccionesPg, EscrituraProduccionesPg};
 use time::{Duration, OffsetDateTime};
@@ -173,4 +175,55 @@ async fn si_la_cancelan_el_trabajador_deja_de_poder_guardar_y_la_espera_la_ocult
         .await
         .unwrap();
     assert_eq!(estado, "cancelada");
+}
+
+#[tokio::test]
+async fn los_reintentos_se_guardan_en_la_base_y_devolver_los_pone_en_cero() {
+    // Aceptación: 041-R9
+    let _serie = EN_SERIE.lock().await;
+    let Some(pool) = pool_migrado().await else { return };
+    let e = empresa(&pool).await;
+    let m = marca(&pool, e).await;
+    let cola = ColaProduccionesPg::nuevo(pool.clone());
+    let repo = EscrituraProduccionesPg::nuevo(pool.clone());
+    let ahora = OffsetDateTime::now_utc();
+    while cola
+        .tomar_siguiente(ahora, ahora + Duration::minutes(10))
+        .await
+        .unwrap()
+        .is_some()
+    {}
+    let id = guardada(&pool, e, m).await;
+    let mut p = cola
+        .tomar_siguiente(ahora, ahora + Duration::minutes(10))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(p.id(), id);
+    // Un servicio falló: gasta un reintento y vuelve a la cola con espera.
+    p.reintentar().unwrap();
+    p.esperar().unwrap();
+    assert!(
+        cola.guardar_avance(&p, Arriendo::Esperar(ahora + Duration::minutes(5)), None)
+            .await
+            .unwrap()
+    );
+    let leida = repo.buscar(e, id).await.unwrap().unwrap();
+    assert_eq!(leida.reintentos(), 1, "el reintento quedó en la base");
+    // Otro reintento y la producción llega a revisión: devolverla los pone en cero.
+    let despues = ahora + Duration::minutes(6);
+    let mut p = cola
+        .tomar_siguiente(despues, despues + Duration::minutes(10))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(p.reintentos(), 1);
+    p.enviar_a_revision("e/p/1.mp4".into()).unwrap();
+    assert!(cola.guardar_avance(&p, Arriendo::Soltar, None).await.unwrap());
+    let mut en_revision = repo.buscar(e, id).await.unwrap().unwrap();
+    let version = en_revision.version();
+    en_revision.devolver("otra vez").unwrap();
+    let a = comun_pg::auditoria();
+    repo.cambiar(&en_revision, version, None, &a).await.unwrap();
+    assert_eq!(repo.buscar(e, id).await.unwrap().unwrap().reintentos(), 0);
 }

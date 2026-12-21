@@ -218,3 +218,102 @@ async fn la_misma_clave_con_otro_pedido_o_de_otra_persona_no_devuelve_el_id_ajen
         Creada::Nueva(_)
     ));
 }
+
+#[tokio::test]
+async fn el_sql_y_el_dominio_dicen_lo_mismo_de_cuando_un_pedido_es_el_mismo() {
+    // Aceptación: 041-R1
+    // La regla vive dos veces (Produccion::es_el_mismo_pedido y el SQL de crear): este recorrido las compara con los mismos casos.
+    let Some(pool) = pool_migrado().await else { return };
+    let e = empresa(&pool).await;
+    let (m1, m2) = (marca(&pool, e).await, marca(&pool, e).await);
+    let (a1, a2, b1) = (
+        material(&pool, e, m1).await,
+        material(&pool, e, m1).await,
+        material(&pool, e, m2).await,
+    );
+    let repo = EscrituraProduccionesPg::nuevo(pool.clone());
+    let original = produccion(e, m1, "clave-eq", vec![a1]);
+    assert!(matches!(
+        repo.crear(&original, &auditoria()).await.unwrap(),
+        Creada::Nueva(_)
+    ));
+    type Modificar = fn(&mut studios_domain::ProduccionGuardada, [Uuid; 3], kernel::MarcaId);
+    let casos: [(&str, Modificar); 9] = [
+        ("igual", |_, _, _| {}),
+        ("orden", |g, _, _| g.datos.orden = "Otra orden".into()),
+        ("duración", |g, _, _| g.datos.duracion_ms = 45_000),
+        ("presupuesto", |g, _, _| g.datos.presupuesto_tokens = Some(500)),
+        ("modo", |g, _, _| g.datos.modo = studios_domain::Modo::Tiktok),
+        ("formato", |g, _, _| {
+            g.datos.formato = studios_domain::Formato::Horizontal
+        }),
+        ("marca", |g, ms, m2| {
+            g.datos.marca = m2;
+            g.datos.materiales = vec![ms[2]];
+        }),
+        ("más materiales", |g, ms, _| {
+            let mut v = vec![ms[0], ms[1]];
+            v.sort();
+            g.datos.materiales = v;
+        }),
+        ("otros materiales", |g, ms, _| g.datos.materiales = vec![ms[1]]),
+    ];
+    for (nombre, cambio) in casos {
+        let mut g = original.guardada().clone();
+        g.datos.id = Uuid::now_v7();
+        cambio(&mut g, [a1, a2, b1], m2);
+        let otro = studios_domain::Produccion::restaurar(g);
+        let esperado = original.es_el_mismo_pedido(&otro);
+        let resultado = repo.crear(&otro, &auditoria()).await.unwrap();
+        assert_eq!(
+            matches!(resultado, Creada::Repetida { .. }),
+            esperado,
+            "{nombre}: {resultado:?}"
+        );
+        assert_eq!(
+            matches!(resultado, Creada::Distinta),
+            !esperado,
+            "{nombre}: {resultado:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn la_base_impide_que_una_produccion_use_material_de_otra_marca() {
+    // Aceptación: 041-R2
+    // Seguridad: aislamiento entre marcas en la base, por las llaves compuestas de produccion_materiales
+    let Some(pool) = pool_migrado().await else { return };
+    let e = empresa(&pool).await;
+    let (m1, m2) = (marca(&pool, e).await, marca(&pool, e).await);
+    let (de_m1, de_m2) = (material(&pool, e, m1).await, material(&pool, e, m2).await);
+    let repo = EscrituraProduccionesPg::nuevo(pool.clone());
+    let id = repo
+        .crear(&produccion(e, m1, "c-marcas", vec![de_m1]), &auditoria())
+        .await
+        .unwrap()
+        .id()
+        .unwrap();
+    // Se intenta anotar el material de la marca 2 en una producción de la marca 1, con la marca de cualquiera de las dos.
+    for marca_declarada in [m1, m2] {
+        let mut tx = transaccion_de(&pool, e).await.unwrap();
+        let r = sqlx::query(
+            "INSERT INTO studios.produccion_materiales (empresa_id, marca_id, produccion_id, material_id, orden)
+             VALUES ($1, $2, $3, $4, 9)",
+        )
+        .bind(e.valor())
+        .bind(marca_declarada.valor())
+        .bind(id)
+        .bind(de_m2)
+        .execute(&mut *tx)
+        .await;
+        let codigo = r.err().and_then(|x| {
+            x.as_database_error()
+                .and_then(|d| d.code().map(|c| c.to_string()))
+        });
+        assert_eq!(
+            codigo.as_deref(),
+            Some("23503"),
+            "llave foránea violada con la marca {marca_declarada}"
+        );
+    }
+}

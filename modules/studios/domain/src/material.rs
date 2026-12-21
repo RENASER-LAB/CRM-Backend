@@ -110,15 +110,15 @@ impl Material {
         self.con_permiso_uso && self.permiso_vence_en.is_none_or(|v| ahora < v)
     }
 
-    /// El id de la producción.
+    /// El id del material.
     pub fn id(&self) -> Uuid {
         self.id
     }
-    /// La empresa dueña.
+    /// La empresa dueña del material.
     pub fn empresa(&self) -> EmpresaId {
         self.empresa
     }
-    /// La marca para la que se produce.
+    /// La marca a la que pertenece el material: solo se usa en producciones de esa marca.
     pub fn marca(&self) -> MarcaId {
         self.marca
     }
@@ -130,7 +130,7 @@ impl Material {
     pub fn huella(&self) -> &str {
         &self.huella
     }
-    /// La duración pedida, en milisegundos.
+    /// La duración del video, en milisegundos.
     pub fn duracion_ms(&self) -> u32 {
         self.duracion_ms
     }
