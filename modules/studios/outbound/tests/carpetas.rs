@@ -142,3 +142,58 @@ async fn el_archivo_de_otra_empresa_no_se_resuelve_y_da_lo_mismo_que_uno_inexist
         "existe en otra empresa y no existe: la misma respuesta"
     );
 }
+
+#[tokio::test]
+async fn un_video_que_pasa_del_tope_dice_demasiado_grande_y_no_fuera() {
+    // Aceptación: 041-R8
+    let (base, c) = escenario();
+    let (empresa, produccion) = (EmpresaId::desde(Uuid::new_v4()), Uuid::new_v4());
+    let (destino, relativa) = c.destino(empresa, produccion, 1).await;
+    // Un archivo disperso: ocupa casi nada en el disco pero mide 256 MiB y un byte.
+    let f = std::fs::File::create(&destino).unwrap();
+    f.set_len((256 << 20) + 1).unwrap();
+    assert_eq!(c.leer_video(&relativa).await, Err(ErrorRuta::DemasiadoGrande));
+    assert_eq!(
+        c.leer_video("no-existe.mp4").await,
+        Err(ErrorRuta::Fuera),
+        "lo que no existe sigue siendo «fuera»"
+    );
+    drop(base);
+}
+
+#[tokio::test]
+async fn desde_otra_empresa_ni_la_ruta_con_el_id_de_la_primera_ni_un_enlace_a_su_carpeta_dan_el_archivo() {
+    // Aceptación: 041-R4
+    // Seguridad: el ataque probable entre empresas (si la carpeta fuera común, las dos rutas resolverían)
+    let (base, c) = escenario();
+    let (a, b) = (empresa(EMPRESA_A), empresa(EMPRESA_B));
+    // La empresa B tiene su carpeta y un archivo; A tiene el suyo (`videos/ok.mp4`, del escenario).
+    std::fs::create_dir_all(base.join(format!("entrada/{}", b.valor()))).unwrap();
+    std::fs::write(
+        base.join(format!("entrada/{}/propio.mp4", b.valor())),
+        b"video de B",
+    )
+    .unwrap();
+    // 1. B pide «<uuid de A>/videos/ok.mp4»: con una carpeta común sería el archivo de A.
+    let ajena = RutaRelativa::nueva(&format!("{}/videos/ok.mp4", a.valor())).unwrap();
+    assert_eq!(c.material(b, &ajena).await, Err(ErrorRuta::Fuera));
+    // 2. Dentro de la carpeta de A hay un enlace simbólico que apunta a la carpeta de B: A no puede leer lo de B por él.
+    symlink(
+        base.join(format!("entrada/{}", b.valor())),
+        base.join(format!("entrada/{}/hacia-b", a.valor())),
+    )
+    .unwrap();
+    let por_enlace = RutaRelativa::nueva("hacia-b/propio.mp4").unwrap();
+    assert_eq!(c.material(a, &por_enlace).await, Err(ErrorRuta::Fuera));
+    // Y cada una sigue viendo lo suyo.
+    assert!(
+        c.material(b, &RutaRelativa::nueva("propio.mp4").unwrap())
+            .await
+            .is_ok()
+    );
+    assert!(
+        c.material(a, &RutaRelativa::nueva("videos/ok.mp4").unwrap())
+            .await
+            .is_ok()
+    );
+}

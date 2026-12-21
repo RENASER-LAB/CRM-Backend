@@ -742,3 +742,41 @@ async fn si_transcribir_dos_materiales_dura_mas_que_el_arriendo_otro_trabajador_
         "el segundo trabajador no tomó la producción: {otro:?}"
     );
 }
+
+#[tokio::test]
+async fn desde_otra_empresa_ni_la_ruta_con_el_id_de_la_primera_ni_un_enlace_a_su_carpeta_registran_el_archivo()
+ {
+    // Aceptación: 041-R4
+    // Seguridad: el ataque probable entre empresas; con una carpeta de entrada común las dos rutas darían 201
+    let _s = SERIE.lock().await;
+    let Some(m) = Mundo::nuevo().await else { return };
+    let otra = escenario(&m.app).await;
+    // La empresa B tiene su carpeta y su archivo; dentro de la carpeta de A hay un enlace simbólico hacia la de B.
+    std::fs::create_dir_all(m.entrada.join(&otra.empresa)).unwrap();
+    std::fs::write(m.entrada.join(&otra.empresa).join("propio.mp4"), b"video de B").unwrap();
+    std::os::unix::fs::symlink(
+        m.entrada.join(&otra.empresa),
+        m.entrada.join(&m.e.empresa).join("hacia-b"),
+    )
+    .unwrap();
+    // 1. B pide «<uuid de A>/curso.mp4» (el archivo existe en la carpeta de A).
+    let ruta_b = format!("/v1/empresas/{}/studios/materiales", otra.empresa);
+    let ataque = json!({"marca_id": otra.marca, "ruta": format!("{}/curso.mp4", m.e.empresa), "con_permiso_uso": true});
+    let (s1, a) = m
+        .pedir(&otra.admin, Method::POST, &ruta_b, Some(ataque), None)
+        .await;
+    assert_eq!(s1, StatusCode::UNPROCESSABLE_ENTITY, "{a}");
+    // 2. A pide el archivo de B por el enlace simbólico de su propia carpeta.
+    let por_enlace = json!({"marca_id": m.e.marca, "ruta": "hacia-b/propio.mp4", "con_permiso_uso": true});
+    let (s2, b) = m
+        .pedir(
+            &m.e.marketing,
+            Method::POST,
+            &m.ruta("/materiales"),
+            Some(por_enlace),
+            None,
+        )
+        .await;
+    assert_eq!(s2, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    assert_eq!(a["error"]["campo"], b["error"]["campo"]);
+}

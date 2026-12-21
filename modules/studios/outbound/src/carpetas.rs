@@ -51,8 +51,12 @@ fn resolver(raiz: &Path, relativa: &str, tope: Option<u64>) -> Result<PathBuf, E
     let raiz = raiz.canonicalize().map_err(|_| ErrorRuta::Fuera)?;
     let real = raiz.join(relativa).canonicalize().map_err(|_| ErrorRuta::Fuera)?;
     let meta = std::fs::metadata(&real).map_err(|_| ErrorRuta::Fuera)?;
-    if !real.starts_with(&raiz) || !meta.is_file() || tope.is_some_and(|t| meta.len() > t) {
+    if !real.starts_with(&raiz) || !meta.is_file() {
         return Err(ErrorRuta::Fuera);
+    }
+    // Un archivo que existe pero pasa del tope no es «no hallado»: es un límite que se dice (503 con motivo en la API).
+    if tope.is_some_and(|t| meta.len() > t) {
+        return Err(ErrorRuta::DemasiadoGrande);
     }
     Ok(real)
 }

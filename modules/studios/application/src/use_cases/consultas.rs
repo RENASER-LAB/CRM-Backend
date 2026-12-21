@@ -120,6 +120,9 @@ where
             .ok_or(ErrorStudios::NoExiste)?;
         let bytes = self.carpetas.leer_video(&ruta).await.map_err(|e| match e {
             ErrorRuta::Fuera => ErrorStudios::NoExiste,
+            ErrorRuta::DemasiadoGrande => ErrorStudios::NoDisponible(
+                "el video existe pero pesa más de 256 MiB y no se sirve por la API: pídelo por la carpeta de salida",
+            ),
             ErrorRuta::Almacen(a) => ErrorStudios::Almacen(a),
         })?;
         Ok(VideoDescargable {

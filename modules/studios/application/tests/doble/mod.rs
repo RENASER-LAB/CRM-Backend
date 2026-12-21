@@ -474,6 +474,9 @@ impl Carpetas for Mundo {
     }
 
     async fn leer_video(&self, relativa: &str) -> Result<Vec<u8>, ErrorRuta> {
+        if relativa.contains("grande") {
+            return Err(ErrorRuta::DemasiadoGrande);
+        }
         Ok(relativa.as_bytes().to_vec())
     }
 }

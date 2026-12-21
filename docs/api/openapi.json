@@ -7021,7 +7021,7 @@
         ],
         "operationId": "descargarVideo",
         "summary": "Descarga el MP4 de una producción",
-        "description": "Pide `studios:ver` y que la marca sea una que la persona ve; si aún no hay video, 404. Responde `video/mp4` como descarga, con `X-Content-Type-Options: nosniff` y `Cache-Control: private, no-store`.",
+        "description": "Pide `studios:ver` y que la marca sea una que la persona ve; si aún no hay video, 404. Un video que pesa más de 256 MiB no se sirve por la API (se descarga entero en memoria): responde 503 `servicio_no_disponible` con ese motivo, no 404. Se atienden 2 descargas a la vez. Responde `video/mp4` como descarga, con `X-Content-Type-Options: nosniff` y `Cache-Control: private, no-store`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"

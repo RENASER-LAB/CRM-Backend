@@ -88,6 +88,10 @@ impl LeerProducciones for Lectura {
         id: Uuid,
         m: &MarcasVisibles,
     ) -> Result<Option<String>, ErrorAlmacen> {
+        // La producción 3 tiene un video que pesa más de lo que se sirve (el doble de carpetas lo reconoce por su nombre).
+        if id == Uuid::from_u128(3) {
+            return Ok(Some("grande/1.mp4".into()));
+        }
         Ok(self.ver(e, id, m).await?.map(|v| format!("{e}/{}/1.mp4", v.id)))
     }
 }
@@ -239,5 +243,18 @@ async fn el_perfil_de_una_marca_que_no_existe_es_404_aunque_la_persona_vea_todas
         s.perfil(&actor(&VER), empresa(), MarcaId::desde(MARCA))
             .await
             .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn un_video_que_pesa_mas_de_lo_que_se_sirve_dice_su_limite_y_no_es_un_404() {
+    // Aceptación: 041-R8
+    let m = Mundo::default();
+    let r = servicio(&m)
+        .video(&actor(&VER), empresa(), Uuid::from_u128(3))
+        .await;
+    assert!(
+        matches!(r, Err(ErrorStudios::NoDisponible(motivo)) if motivo.contains("256 MiB")),
+        "{r:?}"
     );
 }

@@ -13,6 +13,10 @@ pub enum ErrorRuta {
     /// No existe, no es un archivo o, por un enlace simbólico, queda fuera de la carpeta.
     #[error("el archivo no está en la carpeta de entrada")]
     Fuera,
+    /// El archivo existe pero pesa más de lo que se sirve por la API (se descarga entero en memoria): no es un 404, es un
+    /// límite que la persona tiene que conocer.
+    #[error("el video pesa más de lo que se sirve por la API")]
+    DemasiadoGrande,
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }

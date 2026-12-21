@@ -339,7 +339,7 @@ where
             .material(empresa, &ruta)
             .await
             .map_err(|e| match e {
-                ErrorRuta::Fuera => ErrorStudios::Invalido {
+                ErrorRuta::Fuera | ErrorRuta::DemasiadoGrande => ErrorStudios::Invalido {
                     campo: "ruta",
                     motivo: "el archivo no está en la carpeta de entrada".into(),
                 },
