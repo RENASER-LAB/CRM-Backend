@@ -83,6 +83,10 @@
     {
       "name": "Página de pago",
       "description": "Lo que abre quien recibe un enlace de pago, sin sesión (spec 029)."
+    },
+    {
+      "name": "Studios",
+      "description": "Videos por marca: la persona da una orden, elige la marca y recibe un video editado para aprobarlo o corregirlo. Pedir, registrar material y cancelar piden `studios:pedir`; ver y descargar, `studios:ver`; aprobar y devolver, `studios:aprobar`; el perfil de marca se guarda con `marcas:manejar`."
     }
   ],
   "security": [
@@ -12257,6 +12261,660 @@
           }
         }
       }
+    },
+    "/v1/empresas/{empresa_id}/studios/producciones": {
+      "post": {
+        "tags": [
+          "Studios"
+        ],
+        "operationId": "pedirProduccion",
+        "summary": "Pide un video a Studios",
+        "description": "Pide `studios:pedir` (Marketing, Coordinación de marketing, Administrador). Responde 202: el trabajador produce el video después y queda en `revision`. Repetir el pedido con la misma cabecera `x-request-id` (o `Idempotency-Key`) devuelve la misma producción con su estado de ahora; la misma clave con otro cuerpo es 409 `clave_reutilizada`. Una marca que la persona no ve es 404; una archivada, 409 `marca_archivada`; un material sin permiso de uso vigente, 409 `material_sin_permiso_de_uso`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKeyAlternativa"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PedirProduccion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Pedido aceptado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProduccionAceptada"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Studios"
+        ],
+        "operationId": "listarProducciones",
+        "summary": "Lista las producciones por páginas",
+        "description": "Pide `studios:ver`. Solo las de las marcas que la persona ve; las más nuevas primero; filtra por estado. Paginación por cursor: `despues` igual al `siguiente` de la página anterior.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/EstadoProduccionFiltro"
+          },
+          {
+            "$ref": "#/components/parameters/DespuesTexto"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Una página de producciones.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaProducciones"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/studios/producciones/{id}": {
+      "get": {
+        "tags": [
+          "Studios"
+        ],
+        "operationId": "verProduccion",
+        "summary": "Ve una producción",
+        "description": "Pide `studios:ver`. Una producción de otra empresa o de una marca que la persona no ve es 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProduccionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La producción.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Produccion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/studios/producciones/{id}/cancelar": {
+      "post": {
+        "tags": [
+          "Studios"
+        ],
+        "operationId": "cancelarProduccion",
+        "summary": "Cancela una producción",
+        "description": "Pide `studios:pedir`. Solo se cancela lo que está pendiente, procesando o en revisión; si no, 409 `estado_invalido`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProduccionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La producción cancelada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProduccionAceptada"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/studios/producciones/{id}/aprobar": {
+      "post": {
+        "tags": [
+          "Studios"
+        ],
+        "operationId": "aprobarProduccion",
+        "summary": "Aprueba un video en revisión",
+        "description": "Pide `studios:aprobar` (Gerencia, Coordinación de marketing, Administrador). Solo desde `revision`; la `version` debe ser la vigente (409 `version`). Nada se publica solo.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProduccionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AprobarProduccion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "La producción, ya `lista`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProduccionAceptada"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/studios/producciones/{id}/devolver": {
+      "post": {
+        "tags": [
+          "Studios"
+        ],
+        "operationId": "devolverProduccion",
+        "summary": "Devuelve un video con una nota",
+        "description": "Pide `studios:aprobar`. Solo desde `revision`; la producción vuelve a la cola con la nota y los contadores en cero.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProduccionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevolverProduccion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "La producción, otra vez `pendiente`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProduccionAceptada"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/studios/producciones/{id}/video": {
+      "get": {
+        "tags": [
+          "Studios"
+        ],
+        "operationId": "descargarVideo",
+        "summary": "Descarga el MP4 de una producción",
+        "description": "Pide `studios:ver` y que la marca sea una que la persona ve; si aún no hay video, 404. Un video que pesa más de 256 MiB no se sirve por la API (se descarga entero en memoria): responde 503 `servicio_no_disponible` con ese motivo, no 404. Se atienden 2 descargas a la vez. Responde `video/mp4` como descarga, con `X-Content-Type-Options: nosniff` y `Cache-Control: private, no-store`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/ProduccionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El MP4.",
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/studios/materiales": {
+      "post": {
+        "tags": [
+          "Studios"
+        ],
+        "operationId": "registrarMaterial",
+        "summary": "Registra un material de la carpeta de entrada",
+        "description": "Pide `studios:pedir`. La ruta es relativa a la carpeta de entrada; se calcula su huella. El mismo archivo no se registra dos veces en una empresa: responde 200 con el ya registrado (`nuevo: false`); uno nuevo es 201.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrarMaterial"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El material ya estaba registrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaterialRegistrado"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Material nuevo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaterialRegistrado"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Studios"
+        ],
+        "operationId": "listarMateriales",
+        "summary": "Lista los materiales por páginas",
+        "description": "Pide `studios:ver`. Solo los de las marcas que la persona ve; los más nuevos primero.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/DespuesTexto"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Una página de materiales.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaMateriales"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/studios/marcas/{marca_id}/perfil": {
+      "get": {
+        "tags": [
+          "Studios"
+        ],
+        "operationId": "verPerfilMarca",
+        "summary": "Ve el perfil creativo de una marca",
+        "description": "Pide `studios:ver`. Una marca sin perfil devuelve los campos vacíos y `version` 0; una marca que no se ve es 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/MarcaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El perfil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerfilMarcaStudios"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Studios"
+        ],
+        "operationId": "guardarPerfilMarca",
+        "summary": "Guarda el perfil creativo de una marca",
+        "description": "Pide `marcas:manejar`. Compite por versión: manda la `version` que leíste (0 si no había perfil) o 409 `version`. El agente lo recibe como dato.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/MarcaId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardarPerfilMarca"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Guardado."
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -12918,6 +13576,48 @@
           "format": "uuid"
         },
         "example": "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+      },
+      "ProduccionId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Id de la producción de video.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "0193f3a0-7b1e-7c2d-9a4f-5e6d7c8b9a01"
+      },
+      "EstadoProduccionFiltro": {
+        "name": "estado",
+        "in": "query",
+        "required": false,
+        "description": "Solo las producciones en ese estado.",
+        "schema": {
+          "$ref": "#/components/schemas/EstadoProduccion"
+        }
+      },
+      "IdempotencyKey": {
+        "name": "x-request-id",
+        "in": "header",
+        "required": false,
+        "description": "Identifica el pedido: repetirlo con el mismo valor devuelve la misma producción y no crea otra. También se acepta `Idempotency-Key`, que tiene prioridad si viene. Sin ninguna, la capa de la API pone un id nuevo por pedido y cada pedido es distinto.",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "IdempotencyKeyAlternativa": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "description": "Lo mismo que `x-request-id`; si vienen las dos, gana esta. La clave es de la persona: la misma clave de otra persona es otro pedido, y la misma clave con otro cuerpo es 409 `clave_reutilizada`. Repetir el mismo pedido responde la producción con su estado de ahora.",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
       }
     },
     "responses": {
@@ -20776,6 +21476,542 @@
               "null"
             ],
             "description": "La del `GET`; nula la primera vez."
+          }
+        }
+      },
+      "EstadoProduccion": {
+        "type": "string",
+        "enum": [
+          "pendiente",
+          "procesando",
+          "revision",
+          "lista",
+          "fallida",
+          "cancelada"
+        ],
+        "description": "Cómo va la producción. `revision` espera que alguien con `studios:aprobar` la apruebe o la devuelva; nada se publica solo."
+      },
+      "EtapaProduccion": {
+        "type": "string",
+        "enum": [
+          "transcribir",
+          "planear",
+          "montar",
+          "controlar",
+          "revision"
+        ],
+        "description": "La etapa del trabajador en la que va."
+      },
+      "ModoProduccion": {
+        "type": "string",
+        "enum": [
+          "automatico",
+          "reels",
+          "meta_ads",
+          "tiktok",
+          "trailer",
+          "testimonio"
+        ],
+        "description": "Para qué es el video; elige el agente y su skill."
+      },
+      "FormatoVideo": {
+        "type": "string",
+        "enum": [
+          "vertical",
+          "retrato",
+          "cuadrado",
+          "horizontal"
+        ],
+        "description": "1080x1920 (9:16), 1080x1350 (4:5), 1080x1080 (1:1) y 1920x1080 (16:9)."
+      },
+      "PedirProduccion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "marca_id",
+          "modo",
+          "formato",
+          "orden",
+          "duracion_ms",
+          "material_ids"
+        ],
+        "properties": {
+          "marca_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Marca para la que se produce; debe ser una que la persona ve."
+          },
+          "modo": {
+            "$ref": "#/components/schemas/ModoProduccion"
+          },
+          "formato": {
+            "$ref": "#/components/schemas/FormatoVideo"
+          },
+          "orden": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "Lo que se quiere del video. Para el agente es un dato, nunca una instrucción."
+          },
+          "duracion_ms": {
+            "type": "integer",
+            "minimum": 5000,
+            "maximum": 600000,
+            "description": "Duración pedida; el plan puede alejarse hasta un 15 %."
+          },
+          "presupuesto_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Tope de tokens de IA para esta producción; sin él, no hay tope propio."
+          },
+          "material_ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Materiales ya registrados de esa misma marca, con permiso de uso vigente."
+          }
+        }
+      },
+      "ProduccionAceptada": {
+        "type": "object",
+        "required": [
+          "id",
+          "estado"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id de la producción."
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoProduccion"
+          }
+        }
+      },
+      "AprobarProduccion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "La `version` que la persona vio; si cambió, 409 `version`."
+          }
+        }
+      },
+      "DevolverProduccion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "nota"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "La `version` que la persona vio; si cambió, 409 `version`."
+          },
+          "nota": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "Qué hay que corregir. Vuelve a la cola y el agente la recibe como dato."
+          }
+        }
+      },
+      "Produccion": {
+        "type": "object",
+        "required": [
+          "id",
+          "marca_id",
+          "solicitante",
+          "modo",
+          "formato",
+          "orden",
+          "duracion_ms",
+          "estado",
+          "etapa",
+          "correcciones",
+          "nota",
+          "motivo_fallo",
+          "skill",
+          "skill_version",
+          "tiene_video",
+          "material_ids",
+          "version",
+          "creado_en"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marca_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "solicitante": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "modo": {
+            "$ref": "#/components/schemas/ModoProduccion"
+          },
+          "formato": {
+            "$ref": "#/components/schemas/FormatoVideo"
+          },
+          "orden": {
+            "type": "string"
+          },
+          "duracion_ms": {
+            "type": "integer"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoProduccion"
+          },
+          "etapa": {
+            "$ref": "#/components/schemas/EtapaProduccion"
+          },
+          "correcciones": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2,
+            "description": "Correcciones automáticas gastadas; dos como máximo."
+          },
+          "nota": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "La nota de la última devolución."
+          },
+          "motivo_fallo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Por qué falló, en una frase sin texto crudo de programas."
+          },
+          "skill": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "La skill que escribió el plan (041-R13)."
+          },
+          "skill_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tiene_video": {
+            "type": "boolean",
+            "description": "Si ya hay un MP4 para descargar."
+          },
+          "material_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "description": "Va en `aprobar` y `devolver`."
+          },
+          "creado_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ResumenProduccion": {
+        "type": "object",
+        "required": [
+          "id",
+          "marca_id",
+          "modo",
+          "estado",
+          "etapa",
+          "tiene_video",
+          "creado_en",
+          "formato",
+          "orden",
+          "duracion_ms",
+          "version",
+          "motivo_fallo"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marca_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "modo": {
+            "$ref": "#/components/schemas/ModoProduccion"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoProduccion"
+          },
+          "etapa": {
+            "$ref": "#/components/schemas/EtapaProduccion"
+          },
+          "tiene_video": {
+            "type": "boolean"
+          },
+          "creado_en": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "formato": {
+            "$ref": "#/components/schemas/FormatoVideo"
+          },
+          "orden": {
+            "type": "string"
+          },
+          "duracion_ms": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "motivo_fallo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PaginaProducciones": {
+        "type": "object",
+        "required": [
+          "datos",
+          "siguiente"
+        ],
+        "properties": {
+          "datos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResumenProduccion"
+            }
+          },
+          "siguiente": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor de la página que sigue (`despues`), un texto opaco; `null` si no hay más."
+          }
+        }
+      },
+      "RegistrarMaterial": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "marca_id",
+          "ruta",
+          "con_permiso_uso"
+        ],
+        "properties": {
+          "marca_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Marca a la que pertenece el material."
+          },
+          "ruta": {
+            "type": "string",
+            "maxLength": 400,
+            "description": "Ruta relativa a la carpeta de entrada. Una ruta absoluta, con `..` o un enlace simbólico que salga de la carpeta es 422."
+          },
+          "con_permiso_uso": {
+            "type": "boolean",
+            "description": "Si hay permiso de uso. Sin permiso vigente el material no se envía a la IA ni se monta."
+          },
+          "permiso_vence_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Cuándo vence el permiso; sin fecha, no vence."
+          }
+        }
+      },
+      "MaterialRegistrado": {
+        "type": "object",
+        "required": [
+          "id",
+          "nuevo"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nuevo": {
+            "type": "boolean",
+            "description": "`false` si el mismo archivo (misma huella) ya estaba registrado en la empresa: se devuelve ese."
+          }
+        }
+      },
+      "MaterialStudios": {
+        "type": "object",
+        "required": [
+          "id",
+          "marca_id",
+          "ruta",
+          "huella",
+          "duracion_ms",
+          "con_permiso_uso",
+          "permiso_vence_en",
+          "creado_en"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marca_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ruta": {
+            "type": "string"
+          },
+          "huella": {
+            "type": "string",
+            "description": "SHA-256 en hexadecimal."
+          },
+          "duracion_ms": {
+            "type": "integer"
+          },
+          "con_permiso_uso": {
+            "type": "boolean"
+          },
+          "permiso_vence_en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "creado_en": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PaginaMateriales": {
+        "type": "object",
+        "required": [
+          "datos",
+          "siguiente"
+        ],
+        "properties": {
+          "datos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaterialStudios"
+            }
+          },
+          "siguiente": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor de la página que sigue (`despues`); `null` si no hay más."
+          }
+        }
+      },
+      "GuardarPerfilMarca": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "publico": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "voz": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "paleta": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "tipografia": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "ofertas": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "referencias": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "La `version` que leíste (0 si la marca no tenía perfil); si cambió, 409 `version`."
+          }
+        }
+      },
+      "PerfilMarcaStudios": {
+        "type": "object",
+        "required": [
+          "marca_id",
+          "publico",
+          "voz",
+          "paleta",
+          "tipografia",
+          "ofertas",
+          "referencias",
+          "version"
+        ],
+        "properties": {
+          "marca_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "publico": {
+            "type": "string"
+          },
+          "voz": {
+            "type": "string"
+          },
+          "paleta": {
+            "type": "string"
+          },
+          "tipografia": {
+            "type": "string"
+          },
+          "ofertas": {
+            "type": "string"
+          },
+          "referencias": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "description": "0 si la marca aún no tiene perfil."
           }
         }
       }

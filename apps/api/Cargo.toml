@@ -73,6 +73,11 @@ publicaciones-outbound.workspace = true
 # Aprobar y publicar (spec 023): la tabla de integraciones (solo migra en esta fase).
 integraciones-api.workspace = true
 integraciones-outbound.workspace = true
+# Studios (spec 041): producciones de video por marca.
+studios-application.workspace = true
+studios-domain.workspace = true
+studios-inbound.workspace = true
+studios-outbound.workspace = true
 time.workspace = true
 uuid.workspace = true
 axum.workspace = true

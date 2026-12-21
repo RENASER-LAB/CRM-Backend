@@ -22,7 +22,7 @@ pub struct ReglasModulo {
 
 /// Los módulos con CQRS ligero y lo que sus consultas no pueden nombrar (entidades, datos de alta o de cambio y el
 /// error de guardar). Además, para todos, lo que dice [`motivo_de_nombre`].
-pub const MODULOS_CQRS: [ReglasModulo; 12] = [
+pub const MODULOS_CQRS: [ReglasModulo; 13] = [
     ReglasModulo {
         modulo: "empresas",
         prohibidos: &[
@@ -247,6 +247,31 @@ pub const MODULOS_CQRS: [ReglasModulo; 12] = [
             "Operacion",
             "Comprobacion",
             "ErrorGuardar",
+        ],
+    },
+    // Spec 041 (Studios): sus consultas leen vistas y no cargan la producción, el material ni el perfil del dominio, ni usan los
+    // tipos de escritura (revisión, plan guardado, resultado de crear o de cambiar).
+    ReglasModulo {
+        modulo: "studios",
+        prohibidos: &[
+            "Produccion",
+            "ProduccionGuardada",
+            "DatosProduccion",
+            "Material",
+            "DatosMaterial",
+            "PerfilMarca",
+            "PlanEdicion",
+            "NuevaRevision",
+            "PlanGuardado",
+            "Creada",
+            "Cambio",
+            "Registrado",
+            "BuscarProduccion",
+            "EscribirProducciones",
+            "Materiales",
+            "Transcripciones",
+            "Planes",
+            "ColaProducciones",
         ],
     },
 ];

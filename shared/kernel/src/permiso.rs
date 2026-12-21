@@ -77,6 +77,9 @@ catalogo! {
     PublicacionesReglas => ("publicaciones:reglas", "Decidir qué formatos pasan siempre por Coordinación"),
     DocumentosVer => ("documentos:ver", "Ver los documentos que consulta la IA, su estado y a qué roles se entregan"),
     DocumentosManejar => ("documentos:manejar", "Subir documentos para la IA, elegir a qué roles se entregan, retirarlos y reintentarlos"),
+    StudiosVer => ("studios:ver", "Ver las producciones de video, sus materiales y el perfil de marca"),
+    StudiosPedir => ("studios:pedir", "Pedir producciones de video y registrar material"),
+    StudiosAprobar => ("studios:aprobar", "Aprobar o devolver los videos listos para revisión"),
 }
 
 impl Permiso {
@@ -115,7 +118,7 @@ mod pruebas {
     use std::collections::HashSet;
 
     #[test]
-    fn el_catalogo_trae_los_treinta_y_siete_permisos_de_la_fase() {
+    fn el_catalogo_trae_los_cuarenta_permisos_de_la_fase() {
         let codigos: Vec<&str> = Permiso::TODOS.iter().map(|p| p.codigo()).collect();
         assert_eq!(
             codigos,
@@ -157,6 +160,9 @@ mod pruebas {
                 "publicaciones:reglas",
                 "documentos:ver",
                 "documentos:manejar",
+                "studios:ver",
+                "studios:pedir",
+                "studios:aprobar",
             ]
         );
     }

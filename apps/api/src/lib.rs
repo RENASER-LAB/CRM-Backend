@@ -12,6 +12,7 @@ mod dominios;
 pub mod eventos;
 mod roles_base;
 mod salidas;
+mod studios;
 mod trabajador_publicaciones;
 mod trabajo_ofertas;
 pub mod ventas;
@@ -51,7 +52,7 @@ use notificaciones_application::{ConfigCola, ErrorConfigCola, ServicioCola, Serv
 use notificaciones_domain::PoliticaReintentos;
 use notificaciones_inbound::ConfigTrabajador;
 use notificaciones_outbound::{ConfigSmtp, CorreoSmtp, DatosSmtp, EnviosPg, ErrorConfigSmtp};
-use plataforma::config::{Invitaciones, Keycloak, Smtp};
+use plataforma::config::{Invitaciones, Keycloak, Smtp, Studios};
 use plataforma::{bd, http};
 use publicaciones_application::use_cases::{
     PedirPublicacion, ServicioConsultasPedidos, ServicioConsultasPublicaciones,
@@ -76,6 +77,10 @@ use seguimiento_outbound::{
 use sqlx::PgPool;
 use std::sync::Arc;
 use std::time::Duration;
+pub use studios::{
+    EntornoStudios, ErrorArranqueStudios, MontadorDePedidos, PasosDeProduccion, montador_de_pedidos,
+    montador_de_produccion, pasos_de_produccion, servicios_de_studios, trabajador_de_studios,
+};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 pub use trabajo_ofertas::trabajador_de_ofertas;
@@ -258,7 +263,9 @@ pub async fn migrar(pool: &PgPool) -> Result<(), sqlx::Error> {
         seguimiento_outbound::ESQUEMA,
     )
     .await?;
-    bd::migrar(pool, webhooks_outbound::migraciones(), webhooks_outbound::ESQUEMA).await
+    bd::migrar(pool, webhooks_outbound::migraciones(), webhooks_outbound::ESQUEMA).await?;
+    // Studios apunta a empresas (marcas); va al final y no lo usa ningún otro módulo.
+    bd::migrar(pool, studios_outbound::migraciones(), studios_outbound::ESQUEMA).await
 }
 
 /// Arma los dos lados de contactos sobre el pool y la API de empresas: lo que [`aplicacion`] monta en sus rutas y lo que
@@ -530,6 +537,31 @@ pub fn aplicacion_http(
     (captacion, origenes): (&plataforma::config::Captacion, &[axum::http::HeaderValue]),
     apagado: Option<tokio::sync::watch::Receiver<bool>>,
 ) -> Result<(Router, Option<tokio::task::JoinHandle<()>>), ErrorConfig> {
+    aplicacion_con_studios(
+        pool,
+        tiempo_pedido,
+        keycloak,
+        dir_archivos,
+        invitaciones,
+        (captacion, origenes),
+        apagado,
+        Studios::default(),
+    )
+}
+
+/// Lo mismo que [`aplicacion_http`] con la configuración de Studios (spec 041): las carpetas, los tiempos y el montaje. La usa `main`;
+/// [`aplicacion_http`] pasa la de por defecto (apagado, carpetas locales) para que las pruebas de los demás módulos no cambien.
+#[allow(clippy::too_many_arguments)]
+pub fn aplicacion_con_studios(
+    pool: PgPool,
+    tiempo_pedido: Duration,
+    keycloak: Keycloak,
+    dir_archivos: Option<std::path::PathBuf>,
+    invitaciones: Invitaciones,
+    (captacion, origenes): (&plataforma::config::Captacion, &[axum::http::HeaderValue]),
+    apagado: Option<tokio::sync::watch::Receiver<bool>>,
+    studios: Studios,
+) -> Result<(Router, Option<tokio::task::JoinHandle<()>>), ErrorConfig> {
     let consultas_empresas = Arc::new(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
         pool.clone(),
     )));
@@ -724,6 +756,9 @@ pub fn aplicacion_http(
     let (comandos_salida, consultas_salida) = servicios_de_salida(&pool, &consultas_empresas);
     // Documentos de la IA (spec 025): rutas propias; consultan empresas, marcas y roles por las API de esos módulos.
     let rutas_documentos = documentos::rutas(&pool, &consultas_empresas, &consultas_marcas);
+    // Studios (spec 041): producciones de video por marca. Pedir y ver van por la base; el trabajador es [`trabajador_de_studios`].
+    let (comandos_studios, consultas_studios) =
+        servicios_de_studios(&pool, &consultas_empresas, &studios, tiempo_pedido);
     let protegidas = Router::new()
         .merge(empresas_inbound::rutas(comandos_empresas, consultas_empresas))
         .merge(empresas_inbound::rutas_marcas(comandos_marcas, consultas_marcas))
@@ -775,6 +810,7 @@ pub fn aplicacion_http(
             consultas_salida,
         ))
         .merge(rutas_documentos)
+        .merge(studios_inbound::rutas(comandos_studios, consultas_studios))
         .route_layer(from_fn_with_state(identidad, exigir_sesion::<Identidad>));
     // Las públicas de la 024 (`/l/…`) van fuera de la sesión: se protegen por código, firma, tope y 404 uniforme.
     let rutas = protegidas

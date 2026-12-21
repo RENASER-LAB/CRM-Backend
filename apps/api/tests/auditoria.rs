@@ -1290,7 +1290,9 @@ async fn el_administrador_real_ve_la_auditoria_y_cada_cambio_de_permisos_de_un_r
                 "reembolsos:aprobar",
                 "seguimiento:manejar",
                 "seguimiento:ver",
-                "seguimiento:ver_todo"
+                "seguimiento:ver_todo",
+                "studios:aprobar",
+                "studios:ver"
             ]},
             "despues": {"permisos_agregados": ["personas:manejar"]}
         }))

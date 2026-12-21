@@ -336,6 +336,10 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
     // Gerencia ve los documentos de la IA; Coordinación de marketing también los maneja (025, Q7).
     let ve_documentos = ["documentos:ver"];
     let maneja_documentos = ["documentos:ver", "documentos:manejar"];
+    // Studios (spec 041): Marketing ve y pide, Coordinación los tres, Gerencia ve y aprueba, Atención ninguno.
+    let studios_ver_pedir = ["studios:ver", "studios:pedir"];
+    let studios_los_tres = ["studios:ver", "studios:pedir", "studios:aprobar"];
+    let studios_ver_aprobar = ["studios:ver", "studios:aprobar"];
     fn con<'a>(base: &[&'a str], mas: &[&'a str]) -> Vec<&'a str> {
         [base, mas].concat()
     }
@@ -377,6 +381,9 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
         "seguimiento:manejar",
         "seguimiento:ver",
         "seguimiento:ver_todo",
+        "studios:aprobar",
+        "studios:pedir",
+        "studios:ver",
     ];
     let de = |codigos: &[&str]| {
         let mut v: Vec<String> = codigos.iter().map(|c| (*c).to_owned()).collect();
@@ -393,10 +400,13 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
             "Coordinación de marketing".to_owned(),
             de(&con(
                 &con(
-                    &con(&coordinacion, &con_todo_el_seguimiento),
-                    &de_coordinacion_en_campanas,
+                    &con(
+                        &con(&coordinacion, &con_todo_el_seguimiento),
+                        &de_coordinacion_en_campanas,
+                    ),
+                    &maneja_documentos,
                 ),
-                &maneja_documentos,
+                &studios_los_tres,
             )),
         ),
         (
@@ -404,17 +414,23 @@ fn iniciales() -> BTreeMap<String, Vec<String>> {
             de(&con(
                 &con(
                     &con(
-                        &con(&con_publicaciones, &con_todo_el_seguimiento),
-                        &de_gerencia_en_ventas,
+                        &con(
+                            &con(&con_publicaciones, &con_todo_el_seguimiento),
+                            &de_gerencia_en_ventas,
+                        ),
+                        &de_gerencia_en_campanas,
                     ),
-                    &de_gerencia_en_campanas,
+                    &ve_documentos,
                 ),
-                &ve_documentos,
+                &studios_ver_aprobar,
             )),
         ),
         (
             "Marketing".to_owned(),
-            de(&con(&con(&con_publicaciones, &en_seguimiento), &["campanas:ver"])),
+            de(&con(
+                &con(&con(&con_publicaciones, &en_seguimiento), &["campanas:ver"]),
+                &studios_ver_pedir,
+            )),
         ),
     ])
 }

@@ -3,11 +3,13 @@
 mod dominios;
 pub use dominios::DominiosLocales;
 mod meta_local;
+mod studios;
 use axum::http::HeaderValue;
 pub use meta_local::MetaLocal;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
+pub use studios::Studios;
 
 /// Lo que el servicio necesita para arrancar. Los secretos (la URL de la base) nunca se imprimen.
 #[derive(Clone)]
@@ -37,6 +39,8 @@ pub struct Config {
     pub captacion: Captacion,
     /// Los vectores de los documentos de la IA (spec 025).
     pub embeddings: Embeddings,
+    /// Studios (spec 041): producciones de video. El trabajador está apagado por defecto.
+    pub studios: Studios,
 }
 
 /// Lo que configura el receptor de registro y la marca de prueba (spec 024, plan §9 y §13). Todo es opcional:
@@ -399,6 +403,7 @@ impl Config {
             invitaciones: Self::leer_invitaciones(&var)?,
             captacion,
             embeddings: Self::leer_embeddings(&var)?,
+            studios: Studios::leer(&var)?,
         })
     }
 

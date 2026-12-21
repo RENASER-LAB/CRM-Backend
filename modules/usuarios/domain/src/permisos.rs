@@ -68,6 +68,16 @@ const ROLES_QUE_APRUEBAN_PUBLICACIONES: [&str; 1] = ["Coordinación de marketing
 const ROLES_QUE_VEN_DOCUMENTOS: [&str; 2] = ["Gerencia", "Coordinación de marketing"];
 const ROLES_QUE_MANEJAN_DOCUMENTOS: [&str; 1] = ["Coordinación de marketing"];
 
+/// Los roles base que piden y aprueban videos de Studios (spec 041, «Decisiones por confirmar» 3): Coordinación de marketing.
+/// El Administrador ya recibe todos.
+const ROLES_QUE_PIDEN_Y_APRUEBAN_STUDIOS: [&str; 1] = ["Coordinación de marketing"];
+
+/// Los roles base que ven y piden videos, sin aprobarlos (spec 041): Marketing.
+const ROLES_QUE_PIDEN_STUDIOS: [&str; 1] = ["Marketing"];
+
+/// Los roles base que ven y aprueban videos, sin pedirlos (spec 041): Gerencia.
+const ROLES_QUE_APRUEBAN_STUDIOS: [&str; 1] = ["Gerencia"];
+
 /// Los permisos iniciales del rol base con ese nombre; vacío si no es uno de los [`ROLES_BASE`]. El Administrador tiene
 /// todos (y nadie se los cambia); Gerencia, Marketing y Coordinación de marketing ven personas, roles, marcas, contactos y
 /// chats y piden y ven publicaciones; Atención al cliente ve lo mismo, sin publicaciones. Coordinación de marketing y
@@ -142,7 +152,26 @@ pub fn permisos_iniciales(rol: &str) -> Vec<Permiso> {
     if ROLES_QUE_MANEJAN_DOCUMENTOS.contains(&rol) {
         permisos.push(Permiso::DocumentosManejar);
     }
+    permisos.extend(studios_iniciales(rol));
     permisos
+}
+
+/// Los permisos de Studios con los que nace un rol base no administrador (spec 041): Marketing, ver y pedir; Coordinación de
+/// marketing, los tres; Gerencia, ver y aprobar; Atención al cliente, ninguno. La usa [`permisos_iniciales`].
+fn studios_iniciales(rol: &str) -> Vec<Permiso> {
+    if ROLES_QUE_PIDEN_Y_APRUEBAN_STUDIOS.contains(&rol) {
+        vec![
+            Permiso::StudiosVer,
+            Permiso::StudiosPedir,
+            Permiso::StudiosAprobar,
+        ]
+    } else if ROLES_QUE_PIDEN_STUDIOS.contains(&rol) {
+        vec![Permiso::StudiosVer, Permiso::StudiosPedir]
+    } else if ROLES_QUE_APRUEBAN_STUDIOS.contains(&rol) {
+        vec![Permiso::StudiosVer, Permiso::StudiosAprobar]
+    } else {
+        Vec::new()
+    }
 }
 
 #[cfg(test)]
@@ -187,6 +216,9 @@ mod pruebas {
             esperados.push(Permiso::PublicacionesProgramar);
             if rol == "Gerencia" {
                 esperados.push(Permiso::DocumentosVer);
+                esperados.extend([Permiso::StudiosVer, Permiso::StudiosAprobar]);
+            } else {
+                esperados.extend([Permiso::StudiosVer, Permiso::StudiosPedir]);
             }
             assert_eq!(permisos_iniciales(rol), esperados, "{rol}");
         }
@@ -220,7 +252,10 @@ mod pruebas {
                 Permiso::PublicacionesAprobar,
                 Permiso::PublicacionesReglas,
                 Permiso::DocumentosVer,
-                Permiso::DocumentosManejar
+                Permiso::DocumentosManejar,
+                Permiso::StudiosVer,
+                Permiso::StudiosPedir,
+                Permiso::StudiosAprobar
             ]
         );
         assert_eq!(
@@ -366,6 +401,41 @@ mod pruebas {
             assert_eq!(ordenado(quien(p)), ordenado(atencion_y_admin.clone()), "{p}");
         }
         assert_eq!(quien(Permiso::EventosVer).len(), ROLES_BASE.len());
+    }
+
+    #[test]
+    fn los_permisos_de_studios_nacen_como_decidio_el_dueno() {
+        // Spec 041, «Decisiones por confirmar» 3.
+        let quien = |p: Permiso| -> Vec<&str> {
+            let mut v: Vec<&str> = ROLES_BASE
+                .into_iter()
+                .filter(|r| permisos_iniciales(r).contains(&p))
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(
+            quien(Permiso::StudiosVer),
+            [
+                "Administrador",
+                "Coordinación de marketing",
+                "Gerencia",
+                "Marketing"
+            ]
+        );
+        assert_eq!(
+            quien(Permiso::StudiosPedir),
+            ["Administrador", "Coordinación de marketing", "Marketing"]
+        );
+        assert_eq!(
+            quien(Permiso::StudiosAprobar),
+            ["Administrador", "Coordinación de marketing", "Gerencia"]
+        );
+        assert!(
+            permisos_iniciales("Atención al cliente")
+                .iter()
+                .all(|p| !p.codigo().starts_with("studios:"))
+        );
     }
 
     #[test]
