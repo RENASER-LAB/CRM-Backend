@@ -13,6 +13,8 @@ const ARRIENDO_S_POR_DEFECTO: u64 = 1_800;
 const TIEMPO_TRABAJO_S_POR_DEFECTO: u64 = 3_600;
 const ESPERA_SIN_IA_S_POR_DEFECTO: u64 = 300;
 const MAX_PASOS_POR_DEFECTO: u16 = 12;
+/// Lo más que se acepta de cualquier tiempo en segundos: 7 días.
+const MAX_SEGUNDOS: u64 = 7 * 86_400;
 const PRODUCCIONES_POR_VUELTA_POR_DEFECTO: u16 = 1;
 const DIR_TRABAJO_POR_DEFECTO: &str = "datos/studios/trabajo";
 const FUENTE_POR_DEFECTO: &str = "Noto Sans";
@@ -93,6 +95,13 @@ impl Studios {
             let s: u64 = numero_o(var, clave, por_defecto)?;
             if s == 0 {
                 return Err(ErrorConfig::Invalida(clave, "0".into()));
+            }
+            // Un tope razonable (7 días): un valor enorme desbordaría las fechas del arriendo y de la espera.
+            if s > MAX_SEGUNDOS {
+                return Err(ErrorConfig::Invalida(
+                    clave,
+                    format!("{s} pasa de {MAX_SEGUNDOS} segundos (7 días)"),
+                ));
             }
             Ok(Duration::from_secs(s))
         };
@@ -241,6 +250,18 @@ mod pruebas {
         assert!(Studios::leer(&con(&[("CRM_STUDIOS_ENCENDIDO", "quiza")])).is_err());
         assert!(Studios::leer(&con(&[("CRM_STUDIOS_ARRIENDO_S", "0")])).is_err());
         assert!(Studios::leer(&con(&[("CRM_STUDIOS_MAX_PASOS", "0")])).is_err());
+        // Un tiempo enorme se rechaza al arrancar: desbordaría las fechas del arriendo y de la espera.
+        for clave in [
+            "CRM_STUDIOS_ESPERA_SIN_IA_S",
+            "CRM_STUDIOS_ARRIENDO_S",
+            "CRM_STUDIOS_TIEMPO_TRABAJO_S",
+        ] {
+            assert!(
+                Studios::leer(&con(&[(clave, "18446744073709551615")])).is_err(),
+                "{clave}"
+            );
+            assert!(Studios::leer(&con(&[(clave, "604801")])).is_err(), "{clave}");
+        }
         assert!(Studios::leer(&con(&[("CRM_STUDIOS_INTERVALO_MS", "x")])).is_err());
     }
 }

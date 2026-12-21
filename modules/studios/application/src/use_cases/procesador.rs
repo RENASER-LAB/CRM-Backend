@@ -13,6 +13,19 @@ use studios_domain::{PlanEdicion, Produccion};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+/// Lo más que espera una producción para volver a la cola (sin cupo de IA o tras un reintento): un día.
+pub(super) const TOPE_DE_ESPERA: Duration = Duration::from_secs(86_400);
+/// Lo más lejos que se fija una hora (arriendo o espera): un año. Una duración mayor se acota en vez de desbordar la fecha.
+const TOPE_DE_HORIZONTE: Duration = Duration::from_secs(365 * 86_400);
+
+/// `ahora` más `duracion`, sin pánico: una duración enorme se acota a [`TOPE_DE_HORIZONTE`] y, si aun así no cabe, queda `ahora`.
+fn despues_de(ahora: OffsetDateTime, duracion: Duration) -> OffsetDateTime {
+    time::Duration::try_from(duracion.min(TOPE_DE_HORIZONTE))
+        .ok()
+        .and_then(|d| ahora.checked_add(d))
+        .unwrap_or(ahora)
+}
+
 /// Los topes y tiempos del trabajador (041-R9). Los fija la configuración de `apps/api`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limites {
@@ -147,7 +160,7 @@ where
         let ahora = self.entorno.ahora();
         let Some(mut p) = self
             .cola
-            .tomar_siguiente(ahora, ahora + self.limites.arriendo)
+            .tomar_siguiente(ahora, despues_de(ahora, self.limites.arriendo))
             .await?
         else {
             return Ok(ResultadoProcesar::SinTrabajo);
@@ -193,7 +206,14 @@ where
         if p.esperar().is_err() {
             return Ok(None);
         }
-        let hasta = self.entorno.ahora() + self.limites.espera_sin_ia * veces;
+        // La espera crece con los reintentos y nunca pasa de un día: una configuración enorme no puede hacer entrar en pánico la suma.
+        let espera = self
+            .limites
+            .espera_sin_ia
+            .checked_mul(veces)
+            .unwrap_or(TOPE_DE_ESPERA)
+            .min(TOPE_DE_ESPERA);
+        let hasta = despues_de(self.entorno.ahora(), espera);
         let ok = self
             .cola
             .guardar_avance(p, Arriendo::Esperar(hasta), None)
@@ -203,7 +223,7 @@ where
 
     /// Guarda el avance y renueva el arriendo; `false` si la producción ya no es nuestra (se cancela el recorrido).
     pub(super) async fn guardar(&self, p: &Produccion) -> Result<bool, ErrorAlmacen> {
-        let hasta = self.entorno.ahora() + self.limites.arriendo;
+        let hasta = despues_de(self.entorno.ahora(), self.limites.arriendo);
         self.cola.guardar_avance(p, Arriendo::Renovar(hasta), None).await
     }
 

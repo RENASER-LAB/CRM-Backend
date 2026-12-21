@@ -519,3 +519,32 @@ async fn lo_que_entro_mal_falla_de_una_vez_sin_reintentos() {
         (0, 1)
     );
 }
+
+#[tokio::test]
+async fn una_espera_o_un_arriendo_enormes_no_hacen_entrar_en_panico_al_procesador() {
+    // Aceptación: 041-R9
+    let m = Mundo::con_material();
+    let pasos = guion(
+        vec![Err(ErrorPaso::SinIa), Err(ErrorPaso::Servicio)],
+        vec![vec![]],
+    );
+    let id = m.producir("orden", 30_000);
+    let enormes = Limites {
+        arriendo: Duration::MAX,
+        espera_sin_ia: Duration::MAX,
+        max_tiempo: Duration::from_secs(30 * 86_400),
+        ..Limites::default()
+    };
+    let proc = procesador(&m, &pasos, enormes);
+    assert_eq!(
+        proc.procesar_siguiente().await.unwrap(),
+        ResultadoProcesar::Esperando(id)
+    );
+    // La espera se acota a un día: pasado ese tiempo la cola la ofrece otra vez.
+    m.0.lock().unwrap().ahora = Some(hora() + time::Duration::days(2));
+    assert_eq!(
+        proc.procesar_siguiente().await.unwrap(),
+        ResultadoProcesar::Esperando(id),
+        "el reintento del servicio también"
+    );
+}
