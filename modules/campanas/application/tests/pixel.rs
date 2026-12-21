@@ -118,6 +118,7 @@ fn actor() -> Actor {
             empresa: EMPRESA,
             rol: "Equipo".into(),
             permisos: vec![Permiso::AnunciosVer, Permiso::CampanasVer],
+            marcas: None,
             activa: true,
         }],
     }

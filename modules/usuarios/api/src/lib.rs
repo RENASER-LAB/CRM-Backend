@@ -51,6 +51,22 @@ pub trait ConsultaPersonas: Send + Sync {
         empresa: EmpresaId,
         usuario: UsuarioId,
     ) -> impl Future<Output = Result<MarcasVisibles, ErrorAlmacen>> + Send;
+    /// Lo mismo de varias personas a la vez (issue #49): una pareja por cada persona pedida, en el orden en que se pidieron. El
+    /// servicio de usuarios lo resuelve en una sola lectura de la base, más la de las marcas activas de la empresa si alguna
+    /// tiene marcas asignadas, sin importar cuántas sean; por defecto pregunta una por una con [`Self::marcas_visibles`].
+    fn marcas_visibles_de(
+        &self,
+        empresa: EmpresaId,
+        usuarios: &[UsuarioId],
+    ) -> impl Future<Output = Result<Vec<(UsuarioId, MarcasVisibles)>, ErrorAlmacen>> + Send {
+        async move {
+            let mut vistas = Vec::with_capacity(usuarios.len());
+            for usuario in usuarios {
+                vistas.push((*usuario, self.marcas_visibles(empresa, *usuario).await?));
+            }
+            Ok(vistas)
+        }
+    }
 }
 
 /// Cuántas personas devuelve como máximo [`ConsultaPersonas::miembros_con_rol`]: un aviso nunca sale a una lista sin tope.

@@ -54,7 +54,7 @@ pub(super) async fn marcas_del_actor(
     actor: &Actor,
     empresa: EmpresaId,
 ) -> Result<MarcasVisibles, ErrorServicioVentas> {
-    match MarcasVisibles::de_actor(actor) {
+    match MarcasVisibles::de_actor(actor, empresa) {
         Ok(todas_o_ninguna) => Ok(todas_o_ninguna),
         Err(usuario) => Ok(marcas.marcas_visibles(empresa, usuario).await?),
     }

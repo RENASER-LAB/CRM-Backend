@@ -89,6 +89,19 @@ const RONDA: usize = 4;
 /// publicaciones): +4 en todas. En chats, los comandos que cargan el chat solo la hacen si el número tiene marca (el de esta
 /// prueba la tiene: el tope es el peor caso); `…/leido`, que no carga el chat, la hace siempre, porque el filtro va dentro de su
 /// `UPDATE`. Lo que no lee chats ni seguimiento (`asesores`, `respuestas-rapidas` y la administración) no cambia.
+///
+/// Marcas que ve la persona, sin viaje extra (issue #49, punto 3), medido con un Administrador: `usuarios.membresias_de` trae las
+/// marcas asignadas junto con las membresías, en el viaje de identidad que ya se hacía (migración 0022), y
+/// `MarcasVisibles::de_actor` decide con el actor. Quien ve todas (Administrador, Gerencia y quien no tiene marcas asignadas) ya no
+/// pregunta nada: -4 en cada ruta de publicaciones, ventas, eventos, anuncios, campañas, chats y seguimiento que las leía, y -8 en
+/// las que las preguntaban dos veces (crear, editar y las fechas de eventos, y casi todas las de campañas). `pasar` y cambiar el
+/// asesor bajan 7 (21 → 14 y 17 → 10): la del actor no cuesta nada y la de la persona de destino pasa de 4 viajes a 1, porque
+/// `usuarios.marcas_de_personas` es una sola sentencia. Los topes de campañas siguen expresados con sus constantes, con la base
+/// rebajada lo mismo. Quien SÍ tiene marcas asignadas (fila «persona con marcas asignadas») sigue preguntando, porque falta quitar
+/// las marcas archivadas y eso lo sabe `empresas` (ARCH-04: `usuarios` no lee sus tablas): 1 viaje para sus marcas y 4 para las
+/// activas de la empresa, en vez de 4 y 4 (15 → 12). La lista de asesores de un chat pregunta las marcas de todos en UNA lectura
+/// (`usuarios.marcas_de_personas` y una sola consulta de marcas activas): 63 → 16 con los siete asesores de la prueba, y ya no
+/// crece con su cantidad.
 /// La única ruta `GET` que puede escribir, además de identidad: anota «Se abrió» (issue #99).
 const VISITA_QUE_ANOTA: &str = "GET /l/{codigo}/ (primera visita con la marca de prueba)";
 
@@ -145,36 +158,36 @@ const TOPES: &[(&str, usize)] = &[
     //
     // Spec 019: pedir, listar y ver suman las marcas que ve la persona (`marcas_visibles` de usuarios, una transacción de
     // empresa de 4 viajes: BEGIN, set_config, SELECT y COMMIT): pedir 15 → 19, listar 7 → 11 y ver 10 → 14 y cómo va un pedido 7 → 11.
-    ("POST /v1/empresas/{id}/publicaciones/pedidos", 19),
-    ("GET /v1/empresas/{id}/publicaciones", 11),
-    ("GET /v1/empresas/{id}/publicaciones/{publicacion}", 14),
+    ("POST /v1/empresas/{id}/publicaciones/pedidos", 15),
+    ("GET /v1/empresas/{id}/publicaciones", 7),
+    ("GET /v1/empresas/{id}/publicaciones/{publicacion}", 10),
     // Cómo va un pedido, medido: 7 como listar (reconocer a la persona, leer la empresa y leer el trabajo de la cola de IA, cada
     // lectura en su transacción de empresa) y, desde la spec 019, 4 más por las marcas que ve la persona: 11.
-    ("GET /v1/empresas/{id}/publicaciones/pedidos/{trabajo}", 11),
+    ("GET /v1/empresas/{id}/publicaciones/pedidos/{trabajo}", 7),
     // Spec 023, una pieza de la marca visible con un destino.
-    ("GET /v1/empresas/{id}/publicaciones/{publicacion}/salida", 23),
-    ("GET /v1/empresas/{id}/publicaciones/calendario", 12),
-    ("GET /v1/empresas/{id}/publicaciones/no-salieron", 12),
-    ("GET /v1/empresas/{id}/publicaciones/aprobacion/reglas", 12),
+    ("GET /v1/empresas/{id}/publicaciones/{publicacion}/salida", 19),
+    ("GET /v1/empresas/{id}/publicaciones/calendario", 8),
+    ("GET /v1/empresas/{id}/publicaciones/no-salieron", 8),
+    ("GET /v1/empresas/{id}/publicaciones/aprobacion/reglas", 8),
     (
         "GET /v1/empresas/{id}/publicaciones/destinos/{destino}/metricas",
-        12,
+        8,
     ),
-    ("PUT /v1/empresas/{id}/publicaciones/{publicacion}/destinos", 29),
-    ("POST /v1/empresas/{id}/publicaciones/{publicacion}/aprobar", 33),
+    ("PUT /v1/empresas/{id}/publicaciones/{publicacion}/destinos", 25),
+    ("POST /v1/empresas/{id}/publicaciones/{publicacion}/aprobar", 29),
     (
         "POST /v1/empresas/{id}/publicaciones/{publicacion}/destinos/{destino}/reintentar",
-        29,
+        25,
     ),
     (
         "POST /v1/empresas/{id}/publicaciones/{publicacion}/destinos/{destino}/cancelar",
-        21,
+        17,
     ),
     (
         "POST /v1/empresas/{id}/publicaciones/{publicacion}/salida-directa",
-        37,
+        33,
     ),
-    ("POST /v1/empresas/{id}/publicaciones/{publicacion}/devolver", 24),
+    ("POST /v1/empresas/{id}/publicaciones/{publicacion}/devolver", 20),
     (
         "PUT /v1/empresas/{id}/publicaciones/aprobacion/formatos/{formato}",
         19,
@@ -197,12 +210,19 @@ const TOPES: &[(&str, usize)] = &[
     ),
     ("POST /v1/invitaciones/aceptar", CUPO_ACEPTAR),
     // Chats: lectura del equipo.
-    ("GET /v1/empresas/{id}/lineas", 11),
-    ("GET /v1/empresas/{id}/conversaciones", 11),
-    ("GET /v1/empresas/{id}/conversaciones/{chat}", 14),
+    ("GET /v1/empresas/{id}/lineas", 7),
+    ("GET /v1/empresas/{id}/conversaciones", 7),
+    ("GET /v1/empresas/{id}/conversaciones/{chat}", 10),
     ("GET /v1/empresas/{id}/respuestas-rapidas", 7),
-    ("GET /v1/empresas/{id}/plantillas", 11),
+    ("GET /v1/empresas/{id}/plantillas", 7),
     ("GET /v1/empresas/{id}/asesores", 7),
+    // Issue #49, punto 3: una persona con marcas asignadas (Atención al cliente) y la lista de asesores de un chat, con sus siete
+    // asesores (cinco de ellos con marcas asignadas). Antes medían 15 y 63; el porqué está en la nota de arriba.
+    (
+        "GET /v1/empresas/{id}/conversaciones (persona con marcas asignadas)",
+        12,
+    ),
+    ("GET /v1/empresas/{id}/asesores?chat=", 16),
     // Chats: administración (`chats:administrar`).
     ("POST /v1/empresas/{id}/lineas", 10),
     ("PATCH /v1/empresas/{id}/lineas/{linea}", 12),
@@ -215,16 +235,16 @@ const TOPES: &[(&str, usize)] = &[
     ("POST /v1/empresas/{id}/respuestas-rapidas", 8),
     ("PATCH /v1/empresas/{id}/respuestas-rapidas/{respuesta}", 8),
     // Chats: comandos del equipo.
-    ("POST /v1/empresas/{id}/conversaciones/{chat}/tomar", 16),
-    ("POST /v1/empresas/{id}/conversaciones/{chat}/mensajes", 16),
-    ("POST /v1/empresas/{id}/conversaciones/{chat}/notas", 16),
-    ("POST /v1/empresas/{id}/conversaciones/{chat}/leido", 12),
-    ("POST /v1/empresas/{id}/mensajes/{mensaje}/reenviar", 21),
+    ("POST /v1/empresas/{id}/conversaciones/{chat}/tomar", 12),
+    ("POST /v1/empresas/{id}/conversaciones/{chat}/mensajes", 12),
+    ("POST /v1/empresas/{id}/conversaciones/{chat}/notas", 12),
+    ("POST /v1/empresas/{id}/conversaciones/{chat}/leido", 8),
+    ("POST /v1/empresas/{id}/mensajes/{mensaje}/reenviar", 17),
     // Issue #49 (028-R7): `pasar` y cambiar el asesor leen también qué marcas ve la persona de destino (`usuarios` por su API:
     // una transacción de 4 viajes, como cualquier lectura de marcas): 17 → 21 y 13 → 17. La de quien actúa ya estaba contada; si
     // se asigna a sí mismo se reutiliza y no suma.
-    ("POST /v1/empresas/{id}/conversaciones/{chat}/pasar", 21),
-    ("POST /v1/empresas/{id}/conversaciones/{chat}/resolver", 16),
+    ("POST /v1/empresas/{id}/conversaciones/{chat}/pasar", 14),
+    ("POST /v1/empresas/{id}/conversaciones/{chat}/resolver", 12),
     ("POST /v1/empresas/{id}/contactos", 9),
     ("GET /v1/empresas/{id}/contactos", 7),
     ("GET /v1/empresas/{id}/contactos?q=", 7),
@@ -238,142 +258,142 @@ const TOPES: &[(&str, usize)] = &[
     ),
     // Issue #51: crear comprueba que la marca sea de la empresa con la API de empresas, en su propia transacción
     // (BEGIN, set_config, sentencia, COMMIT): +4.
-    ("POST /v1/empresas/{id}/seguimiento/oportunidades", 23),
-    ("GET /v1/empresas/{id}/seguimiento/leads", 17),
-    ("GET /v1/empresas/{id}/seguimiento/kanban", 16),
+    ("POST /v1/empresas/{id}/seguimiento/oportunidades", 19),
+    ("GET /v1/empresas/{id}/seguimiento/leads", 13),
+    ("GET /v1/empresas/{id}/seguimiento/kanban", 12),
     (
         "GET /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}",
-        17,
+        13,
     ),
-    ("GET /v1/empresas/{id}/seguimiento/tareas-hoy", 12),
-    ("GET /v1/empresas/{id}/seguimiento/resumen", 12),
-    ("GET /v1/empresas/{id}/seguimiento/rendimiento", 16),
-    ("POST /v1/empresas/{id}/seguimiento/interacciones", 13),
+    ("GET /v1/empresas/{id}/seguimiento/tareas-hoy", 8),
+    ("GET /v1/empresas/{id}/seguimiento/resumen", 8),
+    ("GET /v1/empresas/{id}/seguimiento/rendimiento", 12),
+    ("POST /v1/empresas/{id}/seguimiento/interacciones", 9),
     (
         "PATCH /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}/etapa",
-        12,
+        8,
     ),
     (
         "PATCH /v1/empresas/{id}/seguimiento/oportunidades/{oportunidad}/asesor",
-        17,
+        10,
     ),
-    ("POST /v1/empresas/{id}/seguimiento/tareas/{tarea}/hecha", 12),
+    ("POST /v1/empresas/{id}/seguimiento/tareas/{tarea}/hecha", 8),
     // Ventas (spec 020, T6), medidos: cada comando suma el permiso, el pedido bloqueado, sus marcas y su auditoría; la captura
     // suma el guardado del archivo (hash, registro y bytes) antes del pago.
-    ("POST /v1/empresas/{id}/productos", 12),
-    ("PATCH /v1/empresas/{id}/productos/{producto}", 16),
-    ("GET /v1/empresas/{id}/productos", 19),
-    ("POST /v1/empresas/{id}/pedidos/{pedido}/enlaces", 22),
+    ("POST /v1/empresas/{id}/productos", 8),
+    ("PATCH /v1/empresas/{id}/productos/{producto}", 12),
+    ("GET /v1/empresas/{id}/productos", 15),
+    ("POST /v1/empresas/{id}/pedidos/{pedido}/enlaces", 18),
     // La página de pago (spec 029): el enlace suma los ítems del pedido y el límite de la inscripción; verla busca primero la empresa
     // del código.
-    ("POST /v1/empresas/{id}/pedidos/{pedido}/enlaces (página)", 28),
+    ("POST /v1/empresas/{id}/pedidos/{pedido}/enlaces (página)", 24),
     ("GET /v1/pagar/{codigo}", 12),
-    ("POST /v1/empresas/{id}/pedidos/{pedido}/pagos", 27),
-    ("GET /v1/empresas/{id}/pagos/{pago}/captura", 14),
+    ("POST /v1/empresas/{id}/pedidos/{pedido}/pagos", 23),
+    ("GET /v1/empresas/{id}/pagos/{pago}/captura", 10),
     // La revisión pregunta además la separación al evento (spec 020, T5): los ítems del pedido y el porcentaje, dos
     // transacciones cortas de 4 viajes; el enganche que confirma la inscripción corre dentro de la del pago.
-    ("POST /v1/empresas/{id}/pagos/{pago}/revision", 35),
-    ("POST /v1/empresas/{id}/pagos/{pago}/reembolsos", 22),
-    ("POST /v1/empresas/{id}/reembolsos/{reembolso}/aprobacion", 25),
+    ("POST /v1/empresas/{id}/pagos/{pago}/revision", 31),
+    ("POST /v1/empresas/{id}/pagos/{pago}/reembolsos", 18),
+    ("POST /v1/empresas/{id}/reembolsos/{reembolso}/aprobacion", 21),
     // Rechazar una devolución (aclarado 24), medido: como aprobarla, sin el aviso al enganche.
-    ("POST /v1/empresas/{id}/reembolsos/{reembolso}/rechazo", 22),
+    ("POST /v1/empresas/{id}/reembolsos/{reembolso}/rechazo", 18),
     // Anular suma el enganche de eventos (spec 020, T5): busca y bloquea las inscripciones del pedido en la misma transacción.
-    ("POST /v1/empresas/{id}/pedidos/{pedido}/anulacion", 23),
+    ("POST /v1/empresas/{id}/pedidos/{pedido}/anulacion", 19),
     // Eventos (spec 020, T6), medidos: cada comando suma el permiso, las marcas, el producto (por la API de ventas) y su
     // auditoría; inscribir crea además el pedido en la misma transacción, y cancelar lo anula (aclarado 22). Las vistas de pagos
     // leen por lotes (un lote aquí) con el cobro de ventas y los contactos en un viaje cada uno. Las que reciben una fecha o una
     // inscripción del evento la leen antes para comprobar que es de ese evento.
-    ("POST /v1/empresas/{id}/eventos", 35),
-    ("GET /v1/empresas/{id}/eventos", 20),
-    ("GET /v1/empresas/{id}/eventos/resumen", 16),
-    ("GET /v1/empresas/{id}/eventos/{producto}", 19),
-    ("PATCH /v1/empresas/{id}/eventos/{producto}", 38),
-    ("POST /v1/empresas/{id}/eventos/{producto}/fechas", 35),
-    ("PATCH /v1/empresas/{id}/eventos/{producto}/fechas/{fecha}", 45),
-    ("POST /v1/empresas/{id}/inscripciones", 28),
-    ("GET /v1/empresas/{id}/eventos/{producto}/inscripciones", 27),
-    ("GET /v1/empresas/{id}/pagos/excepciones", 24),
-    ("GET /v1/empresas/{id}/pagos/confirmados", 24),
-    ("GET /v1/empresas/{id}/cobranza", 24),
-    ("GET /v1/empresas/{id}/pagos/por-revisar", 24),
-    ("POST /v1/empresas/{id}/eventos/{producto}/check-in", 22),
-    ("GET /v1/empresas/{id}/eventos/{producto}/puerta", 34),
-    ("DELETE /v1/empresas/{id}/inscripciones/{inscripcion}/llegada", 18),
-    ("POST /v1/empresas/{id}/inscripciones/{inscripcion}/llegada", 22),
-    ("POST /v1/empresas/{id}/eventos/{producto}/grupo", 20),
-    ("POST /v1/empresas/{id}/eventos/{producto}/lista-espera", 24),
-    ("GET /v1/empresas/{id}/eventos/{producto}/lista-espera", 17),
+    ("POST /v1/empresas/{id}/eventos", 27),
+    ("GET /v1/empresas/{id}/eventos", 16),
+    ("GET /v1/empresas/{id}/eventos/resumen", 12),
+    ("GET /v1/empresas/{id}/eventos/{producto}", 15),
+    ("PATCH /v1/empresas/{id}/eventos/{producto}", 30),
+    ("POST /v1/empresas/{id}/eventos/{producto}/fechas", 27),
+    ("PATCH /v1/empresas/{id}/eventos/{producto}/fechas/{fecha}", 37),
+    ("POST /v1/empresas/{id}/inscripciones", 24),
+    ("GET /v1/empresas/{id}/eventos/{producto}/inscripciones", 23),
+    ("GET /v1/empresas/{id}/pagos/excepciones", 20),
+    ("GET /v1/empresas/{id}/pagos/confirmados", 20),
+    ("GET /v1/empresas/{id}/cobranza", 20),
+    ("GET /v1/empresas/{id}/pagos/por-revisar", 20),
+    ("POST /v1/empresas/{id}/eventos/{producto}/check-in", 18),
+    ("GET /v1/empresas/{id}/eventos/{producto}/puerta", 30),
+    ("DELETE /v1/empresas/{id}/inscripciones/{inscripcion}/llegada", 14),
+    ("POST /v1/empresas/{id}/inscripciones/{inscripcion}/llegada", 18),
+    ("POST /v1/empresas/{id}/eventos/{producto}/grupo", 16),
+    ("POST /v1/empresas/{id}/eventos/{producto}/lista-espera", 20),
+    ("GET /v1/empresas/{id}/eventos/{producto}/lista-espera", 13),
     (
         "POST /v1/empresas/{id}/eventos/{producto}/lista-espera/ofrecer",
-        24,
+        20,
     ),
     (
         "POST /v1/empresas/{id}/inscripciones/{inscripcion}/cancelacion",
-        26,
+        22,
     ),
-    ("POST /v1/empresas/{id}/productos (campaña)", 12),
-    ("POST /v1/empresas/{id}/marcas/{marca}/recursos", 16),
-    ("GET /v1/empresas/{id}/marcas/{marca}/recursos", 11),
+    ("POST /v1/empresas/{id}/productos (campaña)", 8),
+    ("POST /v1/empresas/{id}/marcas/{marca}/recursos", 12),
+    ("GET /v1/empresas/{id}/marcas/{marca}/recursos", 7),
     ("POST /v1/empresas/{id}/anuncios/cuentas", 16),
     ("PATCH /v1/empresas/{id}/anuncios/cuentas/{cuenta}", 13),
     ("GET /v1/empresas/{id}/anuncios/cuentas", 7),
-    ("POST /v1/empresas/{id}/campanas", 39),
+    ("POST /v1/empresas/{id}/campanas", 31),
     // Además de las marcas, resuelve productos autorizados antes del límite y carga el avance en bloque.
-    ("GET /v1/empresas/{id}/campanas", 27 + AGENDA),
-    ("PATCH /v1/empresas/{id}/campanas/{campana}", 47),
-    ("PUT /v1/empresas/{id}/campanas/{campana}/landing", 45),
+    ("GET /v1/empresas/{id}/campanas", 23 + AGENDA),
+    ("PATCH /v1/empresas/{id}/campanas/{campana}", 39),
+    ("PUT /v1/empresas/{id}/campanas/{campana}/landing", 37),
     (
         "POST /v1/empresas/{id}/campanas/{campana}/landing/pagina",
-        55 + AGENDA,
+        47 + AGENDA,
     ),
     (
         "POST /v1/empresas/{id}/campanas/{campana}/landing/revision",
-        49 + 3 * AGENDA + ORIGINAL + 2,
+        41 + 3 * AGENDA + ORIGINAL + 2,
     ),
     (
         "GET /v1/empresas/{id}/campanas/{campana}/landing/revision",
-        23 + AGENDA + ORIGINAL + RONDA,
+        19 + AGENDA + ORIGINAL + RONDA,
     ),
     (
         "POST /v1/empresas/{id}/campanas/{campana}/pasos/{paso}",
-        49 + 2 * AGENDA,
+        41 + 2 * AGENDA,
     ),
     (
         "POST /v1/empresas/{id}/campanas/{campana}/pasos/{paso} (aprobar)",
-        50 + 3 * AGENDA + ORIGINAL + 1,
+        42 + 3 * AGENDA + ORIGINAL + 1,
     ),
     (
         "POST /v1/empresas/{id}/campanas/{campana}/landing/revision/hallazgos/{hallazgo}/descartar",
-        49 + 2 * AGENDA + RONDA + 1,
+        41 + 2 * AGENDA + RONDA + 1,
     ),
     (
         "POST /v1/empresas/{id}/campanas/{campana}/landing/aprobar",
-        50 + 3 * AGENDA + ORIGINAL + 1,
+        42 + 3 * AGENDA + ORIGINAL + 1,
     ),
     (
         "GET /v1/empresas/{id}/campanas/{campana}/landing/html-final",
-        23 + AGENDA + ORIGINAL,
+        19 + AGENDA + ORIGINAL,
     ),
-    ("GET /v1/empresas/{id}/campanas/{campana}/pasos", 23 + AGENDA),
-    ("POST /v1/empresas/{id}/campanas/{campana}/prueba", 23 + AGENDA),
+    ("GET /v1/empresas/{id}/campanas/{campana}/pasos", 19 + AGENDA),
+    ("POST /v1/empresas/{id}/campanas/{campana}/prueba", 19 + AGENDA),
     (
         "POST /v1/empresas/{id}/campanas/{campana}/comprobaciones/{clave}",
-        54 + 2 * AGENDA,
+        36 + 2 * AGENDA,
     ),
     (
         "POST /v1/empresas/{id}/campanas/{campana}/comprobaciones/{clave} (meta)",
-        50 + 2 * AGENDA,
+        42 + 2 * AGENDA,
     ),
     // La lectura pública y la marca firmada comprueban además el estado de la empresa antes de servir o registrar.
     ("POST /l/{codigo}/registro (marca de prueba)", 28),
-    ("GET /v1/empresas/{id}/campanas/{campana}", 27 + AGENDA),
-    ("POST /v1/empresas/{id}/campanas/{campana}/publicar", 46 + AGENDA),
+    ("GET /v1/empresas/{id}/campanas/{campana}", 23 + AGENDA),
+    ("POST /v1/empresas/{id}/campanas/{campana}/publicar", 38 + AGENDA),
     ("GET /l/{codigo}/", 12),
     ("GET /l/{codigo}/ (primera visita con la marca de prueba)", 22),
     ("GET /l/{codigo}/medicion.js", 23),
     ("POST /l/{codigo}/registro (parcial)", 48),
     ("POST /l/{codigo}/registro (completo)", 60),
-    ("POST /v1/empresas/{id}/campanas/{campana}/terminar", 41 + AGENDA),
+    ("POST /v1/empresas/{id}/campanas/{campana}/terminar", 33 + AGENDA),
     // Documentos (spec 025). La subida comprueba una marca y un rol. Los cambios también leen la vista final.
     ("POST /v1/empresas/{id}/documentos", 25),
     ("GET /v1/empresas/{id}/documentos", 7),
@@ -2061,6 +2081,58 @@ async fn recorrer(app: &Router, registro: &Registro, pool: &sqlx::PgPool) -> Vec
         Some(json!({})),
     )
     .await;
+
+    // Issue #49, punto 3: una persona CON marcas asignadas (Atención al cliente con la marca de prueba) y la lista de asesores de
+    // un chat, que antes preguntaba las marcas de cada asesor. Se siembran cuatro asesores más para que se note el lote.
+    let marca_id = marca.rsplit('/').next().unwrap();
+    let marta = correo("marta");
+    let marta_id = agregar(app, &a, &marta, "Atención al cliente").await;
+    for nombre in ["pedro", "sara", "tito", "uma"] {
+        let id = agregar(app, &a, &correo(nombre), "Atención al cliente").await;
+        let (estado, cuerpo, _) = pedir_como(
+            app,
+            Some(&t),
+            Method::PUT,
+            &format!("{empresa}/usuarios/{id}/marcas"),
+            Some(json!({"marcas": [marca_id]})),
+        )
+        .await;
+        assert_eq!(estado, ok, "{cuerpo}");
+    }
+    let (estado, cuerpo, _) = pedir_como(
+        app,
+        Some(&t),
+        Method::PUT,
+        &format!("{empresa}/usuarios/{marta_id}/marcas"),
+        Some(json!({"marcas": [marca_id]})),
+    )
+    .await;
+    assert_eq!(estado, ok, "{cuerpo}");
+    let de_marta = format!("persona:{marta}");
+    // El primer pedido enlaza su cuenta: no se mide.
+    let (estado, cuerpo, _) = pedir_como(app, Some(&de_marta), Method::GET, &empresa, None).await;
+    assert_eq!(estado, ok, "{cuerpo}");
+    m.medir(
+        "GET /v1/empresas/{id}/conversaciones (persona con marcas asignadas)",
+        ok,
+        &de_marta,
+        Method::GET,
+        &equipo("conversaciones?limite=5"),
+        None,
+    )
+    .await;
+    let asesores = m
+        .medir(
+            "GET /v1/empresas/{id}/asesores?chat=",
+            ok,
+            &t,
+            Method::GET,
+            &equipo(&format!("asesores?chat={chat}")),
+            None,
+        )
+        .await;
+    // Todos ven la marca del chat (la tienen asignada o ven todas): la lista no pierde a nadie por leerla en lote.
+    assert_eq!(asesores.as_array().unwrap().len(), 7, "{asesores}");
 
     // Admin-plataforma: la lista, la auditoría, la edición y los estados de la empresa.
     let admin = comun::ADMIN;

@@ -51,6 +51,7 @@ impl ResolverActor for ActorQuePuede {
                 rol: "Marketing".into(),
                 permisos: vec![Permiso::PublicacionesPedir],
                 activa: true,
+                marcas: None,
             }],
         }))
     }
