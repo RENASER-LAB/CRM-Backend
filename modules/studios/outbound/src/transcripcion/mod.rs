@@ -4,6 +4,7 @@
 //! propio cuyos tiempos se validan antes de entregarlos como [`Palabra`]. `apps/api` lo construye con [`ConfigWhisper`].
 
 use crate::montaje::proceso::{CarpetaTemporal, arg, bloqueante, ejecutar};
+use crate::montaje::sonda::segundos_a_ms;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -14,8 +15,6 @@ use studios_domain::Palabra;
 const JSON_MAXIMO_BYTES: u64 = 20 * 1024 * 1024;
 /// Palabras como máximo por video: más es un archivo roto o hostil.
 const PALABRAS_MAXIMAS: usize = 200_000;
-/// Un video no dura más que esto (24 horas), en milisegundos.
-const DURACION_MAXIMA_MS: f64 = 86_400_000.0;
 /// Largo máximo de una palabra, en caracteres.
 const LARGO_PALABRA: usize = 100;
 /// Nombre del archivo donde el programa escribe las palabras.
@@ -24,14 +23,24 @@ const ARCHIVO_SALIDA: &str = "palabras.json";
 /// Cómo se ejecuta Whisper. Lo arma `apps/api` desde su configuración.
 #[derive(Debug, Clone)]
 pub struct ConfigWhisper {
-    /// El intérprete (por ejemplo, `.venv-whisper/bin/python`).
+    /// El intérprete: ruta absoluta (por ejemplo, `/opt/ai-video-studio/.venv-whisper/bin/python`) o un nombre simple del PATH
+    /// (`python3`). El programa corre dentro de la carpeta de trabajo, por eso una ruta relativa no serviría.
     pub interprete: PathBuf,
-    /// El script que escribe el JSON (`words.py`): recibe el video y la ruta de salida.
+    /// El script que escribe el JSON (`words.py`), con ruta absoluta: recibe el video y la ruta de salida.
     pub script: PathBuf,
-    /// Carpeta donde se crean las carpetas de trabajo temporales.
+    /// Carpeta (ruta absoluta) donde se crean las carpetas de trabajo temporales.
     pub carpeta_trabajo: PathBuf,
     /// Tiempo máximo de una transcripción.
     pub tiempo: Duration,
+}
+
+impl ConfigWhisper {
+    /// `true` si las rutas sirven: el script y la carpeta de trabajo absolutos, y el intérprete absoluto o un nombre simple.
+    /// `apps/api` puede llamarla al arrancar; [`TranscriptorWhisper::transcribir`] también la comprueba.
+    pub fn es_valida(&self) -> bool {
+        let interprete_ok = self.interprete.is_absolute() || self.interprete.components().count() == 1;
+        interprete_ok && self.script.is_absolute() && self.carpeta_trabajo.is_absolute()
+    }
 }
 
 /// Una palabra como la escribe `words.py`: texto y segundos de inicio y de fin. Un DTO propio: lo que no esté aquí se ignora.
@@ -55,15 +64,6 @@ impl TranscriptorWhisper {
     }
 }
 
-/// Segundos a milisegundos enteros; `None` si no es un número finito entre 0 y 24 horas.
-fn a_ms(segundos: f64) -> Option<u32> {
-    let ms = (segundos * 1000.0).round();
-    if !ms.is_finite() || !(0.0..=DURACION_MAXIMA_MS).contains(&ms) {
-        return None;
-    }
-    u32::try_from(ms as u64).ok()
-}
-
 /// Lee y valida el JSON de Whisper: cada palabra con tiempos finitos, fin después de inicio y cada inicio no antes del
 /// anterior. Las palabras vacías se descartan y el texto se recorta. Un JSON roto o con tiempos imposibles es
 /// [`ErrorPaso::Invalido`]. La usa [`TranscriptorWhisper::transcribir`].
@@ -75,7 +75,7 @@ pub(crate) fn leer_palabras(json: &[u8]) -> Result<Vec<Palabra>, ErrorPaso> {
     }
     let mut palabras: Vec<Palabra> = Vec::with_capacity(crudas.len());
     for cruda in crudas {
-        let (Some(inicio_ms), Some(fin_ms)) = (a_ms(cruda.start), a_ms(cruda.end)) else {
+        let (Some(inicio_ms), Some(fin_ms)) = (segundos_a_ms(cruda.start), segundos_a_ms(cruda.end)) else {
             return Err(malo);
         };
         if fin_ms < inicio_ms
@@ -110,33 +110,42 @@ fn leer_acotado(ruta: &Path) -> std::io::Result<Option<Vec<u8>>> {
     std::fs::read(ruta).map(Some)
 }
 
-impl Transcriptor for TranscriptorWhisper {
-    /// Corre el script de Whisper sobre el video y lee su JSON con [`leer_palabras`]. Una salida que no termina bien es
+impl TranscriptorWhisper {
+    /// Corre el programa dentro de `carpeta` y lee su JSON con [`leer_palabras`]. Un programa que termina mal es
     /// [`ErrorPaso::Servicio`] (se puede reintentar); el texto de error del programa no se registra.
-    async fn transcribir(&self, video: &Path) -> Result<Vec<Palabra>, ErrorPaso> {
-        if !video.is_absolute() || !video.is_file() {
-            return Err(ErrorPaso::Invalido("el video no está en el disco"));
-        }
-        let carpeta = CarpetaTemporal::crear(&self.config.carpeta_trabajo, "transcripcion").await?;
-        let salida = carpeta.ruta().join(ARCHIVO_SALIDA);
+    async fn correr(&self, video: &Path, carpeta: &Path) -> Result<Vec<Palabra>, ErrorPaso> {
+        let salida = carpeta.join(ARCHIVO_SALIDA);
         let args = [
             arg(self.config.script.as_os_str()),
             arg(video.as_os_str()),
             arg(salida.as_os_str()),
         ];
-        let resultado = ejecutar(
-            &self.config.interprete,
-            &args,
-            Some(carpeta.ruta()),
-            self.config.tiempo,
-        )
-        .await?;
+        let resultado = ejecutar(&self.config.interprete, &args, Some(carpeta), self.config.tiempo).await?;
         if !resultado.exito {
             tracing::warn!("el programa de transcripción terminó con error");
             return Err(ErrorPaso::Servicio);
         }
         let json = bloqueante(move || leer_acotado(&salida)).await?;
         leer_palabras(&json.ok_or(ErrorPaso::Invalido("la transcripción pesa demasiado"))?)
+    }
+}
+
+impl Transcriptor for TranscriptorWhisper {
+    /// Comprueba la configuración y el video, crea la carpeta de trabajo, llama a [`TranscriptorWhisper::correr`] y la borra.
+    async fn transcribir(&self, video: &Path) -> Result<Vec<Palabra>, ErrorPaso> {
+        if !self.config.es_valida() {
+            tracing::error!("la configuración de Whisper necesita rutas absolutas");
+            return Err(ErrorPaso::Servicio);
+        }
+        let ruta = video.to_path_buf();
+        let en_disco = video.is_absolute() && bloqueante(move || Ok(ruta.is_file())).await?;
+        if !en_disco {
+            return Err(ErrorPaso::Invalido("el video no está en el disco"));
+        }
+        let carpeta = CarpetaTemporal::crear(&self.config.carpeta_trabajo, "transcripcion").await?;
+        let resultado = self.correr(video, carpeta.ruta()).await;
+        carpeta.borrar().await;
+        resultado
     }
 }
 

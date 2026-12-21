@@ -49,7 +49,7 @@ PC de edición remota. Cada uno va en su propia spec. La pantalla del CRM va en 
 4. Las marcas de fuera son otra empresa del CRM: ya quedan separadas por la seguridad por fila.
 5. Las tablas del esquema `studios` son nuevas y no están en `docs/bd`.
 6. Las cinco skills quedan `aprobada` para probar en local. La aprobación real es del dueño, y Studios sale apagado hasta entonces.
-7. La huella es la del contenido de las pistas, no la de los bytes del archivo: el mismo video en otro contenedor cuenta como repetido.
+7. La huella es la de los bytes del archivo (SHA-256, igual que `sha256sum`): el mismo archivo no se registra dos veces; el mismo video en otro contenedor o con otros metadatos es otro archivo.
 
 ## Criterios de éxito
 1. `scripts/verificar.sh` en 0.

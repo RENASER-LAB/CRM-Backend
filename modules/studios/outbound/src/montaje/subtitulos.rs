@@ -38,12 +38,12 @@ pub(crate) fn escapar_ass(texto: &str) -> String {
     limpio.trim().to_owned()
 }
 
-/// Las líneas de subtítulo de todo el plan: cada palabra que cae entera dentro de un corte se mueve al instante que
-/// tendrá en el video (lo que dura lo anterior más su distancia al inicio del corte). Se usa desde [`super::MontadorFfmpeg`].
-pub(crate) fn lineas(cortes: &[Corte], materiales: &[MaterialParaMontar]) -> Vec<Linea> {
+/// Las líneas de subtítulo de todo el plan: cada palabra que cae entera dentro de un corte se mueve al instante que tendrá
+/// en el video: `inicios_ms[i]` (cuándo empieza el corte `i` en el video final, el mismo tiempo que usa el montaje en
+/// [`super::filtros::tramos`]) más su distancia al inicio del corte. Se usa desde [`super::montar`].
+pub(crate) fn lineas(cortes: &[Corte], materiales: &[MaterialParaMontar], inicios_ms: &[u64]) -> Vec<Linea> {
     let mut lineas = Vec::new();
-    let mut desplazamiento = 0_u64;
-    for corte in cortes {
+    for (corte, desplazamiento) in cortes.iter().zip(inicios_ms) {
         let mut palabras: Vec<(u64, u64, String)> = Vec::new();
         for p in materiales
             .iter()
@@ -65,7 +65,6 @@ pub(crate) fn lineas(cortes: &[Corte], materiales: &[MaterialParaMontar]) -> Vec
             ));
         }
         lineas.extend(agrupar(palabras));
-        desplazamiento += u64::from(corte.fin_ms.saturating_sub(corte.inicio_ms));
     }
     lineas
 }
@@ -198,7 +197,11 @@ mod pruebas {
             p("dos", 5000, 5400),
             p("tres", 5500, 5900),
         ]);
-        let l = lineas(&[corte(5000, 6000, true), corte(1000, 2000, false)], &[m]);
+        let l = lineas(
+            &[corte(5000, 6000, true), corte(1000, 2000, false)],
+            &[m],
+            &[0, 1000],
+        );
         assert_eq!(l.len(), 2);
         assert_eq!((l[0].inicio_ms, l[0].texto.as_str()), (0, "dos tres"));
         assert_eq!(
@@ -215,7 +218,7 @@ mod pruebas {
             p("dentro", 1200, 1500),
             p("despues", 1900, 2100),
         ]);
-        let l = lineas(&[corte(1000, 2000, true)], &[m]);
+        let l = lineas(&[corte(1000, 2000, true)], &[m], &[0]);
         assert_eq!(l.len(), 1);
         assert_eq!(l[0].texto, "dentro");
     }
@@ -224,10 +227,13 @@ mod pruebas {
     #[test]
     fn agrupa_en_grupos_cortos() {
         let ps: Vec<Palabra> = (0..9).map(|i| p("hola", i * 300, i * 300 + 250)).collect();
-        let l = lineas(&[corte(0, 3000, true)], &[material(ps)]);
+        let l = lineas(&[corte(0, 3000, true)], &[material(ps)], &[0]);
         assert!(l.len() >= 3 && l.iter().all(|g| g.texto.split(' ').count() <= PALABRAS_POR_GRUPO));
         let con_pausa = vec![p("a", 0, 100), p("b", 2000, 2100)];
-        assert_eq!(lineas(&[corte(0, 3000, true)], &[material(con_pausa)]).len(), 2);
+        assert_eq!(
+            lineas(&[corte(0, 3000, true)], &[material(con_pausa)], &[0]).len(),
+            2
+        );
     }
 
     /// El documento lleva las medidas del formato y el tiempo en centésimas.
