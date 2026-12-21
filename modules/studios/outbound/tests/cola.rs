@@ -194,11 +194,16 @@ async fn los_reintentos_se_guardan_en_la_base_y_devolver_los_pone_en_cero() {
         .is_some()
     {}
     let id = guardada(&pool, e, m).await;
-    let mut p = cola
-        .tomar_siguiente(ahora, ahora + Duration::minutes(10))
-        .await
-        .unwrap()
-        .unwrap();
+    let mut p = loop {
+        let x = cola
+            .tomar_siguiente(ahora, ahora + Duration::minutes(10))
+            .await
+            .unwrap()
+            .unwrap();
+        if x.id() == id {
+            break x;
+        }
+    };
     assert_eq!(p.id(), id);
     // Un servicio falló: gasta un reintento y vuelve a la cola con espera.
     p.reintentar().unwrap();
@@ -212,11 +217,17 @@ async fn los_reintentos_se_guardan_en_la_base_y_devolver_los_pone_en_cero() {
     assert_eq!(leida.reintentos(), 1, "el reintento quedó en la base");
     // Otro reintento y la producción llega a revisión: devolverla los pone en cero.
     let despues = ahora + Duration::minutes(6);
-    let mut p = cola
-        .tomar_siguiente(despues, despues + Duration::minutes(10))
-        .await
-        .unwrap()
-        .unwrap();
+    // La cola es de toda la base: otras pruebas en paralelo pueden tener producciones pendientes, así que se toma hasta dar con la mía.
+    let mut p = loop {
+        let x = cola
+            .tomar_siguiente(despues, despues + Duration::minutes(10))
+            .await
+            .unwrap()
+            .unwrap();
+        if x.id() == id {
+            break x;
+        }
+    };
     assert_eq!(p.reintentos(), 1);
     p.enviar_a_revision("e/p/1.mp4".into()).unwrap();
     assert!(cola.guardar_avance(&p, Arriendo::Soltar, None).await.unwrap());
