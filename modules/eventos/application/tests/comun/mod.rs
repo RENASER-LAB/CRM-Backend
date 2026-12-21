@@ -268,6 +268,7 @@ pub fn actor(empresa: EmpresaId, usuario: u128, permisos: &[Permiso]) -> Actor {
             empresa,
             rol: "Rol".into(),
             permisos: permisos.to_vec(),
+            marcas: None,
             activa: true,
         }],
     }

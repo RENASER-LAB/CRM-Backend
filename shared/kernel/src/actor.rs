@@ -3,6 +3,7 @@
 //! de acceso por rol se preguntan con [`Actor::puede`] y un [`Permiso`], nunca por el nombre del rol (spec 013).
 
 use crate::EmpresaId;
+use crate::MarcasVisibles;
 use crate::Permiso;
 use crate::UsuarioId;
 
@@ -10,14 +11,19 @@ use crate::UsuarioId;
 /// permisos, que nadie cambia, para que la empresa nunca quede sin quien la maneje.
 pub const ROL_ADMINISTRADOR: &str = "Administrador";
 
-/// La pertenencia del actor a una empresa: con qué rol, qué permisos le da ese rol hoy y si está activa. Los permisos
-/// vienen de la base en el mismo viaje que la membresía (`usuarios.membresias_de`), así que un cambio en el rol vale desde
-/// el siguiente pedido.
+/// La pertenencia del actor a una empresa: con qué rol, qué permisos le da ese rol hoy, qué marcas ve y si está activa. Los
+/// permisos y las marcas vienen de la base en el mismo viaje que la membresía (`usuarios.membresias_de`), así que un cambio
+/// en el rol o en sus marcas vale desde el siguiente pedido.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Membresia {
     pub empresa: EmpresaId,
     pub rol: String,
     pub permisos: Vec<Permiso>,
+    /// Las marcas que ve por su rol y por las que le asignaron, tal como las decide `usuarios`. Con
+    /// [`MarcasVisibles::Solo`] todavía pueden venir marcas archivadas: saber cuáles están activas es de `empresas`, y `usuarios`
+    /// no lee sus tablas. `None` si quien armó el actor no las leyó (un actor armado a mano). Las usa
+    /// [`MarcasVisibles::de_actor`].
+    pub marcas: Option<MarcasVisibles>,
     pub activa: bool,
 }
 
@@ -121,6 +127,7 @@ mod pruebas {
                 empresa: A,
                 rol: rol.into(),
                 permisos: permisos.to_vec(),
+                marcas: None,
                 activa,
             }],
         }
@@ -218,6 +225,7 @@ mod pruebas {
             empresa: B,
             rol: "Administrador".into(),
             permisos: vec![Permiso::RolesManejar],
+            marcas: None,
             activa: true,
         });
         assert_eq!(p.puede(B, Permiso::RolesManejar, true), Acceso::Permitido);

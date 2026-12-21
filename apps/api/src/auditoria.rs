@@ -360,6 +360,7 @@ mod pruebas {
                 empresa,
                 rol: "Administrador".into(),
                 permisos: permisos.to_vec(),
+                marcas: None,
                 activa,
             }],
         }

@@ -71,7 +71,8 @@ async fn cuatro_roles_piden_y_se_encola_con_quien_pidio() {
         let entrada: EntradaTrabajo = serde_json::from_str(&encolados[0].entrada).unwrap();
         assert_eq!(entrada.solicitado_por, PERSONA);
         assert_eq!(entrada.brief.as_deref(), Some("para emprendedores"));
-        assert_eq!(entrada.publicacion, encolados[0].referencia);
+        // El id de la publicación queda reservado en la entrada; el trabajo nace sin publicación (la conecta la entrega).
+        assert!(!entrada.publicacion.is_nil());
         // La auditoría del pedido es del equipo, de esa persona, sin herramienta.
         let anotadas = aud.0.lock().unwrap().clone();
         assert_eq!(anotadas.len(), 1);

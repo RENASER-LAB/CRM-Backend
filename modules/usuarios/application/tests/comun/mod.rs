@@ -9,6 +9,7 @@ use kernel::{
     Autor, EmpresaId, ErrorAlmacen, Limite, MarcaId, Membresia, Permiso, RolId, UsuarioId, Version,
 };
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
 use usuarios_application::ports::outbound::{
@@ -48,6 +49,8 @@ pub struct Almacen {
     /// cambios que de verdad se guardan, como hace el adaptador de PostgreSQL (un conflicto o un cambio que no cambia
     /// nada no anotan).
     anotadas: Arc<Mutex<Vec<Anotada>>>,
+    /// Cuántas veces se leyeron marcas con `marcas_de_varias` (cada una es un viaje a la base).
+    lecturas_de_marcas: Arc<AtomicUsize>,
 }
 
 impl Almacen {
@@ -408,7 +411,30 @@ impl GuardarMarcasDePersona for Almacen {
     }
 }
 
+impl Almacen {
+    /// Cuántas lecturas de marcas de varias personas se hicieron hasta ahora.
+    pub fn lecturas_de_marcas(&self) -> usize {
+        self.lecturas_de_marcas.load(Ordering::SeqCst)
+    }
+}
+
 impl LeerMarcasDePersona for Almacen {
+    /// Una lectura (se cuenta) con el rol y las marcas de cada una que es de la empresa; las demás no salen.
+    async fn marcas_de_varias(
+        &self,
+        empresa: EmpresaId,
+        usuarios: &[UsuarioId],
+    ) -> Result<Vec<(UsuarioId, PersonaConMarcas)>, ErrorAlmacen> {
+        self.lecturas_de_marcas.fetch_add(1, Ordering::SeqCst);
+        let mut leidas = Vec::new();
+        for usuario in usuarios {
+            if let Some(p) = self.marcas_de(empresa, *usuario).await? {
+                leidas.push((*usuario, p));
+            }
+        }
+        Ok(leidas)
+    }
+
     /// Su rol y sus marcas, o `None` si no es de la empresa.
     async fn marcas_de(
         &self,
@@ -447,6 +473,7 @@ impl PersonasGlobales for Almacen {
                     .get(&(*e, m.rol.id))
                     .map(|(_, p)| p.clone())
                     .unwrap_or_default(),
+                marcas: None,
                 activa: m.estado == EstadoMembresia::Activa,
             })
             .collect())
@@ -519,18 +546,28 @@ impl ConsultaEmpresa for Empresas {
 
 /// Las marcas activas de cada empresa, como las diría el módulo de empresas.
 #[derive(Default, Clone)]
-pub struct Marcas(pub Arc<Mutex<HashMap<EmpresaId, Vec<MarcaId>>>>);
+pub struct Marcas(
+    pub Arc<Mutex<HashMap<EmpresaId, Vec<MarcaId>>>>,
+    pub Arc<AtomicUsize>,
+);
 
 impl Marcas {
+    /// Cuántas veces se pidieron las marcas activas (cada una es una llamada a `empresas`, otra transacción).
+    pub fn consultas(&self) -> usize {
+        self.1.load(Ordering::SeqCst)
+    }
+
     pub fn con(pares: &[(EmpresaId, &[MarcaId])]) -> Self {
-        Self(Arc::new(Mutex::new(
-            pares.iter().map(|(e, m)| (*e, m.to_vec())).collect(),
-        )))
+        Self(
+            Arc::new(Mutex::new(pares.iter().map(|(e, m)| (*e, m.to_vec())).collect())),
+            Arc::default(),
+        )
     }
 }
 
 impl ConsultaMarcasDeEmpresa for Marcas {
     async fn activas(&self, empresa: EmpresaId) -> Result<Vec<MarcaId>, ErrorAlmacen> {
+        self.1.fetch_add(1, Ordering::SeqCst);
         Ok(self.0.lock().unwrap().get(&empresa).cloned().unwrap_or_default())
     }
 }

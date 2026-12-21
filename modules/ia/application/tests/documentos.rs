@@ -495,6 +495,7 @@ fn actor(empresa: EmpresaId, usuario: UsuarioId, permisos: &[Permiso]) -> Actor 
             empresa,
             rol: "Coordinación de marketing".into(),
             permisos: permisos.to_vec(),
+            marcas: None,
             activa: true,
         }],
     }

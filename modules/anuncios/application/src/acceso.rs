@@ -27,7 +27,7 @@ pub(crate) async fn decidir(
         Acceso::Permitido => {}
     }
     let Some(marca) = marca else { return Ok(()) };
-    let visibles = match MarcasVisibles::de_actor(actor) {
+    let visibles = match MarcasVisibles::de_actor(actor, empresa) {
         Ok(m) => m,
         Err(usuario) => marcas.marcas_visibles(empresa, usuario).await?,
     };

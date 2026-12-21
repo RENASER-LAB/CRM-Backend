@@ -159,7 +159,6 @@ where
             .cola
             .encolar(NuevoPedido {
                 empresa,
-                referencia: entrada.publicacion,
                 clave: format!("{PREFIJO_CLAVE}{}", entrada.id_pedido),
                 entrada: serde_json::to_string(&entrada)
                     .map_err(|e| kernel::ErrorAlmacen::Interno(format!("entrada del trabajo: {e}")))?,

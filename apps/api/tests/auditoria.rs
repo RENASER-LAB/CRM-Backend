@@ -958,6 +958,7 @@ fn administrador(empresa: &str, permisos: &[Permiso], activa: bool) -> Actor {
             empresa: EmpresaId::desde(uuid(empresa)),
             rol: "Administrador".into(),
             permisos: permisos.to_vec(),
+            marcas: None,
             activa,
         }],
     }

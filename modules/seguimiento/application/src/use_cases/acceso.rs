@@ -60,7 +60,7 @@ pub(super) async fn marcas_del_actor(
     actor: &Actor,
     empresa: EmpresaId,
 ) -> Result<MarcasVisibles, ErrorSeguimiento> {
-    match MarcasVisibles::de_actor(actor) {
+    match MarcasVisibles::de_actor(actor, empresa) {
         Ok(marcas) => Ok(marcas),
         Err(usuario) => Ok(visibles.marcas_visibles(empresa, usuario).await?),
     }

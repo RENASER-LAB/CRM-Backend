@@ -1,4 +1,5 @@
-//! Turno exclusivo de las páginas sobre la misma cola que publicaciones.
+//! Turno exclusivo de las páginas y fotos de campaña sobre la misma tabla que publicaciones: se separan por `para = 'campana'`
+//! (el trabajo de publicación es `para = 'publicacion'`).
 use super::{EmpresaId, ErrorAlmacen, EscrituraTrabajosPg, Uuid, error_almacen, transaccion_de};
 use ia_api::landings::{Cambio, ColaPaginas, Pedido, Trabajo};
 
@@ -53,8 +54,8 @@ impl ColaPaginas for EscrituraTrabajosPg {
         let mut tx = transaccion_de(&self.pool, pedido.empresa).await?;
         let (clave, previa) = claves(pedido.campana, pedido.usuario, pedido.clave, pedido.imagen);
         let tarea = if pedido.imagen { "imagen" } else { "texto" };
-        sqlx::query("INSERT INTO ia.ia_trabajos (empresa_id, campana_id, solicitado_por, clave, tarea, entrada)
-            SELECT $1,$2,$3,$4,$7,$5::text::jsonb WHERE NOT EXISTS (
+        sqlx::query("INSERT INTO ia.ia_trabajos (empresa_id, para, campana_id, solicitado_por, clave, tarea, entrada)
+            SELECT $1,'campana',$2,$3,$4,$7,$5::text::jsonb WHERE NOT EXISTS (
                 SELECT 1 FROM ia.ia_trabajos WHERE empresa_id=$1 AND campana_id=$2 AND solicitado_por=$3 AND clave=$6
             ) ON CONFLICT ON CONSTRAINT ia_trabajos_clave_unica DO NOTHING")
             .bind(pedido.empresa.valor()).bind(pedido.campana).bind(pedido.usuario).bind(&clave).bind(&pedido.entrada).bind(&previa).bind(tarea)
@@ -142,7 +143,7 @@ impl ColaPaginas for EscrituraTrabajosPg {
         // La última reserva solo reconcilia la entrega. La aplicación comprueba el recibo antes de fallar.
         let fila = sqlx::query_as::<_, Fila>(
             "WITH siguiente AS (
-            SELECT id FROM ia.ia_trabajos WHERE campana_id IS NOT NULL AND
+            SELECT id FROM ia.ia_trabajos WHERE para='campana' AND
             (estado='en_cola' OR (estado='espera_cupo' AND siguiente_intento_en<=now())
               OR (estado='en_curso' AND arrendado_hasta<=now()))
             ORDER BY creado_en,id LIMIT 1 FOR UPDATE SKIP LOCKED)

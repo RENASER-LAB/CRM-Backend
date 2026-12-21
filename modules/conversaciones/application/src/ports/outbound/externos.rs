@@ -46,6 +46,14 @@ pub trait LeerMarcasVisibles: Send + Sync {
         empresa: EmpresaId,
         usuario: UsuarioId,
     ) -> impl Future<Output = Result<MarcasVisibles, ErrorAlmacen>> + Send;
+
+    /// Lo mismo de varias personas en UNA sola pregunta (issue #49): una pareja por cada persona pedida. La usa la lista de
+    /// asesores de un chat, que antes preguntaba una vez por asesor.
+    fn marcas_visibles_de(
+        &self,
+        empresa: EmpresaId,
+        usuarios: &[UsuarioId],
+    ) -> impl Future<Output = Result<Vec<(UsuarioId, MarcasVisibles)>, ErrorAlmacen>> + Send;
 }
 
 /// El contacto de un chat, como lo ve este módulo.

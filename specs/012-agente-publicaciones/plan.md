@@ -141,7 +141,7 @@ carrusel con una cuenta de prueba.
   - `texto(empresa, PedidoTexto { marca, tarea, instrucciones, entrada, esquema_json: Option<String>, imagenes: Vec<ImagenEntrada> }) -> Result<RespuestaTexto { texto, consumo }, ErrorIa>`.
     `tarea = Analisis` es el juez con visión (otra ruta que la de redactar).
   - `imagen(empresa, PedidoImagen { marca, prompt, referencias: Vec<ImagenEntrada>, ancho, alto }) -> Result<ImagenGenerada { png: Vec<u8>, consumo }, ErrorIa>`.
-- `ColaIa` (trait) sobre `ia_trabajos`, que es el registro del pedido de publicación (tiene `publicacion_id`, `entrada`,
+- `ColaIa` (trait) sobre `ia_trabajos`, que es el registro del pedido de publicación (tiene `publicacion_id`, vacío al encolar y conectado con `VincularPublicacion` cuando la entrega crea la publicación —issue #54, ia 0009—; `entrada`,
   `estado`, `intentos` y `siguiente_intento_en`): `encolar` idempotente, `tomar_siguiente` (con arriendo, patrón del
   trabajador de notificaciones), `terminar`, `fallar(motivo)` y `esperar_cupo(hasta)`.
 - `ErrorIa`: `SinCupo { vuelve_en }`, `SesionVencida`, `SinRuta`, `Tiempo`, `Proveedor`, `SalidaInvalida`, `NoDisponible`.

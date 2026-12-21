@@ -1,6 +1,6 @@
 //! Puertos de salida que escriben: el estado de las conexiones, las ejecuciones y sus llamadas, y la cola de trabajos.
 
-use ia_api::{TrabajoId, TrabajoTomado};
+use ia_api::{ErrorVincular, TrabajoId, TrabajoTomado};
 use ia_domain::{ConexionId, EstadoConexion, MotivoFallo, NuevoTrabajo};
 use kernel::{EmpresaId, ErrorAlmacen};
 use std::future::Future;
@@ -89,6 +89,17 @@ pub trait GuardarTrabajo: Send + Sync {
         nuevo: &NuevoTrabajo,
         ahora: OffsetDateTime,
     ) -> impl Future<Output = Result<TrabajoId, ErrorAlmacen>> + Send;
+
+    /// Llena `publicacion_id` del trabajo de publicación de esa empresa, solo si sigue vacío, en una transacción de la empresa.
+    /// Idempotente: si ya tiene esa misma publicación devuelve `Ok`; con otra, `YaVinculado`; sin trabajo, `TrabajoNoExiste`; y si
+    /// la publicación no existe en la empresa, la clave de la base lo rechaza (`PublicacionNoExiste`).
+    fn vincular_publicacion(
+        &self,
+        empresa: EmpresaId,
+        trabajo: TrabajoId,
+        publicacion: Uuid,
+        ahora: OffsetDateTime,
+    ) -> impl Future<Output = Result<(), ErrorVincular>> + Send;
 }
 
 /// Lo que se registra de un trabajo tomado.

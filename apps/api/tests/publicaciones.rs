@@ -95,8 +95,9 @@ async fn pedir_responde_202_con_el_id_del_trabajo_y_lo_deja_en_la_cola_con_insta
     assert_eq!(entrada["marca"], e.marca);
 }
 
-/// Issue #53: el id de la publicación que se pide es UUID v7, como los que crea la base con `uuidv7()`: ni el que guarda la cola
-/// (`ia_trabajos.publicacion_id`) ni el de la entrada del trabajo son v4. La versión la lee la propia base.
+/// Issue #53: el id de la publicación que se pide es UUID v7, como los que crea la base con `uuidv7()`: el que reserva la entrada
+/// del trabajo no es v4. La versión la lee la propia base. Issue #54: la columna `ia_trabajos.publicacion_id` nace vacía (se
+/// llena al entregar), así que la versión se mira solo en la entrada.
 #[tokio::test]
 async fn el_id_de_la_publicacion_pedida_es_uuid_v7() {
     let Some((app, pool)) = app().await else { return };
@@ -113,8 +114,8 @@ async fn el_id_de_la_publicacion_pedida_es_uuid_v7() {
     .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{cuerpo}");
     let mut tx = transaccion_de(&pool, e.empresa_id()).await.unwrap();
-    let versiones: (i16, i16) = sqlx::query_as(
-        "SELECT uuid_extract_version(publicacion_id), uuid_extract_version((entrada->>'publicacion')::uuid)
+    let versiones: (Option<Uuid>, i16) = sqlx::query_as(
+        "SELECT publicacion_id, uuid_extract_version((entrada->>'publicacion')::uuid)
          FROM ia.ia_trabajos WHERE empresa_id = $1 AND clave = $2",
     )
     .bind(e.empresa_id().valor())
@@ -123,7 +124,7 @@ async fn el_id_de_la_publicacion_pedida_es_uuid_v7() {
     .await
     .unwrap();
     tx.rollback().await.unwrap();
-    assert_eq!(versiones, (7, 7));
+    assert_eq!(versiones, (None, 7));
 }
 
 #[tokio::test]
@@ -577,7 +578,7 @@ async fn el_pedido_se_ve_en_cada_estado_con_lo_que_le_toca() {
     let entrada = trabajos_con_clave(&pool, e.empresa_id(), &format!("publicacion:{id}")).await[0]
         .2
         .clone();
-    let publicacion = serde_json::from_str::<Value>(&entrada).unwrap()["publicacion"]
+    let reservado = serde_json::from_str::<Value>(&entrada).unwrap()["publicacion"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -632,11 +633,24 @@ async fn el_pedido_se_ve_en_cada_estado_con_lo_que_le_toca() {
     );
     assert!(v["vuelve_en"].is_null() && v["publicacion"].is_null(), "{v}");
 
+    // Terminado sin conectar (la entrega todavía no la vinculó): no hay publicación que mostrar.
     como_el_trabajador(&pool, &trabajo, "estado = 'terminado', motivo_fallo = NULL").await;
     let (_, v) = ver_pedido(&app, &e, &e.marketing, &trabajo).await;
     assert_eq!(v["estado"], "terminado");
+    assert!(v["publicacion"].is_null(), "{v}");
+    // Conectado con la publicación que la entrega creó con el id reservado: la trae.
+    let mut nueva = publicacion(&pool, e.empresa_id(), e.marca_id(), 1, vec![]).await;
+    nueva.id = publicaciones_application::ports::outbound::PublicacionId::desde(reservado.parse().unwrap());
+    assert!(
+        EscrituraPublicacionesPg::nuevo(pool.clone())
+            .guardar(&nueva)
+            .await
+            .unwrap()
+    );
+    como_el_trabajador(&pool, &trabajo, &format!("publicacion_id = '{reservado}'")).await;
+    let (_, v) = ver_pedido(&app, &e, &e.marketing, &trabajo).await;
     assert_eq!(
-        v["publicacion"], publicacion,
+        v["publicacion"], reservado,
         "trae el id de la publicación que quedó por aprobar"
     );
     assert!(v["motivo"].is_null() && v["vuelve_en"].is_null(), "{v}");

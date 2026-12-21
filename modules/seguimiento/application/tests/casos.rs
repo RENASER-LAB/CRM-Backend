@@ -48,6 +48,7 @@ fn actor(n: u128, permisos: &[Permiso]) -> Actor {
             empresa: A,
             rol: "Rol".into(),
             permisos: permisos.to_vec(),
+            marcas: None,
             activa: true,
         }],
     }

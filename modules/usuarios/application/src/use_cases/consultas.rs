@@ -13,6 +13,7 @@ use kernel::{
     Acceso, Actor, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles, Membresia, Pagina, Permiso, RolId,
     UsuarioId,
 };
+use std::collections::HashMap;
 use usuarios_api::{ConsultaPersonas, Destinatario, PersonaConPermiso, RolesDeEmpresa};
 use usuarios_domain::{EstadoMembresia, marcas_visibles};
 
@@ -193,28 +194,63 @@ where
         self.lectura.activos_con_rol(empresa, rol).await
     }
 
-    /// Las marcas que ve la persona: su rol y sus marcas asignadas ([`LeerMarcasDePersona::marcas_de`]) pasan por la regla del
-    /// dominio ([`marcas_visibles`]). Si de ahí sale «solo estas», se quedan las que siguen activas
-    /// ([`ConsultaMarcasDeEmpresa::activas`], que no se llama si no hace falta): una marca archivada se ignora y, si todas lo
-    /// están, no ve ninguna hasta que le asignen otra (spec 019, «Aclarado» 6). Quien no es de la empresa no ve ninguna: se niega
-    /// por defecto.
+    /// Las marcas que ve la persona: es [`Self::marcas_visibles_de`] con ella sola, así que lee igual que el lote (una lectura
+    /// de la base y, si tiene marcas asignadas, la de las marcas activas). Quien no es de la empresa no ve ninguna: se niega por
+    /// defecto.
     async fn marcas_visibles(
         &self,
         empresa: EmpresaId,
         usuario: UsuarioId,
     ) -> Result<MarcasVisibles, ErrorAlmacen> {
-        let Some(persona) = self.lectura.marcas_de(empresa, usuario).await? else {
-            return Ok(MarcasVisibles::Solo(Vec::new()));
-        };
-        match marcas_visibles(&persona.rol, persona.marcas) {
-            MarcasVisibles::Todas => Ok(MarcasVisibles::Todas),
-            MarcasVisibles::Solo(asignadas) => {
-                let activas = self.marcas.activas(empresa).await?;
-                Ok(MarcasVisibles::Solo(
-                    asignadas.into_iter().filter(|m| activas.contains(m)).collect(),
-                ))
-            }
+        let vistas = self.marcas_visibles_de(empresa, &[usuario]).await?;
+        Ok(vistas
+            .into_iter()
+            .next()
+            .map_or_else(|| MarcasVisibles::Solo(Vec::new()), |(_, marcas)| marcas))
+    }
+
+    /// Las marcas que ve cada persona de la lista: una sola lectura con [`LeerMarcasDePersona::marcas_de_varias`] (su rol y sus
+    /// marcas asignadas) y cada una pasa por la regla del dominio ([`marcas_visibles`]). A quien sale «solo estas» se le dejan las
+    /// que siguen activas, con UNA sola llamada a [`ConsultaMarcasDeEmpresa::activas`] para todas y solo si alguna la necesita: una
+    /// marca archivada se ignora y, si todas lo están, no ve ninguna hasta que le asignen otra (spec 019, «Aclarado» 6). Quien no
+    /// es de la empresa no ve ninguna: se niega por defecto. Sin personas no lee nada.
+    async fn marcas_visibles_de(
+        &self,
+        empresa: EmpresaId,
+        usuarios: &[UsuarioId],
+    ) -> Result<Vec<(UsuarioId, MarcasVisibles)>, ErrorAlmacen> {
+        if usuarios.is_empty() {
+            return Ok(Vec::new());
         }
+        let leidas: HashMap<UsuarioId, MarcasVisibles> = self
+            .lectura
+            .marcas_de_varias(empresa, usuarios)
+            .await?
+            .into_iter()
+            .map(|(usuario, p)| (usuario, marcas_visibles(&p.rol, p.marcas)))
+            .collect();
+        let activas: Option<Vec<MarcaId>> = if leidas.values().any(|v| matches!(v, MarcasVisibles::Solo(_))) {
+            Some(self.marcas.activas(empresa).await?)
+        } else {
+            None
+        };
+        Ok(usuarios
+            .iter()
+            .map(|usuario| {
+                let vistas = match (leidas.get(usuario), &activas) {
+                    (None, _) => MarcasVisibles::Solo(Vec::new()),
+                    (Some(MarcasVisibles::Solo(asignadas)), Some(activas)) => MarcasVisibles::Solo(
+                        asignadas
+                            .iter()
+                            .filter(|m| activas.contains(m))
+                            .copied()
+                            .collect(),
+                    ),
+                    (Some(otras), _) => otras.clone(),
+                };
+                (*usuario, vistas)
+            })
+            .collect())
     }
 }
 

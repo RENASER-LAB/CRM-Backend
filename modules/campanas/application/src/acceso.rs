@@ -47,7 +47,7 @@ pub(crate) async fn decidir(
             Acceso::Permitido => {}
         }
     }
-    match MarcasVisibles::de_actor(actor) {
+    match MarcasVisibles::de_actor(actor, empresa) {
         Ok(m) => Ok(m),
         Err(usuario) => Ok(marcas.marcas_visibles(empresa, usuario).await?),
     }

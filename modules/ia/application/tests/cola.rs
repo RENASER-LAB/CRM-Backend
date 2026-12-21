@@ -5,7 +5,7 @@
 mod comun;
 
 use comun::{ColaEnMemoria, RelojFijo, empresa};
-use ia_api::{ColaIa, MotivoFallo, NuevoTrabajo, Tarea, TrabajoId};
+use ia_api::{ColaIa, ErrorVincular, MotivoFallo, NuevoTrabajo, Tarea, TrabajoId, VincularPublicacion};
 use ia_application::{ConfigCola, ErrorConfigCola, MARGEN_DEL_ARRIENDO, ServicioColaIa};
 use ia_domain::{EstadoTrabajo, Topes};
 use kernel::ErrorAlmacen;
@@ -38,20 +38,54 @@ fn trabajo(clave: &str) -> NuevoTrabajo {
     NuevoTrabajo {
         empresa: empresa(),
         tarea: Tarea::Texto,
-        referencia: Uuid::from_u128(77),
         clave: clave.into(),
         entrada: "{\"formato\":\"carrusel\"}".into(),
     }
 }
 
 #[tokio::test]
-async fn encolar_deja_el_trabajo_en_cola_con_su_referencia() {
+async fn encolar_deja_el_trabajo_en_cola_y_sin_publicacion() {
     let (s, cola, _) = servicio();
-    s.encolar(trabajo("pub-1")).await.unwrap();
+    let id = s.encolar(trabajo("pub-1")).await.unwrap();
     let t = cola.una();
     assert_eq!(t.estado(), EstadoTrabajo::EnCola);
     assert_eq!(t.intentos(), 0);
-    assert_eq!(t.nuevo().referencia(), Uuid::from_u128(77));
+    assert_eq!(
+        cola.publicacion_de(id.valor()),
+        None,
+        "54-A1: nace sin publicación"
+    );
+}
+
+/// 54-A2 (servicio): vincular conecta una sola vez, repetirlo con la misma es éxito (un reintento no duplica) y con otra es
+/// `YaVinculado`; un trabajo que no existe, o de otra empresa, es `TrabajoNoExiste`.
+#[tokio::test]
+async fn vincular_conecta_una_vez_es_idempotente_y_no_toca_trabajos_ajenos() {
+    let (s, cola, _) = servicio();
+    let id = s.encolar(trabajo("pub-1")).await.unwrap();
+    let (a, b) = (Uuid::from_u128(500), Uuid::from_u128(501));
+    s.vincular_publicacion(empresa(), id, a).await.unwrap();
+    assert_eq!(cola.publicacion_de(id.valor()), Some(a));
+    // El reintento con la misma publicación no falla ni cambia nada.
+    s.vincular_publicacion(empresa(), id, a).await.unwrap();
+    assert_eq!(cola.publicacion_de(id.valor()), Some(a));
+    // Otra publicación distinta no pisa la primera.
+    assert_eq!(
+        s.vincular_publicacion(empresa(), id, b).await,
+        Err(ErrorVincular::YaVinculado)
+    );
+    assert_eq!(cola.publicacion_de(id.valor()), Some(a));
+    // Sin trabajo, o de otra empresa, no hay nada que conectar.
+    assert_eq!(
+        s.vincular_publicacion(empresa(), TrabajoId::desde(Uuid::from_u128(9999)), a)
+            .await,
+        Err(ErrorVincular::TrabajoNoExiste)
+    );
+    let otra = kernel::EmpresaId::desde(Uuid::from_u128(0xEEE));
+    assert_eq!(
+        s.vincular_publicacion(otra, id, b).await,
+        Err(ErrorVincular::TrabajoNoExiste)
+    );
 }
 
 #[tokio::test]
@@ -85,7 +119,7 @@ async fn tomar_da_el_mas_antiguo_lo_arrienda_y_no_lo_ofrece_a_otro() {
     s.encolar(trabajo("pub-1")).await.unwrap();
     s.encolar(trabajo("pub-2")).await.unwrap();
     let primero = s.tomar_siguiente().await.unwrap().unwrap();
-    assert_eq!((primero.intento, primero.referencia), (1, Uuid::from_u128(77)));
+    assert_eq!(primero.intento, 1);
     assert_eq!(primero.empresa, empresa());
     let segundo = s.tomar_siguiente().await.unwrap().unwrap();
     assert_ne!(primero.id, segundo.id);
