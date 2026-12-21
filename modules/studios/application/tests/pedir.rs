@@ -1,6 +1,8 @@
 //! Pruebas de los comandos de Studios con dobles: pedir (041-R1, R2, R5), registrar material (R4), cancelar, aprobar y devolver
 //! (R10), perfil (R12) y auditoría (R14). Cada una trae su camino que debe fallar.
 
+#![allow(clippy::unwrap_used)]
+
 mod doble;
 
 use doble::*;

@@ -245,15 +245,18 @@ pub async fn producir_en_revision(pool: &PgPool, empresa: EmpresaId, id: Uuid) -
         plataforma::bd::conectar_para_migrar(&std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap())
             .await
             .unwrap();
+    // El dueño de las tablas también está sujeto a la seguridad por fila (FORCE): se fija la empresa como lo hace la app.
+    let mut tx = transaccion_de(&dueno, empresa).await.unwrap();
     let version: i32 = sqlx::query_scalar(
         "UPDATE studios.producciones SET estado = 'revision', etapa = 'revision', ruta_video = 'x/y/1.mp4', version = version + 1
          WHERE empresa_id = $1 AND id = $2 RETURNING version",
     )
     .bind(empresa.valor())
     .bind(id)
-    .fetch_one(&dueno)
+    .fetch_one(&mut *tx)
     .await
     .unwrap();
+    tx.commit().await.unwrap();
     dueno.close().await;
     version
 }

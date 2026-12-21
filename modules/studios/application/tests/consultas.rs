@@ -1,6 +1,8 @@
 //! Pruebas de las consultas de Studios con dobles de lectura: permiso `studios:ver`, marcas visibles (041-R2) y descarga del
 //! video (solo con permiso y de una marca visible). Las consultas nunca tocan puertos de escritura.
 
+#![allow(clippy::unwrap_used)]
+
 mod doble;
 
 use doble::*;
@@ -67,9 +69,14 @@ impl LeerProducciones for Lectura {
                 id: v.id,
                 marca: v.marca,
                 modo: v.modo,
+                formato: v.formato,
+                orden: v.orden,
+                duracion_ms: v.duracion_ms,
                 estado: v.estado,
                 etapa: v.etapa,
+                motivo_fallo: v.motivo_fallo,
                 tiene_video: v.tiene_video,
+                version: v.version,
                 creado_en: v.creado_en,
             })
             .collect())

@@ -2,6 +2,8 @@
 //! las correcciones y los topes (R9), el permiso de uso en cada paso (R5), el retomar y el arriendo perdido (R11), el perfil
 //! de marca (R12), la skill usada (R13) y la auditoría (R14).
 
+#![allow(clippy::unwrap_used)]
+
 mod doble;
 
 use doble::*;

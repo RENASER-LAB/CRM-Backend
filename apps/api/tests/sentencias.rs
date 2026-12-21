@@ -84,7 +84,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// publicaciones): +4 en todas. En chats, los comandos que cargan el chat solo la hacen si el número tiene marca (el de esta
 /// prueba la tiene: el tope es el peor caso); `…/leido`, que no carga el chat, la hace siempre, porque el filtro va dentro de su
 /// `UPDATE`. Lo que no lee chats ni seguimiento (`asesores`, `respuestas-rapidas` y la administración) no cambia.
-const TOPES: [(&str, usize); 112] = [
+const TOPES: [(&str, usize); 122] = [
     ("POST /v1/empresas", 11),
     ("GET /v1/empresas", 3),
     ("GET /v1/empresas/{id} (primer pedido: enlaza la cuenta)", 6),
@@ -139,6 +139,20 @@ const TOPES: [(&str, usize); 112] = [
     ("POST /v1/empresas/{id}/publicaciones/pedidos", 19),
     ("GET /v1/empresas/{id}/publicaciones", 11),
     ("GET /v1/empresas/{id}/publicaciones/{publicacion}", 14),
+    // Studios (spec 041), medido con una persona ya enlazada. Las lecturas (11) suman a los 7 de leer la empresa y reconocer a la
+    // persona los 4 de las marcas que ve (como publicaciones). Pedir (21) suma leer la marca, los materiales y su transacción de
+    // escritura con la auditoría; cancelar (16), aprobar y devolver (17, con su revisión) cargan la producción y la guardan; el
+    // perfil (16) guarda con versión. Registrar un material mide solo hasta rechazar la ruta (422): no toca la base.
+    ("POST /v1/empresas/{id}/studios/producciones", 21),
+    ("GET /v1/empresas/{id}/studios/producciones", 11),
+    ("GET /v1/empresas/{id}/studios/producciones/{produccion}", 11),
+    ("POST /v1/empresas/{id}/studios/materiales", 11),
+    ("GET /v1/empresas/{id}/studios/materiales", 11),
+    ("PUT /v1/empresas/{id}/studios/marcas/{marca}/perfil", 16),
+    ("GET /v1/empresas/{id}/studios/marcas/{marca}/perfil", 11),
+    ("POST /v1/empresas/{id}/studios/producciones/{produccion}/cancelar", 16),
+    ("POST /v1/empresas/{id}/studios/producciones/{produccion}/aprobar", 17),
+    ("POST /v1/empresas/{id}/studios/producciones/{produccion}/devolver", 17),
     // Cómo va un pedido, medido: 7 como listar (reconocer a la persona, leer la empresa y leer el trabajo de la cola de IA, cada
     // lectura en su transacción de empresa) y, desde la spec 019, 4 más por las marcas que ve la persona: 11.
     ("GET /v1/empresas/{id}/publicaciones/pedidos/{trabajo}", 11),

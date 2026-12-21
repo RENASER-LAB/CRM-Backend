@@ -1,7 +1,7 @@
 //! Dobles en memoria de todos los puertos de Studios para probar los casos de uso sin base ni red. Un solo `Mundo` guarda
 //! producciones, materiales, transcripciones, planes y auditoría; los pasos lentos (transcribir, planear, montar, controlar)
 //! son programables y cuentan sus llamadas. Cumplen el mismo contrato que los adaptadores de PostgreSQL (Liskov).
-#![allow(dead_code)]
+#![allow(dead_code, clippy::unwrap_used)]
 
 use kernel::{Actor, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles, Membresia, Permiso, UsuarioId};
 use std::collections::HashMap;

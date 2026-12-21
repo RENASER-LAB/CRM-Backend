@@ -229,6 +229,27 @@ impl Mundo {
                "duracion_ms": 30_000, "material_ids": [self.material]})
     }
 
+    /// Procesa lo que haya en la cola hasta que le toque la producción `id` (la cola es de toda la base: las de otras pruebas
+    /// van antes por orden de creación) y devuelve lo que pasó con ella.
+    async fn procesar_a(&self, id: &str) -> ResultadoProcesar {
+        for _ in 0..50 {
+            let r = self.procesar().await;
+            match r {
+                ResultadoProcesar::SinTrabajo => break,
+                ResultadoProcesar::Revision(x)
+                | ResultadoProcesar::Fallida(x)
+                | ResultadoProcesar::Esperando(x)
+                | ResultadoProcesar::Perdida(x)
+                    if x.to_string() == id =>
+                {
+                    return r;
+                }
+                _ => {}
+            }
+        }
+        ResultadoProcesar::SinTrabajo
+    }
+
     /// El trabajador con adaptadores reales y pasos simulados toma una producción de la cola.
     async fn procesar(&self) -> ResultadoProcesar {
         let m = MaterialesPg::nuevo(self.pool.clone());
@@ -393,7 +414,7 @@ async fn del_pedido_a_la_aprobacion_pasando_por_el_trabajador_y_la_descarga() {
         .await;
     let id = a["id"].as_str().unwrap().to_owned();
     let ver = || m.ruta(&format!("/producciones/{id}"));
-    assert!(matches!(m.procesar().await, ResultadoProcesar::Revision(_)));
+    assert!(matches!(m.procesar_a(&id).await, ResultadoProcesar::Revision(_)));
     let (_, v) = m.pedir(&m.e.marketing, Method::GET, &ver(), None, None).await;
     assert_eq!(
         (v["estado"].as_str(), v["tiene_video"].as_bool()),
@@ -477,7 +498,7 @@ async fn devolver_la_pone_otra_vez_en_cola_y_cancelar_deja_auditoria() {
         )
         .await;
     let id = a["id"].as_str().unwrap().to_owned();
-    assert!(matches!(m.procesar().await, ResultadoProcesar::Revision(_)));
+    assert!(matches!(m.procesar_a(&id).await, ResultadoProcesar::Revision(_)));
     let ruta = m.ruta(&format!("/producciones/{id}"));
     let (_, v) = m.pedir(&m.e.admin, Method::GET, &ruta, None, None).await;
     let (s, r) = m
@@ -495,7 +516,7 @@ async fn devolver_la_pone_otra_vez_en_cola_y_cancelar_deja_auditoria() {
         "{r}"
     );
     assert!(
-        matches!(m.procesar().await, ResultadoProcesar::Revision(_)),
+        matches!(m.procesar_a(&id).await, ResultadoProcesar::Revision(_)),
         "vuelve a la cola y se vuelve a producir"
     );
     let (s, r) = m
@@ -542,12 +563,16 @@ async fn un_permiso_de_uso_que_vence_despues_de_pedir_detiene_el_trabajo() {
         plataforma::bd::conectar_para_migrar(&std::env::var("TEST_DATABASE_URL_MIGRACIONES").unwrap())
             .await
             .unwrap();
-    sqlx::query("UPDATE studios.materiales SET con_permiso_uso = false WHERE id = $1")
-        .bind(m.material)
-        .execute(&dueno)
+    let mut tx = plataforma::bd::transaccion_de(&dueno, m.e.empresa_id())
         .await
         .unwrap();
-    assert!(matches!(m.procesar().await, ResultadoProcesar::Fallida(_)));
+    sqlx::query("UPDATE studios.materiales SET con_permiso_uso = false WHERE id = $1")
+        .bind(m.material)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(matches!(m.procesar_a(&id).await, ResultadoProcesar::Fallida(_)));
     let (_, v) = m
         .pedir(
             &m.e.marketing,
