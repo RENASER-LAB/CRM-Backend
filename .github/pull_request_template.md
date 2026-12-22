@@ -10,4 +10,6 @@ Closes #
 ## Cómo se comprobó
 - [ ] `scripts/verificar.sh` en 0
 - [ ] E2E de lo que cambió (local, nunca producción)
+<!-- Al terminar la revisión, reemplaza «falta» por «ok, …» con lo que encontró. Sin eso, scripts/antes-de-fusionar.sh no deja fusionar. -->
+- Revisión independiente: falta
 - Lo que no se pudo comprobar:

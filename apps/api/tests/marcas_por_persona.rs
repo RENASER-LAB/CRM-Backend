@@ -346,6 +346,37 @@ async fn la_base_no_deja_mezclar_empresas() {
     assert_eq!(sin_empresa, 0);
 }
 
+// Seguridad: la política «propias» (0022) solo deja leer las marcas asignadas a la propia persona, y no deja escribir.
+#[tokio::test]
+async fn la_politica_propias_solo_deja_leer_las_marcas_de_la_persona() {
+    let Some((app, pool)) = app().await else { return };
+    let a = equipo(&app).await;
+    let otra = agregar(&app, &a.e.empresa, &correo("beto"), "Atención al cliente").await;
+    for (persona, marca) in [(&a.e.marketing_id, &a.e.marca), (&otra, &a.marca2)] {
+        let (s, c) = asignar(&app, &a.e.admin, &a.e.empresa, persona, &[marca]).await;
+        assert_eq!(s, StatusCode::OK, "{c}");
+    }
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.usuario_id', $1, true)")
+        .bind(&a.e.marketing_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    // Con la persona de Marketing fijada y sin empresa: solo su marca, aunque otra persona tenga una asignada.
+    let vistas: Vec<Uuid> = sqlx::query_scalar("SELECT marca_id FROM usuarios.membresia_marcas")
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(vistas, vec![uuid(&a.e.marca)]);
+    let borradas = sqlx::query("DELETE FROM usuarios.membresia_marcas")
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .rows_affected();
+    assert_eq!(borradas, 0, "es solo de lectura");
+    tx.rollback().await.unwrap();
+}
+
 // Seguridad: `crm_app` solo lee, asigna y quita una marca; no cambia filas, no vacía la tabla ni apaga la seguridad por fila.
 #[tokio::test]
 async fn crm_app_solo_lee_asigna_y_quita() {

@@ -3,7 +3,7 @@
 # es_de_la_demo PID → 0 si ese proceso es el servicio o un simulador de la demo de ESTA carpeta. Mira el programa y la carpeta desde
 # donde corre: tras reiniciar la máquina, el número guardado puede ser de otro programa o de la demo de otra sesión (issue #129).
 es_de_la_demo() {
-  [[ $(readlink "/proc/$1/cwd" 2>/dev/null) == "$PWD" ]] || return 1
+  [[ $(readlink "/proc/$1/cwd" 2>/dev/null) == "$(pwd -P)" ]] || return 1
   tr '\0' ' ' 2>/dev/null <"/proc/$1/cmdline" |
     grep -qE 'target/debug/(crm-api|examples/(servicios_falsos|render_paginas))|scripts/e2e/meta_local\.py'
 }
