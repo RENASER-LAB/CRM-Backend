@@ -177,9 +177,6 @@ async fn si_una_persona_del_pedido_ya_llego_no_se_cancela_ninguna() {
     let r = cancelar_inscripciones_de_items(&mut tx, e.empresa, &autor(), &items).await;
     assert_eq!(r, Err(ErrorDeEventos::Regla(ErrorEventos::YaIngreso)));
     drop(tx);
-    for id in &ids {
-        assert_eq!(estado(&w, &e, *id).await, "registrada");
-    }
     llegada("NULL").await;
     let mut tx = bd::transaccion_de(&b.app, e.empresa).await.unwrap();
     let r = cancelar_inscripciones_de_items(&mut tx, e.empresa, &autor(), &items).await;

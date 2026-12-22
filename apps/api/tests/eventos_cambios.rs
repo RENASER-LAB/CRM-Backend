@@ -611,10 +611,11 @@ async fn inscrita(app: &Router, pool: &PgPool, e: &Equipo, nombre: &str) -> Valu
     ins
 }
 
-/// Cómo quedó la inscripción: su estado, si llegó, el estado de su pedido y cuántas veces se auditó.
+/// Cómo quedó la inscripción: su estado, si llegó, el estado de su pedido y cuántas veces se auditaron ella y su pedido.
 async fn como_quedo(pool: &PgPool, e: &Equipo, ins: &Value) -> (String, bool, String, i64) {
     let empresa = EmpresaId::desde(e.empresa.parse().unwrap());
     let id: Uuid = ins["id"].as_str().unwrap().parse().unwrap();
+    let (pedido_id, pedido) = pedido_de(pool, e, ins["pedido_item_id"].as_str().unwrap()).await;
     let mut tx = transaccion_de(pool, empresa).await.unwrap();
     let (estado, llego): (String, bool) = sqlx::query_as(
         "SELECT estado, llegada_en IS NOT NULL FROM eventos.inscripciones WHERE empresa_id = $1 AND id = $2",
@@ -632,9 +633,16 @@ async fn como_quedo(pool: &PgPool, e: &Equipo, ins: &Value) -> (String, bool, St
     .fetch_one(&mut *tx)
     .await
     .unwrap();
+    let del_pedido: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM ventas.auditoria WHERE empresa_id = $1 AND entidad_id = $2")
+            .bind(empresa.valor())
+            .bind(pedido_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert!(del_pedido > 0, "crear el pedido queda auditado");
     tx.commit().await.unwrap();
-    let (_, pedido) = pedido_de(pool, e, ins["pedido_item_id"].as_str().unwrap()).await;
-    (estado, llego, pedido, cambios)
+    (estado, llego, pedido, cambios + del_pedido)
 }
 
 #[tokio::test]

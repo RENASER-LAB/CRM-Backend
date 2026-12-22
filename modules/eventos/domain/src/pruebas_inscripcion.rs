@@ -56,6 +56,27 @@ fn a_quien_ya_llego_no_se_le_cancela_hasta_deshacer_su_llegada() {
 }
 
 #[test]
+fn una_ya_cancelada_con_llegada_dice_su_estado_y_no_que_ingreso() {
+    // Las hay guardadas: antes de esta regla, cancelar o anular el pedido no miraba la llegada.
+    let mut i = Inscripcion::restaurar(InscripcionGuardada {
+        codigo: CodigoEntrada::leer("TAL-0001").unwrap(),
+        estado: EstadoInscripcion::Cancelada,
+        acompanantes: Acompanantes::nuevo(0).unwrap(),
+        limite_pago: None,
+        registrada_en: lima(2026, 12, 1, 9, 0),
+        llegada_en: Some(lima(2026, 12, 7, 9, 0)),
+        en_grupo_en: None,
+    });
+    assert_eq!(
+        i.cancelar(),
+        Err(ErrorEventos::Transicion {
+            desde: "cancelada",
+            a: "cancelada"
+        })
+    );
+}
+
+#[test]
 fn la_inscripcion_gratuita_nace_confirmada() {
     // Aceptación: 020-E5
     assert_eq!(nueva(true, 0).estado(), EstadoInscripcion::Confirmada);
