@@ -44,7 +44,7 @@ const RONDA: usize = 4;
 /// activar 7 → 8; suspender lo ya suspendido sigue en 7 porque no cambia nada y no anota nada. Empresas escribía sin
 /// transacción y la tabla de auditoría tiene seguridad por fila, así que además del `INSERT` suma `BEGIN`, `set_config` y
 /// `COMMIT` (3 más): crear 7 → 11, editar 3 → 7, suspender 3 → 7, activar 3 → 7 y suspender lo ya suspendido 3 → 6 (sin
-/// `INSERT`). La ruta nueva de leer la auditoría (`GET …/auditoria`) mide 11: dos de identidad, una para el estado de la
+/// `INSERT`). La ruta nueva de leer la auditoría (`GET …/auditoria`) medía 11 con dos módulos (con los trece, 55: issue #132): dos de identidad, una para el estado de la
 /// empresa y, por cada uno de los dos módulos, `BEGIN`, `set_config`, `SELECT` y `COMMIT` (la tabla tiene seguridad por
 /// fila). Al juntar con la pieza A (permisos): cambiar los permisos de un rol (`PUT …/roles/{rol}/permisos`) también se
 /// anota (D3), así que suma el `INSERT` de su fila: 7 → 8, sin `BEGIN` ni `COMMIT` de más porque ya corría en una
@@ -112,7 +112,7 @@ const TOPES: &[(&str, usize)] = &[
     ("GET /v1/empresas/{id}", 3),
     // Ventas y eventos suman su auditoría (spec 020): una transacción de 4 viajes cada una, 23 → 31.
     // Anuncios y campañas añaden dos lecturas con seguridad por empresa, cuatro viajes por módulo (024).
-    ("GET /v1/empresas/{id}/auditoria", 39),
+    ("GET /v1/empresas/{id}/auditoria", 55),
     ("PATCH /v1/empresas/{id}", 7),
     ("POST /v1/empresas/{id}/suspender", 7),
     ("POST /v1/empresas/{id}/suspender (ya suspendida)", 6),
@@ -142,16 +142,16 @@ const TOPES: &[(&str, usize)] = &[
     // Marcas (spec 012, T1): 3 de reconocer a la persona, 1 de leer la empresa y la marca en su transacción de empresa
     // (BEGIN, set_config, sentencia, COMMIT). Archivar y activar cargan la marca antes (otra transacción) para aplicar el
     // método del dominio y luego guardan el estado.
-    ("POST /v1/empresas/{id}/marcas", 7),
+    ("POST /v1/empresas/{id}/marcas", 8),
     ("GET /v1/empresas/{id}/marcas", 7),
     ("GET /v1/empresas/{id}/marcas/{marca}", 7),
-    ("PATCH /v1/empresas/{id}/marcas/{marca}", 7),
-    ("POST /v1/empresas/{id}/marcas/{marca}/archivar", 11),
+    ("PATCH /v1/empresas/{id}/marcas/{marca}", 8),
+    ("POST /v1/empresas/{id}/marcas/{marca}/archivar", 12),
     (
         "POST /v1/empresas/{id}/marcas/{marca}/archivar (ya archivada)",
         11,
     ),
-    ("POST /v1/empresas/{id}/marcas/{marca}/activar", 11),
+    ("POST /v1/empresas/{id}/marcas/{marca}/activar", 12),
     // Publicaciones (spec 012, T9), medido con una persona ya enlazada: 15 al pedir (empresa, marca, encolar y auditoría, cada
     // uno en su transacción de empresa), 7 al listar (empresa y página) y 10 al ver (empresa y la publicación con sus láminas,
     // hashtags y avisos en una sola transacción).

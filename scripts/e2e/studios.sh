@@ -125,6 +125,10 @@ probar_studios() {
     (SELECT count(*) FROM studios.auditoria WHERE accion = 'pedir_produccion') || ' ' ||
     (SELECT count(*) FROM studios.auditoria WHERE accion = 'devolver_produccion') || ' ' ||
     (SELECT count(*) FROM studios.auditoria WHERE accion = 'aprobar_produccion');")"
+  # Aceptación: 013-R10 — la pantalla de Auditoría junta lo de todos los módulos (issue #132). Aquí ya hubo marcas, documentos, publicaciones y videos.
+  pedir_como "$ROSA2" GET "/v1/empresas/$LOG/auditoria?limite=100"
+  esperar "la Auditoría muestra marcas, documentos, publicaciones y videos" 200 \
+    '[.datos[].entidad] | unique | map(select(IN("marca", "documento", "publicacion", "produccion"))) | join(",")' "documento,marca,produccion,publicacion"
   RESUMEN=$(curl -s "$FALSO_TEXTO/_resumen")
   comprobar "la IA simulada planeó tres veces (los dos pedidos y la devolución)" 3 "$(jq -r '.["texto.plan_video"] // 0' <<<"$RESUMEN")"
   comprobar "la nota de devolver llegó al agente simulado, una vez" 1 \

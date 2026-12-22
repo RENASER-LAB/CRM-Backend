@@ -243,3 +243,22 @@ impl LeerPublicaciones for LecturaPublicacionesPg {
         filas.into_iter().map(FilaResumen::a_resumen).collect()
     }
 }
+
+impl kernel::ConsultaAuditoria for LecturaPublicacionesPg {
+    /// La auditoría de este módulo en la empresa, para `GET …/auditoria`, con [`plataforma::auditoria::leer`].
+    async fn auditoria(
+        &self,
+        empresa: EmpresaId,
+        despues: Option<kernel::CursorAuditoria>,
+        limite: kernel::Limite,
+    ) -> Result<Vec<kernel::RegistroAuditoria>, ErrorAlmacen> {
+        plataforma::auditoria::leer(
+            &self.pool,
+            plataforma::sql_leer_auditoria!("publicaciones"),
+            empresa,
+            despues,
+            limite,
+        )
+        .await
+    }
+}

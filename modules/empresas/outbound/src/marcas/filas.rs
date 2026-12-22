@@ -19,19 +19,32 @@ macro_rules! columnas_marca {
 }
 pub(crate) use columnas_marca;
 
+/// Lo que devuelve un `UPDATE … RETURNING` de marcas con los valores de ANTES (`old.`, PostgreSQL 18) además de los de ahora, para
+/// anotar qué cambió. Va con [`columnas_marca`] y se lee como `auditoria::CambioMarca`.
+macro_rules! con_antes_marca {
+    () => {
+        concat!(
+            "old.nombre AS antes_nombre, old.nombre_corto AS antes_nombre_corto, old.color AS antes_color, \
+             old.hashtag AS antes_hashtag, old.plantilla_render AS antes_plantilla_render, old.estado AS antes_estado, ",
+            $crate::marcas::filas::columnas_marca!()
+        )
+    };
+}
+pub(crate) use con_antes_marca;
+
 /// Una fila de `empresas.marcas`, tal como la devuelve la base.
 #[derive(FromRow)]
 pub(crate) struct FilaMarca {
-    id: Uuid,
-    empresa_id: Uuid,
-    nombre: String,
-    nombre_corto: String,
-    color: String,
-    hashtag: Option<String>,
-    plantilla_render: Option<String>,
-    estado: String,
-    version: i32,
-    creado_en: OffsetDateTime,
+    pub(super) id: Uuid,
+    pub(super) empresa_id: Uuid,
+    pub(super) nombre: String,
+    pub(super) nombre_corto: String,
+    pub(super) color: String,
+    pub(super) hashtag: Option<String>,
+    pub(super) plantilla_render: Option<String>,
+    pub(super) estado: String,
+    pub(super) version: i32,
+    pub(super) creado_en: OffsetDateTime,
 }
 
 /// Error de una fila que no cumple las reglas del dominio: interno, no un dato válido.

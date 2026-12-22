@@ -168,3 +168,22 @@ impl LeerTrabajos for LecturaIaPg {
         fila.map(|f| f.a_vista(trabajo)).transpose()
     }
 }
+
+impl kernel::ConsultaAuditoria for LecturaIaPg {
+    /// La auditoría de este módulo en la empresa, para `GET …/auditoria`, con [`plataforma::auditoria::leer`].
+    async fn auditoria(
+        &self,
+        empresa: EmpresaId,
+        despues: Option<kernel::CursorAuditoria>,
+        limite: kernel::Limite,
+    ) -> Result<Vec<kernel::RegistroAuditoria>, ErrorAlmacen> {
+        plataforma::auditoria::leer(
+            &self.pool,
+            plataforma::sql_leer_auditoria!("ia"),
+            empresa,
+            despues,
+            limite,
+        )
+        .await
+    }
+}

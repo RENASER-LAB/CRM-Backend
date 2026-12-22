@@ -2,6 +2,7 @@
 //! consultas (los archivos se llaman así para que `architecture-tests` vigile que `lectura` no escriba). `filas` es la
 //! fila de la tabla que comparten los dos.
 
+mod auditoria;
 mod escritura;
 mod filas;
 mod lectura;

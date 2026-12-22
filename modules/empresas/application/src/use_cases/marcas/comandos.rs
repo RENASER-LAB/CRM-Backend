@@ -6,7 +6,7 @@ use crate::ports::outbound::{CargarEmpresa, CargarMarca, ErrorGuardarMarca, Guar
 use crate::use_cases::ErrorEmpresas;
 use crate::vista::MarcaVista;
 use empresas_domain::{CambiosMarca, EstadoEmpresa, EstadoMarca, Marca, NuevaMarca};
-use kernel::{Acceso, Actor, EmpresaId, MarcaId, Permiso};
+use kernel::{Acceso, Actor, Autor, EmpresaId, MarcaId, Permiso};
 
 impl From<ErrorGuardarMarca> for ErrorEmpresas {
     /// Pasa el error del almacén a uno del caso de uso.
@@ -94,7 +94,10 @@ where
             .ok_or(ErrorEmpresas::MarcaNoExiste)?;
         let estado: EstadoMarca = con_estado(marca).estado();
         Ok(MarcaVista::from(
-            &self.almacen.cambiar_estado(empresa, id, estado).await?,
+            &self
+                .almacen
+                .cambiar_estado(&Autor::equipo(actor), empresa, id, estado)
+                .await?,
         ))
     }
 }
@@ -120,7 +123,9 @@ where
             d.hashtag.as_deref(),
             d.plantilla_render.as_deref(),
         )?;
-        Ok(MarcaVista::from(&self.almacen.crear(empresa, &nueva).await?))
+        Ok(MarcaVista::from(
+            &self.almacen.crear(&Autor::equipo(actor), empresa, &nueva).await?,
+        ))
     }
 
     /// Permiso con [`Self::para_manejar`]; valida con [`CambiosMarca::validar`] y edita con [`GuardarMarca::editar`], que
@@ -141,7 +146,10 @@ where
             d.plantilla_render.as_ref().map(Option::as_deref),
         )?;
         Ok(MarcaVista::from(
-            &self.almacen.editar(empresa, id, &cambios, d.version).await?,
+            &self
+                .almacen
+                .editar(&Autor::equipo(actor), empresa, id, &cambios, d.version)
+                .await?,
         ))
     }
 
