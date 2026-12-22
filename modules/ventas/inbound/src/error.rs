@@ -23,6 +23,10 @@ pub(crate) fn a_http(e: ErrorServicioVentas) -> ErrorHttp {
             "cambio_ajeno",
             "Otra persona lo cambió mientras lo editabas: vuelve a cargarlo y revisa antes de guardar.",
         ),
+        ErrorServicioVentas::YaIngreso => ErrorHttp::conflicto(
+            "ya_ingreso",
+            "Alguien de este pedido ya ingresó: deshaz su llegada antes de anularlo.",
+        ),
         ErrorServicioVentas::ReferenciaInvalida(que) => {
             ErrorHttp::regla_no_cumplida("referencia_invalida", format!("{que} no es de la empresa."))
         }

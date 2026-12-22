@@ -770,3 +770,47 @@ async fn si_la_llegada_y_la_cancelacion_se_cruzan_gana_una_sola() {
         "cancelada, no ingresa"
     );
 }
+
+#[tokio::test]
+async fn el_pedido_de_quien_ya_llego_no_se_anula_hasta_deshacer_su_llegada() {
+    // Aceptación: 020-E15
+    let Some((app, pool)) = app_con_capturas().await else {
+        return;
+    };
+    let e = equipo(&app).await;
+    let base = format!("/v1/empresas/{}", e.empresa);
+    let ins = inscrita(&app, &pool, &e, "Taller por anular").await;
+    let llegada = format!("{base}/inscripciones/{}/llegada", ins["id"].as_str().unwrap());
+    let (pedido, _) = pedido_de(&pool, &e, ins["pedido_item_id"].as_str().unwrap()).await;
+    let anulacion = format!("{base}/pedidos/{pedido}/anulacion");
+
+    // La llegada se marca mientras se anula: gana una sola y no queda nada a medias.
+    let antes = como_quedo(&pool, &e, &ins).await;
+    let (s, r) = cruzar(&app, &pool, &e, &ins, "llegada_en = now()", &anulacion).await;
+    assert_eq!(
+        (s, &r["error"]["codigo"]),
+        (StatusCode::CONFLICT, &json!("ya_ingreso")),
+        "{r}"
+    );
+    let con_llegada = (antes.0, true, antes.2, antes.3);
+    assert_eq!(como_quedo(&pool, &e, &ins).await, con_llegada);
+
+    // Con la llegada ya marcada, lo mismo.
+    let (s, r, _) = pedir_como(&app, Some(&e.atencion), Method::POST, &anulacion, None).await;
+    assert_eq!(
+        (s, &r["error"]["codigo"]),
+        (StatusCode::CONFLICT, &json!("ya_ingreso")),
+        "{r}"
+    );
+    assert_eq!(como_quedo(&pool, &e, &ins).await, con_llegada);
+
+    let (s, r, _) = pedir_como(&app, Some(&e.atencion), Method::DELETE, &llegada, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
+    let (s, r, _) = pedir_como(&app, Some(&e.atencion), Method::POST, &anulacion, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
+    let (estado, llego, pedido, _) = como_quedo(&pool, &e, &ins).await;
+    assert_eq!(
+        (estado.as_str(), llego, pedido.as_str()),
+        ("cancelada", false, "anulado")
+    );
+}

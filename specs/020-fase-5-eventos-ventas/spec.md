@@ -121,8 +121,8 @@ enlaces_pago, pagos y reembolsos.
     ni migraciones. La sirve `eventos`, como a las demás listas de pagos, y ventas se la da por su API pública.
     `GET …/reembolsos/por-aprobar`.
 28. **A quien ya llegó no se le cancela (dueño, 2026-12-22):** primero se deshace su llegada y recién se cancela. Responde 409
-    `ya_ingreso` y no cambia nada, también si la llegada se marca mientras se cancela. Anular el pedido sigue cancelando la inscripción
-    aunque la persona haya llegado: qué debe pasar ahí lo tiene que decidir el dueño (issue 134).
+    `ya_ingreso` y no cambia nada, también si la llegada se marca mientras se cancela. Lo mismo al anular un pedido: basta con que
+    una persona de ese pedido haya ingresado para que no se anule (issue 139).
 
 ## Escenarios (los de `escenarios.md` que ya tienen prueba)
 ### Ventas
@@ -158,6 +158,7 @@ enlaces_pago, pagos y reembolsos.
 12. **[020-E12]** El trabajo supervisado encuentra en todas las empresas las ofertas vencidas y ofrece al siguiente sin que nadie lo pida, auditado como sistema; dos servicios a la vez no ofrecen dos veces el mismo cupo, solo ve la lista de espera (no la escribe) y cada cambio va por la transacción de su empresa.
 13. **[020-E13]** Desde que la fecha empieza, el trabajo de ofertas no ofrece más cupos (aclarado 25).
 14. **[020-E14]** Cancelar a quien ya llegó responde 409 `ya_ingreso` y no toca la inscripción, su pedido ni la auditoría; tras deshacer su llegada se cancela. Si la llegada y la cancelación se cruzan gana una sola, comprobado en la base.
+15. **[020-E15]** Anular un pedido con alguien que ya llegó responde 409 `ya_ingreso` y no toca el pedido, ninguna de sus inscripciones, los cupos ni la auditoría; tras deshacer la llegada se anula. Si la llegada y la anulación se cruzan gana una sola, comprobado en la base.
 
 ### HTTP y E2E
 1. **[020-H1]** Cada ruta de eventos responde 401 sin sesión, 403 sin el permiso y 404 para lo de otra empresa (las de ventas, en su propia prueba).

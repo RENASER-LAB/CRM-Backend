@@ -16,7 +16,7 @@ use uuid::Uuid;
 use ventas_api::{
     ConsultaVentas, ItemNuevo, PedidoId, PreguntaDeCobro, ProductoId, ReembolsoId, ReembolsoPorAprobar,
 };
-use ventas_application::ports::outbound::{LeerComprobantes, Objetivo, ResolverPedido};
+use ventas_application::ports::outbound::{ErrorGuardar, LeerComprobantes, Objetivo, ResolverPedido};
 use ventas_application::{
     ComandosVentas, DatosEnlace, DatosPago, DatosPedido, DatosProducto, DatosReembolso, ErrorServicioVentas,
     MontoDelEnlace, Revision,
@@ -247,7 +247,7 @@ struct Enganche {
 
 impl AlCambiarPedido for Enganche {
     /// Anota la llamada y, si debe, falla para que se deshaga todo.
-    async fn al_cambiar(&self, _: &mut PgConnection, c: &CambioDePedido) -> Result<(), ErrorAlmacen> {
+    async fn al_cambiar(&self, _: &mut PgConnection, c: &CambioDePedido) -> Result<(), ErrorGuardar> {
         if c.tipo == TipoDeCambio::PagoAprobado {
             assert_eq!(c.items.len(), 1, "el enganche recibe los ítems del pedido");
             assert_eq!(
@@ -257,7 +257,7 @@ impl AlCambiarPedido for Enganche {
             );
             self.llamadas.fetch_add(1, Ordering::SeqCst);
             if self.fallar {
-                return Err(ErrorAlmacen::NoDisponible);
+                return Err(ErrorAlmacen::NoDisponible.into());
             }
         }
         Ok(())

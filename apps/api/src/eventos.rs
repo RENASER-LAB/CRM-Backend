@@ -9,7 +9,7 @@ use empresas_application::ServicioConsultasEmpresas;
 use empresas_outbound::LecturaEmpresasPg;
 use eventos_application::{
     ComandosDeEspera, ComandosDeEventos, ComandosDeInscripciones, ComandosDePuerta, ConsultasDeEventos,
-    Entorno, TrabajoDeOfertas,
+    Entorno, ErrorDeEventos, ErrorEventos, TrabajoDeOfertas,
 };
 use eventos_outbound::{
     CambioDeProducto, ContactosPorApi, EmpresasPorApi, EscrituraEventosPg, LecturaEventosPg,
@@ -26,7 +26,7 @@ use ventas_api::{
     ProductoId,
 };
 use ventas_application::ServicioConsultasVentas;
-use ventas_application::ports::outbound::{LimiteDelPedido, SeparacionDelPedido};
+use ventas_application::ports::outbound::{ErrorGuardar, LimiteDelPedido, SeparacionDelPedido};
 use ventas_outbound::{AlCambiarPedido, CambioDePedido, LecturaVentasPg, TipoDeCambio};
 
 /// Lo que eventos le pide a ventas dentro de su transacción, con las funciones de `ventas-outbound` que reciben esa conexión.
@@ -84,7 +84,8 @@ impl VentasEnTransaccion for VentasDeEventos {
 }
 
 /// Lo que eventos hace cuando cambia un pedido de ventas, en la transacción del cambio y a nombre de quien lo hizo: un pago
-/// aprobado o un pedido confirmado confirman las inscripciones de sus ítems; un pedido anulado las cancela y libera su cupo.
+/// aprobado o un pedido confirmado confirman las inscripciones de sus ítems; un pedido anulado las cancela y libera su cupo,
+/// salvo que alguien ya haya ingresado (`YaIngreso`).
 /// Si falla, ventas deshace también su cambio.
 #[derive(Clone, Copy, Default)]
 pub struct EngancheDeEventos;
@@ -95,14 +96,20 @@ impl AlCambiarPedido for EngancheDeEventos {
         &self,
         transaccion: &mut PgConnection,
         cambio: &CambioDePedido,
-    ) -> Result<(), ErrorAlmacen> {
+    ) -> Result<(), ErrorGuardar> {
         let items: Vec<Uuid> = cambio.items.iter().map(|i| i.item.valor()).collect();
         match cambio.tipo {
             TipoDeCambio::PagoAprobado | TipoDeCambio::PedidoConfirmado => {
                 confirmar_inscripciones_de_items(transaccion, cambio.empresa, &cambio.autor, &items).await?;
             }
             TipoDeCambio::PedidoAnulado => {
-                cancelar_inscripciones_de_items(transaccion, cambio.empresa, &cambio.autor, &items).await?;
+                cancelar_inscripciones_de_items(transaccion, cambio.empresa, &cambio.autor, &items)
+                    .await
+                    .map_err(|e| match e {
+                        ErrorDeEventos::Regla(ErrorEventos::YaIngreso) => ErrorGuardar::YaIngreso,
+                        ErrorDeEventos::Almacen(a) => a.into(),
+                        otro => ErrorAlmacen::Interno(otro.to_string()).into(),
+                    })?;
             }
             TipoDeCambio::PagoRechazado | TipoDeCambio::ReembolsoAprobado => {}
         }

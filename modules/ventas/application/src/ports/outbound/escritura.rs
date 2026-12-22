@@ -25,6 +25,9 @@ pub enum ErrorGuardar {
     /// Otra persona lo cambió desde que se leyó: hay que volver a mirarlo antes de guardar.
     #[error("{0} cambió mientras tanto")]
     CambioAjeno(&'static str),
+    /// Alguien de ese pedido ya ingresó a su evento: el pedido no se anula hasta deshacer su llegada. Lo dice el enganche.
+    #[error("alguien de ese pedido ya ingresó")]
+    YaIngreso,
     /// Una persona, marca, contacto, oportunidad, archivo o producto que no es de la empresa (lo dice la clave foránea).
     #[error("{0} no es de la empresa")]
     ReferenciaInvalida(&'static str),
