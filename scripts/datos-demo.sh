@@ -85,7 +85,10 @@ if [[ -n $LINEA ]]; then
   PLANT=$(crear "/v1/empresas/$EMP/plantillas" "{\"linea_id\":\"$LINEA\",\"nombre\":\"seguimiento\",\"idioma\":\"es\",\"categoria\":\"utilidad\",\"cuerpo\":\"Hola, ¿sigues interesada en el curso?\"}" id)
   [[ -n $PLANT ]] && api -o /dev/null -X PATCH "$API/v1/empresas/$EMP/plantillas/$PLANT" -d '{"version":1,"estado_meta":"aprobada"}'
   crear "/v1/empresas/$EMP/respuestas-rapidas" '{"titulo":"Gracias","texto":"¡Gracias por escribirnos! En un momento te atiendo."}' id >/dev/null
-  if env DATABASE_URL="$BD_DEMO" cargo run -q --locked -p crm-api --example recibir_mensaje -- \
+  # demo.sh ya dejó compilado el ejecutable: compilar aquí se saltaría la cola de la máquina (issue #129).
+  RECIBIR=(target/debug/examples/recibir_mensaje)
+  [[ -x ${RECIBIR[0]} ]] || RECIBIR=(cargo run -q --locked -p crm-api --example recibir_mensaje --)
+  if env DATABASE_URL="$BD_DEMO" "${RECIBIR[@]}" \
       "$EMP" "$LINEA" +51900000103 wamid.demo.1 "Hola, quiero informes del curso de marzo" >/dev/null; then
     echo "  ✔ chats: número Escuela (Ana responsable), plantilla aprobada y un chat esperando persona"
   else
@@ -96,5 +99,6 @@ else
 fi
 # Lo demás: IA, documentos, publicaciones, ventas, campañas y Studios.
 source scripts/datos-demo-partes.sh
-cargar_partes
+INCOMPLETO=0; cargar_partes || INCOMPLETO=1
 echo "Listo. Personas: rosa, juan, ana, luis y mia (clave «solo-pruebas»; segundo factor: scripts/codigo-otp.sh)."
+exit "$INCOMPLETO"
