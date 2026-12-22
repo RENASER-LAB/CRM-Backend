@@ -3,12 +3,17 @@
 Se lee al empezar y se actualiza al cerrar cada sesión. Solo lo comprobado; lo demás dice «sin confirmar».
 Corto a propósito: lo viejo se borra (queda en git).
 
-## Estado verificado — 2026-12-21 (`main` en e2987add)
-- En main: acceso, contactos, chats, seguimiento, ventas y eventos, página de pago con captura, publicaciones, campañas y landings,
-  documentos de la IA y Studios (apagado).
-- **CI del #124 en verde** (corrida 50899275810, commit 911dbab6): 2 475 pruebas de Rust, 487 de 487 escenarios de aceptación y 780
-  comprobaciones del E2E, sin fallas. ZAP terminó el escaneo con 0 alertas altas y 0 medias.
-- La demo se levantó desde main el mismo día, antes de Studios, con los cinco roles y sin errores 500.
+## Estado verificado — 2026-12-22
+- En main: acceso, contactos, chats, seguimiento, ventas y eventos con devoluciones, página de pago con captura, publicaciones,
+  campañas y landings, documentos de la IA y Studios (apagado en la configuración normal).
+- **Último CI completo con todo el código del servicio:** el del #128 (commit ee2fe96f), con 488 de 488 escenarios de aceptación y 783
+  comprobaciones del E2E, sin fallas. ZAP terminó con 0 alertas altas y 0 medias.
+- **Demo local:** `scripts/demo.sh limpio` enciende todas las partes con simuladores y deja datos de cada una. `scripts/demo-comprobar.sh` las
+  usa de verdad: 11 de 11 el 2026-12-22 (#127 y #130).
+- **Frontend en su main:** Studios, Marcas, cobros y enlace de pago, inscripciones, devoluciones, Contactos, Documentos, Productos,
+  Auditoría, «Pagos» del Administrador y el menú del celular con «Más».
+- Los PR #119, #120, #123 y #125 a #127 entraron sin revisión independiente y se revisaron después (incidente I-005). Salió una falla
+  importante, en la demo, corregida en el #130. Desde entonces `scripts/antes-de-fusionar.sh` exige que el PR cuente su revisión.
 
 ## Estado — 2026-12-18 (spec 025, RAG de documentos, rama `feature/spec-025`)
 - **Hecho:** documentos de la IA con vectores (pgvector 0.4.2, imagen `pgvector/pgvector:0.8.7-pg18` en local, pruebas y CI),
@@ -140,17 +145,19 @@ Corto a propósito: lo viejo se borra (queda en git).
 - Por decidir con el dueño: la vigencia de 7 días sigue siendo la decisión 1 de `plan.md` sin respuesta.
 
 ## Siguiente paso
-- El dueño revisa el backend parte por parte, con la guía de pruebas y `scripts/demo.sh limpio`.
-- Con su respuesta: las pasarelas de pago (spec 029, bloque 2) y las pantallas que le faltan al CRM.
+- El dueño hace su prueba final, con la guía de pruebas y la demo. Con su visto bueno a las campañas y las landings se cierra F24.
+- Después, lo que él decida de la lista de abajo.
 
 ## A medias o pendiente
 - **Pasarelas de pago (spec 029, R2, R4 y R5):** sin construir. Orden que fijó el dueño: Niubiz, Mercado Pago y Stripe, en modo de
   pruebas. Hoy se cobra con Yape directo y transferencia, con captura que revisa una persona.
-- **Con API y sin pantalla en el CRM:** datos de cobro de la marca (Yape, cuentas y QR), crear el enlace a `/pagar` (hoy solo se
-  anota uno hecho fuera), aprobar o rechazar devoluciones, cambiar las fechas de un evento ya creado, inscribir y cancelar, productos, contactos, documentos de la IA, auditoría, y
-  crear oportunidades o cambiar su asesor. Se cruzó el contrato con el frontend de main el 2026-12-21.
-- **Studios sale apagado.** Antes de encenderlo, el dueño aprueba las skills (spec 041, decisión 11). Su pantalla está en revisión.
+- **Con API y sin pantalla en el CRM:** cambiar o agregar fechas a un evento ya creado, crear una oportunidad a mano o pasarla a otro
+  asesor, anular un pedido, y crear o editar respuestas rápidas y plantillas de WhatsApp. Cruzado con el frontend el 2026-12-22.
+- **Studios sale apagado.** Antes de encenderlo, el dueño aprueba las skills (spec 041, decisión 11).
 - **F24 (campañas) sigue pendiente** solo por las aprobaciones visuales que pide su spec; sus pruebas pasan.
+- **Niubiz:** diseño y decisiones del dueño en la rama local `feature/029-niubiz` (f4914329), sin código. Espera a que termine su prueba.
+- **Arnés:** unas 45 tareas de otras carpetas siguen en «verificar», «pr» o «aprobacion» aunque su código ya está en main. No se cerraron en
+  bloque: sería anotar pasos que no constan.
 - **Con servicios reales, nada:** WhatsApp, Meta, TikTok y OpenAI corren contra simuladores. Conectarlos lo decide el dueño.
 - Specs 032, 034, 035, 037 y 038: sus requisitos tienen prueba, pero quedaron tareas sin marcar. No consta la revisión independiente de cada una.
 - **Decisión del dueño pendiente:** reemplazar o no n8n (`~/Documentos/N8NPublicaciones`) con este backend. La
