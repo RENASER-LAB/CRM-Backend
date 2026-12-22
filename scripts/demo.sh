@@ -34,15 +34,7 @@ sin_candados() {
   ) &
 }
 
-# parar_pid ARCHIVO → detiene el proceso cuyo pid quedó en ese archivo, solo si es uno de la demo: tras reiniciar la máquina, ese
-# número puede ser de otro programa (issue #129).
-parar_pid() {
-  local pid; pid=$(cat "$1" 2>/dev/null || true)
-  if [[ -n $pid ]] && tr '\0' ' ' 2>/dev/null <"/proc/$pid/cmdline" | grep -qE 'target/debug/(crm-api|examples/(servicios_falsos|render_paginas))|scripts/e2e/meta_local\.py'; then
-    kill "$pid" 2>/dev/null || true
-  fi
-  rm -f "$1"
-}
+source scripts/demo-procesos.sh
 
 # parar_todo → detiene el servicio y todos los falsos.
 parar_todo() { local p; for p in api falsos paginas meta; do parar_pid "$DIR/$p.pid"; done; }

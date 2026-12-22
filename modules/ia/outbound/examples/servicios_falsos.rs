@@ -352,9 +352,14 @@ fn plan_de_video(entrada: Option<&Value>) -> Value {
     let mitad = pedida / 2;
     let salto = duracion.saturating_sub(pedida).min(5_000);
     let corte = |inicio: u64, fin: u64, gancho: bool| json!({"material": m["id"], "inicio_ms": inicio, "fin_ms": fin.min(duracion), "es_gancho": gancho});
+    // Un material más corto que la mitad pedida solo da para el gancho.
+    let mut cortes = vec![corte(0, mitad, true)];
+    if mitad + salto < duracion {
+        cortes.push(corte(mitad + salto, pedida + salto, false));
+    }
     let con_subtitulos =
         !entrada.is_some_and(|e| e["orden"].as_str().is_some_and(|o| o.contains("SIN-SUBTITULOS")));
-    json!({"titulo": "Plan de prueba E2E", "con_subtitulos": con_subtitulos, "cortes": [corte(0, mitad, true), corte(mitad + salto, pedida + salto, false)]})
+    json!({"titulo": "Plan de prueba E2E", "con_subtitulos": con_subtitulos, "cortes": cortes})
 }
 
 /// El esquema JSON que Rig agrega al final de las instrucciones (la última línea, después de [`ANTES_DEL_ESQUEMA`]).

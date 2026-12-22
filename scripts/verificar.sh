@@ -61,6 +61,7 @@ fi
 #     prueba con su id, y hay pruebas marcadas «Seguridad:». Solo leen archivos, por eso también corren en --rapido.
 paso scripts/aceptacion.sh
 paso scripts/aceptacion.sh --seguridad
+# Los scripts de la demo, con una API falsa y en una carpeta temporal: no toca una demo que esté corriendo.
 paso scripts/probar-demo.sh
 
 # 2. El código Rust (sección 6 de arquitectura.md). --locked: si Cargo.lock no coincide, falla en vez de cambiarlo.

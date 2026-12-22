@@ -158,10 +158,10 @@ WITH nueva AS (
    LIMIT 1 RETURNING id)
 UPDATE anuncios.cuentas_anuncios SET integracion_id = nueva.id FROM nueva WHERE cuentas_anuncios.id = '$cuenta';
 SQL
-  rosa POST /canales "{\"plataforma\":\"facebook\",\"nombre\":\"Página de la Escuela\",\"id_externo\":\"1234567\",\"marca_id\":\"$ESCUELA\"}"
-  rosa POST /plantillas "{\"linea_id\":\"$LINEA\",\"nombre\":\"confirmacion\",\"idioma\":\"es\",\"categoria\":\"utilidad\",\"cuerpo\":\"Hola {{1}}, ya estás registrada\"}"
-  plantilla=$(campo .id); [[ -n $plantilla ]] && rosa PATCH "/plantillas/$plantilla" '{"version":1,"estado_meta":"aprobada"}'
-  rosa POST "/marcas/$ESCUELA/recursos" '{"tipo":"ponente","nombre":"Ana","texto":"Docente del taller","tiene_permiso":true}'
+  rosa POST /canales "{\"plataforma\":\"facebook\",\"nombre\":\"Página de la Escuela\",\"id_externo\":\"1234567\",\"marca_id\":\"$ESCUELA\"}"; [[ $EST == 201 || $EST == 409 ]] || fallo "la página de Facebook"
+  rosa POST /plantillas "{\"linea_id\":\"$LINEA\",\"nombre\":\"confirmacion\",\"idioma\":\"es\",\"categoria\":\"utilidad\",\"cuerpo\":\"Hola {{1}}, ya estás registrada\"}"; [[ $EST == 201 || $EST == 409 ]] || fallo "la plantilla de confirmación"
+  plantilla=$(campo .id); if [[ -n $plantilla ]]; then rosa PATCH "/plantillas/$plantilla" '{"version":1,"estado_meta":"aprobada"}'; [[ $EST == 200 ]] || fallo "aprobar la plantilla"; fi
+  rosa POST "/marcas/$ESCUELA/recursos" '{"tipo":"ponente","nombre":"Ana","texto":"Docente del taller","tiene_permiso":true}'; [[ $EST == 201 || $EST == 409 ]] || fallo "la ponente"
   rosa POST /campanas "{\"producto_id\":\"$producto\",\"cuenta_anuncios_id\":\"$cuenta\",\"nombre\":\"Taller de precios\",\"frase\":\"Hola, quiero el taller\",\"plantilla_confirmacion\":\"confirmacion\"}"
   [[ $EST == 201 ]] || { fallo "la campaña"; return 0; }
   campana=$(campo .id)
