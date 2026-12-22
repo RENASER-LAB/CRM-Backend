@@ -6,7 +6,7 @@
 use empresas_application::MarcaVista;
 use empresas_application::ports::outbound::{CargarMarca, ErrorGuardarMarca, GuardarMarca, LeerMarcas};
 use empresas_domain::{CambiosMarca, EstadoMarca, Marca, NuevaMarca};
-use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, Version};
+use kernel::{Autor, EmpresaId, ErrorAlmacen, Limite, MarcaId, Version};
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
 
@@ -58,7 +58,7 @@ impl MarcasEnMemoria {
 }
 
 impl GuardarMarca for MarcasEnMemoria {
-    async fn crear(&self, empresa: EmpresaId, n: &NuevaMarca) -> Result<Marca, ErrorGuardarMarca> {
+    async fn crear(&self, _: &Autor, empresa: EmpresaId, n: &NuevaMarca) -> Result<Marca, ErrorGuardarMarca> {
         self.caida()?;
         let mut filas = self.filas.lock().unwrap();
         if filas
@@ -86,6 +86,7 @@ impl GuardarMarca for MarcasEnMemoria {
 
     async fn editar(
         &self,
+        _: &Autor,
         empresa: EmpresaId,
         id: MarcaId,
         c: &CambiosMarca,
@@ -123,6 +124,7 @@ impl GuardarMarca for MarcasEnMemoria {
 
     async fn cambiar_estado(
         &self,
+        _: &Autor,
         empresa: EmpresaId,
         id: MarcaId,
         estado: EstadoMarca,

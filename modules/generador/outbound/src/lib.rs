@@ -1,4 +1,5 @@
 //! Composición del generador de ensayo mediante las API públicas de los módulos.
+mod auditoria;
 mod fotos;
 mod kit;
 mod paquete;
@@ -6,6 +7,8 @@ pub mod revision;
 mod simulador;
 mod trabajos;
 mod videos;
+
+pub use auditoria::LecturaAuditoriaGeneradorPg;
 
 use anuncios_api::LeerPonentes;
 use campanas_api::generacion::{Entrega, ParaGenerar};

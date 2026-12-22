@@ -307,3 +307,22 @@ impl LeerPerfiles for LecturaStudiosPg {
         }))
     }
 }
+
+impl kernel::ConsultaAuditoria for LecturaStudiosPg {
+    /// La auditoría de este módulo en la empresa, para `GET …/auditoria`, con [`plataforma::auditoria::leer`].
+    async fn auditoria(
+        &self,
+        empresa: EmpresaId,
+        despues: Option<kernel::CursorAuditoria>,
+        limite: kernel::Limite,
+    ) -> Result<Vec<kernel::RegistroAuditoria>, ErrorAlmacen> {
+        plataforma::auditoria::leer(
+            &self.pool,
+            plataforma::sql_leer_auditoria!("studios"),
+            empresa,
+            despues,
+            limite,
+        )
+        .await
+    }
+}

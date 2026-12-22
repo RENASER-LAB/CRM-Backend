@@ -8,7 +8,7 @@
 use empresas_application::ports::outbound::{CargarMarca, ErrorGuardarMarca, GuardarMarca, LeerMarcas};
 use empresas_domain::{CambiosMarca, EstadoMarca, NuevaMarca};
 use empresas_outbound::{EscrituraMarcasPg, LecturaMarcasPg};
-use kernel::{EmpresaId, Limite, MarcaId, Version};
+use kernel::{Autor, EmpresaId, Limite, MarcaId, Version};
 use plataforma::bd;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -50,6 +50,11 @@ async fn empresa(pool: &PgPool) -> EmpresaId {
     EmpresaId::desde(id)
 }
 
+/// Quien hace los cambios en estas pruebas. Qué queda anotado lo prueba `apps/api/tests/auditoria.rs`.
+fn autor() -> Autor {
+    Autor::sistema()
+}
+
 fn nueva(nombre: &str) -> NuevaMarca {
     NuevaMarca::validar(nombre, "Corto", "#C8102E", None, None).unwrap()
 }
@@ -62,7 +67,7 @@ async fn crear_ver_y_listar_devuelven_lo_guardado() {
         LecturaMarcasPg::nuevo(pool.clone()),
     );
     let a = empresa(&pool).await;
-    let m = e.crear(a, &nueva("Escuela Renaser")).await.unwrap();
+    let m = e.crear(&autor(), a, &nueva("Escuela Renaser")).await.unwrap();
     assert_eq!(
         (m.estado(), m.version(), m.color().como_texto(), m.empresa()),
         (EstadoMarca::Activa, Version(1), "#c8102e", a)
@@ -73,7 +78,7 @@ async fn crear_ver_y_listar_devuelven_lo_guardado() {
         ("Escuela Renaser", "activa")
     );
     assert_eq!(e.por_id(a, m.id()).await.unwrap().unwrap(), m);
-    e.crear(a, &nueva("Kelin")).await.unwrap();
+    e.crear(&autor(), a, &nueva("Kelin")).await.unwrap();
     let lista = l.listar(a, None, None, Limite::desde(Some(10))).await.unwrap();
     assert_eq!(lista.len(), 2);
     assert!(lista[0].id < lista[1].id, "ordenadas por id");
@@ -92,12 +97,12 @@ async fn el_nombre_no_se_repite_en_la_empresa_pero_si_en_otra() {
     let Some(pool) = pool().await else { return };
     let e = EscrituraMarcasPg::nuevo(pool.clone());
     let (a, b) = (empresa(&pool).await, empresa(&pool).await);
-    e.crear(a, &nueva("Kelin")).await.unwrap();
+    e.crear(&autor(), a, &nueva("Kelin")).await.unwrap();
     assert_eq!(
-        e.crear(a, &nueva("Kelin")).await.unwrap_err(),
+        e.crear(&autor(), a, &nueva("Kelin")).await.unwrap_err(),
         ErrorGuardarMarca::NombreRepetido
     );
-    e.crear(b, &nueva("Kelin")).await.unwrap();
+    e.crear(&autor(), b, &nueva("Kelin")).await.unwrap();
 }
 
 #[tokio::test]
@@ -106,7 +111,7 @@ async fn crear_en_una_empresa_que_no_existe_se_rechaza() {
     let e = EscrituraMarcasPg::nuevo(pool);
     let fantasma = EmpresaId::desde(Uuid::new_v4());
     assert_eq!(
-        e.crear(fantasma, &nueva("Kelin")).await.unwrap_err(),
+        e.crear(&autor(), fantasma, &nueva("Kelin")).await.unwrap_err(),
         ErrorGuardarMarca::EmpresaNoExiste
     );
 }
@@ -116,10 +121,10 @@ async fn editar_exige_la_version_y_distingue_conflicto_de_no_existe() {
     let Some(pool) = pool().await else { return };
     let e = EscrituraMarcasPg::nuevo(pool.clone());
     let a = empresa(&pool).await;
-    let m = e.crear(a, &nueva("Kelin")).await.unwrap();
-    e.crear(a, &nueva("Paraíso")).await.unwrap();
+    let m = e.crear(&autor(), a, &nueva("Kelin")).await.unwrap();
+    e.crear(&autor(), a, &nueva("Paraíso")).await.unwrap();
     let color = CambiosMarca::validar(None, None, Some("#00FF00"), None, None).unwrap();
-    let editada = e.editar(a, m.id(), &color, Version(1)).await.unwrap();
+    let editada = e.editar(&autor(), a, m.id(), &color, Version(1)).await.unwrap();
     assert_eq!(
         (
             editada.color().como_texto(),
@@ -129,17 +134,23 @@ async fn editar_exige_la_version_y_distingue_conflicto_de_no_existe() {
         ("#00ff00", Version(2), "Kelin")
     );
     assert_eq!(
-        e.editar(a, m.id(), &color, Version(1)).await.unwrap_err(),
+        e.editar(&autor(), a, m.id(), &color, Version(1))
+            .await
+            .unwrap_err(),
         ErrorGuardarMarca::ConflictoVersion
     );
     let inexistente = MarcaId::desde(Uuid::new_v4());
     assert_eq!(
-        e.editar(a, inexistente, &color, Version(1)).await.unwrap_err(),
+        e.editar(&autor(), a, inexistente, &color, Version(1))
+            .await
+            .unwrap_err(),
         ErrorGuardarMarca::NoExiste
     );
     let nombre = CambiosMarca::validar(Some("Paraíso"), None, None, None, None).unwrap();
     assert_eq!(
-        e.editar(a, m.id(), &nombre, Version(2)).await.unwrap_err(),
+        e.editar(&autor(), a, m.id(), &nombre, Version(2))
+            .await
+            .unwrap_err(),
         ErrorGuardarMarca::NombreRepetido
     );
 }
@@ -152,23 +163,39 @@ async fn cambiar_estado_es_idempotente_y_sube_la_version_una_sola_vez() {
         LecturaMarcasPg::nuevo(pool.clone()),
     );
     let a = empresa(&pool).await;
-    let m = e.crear(a, &nueva("Kelin")).await.unwrap();
-    let a1 = e.cambiar_estado(a, m.id(), EstadoMarca::Archivada).await.unwrap();
-    let a2 = e.cambiar_estado(a, m.id(), EstadoMarca::Archivada).await.unwrap();
+    let m = e.crear(&autor(), a, &nueva("Kelin")).await.unwrap();
+    let a1 = e
+        .cambiar_estado(&autor(), a, m.id(), EstadoMarca::Archivada)
+        .await
+        .unwrap();
+    let a2 = e
+        .cambiar_estado(&autor(), a, m.id(), EstadoMarca::Archivada)
+        .await
+        .unwrap();
     assert_eq!(
         (a1.estado(), a1.version(), a2.version()),
         (EstadoMarca::Archivada, Version(2), Version(2))
     );
-    let v = e.cambiar_estado(a, m.id(), EstadoMarca::Activa).await.unwrap();
+    let v = e
+        .cambiar_estado(&autor(), a, m.id(), EstadoMarca::Activa)
+        .await
+        .unwrap();
     assert_eq!((v.estado(), v.version()), (EstadoMarca::Activa, Version(3)));
     assert_eq!(
-        e.cambiar_estado(a, MarcaId::desde(Uuid::new_v4()), EstadoMarca::Archivada)
-            .await
-            .unwrap_err(),
+        e.cambiar_estado(
+            &autor(),
+            a,
+            MarcaId::desde(Uuid::new_v4()),
+            EstadoMarca::Archivada
+        )
+        .await
+        .unwrap_err(),
         ErrorGuardarMarca::NoExiste
     );
     // El filtro por estado separa activas de archivadas.
-    e.cambiar_estado(a, m.id(), EstadoMarca::Archivada).await.unwrap();
+    e.cambiar_estado(&autor(), a, m.id(), EstadoMarca::Archivada)
+        .await
+        .unwrap();
     let activas = l
         .listar(a, Some(EstadoMarca::Activa), None, Limite::desde(None))
         .await
@@ -190,8 +217,8 @@ async fn una_empresa_no_ve_ni_toca_las_marcas_de_otra() {
         LecturaMarcasPg::nuevo(pool.clone()),
     );
     let (a, b) = (empresa(&pool).await, empresa(&pool).await);
-    let de_a = e.crear(a, &nueva("Solo de A")).await.unwrap();
-    e.crear(b, &nueva("Solo de B")).await.unwrap();
+    let de_a = e.crear(&autor(), a, &nueva("Solo de A")).await.unwrap();
+    e.crear(&autor(), b, &nueva("Solo de B")).await.unwrap();
 
     // Lectura: B no ve la marca de A, ni por id ni en su lista.
     assert_eq!(l.ver(b, de_a.id()).await.unwrap(), None);
@@ -202,11 +229,13 @@ async fn una_empresa_no_ve_ni_toca_las_marcas_de_otra() {
     // Escritura: B no edita ni cambia el estado de la marca de A (para B no existe).
     let c = CambiosMarca::validar(Some("Robada"), None, None, None, None).unwrap();
     assert_eq!(
-        e.editar(b, de_a.id(), &c, Version(1)).await.unwrap_err(),
+        e.editar(&autor(), b, de_a.id(), &c, Version(1))
+            .await
+            .unwrap_err(),
         ErrorGuardarMarca::NoExiste
     );
     assert_eq!(
-        e.cambiar_estado(b, de_a.id(), EstadoMarca::Archivada)
+        e.cambiar_estado(&autor(), b, de_a.id(), EstadoMarca::Archivada)
             .await
             .unwrap_err(),
         ErrorGuardarMarca::NoExiste
@@ -227,8 +256,8 @@ async fn la_politica_filtra_aunque_el_sql_no_filtre() {
     let Some(pool) = pool().await else { return };
     let e = EscrituraMarcasPg::nuevo(pool.clone());
     let (a, b) = (empresa(&pool).await, empresa(&pool).await);
-    e.crear(a, &nueva("Solo de A")).await.unwrap();
-    let de_b = e.crear(b, &nueva("Solo de B")).await.unwrap();
+    e.crear(&autor(), a, &nueva("Solo de A")).await.unwrap();
+    let de_b = e.crear(&autor(), b, &nueva("Solo de B")).await.unwrap();
     let mut tx = bd::transaccion_de(&pool, b).await.unwrap();
     let vistas: Vec<Uuid> = sqlx::query_scalar("SELECT empresa_id FROM empresas.marcas")
         .fetch_all(&mut *tx)
@@ -261,7 +290,7 @@ async fn la_base_niega_sin_empresa_fijada_y_al_escribir_en_otra() {
     let Some(pool) = pool().await else { return };
     let e = EscrituraMarcasPg::nuevo(pool.clone());
     let (a, b) = (empresa(&pool).await, empresa(&pool).await);
-    e.crear(a, &nueva("Solo de A")).await.unwrap();
+    e.crear(&autor(), a, &nueva("Solo de A")).await.unwrap();
     // Sin app.empresa_id, ni siquiera la propia se ve.
     let sin_empresa: i64 = sqlx::query_scalar("SELECT count(*) FROM empresas.marcas")
         .fetch_one(&pool)
@@ -284,7 +313,7 @@ async fn la_tabla_rechaza_datos_malos_y_el_borrado() {
     let Some(pool) = pool().await else { return };
     let e = EscrituraMarcasPg::nuevo(pool.clone());
     let a = empresa(&pool).await;
-    let m = e.crear(a, &nueva("Kelin")).await.unwrap();
+    let m = e.crear(&autor(), a, &nueva("Kelin")).await.unwrap();
     let malos: [(&str, &str); 5] = [
         ("UPDATE empresas.marcas SET color = $1 WHERE id = $2", "rojo"),
         ("UPDATE empresas.marcas SET color = $1 WHERE id = $2", "#C8102E"),
@@ -316,17 +345,17 @@ async fn el_hashtag_se_guarda_se_cambia_se_quita_y_la_base_rechaza_uno_malo() {
     let e = EscrituraMarcasPg::nuevo(pool.clone());
     let a = empresa(&pool).await;
     let con = NuevaMarca::validar("Escuela", "Escuela", "#C8102E", Some("EscuelaRenaser"), None).unwrap();
-    let m = e.crear(a, &con).await.unwrap();
+    let m = e.crear(&autor(), a, &con).await.unwrap();
     assert_eq!(m.hashtag().map(|h| h.como_texto()), Some("#EscuelaRenaser"));
     // Editar otro campo no toca el hashtag.
     let color = CambiosMarca::validar(None, None, Some("#00FF00"), None, None).unwrap();
-    let m = e.editar(a, m.id(), &color, Version(1)).await.unwrap();
+    let m = e.editar(&autor(), a, m.id(), &color, Version(1)).await.unwrap();
     assert_eq!(m.hashtag().map(|h| h.como_texto()), Some("#EscuelaRenaser"));
     let cambiar = CambiosMarca::validar(None, None, None, Some(Some("#Renaser")), None).unwrap();
-    let m = e.editar(a, m.id(), &cambiar, Version(2)).await.unwrap();
+    let m = e.editar(&autor(), a, m.id(), &cambiar, Version(2)).await.unwrap();
     assert_eq!(m.hashtag().map(|h| h.como_texto()), Some("#Renaser"));
     let quitar = CambiosMarca::validar(None, None, None, Some(None), None).unwrap();
-    let m = e.editar(a, m.id(), &quitar, Version(3)).await.unwrap();
+    let m = e.editar(&autor(), a, m.id(), &quitar, Version(3)).await.unwrap();
     assert!(m.hashtag().is_none());
     // La restricción de la base frena una forma inválida aunque el dominio no pase (defensa en profundidad).
     let mut tx = plataforma::bd::transaccion_de(&pool, a).await.unwrap();
@@ -343,23 +372,23 @@ async fn la_plantilla_de_render_se_guarda_se_cambia_se_quita_y_la_base_rechaza_u
     let e = EscrituraMarcasPg::nuevo(pool.clone());
     let a = empresa(&pool).await;
     let con = NuevaMarca::validar("Escuela", "Escuela", "#C8102E", None, Some("escuela_renaser")).unwrap();
-    let m = e.crear(a, &con).await.unwrap();
+    let m = e.crear(&autor(), a, &con).await.unwrap();
     assert_eq!(
         m.plantilla_render().map(|p| p.como_texto()),
         Some("escuela_renaser")
     );
     // Sin plantilla desde el inicio: queda en NULL.
-    let sin = e.crear(a, &nueva("Sin plantilla")).await.unwrap();
+    let sin = e.crear(&autor(), a, &nueva("Sin plantilla")).await.unwrap();
     assert!(sin.plantilla_render().is_none());
     // Editar otro campo no la toca (ni el hashtag, que va en su propio parámetro).
     let color = CambiosMarca::validar(None, None, Some("#00FF00"), None, None).unwrap();
-    let m = e.editar(a, m.id(), &color, Version(1)).await.unwrap();
+    let m = e.editar(&autor(), a, m.id(), &color, Version(1)).await.unwrap();
     assert_eq!(
         m.plantilla_render().map(|p| p.como_texto()),
         Some("escuela_renaser")
     );
     let cambiar = CambiosMarca::validar(None, None, None, None, Some(Some("renaser_consulting"))).unwrap();
-    let m = e.editar(a, m.id(), &cambiar, Version(2)).await.unwrap();
+    let m = e.editar(&autor(), a, m.id(), &cambiar, Version(2)).await.unwrap();
     assert_eq!(
         m.plantilla_render().map(|p| p.como_texto()),
         Some("renaser_consulting")
@@ -372,7 +401,7 @@ async fn la_plantilla_de_render_se_guarda_se_cambia_se_quita_y_la_base_rechaza_u
         .unwrap();
     assert_eq!(vista.plantilla_render.as_deref(), Some("renaser_consulting"));
     let quitar = CambiosMarca::validar(None, None, None, None, Some(None)).unwrap();
-    let m = e.editar(a, m.id(), &quitar, Version(3)).await.unwrap();
+    let m = e.editar(&autor(), a, m.id(), &quitar, Version(3)).await.unwrap();
     assert!(m.plantilla_render().is_none());
     // La restricción de la base frena una forma inválida aunque el dominio no pase (defensa en profundidad).
     for mala in ["Con Espacio", "A", "MAYUSCULAS", "con-guion"] {

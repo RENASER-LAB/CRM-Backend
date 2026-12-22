@@ -26,7 +26,7 @@ pub(crate) struct Cambio {
 }
 
 /// Un error de armar el evento es una falla nuestra, no del dato: interno.
-fn interno(e: ErrorAuditoria) -> ErrorAlmacen {
+pub(crate) fn interno(e: ErrorAuditoria) -> ErrorAlmacen {
     ErrorAlmacen::Interno(format!("auditoría de empresa inválida: {e}"))
 }
 

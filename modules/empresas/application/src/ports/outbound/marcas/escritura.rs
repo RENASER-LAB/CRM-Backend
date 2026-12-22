@@ -1,7 +1,7 @@
 //! Puertos de salida de los comandos de marcas: escribirlas y cargar la entidad para decidir sobre ella.
 
 use empresas_domain::{CambiosMarca, EstadoMarca, Marca, NuevaMarca};
-use kernel::{EmpresaId, ErrorAlmacen, MarcaId, Version};
+use kernel::{Autor, EmpresaId, ErrorAlmacen, MarcaId, Version};
 use std::future::Future;
 
 /// Por qué no se pudo guardar una marca.
@@ -19,17 +19,20 @@ pub enum ErrorGuardarMarca {
     Almacen(#[from] ErrorAlmacen),
 }
 
-/// Escribir marcas. Todas reciben la empresa: el almacén solo deja ver y escribir las de esa empresa.
+/// Escribir marcas. Cada método recibe el [`Autor`] y deja su fila de auditoría en la MISMA transacción: o quedan los dos o ninguno. Todas
+/// reciben la empresa: el almacén solo deja ver y escribir las de esa empresa.
 pub trait GuardarMarca: Send + Sync {
     /// Guarda una marca nueva (activa, versión 1) y la devuelve con su id y fecha.
     fn crear(
         &self,
+        autor: &Autor,
         empresa: EmpresaId,
         nueva: &NuevaMarca,
     ) -> impl Future<Output = Result<Marca, ErrorGuardarMarca>> + Send;
     /// Aplica los cambios solo si la versión coincide; si no, [`ErrorGuardarMarca::ConflictoVersion`].
     fn editar(
         &self,
+        autor: &Autor,
         empresa: EmpresaId,
         id: MarcaId,
         cambios: &CambiosMarca,
@@ -39,6 +42,7 @@ pub trait GuardarMarca: Send + Sync {
     /// versión: repetirlo es seguro. [`ErrorGuardarMarca::NoExiste`] si no existe.
     fn cambiar_estado(
         &self,
+        autor: &Autor,
         empresa: EmpresaId,
         id: MarcaId,
         estado: EstadoMarca,

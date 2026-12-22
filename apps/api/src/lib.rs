@@ -444,7 +444,7 @@ const ESPERA_MAXIMA_DE_CORREO: Duration = Duration::from_secs(3600);
 /// usuarios por la suya (`ConsultaPersonas`). Crear una empresa pide además sus roles base a usuarios por
 /// `AsegurarRolesBase` ([`ComandosEmpresasConRolesBase`]) y agregar a una persona encola su aviso por correo con
 /// `EncolarAviso` ([`ComandosUsuariosConAviso`]); el trabajador que manda esos correos es [`trabajador_de_correo`].
-/// La auditoría de una empresa junta la de los cinco módulos (empresas, usuarios, contactos, chats y seguimiento) por su API
+/// La auditoría de una empresa junta la de todos los módulos que la guardan, cada uno por su API
 /// ([`auditoria::Unidas`]). Las rutas de empresas, sus marcas y usuarios exigen sesión con [`exigir_sesion`]; `salud`,
 /// `listo` y `openapi.json` ([`rutas_contrato`]), no. Todo va envuelto en las capas de resiliencia de
 /// [`http::con_capas`]. Falla si la configuración de Keycloak no sirve.
@@ -632,8 +632,21 @@ pub fn aplicacion_con_studios(
                 eventos_outbound::LecturaEventosPg::nuevo(pool.clone()),
                 // Anuncios y campañas (spec 024).
                 Unidas(
-                    anuncios_outbound::LecturaAnunciosPg::nuevo(pool.clone()),
-                    campanas_outbound::LecturaCampanasPg::nuevo(pool.clone()),
+                    Unidas(
+                        anuncios_outbound::LecturaAnunciosPg::nuevo(pool.clone()),
+                        campanas_outbound::LecturaCampanasPg::nuevo(pool.clone()),
+                    ),
+                    // Generador, publicaciones, IA y Studios (issue #132). Que no falte ninguno lo prueba auditoria_completa.rs.
+                    Unidas(
+                        Unidas(
+                            generador_outbound::LecturaAuditoriaGeneradorPg::nuevo(pool.clone()),
+                            publicaciones_outbound::LecturaPublicacionesPg::nuevo(pool.clone()),
+                        ),
+                        Unidas(
+                            LecturaIaPg::nuevo(pool.clone()),
+                            studios_outbound::LecturaStudiosPg::nuevo(pool.clone()),
+                        ),
+                    ),
                 ),
             ),
         ),
