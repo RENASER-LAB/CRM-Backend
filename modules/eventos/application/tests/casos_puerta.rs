@@ -124,6 +124,22 @@ async fn el_codigo_de_otro_evento_no_vale_en_este() {
 }
 
 #[tokio::test]
+async fn a_quien_ya_llego_no_se_le_cancela_hasta_deshacer_su_llegada() {
+    // Aceptación: 020-V17
+    let (m, _, _, id, _) = con_inscrita(28_000).await;
+    let (p, i) = (puerta_cmd(&m), inscripciones_cmd(&m));
+    p.marcar_llegada(&puerta(), EMPRESA, id).await.unwrap();
+    let antes = m.estado().inscripciones[0].inscripcion.clone();
+    assert_eq!(
+        i.cancelar(&puerta(), EMPRESA, id).await,
+        Err(ErrorDeEventos::Regla(ErrorEventos::YaIngreso))
+    );
+    assert_eq!(m.estado().inscripciones[0].inscripcion, antes);
+    p.deshacer_llegada(&puerta(), EMPRESA, id).await.unwrap();
+    i.cancelar(&puerta(), EMPRESA, id).await.unwrap();
+}
+
+#[tokio::test]
 async fn una_inscripcion_cancelada_no_pasa() {
     let (m, producto, _, id, _) = con_inscrita(28_000).await;
     inscripciones_cmd(&m)

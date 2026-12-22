@@ -43,6 +43,10 @@ fn del_dominio(e: ErrorEventos) -> ErrorHttp {
         ErrorEventos::InscripcionCancelada => {
             ErrorHttp::conflicto("inscripcion_cancelada", "La inscripción está cancelada.")
         }
+        ErrorEventos::YaIngreso => ErrorHttp::conflicto(
+            "ya_ingreso",
+            "La persona ya ingresó: deshaz su llegada antes de cancelar.",
+        ),
         ErrorEventos::ConDeuda => ErrorHttp::conflicto("con_deuda", "La persona todavía debe dinero."),
         ErrorEventos::YaOfrecida => {
             ErrorHttp::conflicto("ya_ofrecida", "Esa persona ya tiene una oferta de cupo vigente.")

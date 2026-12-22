@@ -152,8 +152,18 @@ impl Inscripcion {
         self.pasar_a(EstadoInscripcion::Confirmada, &[EstadoInscripcion::Registrada])
     }
 
-    /// Cancela la inscripción desde «registrada» o «confirmada» (aclarado 15 de la spec 020: cancelar sin pagar libera el cupo).
+    /// Cancela la inscripción desde «registrada» o «confirmada» (aclarado 15 de la spec 020: cancelar sin pagar libera el cupo). A
+    /// quien ya llegó no: primero se deshace su llegada con [`Self::deshacer_llegada`] (aclarado 28).
     pub fn cancelar(&mut self) -> Result<(), ErrorEventos> {
+        if self.llegada_en.is_some() && self.estado != EstadoInscripcion::Cancelada {
+            return Err(ErrorEventos::YaIngreso);
+        }
+        self.cancelar_por_pedido()
+    }
+
+    /// Cancela porque se anuló su pedido, haya llegado o no: el dueño no ha decidido otra cosa para ese camino. Mismos estados que
+    /// [`Self::cancelar`], que la usa.
+    pub fn cancelar_por_pedido(&mut self) -> Result<(), ErrorEventos> {
         self.pasar_a(
             EstadoInscripcion::Cancelada,
             &[EstadoInscripcion::Registrada, EstadoInscripcion::Confirmada],

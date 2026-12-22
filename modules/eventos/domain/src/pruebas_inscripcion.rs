@@ -40,6 +40,39 @@ fn una_inscripcion_registrada_tambien_se_puede_cancelar_y_libera_su_cupo() {
 }
 
 #[test]
+fn a_quien_ya_llego_no_se_le_cancela_hasta_deshacer_su_llegada() {
+    // Aceptación: 020-V17
+    for gratuita in [true, false] {
+        let mut i = nueva(gratuita, 1);
+        i.registrar_llegada(lima(2026, 12, 7, 9, 0), Deuda::Saldada)
+            .unwrap();
+        let antes = i.clone();
+        assert_eq!(i.cancelar(), Err(ErrorEventos::YaIngreso));
+        assert_eq!(i, antes, "no cambia nada");
+        i.deshacer_llegada();
+        i.cancelar().unwrap();
+        assert_eq!(i.estado(), EstadoInscripcion::Cancelada);
+    }
+}
+
+#[test]
+fn anular_el_pedido_cancela_tambien_a_quien_ya_llego() {
+    let mut i = nueva(false, 0);
+    i.registrar_llegada(lima(2026, 12, 7, 9, 0), Deuda::Saldada)
+        .unwrap();
+    i.cancelar_por_pedido().unwrap();
+    assert_eq!(i.estado(), EstadoInscripcion::Cancelada);
+    assert_eq!(
+        i.cancelar(),
+        Err(ErrorEventos::Transicion {
+            desde: "cancelada",
+            a: "cancelada"
+        }),
+        "ya cancelada dice su estado, no que ingresó"
+    );
+}
+
+#[test]
 fn la_inscripcion_gratuita_nace_confirmada() {
     // Aceptación: 020-E5
     assert_eq!(nueva(true, 0).estado(), EstadoInscripcion::Confirmada);

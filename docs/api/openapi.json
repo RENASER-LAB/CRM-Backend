@@ -6270,7 +6270,7 @@
         ],
         "operationId": "cancelarInscripcion",
         "summary": "Cancela una inscripción",
-        "description": "Pide `inscripciones:manejar`. Desde `registrada` o `confirmada`; libera su cupo. Otro estado: 409 `estado_invalido`.",
+        "description": "Pide `inscripciones:manejar`. Desde `registrada` o `confirmada`; libera su cupo. A quien ya llegó no se le cancela: 409 `ya_ingreso`; primero se deshace su llegada. Otro estado: 409 `transicion_invalida`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"

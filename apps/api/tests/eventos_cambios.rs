@@ -599,3 +599,170 @@ async fn una_devolucion_pendiente_se_rechaza_con_motivo_y_libera_su_monto() {
         "No pagó dos veces"
     );
 }
+
+/// Inscribe a alguien en un evento de pago nuevo; devuelve su inscripción.
+async fn inscrita(app: &Router, pool: &PgPool, e: &Equipo, nombre: &str) -> Value {
+    let ev = crear(app, e, nombre).await;
+    let persona = contacto(pool, e, "Elena Paz").await;
+    let cuerpo = json!({"fecha_id": ev["fechas"][0]["id"], "contacto_id": persona, "acompanantes": 0});
+    let ruta = format!("/v1/empresas/{}/inscripciones", e.empresa);
+    let (s, ins, _) = pedir_como(app, Some(&e.atencion), Method::POST, &ruta, Some(cuerpo)).await;
+    assert_eq!(s, StatusCode::CREATED, "{ins}");
+    ins
+}
+
+/// Cómo quedó la inscripción: su estado, si llegó, el estado de su pedido y cuántas veces se auditó.
+async fn como_quedo(pool: &PgPool, e: &Equipo, ins: &Value) -> (String, bool, String, i64) {
+    let empresa = EmpresaId::desde(e.empresa.parse().unwrap());
+    let id: Uuid = ins["id"].as_str().unwrap().parse().unwrap();
+    let mut tx = transaccion_de(pool, empresa).await.unwrap();
+    let (estado, llego): (String, bool) = sqlx::query_as(
+        "SELECT estado, llegada_en IS NOT NULL FROM eventos.inscripciones WHERE empresa_id = $1 AND id = $2",
+    )
+    .bind(empresa.valor())
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let cambios: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM eventos.auditoria WHERE empresa_id = $1 AND entidad_id = $2",
+    )
+    .bind(empresa.valor())
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let (_, pedido) = pedido_de(pool, e, ins["pedido_item_id"].as_str().unwrap()).await;
+    (estado, llego, pedido, cambios)
+}
+
+#[tokio::test]
+async fn a_quien_ya_llego_no_se_le_cancela_hasta_deshacer_su_llegada() {
+    // Aceptación: 020-V17
+    let Some((app, pool)) = app_con_capturas().await else {
+        return;
+    };
+    let e = equipo(&app).await;
+    let ins = inscrita(&app, &pool, &e, "Taller con llegada").await;
+    let ruta = format!(
+        "/v1/empresas/{}/inscripciones/{}",
+        e.empresa,
+        ins["id"].as_str().unwrap()
+    );
+    let (llegada, cancelacion) = (format!("{ruta}/llegada"), format!("{ruta}/cancelacion"));
+    let (s, r, _) = pedir_como(&app, Some(&e.atencion), Method::POST, &llegada, None).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let antes = como_quedo(&pool, &e, &ins).await;
+    assert!(antes.1 && antes.3 > 0, "llegó y quedó auditado: {antes:?}");
+
+    let (s, r, _) = pedir_como(&app, Some(&e.atencion), Method::POST, &cancelacion, None).await;
+    assert_eq!(
+        (s, &r["error"]["codigo"]),
+        (StatusCode::CONFLICT, &json!("ya_ingreso")),
+        "{r}"
+    );
+    assert_eq!(
+        como_quedo(&pool, &e, &ins).await,
+        antes,
+        "ni la inscripción, ni su pedido, ni la auditoría"
+    );
+
+    let (s, r, _) = pedir_como(&app, Some(&e.atencion), Method::DELETE, &llegada, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
+    let (s, r, _) = pedir_como(&app, Some(&e.atencion), Method::POST, &cancelacion, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
+    let (estado, llego, pedido, _) = como_quedo(&pool, &e, &ins).await;
+    assert_eq!(
+        (estado.as_str(), llego, pedido.as_str()),
+        ("cancelada", false, "anulado")
+    );
+}
+
+/// Hace `cambio` en la fila con la transacción abierta, manda el pedido, espera a que quede detenido por esa fila y recién confirma:
+/// así el pedido siempre leyó lo de antes y pierde la carrera. Devuelve lo que respondió.
+async fn cruzar(
+    app: &Router,
+    pool: &PgPool,
+    e: &Equipo,
+    ins: &Value,
+    cambio: &str,
+    ruta: &str,
+) -> (StatusCode, Value) {
+    let empresa = EmpresaId::desde(e.empresa.parse().unwrap());
+    let mut tx = transaccion_de(pool, empresa).await.unwrap();
+    let sql = format!("UPDATE eventos.inscripciones SET {cambio} WHERE empresa_id = $1 AND id = $2");
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(empresa.valor())
+        .bind(ins["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let mia: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let confirmar = async {
+        let mut detenidos: i64 = 0;
+        for _ in 0..200 {
+            detenidos = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+            )
+            .bind(mia)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if detenidos > 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        assert!(
+            detenidos > 0,
+            "el pedido nunca esperó la fila: la carrera no se probó"
+        );
+        tx.commit().await.unwrap();
+    };
+    let ((s, r, _), ()) = tokio::join!(
+        pedir_como(app, Some(&e.atencion), Method::POST, ruta, None),
+        confirmar
+    );
+    (s, r)
+}
+
+#[tokio::test]
+async fn si_la_llegada_y_la_cancelacion_se_cruzan_gana_una_sola() {
+    // Aceptación: 020-V17
+    let Some((app, pool)) = app_con_capturas().await else {
+        return;
+    };
+    let e = equipo(&app).await;
+    let base = format!("/v1/empresas/{}/inscripciones", e.empresa);
+
+    let ins = inscrita(&app, &pool, &e, "Taller cruzado A").await;
+    let antes = como_quedo(&pool, &e, &ins).await;
+    let ruta = format!("{base}/{}/cancelacion", ins["id"].as_str().unwrap());
+    let (s, r) = cruzar(&app, &pool, &e, &ins, "llegada_en = now()", &ruta).await;
+    assert_eq!(
+        (s, &r["error"]["codigo"]),
+        (StatusCode::CONFLICT, &json!("ya_ingreso")),
+        "{r}"
+    );
+    let ahora = como_quedo(&pool, &e, &ins).await;
+    assert_eq!(
+        ahora,
+        (antes.0, true, antes.2, antes.3),
+        "sigue inscrita, con su llegada y su pedido"
+    );
+
+    let ins = inscrita(&app, &pool, &e, "Taller cruzado B").await;
+    let ruta = format!("{base}/{}/llegada", ins["id"].as_str().unwrap());
+    let (s, r) = cruzar(&app, &pool, &e, &ins, "estado = 'cancelada'", &ruta).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{r}");
+    let (estado, llego, ..) = como_quedo(&pool, &e, &ins).await;
+    assert_eq!(
+        (estado.as_str(), llego),
+        ("cancelada", false),
+        "cancelada, no ingresa"
+    );
+}

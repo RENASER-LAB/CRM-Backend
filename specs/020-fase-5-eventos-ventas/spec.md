@@ -120,6 +120,9 @@ enlaces_pago, pagos y reembolsos.
     primero la que más espera, con su monto, su motivo, quién la pidió, cuándo, quién pagó y el evento. Es solo lectura: sin tablas
     ni migraciones. La sirve `eventos`, como a las demás listas de pagos, y ventas se la da por su API pública.
     `GET …/reembolsos/por-aprobar`.
+28. **A quien ya llegó no se le cancela (dueño, 2026-12-22):** primero se deshace su llegada y recién se cancela. Responde 409
+    `ya_ingreso` y no cambia nada, también si la llegada se marca mientras se cancela. Anular el pedido sigue cancelando la inscripción
+    aunque la persona haya llegado: qué debe pasar ahí lo tiene que decidir el dueño (issue 134).
 
 ## Escenarios (los de `escenarios.md` que ya tienen prueba)
 ### Ventas
@@ -139,6 +142,7 @@ enlaces_pago, pagos y reembolsos.
 14. **[020-V14]** Una devolución pendiente se rechaza una sola vez, con motivo, por quien puede aprobarla y nunca por quien la registró; rechazada no se aprueba, libera su monto (ni reserva el pago ni apaga una alerta) y queda auditada; la base exige las tres columnas juntas y que no esté aprobada y rechazada a la vez.
 15. **[020-V15]** Una oportunidad solo apunta a un producto de su empresa y de su marca (clave de la migración 0004 de ventas, aclarado 26); una oportunidad vieja con un producto que no existe, de otra marca o de otra empresa detiene la migración sin perder datos y sin dejar tablas sin FORCE.
 16. **[020-V16]** La lista de devoluciones por aprobar trae solo las que nadie aprobó ni rechazó, primero la que más espera, con la persona, el evento y quién la pidió; no muestra lo de otra empresa ni un pedido con algún producto de una marca que no se ve, y solo la ve quien puede decidirlas.
+17. **[020-V17]** Cancelar a quien ya llegó responde 409 `ya_ingreso` y no toca la inscripción, su pedido ni la auditoría; tras deshacer su llegada se cancela. Si la llegada y la cancelación se cruzan gana una sola, comprobado en la base.
 
 ### Eventos
 1. **[020-E1]** El código de entrada es `PREFIJO-0001`: las letras salen solas de las 3 primeras del nombre del evento, sin tildes («Taller de liderazgo» → `TAL`; sin letras, `EVE`), y lo escrito a mano se normaliza («tal 1» → «TAL-0001»); uno mal formado no se construye.
