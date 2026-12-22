@@ -46,7 +46,7 @@ revisar "cobros: la Escuela tiene su Yape y su cuenta" "$(es '(.medios | length)
 rosa GET /eventos; EVENTO=$(jq -r '[(if type == "array" then . else (.datos // .eventos) end)[] | select(.nombre == "Taller de precios") | .producto_id][0] // empty' <<<"$RES")
 rosa GET "/eventos/$EVENTO/inscripciones"; PEDIDO_MARCO=$(jq -r '[.inscripciones[] | select(.contacto.nombre == "Marco Ríos") | .pedido_id][0] // empty' <<<"$RES")
 rosa POST "/pedidos/$PEDIDO_MARCO/enlaces" '{"tipo":"total","enviado":true}'; CODIGO=$(campo .url); CODIGO=${CODIGO##*/}
-RES=$(curl -s "$API/v1/pagar/$CODIGO"); EST=200
+RES=$(curl -s -w '\n%{http_code}' "$API/v1/pagar/$CODIGO"); EST=${RES##*$'\n'}; RES=${RES%$'\n'*}
 revisar "página de pago: se abre sin sesión, con el monto y el Yape" "$(es '.estado == "por_pagar" and .por_pagar_centimos == 28000 and .yape.celular == "900000009"')"
 
 rosa GET '/campanas?limite=50'; CAMPANA=$(jq -r '[.datos[] | select(.nombre == "Taller de precios") | .id][0] // empty' <<<"$RES")
@@ -54,6 +54,8 @@ rosa GET "/marcas/$ESCUELA/recursos"; PONENTE=$(jq -r '[(if type == "array" then
 rosa POST "/campanas/$CAMPANA/generaciones" "{\"ponentes\":[\"$PONENTE\"],\"clave\":\"$(cat /proc/sys/kernel/random/uuid)\"}"
 TRABAJO=$(campo .id); hasta 60 "/campanas/$CAMPANA/generaciones/$TRABAJO" '.estado | IN("terminado", "fallido", "cancelado")'
 revisar "campañas: la IA simulada genera la landing" "$(es '.etapa == "listo"')"
+rosa GET /plantillas
+revisar "campañas: su plantilla de confirmación está aprobada" "$(es '[.[] | select(.nombre == "confirmacion" and .estado_meta == "aprobada")] | length == 1')"
 rosa GET /anuncios/cuentas; CUENTA=$(jq -r '[(if type == "array" then . else .datos end)[] | select(.nombre == "Cuenta de la demo") | .id][0] // empty' <<<"$RES")
 rosa GET "/anuncios/cuentas/$CUENTA/pixeles"
 revisar "campañas: la cuenta de anuncios lee sus píxeles del Meta simulado" "$(es '.datos | length >= 1')"

@@ -34,8 +34,7 @@ sin_candados() {
   ) &
 }
 
-# parar_pid ARCHIVO → detiene el proceso cuyo pid quedó en ese archivo, si sigue vivo.
-parar_pid() { [[ -f $1 ]] && kill "$(cat "$1")" 2>/dev/null || true; rm -f "$1"; }
+source scripts/demo-procesos.sh
 
 # parar_todo → detiene el servicio y todos los falsos.
 parar_todo() { local p; for p in api falsos paginas meta; do parar_pid "$DIR/$p.pid"; done; }
@@ -60,7 +59,7 @@ echo "▶ PostgreSQL, Keycloak, Mailpit y Swagger (deploy/local)"
 docker compose -f deploy/local/compose.yaml up -d >/dev/null
 echo "▶ compilando el servicio y los servicios falsos del agente (con pesado.sh, uno a la vez en la máquina)"
 PESADO=$HOME/.config/renaser-e2e/herramientas/pesado.sh
-if [[ ${CRM_DEMO_SIN_COMPILAR:-} == 1 && -x target/debug/crm-api && -x target/debug/examples/servicios_falsos && -x target/debug/examples/render_paginas ]]; then
+if [[ ${CRM_DEMO_SIN_COMPILAR:-} == 1 && -x target/debug/crm-api && -x target/debug/examples/servicios_falsos && -x target/debug/examples/render_paginas && -x target/debug/examples/recibir_mensaje ]]; then
   echo "  · se usa lo ya compilado (del $(date -r target/debug/crm-api '+%d/%m a las %H:%M')); si el código cambió después, quita CRM_DEMO_SIN_COMPILAR"
 elif [[ -x $PESADO ]]; then
   "$PESADO" cargo build -q --locked -p crm-api --bins --example recibir_mensaje --example render_paginas
@@ -139,10 +138,10 @@ if [[ -f $CANDADO ]] && ! flock -n "$CANDADO" true; then
 fi
 
 echo "▶ datos de prueba"
-STUDIOS_ENTRADA="$PWD/$DIR/studios/entrada" scripts/datos-demo.sh http://127.0.0.1:3700 "$REALM"
+STUDIOS_ENTRADA="$PWD/$DIR/studios/entrada" scripts/datos-demo.sh http://127.0.0.1:3700 "$REALM" && DATOS=0 || DATOS=$?
 cat <<'FIN'
 
-✔ Demo lista
+Demo levantada
   API ............ http://127.0.0.1:3700   (salud: /salud · listo: /listo)
   Swagger ........ http://127.0.0.1:18460
   Correos ........ http://127.0.0.1:18470  (Mailpit)
@@ -152,3 +151,4 @@ cat <<'FIN'
   Segundo factor . scripts/codigo-otp.sh  (el mismo para todas las cuentas de prueba)
   Detener ........ scripts/demo.sh parar
 FIN
+if [[ $DATOS -eq 0 ]]; then echo "✔ Demo lista"; else echo "✘ la demo quedó levantada, pero le faltan datos: mira arriba qué parte falló" >&2; exit 1; fi
