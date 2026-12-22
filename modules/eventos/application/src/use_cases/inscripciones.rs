@@ -13,7 +13,7 @@ use crate::ports::outbound::{
 use eventos_api::{
     FechaEventoId, InscribirDesdeLanding, InscripcionId, LeadId, RegistroDeEvento, ResultadoDeInscripcion,
 };
-use eventos_domain::{Acompanantes, PrefijoCodigo};
+use eventos_domain::{Acompanantes, ErrorEventos, PrefijoCodigo};
 use kernel::{Actor, Autor, ContactoId, EmpresaId, ErrorAlmacen, Permiso, UsuarioId};
 use time::OffsetDateTime;
 
@@ -38,7 +38,7 @@ impl DatosDeInscripcion {
         producto: &ProductoLeido,
         ahora: OffsetDateTime,
         creado_por: Option<UsuarioId>,
-    ) -> Result<NuevaInscripcionPedida, eventos_domain::ErrorEventos> {
+    ) -> Result<NuevaInscripcionPedida, ErrorEventos> {
         Ok(NuevaInscripcionPedida {
             fecha: self.fecha,
             producto: producto.id,
@@ -109,7 +109,8 @@ where
             .await?)
     }
 
-    /// Cancela la inscripción (registrada o confirmada) y libera su cupo.
+    /// Cancela la inscripción (registrada o confirmada) y libera su cupo. A quien ya llegó no (`YaIngreso`), tampoco si su llegada se
+    /// marcó mientras se cancelaba: el puerto compara con lo leído, así que gana una sola, y al perder se vuelve a leer para decirlo.
     pub async fn cancelar(
         &self,
         actor: &Actor,
@@ -123,7 +124,17 @@ where
         let cargada = cargar_visible(&self.cargar, &self.productos, &marcas, empresa, id).await?;
         let mut despues = cargada.inscripcion.clone();
         despues.cancelar()?;
-        guardar_cambio(&self.guardar, actor, empresa, id, &cargada.inscripcion, &despues).await
+        let guardado =
+            guardar_cambio(&self.guardar, actor, empresa, id, &cargada.inscripcion, &despues).await;
+        if guardado == Err(ErrorDeEventos::Conflicto) {
+            let mut ahora = cargar_visible(&self.cargar, &self.productos, &marcas, empresa, id)
+                .await?
+                .inscripcion;
+            if ahora.cancelar() == Err(ErrorEventos::YaIngreso) {
+                return Err(ErrorEventos::YaIngreso.into());
+            }
+        }
+        guardado
     }
 
     /// Anota que la persona ya está en el grupo de WhatsApp: solo si pagó todo (si no, `ConDeuda`). Repetirlo no cambia la hora.

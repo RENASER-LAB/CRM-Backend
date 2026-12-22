@@ -13,6 +13,9 @@ pub enum ErrorEventos {
     /// Una inscripción cancelada no entra a la puerta.
     #[error("la inscripción está cancelada")]
     InscripcionCancelada,
+    /// Quien ya llegó no se cancela: primero se deshace su llegada (aclarado 28 de la spec 020).
+    #[error("la persona ya ingresó")]
+    YaIngreso,
     /// Para entrar al grupo hay que haber pagado todo.
     #[error("la persona aún debe dinero")]
     ConDeuda,

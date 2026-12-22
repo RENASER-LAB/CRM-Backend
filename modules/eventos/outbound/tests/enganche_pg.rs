@@ -139,6 +139,30 @@ async fn un_item_de_otra_empresa_no_toca_la_inscripcion_y_la_separacion_sale_del
     );
 }
 
+#[tokio::test]
+async fn anular_el_pedido_de_quien_ya_llego_lo_cancela_como_hasta_ahora() {
+    let Some(b) = bases().await else { return };
+    let e = entorno(&b, 1).await;
+    let ev = crear_evento(&b, &e, "Taller", 28_000, None).await;
+    let w = escritura(&b);
+    let pedida = pedida(&ev, e.contactos[0], 0, false);
+    let h = eventos_application::GuardarInscripcion::inscribir(&w, e.empresa, &autor(), &pedida)
+        .await
+        .unwrap();
+    let mut tx = bd::transaccion_de(&b.app, e.empresa).await.unwrap();
+    sqlx::query("UPDATE eventos.inscripciones SET llegada_en = now() WHERE empresa_id = $1 AND id = $2")
+        .bind(e.empresa.valor())
+        .bind(h.id.valor())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let items = [h.pedido_item.unwrap().valor()];
+    let canceladas = cancelar_inscripciones_de_items(&mut tx, e.empresa, &autor(), &items).await;
+    assert_eq!(canceladas.unwrap(), 1);
+    tx.commit().await.unwrap();
+    assert_eq!(estado(&w, &e, h.id).await, "cancelada");
+}
+
 /// El estado de una inscripción como lo ve el adaptador de escritura.
 async fn estado(w: &Escritura, e: &Entorno, id: eventos_api::InscripcionId) -> String {
     CargarInscripcion::por_id(w, e.empresa, id)

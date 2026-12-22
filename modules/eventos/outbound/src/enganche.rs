@@ -59,7 +59,7 @@ async fn aplicar(
                 )));
             }
             (Paso::Confirmar, _) => despues.confirmar().map_err(corrupto)?,
-            (Paso::Cancelar, _) => despues.cancelar().map_err(corrupto)?,
+            (Paso::Cancelar, _) => despues.cancelar_por_pedido().map_err(corrupto)?,
         }
         aplicar_cambio(
             c,
@@ -91,7 +91,7 @@ pub async fn confirmar_inscripciones_de_items(
     aplicar(transaccion, empresa, autor, items, Paso::Confirmar).await
 }
 
-/// Cancela las inscripciones de esos ítems de pedido (el pedido se anuló): liberan su cupo.
+/// Cancela las inscripciones de esos ítems de pedido (el pedido se anuló): liberan su cupo, también las de quien ya llegó.
 pub async fn cancelar_inscripciones_de_items(
     transaccion: &mut PgConnection,
     empresa: EmpresaId,

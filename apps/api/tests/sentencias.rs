@@ -1104,6 +1104,10 @@ async fn eventos(m: &mut Medidor<'_>, admin: &str, empresa: &str, marca: &str) {
         Some(json!({"fecha_id": f})),
     )
     .await;
+    // A quien ya llegó no se le cancela (020-E14): antes se deshace la llegada que se acaba de medir.
+    let llegada = format!("{inscripcion}/llegada");
+    let (s, r, _) = pedir_como(m.app, Some(admin), Method::DELETE, &llegada, None).await;
+    assert_eq!(s, vacio, "{r}");
     m.medir(
         "POST /v1/empresas/{id}/inscripciones/{inscripcion}/cancelacion",
         vacio,
