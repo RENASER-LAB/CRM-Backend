@@ -37,6 +37,49 @@ fn traducir(e: sqlx::Error) -> (ErrorAlmacen, String) {
     (error, texto)
 }
 
+/// Un error de PostgreSQL con su código, como el que arma SQLx.
+#[derive(Debug)]
+struct ErrorDeBase(&'static str);
+
+impl std::fmt::Display for ErrorDeBase {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("deadlock detected")
+    }
+}
+
+impl std::error::Error for ErrorDeBase {}
+
+impl sqlx::error::DatabaseError for ErrorDeBase {
+    fn message(&self) -> &str {
+        "deadlock detected"
+    }
+    fn code(&self) -> Option<std::borrow::Cow<'_, str>> {
+        Some(self.0.into())
+    }
+    fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+        self
+    }
+    fn as_error_mut(&mut self) -> &mut (dyn std::error::Error + Send + Sync + 'static) {
+        self
+    }
+    fn into_error(self: Box<Self>) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+        self
+    }
+    fn kind(&self) -> sqlx::error::ErrorKind {
+        sqlx::error::ErrorKind::Other
+    }
+}
+
+#[test]
+fn un_bloqueo_mutuo_deja_su_codigo_de_postgresql() {
+    let (error, texto) = traducir(sqlx::Error::Database(Box::new(ErrorDeBase("40P01"))));
+    assert_eq!(error, ErrorAlmacen::NoDisponible);
+    assert!(
+        texto.contains("codigo=\"40P01\"") && texto.contains("deadlock detected"),
+        "{texto:?}"
+    );
+}
+
 #[test]
 fn la_falla_pasajera_deja_su_causa_y_la_interna_no_se_anota_dos_veces() {
     let sin_conexion = sqlx::Error::PoolTimedOut;
