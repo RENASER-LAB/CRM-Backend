@@ -639,7 +639,7 @@ async fn como_quedo(pool: &PgPool, e: &Equipo, ins: &Value) -> (String, bool, St
 
 #[tokio::test]
 async fn a_quien_ya_llego_no_se_le_cancela_hasta_deshacer_su_llegada() {
-    // Aceptación: 020-V17
+    // Aceptación: 020-E14
     let Some((app, pool)) = app_con_capturas().await else {
         return;
     };
@@ -732,7 +732,7 @@ async fn cruzar(
 
 #[tokio::test]
 async fn si_la_llegada_y_la_cancelacion_se_cruzan_gana_una_sola() {
-    // Aceptación: 020-V17
+    // Aceptación: 020-E14
     let Some((app, pool)) = app_con_capturas().await else {
         return;
     };
@@ -758,7 +758,11 @@ async fn si_la_llegada_y_la_cancelacion_se_cruzan_gana_una_sola() {
     let ins = inscrita(&app, &pool, &e, "Taller cruzado B").await;
     let ruta = format!("{base}/{}/llegada", ins["id"].as_str().unwrap());
     let (s, r) = cruzar(&app, &pool, &e, &ins, "estado = 'cancelada'", &ruta).await;
-    assert_eq!(s, StatusCode::CONFLICT, "{r}");
+    assert_eq!(
+        (s, &r["error"]["codigo"]),
+        (StatusCode::CONFLICT, &json!("conflicto")),
+        "{r}"
+    );
     let (estado, llego, ..) = como_quedo(&pool, &e, &ins).await;
     assert_eq!(
         (estado.as_str(), llego),

@@ -125,7 +125,7 @@ async fn el_codigo_de_otro_evento_no_vale_en_este() {
 
 #[tokio::test]
 async fn a_quien_ya_llego_no_se_le_cancela_hasta_deshacer_su_llegada() {
-    // Aceptación: 020-V17
+    // Aceptación: 020-E14
     let (m, _, _, id, _) = con_inscrita(28_000).await;
     let (p, i) = (puerta_cmd(&m), inscripciones_cmd(&m));
     p.marcar_llegada(&puerta(), EMPRESA, id).await.unwrap();

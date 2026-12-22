@@ -41,7 +41,7 @@ fn una_inscripcion_registrada_tambien_se_puede_cancelar_y_libera_su_cupo() {
 
 #[test]
 fn a_quien_ya_llego_no_se_le_cancela_hasta_deshacer_su_llegada() {
-    // Aceptación: 020-V17
+    // Aceptación: 020-E14
     for gratuita in [true, false] {
         let mut i = nueva(gratuita, 1);
         i.registrar_llegada(lima(2026, 12, 7, 9, 0), Deuda::Saldada)

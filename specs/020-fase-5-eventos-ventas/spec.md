@@ -142,14 +142,13 @@ enlaces_pago, pagos y reembolsos.
 14. **[020-V14]** Una devolución pendiente se rechaza una sola vez, con motivo, por quien puede aprobarla y nunca por quien la registró; rechazada no se aprueba, libera su monto (ni reserva el pago ni apaga una alerta) y queda auditada; la base exige las tres columnas juntas y que no esté aprobada y rechazada a la vez.
 15. **[020-V15]** Una oportunidad solo apunta a un producto de su empresa y de su marca (clave de la migración 0004 de ventas, aclarado 26); una oportunidad vieja con un producto que no existe, de otra marca o de otra empresa detiene la migración sin perder datos y sin dejar tablas sin FORCE.
 16. **[020-V16]** La lista de devoluciones por aprobar trae solo las que nadie aprobó ni rechazó, primero la que más espera, con la persona, el evento y quién la pidió; no muestra lo de otra empresa ni un pedido con algún producto de una marca que no se ve, y solo la ve quien puede decidirlas.
-17. **[020-V17]** Cancelar a quien ya llegó responde 409 `ya_ingreso` y no toca la inscripción, su pedido ni la auditoría; tras deshacer su llegada se cancela. Si la llegada y la cancelación se cruzan gana una sola, comprobado en la base.
 
 ### Eventos
 1. **[020-E1]** El código de entrada es `PREFIJO-0001`: las letras salen solas de las 3 primeras del nombre del evento, sin tildes («Taller de liderazgo» → `TAL`; sin letras, `EVE`), y lo escrito a mano se normaliza («tal 1» → «TAL-0001»); uno mal formado no se construye.
 2. **[020-E2]** Check-in: «pasa», «debe» (pasa y se cobra ahí) o «ya ingresó»; repetirlo no cambia la hora de llegada y se puede deshacer. Una inscripción cancelada no pasa.
 3. **[020-E3]** Cupos libres = cupos − Σ(1 + acompañantes) de las no canceladas − ofertas vigentes; sin cupos definidos no hay límite; nunca es negativo.
 4. **[020-E4]** Lista de espera: se ofrece al más antiguo sin oferta y solo con cupo libre; la oferta dura 12 horas y, vencida (justo a las 12 horas ya venció), la persona vuelve al final de la cola, después de los que nunca tuvieron oferta, y se le puede ofrecer otra vez; nadie con una oferta vigente recibe otra.
-5. **[020-E5]** Inscripción registrada → confirmada; se cancela desde registrada o confirmada (y libera su cupo); la gratuita nace confirmada; cualquier otra transición falla.
+5. **[020-E5]** Inscripción registrada → confirmada; se cancela desde registrada o confirmada, si la persona no llegó (y libera su cupo); la gratuita nace confirmada; cualquier otra transición falla.
 6. **[020-E6]** Un evento nuevo nace con 3 recordatorios (confirmación, 24 h antes con el QR y 2 h antes), con su hora según la fecha; uno con la hora ya pasada se manda de inmediato, y al cambiar la fecha se reprograman los no enviados de 24 h y 2 h (la confirmación no se mueve).
 7. **[020-E7]** Una fecha que termina antes de empezar o unos acompañantes negativos no se construyen.
 8. **[020-E8]** Crear un evento guarda producto, evento, fecha y 3 recordatorios; si algo falla, no queda nada a medias.
@@ -158,6 +157,7 @@ enlaces_pago, pagos y reembolsos.
 11. **[020-E11]** Seguridad: ninguna tabla de eventos deja ver ni escribir lo de otra empresa (RLS rota a propósito).
 12. **[020-E12]** El trabajo supervisado encuentra en todas las empresas las ofertas vencidas y ofrece al siguiente sin que nadie lo pida, auditado como sistema; dos servicios a la vez no ofrecen dos veces el mismo cupo, solo ve la lista de espera (no la escribe) y cada cambio va por la transacción de su empresa.
 13. **[020-E13]** Desde que la fecha empieza, el trabajo de ofertas no ofrece más cupos (aclarado 25).
+14. **[020-E14]** Cancelar a quien ya llegó responde 409 `ya_ingreso` y no toca la inscripción, su pedido ni la auditoría; tras deshacer su llegada se cancela. Si la llegada y la cancelación se cruzan gana una sola, comprobado en la base.
 
 ### HTTP y E2E
 1. **[020-H1]** Cada ruta de eventos responde 401 sin sesión, 403 sin el permiso y 404 para lo de otra empresa (las de ventas, en su propia prueba).

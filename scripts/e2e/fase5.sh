@@ -128,7 +128,7 @@ probar_fase5() {
     pedir_como "$ATC5" POST "$base/eventos/$retiro/lista-espera" "{\"fecha_id\":\"$fecha_retiro\",\"contacto_id\":\"$i\"}"
     esperar "se anota en la lista de espera" 201
   done
-  # 020-V17
+  # 020-E14
   pedir_como "$ATC5" POST "$base/inscripciones/$ins_retiro/llegada"; esperar "Carla llega" 200
   pedir_como "$ATC5" POST "$base/inscripciones/$ins_retiro/cancelacion"; esperar "a quien ya llegó no se le cancela" 409 .error.codigo ya_ingreso
   pedir_como "$ATC5" DELETE "$base/inscripciones/$ins_retiro/llegada"; esperar "Atención deshace su llegada" 204
