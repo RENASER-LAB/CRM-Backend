@@ -343,10 +343,22 @@ async fn no_se_aprueba_ni_se_reemplaza_lo_que_la_persona_no_vio() {
         destino(2, EstadoDestino::Programada),
         destino(3, EstadoDestino::Cancelada),
     ];
+    // Cada uno con su hora: si se cruzaran el id de uno y la hora de otro, se nota.
+    p.destinos[1].programada_para = Some(ahora() + Duration::hours(4));
     let visto = |n: usize| DestinoVisto {
         id: p.destinos[n].id,
-        programada_para: p.destinos[0].programada_para.unwrap(),
+        programada_para: p.destinos[n].programada_para.unwrap(),
     };
+    let cruzados = vec![
+        DestinoVisto {
+            id: visto(1).id,
+            ..visto(0)
+        },
+        DestinoVisto {
+            id: visto(0).id,
+            ..visto(1)
+        },
+    ];
     let otra_hora = DestinoVisto {
         programada_para: visto(1).programada_para + Duration::microseconds(1),
         ..visto(1)
@@ -356,6 +368,7 @@ async fn no_se_aprueba_ni_se_reemplaza_lo_que_la_persona_no_vio() {
         ("no vio ninguno", vec![]),
         ("le falta uno", vec![visto(0)]),
         ("repite uno en vez del que falta", vec![visto(0), visto(0)]),
+        ("las horas están cruzadas", cruzados),
         ("uno cambió de hora", vec![visto(0), otra_hora]),
         (
             "vio uno que ya está cancelado",

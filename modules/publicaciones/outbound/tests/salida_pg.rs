@@ -102,6 +102,7 @@ fn aprobacion(
         }),
         quitar: vec![],
         validados: destinos.iter().map(|d| d.id).collect(),
+        vistos: None,
         programada_para: hora,
         auditoria: evento(e, "aprobar", p.valor()),
     }
@@ -433,6 +434,51 @@ async fn fijar_no_pisa_la_hora_que_otra_persona_cambio_aunque_la_fila_sea_la_mis
         .await
         .unwrap();
     assert_eq!(repetida, primera);
+}
+
+// Aceptación: 023-R1
+#[tokio::test]
+async fn aprobar_no_pisa_la_hora_que_cambio_despues_de_leer_la_pieza() {
+    let Some(pool) = pool_migrado().await else { return };
+    let hora = OffsetDateTime::now_utc() + time::Duration::hours(2);
+    let (e, p, c, abiertos) = escenario(&pool, hora).await;
+    let escritura = EscrituraSalidaPg::nuevo(pool.clone());
+    let vistos = |d: &[DestinoGuardado]| {
+        let v = d.iter().map(|d| DestinoVisto {
+            id: d.id,
+            programada_para: d.programada_para.unwrap(),
+        });
+        Some(v.collect())
+    };
+    // La aprobación ya leyó y validó la pieza; antes de que entre su transacción, otra persona cambia solo la hora.
+    let mut aprobacion = aprobacion(e, p, hora, OffsetDateTime::now_utc(), &abiertos);
+    aprobacion.vistos = vistos(&abiertos);
+    let cambiados = escritura
+        .fijar(FijarDestinos {
+            empresa: e,
+            publicacion: p,
+            destinos: vec![DestinoPedido {
+                canal: c,
+                ubicacion: Ubicacion::Feed,
+            }],
+            programada_para: hora + time::Duration::hours(2),
+            vistos: vistos(&abiertos),
+            auditoria: evento(e, "fijar_destinos", p.valor()),
+        })
+        .await
+        .unwrap();
+    assert_eq!(cambiados[0].id, abiertos[0].id);
+    let r = escritura.aprobar(aprobacion.clone()).await;
+    assert_eq!(r.unwrap_err(), ErrorDecidir::DestinosCambiados);
+    let pieza = escritura.pieza(e, p).await.unwrap().unwrap();
+    assert_eq!(pieza.estado, publicaciones_domain::Estado::PorAprobar);
+    assert_eq!(
+        pieza.destinos, cambiados,
+        "queda la hora que puso la otra persona"
+    );
+    // Al releerla, sí.
+    aprobacion.vistos = vistos(&cambiados);
+    escritura.aprobar(aprobacion).await.unwrap();
 }
 
 // Seguridad: 023-R21 — un destino no apunta al canal de otra empresa (clave foránea compuesta).

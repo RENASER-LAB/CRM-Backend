@@ -1637,7 +1637,7 @@
             "description": "El número de la lámina, desde 1 (`laminas[].orden`).",
             "schema": {
               "type": "integer",
-              "minimum": 0,
+              "minimum": 1,
               "maximum": 65535
             }
           }

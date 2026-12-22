@@ -262,13 +262,19 @@ impl CargarSalida for EscrituraSalidaPg {
 }
 
 impl DecidirPublicacion for EscrituraSalidaPg {
-    /// En una transacción: el estado (solo si seguía por aprobar), la revisión, los destinos quitados y los que quedan a su
+    /// En una transacción: el estado (solo si seguía por aprobar), la revisión, lo que vio la persona, los destinos quitados y los que quedan a su
     /// hora, y la auditoría. Si algo falla, nada queda.
     async fn aprobar(&self, a: Aprobacion) -> Result<Vec<DestinoGuardado>, ErrorDecidir> {
         let mut tx = transaccion_de(&self.pool, a.empresa).await?;
         decidir_estado(&mut tx, a.empresa, a.publicacion, Estado::Aprobada).await?;
         if let Some(r) = &a.revision {
             guardar_revision(&mut tx, a.empresa, a.publicacion, r, Decision::Aprobada, None).await?;
+        }
+        if a.vistos.is_some() {
+            let actuales = destinos_en(&mut tx, a.empresa, a.publicacion).await?;
+            if !vistos_coinciden(a.vistos.as_deref(), &actuales) {
+                return Err(ErrorDecidir::DestinosCambiados);
+            }
         }
         let quitar: Vec<Uuid> = a.quitar.iter().map(|d| d.valor()).collect();
         sqlx::query(SQL_QUITAR)

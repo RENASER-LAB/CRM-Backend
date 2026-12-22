@@ -92,7 +92,7 @@ pub(super) async fn recorrer(
         token,
         Method::POST,
         &format!("{base}/{p}/aprobar"),
-        Some(json!({})),
+        Some(json!({"vistos": [{"id": id, "programada_para": f["destinos"][0]["programada_para"]}]})),
     )
     .await;
     rechazo(pool, empresa, id).await;

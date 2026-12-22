@@ -27,7 +27,8 @@ pub struct DestinoVisto {
 }
 
 /// Si lo que vio la persona es justo lo programado ahora, con su hora y en cualquier orden. La fila de un destino se reutiliza al
-/// cambiar su hora, así que el id solo no basta. Sin `vistos` no se comprueba. La usan aprobar y [`GuardarDestinos::fijar`].
+/// cambiar su hora, así que el id solo no basta. Sin `vistos` no se comprueba. La usan [`DecidirPublicacion::aprobar`]
+/// y [`GuardarDestinos::fijar`] con la publicación bloqueada, y el caso de uso de aprobar para avisar antes.
 pub fn vistos_coinciden(vistos: Option<&[DestinoVisto]>, actuales: &[DestinoGuardado]) -> bool {
     let Some(vistos) = vistos else { return true };
     let programados: Vec<&DestinoGuardado> = actuales
@@ -94,6 +95,8 @@ pub struct Aprobacion {
     pub quitar: Vec<DestinoId>,
     /// Los destinos que pasaron la validación para esta decisión, en el orden en que se cargaron.
     pub validados: Vec<DestinoId>,
+    /// Lo que vio quien decide; se compara con la publicación ya bloqueada, antes de cambiar las horas. Sin él no se compara.
+    pub vistos: Option<Vec<DestinoVisto>>,
     pub programada_para: OffsetDateTime,
     pub auditoria: EventoAuditoria,
 }

@@ -165,6 +165,9 @@ impl DecidirPublicacion for AlmacenFalso {
         if pieza.estado != Estado::PorAprobar {
             return Err(ErrorDecidir::YaDecidida);
         }
+        if !vistos_coinciden(a.vistos.as_deref(), &pieza.destinos) {
+            return Err(ErrorDecidir::DestinosCambiados);
+        }
         pieza.estado = Estado::Aprobada;
         for d in &mut pieza.destinos {
             if a.quitar.contains(&d.id) {

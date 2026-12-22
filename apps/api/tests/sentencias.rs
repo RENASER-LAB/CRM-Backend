@@ -190,7 +190,6 @@ const TOPES: &[(&str, usize)] = &[
     // lectura en su transacción de empresa) y, desde la spec 019, 4 más por las marcas que ve la persona: 11.
     ("GET /v1/empresas/{id}/publicaciones/pedidos/{trabajo}", 7),
     // Spec 023, una pieza de la marca visible con un destino.
-    // Fijar destinos se mide con `vistos`, que suma la lectura de lo programado antes de cambiarlo (25 → 26).
     ("GET /v1/empresas/{id}/publicaciones/{publicacion}/salida", 19),
     ("GET /v1/empresas/{id}/publicaciones/calendario", 8),
     ("GET /v1/empresas/{id}/publicaciones/cuentas", 7),
@@ -204,8 +203,9 @@ const TOPES: &[(&str, usize)] = &[
         "GET /v1/empresas/{id}/publicaciones/destinos/{destino}/metricas",
         8,
     ),
+    // Los dos se miden con `vistos`, que suma leer lo programado antes de cambiarlo (25 → 26 y 29 → 30).
     ("PUT /v1/empresas/{id}/publicaciones/{publicacion}/destinos", 26),
-    ("POST /v1/empresas/{id}/publicaciones/{publicacion}/aprobar", 29),
+    ("POST /v1/empresas/{id}/publicaciones/{publicacion}/aprobar", 30),
     (
         "POST /v1/empresas/{id}/publicaciones/{publicacion}/destinos/{destino}/reintentar",
         25,

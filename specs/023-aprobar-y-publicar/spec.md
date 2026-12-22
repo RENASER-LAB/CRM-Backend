@@ -90,6 +90,8 @@ P14).
 ## Requisitos
 1. **[023-R1]** Solo se decide una publicación `por_aprobar`. Decidir una en otro estado devuelve 409 con el estado actual; una publicación de otra empresa o
    inexistente, 404. Dos decisiones a la vez sobre la misma: gana una y la otra recibe 409 (la base lo impone, no el orden de llegada).
+   Quien aprueba o fija destinos puede mandar `vistos`: los destinos programados que tenía a la vista, con su hora. Si ya no son
+   esos, 409 `destinos_cambiados` y no se guarda nada (issue #136).
 2. **[023-R2]** **Aprobar** pasa `por_aprobar → aprobada` y, en una sola transacción corta (ARCH-06), guarda una `publicacion_revisiones`
    (`decision = aprobada`; `revisor_id` = la membresía de quien decide; `enviada_en` = cuándo quedó por aprobar; `decidida_en` = la hora
    del reloj) y deja sus destinos `programada` con su hora. Sin destinos válidos no se aprueba (R5).

@@ -20,12 +20,13 @@ const SQL_VER: &str =
     FROM publicaciones.publicaciones
     WHERE empresa_id = $1 AND id = $2 AND ($3::uuid[] IS NULL OR marca_id = ANY($3))";
 
-/// Sus láminas y sus hashtags, en orden.
 /// El archivo de una lámina (`$3`) de la publicación `$2`, si es de una marca que se ve (`$4`, nulo si ve todas).
 const SQL_ARCHIVO_DE_LAMINA: &str = "SELECT l.archivo_id FROM publicaciones.publicacion_laminas l
     JOIN publicaciones.publicaciones p ON p.empresa_id = l.empresa_id AND p.id = l.publicacion_id
     WHERE l.empresa_id = $1 AND l.publicacion_id = $2 AND l.orden = $3 AND l.archivo_id IS NOT NULL
       AND ($4::uuid[] IS NULL OR p.marca_id = ANY($4))";
+
+/// Sus láminas y sus hashtags, en orden.
 const SQL_LAMINAS: &str = "SELECT orden, titulo, archivo_id FROM publicaciones.publicacion_laminas
     WHERE empresa_id = $1 AND publicacion_id = $2 ORDER BY orden";
 const SQL_HASHTAGS: &str = "SELECT hashtag FROM publicaciones.publicacion_hashtags

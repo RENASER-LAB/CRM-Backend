@@ -151,6 +151,7 @@ where
         .estado
         .aprobar()
         .map_err(|_| ErrorSalida::EstadoDePublicacion(pieza.estado.como_texto()))?;
+    // Avisa antes de validar; quien lo garantiza es el almacén, que vuelve a comparar con la publicación bloqueada.
     if !vistos_coinciden(datos.vistos.as_deref(), &pieza.destinos) {
         return Err(ErrorSalida::DestinosCambiados);
     }
@@ -191,6 +192,7 @@ where
         }),
         quitar: datos.quitar,
         validados: quedan.iter().map(|d| d.id).collect(),
+        vistos: datos.vistos,
         programada_para: hora,
         auditoria: evento(
             empresa,
