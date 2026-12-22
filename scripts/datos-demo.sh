@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Datos para probar el CRM en LOCAL (nunca en producción): con el backend y Keycloak corriendo, crea la empresa
-# «Renaser» con una persona por rol (rosa, juan, ana, luis y mia), dos marcas, dos contactos y dos oportunidades en el
-# kanban de Ana, por la API real.
+# «Renaser» con una persona por rol (rosa, juan, ana, luis y mia), dos marcas, dos contactos, dos oportunidades en el
+# kanban de Ana y datos de cada parte del CRM (scripts/datos-demo-partes.sh), por la API real.
 # Se puede repetir: si la empresa o las personas ya existen, las deja como están.
 #
 #   scripts/datos-demo.sh [URL_API] [URL_REALM]
@@ -94,4 +94,7 @@ if [[ -n $LINEA ]]; then
 else
   echo "  · no se pudo crear el número de WhatsApp de ejemplo" >&2
 fi
+# Lo demás: IA, documentos, publicaciones, ventas, campañas y Studios.
+source scripts/datos-demo-partes.sh
+cargar_partes
 echo "Listo. Personas: rosa, juan, ana, luis y mia (clave «solo-pruebas»; segundo factor: scripts/codigo-otp.sh)."

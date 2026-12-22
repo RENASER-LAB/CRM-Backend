@@ -340,18 +340,20 @@ fn entrada_de_video(textos: &[String]) -> Option<Value> {
     })
 }
 
-/// El plan de un video de Studios a partir de la entrada del agente: dos cortes del primer material, el gancho primero, que suman
-/// unos 30 segundos si el material dura 35 o más; con subtítulos salvo que la orden diga `SIN-SUBTITULOS`. Sin entrada válida, un
-/// plan vacío.
+/// El plan de un video de Studios a partir de la entrada del agente: dos cortes del primer material, el gancho primero, que suman la
+/// duración pedida si el material dura 5 segundos más; con subtítulos salvo que la orden diga `SIN-SUBTITULOS`. Sin entrada válida,
+/// un plan vacío.
 fn plan_de_video(entrada: Option<&Value>) -> Value {
     let Some(m) = entrada.and_then(|e| e["materiales"].get(0)) else {
         return json!({"titulo": "Sin material", "con_subtitulos": false, "cortes": []});
     };
     let duracion = m["duracion_ms"].as_u64().unwrap_or(0);
+    let pedida = entrada.and_then(|e| e["duracion_ms"].as_u64()).unwrap_or(30_000);
+    let mitad = pedida / 2;
     let corte = |inicio: u64, fin: u64, gancho: bool| json!({"material": m["id"], "inicio_ms": inicio, "fin_ms": fin.min(duracion), "es_gancho": gancho});
     let con_subtitulos =
         !entrada.is_some_and(|e| e["orden"].as_str().is_some_and(|o| o.contains("SIN-SUBTITULOS")));
-    json!({"titulo": "Plan de prueba E2E", "con_subtitulos": con_subtitulos, "cortes": [corte(0, 15_000, true), corte(20_000, 35_000, false)]})
+    json!({"titulo": "Plan de prueba E2E", "con_subtitulos": con_subtitulos, "cortes": [corte(0, mitad, true), corte(mitad + 5_000, pedida + 5_000, false)]})
 }
 
 /// El esquema JSON que Rig agrega al final de las instrucciones (la última línea, después de [`ANTES_DEL_ESQUEMA`]).

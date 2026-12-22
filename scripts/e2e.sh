@@ -103,14 +103,9 @@ AGENTE=(CRM_AGENTE_ENCENDIDO=true CRM_AGENTE_INTERVALO_MS=300 CRM_PUENTE_CHATGPT
 STUDIOS_ENTRADA=$PWD/target/e2e/studios/entrada
 rm -rf "$PWD/target/e2e/studios"
 mkdir -p "$STUDIOS_ENTRADA" "$PWD/target/e2e/studios/salida" "$PWD/target/e2e/studios/trabajo"
-cat >"$PWD/target/e2e/studios/words_falso.py" <<'PY'
-import json, sys
-palabras = [("Hola", 0.0, 0.4), ("bienvenidos", 0.5, 1.1), ("a", 1.2, 1.3), ("Renaser", 1.4, 2.0)]
-open(sys.argv[2], "w").write(json.dumps([{"text": t, "start": a, "end": b} for t, a, b in palabras]))
-PY
 STUDIOS=(CRM_STUDIOS_ENCENDIDO=true CRM_STUDIOS_INTERVALO_MS=300 CRM_STUDIOS_DIR_ENTRADA="$STUDIOS_ENTRADA"
   CRM_STUDIOS_DIR_SALIDA="$PWD/target/e2e/studios/salida" CRM_STUDIOS_DIR_TRABAJO="$PWD/target/e2e/studios/trabajo"
-  CRM_STUDIOS_WHISPER_PYTHON="$(command -v python3)" CRM_STUDIOS_WHISPER_SCRIPT="$PWD/target/e2e/studios/words_falso.py")
+  CRM_STUDIOS_WHISPER_PYTHON="$(command -v python3)" CRM_STUDIOS_WHISPER_SCRIPT="$PWD/scripts/e2e/words_falso.py")
 # El correo va a Mailpit, sin TLS: es el modo «local», que solo acepta un host de loopback.
 CORREO=(CRM_SMTP_MODO=local CRM_SMTP_HOST=127.0.0.1 CRM_SMTP_PUERTO="$SMTP_PUERTO" CRM_SMTP_REMITENTE="CRM Renaser <crm@renaser.pe>")
 # El servicio no arranca con un correo mal configurado: modo local con un host que no es de esta máquina.
