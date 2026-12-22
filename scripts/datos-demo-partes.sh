@@ -1,5 +1,5 @@
 # Datos de cada parte del CRM para la demo LOCAL. No se corre solo: scripts/datos-demo.sh lo carga con `source` y llama a
-# `cargar_partes`. Usa lo que define ese script: $API, $REALM, $EMP, $ESCUELA, $CONSULTING y $LINEA; y $STUDIOS_ENTRADA, la carpeta de
+# `cargar_partes`. Usa lo que define ese script: `api` (pide como la plataforma), $API, $REALM, $EMP, $ESCUELA, $CONSULTING y $LINEA; y $STUDIOS_ENTRADA, la carpeta de
 # entrada de Studios que arma scripts/demo.sh. Todo se crea como Rosa (Administradora), por la API real; solo las conexiones con
 # servicios externos van por SQL, porque la API no las crea. Se puede repetir: lo que ya existe queda como está.
 
@@ -160,7 +160,13 @@ UPDATE anuncios.cuentas_anuncios SET integracion_id = nueva.id FROM nueva WHERE 
 SQL
   rosa POST /canales "{\"plataforma\":\"facebook\",\"nombre\":\"Página de la Escuela\",\"id_externo\":\"1234567\",\"marca_id\":\"$ESCUELA\"}"; [[ $EST == 201 || $EST == 409 ]] || fallo "la página de Facebook"
   rosa POST /plantillas "{\"linea_id\":\"$LINEA\",\"nombre\":\"confirmacion\",\"idioma\":\"es\",\"categoria\":\"utilidad\",\"cuerpo\":\"Hola {{1}}, ya estás registrada\"}"; [[ $EST == 201 || $EST == 409 ]] || fallo "la plantilla de confirmación"
-  plantilla=$(campo .id); if [[ -n $plantilla ]]; then rosa PATCH "/plantillas/$plantilla" '{"version":1,"estado_meta":"aprobada"}'; [[ $EST == 200 ]] || fallo "aprobar la plantilla"; fi
+  plantilla=$(campo .id); 
+  # Aprobarla es de la plataforma (en la vida real lo dice Meta), no del Administrador. En una corrida repetida puede estar ya aprobada.
+  [[ -n $plantilla ]] || { rosa GET /plantillas; plantilla=$(campo '[.[] | select(.nombre == "confirmacion" and .estado_meta != "aprobada") | .id][0]'); }
+  if [[ -n $plantilla ]]; then
+    EST=$(api -o /dev/null -w '%{http_code}' -X PATCH "$API/v1/empresas/$EMP/plantillas/$plantilla" -d '{"version":1,"estado_meta":"aprobada"}'); RES='{}'
+    [[ $EST == 200 ]] || fallo "aprobar la plantilla"
+  fi
   rosa POST "/marcas/$ESCUELA/recursos" '{"tipo":"ponente","nombre":"Ana","texto":"Docente del taller","tiene_permiso":true}'; [[ $EST == 201 || $EST == 409 ]] || fallo "la ponente"
   rosa POST /campanas "{\"producto_id\":\"$producto\",\"cuenta_anuncios_id\":\"$cuenta\",\"nombre\":\"Taller de precios\",\"frase\":\"Hola, quiero el taller\",\"plantilla_confirmacion\":\"confirmacion\"}"
   [[ $EST == 201 ]] || { fallo "la campaña"; return 0; }

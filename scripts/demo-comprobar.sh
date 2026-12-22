@@ -54,6 +54,8 @@ rosa GET "/marcas/$ESCUELA/recursos"; PONENTE=$(jq -r '[(if type == "array" then
 rosa POST "/campanas/$CAMPANA/generaciones" "{\"ponentes\":[\"$PONENTE\"],\"clave\":\"$(cat /proc/sys/kernel/random/uuid)\"}"
 TRABAJO=$(campo .id); hasta 60 "/campanas/$CAMPANA/generaciones/$TRABAJO" '.estado | IN("terminado", "fallido", "cancelado")'
 revisar "campañas: la IA simulada genera la landing" "$(es '.etapa == "listo"')"
+rosa GET /plantillas
+revisar "campañas: su plantilla de confirmación está aprobada" "$(es '[.[] | select(.nombre == "confirmacion" and .estado_meta == "aprobada")] | length == 1')"
 rosa GET /anuncios/cuentas; CUENTA=$(jq -r '[(if type == "array" then . else .datos end)[] | select(.nombre == "Cuenta de la demo") | .id][0] // empty' <<<"$RES")
 rosa GET "/anuncios/cuentas/$CUENTA/pixeles"
 revisar "campañas: la cuenta de anuncios lee sus píxeles del Meta simulado" "$(es '.datos | length >= 1')"
