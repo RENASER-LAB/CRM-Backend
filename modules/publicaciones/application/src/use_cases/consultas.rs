@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 /// Para leer: la empresa existe y el actor tiene `publicaciones:ver` en ella. Quien no es de la empresa la ve como
 /// inexistente; quien lo es pero su rol no tiene el permiso, sin permiso. Anota las negaciones con [`Acceso::registrar`]. Lo usan las
-/// consultas de publicaciones y las de pedidos: ver cómo va un pedido es lo mismo que ver publicaciones.
-async fn para_leer<E: EstadoDeEmpresa>(
+/// consultas de publicaciones, las de pedidos (ver cómo va un pedido es lo mismo que ver publicaciones) y la de imágenes.
+pub(super) async fn para_leer<E: EstadoDeEmpresa>(
     empresas: &E,
     actor: &Actor,
     empresa: EmpresaId,

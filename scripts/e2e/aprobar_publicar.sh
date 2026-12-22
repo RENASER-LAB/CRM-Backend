@@ -86,6 +86,16 @@ probar_aprobar_publicar() {
   esperar "Atención al cliente no programa (403)" 403 .error.codigo sin_permiso
   pedir_como "$ROSA" POST "/v1/empresas/$AJENA/publicaciones/$P1/aprobar" '{}'; esperar "la pieza por otra empresa (404)" 404
 
+  # Lo que usa la pantalla para aprobar: en qué cuentas puede salir y cómo se ve la imagen.
+  pedir_como "$COORDINACION" GET "$ruta/cuentas"
+  esperar "Coordinación ve la cuenta de TikTok y que solo admite feed" 200 \
+    ".cuentas[] | select(.id == \"$TT\") | [.conectada, .ubicaciones] | tostring" '[true,["feed"]]'
+  pedir_como "$BETO" GET "$ruta/cuentas"; esperar "Atención al cliente no ve las cuentas (403)" 403 .error.codigo sin_permiso
+  comprobar "la imagen de la lámina llega como imagen" "200 image/png nosniff" \
+    "$(curl -s -o target/e2e/lamina -w '%{http_code} %{content_type} %header{x-content-type-options}' -H "authorization: Bearer $COORDINACION" "$API$ruta/$P1/laminas/1/imagen")"
+  comprobar "la imagen no llega vacía" si "$([[ -s target/e2e/lamina ]] && echo si || echo no)"
+  pedir_como "" GET "$ruta/$P1/laminas/1/imagen"; esperar "la imagen sin sesión (401)" 401
+
   # Aceptación: 023-R5 — el flyer de Instagram trae cinco hashtags y en Facebook admite tres.
   pedir_como "$ROSA" PUT "$ruta/$P2/destinos" "{\"destinos\":[{\"canal_id\":\"$FB\",\"ubicacion\":\"feed\"}]}"
   esperar "Rosa elige Facebook para el flyer" 200 '.destinos | length' 1
@@ -99,6 +109,10 @@ probar_aprobar_publicar() {
   # Aceptación: 023-R10, 023-R2 — Rosa fija las tres redes y Coordinación aprueba con hora.
   pedir_como "$ROSA" PUT "$ruta/$P1/destinos" "{\"destinos\":[{\"canal_id\":\"$IG\",\"ubicacion\":\"feed\"},{\"canal_id\":\"$FB\",\"ubicacion\":\"feed\"},{\"canal_id\":\"$TT\",\"ubicacion\":\"feed\"}],\"programada_para\":\"$(hora_en 3)\"}"
   esperar "Rosa fija Instagram, Facebook y TikTok" 200 '.destinos | length' 3
+  # Aceptación: 023-R1 — Coordinación abrió la pieza antes de que sumaran TikTok: no aprueba lo que no vio.
+  local VISTOS; VISTOS=$(jq -c '[.destinos[] | select(.estado == "programada") | {id, programada_para}]' <<<"$CUERPO")
+  pedir_como "$COORDINACION" POST "$ruta/$P1/aprobar" "{\"vistos\":$(jq -c '.[:2]' <<<"$VISTOS")}"
+  esperar "aprobar sin haber visto una cuenta (409)" 409 .error.codigo destinos_cambiados
   # Aceptación: 023-R3 — devolver otra pieza: sin nota es 422; con nota queda con cambios.
   pedir_como "$ROSA" POST "$ruta/$P2/devolver" '{"nota":"  "}'; esperar "devolver sin nota (422)" 422 .error.campo nota
   pedir_como "$ROSA" POST "$ruta/$P2/devolver" '{"nota":"Cambia la foto de portada"}'
@@ -107,10 +121,10 @@ probar_aprobar_publicar() {
   esperar "la devolución cancela el destino de Facebook" 200 '.destinos[0].estado' cancelada
   local ID_APROBAR="e2e-aprobar-$RANDOM$RANDOM" hora_salida
   hora_salida=$(hora_en 5)
-  pedir_id "$COORDINACION" "$ID_APROBAR" "$ruta/$P1/aprobar" "{\"programada_para\":\"$hora_salida\"}"
-  esperar "Coordinación aprueba con hora" 200 .estado aprobada
+  pedir_id "$COORDINACION" "$ID_APROBAR" "$ruta/$P1/aprobar" "{\"programada_para\":\"$hora_salida\",\"vistos\":$VISTOS}"
+  esperar "Coordinación aprueba con hora lo que vio" 200 .estado aprobada
   # Aceptación: 023-R15 — el mismo pedido otra vez no aprueba de nuevo.
-  pedir_id "$COORDINACION" "$ID_APROBAR" "$ruta/$P1/aprobar" "{\"programada_para\":\"$hora_salida\"}"
+  pedir_id "$COORDINACION" "$ID_APROBAR" "$ruta/$P1/aprobar" "{\"programada_para\":\"$hora_salida\",\"vistos\":$VISTOS}"
   esperar "repetir la aprobación con el mismo x-request-id responde igual" 200 .estado aprobada
   comprobar "una sola revisión de la pieza aprobada" 1 "$(sql_empresa "$LOG" <<<"SELECT count(*) FROM publicaciones.publicacion_revisiones WHERE publicacion_id = '$P1';")"
 

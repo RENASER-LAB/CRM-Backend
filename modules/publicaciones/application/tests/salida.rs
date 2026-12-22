@@ -10,7 +10,7 @@ use kernel::{MarcaId, MarcasVisibles, Permiso};
 use publicaciones_application::ports::inbound::salida::{
     ComandosSalida, ConsultasSalida, DatosAprobacion, DestinoDeEntrada, ErrorSalida,
 };
-use publicaciones_application::ports::outbound::{DestinoId, ResultadoPublicacion};
+use publicaciones_application::ports::outbound::{DestinoId, DestinoVisto, ResultadoPublicacion};
 use publicaciones_application::use_cases::{
     ConfigPublicador, ModoPublicacion, Publicador, ResultadoPublicar, ServicioSalida,
 };
@@ -49,6 +49,7 @@ async fn aprobar_deja_la_revision_los_destinos_con_su_hora_y_la_auditoria() {
             DatosAprobacion {
                 programada_para: Some(hora),
                 quitar: vec![],
+                vistos: None,
             },
         )
         .await
@@ -181,6 +182,7 @@ async fn una_hora_pasada_no_se_acepta() {
             DatosAprobacion {
                 programada_para: Some(ahora() - Duration::seconds(1)),
                 quitar: vec![],
+                vistos: None,
             },
         )
         .await
@@ -270,6 +272,7 @@ async fn fijar_destinos_valida_canal_y_ubicacion_y_solo_antes_de_aprobar() {
             PUB,
             vec![pedido(CANAL_TT, "historia")],
             None,
+            None,
         )
         .await
         .unwrap_err();
@@ -281,7 +284,14 @@ async fn fijar_destinos_valida_canal_y_ubicacion_y_solo_antes_de_aprobar() {
         }])
     );
     let e = s
-        .fijar_destinos(&marketing(), EMPRESA, PUB, vec![pedido(CANAL_IG, "story")], None)
+        .fijar_destinos(
+            &marketing(),
+            EMPRESA,
+            PUB,
+            vec![pedido(CANAL_IG, "story")],
+            None,
+            None,
+        )
         .await
         .unwrap_err();
     assert!(matches!(
@@ -302,6 +312,7 @@ async fn fijar_destinos_valida_canal_y_ubicacion_y_solo_antes_de_aprobar() {
                 pedido(CANAL_TT, "feed"),
             ],
             None,
+            None,
         )
         .await
         .unwrap();
@@ -310,10 +321,75 @@ async fn fijar_destinos_valida_canal_y_ubicacion_y_solo_antes_de_aprobar() {
     let mut aprobada = pieza("carrusel");
     aprobada.estado = Estado::Aprobada;
     let e = servicio(&AlmacenFalso::con(aprobada))
-        .fijar_destinos(&marketing(), EMPRESA, PUB, vec![pedido(CANAL_IG, "feed")], None)
+        .fijar_destinos(
+            &marketing(),
+            EMPRESA,
+            PUB,
+            vec![pedido(CANAL_IG, "feed")],
+            None,
+            None,
+        )
         .await
         .unwrap_err();
     assert_eq!(e, ErrorSalida::EstadoDePublicacion("aprobada"));
+}
+
+// Aceptación: 023-R1
+#[tokio::test]
+async fn no_se_aprueba_ni_se_reemplaza_lo_que_la_persona_no_vio() {
+    let mut p = pieza("carrusel");
+    p.destinos = vec![
+        destino(1, EstadoDestino::Programada),
+        destino(2, EstadoDestino::Programada),
+        destino(3, EstadoDestino::Cancelada),
+    ];
+    let visto = |n: usize| DestinoVisto {
+        id: p.destinos[n].id,
+        programada_para: p.destinos[0].programada_para.unwrap(),
+    };
+    let otra_hora = DestinoVisto {
+        programada_para: visto(1).programada_para + Duration::microseconds(1),
+        ..visto(1)
+    };
+    let al_dia = vec![visto(1), visto(0)];
+    for (que, vistos) in [
+        ("no vio ninguno", vec![]),
+        ("le falta uno", vec![visto(0)]),
+        ("repite uno en vez del que falta", vec![visto(0), visto(0)]),
+        ("uno cambió de hora", vec![visto(0), otra_hora]),
+        (
+            "vio uno que ya está cancelado",
+            vec![visto(0), visto(1), visto(2)],
+        ),
+    ] {
+        let almacen = AlmacenFalso::con(p.clone());
+        let s = servicio(&almacen);
+        let datos = DatosAprobacion {
+            vistos: Some(vistos.clone()),
+            ..DatosAprobacion::default()
+        };
+        let e = s.aprobar(&coordinacion(), EMPRESA, PUB, datos).await.unwrap_err();
+        assert_eq!(e, ErrorSalida::DestinosCambiados, "aprobar: {que}");
+        let e = s
+            .fijar_destinos(&marketing(), EMPRESA, PUB, vec![], None, Some(vistos))
+            .await
+            .unwrap_err();
+        assert_eq!(e, ErrorSalida::DestinosCambiados, "fijar: {que}");
+        let g = almacen.0.lock().unwrap();
+        assert_eq!(g.piezas[&PUB], p, "{que}: no cambia nada");
+        assert!(g.auditoria.is_empty() && g.revisiones.is_empty(), "{que}");
+    }
+    // Al día, en otro orden y quitando uno de los que vio: se aprueba.
+    let datos = DatosAprobacion {
+        quitar: vec![p.destinos[1].id],
+        vistos: Some(al_dia),
+        ..DatosAprobacion::default()
+    };
+    let r = servicio(&AlmacenFalso::con(p))
+        .aprobar(&coordinacion(), EMPRESA, PUB, datos)
+        .await
+        .unwrap();
+    assert_eq!(r.estado, Estado::Aprobada);
 }
 
 // Aceptación: 023-R14

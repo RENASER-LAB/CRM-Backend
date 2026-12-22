@@ -8,8 +8,8 @@ use super::decision::{destinos_para_salir, pieza_visible, resultado};
 use super::servicio::{AlmacenSalida, ServicioSalida};
 use crate::ports::inbound::salida::{DestinoDeEntrada, ErrorSalida, ResultadoSalida};
 use crate::ports::outbound::{
-    DestinoGuardado, DestinoId, DestinoPedido, ErrorDestinos, EstadoDeEmpresa, FijarDestinos, LeerCanales,
-    LeerMarcasVisibles, Movimiento, PublicacionId, Reloj,
+    DestinoGuardado, DestinoId, DestinoPedido, DestinoVisto, ErrorDestinos, EstadoDeEmpresa, FijarDestinos,
+    LeerCanales, LeerMarcasVisibles, Movimiento, PublicacionId, Reloj,
 };
 use kernel::{Actor, Autor, EmpresaId, Permiso};
 use publicaciones_domain::{Estado, EstadoDestino, Falta, Ubicacion, validar_destino};
@@ -27,6 +27,7 @@ fn de_destinos(e: ErrorDestinos) -> ErrorSalida {
     match e {
         ErrorDestinos::EstadoDePublicacion(estado) => ErrorSalida::EstadoDePublicacion(estado),
         ErrorDestinos::Cambiado => ErrorSalida::EstadoDeDestino("cambiado"),
+        ErrorDestinos::DestinosCambiados => ErrorSalida::DestinosCambiados,
         ErrorDestinos::Almacen(a) => ErrorSalida::Almacen(a),
     }
 }
@@ -66,7 +67,8 @@ fn leer_pedidos(entrada: Vec<DestinoDeEntrada>) -> Result<Vec<DestinoPedido>, Er
 }
 
 /// Fija los destinos y la hora mientras la publicación espera (por aprobar o con cambios). Cada canal tiene que existir, estar
-/// conectado, servir a la marca y admitir la ubicación (023-R5); si algo falta, 422 con todo lo que falta y no se escribe nada.
+/// conectado, servir a la marca y admitir la ubicación (023-R5); si algo falta, 422 con todo lo que falta y no se escribe nada. Con
+/// `vistos`, el almacén comprueba con la publicación bloqueada que nadie los cambió desde que se abrieron.
 pub(super) async fn fijar<A, E, C, V, R>(
     s: &ServicioSalida<A, E, C, V, R>,
     actor: &Actor,
@@ -74,6 +76,7 @@ pub(super) async fn fijar<A, E, C, V, R>(
     publicacion: PublicacionId,
     entrada: Vec<DestinoDeEntrada>,
     programada_para: Option<OffsetDateTime>,
+    vistos: Option<Vec<DestinoVisto>>,
 ) -> Result<ResultadoSalida, ErrorSalida>
 where
     A: AlmacenSalida,
@@ -124,6 +127,7 @@ where
             publicacion,
             destinos: pedidos,
             programada_para: hora,
+            vistos,
             auditoria,
         })
         .await

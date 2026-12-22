@@ -4,13 +4,46 @@
 
 use kernel::{CanalId, Limite};
 use publicaciones_application::ports::inbound::salida::{
-    DatosAprobacion, DestinoDeEntrada, ReglasAprobacion, ResultadoSalida, SalidaConMotivo,
+    CuentaVista, DatosAprobacion, DestinoDeEntrada, ReglasAprobacion, ResultadoSalida, SalidaConMotivo,
 };
-use publicaciones_application::ports::inbound::salida::{DestinoId, FilaCalendario, MetricaVista};
+use publicaciones_application::ports::inbound::salida::{
+    DestinoId, DestinoVisto, FilaCalendario, MetricaVista,
+};
 use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
+
+/// Una cuenta donde puede salir una publicación.
+#[derive(Serialize)]
+pub struct CuentaDto {
+    id: Uuid,
+    marca_id: Option<Uuid>,
+    plataforma: &'static str,
+    nombre: String,
+    conectada: bool,
+    ubicaciones: Vec<&'static str>,
+}
+
+impl From<CuentaVista> for CuentaDto {
+    /// Pasa la vista a la respuesta: la red y las ubicaciones, como su texto.
+    fn from(c: CuentaVista) -> Self {
+        Self {
+            id: c.id.valor(),
+            marca_id: c.marca.map(|m| m.valor()),
+            plataforma: c.red.como_texto(),
+            nombre: c.nombre,
+            conectada: c.conectada,
+            ubicaciones: c.ubicaciones.into_iter().map(|u| u.como_texto()).collect(),
+        }
+    }
+}
+
+/// `{ "cuentas": [...] }`.
+#[derive(Serialize)]
+pub struct CuentasDto {
+    pub cuentas: Vec<CuentaDto>,
+}
 
 /// Un destino pedido.
 #[derive(Deserialize)]
@@ -20,18 +53,46 @@ pub struct DestinoEntradaDto {
     pub ubicacion: String,
 }
 
-/// `PUT …/destinos`: los destinos y la hora de salida (sin ella, ahora).
+/// Un destino programado que la pantalla mostraba, con la hora que le dio la API.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DestinoVistoDto {
+    pub id: Uuid,
+    #[serde(with = "time::serde::rfc3339")]
+    pub programada_para: OffsetDateTime,
+}
+
+/// Pasa lo que vio la persona al caso de uso; lo comparten fijar destinos y aprobar.
+fn a_vistos(vistos: Option<Vec<DestinoVistoDto>>) -> Option<Vec<DestinoVisto>> {
+    vistos.map(|v| {
+        v.into_iter()
+            .map(|d| DestinoVisto {
+                id: DestinoId::desde(d.id),
+                programada_para: d.programada_para,
+            })
+            .collect()
+    })
+}
+
+/// `PUT …/destinos`: los destinos, la hora de salida (sin ella, ahora) y lo que estaba a la vista, opcional.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DestinosDto {
     pub destinos: Vec<DestinoEntradaDto>,
     #[serde(default, with = "time::serde::rfc3339::option")]
     pub programada_para: Option<OffsetDateTime>,
+    pub vistos: Option<Vec<DestinoVistoDto>>,
 }
 
 impl DestinosDto {
-    /// Convierte los canales y la hora para el caso de uso que fija los destinos.
-    pub fn a_entrada(self) -> (Vec<DestinoDeEntrada>, Option<OffsetDateTime>) {
+    /// Convierte los canales, la hora y lo visto para el caso de uso que fija los destinos.
+    pub fn a_entrada(
+        self,
+    ) -> (
+        Vec<DestinoDeEntrada>,
+        Option<OffsetDateTime>,
+        Option<Vec<DestinoVisto>>,
+    ) {
         let destinos = self
             .destinos
             .into_iter()
@@ -40,11 +101,11 @@ impl DestinosDto {
                 ubicacion: d.ubicacion,
             })
             .collect();
-        (destinos, self.programada_para)
+        (destinos, self.programada_para, a_vistos(self.vistos))
     }
 }
 
-/// `POST …/aprobar`: otra hora y los destinos que se quitan, los dos opcionales.
+/// `POST …/aprobar`: otra hora, los destinos que se quitan y lo que estaba a la vista, todo opcional.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AprobarDto {
@@ -52,14 +113,16 @@ pub struct AprobarDto {
     pub programada_para: Option<OffsetDateTime>,
     #[serde(default)]
     pub quitar: Vec<Uuid>,
+    pub vistos: Option<Vec<DestinoVistoDto>>,
 }
 
 impl From<AprobarDto> for DatosAprobacion {
-    /// Envía a la aprobación la hora elegida y los identificadores que se deben quitar.
+    /// Envía a la aprobación la hora elegida, los identificadores que se deben quitar y lo que se vio.
     fn from(d: AprobarDto) -> Self {
         Self {
             programada_para: d.programada_para,
             quitar: d.quitar.into_iter().map(DestinoId::desde).collect(),
+            vistos: a_vistos(d.vistos),
         }
     }
 }

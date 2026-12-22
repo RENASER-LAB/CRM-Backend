@@ -784,6 +784,7 @@ dependencies = [
  "anuncios-application",
  "anuncios-inbound",
  "anuncios-outbound",
+ "archivos-api",
  "archivos-application",
  "archivos-outbound",
  "axum",

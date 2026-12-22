@@ -43,6 +43,17 @@ impl<C: ConsultaCanales> LeerCanales for CanalesDeChats<C> {
     async fn canal(&self, empresa: EmpresaId, canal: CanalId) -> Result<Option<CanalDeSalida>, ErrorAlmacen> {
         Ok(self.0.canal(empresa, canal).await?.map(a_salida))
     }
+
+    /// Pregunta [`ConsultaCanales::de_empresa`].
+    async fn de_empresa(&self, empresa: EmpresaId) -> Result<Vec<CanalDeSalida>, ErrorAlmacen> {
+        Ok(self
+            .0
+            .de_empresa(empresa)
+            .await?
+            .into_iter()
+            .map(a_salida)
+            .collect())
+    }
 }
 
 impl<E: ConsultaEmpresas> ZonaDeEmpresa for EmpresasActivas<E> {

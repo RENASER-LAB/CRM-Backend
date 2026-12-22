@@ -8,8 +8,9 @@ use crate::ports::inbound::salida::{
     ComandosSalida, DatosAprobacion, DestinoDeEntrada, ErrorSalida, ResultadoSalida,
 };
 use crate::ports::outbound::{
-    CargarReglaRed, CargarSalida, ComandoRepetido, DecidirPublicacion, DestinoId, EstadoDeEmpresa,
-    GuardarDestinos, GuardarReglasAprobacion, LeerCanales, LeerMarcasVisibles, PublicacionId, Reloj,
+    CargarReglaRed, CargarSalida, ComandoRepetido, DecidirPublicacion, DestinoId, DestinoVisto,
+    EstadoDeEmpresa, GuardarDestinos, GuardarReglasAprobacion, LeerCanales, LeerMarcasVisibles,
+    PublicacionId, Reloj,
 };
 use kernel::{Actor, EmpresaId};
 use publicaciones_domain::ReglasAprobacion;
@@ -115,8 +116,18 @@ where
         publicacion: PublicacionId,
         pedidos: Vec<DestinoDeEntrada>,
         programada_para: Option<OffsetDateTime>,
+        vistos: Option<Vec<DestinoVisto>>,
     ) -> Result<ResultadoSalida, ErrorSalida> {
-        destinos::fijar(self, actor, empresa, publicacion, pedidos, programada_para).await
+        destinos::fijar(
+            self,
+            actor,
+            empresa,
+            publicacion,
+            pedidos,
+            programada_para,
+            vistos,
+        )
+        .await
     }
 
     /// Ver [`destinos::cancelar`].

@@ -212,6 +212,9 @@ impl GuardarDestinos for AlmacenFalso {
     async fn fijar(&self, f: FijarDestinos) -> Result<Vec<DestinoGuardado>, ErrorDestinos> {
         let mut e = self.0.lock().unwrap();
         let mut pieza = e.piezas[&f.publicacion].clone();
+        if !vistos_coinciden(f.vistos.as_deref(), &pieza.destinos) {
+            return Err(ErrorDestinos::DestinosCambiados);
+        }
         pieza.destinos = f
             .destinos
             .iter()
@@ -365,6 +368,14 @@ impl LeerCanales for CanalesFalsos {
         Ok((empresa == EMPRESA)
             .then(|| self.0.lock().unwrap().get(&id).cloned())
             .flatten())
+    }
+
+    /// Todas las cuentas de la empresa de prueba, en un orden fijo.
+    async fn de_empresa(&self, empresa: EmpresaId) -> Result<Vec<CanalDeSalida>, ErrorAlmacen> {
+        let mut todas: Vec<_> = self.0.lock().unwrap().values().cloned().collect();
+        todas.retain(|_| empresa == EMPRESA);
+        todas.sort_by_key(|c| c.id.valor());
+        Ok(todas)
     }
 }
 

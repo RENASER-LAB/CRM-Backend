@@ -314,6 +314,24 @@ impl ConsultaCanales for LecturaChatsPg {
             .collect()
     }
 
+    /// Los canales de la empresa con [`SQL_CANALES`], sin filtro: UNA sentencia en una transacción fijada a la empresa.
+    async fn de_empresa(&self, empresa: EmpresaId) -> Result<Vec<CanalPublico>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let filas: Vec<FilaCanal> = sqlx::query_as(SQL_CANALES)
+            .bind(empresa.valor())
+            .bind(None::<&str>)
+            .bind(None::<uuid::Uuid>)
+            .bind(TOPE_DE_CANALES as i64)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        filas
+            .into_iter()
+            .map(|f| f.a_vista().map(CanalVista::a_publico))
+            .collect()
+    }
+
     /// Un canal con [`SQL_CANAL`]; `None` si no es de la empresa.
     async fn canal(&self, empresa: EmpresaId, canal: CanalId) -> Result<Option<CanalPublico>, ErrorAlmacen> {
         let mut tx = transaccion_de(&self.pool, empresa).await?;

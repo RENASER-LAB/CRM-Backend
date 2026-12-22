@@ -1615,6 +1615,96 @@
         }
       }
     },
+    "/v1/empresas/{empresa_id}/publicaciones/{publicacion_id}/laminas/{orden}/imagen": {
+      "get": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "verImagenDeLamina",
+        "summary": "Entrega la imagen de una lámina",
+        "description": "Pide `publicaciones:ver`. La respuesta lleva el `Content-Type` real de la imagen, `X-Content-Type-Options: nosniff` y `Cache-Control: private, no-store`. Es 404 si la publicación no existe o es de una marca que la persona no ve, si no tiene esa lámina o si su imagen todavía no está.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/PublicacionId"
+          },
+          {
+            "name": "orden",
+            "in": "path",
+            "required": true,
+            "description": "El número de la lámina, desde 1 (`laminas[].orden`).",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La imagen.",
+            "headers": {
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
     "/v1/empresas/{id}/auditoria": {
       "get": {
         "tags": [
@@ -8480,7 +8570,7 @@
         ],
         "operationId": "fijarDestinos",
         "summary": "Fija dónde y cuándo sale",
-        "description": "Pide `publicaciones:programar` (spec 023, P2-A). Solo mientras la publicación está `por_aprobar` o `con_cambios`: los destinos pedidos quedan `programada` a la hora dada (sin hora, ahora; nunca en el pasado) y los programados que no se piden, `cancelada`. Cada canal tiene que ser de la empresa, estar conectado, servir a la marca y admitir la ubicación (Instagram y Facebook: feed e historia; TikTok: feed). Lo que falta es 422 `no_puede_salir`; otro estado, 409.",
+        "description": "Pide `publicaciones:programar` (spec 023, P2-A). Solo mientras la publicación está `por_aprobar` o `con_cambios`: los destinos pedidos quedan `programada` a la hora dada (sin hora, ahora; nunca en el pasado) y los programados que no se piden, `cancelada`. Cada canal tiene que ser de la empresa, estar conectado, servir a la marca y admitir la ubicación (Instagram y Facebook: feed e historia; TikTok: feed). Lo que falta es 422 `no_puede_salir`; otro estado, 409. Con `vistos`, si otra persona los cambió desde que se abrieron: 409 `destinos_cambiados`, y no se guarda nada.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -8550,7 +8640,7 @@
         ],
         "operationId": "aprobarPublicacion",
         "summary": "Aprueba una publicación",
-        "description": "Pide `publicaciones:aprobar` (Coordinación de marketing y Administrador). Solo lo `por_aprobar` (otro estado: 409 `estado_no_lo_permite`; si otra decisión llegó antes: 409 `ya_decidida`; si cambiaron los destinos durante la decisión: 409 `destinos_cambiados`). Puede cambiar la hora y quitar destinos, no sumar canales. Deja la revisión `aprobada` y los destinos programados; si algo falta para salir, 422 `no_puede_salir` con todo lo que falta y no cambia nada. Repetir el mismo `x-request-id` no aprueba otra vez.",
+        "description": "Pide `publicaciones:aprobar` (Coordinación de marketing y Administrador). Solo lo `por_aprobar` (otro estado: 409 `estado_no_lo_permite`; si otra decisión llegó antes: 409 `ya_decidida`; si cambiaron los destinos durante la decisión, o ya no son los de `vistos`: 409 `destinos_cambiados`). Puede cambiar la hora y quitar destinos, no sumar canales. Deja la revisión `aprobada` y los destinos programados; si algo falta para salir, 422 `no_puede_salir` con todo lo que falta y no cambia nada. Repetir el mismo `x-request-id` no aprueba otra vez.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"
@@ -9040,6 +9130,51 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Salida"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
+    "/v1/empresas/{empresa_id}/publicaciones/cuentas": {
+      "get": {
+        "tags": [
+          "Publicaciones"
+        ],
+        "operationId": "cuentasParaPublicar",
+        "summary": "Dónde puede salir una publicación",
+        "description": "Pide `publicaciones:ver`. Las cuentas de Facebook, Instagram y TikTok de las marcas que ve la persona y las que sirven a toda la empresa, por plataforma y nombre, conectadas o no. `ubicaciones` dice dónde puede aparecer una pieza en esa red: es lo que admite `PUT …/destinos`. No trae el id de la cuenta en la red ni su autorización; eso es de `GET …/canales`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las cuentas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CuentasParaPublicar"
                 }
               }
             }
@@ -20249,6 +20384,13 @@
             "type": "string",
             "format": "date-time",
             "description": "Sin ella, ahora."
+          },
+          "vistos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DestinoVisto"
+            },
+            "description": "Todos los destinos `programada` que se tenían a la vista, en cualquier orden. Si ya no son esos, o cambió su hora: 409 `destinos_cambiados`. Sin este campo no se comprueba."
           }
         }
       },
@@ -20268,6 +20410,13 @@
               "format": "uuid"
             },
             "description": "Destinos que no saldrán."
+          },
+          "vistos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DestinoVisto"
+            },
+            "description": "Todos los destinos `programada` que se tenían a la vista, en cualquier orden. Si ya no son esos, o cambió su hora: 409 `destinos_cambiados`. Sin este campo no se comprueba."
           }
         }
       },
@@ -22152,6 +22301,91 @@
           "version": {
             "type": "integer",
             "description": "0 si la marca aún no tiene perfil."
+          }
+        }
+      },
+      "CuentasParaPublicar": {
+        "type": "object",
+        "required": [
+          "cuentas"
+        ],
+        "properties": {
+          "cuentas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CuentaParaPublicar"
+            }
+          }
+        }
+      },
+      "CuentaParaPublicar": {
+        "type": "object",
+        "required": [
+          "id",
+          "marca_id",
+          "plataforma",
+          "nombre",
+          "conectada",
+          "ubicaciones"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "El `canal_id` de `PUT …/destinos`."
+          },
+          "marca_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Vacío si sirve a toda la empresa."
+          },
+          "plataforma": {
+            "type": "string",
+            "enum": [
+              "facebook",
+              "instagram",
+              "tiktok"
+            ]
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "conectada": {
+            "type": "boolean",
+            "description": "Solo se puede publicar en una cuenta conectada."
+          },
+          "ubicaciones": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "feed",
+                "historia",
+                "reel"
+              ]
+            }
+          }
+        }
+      },
+      "DestinoVisto": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "programada_para"
+        ],
+        "description": "Un destino `programada` que la pantalla mostraba. La hora va igual que la dio la API, sin recortarla.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programada_para": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

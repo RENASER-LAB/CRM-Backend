@@ -5,11 +5,13 @@
 
 use crate::ports::outbound::{DestinoGuardado, SalidaVista};
 /// Identificadores y vistas del contrato que los handlers reciben sin importar los puertos de escritura.
-pub use crate::ports::outbound::{DestinoId, FilaCalendario, MetricaVista, PublicacionId};
-use kernel::{Actor, CanalId, EmpresaId, ErrorAlmacen, Limite};
+pub use crate::ports::outbound::{DestinoId, DestinoVisto, FilaCalendario, MetricaVista, PublicacionId};
+use kernel::{Actor, CanalId, EmpresaId, ErrorAlmacen, Limite, MarcaId};
 use publicaciones_domain::{Estado, Falta};
 /// Las reglas y el motivo de aprobación viajan tal como los da el dominio; el adaptador de entrada los nombra desde aquí.
 pub use publicaciones_domain::{MotivoAprobacion, ReglasAprobacion};
+/// La red y dónde aparece una pieza en ella, tal como los da el dominio.
+pub use publicaciones_domain::{Plataforma, Ubicacion};
 use std::future::Future;
 use time::OffsetDateTime;
 
@@ -22,10 +24,12 @@ pub struct ResultadoSalida {
 }
 
 /// Lo que pide quien aprueba (P2-A): otra hora para todos los destinos y los que se quitan. Sin hora, la que ya tenían.
+/// `vistos` es lo programado que tenía a la vista: si ya no es eso, no se aprueba.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DatosAprobacion {
     pub programada_para: Option<OffsetDateTime>,
     pub quitar: Vec<DestinoId>,
+    pub vistos: Option<Vec<DestinoVisto>>,
 }
 
 /// Un destino tal como llega de fuera: el canal y la ubicación como texto (el caso de uso la valida).
@@ -103,7 +107,8 @@ pub trait ComandosSalida: Send + Sync {
         programada_para: Option<OffsetDateTime>,
     ) -> impl Future<Output = Result<ResultadoSalida, ErrorSalida>> + Send;
 
-    /// Fija los destinos y la hora antes de aprobar (`publicaciones:programar`, P2-A); sin hora, ahora.
+    /// Fija los destinos y la hora antes de aprobar (`publicaciones:programar`, P2-A); sin hora, ahora. Con `vistos`, solo si nadie
+    /// los cambió desde que se abrieron.
     fn fijar_destinos(
         &self,
         actor: &Actor,
@@ -111,6 +116,7 @@ pub trait ComandosSalida: Send + Sync {
         publicacion: PublicacionId,
         destinos: Vec<DestinoDeEntrada>,
         programada_para: Option<OffsetDateTime>,
+        vistos: Option<Vec<DestinoVisto>>,
     ) -> impl Future<Output = Result<ResultadoSalida, ErrorSalida>> + Send;
 
     /// Cancela un destino que aún no salió (`publicaciones:programar`).
@@ -158,11 +164,31 @@ pub struct SalidaConMotivo {
     pub zona_horaria: String,
 }
 
+/// Una cuenta donde puede salir una publicación, con lo justo para elegirla: sin su id en la red ni su autorización.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CuentaVista {
+    pub id: CanalId,
+    /// La marca a la que sirve; vacío si sirve a toda la empresa.
+    pub marca: Option<MarcaId>,
+    pub red: Plataforma,
+    pub nombre: String,
+    pub conectada: bool,
+    /// Dónde puede aparecer en esa red.
+    pub ubicaciones: Vec<Ubicacion>,
+}
+
 /// Tope del rango del calendario: una semana (023-R20).
 pub const DIAS_DE_CALENDARIO: i64 = 7;
 
 /// Las consultas de aprobar y publicar (`publicaciones:ver`).
 pub trait ConsultasSalida: Send + Sync {
+    /// Las cuentas donde puede salir una publicación: las de las marcas que ve la persona y las de toda la empresa.
+    fn cuentas(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+    ) -> impl Future<Output = Result<Vec<CuentaVista>, ErrorSalida>> + Send;
+
     /// La salida de una publicación.
     fn salida(
         &self,

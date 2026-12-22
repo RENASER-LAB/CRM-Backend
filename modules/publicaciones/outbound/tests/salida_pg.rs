@@ -76,6 +76,7 @@ async fn escenario(
                 ubicacion: Ubicacion::Feed,
             }],
             programada_para: hora,
+            vistos: None,
             auditoria: evento(e, "fijar_destinos", p.valor()),
         })
         .await
@@ -167,6 +168,7 @@ async fn dos_copias_del_mismo_pedido_de_destinos_dejan_un_solo_cambio() {
             ubicacion: Ubicacion::Historia,
         }],
         programada_para: hora,
+        vistos: None,
         auditoria: evento(e, "fijar_destinos", p.valor()),
     };
     let (a, b) = tokio::join!(
@@ -255,6 +257,7 @@ async fn no_libera_un_destino_que_no_se_valido() {
                 ubicacion: Ubicacion::Feed,
             }],
             programada_para: hora,
+            vistos: None,
             auditoria: evento(e, "fijar_destinos", p.valor()),
         })
         .await
@@ -362,6 +365,7 @@ async fn un_destino_es_unico_y_volver_a_pedirlo_reutiliza_su_fila() {
         publicacion: p,
         destinos,
         programada_para: hora,
+        vistos: None,
         auditoria: evento(e, "fijar_destinos", p.valor()),
     };
     let historia = DestinoPedido {
@@ -383,6 +387,54 @@ async fn un_destino_es_unico_y_volver_a_pedirlo_reutiliza_su_fila() {
     assert!(d.iter().all(|x| x.estado == EstadoDestino::Programada));
 }
 
+// Aceptación: 023-R1
+#[tokio::test]
+async fn fijar_no_pisa_la_hora_que_otra_persona_cambio_aunque_la_fila_sea_la_misma() {
+    let Some(pool) = pool_migrado().await else { return };
+    let hora = OffsetDateTime::now_utc() + time::Duration::hours(2);
+    let (e, p, c, abiertos) = escenario(&pool, hora).await;
+    let escritura = EscrituraSalidaPg::nuevo(pool.clone());
+    let visto = |d: &DestinoGuardado| DestinoVisto {
+        id: d.id,
+        programada_para: d.programada_para.unwrap(),
+    };
+    let fijar = |mas: i64, vistos: Option<Vec<DestinoVisto>>| FijarDestinos {
+        empresa: e,
+        publicacion: p,
+        destinos: vec![DestinoPedido {
+            canal: c,
+            ubicacion: Ubicacion::Feed,
+        }],
+        programada_para: hora + time::Duration::hours(mas),
+        vistos,
+        auditoria: evento(e, "fijar_destinos", p.valor()),
+    };
+    // Dos personas abren lo mismo y guardan a la vez: queda solo lo de una.
+    let vistos = Some(vec![visto(&abiertos[0])]);
+    let (a, b) = tokio::join!(
+        escritura.fijar(fijar(1, vistos.clone())),
+        escritura.fijar(fijar(2, vistos.clone()))
+    );
+    let (gano, perdio) = if a.is_ok() { (a, b) } else { (b, a) };
+    let gano = gano.unwrap();
+    assert_eq!(perdio.unwrap_err(), ErrorDestinos::DestinosCambiados);
+    assert_eq!(
+        gano[0].id, abiertos[0].id,
+        "la fila es la misma: el id no avisa del cambio"
+    );
+    let guardada = escritura.pieza(e, p).await.unwrap().unwrap();
+    assert_eq!(guardada.destinos, gano, "lo que perdió no dejó nada");
+    // Con lo que hay ahora sí, y repetir el mismo pedido responde lo mismo aunque ya cambió.
+    let ahora = fijar(3, Some(vec![visto(&gano[0])]));
+    let primera = con_id_de_pedido("vistos".into(), escritura.fijar(ahora.clone()))
+        .await
+        .unwrap();
+    let repetida = con_id_de_pedido("vistos".into(), escritura.fijar(ahora))
+        .await
+        .unwrap();
+    assert_eq!(repetida, primera);
+}
+
 // Seguridad: 023-R21 — un destino no apunta al canal de otra empresa (clave foránea compuesta).
 #[tokio::test]
 async fn un_destino_no_usa_el_canal_de_otra_empresa() {
@@ -400,6 +452,7 @@ async fn un_destino_no_usa_el_canal_de_otra_empresa() {
                 ubicacion: Ubicacion::Feed,
             }],
             programada_para: hora,
+            vistos: None,
             auditoria: evento(e, "fijar_destinos", p.valor()),
         })
         .await;
