@@ -352,8 +352,10 @@ async fn la_politica_propias_solo_deja_leer_las_marcas_de_la_persona() {
     let Some((app, pool)) = app().await else { return };
     let a = equipo(&app).await;
     let otra = agregar(&app, &a.e.empresa, &correo("beto"), "Atención al cliente").await;
-    asignar(&app, &a.e.admin, &a.e.empresa, &a.e.marketing_id, &[&a.e.marca]).await;
-    asignar(&app, &a.e.admin, &a.e.empresa, &otra, &[&a.marca2]).await;
+    for (persona, marca) in [(&a.e.marketing_id, &a.e.marca), (&otra, &a.marca2)] {
+        let (s, c) = asignar(&app, &a.e.admin, &a.e.empresa, persona, &[marca]).await;
+        assert_eq!(s, StatusCode::OK, "{c}");
+    }
     let mut tx = pool.begin().await.unwrap();
     sqlx::query("SELECT set_config('app.usuario_id', $1, true)")
         .bind(&a.e.marketing_id)
