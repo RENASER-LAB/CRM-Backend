@@ -13,8 +13,8 @@ pub use canales::{CanalDeSalida, LeerCanales, ZonaDeEmpresa};
 pub use cola::{ColaSalidas, DestinoPorMedir, DestinoReclamado, IntentoNuevo, PiezaParaPublicar, Registro};
 pub use escritura::{
     Aprobacion, CargarSalida, ComandoRepetido, DecidirPublicacion, DestinoGuardado, DestinoPedido,
-    Devolucion, ErrorDecidir, ErrorDestinos, FijarDestinos, GuardarDestinos, GuardarReglasAprobacion,
-    Movimiento, PiezaParaDecidir, RevisionNueva,
+    DestinoVisto, Devolucion, ErrorDecidir, ErrorDestinos, FijarDestinos, GuardarDestinos,
+    GuardarReglasAprobacion, Movimiento, PiezaParaDecidir, RevisionNueva, vistos_coinciden,
 };
 pub use lectura::{
     FilaCalendario, LeerSalidas, MetricaVista, ReglasGuardadas, RevisionVista, SalidaVista, VistaDestino,

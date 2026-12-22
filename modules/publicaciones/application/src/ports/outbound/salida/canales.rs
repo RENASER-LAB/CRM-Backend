@@ -28,7 +28,7 @@ impl CanalDeSalida {
     }
 }
 
-/// Leer un canal de la empresa.
+/// Leer los canales de la empresa.
 pub trait LeerCanales: Send + Sync {
     /// El canal, o `None` si no existe en esa empresa (el de otra tampoco se ve).
     fn canal(
@@ -36,6 +36,12 @@ pub trait LeerCanales: Send + Sync {
         empresa: EmpresaId,
         canal: CanalId,
     ) -> impl Future<Output = Result<Option<CanalDeSalida>, ErrorAlmacen>> + Send;
+
+    /// Todos los de la empresa, por plataforma y nombre.
+    fn de_empresa(
+        &self,
+        empresa: EmpresaId,
+    ) -> impl Future<Output = Result<Vec<CanalDeSalida>, ErrorAlmacen>> + Send;
 }
 
 /// La zona horaria de la empresa (`America/Lima` si no dice otra): en ella se muestran las horas de salida (023-R18).

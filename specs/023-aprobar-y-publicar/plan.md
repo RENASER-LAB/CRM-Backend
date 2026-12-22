@@ -140,8 +140,8 @@ Se suman **al final** de `kernel::Permiso` (así no se mueve ninguno existente; 
 ## 8. Rutas (bajo `/v1/empresas/{empresa_id}/…`, con sesión; errores por `ErrorHttp`; el cuerpo, con `JsonValido`)
 | Método y ruta | Qué hace | Permiso | Respuestas |
 |---|---|---|---|
-| `PUT …/publicaciones/{id}/destinos` | fija los destinos `[{canal_id, ubicacion}]` y la hora (sin hora = ahora); reemplaza los que no han salido (P2-A, P6-A) | programar | 200 con los destinos; 404; 409 si no está `por_aprobar` ni `con_cambios`; 422 |
-| `POST …/publicaciones/{id}/aprobar` | aprueba con `{programada_para?, quitar?}` | aprobar | 200 `{estado, destinos}`; 404; 409 (`ya_decidida` o `destinos_cambiados`); 422 (con la lista de faltas) |
+| `PUT …/publicaciones/{id}/destinos` | fija los destinos `[{canal_id, ubicacion}]` y la hora (sin hora = ahora); con `vistos?`, solo si nadie los cambió; reemplaza los que no han salido (P2-A, P6-A) | programar | 200 con los destinos; 404; 409 si no está `por_aprobar` ni `con_cambios`; 422 |
+| `POST …/publicaciones/{id}/aprobar` | aprueba con `{programada_para?, quitar?, vistos?}` | aprobar | 200 `{estado, destinos}`; 404; 409 (`ya_decidida` o `destinos_cambiados`); 422 (con la lista de faltas) |
 | `POST …/publicaciones/{id}/salida-directa` | quien pidió la pieza puede darle salida si las reglas lo permiten | programar | 200, 403, 404, 409, 422 |
 | `POST …/publicaciones/{id}/devolver` | devuelve con `{nota}` obligatoria | aprobar | 200; 404; 409; 422 (nota vacía) |
 | `POST …/publicaciones/{id}/destinos/{destino_id}/reintentar` | `fallida → programada` | programar | 200; 404; 409 |
@@ -149,6 +149,8 @@ Se suman **al final** de `kernel::Permiso` (así no se mueve ninguno existente; 
 | `PUT …/publicaciones/aprobacion/formatos/{formato}` | `{requiere: bool}`, idempotente | reglas | 200; 422 (formato desconocido) |
 | `PUT …/publicaciones/aprobacion/revisar-todo` | `{activo: bool}` (P16-A) | reglas | 200 |
 | `GET …/publicaciones?estado=` | bandeja existente de piezas por aprobar o con cambios | ver | 200 paginado con cursor |
+| `GET …/publicaciones/cuentas` | dónde puede salir una pieza: las cuentas de las marcas que ve la persona y sus ubicaciones | ver | 200 |
+| `GET …/publicaciones/{id}/laminas/{orden}/imagen` | la imagen de una lámina | ver | 200; 404; 503 sin carpeta de archivos |
 | `GET …/publicaciones/{id}/salida` | revisiones, destinos y motivo de aprobación | ver | 200, 404 |
 | `GET …/publicaciones/no-salieron?limite=` | salidas fallidas o sin confirmar | ver | 200 |
 | `GET …/publicaciones/calendario?desde=&hasta=&limite=` | destinos por día y hora de la empresa, con los choques | ver | 200, 422 si el rango excede el tope |

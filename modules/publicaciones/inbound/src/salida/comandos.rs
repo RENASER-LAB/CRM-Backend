@@ -23,7 +23,7 @@ pub(crate) async fn fijar_destinos<C: ComandosSalida>(
     RutaValida((empresa, publicacion)): RutaValida<(Uuid, Uuid)>,
     JsonValido(cuerpo): JsonValido<DestinosDto>,
 ) -> Respuesta {
-    let (destinos, hora) = cuerpo.a_entrada();
+    let (destinos, hora, vistos) = cuerpo.a_entrada();
     let r = c
         .fijar_destinos(
             &actor,
@@ -31,6 +31,7 @@ pub(crate) async fn fijar_destinos<C: ComandosSalida>(
             PublicacionId::desde(publicacion),
             destinos,
             hora,
+            vistos,
         )
         .await
         .map_err(a_http)?;

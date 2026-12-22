@@ -1,6 +1,6 @@
 //! Handlers de las consultas de aprobar y publicar (`GET`): cada uno llama a [`ConsultasSalida`] y arma la vista.
 
-use super::dto::{FilaDto, LimiteDto, ListaDto, MetricaDto, RangoDto, ReglasDto, SalidaDto};
+use super::dto::{CuentasDto, FilaDto, LimiteDto, ListaDto, MetricaDto, RangoDto, ReglasDto, SalidaDto};
 use super::error::a_http;
 use axum::Json;
 use axum::extract::State;
@@ -10,6 +10,21 @@ use publicaciones_application::ports::inbound::salida::ConsultasSalida;
 use publicaciones_application::ports::inbound::salida::{DestinoId, PublicacionId};
 use std::sync::Arc;
 use uuid::Uuid;
+
+/// `GET …/publicaciones/cuentas`: dónde puede salir una publicación.
+pub(crate) async fn cuentas<Q: ConsultasSalida>(
+    State(q): State<Arc<Q>>,
+    ActorActual(actor): ActorActual,
+    RutaValida(empresa): RutaValida<Uuid>,
+) -> Result<Json<CuentasDto>, ErrorHttp> {
+    let c = q
+        .cuentas(&actor, EmpresaId::desde(empresa))
+        .await
+        .map_err(a_http)?;
+    Ok(Json(CuentasDto {
+        cuentas: c.into_iter().map(Into::into).collect(),
+    }))
+}
 
 /// `GET …/publicaciones/{publicacion_id}/salida`: revisiones, destinos y el motivo por el que pasa por Coordinación.
 pub(crate) async fn salida<Q: ConsultasSalida>(

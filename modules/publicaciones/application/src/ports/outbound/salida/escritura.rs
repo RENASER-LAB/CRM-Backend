@@ -19,6 +19,30 @@ pub struct DestinoGuardado {
     pub programada_para: Option<OffsetDateTime>,
 }
 
+/// Un destino programado tal como lo vio quien decide: cuál es y a qué hora salía.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DestinoVisto {
+    pub id: DestinoId,
+    pub programada_para: OffsetDateTime,
+}
+
+/// Si lo que vio la persona es justo lo programado ahora, con su hora y en cualquier orden. La fila de un destino se reutiliza al
+/// cambiar su hora, así que el id solo no basta. Sin `vistos` no se comprueba. La usan [`DecidirPublicacion::aprobar`]
+/// y [`GuardarDestinos::fijar`] con la publicación bloqueada, y el caso de uso de aprobar para avisar antes.
+pub fn vistos_coinciden(vistos: Option<&[DestinoVisto]>, actuales: &[DestinoGuardado]) -> bool {
+    let Some(vistos) = vistos else { return true };
+    let programados: Vec<&DestinoGuardado> = actuales
+        .iter()
+        .filter(|d| d.estado == EstadoDestino::Programada)
+        .collect();
+    vistos.len() == programados.len()
+        && programados.iter().all(|d| {
+            vistos
+                .iter()
+                .any(|v| v.id == d.id && Some(v.programada_para) == d.programada_para)
+        })
+}
+
 /// Lo que hace falta para decidir sobre una publicación: su estado, su marca, lo que se valida para salir y sus destinos.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PiezaParaDecidir {
@@ -71,6 +95,8 @@ pub struct Aprobacion {
     pub quitar: Vec<DestinoId>,
     /// Los destinos que pasaron la validación para esta decisión, en el orden en que se cargaron.
     pub validados: Vec<DestinoId>,
+    /// Lo que vio quien decide; se compara con la publicación ya bloqueada, antes de cambiar las horas. Sin él no se compara.
+    pub vistos: Option<Vec<DestinoVisto>>,
     pub programada_para: OffsetDateTime,
     pub auditoria: EventoAuditoria,
 }
@@ -139,6 +165,8 @@ pub struct FijarDestinos {
     pub publicacion: PublicacionId,
     pub destinos: Vec<DestinoPedido>,
     pub programada_para: OffsetDateTime,
+    /// Lo que estaba programado cuando la persona abrió la pieza; sin él no se compara.
+    pub vistos: Option<Vec<DestinoVisto>>,
     pub auditoria: EventoAuditoria,
 }
 
@@ -151,6 +179,9 @@ pub enum ErrorDestinos {
     /// El destino ya no está en el estado del que partía (otro cambio llegó antes).
     #[error("el destino cambió mientras tanto")]
     Cambiado,
+    /// Lo programado ya no es lo que vio la persona al abrir la pieza.
+    #[error("los destinos cambiaron desde que se abrieron")]
+    DestinosCambiados,
     #[error(transparent)]
     Almacen(#[from] ErrorAlmacen),
 }

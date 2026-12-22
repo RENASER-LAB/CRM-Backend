@@ -192,14 +192,20 @@ const TOPES: &[(&str, usize)] = &[
     // Spec 023, una pieza de la marca visible con un destino.
     ("GET /v1/empresas/{id}/publicaciones/{publicacion}/salida", 19),
     ("GET /v1/empresas/{id}/publicaciones/calendario", 8),
+    ("GET /v1/empresas/{id}/publicaciones/cuentas", 7),
+    (
+        "GET /v1/empresas/{id}/publicaciones/{publicacion}/laminas/{orden}/imagen",
+        11,
+    ),
     ("GET /v1/empresas/{id}/publicaciones/no-salieron", 8),
     ("GET /v1/empresas/{id}/publicaciones/aprobacion/reglas", 8),
     (
         "GET /v1/empresas/{id}/publicaciones/destinos/{destino}/metricas",
         8,
     ),
-    ("PUT /v1/empresas/{id}/publicaciones/{publicacion}/destinos", 25),
-    ("POST /v1/empresas/{id}/publicaciones/{publicacion}/aprobar", 29),
+    // Los dos se miden con `vistos`, que suma leer lo programado antes de cambiarlo (25 → 26 y 29 → 30).
+    ("PUT /v1/empresas/{id}/publicaciones/{publicacion}/destinos", 26),
+    ("POST /v1/empresas/{id}/publicaciones/{publicacion}/aprobar", 30),
     (
         "POST /v1/empresas/{id}/publicaciones/{publicacion}/destinos/{destino}/reintentar",
         25,
@@ -1119,6 +1125,11 @@ async fn eventos(m: &mut Medidor<'_>, admin: &str, empresa: &str, marca: &str) {
     )
     .await;
 }
+
+/// La carpeta de archivos de esta corrida: ahí quedan las capturas y la imagen que se mide.
+static CARPETA: std::sync::LazyLock<std::path::PathBuf> = std::sync::LazyLock::new(|| {
+    std::env::temp_dir().join(format!("sentencias-capturas-{}", uuid::Uuid::new_v4()))
+});
 
 /// Una ruta medida: su nombre y las sentencias que mandó.
 struct Medicion {
@@ -2356,12 +2367,11 @@ async fn cada_ruta_manda_como_maximo_sus_viajes_a_la_base() {
         return;
     };
     // Con carpeta de archivos propia: las capturas de pago de ventas se guardan de verdad y se miden.
-    let dir = std::env::temp_dir().join(format!("sentencias-capturas-{}", uuid::Uuid::new_v4()));
     let app = crm_api::aplicacion_con_archivos(
         pool.clone(),
         std::time::Duration::from_secs(10),
         keycloak,
-        Some(dir),
+        Some(CARPETA.clone()),
     )
     .unwrap();
     let registro = Registro::default();

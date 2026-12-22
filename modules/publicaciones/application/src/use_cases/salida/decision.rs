@@ -8,7 +8,7 @@ use super::servicio::{AlmacenSalida, ServicioSalida};
 use crate::ports::inbound::salida::{DatosAprobacion, ErrorSalida, ResultadoSalida};
 use crate::ports::outbound::{
     Aprobacion, DestinoGuardado, Devolucion, ErrorDecidir, EstadoDeEmpresa, LeerCanales, LeerMarcasVisibles,
-    PiezaParaDecidir, PublicacionId, Reloj, RevisionNueva,
+    PiezaParaDecidir, PublicacionId, Reloj, RevisionNueva, vistos_coinciden,
 };
 use kernel::{Actor, Autor, EmpresaId, Permiso, UsuarioId};
 use publicaciones_domain::{
@@ -151,6 +151,10 @@ where
         .estado
         .aprobar()
         .map_err(|_| ErrorSalida::EstadoDePublicacion(pieza.estado.como_texto()))?;
+    // Avisa antes de validar; quien lo garantiza es el almacén, que vuelve a comparar con la publicación bloqueada.
+    if !vistos_coinciden(datos.vistos.as_deref(), &pieza.destinos) {
+        return Err(ErrorSalida::DestinosCambiados);
+    }
     if let Some(ajeno) = datos
         .quitar
         .iter()
@@ -188,6 +192,7 @@ where
         }),
         quitar: datos.quitar,
         validados: quedan.iter().map(|d| d.id).collect(),
+        vistos: datos.vistos,
         programada_para: hora,
         auditoria: evento(
             empresa,
@@ -213,7 +218,8 @@ fn de_decidir(e: ErrorDecidir) -> ErrorSalida {
 }
 
 /// Coordinación aprueba (`publicaciones:aprobar`, P5-A: también lo que ella pidió). Puede cambiar la hora y quitar destinos, no
-/// sumar canales (P2-A). Deja la revisión `aprobada` y los destinos programados.
+/// sumar canales (P2-A). Con `vistos`, solo si
+/// lo programado sigue siendo lo que vio ([`vistos_coinciden`]). Deja la revisión `aprobada` y los destinos programados.
 pub(super) async fn aprobar<A, E, C, V, R>(
     s: &ServicioSalida<A, E, C, V, R>,
     actor: &Actor,
@@ -253,6 +259,7 @@ where
     let datos = DatosAprobacion {
         programada_para,
         quitar: Vec::new(),
+        vistos: None,
     };
     aprobar_con(
         s,

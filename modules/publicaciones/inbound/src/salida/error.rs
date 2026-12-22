@@ -22,7 +22,7 @@ pub(crate) fn a_http(e: ErrorSalida) -> ErrorHttp {
         ),
         ErrorSalida::DestinosCambiados => ErrorHttp::conflicto(
             "destinos_cambiados",
-            "Los destinos cambiaron. Vuelve a revisarlos antes de aprobar.",
+            "Los destinos cambiaron. Vuelve a revisarlos antes de seguir.",
         ),
         ErrorSalida::YaDecidida => ErrorHttp::conflicto(
             "ya_decidida",

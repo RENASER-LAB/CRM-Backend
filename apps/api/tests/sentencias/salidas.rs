@@ -12,7 +12,7 @@ async fn destino(m: &Medidor<'_>, token: &str, empresa: EmpresaId, marca: MarcaI
     let entrada = json!({"plataforma":"instagram","nombre":"Escuela","id_externo":format!("ig-{empresa}"),"marca_id":marca.valor()});
     let (estado, canal, _) = pedir_como(m.app, Some(token), Method::POST, &ruta, Some(entrada)).await;
     assert_eq!(estado, StatusCode::CREATED, "{canal}");
-    json!({"destinos":[{"canal_id":canal["id"],"ubicacion":"feed"}]})
+    json!({"destinos":[{"canal_id":canal["id"],"ubicacion":"feed"}],"vistos":[]})
 }
 
 /// Deja el destino aprobado como rechazado en el simulador para medir un reintento manual.
@@ -34,6 +34,14 @@ async fn consultas(m: &mut Medidor<'_>, token: &str, base: &str, publicacion: Uu
         (
             "GET /v1/empresas/{id}/publicaciones/calendario",
             format!("{base}/calendario?desde=2030-01-01T00:00:00Z&hasta=2030-01-08T00:00:00Z"),
+        ),
+        (
+            "GET /v1/empresas/{id}/publicaciones/cuentas",
+            format!("{base}/cuentas"),
+        ),
+        (
+            "GET /v1/empresas/{id}/publicaciones/{publicacion}/laminas/{orden}/imagen",
+            format!("{base}/{publicacion}/laminas/1/imagen"),
         ),
         (
             "GET /v1/empresas/{id}/publicaciones/no-salieron",
@@ -76,6 +84,7 @@ pub(super) async fn recorrer(
         )
         .await;
     let id = f["destinos"][0]["id"].as_str().unwrap();
+    comun_pub::imagen_guardada(pool, &super::CARPETA, empresa, p, 1).await;
     consultas(m, token, &base, p, id).await;
     m.medir(
         "POST /v1/empresas/{id}/publicaciones/{publicacion}/aprobar",
@@ -83,7 +92,7 @@ pub(super) async fn recorrer(
         token,
         Method::POST,
         &format!("{base}/{p}/aprobar"),
-        Some(json!({})),
+        Some(json!({"vistos": [{"id": id, "programada_para": f["destinos"][0]["programada_para"]}]})),
     )
     .await;
     rechazo(pool, empresa, id).await;
