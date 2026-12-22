@@ -160,7 +160,7 @@ UPDATE anuncios.cuentas_anuncios SET integracion_id = nueva.id FROM nueva WHERE 
 SQL
   rosa POST /canales "{\"plataforma\":\"facebook\",\"nombre\":\"Página de la Escuela\",\"id_externo\":\"1234567\",\"marca_id\":\"$ESCUELA\"}"; [[ $EST == 201 || $EST == 409 ]] || fallo "la página de Facebook"
   rosa POST /plantillas "{\"linea_id\":\"$LINEA\",\"nombre\":\"confirmacion\",\"idioma\":\"es\",\"categoria\":\"utilidad\",\"cuerpo\":\"Hola {{1}}, ya estás registrada\"}"; [[ $EST == 201 || $EST == 409 ]] || fallo "la plantilla de confirmación"
-  plantilla=$(campo .id); 
+  plantilla=$(campo .id)
   # Aprobarla es de la plataforma (en la vida real lo dice Meta), no del Administrador. En una corrida repetida puede estar ya aprobada.
   [[ -n $plantilla ]] || { rosa GET /plantillas; plantilla=$(campo '[.[] | select(.nombre == "confirmacion" and .estado_meta != "aprobada") | .id][0]'); }
   if [[ -n $plantilla ]]; then

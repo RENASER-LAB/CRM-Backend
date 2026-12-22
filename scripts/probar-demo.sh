@@ -46,6 +46,7 @@ CRM_META_TOKEN_LOCAL=x python3 -I scripts/e2e/meta_local.py >"$TMP/meta.puerto" 
 sleep 60 & AJENO=$!
 PIDS+=("$PROPIO" "$OTRA" "$AJENO")
 for _ in $(seq 1 50); do [[ -s $TMP/meta.puerto && -s $TMP/otra.puerto ]] && break; sleep 0.1; done
+espera "los dos simuladores arrancaron" si "$([[ -s $TMP/meta.puerto && -s $TMP/otra.puerto ]] && echo si || echo no)"
 for p in PROPIO OTRA AJENO; do echo "${!p}" >"$TMP/$p.pid"; parar_pid "$TMP/$p.pid"; done
 espera "detiene el simulador de esta carpeta" muerto "$(estado_de "$PROPIO")"
 espera "no detiene el de la demo de otra carpeta" vivo "$(estado_de "$OTRA")"
