@@ -12,20 +12,21 @@ mod salida;
 use axum::Router;
 use axum::routing::{get, post};
 use publicaciones_application::ports::inbound::{
-    ConsultasPedidos, ConsultasPublicaciones, PedirPublicaciones,
+    ConsultaImagen, ConsultasPedidos, ConsultasPublicaciones, PedirPublicaciones,
 };
 use std::sync::Arc;
 
 pub use salida::rutas as rutas_de_salida;
 
 /// Las rutas de publicaciones bajo `/v1/empresas/{empresa_id}/publicaciones`, con el caso de uso de pedir, las consultas de
-/// publicaciones y las de pedidos que les pasa `apps/api`. Cada lado tiene su propio estado y las rutas se juntan. Las monta
+/// publicaciones, las de pedidos y la de imágenes que les pasa `apps/api`. Cada lado tiene su propio estado y las rutas se juntan. Las monta
 /// `apps/api` detrás de la sesión, junto con las de empresas y usuarios.
-pub fn rutas<P, Q, T>(pedir: Arc<P>, consultas: Arc<Q>, pedidos: Arc<T>) -> Router
+pub fn rutas<P, Q, T, I>(pedir: Arc<P>, consultas: Arc<Q>, pedidos: Arc<T>, imagenes: Arc<I>) -> Router
 where
     P: PedirPublicaciones + 'static,
     Q: ConsultasPublicaciones + 'static,
     T: ConsultasPedidos + 'static,
+    I: ConsultaImagen + 'static,
 {
     let de_comandos = Router::new()
         .route(
@@ -49,5 +50,14 @@ where
             get(consultas::ver_pedido::<T>),
         )
         .with_state(pedidos);
-    de_comandos.merge(de_consultas).merge(de_pedidos)
+    let de_imagenes = Router::new()
+        .route(
+            "/v1/empresas/{empresa_id}/publicaciones/{publicacion_id}/laminas/{orden}/imagen",
+            get(consultas::imagen::<I>),
+        )
+        .with_state(imagenes);
+    de_comandos
+        .merge(de_consultas)
+        .merge(de_pedidos)
+        .merge(de_imagenes)
 }

@@ -212,6 +212,45 @@ pub async fn archivo(pool: &PgPool, empresa: EmpresaId) -> Uuid {
     id
 }
 
+/// Una imagen PNG mínima: su firma y unos bytes.
+pub const PNG: [u8; 12] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 9, 8, 7, 6];
+
+/// Guarda [`PNG`] de verdad en la carpeta de archivos y la deja como la imagen de esa lámina.
+pub async fn imagen_guardada(
+    pool: &PgPool,
+    dir: &std::path::Path,
+    empresa: EmpresaId,
+    publicacion: Uuid,
+    orden: i16,
+) {
+    use archivos_api::GuardarArchivo;
+    use archivos_outbound::{AlmacenEnDisco, EscrituraArchivosPg};
+    let guardar = archivos_application::ServicioComandosArchivos::nuevo(
+        EscrituraArchivosPg::nuevo(pool.clone()),
+        EscrituraArchivosPg::nuevo(pool.clone()),
+        AlmacenEnDisco::nuevo(dir.to_owned()),
+        std::num::NonZeroU64::new(1 << 20).unwrap(),
+    );
+    let id = guardar
+        .guardar(empresa, PNG.to_vec(), "image/png", None)
+        .await
+        .unwrap();
+    let mut tx = transaccion_de(pool, empresa).await.unwrap();
+    let cambio = sqlx::query(
+        "UPDATE publicaciones.publicacion_laminas SET archivo_id = $4
+         WHERE empresa_id = $1 AND publicacion_id = $2 AND orden = $3",
+    )
+    .bind(empresa.valor())
+    .bind(publicacion)
+    .bind(orden)
+    .bind(id.valor())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(cambio.rows_affected(), 1);
+    tx.commit().await.unwrap();
+}
+
 /// Los trabajos de la cola de IA de la empresa con esa clave: (estado, motivo del fallo, entrada como texto).
 pub async fn trabajos_con_clave(
     pool: &PgPool,

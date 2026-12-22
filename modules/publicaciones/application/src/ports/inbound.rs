@@ -6,7 +6,7 @@
 pub mod salida;
 
 use crate::ports::outbound::{
-    CursorPublicaciones, PedidoVista, PublicacionId, PublicacionVista, ResumenPublicacion,
+    CursorPublicaciones, ImagenLeida, PedidoVista, PublicacionId, PublicacionVista, ResumenPublicacion,
 };
 use crate::use_cases::{DatosEvento, ErrorPedido};
 use kernel::{Actor, EmpresaId, ErrorAlmacen, Limite, MarcaId, Pagina};
@@ -66,6 +66,9 @@ pub enum ErrorConsultas {
     /// El pedido no existe en la empresa (el de otra empresa tampoco se ve).
     #[error("el pedido no existe")]
     PedidoNoExiste,
+    /// La publicación, la lámina o su imagen no existen, o son de una marca que la persona no ve.
+    #[error("la imagen no existe")]
+    ImagenNoExiste,
     /// Un parámetro de la consulta no sirve.
     #[error("{campo}: {motivo}")]
     Invalido { campo: &'static str, motivo: String },
@@ -90,6 +93,18 @@ pub trait ConsultasPublicaciones: Send + Sync {
         empresa: EmpresaId,
         filtro: FiltroPublicaciones<'_>,
     ) -> impl Future<Output = Result<Pagina<ResumenPublicacion, CursorPublicaciones>, ErrorConsultas>> + Send;
+}
+
+/// Ver la imagen de una lámina.
+pub trait ConsultaImagen: Send + Sync {
+    /// Los bytes y el tipo de la imagen de esa lámina (`publicaciones:ver`).
+    fn imagen(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        publicacion: PublicacionId,
+        orden: u16,
+    ) -> impl Future<Output = Result<ImagenLeida, ErrorConsultas>> + Send;
 }
 
 /// Ver cómo va un pedido de publicación.

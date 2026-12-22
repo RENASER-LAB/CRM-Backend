@@ -50,7 +50,7 @@ async fn empresa(pool: &PgPool) -> EmpresaId {
     EmpresaId::desde(id)
 }
 
-/// Quien hace los cambios en estas pruebas. Qué queda anotado lo prueba `apps/api/tests/auditoria.rs`.
+/// Quien hace los cambios en estas pruebas. Qué queda anotado lo prueba `apps/api/tests/auditoria_completa.rs`.
 fn autor() -> Autor {
     Autor::sistema()
 }

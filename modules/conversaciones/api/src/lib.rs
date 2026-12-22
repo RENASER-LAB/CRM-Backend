@@ -92,6 +92,12 @@ pub trait ConsultaCanales: Send + Sync {
         marca: MarcaId,
     ) -> impl Future<Output = Result<Vec<CanalPublico>, ErrorAlmacen>> + Send;
 
+    /// Todos los canales de la empresa, de cualquier marca y plataforma, por plataforma y nombre, hasta [`TOPE_DE_CANALES`].
+    fn de_empresa(
+        &self,
+        empresa: EmpresaId,
+    ) -> impl Future<Output = Result<Vec<CanalPublico>, ErrorAlmacen>> + Send;
+
     /// Un canal de la empresa; `None` si no existe o es de otra.
     fn canal(
         &self,

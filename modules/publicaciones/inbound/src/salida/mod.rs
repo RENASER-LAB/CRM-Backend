@@ -1,6 +1,6 @@
 //! Las rutas de aprobar y publicar (spec 023) bajo `/v1/empresas/{empresa_id}/publicaciones/…`: los comandos en `comandos`, las
 //! consultas en `consultas`, lo que entra y sale en `dto` y la traducción de errores en `error`. Los segmentos fijos
-//! (`aprobacion`, `calendario`, `no-salieron`, `destinos`) no chocan con `{publicacion_id}`: un id es un UUID.
+//! (`aprobacion`, `cuentas`, `calendario`, `no-salieron`, `destinos`) no chocan con `{publicacion_id}`: un id es un UUID.
 
 mod comandos;
 mod consultas;
@@ -54,6 +54,10 @@ where
         )
         .with_state(comandos);
     let de_consultas = Router::new()
+        .route(
+            "/v1/empresas/{empresa_id}/publicaciones/cuentas",
+            get(consultas::cuentas::<Q>),
+        )
         .route(
             "/v1/empresas/{empresa_id}/publicaciones/{publicacion_id}/salida",
             get(consultas::salida::<Q>),

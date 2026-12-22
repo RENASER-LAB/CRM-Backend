@@ -25,6 +25,7 @@ pub(crate) fn consulta_a_http(e: ErrorConsultas) -> ErrorHttp {
         ErrorConsultas::SinPermiso => ErrorHttp::sin_permiso(),
         ErrorConsultas::Oculto => ErrorHttp::no_existe("La empresa no existe."),
         ErrorConsultas::NoExiste => ErrorHttp::no_existe("La publicación no existe."),
+        ErrorConsultas::ImagenNoExiste => ErrorHttp::no_existe("La imagen no existe."),
         ErrorConsultas::PedidoNoExiste => ErrorHttp::no_existe("El pedido no existe."),
         ErrorConsultas::Invalido { campo, motivo } => ErrorHttp::dato_invalido(campo, motivo),
         ErrorConsultas::Almacen(a) => a.into(),

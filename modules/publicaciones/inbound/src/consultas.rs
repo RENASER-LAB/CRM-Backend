@@ -4,10 +4,12 @@ use crate::dto::{FiltroPublicacionesDto, PaginaDto, PedidoEstadoDto, Publicacion
 use crate::error::consulta_a_http;
 use axum::Json;
 use axum::extract::State;
+use axum::http::{HeaderValue, header};
+use axum::response::{IntoResponse, Response};
 use kernel::EmpresaId;
 use plataforma::http::{ActorActual, ConsultaValida, ErrorHttp, RutaValida};
 use publicaciones_application::ports::inbound::{
-    ConsultasPedidos, ConsultasPublicaciones, FiltroPublicaciones,
+    ConsultaImagen, ConsultasPedidos, ConsultasPublicaciones, FiltroPublicaciones,
 };
 use publicaciones_application::ports::outbound::PublicacionId;
 use std::sync::Arc;
@@ -71,4 +73,34 @@ pub(crate) async fn ver_pedido<T: ConsultasPedidos>(
             .map_err(consulta_a_http)?
             .into(),
     ))
+}
+
+/// `GET …/publicaciones/{publicacion_id}/laminas/{orden}/imagen`: la imagen con [`ConsultaImagen::imagen`]. El tipo lo fija el servidor, con
+/// `nosniff`, y no se guarda en ninguna caché, igual que las capturas de pago.
+pub(crate) async fn imagen<I: ConsultaImagen>(
+    State(imagenes): State<Arc<I>>,
+    ActorActual(actor): ActorActual,
+    RutaValida((empresa, publicacion, orden)): RutaValida<(Uuid, Uuid, u16)>,
+) -> Result<Response, ErrorHttp> {
+    let i = imagenes
+        .imagen(
+            &actor,
+            EmpresaId::desde(empresa),
+            PublicacionId::desde(publicacion),
+            orden,
+        )
+        .await
+        .map_err(consulta_a_http)?;
+    let cabeceras = [
+        (header::CONTENT_TYPE, HeaderValue::from_static(i.mime)),
+        (
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ),
+        (
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        ),
+    ];
+    Ok((cabeceras, i.bytes).into_response())
 }

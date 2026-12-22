@@ -5,8 +5,8 @@
 use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, MarcasVisibles};
 use plataforma::bd::{error_almacen, transaccion_de};
 use publicaciones_application::ports::outbound::{
-    AvisoDePublicacion, CursorPublicaciones, LaminaVista, LeerPublicaciones, PublicacionId, PublicacionVista,
-    ResumenPublicacion,
+    AvisoDePublicacion, CursorPublicaciones, LaminaVista, LeerArchivoDeLamina, LeerPublicaciones,
+    PublicacionId, PublicacionVista, ResumenPublicacion,
 };
 use publicaciones_domain::{Estado, Proporcion};
 use sqlx::{FromRow, PgPool};
@@ -19,6 +19,12 @@ const SQL_VER: &str =
     "SELECT id, marca_id, autor_id, campana_id, formato, origen, proporcion, titulo, texto, estado, creado_en
     FROM publicaciones.publicaciones
     WHERE empresa_id = $1 AND id = $2 AND ($3::uuid[] IS NULL OR marca_id = ANY($3))";
+
+/// El archivo de una lámina (`$3`) de la publicación `$2`, si es de una marca que se ve (`$4`, nulo si ve todas).
+const SQL_ARCHIVO_DE_LAMINA: &str = "SELECT l.archivo_id FROM publicaciones.publicacion_laminas l
+    JOIN publicaciones.publicaciones p ON p.empresa_id = l.empresa_id AND p.id = l.publicacion_id
+    WHERE l.empresa_id = $1 AND l.publicacion_id = $2 AND l.orden = $3 AND l.archivo_id IS NOT NULL
+      AND ($4::uuid[] IS NULL OR p.marca_id = ANY($4))";
 
 /// Sus láminas y sus hashtags, en orden.
 const SQL_LAMINAS: &str = "SELECT orden, titulo, archivo_id FROM publicaciones.publicacion_laminas
@@ -241,6 +247,33 @@ impl LeerPublicaciones for LecturaPublicacionesPg {
             .map_err(error_almacen)?;
         tx.commit().await.map_err(error_almacen)?;
         filas.into_iter().map(FilaResumen::a_resumen).collect()
+    }
+}
+
+impl LeerArchivoDeLamina for LecturaPublicacionesPg {
+    /// Una sentencia, [`SQL_ARCHIVO_DE_LAMINA`], en la transacción de la empresa.
+    async fn archivo_de_lamina(
+        &self,
+        empresa: EmpresaId,
+        publicacion: PublicacionId,
+        orden: u16,
+        marcas: &MarcasVisibles,
+    ) -> Result<Option<Uuid>, ErrorAlmacen> {
+        // La columna es smallint: un orden que no cabe no puede existir.
+        let Ok(orden) = i16::try_from(orden) else {
+            return Ok(None);
+        };
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let archivo = sqlx::query_scalar(SQL_ARCHIVO_DE_LAMINA)
+            .bind(empresa.valor())
+            .bind(publicacion.valor())
+            .bind(orden)
+            .bind(marcas.como_filtro())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(error_almacen)?;
+        tx.commit().await.map_err(error_almacen)?;
+        Ok(archivo)
     }
 }
 

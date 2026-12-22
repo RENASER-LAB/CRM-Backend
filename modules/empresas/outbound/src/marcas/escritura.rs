@@ -39,7 +39,7 @@ fn error_al_guardar(e: sqlx::Error) -> ErrorGuardarMarca {
 }
 
 impl GuardarMarca for EscrituraMarcasPg {
-    /// Un solo `INSERT … RETURNING` en una transacción fijada a la empresa; la base pone id, estado, versión y fecha. La
+    /// Un `INSERT … RETURNING` y su auditoría, en una transacción fijada a la empresa; la base pone id, estado, versión y fecha. La
     /// política rechaza una fila de otra empresa y la restricción única, un nombre repetido.
     async fn crear(
         &self,
@@ -68,8 +68,8 @@ impl GuardarMarca for EscrituraMarcasPg {
         Ok(fila.a_marca()?)
     }
 
-    /// Un solo `UPDATE … RETURNING` que exige la versión y la sube. Si no toca filas, lee la marca en la misma transacción
-    /// con [`leer_en`] para decir si no existe o si la versión cambió (solo en ese camino hay una segunda sentencia).
+    /// Un `UPDATE … RETURNING` que exige la versión y la sube, y su auditoría, en la misma transacción. Si no toca filas, lee la
+    /// marca con [`leer_en`] para decir si no existe o si la versión cambió, y no anota nada.
     async fn editar(
         &self,
         autor: &Autor,

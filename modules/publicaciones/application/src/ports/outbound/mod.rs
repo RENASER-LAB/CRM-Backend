@@ -11,6 +11,7 @@ mod entorno;
 mod escritura;
 mod fuentes;
 mod identidad;
+mod imagenes;
 mod lectura;
 mod marcas;
 mod modelos;
@@ -32,6 +33,7 @@ pub use escritura::{
 };
 pub use fuentes::{BuscarFuentes, FuenteCandidata};
 pub use identidad::{DestinoId, PublicacionId};
+pub use imagenes::{ImagenLeida, LeerArchivoDeLamina, LeerImagen};
 pub use lectura::{
     CursorPublicaciones, EstadoDePedido, LaminaVista, LeerPedidos, LeerPublicaciones, PedidoVista,
     PublicacionVista, ResumenPublicacion,

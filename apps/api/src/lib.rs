@@ -55,11 +55,11 @@ use notificaciones_outbound::{ConfigSmtp, CorreoSmtp, DatosSmtp, EnviosPg, Error
 use plataforma::config::{Invitaciones, Keycloak, Smtp, Studios};
 use plataforma::{bd, http};
 use publicaciones_application::use_cases::{
-    PedirPublicacion, ServicioConsultasPedidos, ServicioConsultasPublicaciones,
+    PedirPublicacion, ServicioConsultasPedidos, ServicioConsultasPublicaciones, ServicioImagenes,
 };
 use publicaciones_outbound::{
-    AuditoriaPedidoPg, EmpresasActivas, LecturaPublicacionesPg, MarcasDeEmpresas, MarcasVisiblesDeUsuarios,
-    PedidosDeIa,
+    AuditoriaPedidoPg, EmpresasActivas, ImagenesGuardadas, LecturaPublicacionesPg, MarcasDeEmpresas,
+    MarcasVisiblesDeUsuarios, PedidosDeIa,
 };
 use roles_base::ComandosEmpresasConRolesBase;
 pub use roles_base::{completar_roles_ahora, completar_roles_cada};
@@ -709,6 +709,7 @@ pub fn aplicacion_con_studios(
         LecturaMarcasPg::nuevo(pool.clone()),
         LecturaEmpresasPg::nuevo(pool.clone()),
     ));
+    let dir_archivos_imagenes = dir_archivos.clone();
     // La página de pago (spec 029): el enlace lo crea el equipo; verla y subir la captura van fuera de la sesión.
     let pago = ventas::pagina_de_ventas(
         &pool,
@@ -756,6 +757,20 @@ pub fn aplicacion_con_studios(
             pool.clone(),
         ))),
         marcas_visibles_de_usuarios(&pool, &consultas_empresas),
+    ));
+    // La imagen de una lámina sale de la misma carpeta donde el agente la guardó; sin carpeta, 503.
+    let imagenes_de_publicaciones = Arc::new(ServicioImagenes::nuevo(
+        LecturaPublicacionesPg::nuevo(pool.clone()),
+        EmpresasActivas(ServicioConsultasEmpresas::nuevo(LecturaEmpresasPg::nuevo(
+            pool.clone(),
+        ))),
+        marcas_visibles_de_usuarios(&pool, &consultas_empresas),
+        ImagenesGuardadas(dir_archivos_imagenes.map(|dir| {
+            archivos_application::ServicioConsultasArchivos::nuevo(
+                archivos_outbound::LecturaArchivosPg::nuevo(pool.clone()),
+                archivos_outbound::AlmacenEnDisco::nuevo(dir),
+            )
+        })),
     ));
     // Cómo va un pedido: el trabajo de la cola de IA que lo produce, visto por la consulta pública de IA.
     let consultas_pedidos = Arc::new(ServicioConsultasPedidos::nuevo(
@@ -816,6 +831,7 @@ pub fn aplicacion_con_studios(
             pedir_publicaciones,
             consultas_publicaciones,
             consultas_pedidos,
+            imagenes_de_publicaciones,
         ))
         .merge(campanas.protegidas)
         .merge(publicaciones_inbound::rutas_de_salida(

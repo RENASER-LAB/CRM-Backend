@@ -35,6 +35,14 @@ impl Ubicacion {
         }
     }
 
+    /// Las ubicaciones que valen en esa red, en el orden en que se ofrecen (ver [`Self::vale_en`]).
+    pub fn de_red(red: Plataforma) -> Vec<Self> {
+        [Self::Feed, Self::Historia, Self::Reel]
+            .into_iter()
+            .filter(|u| u.vale_en(red))
+            .collect()
+    }
+
     /// Si la ubicación vale en esa red en esta fase (P10-A): Instagram y Facebook, feed e historia; TikTok, solo fotos en el feed.
     /// El reel queda para la spec de videos: el agente no produce videos.
     pub fn vale_en(self, red: Plataforma) -> bool {

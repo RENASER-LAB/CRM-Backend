@@ -10,6 +10,7 @@ mod escritura;
 mod filas;
 mod fuentes;
 mod ia;
+mod imagenes;
 mod lectura;
 mod otros_modulos;
 mod pedidos;
@@ -23,6 +24,7 @@ pub use cola::ColaPedidosIa;
 pub use escritura::EscrituraPublicacionesPg;
 pub use fuentes::FuentesDeBiblioteca;
 pub use ia::IaAdaptador;
+pub use imagenes::ImagenesGuardadas;
 pub use lectura::LecturaPublicacionesPg;
 pub use otros_modulos::{
     ActoresDeUsuarios, AvisoPorTraza, EmpresasActivas, ImagenesEnArchivos, MarcasDeEmpresas,

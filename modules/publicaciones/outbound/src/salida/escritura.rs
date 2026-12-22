@@ -13,7 +13,7 @@ use plataforma::sql_insertar_auditoria;
 use publicaciones_application::ports::outbound::{
     Aprobacion, CargarReglaRed, CargarSalida, ComandoRepetido, DecidirPublicacion, DestinoGuardado,
     Devolucion, ErrorDecidir, ErrorDestinos, FijarDestinos, GuardarDestinos, GuardarReglasAprobacion,
-    Movimiento, PiezaParaDecidir, PublicacionId, RevisionNueva,
+    Movimiento, PiezaParaDecidir, PublicacionId, RevisionNueva, vistos_coinciden,
 };
 use publicaciones_domain::{Decision, Estado, Formato, Plataforma, ReglaRed, ReglasAprobacion};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -262,13 +262,19 @@ impl CargarSalida for EscrituraSalidaPg {
 }
 
 impl DecidirPublicacion for EscrituraSalidaPg {
-    /// En una transacción: el estado (solo si seguía por aprobar), la revisión, los destinos quitados y los que quedan a su
+    /// En una transacción: el estado (solo si seguía por aprobar), la revisión, lo que vio la persona, los destinos quitados y los que quedan a su
     /// hora, y la auditoría. Si algo falla, nada queda.
     async fn aprobar(&self, a: Aprobacion) -> Result<Vec<DestinoGuardado>, ErrorDecidir> {
         let mut tx = transaccion_de(&self.pool, a.empresa).await?;
         decidir_estado(&mut tx, a.empresa, a.publicacion, Estado::Aprobada).await?;
         if let Some(r) = &a.revision {
             guardar_revision(&mut tx, a.empresa, a.publicacion, r, Decision::Aprobada, None).await?;
+        }
+        if a.vistos.is_some() {
+            let actuales = destinos_en(&mut tx, a.empresa, a.publicacion).await?;
+            if !vistos_coinciden(a.vistos.as_deref(), &actuales) {
+                return Err(ErrorDecidir::DestinosCambiados);
+            }
         }
         let quitar: Vec<Uuid> = a.quitar.iter().map(|d| d.valor()).collect();
         sqlx::query(SQL_QUITAR)
@@ -324,8 +330,8 @@ impl DecidirPublicacion for EscrituraSalidaPg {
 }
 
 impl GuardarDestinos for EscrituraSalidaPg {
-    /// Con la publicación bloqueada y solo si espera (por aprobar o con cambios): cancela lo que ya no se pide y programa lo
-    /// pedido, con su auditoría.
+    /// Con la publicación bloqueada y solo si espera (por aprobar o con cambios): comprueba lo que vio la persona, cancela lo
+    /// que ya no se pide y programa lo pedido, con su auditoría.
     async fn fijar(&self, f: FijarDestinos) -> Result<Vec<DestinoGuardado>, ErrorDestinos> {
         let mut tx = transaccion_de(&self.pool, f.empresa).await?;
         let estado: Option<String> = sqlx::query_scalar(SQL_ESTADO)
@@ -342,6 +348,12 @@ impl GuardarDestinos for EscrituraSalidaPg {
         }
         if !matches!(estado, Estado::PorAprobar | Estado::ConCambios) {
             return Err(ErrorDestinos::EstadoDePublicacion(estado.como_texto()));
+        }
+        if f.vistos.is_some() {
+            let actuales = destinos_en(&mut tx, f.empresa, f.publicacion).await?;
+            if !vistos_coinciden(f.vistos.as_deref(), &actuales) {
+                return Err(ErrorDestinos::DestinosCambiados);
+            }
         }
         let canales: Vec<Uuid> = f.destinos.iter().map(|d| d.canal.valor()).collect();
         let ubicaciones: Vec<&str> = f.destinos.iter().map(|d| d.ubicacion.como_texto()).collect();

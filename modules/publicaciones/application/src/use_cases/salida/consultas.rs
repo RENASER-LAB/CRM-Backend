@@ -4,14 +4,16 @@
 //! puertos de escritura. Implementan [`ConsultasSalida`].
 
 use super::acceso::exigir;
-use crate::ports::inbound::salida::{ConsultasSalida, DIAS_DE_CALENDARIO, ErrorSalida, SalidaConMotivo};
+use crate::ports::inbound::salida::{
+    ConsultasSalida, CuentaVista, DIAS_DE_CALENDARIO, ErrorSalida, SalidaConMotivo,
+};
 use crate::ports::outbound::{
     DestinoId, EstadoDeEmpresa, FilaCalendario, LeerCanales, LeerMarcasVisibles, LeerSalidas, MetricaVista,
     PublicacionId, ZonaDeEmpresa,
 };
 use crate::use_cases::marcas_del_actor::marcas_del_actor;
 use kernel::{Actor, EmpresaId, Limite, MarcasVisibles, Permiso};
-use publicaciones_domain::{ReglasAprobacion, motivo_de_aprobacion};
+use publicaciones_domain::{ReglasAprobacion, Ubicacion, motivo_de_aprobacion};
 use time::{Duration, OffsetDateTime};
 
 /// Las consultas, genéricas sobre la lectura, el estado y la zona de la empresa, los canales y las marcas visibles (DIP).
@@ -64,6 +66,26 @@ where
     C: LeerCanales,
     V: LeerMarcasVisibles,
 {
+    /// Las cuentas con [`LeerCanales::de_empresa`], sin WhatsApp (ahí no se publica) ni las de marcas que la persona no ve.
+    async fn cuentas(&self, actor: &Actor, empresa: EmpresaId) -> Result<Vec<CuentaVista>, ErrorSalida> {
+        let marcas = self.para_leer(actor, empresa).await?;
+        let canales = self.canales.de_empresa(empresa).await?;
+        Ok(canales
+            .into_iter()
+            .filter(|c| c.marca.is_none_or(|m| marcas.permite(m)))
+            .filter_map(|c| {
+                c.red.map(|red| CuentaVista {
+                    id: c.id,
+                    marca: c.marca,
+                    red,
+                    nombre: c.nombre,
+                    conectada: c.conectado,
+                    ubicaciones: Ubicacion::de_red(red),
+                })
+            })
+            .collect())
+    }
+
     /// La salida con [`LeerSalidas::salida`] y su motivo de aprobación con las reglas y los canales de sus destinos vigentes.
     async fn salida(
         &self,
