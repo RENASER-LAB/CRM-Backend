@@ -2,8 +2,10 @@
 //! lo leído de eventos más lo de contactos y ventas; nada de esto se guarda (el embudo, el cobro y la posición se calculan).
 
 use crate::ports::outbound::Moneda;
-use eventos_api::{EsperaId, FechaEventoId, InscripcionId, PagoId, PedidoId, ProductoId, RecordatorioId};
-use kernel::{ContactoId, MarcaId};
+use eventos_api::{
+    EsperaId, FechaEventoId, InscripcionId, PagoId, PedidoId, ProductoId, RecordatorioId, ReembolsoId,
+};
+use kernel::{ContactoId, MarcaId, UsuarioId};
 use time::OffsetDateTime;
 
 /// Una fecha de un evento.
@@ -161,6 +163,22 @@ pub struct PagoDeInscripcionVista {
     pub moneda: &'static str,
     pub recibido_en: OffsetDateTime,
     pub inscripcion: InscritoVista,
+    pub evento: EventoResumidoVista,
+}
+
+/// Una devolución que espera que alguien con permiso la apruebe o la rechace, con la persona y el evento.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DevolucionPorAprobarVista {
+    pub id: ReembolsoId,
+    pub pago: PagoId,
+    pub monto_centavos: i64,
+    /// `PEN` o `USD`.
+    pub moneda: &'static str,
+    pub motivo: String,
+    /// Quién la pidió: no puede aprobarla ni rechazarla.
+    pub solicitado_por: UsuarioId,
+    pub solicitado_en: OffsetDateTime,
+    pub contacto: Option<ContactoVista>,
     pub evento: EventoResumidoVista,
 }
 

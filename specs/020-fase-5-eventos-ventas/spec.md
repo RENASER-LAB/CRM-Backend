@@ -115,6 +115,11 @@ enlaces_pago, pagos y reembolsos.
     tabla de seguimiento): al revés no se puede, porque `ventas.pedidos` y `eventos.inscripciones` apuntan a seguimiento y se
     formaría un círculo. La migración quita FORCE solo mientras agrega la clave (patrón de seguimiento 0007), así una oportunidad
     vieja con un producto huérfano detiene el arranque a la vista en vez de pasar sin verse.
+27. **Las devoluciones por aprobar se pueden listar (dueño, 2026-12-21):** hasta ahora una devolución se pedía, se aprobaba o se
+    rechazaba, pero nadie podía ver cuáles esperaban. Quien puede decidirlas (`reembolsos:aprobar`) ve las de las marcas que ve,
+    primero la que más espera, con su monto, su motivo, quién la pidió, cuándo, quién pagó y el evento. Es solo lectura: sin tablas
+    ni migraciones. La sirve `eventos`, como a las demás listas de pagos, y ventas se la da por su API pública.
+    `GET …/reembolsos/por-aprobar`.
 
 ## Escenarios (los de `escenarios.md` que ya tienen prueba)
 ### Ventas
@@ -133,6 +138,7 @@ enlaces_pago, pagos y reembolsos.
 13. **[020-V13]** Cancelar una inscripción con pedido anula el pedido en la misma transacción (aclarado 22): ningún pago de un pedido anulado se aprueba (la captura por revisar sí se rechaza) y lo cobrado sale como excepción «anulado» hasta que se registra su devolución.
 14. **[020-V14]** Una devolución pendiente se rechaza una sola vez, con motivo, por quien puede aprobarla y nunca por quien la registró; rechazada no se aprueba, libera su monto (ni reserva el pago ni apaga una alerta) y queda auditada; la base exige las tres columnas juntas y que no esté aprobada y rechazada a la vez.
 15. **[020-V15]** Una oportunidad solo apunta a un producto de su empresa y de su marca (clave de la migración 0004 de ventas, aclarado 26); una oportunidad vieja con un producto que no existe, de otra marca o de otra empresa detiene la migración sin perder datos y sin dejar tablas sin FORCE.
+16. **[020-V16]** La lista de devoluciones por aprobar trae solo las que nadie aprobó ni rechazó, primero la que más espera, con la persona, el evento y quién la pidió; no muestra lo de otra empresa ni un pedido con algún producto de una marca que no se ve, y solo la ve quien puede decidirlas.
 
 ### Eventos
 1. **[020-E1]** El código de entrada es `PREFIJO-0001`: las letras salen solas de las 3 primeras del nombre del evento, sin tildes («Taller de liderazgo» → `TAL`; sin letras, `EVE`), y lo escrito a mano se normaliza («tal 1» → «TAL-0001»); uno mal formado no se construye.

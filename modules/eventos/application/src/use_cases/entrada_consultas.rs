@@ -3,12 +3,12 @@
 use super::{ConsultasDeEventos, ErrorDeEventos};
 use crate::ports::inbound::ConsultasEventos;
 use crate::ports::outbound::{
-    ConsultaEmpresa, LeerCobros, LeerCompras, LeerContactos, LeerEspera, LeerEventos, LeerInscritos,
-    LeerMarcasVisibles, LeerProductos, Periodo, Reloj,
+    ConsultaEmpresa, LeerCobros, LeerCompras, LeerContactos, LeerDevoluciones, LeerEspera, LeerEventos,
+    LeerInscritos, LeerMarcasVisibles, LeerProductos, Periodo, Reloj,
 };
 use crate::vista::{
-    CobranzaVista, EsperaVista, EventoVista, ExcepcionVista, InscritoVista, PagoDeInscripcionVista,
-    PuertaVista, ResumenVista,
+    CobranzaVista, DevolucionPorAprobarVista, EsperaVista, EventoVista, ExcepcionVista, InscritoVista,
+    PagoDeInscripcionVista, PuertaVista, ResumenVista,
 };
 use eventos_api::ProductoId;
 use kernel::{Actor, EmpresaId, Limite};
@@ -24,7 +24,7 @@ where
     LI: LeerInscritos,
     LE: LeerEspera,
     CT: LeerContactos,
-    C: LeerCobros,
+    C: LeerCobros + LeerDevoluciones,
     CP: LeerCompras,
 {
     /// Llama a [`ConsultasDeEventos::eventos`].
@@ -117,5 +117,14 @@ where
         limite: Limite,
     ) -> Result<Vec<CobranzaVista>, ErrorDeEventos> {
         ConsultasDeEventos::cobranza(self, actor, empresa, etapa, limite).await
+    }
+    /// Llama a [`ConsultasDeEventos::devoluciones_por_aprobar`].
+    async fn devoluciones_por_aprobar(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        limite: Limite,
+    ) -> Result<Vec<DevolucionPorAprobarVista>, ErrorDeEventos> {
+        ConsultasDeEventos::devoluciones_por_aprobar(self, actor, empresa, limite).await
     }
 }

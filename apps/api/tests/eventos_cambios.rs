@@ -444,6 +444,76 @@ async fn las_capturas_por_revisar_salen_con_su_moneda_y_la_inscripcion_con_su_pe
 }
 
 #[tokio::test]
+async fn la_devolucion_de_quien_cancelo_espera_en_la_lista_hasta_que_otra_persona_la_aprueba() {
+    // Aceptación: 020-V16
+    // Seguridad: quien solo registra devoluciones no ve la lista de las que esperan
+    let Some((app, pool)) = app_con_capturas().await else {
+        return;
+    };
+    let e = equipo(&app).await;
+    let base = format!("/v1/empresas/{}", e.empresa);
+    let ver = |token: String| {
+        let (app, ruta) = (app.clone(), format!("{base}/reembolsos/por-aprobar"));
+        async move { pedir_como(&app, Some(&token), Method::GET, &ruta, None).await }
+    };
+    let (s, r, _) = ver(e.gerencia.clone()).await;
+    assert_eq!((s, r), (StatusCode::OK, json!({"reembolsos": []})));
+    let ev = crear(&app, &e, "Taller con cancelación").await;
+    let ana = contacto(&pool, &e, "Ana Paredes").await;
+    let cuerpo = json!({"fecha_id": ev["fechas"][0]["id"], "contacto_id": ana, "acompanantes": 0});
+    let (_, ins, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::POST,
+        &format!("{base}/inscripciones"),
+        Some(cuerpo),
+    )
+    .await;
+    let (pedido, _) = pedido_de(&pool, &e, ins["pedido_item_id"].as_str().unwrap()).await;
+    let pago = captura(&app, &e, pedido, 28_000, "OP-V16").await;
+    assert_eq!(revisar(&app, &e, &pago, "aprobar").await, StatusCode::OK);
+    let cancelar = format!("{base}/inscripciones/{}/cancelacion", ins["id"].as_str().unwrap());
+    let (s, r, _) = pedir_como(&app, Some(&e.atencion), Method::POST, &cancelar, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
+    let (s, r, _) = pedir_como(
+        &app,
+        Some(&e.atencion),
+        Method::POST,
+        &format!("{base}/pagos/{pago}/reembolsos"),
+        Some(json!({"monto_centimos": 28_000, "motivo": "Canceló su inscripción"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    let reembolso = r["id"].clone();
+
+    let (s, _, _) = ver(e.atencion.clone()).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "Atención no decide devoluciones");
+    let (s, lista, _) = ver(e.gerencia.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{lista}");
+    assert_eq!(lista["reembolsos"].as_array().unwrap().len(), 1, "{lista}");
+    let (_, yo, _) = pedir_como(&app, Some(&e.atencion), Method::GET, "/v1/yo", None).await;
+    let r = &lista["reembolsos"][0];
+    assert!(r["solicitado_en"].is_string(), "{r}");
+    let mut sin_hora = r.clone();
+    sin_hora.as_object_mut().unwrap().remove("solicitado_en");
+    assert_eq!(
+        sin_hora,
+        json!({
+            "id": reembolso, "pago_id": pago, "monto_centimos": 28_000, "moneda": "PEN", "motivo": "Canceló su inscripción",
+            "solicitado_por": yo["usuario_id"],
+            "contacto": {"id": ana, "nombre": "Ana Paredes", "dni": null, "telefono": null},
+            "evento": {"producto_id": ev["producto_id"], "nombre": "Taller con cancelación"}
+        })
+    );
+
+    let aprobar = format!("{base}/reembolsos/{}/aprobacion", reembolso.as_str().unwrap());
+    let (s, r, _) = pedir_como(&app, Some(&e.gerencia), Method::POST, &aprobar, None).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let (_, lista, _) = ver(e.gerencia.clone()).await;
+    assert_eq!(lista, json!({"reembolsos": []}), "aprobada, ya no espera");
+}
+
+#[tokio::test]
 async fn una_devolucion_pendiente_se_rechaza_con_motivo_y_libera_su_monto() {
     // Aceptación: 020-V14
     // Seguridad: rechaza solo quien puede aprobar y nunca quien la registró

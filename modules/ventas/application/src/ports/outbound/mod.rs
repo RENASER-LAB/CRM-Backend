@@ -19,8 +19,8 @@ pub use escritura::{
     ResolverPedido,
 };
 pub use lectura::{
-    CifrasDeCobro, ComprobanteDePago, LeerCobros, LeerCompras, LeerComprobantes, LeerProductos, PagoDeCifras,
-    PreguntaDeCompra, ProductoDeLista,
+    CifrasDeCobro, ComprobanteDePago, LeerCobros, LeerCompras, LeerComprobantes, LeerProductos,
+    LeerReembolsos, PagoDeCifras, PreguntaDeCompra, ProductoDeLista,
 };
 pub use marcas::LeerMarcasVisibles;
 pub use pagina::{

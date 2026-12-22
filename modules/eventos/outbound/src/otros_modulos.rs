@@ -5,13 +5,14 @@
 use contactos_api::{
     ConsultaContactos, ContactoResumen, ErrorBuscarContactos, ErrorResumenes, MAX_BUSQUEDA, MAX_RESUMENES,
 };
-use eventos_api::{PagoId, PedidoId, PedidoItemId, ProductoId};
+use eventos_api::{PagoId, PedidoId, PedidoItemId, ProductoId, ReembolsoId};
 use eventos_application::{
-    CobroLeido, CompraPosterior, ContactoLeido, ExcepcionLeida, LeerCobros, LeerCompras, LeerContactos,
-    LeerMarcasVisibles, LeerProductos, Moneda, PagoLeido, PreguntaDeCobro, ProductoLeido, ResolverPlantillas,
+    CobroLeido, CompraPosterior, ContactoLeido, DevolucionLeida, ExcepcionLeida, LeerCobros, LeerCompras,
+    LeerContactos, LeerDevoluciones, LeerMarcasVisibles, LeerProductos, Moneda, PagoLeido, PreguntaDeCobro,
+    ProductoLeido, ResolverPlantillas,
 };
 use eventos_domain::MomentoRecordatorio;
-use kernel::{ContactoId, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles, PlantillaId, UsuarioId};
+use kernel::{ContactoId, EmpresaId, ErrorAlmacen, Limite, MarcaId, MarcasVisibles, PlantillaId, UsuarioId};
 use time::OffsetDateTime;
 use usuarios_api::ConsultaPersonas;
 use ventas_api::{ConsultaVentas, ErrorVentasApi};
@@ -34,6 +35,13 @@ fn moneda(texto: &str) -> Result<Moneda, ErrorAlmacen> {
         "USD" => Ok(Moneda::Usd),
         otra => Err(ErrorAlmacen::Interno(format!("moneda desconocida: {otra}"))),
     }
+}
+
+/// Las marcas que se ven, como se las pide a ventas: `None` son todas. Es [`MarcasVisibles::como_filtro`] con ids tipados.
+fn marcas_de(visibles: &MarcasVisibles) -> Option<Vec<MarcaId>> {
+    visibles
+        .como_filtro()
+        .map(|ids| ids.into_iter().map(MarcaId::desde).collect())
 }
 
 /// Un producto de ventas como lo muestra eventos.
@@ -71,18 +79,15 @@ impl<V: ConsultaVentas> LeerProductos for VentasPorApi<V> {
             .collect()
     }
 
-    /// Llama a [`ConsultaVentas::productos_por_marcas`] con el filtro de [`MarcasVisibles::como_filtro`].
+    /// Llama a [`ConsultaVentas::productos_por_marcas`] con el filtro de [`marcas_de`].
     async fn de_eventos_visibles(
         &self,
         empresa: EmpresaId,
         marcas: &MarcasVisibles,
     ) -> Result<Vec<ProductoLeido>, ErrorAlmacen> {
-        let filtro: Option<Vec<MarcaId>> = marcas
-            .como_filtro()
-            .map(|ids| ids.into_iter().map(MarcaId::desde).collect());
         let leidos = self
             .0
-            .productos_por_marcas(empresa, TIPO_EVENTO, filtro.as_deref())
+            .productos_por_marcas(empresa, TIPO_EVENTO, marcas_de(marcas).as_deref())
             .await
             .map_err(de_ventas)?;
         leidos.into_iter().map(producto).collect()
@@ -206,6 +211,39 @@ impl<V: ConsultaVentas> LeerCompras for VentasPorApi<V> {
                 despues_de: c.despues_de,
             })
             .collect())
+    }
+}
+
+impl<V: ConsultaVentas> LeerDevoluciones for VentasPorApi<V> {
+    /// Llama a [`ConsultaVentas::reembolsos_por_aprobar`] con el filtro de [`marcas_de`].
+    async fn por_aprobar(
+        &self,
+        empresa: EmpresaId,
+        marcas: &MarcasVisibles,
+        limite: Limite,
+    ) -> Result<Vec<DevolucionLeida>, ErrorAlmacen> {
+        let leidas = self
+            .0
+            .reembolsos_por_aprobar(empresa, marcas_de(marcas).as_deref(), limite)
+            .await
+            .map_err(de_ventas)?;
+        leidas
+            .into_iter()
+            .map(|r| {
+                Ok(DevolucionLeida {
+                    id: ReembolsoId::desde(r.id.valor()),
+                    pago: PagoId::desde(r.pago.valor()),
+                    contacto: r.contacto,
+                    producto: ProductoId::desde(r.producto.valor()),
+                    evento: r.nombre_producto,
+                    monto_centavos: r.monto_centimos,
+                    moneda: moneda(&r.moneda)?,
+                    motivo: r.motivo,
+                    solicitado_por: r.solicitado_por,
+                    solicitado_en: r.solicitado_en,
+                })
+            })
+            .collect()
     }
 }
 

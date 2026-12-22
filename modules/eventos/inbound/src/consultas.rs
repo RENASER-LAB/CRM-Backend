@@ -1,9 +1,10 @@
 //! Handlers de las consultas de eventos (`GET`): llaman a [`ConsultasEventos`], que solo lee y trae solo lo de las marcas que ve
-//! quien pregunta. Incluye las tres vistas de la pantalla de pagos (excepciones, pagos confirmados y cobranza).
+//! quien pregunta. Incluye las vistas de la pantalla de pagos (excepciones, pagos confirmados, cobranza y devoluciones por aprobar).
 
 use crate::dto::{
-    EventoRespuesta, FiltroCobranza, FiltroEventos, FiltroLimite, FiltroPuerta, ListaCobranza, ListaEspera,
-    ListaEventos, ListaExcepciones, ListaInscritos, ListaPagos, PuertaRespuesta, ResumenRespuesta,
+    EventoRespuesta, FiltroCobranza, FiltroEventos, FiltroLimite, FiltroPuerta, ListaCobranza,
+    ListaDevoluciones, ListaEspera, ListaEventos, ListaExcepciones, ListaInscritos, ListaPagos,
+    PuertaRespuesta, ResumenRespuesta,
 };
 use crate::error::a_http;
 use axum::Json;
@@ -188,5 +189,22 @@ pub(crate) async fn cobranza<Q: ConsultasEventos>(
         .map_err(a_http)?;
     Ok(Json(ListaCobranza {
         cobranza: lista.into_iter().map(Into::into).collect(),
+    }))
+}
+
+/// `GET …/reembolsos/por-aprobar`: las devoluciones que nadie aprobó ni rechazó, primero la que más espera, con
+/// [`ConsultasEventos::devoluciones_por_aprobar`]. Aprobarlas y rechazarlas son rutas de ventas.
+pub(crate) async fn devoluciones_por_aprobar<Q: ConsultasEventos>(
+    State(consultas): State<Arc<Q>>,
+    ActorActual(actor): ActorActual,
+    RutaValida(empresa): RutaValida<Uuid>,
+    ConsultaValida(f): ConsultaValida<FiltroLimite>,
+) -> Result<Json<ListaDevoluciones>, ErrorHttp> {
+    let lista = consultas
+        .devoluciones_por_aprobar(&actor, EmpresaId::desde(empresa), f.limite())
+        .await
+        .map_err(a_http)?;
+    Ok(Json(ListaDevoluciones {
+        reembolsos: lista.into_iter().map(Into::into).collect(),
     }))
 }
