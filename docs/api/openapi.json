@@ -6607,6 +6607,66 @@
         }
       }
     },
+    "/v1/empresas/{empresa_id}/reembolsos/por-aprobar": {
+      "get": {
+        "tags": [
+          "Eventos"
+        ],
+        "operationId": "listarReembolsosPorAprobar",
+        "summary": "Lista las devoluciones por aprobar",
+        "description": "Pide `reembolsos:aprobar`. Las devoluciones pedidas que nadie aprobó ni rechazó, de las marcas que ve la persona, primero la que más espera. Se deciden con `…/reembolsos/{reembolso_id}/aprobacion` o `…/rechazo`, y nunca las decide quien las pidió.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EmpresaId"
+          },
+          {
+            "$ref": "#/components/parameters/Limite"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las devoluciones por aprobar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaReembolsosPorAprobar"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PedidoMalFormado"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SinPermiso"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoExiste"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflicto"
+          },
+          "413": {
+            "$ref": "#/components/responses/DemasiadoGrande"
+          },
+          "415": {
+            "$ref": "#/components/responses/SinJson"
+          },
+          "422": {
+            "$ref": "#/components/responses/DatoInvalido"
+          },
+          "500": {
+            "$ref": "#/components/responses/Interno"
+          },
+          "503": {
+            "$ref": "#/components/responses/NoDisponible"
+          }
+        }
+      }
+    },
     "/v1/empresas/{empresa_id}/cobranza": {
       "get": {
         "tags": [
@@ -18857,6 +18917,86 @@
           }
         },
         "description": "Los pagos aprobados de las inscripciones, del más nuevo al más viejo."
+      },
+      "ReembolsoPorAprobar": {
+        "type": "object",
+        "required": [
+          "id",
+          "pago_id",
+          "monto_centimos",
+          "moneda",
+          "motivo",
+          "solicitado_por",
+          "solicitado_en",
+          "contacto",
+          "evento"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pago_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "monto_centimos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Lo que se pide devolver; puede ser menos que el pago."
+          },
+          "moneda": {
+            "type": "string",
+            "enum": [
+              "PEN",
+              "USD"
+            ],
+            "description": "La moneda del pedido."
+          },
+          "motivo": {
+            "type": "string"
+          },
+          "solicitado_por": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Quién la pidió: no puede aprobarla ni rechazarla, tampoco un Administrador."
+          },
+          "solicitado_en": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "contacto": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PersonaDeInscrito"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evento": {
+            "$ref": "#/components/schemas/EventoResumido",
+            "description": "Lo que se compró con ese pago: en una inscripción, el evento. Si el pedido lleva varios productos, el id es el del primero y el nombre los junta."
+          }
+        },
+        "description": "Una devolución que espera una decisión."
+      },
+      "ListaReembolsosPorAprobar": {
+        "type": "object",
+        "required": [
+          "reembolsos"
+        ],
+        "properties": {
+          "reembolsos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReembolsoPorAprobar"
+            }
+          }
+        },
+        "description": "Primero la que más espera."
       },
       "FilaDeCobranza": {
         "type": "object",

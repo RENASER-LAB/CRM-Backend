@@ -1,11 +1,12 @@
 //! Los casos de uso de eventos, partidos por lado: los comandos (`evento`, `inscripciones`, `puerta`, `espera` y
 //! `recordatorios`) validan con el dominio y guardan; `ofertas_vencidas` es el trabajo que vence ofertas sin que nadie lo
-//! pida; `consultas` lee vistas. Comparten el error y la regla de acceso.
+//! pida; `consultas`, `consultas_pagos` y `devoluciones` leen vistas. Comparten el error y la regla de acceso.
 
 mod acceso;
 mod cargada;
 mod consultas;
 mod consultas_pagos;
+mod devoluciones;
 mod entrada_comandos;
 mod entrada_consultas;
 mod error;

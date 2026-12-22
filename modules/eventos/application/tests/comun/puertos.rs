@@ -4,12 +4,12 @@
 use super::Memoria;
 use eventos_api::ProductoId;
 use eventos_application::{
-    CobroLeido, CompraPosterior, ConsultaEmpresa, ContactoLeido, EstadoEmpresa, LeerCobros, LeerCompras,
-    LeerContactos, LeerMarcasVisibles, LeerProductos, PreguntaDeCobro, ProductoLeido, Reloj,
-    ResolverPlantillas,
+    CobroLeido, CompraPosterior, ConsultaEmpresa, ContactoLeido, DevolucionLeida, EstadoEmpresa, LeerCobros,
+    LeerCompras, LeerContactos, LeerDevoluciones, LeerMarcasVisibles, LeerProductos, PreguntaDeCobro,
+    ProductoLeido, Reloj, ResolverPlantillas,
 };
 use eventos_domain::MomentoRecordatorio;
-use kernel::{ContactoId, EmpresaId, ErrorAlmacen, MarcasVisibles, PlantillaId, UsuarioId};
+use kernel::{ContactoId, EmpresaId, ErrorAlmacen, Limite, MarcasVisibles, PlantillaId, UsuarioId};
 use time::OffsetDateTime;
 
 impl ConsultaEmpresa for Memoria {
@@ -140,6 +140,28 @@ impl LeerCobros for Memoria {
             .iter()
             .filter_map(|p| e.cobros.get(&p.item).cloned())
             .collect())
+    }
+}
+
+impl LeerDevoluciones for Memoria {
+    /// Como ventas: las de eventos de las marcas que se ven, primero la que más espera y hasta el límite.
+    async fn por_aprobar(
+        &self,
+        _empresa: EmpresaId,
+        marcas: &MarcasVisibles,
+        limite: Limite,
+    ) -> Result<Vec<DevolucionLeida>, ErrorAlmacen> {
+        let e = self.estado();
+        let marca_de = |producto: ProductoId| e.productos.iter().find(|p| p.id == producto).map(|p| p.marca);
+        let mut suyas: Vec<_> = e
+            .devoluciones
+            .iter()
+            .filter(|d| marca_de(d.producto).is_some_and(|m| marcas.permite(m)))
+            .cloned()
+            .collect();
+        suyas.sort_by_key(|d| d.solicitado_en);
+        suyas.truncate(usize::from(limite.valor()));
+        Ok(suyas)
     }
 }
 

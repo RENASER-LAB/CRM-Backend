@@ -8,12 +8,14 @@
 mod comun;
 
 use comun::*;
-use kernel::{ErrorAlmacen, Permiso};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, Permiso};
 use plataforma::bd;
 use sqlx::{AssertSqlSafe, PgConnection};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use uuid::Uuid;
-use ventas_api::{ConsultaVentas, ItemNuevo, PedidoId, PreguntaDeCobro, ProductoId, ReembolsoId};
+use ventas_api::{
+    ConsultaVentas, ItemNuevo, PedidoId, PreguntaDeCobro, ProductoId, ReembolsoId, ReembolsoPorAprobar,
+};
 use ventas_application::ports::outbound::{LeerComprobantes, Objetivo, ResolverPedido};
 use ventas_application::{
     ComandosVentas, DatosEnlace, DatosPago, DatosPedido, DatosProducto, DatosReembolso, ErrorServicioVentas,
@@ -539,6 +541,181 @@ async fn rechazar_una_devolucion_libera_su_monto_y_la_base_exige_sus_reglas() {
         )
         .await,
         "aprobado y rechazado a la vez"
+    );
+}
+
+/// Las devoluciones por aprobar que ve quien ve esas marcas (`None` = todas), con el límite por defecto.
+async fn por_aprobar(b: &Bases, empresa: EmpresaId, marcas: Option<&[MarcaId]>) -> Vec<ReembolsoPorAprobar> {
+    consultas(b)
+        .reembolsos_por_aprobar(empresa, marcas, Limite::desde(None))
+        .await
+        .unwrap()
+}
+
+/// Los ids de esas devoluciones, en su orden.
+fn ids(lista: &[ReembolsoPorAprobar]) -> Vec<ReembolsoId> {
+    lista.iter().map(|r| r.id).collect()
+}
+
+/// Otra marca de la empresa, con un producto suyo de S/ 280 a la venta.
+async fn producto_de_otra_marca(b: &Bases, e: &Entorno, s: &impl ComandosVentas) -> (MarcaId, ProductoId) {
+    let mut tx = bd::transaccion_de(&b.dueno, e.empresa).await.unwrap();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO empresas.marcas (empresa_id, nombre, nombre_corto, color) VALUES ($1, 'Consultora', 'CON', '#123456') RETURNING id",
+    )
+    .bind(e.empresa.valor())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let (marca, todo) = (MarcaId::desde(id), actor(e, 2, &TODOS));
+    let datos = DatosProducto {
+        marca_id: marca,
+        responsable_id: None,
+        nombre: "Curso de ventas".into(),
+        tipo: "curso".into(),
+        precio_centimos: 28_000,
+        moneda: "PEN".into(),
+    };
+    let p = s.crear_producto(&todo, e.empresa, datos).await.unwrap();
+    s.cambiar_estado_producto(&todo, e.empresa, p.id, "a_la_venta")
+        .await
+        .unwrap();
+    (marca, p.id)
+}
+
+#[tokio::test]
+async fn las_devoluciones_por_aprobar_son_las_pendientes_primero_la_que_mas_espera() {
+    // Aceptación: 020-V16
+    let Some(b) = bases().await else { return };
+    let (e, s) = (entorno(&b).await, servicio(&b, None));
+    let (_, pago) = pago_aprobado(&s, &e).await;
+    let pide = actor(&e, 0, &[Permiso::ReembolsosRegistrar]);
+    let decide = actor(&e, 1, &[Permiso::ReembolsosAprobar]);
+    let mut pedidas = vec![];
+    for (centimos, motivo) in [
+        (10_000, "Una"),
+        (5_000, "Dos"),
+        (3_050, "Tres"),
+        (2_000, "Cuatro"),
+    ] {
+        let datos = DatosReembolso {
+            monto_centimos: centimos,
+            motivo: motivo.into(),
+        };
+        let r = s
+            .registrar_reembolso(&pide, e.empresa, pago, datos)
+            .await
+            .unwrap();
+        pedidas.push(r.id);
+    }
+    // Los ids (UUID v7) ya salen en orden: para que la prueba note si manda la hora, la última pasa a ser la más vieja.
+    let mut tx = bd::transaccion_de(&b.dueno, e.empresa).await.unwrap();
+    sqlx::query("UPDATE ventas.reembolsos SET creado_en = creado_en - interval '1 day' WHERE id = $1")
+        .bind(pedidas[3].valor())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    pedidas.rotate_right(1);
+    let antes = por_aprobar(&b, e.empresa, None).await;
+    assert_eq!(ids(&antes), pedidas, "manda la hora en que se pidió, no el id");
+    s.aprobar_reembolso(&decide, e.empresa, pedidas[1]).await.unwrap();
+    s.rechazar_reembolso(&decide, e.empresa, pedidas[2], "No corresponde".into())
+        .await
+        .unwrap();
+    let lista = por_aprobar(&b, e.empresa, None).await;
+    assert_eq!(
+        ids(&lista),
+        [pedidas[0], pedidas[3]],
+        "la aprobada y la rechazada ya no esperan"
+    );
+    let r = &lista[1];
+    assert_eq!(
+        (r.pago, r.contacto, r.solicitado_por),
+        (pago, e.contacto, e.personas[0])
+    );
+    assert_eq!(
+        (
+            r.monto_centimos,
+            r.moneda.as_str(),
+            r.motivo.as_str(),
+            r.nombre_producto.as_str()
+        ),
+        (3_050, "PEN", "Tres", "Retiro de diciembre")
+    );
+    let una = consultas(&b)
+        .reembolsos_por_aprobar(e.empresa, None, Limite::desde(Some(1)))
+        .await
+        .unwrap();
+    assert_eq!(ids(&una), pedidas[..1], "el límite deja la que más espera");
+}
+
+#[tokio::test]
+async fn las_devoluciones_por_aprobar_no_muestran_otra_empresa_ni_una_marca_que_no_se_ve() {
+    // Aceptación: 020-V16
+    // Seguridad: empresa ajena y pedidos con algún producto de una marca que no se ve
+    let Some(b) = bases().await else { return };
+    let (e, otra, s) = (entorno(&b).await, entorno(&b).await, servicio(&b, None));
+    let todo = actor(&e, 2, &TODOS);
+    let datos = || DatosReembolso {
+        monto_centimos: 1_000,
+        motivo: "Pagó dos veces".into(),
+    };
+    let (_, pago) = pago_aprobado(&s, &e).await;
+    let sola = s
+        .registrar_reembolso(&todo, e.empresa, pago, datos())
+        .await
+        .unwrap()
+        .id;
+    // Un pedido con un producto de cada marca: solo lo ve quien ve las dos.
+    let (consultora, curso) = producto_de_otra_marca(&b, &e, &s).await;
+    let retiro = producto(&s, &e).await;
+    let item = |producto| ItemNuevo {
+        producto,
+        cantidad: 1,
+        precio_unitario_centimos: None,
+        descuento_centimos: 0,
+    };
+    let mixto = DatosPedido {
+        contacto_id: e.contacto,
+        oportunidad_id: None,
+        moneda: "PEN".into(),
+        items: vec![item(retiro), item(curso)],
+    };
+    let mixto = s.crear_pedido(&todo, e.empresa, mixto).await.unwrap().id;
+    let pago = s
+        .registrar_pago(&todo, e.empresa, mixto, captura(56_000, None, None))
+        .await
+        .unwrap()
+        .id;
+    s.revisar_pago(&todo, e.empresa, pago, Revision::Aprobar)
+        .await
+        .unwrap();
+    let mixta = s
+        .registrar_reembolso(&todo, e.empresa, pago, datos())
+        .await
+        .unwrap()
+        .id;
+    let todas = por_aprobar(&b, e.empresa, None).await;
+    assert_eq!(ids(&todas), [sola, mixta], "una fila por devolución");
+    assert_eq!(todas[1].nombre_producto, "Retiro de diciembre, Curso de ventas");
+    assert_eq!(ids(&por_aprobar(&b, e.empresa, Some(&[e.marca])).await), [sola]);
+    assert!(
+        por_aprobar(&b, e.empresa, Some(&[consultora])).await.is_empty(),
+        "el pedido mixto trae otra marca"
+    );
+    assert_eq!(
+        ids(&por_aprobar(&b, e.empresa, Some(&[e.marca, consultora])).await),
+        [sola, mixta]
+    );
+    assert!(
+        por_aprobar(&b, e.empresa, Some(&[])).await.is_empty(),
+        "sin marcas, ninguna"
+    );
+    assert!(
+        por_aprobar(&b, otra.empresa, None).await.is_empty(),
+        "lo de otra empresa no se ve"
     );
 }
 

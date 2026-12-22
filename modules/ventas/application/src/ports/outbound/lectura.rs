@@ -1,10 +1,10 @@
 //! Puertos de salida de las consultas: leen cifras y vistas por SQL directo, sin cargar entidades del dominio ni escribir.
 
-use kernel::{EmpresaId, ErrorAlmacen, MarcaId, UsuarioId};
+use kernel::{EmpresaId, ErrorAlmacen, Limite, MarcaId, UsuarioId};
 use std::future::Future;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use ventas_api::{CompraPosterior, ItemPedidoId, PagoId, PedidoId, ProductoId};
+use ventas_api::{CompraPosterior, ItemPedidoId, PagoId, PedidoId, ProductoId, ReembolsoPorAprobar};
 use ventas_domain::{EstadoPago, EstadoProducto, Monto, TipoProducto, Via};
 
 /// Un pago del pedido tal como lo lee la base, con lo que ya se pidió devolver de él. No es la entidad del dominio: es una
@@ -93,6 +93,18 @@ pub trait LeerCompras: Send + Sync {
         empresa: EmpresaId,
         preguntas: &[PreguntaDeCompra],
     ) -> impl Future<Output = Result<Vec<PreguntaDeCompra>, ErrorAlmacen>> + Send;
+}
+
+/// Leer las devoluciones que esperan una decisión.
+pub trait LeerReembolsos: Send + Sync {
+    /// Las que nadie aprobó ni rechazó, de pedidos cuyos productos son todos de esas marcas (`None` = todas), primero la que más
+    /// espera y hasta `limite`. Un solo viaje.
+    fn por_aprobar(
+        &self,
+        empresa: EmpresaId,
+        marcas: Option<&[MarcaId]>,
+        limite: Limite,
+    ) -> impl Future<Output = Result<Vec<ReembolsoPorAprobar>, ErrorAlmacen>> + Send;
 }
 
 /// El archivo de la captura de un pago y las marcas de los productos de su pedido (para decidir si quien pregunta lo ve).

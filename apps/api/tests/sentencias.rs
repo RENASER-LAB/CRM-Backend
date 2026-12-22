@@ -341,6 +341,8 @@ const TOPES: &[(&str, usize)] = &[
     ("GET /v1/empresas/{id}/pagos/confirmados", 20),
     ("GET /v1/empresas/{id}/cobranza", 20),
     ("GET /v1/empresas/{id}/pagos/por-revisar", 20),
+    // Las devoluciones por aprobar (aclarado 27), medido: identidad y empresa, una lectura de ventas y otra de contactos.
+    ("GET /v1/empresas/{id}/reembolsos/por-aprobar", 10),
     ("POST /v1/empresas/{id}/eventos/{producto}/check-in", 18),
     ("GET /v1/empresas/{id}/eventos/{producto}/puerta", 30),
     ("DELETE /v1/empresas/{id}/inscripciones/{inscripcion}/llegada", 14),
@@ -602,6 +604,15 @@ async fn ventas(m: &mut Medidor<'_>, admin: &str, gerencia: &str, empresa: &str,
     )
     .await;
     assert_eq!(s, StatusCode::CREATED, "{otro}");
+    m.medir(
+        "GET /v1/empresas/{id}/reembolsos/por-aprobar",
+        ok,
+        gerencia,
+        Method::GET,
+        &format!("{empresa}/reembolsos/por-aprobar"),
+        None,
+    )
+    .await;
     m.medir(
         "POST /v1/empresas/{id}/reembolsos/{reembolso}/rechazo",
         ok,

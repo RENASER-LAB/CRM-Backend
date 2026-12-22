@@ -122,6 +122,10 @@ where
             "/v1/empresas/{empresa_id}/cobranza",
             get(consultas::cobranza::<Q>),
         )
+        .route(
+            "/v1/empresas/{empresa_id}/reembolsos/por-aprobar",
+            get(consultas::devoluciones_por_aprobar::<Q>),
+        )
         .with_state(s.consultas);
     de_eventos
         .merge(de_inscripciones)

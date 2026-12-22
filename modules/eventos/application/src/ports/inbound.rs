@@ -5,8 +5,8 @@
 use crate::ports::outbound::{CambioEvento, EventoCreado, InscripcionHecha, OfertaHecha, Periodo};
 use crate::use_cases::{CheckinHecho, DatosDeEvento, DatosDeInscripcion, ErrorDeEventos};
 use crate::vista::{
-    CobranzaVista, EsperaVista, EventoVista, ExcepcionVista, InscritoVista, PagoDeInscripcionVista,
-    PuertaVista, ResumenVista,
+    CobranzaVista, DevolucionPorAprobarVista, EsperaVista, EventoVista, ExcepcionVista, InscritoVista,
+    PagoDeInscripcionVista, PuertaVista, ResumenVista,
 };
 use eventos_api::{EsperaId, FechaEventoId, InscripcionId, ProductoId};
 use eventos_domain::NuevaFecha;
@@ -203,4 +203,11 @@ pub trait ConsultasEventos: Send + Sync {
         etapa: Option<&str>,
         limite: Limite,
     ) -> impl Future<Output = Resultado<Vec<CobranzaVista>>> + Send;
+    /// Las devoluciones que esperan una decisión, primero la que más espera (`reembolsos:aprobar`).
+    fn devoluciones_por_aprobar(
+        &self,
+        actor: &Actor,
+        empresa: EmpresaId,
+        limite: Limite,
+    ) -> impl Future<Output = Resultado<Vec<DevolucionPorAprobarVista>>> + Send;
 }

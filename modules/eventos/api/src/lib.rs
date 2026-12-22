@@ -45,6 +45,10 @@ id!(
     "un pedido de ventas (el de una inscripción de pago); se usa para sus enlaces y pagos"
 );
 id!(PagoId, "un pago de ventas (el de una inscripción)");
+id!(
+    ReembolsoId,
+    "una devolución de ventas (la del pago de una inscripción)"
+);
 
 /// La campaña fija la empresa, la marca, el producto y la fecha. Seguimiento entrega el contacto y su lead.
 #[derive(Debug, Clone, Copy)]

@@ -2,13 +2,14 @@
 //! producto existe y el cobro de varios ítems. Usan solo puertos de lectura (CQRS ligero, arquitectura §8).
 
 use crate::ports::outbound::{
-    CifrasDeCobro, LeerCobros, LeerCompras, LeerProductos, PagoDeCifras, ProductoDeLista,
+    CifrasDeCobro, LeerCobros, LeerCompras, LeerProductos, LeerReembolsos, PagoDeCifras, ProductoDeLista,
 };
-use kernel::{EmpresaId, MarcaId};
+use kernel::{EmpresaId, Limite, MarcaId};
 use time::OffsetDateTime;
 use ventas_api::{
     CobroLeido, CompraPosterior, ConsultaVentas, ErrorVentasApi, EstadoDeCobro, EtapaDeCobranza,
     ExcepcionLeida, ItemPedidoId, PagoId, PagoLeido, PreguntaDeCobro, ProductoId, ProductoLeido,
+    ReembolsoPorAprobar,
 };
 use ventas_domain::{
     Cobro, EstadoCobro, EstadoPago, EtapaCobranza, Excepcion, PagoNeto, Separacion, TipoProducto,
@@ -141,7 +142,9 @@ fn cobro_de_cifras(
     })
 }
 
-impl<L: LeerCobros + LeerProductos + LeerCompras> ConsultaVentas for ServicioConsultasVentas<L> {
+impl<L: LeerCobros + LeerProductos + LeerCompras + LeerReembolsos> ConsultaVentas
+    for ServicioConsultasVentas<L>
+{
     /// Pregunta al puerto de lectura si el producto existe en la empresa.
     async fn existe_producto(
         &self,
@@ -209,5 +212,15 @@ impl<L: LeerCobros + LeerProductos + LeerCompras> ConsultaVentas for ServicioCon
         preguntas: &[CompraPosterior],
     ) -> Result<Vec<CompraPosterior>, ErrorVentasApi> {
         Ok(self.lectura.compraron_despues(empresa, preguntas).await?)
+    }
+
+    /// Pide al puerto de lectura las devoluciones que nadie decidió, de las marcas dadas.
+    async fn reembolsos_por_aprobar(
+        &self,
+        empresa: EmpresaId,
+        marcas: Option<&[MarcaId]>,
+        limite: Limite,
+    ) -> Result<Vec<ReembolsoPorAprobar>, ErrorVentasApi> {
+        Ok(self.lectura.por_aprobar(empresa, marcas, limite).await?)
     }
 }

@@ -2,8 +2,8 @@
 //! su API pública. Crear el producto o el pedido NO está aquí: va dentro de un solo método de escritura (`crear_evento` e
 //! `inscribir`) para que sea todo o nada en la misma transacción.
 
-use eventos_api::{PagoId, PedidoId, PedidoItemId, ProductoId};
-use kernel::{ContactoId, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles};
+use eventos_api::{PagoId, PedidoId, PedidoItemId, ProductoId, ReembolsoId};
+use kernel::{ContactoId, EmpresaId, ErrorAlmacen, Limite, MarcaId, MarcasVisibles, UsuarioId};
 use std::future::Future;
 use time::OffsetDateTime;
 
@@ -110,6 +110,33 @@ pub trait LeerCobros: Send + Sync {
         preguntas: &[PreguntaDeCobro],
         ahora: OffsetDateTime,
     ) -> impl Future<Output = Result<Vec<CobroLeido>, ErrorAlmacen>> + Send;
+}
+
+/// Una devolución que espera que alguien con permiso la apruebe o la rechace, tal como la cuenta ventas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DevolucionLeida {
+    pub id: ReembolsoId,
+    pub pago: PagoId,
+    /// Quién pagó.
+    pub contacto: ContactoId,
+    pub producto: ProductoId,
+    pub evento: String,
+    pub monto_centavos: i64,
+    pub moneda: Moneda,
+    pub motivo: String,
+    pub solicitado_por: UsuarioId,
+    pub solicitado_en: OffsetDateTime,
+}
+
+/// Leer las devoluciones por aprobar (por la API pública de ventas).
+pub trait LeerDevoluciones: Send + Sync {
+    /// Las de las marcas que ve la persona, primero la que más espera y hasta `limite`. Un solo viaje.
+    fn por_aprobar(
+        &self,
+        empresa: EmpresaId,
+        marcas: &MarcasVisibles,
+        limite: Limite,
+    ) -> impl Future<Output = Result<Vec<DevolucionLeida>, ErrorAlmacen>> + Send;
 }
 
 /// Una pregunta de «compró después»: ¿este contacto, que asistió a un evento, tiene una compra pagada de OTRO producto posterior

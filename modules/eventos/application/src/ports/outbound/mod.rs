@@ -27,6 +27,6 @@ pub use lectura::{
 pub use plantillas::ResolverPlantillas;
 pub use vencidas::{BuscarOfertasVencidas, FechaConOfertaVencida};
 pub use ventas::{
-    CobroLeido, CompraPosterior, ExcepcionLeida, LeerCobros, LeerCompras, LeerProductos, Moneda, PagoLeido,
-    PreguntaDeCobro, ProductoLeido,
+    CobroLeido, CompraPosterior, DevolucionLeida, ExcepcionLeida, LeerCobros, LeerCompras, LeerDevoluciones,
+    LeerProductos, Moneda, PagoLeido, PreguntaDeCobro, ProductoLeido,
 };

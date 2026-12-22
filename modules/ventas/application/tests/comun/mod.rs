@@ -2,18 +2,21 @@
 //! pedido, escriben el cambio y anotan una «auditoría» en una lista. Más los actores y las horas de las pruebas.
 #![allow(dead_code)]
 
-use kernel::{Actor, Autor, EmpresaId, ErrorAlmacen, MarcaId, MarcasVisibles, Membresia, Permiso, UsuarioId};
+use kernel::{
+    Actor, Autor, EmpresaId, ErrorAlmacen, Limite, MarcaId, MarcasVisibles, Membresia, Permiso, UsuarioId,
+};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 use uuid::Uuid;
-use ventas_api::{ItemPedidoId, PagoId, PedidoId, ProductoId, ReembolsoId};
+use ventas_api::{ItemPedidoId, PagoId, PedidoId, ProductoId, ReembolsoId, ReembolsoPorAprobar};
 use ventas_application::ports::outbound::{
     ActualizarPedido, AlmacenDeCapturas, Cambio, CapturaLeida, CargarProductos, CifrasDeCobro,
     ComprobanteDePago, ConsultaEmpresa, CrearPedido, ErrorCaptura, ErrorGuardar, EstadoEmpresa,
-    GuardarProducto, LeerCobros, LeerCompras, LeerComprobantes, LeerMarcasVisibles, LeerProductos, Objetivo,
-    PagoDeCifras, PedidoCargado, PedidoGuardado, PedidoPorGuardar, PreguntaDeCompra, ProductoCargado,
-    ProductoDeLista, ReembolsoCargado, Reloj, ResolverPedido, SeparacionDelPedido,
+    GuardarProducto, LeerCobros, LeerCompras, LeerComprobantes, LeerMarcasVisibles, LeerProductos,
+    LeerReembolsos, Objetivo, PagoDeCifras, PedidoCargado, PedidoGuardado, PedidoPorGuardar,
+    PreguntaDeCompra, ProductoCargado, ProductoDeLista, ReembolsoCargado, Reloj, ResolverPedido,
+    SeparacionDelPedido,
 };
 use ventas_domain::{
     Captura, ErrorVentas, EstadoPago, EstadoPedido, Moneda, Monto, Pago, Pedido, Producto, TipoProducto, Via,
@@ -448,6 +451,18 @@ impl LeerCompras for Memoria {
         _: EmpresaId,
         _: &[PreguntaDeCompra],
     ) -> Result<Vec<PreguntaDeCompra>, ErrorAlmacen> {
+        Ok(vec![])
+    }
+}
+
+impl LeerReembolsos for &Memoria {
+    /// Ninguna por aprobar en el doble: las pruebas de esta pregunta están en la integración con PostgreSQL.
+    async fn por_aprobar(
+        &self,
+        _: EmpresaId,
+        _: Option<&[MarcaId]>,
+        _: Limite,
+    ) -> Result<Vec<ReembolsoPorAprobar>, ErrorAlmacen> {
         Ok(vec![])
     }
 }

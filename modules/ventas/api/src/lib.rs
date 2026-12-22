@@ -4,7 +4,7 @@
 //! llama ya decidió el permiso (igual que `seguimiento-api`). No lleva tipos de infraestructura ni de dominio: los montos van en
 //! céntimos (`numeric(12,2)` × 100) y la moneda como su código («PEN» o «USD»).
 
-use kernel::{ContactoId, EmpresaId, ErrorAlmacen, MarcaId, OportunidadId, UsuarioId};
+use kernel::{ContactoId, EmpresaId, ErrorAlmacen, Limite, MarcaId, OportunidadId, UsuarioId};
 use std::future::Future;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -206,6 +206,24 @@ pub struct CompraPosterior {
     pub despues_de: OffsetDateTime,
 }
 
+/// Una devolución pedida que nadie aprobó ni rechazó todavía, con quién pagó y qué compró.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReembolsoPorAprobar {
+    pub id: ReembolsoId,
+    pub pago: PagoId,
+    pub contacto: ContactoId,
+    /// Lo que compró con ese pedido: en una inscripción, el evento.
+    pub producto: ProductoId,
+    pub nombre_producto: String,
+    pub monto_centimos: i64,
+    /// `PEN` o `USD`.
+    pub moneda: String,
+    pub motivo: String,
+    /// Quién la pidió: no puede aprobarla ni rechazarla.
+    pub solicitado_por: UsuarioId,
+    pub solicitado_en: OffsetDateTime,
+}
+
 /// Consultas que otros módulos pueden pedirle a ventas. Solo leen.
 pub trait ConsultaVentas: Send + Sync {
     /// ¿Existe el producto y es de esa empresa? Uno de otra empresa responde `false`.
@@ -246,4 +264,13 @@ pub trait ConsultaVentas: Send + Sync {
         empresa: EmpresaId,
         preguntas: &[CompraPosterior],
     ) -> impl Future<Output = Result<Vec<CompraPosterior>, ErrorVentasApi>> + Send;
+
+    /// Las devoluciones por aprobar de los pedidos cuyos productos son TODOS de las marcas dadas (`None` = todas), primero la que
+    /// más espera y hasta `limite`. Un solo viaje.
+    fn reembolsos_por_aprobar(
+        &self,
+        empresa: EmpresaId,
+        marcas: Option<&[MarcaId]>,
+        limite: Limite,
+    ) -> impl Future<Output = Result<Vec<ReembolsoPorAprobar>, ErrorVentasApi>> + Send;
 }

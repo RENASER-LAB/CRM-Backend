@@ -8,7 +8,7 @@
 #   - 020-H3: Gerencia crea un evento, Atención inscribe, sube la captura de la separación y la valida (confirma la
 #     inscripción), hace el check-in con deuda («debe») y lo deshace;
 #   - 020-H4: un pago repetido sale como excepción, Atención registra la devolución (la alerta se apaga), Atención no la puede
-#     aprobar y Gerencia sí; y en la lista de espera una oferta vencida pasa sola al siguiente (el trabajo de ofertas),
+#     ver en la lista ni aprobar y Gerencia sí; y en la lista de espera una oferta vencida pasa sola al siguiente (el trabajo de ofertas),
 #     auditada como sistema;
 #   - 401 sin token y 404 para otra empresa en una ruta de cada pantalla.
 
@@ -106,8 +106,13 @@ probar_fase5() {
   reembolso=$(jq -r .id <<<"$CUERPO")
   pedir_como "$ATC5" GET "$base/pagos/excepciones"
   esperar "la alerta se apaga apenas se registra" 200 "[.excepciones[]? | select(.inscripcion.id == \"$ins\")] | length" 0
+  pedir_como "$ATC5" GET "$base/reembolsos/por-aprobar"; esperar "Atención no ve las devoluciones por aprobar (403)" 403
+  pedir_como "$JUAN5" GET "$base/reembolsos/por-aprobar"
+  esperar "Gerencia la ve en la lista, con quién pagó" 200 "[.reembolsos[]? | select(.id == \"$reembolso\") | .contacto.id] | join(\",\")" "$carla"
   pedir_como "$ATC5" POST "$base/reembolsos/$reembolso/aprobacion"; esperar "Atención no aprueba devoluciones (403)" 403
   pedir_como "$JUAN5" POST "$base/reembolsos/$reembolso/aprobacion"; esperar "Gerencia la aprueba" 200 .aprobado true
+  pedir_como "$JUAN5" GET "$base/reembolsos/por-aprobar"
+  esperar "y sale de la lista" 200 "[.reembolsos[]? | select(.id == \"$reembolso\")] | length" 0
   pedir_como "$ATC5" GET "$base/cobranza"
   esperar "con la devolución aprobada, la cobranza lo ve cobrado" 200 \
     "[.cobranza[]? | select(.inscripcion.id == \"$ins\") | .inscripcion.cobro.etapa] | join(\",\")" cobrado

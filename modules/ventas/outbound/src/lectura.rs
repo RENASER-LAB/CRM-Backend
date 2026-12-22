@@ -1,20 +1,21 @@
 //! Lado de las consultas del adaptador de ventas: lee en PostgreSQL con seguridad por fila y devuelve cifras y filas de lectura,
-//! sin cargar entidades del dominio ni escribir. Implementa [`LeerCobros`], [`LeerProductos`] y [`LeerCompras`]. Los montos
-//! salen en céntimos.
+//! sin cargar entidades del dominio ni escribir. Implementa [`LeerCobros`], [`LeerProductos`], [`LeerCompras`] y
+//! [`LeerReembolsos`]. Los montos salen en céntimos.
 
 use crate::auditoria::SQL_LEER;
 use crate::filas::{FilaProductoConId, corrupto, monto};
 use kernel::{
-    ConsultaAuditoria, CursorAuditoria, EmpresaId, ErrorAlmacen, Limite, MarcaId, RegistroAuditoria,
+    ConsultaAuditoria, ContactoId, CursorAuditoria, EmpresaId, ErrorAlmacen, Limite, MarcaId,
+    RegistroAuditoria, UsuarioId,
 };
 use plataforma::bd::{error_almacen, transaccion_de};
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
-use ventas_api::{ItemPedidoId, PagoId, PedidoId, ProductoId};
+use ventas_api::{ItemPedidoId, PagoId, PedidoId, ProductoId, ReembolsoId, ReembolsoPorAprobar};
 use ventas_application::ports::outbound::{
-    CifrasDeCobro, ComprobanteDePago, LeerCobros, LeerCompras, LeerComprobantes, LeerProductos, PagoDeCifras,
-    PreguntaDeCompra, ProductoDeLista,
+    CifrasDeCobro, ComprobanteDePago, LeerCobros, LeerCompras, LeerComprobantes, LeerProductos,
+    LeerReembolsos, PagoDeCifras, PreguntaDeCompra, ProductoDeLista,
 };
 use ventas_domain::{EstadoPago, Moneda, TipoProducto, Via};
 
@@ -234,8 +235,72 @@ impl LeerCompras for LecturaVentasPg {
             .into_iter()
             .map(|(evento, contacto, despues_de)| PreguntaDeCompra {
                 evento: ProductoId::desde(evento),
-                contacto: kernel::ContactoId::desde(contacto),
+                contacto: ContactoId::desde(contacto),
                 despues_de,
+            })
+            .collect())
+    }
+}
+
+/// Una devolución por aprobar tal como la lee la base, con el pedido de su pago.
+#[derive(FromRow)]
+struct FilaReembolso {
+    id: Uuid,
+    pago_id: Uuid,
+    contacto_id: Uuid,
+    producto: Uuid,
+    nombre_producto: String,
+    monto: i64,
+    moneda: String,
+    motivo: String,
+    solicitado_por: Uuid,
+    creado_en: OffsetDateTime,
+}
+
+impl LeerReembolsos for LecturaVentasPg {
+    /// Las devoluciones sin aprobar ni rechazar en una sola consulta: una fila por devolución aunque el pedido tenga varios
+    /// productos, y solo si todos son de las marcas dadas.
+    async fn por_aprobar(
+        &self,
+        empresa: EmpresaId,
+        marcas: Option<&[MarcaId]>,
+        limite: Limite,
+    ) -> Result<Vec<ReembolsoPorAprobar>, ErrorAlmacen> {
+        let mut tx = transaccion_de(&self.pool, empresa).await?;
+        let marcas: Option<Vec<Uuid>> = marcas.map(|m| m.iter().map(|x| x.valor()).collect());
+        let filas: Vec<FilaReembolso> = sqlx::query_as(
+            "SELECT r.id, r.pago_id, p.contacto_id, (array_agg(pr.id ORDER BY i.id))[1] AS producto,
+                    string_agg(pr.nombre, ', ' ORDER BY i.id) AS nombre_producto, (r.monto * 100)::bigint AS monto,
+                    p.moneda::text AS moneda, r.motivo, r.solicitado_por, r.creado_en
+             FROM ventas.reembolsos r
+             JOIN ventas.pagos g ON g.empresa_id = r.empresa_id AND g.id = r.pago_id
+             JOIN ventas.pedidos p ON p.empresa_id = g.empresa_id AND p.id = g.pedido_id
+             JOIN ventas.pedido_items i ON i.empresa_id = p.empresa_id AND i.pedido_id = p.id
+             JOIN ventas.productos pr ON pr.empresa_id = i.empresa_id AND pr.id = i.producto_id
+             WHERE r.empresa_id = $1 AND r.aprobado_por IS NULL AND r.rechazado_por IS NULL
+             GROUP BY r.id, p.id
+             HAVING $2::uuid[] IS NULL OR bool_and(pr.marca_id = ANY($2))
+             ORDER BY r.creado_en, r.id LIMIT $3",
+        )
+        .bind(empresa.valor())
+        .bind(marcas)
+        .bind(i64::from(limite.valor()))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(error_almacen)?;
+        Ok(filas
+            .into_iter()
+            .map(|f| ReembolsoPorAprobar {
+                id: ReembolsoId::desde(f.id),
+                pago: PagoId::desde(f.pago_id),
+                contacto: ContactoId::desde(f.contacto_id),
+                producto: ProductoId::desde(f.producto),
+                nombre_producto: f.nombre_producto,
+                monto_centimos: f.monto,
+                moneda: f.moneda,
+                motivo: f.motivo,
+                solicitado_por: UsuarioId::desde(f.solicitado_por),
+                solicitado_en: f.creado_en,
             })
             .collect())
     }

@@ -3,10 +3,10 @@
 
 use eventos_api::FechaEventoId;
 use eventos_application::{
-    CambioEvento, CobroVista, ContactoVista, Cupos, DatosDeEvento, DatosDeInscripcion, ErrorEventos,
-    EsperaVista, EventoResumidoVista, EventoVista, ExcepcionVista, FechaVista, InscripcionCargada,
-    InscripcionHecha, InscritoVista, Modalidad, Moneda, NuevaFecha, OfertaHecha, PagoDeInscripcionVista,
-    Periodo, RecordatorioVista, ResumenVista,
+    CambioEvento, CobroVista, ContactoVista, Cupos, DatosDeEvento, DatosDeInscripcion,
+    DevolucionPorAprobarVista, ErrorEventos, EsperaVista, EventoResumidoVista, EventoVista, ExcepcionVista,
+    FechaVista, InscripcionCargada, InscripcionHecha, InscritoVista, Modalidad, Moneda, NuevaFecha,
+    OfertaHecha, PagoDeInscripcionVista, Periodo, RecordatorioVista, ResumenVista,
 };
 use kernel::{ContactoId, MarcaId};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -771,4 +771,42 @@ impl From<eventos_application::CobranzaVista> for FilaCobranza {
             evento: c.evento.into(),
         }
     }
+}
+
+/// Una devolución por aprobar, con quién pagó y el evento. `solicitado_por` no puede aprobarla ni rechazarla.
+#[derive(Serialize)]
+pub struct DevolucionRespuesta {
+    id: Uuid,
+    pago_id: Uuid,
+    monto_centimos: i64,
+    moneda: &'static str,
+    motivo: String,
+    solicitado_por: Uuid,
+    #[serde(with = "time::serde::rfc3339")]
+    solicitado_en: OffsetDateTime,
+    contacto: Option<PersonaRespuesta>,
+    evento: EventoResumido,
+}
+
+impl From<DevolucionPorAprobarVista> for DevolucionRespuesta {
+    /// Pasa la vista a la respuesta.
+    fn from(d: DevolucionPorAprobarVista) -> Self {
+        Self {
+            id: d.id.valor(),
+            pago_id: d.pago.valor(),
+            monto_centimos: d.monto_centavos,
+            moneda: d.moneda,
+            motivo: d.motivo,
+            solicitado_por: d.solicitado_por.valor(),
+            solicitado_en: d.solicitado_en,
+            contacto: d.contacto.map(Into::into),
+            evento: d.evento.into(),
+        }
+    }
+}
+
+/// `{ reembolsos: [...] }`.
+#[derive(Serialize)]
+pub struct ListaDevoluciones {
+    pub reembolsos: Vec<DevolucionRespuesta>,
 }

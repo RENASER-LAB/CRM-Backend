@@ -96,20 +96,21 @@ fn rutas(e: &Equipo) -> Vec<(Method, String, Option<Value>)> {
         (Method::GET, format!("{base}/pagos/confirmados"), None),
         (Method::GET, format!("{base}/pagos/por-revisar"), None),
         (Method::GET, format!("{base}/cobranza"), None),
+        (Method::GET, format!("{base}/reembolsos/por-aprobar"), None),
     ]
 }
 
 #[tokio::test]
 async fn cada_ruta_de_eventos_pide_sesion_permiso_y_empresa() {
     // Aceptación: 020-H1
-    // Seguridad: 401, 403 y 404 en las 22 rutas de eventos
+    // Seguridad: 401, 403 y 404 en las 23 rutas de eventos
     let Some((app, _)) = app_con_capturas().await else {
         return;
     };
     let (e, otra) = (equipo(&app).await, equipo(&app).await);
     marketing_sin_permisos(&app, &e).await;
     let rutas = rutas(&e);
-    assert_eq!(rutas.len(), 22, "las rutas de eventos montadas");
+    assert_eq!(rutas.len(), 23, "las rutas de eventos montadas");
     for (metodo, ruta, cuerpo) in &rutas {
         let (s, r, _) = pedir_como(&app, None, metodo.clone(), ruta, cuerpo.clone()).await;
         assert_eq!(s, StatusCode::UNAUTHORIZED, "sin sesión: {metodo} {ruta} {r}");

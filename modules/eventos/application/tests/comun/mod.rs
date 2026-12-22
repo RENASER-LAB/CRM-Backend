@@ -12,7 +12,7 @@ mod servicios;
 pub use servicios::*;
 
 use eventos_api::{EsperaId, FechaEventoId, InscripcionId, PedidoItemId, ProductoId, RecordatorioId};
-use eventos_application::{CobroLeido, ContactoLeido, Moneda, ProductoLeido};
+use eventos_application::{CobroLeido, ContactoLeido, DevolucionLeida, Moneda, ProductoLeido};
 use eventos_domain::{
     Cupos, EsperaDeCupo, FechaEvento, Inscripcion, Modalidad, MomentoRecordatorio, NuevaFecha, Recordatorio,
 };
@@ -83,6 +83,8 @@ pub struct Estado {
     pub envios: HashSet<(RecordatorioId, InscripcionId)>,
     pub cobros: HashMap<PedidoItemId, CobroLeido>,
     pub contactos: Vec<ContactoLeido>,
+    /// Las devoluciones por aprobar que diría ventas, en cualquier orden.
+    pub devoluciones: Vec<DevolucionLeida>,
     pub plantillas: HashMap<&'static str, PlantillaId>,
     pub auditoria: Vec<String>,
     pub siguiente: u128,
