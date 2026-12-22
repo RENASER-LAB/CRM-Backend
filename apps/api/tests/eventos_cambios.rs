@@ -611,10 +611,11 @@ async fn inscrita(app: &Router, pool: &PgPool, e: &Equipo, nombre: &str) -> Valu
     ins
 }
 
-/// Cómo quedó la inscripción: su estado, si llegó, el estado de su pedido y cuántas veces se auditó.
+/// Cómo quedó la inscripción: su estado, si llegó, el estado de su pedido y cuántas veces se auditaron ella y su pedido.
 async fn como_quedo(pool: &PgPool, e: &Equipo, ins: &Value) -> (String, bool, String, i64) {
     let empresa = EmpresaId::desde(e.empresa.parse().unwrap());
     let id: Uuid = ins["id"].as_str().unwrap().parse().unwrap();
+    let (pedido_id, pedido) = pedido_de(pool, e, ins["pedido_item_id"].as_str().unwrap()).await;
     let mut tx = transaccion_de(pool, empresa).await.unwrap();
     let (estado, llego): (String, bool) = sqlx::query_as(
         "SELECT estado, llegada_en IS NOT NULL FROM eventos.inscripciones WHERE empresa_id = $1 AND id = $2",
@@ -632,9 +633,16 @@ async fn como_quedo(pool: &PgPool, e: &Equipo, ins: &Value) -> (String, bool, St
     .fetch_one(&mut *tx)
     .await
     .unwrap();
+    let del_pedido: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM ventas.auditoria WHERE empresa_id = $1 AND entidad_id = $2")
+            .bind(empresa.valor())
+            .bind(pedido_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert!(del_pedido > 0, "crear el pedido queda auditado");
     tx.commit().await.unwrap();
-    let (_, pedido) = pedido_de(pool, e, ins["pedido_item_id"].as_str().unwrap()).await;
-    (estado, llego, pedido, cambios)
+    (estado, llego, pedido, cambios + del_pedido)
 }
 
 #[tokio::test]
@@ -768,5 +776,49 @@ async fn si_la_llegada_y_la_cancelacion_se_cruzan_gana_una_sola() {
         (estado.as_str(), llego),
         ("cancelada", false),
         "cancelada, no ingresa"
+    );
+}
+
+#[tokio::test]
+async fn el_pedido_de_quien_ya_llego_no_se_anula_hasta_deshacer_su_llegada() {
+    // Aceptación: 020-E15
+    let Some((app, pool)) = app_con_capturas().await else {
+        return;
+    };
+    let e = equipo(&app).await;
+    let base = format!("/v1/empresas/{}", e.empresa);
+    let ins = inscrita(&app, &pool, &e, "Taller por anular").await;
+    let llegada = format!("{base}/inscripciones/{}/llegada", ins["id"].as_str().unwrap());
+    let (pedido, _) = pedido_de(&pool, &e, ins["pedido_item_id"].as_str().unwrap()).await;
+    let anulacion = format!("{base}/pedidos/{pedido}/anulacion");
+
+    // La llegada se marca mientras se anula: gana una sola y no queda nada a medias.
+    let antes = como_quedo(&pool, &e, &ins).await;
+    let (s, r) = cruzar(&app, &pool, &e, &ins, "llegada_en = now()", &anulacion).await;
+    assert_eq!(
+        (s, &r["error"]["codigo"]),
+        (StatusCode::CONFLICT, &json!("ya_ingreso")),
+        "{r}"
+    );
+    let con_llegada = (antes.0, true, antes.2, antes.3);
+    assert_eq!(como_quedo(&pool, &e, &ins).await, con_llegada);
+
+    // Con la llegada ya marcada, lo mismo.
+    let (s, r, _) = pedir_como(&app, Some(&e.atencion), Method::POST, &anulacion, None).await;
+    assert_eq!(
+        (s, &r["error"]["codigo"]),
+        (StatusCode::CONFLICT, &json!("ya_ingreso")),
+        "{r}"
+    );
+    assert_eq!(como_quedo(&pool, &e, &ins).await, con_llegada);
+
+    let (s, r, _) = pedir_como(&app, Some(&e.atencion), Method::DELETE, &llegada, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
+    let (s, r, _) = pedir_como(&app, Some(&e.atencion), Method::POST, &anulacion, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
+    let (estado, llego, pedido, _) = como_quedo(&pool, &e, &ins).await;
+    assert_eq!(
+        (estado.as_str(), llego, pedido.as_str()),
+        ("cancelada", false, "anulado")
     );
 }

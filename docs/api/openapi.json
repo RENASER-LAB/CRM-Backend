@@ -4816,7 +4816,7 @@
         ],
         "operationId": "anularPedido",
         "summary": "Anula un pedido",
-        "description": "Pide `inscripciones:manejar`. Un pedido abierto o confirmado se anula; uno ya anulado, 409 `transicion_invalida`.",
+        "description": "Pide `inscripciones:manejar`. Un pedido abierto o confirmado se anula; uno ya anulado, 409 `transicion_invalida`. Si alguien de ese pedido ya ingresó a su evento, 409 `ya_ingreso`; primero se deshace su llegada.",
         "parameters": [
           {
             "$ref": "#/components/parameters/EmpresaId"

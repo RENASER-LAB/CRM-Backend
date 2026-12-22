@@ -24,6 +24,9 @@ pub enum ErrorServicioVentas {
     /// Otra persona lo cambió desde que se leyó.
     #[error("{0} cambió mientras tanto")]
     CambioAjeno(&'static str),
+    /// Alguien de ese pedido ya ingresó a su evento: no se anula hasta deshacer su llegada.
+    #[error("alguien de ese pedido ya ingresó")]
+    YaIngreso,
     /// Una persona, marca, contacto, oportunidad o archivo que no es de la empresa.
     #[error("{0} no es de la empresa")]
     ReferenciaInvalida(&'static str),
@@ -47,6 +50,7 @@ impl From<ErrorGuardar> for ErrorServicioVentas {
             ErrorGuardar::Dominio(d) => Self::Dominio(d),
             ErrorGuardar::OperacionRepetida => Self::OperacionRepetida,
             ErrorGuardar::CambioAjeno(que) => Self::CambioAjeno(que),
+            ErrorGuardar::YaIngreso => Self::YaIngreso,
             ErrorGuardar::ReferenciaInvalida(que) => Self::ReferenciaInvalida(que),
             ErrorGuardar::Almacen(a) => Self::Almacen(a),
         }

@@ -5,10 +5,11 @@
 //! pone la implementación real con `eventos-outbound` (T5). El tipo de SQLx no sale de este crate: lo implementan solo
 //! adaptadores de salida.
 
-use kernel::{Autor, EmpresaId, ErrorAlmacen};
+use kernel::{Autor, EmpresaId};
 use sqlx::PgConnection;
 use std::future::Future;
 use ventas_api::{ItemPedidoId, PagoId, PedidoId, ProductoId};
+use ventas_application::ports::outbound::ErrorGuardar;
 
 /// Qué pasó con el pedido.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +54,7 @@ pub trait AlCambiarPedido: Send + Sync {
         &self,
         transaccion: &mut PgConnection,
         cambio: &CambioDePedido,
-    ) -> impl Future<Output = Result<(), ErrorAlmacen>> + Send;
+    ) -> impl Future<Output = Result<(), ErrorGuardar>> + Send;
 }
 
 /// El enganche por defecto: no hace nada.
@@ -62,7 +63,7 @@ pub struct SinEnganche;
 
 impl AlCambiarPedido for SinEnganche {
     /// No hace nada y deja confirmar.
-    async fn al_cambiar(&self, _: &mut PgConnection, _: &CambioDePedido) -> Result<(), ErrorAlmacen> {
+    async fn al_cambiar(&self, _: &mut PgConnection, _: &CambioDePedido) -> Result<(), ErrorGuardar> {
         Ok(())
     }
 }

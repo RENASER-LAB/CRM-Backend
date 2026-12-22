@@ -6,7 +6,7 @@
 
 use crate::filas::{FilaInscripcion, columnas_de_inscripcion, corrupto};
 use crate::inscripciones::aplicar_cambio;
-use eventos_application::ErrorGuardar;
+use eventos_application::{ErrorDeEventos, ErrorGuardar};
 use eventos_domain::EstadoInscripcion;
 use kernel::{Autor, EmpresaId, ErrorAlmacen};
 use plataforma::bd::error_almacen;
@@ -22,14 +22,15 @@ enum Paso {
 
 /// Aplica un paso a las inscripciones de esos ítems. Devuelve cuántas cambiaron. Una inscripción que ya estaba confirmada (o
 /// cancelada) no cambia ni falla: el segundo pago de un pedido no repite la confirmación. Confirmar una cancelada falla y deshace
-/// el cambio de ventas (aclarado 22).
+/// el cambio de ventas (aclarado 22), y cancelar a quien ya llegó también (aclarado 28): basta con que una de ellas haya ingresado.
+/// Las filas se leen bloqueadas, así que una llegada que se marca a la vez se ve o espera.
 async fn aplicar(
     c: &mut PgConnection,
     empresa: EmpresaId,
     autor: &Autor,
     items: &[Uuid],
     paso: Paso,
-) -> Result<u32, ErrorAlmacen> {
+) -> Result<u32, ErrorDeEventos> {
     let filas: Vec<FilaInscripcion> = sqlx::query_as(concat!(
         "SELECT ",
         columnas_de_inscripcion!(),
@@ -56,10 +57,11 @@ async fn aplicar(
                 return Err(ErrorAlmacen::Interno(format!(
                     "se aprobó un pago de la inscripción cancelada {}",
                     cargada.id.valor()
-                )));
+                ))
+                .into());
             }
             (Paso::Confirmar, _) => despues.confirmar().map_err(corrupto)?,
-            (Paso::Cancelar, _) => despues.cancelar_por_pedido().map_err(corrupto)?,
+            (Paso::Cancelar, _) => despues.cancelar()?,
         }
         aplicar_cambio(
             c,
@@ -88,16 +90,22 @@ pub async fn confirmar_inscripciones_de_items(
     autor: &Autor,
     items: &[Uuid],
 ) -> Result<u32, ErrorAlmacen> {
-    aplicar(transaccion, empresa, autor, items, Paso::Confirmar).await
+    aplicar(transaccion, empresa, autor, items, Paso::Confirmar)
+        .await
+        .map_err(|e| match e {
+            ErrorDeEventos::Almacen(a) => a,
+            otro => corrupto(otro),
+        })
 }
 
-/// Cancela las inscripciones de esos ítems de pedido (el pedido se anuló): liberan su cupo, también las de quien ya llegó.
+/// Cancela las inscripciones de esos ítems de pedido (el pedido se anuló): liberan su cupo. Si alguien ya llegó, `YaIngreso` y quien la
+/// llama deshace todo.
 pub async fn cancelar_inscripciones_de_items(
     transaccion: &mut PgConnection,
     empresa: EmpresaId,
     autor: &Autor,
     items: &[Uuid],
-) -> Result<u32, ErrorAlmacen> {
+) -> Result<u32, ErrorDeEventos> {
     aplicar(transaccion, empresa, autor, items, Paso::Cancelar).await
 }
 
